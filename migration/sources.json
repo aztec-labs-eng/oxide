@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "artifactBaseUrl": "https://github.com/aztec-labs-eng/oxide/releases/download/migration-sources/",
+  "sources": [
+    {
+      "id": "oxide-v1-aztec-v5",
+      "kind": "inter-rollup",
+      "oxideCommit": "456443d0911ad517cd32d4fc10e8ee5837a14052",
+      "aztecVersion": "5.2.0",
+      "protocol": 1,
+      "portals": ["dai", "susds"],
+      "artifact": {
+        "file": "oxide-source-456443d0911ad517cd32d4fc10e8ee5837a14052-linux-x64.tar.zst",
+        "sha256": "19cf32f5da373a2039c2dedf6c4c2e5c275359950e1ac28d8158a792bd06d80f"
+      }
+    },
+    {
+      "id": "current-code",
+      "kind": "inter-rollup",
+      "fromCheckout": true,
+      "portals": ["dai", "susds"]
+    }
+  ]
+}

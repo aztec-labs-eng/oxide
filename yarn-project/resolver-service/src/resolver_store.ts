@@ -1,5 +1,5 @@
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import type { TxHash } from '@aztec/stdlib/tx';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { Hex } from 'viem';
 
@@ -23,18 +23,43 @@ export type ResolutionRecord = {
   recoveryCommitment: Hex;
   recipientL2Address: Hex;
   rollupVersion: bigint;
-  portal: EthAddress;
+  /** The forwarding table the SIPA address commits to. Undefined on a record written before the table, which named
+   *  one portal. */
+  forwardingTable?: EthAddress;
   sipa: EthAddress;
   day: number;
   nonce: number;
   sipaState: SIPAState;
   broadcastTxHash?: string;
+  /** When the watcher first saw the SIPA funded. A dropped broadcast keeps it. */
+  fundedAt?: Date;
+  /** Failed broadcast attempts. Absent when zero. */
+  broadcastAttempts?: number;
+  lastBroadcastError?: string;
 };
+
+/** The longest broadcast error that the store keeps. */
+export const MAX_BROADCAST_ERROR_LENGTH = 1000;
 
 /** Days to keep behind the current day before pruning stale nonce counters and never-funded resolutions. */
 export const EXPIRATION_TIME_DAYS = 1;
 
 const WATCHER_HEARTBEAT_MAX_AGE_POLLS = 10;
+
+/**
+ * The tokens of `configured` that `pinned` lacks, both as sorted address strings. Throws when `configured` drops a
+ * pinned token: the watcher would stop seeing deposits of it.
+ */
+export function grownDepositTokens(pinned: string[] | undefined, configured: string[]): string[] {
+  if (!pinned) {
+    return configured;
+  }
+  const removed = pinned.filter(token => !configured.includes(token));
+  if (removed.length > 0) {
+    throw new Error(`deposit tokens ${removed.join(', ')} were removed from [${pinned.join(', ')}]`);
+  }
+  return configured.filter(token => !pinned.includes(token));
+}
 
 export function isWatcherReady(heartbeat: Date | undefined, pollIntervalMs: number, now = new Date()): boolean {
   return (
@@ -54,8 +79,8 @@ export interface ResolverStore {
   /** Inserts a record as UNFUNDED — the lifecycle entry point; state then advances only via the flips/revert. */
   putResolution(record: Omit<ResolutionRecord, 'sipaState'>): Promise<void>;
 
-  /** Moves the given SIPAs to FUNDED. Skips any that are unknown or already past UNFUNDED. */
-  flipToFunded(sipas: EthAddress[]): Promise<void>;
+  /** Moves the given SIPAs to FUNDED at `fundedAt`. Skips any that are unknown or already past UNFUNDED. */
+  flipToFunded(sipas: EthAddress[], fundedAt: Date): Promise<void>;
 
   /** Moves the given SIPA to BROADCASTED, recording the L2 broadcast tx hash. */
   flipToBroadcasted(sipa: EthAddress, broadcastTxHash: TxHash): Promise<void>;
@@ -67,6 +92,9 @@ export interface ResolverStore {
 
   blockResolution(sipa: EthAddress): Promise<void>;
 
+  /** Counts a failed broadcast of the SIPA and keeps its error, truncated to {@link MAX_BROADCAST_ERROR_LENGTH}. */
+  recordBroadcastFailure(sipa: EthAddress, error: string): Promise<void>;
+
   getUnfundedSIPAs(): Promise<EthAddress[]>;
 
   getFundedResolutions(): Promise<ResolutionRecord[]>;
@@ -75,6 +103,9 @@ export interface ResolverStore {
 
   /** Counts resolutions per lifecycle state; states with no rows are absent. Feeds the resolutions gauge. */
   countResolutionsByState(): Promise<Partial<Record<SIPAState, number>>>;
+
+  /** The earliest `fundedAt` of the FUNDED resolutions. Feeds the funded age gauge. */
+  getOldestFundedAt(): Promise<Date | undefined>;
 
   setLastScannedBlock(block: bigint, hash: Hex): Promise<void>;
 
@@ -86,10 +117,11 @@ export interface ResolverStore {
   getWatcherHeartbeat(): Promise<Date | undefined>;
 
   /**
-   * Pins the deposit token set on first use and rejects any later change: blocks below the scan cursor were only
-   * scanned for the initial tokens, and without a re-scan a newly added token's deposits would be missed.
+   * Pins the deposit token set on first use. A later set may add tokens but not remove one, and the pin grows to it.
+   * Returns the tokens that this call added. Blocks below the scan cursor were only scanned for the earlier tokens, so
+   * a transfer of an added token below the cursor is not in the transfer index.
    */
-  assertDepositTokensUnchanged(tokens: EthAddress[]): Promise<void>;
+  pinDepositTokens(tokens: EthAddress[]): Promise<EthAddress[]>;
 
   close(): Promise<void>;
 

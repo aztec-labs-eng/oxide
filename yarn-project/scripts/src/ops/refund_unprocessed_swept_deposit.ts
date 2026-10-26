@@ -1,6 +1,5 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { createEthereumChain } from '@aztec/ethereum/chain';
-import { InboxContract } from '@aztec/ethereum/contracts';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { createEthereumChain } from '@aztec-labs/ethereum/chain';
 
 import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
 import * as env from '@oxide/deploy-lib/env.js';
@@ -14,13 +13,14 @@ import {
   readResolverOperator,
 } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
 import { fetchSipaEvents } from '@oxide/oxide-client/sipa_events.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
 import { type Address, type Hex, createPublicClient, http } from 'viem';
 
 import { deriveBootstrapKey } from '../lib/account_keys.js';
-import { computeDepositRefundNullifier, portalContextOf } from '../lib/deposit_refund_nullifier.js';
+import { computeDepositRefundNullifier } from '../lib/deposit_refund_nullifier.js';
 import { parseExecutorCall } from './executor_call.js';
 import { recipientKeysFor } from './recipient_keys.js';
 
@@ -30,9 +30,8 @@ import { recipientKeysFor } from './recipient_keys.js';
  * history (its absorption block, if any, lies past the freeze checkpoint). The residual-JSON sibling
  * (`ops:refund-unprocessed-deposit`) replays a file; here the deposit facts are re-derived from chain state
  * like `ops:refund-swept-deposit`: the token contract's SIPA events carry each deposit's `shared_secret_salt`, and the
- * portal's `Deposit` event (emitted at sweep time) carries the inbox leaf index. The leaf's inbox subtree
- * sibling path is recomputed from the Inbox's `MessageSent` events, and the TEE-signed finalisation +
- * `unprocessed_deposit_refund` Noir proof settle through `OxidePortal.refundUnprocessedDeposit`, returning
+ * portal's `Deposit` event (emitted at sweep time) carries the inbox leaf index. The TEE-signed finalisation +
+ * `unprocessed_deposit_refund` Noir proof finalize the refund through `OxidePortal.refundUnprocessedDeposit`, returning
  * `amount` to `<l1-recipient>`.
  *
  * No spent-filter applies: absorption and spends live in erased or pending history the portal ignores; the
@@ -54,7 +53,7 @@ async function main() {
   }
   const l1Recipient = EthAddress.fromString(l1RecipientStr);
 
-  const { accounts, node, wallet, teeSigner, portal, l2Token, l1Client } = await setupContext({
+  const { accounts, node, wallet, teeSigner, portal, l2Token } = await setupContext({
     aliases: [alias],
     tee: true,
     portal: true,
@@ -101,10 +100,9 @@ async function main() {
   const lookback = env.logLookbackBlocks();
   const fromBlock = head > lookback ? head - lookback : 0n;
 
-  const { inboxAddress } = (await node.getNodeInfo()).l1ContractAddresses;
-  const inbox = new InboxContract(l1Client, inboxAddress);
-
-  const portalContext = await portalContextOf(portal);
+  const portalDomain = await portal.getPortalDomain();
+  const executorCall = parseExecutorCall(process.argv, l1Recipient);
+  const migrationSignature = await signMigrationOf(recipientKeys.l2Recipient, executorCall);
 
   let refunded = 0n;
   let alreadyRefunded = 0;
@@ -130,7 +128,7 @@ async function main() {
       const amount = log.args.amount!;
       const leafIndex = log.args.index!;
 
-      const nullifier = await computeDepositRefundNullifier(portalContext, {
+      const nullifier = await computeDepositRefundNullifier(portalDomain, {
         sharedSecretSalt,
         recipient,
         amount,
@@ -150,13 +148,12 @@ async function main() {
         const { txHash } = await l1Ops.refundUnprocessedDeposit(
           { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
           {
-            executorCall: parseExecutorCall(process.argv, l1Recipient),
+            executorCall,
             amount,
             sharedSecretSalt,
             ...recipientKeys,
             messageLeafIndex: leafIndex,
-            l1BlockNumber: log.blockNumber,
-            inbox,
+            migrationSignature,
           },
           { waitForReceipt: true },
         );

@@ -1,5 +1,5 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -15,7 +15,9 @@ export type SipaBroadcasterConfig = {
   accountSecret: Hex;
   accountSalt: Hex;
   operationExecutor: EthAddress;
-  depositSubsidy?: EthAddress;
+  /** The `DepositSubsidy` of each deposit token, keyed by the lowercase token address. A token with no subsidy
+   *  sweeps without one. */
+  depositSubsidies: Map<string, EthAddress>;
 };
 
 /**
@@ -83,6 +85,8 @@ export type ResolverConfig = {
   noirExecuteBinaryPath?: string;
   /** Absent in gateway mode — only the watcher broadcasts. */
   sipaBroadcaster?: SipaBroadcasterConfig;
+  /** The resolver operator this process runs for. Absent in dev and e2e runs. */
+  operatorId?: string;
 };
 
 function requireEnv(name: string): string {
@@ -114,13 +118,29 @@ function loadSipaBroadcasterConfig(): SipaBroadcasterConfig {
     accountSecret: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SECRET'),
     accountSalt: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SALT'),
     operationExecutor: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_OPERATION_EXECUTOR')),
-    depositSubsidy: optionalAddress('OXIDE_RESOLVER_DEPOSIT_SUBSIDY'),
+    depositSubsidies: parseDepositSubsidies(optionalEnv('OXIDE_RESOLVER_DEPOSIT_SUBSIDIES')),
   };
 }
 
-function optionalAddress(name: string): EthAddress | undefined {
-  const value = optionalEnv(name);
-  return value === undefined ? undefined : EthAddress.fromString(value);
+/** Parses `token=subsidy,token=subsidy`. Each token can have one subsidy only. */
+export function parseDepositSubsidies(value: string | undefined): Map<string, EthAddress> {
+  const subsidies = new Map<string, EthAddress>();
+  const pairs = (value ?? '')
+    .split(',')
+    .map(pair => pair.trim())
+    .filter(pair => pair.length > 0);
+  for (const pair of pairs) {
+    const [token, subsidy, ...rest] = pair.split('=').map(part => part.trim());
+    if (!token || !subsidy || rest.length > 0) {
+      throw new Error(`OXIDE_RESOLVER_DEPOSIT_SUBSIDIES must list token=subsidy pairs (got '${pair}')`);
+    }
+    const key = EthAddress.fromString(token).toString().toLowerCase();
+    if (subsidies.has(key)) {
+      throw new Error(`OXIDE_RESOLVER_DEPOSIT_SUBSIDIES lists token ${token} twice`);
+    }
+    subsidies.set(key, EthAddress.fromString(subsidy));
+  }
+  return subsidies;
 }
 
 function loadMode(): ResolverMode {
@@ -216,5 +236,6 @@ export function loadConfig(): ResolverConfig {
     proverThreads: proverThreads ? parseInt(proverThreads, 10) : undefined,
     noirExecuteBinaryPath: optionalEnv('OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH'),
     sipaBroadcaster: mode === 'gateway' ? undefined : loadSipaBroadcasterConfig(),
+    operatorId: optionalEnv('OXIDE_RESOLVER_OPERATOR_ID'),
   };
 }

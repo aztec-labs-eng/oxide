@@ -1,7 +1,7 @@
-import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
+import { type NoirCompiledContract, loadContractArtifact } from '@aztec-labs/aztec.js/abi';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { getContractInstanceFromInstantiationParams } from '@aztec-labs/stdlib/contract';
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

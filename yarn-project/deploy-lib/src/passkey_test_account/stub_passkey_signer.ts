@@ -6,8 +6,8 @@
  * The private key stays in this process and is never held by an authenticator, so this signer gives none of the
  * protection a real passkey gives. Never use it with real funds.
  */
-import { Fr } from '@aztec/aztec.js/fields';
-import { sha256 } from '@aztec/foundation/crypto/sha256';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
 
 import {
   type PasskeyPublicKey,

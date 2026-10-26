@@ -1,4 +1,4 @@
-import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 
 import { jest } from '@jest/globals';
 
@@ -57,8 +57,8 @@ describe('multi-withdrawal withdraw with (recipient, amount) collision', () => {
 
       await rollupSetup.waitForReceiptProven(initiation.receipt);
 
-      await portal.completeWithdraw(initiation, 0 /* withdrawal_index */);
-      await portal.completeWithdraw(initiation, 1 /* withdrawal_index */);
+      await portal.finalizeWithdrawal(initiation, 0 /* withdrawal_index */);
+      await portal.finalizeWithdrawal(initiation, 1 /* withdrawal_index */);
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(DEPOSIT_AMOUNT_MULTI);
       expect(await portal.getPortalBalance()).toBe(0n);

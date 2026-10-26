@@ -1,10 +1,10 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { retryUntil } from '@aztec/foundation/retry';
-import { sleep } from '@aztec/foundation/sleep';
-import { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
-import { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
+import { TestERC20Abi } from '@aztec-foundation/l1-artifacts/TestERC20Abi';
+import { TestERC20Bytecode } from '@aztec-foundation/l1-artifacts/TestERC20Bytecode';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { retryUntil } from '@aztec-labs/foundation/retry';
+import { sleep } from '@aztec-labs/foundation/sleep';
 
 import {
   CctpFinality,
@@ -14,18 +14,16 @@ import {
   MockTokenMessengerV2Bytecode,
   deployCctpBridgeEscrowFactory,
   deployOperationExecutor,
-  encodeWithdrawalBroadcast,
   findEscrowExecutionTx,
   predictCctpBridgeEscrowAddress,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { broadcastL1OperationPair } from '@oxide/oxide-client/broadcaster.js';
 import {
   CCTP_FORWARDING_EVM_DOMAINS,
   buildCctpBridgeOnWithdraw,
   cctpEvmDestination,
 } from '@oxide/oxide-client/withdraw_escrows/cctp_bridge.js';
-import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -168,17 +166,17 @@ describe('e2e_cctp_bridge_on_withdraw', () => {
           cctpBridgeEscrowFactory: EthAddress.fromString(cctpBridgeEscrowFactory),
           dai,
           from: alice,
-          plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress,
+          plainWithdrawalExecutor: portal.plainWithdrawalExecutor,
           amount: DEPOSIT_AMOUNT,
           withdrawalRelayerTip: WITHDRAWAL_RELAYER_TIP,
           proverTip: PROVER_TIP,
-          fpcFundingCut: await portal.portal.getFpcFundingCut(),
           destination: cctpEvmDestination('base'),
           recipient: BOB_L1_RECIPIENT,
           minFinalityThreshold: CctpFinality.Fast,
           maxFee: MAX_FEE,
           recoveryAccount: RECOVERY_ACCOUNT,
           relayerTip: BRIDGE_TIP,
+          portal: portal.portal.address,
         });
 
         const escrow = bridge.escrow.toString() as Address;
@@ -189,17 +187,10 @@ describe('e2e_cctp_bridge_on_withdraw', () => {
         );
 
         const bridgeOperation = bridge.l1Operation;
-        const withdrawalOperation = {
-          target: portal.portal.address,
-          payoutToken: dai,
-          calldata: Buffer.from(encodeWithdrawalBroadcast().slice(2), 'hex'),
-          condition: L1OperationCondition.messageInOutbox(),
-        };
-        const { receipt } = await portal
-          .prebuiltOps(bridge.operation)
-          .submit(alice, [broadcastL1OperationPair(broadcaster, [withdrawalOperation, bridgeOperation])]);
+        // The withdrawal broadcasts its own request, built after TEE signing; the bridge broadcast rides along.
+        const { receipt, withdrawals } = await portal.prebuiltOps(bridge.operation).submit(alice, [bridge.broadcast]);
         const operationId = computeL1OperationId(bridgeOperation);
-        const withdrawalId = computeL1OperationId(withdrawalOperation, receipt.txHash);
+        const withdrawalId = withdrawals[0].finalizationRequest!.operationId;
         const discovered = await retryUntil(
           async () => {
             relayer.assertHealthy();
@@ -217,7 +208,8 @@ describe('e2e_cctp_bridge_on_withdraw', () => {
         expect(discovered.payoutToken.equals(dai)).toBe(true);
         expect(discovered.calldata.equals(bridgeOperation.calldata)).toBe(true);
 
-        // The escrow is empty until the withdrawal settles, so the relayer holds the operation without simulating it.
+        // The escrow is empty until the withdrawal is finalized, so the relayer holds the operation without simulating
+        // it.
         expect(discovered.condition).toEqual(bridgeOperation.condition);
         expect(discovered.status).toBe('waiting');
         await expect(relayer.store.listPendingL1Operations()).resolves.toHaveLength(0);
@@ -237,7 +229,7 @@ describe('e2e_cctp_bridge_on_withdraw', () => {
             relayer.assertHealthy();
             return (await relayer.store.getPendingL1Operation(withdrawalId))?.status === 'executed' ? true : undefined;
           },
-          'automatic withdrawal completion through the OperationExecutor',
+          'automatic withdrawal finalization through the OperationExecutor',
           180,
           1,
         );

@@ -1,5 +1,5 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createLogger } from '@aztec-labs/foundation/log';
 
 import { SipaIntent, readSIPAImplementation } from '@oxide/l1-contracts';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
@@ -58,8 +58,7 @@ export class ResolverService {
     const broadcaster = new SipaBroadcaster(sipaBroadcaster, {
       publicClient,
       sipaFactory: config.sipaFactoryAddress,
-      depositSIPAImplementationFor: portal =>
-        depositImplementation(publicClient, config.sipaFactoryAddress.toString(), portal),
+      depositSIPAImplementationFor: () => depositImplementation(publicClient, config.sipaFactoryAddress.toString()),
     });
     const node = createNodeClient({ url: sipaBroadcaster.aztecNodeUrl, apiKey: sipaBroadcaster.aztecNodeApiKey });
 
@@ -97,11 +96,18 @@ export class ResolverService {
     // Store-backed gauges live on the watcher process; the gateway fleet's single-connection pools
     // must not spend their capacity on periodic counts.
     telemetry?.observeResolutions(() => store.countResolutionsByState());
+    telemetry?.observeOldestFunded(() => store.getOldestFundedAt());
     telemetry?.observeFeeJuice(() => broadcaster.feeJuiceBalance());
     telemetry?.observeSdnListAge(() => sdn.lastRefreshedAt);
 
     try {
-      await store.assertDepositTokensUnchanged(config.depositTokens);
+      const added = await store.pinDepositTokens(config.depositTokens);
+      if (added.length > 0) {
+        // The transfer index holds no transfer of these tokens below the scan cursor.
+        createLogger('oxide:resolver:service').warn(
+          `deposit tokens added: ${added.join(', ')}; they are indexed from the scan cursor on`,
+        );
+      }
       // Initialize scan cursor before handing out SIPAs to prevent undetected deposits.
       await watcher.initScanCursor();
       if (config.mode === 'watcher') {
@@ -146,27 +152,15 @@ export class ResolverService {
   }
 }
 
-/** The deposit implementation serving `portal`, memoized per process. The factory writes a portal's pointer once,
- *  so the cache can never go stale against it. A portal with none blessed yet has no address a sweep can reach, so
- *  this refuses rather than broadcasting against the zero address. */
-const depositImplementations = new Map<string, EthAddress>();
-async function depositImplementation(
-  publicClient: PublicClient,
-  sipaFactory: Address,
-  portal: EthAddress,
-): Promise<EthAddress> {
-  const portalKey = portal.toString().toLowerCase() as Address;
-  const key = `${sipaFactory}:${portalKey}`;
-  const cached = depositImplementations.get(key);
-  if (cached) {
-    return cached;
-  }
+/** The deposit implementation that the factory uses now. Not memoized, because the factory owner can point the deposit
+ *  intent to a new implementation. When the factory has none, no sweep can reach the address, so this refuses rather
+ *  than broadcasting against the zero address. */
+async function depositImplementation(publicClient: PublicClient, sipaFactory: Address): Promise<EthAddress> {
   const implementation = EthAddress.fromString(
-    await readSIPAImplementation(publicClient, sipaFactory, portalKey, SipaIntent.Deposit),
+    await readSIPAImplementation(publicClient, sipaFactory, SipaIntent.Deposit),
   );
   if (implementation.isZero()) {
-    throw new Error(`SIPAFactory ${sipaFactory} has no deposit implementation blessed for portal ${portalKey}`);
+    throw new Error(`SIPAFactory ${sipaFactory} has no deposit implementation blessed`);
   }
-  depositImplementations.set(key, implementation);
   return implementation;
 }

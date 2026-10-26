@@ -1,4 +1,4 @@
-import { startAnvil } from '@aztec/ethereum/test';
+import { startAnvil } from '@aztec-labs/ethereum/test';
 
 import { type PublicClient, type WalletClient, createPublicClient, createWalletClient, http } from 'viem';
 import type { PrivateKeyAccount } from 'viem/accounts';

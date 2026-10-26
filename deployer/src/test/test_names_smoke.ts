@@ -1,6 +1,6 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { FunctionSelector } from '@aztec/stdlib/abi';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { FunctionSelector } from '@aztec-labs/stdlib/abi';
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

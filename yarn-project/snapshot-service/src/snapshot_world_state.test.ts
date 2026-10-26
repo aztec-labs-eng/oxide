@@ -1,10 +1,10 @@
-import { BlockNumber } from '@aztec/foundation/branded-types';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { createLogger } from '@aztec/foundation/log';
-import { L2Block } from '@aztec/stdlib/block';
-import { AppendOnlyTreeSnapshot } from '@aztec/stdlib/trees';
-import { BlockHeader, PartialStateReference, StateReference } from '@aztec/stdlib/tx';
-import { WORLD_STATE_DB_VERSION, WORLD_STATE_DIR } from '@aztec/world-state';
+import { BlockNumber, TreeLeafIndex } from '@aztec-labs/foundation/branded-types';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { createLogger } from '@aztec-labs/foundation/log';
+import { L2Block } from '@aztec-labs/stdlib/block';
+import { AppendOnlyTreeSnapshot } from '@aztec-labs/stdlib/trees';
+import { BlockHeader, PartialStateReference, StateReference } from '@aztec-labs/stdlib/tx';
+import { WORLD_STATE_DB_VERSION, WORLD_STATE_DIR } from '@aztec-labs/world-state';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import { cp, mkdtemp, readdir, rm, stat, writeFile } from 'fs/promises';
@@ -23,7 +23,10 @@ function withBrokenHeader(block: L2Block, change: 'noteHashRoot' | 'noteHashSize
   const noteHashTree =
     change === 'noteHashRoot'
       ? new AppendOnlyTreeSnapshot(Fr.random(), partial.noteHashTree.nextAvailableLeafIndex)
-      : new AppendOnlyTreeSnapshot(partial.noteHashTree.root, partial.noteHashTree.nextAvailableLeafIndex + 1);
+      : new AppendOnlyTreeSnapshot(
+          partial.noteHashTree.root,
+          TreeLeafIndex(partial.noteHashTree.nextAvailableLeafIndex + 1),
+        );
   const state = new StateReference(
     l1ToL2MessageTree,
     new PartialStateReference(noteHashTree, partial.nullifierTree, partial.publicDataTree),
@@ -269,7 +272,7 @@ describe('snapshot world state', () => {
         );
 
         const wrongArchiveSize = new L2Block(
-          new AppendOnlyTreeSnapshot(block.archive.root, block.archive.nextAvailableLeafIndex + 1),
+          new AppendOnlyTreeSnapshot(block.archive.root, TreeLeafIndex(block.archive.nextAvailableLeafIndex + 1)),
           block.header,
           block.body,
           block.checkpointNumber,

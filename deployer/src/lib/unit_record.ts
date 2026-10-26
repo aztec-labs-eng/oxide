@@ -53,8 +53,8 @@ export type Candidate<B> = B & Json & { stage: string; requires: Requires };
 export type UnitSpec<B> = {
   kind: UnitKind;
   stages: readonly string[];
-  // The `requires` roles whose identity is part of the anchor, or a function choosing them for a unit whose
-  // dependencies vary, such as a fleet of a bridge built here or of a Portal imported from the public registry.
+  // The `requires` roles whose identity is part of the anchor. A function chooses them from the record's own
+  // dependencies, for a unit whose anchor depends on its shape.
   anchoredBy: readonly string[] | ((requires: Requires) => readonly string[]);
   // The unit's own values that are fixed for the life of its ID.
   fixed(body: B): Json;
@@ -91,23 +91,29 @@ export function s3Store(bucket: string, environment: string): Store {
 }
 
 const directories: Record<UnitKind, string> = {
+  bridgeFactory: 'bridge-factory',
   bridge: 'bridge',
   channel: 'channel',
   fleet: 'fleet',
   relayer: 'relayer',
   accounts: 'accounts',
   nameCore: 'name-core',
+  forwardingTable: 'forwarding-table',
   operator: 'resolver-operator',
+  feature: 'feature',
   entry: 'entry',
 };
 const kindNames: Record<UnitKind, string> = {
+  bridgeFactory: 'bridge factory',
   bridge: 'bridge',
   channel: 'channel',
   fleet: 'fleet',
   relayer: 'relayer',
   accounts: 'accounts',
   nameCore: 'name core',
+  forwardingTable: 'forwarding table',
   operator: 'resolver operator',
+  feature: 'feature',
   entry: 'deployment',
 };
 
@@ -204,7 +210,8 @@ export function requireSatisfied(
   );
 }
 
-function anchorRoles<B>(spec: UnitSpec<B>, requires: Requires): readonly string[] {
+// The roles whose identity is part of a record's anchor.
+export function anchorRoles<B>(spec: UnitSpec<B>, requires: Requires): readonly string[] {
   return typeof spec.anchoredBy === 'function' ? spec.anchoredBy(requires) : spec.anchoredBy;
 }
 

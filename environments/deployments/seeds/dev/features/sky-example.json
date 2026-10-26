@@ -1,0 +1,20 @@
+{
+  "project": "sky",
+  "rollupVersion": "1821665230",
+  "bridges": {
+    "sUsds": "PENDING_SUSDS_BRIDGE_ID"
+  },
+  "variables": {
+    "daiPortal": "PENDING_DAI_PORTAL_ADDRESS",
+    "daiPortalCodeHash": "PENDING_DAI_PORTAL_CODE_HASH",
+    "skyDaiAddress": "0x6B9eF1A089feeFF90695Ac7Cf19be39f4b8a0334",
+    "skyDaiCodeHash": "0x148066df4bd41cb10a776ef1bd0917e34485b2321fc71acc61dcdd59be74d4fa",
+    "skyUsdsAddress": "PENDING_SEPOLIA_USDS_ADDRESS",
+    "skyUsdsCodeHash": "PENDING_SEPOLIA_USDS_CODE_HASH",
+    "skySUsdsCodeHash": "PENDING_SEPOLIA_SUSDS_CODE_HASH",
+    "skyDaiUsdsAddress": "PENDING_SEPOLIA_DAI_USDS_ADDRESS",
+    "skyDaiUsdsCodeHash": "PENDING_SEPOLIA_DAI_USDS_CODE_HASH",
+    "withdrawalPriceFeedAddress": "0x694AA1769357215DE4FAC081bf1f309aDC325306",
+    "withdrawalPriceFeedCodeHash": "0x9190afba2a699a9627d64ed68c7cc60e4005a8830b33183c4413b4e1a93b9ccd"
+  }
+}

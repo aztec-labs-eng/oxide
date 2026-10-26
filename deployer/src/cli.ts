@@ -15,11 +15,24 @@ import { prepareBridgeInputs } from './bridge/prepare_bridge_inputs.js';
 import { publishL2TokenArtifact } from './bridge/publish_l2_token_artifact.js';
 import { publishSeed } from './bridge/publish_seed.js';
 import { runCmdWithBridgeParams } from './bridge/run_cmd_with_bridge_params.js';
+import { checkWithdrawalExecutorPlan, withdrawalExecutorPinsCommand } from './bridge/withdrawal_executor_pins.js';
+import {
+  checkBridgeFactoryPlan,
+  fetchBridgeFactory,
+  publishBridgeFactory,
+  publishBridgeFactorySeed,
+  writeBridgeFactoryCurrent,
+} from './bridge_factory/bridge_factory_receipt.js';
+import { prepareBridgeFactoryInputs } from './bridge_factory/prepare_bridge_factory_inputs.js';
 import { buildL1OperationExecutorContract } from './channel/build_l1_operation_executor_contract.js';
 import { buildL2Broadcaster } from './channel/build_l2_broadcaster.js';
 import { publishChannel } from './channel/publish_channel.js';
+import { buildFeatureL1Contracts, checkFeaturePlan, featurePinsCommand } from './feature/feature_pins.js';
+import { currentFeatureRefs, publishFeature } from './feature/feature_record.js';
+import { prepareFeatureInputs } from './feature/prepare_feature_inputs.js';
 import { composeDeployment } from './composer/compose_deployment.js';
 import { publishDeploymentManifest } from './composer/publish_deployment_manifest.js';
+import { backfillLegacyRelease } from './composer/backfill_legacy_release.js';
 import { checkContractConstants } from './contracts/check_contract_constants.js';
 import { generateL1Abis } from './contracts/generate_l1_abis.js';
 import { setupL1Dependencies } from './contracts/setup_l1_dependencies.js';
@@ -37,6 +50,7 @@ import { buildL1ResolverContracts } from './resolver/build_l1_resolver_contracts
 import { buildL1StealthDepositContracts } from './resolver/build_l1_stealth_deposit_contracts.js';
 import { checkResolverBootstrap } from './resolver/check_resolver_bootstrap.js';
 import { prepareAccounts, publishAccounts } from './names/accounts.js';
+import { importLegacyKeys } from './names/import_legacy_keys.js';
 import {
   namesPlanInputs,
   publishNamesPlan,
@@ -44,6 +58,12 @@ import {
   verifyNamesRepeatPlan,
 } from './names/common.js';
 import { prepareNameCore, publishNameCore } from './names/name_core.js';
+import {
+  currentBridgeRefs,
+  prepareForwardingTable,
+  publishForwardingTable,
+  setForwardingRows,
+} from './forwarding_table/forwarding_table.js';
 import { namesSmoke } from './names/names_smoke.js';
 import { checkOperatorRuntimeCommand } from './resolver/check_operator_runtime.js';
 import { checkResolverWatcherAccount } from './resolver/check_resolver_watcher_account.js';
@@ -63,7 +83,6 @@ import { seedAwsParams } from './seed_aws_params.js';
 import { buildHostBundle } from './tee/build_tee_host_bundle.js';
 import { buildProxyBundle } from './tee/build_tee_proxy_bundle.js';
 import { findHostRelease, publishHostRelease } from './tee/host_release.js';
-import { importTeeRelease, publishImportedTeeRelease } from './tee/import_tee_release.js';
 import { prepareFleet } from './tee/prepare_fleet.js';
 import { preparePublicTeeArtifacts, publishPublicTeeArtifacts } from './tee/public_artifacts.js';
 import { publishFleet } from './tee/publish_fleet.js';
@@ -78,8 +97,10 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   seed_aws_params: seedAwsParams,
   run_cmd_with_bridge_params: runCmdWithBridgeParams,
   prepare_bridge_inputs: prepareBridgeInputs,
+  prepare_bridge_factory_inputs: prepareBridgeFactoryInputs,
   resolve_tee_host_ami: resolveTeeHostAmiCommand,
   build_bridge_l1_contracts: buildBridgeL1Contracts,
+  build_feature_l1_contracts: buildFeatureL1Contracts,
   build_l1_contracts: buildBridgeL1Contracts,
   build_l1_name_registration_contracts: buildL1NameRegistrationContracts,
   build_l1_operation_executor_contract: buildL1OperationExecutorContract,
@@ -96,25 +117,31 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   build_tee_service_image: buildTeeServiceImage,
   check_contract_constants: checkContractConstants,
   check_bridge_plan: checkBridgePlan,
+  check_feature_plan: checkFeaturePlan,
+  check_bridge_factory_plan: checkBridgeFactoryPlan,
+  check_withdrawal_executor_plan: checkWithdrawalExecutorPlan,
   check_checkpointed_l2_token: checkCheckpointedL2Token,
   check_resolver_bootstrap: checkResolverBootstrap,
   check_operator_runtime: checkOperatorRuntimeCommand,
   compose_deployment: composeDeployment,
   publish_deployment_manifest: publishDeploymentManifest,
+  backfill_legacy_release: backfillLegacyRelease,
   bridge_current: writeBridgeCurrent,
+  bridge_factory_current: writeBridgeFactoryCurrent,
   write_resolver_db_url: writeResolverDbUrl,
   deploy_l2_token: async args => (await import('./bridge/deploy_l2_token.js')).deployL2Token(args),
   deploy_l2_broadcaster: async args => (await import('./channel/deploy_l2_broadcaster.js')).deployL2Broadcaster(args),
   derive_claim_fpc_address: async args =>
     (await import('./bridge/derive_claim_fpc_address.js')).deriveClaimFpcAddressCommand(args),
+  claim_fpc_password_hash: async args =>
+    (await import('./bridge/derive_claim_fpc_address.js')).claimFpcPasswordHashCommand(args),
   fetch_bridge_receipt: fetchBridgeReceipt,
+  fetch_bridge_factory: fetchBridgeFactory,
   names_plan_inputs: namesPlanInputs,
   names_smoke: namesSmoke,
   publish_tee_host_bundles: publishHostBundles,
   prepare_public_tee_artifacts: preparePublicTeeArtifacts,
   publish_public_tee_artifacts: publishPublicTeeArtifacts,
-  import_tee_release: importTeeRelease,
-  publish_imported_tee_release: publishImportedTeeRelease,
   publish_l2_token_artifact: publishL2TokenArtifact,
   publish_seed: publishSeed,
   check_resolver_watcher_account: checkResolverWatcherAccount,
@@ -123,8 +150,17 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   publish_names_plan: publishNamesPlan,
   prepare_accounts: prepareAccounts,
   publish_accounts: publishAccounts,
+  import_legacy_keys: importLegacyKeys,
   prepare_name_core: prepareNameCore,
   publish_name_core: publishNameCore,
+  current_bridge_refs: currentBridgeRefs,
+  current_feature_refs: currentFeatureRefs,
+  feature_pins: featurePinsCommand,
+  prepare_feature_inputs: prepareFeatureInputs,
+  publish_feature: publishFeature,
+  prepare_forwarding_table: prepareForwardingTable,
+  set_forwarding_rows: setForwardingRows,
+  publish_forwarding_table: publishForwardingTable,
   prepare_operator: prepareOperator,
   prepare_foundation: prepareFoundation,
   read_operator_image: readOperatorImage,
@@ -146,6 +182,8 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   publish_tee_service_image: publishTeeServiceImage,
   publish_service_record: publishServiceRecord,
   publish_bridge_receipt: publishBridgeReceipt,
+  publish_bridge_factory: publishBridgeFactory,
+  publish_bridge_factory_seed: publishBridgeFactorySeed,
   publish_resolver_image: publishResolverImage,
   relayer_prepare: prepareRelayer,
   relayer_check_inputs: checkRelayerInputs,
@@ -157,6 +195,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   select_l2: selectL2,
   setup_l1_dependencies: setupL1Dependencies,
   unit_id: unitIdCommand,
+  withdrawal_executor_pins: withdrawalExecutorPinsCommand,
 };
 
 const shellCommands: Record<string, { interpreter: 'bash' | 'sh'; group: string }> = {
@@ -169,14 +208,14 @@ const shellCommands: Record<string, { interpreter: 'bash' | 'sh'; group: string 
   build_enclave: { interpreter: 'bash', group: 'tee' },
   build_resolver_image: { interpreter: 'bash', group: 'resolver' },
   check_tee_eif: { interpreter: 'bash', group: 'tee' },
-  check_tee_pcr0: { interpreter: 'bash', group: 'tee' },
   deploy_bridge: { interpreter: 'bash', group: 'bridge' },
-  initialize_portal: { interpreter: 'sh', group: 'bridge' },
+  deploy_bridge_factory: { interpreter: 'bash', group: 'bridge_factory' },
+  deploy_feature: { interpreter: 'bash', group: 'feature' },
+  deploy_portal: { interpreter: 'sh', group: 'bridge' },
   publish_enclave: { interpreter: 'bash', group: 'tee' },
   run_etherplan: { interpreter: 'bash', group: 'etherplan' },
   run_l1_operations: { interpreter: 'bash', group: 'etherplan' },
   start_resolver_watcher: { interpreter: 'bash', group: 'resolver' },
-  tee_pcr0_approval: { interpreter: 'bash', group: 'tee' },
 };
 
 const available = [...Object.keys(commands), ...Object.keys(shellCommands)].sort().join(', ');

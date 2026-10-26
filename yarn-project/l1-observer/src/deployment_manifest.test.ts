@@ -2,6 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import type { Address } from 'viem';
 
 import {
+  defaultToken,
   distinctAddresses,
   manifestChainId,
   parseManifest,
@@ -21,8 +22,10 @@ import {
   TOKEN,
   WITHDRAWAL_SUBSIDY,
   ZERO_ADDRESS,
+  deploymentOf,
   entry,
   manifestDocument,
+  releasesDocument,
 } from './test_helpers.js';
 
 const PORTAL_A = '0x00000000000000000000000000000000000000AA';
@@ -31,13 +34,15 @@ const REGISTRY_B = '0x0000000000000000000000000000000000000003' as Address;
 const SIPA_FACTORY_B = '0x0000000000000000000000000000000000000014' as Address;
 const ACCOUNT_FACTORY_B = '0x0000000000000000000000000000000000000015' as Address;
 const OTHER = '0x0000000000000000000000000000000000000021' as Address;
+const EXECUTOR = '0x0000000000000000000000000000000000000022' as Address;
+const PAYOUT_TOKEN = '0x0000000000000000000000000000000000000023' as Address;
 describe('readManifest', () => {
-  it('parses a v4 document with a fetch it is given', async () => {
+  it('parses a schema 5 document with a fetch it is given', async () => {
     const fetchFn = fakeFetch({ ok: true, body: manifestDocument([entry({ portal: PORTAL_A })]) });
 
     const manifest = await readManifest(MANIFEST_URL, fetchFn as unknown as typeof fetch);
 
-    expect(manifest.schemaVersion).toBe('4');
+    expect(manifest.schemaVersion).toBe('5');
     expect(manifest.deployments).toHaveLength(1);
     expect(fetchFn.urls).toEqual([MANIFEST_URL]);
   });
@@ -68,33 +73,53 @@ describe('parseManifest', () => {
       { schemaVersion: '3', shared: {}, versions: {} },
       `${MANIFEST_URL} has unsupported schemaVersion "3"`,
     ],
-    ['a non-object document', 'text', `${MANIFEST_URL} has unsupported schemaVersion undefined`],
     [
-      'a missing deployments array',
-      { schemaVersion: '4', deployments: {} },
-      `${MANIFEST_URL} has no deployments array`,
+      'a schema 4 document',
+      { schemaVersion: '4', deployments: [entry()] },
+      `${MANIFEST_URL} has unsupported schemaVersion "4" (want "5")`,
     ],
-    ['an empty deployments array', { schemaVersion: '4', deployments: [] }, `${MANIFEST_URL} lists no deployments`],
-    ['a non-object entry', manifestDocument(['entry']), `${MANIFEST_URL} deployments[0].portal is missing: undefined`],
+    ['a non-object document', 'text', `${MANIFEST_URL} has unsupported schemaVersion undefined`],
+    ['a missing deployments array', releasesDocument({} as unknown[]), `${MANIFEST_URL} has no deployments array`],
+    ['an empty deployments array', releasesDocument([]), `${MANIFEST_URL} lists no deployments`],
+    [
+      'a non-object entry',
+      manifestDocument(['entry']),
+      `${MANIFEST_URL} deployments[0].bridges is missing or empty: undefined`,
+    ],
+    [
+      'a deployment without bridges',
+      releasesDocument([entry()]),
+      `${MANIFEST_URL} deployments[0].bridges is missing or empty: undefined`,
+    ],
+    [
+      'a deployment with an empty bridges array',
+      releasesDocument([{ ...entry(), bridges: [] }]),
+      `${MANIFEST_URL} deployments[0].bridges is missing or empty: []`,
+    ],
+    [
+      'a non-object bridge',
+      releasesDocument([{ ...deploymentOf(entry()), bridges: ['bridge'] }]),
+      `${MANIFEST_URL} deployments[0].bridges[0].portal is missing: undefined`,
+    ],
     [
       'a missing field',
       manifestDocument([entry({ label: undefined })]),
-      `${MANIFEST_URL} deployments[0].label is missing: undefined`,
+      `${MANIFEST_URL} deployments[0].bridges[0].label is missing: undefined`,
     ],
     [
       'an empty field',
       manifestDocument([entry({ chainId: '' })]),
-      `${MANIFEST_URL} deployments[0].chainId is missing: ""`,
+      `${MANIFEST_URL} deployments[0].bridges[0].chainId is missing: ""`,
     ],
     [
       'a malformed address',
       manifestDocument([entry({ token: '0x12' })]),
-      `${MANIFEST_URL} deployments[0].token is not an address: "0x12"`,
+      `${MANIFEST_URL} deployments[0].bridges[0].token is not an address: "0x12"`,
     ],
     [
       'a zero contract address',
       manifestDocument([entry({ sipaFactory: ZERO_ADDRESS })]),
-      `${MANIFEST_URL} deployments[0].sipaFactory is the zero address`,
+      `${MANIFEST_URL} deployments[0].bridges[0].sipaFactory is the zero address`,
     ],
     [
       'a non-numeric chain ID',
@@ -139,24 +164,156 @@ describe('parseManifest', () => {
     expect(distinctAddresses(manifest, 'accountFactory')).toEqual([ACCOUNT_FACTORY, ACCOUNT_FACTORY_B]);
   });
 
-  it('rejects two entries with the same portal in different case', () => {
+  it('keeps one entry for a portal that two deployments list, in any case', () => {
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      manifestDocument([
+        entry({ portal: PORTAL_A }),
+        entry({ portal: PORTAL_B, label: 'v2' }),
+        entry({ portal: PORTAL_A.toLowerCase(), label: 'v3' }),
+      ]),
+    );
+
+    expect(manifest.deployments.map(deployment => [deployment.label, deployment.portal])).toEqual([
+      ['v1', PORTAL_A],
+      ['v2', PORTAL_B],
+    ]);
+  });
+
+  it('keeps one entry for a portal that two deployments list with the same migration sources', () => {
+    const migrating = (label: string) =>
+      entry({
+        portal: PORTAL_A,
+        label,
+        bridgeId: 'brg-a',
+        features: {
+          'fea-mig': {
+            project: 'migration',
+            bridges: { destination: 'brg-a' },
+            contracts: { migrationExecutor: EXECUTOR, migrationExecutorSubsidy: OTHER },
+            variables: { sourcePortal: REGISTRY_B, payoutToken: PAYOUT_TOKEN },
+          },
+        },
+      });
+
+    const manifest = parseManifest(MANIFEST_URL, manifestDocument([migrating('v1'), migrating('v2')]));
+
+    expect(manifest.deployments.map(deployment => deployment.label)).toEqual(['v1']);
+  });
+
+  it('rejects two deployments that list one portal with other fields', () => {
     const value = manifestDocument([
       entry({ portal: PORTAL_A }),
-      entry({ portal: PORTAL_B, label: 'v2' }),
-      entry({ portal: PORTAL_A.toLowerCase(), label: 'v3' }),
+      entry({ portal: PORTAL_A, label: 'v2', nameRegistry: REGISTRY_B }),
     ]);
 
     expect(() => parseManifest(MANIFEST_URL, value)).toThrow(
-      `deployment env manifest ${MANIFEST_URL} lists portal ${PORTAL_A} twice: deployments[0] (v1) and deployments[2] (v3)`,
+      `deployment env manifest ${MANIFEST_URL} lists portal ${PORTAL_A} twice with another nameRegistry: deployments[0].bridges[0] (v1) and deployments[1].bridges[0] (v2)`,
     );
   });
 
-  it('rejects two entries with the same label', () => {
+  it('rejects two deployments with the same label', () => {
     const value = manifestDocument([entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B })]);
 
     expect(() => parseManifest(MANIFEST_URL, value)).toThrow(
-      `deployment env manifest ${MANIFEST_URL} lists label v1 twice: deployments[0] (${PORTAL_A}) and deployments[1] (${PORTAL_B})`,
+      `deployment env manifest ${MANIFEST_URL} lists label v1 twice: deployments[0] and deployments[1]`,
     );
+  });
+
+  it('makes one entry for each bridge of a deployment, and the entries share its label', () => {
+    const subsidyB = '0x0000000000000000000000000000000000000016' as Address;
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      releasesDocument([
+        deploymentOf(
+          entry({ portal: PORTAL_A }),
+          entry({ portal: PORTAL_B, l2Token: `0x${'22'.repeat(32)}`, depositSubsidy: subsidyB }),
+        ),
+        deploymentOf(entry({ portal: OTHER, label: 'v2' })),
+      ]),
+    );
+
+    expect(manifest.deployments.map(deployment => [deployment.label, deployment.portal])).toEqual([
+      ['v1', PORTAL_A],
+      ['v1', PORTAL_B],
+      ['v2', OTHER],
+    ]);
+    expect(manifest.deployments[1]).toMatchObject({
+      chainId: '11155111',
+      sipaFactory: SIPA_FACTORY,
+      nameRegistry: NAME_REGISTRY,
+      l2Token: `0x${'22'.repeat(32)}`,
+      depositSubsidy: subsidyB,
+    });
+    expect(manifest.deployments[0].depositSubsidy).toBe(DEPOSIT_SUBSIDY);
+    expect(distinctAddresses(manifest, 'depositSubsidy')).toEqual([DEPOSIT_SUBSIDY, subsidyB]);
+  });
+
+  it('rejects two bridges of one deployment with the same portal', () => {
+    const value = releasesDocument([
+      deploymentOf(entry({ portal: PORTAL_A }), entry({ portal: PORTAL_A.toLowerCase() })),
+    ]);
+
+    expect(() => parseManifest(MANIFEST_URL, value)).toThrow(
+      `deployment env manifest ${MANIFEST_URL} lists portal ${PORTAL_A} twice in one deployment: deployments[0].bridges[0] (v1) and deployments[0].bridges[1] (v1)`,
+    );
+  });
+
+  it('gives each bridge the migration sources whose destination it is', () => {
+    const deployment = deploymentOf(entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B }));
+    const [bridgeA, bridgeB] = deployment.bridges as Record<string, unknown>[];
+    const migration = (destination: string, subsidy: Address, sourcePortal: Address) => ({
+      project: 'migration',
+      bridges: { destination },
+      contracts: { migrationExecutor: EXECUTOR, migrationExecutorSubsidy: subsidy },
+      variables: { sourcePortal, payoutToken: PAYOUT_TOKEN },
+    });
+    const value = releasesDocument([
+      {
+        ...deployment,
+        bridges: [
+          { ...bridgeA, bridgeId: 'brg-a', deployedAtBlock: '42' },
+          { ...bridgeB, bridgeId: 'brg-b' },
+        ],
+        features: {
+          'fea-mig-a': migration('brg-a', OTHER, REGISTRY_B),
+          'fea-sky': { project: 'sky', bridges: { dai: 'brg-a' }, contracts: {} },
+        },
+      },
+    ]);
+
+    const [a, b] = parseManifest(MANIFEST_URL, value).deployments;
+
+    expect(a.migrationSources).toEqual([
+      { subsidy: OTHER, portal: REGISTRY_B, executor: EXECUTOR, payoutToken: PAYOUT_TOKEN, fromBlock: '42' },
+    ]);
+    expect(b.migrationSources).toBeUndefined();
+  });
+
+  it('rejects a migration feature without a migration executor', () => {
+    const value = manifestDocument([
+      entry({
+        portal: PORTAL_A,
+        bridgeId: 'brg-a',
+        features: {
+          'fea-mig': {
+            project: 'migration',
+            bridges: { destination: 'brg-a' },
+            contracts: { migrationExecutorSubsidy: OTHER },
+            variables: { sourcePortal: REGISTRY_B, payoutToken: PAYOUT_TOKEN },
+          },
+        },
+      }),
+    ]);
+
+    expect(() => parseManifest(MANIFEST_URL, value)).toThrow('features.fea-mig.contracts.migrationExecutor is missing');
+  });
+
+  it('takes the label of a bridge from its deployment', () => {
+    const deployment = deploymentOf(entry({ portal: PORTAL_A }));
+    const value = releasesDocument([{ ...deployment, bridges: [{ ...entry({ portal: PORTAL_A }), label: 'v9' }] }]);
+
+    expect(parseManifest(MANIFEST_URL, value).deployments.map(item => item.label)).toEqual(['v1']);
   });
 
   it('reads an entry published before the subsidy and broadcaster renames', () => {
@@ -244,6 +401,23 @@ describe('parseManifest', () => {
     expect(distinctAddresses(manifest, 'depositSubsidy')).toEqual([DEPOSIT_SUBSIDY]);
   });
 
+  it('reads the escrow factories of an entry', () => {
+    const factories = {
+      swapEscrowFactory: '0x0000000000000000000000000000000000000021',
+      swapEscrowFactoryV2: '0x0000000000000000000000000000000000000022',
+      cctpBridgeEscrowFactory: '0x0000000000000000000000000000000000000023',
+      acrossBridgeEscrowFactory: '0x0000000000000000000000000000000000000024',
+    };
+
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      manifestDocument([entry(factories), entry({ portal: PORTAL_B, label: 'v2' })]),
+    );
+
+    expect(manifest.deployments[0]).toMatchObject(factories);
+    expect(manifest.deployments[1].swapEscrowFactoryV2).toBeUndefined();
+  });
+
   it('accepts a bridge-only entry without the account and name contracts', () => {
     const bridge = entry({ portal: PORTAL_B, label: 'v2' });
     delete bridge.sipaFactory;
@@ -306,6 +480,38 @@ describe('manifest handles', () => {
   it('returns the one value of a handle every entry shares', () => {
     expect(singleAddress(manifest, 'token')).toBe(TOKEN);
     expect(manifestChainId(manifest)).toBe(11155111);
+  });
+
+  it('takes the fee token as the default token of entries with several tokens', () => {
+    const twoTokens = parseManifest(
+      MANIFEST_URL,
+      manifestDocument([
+        entry({ portal: PORTAL_A, feeToken: TOKEN }),
+        entry({ portal: PORTAL_B, label: 'v2', token: OTHER, feeToken: TOKEN }),
+      ]),
+    );
+
+    expect(defaultToken(twoTokens)).toBe(TOKEN);
+    expect(distinctAddresses(twoTokens, 'token')).toEqual([TOKEN, OTHER]);
+  });
+
+  it('takes the shared token as the default token without a fee token, and rejects other tokens', () => {
+    expect(defaultToken(manifest)).toBe(TOKEN);
+    const value = manifestDocument([
+      entry({ portal: PORTAL_A }),
+      entry({ portal: PORTAL_B, label: 'v2', token: OTHER }),
+    ]);
+
+    expect(() => parseManifest(MANIFEST_URL, value)).toThrow(`disagree on token: ${PORTAL_A} has ${TOKEN}`);
+  });
+
+  it('rejects entries that disagree on the fee token', () => {
+    const value = manifestDocument([
+      entry({ portal: PORTAL_A, feeToken: TOKEN }),
+      entry({ portal: PORTAL_B, label: 'v2', token: OTHER, feeToken: OTHER }),
+    ]);
+
+    expect(() => parseManifest(MANIFEST_URL, value)).toThrow(`disagree on feeToken: ${TOKEN}, ${OTHER}`);
   });
 
   it('rejects a handle the entries disagree on', () => {

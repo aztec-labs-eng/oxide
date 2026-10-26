@@ -1,14 +1,14 @@
-import { NO_FROM } from '@aztec/aztec.js/account';
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { L1FeeJuicePortalManager } from '@aztec/aztec.js/ethereum';
-import { FeeJuicePaymentMethodWithClaim } from '@aztec/aztec.js/fee';
-import { Fr } from '@aztec/aztec.js/fields';
-import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
-import type { AztecNode } from '@aztec/aztec.js/node';
-import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
-import { type AccountManager, ContractInitializationStatus } from '@aztec/aztec.js/wallet';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { createLogger } from '@aztec/foundation/log';
+import { NO_FROM } from '@aztec-labs/aztec.js/account';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { L1FeeJuicePortalManager } from '@aztec-labs/aztec.js/ethereum';
+import { FeeJuicePaymentMethodWithClaim } from '@aztec-labs/aztec.js/fee';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { waitForL1ToL2MessageReady } from '@aztec-labs/aztec.js/messaging';
+import type { AztecNode } from '@aztec-labs/aztec.js/node';
+import { getFeeJuiceBalance } from '@aztec-labs/aztec.js/utils';
+import { type AccountManager, ContractInitializationStatus } from '@aztec-labs/aztec.js/wallet';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import { createLogger } from '@aztec-labs/foundation/log';
 
 import type { PasskeyTestEmbeddedWallet } from './passkey_test_account/index.js';
 

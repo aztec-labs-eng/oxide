@@ -6,23 +6,21 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { bridgeUnit } from '../bridge/bridge_receipt.js';
+import { bridgeFactoryUnit } from '../bridge_factory/bridge_factory_receipt.js';
 import { fleetUnit } from '../tee/fleet_record.js';
-import { addBridge, bridgeCandidate, dev, fakeAws, hex, hostRelease } from './fixtures.js';
+import { addBridgeFactory, bridgeFactoryCandidate, dev, fakeAws, hex, hostRelease } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 const id = 'flt-v1';
-// A release names a build of a bridge, not a fleet.
+// A release names a build of an enclave, not a fleet or a bridge.
 const hostId = 'enc-0123456789ab';
 
 test('first fleet uses exact records and only advances current after readiness', t => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-fleet-catalog-test-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const catalog = fakeAws(directory);
-  const artifact = catalog.addBytes('artifacts/contracts/l2-token', Buffer.from('token artifact'), 'OxideToken.json');
-  const l2Artifact = { ...artifact, classId: hex('7', 64) };
-  const { ref: bridge, seedRef } = addBridge(catalog, 'brg-v1', { l2Artifact });
-  const host = catalog.add(`deployments/host/${hostId}`, hostRelease(catalog, hostId, bridge));
+  const host = catalog.add(`deployments/host/${hostId}`, hostRelease(hostId));
+  const { ref: factory, seedRef, candidate } = addBridgeFactory(catalog, 'bfc-v1', host);
   const image = (name: 'registrar' | 'router', digest: string) =>
     catalog.add(`deployments/service/${name}`, {
       environment: 'dev',
@@ -35,7 +33,7 @@ test('first fleet uses exact records and only advances current after readiness',
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ...catalog.env,
-    TEE_BRIDGE_REFERENCE: JSON.stringify(bridge),
+    TEE_BRIDGE_FACTORY_REFERENCE: JSON.stringify(factory),
     TEE_HOST_REFERENCE: JSON.stringify(host),
     TEE_REGISTRAR_REFERENCE: JSON.stringify(registrar),
     TEE_ROUTER_REFERENCE: JSON.stringify(router),
@@ -47,7 +45,16 @@ test('first fleet uses exact records and only advances current after readiness',
   const prepared = invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1');
   assert.equal(prepared.status, 0, prepared.stderr);
   const vars = JSON.parse(readFileSync(path.join(output, 'services-1.tfvars.json'), 'utf8'));
-  assert.equal(vars.releases[0].host_release.path, host.path);
+  assert.deepEqual(vars.releases, [{ id: hostId, host_release: host }]);
+  // The registrar registers enclaves on the bridge factory's TeeRegistry.
+  assert.deepEqual(vars.bridge_factory, factory);
+  assert.deepEqual(vars.tee_registry, {
+    address: hex('7', 40),
+    deployment_block: '17',
+    code_hash: hex('7', 64),
+    l1_chain_id: dev.chain.chainId,
+    rollup_version: candidate.rollupVersion,
+  });
   assert.equal(vars.registrar_image.endsWith(`@sha256:${'1'.repeat(64)}`), true);
   assert.equal(vars.registrar_version, `sha256:${'1'.repeat(64)}`);
   assert.equal(vars.router_version, `sha256:${'2'.repeat(64)}`);
@@ -58,52 +65,51 @@ test('first fleet uses exact records and only advances current after readiness',
   env.TEE_ROUTER_REFERENCE = JSON.stringify(router);
   env.TEE_HOST_REFERENCE = JSON.stringify({ ...host, sha256: '0'.repeat(64) });
   assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr, /content addressed/);
-  env.TEE_HOST_REFERENCE = JSON.stringify(host);
-  const changedBridge = catalog.addRecord(
-    bridgeUnit,
-    'brg-v1',
-    bridgeCandidate('brg-v1', seedRef, {
-      l2Artifact,
-      portal: hex('9', 40),
-      l2Deployment: { address: hex('2', 64), portal: hex('9', 40), verifiedAt: 'checkpointed', classId: hex('7', 64) },
-    }),
-    { current: false },
+  // A host release of another enclave cannot register on the factory's TeeRegistry.
+  const otherEnclave = catalog.add(
+    'deployments/host/enc-aaaaaaaaaaaa',
+    hostRelease('enc-aaaaaaaaaaaa', { pcr0: 'CD'.repeat(48) }),
   );
-  env.TEE_BRIDGE_REFERENCE = JSON.stringify(changedBridge);
+  env.TEE_HOST_REFERENCE = JSON.stringify(otherEnclave);
   assert.match(
     invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr,
-    /host release was built for another bridge/,
+    /PCR0 differs from the PCR0 of bridge factory bfc-v1/,
   );
-  // Any revision of the fleet's bridge serves; the services root still gets the bridge the host was built with.
-  const periphery = catalog.addRecord(
-    bridgeUnit,
-    'brg-v1',
-    bridgeCandidate('brg-v1', seedRef, { l2Artifact, proverSubsidy: hex('8', 40) }),
-    { current: false },
+  // A host release of an enclave built for one bridge is refused.
+  const legacy = catalog.add('deployments/host/enc-bbbbbbbbbbbb', {
+    ...hostRelease('enc-bbbbbbbbbbbb'),
+    bridgeContext: {},
+  });
+  env.TEE_HOST_REFERENCE = JSON.stringify(legacy);
+  assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr, /built for one bridge/);
+  env.TEE_HOST_REFERENCE = JSON.stringify(host);
+  // Any revision of the fleet's bridge factory serves.
+  const revision = catalog.addRecord(
+    bridgeFactoryUnit,
+    'bfc-v1',
+    bridgeFactoryCandidate('bfc-v1', seedRef, host, { sourceCommit: 'b'.repeat(40) }),
+    { current: false, previous: factory },
   );
-  env.TEE_BRIDGE_REFERENCE = JSON.stringify(periphery);
+  env.TEE_BRIDGE_FACTORY_REFERENCE = JSON.stringify(revision);
   const revised = invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1');
   assert.equal(revised.status, 0, revised.stderr);
-  assert.deepEqual(
-    JSON.parse(readFileSync(path.join(output, 'services-1.tfvars.json'), 'utf8')).releases[0].bridge,
-    bridge,
-  );
-  assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'selection.json'), 'utf8')).bridge, periphery);
-  env.TEE_BRIDGE_REFERENCE = JSON.stringify(bridge);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'selection.json'), 'utf8')).bridgeFactory, revision);
+  // A rollout may name the factory by ID instead; it runs on the factory's current revision.
+  delete env.TEE_BRIDGE_FACTORY_REFERENCE;
+  env.TEE_BRIDGE_FACTORY_ID = 'bfc-v1';
+  const byId = invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1');
+  assert.equal(byId.status, 0, byId.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'selection.json'), 'utf8')).bridgeFactory, factory);
+  delete env.TEE_BRIDGE_FACTORY_ID;
+  env.TEE_BRIDGE_FACTORY_REFERENCE = JSON.stringify(factory);
   assert.equal(invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1').status, 0);
-  const otherChain = catalog.add('deployments/bridge/brg-v1', { ...catalog.read(bridge.path), l1ChainId: 1 });
-  env.TEE_BRIDGE_REFERENCE = JSON.stringify(otherChain);
+  const otherChain = catalog.add('deployments/bridge-factory/bfc-v1', { ...catalog.read(factory.path), l1ChainId: 1 });
+  env.TEE_BRIDGE_FACTORY_REFERENCE = JSON.stringify(otherChain);
   assert.match(
     invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr,
-    /bridge receipt was deployed on another chain/,
+    /bridge factory receipt was deployed on another chain/,
   );
-  const otherBridge = addBridge(catalog, 'brg-v2', { l2Artifact }).ref;
-  env.TEE_BRIDGE_REFERENCE = JSON.stringify(otherBridge);
-  assert.match(
-    invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr,
-    /host release was built for another bridge/,
-  );
-  env.TEE_BRIDGE_REFERENCE = JSON.stringify(bridge);
+  env.TEE_BRIDGE_FACTORY_REFERENCE = JSON.stringify(factory);
   const hostBytes = Buffer.from(JSON.stringify(catalog.read(host.path)));
   catalog.overwrite(host.path, Buffer.from('{}'));
   assert.match(invoke('prepare_fleet', 'services', id, output, 'test-bucket').stderr, /SHA256 mismatch/);
@@ -117,7 +123,8 @@ test('first fleet uses exact records and only advances current after readiness',
     path.join(output, 'services-outputs.json'),
     JSON.stringify({
       fleet_id: tfOutput(id),
-      bridge_ref: tfOutput(bridge),
+      bridge_factory_ref: tfOutput(factory),
+      tee_registry: tfOutput(hex('7', 40)),
       host_ref: tfOutput(host),
       registrar_image: tfOutput(vars.registrar_image),
       router_image: tfOutput(vars.router_image),
@@ -156,31 +163,26 @@ test('first fleet uses exact records and only advances current after readiness',
   assert.equal(record.previous, null);
   assert.equal('bridge' in record, false);
   assert.deepEqual(record.requires, {
-    bridge: {
-      kind: 'bridge',
-      id: 'brg-v1',
-      anchorSha256: catalog.read(bridge.path).anchorSha256,
+    bridgeFactory: {
+      kind: 'bridgeFactory',
+      id: 'bfc-v1',
+      anchorSha256: catalog.read(factory.path).anchorSha256,
       pin: 'identity',
-      ref: bridge,
+      ref: factory,
     },
   });
 
-  // Fleet IDs are free names: a second fleet runs the same release of the same bridge.
+  // Fleet IDs are free names: a second fleet runs the same release of the same bridge factory.
   const sibling = invoke('prepare_fleet', 'services', 'flt-v2', path.join(directory, 'sibling'), 'test-bucket', '1');
   assert.equal(sibling.status, 0, sibling.stderr);
-  // The first revision fixed this fleet's bridge; moving it needs a new fleet ID.
-  const otherBridgeHost = catalog.add(
-    'deployments/host/enc-fedcba987654',
-    hostRelease(catalog, 'enc-fedcba987654', otherBridge),
-  );
-  env.TEE_BRIDGE_REFERENCE = JSON.stringify(otherBridge);
-  env.TEE_HOST_REFERENCE = JSON.stringify(otherBridgeHost);
+  // The first revision fixed this fleet's bridge factory; moving it needs a new fleet ID.
+  const otherFactory = addBridgeFactory(catalog, 'bfc-v2', host, { teeRegistry: hex('9', 40) }).ref;
+  env.TEE_BRIDGE_FACTORY_REFERENCE = JSON.stringify(otherFactory);
   assert.match(
     invoke('prepare_fleet', 'services', id, output, 'test-bucket', '1').stderr,
-    /bridge is fixed for flt-v1; a new value needs a new fleet ID/,
+    /bridgeFactory is fixed for flt-v1; a new value needs a new fleet ID/,
   );
-  env.TEE_BRIDGE_REFERENCE = JSON.stringify(bridge);
-  env.TEE_HOST_REFERENCE = JSON.stringify(host);
+  env.TEE_BRIDGE_FACTORY_REFERENCE = JSON.stringify(factory);
 
   const nextRouter = image('router', '3'.repeat(64));
   env.TEE_ROUTER_REFERENCE = JSON.stringify(nextRouter);
@@ -190,12 +192,13 @@ test('first fleet uses exact records and only advances current after readiness',
   assert.deepEqual(selection.host, host);
   assert.equal(selection.amiId, 'ami-1234abcd');
   assert.deepEqual(selection.previous, first);
-  assert.deepEqual(selection.changes, { first: false, bridge: false, host: false, services: true });
+  assert.deepEqual(selection.changes, { first: false, bridgeFactory: false, host: false, services: true });
   const hostPlan = invoke('prepare_fleet', 'releases', id, output, 'test-bucket');
   assert.equal(hostPlan.status, 0, hostPlan.stderr);
   const releaseVars = JSON.parse(readFileSync(path.join(output, 'releases.tfvars.json'), 'utf8'));
   assert.equal(releaseVars.host_id, hostId);
   assert.equal(releaseVars.expected_account_id, dev.accountId);
+  assert.equal(releaseVars.alarm_topic_arn, env.ALERTS_TOPIC_ARN);
   assert.deepEqual(releaseVars.hosts, { [hostId]: { ref: host, ami_id: 'ami-1234abcd' } });
   // dev has no teeFleet, so the releases root keeps its default host shape.
   for (const name of ['instance_type', 'desired_capacity', 'max_size', 'enclave_cpu_count', 'enclave_memory_mib']) {
@@ -237,14 +240,13 @@ test('first fleet uses exact records and only advances current after readiness',
   assert.equal(hostUpdate.status, 0, hostUpdate.stderr);
   const hostSelection = JSON.parse(readFileSync(path.join(output, 'selection.json'), 'utf8'));
   assert.deepEqual(hostSelection.services, { registrar, router: nextRouter });
-  assert.deepEqual(hostSelection.changes, { first: false, bridge: false, host: true, services: false });
+  assert.deepEqual(hostSelection.changes, { first: false, bridgeFactory: false, host: true, services: false });
   const overlapServices = JSON.parse(readFileSync(path.join(output, 'services-1.tfvars.json'), 'utf8'));
   assert.deepEqual(
     overlapServices.releases.map((release: { id: string }) => release.id),
     [newHostId, hostId],
   );
-  assert.deepEqual(overlapServices.releases[1].host_release, host);
-  assert.deepEqual(overlapServices.releases[1].bridge, bridge);
+  assert.deepEqual(overlapServices.releases[1], { id: hostId, host_release: host });
   env.TEE_OUTPUTS_ONLY = '1';
   const retained = invoke('prepare_fleet', 'releases', id, output, 'test-bucket');
   assert.equal(retained.status, 0, retained.stderr);

@@ -12,7 +12,7 @@ const boot = path.join(root, 'tee-host/bin/boot-tee');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const pcr = letter => letter.repeat(96);
 
-function fixture(bridgeId = 'brg-v1', catalogPrefix = 'oxide-poc/dev/') {
+function fixture(catalogPrefix = 'oxide-poc/dev/') {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'oxide-host-test-'));
   const bin = path.join(dir, 'bin');
   mkdirSync(bin);
@@ -21,16 +21,9 @@ function fixture(bridgeId = 'brg-v1', catalogPrefix = 'oxide-poc/dev/') {
   const hostPath = path.join(dir, 'host-release.json');
   const eif = Buffer.from('test EIF bytes');
   writeFileSync(eifPath, eif);
-  const bridgeContext = {
-    PORTAL_ADDRESS: `0x${'1'.repeat(40)}`,
-    L1_CHAIN_ID: '1',
-    L2_TOKEN_ADDRESS: `0x${'2'.repeat(64)}`,
-    ROLLUP_VERSION: '0',
-  };
   const measurements = { PCR0: pcr('A'), PCR1: pcr('B'), PCR2: pcr('C') };
   const sourceCommit = 'a'.repeat(40);
   const releaseId = 'enc-dev-test-001';
-  const bridgeSha = 'c'.repeat(64);
   const files = {
     'package.json': Buffer.from(JSON.stringify({ name: '@oxide/tee-proxy', type: 'module' })).toString('base64'),
     'dest/framing.js': Buffer.from('export const frame = x => x;').toString('base64'),
@@ -40,14 +33,10 @@ function fixture(bridgeId = 'brg-v1', catalogPrefix = 'oxide-poc/dev/') {
   writeFileSync(bundlePath, bundle);
   const host = {
     environment: 'dev', hostReleaseId: releaseId, sourceCommit,
-    requires: { bridge: {
-      kind: 'bridge', id: bridgeId, anchorSha256: 'd'.repeat(64), pin: 'identity',
-      ref: { path: `${catalogPrefix}deployments/bridge/${bridgeId}/${bridgeSha}.json`, sha256: bridgeSha },
-    } },
     eif: { path: `${catalogPrefix}artifacts/host/eif/${hash(eif)}/oxide.eif`, sha256: hash(eif) },
     hostRuntimeBundle: { path: `${catalogPrefix}artifacts/host/runtime/${'1'.repeat(64)}/host-runtime.tar.gz`, sha256: '1'.repeat(64) },
     proxyBundle: { path: `${catalogPrefix}artifacts/host/proxy/${hash(bundle)}/proxy.bundle`, sha256: hash(bundle) },
-    measurements, bridgeContext,
+    measurements,
   };
   writeFileSync(hostPath, JSON.stringify(host));
   const hostSha = hash(readFileSync(hostPath));
@@ -104,27 +93,10 @@ test('valid pinned release reaches the launch gate', () => {
   assert.match(readFileSync(f.env.FAKE_SYSTEMCTL_LOG, 'utf8'), /restart nitro-enclaves-allocator.service/);
 });
 
-test('bridge ID with a custom prefix reaches the launch gate', () => {
-  const f = fixture('sky-v2');
-  const result = f.execute();
-  assert.equal(result.status, 0, result.stderr);
-  assert.ok(existsSync(path.join(f.dir, 'run/verified.json')));
-});
-
 test('catalog keys can use the configured prefix', () => {
-  const f = fixture('brg-v1', 'releases/dev/');
+  const f = fixture('releases/dev/');
   const result = f.execute();
   assert.equal(result.status, 0, result.stderr);
-});
-
-test('invalid bridge IDs stop before launch', () => {
-  for (const id of ['Brg-dev-test', 'sky_v0', 'sky-v01-', `sky-v${'1'.repeat(28)}`]) {
-    const f = fixture(id);
-    const result = f.execute();
-    assert.notEqual(result.status, 0, id);
-    assert.match(result.stderr, /invalid bridge id/, id);
-    assert.ok(!existsSync(path.join(f.dir, 'run/verified.json')));
-  }
 });
 
 test('changed host release bytes stop before launch', () => {
@@ -145,60 +117,37 @@ test('wrong host release reference stops before launch', () => {
   assert.ok(!existsSync(path.join(f.dir, 'run/verified.json')));
 });
 
-test('host release with an invalid bridge path stops before launch', () => {
-  const f = fixture();
+// Rewrites the host release and repins it in the descriptor, as a catalog record with these bytes would be.
+function rewriteHost(f, change) {
   const host = JSON.parse(readFileSync(f.hostPath, 'utf8'));
-  host.requires.bridge.ref.path = 'oxide-poc/prod/deployments/bridge/wrong.json';
+  change(host);
   writeFileSync(f.hostPath, JSON.stringify(host));
   f.descriptor.hostRelease.sha256 = hash(readFileSync(f.hostPath));
   f.descriptor.hostRelease.path = `oxide-poc/dev/deployments/host/${f.descriptor.releaseId}/${f.descriptor.hostRelease.sha256}.json`;
   writeFileSync(f.descriptorPath, JSON.stringify(f.descriptor));
+}
+
+test('host release with an invalid artifact path stops before launch', () => {
+  const f = fixture();
+  rewriteHost(f, host => { host.proxyBundle.path = 'oxide-poc/prod/artifacts/host/proxy/wrong.bundle'; });
   const result = f.execute();
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /catalog reference has wrong path/);
   assert.ok(!existsSync(path.join(f.dir, 'run/verified.json')));
 });
 
-test('custom bridge ID must match the catalog path', () => {
-  const f = fixture('sky-v2');
-  const host = JSON.parse(readFileSync(f.hostPath, 'utf8'));
-  host.requires.bridge.ref.path = host.requires.bridge.ref.path.replace('/sky-v2/', '/brg-v1/');
-  writeFileSync(f.hostPath, JSON.stringify(host));
-  f.descriptor.hostRelease.sha256 = hash(readFileSync(f.hostPath));
-  f.descriptor.hostRelease.path = `oxide-poc/dev/deployments/host/${f.descriptor.releaseId}/${f.descriptor.hostRelease.sha256}.json`;
-  writeFileSync(f.descriptorPath, JSON.stringify(f.descriptor));
-  const result = f.execute();
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /bridge dependency ID differs from catalog path/);
-  assert.ok(!existsSync(path.join(f.dir, 'run/verified.json')));
-});
-
-test('host release without a bridge dependency stops before launch', () => {
-  const f = fixture();
-  const host = JSON.parse(readFileSync(f.hostPath, 'utf8'));
-  delete host.requires.bridge;
-  writeFileSync(f.hostPath, JSON.stringify(host));
-  f.descriptor.hostRelease.sha256 = hash(readFileSync(f.hostPath));
-  f.descriptor.hostRelease.path = `oxide-poc/dev/deployments/host/${f.descriptor.releaseId}/${f.descriptor.hostRelease.sha256}.json`;
-  writeFileSync(f.descriptorPath, JSON.stringify(f.descriptor));
-  const result = f.execute();
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /invalid bridge dependency/);
-  assert.ok(!existsSync(path.join(f.dir, 'run/verified.json')));
-});
-
-test('an imported host release names its public release instead of a bridge', () => {
-  const f = fixture();
-  const host = JSON.parse(readFileSync(f.hostPath, 'utf8'));
-  delete host.requires.bridge;
-  host.publicRelease = { manifest: { path: `tee/v1/releases/${'e'.repeat(64)}.json`, sha256: 'e'.repeat(64) } };
-  writeFileSync(f.hostPath, JSON.stringify(host));
-  f.descriptor.hostRelease.sha256 = hash(readFileSync(f.hostPath));
-  f.descriptor.hostRelease.path = `oxide-poc/dev/deployments/host/${f.descriptor.releaseId}/${f.descriptor.hostRelease.sha256}.json`;
-  writeFileSync(f.descriptorPath, JSON.stringify(f.descriptor));
-  const result = f.execute();
-  assert.equal(result.status, 0, result.stderr);
-  assert.ok(existsSync(path.join(f.dir, 'run/verified.json')));
+test('host release built for one bridge stops before launch', () => {
+  for (const change of [
+    host => { host.requires = { bridge: { kind: 'bridge' } }; },
+    host => { host.bridgeContext = { PORTAL_ADDRESS: `0x${'1'.repeat(40)}` }; },
+  ]) {
+    const f = fixture();
+    rewriteHost(f, change);
+    const result = f.execute();
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /host release was built for one bridge/);
+    assert.ok(!existsSync(path.join(f.dir, 'run/verified.json')));
+  }
 });
 
 test('changed EIF bytes stop before launch', () => {

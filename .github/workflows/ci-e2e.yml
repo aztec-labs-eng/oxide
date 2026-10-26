@@ -10,7 +10,7 @@ name: CI - E2E
 # their own root Yarn workspace. The `e2e`
 # matrix fans the suite out one test file per runner. The e2e files are
 # independent: each boots its own anvil + in-process Aztec node through
-# `@aztec/end-to-end`'s `setup()` (or `startAnvil` for the suites without a
+# `@aztec-labs/end-to-end`'s `setup()` (or `startAnvil` for the suites without a
 # rollup) in `beforeAll`, so this is wall-clock parallelism without paying
 # bootstrap N times.
 
@@ -36,7 +36,9 @@ jobs:
       !github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'ci-draft')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
+    outputs:
+      migration-matrix: ${{ steps.migration-matrix.outputs.matrix }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -107,6 +109,13 @@ jobs:
           NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
         run: ./bootstrap.sh
 
+      - name: List the migration test shards
+        # One shard for each source in the source list, so a new source gets its own shard with no change here.
+        id: migration-matrix
+        run: |
+          set -euo pipefail
+          echo "matrix=$(jq -c '{source: [.sources[].id]}' migration/sources.json)" >> "$GITHUB_OUTPUT"
+
       - name: Pack bootstrapped workspace
         # Capture the whole tree (source + every build output + node_modules)
         # so shards reproduce a byte-identical bootstrapped checkout without
@@ -140,6 +149,7 @@ jobs:
     name: lint @oxide/* workspaces
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Check out the composite action
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -171,6 +181,7 @@ jobs:
     name: jest @oxide/* workspaces with a `test` script
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     # resolver-service's store + rate-limiter contract suites run against every backend they ship. The Postgres and
     # Redis legs skip themselves when these URLs are absent, so a local `yarn test` needs no containers.
     services:
@@ -260,7 +271,7 @@ jobs:
   deploy-tooling:
     name: deploy tooling tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -280,7 +291,7 @@ jobs:
     name: "e2e: ${{ matrix.suite }}"
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 28
     # resolver_service boots the real gateway, whose rate limiter is fleet-wide and so always backed by a shared
     # store. Only that shard sets matrix.valkey; an empty image does not start the service, which saves the
     # container start and its health checks on every other shard.
@@ -300,13 +311,12 @@ jobs:
           - e2e_deposit_subsidy/first_sweep
           - e2e_deposit_subsidy/resweep
           - e2e_deposit_subsidy/registration
-          - e2e_deposit_subsidy/metadata_update
+          - e2e_deposit_subsidy/user_op
           - e2e_l1_operation_relayer_submission
           - e2e_l1_operation_refunds
           - e2e_registration_relayer_submission
-          - e2e_update_metadata_sipa/current_schema
-          - e2e_update_metadata_sipa/v2_new_rollup
-          - e2e_update_metadata_sipa/v2_same_rollup
+          - e2e_record_update
+          - e2e_passkey_rotation
           - e2e_fpc_funding
           - e2e_oxide_portal/delegated_operations
           - e2e_oxide_portal/withdraw_flows
@@ -316,7 +326,7 @@ jobs:
           - e2e_oxide_portal/multi_withdrawal_collision
           - e2e_oxide_portal/two_signer_withdrawal
           - e2e_frozen_notes_refund
-          - e2e_frozen_deposit_refund
+          - e2e_frozen_deposits_refund
           - e2e_unprocessed_deposit_refund
           - e2e_tipped_withdrawal/regular_withdrawal
           - e2e_tipped_withdrawal/refund_withdrawal
@@ -328,14 +338,17 @@ jobs:
           - e2e_withdrawal_l1_operation_relayer/current_deployment
           - e2e_withdrawal_l1_operation_relayer/historical_deployment
           - e2e_relayer_floor
+          - e2e_portal_version_relayer
           - e2e_withdrawal_subsidy
+          - e2e_refund_subsidy/frozen_notes
+          - e2e_refund_subsidy/frozen_notes_max
+          - e2e_refund_subsidy/deposit_refunds
           - e2e_epoch_proofs_relayer
           - e2e_proof_validation/refund_proofs
           - name_resolution
           - resolver_service
           - sipa_recovery
           - escrow_recovery
-          - migration_source_runner
         include:
           - suite: resolver_service
             valkey: valkey/valkey:7-alpine
@@ -373,3 +386,97 @@ jobs:
         # shard's file. node_modules + artifacts came from the tarball, so
         # this neither installs nor rebuilds.
         run: yarn workspace @oxide/end-to-end run test:e2e "${{ matrix.suite }}"
+
+  migration-shard:
+    name: "inter-rollup migration: ${{ matrix.source }}"
+    needs: build
+    runs-on: ubuntu-latest
+    # The build job (25) and a shard (25) fit inside ci-required's wait.
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.build.outputs.migration-matrix) }}
+    steps:
+      - name: Check out the composite action
+        # The sparse checkout also gives the unpacked tree its `.git`, which the current-code source reads to stage its runner.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          sparse-checkout: .github
+
+      - name: Set up toolchain (node + aztec)
+        # This checkout's toolchain only. Each source artifact brings its own Node and its own old-toolchain binaries.
+        uses: ./.github/actions/setup-aztec-toolchain
+
+      - name: Download bootstrapped workspace
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: e2e-workspace
+          path: ${{ runner.temp }}
+
+      - name: Unpack bootstrapped workspace
+        run: tar --use-compress-program='zstd -d' -xf "$RUNNER_TEMP/e2e-workspace.tzst" -C .
+
+      - name: Restore source artifacts
+        # Artifacts are named by their digest, and the migration tests check the digest of every copy they use, so
+        # this cache only saves the download. A run from an empty cache gives the same result.
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.cache/oxide-migration/*.tar.zst
+          key: migration-sources-${{ matrix.source }}-${{ hashFiles('migration/sources.json') }}
+
+      - name: Restore the CRS
+        # Only the current-code source stages a runner, and staging reads the CRS from this cache before it downloads.
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.cache/oxide-migration/crs
+          key: migration-crs-${{ hashFiles('yarn-project/end-to-end/src/migration_runner/prepare_crs.ts') }}
+
+      - name: Fetch source artifacts
+        # The release is private, so the tests cannot fetch it over plain HTTPS. This step downloads the shard's pinned
+        # artifact with the job's token into the cache, named by its digest. The tests check the digest of every copy.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ matrix.source }}
+        run: |
+          set -euo pipefail
+          dir="$HOME/.cache/oxide-migration"
+          mkdir -p "$dir"
+          jq -r --arg id "$SOURCE" '.sources[] | select(.id == $id and .artifact) | "\(.artifact.file) \(.artifact.sha256)"' \
+            migration/sources.json |
+            while read -r file sha256; do
+              if [ ! -f "$dir/$sha256.tar.zst" ]; then
+                gh release download migration-sources --repo "$GITHUB_REPOSITORY" --pattern "$file" --output "$dir/$sha256.tar.zst"
+              fi
+            done
+
+      - name: Run the inter-rollup migration tests
+        env:
+          LOG_LEVEL: warn
+          OXIDE_MIGRATION_LOG_DIR: ${{ runner.temp }}/migration-logs
+          SOURCE: ${{ matrix.source }}
+        run: ./migration/test.sh "$SOURCE"
+
+      - name: Upload the logs of every process
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: migration-logs-${{ matrix.source }}
+          path: ${{ runner.temp }}/migration-logs
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The one required check of the migration tests. It fails unless every shard passed.
+  migration:
+    name: inter-rollup migration
+    needs: [build, migration-shard]
+    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that every shard passed
+        env:
+          RESULT: ${{ needs.migration-shard.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error::The migration test shards did not all pass. The result is $RESULT."
+            exit 1
+          fi

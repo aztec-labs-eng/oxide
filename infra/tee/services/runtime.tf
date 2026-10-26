@@ -11,29 +11,37 @@ data "aws_s3_object" "host" {
   }
 }
 
-data "aws_s3_object" "bridge" {
-  for_each      = { for release in var.releases : release.id => release if release.bridge != null }
+data "aws_s3_object" "bridge_factory" {
   bucket        = var.catalog_bucket
-  key           = each.value.bridge.path
+  key           = var.bridge_factory.path
   download_body = true
   lifecycle {
     postcondition {
-      condition     = sha256(base64decode(self.body_base64)) == each.value.bridge.sha256
-      error_message = "Selected bridge receipt bytes differ from SHA256."
+      condition     = sha256(base64decode(self.body_base64)) == var.bridge_factory.sha256
+      error_message = "Selected bridge factory record bytes differ from SHA256."
     }
   }
 }
 
 locals {
-  platform    = data.terraform_remote_state.platform.outputs
-  domain_name = "${var.fleet_id}.${var.domain}"
-  bridges     = { for id, object in data.aws_s3_object.bridge : id => jsondecode(base64decode(object.body_base64)) }
-  hosts       = { for id, object in data.aws_s3_object.host : id => jsondecode(base64decode(object.body_base64)) }
+  platform = data.terraform_remote_state.platform.outputs
+  # Terraform does not save a null output, so the attribute is missing when the env has no forwarder.
+  log_forwarder_arn = try(local.platform.log_forwarder_arn, null)
+  domain_name       = "${var.fleet_id}.${var.domain}"
+  bridge_factory    = jsondecode(base64decode(data.aws_s3_object.bridge_factory.body_base64))
+  hosts             = { for id, object in data.aws_s3_object.host : id => jsondecode(base64decode(object.body_base64)) }
+  # Every release registers its enclaves on the fleet's one TeeRegistry.
   releases_json = jsonencode([for release in var.releases : {
     id          = release.id
     asgName     = local.asg_names[release.id]
     hostRelease = release.host_release
-    bridge      = release.bridge
+    teeRegistry = {
+      address         = var.tee_registry.address
+      deploymentBlock = var.tee_registry.deployment_block
+      codeHash        = var.tee_registry.code_hash
+      l1ChainId       = var.tee_registry.l1_chain_id
+      rollupVersion   = var.tee_registry.rollup_version
+    }
   }])
 }
 
@@ -135,6 +143,13 @@ resource "aws_cloudwatch_log_group" "registrar" {
   name              = "/oxide/tee/${local.name}/registrar"
   retention_in_days = 30
 }
+resource "aws_cloudwatch_log_subscription_filter" "forwarder" {
+  for_each        = local.log_forwarder_arn == null ? {} : { router = aws_cloudwatch_log_group.router.name, registrar = aws_cloudwatch_log_group.registrar.name }
+  name            = "oxide-log-forwarder"
+  log_group_name  = each.value
+  filter_pattern  = ""
+  destination_arn = local.log_forwarder_arn
+}
 
 resource "aws_ecs_task_definition" "router" {
   family                   = "${local.name}-router"
@@ -155,8 +170,10 @@ resource "aws_ecs_task_definition" "router" {
       { name = "OXIDE_ROUTER_IP_BUDGET_TABLE", value = aws_dynamodb_table.ip_budget.name },
       { name = "OXIDE_ROUTER_IP_BUDGET_MB_PARAM", value = aws_ssm_parameter.ip_budget_mb.name },
       { name = "OXIDE_ROUTER_MAX_VIEW_AGE_MS", value = tostring(var.router_view_ms) },
+      { name = "OXIDE_FLEET_ID", value = var.fleet_id },
       { name = "OTEL_RESOURCE_ATTRIBUTES", value = "service.version=${var.router_version}" },
       { name = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", value = local.platform.otel_metrics_endpoint_url },
+      { name = "LOG_JSON", value = "1" },
     ]
     healthCheck = {
       command  = ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
@@ -200,15 +217,15 @@ resource "aws_ecs_task_definition" "registrar" {
       { name = "OXIDE_FLEET_DRAIN_MS", value = tostring(var.drain_ms) },
       { name = "OXIDE_FLEET_ROUTER_VIEW_MS", value = tostring(var.router_view_ms) },
       { name = "OXIDE_FLEET_VERSION", value = var.registrar_version },
+      { name = "OXIDE_FLEET_ID", value = var.fleet_id },
       { name = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", value = local.platform.otel_metrics_endpoint_url },
+      { name = "LOG_JSON", value = "1" },
     ]
     secrets = [
       { name = "L1_RPC_URL", valueFrom = data.aws_secretsmanager_secret.shared["l1-rpc-url"].arn },
       { name = "AZTEC_NODE_URL", valueFrom = "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${var.aztec_node_url_parameter}" },
       { name = "AZTEC_NODE_API_KEY", valueFrom = data.aws_secretsmanager_secret.shared["aztec-node-api-key"].arn },
       { name = "L1_PRIVATE_KEY", valueFrom = aws_secretsmanager_secret.registrar["registrar/l1-private-key"].arn },
-      { name = "AZTEC_OPERATOR_SECRET", valueFrom = "${aws_secretsmanager_secret.registrar["registrar/operator"].arn}:secret::" },
-      { name = "AZTEC_OPERATOR_SALT", valueFrom = "${aws_secretsmanager_secret.registrar["registrar/operator"].arn}:salt::" },
     ]
     healthCheck = {
       command  = ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8081/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]

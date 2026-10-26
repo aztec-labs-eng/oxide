@@ -1,6 +1,6 @@
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { sleep } from '@aztec/foundation/sleep';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { sleep } from '@aztec-labs/foundation/sleep';
 
 import {
   MAX_DAI_FOR_GAS,
@@ -19,11 +19,9 @@ import {
   SwapRoute,
   deploySwapEscrowFactory,
   encodeSwapEscrowDeploy,
-  encodeWithdrawalBroadcast,
   predictSwapEscrowAddress,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { broadcastL1OperationPair } from '@oxide/oxide-client/broadcaster.js';
 import {
   type SwapOnWithdrawArgs,
   assertSwapEscrowDeployable,
@@ -211,17 +209,17 @@ describe('e2e_swap_on_withdraw', () => {
           swapEscrowFactoryV2: EthAddress.fromString(swapEscrowFactoryV2),
           dai,
           from: alice,
-          plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress,
+          plainWithdrawalExecutor: portal.plainWithdrawalExecutor,
           amount: DEPOSIT_AMOUNT,
           withdrawalRelayerTip: WITHDRAWAL_RELAYER_TIP,
           proverTip: PROVER_TIP,
-          fpcFundingCut: await portal.portal.getFpcFundingCut(),
           route: SwapRoute.USDT,
           l1Recipient: BOB_L1_RECIPIENT,
           daiForGas: DAI_FOR_GAS,
           minEthForGas: GAS_ETH_OUT,
           recoveryAccount: RECOVERY_ACCOUNT,
           relayerTip: SWAP_TIP,
+          portal: portal.portal.address,
         };
         const swap = buildSwapOnWithdraw(swapArgs);
 
@@ -239,8 +237,8 @@ describe('e2e_swap_on_withdraw', () => {
         expect(escrow.toLowerCase()).toBe(
           (await predictSwapEscrowAddress(publicClient, swapEscrowFactoryV2, escrowArgs)).toLowerCase(),
         );
-        // The wallet's check before the L2 burn. A contract without this `Args` layout reverts it, as the old factory
-        // would; the router stands in for one here.
+        // The wallet's check before the withdrawal initiation. A contract without this `Args` layout reverts it, as the
+        // old factory would; the router stands in for one here.
         await assertSwapEscrowDeployable(publicClient, swap);
         const swapOnWrongFactory = buildSwapOnWithdraw({
           ...swapArgs,
@@ -249,7 +247,7 @@ describe('e2e_swap_on_withdraw', () => {
         await expect(assertSwapEscrowDeployable(publicClient, swapOnWrongFactory)).rejects.toThrow(/did not confirm/);
 
         const deployCalldata = Buffer.from(encodeSwapEscrowDeploy(escrowArgs).slice(2), 'hex');
-        // The escrow only holds anything once the withdrawal that funds it settles.
+        // The escrow only holds anything once the withdrawal that funds it is finalized.
         const swapCondition: L1OperationCondition = L1OperationCondition.balance(dai, swap.escrow);
         const swapOperation = {
           target: EthAddress.fromString(swapEscrowFactoryV2),
@@ -257,17 +255,10 @@ describe('e2e_swap_on_withdraw', () => {
           calldata: deployCalldata,
           condition: swapCondition,
         };
-        const withdrawalOperation = {
-          target: portal.portal.address,
-          payoutToken: dai,
-          calldata: Buffer.from(encodeWithdrawalBroadcast().slice(2), 'hex'),
-          condition: L1OperationCondition.messageInOutbox(),
-        };
-        const { receipt } = await portal
-          .prebuiltOps(swap.operation)
-          .submit(alice, [broadcastL1OperationPair(broadcaster, [withdrawalOperation, swapOperation])]);
+        // The withdrawal broadcasts its own request, built after TEE signing; the swap broadcast rides along.
+        const { receipt, withdrawals } = await portal.prebuiltOps(swap.operation).submit(alice, [swap.broadcast]);
         const operationId = computeL1OperationId(swapOperation);
-        const withdrawalId = computeL1OperationId(withdrawalOperation, receipt.txHash);
+        const withdrawalId = withdrawals[0].finalizationRequest!.operationId;
         const discovered = await waitForOperation(operationId);
         const withdrawal = (await store.getPendingL1Operation(withdrawalId))!;
         expect(withdrawal.l2TxHash).toBe(receipt.txHash.toString());
@@ -278,7 +269,7 @@ describe('e2e_swap_on_withdraw', () => {
         expect(discovered.calldata.equals(deployCalldata)).toBe(true);
 
         // The condition mechanism, end-to-end with the stock relayer. The escrow is empty until the withdrawal
-        // settles, so the operation is held `waiting` and is never simulated: no quote, no retry budget spent,
+        // is finalized, so the operation is held `waiting` and is never simulated: no quote, no retry budget spent,
         // no RPC cost per poll.
         expect(discovered.condition).toEqual(swapCondition);
         expect(discovered.status).toBe('waiting');

@@ -1,22 +1,26 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
-import type { AztecAsyncMap } from '@aztec/kv-store';
-import { TxHash } from '@aztec/stdlib/tx';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { AztecAsyncMap } from '@aztec-labs/kv-store';
+import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import pg from 'pg';
 import type { Hex } from 'viem';
 
 import { LmdbResolverStore } from './lmdb_resolver_store.js';
 import { PgResolverStore } from './pg_resolver_store.js';
-import { type ResolverStore, SIPAState } from './resolver_store.js';
+import { MAX_BROADCAST_ERROR_LENGTH, type ResolverStore, SIPAState } from './resolver_store.js';
 import { record, seed } from './test_helpers.js';
 
 const USER = '0x00000000000000000000000000000000000000000000000000000000000a11ce' as Hex;
 
 const SIPA_A = EthAddress.fromString('0x0000000000000000000000000000000000000001');
 const SIPA_B = EthAddress.fromString('0x0000000000000000000000000000000000000002');
+const FUNDED_AT = new Date('2026-08-22T12:00:00.000Z');
 
 type ContractHooks = {
   openStore: () => Promise<ResolverStore>;
@@ -167,7 +171,7 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
       expect(await store.getResolution(SIPA_A)).toEqual(rec);
       expect((await store.getUnfundedSIPAs()).map(s => s.toString())).toEqual([SIPA_A.toString()]);
 
-      await store.flipToFunded([SIPA_A, SIPA_B]); // unknown SIPA_B is skipped
+      await store.flipToFunded([SIPA_A, SIPA_B], FUNDED_AT); // unknown SIPA_B is skipped
       expect(await store.getUnfundedSIPAs()).toEqual([]);
       expect((await store.getFundedResolutions()).map(r => r.sipa.toString())).toEqual([SIPA_A.toString()]);
     });
@@ -180,8 +184,49 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
       expect(stored.broadcastTxHash).toBe(txHash);
       expect((await store.getBroadcastedResolutions()).map(r => r.sipa.toString())).toEqual([SIPA_A.toString()]);
 
-      await store.flipToFunded([SIPA_A]); // already past UNFUNDED: skipped
+      await store.flipToFunded([SIPA_A], new Date()); // already past UNFUNDED: skipped
       expect((await store.getResolution(SIPA_A))!.sipaState).toBe(SIPAState.BROADCASTED);
+    });
+
+    it('records fundedAt on the first funding and keeps it through a dropped broadcast', async () => {
+      await store.putResolution(record(SIPA_A));
+      await store.flipToFunded([SIPA_A], FUNDED_AT);
+      expect((await store.getResolution(SIPA_A))!.fundedAt).toEqual(FUNDED_AT);
+
+      await store.flipToBroadcasted(SIPA_A, TxHash.fromString('0xbeef'));
+      await store.revertToFunded(SIPA_A);
+      await store.flipToFunded([SIPA_A], new Date()); // already funded: skipped
+      expect((await store.getResolution(SIPA_A))!.fundedAt).toEqual(FUNDED_AT);
+    });
+
+    it('counts broadcast failures, keeps the truncated last error, and clears both on a new resolution', async () => {
+      await seed(store, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
+      expect((await store.getResolution(SIPA_A))!.broadcastAttempts).toBeUndefined();
+
+      await store.recordBroadcastFailure(SIPA_A, 'first');
+      await store.recordBroadcastFailure(SIPA_A, 'x'.repeat(MAX_BROADCAST_ERROR_LENGTH + 10));
+      const stored = (await store.getResolution(SIPA_A))!;
+      expect(stored.broadcastAttempts).toBe(2);
+      expect(stored.lastBroadcastError).toBe('x'.repeat(MAX_BROADCAST_ERROR_LENGTH));
+
+      await store.putResolution(record(SIPA_A));
+      expect(await store.getResolution(SIPA_A)).toEqual(record(SIPA_A));
+    });
+
+    it('reports the oldest fundedAt without blocked or broadcast resolutions', async () => {
+      expect(await store.getOldestFundedAt()).toBeUndefined();
+
+      const at = (minutes: number) => new Date(FUNDED_AT.getTime() + minutes * 60_000);
+      const sipa = (n: number) => EthAddress.fromString(`0x${n.toString(16).padStart(40, '0')}`);
+      await seed(store, record(sipa(1), { sipaState: SIPAState.FUNDED, fundedAt: at(0) }));
+      await seed(store, record(sipa(2), { sipaState: SIPAState.FUNDED, fundedAt: at(30) }));
+      await seed(store, record(sipa(3), { sipaState: SIPAState.FUNDED, fundedAt: at(90) }));
+      await seed(store, record(sipa(4), { sipaState: SIPAState.FUNDED, fundedAt: at(-60) }));
+      await store.blockResolution(sipa(4));
+      await seed(store, record(sipa(5), { sipaState: SIPAState.BROADCASTED, fundedAt: at(-60) }));
+      await seed(store, record(sipa(6)));
+
+      expect(await store.getOldestFundedAt()).toEqual(at(0));
     });
   });
 
@@ -228,23 +273,25 @@ function describeResolverStoreContract(name: string, { openStore, setNonceCount 
     });
 
     it('pins the set on first use and accepts it again', async () => {
-      await store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B]);
-      await expect(store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B])).resolves.toBeUndefined();
+      await expect(store.pinDepositTokens([TOKEN_A, TOKEN_B])).resolves.toEqual([]);
+      await expect(store.pinDepositTokens([TOKEN_A, TOKEN_B])).resolves.toEqual([]);
     });
 
     it('ignores ordering', async () => {
-      await store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B]);
-      await expect(store.assertDepositTokensUnchanged([TOKEN_B, TOKEN_A])).resolves.toBeUndefined();
+      await store.pinDepositTokens([TOKEN_A, TOKEN_B]);
+      await expect(store.pinDepositTokens([TOKEN_B, TOKEN_A])).resolves.toEqual([]);
     });
 
-    it('rejects an added token', async () => {
-      await store.assertDepositTokensUnchanged([TOKEN_A]);
-      await expect(store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B])).rejects.toThrow(/deposit tokens changed/);
+    it('grows the pin by an added token and returns it once', async () => {
+      await store.pinDepositTokens([TOKEN_A]);
+      await expect(store.pinDepositTokens([TOKEN_A, TOKEN_B])).resolves.toEqual([TOKEN_B]);
+      await expect(store.pinDepositTokens([TOKEN_A, TOKEN_B])).resolves.toEqual([]);
+      await expect(store.pinDepositTokens([TOKEN_A])).rejects.toThrow(/were removed/);
     });
 
     it('rejects a removed token', async () => {
-      await store.assertDepositTokensUnchanged([TOKEN_A, TOKEN_B]);
-      await expect(store.assertDepositTokensUnchanged([TOKEN_A])).rejects.toThrow(/deposit tokens changed/);
+      await store.pinDepositTokens([TOKEN_A, TOKEN_B]);
+      await expect(store.pinDepositTokens([TOKEN_A])).rejects.toThrow(/were removed/);
     });
   });
 }
@@ -255,6 +302,38 @@ describeResolverStoreContract('LmdbResolverStore', {
     const counters = (store as unknown as { nonces: AztecAsyncMap<string, number> }).nonces;
     await counters.set(`${user}:${day}`, n);
   },
+});
+
+describe('LmdbResolverStore migration', () => {
+  let dataDir: string;
+
+  beforeEach(async () => {
+    dataDir = await mkdtemp(join(tmpdir(), 'resolver-store-'));
+  });
+  afterEach(async () => {
+    await rm(dataDir, { recursive: true, force: true });
+  });
+
+  it('backfills fundedAt on a funded record that has none when the store reopens', async () => {
+    const first = await LmdbResolverStore.open(dataDir);
+    await seed(first, record(SIPA_A, { sipaState: SIPAState.FUNDED }));
+    await seed(first, record(SIPA_B));
+    const resolutions = (first as unknown as { resolutions: AztecAsyncMap<string, { fundedAt?: number }> }).resolutions;
+    const { fundedAt: _fundedAt, ...legacy } = (await resolutions.getAsync(SIPA_A.toString()))!;
+    await resolutions.set(SIPA_A.toString(), legacy);
+    await first.close();
+
+    const before = Date.now();
+    const reopened = await LmdbResolverStore.open(dataDir);
+    try {
+      const fundedAt = (await reopened.getResolution(SIPA_A))!.fundedAt!;
+      expect(fundedAt.getTime()).toBeGreaterThanOrEqual(before);
+      expect(fundedAt.getTime()).toBeLessThanOrEqual(Date.now());
+      expect((await reopened.getResolution(SIPA_B))!.fundedAt).toBeUndefined();
+    } finally {
+      await reopened.close();
+    }
+  });
 });
 
 // Needs a live Postgres (docker run -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine and
@@ -282,5 +361,43 @@ const PG_URL = process.env.OXIDE_TEST_PG_URL;
         [user, day, n],
       );
     },
+  });
+
+  it('keeps a resolution written before the forwarding table, and writes new ones with the table', async () => {
+    const schema = 'oxide_forwarding_table_migration';
+    await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+    await pool.query(`CREATE SCHEMA ${schema}`);
+    await pool.query(`
+      CREATE TABLE ${schema}.resolutions (
+        sipa TEXT PRIMARY KEY,
+        recipient_commitment TEXT NOT NULL,
+        shared_secret_salt TEXT NOT NULL,
+        recovery_commitment TEXT NOT NULL,
+        recipient_l2_address TEXT NOT NULL,
+        rollup_version BIGINT NOT NULL,
+        portal TEXT NOT NULL,
+        day INTEGER NOT NULL,
+        nonce INTEGER NOT NULL,
+        sipa_state TEXT NOT NULL,
+        broadcast_tx_hash TEXT
+      )`);
+    await pool.query(
+      `INSERT INTO ${schema}.resolutions VALUES ($1, '0x', '0x', '0x', '0x', 1, $2, 1, 0, 'funded', NULL)`,
+      [SIPA_A.toString(), EthAddress.random().toString()],
+    );
+
+    const store = await PgResolverStore.open(PG_URL!, { poolMax: 2, schema });
+    try {
+      expect((await store.getResolution(SIPA_A))?.forwardingTable).toBeUndefined();
+      // The funded row is backfilled with the migration time.
+      expect((await store.getResolution(SIPA_A))?.fundedAt).toBeInstanceOf(Date);
+      expect(await store.getOldestFundedAt()).toEqual((await store.getResolution(SIPA_A))?.fundedAt);
+      const table = EthAddress.random();
+      await store.putResolution(record(SIPA_B, { forwardingTable: table }));
+      expect((await store.getResolution(SIPA_B))?.forwardingTable).toEqual(table);
+    } finally {
+      await store.close();
+      await pool.query(`DROP SCHEMA ${schema} CASCADE`);
+    }
   });
 });

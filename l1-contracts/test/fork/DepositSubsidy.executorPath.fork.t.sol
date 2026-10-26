@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
-import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
@@ -13,6 +13,7 @@ import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 
 import {DaiRelayForkFixture} from "@test/fork/DaiRelayForkFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
+import {DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 
 interface VmCooling {
   function cool(address) external;
@@ -166,11 +167,13 @@ contract DepositSubsidyExecutorPathForkTest is DaiRelayForkFixture {
   }
 
   function test_GivenATypicalResweepRelay_ThenTheDepositCeilingSitsAtOrAboveIt() external {
+    _openNextInboxBucket();
     (uint256 txGas,) = _relayFrom(address(resweepSipa), _resweepCd(resweepSipa, DAI, resweepIntent));
     _assertCeilingSitsAtOrAbove("deposit resweep relay (chain)", txGas, sm.SWEEP_GAS_DEPOSIT_CEILING());
   }
 
   function test_GivenATypicalUsdcResweepRelay_ThenTheCeilingWithTheUsdcHopSitsAtOrAboveIt() external {
+    _openNextInboxBucket();
     (uint256 txGas,) = _relayFrom(address(usdcResweepSipa), _resweepCd(usdcResweepSipa, USDC, usdcResweepIntent));
     _assertCeilingSitsAtOrAbove(
       "USDC resweep relay (chain)", txGas, sm.SWEEP_GAS_DEPOSIT_CEILING() + sm.SWEEP_GAS_SWAP_USDC_HOP()
@@ -178,6 +181,7 @@ contract DepositSubsidyExecutorPathForkTest is DaiRelayForkFixture {
   }
 
   function test_GivenATypicalUsdtResweepRelay_ThenTheCeilingWithTheUsdtHopSitsAtOrAboveIt() external {
+    _openNextInboxBucket();
     (uint256 txGas,) = _relayFrom(address(usdtResweepSipa), _resweepCd(usdtResweepSipa, USDT, usdtResweepIntent));
     _assertCeilingSitsAtOrAbove(
       "USDT resweep relay (chain)", txGas, sm.SWEEP_GAS_DEPOSIT_CEILING() + sm.SWEEP_GAS_SWAP_USDT_HOP()
@@ -187,6 +191,7 @@ contract DepositSubsidyExecutorPathForkTest is DaiRelayForkFixture {
   function test_GivenATypicalFirstUsdcSweepRelay_ThenTheCeilingWithTheDeployAllowanceAndTheUsdcHopSitsAtOrAboveIt()
     external
   {
+    _openNextInboxBucket();
     (uint256 txGas,) = _relayFrom(firstUsdcSipa, _deployCd(USDC, firstUsdcIntent));
     _assertCeilingSitsAtOrAbove(
       "first USDC sweep relay (chain)",
@@ -198,6 +203,7 @@ contract DepositSubsidyExecutorPathForkTest is DaiRelayForkFixture {
   function test_GivenATypicalFirstUsdtSweepRelay_ThenTheCeilingWithTheDeployAllowanceAndTheUsdtHopSitsAtOrAboveIt()
     external
   {
+    _openNextInboxBucket();
     (uint256 txGas,) = _relayFrom(firstUsdtSipa, _deployCd(USDT, firstUsdtIntent));
     _assertCeilingSitsAtOrAbove(
       "first USDT sweep relay (chain)",
@@ -226,7 +232,7 @@ contract DepositSubsidyExecutorPathForkTest is DaiRelayForkFixture {
     (bool ok, bytes memory ret) = address(operationExecutor).call(outer);
     require(ok, "relay reverted");
     txGas = RelayerTransaction.lastTxGas(outer);
-    uint256 subsidy = abi.decode(ret, (uint256)) - DEPOSIT_FEE;
+    uint256 subsidy = abi.decode(ret, (uint256)) - DEPOSIT_SWEEP_TIP;
     priced = (subsidy * 1e18) / (PRICED_BASEFEE * _chainlinkTokenWeiPerEth());
   }
 
@@ -240,6 +246,7 @@ contract DepositSubsidyExecutorPathForkTest is DaiRelayForkFixture {
     return abi.encodeCall(
       DepositSubsidy.deployAndSweepForSubsidy,
       (
+        forwardingTable,
         SIPABase.Intent.Deposit,
         _recoveryCommitment("recovery"),
         true,
@@ -258,7 +265,12 @@ contract DepositSubsidyExecutorPathForkTest is DaiRelayForkFixture {
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        address(depositSIPAImplementation), keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
+        address(depositSIPAImplementation),
+        keccak256(_intent),
+        _recoveryCommitment("recovery"),
+        ROLLUP_VERSION,
+        true,
+        forwardingTable
       )
     );
   }
@@ -271,7 +283,12 @@ contract DepositSubsidyExecutorPathForkTest is DaiRelayForkFixture {
 
   function _predictDepositSIPA(bytes memory _intent) internal view returns (address) {
     return sipaFactory.predictSIPA(
-      address(depositSIPAImplementation), keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
+      address(depositSIPAImplementation),
+      keccak256(_intent),
+      _recoveryCommitment("recovery"),
+      ROLLUP_VERSION,
+      true,
+      forwardingTable
     );
   }
 
@@ -284,11 +301,12 @@ contract DepositSubsidyExecutorPathForkTest is DaiRelayForkFixture {
   }
 
   function _coolAll(address _sipa) internal {
-    address[16] memory a = [
+    address[17] memory a = [
       _sipa,
       address(sipaFactory),
       address(depositSIPAImplementation),
       address(portal),
+      address(forwardingTable),
       address(wiredInbox),
       address(rollup),
       address(registry),

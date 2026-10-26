@@ -1,7 +1,7 @@
-import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { type Logger, createLogger } from '@aztec/foundation/log';
-import { SiloedTag } from '@aztec/stdlib/logs';
+import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { type Logger, createLogger } from '@aztec-labs/foundation/log';
+import { SiloedTag } from '@aztec-labs/stdlib/logs';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'fs/promises';
@@ -75,7 +75,7 @@ describe('captureSnapshot', () => {
       // The witness reads prove the trees were rebuilt from the capture and match every block header.
       const noteHash = block.body.txEffects[0].noteHashes[0];
       expect(await snapshot.getNoteHashMembershipWitness(block.number, noteHash)).toBeDefined();
-      expect(await snapshot.getL1ToL2MessageCheckpoint(fixture.messages.get(2)![0])).toEqual(CheckpointNumber(2));
+      expect(await snapshot.getL1ToL2MessageIndex(fixture.messages.get(2)![0])).toEqual(2n);
       expect(await snapshot.getL2ToL1Messages(EpochNumber(0))).toHaveLength(CHECKPOINT_COUNT);
     } finally {
       await snapshot.close();
@@ -98,7 +98,7 @@ describe('captureSnapshot', () => {
     const snapshot = await SnapshotReader.open({ dataDir });
     try {
       // A message written twice would break the tree, so the count is the strongest single check of a clean rerun.
-      expect(await snapshot.getL1ToL2MessageCheckpoint(fixture.messages.get(3)![1])).toEqual(CheckpointNumber(3));
+      expect(await snapshot.getL1ToL2MessageIndex(fixture.messages.get(3)![1])).toEqual(5n);
       expect(await snapshot.getBlocks(BlockNumber(1), 10)).toHaveLength(CHECKPOINT_COUNT);
     } finally {
       await snapshot.close();
@@ -113,9 +113,10 @@ describe('captureSnapshot', () => {
     expect(full.pinnedBlockNumber).toEqual(BlockNumber(CHECKPOINT_COUNT));
 
     // The rerun's Inbox scan starts at the L1 block of the last message the first run stored, not at the L1 start
-    // block: an interrupted capture of a long chain must not scan all of L1 again.
+    // block: an interrupted capture of a long chain must not scan all of L1 again. The first run stored the whole
+    // Inbox log up to the L1 head, so that is the L1 block of the last message.
     expect(sources.inboxCalls.at(-1)).toEqual({
-      fromL1Block: BigInt(INBOX_MESSAGE_L1_BLOCK_OFFSET + 1),
+      fromL1Block: BigInt(INBOX_MESSAGE_L1_BLOCK_OFFSET + CHECKPOINT_COUNT),
       toL1Block: BigInt(INBOX_MESSAGE_L1_BLOCK_OFFSET + CHECKPOINT_COUNT),
     });
 

@@ -1,5 +1,5 @@
-import type { AztecNode } from '@aztec/aztec.js/node';
-import { createLogger } from '@aztec/foundation/log';
+import type { AztecNode } from '@aztec-labs/aztec.js/node';
+import { createLogger } from '@aztec-labs/foundation/log';
 
 import { type AztecNodeEndpoint, createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
@@ -23,11 +23,21 @@ export type ObserverNode = Pick<
   | 'getPublicLogsByTags'
   | 'getTxByHash'
   | 'getCheckpoint'
+  | 'getCurrentMinFees'
+  | 'getPredictedMinFees'
 >;
 
 export type NodesByLabel = Map<string, ObserverNode>;
 
-export type BlockTag = 'proposed' | 'proven' | 'finalized';
+export function labelsByNode(nodes: NodesByLabel): Array<{ node: ObserverNode; labels: string[] }> {
+  const grouped = new Map<ObserverNode, string[]>();
+  for (const [label, node] of nodes) {
+    grouped.set(node, [...(grouped.get(node) ?? []), label]);
+  }
+  return [...grouped].map(([node, labels]) => ({ node, labels }));
+}
+
+export type BlockTag = 'proposed' | 'checkpointed' | 'proven' | 'finalized';
 
 export async function readBlock(
   node: ObserverNode,
@@ -69,7 +79,7 @@ async function readNodeUrls(
   const versions = [...new Set(deployments.map(deployment => deployment.rollupVersion))];
   const settled = await Promise.allSettled(versions.map(version => readNodeUrl(source, version)));
   const urls = new Map<string, string>();
-  for (const deployment of deployments) {
+  for (const deployment of new Map(deployments.map(item => [item.label, item])).values()) {
     const { label } = deployment;
     const result = settled[versions.indexOf(deployment.rollupVersion)];
     if (result.status === 'rejected') {

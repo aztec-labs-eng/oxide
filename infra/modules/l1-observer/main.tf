@@ -80,14 +80,14 @@ data "aws_iam_policy_document" "execution" {
   }
 
   statement {
-    sid       = "SipaSweepState"
+    sid       = "ObserverState"
     actions   = ["s3:GetObject", "s3:PutObject"]
     resources = ["${module.sipa_state_bucket.arn}/*"]
   }
 
   # Without ListBucket, S3 answers 403 for a missing key, and the Lambda cannot tell a first run from a denied one.
   statement {
-    sid       = "SipaSweepStateList"
+    sid       = "ObserverStateList"
     actions   = ["s3:ListBucket"]
     resources = [module.sipa_state_bucket.arn]
     condition {
@@ -98,7 +98,7 @@ data "aws_iam_policy_document" "execution" {
   }
 
   statement {
-    sid       = "SipaSweepStateKey"
+    sid       = "ObserverStateKey"
     actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
     resources = [var.kms_key_arn]
     condition {
@@ -169,6 +169,7 @@ resource "aws_ssm_parameter" "event_state" {
   name        = local.state_parameter_name
   description = "Finalized L1 event cursor and cumulative protocol totals for the L1 observer."
   type        = "String"
+  tier        = "Intelligent-Tiering"
   value       = jsonencode({ schemaVersion = 1 })
   tags        = var.tags
 

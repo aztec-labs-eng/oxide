@@ -1,4 +1,7 @@
-import { type AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import type { AuthWitness } from '@aztec-labs/aztec.js/authorization';
+
+import { buildPlainWithdrawal } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 
 import { jest } from '@jest/globals';
 
@@ -36,6 +39,8 @@ describe('delegated (authwit) operations', () => {
 
   afterAll(() => rollupSetup.teardown());
 
+  afterEach(() => jest.restoreAllMocks());
+
   it(
     "Bob transfers Alice's funds to himself with her authwit",
     async () => {
@@ -52,12 +57,37 @@ describe('delegated (authwit) operations', () => {
   );
 
   it(
-    "Bob initiates Alice's withdrawal with her authwit and finalizes it on L1",
+    "Bob initiates Alice's withdrawal with one authwit from her, and Alice recovers it in a fresh wallet and finalizes it",
     async () => {
-      const initiation = await portal.withdrawOps(alice, ALICE_L1_RECIPIENT, WITHDRAW_AMOUNT).submit(bob);
-      // The outbox witness lookup inside `completeWithdraw` spins until the burn block is proven.
+      const { wallet } = rollupSetup.context;
+      const createAuthWit = jest.spyOn(wallet, 'createAuthWit');
+      const simulateTx = jest.spyOn(wallet, 'simulateTx');
+      const sendTx = jest.spyOn(wallet, 'sendTx');
+
+      const initiation = await portal
+        .prebuiltOps(
+          buildPlainWithdrawal({
+            from: alice,
+            executor: portal.plainWithdrawalExecutor,
+            recipient: ALICE_L1_RECIPIENT,
+            relayerTip: 0n,
+            amount: WITHDRAW_AMOUNT,
+            proverTip: 0n,
+          }),
+        )
+        .submit(bob);
+
+      // Alice signs one authwit, and both the simulation and the real tx carry it.
+      expect(createAuthWit).toHaveBeenCalledTimes(1);
+      const authWitness = await (createAuthWit.mock.results[0].value as Promise<AuthWitness>);
+      for (const [payload] of [simulateTx.mock.calls[0], sendTx.mock.calls[0]]) {
+        expect(payload.authWitnesses.some(witness => witness.requestHash.equals(authWitness.requestHash))).toBe(true);
+      }
+
+      // The outbox witness lookup spins until the initiation block is proven.
       await rollupSetup.waitForReceiptProven(initiation.receipt);
-      await portal.completeWithdraw(initiation, 0 /* withdrawal_index */);
+      // Alice's recovery events are tagged by Alice, so a fresh wallet with her keys finds them without knowing Bob.
+      await portal.finalizeRecoveredWithdrawal(alice, initiation.receipt.txHash);
 
       expect(await portal.getPrivateBalance(alice)).toBe(0n);
       expect(await portal.getPublicTokenBalance(ALICE_L1_RECIPIENT)).toBe(WITHDRAW_AMOUNT);

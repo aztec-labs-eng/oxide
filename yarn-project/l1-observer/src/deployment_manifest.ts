@@ -2,7 +2,7 @@ import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
 
 import { type Address, type PublicClient, getAddress, isAddress } from 'viem';
 
-const MANIFEST_SCHEMA_VERSION = '4';
+const MANIFEST_SCHEMA_VERSION = '5';
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 const AZTEC_ADDRESS_PATTERN = /^0x[0-9a-fA-F]{64}$/;
 const ROLLUP_VERSION_PATTERN = /^[0-9]+$/;
@@ -23,6 +23,13 @@ export interface Deployment {
   sipaFactory?: Address;
   accountFactory?: Address;
   nameRegistry?: Address;
+  forwardingTable?: Address;
+  operationExecutor?: Address;
+  feeToken?: Address;
+  swapEscrowFactory?: Address;
+  swapEscrowFactoryV2?: Address;
+  cctpBridgeEscrowFactory?: Address;
+  acrossBridgeEscrowFactory?: Address;
   depositSubsidy: Address;
   withdrawalSubsidy: Address;
   proverSubsidy: Address;
@@ -30,6 +37,15 @@ export interface Deployment {
   l2Token: string;
   rollupVersion: string;
   l2Broadcaster?: string;
+  migrationSources?: MigrationSource[];
+}
+
+export interface MigrationSource {
+  subsidy: Address;
+  portal: Address;
+  executor: Address;
+  payoutToken: Address;
+  fromBlock?: string;
 }
 
 export type PortalTokens = Map<Address, Address>;
@@ -63,16 +79,21 @@ export function parseManifest(url: string, value: unknown): DeploymentManifest {
   if (document.deployments.length === 0) {
     throw new Error(`deployment env manifest ${url} lists no deployments`);
   }
-  const deployments = document.deployments.flatMap((entry, index) =>
-    isPreLaunchEntry(entry) ? [] : [parseDeployment(entry, `${url} deployments[${index}]`)],
+  const groups = document.deployments.flatMap((value, index) =>
+    isPreLaunchEntry(value) ? [] : [parseBridges(url, value, `deployments[${index}]`)],
   );
-  if (deployments.length === 0) {
+  if (groups.length === 0) {
     throw new Error(`deployment env manifest ${url} lists only pre-launch deployments`);
   }
-  assertUniqueEntries(url, deployments);
+  assertUniqueLabels(url, groups);
+  const entries = onePerPortal(
+    url,
+    groups.flatMap(group => group.entries),
+  );
+  const deployments = entries.map(entry => entry.deployment);
   const manifest: DeploymentManifest = { schemaVersion: MANIFEST_SCHEMA_VERSION, deployments };
   manifestChainId(manifest);
-  singleAddress(manifest, 'token');
+  defaultToken(manifest);
   return manifest;
 }
 
@@ -83,22 +104,62 @@ function isPreLaunchEntry(entry: unknown): boolean {
   );
 }
 
-function assertUniqueEntries(url: string, deployments: Deployment[]): void {
-  deployments.forEach((deployment, index) => {
-    const earlier = deployments.slice(0, index);
-    const samePortal = earlier.findIndex(other => other.portal.toLowerCase() === deployment.portal.toLowerCase());
-    if (samePortal !== -1) {
+interface ParsedEntry {
+  where: string;
+  deployment: Deployment;
+}
+
+interface ParsedDeployment {
+  where: string;
+  label: string;
+  entries: ParsedEntry[];
+}
+
+function parseBridges(url: string, value: unknown, where: string): ParsedDeployment {
+  const { bridges, ...shared } = asRecord(value);
+  if (!Array.isArray(bridges) || bridges.length === 0) {
+    throw new Error(`${url} ${where}.bridges is missing or empty: ${JSON.stringify(bridges)}`);
+  }
+  const entries = bridges.map((bridge, index) => {
+    const bridgeWhere = `${where}.bridges[${index}]`;
+    const entry = { ...shared, ...asRecord(bridge), label: shared.label };
+    return { where: bridgeWhere, deployment: parseDeployment(entry, `${url} ${bridgeWhere}`) };
+  });
+  return { where, label: entries[0].deployment.label, entries };
+}
+
+function assertUniqueLabels(url: string, groups: ParsedDeployment[]): void {
+  groups.forEach((group, index) => {
+    const earlier = groups.slice(0, index).find(other => other.label === group.label);
+    if (earlier !== undefined) {
       throw new Error(
-        `deployment env manifest ${url} lists portal ${deployment.portal} twice: deployments[${samePortal}] (${earlier[samePortal].label}) and deployments[${index}] (${deployment.label})`,
-      );
-    }
-    const sameLabel = earlier.findIndex(other => other.label === deployment.label);
-    if (sameLabel !== -1) {
-      throw new Error(
-        `deployment env manifest ${url} lists label ${deployment.label} twice: deployments[${sameLabel}] (${earlier[sameLabel].portal}) and deployments[${index}] (${deployment.portal})`,
+        `deployment env manifest ${url} lists label ${group.label} twice: ${earlier.where} and ${group.where}`,
       );
     }
   });
+}
+
+function onePerPortal(url: string, entries: ParsedEntry[]): ParsedEntry[] {
+  const byPortal = new Map<string, ParsedEntry>();
+  for (const parsed of entries) {
+    const { where, deployment } = parsed;
+    const portal = deployment.portal.toLowerCase();
+    const earlier = byPortal.get(portal);
+    if (earlier === undefined) {
+      byPortal.set(portal, parsed);
+      continue;
+    }
+    const differs = (Object.keys(deployment) as (keyof Deployment)[]).find(
+      field => field !== 'label' && JSON.stringify(earlier.deployment[field]) !== JSON.stringify(deployment[field]),
+    );
+    if (earlier.deployment.label === deployment.label || differs !== undefined) {
+      const reason = differs === undefined ? 'in one deployment' : `with another ${differs}`;
+      throw new Error(
+        `deployment env manifest ${url} lists portal ${deployment.portal} twice ${reason}: ${earlier.where} (${earlier.deployment.label}) and ${where} (${deployment.label})`,
+      );
+    }
+  }
+  return [...byPortal.values()];
 }
 
 export async function readPortalTokens(
@@ -132,6 +193,15 @@ export function manifestChainId(manifest: DeploymentManifest): number {
 
 export function singleAddress(manifest: DeploymentManifest, field: RequiredAddressField): Address {
   return agreedValue(manifest, field);
+}
+
+export function defaultToken(manifest: DeploymentManifest): Address {
+  const feeTokens = new Set(manifest.deployments.flatMap(deployment => deployment.feeToken ?? []));
+  if (feeTokens.size > 1) {
+    throw new Error(`deployment env manifest entries disagree on feeToken: ${[...feeTokens].join(', ')}`);
+  }
+  const [feeToken] = feeTokens;
+  return feeToken ?? singleAddress(manifest, 'token');
 }
 
 export function distinctAddresses(manifest: DeploymentManifest, field: DeploymentAddressField): Address[] {
@@ -173,6 +243,13 @@ function parseDeployment(value: unknown, where: string): Deployment {
     sipaFactory: optionalContractField(entry, 'sipaFactory', where),
     accountFactory: optionalContractField(entry, 'accountFactory', where),
     nameRegistry: optionalContractField(entry, 'nameRegistry', where),
+    forwardingTable: optionalContractField(entry, 'forwardingTable', where),
+    operationExecutor: optionalContractField(entry, 'operationExecutor', where),
+    feeToken: optionalContractField(entry, 'feeToken', where),
+    swapEscrowFactory: optionalContractField(entry, 'swapEscrowFactory', where),
+    swapEscrowFactoryV2: optionalContractField(entry, 'swapEscrowFactoryV2', where),
+    cctpBridgeEscrowFactory: optionalContractField(entry, 'cctpBridgeEscrowFactory', where),
+    acrossBridgeEscrowFactory: optionalContractField(entry, 'acrossBridgeEscrowFactory', where),
     depositSubsidy: blankAddress(entry.depositSubsidy) ? ZERO_ADDRESS : addressField(entry, 'depositSubsidy', where),
     withdrawalSubsidy: addressField(entry, 'withdrawalSubsidy', where),
     proverSubsidy:
@@ -181,7 +258,41 @@ function parseDeployment(value: unknown, where: string): Deployment {
     l2Token: aztecAddressField(entry, 'l2Token', where),
     rollupVersion: rollupVersionField(entry, where),
     l2Broadcaster: entry.l2Broadcaster === undefined ? undefined : aztecAddressField(entry, 'l2Broadcaster', where),
+    migrationSources: migrationSourcesOf(entry, where),
   };
+}
+
+function migrationSourcesOf(entry: Record<string, unknown>, where: string): MigrationSource[] | undefined {
+  const sources = Object.entries(asRecord(entry.features)).flatMap(([key, value]) => {
+    const feature = asRecord(value);
+    if (feature.project !== 'migration' || asRecord(feature.bridges).destination !== entry.bridgeId) {
+      return [];
+    }
+    const featureWhere = `${where}.features.${key}`;
+    const contracts = asRecord(feature.contracts);
+    const variables = asRecord(feature.variables);
+    return [
+      {
+        subsidy: contractField(contracts, 'migrationExecutorSubsidy', `${featureWhere}.contracts`),
+        portal: contractField(variables, 'sourcePortal', `${featureWhere}.variables`),
+        executor: contractField(contracts, 'migrationExecutor', `${featureWhere}.contracts`),
+        payoutToken: contractField(variables, 'payoutToken', `${featureWhere}.variables`),
+        fromBlock: deployedAtBlockOf(entry, where),
+      },
+    ];
+  });
+  return sources.length === 0 ? undefined : sources;
+}
+
+function deployedAtBlockOf(entry: Record<string, unknown>, where: string): string | undefined {
+  const value = entry.deployedAtBlock;
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== 'string' || !/^[0-9]+$/.test(value)) {
+    throw new Error(`${where}.deployedAtBlock is not a block number: ${JSON.stringify(value)}`);
+  }
+  return value;
 }
 
 function withLegacyFieldNames(entry: Record<string, unknown>): Record<string, unknown> {

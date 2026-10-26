@@ -1,7 +1,7 @@
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
-import { RunningPromise } from '@aztec/foundation/running-promise';
-import { TxHash, TxStatus } from '@aztec/stdlib/tx';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createLogger } from '@aztec-labs/foundation/log';
+import { RunningPromise } from '@aztec-labs/foundation/running-promise';
+import { TxHash, TxStatus } from '@aztec-labs/stdlib/tx';
 
 import { DEFAULT_MAX_REORG_DEPTH } from '@oxide/watcher-lib/cursor';
 import type { TransferEventStore } from '@oxide/watcher-lib/event-store';
@@ -93,7 +93,7 @@ export class SIPAWatcher {
     if (unfunded.length > 0) {
       const funded = await transferStore.findRecipients(config.depositTokens, unfunded);
       if (funded.length > 0) {
-        await store.flipToFunded(funded);
+        await store.flipToFunded(funded, this.deps.now?.() ?? new Date());
         funded.forEach(sipa => log.info(`sipa ${sipa} funded`));
         telemetry?.sipasFunded(funded.length);
       }
@@ -182,7 +182,11 @@ export class SIPAWatcher {
           log.error(`${err.message}; will retry every poll until the index holds its funders`);
         } else {
           telemetry?.broadcastOutcome('failed');
-          log.error(`processing failed for sipa ${record.sipa}, will retry: ${(err as Error).message}`);
+          const message = (err as Error).message;
+          log.error(`processing failed for sipa ${record.sipa}, will retry: ${message}`);
+          await store
+            .recordBroadcastFailure(record.sipa, message)
+            .catch(e => log.warn(`could not record the broadcast failure of sipa ${record.sipa}: ${e.message}`));
         }
       }
     }

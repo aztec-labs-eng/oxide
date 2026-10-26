@@ -21,8 +21,8 @@ on:
       unit_id:
         required: true
         type: string
-      bridge_reference:
-        description: Bridge receipt reference JSON; the foundation funds the watcher on its L2
+      l2_reference:
+        description: Revision reference JSON of a unit on the L2 of the operator, such as a bridge factory; the foundation funds the watcher on that L2
         required: false
         type: string
   workflow_dispatch:
@@ -38,8 +38,8 @@ on:
         description: ID of the resolver operator (rop-*)
         required: true
         type: string
-      bridge_reference:
-        description: Bridge receipt reference JSON (foundation)
+      l2_reference:
+        description: Revision reference JSON of a unit on the operator's L2, such as a bridge factory (foundation)
         required: false
         type: string
 
@@ -67,7 +67,7 @@ jobs:
       STAGE: ${{ inputs.stage }}
       UNIT_ID: ${{ inputs.unit_id }}
       OPERATOR_ID: ${{ inputs.unit_id }}
-      BRIDGE_REFERENCE: ${{ inputs.bridge_reference }}
+      L2_REFERENCE: ${{ inputs.l2_reference }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -119,10 +119,10 @@ jobs:
         if: ${{ inputs.stage == 'foundation' }}
         run: |
           set -euo pipefail
-          [[ -n $BRIDGE_REFERENCE ]] || { echo 'bridge reference is required for foundation' >&2; exit 1; }
-          printf '%s' "$BRIDGE_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/names/bridge-ref.json"
+          [[ -n $L2_REFERENCE ]] || { echo 'l2 reference is required for foundation' >&2; exit 1; }
+          printf '%s' "$L2_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/names/l2-ref.json"
           corepack yarn deploy prepare_foundation "$TARGET_ENVIRONMENT" "$UNIT_ID" "$RUNNER_TEMP/names"
-          node deployer/dist/cli.js select_l2 --github-env "$NAMES_RELEASE_BUCKET" "$RUNNER_TEMP/names/bridge-ref.json"
+          node deployer/dist/cli.js select_l2 --github-env "$NAMES_RELEASE_BUCKET" "$RUNNER_TEMP/names/l2-ref.json"
       - name: Ensure resolver foundation
         if: ${{ inputs.stage == 'foundation' }}
         run: |

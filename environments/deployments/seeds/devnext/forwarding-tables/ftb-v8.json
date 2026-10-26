@@ -1,0 +1,16 @@
+{
+  "beneficiary": "0x97e3034f2026cc3bf6bc0fc7883a3e63c324a42a",
+  "rows": {
+    "dai": {
+      "intents": {
+        "deposit": { "sweepTip": "250000000000000000", "beneficiaryFee": "0" },
+        "registration": { "sweepTip": "500000000000000000", "beneficiaryFee": "0" }
+      }
+    },
+    "susds": {
+      "intents": {
+        "deposit": { "sweepTip": "250000000000000000", "beneficiaryFee": "0" }
+      }
+    }
+  }
+}

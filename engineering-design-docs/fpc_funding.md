@@ -2,26 +2,25 @@
 
 L2 operations in Oxide are sponsored: a Fee Paying Contract (FPC) pays the fee juice, so a user who holds only portal tokens can transact. The FPC therefore needs a continuous supply of fee juice, and no operator must have to top it up by hand.
 
-The portal funds it from the value that already moves through it. Each deposit and each withdrawal pays a small flat cut on L1. The cut collects in the `FPCFunder` contract, which anyone can call to swap the collected balance into the rollup's fee asset and bridge it to the FPC. The caller gets a bounty for the call. On L2, anyone can claim the bridged amount for the FPC.
+Fees collect in an `FPCFunder` contract, which anyone can call to swap the collected balance into the rollup's fee asset and bridge it to the FPC. The caller gets a bounty for the call. On L2, anyone can claim the bridged amount for the FPC.
 
-[Requirements discussed here.](https://app.notion.com/p/Funding-FPC-by-skimming-deposits-and-withdrawals-3b5a1f6b0e35807badaee5bb5fb6c9a9?pvs=21)
+## Sources of funds
 
-## The cut
+The portal does not fund the FPC. It takes no fee from deposits or withdrawals, and it does not know the `FPCFunder`. This keeps one portal design for all tokens, and lets the fee policy change without a new portal.
 
-The cut is a flat amount in the underlying token. It is fixed when the portal is deployed and cannot change afterwards.
+A funder accepts its input token from any sender. The registration controller pays the registration fee to an allowlisted beneficiary, which is the funder of the fee token's bridge (see [l1_user_account_management.md](./l1_user_account_management.md)). Other periphery contracts can pay a funder in the same way.
 
-On a deposit, the portal takes the cut out of the deposited amount and credits the remainder on L2 to the recipient. The net amount is the deposit for all purposes after that: the L2 message, the deposit event, and the portal's rate limits all use it. A deposit that is not larger than the cut is rejected.
+The `ForwardingTable` names the beneficiary of the deposit fees (see [l1_user_account_management.md](./l1_user_account_management.md)). Today the beneficiary is the funder of the fee token's bridge. One beneficiary receives the fees of all rows, and each fee is in the token of its row. On each sweep, the SIPA pays the `beneficiaryFee` of the row to the beneficiary.
 
-On a withdrawal, the portal takes the cut from the amount that is left after the processor tip and the prover tip. Two rules apply:
+### Withdrawal fee
 
-- The cut is capped at that net amount. The L2→L1 message is already fixed when it arrives on L1, so a revert would strand the withdrawal forever. A withdrawal smaller than the cut therefore cuts for fee juice what it holds, and the recipient gets nothing.
-- The cut is waived while the portal is frozen. A frozen portal has no live L2 to sponsor.
+The plain withdrawal executor inherits `FeeChargingExecutorBase`, which pays a fixed fee to the funder of its bridge from each withdrawal before the executor runs. The fee is in the bridge's token. Refunds pay no fee, and a withdrawal that names an executor of its own (see [withdraw_and_execute.md](./withdraw_and_execute.md)) pays no fee.
 
-The refund flows never pay the cut, because they are only reachable when the portal is frozen.
+The executor reverts a withdrawal if its amount after the prover tip is not more than the fee. Such a withdrawal gives nothing to its recipient, and the FPC pays its L2 fee, so without this check anyone could create it for free and make the withdrawal subsidy pay to relay it. The withdrawal can never land, so its amount after the prover tip stays in the Portal. The prover can still claim its tip. The client rejects such a withdrawal before it sends it.
 
 ## The funder contract
 
-The `FPCFunder` contract holds the collected cut and converts it. It has no owner and no configuration after deployment. The rollup binding, the swap route, and the L2 beneficiary are all fixed at construction.
+The `FPCFunder` contract holds the collected fees and converts them. It has no owner and no configuration after deployment. The rollup binding, the swap route, and the L2 beneficiary are all fixed at construction.
 
 The funder is pinned to one rollup version. It resolves the fee asset and the fee juice portal from the registry once, at construction, and keeps them. It does not follow the latest rollup: a new rollup version gets its own portal deployment, and a new funder needs to come with it.
 
@@ -29,6 +28,14 @@ The swap route is fixed in code.
 The hardcoded route is necessary for the contract to be safe against griefing and being permissionless at the same time.
 
 Each call uses at most a fixed amount of the input token. The rest stays in the funder for later calls. Only one successful call is allowed per L1 block, so repeated calls cannot convert a large accumulated balance in the same block. An attacker cannot use one flash-funded manipulation to convert the whole accumulated balance: they must repeat the attack in later blocks or keep the pool manipulated between blocks. The amount limit is intended to make each separate attack uneconomic.
+
+### One funder for each bridge
+
+Each bridge has its own funder, and the bridge's fees go to that funder.
+
+A funder can swap only one token: its input token. If a funder gets a different token, that token stays there permanently. So each fee must be paid in the input token of the funder that gets it.
+
+The forwarding table sends the fees of all its rows to one beneficiary, and each fee is in the token of its row. So a row can have a nonzero `beneficiaryFee` only if the beneficiary can swap that row's token.
 
 ## The caller bounty
 
@@ -52,4 +59,4 @@ The funder bridges the fee asset through the fee juice portal to its fixed L2 be
 
 This needs no new L2 contract. The beneficiary can be any FPC, and the claim is the standard fee juice claim protocol mechanism.
 
-The beneficiary is a counterfactual address. The deploy derives it from three deployment-env inputs (the ClaimFPC contract class id, the hash of the ClaimFPC password, and a salt) and records the address and the salt in the version manifest, so the FPC is deployed at that address after the funder exists. The FPC binds the `NameRegistry` and its domain owner once, at configuration. When the deploy finds that the address was already used with a registry or domain owner that has since changed, it refuses to continue, because that FPC can not be configured again. The operator seeds a new salt, and the deploy derives a new address.
+The beneficiary is a counterfactual address. The deploy derives it from three values in the bridge seed (the ClaimFPC contract class id, the password hash, and a salt) and records the address and the salt in the version manifest, so the FPC is deployed at that address after the funder exists. The FPC binds the `NameRegistry` and its domain owner once, at configuration. When the deploy finds that the address was already used with a registry or domain owner that has since changed, it refuses to continue, because that FPC can not be configured again. The operator writes a new salt in the bridge seed, and the deploy derives a new address. The funder binds its beneficiary, so a new address gets a new funder and a new withdrawal executor in a new revision of the bridge. The Portal stays.

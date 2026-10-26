@@ -7,7 +7,15 @@ import { aztecNodeUrlParameter } from '../lib/l2.js';
 import { bucketPattern } from '../lib/release_schema.js';
 import { type CatalogRef, catalogPrefix, sha256 } from '../lib/s3_catalog_store.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
-import { fleetId, fleetUnit, resolveAmi, selected, serviceVersion, validateSelection } from './fleet_record.js';
+import {
+  currentBridgeFactoryRef,
+  fleetId,
+  fleetUnit,
+  resolveAmi,
+  selected,
+  serviceVersion,
+  validateSelection,
+} from './fleet_record.js';
 
 function writeJson(file: string, value: unknown): void {
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
@@ -29,11 +37,17 @@ export function prepareFleet(args: string[]): void {
   const { name: environment, region, accountId, hostedZoneId, domain, teeFleet } = deployEnvironment();
   const store = s3Store(bucket, environment);
   const current = readCurrent(store, fleetUnit, id);
+  // A rollout may name the bridge factory by ID; it then runs on the factory's current revision.
+  const factoryId = process.env.TEE_BRIDGE_FACTORY_ID;
+  if (factoryId && !process.env.TEE_BRIDGE_FACTORY_REFERENCE) {
+    process.env.TEE_BRIDGE_FACTORY_REFERENCE = JSON.stringify(currentBridgeFactoryRef(store, factoryId));
+  }
   const selection = selected(environment, id, current);
   const records = validateSelection(store, bucket, selection, current);
   // Root outputs the TEE roots consume; the workflow loads them from SSM.
   const stateBucket = () => stringField(process.env.TEE_STATE_BUCKET, 'TEE_STATE_BUCKET', bucketPattern);
   const kmsKeyArn = () => stringField(process.env.RELEASES_KMS_KEY_ARN, 'RELEASES_KMS_KEY_ARN', /^arn:aws:kms:/);
+  const alarmTopicArn = () => stringField(process.env.ALERTS_TOPIC_ARN, 'ALERTS_TOPIC_ARN', /^arn:aws:sns:/);
   mkdirSync(output, { recursive: true });
   if (stage === 'releases' && process.env.TEE_OUTPUTS_ONLY !== '1') selection.amiId = resolveAmi(selection);
   writeJson(path.join(output, 'selection.json'), selection);
@@ -45,32 +59,30 @@ export function prepareFleet(args: string[]): void {
   if (stage === 'platform') {
     vars = common;
   } else if (stage === 'services') {
-    // Each host pool runs on the bridge revision its release was built with; the registrar reads that revision. A
-    // imported release has no bridge here and carries the Portal facts itself.
-    const releases = [
-      {
-        id: records.host.hostReleaseId,
-        host_release: selection.host,
-        bridge: records.host.requires.bridge?.ref ?? null,
-      },
-    ];
+    // Every host pool registers its enclaves on the fleet's one TeeRegistry: its bridge factory's.
+    const releases = [{ id: records.host.hostReleaseId, host_release: selection.host }];
     if (selection.previousHost && records.previousHost && process.env.TEE_RETAIN_PREVIOUS_HOST !== '0') {
-      releases.push({
-        id: selection.previousHost.id,
-        host_release: selection.previousHost.ref,
-        bridge: records.previousHost.requires.bridge?.ref ?? null,
-      });
+      releases.push({ id: selection.previousHost.id, host_release: selection.previousHost.ref });
     }
+    const { registrar } = records;
     vars = {
       ...common,
       catalog_bucket: bucket,
       catalog_prefix: catalogPrefix(environment),
-      // The registrar talks to the L2 of the fleet's bridge.
-      aztec_node_url_parameter: aztecNodeUrlParameter(environment, records.host.bridgeContext.ROLLUP_VERSION),
+      // The registrar waits for registration messages on the L2 of the fleet's TeeRegistry.
+      aztec_node_url_parameter: aztecNodeUrlParameter(environment, registrar.rollupVersion),
+      bridge_factory: selection.bridgeFactory,
+      tee_registry: {
+        address: registrar.address,
+        deployment_block: registrar.deploymentBlock,
+        code_hash: registrar.codeHash,
+        l1_chain_id: registrar.l1ChainId,
+        rollup_version: registrar.rollupVersion,
+      },
       platform_state_bucket: stateBucket(),
       public_zone_id: hostedZoneId,
       domain,
-      alarm_topic_arn: stringField(process.env.ALERTS_TOPIC_ARN, 'ALERTS_TOPIC_ARN', /^arn:aws:sns:/),
+      alarm_topic_arn: alarmTopicArn(),
       release_artifact_kms_key_arns: [kmsKeyArn()],
       registrar_image: records.services.registrar.image,
       router_image: records.services.router.image,
@@ -95,6 +107,7 @@ export function prepareFleet(args: string[]): void {
       catalog_prefix: catalogPrefix(environment),
       platform_state_bucket: stateBucket(),
       artifact_kms_key_arn: kmsKeyArn(),
+      alarm_topic_arn: alarmTopicArn(),
       host_id: records.host.hostReleaseId,
       hosts,
       // The profile's host shape. JSON drops an undefined field, so one the profile omits keeps the root's default.

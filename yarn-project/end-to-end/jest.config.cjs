@@ -20,8 +20,8 @@ module.exports = {
   moduleDirectories: ['node_modules', '<rootDir>/../../node_modules'],
   setupFiles: ['<rootDir>/test_utils/l1_fee_env.ts'],
   setupFilesAfterEnv: [
-    '<rootDir>/../../node_modules/@aztec/foundation/src/jest/setupAfterEnv.mjs',
+    '<rootDir>/../../node_modules/@aztec-labs/foundation/src/jest/setupAfterEnv.mjs',
     'jest-extended/all',
   ],
-  testEnvironment: '<rootDir>/../../node_modules/@aztec/foundation/src/jest/env.mjs',
+  testEnvironment: '<rootDir>/../../node_modules/@aztec-labs/foundation/src/jest/env.mjs',
 };

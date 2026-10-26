@@ -7,44 +7,84 @@ import {
   buildEntry,
   depositStatus,
   entryPlanSha256,
+  isApp,
+  namesSkipped,
   parseRequest,
   planEntry,
   publishEntry,
   resolveRecords,
   skippedDepositWarning,
+  skippedNamesWarning,
   smokeRequired,
   smokeWarnings,
+  upgradeEntry,
+  verifySmokeEvidence,
 } from '../composer/compose_deployment.js';
+import { forwardingTableUnit } from '../forwarding_table/forwarding_table.js';
 import { unitDirectory } from '../lib/unit_record.js';
 import { accountsUnit } from '../names/accounts.js';
 import { nameCoreUnit } from '../names/name_core.js';
 import { operatorUnit } from '../resolver/operator.js';
 import { fleetUnit } from '../tee/fleet_record.js';
-import { addBridge, addChannel, dependsOn, hex, hostRelease, memoryStore, portal, seed } from './fixtures.js';
+import {
+  addBridge,
+  addBridgeFactory,
+  addChannel,
+  createdWithdrawalSubsidy,
+  dependsOn,
+  forwardingTableCandidate,
+  hex,
+  hostRelease,
+  memoryStore,
+  portal,
+  seed,
+  testBridgeFactory,
+} from './fixtures.js';
 
 type Json = Record<string, unknown>;
 type Ref = { path: string; sha256: string };
 
 const owner = hex('0', 39) + 'b';
 const fees = {
-  depositFee: '1',
+  feeTokenAddress: seed.underlyingAddress,
+  feeTokenCodeHash: seed.underlyingCodeHash,
   registrationMin: '100',
   registrationFee: '20',
-  registrationDepositFee: '10',
-  metadataUpdateFee: '5',
 };
+const tableAddress = hex('7', 39) + 'a';
+const susdsToken = hex('4', 40);
+const susdsPortal = hex('3', 40);
+
+// A bridge of `token` at `bridgePortal`, with its L2 token bound to that Portal.
+function otherBridge(store: ReturnType<typeof memoryStore>, id: string, bridgePortal: string, token = seed.underlyingAddress) {
+  const base = addBridge(store, `${id}-base`);
+  return addBridge(
+    store,
+    id,
+    {
+      portal: bridgePortal,
+      l2Deployment: {
+        ...(base.candidate.l2Deployment as Json),
+        immutables: { ...((base.candidate.l2Deployment as Json).immutables as Json), portal: bridgePortal },
+      },
+    },
+    true,
+    { ...seed, underlyingAddress: token },
+  );
+}
 
 // An app deployment in an in-memory catalog: every unit's current revision, linked by its dependencies.
 function fixture(seedValue?: Json) {
   const store = memoryStore();
-  const { ref: bridgeRef, candidate: bridge } = addBridge(store, 'brg-v7', {}, true, seedValue);
-  const hostRef = store.add('deployments/host/enc-007-abc', hostRelease(store, 'enc-007-abc', bridgeRef));
+  const { ref: bridgeRef, candidate: bridge } = addBridge(store, 'brg-dai-v7', {}, true, seedValue);
+  const factoryRef = testBridgeFactory(store);
+  const hostRef = store.add('deployments/host/enc-007-abc', hostRelease('enc-007-abc'));
   const image = (name: string) => `537528034684.dkr.ecr.eu-west-2.amazonaws.com/${name}@sha256:${'1'.repeat(64)}`;
   const registrarRef = store.add('deployments/service/registrar', { service: 'registrar', image: image('registrar') });
   const routerRef = store.add('deployments/service/router', { service: 'router', image: image('router') });
   const fleetCandidate = (routerUrl: string, values: Json = {}) => ({
     stage: 'ready',
-    requires: { bridge: dependsOn(store, 'identity', bridgeRef) },
+    requires: { bridgeFactory: dependsOn(store, 'identity', factoryRef) },
     host: hostRef,
     services: { registrar: registrarRef, router: routerRef },
     amiId: 'ami-1234abcd',
@@ -72,59 +112,63 @@ function fixture(seedValue?: Json) {
       accountImplementation: hex('0', 39) + 'c',
     },
   });
-  // The bridge's SIPAs and subsidy are the per-bridge part of name-core.
-  const nameCoreContracts = (index: string) => ({
-    sipaFactory: hex('0', 39) + '2',
-    depositSIPA: hex(index, 39) + '3',
-    registrationSIPA: hex(index, 39) + '4',
-    updateMetadataSIPA: hex(index, 39) + '9',
-    depositSubsidy: hex(index, 39) + 'a',
-    namePortal: hex('0', 39) + '1',
-    registrationController: hex('F', 40),
-    entryPoint: '0x4337084d9e255ff0702461cf8895ce9e3b5ff108',
-    resolver: hex('0', 39) + '5',
-    resolverVerifier: hex('0', 39) + '6',
-    resolverTranscript: hex('0', 39) + '7',
-  });
-  const nameCoreCandidate = (bridge: Ref, bridgePortal = portal, index = '0') => ({
+  type Rows = Parameters<typeof forwardingTableCandidate>[1];
+  const daiRow = { dai: { ref: bridgeRef, id: 'brg-dai-v7' } };
+  const tableCandidate = (rows: Rows = daiRow, values: Json = {}) => forwardingTableCandidate(store, rows, values);
+  const tableRef = store.addRecord(forwardingTableUnit, 'ftb-v7', tableCandidate());
+  const nameCoreCandidate = (values: Json = {}, table: Ref = tableRef) => ({
     stage: 'deployed',
-    requires: { accounts: dependsOn(store, 'identity', accountsRef), bridge: dependsOn(store, 'identity', bridge) },
+    requires: { accounts: dependsOn(store, 'identity', accountsRef), forwardingTable: dependsOn(store, 'exact', table) },
     owner,
-    initialBeneficiary: hex('0', 39) + 'd',
+    initialBeneficiary: owner,
+    forwardingTable: tableAddress,
+    feeTokenFunder: hex('f', 40),
+    depositSubsidies: { dai: hex('0', 39) + 'a' },
     seed: fees,
-    portal: bridgePortal,
-    contracts: nameCoreContracts(index),
+    contracts: {
+      sipaFactory: hex('0', 39) + '2',
+      depositSIPA: hex('0', 39) + '3',
+      registrationSIPA: hex('0', 39) + '4',
+      userOpSIPA: hex('0', 38) + '1d',
+      namePortal: hex('0', 39) + '1',
+      registrationController: hex('F', 40),
+      entryPoint: '0x4337084d9e255ff0702461cf8895ce9e3b5ff108',
+      resolver: hex('0', 39) + '5',
+      resolverVerifier: hex('0', 39) + '6',
+      resolverTranscript: hex('0', 39) + '7',
+    },
     calls: { setRegistrationController: hex('f', 40), setResolver: hex('0', 39) + '5' },
+    ...values,
   });
-  const nameCoreRef = store.addRecord(nameCoreUnit, 'nc-v7', nameCoreCandidate(bridgeRef));
-  const entry = (bridgePortal = portal) => ({
-    publicKey: { x: '1', y: '2' },
-    l2Address: hex('a', 64),
-    url: 'https://rop-v7.example/{sender}/{data}.json',
-    oxidePortal: bridgePortal.toLowerCase(),
-  });
-  const operatorCandidate = (nameCore: Ref, bridge: Ref, bridgePortal = portal, channel = channelRef) => ({
+  const nameCoreRef = store.addRecord(nameCoreUnit, 'nc-v7', nameCoreCandidate());
+  const operatorCandidate = (forwardingTable: Ref, entryTable = tableAddress, channel = channelRef, nameCore: Ref = nameCoreRef) => ({
     stage: 'deployed',
     requires: {
       accounts: dependsOn(store, 'identity', accountsRef),
       nameCore: dependsOn(store, 'exact', nameCore),
-      bridge: dependsOn(store, 'identity', bridge),
+      forwardingTable: dependsOn(store, 'identity', forwardingTable),
       channel: dependsOn(store, 'identity', channel),
     },
     operator: owner,
-    entry: entry(bridgePortal),
+    entry: {
+      publicKey: { x: '1', y: '2' },
+      l2Address: hex('a', 64),
+      url: 'https://rop-v7.example/{sender}/{data}.json',
+      forwardingTable: entryTable,
+    },
     runtime: { public_url: 'https://rop-v7.example/' },
     watcherAccount: { account: hex('a', 64) },
   });
-  const operatorRef = store.addRecord(operatorUnit, 'rop-v7', operatorCandidate(nameCoreRef, bridgeRef));
+  const operatorRef = store.addRecord(operatorUnit, 'rop-v7', operatorCandidate(tableRef));
   const request: ComposeRequest = {
     deploymentId: 'dep-v7',
     deploymentType: 'oxide-app',
-    bridge: bridgeRef,
+    bridges: [{ key: 'dai', ref: bridgeRef }],
     fleet: fleetRef,
     channel: channelRef,
     accounts: accountsRef,
     nameCore: nameCoreRef,
+    forwardingTable: tableRef,
     operator: operatorRef,
   };
   return {
@@ -133,28 +177,32 @@ function fixture(seedValue?: Json) {
     bridge,
     channelRef,
     bridgeRef,
+    factoryRef,
+    hostRef,
     fleetRef,
     accountsRef,
     nameCoreRef,
+    tableRef,
     operatorRef,
     fleetCandidate,
     nameCoreCandidate,
+    tableCandidate,
     operatorCandidate,
   };
 }
 
-// The bridge deployment of an app request's bridge and fleet, with or without a channel.
+// The bridge deployment of an app request's first bridge and fleet, with or without a channel.
 function bridgeRequest(request: ComposeRequest, channel?: Ref): ComposeRequest {
   return {
     deploymentId: request.deploymentId,
     deploymentType: 'oxide-bridge',
-    bridge: request.bridge,
+    bridges: [{ key: null, ref: request.bridges[0]!.ref }],
     fleet: request.fleet,
     ...(channel ? { channel } : {}),
   };
 }
 
-const live = { portalOwner: hex('9', 40), warnings: [] };
+const live = { warnings: [] };
 const meta = { gitSha: 'a'.repeat(40), deployedAt: '2026-10-01T00:00:00.000Z', updatedAt: '2026-10-01T00:00:00.000Z' };
 const later = { gitSha: 'b'.repeat(40), deployedAt: '2026-10-02T00:00:00.000Z', updatedAt: '2026-10-02T00:00:00.000Z' };
 
@@ -163,61 +211,61 @@ test('the request must name a deployment ID and exactly the receipts its type re
     path: `oxide-poc/dev/deployments/${component}/${id}/${'a'.repeat(64)}.json`,
     sha256: 'a'.repeat(64),
   });
-  const [bridge, fleet, channel] = [ref('bridge', 'brg-v7'), ref('fleet', 'flt-v7'), ref('channel', 'chn-v1')];
-  const parse = (type: string, refs: unknown[], id = 'dep-v7') => parseRequest(id, type, refs, 'dev');
-  assert.equal(parse('oxide-bridge', [bridge, fleet]).deploymentId, 'dep-v7');
-  assert.equal(parse('oxide-bridge', [bridge, fleet]).channel, undefined);
-  assert.deepEqual(parse('oxide-bridge', [bridge, fleet, channel]).channel, channel);
-  assert.throws(() => parse('oxide-bridge', [bridge, fleet, channel, ref('accounts', 'acc-v7')]), /takes 2 or 3 receipt references/);
-  assert.throws(() => parse('oxide-app', [bridge, fleet, channel]), /takes exactly 6 receipt references/);
-  assert.throws(() => parse('oxide-bridge', [bridge, channel, fleet]), /wrong component/);
-  assert.throws(() => parse('oxide-bridge', [bridge, ref('fleet', 'flt-v7/plans')]), /not a fleet revision/);
-  assert.throws(() => parse('oxide-relayed', [bridge, fleet, channel]), /unknown deployment type/);
-  assert.throws(() => parse('oxide-max', []), /unknown deployment type/);
-  assert.equal(parse('oxide-bridge', [bridge, fleet], 'sky-v7').deploymentId, 'sky-v7');
-  assert.throws(() => parse('oxide-bridge', [bridge, fleet], 'brg-v7'), /unit IDs must be distinct/);
-  assert.throws(() => parse('oxide-bridge', [bridge, ref('fleet', 'brg-v7')]), /unit IDs must be distinct/);
-  assert.equal(parse('oxide-bridge', [bridge, fleet], 'dep-prod-007').deploymentId, 'dep-prod-007');
-  assert.throws(() => parse('oxide-bridge', [bridge, fleet], 'dep_prod_007'), /lowercase DNS label/);
+  const bridge = ref('bridge', 'brg-v7');
+  const fleet = ref('fleet', 'flt-v7');
+  const channel = ref('channel', 'chn-v1');
+  const app = {
+    bridges: { susds: ref('bridge', 'brg-susds-v7'), dai: bridge },
+    fleet,
+    channel,
+    accounts: ref('accounts', 'acc-v7'),
+    nameCore: ref('name-core', 'nc-v7'),
+    forwardingTable: ref('forwarding-table', 'ftb-v7'),
+    operator: ref('resolver-operator', 'rop-v7'),
+  };
+  const parse = (type: string, refs: Json, id = 'dep-v7') => parseRequest(id, type, refs as never, 'dev');
+  assert.equal(parse('oxide-bridge', { bridge, fleet }).deploymentId, 'dep-v7');
+  assert.equal(parse('oxide-bridge', { bridge, fleet }).channel, undefined);
+  assert.deepEqual(parse('oxide-bridge', { bridge, fleet }).bridges, [{ key: null, ref: bridge }]);
+  assert.deepEqual(parse('oxide-bridge', { bridge, fleet, channel }).channel, channel);
+  assert.throws(() => parse('oxide-bridge', { bridge, fleet, accounts: app.accounts }), /oxide-bridge takes one bridge/);
+  assert.throws(() => parse('oxide-bridge', { bridges: app.bridges, fleet }), /oxide-bridge takes one bridge/);
+  // An app lists its row bridges in key order.
+  assert.deepEqual(
+    parse('oxide-app', app).bridges.map(item => item.key),
+    ['dai', 'susds'],
+  );
+  assert.throws(() => parse('oxide-app', { ...app, forwardingTable: undefined }), /oxide-app takes the row bridges/);
+  assert.throws(() => parse('oxide-app', { ...app, bridges: { DAI: bridge } }), /invalid forwarding-table row key/);
+  assert.throws(() => parse('oxide-bridge', { bridge, fleet: channel }), /wrong component/);
+  assert.throws(() => parse('oxide-bridge', { bridge, fleet: ref('fleet', 'flt-v7/plans') }), /not a fleet revision/);
+  assert.throws(() => parse('oxide-relayed', { bridge, fleet }), /unknown deployment type/);
+  assert.equal(parse('oxide-bridge', { bridge, fleet }, 'sky-v7').deploymentId, 'sky-v7');
+  assert.throws(() => parse('oxide-bridge', { bridge, fleet }, 'brg-v7'), /unit IDs must be distinct/);
+  assert.throws(() => parse('oxide-bridge', { bridge, fleet: ref('fleet', 'brg-v7') }), /unit IDs must be distinct/);
+  assert.throws(() => parse('oxide-bridge', { bridge, fleet }, 'dep_prod_007'), /lowercase DNS label/);
 });
 
-test('an app entry has the ordered public field list', () => {
+test('an app entry has the ordered public field list, with a list of bridges', () => {
   const { store, request } = fixture();
   const records = resolveRecords(request, store);
   const entry = buildEntry(records, live, meta) as Json;
   assert.deepEqual(Object.keys(entry), [
     'deploymentId',
-    'bridgeId',
     'deploymentType',
     'warnings',
     'gitSha',
     'deployedAt',
-    'deployedAtBlock',
     'updatedAt',
     'chainId',
-    'token',
-    'underlying',
-    'portal',
-    'portalOwner',
-    'l2Token',
     'rollupVersion',
+    'teeRegistry',
+    'portalFactory',
     'certManager',
     'nitroValidator',
-    'fpcFunder',
-    'fpcBeneficiary',
-    'fpcBeneficiarySalt',
-    'proverSubsidy',
-    'withdrawalSubsidy',
-    'plainWithdrawalExecutor',
-    'firstProverProofSubmitter',
-    'frozenNotesRefundVerifier',
-    'frozenDepositRefundVerifier',
-    'unprocessedDepositRefundVerifier',
-    'frozenNotesRefundVkSha256',
-    'frozenDepositRefundVkSha256',
-    'unprocessedDepositRefundVkSha256',
     'pcr0',
     'enclaveUrl',
+    'bridges',
     'operationExecutor',
     'l2Broadcaster',
     'withdrawalProtocol',
@@ -229,8 +277,9 @@ test('an app entry has the ordered public field list', () => {
     'sipaRecoveryProtocol',
     'depositSIPAImplementation',
     'registrationSIPAImplementation',
-    'updateMetadataSIPAImplementation',
-    'depositSubsidy',
+    'userOpSIPAImplementation',
+    'forwardingTable',
+    'feeToken',
     'sipaResolver',
     'resolverProofVerifier',
     'zkTranscriptLib',
@@ -243,20 +292,52 @@ test('an app entry has the ordered public field list', () => {
     'ensNode',
     'accountServiceUrl',
   ]);
+  const [bridge] = entry.bridges as Json[];
+  assert.deepEqual(Object.keys(bridge!), [
+    'key',
+    'bridgeId',
+    'deployedAtBlock',
+    'token',
+    'underlying',
+    'portal',
+    'l2Token',
+    'l2TokenImmutables',
+    'fpcFunder',
+    'fpcBeneficiary',
+    'fpcBeneficiarySalt',
+    'proverSubsidy',
+    'withdrawalSubsidy',
+    'plainWithdrawalExecutor',
+    'firstProverProofSubmitter',
+    'frozenNotesRefundVerifier',
+    'frozenDepositsRefundVerifier',
+    'unprocessedDepositRefundVerifier',
+    'frozenNotesRefundVkSha256',
+    'frozenDepositsRefundVkSha256',
+    'unprocessedDepositRefundVkSha256',
+    'depositSubsidy',
+  ]);
   assert.ok(Object.values(entry).every(value => typeof value === 'string' || Array.isArray(value)));
   assert.equal(entry.deploymentId, 'dep-v7');
-  assert.equal(entry.bridgeId, 'brg-v7');
-  assert.equal(entry.deployedAtBlock, records.bridge.portalDeployment.blockNumber);
+  assert.equal(bridge!.key, 'dai');
+  assert.equal(bridge!.bridgeId, 'brg-dai-v7');
+  assert.equal(bridge!.deployedAtBlock, records.bridges[0]!.bridge.portalDeployment.blockNumber);
+  assert.equal(bridge!.token, hex('5', 40));
+  assert.equal(bridge!.underlying, hex('5', 40));
+  assert.equal(bridge!.withdrawalSubsidy, records.bridges[0]!.bridge.withdrawalSubsidy);
   assert.equal(entry.sipaRecoveryProtocol, 'account');
-  assert.equal(entry.token, hex('5', 40));
-  assert.equal(entry.underlying, hex('5', 40));
-  assert.equal(entry.withdrawalSubsidy, hex('0', 40));
+  assert.equal(entry.forwardingTable, tableAddress);
+  assert.equal(entry.feeToken, seed.underlyingAddress);
   assert.equal(entry.pcr0, 'ab'.repeat(48));
+  // The TEE contracts come from the bridge factory.
+  assert.equal(entry.teeRegistry, hex('7', 40));
+  assert.equal(entry.portalFactory, hex('6', 40));
+  assert.equal(entry.certManager, hex('c', 40));
+  assert.equal(entry.nitroValidator, hex('d', 40));
   assert.equal(entry.enclaveUrl, 'https://flt-v7.example/rpc');
   assert.equal(entry.operationExecutor, hex('B', 40));
   assert.equal(entry.l2Broadcaster, hex('c', 64));
   assert.equal(entry.withdrawalProtocol, 'l1-operation');
-  assert.equal(entry.relayerAddress, undefined);
   assert.equal(entry.zkTranscriptLib, hex('0', 39) + '7');
   assert.equal(entry.resolverGatewayUrl, 'https://rop-v7.example/{sender}/{data}.json');
   assert.equal(entry.nameRegistry, hex('D', 40));
@@ -264,39 +345,23 @@ test('an app entry has the ordered public field list', () => {
   assert.equal(entry.resolverOperator, owner);
 });
 
-test('a bridge entry stops at its own fields, and a channel adds only the channel fields', () => {
+test('a bridge entry stops at its bridges, and a channel adds only the channel fields', () => {
   const { store, request } = fixture();
   const bridge = buildEntry(resolveRecords(bridgeRequest(request), store), live, meta) as Json;
   assert.equal(bridge.deploymentType, 'oxide-bridge');
-  assert.equal(Object.keys(bridge).at(-1), 'enclaveUrl');
+  assert.equal(Object.keys(bridge).at(-1), 'bridges');
+  assert.equal(((bridge.bridges as Json[])[0] as Json).key, undefined);
   assert.equal(bridge.operationExecutor, undefined);
-  assert.equal(bridge.withdrawalProtocol, undefined);
   const withChannel = buildEntry(resolveRecords(bridgeRequest(request, request.channel), store), live, meta) as Json;
-  assert.equal(withChannel.deploymentType, 'oxide-bridge');
   assert.equal(Object.keys(withChannel).at(-1), 'withdrawalProtocol');
   assert.equal(withChannel.operationExecutor, hex('B', 40));
-  assert.equal(withChannel.l2Broadcaster, hex('c', 64));
   assert.equal(withChannel.nameRegistry, undefined);
 });
 
-test('a Sky bridge publishes the pinned DAI as its token and sUSDS as its underlying', () => {
-  const pin = (digit: string) => ({ address: hex(digit, 40), codeHash: hex(digit, 64) });
-  const { store, request } = fixture({
-    ...seed,
-    fpcFundingCut: '0',
-    withdrawalExecutor: {
-      kind: 'sky',
-      dai: pin('D'),
-      usds: pin('E'),
-      sUsds: { address: seed.underlyingAddress, codeHash: seed.underlyingCodeHash },
-      daiUsds: pin('F'),
-      daiPortal: pin('A'),
-      fpcFunder: pin('B'),
-    },
-  });
-  const entry = buildEntry(resolveRecords(bridgeRequest(request, request.channel), store), live, meta) as Json;
-  assert.equal(entry.token, hex('D', 40));
-  assert.equal(entry.underlying, hex('5', 40));
+test('a schema 4 entry reads as one bridge', () => {
+  const upgraded = upgradeEntry({ deploymentId: 'dep-v1', portal, token: hex('5', 40), rollupVersion: '7' });
+  assert.deepEqual(upgraded, { deploymentId: 'dep-v1', rollupVersion: '7', bridges: [{ token: hex('5', 40), portal }] });
+  assert.equal(upgradeEntry(upgraded), upgraded);
 });
 
 test('catalog checks reject records that do not form one deployment', () => {
@@ -312,13 +377,13 @@ test('catalog checks reject records that do not form one deployment', () => {
   const superseded = fixture();
   superseded.store.addRecord(
     bridgeUnit,
-    'brg-v7',
+    'brg-dai-v7',
     { ...superseded.bridge, proverSubsidy: hex('D', 40) },
     { previous: superseded.bridgeRef },
   );
   assert.throws(
     () => resolveRecords(superseded.request, superseded.store),
-    /bridge reference is not the bridge's current revision/,
+    /bridge brg-dai-v7 reference is not its current revision/,
   );
 
   // A channel serves one L2: one on another rollup cannot serve this bridge, with or without the app units.
@@ -326,11 +391,11 @@ test('catalog checks reject records that do not form one deployment', () => {
   const otherPair = addChannel(elsewhere.store, 'chn-v2', { rollupVersion: '7', rollup: hex('3', 40) });
   assert.throws(
     () => resolveRecords(bridgeRequest(elsewhere.request, otherPair), elsewhere.store),
-    /channel is on another L2 than the bridge/,
+    /channel is on another L2 than bridge brg-dai-v7/,
   );
   assert.throws(
     () => resolveRecords({ ...elsewhere.request, channel: otherPair }, elsewhere.store),
-    /channel is on another L2 than the bridge/,
+    /channel is on another L2 than bridge brg-dai-v7/,
   );
 
   // The operator watches one channel; an app entry must name that one.
@@ -342,13 +407,13 @@ test('catalog checks reject records that do not form one deployment', () => {
   );
 
   const offChain = fixture();
-  const offChainBridge = offChain.store.add(unitDirectory('bridge', 'brg-v7'), {
+  const offChainBridge = offChain.store.add(unitDirectory('bridge', 'brg-dai-v7'), {
     ...offChain.store.read(offChain.bridgeRef.path),
     l1ChainId: 1,
   });
-  offChain.store.setCurrent(unitDirectory('bridge', 'brg-v7'), offChainBridge);
+  offChain.store.setCurrent(unitDirectory('bridge', 'brg-dai-v7'), offChainBridge);
   assert.throws(
-    () => resolveRecords({ ...offChain.request, bridge: offChainBridge }, offChain.store),
+    () => resolveRecords({ ...offChain.request, bridges: [{ key: 'dai', ref: offChainBridge }] }, offChain.store),
     /bridge receipt was deployed on another chain than its environment/,
   );
 
@@ -357,7 +422,7 @@ test('catalog checks reject records that do not form one deployment', () => {
   const revisedCore = movedCore.store.addRecord(
     nameCoreUnit,
     'nc-v7',
-    { ...movedCore.nameCoreCandidate(movedCore.bridgeRef), seed: { ...fees, depositFee: '2' } },
+    movedCore.nameCoreCandidate({ seed: { ...fees, registrationFee: '30' } }),
     { previous: movedCore.nameCoreRef },
   );
   assert.throws(
@@ -369,47 +434,114 @@ test('catalog checks reject records that do not form one deployment', () => {
   const strayOperator = strayEntry.store.addRecord(
     operatorUnit,
     'rop-v7',
-    strayEntry.operatorCandidate(strayEntry.nameCoreRef, strayEntry.bridgeRef, hex('3', 40)),
+    strayEntry.operatorCandidate(strayEntry.tableRef, hex('3', 40)),
     { previous: strayEntry.operatorRef },
   );
   assert.throws(
     () => resolveRecords({ ...strayEntry.request, operator: strayOperator }, strayEntry.store),
-    /operator entry points at another Portal/,
+    /operator entry points at another table/,
+  );
+
+  // The deployment's bridges are the table's rows.
+  const extra = fixture();
+  const susds = otherBridge(extra.store, 'brg-susds-v7', susdsPortal, susdsToken);
+  assert.throws(
+    () => resolveRecords({ ...extra.request, bridges: [...extra.request.bridges, { key: 'susds', ref: susds.ref }] }, extra.store),
+    /are not the forwarding-table rows/,
   );
 });
 
-test('a new bridge moves name-core and the operator to new revisions under the same IDs', () => {
+test('a second token joins an app deployment as a revision under the same ID', () => {
   const f = fixture();
   const { store } = f;
-  const otherPortal = hex('E', 40);
-  const next = addBridge(store, 'brg-v8', {
-    portal: otherPortal,
-    l2Deployment: { ...(f.bridge.l2Deployment as Json), portal: otherPortal },
-  });
-  const nextHost = store.add('deployments/host/enc-008-abc', hostRelease(store, 'enc-008-abc', next.ref, { portal: otherPortal }));
-  const nextFleet = store.addRecord(fleetUnit, 'flt-v8', {
-    ...f.fleetCandidate('https://flt-v8.example'),
-    requires: { bridge: dependsOn(store, 'identity', next.ref) },
-    host: nextHost,
-  });
-  // The channel is on the same L2, so the new bridge can share it. Until name-core serves the new bridge, the old
-  // revisions do not compose with it.
-  const moved = { ...f.request, deploymentId: 'dep-v8', bridge: next.ref, fleet: nextFleet };
-  assert.throws(() => resolveRecords(moved, store), /name-core serves another bridge/);
-  const core = store.addRecord(nameCoreUnit, 'nc-v7', f.nameCoreCandidate(next.ref, otherPortal, '1'), {
-    previous: f.nameCoreRef,
-  });
-  assert.throws(() => resolveRecords({ ...moved, nameCore: core }, store), /operator serves another name-core/);
-  const operator = store.addRecord(operatorUnit, 'rop-v7', f.operatorCandidate(core, next.ref, otherPortal), {
+  const first = resolveRecords(f.request, store);
+  publishEntry(store, planEntry(store, first, buildEntry(first, live, meta)));
+  const susds = otherBridge(store, 'brg-susds-v7', susdsPortal, susdsToken);
+  const rows = {
+    dai: { ref: f.bridgeRef, id: 'brg-dai-v7' },
+    susds: { ref: susds.ref, id: 'brg-susds-v7', portal: susdsPortal, token: susdsToken },
+  };
+  const grownTable = store.addRecord(forwardingTableUnit, 'ftb-v7', f.tableCandidate(rows), { previous: f.tableRef });
+  // Name-core follows the table to deploy the new row's subsidy, and the operator follows both.
+  const core = store.addRecord(
+    nameCoreUnit,
+    'nc-v7',
+    f.nameCoreCandidate({ depositSubsidies: { dai: hex('0', 39) + 'a', susds: hex('0', 39) + 'b' } }, grownTable),
+    { previous: f.nameCoreRef },
+  );
+  const operator = store.addRecord(operatorUnit, 'rop-v7', f.operatorCandidate(grownTable, tableAddress, f.channelRef, core), {
     previous: f.operatorRef,
   });
-  const records = resolveRecords({ ...moved, nameCore: core, operator }, store);
-  const entry = buildEntry(records, live, meta) as Json;
-  assert.equal(entry.portal, otherPortal);
-  assert.equal(entry.operationExecutor, hex('B', 40));
-  assert.equal(entry.nameRegistry, hex('D', 40));
-  assert.equal(entry.depositSIPAImplementation, hex('1', 39) + '3');
-  assert.equal(entry.resolverOperator, owner);
+  const request = {
+    ...f.request,
+    bridges: [...f.request.bridges, { key: 'susds', ref: susds.ref }],
+    nameCore: core,
+    forwardingTable: grownTable,
+    operator,
+  };
+  const records = resolveRecords(request, store);
+  const plan = planEntry(store, records, buildEntry(records, live, later));
+  assert.equal(plan.changed, true);
+  const grown = publishEntry(store, plan);
+  assert.deepEqual(
+    grown.record.entry.bridges.map(item => [item.key, item.portal]),
+    [
+      ['dai', portal],
+      ['susds', susdsPortal],
+    ],
+  );
+  assert.deepEqual(Object.keys(grown.record.requires).filter(role => role.startsWith('bridge')), ['bridge:dai', 'bridge:susds']);
+  // A bridge cannot leave the deployment again.
+  assert.throws(
+    () => planEntry(store, first, buildEntry(first, live, later)),
+    /brg-susds-v7 is fixed for dep-v7 as bridge:susds; a new bridge for it needs a new deployment ID/,
+  );
+});
+
+test('a new bridge for a row needs a new table, which moves name-core and the operator, and a new deployment ID', () => {
+  const f = fixture();
+  const { store } = f;
+  const first = resolveRecords(f.request, store);
+  publishEntry(store, planEntry(store, first, buildEntry(first, live, meta)));
+  const otherPortal = hex('E', 40);
+  const next = otherBridge(store, 'brg-dai-v8', otherPortal);
+  const nextHost = store.add('deployments/host/enc-008-abc', hostRelease('enc-008-abc'));
+  const nextFleet = store.addRecord(fleetUnit, 'flt-v8', { ...f.fleetCandidate('https://flt-v8.example'), host: nextHost });
+  // Until the table lists the new bridge, the old revisions do not compose with it.
+  const moved = { ...f.request, deploymentId: 'dep-v8', bridges: [{ key: 'dai', ref: next.ref }], fleet: nextFleet };
+  assert.throws(() => resolveRecords(moved, store), /row dai serves another bridge than brg-dai-v8/);
+  // The table is append-only, so the row cannot move; the new bridge needs a new table.
+  const otherTable = hex('7', 39) + 'b';
+  const movedTable = store.addRecord(
+    forwardingTableUnit,
+    'ftb-v8',
+    f.tableCandidate({ dai: { ref: next.ref, id: 'brg-dai-v8', portal: otherPortal } }, { table: otherTable }),
+  );
+  assert.throws(
+    () => resolveRecords({ ...moved, forwardingTable: movedTable }, store),
+    /name-core serves another forwarding-table revision/,
+  );
+  const core = store.addRecord(nameCoreUnit, 'nc-v7', f.nameCoreCandidate({ forwardingTable: otherTable }, movedTable), {
+    previous: f.nameCoreRef,
+  });
+  assert.throws(
+    () => resolveRecords({ ...moved, nameCore: core, forwardingTable: movedTable }, store),
+    /operator serves another name-core revision/,
+  );
+  const operator = store.addRecord(operatorUnit, 'rop-v7', f.operatorCandidate(movedTable, otherTable, f.channelRef, core), {
+    previous: f.operatorRef,
+  });
+  const records = resolveRecords({ ...moved, nameCore: core, forwardingTable: movedTable, operator }, store);
+  const entry = buildEntry(records, live, meta);
+  assert.equal(entry.bridges[0]!.portal, otherPortal);
+  assert.equal((entry as Json).forwardingTable, otherTable);
+  assert.equal(publishEntry(store, planEntry(store, records, entry)).published, true);
+  // The earlier deployment ID keeps its bridge.
+  const reused = { ...records, request: { ...records.request, deploymentId: 'dep-v7' } };
+  assert.throws(
+    () => planEntry(store, reused, buildEntry(reused, live, later)),
+    /brg-dai-v7 is fixed for dep-v7 as bridge:dai/,
+  );
 });
 
 // Smoke evidence whose deposit step ran, or was skipped because no relayer served the Portal.
@@ -417,8 +549,8 @@ function smokeEvidence(f: ReturnType<typeof fixture>, status: 'passed' | 'skippe
   return {
     accounts: f.accountsRef,
     nameCore: f.nameCoreRef,
+    forwardingTable: f.tableRef,
     operator: f.operatorRef,
-    bridge: f.bridgeRef,
     fundedDeposit: status === 'passed' ? { status, relayer: 'rly-v7' } : { status, reason: 'no relayer serves the Portal' },
   };
 }
@@ -442,7 +574,7 @@ test('an app entry needs a fresh smoke when a deposit-path unit moves', () => {
   const operator = f.store.addRecord(
     operatorUnit,
     'rop-v7',
-    { ...f.operatorCandidate(f.nameCoreRef, f.bridgeRef), runtime: { public_url: 'https://rop-v7.example/v2' } },
+    { ...f.operatorCandidate(f.tableRef), runtime: { public_url: 'https://rop-v7.example/v2' } },
     { previous: f.operatorRef },
   );
   assert.equal(smokeRequired(f.store, resolveRecords({ ...f.request, fleet, operator }, f.store)), true);
@@ -480,16 +612,42 @@ test('a skipped deposit is reused until a relayer serves it, then a pass publish
   assert.equal(smokeRequired(f.store, records), false);
 });
 
+test('a names smoke skipped without the domain owner key warns until a deposit-path unit moves', async () => {
+  const f = fixture();
+  const records = resolveRecords(f.request, f.store);
+  const reason = { status: 'skipped', reason: 'no-domain-owner-key' };
+  const skipped = { ...smokeEvidence(f, 'skipped'), names: reason, fundedDeposit: reason };
+  assert.equal(namesSkipped(skipped), true);
+  assert.equal(namesSkipped(smokeEvidence(f, 'passed')), false);
+  assert.deepEqual(smokeWarnings(skipped), [skippedNamesWarning]);
+  assert.throws(() => namesSkipped({ ...skipped, names: { status: 'passed' } }), /names status must be skipped/);
+  assert.throws(() => namesSkipped({ ...skipped, names: { status: 'skipped' } }), /skipped names reason/);
+  // The evidence is checked against the units only; it has no name, proof or deposit to check on chain.
+  await verifySmokeEvidence(records, skipped, 'http://unused.invalid');
+  await assert.rejects(
+    verifySmokeEvidence(records, { ...skipped, fundedDeposit: { status: 'passed' } }, 'http://unused.invalid'),
+    /cannot have funded a deposit/,
+  );
+
+  const warned = { ...live, warnings: [skippedNamesWarning] };
+  const first = publishEntry(f.store, planEntry(f.store, records, buildEntry(records, warned, meta), skipped));
+  assert.deepEqual(first.record.entry.warnings, [skippedNamesWarning]);
+  // A serving relayer cannot help it, so the skip is reused until a deposit-path unit moves.
+  assert.equal(smokeRequired(f.store, records), false);
+  assert.equal(smokeRequired(f.store, records, { ref: f.bridgeRef, inSnapshot: false }), false);
+});
+
 test('a bridge periphery revision composes with the same fleet, host, channel and name units', () => {
   const { store, request, bridge, bridgeRef } = fixture();
   const executor = hex('9', 39) + '1';
   const revisionRef = store.addRecord(
     bridgeUnit,
-    'brg-v7',
+    'brg-dai-v7',
     {
       ...bridge,
       sourceCommit: 'b'.repeat(40),
       plainWithdrawalExecutor: executor,
+      withdrawalSubsidy: createdWithdrawalSubsidy(executor),
       peripheryDeployment: {
         ...(bridge.peripheryDeployment as Json),
         plainWithdrawalExecutor: {
@@ -498,25 +656,94 @@ test('a bridge periphery revision composes with the same fleet, host, channel an
           blockHash: hex('9', 64),
           codeHash: hex('d', 64),
         },
+        withdrawalSubsidy: {
+          blockNumber: '1',
+          transactionHash: hex('8', 64),
+          blockHash: hex('9', 64),
+          codeHash: hex('3', 64),
+        },
       },
       retiredExecutors: [
-        { plainWithdrawalExecutor: bridge.plainWithdrawalExecutor, withdrawalSubsidy: null, revision: bridgeRef },
+        {
+          plainWithdrawalExecutor: bridge.plainWithdrawalExecutor,
+          withdrawalSubsidy: bridge.withdrawalSubsidy,
+          revision: bridgeRef,
+        },
       ],
     },
     { previous: bridgeRef },
   );
-  const records = resolveRecords({ ...request, bridge: revisionRef }, store);
+  // The table names the bridge by identity, so the revision serves the same row.
+  const records = resolveRecords({ ...request, bridges: [{ key: 'dai', ref: revisionRef }] }, store);
   const entry = buildEntry(records, live, meta);
-  assert.equal(entry.plainWithdrawalExecutor, executor);
-  assert.equal(entry.portal, portal);
+  assert.equal(entry.bridges[0]!.plainWithdrawalExecutor, executor);
+  assert.equal(entry.bridges[0]!.portal, portal);
 
   const otherPortal = hex('E', 40);
-  const otherBridge = store.addRecord(bridgeUnit, 'brg-v7', {
+  const moved = store.addRecord(bridgeUnit, 'brg-dai-v7', {
     ...bridge,
     portal: otherPortal,
-    l2Deployment: { ...(bridge.l2Deployment as Json), portal: otherPortal },
+    l2Deployment: {
+      ...(bridge.l2Deployment as Json),
+      immutables: { ...((bridge.l2Deployment as Json).immutables as Json), portal: otherPortal },
+    },
   });
-  assert.throws(() => resolveRecords({ ...request, bridge: otherBridge }, store), /fleet serves another bridge/);
+  assert.throws(
+    () => resolveRecords({ ...request, bridges: [{ key: 'dai', ref: moved }] }, store),
+    /row dai serves another bridge than brg-dai-v7/,
+  );
+});
+
+test('the bridges and the fleet must be on one bridge factory, with its PCR0', () => {
+  // A fleet of another bridge factory does not serve the bridge, even with the same PCR0.
+  const otherFactory = fixture();
+  const factory = addBridgeFactory(otherFactory.store, 'bfc-v2', otherFactory.hostRef, { teeRegistry: hex('3', 40) });
+  const foreign = otherFactory.store.addRecord(fleetUnit, 'flt-v7', {
+    ...otherFactory.fleetCandidate('https://flt-v7.example'),
+    requires: { bridgeFactory: dependsOn(otherFactory.store, 'identity', factory.ref) },
+  });
+  assert.throws(
+    () => resolveRecords({ ...otherFactory.request, fleet: foreign }, otherFactory.store),
+    /fleet serves another bridge factory than the bridges/,
+  );
+  // Two bridges of a deployment share one bridge factory.
+  const split = otherBridge(otherFactory.store, 'brg-susds-v7', susdsPortal, susdsToken);
+  const splitOther = otherFactory.store.addRecord(bridgeUnit, 'brg-susds-v7', {
+    ...split.candidate,
+    requires: { bridgeFactory: dependsOn(otherFactory.store, 'identity', factory.ref) },
+  });
+  assert.throws(
+    () =>
+      resolveRecords(
+        { ...otherFactory.request, bridges: [...otherFactory.request.bridges, { key: 'susds', ref: splitOther }] },
+        otherFactory.store,
+      ),
+    /bridge brg-susds-v7 is on another bridge factory than brg-dai-v7/,
+  );
+
+  // A host release with another PCR0 cannot register on the TeeRegistry.
+  const otherPcr0 = fixture();
+  const host = otherPcr0.store.add('deployments/host/enc-009-abc', hostRelease('enc-009-abc', { pcr0: 'CD'.repeat(48) }));
+  const measured = otherPcr0.store.addRecord(fleetUnit, 'flt-v7', {
+    ...otherPcr0.fleetCandidate('https://flt-v7.example'),
+    host,
+  });
+  assert.throws(
+    () => resolveRecords({ ...otherPcr0.request, fleet: measured }, otherPcr0.store),
+    /fleet host release PCR0 differs from the bridge factory PCR0/,
+  );
+
+  // A fleet always requires a bridge factory: one that names only a TeeRegistry is not a fleet record.
+  const unbound = fixture();
+  assert.throws(
+    () =>
+      unbound.store.addRecord(fleetUnit, 'flt-v7', {
+        ...unbound.fleetCandidate('https://flt-v7.example'),
+        requires: {},
+        teeRegistry: { l1ChainId: 11155111, address: hex('7', 40) },
+      }),
+    /bridgeFactory|bridge factory/,
+  );
 });
 
 test('an entry revision is published only when a field other than provenance changes', () => {
@@ -536,10 +763,18 @@ test('an entry revision is published only when a field other than provenance cha
     'entry',
   ]);
   assert.equal(published.record.stage, 'composed');
-  assert.deepEqual(Object.keys(published.record.requires), ['bridge', 'fleet', 'channel', 'accounts', 'nameCore', 'operator']);
+  assert.deepEqual(Object.keys(published.record.requires), [
+    'bridge:dai',
+    'fleet',
+    'channel',
+    'accounts',
+    'nameCore',
+    'forwardingTable',
+    'operator',
+  ]);
   assert.deepEqual(published.record.requires.channel?.ref, request.channel);
   assert.equal(published.record.requires.channel?.pin, 'exact');
-  assert.equal(published.record.requires.bridge?.pin, 'exact');
+  assert.equal(published.record.requires['bridge:dai']?.pin, 'exact');
   assert.equal(
     store.keys().some(key => key.includes('/requests/')),
     false,
@@ -558,20 +793,38 @@ test('an entry revision is published only when a field other than provenance cha
     () => planEntry(store, bridgeRecords, buildEntry(bridgeRecords, live, later)),
     /a bridge would drop what an app deployment committed to/,
   );
-  const raised = { ...bridgeRecords, request: { ...bridgeRecords.request, deploymentId: 'dep-v17' } };
-  publishEntry(store, planEntry(store, raised, buildEntry(raised, live, meta)));
-  const full = { ...records, request: { ...records.request, deploymentId: 'dep-v17' } };
-  assert.equal(planEntry(store, full, buildEntry(full, live, later)).candidate.entry.deploymentType, 'oxide-app');
 
   const fresh = { ...records, request: { ...records.request, deploymentId: 'dep-v27' } };
   assert.throws(
-    () => planEntry(store, fresh, buildEntry(fresh, { ...live, warnings: ['portal-frozen'] }, meta)),
-    /Portal is frozen/,
+    () => planEntry(store, fresh, buildEntry(fresh, { ...live, warnings: ['portal-frozen:brg-dai-v7'] }, meta)),
+    /a Portal is frozen/,
   );
-  assert.ok(planEntry(store, records, buildEntry(records, { ...live, warnings: ['portal-frozen'] }, later)).changed);
+  assert.ok(planEntry(store, records, buildEntry(records, { ...live, warnings: ['portal-frozen:brg-dai-v7'] }, later)).changed);
 });
 
-test('an entry can gain a channel and the app units, but never lose them or change its channel', () => {
+test('recomposition keeps ENS metadata added after deployment', () => {
+  const { store, request } = fixture();
+  const records = resolveRecords(request, store);
+  const entry = buildEntry(records, live, meta);
+  assert.ok(isApp(entry));
+  publishEntry(store, planEntry(store, records, entry));
+  const ens = { ensDomain: 'oxidepoc.eth', ensNode: hex('a', 64) };
+  const amended = publishEntry(store, planEntry(store, records, { ...entry, ...ens }));
+  assert.equal(amended.published, true);
+  assert.equal(planEntry(store, records, buildEntry(records, live, later)).changed, false);
+
+  const revised = publishEntry(
+    store,
+    planEntry(store, records, buildEntry(records, { warnings: ['rollup-not-canonical'] }, later)),
+  );
+  assert.equal(revised.published, true);
+  assert.deepEqual(revised.record.previous, amended.ref);
+  assert.ok(isApp(revised.record.entry));
+  assert.equal(revised.record.entry.ensDomain, ens.ensDomain);
+  assert.equal(revised.record.entry.ensNode, ens.ensNode);
+});
+
+test('a bridge entry can gain or change a channel, but never lose it or become an app', () => {
   const { store, request, channelRef } = fixture();
   const plain = resolveRecords(bridgeRequest(request), store);
   const first = publishEntry(store, planEntry(store, plain, buildEntry(plain, live, meta)));
@@ -588,16 +841,19 @@ test('an entry can gain a channel and the app units, but never lose them or chan
     () => planEntry(store, plain, buildEntry(plain, live, later)),
     /a bridge would drop what a bridge with a channel committed to/,
   );
-  // So is another channel, even on the same L2.
+  // Another channel is a new revision: the bridge, and so its Portal, stays.
   const other = addChannel(store, 'chn-v2');
   const swapped = resolveRecords(bridgeRequest(request, other), store);
-  assert.throws(() => planEntry(store, swapped, buildEntry(swapped, live, later)), /channel is fixed for dep-v7/);
-  // The app units on the same channel are accepted; dropping back to the bridge is not.
+  const moved = publishEntry(store, planEntry(store, swapped, buildEntry(swapped, live, later)));
+  assert.equal(moved.published, true);
+  assert.deepEqual(moved.record.previous, gained.ref);
+  assert.deepEqual(moved.record.requires.channel?.ref, other);
+  assert.equal(moved.record.anchorSha256, first.record.anchorSha256);
+  // An app stays on its forwarding table, so a bridge deployment does not become one.
   const full = resolveRecords(request, store);
-  assert.equal(publishEntry(store, planEntry(store, full, buildEntry(full, live, later))).published, true);
   assert.throws(
-    () => planEntry(store, withChannel, buildEntry(withChannel, live, later)),
-    /a bridge with a channel would drop what an app deployment committed to/,
+    () => planEntry(store, full, buildEntry(full, live, later)),
+    /brg-dai-v7 is fixed for dep-v7 as bridge; a new bridge for it needs a new deployment ID/,
   );
 });
 
@@ -611,7 +867,7 @@ test('the plan digest ignores provenance but detects a changed warning', () => {
   assert.notEqual(entryPlanSha256(entry), entryPlanSha256({ ...entry, warnings: [skippedDepositWarning] }));
 });
 
-test('a deployment ID stays on its bridge, and several IDs can share one bridge and one channel', () => {
+test('a bridge deployment ID stays on its bridge, and several IDs can share one bridge and one channel', () => {
   const { store, request } = fixture();
   const records = resolveRecords(request, store);
   publishEntry(store, planEntry(store, records, buildEntry(records, live, meta)));
@@ -622,12 +878,52 @@ test('a deployment ID stays on its bridge, and several IDs can share one bridge 
 
   const other = addBridge(store, 'brg-v8');
   const moved = {
-    ...records,
-    bridge: readBridge(store, other.ref),
-    request: { ...records.request, bridge: other.ref },
+    ...second,
+    bridges: [{ ...second.bridges[0]!, ref: other.ref, bridge: readBridge(store, other.ref) }],
+    request: { ...second.request, bridges: [{ key: null, ref: other.ref }] },
   };
   assert.throws(
     () => planEntry(store, moved, buildEntry(moved, live, later)),
-    /bridge is fixed for dep-v7; a new value needs a new deployment ID/,
+    /brg-dai-v7 is fixed for dep-v17 as bridge; a new bridge for it needs a new deployment ID/,
+  );
+});
+
+// The request of an app whose Portals stay, on a new forwarding table and a new channel, with the name-core and
+// operator revisions that follow them.
+function movedTableRequest(f: ReturnType<typeof fixture>): ComposeRequest {
+  const { store } = f;
+  const otherTable = hex('7', 39) + 'b';
+  const table = store.addRecord(
+    forwardingTableUnit,
+    'ftb-v8',
+    f.tableCandidate({ dai: { ref: f.bridgeRef, id: 'brg-dai-v7' } }, { table: otherTable }),
+  );
+  const nameCore = store.addRecord(nameCoreUnit, 'nc-v7', f.nameCoreCandidate({ forwardingTable: otherTable }, table), {
+    previous: f.nameCoreRef,
+  });
+  const channel = addChannel(store, 'chn-v2');
+  const operator = store.addRecord(operatorUnit, 'rop-v7', f.operatorCandidate(table, otherTable, channel, nameCore), {
+    previous: f.operatorRef,
+  });
+  return { ...f.request, forwardingTable: table, nameCore, operator, channel };
+}
+
+test('an app deployment ID stays on its accounts, so a new forwarding table or channel is a revision', () => {
+  const f = fixture();
+  const { store } = f;
+  const first = resolveRecords(f.request, store);
+  const published = publishEntry(store, planEntry(store, first, buildEntry(first, live, meta)));
+
+  const records = resolveRecords(movedTableRequest(f), store);
+  const plan = planEntry(store, records, buildEntry(records, live, later));
+  assert.equal(plan.changed, true);
+  const moved = publishEntry(store, plan);
+  assert.equal(moved.published, true);
+  assert.deepEqual(moved.record.previous, published.ref);
+  assert.equal(moved.record.anchorSha256, published.record.anchorSha256);
+  assert.equal((moved.record.entry as Json).forwardingTable, hex('7', 39) + 'b');
+  assert.deepEqual(
+    moved.record.entry.bridges.map(item => item.portal),
+    published.record.entry.bridges.map(item => item.portal),
   );
 });

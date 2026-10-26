@@ -9,6 +9,7 @@ import {
   type MethodName,
   type Params,
   ProtocolError,
+  type ProtocolVersion,
   RESPONSE_FD,
   type Response,
   type Result,
@@ -49,6 +50,7 @@ export class RunnerClient {
   private constructor(
     private readonly child: ChildProcess,
     private readonly args: RunnerSpawnArgs,
+    private readonly version: ProtocolVersion,
   ) {
     // `close` comes after the stdio streams end, so every response line is read before the runner counts as gone.
     this.exited = new Promise(resolve => child.once('close', (code, signal) => resolve({ code, signal })));
@@ -64,8 +66,12 @@ export class RunnerClient {
     responses.on('line', line => this.onLine(line));
   }
 
-  /** Starts the runner. Its stdout and stderr go to `logFile`, and its responses come on file descriptor 3. */
-  static async spawn(args: RunnerSpawnArgs): Promise<RunnerClient> {
+  /**
+   * Starts the runner. Its stdout and stderr go to `logFile`, and its responses come on file descriptor 3. The client
+   * sends every request in `protocol`, the version that the source entry names, and refuses a param that this version
+   * does not have.
+   */
+  static async spawn(args: RunnerSpawnArgs, protocol: ProtocolVersion): Promise<RunnerClient> {
     const log = createWriteStream(args.logFile, { flags: 'a' });
     await new Promise<void>((resolve, reject) => log.once('open', () => resolve()).once('error', reject));
     const [program, ...programArgs] = args.command;
@@ -81,7 +87,7 @@ export class RunnerClient {
       child.once('spawn', resolve);
       child.once('error', err => reject(new RunnerCallError(`Could not start runner ${args.label}: ${err.message}`)));
     });
-    return new RunnerClient(child, args);
+    return new RunnerClient(child, args, protocol);
   }
 
   /** Sends one request and waits for its result. It rejects if the call does not complete within `timeoutMs`. */
@@ -97,7 +103,7 @@ export class RunnerClient {
       throw new RunnerCallError(`${this.where()}: ${method} was called while ${this.pending.method} is running`);
     }
     const id = this.nextId++;
-    const line = encodeRequest(id, method, parseParams(method, params));
+    const line = encodeRequest(this.version, id, method, parseParams(this.version, method, params));
     const response = await new Promise<Response>((resolve, reject) => {
       const timer = setTimeout(() => {
         const err = new RunnerCallError(`${this.where()}: ${method} did not complete within ${timeoutMs} ms`);
@@ -122,11 +128,18 @@ export class RunnerClient {
       this.fail(err);
       throw err;
     }
+    if (response.protocol !== this.version) {
+      const err = new ProtocolError(
+        `${this.where()}: expected the response to ${method} in protocol ${this.version}, got ${response.protocol}`,
+      );
+      this.fail(err);
+      throw err;
+    }
     if (!response.ok) {
       throw new RunnerCallError(`${this.where()}: ${method} failed in the runner: ${response.error.message}`);
     }
     try {
-      return parseResult(method, response.result);
+      return parseResult(this.version, method, response.result);
     } catch (err) {
       this.fail(err as Error);
       throw err;

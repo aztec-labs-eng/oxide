@@ -7,7 +7,9 @@ locals {
     OTEL_EXPORTER_OTLP_METRICS_ENDPOINT                = local.foundation.otel_metrics_endpoint_url
     OTEL_RESOURCE_ATTRIBUTES                           = "service.version=${local.service_version}"
     AWS_REGION                                         = var.aws_region
+    LOG_JSON                                           = "1"
     OXIDE_RESOLVER_MODE                                = "watcher"
+    OXIDE_RESOLVER_OPERATOR_ID                         = var.operator_id
     OXIDE_RESOLVER_DATA_DIR                            = "/var/lib/oxide-resolver"
     OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS               = var.name_registry_address
     OXIDE_RESOLVER_ADDRESS                             = var.resolver_address
@@ -37,7 +39,9 @@ resource "aws_ssm_parameter" "watcher_release" {
     image_uri = local.image_uri
     watcher_env = merge(
       local.watcher_env,
-      var.deposit_subsidy_address == null ? {} : { OXIDE_RESOLVER_DEPOSIT_SUBSIDY = var.deposit_subsidy_address }
+      length(var.deposit_subsidies) == 0 ? {} : {
+        OXIDE_RESOLVER_DEPOSIT_SUBSIDIES = join(",", [for token, subsidy in var.deposit_subsidies : "${token}=${subsidy}"])
+      }
     )
   })
   description = "Nonsecret resolver watcher release; never put credentials in this parameter"
@@ -57,7 +61,7 @@ resource "aws_instance" "watcher" {
     bootstrap    = jsonencode({ region = var.aws_region, release_parameter = aws_ssm_parameter.watcher_release.name })
     prepare      = file("${path.module}/templates/watcher-prepare.mjs")
     probe_source = file("${path.module}/templates/watcher-probe.mjs")
-    probe_config = jsonencode({ region = var.aws_region, environment = var.environment })
+    probe_config = jsonencode({ region = var.aws_region, environment = var.environment, operator_id = var.operator_id })
   })
   metadata_options { http_tokens = "required" }
   root_block_device {

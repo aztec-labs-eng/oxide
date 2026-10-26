@@ -2,13 +2,15 @@
   "deployment": {
     "underlyingAddress": "0x6B9eF1A089feeFF90695Ac7Cf19be39f4b8a0334",
     "underlyingCodeHash": "0x148066df4bd41cb10a776ef1bd0917e34485b2321fc71acc61dcdd59be74d4fa",
+    "bridgeFactory": "bfc-v1",
     "rollupVersion": "1821665230",
-    "rate": "578703703703703703",
-    "globalLimit": "50000000000000000000000",
-    "fpcFundingCut": "100000000000000000",
+    "txAmountCap": "5166000000000000000000",
+    "rate": "1157407407407407407",
+    "globalLimit": "100000000000000000000000",
     "withdrawalSubsidyEnabled": true,
     "withdrawalPriceFeedAddress": "0x694AA1769357215DE4FAC081bf1f309aDC325306",
-    "withdrawalPriceFeedCodeHash": "0x9190afba2a699a9627d64ed68c7cc60e4005a8830b33183c4413b4e1a93b9ccd"
+    "withdrawalPriceFeedCodeHash": "0x9190afba2a699a9627d64ed68c7cc60e4005a8830b33183c4413b4e1a93b9ccd",
+    "withdrawalFee": "100000000000000000"
   },
   "policies": {
     "deposits": {
@@ -28,5 +30,10 @@
     "name": "Oxide Dev",
     "symbol": "OXIDE",
     "decimals": 18
+  },
+  "claimFpc": {
+    "classId": "0x302eef07488415309a38be86695bc85293867d69deff4182c8dc9e49da8f5a69",
+    "salt": "0x26e597b2ddd7b5a0eb498a173e962fcc10c339b3b8251b408f03fcf0968683f0",
+    "passwordHash": "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c"
   }
 }

@@ -1,6 +1,6 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { createEthereumChain } from '@aztec/ethereum/chain';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { createEthereumChain } from '@aztec-labs/ethereum/chain';
 
 import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
 import * as env from '@oxide/deploy-lib/env.js';
@@ -14,24 +14,25 @@ import {
   readResolverOperator,
 } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
 import { fetchSipaEvents } from '@oxide/oxide-client/sipa_events.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
 import { type Address, type Hex, createPublicClient, http } from 'viem';
 
 import { deriveBootstrapKey } from '../lib/account_keys.js';
-import { computeDepositRefundNullifier, portalContextOf } from '../lib/deposit_refund_nullifier.js';
+import { computeDepositRefundNullifier } from '../lib/deposit_refund_nullifier.js';
 import { parseExecutorCall } from './executor_call.js';
 import { recipientKeysFor } from './recipient_keys.js';
 
 /**
  * Frozen-deposit refund for SIPA (stealth) deposits on an already-frozen portal: recover every deposit
  * swept to `<recipient-alias>` that was absorbed into a proven L2 block but never spent on L2. The
- * direct-deposit sibling (`ops:refund-frozen-deposit`) replays a residual JSON; here there is none, so
+ * direct-deposit sibling (`ops:refund-frozen-deposits`) replays a residual JSON; here there is none, so
  * the deposit facts are re-derived from chain state: the token contract's SIPA events carry each deposit's
  * `shared_secret_salt`, and the portal's `Deposit` event (indexed by the recipient commitment that secret commits
  * to) carries the message key + inbox leaf index. Each unspent deposit gets the TEE-signed
- * finalisation + `frozen_deposit_refund` Noir proof and a `refundFrozenDeposit` submission returning
+ * finalisation + `frozen_deposits_refund` Noir proof and a `refundFrozenDeposits` submission returning
  * `amount` to `<l1-recipient>`.
  *
  * `--assume-unclaimed` skips the spent-filter: the simulate runs against the pending chain, so a spend the
@@ -100,7 +101,9 @@ async function main() {
   const lookback = env.logLookbackBlocks();
   const fromBlock = head > lookback ? head - lookback : 0n;
 
-  const portalContext = await portalContextOf(portal);
+  const portalDomain = await portal.getPortalDomain();
+  const executorCall = parseExecutorCall(process.argv, l1Recipient);
+  const migrationSignature = await signMigrationOf(recipientKeys.l2Recipient, executorCall);
 
   let refunded = 0n;
   let alreadyRefunded = 0;
@@ -140,7 +143,7 @@ async function main() {
         }
       }
 
-      const nullifier = await computeDepositRefundNullifier(portalContext, {
+      const nullifier = await computeDepositRefundNullifier(portalDomain, {
         sharedSecretSalt,
         recipient,
         amount,
@@ -157,19 +160,19 @@ async function main() {
         `Refunding swept deposit ${amount} (inbox leaf ${leafIndex}) for ${alias} → L1 ${l1Recipient.toString()}`,
       );
       try {
-        const { txHash } = await l1Ops.refundFrozenDeposit(
+        const { txHash } = await l1Ops.refundFrozenDeposits(
           { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
           {
-            executorCall: parseExecutorCall(process.argv, l1Recipient),
-            amount,
-            sharedSecretSalt,
+            executorCall,
             ...recipientKeys,
-            messageKey: Fr.fromHexString(log.args.key!),
-            messageLeafIndex: leafIndex,
+            deposits: [
+              { amount, sharedSecretSalt, messageKey: Fr.fromHexString(log.args.key!), messageLeafIndex: leafIndex },
+            ],
+            migrationSignature,
           },
           { waitForReceipt: true },
         );
-        console.log(`  L1 refundFrozenDeposit tx: ${txHash}`);
+        console.log(`  L1 refundFrozenDeposits tx: ${txHash}`);
         refunded += amount;
       } catch (err) {
         const reason = (err instanceof Error ? err.message : String(err)).split('\n')[0];

@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
 
-import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
@@ -16,6 +16,7 @@ import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
+import {DEPOSIT_SWEEP_TIP, REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 
 interface VmCool {
   function cool(address) external;
@@ -84,7 +85,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
     uint256 dearestPriced = 0;
     for (uint256 i = 0; i < 8; i++) {
       underlying.mint(address(warmSipa), DEPOSIT);
-      uint256 priced = _pricedGas(_submit(cd), DEPOSIT_FEE);
+      uint256 priced = _pricedGas(_submit(cd), DEPOSIT_SWEEP_TIP);
       if (priced > dearestPriced) dearestPriced = priced;
     }
 
@@ -107,7 +108,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
       bytes memory intent = _depositIntent(keccak256(abi.encode("deploy", i)));
       address sipa = _predictDepositSIPA(intent);
       underlying.mint(sipa, DEPOSIT);
-      uint256 priced = _pricedGas(_submit(_deployCd(intent)), DEPOSIT_FEE);
+      uint256 priced = _pricedGas(_submit(_deployCd(intent)), DEPOSIT_SWEEP_TIP);
       require(sipa.code.length > 0, "the deploy path must have deployed the SIPA");
       if (priced > dearestPriced) dearestPriced = priced;
     }
@@ -127,7 +128,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
     uint256 dearestPriced = 0;
     for (uint256 i = 0; i < 8; i++) {
       underlying.mint(address(warmSipa), DEPOSIT);
-      uint256 priced = _pricedGas(_submit(cd), DEPOSIT_FEE);
+      uint256 priced = _pricedGas(_submit(cd), DEPOSIT_SWEEP_TIP);
       if (priced > dearestPriced) dearestPriced = priced;
     }
 
@@ -148,7 +149,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
       rdCheapest,
       _proofsWithConsent(_r1ConsentSig(0, r1PrivateKey, rdCheapest), kCheapest, rdCheapest, keccak256("gas.cheapest"))
     );
-    uint256 fee = registrationSIPAImplementation.DEPOSIT_FEE();
+    uint256 fee = REGISTRATION_SWEEP_TIP;
     uint256 priced = _pricedGas(_submit(cd), fee);
 
     console2.log("registration, priced", priced, "ceiling", sm.SWEEP_GAS_REGISTRATION_CEILING());
@@ -168,6 +169,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
     require(_ownerOf(kTypical).code.length == 0, "the typical owner must not be deployed yet");
     bytes memory cd =
       _cdFor(relayer, address(regTypicalSipa), rdTypical, _proofsFor(kTypical, rdTypical, keccak256("gas.typical")));
+    _openNextInboxBucket();
     _coolAll(address(regTypicalSipa));
     _submitDirect(cd);
     uint256 typicalCost = _lastCallChainCost(cd);
@@ -193,14 +195,24 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        address(depositSIPAImplementation), keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
+        address(depositSIPAImplementation),
+        keccak256(_intent),
+        _recoveryCommitment("recovery"),
+        ROLLUP_VERSION,
+        true,
+        forwardingTable
       )
     );
   }
 
   function _predictDepositSIPA(bytes memory _intent) internal view returns (address) {
     return sipaFactory.predictSIPA(
-      address(depositSIPAImplementation), keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
+      address(depositSIPAImplementation),
+      keccak256(_intent),
+      _recoveryCommitment("recovery"),
+      ROLLUP_VERSION,
+      true,
+      forwardingTable
     );
   }
 
@@ -208,6 +220,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
     return abi.encodeCall(
       DepositSubsidy.deployAndSweepForSubsidy,
       (
+        forwardingTable,
         SIPABase.Intent.Deposit,
         _recoveryCommitment("recovery"),
         true,
@@ -294,7 +307,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
       address(depositSIPAImplementation),
       address(registrationSIPAImplementation),
       address(portal),
-      address(portal),
+      address(forwardingTable),
       address(wiredInbox),
       address(rollup),
       address(registry),

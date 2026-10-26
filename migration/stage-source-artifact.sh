@@ -49,13 +49,30 @@ fi
 # bundles it, so forge never downloads a compiler.
 foundry_toml=$(ls "$checkout"/yarn-project/node_modules/@aztec*/l1-artifacts/l1-contracts/foundry.toml)
 solc_version=$(sed -n 's/^solc_version = "\(.*\)"$/\1/p' "$foundry_toml")
+if [ -z "$solc_version" ]; then
+  echo "$foundry_toml pins no solc_version." >&2
+  exit 1
+fi
+# Forge installs the pinned solc for the host platform, without a build. Its installer uses ~/.svm when that directory
+# exists, so the path is the same on every platform.
+mkdir -p "$HOME/.svm"
+for attempt in 1 2 3; do
+  if "$toolchain/internal-bin/forge" compiler resolve --root "$(dirname "$foundry_toml")" >/dev/null; then
+    break
+  fi
+  if [ "$attempt" = 3 ]; then
+    echo "Forge failed 3 times to install solc $solc_version." >&2
+    exit 1
+  fi
+  echo "Forge failed to install solc $solc_version. Trying again." >&2
+done
 solc_bin="$HOME/.svm/$solc_version/solc-$solc_version"
-if [ -z "$solc_version" ] || [ ! -x "$solc_bin" ]; then
-  echo "Install solc $solc_version (the version that $foundry_toml pins) at $solc_bin first." >&2
+if [ ! -x "$solc_bin" ]; then
+  echo "Forge installed no solc $solc_version at $solc_bin." >&2
   exit 1
 fi
 
-node_bin=$(command -v node)
+node_bin=$(node -p process.execPath)
 if [ "$("$node_bin" -p 'process.versions.node.split(".")[0]')" != "24" ]; then
   echo "Stage with Node 24, the version that yarn-project targets. Found $("$node_bin" --version)." >&2
   exit 1
@@ -76,14 +93,26 @@ for target in "$checkout"/noir-projects/*/target; do
   mkdir -p "$stage/noir-projects/$package/target"
   cp "$target"/*.json "$stage/noir-projects/$package/target/"
 done
-CRS_PATH="$stage/crs" "$stage/bin/node" "$stage/yarn-project/end-to-end/dest/src/migration_runner/prepare_crs.js"
+# The CRS cache outlives the stage, so a later staging on this machine, or a CI cache restore, skips the download.
+crs_cache="$HOME/.cache/oxide-migration/crs"
+for attempt in 1 2 3; do
+  if CRS_PATH="$crs_cache" "$stage/bin/node" "$stage/yarn-project/end-to-end/dest/src/migration_runner/prepare_crs.js"; then
+    break
+  fi
+  if [ "$attempt" = 3 ]; then
+    echo "The CRS download failed 3 times." >&2
+    exit 1
+  fi
+  echo "The CRS download failed. Trying again." >&2
+done
+cp -R "$crs_cache" "$stage/crs"
 
 cat > "$stage/artifact.json" <<JSON
 {
   "format": 1,
   "oxideCommit": "$commit",
   "aztecVersion": "$AZTEC_TOOLCHAIN_VERSION",
-  "protocols": [1],
+  "protocols": [1, 2],
   "platform": "$platform",
   "command": ["./bin/node", "--no-warnings", "./yarn-project/end-to-end/dest/src/migration_runner/main.js"],
   "env": {

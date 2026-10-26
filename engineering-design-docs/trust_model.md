@@ -8,14 +8,14 @@
 - L1-to-L2, public-data, and archive trees are trusted.
 - Nullifier uniqueness is trusted; values are not.
 - Nitro hardware and its root certificate are trusted.
-- Allow-listed PCR0 enclaves are trusted to run honestly.
+- Enclaves that run the `TeeRegistry`'s PCR0 are trusted to run honestly.
 - Every registered signer runs the one approved PCR0, so a signature made before the signer registered is as trustworthy as one made after.
 - Fund theft needs both private Aztec and TEE failure.
 - The wallet note validator and the enclave validator must accept exactly the same inputs.
 - Enclave hosts and network proxies are untrusted.
-- Portal owners are trusted during PCR0 bootstrap.
+- The `PortalFactory` deployer is trusted to choose a `TeeRegistry` with the correct PCR0, and the factory owner is trusted to pair each portal with its L2 token. A portal's `TeeRegistry` and the registry's PCR0 cannot change after construction.
 - Anyone can freeze the portal once the registry makes another rollup canonical.
-- The portal effectively has no owner, because the deployment scripts renounce ownership after deployment.
+- The portal has no owner.
 
 ## Authorization
 
@@ -37,9 +37,10 @@
 
 - Frozen recovery trusts only proven archive state.
 - A freeze is terminal and does not make a stranded note recoverable.
-- The account passkey authorizes frozen-fund recovery.
+- Any passkey of the account's passkey set authorizes frozen-fund recovery. A passkey removed from the set keeps that authority over the old address (the expectation here is that in case of passkey leak user quickly transfers funds to a new l2 account).
 - Account whose address commits no passkey uses the master fallback key instead.
 - Refund entry points work only after a freeze.
+- The L2 token contract must enforce a maximum note size at or below every withdrawal and refund limit, because a frozen portal refunds only whole notes.
 - Portal freeze is terminal and can follow each Aztec rollup upgrade. The old rollup can keep running, but the portal ignores L2 state after the freeze checkpoint.
 - Recovery-kit builds refund proofs locally.
 - Raw refund witnesses stay with the user.
@@ -51,12 +52,15 @@
 - Resolver operators are trusted only for broadcast liveness.
 - A depositor accepts the resolver-selected SIPA configuration of an otherwise valid resolution by funding the address. The address commits to the pool, the pinned fee, and the routing. Proof, identity, recovery-key, and address-binding checks in the resolver are not part of that acceptance.
 - Resolver deposits retain a recovery path.
+- A deposit sent to a SIPA address on another EVM chain stays recoverable with the account bootstrap key.
 - Current CCIP deposit addresses are resweepable.
 - Owners are trusted to set subsidy fees safely.
 - Operators must set safe log-scan windows.
 - Relayers are untrusted and protect their own profit.
 - Sender RPC nodes can link SIPAs to recipients.
 - TEE proxies can deny service but cannot forge signatures.
+- The forwarding-table owner cannot change a token and intent that the table already lists. A deposit address keeps its table, so these terms stay fixed for every deposit to it
+- The forwarding-table owner is trusted to choose the values for rows it lists later. Funds that wait at a SIPA address for an unlisted token or intent get the terms that the owner lists later.
 
 ## Privacy, supply chain, and economics
 

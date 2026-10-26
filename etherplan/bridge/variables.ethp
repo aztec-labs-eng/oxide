@@ -22,29 +22,68 @@ variable "underlyingCodeHash" {
   type = bytes32
 }
 
-variable "withdrawalSubsidyEnabled" {
-  type = bool
-  default = true
-}
-
+# The ETH/USD feed of the withdrawal subsidy that the withdrawal executor creates. The mainnet DAI FPC funder also
+# uses it.
 variable "withdrawalPriceFeedAddress" {
   type = address
-  default = null
 }
 
 variable "withdrawalPriceFeedCodeHash" {
   type = bytes32
-  default = null
 }
 
+# The runtime hashes of the withdrawal executor and of the PlainWithdrawalSubsidy that its constructor creates.
+# deploy_bridge computes them offline from the built artifacts and the constructor inputs (withdrawal_executor_pins).
+variable "withdrawalExecutorCodeHash" {
+  type = bytes32
+}
+
+variable "withdrawalSubsidyCodeHash" {
+  type = bytes32
+}
+
+# The environment's Portal owner, which also owns the subsidy contracts.
 variable "owner" {
   type = address
 }
 
-# The Portal is constructed with `owner`; after renounceOwnership its owner() reads zero.
-variable "portalOwnerRenounced" {
-  type = bool
-  default = false
+# The bridge factory's contracts, from its record.
+variable "teeRegistryAddress" {
+  type = address
+}
+variable "teeRegistryCodeHash" {
+  type = bytes32
+}
+variable "portalFactoryAddress" {
+  type = address
+}
+variable "portalFactoryCodeHash" {
+  type = bytes32
+}
+variable "frozenNotesRefundVerifier" {
+  type = address
+}
+variable "frozenDepositsRefundVerifier" {
+  type = address
+}
+variable "unprocessedDepositRefundVerifier" {
+  type = address
+}
+
+# The address the PortalFactory predicts for the underlying token and the caps.
+variable "portal" {
+  type = address
+}
+
+# The runtime hash of the Portal that deploy_bridge measured after it proved, from the PortalFactory's PortalDeployed
+# log, that the factory created the Portal. An external without an expected code hash stays unverified.
+variable "portalCodeHash" {
+  type = bytes32
+}
+
+# The L2 token the Portal sends deposits to. deploy_bridge computes it from the token immutables.
+variable "l2Token" {
+  type = bytes32
 }
 
 variable "rollupVersion" {
@@ -63,6 +102,10 @@ variable "outbox" {
   type = address
 }
 
+variable "txAmountCap" {
+  type = string
+}
+
 variable "rate" {
   type = string
 }
@@ -71,12 +114,13 @@ variable "globalLimit" {
   type = string
 }
 
-variable "fpcBeneficiary" {
-  type = bytes32
+variable "plainWithdrawalExecutorFee" {
+  type = string
+  default = null
 }
 
-variable "fpcFundingCut" {
-  type = string
+variable "fpcBeneficiary" {
+  type = bytes32
 }
 
 variable "subsidyPolicyEnabled" {
@@ -84,45 +128,7 @@ variable "subsidyPolicyEnabled" {
   default = false
 }
 
-variable "withdrawalSubsidyStartPriceWei" {
-  type = string
-  default = "0"
-}
-variable "refundSubsidyStartPriceWei" {
-  type = string
-  default = "0"
-}
-variable "maxSubsidyPerWithdrawal" {
-  type = string
-  default = "0"
-}
-variable "maxSubsidyPerRefund" {
-  type = string
-  default = "0"
-}
 variable "subsidyPerProverClaim" {
   type = string
   default = "0"
-}
-
-# Already-deployed TEE attestation contracts the Portal uses instead of deploying its own.
-variable "teeAttestationPinned" {
-  type = bool
-  default = false
-}
-variable "teeCertManagerAddress" {
-  type = address
-  default = null
-}
-variable "teeCertManagerCodeHash" {
-  type = bytes32
-  default = null
-}
-variable "teeNitroValidatorAddress" {
-  type = address
-  default = null
-}
-variable "teeNitroValidatorCodeHash" {
-  type = bytes32
-  default = null
 }

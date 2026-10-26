@@ -1,6 +1,6 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
-import type { TxHash } from '@aztec/stdlib/tx';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createLogger } from '@aztec-labs/foundation/log';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { MAX_NONCE } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
@@ -8,7 +8,14 @@ import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 import type { Hex } from 'viem';
 
-import { EXPIRATION_TIME_DAYS, type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
+import {
+  EXPIRATION_TIME_DAYS,
+  MAX_BROADCAST_ERROR_LENGTH,
+  type ResolutionRecord,
+  type ResolverStore,
+  SIPAState,
+  grownDepositTokens,
+} from './resolver_store.js';
 
 export type PgResolverStoreOptions = {
   /** Pool size. The gateway runs 1 connection per instance; the watcher a small handful. */
@@ -27,11 +34,14 @@ type ResolutionRow = {
   recovery_commitment: string;
   recipient_l2_address: string;
   rollup_version: string;
-  portal: string;
+  forwarding_table: string | null;
   day: number;
   nonce: number;
   sipa_state: string;
   broadcast_tx_hash: string | null;
+  funded_at: Date | null;
+  broadcast_attempts: number;
+  last_broadcast_error: string | null;
 };
 
 function resolutionFromRow(row: ResolutionRow): ResolutionRecord {
@@ -41,12 +51,15 @@ function resolutionFromRow(row: ResolutionRow): ResolutionRecord {
     recoveryCommitment: row.recovery_commitment as Hex,
     recipientL2Address: row.recipient_l2_address as Hex,
     rollupVersion: BigInt(row.rollup_version),
-    portal: EthAddress.fromString(row.portal),
+    ...(row.forwarding_table === null ? {} : { forwardingTable: EthAddress.fromString(row.forwarding_table) }),
     sipa: EthAddress.fromString(row.sipa),
     day: row.day,
     nonce: row.nonce,
     sipaState: row.sipa_state as SIPAState,
     ...(row.broadcast_tx_hash === null ? {} : { broadcastTxHash: row.broadcast_tx_hash }),
+    ...(row.funded_at === null ? {} : { fundedAt: row.funded_at }),
+    ...(row.broadcast_attempts === 0 ? {} : { broadcastAttempts: row.broadcast_attempts }),
+    ...(row.last_broadcast_error === null ? {} : { lastBroadcastError: row.last_broadcast_error }),
   };
 }
 
@@ -136,11 +149,15 @@ export class PgResolverStore implements ResolverStore {
         recovery_commitment TEXT NOT NULL,
         recipient_l2_address TEXT NOT NULL,
         rollup_version BIGINT NOT NULL,
-        portal TEXT NOT NULL,
+        portal TEXT,
+        forwarding_table TEXT,
         day INTEGER NOT NULL,
         nonce INTEGER NOT NULL,
         sipa_state TEXT NOT NULL CHECK (sipa_state IN ('unfunded', 'funded', 'broadcasted', 'blocked')),
-        broadcast_tx_hash TEXT
+        broadcast_tx_hash TEXT,
+        funded_at TIMESTAMPTZ,
+        broadcast_attempts INTEGER NOT NULL DEFAULT 0,
+        last_broadcast_error TEXT
       );
       -- Databases already in service carry a NOT NULL deposit_fee_store, which nothing supplies any more.
       ALTER TABLE ${this.#table('resolutions')} DROP COLUMN IF EXISTS deposit_fee_store;
@@ -155,6 +172,14 @@ export class PgResolverStore implements ResolverStore {
         ALTER TABLE ${this.#table('resolutions')} RENAME COLUMN deposit_pool TO portal;
       EXCEPTION WHEN undefined_column THEN NULL;
       END $$;
+      -- A record before the forwarding table names one portal. A newer record names the table and no portal.
+      ALTER TABLE ${this.#table('resolutions')} ALTER COLUMN portal DROP NOT NULL;
+      ALTER TABLE ${this.#table('resolutions')} ADD COLUMN IF NOT EXISTS forwarding_table TEXT;
+      ALTER TABLE ${this.#table('resolutions')} ADD COLUMN IF NOT EXISTS funded_at TIMESTAMPTZ;
+      ALTER TABLE ${this.#table('resolutions')} ADD COLUMN IF NOT EXISTS broadcast_attempts INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE ${this.#table('resolutions')} ADD COLUMN IF NOT EXISTS last_broadcast_error TEXT;
+      -- Rows funded before funded_at existed get the migration time, so the funded age gauge still sees them.
+      UPDATE ${this.#table('resolutions')} SET funded_at = now() WHERE funded_at IS NULL AND sipa_state <> 'unfunded';
       CREATE INDEX IF NOT EXISTS resolutions_sipa_state_day_idx ON ${this.#table('resolutions')} (sipa_state, day);
       CREATE TABLE IF NOT EXISTS ${this.#table('last_scanned_block')} (
         id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
@@ -194,19 +219,23 @@ export class PgResolverStore implements ResolverStore {
     await this.pool.query({
       text: `
         INSERT INTO ${this.#table('resolutions')} (sipa, recipient_commitment, shared_secret_salt, recovery_commitment, recipient_l2_address,
-          rollup_version, portal, day, nonce, sipa_state, broadcast_tx_hash)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'unfunded', NULL)
+          rollup_version, portal, forwarding_table, day, nonce, sipa_state, broadcast_tx_hash)
+        VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, $8, $9, 'unfunded', NULL)
         ON CONFLICT (sipa) DO UPDATE SET
           recipient_commitment = EXCLUDED.recipient_commitment,
           shared_secret_salt = EXCLUDED.shared_secret_salt,
           recovery_commitment = EXCLUDED.recovery_commitment,
           recipient_l2_address = EXCLUDED.recipient_l2_address,
           rollup_version = EXCLUDED.rollup_version,
-          portal = EXCLUDED.portal,
+          portal = NULL,
+          forwarding_table = EXCLUDED.forwarding_table,
           day = EXCLUDED.day,
           nonce = EXCLUDED.nonce,
           sipa_state = 'unfunded',
-          broadcast_tx_hash = NULL
+          broadcast_tx_hash = NULL,
+          funded_at = NULL,
+          broadcast_attempts = 0,
+          last_broadcast_error = NULL
       `,
       values: [
         record.sipa.toString(),
@@ -215,20 +244,23 @@ export class PgResolverStore implements ResolverStore {
         record.recoveryCommitment,
         record.recipientL2Address,
         record.rollupVersion.toString(),
-        record.portal.toString(),
+        record.forwardingTable?.toString() ?? null,
         record.day,
         record.nonce,
       ],
     });
   }
 
-  async flipToFunded(sipas: EthAddress[]): Promise<void> {
+  async flipToFunded(sipas: EthAddress[], fundedAt: Date): Promise<void> {
     if (sipas.length === 0) {
       return;
     }
     await this.pool.query({
-      text: `UPDATE ${this.#table('resolutions')} SET sipa_state = 'funded' WHERE sipa = ANY($1) AND sipa_state = 'unfunded'`,
-      values: [sipas.map(s => s.toString())],
+      text: `
+        UPDATE ${this.#table('resolutions')} SET sipa_state = 'funded', funded_at = $2
+        WHERE sipa = ANY($1) AND sipa_state = 'unfunded'
+      `,
+      values: [sipas.map(s => s.toString()), fundedAt],
     });
   }
 
@@ -277,6 +309,16 @@ export class PgResolverStore implements ResolverStore {
     }
   }
 
+  async recordBroadcastFailure(sipa: EthAddress, error: string): Promise<void> {
+    await this.pool.query({
+      text: `
+        UPDATE ${this.#table('resolutions')} SET broadcast_attempts = broadcast_attempts + 1, last_broadcast_error = $2
+        WHERE sipa = $1
+      `,
+      values: [sipa.toString(), error.slice(0, MAX_BROADCAST_ERROR_LENGTH)],
+    });
+  }
+
   async #resolutionsInState(state: SIPAState): Promise<ResolutionRecord[]> {
     const res = await this.pool.query<ResolutionRow>({
       text: `SELECT * FROM ${this.#table('resolutions')} WHERE sipa_state = $1`,
@@ -305,6 +347,13 @@ export class PgResolverStore implements ResolverStore {
       text: `SELECT sipa_state, count(*) AS n FROM ${this.#table('resolutions')} GROUP BY sipa_state`,
     });
     return Object.fromEntries(res.rows.map(row => [row.sipa_state, Number(row.n)]));
+  }
+
+  async getOldestFundedAt(): Promise<Date | undefined> {
+    const res = await this.pool.query<{ oldest: Date | null }>(
+      `SELECT min(funded_at) AS oldest FROM ${this.#table('resolutions')} WHERE sipa_state = 'funded'`,
+    );
+    return res.rows[0].oldest ?? undefined;
   }
 
   async setLastScannedBlock(block: bigint, hash: Hex): Promise<void> {
@@ -341,25 +390,33 @@ export class PgResolverStore implements ResolverStore {
     return res.rows[0]?.last_successful_poll_at;
   }
 
-  async assertDepositTokensUnchanged(tokens: EthAddress[]): Promise<void> {
-    const configured = tokens
-      .map(t => t.toString())
-      .sort()
-      .join(',');
-    // Insert-if-absent then read back: whichever concurrent caller wins the insert, both compare against the same
-    // pinned row.
-    await this.pool.query({
+  async pinDepositTokens(tokens: EthAddress[]): Promise<EthAddress[]> {
+    const configured = tokens.map(t => t.toString()).sort();
+    // Insert-if-absent, then grow the pinned row only from the value just read: a concurrent caller that changed it
+    // first makes the update match no row, and this caller reads again.
+    const inserted = await this.pool.query({
       text: `INSERT INTO ${this.#table('deposit_tokens')} (id, tokens) VALUES (TRUE, $1) ON CONFLICT (id) DO NOTHING`,
-      values: [configured],
+      values: [configured.join(',')],
     });
-    const res = await this.pool.query<{ tokens: string }>({
-      text: `SELECT tokens FROM ${this.#table('deposit_tokens')}`,
-    });
-    const pinned = res.rows[0].tokens;
-    if (pinned !== configured) {
-      throw new Error(
-        `deposit tokens changed from [${pinned.split(',').join(', ')}] to [${configured.split(',').join(', ')}]`,
-      );
+    if (inserted.rowCount === 1) {
+      return [];
+    }
+    for (;;) {
+      const res = await this.pool.query<{ tokens: string }>({
+        text: `SELECT tokens FROM ${this.#table('deposit_tokens')}`,
+      });
+      const pinned = res.rows[0].tokens;
+      const added = grownDepositTokens(pinned.split(','), configured);
+      if (added.length === 0) {
+        return [];
+      }
+      const updated = await this.pool.query({
+        text: `UPDATE ${this.#table('deposit_tokens')} SET tokens = $1 WHERE tokens = $2`,
+        values: [configured.join(','), pinned],
+      });
+      if (updated.rowCount === 1) {
+        return added.map(EthAddress.fromString);
+      }
     }
   }
 

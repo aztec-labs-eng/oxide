@@ -1,9 +1,12 @@
+import { getContractAddress } from 'viem';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
+import { bridgeFactoryUnit } from '../bridge_factory/bridge_factory_receipt.js';
 import { channelUnit } from '../channel/channel_record.js';
+import { featureUnit } from '../feature/feature_record.js';
 import { root } from '../lib/commands.js';
 import type { CatalogRef } from '../lib/s3_catalog_store.js';
 import {
@@ -198,13 +201,15 @@ export function fakeAws(directory: string, environment = 'dev'): TestCatalog & {
 export const seed = {
   underlyingAddress: hex('5', 40),
   underlyingCodeHash: hex('6', 64),
+  bridgeFactory: 'bfc-v1',
   rollupVersion: l2.rollupVersion,
+  txAmountCap: '100',
   rate: '1',
   globalLimit: '1000',
-  fpcFundingCut: '1',
   withdrawalSubsidyEnabled: false,
-  withdrawalPriceFeedAddress: null,
-  withdrawalPriceFeedCodeHash: null,
+  withdrawalPriceFeedAddress: hex('c', 40),
+  withdrawalPriceFeedCodeHash: hex('c', 64),
+  withdrawalFee: '10',
 };
 
 export const proof = (digit: string) => ({
@@ -217,7 +222,17 @@ export const proof = (digit: string) => ({
 export const portal = hex('1', 40);
 export const token = hex('2', 64);
 
-// A bridge's bridge run, on a seed already in the catalog.
+// The L2 token immutables of `bridgeCandidate`: its Portal, its bridge factory's TeeRegistry and its seed's cap.
+export const tokenImmutables = {
+  portal,
+  teeRegistry: hex('7', 40),
+  name: 'Oxide Dev',
+  symbol: 'OXIDE',
+  decimals: 18,
+  maxNoteAmount: '100',
+};
+
+// A bridge's bridge run, on a seed already in the catalog. `requires` must name its bridge factory.
 export function bridgeCandidate(id: string, seedRef: CatalogRef, overrides: Json = {}): TestCandidate {
   const value = {
     stage: 'verified',
@@ -229,29 +244,37 @@ export function bridgeCandidate(id: string, seedRef: CatalogRef, overrides: Json
     ...onChain,
     portal,
     token,
+    txAmountCap: '100',
+    teeRegistry: hex('7', 40),
+    portalFactory: hex('6', 40),
     proverSubsidy: hex('9', 40),
-    withdrawalSubsidy: null,
-    withdrawalPriceFeed: null,
+    withdrawalSubsidy: createdWithdrawalSubsidy(hex('a', 40)),
+    withdrawalPriceFeed: hex('c', 40),
     plainWithdrawalExecutor: hex('a', 40),
     firstProverProofSubmitter: hex('8', 40),
     fpcFunder: hex('b', 40),
-    certManager: hex('c', 40),
-    nitroValidator: hex('d', 40),
     frozenNotesRefundVerifier: hex('e', 40),
-    frozenDepositRefundVerifier: hex('f', 40),
+    frozenDepositsRefundVerifier: hex('f', 40),
     unprocessedDepositRefundVerifier: hex('A', 40),
     frozenNotesRefundVkSha256: '1'.repeat(64),
-    frozenDepositRefundVkSha256: '2'.repeat(64),
+    frozenDepositsRefundVkSha256: '2'.repeat(64),
     unprocessedDepositRefundVkSha256: '3'.repeat(64),
     claimFpc: { beneficiary: hex('4', 64), classId: hex('5', 64), salt: hex('6', 64) },
-    l2Deployment: { address: token, portal, verifiedAt: 'checkpointed', classId: hex('7', 64) },
-    initialization: { action: 'initialized' },
+    l2Deployment: {
+      address: token,
+      classId: hex('7', 64),
+      immutables: tokenImmutables,
+      immutablesHash: hex('5', 64),
+      locked: true,
+      verifiedAt: 'checkpointed',
+    },
     portalDeployment: proof('a'),
     peripheryDeployment: {
       plainWithdrawalExecutor: proof('b'),
       firstProverProofSubmitter: proof('8'),
       proverSubsidy: proof('c'),
-      withdrawalSubsidy: null,
+      withdrawalSubsidy: { ...proof('b'), codeHash: hex('3', 64) },
+      fpcFunder: proof('d'),
     },
     l2Artifact: {
       path: `oxide-poc/dev/artifacts/contracts/l2-token/${'e'.repeat(64)}/OxideToken.json`,
@@ -263,10 +286,20 @@ export function bridgeCandidate(id: string, seedRef: CatalogRef, overrides: Json
   return value;
 }
 
-// Publishes a seed and a first bridge revision of `id`, current unless told otherwise.
+// The bridge factory `bfc-v1` that `seed` names, published with its host release on first use.
+export function testBridgeFactory(catalog: TestCatalog): CatalogRef {
+  const current = catalog.pointer(unitDirectory('bridgeFactory', 'bfc-v1'));
+  if (current) return current.ref;
+  const hostRef = catalog.add('deployments/host/enc-test', hostRelease('enc-test'));
+  return addBridgeFactory(catalog, 'bfc-v1', hostRef).ref;
+}
+
+// Publishes a seed and a first bridge revision of `id`, current unless told otherwise. The bridge requires the bridge
+// factory `bfc-v1` unless `overrides` names other dependencies.
 export function addBridge(catalog: TestCatalog, id: string, overrides: Json = {}, current = true, seedValue: Json = seed) {
   const seedRef = catalog.add(`deployments/seeds/bridges/${id}`, seedValue);
-  const candidate = bridgeCandidate(id, seedRef, overrides);
+  const requires = { bridgeFactory: dependsOn(catalog, 'identity', testBridgeFactory(catalog)) };
+  const candidate = bridgeCandidate(id, seedRef, { requires, ...overrides });
   return { seedRef, candidate, ref: catalog.addRecord(bridgeUnit, id, candidate, { current }) };
 }
 
@@ -294,13 +327,11 @@ export function addChannel(catalog: TestCatalog, id: string, overrides: Json = {
   return catalog.addRecord(channelUnit, id, channelCandidate(overrides));
 }
 
-// A host release built against `bridgeRef` in `catalog`, for the Portal and token `bridgeCandidate` uses.
-export function hostRelease(
-  catalog: TestCatalog,
-  id: string,
-  bridgeRef: CatalogRef,
-  values: { portal?: string; token?: string } = {},
-) {
+// The PCR0 of the enclave in `hostRelease`, which `bridgeFactoryCandidate`'s TeeRegistry accepts.
+export const hostPcr0 = 'AB'.repeat(48);
+
+// A host release built here. It depends on no bridge; `pcr0` selects its enclave.
+export function hostRelease(id: string, values: { pcr0?: string } = {}) {
   const artifact = (kind: string, file: string) => ({
     path: `oxide-poc/dev/artifacts/host/${kind}/${'f'.repeat(64)}/${file}`,
     sha256: 'f'.repeat(64),
@@ -308,24 +339,148 @@ export function hostRelease(
   return {
     environment: 'dev',
     hostReleaseId: id,
-    requires: { bridge: dependsOn(catalog, 'identity', bridgeRef) },
     sourceCommit: 'a'.repeat(40),
     builder: {},
     dockerImageId: `sha256:${'f'.repeat(64)}`,
     eif: artifact('eif', 'oxide.eif'),
     hostRuntimeBundle: artifact('runtime', 'host-runtime.tar.gz'),
     proxyBundle: artifact('proxy', 'proxy.bundle'),
-    measurements: { PCR0: 'AB'.repeat(48), PCR1: 'B'.repeat(96), PCR2: 'C'.repeat(96) },
-    bridgeContext: {
-      PORTAL_ADDRESS: values.portal ?? portal,
-      L1_CHAIN_ID: String(chain.chainId),
-      L2_TOKEN_ADDRESS: values.token ?? token,
-      ROLLUP_VERSION: l2.rollupVersion,
-    },
+    measurements: { PCR0: values.pcr0 ?? hostPcr0, PCR1: 'B'.repeat(96), PCR2: 'C'.repeat(96) },
   };
+}
+
+// A bridge factory run on a seed already in the catalog, whose TeeRegistry accepts `hostPcr0`.
+export function bridgeFactoryCandidate(
+  id: string,
+  seedRef: CatalogRef,
+  hostRef: CatalogRef,
+  overrides: Json = {},
+): TestCandidate {
+  return {
+    stage: 'verified',
+    requires: {},
+    workspace: `dev__${id}`,
+    sourceCommit: 'a'.repeat(40),
+    seed: seedRef,
+    ...onChain,
+    hostRelease: hostRef,
+    pcr0: hostPcr0,
+    pcr0Hash: hex('3', 64),
+    owner: hex('4', 40),
+    teeRegistry: hex('7', 40),
+    portalFactory: hex('6', 40),
+    certManager: hex('c', 40),
+    nitroValidator: hex('d', 40),
+    frozenNotesRefundVerifier: hex('e', 40),
+    frozenDepositsRefundVerifier: hex('f', 40),
+    unprocessedDepositRefundVerifier: hex('A', 40),
+    frozenNotesRefundVkSha256: '1'.repeat(64),
+    frozenDepositsRefundVkSha256: '2'.repeat(64),
+    unprocessedDepositRefundVkSha256: '3'.repeat(64),
+    teeRegistryDeployment: { ...proof('7'), blockNumber: '17' },
+    portalFactoryDeployment: proof('6'),
+    ...overrides,
+  };
+}
+
+// Publishes a seed and a first bridge factory revision of `id` for the host release at `hostRef`.
+export function addBridgeFactory(catalog: TestCatalog, id: string, hostRef: CatalogRef, overrides: Json = {}) {
+  const seedRef = catalog.add(`deployments/seeds/bridge-factories/${id}`, {
+    deployment: { rollupVersion: l2.rollupVersion, hostRelease: hostRef.path.split('/').at(-2) },
+  });
+  const candidate = bridgeFactoryCandidate(id, seedRef, hostRef, overrides);
+  return { seedRef, candidate, ref: catalog.addRecord(bridgeFactoryUnit, id, candidate) };
 }
 
 // A dependency on the record at `ref` in `catalog`.
 export function dependsOn(catalog: TestCatalog, pin: 'exact' | 'identity', ref: CatalogRef) {
   return dependency(pin, ref, catalog.read(ref.path) as unknown as UnitIdentity);
+}
+
+// The address at which a withdrawal executor's constructor creates its subsidy: its first CREATE.
+export function createdWithdrawalSubsidy(executor: string): string {
+  return getContractAddress({ opcode: 'CREATE', from: executor as `0x${string}`, nonce: 1n });
+}
+
+// A forwarding-table revision whose rows are `bridges`, each keyed by its row.
+export function forwardingTableCandidate(
+  catalog: TestCatalog,
+  bridges: Record<string, { ref: CatalogRef; id: string; portal?: string; token?: string }>,
+  overrides: Json = {},
+): TestCandidate {
+  const intents = {
+    deposit: { sweepTip: '1', beneficiaryFee: '0' },
+    registration: { sweepTip: '2', beneficiaryFee: '0' },
+  };
+  return {
+    stage: 'deployed',
+    requires: Object.fromEntries(
+      Object.entries(bridges).map(([key, item]) => [`bridge:${key}`, dependsOn(catalog, 'identity', item.ref)]),
+    ),
+    owner: hex('0', 39) + 'b',
+    rollupVersion: l2.rollupVersion,
+    table: hex('7', 39) + 'a',
+    initialBeneficiary: hex('b', 40),
+    beneficiary: hex('b', 40),
+    rows: Object.fromEntries(
+      Object.entries(bridges).map(([key, item]) => [
+        key,
+        { bridge: item.id, token: item.token ?? seed.underlyingAddress, portal: item.portal ?? portal, intents },
+      ]),
+    ),
+    calls: {},
+    ...overrides,
+  };
+}
+
+// The seed of a Sky feature that binds the bridges of `bridges` by role.
+export function featureSeed(bridges: Record<string, string>, variables: Json = {}): Json {
+  return {
+    project: 'sky',
+    rollupVersion: l2.rollupVersion,
+    bridges,
+    variables: {
+      skyDaiAddress: hex('d', 40),
+      skyDaiCodeHash: hex('d', 64),
+      ...variables,
+    },
+  };
+}
+
+// A first revision of a feature that binds the bridges of `bridges` by role, and deployed one contract.
+export function featureCandidate(
+  catalog: TestCatalog,
+  id: string,
+  bridges: Record<string, { id: string; ref: CatalogRef }>,
+  overrides: Json = {},
+): TestCandidate {
+  return {
+    stage: 'verified',
+    requires: Object.fromEntries(
+      Object.entries(bridges).map(([role, item]) => [`bridge:${role}`, dependsOn(catalog, 'identity', item.ref)]),
+    ),
+    workspace: `dev__${id}`,
+    sourceCommit: 'a'.repeat(40),
+    project: 'sky',
+    ...onChain,
+    seed: featureSeed(Object.fromEntries(Object.entries(bridges).map(([role, item]) => [role, item.id]))),
+    contracts: {
+      skyWithdrawalExecutor: {
+        address: hex('5', 40),
+        codeHash: hex('5', 64),
+        deployment: { ...proof('5'), codeHash: hex('5', 64) },
+        created: [{ getter: 'SUBSIDY', address: createdWithdrawalSubsidy(hex('5', 40)), codeHash: hex('6', 64) }],
+      },
+    },
+    ...overrides,
+  };
+}
+
+export function addFeature(
+  catalog: TestCatalog,
+  id: string,
+  bridges: Record<string, { id: string; ref: CatalogRef }>,
+  overrides: Json = {},
+) {
+  return catalog.addRecord(featureUnit, id, featureCandidate(catalog, id, bridges, overrides));
 }

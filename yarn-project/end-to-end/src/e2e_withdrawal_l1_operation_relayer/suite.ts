@@ -1,6 +1,6 @@
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { sleep } from '@aztec/foundation/sleep';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { sleep } from '@aztec-labs/foundation/sleep';
 
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -46,7 +46,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
     afterAll(() => rollupSetup.teardown());
 
     it.each(modes)(
-      'settles a %s withdrawal while pinned to the current deployment',
+      'finalizes a %s withdrawal while pinned to the current deployment',
       async mode => {
         const { accounts, wallet } = rollupSetup.context;
         const portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
@@ -68,7 +68,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
           logger.info('Alice deposits');
           await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
 
-          logger.info('Alice submits the burn + broadcast as one L2 tx');
+          logger.info('Alice submits the initiation + finalization request broadcast as one L2 tx');
           const { operationId, broadcastCalldata, receipt } = await withdrawWithBroadcast(
             rollupSetup,
             portal,
@@ -85,7 +85,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
           expect(discovered.calldata.equals(broadcastCalldata)).toBe(true);
           expect(discovered.condition).toEqual(L1OperationCondition.messageInOutbox());
 
-          // No Outbox root covers the burn yet, so the operation is held `waiting`: no enclave call, no
+          // No Outbox root covers the initiation yet, so the operation is held `waiting`: no enclave call, no
           // simulation, no retry budget spent.
           expect(discovered.status).toBe('waiting');
           await sleep(2 * WITHDRAWAL_RELAYER_POLL_INTERVAL_MS);
@@ -93,7 +93,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
           expect(stillWaiting.status).toBe('waiting');
           expect(stillWaiting.attempts).toBe(0);
           expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
-          logger.info('Waiting for the burn to prove so the Outbox carries the message');
+          logger.info('Waiting for the initiation to prove so the Outbox carries the message');
           await rollupSetup.waitForReceiptProven(receipt);
 
           await waitForOperation(operationId, row => row.status === 'executed');
@@ -107,7 +107,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
           expect(await portal.getPublicTokenBalance(relayer)).toBe(PROCESSOR_TIP);
           expect(await portal.getPublicTokenBalance(executor)).toBe(0n);
           expect(await portal.getPublicTokenBalance(portal.portal.address)).toBe(PROVER_TIP);
-          logger.info(`Withdrawal settled; relayer ${relayer} earned ${PROCESSOR_TIP}`);
+          logger.info(`Withdrawal finalized; relayer ${relayer} earned ${PROCESSOR_TIP}`);
         } finally {
           await stop();
         }

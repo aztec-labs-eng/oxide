@@ -1,6 +1,10 @@
 locals {
-  alarm_actions      = [var.alarm_topic_arn]
-  watcher_dimensions = { "service.name" = "oxide-resolver-watcher", "deployment.environment.name" = var.environment }
+  alarm_actions = [var.alarm_topic_arn]
+  watcher_dimensions = {
+    "service.name"                = "oxide-resolver-watcher"
+    "deployment.environment.name" = var.environment
+    "oxide.resolver.operator_id"  = var.operator_id
+  }
 }
 resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   alarm_name          = "${local.name}-api-5xx"
@@ -21,7 +25,7 @@ resource "aws_cloudwatch_log_metric_filter" "api_429" {
   log_group_name = aws_cloudwatch_log_group.api.name
   pattern        = "{ $.status = \"429\" }"
   metric_transformation {
-    name      = "Api429"
+    name      = "Api429-${var.operator_id}"
     namespace = "Oxide/Resolver"
     value     = "1"
   }
@@ -29,7 +33,7 @@ resource "aws_cloudwatch_log_metric_filter" "api_429" {
 resource "aws_cloudwatch_metric_alarm" "api_429" {
   alarm_name          = "${local.name}-api-429"
   namespace           = "Oxide/Resolver"
-  metric_name         = "Api429"
+  metric_name         = "Api429-${var.operator_id}"
   statistic           = "Sum"
   period              = 300
   evaluation_periods  = 1
@@ -105,7 +109,7 @@ resource "aws_cloudwatch_metric_alarm" "watcher_health" {
   threshold           = 1
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "breaching"
-  dimensions          = { Environment = var.environment }
+  dimensions          = { Environment = var.environment, OperatorId = var.operator_id }
   alarm_actions       = local.alarm_actions
   ok_actions          = local.alarm_actions
 }
@@ -149,6 +153,22 @@ resource "aws_cloudwatch_metric_alarm" "broadcast_failures" {
   treat_missing_data  = "notBreaching"
   dimensions          = merge(local.watcher_dimensions, { "oxide.resolver.broadcast_outcome" = "failed" })
   alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+}
+resource "aws_cloudwatch_metric_alarm" "funded_oldest_age" {
+  alarm_name          = "${local.name}-funded-oldest-age"
+  alarm_description   = "A funded resolver SIPA is not broadcast. Check the watcher logs for the broadcast error (last_broadcast_error) and the broadcaster's fee juice. SIPAs that broadcast_failures or broadcast_unscreenable report stay funded, so this alarm escalates them."
+  namespace           = "Oxide"
+  metric_name         = "oxide.resolver.sipa.funded_oldest_age"
+  statistic           = "Maximum"
+  period              = 60
+  evaluation_periods  = 3
+  threshold           = var.funded_oldest_age_alarm_seconds
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  dimensions          = local.watcher_dimensions
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
 }
 resource "aws_cloudwatch_metric_alarm" "broadcast_unscreenable" {
   alarm_name          = "${local.name}-broadcast-unscreenable"

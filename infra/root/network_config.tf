@@ -2,15 +2,22 @@
 # services and the second /20 contains that environment's four subnet tiers.
 locals {
   network_configs = {
-    v5-dev = {
-      vpc_cidr = "10.88.0.0/16"
+    dev = {
+      vpc_cidr = "10.82.0.0/16"
       availability_zones = [
         "eu-west-2a",
         "eu-west-2b",
       ]
     }
-    dev = {
-      vpc_cidr = "10.82.0.0/16"
+    devnext = {
+      vpc_cidr = "10.87.0.0/16"
+      availability_zones = [
+        "eu-west-2a",
+        "eu-west-2b",
+      ]
+    }
+    v6-dev = {
+      vpc_cidr = "10.89.0.0/16"
       availability_zones = [
         "eu-west-2a",
         "eu-west-2b",

@@ -1,33 +1,84 @@
+import { ForwardingTableAbi } from '@oxide/l1-contracts';
+
 import { describe, expect, it } from '@jest/globals';
-import type { Address, PublicClient } from 'viem';
+import { type Address, ContractFunctionRevertedError, type PublicClient } from 'viem';
 
 import { undepositableReason } from './registry_reads.js';
 
-const PORTAL = '0x00000000000000000000000000000000000000a1' as Address;
+const TABLE = '0x00000000000000000000000000000000000000f1' as Address;
+const DAI = '0x00000000000000000000000000000000000000d1' as Address;
+const USDC = '0x00000000000000000000000000000000000000d2' as Address;
+const DAI_PORTAL = '0x00000000000000000000000000000000000000a1' as Address;
+const USDC_PORTAL = '0x00000000000000000000000000000000000000a2' as Address;
 const ROLLUP = '0x00000000000000000000000000000000000000b1';
 
-function client(reads: Record<string, unknown>): PublicClient {
-  const all: Record<string, unknown> = {
-    $frozen: false,
-    ROLLUP_VERSION: 5n,
-    ROLLUP,
-    REGISTRY: '0x00000000000000000000000000000000000000c1',
-    getCanonicalRollup: ROLLUP,
-    ...reads,
+/** A table of rollup version 5 that routes each token of `rows` to its portal, on the canonical rollup. */
+function client(rows: Record<Address, Address>, chain: { frozen?: Address[]; canonicalRollup?: string } = {}) {
+  const readContract = ({
+    address,
+    functionName,
+    args,
+  }: {
+    address: Address;
+    functionName: string;
+    args?: [Address];
+  }) => {
+    switch (functionName) {
+      case 'ROLLUP_VERSION':
+        return Promise.resolve(5n);
+      case 'rowFor': {
+        const portal = rows[args![0]];
+        if (!portal) {
+          return Promise.reject(new ContractFunctionRevertedError({ abi: ForwardingTableAbi, functionName }));
+        }
+        return Promise.resolve([portal, TABLE, 0n, 0n]);
+      }
+      case '$frozen':
+        return Promise.resolve(chain.frozen?.includes(address) ?? false);
+      case 'ROLLUP':
+        return Promise.resolve(ROLLUP);
+      case 'REGISTRY':
+        return Promise.resolve('0x00000000000000000000000000000000000000c1');
+      case 'getCanonicalRollup':
+        return Promise.resolve(chain.canonicalRollup ?? ROLLUP);
+    }
+    throw new Error(`unexpected read ${functionName}`);
   };
-  return { readContract: ({ functionName }: { functionName: string }) => Promise.resolve(all[functionName]) } as never;
+  return { readContract } as unknown as PublicClient;
 }
 
 describe('undepositableReason', () => {
-  it('accepts an open portal on the canonical rollup', async () => {
-    await expect(undepositableReason(client({}), PORTAL, 5n)).resolves.toBeUndefined();
+  it('accepts a deposit row with an open portal on the canonical rollup', async () => {
+    await expect(undepositableReason(client({ [DAI]: DAI_PORTAL }), TABLE, 5n, [DAI])).resolves.toBeUndefined();
+  });
+
+  it('refuses a table for another rollup version', async () => {
+    await expect(undepositableReason(client({ [DAI]: DAI_PORTAL }), TABLE, 4n, [DAI])).resolves.toMatch(
+      /rollup version 4, but .* serves 5/,
+    );
   });
 
   it('refuses a frozen portal and a portal whose rollup is not canonical', async () => {
-    await expect(undepositableReason(client({ $frozen: true }), PORTAL, 5n)).resolves.toMatch(/frozen/);
+    const rows = { [DAI]: DAI_PORTAL };
+    await expect(undepositableReason(client(rows, { frozen: [DAI_PORTAL] }), TABLE, 5n, [DAI])).resolves.toMatch(
+      /frozen/,
+    );
     const newRollup = '0x00000000000000000000000000000000000000b2';
-    await expect(undepositableReason(client({ getCanonicalRollup: newRollup }), PORTAL, 5n)).resolves.toMatch(
+    await expect(undepositableReason(client(rows, { canonicalRollup: newRollup }), TABLE, 5n, [DAI])).resolves.toMatch(
       /canonical/,
+    );
+  });
+
+  it('accepts a table while one deposit token can still deposit', async () => {
+    const rows = { [DAI]: DAI_PORTAL, [USDC]: USDC_PORTAL };
+    await expect(
+      undepositableReason(client(rows, { frozen: [DAI_PORTAL] }), TABLE, 5n, [DAI, USDC]),
+    ).resolves.toBeUndefined();
+  });
+
+  it('refuses a table that routes no deposit token', async () => {
+    await expect(undepositableReason(client({ [DAI]: DAI_PORTAL }), TABLE, 5n, [USDC])).resolves.toMatch(
+      /lists no deposit/,
     );
   });
 });

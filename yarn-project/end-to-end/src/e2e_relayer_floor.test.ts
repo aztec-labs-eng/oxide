@@ -1,5 +1,5 @@
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 
@@ -9,11 +9,11 @@ import { setEthUsdPrice, setNextL1BaseFee } from './test_utils/l1/gas.js';
 import { FEED_ANSWER, feedAnswer } from './test_utils/l1/price_feed_stub.js';
 import {
   INTRINSIC_TX_GAS,
-  expectSettlementPaysItsGas,
-  findSettlementHashes,
+  expectRelayerTransactionPaysItsGas,
+  findRelayerTransactionHashes,
   gasCostInDAI,
-  readSettlement,
-} from './test_utils/l1/settlement.js';
+  readRelayerTransaction,
+} from './test_utils/l1/relayer_transaction.js';
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
@@ -50,7 +50,7 @@ interface Scenario {
   ethUsd: bigint;
   processorTip: bigint;
   expect: 'executed' | 'deferred' | 'deferred-then-executed';
-  /** The condition that lets a deferred withdrawal settle. */
+  /** The condition that lets the relayer finalize a deferred withdrawal. */
   recover?: { baseFeeGwei?: bigint; ethUsd?: bigint };
 }
 
@@ -84,10 +84,10 @@ const SCENARIOS: Scenario[] = [
 ];
 
 /**
- * The relayer's profit floor. It is the same code for every L1 operation: the relayer settles an operation only when
+ * The relayer's profit floor. It is the same code for every L1 operation: the relayer executes an operation only when
  * the payout covers its gas at the gas price it quotes, and the executor enforces that gas cost at the gas price that
- * the settlement pays. It defers a short operation without charging an attempt, and
- * it settles the operation once the base fee or the ETH price comes back down. The rows run on withdrawals from a
+ * the relayer transaction pays. It defers a short operation without charging an attempt, and
+ * it executes the operation once the base fee or the ETH price comes back down. The rows run on withdrawals from a
  * portal with no subsidy, so the processor tip is the whole payout.
  *
  * Each row sets its condition while the withdrawal is still unproven: the relayer cannot quote it before the proof,
@@ -151,7 +151,8 @@ describe('e2e_relayer_floor', () => {
         processorTip: scenario.processorTip,
         proverTip: PROVER_TIP,
       });
-      // The relayer stores the operation from the unproven L2 head, and it waits until the Outbox carries the burn.
+      // The relayer stores the operation from the unproven L2 head, and it waits until the Outbox carries the
+      // withdrawal message.
       await relayer.waitForOperation(operationId, row => row.status === 'waiting');
       const before = await balances();
       const rowStartBlock = await l1Client.getBlockNumber();
@@ -178,35 +179,35 @@ describe('e2e_relayer_floor', () => {
 
       await relayer.waitForOperation(operationId, row => row.status === 'executed');
 
-      const hashes = await findSettlementHashes(l1Client, {
+      const hashes = await findRelayerTransactionHashes(l1Client, {
         token: portal.token.address,
         executor: relayer.executor,
         relayer: relayer.relayer,
         fromBlock: rowStartBlock + 1n,
       });
       expect(hashes).toHaveLength(1);
-      const settlement = await readSettlement(l1Client, hashes[0], {
+      const relayerTx = await readRelayerTransaction(l1Client, hashes[0], {
         token: portal.token.address,
         executor: relayer.executor,
         relayer: relayer.relayer,
         subsidy: portal.withdrawalSubsidyAddress,
       });
-      const settledEthUsd = scenario.recover?.ethUsd ?? scenario.ethUsd;
+      const executedEthUsd = scenario.recover?.ethUsd ?? scenario.ethUsd;
       logger.info(
-        `${scenario.name}: settled at base fee ${settlement.baseFeePerGas} wei, priority fee ` +
-          `${settlement.tx.maxPriorityFeePerGas} wei, ceiling ${settlement.tx.maxFeePerGas} wei, gas used ` +
-          `${settlement.receipt.gasUsed}; payout ${settlement.payout}, requiredPayout ${settlement.requiredPayout}`,
+        `${scenario.name}: finalized at base fee ${relayerTx.baseFeePerGas} wei, priority fee ` +
+          `${relayerTx.tx.maxPriorityFeePerGas} wei, ceiling ${relayerTx.tx.maxFeePerGas} wei, gas used ` +
+          `${relayerTx.receipt.gasUsed}; payout ${relayerTx.payout}, requiredPayout ${relayerTx.requiredPayout}`,
       );
       // The required payout covers the gas, and the payout covers the required payout.
-      expectSettlementPaysItsGas(settlement, relayer.relayer, feedAnswer(settledEthUsd));
-      expect(settlement.payout).toBe(scenario.processorTip);
-      expect(settlement.subsidyPaid).toBe(0n);
+      expectRelayerTransactionPaysItsGas(relayerTx, relayer.relayer, feedAnswer(executedEthUsd));
+      expect(relayerTx.payout).toBe(scenario.processorTip);
+      expect(relayerTx.subsidyPaid).toBe(0n);
       if (deferredAtBaseFee !== undefined) {
-        // The settlement is the same operation, so its gas at the deferred base fee, without the tip, is a lower bound
-        // of the gas cost that the relayer deferred at.
-        expect(
-          gasCostInDAI(settlement.receipt.gasUsed, deferredAtBaseFee, feedAnswer(scenario.ethUsd)),
-        ).toBeGreaterThan(scenario.processorTip);
+        // The relayer transaction executes the same operation, so its gas at the deferred base fee, without the tip, is
+        // a lower bound of the gas cost that the relayer deferred at.
+        expect(gasCostInDAI(relayerTx.receipt.gasUsed, deferredAtBaseFee, feedAnswer(scenario.ethUsd))).toBeGreaterThan(
+          scenario.processorTip,
+        );
       }
 
       const after = await balances();

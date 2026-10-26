@@ -73,3 +73,12 @@ export function stringField(value: unknown, name: string, pattern?: RegExp): str
   requireValue(typeof value === 'string' && (!pattern || pattern.test(value)), `invalid ${name}`);
   return value;
 }
+
+// Fails unless `file` is inside the repository and gitignored, so a run's output can never be committed.
+export function requireIgnoredOutput(file: string, what = 'output'): string {
+  const resolved = path.resolve(file);
+  requireValue(resolved.startsWith(`${root}${path.sep}`), `${what} must be inside the repository`);
+  const ignored = run('git', ['check-ignore', '-q', '--', resolved], { allowFailure: true });
+  requireValue(ignored.status === 0, `${what} must be in a gitignored directory`);
+  return resolved;
+}

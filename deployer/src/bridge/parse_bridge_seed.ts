@@ -12,34 +12,25 @@ const decimal = /^(0|[1-9][0-9]*)$/;
 export type BridgeSeed = {
   underlyingAddress: string;
   underlyingCodeHash: string;
-  // The L2 this bridge serves: a rollup version the environment's Aztec Registry knows.
+  // The bridge factory whose PortalFactory deploys this bridge's Portal, and whose TeeRegistry the token trusts.
+  bridgeFactory: string;
+  // The L2 this bridge serves: a rollup version the environment's Aztec Registry knows. It must be the bridge
+  // factory's rollup version.
   rollupVersion: string;
+  // The Portal caps: the largest amount of one deposit or withdrawal, the rate at which the limit refills, and the
+  // limit. The transaction cap is also the L2 token's largest note.
+  txAmountCap: string;
   rate: string;
   globalLimit: string;
-  fpcFundingCut: string;
+  // The withdrawal executor always creates its withdrawal subsidy. When this is false, deploy_bridge leaves the
+  // subsidy's flow pricing at zero, so the subsidy pays nothing.
   withdrawalSubsidyEnabled: boolean;
-  // Also used by the chain ID 1 DAI FPC funder when the withdrawal subsidy is disabled.
-  withdrawalPriceFeedAddress: string | null;
-  withdrawalPriceFeedCodeHash: string | null;
-  // Omitted in existing seeds; their published deployment bytes remain unchanged.
-  withdrawalExecutor?: {
-    kind: 'sky';
-    dai: PinnedContract;
-    usds: PinnedContract;
-    sUsds: PinnedContract;
-    daiUsds: PinnedContract;
-    daiPortal: PinnedContract;
-    fpcFunder: PinnedContract;
-  };
-  // Omitted in existing seeds: the bridge then deploys its own CertManager and NitroValidator. When set, the Portal
-  // uses these already-deployed ones instead; the NitroValidator must point at the pinned CertManager.
-  teeAttestation?: {
-    certManager: PinnedContract;
-    nitroValidator: PinnedContract;
-  };
+  // The ETH/USD feed of the withdrawal subsidy. The chain ID 1 DAI FPC funder also uses it.
+  withdrawalPriceFeedAddress: string;
+  withdrawalPriceFeedCodeHash: string;
+  // The fee, in token base units, that the plain withdrawal executor takes from each withdrawal.
+  withdrawalFee: string;
 };
-
-type PinnedContract = { address: string; codeHash: string };
 
 export type BridgePolicies = {
   deposits: {
@@ -57,23 +48,33 @@ export type BridgePolicies = {
 };
 
 export type BridgeToken = { name: string; symbol: string; decimals: number };
-export type BridgeSeedDocument = { deployment: BridgeSeed; policies: BridgePolicies; token: BridgeToken };
+// The ClaimFPC that the bridge's FPC funder pays Fee Juice to: the inputs of its L2 address. The wallet team deploys
+// it, so the bridge only derives the address.
+export type BridgeClaimFpc = { classId: string; salt: string; passwordHash: string };
+export type BridgeSeedDocument = {
+  deployment: BridgeSeed;
+  policies: BridgePolicies;
+  token: BridgeToken;
+  claimFpc: BridgeClaimFpc;
+};
 
 const seedFields: readonly string[] = [
   'underlyingAddress',
   'underlyingCodeHash',
+  'bridgeFactory',
   'rollupVersion',
+  'txAmountCap',
   'rate',
   'globalLimit',
-  'fpcFundingCut',
   'withdrawalSubsidyEnabled',
   'withdrawalPriceFeedAddress',
   'withdrawalPriceFeedCodeHash',
-  'withdrawalExecutor',
-  'teeAttestation',
+  'withdrawalFee',
 ] satisfies (keyof BridgeSeed)[];
 
-function pinnedContract(value: unknown, name: string): PinnedContract {
+export type PinnedContract = { address: string; codeHash: string };
+
+export function pinnedContract(value: unknown, name: string): PinnedContract {
   const pin = record(value, name);
   requireValue(
     Object.keys(pin).length === 2 && 'address' in pin && 'codeHash' in pin,
@@ -85,87 +86,44 @@ function pinnedContract(value: unknown, name: string): PinnedContract {
   };
 }
 
-function skyExecutor(value: unknown): NonNullable<BridgeSeed['withdrawalExecutor']> {
-  const executor = record(value, 'withdrawalExecutor');
-  const fields = ['kind', 'dai', 'usds', 'sUsds', 'daiUsds', 'daiPortal', 'fpcFunder'];
-  requireValue(
-    Object.keys(executor).length === fields.length && fields.every(field => field in executor),
-    'Sky withdrawalExecutor has missing or unexpected fields',
-  );
-  requireValue(executor.kind === 'sky', 'withdrawalExecutor.kind must be sky');
-  return {
-    kind: 'sky',
-    dai: pinnedContract(executor.dai, 'withdrawalExecutor.dai'),
-    usds: pinnedContract(executor.usds, 'withdrawalExecutor.usds'),
-    sUsds: pinnedContract(executor.sUsds, 'withdrawalExecutor.sUsds'),
-    daiUsds: pinnedContract(executor.daiUsds, 'withdrawalExecutor.daiUsds'),
-    daiPortal: pinnedContract(executor.daiPortal, 'withdrawalExecutor.daiPortal'),
-    fpcFunder: pinnedContract(executor.fpcFunder, 'withdrawalExecutor.fpcFunder'),
-  };
-}
-
-function teeAttestation(value: unknown): NonNullable<BridgeSeed['teeAttestation']> {
-  const pins = record(value, 'teeAttestation');
-  requireValue(
-    Object.keys(pins).length === 2 && 'certManager' in pins && 'nitroValidator' in pins,
-    'teeAttestation must contain certManager and nitroValidator',
-  );
-  return {
-    certManager: pinnedContract(pins.certManager, 'teeAttestation.certManager'),
-    nitroValidator: pinnedContract(pins.nitroValidator, 'teeAttestation.nitroValidator'),
-  };
-}
-
-// The environment's token: what users hold, deposit and are paid in, and the token the relayer takes its payout in.
-// A plain bridge's token is its Portal's underlying. A Sky bridge holds sUSDS shares but its users and its executor
-// deal in the pinned DAI, so the entry's `token` and the relayer's payout token are DAI.
-export function environmentToken(seed: BridgeSeed): string {
-  return seed.withdrawalExecutor?.dai.address ?? seed.underlyingAddress;
-}
-
 export function parseSeed(value: unknown): BridgeSeed {
   const seed = record(value, 'bridge seed');
   const unknown = Object.keys(seed).filter(key => !seedFields.includes(key));
-  // The L1 and Registry belong to the environment, the rollup comes from the Registry, and salts and the FPC
-  // beneficiary are derived.
+  // The L1 and Registry belong to the environment, the rollup comes from the Registry, the TEE contracts and the
+  // refund verifiers come from the bridge factory, salts are derived, and the ClaimFPC has its own section.
   requireValue(unknown.length === 0, `bridge seed has fields it must not carry: ${unknown.join(', ')}`);
   requireValue(typeof seed.withdrawalSubsidyEnabled === 'boolean', 'invalid or missing withdrawalSubsidyEnabled');
   const enabled = seed.withdrawalSubsidyEnabled as boolean;
-  const withdrawalExecutor = seed.withdrawalExecutor === undefined ? undefined : skyExecutor(seed.withdrawalExecutor);
-  const tee = seed.teeAttestation === undefined ? undefined : teeAttestation(seed.teeAttestation);
-  const hasFeed = seed.withdrawalPriceFeedAddress !== null && seed.withdrawalPriceFeedCodeHash !== null;
-  requireValue(
-    (seed.withdrawalPriceFeedAddress === null) === (seed.withdrawalPriceFeedCodeHash === null) && (!enabled || hasFeed),
-    'withdrawal price feed address and code hash must be paired and set when subsidy is enabled',
-  );
-  requireValue(
-    withdrawalExecutor === undefined || seed.fpcFundingCut === '0',
-    'Sky Portal must have a zero FPC funding cut',
-  );
-  if (withdrawalExecutor) {
-    requireValue(
-      String(seed.underlyingAddress).toLowerCase() === withdrawalExecutor.sUsds.address.toLowerCase() &&
-        String(seed.underlyingCodeHash).toLowerCase() === withdrawalExecutor.sUsds.codeHash.toLowerCase(),
-      'Sky Portal underlying must match the pinned sUSDS contract',
-    );
-  }
+  const txAmountCap = stringField(seed.txAmountCap, 'txAmountCap', decimal);
+  requireValue(BigInt(txAmountCap) > 0n && BigInt(txAmountCap) < 2n ** 128n, 'txAmountCap must be a nonzero uint128');
   return {
     underlyingAddress: stringField(seed.underlyingAddress, 'underlyingAddress', address),
     underlyingCodeHash: stringField(seed.underlyingCodeHash, 'underlyingCodeHash', bytes32),
+    bridgeFactory: parseUnitId('bridgeFactory', seed.bridgeFactory, 'bridgeFactory'),
     rollupVersion: stringField(seed.rollupVersion, 'rollupVersion', decimal),
+    txAmountCap,
     rate: stringField(seed.rate, 'rate', decimal),
     globalLimit: stringField(seed.globalLimit, 'globalLimit', decimal),
-    fpcFundingCut: stringField(seed.fpcFundingCut, 'fpcFundingCut', decimal),
     withdrawalSubsidyEnabled: enabled,
-    withdrawalPriceFeedAddress: hasFeed
-      ? stringField(seed.withdrawalPriceFeedAddress, 'withdrawalPriceFeedAddress', address)
-      : null,
-    withdrawalPriceFeedCodeHash: hasFeed
-      ? stringField(seed.withdrawalPriceFeedCodeHash, 'withdrawalPriceFeedCodeHash', bytes32)
-      : null,
-    ...(withdrawalExecutor === undefined ? {} : { withdrawalExecutor }),
-    ...(tee === undefined ? {} : { teeAttestation: tee }),
+    // The withdrawal executor's constructor creates a subsidy that needs a feed with code.
+    withdrawalPriceFeedAddress: stringField(seed.withdrawalPriceFeedAddress, 'withdrawalPriceFeedAddress', address),
+    withdrawalPriceFeedCodeHash: stringField(seed.withdrawalPriceFeedCodeHash, 'withdrawalPriceFeedCodeHash', bytes32),
+    withdrawalFee: stringField(seed.withdrawalFee, 'withdrawalFee', decimal),
   };
+}
+
+export function parseClaimFpc(value: unknown): BridgeClaimFpc {
+  const claimFpc = record(value, 'claimFpc');
+  const fields = ['classId', 'salt', 'passwordHash'];
+  requireValue(
+    Object.keys(claimFpc).length === fields.length && fields.every(field => field in claimFpc),
+    'claimFpc must contain only classId, salt, and passwordHash',
+  );
+  const [classId, salt, passwordHash] = fields.map(field =>
+    stringField(claimFpc[field], `claimFpc.${field}`, bytes32).toLowerCase(),
+  );
+  requireValue(!/^0x0{64}$/.test(classId!), 'claimFpc.classId must be nonzero');
+  return { classId: classId!, salt: salt!, passwordHash: passwordHash! };
 }
 
 function policyFields(value: unknown, name: string, fields: readonly string[]): Record<string, string> {
@@ -180,8 +138,9 @@ function policyFields(value: unknown, name: string, fields: readonly string[]): 
 export function parseSeedDocument(value: unknown): BridgeSeedDocument {
   const document = record(value, 'bridge seed document');
   requireValue(
-    Object.keys(document).length === 3 && 'deployment' in document && 'policies' in document && 'token' in document,
-    'bridge seed document must contain deployment, policies, and token',
+    Object.keys(document).length === 4 &&
+      ['deployment', 'policies', 'token', 'claimFpc'].every(section => section in document),
+    'bridge seed document must contain deployment, policies, token, and claimFpc',
   );
   const token = record(document.token, 'bridge token');
   requireValue(
@@ -227,11 +186,12 @@ export function parseSeedDocument(value: unknown): BridgeSeedDocument {
     deployment: parseSeed(document.deployment),
     policies: { deposits: deposits as BridgePolicies['deposits'], pricing: pricing as BridgePolicies['pricing'] },
     token: { name, symbol, decimals: token.decimals as number },
+    claimFpc: parseClaimFpc(document.claimFpc),
   };
 }
 
-// Published seed bytes contain only deployment inputs. Token metadata and policy stay in the checked-in document;
-// the deployed token address is fixed in the bridge receipt.
+// Published seed bytes contain only deployment inputs. Token metadata, policy and the ClaimFPC stay in the checked-in
+// document; the deployed token address is fixed in the bridge receipt.
 export function deploymentSeedBytes(document: BridgeSeedDocument): Buffer {
   return Buffer.from(`${JSON.stringify(document.deployment, null, 2)}\n`);
 }
@@ -240,11 +200,16 @@ export function deploymentSeedSha256(document: BridgeSeedDocument): string {
   return sha256(deploymentSeedBytes(document));
 }
 
+// The directory of the checked-in seeds. Only tests set OXIDE_SEEDS_DIR, to read seeds from a temporary directory
+// and not write into the source tree.
+export function seedsDirectory(): string {
+  return process.env.OXIDE_SEEDS_DIR || path.join(root, 'environments/deployments/seeds');
+}
+
 // The checked-in seed of one bridge in one environment.
 export function seedFile(environment: unknown, bridgeId: unknown): string {
   return path.join(
-    root,
-    'environments/deployments/seeds',
+    seedsDirectory(),
     stringField(environment, 'environment', environmentName),
     'bridges',
     `${parseUnitId('bridge', bridgeId)}.json`,

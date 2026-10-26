@@ -8,7 +8,7 @@
 # operators mount /data to persist it.
 
 # ---------- Stage 1: builder ----------
-# Debian trixie base (same digest as resolver-service/Dockerfile): @aztec/bb.js's native module needs
+# Debian trixie base (same digest as resolver-service/Dockerfile): @aztec-foundation/bb.js's native module needs
 # a newer libstdc++ than bookworm ships.
 FROM node:24.22.1-trixie-slim@sha256:43b9ba1142b8dcf33fa8f922ca1be85714adc444e0586c7cf7726daaeabc1bea AS builder
 WORKDIR /repo
@@ -39,6 +39,7 @@ COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/pack
 COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
 COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
+COPY yarn-project/oxide-lib-tee/package.json /repo/yarn-project/oxide-lib-tee/package.json
 COPY yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
 COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
 COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
@@ -55,6 +56,7 @@ COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/packag
 
 # Full source for the relayer's build graph only.
 COPY yarn-project/telemetry /repo/yarn-project/telemetry
+COPY yarn-project/oxide-lib-tee /repo/yarn-project/oxide-lib-tee
 COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
 COPY yarn-project/l1-contracts /repo/yarn-project/l1-contracts
 COPY yarn-project/refund-proof /repo/yarn-project/refund-proof
@@ -65,7 +67,7 @@ COPY yarn-project/oxide-relayer /repo/yarn-project/oxide-relayer
 
 # refund-proof imports these compiled circuit JSONs at build time.
 COPY noir-projects/frozen_notes_refund/target/frozen_notes_refund.json /repo/noir-projects/frozen_notes_refund/target/frozen_notes_refund.json
-COPY noir-projects/frozen_deposit_refund/target/frozen_deposit_refund.json /repo/noir-projects/frozen_deposit_refund/target/frozen_deposit_refund.json
+COPY noir-projects/frozen_deposits_refund/target/frozen_deposits_refund.json /repo/noir-projects/frozen_deposits_refund/target/frozen_deposits_refund.json
 COPY noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json /repo/noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json
 
 # Install, then build the dependency chain. noir-contracts.js codegen is a host/bootstrap concern:
@@ -74,6 +76,7 @@ COPY noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.
 RUN cd yarn-project && \
     yarn install --immutable && \
     yarn workspace @oxide/telemetry build && \
+    yarn workspace @oxide/oxide-lib-tee build && \
     yarn workspace @oxide/oxide-lib build && \
     yarn workspace @oxide/l1-contracts build:release && \
     yarn workspace @oxide/refund-proof build && \

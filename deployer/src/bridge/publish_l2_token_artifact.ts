@@ -1,5 +1,5 @@
-import { type NoirCompiledContract, loadContractArtifact } from '@aztec/aztec.js/abi';
-import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
+import { type NoirCompiledContract, loadContractArtifact } from '@aztec-labs/aztec.js/abi';
+import { getContractClassFromArtifact } from '@aztec-labs/stdlib/contract';
 
 import { readFileSync } from 'node:fs';
 

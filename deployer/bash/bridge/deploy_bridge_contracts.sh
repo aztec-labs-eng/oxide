@@ -3,8 +3,9 @@ set -euo pipefail
 
 for name in WORKSPACE TARGET_ENVIRONMENT BRIDGE_ID BRIDGE_VARS_FILE BRIDGE_OUTPUT_DIR \
   BRIDGE_RELEASE_BUCKET BRIDGE_SEED_SHA256 BRIDGE_ROLLUP_VERSION EXPECTED_L1_GENESIS_HASH \
-  BRIDGE_FPC_BENEFICIARY BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_SALT ETHERPLAN_DEPLOYERS ETHERPLAN_OWNER \
-  ETHERPLAN_MAX_SPEND_WEI L2_DEPLOYMENT_SALT; do
+  BRIDGE_FPC_BENEFICIARY BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_SALT BRIDGE_CLAIM_FPC_PASSWORD_HASH \
+  ETHERPLAN_DEPLOYERS ETHERPLAN_OWNER \
+  ETHERPLAN_MAX_SPEND_WEI; do
   [[ -n ${!name:-} ]] || { echo "Missing required environment variable: $name" >&2; exit 2; }
 done
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)
@@ -46,17 +47,15 @@ git -C "$repo_root" check-ignore -q -- "$BRIDGE_OUTPUT_DIR/bridge.json" || {
 cd "$repo_root"
 mkdir -p "$BRIDGE_OUTPUT_DIR"
 [[ -f $BRIDGE_VARS_FILE ]] || { echo "Missing generated bridge variables file: $BRIDGE_VARS_FILE" >&2; exit 2; }
-for command in aztec aztec-nargo aztec-bb aztec-forge cast jq; do
+for command in aztec aztec-nargo aztec-forge cast jq; do
   command -v "$command" >/dev/null || { echo "Missing required command: $command" >&2; exit 2; }
 done
 bridge_inputs="$BRIDGE_OUTPUT_DIR/inputs.json"
 [[ -f $bridge_inputs ]] || { echo "Missing prepared bridge inputs: $bridge_inputs" >&2; exit 2; }
-L2_TOKEN_NAME=$(jq -er '.tokenName | strings' "$bridge_inputs")
-L2_TOKEN_SYMBOL=$(jq -er '.tokenSymbol | strings' "$bridge_inputs")
-L2_TOKEN_DECIMALS=$(jq -er '.tokenDecimals | numbers | tostring' "$bridge_inputs")
-export L2_TOKEN_NAME L2_TOKEN_SYMBOL L2_TOKEN_DECIMALS
+export BRIDGE_INPUTS="$bridge_inputs"
+jq -e '.bridgeFactoryRef | {path, sha256}' "$bridge_inputs" > "$BRIDGE_OUTPUT_DIR/bridge-factory-ref.json"
 [[ $EXPECTED_L1_GENESIS_HASH =~ ^0x[[:xdigit:]]{64}$ ]] || { echo 'Invalid expected L1 genesis hash' >&2; exit 2; }
-for name in BRIDGE_FPC_BENEFICIARY BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_SALT; do
+for name in BRIDGE_FPC_BENEFICIARY BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_SALT BRIDGE_CLAIM_FPC_PASSWORD_HASH; do
   [[ ${!name} =~ ^0x[[:xdigit:]]{64}$ ]] || { echo "Invalid $name" >&2; exit 2; }
 done
 actual_genesis_hash=$(cast block 0 --field hash --rpc-url "$L1_RPC_URL")
@@ -78,65 +77,73 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then
   printf '::add-mask::%s\n' "$OWNER_PRIVATE_KEY"
 fi
 
-# Once the bridge has a bridge revision, the plan may redeploy only periphery contracts (check_bridge_plan), and a
-# renounced Portal's owner check expects the zero owner.
+# Once the bridge has a bridge revision, the plan may redeploy only periphery contracts (check_bridge_plan), and the
+# revision names the transaction that deployed its Portal.
 corepack yarn deploy bridge_current "$BRIDGE_RELEASE_BUCKET" "$BRIDGE_ID" "$BRIDGE_OUTPUT_DIR"
 bridge_var_args=(--var-file "$BRIDGE_VARS_FILE")
 if [[ -f $BRIDGE_OUTPUT_DIR/current-bridge.json ]]; then
   BRIDGE_CURRENT_PORTAL=$(jq -er .portal "$BRIDGE_OUTPUT_DIR/current-bridge.json")
-  export BRIDGE_CURRENT_PORTAL
-  current_owner=$(cast call "$BRIDGE_CURRENT_PORTAL" 'owner()(address)' --rpc-url "$L1_RPC_URL")
-  if [[ $current_owner =~ ^0x0{40}$ ]]; then
-    bridge_var_args+=(--var portalOwnerRenounced=true)
-  fi
+  BRIDGE_CURRENT_PORTAL_DEPLOYMENT_TX=$(jq -er .portalDeployment.transactionHash "$BRIDGE_OUTPUT_DIR/current-bridge.json")
+  # deploy_l2_token takes the token from the revision and only verifies it.
+  BRIDGE_CURRENT_RECORD=$(realpath "$BRIDGE_OUTPUT_DIR/current-bridge.json")
+  export BRIDGE_CURRENT_PORTAL BRIDGE_CURRENT_PORTAL_DEPLOYMENT_TX BRIDGE_CURRENT_RECORD
 fi
 
 corepack yarn deploy deploy_bridge "$WORKSPACE" "${bridge_var_args[@]}" |
   tee "$BRIDGE_OUTPUT_DIR/bridge-deployment.log"
 bridge_result_file="$BRIDGE_OUTPUT_DIR/deployment-result.json"
 tail -n 1 "$BRIDGE_OUTPUT_DIR/bridge-deployment.log" > "$bridge_result_file"
-portal=$(jq -er .portal "$bridge_result_file")
+token=$(jq -er .token "$bridge_result_file")
 token_class_id=$(jq -er .l2Deployment.classId "$bridge_result_file")
+portal_code_hash=$(jq -er .portalDeployment.codeHash "$bridge_result_file")
 
 corepack yarn deploy publish_l2_token_artifact \
   dist/l2_token/artifacts/OxideToken.json "$BRIDGE_RELEASE_BUCKET" "$token_class_id" \
   > "$BRIDGE_OUTPUT_DIR/l2-artifact-ref.json"
 
-# A fresh plan reads Etherplan's verified creation proof from remote state.
+# A fresh plan reads Etherplan's verified creation proofs of the periphery from remote state.
 # Keep the deployment plan as evidence before replacing its local saved path.
 cp "etherplan/bridge/.etherplan/$WORKSPACE/plan.json" "$BRIDGE_OUTPUT_DIR/deployment-plan.json"
+# deploy_bridge built the artifacts, so the same inputs give the same withdrawal executor pins.
+pins_file="$BRIDGE_OUTPUT_DIR/withdrawal-executor-pins.json"
+corepack yarn deploy withdrawal_executor_pins "$bridge_inputs" > "$pins_file"
 ETH_RPC_URL=${ETH_RPC_URL:-$L1_RPC_URL} \
   corepack yarn deploy run_etherplan plan etherplan/bridge "$WORKSPACE" \
-    --pipeline "${bridge_var_args[@]}" \
+    --pipeline "${bridge_var_args[@]}" --var "l2Token=$token" --var "portalCodeHash=$portal_code_hash" \
+    --var "withdrawalExecutorCodeHash=$(jq -er .executorCodeHash "$pins_file")" \
+    --var "withdrawalSubsidyCodeHash=$(jq -er .subsidyCodeHash "$pins_file")" \
   > "$BRIDGE_OUTPUT_DIR/post-apply-plan.log"
 cp "etherplan/bridge/.etherplan/$WORKSPACE/plan.json" "$BRIDGE_OUTPUT_DIR/verified-plan.json"
 
-jq -e --arg portal "$portal" --arg genesis "$EXPECTED_L1_GENESIS_HASH" \
-  --argjson chainId "$(jq -er .l1ChainId "$bridge_result_file")" '
-  select(all(.resources[]; .action == "reuse")) |
-  [.resources[] | select(.id == "contract:oxidePortal" and .observation.status == "verified") |
-    .observation.creationProof] |
-  select(length == 1) | .[0] |
-  select((.address | ascii_downcase) == ($portal | ascii_downcase) and
-    .chain.id == $chainId and
-    (.chain.genesisHash | ascii_downcase) == ($genesis | ascii_downcase) and
-    (.blockNumber | test("^[1-9][0-9]*$")) and
-    (.transactionHash | test("^0x[0-9a-fA-F]{64}$"))) |
-  {blockNumber, transactionHash, blockHash, codeHash}
-' "$BRIDGE_OUTPUT_DIR/verified-plan.json" > "$BRIDGE_OUTPUT_DIR/portal-deployment.json"
+# deploy_bridge proved the Portal deployment with the factory's PortalDeployed log; the fresh plan must reuse every
+# resource, the Portal included.
+jq -e '
+  select(all(.resources[]; .action == "reuse") and any(.resources[]; .id == "external:oxidePortal"))
+' "$BRIDGE_OUTPUT_DIR/verified-plan.json" >/dev/null || {
+  echo 'The plan after apply does not reuse and verify every bridge resource' >&2
+  exit 1
+}
+jq -e '.portalDeployment | select(.blockNumber | test("^[1-9][0-9]*$"))' "$bridge_result_file" \
+  > "$BRIDGE_OUTPUT_DIR/portal-deployment.json"
 
+# The withdrawal subsidy has no transaction of its own: the executor's creation transaction created it. Etherplan's
+# pinned-runtime proof of the executor records the address and the runtime hash of the subsidy.
 jq -e --slurpfile result "$bridge_result_file" '
-  def proof($id; $address):
+  def created($id; $address):
     [.resources[] | select(.id == $id and .observation.status == "verified") | .observation.creationProof] |
     select(length == 1) | .[0] |
-    select((.address | ascii_downcase) == ($address | ascii_downcase) and (.blockNumber | test("^[1-9][0-9]*$"))) |
-    {blockNumber, transactionHash, blockHash, codeHash};
+    select((.address | ascii_downcase) == ($address | ascii_downcase) and (.blockNumber | test("^[1-9][0-9]*$")));
+  def proof($id; $address): created($id; $address) | {blockNumber, transactionHash, blockHash, codeHash};
   $result[0] as $bridge |
-  {plainWithdrawalExecutor: proof("contract:plainWithdrawalExecutor"; $bridge.plainWithdrawalExecutor),
+  created("contract:plainWithdrawalExecutor"; $bridge.plainWithdrawalExecutor) as $executor |
+  [$executor.createdCode[] | select(.getter == "SUBSIDY" and .createNonce == 1 and
+    (.address | ascii_downcase) == ($bridge.withdrawalSubsidy | ascii_downcase))] as $subsidy |
+  select($executor.method == "pinned-runtime" and ($subsidy | length) == 1) |
+  {plainWithdrawalExecutor: ($executor | {blockNumber, transactionHash, blockHash, codeHash}),
    firstProverProofSubmitter: proof("contract:firstProverProofSubmitter"; $bridge.firstProverProofSubmitter),
    proverSubsidy: proof("contract:proverSubsidy"; $bridge.proverSubsidy),
-   withdrawalSubsidy: (if $bridge.withdrawalSubsidy == null then null
-     else proof("contract:withdrawalSubsidy"; $bridge.withdrawalSubsidy) end)}
+   withdrawalSubsidy: ($executor | {blockNumber, transactionHash, blockHash, codeHash: $subsidy[0].codeHash}),
+   fpcFunder: proof("contract:fpcFunder"; $bridge.fpcFunder)}
 ' "$BRIDGE_OUTPUT_DIR/verified-plan.json" > "$BRIDGE_OUTPUT_DIR/periphery-deployment.json"
 
 jq -e --arg bridgeId "$BRIDGE_ID" --arg environment "$TARGET_ENVIRONMENT" \
@@ -144,18 +151,19 @@ jq -e --arg bridgeId "$BRIDGE_ID" --arg environment "$TARGET_ENVIRONMENT" \
     --arg rollupVersion "$BRIDGE_ROLLUP_VERSION" --arg genesisHash "$EXPECTED_L1_GENESIS_HASH" \
     --arg beneficiary "$BRIDGE_FPC_BENEFICIARY" \
     --arg classId "$BRIDGE_CLAIM_FPC_CLASS_ID" --arg salt "$BRIDGE_CLAIM_FPC_SALT" \
-    --slurpfile portalDeployment "$BRIDGE_OUTPUT_DIR/portal-deployment.json" \
+    --arg passwordHash "$BRIDGE_CLAIM_FPC_PASSWORD_HASH" \
     --slurpfile peripheryDeployment "$BRIDGE_OUTPUT_DIR/periphery-deployment.json" \
     --slurpfile l2Artifact "$BRIDGE_OUTPUT_DIR/l2-artifact-ref.json" \
     --slurpfile seed "$BRIDGE_OUTPUT_DIR/seed-ref.json" \
-  'select(.bridgeId == $bridgeId and .portal and .token and .proverSubsidy and has("withdrawalSubsidy") and has("withdrawalPriceFeed") and .plainWithdrawalExecutor and .firstProverProofSubmitter and .fpcFunder and
-      .certManager and .nitroValidator and .frozenNotesRefundVerifier and .frozenDepositRefundVerifier and .unprocessedDepositRefundVerifier and
-      .frozenNotesRefundVkSha256 and .frozenDepositRefundVkSha256 and .unprocessedDepositRefundVkSha256 and .initialization.action) |
+  'select(.bridgeId == $bridgeId and .portal and .token and .txAmountCap and .teeRegistry and .portalFactory and .proverSubsidy and .withdrawalSubsidy and .withdrawalPriceFeed and .plainWithdrawalExecutor and .firstProverProofSubmitter and .fpcFunder and
+      .frozenNotesRefundVerifier and .frozenDepositsRefundVerifier and .unprocessedDepositRefundVerifier and
+      .frozenNotesRefundVkSha256 and .frozenDepositsRefundVkSha256 and .unprocessedDepositRefundVkSha256 and
+      .l2Deployment.locked == true and .portalDeployment) |
     . + {stage: "verified", environment: $environment,
       sourceCommit: $sourceCommit, seed: $seed[0],
       rollupVersion: $rollupVersion, l1GenesisHash: $genesisHash,
-      portalDeployment: $portalDeployment[0], peripheryDeployment: $peripheryDeployment[0], l2Artifact: $l2Artifact[0],
-      claimFpc: {beneficiary: $beneficiary, classId: $classId, salt: $salt}}' \
+      peripheryDeployment: $peripheryDeployment[0], l2Artifact: $l2Artifact[0],
+      claimFpc: {beneficiary: $beneficiary, classId: $classId, salt: $salt, passwordHash: $passwordHash}}' \
     "$bridge_result_file" \
     > "$BRIDGE_OUTPUT_DIR/bridge.json"
 corepack yarn deploy publish_bridge_receipt "$BRIDGE_OUTPUT_DIR/bridge.json" \

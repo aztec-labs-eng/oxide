@@ -1,5 +1,5 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
+import { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import { jest } from '@jest/globals';
 
@@ -37,15 +37,11 @@ const ROWS: RefundRow[] = [
     l1Recipient: EthAddress.fromString(`0x${'b0b2'.padStart(40, '0')}`),
     amount: fixture => fixture.frozenDeposit.amount,
     refund: async (fixture, l1Recipient) => {
-      const { amount, sharedSecretSalt, recipient, messageKey, messageLeafIndex } = fixture.frozenDeposit;
-      await fixture.portal.refundFrozenDeposit({
+      await fixture.portal.refundFrozenDeposits({
         l1Recipient,
-        amount,
+        l2Recipient: fixture.frozenDeposit.recipient,
         processorTip: PROCESSOR_TIP,
-        sharedSecretSalt,
-        l2Recipient: recipient,
-        messageKey,
-        messageLeafIndex,
+        deposits: [fixture.frozenDeposit],
       });
     },
   },
@@ -54,7 +50,7 @@ const ROWS: RefundRow[] = [
     l1Recipient: EthAddress.fromString(`0x${'b0b3'.padStart(40, '0')}`),
     amount: fixture => fixture.unprocessedDeposit.amount,
     refund: async (fixture, l1Recipient) => {
-      const { amount, sharedSecretSalt, recipient, messageLeafIndex, l1BlockNumber } = fixture.unprocessedDeposit;
+      const { amount, sharedSecretSalt, recipient, messageLeafIndex } = fixture.unprocessedDeposit;
       await fixture.portal.refundUnprocessedDeposit({
         l1Recipient,
         amount,
@@ -62,7 +58,6 @@ const ROWS: RefundRow[] = [
         sharedSecretSalt,
         l2Recipient: recipient,
         messageLeafIndex,
-        l1BlockNumber,
       });
     },
   },
@@ -78,7 +73,7 @@ describe('tipped refunds', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ numberOfAccounts: 4 });
+    rollupSetup = await RollupSetup.create({ accounts: { amount: 4 } });
     fixture = await FrozenPortalFixture.create(rollupSetup, {
       amounts: { frozenNote: DEPOSIT_AMOUNT, frozenDeposit: DEPOSIT_AMOUNT, unprocessedDeposit: DEPOSIT_AMOUNT },
     });

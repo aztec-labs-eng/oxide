@@ -3,7 +3,6 @@ pragma solidity >=0.8.27;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
 import {DAI} from "@periphery/ThreePoolLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
@@ -13,6 +12,7 @@ import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
+import {ForwardingTableFixture} from "@test/helpers/ForwardingTableFixture.sol";
 
 interface IChainlinkProxy {
   function aggregator() external view returns (address);
@@ -30,11 +30,9 @@ abstract contract DaiRelayForkFixture is MainnetForkFixture, SweepGasFixture {
     super.setUp();
 
     portal = _buildPortal(address(DAI));
-    depositSIPAImplementation = new DepositSIPA(IOxidePortal(address(portal)), DEPOSIT_FEE);
-    vm.startPrank(OWNER);
-    sipaFactory.bless(address(depositSIPAImplementation));
-    portal.initialize(L2_PORTAL);
-    vm.stopPrank();
+    forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY);
+    vm.prank(OWNER);
+    sipaFactory.blessTable(forwardingTable);
 
     ethUsdFeed = CHAINLINK_ETH_USD;
     chainlinkAggregator = IChainlinkProxy(address(CHAINLINK_ETH_USD)).aggregator();

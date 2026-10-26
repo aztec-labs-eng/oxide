@@ -1,25 +1,29 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec/end-to-end/fixtures/fixtures.js';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec/ethereum/contracts';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec-labs/end-to-end/fixtures/fixtures.js';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec-labs/ethereum/contracts';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
+import { StubPasskeySigner } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import {
   DEPOSIT_SWEEP_FEE,
   DepositSubsidyAbi,
-  METADATA_UPDATE_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
   SipaIntent,
+  USER_OP_SWEEP_FEE,
   type UserRecordArg,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
-  encodeUserRecordMetadata,
+  setUserRecord,
+  signK1UserOpHash,
   updateRegistrationController,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
+import { buildRotationIntent, buildRotationSweep } from '@oxide/oxide-client/passkey_rotation.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
@@ -27,10 +31,9 @@ import {
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
-import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, type Hex, type PublicClient, bytesToHex, createPublicClient, http, zeroHash } from 'viem';
+import { type Address, type Hex, type PublicClient, bytesToHex, createPublicClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
@@ -44,12 +47,13 @@ import {
   prepareSipa,
 } from '../test_utils/deposit/deposit_l1.js';
 import {
+  CREDENTIAL_ID,
   DomainNonces,
+  ENCRYPTED_WALLET_KEY,
+  type IdentityContracts,
   SECP256K1_G,
-  buildMetadataUpdateSweep,
   deployNamedAccount,
   prepareRegistrationSipa,
-  signMetadataUpdate,
 } from '../test_utils/deposit/identity_sweeps.js';
 import {
   GAS_LADDER,
@@ -57,15 +61,16 @@ import {
   type LadderRelayer,
   RUNG_SUBSIDY_BOUND,
   closeGate,
-  expectSettledOnTheSubsidy,
-  settleAfterRefill,
-  settleAtRung,
+  executeAfterRefill,
+  executeAtRung,
+  expectExecutedOnTheSubsidy,
 } from '../test_utils/gas_ladder.js';
 import { PINNED_BASE_FEE_TX_FEES } from '../test_utils/l1/gas.js';
 import { expectContractCode, getL1PrivateKey, getL1RpcUrl, waitForL1 } from '../test_utils/l1/l1.js';
-import { gasCostOf } from '../test_utils/l1/settlement.js';
+import { gasCostOf } from '../test_utils/l1/relayer_transaction.js';
 import { RelayerHarness, relayerDeploymentAt } from '../test_utils/relayer_harness.js';
 import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
+import { privateR1KeyToPublicKey } from '../utils.js';
 
 const TIMEOUT = 600_000;
 const TOKEN = 10n ** 18n;
@@ -97,20 +102,21 @@ const REGISTRATION_DEPOSIT = REGISTRATION_TERMS.min + REGISTRATION_TERMS.fee + T
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
 
 /** The kinds of sweep that the deposit subsidy pays for. */
-export type SweepFlow = 'deposit, first sweep' | 'deposit, resweep' | 'registration' | 'metadata update';
+export type SweepFlow = 'deposit, first sweep' | 'deposit, resweep' | 'registration' | 'user op';
 /** What one rung of each flow funds its SIPAs with. A resweep funds its seed's first sweep too. */
 const FUNDING: Record<SweepFlow, bigint> = {
   'deposit, first sweep': DEPOSIT_AMOUNT,
   'deposit, resweep': 2n * DEPOSIT_AMOUNT,
   registration: REGISTRATION_DEPOSIT,
-  'metadata update': DEPOSIT_AMOUNT,
+  'user op': DEPOSIT_AMOUNT,
 };
 
 /**
  * A deposit gas ladder: with a sufficient deposit subsidy (a funded pot whose cap does not bind), a profitable relayer
- * settles each sweep of `flows` at every rung. The flows are the kinds of sweep that the subsidy pays for: a plain
- * deposit's first sweep and its resweep, a registration, and a metadata update. The sweep pays its fixed fee, and the
- * subsidy tops the fee up to the gas it prices plus its margin. The relayer runs at the production floor.
+ * executes each sweep of `flows` at every rung. The flows are the kinds of sweep that the subsidy pays for: a plain
+ * deposit's first sweep and its resweep, a registration, and a user operation. The sweep pays its
+ * fixed fee, and the subsidy tops the fee up to the gas it prices plus its margin. The relayer runs at the production
+ * floor.
  *
  * With `withSubsidyCases`, the suite also runs the subsidy case before the rungs and the empty-pot case after them. Both
  * are a deposit's first sweep at the 5 gwei rung, whatever `flows` holds.
@@ -135,6 +141,9 @@ export function describeDepositSubsidy(
     let l1PublicClient: PublicClient;
     let l1: DeployedDepositL1;
     let identity: DeployedIdentityL1;
+    let identityContracts: IdentityContracts;
+    /** The record of every user operation owner before its rotation. */
+    let rotationRecord: UserRecordArg;
     let broadcaster: BroadcasterContract;
     let recipient: AztecAddress;
     let recoveryCommitment: Fr;
@@ -144,8 +153,8 @@ export function describeDepositSubsidy(
     let ladderRelayer: LadderRelayer;
     /** Deposit SIPAs that a first sweep already settled, one for each resweep rung. */
     const sweptSipas: { sipa: Address; intentData: Hex }[] = [];
-    /** Accounts that own a name and no metadata record, one for each metadata update rung. */
-    const namedOwners: Awaited<ReturnType<typeof deployNamedAccount>>[] = [];
+    /** Accounts that own a name and a record, one for each user operation rung. */
+    const rotationOwners: Awaited<ReturnType<typeof deployNamedAccount>>[] = [];
     let registrations = 0;
 
     const rungs = flows.flatMap(flow => GAS_LADDER.map(rung => ({ flow, rung })));
@@ -169,6 +178,7 @@ export function describeDepositSubsidy(
         recoveryCommitment: recoveryCommitment.toString() as Hex,
         rollupVersion,
         resweepable: true,
+        forwardingTable: l1.forwardingTable,
       };
       return { sipa, intentData, deployArgs };
     };
@@ -207,7 +217,7 @@ export function describeDepositSubsidy(
       return { sipa, intentData };
     };
 
-    /** Funds a new SIPA of `flow` the way a payer does, and builds the sweep that the relayer settles. */
+    /** Funds a new SIPA of `flow` the way a payer does, and builds the sweep that the relayer executes. */
     const prepareSweep = async (flow: SweepFlow): Promise<{ sipa: Address; operation: BroadcastL1Operation }> => {
       const subsidyAndPayout = {
         depositSubsidy: l1.depositSubsidy,
@@ -241,15 +251,11 @@ export function describeDepositSubsidy(
         case 'registration': {
           const registration = await prepareRegistrationSipa(l1PublicClient, {
             chainId: l1Client.chain.id,
-            contracts: {
-              nameRegistry: l1.nameRegistry,
-              accountMetadataRegistry: l1.accountMetadataRegistry,
-              sipaFactory: l1.sipaFactory,
-              accountFactory: identity.accountFactory,
-            },
+            contracts: identityContracts,
             domainOwner,
             nonce: domainNonces.take(),
             implementation: l1.registrationSIPAImplementation,
+            forwardingTable: l1.forwardingTable,
             resolverOperator: l1.resolverOperator,
             depositSubsidy: l1.depositSubsidy,
             operationExecutor: l1.operationExecutor,
@@ -264,39 +270,37 @@ export function describeDepositSubsidy(
           await waitForL1(l1Client, await token.write.transfer([registration.sipa, REGISTRATION_DEPOSIT]));
           return { sipa: registration.sipa, operation: registration.operation };
         }
-        case 'metadata update': {
-          const { bootstrap, owner } = namedOwners.shift()!;
-          const record: UserRecordArg = {
-            l2Address: recipient.toString() as Hex,
-            rollupVersion,
-            publicKey: SECP256K1_G,
-            resolverOperator: l1.resolverOperator,
-          };
-          const update = await signMetadataUpdate(l1PublicClient, {
-            chainId: BigInt(l1Client.chain.id),
-            nameRegistry: l1.nameRegistry,
+        case 'user op': {
+          const { bootstrap, owner } = rotationOwners.shift()!;
+          const rotation = await buildRotationIntent(l1PublicClient, {
             sipaFactory: l1.sipaFactory,
-            implementation: l1.updateMetadataSIPAImplementation,
+            implementation: l1.userOpSIPAImplementation,
+            forwardingTable: l1.forwardingTable,
             metadataRegistry: l1.accountMetadataRegistry,
+            namePortal: identity.namePortal,
             rollupVersion,
             owner,
-            bootstrap,
+            record: rotationRecord,
             recipient,
-            metadata: encodeUserRecordMetadata(record),
-            // The owner has no record yet.
-            expectedStateHash: zeroHash,
-            // A real update tells L2 about the name, which adds an Inbox message to the sweep.
-            namePortal: identity.namePortal,
-            namePortalRecipient: recipient.toString() as Hex,
+            add: [
+              {
+                passkey: privateR1KeyToPublicKey(StubPasskeySigner.random().privateScalar),
+                credentialId: CREDENTIAL_ID,
+                encryptedWalletKey: ENCRYPTED_WALLET_KEY,
+              },
+            ],
+            remove: [],
           });
-          await waitForL1(l1Client, await token.write.transfer([update.sipa, DEPOSIT_AMOUNT]));
-          const operation = buildMetadataUpdateSweep(update, {
+          await waitForL1(l1Client, await token.write.transfer([rotation.sipa, DEPOSIT_AMOUNT]));
+          const signature = await signK1UserOpHash(bootstrap, rotation.userOpHash);
+          const operation = buildRotationSweep(rotation, signature, {
             sipaFactory: l1.sipaFactory,
             token: l1.token,
             operationExecutor: l1.operationExecutor,
             depositSubsidy: l1.depositSubsidy,
+            condition: L1OperationCondition.immediate(),
           });
-          return { sipa: update.sipa, operation };
+          return { sipa: rotation.sipa, operation };
         }
       }
     };
@@ -306,10 +310,13 @@ export function describeDepositSubsidy(
       'deposit, first sweep': DEPOSIT_SWEEP_FEE,
       'deposit, resweep': DEPOSIT_SWEEP_FEE,
       registration: REGISTRATION_SWEEP_FEE,
-      'metadata update': METADATA_UPDATE_SWEEP_FEE,
+      'user op': USER_OP_SWEEP_FEE,
     };
 
-    /** A sweep of `flow`, broadcast on L2 and stored by the relayer. Its settlement is the relayer's sweep of its SIPA. */
+    /**
+     * A sweep of `flow`, broadcast on L2 and stored by the relayer. Its relayer transaction is the relayer's sweep of
+     * its SIPA.
+     */
     const sweepFlow = (flow: SweepFlow): LadderFlow => ({
       name: flow,
       token: l1.token,
@@ -324,7 +331,7 @@ export function describeDepositSubsidy(
         await relayer.waitForOperation(operationId);
         return {
           operationId,
-          settlementHash: async () => {
+          relayerTransactionHash: async () => {
             const receipts = (await findSweepReceipts(l1Client, l1.token, sipa)).filter(
               ({ from }) => from.toLowerCase() === relayerAddress.toString().toLowerCase(),
             );
@@ -334,13 +341,13 @@ export function describeDepositSubsidy(
         };
       },
       // The subsidy is the priced gas plus the profit, less the fee, and it pays nothing when that is not positive. The
-      // profit is at most the fee. The subsidy prices no more gas than the settlement used, at no more than the gas price
-      // it paid, so the bound holds against the receipt's cost.
-      expectSubsidyBound: (settlement, ethUsdAnswer) => {
+      // profit is at most the fee. The subsidy prices no more gas than the relayer transaction used, at no more than
+      // the gas price it paid, so the bound holds against the receipt's cost.
+      expectSubsidyBound: (relayerTx, ethUsdAnswer) => {
         const share = SHARES[flow];
         const profit = SUBSIDY.targetRelayerProfit < share ? SUBSIDY.targetRelayerProfit : share;
-        const cost = gasCostOf(settlement, ethUsdAnswer) + profit;
-        expect(settlement.subsidyPaid).toBeLessThanOrEqual(cost > share ? cost - share : 0n);
+        const cost = gasCostOf(relayerTx, ethUsdAnswer) + profit;
+        expect(relayerTx.subsidyPaid).toBeLessThanOrEqual(cost > share ? cost - share : 0n);
       },
     });
 
@@ -379,29 +386,38 @@ export function describeDepositSubsidy(
         aztecRegistry: deployL1ContractsValues.l1ContractAddresses.registryAddress.toString() as Address,
         terms: REGISTRATION_TERMS,
       });
+      identityContracts = {
+        nameRegistry: l1.nameRegistry,
+        accountMetadataRegistry: l1.accountMetadataRegistry,
+        sipaFactory: l1.sipaFactory,
+        accountFactory: identity.accountFactory,
+      };
+      rotationRecord = {
+        l2Address: accounts[0].toString() as Hex,
+        rollupVersion,
+        publicKey: SECP256K1_G,
+        resolverOperator: l1.resolverOperator,
+      };
 
-      // Before the relayer starts and the gate closes: a resweep needs a SIPA that a first sweep settled, and a metadata
-      // update needs an owner with a name. The metadata owners have no auth key, so they sign with their bootstrap key.
+      // Before the relayer starts and the gate closes: a resweep needs a SIPA that a first sweep settled, and a user
+      // operation needs an owner with a name and a record. These owners have no auth key, so they sign with their
+      // bootstrap key.
       // The rollup's L1 runs Prague, which has no P-256 precompile, so a passkey would verify in Solidity and overstate a
-      // mainnet update's gas.
+      // mainnet rotation's gas.
       for (let i = 0; i < GAS_LADDER.length; i++) {
         if (flows.includes('deposit, resweep')) {
           sweptSipas.push(await seedSweptSipa());
         }
-        if (flows.includes('metadata update')) {
-          namedOwners.push(
-            await deployNamedAccount(l1Client, l1PublicClient, {
-              contracts: {
-                nameRegistry: l1.nameRegistry,
-                accountMetadataRegistry: l1.accountMetadataRegistry,
-                sipaFactory: l1.sipaFactory,
-                accountFactory: identity.accountFactory,
-              },
-              domainOwner,
-              nonce: domainNonces.take(),
-              name: `ladder-owner-${i}.oxide.eth`,
-            }),
-          );
+        if (flows.includes('user op')) {
+          const named = await deployNamedAccount(l1Client, l1PublicClient, {
+            contracts: identityContracts,
+            domainOwner,
+            nonce: domainNonces.take(),
+            name: `ladder-rotation-${i}.oxide.eth`,
+          });
+          // The domain owner is the registration controller, so it can write the record.
+          await setUserRecord(l1Client, l1PublicClient, l1.accountMetadataRegistry, named.owner, rotationRecord);
+          rotationOwners.push(named);
         }
       }
       await updateRegistrationController(l1Client, l1PublicClient, l1.nameRegistry, identity.registrationController);
@@ -425,12 +441,7 @@ export function describeDepositSubsidy(
           operationExecutor: l1.operationExecutor,
         }),
         // Sweeps need no TEE signature.
-        teeSigner: LocalTeeSigner.random({
-          l1Portal: EthAddress.fromString(l1.portal),
-          l1ChainId: BigInt(l1Client.chain.id),
-          l2Portal: AztecAddress.ZERO,
-          rollupVersion,
-        }),
+        teeSigner: {} as RegisteredTeeSigner,
         config: {
           readL1RpcUrl,
           flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
@@ -456,28 +467,28 @@ export function describeDepositSubsidy(
       await rollupSetup?.teardown();
     });
 
-    // The gate defers every operation between rungs. A failed rung's sweep stays pending, and a later rung can settle it
-    // too, so each rung finds its settlement by its own SIPA.
+    // The gate defers every operation between rungs. A failed rung's sweep stays pending, and a later rung can execute
+    // it too, so each rung finds its relayer transaction by its own SIPA.
     afterEach(() => closeGate(rollupSetup));
 
     if (withSubsidyCases) {
-      // A fee below the relayer's floor that the subsidy lifts over it. It settles only if the relayer counts the subsidy
-      // in the payout it quotes.
+      // A fee below the relayer's floor that the subsidy lifts over it. The relayer executes it only if it counts the
+      // subsidy in the payout it quotes.
       it(
         `deposit, first sweep at ${SUBSIDY_CASE_RUNG.name}: the relayer counts the subsidy toward its floor`,
         async () => {
           const flow = sweepFlow('deposit, first sweep');
-          const settlement = await settleAtRung(rollupSetup, ladderRelayer, flow, SUBSIDY_CASE_RUNG);
-          expectSettledOnTheSubsidy(settlement, DEPOSIT_SWEEP_FEE);
+          const relayerTx = await executeAtRung(rollupSetup, ladderRelayer, flow, SUBSIDY_CASE_RUNG);
+          expectExecutedOnTheSubsidy(relayerTx, DEPOSIT_SWEEP_FEE);
         },
         TIMEOUT,
       );
     }
 
     it.each(rungs)(
-      '$flow at $rung.name: a profitable relayer settles the sweep',
+      '$flow at $rung.name: a profitable relayer executes the sweep',
       async ({ flow, rung }) => {
-        await settleAtRung(rollupSetup, ladderRelayer, sweepFlow(flow), rung);
+        await executeAtRung(rollupSetup, ladderRelayer, sweepFlow(flow), rung);
       },
       TIMEOUT,
     );
@@ -485,11 +496,11 @@ export function describeDepositSubsidy(
     if (withSubsidyCases) {
       // It empties the pot, so it runs after the rungs.
       it(
-        `deposit, first sweep at ${SUBSIDY_CASE_RUNG.name}: the relayer defers on an empty pot and settles once the pot ` +
-          'is funded',
+        `deposit, first sweep at ${SUBSIDY_CASE_RUNG.name}: the relayer defers on an empty pot and executes once the ` +
+          'pot is funded',
         async () => {
           const pot = await token.read.balanceOf([l1.depositSubsidy]);
-          const settlement = await settleAfterRefill(
+          const relayerTx = await executeAfterRefill(
             rollupSetup,
             ladderRelayer,
             sweepFlow('deposit, first sweep'),
@@ -513,7 +524,7 @@ export function describeDepositSubsidy(
               },
             },
           );
-          expectSettledOnTheSubsidy(settlement, DEPOSIT_SWEEP_FEE);
+          expectExecutedOnTheSubsidy(relayerTx, DEPOSIT_SWEEP_FEE);
         },
         TIMEOUT,
       );

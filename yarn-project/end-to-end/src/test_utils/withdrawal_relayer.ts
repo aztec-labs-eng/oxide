@@ -1,12 +1,11 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import type { TxReceipt } from '@aztec/stdlib/tx';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { TxReceipt } from '@aztec-labs/stdlib/tx';
 
-import { WithdrawalSubsidyAbi, deployOperationExecutor, encodeWithdrawalBroadcast } from '@oxide/l1-contracts';
+import { PlainWithdrawalSubsidyAbi } from '@oxide/l1-contracts';
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
-import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation, type SqliteStateStore } from '@oxide/oxide-relayer';
 
@@ -16,18 +15,25 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { getL1PrivateKey, getL1RpcUrl } from './l1/l1.js';
 import { FEED_DECIMALS } from './l1/price_feed_stub.js';
-import type { Settlement } from './l1/settlement.js';
+import type { RelayerTransaction } from './l1/relayer_transaction.js';
 import type { Portal } from './portal/portal.js';
 import { type RelayerDecision, RelayerHarness, relayerDeploymentFor } from './relayer_harness.js';
 import type { RollupSetup } from './rollup/rollup_setup.js';
 
 export const WITHDRAWAL_RELAYER_POLL_INTERVAL_MS = 5_000;
 
-/** `IExecutor.Flow.Withdrawal`. */
-const WITHDRAWAL_FLOW = 0;
+/** `IExecutor.Flow`: the money leaving a portal that the withdrawal subsidy prices. */
+export const EXIT_FLOW = {
+  withdrawal: 0,
+  frozenNotesRefund: 1,
+  frozenDepositsRefund: 2,
+  unprocessedDepositRefund: 3,
+} as const;
+
+export type ExitFlow = (typeof EXIT_FLOW)[keyof typeof EXIT_FLOW];
 
 /**
- * A running production relayer that settles the withdrawals of one portal. Every read goes to the state of that
+ * A running production relayer that finalizes the withdrawals of one portal. Every read goes to the state of that
  * portal, also when the relayer is pinned to another deployment.
  */
 export interface WithdrawalRelayer {
@@ -44,7 +50,7 @@ export interface WithdrawalRelayer {
 }
 
 /**
- * Starts a relayer that settles withdrawals from `portal` at the production profit floor. With `pinned`, the relayer
+ * Starts a relayer that finalizes withdrawals from `portal` at the production profit floor. With `pinned`, the relayer
  * is pinned to that other deployment and finds `portal` as a historical manifest entry.
  */
 export async function startWithdrawalRelayer(
@@ -54,13 +60,13 @@ export async function startWithdrawalRelayer(
   pinned?: { portal: Portal; broadcaster: BroadcasterContract },
 ): Promise<WithdrawalRelayer> {
   const relayerPrivateKey = getL1PrivateKey(9);
-  const executor = await deployOperationExecutor(rollupSetup.context.deployL1ContractsValues.l1Client);
-  // The relayer rebuilds the payloads itself, so it settles only withdrawals through the executor it knows.
+  // The relayer rebuilds the payloads itself, so it finalizes only withdrawals through the executor it knows: the
+  // executor of each deployment.
   const deploymentOf = (deploymentPortal: Portal, deploymentBroadcaster: BroadcasterContract, label: string) =>
     relayerDeploymentFor(deploymentPortal, rollupSetup, {
       label,
       broadcaster: deploymentBroadcaster.address.toString(),
-      operationExecutor: executor.toString(),
+      operationExecutor: deploymentPortal.operationExecutorAddress.toString(),
     });
   const harness = await RelayerHarness.start({
     rollupSetup,
@@ -86,7 +92,7 @@ export async function startWithdrawalRelayer(
   return {
     store,
     relayer: EthAddress.fromString(privateKeyToAccount(relayerPrivateKey).address),
-    executor,
+    executor: portal.operationExecutorAddress,
     waitForOperation: (operationId, predicate) => harness.waitForOperation(operationId, predicate, store),
     waitForDecision: (operationId, options) => harness.waitForDecision(operationId, { ...options, store }),
     stop: () => harness.stop(),
@@ -108,68 +114,79 @@ export async function expectDeferred(relayer: WithdrawalRelayer, operationId: He
 }
 
 /**
- * Expects the withdrawal subsidy of `portal` to have paid no more in `settlement` than the gas it prices: its modeled
- * gas, at the settlement's gas price capped at the base fee plus its priority allowance, less its start price. The
- * modeled gas must be no more than the gas the settlement used, so the subsidy pays for no more gas than the relayer
- * spent. The forge tests of `WithdrawalSubsidy` pin the formula. `ethUsdAnswer` is the feed answer of the settlement.
+ * Expects the withdrawal subsidy of `portal` to have paid for no more gas than `relayerTx` used. The subsidy prices its
+ * gas at the gas price of `relayerTx` capped at the base fee plus its priority allowance, less the start price of
+ * `flow`. The forge tests of `PlainWithdrawalSubsidy` pin the formula. `ethUsdAnswer` is the feed answer of
+ * `relayerTx`.
  */
 export async function expectWithdrawalSubsidyWithinGas(
   l1Client: ExtendedViemWalletClient,
   portal: Portal,
-  settlement: Settlement,
+  relayerTx: RelayerTransaction,
   ethUsdAnswer: bigint,
+  flow: ExitFlow = EXIT_FLOW.withdrawal,
 ): Promise<void> {
   const subsidy = getContract({
     address: portal.withdrawalSubsidyAddress.toString() as Address,
-    abi: WithdrawalSubsidyAbi,
+    abi: PlainWithdrawalSubsidyAbi,
     client: l1Client,
   });
-  const modeledGas = await subsidy.read.WITHDRAWAL_TX_GAS();
-  const [startPrice] = await subsidy.read.$flowPricing([WITHDRAWAL_FLOW]);
+  const [startPrice] = await subsidy.read.$flowPricing([flow]);
 
-  const { effectiveGasPrice } = settlement.receipt;
+  const { effectiveGasPrice, gasUsed } = relayerTx.receipt;
   const cappedGasPrice =
-    effectiveGasPrice < settlement.baseFeePerGas + MAX_PRIORITY_FEE_WEI
+    effectiveGasPrice < relayerTx.baseFeePerGas + MAX_PRIORITY_FEE_WEI
       ? effectiveGasPrice
-      : settlement.baseFeePerGas + MAX_PRIORITY_FEE_WEI;
+      : relayerTx.baseFeePerGas + MAX_PRIORITY_FEE_WEI;
   const pricedGasPrice = cappedGasPrice > startPrice ? cappedGasPrice - startPrice : 0n;
-  expect(settlement.subsidyPaid).toBeLessThanOrEqual(
-    (modeledGas * pricedGasPrice * ethUsdAnswer) / 10n ** BigInt(FEED_DECIMALS),
+  expect(relayerTx.subsidyPaid).toBeLessThanOrEqual(
+    (gasUsed * pricedGasPrice * ethUsdAnswer) / 10n ** BigInt(FEED_DECIMALS),
   );
-  expect(modeledGas).toBeLessThanOrEqual(settlement.receipt.gasUsed);
-}
-
-/** The first account deposits `amount` into `portal` and stores the note on L2. */
-export async function depositToAlice(rollupSetup: RollupSetup, portal: Portal, amount: bigint): Promise<void> {
-  const [alice] = rollupSetup.context.accounts;
-  const sharedSecretSalt = Fr.random();
-  const { event } = await portal.deposit(alice, amount, sharedSecretSalt);
-  const { leafIndex: messageLeafIndex, messageKey } = event!;
-  await rollupSetup.makeInboxMessageConsumable(messageKey);
-  await portal.storeDeposit(alice, amount, sharedSecretSalt, messageLeafIndex);
 }
 
 /**
- * The first account burns `amount` to `l1Recipient` and broadcasts the withdrawal as one L2 tx. The broadcast carries
- * no withdrawal fields: it pins the Portal and the `withdraw` selector, and the relayer rebuilds the call in full
- * once the burn's message is consumable.
+ * The first account deposits `amount` into `portal` and stores the note on L2.
+ */
+export async function depositToAlice(rollupSetup: RollupSetup, portal: Portal, amount: bigint): Promise<void> {
+  await depositAndStoreFor(rollupSetup, portal, rollupSetup.context.accounts[0], amount);
+}
+
+/** {@link depositToAlice} for the funded account `owner`. */
+export async function depositAndStoreFor(
+  rollupSetup: RollupSetup,
+  portal: Portal,
+  owner: AztecAddress,
+  amount: bigint,
+): Promise<void> {
+  const sharedSecretSalt = Fr.random();
+  const { event } = await portal.deposit(owner, amount, sharedSecretSalt);
+  const { leafIndex: messageLeafIndex, messageKey } = event!;
+  await rollupSetup.makeInboxMessageConsumable(messageKey);
+  await portal.storeDeposit(owner, amount, sharedSecretSalt, messageLeafIndex);
+}
+
+/**
+ * The first account, or `withdrawal.from`, initiates a withdrawal of `amount` to `l1Recipient` and broadcasts the
+ * finalization request as one L2 tx. The wallet builds the request after the TEE signs, and the relayer turns it into
+ * `OxidePortal.withdraw` calldata once the initiation's message is consumable.
  */
 export async function withdrawWithBroadcast(
   rollupSetup: RollupSetup,
   portal: Portal,
   broadcaster: BroadcasterContract,
-  withdrawal: { l1Recipient: EthAddress; amount: bigint; processorTip: bigint; proverTip: bigint },
+  withdrawal: { from?: AztecAddress; l1Recipient: EthAddress; amount: bigint; processorTip: bigint; proverTip: bigint },
 ): Promise<{ operationId: Hex; broadcastCalldata: Buffer; receipt: TxReceipt }> {
-  const [alice] = rollupSetup.context.accounts;
-  const broadcastCalldata = Buffer.from(encodeWithdrawalBroadcast().slice(2), 'hex');
-  const operation = {
-    target: portal.portal.address,
-    payoutToken: EthAddress.fromString(portal.token.address),
-    calldata: broadcastCalldata,
-    condition: L1OperationCondition.messageInOutbox(),
-  };
-  const { receipt } = await portal
-    .withdrawOps(alice, withdrawal.l1Recipient, withdrawal.amount, withdrawal.processorTip, withdrawal.proverTip)
-    .submit(alice, [broadcastL1Operation(broadcaster, operation)]);
-  return { operationId: computeL1OperationId(operation, receipt.txHash), broadcastCalldata, receipt };
+  const alice = withdrawal.from ?? rollupSetup.context.accounts[0];
+  const { receipt, withdrawals } = await portal
+    .withdrawOps(
+      alice,
+      withdrawal.l1Recipient,
+      withdrawal.amount,
+      withdrawal.processorTip,
+      withdrawal.proverTip,
+      broadcaster,
+    )
+    .submit(alice);
+  const { operation, operationId } = withdrawals[0].finalizationRequest!;
+  return { operationId, broadcastCalldata: operation.calldata, receipt };
 }

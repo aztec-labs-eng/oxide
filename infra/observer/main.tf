@@ -1,7 +1,7 @@
 provider "aws" {
   allowed_account_ids = [var.account_id]
   default_tags {
-    tags = { "oxide:deployment-env" = var.deployment_env }
+    tags = { "oxide:deployment-env" = var.deployment_env, Environment = var.deployment_env }
   }
 }
 
@@ -24,7 +24,7 @@ variable "image" {
   }
 }
 variable "withdrawal_lookback_blocks" {
-  description = "L2 blocks below the proven tip the observer scans for burns."
+  description = "L2 blocks below the proven tip the observer scans for withdrawals."
   type        = number
   default     = 20000
   validation {
@@ -33,7 +33,7 @@ variable "withdrawal_lookback_blocks" {
   }
 }
 variable "withdrawal_stuck_after_seconds" {
-  description = "Age of a proven, unclaimed burn, in seconds, from which the observer counts it as unclaimed."
+  description = "Age of a proven, unclaimed withdrawal, in seconds, from which the observer counts it as unclaimed."
   type        = number
   default     = 7200
   validation {
@@ -57,6 +57,24 @@ variable "sipa_row_ttl_seconds" {
   validation {
     condition     = var.sipa_row_ttl_seconds >= 1 && floor(var.sipa_row_ttl_seconds) == var.sipa_row_ttl_seconds
     error_message = "sipa_row_ttl_seconds must be a positive integer."
+  }
+}
+variable "claim_fpc_max_fee_per_l2_gas" {
+  description = "ClaimFPC max fee per L2 and DA gas. Empty disables the fee headroom metric."
+  type        = string
+  default     = "10000000000000"
+  validation {
+    condition     = can(regex("^([1-9][0-9]*)?$", var.claim_fpc_max_fee_per_l2_gas))
+    error_message = "claim_fpc_max_fee_per_l2_gas must be a positive integer or empty."
+  }
+}
+variable "claim_fpc_fee_padding" {
+  description = "Multiplier that the wallet applies to the min fee of a sponsored transaction."
+  type        = number
+  default     = 1.5
+  validation {
+    condition     = var.claim_fpc_fee_padding > 0
+    error_message = "claim_fpc_fee_padding must be positive."
   }
 }
 variable "adopt_existing" {
@@ -111,7 +129,10 @@ resource "aws_lambda_function" "observer" {
       OXIDE_L1_OBSERVER_SIPA_STATE_KEY                 = "l1-observer/sipa-sweeps.json"
       OXIDE_L1_OBSERVER_SIPA_STUCK_AFTER_SECONDS       = tostring(var.sipa_stuck_after_seconds)
       OXIDE_L1_OBSERVER_SIPA_ROW_TTL_SECONDS           = tostring(var.sipa_row_ttl_seconds)
+      OXIDE_L1_OBSERVER_CLAIM_FPC_MAX_FEE_PER_L2_GAS   = var.claim_fpc_max_fee_per_l2_gas
+      OXIDE_L1_OBSERVER_CLAIM_FPC_FEE_PADDING          = tostring(var.claim_fpc_fee_padding)
       OTEL_EXPORTER_OTLP_METRICS_ENDPOINT              = data.aws_ssm_parameter.otel_endpoint.insecure_value
+      LOG_JSON                                         = "1"
     }
   }
 }

@@ -1,9 +1,9 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { TimeoutError } from '@aztec/foundation/error';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { retryUntil } from '@aztec/foundation/retry';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { TimeoutError } from '@aztec-labs/foundation/error';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { retryUntil } from '@aztec-labs/foundation/retry';
 
-import type { TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import {
   type PendingL1Operation,
   type RunConfig,
@@ -29,7 +29,7 @@ import {
 import type { Portal } from './portal/portal.js';
 import type { RollupSetup } from './rollup/rollup_setup.js';
 
-/** What the relayer decided about an operation it evaluated: settled it, or deferred it below its profit floor. */
+/** What the relayer decided about an operation it evaluated: executed it, or deferred it below its profit floor. */
 export type RelayerDecision = 'executed' | 'unprofitable';
 
 export interface RelayerHarnessDeployment {
@@ -46,7 +46,6 @@ export interface RelayerHarnessDeployment {
   broadcaster: string;
   enclaveUrl: string;
   depositSubsidy: string;
-  withdrawalSubsidy: string;
   proverSubsidy: string;
   plainWithdrawalExecutor: string;
   operationExecutor: string;
@@ -59,13 +58,18 @@ export interface RelayerHarnessStartArgs {
   relayerPrivateKey: Hex;
   /** The deployment that the relayer is pinned to. `store` reads its state. */
   deployment: RelayerHarnessDeployment;
-  /** Earlier deployments on the same rollup. The relayer runs a worker for each and settles their withdrawals. */
+  /** Earlier deployments on the same rollup. The relayer runs a worker for each and finalizes their withdrawals. */
   historical?: RelayerHarnessDeployment[];
   config: Omit<
     RunConfig,
     'deploymentEnvManifestUrl' | 'portal' | 'excludePortals' | 'aztecNodeUrl' | 'state' | 'sdnUrl'
   >;
-  teeSigner?: TeeSigner;
+  teeSigner?: RegisteredTeeSigner;
+  /**
+   * The signer of each deployment's portal, before `teeSigner`, for a relayer that finalizes the withdrawals of
+   * several.
+   */
+  teeSignerFor?: (portal: EthAddress) => RegisteredTeeSigner | undefined;
   /**
    * Serve the suite's prover node on an admin server that requires an API key, and point the relayer's
    * `proverNodeUrl` and `proverNodeApiKey` at it.
@@ -147,6 +151,7 @@ export class RelayerHarness {
       const relayerPromise = runRelayer(relayerConfig, {
         shutdownSignal: shutdownRelayer.signal,
         teeSigner: args.teeSigner,
+        teeSignerFor: args.teeSignerFor,
       }).catch((err: unknown) => {
         errorState.error = err;
       });
@@ -221,8 +226,8 @@ export class RelayerHarness {
    * `executed`, or `unprofitable` once two consecutive evaluations defer the operation. The second evaluation starts
    * after the first one is written, so it reads only inputs from after `after`, even when the first one was already
    * running. An evaluation that fails, for example because an input changed while it ran, only makes this wait. So
-   * does a charged attempt: the relayer can quote an operation again after its settlement lands and before it records
-   * the operation as executed, and that quote reverts. A dropped or blocked operation throws.
+   * does a charged attempt: the relayer can quote an operation again after its relayer transaction lands and before it
+   * records the operation as executed, and that quote reverts. A dropped or blocked operation throws.
    */
   async waitForDecision(
     operationId: Hex,
@@ -317,7 +322,6 @@ const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVers
   broadcaster: AztecAddress.ZERO.toString(),
   enclaveUrl: '',
   depositSubsidy: EthAddress.ZERO.toString(),
-  withdrawalSubsidy: EthAddress.ZERO.toString(),
   proverSubsidy: EthAddress.ZERO.toString(),
   plainWithdrawalExecutor: EthAddress.ZERO.toString(),
   operationExecutor: EthAddress.ZERO.toString(),
@@ -360,56 +364,64 @@ export function relayerDeploymentFor(
     token: portal.token.address,
     nameRegistry: rollupSetup.nameRegistry.toString(),
     sipaFactory: rollupSetup.sipaFactory.toString(),
-    withdrawalSubsidy: portal.withdrawalSubsidyAddress.toString(),
     proverSubsidy: portal.proverSubsidyAddress.toString(),
-    plainWithdrawalExecutor: portal.plainWithdrawalExecutorAddress.toString(),
-    fpcFunder: portal.fpcFunderAddress.toString(),
+    plainWithdrawalExecutor: portal.plainWithdrawalExecutor.address.toString(),
     ...overrides,
   });
 }
 
-/** Write a v4 manifest for a local relayer run: the pinned entry, then one entry for each historical deployment. */
+/**
+ * Write a schema 5 manifest for a local relayer run: the pinned entry, then one entry for each historical deployment.
+ * Entries with one label are the bridges of one deployment.
+ */
 async function writeRelayerDeploymentEnvManifest(
   deploymentEnvManifestPath: string,
   entry: RelayerManifestInput,
   historical: RelayerManifestInput[] = [],
 ): Promise<void> {
-  await writeFile(
-    deploymentEnvManifestPath,
-    JSON.stringify(
-      {
-        schemaVersion: '4',
-        deployments: [
-          manifestDeployment(entry),
-          // The relayer runs a worker only for a historical deployment that settles withdrawals as L1 operations.
-          ...historical.map(deployment => ({ ...manifestDeployment(deployment), withdrawalProtocol: 'l1-operation' })),
-        ],
-      },
-      null,
-      2,
-    ),
-  );
+  const deployments: ReturnType<typeof manifestDeployment>[] = [];
+  for (const deployment of [
+    manifestDeployment(entry),
+    // The relayer runs a worker only for a historical deployment that finalizes withdrawals through L1 operations.
+    ...historical.map(item => ({ ...manifestDeployment(item), withdrawalProtocol: 'l1-operation' })),
+  ]) {
+    const sameLabel = deployments.find(item => item.label === deployment.label);
+    if (sameLabel) {
+      sameLabel.bridges.push(...deployment.bridges);
+      Object.assign(
+        sameLabel,
+        'withdrawalProtocol' in deployment ? { withdrawalProtocol: deployment.withdrawalProtocol } : {},
+      );
+    } else {
+      deployments.push(deployment);
+    }
+  }
+  await writeFile(deploymentEnvManifestPath, JSON.stringify({ schemaVersion: '5', deployments }, null, 2));
 }
 
+/** One deployment with one bridge. The bridge holds the fields of its Portal; the deployment holds the shared ones. */
 function manifestDeployment(entry: RelayerManifestInput) {
   const deployment: RelayerManifestEntry = { ...RELAYER_MANIFEST_FILLER, ...entry };
   return {
     label: deployment.label,
-    portal: deployment.portal,
-    l2Token: deployment.l2Token,
-    token: deployment.token,
     rollupVersion: String(deployment.rollupVersion),
     enclaveUrl: deployment.enclaveUrl,
     nameRegistry: deployment.nameRegistry,
     accountMetadataRegistry: deployment.accountMetadataRegistry,
     sipaFactory: deployment.sipaFactory,
     l2Broadcaster: deployment.broadcaster,
-    depositSubsidy: deployment.depositSubsidy,
-    withdrawalSubsidy: deployment.withdrawalSubsidy,
-    proverSubsidy: deployment.proverSubsidy,
-    plainWithdrawalExecutor: deployment.plainWithdrawalExecutor,
     operationExecutor: deployment.operationExecutor,
-    fpcFunder: deployment.fpcFunder,
+    bridges: [
+      {
+        portal: deployment.portal,
+        l2Token: deployment.l2Token,
+        token: deployment.token,
+        depositSubsidy: deployment.depositSubsidy,
+        proverSubsidy: deployment.proverSubsidy,
+        plainWithdrawalExecutor: deployment.plainWithdrawalExecutor,
+        fpcFunder: deployment.fpcFunder,
+      },
+    ],
   };
 }
 

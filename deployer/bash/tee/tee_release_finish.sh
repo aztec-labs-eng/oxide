@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publish one host release, then simulate PCR0 approval against that record.
+# Publish one host release.
 set -euo pipefail
 
 cd "$(dirname "$0")/../../.."
@@ -8,12 +8,6 @@ output_dir=dist/tee-release
 
 corepack yarn deploy publish_host_release "$output_dir" "$ENCLAVE_RELEASE_BUCKET" \
   > "$output_dir/host-ref.json"
-corepack yarn deploy tee_pcr0_approval simulate "$output_dir/host-ref.json" \
-  > "$output_dir/approval-simulation.json"
-
-jq -e --slurpfile bridge "$output_dir/bridge.json" \
-  '(.portalCodeHash | ascii_downcase) == ($bridge[0].portalDeployment.codeHash | ascii_downcase)' \
-  "$output_dir/approval-simulation.json" >/dev/null
 
 if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
   {
@@ -21,5 +15,7 @@ if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
     echo '```json'
     cat "$output_dir/host-ref.json"
     echo '```'
+    echo
+    echo "PCR0: \`$(jq -er .PCR0 dist/enclave-release/first/measurements.json)\`"
   } >> "$GITHUB_STEP_SUMMARY"
 fi

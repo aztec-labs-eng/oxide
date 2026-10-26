@@ -45,8 +45,8 @@ export function publishFleet(args: string[]): void {
     'Terraform outputs disagree on fleet ID',
   );
   requireValue(
-    // Terraform leaves a null output out, so an imported release's fleet has no bridge_ref at all.
-    JSON.stringify(services.bridge_ref ?? null) === JSON.stringify(records.host.requires.bridge?.ref ?? null) &&
+    JSON.stringify(services.bridge_factory_ref) === JSON.stringify(selection.bridgeFactory) &&
+      String(services.tee_registry ?? '').toLowerCase() === records.registrar.address &&
       JSON.stringify(services.host_ref) === JSON.stringify(selection.host) &&
       JSON.stringify(releases.host_ref) === JSON.stringify(selection.host) &&
       services.registrar_image === records.services.registrar.image &&
@@ -63,7 +63,6 @@ export function publishFleet(args: string[]): void {
     {
       stage: 'ready',
       requires: records.requires,
-      ...(records.portal ? { portal: records.portal } : {}),
       host: selection.host,
       services: selection.services,
       amiId,

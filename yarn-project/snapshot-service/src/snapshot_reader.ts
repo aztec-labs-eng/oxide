@@ -1,30 +1,32 @@
-import type { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT, NOTE_HASH_TREE_HEIGHT } from '@aztec/constants';
-import { BlockNumber, CheckpointNumber, type EpochNumber } from '@aztec/foundation/branded-types';
-import type { Fr } from '@aztec/foundation/curves/bn254';
-import { type Logger, createLogger } from '@aztec/foundation/log';
-import type { MembershipWitness, SiblingPath } from '@aztec/foundation/trees';
-import type {
-  BlockData,
+import type { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT, NOTE_HASH_TREE_HEIGHT } from '@aztec-labs/constants';
+import { BlockNumber, CheckpointNumber, type EpochNumber } from '@aztec-labs/foundation/branded-types';
+import type { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { type Logger, createLogger } from '@aztec-labs/foundation/log';
+import type { MembershipWitness, SiblingPath } from '@aztec-labs/foundation/trees';
+import {
+  type ArchiveBlockParameter,
+  type BlockData,
   BlockHash,
-  BlockParameter,
-  CheckpointsQuery,
-  DataInBlock,
-  L2Block,
-  L2BlockTag,
-  L2Tips,
-} from '@aztec/stdlib/block';
-import type { CheckpointData } from '@aztec/stdlib/checkpoint';
-import type { NodeInfo } from '@aztec/stdlib/contract';
-import { getEpochAtSlot } from '@aztec/stdlib/epoch-helpers';
+  type BlockParameter,
+  type CheckpointsQuery,
+  type DataInBlock,
+  type L2Block,
+  type L2BlockTag,
+  type L2Tips,
+  inspectBlockParameter,
+} from '@aztec-labs/stdlib/block';
+import type { CheckpointData } from '@aztec-labs/stdlib/checkpoint';
+import type { NodeInfo } from '@aztec-labs/stdlib/contract';
+import { getEpochAtSlot } from '@aztec-labs/stdlib/epoch-helpers';
 import {
   type BlockIncludeOptions,
   type BlockResponse,
   type BlocksIncludeOptions,
   l1PublishInfoFromL1PublishedData,
-} from '@aztec/stdlib/interfaces/client';
-import type { LogResult, PrivateLogsQuery } from '@aztec/stdlib/logs';
-import type { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
-import type { MerkleTreeId, NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
+} from '@aztec-labs/stdlib/interfaces/client';
+import type { LogResult, PrivateLogsQuery } from '@aztec-labs/stdlib/logs';
+import type { L2ToL1MembershipWitness } from '@aztec-labs/stdlib/messaging';
+import type { MerkleTreeId, NullifierMembershipWitness, PublicDataWitness } from '@aztec-labs/stdlib/trees';
 import {
   DroppedTxReceipt,
   type GetTxReceiptOptions,
@@ -34,10 +36,10 @@ import {
   type TxHash,
   type TxReceipt,
   TxStatus,
-} from '@aztec/stdlib/tx';
-import { type NativeWorldStateService, WORLD_STATE_DB_VERSION } from '@aztec/world-state';
+} from '@aztec-labs/stdlib/tx';
+import { type NativeWorldStateService, WORLD_STATE_DB_VERSION } from '@aztec-labs/world-state';
 
-import { normalizeBlockParameter } from './block_parameter.js';
+import { normalizeBlockParameter, readBlockAt } from './block_parameter.js';
 import { SnapshotDataSource } from './snapshot_data_source.js';
 import { type SnapshotDatabase, openSnapshotDatabase } from './snapshot_database.js';
 import type { SnapshotMeta } from './snapshot_meta.js';
@@ -154,10 +156,10 @@ export class SnapshotReader implements SnapshotService {
   ): Promise<BlockResponse<Opts> | undefined> {
     const query = normalizeBlockParameter(param);
     if (options?.includeTransactions) {
-      const block = await this.dataSource.getBlock(query);
+      const block = await readBlockAt(query, q => this.dataSource.getBlock(q));
       return block && ((await this.blockResponse(block, options)) as BlockResponse<Opts>);
     }
-    const data = await this.dataSource.getBlockData(query);
+    const data = await readBlockAt(query, q => this.dataSource.getBlockData(q));
     return data && ((await this.blockResponse(data, options)) as BlockResponse<Opts>);
   }
 
@@ -179,7 +181,7 @@ export class SnapshotReader implements SnapshotService {
   }
 
   getBlockData(param: BlockParameter): Promise<BlockData | undefined> {
-    return this.dataSource.getBlockData(normalizeBlockParameter(param));
+    return readBlockAt(normalizeBlockParameter(param), q => this.dataSource.getBlockData(q));
   }
 
   getCheckpointsData(query: CheckpointsQuery): Promise<CheckpointData[]> {
@@ -218,8 +220,17 @@ export class SnapshotReader implements SnapshotService {
     ) as TxReceipt<Opts>;
   }
 
-  getPrivateLogsByTags(query: PrivateLogsQuery): Promise<LogResult[][]> {
-    return this.dataSource.getPrivateLogsByTags(query);
+  /** Reduces the query's anchor to the bare block hash the logs source checks against, as a node does. */
+  async getPrivateLogsByTags(query: PrivateLogsQuery): Promise<LogResult[][]> {
+    const { referenceBlock, ...rest } = query;
+    if (referenceBlock === undefined || BlockHash.isBlockHash(referenceBlock)) {
+      return await this.dataSource.getPrivateLogsByTags({ ...rest, referenceBlock });
+    }
+    const anchor = await this.dataSource.getBlockData({ hash: referenceBlock.hash });
+    if (anchor === undefined || anchor.header.getBlockNumber() !== referenceBlock.number) {
+      throw new Error(`Reference block ${inspectBlockParameter(referenceBlock)} is not in the snapshot`);
+    }
+    return await this.dataSource.getPrivateLogsByTags({ ...rest, referenceBlock: anchor.blockHash });
   }
 
   // ---------------------------------------------------------------- world state
@@ -229,6 +240,13 @@ export class SnapshotReader implements SnapshotService {
     blockHash: BlockHash,
   ): Promise<MembershipWitness<typeof ARCHIVE_HEIGHT> | undefined> {
     return this.queries.getBlockHashMembershipWitness(referenceBlock, blockHash);
+  }
+
+  getBlockHashMembershipWitnessAtArchive(
+    reference: ArchiveBlockParameter,
+    blockHash: BlockHash,
+  ): Promise<MembershipWitness<typeof ARCHIVE_HEIGHT> | undefined> {
+    return this.queries.getBlockHashMembershipWitnessAtArchive(reference, blockHash);
   }
 
   getNoteHashMembershipWitness(
@@ -256,8 +274,8 @@ export class SnapshotReader implements SnapshotService {
     return this.queries.getL1ToL2MessageMembershipWitness(referenceBlock, l1ToL2Message);
   }
 
-  getL1ToL2MessageCheckpoint(l1ToL2Message: Fr): Promise<CheckpointNumber | undefined> {
-    return this.queries.getL1ToL2MessageCheckpoint(l1ToL2Message);
+  getL1ToL2MessageIndex(l1ToL2Message: Fr): Promise<bigint | undefined> {
+    return this.queries.getL1ToL2MessageIndex(l1ToL2Message);
   }
 
   findLeavesIndexes(

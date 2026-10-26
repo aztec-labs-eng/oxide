@@ -1,13 +1,13 @@
-import { AztecAddress } from '@aztec/aztec.js/addresses';
-import { BatchCall } from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
-import { type AztecNode, waitForNode } from '@aztec/aztec.js/node';
-import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
-import { ContractInitializationStatus } from '@aztec/aztec.js/wallet';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
-import type { TxHash } from '@aztec/stdlib/tx';
-import { EmbeddedWallet } from '@aztec/wallets/embedded';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { BatchCall } from '@aztec-labs/aztec.js/contracts';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { type AztecNode, waitForNode } from '@aztec-labs/aztec.js/node';
+import { getFeeJuiceBalance } from '@aztec-labs/aztec.js/utils';
+import { ContractInitializationStatus } from '@aztec-labs/aztec.js/wallet';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createLogger } from '@aztec-labs/foundation/log';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
+import { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import {
   DepositSubsidyAbi,
@@ -18,6 +18,7 @@ import {
   depositPayoutTokenFor,
   encodeDepositIntentData,
   isContractDeployed,
+  readForwardingTableRow,
 } from '@oxide/l1-contracts';
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
@@ -35,9 +36,23 @@ import type { ResolutionRecord } from './resolver_store.js';
 export interface SipaBroadcasterDeps {
   publicClient: PublicClient;
   sipaFactory: EthAddress;
-  /** Get the deposit implementation for the record's portal. */
-  depositSIPAImplementationFor: (portal: EthAddress) => Promise<EthAddress>;
+  /** Get the deposit implementation that the factory uses now. */
+  depositSIPAImplementationFor: () => Promise<EthAddress>;
 }
+
+/** A funded token of a SIPA, and the portal that the forwarding table routes it to. */
+interface RoutedToken {
+  token: EthAddress;
+  portal: EthAddress;
+}
+
+/**
+ * Tag every notification with a secret from the resolver and recipient address keys. The default handshake announces
+ * the recipient in a log tagged with the recipient address, in the same transaction as the sweep, so it links the
+ * SIPA to the recipient in public. Recipients find these notifications only after they register the resolver L2
+ * address as a sender.
+ */
+const addressDerivedTagging = () => Promise.resolve({ type: 'address-derived' as const });
 
 /** Broadcasts a funded SIPA to L2 such that both the relayers and the recipient are able to find it. */
 export class SipaBroadcaster {
@@ -48,10 +63,7 @@ export class SipaBroadcaster {
     node: AztecNode;
     broadcaster: BroadcasterContract;
   }>;
-  // TODO: Fix this weird mismatch of deposit subsidy being set only for one portal but this class now supporting
-  // multiple portals. Maybe we can just make subsidy immutable in contracts and have resolver not know what a subsidy
-  // is?
-  private subsidyPortal?: EthAddress;
+  private readonly subsidyPortals = new Map<string, EthAddress>();
   private readonly l2Tokens = new Map<string, OxideTokenContract>();
 
   constructor(
@@ -63,7 +75,10 @@ export class SipaBroadcaster {
     const node = createNodeClient({ url: this.config.aztecNodeUrl, apiKey: this.config.aztecNodeApiKey });
     await waitForNode(node);
     const info = await node.getNodeInfo();
-    const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: info.realProofs } });
+    const wallet = await EmbeddedWallet.create(node, {
+      ephemeral: true,
+      pxe: { proverEnabled: info.realProofs, hooks: { resolveTaggingSecretStrategy: addressDerivedTagging } },
+    });
 
     const accountSecret = Fr.fromString(this.config.accountSecret);
     const account = await wallet.createSchnorrAccount(
@@ -92,20 +107,29 @@ export class SipaBroadcaster {
     return getFeeJuiceBalance(from, node);
   }
 
-  /** Send the recipient event and one sweep per funded token in one L2 transaction. */
+  /**
+   * Send the recipient event and one sweep per funded token in one L2 transaction. Each sweep goes through the
+   * deposit subsidy of its token. The recipient gets one event on the L2 token of each portal that a sweep reaches.
+   */
   async broadcast(record: ResolutionRecord, tokens: EthAddress[]): Promise<TxHash> {
-    if (tokens.length === 0) {
-      throw new Error(`sipa ${record.sipa} has no funded token to broadcast`);
+    const forwardingTable = record.forwardingTable;
+    if (!forwardingTable) {
+      throw new Error(`sipa ${record.sipa} has no forwarding table; it predates the table and needs a recovery`);
     }
-    await this.#checkDepositSubsidy(record.portal);
+    const routed = await this.#route(record.sipa, forwardingTable, tokens);
+    if (routed.length === 0) {
+      throw new Error(`sipa ${record.sipa} has no funded token that forwarding table ${forwardingTable} lists`);
+    }
+    await Promise.all(routed.map(route => this.#checkDepositSubsidy(route)));
     const { wallet, from, broadcaster } = await this.#context();
     const intentData = encodeDepositIntentData(record.recipientCommitment);
     const intentHash = keccak256(intentData);
-    const [implementation, deployed, chainId, l2Token] = await Promise.all([
-      this.deps.depositSIPAImplementationFor(record.portal),
+    const portals = [...new Map(routed.map(({ portal }) => [portal.toString().toLowerCase(), portal])).values()];
+    const [implementation, deployed, chainId, l2Tokens] = await Promise.all([
+      this.deps.depositSIPAImplementationFor(),
       isContractDeployed(this.deps.publicClient, record.sipa.toString() as Address),
       this.deps.publicClient.getChainId(),
-      this.#l2TokenFor(record.portal),
+      Promise.all(portals.map(portal => this.#l2TokenFor(portal))),
     ]);
     const sweepOperation = (token: EthAddress) => {
       const sweep = {
@@ -116,7 +140,7 @@ export class SipaBroadcaster {
           intentData,
           proofs: '0x' as const,
         },
-        depositSubsidy: this.config.depositSubsidy?.toString() as Address | undefined,
+        depositSubsidy: this.#depositSubsidyFor(token)?.toString() as Address | undefined,
         payoutToken: depositPayoutTokenFor(BigInt(chainId), token).toString() as Address,
         // The watcher has already found funds in the SIPA, so the condition fires on the relayer's first balance read.
         // After a reverting simulation, the relayer reads the balance again, and drops the sweep if the SIPA is empty.
@@ -135,6 +159,7 @@ export class SipaBroadcaster {
               recoveryCommitment: record.recoveryCommitment,
               rollupVersion: record.rollupVersion,
               resweepable: true,
+              forwardingTable: forwardingTable.toString() as Address,
             },
           });
     };
@@ -147,12 +172,40 @@ export class SipaBroadcaster {
       intentHash,
     };
     const calls = [
-      notifySipaRecipient(l2Token, recipient, event),
-      ...tokens.map(token => broadcastL1Operation(broadcaster, sweepOperation(token))),
+      ...l2Tokens.map(l2Token => notifySipaRecipient(l2Token, recipient, event)),
+      ...routed.map(({ token }) => broadcastL1Operation(broadcaster, sweepOperation(token))),
     ];
     const { receipt } = await new BatchCall(wallet, calls).send({ from });
-    this.log.info(`broadcast sipa ${record.sipa} (${tokens.length} token${tokens.length === 1 ? '' : 's'})`);
+    this.log.info(`broadcast sipa ${record.sipa} (${routed.length} token${routed.length === 1 ? '' : 's'})`);
     return receipt.txHash;
+  }
+
+  /** The portal of each token for a deposit. A token that the table does not list is left out: its sweep reverts. */
+  async #route(sipa: EthAddress, forwardingTable: EthAddress, tokens: EthAddress[]): Promise<RoutedToken[]> {
+    const rows = await Promise.all(
+      tokens.map(token =>
+        readForwardingTableRow(
+          this.deps.publicClient,
+          forwardingTable.toString() as Address,
+          token.toString() as Address,
+          SipaIntent.Deposit,
+        ),
+      ),
+    );
+    const routed: RoutedToken[] = [];
+    tokens.forEach((token, index) => {
+      const row = rows[index];
+      if (row) {
+        routed.push({ token, portal: EthAddress.fromString(row.portal) });
+      } else {
+        this.log.warn(`forwarding table ${forwardingTable} lists no deposit of ${token}; sipa ${sipa} keeps it`);
+      }
+    });
+    return routed;
+  }
+
+  #depositSubsidyFor(token: EthAddress): EthAddress | undefined {
+    return this.config.depositSubsidies.get(token.toString().toLowerCase());
   }
 
   /** Read and register each portal's L2 token on first use, then reuse it. */
@@ -162,13 +215,13 @@ export class SipaBroadcaster {
     if (cached) {
       return cached;
     }
-    const l2Portal = await this.deps.publicClient.readContract({
+    const l2Token = await this.deps.publicClient.readContract({
       address: portal.toString() as Address,
       abi: OxidePortalAbi,
-      functionName: 'L2_PORTAL',
+      functionName: 'L2_TOKEN',
     });
     const { node, wallet } = await this.#context();
-    const address = AztecAddress.fromStringUnsafe(l2Portal);
+    const address = AztecAddress.fromStringUnsafe(l2Token);
     const instance = await node.getContract(address);
     if (!instance) {
       throw new Error(`L2 token of portal ${portal} not found at ${address}`);
@@ -179,21 +232,26 @@ export class SipaBroadcaster {
     return token;
   }
 
-  /** Reject a subsidy for another portal: its sweep would revert on L1. */
-  async #checkDepositSubsidy(portal: EthAddress): Promise<void> {
-    const depositSubsidy = this.config.depositSubsidy;
+  /** Reject a token's subsidy for another portal: its sweep would revert on L1. */
+  async #checkDepositSubsidy({ token, portal }: RoutedToken): Promise<void> {
+    const depositSubsidy = this.#depositSubsidyFor(token);
     if (!depositSubsidy) {
       return;
     }
-    this.subsidyPortal ??= EthAddress.fromString(
-      await this.deps.publicClient.readContract({
-        address: depositSubsidy.toString() as Address,
-        abi: DepositSubsidyAbi,
-        functionName: 'PORTAL',
-      }),
-    );
-    if (!this.subsidyPortal.equals(portal)) {
-      throw new Error(`deposit subsidy ${depositSubsidy} serves portal ${this.subsidyPortal}, not ${portal}`);
+    const key = depositSubsidy.toString().toLowerCase();
+    let subsidyPortal = this.subsidyPortals.get(key);
+    if (!subsidyPortal) {
+      subsidyPortal = EthAddress.fromString(
+        await this.deps.publicClient.readContract({
+          address: depositSubsidy.toString() as Address,
+          abi: DepositSubsidyAbi,
+          functionName: 'PORTAL',
+        }),
+      );
+      this.subsidyPortals.set(key, subsidyPortal);
+    }
+    if (!subsidyPortal.equals(portal)) {
+      throw new Error(`deposit subsidy ${depositSubsidy} of ${token} serves portal ${subsidyPortal}, not ${portal}`);
     }
   }
 }

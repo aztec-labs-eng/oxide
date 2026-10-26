@@ -15,7 +15,17 @@ const tokenA = hex('3', 40);
 const tokenB = hex('4', 40);
 const entry = (label: string, portal: string, token: string, rollupVersion = l2.rollupVersion) =>
   ({ label, portal, token, rollupVersion, withdrawalProtocol: 'l1-operation' });
-const releases = (...deployments: unknown[]) => ({ schemaVersion: '4', deployments });
+
+// A schema 5 deployment of one flat release: its Portal fields move into its one bridge.
+const bridgeFields = ['portal', 'token', 'l2Token', 'underlying', 'proverSubsidy', 'plainWithdrawalExecutor', 'fpcFunder'];
+const deployment = (value: unknown) => {
+  const entry = value as Record<string, unknown>;
+  return {
+    ...Object.fromEntries(Object.entries(entry).filter(([key]) => !bridgeFields.includes(key))),
+    bridges: [Object.fromEntries(Object.entries(entry).filter(([key]) => bridgeFields.includes(key)))],
+  };
+};
+const releases = (...deployments: unknown[]) => ({ schemaVersion: '5', deployments: deployments.map(deployment) });
 
 test('deployer selection follows the app policy on the pinned L2', () => {
   const entries = parseReleases(releases(entry('A', a, tokenA), entry('B', b, tokenB),
@@ -28,8 +38,12 @@ test('deployer selection follows the app policy on the pinned L2', () => {
     [['A', 'excluded']]);
   assert.deepEqual(selectReleases(entries, pinned, { payoutTokens: [tokenA, tokenB] }).selected.map(e => e.label), ['A', 'B']);
   assert.deepEqual(addressList(`${tokenA},${tokenB}`, 'tokens'), [tokenA, tokenB]);
-  assert.throws(() => parseReleases(releases(entry('A', a, tokenA), entry('B', a.toUpperCase().replace('0X', '0x'), tokenB))),
-    /duplicate Portal/);
+  // A Portal listed under two deployments gets one worker, and both must serve it the same way.
+  const kept = parseReleases(releases(entry('A', a, tokenA), entry('E', a.toUpperCase().replace('0X', '0x'), tokenA)));
+  assert.deepEqual(kept.map(e => e.label), ['A', 'E']);
+  assert.deepEqual(selectReleases(kept, pinnedRelease(kept, a), {}).selected.map(e => e.label), ['A']);
+  assert.throws(() => parseReleases(releases(entry('A', a, tokenA), entry('B', a, tokenB))),
+    /Portal 0x[0-9a-f]+ has another token in B than in A/);
   assert.throws(() => pinnedRelease(entries, hex('f', 40)), /available: A:/);
 });
 

@@ -1,4 +1,4 @@
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr } from '@aztec-labs/aztec.js/fields';
 
 import * as env from '@oxide/deploy-lib/env.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';

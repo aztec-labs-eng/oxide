@@ -2,20 +2,20 @@
 // pipeline creates for a unit (a fleet's registrar, a relayer, a resolver watcher) as soon as they exist, so no
 // rollout waits for someone to fund them by hand. Top-ups are idempotent: a key at or above its minimum gets nothing.
 // It is not the L1 deployer key, whose nonces Etherplan reserves while an apply runs.
-import { NO_FROM } from '@aztec/aztec.js/account';
-import { L1FeeJuicePortalManager } from '@aztec/aztec.js/ethereum';
-import { FeeJuicePaymentMethodWithClaim } from '@aztec/aztec.js/fee';
-import { Fr } from '@aztec/aztec.js/fields';
-import { waitForL1ToL2MessageReady } from '@aztec/aztec.js/messaging';
-import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
-import { type AccountManager, ContractInitializationStatus } from '@aztec/aztec.js/wallet';
-import { createEthereumChain } from '@aztec/ethereum/chain';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
-import { sha256 } from '@aztec/foundation/crypto/sha256';
-import { sha512ToGrumpkinScalar } from '@aztec/foundation/crypto/sha512';
-import { createLogger } from '@aztec/foundation/log';
-import { deriveMasterMessageSigningSecretKey } from '@aztec/stdlib/keys';
-import { EmbeddedWallet } from '@aztec/wallets/embedded';
+import { NO_FROM } from '@aztec-labs/aztec.js/account';
+import { L1FeeJuicePortalManager } from '@aztec-labs/aztec.js/ethereum';
+import { FeeJuicePaymentMethodWithClaim } from '@aztec-labs/aztec.js/fee';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { waitForL1ToL2MessageReady } from '@aztec-labs/aztec.js/messaging';
+import { getFeeJuiceBalance } from '@aztec-labs/aztec.js/utils';
+import { type AccountManager, ContractInitializationStatus } from '@aztec-labs/aztec.js/wallet';
+import { createEthereumChain } from '@aztec-labs/ethereum/chain';
+import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
+import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
+import { sha512ToGrumpkinScalar } from '@aztec-labs/foundation/crypto/sha512';
+import { createLogger } from '@aztec-labs/foundation/log';
+import { deriveMasterMessageSigningSecretKey } from '@aztec-labs/stdlib/keys';
+import { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';

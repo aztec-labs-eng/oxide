@@ -21,7 +21,8 @@ terraform {
 #   - the collector inserts deployment.environment.name when a producer omits it, and it bounds CloudWatch
 #     dimensions to service.name / deployment.environment.name / service.version (see config.yaml.tftpl),
 #   - self-observability is one heartbeat metric (otelcol_process_uptime) in Oxide/Collector, watched by
-#     a missing-data alarm — a dead task, broken exporter, or delivery failure all stop the heartbeat.
+#     a missing-data alarm — a dead task, broken exporter, or delivery failure all stop the heartbeat,
+#   - with global forwarding on, a YACE sidecar exports this env's AWS-native metrics to the global collector.
 
 locals {
   name             = "oxide-otel-collector-${var.env_name}"
@@ -40,6 +41,33 @@ locals {
   global_otel_api_key_parameter_name = "${var.ssm_prefix}/secrets/global-otel-api-key"
   global_otel_api_key_parameter_arn  = "arn:aws:ssm:${var.region}:${var.account_id}:parameter${local.global_otel_api_key_parameter_name}"
 
+  aws_metrics_port = 5000
+  # Skip periods CloudWatch may still be filling.
+  aws_metrics_delay_seconds = 120
+  aws_metrics_exported_tags = ["Name", "FleetId", "RelayerId", "OperatorId"]
+  aws_metrics_config = yamlencode({
+    apiVersion   = "v1alpha1"
+    "sts-region" = var.region
+    discovery = {
+      exportedTagsOnMetrics = { for namespace in keys(var.aws_metrics_jobs) : namespace => local.aws_metrics_exported_tags }
+      jobs = [for namespace, job in var.aws_metrics_jobs : {
+        type    = namespace
+        regions = [var.region]
+        # Envs can share an account; anchored so dev does not match devnext.
+        searchTags                = [{ key = "Environment", value = "^${var.env_name}$" }]
+        dimensionNameRequirements = job.dimensions
+        period                    = var.aws_metrics_interval_seconds
+        length                    = 2 * var.aws_metrics_interval_seconds
+        delay                     = local.aws_metrics_delay_seconds
+        metrics = [for metric in job.metrics : {
+          name       = metric.name
+          statistics = metric.statistics
+          nilToZero  = metric.nil_to_zero
+        }]
+      }]
+    }
+  })
+
   collector_config = templatefile("${path.module}/config.yaml.tftpl", {
     env_name               = var.env_name
     account_id             = var.account_id
@@ -50,6 +78,7 @@ locals {
     emf_internal_log_group = local.emf_internal_log_group_name
     global_enabled         = local.global_enabled
     global_otel_endpoint   = var.global_otel_endpoint
+    aws_metrics_port       = local.aws_metrics_port
   })
 }
 
@@ -199,7 +228,7 @@ data "aws_iam_policy_document" "ecs_tasks_trust" {
 # needs log-stream writes on the pre-created EMF groups and no cloudwatch:PutMetricData at all.
 resource "aws_iam_role" "task" {
   name               = local.name
-  description        = "Oxide OTel collector task role: EMF log writes only."
+  description        = local.global_enabled ? "Oxide OTel collector task role: EMF log writes and AWS metric reads." : "Oxide OTel collector task role: EMF log writes only."
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_trust.json
 }
 
@@ -220,6 +249,37 @@ resource "aws_iam_role_policy" "task" {
   name   = "emf-writes"
   role   = aws_iam_role.task.id
   policy = data.aws_iam_policy_document.task.json
+}
+
+# Read-only grants for YACE.
+data "aws_iam_policy_document" "aws_metrics" {
+  statement {
+    sid = "ReadAwsMetrics"
+    actions = [
+      "cloudwatch:GetMetricData",
+      "cloudwatch:ListMetrics",
+      "tag:GetResources",
+      "autoscaling:DescribeAutoScalingGroups",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid     = "ListApiGateways"
+    actions = ["apigateway:GET"]
+    resources = [
+      "arn:aws:apigateway:${var.region}::/restapis",
+      "arn:aws:apigateway:${var.region}::/apis",
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "aws_metrics" {
+  count = local.global_enabled ? 1 : 0
+
+  name   = "aws-metric-reads"
+  role   = aws_iam_role.task.id
+  policy = data.aws_iam_policy_document.aws_metrics.json
 }
 
 # The image comes from Docker Hub, so unlike the other execution roles this one needs no ECR grants —
@@ -258,16 +318,47 @@ resource "aws_iam_role_policy" "execution" {
 
 # ---------- Task definition + service ----------
 
+# Non-essential, so a YACE failure never stops the collector. YACE reads config only from a file.
+locals {
+  aws_metrics_container = {
+    name       = "aws-metrics"
+    image      = var.aws_metrics_image
+    essential  = false
+    memory     = 128
+    entryPoint = ["/bin/sh", "-c"]
+    command = [join(" ", [
+      "printf '%s' \"$YACE_CONFIG\" > /tmp/yace.yml &&",
+      "exec /bin/yace -config.file=/tmp/yace.yml",
+      "-listen-address=127.0.0.1:${local.aws_metrics_port}",
+      "-scraping-interval=${var.aws_metrics_interval_seconds}",
+      "-disable-account-alias-lookup",
+    ])]
+    environment = [
+      { name = "YACE_CONFIG", value = local.aws_metrics_config },
+    ]
+    restartPolicy = { enabled = true }
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = aws_cloudwatch_log_group.collector.name
+        awslogs-region        = var.region
+        awslogs-stream-prefix = "aws-metrics"
+      }
+    }
+  }
+}
+
+# The extra 512 MiB is for YACE; the collector keeps its memory_limiter budget.
 resource "aws_ecs_task_definition" "collector" {
   family                   = local.name
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = 256
-  memory                   = 512
+  memory                   = local.global_enabled ? 1024 : 512
   task_role_arn            = aws_iam_role.task.arn
   execution_role_arn       = aws_iam_role.execution.arn
 
-  container_definitions = jsonencode([
+  container_definitions = jsonencode(concat([
     {
       name      = "collector"
       image     = var.collector_image
@@ -291,11 +382,22 @@ resource "aws_ecs_task_definition" "collector" {
         }
       }
     },
-  ])
+  ], local.global_enabled ? [local.aws_metrics_container] : []))
+
+  lifecycle {
+    # Sending AWS metrics through awsemf would copy them back into CloudWatch.
+    precondition {
+      condition = alltrue([
+        for pipeline in values(yamldecode(local.collector_config).service.pipelines) :
+        !contains(pipeline.receivers, "prometheus/aws") || pipeline.exporters == ["otlphttp/global"]
+      ])
+      error_message = "A pipeline that reads prometheus/aws must export only to otlphttp/global."
+    }
+  }
 }
 
 resource "aws_ecs_service" "collector" {
-  depends_on = [aws_iam_role_policy.execution, aws_iam_role_policy.task]
+  depends_on = [aws_iam_role_policy.execution, aws_iam_role_policy.task, aws_iam_role_policy.aws_metrics]
 
   name            = local.name
   cluster         = aws_ecs_cluster.collector.id

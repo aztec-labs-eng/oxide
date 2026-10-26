@@ -1,7 +1,7 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { EthAddress } from '@aztec/aztec.js/addresses';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { deriveKeys } from '@aztec/stdlib/keys';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { deriveKeys } from '@aztec-labs/stdlib/keys';
 
 import { jest } from '@jest/globals';
 
@@ -39,7 +39,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ numberOfAccounts: 2 });
+    rollupSetup = await RollupSetup.create({ accounts: { amount: 2 } });
     factory = new PortalFactory(rollupSetup);
 
     portal = await factory.deployPortal({
@@ -72,9 +72,9 @@ describe('e2e_unprocessed_deposit_refund', () => {
   it(
     'Bob recovers his unprocessed deposit via refundUnprocessedDeposit',
     async () => {
-      // Absorb the inbox subtree containing Bob's deposit while keeping it out of the proven block
-      const absorbedCheckpoint = await rollupSetup.closeInboxCheckpointFor(bobDeposit.messageLeafIndex);
-      expect(await rollupSetup.getInboxInProgress()).toBeGreaterThan(absorbedCheckpoint);
+      // Let an L2 block insert Bob's deposit message into the message tree while keeping it out of the proven block
+      await rollupSetup.makeInboxMessageConsumable(bobDeposit.messageKey);
+      expect(await rollupSetup.isL1ToL2MessageProven(bobDeposit.messageKey)).toBe(false);
 
       await portal.freeze();
 
@@ -89,7 +89,6 @@ describe('e2e_unprocessed_deposit_refund', () => {
         sharedSecretSalt: bobDeposit.sharedSecretSalt,
         l2Recipient: bob,
         messageLeafIndex: bobDeposit.messageLeafIndex,
-        l1BlockNumber: bobDeposit.l1BlockNumber,
       });
       await logRefundGas(
         rollupSetup.context.deployL1ContractsValues.l1Client,
@@ -118,7 +117,6 @@ describe('e2e_unprocessed_deposit_refund', () => {
           sharedSecretSalt: bobDeposit.sharedSecretSalt,
           l2Recipient: bob,
           messageLeafIndex: bobDeposit.messageLeafIndex,
-          l1BlockNumber: bobDeposit.l1BlockNumber,
         }),
       ).rejects.toThrow(/RefundNullifierAlreadySpent/);
 
@@ -140,7 +138,6 @@ describe('e2e_unprocessed_deposit_refund', () => {
           sharedSecretSalt: aliceDeposit.sharedSecretSalt,
           l2Recipient: alice,
           messageLeafIndex: aliceDeposit.messageLeafIndex,
-          l1BlockNumber: aliceDeposit.l1BlockNumber,
         }),
       ).rejects.toThrow(
         `The frozen tip absorbed the deposit message at leaf index ${aliceDeposit.messageLeafIndex}, so it is not an unprocessed deposit`,
@@ -164,7 +161,6 @@ describe('e2e_unprocessed_deposit_refund', () => {
         sharedSecretSalt: escrowDeposit.sharedSecretSalt,
         l2Recipient: rollupSetup.schnorrAccount.address,
         messageLeafIndex: escrowDeposit.messageLeafIndex,
-        l1BlockNumber: escrowDeposit.l1BlockNumber,
         recipient: await rollupSetup.schnorrRefundRecipient(),
       });
 
@@ -175,7 +171,7 @@ describe('e2e_unprocessed_deposit_refund', () => {
   );
 
   it(
-    'a passkey account cannot authorize a refund in fallback-key mode',
+    'a passkey account cannot sign a migration in fallback-key mode',
     async () => {
       // Bob's address commits to his passkey, so it does not derive from the zero immutables hash the fallback-key
       // mode uses. The builder rejects the pairing before the TEE or the circuit sees it.
@@ -190,16 +186,15 @@ describe('e2e_unprocessed_deposit_refund', () => {
           sharedSecretSalt: bobDeposit.sharedSecretSalt,
           l2Recipient: bob,
           messageLeafIndex: bobDeposit.messageLeafIndex,
-          l1BlockNumber: bobDeposit.l1BlockNumber,
           recipient: {
             l2Recipient: {
               ...rollupSetup.passkeyAccount(bob),
-              authorizer: { kind: 'fallbackKey', masterFallbackSecretKey },
+              signer: { kind: 'fallbackKey', fbskM: masterFallbackSecretKey },
             },
             l2RecipientMasterNullifierHidingKey: masterNullifierHidingSecretKey,
           },
         }),
-      ).rejects.toThrow(/authorization mode do not belong to this account/);
+      ).rejects.toThrow(/signing mode do not belong to this account/);
     },
     TIMEOUT,
   );

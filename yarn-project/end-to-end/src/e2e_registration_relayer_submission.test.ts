@@ -1,10 +1,10 @@
-import { BatchCall } from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
-import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec/end-to-end/fixtures/fixtures.js';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec/ethereum/contracts';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { retryUntil } from '@aztec/foundation/retry';
+import { BatchCall } from '@aztec-labs/aztec.js/contracts';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec-labs/end-to-end/fixtures/fixtures.js';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { MULTI_CALL_3_ADDRESS, deployMulticall3 } from '@aztec-labs/ethereum/contracts';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
   ErrorsAbi,
@@ -103,6 +103,7 @@ describe('e2e_registration_relayer_submission', () => {
   let accountMetadataRegistry: Address;
   let sipaFactory: Address;
   let registrationImplementation: EthAddress;
+  let forwardingTable: EthAddress;
   let depositSubsidy: EthAddress;
   let operationExecutor: EthAddress;
   let resolverOperator: EthAddress;
@@ -134,15 +135,18 @@ describe('e2e_registration_relayer_submission', () => {
     sipaFactory = rollupSetup.sipaFactory.toString() as Address;
     accountMetadataRegistry = await readAccountMetadataRegistry(publicClient, nameRegistry);
 
-    // The registration implementation is deployed against this suite's portal and blessed on the factory here;
-    // a SIPA of it only sweeps once it is.
+    // The registration implementation is blessed on the factory here, and the factory approves a table that lists this
+    // suite's portal. A SIPA of it only sweeps after both.
     const periphery = await deployDepositPeriphery(l1Client, {
       nameRegistry: rollupSetup.nameRegistry,
       sipaFactory: rollupSetup.sipaFactory,
       portal: portal.portal.address,
+      token: portal.token.address,
+      rollupVersion,
       resolverUrl: RESOLVER_URL,
     });
     registrationImplementation = periphery.registrationSIPAImplementation;
+    forwardingTable = periphery.forwardingTable;
     resolverOperator = periphery.resolverOperator;
 
     // The registration policy: the portal underlying is the fee token, so a registration deposit flows through the
@@ -155,6 +159,7 @@ describe('e2e_registration_relayer_submission', () => {
       publicClient,
       nameRegistry,
       deployL1ContractsValues.l1ContractAddresses.registryAddress.toString() as Address,
+      accountFactory,
     );
     registrationController = await deployRegistrationController(
       l1Client,
@@ -212,7 +217,7 @@ describe('e2e_registration_relayer_submission', () => {
     await rollupSetup?.teardown();
   });
 
-  /** A registration of `name` under this suite's controller terms, settled through its deposit subsidy. */
+  /** A registration of `name` under this suite's controller terms, swept through its deposit subsidy. */
   const prepareRegistration = (args: { name: string }): Promise<RegistrationFixture> =>
     prepareRegistrationSipa(publicClient, {
       chainId: rollupSetup.context.deployL1ContractsValues.l1Client.chain.id,
@@ -220,6 +225,7 @@ describe('e2e_registration_relayer_submission', () => {
       domainOwner,
       nonce: domainNonces.take(),
       implementation: registrationImplementation.toString() as Address,
+      forwardingTable: forwardingTable.toString() as Address,
       resolverOperator: resolverOperator.toString() as Address,
       depositSubsidy: depositSubsidy.toString() as Address,
       operationExecutor: operationExecutor.toString() as Address,
@@ -345,7 +351,7 @@ describe('e2e_registration_relayer_submission', () => {
   );
 
   it(
-    'settles at the committed fee even after the registry swaps the controller',
+    'sweeps a registration at the committed fee even after the registry swaps the controller',
     async () => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
       const fixture = await prepareRegistration({ name: 'namehash(carol.oxide.eth)' });
@@ -384,6 +390,7 @@ describe('e2e_registration_relayer_submission', () => {
             recoveryCommitment.toString() as Hex,
             rollupVersion,
             false,
+            forwardingTable.toString() as Address,
           ],
         }),
       );
@@ -403,8 +410,8 @@ describe('e2e_registration_relayer_submission', () => {
       expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(REGISTRATION_DEPOSIT);
       expect(await readUserAddress(publicClient, nameRegistry, fixture.nameHash)).toBe(zeroAddress);
 
-      // A controller back on the quoted schedule accepts the same intent. The SIPA now has code, so the settling
-      // operation is a bare sweep. Its rebroadcast lets the relayer settle at the committed fee, and the funder
+      // A controller back on the quoted schedule accepts the same intent. The SIPA now has code, so the relayer's
+      // operation is a bare sweep. Its rebroadcast lets the relayer sweep it at the committed fee, and the funder
       // receives exactly its share.
       await setController(REGISTRATION_FEE);
       const sweepOnly = buildSipaSweepOperation({

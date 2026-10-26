@@ -1,14 +1,13 @@
-import { address, bytes32, hex96, record, stringField } from './commands.js';
+import { type Hex, keccak256 } from 'viem';
+
+import { hex96, record, requireValue, stringField } from './commands.js';
 
 export type Measurements = { PCR0: string; PCR1: string; PCR2: string };
-export type BridgeContext = {
-  PORTAL_ADDRESS: string;
-  L1_CHAIN_ID: string;
-  L2_TOKEN_ADDRESS: string;
-  ROLLUP_VERSION: string;
-};
 
 export const bucketPattern = /^[a-z0-9][a-z0-9.-]+$/;
+
+// keccak256 of the 48 zero bytes that a Nitro enclave in debug mode reports as PCR0.
+const debugPcr0Hash = '0xc980e59163ce244bb4bb6211f48c7b46f88a4f40943e84eb99bdc41e129bd293';
 
 export function parseMeasurements(value: unknown): Measurements {
   const m = record(value, 'measurements');
@@ -19,12 +18,10 @@ export function parseMeasurements(value: unknown): Measurements {
   };
 }
 
-export function parseBridgeContext(value: unknown): BridgeContext {
-  const c = record(value, 'bridgeContext');
-  return {
-    PORTAL_ADDRESS: stringField(c.PORTAL_ADDRESS, 'PORTAL_ADDRESS', address),
-    L1_CHAIN_ID: stringField(c.L1_CHAIN_ID, 'L1_CHAIN_ID', /^[1-9][0-9]*$/),
-    L2_TOKEN_ADDRESS: stringField(c.L2_TOKEN_ADDRESS, 'L2_TOKEN_ADDRESS', bytes32),
-    ROLLUP_VERSION: stringField(c.ROLLUP_VERSION, 'ROLLUP_VERSION', /^(0|[1-9][0-9]*)$/),
-  };
+// The value TeeRegistry.PCR0_HASH holds for an enclave measured as `pcr0`: keccak256 of the 48 PCR0 bytes, as
+// lowercase hex. The PCR0 of an enclave in debug mode is refused.
+export function pcr0Hash(pcr0: string): Hex {
+  const hash = keccak256(`0x${stringField(pcr0, 'PCR0', hex96).toLowerCase()}`);
+  requireValue(hash !== debugPcr0Hash, 'Nitro debug-mode PCR0 is refused: an enclave in debug mode reports all zeros');
+  return hash;
 }

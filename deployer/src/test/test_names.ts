@@ -4,23 +4,52 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { publishRevision, requireAnchor } from '../lib/unit_record.js';
+import { type Requires, publishRevision, requireAnchor } from '../lib/unit_record.js';
 import { type AccountsBody, accountsUnit } from '../names/accounts.js';
-import { namesPlanInputs, requirePermanentAccountsContracts, reviewNamesPlan } from '../names/common.js';
-import { nameCoreUnit, parseNameCoreSeedDocument, resolveNameCore } from '../names/name_core.js';
+import {
+  namesPlanInputs,
+  requirePermanentAccountsContracts,
+  requirePermanentContracts,
+  reviewNamesPlan,
+} from '../names/common.js';
+import { executorResource, nameCoreUnit, parseNameCoreSeedDocument, rowResources } from '../names/name_core.js';
+import {
+  type ForwardingTableBody,
+  forwardingTableUnit,
+  parseForwardingTableSeedDocument,
+} from '../forwarding_table/forwarding_table.js';
 import { operatorUnit, resolveOperator } from '../resolver/operator.js';
 import { channelUnit } from '../channel/channel_record.js';
-import { addBridge, addChannel, chain, channelCandidate, dependsOn, hex, memoryStore, portal } from './fixtures.js';
+import {
+  addBridge,
+  addChannel,
+  chain,
+  channelCandidate,
+  dependsOn,
+  forwardingTableCandidate,
+  hex,
+  memoryStore,
+  portal,
+} from './fixtures.js';
 
 type Json = Record<string, unknown>;
 const owner = hex('0', 39) + 'b';
 const fees = {
-  depositFee: '1',
+  feeTokenAddress: hex('5', 40),
+  feeTokenCodeHash: hex('6', 64),
   registrationMin: '100',
   registrationFee: '20',
-  registrationDepositFee: '10',
-  metadataUpdateFee: '5',
 };
+
+// A bridge at `bridgePortal`, with its L2 token bound to that Portal.
+function bridgeAt(store: ReturnType<typeof memoryStore>, id: string, bridgePortal: string) {
+  const base = addBridge(store, `${id}-base`);
+  const l2Deployment = base.candidate.l2Deployment as Json;
+  return addBridge(store, id, {
+    portal: bridgePortal,
+    l2Deployment: { ...l2Deployment, immutables: { ...(l2Deployment.immutables as Json), portal: bridgePortal } },
+  });
+}
 
 function units() {
   const store = memoryStore();
@@ -40,26 +69,35 @@ function units() {
     ...values,
   });
   const accountsRef = store.addRecord(accountsUnit, 'acc-v1', accountsCandidate());
-  const bridge = addBridge(store, 'brg-v1');
+  const bridge = addBridge(store, 'brg-dai-v1');
   const channelRef = addChannel(store, 'chn-v1');
-  const nameCoreCandidate = (accounts = accountsRef, bridgeRef = bridge.ref, values: Json = {}) => ({
+  type Rows = Parameters<typeof forwardingTableCandidate>[1];
+  const tableCandidate = (rows: Rows = { dai: { ref: bridge.ref, id: 'brg-dai-v1' } }, values: Json = {}) =>
+    forwardingTableCandidate(store, rows, values) as never as ForwardingTableBody & {
+      stage: string;
+      requires: Requires;
+      rows: Record<string, Json>;
+    };
+  const tableRef = store.addRecord(forwardingTableUnit, 'ftb-v1', tableCandidate());
+  const nameCoreCandidate = (accounts = accountsRef, values: Json = {}, table = tableRef) => ({
     stage: 'deployed',
     requires: {
       accounts: dependsOn(store, 'identity', accounts),
-      bridge: dependsOn(store, 'identity', bridgeRef),
+      forwardingTable: dependsOn(store, 'exact', table),
       channel: dependsOn(store, 'identity', channelRef),
     },
     owner,
-    initialBeneficiary: hex('b', 40),
+    initialBeneficiary: owner,
+    forwardingTable: hex('7', 39) + 'a',
+    feeTokenFunder: hex('f', 40),
+    depositSubsidies: {},
     seed: fees,
-    portal,
     sipaFactoryGeneration: 0,
     contracts: {
       sipaFactory: hex('0', 39) + '2',
       depositSIPA: hex('0', 39) + '3',
       registrationSIPA: hex('0', 39) + '4',
-      updateMetadataSIPA: hex('0', 39) + '9',
-      depositSubsidy: null,
+      userOpSIPA: hex('0', 38) + '1d',
       namePortal: hex('0', 39) + '1',
       registrationController: hex('F', 40),
       entryPoint: hex('0', 39) + 'e',
@@ -71,21 +109,31 @@ function units() {
     ...values,
   });
   const nameCoreRef = store.addRecord(nameCoreUnit, 'nc-v1', nameCoreCandidate());
-  return { store, accountsCandidate, accountsRef, bridge, channelRef, nameCoreCandidate, nameCoreRef };
+  return {
+    store,
+    accountsCandidate,
+    accountsRef,
+    bridge,
+    channelRef,
+    nameCoreCandidate,
+    nameCoreRef,
+    tableCandidate,
+    tableRef,
+  };
 }
 
-test('the name-core seed holds the five fees', () => {
+test('the name-core seed holds the fee token and the registration terms', () => {
   assert.deepEqual(parseNameCoreSeedDocument({ deployment: fees }), fees);
-  // The deployer raises the SIPAFactory generation; the seed does not name the factory.
+  // Sweep fees are per token, so the forwarding table holds them.
   assert.throws(
-    () => parseNameCoreSeedDocument({ deployment: { ...fees, sipaFactoryLabel: 'sipa-factory-2' } }),
+    () => parseNameCoreSeedDocument({ deployment: { ...fees, depositFee: '1' } }),
     /missing or unexpected/,
   );
   assert.throws(() => parseNameCoreSeedDocument({ deployment: { ...fees, owner } }), /missing or unexpected/);
   assert.throws(() => parseNameCoreSeedDocument({ deployment: fees, policies: {} }), /only deployment/);
   assert.throws(
-    () => parseNameCoreSeedDocument({ deployment: { ...fees, registrationFee: '5' } }),
-    /registration fee cannot be below SIPA fee/,
+    () => parseNameCoreSeedDocument({ deployment: { ...fees, registrationFee: '100' } }),
+    /does not deposit an amount into the Portal/,
   );
   assert.throws(() => parseNameCoreSeedDocument({ deployment: { ...fees, registrationMin: '0' } }), /must be positive/);
 });
@@ -100,82 +148,193 @@ test('accounts keep their owner for life', () => {
   );
 });
 
-test('name-core stays on its accounts and initial beneficiary, and moves to a new bridge as a revision', () => {
+test('name-core stays on its accounts and initial beneficiary, and follows its forwarding table', () => {
   const f = units();
-  const next = addBridge(f.store, 'brg-v2');
-  const moved = publishRevision(f.store, nameCoreUnit, 'nc-v1', f.nameCoreCandidate(f.accountsRef, next.ref));
+  const moved = publishRevision(
+    f.store,
+    nameCoreUnit,
+    'nc-v1',
+    f.nameCoreCandidate(f.accountsRef, { contracts: { ...f.nameCoreCandidate().contracts, depositSIPA: hex('3', 40) } }),
+  );
   assert.equal(moved.published, true);
-  assert.equal(moved.record.requires.bridge?.id, 'brg-v2');
+  assert.deepEqual(Object.keys(moved.record.requires), ['accounts', 'forwardingTable', 'channel']);
+  assert.equal(moved.record.requires.forwardingTable?.pin, 'exact');
+  // A new table revision, for example a new row, is a new name-core revision under the same ID.
+  const susds = bridgeAt(f.store, 'brg-susds-v1', hex('3', 40));
+  const grown = f.store.addRecord(
+    forwardingTableUnit,
+    'ftb-v1',
+    f.tableCandidate({ dai: { ref: f.bridge.ref, id: 'brg-dai-v1' }, susds: { ref: susds.ref, id: 'brg-susds-v1', portal: hex('3', 40), token: hex('4', 40) } }),
+    { previous: f.tableRef },
+  );
+  assert.equal(
+    publishRevision(f.store, nameCoreUnit, 'nc-v1', f.nameCoreCandidate(f.accountsRef, { depositSubsidies: { susds: hex('6', 40) } }, grown)).published,
+    true,
+  );
 
   const otherAccounts = f.store.addRecord(accountsUnit, 'acc-v2', f.accountsCandidate());
   assert.throws(
-    () => publishRevision(f.store, nameCoreUnit, 'nc-v1', f.nameCoreCandidate(otherAccounts, next.ref)),
+    () => publishRevision(f.store, nameCoreUnit, 'nc-v1', f.nameCoreCandidate(otherAccounts)),
     /accounts is fixed for nc-v1; a new value needs a new name core ID/,
   );
+  assert.throws(
+    () => publishRevision(f.store, nameCoreUnit, 'nc-v1', f.nameCoreCandidate(f.accountsRef, { initialBeneficiary: hex('c', 40) })),
+    /initialBeneficiary is fixed for nc-v1/,
+  );
+  // A revision from before the forwarding table names the bridge its SIPAs served; it still parses.
+  const legacy = f.store.addRecord(
+    nameCoreUnit,
+    'nc-v0',
+    f.nameCoreCandidate(f.accountsRef, {
+      requires: { accounts: dependsOn(f.store, 'identity', f.accountsRef), bridge: dependsOn(f.store, 'identity', f.bridge.ref) },
+      portal,
+    }),
+  );
+  assert.equal(f.store.read(legacy.path).id, 'nc-v0');
+});
+
+test('a forwarding-table row cannot list the retired metadata update intent', () => {
+  const fees = { sweepTip: '1', beneficiaryFee: '0' };
+  const seed = (intents: Json) => ({ beneficiary: hex('b', 40), rows: { susds: { intents } } });
+  assert.throws(
+    () => parseForwardingTableSeedDocument(seed({ deposit: fees, updateMetadata: fees })),
+    /unknown intent: updateMetadata/,
+  );
+  assert.deepEqual(parseForwardingTableSeedDocument(seed({ deposit: fees })).rows.susds, { intents: { deposit: fees } });
+});
+
+test('a forwarding table keeps its address and gains rows as revisions', () => {
+  const f = units();
+  // A second token joins the same table.
+  const susds = bridgeAt(f.store, 'brg-susds-v1', hex('3', 40));
+  const rows = {
+    dai: { ref: f.bridge.ref, id: 'brg-dai-v1' },
+    susds: { ref: susds.ref, id: 'brg-susds-v1', portal: hex('3', 40), token: hex('4', 40) },
+  };
+  const grown = publishRevision(f.store, forwardingTableUnit, 'ftb-v1', f.tableCandidate(rows));
+  assert.equal(grown.published, true);
+  assert.equal(grown.record.requires['bridge:susds']?.id, 'brg-susds-v1');
+  // The constructor inputs and the table address are fixed for the ID.
+  for (const [field, value] of [
+    ['owner', hex('2', 40)],
+    ['rollupVersion', '7'],
+    ['initialBeneficiary', hex('c', 40)],
+    ['table', hex('9', 40)],
+  ] as const) {
+    assert.throws(
+      () => publishRevision(f.store, forwardingTableUnit, 'ftb-v1', f.tableCandidate(rows, { [field]: value })),
+      new RegExp(`${field} is fixed for ftb-v1; a new value needs a new forwarding table ID`),
+    );
+  }
+  // The beneficiary can move.
+  assert.equal(
+    publishRevision(f.store, forwardingTableUnit, 'ftb-v1', f.tableCandidate(rows, { beneficiary: hex('c', 40) })).published,
+    true,
+  );
+  // Each row names its bridge, and the table requires nothing else.
   assert.throws(
     () =>
       publishRevision(
         f.store,
-        nameCoreUnit,
-        'nc-v1',
-        f.nameCoreCandidate(f.accountsRef, next.ref, { initialBeneficiary: hex('c', 40) }),
+        forwardingTableUnit,
+        'ftb-v1',
+        f.tableCandidate(rows, { rows: { dai: { ...f.tableCandidate().rows.dai, bridge: 'brg-other' } } }),
       ),
-    /initialBeneficiary is fixed for nc-v1/,
+    /a forwarding table requires only the bridges of its rows|is not the bridge of row dai/,
   );
 });
 
-test('an operator stays on its accounts and operator address, and follows name-core, bridge and channel', () => {
+test('an operator stays on its accounts and operator address, and follows name-core, table and channel', () => {
   const f = units();
-  const resolved = resolveOperator(f.store, f.accountsRef, f.nameCoreRef, f.channelRef);
+  const resolved = resolveOperator(f.store, f.accountsRef, f.nameCoreRef, f.tableRef, f.channelRef);
   assert.equal(resolved.requires.nameCore?.pin, 'exact');
-  assert.equal(resolved.requires.bridge?.id, 'brg-v1');
+  assert.equal(resolved.requires.forwardingTable?.id, 'ftb-v1');
   const candidate = (requires: typeof resolved.requires, values: Json = {}) => ({
     stage: 'deployed',
     requires,
     operator: owner,
-    entry: { publicKey: { x: '1', y: '2' }, l2Address: hex('a', 64), url: 'https://rop-v1.example/x', oxidePortal: portal },
+    entry: {
+      publicKey: { x: '1', y: '2' },
+      l2Address: hex('a', 64),
+      url: 'https://rop-v1.example/x',
+      forwardingTable: hex('7', 39) + 'a',
+    },
     ...values,
   });
   publishRevision(f.store, operatorUnit, 'rop-v1', candidate(resolved.requires));
-  const next = addBridge(f.store, 'brg-v2');
-  const core = f.store.addRecord(nameCoreUnit, 'nc-v1', f.nameCoreCandidate(f.accountsRef, next.ref), {
+  const next = bridgeAt(f.store, 'brg-dai-v2', hex('8', 40));
+  const table = f.store.addRecord(
+    forwardingTableUnit,
+    'ftb-v1',
+    f.tableCandidate({ dai: { ref: next.ref, id: 'brg-dai-v2', portal: hex('8', 40) } }),
+    { previous: f.tableRef },
+  );
+  // Name-core follows the table revision first; the operator follows both.
+  assert.throws(
+    () => resolveOperator(f.store, f.accountsRef, f.nameCoreRef, table, f.channelRef),
+    /name-core serves another forwarding-table revision/,
+  );
+  const core = f.store.addRecord(nameCoreUnit, 'nc-v1', f.nameCoreCandidate(f.accountsRef, {}, table), {
     previous: f.nameCoreRef,
   });
-  const moved = resolveOperator(f.store, f.accountsRef, core, f.channelRef);
+  const moved = resolveOperator(f.store, f.accountsRef, core, table, f.channelRef);
   assert.equal(publishRevision(f.store, operatorUnit, 'rop-v1', candidate(moved.requires)).published, true);
   assert.throws(
-    () =>
-      publishRevision(f.store, operatorUnit, 'rop-v1', candidate(moved.requires, { operator: hex('2', 40) })),
+    () => publishRevision(f.store, operatorUnit, 'rop-v1', candidate(moved.requires, { operator: hex('2', 40) })),
     /operator is fixed for rop-v1/,
   );
 
   const otherAccounts = f.store.addRecord(accountsUnit, 'acc-v2', f.accountsCandidate());
   assert.throws(
-    () => resolveOperator(f.store, otherAccounts, f.nameCoreRef, f.channelRef),
+    () => resolveOperator(f.store, otherAccounts, f.nameCoreRef, f.tableRef, f.channelRef),
     /name-core is bound to other accounts/,
   );
+
   const otherL2 = addChannel(f.store, 'chn-v2', { rollupVersion: '7', rollup: hex('3', 40) });
-  assert.throws(() => resolveOperator(f.store, f.accountsRef, f.nameCoreRef, otherL2), /channel is on another L2/);
+  assert.throws(
+    () => resolveOperator(f.store, f.accountsRef, f.nameCoreRef, f.tableRef, otherL2),
+    /channel is on another L2/,
+  );
+  // An entry from before the forwarding table names the Portal in the same slot; it reads as the table.
+  assert.equal(
+    operatorUnit.parseBody(
+      { operator: owner, entry: { publicKey: { x: '1', y: '2' }, l2Address: hex('a', 64), url: 'https://x.example/y', oxidePortal: portal } },
+      { kind: 'operator', id: 'rop-v0', environment: 'dev', stage: 'deployed', previous: null, requires: {
+        accounts: resolved.requires.accounts!, nameCore: resolved.requires.nameCore!,
+        bridge: dependsOn(f.store, 'identity', f.bridge.ref), channel: resolved.requires.channel!,
+      } },
+    ).entry.forwardingTable,
+    portal,
+  );
 });
 
-test('name-core binds a channel on its bridge L2, and the operator serves that channel', () => {
+test('a name-core binds a channel, and its operator serves that channel', () => {
   const f = units();
-  const resolved = resolveNameCore(f.store, f.accountsRef, f.bridge.ref, f.channelRef);
-  assert.equal(resolved.requires.channel?.id, 'chn-v1');
-  assert.equal(resolved.requires.channel?.pin, 'identity');
-  assert.equal(resolved.channel.executor.address, hex('B', 40));
-  const otherL2 = addChannel(f.store, 'chn-v2', { rollupVersion: '7', rollup: hex('3', 40) });
-  assert.throws(
-    () => resolveNameCore(f.store, f.accountsRef, f.bridge.ref, otherL2),
-    /channel is on another L2 than the bridge/,
-  );
+  const nameCore = f.store.read(f.nameCoreRef.path) as { requires: Requires };
+  assert.equal(nameCore.requires.channel?.id, 'chn-v1');
+  assert.equal(nameCore.requires.channel?.pin, 'identity');
   const sameL2 = addChannel(f.store, 'chn-v3');
   assert.throws(
-    () => resolveOperator(f.store, f.accountsRef, f.nameCoreRef, sameL2),
+    () => resolveOperator(f.store, f.accountsRef, f.nameCoreRef, f.tableRef, sameL2),
     /name-core is bound to another channel/,
   );
 });
 
+test("each row's deposit subsidy takes the channel's executor", () => {
+  const executor = executorResource({ address: hex('B', 40), codeHash: hex('b', 64) });
+  assert.match(executor, /resource "external" "operationExecutor" \{\n  address = "0xB{40}"\n  code_hash = "0xb{64}"\n\}/);
+  const row = rowResources('dai', {
+    portal: portal,
+    portalCodeHash: hex('1', 64),
+    token: hex('5', 40),
+    priceFeed: hex('c', 40),
+    priceFeedCodeHash: hex('c', 64),
+    config: ['1', '2', '3'],
+  });
+  assert.match(row, /externals\.portal_dai\.address,\n    externals\.operationExecutor\.address,/);
+  assert.match(row, /EXECUTOR = externals\.operationExecutor\.address/);
+  assert.match(row, /default = \["0", "0", "0"\]/);
+});
 test('a channel ID stays on one L2', () => {
   const f = units();
   assert.throws(
@@ -206,26 +365,27 @@ test('a repoint call starts from the value the current receipt recorded, and not
     const recorded = path.join(directory, 'calls.json');
     const out = path.join(directory, 'previous.ethpvars');
     const resolver = (hex('0', 39) + '5').toLowerCase();
-    writeFileSync(recorded, JSON.stringify({ setResolver: resolver, setDepositConfig: ['1', '2', '3'] }));
+    writeFileSync(recorded, JSON.stringify({ setResolver: resolver, setDepositConfig_dai: ['1', '2', '3'] }));
     namesPlanInputs(['name-core', planFile(directory, [repoint(resolver)]), recorded, out]);
     assert.equal(readFileSync(out, 'utf8'), `previousResolver = "${resolver}"\n`);
     // Each case below is a separate release, so none starts from the values an earlier pass found.
     const fresh = () => rmSync(`${out}.json`, { force: true });
 
     fresh();
+    // Name-core has one deposit-config call for each forwarding-table row.
     const config = {
-      id: 'call:setDepositConfig',
+      id: 'call:setDepositConfig_dai',
       action: 'conflict',
       address: hex('A', 40),
       observation: { bindingChecks: [{ observed: 'other', actual: ['1', '2', '3'] }] },
     };
     namesPlanInputs(['name-core', planFile(directory, [config]), recorded, out]);
-    assert.equal(readFileSync(out, 'utf8'), 'previousDepositConfig = ["1","2","3"]\n');
+    assert.equal(readFileSync(out, 'utf8'), 'previousDepositConfig_dai = ["1","2","3"]\n');
     // A later pass over the same release keeps what the earlier one found.
     namesPlanInputs(['name-core', planFile(directory, [repoint(resolver)]), recorded, out]);
     assert.equal(
       readFileSync(out, 'utf8'),
-      `previousDepositConfig = ["1","2","3"]\npreviousResolver = "${resolver}"\n`,
+      `previousDepositConfig_dai = ["1","2","3"]\npreviousResolver = "${resolver}"\n`,
     );
     fresh();
 
@@ -238,84 +398,22 @@ test('a repoint call starts from the value the current receipt recorded, and not
       () => namesPlanInputs(['name-core', planFile(directory, [repoint(resolver)]), recorded, out]),
       /no receipt recorded a value/,
     );
-    // Without the factory state, a bless conflict is left for the review to report.
+    // A new AccountMetadataRegistry code repoints the NameRegistry from the registry the receipt recorded.
     fresh();
-    namesPlanInputs(['name-core', planFile(directory, [{ ...repoint(resolver), id: 'call:blessDepositSIPA' }]), recorded, out]);
-    assert.equal(readFileSync(out, 'utf8'), '\n');
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test('a bless slot taken by the recorded implementation raises the SIPAFactory generation, and nothing else does', () => {
-  const directory = mkdtempSync(path.join(os.tmpdir(), 'names-factory-'));
-  try {
-    const recorded = path.join(directory, 'calls.json');
-    const factory = path.join(directory, 'factory.json');
-    const out = path.join(directory, 'previous.ethpvars');
-    writeFileSync(recorded, '{}');
-    const previousSIPA = hex('0', 39) + '4';
-    writeFileSync(
-      factory,
-      JSON.stringify({ generation: 1, portal, blessed: { 'call:blessRegistrationSIPA': previousSIPA } }),
-    );
-    const bless = (actual: string) => ({
-      id: 'call:blessRegistrationSIPA',
-      action: 'conflict',
-      address: hex('2', 40),
-      observation: { bindingChecks: [{ observed: 'other', actual }] },
-    });
-    const run = (resources: Json[]) => {
-      rmSync(`${out}.json`, { force: true });
-      namesPlanInputs(['name-core', planFile(directory, resources), recorded, out, factory]);
-      return readFileSync(out, 'utf8');
-    };
-
-    // The receipt's own implementation holds the slot: a new implementation needs the next factory generation.
-    assert.equal(run([bless(previousSIPA.toUpperCase().replace('0X', '0x'))]), 'sipaFactoryGeneration = 2\n');
-    // Several taken slots still raise it once.
-    const previousMetadataSIPA = hex('0', 39) + '9';
-    writeFileSync(
-      factory,
-      JSON.stringify({
-        generation: 1,
-        portal,
-        blessed: { 'call:blessRegistrationSIPA': previousSIPA, 'call:blessUpdateMetadataSIPA': previousMetadataSIPA },
-      }),
-    );
-    assert.equal(
-      run([bless(previousSIPA), { ...bless(previousMetadataSIPA), id: 'call:blessUpdateMetadataSIPA' }]),
-      'sipaFactoryGeneration = 2\n',
-    );
-    // An implementation the receipt does not know holds the slot.
-    assert.throws(() => run([bless(hex('9', 40))]), /changed outside the deployer/);
-    // A bless that will simply run, or is already done, raises nothing.
-    assert.equal(run([{ ...bless(previousSIPA), action: 'call' }]), '\n');
-
-    // The pass after the raise plans the new factory, where the bless runs; the raised generation is kept, and the
-    // repoints it causes are found.
-    rmSync(`${out}.json`, { force: true });
-    namesPlanInputs(['name-core', planFile(directory, [bless(previousSIPA)]), recorded, out, factory]);
-    const controller = hex('F', 40).toLowerCase();
-    writeFileSync(recorded, JSON.stringify({ setRegistrationController: controller }));
-    namesPlanInputs([
-      'name-core',
-      planFile(directory, [
-        { ...bless(previousSIPA), action: 'call' },
-        {
-          id: 'call:setRegistrationController',
-          action: 'conflict',
-          address: hex('D', 40),
-          observation: { bindingChecks: [{ observed: 'other', actual: controller }] },
-        },
-      ]),
-      recorded,
-      out,
-      factory,
-    ]);
-    assert.equal(
-      readFileSync(out, 'utf8'),
-      `sipaFactoryGeneration = 2\npreviousRegistrationController = "${controller}"\n`,
+    const registry = hex('e', 40);
+    writeFileSync(recorded, JSON.stringify({ setAccountMetadataRegistry: registry }));
+    namesPlanInputs(['accounts', planFile(directory, [{ ...repoint(registry), id: 'call:setAccountMetadataRegistry' }]), recorded, out]);
+    assert.equal(readFileSync(out, 'utf8'), `previousAccountMetadataRegistry = "${registry}"\n`);
+    // A bless repoints its intent from the implementation the receipt recorded.
+    fresh();
+    const implementation = (hex('0', 39) + '3').toLowerCase();
+    writeFileSync(recorded, JSON.stringify({ blessDepositSIPA: implementation }));
+    namesPlanInputs(['name-core', planFile(directory, [{ ...repoint(implementation), id: 'call:blessDepositSIPA' }]), recorded, out]);
+    assert.equal(readFileSync(out, 'utf8'), `previousDepositSIPA = "${implementation}"\n`);
+    fresh();
+    assert.throws(
+      () => namesPlanInputs(['name-core', planFile(directory, [{ ...repoint(hex('9', 40)), id: 'call:blessDepositSIPA' }]), recorded, out]),
+      /changed outside the deployer/,
     );
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -360,4 +458,19 @@ test('an accounts plan deploys the NameRegistry and account factory once and nev
       new RegExp(`${id} would move from 0x1{40} to 0x2{40}; .* needs a new accounts ID`),
     );
   }
+});
+
+test('a forwarding-table plan deploys the table once and never moves it', () => {
+  const planned = (action: string, previousAddress: string | null) => ({
+    id: 'contract:forwardingTable',
+    action,
+    address: hex('2', 40),
+    observation: { stateComparison: { previousAddress } },
+  });
+  requirePermanentContracts('forwarding-table', [planned('deploy', null)]);
+  requirePermanentContracts('forwarding-table', [planned('reuse', hex('1', 40))]);
+  assert.throws(
+    () => requirePermanentContracts('forwarding-table', [planned('deploy', hex('1', 40))]),
+    /contract:forwardingTable would move from 0x1{40} to 0x2{40}; every SIPA address commits to the table/,
+  );
 });

@@ -1,0 +1,64 @@
+# Migration feature: the MigrationExecutor that takes the withdrawals and refunds of an old Portal (source) and
+# deposits them into the bound bridge's Portal (destination), with the MigrationSubsidy that its constructor creates.
+# One feature serves one old Portal. The deployer sets the subsidy config after apply.
+
+chain_id = var.chainId
+mixer = var.mixer
+
+resource "external" "sourcePortal" {
+  address = var.sourcePortal
+  code_hash = var.sourcePortalCodeHash
+  abi = [
+    { type = "function", name = "UNDERLYING", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+  ]
+}
+
+resource "check" "sourcePortalState" {
+  target = externals.sourcePortal
+  UNDERLYING = var.destinationUnderlying
+}
+
+resource "external" "destinationPortal" {
+  address = var.destinationPortal
+  code_hash = var.destinationPortalCodeHash
+}
+
+resource "external" "payoutToken" {
+  address = var.payoutToken
+  code_hash = var.payoutTokenCodeHash
+}
+
+resource "external" "priceFeed" {
+  address = var.priceFeed
+  code_hash = var.priceFeedCodeHash
+}
+
+# Its constructor creates the MigrationSubsidy with its first CREATE. The pinned subsidy runtime fixes the subsidy's
+# immutables; the deployer checks its owner.
+
+resource "contract" "migrationExecutor" {
+  artifact = "../../../dist/l1_contracts/artifacts/MigrationExecutor.sol/MigrationExecutor.json"
+  source = "src/periphery/migration/MigrationExecutor.sol"
+  name = "MigrationExecutor"
+  salt = derive
+  code_hash = var.migrationExecutorCodeHash
+  creation_proof_mode = "pinned_runtime"
+  created_code = [{ getter = "SUBSIDY", create_nonce = 1, code_hash = var.migrationExecutorSubsidyCodeHash }]
+  args = [
+    externals.sourcePortal.address,
+    externals.destinationPortal.address,
+    externals.payoutToken.address,
+    var.owner,
+    var.operationExecutorCodeHash,
+    externals.priceFeed.address,
+  ]
+  after = [externals.sourcePortal, externals.destinationPortal, externals.payoutToken, externals.priceFeed]
+}
+
+resource "check" "migrationExecutorState" {
+  target = contracts.migrationExecutor
+  SOURCE_PORTAL = externals.sourcePortal.address
+  DESTINATION_PORTAL = externals.destinationPortal.address
+  ASSET = var.destinationUnderlying
+  PAYOUT_TOKEN = externals.payoutToken.address
+}

@@ -1,9 +1,9 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { getFeeJuiceBalance } from '@aztec/aztec.js/utils';
-import { ContractInitializationStatus } from '@aztec/aztec.js/wallet';
-import { sha256 } from '@aztec/foundation/crypto/sha256';
-import { sha512ToGrumpkinScalar } from '@aztec/foundation/crypto/sha512';
-import { EmbeddedWallet } from '@aztec/wallets/embedded';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { getFeeJuiceBalance } from '@aztec-labs/aztec.js/utils';
+import { ContractInitializationStatus } from '@aztec-labs/aztec.js/wallet';
+import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
+import { sha512ToGrumpkinScalar } from '@aztec-labs/foundation/crypto/sha512';
+import { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import { readFileSync } from 'node:fs';
 

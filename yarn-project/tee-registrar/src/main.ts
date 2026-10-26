@@ -5,10 +5,10 @@ import { parseArgs } from 'node:util';
 import type { Address, Hex } from 'viem';
 
 import { FileJobStore } from './file_store.js';
-import { PortalAdapter } from './portal.js';
+import { L2MessageAdapter } from './l2.js';
 import { registerHost } from './registrar.js';
 import { fetchBootAttestation, probeSealedAttestation } from './rpc.js';
-import { TokenAdapter } from './token.js';
+import { TeeRegistryAdapter } from './tee_registry.js';
 import { checkedNitroRoot, deploymentEnvironment, parseHostRelease, verifyHostAttestation } from './verification.js';
 
 function requiredEnv(name: string): string {
@@ -26,10 +26,11 @@ async function main(): Promise<void> {
       'instance-id': { type: 'string' },
       'host-url': { type: 'string' },
       'jobs-dir': { type: 'string' },
-      'portal-deployment-block': { type: 'string' },
-      'portal-code-hash': { type: 'string' },
-      'l2-artifact': { type: 'string' },
-      'l2-artifact-sha256': { type: 'string' },
+      'tee-registry': { type: 'string' },
+      'tee-registry-deployment-block': { type: 'string' },
+      'tee-registry-code-hash': { type: 'string' },
+      'l1-chain-id': { type: 'string' },
+      'rollup-version': { type: 'string' },
     },
     strict: true,
   });
@@ -55,52 +56,47 @@ async function main(): Promise<void> {
   }
   const rootPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../certs/aws-nitro-root-g1.pem');
   const trustedRoot = checkedNitroRoot(readFileSync(rootPath));
-  const portalCodeHash = required('portal-code-hash');
-  if (!/^0x[0-9a-fA-F]{64}$/.test(portalCodeHash)) throw new Error('invalid reviewed Portal code hash');
-  const l2ArtifactSha256 = required('l2-artifact-sha256');
-  if (!/^[a-f0-9]{64}$/.test(l2ArtifactSha256)) throw new Error('invalid reviewed L2 artifact SHA256');
-  const portal = new PortalAdapter(
-    requiredEnv('L1_RPC_URL'),
-    requiredEnv('L1_PRIVATE_KEY') as Hex,
-    hostRelease.bridgeContext.PORTAL_ADDRESS as Address,
-    BigInt(required('portal-deployment-block')),
-    portalCodeHash as Hex,
-  );
-  const token = await TokenAdapter.create({
-    nodeUrl: requiredEnv('AZTEC_NODE_URL'),
-    tokenAddress: hostRelease.bridgeContext.L2_TOKEN_ADDRESS,
-    artifactPath: required('l2-artifact'),
-    artifactSha256: l2ArtifactSha256,
-    operatorSecret: requiredEnv('AZTEC_OPERATOR_SECRET'),
-    operatorSalt: requiredEnv('AZTEC_OPERATOR_SALT'),
+  const address = required('tee-registry');
+  if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error('invalid TeeRegistry address');
+  const deploymentBlock = required('tee-registry-deployment-block');
+  if (!/^[1-9][0-9]*$/.test(deploymentBlock)) throw new Error('invalid TeeRegistry deployment block');
+  const codeHash = required('tee-registry-code-hash');
+  if (!/^0x[0-9a-fA-F]{64}$/.test(codeHash)) throw new Error('invalid TeeRegistry code hash');
+  const l1ChainId = Number(required('l1-chain-id'));
+  if (!Number.isSafeInteger(l1ChainId) || l1ChainId <= 0) throw new Error('invalid L1 chain ID');
+  const rollupVersion = required('rollup-version');
+  if (!/^(0|[1-9][0-9]*)$/.test(rollupVersion)) throw new Error('invalid rollup version');
+  const registry = new TeeRegistryAdapter(requiredEnv('L1_RPC_URL'), requiredEnv('L1_PRIVATE_KEY') as Hex, {
+    address: address.toLowerCase() as Address,
+    deploymentBlock: BigInt(deploymentBlock),
+    codeHash: codeHash.toLowerCase() as Hex,
+    l1ChainId,
+    rollupVersion,
   });
-  try {
-    const decision = await registerHost(
-      { instanceId, releaseId, hostReleaseSha256, hostRelease },
-      {
-        host: {
-          fetchAttestation: () => fetchBootAttestation(hostUrl.toString()),
-          probeSealed: attestation => probeSealedAttestation(hostUrl.toString(), attestation),
-        },
-        portal,
-        token,
-        store: new FileJobStore(required('jobs-dir')),
-        verify: attestation => verifyHostAttestation(attestation, hostRelease, trustedRoot),
+  const l2 = new L2MessageAdapter(requiredEnv('AZTEC_NODE_URL'), l1ChainId, rollupVersion);
+  const decision = await registerHost(
+    { instanceId, releaseId, hostReleaseSha256, hostRelease },
+    {
+      host: {
+        fetchAttestation: () => fetchBootAttestation(hostUrl.toString()),
+        probeSealed: attestation => probeSealedAttestation(hostUrl.toString(), attestation),
       },
-    );
-    console.log(
-      JSON.stringify({
-        instanceId: decision.instanceId,
-        releaseId: decision.releaseId,
-        teeAddress: decision.teeAddress,
-        phase: decision.phase,
-        l1TransactionHash: decision.l1?.transactionHash,
-        l2TransactionHash: decision.l2TransactionHash,
-      }),
-    );
-  } finally {
-    await token.close();
-  }
+      registry,
+      l2,
+      store: new FileJobStore(required('jobs-dir')),
+      verify: attestation => verifyHostAttestation(attestation, hostRelease, trustedRoot),
+    },
+  );
+  console.log(
+    JSON.stringify({
+      instanceId: decision.instanceId,
+      releaseId: decision.releaseId,
+      teeAddress: decision.teeAddress,
+      phase: decision.phase,
+      l1TransactionHash: decision.l1?.transactionHash,
+      l1MessageKey: decision.l1?.messageKey,
+    }),
+  );
 }
 
 main().catch(error => {

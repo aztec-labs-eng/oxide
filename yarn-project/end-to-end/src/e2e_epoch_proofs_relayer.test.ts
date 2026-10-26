@@ -1,9 +1,10 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { getLogger } from '@aztec/end-to-end/fixtures/utils.js';
-import { retryUntil } from '@aztec/foundation/retry';
-import { createProverNodeAdminClient } from '@aztec/stdlib/interfaces/server';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { retryUntil } from '@aztec-labs/foundation/retry';
+import { createProverNodeAdminClient } from '@aztec-labs/stdlib/interfaces/server';
 
+import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -17,7 +18,7 @@ import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 900_000;
 
-// Under the protocol's per-tx amount cap (`OxideConstants.TX_AMOUNT_CAP`, 2583e18).
+// Under the test portal's transaction amount cap (`TX_AMOUNT_CAP` in `portal_factory.ts`).
 const DEPOSIT_AMOUNT = 2_000n * 10n ** 18n;
 const WITHDRAW_AMOUNT = 500n * 10n ** 18n;
 // Clears the proof-submission gas of the epoch prefix at the stubbed feed by about 10x, so proving it is profitable.
@@ -45,13 +46,14 @@ describe('e2e_epoch_proofs_relayer', () => {
   let portal: Portal;
   let alice: AztecAddress;
   let relayer: RelayerHarness;
+  let broadcaster: BroadcasterContract;
 
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
     // The prover node proves under the relayer's address, so the Portal records the relayer as first prover and pays
     // it the tips its key claims. The prover node still publishes from its own key.
-    rollupSetup = await RollupSetup.create({ numberOfAccounts: 1, mode: 'prover', proverId: relayerAddress });
+    rollupSetup = await RollupSetup.create({ accounts: { amount: 1 }, mode: 'prover', proverId: relayerAddress });
     [alice] = rollupSetup.context.accounts;
     portal = await new PortalFactory(rollupSetup).deployPortal({
       mintAmount: DEPOSIT_AMOUNT,
@@ -63,6 +65,8 @@ describe('e2e_epoch_proofs_relayer', () => {
     const { event } = await portal.deposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt);
     await rollupSetup.makeInboxMessageConsumable(event!.messageKey);
     await portal.storeDeposit(alice, DEPOSIT_AMOUNT, sharedSecretSalt, event!.leafIndex);
+    // The relayer discovers a withdrawal only through the request that its initiation tx broadcasts.
+    ({ contract: broadcaster } = await BroadcasterContract.deploy(rollupSetup.context.wallet).send({ from: alice }));
 
     relayer = await RelayerHarness.start({
       rollupSetup,
@@ -70,7 +74,7 @@ describe('e2e_epoch_proofs_relayer', () => {
       relayerPrivateKey,
       teeSigner: portal.signer,
       serveProverNode: true,
-      deployment: relayerDeploymentFor(portal, rollupSetup),
+      deployment: relayerDeploymentFor(portal, rollupSetup, { broadcaster: broadcaster.address.toString() }),
       config: {
         readL1RpcUrl: getL1RpcUrl(rollupSetup),
         flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
@@ -97,8 +101,8 @@ describe('e2e_epoch_proofs_relayer', () => {
       // One tx holds both withdrawals, so the prefix that the large tip makes profitable to prove holds the tiny one.
       logger.info(`Alice withdraws with proverTip=${TINY_PROVER_TIP} and proverTip=${PROVER_TIP} in one tx`);
       const { receipt } = await portal
-        .withdrawOps(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, TINY_PROVER_TIP)
-        .withdrawOps(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, PROVER_TIP)
+        .withdrawOps(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, TINY_PROVER_TIP, broadcaster)
+        .withdrawOps(alice, BOB_L1_RECIPIENT, WITHDRAW_AMOUNT, 0n, PROVER_TIP, broadcaster)
         .submit(alice);
 
       const provenAfter = await retryUntil(
@@ -117,9 +121,9 @@ describe('e2e_epoch_proofs_relayer', () => {
       );
       await rollupSetup.assertReceiptProven(receipt);
 
-      const captures = await portal.portal.getFirstProverRecordedEvents({ checkpointNumber: provenAfter });
-      expect(captures).toHaveLength(1);
-      expect(captures[0].prover.toString()).toBe(relayerAddress.toString());
+      // The rollup records the prover of the proof that moved the tip to `provenAfter`.
+      const firstProver = await rollupSetup.rollup.getContract().read.getFirstProvenBy([BigInt(provenAfter)]);
+      expect(firstProver.toLowerCase()).toBe(relayerAddress.toString().toLowerCase());
 
       // The collector waits out its confirmation depth before it claims, then pays the tips to the relayer key.
       await retryUntil(

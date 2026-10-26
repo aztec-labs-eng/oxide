@@ -1,4 +1,4 @@
-import { createLogger } from '@aztec/foundation/log';
+import { createLogger } from '@aztec-labs/foundation/log';
 
 import { initTelemetry } from '@oxide/telemetry';
 
@@ -40,7 +40,12 @@ const MB = 1024 * 1024;
 // Endpoint and version arrive through the standard OTel env vars set by the deploy
 // (OTEL_EXPORTER_OTLP_METRICS_ENDPOINT, OTEL_RESOURCE_ATTRIBUTES=service.version=<v>). Locally nothing
 // is set and telemetry is a no-op. The collector inserts the deployment environment.
-const telemetryClient = await initTelemetry({ serviceName: 'oxide-tee-router' });
+// The fleet ID keeps the series of each fleet apart.
+const FLEET_ID = process.env.OXIDE_FLEET_ID;
+const telemetryClient = await initTelemetry({
+  serviceName: 'oxide-tee-router',
+  resourceAttributes: FLEET_ID ? { 'oxide.tee.fleet_id': FLEET_ID } : {},
+});
 
 const dynamodb = new DynamoDBClient({});
 const budget = new ByteBudget(dynamodb, IP_BUDGET_TABLE, IP_BUDGET_DEFAULT_MB * MB, IP_BUDGET_WINDOW_MS);

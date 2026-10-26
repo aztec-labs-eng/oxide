@@ -80,7 +80,7 @@ test('every literal copy of the ID and environment grammars matches the module',
     'deployer/bash/bridge/prepare_bridge_deployment.sh': { grammars: [environment] },
     'infra/tee/platform/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'infra/tee/services/variables.tf': {
-      grammars: [`"${anyUnit}"`, `"${environment}"`, 'deployments/bridge/', bridgeSuffix],
+      grammars: [`"${anyUnit}"`, `"${environment}"`, 'deployments/bridge-factory/', bridgeSuffix],
       length: true,
     },
     'infra/tee/releases/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
@@ -88,8 +88,6 @@ test('every literal copy of the ID and environment grammars matches the module',
     'infra/relayer/runtime/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'infra/resolver/foundation/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'infra/resolver/runtime/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
-    'tee-host/bin/boot-tee': { grammars: [anyUnit], length: true },
-    'yarn-project/tee-registrar/src/verification.ts': { grammars: ['deployments/bridge/', bridgeSuffix.replace('/', '\\/')] },
   };
   for (const [file, expected] of Object.entries(copies)) {
     const text = readFileSync(path.join(root, file), 'utf8');
@@ -124,7 +122,9 @@ test('the coordinator derives default IDs from a short DNS tag', () => {
   for (const tag of ['', '-a', 'a-', 'A', 'a_b', 'a'.repeat(16)]) {
     assert.notEqual(spawnSync('bash', ['-c', tagCheck], { env: { UNIT_TAG: tag } }).status, 0, tag);
   }
-  for (const prefix of Object.values(unitPrefix).filter(prefix => prefix !== 'rly')) {
+  // A feature ID defaults to fea-<key>-<tag>, from the key that selects it.
+  assert.ok(workflow.includes('fea-${BASH_REMATCH[1]}-$UNIT_TAG'));
+  for (const prefix of Object.values(unitPrefix).filter(prefix => prefix !== 'rly' && prefix !== 'fea')) {
     assert.ok(workflow.includes(`format('${prefix}-{0}', inputs.unit_tag)`), `${prefix} does not use unit_tag`);
   }
   assert.ok(workflow.includes('unitTag: $unitTag'));

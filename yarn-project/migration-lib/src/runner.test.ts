@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
-import { ProtocolError } from './protocol.js';
+import { ProtocolError, type ProtocolVersion } from './protocol.js';
 import { RunnerCallError, RunnerClient } from './runner_client.js';
 import { type RunnerHandlers, serveRunner } from './runner_server.js';
 
@@ -24,7 +24,7 @@ function fail(): Promise<never> {
 }
 
 const handlers: RunnerHandlers = {
-  hello: () => Promise.resolve(HELLO),
+  hello: (_, protocol) => Promise.resolve({ ...HELLO, protocol }),
   start: fail,
   seed: fail,
   freeze: () => Promise.reject(new Error('RollupStillCanonical')),
@@ -67,6 +67,22 @@ describe('serveRunner', () => {
     ]);
   });
 
+  it('answers each request in its own version', async () => {
+    const { outcome, responses } = await serve([
+      '{"protocol":1,"id":1,"method":"hello","params":{}}',
+      '{"protocol":2,"id":2,"method":"hello","params":{}}',
+      '{"protocol":2,"id":3,"method":"freeze","params":{"portal":"dai"}}',
+      '{"protocol":2,"id":4,"method":"shutdown","params":{}}',
+    ]);
+    expect(outcome).toBe('resolved');
+    expect(responses.map(r => [r.id, r.protocol, r.result?.protocol])).toEqual([
+      [1, 1, 1],
+      [2, 2, 2],
+      [3, 2, undefined],
+      [4, 2, undefined],
+    ]);
+  });
+
   it('answers a malformed request with an error and stops', async () => {
     const { outcome, responses } = await serve(['{"protocol":1,"id":1,"method":"hello","params":{"x":1}}']);
     expect(outcome).toMatch(/params of hello/);
@@ -99,20 +115,21 @@ const out = fs.createWriteStream('', { fd: 3 });
 const mode = process.env.FAKE_MODE;
 const hello = ${JSON.stringify(HELLO)};
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
-  const { id, method } = JSON.parse(line);
-  console.log('fake runner got', method);
-  const send = message => out.write(JSON.stringify(message) + '\\n');
+  const { protocol, id, method } = JSON.parse(line);
+  console.log('fake runner got', method, 'in protocol', protocol);
+  const send = message => out.write(JSON.stringify({ ...message, protocol }) + '\\n');
   if (mode === 'garbage') { out.write('not json\\n'); return; }
   if (mode === 'exit') { process.exit(3); }
   if (mode === 'hang') { return; }
   if (mode === 'wrong-id') { send({ protocol: 1, id: id + 1, ok: true, result: hello }); return; }
   if (mode === 'bad-result') { send({ protocol: 1, id, ok: true, result: { ...hello, oxideCommit: 'main' } }); return; }
+  if (mode === 'wrong-version') { out.write(JSON.stringify({ protocol: 2, id, ok: true, result: hello }) + '\\n'); return; }
   if (method === 'shutdown') {
     send({ protocol: 1, id, ok: true, result: {} });
     out.end(() => process.exit(mode === 'dirty-exit' ? 1 : 0));
     return;
   }
-  send({ protocol: 1, id, ok: true, result: hello });
+  send({ protocol: 1, id, ok: true, result: { ...hello, protocol } });
 });
 `;
 
@@ -128,16 +145,19 @@ describe('RunnerClient', () => {
     }
   });
 
-  async function start(mode: string) {
+  async function start(mode: string, protocol: ProtocolVersion = 1) {
     dir = await mkdtemp(join(tmpdir(), 'migration-runner-test-'));
     const logFile = join(dir, 'runner.log');
-    client = await RunnerClient.spawn({
-      command: [process.execPath, '-e', FAKE_RUNNER],
-      cwd: dir,
-      env: { FAKE_MODE: mode },
-      logFile,
-      label: `fake-${mode}`,
-    });
+    client = await RunnerClient.spawn(
+      {
+        command: [process.execPath, '-e', FAKE_RUNNER],
+        cwd: dir,
+        env: { FAKE_MODE: mode },
+        logFile,
+        label: `fake-${mode}`,
+      },
+      protocol,
+    );
     return { client, logFile };
   }
 
@@ -145,7 +165,7 @@ describe('RunnerClient', () => {
     const { client, logFile } = await start('good');
     expect(await client.call('hello', {}, { timeoutMs: 10_000 })).toEqual(HELLO);
     await client.shutdown({ timeoutMs: 10_000 });
-    expect(await readFile(logFile, 'utf8')).toContain('fake runner got hello');
+    expect(await readFile(logFile, 'utf8')).toContain('fake runner got hello in protocol 1');
   });
 
   it.each([
@@ -154,6 +174,7 @@ describe('RunnerClient', () => {
     ['hang', /did not complete within 500 ms/],
     ['wrong-id', /expected response 1 to hello, got 2/],
     ['bad-result', /result of hello is malformed/],
+    ['wrong-version', /expected the response to hello in protocol 1, got 2/],
   ])('fails closed when the runner sends %s', async (mode, message) => {
     const { client } = await start(mode);
     await expect(client.call('hello', {}, { timeoutMs: 500 })).rejects.toThrow(message);
@@ -171,6 +192,26 @@ describe('RunnerClient', () => {
   it('fails when the runner exits with an error after shutdown', async () => {
     const { client } = await start('dirty-exit');
     await expect(client.shutdown({ timeoutMs: 10_000 })).rejects.toThrow(/did not exit cleanly.*code 1/);
+  });
+
+  it('sends every request in the protocol that it was started with', async () => {
+    const { client, logFile } = await start('good', 2);
+    expect(await client.call('hello', {}, { timeoutMs: 10_000 })).toEqual({ ...HELLO, protocol: 2 });
+    await client.shutdown({ timeoutMs: 10_000 });
+    const log = await readFile(logFile, 'utf8');
+    expect(log).toContain('fake runner got hello in protocol 2');
+    expect(log).toContain('fake runner got shutdown in protocol 2');
+  });
+
+  it('refuses a version 2 field while it speaks protocol 1', async () => {
+    const { client } = await start('good');
+    await client.call('hello', {}, { timeoutMs: 10_000 });
+    const params = {
+      id: 'dai-frozen-notes',
+      tipRecipient: `0x${'1'.repeat(40)}`,
+      executorCall: { executor: `0x${'2'.repeat(40)}`, userPayload: '0x00' },
+    };
+    await expect(client.call('buildRecovery', params, { timeoutMs: 500 })).rejects.toThrow(/executorCall/);
   });
 
   it('checks params before it sends them', async () => {

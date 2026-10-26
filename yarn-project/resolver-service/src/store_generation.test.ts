@@ -1,4 +1,4 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import { randomBytes } from 'node:crypto';
@@ -48,11 +48,11 @@ const otherToken = EthAddress.fromString('0x000000000000000000000000000000000000
     try {
       expect(await legacy.nextNonce(user, day)).toBe(0);
       await legacy.setLastScannedBlock(10n, user);
-      await legacy.assertDepositTokensUnchanged([token]);
+      await legacy.pinDepositTokens([token]);
       for (const store of [first, second]) {
         expect(await store.nextNonce(user, day)).toBe(0);
         expect(await store.getLastScannedBlock()).toBeUndefined();
-        await store.assertDepositTokensUnchanged([otherToken]);
+        await store.pinDepositTokens([otherToken]);
       }
       await first.setLastScannedBlock(20n, user);
       const heartbeat = new Date('2026-09-16T10:00:00.000Z');
@@ -64,7 +64,7 @@ const otherToken = EthAddress.fromString('0x000000000000000000000000000000000000
       expect(await legacy.getResolution(token)).toBeUndefined();
       expect(await second.getLastScannedBlock()).toBeUndefined();
       expect((await legacy.getLastScannedBlock())?.block).toBe(10n);
-      await expect(legacy.assertDepositTokensUnchanged([otherToken])).rejects.toThrow();
+      await expect(legacy.pinDepositTokens([otherToken])).rejects.toThrow(/were removed/);
       await first.close();
       reopened = await PgResolverStore.open(databaseUrl!, { poolMax: 2, schema: schemas[0] });
       expect(await reopened.nextNonce(user, day)).toBe(1);

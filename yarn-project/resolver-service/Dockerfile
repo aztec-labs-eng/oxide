@@ -42,7 +42,7 @@ COPY noir-projects /repo/noir-projects
 RUN test -f yarn-project/noir-contracts.js/src/Broadcaster.ts && \
     test -f yarn-project/noir-contracts.js/src/OxideToken.ts && \
     test -f yarn-project/l1-contracts/src/abis/NameRegistry.ts && \
-    test -f noir-projects/frozen_deposit_refund/target/frozen_deposit_refund.json && \
+    test -f noir-projects/frozen_deposits_refund/target/frozen_deposits_refund.json && \
     test -f noir-projects/frozen_notes_refund/target/frozen_notes_refund.json && \
     test -f noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json && \
     test -f noir-projects/resolver_circuit/pinned/resolver_circuit.json
@@ -53,6 +53,7 @@ RUN test -f yarn-project/noir-contracts.js/src/Broadcaster.ts && \
 RUN cd yarn-project && \
     yarn install --immutable && \
     yarn workspace @oxide/telemetry build && \
+    yarn workspace @oxide/oxide-lib-tee build && \
     yarn workspace @oxide/oxide-lib build && \
     yarn workspace @oxide/l1-contracts build:release && \
     yarn workspace @oxide/refund-proof build && \
@@ -114,10 +115,7 @@ COPY --from=builder /repo/yarn-project /repo/yarn-project
 # resolver-proof loads the pinned circuit JSON at runtime from /repo/noir-projects/... and points noir-execute at it.
 COPY --from=builder /repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json /repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json
 
-# Pin bb.js to the native binary from resolver-proof's nested 5.0.0 dependency.
-# Fail the image build if the focused install changes this path.
-ENV BB_BINARY_PATH=/repo/yarn-project/resolver-proof/node_modules/@aztec/bb.js/build/amd64-linux/bb
-RUN test -x "$BB_BINARY_PATH"
+# Each BB package must select its own native binary. A shared BB_BINARY_PATH makes the v6 wallet use the v5 prover.
 
 COPY --from=noir-execute /usr/local/bin/noir-execute /usr/local/bin/noir-execute
 ENV OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH=/usr/local/bin/noir-execute

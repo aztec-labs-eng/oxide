@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
@@ -17,6 +17,7 @@ import {GasBurningSIPA} from "@test/periphery/GasBurningSIPA.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
+import {DEPOSIT_SWEEP_TIP, REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 
 contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
@@ -58,7 +59,12 @@ contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        address(depositSIPAImplementation), keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
+        address(depositSIPAImplementation),
+        keccak256(_intent),
+        _recoveryCommitment("recovery"),
+        ROLLUP_VERSION,
+        true,
+        forwardingTable
       )
     );
   }
@@ -66,7 +72,7 @@ contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
   function test_GivenRevertedSweep_ThenNothingIsPaidOut() external {
     bytes memory intent = _depositIntent("reverting");
     DepositSIPA sipa = _depositSIPA(intent);
-    underlying.mint(address(sipa), DEPOSIT_FEE - 1);
+    underlying.mint(address(sipa), DEPOSIT_SWEEP_TIP - 1);
     uint256 budgetBefore = underlying.balanceOf(address(fm));
     uint256 relayerBefore = underlying.balanceOf(relayer);
     bytes memory outer = abi.encodeCall(
@@ -88,7 +94,7 @@ contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
 
     uint256 priced = _pricedGas(
       _submit(_sweepCalldata(address(registrationSipa), registrationData, _regProofs(consent, auth, _noTerms()))),
-      registrationSIPAImplementation.DEPOSIT_FEE()
+      REGISTRATION_SWEEP_TIP
     );
     console2.log("registration priced gas", priced);
 
@@ -110,18 +116,19 @@ contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
 
     assertEq(subsidy, 0, "a direct call is not a relayer transaction, so it is paid no subsidy");
     assertEq(underlying.balanceOf(address(warmSipa)), 0, "the direct sweep must still land");
-    assertEq(underlying.balanceOf(relayer) - relayerBefore, DEPOSIT_FEE, "the direct caller must get the fee");
+    assertEq(underlying.balanceOf(relayer) - relayerBefore, DEPOSIT_SWEEP_TIP, "the direct caller must get the fee");
     assertEq(underlying.balanceOf(address(fm)), budgetBefore, "the pot must be untouched");
   }
 
   function test_GivenPaddingUnderTheCeiling_ThenItEarnsTheFarmerNothing() external {
     vm.mockCall(address(sipaFactory), abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector), abi.encode(1));
 
-    _burnSweep(new GasBurningSIPA(address(portal), DEPOSIT_FEE, 60_000));
-    (uint256 leanSubsidy, uint256 leanGas) = _burnSweep(new GasBurningSIPA(address(portal), DEPOSIT_FEE, 60_000));
-    (uint256 paddedSubsidy, uint256 paddedGas) = _burnSweep(new GasBurningSIPA(address(portal), DEPOSIT_FEE, 120_000));
+    _burnSweep(new GasBurningSIPA(address(portal), DEPOSIT_SWEEP_TIP, 60_000));
+    (uint256 leanSubsidy, uint256 leanGas) = _burnSweep(new GasBurningSIPA(address(portal), DEPOSIT_SWEEP_TIP, 60_000));
+    (uint256 paddedSubsidy, uint256 paddedGas) =
+      _burnSweep(new GasBurningSIPA(address(portal), DEPOSIT_SWEEP_TIP, 120_000));
 
-    uint256 pricedDelta = _pricedGas(paddedSubsidy, DEPOSIT_FEE) - _pricedGas(leanSubsidy, DEPOSIT_FEE);
+    uint256 pricedDelta = _pricedGas(paddedSubsidy, DEPOSIT_SWEEP_TIP) - _pricedGas(leanSubsidy, DEPOSIT_SWEEP_TIP);
     uint256 burntDelta = paddedGas - leanGas;
 
     console2.log("lean", leanGas, "padded", paddedGas);
@@ -131,15 +138,15 @@ contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
   }
 
   function test_GivenTwoSweepsPastTheCeiling_ThenTheyDrawTheSamePayout() external {
-    uint128 fee = uint128(DEPOSIT_FEE);
+    uint128 fee = uint128(DEPOSIT_SWEEP_TIP);
     vm.mockCall(address(sipaFactory), abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector), abi.encode(1));
     vm.fee(2 gwei);
     vm.txGasPrice(2 gwei);
     vm.prank(OWNER);
     fm.setDepositConfig(fee, type(uint128).max, 0);
 
-    GasBurningSIPA lean = new GasBurningSIPA(address(portal), DEPOSIT_FEE, 400_000);
-    GasBurningSIPA padded = new GasBurningSIPA(address(portal), DEPOSIT_FEE, 700_000);
+    GasBurningSIPA lean = new GasBurningSIPA(address(portal), DEPOSIT_SWEEP_TIP, 400_000);
+    GasBurningSIPA padded = new GasBurningSIPA(address(portal), DEPOSIT_SWEEP_TIP, 700_000);
 
     (uint256 leanSubsidy, uint256 leanGas) = _burnSweep(lean);
     (uint256 paddedSubsidy, uint256 paddedGas) = _burnSweep(padded);

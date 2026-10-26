@@ -1,4 +1,4 @@
-import type { Fr } from '@aztec/aztec.js/fields';
+import type { Fr } from '@aztec-labs/aztec.js/fields';
 
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { type Hex, type PrivateKeyAccount, bytesToHex, concat, keccak256, toBytes } from 'viem';

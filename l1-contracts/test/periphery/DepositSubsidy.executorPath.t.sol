@@ -5,7 +5,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
-import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
@@ -16,6 +16,7 @@ import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
+import {DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 
 interface VmCooling {
   function cool(address) external;
@@ -111,7 +112,7 @@ abstract contract DepositSubsidyExecutorPathFixture is SweepGasFixture {
     (bool ok, bytes memory ret) = address(operationExecutor).call(_outer);
     require(ok, "relay reverted");
     txGas = RelayerTransaction.lastTxGas(_outer);
-    priced = _pricedGas(abi.decode(ret, (uint256)) - DEPOSIT_FEE, DEPOSIT_FEE);
+    priced = _pricedGas(abi.decode(ret, (uint256)) - DEPOSIT_SWEEP_TIP, DEPOSIT_SWEEP_TIP);
   }
 
   function _assertPaysNothing(address _target, bytes memory _call, address _feeRecipient) internal {
@@ -122,7 +123,9 @@ abstract contract DepositSubsidyExecutorPathFixture is SweepGasFixture {
     require(ok, "sweep reverted");
 
     assertEq(underlying.balanceOf(address(resweepSipa)), 0, "the sweep must still land");
-    assertEq(underlying.balanceOf(_feeRecipient) - recipientBefore, DEPOSIT_FEE, "the fee recipient must get the fee");
+    assertEq(
+      underlying.balanceOf(_feeRecipient) - recipientBefore, DEPOSIT_SWEEP_TIP, "the fee recipient must get the fee"
+    );
     assertEq(underlying.balanceOf(address(sm)), potBefore, "a sweep that is not a relayer transaction drew a subsidy");
   }
 
@@ -145,6 +148,7 @@ abstract contract DepositSubsidyExecutorPathFixture is SweepGasFixture {
     return abi.encodeCall(
       DepositSubsidy.deployAndSweepForSubsidy,
       (
+        forwardingTable,
         SIPABase.Intent.Deposit,
         _recoveryCommitment("recovery"),
         true,
@@ -163,14 +167,24 @@ abstract contract DepositSubsidyExecutorPathFixture is SweepGasFixture {
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
     return DepositSIPA(
       sipaFactory.deploySIPA(
-        address(depositSIPAImplementation), keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
+        address(depositSIPAImplementation),
+        keccak256(_intent),
+        _recoveryCommitment("recovery"),
+        ROLLUP_VERSION,
+        true,
+        forwardingTable
       )
     );
   }
 
   function _predictDepositSIPA(bytes memory _intent) internal view returns (address) {
     return sipaFactory.predictSIPA(
-      address(depositSIPAImplementation), keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
+      address(depositSIPAImplementation),
+      keccak256(_intent),
+      _recoveryCommitment("recovery"),
+      ROLLUP_VERSION,
+      true,
+      forwardingTable
     );
   }
 
@@ -183,11 +197,12 @@ abstract contract DepositSubsidyExecutorPathFixture is SweepGasFixture {
   }
 
   function _coolAll(address _sipa) internal {
-    address[12] memory a = [
+    address[13] memory a = [
       _sipa,
       address(sipaFactory),
       address(depositSIPAImplementation),
       address(portal),
+      address(forwardingTable),
       address(wiredInbox),
       address(rollup),
       address(registry),
@@ -218,6 +233,7 @@ contract DepositSubsidyExecutorPathTest is DepositSubsidyExecutorPathFixture {
   }
 
   function test_GivenATypicalResweepRelay_ThenTheDepositCeilingSitsAtOrAboveIt() external {
+    _openNextInboxBucket();
     (uint256 txGas,) = _relayFrom(payer, address(resweepSipa), _resweepCd(address(operationExecutor), ""));
     uint256 chainCost = txGas + HARNESS_TO_CHAIN_RELAY;
     uint256 ceiling = sm.SWEEP_GAS_DEPOSIT_CEILING();
@@ -227,6 +243,7 @@ contract DepositSubsidyExecutorPathTest is DepositSubsidyExecutorPathFixture {
   }
 
   function test_GivenATypicalFirstSweepRelay_ThenTheCeilingWithTheDeployAllowanceSitsAtOrAboveIt() external {
+    _openNextInboxBucket();
     (uint256 txGas,) = _relayFrom(payer, firstSipa, _deployCd(firstIntent));
     uint256 chainCost = txGas + HARNESS_TO_CHAIN_RELAY;
     uint256 ceiling = sm.SWEEP_GAS_DEPOSIT_CEILING() + sm.SWEEP_GAS_DEPLOY_ALLOWANCE();
@@ -242,17 +259,19 @@ contract DepositSubsidyExecutorPathTest is DepositSubsidyExecutorPathFixture {
     _assertPricedAtTheTransactionGas(txGas, priced);
   }
 
-  function test_GivenAPayerThatHoldsTheToken_WhenGasIsAtTheGuaranteedPrice_ThenTheRelayerTransactionSettles() external {
-    _assertSettlesAtTheGuaranteedPrice(payer);
+  function test_GivenAPayerThatHoldsTheToken_WhenGasIsAtTheGuaranteedPrice_ThenTheRelayerTransactionExecutes()
+    external
+  {
+    _assertExecutesAtTheGuaranteedPrice(payer);
   }
 
-  function test_GivenAPayerWithNoBalance_WhenGasIsAtTheGuaranteedPrice_ThenTheRelayerTransactionSettles() external {
-    _assertSettlesAtTheGuaranteedPrice(freshPayer);
+  function test_GivenAPayerWithNoBalance_WhenGasIsAtTheGuaranteedPrice_ThenTheRelayerTransactionExecutes() external {
+    _assertExecutesAtTheGuaranteedPrice(freshPayer);
   }
 
-  function _assertSettlesAtTheGuaranteedPrice(address _payer) internal {
+  function _assertExecutesAtTheGuaranteedPrice(address _payer) internal {
     uint256 tokenWeiPerEth = uint256(PRICED_FEED_ANSWER) * 1e10;
-    uint256 profit = Math.min(PRICED_MIN_PROFIT, DEPOSIT_FEE);
+    uint256 profit = Math.min(PRICED_MIN_PROFIT, DEPOSIT_SWEEP_TIP);
     uint256 gasPrice = (profit * 1e18) / ((UNDERPAY_TOLERANCE + RELAYER_CALLDATA_PADDING) * tokenWeiPerEth);
     vm.fee(gasPrice);
     vm.txGasPrice(gasPrice);
@@ -275,7 +294,7 @@ contract DepositSubsidyExecutorPathTest is DepositSubsidyExecutorPathFixture {
   }
 
   function test_GivenAClippedFirstSweepToAPayerWithNoBalance_ThenTheFreshBalanceIsPaidOnTopOfTheCeiling() external {
-    bytes memory padded = _deployCd(firstIntent, new bytes(8192));
+    bytes memory padded = _deployCd(firstIntent, new bytes(16_384));
     uint256 ceiling = sm.SWEEP_GAS_DEPOSIT_CEILING() + sm.SWEEP_GAS_DEPLOY_ALLOWANCE();
     uint256 snapshot = vm.snapshotState();
     (, uint256 pricedForHolder) = _relayFrom(payer, firstSipa, padded);

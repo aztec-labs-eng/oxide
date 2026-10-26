@@ -1,11 +1,11 @@
-import { ArchiverDataSourceBase, type ArchiverDataStores } from '@aztec/archiver';
-import type { BlockNumber, EpochNumber, SlotNumber } from '@aztec/foundation/branded-types';
-import type { Fr } from '@aztec/foundation/curves/bn254';
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import type { L2Tips } from '@aztec/stdlib/block';
-import { type L1RollupConstants, getEpochAtSlot } from '@aztec/stdlib/epoch-helpers';
-import { type L2ToL1MembershipWitness, computeL2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
-import type { BlockHeader, TxHash } from '@aztec/stdlib/tx';
+import { ArchiverDataSourceBase, type ArchiverDataStores } from '@aztec-labs/archiver';
+import type { BlockNumber, EpochNumber, SlotNumber } from '@aztec-labs/foundation/branded-types';
+import type { Fr } from '@aztec-labs/foundation/curves/bn254';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { L1SyncPoint, L2Frontier, L2Tips } from '@aztec-labs/stdlib/block';
+import { type L1RollupConstants, getEpochAtSlot } from '@aztec-labs/stdlib/epoch-helpers';
+import { type L2ToL1MembershipWitness, computeL2ToL1MembershipWitness } from '@aztec-labs/stdlib/messaging';
+import type { BlockHeader, TxEffectMembershipWitness, TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { SnapshotMeta, SnapshotMetaStore } from './snapshot_meta.js';
 
@@ -44,8 +44,13 @@ export class SnapshotDataSource extends ArchiverDataSourceBase {
   }
 
   /** Read from the stores, so no tip can point above the pinned block. */
-  getL2Tips(): Promise<L2Tips> {
-    return this.stores.blocks.getL2TipsData(this.meta.genesisBlockHash);
+  async getL2Tips(): Promise<L2Tips> {
+    return (await this.getL2Frontier()).tips;
+  }
+
+  /** Read from the stores. A snapshot does not sync from L1, so the frontier has no L1 sync point. */
+  async getL2Frontier(): Promise<L2Frontier> {
+    return { ...(await this.stores.blocks.getL2Frontier(this.meta.genesisBlockHash)), l1SyncPoint: undefined };
   }
 
   /**
@@ -108,6 +113,14 @@ export class SnapshotDataSource extends ArchiverDataSourceBase {
       messages.push((blocks ?? []).map(block => block.body.txEffects.map(txEffect => txEffect.l2ToL1Msgs)));
     }
     return messages;
+  }
+
+  getTxEffectMembershipWitness(): Promise<TxEffectMembershipWitness | undefined> {
+    return Promise.reject(notUsedBySnapshot('getTxEffectMembershipWitness'));
+  }
+
+  getL1SyncPoint(): Promise<L1SyncPoint | undefined> {
+    return Promise.reject(notUsedBySnapshot('getL1SyncPoint'));
   }
 
   getL1Timestamp(): Promise<bigint | undefined> {

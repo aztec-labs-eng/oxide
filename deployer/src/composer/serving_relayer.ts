@@ -35,8 +35,8 @@ export async function servingRelayer(store: Store, entry: ServingEntry): Promise
       const entries = await releases;
       const pinned = pinnedRelease(entries, stringField(receipt.portal, 'pinned Portal', address));
       if (pinned.rollupVersion !== receipt.rollupVersion) continue;
-      const advertised = entries.find(item => item.portal === entry.portal.toLowerCase());
-      if (!advertised || advertised.label !== entry.deploymentId ||
+      const advertised = entries.find(item => item.portal === entry.portal.toLowerCase() && item.label === entry.deploymentId);
+      if (!advertised ||
           advertised.rollupVersion !== entry.rollupVersion || advertised.token !== entry.token.toLowerCase()) continue;
       const policy = record(receipt.policy, 'relayer policy');
       const selected = selectReleases(entries, pinned, {

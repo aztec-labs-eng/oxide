@@ -1,6 +1,6 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import { bufferAsFields } from '@aztec/stdlib/abi';
-import { TxHash } from '@aztec/stdlib/tx';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { bufferAsFields } from '@aztec-labs/stdlib/abi';
+import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as ops from '@oxide/oxide-client/l2_operations.js';

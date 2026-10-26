@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-usage='usage: apply_names_release {accounts|name-core} UNIT_ID VAR_FILE {ACCOUNT_FACTORY_PINS_JSON|RECORDED_CALLS_JSON}'
-[[ $# -eq 4 ]] || { echo "$usage" >&2; exit 2; }
+usage='usage: apply_names_release {accounts UNIT_ID VAR_FILE ACCOUNT_FACTORY_PINS_JSON|name-core UNIT_ID VAR_FILE|forwarding-table UNIT_ID VAR_FILE} RECORDED_CALLS_JSON'
+[[ $# -eq 4 || ($# -eq 5 && $1 == accounts) ]] || { echo "$usage" >&2; exit 2; }
 
 project=$1
 unit_id=$2
 var_file=$(realpath "$3")
 extra_file=$(realpath "$4")
+calls_file=$(realpath "${5:-$4}")
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)
 : "${TARGET_ENVIRONMENT:?TARGET_ENVIRONMENT is required}"
 
 case "$project" in
   accounts) kind=accounts ;;
   name-core) kind=nameCore ;;
+  forwarding-table) kind=forwardingTable ;;
   *) echo "$usage" >&2; exit 2 ;;
 esac
 
@@ -22,12 +24,10 @@ workspace=$(bash deployer/bash/etherplan/etherplan_workspace.sh "$TARGET_ENVIRON
 variables=(--var-file "$var_file" --var "mixer=$(corepack yarn deploy unit_id "$kind" "$unit_id" --mixer)")
 plan_file="$root/etherplan/$project/.etherplan/$workspace/plan.json"
 
-# A repoint call conflicts while it expects the zero value, and a bless conflicts when its slot is taken; each plan
-# shows what they read now. A raised SIPAFactory generation moves the factory, whose repoints only the next plan
-# shows, so plan again until the inputs settle.
-if [[ $project == name-core ]]; then
+# A repoint call conflicts while it expects the zero value; each plan shows what it reads now. Plan again until
+# the inputs settle.
+if [[ $project != accounts || $# -eq 5 ]]; then
   previous_vars="$(dirname "$var_file")/$project-previous.ethpvars"
-  factory_file="$(dirname "$var_file")/$project-factory.json"
   rm -f "$previous_vars.json"
   printf '\n' > "$previous_vars"
   for _ in 1 2 3; do
@@ -36,7 +36,7 @@ if [[ $project == name-core ]]; then
       --var-file "$previous_vars" || status=$?
     [[ $status -le 1 && -f $plan_file ]] || exit "$status"
     settled=$(cat "$previous_vars")
-    corepack yarn deploy names_plan_inputs "$project" "$plan_file" "$extra_file" "$previous_vars" "$factory_file"
+    corepack yarn deploy names_plan_inputs "$project" "$plan_file" "$calls_file" "$previous_vars"
     [[ $(cat "$previous_vars") != "$settled" ]] || break
   done
   variables+=(--var-file "$previous_vars")
@@ -66,13 +66,8 @@ fi
     "${variables[@]}"
 )
 corepack yarn deploy run_etherplan apply "etherplan/$project" "$workspace" "${variables[@]}"
-# After apply the repoint calls hold their new values, so the repeat plan expects those. It keeps a raised
-# SIPAFactory generation.
+# After apply the repoint calls hold their new values, so the repeat plan expects those.
 repeat_variables=(--var-file "$var_file" --var "mixer=$(corepack yarn deploy unit_id "$kind" "$unit_id" --mixer)")
-if [[ $project == name-core ]]; then
-  generation=$(jq -r '.sipaFactoryGeneration // empty' "$previous_vars.json")
-  [[ -z $generation ]] || repeat_variables+=(--var "sipaFactoryGeneration=$generation")
-fi
 corepack yarn deploy run_etherplan plan "etherplan/$project" "$workspace" "${repeat_variables[@]}"
 corepack yarn deploy verify_names_repeat_plan "$project" "$plan_file"
 if [[ -n ${NAMES_PLAN_DIR:-} ]]; then

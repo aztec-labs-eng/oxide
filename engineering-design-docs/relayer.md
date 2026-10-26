@@ -73,7 +73,7 @@ On a match, the relayer drops the operation.
 
 ## Payout and profit
 
-All amounts are in `payoutToken`, converted from ETH with the Chainlink ETH/USD price.
+All amounts are in `payoutToken`, converted from ETH with the Chainlink ETH/USD price and the USD value of `payoutToken`. The relayer reads no market price for a token: a USD token is worth one USD, and an ERC-4626 share of a USD token, for example sUSDS, is worth the assets that the vault converts it to.
 
 The `OperationExecutor` sends the full payout of an operation to the relayer. It reverts when:
 - `payout < max(minPayout, gasToCover × tx.gasprice)`
@@ -91,30 +91,63 @@ This section uses these terms:
 ### Evaluation sequence
 
 1. Simulate `OperationExecutor::execute` with `minPayout = 0`, `gasToCover = 0` and `tokenWeiPerEth = 0`. The result is `payout`, the amount that the operation sends to the relayer.
-2. Estimate the gas of `execute` with `minPayout = payout`. Add calldata padding for the two nonzero arguments in the sent transaction. The result is the gas limit.
-3. Simulate `execute` again with `minPayout = payout`. Add the same calldata padding to the gas that it uses after refunds. The result is `gasToCover`.
+2. Simulate `execute` again with `minPayout = payout`. Add calldata padding for the two nonzero arguments in the sent transaction to the gas that it uses after refunds. The result is `gasToCover`.
+3. Simulate `execute` a third time with `minPayout = payout`, at a gas limit of 3/2 of the gas that step 2 uses. If this simulation fails, double the gas limit and simulate again, up to 15M gas. If the simulation fails at 15M gas, defer the operation. Add the same calldata padding to the gas limit of the simulation that passes. The result is the gas limit. If 2/3 of the gas limit is more than `gasToCover`, set `gasToCover` to 2/3 of the gas limit.
 4. If `payout < gasToCover × (baseFee + priorityFee)`, defer the operation and evaluate it again later.
-5. Send `execute` with the gas limit from step 2, `minPayout = 0`, `gasToCover` from step 3, and `tokenWeiPerEth` from the Chainlink ETH/USD price. Each transaction contains one operation, because a subsidy pays only a [relayer transaction](./subsidy.md#relayer-transaction).
+5. Send `execute` with the gas limit from step 3, `minPayout = 0`, `gasToCover` from step 2, and `tokenWeiPerEth` from the Chainlink ETH/USD price and the USD value of `payoutToken`. Each transaction contains one operation, because a subsidy pays only a [relayer transaction](./subsidy.md#relayer-transaction).
+
+#### Why the simulations use one block
+
+All simulations use `eth_simulateV1` on the same block: a new block on top of the latest block. A payout can change with the block. For example, a subsidy pays for the work that only the first call in a block does, such as the sUSDS drip. A step on a different block, such as `eth_estimateGas` on the latest block, can then require a payout that the operation does not pay on that block.
+
+#### Why the gas of each simulation is less than 2^24
+
+A transaction can use at most 2^24 gas (EIP-7825). Above this cap, an RPC node can execute a call with a different gas price. A subsidy that pays for gas at `tx.gasprice` then pays a different amount than in the sent transaction. Thus each simulation uses at most 15M gas, and the gas limit is at most 15M gas.
+
+`eth_estimateGas` starts at the block gas limit, which is more than 2^24 on Sepolia and on mainnet. At that limit, a subsidy can pay less than the quoted payout, so the estimate reverts and the relayer defers the operation. This is a second reason why the relayer does not use `eth_estimateGas`.
 
 #### Why step 1 uses zeroes
 
 Step 1 measures the payout without a revert from the gas cost or from `minPayout`. With zero arguments, the executor requires a payout of `0`.
 
-#### Why step 2 sets `minPayout = payout`
+#### Why step 3 sets `minPayout = payout`
 
-`eth_estimateGas` returns the lowest gas limit at which the transaction does not revert. This limit can select a cheaper path than the quoted path:
+A lower gas limit can select a cheaper path than the quoted path:
 
 - The target can run its work in a `try/catch`, and pay the relayer after the catch.
 - A call can use only 63/64 of the remaining gas (EIP-150), and the caller keeps the other 1/64. At a low gas limit, the work runs out of gas and uses all of its gas. The target continues in the catch on the 1/64 that it kept.
 - If the payout on the cheaper path covers the gas, the relayer gets a payout for an operation whose work did not run, and marks the operation as executed.
 
-With `minPayout = payout`, the estimate reverts on any path that pays less than the quoted payout.
+With `minPayout = payout`, the simulation at the gas limit reverts on any path that pays less than the quoted payout. Then the relayer does not send.
+
+#### Why the gas limit is 3/2 of the gas used
+
+The gas before refunds is at most 5/4 of the gas after refunds (EIP-3529). The rest covers the gas that the 63/64 rule keeps back in nested calls. Step 3 confirms that the limit is sufficient.
+
+#### Why step 3 doubles the gas limit
+
+A target can require more gas left than it uses. For example, an ERC-4337 EntryPoint requires the gas limits that a user operation declares, and these can be much more than the gas that the user operation uses. At 3/2 of the gas used, such a target reverts. Step 3 doubles the gas limit until a simulation passes, and the relayer sends the gas limit of that simulation.
+
+#### Why `gasToCover` is at least 2/3 of the gas limit
+
+The executor makes sure only that the payout covers `gasToCover`. The relayer pays for all gas that the sent transaction uses, up to the gas limit. A target that finds out that it runs in a simulation can use little gas in each simulation, and require a high gas limit. Then it can use all of the gas limit in the sent transaction.
+
+With `gasToCover` at least 2/3 of the gas limit, the gas that the payout does not cover is at most half of the gas that it covers. The target pays the full payout, so this attack costs it at least two times what the relayer loses. At the first gas limit of 3/2 of the gas used, 2/3 of the gas limit is not more than the simulated `gasToCover`, so this rule changes only the gas to cover of an operation that needs a higher gas limit.
 
 #### Why step 5 sets `minPayout = 0`
 
 A subsidy pays for gas at `tx.gasprice`, so the payout at inclusion is not the quoted payout. If the base fee falls, the subsidy falls. Then a send with `minPayout = payout` reverts, although the relayer still breaks even.
 
 Thus the send uses `minPayout = 0`, and the gas cost from `gasToCover` makes sure that the payout covers the gas.
+
+### Older executors
+
+A manifest entry keeps the `OperationExecutor` that it was deployed with. An executor deployed before the gas cost argument has `execute(target, data, payoutToken, minPayout)`, and it checks only `minPayout`. At startup, the relayer reads the `execute` selector in the code of each entry's executor. For an older executor, the relayer:
+- calls the four-argument `execute` in each step,
+- sends `minPayout = gasToCover × maxFeePerGas`, because `tx.gasprice` is never more than `maxFeePerGas`,
+- sends the operation only when `payout` covers that `minPayout`.
+
+Thus the relayer does not lose money on an older entry, but it defers more subsidized operations there than on a new entry.
 
 ### Where the profit comes from
 
@@ -128,11 +161,11 @@ The relayer does not add a margin to the gas cost. Relaying is permissionless, s
 
 ## Deployment compatibility
 
-The relayer reads the public schema v4 `v<major>/<environment>/releases.json`, which lists every published deployment with a channel. Its required `OXIDE_PORTAL` selects one pinned entry and therefore one L2. At startup, the process checks that the Aztec node reports that entry's rollup version. It starts a worker for each entry on that L2 with `withdrawalProtocol: "l1-operation"`, except Portals in its exclude list and, when an accepted payout-token list is configured, entries whose advertised token is not in the list. A worker checks each operation's chosen payout token against its accepted tokens too. The pinned entry follows the same worker policy; its `fpc-funding` and `epoch-proofs` modes still follow the pin when its worker is skipped.
+The relayer reads the public schema v5 `v<major>/<environment>/releases.json`, which lists every published deployment with a channel. A deployment lists its bridges, one for each Portal, and the relayer reads each bridge as its own entry, with the fields that its deployment shares. Its required `OXIDE_PORTAL` selects one pinned entry and therefore one L2. At startup, the process checks that the Aztec node reports that entry's rollup version. It starts a worker for each entry on that L2 with `withdrawalProtocol: "l1-operation"`, except Portals in its exclude list and, when an accepted payout-token list is configured, entries whose advertised token is not in the list. A worker checks each operation's chosen payout token against its accepted tokens too. The pinned entry follows the same worker policy; its `fpc-funding` and `epoch-proofs` modes still follow the pin when its worker is skipped.
 
-Each selected deployment uses its own Portal, Broadcaster, executor, enclave and SQLite file. The pinned worker starts inline and can stop process startup; other workers have bounded retries and do not stop the process. The relayer rereads the list every five minutes to add workers, without stopping workers whose entries disappear. A failed refresh leaves existing workers running. Two selected entries may share one Broadcaster; this currently logs a warning because both workers can inspect the same operation. Discovery resumes saved state or starts at the proven tip on a fresh database because broadcast payloads have a limited lifetime.
+Each selected deployment uses its own Portal, Broadcaster, executor, enclave and SQLite file. The pinned worker starts inline and can stop process startup; other workers have bounded retries and do not stop the process. The relayer rereads the list every five minutes to add workers, without stopping workers whose entries disappear. A failed refresh leaves existing workers running. Selected entries can share one Broadcaster: the bridges of one deployment always do, and deployments can reuse a channel. The workers of those entries read the same operations, so the relayer gives each operation to exactly one of them. Discovery resumes saved state or starts at the proven tip on a fresh database because broadcast payloads have a limited lifetime. FPC-funding services stay with the primary deployment. Epoch-proof services use the primary deployment by default. The operator can choose the tokens that the prover accepts as payout. Then the epoch-proof services use each deployment on the same rollup version whose portal pays in one of these tokens.
 
-Relayer IDs are independent deployments. Several IDs can serve the same L2 and Portal, but a single process uses one Aztec node and one L2. Each ID has its own signer and state; running replicas under one ID needs a separate ownership design. The entry publisher writes category files under `bridges/` or `namesystems/` and the channel-bearing environment list, while the relayer has no dependency on a deployment receipt. A full deployment may be published when no relayer serves it: its registration and CCIP smoke run, the funded-deposit step is marked skipped, and a later composition can upgrade that evidence after a relayer begins serving the Portal.
+Relayer IDs are independent deployments. Several IDs can serve the same L2 and Portal, but a single process uses one Aztec node and one L2. Each ID has its own signer and state; running replicas under one ID needs a separate ownership design. The entry publisher writes category files under `bridges/` or `apps/` and the channel-bearing environment list, while the relayer has no dependency on a deployment receipt. A full deployment may be published when no relayer serves it: its registration and CCIP smoke run, the funded-deposit step is marked skipped, and a later composition can upgrade that evidence after a relayer begins serving the Portal.
 
 ## Releases
 

@@ -3,7 +3,14 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 
-import { MIGRATION_KINDS, type MigrationKind, SUPPORTED_PROTOCOL_VERSIONS, commit, label } from './protocol.js';
+import {
+  MIGRATION_KINDS,
+  type MigrationKind,
+  SUPPORTED_PROTOCOL_VERSIONS,
+  commit,
+  isSupportedVersion,
+  label,
+} from './protocol.js';
 
 export const SOURCE_LIST_SCHEMA_VERSION = 1;
 
@@ -88,7 +95,7 @@ export function parseSourceList(json: unknown): SourceList {
       throw new Error(`The source list names source ${source.id} more than once`);
     }
     seen.add(source.id);
-    if (!isFromCheckout(source) && !(SUPPORTED_PROTOCOL_VERSIONS as readonly number[]).includes(source.protocol)) {
+    if (!isFromCheckout(source) && !isSupportedVersion(source.protocol)) {
       throw new Error(
         `Source ${source.id} speaks protocol ${source.protocol}, but the destination speaks only ` +
           `${SUPPORTED_PROTOCOL_VERSIONS.join(', ')}. The destination must keep every listed source's protocol.`,

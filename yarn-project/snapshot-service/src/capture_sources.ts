@@ -1,7 +1,7 @@
-import { createAztecNodeClient } from '@aztec/aztec.js/node';
-import { getPublicClient } from '@aztec/ethereum/client';
-import { InboxContract, OutboxContract } from '@aztec/ethereum/contracts';
-import { createLogger } from '@aztec/foundation/log';
+import { createAztecNodeClient } from '@aztec-labs/aztec.js/node';
+import { getPublicClient } from '@aztec-labs/ethereum/client';
+import { InboxContract, OutboxContract } from '@aztec-labs/ethereum/contracts';
+import { createLogger } from '@aztec-labs/foundation/log';
 
 import type { CaptureSources, InboxMessage, InboxMessageSource } from './capture.js';
 
@@ -53,10 +53,8 @@ export class InboxMessageScanner implements InboxMessageSource {
         messages.push({
           index: log.args.index,
           leaf: log.args.leaf,
-          checkpointNumber: log.args.checkpointNumber,
           l1BlockNumber: log.l1BlockNumber,
-          l1BlockHash: log.l1BlockHash,
-          rollingHash: log.args.rollingHash,
+          inboxRollingHash: log.args.inboxRollingHash,
         });
       }
     }

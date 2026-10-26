@@ -1,8 +1,8 @@
-import { BlockNumber, CheckpointNumber, EpochNumber, SlotNumber } from '@aztec/foundation/branded-types';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { SiloedTag } from '@aztec/stdlib/logs';
-import { MerkleTreeId } from '@aztec/stdlib/trees';
-import { TxHash, TxStatus } from '@aztec/stdlib/tx';
+import { BlockNumber, CheckpointNumber, EpochNumber, SlotNumber } from '@aztec-labs/foundation/branded-types';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { SiloedTag } from '@aztec-labs/stdlib/logs';
+import { MerkleTreeId } from '@aztec-labs/stdlib/trees';
+import { TxHash, TxStatus } from '@aztec-labs/stdlib/tx';
 
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 
@@ -65,7 +65,7 @@ describe('startSnapshotServer', () => {
     expect(await client.getNoteHashMembershipWitness(block.number, noteHash)).toBeDefined();
     const [found] = await client.findLeavesIndexes(block.number, MerkleTreeId.NOTE_HASH_TREE, [noteHash]);
     expect(found!.l2BlockNumber).toEqual(block.number);
-    expect(await client.getL1ToL2MessageCheckpoint(fixture.messages.get(2)![0])).toBe(2);
+    expect(await client.getL1ToL2MessageIndex(fixture.messages.get(2)![0])).toBe(2n);
     expect(await client.getL2ToL1Messages(EpochNumber(0))).toHaveLength(2);
   });
 
@@ -78,6 +78,18 @@ describe('startSnapshotServer', () => {
     await expect(
       client.getNoteHashMembershipWitness(BlockNumber(Number(fixture.meta.pinnedBlockNumber) + 1), Fr.ONE),
     ).rejects.toThrow('above the snapshot');
+  });
+
+  it('serves an archive witness at the archive of the pinned tip, and accepts only an archive selector', async () => {
+    const tip = fixture.blocks[fixture.blocks.length - 1];
+    const target = fixture.blocks[0];
+    const witness = await client.getBlockHashMembershipWitnessAtArchive(
+      { archive: tip.archive.root },
+      await target.hash(),
+    );
+    expect(witness!.leafIndex).toBe(BigInt(target.number));
+    const withNumber = { archive: tip.archive.root, number: tip.number } as unknown as { archive: Fr };
+    await expect(client.getBlockHashMembershipWitnessAtArchive(withNumber, await target.hash())).rejects.toThrow();
   });
 
   it('answers a method outside the snapshot subset with a method-not-found error', async () => {
@@ -189,6 +201,11 @@ async function makeWireCases(fixture: TestSnapshot): Promise<WireCase[]> {
       name: 'archive membership witness',
       args: [block.number, await earlier.hash()],
     },
+    {
+      method: 'getBlockHashMembershipWitnessAtArchive',
+      name: 'archive membership witness at an exact archive root',
+      args: [{ archive: fixture.blocks[fixture.blocks.length - 1].archive.root }, await earlier.hash()],
+    },
     { method: 'getPublicDataWitness', name: 'public data witness', args: [block.number, slot] },
     {
       method: 'getNoteHashMembershipWitness',
@@ -205,7 +222,7 @@ async function makeWireCases(fixture: TestSnapshot): Promise<WireCase[]> {
       name: 'L1 to L2 message membership witness',
       args: [block.number, message],
     },
-    { method: 'getL1ToL2MessageCheckpoint', name: 'L1 to L2 message checkpoint', args: [message] },
+    { method: 'getL1ToL2MessageIndex', name: 'L1 to L2 message index', args: [message] },
     { method: 'getL2ToL1Messages', name: 'L2 to L1 messages of an epoch', args: [EpochNumber(0)] },
     {
       method: 'getL2ToL1MembershipWitness',

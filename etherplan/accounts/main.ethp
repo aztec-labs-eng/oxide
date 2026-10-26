@@ -1,5 +1,9 @@
-# accounts deployment: the permanent name contracts. Registered names and user records live here, so these
-# contracts are never replaced; replaceable name contracts belong to name-core.
+# accounts deployment: the permanent name contracts. Registered names live in the NameRegistry, so it and the account
+# factory are never replaced; replaceable name contracts belong to name-core. A new AccountMetadataRegistry code
+# deploys a new registry and repoints the NameRegistry to it; the user records of the earlier registry stay there.
+# An accounts seed can adopt the three contracts that an earlier pipeline deployed: prepare_accounts then sets the
+# existing* variables, and each contract is verified at its address, without its build's metadata, in place of a
+# deployment.
 
 chain_id = var.chainId
 mixer = var.mixer
@@ -8,7 +12,10 @@ resource "contract" "nameRegistry" {
   artifact = "../../dist/l1_name_registration/artifacts/NameRegistry.sol/NameRegistry.json"
   source = "src/periphery/NameRegistry.sol"
   name = "NameRegistry"
-  salt = derive
+  address = var.existingNameRegistry
+  salt = var.existingNameRegistry == null ? derive : null
+  code_hash = var.existingNameRegistryCodeHash
+  ignore_metadata = var.existingNameRegistry == null ? null : true
   args = [var.owner, var.domainOwner]
 }
 
@@ -22,7 +29,10 @@ resource "contract" "accountMetadataRegistry" {
   artifact = "../../dist/l1_name_registration/artifacts/AccountMetadataRegistry.sol/AccountMetadataRegistry.json"
   source = "src/periphery/AccountMetadataRegistry.sol"
   name = "AccountMetadataRegistry"
-  salt = derive
+  address = var.existingAccountMetadataRegistry
+  salt = var.existingAccountMetadataRegistry == null ? derive : null
+  code_hash = var.existingAccountMetadataRegistryCodeHash
+  ignore_metadata = var.existingAccountMetadataRegistry == null ? null : true
   args = [contracts.nameRegistry.address]
   after = [contracts.nameRegistry]
 }
@@ -36,10 +46,12 @@ resource "contract" "accountFactory" {
   artifact = "../../dist/l1_name_registration/artifacts/OxideAccountFactory.sol/OxideAccountFactory.json"
   source = "src/periphery/OxideAccountFactory.sol"
   name = "OxideAccountFactory"
-  salt = derive
+  address = var.existingAccountFactory
+  salt = var.existingAccountFactory == null ? derive : null
   code_hash = var.accountFactoryCodeHash
-  creation_proof_mode = "pinned_runtime"
-  created_code = [{ getter = "implementation", create_nonce = 1, code_hash = var.accountImplementationCodeHash }]
+  ignore_metadata = var.existingAccountFactory == null ? null : true
+  creation_proof_mode = var.existingAccountFactory == null ? "pinned_runtime" : null
+  created_code = var.existingAccountFactory == null ? [{ getter = "implementation", create_nonce = 1, code_hash = var.accountImplementationCodeHash }] : null
   args = []
 }
 
@@ -54,7 +66,7 @@ resource "call" "setAccountMetadataRegistry" {
 resource "check" "setAccountMetadataRegistryResult" {
   target = calls.setAccountMetadataRegistry
   getter = "accountMetadataRegistry"
-  before = "0x0000000000000000000000000000000000000000"
+  before = var.previousAccountMetadataRegistry
   equals = contracts.accountMetadataRegistry.address
 }
 
@@ -82,4 +94,39 @@ variable "accountFactoryCodeHash" {
 
 variable "accountImplementationCodeHash" {
   type = bytes32
+}
+variable "previousAccountMetadataRegistry" {
+  type = address
+  default = "0x0000000000000000000000000000000000000000"
+  description = "The registry the NameRegistry points at before a new registry code repoints it."
+}
+
+variable "existingNameRegistry" {
+  type = address
+  default = null
+  description = "A NameRegistry an accounts seed adopts in place of deploying one."
+}
+
+variable "existingNameRegistryCodeHash" {
+  type = bytes32
+  default = null
+  description = "The runtime code hash of the adopted NameRegistry."
+}
+
+variable "existingAccountMetadataRegistry" {
+  type = address
+  default = null
+  description = "An AccountMetadataRegistry an accounts seed adopts in place of deploying one."
+}
+
+variable "existingAccountMetadataRegistryCodeHash" {
+  type = bytes32
+  default = null
+  description = "The runtime code hash of the adopted AccountMetadataRegistry."
+}
+
+variable "existingAccountFactory" {
+  type = address
+  default = null
+  description = "An account factory an accounts seed adopts in place of deploying one; accountFactoryCodeHash pins its code."
 }

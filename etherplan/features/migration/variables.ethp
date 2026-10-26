@@ -1,0 +1,70 @@
+# Variables that prepare_feature_inputs writes for every feature.
+
+variable "mixer" {
+  type = string
+}
+
+variable "chainId" {
+  type = number
+}
+
+# The owner of the MigrationSubsidy.
+variable "owner" {
+  type = address
+}
+
+# The new bridge, bound as role destination. prepare_feature_inputs reads these from its current revision.
+variable "destinationPortal" {
+  type = address
+}
+
+variable "destinationPortalCodeHash" {
+  type = bytes32
+}
+
+variable "destinationUnderlying" {
+  type = address
+}
+
+# The old Portal of the same underlying token, for example the Portal of the previous rollup version.
+variable "sourcePortal" {
+  type = address
+}
+
+variable "sourcePortalCodeHash" {
+  type = bytes32
+}
+
+# The token that the subsidy pays relayers in, such as DAI, and the ETH/USD feed that prices the gas.
+variable "payoutToken" {
+  type = address
+}
+
+variable "payoutTokenCodeHash" {
+  type = bytes32
+}
+
+variable "priceFeed" {
+  type = address
+}
+
+variable "priceFeedCodeHash" {
+  type = bytes32
+}
+
+# The runtime hash of the channel's OperationExecutor. The subsidy pays only callers that run this code.
+variable "operationExecutorCodeHash" {
+  type = bytes32
+}
+
+# The pinned runtimes of the executor and the subsidy that it creates. feature_pins computes them on a fork of the L1
+# and passes them to every plan; check_feature_plan rejects a plan that uses these defaults.
+variable "migrationExecutorCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}
+
+variable "migrationExecutorSubsidyCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}

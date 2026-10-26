@@ -1,0 +1,7 @@
+{
+  "region": "eu-west-2",
+  "tableName": "oxide-etherplan-devnext",
+  "bucket": "oxide-etherplan-devnext-537528034684",
+  "kmsKeyId": "arn:aws:kms:eu-west-2:537528034684:key/6df9d44e-f249-4855-af5b-7addff49f18d",
+  "confirmations": 1
+}

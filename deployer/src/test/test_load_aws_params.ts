@@ -124,6 +124,25 @@ test('the loader resolves shared references, unit identities, and JSON fields', 
   assert.match(result.stderr, /oxide\/dev\/shared\/l1-rpc-url/);
 });
 
+test('the domain owner and the resolver operator fall back to the name owner and its keystore', () => {
+  const names = [
+    'DOMAIN_OWNER',
+    'DOMAIN_OWNER_KEYSTORE_JSON',
+    'RESOLVER_OPERATOR',
+    'RESOLVER_OPERATOR_KEYSTORE_JSON',
+    'RESOLVER_OPERATOR_KEYSTORE_PASSWORD',
+  ];
+  const result = source(names, names);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    DOMAIN_OWNER: '0x1111111111111111111111111111111111111111',
+    DOMAIN_OWNER_KEYSTORE_JSON: keystore,
+    RESOLVER_OPERATOR: '0x1111111111111111111111111111111111111111',
+    RESOLVER_OPERATOR_KEYSTORE_JSON: keystore,
+    RESOLVER_OPERATOR_KEYSTORE_PASSWORD: 'password',
+  });
+});
+
 test('unit credentials require their own ID and never use an environment fallback', () => {
   const withoutId = load(['RESOLVER_PRIVATE_KEY']);
   assert.equal(withoutId.status, 1);

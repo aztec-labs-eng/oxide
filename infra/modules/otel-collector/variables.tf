@@ -104,3 +104,104 @@ variable "global_otel_endpoint" {
     error_message = "global_otel_endpoint must be https://otel.aztec-labs.com or null."
   }
 }
+
+variable "aws_metrics_image" {
+  description = "YACE image, pinned by digest. Runs only when global forwarding is on."
+  type        = string
+  default     = "quay.io/prometheuscommunity/yet-another-cloudwatch-exporter:v0.68.0@sha256:651b4041d9c3289f7766fac755127fe610ed7857c6dec687dc66015b7ac987be"
+}
+
+variable "aws_metrics_interval_seconds" {
+  description = "CloudWatch period and poll interval of the AWS metrics exporter."
+  type        = number
+  default     = 300
+
+  validation {
+    condition     = var.aws_metrics_interval_seconds >= 60 && var.aws_metrics_interval_seconds % 60 == 0
+    error_message = "aws_metrics_interval_seconds must be a multiple of 60, at least 60."
+  }
+}
+
+variable "aws_metrics_jobs" {
+  description = "AWS metrics to export, by CloudWatch namespace. dimensions must identify one resource, or account-wide totals leak in. nil_to_zero exports 0 for empty periods."
+  type = map(object({
+    dimensions = list(string)
+    metrics = list(object({
+      name        = string
+      statistics  = list(string)
+      nil_to_zero = optional(bool, false)
+    }))
+  }))
+  default = {
+    "AWS/Lambda" = {
+      dimensions = ["FunctionName"]
+      metrics = [
+        { name = "Invocations", statistics = ["Sum"], nil_to_zero = true },
+        { name = "Errors", statistics = ["Sum"], nil_to_zero = true },
+        { name = "Throttles", statistics = ["Sum"], nil_to_zero = true },
+        { name = "Duration", statistics = ["Average", "p95"] },
+      ]
+    }
+    "ECS/ContainerInsights" = {
+      dimensions = ["ClusterName", "ServiceName"]
+      metrics = [
+        { name = "CpuUtilized", statistics = ["Average"] },
+        { name = "MemoryUtilized", statistics = ["Average"] },
+        { name = "RunningTaskCount", statistics = ["Minimum"] },
+        { name = "DesiredTaskCount", statistics = ["Maximum"] },
+      ]
+    }
+    "AWS/EC2" = {
+      dimensions = ["InstanceId"]
+      metrics = [
+        { name = "CPUUtilization", statistics = ["Average"] },
+        { name = "StatusCheckFailed", statistics = ["Maximum"] },
+      ]
+    }
+    "AWS/AutoScaling" = {
+      dimensions = ["AutoScalingGroupName"]
+      metrics = [
+        { name = "GroupInServiceInstances", statistics = ["Minimum"] },
+        { name = "GroupDesiredCapacity", statistics = ["Maximum"] },
+      ]
+    }
+    "AWS/SQS" = {
+      dimensions = ["QueueName"]
+      metrics = [
+        { name = "ApproximateNumberOfMessagesVisible", statistics = ["Maximum"] },
+        { name = "ApproximateAgeOfOldestMessage", statistics = ["Maximum"] },
+      ]
+    }
+    "AWS/RDS" = {
+      dimensions = ["DBInstanceIdentifier"]
+      metrics = [
+        { name = "CPUUtilization", statistics = ["Average"] },
+        { name = "DatabaseConnections", statistics = ["Maximum"] },
+        { name = "FreeStorageSpace", statistics = ["Minimum"] },
+        { name = "FreeableMemory", statistics = ["Minimum"] },
+      ]
+    }
+    "AWS/ElastiCache" = {
+      dimensions = ["CacheClusterId"]
+      metrics = [
+        { name = "EngineCPUUtilization", statistics = ["Maximum"] },
+        { name = "Evictions", statistics = ["Sum"], nil_to_zero = true },
+        { name = "CurrConnections", statistics = ["Maximum"] },
+      ]
+    }
+    "AWS/ApiGateway" = {
+      dimensions = ["ApiId", "Stage"]
+      metrics = [
+        { name = "Count", statistics = ["Sum"], nil_to_zero = true },
+        { name = "4xx", statistics = ["Sum"], nil_to_zero = true },
+        { name = "5xx", statistics = ["Sum"], nil_to_zero = true },
+        { name = "Latency", statistics = ["Average", "p95"] },
+      ]
+    }
+  }
+
+  validation {
+    condition     = alltrue([for job in values(var.aws_metrics_jobs) : length(job.dimensions) > 0 && length(job.metrics) > 0])
+    error_message = "every aws_metrics_jobs entry needs a non-empty dimensions list and at least one metric."
+  }
+}

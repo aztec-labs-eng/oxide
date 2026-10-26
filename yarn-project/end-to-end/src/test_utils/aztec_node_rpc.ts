@@ -3,9 +3,9 @@ import {
   getApiKeyAuthMiddleware,
   sha256Hash,
   startHttpRpcServer,
-} from '@aztec/foundation/json-rpc/server';
-import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
-import { type ProverNodeApi, ProverNodeApiSchema } from '@aztec/stdlib/interfaces/server';
+} from '@aztec-labs/foundation/json-rpc/server';
+import { AztecNodeApiSchema } from '@aztec-labs/stdlib/interfaces/client';
+import { type ProverNodeApi, ProverNodeApiSchema } from '@aztec-labs/stdlib/interfaces/server';
 
 import http from 'http';
 

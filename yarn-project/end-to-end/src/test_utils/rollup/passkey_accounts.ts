@@ -1,10 +1,10 @@
 // Passkey test accounts for the e2e suites. The refund circuits authorize a refund with the P-256 passkey the
 // account address commits to, so every account that holds notes or deposits in these suites is a
 // `PasskeyTestAccount` (see `noir-projects/passkey_test_account_contract`) instead of a Schnorr account.
-import type { InitialAccountData } from '@aztec/accounts/testing';
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { GrumpkinScalar } from '@aztec/aztec.js/fields';
-import type { EndToEndContext } from '@aztec/end-to-end/fixtures/utils.js';
+import type { InitialAccountData } from '@aztec-labs/accounts/testing';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import type { EndToEndContext } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import {
   PasskeyTestAccountContract,
@@ -34,19 +34,20 @@ export async function createFundedPasskeyTestAccounts(
   wallet: EndToEndContext['wallet'],
   accounts: PasskeyTestAccountData[],
 ): Promise<void> {
-  for (const { secret, salt, signer, address } of accounts) {
+  for (const { secret, salt, signers, passkeySet, address } of accounts) {
+    const [signer] = signers;
     // The `ecdsasecp256r1` type picks the ECDSA stub for kernelless-override simulation; the stub's auth witnesses
     // have the same 64-byte shape as the passkey account's.
     const manager = await wallet.createAccount({
       secret,
       salt,
       type: 'ecdsasecp256r1',
-      contract: new PasskeyTestAccountContract(signer),
+      contract: new PasskeyTestAccountContract(signer, passkeySet),
     });
     if (!manager.address.equals(address)) {
       throw new Error(`Wallet derived ${manager.address} for passkey test account ${address}`);
     }
-    await storePasskeyInPxe(wallet, address, signer);
+    await storePasskeyInPxe(wallet, address, signer, passkeySet);
   }
 }
 

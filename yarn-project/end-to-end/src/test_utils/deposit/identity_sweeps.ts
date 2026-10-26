@@ -1,13 +1,11 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { EthAddress } from '@aztec/foundation/eth-address';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 
 import {
   CANONICAL_ENTRY_POINT_V08,
   EMPTY_SIGNED_TERMS,
   type R1PublicKeyArg,
-  type SipaDeployArgs,
   SipaIntent,
   type UserRecordArg,
   accountPersonalSignHash,
@@ -15,15 +13,11 @@ import {
   buildSipaDeployAndSweepOperation,
   claimName,
   deployAccount,
-  encodeMetadataUpdateIntentData,
-  encodeMetadataUpdateProofs,
   encodeRegistrationIntentData,
   encodeRegistrationProofs,
   encodeRegistrationRecord,
   getAccountNonce,
   getUserOpHash,
-  metadataUpdateDigest,
-  oxideAccountPersonalSignDigest,
   predictAccountAddressLocally,
   predictSIPA,
   signDomainAuth,
@@ -31,7 +25,6 @@ import {
 } from '@oxide/l1-contracts';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
 import {
   type Address,
@@ -64,7 +57,7 @@ export class DomainNonces {
   }
 }
 
-/** The registry contracts that a registration or a metadata update settles through. */
+/** The registry contracts that a registration settles through. */
 export interface IdentityContracts {
   nameRegistry: Address;
   accountMetadataRegistry: Address;
@@ -101,6 +94,8 @@ export async function prepareRegistrationSipa(
     nonce: bigint;
     /** The blessed RegistrationSIPA implementation. */
     implementation: Address;
+    /** The table that the implementation is blessed for, and that lists `token`. */
+    forwardingTable: Address;
     resolverOperator: Address;
     depositSubsidy: Address;
     operationExecutor: Address;
@@ -153,6 +148,7 @@ export async function prepareRegistrationSipa(
     args.recoveryCommitment.toString() as Hex,
     rollupVersion,
     false,
+    args.forwardingTable,
   );
 
   // Consent covers the record slice, bound to this chain, this metadata registry, and the settling address. One
@@ -211,6 +207,7 @@ export async function prepareRegistrationSipa(
       recoveryCommitment: args.recoveryCommitment.toString() as Hex,
       rollupVersion,
       resweepable: false,
+      forwardingTable: args.forwardingTable,
     },
     sweepArgs: { token: args.token, relayer: args.operationExecutor, intentData, proofs },
     depositSubsidy: args.depositSubsidy,
@@ -219,107 +216,6 @@ export async function prepareRegistrationSipa(
   });
 
   return { bootstrap, owner, r1Key, nameHash, intentData, intentHash, proofs, sipa, sharedSecretSalt, operation };
-}
-
-/** A metadata update's intent, its SIPA, and the owner's ERC-1271 consent. */
-export interface SignedMetadataUpdate {
-  sharedSecretSalt: Fr;
-  recipientCommitment: Hex;
-  intentData: Hex;
-  intentHash: Hex;
-  deployArgs: SipaDeployArgs;
-  sipa: Address;
-  signature: Hex;
-}
-
-/**
- * Builds the owner's side of a metadata update: the intent, its SIPA address, and the consent that the bootstrap key
- * of `owner` signs as the account's ERC-7739 PersonalSign wrapper. The owner must have no auth key, because the account
- * accepts the bootstrap key only then.
- */
-export async function signMetadataUpdate(
-  publicClient: PublicClient,
-  args: {
-    chainId: bigint;
-    nameRegistry: Address;
-    sipaFactory: Address;
-    /** The blessed UpdateMetadataSIPA implementation. */
-    implementation: Address;
-    metadataRegistry: Address;
-    rollupVersion: bigint;
-    owner: Address;
-    bootstrap: PrivateKeyAccount;
-    /** The L2 account that the deposit's remainder bridges to. */
-    recipient: AztecAddress;
-    metadata: Hex;
-    expectedStateHash: Hex;
-    /** The name portal that the update notifies, and its L2 recipient. Both are zero for no notification. */
-    namePortal: Address;
-    namePortalRecipient: Hex;
-  },
-): Promise<SignedMetadataUpdate> {
-  const sharedSecretSalt = Fr.random();
-  const recipientCommitment = bytesToHex(
-    (await computeRecipientCommitment(sharedSecretSalt, args.recipient)).toBuffer(),
-  );
-  const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(args.owner));
-  const intentData = encodeMetadataUpdateIntentData({
-    owner: args.owner,
-    metadataRegistry: args.metadataRegistry,
-    metadata: args.metadata,
-    expectedStateHash: args.expectedStateHash,
-    rollupVersion: args.rollupVersion,
-    namePortal: args.namePortal,
-    namePortalRecipient: args.namePortalRecipient,
-    recipientCommitment,
-  });
-  const intentHash = keccak256(intentData);
-  const deployArgs: SipaDeployArgs = {
-    implementation: args.implementation,
-    intentHash,
-    recoveryCommitment: recoveryCommitment.toString() as Hex,
-    rollupVersion: args.rollupVersion,
-    resweepable: false,
-  };
-  const sipa = await predictSIPA(
-    publicClient,
-    args.sipaFactory,
-    deployArgs.implementation,
-    intentHash,
-    deployArgs.recoveryCommitment,
-    args.rollupVersion,
-    deployArgs.resweepable,
-  );
-  const signature = await args.bootstrap.sign({
-    hash: oxideAccountPersonalSignDigest({
-      chainId: args.chainId,
-      account: args.owner,
-      digest: metadataUpdateDigest({ chainId: args.chainId, nameRegistry: args.nameRegistry, sipa, intentData }),
-    }),
-  });
-  return { sharedSecretSalt, recipientCommitment, intentData, intentHash, deployArgs, sipa, signature };
-}
-
-/** The sweep that deploys a signed metadata update's SIPA and sweeps it through `depositSubsidy`. */
-export function buildMetadataUpdateSweep(
-  update: SignedMetadataUpdate,
-  args: { sipaFactory: Address; token: Address; operationExecutor: Address; depositSubsidy: Address },
-): BroadcastL1Operation {
-  return buildSipaDeployAndSweepOperation({
-    sipa: update.sipa,
-    sipaFactory: args.sipaFactory,
-    intent: SipaIntent.UpdateMetadata,
-    deployArgs: update.deployArgs,
-    sweepArgs: {
-      token: args.token,
-      relayer: args.operationExecutor,
-      intentData: update.intentData,
-      proofs: encodeMetadataUpdateProofs(update.signature),
-    },
-    depositSubsidy: args.depositSubsidy,
-    payoutToken: args.token,
-    condition: L1OperationCondition.immediate(),
-  });
 }
 
 /**
@@ -350,3 +246,8 @@ export async function deployNamedAccount(
   await claimName(l1Client, publicClient, contracts.nameRegistry, nameHash, owner, domainAuth);
   return { bootstrap, owner, nameHash };
 }
+
+/** A stand-in 20-byte passkey credential ID. */
+export const CREDENTIAL_ID = bytesToHex(new Uint8Array(20).fill(0x11));
+/** A stand-in encrypted wallet key of the real size: 62 bytes. */
+export const ENCRYPTED_WALLET_KEY = bytesToHex(new Uint8Array(62).fill(0xee));

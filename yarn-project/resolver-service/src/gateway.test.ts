@@ -1,4 +1,4 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { describe, expect, it } from '@jest/globals';
 import type { IncomingMessage } from 'node:http';
@@ -394,13 +394,12 @@ describe('gateway HTTP round-trip', () => {
 describe('computeResolveResponse', () => {
   it('refuses a user record for another rollup version before it spends a nonce', async () => {
     const point = { x: 1n, y: 2n };
-    const portal = '0x00000000000000000000000000000000000000d4';
+    const table = '0x00000000000000000000000000000000000000d4';
     const reads: Record<string, unknown> = {
       ownerOf: '0x00000000000000000000000000000000000000d1',
       hasUserRecord: true,
       getUserRecord: { l2Address: `0x${'11'.repeat(32)}`, rollupVersion: 5n, publicKey: point },
-      resolverOperators: [point, `0x${'22'.repeat(32)}`, 'https://gateway', portal],
-      $frozen: false,
+      resolverOperators: [point, `0x${'22'.repeat(32)}`, 'https://gateway', table],
       ROLLUP_VERSION: 6n,
     };
     let nonces = 0;
@@ -409,10 +408,11 @@ describe('computeResolveResponse', () => {
         nameRegistryAddress: EthAddress.fromString(REGISTRY_ADDRESS),
         resolverPrivateKey: {},
         resolverPublicKey: {},
+        depositTokens: [],
       },
       store: { nextNonce: () => Promise.resolve(nonces++) },
       publicClient: {
-        readContract: ({ functionName }: { functionName: string }) => Promise.resolve(reads[functionName] ?? portal),
+        readContract: ({ functionName }: { functionName: string }) => Promise.resolve(reads[functionName] ?? table),
         getBlock: () => Promise.resolve({ timestamp: 0n }),
       },
     } as unknown as GatewayDeps;

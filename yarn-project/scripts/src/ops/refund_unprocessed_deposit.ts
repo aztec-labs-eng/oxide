@@ -1,10 +1,10 @@
-import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
-import { Fr } from '@aztec/aztec.js/fields';
-import { InboxContract } from '@aztec/ethereum/contracts';
+import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
 
 import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
 
 import { readFileSync } from 'node:fs';
 
@@ -14,7 +14,7 @@ import { recipientKeysFor } from './recipient_keys.js';
 /**
  * Unprocessed-deposit refund on an already-frozen v4 portal: a deposit whose L1->L2 message was posted to
  * the inbox but NEVER pulled into a proven L2 block before the freeze. Reconstructs the deposit message
- * from the residual JSON, recomputes the inbox subtree sibling path, builds the TEE-signed finalisation +
+ * from the residual JSON, builds the TEE-signed finalisation +
  * `unprocessed_deposit_refund` Noir proof, and submits `OxidePortal.refundUnprocessedDeposit`.
  *
  * Usage: ops:refund-unprocessed-deposit <recipient-alias> <l1-recipient> <residual-json>
@@ -31,7 +31,7 @@ async function main() {
   const l1Recipient = EthAddress.fromString(l1RecipientStr);
   const residual = JSON.parse(readFileSync(residualFile, 'utf8'));
 
-  const { accounts, node, teeSigner, portal, l2Token, l1Client } = await setupContext({
+  const { accounts, node, teeSigner, portal, l2Token } = await setupContext({
     aliases: [alias],
     tee: true,
     portal: true,
@@ -51,22 +51,20 @@ async function main() {
   const recipient = await recipientKeysFor(loadAccount(alias));
 
   const messageLeafIndex = BigInt(residual.messageLeafIndex);
-  const { inboxAddress } = (await node.getNodeInfo()).l1ContractAddresses;
-  const inbox = new InboxContract(l1Client, inboxAddress);
 
   const amount = BigInt(residual.amount);
   console.log(`Refunding unprocessed deposit ${amount} for ${alias} → L1 ${l1Recipient.toString()}`);
 
+  const executorCall = parseExecutorCall(process.argv, l1Recipient);
   const { txHash } = await l1Ops.refundUnprocessedDeposit(
     { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
     {
-      executorCall: parseExecutorCall(process.argv, l1Recipient),
+      executorCall,
       amount,
       sharedSecretSalt: Fr.fromString(residual.sharedSecretSalt),
       ...recipient,
       messageLeafIndex,
-      l1BlockNumber: BigInt(residual.depositL1Block),
-      inbox,
+      migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
     },
     { waitForReceipt: true },
   );

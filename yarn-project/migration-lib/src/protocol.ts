@@ -9,13 +9,17 @@
 // file descriptor 3, so its logs on stdout and stderr never mix with the protocol. Both sides parse every message with
 // the schemas below and reject an unknown version or method. Params reject an unknown field. Results drop one, so a
 // newer runner can add a result field that an older host does not read.
+//
+// Versions: the source entry names the protocol version of its runner. The host sends every request in that version,
+// and the runner answers each request in the version of the request.
 import { z } from 'zod';
 
 /** The protocol versions that this copy of the library speaks. A version leaves this list only with its last source. */
-export const SUPPORTED_PROTOCOL_VERSIONS = [1] as const;
+export const SUPPORTED_PROTOCOL_VERSIONS = [1, 2] as const;
+export type ProtocolVersion = (typeof SUPPORTED_PROTOCOL_VERSIONS)[number];
 
-/** The protocol version that this copy of the library speaks by default. */
-export const PROTOCOL_VERSION = 1;
+/** The highest protocol version that this copy of the library speaks. */
+export const PROTOCOL_VERSION = 2;
 
 /** The longest message line that either side accepts. A refund calldata with its proof is about 20 KiB. */
 export const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
@@ -28,8 +32,8 @@ export const MIGRATION_KINDS = ['inter-rollup', 'intra-rollup'] as const;
 export type MigrationKind = (typeof MIGRATION_KINDS)[number];
 
 /**
- * The recovery flows that move funds out of a source deployment. A `withdrawal` is one that the user burned before
- * the freeze and that nobody finalized: a third party settles it to the recipient that the burn committed to.
+ * The recovery flows that move funds out of a source deployment. A `withdrawal` is one that the user initiated before
+ * the freeze and that nobody finalized: a third party finalizes it to the recipient that the initiation committed to.
  */
 export const RECOVERY_KINDS = ['frozen-notes', 'frozen-deposit', 'unprocessed-deposit', 'withdrawal'] as const;
 export type RecoveryKind = (typeof RECOVERY_KINDS)[number];
@@ -91,7 +95,10 @@ const operation = z.object({
 
 /** The schemas of protocol version 1, by method. */
 export const PROTOCOL_V1 = {
-  /** The runner answers with the commit and toolchain it was built from and what it can do. */
+  /**
+   * The runner answers with the commit and toolchain it was built from and what it can do. `protocol` is the version of
+   * the exchange.
+   */
   hello: {
     params: z.strictObject({}),
     result: z.object({
@@ -126,12 +133,13 @@ export const PROTOCOL_V1 = {
   },
   /**
    * Gives each scenario's owner funds in the state that its recovery flow recovers from. A frozen-notes scenario gives
-   * its owner settled notes, more than one proof can hold if the host asks. A withdrawal scenario burns
-   * the funds to `recipient` with `relayerTip` for whoever settles it, and nobody finalizes it.
+   * its owner settled notes, more than one proof can hold if the host asks. A withdrawal scenario initiates a
+   * withdrawal of the funds to `recipient` with `relayerTip` for whoever finalizes it, and nobody finalizes it before
+   * the freeze.
    *
    * A scenario that names an `owner` gives the funds to that Aztec address, which the runner holds no keys for. Its
    * owner finds and recovers the funds with its own wallet, so the runner does not discover or recover them. A
-   * withdrawal scenario cannot name an owner: only its owner can burn the funds.
+   * withdrawal scenario cannot name an owner: only its owner can initiate a withdrawal of the funds.
    */
   seed: {
     params: z.strictObject({
@@ -211,7 +219,8 @@ export const PROTOCOL_V1 = {
   },
   /**
    * Lists every withdrawal that the frozen chain holds for the source portals, read as `capture` set up, and whether
-   * L1 already settled it. A withdrawal that is not settled is one that a third party can still settle.
+   * L1 already finalized it (`settled`). A withdrawal that is not finalized is one that a third party can still
+   * finalize.
    */
   detectWithdrawals: {
     params: z.strictObject({}),
@@ -233,7 +242,7 @@ export const PROTOCOL_V1 = {
   /**
    * Builds the L1 operations that recover one scenario's funds to `recipient`: one for each proof, when the funds need
    * more than one. Each operation pays `relayerTip` to `tipRecipient`. For a withdrawal, `recipient` and
-   * `relayerTip` must be what the burn committed to. The runner proves with real proofs and reports what it
+   * `relayerTip` must be what the initiation committed to. The runner proves with real proofs and reports what it
    * encoded, so the host can check that both sides agree on the destination. The runner refuses a scenario that
    * names an outside owner.
    */
@@ -255,12 +264,74 @@ export const PROTOCOL_V1 = {
   },
 } as const;
 
-export type ProtocolV1 = typeof PROTOCOL_V1;
-export type MethodName = keyof ProtocolV1;
-export type Params<M extends MethodName> = z.infer<ProtocolV1[M]['params']>;
-export type Result<M extends MethodName> = z.infer<ProtocolV1[M]['result']>;
+/** An executor and the user payload that a refund commits to, in place of the plain withdrawal executor. */
+const executorCall = z.strictObject({
+  executor: l1Address,
+  userPayload: hexData.max(2 + 2 * 4096),
+});
 
-export const METHOD_NAMES = Object.keys(PROTOCOL_V1) as MethodName[];
+/**
+ * The schemas of protocol version 2, by method. Version 2 lets the host choose the executor of a refund, for example
+ * the destination's `MigrationExecutor`. Every other method is the same as in version 1.
+ */
+export const PROTOCOL_V2 = {
+  ...PROTOCOL_V1,
+  /** As in version 1. `protocol` is 2. */
+  hello: {
+    params: PROTOCOL_V1.hello.params,
+    result: PROTOCOL_V1.hello.result.extend({ protocol: z.literal(2) }),
+  },
+  /**
+   * As in version 1, with one more way to name the executor. Without `executorCall`, the runner pays out through the
+   * portal's plain withdrawal executor to `recipient`, with `relayerTip`, as in version 1. With `executorCall`, the
+   * runner builds the refund with that executor and user payload, and the params must not name `recipient` or
+   * `relayerTip`: the user payload holds what the executor pays. Either way, the relayer payload is the runner's: it
+   * names `tipRecipient`. A withdrawal cannot take an `executorCall`, because its initiation committed to its executor.
+   *
+   * The result reports the executor and the user payload that the proofs commit to, so the host can check them. It
+   * reports `recipient` and `relayerTip` only when the recovery goes through the plain withdrawal executor.
+   */
+  buildRecovery: {
+    params: z
+      .strictObject({
+        id: label,
+        recipient: l1Address.optional(),
+        relayerTip: uint.optional(),
+        tipRecipient: l1Address,
+        executorCall: executorCall.optional(),
+      })
+      .refine(
+        p =>
+          p.executorCall === undefined
+            ? p.recipient !== undefined && p.relayerTip !== undefined
+            : p.recipient === undefined && p.relayerTip === undefined,
+        'expected either recipient and relayerTip, or executorCall',
+      ),
+    result: z.object({
+      operations: z.array(operation).min(1).max(16),
+      recovery: recoveryKind,
+      amount: uint,
+      executor: l1Address,
+      userPayload: hexData,
+      tipRecipient: l1Address,
+      recipient: l1Address.optional(),
+      relayerTip: uint.optional(),
+    }),
+  },
+} as const;
+
+export type ProtocolV1 = typeof PROTOCOL_V1;
+export type ProtocolV2 = typeof PROTOCOL_V2;
+export type MethodName = keyof ProtocolV2;
+/** The params of `method` in any version. The params of version 1 are also params of version 2. */
+export type Params<M extends MethodName> = z.infer<ProtocolV2[M]['params']>;
+/** The result of `method` in any version. Read a field that only a later version has with `in`. */
+export type Result<M extends MethodName> = z.infer<ProtocolV1[M]['result']> | z.infer<ProtocolV2[M]['result']>;
+
+/** The schema table of each version that this copy of the library speaks. */
+export const PROTOCOLS: Record<ProtocolVersion, ProtocolV1 | ProtocolV2> = { 1: PROTOCOL_V1, 2: PROTOCOL_V2 };
+
+export const METHOD_NAMES = Object.keys(PROTOCOL_V2) as MethodName[];
 
 const requestEnvelope = z.strictObject({
   protocol: z.number().int(),
@@ -285,7 +356,7 @@ const responseEnvelope = z.discriminatedUnion('ok', [
 ]);
 
 export interface Request<M extends MethodName = MethodName> {
-  protocol: number;
+  protocol: ProtocolVersion;
   id: number;
   method: M;
   params: Params<M>;
@@ -304,7 +375,11 @@ export class ProtocolError extends Error {
 }
 
 function isMethodName(name: string): name is MethodName {
-  return Object.hasOwn(PROTOCOL_V1, name);
+  return Object.hasOwn(PROTOCOL_V2, name);
+}
+
+export function isSupportedVersion(protocol: number): protocol is ProtocolVersion {
+  return (SUPPORTED_PROTOCOL_VERSIONS as readonly number[]).includes(protocol);
 }
 
 function parseJsonLine(line: string, what: string): unknown {
@@ -322,10 +397,18 @@ function describeIssues(error: z.ZodError): string {
   return error.issues.map(issue => `${issue.path.join('.') || '(root)'}: ${issue.message}`).join('; ');
 }
 
-function checkVersion(protocol: number, what: string): void {
-  if (protocol !== PROTOCOL_VERSION) {
-    throw new ProtocolError(`${what} uses protocol ${protocol}, but this side speaks protocol ${PROTOCOL_VERSION}`);
+function checkVersion(protocol: number, what: string): ProtocolVersion {
+  if (!isSupportedVersion(protocol)) {
+    throw new ProtocolError(
+      `${what} uses protocol ${protocol}, but this side speaks protocol ${SUPPORTED_PROTOCOL_VERSIONS.join(', ')}`,
+    );
   }
+  return protocol;
+}
+
+/** The schemas of `method` in `protocol`. */
+function schemaOf<M extends MethodName>(protocol: ProtocolVersion, method: M) {
+  return PROTOCOLS[protocol][method] as { params: z.ZodType; result: z.ZodType };
 }
 
 /** Parses and checks one request line, as the runner receives it. */
@@ -334,12 +417,12 @@ export function parseRequest(line: string): Request {
   if (!envelope.success) {
     throw new ProtocolError(`The request envelope is malformed: ${describeIssues(envelope.error)}`);
   }
-  const { protocol, id, method, params } = envelope.data;
-  checkVersion(protocol, `Request ${id}`);
+  const { id, method, params } = envelope.data;
+  const protocol = checkVersion(envelope.data.protocol, `Request ${id}`);
   if (!isMethodName(method)) {
     throw new ProtocolError(`Request ${id} names the unknown method "${method}"`);
   }
-  const parsed = PROTOCOL_V1[method].params.safeParse(params);
+  const parsed = schemaOf(protocol, method).params.safeParse(params);
   if (!parsed.success) {
     throw new ProtocolError(`The params of ${method} request ${id} are malformed: ${describeIssues(parsed.error)}`);
   }
@@ -356,32 +439,40 @@ export function parseResponse(line: string): Response {
   return envelope.data;
 }
 
-/** Checks the result of a response to `method`. Both sides call it: the runner before it sends, the host on receipt. */
-export function parseResult<M extends MethodName>(method: M, result: unknown): Result<M> {
-  const parsed = PROTOCOL_V1[method].result.safeParse(result);
+/**
+ * Checks the result of a response to `method` in `protocol`. Both sides call it: the runner before it sends, the host
+ * on receipt.
+ */
+export function parseResult<M extends MethodName>(protocol: ProtocolVersion, method: M, result: unknown): Result<M> {
+  const parsed = schemaOf(protocol, method).result.safeParse(result);
   if (!parsed.success) {
     throw new ProtocolError(`The result of ${method} is malformed: ${describeIssues(parsed.error)}`);
   }
   return parsed.data as Result<M>;
 }
 
-/** Checks the params of a request to `method` before the host sends it. */
-export function parseParams<M extends MethodName>(method: M, params: unknown): Params<M> {
-  const parsed = PROTOCOL_V1[method].params.safeParse(params);
+/** Checks the params of a request to `method` in `protocol` before the host sends it. */
+export function parseParams<M extends MethodName>(protocol: ProtocolVersion, method: M, params: unknown): Params<M> {
+  const parsed = schemaOf(protocol, method).params.safeParse(params);
   if (!parsed.success) {
     throw new ProtocolError(`The params of ${method} are malformed: ${describeIssues(parsed.error)}`);
   }
   return parsed.data as Params<M>;
 }
 
-export function encodeRequest<M extends MethodName>(id: number, method: M, params: Params<M>): string {
-  return JSON.stringify({ protocol: PROTOCOL_VERSION, id, method, params });
+export function encodeRequest<M extends MethodName>(
+  protocol: ProtocolVersion,
+  id: number,
+  method: M,
+  params: Params<M>,
+): string {
+  return JSON.stringify({ protocol, id, method, params });
 }
 
-export function encodeResult(id: number, result: unknown): string {
-  return JSON.stringify({ protocol: PROTOCOL_VERSION, id, ok: true, result });
+export function encodeResult(protocol: ProtocolVersion, id: number, result: unknown): string {
+  return JSON.stringify({ protocol, id, ok: true, result });
 }
 
-export function encodeError(id: number, message: string): string {
-  return JSON.stringify({ protocol: PROTOCOL_VERSION, id, ok: false, error: { message: message.slice(0, 64 * 1024) } });
+export function encodeError(protocol: ProtocolVersion, id: number, message: string): string {
+  return JSON.stringify({ protocol, id, ok: false, error: { message: message.slice(0, 64 * 1024) } });
 }

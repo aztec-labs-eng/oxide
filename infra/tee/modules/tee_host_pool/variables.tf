@@ -98,3 +98,13 @@ variable "log_retention_days" {
   type    = number
   default = 30
 }
+
+variable "log_forwarder_arn" {
+  description = "Log forwarder function, or null."
+  type        = string
+  default     = null
+}
+
+variable "alarm_topic_arn" {
+  type = string
+}

@@ -5,8 +5,9 @@ import {Test} from "forge-std/Test.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {DepositSIPA, DEPOSIT_FEE} from "@periphery/DepositSIPA.sol";
+import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
+import {ForwardingTable} from "@periphery/ForwardingTable.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
@@ -20,6 +21,7 @@ import {MintableToken} from "@test/mocks/MintableToken.sol";
 import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
+import {ForwardingTableFixture, DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 
 contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
@@ -79,7 +81,7 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
 
   function test_GivenADeposit_ThenTheMeasuredCreditIsWhatThePortalCredits() external {
     bytes memory cd = _sweepCd(_fundedSIPA("credit"), _depositIntent("credit"));
-    assertEq(_creditedBy(cd), DEPOSIT - DEPOSIT_FEE - portal.FPC_FUNDING_CUT(), "the portal delta is the credit");
+    assertEq(_creditedBy(cd), DEPOSIT - DEPOSIT_SWEEP_TIP, "the portal delta is the credit");
   }
 
   function _assertPaidAsWithoutAMinimum(bytes memory _cd, uint256 _margin) internal {
@@ -105,7 +107,7 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
 
     assertEq(subsidy, 0, "a credit under the minimum must not be subsidized");
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, _credited, "the deposit still bridged");
-    assertEq(underlying.balanceOf(relayer) - relayerBefore, DEPOSIT_FEE, "the relayer keeps the fee");
+    assertEq(underlying.balanceOf(relayer) - relayerBefore, DEPOSIT_SWEEP_TIP, "the relayer keeps the fee");
     assertEq(underlying.balanceOf(address(sm)), budgetBefore, "the budget is untouched");
   }
 
@@ -136,7 +138,8 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
       keccak256(_depositIntent(_salt)),
       _recoveryCommitment("recovery"),
       ROLLUP_VERSION,
-      true
+      true,
+      forwardingTable
     );
     underlying.mint(sipa, DEPOSIT);
   }
@@ -144,7 +147,12 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
   function _fundedPrediction(bytes32 _salt) internal returns (bytes memory intent) {
     intent = _depositIntent(_salt);
     address sipa = sipaFactory.predictSIPA(
-      address(depositSIPAImplementation), keccak256(intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true
+      address(depositSIPAImplementation),
+      keccak256(intent),
+      _recoveryCommitment("recovery"),
+      ROLLUP_VERSION,
+      true,
+      forwardingTable
     );
     underlying.mint(sipa, DEPOSIT);
   }
@@ -159,6 +167,7 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
     return abi.encodeCall(
       DepositSubsidy.deployAndSweepForSubsidy,
       (
+        forwardingTable,
         SIPABase.Intent.Deposit,
         _recoveryCommitment("recovery"),
         true,
@@ -196,13 +205,14 @@ contract EscrowPortal {
 contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
   uint256 internal constant ROLLUP_VERSION = 7;
   uint256 internal constant AMOUNT_6DEC = 1000e6;
-  uint256 internal constant CREDITED = AMOUNT_6DEC * 1e12 - DEPOSIT_FEE;
+  uint256 internal constant CREDITED = AMOUNT_6DEC * 1e12 - DEPOSIT_SWEEP_TIP;
   bytes32 internal constant RECOVERY = bytes32(uint256(1));
 
   address internal owner = makeAddr("owner");
   address internal relayer = makeAddr("relayer");
 
   EscrowPortal internal daiPortal;
+  ForwardingTable internal table;
   SIPAFactory internal sipaFactory;
   DepositSubsidy internal sm;
 
@@ -214,10 +224,13 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
     MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000e18);
 
     daiPortal = new EscrowPortal(DAI, ROLLUP_VERSION);
+    table = ForwardingTableFixture.deploy(owner, IOxidePortal(address(daiPortal)), makeAddr("tableBeneficiary"));
     sipaFactory = new SIPAFactory(owner);
-    DepositSIPA implementation = new DepositSIPA(IOxidePortal(address(daiPortal)), DEPOSIT_FEE);
-    vm.prank(owner);
-    sipaFactory.bless(address(implementation));
+    DepositSIPA implementation = new DepositSIPA();
+    vm.startPrank(owner);
+    sipaFactory.blessImplementation(address(implementation));
+    sipaFactory.blessTable(table);
+    vm.stopPrank();
 
     vm.fee(4e9);
     vm.txGasPrice(4e9);
@@ -240,7 +253,7 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
 
     assertEq(subsidy, 0, "a swapped credit under the minimum must not be subsidized");
     assertEq(DAI.balanceOf(address(daiPortal)), CREDITED, "the swapped deposit still bridged");
-    assertEq(DAI.balanceOf(relayer) - relayerBefore, DEPOSIT_FEE, "the relayer keeps the fee");
+    assertEq(DAI.balanceOf(relayer) - relayerBefore, DEPOSIT_SWEEP_TIP, "the relayer keeps the fee");
   }
 
   function test_GivenAUsdcCreditAtTheMinimum_ThenItIsPaid() external {
@@ -255,11 +268,7 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
   function _deployAndSweepUsdc() internal returns (uint256) {
     bytes memory intent = abi.encode(bytes32(uint256(2)));
     address sipa = sipaFactory.predictSIPA(
-      sipaFactory.implementationFor(address(daiPortal), SIPABase.Intent.Deposit),
-      keccak256(intent),
-      RECOVERY,
-      ROLLUP_VERSION,
-      true
+      sipaFactory.implementationFor(SIPABase.Intent.Deposit), keccak256(intent), RECOVERY, ROLLUP_VERSION, true, table
     );
     MintableToken(address(USDC)).mint(sipa, AMOUNT_6DEC);
     (uint256 subsidy,) = RelayerTransaction.send(
@@ -267,7 +276,7 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
       sm,
       abi.encodeCall(
         DepositSubsidy.deployAndSweepForSubsidy,
-        (SIPABase.Intent.Deposit, RECOVERY, true, address(USDC), address(sm.EXECUTOR()), intent, "")
+        (table, SIPABase.Intent.Deposit, RECOVERY, true, address(USDC), address(sm.EXECUTOR()), intent, "")
       )
     );
     return subsidy;
@@ -275,6 +284,6 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
 
   function _setMinCreditedAmount(uint256 _minCreditedAmount) internal {
     vm.prank(owner);
-    sm.setDepositConfig(uint128(DEPOSIT_FEE), type(uint128).max, uint128(_minCreditedAmount));
+    sm.setDepositConfig(uint128(DEPOSIT_SWEEP_TIP), type(uint128).max, uint128(_minCreditedAmount));
   }
 }

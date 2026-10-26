@@ -1,5 +1,5 @@
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { TxHash } from '@aztec/stdlib/tx';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { type ResolutionRecord, type ResolverStore, SIPAState } from './resolver_store.js';
 
@@ -11,7 +11,7 @@ export function record(sipa: EthAddress, override: Partial<ResolutionRecord> = {
     recoveryCommitment: '0x',
     recipientL2Address: '0x',
     rollupVersion: 1n,
-    portal: EthAddress.ZERO,
+    forwardingTable: EthAddress.ZERO,
     sipa,
     day: 1,
     nonce: 0,
@@ -26,7 +26,7 @@ export async function seed(store: ResolverStore, rec: ResolutionRecord): Promise
   if (rec.sipaState === SIPAState.UNFUNDED) {
     return;
   }
-  await store.flipToFunded([rec.sipa]);
+  await store.flipToFunded([rec.sipa], rec.fundedAt ?? new Date());
   if (rec.sipaState === SIPAState.FUNDED) {
     return;
   }

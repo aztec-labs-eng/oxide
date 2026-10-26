@@ -12,8 +12,11 @@ import {
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
-import { type BridgeReceipt, bridgeUnit } from '../bridge/bridge_receipt.js';
-import { parseSeed } from '../bridge/parse_bridge_seed.js';
+import {
+  type ForwardingTableReceipt,
+  forwardingTableBridges,
+  readForwardingTable,
+} from '../forwarding_table/forwarding_table.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { parameterPath, resolve } from '../lib/aws_param_helpers.js';
 import { address, bytes32, cleanCommit, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
@@ -47,14 +50,14 @@ import {
   unitDirectory,
 } from '../lib/unit_record.js';
 import { type AccountsReceipt, readAccounts } from '../names/accounts.js';
-import { nameOwner, readJson, writeJson } from '../names/common.js';
+import { readJson, resolverOperator, writeJson } from '../names/common.js';
 import { type NameCoreReceipt, readNameCore, resolverPins } from '../names/name_core.js';
 import { checkOperatorRuntime } from './check_operator_runtime.js';
 import { waitForReceipt } from '../lib/l1_receipt.js';
 
 type Json = Record<string, unknown>;
 
-export type OperatorEntry = { publicKey: { x: string; y: string }; l2Address: string; url: string; oxidePortal: string };
+export type OperatorEntry = { publicKey: { x: string; y: string }; l2Address: string; url: string; forwardingTable: string };
 export type OperatorBody = Json & { operator: string; entry: OperatorEntry };
 export type OperatorReceipt = UnitRecord<OperatorBody>;
 
@@ -68,13 +71,15 @@ function parseEntry(value: unknown): OperatorEntry {
     },
     l2Address: stringField(e.l2Address, 'operator L2 address', bytes32).toLowerCase(),
     url: stringField(e.url, 'operator gateway URL', /^https:\/\/[^@]+$/),
-    oxidePortal: stringField(e.oxidePortal, 'operator Portal', address).toLowerCase(),
+    // Revisions from before the forwarding table name the Portal in the same entry slot.
+    forwardingTable: stringField(e.forwardingTable ?? e.oxidePortal, 'operator forwarding table', address).toLowerCase(),
   };
 }
 
 // A resolver operator: its keys, its entry in the accounts' AccountMetadataRegistry, and the gateway and watcher
 // that serve it. Users' records name the operator address, so the operator and its accounts fix the ID. Everything it
-// serves (name-core, bridge, channel) can move under the same ID: each move repoints the entry or the watcher.
+// serves (name-core, forwarding table, channel) can move under the same ID: each move repoints the entry or the
+// watcher. Revisions from before the forwarding table require a bridge in its place; they still parse.
 export const operatorUnit: UnitSpec<OperatorBody> = {
   kind: 'operator',
   stages: ['deployed'],
@@ -84,7 +89,8 @@ export const operatorUnit: UnitSpec<OperatorBody> = {
   parseBody: (r, { requires }) => {
     requireDependency(requires, 'accounts', 'accounts', 'identity');
     requireDependency(requires, 'nameCore', 'nameCore', 'exact');
-    requireDependency(requires, 'bridge', 'bridge', 'identity');
+    if (requires.bridge) requireDependency(requires, 'bridge', 'bridge', 'identity');
+    else requireDependency(requires, 'forwardingTable', 'forwardingTable', 'identity');
     requireDependency(requires, 'channel', 'channel', 'identity');
     return {
       ...r,
@@ -106,46 +112,63 @@ export function operatorGatewayUrl(publicUrl: string): string {
 type Resolved = {
   accounts: AccountsReceipt;
   nameCore: NameCoreReceipt;
-  bridge: BridgeReceipt;
+  forwardingTable: ForwardingTableReceipt;
   channel: ChannelReceipt;
   requires: Requires;
 };
 
-// The name-core an operator serves fixes its accounts and bridge; the channel must be on that bridge's L2.
-export function resolveOperator(store: Store, accountsRef: CatalogRef, nameCoreRef: CatalogRef, channelRef: CatalogRef): Resolved {
+// The forwarding table an operator serves is on its name-core; the channel must be on the table's L2.
+export function resolveOperator(
+  store: Store,
+  accountsRef: CatalogRef,
+  nameCoreRef: CatalogRef,
+  forwardingTableRef: CatalogRef,
+  channelRef: CatalogRef,
+): Resolved {
   const accounts = readAccounts(store, accountsRef);
   const nameCore = readNameCore(store, nameCoreRef);
   requireSatisfied(nameCore.requires.accounts, accountsRef, accounts, 'name-core is bound to other accounts');
-  const bridge = readRequired(store, bridgeUnit, nameCore.requires, 'bridge') as BridgeReceipt;
+  const forwardingTable = readForwardingTable(store, forwardingTableRef);
+  requireSatisfied(
+    nameCore.requires.forwardingTable,
+    forwardingTableRef,
+    forwardingTable,
+    'name-core serves another forwarding-table revision',
+  );
   const channel = readRecord(store, channelUnit, channelRef) as ChannelReceipt;
-  requireSameL2(channel, bridge, 'channel is on another L2 than the name-core bridge');
-  // The name-core's deposit subsidy pays only the sweeps its channel's executor relays.
+  const bridge = Object.values(forwardingTableBridges(store, forwardingTable))[0]!;
+  requireSameL2(channel, bridge, 'channel is on another L2 than the forwarding table');
+  // The name-core's deposit subsidies pay only the sweeps its channel's executor relays.
   if (nameCore.requires.channel)
     requireSatisfied(nameCore.requires.channel, channelRef, channel, 'name-core is bound to another channel');
   return {
     accounts,
     nameCore,
-    bridge,
+    forwardingTable,
     channel,
     requires: {
       accounts: dependency('identity', accountsRef, accounts),
       nameCore: dependency('exact', nameCoreRef, nameCore),
-      bridge: dependency('identity', nameCore.requires.bridge!.ref, bridge),
+      // The entry names the table, which is fixed for its ID. The operator follows each table revision through the
+      // exact name-core revision, which pins the table exactly.
+      forwardingTable: dependency('identity', forwardingTableRef, forwardingTable),
       channel: dependency('identity', channelRef, channel),
     },
   };
 }
 
-function refFile(file: string, environment: string, kind: 'accounts' | 'nameCore' | 'channel'): CatalogRef {
+function refFile(file: string, environment: string, kind: 'accounts' | 'nameCore' | 'forwardingTable' | 'channel'): CatalogRef {
   return parseRevisionRef(parseJson(readFileSync(file), file), environment, kind).ref;
 }
 
-// prepare_operator ACCOUNTS_REF NAME_CORE_REF CHANNEL_REF BUCKET ENVIRONMENT OPERATOR_ID OUTPUT_DIR [--runtime-only]
+// prepare_operator ACCOUNTS_REF NAME_CORE_REF FORWARDING_TABLE_REF CHANNEL_REF BUCKET ENVIRONMENT OPERATOR_ID
+// OUTPUT_DIR [--runtime-only]
 export function prepareOperator(args: string[]): void {
-  const [accountsFile, nameCoreFile, channelFile, bucket, environment, id, directory, flag, ...extra] = args;
+  const [accountsFile, nameCoreFile, tableFile, channelFile, bucket, environment, id, directory, flag, ...extra] = args;
   requireValue(
     accountsFile &&
       nameCoreFile &&
+      tableFile &&
       channelFile &&
       bucket &&
       environment &&
@@ -153,7 +176,8 @@ export function prepareOperator(args: string[]): void {
       directory &&
       extra.length === 0 &&
       (flag === undefined || flag === '--runtime-only'),
-    'usage: prepare_operator ACCOUNTS_REF NAME_CORE_REF CHANNEL_REF BUCKET ENVIRONMENT OPERATOR_ID OUTPUT_DIR [--runtime-only]',
+    'usage: prepare_operator ACCOUNTS_REF NAME_CORE_REF FORWARDING_TABLE_REF CHANNEL_REF BUCKET ENVIRONMENT ' +
+      'OPERATOR_ID OUTPUT_DIR [--runtime-only]',
   );
   const runtimeOnly = flag === '--runtime-only';
   parseUnitId('operator', id);
@@ -161,32 +185,37 @@ export function prepareOperator(args: string[]): void {
   const refs = {
     accounts: refFile(accountsFile, environment, 'accounts'),
     nameCore: refFile(nameCoreFile, environment, 'nameCore'),
+    forwardingTable: refFile(tableFile, environment, 'forwardingTable'),
     channel: refFile(channelFile, environment, 'channel'),
   };
-  const resolved = resolveOperator(store, refs.accounts, refs.nameCore, refs.channel);
-  const { bridge, nameCore, accounts, channel } = resolved;
-  const operator = nameOwner(environment);
+  const resolved = resolveOperator(store, refs.accounts, refs.nameCore, refs.forwardingTable, refs.channel);
+  const { forwardingTable, nameCore, accounts, channel } = resolved;
+  const operator = resolverOperator(environment);
   const current = readCurrent(store, operatorUnit, id);
   // A runtime update changes the image or runtime of a deployed operator; its entry stays.
   requireValue(!runtimeOnly || current, 'a runtime update needs a deployed operator');
-  // It keeps the entry, so it cannot serve a bridge whose Portal the entry does not name.
+  // It keeps the entry, so it cannot serve a table that the entry does not name.
   requireValue(
-    !runtimeOnly || current!.record.entry.oxidePortal.toLowerCase() === bridge.portal.toLowerCase(),
-    "the bridge's Portal moved; run the operator stage",
+    !runtimeOnly || current!.record.entry.forwardingTable.toLowerCase() === forwardingTable.table.toLowerCase(),
+    'the forwarding table moved; run the operator stage',
   );
   requireAnchor(operatorUnit, current, { operator } as OperatorBody, resolved.requires);
   const region = stringField(process.env.AWS_REGION, 'AWS_REGION');
-  const seed = parseSeed(store.fetch(bridge.seed));
-  // A new watcher database starts scanning where the first bridge's deposits can begin. An existing database never
-  // rewinds its cursor, so a later bridge does not move it.
-  const scanFloor = Number(bridge.portalDeployment.blockNumber);
+  const bridges = Object.values(forwardingTableBridges(store, forwardingTable));
+  // A new watcher database starts scanning where the first deposits on a row's Portal can begin. An existing database
+  // never rewinds its cursor, so a later bridge does not move it.
+  const scanFloor = Math.min(...bridges.map(bridge => Number(bridge.portalDeployment.blockNumber)));
   requireValue(Number.isSafeInteger(scanFloor), 'invalid watcher scan floor');
+  const rows = Object.values(forwardingTable.rows);
   writeJson(path.join(directory, 'runtime.tfvars.json'), {
     aws_region: region,
-    aztec_node_url_parameter: aztecNodeUrlParameter(environment, bridge.rollupVersion),
+    aztec_node_url_parameter: aztecNodeUrlParameter(environment, forwardingTable.rollupVersion),
     sdn_url_parameter: parameterPath(environment, undefined, 'RESOLVER_SDN_URL'),
     alarm_topic_arn: stringField(process.env.RESOLVER_ALARM_TOPIC_ARN, 'RESOLVER_ALARM_TOPIC_ARN'),
-    deposit_token_addresses: [seed.underlyingAddress],
+    deposit_token_addresses: rows.map(row => row.token),
+    deposit_subsidies: Object.fromEntries(
+      Object.entries(nameCore.depositSubsidies).map(([key, subsidy]) => [forwardingTable.rows[key]!.token, subsidy]),
+    ),
     watcher_scan_floor_block: scanFloor,
     // bootstrap_resolver_db.sh creates this schema; keep it equal to the runtime root's default.
     db_schema: 'resolver',
@@ -195,19 +224,17 @@ export function prepareOperator(args: string[]): void {
     nameRegistryAddress: accounts.contracts.nameRegistry,
     resolverAddress: nameCore.contracts.resolver,
     sipaFactoryAddress: nameCore.contracts.sipaFactory,
-    depositSubsidyAddress: nameCore.contracts.depositSubsidy,
   });
   writeJson(path.join(directory, 'channel.json'), channel);
   writeJson(path.join(directory, 'operator-selection.json'), {
     ...refs,
-    bridge: resolved.requires.bridge!.ref,
     requires: resolved.requires,
     operator,
     sourceCommit: cleanCommit(),
     previous: current?.ref ?? null,
     runtimeOnly,
   });
-  console.log(JSON.stringify({ operator, portal: bridge.portal, nameCore: refs.nameCore }, null, 2));
+  console.log(JSON.stringify({ operator, forwardingTable: forwardingTable.table, nameCore: refs.nameCore }, null, 2));
 }
 
 // The foundation needs only the environment and the operator id: its Terraform variables, the database bootstrap
@@ -269,7 +296,7 @@ const emptyEntry: OperatorEntry = {
   publicKey: { x: '0', y: '0' },
   l2Address: `0x${'0'.repeat(64)}`,
   url: '',
-  oxidePortal: `0x${'0'.repeat(40)}`,
+  forwardingTable: `0x${'0'.repeat(40)}`,
 };
 
 function isMissingOperator(error: unknown, operator: Address): boolean {
@@ -289,7 +316,7 @@ function sameEntry(a: OperatorEntry, b: OperatorEntry): boolean {
     a.publicKey.y === b.publicKey.y &&
     a.l2Address.toLowerCase() === b.l2Address.toLowerCase() &&
     a.url === b.url &&
-    a.oxidePortal.toLowerCase() === b.oxidePortal.toLowerCase()
+    a.forwardingTable.toLowerCase() === b.forwardingTable.toLowerCase()
   );
 }
 
@@ -305,8 +332,9 @@ function circuitPublicKey(): { x: string; y: string } {
 }
 
 // set_operator_entry OUTPUT_DIR BUCKET ENVIRONMENT OPERATOR_ID: points the operator's entry at the gateway, the
-// watcher's L2 account and the current bridge's Portal. The entry must still hold what the current receipt
-// recorded (or nothing, before the first revision); anything else changed outside the deployer.
+// watcher's L2 account and the forwarding table. Only the operator key can write the entry, and the users' records
+// name the operator, so the run writes its entry whatever the entry holds, also an entry that an earlier pipeline
+// wrote. It keeps the entry it replaced as `previous` in operator-entry.json.
 export async function setOperatorEntry(args: string[]): Promise<void> {
   const [directory, bucket, environment, id, ...extra] = args;
   requireValue(
@@ -319,6 +347,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
     store,
     parseRevisionRef(selection.accounts, environment, 'accounts').ref,
     parseRevisionRef(selection.nameCore, environment, 'nameCore').ref,
+    parseRevisionRef(selection.forwardingTable, environment, 'forwardingTable').ref,
     parseRevisionRef(selection.channel, environment, 'channel').ref,
   );
   const runtime = terraformOutputs(path.join(directory, 'resolver-runtime.json'));
@@ -327,13 +356,11 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
     publicKey: circuitPublicKey(),
     l2Address: stringField(watcher.account, 'watcher L2 account', bytes32).toLowerCase(),
     url: operatorGatewayUrl(stringField(runtime.public_url, 'public gateway URL', /^https:\/\/[^@]+$/)),
-    oxidePortal: resolved.bridge.portal.toLowerCase(),
+    forwardingTable: resolved.forwardingTable.table.toLowerCase(),
   };
-  const current = readCurrent(store, operatorUnit, id);
-  const recorded = current?.record.entry ?? emptyEntry;
+  const metadata = resolved.accounts.contracts.accountMetadataRegistry.toLowerCase() as Address;
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const client = createPublicClient({ transport: http(rpc) });
-  const metadata = resolved.accounts.contracts.accountMetadataRegistry.toLowerCase() as Address;
   const operator = stringField(selection.operator, 'operator', address).toLowerCase() as Address;
   const read = async (): Promise<OperatorEntry> => {
     let live;
@@ -345,26 +372,24 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
         args: [operator],
       });
     } catch (error) {
-      if (current === undefined && isMissingOperator(error, operator)) return emptyEntry;
+      if (isMissingOperator(error, operator)) return emptyEntry;
       throw error;
     }
     return {
       publicKey: { x: live.publicKey.x.toString(), y: live.publicKey.y.toString() },
       l2Address: live.l2Address.toLowerCase(),
       url: live.url,
-      oxidePortal: live.oxidePortal.toLowerCase(),
+      forwardingTable: live.oxidePortal.toLowerCase(),
     };
   };
   const live = await read();
   let txHash: string | null = null;
   if (!sameEntry(live, target)) {
-    requireValue(
-      sameEntry(live, recorded),
-      `the operator entry holds ${JSON.stringify(live)}, not the ${JSON.stringify(recorded)} the current receipt ` +
-        'recorded; it changed outside the deployer',
+    console.error(`Replacing the operator entry ${JSON.stringify(live)}`);
+    const account = privateKeyToAccount(
+      stringField(process.env.OPERATOR_PRIVATE_KEY, 'OPERATOR_PRIVATE_KEY', bytes32) as Hex,
     );
-    const account = privateKeyToAccount(stringField(process.env.OWNER_PRIVATE_KEY, 'OWNER_PRIVATE_KEY', bytes32) as Hex);
-    requireValue(account.address.toLowerCase() === operator, 'OWNER_PRIVATE_KEY is not the operator');
+    requireValue(account.address.toLowerCase() === operator, 'OPERATOR_PRIVATE_KEY is not the operator');
     const chainId = await client.getChainId();
     const chain = {
       id: chainId,
@@ -376,7 +401,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
       publicKey: { x: BigInt(target.publicKey.x), y: BigInt(target.publicKey.y) },
       l2Address: target.l2Address as Hex,
       url: target.url,
-      oxidePortal: target.oxidePortal as Address,
+      oxidePortal: target.forwardingTable as Address,
     };
     await client.simulateContract({ account, address: metadata, abi: metadataAbi, functionName: 'setResolverOperator', args: [entry] });
     const hash = await createWalletClient({ account, chain, transport: http(rpc) }).writeContract({
@@ -654,10 +679,12 @@ function secretEvidence(environment: string, arns: Json): Json {
       return [name, current];
     }),
   );
-  // The operator signs its entry with the name owner keystore, which can fall back to the Portal owner's.
-  const owner = resolve(environment, undefined, ['NAME_OWNER_KEYSTORE_JSON']).get('NAME_OWNER_KEYSTORE_JSON');
-  requireValue(owner?.secret, 'name owner keystore is missing');
-  return { ...versions, 'name-owner-keystore': secretVersion(owner.path) };
+  // The operator signs its entry with the resolver operator keystore, which falls back to the name owner's.
+  const keystore = resolve(environment, undefined, ['RESOLVER_OPERATOR_KEYSTORE_JSON']).get(
+    'RESOLVER_OPERATOR_KEYSTORE_JSON',
+  );
+  requireValue(keystore?.secret, 'resolver operator keystore is missing');
+  return { ...versions, 'resolver-operator-keystore': secretVersion(keystore.path) };
 }
 
 // publish_operator OUTPUT_DIR BUCKET ENVIRONMENT OPERATOR_ID
@@ -675,6 +702,7 @@ export async function publishOperator(args: string[]): Promise<void> {
     store,
     parseRevisionRef(selection.accounts, environment, 'accounts').ref,
     parseRevisionRef(selection.nameCore, environment, 'nameCore').ref,
+    parseRevisionRef(selection.forwardingTable, environment, 'forwardingTable').ref,
     parseRevisionRef(selection.channel, environment, 'channel').ref,
   );
   const current = readCurrent(store, operatorUnit, id);

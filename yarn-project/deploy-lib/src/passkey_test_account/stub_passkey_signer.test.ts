@@ -1,4 +1,4 @@
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr } from '@aztec-labs/aztec.js/fields';
 
 import { verifyWebAuthnAuth } from '@oxide/oxide-lib/account_address.js';
 

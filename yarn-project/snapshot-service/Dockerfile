@@ -18,7 +18,7 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
     LC_ALL=C.UTF-8 \
     TZ=UTC
 
-# python3 / make / g++ / git: @aztec/native and lmdb build native bindings during install.
+# python3 / make / g++ / git: @aztec-labs/native and lmdb build native bindings during install.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 python3-setuptools make g++ git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
@@ -38,6 +38,7 @@ COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/pack
 COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
 COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
+COPY yarn-project/oxide-lib-tee/package.json /repo/yarn-project/oxide-lib-tee/package.json
 COPY yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
 COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
 COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
@@ -53,7 +54,9 @@ COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.js
 COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
 
 # Full source for the snapshot service's build graph only. The service itself runs on @aztec packages alone;
-# @oxide/oxide-lib and @oxide/oxide-client are devDependencies its tests use, so tsc needs them built.
+# @oxide/oxide-lib and @oxide/oxide-client are devDependencies its tests use, so tsc needs them and
+# @oxide/oxide-lib-tee (which @oxide/oxide-lib re-exports) built.
+COPY yarn-project/oxide-lib-tee /repo/yarn-project/oxide-lib-tee
 COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
 COPY yarn-project/l1-contracts /repo/yarn-project/l1-contracts
 COPY yarn-project/refund-proof /repo/yarn-project/refund-proof
@@ -63,13 +66,14 @@ COPY yarn-project/snapshot-service /repo/yarn-project/snapshot-service
 
 # refund-proof imports these compiled circuit JSONs at build time.
 COPY noir-projects/frozen_notes_refund/target/frozen_notes_refund.json /repo/noir-projects/frozen_notes_refund/target/frozen_notes_refund.json
-COPY noir-projects/frozen_deposit_refund/target/frozen_deposit_refund.json /repo/noir-projects/frozen_deposit_refund/target/frozen_deposit_refund.json
+COPY noir-projects/frozen_deposits_refund/target/frozen_deposits_refund.json /repo/noir-projects/frozen_deposits_refund/target/frozen_deposits_refund.json
 COPY noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json /repo/noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json
 
 # Install, then build the dependency chain. noir-contracts.js codegen is a host/bootstrap concern: its prebuilt
 # `src/` + `artifacts/` are copied in (only `dest/` is .dockerignored), so we just tsc-compile them here.
 RUN cd yarn-project && \
     yarn install --immutable && \
+    yarn workspace @oxide/oxide-lib-tee build && \
     yarn workspace @oxide/oxide-lib build && \
     yarn workspace @oxide/l1-contracts build:release && \
     yarn workspace @oxide/refund-proof build && \

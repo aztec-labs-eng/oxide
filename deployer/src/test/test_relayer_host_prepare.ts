@@ -40,6 +40,7 @@ test('host prepare writes manifest, pin and optional policy without receipt file
   assert.match(env, new RegExp(`OXIDE_RELAYER_EXCLUDE_PORTALS=${release.exclude_portals[0]}`));
   assert.match(env, /OXIDE_RELAYER_MODES=l1-operations,fpc-funding/);
   assert.match(env, /OXIDE_RELAYER_SIGNER=env/);
+  assert.match(env, /^LOG_JSON=1$/m);
   assert.match(env, /L1_PRIVATE_KEY=secret/);
   assert.match(env, /OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http:\/\/collector.oxide-otel-dev.internal:4318\/v1\/metrics/);
   assert.doesNotMatch(env, /DISABLE_EXECUTION/);

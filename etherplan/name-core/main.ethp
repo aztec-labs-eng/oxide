@@ -1,20 +1,16 @@
-# name-core deployment: the replaceable name contracts and the current bridge's SIPAs. A contract whose code or
+# name-core deployment: the replaceable name contracts and the SIPA implementations. A contract whose code or
 # constructor inputs change gets a new address, and the NameRegistry calls below repoint the registry to it. The
-# deployer supplies each call's prior value from the current receipt.
-#
-# A new SIPA implementation for the same bridge (new code, or a SIPA fee change) needs a new SIPAFactory, because
-# bless is write-once per Portal and intent, and SIPAFactory's code and owner do not change. The deployer raises
-# sipaFactoryGeneration when a bless finds its slot taken by the implementation the receipt recorded; the new
-# generation moves the factory, and the contracts that take its address follow.
+# deployer supplies each call's prior value from the current receipt. A bless repoints its intent to a new
+# implementation; the SIPAFactory keeps blessing the earlier one, so the SIPAs of that implementation still sweep.
+# The SIPAs route through a forwarding table: this project approves it on the factory, adds the FPC funder of its fee
+# token row as a registration beneficiary, and deploys the deposit subsidy of each row, bound to the channel's executor.
+# prepare_name_core writes the executor and the resources of each row to rows.ethp, because Etherplan has no loops.
 
 chain_id = var.chainId
 mixer = var.mixer
 
-locals {
-  zero = "0x0000000000000000000000000000000000000000"
-}
-
-# Accounts
+# Accounts. Another build, or an earlier pipeline, may have deployed them, so their metadata tails may differ from this
+# build's; the code hashes from the accounts receipt pin their exact code.
 
 resource "contract" "nameRegistry" {
   artifact = "../../dist/l1_name_registration/artifacts/NameRegistry.sol/NameRegistry.json"
@@ -22,6 +18,7 @@ resource "contract" "nameRegistry" {
   name = "NameRegistry"
   address = var.nameRegistryAddress
   code_hash = var.nameRegistryCodeHash
+  ignore_metadata = true
 }
 
 resource "check" "nameRegistryState" {
@@ -35,13 +32,14 @@ resource "contract" "accountFactory" {
   name = "OxideAccountFactory"
   address = var.accountFactoryAddress
   code_hash = var.accountFactoryCodeHash
+  ignore_metadata = true
 }
 
-# Bridge
+# Fee token and L2 registry
 
-resource "external" "underlying" {
-  address = var.underlyingAddress
-  code_hash = var.underlyingCodeHash
+resource "external" "feeToken" {
+  address = var.feeTokenAddress
+  code_hash = var.feeTokenCodeHash
 }
 
 resource "external" "aztecRegistry" {
@@ -49,29 +47,7 @@ resource "external" "aztecRegistry" {
   code_hash = var.aztecRegistryCodeHash
 }
 
-resource "external" "portal" {
-  address = var.portalAddress
-  code_hash = var.portalCodeHash
-  abi = [
-    { type = "function", name = "UNDERLYING", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
-    { type = "function", name = "ROLLUP_VERSION", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },
-    { type = "function", name = "$initialized", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "bool" }] },
-  ]
-}
-
-resource "check" "portalState" {
-  target = externals.portal
-  UNDERLYING = externals.underlying.address
-  ROLLUP_VERSION = var.rollupVersion
-}
-
-resource "check" "portalInitialized" {
-  target = externals.portal
-  getter = "$initialized"
-  equals = true
-}
-
-# SIPA factory and the current bridge's implementations
+# SIPA factory and the SIPA implementations
 
 resource "contract" "sipaFactory" {
   artifact = "../../dist/l1_stealth_deposit/artifacts/SIPAFactory.sol/SIPAFactory.json"
@@ -92,15 +68,11 @@ resource "contract" "depositSIPA" {
   source = "src/periphery/DepositSIPA.sol"
   name = "DepositSIPA"
   salt = derive
-  args = [externals.portal.address, var.depositFee]
-  after = [externals.portal]
+  args = []
 }
 
 resource "check" "depositSIPAState" {
   target = contracts.depositSIPA
-  PORTAL = externals.portal.address
-  UNDERLYING = externals.underlying.address
-  DEPOSIT_FEE = var.depositFee
   INTENT = 1
 }
 
@@ -109,40 +81,32 @@ resource "contract" "registrationSIPA" {
   source = "src/periphery/RegistrationSIPA.sol"
   name = "RegistrationSIPA"
   salt = derive
-  args = [externals.portal.address, contracts.nameRegistry.address, var.registrationDepositFee]
-  after = [contracts.nameRegistry, externals.portal]
+  args = [contracts.nameRegistry.address]
+  after = [contracts.nameRegistry]
 }
 
 resource "check" "registrationSIPAState" {
   target = contracts.registrationSIPA
-  PORTAL = externals.portal.address
-  UNDERLYING = externals.underlying.address
   NAME_REGISTRY = contracts.nameRegistry.address
-  DEPOSIT_FEE = var.registrationDepositFee
   INTENT = 2
 }
 
-resource "contract" "updateMetadataSIPA" {
-  artifact = "../../dist/l1_name_registration/artifacts/UpdateMetadataSIPA.sol/UpdateMetadataSIPA.json"
-  source = "src/periphery/UpdateMetadataSIPA.sol"
-  name = "UpdateMetadataSIPA"
+resource "contract" "userOpSIPA" {
+  artifact = "../../dist/l1_name_registration/artifacts/UserOpSIPA.sol/UserOpSIPA.json"
+  source = "src/periphery/UserOpSIPA.sol"
+  name = "UserOpSIPA"
   salt = derive
-  args = [externals.portal.address, contracts.nameRegistry.address, var.metadataUpdateFee]
-  after = [contracts.nameRegistry, externals.portal]
+  args = []
 }
 
-resource "check" "updateMetadataSIPAState" {
-  target = contracts.updateMetadataSIPA
-  PORTAL = externals.portal.address
-  UNDERLYING = externals.underlying.address
-  NAME_REGISTRY = contracts.nameRegistry.address
-  DEPOSIT_FEE = var.metadataUpdateFee
+resource "check" "userOpSIPAState" {
+  target = contracts.userOpSIPA
   INTENT = 3
 }
 
 resource "call" "blessDepositSIPA" {
   target = contracts.sipaFactory
-  method = "bless"
+  method = "blessImplementation"
   args = [contracts.depositSIPA.address]
   owner_only = true
   after = [contracts.depositSIPA]
@@ -151,14 +115,14 @@ resource "call" "blessDepositSIPA" {
 resource "check" "blessDepositSIPAResult" {
   target = calls.blessDepositSIPA
   getter = "implementationFor"
-  args = [externals.portal.address, 1]
-  before = local.zero
+  args = [1]
+  before = var.previousDepositSIPA
   equals = contracts.depositSIPA.address
 }
 
 resource "call" "blessRegistrationSIPA" {
   target = contracts.sipaFactory
-  method = "bless"
+  method = "blessImplementation"
   args = [contracts.registrationSIPA.address]
   owner_only = true
   after = [contracts.registrationSIPA, calls.blessDepositSIPA]
@@ -167,83 +131,43 @@ resource "call" "blessRegistrationSIPA" {
 resource "check" "blessRegistrationSIPAResult" {
   target = calls.blessRegistrationSIPA
   getter = "implementationFor"
-  args = [externals.portal.address, 2]
-  before = local.zero
+  args = [2]
+  before = var.previousRegistrationSIPA
   equals = contracts.registrationSIPA.address
 }
 
-resource "call" "blessUpdateMetadataSIPA" {
+resource "call" "blessUserOpSIPA" {
   target = contracts.sipaFactory
-  method = "bless"
-  args = [contracts.updateMetadataSIPA.address]
+  method = "blessImplementation"
+  args = [contracts.userOpSIPA.address]
   owner_only = true
-  after = [contracts.updateMetadataSIPA, calls.blessRegistrationSIPA]
+  after = [contracts.userOpSIPA, calls.blessRegistrationSIPA]
 }
 
-resource "check" "blessUpdateMetadataSIPAResult" {
-  target = calls.blessUpdateMetadataSIPA
+resource "check" "blessUserOpSIPAResult" {
+  target = calls.blessUserOpSIPA
   getter = "implementationFor"
-  args = [externals.portal.address, 3]
-  before = local.zero
-  equals = contracts.updateMetadataSIPA.address
+  args = [3]
+  before = var.previousUserOpSIPA
+  equals = contracts.userOpSIPA.address
 }
 
-# Deposit subsidy for the current bridge
+# The forwarding table. Approval is add-only, so a SIPA on an earlier table stays recognised.
 
-resource "external" "depositPriceFeed" {
-  enabled = var.depositSubsidyEnabled
-  address = var.depositPriceFeedAddress
-  code_hash = var.depositPriceFeedCodeHash
-}
-
-# The channel's OperationExecutor. The subsidy pays only the sweeps that this executor relays.
-resource "external" "operationExecutor" {
-  enabled = var.depositSubsidyEnabled
-  address = var.operationExecutorAddress
-  code_hash = var.operationExecutorCodeHash
-}
-
-resource "contract" "depositSubsidy" {
-  enabled = var.depositSubsidyEnabled
-  artifact = "../../dist/l1_stealth_deposit/artifacts/DepositSubsidy.sol/DepositSubsidy.json"
-  source = "src/periphery/DepositSubsidy.sol"
-  name = "DepositSubsidy"
-  salt = derive
-  args = [
-    var.owner,
-    externals.portal.address,
-    externals.operationExecutor.address,
-    externals.depositPriceFeed.address,
-    contracts.sipaFactory.address,
-  ]
-  after = [externals.portal, externals.operationExecutor, externals.depositPriceFeed, contracts.sipaFactory]
-}
-
-resource "check" "depositSubsidyState" {
-  target = contracts.depositSubsidy
-  owner = var.owner
-  PORTAL = externals.portal.address
-  TOKEN = externals.underlying.address
-  ROLLUP_VERSION = var.rollupVersion
-  EXECUTOR = externals.operationExecutor.address
-  SIPA_FACTORY = contracts.sipaFactory.address
-  PRICE_FEED = externals.depositPriceFeed.address
-}
-
-resource "call" "setDepositConfig" {
-  enabled = var.depositSubsidyEnabled
-  target = contracts.depositSubsidy
-  method = "setDepositConfig"
-  args = [var.depositTargetRelayerProfit, var.depositMaxSubsidyPerOperation, var.depositMinCreditedAmount]
+resource "call" "blessTable" {
+  target = contracts.sipaFactory
+  method = "blessTable"
+  args = [var.forwardingTableAddress]
   owner_only = true
-  after = [contracts.depositSubsidy]
+  after = [contracts.sipaFactory]
 }
 
-resource "check" "setDepositConfigResult" {
-  target = calls.setDepositConfig
-  getter = "$depositConfig"
-  before = var.previousDepositConfig
-  equals = [var.depositTargetRelayerProfit, var.depositMaxSubsidyPerOperation, var.depositMinCreditedAmount]
+resource "check" "blessTableResult" {
+  target = calls.blessTable
+  getter = "approvedTable"
+  args = [var.forwardingTableAddress]
+  before = false
+  equals = true
 }
 
 # Registration
@@ -253,14 +177,15 @@ resource "contract" "namePortal" {
   source = "src/periphery/NamePortal.sol"
   name = "NamePortal"
   salt = derive
-  args = [contracts.nameRegistry.address, externals.aztecRegistry.address]
-  after = [contracts.nameRegistry, externals.aztecRegistry]
+  args = [contracts.nameRegistry.address, externals.aztecRegistry.address, contracts.accountFactory.address]
+  after = [contracts.nameRegistry, externals.aztecRegistry, contracts.accountFactory]
 }
 
 resource "check" "namePortalState" {
   target = contracts.namePortal
   NAME_REGISTRY = contracts.nameRegistry.address
   AZTEC_REGISTRY = externals.aztecRegistry.address
+  ACCOUNT_FACTORY = contracts.accountFactory.address
 }
 
 resource "contract" "registrationController" {
@@ -273,7 +198,7 @@ resource "contract" "registrationController" {
     contracts.sipaFactory.address,
     contracts.accountFactory.address,
     contracts.namePortal.address,
-    externals.underlying.address,
+    externals.feeToken.address,
     var.registrationMin,
     var.registrationFee,
     var.initialBeneficiary,
@@ -283,7 +208,7 @@ resource "contract" "registrationController" {
     contracts.sipaFactory,
     contracts.accountFactory,
     contracts.namePortal,
-    externals.underlying,
+    externals.feeToken,
   ]
 }
 
@@ -293,27 +218,25 @@ resource "check" "registrationControllerState" {
   SIPA_FACTORY = contracts.sipaFactory.address
   ACCOUNT_FACTORY = contracts.accountFactory.address
   NAME_PORTAL = contracts.namePortal.address
-  FEE_TOKEN = externals.underlying.address
+  FEE_TOKEN = externals.feeToken.address
   REGISTRATION_MIN = var.registrationMin
   REGISTRATION_FEE = var.registrationFee
 }
 
-# The current bridge's FPC funder receives registration fees. The first bridge's funder is the controller's
-# initial beneficiary; later bridges' funders are added to the controller.
-resource "call" "addBridgeBeneficiary" {
-  enabled = var.addBridgeBeneficiary
+# Registration fees settle in the fee token, so the FPC funder of the fee token's bridge receives them. The allowlist
+# is add-only: a funder of an earlier bridge stays on it.
+resource "call" "addFeeTokenBeneficiary" {
   target = contracts.registrationController
   method = "addBeneficiary"
-  args = [var.bridgeBeneficiary]
+  args = [var.feeTokenFunder]
   owner_only = true
   after = [contracts.registrationController]
 }
 
-resource "check" "addBridgeBeneficiaryResult" {
-  enabled = var.addBridgeBeneficiary
-  target = calls.addBridgeBeneficiary
+resource "check" "addFeeTokenBeneficiaryResult" {
+  target = calls.addFeeTokenBeneficiary
   getter = "isBeneficiary"
-  args = [var.bridgeBeneficiary]
+  args = [var.feeTokenFunder]
   before = false
   equals = true
 }
@@ -323,7 +246,7 @@ resource "call" "setRegistrationController" {
   method = "updateRegistrationController"
   args = [contracts.registrationController.address]
   owner_only = true
-  after = [contracts.registrationController, calls.blessUpdateMetadataSIPA]
+  after = [contracts.registrationController, calls.blessUserOpSIPA]
 }
 
 resource "check" "setRegistrationControllerResult" {

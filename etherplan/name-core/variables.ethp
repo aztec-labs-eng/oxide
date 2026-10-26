@@ -26,14 +26,14 @@ variable "accountFactoryCodeHash" {
   type = bytes32
 }
 
-variable "underlyingAddress" {
+
+
+variable "feeTokenAddress" {
   type = address
 }
-
-variable "underlyingCodeHash" {
+variable "feeTokenCodeHash" {
   type = bytes32
 }
-
 variable "aztecRegistryAddress" {
   type = address
 }
@@ -42,27 +42,15 @@ variable "aztecRegistryCodeHash" {
   type = bytes32
 }
 
-variable "portalAddress" {
-  type = address
-}
 
-variable "portalCodeHash" {
-  type = bytes32
-}
 
-variable "rollupVersion" {
-  type = string
-}
 
 variable "sipaFactoryGeneration" {
   type = number
   default = 0
-  description = "Raising it deploys a new SIPAFactory; the deployer raises it when a bless slot is taken."
+  description = "Raising it deploys a new SIPAFactory, for a change to the factory's own code."
 }
 
-variable "depositFee" {
-  type = string
-}
 
 variable "registrationMin" {
   type = string
@@ -72,29 +60,14 @@ variable "registrationFee" {
   type = string
 }
 
-variable "registrationDepositFee" {
-  type = string
-}
 
-variable "metadataUpdateFee" {
-  type = string
-}
 
 variable "initialBeneficiary" {
   type = address
-  description = "Fixed at the first deployment: the first bridge's FPC funder."
+  description = "Fixed at the first deployment: the owner. The forwarding table adds the fee token's FPC funder."
 }
 
-variable "addBridgeBeneficiary" {
-  type = bool
-  default = false
-  description = "True when the current bridge's FPC funder is not the initial beneficiary."
-}
 
-variable "bridgeBeneficiary" {
-  type = address
-  default = null
-}
 
 variable "previousRegistrationController" {
   type = address
@@ -106,47 +79,33 @@ variable "previousResolver" {
   default = "0x0000000000000000000000000000000000000000"
 }
 
-variable "depositSubsidyEnabled" {
-  type = bool
-  default = false
-}
 
-variable "depositPriceFeedAddress" {
+
+
+
+
+
+
+
+variable "previousDepositSIPA" {
   type = address
-  default = null
+  default = "0x0000000000000000000000000000000000000000"
 }
-
-variable "depositPriceFeedCodeHash" {
-  type = bytes32
-  default = null
-}
-
-variable "operationExecutorAddress" {
+variable "previousRegistrationSIPA" {
   type = address
-  default = null
+  default = "0x0000000000000000000000000000000000000000"
 }
-
-variable "operationExecutorCodeHash" {
-  type = bytes32
-  default = null
+variable "previousUserOpSIPA" {
+  type = address
+  default = "0x0000000000000000000000000000000000000000"
 }
-
-variable "depositTargetRelayerProfit" {
+variable "rollupVersion" {
   type = string
-  default = "0"
+  description = "The forwarding table's rollup version; every row's Portal is on it."
 }
-
-variable "depositMaxSubsidyPerOperation" {
-  type = string
-  default = "0"
+variable "forwardingTableAddress" {
+  type = address
 }
-
-variable "depositMinCreditedAmount" {
-  type = string
-  default = "0"
-}
-
-variable "previousDepositConfig" {
-  type = list(string)
-  default = ["0", "0", "0"]
+variable "feeTokenFunder" {
+  type = address
 }

@@ -38,6 +38,7 @@ environment's facts from this file.
   "profile": "<aws-cli-profile>",                 // used by local Terraform runs
   "rootStateBucket": "<state-bucket>",            // created in step 3
   "rootStateKey": "oxide/root/<environment>/terraform.tfstate",
+  "rootResourcePrefix": "oxide",                  // optional: preserve existing root resource names
   "hostedZoneId": "<hosted-zone-id>",             // the existing public zone
   "domain": "<domain>",                           // manifests and fleets are served under it
   "ssmRoot": "/oxide",                            // settings live under <ssmRoot>/<environment>/
@@ -50,6 +51,7 @@ environment's facts from this file.
   },
   "ciAllowedRefs": ["refs/heads/main"],           // optional: refs CI may deploy from
   "allowUnprofitableRelayer": false,              // optional: test environments only
+  "allowAccountsAdoption": false,                 // optional: an accounts seed may adopt existing contracts
   "teeFleet": {                                   // optional: the fleets' host shape
     "instanceType": "m6i.xlarge",                 // default m6i.xlarge
     "hosts": 1,                                   // default 1
@@ -59,6 +61,8 @@ environment's facts from this file.
   }
 }
 ```
+
+`rootResourcePrefix` defaults to `oxide`. It controls the names of the root's state and release buckets, Etherplan table, state/Etherplan/release KMS aliases, CI role, TEE registrar and router repositories, TEE image-builder resources and alerts topic. Set it to `oxidepoc` for an existing environment that uses those names, such as `dev`. Keep the value after deployment: changing it can replace resources that hold deployment data or state. Relayer and resolver repositories, the build-cache repository and deployment secrets use their existing naming conventions. `ssmRoot`, `catalogPrefix` and the root-state backend remain separate settings.
 
 Read the chain values from the L1:
 
@@ -167,12 +171,14 @@ corepack yarn deploy seed_aws_params <environment> --secrets-only
 
 # Generated:
 #   L1_DEPLOYER_PRIVATE_KEY         prints the L1 deployer address
-#   PORTAL_OWNER_KEYSTORE           prints the Portal owner address
+#   PORTAL_OWNER_KEYSTORE           prints the Portal owner address; it owns every PortalFactory
 #   OPERATIONS_FUNDER_PRIVATE_KEY   prints the operations funder address
 #   L2_DEPLOYER_SECRET              prints the L2 deployer address
 #   BRIDGE_CLAIM_FPC_PASSWORD
 # Skipped:
 #   NAME_OWNER_KEYSTORE             uses the Portal owner keystore unless supplied
+#   DOMAIN_OWNER_KEYSTORE           uses the names owner keystore unless supplied
+#   RESOLVER_OPERATOR_KEYSTORE      uses the names owner keystore unless supplied
 ```
 
 Then the settings, using the addresses printed above:
@@ -180,8 +186,7 @@ Then the settings, using the addresses printed above:
 ```sh
 export AZTEC_NODE_URL=<url>                    # the default Aztec node
 export L1_DEPLOYERS=<l1-deployer-address>
-export PORTAL_OWNER=<portal-owner-address>
-export BRIDGE_CLAIM_FPC_CLASS_ID=<class-id>    # the wallet team's ClaimFPC class ID
+export PORTAL_OWNER=<portal-owner-address>     # the PortalFactory owner of every bridge factory
 export BRIDGE_MAX_SPEND_WEI=<wei>              # spend cap for one bridge deployment
 export NAME_MAX_SPEND_WEI=<wei>                # spend cap for one name deployment
 export RESOLVER_SDN_URL=<url>                  # sanctions list the resolver checks
@@ -196,6 +201,14 @@ Optional settings:
 corepack yarn deploy seed_aws_params <environment> --secrets-only --rotate NAME_OWNER_KEYSTORE
 NAME_OWNER=<printed-address> corepack yarn deploy seed_aws_params <environment> --vars-only
 
+# A separate domain owner, which signs name claims and registration terms (defaults to the names owner):
+corepack yarn deploy seed_aws_params <environment> --secrets-only --rotate DOMAIN_OWNER_KEYSTORE
+DOMAIN_OWNER=<printed-address> corepack yarn deploy seed_aws_params <environment> --vars-only
+
+# A separate resolver operator, which writes the entry that users' records name (defaults to the names owner):
+corepack yarn deploy seed_aws_params <environment> --secrets-only --rotate RESOLVER_OPERATOR_KEYSTORE
+RESOLVER_OPERATOR=<printed-address> corepack yarn deploy seed_aws_params <environment> --vars-only
+
 # A different Aztec node for one L2 (defaults to AZTEC_NODE_URL):
 aws ssm put-parameter --type String \
   --name <ssmRoot>/<environment>/deploy/l2/<rollup-version>/L2_AZTEC_NODE_URL \
@@ -207,8 +220,9 @@ aws ssm put-parameter --type String \
 ```text
 Key                  Needs                    Used for
 L1 deployer          ETH                      every contract deployment
-Portal owner         ETH                      owner calls and enclave approvals
+Portal owner         ETH                      Portal deployments and bridge owner calls
 Name owner           ETH and underlying       app smoke tests; the Portal owner unless set separately
+Resolver operator    ETH                      the operator entry; the name owner unless set separately
 Operations funder    ETH and L1 fee asset     tops up unit keys during runs
 L2 deployer          fee juice on each L2     L2 token and broadcaster deployments
 ```
@@ -219,8 +233,7 @@ L2 it deploys to. No script does this yet.
 The operations funder tops these up during runs, so keep it funded:
 
 ```text
-Fleet registrar L1 key          up to 0.5 ETH
-Fleet registrar L2 account      up to 100 fee asset, bridged
+Fleet registrar L1 key          up to 0.5 ETH; pays enclave registrations on the TeeRegistry
 Relayer L1 key                  up to 0.1 ETH
 Resolver watcher L2 account     up to 100 fee asset, bridged
 ```
@@ -256,8 +269,7 @@ gh variable set AWS_DEPLOYMENT_ROLE_ARN --env <environment> \
 gh variable set AWS_REGION --env <environment> --body <region>
 ```
 
-Every deployment also waits on the shared `operator-review` environment. It
-already exists. Check it has required reviewers and the gate is on:
+Every deployment also waits on the shared `operator-review` environment. It already exists. Check it has required reviewers and the gate is on:
 
 ```sh
 gh variable list --env operator-review    # expect OXIDE_OPERATOR_REVIEW_GATE=enabled
@@ -313,8 +325,7 @@ gh variable set TEE_PUBLIC_REGISTRY_REGION     --env <environment> --body <regio
 gh variable set TEE_PUBLIC_REGISTRY_BASE_URL   --env <environment> --body <cloudfront-url>   # optional
 ```
 
-Publish a host release with the **Publish public TEE artifacts** workflow,
-after its Portal's owner has been renounced.
+Publish a host release with the **Publish public TEE artifacts** workflow. It takes the host release and the bridge factory whose TeeRegistry accepts its PCR0. It checks the TeeRegistry on L1 before it publishes. It publishes the EIF, the host bundles and a manifest under `tee/v1/`, each at the address of its SHA256, and gives the manifest reference as its output.
 
 ## Next
 

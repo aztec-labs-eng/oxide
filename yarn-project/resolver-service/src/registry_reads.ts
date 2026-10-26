@@ -1,9 +1,11 @@
 import {
   type ResolverOperatorArg,
+  SipaIntent,
   type UserRecordArg,
   getUserRecord,
   hasUserRecord,
   readAccountMetadataRegistry,
+  readForwardingTableRow,
   readResolverOperator,
   readUserAddress,
 } from '@oxide/l1-contracts';
@@ -37,32 +39,58 @@ export async function readRegistration(
   return { userAddress, user, resolverOperator };
 }
 
+const FORWARDING_TABLE_ABI = parseAbi(['function ROLLUP_VERSION() view returns (uint256)']);
+
 const PORTAL_ABI = parseAbi([
   'function $frozen() view returns (bool)',
-  'function ROLLUP_VERSION() view returns (uint256)',
   'function ROLLUP() view returns (address)',
   'function REGISTRY() view returns (address)',
 ]);
 
 const AZTEC_REGISTRY_ABI = parseAbi(['function getCanonicalRollup() view returns (address)']);
 
-/** Why no sweep could deposit a SIPA for `rollupVersion` at `portal`, or undefined if one could. */
+/**
+ * Why no sweep could deposit a SIPA for `rollupVersion` through `forwardingTable`, or undefined if one could. A sweep
+ * can deposit when the table serves `rollupVersion` and the deposit row of at least one of `tokens` has an open portal
+ * on the canonical rollup.
+ */
 export async function undepositableReason(
   publicClient: PublicClient,
-  portal: Address,
+  forwardingTable: Address,
   rollupVersion: bigint,
+  tokens: Address[],
 ): Promise<string | undefined> {
-  const [frozen, portalVersion, rollup, registry] = await Promise.all([
+  const tableVersion = await publicClient.readContract({
+    address: forwardingTable,
+    abi: FORWARDING_TABLE_ABI,
+    functionName: 'ROLLUP_VERSION',
+  });
+  if (tableVersion !== rollupVersion) {
+    return `the user record names rollup version ${rollupVersion}, but ${forwardingTable} serves ${tableVersion}`;
+  }
+  const rows = await Promise.all(
+    tokens.map(token => readForwardingTableRow(publicClient, forwardingTable, token, SipaIntent.Deposit)),
+  );
+  const portals = [...new Set(rows.flatMap(row => (row ? [row.portal.toLowerCase() as Address] : [])))];
+  if (portals.length === 0) {
+    return `${forwardingTable} lists no deposit of ${tokens.join(', ')}`;
+  }
+  const reasons = await Promise.all(portals.map(portal => closedPortalReason(publicClient, portal)));
+  if (reasons.includes(undefined)) {
+    return undefined;
+  }
+  return reasons.join('; ');
+}
+
+/** Why `portal` takes no deposit, or undefined if it is open on the canonical rollup. */
+async function closedPortalReason(publicClient: PublicClient, portal: Address): Promise<string | undefined> {
+  const [frozen, rollup, registry] = await Promise.all([
     publicClient.readContract({ address: portal, abi: PORTAL_ABI, functionName: '$frozen' }),
-    publicClient.readContract({ address: portal, abi: PORTAL_ABI, functionName: 'ROLLUP_VERSION' }),
     publicClient.readContract({ address: portal, abi: PORTAL_ABI, functionName: 'ROLLUP' }),
     publicClient.readContract({ address: portal, abi: PORTAL_ABI, functionName: 'REGISTRY' }),
   ]);
   if (frozen) {
     return `${portal} is frozen`;
-  }
-  if (portalVersion !== rollupVersion) {
-    return `the user record names rollup version ${rollupVersion}, but ${portal} serves ${portalVersion}`;
   }
   const canonical = await publicClient.readContract({
     address: registry,

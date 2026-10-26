@@ -1,6 +1,6 @@
-import { getPrivateKeyFromIndex } from '@aztec/end-to-end/fixtures/utils.js';
-import { deployL1Contract } from '@aztec/ethereum/deploy-l1-contract';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
+import { getPrivateKeyFromIndex } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { deployL1Contract } from '@aztec-labs/ethereum/deploy-l1-contract';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 
 import { expect } from '@jest/globals';
 import type { Address, Hex } from 'viem';

@@ -1,5 +1,5 @@
-import { createEthereumChain } from '@aztec/ethereum/chain';
-import { createExtendedL1Client } from '@aztec/ethereum/client';
+import { createEthereumChain } from '@aztec-labs/ethereum/chain';
+import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
 
 import * as env from '@oxide/deploy-lib/env.js';
 import { withResilientReads } from '@oxide/deploy-lib/resilient_node.js';
@@ -75,7 +75,7 @@ async function main() {
   console.log(`Waiting for the relayer to sweep the SIPA ${sipa}...`);
   const sweep = await waitForSweep(l1Public, sipa, l1FromBlock);
   console.log(
-    `  deposit settled: inbox leaf index=${sweep.index} amount=${sweep.amount} (L1 block ${sweep.blockNumber}).`,
+    `  deposit swept: inbox leaf index=${sweep.index} amount=${sweep.amount} (L1 block ${sweep.blockNumber}).`,
   );
   console.log('Done.');
 }

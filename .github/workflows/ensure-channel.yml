@@ -12,7 +12,7 @@ on:
       channel_id:
         required: true
         type: string
-      bridge_reference:
+      l2_reference:
         required: true
         type: string
   workflow_dispatch:
@@ -23,8 +23,8 @@ on:
       channel_id:
         required: true
         type: string
-      bridge_reference:
-        description: Receipt reference JSON of a bridge on the L2 this channel serves
+      l2_reference:
+        description: Revision reference JSON of a unit on the L2 this channel serves, such as a bridge factory or a bridge
         required: true
         type: string
 
@@ -81,15 +81,15 @@ jobs:
           ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_OWNER=NAME_OWNER
           ETHERPLAN_MAX_SPEND_WEI=NAME_MAX_SPEND_WEI ETH_RPC_URL=L1_RPC_URL
           ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_API_KEY
-      - name: Select the bridge's L2
+      - name: Select the channel's L2
         env:
-          BRIDGE_REFERENCE: ${{ inputs.bridge_reference }}
+          L2_REFERENCE: ${{ inputs.l2_reference }}
         run: |
           set -euo pipefail
-          printf '%s' "$BRIDGE_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/bridge-ref.json"
-          node deployer/dist/cli.js select_l2 --github-env "$RELEASE_BUCKET" "$RUNNER_TEMP/bridge-ref.json"
+          printf '%s' "$L2_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/l2-ref.json"
+          node deployer/dist/cli.js select_l2 --github-env "$RELEASE_BUCKET" "$RUNNER_TEMP/l2-ref.json"
       - parallel:
-          - name: Restore Aztec 5.2.0 toolchain
+          - name: Restore Aztec toolchain
             uses: ./.github/actions/setup-aztec-toolchain
             with:
               install-node: "false"

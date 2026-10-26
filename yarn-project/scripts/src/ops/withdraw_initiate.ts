@@ -1,39 +1,45 @@
-import { EthAddress } from '@aztec/aztec.js/addresses';
-import { TxHash } from '@aztec/stdlib/tx';
+import { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { setupContext } from '@oxide/deploy-lib/setup.js';
+import {
+  buildPlainWithdrawal,
+  readPlainWithdrawalFee,
+} from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 import * as ops from '@oxide/oxide-client/l2_operations.js';
-import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal.js';
 
+import { writeFile } from 'node:fs/promises';
+
+import { exportFinalizationRequest } from '../lib/finalization_request_file.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 import { syncDeposits } from '../lib/sync_deposits.js';
 import { getFundedSponsoredFeePaymentMethod } from './sponsored_fpc.js';
-import { assertPlainWithdrawalExecutorBinding, loadWithdrawalDeployment } from './withdrawal_deployment.js';
+import {
+  assertPlainWithdrawalExecutorBinding,
+  assertPortalTakesNoFundingCut,
+  loadWithdrawalDeployment,
+} from './withdrawal_deployment.js';
 
 /**
- * Burn `amount` from an alias on L2 and publish a plain withdrawal to `l1-recipient`. The Portal, token, L2 token
+ * Initiate a plain withdrawal of `amount` from an alias on L2 to `l1-recipient`. The Portal, token, L2 token
  * and plain withdrawal executor come from `scripts/.env` (see `.env.example`); the executor's on-chain binding is
  * checked against that Portal and token before anything is sent.
  *
- *   ops:withdraw-initiate <from-alias> <l1-recipient> <amount> <processor-tip> <prover-tip>
+ *   ops:withdraw-initiate <from-alias> <l1-recipient> <amount>
  */
 async function main() {
   const fromAlias = process.argv[2];
   const l1RecipientStr = process.argv[3];
   const amountStr = process.argv[4];
-  const processorTipStr = process.argv[5];
-  const proverTipStr = process.argv[6];
-  if (!fromAlias || !l1RecipientStr || !amountStr || !processorTipStr || !proverTipStr) {
+  if (!fromAlias || !l1RecipientStr || !amountStr) {
     throw new Error(
       'Usage: yarn workspace @oxide/scripts ops:withdraw-initiate <from-alias> <l1-recipient> <amount> ' +
-        '<processor-tip> <prover-tip> (tips in token base units; below the subsidy floors means no relaying)',
+        '(the tx broadcasts no finalization request, so only the owner or a holder of the request file can finalize)',
     );
   }
   const l1Recipient = EthAddress.fromString(l1RecipientStr);
   const deployment = loadWithdrawalDeployment();
   const amount = BigInt(amountStr);
-  const processorTip = BigInt(processorTipStr);
-  const proverTip = BigInt(proverTipStr);
 
   const ctx = await setupContext({
     aliases: [fromAlias],
@@ -44,40 +50,54 @@ async function main() {
     l2TokenAddress: deployment.l2Token,
   });
   await syncDeposits(ctx, fromAlias);
-  const { accounts, wallet, node, teeSigner, portal, l2Token } = ctx;
-  await assertPlainWithdrawalExecutorBinding(ctx.l1Client, deployment);
+  const { accounts, wallet, node, teeSigner, l2Token } = ctx;
+  const [, , withdrawalFee] = await Promise.all([
+    assertPlainWithdrawalExecutorBinding(ctx.l1Client, deployment),
+    assertPortalTakesNoFundingCut(ctx.l1Client, deployment),
+    readPlainWithdrawalFee(ctx.l1Client, deployment.executor),
+  ]);
   const from = accounts[fromAlias];
-  const userPayload = encodePlainWithdrawalPayload({ recipient: l1Recipient, relayerTip: processorTip });
 
-  console.log(
-    `Initiating withdraw of ${amount} from ${fromAlias} → L1 ${l1Recipient.toString()} ` +
-      `(processorTip=${processorTip}, proverTip=${proverTip})`,
-  );
+  console.log(`Initiating withdraw of ${amount} from ${fromAlias} → L1 ${l1Recipient.toString()}`);
 
   const paymentMethod = await getFundedSponsoredFeePaymentMethod(node, wallet, from.address);
-  const { receipt } = await ops.submit({ wallet, chain: node, paymentMethod }, from.address, {
+  const { receipt, withdrawals } = await ops.submit({ wallet, chain: node, paymentMethod }, from.address, {
     contract: l2Token,
     signer: teeSigner,
+    // The tx broadcasts no finalization request, so no relayer or prover finds the withdrawal, and nobody can collect
+    // a tip.
     operations: [
-      { kind: 'withdraw', from: from.address, executor: deployment.executor, userPayload, amount, proverTip },
+      buildPlainWithdrawal({
+        from: from.address,
+        executor: { address: deployment.executor, fee: withdrawalFee },
+        recipient: l1Recipient,
+        relayerTip: 0n,
+        amount,
+        proverTip: 0n,
+      }),
     ],
-    plainWithdrawalExecutor: deployment.executor,
-    fpcFundingCut: await portal.getFpcFundingCut(),
-    portalFrozen: await portal.isFrozen(),
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
     resolveDepositSpendMetadata: () => buildSpendMetadataFor(fromAlias, TxHash.zero()),
   });
-  console.log(`  burn tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
-  // Machine-parseable sentinel so orchestrators capture the burn tx hash unambiguously, rather than
+  console.log(`  initiation tx: ${receipt.txHash.toString()} (block ${receipt.blockNumber})`);
+  // Machine-parseable sentinel so orchestrators capture the initiation tx hash unambiguously, rather than
   // scraping the first 0x… token from stdout (which would match an account address logged at setup).
-  console.log(`BURN_TX_HASH=${receipt.txHash.toString()}`);
+  console.log(`INITIATION_TX_HASH=${receipt.txHash.toString()}`);
+
+  // A finalizer without the owner's keys needs this finalization request. The owner can also finalize from its
+  // recovery data, the encrypted `WithdrawalRecoveryChunk` events, with a fresh PXE.
+  const [withdrawal] = withdrawals;
+  const requestPath = `finalization-request-${receipt.txHash.toString()}-${withdrawal.withdrawalIndex}.json`;
+  await writeFile(requestPath, JSON.stringify(exportFinalizationRequest(withdrawal, l2Token.address), null, 2));
+  console.log(`  finalization request: ${requestPath}`);
 
   console.log('');
-  console.log('Once the burn epoch is proven on L1 (testnet: minutes to an hour), finalize with:');
+  console.log('Once the initiation epoch is proven on L1 (testnet: minutes to an hour), finalize with either of:');
   console.log('');
-  // `withdraw-finalize` requires the withdrawal index because a burn tx may emit multiple `publish_withdrawal`
-  // entries. This script only submitted one, so the index is 0.
-  console.log(`  yarn workspace @oxide/scripts ops:withdraw-finalize ${receipt.txHash.toString()} 0`);
+  console.log(
+    `  yarn workspace @oxide/scripts ops:withdraw-finalize ${fromAlias} ${receipt.txHash.toString()} ${withdrawal.withdrawalIndex}`,
+  );
+  console.log(`  yarn workspace @oxide/scripts ops:withdraw-finalize --finalization-request ${requestPath}`);
 }
 
 main().catch(err => {

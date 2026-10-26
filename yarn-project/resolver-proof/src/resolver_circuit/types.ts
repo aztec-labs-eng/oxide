@@ -1,4 +1,4 @@
-import type { AztecAddress } from '@aztec/stdlib/aztec-address';
+import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import type { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
 

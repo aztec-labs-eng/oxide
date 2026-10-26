@@ -1,14 +1,18 @@
-import { ARCHIVER_DB_VERSION, type ArchiverDataStores, type MessageStore } from '@aztec/archiver';
-import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec/constants';
-import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { type Logger, createLogger } from '@aztec/foundation/log';
-import { L2Block } from '@aztec/stdlib/block';
-import { Checkpoint, type CheckpointData, PublishedCheckpoint } from '@aztec/stdlib/checkpoint';
-import { getEpochAtSlot } from '@aztec/stdlib/epoch-helpers';
-import type { AztecNode } from '@aztec/stdlib/interfaces/client';
-import type { OutboxRootsReader } from '@aztec/stdlib/messaging';
-import { INITIAL_NULLIFIER_TREE_SIZE, INITIAL_PUBLIC_DATA_TREE_SIZE, WORLD_STATE_DB_VERSION } from '@aztec/world-state';
+import { ARCHIVER_DB_VERSION, type ArchiverDataStores, type MessageStore } from '@aztec-labs/archiver';
+import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec-labs/constants';
+import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { type Logger, createLogger } from '@aztec-labs/foundation/log';
+import { L2Block } from '@aztec-labs/stdlib/block';
+import { Checkpoint, type CheckpointData, PublishedCheckpoint } from '@aztec-labs/stdlib/checkpoint';
+import { getEpochAtSlot } from '@aztec-labs/stdlib/epoch-helpers';
+import type { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
+import type { OutboxRootsReader } from '@aztec-labs/stdlib/messaging';
+import {
+  INITIAL_NULLIFIER_TREE_SIZE,
+  INITIAL_PUBLIC_DATA_TREE_SIZE,
+  WORLD_STATE_DB_VERSION,
+} from '@aztec-labs/world-state';
 
 import { type SnapshotDatabase, openSnapshotDatabase } from './snapshot_database.js';
 import {
@@ -149,7 +153,7 @@ export async function captureSnapshot(sources: CaptureSources, options: CaptureO
     logger.info(`Capturing blocks 1 to ${pinnedBlock} (checkpoints 1 to ${pinnedCheckpointNumber})`);
     await ingestCheckpoints(node, database, pinnedCheckpointNumber, logger);
     await recordTips(node, database.stores, pinnedCheckpointNumber, logger);
-    await ingestL1ToL2Messages(sources, database.stores, meta, options.fromL1Block ?? l1Constants.l1StartBlock, logger);
+    await ingestL1ToL2Messages(sources, database.stores, options.fromL1Block ?? l1Constants.l1StartBlock, logger);
     const epochs = await checkpointsByEpoch(database.stores, meta);
     await readOutboxRoots(sources, database.meta, epochs, logger);
     await warnOnEpochsWithoutCoveringRoot(database.meta, epochs, logger);
@@ -347,6 +351,7 @@ function publishedCheckpoint(checkpoint: CheckpointData, blocks: L2Block[]): Pub
     ),
     checkpoint.l1,
     checkpoint.attestations,
+    checkpoint.verbatimAttestations,
   );
 }
 
@@ -369,27 +374,25 @@ async function recordTips(
 }
 
 /**
- * Scrapes the L1 Inbox and writes the messages of every captured checkpoint.
+ * Scrapes the L1 Inbox and writes its whole message log up to the pinned L1 head.
+ *
+ * A message does not record the checkpoint that consumes it, so the capture keeps every message the Inbox holds at
+ * that head. Each block header tells how many of them the chain consumed, and the world state inserts only those.
  *
  * The scan resumes at the L1 block of the last message already stored, because every later message is in that block
- * or a later one. The message store rejects a gap and checks each rolling hash against its predecessor, so the tree
- * the messages build is the tree the rollup built.
+ * or a later one. The message store rejects a gap and checks each rolling hash against its predecessor, so the log is
+ * the log the Inbox built.
  */
 async function ingestL1ToL2Messages(
   sources: CaptureSources,
   stores: ArchiverDataStores,
-  meta: SnapshotMeta,
   startL1Block: bigint,
   logger: Logger,
 ): Promise<void> {
   const lastStored = await stores.messages.getLastMessage();
   const fromL1Block = lastStored?.l1BlockNumber ?? startL1Block;
   const messages = await sources.inbox.getMessages(fromL1Block, sources.l1BlockNumber);
-  const wanted = messages.filter(
-    message =>
-      message.checkpointNumber <= meta.pinnedCheckpointNumber &&
-      (lastStored === undefined || message.index > lastStored.index),
-  );
+  const wanted = messages.filter(message => lastStored === undefined || message.index > lastStored.index);
   await stores.messages.addL1ToL2Messages(wanted);
   logger.info(
     `Captured ${wanted.length} L1 to L2 messages from L1 blocks ${fromL1Block} to ${sources.l1BlockNumber} ` +

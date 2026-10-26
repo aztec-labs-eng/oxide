@@ -2,39 +2,51 @@
 // FrozenNotes/FrozenDeposit refund verifiers), one
 // L2 `OxideTokenContract`, and one TEE signer. Token operations delegate to `@oxide/oxide-client/operations`
 // so the production wire-up (strict-mode capsule, BatchCall layout) is what's tested.
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { ContractFunctionInteraction } from '@aztec/aztec.js/contracts';
-import { Fr } from '@aztec/aztec.js/fields';
-import type { ExtendedViemWalletClient } from '@aztec/ethereum/types';
-import { CheckpointNumber } from '@aztec/foundation/branded-types';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { TxHash, type TxReceipt } from '@aztec/stdlib/tx';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import type { ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { TestWallet } from '@aztec-labs/end-to-end/test-wallet/test_wallet.js';
+import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
+import { CheckpointNumber } from '@aztec-labs/foundation/branded-types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { TxHash, type TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import {
   type PasskeyTestAccountData,
   buildPasskeyTestSpendMetadata,
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
-import { type OxidePortalContract, TestERC20Abi } from '@oxide/l1-contracts';
+import { type OxidePortalContract, type TeeRegistryContract, TestERC20Abi } from '@oxide/l1-contracts';
+import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
+import {
+  type WithdrawalExecutor,
+  buildPlainWithdrawal,
+} from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
+import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
+import { registerOxideToken } from '@oxide/oxide-client/token.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
-import {
-  type PlainExecutorCall,
-  buildPlainExecutorCall,
-  decodePlainWithdrawalPayload,
-  encodePlainRelayerPayload,
-  encodePlainWithdrawalPayload,
-} from '@oxide/oxide-lib/plain_withdrawal.js';
-import type { PortalContext, TeeSigner } from '@oxide/oxide-lib/types.js';
+import type { WithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
+import { type RecoveredWithdrawal, recoverWithdrawals } from '@oxide/oxide-client/withdrawal_recovery.js';
+import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { type ExecutorCall, encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
+import { buildPlainExecutorCall, decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
+import type { OxideTokenImmutables } from '@oxide/oxide-lib/token_immutables.js';
+import type { EnclaveIdentity, PortalDomain } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
+import { randomBytes } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import type { GetContractReturnType } from 'viem';
 
-import { findPasskeyTestAccount } from '../rollup/passkey_accounts.js';
+import { makeRollupNonCanonical } from '../rollup/make_rollup_non_canonical.js';
+import { createFundedPasskeyTestAccounts, findPasskeyTestAccount } from '../rollup/passkey_accounts.js';
 import type { RollupSetup } from '../rollup/rollup_setup.js';
+import { LocalEnclave } from '../tee/local_enclave.js';
 import { type TeeAttestationChain, registerTeeSigner } from '../tee/register_tee_signer.js';
 import type { DeployedPortalL1Contracts } from './portal_factory.js';
 
@@ -59,6 +71,7 @@ export interface DepositHandle {
   sharedSecretSalt: Fr;
   messageKey: Fr;
   messageLeafIndex: bigint;
+  /** The L1 block of the deposit. The Inbox inserted the deposit message in the same transaction. */
   l1BlockNumber: bigint;
 }
 
@@ -76,15 +89,16 @@ export interface FreezeResult {
  */
 export class Portal {
   readonly frozenNotesRefundVerifierAddress: EthAddress;
-  readonly frozenDepositRefundVerifierAddress: EthAddress;
+  readonly frozenDepositsRefundVerifierAddress: EthAddress;
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
   readonly portal: OxidePortalContract;
+  readonly teeRegistry: TeeRegistryContract;
   readonly depositSubsidyAddress: EthAddress;
   readonly withdrawalSubsidyAddress: EthAddress;
   readonly proverSubsidyAddress: EthAddress;
-  readonly plainWithdrawalExecutorAddress: EthAddress;
+  readonly plainWithdrawalExecutor: WithdrawalExecutor;
+  readonly operationExecutorAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
-  readonly fpcFunderAddress: EthAddress;
   readonly resolveSpendMetadata: SpendMetadataResolver;
   /**
    * Buffer of operations staged by {@link transferOps}/{@link withdrawOps}, to be flushed in one
@@ -92,32 +106,33 @@ export class Portal {
    * per-batch builder object — call `submit` to drain it.
    */
   private pendingOperations: l2Ops.Operation[] = [];
-  private readonly withdrawalPayloads = new Map<string, { userPayload: Buffer; relayerPayload: Buffer }[]>();
 
   constructor(
     private readonly rollupSetup: RollupSetup,
     l1Contracts: DeployedPortalL1Contracts,
     /** Deployed L2 token contract bound to the L1 portal. */
     public readonly contract: OxideTokenContract,
-    /** Portal identity bound at signer construction time. */
-    public readonly portalContext: PortalContext,
+    /** The immutables the token address commits to. A fresh PXE stores them before it syncs the token. */
+    private readonly tokenImmutables: OxideTokenImmutables,
+    public readonly portalDomain: PortalDomain,
     /** TEE signer paired with the portal, already registered on L1 and consumed on L2. */
-    public readonly signer: TeeSigner,
+    public readonly signer: LocalEnclave,
     /** Aztec address that deployed the L2 contract and consumed the TEE registration. */
     public readonly deployer: AztecAddress,
     /** Cert chain + PCR0 the portal attests against; lets {@link registerPeerSigner} add more peers. */
     private readonly attestation: TeeAttestationChain,
   ) {
     this.frozenNotesRefundVerifierAddress = l1Contracts.frozenNotesRefundVerifierAddress;
-    this.frozenDepositRefundVerifierAddress = l1Contracts.frozenDepositRefundVerifierAddress;
+    this.frozenDepositsRefundVerifierAddress = l1Contracts.frozenDepositsRefundVerifierAddress;
     this.unprocessedDepositRefundVerifierAddress = l1Contracts.unprocessedDepositRefundVerifierAddress;
     this.portal = l1Contracts.portal;
+    this.teeRegistry = l1Contracts.teeRegistry;
     this.depositSubsidyAddress = l1Contracts.depositSubsidyAddress;
     this.withdrawalSubsidyAddress = l1Contracts.withdrawalSubsidyAddress;
     this.proverSubsidyAddress = l1Contracts.proverSubsidyAddress;
-    this.plainWithdrawalExecutorAddress = l1Contracts.plainWithdrawalExecutorAddress;
+    this.plainWithdrawalExecutor = l1Contracts.plainWithdrawalExecutor;
+    this.operationExecutorAddress = l1Contracts.operationExecutorAddress;
     this.token = l1Contracts.token;
-    this.fpcFunderAddress = l1Contracts.fpcFunderAddress;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.fundedAccounts);
   }
 
@@ -168,8 +183,8 @@ export class Portal {
   }
 
   /**
-   * L2 -> L1 withdraw initiation: burns notes on L2 and emits the L2 -> L1 withdrawal message. The L1
-   * finalize step is `completeWithdraw`.
+   * L2 -> L1 withdraw initiation: spends notes on L2 and emits the L2 -> L1 withdrawal message. The L1
+   * finalize step is `finalizeWithdrawal`.
    */
   async withdraw(
     from: AztecAddress,
@@ -177,7 +192,7 @@ export class Portal {
     amount: bigint,
     relayerTip: bigint = 0n,
     proverTip: bigint = 0n,
-  ): Promise<l1Ops.WithdrawInitiation> {
+  ): Promise<l2Ops.SubmitResult> {
     return await this.withdrawOps(from, l1Recipient, amount, relayerTip, proverTip).submit(from);
   }
 
@@ -197,22 +212,33 @@ export class Portal {
     return this;
   }
 
-  /** Stage an L2 -> L1 withdraw initiation onto the pending-ops buffer. Send with {@link submit}. */
+  /**
+   * Stage an L2 -> L1 withdraw initiation onto the pending-ops buffer. Send with {@link submit}. With `broadcaster`,
+   * the tx also broadcasts the finalization request through it.
+   */
   withdrawOps(
     from: AztecAddress,
     l1Recipient: EthAddress,
     amount: bigint,
     relayerTip: bigint = 0n,
     proverTip: bigint = 0n,
+    broadcaster?: BroadcasterContract,
   ): this {
-    this.pendingOperations.push({
-      kind: 'withdraw',
-      from,
-      executor: this.plainWithdrawalExecutorAddress,
-      userPayload: encodePlainWithdrawalPayload({ recipient: l1Recipient, relayerTip }),
-      amount,
-      proverTip,
-    });
+    this.pendingOperations.push(
+      buildPlainWithdrawal({
+        from,
+        executor: this.plainWithdrawalExecutor,
+        recipient: l1Recipient,
+        relayerTip,
+        amount,
+        proverTip,
+        finalizationRequestBroadcastParams: broadcaster && {
+          broadcaster,
+          portal: this.portal.address,
+          payoutToken: EthAddress.fromString(this.token.address),
+        },
+      }),
+    );
     return this;
   }
 
@@ -232,7 +258,7 @@ export class Portal {
     }
     const operations = this.pendingOperations;
     this.pendingOperations = [];
-    const result = await l2Ops.submit(this.subCtx(), from, {
+    return await l2Ops.submit(this.subCtx(), from, {
       contract: this.contract,
       signer: this.signer,
       operations,
@@ -245,99 +271,109 @@ export class Portal {
         );
         return { ownerAddressPreimage, masterNullifierHidingKey };
       },
-      plainWithdrawalExecutor: this.plainWithdrawalExecutorAddress,
-      fpcFundingCut: await this.portal.getFpcFundingCut(),
-      portalFrozen: !(await this.portal.getFreezeArchive()).equals(Fr.ZERO),
     });
-    const payloads = operations
-      .filter((operation): operation is Extract<l2Ops.Operation, { kind: 'withdraw' }> => operation.kind === 'withdraw')
-      .map(operation => {
-        const { relayerTip } = decodePlainWithdrawalPayload(operation.userPayload);
-        return {
-          userPayload: operation.userPayload,
-          relayerPayload: encodePlainRelayerPayload({
-            tipRecipient:
-              relayerTip === 0n
-                ? EthAddress.ZERO
-                : EthAddress.fromString(this.rollupSetup.context.deployL1ContractsValues.l1Client.account.address),
-            withdrawalSubsidy: EthAddress.ZERO,
-          }),
-        };
-      });
-    if (payloads.length > 0) {
-      this.withdrawalPayloads.set(result.receipt.txHash.toString(), payloads);
-    }
-    return result;
   }
 
   /**
-   * L1 finalize for the withdraw path, before or after a freeze. Caller MUST have already run
-   * `rollupSetup.waitForReceiptProven(initiation.receipt)` so the outbox witness is available.
-   */
-  async completeWithdraw(initiation: l1Ops.WithdrawInitiation, withdrawalIndex: number): Promise<void> {
-    this.assertProverNodeForOutbox('completeWithdraw');
-    const payloads = this.getWithdrawalPayloads(initiation.receipt.txHash);
-    await l1Ops.withdraw(
-      this.l1Context(),
-      { initiation, withdrawalIndex, ...payloads[withdrawalIndex] },
-      { waitForReceipt: true },
-    );
-  }
-
-  /**
-   * L1 finalize for the normal withdraw path, when the caller only has the burn tx hash. Reads
-   * the published-withdrawal log out of the burn tx on L2, looks up the archive containing the
-   * burn checkpoint, and submits OxidePortal.withdraw via `l1Ops.withdrawPublished`. Same on-chain
-   * effect as `completeWithdraw` but exercises the path a third-party finalizer would use.
+   * L1 finalize for the withdraw path, before or after a freeze, from the withdrawals `submit` returned. Caller MUST
+   * have already run `rollupSetup.waitForReceiptProven(initiation.receipt)` so the outbox witness is available.
    *
-   * `signer` defaults to the portal's own signer; pass a {@link registerPeerSigner} result to
-   * finalize with a different approved enclave than the one that burned the withdrawal.
-   * `archiveRoot` defaults to the archive of the burn's checkpoint; pass the freeze archive to
-   * finalize against it after a freeze.
+   * `signer` defaults to the portal's own signer; pass a {@link registerPeerSigner} result to finalize with a
+   * different approved enclave than the one that signed the withdrawal initiation. `archiveRoot` defaults to the
+   * archive of the initiation's checkpoint; pass the freeze archive to finalize against it after a freeze.
    */
-  async completeWithdrawPublished(
-    burnTxHash: TxHash,
+  async finalizeWithdrawal(
+    initiation: l2Ops.SubmitResult,
     withdrawalIndex: number,
-    opts: { signer?: TeeSigner; archiveRoot?: Fr } = {},
+    opts: { signer?: LocalEnclave; archiveRoot?: Fr } = {},
   ): Promise<void> {
-    this.assertProverNodeForOutbox('completeWithdrawPublished');
-    const signer = opts.signer ?? this.signer;
+    await this.finalize(initiation.withdrawals[withdrawalIndex], opts);
+  }
+
+  /**
+   * L1 finalize from the owner's own recovery data: a fresh PXE restores `owner`'s account, reconstructs the only
+   * withdrawal of `initiationTxHash` from its encrypted `WithdrawalRecoveryChunk` events, and finalizes it. Uses
+   * nothing the initiating wallet kept.
+   */
+  async finalizeRecoveredWithdrawal(owner: AztecAddress, initiationTxHash: TxHash): Promise<void> {
+    const withdrawals = await this.recoverWithdrawals(owner, initiationTxHash);
+    if (withdrawals.length !== 1) {
+      throw new Error(`Expected 1 recovered withdrawal in ${initiationTxHash}, found ${withdrawals.length}`);
+    }
+    await this.finalize(withdrawals[0]);
+  }
+
+  /** Restore `owner` into a fresh PXE and reconstruct its withdrawals of one tx. */
+  async recoverWithdrawals(owner: AztecAddress, txHash: TxHash): Promise<RecoveredWithdrawal[]> {
+    const { aztecNode } = this.rollupSetup.context;
+    const wallet = await TestWallet.create(aztecNode, {
+      dataDirectory: path.join(tmpdir(), `oxide-recovery-${randomBytes(8).toString('hex')}`),
+    });
+    try {
+      await createFundedPasskeyTestAccounts(wallet, [this.rollupSetup.fundedAccount(owner)]);
+      await registerOxideToken(wallet, this.tokenImmutables, this.contract.address);
+      const { withdrawals, failures } = await recoverWithdrawals({
+        wallet,
+        chain: aztecNode,
+        portal: this.portalDomain,
+        owner,
+        recoveryEventMetadata: OxideTokenContract.events.WithdrawalRecoveryChunk,
+        filter: { txHash },
+      });
+      if (failures.length > 0) {
+        throw new Error(`Withdrawal recovery failed: ${failures.map(f => f.reason).join('; ')}`);
+      }
+      return withdrawals;
+    } finally {
+      await wallet.stop();
+    }
+  }
+
+  private async finalize(
+    withdrawal: WithdrawalInTx,
+    opts: { signer?: LocalEnclave; archiveRoot?: Fr } = {},
+  ): Promise<void> {
+    this.assertProverNodeForOutbox();
     const archiveRoot =
       opts.archiveRoot ??
       (await this.rollupSetup.getArchiveRootForReceipt(
-        await this.rollupSetup.context.aztecNode.getTxReceipt(burnTxHash),
+        await this.rollupSetup.context.aztecNode.getTxReceipt(withdrawal.txHash),
       ));
-    const payloads = this.getWithdrawalPayloads(burnTxHash);
-    await l1Ops.withdrawPublished(
-      this.l1Context(signer),
-      { txHash: burnTxHash, archiveRoot, withdrawalIndex, ...payloads[withdrawalIndex] },
+    const { relayerTip } = decodePlainWithdrawalPayload(withdrawal.finalizationData.userPayload);
+    const relayerPayload = encodeExecutorRelayerPayload({
+      tipRecipient:
+        relayerTip === 0n
+          ? EthAddress.ZERO
+          : EthAddress.fromString(this.rollupSetup.context.deployL1ContractsValues.l1Client.account.address),
+    });
+    await l1Ops.withdraw(
+      this.l1Context(opts.signer ?? this.signer),
+      { withdrawal, archiveRoot, relayerPayload },
       { waitForReceipt: true },
     );
   }
 
-  private getWithdrawalPayloads(txHash: TxHash): { userPayload: Buffer; relayerPayload: Buffer }[] {
-    const payloads = this.withdrawalPayloads.get(txHash.toString());
-    if (!payloads) {
-      throw new Error(`No withdrawal payloads for ${txHash}`);
-    }
-    return payloads;
+  async registerPeerSigner(): Promise<LocalEnclave> {
+    const peer = LocalTeeSigner.random(this.portalDomain);
+    const registrationLeafIndex = await this.registerPeerKeys(peer);
+    return new LocalEnclave(peer, registrationLeafIndex);
   }
 
-  async registerPeerSigner(): Promise<LocalTeeSigner> {
-    const peer = LocalTeeSigner.random(this.portalContext);
-    await this.registerPeerKeys(peer);
-    return peer;
-  }
-
-  /** Registers the public keys of a signer that another party holds, against this portal's cert chain. */
-  async registerPeerKeys(signer: Pick<TeeSigner, 'publicKey' | 'encryptionPublicKey'>): Promise<void> {
-    await registerTeeSigner({
-      portal: this.portal,
-      l2Token: this.contract,
+  /**
+   * Registers the public keys of a signer that another party holds, against this portal's cert chain. Returns the
+   * `TeeRegistry` registration leaf index.
+   */
+  async registerPeerKeys(signer: Omit<EnclaveIdentity, 'ethAddress'>): Promise<bigint> {
+    return await registerTeeSigner({
+      teeRegistry: this.teeRegistry,
       rollupSetup: this.rollupSetup,
-      deployer: this.deployer,
       attestation: this.attestation,
-      signer,
+      // A spread drops getters, such as LocalTeeSigner's encryptionPublicKey, so each key is named.
+      signer: {
+        publicKey: signer.publicKey,
+        encryptionPublicKey: signer.encryptionPublicKey,
+        ethAddress: ethAddressFromSecpPublicKey(signer.publicKey),
+      },
     });
   }
 
@@ -345,11 +381,11 @@ export class Portal {
    * Outbox roots land on L1 via a real epoch proof or the AutomineSequencer's synthetic settle; fail
    * fast when the suite has neither (pipelined sequencer with no prover node).
    */
-  private assertProverNodeForOutbox(flow: string): void {
+  private assertProverNodeForOutbox(): void {
     const ctx = this.rollupSetup.context;
     if (!ctx.proverNode && !ctx.aztecNodeService.getAutomineSequencer()) {
       throw new Error(
-        `${flow} consumes an L1 outbox message, but this setup runs no prover node and no ` +
+        'Finalizing a withdrawal consumes an L1 outbox message, but this setup runs no prover node and no ' +
           'AutomineSequencer, so nothing ever inserts outbox roots.',
       );
     }
@@ -360,6 +396,7 @@ export class Portal {
    * only way out. Returns the freeze archive root the portal captured.
    */
   async freeze(): Promise<Fr> {
+    await makeRollupNonCanonical(this.rollupSetup);
     await this.portal.freeze({ waitForReceipt: true });
     return await this.getFrozenArchiveRoot();
   }
@@ -403,13 +440,16 @@ export class Portal {
     processorTip?: bigint;
     tipRecipient?: EthAddress;
   }): Promise<void> {
+    const owner = this.rollupSetup.passkeyAccount(args.owner);
+    const executorCall = this.plainExecutorCall(args);
     await l1Ops.refundFrozenNotes(
       this.l1Context(),
       {
         ...args,
-        owner: this.rollupSetup.passkeyAccount(args.owner),
-        executorCall: this.plainExecutorCall(args),
+        owner,
+        executorCall,
         resolveSpendMetadata: this.resolveSpendMetadata,
+        migrationSignature: await signMigrationOf(owner, executorCall),
       },
       { waitForReceipt: true },
     );
@@ -424,7 +464,7 @@ export class Portal {
     l1Recipient: EthAddress;
     processorTip?: bigint;
     tipRecipient?: EthAddress;
-  }): PlainExecutorCall {
+  }): ExecutorCall {
     return plainExecutorCall(this, args.l1Recipient, {
       relayerTip: args.processorTip,
       tipRecipient: args.tipRecipient,
@@ -432,26 +472,34 @@ export class Portal {
   }
 
   /**
-   * Frozen-deposit refund on the (already-frozen) L1 portal. Builds the TEE-signed finalisation
-   * + Noir proof for a single L1->L2 deposit that never landed on L2 before freeze and submits
-   * `OxidePortal.refundFrozenDeposit` to refund `amount` to `l1Recipient`. Resolves the
-   * `l2Recipient`'s passkey handle + master nullifier hiding key from the funded accounts; the
-   * passkey signs the WebAuthn assertion the circuit verifies.
+   * Frozen-deposit refund on the (already-frozen) L1 portal of up to `MAX_FROZEN_DEPOSITS_PER_REFUND` L1->L2 deposits
+   * to one `l2Recipient` that never landed on L2 before freeze. Builds the TEE-signed finalisation + Noir proof and
+   * submits `OxidePortal.refundFrozenDeposits` in one L1 transaction, which pays the sum of the deposit amounts to
+   * `l1Recipient`. Resolves the `l2Recipient`'s passkey handle + master nullifier hiding key from the funded accounts;
+   * the passkey signs the WebAuthn assertion the circuit verifies.
    */
-  async refundFrozenDeposit(args: {
+  async refundFrozenDeposits(args: {
     l1Recipient: EthAddress;
-    amount: bigint;
     processorTip?: bigint;
     tipRecipient?: EthAddress;
-    sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
-    messageKey: Fr;
-    messageLeafIndex: bigint;
+    deposits: Pick<DepositHandle, 'amount' | 'sharedSecretSalt' | 'messageKey' | 'messageLeafIndex'>[];
   }): Promise<void> {
     const recipient = await this.rollupSetup.refundRecipient(args.l2Recipient);
-    await l1Ops.refundFrozenDeposit(
+    const executorCall = this.plainExecutorCall(args);
+    await l1Ops.refundFrozenDeposits(
       this.l1Context(),
-      { ...args, ...recipient, executorCall: this.plainExecutorCall(args) },
+      {
+        ...recipient,
+        executorCall,
+        deposits: args.deposits.map(({ amount, sharedSecretSalt, messageKey, messageLeafIndex }) => ({
+          amount,
+          sharedSecretSalt,
+          messageKey,
+          messageLeafIndex,
+        })),
+        migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
+      },
       { waitForReceipt: true },
     );
   }
@@ -464,23 +512,21 @@ export class Portal {
     sharedSecretSalt: Fr;
     l2Recipient: AztecAddress;
     messageLeafIndex: bigint;
-    l1BlockNumber: bigint;
     /** Refund handle to authorize with. Defaults to the passkey handle of the funded account at `l2Recipient`. */
     recipient?: RefundRecipientArgs;
   }): Promise<void> {
     const recipient = args.recipient ?? (await this.rollupSetup.refundRecipient(args.l2Recipient));
+    const executorCall = this.plainExecutorCall(args);
     await l1Ops.refundUnprocessedDeposit(
       this.l1Context(),
-      { ...args, ...recipient, executorCall: this.plainExecutorCall(args), inbox: this.rollupSetup.inbox() },
+      {
+        ...args,
+        ...recipient,
+        executorCall,
+        migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
+      },
       { waitForReceipt: true },
     );
-  }
-
-  /**
-   * Read the L1 Inbox's `inProgress` checkpoint number.
-   */
-  async getInboxInProgress(): Promise<bigint> {
-    return await this.rollupSetup.getInboxInProgress();
   }
 
   /** Read `owner`'s private portal-token balance by simulating `balance_of` as `owner`. */
@@ -509,7 +555,7 @@ export class Portal {
   }
 
   /** L1SubmitContext shape oxide-client `l1Ops.*` expects. Defaults to the portal's own signer. */
-  l1Context(signer: TeeSigner = this.signer): l1Ops.L1SubmitContext {
+  l1Context(signer: LocalEnclave = this.signer): l1Ops.L1SubmitContext {
     return {
       portal: this.portal,
       chain: this.rollupSetup.context.aztecNode,
@@ -521,27 +567,21 @@ export class Portal {
 
 /**
  * Route a refund through the canonical plain withdrawal executor: it pays `relayerTip` to
- * `tipRecipient` and the remainder to `l1Recipient`. Give `withdrawalSubsidy` to let the executor
- * also collect from that subsidy. A `tipRecipient` that the caller does not give defaults to the
- * submitting L1 account when there is a tip to pay. A subsidy also pays out to the tip recipient,
- * and `WithdrawalSubsidy.paySubsidy` refuses the zero address, so the caller must name the tip
- * recipient when it gives a subsidy.
+ * `tipRecipient` and the remainder to `l1Recipient`. The executor also pays its withdrawal subsidy
+ * to a non-zero `tipRecipient`. A `tipRecipient` that the caller does not give defaults to the
+ * submitting L1 account when there is a tip to pay.
  */
 export function plainExecutorCall(
   portal: Portal,
   l1Recipient: EthAddress,
-  opts: { relayerTip?: bigint; tipRecipient?: EthAddress; withdrawalSubsidy?: EthAddress } = {},
-): PlainExecutorCall {
+  opts: { relayerTip?: bigint; tipRecipient?: EthAddress } = {},
+): ExecutorCall {
   const relayerTip = opts.relayerTip ?? 0n;
   const tipRecipient = opts.tipRecipient ?? (relayerTip > 0n ? portal.l1Account() : EthAddress.ZERO);
-  if (opts.withdrawalSubsidy !== undefined && tipRecipient.isZero()) {
-    throw new Error('plainExecutorCall: a withdrawal subsidy needs a non-zero tip recipient to pay out to');
-  }
   return buildPlainExecutorCall({
-    executor: portal.plainWithdrawalExecutorAddress,
+    executor: portal.plainWithdrawalExecutor.address,
     recipient: l1Recipient,
     relayerTip,
     tipRecipient,
-    withdrawalSubsidy: opts.withdrawalSubsidy,
   });
 }

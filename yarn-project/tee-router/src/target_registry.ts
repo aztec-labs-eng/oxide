@@ -1,5 +1,5 @@
 // A bounded, polled view of the registrar-owned DynamoDB identity leases.
-import { createLogger } from '@aztec/foundation/log';
+import { createLogger } from '@aztec-labs/foundation/log';
 
 import { type AttributeValue, type DynamoDBClient, ScanCommand } from '@aws-sdk/client-dynamodb';
 
