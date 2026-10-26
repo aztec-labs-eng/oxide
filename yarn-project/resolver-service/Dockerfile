@@ -42,7 +42,7 @@ COPY noir-projects /repo/noir-projects
 RUN test -f yarn-project/noir-contracts.js/src/Broadcaster.ts && \
     test -f yarn-project/noir-contracts.js/src/OxideToken.ts && \
     test -f yarn-project/l1-contracts/src/abis/NameRegistry.ts && \
-    test -f noir-projects/frozen_deposit_refund/target/frozen_deposit_refund.json && \
+    test -f noir-projects/frozen_deposits_refund/target/frozen_deposits_refund.json && \
     test -f noir-projects/frozen_notes_refund/target/frozen_notes_refund.json && \
     test -f noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json && \
     test -f noir-projects/resolver_circuit/pinned/resolver_circuit.json

@@ -38,12 +38,12 @@ interface IOxidePortal {
     bytes teeSignature;
   }
 
-  struct RefundFrozenDepositArgs {
+  struct RefundFrozenDepositsArgs {
     address executor;
     bytes userPayload;
     bytes relayerPayload;
     uint256 amount;
-    bytes32 siloedNullifier;
+    bytes32[] nullifiers;
     bytes proof;
     bytes teeSignature;
   }
@@ -93,7 +93,7 @@ interface IOxidePortal {
 
   function refundFrozenNotes(RefundFrozenNotesArgs calldata _args) external;
 
-  function refundFrozenDeposit(RefundFrozenDepositArgs calldata _args) external;
+  function refundFrozenDeposits(RefundFrozenDepositsArgs calldata _args) external;
 
   function refundUnprocessedDeposit(RefundUnprocessedDepositArgs calldata _args) external;
 

@@ -3,16 +3,11 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
-import {
-  OperationExecutorAbi,
-  OxidePortalAbi,
-  UnprocessedDepositRefundVerifierAbi,
-  deployOperationExecutor,
-} from '@oxide/l1-contracts';
+import { OperationExecutorAbi, OxidePortalAbi, deployOperationExecutor } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { type ArchiveRef, resolveFreezeArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
-  buildRefundFrozenDepositCalldata,
+  buildRefundFrozenDepositsCalldata,
   buildRefundFrozenNotesCalldata,
   buildRefundUnprocessedDepositCalldata,
 } from '@oxide/oxide-client/atlatl/index.js';
@@ -55,8 +50,9 @@ const L1_OPERATIONS_POLL_INTERVAL_MS = 1_000;
 // The gas price the relayer quotes and pays: anvil's minimum suggested tip of 1 gwei, capped at the priority fee that
 // the subsidies pay for, on a zero base fee.
 const GAS_PRICE_WEI = MAX_PRIORITY_FEE_WEI;
-// The verifier's errors decode the refusal of a proof that the portal passes on to it.
-const REPLAY_ABI = [...OxidePortalAbi, ...UnprocessedDepositRefundVerifierAbi];
+// bb's optimized verifier reverts from assembly with the selector of its error and declares no errors in its ABI, so
+// viem cannot name a verifier refusal. A check matches the error name or its selector.
+const VALUE_GE_FIELD_ORDER = /ValueGeFieldOrder|0x20a33589/;
 
 type RefundKind = 'frozen notes' | 'frozen deposit' | 'unprocessed deposit';
 /** The note deposit is spent on L2 before the freeze. */
@@ -209,13 +205,17 @@ describe.each([
       {
         kind: 'frozen deposit',
         recipient: frozenDepositRecipient,
-        calldata: await buildRefundFrozenDepositCalldata(l1Context, {
+        calldata: await buildRefundFrozenDepositsCalldata(l1Context, {
           executorCall: frozenDepositCall,
-          amount: REFUND_AMOUNT,
-          sharedSecretSalt: frozenDepositSecret,
           ...carolRefundRecipient,
-          messageKey: frozenDeposit.event!.messageKey,
-          messageLeafIndex: frozenDeposit.event!.leafIndex,
+          deposits: [
+            {
+              amount: REFUND_AMOUNT,
+              sharedSecretSalt: frozenDepositSecret,
+              messageKey: frozenDeposit.event!.messageKey,
+              messageLeafIndex: frozenDeposit.event!.leafIndex,
+            },
+          ],
           migrationSignature: await signMigrationOf(carolRefundRecipient.l2Recipient, frozenDepositCall),
         }),
       },
@@ -333,10 +333,12 @@ describe.each([
     });
     for (const kind of ['frozen deposit', 'unprocessed deposit'] as const) {
       const refund = decodeFunctionData({ abi: OxidePortalAbi, data: refunds.get(kind)!.calldata });
-      if (refund.functionName !== 'refundFrozenDeposit' && refund.functionName !== 'refundUnprocessedDeposit') {
+      if (refund.functionName !== 'refundFrozenDeposits' && refund.functionName !== 'refundUnprocessedDeposit') {
         throw new Error(`${refund.functionName} is not a deposit refund`);
       }
-      expect(refund.args[0].siloedNullifier).toBe(eligibilityAfterFreeze.get(kind)!.nullifier.toString());
+      const nullifier =
+        refund.functionName === 'refundFrozenDeposits' ? refund.args[0].nullifiers[0] : refund.args[0].siloedNullifier;
+      expect(nullifier).toBe(eligibilityAfterFreeze.get(kind)!.nullifier.toString());
     }
   });
 
@@ -401,11 +403,11 @@ describe.each([
       await expect(
         rollupSetup.context.deployL1ContractsValues.l1Client.simulateContract({
           address: portal.portal.address.toString() as Address,
-          abi: REPLAY_ABI,
+          abi: OxidePortalAbi,
           functionName: 'refundUnprocessedDeposit',
           args: [{ ...args, siloedNullifier: aliasedByTheModulus(args.siloedNullifier) }],
         }),
-      ).rejects.toThrow(/ValueGeFieldOrder/);
+      ).rejects.toThrow(VALUE_GE_FIELD_ORDER);
     },
     TIMEOUT,
   );

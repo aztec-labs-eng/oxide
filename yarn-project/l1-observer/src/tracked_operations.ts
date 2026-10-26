@@ -5,6 +5,7 @@ import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
 import { MAX_ESCROW_ARGS_SIZE, predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
 import {
   BRIDGE_ESCROW_FACTORY_ABIS,
+  LegacyFrozenDepositRefundAbi,
   SWAP_ESCROW_FACTORY_ABIS,
   classifyL1Operation,
 } from '@oxide/l1-contracts/l1_operation_kind.js';
@@ -53,7 +54,7 @@ const log = createLogger('oxide:l1-observer:tracked-operations');
 
 export interface TrackedOperationCheckConfig {
   stuckAfterSeconds: number;
-  migrationPendingAfterSeconds: number;
+  refundResimulateAfterSeconds: number;
   rowTtlSeconds: number;
   unfundedRowTtlSeconds: number;
   lookbackBlocks: number;
@@ -127,24 +128,29 @@ const ESCROW_FACTORY_ABI = [...SWAP_ESCROW_FACTORY_ABIS, ...BRIDGE_ESCROW_FACTOR
 
 const PERMANENT_REFUND_ERRORS = [
   'OxidePortal__InvalidFrozenNotesRefundProof',
-  'OxidePortal__InvalidFrozenDepositRefundProof',
+  'OxidePortal__InvalidFrozenDepositsRefundProof',
   'OxidePortal__InvalidUnprocessedDepositRefundProof',
   'ECDSAInvalidSignature',
   'ECDSAInvalidSignatureLength',
   'ECDSAInvalidSignatureS',
+  ...(LegacyFrozenDepositRefundAbi as Abi).flatMap(item => (item.type === 'error' ? [item.name] : [])),
 ];
 
 const STUCK_REFUND_ERRORS = ['OxidePortal__UnregisteredTEE', 'Caps__TxLimitSurpassed', 'Caps__GlobalLimitSurpassed'];
 
-const REVERT_ABI = [OxidePortalAbi as Abi, ...SWAP_ESCROW_FACTORY_ABIS, ...BRIDGE_ESCROW_FACTORY_ABIS].flatMap(abi =>
-  abi.filter(item => item.type === 'error'),
-);
+const REVERT_ABI = [
+  OxidePortalAbi as Abi,
+  LegacyFrozenDepositRefundAbi as Abi,
+  ...SWAP_ESCROW_FACTORY_ABIS,
+  ...BRIDGE_ESCROW_FACTORY_ABIS,
+].flatMap(abi => abi.filter(item => item.type === 'error'));
 
-const REFUND_FUNCTIONS = ['refundFrozenNotes', 'refundFrozenDeposit', 'refundUnprocessedDeposit'];
+const REFUND_FUNCTIONS = ['refundFrozenNotes', 'refundFrozenDeposits', 'refundUnprocessedDeposit'];
 
-const REFUND_ABI = (OxidePortalAbi as Abi).filter(
-  item => item.type === 'function' && REFUND_FUNCTIONS.includes(item.name),
-);
+const REFUND_ABI = [
+  ...(OxidePortalAbi as Abi).filter(item => item.type === 'function' && REFUND_FUNCTIONS.includes(item.name)),
+  ...(LegacyFrozenDepositRefundAbi as Abi).filter(item => item.type === 'function'),
+];
 
 const WATCHES: Record<
   TrackedKind,
@@ -467,7 +473,7 @@ function shouldSimulate(row: TrackedOperationRow, values: unknown[], context: Se
     return (
       !values.some(Boolean) &&
       !permanentlyReverts(row) &&
-      (unsimulated(row) || context.nowSeconds - row.broadcastAt > context.migrationPendingAfterSeconds)
+      (unsimulated(row) || context.nowSeconds - row.broadcastAt > context.refundResimulateAfterSeconds)
     );
   }
   const funded = (values[0] as bigint) > BigInt(row.threshold);
@@ -721,17 +727,16 @@ function summarize(
         .flatMap(row => ageSince(row.fundedAt)),
       config.stuckAfterSeconds,
     );
-    const refunds = pending(
-      rows.filter(row => row.kind === 'refund' && refundWaits(row)).flatMap(row => ageSince(row.broadcastAt)),
-      config.migrationPendingAfterSeconds,
-    );
+    const refundAges = rows
+      .filter(row => row.kind === 'refund' && refundWaits(row))
+      .flatMap(row => ageSince(row.broadcastAt));
     stats.set(label, {
       unexecuted: escrows.count,
       oldestUnexecutedAgeSeconds: escrows.oldest,
       capped: args.capped.get(label) ?? 0,
       factories: escrowFactoryCount(args.manifest, label),
-      refundPending: refunds.count,
-      refundPendingOldestAgeSeconds: refunds.oldest,
+      refundPending: refundAges.length,
+      refundPendingOldestAgeSeconds: refundAges.reduce((oldest, age) => Math.max(oldest, age), 0),
     });
   }
   return stats;

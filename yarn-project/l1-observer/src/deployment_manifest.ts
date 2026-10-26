@@ -43,6 +43,9 @@ export interface Deployment {
 export interface MigrationSource {
   subsidy: Address;
   portal: Address;
+  executor: Address;
+  payoutToken: Address;
+  fromBlock?: string;
 }
 
 export type PortalTokens = Map<Address, Address>;
@@ -266,14 +269,30 @@ function migrationSourcesOf(entry: Record<string, unknown>, where: string): Migr
       return [];
     }
     const featureWhere = `${where}.features.${key}`;
+    const contracts = asRecord(feature.contracts);
+    const variables = asRecord(feature.variables);
     return [
       {
-        subsidy: contractField(asRecord(feature.contracts), 'migrationExecutorSubsidy', `${featureWhere}.contracts`),
-        portal: contractField(asRecord(feature.variables), 'sourcePortal', `${featureWhere}.variables`),
+        subsidy: contractField(contracts, 'migrationExecutorSubsidy', `${featureWhere}.contracts`),
+        portal: contractField(variables, 'sourcePortal', `${featureWhere}.variables`),
+        executor: contractField(contracts, 'migrationExecutor', `${featureWhere}.contracts`),
+        payoutToken: contractField(variables, 'payoutToken', `${featureWhere}.variables`),
+        fromBlock: deployedAtBlockOf(entry, where),
       },
     ];
   });
   return sources.length === 0 ? undefined : sources;
+}
+
+function deployedAtBlockOf(entry: Record<string, unknown>, where: string): string | undefined {
+  const value = entry.deployedAtBlock;
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== 'string' || !/^[0-9]+$/.test(value)) {
+    throw new Error(`${where}.deployedAtBlock is not a block number: ${JSON.stringify(value)}`);
+  }
+  return value;
 }
 
 function withLegacyFieldNames(entry: Record<string, unknown>): Record<string, unknown> {

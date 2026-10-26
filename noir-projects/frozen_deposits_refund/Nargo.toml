@@ -1,5 +1,5 @@
 [package]
-name = "frozen_deposit_refund"
+name = "frozen_deposits_refund"
 type = "bin"
 compiler_version = ">=1.0.0"
 

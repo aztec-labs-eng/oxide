@@ -156,8 +156,8 @@ jq -e --arg bridgeId "$BRIDGE_ID" --arg environment "$TARGET_ENVIRONMENT" \
     --slurpfile l2Artifact "$BRIDGE_OUTPUT_DIR/l2-artifact-ref.json" \
     --slurpfile seed "$BRIDGE_OUTPUT_DIR/seed-ref.json" \
   'select(.bridgeId == $bridgeId and .portal and .token and .txAmountCap and .teeRegistry and .portalFactory and .proverSubsidy and .withdrawalSubsidy and .withdrawalPriceFeed and .plainWithdrawalExecutor and .firstProverProofSubmitter and .fpcFunder and
-      .frozenNotesRefundVerifier and .frozenDepositRefundVerifier and .unprocessedDepositRefundVerifier and
-      .frozenNotesRefundVkSha256 and .frozenDepositRefundVkSha256 and .unprocessedDepositRefundVkSha256 and
+      .frozenNotesRefundVerifier and .frozenDepositsRefundVerifier and .unprocessedDepositRefundVerifier and
+      .frozenNotesRefundVkSha256 and .frozenDepositsRefundVkSha256 and .unprocessedDepositRefundVkSha256 and
       .l2Deployment.locked == true and .portalDeployment) |
     . + {stage: "verified", environment: $environment,
       sourceCommit: $sourceCommit, seed: $seed[0],

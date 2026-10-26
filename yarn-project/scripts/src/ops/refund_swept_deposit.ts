@@ -28,11 +28,11 @@ import { recipientKeysFor } from './recipient_keys.js';
 /**
  * Frozen-deposit refund for SIPA (stealth) deposits on an already-frozen portal: recover every deposit
  * swept to `<recipient-alias>` that was absorbed into a proven L2 block but never spent on L2. The
- * direct-deposit sibling (`ops:refund-frozen-deposit`) replays a residual JSON; here there is none, so
+ * direct-deposit sibling (`ops:refund-frozen-deposits`) replays a residual JSON; here there is none, so
  * the deposit facts are re-derived from chain state: the token contract's SIPA events carry each deposit's
  * `shared_secret_salt`, and the portal's `Deposit` event (indexed by the recipient commitment that secret commits
  * to) carries the message key + inbox leaf index. Each unspent deposit gets the TEE-signed
- * finalisation + `frozen_deposit_refund` Noir proof and a `refundFrozenDeposit` submission returning
+ * finalisation + `frozen_deposits_refund` Noir proof and a `refundFrozenDeposits` submission returning
  * `amount` to `<l1-recipient>`.
  *
  * `--assume-unclaimed` skips the spent-filter: the simulate runs against the pending chain, so a spend the
@@ -160,20 +160,19 @@ async function main() {
         `Refunding swept deposit ${amount} (inbox leaf ${leafIndex}) for ${alias} → L1 ${l1Recipient.toString()}`,
       );
       try {
-        const { txHash } = await l1Ops.refundFrozenDeposit(
+        const { txHash } = await l1Ops.refundFrozenDeposits(
           { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
           {
             executorCall,
-            amount,
-            sharedSecretSalt,
             ...recipientKeys,
-            messageKey: Fr.fromHexString(log.args.key!),
-            messageLeafIndex: leafIndex,
+            deposits: [
+              { amount, sharedSecretSalt, messageKey: Fr.fromHexString(log.args.key!), messageLeafIndex: leafIndex },
+            ],
             migrationSignature,
           },
           { waitForReceipt: true },
         );
-        console.log(`  L1 refundFrozenDeposit tx: ${txHash}`);
+        console.log(`  L1 refundFrozenDeposits tx: ${txHash}`);
         refunded += amount;
       } catch (err) {
         const reason = (err instanceof Error ? err.message : String(err)).split('\n')[0];

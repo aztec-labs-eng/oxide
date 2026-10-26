@@ -4,8 +4,8 @@ import { z } from 'zod';
 
 import { AttestationDataSchema } from './attestation/attestation_data.js';
 import {
-  FrozenDepositRefundFinalizationInputSchema,
-  FrozenDepositRefundFinalizationOutputSchema,
+  FrozenDepositsRefundFinalizationInputSchema,
+  FrozenDepositsRefundFinalizationOutputSchema,
   FrozenNotesRefundFinalizationInputSchema,
   FrozenNotesRefundFinalizationOutputSchema,
   type PortalDomain,
@@ -34,9 +34,9 @@ export const RPC_METHODS = {
     params: FrozenNotesRefundFinalizationInputSchema,
     result: FrozenNotesRefundFinalizationOutputSchema,
   },
-  signFrozenDepositRefundFinalization: {
-    params: FrozenDepositRefundFinalizationInputSchema,
-    result: FrozenDepositRefundFinalizationOutputSchema,
+  signFrozenDepositsRefundFinalization: {
+    params: FrozenDepositsRefundFinalizationInputSchema,
+    result: FrozenDepositsRefundFinalizationOutputSchema,
   },
   signUnprocessedDepositRefundFinalization: {
     params: UnprocessedDepositRefundFinalizationInputSchema,

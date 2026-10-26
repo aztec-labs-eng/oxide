@@ -17,7 +17,7 @@ import type { Params, ProtocolVersion, RecoveryKind, Result } from '@oxide/migra
 import type { RunnerHandlers } from '@oxide/migration-lib/runner_server.js';
 import { resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
-  buildRefundFrozenDepositCalldata,
+  buildRefundFrozenDepositsCalldata,
   buildRefundFrozenNotesCalldata,
   buildRefundUnprocessedDepositCalldata,
   buildWithdrawalFinalizationCalldata,
@@ -549,13 +549,17 @@ export class SourceRunner {
         const deposit = scenario.deposit!;
         const recipient = await rollup.refundRecipient(scenario.owner);
         calldatas.push(
-          await buildRefundFrozenDepositCalldata(ctx, {
+          await buildRefundFrozenDepositsCalldata(ctx, {
             executorCall,
-            amount: deposit.amount,
-            sharedSecretSalt: deposit.sharedSecretSalt,
             ...recipient,
-            messageKey: deposit.messageKey,
-            messageLeafIndex: deposit.messageLeafIndex,
+            deposits: [
+              {
+                amount: deposit.amount,
+                sharedSecretSalt: deposit.sharedSecretSalt,
+                messageKey: deposit.messageKey,
+                messageLeafIndex: deposit.messageLeafIndex,
+              },
+            ],
             migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
           }),
         );
@@ -697,7 +701,7 @@ export class SourceRunner {
     const { functionName, args } = decodeFunctionData({ abi: OxidePortalAbi, data: calldata });
     const expected: Record<RecoveryKind, string> = {
       'frozen-notes': 'refundFrozenNotes',
-      'frozen-deposit': 'refundFrozenDeposit',
+      'frozen-deposit': 'refundFrozenDeposits',
       'unprocessed-deposit': 'refundUnprocessedDeposit',
       withdrawal: 'withdraw',
     };
