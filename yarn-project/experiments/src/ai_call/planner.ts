@@ -1,4 +1,4 @@
-import type { Abi, AbiFunction, AbiParameter, Address } from 'viem';
+import { type Abi, type AbiFunction, type AbiParameter, type Address, toFunctionSignature } from 'viem';
 
 import type { Registry } from './registry.js';
 
@@ -97,7 +97,7 @@ function compactFunctions(abi: Abi, allowed?: string[]): unknown[] {
   return abi
     .filter((item): item is AbiFunction => item.type === 'function')
     .filter(item => item.stateMutability === 'nonpayable' || item.stateMutability === 'payable')
-    .filter(item => !allowed || allowed.includes(`${item.name}(${item.inputs.map(i => i.type).join(',')})`))
+    .filter(item => !allowed || allowed.includes(toFunctionSignature(item)))
     .map(item => ({ name: item.name, inputs: item.inputs.map(compactParameter) }));
 }
 

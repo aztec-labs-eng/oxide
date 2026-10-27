@@ -443,6 +443,21 @@ describe.each([
       expect(verdict.tier).toBe('C');
     });
 
+    it('checks for at least one unit when slippage rounds the quote to zero', async () => {
+      const verdict = await verifyProposal(
+        sim,
+        { ...toggleSwap, args: ['1', PLACEHOLDERS.recipient] },
+        {
+          ...ctx,
+          external: external(toggle, AiCallToggleSwapAbi as Abi),
+          outcome: { token: usdc, recipient: USER_L1 },
+        },
+      );
+
+      expect(verdict.problems).toEqual([]);
+      expect(verdict.payload!.outputChecks[0].minDelta).toBe(1n);
+    });
+
     it('allows a toggle that behaves now only as Tier B, and its later flip falls back on chain', async () => {
       const tierB = {
         ...ctx,

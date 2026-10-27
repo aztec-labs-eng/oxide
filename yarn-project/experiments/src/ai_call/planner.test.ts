@@ -58,6 +58,43 @@ describe('planner', () => {
     expect(user.content).not.toContain('"name":"redeem"');
   });
 
+  it('offers a registry action with tuple parameters', () => {
+    const [, user] = buildPlannerMessages({
+      ...REQUEST,
+      registry: {
+        ...MAINNET_REGISTRY,
+        protocols: [
+          {
+            id: 'pool',
+            name: 'Pool',
+            address: '0x0000000000000000000000000000000000000001',
+            abi: [
+              {
+                type: 'function',
+                name: 'swap',
+                stateMutability: 'nonpayable',
+                inputs: [
+                  {
+                    name: 'step',
+                    type: 'tuple',
+                    components: [
+                      { name: 'amount', type: 'uint256' },
+                      { name: 'to', type: 'address' },
+                    ],
+                  },
+                ],
+                outputs: [],
+              },
+            ],
+            actions: ['swap((uint256,address))'],
+          },
+        ],
+      },
+    });
+
+    expect(user.content).toContain('"name":"swap"');
+  });
+
   it('lists the names of curated data, commands and encodings, but not their values', () => {
     const poolId = `0x${'ab'.repeat(32)}`;
     const [system, user] = buildPlannerMessages({

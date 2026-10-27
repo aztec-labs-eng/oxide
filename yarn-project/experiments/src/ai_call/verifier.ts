@@ -609,7 +609,7 @@ export async function verifyProposal(
     );
   }
   const slippage = ctx.outcome.token.kind === 'count' ? 0n : (ctx.slippageBps ?? DEFAULT_SLIPPAGE_BPS);
-  const minOut = ctx.outcome.minOut ?? (observed * (BPS - slippage)) / BPS;
+  const minOut = ctx.outcome.minOut ?? ((observed * (BPS - slippage)) / BPS || 1n);
 
   const payload: CallPayload = { ...base, outputChecks: outputCheck(minOut) };
   const final = await simulate({ ...sim, payload });
