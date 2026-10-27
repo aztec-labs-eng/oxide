@@ -124,7 +124,11 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   const currentServices: Array<{ stop(): Promise<void> }> = [];
   try {
     state = await openSqliteStateStore(currentStatePath, identity(manifest.current));
-    const priceOracle = await UsdPeggedPriceOracle.create(publicClient, { chainId, tokens: [] });
+    const priceOracle = await UsdPeggedPriceOracle.create(publicClient, {
+      chainId,
+      tokens: [],
+      usdPrices: config.l1OperationsTokenUsdPrices,
+    });
     console.log(
       [
         `oxide-relayer starting label=${manifest.current.label}`,

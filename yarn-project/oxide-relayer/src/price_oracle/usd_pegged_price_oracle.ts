@@ -16,6 +16,8 @@ import { type ExtensiblePriceOracle, type TokenPrice, USD_DECIMALS, tokenToUsd }
 /** How the oracle values a token, decided once, when the oracle is created. */
 type Route =
   | { kind: 'usd-token'; decimals: number }
+  /** A token that a USD price contract, such as a `GoldUsdPrice`, values with `usdPerToken()`. */
+  | { kind: 'usd-price'; price: EthAddress; decimals: number }
   | {
       kind: 'usd-vault-share';
       /** Decimals of the vault share, which set the share that `convertToAssets` is asked about. */
@@ -28,7 +30,35 @@ export interface UsdPeggedPriceOracleOptions {
   chainId: bigint;
   /** The tokens the oracle prices from the start. Each is classified when the oracle is created. */
   tokens: readonly EthAddress[];
+  /** The USD price contract of each token that is not worth one USD, such as tokenized gold. */
+  usdPrices?: readonly TokenUsdPrice[];
 }
+
+/** A token and the contract that prices it: `TOKEN()` names the token, `usdPerToken()` its USD price. */
+export interface TokenUsdPrice {
+  token: EthAddress;
+  price: EthAddress;
+}
+
+const USD_PRICE_ABI = [
+  {
+    type: 'function',
+    name: 'TOKEN',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: '', type: 'address' }],
+  },
+  {
+    type: 'function',
+    name: 'usdPerToken',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [
+      { name: 'usd', type: 'uint256' },
+      { name: 'updatedAt', type: 'uint256' },
+    ],
+  },
+] as const;
 
 const ONE_USD = 10n ** BigInt(USD_DECIMALS);
 
@@ -38,8 +68,12 @@ const ONE_USD = 10n ** BigInt(USD_DECIMALS);
  * - an ERC-4626 vault share whose asset is a USD token, for example sUSDS over USDS, at the assets that the vault
  *   converts it to, each whole asset at one USD. The vault rate is read on every price, so yield shows at once.
  *
+ * - a token with a configured USD price contract, for example XAUt with its `GoldUsdPrice`, at the price that the
+ *   contract reads from its feed. The contract refuses a stale answer, so the oracle does too.
+ *
  * A token that answers `asset()` is a vault share; a token whose `asset()` reverts is a USD token. The oracle trusts
- * that each token, or the asset of each vault share, is worth one USD. Only add a token that is known to be one.
+ * that each token without a price contract, or the asset of each vault share, is worth one USD. Only add a token that
+ * is known to be one.
  *
  * TODO(leila): the price feed follow-up replaces it with an oracle that prices each token with a feed.
  */
@@ -49,6 +83,8 @@ export class UsdPeggedPriceOracle implements ExtensiblePriceOracle {
     private readonly ethUsdFeed: EthAddress,
     /** Lower-case token address to its route. `addToken` adds to it. */
     private readonly routes: Map<string, Route>,
+    /** Lower-case token address to its USD price contract. */
+    private readonly usdPrices: ReadonlyMap<string, EthAddress>,
   ) {}
 
   /** Create the oracle and classify every token in `options.tokens`. Throws when one cannot be classified. */
@@ -56,17 +92,24 @@ export class UsdPeggedPriceOracle implements ExtensiblePriceOracle {
     client: Pick<PublicClient, 'readContract' | 'getBlock'>,
     options: UsdPeggedPriceOracleOptions,
   ): Promise<UsdPeggedPriceOracle> {
+    const usdPrices = new Map<string, EthAddress>();
+    for (const { token, price } of options.usdPrices ?? []) {
+      if (usdPrices.has(key(token))) {
+        throw new Error(`token ${token} has two USD price contracts`);
+      }
+      usdPrices.set(key(token), price);
+    }
     const routes = await Promise.all(
-      options.tokens.map(async token => [key(token), await classify(client, token)] as const),
+      options.tokens.map(async token => [key(token), await classify(client, token, usdPrices)] as const),
     );
-    return new UsdPeggedPriceOracle(client, priceFeedForChainId(options.chainId), new Map(routes));
+    return new UsdPeggedPriceOracle(client, priceFeedForChainId(options.chainId), new Map(routes), usdPrices);
   }
 
   async addToken(token: EthAddress): Promise<void> {
     if (this.routes.has(key(token))) {
       return;
     }
-    this.routes.set(key(token), await classify(this.client, token));
+    this.routes.set(key(token), await classify(this.client, token, this.usdPrices));
   }
 
   /** USD per ETH, scaled to 18 decimals. */
@@ -83,6 +126,14 @@ export class UsdPeggedPriceOracle implements ExtensiblePriceOracle {
     if (route.kind === 'usd-token') {
       return { usdPerToken: ONE_USD, decimals: route.decimals };
     }
+    if (route.kind === 'usd-price') {
+      const [usdPerToken] = await this.client.readContract({
+        address: route.price.toString(),
+        abi: USD_PRICE_ABI,
+        functionName: 'usdPerToken',
+      });
+      return { usdPerToken, decimals: route.decimals };
+    }
     const assetsPerShare = await this.client.readContract({
       address: token.toString(),
       abi: erc4626Abi,
@@ -95,15 +146,35 @@ export class UsdPeggedPriceOracle implements ExtensiblePriceOracle {
 
   /** One line for each priced token, for a startup log. */
   describe(): string[] {
-    return [...this.routes].map(([token, route]) =>
-      route.kind === 'usd-token'
-        ? `${token} priced as a USD token at one USD`
-        : `${token} priced as an ERC-4626 share of a USD token, at the vault rate`,
-    );
+    return [...this.routes].map(([token, route]) => {
+      switch (route.kind) {
+        case 'usd-token':
+          return `${token} priced as a USD token at one USD`;
+        case 'usd-price':
+          return `${token} priced by its USD price contract ${route.price.toString()}`;
+        case 'usd-vault-share':
+          return `${token} priced as an ERC-4626 share of a USD token, at the vault rate`;
+      }
+    });
   }
 }
 
-async function classify(client: Pick<PublicClient, 'readContract'>, token: EthAddress): Promise<Route> {
+async function classify(
+  client: Pick<PublicClient, 'readContract'>,
+  token: EthAddress,
+  usdPrices: ReadonlyMap<string, EthAddress>,
+): Promise<Route> {
+  const price = usdPrices.get(key(token));
+  if (price) {
+    const [priced, decimals] = await Promise.all([
+      client.readContract({ address: price.toString(), abi: USD_PRICE_ABI, functionName: 'TOKEN' }),
+      readDecimals(client, token),
+    ]);
+    if (!EthAddress.fromString(priced).equals(token)) {
+      throw new Error(`USD price contract ${price} prices ${priced}, not token ${token}`);
+    }
+    return { kind: 'usd-price', price, decimals };
+  }
   const asset = await readVaultAsset(client, token);
   if (asset === undefined) {
     return { kind: 'usd-token', decimals: await readDecimals(client, token) };

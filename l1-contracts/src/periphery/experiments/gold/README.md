@@ -20,4 +20,4 @@ On Ethereum mainnet on 2026-10-27, XAUt (`0x68749665FF8D2d112Fa859AA293F07A62278
 
 ## Relayer
 
-The relayer prices a payout token at one USD per whole token, unless its configuration names a `GoldUsdPrice` for the token. See `L1_OPERATIONS_TOKEN_USD_PRICES` in the relayer configuration.
+The relayer prices a payout token at one USD per whole token, unless its configuration names a `GoldUsdPrice` for the token. Name the price with the relayer option `--l1-operations-token-usd-prices <xaut>=<goldUsdPrice>` (`OXIDE_RELAYER_L1_OPERATIONS_TOKEN_USD_PRICES`).

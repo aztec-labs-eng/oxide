@@ -19,6 +19,8 @@ const DAI = EthAddress.random();
 const USDC = EthAddress.random();
 const USDS = EthAddress.random();
 const SUSDS = EthAddress.random();
+const XAUT = EthAddress.random();
+const XAUT_PRICE = EthAddress.random();
 
 interface FakeContract {
   /** `latestRoundData` answer, for a feed. */
@@ -38,6 +40,10 @@ interface FakeContract {
   assetError?: Error;
   /** Assets per whole share, for `convertToAssets`. */
   assetsPerShare?: bigint;
+  /** `TOKEN()`, for a USD price contract. */
+  pricedToken?: EthAddress;
+  /** `usdPerToken()`, for a USD price contract: USD per whole token with 18 decimals. */
+  usdPerToken?: bigint;
 }
 
 describe('UsdPeggedPriceOracle', () => {
@@ -78,6 +84,10 @@ describe('UsdPeggedPriceOracle', () => {
                 );
           case 'convertToAssets':
             return Promise.resolve((args![0] * contract.assetsPerShare!) / 10n ** BigInt(contract.decimals ?? 18));
+          case 'TOKEN':
+            return Promise.resolve(contract.pricedToken!.toString());
+          case 'usdPerToken':
+            return Promise.resolve([contract.usdPerToken!, L1_TIMESTAMP]);
           default:
             return Promise.reject(new Error(`unexpected call ${functionName}`));
         }
@@ -133,6 +143,49 @@ describe('UsdPeggedPriceOracle', () => {
     const oracle = await UsdPeggedPriceOracle.create(client, { chainId: CHAIN_ID, tokens: [SUSDS] });
     // One share is two whole USDC, at one USD each.
     await expect(oracle.getTokenPrice(SUSDS)).resolves.toEqual({ usdPerToken: 2n * USD, decimals: 18 });
+  });
+
+  it('prices a token with a USD price contract at the price the contract reads, with its own decimals', async () => {
+    set(XAUT, { decimals: 6 });
+    set(XAUT_PRICE, { pricedToken: XAUT, usdPerToken: 4_010n * USD });
+    const usdPrices = [{ token: XAUT, price: XAUT_PRICE }];
+    const oracle = await UsdPeggedPriceOracle.create(client, { chainId: CHAIN_ID, tokens: [XAUT], usdPrices });
+    await expect(oracle.getTokenPrice(XAUT)).resolves.toEqual({ usdPerToken: 4_010n * USD, decimals: 6 });
+
+    // The price is read on every quote.
+    set(XAUT_PRICE, { pricedToken: XAUT, usdPerToken: 4_020n * USD });
+    await expect(oracle.getTokenPrice(XAUT)).resolves.toEqual({ usdPerToken: 4_020n * USD, decimals: 6 });
+    expect(oracle.describe()).toEqual([
+      `${XAUT.toString().toLowerCase()} priced by its USD price contract ${XAUT_PRICE.toString()}`,
+    ]);
+  });
+
+  it('prices an added token with its USD price contract', async () => {
+    set(XAUT, { decimals: 6 });
+    set(XAUT_PRICE, { pricedToken: XAUT, usdPerToken: 4_010n * USD });
+    const usdPrices = [{ token: XAUT, price: XAUT_PRICE }];
+    const oracle = await UsdPeggedPriceOracle.create(client, { chainId: CHAIN_ID, tokens: [], usdPrices });
+    await oracle.addToken(XAUT);
+    await expect(oracle.getTokenPrice(XAUT)).resolves.toEqual({ usdPerToken: 4_010n * USD, decimals: 6 });
+  });
+
+  it('refuses a USD price contract that prices another token', async () => {
+    set(XAUT, { decimals: 6 });
+    set(XAUT_PRICE, { pricedToken: DAI, usdPerToken: 4_010n * USD });
+    const usdPrices = [{ token: XAUT, price: XAUT_PRICE }];
+    await expect(UsdPeggedPriceOracle.create(client, { chainId: CHAIN_ID, tokens: [XAUT], usdPrices })).rejects.toThrow(
+      /prices .*, not token/,
+    );
+  });
+
+  it('refuses two USD price contracts for one token', async () => {
+    const usdPrices = [
+      { token: XAUT, price: XAUT_PRICE },
+      { token: XAUT, price: EthAddress.random() },
+    ];
+    await expect(UsdPeggedPriceOracle.create(client, { chainId: CHAIN_ID, tokens: [], usdPrices })).rejects.toThrow(
+      /two USD price contracts/,
+    );
   });
 
   it('refuses a vault that names itself as its asset', async () => {

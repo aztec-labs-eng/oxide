@@ -48,6 +48,7 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS',
   'OXIDE_RELAYER_L1_OPERATIONS_MAX_PENDING_AGE_SECONDS',
   'OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS',
+  'OXIDE_RELAYER_L1_OPERATIONS_TOKEN_USD_PRICES',
   'OXIDE_RELAYER_ALLOW_UNPROFITABLE',
   'OXIDE_RELAYER_PREDICATE_API_KEY',
   'OXIDE_RELAYER_PREDICATE_VERIFICATION_HASH',
@@ -211,6 +212,13 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
       'comma-separated 18-decimal USD tokens that L1 operations can pay out in; default: the tokens of the served ' +
       'deployments and the tokens that their deposit sweeps pay out in',
     env: 'OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS',
+  },
+  {
+    flags: '--l1-operations-token-usd-prices <pairs>',
+    description:
+      'comma-separated token=price pairs: L1 operations that pay out in the token are valued by the price ' +
+      "contract's usdPerToken(), for example a GoldUsdPrice for XAUt; default: every token is worth one USD",
+    env: 'OXIDE_RELAYER_L1_OPERATIONS_TOKEN_USD_PRICES',
   },
   {
     flags: '--allow-unprofitable [value]',

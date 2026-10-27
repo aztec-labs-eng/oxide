@@ -15,7 +15,7 @@ import {
   type SignerBackend,
 } from './config.js';
 import { RUN_OPTIONS, addOptions } from './options.js';
-import { parseCsv, parseEthAddresses } from './parse.js';
+import { parseCsv, parseEthAddresses, parseTokenUsdPrices } from './parse.js';
 
 /**
  * Build the public `oxide-relayer` CLI.
@@ -113,6 +113,10 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
       opts.l1OperationsPayoutTokens === undefined
         ? undefined
         : parseEthAddresses(opts.l1OperationsPayoutTokens, '--l1-operations-payout-tokens'),
+    l1OperationsTokenUsdPrices:
+      opts.l1OperationsTokenUsdPrices === undefined
+        ? undefined
+        : parseTokenUsdPrices(opts.l1OperationsTokenUsdPrices, '--l1-operations-token-usd-prices'),
     l1OperationsSubmission,
     fpcFundingPollIntervalMs: opts.fpcFundingPollIntervalMs!,
     predicate: toPredicateConfig(opts),

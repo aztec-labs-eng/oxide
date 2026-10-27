@@ -421,6 +421,28 @@ describe('createCliProgram', () => {
     expect(fromEnv.l1OperationsPayoutTokens).toEqual([sUsds]);
   });
 
+  it('leaves the L1 operation token USD prices unset by default and parses token=price pairs', async () => {
+    const xaut = EthAddress.random();
+    const price = EthAddress.random();
+    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
+    expect(defaults.l1OperationsTokenUsdPrices).toBeUndefined();
+
+    const fromFlag = await parseRunConfig(
+      [...REQUIRED_ARGS, '--l1-operations-token-usd-prices', `${xaut} = ${price},`],
+      {},
+    );
+    expect(fromFlag.l1OperationsTokenUsdPrices).toEqual([{ token: xaut, price }]);
+
+    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], {
+      OXIDE_RELAYER_L1_OPERATIONS_TOKEN_USD_PRICES: `${xaut}=${price}`,
+    });
+    expect(fromEnv.l1OperationsTokenUsdPrices).toEqual([{ token: xaut, price }]);
+
+    await expect(parseRunConfig([...REQUIRED_ARGS, '--l1-operations-token-usd-prices', `${xaut}`], {})).rejects.toThrow(
+      /invalid token=price pair/,
+    );
+  });
+
   it.each([
     ['an invalid address', 'not-an-address', /invalid address: not-an-address/],
     ['an empty list', ',', /at least one address/],
