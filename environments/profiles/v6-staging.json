@@ -12,8 +12,7 @@
   "globalOtelEndpoint": "https://otel.aztec-labs.com",
   "ciAllowedRefs": [
     "refs/heads/main",
-    "refs/heads/next",
-    "refs/heads/rq/account-adoption-operators"
+    "refs/heads/next"
   ],
   "allowAccountsAdoption": true,
   "allowUnprofitableRelayer": true,
