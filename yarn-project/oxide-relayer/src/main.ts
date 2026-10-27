@@ -17,7 +17,7 @@ import { type RunConfig, redactRunConfig } from './cli/config.js';
 import {
   type ResolvedManifestDeployment,
   describeSkip,
-  resolveDeploymentEnvManifest,
+  waitForDeploymentEnvManifest,
 } from './config/deployment_env_manifest.js';
 import { DeploymentManifestRefresher } from './config/deployment_manifest_refresher.js';
 import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
@@ -51,6 +51,19 @@ export interface RunRelayerOptions {
 const TELEMETRY_STOP_MS = 5_000;
 
 export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}): Promise<void> {
+  const shutdown = listenForShutdown(opts.shutdownSignal);
+  try {
+    await runUntilShutdown(config, opts, shutdown.signal);
+  } finally {
+    shutdown.dispose();
+  }
+}
+
+async function runUntilShutdown(
+  config: RunConfig,
+  opts: RunRelayerOptions,
+  shutdownSignal: AbortSignal,
+): Promise<void> {
   const log = createLogger('oxide-relayer');
   log.info(`oxide-relayer version ${relayerVersion()}`);
   log.info('Starting relayer', { config: redactRunConfig(config) });
@@ -58,12 +71,18 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   // Assert read URL is not mistakenly set to Flashbots
   assertNotFlashbots(config.readL1RpcUrl);
 
-  const manifest = await resolveDeploymentEnvManifest({
+  const manifest = await waitForDeploymentEnvManifest({
     deploymentEnvManifestUrl: config.deploymentEnvManifestUrl,
     portal: config.portal,
     excludePortals: config.excludePortals,
     acceptedPayoutTokens: config.l1OperationsPayoutTokens,
+    log,
+    signal: shutdownSignal,
   });
+  if (!manifest) {
+    log.info('Shutdown before the deployment env manifest was available');
+    return;
+  }
   const currentPublicConfig = manifest.current.publicConfig;
   for (const skipped of manifest.skipped) {
     log.info(describeSkip(skipped));
@@ -319,7 +338,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     }
 
     manifestRefresher?.start();
-    await waitForShutdown(opts.shutdownSignal);
+    await waitForAbort(shutdownSignal);
   } finally {
     await manifestRefresher?.stop();
     // Stop the L1 tx queue together with the workers. A worker run can wait on a queue hold that only the queue stop
@@ -377,20 +396,28 @@ export async function assertSimulateV1Supported(
   }
 }
 
-function waitForShutdown(signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) {
+/**
+ * A signal that aborts on the first SIGINT or SIGTERM, or when `external` aborts. The first process signal removes
+ * the listeners, so a second one ends the process at once.
+ */
+function listenForShutdown(external?: AbortSignal): { signal: AbortSignal; dispose: () => void } {
+  const controller = new AbortController();
+  const dispose = (): void => {
+    process.off('SIGINT', abort);
+    process.off('SIGTERM', abort);
+  };
+  const abort = (): void => {
+    dispose();
+    controller.abort();
+  };
+  process.on('SIGINT', abort);
+  process.on('SIGTERM', abort);
+  return { signal: external ? AbortSignal.any([controller.signal, external]) : controller.signal, dispose };
+}
+
+function waitForAbort(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) {
     return Promise.resolve();
   }
-
-  return new Promise(resolve => {
-    const shutdown = (): void => {
-      process.off('SIGINT', shutdown);
-      process.off('SIGTERM', shutdown);
-      signal?.removeEventListener('abort', shutdown);
-      resolve();
-    };
-    process.on('SIGINT', shutdown);
-    process.on('SIGTERM', shutdown);
-    signal?.addEventListener('abort', shutdown, { once: true });
-  });
+  return new Promise(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
 }
