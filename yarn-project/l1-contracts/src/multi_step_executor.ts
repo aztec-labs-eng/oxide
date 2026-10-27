@@ -24,6 +24,7 @@ import { assertRecoveryCommitment } from './recovery_commitment.js';
 export { MultiStepExecutorAbi, MultiStepExecutorBytecode } from './artifacts.js';
 export { CurveAdapterAbi, CurveAdapterBytecode, MakerPsmAdapterAbi, MakerPsmAdapterBytecode } from './artifacts.js';
 export { UniswapV3AdapterAbi, UniswapV3AdapterBytecode, WethAdapterAbi, WethAdapterBytecode } from './artifacts.js';
+export { PortalDepositAdapterAbi, PortalDepositAdapterBytecode } from './artifacts.js';
 
 /** The amount of an adapter call that means all the balance: `type(uint256).max`. */
 export const ALL_BALANCE = maxUint256;

@@ -117,6 +117,14 @@ Plain withdrawals are just `withdraw` through a canonical **payout executor**: p
 The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee), then pays `relayerTip` and its own withdrawal subsidy to the relayer-named recipient, and transfers the remainder to `recipient`.
 Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly.
 
+### Bridge swaps
+
+A bridge swap moves value from one portal's token to another portal's token without leaving Aztec.
+It is a withdrawal from the source portal through its `MultiStepExecutor`: the steps swap the executor's remainder on Uniswap V3 and the `PortalDepositAdapter` deposits the output into the destination portal for a fresh recipient commitment.
+The withdrawal and the deposit settle in one L1 transaction with one relayer tip.
+That transaction shows both portals and both amounts, but it does not link either side to an account.
+The client sets the swap's min-out when it proves the withdrawal. If the route no longer pays it, the finalization reverts and the withdrawal stays pending until `recover` pays the source token to a signed recipient.
+
 ### Reentrancy
 
 The Portal needs selective re-entrancy guards: re-entry into `withdraw` is blocked while re-deposit stays open (the executor's fallback path redeposits).

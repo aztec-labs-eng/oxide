@@ -11,6 +11,7 @@ import {CurveAdapter} from "@periphery/adapters/CurveAdapter.sol";
 import {MakerPsmAdapter} from "@periphery/adapters/MakerPsmAdapter.sol";
 import {UniswapV3Adapter} from "@periphery/adapters/UniswapV3Adapter.sol";
 import {WethAdapter} from "@periphery/adapters/WethAdapter.sol";
+import {PortalDepositAdapter} from "@periphery/adapters/PortalDepositAdapter.sol";
 
 contract DeployMultiStepExecutor is Script {
   IWETH9 internal constant WETH = IWETH9(0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2);
@@ -34,7 +35,8 @@ contract DeployMultiStepExecutor is Script {
       CurveAdapter curveAdapter,
       MakerPsmAdapter makerPsmAdapter,
       UniswapV3Adapter uniswapV3Adapter,
-      WethAdapter wethAdapter
+      WethAdapter wethAdapter,
+      PortalDepositAdapter portalDepositAdapter
     )
   {
     vm.startBroadcast();
@@ -42,11 +44,13 @@ contract DeployMultiStepExecutor is Script {
     makerPsmAdapter = new MakerPsmAdapter();
     uniswapV3Adapter = new UniswapV3Adapter(UNISWAP_UNIVERSAL_ROUTER);
     wethAdapter = new WethAdapter(WETH);
+    portalDepositAdapter = new PortalDepositAdapter();
     vm.stopBroadcast();
 
     console.log("CurveAdapter    ", address(curveAdapter));
     console.log("MakerPsmAdapter ", address(makerPsmAdapter));
     console.log("UniswapV3Adapter", address(uniswapV3Adapter));
     console.log("WethAdapter     ", address(wethAdapter));
+    console.log("PortalDepositAdapter", address(portalDepositAdapter));
   }
 }

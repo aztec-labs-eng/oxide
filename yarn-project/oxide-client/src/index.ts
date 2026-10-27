@@ -14,6 +14,7 @@ export * from './withdrawal_finalization_request.js';
 export * from './executors/withdrawal_executor.js';
 export * from './executors/plain_withdrawal_executor.js';
 export * from './executors/multi_step_executor.js';
+export * from './executors/bridge_swap.js';
 export * from './enclave_transport.js';
 export * from './fleet_signer.js';
 export * from './pinned_enclave.js';
