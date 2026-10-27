@@ -31,7 +31,11 @@ TARGET_WEI: dict[tuple[str, str], int] = {}
 INTENTS = ("deposit", "registration")
 # Flows that are not live at their target, each with the Linear issue that fixes it. prove.py expects each one to
 # fail, so a fix makes the check fail until its entry goes.
-GAP_FLOWS: dict[str, str] = {}
+GAP_FLOWS: dict[str, str] = {
+    # The registration gas ceiling clips a DAI-input registration by more gas than the 0.5 DAI fee covers.
+    "v6-prod/dai/registration/daiRegistrationFirstSweep": "OX-2320",
+    "v6-prod/dai/registration/daiRegistrationSweep": "OX-2320",
+}
 
 
 @dataclass(frozen=True)
