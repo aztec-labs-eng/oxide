@@ -37,6 +37,10 @@ export interface RelayerTransaction {
   /** What the subsidy paid into the executor. It is 0 when no subsidy paid. */
   subsidyPaid: bigint;
   requiredPayout: bigint;
+  /** The `gasToCover` that the relayer sent to the executor: the gas that the executor requires the payout to cover. */
+  gasToCover: bigint;
+  /** The `tokenWeiPerEth` that the relayer sent to the executor: the price at which the executor values that gas. */
+  tokenWeiPerEth: bigint;
 }
 
 /** The relayer transactions in which `executor` paid `relayer` in `token`, from block `fromBlock` on. */
@@ -103,6 +107,8 @@ export async function readRelayerTransaction(
     payout: sum(executor, relayer),
     subsidyPaid: subsidy ? sum(subsidy, executor) : 0n,
     requiredPayout: minPayout > gasCost ? minPayout : gasCost,
+    gasToCover,
+    tokenWeiPerEth,
   };
 }
 

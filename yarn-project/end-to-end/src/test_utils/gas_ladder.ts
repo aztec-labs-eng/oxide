@@ -34,12 +34,13 @@ export interface GasRung {
   baseFeeWei: bigint;
   step: L1BaseFeeStep;
   /**
-   * The rung is below the range of the deposit and withdrawal subsidies, so they pay nothing and the user's share alone
-   * has to clear the floor. At 0.02 gwei the withdrawal subsidy prices at most 0.02 + 0.1 gwei, below its 0.13 gwei
-   * start price, and the deposit subsidy's priced gas plus its margin is below the sweep fee. A flow whose subsidy
-   * starts lower says so with {@link LadderFlow.subsidyPaysAt}.
+   * The rung is below the range of the withdrawal subsidy, so it pays nothing and the user's share alone has to clear
+   * the floor. At 0.02 gwei the withdrawal subsidy prices at most 0.02 + 0.1 gwei, below its 0.13 gwei start price. A
+   * flow whose subsidy pays here says so with {@link LadderFlow.subsidyPaysAt}.
    */
   belowSubsidyRange?: boolean;
+  /** The ETH/USD price of the rung, in whole dollars. It is {@link LADDER_ETH_USD} when not set. */
+  ethUsd?: bigint;
 }
 
 export const GAS_LADDER: GasRung[] = [
@@ -51,8 +52,13 @@ export const GAS_LADDER: GasRung[] = [
   { name: '5 gwei, falling a step each block', baseFeeWei: parseGwei('5'), step: 'fall' },
 ];
 
-/** The ETH/USD price, in whole dollars, of every rung: mainnet's on 29 September 2026. */
+/** The ETH/USD price, in whole dollars, of a rung that does not set its own: mainnet's on 29 September 2026. */
 export const LADDER_ETH_USD = 2_741n;
+
+/** The ETH/USD price of `rung`, in whole dollars. */
+export function rungEthUsd(rung: GasRung): bigint {
+  return rung.ethUsd ?? LADDER_ETH_USD;
+}
 
 /**
  * The ETH/USD price that defers every operation between rungs. At this price the relayer's floor is far above any
@@ -70,7 +76,7 @@ export async function closeGate(rollupSetup: RollupSetup): Promise<void> {
 }
 
 /**
- * Runs `rung` for an operation that the gate defers: pins the base fee, lifts the gate to {@link LADDER_ETH_USD}, and
+ * Runs `rung` for an operation that the gate defers: pins the base fee, lifts the gate to the rung's ETH/USD price, and
  * returns what the relayer decides in the evaluations it writes after that. The base fee stays pinned until the
  * decision, so the relayer transaction lands at the rung. The caller closes the gate again after the rung.
  */
@@ -82,7 +88,7 @@ export async function decideAtRung(
 ): Promise<{ decision: RelayerDecision; baseFeeWei: bigint }> {
   const stopHolding = await holdL1BaseFee(rollupSetup, rung.baseFeeWei, { step: rung.step });
   try {
-    await setEthUsdPrice(rollupSetup, feedAnswer(LADDER_ETH_USD));
+    await setEthUsdPrice(rollupSetup, feedAnswer(rungEthUsd(rung)));
     const decision = await relayer.waitForDecision(operationId, { after: Date.now() });
     const { baseFeePerGas } = await rollupSetup.context.deployL1ContractsValues.l1Client.getBlock();
     return { decision, baseFeeWei: baseFeePerGas! };
@@ -136,6 +142,8 @@ interface LadderExpectation {
   step: L1BaseFeeStep;
   /** Whether the subsidy pays a share. It pays none below its range. */
   subsidy: 'pays' | 'none';
+  /** The ETH/USD price of the rung, in whole dollars. It is {@link LADDER_ETH_USD} when not set. */
+  ethUsd?: bigint;
 }
 
 /**
@@ -168,6 +176,7 @@ export async function executeAtRung(
   await expectLadderRelayerTransaction(relayer, flow, relayerTx, {
     step: rung.step,
     subsidy: subsidyPaysAt(flow, rung) ? 'pays' : 'none',
+    ethUsd: rungEthUsd(rung),
   });
   return relayerTx;
 }
@@ -206,7 +215,7 @@ export async function executeAfterRefill(
       balance: await balanceOf(relayerAddress),
       nonce: await l1Client.getTransactionCount({ address: relayerAddress }),
     };
-    await setEthUsdPrice(rollupSetup, feedAnswer(LADDER_ETH_USD));
+    await setEthUsdPrice(rollupSetup, feedAnswer(rungEthUsd(rung)));
     expect(await relayer.waitForDecision(operationId, { after: Date.now() })).toBe('unprofitable');
     expect(await relayer.store.getPendingL1Operation(operationId)).toMatchObject({
       status: 'pending',
@@ -230,12 +239,16 @@ export async function executeAfterRefill(
     relayer: relayer.relayer,
     subsidy: flow.subsidy,
   });
-  await expectLadderRelayerTransaction(relayer, flow, relayerTx, { step: 'hold', subsidy: 'pays' });
+  await expectLadderRelayerTransaction(relayer, flow, relayerTx, {
+    step: 'hold',
+    subsidy: 'pays',
+    ethUsd: rungEthUsd(rung),
+  });
   return relayerTx;
 }
 
 /**
- * Expects a ladder's relayer transaction to show the rule's two sides at {@link LADDER_ETH_USD}.
+ * Expects a ladder's relayer transaction to show the rule's two sides at the rung's ETH/USD price.
  *
  * - Liveness: the relayer executed the operation, and the payout covers both the `minPayout` that it sent and the gas
  *   that the relayer transaction used. The payout is the user's share plus the subsidy's share, and the subsidy pays a
@@ -250,9 +263,9 @@ export async function expectLadderRelayerTransaction(
   relayer: LadderRelayer,
   flow: LadderFlow,
   relayerTx: RelayerTransaction,
-  { step, subsidy }: LadderExpectation,
+  { step, subsidy, ethUsd = LADDER_ETH_USD }: LadderExpectation,
 ): Promise<void> {
-  const ethUsdAnswer = feedAnswer(LADDER_ETH_USD);
+  const ethUsdAnswer = feedAnswer(ethUsd);
   getLogger().info(
     `${flow.name}: executed at base fee ${relayerTx.baseFeePerGas} wei and priority fee ` +
       `${relayerTx.tx.maxPriorityFeePerGas} wei, gas used ${relayerTx.receipt.gasUsed}; payout ${relayerTx.payout} ` +
