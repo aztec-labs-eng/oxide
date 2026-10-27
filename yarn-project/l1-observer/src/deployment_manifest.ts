@@ -247,7 +247,8 @@ function parseDeployment(value: unknown, where: string): Deployment {
     operationExecutor: optionalContractField(entry, 'operationExecutor', where),
     feeToken: optionalContractField(entry, 'feeToken', where),
     swapEscrowFactory: optionalContractField(entry, 'swapEscrowFactory', where),
-    swapEscrowFactoryV2: optionalContractField(entry, 'swapEscrowFactoryV2', where),
+    swapEscrowFactoryV2:
+      optionalContractField(entry, 'swapEscrowFactoryV2', where) ?? swapFeatureFactoryOf(entry, where),
     cctpBridgeEscrowFactory: optionalContractField(entry, 'cctpBridgeEscrowFactory', where),
     acrossBridgeEscrowFactory: optionalContractField(entry, 'acrossBridgeEscrowFactory', where),
     depositSubsidy: blankAddress(entry.depositSubsidy) ? ZERO_ADDRESS : addressField(entry, 'depositSubsidy', where),
@@ -282,6 +283,20 @@ function migrationSourcesOf(entry: Record<string, unknown>, where: string): Migr
     ];
   });
   return sources.length === 0 ? undefined : sources;
+}
+
+function swapFeatureFactoryOf(entry: Record<string, unknown>, where: string): Address | undefined {
+  const factories = Object.entries(asRecord(entry.features)).flatMap(([key, value]) => {
+    const feature = asRecord(value);
+    if (feature.project !== 'swap' || !Object.values(asRecord(feature.bridges)).includes(entry.bridgeId)) {
+      return [];
+    }
+    return [contractField(asRecord(feature.contracts), 'swapEscrowFactory', `${where}.features.${key}.contracts`)];
+  });
+  if (factories.length > 1) {
+    throw new Error(`${where} has more than one swap feature: ${factories.join(', ')}`);
+  }
+  return factories[0];
 }
 
 function deployedAtBlockOf(entry: Record<string, unknown>, where: string): string | undefined {
