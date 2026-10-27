@@ -76,6 +76,8 @@ A USDC or USDT SIPA can hold DAI when its sweep runs: anyone can send DAI to it,
 - The EIP-7623 calldata floor does not bind. The pin tests check this.
 - An sUSDS share is worth at least $1. The subsidy values a share at $1 (a known gap), and the relayer at the share price, so a flow that is live at $1 a share is live at any share price.
 
+The e2e corner rungs (`e2e_deposit_subsidy/sweeps`) check the chain-checked deposit rows against real receipts on the e2e chain: the `gasToCover` that the relayer submits is within `coverGas`, and the gas that the subsidy does not price is within `unpricedGas`. The chain-checked registration row has no corner rung yet: its flow is not live at its target (OX-2320). The other rows are calibrated: their fork measurement and the premises are the evidence.
+
 `formulas/limits.py` is a tool for config decisions. For each flow, it prints the highest gas price at which the flow is live, and the smallest `maxSubsidyPerOperation` and `targetRelayerProfit` that meet its target.
 
 ## What it trusts and what it does not cover
