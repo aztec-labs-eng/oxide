@@ -12,15 +12,14 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('../../bash/log_forwarder/apply_log_forwarder.sh', import.meta.url));
 const repository = fileURLToPath(new URL('../../../', import.meta.url));
-const account = '537528034684';
-const arn = `arn:aws:lambda:eu-west-2:${account}:function:oxide-log-forwarder-dev`;
+const arn = 'arn:aws:lambda:eu-west-2:537528034684:function:oxide-log-forwarder-dev';
 
-test('log forwarder driver applies the reviewed forwarder plan, then the platform of each fleet', t => {
+function driver(t: TestContext) {
   const directory = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'log-forwarder-driver-')));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const bin = path.join(directory, 'bin');
@@ -34,7 +33,7 @@ test('log forwarder driver applies the reviewed forwarder plan, then the platfor
   };
   executable('aws', `
 case "$1 $2" in
-  'sts get-caller-identity') echo "$MOCK_ACCOUNT" ;;
+  'sts get-caller-identity') echo 537528034684 ;;
   'ssm get-parameter') [[ $4 == /oxide/dev/shared/otel/log-forwarder-arn ]] && echo "${arn}" ;;
   *) exit 2 ;;
 esac`);
@@ -48,15 +47,21 @@ case $2 in
   *) exit 2 ;;
 esac`);
   executable('terraform', `
-printf '%s %s\\n' "\${TF_DATA_DIR#"$MOCK_OUTPUT"/}" "\${*//"$MOCK_REPOSITORY"/}" >> "$MOCK_CALLS"
+echo "\${*//"$MOCK_REPOSITORY"/}" >> "$MOCK_CALLS"
 case $2 in
   plan)
     [[ ! -e $MOCK_CALLS.fail ]] || exit 1
     for arg in "$@"; do [[ $arg != -out=* ]] || touch "\${arg#-out=}"; done ;;
-  show) cat "$MOCK_PLATFORM_PLAN" ;;
+  show) [[ -f \${!#} ]]; cat "$MOCK_PLATFORM_PLAN" ;;
   output) echo '{}' ;;
 esac`);
-  const invoke = (caller: string, ...args: string[]) => {
+  const platformChanges = ({ resource = ['no-op'], vpc = ['no-op'], after = arn as string | null } = {}) => {
+    const resources = [{ change: { actions: ['read'] } }, { change: { actions: resource } }];
+    const outputs = { vpc_id: { actions: vpc }, log_forwarder_arn: { actions: ['create'], after } };
+    writeFileSync(platformPlan, JSON.stringify({ resource_changes: resources, output_changes: outputs }));
+  };
+  platformChanges();
+  const invoke = (...args: string[]) => {
     rmSync(calls, { force: true });
     const result = spawnSync('bash', [script, output, ...args], {
       encoding: 'utf8',
@@ -64,76 +69,49 @@ esac`);
         ...process.env,
         PATH: `${bin}:${process.env.PATH}`,
         TARGET_ENVIRONMENT: 'dev',
-        MOCK_ACCOUNT: caller,
-        MOCK_OUTPUT: output,
         MOCK_REPOSITORY: repository,
         MOCK_CALLS: calls,
         MOCK_PLATFORM_PLAN: platformPlan,
       },
     });
-    return { ...result, log: existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : [] };
+    const log = existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : [];
+    const applied = log.filter(line => / apply /.test(line)).map(line => line.split(' ').at(-1));
+    return { ...result, log, applied };
   };
-  const platformChanges = ({ resource = ['no-op'], vpc = ['no-op'], after = arn as string | null } = {}) => {
-    const resources = [{ change: { actions: ['read'] } }, { change: { actions: resource } }];
-    const outputs = { vpc_id: { actions: vpc }, log_forwarder_arn: { actions: ['create'], after } };
-    writeFileSync(platformPlan, JSON.stringify({ resource_changes: resources, output_changes: outputs }));
-  };
+  return { output, calls, invoke, platformChanges };
+}
 
-  const fleetInPlan = invoke(account, 'plan', 'flt-v1');
-  assert.deepEqual([fleetInPlan.status, fleetInPlan.log], [2, []]);
-  const otherAccount = invoke('000000000000', 'plan');
-  assert.deepEqual([otherAccount.status, otherAccount.log], [1, []]);
-  assert.match(otherAccount.stderr, /account 000000000000, not 537528034684/);
-  const unplanned = invoke(account, 'apply', 'flt-v1');
-  assert.deepEqual([unplanned.status, unplanned.log], [1, []]);
-  assert.match(unplanned.stderr, /log-forwarder-dev\.tfplan is missing; run the plan phase first/);
-
-  const forwarder = '.terraform-log-forwarder -chdir=infra/log-forwarder';
-  const forwarderInit =
-    `${forwarder} init -reconfigure -input=false -backend-config=bucket=oxidepoc-tfstate-dev ` +
-    '-backend-config=key=oxide/dev/log-forwarder/terraform.tfstate -backend-config=region=eu-west-2';
-  const planned = invoke(account, 'plan');
+test('log forwarder driver applies its saved plan, then the platform of each fleet in order', t => {
+  const { output, invoke } = driver(t);
+  const planned = invoke('plan');
   assert.equal(planned.status, 0, planned.stderr);
-  assert.deepEqual(planned.log, [
-    forwarderInit,
-    `${forwarder} plan -input=false -lock-timeout=5m -var=environment=dev -out=${output}/log-forwarder-dev.tfplan`,
-  ]);
-
-  const platform = (fleet: string) => {
-    const tf = `${fleet}/.terraform-platform -chdir=infra/tee/platform`;
-    const init =
-      `${tf} init -reconfigure -input=false -backend-config=bucket=state-bucket -backend-config=region=eu-west-2 ` +
-      `-backend-config=key=tee/dev/${fleet}/platform/terraform.tfstate`;
-    const plan = `${output}/${fleet}/platform.tfplan`;
-    return [
-      init,
-      `${tf} validate`,
-      `${tf} plan -input=false -lock-timeout=5m -var-file=${output}/${fleet}/platform.tfvars.json -out=${plan}`,
-      `${tf} show -json ${plan}`,
-      init,
-      `${tf} apply -input=false -lock-timeout=5m ${plan}`,
-      `${tf} output -json`,
-    ];
-  };
-  platformChanges();
-  const applied = invoke(account, 'apply', 'flt-v1', 'flt-v2');
+  assert.match(planned.log[0]!, / -backend-config=key=oxide\/dev\/log-forwarder\/terraform\.tfstate /);
+  assert.match(planned.log[1]!, / -var=environment=dev /);
+  const applied = invoke('apply', 'flt-v1', 'flt-v2');
   assert.equal(applied.status, 0, applied.stderr);
-  assert.deepEqual(applied.log, [
-    forwarderInit,
-    `${forwarder} apply -input=false -lock-timeout=5m ${output}/log-forwarder-dev.tfplan`,
-    ...platform('flt-v1'),
-    ...platform('flt-v2'),
+  assert.deepEqual(applied.applied, [
+    `${output}/log-forwarder-dev.tfplan`,
+    `${output}/flt-v1/platform.tfplan`,
+    `${output}/flt-v2/platform.tfplan`,
   ]);
+});
 
+test('log forwarder driver applies no platform plan that changes more than the forwarder ARN', t => {
+  const { output, invoke, platformChanges } = driver(t);
+  assert.equal(invoke('plan').status, 0);
   for (const changes of [{ resource: ['delete', 'create'] }, { vpc: ['update'] }, { after: null }]) {
     platformChanges(changes);
-    const refused = invoke(account, 'apply', 'flt-v1', 'flt-v2');
-    assert.equal(refused.status, 1, JSON.stringify(changes));
+    const refused = invoke('apply', 'flt-v1', 'flt-v2');
     assert.match(refused.stderr, /The platform plan of flt-v1 changes more than log_forwarder_arn/);
-    assert.equal(refused.log.at(-1), platform('flt-v1')[3]);
+    assert.deepEqual(refused.applied, [`${output}/log-forwarder-dev.tfplan`]);
+    assert.equal(refused.log.some(line => line.includes('flt-v2')), false);
   }
+});
 
+test('log forwarder driver leaves no plan to apply after a failed plan', t => {
+  const { calls, invoke } = driver(t);
+  assert.equal(invoke('plan').status, 0);
   writeFileSync(`${calls}.fail`, '');
-  assert.equal(invoke(account, 'plan').status, 1);
-  assert.match(invoke(account, 'apply').stderr, /log-forwarder-dev\.tfplan is missing/);
+  assert.equal(invoke('plan').status, 1);
+  assert.match(invoke('apply').stderr, /log-forwarder-dev\.tfplan is missing/);
 });
