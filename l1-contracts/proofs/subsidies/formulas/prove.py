@@ -1,8 +1,9 @@
 """Theorems over the z3 models that subsidies.py generates, and the v6-prod config checked with the same models.
 
 Halmos proves that each contract function equals the Solidity that gen.py emits from the same formula
-(test/Link.halmos.t.sol). Each result has an id. It exits 1 on any result other than the one expected.
-Run: python3 -I formulas/prove.py (from l1-contracts/proofs/subsidies).
+(test/Link.halmos.t.sol). Each result has an id. It exits 1 on any result other than the one expected. With
+--results PATH, it also writes each result as JSON, which formulas/registry.py reads.
+Run: python3 -I formulas/prove.py [--results PATH] (from l1-contracts/proofs/subsidies).
 """
 
 import json
@@ -23,6 +24,7 @@ SEEDS = pathlib.Path(__file__).resolve().parents[4] / "environments" / "deployme
 GWEI = 10**9
 
 FAILURES = []
+RESULTS = {}
 
 
 def inputs_of(formula):
@@ -42,6 +44,7 @@ def ceil_div(a, b):
 
 
 def report(tid, verdict, name, expected, took=None):
+    RESULTS[tid] = {"verdict": verdict.split()[0], "expected": expected}
     if not expected:
         FAILURES.append(tid)
     timing = "" if took is None else f" [{took:.2f}s]"
@@ -307,6 +310,8 @@ for sense, word in ((z3.Optimize.minimize, "lowest"), (z3.Optimize.maximize, "hi
     if o.check() == z3.sat:
         print(f"         the {word} gas price with a gain: {o.model().eval(gp).as_long() / GWEI:.3f} gwei")
 
+if "--results" in sys.argv[1:]:
+    pathlib.Path(sys.argv[sys.argv.index("--results") + 1]).write_text(json.dumps(RESULTS, indent=2) + "\n")
 if FAILURES:
     print(f"\n{len(FAILURES)} unexpected result(s): {', '.join(FAILURES)}")
     sys.exit(1)

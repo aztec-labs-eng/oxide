@@ -12,7 +12,8 @@ export FOUNDRY_PROFILE=subsidy-proofs
 
 SHIM=$(mktemp -d)
 LOG=$(mktemp)
-trap 'rm -rf "$SHIM" "$LOG"' EXIT
+RESULTS=$(mktemp)
+trap 'rm -rf "$SHIM" "$LOG" "$RESULTS"' EXIT
 
 FAILED=()
 stage() {
@@ -57,9 +58,11 @@ halmos_stage() {
 
 stage "The generated files match formulas/subsidies.py" "$PYTHON" -I "$HERE/formulas/gen.py" --check
 stage "z3: each formula has no farming, and the liveness limits of the v6-prod config" \
-  "$PYTHON" -I "$HERE/formulas/prove.py"
+  "$PYTHON" -I "$HERE/formulas/prove.py" --results "$RESULTS"
 stage "The generated Solidity gives the z3 model's result on every vector" vectors_stage
 stage "Halmos: each contract is its formula, the reads, the known gaps, and the operator facts they rest on" halmos_stage
+stage "Every subsidy contract is proved or exempt, with the evidence the registry needs" \
+  "$PYTHON" -I "$HERE/formulas/registry.py" "$RESULTS" "$LOG"
 
 if [ ${#FAILED[@]} -gt 0 ]; then
   echo "check.sh: ${#FAILED[@]} stage(s) failed:" >&2
