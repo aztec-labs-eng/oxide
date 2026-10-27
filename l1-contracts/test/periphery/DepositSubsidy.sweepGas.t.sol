@@ -10,7 +10,6 @@ import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
-import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 
@@ -233,41 +232,6 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
         ""
       )
     );
-  }
-
-  function _regDataFor(bytes32 _nameHash, address _owner, bytes32 _portalRecipient)
-    internal
-    view
-    returns (bytes memory)
-  {
-    bytes memory recordData = abi.encode(
-      _owner,
-      _nameHash,
-      _record(AccountMetadataRegistry.K1Point(G_X, G_Y), _field(L2_ADDRESS), resolverOperatorAddr, ROLLUP_VERSION)
-    );
-    return
-      abi.encode(recordData, REGISTRATION_FEE, FEE_BENEFICIARY, _field(RECIPIENT_COMMITMENT), _field(_portalRecipient));
-  }
-
-  function _proofsFor(uint256 _key, bytes memory _rd, bytes32 _nameHash) internal returns (bytes memory) {
-    return _proofsWithConsent(_consentSig(_key, _rd), _key, _rd, _nameHash);
-  }
-
-  function _proofsWithConsent(bytes memory _consent, uint256 _key, bytes memory _rd, bytes32 _nameHash)
-    internal
-    returns (bytes memory)
-  {
-    return _regProofs(
-      vm.addr(_key),
-      _consent,
-      _domainAuth(_nameHash, _ownerOf(_key), nextNonce++, block.timestamp + 1 days),
-      _noTerms(),
-      _r1InstallWith(_key, _ownerOf(_key), r1Key, _credentialId())
-    );
-  }
-
-  function _credentialId() internal pure returns (bytes memory) {
-    return abi.encodePacked(keccak256("credential-id.hi"), keccak256("credential-id.lo"));
   }
 
   function _cd(address _sipa, bytes memory _intentData, bytes memory _proofs) internal view returns (bytes memory) {
