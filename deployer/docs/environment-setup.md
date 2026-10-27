@@ -65,7 +65,7 @@ environment's facts from this file.
 
 `rootResourcePrefix` defaults to `oxide`. It controls the names of the root's state and release buckets, Etherplan table, state/Etherplan/release KMS aliases, CI role, TEE registrar and router repositories, TEE image-builder resources and alerts topic. Set it to `oxidepoc` for an existing environment that uses those names, such as `dev`. Keep the value after deployment: changing it can replace resources that hold deployment data or state. Relayer and resolver repositories, the build-cache repository and deployment secrets use their existing naming conventions. `ssmRoot`, `catalogPrefix` and the root-state backend remain separate settings.
 
-With `globalOtelEndpoint`, the collector sends metrics and logs to the global collector. Before the root apply in step 4, create the token of the global collector. Refer to [modules/otel-collector](../../infra/modules/otel-collector/README.md). Step 11 applies the log forwarder.
+With `globalOtelEndpoint`, create the global collector token before step 4 ([modules/otel-collector](../../infra/modules/otel-collector/README.md)).
 
 Read the chain values from the L1:
 
@@ -319,21 +319,11 @@ The `ALARM` command opens an alert group in OnCall. The `OK` command resolves it
 
 ## 11. Send logs to the global collector
 
-Do this step when the profile sets `globalOtelEndpoint`. Apply the log forwarder before the first unit. Each unit then subscribes its log groups to the forwarder when it applies:
+Do this step when the profile sets `globalOtelEndpoint`. Apply the log forwarder before t## 11. Send logs to the global collector
 
-```sh
-export TARGET_ENVIRONMENT=<environment>
-deployer/bash/log_forwarder/apply_log_forwarder.sh /tmp/<environment>-log-forwarder plan
-# review the plan, then:
-deployer/bash/log_forwarder/apply_log_forwarder.sh /tmp/<environment>-log-forwarder apply
-```
+When the profile sets `globalOtelEndpoint`, apply [the log forwarder](../../infra/log-forwarder/README.md) before the first unit.
 
-The **Deploy log forwarder** workflow (`log-forwarder-deploy.yml`) runs the same script. For an environment that already has units, and for the checks, read [the log forwarder root](../../infra/log-forwarder/README.md).
-
-## Optional: public TEE registry
-
-The public registry publishes enclave builds so anyone can check them. There is
-one per AWS account, shared by every environment that publishes to it. Apply
+nt, shared by every environment that publishes to it. Apply
 it once:
 
 ```sh
