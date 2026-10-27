@@ -76,12 +76,12 @@ const TOKEN = 10n ** 18n;
 /** What a plain deposit funds its SIPA with. What it credits after the 0.25 sweep fee must reach the subsidy's minimum. */
 const DEPOSIT_AMOUNT = 2n * TOKEN;
 /**
- * The deposit subsidy's target relayer profit and minimum credited amount in production. The cap and the pot are about
- * 100 times what the whole ladder can draw, so neither binds at a rung.
+ * The deposit subsidy config of v6-prod (`environments/deployments/seeds/v6-prod/bridges/brg-dai-v6.json`), so a rung
+ * shows whether production is live there. The pot is about 100 times what the whole ladder can draw, so it never binds.
  */
 const SUBSIDY = {
   targetRelayerProfit: TOKEN / 10n,
-  maxSubsidyPerOperation: 10_000n * TOKEN,
+  maxSubsidyPerOperation: 12n * TOKEN,
   minCreditedAmount: TOKEN,
 };
 const SUBSIDY_POT = 10_000n * TOKEN;
