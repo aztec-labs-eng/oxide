@@ -4,6 +4,7 @@
   "profile": "zkmoney-prod",
   "rootStateBucket": "oxide-tfstate-sky-prod",
   "rootStateKey": "oxide/root/terraform.tfstate",
+  "rootResourcePrefix": "oxidepoc",
   "hostedZoneId": "Z02438431KJ0D1SY7EPQZ",
   "domain": "skyportal.zk.money",
   "ssmRoot": "/sky",
