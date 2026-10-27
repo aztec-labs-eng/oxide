@@ -53,3 +53,8 @@ bench-out/
 
 # Measurement artifacts written by tests.
 test-artifacts/
+
+# The subsidy proof check (l1-contracts/proofs/subsidies): build outputs and the test vectors that check.sh writes.
+/l1-contracts/proofs/subsidies/cache/
+/l1-contracts/proofs/subsidies/test/generated/vectors.txt
+__pycache__/
