@@ -321,7 +321,7 @@ The `ALARM` command opens an alert group in OnCall. The `OK` command resolves it
 
 Do this step when the profile sets `globalOtelEndpoint`. Apply the log forwarder before t## 11. Send logs to the global collector
 
-When the profile sets `globalOtelEndpoint`, apply [the log forwarder](../../infra/log-forwarder/README.md) before the first unit.
+When the profile sets `globalOtelEndpoint`, apply [the log forwarder](../../infra/log-forwarder/README.md).
 
 nt, shared by every environment that publishes to it. Apply
 it once:

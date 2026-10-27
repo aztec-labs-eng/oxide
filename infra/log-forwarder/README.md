@@ -18,9 +18,7 @@ deployer/bash/log_forwarder/apply_log_forwarder.sh <dir> apply [FLEET_ID...]
 
 ## Apply order
 
-New env: `infra/root`, this root, then the units.
-
-Env with units: run the script with each TEE fleet, then apply again the roots that own log groups. Each plan must add only subscription filters.
+Apply after `infra/root`. If units already exist, run the script with each TEE fleet, then apply again (each plan adds only subscription filters):
 
 | Root | Apply with |
 |---|---|
