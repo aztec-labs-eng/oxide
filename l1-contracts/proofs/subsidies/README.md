@@ -40,4 +40,4 @@ pip install -r l1-contracts/proofs/subsidies/requirements.txt
 ./l1-contracts/proofs/subsidies/check.sh
 ```
 
-`PYTHON` and `HALMOS` select other commands. After a change to `formulas/subsidies.py`, run `python3 -I formulas/gen.py` from this directory and commit `test/generated/SubsidyFormulas.sol`.
+`PYTHON` and `HALMOS` select other commands. Each stage runs even when an earlier one fails, and the check fails at the end with the list of failed stages. After a change to `formulas/subsidies.py`, run `python3 -I formulas/gen.py` from this directory and commit `test/generated/SubsidyFormulas.sol`.
