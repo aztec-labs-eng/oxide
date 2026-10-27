@@ -84,6 +84,6 @@ output "network_ssm_parameter" {
 }
 
 output "ci_role_arn" {
-  value       = aws_iam_role.ci.arn
+  value       = try(aws_iam_role.ci[0].arn, null)
   description = "GitHub Actions OIDC deployment role for this environment."
 }

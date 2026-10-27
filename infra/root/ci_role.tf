@@ -1,4 +1,5 @@
 locals {
+  ci_role_enabled         = try(local.env.ciRoleEnabled, true)
   github_repository_owner = "aztec-labs-eng"
   github_repository_name  = "oxide"
   github_repository_id    = "1206893493"
@@ -41,10 +42,16 @@ data "aws_iam_policy_document" "ci_assume_role" {
 }
 
 resource "aws_iam_role" "ci" {
+  count                = local.ci_role_enabled ? 1 : 0
   name                 = "${local.root_resource_prefix}-ci-${var.environment}"
   description          = "Oxide POC GitHub Actions deployment in ${var.environment}"
   assume_role_policy   = data.aws_iam_policy_document.ci_assume_role.json
   max_session_duration = 21600
+}
+
+moved {
+  from = aws_iam_role.ci
+  to   = aws_iam_role.ci[0]
 }
 
 # The coordinated deployment creates IAM, network, compute, storage, and DNS
@@ -52,6 +59,12 @@ resource "aws_iam_role" "ci" {
 # reviewed repository, the profile's ciAllowedRefs (main when unset), and the
 # matching GitHub environment.
 resource "aws_iam_role_policy_attachment" "ci_deployment" {
-  role       = aws_iam_role.ci.name
+  count      = local.ci_role_enabled ? 1 : 0
+  role       = aws_iam_role.ci[0].name
   policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
+}
+
+moved {
+  from = aws_iam_role_policy_attachment.ci_deployment
+  to   = aws_iam_role_policy_attachment.ci_deployment[0]
 }

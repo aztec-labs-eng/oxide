@@ -1,5 +1,5 @@
 locals {
-  bucket_name             = "oxide-tee-public-${var.account_id}"
+  bucket_name             = "${var.resource_prefix}-tee-public-${var.account_id}"
   github_repository_owner = "aztec-labs-eng"
   github_repository_name  = "oxide"
   github_repository_id    = "1206893493"
@@ -62,7 +62,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "artifacts" {
 }
 
 resource "aws_cloudfront_origin_access_control" "artifacts" {
-  name                              = "oxide-tee-public-${var.account_id}"
+  name                              = "${var.resource_prefix}-tee-public-${var.account_id}"
   description                       = "CloudFront read access to public TEE artifacts"
   origin_access_control_origin_type = "s3"
   signing_behavior                  = "always"
@@ -80,12 +80,12 @@ resource "aws_cloudfront_distribution" "artifacts" {
 
   origin {
     domain_name              = aws_s3_bucket.artifacts.bucket_regional_domain_name
-    origin_id                = "oxide-tee-public"
+    origin_id                = "${var.resource_prefix}-tee-public"
     origin_access_control_id = aws_cloudfront_origin_access_control.artifacts.id
   }
 
   default_cache_behavior {
-    target_origin_id       = "oxide-tee-public"
+    target_origin_id       = "${var.resource_prefix}-tee-public"
     viewer_protocol_policy = "redirect-to-https"
     allowed_methods        = ["GET", "HEAD"]
     cached_methods         = ["GET", "HEAD"]
@@ -167,10 +167,16 @@ data "aws_iam_policy_document" "publisher_assume" {
 }
 
 resource "aws_iam_role" "publisher" {
-  name                 = "oxide-tee-public-publisher"
+  count                = var.publisher_enabled ? 1 : 0
+  name                 = "${var.resource_prefix}-tee-public-publisher"
   description          = "Publish reviewed TEE artifacts to the public registry"
   assume_role_policy   = data.aws_iam_policy_document.publisher_assume.json
   max_session_duration = 7200
+}
+
+moved {
+  from = aws_iam_role.publisher
+  to   = aws_iam_role.publisher[0]
 }
 
 data "aws_iam_policy_document" "publisher" {
@@ -182,7 +188,13 @@ data "aws_iam_policy_document" "publisher" {
 }
 
 resource "aws_iam_role_policy" "publisher" {
+  count  = var.publisher_enabled ? 1 : 0
   name   = "tee-public-objects"
-  role   = aws_iam_role.publisher.id
+  role   = aws_iam_role.publisher[0].id
   policy = data.aws_iam_policy_document.publisher.json
+}
+
+moved {
+  from = aws_iam_role_policy.publisher
+  to   = aws_iam_role_policy.publisher[0]
 }

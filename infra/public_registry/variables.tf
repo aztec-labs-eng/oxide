@@ -1,3 +1,20 @@
+variable "resource_prefix" {
+  type        = string
+  description = "Prefix of this registry's existing resources. Keep it after deployment."
+  default     = "oxide"
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]*$", var.resource_prefix))
+    error_message = "resource_prefix must start with a lowercase letter and contain only lowercase letters, digits and hyphens."
+  }
+}
+
+variable "publisher_enabled" {
+  type        = bool
+  description = "Whether this registry accepts new publications through GitHub Actions."
+  default     = true
+}
+
 variable "account_id" {
   type        = string
   description = "Existing AWS account that owns the public TEE artifact registry."

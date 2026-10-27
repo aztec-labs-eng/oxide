@@ -11,7 +11,7 @@ output "account_id" {
 }
 
 output "publisher_role_arn" {
-  value = aws_iam_role.publisher.arn
+  value = try(aws_iam_role.publisher[0].arn, null)
 }
 
 output "base_url" {

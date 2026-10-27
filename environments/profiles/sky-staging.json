@@ -4,6 +4,7 @@
   "profile": "zkmoney-staging",
   "rootStateBucket": "oxide-tfstate-sky-staging",
   "rootStateKey": "oxide/root/terraform.tfstate",
+  "ciRoleEnabled": false,
   "hostedZoneId": "Z1004902PJ8CPTH2ZEP9",
   "domain": "sky.staging.zk.money",
   "ssmRoot": "/sky",

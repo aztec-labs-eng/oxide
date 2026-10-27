@@ -50,6 +50,7 @@ environment's facts from this file.
     "registryCodeHash": "0x…"
   },
   "ciAllowedRefs": ["refs/heads/main"],           // optional: refs CI may deploy from
+  "ciRoleEnabled": true,                        // optional: false removes this environment's CI role
   "allowUnprofitableRelayer": false,              // optional: test environments only
   "allowAccountsAdoption": false,                 // optional: an accounts seed may adopt existing contracts
   "teeFleet": {                                   // optional: the fleets' host shape
@@ -63,6 +64,8 @@ environment's facts from this file.
 ```
 
 `rootResourcePrefix` defaults to `oxide`. It controls the names of the root's state and release buckets, Etherplan table, state/Etherplan/release KMS aliases, CI role, TEE registrar and router repositories, TEE image-builder resources and alerts topic. Set it to `oxidepoc` for an existing environment that uses those names, such as `dev`. Keep the value after deployment: changing it can replace resources that hold deployment data or state. Relayer and resolver repositories, the build-cache repository and deployment secrets use their existing naming conventions. `ssmRoot`, `catalogPrefix` and the root-state backend remain separate settings.
+
+`ciRoleEnabled` defaults to `true`. A profile that sets it to `false` removes only its GitHub Actions deployment role and its policy attachment. The other environment resources remain declared. The `sky-staging` and `sky-prod` profiles disable their retired POC deployment roles. Use the [POC IAM retirement procedure](retire-poc-iam.md) to apply that change to their existing states.
 
 Read the chain values from the L1:
 
@@ -327,6 +330,8 @@ terraform -chdir=infra/public_registry apply \
   -var="account_id=<account-id>" -var="aws_region=<region>" \
   -var='source_environments=["<environment>"]'
 ```
+
+`resource_prefix` defaults to `oxide`. Set it to the prefix of an existing registry and keep it after deployment. `publisher_enabled` defaults to `true`; `false` removes the publishing role and its inline policy while keeping the public artifacts and delivery resources. The [POC IAM retirement procedure](retire-poc-iam.md) supplies the legacy zk.money dev registry's values.
 
 Then give each publishing environment the registry's outputs:
 

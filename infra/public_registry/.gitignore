@@ -6,4 +6,5 @@
 backend.hcl
 **/*.tfvars
 **/*.tfvars.json
+!retired-zkmoney-dev.tfvars
 **/__pycache__/
