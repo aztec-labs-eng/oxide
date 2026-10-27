@@ -1,0 +1,67 @@
+# Gold feature: marks the bound bridge as tokenized gold, such as Tether Gold (XAUt), and deploys the GoldUsdPrice that
+# values the bridge's token in USD from a Chainlink feed. Experiment: l1-contracts/src/periphery/experiments/gold.
+
+chain_id = var.chainId
+mixer = var.mixer
+
+resource "external" "goldUnderlying" {
+  address = var.goldUnderlying
+  code_hash = var.goldUnderlyingCodeHash
+  abi = [
+    { type = "function", name = "decimals", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint8" }] },
+  ]
+}
+
+resource "check" "goldUnderlyingState" {
+  target = externals.goldUnderlying
+  decimals = var.goldDecimals
+}
+
+resource "external" "goldPortal" {
+  address = var.goldPortal
+  code_hash = var.goldPortalCodeHash
+  abi = [
+    { type = "function", name = "UNDERLYING", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "ROLLUP_VERSION", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },
+  ]
+}
+
+resource "check" "goldPortalState" {
+  target = externals.goldPortal
+  UNDERLYING = externals.goldUnderlying.address
+  ROLLUP_VERSION = var.rollupVersion
+}
+
+resource "external" "goldUsdPriceFeed" {
+  address = var.goldUsdPriceFeedAddress
+  code_hash = var.goldUsdPriceFeedCodeHash
+  abi = [
+    { type = "function", name = "decimals", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint8" }] },
+  ]
+}
+
+resource "check" "goldUsdPriceFeedState" {
+  target = externals.goldUsdPriceFeed
+  decimals = 8
+}
+
+# The USD price of the gold token. The XAU/USD feed updates at least once a day on trading days and not at weekends,
+# so its maximum answer age is longer than the hour of the ETH/USD readers.
+
+resource "contract" "goldUsdPrice" {
+  artifact = "../../../dist/l1_contracts/artifacts/GoldUsdPrice.sol/GoldUsdPrice.json"
+  source = "src/periphery/experiments/gold/GoldUsdPrice.sol"
+  name = "GoldUsdPrice"
+  salt = derive
+  args = [externals.goldPortal.address, externals.goldUsdPriceFeed.address, var.goldMaxPriceAge]
+  after = [externals.goldPortal, externals.goldUsdPriceFeed, externals.goldUnderlying]
+}
+
+resource "check" "goldUsdPriceState" {
+  target = contracts.goldUsdPrice
+  PORTAL = externals.goldPortal.address
+  TOKEN = externals.goldUnderlying.address
+  TOKEN_DECIMALS = var.goldDecimals
+  PRICE_FEED = externals.goldUsdPriceFeed.address
+  MAX_PRICE_AGE = var.goldMaxPriceAge
+}

@@ -1,0 +1,39 @@
+{
+  "deployment": {
+    "underlyingAddress": "PENDING_SEPOLIA_XAUT_ADDRESS",
+    "underlyingCodeHash": "PENDING_SEPOLIA_XAUT_CODE_HASH",
+    "bridgeFactory": "bfc-v1",
+    "rollupVersion": "1821665230",
+    "txAmountCap": "1250000",
+    "rate": "289",
+    "globalLimit": "25000000",
+    "withdrawalSubsidyEnabled": false,
+    "withdrawalPriceFeedAddress": "0x694AA1769357215DE4FAC081bf1f309aDC325306",
+    "withdrawalPriceFeedCodeHash": "0x9190afba2a699a9627d64ed68c7cc60e4005a8830b33183c4413b4e1a93b9ccd",
+    "withdrawalFee": "25"
+  },
+  "policies": {
+    "deposits": {
+      "targetRelayerProfit": "25",
+      "maxSubsidyPerOperation": "0",
+      "minCreditedAmount": "250"
+    },
+    "pricing": {
+      "withdrawalSubsidyStartPriceWei": "130000000",
+      "refundSubsidyStartPriceWei": "100000000",
+      "maxSubsidyPerWithdrawal": "0",
+      "maxSubsidyPerRefund": "0",
+      "subsidyPerProverClaim": "0"
+    }
+  },
+  "token": {
+    "name": "PENDING_L2_TOKEN_NAME",
+    "symbol": "PENDING_L2_TOKEN_SYMBOL",
+    "decimals": 6
+  },
+  "claimFpc": {
+    "classId": "PENDING_CLAIM_FPC_CLASS_ID",
+    "salt": "PENDING_CLAIM_FPC_SALT",
+    "passwordHash": "PENDING_CLAIM_FPC_PASSWORD_HASH"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "project": "gold",
+  "rollupVersion": "1821665230",
+  "bridges": {
+    "gold": "PENDING_XAUT_BRIDGE_ID"
+  },
+  "variables": {
+    "goldUnderlyingCodeHash": "PENDING_SEPOLIA_XAUT_CODE_HASH",
+    "goldDecimals": 6,
+    "goldUsdPriceFeedAddress": "0xC5981F461d74c46eB4b0CF3f4Ec79f025573B0Ea",
+    "goldUsdPriceFeedCodeHash": "0x9190afba2a699a9627d64ed68c7cc60e4005a8830b33183c4413b4e1a93b9ccd"
+  }
+}

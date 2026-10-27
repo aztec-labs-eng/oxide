@@ -1,0 +1,51 @@
+# Variables that prepare_feature_inputs writes for every feature.
+
+variable "mixer" {
+  type = string
+}
+
+variable "chainId" {
+  type = number
+}
+
+variable "rollupVersion" {
+  type = string
+}
+
+# The gold bridge, bound as role gold. prepare_feature_inputs reads these from its current revision.
+variable "goldPortal" {
+  type = address
+}
+
+variable "goldPortalCodeHash" {
+  type = bytes32
+}
+
+variable "goldUnderlying" {
+  type = address
+}
+
+# The seed's values for the gold token. The address is the gold bridge's underlying.
+variable "goldUnderlyingCodeHash" {
+  type = bytes32
+}
+
+variable "goldDecimals" {
+  type = number
+}
+
+# The Chainlink feed of USD per whole gold token, with 8 decimals. For XAUt, one token is one troy ounce, so the feed
+# is XAU/USD.
+variable "goldUsdPriceFeedAddress" {
+  type = address
+}
+
+variable "goldUsdPriceFeedCodeHash" {
+  type = bytes32
+}
+
+# The oldest feed answer, in seconds, that GoldUsdPrice accepts. Four days cover a weekend and a market holiday.
+variable "goldMaxPriceAge" {
+  type = number
+  default = 345600
+}

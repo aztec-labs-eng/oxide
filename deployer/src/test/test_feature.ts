@@ -93,6 +93,30 @@ test('the Sky project declares the pin variables of its pinned contracts', () =>
     assert.ok(declared.has(name), name);
 });
 
+test('the gold project deploys one GoldUsdPrice over its bridge and its USD feed', () => {
+  const a = (digit: string) => hex(digit, 40);
+  const vars: Record<string, string | number> = {
+    mixer: 'oxide/test/fea-gold',
+    chainId: 31337,
+    rollupVersion: l2.rollupVersion,
+    goldPortal: a('1'),
+    goldPortalCodeHash: hex('1', 64),
+    goldUnderlying: a('2'),
+    goldUnderlyingCodeHash: hex('2', 64),
+    goldDecimals: 6,
+    goldUsdPriceFeedAddress: a('3'),
+    goldUsdPriceFeedCodeHash: hex('3', 64),
+  };
+  const args = Object.entries(vars).flatMap(([name, item]) => ['--var', `${name}=${item}`]);
+  const spec = compileSpec(featureProjectDirectory('gold'), 'test', args);
+  assert.deepEqual(
+    spec.contracts.map(contract => [contract.id, contract.source, contract.creationProofMode]),
+    [['goldUsdPrice', 'src/periphery/experiments/gold/GoldUsdPrice.sol', undefined]],
+  );
+  assert.deepEqual(spec.externals, { goldUnderlying: a('2'), goldPortal: a('1'), goldUsdPriceFeed: a('3') });
+  assert.equal(spec.values.goldMaxPriceAge, 345600);
+});
+
 test('prepare requires each migration subsidy setting to be a uint128 decimal string', () => {
   const values = {
     targetRelayerProfit: '100000000000000000',
