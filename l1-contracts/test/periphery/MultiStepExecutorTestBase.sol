@@ -10,6 +10,8 @@ import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {MultiStepExecutor} from "@periphery/MultiStepExecutor.sol";
+import {WithdrawalPortalTable} from "@periphery/WithdrawalPortalTable.sol";
+import {IWithdrawalPortalTable} from "@periphery/interfaces/IWithdrawalPortalTable.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 import {MockCallTarget} from "@test/mocks/MockCallTarget.sol";
@@ -149,6 +151,7 @@ abstract contract MultiStepExecutorTestBase is MultiStepExecutorHelpers {
   TestERC20 internal dai;
   MockCallTarget internal callTarget;
 
+  WithdrawalPortalTable internal table;
   MultiStepExecutor internal executor;
 
   OxideAccount internal recoveryAccount;
@@ -166,7 +169,10 @@ abstract contract MultiStepExecutorTestBase is MultiStepExecutorHelpers {
     dai = underlying;
     callTarget = new MockCallTarget();
 
-    executor = new MultiStepExecutor(address(portal), FEE, feeBeneficiary);
+    IWithdrawalPortalTable.InitialRow[] memory rows = new IWithdrawalPortalTable.InitialRow[](1);
+    rows[0] = IWithdrawalPortalTable.InitialRow({portal: portal, fee: uint128(FEE)});
+    table = new WithdrawalPortalTable(address(this), feeBeneficiary, rows);
+    executor = new MultiStepExecutor(table);
 
     OxideAccountFactory recoveryAccountFactory = new OxideAccountFactory();
     recoveryAccount = OxideAccount(payable(recoveryAccountFactory.deploy(makeAddr("bootstrap"))));

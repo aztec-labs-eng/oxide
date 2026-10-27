@@ -2,6 +2,8 @@
 pragma solidity >=0.8.27;
 
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {TestERC20} from "@aztec/mock/TestERC20.sol";
+import {OxidePortal} from "@core/OxidePortal.sol";
 import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -14,6 +16,7 @@ import {MultiStepExecutorTestBase} from "@test/periphery/MultiStepExecutorTestBa
 contract MultiStepExecutorTest is MultiStepExecutorTestBase {
   uint256 internal constant PROVER_TIP = 100e18;
   uint256 internal constant FIXED = 100e18;
+  uint256 internal constant USDC_FEE = 2 * FEE;
 
   address internal recoveryRecipient = makeAddr("recovery-recipient");
   uint256 internal deadline;
@@ -124,6 +127,29 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     _assertNothingSticks();
   }
 
+  function test_AWithdrawalNotAboveTheFeeReverts() external {
+    _assertRelayReverts(
+      _plainPayload(alice), FEE, abi.encodeWithSelector(Errors.MultiStepExecutor__AmountNotAboveFee.selector)
+    );
+  }
+
+  function test_OneExecutorServesASecondPortalWithItsOwnAssetAndFee() external {
+    (TestERC20 usdc, OxidePortal usdcPortal) = _listUsdcPortal(USDC_FEE);
+    IOxidePortal.WithdrawArgs memory args = _withdrawArgsFor(
+      usdcPortal, address(executor), AMOUNT, 0, abi.encode(_plainPayload(alice)), abi.encodePacked(relayer)
+    );
+    usdc.mint(address(usdcPortal), AMOUNT);
+
+    vm.prank(relayer);
+    usdcPortal.withdraw(args);
+
+    assertEq(usdc.balanceOf(alice), AMOUNT - USDC_FEE - TIP);
+    assertEq(usdc.balanceOf(feeBeneficiary), USDC_FEE);
+    assertEq(usdc.balanceOf(relayer), TIP);
+    assertEq(usdc.balanceOf(address(executor)), 0);
+    assertEq(dai.balanceOf(alice), 0);
+  }
+
   function test_AStepCallingThePortalWithdrawRevertsOnTheReentrancyGuard() external {
     IOxidePortal.WithdrawArgs memory inner = _relayArgs(_plainPayload(bob), AMOUNT);
     IOxidePortal.WithdrawArgs memory outer = _relayArgs(
@@ -142,7 +168,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     bytes memory signature = _signWithPasskey(_recoveryDigest(inner.withdrawalId, recoveryRecipient, deadline));
     bytes memory recoverData = abi.encodeCall(
       MultiStepExecutor.recover,
-      (inner, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline)
+      (portal, inner, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline)
     );
     IOxidePortal.WithdrawArgs memory outer =
       _relayArgs(_stepsPayload(_steps(MultiStepExecutor.Step({target: address(executor), data: recoverData}))), AMOUNT);
@@ -160,7 +186,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     _assertRelayReverts(
       _stepsPayload(_steps(MultiStepExecutor.Step({target: address(executor), data: executeData}))),
       AMOUNT,
-      abi.encodeWithSelector(Errors.FeeChargingExecutorBase__UnauthorizedCaller.selector)
+      abi.encodeWithSelector(Errors.WithdrawalPortalTable__PortalNotListed.selector, address(executor))
     );
   }
 
@@ -181,7 +207,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     vm.expectEmit(true, true, true, true, address(executor));
     emit MultiStepExecutor.Recovered(args.withdrawalId, recoveryRecipient, AMOUNT - FEE);
     vm.prank(makeAddr("anyone"));
-    executor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline);
+    executor.recover(portal, args, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline);
 
     assertEq(dai.balanceOf(recoveryRecipient), AMOUNT - FEE);
     assertEq(dai.balanceOf(feeBeneficiary), FEE);
@@ -200,11 +226,38 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
 
     vm.expectEmit(true, true, true, true, address(executor));
     emit MultiStepExecutor.Recovered(args.withdrawalId, recoveryRecipient, AMOUNT - PROVER_TIP - FEE);
-    executor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline);
+    executor.recover(portal, args, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline);
 
     assertEq(dai.balanceOf(recoveryRecipient), AMOUNT - PROVER_TIP - FEE);
     assertEq(dai.balanceOf(address(portal)), PROVER_TIP);
     _assertNothingSticks();
+  }
+
+  function test_RecoverOnASecondPortalPaysItsAssetLessItsFee() external {
+    (TestERC20 usdc, OxidePortal usdcPortal) = _listUsdcPortal(USDC_FEE);
+    IOxidePortal.WithdrawArgs memory args = _withdrawArgsFor(
+      usdcPortal, address(executor), AMOUNT, 0, abi.encode(_plainPayload(alice)), abi.encodePacked(relayer)
+    );
+    usdc.mint(address(usdcPortal), AMOUNT);
+    bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, recoveryRecipient, deadline));
+
+    vm.expectEmit(true, true, true, true, address(executor));
+    emit MultiStepExecutor.Recovered(args.withdrawalId, recoveryRecipient, AMOUNT - USDC_FEE);
+    executor.recover(usdcPortal, args, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline);
+
+    assertEq(usdc.balanceOf(recoveryRecipient), AMOUNT - USDC_FEE);
+    assertEq(usdc.balanceOf(feeBeneficiary), USDC_FEE);
+    assertEq(usdc.balanceOf(alice), 0);
+    assertEq(usdc.balanceOf(address(executor)), 0);
+  }
+
+  function test_RecoverRevertsForAnUnlistedPortal() external {
+    IOxidePortal.WithdrawArgs memory args = _relayArgs(_plainPayload(alice), AMOUNT);
+    bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, recoveryRecipient, deadline));
+    IOxidePortal unlisted = IOxidePortal(makeAddr("unlisted-portal"));
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.WithdrawalPortalTable__PortalNotListed.selector, unlisted));
+    executor.recover(unlisted, args, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline);
   }
 
   function test_RecoverRevertsForAZeroRecipient() external {
@@ -212,7 +265,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, address(0), deadline));
 
     vm.expectRevert(Errors.MultiStepExecutor__ZeroRecoveryRecipient.selector);
-    executor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, address(0), deadline);
+    executor.recover(portal, args, RECOVERY_SALT, address(recoveryAccount), signature, address(0), deadline);
   }
 
   function test_RecoverRevertsWhenTheSignatureIsForAnotherRecipientWithdrawalDeadlineOrChain() external {
@@ -222,14 +275,14 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     bytes4 invalid = RecoveryAuthLib.RecoveryAuthLib__InvalidSignature.selector;
 
     vm.expectRevert(invalid);
-    executor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, makeAddr("thief"), deadline);
+    executor.recover(portal, args, RECOVERY_SALT, address(recoveryAccount), signature, makeAddr("thief"), deadline);
     vm.expectRevert(invalid);
-    executor.recover(other, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline);
+    executor.recover(portal, other, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline);
     vm.expectRevert(invalid);
-    executor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline + 1);
+    executor.recover(portal, args, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline + 1);
     vm.chainId(block.chainid + 1);
     vm.expectRevert(invalid);
-    executor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline);
+    executor.recover(portal, args, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline);
   }
 
   function test_RecoverRevertsForAWithdrawalToAnotherExecutor() external {
@@ -239,7 +292,7 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, recoveryRecipient, deadline));
 
     vm.expectRevert(Errors.MultiStepExecutor__NotThisExecutor.selector);
-    executor.recover(args, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline);
+    executor.recover(portal, args, RECOVERY_SALT, address(recoveryAccount), signature, recoveryRecipient, deadline);
   }
 
   function test_ARelayAfterARecoverInTheSameTransactionRunsTheRoute() external {
@@ -276,8 +329,14 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     });
   }
 
+  function _listUsdcPortal(uint256 _fee) internal returns (TestERC20 usdc, OxidePortal usdcPortal) {
+    usdc = new TestERC20("USD Coin", "USDC", address(this));
+    usdcPortal = _buildPortal(address(usdc));
+    table.addRow(usdcPortal, uint128(_fee));
+  }
+
   function _recover(IOxidePortal.WithdrawArgs memory _withdrawal, address _recipient, uint256 _deadline) internal {
     bytes memory signature = _signWithPasskey(_recoveryDigest(_withdrawal.withdrawalId, _recipient, _deadline));
-    executor.recover(_withdrawal, RECOVERY_SALT, address(recoveryAccount), signature, _recipient, _deadline);
+    executor.recover(portal, _withdrawal, RECOVERY_SALT, address(recoveryAccount), signature, _recipient, _deadline);
   }
 }
