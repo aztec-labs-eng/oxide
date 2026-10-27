@@ -111,7 +111,7 @@ const FUNDING: Record<SweepFlow, bigint> = {
 };
 
 /**
- * A deposit gas ladder: with a sufficient deposit subsidy (a funded pot whose cap does not bind), a profitable relayer
+ * A deposit gas ladder: with the production deposit subsidy config and a funded pot, a profitable relayer
  * executes each sweep of `flows` at every rung. The flows are the kinds of sweep that the subsidy pays for: a plain
  * deposit's first sweep and its resweep, a registration, and a passkey addition. The sweep pays its fixed fee, and the
  * subsidy tops the fee up to the gas it prices plus its margin. The relayer runs at the production floor.
