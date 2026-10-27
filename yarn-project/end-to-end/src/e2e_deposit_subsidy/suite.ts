@@ -167,6 +167,33 @@ const SHARES: Record<SweepFlow, bigint> = {
 function profitOf(flow: SweepFlow): bigint {
   return SUBSIDY.targetRelayerProfit < SHARES[flow] ? SUBSIDY.targetRelayerProfit : SHARES[flow];
 }
+/**
+ * The most gas that `DepositSubsidy` prices for one sweep: the registration ceiling, the deploy allowance, the USDT hop
+ * and a fresh balance.
+ */
+const MAX_PRICED_GAS = 810_000n + 82_000n + 136_000n + 17_100n;
+/**
+ * The ladder of the deposit suites: `GAS_LADDER`, with the quiet rung at ETH $1,000. At that price no sweep that the
+ * subsidy prices costs more than a fee less its profit, so the quiet rung decides for each flow whether the subsidy pays.
+ */
+export const DEPOSIT_LADDER: GasRung[] = GAS_LADDER.map(rung =>
+  rung.belowSubsidyRange ? { ...rung, ethUsd: 1_000n } : rung,
+);
+/**
+ * Whether the subsidy pays for a sweep of `flow` at `rung`. Above the quiet rung it pays. At the quiet rung it pays only
+ * when the profit is the whole fee, because the subsidy then pays any gas cost above zero. Otherwise the gas cost of the
+ * largest sweep, at the most that the subsidy prices a unit of gas, must stay at or under the fee less the profit.
+ */
+function subsidyPaysFor(flow: SweepFlow, rung: GasRung): boolean {
+  if (!rung.belowSubsidyRange || profitOf(flow) >= SHARES[flow]) {
+    return true;
+  }
+  const maxGasCost = MAX_PRICED_GAS * (rung.baseFeeWei + MAX_PRIORITY_FEE_WEI) * rungEthUsd(rung);
+  if (maxGasCost > SHARES[flow] - profitOf(flow)) {
+    throw new Error(`${rung.name} cannot tell whether the subsidy pays for a ${flow}: lower its ETH price`);
+  }
+  return false;
+}
 /** The gas row of each flow that {@link CORNER_RUNG} checks. */
 const CORNER_GAS_ROWS: Partial<Record<SweepFlow, string>> = {
   'deposit, first sweep': 'daiDepositFirstSweep',
@@ -187,8 +214,8 @@ const FUNDING: Record<SweepFlow, bigint> = {
  * its fixed fee, and the subsidy tops the fee up to the gas it prices plus its margin. The relayer runs at the
  * production floor.
  *
- * Each flow runs every rung of `GAS_LADDER`, or the rungs that `rungs` gives for it. At {@link CORNER_RUNG}, the sweep
- * also checks its gas row (see `expectWithinGasRow`).
+ * Each flow runs every rung of {@link DEPOSIT_LADDER}, or the rungs that `rungs` gives for it. At
+ * {@link CORNER_RUNG}, the sweep also checks its gas row (see `expectWithinGasRow`).
  *
  * With `withSubsidyCases`, the suite also runs the subsidy case before the rungs and the empty-pot case after them. Both
  * are a deposit's first sweep at the 5 gwei rung, whatever `flows` holds.
@@ -233,7 +260,7 @@ export function describeDepositSubsidy(
     let registrations = 0;
 
     const rungs = flows.flatMap(flow =>
-      (rungsOf[flow] ?? GAS_LADDER).map(rung => ({
+      (rungsOf[flow] ?? DEPOSIT_LADDER).map(rung => ({
         flow,
         rung,
         expectation:
@@ -423,7 +450,7 @@ export function describeDepositSubsidy(
       // With a profit of at least the fee, the subsidy pays the priced gas, so it pays at every rung. With a smaller
       // profit, the priced gas must cost more than the fee less the profit. The suite expects that at every rung but
       // the quiet one.
-      subsidyPaysAt: rung => SUBSIDY.targetRelayerProfit >= SHARES[flow] || !rung.belowSubsidyRange,
+      subsidyPaysAt: rung => subsidyPaysFor(flow, rung),
     });
 
     /**
