@@ -51,6 +51,8 @@ To add a subsidy, or to change how one prices or pays:
 
 ## Liveness of each mainnet flow
 
+![Each mainnet flow is live up to its target: one corner check per flow, extended to every lower price by the domination theorem, from forge-pinned gas bounds](docs/flow-liveness.png)
+
 `prove.py` proves this theorem, `liveness-dominates-lower-prices`, for every config:
 
 > If a flow is live with a 1 token-wei margin at priced gas `coverGas - unpricedGas`, cover gas `coverGas`, a transaction gas price and an ETH price, then it is live for every transaction with cover gas at most `coverGas` and cover gas less priced gas at most `unpricedGas`, at every lower transaction gas price and ETH price, with any pot that holds the cap.
