@@ -12,6 +12,8 @@ Linked today:
 
 ## What it proves
 
+![The links from the contract's bytecode to the theorems: each is proved, except the Python translator, which is trusted and checked on samples](docs/proof-chain.png)
+
 Each formula is written once, in `formulas/subsidies.py`. From that one definition:
 
 1. `formulas/gen.py` writes the formula as Solidity (`test/generated/SubsidyFormulas.sol`). Halmos proves that the contract's bytecode gives the same result as that Solidity, and reverts on the same inputs (`test/Link.halmos.t.sol`). The inputs, `tx.gasprice` and `block.basefee` included, are symbolic over their full uint256 range, except where a link test states a narrower type: the config values of `depositQuote` are uint128, and `withdrawalQuote` reads its price from a feed stub with a uint40 answer and an 18-decimal token stub. The Solidity uses the same OpenZeppelin `Math` calls, in the same order, as the contract. This keeps the solver's work small.
@@ -27,7 +29,7 @@ Known gaps are checks that hold today. A fix that changes the behavior they stat
 
 ## What it trusts and what it does not cover
 
-- Trusted: the operator table in `dsl.py`, Halmos's EVM model, and the solvers (versions in `requirements.txt`).
+- Trusted: the translator in `dsl.py` and `gen.py`, Halmos's EVM model, and the solvers (versions in `requirements.txt`). Halmos proves each row of the operator table on the bytecode, and the vectors check how the translator composes the rows on samples.
 - Not covered: gas, the input reads other than the meter (`test/Reads.halmos.t.sol`), and the payment paths other than the known gaps.
 - A theorem holds only for the inputs where each `mulDiv` operand is below 2^128, because the OpenZeppelin lemma is proved there.
 
