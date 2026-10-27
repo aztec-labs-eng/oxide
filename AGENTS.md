@@ -61,6 +61,16 @@ Calling the `setEnv` cheatcode is banned. Forge runs tests in parallel and they 
 
 Outside tests, read the environment only through `OxideScript`, so tests can fake it with `test/helpers/FakeEnv.sol`. Tests can read the environment directly, because only `setEnv` writes it. `./l1-contracts/bootstrap.sh lint` enforces these rules.
 
+## Subsidy proofs
+
+Every relayer subsidy must pass the subsidy proof check ([l1-contracts/proofs/subsidies/README.md](./l1-contracts/proofs/subsidies/README.md)). When you add a subsidy contract, or change how a subsidy prices or pays:
+
+- Write or update its formula in `l1-contracts/proofs/subsidies/formulas/subsidies.py`, with the same `Math` calls in the same order as the contract, and run `formulas/gen.py`.
+- Write or update its `check_link_` test, its theorems in `formulas/prove.py` (no farming, and liveness at its production config), and its entry in `formulas/registry.py`. A subsidy that the check cannot model gets an exemption with the reason, for a human to accept.
+- Run `./l1-contracts/proofs/subsidies/check.sh`. It must pass.
+
+A human reviews the formula, the config and the gas constants. The check accepts or rejects the code. Each counterexample is the red test for its fix.
+
 ## Bindings-free client modules
 
 Some `@oxide/oxide-client` modules do not use the generated bindings (`@oxide/noir-contracts.js`), so external clients, for example the zk.money wallet, can import them without building the bindings.
