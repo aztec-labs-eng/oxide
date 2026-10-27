@@ -47,8 +47,10 @@ contract DepositSubsidyLinkHalmosTest is DepositSubsidySetup {
     uint256 _tokenPerEth,
     uint128 _targetRelayerProfit,
     uint128 _maxSubsidy,
-    uint256 _pot
+    uint256 _pot,
+    uint256 _baseFee
   ) public {
+    vm.fee(_baseFee);
     _configure(_targetRelayerProfit, _maxSubsidy);
     token.set(address(subsidy), _pot, 1);
     (bool codeOk, bytes memory codeOut) =
@@ -127,8 +129,10 @@ contract WithdrawalSubsidyLinkHalmosTest is PlainWithdrawalSubsidySetup {
     uint256 _startPriceWei,
     uint256 _maxSubsidy,
     uint40 _usdPerEth,
-    uint256 _pot
+    uint256 _pot,
+    uint256 _baseFee
   ) public {
+    vm.fee(_baseFee);
     vm.assume(_flowChoice < 4);
     IExecutor.Flow flow = IExecutor.Flow(_flowChoice);
     vm.prank(OWNER);
