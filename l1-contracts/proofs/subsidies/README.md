@@ -24,19 +24,29 @@ The Solidity and the z3 terms come from one table of operators in `dsl.py`. Halm
 
 Known gaps are checks that hold today. A fix that changes the behavior they state makes them fail, and the fix then updates them:
 
-- `check_gap_depositPricesEveryTokenAtOneDollar` and the sUSDS result in `prove.py`: the deposit subsidy counts an sUSDS share as $1.
-- `check_gap_withdrawalPaysEverySubsidyInOneTransaction`: when a withdrawal of a transaction gets a subsidy, `paySubsidy` returns the same amount for the next withdrawal of the same transaction. The token stub moves no tokens, so the check is about the amounts that `paySubsidy` returns.
+- `check_gap_depositPricesEveryTokenAtOneDollar` and the sUSDS result in `prove.py`: the deposit subsidy counts an sUSDS share as $1 (OX-2234).
+- `check_gap_withdrawalPaysEverySubsidyInOneTransaction`: when a withdrawal of a transaction gets a subsidy, `paySubsidy` returns the same amount for the next withdrawal of the same transaction. The token stub moves no tokens, so the check is about the amounts that `paySubsidy` returns (OX-1709).
 
 ## Every subsidy is proved or exempt
 
-`formulas/registry.py` lists each subsidy contract: proved, with its formulas, the Halmos checks and the `prove.py` results it needs, or exempt, with the reason. The check fails when a contract under `l1-contracts/src` whose name ends in `Subsidy`, or that inherits an interface named `I...Subsidy`, has no entry, and when a check or a result that an entry needs did not pass. A payment contract with another name is not found, so a reviewer must ask for its entry.
+`formulas/registry.py` lists each subsidy: proved, with its formulas, the Halmos checks and the `prove.py` results it needs, and its known gaps, or exempt, with the reason. A subsidy is a contract or library under `l1-contracts/src` that has a name that ends in `Subsidy` or inherits an interface named `I...Subsidy`, that reads the gas price (`tx.gasprice` or `block.basefee`, in Solidity or in assembly), that inherits a subsidy under any name or import alias, or that calls a library that is a subsidy.
+
+The check fails when:
+
+- a subsidy has no entry, or an entry names a contract that is not a subsidy;
+- a proved entry names no formula or no theorem;
+- a formula has no `check_link_` test that passes in the subsidy's own `<Subsidy>LinkHalmosTest`, or another Halmos check of the entry passes only in a test contract named after another subsidy;
+- a theorem of the entry is not proved. An expected counterexample is valid only as a gap;
+- a gap has no Linear issue, or its check did not give the result it pins.
+
+`formulas/test_registry.py` tests these rules on small sources: a subclass with another name, an import alias, an assembly read, a library and its callers, and entries with missing evidence. Discovery reads source, so a reviewer must still ask for an entry when a free function reads the gas price, when a caller passes the price in as a parameter, or when another contract does the pricing through an external call.
 
 To add a subsidy, or to change how one prices or pays:
 
 1. Write its formula in `formulas/subsidies.py`, one step for each line of the contract, with the same `Math` calls in the same order. Add it to `FORMULAS` and run `python3 -I formulas/gen.py`.
-2. Add a `check_link_<formula>` test to `test/Link.halmos.t.sol` that calls the contract and the generated Solidity on the same symbolic inputs and compares the results and the reverts.
+2. Add a `check_link_<formula>` test to `<Subsidy>LinkHalmosTest` in `test/Link.halmos.t.sol` that calls the contract and the generated Solidity on the same symbolic inputs and compares the results and the reverts.
 3. Add its theorems to `formulas/prove.py`: no farming, with a witness that the hypotheses hold, and liveness at its production config from the seeds.
-4. Add its entry to `formulas/registry.py`.
+4. Add its entry to `formulas/registry.py`, with each known gap and its Linear issue.
 5. Run `./check.sh`. A counterexample is the red test for the fix.
 
 ## What it trusts and what it does not cover

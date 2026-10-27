@@ -66,7 +66,8 @@ Outside tests, read the environment only through `OxideScript`, so tests can fak
 Every relayer subsidy must pass the subsidy proof check ([l1-contracts/proofs/subsidies/README.md](./l1-contracts/proofs/subsidies/README.md)). When you add a subsidy contract, or change how a subsidy prices or pays:
 
 - Write or update its formula in `l1-contracts/proofs/subsidies/formulas/subsidies.py`, with the same `Math` calls in the same order as the contract, and run `formulas/gen.py`.
-- Write or update its `check_link_` test, its theorems in `formulas/prove.py` (no farming, and liveness at its production config), and its entry in `formulas/registry.py`. A subsidy that the check cannot model gets an exemption with the reason, for a human to accept.
+- Write or update its `check_link_` test in `<Subsidy>LinkHalmosTest`, its theorems in `formulas/prove.py` (no farming, and liveness at its production config), and its entry in `formulas/registry.py`, with each known gap and its Linear issue. A subsidy that the check cannot model gets an exemption with the reason, for a human to accept.
+- A contract that reads the gas price, or inherits or calls one that does, is a subsidy, whatever its name.
 - Run `./l1-contracts/proofs/subsidies/check.sh`. It must pass.
 
 A human reviews the formula, the config and the gas constants. The check accepts or rejects the code. Each counterexample is the red test for its fix.
