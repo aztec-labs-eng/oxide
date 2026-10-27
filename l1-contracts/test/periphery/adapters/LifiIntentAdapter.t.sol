@@ -4,6 +4,8 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {MultiStepExecutor} from "@periphery/MultiStepExecutor.sol";
+import {CoreAdapter} from "@periphery/adapters/CoreAdapter.sol";
 import {LifiIntentAdapter} from "@periphery/adapters/LifiIntentAdapter.sol";
 import {ILifiInputSettlerEscrow, MandateOutput, StandardOrder} from "@periphery/interfaces/ILifiInputSettlerEscrow.sol";
 
@@ -29,6 +31,9 @@ contract LifiIntentAdapterTest is Test {
   LifiIntentAdapter internal adapter;
   address internal inputOracle = makeAddr("inputOracle");
   address internal refundRecipient = makeAddr("refundRecipient");
+  HookStepAdapter internal stepAdapter = new HookStepAdapter();
+  address internal stepRecipient = makeAddr("stepRecipient");
+  address internal fallbackRecipient = makeAddr("fallbackRecipient");
 
   function setUp() external {
     vm.warp(NOW);
@@ -70,6 +75,49 @@ contract LifiIntentAdapterTest is Test {
 
     vm.expectRevert(Errors.CoreAdapter__ZeroRecipient.selector);
     adapter.lifiOpen(_open(MAX, refundRecipient, bytes32(0)));
+  }
+
+  function test_TheFillHookSendsTheOutputToTheRecipientAndRunsTheSteps() external {
+    vm.prank(makeAddr("anyone"));
+    adapter.outputFilled(_token32(), AMOUNT, _hook(_transferStep(MAX, stepRecipient)));
+
+    assertEq(token.balanceOf(stepRecipient), AMOUNT);
+    assertEq(token.balanceOf(fallbackRecipient), 0);
+    assertEq(token.balanceOf(address(adapter)), 0);
+    assertEq(token.balanceOf(address(stepAdapter)), 0);
+  }
+
+  function test_WhenAStepReverts_TheWholeOutputGoesToTheFallbackRecipient() external {
+    vm.expectEmit(address(adapter));
+    emit LifiIntentAdapter.HookFailed(abi.encodeWithSelector(Errors.CoreAdapter__ZeroRecipient.selector));
+
+    adapter.outputFilled(_token32(), AMOUNT, _hook(_transferStep(MAX, address(0))));
+
+    assertEq(token.balanceOf(fallbackRecipient), AMOUNT);
+    assertEq(token.balanceOf(address(stepAdapter)), 0);
+    assertEq(token.balanceOf(address(adapter)), 0);
+  }
+
+  function test_ANativeOutputIsForwardedToTheRecipient() external {
+    vm.deal(address(adapter), AMOUNT);
+
+    adapter.outputFilled(bytes32(0), AMOUNT, _hook(_ethTransferStep(stepRecipient)));
+
+    assertEq(stepRecipient.balance, AMOUNT);
+    assertEq(fallbackRecipient.balance, 0);
+    assertEq(address(adapter).balance, 0);
+  }
+
+  function test_AZeroFallbackRecipientReverts() external {
+    bytes memory executionData = abi.encode(address(stepAdapter), address(0), new MultiStepExecutor.Step[](0));
+
+    vm.expectRevert(Errors.CoreAdapter__ZeroRecipient.selector);
+    adapter.outputFilled(_token32(), AMOUNT, executionData);
+  }
+
+  function test_OnlyTheAdapterCanRunTheHook() external {
+    vm.expectRevert(Errors.LifiIntentAdapter__NotSelf.selector);
+    adapter.lifiRunHook(address(token), AMOUNT, stepRecipient, new MultiStepExecutor.Step[](0));
   }
 
   function _open(uint256 _amount, address _refundRecipient, bytes32 _recipient)
@@ -142,4 +190,28 @@ contract LifiIntentAdapterTest is Test {
       outputs: outputs
     });
   }
+
+  function _token32() internal view returns (bytes32) {
+    return bytes32(uint256(uint160(address(token))));
+  }
+
+  function _transferStep(uint256 _amount, address _recipient) internal view returns (MultiStepExecutor.Step memory) {
+    return MultiStepExecutor.Step({
+      target: address(stepAdapter), data: abi.encodeCall(CoreAdapter.erc20Transfer, (token, _amount, _recipient))
+    });
+  }
+
+  function _hook(MultiStepExecutor.Step memory _step) internal view returns (bytes memory) {
+    MultiStepExecutor.Step[] memory steps = new MultiStepExecutor.Step[](1);
+    steps[0] = _step;
+    return abi.encode(address(stepAdapter), fallbackRecipient, steps);
+  }
+
+  function _ethTransferStep(address _recipient) internal view returns (MultiStepExecutor.Step memory) {
+    return MultiStepExecutor.Step({
+      target: address(stepAdapter), data: abi.encodeCall(CoreAdapter.ethTransfer, (MAX, _recipient))
+    });
+  }
 }
+
+contract HookStepAdapter is CoreAdapter {}

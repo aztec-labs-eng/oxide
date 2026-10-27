@@ -3,10 +3,14 @@ pragma solidity >=0.8.27;
 
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
+import {Address} from "@oz/utils/Address.sol";
+import {Errors} from "@periphery/Errors.sol";
+import {MultiStepExecutor} from "@periphery/MultiStepExecutor.sol";
 import {CoreAdapter} from "@periphery/adapters/CoreAdapter.sol";
 import {ILifiInputSettlerEscrow, MandateOutput, StandardOrder} from "@periphery/interfaces/ILifiInputSettlerEscrow.sol";
+import {ILifiOutputCallback} from "@periphery/interfaces/ILifiOutputCallback.sol";
 
-contract LifiIntentAdapter is CoreAdapter {
+contract LifiIntentAdapter is CoreAdapter, ILifiOutputCallback {
   using SafeERC20 for IERC20;
 
   // solhint-disable oxide/no-comments
@@ -54,6 +58,8 @@ contract LifiIntentAdapter is CoreAdapter {
   }
   // solhint-enable oxide/no-comments
 
+  event HookFailed(bytes reason);
+
   ILifiInputSettlerEscrow public immutable INPUT_SETTLER;
   address public immutable INPUT_ORACLE;
 
@@ -85,6 +91,34 @@ contract LifiIntentAdapter is CoreAdapter {
       }),
       _openWithHook.callbackData
     );
+  }
+
+  // solhint-disable-next-line oxide/no-comments
+  /**
+   * @notice LI.FI's output settler calls this when it fills an order with a hook.
+   * @dev Runs the steps in `_executionData`. If they revert, it sends the output to the fallback recipient.
+   * @dev Anyone can call it. This is safe because the adapter holds funds only during a transaction.
+   */
+  function outputFilled(bytes32 _token, uint256 _amount, bytes calldata _executionData) external {
+    (address target, address fallbackRecipient, MultiStepExecutor.Step[] memory steps) =
+      abi.decode(_executionData, (address, address, MultiStepExecutor.Step[]));
+    _requireRecipient(fallbackRecipient);
+    address token = address(uint160(uint256(_token)));
+    try this.lifiRunHook(token, _amount, target, steps) {}
+    catch (bytes memory reason) {
+      emit HookFailed(reason);
+      _transfer(token, _amount, fallbackRecipient);
+    }
+  }
+
+  function lifiRunHook(address _token, uint256 _amount, address _target, MultiStepExecutor.Step[] calldata _steps)
+    external
+  {
+    require(msg.sender == address(this), Errors.LifiIntentAdapter__NotSelf());
+    _transfer(_token, _amount, _target);
+    for (uint256 i = 0; i < _steps.length; i++) {
+      Address.functionCall(_steps[i].target, _steps[i].data);
+    }
   }
 
   function _openOrder(Open memory _open, bytes memory _callbackData) private {
@@ -119,5 +153,13 @@ contract LifiIntentAdapter is CoreAdapter {
 
     token.forceApprove(address(INPUT_SETTLER), amount);
     INPUT_SETTLER.open(order);
+  }
+
+  function _transfer(address _token, uint256 _amount, address _recipient) private {
+    if (_token == address(0)) {
+      _transferEth(_amount, _recipient);
+    } else {
+      _transferERC20(IERC20(_token), _amount, _recipient);
+    }
   }
 }

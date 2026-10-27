@@ -31,6 +31,7 @@ library Errors {
   error MakerPsmAdapter__InsufficientOutput(uint256 amountOut, uint256 minOut);
   error ERC4626Adapter__InsufficientOutput(uint256 amountOut, uint256 minOut);
   error AcrossAdapter__AmountNotAboveFee(uint256 amount, uint256 fee);
+  error LifiIntentAdapter__NotSelf();
 
   error OxideAccount__InvalidR1Key();
   error OxideAccount__AuthKeyIndexOutOfBounds();
