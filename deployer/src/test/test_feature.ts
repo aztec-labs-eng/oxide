@@ -93,6 +93,18 @@ test('the Sky project declares the pin variables of its pinned contracts', () =>
     assert.ok(declared.has(name), name);
 });
 
+test('the swap project declares the pin variables of its pinned contract and the DAI bridge role', () => {
+  const declared = declaredVariables(featureProjectDirectory('swap'));
+  for (const name of [
+    'swapEscrowFactoryCodeHash',
+    'swapEscrowFactoryImplementationCodeHash',
+    'daiPortal',
+    'daiPortalCodeHash',
+    'daiUnderlying',
+  ])
+    assert.ok(declared.has(name), name);
+});
+
 test('prepare requires each migration subsidy setting to be a uint128 decimal string', () => {
   const values = {
     targetRelayerProfit: '100000000000000000',
@@ -589,4 +601,50 @@ test('feature pins of the migration project come from a local deployment of its 
     [['SUBSIDY', 1]],
   );
   assert.notEqual(pin.codeHash, pin.created[0]!.codeHash);
+});
+
+test('feature pins of the swap project come from a local deployment of its contract', async t => {
+  if (!built(['SwapEscrowFactory', 'SwapEscrow']) || anvilMissing()) {
+    t.skip('needs the swap L1 build and Anvil');
+    return;
+  }
+  const a = (digit: string) => hex(digit, 40);
+  const vars: Record<string, string | number> = {
+    mixer: 'oxide/test/fea-swap-pins',
+    chainId: 31337,
+    rollupVersion: l2.rollupVersion,
+    daiPortal: a('1'),
+    daiPortalCodeHash: hex('1', 64),
+    daiUnderlying: a('2'),
+    daiCodeHash: hex('2', 64),
+    usdcAddress: a('3'),
+    usdcCodeHash: hex('3', 64),
+    usdtAddress: a('4'),
+    usdtCodeHash: hex('4', 64),
+    wethAddress: a('5'),
+    wethCodeHash: hex('5', 64),
+    uniswapUniversalRouterAddress: a('6'),
+    uniswapUniversalRouterCodeHash: hex('6', 64),
+    curveThreePoolAddress: a('7'),
+    curveThreePoolCodeHash: hex('7', 64),
+    ethUsdFeedAddress: a('8'),
+    ethUsdFeedCodeHash: hex('8', 64),
+    uniswapV2DaiWethPairAddress: a('9'),
+    uniswapV2DaiWethPairCodeHash: hex('9', 64),
+  };
+  const args = Object.entries(vars).flatMap(([name, item]) => ['--var', `${name}=${item}`]);
+  const spec = compileSpec(featureProjectDirectory('swap'), 'test', args);
+  // The SwapEscrow constructor requires code at the feed.
+  const prepare = (rpc: string) => run('cast', ['rpc', 'anvil_setCode', a('8'), returns(8), '--rpc-url', rpc]);
+  const pins = await computeFeaturePins(spec, undefined, prepare);
+  assert.deepEqual(Object.keys(pins), ['swapEscrowFactory']);
+  const pin = pins.swapEscrowFactory!;
+  assert.equal(pin.address, new SpecResolver(spec).address('swapEscrowFactory'));
+  assert.deepEqual(
+    pin.created.map(({ getter, createNonce }) => [getter, createNonce]),
+    [['IMPLEMENTATION', 1]],
+  );
+  assert.notEqual(pin.codeHash, pin.created[0]!.codeHash);
+  // The pins depend only on the build and the inputs.
+  assert.deepEqual(await computeFeaturePins(spec, undefined, prepare), pins);
 });
