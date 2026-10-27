@@ -43,6 +43,7 @@ environment's facts from this file.
   "domain": "<domain>",                           // manifests and fleets are served under it
   "ssmRoot": "/oxide",                            // settings live under <ssmRoot>/<environment>/
   "catalogPrefix": "oxide-poc/<environment>/",    // records live under this prefix
+  "globalOtelEndpoint": "<url>",                  // optional: the global collector behind Grafana
   "chain": {                                      // the L1 every unit deploys to
     "chainId": 0,
     "genesisHash": "0x…",
@@ -63,6 +64,8 @@ environment's facts from this file.
 ```
 
 `rootResourcePrefix` defaults to `oxide`. It controls the names of the root's state and release buckets, Etherplan table, state/Etherplan/release KMS aliases, CI role, TEE registrar and router repositories, TEE image-builder resources and alerts topic. Set it to `oxidepoc` for an existing environment that uses those names, such as `dev`. Keep the value after deployment: changing it can replace resources that hold deployment data or state. Relayer and resolver repositories, the build-cache repository and deployment secrets use their existing naming conventions. `ssmRoot`, `catalogPrefix` and the root-state backend remain separate settings.
+
+With `globalOtelEndpoint`, the collector sends metrics and logs to the global collector. Before the root apply in step 4, create the token of the global collector. Refer to [modules/otel-collector](../../infra/modules/otel-collector/README.md). Step 11 applies the log forwarder.
 
 Read the chain values from the L1:
 
@@ -313,6 +316,19 @@ aws cloudwatch set-alarm-state --alarm-name <alarm> --state-value OK --state-rea
 ```
 
 The `ALARM` command opens an alert group in OnCall. The `OK` command resolves it.
+
+## 11. Send logs to the global collector
+
+Do this step when the profile sets `globalOtelEndpoint`. Apply the log forwarder before the first unit. Each unit then subscribes its log groups to the forwarder when it applies:
+
+```sh
+export TARGET_ENVIRONMENT=<environment>
+deployer/bash/log_forwarder/apply_log_forwarder.sh /tmp/<environment>-log-forwarder plan
+# review the plan, then:
+deployer/bash/log_forwarder/apply_log_forwarder.sh /tmp/<environment>-log-forwarder apply
+```
+
+The **Deploy log forwarder** workflow (`log-forwarder-deploy.yml`) runs the same script. For an environment that already has units, and for the checks, read [the log forwarder root](../../infra/log-forwarder/README.md).
 
 ## Optional: public TEE registry
 
