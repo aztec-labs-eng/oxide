@@ -2,6 +2,8 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
+import { CctpBridgeRoute } from '@oxide/l1-contracts/cctp_bridge_on_withdraw.js';
+
 import { CCTP_API_URL, fetchCctpFees, fetchCctpMessages } from './cctp_api.js';
 import { cctpEvmDestination, hyperCoreDestination } from './cctp_bridge.js';
 
@@ -41,6 +43,14 @@ describe('fetchCctpFees', () => {
     await fetchCctpFees(destination);
 
     expect(fetchSpy.mock.calls[1][0]).toBe(`${CCTP_API_URL}/v2/burn/USDC/fees/0/19?forward=true&hyperCoreDeposit=true`);
+  });
+
+  it('quotes a burn from another chain, as a HyperCore withdrawal to Ethereum', async () => {
+    respondWith(200, []);
+
+    await fetchCctpFees({ domain: 0, route: CctpBridgeRoute.Direct }, { sourceDomain: 19 });
+
+    expect(fetchSpy.mock.calls[0][0]).toBe(`${CCTP_API_URL}/v2/burn/USDC/fees/19/0?forward=true`);
   });
 
   it('keeps an entry that has no forwarding fee', async () => {

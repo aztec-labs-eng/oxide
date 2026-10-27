@@ -6,8 +6,8 @@ import type { CctpBridgeDestination } from './cctp_bridge.js';
 
 /** Circle's CCTP API (Iris) on mainnet. */
 export const CCTP_API_URL = 'https://iris-api.circle.com';
-// Every bridge escrow burns on Ethereum. Sepolia has the same domain.
-const CCTP_ETHEREUM_DOMAIN = 0;
+/** Every bridge escrow burns on Ethereum. Sepolia has the same domain. */
+export const CCTP_ETHEREUM_DOMAIN = 0;
 
 const CCTP_API_TIMEOUT_MS = 10_000;
 
@@ -25,13 +25,14 @@ export type CctpFee = {
   forwardFee?: { low: bigint; med: bigint; high: bigint };
 };
 
+/** Circle's fees for a burn from `options.sourceDomain`, default Ethereum, to `destination`. */
 export async function fetchCctpFees(
   destination: Pick<CctpBridgeDestination, 'domain' | 'route'>,
-  options: CctpApiOptions = {},
+  options: CctpApiOptions & { sourceDomain?: number } = {},
 ): Promise<CctpFee[]> {
   const hyperCoreDeposit = destination.route === CctpBridgeRoute.HyperCoreSpot ? '&hyperCoreDeposit=true' : '';
   const response = await cctpGet(
-    `/v2/burn/USDC/fees/${CCTP_ETHEREUM_DOMAIN}/${destination.domain}?forward=true${hyperCoreDeposit}`,
+    `/v2/burn/USDC/fees/${options.sourceDomain ?? CCTP_ETHEREUM_DOMAIN}/${destination.domain}?forward=true${hyperCoreDeposit}`,
     options,
   );
   if (!response.ok) {
