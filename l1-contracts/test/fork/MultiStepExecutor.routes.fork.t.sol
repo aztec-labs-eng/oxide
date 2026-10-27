@@ -14,6 +14,7 @@ import {IMakerPsm} from "@periphery/interfaces/IMakerPsm.sol";
 import {MultiStepExecutor} from "@periphery/MultiStepExecutor.sol";
 import {CurveAdapter} from "@periphery/adapters/CurveAdapter.sol";
 import {MakerPsmAdapter} from "@periphery/adapters/MakerPsmAdapter.sol";
+import {PortalDepositAdapter} from "@periphery/adapters/PortalDepositAdapter.sol";
 import {UniswapV3Adapter} from "@periphery/adapters/UniswapV3Adapter.sol";
 import {WethAdapter} from "@periphery/adapters/WethAdapter.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
@@ -47,17 +48,26 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
   uint256 internal constant EXACT_OUT_WETH = 0.1e18;
   uint256 internal constant EXACT_OUT_DAI_SPENT_BAND_LOW = 170e18;
   uint256 internal constant EXACT_OUT_DAI_SPENT_BAND_HIGH = 210e18;
+  uint256 internal constant REDEPOSIT_SWAPPED_DAI = 1000e18;
+  uint256 internal constant REDEPOSIT_WETH_MIN_OUT = 0.52e18;
+  uint256 internal constant REDEPOSIT_WETH_BAND_LOW = 0.524e18;
+  uint256 internal constant REDEPOSIT_WETH_BAND_HIGH = 0.539e18;
+  bytes32 internal constant WETH_REDEPOSIT_COMMITMENT = keccak256("wethRedepositCommitment");
+  bytes32 internal constant DAI_REDEPOSIT_COMMITMENT = keccak256("daiRedepositCommitment");
 
   uint256 internal constant PLAIN_GAS_CEILING = 386_000;
   uint256 internal constant USDC_GAS_CEILING = 498_000;
   uint256 internal constant USDT_GAS_CEILING = 608_000;
   uint256 internal constant ETH_GAS_CEILING = 698_000;
   uint256 internal constant GAS_TOP_UP_GAS_CEILING = 841_000;
+  uint256 internal constant REDEPOSIT_GAS_CEILING = 976_000;
 
   OxidePortal internal daiPortal;
+  OxidePortal internal wethPortal;
   MultiStepExecutor internal executor;
   CurveAdapter internal curveAdapter;
   MakerPsmAdapter internal psmAdapter;
+  PortalDepositAdapter internal depositAdapter;
   UniswapV3Adapter internal uniswapV3Adapter;
   WethAdapter internal wethAdapter;
 
@@ -70,9 +80,11 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
     _registerSigner();
 
     daiPortal = _buildPortal(address(DAI));
+    wethPortal = _buildPortal(WETH);
     executor = new MultiStepExecutor(address(daiPortal), 0, address(0));
     curveAdapter = new CurveAdapter();
     psmAdapter = new MakerPsmAdapter();
+    depositAdapter = new PortalDepositAdapter();
     uniswapV3Adapter = new UniswapV3Adapter(IUniversalRouter(UNIVERSAL_ROUTER));
     wethAdapter = new WethAdapter(IWETH9(WETH));
   }
@@ -139,6 +151,37 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
     assertLt(recipient.balance, ETH_OUT_BAND_HIGH);
     assertLe(gasUsed, GAS_TOP_UP_GAS_CEILING);
     _assertTipPaidAndNothingSticks();
+  }
+
+  function test_GivenTheRedepositRoute_WhenRelayed_ThenTheSwappedWethAndTheRestOfTheDaiAreDepositedBack() external {
+    MultiStepExecutor.UserPayload memory userPayload = _routePayload(
+      address(depositAdapter),
+      _transfers(REDEPOSIT_SWAPPED_DAI, address(uniswapV3Adapter)),
+      _steps(
+        _uniswapV3ExactInStep(
+          _v3Path(address(DAI), POOL_FEE_500, WETH), MAX, REDEPOSIT_WETH_MIN_OUT, address(depositAdapter)
+        ),
+        _portalDepositStep(wethPortal, MAX, WETH_REDEPOSIT_COMMITMENT),
+        _portalDepositStep(daiPortal, MAX, DAI_REDEPOSIT_COMMITMENT)
+      )
+    );
+    _logPayloadBytes("redeposit", userPayload);
+    uint256 redepositedDai = SWAPPED - REDEPOSIT_SWAPPED_DAI;
+    vm.expectCall(address(wethPortal), abi.encodeWithSelector(IOxidePortal.deposit.selector, WETH_REDEPOSIT_COMMITMENT));
+    vm.expectCall(address(daiPortal), abi.encodeCall(IOxidePortal.deposit, (DAI_REDEPOSIT_COMMITMENT, redepositedDai)));
+
+    uint256 gasUsed = _relay(userPayload);
+    console2.log("fork: redeposit route, portal withdraw gas:", gasUsed);
+
+    uint256 redepositedWeth = IERC20(WETH).balanceOf(address(wethPortal));
+    assertGt(redepositedWeth, REDEPOSIT_WETH_BAND_LOW);
+    assertLt(redepositedWeth, REDEPOSIT_WETH_BAND_HIGH);
+    assertEq(DAI.balanceOf(address(daiPortal)), redepositedDai);
+    assertEq(DAI.balanceOf(relayer), TIP);
+    assertEq(DAI.balanceOf(address(uniswapV3Adapter)), 0);
+    assertEq(DAI.balanceOf(address(depositAdapter)), 0);
+    assertEq(IERC20(WETH).balanceOf(address(depositAdapter)), 0);
+    assertLe(gasUsed, REDEPOSIT_GAS_CEILING);
   }
 
   function test_GivenTheUsdcRoute_WhenTheMinOutIsTooHigh_ThenTheWithdrawalStaysPending() external {
@@ -253,6 +296,17 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
     });
   }
 
+  function _portalDepositStep(IOxidePortal _portal, uint256 _amount, bytes32 _recipientCommitment)
+    internal
+    view
+    returns (MultiStepExecutor.Step memory)
+  {
+    return MultiStepExecutor.Step({
+      target: address(depositAdapter),
+      data: abi.encodeCall(PortalDepositAdapter.portalDeposit, (_portal, _amount, _recipientCommitment))
+    });
+  }
+
   function _unwrapStep(uint256 _amount, address _recipient) internal view returns (MultiStepExecutor.Step memory) {
     return MultiStepExecutor.Step({
       target: address(wethAdapter), data: abi.encodeCall(WethAdapter.unwrapWeth, (_amount, _recipient))
@@ -274,8 +328,14 @@ contract MultiStepExecutorRoutesForkTest is MainnetForkFixture, MultiStepExecuto
     assertEq(USDC.balanceOf(UNIVERSAL_ROUTER), 0);
     assertEq(IERC20(WETH).balanceOf(UNIVERSAL_ROUTER), 0);
     assertEq(UNIVERSAL_ROUTER.balance, 0);
-    address[5] memory holders =
-      [address(executor), address(curveAdapter), address(psmAdapter), address(uniswapV3Adapter), address(wethAdapter)];
+    address[6] memory holders = [
+      address(executor),
+      address(curveAdapter),
+      address(psmAdapter),
+      address(uniswapV3Adapter),
+      address(wethAdapter),
+      address(depositAdapter)
+    ];
     for (uint256 i = 0; i < holders.length; i++) {
       if (holders[i] == address(psmAdapter)) {
         assertLt(DAI.balanceOf(holders[i]), 1e12, "only DAI dust below one USDC unit sticks");
