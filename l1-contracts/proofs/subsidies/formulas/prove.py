@@ -1,4 +1,4 @@
-"""Theorems over the z3 models that subsidies.py generates, and the v6-prod config checked with the same models.
+"""Theorems over the z3 models that subsidies.py generates, and each mainnet flow checked with the same models.
 
 Halmos proves that each contract function equals the Solidity that gen.py emits from the same formula
 (test/Link.halmos.t.sol). Each result has an id. It exits 1 on any result other than the one expected. With
@@ -15,13 +15,15 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 
 import z3  # noqa: E402
 
+import flows  # noqa: E402
 from dsl import U256  # noqa: E402
+from flows import GWEI  # noqa: E402
 from subsidies import MAX_PRIORITY_FEE_WEI, WAD, deposit_priced_gas, deposit_quote, withdrawal_quote  # noqa: E402
 
 z3.set_param("timeout", 300_000)
 
-SEEDS = pathlib.Path(__file__).resolve().parents[4] / "environments" / "deployments" / "seeds" / "v6-prod"
-GWEI = 10**9
+# The ETH/USD feed answer (8 decimals) on 26 October 2026.
+ETH_USD_REFERENCE = 232_426_160_316
 
 FAILURES = []
 RESULTS = {}
@@ -200,115 +202,107 @@ nonvacuous(
 )
 
 
-def seed(path):
-    return json.loads((SEEDS / path).read_text())
-
-
-def deposit_config(bridge, row):
-    policy = seed(f"bridges/{bridge}")["policies"]["deposits"]
-    fee = seed("forwarding-tables/ftb-v6.json")["rows"][row]["intents"]["deposit"]["sweepTip"]
-    return int(fee), int(policy["targetRelayerProfit"]), int(policy["maxSubsidyPerOperation"])
-
-
-# The relayer's fee is the sweep tip. The pot holds the cap, so it never binds.
-DAI_FEE, DAI_PROFIT, DAI_CAP = deposit_config("brg-dai-v6.json", "dai")
-SUSDS_FEE, SUSDS_PROFIT, SUSDS_CAP = deposit_config("brg-susds-v6.json", "susds")
-# Transaction gas of a DAI first sweep and resweep on mainnet. A relayer covers it plus 768 gas of calldata padding. The
-# subsidy prices it less the gap that the forge tests measure between the priced gas and the gas used.
-FIRST_SWEEP_GAS, RESWEEP_GAS, CALLDATA_PADDING = 365_391, 280_281, 768
-SWEEPS = (
-    ("DAI first sweep", FIRST_SWEEP_GAS - 1_893, FIRST_SWEEP_GAS + CALLDATA_PADDING),
-    ("DAI resweep", RESWEEP_GAS - 1_244, RESWEEP_GAS + CALLDATA_PADDING),
+print("\n== Liveness at a lower gas price and a lower ETH price")
+fee_, profit_, cap_, pot_ = (z3.Int(n) for n in ("fee", "targetRelayerProfit", "maxSubsidyPerOperation", "pot"))
+cover_max, unpriced_max = z3.Int("coverGasBound"), z3.Int("unpricedGasBound")
+cover_, priced_ = z3.Int("coverGas"), z3.Int("pricedGas")
+g0, p0, g, p = (z3.Int(n) for n in ("cornerGasPrice", "cornerTokenPerEth", "gasPrice", "tokenPerEth"))
+corner_domain = z3.And(
+    fee_ >= 0, fee_ < 2**128, profit_ >= 0, profit_ < 2**128, cap_ >= 0, cap_ < 2**128, pot_ >= cap_, pot_ < U256,
+    unpriced_max >= 0, unpriced_max <= cover_max, cover_max <= 2**24, g0 >= 1, g0 < 2**40, p0 >= 1, p0 < 2**80,
+    cover_ >= 0, cover_ <= cover_max, priced_ >= 0, priced_ <= cover_, cover_ - priced_ <= unpriced_max,
+    g >= 1, g <= g0, p >= 1, p <= p0,
 )
-# The transaction gas price that each sweep must stay live at, for every ETH price in the range: the 5 gwei base fee
-# target of the relayer profitability doc (29 September 2026) plus the 0.1 gwei priority fee that the subsidies pay.
-REQUIRED_LIVE_WEI = 5 * GWEI + MAX_PRIORITY_FEE_WEI
-ETH_USD_RANGE = (100 * 10**8, 5_000 * 10**8)
-# The ETH/USD feed answer (8 decimals) on 26 October 2026.
-ETH_USD_REFERENCE = 232_426_160_316
+below = flows.live(fee_, profit_, cap_, priced_, cover_, g, p, pot=pot_)
+check(
+    "liveness-dominates-lower-prices",
+    "live with a 1 token-wei margin at the gas bounds, a gas price and an ETH price => live for every transaction "
+    "within the bounds, at every lower gas price and ETH price, with any pot that holds the cap",
+    z3.And(corner_domain, flows.live(fee_, profit_, cap_, cover_max - unpriced_max, cover_max, g0, p0, margin=1)),
+    below,
+)
+nonvacuous(
+    "liveness-dominates-lower-prices-witness",
+    "the hypothesis holds for a corner that the subsidy pays",
+    z3.And(corner_domain, flows.live(fee_, profit_, cap_, cover_max - unpriced_max, cover_max, g0, p0, margin=1)),
+    z3.And(priced_ > 0, (cover_max - unpriced_max) * g0 * p0 > fee_ * WAD),
+)
+check(
+    "liveness-dominates-lower-prices-without-margin",
+    "the same without the 1 token-wei margin",
+    z3.And(corner_domain, flows.live(fee_, profit_, cap_, cover_max - unpriced_max, cover_max, g0, p0)),
+    below,
+    expect_proved=False,
+)
 
-
-def quote_env(fee, profit, cap, priced, token_per_eth, gas_price):
-    return {
-        "fee": z3.IntVal(fee), "reimbursableGas": z3.IntVal(priced), "tokenPerEth": token_per_eth,
-        "targetRelayerProfit": z3.IntVal(profit), "maxSubsidyPerOperation": z3.IntVal(cap), "pot": z3.IntVal(cap),
-        "txGasPrice": gas_price, "baseFee": gas_price,
-    }
-
-
-def live(priced, cover, gas_price, usd):
-    """The quote does not revert and fee + subsidy reaches the payout that the executor requires."""
-    token_per_eth = usd * 10**10
-    v, r, o, _ = dq.model(quote_env(DAI_FEE, DAI_PROFIT, DAI_CAP, priced, token_per_eth, gas_price))
-    return z3.And(z3.Not(r), z3.Not(o), DAI_FEE + v >= ceil_div(cover * gas_price * token_per_eth, WAD))
-
-
-def live_at(priced, cover, gas_price_wei, usd_lo, usd_hi):
-    usd = z3.Int("usdPerEth8")
-    s = z3.Solver()
-    s.add(usd >= usd_lo, usd <= usd_hi, z3.Not(live(priced, cover, z3.IntVal(gas_price_wei), usd)))
-    r = s.check()
-    if r == z3.unknown:
-        raise RuntimeError(f"the solver returned unknown at {gas_price_wei} wei: {s.reason_unknown()}")
-    return r == z3.unsat
-
-
-def window(priced, cover, usd_lo, usd_hi):
-    """The highest gas price, to 0.001 gwei, at which the sweep is live for every ETH price in the range."""
-    lo, hi = 0, 1000 * GWEI
-    while hi - lo > 10**6:
-        mid = (lo + hi) // 2
-        lo, hi = (mid, hi) if live_at(priced, cover, mid, usd_lo, usd_hi) else (lo, mid)
-    return lo
-
-
-def live_up_to(tid, priced, cover, limit_wei, usd_lo, usd_hi, label):
-    """Every gas price from 1 wei up to the limit, in one query, with a witness that the range is not empty."""
-    gp, usd = z3.Int("gasPriceWei"), z3.Int("usdPerEth8")
-    hyp = z3.And(gp >= 1, gp <= limit_wei, usd >= usd_lo, usd <= usd_hi)
-    check(tid, f"live at every gas price from 1 wei up to {limit_wei / GWEI:.3f} gwei, {label}", hyp,
-          live(priced, cover, gp, usd))
-    nonvacuous(f"{tid}-witness", f"the range holds a gas price, {label}", hyp, gp == limit_wei)
-
-
-print(f"\n== v6-prod DAI deposit config: fee {DAI_FEE / WAD}, targetRelayerProfit {DAI_PROFIT / WAD}, "
-      f"maxSubsidyPerOperation {DAI_CAP / WAD}")
-for name, priced, cover in SWEEPS:
-    tid = name.lower().replace(" ", "-")
-    live_up_to(f"{tid}-live-at-the-target", priced, cover, REQUIRED_LIVE_WEI, *ETH_USD_RANGE,
-               "for every ETH price from $100 to $5,000")
-    for (usd_lo, usd_hi), suffix, label in (
-        ((ETH_USD_REFERENCE, ETH_USD_REFERENCE), "window-at-the-reference-price", "at ETH = $2,324.26"),
-        (ETH_USD_RANGE, "window", "for every ETH price from $100 to $5,000"),
-    ):
-        limit = window(priced, cover, usd_lo, usd_hi)
-        print(f"{name}: live up to {limit / GWEI:.3f} gwei {label}")
-        live_up_to(f"{tid}-{suffix}", priced, cover, limit, usd_lo, usd_hi, label)
+print(f"\n== Each mainnet flow at its target gas price and ETH ${flows.ETH_USD_MAX // 10**8:,}, at its gas bounds")
+# sUSDS: the subsidy values a share at $1 (the known gap below), and the relayer values it at the share price, which
+# is at least $1. A higher share price needs fewer shares, so a flow live at $1 a share is live at any share price.
+FLOWS, FLOW_PROBLEMS, FLOW_NOTES = flows.flows()
+for note in FLOW_NOTES:
+    print(f"          {note}")
+for problem in FLOW_PROBLEMS:
+    print(f"PROBLEM   {problem}")
+every_flow_live = not FLOW_PROBLEMS
+for f in FLOWS:
+    ok = flows.live_at_corner(f, f.target)
+    gap = flows.GAP_FLOWS.get(f.id)
+    every_flow_live = every_flow_live and (ok or gap is not None)
+    report(
+        f"flow {f.id}",
+        "PROVED  " if ok else "COUNTER ",
+        f"{f.tier}: fee {f.fee / WAD:g}, targetRelayerProfit {f.profit / WAD:g}, maxSubsidyPerOperation "
+        f"{f.cap / WAD:g}, coverGas {f.cover:,}, unpricedGas {f.unpriced:,}, live at {f.target / GWEI:g} gwei"
+        + ("" if gap is None else f" (known gap {gap})"),
+        ok if gap is None else not ok,
+    )
+for stale in sorted(flows.GAP_FLOWS.keys() - {f.id for f in FLOWS}):
+    every_flow_live = False
+    print(f"PROBLEM   flows.GAP_FLOWS names {stale}, which is not a mainnet flow")
+report(
+    "mainnet-flows-live-at-their-targets",
+    "PROVED  " if every_flow_live else "COUNTER ",
+    f"every mainnet flow ({len(FLOWS)}) other than a known gap is live at its target, and every routed flow has "
+    f"its gas row and config",
+    every_flow_live,
+)
+if not every_flow_live:
+    print("          formulas/limits.py gives each flow's limit and the smallest config that meets its target")
 
 print("\n== Known gap: the deposit subsidy counts an sUSDS share as $1")
 # A share was worth $1.11421 on 26 October 2026. DepositSubsidy._tokenWeiPerEth reads only the ETH/USD feed
-# (test/KnownGaps.halmos.t.sol), so it pays shares as if each were worth $1. The fix must flip both checks.
+# (test/KnownGaps.halmos.t.sol), so it pays shares as if each were worth $1. The fix must flip both checks. The gain
+# counts the resweep's cover gas, an upper bound on the gas it uses.
 SHARE_USD = 1_114_212_657_365_763_455
-sweep_priced, sweep_gas = RESWEEP_GAS - 1_244, RESWEEP_GAS
-gp = z3.Int("gasPriceWei")
-token_per_eth = ETH_USD_REFERENCE * 10**10
-v, r, o, _ = dq.model(quote_env(SUSDS_FEE, SUSDS_PROFIT, SUSDS_CAP, sweep_priced, token_per_eth, gp))
-gain = v * SHARE_USD / WAD - sweep_gas * gp * token_per_eth / WAD
-hyp = z3.And(gp >= 1, gp <= 1000 * GWEI, z3.Not(r), z3.Not(o))
-check(
-    "susds-resweep-no-farming",
-    "sUSDS resweep at ETH = $2,324.26: the subsidy is worth at most the gas the resweep uses",
-    hyp,
-    gain <= 0,
-    expect_proved=False,
-    show=(gp,),
-)
-for sense, word in ((z3.Optimize.minimize, "lowest"), (z3.Optimize.maximize, "highest")):
-    o = z3.Optimize()
-    o.add(hyp, gain > 0)
-    sense(o, gp)
-    if o.check() == z3.sat:
-        print(f"         the {word} gas price with a gain: {o.model().eval(gp).as_long() / GWEI:.3f} gwei")
+susds = next((f for f in FLOWS if f.row == "susds" and f.variant == "susdsDepositResweep"), None)
+if susds is None:
+    report("susds-resweep-no-farming", "MISSING ", "no mainnet sUSDS resweep flow to check", False)
+else:
+    gp = z3.Int("gasPriceWei")
+    token_per_eth = flows.token_per_eth(ETH_USD_REFERENCE)
+    v, r, o, _ = dq.model(
+        {
+            "fee": z3.IntVal(susds.fee), "reimbursableGas": z3.IntVal(susds.priced), "tokenPerEth": token_per_eth,
+            "targetRelayerProfit": z3.IntVal(susds.profit), "maxSubsidyPerOperation": z3.IntVal(susds.cap),
+            "pot": z3.IntVal(susds.cap), "txGasPrice": gp, "baseFee": gp,
+        }
+    )
+    gain = v * SHARE_USD / WAD - susds.cover * gp * token_per_eth / WAD
+    hyp = z3.And(gp >= 1, gp <= 1000 * GWEI, z3.Not(r), z3.Not(o))
+    check(
+        "susds-resweep-no-farming",
+        "sUSDS resweep at ETH = $2,324.26: the subsidy is worth at most the gas the resweep uses",
+        hyp,
+        gain <= 0,
+        expect_proved=False,
+        show=(gp,),
+    )
+    for sense, word in ((z3.Optimize.minimize, "lowest"), (z3.Optimize.maximize, "highest")):
+        opt = z3.Optimize()
+        opt.add(hyp, gain > 0)
+        sense(opt, gp)
+        if opt.check() == z3.sat:
+            print(f"          the {word} gas price with a gain: {opt.model().eval(gp).as_long() / GWEI:.3f} gwei")
 
 if "--results" in sys.argv[1:]:
     pathlib.Path(sys.argv[sys.argv.index("--results") + 1]).write_text(json.dumps(RESULTS, indent=2) + "\n")

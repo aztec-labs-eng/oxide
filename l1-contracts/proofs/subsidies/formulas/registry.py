@@ -32,6 +32,7 @@ from dataclasses import dataclass
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 
+from flows import GAP_FLOWS  # noqa: E402
 from subsidies import FORMULAS  # noqa: E402
 
 SRC = pathlib.Path(__file__).resolve().parents[3] / "src"
@@ -82,12 +83,13 @@ SUBSIDIES = {
             "deposit-no-farming",
             "deposit-liveness",
             "priced-gas-at-most-gas-used",
-            "dai-first-sweep-live-at-the-target",
-            "dai-resweep-live-at-the-target",
+            "liveness-dominates-lower-prices",
+            "mainnet-flows-live-at-their-targets",
         ),
         gaps=(
             Gap("OX-2234", "check_gap_depositPricesEveryTokenAtOneDollar"),
             Gap("OX-2234", "susds-resweep-no-farming"),
+            *(Gap(issue, f"flow {flow}") for flow, issue in GAP_FLOWS.items()),
         ),
     ),
     "PlainWithdrawalSubsidy": Proved(
