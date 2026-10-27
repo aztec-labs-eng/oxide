@@ -22,7 +22,7 @@ For each spec, solift:
 3. checks the emitted Solidity against the model's SMT terms on sampled vectors, at the comparison boundaries and at random;
 4. proves the theorems of the spec on the model's SMT terms with z3, then yices and cvc5. A theorem expected to prove needs a witness that its hypotheses hold. A known gap is an expected counterexample with its Linear issue.
 
-Gas is not proved. The gas bounds come from forge measurements, which forge tests pin (below).
+Gas is not proved. The gas bounds come from forge measurements, which forge tests pin, and e2e checks them on chain (below).
 
 The run fails when a result is not the expected one, and writes a record of every result (`results.json`), which the registry reads.
 
@@ -63,6 +63,8 @@ To add a subsidy, or to change how one prices or pays:
 
 ## Liveness of each mainnet flow
 
+![Each mainnet flow is live up to its target: solift proves one flow theorem per flow at its target corner, from forge-pinned gas bounds, and the domination theorem extends it to every lower price](docs/flow-liveness.png)
+
 The `deposit-quote` spec proves this theorem, `liveness-dominates-lower-prices`, for every config:
 
 > If a flow is live with a 1 token-wei margin at priced gas `coverGas - unpricedGas`, cover gas `coverGas`, a transaction gas price and an ETH price, then it is live for every transaction with cover gas at most `coverGas` and cover gas less priced gas at most `unpricedGas`, at every lower transaction gas price and ETH price, with any pot that holds the cap.
@@ -85,6 +87,8 @@ A USDC or USDT SIPA can hold DAI when its sweep runs: anyone can send DAI to it,
 - The fork transaction becomes the chain transaction by a calibrated offset (`forkToChainRelay`). The meter sees all of that difference, so the chain prices it, up to the subsidy's gas ceiling. Where the ceiling clips, the unpriced bound counts the clipped gas. Where the EIP-3529 refund cap can bind, it adds a fifth of the offset.
 - The EIP-7623 calldata floor does not bind. The pin tests check this.
 - An sUSDS share is worth at least $1. The subsidy values a share at $1 (a known gap), and the relayer at the share price, so a flow that is live at $1 a share is live at any share price.
+
+The e2e corner rungs (`e2e_deposit_subsidy/sweeps`) check the chain-checked deposit rows against real receipts on the e2e chain: the `gasToCover` that the relayer submits is within `coverGas`, and the gas that the subsidy does not price is within `unpricedGas`. The chain-checked registration row has no corner rung yet: its flow is not live at its target (OX-2320). The other rows are calibrated: their fork measurement and the premises are the evidence.
 
 `subsidy_specs/limits.py` is a tool for config decisions. For each flow, it prints the highest gas price at which the flow is live, and the smallest `maxSubsidyPerOperation` and `targetRelayerProfit` that meet its target, on the same model.
 
