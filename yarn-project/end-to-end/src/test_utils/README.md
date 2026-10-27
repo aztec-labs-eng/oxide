@@ -53,7 +53,7 @@ In `e2e_relayer_floor`, each row sets a base fee and an ETH/USD price with the k
 The gas ladder (`gas_ladder.ts`) states the rule for users: with a sufficient subsidy (a funded pot whose cap does not bind), a profitable relayer executes the user's operation under every rung's L1 condition. The ladders run every kind of operation that a subsidy pays for:
 
 - `e2e_withdrawal_subsidy`: withdrawals, paid by the withdrawal subsidy.
-- `e2e_deposit_subsidy`: a plain deposit's first sweep and its resweep, a registration, and a passkey addition, all paid by the deposit subsidy.
+- `e2e_deposit_subsidy`: a plain deposit's first sweep and its resweep, a registration, and a passkey addition, all paid by the deposit subsidy, with the production fees of the DAI forwarding table row. `registration` and `add_passkey` run every rung. `sweeps` runs each deposit sweep at the target corner of the subsidy proof check, and the first sweep also at the quiet rung and at the rungs that move the base fee.
 
 Each kind of operation is a `LadderFlow`: how to prepare one operation, the user's share of the payout, and the bound of its subsidy. `executeAtRung` runs one operation at one rung. Every relayer transaction shows the rule's two sides:
 
@@ -65,15 +65,17 @@ Each ladder also has two cases at one condition:
 - **The subsidy case:** the user's tip or fee is below the relayer's floor, and the subsidy lifts the payout over it. The case asserts that the user's share is below the `minPayout` the relayer sent, so the relayer executed the operation only because the payout it quoted counted the subsidy.
 - **The funding recovery case** (`executeAfterRefill`): with an empty pot the relayer defers the operation, spends no attempt and sends no transaction. Once the pot is funded again, the relayer executes the operation. The base fee and the price stay the same throughout.
 
+The deposit corner rung (`CORNER_RUNG` in `e2e_deposit_subsidy/suite.ts`) is the target corner of the subsidy proof check (`l1-contracts/proofs/subsidies/`): a 5 gwei base fee and ETH at $5,000. At this rung, each sweep also checks its gas row in `gas.json` against its receipt: the `gasToCover` that the relayer sent is at most `coverGas`, the payout is at least what the executor requires plus 1 token-wei, and the gas that the subsidy did not price is at most `unpricedGas`.
+
 The deposit subsidy pays nothing for a credit below `minCreditedAmount`. A binding cap pays the cap, and a short pot pays its balance. Its forge tests pin these limits.
 
-- The ETH/USD price is the gate between rungs. Only the relayer and the Oxide subsidies read the feed, so the sequencer and the prover see no change.
+- The ETH/USD price is the gate between rungs. Only the relayer and the Oxide subsidies read the feed, so the sequencer and the prover see no change. A rung runs at its own ETH/USD price, or at `LADDER_ETH_USD` when it sets none.
 - The base fee is chain-wide, as on mainnet. `holdL1BaseFee` pins it on each block while the sequencer and the prover keep sending.
 - Tips start quiet. The relayer bids anvil's `eth_maxPriorityFeePerGas`, which is the lowest tip paid in the latest block and 1 gwei when it pays none (`QUIET_PRIORITY_FEE_PER_GAS`), capped at `MAX_PRIORITY_FEE_WEI` (0.1 gwei, `RELAYER_QUIET_PRIORITY_FEE_PER_GAS`). The check of each relayer transaction asserts that the relayer bid the capped tip. The Aztec L1 deploy pays tips of about 50 gwei, so a ladder whose own deploys do not bring the tips down mines blocks with no tips first (`setNextL1BaseFee` with `mine`). Do this only in a suite that is not pipelined.
 - The rollup's L1 runs Prague, which has no P-256 precompile. So a passkey addition signs with the owner's bootstrap key, not with a passkey.
 - USDC and USDT deposits swap only on mainnet (chain id 1), so the ladders do not cover them.
 - Each withdrawal of the ladder has one shape, so its gas does not depend on the order of the rungs. The plain withdrawal executor takes a withdrawal fee, as in production. The relayer and the fee beneficiary already hold the token. The withdrawal is the only message that its Outbox epoch consumes, because a later message of an epoch writes a used word of the epoch's bitmap and costs about 17k gas less.
-- To add a rung, add it to `GAS_LADDER`. Every flow runs it. To add a kind of operation, add a `LadderFlow`.
+- To add a rung, add it to `GAS_LADDER`. Every flow that runs the whole ladder runs it. To add a kind of operation, add a `LadderFlow`.
 
 ## Rules
 

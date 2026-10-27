@@ -8,10 +8,8 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { StubPasskeySigner } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import {
-  ADD_PASSKEY_SWEEP_FEE,
-  DEPOSIT_SWEEP_FEE,
   DepositSubsidyAbi,
-  REGISTRATION_SWEEP_FEE,
+  type ForwardingTableIntentFees,
   SipaIntent,
   type UserRecordArg,
   buildSipaDeployAndSweepOperation,
@@ -23,17 +21,20 @@ import {
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { buildAddPasskeySipa, buildAddPasskeySweep } from '@oxide/oxide-client/add_passkey.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
+import { WEI_PER_ETH, gasCostInToken } from '@oxide/oxide-client/l1_operation_quote.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import {
   type BroadcastL1Operation,
   L1OperationCondition,
   computeL1OperationId,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { type Address, type Hex, type PublicClient, bytesToHex, createPublicClient, http } from 'viem';
+import { readFileSync } from 'node:fs';
+import { type Address, type Hex, type PublicClient, bytesToHex, createPublicClient, http, parseGwei } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
 import {
@@ -56,6 +57,7 @@ import {
 } from '../test_utils/deposit/identity_sweeps.js';
 import {
   GAS_LADDER,
+  type GasRung,
   type LadderFlow,
   type LadderRelayer,
   RUNG_SUBSIDY_BOUND,
@@ -63,28 +65,80 @@ import {
   executeAfterRefill,
   executeAtRung,
   expectExecutedOnTheSubsidy,
+  rungEthUsd,
 } from '../test_utils/gas_ladder.js';
 import { PINNED_BASE_FEE_TX_FEES } from '../test_utils/l1/gas.js';
 import { expectContractCode, getL1PrivateKey, getL1RpcUrl, waitForL1 } from '../test_utils/l1/l1.js';
-import { gasCostOf } from '../test_utils/l1/relayer_transaction.js';
+import { type RelayerTransaction, gasCostOf } from '../test_utils/l1/relayer_transaction.js';
 import { RelayerHarness, relayerDeploymentAt } from '../test_utils/relayer_harness.js';
 import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 import { privateR1KeyToPublicKey } from '../utils.js';
 
 const TIMEOUT = 600_000;
 const TOKEN = 10n ** 18n;
-/** What a plain deposit funds its SIPA with. What it credits after the 0.25 sweep fee must reach the subsidy's minimum. */
-const DEPOSIT_AMOUNT = 2n * TOKEN;
 /**
- * The deposit subsidy config of the ladder: a `targetRelayerProfit` of 0.1 token and a `maxSubsidyPerOperation` of 12
- * tokens. The pot is about 100 times what the whole ladder can draw, so it never binds.
+ * What a plain deposit funds its SIPA with. What it credits after the sweep tip and the beneficiary fee must reach the
+ * subsidy's minimum.
+ */
+const DEPOSIT_AMOUNT = 2n * TOKEN;
+
+/** Reads the JSON file at `path`, relative to the repository root. */
+function readRootJson(path: string) {
+  return JSON.parse(readFileSync(new URL(`../../../../${path}`, import.meta.url), 'utf8'));
+}
+
+/** The deposit policy of the v6-prod DAI bridge seed. */
+const PRODUCTION_POLICY: Record<'targetRelayerProfit' | 'maxSubsidyPerOperation' | 'minCreditedAmount', string> =
+  readRootJson('environments/deployments/seeds/v6-prod/bridges/brg-dai-v6.json').policies.deposits;
+/**
+ * The deposit subsidy config of v6-prod, read from its seed, so a rung shows whether production is live there. The pot
+ * is about 100 times what the whole ladder can draw, so it never binds.
  */
 const SUBSIDY = {
-  targetRelayerProfit: TOKEN / 10n,
-  maxSubsidyPerOperation: 12n * TOKEN,
-  minCreditedAmount: TOKEN,
+  targetRelayerProfit: BigInt(PRODUCTION_POLICY.targetRelayerProfit),
+  maxSubsidyPerOperation: BigInt(PRODUCTION_POLICY.maxSubsidyPerOperation),
+  minCreditedAmount: BigInt(PRODUCTION_POLICY.minCreditedAmount),
 };
 const SUBSIDY_POT = 10_000n * TOKEN;
+
+type SeedIntentFees = Record<'sweepTip' | 'beneficiaryFee', string>;
+/** The fees of the DAI row of the v6-prod forwarding table seed, for each intent that the row routes. */
+const PRODUCTION_DAI_ROW: Record<'deposit' | 'registration' | 'add_passkey', SeedIntentFees> = readRootJson(
+  'environments/deployments/seeds/v6-prod/forwarding-tables/ftb-v6.json',
+).rows.dai.intents;
+const productionFees = (intent: SipaIntent, fees: SeedIntentFees): ForwardingTableIntentFees => ({
+  intent,
+  sweepTip: BigInt(fees.sweepTip),
+  beneficiaryFee: BigInt(fees.beneficiaryFee),
+});
+/** The fees of the suite's forwarding table: those of the production DAI row. */
+const TABLE_INTENTS: ForwardingTableIntentFees[] = [
+  productionFees(SipaIntent.Deposit, PRODUCTION_DAI_ROW.deposit),
+  productionFees(SipaIntent.Registration, PRODUCTION_DAI_ROW.registration),
+  productionFees(SipaIntent.AddPasskey, PRODUCTION_DAI_ROW.add_passkey),
+];
+const sweepTipOf = (intent: SipaIntent): bigint => TABLE_INTENTS.find(fees => fees.intent === intent)!.sweepTip;
+
+/**
+ * The target corner of the subsidy proof check (`l1-contracts/proofs/subsidies/subsidy_specs/flows.py`): a 5 gwei
+ * base fee and ETH at $5,000. A flow that is live there with a 1 token-wei margin, at the gas bounds of its gas row, is
+ * live at every lower gas price and ETH price.
+ */
+export const CORNER_RUNG: GasRung = {
+  name: 'the target corner (5 gwei, ETH $5,000)',
+  baseFeeWei: parseGwei('5'),
+  step: 'hold',
+  ethUsd: 5_000n,
+};
+/** A gas row of the subsidy proof check (`l1-contracts/proofs/subsidies/gas.json`), for one execution variant. */
+interface GasRow {
+  tier: string;
+  /** An upper bound on the `gasToCover` that the relayer sends. */
+  coverGas: number;
+  /** An upper bound on `gasToCover` less the gas that the subsidy prices. */
+  unpricedGas: number;
+}
+const GAS_ROWS: Record<string, GasRow> = readRootJson('l1-contracts/proofs/subsidies/gas.json').rows;
 /** The subsidy case's condition. At 5 gwei the relayer's floor for a first sweep is about 5.5 to 7 tokens. */
 const SUBSIDY_CASE_RUNG = GAS_LADDER.find(({ name }) => name === '5 gwei')!;
 /**
@@ -102,6 +156,22 @@ const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
 
 /** The kinds of sweep that the deposit subsidy pays for. */
 export type SweepFlow = 'deposit, first sweep' | 'deposit, resweep' | 'registration' | 'add passkey';
+/** What the user pays the relayer in a sweep of each flow: the sweep tip of its intent. */
+const SHARES: Record<SweepFlow, bigint> = {
+  'deposit, first sweep': sweepTipOf(SipaIntent.Deposit),
+  'deposit, resweep': sweepTipOf(SipaIntent.Deposit),
+  registration: sweepTipOf(SipaIntent.Registration),
+  'add passkey': sweepTipOf(SipaIntent.AddPasskey),
+};
+/** The profit that the subsidy adds to the priced gas in a sweep of `flow`: its target profit, at most the fee. */
+function profitOf(flow: SweepFlow): bigint {
+  return SUBSIDY.targetRelayerProfit < SHARES[flow] ? SUBSIDY.targetRelayerProfit : SHARES[flow];
+}
+/** The gas row of each flow that {@link CORNER_RUNG} checks. */
+const CORNER_GAS_ROWS: Partial<Record<SweepFlow, string>> = {
+  'deposit, first sweep': 'daiDepositFirstSweep',
+  'deposit, resweep': 'daiDepositResweep',
+};
 /** What one rung of each flow funds its SIPAs with. A resweep funds its seed's first sweep too. */
 const FUNDING: Record<SweepFlow, bigint> = {
   'deposit, first sweep': DEPOSIT_AMOUNT,
@@ -111,10 +181,14 @@ const FUNDING: Record<SweepFlow, bigint> = {
 };
 
 /**
- * A deposit gas ladder: with the ladder's deposit subsidy config and a funded pot, a profitable relayer
- * executes each sweep of `flows` at every rung. The flows are the kinds of sweep that the subsidy pays for: a plain
- * deposit's first sweep and its resweep, a registration, and a passkey addition. The sweep pays its fixed fee, and the
- * subsidy tops the fee up to the gas it prices plus its margin. The relayer runs at the production floor.
+ * A deposit gas ladder: with the production deposit subsidy config and forwarding table fees, and a funded pot, a
+ * profitable relayer executes each sweep of `flows` at each of its rungs. The flows are the kinds of sweep that the
+ * subsidy pays for: a plain deposit's first sweep and its resweep, a registration, and a passkey addition. The sweep pays
+ * its fixed fee, and the subsidy tops the fee up to the gas it prices plus its margin. The relayer runs at the
+ * production floor.
+ *
+ * Each flow runs every rung of `GAS_LADDER`, or the rungs that `rungs` gives for it. At {@link CORNER_RUNG}, the sweep
+ * also checks its gas row (see `expectWithinGasRow`).
  *
  * With `withSubsidyCases`, the suite also runs the subsidy case before the rungs and the empty-pot case after them. Both
  * are a deposit's first sweep at the 5 gwei rung, whatever `flows` holds.
@@ -124,7 +198,10 @@ const FUNDING: Record<SweepFlow, bigint> = {
 export function describeDepositSubsidy(
   suiteName: string,
   flows: SweepFlow[],
-  { withSubsidyCases }: { withSubsidyCases: boolean },
+  {
+    withSubsidyCases,
+    rungs: rungsOf = {},
+  }: { withSubsidyCases: boolean; rungs?: Partial<Record<SweepFlow, GasRung[]>> },
 ): void {
   describe(suiteName, () => {
     const logger = getLogger();
@@ -155,11 +232,19 @@ export function describeDepositSubsidy(
     const addPasskeyOwners: Awaited<ReturnType<typeof deployNamedAccount>>[] = [];
     let registrations = 0;
 
-    const rungs = flows.flatMap(flow => GAS_LADDER.map(rung => ({ flow, rung })));
-    /** What every rung of each flow, the subsidy case and the empty-pot case fund their SIPAs with. */
+    const rungs = flows.flatMap(flow =>
+      (rungsOf[flow] ?? GAS_LADDER).map(rung => ({
+        flow,
+        rung,
+        expectation:
+          rung === CORNER_RUNG
+            ? 'a profitable relayer executes the sweep within its gas row'
+            : 'a profitable relayer executes the sweep',
+      })),
+    );
+    /** What every rung, the subsidy case and the empty-pot case fund their SIPAs with. */
     const mintAmount =
-      BigInt(GAS_LADDER.length) * flows.reduce((sum, flow) => sum + FUNDING[flow], 0n) +
-      (withSubsidyCases ? 2n * DEPOSIT_AMOUNT : 0n);
+      rungs.reduce((sum, { flow }) => sum + FUNDING[flow], 0n) + (withSubsidyCases ? 2n * DEPOSIT_AMOUNT : 0n);
 
     jest.setTimeout(TIMEOUT);
 
@@ -300,14 +385,6 @@ export function describeDepositSubsidy(
       }
     };
 
-    /** What the user pays the relayer in a sweep of `flow`: its SIPA's sweep fee. */
-    const SHARES: Record<SweepFlow, bigint> = {
-      'deposit, first sweep': DEPOSIT_SWEEP_FEE,
-      'deposit, resweep': DEPOSIT_SWEEP_FEE,
-      registration: REGISTRATION_SWEEP_FEE,
-      'add passkey': ADD_PASSKEY_SWEEP_FEE,
-    };
-
     /**
      * A sweep of `flow`, broadcast on L2 and stored by the relayer. Its relayer transaction is the relayer's sweep of
      * its SIPA.
@@ -340,11 +417,61 @@ export function describeDepositSubsidy(
       // the gas price it paid, so the bound holds against the receipt's cost.
       expectSubsidyBound: (relayerTx, ethUsdAnswer) => {
         const share = SHARES[flow];
-        const profit = SUBSIDY.targetRelayerProfit < share ? SUBSIDY.targetRelayerProfit : share;
-        const cost = gasCostOf(relayerTx, ethUsdAnswer) + profit;
+        const cost = gasCostOf(relayerTx, ethUsdAnswer) + profitOf(flow);
         expect(relayerTx.subsidyPaid).toBeLessThanOrEqual(cost > share ? cost - share : 0n);
       },
+      // With a profit of at least the fee, the subsidy pays the priced gas, so it pays at every rung. With a smaller
+      // profit, the priced gas must cost more than the fee less the profit. The suite expects that at every rung but
+      // the quiet one.
+      subsidyPaysAt: rung => SUBSIDY.targetRelayerProfit >= SHARES[flow] || !rung.belowSubsidyRange,
     });
+
+    /**
+     * Expects `relayerTx`, a sweep of `flow` at {@link CORNER_RUNG}, to hold the premises of the subsidy proof check on
+     * this chain:
+     *
+     * - The transaction ran at the corner: the base fee of its block is 5 gwei, and it paid at most
+     *   `MAX_PRIORITY_FEE_WEI` on top. Each block's base fee is pinned once the block before it is mined, so the check
+     *   reads the receipt.
+     * - The `gasToCover` that the relayer sent is at most the `coverGas` of the flow's gas row.
+     * - The payout is at least what the executor requires plus 1 token-wei, the margin of the corner check.
+     * - The gas that the subsidy did not price is at most the `unpricedGas` of the gas row. At ETH $5,000 the subsidy's
+     *   gas cost is the priced gas times the gas price times 5,000, with no rounding, so the subsidy gives the priced
+     *   gas back exactly.
+     */
+    const expectWithinGasRow = (flow: SweepFlow, relayerTx: RelayerTransaction) => {
+      const rowName = CORNER_GAS_ROWS[flow];
+      if (!rowName) {
+        throw new Error(`${flow} has no gas row to check at the corner`);
+      }
+      const row = GAS_ROWS[rowName];
+      expect(row.tier).toBe('chain-checked');
+      const { baseFeePerGas, gasToCover, tokenWeiPerEth, payout, subsidyPaid } = relayerTx;
+      const txGasPrice = relayerTx.receipt.effectiveGasPrice;
+
+      expect(baseFeePerGas).toBe(CORNER_RUNG.baseFeeWei);
+      expect(txGasPrice).toBeGreaterThanOrEqual(baseFeePerGas);
+      expect(txGasPrice).toBeLessThanOrEqual(baseFeePerGas + MAX_PRIORITY_FEE_WEI);
+      expect(tokenWeiPerEth).toBe(rungEthUsd(CORNER_RUNG) * WEI_PER_ETH);
+
+      expect(gasToCover).toBeLessThanOrEqual(BigInt(row.coverGas));
+      expect(payout).toBeGreaterThanOrEqual(gasCostInToken(gasToCover, txGasPrice, tokenWeiPerEth) + 1n);
+
+      // The cap and the pot do not bind, so the subsidy is the gas cost plus the profit, less the fee.
+      expect(subsidyPaid).toBeGreaterThan(0n);
+      expect(subsidyPaid).toBeLessThan(SUBSIDY.maxSubsidyPerOperation);
+      const subsidyGasPrice =
+        txGasPrice < baseFeePerGas + MAX_PRIORITY_FEE_WEI ? txGasPrice : baseFeePerGas + MAX_PRIORITY_FEE_WEI;
+      const gasCost = subsidyPaid + SHARES[flow] - profitOf(flow);
+      const tokenWeiPerGas = subsidyGasPrice * tokenWeiPerEth;
+      expect((gasCost * WEI_PER_ETH) % tokenWeiPerGas).toBe(0n);
+      const pricedGas = (gasCost * WEI_PER_ETH) / tokenWeiPerGas;
+      logger.info(
+        `${flow} at the corner: gasToCover ${gasToCover} (coverGas ${row.coverGas}), priced gas ${pricedGas}, ` +
+          `unpriced gas ${gasToCover - pricedGas} (unpricedGas ${row.unpricedGas})`,
+      );
+      expect(gasToCover - pricedGas).toBeLessThanOrEqual(BigInt(row.unpricedGas));
+    };
 
     beforeAll(async () => {
       rollupSetup = await RollupSetup.create({ mode: 'pipelined' });
@@ -372,6 +499,7 @@ export function describeDepositSubsidy(
         mintAmount,
         subsidy: SUBSIDY,
         subsidyBudget: SUBSIDY_POT,
+        forwardingTableIntents: TABLE_INTENTS,
       });
       token = depositToken(l1Client, l1.token);
       // A live portal holds other users' funds, so a sweep does not write a new portal balance. The sweep gas ceilings
@@ -396,18 +524,19 @@ export function describeDepositSubsidy(
 
       // Before the relayer starts and the gate closes: a resweep needs a SIPA that a first sweep settled, and a passkey
       // addition needs an owner with a name and a record. These owners have no auth key, so they sign with their
-      // bootstrap key. The rollup's L1 runs Prague, which has no P-256 precompile, so a passkey would verify in
-      // Solidity and overstate a mainnet passkey addition's gas.
-      for (let i = 0; i < GAS_LADDER.length; i++) {
-        if (flows.includes('deposit, resweep')) {
+      // bootstrap key.
+      // The rollup's L1 runs Prague, which has no P-256 precompile, so a passkey would verify in Solidity and overstate a
+      // mainnet passkey addition's gas.
+      for (const { flow } of rungs) {
+        if (flow === 'deposit, resweep') {
           sweptSipas.push(await seedSweptSipa());
         }
-        if (flows.includes('add passkey')) {
+        if (flow === 'add passkey') {
           const named = await deployNamedAccount(l1Client, l1PublicClient, {
             contracts: identityContracts,
             domainOwner,
             nonce: domainNonces.take(),
-            name: `ladder-add-passkey-${i}.oxide.eth`,
+            name: `ladder-add-passkey-${addPasskeyOwners.length}.oxide.eth`,
           });
           // The domain owner is the registration controller, so it can write the record.
           await setUserRecord(l1Client, l1PublicClient, l1.accountMetadataRegistry, named.owner, addPasskeyRecord);
@@ -473,16 +602,19 @@ export function describeDepositSubsidy(
         async () => {
           const flow = sweepFlow('deposit, first sweep');
           const relayerTx = await executeAtRung(rollupSetup, ladderRelayer, flow, SUBSIDY_CASE_RUNG);
-          expectExecutedOnTheSubsidy(relayerTx, DEPOSIT_SWEEP_FEE);
+          expectExecutedOnTheSubsidy(relayerTx, SHARES['deposit, first sweep']);
         },
         TIMEOUT,
       );
     }
 
     it.each(rungs)(
-      '$flow at $rung.name: a profitable relayer executes the sweep',
+      '$flow at $rung.name: $expectation',
       async ({ flow, rung }) => {
-        await executeAtRung(rollupSetup, ladderRelayer, sweepFlow(flow), rung);
+        const relayerTx = await executeAtRung(rollupSetup, ladderRelayer, sweepFlow(flow), rung);
+        if (rung === CORNER_RUNG) {
+          expectWithinGasRow(flow, relayerTx);
+        }
       },
       TIMEOUT,
     );
@@ -518,7 +650,7 @@ export function describeDepositSubsidy(
               },
             },
           );
-          expectExecutedOnTheSubsidy(relayerTx, DEPOSIT_SWEEP_FEE);
+          expectExecutedOnTheSubsidy(relayerTx, SHARES['deposit, first sweep']);
         },
         TIMEOUT,
       );
