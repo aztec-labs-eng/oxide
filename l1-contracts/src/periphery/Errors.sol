@@ -29,6 +29,7 @@ library Errors {
 
   error CoreAdapter__ZeroRecipient();
   error MakerPsmAdapter__InsufficientOutput(uint256 amountOut, uint256 minOut);
+  error ERC4626Adapter__InsufficientOutput(uint256 amountOut, uint256 minOut);
 
   error OxideAccount__InvalidR1Key();
   error OxideAccount__AuthKeyIndexOutOfBounds();

@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {Ownable} from "@oz/access/Ownable.sol";
-import {IDaiUsds} from "@periphery/experiments/sky/interfaces/IDaiUsds.sol";
+import {IDaiUsds} from "@periphery/interfaces/IDaiUsds.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
 contract MockDaiUsds is IDaiUsds, Ownable {
@@ -20,6 +20,14 @@ contract MockDaiUsds is IDaiUsds, Ownable {
 
   function setBroken(bool _broken) external onlyOwner {
     broken = _broken;
+  }
+
+  function dai() external view override(IDaiUsds) returns (address) {
+    return address(DAI);
+  }
+
+  function usds() external view override(IDaiUsds) returns (address) {
+    return address(USDS);
   }
 
   function daiToUsds(address _usr, uint256 _wad) external override(IDaiUsds) {
