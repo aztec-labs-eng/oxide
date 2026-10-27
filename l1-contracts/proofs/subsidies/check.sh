@@ -61,6 +61,8 @@ stage "z3: each formula has no farming, and the liveness limits of the v6-prod c
   "$PYTHON" -I "$HERE/formulas/prove.py" --results "$RESULTS"
 stage "The generated Solidity gives the z3 model's result on every vector" vectors_stage
 stage "Halmos: each contract is its formula, the reads, the known gaps, and the operator facts they rest on" halmos_stage
+stage "The registry finds every shape of subsidy and refuses missing evidence" \
+  "$PYTHON" -I "$HERE/formulas/test_registry.py"
 stage "Every subsidy contract is proved or exempt, with the evidence the registry needs" \
   "$PYTHON" -I "$HERE/formulas/registry.py" "$RESULTS" "$LOG"
 

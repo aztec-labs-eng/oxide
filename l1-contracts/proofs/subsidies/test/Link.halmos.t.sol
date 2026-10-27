@@ -118,7 +118,7 @@ contract DepositSubsidyLinkHalmosTest is DepositSubsidySetup {
   }
 }
 
-contract WithdrawalSubsidyLinkHalmosTest is PlainWithdrawalSubsidySetup {
+contract PlainWithdrawalSubsidyLinkHalmosTest is PlainWithdrawalSubsidySetup {
   SubsidyFormulasHost internal formulas;
 
   function setUp() public override {
