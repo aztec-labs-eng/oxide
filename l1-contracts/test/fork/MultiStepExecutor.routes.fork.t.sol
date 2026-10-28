@@ -17,6 +17,8 @@ import {IDaiUsds} from "@periphery/interfaces/IDaiUsds.sol";
 import {ILifiInputSettlerEscrow, StandardOrder} from "@periphery/interfaces/ILifiInputSettlerEscrow.sol";
 import {IMakerPsm} from "@periphery/interfaces/IMakerPsm.sol";
 import {MultiStepExecutor} from "@periphery/MultiStepExecutor.sol";
+import {WithdrawalPortalTable} from "@periphery/WithdrawalPortalTable.sol";
+import {IWithdrawalPortalTable} from "@periphery/interfaces/IWithdrawalPortalTable.sol";
 import {AcrossAdapter} from "@periphery/adapters/AcrossAdapter.sol";
 import {CctpAdapter} from "@periphery/adapters/CctpAdapter.sol";
 import {CurveAdapter} from "@periphery/adapters/CurveAdapter.sol";
@@ -107,8 +109,8 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
   OxidePortal internal daiPortal;
   OxidePortal internal wethPortal;
   OxidePortal internal sUsdsPortal;
+  WithdrawalPortalTable internal table;
   MultiStepExecutor internal executor;
-  MultiStepExecutor internal sUsdsExecutor;
   AcrossAdapter internal acrossAdapter;
   CctpAdapter internal cctpAdapter;
   CurveAdapter internal curveAdapter;
@@ -134,8 +136,11 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
     daiPortal = _buildPortal(address(DAI));
     wethPortal = _buildPortal(WETH);
     sUsdsPortal = _buildPortal(SUSDS);
-    executor = new MultiStepExecutor(address(daiPortal), 0, address(0));
-    sUsdsExecutor = new MultiStepExecutor(address(sUsdsPortal), 0, address(0));
+    IWithdrawalPortalTable.InitialRow[] memory rows = new IWithdrawalPortalTable.InitialRow[](2);
+    rows[0] = IWithdrawalPortalTable.InitialRow({portal: daiPortal, fee: 0});
+    rows[1] = IWithdrawalPortalTable.InitialRow({portal: sUsdsPortal, fee: 0});
+    table = new WithdrawalPortalTable(address(this), makeAddr("feeBeneficiary"), rows);
+    executor = new MultiStepExecutor(table);
     acrossAdapter = new AcrossAdapter(ACROSS_SPOKE_POOL);
     cctpAdapter = new CctpAdapter(CCTP_TOKEN_MESSENGER, USDC);
     curveAdapter = new CurveAdapter();
@@ -675,9 +680,8 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
     assertEq(USDC.balanceOf(UNIVERSAL_ROUTER), 0);
     assertEq(IERC20(WETH).balanceOf(UNIVERSAL_ROUTER), 0);
     assertEq(UNIVERSAL_ROUTER.balance, 0);
-    address[12] memory holders = [
+    address[11] memory holders = [
       address(executor),
-      address(sUsdsExecutor),
       address(acrossAdapter),
       address(cctpAdapter),
       address(curveAdapter),
@@ -707,12 +711,11 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
 
   function _relayArgs(
     OxidePortal _portal,
-    address _executor,
     address _token,
     uint256 _amount,
     MultiStepExecutor.UserPayload memory _userPayload
   ) internal returns (IOxidePortal.WithdrawArgs memory args) {
-    args = _withdrawArgsFor(_portal, _executor, _amount, 0, abi.encode(_userPayload), abi.encodePacked(relayer));
+    args = _withdrawArgsFor(_portal, address(executor), _amount, 0, abi.encode(_userPayload), abi.encodePacked(relayer));
     deal(_token, address(_portal), _amount);
   }
 
@@ -727,21 +730,20 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
   }
 
   function _relay(MultiStepExecutor.UserPayload memory _userPayload) internal returns (uint256 gasUsed) {
-    gasUsed = _relayOn(daiPortal, address(executor), address(DAI), AMOUNT, _userPayload);
+    gasUsed = _relayOn(daiPortal, address(DAI), AMOUNT, _userPayload);
   }
 
   function _relaySUsds(MultiStepExecutor.UserPayload memory _userPayload) internal returns (uint256 gasUsed) {
-    gasUsed = _relayOn(sUsdsPortal, address(sUsdsExecutor), SUSDS, SUSDS_AMOUNT, _userPayload);
+    gasUsed = _relayOn(sUsdsPortal, SUSDS, SUSDS_AMOUNT, _userPayload);
   }
 
   function _relayOn(
     OxidePortal _portal,
-    address _executor,
     address _token,
     uint256 _amount,
     MultiStepExecutor.UserPayload memory _userPayload
   ) internal returns (uint256 gasUsed) {
-    IOxidePortal.WithdrawArgs memory args = _relayArgs(_portal, _executor, _token, _amount, _userPayload);
+    IOxidePortal.WithdrawArgs memory args = _relayArgs(_portal, _token, _amount, _userPayload);
     vm.prank(relayer);
     uint256 before = gasleft();
     _portal.withdraw(args);
@@ -750,7 +752,7 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
   }
 
   function _assertRelayReverts(MultiStepExecutor.UserPayload memory _userPayload, bytes memory _revertData) internal {
-    IOxidePortal.WithdrawArgs memory args = _relayArgs(daiPortal, address(executor), address(DAI), AMOUNT, _userPayload);
+    IOxidePortal.WithdrawArgs memory args = _relayArgs(daiPortal, address(DAI), AMOUNT, _userPayload);
 
     vm.prank(relayer);
     vm.expectRevert(_revertData);
