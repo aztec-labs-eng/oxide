@@ -46,6 +46,7 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
     address input;
     address sipa;
     bool deployed;
+    bool idleDai;
     bytes outer;
   }
 
@@ -55,6 +56,7 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
     SIPABase.Intent intent;
     address input;
     bool deployed;
+    bool idleDai;
     uint256 txGas;
     uint256 priced;
     bytes outer;
@@ -65,6 +67,7 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
   IOxidePortal internal susdsPortal;
   address internal payer;
   address internal gasRelayer;
+  address internal holderRelayer;
   address internal usdcImplementation;
   address internal susdsImplementation;
   address internal accountImplementation;
@@ -99,6 +102,7 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
 
     payer = makeAddr("payer");
     gasRelayer = makeAddr("gasRowsRelayer");
+    holderRelayer = makeAddr("gasRowsHolderRelayer");
     usdcImplementation = address(uint160(uint256(vm.load(address(USDC), USDC_IMPLEMENTATION_SLOT))));
     susdsImplementation = address(uint160(uint256(vm.load(address(SUSDS), ERC1967_IMPLEMENTATION_SLOT))));
     accountImplementation = OxideAccountFactory(address(accountFactory)).implementation();
@@ -106,24 +110,38 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
     _warmInbox(8);
     _warmRegistration();
 
-    _stageDeposit("daiDepositFirstSweep", "dai.first", daiSubsidy, DAI, DEPOSIT, false);
-    _stageDeposit("daiDepositResweep", "dai.resweep", daiSubsidy, DAI, DEPOSIT, true);
-    _stageDeposit("daiDepositFirstSweepUsdc", "usdc.first", daiSubsidy, USDC, STABLE_DEPOSIT, false);
-    _stageDeposit("daiDepositResweepUsdc", "usdc.resweep", daiSubsidy, USDC, STABLE_DEPOSIT, true);
-    _stageDeposit("daiDepositFirstSweepUsdt", "usdt.first", daiSubsidy, USDT, STABLE_DEPOSIT, false);
-    _stageDeposit("daiDepositResweepUsdt", "usdt.resweep", daiSubsidy, USDT, STABLE_DEPOSIT, true);
-    _stageDeposit("susdsDepositFirstSweep", "susds.first", susdsSubsidy, SUSDS, DEPOSIT, false);
-    _stageDeposit("susdsDepositResweep", "susds.resweep", susdsSubsidy, SUSDS, DEPOSIT, true);
+    _stageDeposit("daiDepositFirstSweep", "dai.first", daiSubsidy, DAI, DEPOSIT, false, false);
+    _stageDeposit("daiDepositResweep", "dai.resweep", daiSubsidy, DAI, DEPOSIT, true, false);
+    _stageDeposit("daiDepositFirstSweepUsdc", "usdc.first", daiSubsidy, USDC, STABLE_DEPOSIT, false, false);
+    _stageDeposit("daiDepositResweepUsdc", "usdc.resweep", daiSubsidy, USDC, STABLE_DEPOSIT, true, false);
+    _stageDeposit("daiDepositFirstSweepUsdt", "usdt.first", daiSubsidy, USDT, STABLE_DEPOSIT, false, false);
+    _stageDeposit("daiDepositResweepUsdt", "usdt.resweep", daiSubsidy, USDT, STABLE_DEPOSIT, true, false);
+    _stageDeposit("daiDepositFirstSweepUsdcIdleDai", "usdc.first.idle", daiSubsidy, USDC, STABLE_DEPOSIT, false, true);
+    _stageDeposit("daiDepositResweepUsdcIdleDai", "usdc.resweep.idle", daiSubsidy, USDC, STABLE_DEPOSIT, true, true);
+    _stageDeposit("daiDepositFirstSweepUsdtIdleDai", "usdt.first.idle", daiSubsidy, USDT, STABLE_DEPOSIT, false, true);
+    _stageDeposit("daiDepositResweepUsdtIdleDai", "usdt.resweep.idle", daiSubsidy, USDT, STABLE_DEPOSIT, true, true);
+    _stageDeposit("susdsDepositFirstSweep", "susds.first", susdsSubsidy, SUSDS, DEPOSIT, false, false);
+    _stageDeposit("susdsDepositResweep", "susds.resweep", susdsSubsidy, SUSDS, DEPOSIT, true, false);
 
-    _stageRegistration("daiRegistrationFirstSweep", "gasRows.reg.dai.first", DAI, DEPOSIT, false);
-    _stageRegistration("daiRegistrationSweep", "gasRows.reg.dai", DAI, DEPOSIT, true);
-    _stageRegistration("daiRegistrationFirstSweepUsdc", "gasRows.reg.usdc.first", USDC, STABLE_DEPOSIT, false);
-    _stageRegistration("daiRegistrationSweepUsdc", "gasRows.reg.usdc", USDC, STABLE_DEPOSIT, true);
-    _stageRegistration("daiRegistrationFirstSweepUsdt", "gasRows.reg.usdt.first", USDT, STABLE_DEPOSIT, false);
-    _stageRegistration("daiRegistrationSweepUsdt", "gasRows.reg.usdt", USDT, STABLE_DEPOSIT, true);
+    _stageRegistration("daiRegistrationFirstSweep", "gasRows.reg.dai.first", DAI, DEPOSIT, false, false);
+    _stageRegistration("daiRegistrationSweep", "gasRows.reg.dai", DAI, DEPOSIT, true, false);
+    _stageRegistration("daiRegistrationFirstSweepUsdc", "gasRows.reg.usdc.first", USDC, STABLE_DEPOSIT, false, false);
+    _stageRegistration("daiRegistrationSweepUsdc", "gasRows.reg.usdc", USDC, STABLE_DEPOSIT, true, false);
+    _stageRegistration("daiRegistrationFirstSweepUsdt", "gasRows.reg.usdt.first", USDT, STABLE_DEPOSIT, false, false);
+    _stageRegistration("daiRegistrationSweepUsdt", "gasRows.reg.usdt", USDT, STABLE_DEPOSIT, true, false);
+    _stageRegistration(
+      "daiRegistrationFirstSweepUsdcIdleDai", "gasRows.reg.usdc.first.idle", USDC, STABLE_DEPOSIT, false, true
+    );
+    _stageRegistration("daiRegistrationSweepUsdcIdleDai", "gasRows.reg.usdc.idle", USDC, STABLE_DEPOSIT, true, true);
+    _stageRegistration(
+      "daiRegistrationFirstSweepUsdtIdleDai", "gasRows.reg.usdt.first.idle", USDT, STABLE_DEPOSIT, false, true
+    );
+    _stageRegistration("daiRegistrationSweepUsdtIdleDai", "gasRows.reg.usdt.idle", USDT, STABLE_DEPOSIT, true, true);
 
     assertEq(DAI.balanceOf(gasRelayer), 0, "the relayer must hold no DAI");
     assertEq(SUSDS.balanceOf(gasRelayer), 0, "the relayer must hold no sUSDS");
+    deal(address(DAI), holderRelayer, 1);
+    deal(address(SUSDS), holderRelayer, 1);
   }
 
   function test_GivenADaiDepositFirstSweep_ThenItsGasRowBoundsTheRelay() external {
@@ -150,6 +168,22 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
     _checkRow("daiDepositResweepUsdt");
   }
 
+  function test_GivenAUsdcDepositFirstSweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay() external {
+    _checkRow("daiDepositFirstSweepUsdcIdleDai");
+  }
+
+  function test_GivenAUsdcDepositResweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay() external {
+    _checkRow("daiDepositResweepUsdcIdleDai");
+  }
+
+  function test_GivenAUsdtDepositFirstSweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay() external {
+    _checkRow("daiDepositFirstSweepUsdtIdleDai");
+  }
+
+  function test_GivenAUsdtDepositResweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay() external {
+    _checkRow("daiDepositResweepUsdtIdleDai");
+  }
+
   function test_GivenADaiRegistrationFirstSweep_ThenItsGasRowBoundsTheRelay() external {
     _checkRow("daiRegistrationFirstSweep");
   }
@@ -174,6 +208,22 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
     _checkRow("daiRegistrationSweepUsdt");
   }
 
+  function test_GivenAUsdcRegistrationFirstSweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay() external {
+    _checkRow("daiRegistrationFirstSweepUsdcIdleDai");
+  }
+
+  function test_GivenAUsdcRegistrationSweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay() external {
+    _checkRow("daiRegistrationSweepUsdcIdleDai");
+  }
+
+  function test_GivenAUsdtRegistrationFirstSweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay() external {
+    _checkRow("daiRegistrationFirstSweepUsdtIdleDai");
+  }
+
+  function test_GivenAUsdtRegistrationSweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay() external {
+    _checkRow("daiRegistrationSweepUsdtIdleDai");
+  }
+
   function test_GivenASusdsDepositFirstSweep_ThenItsGasRowBoundsTheRelay() external {
     _checkRow("susdsDepositFirstSweep");
   }
@@ -185,6 +235,10 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
   function _checkRow(string memory _row) internal {
     Relay memory relay = relays[_row];
     _openNextInboxBucket();
+    uint256 snapshot = vm.snapshotState();
+    _assertHolderPricedAtMostTheTransactionGas(_row, relay);
+    vm.revertToState(snapshot);
+
     _coolAll(relay.sipa);
     vm.prank(gasRelayer, gasRelayer);
     (bool ok, bytes memory ret) = address(operationExecutor).call(relay.outer);
@@ -196,10 +250,25 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
     m.subsidy = relay.subsidy;
     m.input = relay.input;
     m.deployed = relay.deployed;
+    m.idleDai = relay.idleDai;
     m.outer = relay.outer;
     m.intent = sipaFactory.sipaIntentOf(relay.sipa);
     m.priced = _recoverPricedGas(relay.subsidy, m.intent, abi.decode(ret, (uint256)));
     _assertGasRow(m);
+  }
+
+  function _assertHolderPricedAtMostTheTransactionGas(string memory _row, Relay memory _relay) internal {
+    _coolAll(_relay.sipa);
+    vm.prank(holderRelayer, holderRelayer);
+    (bool ok, bytes memory ret) = address(operationExecutor).call(_relay.outer);
+    require(ok, "relay reverted");
+    uint256 txGas = RelayerTransaction.lastTxGas(_relay.outer);
+    uint256 priced =
+      _recoverPricedGas(_relay.subsidy, sipaFactory.sipaIntentOf(_relay.sipa), abi.decode(ret, (uint256)));
+    console2.log("  holder: tx gas", txGas, "priced", priced);
+    assertLe(
+      priced, txGas, string.concat(_row, ": the subsidy priced more gas than a relayer that holds the token used")
+    );
   }
 
   function _recoverPricedGas(DepositSubsidy _subsidy, SIPABase.Intent _intent, uint256 _payout)
@@ -257,6 +326,11 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
       vm.parseJsonBool(json, string.concat(row, ".deployed")),
       m.deployed,
       string.concat(m.row, ": the gas row says the opposite about the SIPA deployment")
+    );
+    assertEq(
+      vm.parseJsonBool(json, string.concat(row, ".idleDai")),
+      m.idleDai,
+      string.concat(m.row, ": the gas row says the opposite about DAI in the SIPA")
     );
 
     assertLe(chainCover, coverGas, string.concat(m.row, ": coverGas sits under the relay on chain"));
@@ -383,7 +457,8 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
     DepositSubsidy _subsidy,
     IERC20 _input,
     uint256 _amount,
-    bool _swept
+    bool _swept,
+    bool _idleDai
   ) internal {
     bytes memory intentData = _depositIntent(_salt);
     address sipa = _predictDepositSIPA(intentData);
@@ -393,11 +468,13 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
       DepositSIPA(sipa).sweep(address(_subsidy.TOKEN()), payer, intentData, "");
     }
     deal(address(_input), sipa, _amount);
+    _stageIdleDai(sipa, _idleDai);
     _stageRelay(
       _row,
       _subsidy,
       _input,
       sipa,
+      _idleDai,
       _subsidyCd(sipa, SIPABase.Intent.Deposit, _recoveryCommitment("recovery"), _input, intentData, "")
     );
   }
@@ -407,12 +484,20 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
     string memory _salt,
     IERC20 _input,
     uint256 _amount,
-    bool _predeployed
+    bool _predeployed,
+    bool _idleDai
   ) internal {
     (,, bytes memory rd) = _registration(_salt);
     address sipa = _predeployed ? address(_deployRegistrationSIPA(rd)) : _predictRegistrationSIPA(rd);
     deal(address(_input), sipa, _amount);
-    _stageRelay(_row, daiSubsidy, _input, sipa, _registrationCd(sipa, _input, _salt));
+    _stageIdleDai(sipa, _idleDai);
+    _stageRelay(_row, daiSubsidy, _input, sipa, _idleDai, _registrationCd(sipa, _input, _salt));
+  }
+
+  function _stageIdleDai(address _sipa, bool _idleDai) internal {
+    if (_idleDai) {
+      deal(address(DAI), _sipa, 1);
+    }
   }
 
   function _registrationCd(address _sipa, IERC20 _input, string memory _salt) internal returns (bytes memory) {
@@ -420,15 +505,21 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
     return _subsidyCd(_sipa, SIPABase.Intent.Registration, regRecovery, _input, rd, _proofsFor(key, rd, nameHash));
   }
 
-  function _stageRelay(string memory _row, DepositSubsidy _subsidy, IERC20 _input, address _sipa, bytes memory _inner)
-    internal
-  {
+  function _stageRelay(
+    string memory _row,
+    DepositSubsidy _subsidy,
+    IERC20 _input,
+    address _sipa,
+    bool _idleDai,
+    bytes memory _inner
+  ) internal {
     IERC20OZ payoutToken = IERC20OZ(address(_subsidy.TOKEN()));
     relays[_row] = Relay({
       subsidy: _subsidy,
       input: address(_input),
       sipa: _sipa,
       deployed: _sipa.code.length == 0,
+      idleDai: _idleDai,
       outer: abi.encodeCall(OperationExecutor.execute, (address(_subsidy), _inner, payoutToken, 0, 0, 0))
     });
   }
@@ -484,7 +575,7 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
   }
 
   function _coolAll(address _sipa) internal {
-    address[32] memory a = [
+    address[33] memory a = [
       _sipa,
       address(sipaFactory),
       address(depositSIPAImplementation),
@@ -516,7 +607,8 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
       address(entryPoint),
       TABLE_BENEFICIARY,
       FEE_BENEFICIARY,
-      gasRelayer
+      gasRelayer,
+      holderRelayer
     ];
     for (uint256 i = 0; i < a.length; i++) {
       VmCooling(address(vm)).cool(a[i]);

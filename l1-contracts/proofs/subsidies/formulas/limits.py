@@ -52,12 +52,12 @@ def main() -> None:
     found, problems, notes = flows.flows()
     for line in notes + problems:
         print(line)
-    print(f"{'flow':58s} {'target':>7s} {'<= $5,000':>10s} {'$2,324':>8s} {'min cap':>8s} {'min profit':>10s}")
+    print(f"{'flow':66s} {'target':>7s} {'<= $5,000':>10s} {'$2,324':>8s} {'min cap':>8s} {'min profit':>10s}")
     for f in found:
         cap = smallest(f, "cap", 1000 * WAD)
         profit = smallest(f, "profit", f.fee)
         print(
-            f"{f.id:58s} {f.target / GWEI:7.1f} {gas_limit(f, flows.ETH_USD_MAX) / GWEI:10.3f} "
+            f"{f.id:66s} {f.target / GWEI:7.1f} {gas_limit(f, flows.ETH_USD_MAX) / GWEI:10.3f} "
             f"{gas_limit(f, ETH_USD_REFERENCE) / GWEI:8.3f} "
             f"{'-' if cap is None else f'{cap / WAD:.2f}':>8s} {'-' if profit is None else f'{profit / WAD:.2f}':>10s}"
         )

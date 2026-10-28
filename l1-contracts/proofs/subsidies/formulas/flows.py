@@ -35,6 +35,15 @@ GAP_FLOWS: dict[str, str] = {
     # The registration gas ceiling clips a DAI-input registration by more gas than the 0.5 DAI fee covers.
     "v6-prod/dai/registration/daiRegistrationFirstSweep": "OX-2320",
     "v6-prod/dai/registration/daiRegistrationSweep": "OX-2320",
+    # DAI already in a USDC or USDT SIPA makes the refund estimate too large, so the subsidy prices too little gas.
+    "v6-prod/dai/deposit/daiDepositFirstSweepUsdcIdleDai": "OX-2327",
+    "v6-prod/dai/deposit/daiDepositResweepUsdcIdleDai": "OX-2327",
+    "v6-prod/dai/deposit/daiDepositFirstSweepUsdtIdleDai": "OX-2327",
+    "v6-prod/dai/deposit/daiDepositResweepUsdtIdleDai": "OX-2327",
+    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdcIdleDai": "OX-2327",
+    "v6-prod/dai/registration/daiRegistrationSweepUsdcIdleDai": "OX-2327",
+    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdtIdleDai": "OX-2327",
+    "v6-prod/dai/registration/daiRegistrationSweepUsdtIdleDai": "OX-2327",
 }
 
 
