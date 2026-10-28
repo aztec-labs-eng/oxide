@@ -369,6 +369,52 @@ describe('parseManifest', () => {
     );
   });
 
+  it('gives each bridge the bridge escrow factories of the cctp and across features that bind it', () => {
+    const deployment = deploymentOf(entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B }));
+    const [bridgeA, bridgeB] = deployment.bridges as Record<string, unknown>[];
+    const value = releasesDocument([
+      {
+        ...deployment,
+        bridges: [
+          { ...bridgeA, bridgeId: 'brg-a' },
+          { ...bridgeB, bridgeId: 'brg-b' },
+        ],
+        features: {
+          'fea-cctp': { project: 'cctp', bridges: { dai: 'brg-a' }, contracts: { cctpBridgeEscrowFactory: OTHER } },
+          'fea-across': {
+            project: 'across',
+            bridges: { dai: 'brg-a' },
+            contracts: { acrossBridgeEscrowFactory: EXECUTOR },
+          },
+        },
+      },
+    ]);
+
+    const [a, b] = parseManifest(MANIFEST_URL, value).deployments;
+
+    expect(a.cctpBridgeEscrowFactory).toBe(OTHER);
+    expect(a.acrossBridgeEscrowFactory).toBe(EXECUTOR);
+    expect(b.cctpBridgeEscrowFactory).toBeUndefined();
+    expect(b.acrossBridgeEscrowFactory).toBeUndefined();
+  });
+
+  it('rejects two cctp features for one bridge', () => {
+    const cctp = (factory: Address) => ({
+      project: 'cctp',
+      bridges: { dai: 'brg-a' },
+      contracts: { cctpBridgeEscrowFactory: factory },
+    });
+    const value = manifestDocument([
+      entry({
+        portal: PORTAL_A,
+        bridgeId: 'brg-a',
+        features: { 'fea-cctp-1': cctp(OTHER), 'fea-cctp-2': cctp(EXECUTOR) },
+      }),
+    ]);
+
+    expect(() => parseManifest(MANIFEST_URL, value)).toThrow('has more than one cctp feature');
+  });
+
   it('takes the label of a bridge from its deployment', () => {
     const deployment = deploymentOf(entry({ portal: PORTAL_A }));
     const value = releasesDocument([{ ...deployment, bridges: [{ ...entry({ portal: PORTAL_A }), label: 'v9' }] }]);
