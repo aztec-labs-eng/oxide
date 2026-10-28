@@ -127,6 +127,8 @@ label, and in the environment `releases.json` under its deployment ID.
 An app published before any relayer serves its Portal carries the warning
 `funded-deposit-smoke-skipped` in its catalog record. Steps 5 and 6 clear it.
 
+For `v5-dev` rehearsals only, the **Compose deployment entry** workflow accepts `skip_smoke=true` for an `oxide-app` entry. Use the existing unit receipt references, run `mode=plan`, inspect the entry, then run `mode=publish` with the same references, `skip_smoke=true` and the plan digest. Then run **Publish deployment manifest** for that entry. This skips registration, name resolution and the funded deposit smoke. Other composition checks still run. The catalog entry carries `app-smoke-skipped`; it contains no new successful smoke evidence. The public manifest keeps the full app fields but omits catalog warnings. This option does not change resolver behavior. A later publication without the option still requires valid smoke evidence.
+
 ## 5. Deploy a relayer
 
 Skip this when a relayer already serves the deployment's L2. Relayers re-read

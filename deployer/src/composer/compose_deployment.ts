@@ -66,6 +66,7 @@ const zeroAddress = `0x${'0'.repeat(40)}`;
 const debugPcr0Hash = '0xc980e59163ce244bb4bb6211f48c7b46f88a4f40943e84eb99bdc41e129bd293';
 // The warning an app entry carries while its funded-deposit smoke step has not run, because no relayer served it.
 export const skippedDepositWarning = 'funded-deposit-smoke-skipped';
+export const skippedAppSmokeWarning = 'app-smoke-skipped';
 
 export type BridgeEntry = {
   deploymentId: string;
@@ -622,6 +623,24 @@ export function smokeRequired(store: Store, records: Records, serving: ServingRe
   });
 }
 
+export function requireSmokeEvidence(options: {
+  mode: string;
+  environment: string;
+  deploymentType: DeploymentType;
+  needsSmoke: boolean;
+  smoke?: Json;
+  skipSmoke: boolean;
+}): void {
+  const { mode, environment, deploymentType, needsSmoke, smoke, skipSmoke } = options;
+  requireValue(!skipSmoke || environment === 'v5-dev', '--skip-smoke is only available for v5-dev rehearsals');
+  requireValue(!skipSmoke || deploymentType === 'oxide-app', '--skip-smoke requires an oxide-app entry');
+  requireValue(!skipSmoke || !smoke, '--skip-smoke cannot be combined with smoke evidence');
+  requireValue(
+    mode === 'plan' || !needsSmoke || smoke || skipSmoke,
+    'the entry needs fresh smoke evidence; run names_smoke and pass its evidence with --smoke',
+  );
+}
+
 const metadataAbi = parseAbi([
   'struct K1Point { uint256 x; uint256 y; }',
   'struct ResolverOperator { K1Point publicKey; bytes32 l2Address; string url; address oxidePortal; }',
@@ -764,7 +783,13 @@ async function liveFull(records: Records, rpc: string, smoke: Json | undefined, 
 }
 
 // The gateway check replays the newest smoke's CCIP request; before a required smoke runs there is none to replay.
-export async function liveChecks(records: Records, store: Store, smoke?: Json, needsSmoke = false): Promise<LiveState> {
+export async function liveChecks(
+  records: Records,
+  store: Store,
+  smoke?: Json,
+  needsSmoke = false,
+  skipSmoke = false,
+): Promise<LiveState> {
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const node = deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL'));
   const warnings: string[] = [];
@@ -772,9 +797,10 @@ export async function liveChecks(records: Records, store: Store, smoke?: Json, n
   if (records.channel) await liveChannel(records, rpc, node);
   if (records.nameCore) {
     const stored = readCurrent(store, entryUnit, records.request.deploymentId)?.record.smoke as Json | undefined;
-    const evidence = smoke ?? (needsSmoke ? undefined : stored);
+    const evidence = skipSmoke ? undefined : smoke ?? (needsSmoke ? undefined : stored);
     if (smoke) await verifySmokeEvidence(records, smoke, rpc);
     await liveFull(records, rpc, evidence, warnings);
+    if (skipSmoke) warnings.push(skippedAppSmokeWarning);
   }
   return { portalOwner, warnings };
 }
@@ -789,6 +815,8 @@ export function entryPlanSha256(entry: Entry): string {
 }
 
 export async function composeDeployment(args: string[]): Promise<void> {
+  const skipSmoke = args.includes('--skip-smoke');
+  args = args.filter(arg => arg !== '--skip-smoke');
   const smokeAt = args.indexOf('--smoke');
   const smokeFile = smokeAt === -1 ? undefined : args[smokeAt + 1];
   const rest = smokeAt === -1 ? args : [...args.slice(0, smokeAt), ...args.slice(smokeAt + 2)];
@@ -797,7 +825,7 @@ export async function composeDeployment(args: string[]): Promise<void> {
     (mode === 'plan' || mode === 'publish') && deploymentId && type && directory && bucket &&
       (smokeAt === -1 || smokeFile),
     'usage: compose_deployment plan|publish DEPLOYMENT_ID TYPE OUT_DIR BUCKET BRIDGE_REF FLEET_REF ' +
-      '[CHANNEL_REF [ACCOUNTS_REF NAME_CORE_REF OPERATOR_REF]] [--smoke SMOKE_EVIDENCE_JSON]',
+      '[CHANNEL_REF [ACCOUNTS_REF NAME_CORE_REF OPERATOR_REF]] [--smoke SMOKE_EVIDENCE_JSON | --skip-smoke]',
   );
   const environment = deployEnvironment().name;
   const request = parseRequest(
@@ -817,17 +845,14 @@ export async function composeDeployment(args: string[]): Promise<void> {
   });
   const needsSmoke = smokeRequired(store, records, serving);
   const smoke = smokeFile ? record(parseJson(readFileSync(smokeFile), smokeFile), 'smoke evidence') : undefined;
-  requireValue(
-    mode === 'plan' || !needsSmoke || smoke,
-    'the entry needs fresh smoke evidence; run names_smoke and pass its evidence with --smoke',
-  );
-  const live = await liveChecks(records, store, smoke, needsSmoke);
+  requireSmokeEvidence({ mode, environment, deploymentType: request.deploymentType, needsSmoke, smoke, skipSmoke });
+  const live = await liveChecks(records, store, smoke, needsSmoke, skipSmoke);
   const now = new Date().toISOString();
   const entry = buildEntry(records, live, { gitSha, deployedAt: now, updatedAt: now });
   const plan = planEntry(store, records, entry, smoke);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   writeJson(path.join(directory, 'serving-relayer.json'), serving);
-  writeFileSync(path.join(directory, 'smoke-required'), `${needsSmoke && !smoke}\n`, { mode: 0o600 });
+  writeFileSync(path.join(directory, 'smoke-required'), `${needsSmoke && !smoke && !skipSmoke}\n`, { mode: 0o600 });
   writeJson(path.join(directory, 'request.json'), request);
   const planSha256 = entryPlanSha256(entry);
   writeFileSync(path.join(directory, 'entry-plan.sha256'), `${planSha256}\n`, { mode: 0o600 });

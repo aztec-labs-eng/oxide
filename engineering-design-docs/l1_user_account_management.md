@@ -63,6 +63,8 @@ The resolver doesn't hold state: it holds the `NameRegistry` address as an immut
 
 The gateway refuses a name when the operator entry's portal is frozen, its rollup is not canonical, or its rollup version differs from the user record. An account that did not migrate to the new rollup does not resolve.
 
+For `v5-dev` rehearsals, entry composition can explicitly skip the app smoke test and publish the full app configuration with an `app-smoke-skipped` catalog warning. This exception changes publication checks only. It does not change the gateway refusal or count as successful smoke evidence.
+
 ## RegistrationController
 
 The registration controller is where all the registration policy lives, and it's the contract we expect to change most often. Today it does the registration SIPA dance, but in the future we might have different requirements for registration.

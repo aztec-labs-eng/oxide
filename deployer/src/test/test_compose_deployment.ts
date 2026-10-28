@@ -10,7 +10,9 @@ import {
   parseRequest,
   planEntry,
   publishEntry,
+  requireSmokeEvidence,
   resolveRecords,
+  skippedAppSmokeWarning,
   skippedDepositWarning,
   smokeRequired,
   smokeWarnings,
@@ -446,6 +448,44 @@ test('an app entry needs a fresh smoke when a deposit-path unit moves', () => {
     { previous: f.operatorRef },
   );
   assert.equal(smokeRequired(f.store, resolveRecords({ ...f.request, fleet, operator }, f.store)), true);
+});
+
+test('only v5-dev app rehearsals can explicitly publish without smoke evidence', () => {
+  const options = {
+    mode: 'publish', environment: 'v5-dev', deploymentType: 'oxide-app' as const,
+    needsSmoke: true, skipSmoke: false,
+  };
+  assert.throws(() => requireSmokeEvidence(options), /fresh smoke evidence/);
+  requireSmokeEvidence({ ...options, mode: 'plan' });
+  requireSmokeEvidence({ ...options, smoke: smokeEvidence(fixture(), 'passed') });
+  requireSmokeEvidence({ ...options, skipSmoke: true });
+  for (const environment of ['dev', 'prod', 'v6-dev']) {
+    assert.throws(() => requireSmokeEvidence({ ...options, environment, skipSmoke: true }), /only available for v5-dev/);
+  }
+  assert.throws(
+    () => requireSmokeEvidence({ ...options, deploymentType: 'oxide-bridge', skipSmoke: true }),
+    /requires an oxide-app/,
+  );
+  assert.throws(
+    () => requireSmokeEvidence({ ...options, skipSmoke: true, smoke: smokeEvidence(fixture(), 'passed') }),
+    /cannot be combined/,
+  );
+});
+
+test('an explicit smoke skip preserves app fields and does not count as successful smoke', () => {
+  const f = fixture();
+  const records = resolveRecords(f.request, f.store);
+  const entry = buildEntry(records, { ...live, warnings: [skippedAppSmokeWarning] }, meta);
+  const first = publishEntry(f.store, planEntry(f.store, records, entry));
+  assert.equal(first.record.entry.deploymentType, 'oxide-app');
+  assert.equal((first.record.entry as Json).accountFactory, hex('0', 39) + '8');
+  assert.equal((first.record.entry as Json).nameRegistry, hex('D', 40));
+  assert.deepEqual(first.record.entry.warnings, [skippedAppSmokeWarning]);
+  assert.equal(first.record.smoke, undefined);
+  assert.equal(smokeRequired(f.store, records), true);
+  const second = publishEntry(f.store, planEntry(f.store, records, buildEntry(records, live, later), smokeEvidence(f, 'passed')));
+  assert.deepEqual(second.record.entry.warnings, []);
+  assert.equal(smokeRequired(f.store, records), false);
 });
 
 test('a skipped deposit is reused until a relayer serves it, then a pass publishes a revision', () => {
