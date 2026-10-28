@@ -12,7 +12,7 @@ Forge gives no transaction receipt. Thus [RelayerTransaction.sol](../../test/per
 
 Forge can make the storage of an account cold again, but not the account. Thus each check sends its transaction before any other step of the test touches the accounts of that transaction.
 
-The unit tests read a mock price feed, which uses less gas than the Chainlink feed. [DepositSubsidy.gasRows.fork.t.sol](../../test/fork/DepositSubsidy.gasRows.fork.t.sol) relays each mainnet deposit flow with the mainnet tokens and the Chainlink ETH/USD feed, and pins its gas row in the [subsidy proof check](../../proofs/subsidies/README.md#liveness-of-each-mainnet-flow). It also checks that `subsidyGas` is at most `gasUsed`. The USDC and USDT sweeps swap to DAI through the Curve 3pool. [DepositSubsidy.executorPath.fork.t.sol](../../test/fork/DepositSubsidy.executorPath.fork.t.sol) relays USDC and USDT sweeps of a SIPA that also holds DAI.
+The unit tests read a mock price feed, which uses less gas than the Chainlink feed. [DepositSubsidy.gasRows.fork.t.sol](../../test/fork/DepositSubsidy.gasRows.fork.t.sol) relays each mainnet deposit flow with the mainnet tokens and the Chainlink ETH/USD feed, and pins its gas row in the [subsidy proof check](../../proofs/subsidies/README.md#liveness-of-each-mainnet-flow). It also checks that `subsidyGas` is at most `gasUsed`, for a relayer that holds the payout token and for one that does not. The USDC and USDT sweeps swap to DAI through the Curve 3pool, also from a SIPA that already holds DAI.
 
 The `e2e_deposit_subsidy` ladder checks each payment against the gas in the receipt of its relayer transaction.
 
@@ -26,7 +26,7 @@ The subsidy does not subtract the refund of 4,800 gas of the payment that emptie
 
 Each intent has a ceiling in [DepositSubsidy.sol](./DepositSubsidy.sol) that limits `subsidyGas`. Below its ceiling, the meter prices an operation. Above it, the relayer pays for the gas that the ceiling clips. An intent without a ceiling gets no subsidy. The constructor takes the starting ceilings, and the owner can change them with `setSweepGasCeiling`.
 
-For each mainnet deposit flow, [DepositSubsidy.gasRows.fork.t.sol](../../test/fork/DepositSubsidy.gasRows.fork.t.sol) measures the gas that the subsidy does not price, with the gas that a ceiling clips, and pins it in the flow's gas row. The [subsidy proof check](../../proofs/subsidies/README.md#liveness-of-each-mainnet-flow) then makes sure that the fee and the profit pay for that gas at the flow's target gas price. When you change a deposit or registration ceiling, the deploy allowance or a swap hop, update the gas rows and run the proof check.
+For each mainnet deposit flow, [DepositSubsidy.gasRows.fork.t.sol](../../test/fork/DepositSubsidy.gasRows.fork.t.sol) measures the gas that the subsidy does not price, with the gas that a ceiling clips, and pins it in the flow's gas row. The [subsidy proof check](../../proofs/subsidies/README.md#liveness-of-each-mainnet-flow) then makes sure that the relayer's margin, the smaller of `targetRelayerProfit` and the sweep tip, pays for that gas at the flow's target gas price. The known gaps (`flows.GAP_FLOWS`, each with its Linear issue) are the flows where it does not. When you change a deposit or registration ceiling, the deploy allowance or a swap hop, update the gas rows and run the proof check.
 
 Other gas pins:
 - [DepositSubsidy.sweepGas.t.sol](../../test/periphery/DepositSubsidy.sweepGas.t.sol) checks that the meter, not the ceiling, prices a cheap relayer transaction.
