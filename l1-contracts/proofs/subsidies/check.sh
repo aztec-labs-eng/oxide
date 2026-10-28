@@ -22,14 +22,14 @@ stage() {
   "$@" || FAILED+=("$name")
 }
 
-vectors() {
+vectors_stage() {
   "$PYTHON" -I "$HERE/formulas/gen.py" --vectors && (cd "$L1" && aztec-forge test)
 }
 
 # Halmos calls `forge`, and needs build outputs with the AST: it skips, with only a warning, a contract whose cached
 # output has none. So it builds from an empty output directory. Halmos also reports a test that stops at the loop bound
 # as a pass with a warning. Each warning fails the check, and so does any check_ function without a PASS line.
-halmos() {
+halmos_stage() {
   local status=0
   ln -sf "$(command -v aztec-forge)" "$SHIM/forge"
   rm -rf "$HERE/out" "$HERE/cache"
@@ -58,8 +58,8 @@ halmos() {
 stage "The generated files match formulas/subsidies.py" "$PYTHON" -I "$HERE/formulas/gen.py" --check
 stage "z3: each formula has no farming, and the liveness limits of the v6-prod config" \
   "$PYTHON" -I "$HERE/formulas/prove.py"
-stage "The generated Solidity gives the z3 model's result on every vector" vectors
-stage "Halmos: each contract is its formula, the reads, the known gaps, and the operator facts they rest on" halmos
+stage "The generated Solidity gives the z3 model's result on every vector" vectors_stage
+stage "Halmos: each contract is its formula, the reads, the known gaps, and the operator facts they rest on" halmos_stage
 
 if [ ${#FAILED[@]} -gt 0 ]; then
   echo "check.sh: ${#FAILED[@]} stage(s) failed:" >&2
