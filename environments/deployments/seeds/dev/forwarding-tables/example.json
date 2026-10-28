@@ -1,5 +1,5 @@
 {
-  "beneficiary": "0x0000000000000000000000000000000000000001",
+  "beneficiaryRow": "dai",
   "rows": {
     "dai": {
       "intents": {

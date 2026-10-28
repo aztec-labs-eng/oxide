@@ -27,6 +27,7 @@ A bridge is one Portal for one token, so an app with several tokens has several 
 
 The table is append-only:
 - A revision can add a row, add an intent to a row, or change the beneficiary. The table and every deposit address stay the same.
+- The beneficiary is the FPC funder of the bridge of one row, the beneficiary row. Only that row can charge a beneficiary fee, because the FPC funder converts only its own token. When that bridge gets a new FPC funder, the table beneficiary follows it.
 - A listed row keeps its Portal and the fees of its listed intents. The deployer stops a run that would change them.
 - A new bridge for a listed token (for example after a new PCR0), a new fee for a listed intent, new table code, or a new L2 needs a new table. Users then get new deposit addresses. The old table stays approved, so its SIPAs still sweep to the old Portals.
 

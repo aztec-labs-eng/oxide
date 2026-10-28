@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import type { BridgeReceipt } from '../bridge/bridge_receipt.js';
 import { type Requires, publishRevision, requireAnchor } from '../lib/unit_record.js';
 import { type AccountsBody, accountsUnit } from '../names/accounts.js';
 import {
@@ -15,6 +16,7 @@ import {
 import { executorResource, nameCoreUnit, parseNameCoreSeedDocument, rowResources } from '../names/name_core.js';
 import {
   type ForwardingTableBody,
+  forwardingTableBeneficiary,
   forwardingTableUnit,
   parseForwardingTableSeedDocument,
 } from '../forwarding_table/forwarding_table.js';
@@ -195,12 +197,40 @@ test('name-core stays on its accounts and initial beneficiary, and follows its f
 
 test('a forwarding-table row cannot list the retired metadata update intent', () => {
   const fees = { sweepTip: '1', beneficiaryFee: '0' };
-  const seed = (intents: Json) => ({ beneficiary: hex('b', 40), rows: { susds: { intents } } });
+  const seed = (intents: Json) => ({ beneficiaryRow: 'susds', rows: { susds: { intents } } });
   assert.throws(
     () => parseForwardingTableSeedDocument(seed({ deposit: fees, updateMetadata: fees })),
     /unknown intent: updateMetadata/,
   );
   assert.deepEqual(parseForwardingTableSeedDocument(seed({ deposit: fees })).rows.susds, { intents: { deposit: fees } });
+});
+
+test("the forwarding-table beneficiary is the FPC funder of the beneficiary row's bridge", () => {
+  const free = { deposit: { sweepTip: '1', beneficiaryFee: '0' } };
+  const charged = { deposit: { sweepTip: '1', beneficiaryFee: '5' } };
+  const seed = parseForwardingTableSeedDocument({
+    beneficiaryRow: 'dai',
+    rows: { dai: { intents: charged }, susds: { intents: free } },
+  });
+  const funder = hex('f', 40);
+  assert.equal(
+    forwardingTableBeneficiary(seed, { dai: { bridge: { fpcFunder: funder } as BridgeReceipt } }),
+    funder.toLowerCase(),
+  );
+  // The FPC funder converts only its bridge's token, so another row cannot charge a beneficiary fee.
+  assert.throws(
+    () => parseForwardingTableSeedDocument({ beneficiaryRow: 'dai', rows: { dai: { intents: free }, susds: { intents: charged } } }),
+    /row susds charges a beneficiary fee, but only the beneficiary row dai can/,
+  );
+  assert.throws(
+    () => parseForwardingTableSeedDocument({ beneficiaryRow: 'usdc', rows: { dai: { intents: free } } }),
+    /beneficiaryRow usdc is not a row of the seed/,
+  );
+  // The seed names a row, not an address.
+  assert.throws(
+    () => parseForwardingTableSeedDocument({ beneficiary: hex('b', 40), rows: { dai: { intents: free } } }),
+    /must contain only beneficiaryRow and rows/,
+  );
 });
 
 test('a forwarding table keeps its address and gains rows as revisions', () => {
