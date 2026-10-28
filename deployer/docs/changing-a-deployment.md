@@ -182,7 +182,7 @@ unchanged build reuses its image, so only a real change rolls out.
 Add a row to the forwarding-table seed and a bridge seed for it. The new bridge uses the existing bridge factory, and the fleet of that factory serves it too.
 
 ```yaml
-new ID: [brg-usdc-zkmon]                 # new seed file; same "bridgeFactory": "bfc-v1"
+new ID: [brg-usdc-zkmon]                 # new seed file; the run gives it bfc-v1
 new record: [ftb-zkmon, nc-zkmon, rop-zkmon, dep-zkmon]   # the row joins the table; name-core adds its subsidy
 unchanged: [bfc-v1, flt-zkmon, chn-zkmon, acc-zkmon, the other bridges]
 ```
@@ -197,7 +197,7 @@ A bridge is one Portal from its bridge factory. A new value in a bridge seed's `
 
 ```yaml
 new ID:
-  brg-dai-zkmon: brg-dai-zkmon2        # new seed file; same "bridgeFactory": "bfc-v1"
+  brg-dai-zkmon: brg-dai-zkmon2        # new seed file; the run gives it bfc-v1
   ftb-zkmon: ftb-zkmon2                # a copy of the table seed; a listed row cannot move
   dep-zkmon: dep-zkmon2
 new record: [nc-zkmon, rop-zkmon]      # name-core approves the new table and deploys its new subsidy
@@ -228,7 +228,7 @@ A bridge factory's TeeRegistry accepts one PCR0 for its full life. Its PortalFac
 ```yaml
 new ID:
   bfc-v1: bfc-v2                       # new seed file; it takes the enclave build of its first run
-  brg-dai-v5: brg-dai-v6               # one new seed file for each row; "bridgeFactory": "bfc-v2"
+  brg-dai-v5: brg-dai-v6               # one new seed file for each row; the run gives it bfc-v2
   brg-susds-v5: brg-susds-v6
   flt-v5: flt-v6
   ftb-v5: ftb-v6                       # a copy of the table seed; a listed row cannot move
@@ -242,8 +242,8 @@ unchanged: [chn-v5, acc-v5, rly-dai]
 refused: moving flt-v5 or dep-v5 onto bfc-v2
 ```
 
-1. Write `environments/deployments/seeds/<environment>/bridge-factories/bfc-v2.json`, a bridge seed for each row with `"bridgeFactory": "bfc-v2"`, and the seed of the new forwarding table. Merge them to `main` with the new enclave code.
-2. For each old Portal, write a migration feature seed `environments/deployments/seeds/<environment>/features/fea-mig-<row>-<tag>.json` from `environments/deployments/seeds/dev/features/migration-example.json`. Bind the new bridge of the same token as `destination`, and set the old Portal, the payout token, the price feed, the subsidy config, and the code hash of the channel's executor (`operationExecutorCodeHash`). Get the hash from `executor.codeHash` in the channel record. If the channel does not exist yet, get it from the built `OperationExecutor`. The contract has no constructor and no immutables, so its code hash is the keccak256 of its built runtime code:
+1. Write `environments/deployments/seeds/<environment>/bridge-factories/bfc-v2.json`, a bridge seed for each row, and the seed of the new forwarding table. Merge them to `main` with the new enclave code.
+2. For each old Portal, write a migration feature seed `environments/deployments/seeds/<environment>/features/fea-mig-<row>-<tag>.json` from `environments/deployments/seeds/dev/features/migration-example.json`. Bind the row of the same token as `destination`, for example `"destination": "dai"`, and set the old Portal, the payout token, the price feed, the subsidy config, and the code hash of the channel's executor (`operationExecutorCodeHash`). Get the hash from `executor.codeHash` in the channel record. If the channel does not exist yet, get it from the built `OperationExecutor`. The contract has no constructor and no immutables, so its code hash is the keccak256 of its built runtime code:
 
    ```sh
    corepack yarn deploy build_l1_operation_executor_contract
@@ -346,10 +346,11 @@ The feature must bind only bridges of the deployment. Write the feature seed and
 
 This route deploys the feature and composes a new entry from the units that the deployment has now. It does not rebuild the enclave, the images or the bridges. Use it on a live deployment, for example when the enclave code on `main` changed after the deployment: a Deploy Oxide run then stops, because its enclave build has another PCR0 than the bridge factory.
 
-1. Run **Deploy feature contracts** (`feature-deploy.yml`) with `environment` and `feature_id`, for example `fea-mig-dai-v6`. Do this once for each feature. The run prints the feature reference in its summary.
+1. Run **Deploy feature contracts** (`feature-deploy.yml`) with `environment`, `feature_id`, for example `fea-mig-dai-v6`, and `bridges`, the bridge of each key that the seed binds. Do this once for each feature. The run prints the feature reference in its summary. A feature that has a revision keeps its bridges when `bridges` is empty.
 
    ```sh
-   gh workflow run feature-deploy.yml --ref main -f environment=<environment> -f feature_id=fea-mig-dai-v6
+   gh workflow run feature-deploy.yml --ref main -f environment=<environment> -f feature_id=fea-mig-dai-v6 \
+     -f bridges=dai=brg-dai-v6
    ```
 
 2. Run **Compose deployment entry** (`deployment-compose.yml`) with `mode=plan`, the same `environment`, `deployment_id` and `deployment_type`, and the references of the units that the current entry `requires`: `bridge_reference` or `bridge_references`, `fleet_reference`, `channel_reference`, and for an app `accounts_reference`, `name_core_reference`, `forwarding_table_reference` and `operator_reference`. Set `feature_references` to a JSON object of feature ID to feature reference. Include the features that the entry lists now, because a deployment cannot drop a feature.

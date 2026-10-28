@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Address, createPublicClient, http, parseAbi } from 'viem';
 
-import { type BridgeSeedDocument, deploymentSeedSha256, parseSeed, parseSeedDocument, seedFile } from '../bridge/parse_bridge_seed.js';
+import { type BridgeSeedDocument, deploymentSeedSha256, parseSeed, readSeedDocument } from '../bridge/parse_bridge_seed.js';
 import {
   type ForwardingTableReceipt,
   feeTokenRow,
@@ -269,7 +269,8 @@ export function resolveNameCore(
       `bridge ${bridge.id} is on another L1 chain than the accounts`,
     );
     requireSameL2(channel, bridge, 'channel is on another L2 than the forwarding table');
-    const document = parseSeedDocument(parseJson(readFileSync(seedFile(environment, bridge.id)), 'bridge seed'));
+    const factory = parseSeed(store.fetch(bridge.seed)).bridgeFactory;
+    const document = readSeedDocument(environment, bridge.id, factory);
     requireValue(
       deploymentSeedSha256(document) === bridge.seed.sha256,
       `checked-in seed of ${bridge.id} differs from its bridge receipt`,

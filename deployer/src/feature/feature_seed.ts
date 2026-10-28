@@ -2,19 +2,23 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
 import { seedsDirectory } from '../bridge/parse_bridge_seed.js';
-import { record, requireValue, root, stringField } from '../lib/commands.js';
+import { rowKeyPattern } from '../forwarding_table/forwarding_table.js';
+import { parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
 import { environmentName, rollupVersionPattern } from '../lib/environment.js';
 import { parseUnitId } from '../lib/unit_id.js';
 
 // A feature is a set of contracts that serve one or more bridges, such as a withdrawal executor or an escrow factory.
 // Its Etherplan project is etherplan/features/<project>. The seed names that project, the L2, the bridges the
-// contracts bind (by role), and the other variables of the project.
+// contracts bind (role -> bridge ID), and the other variables of the project.
 export type FeatureSeed = {
   project: string;
   rollupVersion: string;
   bridges: Record<string, string>;
   variables: Record<string, string | number | boolean>;
 };
+// The seed file of a feature. It binds each role to a bridge key of the deployment (role -> key), and the run gives
+// the bridge ID of each key.
+export type FeatureSeedFile = FeatureSeed;
 
 export const featureProjectPattern = /^[a-z][a-z0-9-]*$/;
 export const bridgeRolePattern = /^[a-z][a-zA-Z0-9]{0,31}$/;
@@ -104,8 +108,8 @@ export function parseFeatureSeed(value: unknown): FeatureSeed {
   };
 }
 
-// The checked-in seed of one feature in one environment.
-export function featureSeedFile(environment: unknown, featureId: unknown): string {
+// The path of the seed file of one feature in one environment.
+function featureSeedPath(environment: unknown, featureId: unknown): string {
   return path.join(
     seedsDirectory(),
     stringField(environment, 'environment', environmentName),
@@ -155,4 +159,41 @@ export function requireFeatureProject(seed: FeatureSeed): string {
     `feature project etherplan/features/${seed.project} is missing`,
   );
   return directory;
+}
+
+// The seed file of one feature. A role names a bridge key, such as a forwarding-table row, not a bridge ID.
+export function readFeatureSeedFile(environment: unknown, featureId: unknown): FeatureSeedFile {
+  const file = record(parseJson(readFileSync(featureSeedPath(environment, featureId)), 'feature seed'), 'feature seed');
+  const keys = record(file.bridges, 'feature bridges');
+  for (const [role, key] of Object.entries(keys)) {
+    requireValue(
+      typeof key === 'string' && rowKeyPattern.test(key),
+      `feature bridge ${role} must name a bridge key, not ${String(key)}`,
+    );
+  }
+  // Parse with a stand-in bridge ID for each key, so that the checks stay those of a published seed.
+  const stands = Object.fromEntries(Object.entries(keys).map(([role, key]) => [role, `brg-${key as string}`]));
+  const seed = parseFeatureSeed({ ...file, bridges: stands });
+  return { ...seed, bridges: Object.fromEntries(Object.keys(seed.bridges).map(role => [role, keys[role] as string])) };
+}
+
+// The bridge of each key, from `KEY=BRIDGE_ID` pairs separated by commas.
+export function parseBridgeKeys(value: string): Record<string, string> {
+  const bridges: Record<string, string> = {};
+  for (const pair of value.split(',').filter(Boolean)) {
+    const [key, id, ...rest] = pair.split('=');
+    requireValue(key && id && rest.length === 0 && rowKeyPattern.test(key), `invalid bridge key pair: ${pair}`);
+    requireValue(!(key in bridges), `bridge key ${key} is named twice`);
+    bridges[key] = parseUnitId('bridge', id, `bridge of key ${key}`);
+  }
+  return bridges;
+}
+
+// The seed that a feature deploys: its seed file with the bridge of each key.
+export function withFeatureBridges(file: FeatureSeedFile, bridges: Record<string, string>): FeatureSeed {
+  const ids = Object.entries(file.bridges).map(([role, key]) => {
+    requireValue(bridges[key], `feature binds bridge key ${key} as ${role}, and the run gives no bridge for it`);
+    return [role, bridges[key]!];
+  });
+  return parseFeatureSeed({ ...file, bridges: Object.fromEntries(ids) });
 }

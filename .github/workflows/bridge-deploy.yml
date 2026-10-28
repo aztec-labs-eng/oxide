@@ -12,6 +12,10 @@ on:
       bridge_id:
         required: true
         type: string
+      bridge_factory_id:
+        required: false
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       environment:
@@ -22,6 +26,11 @@ on:
         description: Bridge ID, for example brg-v8; its seed is environments/deployments/seeds/<environment>/bridges/<bridge_id>.json
         required: true
         type: string
+      bridge_factory_id:
+        description: Bridge factory ID; required for a new bridge. A bridge with a revision keeps its bridge factory.
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -75,9 +84,11 @@ jobs:
       - name: Build deployment tools
         run: corepack yarn deploy:build
 
-      # The seed's bridge factory must be published: the inputs read its record and ask its PortalFactory for the
-      # Portal address.
+      # The bridge factory must be published: the inputs read its record and ask its PortalFactory for the Portal
+      # address.
       - name: Prepare bridge inputs
+        env:
+          REQUESTED_BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id }}
         run: |
           source deployer/bash/shared/load_deploy_env.sh BRIDGE_RELEASE_BUCKET=RELEASE_BUCKET \
             PORTAL_OWNER L1_RPC_URL
@@ -108,7 +119,8 @@ jobs:
       - name: Publish immutable seed
         run: |
           source deployer/bash/shared/load_deploy_env.sh BRIDGE_RELEASE_BUCKET=RELEASE_BUCKET
-          corepack yarn deploy publish_seed "$BRIDGE_ID" "$BRIDGE_RELEASE_BUCKET" "$BRIDGE_SEED_SHA256" \
+          corepack yarn deploy publish_seed "$BRIDGE_ID" "$BRIDGE_FACTORY_ID" "$BRIDGE_RELEASE_BUCKET" \
+            "$BRIDGE_SEED_SHA256" \
             > "$BRIDGE_OUTPUT_DIR/seed-ref.json"
 
       - name: Publish token, deploy Portal and periphery

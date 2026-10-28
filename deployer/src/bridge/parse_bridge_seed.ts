@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { record, requireValue, root, stringField } from '../lib/commands.js';
+import { parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
 import { environmentName } from '../lib/environment.js';
 import { sha256 } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
@@ -12,7 +13,8 @@ const decimal = /^(0|[1-9][0-9]*)$/;
 export type BridgeSeed = {
   underlyingAddress: string;
   underlyingCodeHash: string;
-  // The bridge factory whose PortalFactory deploys this bridge's Portal, and whose TeeRegistry the token trusts.
+  // The bridge factory whose PortalFactory deploys this bridge's Portal, and whose TeeRegistry the token trusts. The
+  // checked-in seed does not name it: the run gives it, and the published seed contains it.
   bridgeFactory: string;
   // The L2 this bridge serves: a rollup version the environment's Aztec Registry knows. It must be the bridge
   // factory's rollup version.
@@ -56,6 +58,10 @@ export type BridgeSeedDocument = {
   policies: BridgePolicies;
   token: BridgeToken;
   claimFpc: BridgeClaimFpc;
+};
+// The seed file of a bridge: its seed document without the bridge factory.
+export type BridgeSeedFile = Omit<BridgeSeedDocument, 'deployment'> & {
+  deployment: Omit<BridgeSeed, 'bridgeFactory'>;
 };
 
 const seedFields: readonly string[] = [
@@ -206,12 +212,40 @@ export function seedsDirectory(): string {
   return process.env.OXIDE_SEEDS_DIR || path.join(root, 'environments/deployments/seeds');
 }
 
-// The checked-in seed of one bridge in one environment.
-export function seedFile(environment: unknown, bridgeId: unknown): string {
+// The path of the seed file of one bridge in one environment.
+function seedPath(environment: unknown, bridgeId: unknown): string {
   return path.join(
     seedsDirectory(),
     stringField(environment, 'environment', environmentName),
     'bridges',
     `${parseUnitId('bridge', bridgeId)}.json`,
   );
+}
+
+// The seed file of one bridge. It must not name a bridge factory: the run gives the factory.
+export function readSeedFile(environment: unknown, bridgeId: unknown): BridgeSeedFile {
+  const document = record(parseJson(readFileSync(seedPath(environment, bridgeId)), 'bridge seed'), 'bridge seed');
+  const deployment = record(document.deployment, 'bridge seed deployment');
+  requireValue(
+    !('bridgeFactory' in deployment),
+    'a bridge seed file must not name its bridge factory; the run gives it',
+  );
+  // Parse with a stand-in factory, so that the checks stay those of a published seed, then drop it.
+  const { deployment: parsed, ...rest } = parseSeedDocument({
+    ...document,
+    deployment: { ...deployment, bridgeFactory: 'bfc-stand-in' },
+  });
+  const { bridgeFactory: _factory, ...withoutFactory } = parsed;
+  return { ...rest, deployment: withoutFactory };
+}
+
+// The seed document of a bridge of `bridgeFactory`. Its deployment section, which the catalog publishes, has the same
+// fields in the same order as a seed that names its factory.
+export function withBridgeFactory(seed: BridgeSeedFile, bridgeFactory: string): BridgeSeedDocument {
+  return parseSeedDocument({ ...seed, deployment: { ...seed.deployment, bridgeFactory } });
+}
+
+// The seed document that a bridge of `bridgeFactory` deploys from its seed file.
+export function readSeedDocument(environment: unknown, bridgeId: unknown, bridgeFactory: string): BridgeSeedDocument {
+  return withBridgeFactory(readSeedFile(environment, bridgeId), bridgeFactory);
 }

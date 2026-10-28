@@ -35,7 +35,7 @@ import {
   s3Store,
 } from '../lib/unit_record.js';
 import { deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
-import { deploymentSeedBytes, parseSeed, parseSeedDocument, seedFile } from './parse_bridge_seed.js';
+import { deploymentSeedBytes, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
 import { type TokenImmutables, parseTokenImmutables } from './token_immutables.js';
 
 const address = /^0x[a-fA-F0-9]{40}$/;
@@ -414,12 +414,13 @@ export async function publishBridgeReceipt(args: string[]): Promise<void> {
   requireValue(facts.environment === environment, 'bridge receipt environment differs from TARGET_ENVIRONMENT');
   requireValue(facts.sourceCommit === sourceCommit, 'bridge receipt source commit differs from clean HEAD');
   const remoteSeed = fetchCatalogBytes(bucket, facts.seed);
-  const checkedIn = parseSeedDocument(parseJson(readFileSync(seedFile(environment, facts.bridgeId)), 'bridge seed'));
+  const seed = parseSeed(parseJson(remoteSeed, 'bridge seed'));
+  // The published seed names the bridge factory of the run; the checked-in seed gives everything else.
+  const checkedIn = readSeedDocument(environment, facts.bridgeId, seed.bridgeFactory);
   requireValue(
     remoteSeed.equals(deploymentSeedBytes(checkedIn)),
     'remote deployment seed differs from checked-in deployment',
   );
-  const seed = parseSeed(parseJson(remoteSeed, 'bridge seed'));
   requireL1Chain(env.chain, raw, 'bridge receipt chain differs from the environment chain');
   requireValue(raw.rollupVersion === seed.rollupVersion, 'bridge receipt rollup version differs from its seed');
   requireValue(facts.txAmountCap === seed.txAmountCap, 'bridge receipt transaction cap differs from its seed');

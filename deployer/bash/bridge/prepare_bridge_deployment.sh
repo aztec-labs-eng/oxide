@@ -14,13 +14,14 @@ cd "$(dirname "$0")/../../.."
 }
 
 # prepare_bridge_inputs checks the bridge ID, reads environments/deployments/seeds/<environment>/bridges/<bridge ID>.json
-# and the current revision of the seed's bridge factory, and asks its PortalFactory for the Portal address.
+# and the current revision of the bridge factory, and asks its PortalFactory for the Portal address. The bridge factory
+# is REQUESTED_BRIDGE_FACTORY_ID, or the bridge factory of the bridge's current revision when it is empty.
 output_dir="dist/bridge-deployment/$TARGET_ENVIRONMENT/$BRIDGE_ID"
 mkdir -p "$output_dir"
 
 node deployer/dist/cli.js prepare_bridge_inputs \
   "$BRIDGE_ID" "$TARGET_ENVIRONMENT" "$output_dir/main.ethpvars" "$BRIDGE_RELEASE_BUCKET" \
-  > "$output_dir/inputs.json"
+  ${REQUESTED_BRIDGE_FACTORY_ID:+"$REQUESTED_BRIDGE_FACTORY_ID"} > "$output_dir/inputs.json"
 
 if [[ -n ${GITHUB_ENV:-} ]]; then
   jq -er --arg output_dir "$output_dir" '

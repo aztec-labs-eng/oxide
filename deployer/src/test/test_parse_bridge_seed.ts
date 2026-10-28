@@ -3,12 +3,42 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { deploymentSeedSha256, parseSeedDocument } from '../bridge/parse_bridge_seed.js';
+import {
+  deploymentSeedBytes,
+  deploymentSeedSha256,
+  parseSeedDocument,
+  readSeedDocument,
+  readSeedFile,
+  withBridgeFactory,
+} from '../bridge/parse_bridge_seed.js';
+import { runBridgeFactory } from '../bridge/prepare_bridge_inputs.js';
 import { root } from '../lib/commands.js';
+import { addBridge, memoryStore } from './fixtures.js';
+
+// A seed document of the example seed file, with the bridge factory of a run.
+function exampleDocument(file: string) {
+  const source = JSON.parse(readFileSync(file, 'utf8'));
+  return { ...source, deployment: { ...source.deployment, bridgeFactory: 'bfc-v1' } };
+}
+
+test('a seed file does not name its bridge factory, and the published seed does', () => {
+  const file = path.join(root, 'environments/deployments/seeds/dev/bridges/example.json');
+  const seedFile = readSeedFile('dev', 'example');
+  assert.equal('bridgeFactory' in seedFile.deployment, false);
+  const document = withBridgeFactory(seedFile, 'bfc-v1');
+  assert.deepEqual(document, readSeedDocument('dev', 'example', 'bfc-v1'));
+  // The published seed has the fields and the field order of a seed document that names its factory.
+  assert.equal(
+    deploymentSeedBytes(document).toString(),
+    deploymentSeedBytes(parseSeedDocument(exampleDocument(file))).toString(),
+  );
+  assert.equal(Object.keys(document.deployment)[2], 'bridgeFactory');
+  assert.notEqual(deploymentSeedSha256(withBridgeFactory(seedFile, 'bfc-v2')), deploymentSeedSha256(document));
+});
 
 test('bridge deployment identity ignores policy revisions', () => {
   const file = path.join(root, 'environments/deployments/seeds/dev/bridges/example.json');
-  const source = JSON.parse(readFileSync(file, 'utf8'));
+  const source = exampleDocument(file);
   const original = parseSeedDocument(source);
   const repriced = parseSeedDocument({
     ...source,
@@ -51,7 +81,7 @@ test('bridge deployment identity ignores policy revisions', () => {
 
 test('every seed pins an ETH/USD feed, also when withdrawal subsidy is disabled', () => {
   const file = path.join(root, 'environments/deployments/seeds/dev/bridges/example.json');
-  const source = JSON.parse(readFileSync(file, 'utf8'));
+  const source = exampleDocument(file);
   const deployment = { ...source.deployment, withdrawalSubsidyEnabled: false };
   const document = parseSeedDocument({ ...source, deployment });
   assert.equal(document.deployment.withdrawalPriceFeedAddress, deployment.withdrawalPriceFeedAddress);
@@ -75,7 +105,7 @@ test('every seed pins an ETH/USD feed, also when withdrawal subsidy is disabled'
 
 test('a seed names its bridge factory and the Portal transaction cap', () => {
   const file = path.join(root, 'environments/deployments/seeds/dev/bridges/example.json');
-  const source = JSON.parse(readFileSync(file, 'utf8'));
+  const source = exampleDocument(file);
   const original = parseSeedDocument(source);
   assert.equal(original.deployment.bridgeFactory, 'bfc-v1');
   assert.equal(original.deployment.txAmountCap, '5166000000000000000000');
@@ -107,17 +137,13 @@ test('a seed names its bridge factory and the Portal transaction cap', () => {
 });
 
 test('a plain seed needs a withdrawal fee', () => {
-  const source = JSON.parse(
-    readFileSync(path.join(root, 'environments/deployments/seeds/dev/bridges/example.json'), 'utf8'),
-  );
+  const source = exampleDocument(path.join(root, 'environments/deployments/seeds/dev/bridges/example.json'));
   const { withdrawalFee: _fee, ...feeless } = source.deployment;
   assert.throws(() => parseSeedDocument({ ...source, deployment: feeless }), /withdrawalFee/);
 });
 
 test('a bridge seed carries no withdrawal executor of its own', () => {
-  const source = JSON.parse(
-    readFileSync(path.join(root, 'environments/deployments/seeds/dev/bridges/example.json'), 'utf8'),
-  );
+  const source = exampleDocument(path.join(root, 'environments/deployments/seeds/dev/bridges/example.json'));
   assert.throws(
     () => parseSeedDocument({ ...source, deployment: { ...source.deployment, withdrawalExecutor: { kind: 'sky' } } }),
     /bridge seed has fields it must not carry: withdrawalExecutor/,
@@ -125,9 +151,7 @@ test('a bridge seed carries no withdrawal executor of its own', () => {
 });
 
 test('a bridge seed names its ClaimFPC outside the deployment identity', () => {
-  const source = JSON.parse(
-    readFileSync(path.join(root, 'environments/deployments/seeds/dev/bridges/example.json'), 'utf8'),
-  );
+  const source = exampleDocument(path.join(root, 'environments/deployments/seeds/dev/bridges/example.json'));
   const original = parseSeedDocument(source);
   const salt = `0x${'1'.repeat(64)}`;
   const moved = parseSeedDocument({ ...source, claimFpc: { ...source.claimFpc, salt } });
@@ -150,4 +174,15 @@ test('a bridge seed names its ClaimFPC outside the deployment identity', () => {
     () => parseSeedDocument({ ...source, claimFpc: { ...source.claimFpc, classId: `0x${'0'.repeat(64)}` } }),
     /claimFpc.classId must be nonzero/,
   );
+});
+
+test('a bridge keeps the bridge factory of its current revision, and a new bridge needs one', () => {
+  const store = memoryStore();
+  addBridge(store, 'brg-v1');
+  assert.equal(runBridgeFactory(store, 'brg-v1', undefined), 'bfc-v1');
+  assert.equal(runBridgeFactory(store, 'brg-v1', 'bfc-v1'), 'bfc-v1');
+  assert.throws(() => runBridgeFactory(store, 'brg-v1', 'bfc-v2'), /belongs to bridge factory bfc-v1, not bfc-v2/);
+  assert.equal(runBridgeFactory(store, 'brg-v2', 'bfc-v2'), 'bfc-v2');
+  assert.throws(() => runBridgeFactory(store, 'brg-v2', undefined), /has no revision; give its bridge factory/);
+  assert.throws(() => runBridgeFactory(store, 'brg-v2', 'BFC_V2'), /lowercase DNS label/);
 });

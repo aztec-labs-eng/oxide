@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { deriveClaimFpcAddress } from '../bridge/derive_claim_fpc_address.js';
-import { type BridgeClaimFpc, deploymentSeedBytes, parseSeedDocument } from '../bridge/parse_bridge_seed.js';
+import { type BridgeClaimFpc, deploymentSeedBytes, readSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { root } from '../lib/commands.js';
 import { addBridgeFactory, createdWithdrawalSubsidy, dependsOn, fakeAws, hostRelease, l2 } from './fixtures.js';
 
@@ -73,7 +73,7 @@ function fixture(t: { after(fn: () => void): void }) {
   writeFileSync(path.join(fake, 'bin', 'git'), fakeGit, { mode: 0o755 });
   const seedRef = catalog.addBytes(
     'deployments/seeds/bridges/brg-v1',
-    deploymentSeedBytes(parseSeedDocument(JSON.parse(readFileSync(path.join(seedDirectory, 'example.json'), 'utf8')))),
+    deploymentSeedBytes(readSeedDocument('dev', 'example', 'bfc-v1')),
   );
   const hostRef = catalog.add('deployments/host/enc-test', hostRelease('enc-test'));
   const factory = () => addBridgeFactory(catalog, 'bfc-v1', hostRef);

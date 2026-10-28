@@ -24,10 +24,14 @@ import {
   declaredVariables,
   featureProjectDirectory,
   migrationSubsidyConfigVariables,
+  parseBridgeKeys,
   parseFeatureSeed,
   parseMigrationSubsidyConfig,
   pinVariable,
+  readFeatureSeedFile,
+  withFeatureBridges,
 } from '../feature/feature_seed.js';
+import { runFeatureSeed } from '../feature/prepare_feature_inputs.js';
 import { root, run } from '../lib/commands.js';
 import { dependency, planRevision, readCurrent, requireAnchor } from '../lib/unit_record.js';
 import { fleetUnit } from '../tee/fleet_record.js';
@@ -150,7 +154,7 @@ test('every checked-in feature seed parses and sets only variables its project d
     for (const file of readdirSync(directory)) {
       const value = JSON.parse(readFileSync(path.join(directory, file), 'utf8'));
       // An example seed is a template with values to fill in, so only its variable names are checked.
-      const seed = file.endsWith('example.json') ? value : parseFeatureSeed(value);
+      const seed = file.endsWith('example.json') ? value : readFeatureSeedFile(environment, file.slice(0, -5));
       const project = featureProjectDirectory(seed.project);
       const declared = new Set([
         ...declaredVariables(project),
@@ -159,6 +163,33 @@ test('every checked-in feature seed parses and sets only variables its project d
       for (const name of Object.keys(seed.variables)) assert.ok(declared.has(name), `${file}: ${name}`);
     }
   }
+});
+
+test('a feature seed file binds bridge keys, and the run gives the bridge of each key', () => {
+  const file = readFeatureSeedFile('v6-prod', 'fea-sky-v6');
+  assert.deepEqual(file.bridges, { dai: 'dai', sUsds: 'susds' });
+  const keys = parseBridgeKeys('dai=brg-dai-v6,susds=brg-susds-v6');
+  assert.deepEqual(withFeatureBridges(file, keys).bridges, { dai: 'brg-dai-v6', sUsds: 'brg-susds-v6' });
+  assert.deepEqual(withFeatureBridges(file, keys).variables, file.variables);
+  assert.throws(() => withFeatureBridges(file, { dai: 'brg-dai-v6' }), /binds bridge key susds as sUsds/);
+  assert.throws(() => parseBridgeKeys('dai=brg-dai-v6,dai=brg-dai-v7'), /bridge key dai is named twice/);
+  assert.throws(() => parseBridgeKeys('sUsds=brg-susds-v6'), /invalid bridge key pair/);
+  assert.throws(() => parseBridgeKeys('dai'), /invalid bridge key pair/);
+});
+
+test('a feature run without bridges keeps the bridges of its current revision', () => {
+  const store = memoryStore();
+  assert.throws(() => runFeatureSeed(store, 'v6-prod', 'fea-sky-v6', ''), /has no revision; give FEATURE_BRIDGES/);
+  const dai = addBridge(store, 'brg-dai-v6');
+  const susds = addBridge(store, 'brg-susds-v6');
+  addFeature(store, 'fea-sky-v6', {
+    dai: { id: 'brg-dai-v6', ref: dai.ref },
+    sUsds: { id: 'brg-susds-v6', ref: susds.ref },
+  });
+  const kept = runFeatureSeed(store, 'v6-prod', 'fea-sky-v6', '');
+  assert.deepEqual(kept.bridges, { dai: 'brg-dai-v6', sUsds: 'brg-susds-v6' });
+  const given = runFeatureSeed(store, 'v6-prod', 'fea-sky-v6', 'dai=brg-dai-v7,susds=brg-susds-v7');
+  assert.deepEqual(given.bridges, { dai: 'brg-dai-v7', sUsds: 'brg-susds-v7' });
 });
 
 test('a feature ID stays on its project, its L2 and the bridges it binds', () => {

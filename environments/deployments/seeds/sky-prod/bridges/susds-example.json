@@ -2,7 +2,6 @@
   "deployment": {
     "underlyingAddress": "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD",
     "underlyingCodeHash": "PENDING_MAINNET_SUSDS_CODE_HASH",
-    "bridgeFactory": "bfc-v1",
     "rollupVersion": "PENDING_MAINNET_ROLLUP_VERSION",
     "txAmountCap": "5166000000000000000000",
     "rate": "PENDING_SUSDS_SHARES_PER_SECOND",

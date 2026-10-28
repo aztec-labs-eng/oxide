@@ -19,7 +19,7 @@ Oxide is deployed as ten separate units. Every deploy leaves an immutable record
 
 An eleventh kind, the **deployment** (`dep-`), ties the others together.
 
-Every unit has an ID: a prefix for its kind, then a tag, such as `brg-<tag>`. An ID is a lowercase DNS label of at most 32 characters. A deployment run takes one tag of 1 to 15 characters and gives every unit the default ID `<prefix>-<tag>`; each ID can be overridden. The bridge factory ID comes from the bridge seed, because many bridges share one factory. An app deploys one bridge for each row of its forwarding table, with the default ID `brg-<row>-<tag>`. Relayers get their own IDs.
+Every unit has an ID: a prefix for its kind, then a tag, such as `brg-<tag>`. An ID is a lowercase DNS label of at most 32 characters. A deployment run takes one tag of 1 to 15 characters and gives every unit the default ID `<prefix>-<tag>`; each ID can be overridden. Many bridges share one bridge factory. The run gives the bridge factory to each bridge, and a bridge keeps its bridge factory for the life of its ID. A seed file does not name another unit: the run gives the unit IDs, and the published seed names them. An app deploys one bridge for each row of its forwarding table, with the default ID `brg-<row>-<tag>`. Relayers get their own IDs.
 
 ## Bridges and the forwarding table
 
@@ -41,14 +41,14 @@ A **host release** (`enc-`) is one enclave build: its image, its host bundle and
 
 A bridge always deploys one `PlainWithdrawalExecutor`. It is the default executor of the Portal: withdrawals, the refund flows and the withdrawal fee use it. The Portal does not bind an executor, so other executors can serve the same Portal. A feature deploys those contracts, and other contracts that serve bridges, such as escrow factories. A contract that serves more than one Portal, such as an escrow factory that moves funds from one Portal to another, is a feature.
 
-A feature seed names an Etherplan project under `etherplan/features/<project>/`, the L2, the bridges that the contracts bind, and the other variables of the project:
+A feature seed names an Etherplan project under `etherplan/features/<project>/`, the L2, the bridges that the contracts bind, and the other variables of the project. The seed binds each role to a bridge key, not to a bridge ID. In an app, a key is a forwarding-table row. In an oxide-bridge deployment, the input `bridge_key` gives the key of its bridge. The run gives the bridge ID of each key, so one seed serves the bridges of each deployment:
 
 ```jsonc
 // environments/deployments/seeds/<environment>/features/fea-<key>-<tag>.json
 {
   "project": "sky",                        // etherplan/features/sky
   "rollupVersion": "<rollup-version>",     // the L2 of the bridges
-  "bridges": { "sUsds": "brg-susds-v5" },  // role → bridge ID
+  "bridges": { "sUsds": "susds" },         // role → bridge key
   "variables": { "skyDaiAddress": "0x…" }  // the other variables that the project declares
 }
 ```
@@ -67,7 +67,7 @@ The **cctp** feature (`etherplan/features/cctp/`) deploys one `CCTPBridgeEscrowF
 
 The **across** feature (`etherplan/features/across/`) deploys one `AcrossBridgeEscrowFactory` for bridge-on-withdraw through Across. It binds the DAI bridge as role `dai`. A withdrawal of that Portal pays an escrow address through the plain withdrawal executor, and the escrow swaps the DAI to USDC or USDT on the Curve 3pool and deposits it on the Across SpokePool for its recipient on another chain. The factory's constructor creates the `AcrossBridgeEscrow` implementation. The seed sets USDC, USDT, the Curve 3pool and the SpokePool, each with its code hash. A client finds the factory of a bridge in the feature with `"project": "across"` that binds the bridge, at `contracts.acrossBridgeEscrowFactory`. A bridge of a deployment without features names it in `acrossBridgeEscrowFactory`.
 
-A feature binds each bridge by identity: any revision of the bridge serves. A deployment lists a feature only when every bridge it binds is a bridge of the deployment. When the deployment has a channel, a feature variable `operationExecutorCodeHash` must be the code hash of the channel's executor. The entry lists the feature's project, its bridges by role, its contract addresses, the addresses of the contracts that their constructors created (`<contract><Getter>`), and all the variables of its seed:
+A feature binds each bridge by identity: any revision of the bridge serves. A run without bridge keys, such as a `feature-deploy.yml` run without `bridges`, keeps the bridges of the feature's current revision. A deployment lists a feature only when every bridge it binds is a bridge of the deployment. When the deployment has a channel, a feature variable `operationExecutorCodeHash` must be the code hash of the channel's executor. The entry lists the feature's project, its bridges by role, its contract addresses, the addresses of the contracts that their constructors created (`<contract><Getter>`), and all the variables of its seed:
 
 ```jsonc
 "features": {
