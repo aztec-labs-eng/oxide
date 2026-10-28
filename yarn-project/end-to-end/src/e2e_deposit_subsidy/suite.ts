@@ -139,8 +139,10 @@ interface GasRow {
   unpricedGas: number;
 }
 const GAS_ROWS: Record<string, GasRow> = readRootJson('l1-contracts/proofs/subsidies/gas.json').rows;
+/** The ladder's 5 gwei rung, at the ladder's ETH price. */
+export const FIVE_GWEI_RUNG = GAS_LADDER.find(({ name }) => name === '5 gwei')!;
 /** The subsidy case's condition. At 5 gwei the relayer's floor for a first sweep is about 5.5 to 7 tokens. */
-const SUBSIDY_CASE_RUNG = GAS_LADDER.find(({ name }) => name === '5 gwei')!;
+const SUBSIDY_CASE_RUNG = FIVE_GWEI_RUNG;
 /**
  * The registration terms of every deployment env: of the 5-token fee, the registration SIPA's sweep fee of 0.5 goes to
  * the relayer and the rest to the allowlisted beneficiary.
@@ -194,11 +196,18 @@ function subsidyPaysFor(flow: SweepFlow, rung: GasRung): boolean {
   }
   return false;
 }
-/** The gas row of each flow that {@link CORNER_RUNG} checks. */
-const CORNER_GAS_ROWS: Partial<Record<SweepFlow, string>> = {
-  'deposit, first sweep': 'daiDepositFirstSweep',
-  'deposit, resweep': 'daiDepositResweep',
+/**
+ * The chain-checked gas row of each flow, and the rung that checks it. A deposit sweep checks its row at
+ * {@link CORNER_RUNG}. A registration is not live at the target corner (OX-2320), so it checks its row at
+ * {@link FIVE_GWEI_RUNG}, where it is live.
+ */
+export const GAS_ROW_CHECKS: Partial<Record<SweepFlow, { row: string; rung: GasRung }>> = {
+  'deposit, first sweep': { row: 'daiDepositFirstSweep', rung: CORNER_RUNG },
+  'deposit, resweep': { row: 'daiDepositResweep', rung: CORNER_RUNG },
+  registration: { row: 'daiRegistrationFirstSweep', rung: FIVE_GWEI_RUNG },
 };
+/** Whether a sweep of `flow` at `rung` checks the flow's gas row. */
+const checksGasRow = (flow: SweepFlow, rung: GasRung): boolean => GAS_ROW_CHECKS[flow]?.rung === rung;
 /** What one rung of each flow funds its SIPAs with. A resweep funds its seed's first sweep too. */
 const FUNDING: Record<SweepFlow, bigint> = {
   'deposit, first sweep': DEPOSIT_AMOUNT,
@@ -214,8 +223,8 @@ const FUNDING: Record<SweepFlow, bigint> = {
  * its fixed fee, and the subsidy tops the fee up to the gas it prices plus its margin. The relayer runs at the
  * production floor.
  *
- * Each flow runs every rung of {@link DEPOSIT_LADDER}, or the rungs that `rungs` gives for it. At
- * {@link CORNER_RUNG}, the sweep also checks its gas row (see `expectWithinGasRow`).
+ * Each flow runs every rung of {@link DEPOSIT_LADDER}, or the rungs that `rungs` gives for it. At the rung of
+ * {@link GAS_ROW_CHECKS}, the sweep also checks its gas row (see `expectWithinGasRow`).
  *
  * With `withSubsidyCases`, the suite also runs the subsidy case before the rungs and the empty-pot case after them. Both
  * are a deposit's first sweep at the 5 gwei rung, whatever `flows` holds.
@@ -263,10 +272,9 @@ export function describeDepositSubsidy(
       (rungsOf[flow] ?? DEPOSIT_LADDER).map(rung => ({
         flow,
         rung,
-        expectation:
-          rung === CORNER_RUNG
-            ? 'a profitable relayer executes the sweep within its gas row'
-            : 'a profitable relayer executes the sweep',
+        expectation: checksGasRow(flow, rung)
+          ? 'a profitable relayer executes the sweep within its gas row'
+          : 'a profitable relayer executes the sweep',
       })),
     );
     /** What every rung, the subsidy case and the empty-pot case fund their SIPAs with. */
@@ -454,32 +462,32 @@ export function describeDepositSubsidy(
     });
 
     /**
-     * Expects `relayerTx`, a sweep of `flow` at {@link CORNER_RUNG}, to hold the premises of the subsidy proof check on
-     * this chain:
+     * Expects `relayerTx`, a sweep of `flow` at the rung of {@link GAS_ROW_CHECKS}, to hold the premises of the subsidy
+     * proof check on this chain:
      *
-     * - The transaction ran at the corner: the base fee of its block is 5 gwei, and it paid at most
+     * - The transaction ran at the rung: the base fee of its block is the rung's, and it paid at most
      *   `MAX_PRIORITY_FEE_WEI` on top. Each block's base fee is pinned once the block before it is mined, so the check
      *   reads the receipt.
      * - The `gasToCover` that the relayer sent is at most the `coverGas` of the flow's gas row.
      * - The payout is at least what the executor requires plus 1 token-wei, the margin of the corner check.
-     * - The gas that the subsidy did not price is at most the `unpricedGas` of the gas row. At ETH $5,000 the subsidy's
-     *   gas cost is the priced gas times the gas price times 5,000, with no rounding, so the subsidy gives the priced
-     *   gas back exactly.
+     * - The gas that the subsidy did not price is at most the `unpricedGas` of the gas row. At a whole-dollar ETH price
+     *   the subsidy's gas cost is the priced gas times the gas price times that price, with no rounding, so the subsidy
+     *   gives the priced gas back exactly.
      */
     const expectWithinGasRow = (flow: SweepFlow, relayerTx: RelayerTransaction) => {
-      const rowName = CORNER_GAS_ROWS[flow];
-      if (!rowName) {
-        throw new Error(`${flow} has no gas row to check at the corner`);
+      const check = GAS_ROW_CHECKS[flow];
+      if (!check) {
+        throw new Error(`${flow} has no gas row to check`);
       }
-      const row = GAS_ROWS[rowName];
+      const row = GAS_ROWS[check.row];
       expect(row.tier).toBe('chain-checked');
       const { baseFeePerGas, gasToCover, tokenWeiPerEth, payout, subsidyPaid } = relayerTx;
       const txGasPrice = relayerTx.receipt.effectiveGasPrice;
 
-      expect(baseFeePerGas).toBe(CORNER_RUNG.baseFeeWei);
+      expect(baseFeePerGas).toBe(check.rung.baseFeeWei);
       expect(txGasPrice).toBeGreaterThanOrEqual(baseFeePerGas);
       expect(txGasPrice).toBeLessThanOrEqual(baseFeePerGas + MAX_PRIORITY_FEE_WEI);
-      expect(tokenWeiPerEth).toBe(rungEthUsd(CORNER_RUNG) * WEI_PER_ETH);
+      expect(tokenWeiPerEth).toBe(rungEthUsd(check.rung) * WEI_PER_ETH);
 
       expect(gasToCover).toBeLessThanOrEqual(BigInt(row.coverGas));
       expect(payout).toBeGreaterThanOrEqual(gasCostInToken(gasToCover, txGasPrice, tokenWeiPerEth) + 1n);
@@ -494,7 +502,7 @@ export function describeDepositSubsidy(
       expect((gasCost * WEI_PER_ETH) % tokenWeiPerGas).toBe(0n);
       const pricedGas = (gasCost * WEI_PER_ETH) / tokenWeiPerGas;
       logger.info(
-        `${flow} at the corner: gasToCover ${gasToCover} (coverGas ${row.coverGas}), priced gas ${pricedGas}, ` +
+        `${flow} at ${check.rung.name}: gasToCover ${gasToCover} (coverGas ${row.coverGas}), priced gas ${pricedGas}, ` +
           `unpriced gas ${gasToCover - pricedGas} (unpricedGas ${row.unpricedGas})`,
       );
       expect(gasToCover - pricedGas).toBeLessThanOrEqual(BigInt(row.unpricedGas));
@@ -639,7 +647,7 @@ export function describeDepositSubsidy(
       '$flow at $rung.name: $expectation',
       async ({ flow, rung }) => {
         const relayerTx = await executeAtRung(rollupSetup, ladderRelayer, sweepFlow(flow), rung);
-        if (rung === CORNER_RUNG) {
+        if (checksGasRow(flow, rung)) {
           expectWithinGasRow(flow, relayerTx);
         }
       },
