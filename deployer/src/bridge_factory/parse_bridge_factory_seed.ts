@@ -4,6 +4,7 @@ import { type PinnedContract, pinnedContract, seedsDirectory } from '../bridge/p
 import { record, requireValue, stringField } from '../lib/commands.js';
 import { environmentName } from '../lib/environment.js';
 import { sha256 } from '../lib/s3_catalog_store.js';
+import { seedName } from '../lib/seed_aliases.js';
 import { parseUnitId } from '../lib/unit_id.js';
 
 const decimal = /^(0|[1-9][0-9]*)$/;
@@ -75,6 +76,6 @@ export function bridgeFactorySeedFile(environment: unknown, id: unknown): string
     seedsDirectory(),
     stringField(environment, 'environment', environmentName),
     'bridge-factories',
-    `${parseUnitId('bridgeFactory', id)}.json`,
+    `${seedName(parseUnitId('bridgeFactory', id))}.json`,
   );
 }

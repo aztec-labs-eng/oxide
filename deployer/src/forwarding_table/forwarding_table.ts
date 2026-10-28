@@ -20,6 +20,7 @@ import { address, bytes32, cleanCommit, parseJson, record, requireValue, root, r
 import { environmentName, rollupVersionPattern } from '../lib/environment.js';
 import { waitForReceipt } from '../lib/l1_receipt.js';
 import { type CatalogRef, fetchCatalogBytes, parseCatalogRef, sha256 } from '../lib/s3_catalog_store.js';
+import { seedName } from '../lib/seed_aliases.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import {
   type Requires,
@@ -131,7 +132,7 @@ export function forwardingTableBeneficiary(
 export function forwardingTableSeedFile(environment: string, id: string): string {
   stringField(environment, 'environment', environmentName);
   parseUnitId('forwardingTable', id);
-  return path.join(root, 'environments/deployments/seeds', environment, 'forwarding-tables', `${id}.json`);
+  return path.join(root, 'environments/deployments/seeds', environment, 'forwarding-tables', `${seedName(id)}.json`);
 }
 
 export function readForwardingTableSeed(environment: string, id: string): { seed: ForwardingTableSeed; sha256: string } {

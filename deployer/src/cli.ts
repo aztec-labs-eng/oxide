@@ -23,7 +23,7 @@ import {
   publishBridgeFactorySeed,
   writeBridgeFactoryCurrent,
 } from './bridge_factory/bridge_factory_receipt.js';
-import { prepareBridgeFactoryInputs } from './bridge_factory/prepare_bridge_factory_inputs.js';
+import { hostReleasePcr0, prepareBridgeFactoryInputs } from './bridge_factory/prepare_bridge_factory_inputs.js';
 import { buildL1OperationExecutorContract } from './channel/build_l1_operation_executor_contract.js';
 import { buildL2Broadcaster } from './channel/build_l2_broadcaster.js';
 import { publishChannel } from './channel/publish_channel.js';
@@ -106,6 +106,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   run_cmd_with_bridge_params: runCmdWithBridgeParams,
   prepare_bridge_inputs: prepareBridgeInputs,
   prepare_bridge_factory_inputs: prepareBridgeFactoryInputs,
+  host_release_pcr0: hostReleasePcr0,
   resolve_tee_host_ami: resolveTeeHostAmiCommand,
   build_bridge_l1_contracts: buildBridgeL1Contracts,
   build_feature_l1_contracts: buildFeatureL1Contracts,
@@ -138,6 +139,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   bridge_factory_current: writeBridgeFactoryCurrent,
   write_resolver_db_url: writeResolverDbUrl,
   deploy_l2_token: async args => (await import('./bridge/deploy_l2_token.js')).deployL2Token(args),
+  plan_nightly_ids: async args => (await import('./nightly/plan_nightly_ids.js')).planNightlyIdsCommand(args),
   deploy_l2_broadcaster: async args => (await import('./channel/deploy_l2_broadcaster.js')).deployL2Broadcaster(args),
   derive_claim_fpc_address: async args =>
     (await import('./bridge/derive_claim_fpc_address.js')).deriveClaimFpcAddressCommand(args),
