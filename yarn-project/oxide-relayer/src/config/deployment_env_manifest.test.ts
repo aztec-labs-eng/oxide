@@ -352,7 +352,11 @@ describe('selection policy', () => {
 });
 
 describe('waitForDeploymentEnvManifest', () => {
-  function wait(responses: (() => Promise<Response>)[], signal = new AbortController().signal) {
+  function wait(
+    responses: ((input: Parameters<typeof fetch>[0], init?: RequestInit) => Promise<Response>)[],
+    signal = new AbortController().signal,
+    retryIntervalMs = 0,
+  ) {
     const log = { info: jest.fn() };
     const fetchImpl = jest.fn<typeof fetch>();
     for (const response of responses) {
@@ -364,7 +368,7 @@ describe('waitForDeploymentEnvManifest', () => {
       fetch: fetchImpl,
       log: log as unknown as Logger,
       signal,
-      retryIntervalMs: 0,
+      retryIntervalMs,
     });
     return { result, log, fetchImpl };
   }
@@ -404,4 +408,34 @@ describe('waitForDeploymentEnvManifest', () => {
     );
     await expect(result).resolves.toBeUndefined();
   });
+
+  it('stops a pending fetch when the signal aborts', async () => {
+    const controller = new AbortController();
+    const { result, fetchImpl } = wait(
+      [
+        (_input, init) =>
+          new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))),
+      ],
+      controller.signal,
+    );
+    await waitUntilCalled(fetchImpl);
+    controller.abort();
+    await expect(result).resolves.toBeUndefined();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops the retry interval when the signal aborts', async () => {
+    const controller = new AbortController();
+    const { result, log, fetchImpl } = wait([respond('', 404)], controller.signal, 3_600_000);
+    await waitUntilCalled(log.info);
+    controller.abort();
+    await expect(result).resolves.toBeUndefined();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  async function waitUntilCalled(fn: { mock: { calls: unknown[] } }): Promise<void> {
+    while (fn.mock.calls.length === 0) {
+      await new Promise(resolve => setImmediate(resolve));
+    }
+  }
 });

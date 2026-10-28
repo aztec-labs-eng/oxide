@@ -15,6 +15,7 @@ import { type PublicClient, zeroAddress } from 'viem';
 
 import { type RunConfig, redactRunConfig } from './cli/config.js';
 import {
+  type ResolvedDeploymentEnvManifest,
   type ResolvedManifestDeployment,
   describeSkip,
   waitForDeploymentEnvManifest,
@@ -51,19 +52,6 @@ export interface RunRelayerOptions {
 const TELEMETRY_STOP_MS = 5_000;
 
 export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}): Promise<void> {
-  const shutdown = listenForShutdown(opts.shutdownSignal);
-  try {
-    await runUntilShutdown(config, opts, shutdown.signal);
-  } finally {
-    shutdown.dispose();
-  }
-}
-
-async function runUntilShutdown(
-  config: RunConfig,
-  opts: RunRelayerOptions,
-  shutdownSignal: AbortSignal,
-): Promise<void> {
   const log = createLogger('oxide-relayer');
   log.info(`oxide-relayer version ${relayerVersion()}`);
   log.info('Starting relayer', { config: redactRunConfig(config) });
@@ -71,14 +59,21 @@ async function runUntilShutdown(
   // Assert read URL is not mistakenly set to Flashbots
   assertNotFlashbots(config.readL1RpcUrl);
 
-  const manifest = await waitForDeploymentEnvManifest({
-    deploymentEnvManifestUrl: config.deploymentEnvManifestUrl,
-    portal: config.portal,
-    excludePortals: config.excludePortals,
-    acceptedPayoutTokens: config.l1OperationsPayoutTokens,
-    log,
-    signal: shutdownSignal,
-  });
+  // Listen for signals only during the wait. A signal during the rest of startup ends the process at once.
+  const manifestShutdown = listenForShutdown(opts.shutdownSignal);
+  let manifest: ResolvedDeploymentEnvManifest | undefined;
+  try {
+    manifest = await waitForDeploymentEnvManifest({
+      deploymentEnvManifestUrl: config.deploymentEnvManifestUrl,
+      portal: config.portal,
+      excludePortals: config.excludePortals,
+      acceptedPayoutTokens: config.l1OperationsPayoutTokens,
+      log,
+      signal: manifestShutdown.signal,
+    });
+  } finally {
+    manifestShutdown.dispose();
+  }
   if (!manifest) {
     log.info('Shutdown before the deployment env manifest was available');
     return;
@@ -338,7 +333,7 @@ async function runUntilShutdown(
     }
 
     manifestRefresher?.start();
-    await waitForAbort(shutdownSignal);
+    await waitForShutdown(opts.shutdownSignal);
   } finally {
     await manifestRefresher?.stop();
     // Stop the L1 tx queue together with the workers. A worker run can wait on a queue hold that only the queue stop
@@ -398,7 +393,7 @@ export async function assertSimulateV1Supported(
 
 /**
  * A signal that aborts on the first SIGINT or SIGTERM, or when `external` aborts. The first process signal removes
- * the listeners, so a second one ends the process at once.
+ * the listeners, so a second one ends the process at once. Call `dispose` to remove the listeners.
  */
 function listenForShutdown(external?: AbortSignal): { signal: AbortSignal; dispose: () => void } {
   const controller = new AbortController();
@@ -415,9 +410,20 @@ function listenForShutdown(external?: AbortSignal): { signal: AbortSignal; dispo
   return { signal: external ? AbortSignal.any([controller.signal, external]) : controller.signal, dispose };
 }
 
-function waitForAbort(signal: AbortSignal): Promise<void> {
-  if (signal.aborted) {
+function waitForShutdown(signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
     return Promise.resolve();
   }
-  return new Promise(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+
+  return new Promise(resolve => {
+    const shutdown = (): void => {
+      process.off('SIGINT', shutdown);
+      process.off('SIGTERM', shutdown);
+      signal?.removeEventListener('abort', shutdown);
+      resolve();
+    };
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+    signal?.addEventListener('abort', shutdown, { once: true });
+  });
 }
