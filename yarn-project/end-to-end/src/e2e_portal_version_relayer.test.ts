@@ -73,7 +73,7 @@ interface VersionPortal {
 }
 
 /**
- * One version with a portal for each of two tokens, as `multi_token_enclave.md` describes: one TeeRegistry, one
+ * One version with a portal for each of two tokens, as `oxide.md` describes: one TeeRegistry, one
  * PortalFactory and one registered TEE signer. One relayer is pinned to the first portal and finds the second as another
  * deployment on the same rollup. Both portals are entries of one label, share one broadcaster and are rows of one
  * forwarding table. The relayer executes a SIPA deposit and finalizes a withdrawal on each portal, and each portal's
