@@ -64,7 +64,9 @@ const intentNames = Object.keys(intentNumbers) as IntentName[];
 
 export type IntentFees = { sweepTip: string; beneficiaryFee: string };
 export type RowIntents = Partial<Record<IntentName, IntentFees>>;
-export type ForwardingTableSeed = { beneficiary: string; rows: Record<string, { intents: RowIntents }> };
+// `beneficiaryRow` names the row whose bridge's FPC funder is the table beneficiary. The FPC funder converts only its
+// bridge's token, so only that row can charge a beneficiary fee.
+export type ForwardingTableSeed = { beneficiaryRow: string; rows: Record<string, { intents: RowIntents }> };
 
 function parseIntents(value: unknown, what: string): RowIntents {
   const raw = record(value, what);
@@ -92,25 +94,38 @@ function parseIntents(value: unknown, what: string): RowIntents {
 export function parseForwardingTableSeedDocument(value: unknown): ForwardingTableSeed {
   const document = record(value, 'forwarding-table seed');
   requireValue(
-    Object.keys(document).length === 2 && 'beneficiary' in document && 'rows' in document,
-    'forwarding-table seed must contain only beneficiary and rows',
+    Object.keys(document).length === 2 && 'beneficiaryRow' in document && 'rows' in document,
+    'forwarding-table seed must contain only beneficiaryRow and rows',
   );
-  const beneficiary = stringField(document.beneficiary, 'forwarding-table beneficiary', address);
-  requireValue(beneficiary.toLowerCase() !== zeroAddress, 'forwarding-table beneficiary must not be zero');
+  const beneficiaryRow = stringField(document.beneficiaryRow, 'forwarding-table beneficiaryRow', rowKeyPattern);
   const rows = record(document.rows, 'forwarding-table rows');
   requireValue(Object.keys(rows).length > 0, 'forwarding-table seed must list at least one row');
+  requireValue(beneficiaryRow in rows, `forwarding-table beneficiaryRow ${beneficiaryRow} is not a row of the seed`);
   return {
-    beneficiary,
+    beneficiaryRow,
     rows: Object.fromEntries(
       Object.entries(rows).map(([key, row]) => {
         requireValue(rowKeyPattern.test(key), `forwarding-table row key must match ${rowKeyPattern}: ${key}`);
         const r = record(row, `row ${key}`);
         requireValue(Object.keys(r).length === 1 && 'intents' in r, `row ${key} must contain only intents`);
         const intents = parseIntents(r.intents, `row ${key} intents`);
+        requireValue(
+          key === beneficiaryRow || Object.values(intents).every(fees => BigInt(fees.beneficiaryFee) === 0n),
+          `row ${key} charges a beneficiary fee, but only the beneficiary row ${beneficiaryRow} can`,
+        );
         return [key, { intents }];
       }),
     ),
   };
+}
+
+// The table beneficiary: the FPC funder of the beneficiary row's bridge. A bridge revision can deploy a new funder, so
+// the beneficiary follows it.
+export function forwardingTableBeneficiary(
+  seed: ForwardingTableSeed,
+  bridges: Record<string, { bridge: BridgeReceipt }>,
+): string {
+  return bridges[seed.beneficiaryRow]!.bridge.fpcFunder.toLowerCase();
 }
 
 export function forwardingTableSeedFile(environment: string, id: string): string {
@@ -302,7 +317,8 @@ export function prepareForwardingTable(args: string[]): void {
   // The name owner owns the table, as it owns the name contracts that approve it.
   const owner = nameOwner(environment);
   const current = readCurrent(store, forwardingTableUnit, id);
-  const initialBeneficiary = current?.record.initialBeneficiary ?? seed.beneficiary.toLowerCase();
+  const beneficiary = forwardingTableBeneficiary(seed, bridges);
+  const initialBeneficiary = current?.record.initialBeneficiary ?? beneficiary;
   requireAnchor(
     forwardingTableUnit,
     current,
@@ -328,7 +344,7 @@ export function prepareForwardingTable(args: string[]): void {
   }
   writeFileSync(
     path.join(directory, 'forwarding-table.ethpvars'),
-    ethpvars({ chainId: resolved.l1ChainId, owner, rollupVersion, initialBeneficiary, beneficiary: seed.beneficiary }),
+    ethpvars({ chainId: resolved.l1ChainId, owner, rollupVersion, initialBeneficiary, beneficiary }),
     { mode: 0o600 },
   );
   // The values the repoint calls left at the last publish; a repoint must start from them.
@@ -581,10 +597,11 @@ export async function publishForwardingTable(args: string[]): Promise<void> {
     `the forwarding table moved from ${current?.record.table} to ${table}; it is fixed for ${id}`,
   );
   const owner = stringField(selection.owner, 'owner', address);
+  const beneficiary = forwardingTableBeneficiary(seed, resolved.bridges);
   const client = createPublicClient({ transport: http(rpc) });
   requireLive(liveCall(rpc, table, 'owner()(address)'), owner, 'forwarding-table owner');
   requireLive(liveCall(rpc, table, 'ROLLUP_VERSION()(uint256)').split(' ')[0], resolved.rollupVersion, 'table rollup version');
-  requireLive(liveCall(rpc, table, '$beneficiary()(address)'), seed.beneficiary, 'table beneficiary');
+  requireLive(liveCall(rpc, table, '$beneficiary()(address)'), beneficiary, 'table beneficiary');
   const rows: Record<string, ForwardingRow> = {};
   for (const [key, { bridge, token }] of Object.entries(resolved.bridges)) {
     const live = await readLiveRow(client, table as Address, token as Address);
@@ -614,11 +631,11 @@ export async function publishForwardingTable(args: string[]): Promise<void> {
     rollupVersion: resolved.rollupVersion,
     table,
     initialBeneficiary: stringField(selection.initialBeneficiary, 'initial beneficiary', address).toLowerCase(),
-    beneficiary: seed.beneficiary.toLowerCase(),
+    beneficiary,
     seed,
     seedSha256,
     rows,
-    calls: { setBeneficiary: seed.beneficiary.toLowerCase() },
+    calls: { setBeneficiary: beneficiary },
     rowTxHashes: existsSync(rowsOutput) ? record(readJson(rowsOutput, 'row transactions').txHashes, 'row transactions') : {},
     plans,
     observed: { block: run('cast', ['block-number', '--rpc-url', rpc]).stdout.trim() },

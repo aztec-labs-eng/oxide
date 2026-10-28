@@ -113,7 +113,7 @@ new record for an app: [forwarding table, name-core, operator]
 unchanged: [fleet, channel, accounts]
 ```
 
-Rerun Deploy Oxide with the same tag. The bridge stage deploys a new FPC funder for the new ClaimFPC address, and a new withdrawal executor that pays it. The Portal stays. In an app, the forwarding table follows the new bridge revision, and name-core adds the new funder of the fee token's bridge as a registration beneficiary. The earlier funder stays a registration beneficiary, and it keeps the tokens that it holds.
+Rerun Deploy Oxide with the same tag. The bridge stage deploys a new FPC funder for the new ClaimFPC address, and a new withdrawal executor that pays it. The Portal stays. In an app, the forwarding table follows the new bridge revision and, for the beneficiary row, sets its beneficiary to the new funder. Name-core adds the new funder of the fee token's bridge as a registration beneficiary. The earlier funder stays a registration beneficiary, and it keeps the tokens that it holds.
 
 Give the address from `derive_claim_fpc_address` to the wallet team, so that they deploy the ClaimFPC there.
 
@@ -140,7 +140,7 @@ A change to a deposit address implementation repoints its intent to the new impl
 
 ```jsonc
 // environments/deployments/seeds/<environment>/forwarding-tables/ftb-zkmon.json
-"beneficiary": "0x…",
+"beneficiaryRow": "dai",
 "rows": { "dai": { "intents": { "deposit": { "sweepTip": "…", "beneficiaryFee": "…" } } } }
 ```
 
@@ -149,7 +149,7 @@ new record: [forwarding table, name-core, operator, deployment]   # name-core pi
 unchanged: [bridges, fleet, channel, accounts]
 ```
 
-Rerun Deploy Oxide with the same tag. The table adds the new intents and changes the beneficiary in place. The table address and the deposit addresses stay.
+Rerun Deploy Oxide with the same tag. The table adds the new intents and sets the beneficiary to the FPC funder of the beneficiary row's bridge. The table address and the deposit addresses stay.
 
 ## Deposit policy
 
