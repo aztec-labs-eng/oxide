@@ -199,7 +199,7 @@ function subsidyPaysFor(flow: SweepFlow, rung: GasRung): boolean {
 /**
  * The chain-checked gas row of each flow, and the rung that checks it. A deposit sweep checks its row at
  * {@link CORNER_RUNG}. A registration is not live at the target corner (OX-2320), so it checks its row at
- * {@link FIVE_GWEI_RUNG}, where it is live.
+ * {@link FIVE_GWEI_RUNG}, where the e2e registration is live. The proof check does not extend that rung to the row.
  */
 export const GAS_ROW_CHECKS: Partial<Record<SweepFlow, { row: string; rung: GasRung }>> = {
   'deposit, first sweep': { row: 'daiDepositFirstSweep', rung: CORNER_RUNG },
