@@ -105,6 +105,23 @@ test('the swap project declares the pin variables of its pinned contract and the
     assert.ok(declared.has(name), name);
 });
 
+test('the bridge-on-withdraw projects declare the pin variables of their pinned contract and the DAI bridge role', () => {
+  for (const [project, factory] of [
+    ['cctp', 'cctpBridgeEscrowFactory'],
+    ['across', 'acrossBridgeEscrowFactory'],
+  ] as const) {
+    const declared = declaredVariables(featureProjectDirectory(project));
+    for (const name of [
+      `${factory}CodeHash`,
+      `${factory}ImplementationCodeHash`,
+      'daiPortal',
+      'daiPortalCodeHash',
+      'daiUnderlying',
+    ])
+      assert.ok(declared.has(name), `${project}: ${name}`);
+  }
+});
+
 test('prepare requires each migration subsidy setting to be a uint128 decimal string', () => {
   const values = {
     targetRelayerProfit: '100000000000000000',
@@ -648,3 +665,64 @@ test('feature pins of the swap project come from a local deployment of its contr
   // The pins depend only on the build and the inputs.
   assert.deepEqual(await computeFeaturePins(spec, undefined, prepare), pins);
 });
+
+for (const { project, factory, escrow, vars } of [
+  {
+    project: 'cctp',
+    factory: 'CCTPBridgeEscrowFactory',
+    escrow: 'CCTPBridgeEscrow',
+    vars: {
+      curveThreePoolAddress: hex('4', 40),
+      curveThreePoolCodeHash: hex('4', 64),
+      cctpTokenMessengerAddress: hex('5', 40),
+      cctpTokenMessengerCodeHash: hex('5', 64),
+      hyperEvmCctpForwarderAddress: hex('6', 40),
+    },
+  },
+  {
+    project: 'across',
+    factory: 'AcrossBridgeEscrowFactory',
+    escrow: 'AcrossBridgeEscrow',
+    vars: {
+      usdtAddress: hex('4', 40),
+      usdtCodeHash: hex('4', 64),
+      curveThreePoolAddress: hex('5', 40),
+      curveThreePoolCodeHash: hex('5', 64),
+      acrossSpokePoolAddress: hex('6', 40),
+      acrossSpokePoolCodeHash: hex('6', 64),
+    },
+  },
+]) {
+  test(`feature pins of the ${project} project come from a local deployment of its contract`, async t => {
+    if (!built([factory, escrow]) || anvilMissing()) {
+      t.skip(`needs the ${project} L1 build and Anvil`);
+      return;
+    }
+    const all: Record<string, string | number> = {
+      mixer: `oxide/test/fea-${project}-pins`,
+      chainId: 31337,
+      rollupVersion: l2.rollupVersion,
+      daiPortal: hex('1', 40),
+      daiPortalCodeHash: hex('1', 64),
+      daiUnderlying: hex('2', 40),
+      daiCodeHash: hex('2', 64),
+      usdcAddress: hex('3', 40),
+      usdcCodeHash: hex('3', 64),
+      ...vars,
+    };
+    const args = Object.entries(all).flatMap(([name, item]) => ['--var', `${name}=${item}`]);
+    const spec = compileSpec(featureProjectDirectory(project), 'test', args);
+    const id = `${project}BridgeEscrowFactory`;
+    const pins = await computeFeaturePins(spec);
+    assert.deepEqual(Object.keys(pins), [id]);
+    const pin = pins[id]!;
+    assert.equal(pin.address, new SpecResolver(spec).address(id));
+    assert.deepEqual(
+      pin.created.map(({ getter, createNonce }) => [getter, createNonce]),
+      [['IMPLEMENTATION', 1]],
+    );
+    assert.notEqual(pin.codeHash, pin.created[0]!.codeHash);
+    // The pins depend only on the build and the inputs.
+    assert.deepEqual(await computeFeaturePins(spec), pins);
+  });
+}
