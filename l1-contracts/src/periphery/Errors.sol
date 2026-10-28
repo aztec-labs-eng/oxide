@@ -64,6 +64,11 @@ library Errors {
   error ForwardingTable__TokenNotPortalUnderlying(address token, address underlying);
   error ForwardingTable__RollupVersionMismatch(uint256 portalVersion, uint256 tableVersion);
 
+  error WithdrawalPortalTable__ZeroPortal();
+  error WithdrawalPortalTable__PortalAlreadyListed(address portal);
+  error WithdrawalPortalTable__PortalNotListed(address portal);
+  error WithdrawalPortalTable__ZeroBeneficiary();
+
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
   error Resolver__TableNotApproved(address table);
   error Resolver__NoDepositImplementation();
