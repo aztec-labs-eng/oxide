@@ -212,7 +212,7 @@ test('a policy, a feature variable or a beneficiary change replaces no unit', ()
   };
   const sky = changed.features.sky!;
   changed.features.sky = { ...sky, variables: { ...sky.variables, skyDaiAddress: `0x${'1'.repeat(40)}` } };
-  changed.forwardingTable = { ...changed.forwardingTable!, beneficiary: `0x${'2'.repeat(40)}` };
+  changed.forwardingTable = { ...changed.forwardingTable!, beneficiaryRow: 'susds' };
   assert.deepEqual(planNightlyIds(config, changed, digests, published(first, seeds())), first);
 });
 

@@ -52,7 +52,7 @@ The plan reads the current deployment from the `current.json` manifest of the de
 
 The accounts, name-core and resolver operator keep the IDs `acc-<tag>`, `nc-<tag>` and `rop-<tag>`. A build does not change their fixed values.
 
-The policies of a bridge, the variables of a feature, and the beneficiary of the table are not fixed. A change to one of them gives a new revision under the same ID.
+The policies of a bridge, the variables of a feature, and the beneficiary row of the table are not fixed. A change to one of them gives a new revision under the same ID.
 
 ## Seed aliases
 
