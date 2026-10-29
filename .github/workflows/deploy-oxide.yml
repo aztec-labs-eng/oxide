@@ -152,12 +152,10 @@ on:
       publication:
         description: All modes deploy units; plan stops before entry publication
         required: true
-        default: plan
         type: string
       version_bump:
         description: Version increment when publishing a new manifest entry
         required: true
-        default: patch
         type: string
 
 permissions:
