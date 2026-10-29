@@ -14,7 +14,7 @@ import { seedName } from '../lib/seed_name.js';
 import { readNameCoreSeed } from '../names/name_core.js';
 import {
   type CodeDigests,
-  type NameSettings,
+  type Settings,
   type NightlyConfig,
   type NightlySeeds,
   type PreviousDeployment,
@@ -28,8 +28,9 @@ const read = (file: string) => JSON.parse(readFileSync(path.join(seedsDirectory,
 
 const config: NightlyConfig = parseNightlyConfig({ features: ['sky'] }, 'nightly');
 
-const names: NameSettings = {
-  owner: `0x${'a'.repeat(40)}`,
+const settings: Settings = {
+  portalOwner: `0x${'f'.repeat(40)}`,
+  nameOwner: `0x${'a'.repeat(40)}`,
   domainOwner: `0x${'b'.repeat(40)}`,
   operator: `0x${'c'.repeat(40)}`,
   accountsSeedSha256: 'd'.repeat(64),
@@ -41,7 +42,7 @@ function seeds(): NightlySeeds {
     bridges: { dai: parseSeedFile(read('bridges/brg-dai.json')), susds: parseSeedFile(read('bridges/brg-susds.json')) },
     forwardingTable: parseForwardingTableSeedDocument(read('forwarding-tables/ftb.json')),
     features: { sky: parseFeatureSeedFile(read('features/fea-sky.json')) },
-    names: { ...names },
+    settings: { ...settings },
   };
 }
 
@@ -63,6 +64,7 @@ function published(plan: ReturnType<typeof planNightlyIds>, base: NightlySeeds):
     features: Object.values(plan.featureIds),
     forwardingTable: {
       id: plan.forwardingTableId,
+      owner: settings.nameOwner,
       rollupVersion: '679261766',
       rows: Object.fromEntries(
         Object.entries(base.forwardingTable.rows).map(([key, row]) => [
@@ -156,23 +158,23 @@ test('new token code replaces the bridges, and new executor code replaces only t
   assert.deepEqual({ ...channel, channelId: first.channelId }, first);
 });
 
-test('new owner keys replace the accounts and the units fixed to them, and a new operator replaces only it', () => {
+test('a new name owner replaces the accounts, the table and the units fixed to them, a new operator only it', () => {
   const first = planNightlyIds(config, seeds(), digests, null);
   const owner = seeds();
-  owner.names = { ...names, owner: `0x${'e'.repeat(40)}` };
+  owner.settings = { ...settings, nameOwner: `0x${'e'.repeat(40)}` };
   const next = planNightlyIds(config, owner, digests, published(first, seeds()));
-  for (const key of ['accountsId', 'nameCoreId', 'operatorId', 'deploymentId'] as const) {
+  // The name owner also owns the forwarding table.
+  for (const key of ['accountsId', 'nameCoreId', 'operatorId', 'forwardingTableId', 'deploymentId'] as const) {
     assert.notEqual(next[key], first[key], key);
   }
   assert.equal(next.bridgeFactoryId, first.bridgeFactoryId);
-  assert.equal(next.forwardingTableId, first.forwardingTableId);
 
   const adopted = seeds();
-  adopted.names = { ...names, accountsSeedSha256: null };
+  adopted.settings = { ...settings, accountsSeedSha256: null };
   assert.notEqual(planNightlyIds(config, adopted, digests, null).accountsId, first.accountsId);
 
   const operator = seeds();
-  operator.names = { ...names, operator: `0x${'e'.repeat(40)}` };
+  operator.settings = { ...settings, operator: `0x${'e'.repeat(40)}` };
   const moved = planNightlyIds(config, operator, digests, published(first, seeds()));
   assert.notEqual(moved.operatorId, first.operatorId);
   assert.deepEqual({ ...moved, operatorId: first.operatorId }, first);
@@ -237,6 +239,37 @@ test('a nightly feature binds only rows of the nightly forwarding table', () => 
   assert.throws(() => planNightlyIds(config, changed, digests, null), /binds row usdc, which the nightly table lacks/);
 });
 
+test('a new Portal owner replaces the bridge factory and every unit fixed to it', () => {
+  const first = planNightlyIds(config, seeds(), digests, null);
+  const changed = seeds();
+  changed.settings = { ...settings, portalOwner: `0x${'e'.repeat(40)}` };
+  const next = planNightlyIds(config, changed, digests, published(first, seeds()));
+  for (const key of ['bridgeFactoryId', 'fleetId', 'forwardingTableId', 'deploymentId'] as const) {
+    assert.notEqual(next[key], first[key], key);
+  }
+  assert.notEqual(next.bridgeIds.dai, first.bridgeIds.dai);
+  assert.equal(next.accountsId, first.accountsId);
+});
+
+test('a revert after growth gets a new ID, not the ID that grew', () => {
+  // The table grows from one intent to two, then the second intent goes again.
+  const base = seeds();
+  delete base.forwardingTable.rows.dai!.intents.registration;
+  const first = planNightlyIds(config, base, digests, null);
+  const grown = planNightlyIds(config, seeds(), digests, published(first, base));
+  assert.equal(grown.forwardingTableId, first.forwardingTableId);
+  const reverted = planNightlyIds(config, base, digests, published(grown, seeds()));
+  assert.notEqual(reverted.forwardingTableId, first.forwardingTableId);
+  // The deployment grows a feature, then drops it again.
+  const plain = planNightlyIds({ features: [] }, seeds(), digests, null);
+  const featured = planNightlyIds(config, seeds(), digests, published(plain, seeds()));
+  assert.equal(featured.deploymentId, plain.deploymentId);
+  const dropped = planNightlyIds({ features: [] }, seeds(), digests, published(featured, seeds()));
+  assert.notEqual(dropped.deploymentId, plain.deploymentId);
+  // A rerun of the same night plans the same IDs.
+  assert.deepEqual(planNightlyIds(config, base, digests, published(grown, seeds())), reverted);
+});
+
 test('a live contract runs an artifact when its code matches outside the immutables', () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-artifact-'));
   try {
@@ -275,7 +308,7 @@ test('every nightly profile sets sharedSeeds and names seeds that exist', () => 
         features: Object.fromEntries(
           nightly.features.map(key => [key, parseFeatureSeedFile(json(`features/fea-${key}.json`))]),
         ),
-        names,
+        settings,
       },
       digests,
       null,

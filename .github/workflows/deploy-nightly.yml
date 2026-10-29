@@ -120,7 +120,7 @@ jobs:
         id: plan
         run: |
           set -euo pipefail
-          source deployer/bash/shared/load_deploy_env.sh RELEASE_BUCKET L1_RPC_URL
+          source deployer/bash/shared/load_deploy_env.sh RELEASE_BUCKET L1_RPC_URL PORTAL_OWNER
           mkdir -p dist/nightly
           node deployer/dist/cli.js plan_nightly_ids "$TARGET_ENVIRONMENT" "$RELEASE_BUCKET" "$MAJOR_VERSION" \
             dist/nightly/plan.json

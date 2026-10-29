@@ -15,7 +15,7 @@ import {
   parseForwardingTableSeedDocument,
   rowKeyPattern,
 } from '../forwarding_table/forwarding_table.js';
-import { parseJson, record, requireValue, root, run, stringField } from '../lib/commands.js';
+import { address, parseJson, record, requireValue, root, run, stringField } from '../lib/commands.js';
 import { deployEnvironment, environmentName, sharedSeeds } from '../lib/environment.js';
 import { l1Rpc } from '../lib/l2.js';
 import { sha256 } from '../lib/s3_catalog_store.js';
@@ -28,10 +28,12 @@ import { domainOwner, nameOwner, resolverOperator } from '../names/common.js';
 // each row of ftb, fea-<key>, nc, and acc when the accounts adopt existing contracts.
 export type NightlyConfig = { features: string[] };
 
-// The environment settings that the names units are fixed to, and the accounts seed when the accounts adopt existing
-// contracts.
-export type NameSettings = {
-  owner: string;
+// The environment settings that units are fixed to, and the accounts seed when the accounts adopt existing contracts.
+export type Settings = {
+  // The owner of the bridge factory.
+  portalOwner: string;
+  // The owner of the accounts and the forwarding table, and the initial beneficiary of the name-core.
+  nameOwner: string;
   domainOwner: string;
   operator: string;
   accountsSeedSha256: string | null;
@@ -59,6 +61,7 @@ export type PreviousDeployment = {
 
 export type PreviousForwardingTable = {
   id: string;
+  owner: string;
   rollupVersion: string;
   rows: Record<string, { bridge: string; intents: RowIntents }>;
   // Whether the live table runs the code of this build.
@@ -71,7 +74,7 @@ export type NightlySeeds = {
   bridges: Record<string, BridgeSeedFile>;
   forwardingTable: ForwardingTableSeed;
   features: Record<string, FeatureSeedFile>;
-  names: NameSettings;
+  settings: Settings;
 };
 
 export type NightlyPlan = {
@@ -114,29 +117,33 @@ function sameIntents(a: RowIntents, b: RowIntents | undefined): boolean {
 
 // Chooses the unit IDs of one nightly run. A unit keeps its ID while the values that are fixed for the life of the ID
 // stay the same, and gets a new ID when one of them changes:
-// - The bridge factory, from the PCR0, the code of the contracts it deploys, and its seed.
+// - The bridge factory, from the PCR0, the code of the contracts it deploys, its seed and its owner.
 // - Each bridge, from its bridge factory, the deployment and token sections of its seed, and the token class ID.
 // - The fleet, from its bridge factory.
 // - The channel, from its L2 and the code of its executor and broadcaster.
 // - Each feature, from its project, its L2 and its bridges.
-// - The forwarding table, from its code, its L2, and the bridge and fees of each row. The current table stays while
-//   the run only adds rows or intents to it, as the table is append-only.
+// - The forwarding table, from its code, its owner, its L2, and the bridge and fees of each row. The current table
+//   stays while the run only adds rows or intents to it, as the table is append-only.
 // - The accounts, from their owner, their domain owner and the contracts that their seed adopts.
 // - The name-core, from its accounts and its initial beneficiary, the name owner.
 // - The resolver operator, from its accounts and the operator address.
 // - The deployment, from its accounts, bridges and features. The current deployment stays while the run only adds
 //   bridges or features to it.
+// A table or deployment that grew keeps its first digest, so the digest of a replacement also covers the ID that it
+// replaces: a change that removes a row or a feature again gets a new ID, not the ID that grew.
 export function planNightlyIds(
   config: NightlyConfig,
   seeds: NightlySeeds,
   digests: CodeDigests,
   previous: PreviousDeployment | null,
 ): NightlyPlan {
+  const { settings } = seeds;
   const factorySeed = parseBridgeFactorySeedDocument(seeds.bridgeFactory);
   const factoryInputs = {
     pcr0: digests.pcr0.toLowerCase(),
     code: digests.bridgeFactory,
     seed: JSON.parse(bridgeFactorySeedBytes(factorySeed).toString()),
+    owner: settings.portalOwner.toLowerCase(),
   };
   const factoryDigest = canonicalSha256(factoryInputs);
   const bridgeFactoryId = hashedId('bfc', factoryInputs);
@@ -187,10 +194,12 @@ export function planNightlyIds(
   const rows = Object.fromEntries(
     rowKeys.map(key => [key, { bridge: bridgeDigests[key], intents: table.rows[key]!.intents }]),
   );
+  const owner = settings.nameOwner.toLowerCase();
   const current = previous?.forwardingTable;
   const appendsToCurrent =
     current !== undefined &&
     current.codeMatches &&
+    current.owner.toLowerCase() === owner &&
     current.rollupVersion === rollupVersion &&
     Object.entries(current.rows).every(
       ([key, row]) =>
@@ -201,13 +210,12 @@ export function planNightlyIds(
     );
   const forwardingTableId = appendsToCurrent
     ? current.id
-    : hashedId('ftb', { code: digests.forwardingTable, rollupVersion, rows });
+    : hashedId('ftb', { code: digests.forwardingTable, owner, rollupVersion, rows, replaces: current?.id ?? null });
 
-  const { names } = seeds;
   const accountsInputs = {
-    owner: names.owner.toLowerCase(),
-    domainOwner: names.domainOwner.toLowerCase(),
-    seed: names.accountsSeedSha256,
+    owner,
+    domainOwner: settings.domainOwner.toLowerCase(),
+    seed: settings.accountsSeedSha256,
   };
   const accounts = canonicalSha256(accountsInputs);
   const accountsId = hashedId('acc', accountsInputs);
@@ -219,7 +227,12 @@ export function planNightlyIds(
     previous.features.every(id => Object.values(featureIds).includes(id));
   const deploymentId = keepsDeployment
     ? previous.id
-    : hashedId('dep', { accounts: accountsId, bridges: bridgeDigests, features: featureDigests });
+    : hashedId('dep', {
+        accounts: accountsId,
+        bridges: bridgeDigests,
+        features: featureDigests,
+        replaces: previous?.id ?? null,
+      });
 
   return {
     bridgeFactoryId,
@@ -228,8 +241,8 @@ export function planNightlyIds(
     channelId,
     forwardingTableId,
     accountsId,
-    nameCoreId: hashedId('nc', { accounts, initialBeneficiary: names.owner.toLowerCase() }),
-    operatorId: hashedId('rop', { accounts, operator: names.operator.toLowerCase() }),
+    nameCoreId: hashedId('nc', { accounts, initialBeneficiary: owner }),
+    operatorId: hashedId('rop', { accounts, operator: settings.operator.toLowerCase() }),
     featureIds,
     deploymentId,
   };
@@ -322,6 +335,7 @@ function readPrevious(bucket: string, environment: string, majorVersion: string)
     features,
     forwardingTable: {
       id: table.id,
+      owner: table.owner,
       rollupVersion: table.rollupVersion,
       rows: Object.fromEntries(
         Object.entries(table.rows).map(([key, row]) => [key, { bridge: row.bridge, intents: row.intents }]),
@@ -341,7 +355,7 @@ function pairs(values: Record<string, string>): string {
 
 // plan_nightly_ids ENVIRONMENT RELEASES_BUCKET MAJOR_VERSION OUTPUT_FILE: chooses the unit IDs of the environment's
 // nightly app and writes them as the Deploy Oxide inputs. HOST_RELEASE_REFERENCE names the host release whose PCR0 the
-// run deploys. The build outputs of every unit must exist.
+// run deploys, and PORTAL_OWNER is the owner of a new bridge factory. The build outputs of every unit must exist.
 export async function planNightlyIdsCommand(args: string[]): Promise<void> {
   const [environment, bucket, majorVersion, outputFile, ...extra] = args;
   requireValue(
@@ -369,8 +383,9 @@ export async function planNightlyIdsCommand(args: string[]): Promise<void> {
     features: Object.fromEntries(
       config.features.map(key => [key, parseFeatureSeedFile(readJson(seed('features', `fea-${key}`), 'feature seed'))]),
     ),
-    names: {
-      owner: nameOwner(environment),
+    settings: {
+      portalOwner: stringField(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address),
+      nameOwner: nameOwner(environment),
       domainOwner: domainOwner(environment),
       operator: resolverOperator(environment),
       // The accounts adopt existing contracts only when they have a seed.
