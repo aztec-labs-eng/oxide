@@ -9,8 +9,8 @@
 #   pinned-noir-artifacts.json   — the sha256 of each file in the archive, and the class id of each contract
 #
 # The compiler writes absolute paths of this checkout and of nargo's dependency cache into an artifact's file_map. The
-# pin makes them relative, and the archive has fixed ordering, owners and times, so a pin made on another machine has
-# the same bytes. A class id and a vk do not use these paths.
+# pin makes them relative, and the archive has fixed ordering, owners, modes and times, so a pin made on another machine
+# has the same bytes. A class id and a vk do not use these paths.
 #
 # Requires GNU tar (gtar on macOS) and `yarn install` in yarn-project/, for @aztec-labs/stdlib.
 #
@@ -113,7 +113,8 @@ pin() {
     stage "$pkg" "$tmp/pin"
     echo "Pinned $pkg."
   done
-  "$TAR" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu -C "$tmp/pin" -cf - . |
+  "$TAR" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX --format=gnu \
+    -C "$tmp/pin" -cf - . |
     gzip -9n >"$ARCHIVE"
   manifest "$tmp/pin" >"$MANIFEST"
 }
