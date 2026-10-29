@@ -115,6 +115,8 @@ jobs:
               { name: 'gitleaks scan' },
               // Red on env-wide changes until the PR carries the `environment-breaking` label.
               { name: 'deployment-env-wide change guard' },
+              // Red when the Noir pin moves a class id or refund circuit vk without its kind's label.
+              { name: 'Noir pin gate' },
               // Path-filtered: only runs when `noir-projects/**` changes.
               // Treat its absence on this SHA as a non-blocking skip.
               { name: 'noir check + test', skipOk: true },

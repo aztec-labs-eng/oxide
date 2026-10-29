@@ -109,9 +109,24 @@ jobs:
           NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
         run: ./bootstrap.sh
 
-      - name: Check Noir pins
-        # obsidion-wallet reads these pins instead of compiling the packages, so they must equal what this tree builds.
-        run: ./noir-projects/pin.sh --check
+      - name: Check the committed Noir pins
+        id: noir-pins
+        # obsidion-wallet reads these pins instead of compiling the packages. ./bootstrap.sh re-pins, so a diff here is
+        # a pin the PR did not commit.
+        run: |
+          git diff --exit-code --stat -- noir-projects/pinned-noir-artifacts.tar.gz noir-projects/pinned-noir-artifacts.json || {
+            echo "::error title=Uncommitted Noir pin::./bootstrap.sh re-pinned the Noir packages this PR changes. Commit noir-projects/pinned-noir-artifacts.tar.gz and .json from your build, or from this run's noir-pins artifact."
+            exit 1
+          }
+
+      - name: Upload the re-pinned Noir pins
+        if: failure() && steps.noir-pins.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: noir-pins
+          path: |
+            noir-projects/pinned-noir-artifacts.tar.gz
+            noir-projects/pinned-noir-artifacts.json
 
       - name: List the migration test shards
         # One shard for each source in the source list, so a new source gets its own shard with no change here.

@@ -1,0 +1,103 @@
+name: CI - Noir Pin Gate
+
+# Fails a PR whose Noir pin moves a deployed class id or a refund circuit's vk, unless the PR carries the label for that
+# package's kind (noir-projects/pin.sh). It compares the committed manifests only, so a label change re-evaluates it in
+# seconds. ci-e2e checks that the committed pin equals what the tree builds.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
+  # Present-and-green on main and next pushes so ci-required (which also runs on push) finds the check.
+  push:
+    branches: [main, next]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ci-noir-pin-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  noir-pin-gate:
+    name: Noir pin gate
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require a label for each kind of breaking pin change
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const MANIFEST = 'noir-projects/pinned-noir-artifacts.json';
+            const LABELS = {
+              core: 'l2-core-breaking',
+              periphery: 'l2-periphery-breaking',
+              refund: 'refund-circuit-breaking',
+            };
+
+            const pr = context.payload.pull_request;
+            if (!pr) {
+              core.info('Not a PR event; nothing to gate.');
+              return;
+            }
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+
+            const manifestAt = async (ref) => {
+              try {
+                const { data } = await github.rest.repos.getContent({ ...repo, path: MANIFEST, ref });
+                return JSON.parse(Buffer.from(data.content, 'base64').toString('utf8'));
+              } catch (err) {
+                if (err.status === 404) return null;
+                throw err;
+              }
+            };
+            const { data: compare } = await github.rest.repos.compareCommits({
+              ...repo,
+              base: pr.base.sha,
+              head: pr.head.sha,
+            });
+            const [base, head] = await Promise.all([manifestAt(compare.merge_base_commit.sha), manifestAt(pr.head.sha)]);
+            if (!base || !head) {
+              core.info('No pin on one side; nothing to compare.');
+              return;
+            }
+
+            // What a deployment sees: a contract's class id, a refund circuit's vk.
+            const identity = (key, entry) => {
+              if (!entry) return undefined;
+              if (entry.kind === 'refund') return key.endsWith('/vk') ? entry.sha256 : null;
+              return entry.classId ?? null;
+            };
+            const moved = {};
+            for (const key of new Set([...Object.keys(base), ...Object.keys(head)])) {
+              const kind = (head[key] ?? base[key]).kind;
+              if (!LABELS[kind]) continue;
+              const before = identity(key, base[key]);
+              const after = identity(key, head[key]);
+              if (before === null || after === null || before === after) continue;
+              (moved[kind] ??= []).push(key);
+            }
+
+            const labels = new Set(pr.labels.map((l) => l.name));
+            const missing = [];
+            for (const [kind, keys] of Object.entries(moved)) {
+              const label = LABELS[kind];
+              if (labels.has(label)) {
+                core.notice(`'${label}' acknowledges: ${keys.join(', ')}`);
+              } else {
+                missing.push(`${label}: ${keys.join(', ')}`);
+              }
+            }
+            if (missing.length) {
+              core.setFailed(
+                `This PR moves a deployed Noir class id or refund circuit vk. Add each label to acknowledge it:\n` +
+                  missing.map((m) => `  - ${m}`).join('\n'),
+              );
+            } else if (Object.keys(moved).length === 0) {
+              core.info('No class id or refund circuit vk moves.');
+            }

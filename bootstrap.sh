@@ -15,6 +15,8 @@ build() {
   ./l1-contracts/bootstrap.sh generate
   ./l1-contracts/bootstrap.sh build
   (cd yarn-project && ./bootstrap.sh build --skip-install)
+  # The pin needs yarn-project's @aztec-labs/stdlib for class ids, so it runs last.
+  ./noir-projects/pin.sh
 }
 
 format() {

@@ -6,7 +6,19 @@
 # repository still read target/.
 #   pinned-noir-artifacts.tar.gz — <package>/<artifact>.json for each package, and <package>/vk for each circuit: the EVM
 #                                  vk that its verifier in l1-contracts/src/generated/ is generated from
-#   pinned-noir-artifacts.json   — the sha256 of each file in the archive, and the class id of each contract
+#   pinned-noir-artifacts.json   — the sha256 of each file in the archive, the class id of each contract, and the
+#                                  kind of each package
+#
+# A package's kind says what a change to it breaks. ci-noir-pin-gate.yml requires a PR label for each kind whose class
+# id or vk the PR moves:
+#   core      — the live network's core contracts: compatible again only after users migrate (l2-core-breaking)
+#   periphery — contracts beside the core: compatible again once they are redeployed (l2-periphery-breaking)
+#   refund    — refund circuits: a deployed portal keeps its verifier, so only the next migration changes
+#               (refund-circuit-breaking)
+#   test      — sandbox test contracts: no label
+#
+# ./bootstrap.sh re-pins after every build, so a change to a pinned package rewrites both files, and the PR commits them
+# with the change. CI fails when the committed pin differs from what the tree builds.
 #
 # The compiler writes absolute paths of this checkout and of nargo's dependency cache into an artifact's file_map. The
 # pin makes them relative, and the archive has fixed ordering, owners, modes and times, so a pin made on another machine
@@ -23,15 +35,17 @@ cd "$(dirname "$0")"
 ROOT="$(cd .. && pwd)"
 ARCHIVE=pinned-noir-artifacts.tar.gz
 MANIFEST=pinned-noir-artifacts.json
-PACKAGES=(
-  oxide_token_contract
-  broadcaster_contract
-  passkey_test_account_contract
-  name_notification_test_contract
-  frozen_notes_refund
-  frozen_deposits_refund
-  unprocessed_deposit_refund
+# <package>:<kind>
+PINNED=(
+  oxide_token_contract:core
+  broadcaster_contract:periphery
+  passkey_test_account_contract:test
+  name_notification_test_contract:test
+  frozen_notes_refund:refund
+  frozen_deposits_refund:refund
+  unprocessed_deposit_refund:refund
 )
+PACKAGES=("${PINNED[@]%%:*}")
 
 TAR=tar
 tar --version 2>/dev/null | grep -q 'GNU tar' || TAR=gtar
@@ -50,10 +64,11 @@ relative_paths() {
   ' "$1"
 }
 
-# Prints the manifest of an unpacked pin: the sha256 of each file, and the class id of each contract artifact.
+# Prints the manifest of an unpacked pin: the sha256 of each file, the class id of each contract artifact, and the kind
+# of each package.
 manifest() {
   # shellcheck disable=SC2016 # the quoted text is JavaScript
-  ROOT="$ROOT" node --input-type=module -e '
+  ROOT="$ROOT" KINDS="${PINNED[*]}" node --input-type=module -e '
     import { createHash } from "node:crypto";
     import { readdirSync, readFileSync } from "node:fs";
     import { createRequire } from "node:module";
@@ -62,11 +77,12 @@ manifest() {
     const { loadContractArtifact } = await import(require.resolve("@aztec-labs/stdlib/abi"));
     const { getContractClassFromArtifact } = await import(require.resolve("@aztec-labs/stdlib/contract"));
     const dir = process.argv[1];
+    const kinds = Object.fromEntries(process.env.KINDS.split(" ").map((entry) => entry.split(":")));
     const out = {};
     for (const pkg of readdirSync(dir).sort()) {
       for (const file of readdirSync(path.join(dir, pkg)).sort()) {
         const bytes = readFileSync(path.join(dir, pkg, file));
-        const entry = { sha256: createHash("sha256").update(bytes).digest("hex") };
+        const entry = { kind: kinds[pkg], sha256: createHash("sha256").update(bytes).digest("hex") };
         const json = file.endsWith(".json") ? JSON.parse(bytes.toString("utf8")) : undefined;
         if (json?.functions) {
           entry.classId = (await getContractClassFromArtifact(loadContractArtifact(json))).id.toString();
@@ -138,7 +154,6 @@ check() {
     stage "$pkg" "$tmp/built"
     if ! diff -rq "$tmp/built/$pkg" "$tmp/pin/$pkg" >&2; then
       echo "FAIL: what $pkg builds differs from its pin. Repin with ./noir-projects/pin.sh $pkg and commit." >&2
-      echo "      If the repin changes a class id or a vk, the wallet needs a migration or a new deployment." >&2
       fail=1
     fi
   done
