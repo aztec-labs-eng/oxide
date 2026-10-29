@@ -64,8 +64,12 @@ jobs:
               head: pr.head.sha,
             });
             const [base, head] = await Promise.all([manifestAt(compare.merge_base_commit.sha), manifestAt(pr.head.sha)]);
-            if (!base || !head) {
-              core.info('No pin on one side; nothing to compare.');
+            if (!base) {
+              core.info('No pin at the merge base; nothing to compare.');
+              return;
+            }
+            if (!head) {
+              core.setFailed(`This PR deletes ${MANIFEST}, which obsidion-wallet reads.`);
               return;
             }
 

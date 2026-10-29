@@ -66,8 +66,9 @@ relative_paths() {
 # Prints the manifest of an unpacked pin: the sha256 of each file, the class id of each contract artifact, and the kind
 # of each package.
 manifest() {
-  # shellcheck disable=SC2016 # the quoted text is JavaScript
-  ROOT="$ROOT" KINDS="${PINNED[*]}" node --input-type=module -e '
+  # A file, not `node --input-type=module -e`: bb.js's WASM fallback starts workers that inherit node's flags, and
+  # --input-type breaks them.
+  cat >"$tmp/manifest.mjs" <<'JS'
     import { createHash } from "node:crypto";
     import { readdirSync, readFileSync } from "node:fs";
     import { createRequire } from "node:module";
@@ -75,7 +76,7 @@ manifest() {
     const require = createRequire(path.join(process.env.ROOT, "yarn-project/oxide-client/package.json"));
     const { loadContractArtifact } = await import(require.resolve("@aztec-labs/stdlib/abi"));
     const { getContractClassFromArtifact } = await import(require.resolve("@aztec-labs/stdlib/contract"));
-    const dir = process.argv[1];
+    const dir = process.argv[2];
     const kinds = Object.fromEntries(process.env.KINDS.split(" ").map((entry) => entry.split(":")));
     const out = {};
     for (const pkg of readdirSync(dir).sort()) {
@@ -90,7 +91,8 @@ manifest() {
       }
     }
     process.stdout.write(JSON.stringify(out, null, 2) + "\n");
-  ' "$1"
+JS
+  ROOT="$ROOT" KINDS="${PINNED[*]}" node "$tmp/manifest.mjs" "$1"
 }
 
 built_artifacts() { find "$1/target" -maxdepth 1 -name '*.json' | sort; }

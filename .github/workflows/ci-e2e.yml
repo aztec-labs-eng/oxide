@@ -114,7 +114,12 @@ jobs:
         # obsidion-wallet reads these pins instead of compiling the packages. ./bootstrap.sh re-pins, so a diff here is
         # a pin the PR did not commit.
         run: |
-          git diff --exit-code --stat -- noir-projects/pinned-noir-artifacts.tar.gz noir-projects/pinned-noir-artifacts.json || {
+          pins=(noir-projects/pinned-noir-artifacts.tar.gz noir-projects/pinned-noir-artifacts.json)
+          git ls-files --error-unmatch -- "${pins[@]}" >/dev/null || {
+            echo "::error title=Missing Noir pin::Both pin files must stay committed: obsidion-wallet reads them."
+            exit 1
+          }
+          git diff --exit-code --stat -- "${pins[@]}" || {
             echo "::error title=Uncommitted Noir pin::./bootstrap.sh re-pinned the Noir packages this PR changes. Commit noir-projects/pinned-noir-artifacts.tar.gz and .json from your build, or from this run's noir-pins artifact."
             exit 1
           }
