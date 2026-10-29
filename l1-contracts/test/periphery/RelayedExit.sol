@@ -63,11 +63,11 @@ abstract contract RelayedExit is RelayedWithdrawal {
     return _relayExit(inner, recipient);
   }
 
-  function _relayFrozenDepositsRefund() internal returns (uint256 txGas, uint256 priced) {
+  function _relayFrozenDepositsRefund(uint256 _deposits) internal returns (uint256 txGas, uint256 priced) {
     frozenDepositsRefundVerifier.setAcceptAll(true);
     _freeze();
     (bytes memory inner, address recipient) =
-      _frozenDepositsRefundCall(1, RELAYED_REFUND_AMOUNT, RELAYED_REFUND_TIP, address(operationExecutor));
+      _frozenDepositsRefundCall(1, RELAYED_REFUND_AMOUNT, RELAYED_REFUND_TIP, address(operationExecutor), _deposits);
     return _relayExit(inner, recipient);
   }
 
@@ -131,15 +131,20 @@ abstract contract RelayedExit is RelayedWithdrawal {
     );
   }
 
-  function _frozenDepositsRefundCall(uint256 _seed, uint256 _amount, uint256 _tip, address _tipRecipient)
-    internal
-    returns (bytes memory callData, address recipient)
-  {
+  function _frozenDepositsRefundCall(
+    uint256 _seed,
+    uint256 _amount,
+    uint256 _tip,
+    address _tipRecipient,
+    uint256 _deposits
+  ) internal returns (bytes memory callData, address recipient) {
     recipient = address(uint160(uint256(keccak256(abi.encode("depositRecipient", _seed)))));
     WithdrawParams memory p = _refundParams(recipient, _amount, _tip);
 
-    bytes32[] memory nullifiers = new bytes32[](1);
-    nullifiers[0] = keccak256(abi.encode("depositNullifier", _seed));
+    bytes32[] memory nullifiers = new bytes32[](_deposits);
+    for (uint256 i = 0; i < _deposits; i++) {
+      nullifiers[i] = keccak256(abi.encode("depositNullifier", _seed, i));
+    }
     (bytes memory proof,) = _fixtureProof("frozen_deposits_refund");
 
     callData = abi.encodeCall(

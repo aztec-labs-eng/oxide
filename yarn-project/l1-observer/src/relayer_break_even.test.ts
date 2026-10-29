@@ -62,9 +62,9 @@ describe('readRelayerPrices', () => {
     expect(failures).toEqual([]);
     expect(value.get('v1')).toEqual([
       minTip('withdrawal', 6_734_800_000_000_000_000n),
-      minTip('frozen_notes_refund', 82_336_000_000_000_000_000n),
-      minTip('frozen_deposits_refund', 71_794_000_000_000_000_000n),
-      minTip('unprocessed_deposit_refund', 73_300_000_000_000_000_000n),
+      minTip('frozen_notes_refund', 48_601_600_000_000_000_000n),
+      minTip('frozen_deposits_refund', 37_156_000_000_000_000_000n),
+      minTip('unprocessed_deposit_refund', 33_240_400_000_000_000_000n),
       breakEven('deposit', 1_089_943_502n),
       breakEven('user_op', 364_530_744n),
     ]);
@@ -81,9 +81,9 @@ describe('readRelayerPrices', () => {
     expect(failures).toEqual([]);
     expect(value.get('v1')).toEqual([
       minTip('withdrawal', 15_434_800_000_000_000_000n),
-      minTip('frozen_notes_refund', 166_336_000_000_000_000_000n),
-      minTip('frozen_deposits_refund', 145_294_000_000_000_000_000n),
-      minTip('unprocessed_deposit_refund', 148_300_000_000_000_000_000n),
+      minTip('frozen_notes_refund', 99_001_600_000_000_000_000n),
+      minTip('frozen_deposits_refund', 76_156_000_000_000_000_000n),
+      minTip('unprocessed_deposit_refund', 68_340_400_000_000_000_000n),
       breakEven('deposit', 74_161_958n),
       breakEven('user_op', 0n),
     ]);
@@ -107,9 +107,9 @@ describe('readRelayerPrices', () => {
     const prices = value.get('v1')!;
     expect(prices.filter(price => price.tokenSymbol === 'sUSDS')).toEqual([
       minTip('withdrawal', 8_734_800_000_000_000_000n, 'sUSDS'),
-      minTip('frozen_notes_refund', 84_336_000_000_000_000_000n, 'sUSDS'),
-      minTip('frozen_deposits_refund', 73_794_000_000_000_000_000n, 'sUSDS'),
-      minTip('unprocessed_deposit_refund', 75_300_000_000_000_000_000n, 'sUSDS'),
+      minTip('frozen_notes_refund', 50_601_600_000_000_000_000n, 'sUSDS'),
+      minTip('frozen_deposits_refund', 39_156_000_000_000_000_000n, 'sUSDS'),
+      minTip('unprocessed_deposit_refund', 35_240_400_000_000_000_000n, 'sUSDS'),
       breakEven('deposit', 148_323_917n, 'sUSDS'),
       breakEven('user_op', 0n, 'sUSDS'),
     ]);
@@ -199,7 +199,7 @@ describe('readRelayerPrices', () => {
   });
 });
 
-const EXIT_GAS_CEILINGS = [290_000n, 2_800_000n, 2_450_000n, 2_500_000n];
+const EXIT_GAS_CEILINGS = [290_000n, 1_680_000n, 1_300_000n, 1_170_000n];
 const SWEEP_CONSTANTS: Record<string, bigint> = {
   SWEEP_GAS_DEPLOY_ALLOWANCE: 84_000n,
   SWEEP_GAS_DEPOSIT_CEILING: 270_000n,

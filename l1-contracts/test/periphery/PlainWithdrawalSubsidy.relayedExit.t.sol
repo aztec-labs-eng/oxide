@@ -32,9 +32,17 @@ contract PlainWithdrawalSubsidyRelayedExitTest is RelayedExit, PricedExitAsserti
     _assertPaysItsGas("frozen notes refund, most notes", txGas, priced);
   }
 
-  function test_GivenAFrozenDepositsRefund_ThenTheSubsidyPaysItsGas() external givenTeeIsRegistered("tee") {
-    (uint256 txGas, uint256 priced) = _relayFrozenDepositsRefund();
-    _assertPaysItsGas("frozen deposit refund", txGas, priced);
+  function test_GivenAOneDepositFrozenDepositsRefund_ThenTheSubsidyPaysItsGas() external givenTeeIsRegistered("tee") {
+    (uint256 txGas, uint256 priced) = _relayFrozenDepositsRefund(1);
+    _assertPaysItsGas("frozen deposits refund, one deposit", txGas, priced);
+  }
+
+  function test_GivenAFrozenDepositsRefundOfTheMostDeposits_ThenTheSubsidyPaysItsGas()
+    external
+    givenTeeIsRegistered("tee")
+  {
+    (uint256 txGas, uint256 priced) = _relayFrozenDepositsRefund(OxideConstants.MAX_FROZEN_DEPOSITS_PER_REFUND);
+    _assertPaysItsGas("frozen deposits refund, most deposits", txGas, priced);
   }
 
   function test_GivenAnUnprocessedDepositRefund_ThenTheSubsidyPaysItsGas() external givenTeeIsRegistered("tee") {
@@ -57,8 +65,11 @@ contract PlainWithdrawalSubsidyRelayedExitTest is RelayedExit, PricedExitAsserti
     );
   }
 
-  function test_GivenAFrozenDepositsRefund_ThenTheCeilingCoversItsChainCost() external givenTeeIsRegistered("tee") {
-    (uint256 txGas,) = _relayFrozenDepositsRefund();
+  function test_GivenAFrozenDepositsRefundOfTheMostDeposits_ThenTheCeilingCoversItsChainCost()
+    external
+    givenTeeIsRegistered("tee")
+  {
+    (uint256 txGas,) = _relayFrozenDepositsRefund(OxideConstants.MAX_FROZEN_DEPOSITS_PER_REFUND);
     _assertCeilingCovers(
       IExecutor.Flow.FrozenDepositsRefund, txGas + _frozenDepositVerificationGas() + HARNESS_TO_CHAIN_WITHDRAWAL_RELAY
     );

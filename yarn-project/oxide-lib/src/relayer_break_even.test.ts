@@ -63,9 +63,9 @@ describe('withdrawalMinTip', () => {
     ['withdrawal: base fee below the start price', { baseFeeWei: GWEI / 2n }, 478_500_000_000_000_000n],
     ['withdrawal: priority fee above MAX_PRIORITY_FEE_WEI', { priorityFeeWei: GWEI }, 6_787_000_000_000_000_000n],
     ['withdrawal: no subsidy', { maxSubsidy: 0n }, 8_743_500_000_000_000_000n],
-    ['frozen notes refund', { ...refund, exitGasCeiling: 2_800_000n }, 82_420_000_000_000_000_000n],
-    ['frozen deposit refund', { ...refund, exitGasCeiling: 2_450_000n }, 71_867_500_000_000_000_000n],
-    ['unprocessed deposit refund', { ...refund, exitGasCeiling: 2_500_000n }, 73_375_000_000_000_000_000n],
+    ['frozen notes refund', { ...refund, exitGasCeiling: 1_680_000n }, 48_652_000_000_000_000_000n],
+    ['frozen deposit refund', { ...refund, exitGasCeiling: 1_300_000n }, 37_195_000_000_000_000_000n],
+    ['unprocessed deposit refund', { ...refund, exitGasCeiling: 1_170_000n }, 33_275_500_000_000_000_000n],
     ['refund: the subsidy pays all the gas', { ...refund, maxSubsidy: 100n * E18, subsidyBalance: 100n * E18 }, 0n],
     ['legacy withdrawal: subsidy at its cap', { legacyExecutor: true }, 15_443_500_000_000_000_000n],
     ['legacy withdrawal: zero base fee', { legacyExecutor: true, baseFeeWei: 0n }, 43_500_000_000_000_000n],
@@ -88,7 +88,7 @@ describe('withdrawalMinTip', () => {
   });
 
   it('frozen notes refund at a fractional price: the tip covers the rounded-up gas cost', () => {
-    const input = { ...withdrawal, ...refund, exitGasCeiling: 2_800_000n, tokenWeiPerEth: 3_000n * E18 + 10n ** 10n };
+    const input = { ...withdrawal, ...refund, exitGasCeiling: 1_680_000n, tokenWeiPerEth: 3_000n * E18 + 10n ** 10n };
     const minTip = withdrawalMinTip(input);
     expect(withdrawalProfitable(input, minTip)).toBe(true);
     expect(withdrawalProfitable(input, minTip - 1n)).toBe(false);

@@ -52,9 +52,9 @@ contract PlainWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
   uint8 public constant FEED_DECIMALS = 8;
 
   uint256 public constant WITHDRAWAL_GAS_CEILING = 290_000;
-  uint256 public constant FROZEN_NOTES_REFUND_GAS_CEILING = 2_800_000;
-  uint256 public constant FROZEN_DEPOSITS_REFUND_GAS_CEILING = 2_450_000;
-  uint256 public constant UNPROCESSED_DEPOSIT_REFUND_GAS_CEILING = 2_500_000;
+  uint256 public constant FROZEN_NOTES_REFUND_GAS_CEILING = 1_680_000;
+  uint256 public constant FROZEN_DEPOSITS_REFUND_GAS_CEILING = 1_300_000;
+  uint256 public constant UNPROCESSED_DEPOSIT_REFUND_GAS_CEILING = 1_170_000;
 
   uint256 public constant TX_INTRINSIC_GAS = 21_000;
   uint256 public constant EXIT_PATH_GAS = 29_400;
