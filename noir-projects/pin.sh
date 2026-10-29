@@ -96,7 +96,12 @@ stage() {
   for json in $(built_artifacts "$pkg"); do
     relative_paths "$json" >"$dir/$pkg/$(basename "$json")"
   done
-  if [ -f "$pkg/target/keys/vk" ]; then
+  # A circuit's pin needs its vk: its L1 verifier is generated from it.
+  if grep -q '^type = "bin"' "$pkg/Nargo.toml"; then
+    [ -f "$pkg/target/keys/vk" ] || {
+      echo "missing $pkg/target/keys/vk — build first: ./noir-projects/bootstrap.sh $pkg" >&2
+      exit 1
+    }
     cp "$pkg/target/keys/vk" "$dir/$pkg/vk"
   fi
 }
@@ -115,8 +120,11 @@ pin() {
   done
   "$TAR" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX --format=gnu \
     -C "$tmp/pin" -cf - . |
-    gzip -9n >"$ARCHIVE"
-  manifest "$tmp/pin" >"$MANIFEST"
+    gzip -9n >"$tmp/archive"
+  manifest "$tmp/pin" >"$tmp/manifest"
+  # Replaces the committed pair only once both are written.
+  mv "$tmp/archive" "$ARCHIVE"
+  mv "$tmp/manifest" "$MANIFEST"
 }
 
 check() {
