@@ -3,7 +3,7 @@ import path from 'node:path';
 
 import { parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
 import { environmentName } from '../lib/environment.js';
-import { seedName } from '../lib/seed_aliases.js';
+import { seedName } from '../lib/seed_name.js';
 import { sha256 } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
 
@@ -219,7 +219,7 @@ function seedPath(environment: unknown, bridgeId: unknown): string {
     seedsDirectory(),
     stringField(environment, 'environment', environmentName),
     'bridges',
-    `${seedName(parseUnitId('bridge', bridgeId))}.json`,
+    `${seedName(environment, parseUnitId('bridge', bridgeId))}.json`,
   );
 }
 

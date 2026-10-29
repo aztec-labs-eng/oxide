@@ -42,7 +42,6 @@ publication: manifest|plan|entry    # plan:     deploy and check the units, save
                                     # entry:    also save the deployment record
                                     # manifest: also publish the manifests
 version_bump: patch                 # minor: start a new minor version label
-seed_aliases: bfc-dev-0a1b2c3d=bfc-dev  # optional: a unit reads the seed of another name (see Nightly deployment)
 host_release_reference: '{"path":…,"sha256":…}'  # optional: use this host release; the run builds none
 ```
 

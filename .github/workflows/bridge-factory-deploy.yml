@@ -16,10 +16,6 @@ on:
         description: Host release {path,sha256} that the calling run built; the TeeRegistry accepts its PCR0
         required: true
         type: string
-      seed_aliases:
-        description: Units of this run that read another seed, as ID=seed pairs separated by commas
-        required: false
-        type: string
   workflow_dispatch:
     inputs:
       environment:
@@ -33,10 +29,6 @@ on:
       host_release_reference:
         description: Host release {path,sha256} whose PCR0 the TeeRegistry accepts for the life of the factory
         required: true
-        type: string
-      seed_aliases:
-        description: Optional units that read another seed, as ID=seed pairs separated by commas
-        required: false
         type: string
 
 permissions:
@@ -62,7 +54,6 @@ jobs:
       BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id }}
       UNIT_ID: ${{ inputs.bridge_factory_id }}
       HOST_RELEASE_REFERENCE: ${{ inputs.host_release_reference }}
-      OXIDE_SEED_ALIASES: ${{ inputs.seed_aliases }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

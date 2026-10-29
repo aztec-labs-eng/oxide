@@ -11,7 +11,6 @@
   "catalogPrefix": "oxide-poc/v6-dev/",
   "globalOtelEndpoint": "https://otel.aztec-labs.com",
   "ciAllowedRefs": ["refs/heads/main", "refs/heads/next", "refs/heads/rq/v6-rehearsals"],
-  "allowAccountsAdoption": true,
   "chain": {
     "chainId": 11155111,
     "genesisHash": "0x25a5cc106eea7138acab33231d7160d69cb777ee0c2c553fcddf5138993e6dd9",
@@ -19,9 +18,9 @@
     "registryCodeHash": "0xa6f9db74a1a5cfba93197f11187a697b9ee16f09b1fd9599092e4879e1310439"
   },
   "allowUnprofitableRelayer": true,
+  "hashedUnitIds": true,
   "nightly": {
     "deploymentType": "oxide-app",
-    "seedTag": "mig-v6-1",
     "features": ["sky"]
   },
   "l1ObserverTokenSymbols": ["TST", "sUSDS"]

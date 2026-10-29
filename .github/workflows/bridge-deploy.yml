@@ -16,10 +16,6 @@ on:
         required: false
         type: string
         default: ''
-      seed_aliases:
-        description: Units of this run that read another seed, as ID=seed pairs separated by commas
-        required: false
-        type: string
   workflow_dispatch:
     inputs:
       environment:
@@ -35,10 +31,6 @@ on:
         required: false
         type: string
         default: ''
-      seed_aliases:
-        description: Optional units that read another seed, as ID=seed pairs separated by commas
-        required: false
-        type: string
 
 permissions:
   contents: read
@@ -60,7 +52,6 @@ jobs:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       BRIDGE_ID: ${{ inputs.bridge_id }}
       UNIT_ID: ${{ inputs.bridge_id }}
-      OXIDE_SEED_ALIASES: ${{ inputs.seed_aliases }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

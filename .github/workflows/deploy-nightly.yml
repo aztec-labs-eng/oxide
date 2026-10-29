@@ -55,7 +55,9 @@ jobs:
       deployment_id: ${{ steps.plan.outputs.deployment_id }}
       channel_id: ${{ steps.plan.outputs.channel_id }}
       features: ${{ steps.plan.outputs.features }}
-      seed_aliases: ${{ steps.plan.outputs.seed_aliases }}
+      accounts_id: ${{ steps.plan.outputs.accounts_id }}
+      name_core_id: ${{ steps.plan.outputs.name_core_id }}
+      operator_id: ${{ steps.plan.outputs.operator_id }}
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment || 'v6-dev' }}
       HOST_RELEASE_REFERENCE: ${{ needs.host_release.outputs.ref }}
@@ -151,7 +153,9 @@ jobs:
       deployment_id: ${{ needs.plan.outputs.deployment_id }}
       channel_id: ${{ needs.plan.outputs.channel_id }}
       features: ${{ needs.plan.outputs.features }}
-      seed_aliases: ${{ needs.plan.outputs.seed_aliases }}
+      accounts_id: ${{ needs.plan.outputs.accounts_id }}
+      name_core_id: ${{ needs.plan.outputs.name_core_id }}
+      operator_id: ${{ needs.plan.outputs.operator_id }}
       host_release_reference: ${{ needs.host_release.outputs.ref }}
       publication: ${{ inputs.publication || 'manifest' }}
       version_bump: patch

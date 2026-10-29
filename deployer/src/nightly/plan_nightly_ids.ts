@@ -21,18 +21,30 @@ import {
   rowKeyPattern,
 } from '../forwarding_table/forwarding_table.js';
 import { parseJson, record, requireValue, root, run, stringField } from '../lib/commands.js';
-import { deployEnvironment, environmentName } from '../lib/environment.js';
+import { deployEnvironment, environmentName, hashedUnitIds } from '../lib/environment.js';
 import { l1Rpc } from '../lib/l2.js';
+import { seedName } from '../lib/seed_name.js';
 import { maxUnitIdLength, parseUnitId, unitIdPattern } from '../lib/unit_id.js';
 import { canonicalSha256, readCurrent, readRecord, s3Store } from '../lib/unit_record.js';
+import { readAccountsSeed } from '../names/accounts.js';
+import { domainOwner, nameOwner, resolverOperator } from '../names/common.js';
 
-// The nightly deployment of an environment, from the `nightly` object of its profile. Its seeds have stable names
-// from one seed tag, such as bfc-<tag>, brg-<row>-<tag> and fea-<key>-<tag>.
+// The nightly deployment of an environment, from the `nightly` object of its profile. The environment has hashed unit
+// IDs (seed_name.ts), and its seeds have names without a tag: bfc, brg-<row> (brg for a bridge deployment), ftb,
+// fea-<key>, acc and nc.
 export type NightlyConfig = {
   deploymentType: DeploymentType;
-  seedTag: string;
   channel: boolean;
   features: string[];
+};
+
+// The environment settings that the names units are fixed to, and the accounts seed when the accounts adopt existing
+// contracts.
+export type NameSettings = {
+  owner: string;
+  domainOwner: string;
+  operator: string;
+  accountsSeedSha256: string | null;
 };
 
 // The build outputs and the measurement that the fixed values of the units come from.
@@ -69,6 +81,8 @@ export type NightlySeeds = {
   bridges: Record<string, BridgeSeedFile>;
   forwardingTable: ForwardingTableSeed | null;
   features: Record<string, FeatureSeedFile>;
+  // Only for an app.
+  names: NameSettings | null;
 };
 
 export type NightlyPlan = {
@@ -86,16 +100,15 @@ export type NightlyPlan = {
   operatorId: string | null;
   featureIds: Record<string, string>;
   deploymentId: string;
-  // Unit ID by seed name, for the units whose ID is not their seed name.
-  seedAliases: Record<string, string>;
 };
 
-const seedTagPattern = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
+// Deploy Oxide needs a unit tag, but a nightly run sets every unit ID, so the tag names no unit.
+const nightlyUnitTag = 'nightly';
 const featureKeyPattern = /^[a-z][a-z0-9]{0,11}$/;
 
 export function parseNightlyConfig(value: unknown, what: string): NightlyConfig {
   const config = record(value, what);
-  const known = ['deploymentType', 'seedTag', 'channel', 'features'];
+  const known = ['deploymentType', 'channel', 'features'];
   const unknown = Object.keys(config).filter(key => !known.includes(key));
   requireValue(unknown.length === 0, `${what} has unknown fields: ${unknown.join(', ')}`);
   requireValue(
@@ -103,8 +116,6 @@ export function parseNightlyConfig(value: unknown, what: string): NightlyConfig 
     `${what}.deploymentType must be oxide-app or oxide-bridge`,
   );
   const deploymentType = config.deploymentType as DeploymentType;
-  const seedTag = stringField(config.seedTag, `${what}.seedTag`, seedTagPattern);
-  requireValue(seedTag.length <= 15, `${what}.seedTag must have at most 15 characters`);
   requireValue(config.channel === undefined || typeof config.channel === 'boolean', `${what}.channel must be a boolean`);
   requireValue(
     deploymentType === 'oxide-bridge' || config.channel === undefined,
@@ -118,19 +129,15 @@ export function parseNightlyConfig(value: unknown, what: string): NightlyConfig 
   requireValue(new Set(features).size === features.length, `${what}.features lists a key twice`);
   return {
     deploymentType,
-    seedTag,
     channel: deploymentType === 'oxide-app' || config.channel === true,
     features: [...(features as string[])].sort(),
   };
 }
 
 // The ID of a unit that is replaced only when one of its fixed inputs changes: its seed name and a digest of them.
-function rotatingId(seed: string, inputs: unknown): string {
+function hashedId(seed: string, inputs: unknown): string {
   const id = `${seed}-${canonicalSha256(inputs).slice(0, 8)}`;
-  requireValue(
-    unitIdPattern.test(id) && id.length <= maxUnitIdLength,
-    `${id} is longer than ${maxUnitIdLength} characters; use a shorter nightly seed tag`,
-  );
+  requireValue(unitIdPattern.test(id) && id.length <= maxUnitIdLength, `${id} is not a valid unit ID`);
   return id;
 }
 
@@ -147,26 +154,20 @@ function sameIntents(a: RowIntents, b: RowIntents | undefined): boolean {
 // - Each feature, from its project, its L2 and its bridges.
 // - The forwarding table, from its code, its L2, and the bridge and fees of each row. The current table stays while
 //   the run only adds rows or intents to it, as the table is append-only.
-// - The deployment, from its bridges and features. The current deployment stays while the run only adds bridges or
-//   features to it.
-// The accounts, name-core and resolver operator have no fixed value that a build changes, so they keep the IDs of
-// their seed tag.
+// - The deployment, from its accounts, bridges and features. The current deployment stays while the run only adds
+//   bridges or features to it.
+// - The accounts, from their owner, their domain owner and the contracts that their seed adopts.
+// - The name-core, from its accounts and its initial beneficiary, the name owner.
+// - The resolver operator, from its accounts and the operator address.
 export function planNightlyIds(
   config: NightlyConfig,
   seeds: NightlySeeds,
   digests: CodeDigests,
   previous: PreviousDeployment | null,
 ): NightlyPlan {
-  const tag = config.seedTag;
   const app = config.deploymentType === 'oxide-app';
   // A feature binds bridge keys, and an oxide-bridge run gives its bridge a key only through bridge_key.
   requireValue(app || config.features.length === 0, 'an oxide-bridge nightly deployment takes no features');
-  const seedAliases: Record<string, string> = {};
-  const rotate = (seed: string, inputs: unknown) => {
-    const id = rotatingId(seed, inputs);
-    seedAliases[seed] = id;
-    return id;
-  };
 
   const factorySeed = parseBridgeFactorySeedDocument(seeds.bridgeFactory);
   const factoryInputs = {
@@ -175,7 +176,7 @@ export function planNightlyIds(
     seed: JSON.parse(bridgeFactorySeedBytes(factorySeed).toString()),
   };
   const factoryDigest = canonicalSha256(factoryInputs);
-  const bridgeFactoryId = rotate(`bfc-${tag}`, factoryInputs);
+  const bridgeFactoryId = hashedId('bfc', factoryInputs);
   const rollupVersion = factorySeed.deployment.rollupVersion;
 
   const rowKeys = app ? Object.keys(seeds.forwardingTable?.rows ?? {}).sort() : ['bridge'];
@@ -183,19 +184,19 @@ export function planNightlyIds(
   const bridgeDigests: Record<string, string> = {};
   const bridgeIds: Record<string, string> = {};
   for (const key of rowKeys) {
-    const seed = app ? `brg-${key}-${tag}` : `brg-${tag}`;
+    const seed = app ? `brg-${key}` : 'brg';
     const document = seeds.bridges[key];
     requireValue(document, `the nightly deployment has no bridge seed ${seed}`);
     const { deployment } = document;
-    requireValue(deployment.rollupVersion === rollupVersion, `bridge seed ${seed} is on another L2 than bfc-${tag}`);
+    requireValue(deployment.rollupVersion === rollupVersion, `bridge seed ${seed} is on another L2 than bfc`);
     const inputs = { bridgeFactory: factoryDigest, deployment, token: document.token, tokenClassId: digests.tokenClassId };
     bridgeDigests[key] = canonicalSha256(inputs);
-    bridgeIds[key] = rotate(seed, inputs);
+    bridgeIds[key] = hashedId(seed, inputs);
   }
   const bridgeKeyById = Object.fromEntries(Object.entries(bridgeIds).map(([key, id]) => [id, key]));
 
-  const fleetId = rotate(`flt-${tag}`, { bridgeFactory: factoryDigest });
-  const channelId = rotate(`chn-${tag}`, {
+  const fleetId = hashedId('flt', { bridgeFactory: factoryDigest });
+  const channelId = hashedId('chn', {
     rollupVersion,
     code: digests.channel,
     broadcasterClassId: digests.broadcasterClassId,
@@ -204,10 +205,10 @@ export function planNightlyIds(
   const featureIds: Record<string, string> = {};
   const featureDigests: Record<string, string> = {};
   for (const key of config.features) {
-    const seed = `fea-${key}-${tag}`;
+    const seed = `fea-${key}`;
     const feature = seeds.features[key];
     requireValue(feature, `the nightly deployment has no feature seed ${seed}`);
-    requireValue(feature.rollupVersion === rollupVersion, `feature seed ${seed} is on another L2 than bfc-${tag}`);
+    requireValue(feature.rollupVersion === rollupVersion, `feature seed ${seed} is on another L2 than bfc`);
     const bridges = Object.fromEntries(
       Object.entries(feature.bridges).map(([role, rowKey]) => {
         requireValue(bridgeDigests[rowKey], `feature seed ${seed} binds row ${rowKey}, which the nightly table lacks`);
@@ -216,7 +217,7 @@ export function planNightlyIds(
     );
     const inputs = { project: feature.project, rollupVersion, bridges };
     featureDigests[key] = canonicalSha256(inputs);
-    featureIds[key] = rotate(seed, inputs);
+    featureIds[key] = hashedId(seed, inputs);
   }
 
   let forwardingTableId: string | null = null;
@@ -225,7 +226,6 @@ export function planNightlyIds(
     const rows = Object.fromEntries(
       rowKeys.map(key => [key, { bridge: bridgeDigests[key], intents: table.rows[key]!.intents }]),
     );
-    const seed = `ftb-${tag}`;
     const current = previous?.forwardingTable;
     const appendsToCurrent =
       current !== null &&
@@ -239,16 +239,28 @@ export function planNightlyIds(
             sameIntents({ [intent]: fees }, { [intent]: table.rows[key]!.intents[intent as keyof RowIntents] }),
           ),
       );
-    if (appendsToCurrent) {
-      forwardingTableId = current.id;
-      if (current.id !== seed) seedAliases[seed] = current.id;
-    } else {
-      forwardingTableId = rotate(seed, { code: digests.forwardingTable, rollupVersion, rows });
-    }
+    forwardingTableId = appendsToCurrent
+      ? current.id
+      : hashedId('ftb', { code: digests.forwardingTable, rollupVersion, rows });
   }
 
-  const accountsId = app ? `acc-${tag}` : null;
-  const deploymentSeed = `dep-${tag}`;
+  let accountsId: string | null = null;
+  let nameCoreId: string | null = null;
+  let operatorId: string | null = null;
+  if (app) {
+    const names = seeds.names;
+    requireValue(names, 'an app nightly deployment needs the name settings');
+    const accountsInputs = {
+      owner: names.owner.toLowerCase(),
+      domainOwner: names.domainOwner.toLowerCase(),
+      seed: names.accountsSeedSha256,
+    };
+    const accounts = canonicalSha256(accountsInputs);
+    accountsId = hashedId('acc', accountsInputs);
+    nameCoreId = hashedId('nc', { accounts, initialBeneficiary: names.owner.toLowerCase() });
+    operatorId = hashedId('rop', { accounts, operator: names.operator.toLowerCase() });
+  }
+
   const keepsDeployment =
     previous !== null &&
     previous.deploymentType === config.deploymentType &&
@@ -257,10 +269,15 @@ export function planNightlyIds(
     previous.features.every(id => Object.values(featureIds).includes(id));
   const deploymentId = keepsDeployment
     ? previous.id
-    : rotatingId(deploymentSeed, { deploymentType: config.deploymentType, bridges: bridgeDigests, features: featureDigests });
+    : hashedId('dep', {
+        deploymentType: config.deploymentType,
+        accounts: accountsId,
+        bridges: bridgeDigests,
+        features: featureDigests,
+      });
 
   return {
-    unitTag: tag,
+    unitTag: nightlyUnitTag,
     deploymentType: config.deploymentType,
     channel: config.channel,
     bridgeFactoryId,
@@ -269,11 +286,10 @@ export function planNightlyIds(
     channelId,
     forwardingTableId,
     accountsId,
-    nameCoreId: app ? `nc-${tag}` : null,
-    operatorId: app ? `rop-${tag}` : null,
+    nameCoreId,
+    operatorId,
     featureIds,
     deploymentId,
-    seedAliases,
   };
 }
 
@@ -400,36 +416,39 @@ export async function planNightlyIdsCommand(args: string[]): Promise<void> {
     'usage: plan_nightly_ids ENVIRONMENT RELEASES_BUCKET MAJOR_VERSION OUTPUT_FILE',
   );
   stringField(environment, 'environment', environmentName);
-  requireValue(
-    !process.env.OXIDE_SEED_ALIASES,
-    'plan_nightly_ids reads the seeds under their own names; unset OXIDE_SEED_ALIASES',
-  );
   const profile = record(readJson(path.join(root, 'environments/profiles', `${environment}.json`), 'profile'), 'profile');
   requireValue(profile.nightly !== undefined, `the ${environment} profile has no nightly deployment`);
+  requireValue(hashedUnitIds(environment), `the ${environment} profile must set hashedUnitIds for a nightly deployment`);
   const config = parseNightlyConfig(profile.nightly, `${environment} nightly`);
-  const tag = config.seedTag;
   const app = config.deploymentType === 'oxide-app';
+  // The plan reads each seed by its name, which must not look like a hashed ID.
+  const seed = (name: string) => {
+    requireValue(seedName(environment, name) === name, `seed name ${name} ends like a hashed unit ID`);
+    return name;
+  };
 
   const forwardingTable = app
-    ? parseForwardingTableSeedDocument(readJson(forwardingTableSeedFile(environment, `ftb-${tag}`), 'forwarding-table seed'))
+    ? parseForwardingTableSeedDocument(readJson(forwardingTableSeedFile(environment, seed('ftb')), 'forwarding-table seed'))
     : null;
   const rowKeys = app ? Object.keys(forwardingTable!.rows) : ['bridge'];
   for (const key of rowKeys) requireValue(key === 'bridge' || rowKeyPattern.test(key), `invalid row key ${key}`);
   const seeds: NightlySeeds = {
-    bridgeFactory: readJson(bridgeFactorySeedFile(environment, `bfc-${tag}`), 'bridge factory seed'),
+    bridgeFactory: readJson(bridgeFactorySeedFile(environment, seed('bfc')), 'bridge factory seed'),
     bridges: Object.fromEntries(
-      rowKeys.map(key => [
-        key,
-        readSeedFile(environment, app ? `brg-${key}-${tag}` : `brg-${tag}`),
-      ]),
+      rowKeys.map(key => [key, readSeedFile(environment, seed(app ? `brg-${key}` : 'brg'))]),
     ),
     forwardingTable,
     features: Object.fromEntries(
-      config.features.map(key => [
-        key,
-        readFeatureSeedFile(environment, `fea-${key}-${tag}`),
-      ]),
+      config.features.map(key => [key, readFeatureSeedFile(environment, seed(`fea-${key}`))]),
     ),
+    names: app
+      ? {
+          owner: nameOwner(environment),
+          domainOwner: domainOwner(environment),
+          operator: resolverOperator(environment),
+          accountsSeedSha256: readAccountsSeed(environment, seed('acc'))?.sha256 ?? null,
+        }
+      : null,
   };
   const host = hostMeasurement(
     bucket,
@@ -459,9 +478,9 @@ export async function planNightlyIdsCommand(args: string[]): Promise<void> {
     deployment_id: plan.deploymentId,
     channel_id: plan.channel ? plan.channelId : '',
     features: pairs(plan.featureIds),
-    seed_aliases: Object.entries(plan.seedAliases)
-      .map(([seed, id]) => `${id}=${seed}`)
-      .join(','),
+    accounts_id: plan.accountsId ?? '',
+    name_core_id: plan.nameCoreId ?? '',
+    operator_id: plan.operatorId ?? '',
   };
   writeFileSync(outputFile, `${JSON.stringify({ previous: previous?.id ?? null, plan, inputs }, null, 2)}\n`);
   console.log(JSON.stringify(inputs, null, 2));

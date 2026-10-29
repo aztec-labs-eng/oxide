@@ -82,10 +82,6 @@ on:
         default: patch
         type: choice
         options: [patch, minor]
-      seed_aliases:
-        description: Optional units that read another seed, as ID=seed pairs separated by commas
-        required: false
-        type: string
       host_release_reference:
         description: Optional host release {path,sha256} that an earlier job built from this commit; the run then builds none
         required: false
@@ -110,7 +106,7 @@ on:
         required: true
         type: string
       bridge_factory_id:
-        description: Optional bridge factory ID override; defaults to bfc-<unit_tag>. The bridge seed must name it.
+        description: Optional bridge factory ID override; defaults to bfc-<unit_tag>. The run deploys its bridges from it.
         required: false
         type: string
       bridge_id:
@@ -167,10 +163,6 @@ on:
         required: true
         default: patch
         type: string
-      seed_aliases:
-        description: Optional units that read another seed, as ID=seed pairs separated by commas
-        required: false
-        type: string
       host_release_reference:
         description: Optional host release {path,sha256} that an earlier job built from this commit; the run then builds none
         required: false
@@ -220,7 +212,6 @@ jobs:
           FORWARDING_TABLE_ID: ${{ inputs.forwarding_table_id || format('ftb-{0}', inputs.unit_tag) }}
           OPERATOR_ID: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
           FEATURES: ${{ inputs.features }}
-          SEED_ALIASES: ${{ inputs.seed_aliases }}
           HOST_RELEASE_REFERENCE: ${{ inputs.host_release_reference }}
           CHANNEL_ID_OVERRIDE: ${{ inputs.channel_id }}
           NAME_ID_OVERRIDES: ${{ inputs.accounts_id }}${{ inputs.name_core_id }}${{ inputs.forwarding_table_id }}${{ inputs.operator_id }}
@@ -247,19 +238,15 @@ jobs:
           [[ $BRIDGE_FACTORY_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#BRIDGE_FACTORY_ID} -le 32 ]]
           unit_ids=("$BRIDGE_FACTORY_ID" "$FLEET_ID" "$DEPLOYMENT_ID")
           [[ -z $HOST_RELEASE_REFERENCE ]] || jq -e '{path, sha256} | all(type == "string")' <<< "$HOST_RELEASE_REFERENCE" > /dev/null
-          # A unit with a seed alias reads the seed of another name.
-          declare -A alias_seed=()
-          IFS=',' read -ra alias_pairs <<< "$SEED_ALIASES"
-          for pair in "${alias_pairs[@]}"; do
-            pair=${pair//[[:space:]]/}
-            [[ -n $pair ]] || continue
-            [[ $pair =~ ^([a-z0-9][a-z0-9-]*[a-z0-9])=([a-z0-9][a-z0-9-]*[a-z0-9])$ ]] || {
-              echo "seed_aliases entry $pair is not ID=seed" >&2
-              exit 1
-            }
-            alias_seed[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
-          done
-          seed_of() { printf '%s' "${alias_seed[$1]:-$1}"; }
+          # In an environment with hashed unit IDs, a unit ID <seed name>-<8 hex> reads the seed of its seed name.
+          hashed_ids=$(jq -r '.hashedUnitIds // false' "environments/profiles/$TARGET_ENVIRONMENT.json")
+          seed_of() {
+            if [[ $hashed_ids == true && $1 =~ ^(.+)-[0-9a-f]{8}$ ]]; then
+              printf '%s' "${BASH_REMATCH[1]}"
+            else
+              printf '%s' "$1"
+            fi
+          }
           [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/bridge-factories/$(seed_of "$BRIDGE_FACTORY_ID").json" ]]
           # An app deploys the bridge of each forwarding-table row; a bridge deployment deploys one bridge.
           bridge_ids=()
@@ -313,7 +300,7 @@ jobs:
             [[ $ACCOUNTS_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $NAME_CORE_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $OPERATOR_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
             [[ $FORWARDING_TABLE_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#FORWARDING_TABLE_ID} -le 32 ]]
             [[ ${#ACCOUNTS_ID} -le 32 && ${#NAME_CORE_ID} -le 32 && ${#OPERATOR_ID} -le 32 ]]
-            [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/name-cores/$NAME_CORE_ID.json" ]]
+            [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/name-cores/$(seed_of "$NAME_CORE_ID").json" ]]
             unit_ids+=("$ACCOUNTS_ID" "$NAME_CORE_ID" "$FORWARDING_TABLE_ID" "$OPERATOR_ID")
           else
             [[ -z $NAME_ID_OVERRIDES ]]
@@ -356,7 +343,6 @@ jobs:
             echo "Bridges: ${bridge_ids[*]}"
             echo "Channel: $([[ $DEPLOYMENT_TYPE == oxide-app || $CHANNEL_REQUESTED == true ]] && echo enabled || echo disabled)"
             echo "Features: ${feature_ids[*]:-none}"
-            echo "Seed aliases: ${SEED_ALIASES:-none}"
             echo "Host release: ${HOST_RELEASE_REFERENCE:-built by this run}"
             echo "Major version: $MAJOR_VERSION"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -473,7 +459,6 @@ jobs:
       bridge_factory_id: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
       # A new bridge factory accepts the PCR0 of the host release that this run built or was given.
       host_release_reference: ${{ needs.host_release.outputs.ref || inputs.host_release_reference }}
-      seed_aliases: ${{ inputs.seed_aliases }}
 
   # One bridge at a time: the bridges share the L1 deployer and Portal owner keys.
   bridge:
@@ -494,7 +479,6 @@ jobs:
       environment: ${{ inputs.environment }}
       bridge_id: ${{ matrix.bridge_id }}
       bridge_factory_id: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
-      seed_aliases: ${{ inputs.seed_aliases }}
 
   # A matrix job has no reliable outputs, so the run reads each bridge's current revision back from the catalog.
   bridge_refs:
@@ -571,7 +555,6 @@ jobs:
       environment: ${{ inputs.environment }}
       feature_id: ${{ matrix.feature_id }}
       bridges: ${{ needs.preflight.outputs.feature_bridges }}
-      seed_aliases: ${{ inputs.seed_aliases }}
 
   # A matrix job has no reliable outputs, so the run reads each feature's current revision back from the catalog.
   feature_refs:
@@ -694,7 +677,6 @@ jobs:
       stage: forwarding-table
       unit_id: ${{ inputs.forwarding_table_id || format('ftb-{0}', inputs.unit_tag) }}
       bridge_references: ${{ needs.bridge_refs.outputs.refs }}
-      seed_aliases: ${{ inputs.seed_aliases }}
 
   # Name-core approves the table and deploys the deposit subsidy of each row, bound to the channel's executor.
   name_core:
@@ -711,7 +693,6 @@ jobs:
       accounts_reference: ${{ needs.accounts.outputs.ref }}
       forwarding_table_reference: ${{ needs.forwarding_table.outputs.ref }}
       channel_reference: ${{ needs.channel.outputs.ref }}
-      seed_aliases: ${{ inputs.seed_aliases }}
 
   # The operator's data stores, edge and image need no name unit, so they provision alongside name-core.
   # The foundation funds the watcher on the bridge factory's L2, so it does not wait for the bridge.

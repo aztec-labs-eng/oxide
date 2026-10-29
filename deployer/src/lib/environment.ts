@@ -127,6 +127,12 @@ export function accountsAdoptionAllowed(name: unknown): boolean {
   return optionalBoolean(environmentFacts(environment).allowAccountsAdoption, `${environment} allowAccountsAdoption`);
 }
 
+// Whether the units of the environment have hashed IDs (seed_name.ts). It reads only the profile.
+export function hashedUnitIds(name: unknown): boolean {
+  const environment = stringField(name, 'environment', environmentName);
+  return optionalBoolean(environmentFacts(environment).hashedUnitIds, `${environment} hashedUnitIds`);
+}
+
 // Minimums match the releases root's validations; an unknown field is refused rather than silently defaulted.
 const teeFleetCounts = { hosts: 1, maxHosts: 1, enclaveCpuCount: 2, enclaveMemoryMiB: 512 } as const;
 

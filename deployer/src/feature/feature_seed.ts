@@ -5,7 +5,7 @@ import { seedsDirectory } from '../bridge/parse_bridge_seed.js';
 import { rowKeyPattern } from '../forwarding_table/forwarding_table.js';
 import { parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
 import { environmentName, rollupVersionPattern } from '../lib/environment.js';
-import { seedName } from '../lib/seed_aliases.js';
+import { seedName } from '../lib/seed_name.js';
 import { parseUnitId } from '../lib/unit_id.js';
 
 // A feature is a set of contracts that serve one or more bridges, such as a withdrawal executor or an escrow factory.
@@ -115,7 +115,7 @@ function featureSeedPath(environment: unknown, featureId: unknown): string {
     seedsDirectory(),
     stringField(environment, 'environment', environmentName),
     'features',
-    `${seedName(parseUnitId('feature', featureId))}.json`,
+    `${seedName(environment, parseUnitId('feature', featureId))}.json`,
   );
 }
 

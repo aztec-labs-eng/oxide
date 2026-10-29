@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -7,11 +7,14 @@ import { test } from 'node:test';
 import { readSeedDocument, readSeedFile } from '../bridge/parse_bridge_seed.js';
 import { bridgeFactorySeedFile } from '../bridge_factory/parse_bridge_factory_seed.js';
 import { readFeatureSeedFile } from '../feature/feature_seed.js';
-import { parseForwardingTableSeedDocument } from '../forwarding_table/forwarding_table.js';
+import { forwardingTableSeedFile, parseForwardingTableSeedDocument } from '../forwarding_table/forwarding_table.js';
 import { root } from '../lib/commands.js';
-import { seedAliases, seedName } from '../lib/seed_aliases.js';
+import { hashedUnitIds } from '../lib/environment.js';
+import { seedName } from '../lib/seed_name.js';
+import { readNameCoreSeed } from '../names/name_core.js';
 import {
   type CodeDigests,
+  type NameSettings,
   type NightlyConfig,
   type NightlySeeds,
   type PreviousDeployment,
@@ -23,31 +26,22 @@ import {
 const seedsDirectory = path.join(root, 'environments/deployments/seeds/v6-dev');
 const read = (file: string) => JSON.parse(readFileSync(path.join(seedsDirectory, file), 'utf8'));
 
-function withAliases<T>(value: string, body: () => T): T {
-  const before = process.env.OXIDE_SEED_ALIASES;
-  process.env.OXIDE_SEED_ALIASES = value;
-  try {
-    return body();
-  } finally {
-    if (before === undefined) delete process.env.OXIDE_SEED_ALIASES;
-    else process.env.OXIDE_SEED_ALIASES = before;
-  }
-}
+const config: NightlyConfig = parseNightlyConfig({ deploymentType: 'oxide-app', features: ['sky'] }, 'nightly');
 
-const config: NightlyConfig = parseNightlyConfig(
-  { deploymentType: 'oxide-app', seedTag: 'mig-v6-1', features: ['sky'] },
-  'nightly',
-);
+const names: NameSettings = {
+  owner: `0x${'a'.repeat(40)}`,
+  domainOwner: `0x${'b'.repeat(40)}`,
+  operator: `0x${'c'.repeat(40)}`,
+  accountsSeedSha256: 'd'.repeat(64),
+};
 
 function seeds(): NightlySeeds {
   return {
-    bridgeFactory: read('bridge-factories/bfc-mig-v6-1.json'),
-    bridges: {
-      dai: readSeedFile('v6-dev', 'brg-dai-mig-v6-1'),
-      susds: readSeedFile('v6-dev', 'brg-susds-mig-v6-1'),
-    },
-    forwardingTable: parseForwardingTableSeedDocument(read('forwarding-tables/ftb-mig-v6-1.json')),
-    features: { sky: readFeatureSeedFile('v6-dev', 'fea-sky-mig-v6-1') },
+    bridgeFactory: read('bridge-factories/bfc.json'),
+    bridges: { dai: readSeedFile('v6-dev', 'brg-dai'), susds: readSeedFile('v6-dev', 'brg-susds') },
+    forwardingTable: parseForwardingTableSeedDocument(read('forwarding-tables/ftb.json')),
+    features: { sky: readFeatureSeedFile('v6-dev', 'fea-sky') },
+    names: { ...names },
   };
 }
 
@@ -82,96 +76,64 @@ function published(plan: ReturnType<typeof planNightlyIds>, base: NightlySeeds):
   };
 }
 
-test('seed aliases map a unit to its seed', () => {
-  withAliases('bfc-dev-0a1b2c3d=bfc-dev, brg-dai-dev-01234567=brg-dai-dev', () => {
-    assert.equal(seedName('bfc-dev-0a1b2c3d'), 'bfc-dev');
-    assert.equal(seedName('brg-dai-dev-01234567'), 'brg-dai-dev');
-    assert.equal(seedName('bfc-other'), 'bfc-other');
-  });
-  assert.equal(seedName('bfc-dev-0a1b2c3d'), 'bfc-dev-0a1b2c3d');
-  assert.equal(seedAliases('').size, 0);
-  for (const [value, message] of [
-    ['bfc-a', /is not ID=seed/],
-    ['bfc-a=bfc-a', /names its own seed/],
-    ['bfc-a=bfc-b,bfc-a=bfc-c', /name bfc-a twice/],
-    ['Bfc=bfc-b', /invalid unit ID/],
-  ] as const) {
-    assert.throws(() => seedAliases(value), message);
-  }
+test('a hashed unit ID reads the seed of its seed name, only where the profile sets hashedUnitIds', () => {
+  assert.equal(hashedUnitIds('v6-dev'), true);
+  assert.equal(hashedUnitIds('v6-prod'), false);
+  assert.equal(seedName('v6-dev', 'bfc-0a1b2c3d'), 'bfc');
+  assert.equal(seedName('v6-dev', 'brg-dai-0a1b2c3d'), 'brg-dai');
+  // An ID without a digest reads its own seed, and so does every ID in an environment without hashed IDs.
+  assert.equal(seedName('v6-dev', 'bfc'), 'bfc');
+  assert.equal(seedName('v6-dev', 'bfc-mig-v6-1'), 'bfc-mig-v6-1');
+  assert.equal(seedName('v6-dev', 'bfc-0A1B2C3D'), 'bfc-0A1B2C3D');
+  assert.equal(seedName('v6-prod', 'bfc-0a1b2c3d'), 'bfc-0a1b2c3d');
+
+  const bridge = readSeedDocument('v6-dev', 'brg-dai-00000002', 'bfc-00000001');
+  assert.equal(bridge.deployment.bridgeFactory, 'bfc-00000001');
+  assert.deepEqual(readFeatureSeedFile('v6-dev', 'fea-sky-00000003').bridges, { dai: 'dai', sUsds: 'susds' });
+  assert.equal(bridgeFactorySeedFile('v6-dev', 'bfc-00000001'), path.join(seedsDirectory, 'bridge-factories/bfc.json'));
+  assert.equal(forwardingTableSeedFile('v6-dev', 'ftb-00000004'), path.join(seedsDirectory, 'forwarding-tables/ftb.json'));
+  assert.deepEqual(readNameCoreSeed('v6-dev', 'nc-00000005'), readNameCoreSeed('v6-dev', 'nc'));
+  assert.throws(() => readSeedFile('v6-dev', 'brg-dai-mig-v6-1'), /ENOENT/);
 });
 
-test('a run reads aliased seeds under their seed names', () => {
-  const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-seed-aliases-'));
-  const before = process.env.OXIDE_SEEDS_DIR;
-  process.env.OXIDE_SEEDS_DIR = directory;
-  try {
-    for (const kind of ['bridges', 'features', 'bridge-factories']) mkdirSync(path.join(directory, 'v6-dev', kind), { recursive: true });
-    for (const file of ['bridges/brg-dai-mig-v6-1.json', 'features/fea-sky-mig-v6-1.json']) {
-      writeFileSync(path.join(directory, 'v6-dev', file), JSON.stringify(read(file)));
-    }
-    const aliases = [
-      'bfc-mig-v6-1-00000001=bfc-mig-v6-1',
-      'brg-dai-mig-v6-1-00000002=brg-dai-mig-v6-1',
-      'fea-sky-mig-v6-1-00000003=fea-sky-mig-v6-1',
-    ].join(',');
-    withAliases(aliases, () => {
-      // The run gives the bridge factory, so the alias changes only the seed file the bridge reads.
-      const bridge = readSeedDocument('v6-dev', 'brg-dai-mig-v6-1-00000002', 'bfc-mig-v6-1-00000001');
-      assert.equal(bridge.deployment.bridgeFactory, 'bfc-mig-v6-1-00000001');
-      const feature = readFeatureSeedFile('v6-dev', 'fea-sky-mig-v6-1-00000003');
-      assert.deepEqual(feature.bridges, { dai: 'dai', sUsds: 'susds' });
-      assert.equal(
-        bridgeFactorySeedFile('v6-dev', 'bfc-mig-v6-1-00000001'),
-        path.join(directory, 'v6-dev/bridge-factories/bfc-mig-v6-1.json'),
-      );
-    });
-    // Without aliases, every unit reads the seed of its own ID.
-    const own = readSeedFile('v6-dev', 'brg-dai-mig-v6-1');
-    assert.equal(own.deployment.rollupVersion, read('bridges/brg-dai-mig-v6-1.json').deployment.rollupVersion);
-    assert.throws(() => readSeedFile('v6-dev', 'brg-dai-mig-v6-1-00000002'), /ENOENT/);
-  } finally {
-    if (before === undefined) delete process.env.OXIDE_SEEDS_DIR;
-    else process.env.OXIDE_SEEDS_DIR = before;
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test('a nightly configuration names the deployment type, the seed tag and the features', () => {
-  assert.deepEqual(parseNightlyConfig({ deploymentType: 'oxide-bridge', seedTag: 'dev' }, 'n'), {
+test('a nightly configuration names the deployment type and the features', () => {
+  assert.deepEqual(parseNightlyConfig({ deploymentType: 'oxide-bridge' }, 'n'), {
     deploymentType: 'oxide-bridge',
-    seedTag: 'dev',
     channel: false,
     features: [],
   });
   assert.equal(config.channel, true);
   for (const [value, message] of [
-    [{ deploymentType: 'other', seedTag: 'dev' }, /deploymentType/],
-    [{ deploymentType: 'oxide-app', seedTag: 'a-very-long-seed-tag' }, /at most 15/],
-    [{ deploymentType: 'oxide-app', seedTag: 'dev', channel: true }, /channel is for oxide-bridge/],
-    [{ deploymentType: 'oxide-app', seedTag: 'dev', features: ['sky', 'sky'] }, /twice/],
-    [{ deploymentType: 'oxide-app', seedTag: 'dev', extra: 1 }, /unknown fields: extra/],
+    [{ deploymentType: 'other' }, /deploymentType/],
+    [{ deploymentType: 'oxide-app', channel: true }, /channel is for oxide-bridge/],
+    [{ deploymentType: 'oxide-app', features: ['sky', 'sky'] }, /twice/],
+    [{ deploymentType: 'oxide-app', seedTag: 'dev' }, /unknown fields: seedTag/],
   ] as const) {
     assert.throws(() => parseNightlyConfig(value, 'n'), message);
   }
 });
 
-test('the same build and seeds plan the same IDs, and the aliases name every rotating unit', () => {
+test('the same build and seeds plan the same IDs, and every unit ID is its seed name and a digest', () => {
   const first = planNightlyIds(config, seeds(), digests, null);
   assert.deepEqual(planNightlyIds(config, seeds(), digests, null), first);
-  assert.match(first.bridgeFactoryId, /^bfc-mig-v6-1-[0-9a-f]{8}$/);
-  assert.match(first.bridgeIds.dai!, /^brg-dai-mig-v6-1-[0-9a-f]{8}$/);
-  assert.equal(first.accountsId, 'acc-mig-v6-1');
-  assert.equal(first.nameCoreId, 'nc-mig-v6-1');
-  assert.equal(first.operatorId, 'rop-mig-v6-1');
-  assert.deepEqual(Object.keys(first.seedAliases).sort(), [
-    'bfc-mig-v6-1',
-    'brg-dai-mig-v6-1',
-    'brg-susds-mig-v6-1',
-    'chn-mig-v6-1',
-    'fea-sky-mig-v6-1',
-    'flt-mig-v6-1',
-    'ftb-mig-v6-1',
-  ]);
+  const ids = [
+    first.bridgeFactoryId,
+    ...Object.values(first.bridgeIds),
+    first.fleetId,
+    first.channelId,
+    first.forwardingTableId!,
+    first.accountsId!,
+    first.nameCoreId!,
+    first.operatorId!,
+    ...Object.values(first.featureIds),
+    first.deploymentId,
+  ];
+  assert.deepEqual(
+    ids.map(id => id.replace(/-[0-9a-f]{8}$/, '')),
+    ['bfc', 'brg-dai', 'brg-susds', 'flt', 'chn', 'ftb', 'acc', 'nc', 'rop', 'fea-sky', 'dep'],
+  );
+  assert.ok(ids.every(id => /-[0-9a-f]{8}$/.test(id)));
+  assert.equal(first.unitTag, 'nightly');
   // The next run keeps the published deployment.
   const next = planNightlyIds(config, seeds(), digests, published(first, seeds()));
   assert.deepEqual(next, first);
@@ -199,7 +161,29 @@ test('new token code replaces the bridges, and new executor code replaces only t
 
   const channel = planNightlyIds(config, seeds(), { ...digests, channel: '9'.repeat(64) }, published(first, seeds()));
   assert.notEqual(channel.channelId, first.channelId);
-  assert.deepEqual({ ...channel, channelId: first.channelId, seedAliases: {} }, { ...first, seedAliases: {} });
+  assert.deepEqual({ ...channel, channelId: first.channelId }, first);
+});
+
+test('new owner keys replace the accounts and the units fixed to them, and a new operator replaces only it', () => {
+  const first = planNightlyIds(config, seeds(), digests, null);
+  const owner = seeds();
+  owner.names = { ...names, owner: `0x${'e'.repeat(40)}` };
+  const next = planNightlyIds(config, owner, digests, published(first, seeds()));
+  for (const key of ['accountsId', 'nameCoreId', 'operatorId', 'deploymentId'] as const) {
+    assert.notEqual(next[key], first[key], key);
+  }
+  assert.equal(next.bridgeFactoryId, first.bridgeFactoryId);
+  assert.equal(next.forwardingTableId, first.forwardingTableId);
+
+  const adopted = seeds();
+  adopted.names = { ...names, accountsSeedSha256: null };
+  assert.notEqual(planNightlyIds(config, adopted, digests, null).accountsId, first.accountsId);
+
+  const operator = seeds();
+  operator.names = { ...names, operator: `0x${'e'.repeat(40)}` };
+  const moved = planNightlyIds(config, operator, digests, published(first, seeds()));
+  assert.notEqual(moved.operatorId, first.operatorId);
+  assert.deepEqual({ ...moved, operatorId: first.operatorId }, first);
 });
 
 test('a policy, a feature variable or a beneficiary change replaces no unit', () => {
@@ -236,7 +220,6 @@ test('the table and the deployment stay when a run only adds an intent', () => {
   const next = planNightlyIds(config, changed, digests, published(first, seeds()));
   assert.equal(next.forwardingTableId, first.forwardingTableId);
   assert.equal(next.deploymentId, first.deploymentId);
-  assert.equal(next.seedAliases['ftb-mig-v6-1'], first.forwardingTableId);
 });
 
 test('a new fee for a listed intent or new table code replaces the table, not the deployment', () => {
@@ -282,38 +265,31 @@ test('a live contract runs an artifact when its code matches outside the immutab
   }
 });
 
-test('every nightly profile names seeds that exist', () => {
+test('every nightly profile sets hashedUnitIds and names seeds that exist', () => {
   const profiles = path.join(root, 'environments/profiles');
   for (const file of readdirSync(profiles).filter(name => name.endsWith('.json'))) {
     const profile = JSON.parse(readFileSync(path.join(profiles, file), 'utf8'));
     if (profile.nightly === undefined) continue;
     const environment = path.basename(file, '.json');
+    assert.equal(hashedUnitIds(environment), true, `${environment} hashedUnitIds`);
     const nightly = parseNightlyConfig(profile.nightly, `${environment} nightly`);
-    const tag = nightly.seedTag;
+    const app = nightly.deploymentType === 'oxide-app';
     const directory = path.join(root, 'environments/deployments/seeds', environment);
     const json = (name: string) => JSON.parse(readFileSync(path.join(directory, name), 'utf8'));
-    const table =
-      nightly.deploymentType === 'oxide-app'
-        ? parseForwardingTableSeedDocument(json(`forwarding-tables/ftb-${tag}.json`))
-        : null;
+    const table = app ? parseForwardingTableSeedDocument(json('forwarding-tables/ftb.json')) : null;
     const rows = table ? Object.keys(table.rows) : ['bridge'];
     const plan = planNightlyIds(
       nightly,
       {
-        bridgeFactory: json(`bridge-factories/bfc-${tag}.json`),
-        bridges: Object.fromEntries(
-          rows.map(key => [key, readSeedFile(environment, table ? `brg-${key}-${tag}` : `brg-${tag}`)]),
-        ),
+        bridgeFactory: json('bridge-factories/bfc.json'),
+        bridges: Object.fromEntries(rows.map(key => [key, readSeedFile(environment, table ? `brg-${key}` : 'brg')])),
         forwardingTable: table,
-        features: Object.fromEntries(
-          nightly.features.map(key => [key, readFeatureSeedFile(environment, `fea-${key}-${tag}`)]),
-        ),
+        features: Object.fromEntries(nightly.features.map(key => [key, readFeatureSeedFile(environment, `fea-${key}`)])),
+        names: app ? names : null,
       },
       digests,
       null,
     );
-    if (table) {
-      assert.ok(existsSync(path.join(directory, `name-cores/${plan.nameCoreId}.json`)), `${environment} name-core seed`);
-    }
+    if (app) assert.ok(readNameCoreSeed(environment, plan.nameCoreId!), `${environment} name-core seed`);
   }
 });
