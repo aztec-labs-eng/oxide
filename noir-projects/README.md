@@ -6,15 +6,15 @@ obsidion-wallet builds seven of the Noir packages in this directory. It does not
 
 `pin.sh` lists the pinned packages:
 
-| Package | Kind | What a moved class id or vk breaks | Label |
-|---|---|---|---|
-| `oxide_token_contract` | core | the live network, until users migrate to the new core and portals | `l2-core-breaking` |
-| `broadcaster_contract` | periphery | the live network, until the new contract is deployed | `l2-periphery-breaking` |
-| `passkey_test_account_contract` | test | the wallet's sandbox only | none |
-| `name_notification_test_contract` | test | the wallet's sandbox only | none |
-| `frozen_notes_refund` | refund | the next migration: deployed portals keep their verifiers | `refund-circuit-breaking` |
-| `frozen_deposits_refund` | refund | the next migration: deployed portals keep their verifiers | `refund-circuit-breaking` |
-| `unprocessed_deposit_refund` | refund | the next migration: deployed portals keep their verifiers | `refund-circuit-breaking` |
+| Package | Kind | What a moved class id or vk breaks |
+|---|---|---|
+| `oxide_token_contract` | core | the live network, until users migrate to the new core and portals |
+| `broadcaster_contract` | periphery | the live network, until the new contract is deployed |
+| `passkey_test_account_contract` | test | the wallet's sandbox only |
+| `name_notification_test_contract` | test | the wallet's sandbox only |
+| `frozen_notes_refund` | refund | the next migration: deployed portals keep their verifiers |
+| `frozen_deposits_refund` | refund | the next migration: deployed portals keep their verifiers |
+| `unprocessed_deposit_refund` | refund | the next migration: deployed portals keep their verifiers |
 
 Two files hold the pin:
 
@@ -36,7 +36,7 @@ Review `git diff noir-projects/pinned-noir-artifacts.json` before you commit. A 
 ## What CI checks
 
 - **`ci-e2e`** builds the tree with `./bootstrap.sh` and fails when the committed pin differs from the one the build wrote. The failed run uploads the re-pinned files as its `noir-pins` artifact.
-- **`Noir pin gate`** compares the pin with the PR's merge base. It fails when the PR moves a class id or a refund circuit's vk without the label of that package's kind, in the table above. Adding the label reruns only this gate, in seconds.
+- **`Noir pin gate`** compares the pin with the PR's merge base. It fails when the PR moves a class id or a refund circuit's vk of any kind but test, unless the PR has the `noir-pin-breaking` label. Its message names each moved package's kind and what it breaks, from the table above. Adding the label reruns only this gate, in seconds.
 
 On a draft pull request, both run only with the `ci-draft` label.
 
