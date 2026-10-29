@@ -1,0 +1,36 @@
+{
+  "broadcaster_contract/broadcaster_contract-Broadcaster.json": {
+    "sha256": "674d23faa1f4b3a6f577e9f37df3f044c3578b7e1a03a6314e394318f87ea30a",
+    "classId": "0x20ecff6fc13d5af9c939826cd2b79995c4bc50c7c3869de3229e1364e2528a83"
+  },
+  "frozen_deposit_refund/frozen_deposit_refund.json": {
+    "sha256": "df1fb3b0f6b43e0735fbf076b79b2f17eb3cb22b3abdcdaf68eb7c816af92a64"
+  },
+  "frozen_deposit_refund/vk": {
+    "sha256": "b47efb2aea73e256f1373fc9291b2d7444b089069a8b2a0d6ab697d38dbd2cc5"
+  },
+  "frozen_notes_refund/frozen_notes_refund.json": {
+    "sha256": "c652ed479c7f468e6652f0af4ebf260b3004cc8d86725736310d3276c4ae9cc2"
+  },
+  "frozen_notes_refund/vk": {
+    "sha256": "1fb82e4cad9ff2311b6485631ce6ad66a99d400f0ed2449e3fbf203a9623deb8"
+  },
+  "name_notification_test_contract/name_notification_test_contract-NameNotificationTest.json": {
+    "sha256": "55d1053276fe18e6e2258f9b5b6156ec5b6fe92a0bf42ecafd8bb7ca5117ec05",
+    "classId": "0x2bc8e74f514a35a86aedfbfd8487e24d846b018f6898cc32aa19e3e243787048"
+  },
+  "oxide_token_contract/oxide_token_contract-OxideToken.json": {
+    "sha256": "f1c8f963ce5799bc987b0090e0da097518be5e4dd05fb778c8176b818fa09963",
+    "classId": "0x1979a8fdbb3e928c486554559baa63a9c81a143a9a7741f1bc9195f549198013"
+  },
+  "passkey_test_account_contract/passkey_test_account_contract-PasskeyTestAccount.json": {
+    "sha256": "eca2143bad5a2f743fb0eadd531030d7b82e9bceaca4af5bdecdadd0f9039105",
+    "classId": "0x0c7536661bc6fa3a21825f5feaee356ba9c4fb04da3d1544afecee281398b6a1"
+  },
+  "unprocessed_deposit_refund/unprocessed_deposit_refund.json": {
+    "sha256": "4b1e2a3a15d8ccbdd4cee6747337545d5a3797139f53f9fe02fac267502672b8"
+  },
+  "unprocessed_deposit_refund/vk": {
+    "sha256": "052db4035b43cbfbb6faef29b69ca602fa302948f9ec7edceb47c4bc2bd3d14e"
+  }
+}
