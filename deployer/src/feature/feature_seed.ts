@@ -183,7 +183,7 @@ export function parseBridgeKeys(value: string): Record<string, string> {
   for (const pair of value.split(',').filter(Boolean)) {
     const [key, id, ...rest] = pair.split('=');
     requireValue(key && id && rest.length === 0 && rowKeyPattern.test(key), `invalid bridge key pair: ${pair}`);
-    requireValue(!(key in bridges), `bridge key ${key} is named twice`);
+    requireValue(!Object.hasOwn(bridges, key), `bridge key ${key} is named twice`);
     bridges[key] = parseUnitId('bridge', id, `bridge of key ${key}`);
   }
   return bridges;
@@ -192,7 +192,10 @@ export function parseBridgeKeys(value: string): Record<string, string> {
 // The seed that a feature deploys: its seed file with the bridge of each key.
 export function withFeatureBridges(file: FeatureSeedFile, bridges: Record<string, string>): FeatureSeed {
   const ids = Object.entries(file.bridges).map(([role, key]) => {
-    requireValue(bridges[key], `feature binds bridge key ${key} as ${role}, and the run gives no bridge for it`);
+    requireValue(
+      Object.hasOwn(bridges, key),
+      `feature binds bridge key ${key} as ${role}, and the run gives no bridge for it`,
+    );
     return [role, bridges[key]!];
   });
   return parseFeatureSeed({ ...file, bridges: Object.fromEntries(ids) });

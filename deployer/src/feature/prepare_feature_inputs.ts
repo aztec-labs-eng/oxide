@@ -30,8 +30,11 @@ export function runFeatureSeed(store: Store, environment: string, featureId: str
   const bound = current.record.seed.bridges;
   const bridges: Record<string, string> = {};
   for (const [role, key] of Object.entries(file.bridges)) {
-    requireValue(bound[role], `feature ${featureId} binds no bridge as ${role}; give FEATURE_BRIDGES`);
-    requireValue(!bridges[key] || bridges[key] === bound[role], `bridge key ${key} names two bridges`);
+    requireValue(Object.hasOwn(bound, role), `feature ${featureId} binds no bridge as ${role}; give FEATURE_BRIDGES`);
+    requireValue(
+      !Object.hasOwn(bridges, key) || bridges[key] === bound[role],
+      `bridge key ${key} names two bridges`,
+    );
     bridges[key] = bound[role]!;
   }
   return withFeatureBridges(file, bridges);

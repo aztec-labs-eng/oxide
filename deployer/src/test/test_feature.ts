@@ -175,6 +175,11 @@ test('a feature seed file binds bridge keys, and the run gives the bridge of eac
   assert.throws(() => parseBridgeKeys('dai=brg-dai-v6,dai=brg-dai-v7'), /bridge key dai is named twice/);
   assert.throws(() => parseBridgeKeys('sUsds=brg-susds-v6'), /invalid bridge key pair/);
   assert.throws(() => parseBridgeKeys('dai'), /invalid bridge key pair/);
+  // A key that names an Object property is an ordinary key.
+  assert.deepEqual(parseBridgeKeys('constructor=brg-dai-v6'), { constructor: 'brg-dai-v6' });
+  const inherited = { ...file, bridges: { dai: 'constructor' } };
+  assert.deepEqual(withFeatureBridges(inherited, { constructor: 'brg-dai-v6' }).bridges, { dai: 'brg-dai-v6' });
+  assert.throws(() => withFeatureBridges(inherited, {}), /binds bridge key constructor as dai, and the run gives no bridge/);
 });
 
 test('a feature run without bridges keeps the bridges of its current revision', () => {
