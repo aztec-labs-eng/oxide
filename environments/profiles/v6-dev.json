@@ -10,7 +10,11 @@
   "ssmRoot": "/oxide",
   "catalogPrefix": "oxide-poc/v6-dev/",
   "globalOtelEndpoint": "https://otel.aztec-labs.com",
-  "ciAllowedRefs": ["refs/heads/next", "refs/heads/rq/v6-rehearsals"],
+  "ciAllowedRefs": [
+    "refs/heads/next",
+    "refs/heads/rq/v6-rehearsals",
+    "refs/heads/rq/v6-adoption-004"
+  ],
   "allowAccountsAdoption": true,
   "chain": {
     "chainId": 11155111,
@@ -19,5 +23,15 @@
     "registryCodeHash": "0xa6f9db74a1a5cfba93197f11187a697b9ee16f09b1fd9599092e4879e1310439"
   },
   "allowUnprofitableRelayer": true,
-  "l1ObserverTokenSymbols": ["TST", "sUSDS"]
+  "l1ObserverTokenSymbols": [
+    "TST",
+    "sUSDS"
+  ],
+  "teeFleet": {
+    "instanceType": "c6i.xlarge",
+    "hosts": 1,
+    "maxHosts": 1,
+    "enclaveCpuCount": 2,
+    "enclaveMemoryMiB": 4096
+  }
 }
