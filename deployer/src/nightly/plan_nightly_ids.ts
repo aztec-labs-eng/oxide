@@ -1,21 +1,16 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { type BridgeSeedFile, readSeedFile } from '../bridge/parse_bridge_seed.js';
-import {
-  bridgeFactorySeedBytes,
-  bridgeFactorySeedFile,
-  parseBridgeFactorySeedDocument,
-} from '../bridge_factory/parse_bridge_factory_seed.js';
+import { type BridgeSeedFile, parseSeedFile, seedsDirectory } from '../bridge/parse_bridge_seed.js';
+import { bridgeFactorySeedBytes, parseBridgeFactorySeedDocument } from '../bridge_factory/parse_bridge_factory_seed.js';
 import { hostMeasurement } from '../bridge_factory/prepare_bridge_factory_inputs.js';
 import { type DeploymentType, entryUnit } from '../composer/compose_deployment.js';
 import { publicReleasePrefix, readPublic } from '../composer/publish_deployment_manifest.js';
-import { type FeatureSeedFile, readFeatureSeedFile } from '../feature/feature_seed.js';
+import { type FeatureSeedFile, parseFeatureSeedFile } from '../feature/feature_seed.js';
 import {
   type ForwardingTableSeed,
   type RowIntents,
-  forwardingTableSeedFile,
   forwardingTableUnit,
   parseForwardingTableSeedDocument,
   rowKeyPattern,
@@ -23,14 +18,13 @@ import {
 import { parseJson, record, requireValue, root, run, stringField } from '../lib/commands.js';
 import { deployEnvironment, environmentName, sharedSeeds } from '../lib/environment.js';
 import { l1Rpc } from '../lib/l2.js';
-import { seedName } from '../lib/seed_name.js';
 import { maxUnitIdLength, parseUnitId, unitIdPattern } from '../lib/unit_id.js';
+import { sha256 } from '../lib/s3_catalog_store.js';
 import { canonicalSha256, readCurrent, readRecord, s3Store } from '../lib/unit_record.js';
-import { readAccountsSeed } from '../names/accounts.js';
 import { domainOwner, nameOwner, resolverOperator } from '../names/common.js';
 
-// The nightly deployment of an environment, from the `nightly` object of its profile. The environment has hashed unit
-// IDs (seed_name.ts), and its seeds have names without a tag: bfc, brg-<row> (brg for a bridge deployment), ftb,
+// The nightly deployment of an environment, from the `nightly` object of its profile. The environment sets sharedSeeds
+// (seed_name.ts), and its seeds have names without a label: bfc, brg-<row> (brg for a bridge deployment), ftb,
 // fea-<key>, acc and nc.
 export type NightlyConfig = {
   deploymentType: DeploymentType;
@@ -421,32 +415,30 @@ export async function planNightlyIdsCommand(args: string[]): Promise<void> {
   requireValue(sharedSeeds(environment), `the ${environment} profile must set sharedSeeds for a nightly deployment`);
   const config = parseNightlyConfig(profile.nightly, `${environment} nightly`);
   const app = config.deploymentType === 'oxide-app';
-  // The plan reads each seed by its name, which must not look like a hashed ID.
-  const seed = (name: string) => {
-    requireValue(seedName(environment, name) === name, `seed name ${name} ends like a hashed unit ID`);
-    return name;
-  };
+  // The plan reads each seed file by its seed name.
+  const seed = (kind: string, name: string) => path.join(seedsDirectory(), environment, kind, `${name}.json`);
 
   const forwardingTable = app
-    ? parseForwardingTableSeedDocument(readJson(forwardingTableSeedFile(environment, seed('ftb')), 'forwarding-table seed'))
+    ? parseForwardingTableSeedDocument(readJson(seed('forwarding-tables', 'ftb'), 'forwarding-table seed'))
     : null;
   const rowKeys = app ? Object.keys(forwardingTable!.rows) : ['bridge'];
   for (const key of rowKeys) requireValue(key === 'bridge' || rowKeyPattern.test(key), `invalid row key ${key}`);
   const seeds: NightlySeeds = {
-    bridgeFactory: readJson(bridgeFactorySeedFile(environment, seed('bfc')), 'bridge factory seed'),
+    bridgeFactory: readJson(seed('bridge-factories', 'bfc'), 'bridge factory seed'),
     bridges: Object.fromEntries(
-      rowKeys.map(key => [key, readSeedFile(environment, seed(app ? `brg-${key}` : 'brg'))]),
+      rowKeys.map(key => [key, parseSeedFile(readJson(seed('bridges', app ? `brg-${key}` : 'brg'), 'bridge seed'))]),
     ),
     forwardingTable,
     features: Object.fromEntries(
-      config.features.map(key => [key, readFeatureSeedFile(environment, seed(`fea-${key}`))]),
+      config.features.map(key => [key, parseFeatureSeedFile(readJson(seed('features', `fea-${key}`), 'feature seed'))]),
     ),
     names: app
       ? {
           owner: nameOwner(environment),
           domainOwner: domainOwner(environment),
           operator: resolverOperator(environment),
-          accountsSeedSha256: readAccountsSeed(environment, seed('acc'))?.sha256 ?? null,
+          // The accounts adopt existing contracts only when they have a seed.
+          accountsSeedSha256: existsSync(seed('accounts', 'acc')) ? sha256(readFileSync(seed('accounts', 'acc'))) : null,
         }
       : null,
   };

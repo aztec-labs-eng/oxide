@@ -26,6 +26,7 @@ import {
   migrationSubsidyConfigVariables,
   parseBridgeKeys,
   parseFeatureSeed,
+  parseFeatureSeedFile,
   parseMigrationSubsidyConfig,
   pinVariable,
   readFeatureSeedFile,
@@ -154,7 +155,7 @@ test('every checked-in feature seed parses and sets only variables its project d
     for (const file of readdirSync(directory)) {
       const value = JSON.parse(readFileSync(path.join(directory, file), 'utf8'));
       // An example seed is a template with values to fill in, so only its variable names are checked.
-      const seed = file.endsWith('example.json') ? value : readFeatureSeedFile(environment, file.slice(0, -5));
+      const seed = file.endsWith('example.json') ? value : parseFeatureSeedFile(value);
       const project = featureProjectDirectory(seed.project);
       const declared = new Set([
         ...declaredVariables(project),

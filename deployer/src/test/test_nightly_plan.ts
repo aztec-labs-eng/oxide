@@ -4,9 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { readSeedDocument, readSeedFile } from '../bridge/parse_bridge_seed.js';
+import { parseSeedFile, readSeedDocument, readSeedFile } from '../bridge/parse_bridge_seed.js';
 import { bridgeFactorySeedFile } from '../bridge_factory/parse_bridge_factory_seed.js';
-import { readFeatureSeedFile } from '../feature/feature_seed.js';
+import { parseFeatureSeedFile, readFeatureSeedFile } from '../feature/feature_seed.js';
 import { forwardingTableSeedFile, parseForwardingTableSeedDocument } from '../forwarding_table/forwarding_table.js';
 import { root } from '../lib/commands.js';
 import { sharedSeeds } from '../lib/environment.js';
@@ -38,9 +38,9 @@ const names: NameSettings = {
 function seeds(): NightlySeeds {
   return {
     bridgeFactory: read('bridge-factories/bfc.json'),
-    bridges: { dai: readSeedFile('v6-dev', 'brg-dai'), susds: readSeedFile('v6-dev', 'brg-susds') },
+    bridges: { dai: parseSeedFile(read('bridges/brg-dai.json')), susds: parseSeedFile(read('bridges/brg-susds.json')) },
     forwardingTable: parseForwardingTableSeedDocument(read('forwarding-tables/ftb.json')),
-    features: { sky: readFeatureSeedFile('v6-dev', 'fea-sky') },
+    features: { sky: parseFeatureSeedFile(read('features/fea-sky.json')) },
     names: { ...names },
   };
 }
@@ -76,24 +76,23 @@ function published(plan: ReturnType<typeof planNightlyIds>, base: NightlySeeds):
   };
 }
 
-test('a hashed unit ID reads the seed of its seed name, only where the profile sets sharedSeeds', () => {
+test('with sharedSeeds, a unit ID is its seed name and a label, and reads the seed of its seed name', () => {
   assert.equal(sharedSeeds('v6-dev'), true);
   assert.equal(sharedSeeds('v6-prod'), false);
   assert.equal(seedName('v6-dev', 'bfc-0a1b2c3d'), 'bfc');
   assert.equal(seedName('v6-dev', 'brg-dai-0a1b2c3d'), 'brg-dai');
-  // An ID without a digest reads its own seed, and so does every ID in an environment without hashed IDs.
-  assert.equal(seedName('v6-dev', 'bfc'), 'bfc');
-  assert.equal(seedName('v6-dev', 'bfc-mig-v6-1'), 'bfc-mig-v6-1');
-  assert.equal(seedName('v6-dev', 'bfc-0A1B2C3D'), 'bfc-0A1B2C3D');
-  assert.equal(seedName('v6-prod', 'bfc-0a1b2c3d'), 'bfc-0a1b2c3d');
+  assert.equal(seedName('v6-dev', 'bfc-test'), 'bfc');
+  assert.throws(() => seedName('v6-dev', 'bfc'), /has no label/);
+  // Without sharedSeeds, every ID reads the seed of its own ID.
+  assert.equal(seedName('v6-prod', 'brg-dai-v6'), 'brg-dai-v6');
 
   const bridge = readSeedDocument('v6-dev', 'brg-dai-00000002', 'bfc-00000001');
   assert.equal(bridge.deployment.bridgeFactory, 'bfc-00000001');
+  assert.deepEqual(readSeedFile('v6-dev', 'brg-dai-test'), parseSeedFile(read('bridges/brg-dai.json')));
   assert.deepEqual(readFeatureSeedFile('v6-dev', 'fea-sky-00000003').bridges, { dai: 'dai', sUsds: 'susds' });
   assert.equal(bridgeFactorySeedFile('v6-dev', 'bfc-00000001'), path.join(seedsDirectory, 'bridge-factories/bfc.json'));
   assert.equal(forwardingTableSeedFile('v6-dev', 'ftb-00000004'), path.join(seedsDirectory, 'forwarding-tables/ftb.json'));
-  assert.deepEqual(readNameCoreSeed('v6-dev', 'nc-00000005'), readNameCoreSeed('v6-dev', 'nc'));
-  assert.throws(() => readSeedFile('v6-dev', 'brg-dai-mig-v6-1'), /ENOENT/);
+  assert.deepEqual(readNameCoreSeed('v6-dev', 'nc-00000005'), readNameCoreSeed('v6-dev', 'nc-test'));
 });
 
 test('a nightly configuration names the deployment type and the features', () => {
@@ -282,9 +281,13 @@ test('every nightly profile sets sharedSeeds and names seeds that exist', () => 
       nightly,
       {
         bridgeFactory: json('bridge-factories/bfc.json'),
-        bridges: Object.fromEntries(rows.map(key => [key, readSeedFile(environment, table ? `brg-${key}` : 'brg')])),
+        bridges: Object.fromEntries(
+          rows.map(key => [key, parseSeedFile(json(`bridges/${table ? `brg-${key}` : 'brg'}.json`))]),
+        ),
         forwardingTable: table,
-        features: Object.fromEntries(nightly.features.map(key => [key, readFeatureSeedFile(environment, `fea-${key}`)])),
+        features: Object.fromEntries(
+          nightly.features.map(key => [key, parseFeatureSeedFile(json(`features/fea-${key}.json`))]),
+        ),
         names: app ? names : null,
       },
       digests,

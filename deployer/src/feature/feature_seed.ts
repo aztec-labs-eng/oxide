@@ -162,9 +162,14 @@ export function requireFeatureProject(seed: FeatureSeed): string {
   return directory;
 }
 
-// The seed file of one feature. A role names a bridge key, such as a forwarding-table row, not a bridge ID.
+// The seed file of one feature.
 export function readFeatureSeedFile(environment: unknown, featureId: unknown): FeatureSeedFile {
-  const file = record(parseJson(readFileSync(featureSeedPath(environment, featureId)), 'feature seed'), 'feature seed');
+  return parseFeatureSeedFile(parseJson(readFileSync(featureSeedPath(environment, featureId)), 'feature seed'));
+}
+
+// A feature seed file. A role names a bridge key, such as a forwarding-table row, not a bridge ID.
+export function parseFeatureSeedFile(value: unknown): FeatureSeedFile {
+  const file = record(value, 'feature seed');
   const keys = record(file.bridges, 'feature bridges');
   for (const [role, key] of Object.entries(keys)) {
     requireValue(

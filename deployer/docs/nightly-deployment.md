@@ -9,7 +9,7 @@ A unit keeps its ID while its fixed values stay the same (see [Deployment model]
 1. Add `sharedSeeds` and a `nightly` object to the profile `environments/profiles/<environment>.json`:
 
    ```jsonc
-   "sharedSeeds": true,              // an ID <seed name>-<digest> reads <seed name>.json (see Shared seeds)
+   "sharedSeeds": true,              // an ID <seed name>-<label> reads <seed name>.json (see Shared seeds)
    "nightly": {
      "deploymentType": "oxide-app",  // or oxide-bridge
      "features": ["sky"]             // optional: feature keys
@@ -59,7 +59,7 @@ The policies of a bridge, the variables of a feature, and the beneficiary row of
 
 ## Shared seeds
 
-In an environment whose profile sets `sharedSeeds`, a unit ID that ends in `-` and 8 lowercase hexadecimal characters reads the seed of its ID without that end. For example, `bfc-0a1b2c3d` reads `bridge-factories/bfc.json`, and `brg-dai-0a1b2c3d` reads `bridges/brg-dai.json`. Every ID of one seed reads the same file, so a new ID needs no new seed. Another ID reads the seed of its own ID. In an environment without `sharedSeeds`, every ID reads the seed of its own ID.
+In an environment whose profile sets `sharedSeeds`, a unit ID is its seed name and a label, `<seed name>-<label>`, and the unit reads the seed of its seed name. For example, `bfc-0a1b2c3d` reads `bridge-factories/bfc.json`, and `brg-dai-0a1b2c3d` reads `bridges/brg-dai.json`. Every ID of one seed reads the same file, so a new ID needs no new seed. The nightly plan sets the label to the digest; a manual run can use any label without `-`, such as `bfc-test`. In an environment without `sharedSeeds`, every ID reads the seed of its own ID.
 
 A seed file does not name other units. The run gives the bridge factory of each bridge and the bridge of each row, so the published seeds and the records name the unit IDs of the run.
 

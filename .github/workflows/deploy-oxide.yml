@@ -228,15 +228,9 @@ jobs:
           [[ $CHANNEL_REQUESTED == true || $CHANNEL_REQUESTED == false ]]
           [[ $BRIDGE_FACTORY_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#BRIDGE_FACTORY_ID} -le 32 ]]
           unit_ids=("$BRIDGE_FACTORY_ID" "$FLEET_ID" "$DEPLOYMENT_ID")
-          # In an environment with shared seeds, a unit ID <seed name>-<8 hex> reads the seed of its seed name.
+          # With sharedSeeds, a unit ID is <seed name>-<label> and the unit reads the seed of its seed name.
           shared_seeds=$(jq -r '.sharedSeeds // false' "environments/profiles/$TARGET_ENVIRONMENT.json")
-          seed_of() {
-            if [[ $shared_seeds == true && $1 =~ ^(.+)-[0-9a-f]{8}$ ]]; then
-              printf '%s' "${BASH_REMATCH[1]}"
-            else
-              printf '%s' "$1"
-            fi
-          }
+          seed_of() { if [[ $shared_seeds == true ]]; then printf '%s' "${1%-*}"; else printf '%s' "$1"; fi; }
           [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/bridge-factories/$(seed_of "$BRIDGE_FACTORY_ID").json" ]]
           # An app deploys the bridge of each forwarding-table row; a bridge deployment deploys one bridge.
           bridge_ids=()

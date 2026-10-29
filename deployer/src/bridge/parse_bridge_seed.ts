@@ -223,9 +223,14 @@ function seedPath(environment: unknown, bridgeId: unknown): string {
   );
 }
 
-// The seed file of one bridge. It must not name a bridge factory: the run gives the factory.
+// The seed file of one bridge.
 export function readSeedFile(environment: unknown, bridgeId: unknown): BridgeSeedFile {
-  const document = record(parseJson(readFileSync(seedPath(environment, bridgeId)), 'bridge seed'), 'bridge seed');
+  return parseSeedFile(parseJson(readFileSync(seedPath(environment, bridgeId)), 'bridge seed'));
+}
+
+// A bridge seed file. It must not name a bridge factory: the run gives the factory.
+export function parseSeedFile(value: unknown): BridgeSeedFile {
+  const document = record(value, 'bridge seed');
   const deployment = record(document.deployment, 'bridge seed deployment');
   requireValue(
     !('bridgeFactory' in deployment),
