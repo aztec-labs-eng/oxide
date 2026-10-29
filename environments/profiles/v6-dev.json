@@ -19,9 +19,6 @@
   },
   "allowUnprofitableRelayer": true,
   "sharedSeeds": true,
-  "nightly": {
-    "deploymentType": "oxide-app",
-    "features": ["sky"]
-  },
+  "nightly": { "features": ["sky"] },
   "l1ObserverTokenSymbols": ["TST", "sUSDS"]
 }

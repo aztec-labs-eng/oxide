@@ -44,11 +44,7 @@ jobs:
     environment: ${{ inputs.environment || 'v6-dev' }}
     timeout-minutes: 120
     outputs:
-      deployment_type: ${{ steps.plan.outputs.deployment_type }}
-      channel: ${{ steps.plan.outputs.channel }}
-      unit_tag: ${{ steps.plan.outputs.unit_tag }}
       bridge_factory_id: ${{ steps.plan.outputs.bridge_factory_id }}
-      bridge_id: ${{ steps.plan.outputs.bridge_id }}
       bridge_ids: ${{ steps.plan.outputs.bridge_ids }}
       forwarding_table_id: ${{ steps.plan.outputs.forwarding_table_id }}
       fleet_id: ${{ steps.plan.outputs.fleet_id }}
@@ -142,11 +138,11 @@ jobs:
     uses: ./.github/workflows/deploy-oxide.yml
     with:
       environment: ${{ inputs.environment || 'v6-dev' }}
-      deployment_type: ${{ needs.plan.outputs.deployment_type }}
-      channel: ${{ needs.plan.outputs.channel == 'true' }}
-      unit_tag: ${{ needs.plan.outputs.unit_tag }}
+      deployment_type: oxide-app
+      channel: true
+      # Every unit ID is set below, so the unit tag names no unit.
+      unit_tag: nightly
       bridge_factory_id: ${{ needs.plan.outputs.bridge_factory_id }}
-      bridge_id: ${{ needs.plan.outputs.bridge_id }}
       bridge_ids: ${{ needs.plan.outputs.bridge_ids }}
       forwarding_table_id: ${{ needs.plan.outputs.forwarding_table_id }}
       fleet_id: ${{ needs.plan.outputs.fleet_id }}

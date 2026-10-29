@@ -1,6 +1,6 @@
 # Nightly deployment
 
-The Deploy nightly workflow (`.github/workflows/deploy-nightly.yml`) deploys one deployment of an environment from the head of `main` every night, with no operator. It uses the same Deploy Oxide run as a manual deployment. Only the choice of unit IDs is automatic.
+The Deploy nightly workflow (`.github/workflows/deploy-nightly.yml`) deploys one app (`oxide-app`) of an environment from the head of `main` every night, with no operator. It uses the same Deploy Oxide run as a manual deployment. Only the choice of unit IDs is automatic.
 
 A unit keeps its ID while its fixed values stay the same (see [Deployment model](deployment-model.md#links)). When a change in the code or in a seed changes a fixed value, the unit and the units fixed to it get new IDs. Other changes give new revisions under the same IDs.
 
@@ -10,14 +10,10 @@ A unit keeps its ID while its fixed values stay the same (see [Deployment model]
 
    ```jsonc
    "sharedSeeds": true,              // an ID <seed name>-<label> reads <seed name>.json (see Shared seeds)
-   "nightly": {
-     "deploymentType": "oxide-app",  // or oxide-bridge
-     "features": ["sky"]             // optional: feature keys
-     // "channel": true              // oxide-bridge only: also add a channel
-   }
+   "nightly": { "features": ["sky"] } // the feature keys of the app; can be empty
    ```
 
-2. Write the seeds without a tag, with the same contents as for a manual deployment (see [Deployment setup](deployment-setup.md)): `bfc`, `brg-<row>` for each row of `ftb` (an oxide-bridge has one `brg`), `fea-<key>`, `nc`, and `acc` if the accounts adopt existing contracts. A feature seed binds forwarding-table rows, as for a manual deployment. An oxide-bridge nightly deployment takes no features.
+2. Write the seeds without a tag, with the same contents as for a manual deployment (see [Deployment setup](deployment-setup.md)): `bfc`, `ftb`, `brg-<row>` for each row of `ftb`, `fea-<key>`, `nc`, and `acc` if the accounts adopt existing contracts. A feature seed binds forwarding-table rows, as for a manual deployment.
 3. Let CI deploy from `main`: add `refs/heads/main` to `ciAllowedRefs` in the profile and apply the root Terraform (see [Environment setup](environment-setup.md)). Also add `main` to the deployment branches of the GitHub environment.
 4. Add the environment to the `schedule` of the workflow. The schedule deploys `v6-dev`.
 
@@ -51,7 +47,7 @@ The forwarding table and the deployment can grow:
 - The current table stays when the live table runs the code of the build, and the run only adds rows or intents to it.
 - The current deployment stays when the run only adds bridges or features to it.
 
-The plan reads the current deployment from the `current.json` manifest of the deployment type.
+The plan reads the current deployment from the `current.json` manifest of the apps.
 
 New accounts are new name contracts, so the names registered on the earlier accounts stay there. Rotate the name owner, the domain owner or the operator only when the environment can start with new names.
 

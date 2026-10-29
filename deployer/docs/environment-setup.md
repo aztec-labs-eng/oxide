@@ -54,7 +54,7 @@ environment's facts from this file.
   "allowUnprofitableRelayer": false,              // optional: test environments only
   "allowAccountsAdoption": false,                 // optional: an accounts seed may adopt existing contracts
   "sharedSeeds": false,                           // optional: an ID <seed name>-<label> reads <seed name>.json (see Nightly deployment)
-  "nightly": { "deploymentType": "oxide-app" },   // optional: the nightly deployment (see Nightly deployment)
+  "nightly": { "features": ["sky"] },             // optional: the nightly app and its features (see Nightly deployment)
   "teeFleet": {                                   // optional: the fleets' host shape
     "instanceType": "m6i.xlarge",                 // default m6i.xlarge
     "hosts": 1,                                   // default 1

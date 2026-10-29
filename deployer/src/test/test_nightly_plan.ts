@@ -26,7 +26,7 @@ import {
 const seedsDirectory = path.join(root, 'environments/deployments/seeds/v6-dev');
 const read = (file: string) => JSON.parse(readFileSync(path.join(seedsDirectory, file), 'utf8'));
 
-const config: NightlyConfig = parseNightlyConfig({ deploymentType: 'oxide-app', features: ['sky'] }, 'nightly');
+const config: NightlyConfig = parseNightlyConfig({ features: ['sky'] }, 'nightly');
 
 const names: NameSettings = {
   owner: `0x${'a'.repeat(40)}`,
@@ -58,15 +58,14 @@ const digests: CodeDigests = {
 function published(plan: ReturnType<typeof planNightlyIds>, base: NightlySeeds): PreviousDeployment {
   return {
     id: plan.deploymentId,
-    deploymentType: plan.deploymentType,
     accounts: plan.accountsId,
     bridges: plan.bridgeIds,
     features: Object.values(plan.featureIds),
     forwardingTable: {
-      id: plan.forwardingTableId!,
+      id: plan.forwardingTableId,
       rollupVersion: '679261766',
       rows: Object.fromEntries(
-        Object.entries(base.forwardingTable!.rows).map(([key, row]) => [
+        Object.entries(base.forwardingTable.rows).map(([key, row]) => [
           key,
           { bridge: plan.bridgeIds[key]!, intents: row.intents },
         ]),
@@ -95,18 +94,13 @@ test('with sharedSeeds, a unit ID is its seed name and a label, and reads the se
   assert.deepEqual(readNameCoreSeed('v6-dev', 'nc-00000005'), readNameCoreSeed('v6-dev', 'nc-test'));
 });
 
-test('a nightly configuration names the deployment type and the features', () => {
-  assert.deepEqual(parseNightlyConfig({ deploymentType: 'oxide-bridge' }, 'n'), {
-    deploymentType: 'oxide-bridge',
-    channel: false,
-    features: [],
-  });
-  assert.equal(config.channel, true);
+test('a nightly configuration lists the features of the app', () => {
+  assert.deepEqual(parseNightlyConfig({}, 'n'), { features: [] });
+  assert.deepEqual(parseNightlyConfig({ features: ['sky', 'cctp'] }, 'n'), { features: ['cctp', 'sky'] });
   for (const [value, message] of [
-    [{ deploymentType: 'other' }, /deploymentType/],
-    [{ deploymentType: 'oxide-app', channel: true }, /channel is for oxide-bridge/],
-    [{ deploymentType: 'oxide-app', features: ['sky', 'sky'] }, /twice/],
-    [{ deploymentType: 'oxide-app', seedTag: 'dev' }, /unknown fields: seedTag/],
+    [{ features: ['sky', 'sky'] }, /twice/],
+    [{ features: ['Sky'] }, /list of feature keys/],
+    [{ deploymentType: 'oxide-app' }, /unknown fields: deploymentType/],
   ] as const) {
     assert.throws(() => parseNightlyConfig(value, 'n'), message);
   }
@@ -120,10 +114,10 @@ test('the same build and seeds plan the same IDs, and every unit ID is its seed 
     ...Object.values(first.bridgeIds),
     first.fleetId,
     first.channelId,
-    first.forwardingTableId!,
-    first.accountsId!,
-    first.nameCoreId!,
-    first.operatorId!,
+    first.forwardingTableId,
+    first.accountsId,
+    first.nameCoreId,
+    first.operatorId,
     ...Object.values(first.featureIds),
     first.deploymentId,
   ];
@@ -132,7 +126,6 @@ test('the same build and seeds plan the same IDs, and every unit ID is its seed 
     ['bfc', 'brg-dai', 'brg-susds', 'flt', 'chn', 'ftb', 'acc', 'nc', 'rop', 'fea-sky', 'dep'],
   );
   assert.ok(ids.every(id => /-[0-9a-f]{8}$/.test(id)));
-  assert.equal(first.unitTag, 'nightly');
   // The next run keeps the published deployment.
   const next = planNightlyIds(config, seeds(), digests, published(first, seeds()));
   assert.deepEqual(next, first);
@@ -195,7 +188,7 @@ test('a policy, a feature variable or a beneficiary change replaces no unit', ()
   };
   const sky = changed.features.sky!;
   changed.features.sky = { ...sky, variables: { ...sky.variables, skyDaiAddress: `0x${'1'.repeat(40)}` } };
-  changed.forwardingTable = { ...changed.forwardingTable!, beneficiaryRow: 'susds' };
+  changed.forwardingTable = { ...changed.forwardingTable, beneficiaryRow: 'susds' };
   assert.deepEqual(planNightlyIds(config, changed, digests, published(first, seeds())), first);
 });
 
@@ -215,7 +208,7 @@ test('a fixed bridge value replaces that bridge, its features, the table and the
 test('the table and the deployment stay when a run only adds an intent', () => {
   const first = planNightlyIds(config, seeds(), digests, null);
   const changed = seeds();
-  changed.forwardingTable!.rows.susds!.intents.registration = { sweepTip: '1', beneficiaryFee: '0' };
+  changed.forwardingTable.rows.susds!.intents.registration = { sweepTip: '1', beneficiaryFee: '0' };
   const next = planNightlyIds(config, changed, digests, published(first, seeds()));
   assert.equal(next.forwardingTableId, first.forwardingTableId);
   assert.equal(next.deploymentId, first.deploymentId);
@@ -224,7 +217,7 @@ test('the table and the deployment stay when a run only adds an intent', () => {
 test('a new fee for a listed intent or new table code replaces the table, not the deployment', () => {
   const first = planNightlyIds(config, seeds(), digests, null);
   const changed = seeds();
-  changed.forwardingTable!.rows.dai!.intents.deposit = { sweepTip: '1', beneficiaryFee: '0' };
+  changed.forwardingTable.rows.dai!.intents.deposit = { sweepTip: '1', beneficiaryFee: '0' };
   const fee = planNightlyIds(config, changed, digests, published(first, seeds()));
   assert.notEqual(fee.forwardingTableId, first.forwardingTableId);
   assert.equal(fee.deploymentId, first.deploymentId);
@@ -232,7 +225,7 @@ test('a new fee for a listed intent or new table code replaces the table, not th
   const previous = published(first, seeds());
   const code = planNightlyIds(config, seeds(), { ...digests, forwardingTable: '9'.repeat(64) }, {
     ...previous,
-    forwardingTable: { ...previous.forwardingTable!, codeMatches: false },
+    forwardingTable: { ...previous.forwardingTable, codeMatches: false },
   });
   assert.notEqual(code.forwardingTableId, first.forwardingTableId);
   assert.equal(code.deploymentId, first.deploymentId);
@@ -242,10 +235,6 @@ test('a nightly feature binds only rows of the nightly forwarding table', () => 
   const changed = seeds();
   changed.features.sky = { ...changed.features.sky!, bridges: { dai: 'dai', usdc: 'usdc' } };
   assert.throws(() => planNightlyIds(config, changed, digests, null), /binds row usdc, which the nightly table lacks/);
-  assert.throws(
-    () => planNightlyIds({ ...config, deploymentType: 'oxide-bridge' }, seeds(), digests, null),
-    /oxide-bridge nightly deployment takes no features/,
-  );
 });
 
 test('a live contract runs an artifact when its code matches outside the immutables', () => {
@@ -272,27 +261,25 @@ test('every nightly profile sets sharedSeeds and names seeds that exist', () => 
     const environment = path.basename(file, '.json');
     assert.equal(sharedSeeds(environment), true, `${environment} sharedSeeds`);
     const nightly = parseNightlyConfig(profile.nightly, `${environment} nightly`);
-    const app = nightly.deploymentType === 'oxide-app';
     const directory = path.join(root, 'environments/deployments/seeds', environment);
     const json = (name: string) => JSON.parse(readFileSync(path.join(directory, name), 'utf8'));
-    const table = app ? parseForwardingTableSeedDocument(json('forwarding-tables/ftb.json')) : null;
-    const rows = table ? Object.keys(table.rows) : ['bridge'];
+    const table = parseForwardingTableSeedDocument(json('forwarding-tables/ftb.json'));
     const plan = planNightlyIds(
       nightly,
       {
         bridgeFactory: json('bridge-factories/bfc.json'),
         bridges: Object.fromEntries(
-          rows.map(key => [key, parseSeedFile(json(`bridges/${table ? `brg-${key}` : 'brg'}.json`))]),
+          Object.keys(table.rows).map(key => [key, parseSeedFile(json(`bridges/brg-${key}.json`))]),
         ),
         forwardingTable: table,
         features: Object.fromEntries(
           nightly.features.map(key => [key, parseFeatureSeedFile(json(`features/fea-${key}.json`))]),
         ),
-        names: app ? names : null,
+        names,
       },
       digests,
       null,
     );
-    if (app) assert.ok(readNameCoreSeed(environment, plan.nameCoreId!), `${environment} name-core seed`);
+    assert.ok(readNameCoreSeed(environment, plan.nameCoreId), `${environment} name-core seed`);
   }
 });
