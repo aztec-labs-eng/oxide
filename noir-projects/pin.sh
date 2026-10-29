@@ -9,13 +9,12 @@
 #   pinned-noir-artifacts.json   — the sha256 of each file in the archive, the class id of each contract, and the
 #                                  kind of each package
 #
-# A package's kind says what a change to it breaks. ci-noir-pin-gate.yml requires a PR label for each kind whose class
-# id or vk the PR moves:
-#   core      — the live network's core contracts: compatible again only after users migrate (l2-core-breaking)
-#   periphery — contracts beside the core: compatible again once they are redeployed (l2-periphery-breaking)
+# A package's kind says what a change to it breaks. ci-noir-pin-gate.yml requires the noir-pin-breaking label on a PR
+# that moves a class id or vk of a kind other than test:
+#   core      — the live network's core contracts: compatible again only after users migrate
+#   periphery — contracts beside the core: compatible again once they are redeployed
 #   refund    — refund circuits: a deployed portal keeps its verifier, so only the next migration changes
-#               (refund-circuit-breaking)
-#   test      — sandbox test contracts: no label
+#   test      — sandbox test contracts: breaks nothing
 #
 # ./bootstrap.sh re-pins after every build, so a change to a pinned package rewrites both files, and the PR commits them
 # with the change. CI fails when the committed pin differs from what the tree builds.

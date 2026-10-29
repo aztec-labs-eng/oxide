@@ -1,7 +1,7 @@
 name: CI - Noir Pin Gate
 
-# Fails a PR whose Noir pin moves a deployed class id or a refund circuit's vk, unless the PR carries the label for that
-# package's kind (noir-projects/pin.sh). It compares the committed manifests only, so a label change re-evaluates it in
+# Fails a PR whose Noir pin moves a deployed class id or a refund circuit's vk, unless the PR carries the
+# `noir-pin-breaking` label (noir-projects/pin.sh). It compares the committed manifests only, so a label change re-evaluates it in
 # seconds. ci-e2e checks that the committed pin equals what the tree builds.
 
 on:
@@ -29,15 +29,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require a label for each kind of breaking pin change
+      - name: Require noir-pin-breaking for a breaking pin change
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const MANIFEST = 'noir-projects/pinned-noir-artifacts.json';
-            const LABELS = {
-              core: 'l2-core-breaking',
-              periphery: 'l2-periphery-breaking',
-              refund: 'refund-circuit-breaking',
+            const LABEL = 'noir-pin-breaking';
+            // What each kind breaks, for the failure message. A test contract breaks nothing.
+            const BREAKS = {
+              core: 'the live network until users migrate',
+              periphery: 'the live network until it is redeployed',
+              refund: 'the next migration',
             };
 
             const pr = context.payload.pull_request;
@@ -76,28 +78,24 @@ jobs:
             const moved = {};
             for (const key of new Set([...Object.keys(base), ...Object.keys(head)])) {
               const kind = (head[key] ?? base[key]).kind;
-              if (!LABELS[kind]) continue;
+              if (!BREAKS[kind]) continue;
               const before = identity(key, base[key]);
               const after = identity(key, head[key]);
               if (before === null || after === null || before === after) continue;
               (moved[kind] ??= []).push(key);
             }
 
-            const labels = new Set(pr.labels.map((l) => l.name));
-            const missing = [];
-            for (const [kind, keys] of Object.entries(moved)) {
-              const label = LABELS[kind];
-              if (labels.has(label)) {
-                core.notice(`'${label}' acknowledges: ${keys.join(', ')}`);
-              } else {
-                missing.push(`${label}: ${keys.join(', ')}`);
-              }
-            }
-            if (missing.length) {
-              core.setFailed(
-                `This PR moves a deployed Noir class id or refund circuit vk. Add each label to acknowledge it:\n` +
-                  missing.map((m) => `  - ${m}`).join('\n'),
-              );
-            } else if (Object.keys(moved).length === 0) {
+            if (Object.keys(moved).length === 0) {
               core.info('No class id or refund circuit vk moves.');
+              return;
+            }
+            const list = Object.entries(moved)
+              .map(([kind, keys]) => `  - ${kind}, breaks ${BREAKS[kind]}: ${keys.join(', ')}`)
+              .join('\n');
+            if (pr.labels.some((l) => l.name === LABEL)) {
+              core.notice(`'${LABEL}' acknowledges:\n${list}`);
+            } else {
+              core.setFailed(
+                `This PR moves a deployed Noir class id or refund circuit vk. Add '${LABEL}' to acknowledge it:\n${list}`,
+              );
             }
