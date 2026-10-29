@@ -107,6 +107,10 @@ jobs:
           NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
         run: ./bootstrap.sh
 
+      - name: Check Noir pins
+        # obsidion-wallet reads these pins instead of compiling the packages, so they must equal what this tree builds.
+        run: ./noir-projects/pin.sh --check
+
       - name: Pack bootstrapped workspace
         # Capture the whole tree (source + every build output + node_modules)
         # so shards reproduce a byte-identical bootstrapped checkout without
