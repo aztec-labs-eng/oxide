@@ -30,6 +30,7 @@ Use the narrowest command that covers the changed layer. Run full `./bootstrap.s
 - L1 build or test: `./l1-contracts/bootstrap.sh build` or `./l1-contracts/bootstrap.sh test`.
 - L1 lint: `./l1-contracts/bootstrap.sh lint`.
 - Noir build: `./noir-projects/bootstrap.sh <package>...`.
+- Noir pins: `./bootstrap.sh` re-pins the packages that `noir-projects/pin.sh` lists. Commit `noir-projects/pinned-noir-artifacts.tar.gz` and `.json` with the change. A PR that moves a class id or a refund circuit's vk needs the `noir-pin-breaking` label. See `noir-projects/README.md`.
 - TypeScript build or test: `(cd yarn-project && yarn workspace <package-name> run build)`; replace `build` with `test`.
 - TypeScript lint: `./bootstrap.sh lint <package-dir>...`; omit package directories for full lint.
 - TypeScript e2e: `(cd yarn-project && yarn workspace @oxide/end-to-end run test:e2e <suite>)`, where `<suite>` is a test path pattern such as `account`. Each suite starts its own anvil and Aztec node.

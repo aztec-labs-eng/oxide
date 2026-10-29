@@ -34,3 +34,5 @@ Then build everything:
 ```bash
 ./bootstrap.sh
 ```
+
+obsidion-wallet reads seven of the Noir packages from a committed pin. After you change one of them, re-pin it: see [`noir-projects/README.md`](noir-projects/README.md).

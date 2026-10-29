@@ -115,6 +115,8 @@ jobs:
               { name: 'gitleaks scan' },
               // Red on env-wide changes until the PR carries the `environment-breaking` label.
               { name: 'deployment-env-wide change guard' },
+              // Red when the Noir pin moves a class id or refund circuit vk without `noir-pin-breaking`.
+              { name: 'Noir pin gate', rerunsOnLabel: true },
               // Path-filtered: only runs when `noir-projects/**` changes.
               // Treat its absence on this SHA as a non-blocking skip.
               { name: 'noir check + test', skipOk: true },
@@ -126,6 +128,10 @@ jobs:
             ];
 
             const sha = context.payload.pull_request?.head?.sha ?? context.sha;
+            // A label event reruns the checks that read labels, so their verdicts from before it are stale.
+            const labelEventAt = ['labeled', 'unlabeled'].includes(context.payload.action)
+              ? new Date(context.payload.pull_request.updated_at)
+              : null;
             core.info(`Polling required checks on ${sha}`);
 
             const POLL_INTERVAL_MS = 30_000;
@@ -153,7 +159,11 @@ jobs:
               // For each required entry, find the LATEST matching check run by name.
               // (A workflow can re-run; the API returns historical runs too.)
               const states = REQUIRED.map((req) => {
-                const matches = checks.filter((c) => c.name === req.name);
+                const matches = checks.filter(
+                  (c) =>
+                    c.name === req.name &&
+                    !(req.rerunsOnLabel && labelEventAt && new Date(c.started_at) < labelEventAt),
+                );
                 if (matches.length === 0) {
                   return { ...req, present: false };
                 }

@@ -1,0 +1,103 @@
+name: CI - Noir Pin Gate
+
+# Fails a PR that moves a deployed class id or a refund circuit's vk without the `noir-pin-breaking` label
+# (noir-projects/README.md). It reads only the committed manifests, so a label change reruns it in seconds.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
+  # Present-and-green on main and next pushes so ci-required (which also runs on push) finds the check.
+  push:
+    branches: [main, next]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ci-noir-pin-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  noir-pin-gate:
+    name: Noir pin gate
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require noir-pin-breaking for a breaking pin change
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const MANIFEST = 'noir-projects/pinned-noir-artifacts.json';
+            const LABEL = 'noir-pin-breaking';
+            // What each kind breaks, for the failure message. A test contract breaks nothing.
+            const BREAKS = {
+              core: 'the live network until users migrate',
+              periphery: 'the live network until it is redeployed',
+              refund: 'the next migration',
+            };
+
+            const pr = context.payload.pull_request;
+            if (!pr) {
+              core.info('Not a PR event; nothing to gate.');
+              return;
+            }
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+
+            const manifestAt = async (ref) => {
+              try {
+                const { data } = await github.rest.repos.getContent({ ...repo, path: MANIFEST, ref });
+                return JSON.parse(Buffer.from(data.content, 'base64').toString('utf8'));
+              } catch (err) {
+                if (err.status === 404) return null;
+                throw err;
+              }
+            };
+            const { data: compare } = await github.rest.repos.compareCommits({
+              ...repo,
+              base: pr.base.sha,
+              head: pr.head.sha,
+            });
+            const [base, head] = await Promise.all([manifestAt(compare.merge_base_commit.sha), manifestAt(pr.head.sha)]);
+            if (!base) {
+              core.info('No pin at the merge base; nothing to compare.');
+              return;
+            }
+            if (!head) {
+              core.setFailed(`This PR deletes ${MANIFEST}, which obsidion-wallet reads.`);
+              return;
+            }
+
+            const identity = (key, entry) => {
+              if (!entry) return undefined;
+              if (entry.kind === 'refund') return key.endsWith('/vk') ? entry.sha256 : null;
+              return entry.classId ?? null;
+            };
+            const moved = {};
+            for (const key of new Set([...Object.keys(base), ...Object.keys(head)])) {
+              const kind = (head[key] ?? base[key]).kind;
+              if (!BREAKS[kind]) continue;
+              const before = identity(key, base[key]);
+              const after = identity(key, head[key]);
+              if (before === null || after === null || before === after) continue;
+              (moved[kind] ??= []).push(key);
+            }
+
+            if (Object.keys(moved).length === 0) {
+              core.info('No class id or refund circuit vk moves.');
+              return;
+            }
+            const list = Object.entries(moved)
+              .map(([kind, keys]) => `  - ${kind}, breaks ${BREAKS[kind]}: ${keys.join(', ')}`)
+              .join('\n');
+            if (pr.labels.some((l) => l.name === LABEL)) {
+              core.notice(`'${LABEL}' acknowledges:\n${list}`);
+            } else {
+              core.setFailed(
+                `This PR moves a deployed Noir class id or refund circuit vk. Add '${LABEL}' to acknowledge it:\n${list}`,
+              );
+            }
