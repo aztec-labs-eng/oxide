@@ -1,8 +1,7 @@
 name: CI - Noir Pin Gate
 
-# Fails a PR whose Noir pin moves a deployed class id or a refund circuit's vk, unless the PR carries the
-# `noir-pin-breaking` label (noir-projects/pin.sh). It compares the committed manifests only, so a label change re-evaluates it in
-# seconds. ci-e2e checks that the committed pin equals what the tree builds.
+# Fails a PR that moves a deployed class id or a refund circuit's vk without the `noir-pin-breaking` label
+# (noir-projects/README.md). It reads only the committed manifests, so a label change reruns it in seconds.
 
 on:
   pull_request:
@@ -73,7 +72,6 @@ jobs:
               return;
             }
 
-            // What a deployment sees: a contract's class id, a refund circuit's vk.
             const identity = (key, entry) => {
               if (!entry) return undefined;
               if (entry.kind === 'refund') return key.endsWith('/vk') ? entry.sha256 : null;

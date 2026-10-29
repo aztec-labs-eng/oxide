@@ -1,27 +1,9 @@
 #!/usr/bin/env bash
-# Pins the compiled artifacts of the Noir packages that obsidion-wallet builds from this repository, the way aztec-node
-# pins its standard contracts: one committed archive, and a manifest of what it holds. The wallet reads the pin and does
-# not compile these packages, so a deployed L2 class or the vk of a deployed refund verifier moves only when somebody
-# repins. The regular build keeps writing fresh, untracked artifacts under <package>/target/, and the consumers in this
-# repository still read target/.
-#   pinned-noir-artifacts.tar.gz — <package>/<artifact>.json for each package, and <package>/vk for each circuit: the EVM
-#                                  vk that its verifier in l1-contracts/src/generated/ is generated from
-#   pinned-noir-artifacts.json   — the sha256 of each file in the archive, the class id of each contract, and the
-#                                  kind of each package
-#
-# A package's kind says what a change to it breaks. ci-noir-pin-gate.yml requires the noir-pin-breaking label on a PR
-# that moves a class id or vk of a kind other than test:
-#   core      — the live network's core contracts: compatible again only after users migrate
-#   periphery — contracts beside the core: compatible again once they are redeployed
-#   refund    — refund circuits: a deployed portal keeps its verifier, so only the next migration changes
-#   test      — sandbox test contracts: breaks nothing
-#
-# ./bootstrap.sh re-pins after every build, so a change to a pinned package rewrites both files, and the PR commits them
-# with the change. CI fails when the committed pin differs from what the tree builds.
+# Pins the compiled artifacts of the Noir packages that obsidion-wallet reads from this repository. ./bootstrap.sh runs it
+# after every build. noir-projects/README.md explains the pin, the kinds and the CI checks.
 #
 # The compiler writes absolute paths of this checkout and of nargo's dependency cache into an artifact's file_map. The
-# pin makes them relative, and the archive has fixed ordering, owners, modes and times, so a pin made on another machine
-# has the same bytes. A class id and a vk do not use these paths.
+# pin makes them relative, so a pin made on another machine has the same bytes. A class id and a vk do not use them.
 #
 # Requires GNU tar (gtar on macOS) and `yarn install` in yarn-project/, for @aztec-labs/stdlib.
 #
