@@ -42,7 +42,6 @@ publication: manifest|plan|entry    # plan:     deploy and check the units, save
                                     # entry:    also save the deployment record
                                     # manifest: also publish the manifests
 version_bump: patch                 # minor: start a new minor version label
-host_release_reference: '{"path":…,"sha256":…}'  # optional: use this host release; the run builds none
 ```
 
 `plan` is not a dry run. It deploys every unit; only the deployment record and

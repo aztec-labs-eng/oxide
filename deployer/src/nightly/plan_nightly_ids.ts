@@ -21,7 +21,7 @@ import {
   rowKeyPattern,
 } from '../forwarding_table/forwarding_table.js';
 import { parseJson, record, requireValue, root, run, stringField } from '../lib/commands.js';
-import { deployEnvironment, environmentName, hashedUnitIds } from '../lib/environment.js';
+import { deployEnvironment, environmentName, sharedSeeds } from '../lib/environment.js';
 import { l1Rpc } from '../lib/l2.js';
 import { seedName } from '../lib/seed_name.js';
 import { maxUnitIdLength, parseUnitId, unitIdPattern } from '../lib/unit_id.js';
@@ -418,7 +418,7 @@ export async function planNightlyIdsCommand(args: string[]): Promise<void> {
   stringField(environment, 'environment', environmentName);
   const profile = record(readJson(path.join(root, 'environments/profiles', `${environment}.json`), 'profile'), 'profile');
   requireValue(profile.nightly !== undefined, `the ${environment} profile has no nightly deployment`);
-  requireValue(hashedUnitIds(environment), `the ${environment} profile must set hashedUnitIds for a nightly deployment`);
+  requireValue(sharedSeeds(environment), `the ${environment} profile must set sharedSeeds for a nightly deployment`);
   const config = parseNightlyConfig(profile.nightly, `${environment} nightly`);
   const app = config.deploymentType === 'oxide-app';
   // The plan reads each seed by its name, which must not look like a hashed ID.

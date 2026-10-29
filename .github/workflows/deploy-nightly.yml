@@ -138,7 +138,7 @@ jobs:
 
   deploy:
     name: Deploy Oxide
-    needs: [host_release, plan]
+    needs: plan
     uses: ./.github/workflows/deploy-oxide.yml
     with:
       environment: ${{ inputs.environment || 'v6-dev' }}
@@ -156,6 +156,5 @@ jobs:
       accounts_id: ${{ needs.plan.outputs.accounts_id }}
       name_core_id: ${{ needs.plan.outputs.name_core_id }}
       operator_id: ${{ needs.plan.outputs.operator_id }}
-      host_release_reference: ${{ needs.host_release.outputs.ref }}
       publication: ${{ inputs.publication || 'manifest' }}
       version_bump: patch

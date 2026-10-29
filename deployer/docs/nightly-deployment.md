@@ -6,10 +6,10 @@ A unit keeps its ID while its fixed values stay the same (see [Deployment model]
 
 ## Set up an environment
 
-1. Add `hashedUnitIds` and a `nightly` object to the profile `environments/profiles/<environment>.json`:
+1. Add `sharedSeeds` and a `nightly` object to the profile `environments/profiles/<environment>.json`:
 
    ```jsonc
-   "hashedUnitIds": true,            // unit IDs are <seed name>-<digest> (see Hashed unit IDs)
+   "sharedSeeds": true,              // an ID <seed name>-<digest> reads <seed name>.json (see Shared seeds)
    "nightly": {
      "deploymentType": "oxide-app",  // or oxide-bridge
      "features": ["sky"]             // optional: feature keys
@@ -25,7 +25,7 @@ A unit keeps its ID while its fixed values stay the same (see [Deployment model]
 
 1. **Host release:** the workflow builds the enclave and publishes the host release, which gives the PCR0.
 2. **Plan:** the workflow builds the contracts of every unit and runs `plan_nightly_ids`. The command chooses each unit ID (see below), and writes the Deploy Oxide inputs to the step summary.
-3. **Deploy:** the workflow calls Deploy Oxide with those IDs and the host release, and publishes the manifests.
+3. **Deploy:** the workflow calls Deploy Oxide with those IDs, and publishes the manifests. Deploy Oxide builds the host release again. The build is reproducible, so it has the PCR0 of the plan; if it has another, the run stops before it deploys.
 
 A failed night changes no ID by itself. The next night plans the same IDs from the same code and seeds, and the deployer continues from the records that the failed night wrote.
 
@@ -57,9 +57,9 @@ New accounts are new name contracts, so the names registered on the earlier acco
 
 The policies of a bridge, the variables of a feature, and the beneficiary row of the table are not fixed. A change to one of them gives a new revision under the same ID.
 
-## Hashed unit IDs
+## Shared seeds
 
-In an environment whose profile sets `hashedUnitIds`, a unit ID that ends in `-` and 8 lowercase hexadecimal characters reads the seed of its ID without that end. For example, `bfc-0a1b2c3d` reads `bridge-factories/bfc.json`, and `brg-dai-0a1b2c3d` reads `bridges/brg-dai.json`. Every ID of one seed reads the same file, so a new ID needs no new seed. Another ID reads the seed of its own ID. In an environment without `hashedUnitIds`, every ID reads the seed of its own ID.
+In an environment whose profile sets `sharedSeeds`, a unit ID that ends in `-` and 8 lowercase hexadecimal characters reads the seed of its ID without that end. For example, `bfc-0a1b2c3d` reads `bridge-factories/bfc.json`, and `brg-dai-0a1b2c3d` reads `bridges/brg-dai.json`. Every ID of one seed reads the same file, so a new ID needs no new seed. Another ID reads the seed of its own ID. In an environment without `sharedSeeds`, every ID reads the seed of its own ID.
 
 A seed file does not name other units. The run gives the bridge factory of each bridge and the bridge of each row, so the published seeds and the records name the unit IDs of the run.
 

@@ -9,7 +9,7 @@ import { bridgeFactorySeedFile } from '../bridge_factory/parse_bridge_factory_se
 import { readFeatureSeedFile } from '../feature/feature_seed.js';
 import { forwardingTableSeedFile, parseForwardingTableSeedDocument } from '../forwarding_table/forwarding_table.js';
 import { root } from '../lib/commands.js';
-import { hashedUnitIds } from '../lib/environment.js';
+import { sharedSeeds } from '../lib/environment.js';
 import { seedName } from '../lib/seed_name.js';
 import { readNameCoreSeed } from '../names/name_core.js';
 import {
@@ -76,9 +76,9 @@ function published(plan: ReturnType<typeof planNightlyIds>, base: NightlySeeds):
   };
 }
 
-test('a hashed unit ID reads the seed of its seed name, only where the profile sets hashedUnitIds', () => {
-  assert.equal(hashedUnitIds('v6-dev'), true);
-  assert.equal(hashedUnitIds('v6-prod'), false);
+test('a hashed unit ID reads the seed of its seed name, only where the profile sets sharedSeeds', () => {
+  assert.equal(sharedSeeds('v6-dev'), true);
+  assert.equal(sharedSeeds('v6-prod'), false);
   assert.equal(seedName('v6-dev', 'bfc-0a1b2c3d'), 'bfc');
   assert.equal(seedName('v6-dev', 'brg-dai-0a1b2c3d'), 'brg-dai');
   // An ID without a digest reads its own seed, and so does every ID in an environment without hashed IDs.
@@ -265,13 +265,13 @@ test('a live contract runs an artifact when its code matches outside the immutab
   }
 });
 
-test('every nightly profile sets hashedUnitIds and names seeds that exist', () => {
+test('every nightly profile sets sharedSeeds and names seeds that exist', () => {
   const profiles = path.join(root, 'environments/profiles');
   for (const file of readdirSync(profiles).filter(name => name.endsWith('.json'))) {
     const profile = JSON.parse(readFileSync(path.join(profiles, file), 'utf8'));
     if (profile.nightly === undefined) continue;
     const environment = path.basename(file, '.json');
-    assert.equal(hashedUnitIds(environment), true, `${environment} hashedUnitIds`);
+    assert.equal(sharedSeeds(environment), true, `${environment} sharedSeeds`);
     const nightly = parseNightlyConfig(profile.nightly, `${environment} nightly`);
     const app = nightly.deploymentType === 'oxide-app';
     const directory = path.join(root, 'environments/deployments/seeds', environment);

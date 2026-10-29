@@ -10,7 +10,7 @@ import {
   requireValue,
   stringField,
 } from '../lib/commands.js';
-import { deployEnvironment, environmentChain, environmentName } from '../lib/environment.js';
+import { environmentChain, environmentName } from '../lib/environment.js';
 import { registryL2 } from '../lib/l2.js';
 import { oxideConstant } from '../lib/oxide_constants.js';
 import { bucketPattern, parseMeasurements, pcr0Hash } from '../lib/release_schema.js';
@@ -36,16 +36,6 @@ export function hostMeasurement(bucket: string, environment: string, value: unkn
   );
   const pcr0 = parseMeasurements(host.measurements).PCR0.toLowerCase();
   return { ref, pcr0, pcr0Hash: pcr0Hash(pcr0) };
-}
-
-// host_release_pcr0 RELEASES_BUCKET: prints the PCR0 of the host release that HOST_RELEASE_REFERENCE names, for a run
-// that did not build its host release.
-export function hostReleasePcr0(args: string[]): void {
-  const [bucket, ...extra] = args;
-  requireValue(bucket && extra.length === 0, 'usage: host_release_pcr0 RELEASES_BUCKET');
-  requireValue(bucketPattern.test(bucket), 'invalid releases bucket');
-  const reference = stringField(process.env.HOST_RELEASE_REFERENCE, 'HOST_RELEASE_REFERENCE');
-  console.log(hostMeasurement(bucket, deployEnvironment().name, parseJson(reference, 'HOST_RELEASE_REFERENCE')).pcr0);
 }
 
 // prepare_bridge_factory_inputs BRIDGE_FACTORY_ID ENVIRONMENT OUTPUT_FILE RELEASES_BUCKET: writes the Etherplan

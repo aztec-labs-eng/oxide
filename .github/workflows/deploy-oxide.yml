@@ -82,10 +82,6 @@ on:
         default: patch
         type: choice
         options: [patch, minor]
-      host_release_reference:
-        description: Optional host release {path,sha256} that an earlier job built from this commit; the run then builds none
-        required: false
-        type: string
   workflow_call:
     inputs:
       environment:
@@ -163,10 +159,6 @@ on:
         required: true
         default: patch
         type: string
-      host_release_reference:
-        description: Optional host release {path,sha256} that an earlier job built from this commit; the run then builds none
-        required: false
-        type: string
 
 permissions:
   contents: read
@@ -212,7 +204,6 @@ jobs:
           FORWARDING_TABLE_ID: ${{ inputs.forwarding_table_id || format('ftb-{0}', inputs.unit_tag) }}
           OPERATOR_ID: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
           FEATURES: ${{ inputs.features }}
-          HOST_RELEASE_REFERENCE: ${{ inputs.host_release_reference }}
           CHANNEL_ID_OVERRIDE: ${{ inputs.channel_id }}
           NAME_ID_OVERRIDES: ${{ inputs.accounts_id }}${{ inputs.name_core_id }}${{ inputs.forwarding_table_id }}${{ inputs.operator_id }}
           PUBLICATION: ${{ inputs.publication }}
@@ -237,11 +228,10 @@ jobs:
           [[ $CHANNEL_REQUESTED == true || $CHANNEL_REQUESTED == false ]]
           [[ $BRIDGE_FACTORY_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#BRIDGE_FACTORY_ID} -le 32 ]]
           unit_ids=("$BRIDGE_FACTORY_ID" "$FLEET_ID" "$DEPLOYMENT_ID")
-          [[ -z $HOST_RELEASE_REFERENCE ]] || jq -e '{path, sha256} | all(type == "string")' <<< "$HOST_RELEASE_REFERENCE" > /dev/null
-          # In an environment with hashed unit IDs, a unit ID <seed name>-<8 hex> reads the seed of its seed name.
-          hashed_ids=$(jq -r '.hashedUnitIds // false' "environments/profiles/$TARGET_ENVIRONMENT.json")
+          # In an environment with shared seeds, a unit ID <seed name>-<8 hex> reads the seed of its seed name.
+          shared_seeds=$(jq -r '.sharedSeeds // false' "environments/profiles/$TARGET_ENVIRONMENT.json")
           seed_of() {
-            if [[ $hashed_ids == true && $1 =~ ^(.+)-[0-9a-f]{8}$ ]]; then
+            if [[ $shared_seeds == true && $1 =~ ^(.+)-[0-9a-f]{8}$ ]]; then
               printf '%s' "${BASH_REMATCH[1]}"
             else
               printf '%s' "$1"
@@ -343,7 +333,6 @@ jobs:
             echo "Bridges: ${bridge_ids[*]}"
             echo "Channel: $([[ $DEPLOYMENT_TYPE == oxide-app || $CHANNEL_REQUESTED == true ]] && echo enabled || echo disabled)"
             echo "Features: ${feature_ids[*]:-none}"
-            echo "Host release: ${HOST_RELEASE_REFERENCE:-built by this run}"
             echo "Major version: $MAJOR_VERSION"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -363,10 +352,8 @@ jobs:
       environment: ${{ inputs.environment }}
       service: router
 
-  # A caller that built the host release from this commit already passes it in host_release_reference.
   host_release:
     name: Build and publish TEE host release
-    if: inputs.host_release_reference == ''
     needs: preflight
     uses: ./.github/workflows/tee-release.yml
     with:
@@ -377,11 +364,7 @@ jobs:
   # the host release of this run.
   bridge_factory_status:
     name: Find the current bridge factory
-    if: >-
-      ${{ !cancelled() && needs.preflight.result == 'success' &&
-          (needs.host_release.result == 'success' ||
-           (needs.host_release.result == 'skipped' && inputs.host_release_reference != '')) }}
-    needs: [preflight, host_release]
+    needs: host_release
     runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
     timeout-minutes: 15
@@ -393,7 +376,6 @@ jobs:
       BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
       UNIT_ID: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
       HOST_PCR0: ${{ needs.host_release.outputs.pcr0 }}
-      HOST_RELEASE_REFERENCE: ${{ inputs.host_release_reference }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -425,11 +407,8 @@ jobs:
         id: current
         run: |
           set -euo pipefail
-          source deployer/bash/shared/load_deploy_env.sh BRIDGE_FACTORY_RELEASE_BUCKET=RELEASE_BUCKET
-          if [[ -z $HOST_PCR0 ]]; then
-            HOST_PCR0=$(node deployer/dist/cli.js host_release_pcr0 "$BRIDGE_FACTORY_RELEASE_BUCKET")
-          fi
           [[ $HOST_PCR0 =~ ^[0-9A-Fa-f]{96}$ ]]
+          source deployer/bash/shared/load_deploy_env.sh BRIDGE_FACTORY_RELEASE_BUCKET=RELEASE_BUCKET
           directory="dist/bridge-factory-status/$TARGET_ENVIRONMENT/$BRIDGE_FACTORY_ID"
           mkdir -p "$directory"
           node deployer/dist/cli.js bridge_factory_current "$BRIDGE_FACTORY_RELEASE_BUCKET" "$BRIDGE_FACTORY_ID" \
@@ -451,14 +430,14 @@ jobs:
 
   bridge_factory:
     name: Deploy bridge factory
-    if: ${{ !cancelled() && needs.bridge_factory_status.result == 'success' && needs.bridge_factory_status.outputs.deploy == 'true' }}
+    if: needs.bridge_factory_status.outputs.deploy == 'true'
     needs: [host_release, bridge_factory_status]
     uses: ./.github/workflows/bridge-factory-deploy.yml
     with:
       environment: ${{ inputs.environment }}
       bridge_factory_id: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
-      # A new bridge factory accepts the PCR0 of the host release that this run built or was given.
-      host_release_reference: ${{ needs.host_release.outputs.ref || inputs.host_release_reference }}
+      # A new bridge factory accepts the PCR0 of the host release that this run built.
+      host_release_reference: ${{ needs.host_release.outputs.ref }}
 
   # One bridge at a time: the bridges share the L1 deployer and Portal owner keys.
   bridge:
@@ -613,7 +592,7 @@ jobs:
       ${{ !cancelled() &&
           needs.bridge_factory_status.result == 'success' &&
           (needs.bridge_factory_status.outputs.deploy == 'false' || needs.bridge_factory.result == 'success') &&
-          (needs.host_release.result == 'success' || inputs.host_release_reference != '') &&
+          needs.host_release.result == 'success' &&
           needs.registrar_image.result == 'success' &&
           needs.router_image.result == 'success' }}
     needs: [bridge_factory_status, bridge_factory, host_release, registrar_image, router_image]
@@ -622,7 +601,7 @@ jobs:
       environment: ${{ inputs.environment }}
       fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
       bridge_factory_reference: ${{ needs.bridge_factory.outputs.ref || needs.bridge_factory_status.outputs.ref }}
-      host_reference: ${{ needs.host_release.outputs.ref || inputs.host_release_reference }}
+      host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
       router_reference: ${{ needs.router_image.outputs.router_ref }}
       stage: provision
@@ -636,7 +615,7 @@ jobs:
       environment: ${{ inputs.environment }}
       fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
       bridge_factory_reference: ${{ needs.bridge_factory.outputs.ref || needs.bridge_factory_status.outputs.ref }}
-      host_reference: ${{ needs.host_release.outputs.ref || inputs.host_release_reference }}
+      host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
       router_reference: ${{ needs.router_image.outputs.router_ref }}
       stage: verify-publish
@@ -841,7 +820,7 @@ jobs:
       BRIDGE_REFS: ${{ needs.bridge_refs.outputs.refs }}
       FEATURE_REFS: ${{ needs.feature_refs.outputs.refs }}
       CHANNEL_REF: ${{ needs.channel.outputs.ref }}
-      HOST_REF: ${{ needs.host_release.outputs.ref || inputs.host_release_reference }}
+      HOST_REF: ${{ needs.host_release.outputs.ref }}
       REGISTRAR_REF: ${{ needs.registrar_image.outputs.registrar_ref }}
       ROUTER_REF: ${{ needs.router_image.outputs.router_ref }}
       FLEET_REF: ${{ needs.fleet_verify.outputs.ref }}
