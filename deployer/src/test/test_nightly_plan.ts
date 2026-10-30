@@ -26,7 +26,7 @@ import {
 const seedsDirectory = path.join(root, 'environments/deployments/seeds/v6-dev');
 const read = (file: string) => JSON.parse(readFileSync(path.join(seedsDirectory, file), 'utf8'));
 
-const config: NightlyConfig = parseNightlyConfig({ features: ['sky'] }, 'nightly');
+const config: NightlyConfig = parseNightlyConfig({ branch: 'main', features: ['sky'] }, 'nightly');
 
 const settings: Settings = {
   portalOwner: `0x${'f'.repeat(40)}`,
@@ -96,13 +96,18 @@ test('with sharedSeeds, a unit ID is its seed name and a label, and reads the se
   assert.deepEqual(readNameCoreSeed('v6-dev', 'nc-00000005'), readNameCoreSeed('v6-dev', 'nc-test'));
 });
 
-test('a nightly configuration lists the features of the app', () => {
-  assert.deepEqual(parseNightlyConfig({}, 'n'), { features: [] });
-  assert.deepEqual(parseNightlyConfig({ features: ['sky', 'cctp'] }, 'n'), { features: ['cctp', 'sky'] });
+test('a nightly configuration names the branch and lists the features of the app', () => {
+  assert.deepEqual(parseNightlyConfig({ branch: 'next' }, 'n'), { branch: 'next', features: [] });
+  assert.deepEqual(parseNightlyConfig({ branch: 'main', features: ['sky', 'cctp'] }, 'n'), {
+    branch: 'main',
+    features: ['cctp', 'sky'],
+  });
   for (const [value, message] of [
-    [{ features: ['sky', 'sky'] }, /twice/],
-    [{ features: ['Sky'] }, /list of feature keys/],
-    [{ deploymentType: 'oxide-app' }, /unknown fields: deploymentType/],
+    [{ features: [] }, /invalid n.branch/],
+    [{ branch: '-x' }, /invalid n.branch/],
+    [{ branch: 'main', features: ['sky', 'sky'] }, /twice/],
+    [{ branch: 'main', features: ['Sky'] }, /list of feature keys/],
+    [{ branch: 'main', deploymentType: 'oxide-app' }, /unknown fields: deploymentType/],
   ] as const) {
     assert.throws(() => parseNightlyConfig(value, 'n'), message);
   }
@@ -261,10 +266,10 @@ test('a revert after growth gets a new ID, not the ID that grew', () => {
   const reverted = planNightlyIds(config, base, digests, published(grown, seeds()));
   assert.notEqual(reverted.forwardingTableId, first.forwardingTableId);
   // The deployment grows a feature, then drops it again.
-  const plain = planNightlyIds({ features: [] }, seeds(), digests, null);
+  const plain = planNightlyIds({ ...config, features: [] }, seeds(), digests, null);
   const featured = planNightlyIds(config, seeds(), digests, published(plain, seeds()));
   assert.equal(featured.deploymentId, plain.deploymentId);
-  const dropped = planNightlyIds({ features: [] }, seeds(), digests, published(featured, seeds()));
+  const dropped = planNightlyIds({ ...config, features: [] }, seeds(), digests, published(featured, seeds()));
   assert.notEqual(dropped.deploymentId, plain.deploymentId);
   // A rerun of the same night plans the same IDs.
   assert.deepEqual(planNightlyIds(config, base, digests, published(grown, seeds())), reverted);
