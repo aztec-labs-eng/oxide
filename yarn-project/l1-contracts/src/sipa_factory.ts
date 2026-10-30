@@ -16,7 +16,7 @@ export interface SipaDeployArgs {
   forwardingTable: Address;
 }
 
-/** `SIPABase.Intent` — the family an implementation declares and the factory records against it. */
+/** The Solidity `Intent` (`Intent.sol`) — the family an implementation declares and the factory records against it. */
 export enum SipaIntent {
   None = 0,
   Deposit = 1,

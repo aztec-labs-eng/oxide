@@ -11,6 +11,7 @@ import {Clones} from "@oz/proxy/Clones.sol";
 import {ForwardingTable} from "@periphery/ForwardingTable.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
+import {Intents} from "@periphery/Intent.sol";
 
 contract SIPAFactoryTest is RegistriesTestBase {
   function testFuzz_deployMatchesPredictionAndWiresImmutables(
@@ -124,7 +125,7 @@ contract SIPAFactoryTest is RegistriesTestBase {
       unapproved
     );
 
-    assertTrue(sipaFactory.sipaIntentOf(clone) == SIPABase.Intent.None);
+    assertTrue(sipaFactory.sipaIntentOf(clone) == Intents.NONE);
     assertFalse(sipaFactory.isBlessed(clone));
   }
 
@@ -132,7 +133,7 @@ contract SIPAFactoryTest is RegistriesTestBase {
     bytes memory shortArgs = abi.encode(keccak256("intent"), bytes32(0), ROLLUP_VERSION, true);
     address clone = Clones.cloneWithImmutableArgs(address(depositSIPAImplementation), shortArgs);
 
-    assertTrue(sipaFactory.sipaIntentOf(clone) == SIPABase.Intent.None);
+    assertTrue(sipaFactory.sipaIntentOf(clone) == Intents.NONE);
   }
 
   function test_aCloneThatTheFactoryDidNotDeployIsNotASIPA() public {
@@ -147,14 +148,14 @@ contract SIPAFactoryTest is RegistriesTestBase {
     );
     address clone = Clones.cloneWithImmutableArgs(address(depositSIPAImplementation), args);
 
-    assertTrue(sipaFactory.sipaIntentOf(clone) == SIPABase.Intent.None);
+    assertTrue(sipaFactory.sipaIntentOf(clone) == Intents.NONE);
   }
 
   function test_blessImplementationEmitsTheImplementationAndItsIntent() public {
     address nextDeposit = address(new DepositSIPA());
 
     vm.expectEmit(address(sipaFactory));
-    emit SIPAFactory.ImplementationBlessed(nextDeposit, SIPABase.Intent.Deposit);
+    emit SIPAFactory.ImplementationBlessed(nextDeposit, Intents.DEPOSIT);
     vm.prank(registryOwner);
     sipaFactory.blessImplementation(nextDeposit);
   }

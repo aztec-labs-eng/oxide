@@ -8,7 +8,6 @@ import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
-import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
@@ -17,6 +16,7 @@ import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
+import {Intents} from "@periphery/Intent.sol";
 
 interface VmCooling {
   function cool(address) external;
@@ -149,7 +149,7 @@ abstract contract DepositSubsidyExecutorPathFixture is SweepGasFixture {
       DepositSubsidy.deployAndSweepForSubsidy,
       (
         forwardingTable,
-        SIPABase.Intent.Deposit,
+        Intents.DEPOSIT,
         _recoveryCommitment("recovery"),
         true,
         address(underlying),

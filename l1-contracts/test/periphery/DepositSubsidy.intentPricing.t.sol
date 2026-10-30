@@ -29,6 +29,7 @@ import {
   REGISTRATION_SWEEP_TIP,
   USER_OP_SWEEP_TIP
 } from "@test/helpers/ForwardingTableFixture.sol";
+import {Intents} from "@periphery/Intent.sol";
 
 contract ReentrantSIPA {
   DepositSubsidy internal immutable DEPOSIT_SUBSIDY;
@@ -78,7 +79,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     vm.mockCall(
       address(sipaFactory),
       abi.encodeCall(SIPAFactory.sipaIntentOf, (address(userOpGasBurner))),
-      abi.encode(SIPABase.Intent.UserOp)
+      abi.encode(Intents.USER_OP)
     );
   }
 
@@ -144,9 +145,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
   function test_GivenANestedSweep_ThenItIsRefusedRatherThanPaidTwice() external {
     ReentrantSIPA attacker = new ReentrantSIPA(sm, address(portal), DEPOSIT_SWEEP_TIP);
     vm.mockCall(
-      address(sipaFactory),
-      abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector),
-      abi.encode(SIPABase.Intent.Deposit)
+      address(sipaFactory), abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector), abi.encode(Intents.DEPOSIT)
     );
 
     vm.expectRevert(ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector);
@@ -244,9 +243,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
 
   function test_GivenMoreGasOnHand_ThenTheQuoteDoesNotMove() external {
     vm.mockCall(
-      address(sipaFactory),
-      abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector),
-      abi.encode(SIPABase.Intent.Deposit)
+      address(sipaFactory), abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector), abi.encode(Intents.DEPOSIT)
     );
     GasBurningSIPA fixedWork = new GasBurningSIPA(address(portal), DEPOSIT_SWEEP_TIP, 100_000);
 
