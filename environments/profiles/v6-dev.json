@@ -19,6 +19,6 @@
   },
   "allowUnprofitableRelayer": true,
   "sharedSeeds": true,
-  "nightly": { "features": ["sky"] },
+  "nightly": { "branch": "main", "features": ["sky"] },
   "l1ObserverTokenSymbols": ["TST", "sUSDS"]
 }

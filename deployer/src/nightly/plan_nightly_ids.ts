@@ -23,10 +23,14 @@ import { maxUnitIdLength, parseUnitId, unitIdPattern } from '../lib/unit_id.js';
 import { canonicalSha256, readCurrent, readRecord, s3Store } from '../lib/unit_record.js';
 import { domainOwner, nameOwner, resolverOperator } from '../names/common.js';
 
-// The nightly deployment of an environment is an app, from the `nightly` object of its profile: the features it
-// lists. The environment sets sharedSeeds (seed_name.ts), and its seeds have names without a label: bfc, brg-<row> for
+// The nightly deployment of an environment is an app, from the `nightly` object of its profile: the branch that the
+// schedule deploys it from and the features it lists. The environment sets sharedSeeds (seed_name.ts), and its seeds have names without a label: bfc, brg-<row> for
 // each row of ftb, fea-<key>, nc, and acc when the accounts adopt existing contracts.
-export type NightlyConfig = { features: string[] };
+export type NightlyConfig = {
+  // The branch that the schedule deploys the app from.
+  branch: string;
+  features: string[];
+};
 
 // The environment settings that units are fixed to, and the accounts seed when the accounts adopt existing contracts.
 export type Settings = {
@@ -91,17 +95,20 @@ export type NightlyPlan = {
   deploymentId: string;
 };
 
+const branchPattern = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
+
 export function parseNightlyConfig(value: unknown, what: string): NightlyConfig {
   const config = record(value, what);
-  const unknown = Object.keys(config).filter(key => key !== 'features');
+  const unknown = Object.keys(config).filter(key => key !== 'branch' && key !== 'features');
   requireValue(unknown.length === 0, `${what} has unknown fields: ${unknown.join(', ')}`);
+  const branch = stringField(config.branch, `${what}.branch`, branchPattern);
   const features = config.features ?? [];
   requireValue(
     Array.isArray(features) && features.every(key => typeof key === 'string' && rowKeyPattern.test(key)),
     `${what}.features must be a list of feature keys`,
   );
   requireValue(new Set(features).size === features.length, `${what}.features lists a key twice`);
-  return { features: [...(features as string[])].sort() };
+  return { branch, features: [...(features as string[])].sort() };
 }
 
 // The ID of a unit that is replaced only when one of its fixed inputs changes: its seed name and a digest of them.
