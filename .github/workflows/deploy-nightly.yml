@@ -5,9 +5,6 @@ run-name: Deploy nightly / ${{ inputs.environment || 'v6-dev' }}
 # the values that are fixed for the life of the ID stay the same. A change to one of them, such as a new PCR0, new
 # Portal code or a new fixed seed value, gives the unit and the units fixed to it new IDs (plan_nightly_ids).
 on:
-  # Temporary: test the nightly from the rehearsal branch before it is on main.
-  push:
-    branches: [rq/v6-rehearsals]
   schedule:
     - cron: '0 2 * * *'
   workflow_dispatch:
