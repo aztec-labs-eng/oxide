@@ -2,6 +2,13 @@
 pragma solidity >=0.8.27;
 
 import {UserOpSIPAFixture} from "@test/periphery/UserOpSIPA.t.sol";
+import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
+import {SweepGasCeilings} from "@test/helpers/SweepGasCeilings.sol";
+import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
+import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
+import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
+import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
+import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {AddPasskeySIPA, AddPasskeyIntent} from "@periphery/AddPasskeySIPA.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
@@ -324,6 +331,74 @@ contract AddPasskeySIPAStableSettleTest is AddPasskeySIPAFixture {
     assertEq(account.authKeyCount(), 2);
     assertEq(DAI.balanceOf(relayer), USER_OP_SWEEP_TIP);
     assertEq(IERC20(USDC).balanceOf(address(sipa)), 0);
+  }
+}
+
+contract AddPasskeySIPAGasTest is AddPasskeySIPAFixture {
+  DepositSubsidy internal manager;
+  AddPasskeySIPA internal sipa;
+  bytes internal data;
+  bytes internal proofs;
+
+  function setUp() public override {
+    super.setUp();
+    manager = new DepositSubsidy(
+      OWNER,
+      address(portal),
+      IOperationExecutor(address(operationExecutor)),
+      AggregatorV3Interface(address(new MockV3Aggregator(8, PRICED_FEED_ANSWER))),
+      sipaFactory,
+      SweepGasCeilings.initial()
+    );
+    underlying.mint(address(manager), 1000 ether);
+    vm.prank(OWNER);
+    manager.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, 0);
+    vm.fee(PRICED_BASEFEE);
+    vm.txGasPrice(PRICED_BASEFEE);
+    (sipa, data, proofs) = _fundAdd(_addIntent());
+  }
+
+  function test_anAddFitsItsGasCeiling() public {
+    assertLe(
+      _measure(), manager.$sweepGasCeilings(Intents.ADD_PASSKEY), "SWEEP_GAS_ADD_PASSKEY_CEILING sits under an add"
+    );
+  }
+
+  function test_addPasskeyCeilingStaysWithinTenPercentOfAnAdd() public {
+    uint256 chainGas = _measure();
+    assertLe(
+      manager.$sweepGasCeilings(Intents.ADD_PASSKEY),
+      (chainGas * 110) / 100,
+      "SWEEP_GAS_ADD_PASSKEY_CEILING has drifted well above an add"
+    );
+  }
+
+  function test_anAddIsPricedWithinItsCeiling() public {
+    (uint256 subsidy,) = RelayerTransaction.send(
+      relayer,
+      manager,
+      abi.encodeCall(
+        DepositSubsidy.sweepForSubsidy,
+        (ISIPA(address(sipa)), address(underlying), address(operationExecutor), data, proofs)
+      )
+    );
+
+    assertGt(subsidy, 0);
+    assertLe(
+      _pricedGas(subsidy, USER_OP_SWEEP_TIP),
+      manager.$sweepGasCeilings(Intents.ADD_PASSKEY) + manager.FRESH_BALANCE_GAS()
+    );
+    assertEq(underlying.balanceOf(relayer), USER_OP_SWEEP_TIP + subsidy);
+  }
+
+  function _measure() internal returns (uint256) {
+    bytes memory callData = abi.encodeCall(
+      DepositSubsidy.sweepForSubsidy, (ISIPA(address(sipa)), address(underlying), relayer, data, proofs)
+    );
+    vm.prank(relayer);
+    (bool ok,) = address(manager).call(callData);
+    require(ok, "direct sweep reverted");
+    return _lastCallChainCost(callData);
   }
 }
 

@@ -322,6 +322,10 @@ function hclString(value: string): string {
   return JSON.stringify(value);
 }
 
+// The sweep gas ceiling that a deposit subsidy starts with, as [Solidity `Intent` (`Intent.sol`), gas]: deposit,
+// registration, user op, add passkey.
+const initialSweepGasCeilings = '[[1, 290000], [2, 810000], [3, 740000], [4, 820000]]';
+
 // The deposit subsidy of one row, its Portal and price feed, and the subsidy's config. The deployer writes them,
 // because Etherplan has no loops.
 export function rowResources(key: string, row: {
@@ -367,6 +371,7 @@ export function rowResources(key: string, row: {
     '    externals.operationExecutor.address,',
     `    externals.priceFeed_${key}.address,`,
     '    contracts.sipaFactory.address,',
+    `    ${initialSweepGasCeilings},`,
     '  ]',
     `  after = [externals.portal_${key}, externals.operationExecutor, externals.priceFeed_${key}, contracts.sipaFactory]`,
     '}',

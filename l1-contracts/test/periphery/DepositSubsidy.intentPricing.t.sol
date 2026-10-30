@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
+import {SweepGasCeilings} from "@test/helpers/SweepGasCeilings.sol";
 import {console2} from "forge-std/console2.sol";
 
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
@@ -66,7 +67,8 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
       address(portal),
       IOperationExecutor(address(operationExecutor)),
       AggregatorV3Interface(address(feed)),
-      sipaFactory
+      sipaFactory,
+      SweepGasCeilings.initial()
     );
     underlying.mint(address(sm), 1_000_000 ether);
     underlying.mint(relayer, 1);
@@ -200,7 +202,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
 
     assertLt(
       priced,
-      sm.SWEEP_GAS_DEPOSIT_CEILING(),
+      sm.$sweepGasCeilings(Intents.DEPOSIT),
       "an ordinary deposit sweep must price on its meter, not on the deposit ceiling"
     );
   }
@@ -217,10 +219,14 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     console2.log("registration priced gas", priced);
 
     assertGt(
-      priced, sm.SWEEP_GAS_DEPOSIT_CEILING(), "a registration must price above everything the deposit ceiling can pay"
+      priced,
+      sm.$sweepGasCeilings(Intents.DEPOSIT),
+      "a registration must price above everything the deposit ceiling can pay"
     );
     assertLe(
-      priced, sm.SWEEP_GAS_REGISTRATION_CEILING(), "a registration priced past its own ceiling: the cap is not binding"
+      priced,
+      sm.$sweepGasCeilings(Intents.REGISTRATION),
+      "a registration priced past its own ceiling: the cap is not binding"
     );
   }
 
@@ -255,7 +261,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     assertEq(roomy, tight, "the quote follows the gas the sweep consumed, not the gas the call was given");
     assertLt(
       _pricedGas(tight, DEPOSIT_SWEEP_TIP),
-      sm.SWEEP_GAS_DEPOSIT_CEILING(),
+      sm.$sweepGasCeilings(Intents.DEPOSIT),
       "the stand-in must stay under the ceiling, or the cap is what is holding the two quotes level"
     );
   }
@@ -273,7 +279,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
   }
 
   function _assertUserOpSubsidyCap(address token, uint256 swapAllowance) internal {
-    uint256 ceiling = sm.SWEEP_GAS_USER_OP_CEILING() + swapAllowance;
+    uint256 ceiling = sm.$sweepGasCeilings(Intents.USER_OP) + swapAllowance;
     uint256 expectedSubsidy =
       (ceiling * PRICED_UNIT_FEE * uint256(PRICED_FEED_ANSWER)) / 1e8 + PRICED_MIN_PROFIT - USER_OP_SWEEP_TIP;
     uint256 relayerBefore = underlying.balanceOf(relayer);
