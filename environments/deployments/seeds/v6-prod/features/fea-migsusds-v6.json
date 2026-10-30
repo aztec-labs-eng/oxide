@@ -2,7 +2,7 @@
   "project": "migration",
   "rollupVersion": "2070860440",
   "bridges": {
-    "destination": "brg-susds-v6"
+    "destination": "susds"
   },
   "variables": {
     "sourcePortal": "0xd7ae00b91ba0b8e0240b22cd75fe447d177c260f",

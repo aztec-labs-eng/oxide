@@ -1,25 +1,48 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { parseSeed } from '../bridge/parse_bridge_seed.js';
-import { address, output, parseJson, requireIgnoredOutput, requireValue, stringField } from '../lib/commands.js';
+import { address, output, requireIgnoredOutput, requireValue, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
 import { registryL2 } from '../lib/l2.js';
 import { bucketPattern } from '../lib/release_schema.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
-import { type Requires, dependency, readCurrent, s3Store } from '../lib/unit_record.js';
-import { featureBridgeRole, requireFeatureAnchor } from './feature_record.js';
+import { type Requires, type Store, dependency, readCurrent, s3Store } from '../lib/unit_record.js';
+import { featureBridgeRole, featureUnit, requireFeatureAnchor } from './feature_record.js';
 import {
+  type FeatureSeed,
   declaredVariables,
-  featureSeedFile,
-  parseFeatureSeed,
+  parseBridgeKeys,
   parseMigrationSubsidyConfig,
+  readFeatureSeedFile,
   requireFeatureProject,
+  withFeatureBridges,
 } from './feature_seed.js';
 
+// The seed of a feature run. The run gives the bridge of each key that the seed file binds (FEATURE_BRIDGES, as
+// KEY=BRIDGE_ID pairs). Without it, the feature keeps the bridges of its current revision.
+export function runFeatureSeed(store: Store, environment: string, featureId: string, keys: string): FeatureSeed {
+  const file = readFeatureSeedFile(environment, featureId);
+  if (keys) return withFeatureBridges(file, parseBridgeKeys(keys));
+  const current = readCurrent(store, featureUnit, featureId);
+  requireValue(current, `feature ${featureId} has no revision; give FEATURE_BRIDGES`);
+  const bound = current.record.seed.bridges;
+  const bridges: Record<string, string> = {};
+  for (const [role, key] of Object.entries(file.bridges)) {
+    requireValue(Object.hasOwn(bound, role), `feature ${featureId} binds no bridge as ${role}; give FEATURE_BRIDGES`);
+    requireValue(
+      !Object.hasOwn(bridges, key) || bridges[key] === bound[role],
+      `bridge key ${key} names two bridges`,
+    );
+    bridges[key] = bound[role]!;
+  }
+  return withFeatureBridges(file, bridges);
+}
+
 // prepare_feature_inputs FEATURE_ID OUT_DIR RELEASES_BUCKET: writes the feature's Etherplan variables
-// (feature.ethpvars) and the inputs of the later steps (inputs.json). The variables are the seed's own, the chain,
+// (feature.ethpvars) and the inputs of the later steps (inputs.json). FEATURE_BRIDGES gives the bridge of each key
+// that the seed binds (runFeatureSeed). The variables are the seed's own, the chain,
 // the mixer, the owner (PORTAL_OWNER), and for each bound bridge the contracts of its current revision. The variables
 // for migration subsidy configuration go to `configure` in inputs.json.
 export function prepareFeatureInputs(args: string[]): void {
@@ -36,14 +59,14 @@ export function prepareFeatureInputs(args: string[]): void {
   const out = requireIgnoredOutput(directory, 'feature output directory');
   const { name: environment, chain } = deployEnvironment();
   const featureId = parseUnitId('feature', idArg);
-  const seed = parseFeatureSeed(parseJson(readFileSync(featureSeedFile(environment, featureId)), 'feature seed'));
+  const store = s3Store(bucket, environment);
+  const seed = runFeatureSeed(store, environment, featureId, process.env.FEATURE_BRIDGES ?? '');
   const projectDirectory = requireFeatureProject(seed);
   const declared = declaredVariables(projectDirectory);
   const configure = seed.project === 'migration' ? parseMigrationSubsidyConfig(seed.variables) : {};
   const l2 = registryL2(chain.registryAddress, seed.rollupVersion);
   const owner = stringField(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
   const mixer = etherplanMixer(environment, 'feature', featureId);
-  const store = s3Store(bucket, environment);
 
   const variables: [string, string | number | boolean][] = [
     ['chainId', chain.chainId],

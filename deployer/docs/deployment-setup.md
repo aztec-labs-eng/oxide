@@ -85,7 +85,6 @@ Then review every value. Amounts are in the underlying token's base units.
   "deployment": {
     "underlyingAddress": "0x…",            // the L1 token the Portal holds
     "underlyingCodeHash": "0x…",
-    "bridgeFactory": "bfc-<name>",         // the bridge factory that deploys the Portal
     "rollupVersion": "<rollup-version>",   // must equal the bridge factory's
     "txAmountCap": "…",                    // largest amount of one deposit or withdrawal; also the token's max note amount
     "rate": "…",                           // deposit capacity refilled per second

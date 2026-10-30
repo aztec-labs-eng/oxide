@@ -2,7 +2,7 @@
   "project": "migration",
   "rollupVersion": "679261766",
   "bridges": {
-    "destination": "PENDING_DAI_BRIDGE_ID"
+    "destination": "dai"
   },
   "variables": {
     "sourcePortal": "PENDING_OLD_DAI_PORTAL_ADDRESS",

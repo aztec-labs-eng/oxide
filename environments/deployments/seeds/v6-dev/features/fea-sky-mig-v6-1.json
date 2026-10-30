@@ -2,8 +2,8 @@
   "project": "sky",
   "rollupVersion": "679261766",
   "bridges": {
-    "dai": "brg-dai-mig-v6-1",
-    "sUsds": "brg-susds-mig-v6-1"
+    "dai": "dai",
+    "sUsds": "susds"
   },
   "variables": {
     "skyDaiAddress": "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",

@@ -2,7 +2,6 @@
   "deployment": {
     "underlyingAddress": "0x70C115bDBD2cff60eF935592EC4C35C39b0993CB",
     "underlyingCodeHash": "0xe5b4ced01cc2374c9d21f95d04fcdb3705bfc40a99bee1fcb4c21e9bb439872e",
-    "bridgeFactory": "bfc-standalone-v6",
     "rollupVersion": "679261766",
     "txAmountCap": "5166000000000000000000",
     "rate": "1157407407407407407",

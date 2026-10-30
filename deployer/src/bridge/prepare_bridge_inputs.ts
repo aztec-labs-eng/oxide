@@ -1,11 +1,10 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
 import {
   address,
   output,
-  parseJson,
   requireIgnoredOutput,
   requireValue,
   run,
@@ -15,9 +14,10 @@ import { environmentChain, environmentName } from '../lib/environment.js';
 import { l1Rpc, registryL2 } from '../lib/l2.js';
 import { bucketPattern } from '../lib/release_schema.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
-import { s3Store } from '../lib/unit_record.js';
+import { type Store, readCurrent, s3Store } from '../lib/unit_record.js';
+import { bridgeUnit } from './bridge_receipt.js';
 import { deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
-import { deploymentSeedSha256, parseSeedDocument, seedFile } from './parse_bridge_seed.js';
+import { deploymentSeedSha256, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
 import type { BridgeWithdrawalExecutorInputs, FpcFunderInputs } from './withdrawal_executor_pins.js';
 
 // The address PortalFactory.predictPortalAddress gives for an underlying token and the Portal caps. It does not
@@ -41,14 +41,28 @@ export function predictPortalAddress(
   return result;
 }
 
+// The bridge factory of a bridge run. A bridge keeps its factory for the life of its ID, so a bridge with a revision
+// uses the factory of that revision, and `requested`, when given, must be it. A new bridge needs `requested`.
+export function runBridgeFactory(store: Store, bridgeId: string, requested: string | undefined): string {
+  const current = readCurrent(store, bridgeUnit, bridgeId);
+  const bound = current ? parseSeed(store.fetch(current.record.seed)).bridgeFactory : undefined;
+  const factory = requested ? parseUnitId('bridgeFactory', requested, 'BRIDGE_FACTORY_ID') : bound;
+  requireValue(factory, `bridge ${bridgeId} has no revision; give its bridge factory`);
+  requireValue(
+    bound === undefined || bound === factory,
+    `bridge ${bridgeId} belongs to bridge factory ${bound}, not ${factory}; a new factory needs a new bridge ID`,
+  );
+  return factory;
+}
+
 // Bridge Etherplan inputs: the environment's L1 and Registry from environments/profiles/<environment>.json, the bridge's
-// seed, the rollup the Registry knows for the seed's rollup version, the seed's bridge factory, and the Portal address
-// that factory predicts for the seed's underlying token and caps.
+// seed, the rollup the Registry knows for the seed's rollup version, the bridge factory of the run, and the Portal
+// address that factory predicts for the seed's underlying token and caps.
 export async function prepareBridgeInputs(args: string[]): Promise<void> {
-  const [bridgeIdArg, environment, outputFile, bucket, ...extra] = args;
+  const [bridgeIdArg, environment, outputFile, bucket, factoryArg, ...extra] = args;
   requireValue(
     bridgeIdArg && environment && outputFile && bucket && extra.length === 0,
-    'usage: prepare_bridge_inputs BRIDGE_ID ENVIRONMENT OUTPUT_FILE RELEASES_BUCKET',
+    'usage: prepare_bridge_inputs BRIDGE_ID ENVIRONMENT OUTPUT_FILE RELEASES_BUCKET [BRIDGE_FACTORY_ID]',
   );
   requireValue(
     !output('git', ['status', '--porcelain', '--untracked-files=all']),
@@ -60,12 +74,13 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
 
   const bridgeId = parseUnitId('bridge', bridgeIdArg);
   const mixer = etherplanMixer(environment, 'bridge', bridgeId);
-  const document = parseSeedDocument(parseJson(readFileSync(seedFile(environment, bridgeId)), 'bridge seed'));
+  const store = s3Store(bucket, environment);
+  const document = readSeedDocument(environment, bridgeId, runBridgeFactory(store, bridgeId, factoryArg));
   const seedSha256 = deploymentSeedSha256(document);
   const seed = document.deployment;
   const chain = environmentChain(environment);
   const l2 = registryL2(chain.registryAddress, seed.rollupVersion);
-  const factoryRevision = readCurrentBridgeFactory(s3Store(bucket, environment), seed.bridgeFactory);
+  const factoryRevision = readCurrentBridgeFactory(store, seed.bridgeFactory);
   requireValue(factoryRevision, `Bridge factory ${seed.bridgeFactory} has no revision; deploy it first`);
   const factory = factoryRevision.record;
   requireValue(

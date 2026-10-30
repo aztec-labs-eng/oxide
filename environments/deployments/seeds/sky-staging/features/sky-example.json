@@ -2,7 +2,7 @@
   "project": "sky",
   "rollupVersion": "4248422647",
   "bridges": {
-    "sUsds": "PENDING_SUSDS_BRIDGE_ID"
+    "sUsds": "susds"
   },
   "variables": {
     "daiPortal": "0xdf410ad448A0f7165181FBdB32f8896f4a0d9449",
