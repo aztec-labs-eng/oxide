@@ -38,7 +38,7 @@ contract BurningSIPAFactory {
     return true;
   }
 
-  function sipaIntentOf(address) external pure returns (Intent) {
+  function sipaIntentOf(address) external pure virtual returns (Intent) {
     return Intents.DEPOSIT;
   }
 
@@ -184,11 +184,14 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
     assertEq(subsidy, 0, "the deploy allowance must not lift a zero ceiling");
   }
 
-  function test_GivenAnIntentWithoutAnImplementation_WhenDeployAndSweep_ThenReverts() external {
-    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__NoImplementationForIntent.selector, Intents.NONE));
+  function testFuzz_GivenAnIntentWithoutAnImplementation_WhenDeployAndSweep_ThenReverts(uint8 _intent) external {
+    Intent intent = Intent.wrap(_intent);
+    vm.assume(sipaFactory.implementationFor(intent) == address(0));
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__NoImplementationForIntent.selector, intent));
     sm.deployAndSweepForSubsidy(
       forwardingTable,
-      Intents.NONE,
+      intent,
       _recoveryCommitment("recovery"),
       true,
       address(underlying),
@@ -196,6 +199,26 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
       _depositIntent("none"),
       ""
     );
+  }
+
+  function test_GivenAnIntentWithoutACeiling_WhenDeployAndSweep_ThenItSweepsWithNoSubsidy() external {
+    OpenIntentSIPAFactory factory = new OpenIntentSIPAFactory(address(portal), DEPOSIT_SWEEP_TIP, CEILING_BOUND_BURN);
+    DepositSubsidy subsidy = _newSubsidy(address(portal), SIPAFactory(address(factory)));
+    address sipa = factory.predictSIPA(address(0), bytes32(0), bytes32(0), 0, true, address(0));
+    (DepositSubsidy depositBurner,) = _burningSubsidy();
+
+    (uint256 paid,) = RelayerTransaction.send(
+      relayer,
+      subsidy,
+      abi.encodeCall(
+        DepositSubsidy.deployAndSweepForSubsidy,
+        (forwardingTable, Intent.wrap(4), bytes32(0), true, address(underlying), address(operationExecutor), "", "")
+      )
+    );
+
+    assertGt(sipa.code.length, 0, "the call deployed and swept the SIPA");
+    assertEq(paid, 0, "an intent without a ceiling is paid no subsidy");
+    assertGt(_deployAndSweepOn(depositBurner, address(underlying)), 0, "the same sweep as a deposit is paid");
   }
 
   function test_GivenATableThatIsNotApproved_WhenDeployAndSweep_ThenReverts() external {
@@ -291,5 +314,13 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
         (forwardingTable, Intents.DEPOSIT, bytes32(0), true, _token, address(operationExecutor), "", "")
       )
     );
+  }
+}
+
+contract OpenIntentSIPAFactory is BurningSIPAFactory {
+  constructor(address _portal, uint256 _fee, uint256 _burn) BurningSIPAFactory(_portal, _fee, _burn) {}
+
+  function sipaIntentOf(address) external pure override returns (Intent) {
+    return Intent.wrap(4);
   }
 }
