@@ -1,6 +1,6 @@
 # Nightly deployment
 
-The Deploy nightly workflow (`.github/workflows/deploy-nightly.yml`) deploys one app (`oxide-app`) of an environment from the head of `main` every night, with no operator. It uses the same Deploy Oxide run as a manual deployment. Only the choice of unit IDs is automatic.
+The Deploy nightly workflow (`.github/workflows/deploy-nightly.yml`) deploys one app (`oxide-app`) of each environment that has a nightly deployment every night, with no operator. Each environment deploys from the head of the branch that its profile names. It uses the same Deploy Oxide run as a manual deployment. Only the choice of unit IDs is automatic.
 
 A unit keeps its ID while its fixed values stay the same (see [Deployment model](deployment-model.md#links)). When a change in the code or in a seed changes a fixed value, the unit and the units fixed to it get new IDs. Other changes give new revisions under the same IDs.
 
@@ -10,12 +10,15 @@ A unit keeps its ID while its fixed values stay the same (see [Deployment model]
 
    ```jsonc
    "sharedSeeds": true,              // an ID <seed name>-<label> reads <seed name>.json (see Shared seeds)
-   "nightly": { "features": ["sky"] } // the feature keys of the app; can be empty
+   "nightly": {
+     "branch": "main",               // the branch that the schedule deploys
+     "features": ["sky"]             // the feature keys of the app; can be empty
+   }
    ```
 
 2. Write the seeds without a tag, with the same contents as for a manual deployment (see [Deployment setup](deployment-setup.md)): `bfc`, `ftb`, `brg-<row>` for each row of `ftb`, `fea-<key>`, `nc`, and `acc` if the accounts adopt existing contracts. A feature seed binds forwarding-table rows, as for a manual deployment.
-3. Let CI deploy from `main`: add `refs/heads/main` to `ciAllowedRefs` in the profile and apply the root Terraform (see [Environment setup](environment-setup.md)). Also add `main` to the deployment branches of the GitHub environment.
-4. Add the environment to the `schedule` of the workflow. The schedule deploys `v6-dev`.
+3. Let CI deploy from the branch: add `refs/heads/<branch>` to `ciAllowedRefs` in the profile and apply the root Terraform (see [Environment setup](environment-setup.md)). Also allow the branch in the deployment branches of the GitHub environment.
+4. Merge the profile and the seeds to the branch, and the profile to `main`. A schedule runs only on `main`: at 02:00 UTC the workflow reads the profiles on `main` and starts one run for each environment with a `nightly` object, on its branch. That run reads the profile and the seeds of the branch.
 
 ## What one night does
 
