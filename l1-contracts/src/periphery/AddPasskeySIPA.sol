@@ -68,6 +68,8 @@ contract AddPasskeySIPA is SIPABase {
       0,
       abi.encodeCall(INamePortal.notify, (intent.owner, intent.namePortalRecipient, intent.rollupVersion))
     );
+    // solhint-disable-next-line oxide/no-comments
+    // ERC-7821 accepts only a batch with the default exec type and a zero selector (no opData). It ignores the payload.
     Mode mode = ERC7579Utils.encodeMode(
       ERC7579Utils.CALLTYPE_BATCH, ERC7579Utils.EXECTYPE_DEFAULT, ModeSelector.wrap(0x00000000), ModePayload.wrap(0x00)
     );
