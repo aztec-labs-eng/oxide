@@ -241,17 +241,23 @@ contract AddPasskeySIPATest is AddPasskeySIPAFixture {
     assertEq(destination.getUserRecord(address(account)).l2Address, L2_ADDRESS);
   }
 
-  function test_aFailingBatchStillSweepsAndUsesTheNonce() public {
+  function test_aFailingBatchRevertsTheSweep() public {
     AddPasskeyIntent memory intent = _addIntent();
     intent.namePortalRecipient = bytes32(0);
+    _expectAddNotRun(intent, abi.encodeWithSelector(Errors.AddPasskeySIPA__RecordNotSet.selector));
+  }
+
+  function test_aSupersededUserOpReverts() public {
+    AddPasskeyIntent memory intent = _addIntent();
     (AddPasskeySIPA sipa, bytes memory data, bytes memory proofs) = _fundAdd(intent);
+    PackedUserOperation[] memory ops = new PackedUserOperation[](1);
+    ops[0] = _userOp(intent);
+    ops[0].callData = abi.encodeCall(OxideAccount.setData, (bytes32(0), hex"01"));
+    ops[0].signature = abi.decode(_signOp(ops[0]), (bytes));
+    entryPoint.handleOps(ops, payable(address(account)));
 
+    vm.expectRevert(Errors.AddPasskeySIPA__RecordNotSet.selector);
     sipa.sweep(address(underlying), relayer, data, proofs);
-
-    assertTrue(sipa.swept());
-    assertEq(account.authKeyCount(), 1);
-    assertEq(destination.getUserRecord(address(account)).l2Address, L2_ADDRESS);
-    assertEq(entryPoint.getNonce(address(account), 0), intent.nonce + 1);
   }
 
   function test_aResweepableSIPAReverts() public {

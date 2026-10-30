@@ -93,6 +93,11 @@ contract AddPasskeySIPA is SIPABase {
     return nonce == intent.nonce;
   }
 
+  function _isRecordSet(AccountMetadataRegistry registry, AddPasskeyIntent memory intent) internal view returns (bool) {
+    AccountMetadataRegistry.UserRecord memory record = registry.getUserRecord(intent.owner);
+    return keccak256(abi.encode(record)) == keccak256(abi.encode(intent.record));
+  }
+
   function _execute(address token, bytes calldata intentData, bytes calldata proofs)
     internal
     override
@@ -108,6 +113,7 @@ contract AddPasskeySIPA is SIPABase {
     if (_isUserOpPending(intent)) {
       _handleOp(registry, intent, abi.decode(proofs, (bytes)));
     }
+    require(_isRecordSet(registry, intent), Errors.AddPasskeySIPA__RecordNotSet());
 
     return Routing(settledToken, address(0), 0, intent.recipientCommitment);
   }

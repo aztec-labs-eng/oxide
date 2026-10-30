@@ -17,6 +17,7 @@ library Errors {
   error AddPasskeySIPA__RecordRollupVersionMismatch(uint256 recordRollupVersion, uint256 sipaRollupVersion);
   error AddPasskeySIPA__NotFactoryAccount(address owner);
   error AddPasskeySIPA__NonceNotReached(uint256 accountNonce, uint64 intentNonce);
+  error AddPasskeySIPA__RecordNotSet();
   error OperationExecutor__InsufficientPayout(uint256 payout, uint256 minPayout);
 
   error PlainWithdrawalExecutor__InvalidUserPayload();
