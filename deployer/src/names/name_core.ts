@@ -14,6 +14,7 @@ import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { address, bytes32, cleanCommit, parseJson, record, requireValue, root, run, stringField } from '../lib/commands.js';
 import { environmentChain, environmentName, requireSameL2 } from '../lib/environment.js';
 import { type CatalogRef, fetchCatalogBytes, parseCatalogRef, sha256 } from '../lib/s3_catalog_store.js';
+import { seedName } from '../lib/seed_name.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import {
   type Requires,
@@ -95,7 +96,8 @@ export function parseNameCoreSeedDocument(value: unknown): NameCoreSeed {
 export function readNameCoreSeed(environment: string, id: string): { seed: NameCoreSeed; sha256: string } {
   stringField(environment, 'environment', environmentName);
   parseUnitId('nameCore', id);
-  const file = path.join(root, 'environments/deployments/seeds', environment, 'name-cores', `${id}.json`);
+  const seeds = path.join(root, 'environments/deployments/seeds', environment);
+  const file = path.join(seeds, 'name-cores', `${seedName(environment, id)}.json`);
   requireValue(existsSync(file), `missing checked-in name-core seed: ${file}`);
   const bytes = readFileSync(file);
   return { seed: parseNameCoreSeedDocument(parseJson(bytes, 'name-core seed')), sha256: sha256(bytes) };

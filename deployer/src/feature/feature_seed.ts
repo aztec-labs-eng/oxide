@@ -5,6 +5,7 @@ import { seedsDirectory } from '../bridge/parse_bridge_seed.js';
 import { rowKeyPattern } from '../forwarding_table/forwarding_table.js';
 import { parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
 import { environmentName, rollupVersionPattern } from '../lib/environment.js';
+import { seedName } from '../lib/seed_name.js';
 import { parseUnitId } from '../lib/unit_id.js';
 
 // A feature is a set of contracts that serve one or more bridges, such as a withdrawal executor or an escrow factory.
@@ -114,7 +115,7 @@ function featureSeedPath(environment: unknown, featureId: unknown): string {
     seedsDirectory(),
     stringField(environment, 'environment', environmentName),
     'features',
-    `${parseUnitId('feature', featureId)}.json`,
+    `${seedName(environment, parseUnitId('feature', featureId))}.json`,
   );
 }
 
@@ -161,9 +162,14 @@ export function requireFeatureProject(seed: FeatureSeed): string {
   return directory;
 }
 
-// The seed file of one feature. A role names a bridge key, such as a forwarding-table row, not a bridge ID.
+// The seed file of one feature.
 export function readFeatureSeedFile(environment: unknown, featureId: unknown): FeatureSeedFile {
-  const file = record(parseJson(readFileSync(featureSeedPath(environment, featureId)), 'feature seed'), 'feature seed');
+  return parseFeatureSeedFile(parseJson(readFileSync(featureSeedPath(environment, featureId)), 'feature seed'));
+}
+
+// A feature seed file. A role names a bridge key, such as a forwarding-table row, not a bridge ID.
+export function parseFeatureSeedFile(value: unknown): FeatureSeedFile {
+  const file = record(value, 'feature seed');
   const keys = record(file.bridges, 'feature bridges');
   for (const [role, key] of Object.entries(keys)) {
     requireValue(

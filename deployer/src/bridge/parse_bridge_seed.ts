@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
 import { environmentName } from '../lib/environment.js';
+import { seedName } from '../lib/seed_name.js';
 import { sha256 } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
 
@@ -218,13 +219,18 @@ function seedPath(environment: unknown, bridgeId: unknown): string {
     seedsDirectory(),
     stringField(environment, 'environment', environmentName),
     'bridges',
-    `${parseUnitId('bridge', bridgeId)}.json`,
+    `${seedName(environment, parseUnitId('bridge', bridgeId))}.json`,
   );
 }
 
-// The seed file of one bridge. It must not name a bridge factory: the run gives the factory.
+// The seed file of one bridge.
 export function readSeedFile(environment: unknown, bridgeId: unknown): BridgeSeedFile {
-  const document = record(parseJson(readFileSync(seedPath(environment, bridgeId)), 'bridge seed'), 'bridge seed');
+  return parseSeedFile(parseJson(readFileSync(seedPath(environment, bridgeId)), 'bridge seed'));
+}
+
+// A bridge seed file. It must not name a bridge factory: the run gives the factory.
+export function parseSeedFile(value: unknown): BridgeSeedFile {
+  const document = record(value, 'bridge seed');
   const deployment = record(document.deployment, 'bridge seed deployment');
   requireValue(
     !('bridgeFactory' in deployment),
