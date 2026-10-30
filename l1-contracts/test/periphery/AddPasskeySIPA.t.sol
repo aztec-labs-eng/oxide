@@ -1,0 +1,334 @@
+// SPDX-License-Identifier: Apache-2.0
+pragma solidity >=0.8.27;
+
+import {UserOpSIPAFixture} from "@test/periphery/UserOpSIPA.t.sol";
+import {AddPasskeySIPA, AddPasskeyIntent} from "@periphery/AddPasskeySIPA.sol";
+import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
+import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
+import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
+import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
+import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
+import {OxideAccount} from "@periphery/OxideAccount.sol";
+import {OxidePortal} from "@core/OxidePortal.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {DAI, USDC, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {Errors} from "@periphery/Errors.sol";
+import {Intents} from "@periphery/Intent.sol";
+import {MintableToken} from "@test/mocks/MintableToken.sol";
+import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
+import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";
+import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
+import {ForwardingTableFixture, USER_OP_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
+import {ERC7821} from "@openzeppelin/contracts/account/extensions/draft-ERC7821.sol";
+import {Execution} from "@openzeppelin/contracts/interfaces/draft-IERC7579.sol";
+import {PackedUserOperation} from "@account-abstraction/contracts/interfaces/PackedUserOperation.sol";
+import {
+  ERC7579Utils,
+  Mode,
+  ModeSelector,
+  ModePayload
+} from "@openzeppelin/contracts/account/utils/draft-ERC7579Utils.sol";
+
+abstract contract AddPasskeySIPAFixture is UserOpSIPAFixture {
+  uint256 internal constant LONGEST_CREDENTIAL_ID_BYTES = 128;
+
+  AddPasskeySIPA internal addImplementation;
+
+  function setUp() public virtual override {
+    super.setUp();
+    addImplementation = new AddPasskeySIPA(
+      IOxideAccountFactory(address(accountFactory)),
+      INameRegistry(address(nameRegistry)),
+      INamePortal(address(namePortal))
+    );
+    vm.prank(OWNER);
+    sipaFactory.blessImplementation(address(addImplementation));
+    _addIntentRow(address(underlying));
+  }
+
+  function _addIntentRow(address token) internal {
+    IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](1);
+    intents[0] =
+      IForwardingTable.IntentFees({intent: Intents.ADD_PASSKEY, beneficiaryFee: 0, sweepTip: USER_OP_SWEEP_TIP});
+    vm.prank(OWNER);
+    forwardingTable.addIntents(token, intents);
+  }
+
+  function _addIntent() internal view returns (AddPasskeyIntent memory) {
+    return AddPasskeyIntent({
+      rollupVersion: ROLLUP_VERSION,
+      recipientCommitment: RECIPIENT_COMMITMENT,
+      owner: address(account),
+      nonce: uint64(entryPoint.getNonce(address(account), 0)),
+      accountGasLimits: bytes32((VERIFICATION_GAS << 128) | CALL_GAS),
+      record: _newRecord(),
+      namePortalRecipient: NAME_PORTAL_RECIPIENT,
+      key: _passkey(NEW_PASSKEY),
+      metadata: _metadata()
+    });
+  }
+
+  function _userOp(AddPasskeyIntent memory intent) internal view returns (PackedUserOperation memory op) {
+    Execution[] memory batch = new Execution[](3);
+    batch[0] = Execution(intent.owner, 0, abi.encodeCall(OxideAccount.addAuthKey, (intent.key, intent.metadata)));
+    batch[1] = Execution(
+      nameRegistry.accountMetadataRegistry(),
+      0,
+      abi.encodeCall(AccountMetadataRegistry.setUserRecord, (intent.owner, intent.record))
+    );
+    batch[2] = Execution(
+      address(namePortal),
+      0,
+      abi.encodeCall(INamePortal.notify, (intent.owner, intent.namePortalRecipient, intent.rollupVersion))
+    );
+    op.sender = intent.owner;
+    op.nonce = intent.nonce;
+    Mode mode = ERC7579Utils.encodeMode(
+      ERC7579Utils.CALLTYPE_BATCH, ERC7579Utils.EXECTYPE_DEFAULT, ModeSelector.wrap(0x00000000), ModePayload.wrap(0x00)
+    );
+    op.callData = abi.encodeCall(ERC7821.execute, (Mode.unwrap(mode), abi.encode(batch)));
+    op.accountGasLimits = intent.accountGasLimits;
+  }
+
+  function _signOp(PackedUserOperation memory op) internal view returns (bytes memory) {
+    return abi.encode(AccountSignatures.r1(0, CURRENT_PASSKEY, entryPoint.getUserOpHash(op)));
+  }
+
+  function _deploy(bytes memory data, bool resweepable, address token, uint256 amount)
+    internal
+    returns (AddPasskeySIPA sipa)
+  {
+    sipa = AddPasskeySIPA(
+      sipaFactory.deploySIPA(
+        address(addImplementation), keccak256(data), regRecovery, ROLLUP_VERSION, resweepable, forwardingTable
+      )
+    );
+    MintableToken(token).mint(address(sipa), amount);
+  }
+
+  function _fundAdd(AddPasskeyIntent memory intent)
+    internal
+    returns (AddPasskeySIPA sipa, bytes memory data, bytes memory proofs)
+  {
+    return _fundAdd(intent, address(underlying), 10 ether);
+  }
+
+  function _fundAdd(AddPasskeyIntent memory intent, address token, uint256 amount)
+    internal
+    returns (AddPasskeySIPA sipa, bytes memory data, bytes memory proofs)
+  {
+    data = abi.encode(intent);
+    sipa = _deploy(data, false, token, amount);
+    proofs = _signOp(_userOp(intent));
+  }
+
+  function _metadata() internal pure returns (bytes memory) {
+    bytes memory credentialId = new bytes(LONGEST_CREDENTIAL_ID_BYTES);
+    for (uint256 i = 0; i < LONGEST_CREDENTIAL_ID_BYTES; i++) {
+      credentialId[i] = bytes1(uint8(uint256(keccak256(abi.encode(NEW_PASSKEY, "cred", i))) | 1));
+    }
+    return abi.encodePacked(
+      PASSKEY_METADATA_VERSION,
+      keccak256(abi.encodePacked(CREDENTIAL_ID_TAG, credentialId)),
+      ENCRYPTED_WALLET_KEY,
+      credentialId
+    );
+  }
+}
+
+contract AddPasskeySIPATest is AddPasskeySIPAFixture {
+  function test_aZeroAccountFactoryReverts() public {
+    vm.expectRevert(Errors.AddPasskeySIPA__ZeroAccountFactory.selector);
+    new AddPasskeySIPA(
+      IOxideAccountFactory(address(0)), INameRegistry(address(nameRegistry)), INamePortal(address(namePortal))
+    );
+  }
+
+  function test_aZeroNameRegistryReverts() public {
+    vm.expectRevert(Errors.AddPasskeySIPA__ZeroNameRegistry.selector);
+    new AddPasskeySIPA(
+      IOxideAccountFactory(address(accountFactory)), INameRegistry(address(0)), INamePortal(address(namePortal))
+    );
+  }
+
+  function test_aZeroNamePortalReverts() public {
+    vm.expectRevert(Errors.AddPasskeySIPA__ZeroNamePortal.selector);
+    new AddPasskeySIPA(
+      IOxideAccountFactory(address(accountFactory)), INameRegistry(address(nameRegistry)), INamePortal(address(0))
+    );
+  }
+
+  function test_anAddAppendsThePasskeyRepointsTheRecordAndDeposits() public {
+    AddPasskeyIntent memory intent = _addIntent();
+    (AddPasskeySIPA sipa, bytes memory data, bytes memory proofs) = _fundAdd(intent);
+    uint256 escrowBefore = underlying.balanceOf(address(portal));
+
+    vm.expectCall(
+      address(namePortal), abi.encodeCall(INamePortal.notify, (address(account), NAME_PORTAL_RECIPIENT, ROLLUP_VERSION))
+    );
+    vm.expectCall(
+      address(portal), abi.encodeCall(OxidePortal.deposit, (RECIPIENT_COMMITMENT, 10 ether - USER_OP_SWEEP_TIP))
+    );
+    sipa.sweep(address(underlying), relayer, data, proofs);
+
+    assertTrue(sipa.swept());
+    assertEq(account.authKeyCount(), 2);
+    OxideAccount.R1Key memory added = account.getAuthKey(1).key;
+    assertEq(added.qx, _passkey(NEW_PASSKEY).qx);
+    assertEq(added.qy, _passkey(NEW_PASSKEY).qy);
+    assertEq(account.getAuthKey(1).metadata, intent.metadata);
+    assertEq(destination.getUserRecord(address(account)).l2Address, NEW_L2_ADDRESS);
+    assertEq(entryPoint.getNonce(address(account), 0), intent.nonce + 1);
+    assertEq(underlying.balanceOf(relayer), USER_OP_SWEEP_TIP);
+    assertEq(underlying.balanceOf(address(portal)) - escrowBefore, 10 ether - USER_OP_SWEEP_TIP);
+  }
+
+  function test_anAccountOutsideTheFactoryReverts() public {
+    AddPasskeyIntent memory intent = _addIntent();
+    intent.owner = address(new ForeignAccount(bootstrap));
+    _expectAddNotRun(intent, abi.encodeWithSelector(Errors.AddPasskeySIPA__NotFactoryAccount.selector, intent.owner));
+  }
+
+  function test_aFrontRunUserOpStillSweeps() public {
+    AddPasskeyIntent memory intent = _addIntent();
+    (AddPasskeySIPA sipa, bytes memory data, bytes memory proofs) = _fundAdd(intent);
+    _runDirectly(intent, proofs);
+
+    sipa.sweep(address(underlying), relayer, data, proofs);
+
+    assertTrue(sipa.swept());
+    assertEq(account.authKeyCount(), 2);
+    assertEq(underlying.balanceOf(relayer), USER_OP_SWEEP_TIP);
+  }
+
+  function test_anIntentAheadOfTheAccountNonceReverts() public {
+    AddPasskeyIntent memory intent = _addIntent();
+    intent.nonce += 1;
+    _expectAddNotRun(
+      intent, abi.encodeWithSelector(Errors.AddPasskeySIPA__NonceNotReached.selector, intent.nonce - 1, intent.nonce)
+    );
+  }
+
+  function test_anIntentForAnotherRollupVersionReverts() public {
+    AddPasskeyIntent memory intent = _addIntent();
+    intent.rollupVersion = ROLLUP_VERSION + 1;
+    _expectAddNotRun(intent, abi.encodeWithSelector(Errors.SIPA__RollupVersionMismatch.selector));
+  }
+
+  function test_aRecordForAnotherRollupVersionReverts() public {
+    AddPasskeyIntent memory intent = _addIntent();
+    intent.record.rollupVersion = ROLLUP_VERSION + 1;
+    _expectAddNotRun(
+      intent,
+      abi.encodeWithSelector(
+        Errors.AddPasskeySIPA__RecordRollupVersionMismatch.selector, ROLLUP_VERSION + 1, ROLLUP_VERSION
+      )
+    );
+  }
+
+  function test_anAddWritesTheRecordToTheCurrentMetadataRegistry() public {
+    AccountMetadataRegistry next = new AccountMetadataRegistry(INameRegistry(address(nameRegistry)));
+    vm.prank(address(account));
+    next.setUserRecord(address(account), _currentRecord());
+    vm.prank(OWNER);
+    nameRegistry.updateAccountMetadataRegistry(address(next));
+    (AddPasskeySIPA sipa, bytes memory data, bytes memory proofs) = _fundAdd(_addIntent());
+
+    sipa.sweep(address(underlying), relayer, data, proofs);
+
+    assertEq(next.getUserRecord(address(account)).l2Address, NEW_L2_ADDRESS);
+    assertEq(destination.getUserRecord(address(account)).l2Address, L2_ADDRESS);
+  }
+
+  function test_aFailingBatchStillSweepsAndUsesTheNonce() public {
+    AddPasskeyIntent memory intent = _addIntent();
+    intent.namePortalRecipient = bytes32(0);
+    (AddPasskeySIPA sipa, bytes memory data, bytes memory proofs) = _fundAdd(intent);
+
+    sipa.sweep(address(underlying), relayer, data, proofs);
+
+    assertTrue(sipa.swept());
+    assertEq(account.authKeyCount(), 1);
+    assertEq(destination.getUserRecord(address(account)).l2Address, L2_ADDRESS);
+    assertEq(entryPoint.getNonce(address(account), 0), intent.nonce + 1);
+  }
+
+  function test_aResweepableSIPAReverts() public {
+    AddPasskeyIntent memory intent = _addIntent();
+    bytes memory data = abi.encode(intent);
+    AddPasskeySIPA sipa = _deploy(data, true, address(underlying), 10 ether);
+    bytes memory proofs = _signOp(_userOp(intent));
+
+    vm.expectRevert(Errors.AddPasskeySIPA__Resweepable.selector);
+    sipa.sweep(address(underlying), relayer, data, proofs);
+
+    assertFalse(sipa.swept());
+    assertEq(account.authKeyCount(), 1);
+  }
+
+  function _expectAddNotRun(AddPasskeyIntent memory intent, bytes memory error) internal {
+    (AddPasskeySIPA sipa, bytes memory data, bytes memory proofs) = _fundAdd(intent);
+    uint256 nonceBefore = entryPoint.getNonce(address(account), 0);
+
+    vm.expectRevert(error);
+    sipa.sweep(address(underlying), relayer, data, proofs);
+
+    assertFalse(sipa.swept());
+    assertEq(account.authKeyCount(), 1);
+    assertEq(entryPoint.getNonce(address(account), 0), nonceBefore);
+  }
+
+  function _runDirectly(AddPasskeyIntent memory intent, bytes memory proofs) internal {
+    PackedUserOperation[] memory ops = new PackedUserOperation[](1);
+    ops[0] = _userOp(intent);
+    ops[0].signature = abi.decode(proofs, (bytes));
+    entryPoint.handleOps(ops, payable(address(account)));
+  }
+}
+
+contract AddPasskeySIPAStableSettleTest is AddPasskeySIPAFixture {
+  uint256 internal constant AMOUNT_6DEC = 10e6;
+  uint256 internal constant STABLE_TO_DAI_DECIMAL_SCALE = 1e12;
+
+  OxidePortal internal daiPortal;
+
+  function setUp() public override {
+    vm.chainId(1);
+    super.setUp();
+    MockCurve3Pool threePool = StablecoinMocks.install();
+    threePool.setRate(address(DAI), STABLE_TO_DAI_DECIMAL_SCALE * 1e18);
+    MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000 ether);
+
+    daiPortal = _buildPortal(address(DAI));
+    forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(daiPortal)), TABLE_BENEFICIARY);
+    vm.prank(OWNER);
+    sipaFactory.blessTable(forwardingTable);
+    _addIntentRow(address(DAI));
+  }
+
+  function test_aUsdcSweepRunsTheAddAndDepositsDai() public {
+    (AddPasskeySIPA sipa, bytes memory data, bytes memory proofs) = _fundAdd(_addIntent(), address(USDC), AMOUNT_6DEC);
+    uint256 depositAmount = AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE - USER_OP_SWEEP_TIP;
+
+    vm.expectCall(address(daiPortal), abi.encodeCall(OxidePortal.deposit, (RECIPIENT_COMMITMENT, depositAmount)));
+    sipa.sweep(address(USDC), relayer, data, proofs);
+
+    assertTrue(sipa.swept());
+    assertEq(account.authKeyCount(), 2);
+    assertEq(DAI.balanceOf(relayer), USER_OP_SWEEP_TIP);
+    assertEq(IERC20(USDC).balanceOf(address(sipa)), 0);
+  }
+}
+
+contract ForeignAccount {
+  address internal immutable BOOTSTRAP;
+
+  constructor(address _bootstrap) {
+    BOOTSTRAP = _bootstrap;
+  }
+
+  function bootstrapOwner() external view returns (address) {
+    return BOOTSTRAP;
+  }
+}

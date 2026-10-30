@@ -10,6 +10,13 @@ library Errors {
   error UserOpSIPA__ConditionReverted();
   error UserOpSIPA__ConditionTargetHasNoCode();
   error UserOpSIPA__NonceNotReached();
+  error AddPasskeySIPA__ZeroAccountFactory();
+  error AddPasskeySIPA__ZeroNameRegistry();
+  error AddPasskeySIPA__ZeroNamePortal();
+  error AddPasskeySIPA__Resweepable();
+  error AddPasskeySIPA__RecordRollupVersionMismatch(uint256 recordRollupVersion, uint256 sipaRollupVersion);
+  error AddPasskeySIPA__NotFactoryAccount(address owner);
+  error AddPasskeySIPA__NonceNotReached(uint256 accountNonce, uint64 intentNonce);
   error OperationExecutor__InsufficientPayout(uint256 payout, uint256 minPayout);
 
   error PlainWithdrawalExecutor__InvalidUserPayload();
