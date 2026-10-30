@@ -16,5 +16,7 @@
   },
   "ciAllowedRefs": ["refs/heads/next", "refs/heads/arv/new-deployments-in-next"],
   "allowUnprofitableRelayer": true,
+  "sharedSeeds": true,
+  "nightly": { "branch": "next", "features": [] },
   "globalOtelEndpoint": "https://otel.aztec-labs.com"
 }
