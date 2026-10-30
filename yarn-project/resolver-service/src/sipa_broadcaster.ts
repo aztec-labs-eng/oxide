@@ -40,9 +40,11 @@ export interface SipaBroadcasterDeps {
   depositSIPAImplementationFor: () => Promise<EthAddress>;
 }
 
-/** A funded token of a SIPA, and the portal that the forwarding table routes it to. */
+/** A funded token of a SIPA, its payout token, and the portal that the forwarding table routes it to. */
 interface RoutedToken {
   token: EthAddress;
+  /** See `depositPayoutTokenFor`. The SIPA routes this token, so the forwarding table and the subsidy are keyed by it. */
+  payoutToken: EthAddress;
   portal: EthAddress;
 }
 
@@ -109,14 +111,16 @@ export class SipaBroadcaster {
 
   /**
    * Send the recipient event and one sweep per funded token in one L2 transaction. Each sweep goes through the
-   * deposit subsidy of its token. The recipient gets one event on the L2 token of each portal that a sweep reaches.
+   * deposit subsidy of its payout token. The recipient gets one event on the L2 token of each portal that a sweep
+   * reaches.
    */
   async broadcast(record: ResolutionRecord, tokens: EthAddress[]): Promise<TxHash> {
     const forwardingTable = record.forwardingTable;
     if (!forwardingTable) {
       throw new Error(`sipa ${record.sipa} has no forwarding table; it predates the table and needs a recovery`);
     }
-    const routed = await this.#route(record.sipa, forwardingTable, tokens);
+    const chainId = BigInt(await this.deps.publicClient.getChainId());
+    const routed = await this.#route(record.sipa, forwardingTable, tokens, chainId);
     if (routed.length === 0) {
       throw new Error(`sipa ${record.sipa} has no funded token that forwarding table ${forwardingTable} lists`);
     }
@@ -125,13 +129,12 @@ export class SipaBroadcaster {
     const intentData = encodeDepositIntentData(record.recipientCommitment);
     const intentHash = keccak256(intentData);
     const portals = [...new Map(routed.map(({ portal }) => [portal.toString().toLowerCase(), portal])).values()];
-    const [implementation, deployed, chainId, l2Tokens] = await Promise.all([
+    const [implementation, deployed, l2Tokens] = await Promise.all([
       this.deps.depositSIPAImplementationFor(),
       isContractDeployed(this.deps.publicClient, record.sipa.toString() as Address),
-      this.deps.publicClient.getChainId(),
       Promise.all(portals.map(portal => this.#l2TokenFor(portal))),
     ]);
-    const sweepOperation = (token: EthAddress) => {
+    const sweepOperation = ({ token, payoutToken }: RoutedToken) => {
       const sweep = {
         sipa: record.sipa.toString() as Address,
         sweepArgs: {
@@ -140,8 +143,8 @@ export class SipaBroadcaster {
           intentData,
           proofs: '0x' as const,
         },
-        depositSubsidy: this.#depositSubsidyFor(token)?.toString() as Address | undefined,
-        payoutToken: depositPayoutTokenFor(BigInt(chainId), token).toString() as Address,
+        depositSubsidy: this.#depositSubsidyFor(payoutToken)?.toString() as Address | undefined,
+        payoutToken: payoutToken.toString() as Address,
         // The watcher has already found funds in the SIPA, so the condition fires on the relayer's first balance read.
         // After a reverting simulation, the relayer reads the balance again, and drops the sweep if the SIPA is empty.
         // TODO(spyros): Change back to `Immediate`, which costs relayers no balance read: OX-1843
@@ -173,32 +176,44 @@ export class SipaBroadcaster {
     };
     const calls = [
       ...l2Tokens.map(l2Token => notifySipaRecipient(l2Token, recipient, event)),
-      ...routed.map(({ token }) => broadcastL1Operation(broadcaster, sweepOperation(token))),
+      ...routed.map(route => broadcastL1Operation(broadcaster, sweepOperation(route))),
     ];
     const { receipt } = await new BatchCall(wallet, calls).send({ from });
     this.log.info(`broadcast sipa ${record.sipa} (${routed.length} token${routed.length === 1 ? '' : 's'})`);
     return receipt.txHash;
   }
 
-  /** The portal of each token for a deposit. A token that the table does not list is left out: its sweep reverts. */
-  async #route(sipa: EthAddress, forwardingTable: EthAddress, tokens: EthAddress[]): Promise<RoutedToken[]> {
+  /**
+   * The portal of each token for a deposit. The SIPA swaps some tokens before it reads the table, so the table row is
+   * the row of the payout token. A token whose payout token the table does not list is left out: its sweep reverts.
+   */
+  async #route(
+    sipa: EthAddress,
+    forwardingTable: EthAddress,
+    tokens: EthAddress[],
+    chainId: bigint,
+  ): Promise<RoutedToken[]> {
+    const payoutTokens = tokens.map(token => depositPayoutTokenFor(chainId, token));
     const rows = await Promise.all(
-      tokens.map(token =>
+      payoutTokens.map(payoutToken =>
         readForwardingTableRow(
           this.deps.publicClient,
           forwardingTable.toString() as Address,
-          token.toString() as Address,
+          payoutToken.toString() as Address,
           SipaIntent.Deposit,
         ),
       ),
     );
     const routed: RoutedToken[] = [];
     tokens.forEach((token, index) => {
+      const payoutToken = payoutTokens[index];
       const row = rows[index];
       if (row) {
-        routed.push({ token, portal: EthAddress.fromString(row.portal) });
+        routed.push({ token, payoutToken, portal: EthAddress.fromString(row.portal) });
       } else {
-        this.log.warn(`forwarding table ${forwardingTable} lists no deposit of ${token}; sipa ${sipa} keeps it`);
+        this.log.warn(
+          `forwarding table ${forwardingTable} lists no deposit of ${payoutToken}; sipa ${sipa} keeps ${token}`,
+        );
       }
     });
     return routed;
@@ -233,8 +248,8 @@ export class SipaBroadcaster {
   }
 
   /** Reject a token's subsidy for another portal: its sweep would revert on L1. */
-  async #checkDepositSubsidy({ token, portal }: RoutedToken): Promise<void> {
-    const depositSubsidy = this.#depositSubsidyFor(token);
+  async #checkDepositSubsidy({ payoutToken, portal }: RoutedToken): Promise<void> {
+    const depositSubsidy = this.#depositSubsidyFor(payoutToken);
     if (!depositSubsidy) {
       return;
     }
@@ -251,7 +266,9 @@ export class SipaBroadcaster {
       this.subsidyPortals.set(key, subsidyPortal);
     }
     if (!subsidyPortal.equals(portal)) {
-      throw new Error(`deposit subsidy ${depositSubsidy} of ${token} serves portal ${subsidyPortal}, not ${portal}`);
+      throw new Error(
+        `deposit subsidy ${depositSubsidy} of ${payoutToken} serves portal ${subsidyPortal}, not ${portal}`,
+      );
     }
   }
 }

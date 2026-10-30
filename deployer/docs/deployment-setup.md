@@ -85,7 +85,6 @@ Then review every value. Amounts are in the underlying token's base units.
   "deployment": {
     "underlyingAddress": "0x…",            // the L1 token the Portal holds
     "underlyingCodeHash": "0x…",
-    "bridgeFactory": "bfc-<name>",         // the bridge factory that deploys the Portal
     "rollupVersion": "<rollup-version>",   // must equal the bridge factory's
     "txAmountCap": "…",                    // largest amount of one deposit or withdrawal; also the token's max note amount
     "rate": "…",                           // deposit capacity refilled per second
@@ -174,7 +173,7 @@ cp example.json ftb-<tag>.json
 
 ```jsonc
 {
-  "beneficiary": "0x…",              // receives each row's beneficiary fee; can change later
+  "beneficiaryRow": "dai",          // the beneficiary is the FPC funder of this row's bridge; only this row can charge a beneficiary fee
   "rows": {
     "dai": {                          // the row key: 1 to 12 lowercase letters and digits
       "intents": {                    // the intents the row serves, and their fees in the row token's base units
@@ -186,7 +185,8 @@ cp example.json ftb-<tag>.json
 }
 // The relayer gets the sweep tip of each sweep.
 // The fee token's row must list registration.
-// Under the same forwarding-table ID, you can add a row, add an intent to a row, or change the beneficiary.
+// Under the same forwarding-table ID, you can add a row, add an intent to a row, or change the beneficiary row.
+// When the FPC funder of the beneficiary row changes, the table follows it.
 // A listed row keeps its Portal and the fees of its listed intents. A change to them needs a new forwarding-table ID.
 ```
 

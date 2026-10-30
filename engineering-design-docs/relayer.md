@@ -171,7 +171,7 @@ Relayer IDs are independent deployments. Several IDs can serve the same L2 and P
 
 The relayer is not part of the protocol. External operators run it in prod, and we run it only in dev and staging. So the relayer has its own semantic version, separate from the protocol labels (`staging/vN`, `prod/vN`). A relayer fix does not need a protocol deployment.
 
-A `relayer/vX.Y.Z` tag on `main` publishes the image `azteclabs/oxide-relayer:X.Y.Z`. The version tells operators what changed:
+A `relayer/vX.Y.Z` tag on `main`, or on the `release/relayer-X.Y.x` branch of its line, publishes the image `azteclabs/oxide-relayer:X.Y.Z`. The version tells operators what changed:
 
 - MAJOR: a breaking change to flags, environment variables, or the state database, or support removed for a live prod deployment.
 - MINOR: support for a new deployment or protocol version, or a new feature.

@@ -11,10 +11,13 @@ variable "environment" {
   }
 }
 
-variable "tee_host_parent_ami_id" {
-  type        = string
-  description = "Reviewed Amazon Linux 2023 x86_64 parent AMI in the environment's region."
-  default     = "ami-07524133e69bdba59"
+variable "tee_host_parent_ami_ids" {
+  type        = map(string)
+  description = "Reviewed Amazon Linux 2023 x86_64 parent AMI for each region, all from one release: al2023-ami-2023.12.20261026.1-kernel-6.18-x86_64."
+  default = {
+    eu-west-2 = "ami-0c0d6c1f6e60e2599"
+    us-east-1 = "ami-04b938437b69a2c9c"
+  }
 }
 
 variable "tee_host_node_version" {
@@ -42,7 +45,7 @@ variable "tee_host_node_sha256" {
 variable "tee_host_bake_revision" {
   type        = number
   description = "Bump for every parent, package, Node, or component change; creates a new image recipe and AMI."
-  default     = 3
+  default     = 4
 
   validation {
     condition     = var.tee_host_bake_revision >= 1 && var.tee_host_bake_revision == floor(var.tee_host_bake_revision)

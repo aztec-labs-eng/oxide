@@ -1,0 +1,24 @@
+{
+  "project": "swap",
+  "rollupVersion": "2070860440",
+  "bridges": {
+    "dai": "dai"
+  },
+  "variables": {
+    "daiCodeHash": "0x4e36f96ee1667a663dfaac57c4d185a0e369a3a217e0079d49620f34f85d1ac7",
+    "usdcAddress": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "usdcCodeHash": "0xd80d4b7c890cb9d6a4893e6b52bc34b56b25335cb13716e0d1d31383e6b41505",
+    "usdtAddress": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+    "usdtCodeHash": "0xb44fb4e949d0f78f87f79ee46428f23a2a5713ce6fc6e0beb3dda78c2ac1ea55",
+    "wethAddress": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+    "wethCodeHash": "0xd0a06b12ac47863b5c7be4185c2deaad1c61557033f56c7d4ea74429cbb25e23",
+    "uniswapUniversalRouterAddress": "0x66a9893cc07d91d95644aedd05d03f95e1dba8af",
+    "uniswapUniversalRouterCodeHash": "0x6a5f46971b50c6e1b7eef97902311444e479d734e4f80ad88367783cf373fe7f",
+    "curveThreePoolAddress": "0xbebc44782c7db0a1a60cb6fe97d0b483032ff1c7",
+    "curveThreePoolCodeHash": "0x954a1e212c557c85043985931498ffa3e2fcbe7dfe9cd61513f36eb47d6f4dfc",
+    "ethUsdFeedAddress": "0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419",
+    "ethUsdFeedCodeHash": "0x4b79b5c8aee6da0f7b393e8b53e6265ef7320a1d16184c65bd3841b5aa3d700d",
+    "uniswapV2DaiWethPairAddress": "0xa478c2975ab1ea89e8196811f51a7b7ade33eb11",
+    "uniswapV2DaiWethPairCodeHash": "0x5b83bdbcc56b2e630f2807bbadd2b0c21619108066b92a58de081261089e9ce5"
+  }
+}

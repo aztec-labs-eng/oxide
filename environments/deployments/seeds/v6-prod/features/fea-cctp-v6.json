@@ -1,0 +1,17 @@
+{
+  "project": "cctp",
+  "rollupVersion": "2070860440",
+  "bridges": {
+    "dai": "dai"
+  },
+  "variables": {
+    "daiCodeHash": "0x4e36f96ee1667a663dfaac57c4d185a0e369a3a217e0079d49620f34f85d1ac7",
+    "usdcAddress": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "usdcCodeHash": "0xd80d4b7c890cb9d6a4893e6b52bc34b56b25335cb13716e0d1d31383e6b41505",
+    "curveThreePoolAddress": "0xbebc44782c7db0a1a60cb6fe97d0b483032ff1c7",
+    "curveThreePoolCodeHash": "0x954a1e212c557c85043985931498ffa3e2fcbe7dfe9cd61513f36eb47d6f4dfc",
+    "cctpTokenMessengerAddress": "0x28b5a0e9c621a5badaa536219b3a228c8168cf5d",
+    "cctpTokenMessengerCodeHash": "0xd2c8d48075d832fb7d07f6db5545a1bee37fdf886325c441a8dd1cef4c9dae99",
+    "hyperEvmCctpForwarderAddress": "0xb21d281dedb17ae5b501f6aa8256fe38c4e45757"
+  }
+}

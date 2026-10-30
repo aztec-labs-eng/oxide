@@ -1,0 +1,18 @@
+{
+  "project": "across",
+  "rollupVersion": "2070860440",
+  "bridges": {
+    "dai": "dai"
+  },
+  "variables": {
+    "daiCodeHash": "0x4e36f96ee1667a663dfaac57c4d185a0e369a3a217e0079d49620f34f85d1ac7",
+    "usdcAddress": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+    "usdcCodeHash": "0xd80d4b7c890cb9d6a4893e6b52bc34b56b25335cb13716e0d1d31383e6b41505",
+    "usdtAddress": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+    "usdtCodeHash": "0xb44fb4e949d0f78f87f79ee46428f23a2a5713ce6fc6e0beb3dda78c2ac1ea55",
+    "curveThreePoolAddress": "0xbebc44782c7db0a1a60cb6fe97d0b483032ff1c7",
+    "curveThreePoolCodeHash": "0x954a1e212c557c85043985931498ffa3e2fcbe7dfe9cd61513f36eb47d6f4dfc",
+    "acrossSpokePoolAddress": "0x5c7bcd6e7de5423a257d81b442095a1a6ced35c5",
+    "acrossSpokePoolCodeHash": "0x932cddc50793da935ccf915651ad67f6b746e9936fcc5614f0ff492563782c75"
+  }
+}

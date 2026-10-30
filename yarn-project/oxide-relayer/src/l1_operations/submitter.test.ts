@@ -103,17 +103,20 @@ interface FakeSenderOpts {
   outcome?: 'success' | 'reverted' | 'timeout';
   /** Each send is simulated, as with submission disabled. */
   simulated?: boolean;
+  /** Each send's `settled` monitor reports its outcome only when `settle` is called. */
+  held?: boolean;
 }
 
 function fakeSender(opts: FakeSenderOpts = {}) {
   let nextId = 0;
   const feeValues = opts.feeValues ?? { maxFeePerGas: 1n, maxPriorityFeePerGas: 1n };
+  const held: Array<() => void> = [];
 
   const sendTransaction = jest.fn((_request: TransactionRequestEIP1559): Promise<SentL1Tx> => {
     const id = nextId++;
     const txHash = `0x${(id + 1).toString(16).padStart(64, '0')}` as Hex;
     const outcome = opts.outcome ?? 'success';
-    const settled =
+    const result =
       outcome === 'timeout'
         ? Promise.reject(new TimeoutError(`L1 transaction with nonce ${id} expired without a receipt`))
         : Promise.resolve({
@@ -121,7 +124,9 @@ function fakeSender(opts: FakeSenderOpts = {}) {
             gasUsed: 50_000n,
             effectiveGasPrice: 3n,
           } as unknown as TransactionReceipt);
-    // Pre-handled branch, like the real L1 tx queue provides.
+    const settled = opts.held ? new Promise<TransactionReceipt>(resolve => held.push(() => resolve(result))) : result;
+    // Pre-handled branches, like the real L1 tx queue provides.
+    result.catch(() => undefined);
     settled.catch(() => undefined);
     return Promise.resolve({ txHash, nonce: id, settled, simulated: opts.simulated });
   });
@@ -143,7 +148,9 @@ function fakeSender(opts: FakeSenderOpts = {}) {
     maxFeePerGasCap: opts.maxFeePerGasCap,
   };
 
-  return { client, l1TxQueue, sendTransaction };
+  /** Reports the outcome of every held send. */
+  const settle = () => held.splice(0).forEach(release => release());
+  return { client, l1TxQueue, sendTransaction, settle };
 }
 
 const identityOracle = fixedPriceOracle();
@@ -183,6 +190,7 @@ function buildSubmitter(
     maxFeePerGasCap?: bigint;
     outcome?: FakeSenderOpts['outcome'];
     simulated?: boolean;
+    held?: boolean;
     allowUnprofitable?: boolean;
     dateProvider?: DateProvider;
     /** The `balanceOf` read of a `Balance` condition; a nonzero balance when omitted. */
@@ -201,6 +209,7 @@ function buildSubmitter(
     maxFeePerGasCap: overrides.maxFeePerGasCap,
     outcome: overrides.outcome,
     simulated: overrides.simulated,
+    held: overrides.held,
   });
   const quote = overrides.quote ?? (() => Promise.resolve({ status: 'success' as const, result: PAYOUT }));
   const simulateBlocks = jest.fn(async (args: unknown) => [
@@ -744,6 +753,28 @@ describe('L1OperationSubmitter', () => {
         await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'pending' });
       }, BALANCE_OPERATION);
     });
+
+    it('does not simulate the operation again while its mined tx has no recorded outcome', async () => {
+      await withStore(async store => {
+        let swept = false;
+        const { submitter, simulateBlocks, settle } = buildSubmitter(store, {
+          held: true,
+          // Once the tx sweeps the recipient, the operation reverts and the recipient holds nothing.
+          quote: () => (swept ? REVERT() : Promise.resolve({ status: 'success' as const, result: PAYOUT })),
+          balance: () => Promise.resolve(swept ? 0n : 1n),
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1, confirmed: 0 });
+        swept = true;
+        const simulations = simulateBlocks.mock.calls.length;
+        await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 0, dropped: 0, deferred: 0 });
+
+        settle();
+        await pollUntil(submitter, async () => (await store.getPendingL1Operation(OPERATION_ID))?.status !== 'pending');
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'executed' });
+        expect(simulateBlocks).toHaveBeenCalledTimes(simulations);
+      }, BALANCE_OPERATION);
+    });
   });
 
   describe('max pending age', () => {
@@ -806,6 +837,18 @@ describe('L1OperationSubmitter', () => {
 
       await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1 });
       expect(sendTransaction).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('re-sends an operation only after the tx of an earlier batch expires', async () => {
+    await withStore(async store => {
+      const { submitter, sendTransaction, settle } = buildSubmitter(store, { held: true, outcome: 'timeout' });
+
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1 });
+      await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 0 });
+
+      settle();
+      await pollUntil(submitter, () => sendTransaction.mock.calls.length === 2);
     });
   });
 
@@ -1179,6 +1222,14 @@ describe('L1OperationSubmitter', () => {
     });
   });
 });
+
+/** Runs batches, as the relayer's poll loop does, until `done` holds. */
+async function pollUntil(submitter: L1OperationSubmitter, done: () => boolean | Promise<boolean>): Promise<void> {
+  while (!(await done())) {
+    await submitter.runOnce();
+    await new Promise(resolve => setTimeout(resolve, 1));
+  }
+}
 
 async function withStore(
   fn: (store: StateStore) => Promise<void>,

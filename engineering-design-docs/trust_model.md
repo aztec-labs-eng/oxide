@@ -10,6 +10,7 @@
 - Nitro hardware and its root certificate are trusted.
 - Enclaves that run the `TeeRegistry`'s PCR0 are trusted to run honestly.
 - Every registered signer runs the one approved PCR0, so a signature made before the signer registered is as trustworthy as one made after.
+- A registration is permanent and a key is never revoked, so a vulnerability in an enclave image cannot be revoked either. Funds in that image's portals stay exposed until their owners move them.
 - Fund theft needs both private Aztec and TEE failure.
 - The wallet note validator and the enclave validator must accept exactly the same inputs.
 - Enclave hosts and network proxies are untrusted.

@@ -32,7 +32,7 @@ import {
   requireDependency,
   s3Store,
 } from '../lib/unit_record.js';
-import { type FeatureSeed, featureSeedFile, parseFeatureSeed } from './feature_seed.js';
+import { type FeatureSeed, parseFeatureSeed, readFeatureSeedFile, withFeatureBridges } from './feature_seed.js';
 import { readFeatureInputs } from './feature_pins.js';
 
 // A contract the feature deployed: its address, runtime hash and creation transaction, and the contracts that its
@@ -232,8 +232,14 @@ export function publishFeature(args: string[]): void {
     'feature workspace differs from environment and ID',
   );
   const raw = record(parseJson(readFileSync(inputsFile), 'feature inputs'), 'feature inputs');
-  const seed = parseFeatureSeed(parseJson(readFileSync(featureSeedFile(environment, featureId)), 'feature seed'));
-  requireValue(seed.project === inputs.project, 'feature project differs from its checked-in seed');
+  const bridges = record(raw.bridges, 'feature input bridges');
+  // The seed file with the bridges that prepare_feature_inputs bound: each role's key names that role's bridge.
+  const file = readFeatureSeedFile(environment, featureId);
+  const prepared = Object.fromEntries(
+    Object.entries(file.bridges).map(([role, key]) => [key, record(bridges[role], `feature input bridge ${role}`).id]),
+  );
+  const seed = withFeatureBridges(file, prepared as Record<string, string>);
+  requireValue(seed.project === inputs.project, 'feature project differs from its seed file');
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const backend = run('bash', [
     path.join(root, 'deployer/bash/etherplan/etherplan_backend_config.sh'),
@@ -275,7 +281,6 @@ export function publishFeature(args: string[]): void {
     );
   }
   const store = s3Store(bucket, environment);
-  const bridges = record(raw.bridges, 'feature input bridges');
   const requires: Requires = {};
   for (const [role, bridgeId] of Object.entries(seed.bridges)) {
     const prepared = record(bridges[role], `feature input bridge ${role}`);

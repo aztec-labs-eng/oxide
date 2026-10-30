@@ -127,6 +127,12 @@ export function accountsAdoptionAllowed(name: unknown): boolean {
   return optionalBoolean(environmentFacts(environment).allowAccountsAdoption, `${environment} allowAccountsAdoption`);
 }
 
+// Whether the hashed IDs of one seed share its seed file (seed_name.ts). It reads only the profile.
+export function sharedSeeds(name: unknown): boolean {
+  const environment = stringField(name, 'environment', environmentName);
+  return optionalBoolean(environmentFacts(environment).sharedSeeds, `${environment} sharedSeeds`);
+}
+
 // Minimums match the releases root's validations; an unknown field is refused rather than silently defaulted.
 const teeFleetCounts = { hosts: 1, maxHosts: 1, enclaveCpuCount: 2, enclaveMemoryMiB: 512 } as const;
 

@@ -1,0 +1,19 @@
+{
+  "project": "sky",
+  "rollupVersion": "2070860440",
+  "bridges": {
+    "dai": "dai",
+    "sUsds": "susds"
+  },
+  "variables": {
+    "skyDaiAddress": "0x6b175474e89094c44da98b954eedeac495271d0f",
+    "skyDaiCodeHash": "0x4e36f96ee1667a663dfaac57c4d185a0e369a3a217e0079d49620f34f85d1ac7",
+    "skyUsdsAddress": "0xdc035d45d973e3ec169d2276ddab16f1e407384f",
+    "skyUsdsCodeHash": "0x13670c37dbba93ae2e7a2538198c3048a60f5fbd567e29ba8b45eed10e3e29f5",
+    "skySUsdsCodeHash": "0xa55c01da656c715cec222ea8fbd63256eb3ca6cbb7236071f2bcbff927f6e35b",
+    "skyDaiUsdsAddress": "0x3225737a9bbb6473cb4a45b7244aca2befdb276a",
+    "skyDaiUsdsCodeHash": "0x33081b81d984b67f4030e6b6997c819a7d06e514fca11cf13bee083948a33103",
+    "withdrawalPriceFeedAddress": "0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419",
+    "withdrawalPriceFeedCodeHash": "0x4b79b5c8aee6da0f7b393e8b53e6265ef7320a1d16184c65bd3841b5aa3d700d"
+  }
+}

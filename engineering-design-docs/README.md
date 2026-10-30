@@ -10,7 +10,6 @@ This index lists the canonical design documents. Read only the document that you
 | [fpc_funding.md](./fpc_funding.md)                               | FPC fee-juice funding through the FPCFunder contract                                                                    | 5KB                 |
 | [relayer.md](./relayer.md)                                       | Relayer: the L1 operations users broadcast on L2, and how the relayer finds, prices, and executes them                  | 13KB                |
 | [subsidy.md](./subsidy.md)                                       | Subsidies: the relayer transaction they pay for, and why liveness and no farming hold                                   | 5KB                 |
-| [multi_token_enclave.md](./multi_token_enclave.md)               | **NOT IMPLEMENTED.** One enclave image and one TEE registry for every Oxide token                                       | 16KB                |
 | [trust_model.md](./trust_model.md)                               | The trust boundary between attacker-controlled and trusted execution                                                    | 2KB                 |
 | [resolver_gateway.md](./resolver_gateway.md)                     | Resolver gateway: the versioned gateway deployment, the live alias and the native bb backend                            | 4KB                 |
 | [migration_tests.md](./migration_tests.md)                       | Inter-rollup migration tests: each pull request moves user funds from every old release to the code under test          | 16KB                |

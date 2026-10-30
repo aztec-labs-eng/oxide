@@ -1,5 +1,5 @@
 {
-  "beneficiary": "0x8fBe5FB4cf5a0Ef1eEEa7928b0866D553af2701A",
+  "beneficiaryRow": "dai",
   "rows": {
     "dai": {
       "intents": {

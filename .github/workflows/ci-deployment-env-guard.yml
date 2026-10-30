@@ -1,7 +1,8 @@
 name: CI - Deployment Environment Guard
 
-# Fails PRs that change files deployed once per deployment env (dev, staging, prod) and shared by
-# every version running in it, unless the PR carries the `environment-breaking` label.
+# Fails PRs that change the Accounts unit, the permanent name contracts deployed once per deployment env
+# (dev, staging, prod) and shared by every version running in it, unless the PR carries the
+# `environment-breaking` label.
 
 on:
   pull_request:
@@ -34,32 +35,17 @@ jobs:
           script: |
             const LABEL = 'environment-breaking';
 
-            // The deployment-env-wide surface: files that build, configure or apply shared
-            // deployment env state. Entries ending in '/' are prefixes; anything else is an exact path.
+            // The deployment-env-wide surface: the Accounts unit contracts, the permanent name contracts that every
+            // deployment in the env shares. Every other unit is swappable. Entries ending in '/' are prefixes;
+            // anything else is an exact path.
             const DEPLOYMENT_ENV_PATHS = [
-              // Receipt-based deployment tooling, plans and environment seeds.
-              'infra/',
-              'etherplan/',
-              'deployer/',
-              'environments/',
-              // Shared attestation contracts.
-              'l1-contracts/src/core/lib/Asn1Decode.sol',
-              'l1-contracts/src/core/lib/CertManager.sol',
-              'l1-contracts/src/core/lib/Decoder.sol',
-              'l1-contracts/src/core/lib/ECDSA384Jacobian.sol',
-              'l1-contracts/src/core/lib/NitroValidator.sol',
-              // Environment contracts and the pinned resolver verifier.
-              'l1-contracts/src/pinned/',
-              'l1-contracts/src/periphery/OxideAccount.sol',
-              'l1-contracts/src/periphery/OxideAccountFactory.sol',
-              'l1-contracts/src/periphery/OxidePaymaster.sol',
               'l1-contracts/src/periphery/NameRegistry.sol',
               'l1-contracts/src/periphery/AccountMetadataRegistry.sol',
-              'l1-contracts/src/periphery/SIPA.sol',
-              'l1-contracts/src/periphery/SIPAFactory.sol',
+              'l1-contracts/src/periphery/OxideAccount.sol',
+              'l1-contracts/src/periphery/OxideAccountFactory.sol',
+              'l1-contracts/src/periphery/interfaces/INameRegistry.sol',
+              'l1-contracts/src/periphery/interfaces/IOxideAccountFactory.sol',
               'l1-contracts/src/periphery/interfaces/IENSRegistry.sol',
-              // Pinned resolver circuit artifacts
-              'noir-projects/resolver_circuit/pinned/',
             ];
 
             const pr = context.payload.pull_request;

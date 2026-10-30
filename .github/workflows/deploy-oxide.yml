@@ -23,11 +23,15 @@ on:
         required: true
         type: string
       bridge_factory_id:
-        description: Optional bridge factory ID override; defaults to bfc-<unit_tag>. The bridge seed must name it.
+        description: Optional bridge factory ID override; defaults to bfc-<unit_tag>. The run deploys its bridges from it.
         required: false
         type: string
       bridge_id:
         description: oxide-bridge only. Optional bridge ID override; defaults to brg-<unit_tag>
+        required: false
+        type: string
+      bridge_key:
+        description: oxide-bridge only. The key of the bridge for features, for example dai; an app uses the forwarding-table row keys
         required: false
         type: string
       bridge_ids:
@@ -78,6 +82,81 @@ on:
         default: patch
         type: choice
         options: [patch, minor]
+  workflow_call:
+    inputs:
+      environment:
+        description: GitHub deployment environment
+        required: true
+        type: string
+      deployment_type:
+        description: Composition to deploy
+        required: true
+        type: string
+      channel:
+        description: Add an L1-operation channel to an oxide-bridge deployment (always on for oxide-app)
+        required: false
+        default: false
+        type: boolean
+      unit_tag:
+        description: Shared tag for default unit IDs (1-15 lowercase DNS characters), for example sky-v3
+        required: true
+        type: string
+      bridge_factory_id:
+        description: Optional bridge factory ID override; defaults to bfc-<unit_tag>. The run deploys its bridges from it.
+        required: false
+        type: string
+      bridge_id:
+        description: oxide-bridge only. Optional bridge ID override; defaults to brg-<unit_tag>
+        required: false
+        type: string
+      bridge_key:
+        description: oxide-bridge only. The key of the bridge for features, for example dai; an app uses the forwarding-table row keys
+        required: false
+        type: string
+      bridge_ids:
+        description: oxide-app only. Optional row bridge overrides as key=bridge-id, separated by commas; each forwarding-table row defaults to brg-<key>-<unit_tag>
+        required: false
+        type: string
+      forwarding_table_id:
+        description: Optional forwarding-table ID override; defaults to ftb-<unit_tag>. Its seed lists the rows.
+        required: false
+        type: string
+      fleet_id:
+        description: Optional fleet ID override; defaults to flt-<unit_tag>
+        required: false
+        type: string
+      deployment_id:
+        description: Optional entry ID override; defaults to dep-<unit_tag>
+        required: false
+        type: string
+      channel_id:
+        description: Optional channel ID override; defaults to chn-<unit_tag>
+        required: false
+        type: string
+      accounts_id:
+        description: Optional accounts ID override; defaults to acc-<unit_tag>
+        required: false
+        type: string
+      name_core_id:
+        description: Optional name-core ID override; defaults to nc-<unit_tag>
+        required: false
+        type: string
+      operator_id:
+        description: Optional resolver operator ID override; defaults to rop-<unit_tag>
+        required: false
+        type: string
+      features:
+        description: Optional features as key or key=feature-id, separated by commas; each defaults to fea-<key>-<unit_tag>. A feature binds only bridges of this deployment.
+        required: false
+        type: string
+      publication:
+        description: All modes deploy units; plan stops before entry publication
+        required: true
+        type: string
+      version_bump:
+        description: Version increment when publishing a new manifest entry
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -96,6 +175,7 @@ jobs:
     outputs:
       bridges: ${{ steps.request.outputs.bridges }}
       bridge_pairs: ${{ steps.request.outputs.bridge_pairs }}
+      feature_bridges: ${{ steps.request.outputs.feature_bridges }}
       features: ${{ steps.request.outputs.features }}
       major_version: ${{ steps.request.outputs.major_version }}
     steps:
@@ -113,6 +193,7 @@ jobs:
           BRIDGE_ID: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_tag) }}
           BRIDGE_ID_OVERRIDE: ${{ inputs.bridge_id }}
           BRIDGE_ID_OVERRIDES: ${{ inputs.bridge_ids }}
+          BRIDGE_KEY: ${{ inputs.bridge_key }}
           FLEET_ID: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
           DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
           CHANNEL_ID: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_tag) }}
@@ -145,13 +226,16 @@ jobs:
           [[ $CHANNEL_REQUESTED == true || $CHANNEL_REQUESTED == false ]]
           [[ $BRIDGE_FACTORY_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#BRIDGE_FACTORY_ID} -le 32 ]]
           unit_ids=("$BRIDGE_FACTORY_ID" "$FLEET_ID" "$DEPLOYMENT_ID")
-          [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/bridge-factories/$BRIDGE_FACTORY_ID.json" ]]
+          # With sharedSeeds, a unit ID is <seed name>-<label> and the unit reads the seed of its seed name.
+          shared_seeds=$(jq -r '.sharedSeeds // false' "environments/profiles/$TARGET_ENVIRONMENT.json")
+          seed_of() { if [[ $shared_seeds == true ]]; then printf '%s' "${1%-*}"; else printf '%s' "$1"; fi; }
+          [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/bridge-factories/$(seed_of "$BRIDGE_FACTORY_ID").json" ]]
           # An app deploys the bridge of each forwarding-table row; a bridge deployment deploys one bridge.
           bridge_ids=()
           bridge_pairs=()
           if [[ $DEPLOYMENT_TYPE == oxide-app ]]; then
             [[ -z $BRIDGE_ID_OVERRIDE ]] || { echo 'oxide-app takes bridge_ids, not bridge_id' >&2; exit 1; }
-            table_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/forwarding-tables/$FORWARDING_TABLE_ID.json"
+            table_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/forwarding-tables/$(seed_of "$FORWARDING_TABLE_ID").json"
             [[ -f $table_seed ]] || { echo "missing forwarding-table seed $table_seed" >&2; exit 1; }
             declare -A overrides=()
             IFS=',' read -ra pairs <<< "$BRIDGE_ID_OVERRIDES"
@@ -173,15 +257,16 @@ jobs:
           else
             [[ -z $BRIDGE_ID_OVERRIDES ]] || { echo 'bridge_ids is for oxide-app' >&2; exit 1; }
             bridge_ids=("$BRIDGE_ID")
+            if [[ -n $BRIDGE_KEY ]]; then
+              [[ $BRIDGE_KEY =~ ^[a-z][a-z0-9]{0,11}$ ]] || { echo "invalid bridge_key $BRIDGE_KEY" >&2; exit 1; }
+              bridge_pairs=("$BRIDGE_KEY=$BRIDGE_ID")
+            fi
           fi
+          [[ $DEPLOYMENT_TYPE == oxide-bridge || -z $BRIDGE_KEY ]] || { echo 'bridge_key is for oxide-bridge' >&2; exit 1; }
           for id in "${bridge_ids[@]}"; do
             [[ $id =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#id} -le 32 ]] || { echo "invalid bridge ID $id" >&2; exit 1; }
-            bridge_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/bridges/$id.json"
+            bridge_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/bridges/$(seed_of "$id").json"
             [[ -f $bridge_seed ]] || { echo "missing bridge seed $bridge_seed" >&2; exit 1; }
-            [[ $(jq -er .deployment.bridgeFactory "$bridge_seed") == "$BRIDGE_FACTORY_ID" ]] || {
-              echo "$id does not name bridge factory $BRIDGE_FACTORY_ID in its seed" >&2
-              exit 1
-            }
             unit_ids+=("$id")
           done
           echo "bridges=$(printf '%s\n' "${bridge_ids[@]}" | jq -Rsc 'split("\n")[:-1]')" >> "$GITHUB_OUTPUT"
@@ -197,12 +282,13 @@ jobs:
             [[ $ACCOUNTS_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $NAME_CORE_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $OPERATOR_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
             [[ $FORWARDING_TABLE_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#FORWARDING_TABLE_ID} -le 32 ]]
             [[ ${#ACCOUNTS_ID} -le 32 && ${#NAME_CORE_ID} -le 32 && ${#OPERATOR_ID} -le 32 ]]
-            [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/name-cores/$NAME_CORE_ID.json" ]]
+            [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/name-cores/$(seed_of "$NAME_CORE_ID").json" ]]
             unit_ids+=("$ACCOUNTS_ID" "$NAME_CORE_ID" "$FORWARDING_TABLE_ID" "$OPERATOR_ID")
           else
             [[ -z $NAME_ID_OVERRIDES ]]
           fi
-          # Each feature's seed names the bridges it binds; compose requires them to be bridges of this deployment.
+          # Each feature's seed binds bridge keys; the run gives the bridge of each key, so a feature binds only bridges of
+          # this deployment.
           feature_ids=()
           IFS=',' read -ra feature_entries <<< "$FEATURES"
           for entry in "${feature_entries[@]}"; do
@@ -210,11 +296,11 @@ jobs:
             [[ $entry =~ ^([a-z][a-z0-9]{0,11})(=(.+))?$ ]] || { echo "features entry $entry is not key or key=feature-id" >&2; exit 1; }
             id=${BASH_REMATCH[3]:-fea-${BASH_REMATCH[1]}-$UNIT_TAG}
             [[ $id =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#id} -le 32 ]] || { echo "invalid feature ID $id" >&2; exit 1; }
-            feature_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/features/$id.json"
+            feature_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/features/$(seed_of "$id").json"
             [[ -f $feature_seed ]] || { echo "missing feature seed $feature_seed" >&2; exit 1; }
-            for bridge in $(jq -r '.bridges[]' "$feature_seed"); do
-              printf '%s\n' "${bridge_ids[@]}" | grep -qx -- "$bridge" || {
-                echo "$id binds bridge $bridge, which this deployment does not deploy" >&2
+            for key in $(jq -r '.bridges[]' "$feature_seed"); do
+              printf '%s\n' "${bridge_pairs[@]%%=*}" | grep -qx -- "$key" || {
+                echo "$id binds bridge key $key, which this deployment does not have; an oxide-bridge needs bridge_key" >&2
                 exit 1
               }
             done
@@ -222,6 +308,7 @@ jobs:
             unit_ids+=("$id")
           done
           echo "features=$(printf '%s\n' "${feature_ids[@]}" | jq -Rsc 'split("\n")[:-1] | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
+          echo "feature_bridges=$(IFS=,; echo "${bridge_pairs[*]}")" >> "$GITHUB_OUTPUT"
           declare -A seen_unit_ids=()
           for id in "${unit_ids[@]}"; do
             [[ -z ${seen_unit_ids[$id]+x} ]] || { echo "Duplicate unit ID: $id" >&2; exit 1; }
@@ -362,6 +449,7 @@ jobs:
     with:
       environment: ${{ inputs.environment }}
       bridge_id: ${{ matrix.bridge_id }}
+      bridge_factory_id: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
 
   # A matrix job has no reliable outputs, so the run reads each bridge's current revision back from the catalog.
   bridge_refs:
@@ -437,6 +525,7 @@ jobs:
     with:
       environment: ${{ inputs.environment }}
       feature_id: ${{ matrix.feature_id }}
+      bridges: ${{ needs.preflight.outputs.feature_bridges }}
 
   # A matrix job has no reliable outputs, so the run reads each feature's current revision back from the catalog.
   feature_refs:

@@ -1,7 +1,10 @@
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+
 import {
   type ResolverOperatorArg,
   SipaIntent,
   type UserRecordArg,
+  depositPayoutTokenFor,
   getUserRecord,
   hasUserRecord,
   readAccountMetadataRegistry,
@@ -51,8 +54,8 @@ const AZTEC_REGISTRY_ABI = parseAbi(['function getCanonicalRollup() view returns
 
 /**
  * Why no sweep could deposit a SIPA for `rollupVersion` through `forwardingTable`, or undefined if one could. A sweep
- * can deposit when the table serves `rollupVersion` and the deposit row of at least one of `tokens` has an open portal
- * on the canonical rollup.
+ * can deposit when the table serves `rollupVersion` and the deposit row of the payout token of at least one of
+ * `tokens` has an open portal on the canonical rollup. See `depositPayoutTokenFor`.
  */
 export async function undepositableReason(
   publicClient: PublicClient,
@@ -60,20 +63,27 @@ export async function undepositableReason(
   rollupVersion: bigint,
   tokens: Address[],
 ): Promise<string | undefined> {
-  const tableVersion = await publicClient.readContract({
-    address: forwardingTable,
-    abi: FORWARDING_TABLE_ABI,
-    functionName: 'ROLLUP_VERSION',
-  });
+  const [tableVersion, chainId] = await Promise.all([
+    publicClient.readContract({ address: forwardingTable, abi: FORWARDING_TABLE_ABI, functionName: 'ROLLUP_VERSION' }),
+    publicClient.getChainId(),
+  ]);
   if (tableVersion !== rollupVersion) {
     return `the user record names rollup version ${rollupVersion}, but ${forwardingTable} serves ${tableVersion}`;
   }
+  const payoutTokens = [
+    ...new Set(
+      tokens.map(
+        token =>
+          depositPayoutTokenFor(BigInt(chainId), EthAddress.fromString(token)).toString().toLowerCase() as Address,
+      ),
+    ),
+  ];
   const rows = await Promise.all(
-    tokens.map(token => readForwardingTableRow(publicClient, forwardingTable, token, SipaIntent.Deposit)),
+    payoutTokens.map(token => readForwardingTableRow(publicClient, forwardingTable, token, SipaIntent.Deposit)),
   );
   const portals = [...new Set(rows.flatMap(row => (row ? [row.portal.toLowerCase() as Address] : [])))];
   if (portals.length === 0) {
-    return `${forwardingTable} lists no deposit of ${tokens.join(', ')}`;
+    return `${forwardingTable} lists no deposit of ${payoutTokens.join(', ')}`;
   }
   const reasons = await Promise.all(portals.map(portal => closedPortalReason(publicClient, portal)));
   if (reasons.includes(undefined)) {

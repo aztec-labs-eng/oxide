@@ -1,0 +1,38 @@
+{
+  "deployment": {
+    "underlyingAddress": "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd",
+    "underlyingCodeHash": "0xa55c01da656c715cec222ea8fbd63256eb3ca6cbb7236071f2bcbff927f6e35b",
+    "rollupVersion": "2070860440",
+    "txAmountCap": "5166000000000000000000",
+    "rate": "1157407407407407407",
+    "globalLimit": "100000000000000000000000",
+    "withdrawalSubsidyEnabled": true,
+    "withdrawalPriceFeedAddress": "0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419",
+    "withdrawalPriceFeedCodeHash": "0x4b79b5c8aee6da0f7b393e8b53e6265ef7320a1d16184c65bd3841b5aa3d700d",
+    "withdrawalFee": "100000000000000000"
+  },
+  "policies": {
+    "deposits": {
+      "targetRelayerProfit": "100000000000000000",
+      "maxSubsidyPerOperation": "12000000000000000000",
+      "minCreditedAmount": "1000000000000000000"
+    },
+    "pricing": {
+      "withdrawalSubsidyStartPriceWei": "130000000",
+      "refundSubsidyStartPriceWei": "100000000",
+      "maxSubsidyPerWithdrawal": "250000000000000000",
+      "maxSubsidyPerRefund": "1000000000000000000",
+      "subsidyPerProverClaim": "0"
+    }
+  },
+  "token": {
+    "name": "Oxide sUSDS",
+    "symbol": "OXSUSDS",
+    "decimals": 18
+  },
+  "claimFpc": {
+    "classId": "0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b",
+    "salt": "0x013e20cf438a03a1f7d94e3e641124b5b545b961d97c3b18ec1b27a05027a223",
+    "passwordHash": "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c"
+  }
+}

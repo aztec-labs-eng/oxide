@@ -6,7 +6,15 @@ import type { ContractInstanceWithAddress } from '@aztec-labs/stdlib/contract';
 import { type ExecutionPayload, TxHash } from '@aztec-labs/stdlib/tx';
 import { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
-import { DepositSubsidyAbi, ForwardingTableAbi, SipaIntent } from '@oxide/l1-contracts';
+import {
+  DepositSubsidyAbi,
+  ForwardingTableAbi,
+  MAINNET_CHAIN_ID,
+  MAINNET_DAI,
+  MAINNET_USDC,
+  MAINNET_USDT,
+  SipaIntent,
+} from '@oxide/l1-contracts';
 import {
   L1OperationCondition,
   L1OperationConditionKind,
@@ -33,10 +41,11 @@ const subsidyA = EthAddress.random();
 const subsidyB = EthAddress.random();
 const txHash = TxHash.zero();
 
-/** The portal that the forwarding table routes each listed deposit token to. */
+/** The portal that the forwarding table routes each listed deposit token to. On mainnet, the table lists only DAI. */
 const ROWS = new Map([
   [depositTokenA.toString(), portalA],
   [depositTokenB.toString(), portalB],
+  [MAINNET_DAI.toString(), portalA],
 ]);
 /** The portal that each deposit subsidy serves. */
 const SUBSIDY_PORTALS = new Map([
@@ -57,7 +66,7 @@ jest.unstable_mockModule('@oxide/oxide-lib/aztec_node_client.js', () => ({
 }));
 const { SipaBroadcaster } = await import('./sipa_broadcaster.js');
 
-function createBroadcaster(subsidies: [EthAddress, EthAddress][] = [], sipaCode: Hex = '0x01') {
+function createBroadcaster(subsidies: [EthAddress, EthAddress][] = [], sipaCode: Hex = '0x01', chainId = 31337) {
   const config: SipaBroadcasterConfig = {
     aztecNodeUrl: 'http://node.invalid',
     broadcasterAddress,
@@ -70,7 +79,7 @@ function createBroadcaster(subsidies: [EthAddress, EthAddress][] = [], sipaCode:
     publicClient: {
       readContract,
       getCode: () => Promise.resolve(sipaCode),
-      getChainId: () => Promise.resolve(31337),
+      getChainId: () => Promise.resolve(chainId),
     } as unknown as PublicClient,
     sipaFactory: EthAddress.random(),
     depositSIPAImplementationFor: () => Promise.resolve(EthAddress.random()),
@@ -93,14 +102,19 @@ function subsidizedSweeps() {
     payload.calls
       .filter(call => call.to.equals(broadcasterAddress))
       .map(call => {
-        const [target, , bytesLen, ...fields] = call.args;
+        const [target, payoutToken, bytesLen, ...fields] = call.args;
         const length = Number(bytesLen.toBigInt());
         const calldata = decodeL1OperationCalldata(length, fields.slice(0, Math.ceil(length / 31)));
         const { functionName, args } = decodeFunctionData({
           abi: DepositSubsidyAbi,
           data: `0x${calldata.toString('hex')}`,
         });
-        return { target: EthAddress.fromField(target), functionName, args };
+        return {
+          target: EthAddress.fromField(target),
+          payoutToken: EthAddress.fromField(payoutToken),
+          functionName,
+          args,
+        };
       }),
   );
 }
@@ -239,6 +253,23 @@ describe('SipaBroadcaster deposit subsidies', () => {
     await expect(broadcaster.broadcast(resolution(), [depositTokenB])).rejects.toThrow(mismatch);
     expect(sendTx).not.toHaveBeenCalled();
     expect(getContract).not.toHaveBeenCalled();
+  });
+});
+
+describe('SipaBroadcaster on mainnet', () => {
+  it('routes USDC and USDT by the DAI row and subsidy, and sweeps the funded tokens', async () => {
+    const broadcaster = createBroadcaster([[MAINNET_DAI, subsidyA]], '0x01', Number(MAINNET_CHAIN_ID));
+    const funded = resolution();
+    await broadcaster.broadcast(funded, [MAINNET_USDC, MAINNET_USDT]);
+
+    const sweeps = subsidizedSweeps();
+    expect(sweeps.map(sweep => sweep.target)).toEqual([subsidyA, subsidyA]);
+    expect(sweeps.map(sweep => sweep.payoutToken)).toEqual([MAINNET_DAI, MAINNET_DAI]);
+    expect(sweeps.map(sweep => EthAddress.fromString(sweep.args?.[1] as Address))).toEqual([
+      MAINNET_USDC,
+      MAINNET_USDT,
+    ]);
+    expect(notificationTargets()).toEqual([[l2TokenA]]);
   });
 });
 

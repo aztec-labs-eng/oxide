@@ -21,6 +21,20 @@ library Errors {
   error FeeChargingExecutorBase__ZeroBeneficiary();
   error FeeChargingExecutorBase__AmountNotAboveFee();
 
+  error MultiStepExecutor__InvalidRelayerPayload();
+  error MultiStepExecutor__ZeroTransferRecipient();
+  error MultiStepExecutor__ZeroRemainderRecipient();
+  error MultiStepExecutor__NotThisExecutor();
+  error MultiStepExecutor__ZeroRecoveryRecipient();
+  error MultiStepExecutor__TableWithoutCode();
+  error MultiStepExecutor__AmountNotAboveFee();
+
+  error CoreAdapter__ZeroRecipient();
+  error MakerPsmAdapter__InsufficientOutput(uint256 amountOut, uint256 minOut);
+  error ERC4626Adapter__InsufficientOutput(uint256 amountOut, uint256 minOut);
+  error AcrossAdapter__AmountNotAboveFee(uint256 amount, uint256 fee);
+  error LifiIntentAdapter__NotSelf();
+
   error OxideAccount__InvalidR1Key();
   error OxideAccount__AuthKeyIndexOutOfBounds();
   error OxideAccount__CannotRemoveLastKey();
@@ -51,6 +65,11 @@ library Errors {
   error ForwardingTable__IntentNotListed(address token, uint8 intent);
   error ForwardingTable__TokenNotPortalUnderlying(address token, address underlying);
   error ForwardingTable__RollupVersionMismatch(uint256 portalVersion, uint256 tableVersion);
+
+  error WithdrawalPortalTable__ZeroPortal();
+  error WithdrawalPortalTable__PortalAlreadyListed(address portal);
+  error WithdrawalPortalTable__PortalNotListed(address portal);
+  error WithdrawalPortalTable__ZeroBeneficiary();
 
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
   error Resolver__TableNotApproved(address table);

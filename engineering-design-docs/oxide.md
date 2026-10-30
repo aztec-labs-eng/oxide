@@ -184,7 +184,7 @@ The enclave spends a note only if a registered enclave signed it. To check this,
 ### TEE signature verification on L1
 
 Every L1-bound TEE signature is an ECDSA signature over a SHA-256 digest.
-The portal rebuilds the digest preimage from its public inputs (always a 1-byte `domain` tag naming the flow, an `archiveRoot` where the flow is anchored to L2 state, and its `TeeRegistry` where the flow checks a signer's registration), recovers the signer's L1 eth address via `ecrecover`, and asserts that its `TeeRegistry` registered that address.
+The portal rebuilds the digest preimage from its public inputs (always a 1-byte `domain` tag naming the flow and an `archiveRoot` where the flow is anchored to L2 state; the withdrawal and frozen-notes digests also include its `TeeRegistry`), recovers the signer's L1 eth address via `ecrecover`, and asserts that its `TeeRegistry` registered that address.
 The `domain` tag (`WITHDRAWAL_FINALIZED` for normal withdrawal finalisation, distinct values for each refund flow) prevents a signature constructed for one operation from being replayed against another.
 
 ```text

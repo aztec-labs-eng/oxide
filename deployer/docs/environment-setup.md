@@ -43,6 +43,7 @@ environment's facts from this file.
   "domain": "<domain>",                           // manifests and fleets are served under it
   "ssmRoot": "/oxide",                            // settings live under <ssmRoot>/<environment>/
   "catalogPrefix": "oxide-poc/<environment>/",    // records live under this prefix
+  "globalOtelEndpoint": "<url>",                  // optional: the global collector behind Grafana
   "chain": {                                      // the L1 every unit deploys to
     "chainId": 0,
     "genesisHash": "0x…",
@@ -52,6 +53,8 @@ environment's facts from this file.
   "ciAllowedRefs": ["refs/heads/main"],           // optional: refs CI may deploy from
   "allowUnprofitableRelayer": false,              // optional: test environments only
   "allowAccountsAdoption": false,                 // optional: an accounts seed may adopt existing contracts
+  "sharedSeeds": false,                           // optional: an ID <seed name>-<label> reads <seed name>.json (see Nightly deployment)
+  "nightly": { "features": ["sky"] },             // optional: the nightly app and its features (see Nightly deployment)
   "teeFleet": {                                   // optional: the fleets' host shape
     "instanceType": "m6i.xlarge",                 // default m6i.xlarge
     "hosts": 1,                                   // default 1
@@ -63,6 +66,8 @@ environment's facts from this file.
 ```
 
 `rootResourcePrefix` defaults to `oxide`. It controls the names of the root's state and release buckets, Etherplan table, state/Etherplan/release KMS aliases, CI role, TEE registrar and router repositories, TEE image-builder resources and alerts topic. Set it to `oxidepoc` for an existing environment that uses those names, such as `dev`. Keep the value after deployment: changing it can replace resources that hold deployment data or state. Relayer and resolver repositories, the build-cache repository and deployment secrets use their existing naming conventions. `ssmRoot`, `catalogPrefix` and the root-state backend remain separate settings.
+
+With `globalOtelEndpoint`, create the global collector token before step 4 ([modules/otel-collector](../../infra/modules/otel-collector/README.md)).
 
 Read the chain values from the L1:
 
@@ -140,9 +145,9 @@ SSM settings, secret containers     filled in step 5
 ```
 
 The first apply bakes the TEE host AMI; Terraform allows up to 90 minutes for
-it. The default parent AMI (`tee_host_parent_ami_id`) belongs to one region.
-In another region, pass a reviewed Amazon Linux 2023 x86_64 AMI from that
-region with `-var`.
+it. `tee_host_parent_ami_ids` holds one reviewed Amazon Linux 2023 x86_64
+parent AMI for each region. For a new region, add an AMI from the same release.
+When you change a parent AMI, also increase `tee_host_bake_revision`.
 
 Check the AMI handoff:
 
@@ -227,8 +232,21 @@ Operations funder    ETH and L1 fee asset     tops up unit keys during runs
 L2 deployer          fee juice on each L2     L2 token and broadcaster deployments
 ```
 
-Fund the L2 deployer by hand: bridge fee juice from L1 to its address on each
-L2 it deploys to. No script does this yet.
+Fund the L2 deployer by hand on each L2 it deploys to. The operations funder
+bridges AMOUNT of the fee asset to it when it holds less than MINIMUM fee
+juice, then claims it on L2. Both values are in base units:
+
+```sh
+export TARGET_ENVIRONMENT=<environment>
+source deployer/bash/shared/load_deploy_env.sh \
+  L1_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY RELEASE_BUCKET OPERATIONS_FUNDER_PRIVATE_KEY
+node deployer/dist/cli.js fund_l2_account oxide/<environment>/shared/l2-deployer-secret \
+  l2-deployer <minimum> <amount> --check
+```
+
+`--check` sends nothing. It prints the L2 deployer address, its fee juice, the
+funder's balances and the action that a run takes. Run the same command without
+`--check` to fund.
 
 The operations funder tops these up during runs, so keep it funded:
 
@@ -300,6 +318,10 @@ aws cloudwatch set-alarm-state --alarm-name <alarm> --state-value OK --state-rea
 ```
 
 The `ALARM` command opens an alert group in OnCall. The `OK` command resolves it.
+
+## 11. Send logs to the global collector
+
+When the profile sets `globalOtelEndpoint`, apply [the log forwarder](../../infra/log-forwarder/README.md).
 
 ## Optional: public TEE registry
 

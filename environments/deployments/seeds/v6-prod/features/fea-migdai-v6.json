@@ -1,0 +1,19 @@
+{
+  "project": "migration",
+  "rollupVersion": "2070860440",
+  "bridges": {
+    "destination": "dai"
+  },
+  "variables": {
+    "sourcePortal": "0xdf410ad448a0f7165181fbdb32f8896f4a0d9449",
+    "sourcePortalCodeHash": "0xf59ba825b9bf7b6e1c4d4ba1504d327bc8b5b2ee1ca98f5de0dfc8e49a941bbe",
+    "payoutToken": "0x6b175474e89094c44da98b954eedeac495271d0f",
+    "payoutTokenCodeHash": "0x4e36f96ee1667a663dfaac57c4d185a0e369a3a217e0079d49620f34f85d1ac7",
+    "priceFeed": "0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419",
+    "priceFeedCodeHash": "0x4b79b5c8aee6da0f7b393e8b53e6265ef7320a1d16184c65bd3841b5aa3d700d",
+    "operationExecutorCodeHash": "0x23c4ad752879b3280b11ccab3ddec004ade77eae41996a829101f3b678bb3ccc",
+    "targetRelayerProfit": "50000000000000000",
+    "maxSubsidyPerOperation": "50000000000000000000",
+    "minMigratedAmount": "1000000000000000"
+  }
+}

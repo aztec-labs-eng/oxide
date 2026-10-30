@@ -18,6 +18,7 @@ for what you need to do.
 ## Deploy
 
 - [Runbook: deploy Oxide](docs/runbook-deploy-oxide.md): run the deployment, approve the PCR0 of a new bridge factory and the deployment, check the manifests, deploy a relayer.
+- [Nightly deployment](docs/nightly-deployment.md): deploy an environment from main every night, with new unit IDs only when a fixed value changes.
 
 ## Change and fix
 

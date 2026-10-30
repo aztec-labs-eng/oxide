@@ -143,6 +143,13 @@ resource "aws_wafv2_web_acl" "edge" {
       managed_rule_group_statement {
         name        = "AWSManagedRulesCommonRuleSet"
         vendor_name = "AWS"
+        # CCIP-Read clients outside a browser, for example ethers in Node, send no User-Agent header.
+        rule_action_override {
+          name = "NoUserAgent_HEADER"
+          action_to_use {
+            count {}
+          }
+        }
       }
     }
     visibility_config {
@@ -185,6 +192,19 @@ resource "aws_cloudfront_origin_request_policy" "resolver" {
     headers { items = ["CloudFront-Viewer-Address", "Content-Type"] }
   }
 }
+# API Gateway sends no CORS headers for `Origin: null`, which browser extensions such as MetaMask send. CloudFront
+# answers every origin.
+resource "aws_cloudfront_response_headers_policy" "resolver" {
+  name = "${local.name}-cors"
+  cors_config {
+    access_control_allow_credentials = false
+    access_control_max_age_sec       = 300
+    origin_override                  = true
+    access_control_allow_headers { items = ["content-type"] }
+    access_control_allow_methods { items = ["GET", "POST", "OPTIONS"] }
+    access_control_allow_origins { items = ["*"] }
+  }
+}
 # The distribution answers before the runtime adds routes; the origin returns 404 until then and the operator's
 # entry is not yet pointed at it.
 resource "aws_cloudfront_distribution" "resolver" {
@@ -207,13 +227,14 @@ resource "aws_cloudfront_distribution" "resolver" {
     }
   }
   default_cache_behavior {
-    target_origin_id         = "resolver-api"
-    viewer_protocol_policy   = "redirect-to-https"
-    allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
-    cached_methods           = ["GET", "HEAD"]
-    compress                 = true
-    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id = aws_cloudfront_origin_request_policy.resolver.id
+    target_origin_id           = "resolver-api"
+    viewer_protocol_policy     = "redirect-to-https"
+    allowed_methods            = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods             = ["GET", "HEAD"]
+    compress                   = true
+    cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id   = aws_cloudfront_origin_request_policy.resolver.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.resolver.id
   }
   restrictions {
     geo_restriction {
