@@ -49,13 +49,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # A failure to start one environment does not stop the others; the job fails after all of them.
+          failed=()
           for profile in environments/profiles/*.json; do
             branch=$(jq -r '.nightly.branch // empty' "$profile")
             [[ -n $branch ]] || continue
             environment=$(basename "$profile" .json)
-            gh workflow run deploy-nightly.yml --ref "$branch" -f environment="$environment" -f publication=manifest
-            echo "Started the nightly of $environment on $branch" >> "$GITHUB_STEP_SUMMARY"
+            if gh workflow run deploy-nightly.yml --ref "$branch" -f environment="$environment" -f publication=manifest; then
+              echo "Started the nightly of $environment on $branch" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "Could not start the nightly of $environment on $branch" >> "$GITHUB_STEP_SUMMARY"
+              failed+=("$environment")
+            fi
           done
+          [[ ${#failed[@]} -eq 0 ]] || { echo "Could not start: ${failed[*]}" >&2; exit 1; }
 
   host_release:
     name: Build and publish TEE host release
