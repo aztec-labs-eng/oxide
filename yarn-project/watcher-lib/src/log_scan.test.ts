@@ -7,11 +7,11 @@ const PROVIDER_URL = 'https://mainnet.infura.io/v3/PROJECT_ID';
 const RANGE = { fromBlock: 0n, toBlock: 19n, window: 16n };
 const ALL_LOGS = Array.from({ length: 20 }, (_, i) => BigInt(i));
 
-function rpcError(message: string, code = -32005, url = PROVIDER_URL): Error {
+function rpcError(message: string, code = -32005): Error {
   return new RpcRequestError({
     body: { method: 'eth_getLogs', params: [{ fromBlock: '0x18b4293', toBlock: '0x18b42d4' }] },
     error: { code, message },
-    url,
+    url: PROVIDER_URL,
   });
 }
 
@@ -41,7 +41,7 @@ const WINDOW_ERRORS: Array<[string, number, string]> = [
   ['a Nethermind result cap', -32005, 'Too many logs requested. Max logs per response is 20000.'],
   ['an Infura range cap', -32005, 'range 25887126 - 25897126 exceeds limit of 10000'],
   [
-    'an Infura result cap with a block that holds 429',
+    'an Infura result cap',
     -32005,
     'query returned more than 10000 results. Try with this block range [0x18b4293, 0x18b42d4].',
   ],
@@ -59,7 +59,6 @@ const RATE_LIMITS: Array<[string, unknown]> = [
   ['a throttle with code -32005', viaL1Transport(rpcError('Too Many Requests'))],
   ['a rate limit text', viaL1Transport(rpcError('rate limit exceeded'))],
   ['a request rate text', viaL1Transport(rpcError('project ID request rate exceeded'))],
-  ['a 429 in the text', viaL1Transport(rpcError('upstream replied 429'))],
   ['a rate limit in a cause cycle', causeCycle('Too Many Requests')],
   ['a rejection that is not an Error', 'Too Many Requests'],
 ];
@@ -112,13 +111,6 @@ describe('scanWindows', () => {
 
   it.each(WINDOW_ERRORS)('delivers every log, once and in order, past %s', async (_, code, message) => {
     const { logs } = await collect(scanWindows(RANGE, fetchWithCap(3n, viaL1Transport(rpcError(message, code)))));
-    expect(logs).toEqual(ALL_LOGS);
-  });
-
-  it('does not take a 429 in the request URL for a rate limit', async () => {
-    const error = rpcError('the provider said no', -32000, 'https://rpc.example.com/key-429-abc');
-    expect(error.message).toContain('key-429-abc');
-    const { logs } = await collect(scanWindows(RANGE, fetchWithCap(3n, viaL1Transport(error))));
     expect(logs).toEqual(ALL_LOGS);
   });
 

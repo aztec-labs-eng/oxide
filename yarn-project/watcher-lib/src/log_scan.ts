@@ -7,34 +7,25 @@ export interface ScannedWindow<T> extends BlockRange {
   logs: T[];
 }
 
-const RATE_LIMIT = /rate limit|request rate|too many requests|\b429\b/i;
-const TOO_MANY_REQUESTS_STATUS = 429;
+const RATE_LIMIT = /rate limit|request rate|too many requests/i;
+const RATE_LIMIT_CODE = 429;
 
 /**
  * True when the provider refused the query for its rate. The L1 transport replaces the thrown error, so this predicate
  * reads the whole `cause` chain.
- *
- * Each step gives the HTTP status, the JSON-RPC code, and the text that the provider wrote. A viem error puts that text
- * in `details` and builds its own `message` from the request URL and the request body, which hold digits that this
- * pattern must not read.
  */
 function isRateLimitError(err: unknown): boolean {
-  const texts: string[] = [];
   const seen = new Set<unknown>();
   let current: unknown = err;
   while (current instanceof Error && !seen.has(current)) {
     seen.add(current);
-    const { details, status, code } = current as { details?: unknown; status?: unknown; code?: unknown };
-    if (status === TOO_MANY_REQUESTS_STATUS || code === TOO_MANY_REQUESTS_STATUS) {
+    const { status, code } = current as { status?: unknown; code?: unknown };
+    if (status === RATE_LIMIT_CODE || code === RATE_LIMIT_CODE || RATE_LIMIT.test(current.message)) {
       return true;
     }
-    texts.push(typeof details === 'string' && details !== '' ? details : current.message);
     current = current.cause;
   }
-  if (texts.length === 0) {
-    texts.push(String(err));
-  }
-  return texts.some(t => RATE_LIMIT.test(t));
+  return !(err instanceof Error) && RATE_LIMIT.test(String(err));
 }
 
 /**
