@@ -8,7 +8,7 @@ export interface ScannedWindow<T> extends BlockRange {
 }
 
 const PROVIDER_CAP =
-  /more than \d+ results|query returned|exceeds? (the )?(limit|max)|block range|response size|too large/i;
+  /more than \d+ results|query returned|exceeds? (the )?(limit|max)|block range|response size|too large|too many logs/i;
 const RATE_LIMIT = /rate limit|too many requests|\b429\b/i;
 
 /**

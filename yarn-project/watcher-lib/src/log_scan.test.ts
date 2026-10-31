@@ -5,6 +5,7 @@ import { isProviderCapError, scanWindows } from './log_scan.js';
 
 const INFURA_RESULT_CAP = 'query returned more than 10000 results. Try with this block range [0x1, 0x2].';
 const INFURA_RANGE_CAP = 'range 25887126 - 25897126 exceeds limit of 10000';
+const LOG_COUNT_CAP = 'Too many logs requested. Max logs per response is 20000';
 const HEX_BLOCK_HOLDING_429 = '0x18b4293';
 
 function wrapLikeL1Transport(rpcMessage: string, url = 'https://mainnet.infura.io/v3/PROJECT_ID'): Error {
@@ -48,6 +49,8 @@ describe('isProviderCapError', () => {
   it('matches the result cap and the range cap, not a rate limit', () => {
     expect(isProviderCapError(new Error(INFURA_RESULT_CAP))).toBe(true);
     expect(isProviderCapError(new Error(INFURA_RANGE_CAP))).toBe(true);
+    expect(isProviderCapError(new Error(LOG_COUNT_CAP))).toBe(true);
+    expect(isProviderCapError(wrapLikeL1Transport(LOG_COUNT_CAP))).toBe(true);
     expect(isProviderCapError(new Error('Too Many Requests (429): rate limit exceeded'))).toBe(false);
     expect(isProviderCapError(new Error('ECONNRESET'))).toBe(false);
   });
