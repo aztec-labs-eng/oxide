@@ -241,7 +241,7 @@ describe('TransferIngester', () => {
         scans.push({ fromBlock, toBlock });
         if (fromBlock === 6n && failNextScan) {
           failNextScan = false;
-          return Promise.reject(new Error('provider error'));
+          return Promise.reject(new Error('Too Many Requests'));
         }
         return Promise.resolve([]);
       },
@@ -256,7 +256,7 @@ describe('TransferIngester', () => {
       onReorg,
     });
 
-    await expect(ingester.ingestUpTo(10n, defaultHash(10n))).rejects.toThrow('provider error');
+    await expect(ingester.ingestUpTo(10n, defaultHash(10n))).rejects.toThrow('Too Many Requests');
     await expect(cursorStore.get()).resolves.toEqual({ block: 0n, hash: defaultHash(0n) });
 
     scans.length = 0;
