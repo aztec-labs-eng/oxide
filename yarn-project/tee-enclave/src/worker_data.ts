@@ -6,8 +6,11 @@ import type { AttestationProvider } from '@oxide/oxide-lib-tee/attestation_provi
 import {
   type EnclaveEncryptionKeypair,
   P256PublicKey,
+  deriveEncryptionKeypair,
   generateEncryptionKeypair,
 } from '@oxide/oxide-lib-tee/encryption.js';
+
+import { createHash } from 'node:crypto';
 
 import { secpPublicKeyFromPrivateKey } from './libsecp256k1_signer.js';
 import { SignatureBudget, type SignatureBudgetWorkerData } from './signature_budget.js';
@@ -25,9 +28,14 @@ export interface EnclaveKeyMaterial {
 
 /** Generate fresh enclave keys and fetch the attestation committing to them. */
 export async function createEnclaveKeyMaterial(attestationProvider: AttestationProvider): Promise<EnclaveKeyMaterial> {
-  const signingKey = Buffer32.random();
+  // OXIDE_TEE_KEY_SEED gives a mock enclave the same keys on every boot, so one registration serves them all.
+  const seed = process.env.OXIDE_TEE_KEY_SEED;
+  const derive = (label: string) => createHash('sha256').update(`${seed}:${label}`).digest();
+  const signingKey = seed ? Buffer32.fromBuffer(derive('signing')) : Buffer32.random();
   const publicKey = secpPublicKeyFromPrivateKey(signingKey);
-  const encryptionKeypair = await generateEncryptionKeypair();
+  const encryptionKeypair = seed
+    ? await deriveEncryptionKeypair(derive('encryption'))
+    : await generateEncryptionKeypair();
   const userData = {
     publicKeyX: publicKey.x,
     publicKeyY: publicKey.y,

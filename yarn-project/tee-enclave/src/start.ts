@@ -14,7 +14,20 @@ const LISTEN_PORT = parseInt(process.env.OXIDE_TEE_LISTEN_PORT ?? '5001', 10);
  * Boot the enclave runtime: generate ephemeral keys, fetch the boot attestation, spawn the request worker pool, and
  * start the TCP RPC server on loopback. Resolves once the server is listening.
  */
-export async function startEnclave(attestationProvider: AttestationProvider): Promise<void> {
+/** A running enclave runtime: its request dispatch, and its shutdown. */
+export interface StartedEnclave {
+  dispatch(payload: Buffer): Promise<string>;
+  stop(): Promise<void>;
+}
+
+/**
+ * `listen: false` boots the runtime without its TCP server, for a host that dispatches frames in process (an E2E
+ * world's mock enclave).
+ */
+export async function startEnclave(
+  attestationProvider: AttestationProvider,
+  opts: { listen?: boolean } = {},
+): Promise<StartedEnclave> {
   const material = await createEnclaveKeyMaterial(attestationProvider);
   const { userData } = material.attestation;
   console.log(
@@ -25,10 +38,14 @@ export async function startEnclave(attestationProvider: AttestationProvider): Pr
   const budget = SignatureBudget.create();
   console.log(`[oxide-tee enclave] signature budget: ${budget.effectiveLimit}`);
 
-  const workerCount = availableParallelism();
+  const workerCount = Number(process.env.OXIDE_TEE_WORKERS ?? 0) || availableParallelism();
   const pool = new WorkerPool(workerCount, toWorkerData(material, budget));
   await pool.start();
   console.log(`[oxide-tee enclave] ${workerCount} request workers ready`);
+  const dispatch = (payload: Buffer) => pool.dispatch(payload);
+  if (opts.listen === false) {
+    return { dispatch, stop: () => pool.close() };
+  }
 
   const server = startRpcServer(
     payload => pool.dispatch(payload),
@@ -42,4 +59,11 @@ export async function startEnclave(attestationProvider: AttestationProvider): Pr
     console.error('[oxide-tee enclave] server error:', err);
     process.exit(1);
   });
+  return {
+    dispatch,
+    stop: async () => {
+      server.close();
+      await pool.close();
+    },
+  };
 }

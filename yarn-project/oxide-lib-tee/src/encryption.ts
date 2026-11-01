@@ -79,6 +79,13 @@ export interface EnclaveEncryptionKeypair {
 }
 
 /** Generate a fresh P-256 keypair for the enclave. */
+/** The keypair derived from `ikm` (HPKE DeriveKeyPair), for a mock enclave that keeps one identity across runs. */
+export async function deriveEncryptionKeypair(ikm: Uint8Array): Promise<EnclaveEncryptionKeypair> {
+  const kp = await suite().kem.deriveKeyPair(ikm.slice().buffer as ArrayBuffer);
+  const rawPub = Buffer.from(await suite().kem.serializePublicKey(kp.publicKey));
+  return { publicKey: P256PublicKey.fromSec1Uncompressed(rawPub), privateKey: kp.privateKey };
+}
+
 export async function generateEncryptionKeypair(): Promise<EnclaveEncryptionKeypair> {
   const kp = await suite().kem.generateKeyPair();
   const rawPub = Buffer.from(await suite().kem.serializePublicKey(kp.publicKey));
