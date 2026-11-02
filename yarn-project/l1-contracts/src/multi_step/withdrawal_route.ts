@@ -35,7 +35,7 @@ export class WithdrawalRouteBuilder<Token extends Address = Address> {
     const adapters = specs.flatMap(spec => laneSteps(spec).map(step => step.adapter));
     const lanes = specs.map(spec => compileLane(this.token, spec, adapters));
     assertDistinctStarts(lanes);
-    assertNoPaymentIntoAStart(this.token, specs, lanes);
+    assertNoTokenIntoALaterStart(this.token, specs, lanes);
     return {
       transfers: this.fixedLanes.map((fixed, i) => ({ amount: fixed.amount, recipient: lanes[i].start })),
       remainderRecipient: lanes[lanes.length - 1].start,
@@ -57,19 +57,17 @@ function assertDistinctStarts(lanes: readonly CompiledLane[]) {
   }
 }
 
-/** The executor pays the token to each start. A step must not pay it there too, since both lanes would spend it. */
-function assertNoPaymentIntoAStart(token: Address, specs: readonly LaneSpec[], lanes: readonly CompiledLane[]) {
-  const starts = lanes.map(lane => lane.start);
+/** The executor pays each lane at its start before any lane runs, so no earlier lane may make or pay the token there. */
+function assertNoTokenIntoALaterStart(token: Address, specs: readonly LaneSpec[], lanes: readonly CompiledLane[]) {
   for (let i = 0; i < specs.length; i++) {
+    const laterStarts = lanes.slice(i + 1).map(lane => lane.start);
     const steps = laneSteps(specs[i]);
     for (let s = 0; s < specs[i].steps.length; s++) {
-      const next = steps[s + 1];
-      if (
-        next &&
-        isAddressEqual(specs[i].steps[s].out, token) &&
-        starts.some(start => isAddressEqual(start, next.adapter))
-      ) {
-        throw new Error(`Lane ${i} pays ${token} into the adapter ${next.adapter}, where a lane starts`);
+      const step = specs[i].steps[s];
+      const holders = [step.adapter, steps[s + 1]?.adapter];
+      const start = holders.find(holder => holder && laterStarts.some(start => isAddressEqual(start, holder)));
+      if (start && isAddressEqual(step.out, token)) {
+        throw new Error(`Lane ${i} puts ${token} on the adapter ${start}, where a later lane starts`);
       }
     }
   }

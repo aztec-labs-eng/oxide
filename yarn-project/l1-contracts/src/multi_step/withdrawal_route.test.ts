@@ -82,7 +82,7 @@ describe('withdrawalRoute', () => {
       expect(() => other.remainder(usdcLane)).toThrow(/would spend the funds of both/);
     });
 
-    test('a lane that sends the token into the adapter where another lane starts', () => {
+    test('a lane that pays the token into the adapter where a later lane starts, but not an earlier one', () => {
       const gas = (lane: LaneBuilder) => lane.step(skyConverter.daiToUsds()).to(FRIEND);
       const main = (lane: LaneBuilder) =>
         lane
@@ -90,8 +90,22 @@ describe('withdrawalRoute', () => {
           .step(curve.exchange({ pool: THREE_POOL, from: USDT, to: DAI, minOut: 1n }))
           .step(skyConverter.daiToUsds())
           .to(RECIPIENT);
-      expect(() => dai().fixed(10n, main).remainder(gas)).toThrow(/where a lane starts/);
-      expect(() => dai().fixed(10n, gas).remainder(main)).toThrow(/where a lane starts/);
+      expect(() => dai().fixed(10n, main).remainder(gas)).toThrow(/where a later lane starts/);
+      expect(() => dai().fixed(10n, gas).remainder(main)).not.toThrow();
+    });
+
+    test('a lane that makes the token on the adapter where a later lane starts, but not an earlier one', () => {
+      const toDai = uniswapV3.exactIn({ path: { tokenIn: USDC, hops: [{ fee: 100, tokenOut: DAI }] }, minOut: 1n });
+      const backToUsdc = (lane: LaneBuilder) =>
+        lane
+          .step(toDai)
+          .step(curve.exchange({ pool: THREE_POOL, from: DAI, to: USDC, minOut: 1n }))
+          .to(FRIEND);
+      const toUsdt = (lane: LaneBuilder) =>
+        lane.step(curve.exchange({ pool: THREE_POOL, from: USDC, to: USDT, minOut: 1n })).to(RECIPIENT);
+      const usdc = () => withdrawalRoute({ token: USDC });
+      expect(() => usdc().fixed(10n, backToUsdc).remainder(toUsdt)).toThrow(/where a later lane starts/);
+      expect(() => usdc().fixed(10n, toUsdt).remainder(backToUsdc)).not.toThrow();
     });
 
     test('a fixed lane with no amount', () => {
