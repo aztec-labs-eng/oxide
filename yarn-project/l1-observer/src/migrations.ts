@@ -1,3 +1,5 @@
+import { OxidePortalAbi } from '@oxide/l1-contracts/abis/OxidePortal.js';
+
 import type { S3Client } from '@aws-sdk/client-s3';
 import { type Address, type PublicClient, erc20Abi, formatUnits, getAddress, parseAbiItem } from 'viem';
 
@@ -54,6 +56,7 @@ export interface MigrationStats {
   volumes: FlowAmount[];
   tips: TokenAmount[];
   subsidyBalances: TokenAmount[];
+  sourcePortalBalances: TokenAmount[];
 }
 
 export type MigrationStatsByLabel = Map<string, MigrationStats>;
@@ -64,7 +67,13 @@ interface Source {
   subsidy: Address;
   asset: Address;
   payoutToken: Address;
+  sourcePortal: Address;
   fromBlock?: bigint;
+}
+
+interface SourcePortalRead {
+  token: Address;
+  balance: bigint;
 }
 
 interface TokenMeta {
@@ -117,14 +126,15 @@ export async function updateMigrations(args: {
     }
   }
   await args.store.save(state);
-  const [metas, balances] = await Promise.all([
-    readTokenMetas(args.client, sources),
+  const [balances, sourcePortals] = await Promise.all([
     readSubsidyBalances(args.client, sources, failures),
+    readSourcePortals(args.client, sources, failures),
   ]);
+  const metas = await readTokenMetas(args.client, sources, sourcePortals);
   const value: MigrationStatsByLabel = new Map();
   for (const label of new Set(sources.map(source => source.label))) {
     const own = sources.flatMap((source, index) =>
-      source.label === label ? [{ source, balance: balances[index] }] : [],
+      source.label === label ? [{ source, balance: balances[index], sourcePortal: sourcePortals[index] }] : [],
     );
     value.set(label, summarize(own, { state, metas }));
   }
@@ -139,6 +149,7 @@ function sourcesOf(manifest: DeploymentManifest, portalTokens: PortalTokens): So
       subsidy: getAddress(source.subsidy),
       asset: portalToken(portalTokens, deployment.portal),
       payoutToken: getAddress(source.payoutToken),
+      sourcePortal: getAddress(source.portal),
       fromBlock: source.fromBlock === undefined ? undefined : BigInt(source.fromBlock),
     })),
   );
@@ -200,8 +211,17 @@ function flowIndex(value: number): number {
   return value;
 }
 
-async function readTokenMetas(client: PublicClient, sources: Source[]): Promise<Map<Address, TokenMeta>> {
-  const tokens = [...new Set(sources.flatMap(source => [source.asset, source.payoutToken]))];
+async function readTokenMetas(
+  client: PublicClient,
+  sources: Source[],
+  sourcePortals: (SourcePortalRead | undefined)[],
+): Promise<Map<Address, TokenMeta>> {
+  const tokens = [
+    ...new Set([
+      ...sources.flatMap(source => [source.asset, source.payoutToken]),
+      ...sourcePortals.flatMap(read => (read === undefined ? [] : [read.token])),
+    ]),
+  ];
   const metas = await Promise.all(
     tokens.map(address =>
       Promise.all([
@@ -230,8 +250,37 @@ async function readSubsidyBalances(
   );
 }
 
+async function readSourcePortals(
+  client: PublicClient,
+  sources: Source[],
+  failures: LabelFailure[],
+): Promise<(SourcePortalRead | undefined)[]> {
+  return await Promise.all(
+    sources.map(async source => {
+      try {
+        const underlying = await client.readContract({
+          address: source.sourcePortal,
+          abi: OxidePortalAbi,
+          functionName: 'UNDERLYING',
+        });
+        const token = getAddress(underlying);
+        const balance = await client.readContract({
+          address: token,
+          abi: erc20Abi,
+          functionName: 'balanceOf',
+          args: [source.sourcePortal],
+        });
+        return { token, balance };
+      } catch (error) {
+        failures.push({ label: source.label, error: error as Error });
+        return undefined;
+      }
+    }),
+  );
+}
+
 function summarize(
-  own: { source: Source; balance?: bigint }[],
+  own: { source: Source; balance?: bigint; sourcePortal?: SourcePortalRead }[],
   read: { state: MigrationState; metas: Map<Address, TokenMeta> },
 ): MigrationStats {
   const amount = (token: Address, value: bigint) => {
@@ -266,7 +315,22 @@ function summarize(
     }),
     tips: [...tips].map(([asset, value]) => amount(asset, value)),
     subsidyBalances: [...balances].map(([token, value]) => amount(token, value)),
+    sourcePortalBalances: [...sourcePortalBalances(own)].map(([token, value]) => amount(token, value)),
   };
+}
+
+function sourcePortalBalances(own: { source: Source; sourcePortal?: SourcePortalRead }[]): Map<Address, bigint> {
+  const reads = new Map<Address, SourcePortalRead>();
+  for (const { source, sourcePortal } of own) {
+    if (sourcePortal !== undefined) {
+      reads.set(source.sourcePortal, sourcePortal);
+    }
+  }
+  const balances = new Map<Address, bigint>();
+  for (const { token, balance } of reads.values()) {
+    add(balances, token, balance);
+  }
+  return balances;
 }
 
 function add<K>(map: Map<K, bigint>, key: K, value: bigint): void {

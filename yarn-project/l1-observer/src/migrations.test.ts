@@ -18,6 +18,7 @@ const OTHER_EXECUTOR = '0x0000000000000000000000000000000000000303' as Address;
 const OTHER_SUBSIDY = '0x0000000000000000000000000000000000000304' as Address;
 const SOURCE_PORTAL = '0x0000000000000000000000000000000000000201' as Address;
 const PAYOUT_TOKEN = '0x0000000000000000000000000000000000000401' as Address;
+const SOURCE_TOKEN = '0x0000000000000000000000000000000000000402' as Address;
 const OPEN: Deadline = { expired: false, stopScan: false };
 const UNIT = 10n ** 18n;
 
@@ -34,7 +35,7 @@ describe('updateMigrations', () => {
           migrated(5_000n, 3, 2n * UNIT, 0n),
         ],
       },
-      balances: { [SUBSIDY]: 40n * UNIT },
+      balances: { [SUBSIDY]: 40n * UNIT, [SOURCE_PORTAL]: 33n * UNIT },
     });
     const store = memoryStore();
 
@@ -56,6 +57,7 @@ describe('updateMigrations', () => {
       ],
       tips: [{ symbol: 'TKN', amount: 1 }],
       subsidyBalances: [{ symbol: 'PAY', amount: 40 }],
+      sourcePortalBalances: [{ symbol: 'OLD', amount: 33 }],
     });
     expect(store.state.executors[EXECUTOR.toLowerCase()].cursor).toBe('5500');
   });
@@ -122,6 +124,32 @@ describe('updateMigrations', () => {
     expect(store.state.executors[EXECUTOR.toLowerCase()].cursor).toBe('999');
     expect(value.get('v1')?.counts).toEqual(countsOf([0, 0, 1, 0]));
     expect(value.get('v1')?.subsidyBalances).toEqual([{ symbol: 'PAY', amount: 3 }]);
+  });
+
+  it('counts a source portal that two migration features share once', async () => {
+    const client = new FakeClient({ finalized: 1_000n, logs: {}, balances: { [SOURCE_PORTAL]: 7n * UNIT } });
+    const manifest = manifestWith([migration(EXECUTOR, SUBSIDY), migration(OTHER_EXECUTOR, OTHER_SUBSIDY)], '1000');
+
+    const { value } = await run(client, memoryStore(), manifest);
+
+    expect(value.get('v1')?.sourcePortalBalances).toEqual([{ symbol: 'OLD', amount: 7 }]);
+  });
+
+  it('reports the label of a failed source portal read and keeps the other migration stats', async () => {
+    const failure = new Error('UNDERLYING reverted');
+    const client = new FakeClient({
+      finalized: 1_500n,
+      logs: { [EXECUTOR]: [migrated(1_100n, 1, UNIT, 0n)] },
+      balances: { [SUBSIDY]: UNIT },
+      failingUnderlying: failure,
+    });
+
+    const { value, failures } = await run(client, memoryStore(), manifestWith([migration(EXECUTOR, SUBSIDY)], '1000'));
+
+    expect(failures).toEqual([{ label: 'v1', error: failure }]);
+    expect(value.get('v1')?.counts).toEqual(countsOf([0, 1, 0, 0]));
+    expect(value.get('v1')?.subsidyBalances).toEqual([{ symbol: 'PAY', amount: 1 }]);
+    expect(value.get('v1')?.sourcePortalBalances).toEqual([]);
   });
 
   it('publishes nothing and reads no state when the manifest has no migration features', async () => {
@@ -199,6 +227,7 @@ class FakeClient {
       logs: Record<string, MigratedLog[]>;
       failingExecutors?: Record<string, Error>;
       balances?: Record<string, bigint>;
+      failingUnderlying?: Error;
     },
   ) {}
 
@@ -222,7 +251,12 @@ class FakeClient {
 
   readContract(args: { address: Address; functionName: string; args?: Address[] }): Promise<string | number | bigint> {
     if (args.functionName === 'symbol') {
-      return Promise.resolve(args.address === TOKEN ? 'TKN' : 'PAY');
+      return Promise.resolve(args.address === TOKEN ? 'TKN' : args.address === SOURCE_TOKEN ? 'OLD' : 'PAY');
+    }
+    if (args.functionName === 'UNDERLYING') {
+      return this.options.failingUnderlying === undefined
+        ? Promise.resolve(SOURCE_TOKEN)
+        : Promise.reject(this.options.failingUnderlying);
     }
     if (args.functionName === 'decimals') {
       return Promise.resolve(18);

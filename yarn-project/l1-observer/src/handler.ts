@@ -542,6 +542,11 @@ function recordMigrationMetrics(meter: Meter, l2: L2Checks): void {
         .createGauge(Metrics.L1_OBSERVER_MIGRATION_SUBSIDY_BALANCE)
         .record(balance.amount, { ...labelAttributes(label), ...tokenMetricAttributes(balance.symbol) });
     }
+    for (const balance of stats.sourcePortalBalances) {
+      meter
+        .createGauge(Metrics.L1_OBSERVER_MIGRATION_SOURCE_PORTAL_BALANCE)
+        .record(balance.amount, { ...labelAttributes(label), ...tokenMetricAttributes(balance.symbol) });
+    }
   }
 }
 

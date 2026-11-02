@@ -884,6 +884,17 @@ export const L1_OBSERVER_MIGRATION_SUBSIDY_BALANCE = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_MIGRATION_SOURCE_PORTAL_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.migration.source_portal_balance',
+  description:
+    'Token balance of the old portals that the migration executors of a manifest entry migrate from. It is the amount that is not yet migrated, refunded, or withdrawn.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL, L1_OBSERVER_TOKEN_SYMBOL] as const,
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_L1_BASE_FEE = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.l1.base_fee_gwei',
@@ -1050,6 +1061,7 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_MIGRATION_VOLUME,
   L1_OBSERVER_MIGRATION_TIP_VOLUME,
   L1_OBSERVER_MIGRATION_SUBSIDY_BALANCE,
+  L1_OBSERVER_MIGRATION_SOURCE_PORTAL_BALANCE,
   L1_OBSERVER_L1_BASE_FEE,
   L1_OBSERVER_L1_PRIORITY_FEE,
   L1_OBSERVER_RELAYER_BREAK_EVEN,
