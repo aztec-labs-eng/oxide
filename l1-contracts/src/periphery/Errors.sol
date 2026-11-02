@@ -26,6 +26,7 @@ library Errors {
   error MultiStepExecutor__ZeroRemainderRecipient();
   error MultiStepExecutor__NotThisExecutor();
   error MultiStepExecutor__ZeroRecoveryRecipient();
+  error MultiStepExecutor__NotTheRecoveryPortal();
 
   error CoreAdapter__ZeroRecipient();
   error MakerPsmAdapter__InsufficientOutput(uint256 amountOut, uint256 minOut);

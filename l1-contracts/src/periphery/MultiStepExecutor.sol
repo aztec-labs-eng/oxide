@@ -62,6 +62,7 @@ contract MultiStepExecutor is IExecutor {
    * payloads cannot carry the recipient, because the user payload is fixed and anyone can set the relayer payload.
    */
   bytes32 internal constant RECOVERY_RECIPIENT_SLOT = keccak256("oxide.MultiStepExecutor.recoveryRecipient");
+  bytes32 internal constant RECOVERY_PORTAL_SLOT = keccak256("oxide.MultiStepExecutor.recoveryPortal");
 
   function execute(IExecutor.Flow, uint256 _amount, bytes calldata _userPayload, bytes calldata _relayerPayload)
     external
@@ -84,10 +85,13 @@ contract MultiStepExecutor is IExecutor {
     bytes32 digest = keccak256(abi.encode(address(this), block.chainid, _args.withdrawalId, _recipient, _deadline));
     RecoveryAuthLib.authorize(commitment, _recoverySalt, _account, digest, _signature, _deadline);
 
-    TransientSlot.AddressSlot slot = RECOVERY_RECIPIENT_SLOT.asAddress();
-    slot.tstore(_recipient);
+    TransientSlot.AddressSlot recipientSlot = RECOVERY_RECIPIENT_SLOT.asAddress();
+    TransientSlot.AddressSlot portalSlot = RECOVERY_PORTAL_SLOT.asAddress();
+    recipientSlot.tstore(_recipient);
+    portalSlot.tstore(address(_portal));
     _portal.withdraw(_args);
-    slot.tstore(address(0));
+    recipientSlot.tstore(address(0));
+    portalSlot.tstore(address(0));
 
     emit Recovered(_args.withdrawalId, _recipient, _args.content.amount - _args.content.proverTip);
   }
@@ -101,6 +105,7 @@ contract MultiStepExecutor is IExecutor {
       // Recovery recipient was defined hence we are dealing with a recovery flow (only `recover(...)` fn writes to
       // transient storage.
       // solhint-enable oxide/no-comments
+      require(msg.sender == RECOVERY_PORTAL_SLOT.asAddress().tload(), Errors.MultiStepExecutor__NotTheRecoveryPortal());
       _asset.safeTransfer(recoveryRecipient, _amount);
       return;
     }

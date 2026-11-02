@@ -12,6 +12,7 @@ import {Errors} from "@periphery/Errors.sol";
 import {MultiStepExecutor} from "@periphery/MultiStepExecutor.sol";
 import {RecoveryAuthLib} from "@periphery/RecoveryAuthLib.sol";
 import {MockCallTarget} from "@test/mocks/MockCallTarget.sol";
+import {MockRelayPortal} from "@test/mocks/MockRelayPortal.sol";
 import {MultiStepExecutorTestBase} from "@test/periphery/MultiStepExecutorTestBase.sol";
 
 contract MultiStepExecutorTest is MultiStepExecutorTestBase {
@@ -239,6 +240,30 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     assertEq(usdc.balanceOf(recoveryRecipient), AMOUNT);
     assertEq(usdc.balanceOf(alice), 0);
     assertEq(usdc.balanceOf(address(executor)), 0);
+  }
+
+  function test_RecoverThroughAnotherPortalCannotTakeAPendingWithdrawal() external {
+    IOxidePortal.WithdrawArgs memory victim = _relayArgs(_plainPayload(alice), AMOUNT);
+    MockRelayPortal relay = new MockRelayPortal(portal, victim);
+    IOxidePortal.WithdrawArgs memory forged = _relayArgs(_plainPayload(recoveryRecipient), AMOUNT);
+    bytes memory signature = _signWithPasskey(_recoveryDigest(forged.withdrawalId, recoveryRecipient, deadline));
+
+    vm.expectRevert(Errors.MultiStepExecutor__NotTheRecoveryPortal.selector);
+    executor.recover(
+      IOxidePortal(address(relay)),
+      forged,
+      RECOVERY_SALT,
+      address(recoveryAccount),
+      signature,
+      recoveryRecipient,
+      deadline
+    );
+
+    assertFalse(portal.$isWithdrawalSpent(victim.withdrawalId));
+    assertEq(dai.balanceOf(recoveryRecipient), 0);
+    vm.prank(relayer);
+    portal.withdraw(victim);
+    assertEq(dai.balanceOf(alice), NET);
   }
 
   function test_RecoverRevertsForAZeroRecipient() external {
