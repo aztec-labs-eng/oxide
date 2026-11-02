@@ -36,7 +36,8 @@
 
 ## Recovery
 
-- Frozen recovery trusts only proven archive state.
+- Frozen recovery pays out only against proven archive state.
+- Frozen recovery reads that state from a node or a snapshot service and it trusts these to answer honestly (without an honest answer a recovery is not possible).
 - A freeze is terminal and does not make a stranded note recoverable.
 - Any passkey of the account's passkey set authorizes frozen-fund recovery. A passkey removed from the set keeps that authority over the old address (the expectation here is that in case of passkey leak user quickly transfers funds to a new l2 account).
 - Account whose address commits no passkey uses the master fallback key instead.
@@ -60,6 +61,7 @@
 - Operators must set safe log-scan windows.
 - Relayers are untrusted and protect their own profit.
 - Sender RPC nodes can link SIPAs to recipients.
+- The party that chooses an Aztec node or a snapshot trusts it to serve honestly, and not to leak information about the queries made (e.g. what IP, timing of individual requests etc.),
 - TEE proxies can deny service but cannot forge signatures.
 - The forwarding-table owner cannot change a token and intent that the table already lists. A deposit address keeps its table, so these terms stay fixed for every deposit to it
 - The forwarding-table owner is trusted to choose the values for rows it lists later. Funds that wait at a SIPA address for an unlisted token or intent get the terms that the owner lists later.
