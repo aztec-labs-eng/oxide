@@ -32,7 +32,7 @@ Alternatively, accept the current candidate after checking health with the same 
 
 ## Capacity
 
-The environment profile sets the gateway capacity in its `resolverGateway` field. A field that the profile does not set keeps the default of the resolver Terraform roots. The defaults are small and fit development environments only. Production environments must set all fields.
+The environment profile sets the gateway capacity in its `resolverGateway` field. Every environment that runs a resolver operator sets the field. `reservedConcurrency` has no default, so the profile must set it. Another field that the profile does not set keeps the default of the resolver Terraform roots. Production environments must set all fields.
 
 - `reservedConcurrency` is the maximum number of resolves that run at the same time. It is also the spend cap. A request above it gets a Lambda throttle error, which the client sees as an HTTP 503.
 - `provisionedConcurrency` is the number of initialized executions that the `live` alias keeps. These executions do not have a cold start. Calculate it as the API rate multiplied by the warm resolve time, plus 2.

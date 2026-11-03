@@ -220,7 +220,7 @@ export function prepareOperator(args: string[]): void {
     watcher_scan_floor_block: scanFloor,
     // bootstrap_resolver_db.sh creates this schema; keep it equal to the runtime root's default.
     db_schema: 'resolver',
-    // A capacity that the profile leaves out keeps the runtime root's default.
+    // A provisioned concurrency that the profile leaves out keeps the runtime root's default.
     gateway_reserved_concurrency: capacity.reservedConcurrency,
     gateway_provisioned_concurrency: capacity.provisionedConcurrency,
   });

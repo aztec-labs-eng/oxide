@@ -19,5 +19,10 @@
     "registryCodeHash": "0xa6f9db74a1a5cfba93197f11187a697b9ee16f09b1fd9599092e4879e1310439"
   },
   "allowUnprofitableRelayer": true,
-  "l1ObserverTokenSymbols": ["TST", "sUSDS"]
+  "l1ObserverTokenSymbols": ["TST", "sUSDS"],
+  "resolverGateway": {
+    "reservedConcurrency": 60,
+    "apiRateLimit": 5,
+    "apiBurstLimit": 10
+  }
 }

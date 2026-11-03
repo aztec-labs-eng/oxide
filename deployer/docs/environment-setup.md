@@ -61,6 +61,12 @@ environment's facts from this file.
     "maxHosts": 2,                                // default hosts + 1
     "enclaveCpuCount": 2,                         // default 2
     "enclaveMemoryMiB": 12288                     // default 12288
+  },
+  "resolverGateway": {                            // required to run a resolver operator
+    "reservedConcurrency": 60,                    // required: resolves that the gateway runs at the same time
+    "provisionedConcurrency": 0,                  // default 0: warm gateway executions
+    "apiRateLimit": 5,                            // default 25: API requests per second
+    "apiBurstLimit": 10                           // default 50: API requests in one burst
   }
 }
 ```
