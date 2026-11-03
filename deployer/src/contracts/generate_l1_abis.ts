@@ -6,7 +6,8 @@ import { checkContractConstants } from './check_contract_constants.js';
 
 // These are the L1 contracts exported by the TypeScript package's barrel (yarn-project/l1-contracts/src/artifacts.ts).
 // The list must cover every `./abis/<Name>.js` the barrel re-exports, test fixtures included, or `build:release` fails.
-const contracts = [
+// test_generate_l1_abis.ts checks the coverage.
+export const contracts = [
   'CertManager',
   'FrozenNotesRefundVerifier',
   'FrozenDepositsRefundVerifier',
@@ -20,6 +21,17 @@ const contracts = [
   'Errors',
   'PlainWithdrawalSubsidy',
   'MigrationExecutor',
+  'MultiStepExecutor',
+  'MakerPsmAdapter',
+  'CurveAdapter',
+  'UniswapV3Adapter',
+  'WethAdapter',
+  'SkyConverterAdapter',
+  'ERC4626Adapter',
+  'PortalDepositAdapter',
+  'AcrossAdapter',
+  'CctpAdapter',
+  'LifiIntentAdapter',
   'MigrationSubsidy',
   'ProverSubsidy',
   'OxidePortal',
