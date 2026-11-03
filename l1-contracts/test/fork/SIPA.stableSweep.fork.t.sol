@@ -31,6 +31,7 @@ import {
   REGISTRATION_SWEEP_TIP
 } from "@test/helpers/ForwardingTableFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
+import {Intents} from "@periphery/Intent.sol";
 
 contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
   using SafeERC20 for IERC20;
@@ -355,8 +356,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
   function _listUsdc() internal returns (OxidePortal usdcPortal) {
     usdcPortal = _buildPortal(address(USDC));
     IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](1);
-    intents[0] =
-      IForwardingTable.IntentFees({intent: SIPABase.Intent.Deposit, beneficiaryFee: 0, sweepTip: USDC_SWEEP_TIP});
+    intents[0] = IForwardingTable.IntentFees({intent: Intents.DEPOSIT, beneficiaryFee: 0, sweepTip: USDC_SWEEP_TIP});
     vm.prank(OWNER);
     forwardingTable.addRow(address(USDC), IOxidePortal(address(usdcPortal)), intents);
   }

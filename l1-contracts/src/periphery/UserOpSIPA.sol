@@ -6,6 +6,7 @@ import {ThreePoolLib} from "./ThreePoolLib.sol";
 import {Errors} from "./Errors.sol";
 import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
 import {IEntryPoint, PackedUserOperation} from "@openzeppelin/contracts/interfaces/draft-IERC4337.sol";
+import {Intent, Intents} from "./Intent.sol";
 
 // solhint-disable oxide/no-comments
 // A view call and the expected hash of its result. A zero hash skips the condition.
@@ -34,7 +35,7 @@ contract UserOpSIPA is SIPABase {
   IEntryPoint public constant ENTRY_POINT = ERC4337Utils.ENTRYPOINT_V08;
 
   function INTENT() public pure override returns (Intent) {
-    return Intent.UserOp;
+    return Intents.USER_OP;
   }
 
   function _execute(address token, bytes calldata intentData, bytes calldata proofs)

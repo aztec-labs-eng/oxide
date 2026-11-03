@@ -28,6 +28,7 @@ import {
   REGISTRATION_SWEEP_TIP
 } from "@test/helpers/ForwardingTableFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
+import {Intents} from "@periphery/Intent.sol";
 
 contract RoguePortal {
   IERC20 public immutable UNDERLYING;
@@ -240,8 +241,8 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
 
     assertTrue(sipaFactory.approvedTable(address(nextTable)));
     assertTrue(sipaFactory.approvedTable(address(forwardingTable)), "the earlier table stays approved");
-    assertEq(sipaFactory.implementationFor(SIPABase.Intent.Deposit), address(depositSIPAImplementation));
-    assertEq(sipaFactory.implementationFor(SIPABase.Intent.Registration), address(registrationSIPAImplementation));
+    assertEq(sipaFactory.implementationFor(Intents.DEPOSIT), address(depositSIPAImplementation));
+    assertEq(sipaFactory.implementationFor(Intents.REGISTRATION), address(registrationSIPAImplementation));
   }
 
   function test_GivenANewImplementation_ThenItsIntentIsPointedAgainAndOlderSIPAsStillSweep() external {
@@ -253,13 +254,13 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     vm.prank(OWNER);
     sipaFactory.blessImplementation(nextDeposit);
 
-    assertEq(sipaFactory.implementationFor(SIPABase.Intent.Deposit), nextDeposit);
+    assertEq(sipaFactory.implementationFor(Intents.DEPOSIT), nextDeposit);
     assertEq(
-      sipaFactory.implementationFor(SIPABase.Intent.Registration),
+      sipaFactory.implementationFor(Intents.REGISTRATION),
       address(registrationSIPAImplementation),
       "the other intents keep their pointers"
     );
-    assertTrue(sipaFactory.intentOf(address(depositSIPAImplementation)) == SIPABase.Intent.Deposit);
+    assertTrue(sipaFactory.intentOf(address(depositSIPAImplementation)) == Intents.DEPOSIT);
     address newer = sipaFactory.deploySIPA(
       nextDeposit, keccak256(intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable
     );
@@ -273,9 +274,9 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   }
 
   function test_GivenADepositImplementation_ThenItDoesNotAuthenticateARegistration() external {
-    assertTrue(sipaFactory.intentOf(address(depositSIPAImplementation)) == SIPABase.Intent.Deposit);
-    assertTrue(sipaFactory.intentOf(address(registrationSIPAImplementation)) == SIPABase.Intent.Registration);
-    assertTrue(sipaFactory.intentOf(makeAddr("neither")) == SIPABase.Intent.None);
+    assertTrue(sipaFactory.intentOf(address(depositSIPAImplementation)) == Intents.DEPOSIT);
+    assertTrue(sipaFactory.intentOf(address(registrationSIPAImplementation)) == Intents.REGISTRATION);
+    assertTrue(sipaFactory.intentOf(makeAddr("neither")) == Intents.NONE);
   }
 
   function test_GivenANonOwner_WhenBlessing_ThenReverts() external {
@@ -293,7 +294,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
 
   function test_GivenAnImplementationOfNoIntent_WhenBlessing_ThenReverts() external {
     address noIntent = makeAddr("noIntent");
-    vm.mockCall(noIntent, abi.encodeCall(SIPABase.INTENT, ()), abi.encode(SIPABase.Intent.None));
+    vm.mockCall(noIntent, abi.encodeCall(SIPABase.INTENT, ()), abi.encode(Intents.NONE));
     vm.prank(OWNER);
     vm.expectRevert(Errors.SIPAFactory__ZeroImplementation.selector);
     sipaFactory.blessImplementation(noIntent);
