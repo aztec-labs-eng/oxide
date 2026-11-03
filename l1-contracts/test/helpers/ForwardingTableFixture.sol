@@ -8,7 +8,7 @@ import {Intents} from "@periphery/Intent.sol";
 
 uint128 constant DEPOSIT_SWEEP_TIP = 25e16;
 uint128 constant REGISTRATION_SWEEP_TIP = 5e17;
-uint128 constant ADD_PASSKEY_SWEEP_TIP = 5e17;
+uint128 constant ADD_PASSKEY_SWEEP_TIP = 35e16;
 
 library ForwardingTableFixture {
   function standardIntents() internal pure returns (IForwardingTable.IntentFees[] memory intents) {

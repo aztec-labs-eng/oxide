@@ -14,7 +14,7 @@ import { deployContract } from './deploy_contract.js';
  */
 export const DEPOSIT_SWEEP_FEE = 250_000_000_000_000_000n;
 export const REGISTRATION_SWEEP_FEE = 500_000_000_000_000_000n;
-export const ADD_PASSKEY_SWEEP_FEE = 500_000_000_000_000_000n;
+export const ADD_PASSKEY_SWEEP_FEE = 350_000_000_000_000_000n;
 
 /** The fees of one intent in a forwarding table row. `IForwardingTable.IntentFees`. */
 export interface ForwardingTableIntentFees {

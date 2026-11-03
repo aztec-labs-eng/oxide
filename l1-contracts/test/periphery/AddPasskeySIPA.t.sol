@@ -8,6 +8,8 @@ import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
+import {OperationExecutor} from "@periphery/OperationExecutor.sol";
+import {IERC20 as IPayoutToken} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {AddPasskeySIPA, AddPasskeyIntent} from "@periphery/AddPasskeySIPA.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
@@ -368,13 +370,13 @@ contract AddPasskeySIPAStableSettleTest is AddPasskeySIPAFixture {
   }
 }
 
-contract AddPasskeySIPAGasTest is AddPasskeySIPAFixture {
+abstract contract AddPasskeySIPASubsidyFixture is AddPasskeySIPAFixture {
   DepositSubsidy internal manager;
   AddPasskeySIPA internal sipa;
   bytes internal data;
   bytes internal proofs;
 
-  function setUp() public override {
+  function setUp() public virtual override {
     super.setUp();
     manager = new DepositSubsidy(
       OWNER,
@@ -389,6 +391,12 @@ contract AddPasskeySIPAGasTest is AddPasskeySIPAFixture {
     manager.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, 0);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
+  }
+}
+
+contract AddPasskeySIPAGasTest is AddPasskeySIPASubsidyFixture {
+  function setUp() public override {
+    super.setUp();
     (sipa, data, proofs) = _fundAdd(_addIntent());
   }
 
@@ -433,6 +441,76 @@ contract AddPasskeySIPAGasTest is AddPasskeySIPAFixture {
     (bool ok,) = address(manager).call(callData);
     require(ok, "direct sweep reverted");
     return _lastCallChainCost(callData);
+  }
+}
+
+contract AddPasskeySIPAClearedRecordTest is AddPasskeySIPASubsidyFixture {
+  uint256 internal constant SECOND_PASSKEY = 24_680;
+  uint128 internal constant TARGET_RELAYER_PROFIT = 0.1e18;
+  uint128 internal constant MAX_SUBSIDY_PER_OPERATION = 12e18;
+  uint256 internal constant CLEARABLE_FIELDS = 2;
+
+  address internal payer = makeAddr("payer");
+  bytes internal relay;
+
+  function setUp() public override {
+    super.setUp();
+    underlying.mint(payer, 1);
+
+    (AddPasskeySIPA first, bytes memory firstData, bytes memory firstProofs) = _fundAdd(_addIntent());
+    first.sweep(address(underlying), relayer, firstData, firstProofs);
+
+    AddPasskeyIntent memory intent = _addIntent();
+    intent.key = _passkey(SECOND_PASSKEY);
+    intent.record = _record(AccountMetadataRegistry.K1Point(G_X, G_Y), bytes32(0), address(0), ROLLUP_VERSION);
+    (sipa, data, proofs) = _fundAdd(intent);
+    relay = abi.encodeCall(
+      OperationExecutor.execute,
+      (
+        address(manager),
+        abi.encodeCall(
+          DepositSubsidy.sweepForSubsidy,
+          (ISIPA(address(sipa)), address(underlying), address(operationExecutor), data, proofs)
+        ),
+        IPayoutToken(address(underlying)),
+        0,
+        0,
+        0
+      )
+    );
+  }
+
+  function test_anAddThatClearsEveryClearableRecordFieldIsPricedAtMostTheirRefundsAboveItsGas() public {
+    (uint256 txGas, uint256 pricedGas) = _relay();
+    assertLe(
+      pricedGas,
+      txGas + CLEARABLE_FIELDS * manager.CLEARED_SLOT_REFUND(),
+      "the subsidy priced more than the cleared-field refunds above the transaction gas"
+    );
+  }
+
+  function test_aFarmerWhoRelaysTheirOwnClearingAddLosesAtTheWorstGasPrice() public {
+    (uint256 txGas, uint256 pricedGas) = _relay();
+    vm.prank(OWNER);
+    manager.setDepositConfig(TARGET_RELAYER_PROFIT, MAX_SUBSIDY_PER_OPERATION, 0);
+
+    uint256 tokenWeiPerEth = uint256(PRICED_FEED_ANSWER) * 1e10;
+    uint256 worstGasPrice = ((MAX_SUBSIDY_PER_OPERATION + ADD_PASSKEY_SWEEP_TIP - TARGET_RELAYER_PROFIT) * 1e18)
+      / (pricedGas * tokenWeiPerEth);
+    vm.fee(worstGasPrice);
+    vm.txGasPrice(worstGasPrice);
+    uint256 subsidy = manager.quoteSubsidy(ADD_PASSKEY_SWEEP_TIP, pricedGas);
+    uint256 gasCost = (txGas * worstGasPrice * tokenWeiPerEth) / 1e18;
+
+    assertLe(subsidy, gasCost, "a farmer who relays their own clearing add earns more than its gas cost");
+  }
+
+  function _relay() internal returns (uint256 txGas, uint256 pricedGas) {
+    vm.prank(payer, payer);
+    (bool ok, bytes memory ret) = address(operationExecutor).call(relay);
+    require(ok, "relay reverted");
+    txGas = RelayerTransaction.lastTxGas(relay);
+    pricedGas = _pricedGas(abi.decode(ret, (uint256)) - ADD_PASSKEY_SWEEP_TIP, ADD_PASSKEY_SWEEP_TIP);
   }
 }
 
