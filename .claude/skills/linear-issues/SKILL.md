@@ -13,18 +13,13 @@ Use the values and the rules below when the user asks you to file an issue for o
 - **Team**: `Oxide` (key `OX`, id `fc5e00c7-2170-40d9-a3af-6dd357f7bffa`). Issue identifiers are `OX-<n>`.
 - **Project**: Call `mcp__linear-server__list_projects` with `team` set to `OX`. Do not select a project whose status type is `completed`. Select the project whose name and summary match the topic of the issue. If no project matches, ask the user.
 - **Labels**: Use `Infrastructure` for work on `infra/`, `aws/`, `enclave/`, `.github/workflows/`, AWS provisioning, or CI. Use `Contract Development` for work on `l1-contracts/`, `noir-projects/`, or the protocol. Do not use `Contracts`, because it has the same meaning as `Contract Development`. Use only the labels that `mcp__linear-server__list_issue_labels` returns for team `OX`. Do not create a label.
-- **Assignee**: Use the primary owner from `CODEOWNERSHIP` at the repo root:
-  1. Find the last line in `CODEOWNERSHIP` whose pattern matches the main path of the work. When several patterns match, the last one wins.
-  2. Take the first handle on that line. That handle is the primary owner.
-  3. Get the GitHub name of the handle with `gh api users/<handle> --jq .name`.
-  4. Call `mcp__linear-server__list_users` with `query` set to the GitHub name. If no user matches, call it again with the first name only.
-  5. If exactly one active user matches, set that user as the assignee. Otherwise, ask the user.
+- **Assignee**: The active user. Set `assignee` to `"me"`.
 
 ## Tool usage
 
 Call `mcp__linear-server__save_issue` to create or update an issue. Use these fields:
 
-- `assignee`, not `assigneeId`. It accepts an email, a name, a user ID, or `"me"`. Use the email when you know it.
+- `assignee`, not `assigneeId`. It accepts an email, a name, a user ID, or `"me"`.
 - `priority`: `1` is Urgent, `2` is High, `3` is Medium, `4` is Low, and `0` is no priority.
 - `description` is markdown. Pass real newlines and Unicode characters. Do not pass escape sequences such as `\n`.
 - `team`, `project`, and `labels` accept names or IDs.
