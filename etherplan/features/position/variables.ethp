@@ -1,0 +1,78 @@
+# Variables that prepare_feature_inputs writes for every feature.
+
+variable "mixer" {
+  type = string
+}
+
+variable "chainId" {
+  type = number
+}
+
+variable "rollupVersion" {
+  type = string
+}
+
+# Main's bridge, bound as role main. prepare_feature_inputs reads these from its current revision.
+variable "mainPortal" {
+  type = address
+}
+
+variable "mainPortalCodeHash" {
+  type = bytes32
+}
+
+variable "mainUnderlying" {
+  type = address
+}
+
+# The position bridge, bound as role position. Its underlying is the ERC-4626 vault.
+variable "positionPortal" {
+  type = address
+}
+
+variable "positionPortalCodeHash" {
+  type = bytes32
+}
+
+variable "positionUnderlying" {
+  type = address
+}
+
+# The seed's values.
+# The conversion between Main's asset and the vault's asset: "None", "DaiUsds", "Psm" or "UniswapV3". Only "None" and
+# "DaiUsds" deploy; the constructor refuses the others.
+variable "conversion" {
+  type = string
+}
+
+variable "mainAssetCodeHash" {
+  type = bytes32
+}
+
+variable "vaultCodeHash" {
+  type = bytes32
+}
+
+# The converter of a conversion other than "None", for example Sky's DAI-USDS converter. A seed with the conversion
+# "None" does not set them.
+variable "converterAddress" {
+  type = address
+  default = null
+}
+
+variable "converterCodeHash" {
+  type = bytes32
+  default = null
+}
+
+# The pinned runtimes of the contract whose constructor creates a contract. feature_pins computes them on a fork of
+# the L1 and passes them to every plan; check_feature_plan rejects a plan that uses these defaults.
+variable "positionEscrowFactoryCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}
+
+variable "positionEscrowFactoryImplementationCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}

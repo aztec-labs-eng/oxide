@@ -6,20 +6,21 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {EscrowBase} from "@periphery/EscrowBase.sol";
 
 abstract contract EscrowFactoryBase {
-  IERC20 public immutable DAI;
   address public immutable IMPLEMENTATION;
 
   event EscrowExecuted(address indexed escrow, address tipRecipient);
 
-  constructor(IERC20 _dai, address _implementation) {
-    DAI = _dai;
+  constructor(address _implementation) {
     IMPLEMENTATION = _implementation;
   }
 
-  function _deployAndExecute(bytes memory _encodedArgs, uint256 _relayerTip) internal returns (address escrow) {
+  function _deployAndExecute(bytes memory _encodedArgs, IERC20 _fundingAsset, uint256 _relayerTip)
+    internal
+    returns (address escrow)
+  {
     escrow = _predictEscrowAddress(_encodedArgs);
 
-    uint256 balance = DAI.balanceOf(escrow);
+    uint256 balance = _fundingAsset.balanceOf(escrow);
     if (balance <= _relayerTip) {
       return escrow;
     }

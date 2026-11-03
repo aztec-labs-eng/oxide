@@ -30,13 +30,16 @@ import {
   addBridge,
   addBridgeFactory,
   addChannel,
+  addFeature,
   createdWithdrawalSubsidy,
   dependsOn,
   forwardingTableCandidate,
   hex,
   hostRelease,
+  l2,
   memoryStore,
   portal,
+  proof,
   seed,
   testBridgeFactory,
 } from './fixtures.js';
@@ -496,6 +499,104 @@ test('a second token joins an app deployment as a revision under the same ID', (
     () => planEntry(store, first, buildEntry(first, live, later)),
     /brg-susds-v7 is fixed for dep-v7 as bridge:susds; a new bridge for it needs a new deployment ID/,
   );
+});
+
+// The wallet reads a vault feature as this parser does: the position escrow factory between the bridge of Main's
+// asset and the bridge of the vault, whose underlying is the vault itself.
+function parseVaultFeature(entry: { bridges: { bridgeId: string; underlying: string }[]; features?: Json }, id: string) {
+  assert.match(id, /^fea-vault-[a-z0-9-]+$/);
+  const feature = (entry.features as Record<string, Json> | undefined)?.[id];
+  assert.ok(feature, `the entry lists ${id}`);
+  assert.equal(feature.project, 'position');
+  const bridges = feature.bridges as Record<string, string>;
+  assert.deepEqual(Object.keys(bridges).sort(), ['main', 'position']);
+  const underlying = (bridgeId: string) => entry.bridges.find(item => item.bridgeId === bridgeId)!.underlying;
+  const contracts = feature.contracts as Record<string, string>;
+  assert.match(contracts.positionEscrowFactory!, /^0x[0-9a-fA-F]{40}$/);
+  const conversion = (feature.variables as Json).conversion;
+  assert.ok(['None', 'DaiUsds', 'Psm', 'UniswapV3'].includes(conversion as string), `conversion ${String(conversion)}`);
+  return {
+    mainAsset: underlying(bridges.main!),
+    vault: underlying(bridges.position!),
+    positionEscrowFactory: contracts.positionEscrowFactory!,
+    conversion,
+  };
+}
+
+test('an app deployment publishes a vault feature that the wallet parses', () => {
+  const f = fixture();
+  const { store } = f;
+  const vaultPortal = hex('5', 40);
+  const vaultToken = hex('6', 40);
+  const vault = otherBridge(store, 'brg-vault-v7', vaultPortal, vaultToken);
+  const rows = {
+    dai: { ref: f.bridgeRef, id: 'brg-dai-v7' },
+    vault: { ref: vault.ref, id: 'brg-vault-v7', portal: vaultPortal, token: vaultToken },
+  };
+  const table = store.addRecord(forwardingTableUnit, 'ftb-v7', f.tableCandidate(rows), { previous: f.tableRef });
+  const core = store.addRecord(
+    nameCoreUnit,
+    'nc-v7',
+    f.nameCoreCandidate({ depositSubsidies: { dai: hex('0', 39) + 'a', vault: hex('0', 39) + 'b' } }, table),
+    { previous: f.nameCoreRef },
+  );
+  const operator = store.addRecord(operatorUnit, 'rop-v7', f.operatorCandidate(table, tableAddress, f.channelRef, core), {
+    previous: f.operatorRef,
+  });
+  const factory = hex('8', 40);
+  const variables = {
+    conversion: 'DaiUsds',
+    mainAssetCodeHash: hex('a', 64),
+    vaultCodeHash: hex('b', 64),
+    converterAddress: hex('c', 40),
+    converterCodeHash: hex('c', 64),
+  };
+  const feature = addFeature(
+    store,
+    'fea-vault-v7',
+    { main: { id: 'brg-dai-v7', ref: f.bridgeRef }, position: { id: 'brg-vault-v7', ref: vault.ref } },
+    {
+      project: 'position',
+      seed: {
+        project: 'position',
+        rollupVersion: l2.rollupVersion,
+        bridges: { main: 'brg-dai-v7', position: 'brg-vault-v7' },
+        variables,
+      },
+      contracts: {
+        positionEscrowFactory: {
+          address: factory,
+          codeHash: hex('8', 64),
+          deployment: proof('8'),
+          created: [{ getter: 'IMPLEMENTATION', address: hex('9', 40), codeHash: hex('9', 64) }],
+        },
+      },
+    },
+  );
+  const request = {
+    ...f.request,
+    bridges: [...f.request.bridges, { key: 'vault', ref: vault.ref }],
+    nameCore: core,
+    forwardingTable: table,
+    operator,
+    features: { 'fea-vault-v7': feature },
+  };
+  const entry = buildEntry(resolveRecords(request, store), live, meta);
+
+  assert.deepEqual(entry.features, {
+    'fea-vault-v7': {
+      project: 'position',
+      bridges: { main: 'brg-dai-v7', position: 'brg-vault-v7' },
+      contracts: { positionEscrowFactory: factory, positionEscrowFactoryImplementation: hex('9', 40) },
+      variables,
+    },
+  });
+  assert.deepEqual(parseVaultFeature(entry, 'fea-vault-v7'), {
+    mainAsset: seed.underlyingAddress,
+    vault: vaultToken,
+    positionEscrowFactory: factory,
+    conversion: 'DaiUsds',
+  });
 });
 
 test('a new bridge for a row needs a new table, which moves name-core and the operator, and a new deployment ID', () => {

@@ -1,0 +1,103 @@
+# Position feature: the escrow factory that moves funds between Main's Portal and the Portal of one ERC-4626 vault
+# position. Experiment: l1-contracts/src/periphery/experiments/position.
+
+chain_id = var.chainId
+mixer = var.mixer
+
+locals {
+  converts = var.conversion != "None"
+  # The PositionTypes.Conversion member. An unknown name gives a value out of range, and the constructor reverts.
+  conversion = var.conversion == "None" ? 0 : (var.conversion == "DaiUsds" ? 1 : (var.conversion == "Psm" ? 2 : (var.conversion == "UniswapV3" ? 3 : 255)))
+}
+
+# Assets
+
+resource "external" "mainAsset" {
+  address = var.mainUnderlying
+  code_hash = var.mainAssetCodeHash
+}
+
+# The position bridge's token is the vault itself: its shares.
+resource "external" "vault" {
+  address = var.positionUnderlying
+  code_hash = var.vaultCodeHash
+  abi = [
+    { type = "function", name = "asset", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+  ]
+}
+
+resource "check" "vaultState" {
+  enabled = !local.converts
+  target = externals.vault
+  asset = externals.mainAsset.address
+}
+
+resource "external" "converter" {
+  enabled = local.converts
+  address = var.converterAddress
+  code_hash = var.converterCodeHash
+}
+
+# Portals
+
+resource "external" "mainPortal" {
+  address = var.mainPortal
+  code_hash = var.mainPortalCodeHash
+  abi = [
+    { type = "function", name = "UNDERLYING", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "ROLLUP_VERSION", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },
+  ]
+}
+
+resource "check" "mainPortalState" {
+  target = externals.mainPortal
+  UNDERLYING = externals.mainAsset.address
+  ROLLUP_VERSION = var.rollupVersion
+}
+
+resource "external" "positionPortal" {
+  address = var.positionPortal
+  code_hash = var.positionPortalCodeHash
+  abi = [
+    { type = "function", name = "UNDERLYING", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },
+    { type = "function", name = "ROLLUP_VERSION", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },
+  ]
+}
+
+resource "check" "positionPortalState" {
+  target = externals.positionPortal
+  UNDERLYING = externals.vault.address
+  ROLLUP_VERSION = var.rollupVersion
+}
+
+# Escrow factory: its constructor creates the PositionEscrow implementation with its first CREATE.
+
+resource "contract" "positionEscrowFactory" {
+  artifact = "../../../dist/l1_contracts/artifacts/PositionEscrowFactory.sol/PositionEscrowFactory.json"
+  source = "src/periphery/experiments/position/PositionEscrowFactory.sol"
+  name = "PositionEscrowFactory"
+  salt = derive
+  code_hash = var.positionEscrowFactoryCodeHash
+  creation_proof_mode = "pinned_runtime"
+  created_code = [{ getter = "IMPLEMENTATION", create_nonce = 1, code_hash = var.positionEscrowFactoryImplementationCodeHash }]
+  args = [
+    [
+      externals.mainAsset.address,
+      externals.vault.address,
+      local.conversion,
+      local.converts ? externals.converter.address : "0x0000000000000000000000000000000000000000",
+    ],
+    externals.mainPortal.address,
+    externals.positionPortal.address,
+  ]
+  after = local.converts ? [externals.mainPortal, externals.positionPortal, externals.mainAsset, externals.vault, externals.converter] : [externals.mainPortal, externals.positionPortal, externals.mainAsset, externals.vault]
+}
+
+resource "check" "positionEscrowFactoryState" {
+  target = contracts.positionEscrowFactory
+  MAIN_ASSET = externals.mainAsset.address
+  VAULT = externals.vault.address
+  CONVERSION = local.conversion
+  MAIN_PORTAL = externals.mainPortal.address
+  POSITION_PORTAL = externals.positionPortal.address
+}

@@ -8,20 +8,20 @@ import {ITokenMessengerV2} from "@periphery/interfaces/ITokenMessengerV2.sol";
 import {CCTPBridgeEscrow} from "./CCTPBridgeEscrow.sol";
 
 contract CCTPBridgeEscrowFactory is EscrowFactoryBase {
+  IERC20 public immutable DAI;
+
   constructor(
     IERC20 _dai,
     address _usdc,
     ICurve3Pool _threePool,
     ITokenMessengerV2 _tokenMessenger,
     address _hyperEvmCctpForwarder
-  )
-    EscrowFactoryBase(
-      _dai, address(new CCTPBridgeEscrow(_dai, _usdc, _threePool, _tokenMessenger, _hyperEvmCctpForwarder))
-    )
-  {}
+  ) EscrowFactoryBase(address(new CCTPBridgeEscrow(_dai, _usdc, _threePool, _tokenMessenger, _hyperEvmCctpForwarder))) {
+    DAI = _dai;
+  }
 
   function deployAndExecute(CCTPBridgeEscrow.Args calldata _args) external returns (address escrow) {
-    return _deployAndExecute(abi.encode(_args), _args.relayerTip);
+    return _deployAndExecute(abi.encode(_args), DAI, _args.relayerTip);
   }
 
   function deploy(CCTPBridgeEscrow.Args calldata _args) external returns (address escrow) {

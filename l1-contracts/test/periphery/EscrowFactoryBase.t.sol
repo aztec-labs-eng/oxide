@@ -63,6 +63,19 @@ contract EscrowFactoryBaseTest is Test {
     assertEq(dai.balanceOf(alice), 0);
   }
 
+  function test_FundingInAnotherAssetDeployAndExecuteIsNoOp() external {
+    TestERC20 other = new TestERC20("Other", "OTH", address(this));
+    TestPayoutEscrow.Args memory args = _args();
+    address escrow = factory.predictEscrowAddress(args);
+    other.mint(escrow, AMOUNT);
+
+    vm.prank(relayer);
+    factory.deployAndExecute(args);
+
+    assertEq(escrow.code.length, 0);
+    assertEq(other.balanceOf(escrow), AMOUNT);
+  }
+
   function test_FundedDeployAndExecutePaysTipToCallerAndEmitsEscrowExecuted() external {
     TestPayoutEscrow.Args memory args = _args();
     address escrow = factory.predictEscrowAddress(args);
@@ -224,10 +237,14 @@ contract TestPayoutEscrow is EscrowBase {
 }
 
 contract TestPayoutEscrowFactory is EscrowFactoryBase {
-  constructor(IERC20 _dai) EscrowFactoryBase(_dai, address(new TestPayoutEscrow(_dai))) {}
+  IERC20 public immutable FUNDING_ASSET;
+
+  constructor(IERC20 _dai) EscrowFactoryBase(address(new TestPayoutEscrow(_dai))) {
+    FUNDING_ASSET = _dai;
+  }
 
   function deployAndExecute(TestPayoutEscrow.Args calldata _args) external returns (address escrow) {
-    return _deployAndExecute(abi.encode(_args), _args.relayerTip);
+    return _deployAndExecute(abi.encode(_args), FUNDING_ASSET, _args.relayerTip);
   }
 
   function deploy(TestPayoutEscrow.Args calldata _args) external returns (address escrow) {

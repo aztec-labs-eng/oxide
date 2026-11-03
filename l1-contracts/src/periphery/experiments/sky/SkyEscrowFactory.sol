@@ -10,6 +10,7 @@ import {SkyEscrow} from "@periphery/experiments/sky/SkyEscrow.sol";
 import {SkyWithdrawalExecutor} from "@periphery/experiments/sky/SkyWithdrawalExecutor.sol";
 
 contract SkyEscrowFactory is EscrowFactoryBase {
+  EscrowToken public immutable DAI;
   IERC20 public immutable SUSDS;
   IOxidePortal public immutable DAI_PORTAL;
   IOxidePortal public immutable SUSDS_PORTAL;
@@ -20,11 +21,8 @@ contract SkyEscrowFactory is EscrowFactoryBase {
     IOxidePortal _daiPortal,
     IOxidePortal _sUsdsPortal,
     SkyWithdrawalExecutor _skyExecutor
-  )
-    EscrowFactoryBase(
-      EscrowToken(address(_route.dai)), address(new SkyEscrow(_route, _daiPortal, _sUsdsPortal, _skyExecutor))
-    )
-  {
+  ) EscrowFactoryBase(address(new SkyEscrow(_route, _daiPortal, _sUsdsPortal, _skyExecutor))) {
+    DAI = EscrowToken(address(_route.dai));
     SUSDS = IERC20(address(_route.sUsds));
     DAI_PORTAL = _daiPortal;
     SUSDS_PORTAL = _sUsdsPortal;

@@ -127,6 +127,22 @@ test('the bridge-on-withdraw projects declare the pin variables of their pinned 
   }
 });
 
+test('the position project declares the pin variables of its pinned contract and the main and position roles', () => {
+  const declared = declaredVariables(featureProjectDirectory('position'));
+  for (const name of [
+    'positionEscrowFactoryCodeHash',
+    'positionEscrowFactoryImplementationCodeHash',
+    'mainPortal',
+    'mainPortalCodeHash',
+    'mainUnderlying',
+    'positionPortal',
+    'positionPortalCodeHash',
+    'positionUnderlying',
+    'conversion',
+  ])
+    assert.ok(declared.has(name), name);
+});
+
 test('prepare requires each migration subsidy setting to be a uint128 decimal string', () => {
   const values = {
     targetRelayerProfit: '100000000000000000',
@@ -608,6 +624,67 @@ test('feature pins of the Sky project come from a local deployment of its contra
   assert.equal(first.skyEscrowFactory!.created[0]!.getter, 'IMPLEMENTATION');
   // The pins depend only on the build and the inputs.
   assert.deepEqual(await computeFeaturePins(spec, undefined, prepare), first);
+});
+
+// The variables of a position feature, before the conversion and its converter.
+const positionVariables = (mixer: string): Record<string, string | number> => ({
+  mixer,
+  chainId: 31337,
+  rollupVersion: l2.rollupVersion,
+  mainPortal: hex('1', 40),
+  mainPortalCodeHash: hex('1', 64),
+  mainUnderlying: hex('2', 40),
+  mainAssetCodeHash: hex('2', 64),
+  positionPortal: hex('3', 40),
+  positionPortalCodeHash: hex('3', 64),
+  positionUnderlying: hex('4', 40),
+  vaultCodeHash: hex('4', 64),
+});
+const varArgs = (vars: Record<string, string | number>) =>
+  Object.entries(vars).flatMap(([name, item]) => ['--var', `${name}=${item}`]);
+
+test('a position feature with a conversion names its converter', () => {
+  const vars = { ...positionVariables('oxide/test/fea-vault-converter'), conversion: 'DaiUsds' };
+  const directory = featureProjectDirectory('position');
+  assert.throws(() => compileSpec(directory, 'test', varArgs(vars)), /External converter needs an address/);
+  const spec = compileSpec(
+    directory,
+    'test',
+    varArgs({ ...vars, converterAddress: hex('5', 40), converterCodeHash: hex('5', 64) }),
+  );
+  assert.equal(spec.externals.converter, hex('5', 40));
+  const none = compileSpec(directory, 'test', varArgs({ ...vars, conversion: 'None' }));
+  assert.equal(none.externals.converter, undefined);
+});
+
+test('feature pins of the position project come from a local deployment of its contract', async t => {
+  if (!built(['PositionEscrowFactory', 'PositionEscrow']) || anvilMissing()) {
+    t.skip('needs the position L1 build and Anvil');
+    return;
+  }
+  const vars = { ...positionVariables('oxide/test/fea-vault-pins'), conversion: 'None' };
+  const spec = compileSpec(featureProjectDirectory('position'), 'test', varArgs(vars));
+  // Each Portal returns its underlying, and the vault returns Main's asset as its asset.
+  const stubs: Record<string, string> = {
+    [hex('1', 40)]: returns(hex('2', 40)),
+    [hex('3', 40)]: returns(hex('4', 40)),
+    [hex('4', 40)]: returns(hex('2', 40)),
+  };
+  const prepare = (rpc: string) => {
+    for (const [target, code] of Object.entries(stubs))
+      run('cast', ['rpc', 'anvil_setCode', target, code, '--rpc-url', rpc]);
+  };
+  const pins = await computeFeaturePins(spec, undefined, prepare);
+  assert.deepEqual(Object.keys(pins), ['positionEscrowFactory']);
+  const pin = pins.positionEscrowFactory!;
+  assert.equal(pin.address, new SpecResolver(spec).address('positionEscrowFactory'));
+  assert.deepEqual(
+    pin.created.map(({ getter, createNonce }) => [getter, createNonce]),
+    [['IMPLEMENTATION', 1]],
+  );
+  assert.notEqual(pin.codeHash, pin.created[0]!.codeHash);
+  // The pins depend only on the build and the inputs.
+  assert.deepEqual(await computeFeaturePins(spec, undefined, prepare), pins);
 });
 
 test('feature pins of the migration project come from a local deployment of its contracts', async t => {
