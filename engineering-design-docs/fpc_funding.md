@@ -16,7 +16,7 @@ The `ForwardingTable` names the beneficiary of the deposit fees (see [l1_user_ac
 
 The plain withdrawal executor inherits `FeeChargingExecutorBase`, which pays a fixed fee to the funder of its bridge from each withdrawal before the executor runs. The fee is in the bridge's token. Refunds pay no fee, and a withdrawal that names an executor of its own (see [withdraw_and_execute.md](./withdraw_and_execute.md)) pays no fee.
 
-The multi-step executor charges no fee on chain. The client puts the fee in the withdrawal's payload, as a fixed transfer to the beneficiary.
+The multi-step executor's code does not enforce charging the fee. Instead, the frontend is expected to cooperate and to put the fee payment in the executor's `userPayload`.
 
 ## The funder contract
 
