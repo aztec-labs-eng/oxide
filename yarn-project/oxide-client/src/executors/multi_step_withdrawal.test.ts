@@ -45,11 +45,11 @@ describe('buildMultiStepWithdrawal', () => {
     );
   });
 
-  it('pays the fee before the fixed lanes', async () => {
+  it('pays the fee pool cut before the fixed lanes', async () => {
     const args = await multiStepArgs();
     const beneficiary = EthAddress.random();
 
-    const { operation } = buildMultiStepWithdrawal({ ...args, fee: { amount: 15n, beneficiary } });
+    const { operation } = buildMultiStepWithdrawal({ ...args, feePoolCut: { amount: 15n, beneficiary } });
 
     expect(decodeMultiStepPayload(operation.userPayload).transfers).toEqual([
       { amount: 15n, recipient: beneficiary.toChecksumString() },
@@ -57,19 +57,19 @@ describe('buildMultiStepWithdrawal', () => {
     ]);
   });
 
-  it('counts the fee against the remainder lane', async () => {
+  it('counts the fee pool cut against the remainder lane', async () => {
     const args = await multiStepArgs();
-    const fee = { amount: 15n, beneficiary: EthAddress.random() };
+    const feePoolCut = { amount: 15n, beneficiary: EthAddress.random() };
 
-    expect(() => buildMultiStepWithdrawal({ ...args, fee, relayerTip: 950n })).toThrow(/\(995\) must be below/);
+    expect(() => buildMultiStepWithdrawal({ ...args, feePoolCut, relayerTip: 950n })).toThrow(/\(995\) must be below/);
   });
 
-  it('rejects a fee without a beneficiary', async () => {
+  it('rejects a fee pool cut without a beneficiary', async () => {
     const args = await multiStepArgs();
 
-    expect(() => buildMultiStepWithdrawal({ ...args, fee: { amount: 1n, beneficiary: EthAddress.ZERO } })).toThrow(
-      /needs a beneficiary/,
-    );
+    expect(() =>
+      buildMultiStepWithdrawal({ ...args, feePoolCut: { amount: 1n, beneficiary: EthAddress.ZERO } }),
+    ).toThrow(/needs a beneficiary/);
   });
 });
 
@@ -86,12 +86,12 @@ describe('buildMultiStepWithdrawal recovery chunks', () => {
 });
 
 describe('checkedMultiStepRemainder', () => {
-  it('is the amount less the prover tip, the relayer tip, the fee and the fixed lanes', () => {
-    expect(checkedMultiStepRemainder({ amount: 1_000n, proverTip: 5n, relayerTip: 20n, fee: 15n, fixed: [30n] })).toBe(
-      930n,
-    );
+  it('is the amount less the prover tip, the relayer tip, the fee pool cut and the fixed lanes', () => {
+    expect(
+      checkedMultiStepRemainder({ amount: 1_000n, proverTip: 5n, relayerTip: 20n, feePoolCut: 15n, fixed: [30n] }),
+    ).toBe(930n);
     expect(() =>
-      checkedMultiStepRemainder({ amount: 1_000n, proverTip: 5n, relayerTip: 950n, fee: 15n, fixed: [30n] }),
+      checkedMultiStepRemainder({ amount: 1_000n, proverTip: 5n, relayerTip: 950n, feePoolCut: 15n, fixed: [30n] }),
     ).toThrow(/fixed lanes \(995\) must be below/);
   });
 });
@@ -101,7 +101,7 @@ async function multiStepArgs(): Promise<MultiStepWithdrawalArgs> {
     from: await AztecAddress.random(),
     executor: EthAddress.random(),
     relayerTip: 20n,
-    fee: { amount: 0n, beneficiary: EthAddress.ZERO },
+    feePoolCut: { amount: 0n, beneficiary: EthAddress.ZERO },
     compiledRoute: {
       remainderRecipient: EthAddress.random().toChecksumString(),
       transfers: [{ amount: 30n, recipient: EthAddress.random().toChecksumString() }],

@@ -18,8 +18,8 @@ export type MultiStepWithdrawalArgs = {
   proverTip: bigint;
   /** Paid to the relayer that finalizes on L1. 0 for self-relay. */
   relayerTip: bigint;
-  /** Paid after `relayerTip` and before the route's transfers. With a zero amount, the build ignores `beneficiary`. */
-  fee: MultiStepFee;
+  /** Paid to the fee pool after `relayerTip` and before the route's transfers. With a zero amount, the build ignores `beneficiary`. */
+  feePoolCut: FeePoolCut;
   compiledRoute: CompiledRoute;
   /** Signs `recover`: ERC-1271 if it has code, else `personal_sign`. */
   recoveryAccount: EthAddress;
@@ -32,7 +32,7 @@ export type MultiStepWithdrawalArgs = {
   authwitNonce?: Fr;
 };
 
-export type MultiStepFee = {
+export type FeePoolCut = {
   amount: bigint;
   beneficiary: EthAddress;
 };
@@ -43,19 +43,19 @@ export type MultiStepWithdrawal = {
   recoverySalt: Fr;
 };
 
-/** The amount less the prover tip, `relayerTip`, the fee and the fixed lanes. Throws at zero, since steps need funds. */
+/** The amount less the prover tip, `relayerTip`, `feePoolCut` and the fixed lanes. Throws at zero, since steps need funds. */
 export function checkedMultiStepRemainder(p: {
   amount: bigint;
   proverTip: bigint;
   relayerTip: bigint;
-  fee: bigint;
+  feePoolCut: bigint;
   fixed: readonly bigint[];
 }) {
   const netAmount = withdrawalExecutionAmount(p.amount, p.proverTip);
-  const fixedSpend = p.fixed.reduce((sum, amount) => sum + amount, p.relayerTip + p.fee);
+  const fixedSpend = p.fixed.reduce((sum, amount) => sum + amount, p.relayerTip + p.feePoolCut);
   if (fixedSpend >= netAmount) {
     throw new Error(
-      `relayerTip, the fee and the fixed lanes (${fixedSpend}) must be below amount - proverTip (${netAmount})`,
+      `relayerTip, feePoolCut and the fixed lanes (${fixedSpend}) must be below amount - proverTip (${netAmount})`,
     );
   }
   return netAmount - fixedSpend;
@@ -71,13 +71,13 @@ export function buildMultiStepWithdrawal(args: MultiStepWithdrawalArgs): MultiSt
     amount: args.amount,
     proverTip: args.proverTip,
     relayerTip: args.relayerTip,
-    fee: args.fee.amount,
+    feePoolCut: args.feePoolCut.amount,
     fixed: args.compiledRoute.transfers.map(t => t.amount),
   });
   const recoverySalt = args.recoverySalt ?? Fr.random();
   const userPayload = encodeMultiStepPayload({
     ...args.compiledRoute,
-    transfers: [...feeTransfers(args.fee), ...args.compiledRoute.transfers],
+    transfers: [...feePoolCutTransfers(args.feePoolCut), ...args.compiledRoute.transfers],
     relayerTip: args.relayerTip,
     recoveryCommitment: deriveRecoveryCommitment(recoverySalt, args.recoveryAccount).toString(),
   });
@@ -102,12 +102,12 @@ export function buildMultiStepWithdrawal(args: MultiStepWithdrawalArgs): MultiSt
   return { operation, recoverySalt };
 }
 
-function feeTransfers(fee: MultiStepFee) {
-  if (fee.amount === 0n) {
+function feePoolCutTransfers(cut: FeePoolCut) {
+  if (cut.amount === 0n) {
     return [];
   }
-  if (fee.beneficiary.isZero()) {
-    throw new Error('A fee needs a beneficiary, else the executor rejects the transfer');
+  if (cut.beneficiary.isZero()) {
+    throw new Error('A fee pool cut needs a beneficiary, else the executor rejects the transfer');
   }
-  return [{ amount: fee.amount, recipient: fee.beneficiary.toChecksumString() }];
+  return [{ amount: cut.amount, recipient: cut.beneficiary.toChecksumString() }];
 }
