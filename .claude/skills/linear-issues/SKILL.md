@@ -11,7 +11,7 @@ Use the values and the rules below when the user asks you to file an issue for o
 
 - **Workspace**: `aztec-labs`.
 - **Team**: `Oxide` (key `OX`, id `fc5e00c7-2170-40d9-a3af-6dd357f7bffa`). Issue identifiers are `OX-<n>`.
-- **Project**: Call `mcp__linear-server__list_projects` with `team` set to `OX`. Select the open project whose name and summary match the topic of the issue. An open project has a status type that is not `completed` or `canceled`. If no open project matches, ask the user.
+- **Project**: Call `mcp__linear-server__list_projects` with `team` set to `OX`. Do not select a project whose status type is `completed`. Select the project whose name and summary match the topic of the issue. If no project matches, ask the user.
 - **Labels**: Use `Infrastructure` for work on `infra/`, `aws/`, `enclave/`, `.github/workflows/`, AWS provisioning, or CI. Use `Contract Development` for work on `l1-contracts/`, `noir-projects/`, or the protocol. Do not use `Contracts`, because it has the same meaning as `Contract Development`. Use only the labels that `mcp__linear-server__list_issue_labels` returns for team `OX`. Do not create a label.
 - **Assignee**: Use the primary owner from `CODEOWNERSHIP` at the repo root:
   1. Find the last line in `CODEOWNERSHIP` whose pattern matches the main path of the work. When several patterns match, the last one wins.
