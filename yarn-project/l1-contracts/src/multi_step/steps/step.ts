@@ -8,7 +8,7 @@ import {
   encodeFunctionData,
 } from 'viem';
 
-/** Zero, named so a route reads as a choice. */
+/** Zero min amount out, named so a route reads as a choice. */
 export const UNBOUNDED = 0n;
 
 export type AdapterConfig = { address: Address };
