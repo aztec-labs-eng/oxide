@@ -67,8 +67,7 @@ describe('readRelayerPrices', () => {
       minTip('frozen_deposits_refund', 28_270_600_000_000_000_000n),
       minTip('unprocessed_deposit_refund', 27_517_600_000_000_000_000n),
       breakEven('deposit', 1_089_943_502n),
-      breakEven('user_op', 364_530_744n),
-      breakEven('add_passkey', 457_787_610n),
+      breakEven('add_passkey', 364_530_744n),
     ]);
   });
 
@@ -87,8 +86,7 @@ describe('readRelayerPrices', () => {
       minTip('frozen_deposits_refund', 58_420_600_000_000_000_000n),
       minTip('unprocessed_deposit_refund', 56_917_600_000_000_000_000n),
       breakEven('deposit', 74_161_958n),
-      breakEven('user_op', 0n),
-      breakEven('add_passkey', 44_528_023n),
+      breakEven('add_passkey', 0n),
     ]);
   });
 
@@ -114,10 +112,9 @@ describe('readRelayerPrices', () => {
       minTip('frozen_deposits_refund', 30_270_600_000_000_000_000n, 'sUSDS'),
       minTip('unprocessed_deposit_refund', 29_517_600_000_000_000_000n, 'sUSDS'),
       breakEven('deposit', 148_323_917n, 'sUSDS'),
-      breakEven('user_op', 0n, 'sUSDS'),
-      breakEven('add_passkey', 89_056_047n, 'sUSDS'),
+      breakEven('add_passkey', 0n, 'sUSDS'),
     ]);
-    expect(prices.filter(price => price.tokenSymbol === 'USDC')).toHaveLength(7);
+    expect(prices.filter(price => price.tokenSymbol === 'USDC')).toHaveLength(6);
   });
 
   it('publishes only the withdrawal flows when the entry has no forwarding table', async () => {
@@ -140,11 +137,7 @@ describe('readRelayerPrices', () => {
     const { value, failures } = await readRelayerPrices({ client: fakeClient(NOW - 60n), manifest });
 
     expect(failures).toEqual([]);
-    expect(value.get('v1')).toEqual([
-      breakEven('deposit', 1_089_943_502n),
-      breakEven('user_op', 364_530_744n),
-      breakEven('add_passkey', 457_787_610n),
-    ]);
+    expect(value.get('v1')).toEqual([breakEven('deposit', 1_089_943_502n), breakEven('add_passkey', 364_530_744n)]);
   });
 
   it('fails the label when the price feed answer is stale', async () => {
@@ -191,7 +184,6 @@ describe('readRelayerPrices', () => {
       'withdrawal',
       'frozen_deposits_refund',
       'unprocessed_deposit_refund',
-      'user_op',
       'add_passkey',
     ]);
   });
@@ -199,13 +191,13 @@ describe('readRelayerPrices', () => {
   it('skips a sweep intent that the deposit subsidy does not subsidize', async () => {
     const manifest = manifestOf([entry({ ...WITH_SWEEPS, withdrawalSubsidy: ZERO_ADDRESS })]);
     const client = fakeClient(NOW - 60n, OperationExecutorAbi, {
-      $sweepGasCeilings: ([intent]) => (intent === SipaIntent.UserOp ? 0n : SWEEP_GAS_CEILINGS[intent as number]),
+      $sweepGasCeilings: ([intent]) => (intent === SipaIntent.AddPasskey ? 0n : SWEEP_GAS_CEILINGS[intent as number]),
     });
 
     const { value, failures } = await readRelayerPrices({ client, manifest });
 
     expect(failures).toEqual([]);
-    expect(value.get('v1')).toEqual([breakEven('deposit', 1_089_943_502n), breakEven('add_passkey', 457_787_610n)]);
+    expect(value.get('v1')).toEqual([breakEven('deposit', 1_089_943_502n)]);
   });
 
   it('fails the label when a kind read has a transient RPC error', async () => {
@@ -228,10 +220,9 @@ const SWEEP_GAS_DEPLOY_ALLOWANCE = 84_000n;
 const SWEEP_GAS_CEILINGS: Record<number, bigint> = {
   [SipaIntent.Deposit]: 270_000n,
   [SipaIntent.Registration]: 810_000n,
-  [SipaIntent.UserOp]: 740_000n,
-  [SipaIntent.AddPasskey]: 820_000n,
+  [SipaIntent.AddPasskey]: 740_000n,
 };
-const SWEEP_TIPS: Record<number, bigint> = { 1: E18 / 5n, 3: 0n, 4: (E18 * 35n) / 100n };
+const SWEEP_TIPS: Record<number, bigint> = { [SipaIntent.Deposit]: E18 / 5n, [SipaIntent.AddPasskey]: 0n };
 const BALANCES: Record<Address, bigint> = {
   [WITHDRAWAL_SUBSIDY]: 5n * E18,
   [DEPOSIT_SUBSIDY]: 10n * E18,

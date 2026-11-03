@@ -138,7 +138,8 @@ export type NameCoreContracts = {
   sipaFactory: string;
   depositSIPA: string;
   registrationSIPA: string;
-  userOpSIPA: string;
+  // Only a revision recorded before UserOpSIPA was removed has one. The factory of that revision keeps it blessed.
+  userOpSIPA?: string;
   // A revision recorded before the add-passkey SIPA has none.
   addPasskeySIPA?: string;
   namePortal: string;
@@ -151,8 +152,10 @@ export type NameCoreContracts = {
 
 // The SIPA implementations, by their Solidity `Intent` (`Intent.sol`). A new one repoints its intent; the factory keeps blessing the
 // earlier one.
-const implementationIntents = { depositSIPA: 1, registrationSIPA: 2, userOpSIPA: 3, addPasskeySIPA: 4 } as const;
+const implementationIntents = { depositSIPA: 1, registrationSIPA: 2, addPasskeySIPA: 4 } as const;
 const implementations = Object.keys(implementationIntents) as (keyof typeof implementationIntents)[];
+// The SIPA implementations that only earlier revisions recorded. A revision after them retires them.
+const removedImplementations = ['userOpSIPA'] as const;
 
 export type NameCoreBody = Json & {
   owner: string;
@@ -184,7 +187,7 @@ function parseContracts(value: unknown): NameCoreContracts {
     sipaFactory: at('sipaFactory'),
     depositSIPA: at('depositSIPA'),
     registrationSIPA: at('registrationSIPA'),
-    userOpSIPA: at('userOpSIPA'),
+    ...(c.userOpSIPA === undefined ? {} : { userOpSIPA: at('userOpSIPA') }),
     ...(c.addPasskeySIPA === undefined ? {} : { addPasskeySIPA: at('addPasskeySIPA') }),
     namePortal: at('namePortal'),
     registrationController: at('registrationController'),
@@ -694,11 +697,10 @@ export async function publishNameCore(args: string[]): Promise<void> {
   requireValue(release.chainId === accounts.l1ChainId, 'name-core state is on another chain than its accounts');
   const registry = accounts.contracts.nameRegistry;
   const controller = contractAddress(release, 'registrationController');
-  const contracts: Required<NameCoreContracts> = {
+  const contracts: Required<Omit<NameCoreContracts, (typeof removedImplementations)[number]>> = {
     sipaFactory: contractAddress(release, 'sipaFactory'),
     depositSIPA: contractAddress(release, 'depositSIPA'),
     registrationSIPA: contractAddress(release, 'registrationSIPA'),
-    userOpSIPA: contractAddress(release, 'userOpSIPA'),
     addPasskeySIPA: contractAddress(release, 'addPasskeySIPA'),
     namePortal: contractAddress(release, 'namePortal'),
     registrationController: controller,
@@ -719,7 +721,6 @@ export async function publishNameCore(args: string[]): Promise<void> {
     'NamePortal account factory',
   );
   linked(cast(rpc, controller, 'SIPA_FACTORY()(address)'), contracts.sipaFactory, 'controller factory');
-  linked(cast(rpc, contracts.userOpSIPA, 'ENTRY_POINT()(address)'), contracts.entryPoint, 'UserOpSIPA EntryPoint');
   linked(cast(rpc, contracts.addPasskeySIPA, 'ENTRY_POINT()(address)'), contracts.entryPoint, 'AddPasskeySIPA EntryPoint');
   linked(
     cast(rpc, contracts.addPasskeySIPA, 'ACCOUNT_FACTORY()(address)'),
@@ -785,18 +786,20 @@ export async function publishNameCore(args: string[]): Promise<void> {
     setResolver: contracts.resolver.toLowerCase(),
     blessDepositSIPA: contracts.depositSIPA.toLowerCase(),
     blessRegistrationSIPA: contracts.registrationSIPA.toLowerCase(),
-    blessUserOpSIPA: contracts.userOpSIPA.toLowerCase(),
     blessAddPasskeySIPA: contracts.addPasskeySIPA.toLowerCase(),
   };
   const previous = current?.record;
   const sipaFactoryGeneration = parseGeneration(selection.sipaFactoryGeneration, 'SIPAFactory generation');
-  // A new implementation retires the one it replaces. The factory keeps blessing it, so its SIPAs still sweep. A first
-  // implementation for an intent replaces nothing.
+  // A new implementation retires the one it replaces, and a removed implementation is retired. The factory keeps
+  // blessing it, so its SIPAs still sweep. A first implementation for an intent replaces nothing.
+  const retirable = [...implementations, ...removedImplementations];
+  const now = (name: (typeof retirable)[number]): string | undefined =>
+    (removedImplementations as readonly string[]).includes(name) ? undefined : contracts[name as keyof typeof contracts];
   const moved =
     previous &&
-    implementations.some(name => {
+    retirable.some(name => {
       const earlier = previous.contracts[name];
-      return earlier !== undefined && earlier.toLowerCase() !== contracts[name].toLowerCase();
+      return earlier !== undefined && earlier.toLowerCase() !== now(name)?.toLowerCase();
     });
   const retired = [
     ...((previous?.retired as Json[] | undefined) ?? []),
@@ -805,7 +808,7 @@ export async function publishNameCore(args: string[]): Promise<void> {
           {
             revision: current!.ref,
             ...Object.fromEntries(
-              implementations.filter(name => previous.contracts[name] !== undefined).map(name => [name, previous.contracts[name]]),
+              retirable.filter(name => previous.contracts[name] !== undefined).map(name => [name, previous.contracts[name]]),
             ),
           },
         ]

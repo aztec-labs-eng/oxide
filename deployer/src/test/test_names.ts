@@ -107,7 +107,6 @@ function units() {
       sipaFactory: hex('0', 39) + '2',
       depositSIPA: hex('0', 39) + '3',
       registrationSIPA: hex('0', 39) + '4',
-      userOpSIPA: hex('0', 38) + '1d',
       addPasskeySIPA: hex('0', 38) + '1e',
       namePortal: hex('0', 39) + '1',
       registrationController: hex('F', 40),
@@ -187,9 +186,10 @@ test('accounts keep their owner for life', () => {
   );
 });
 
-test('a name-core recorded before the add-passkey SIPA and the sweep gas ceilings still parses', () => {
+test('a name-core recorded with UserOpSIPA, before the add-passkey SIPA and the sweep gas ceilings, still parses', () => {
   const f = units();
-  const { addPasskeySIPA: _, ...contracts } = f.nameCoreCandidate().contracts as Json;
+  const { addPasskeySIPA: _, ...current } = f.nameCoreCandidate().contracts as Json;
+  const contracts = { ...current, userOpSIPA: hex('0', 38) + '1d' };
   const recorded = publishRevision(f.store, nameCoreUnit, 'nc-v1', f.nameCoreCandidate(f.accountsRef, { contracts, seed: fees }));
   assert.equal(recorded.published, true);
   assert.equal(recorded.record.contracts.addPasskeySIPA, undefined);

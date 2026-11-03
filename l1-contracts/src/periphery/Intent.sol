@@ -13,7 +13,6 @@ library Intents {
   Intent internal constant NONE = Intent.wrap(0);
   Intent internal constant DEPOSIT = Intent.wrap(1);
   Intent internal constant REGISTRATION = Intent.wrap(2);
-  Intent internal constant USER_OP = Intent.wrap(3);
   Intent internal constant ADD_PASSKEY = Intent.wrap(4);
 }
 
