@@ -5,8 +5,10 @@ import { type Address, createPublicClient, http, parseAbi } from 'viem';
 import { type BridgeSeedDocument, deploymentSeedSha256, parseSeed, readSeedDocument } from '../bridge/parse_bridge_seed.js';
 import {
   type ForwardingTableReceipt,
+  type IntentName,
   feeTokenRow,
   forwardingTableBridges,
+  intentNumbers,
   readForwardingTable,
   requireLive,
 } from '../forwarding_table/forwarding_table.js';
@@ -52,15 +54,20 @@ type Json = Record<string, unknown>;
 const decimal = /^(0|[1-9][0-9]*)$/;
 
 // The name-core seed: the registration fee token and the registration terms, which the controller takes as
-// constructor inputs. Sweep fees are per token, so the forwarding table holds them.
+// constructor inputs, and the sweep gas ceiling of each intent, which name-core sets on every deposit subsidy. Sweep
+// fees are per token, so the forwarding table holds them.
 export type NameCoreSeed = {
   feeTokenAddress: string;
   feeTokenCodeHash: string;
   registrationMin: string;
   registrationFee: string;
+  sweepGasCeilings: SweepGasCeilings;
 };
 
-const seedFields = ['feeTokenAddress', 'feeTokenCodeHash', 'registrationMin', 'registrationFee'];
+// The sweep gas ceilings, by the intent names of the forwarding table.
+export type SweepGasCeilings = Partial<Record<IntentName, string>>;
+
+const seedFields = ['feeTokenAddress', 'feeTokenCodeHash', 'registrationMin', 'registrationFee', 'sweepGasCeilings'];
 
 function positive(value: unknown, name: string): string {
   const text = stringField(value, name, decimal);
@@ -68,15 +75,29 @@ function positive(value: unknown, name: string): string {
   return text;
 }
 
-export function parseNameCoreSeedDocument(value: unknown): NameCoreSeed {
+function parseSweepGasCeilings(value: unknown): SweepGasCeilings {
+  const ceilings = record(value, 'sweep gas ceilings');
+  requireValue(Object.keys(ceilings).length > 0, 'sweep gas ceilings must list an intent');
+  for (const name of Object.keys(ceilings))
+    requireValue(name in intentNumbers, `sweep gas ceilings list an unknown intent: ${name}`);
+  return Object.fromEntries(
+    Object.keys(intentNumbers)
+      .filter(name => name in ceilings)
+      .map(name => [name, positive(ceilings[name], `${name} sweep gas ceiling`)]),
+  );
+}
+
+// A revision recorded before the seed held the sweep gas ceilings has none; a checked-in seed must hold them.
+export function parseNameCoreSeedDocument(value: unknown, { recorded = false } = {}): NameCoreSeed {
   const document = record(value, 'name-core seed');
   requireValue(
     Object.keys(document).length === 1 && 'deployment' in document,
     'name-core seed must contain only deployment',
   );
   const d = record(document.deployment, 'name-core seed deployment');
+  const required = recorded && !('sweepGasCeilings' in d) ? seedFields.filter(key => key !== 'sweepGasCeilings') : seedFields;
   requireValue(
-    Object.keys(d).every(key => seedFields.includes(key)) && seedFields.every(key => key in d),
+    Object.keys(d).every(key => seedFields.includes(key)) && required.every(key => key in d),
     'name-core seed deployment has missing or unexpected fields',
   );
   const seed: NameCoreSeed = {
@@ -84,6 +105,7 @@ export function parseNameCoreSeedDocument(value: unknown): NameCoreSeed {
     feeTokenCodeHash: stringField(d.feeTokenCodeHash, 'fee token code hash', bytes32).toLowerCase(),
     registrationMin: positive(d.registrationMin, 'registration minimum'),
     registrationFee: positive(d.registrationFee, 'registration fee'),
+    sweepGasCeilings: 'sweepGasCeilings' in d ? parseSweepGasCeilings(d.sweepGasCeilings) : {},
   };
   // A registration deposits its minimum less the registration fee into the Portal, so that amount must be positive.
   requireValue(
@@ -284,6 +306,10 @@ export function resolveNameCore(
       document,
     };
   }
+  // A deposit subsidy pays nothing for an intent with no ceiling.
+  for (const [key, row] of Object.entries(table.rows))
+    for (const name of Object.keys(row.intents))
+      requireValue(name in seed.sweepGasCeilings, `row ${key} lists ${name}, but the seed has no ${name} sweep gas ceiling`);
   const feeKey = feeTokenRow(table, seed.feeTokenAddress);
   const feeRow = table.rows[feeKey]!;
   requireValue(feeRow.intents.registration, `row ${feeKey} has the fee token, so it must list registration`);
@@ -322,12 +348,40 @@ function hclString(value: string): string {
   return JSON.stringify(value);
 }
 
-// The sweep gas ceiling that a deposit subsidy starts with, as [Solidity `Intent` (`Intent.sol`), gas]: deposit,
-// registration, user op, add passkey.
-const initialSweepGasCeilings = '[[1, 290000], [2, 810000], [3, 740000], [4, 820000]]';
+// The ceiling calls of one row's deposit subsidy. The subsidy starts with no ceilings, so it pays nothing until they
+// run.
+function sweepGasCeilingResources(key: string, ceilings: SweepGasCeilings): string[] {
+  return Object.entries(ceilings).flatMap(([name, gas]) => {
+    const call = `setSweepGasCeiling_${key}_${name}`;
+    const intent = intentNumbers[name as IntentName];
+    return [
+      '',
+      `variable "previousSweepGasCeiling_${key}_${name}" {`,
+      '  type = string',
+      '  default = "0"',
+      '}',
+      '',
+      `resource "call" "${call}" {`,
+      `  target = contracts.depositSubsidy_${key}`,
+      '  method = "setSweepGasCeiling"',
+      `  args = [${intent}, ${hclString(gas!)}]`,
+      '  owner_only = true',
+      `  after = [contracts.depositSubsidy_${key}]`,
+      '}',
+      '',
+      `resource "check" "${call}Result" {`,
+      `  target = calls.${call}`,
+      '  getter = "$sweepGasCeilings"',
+      `  args = [${intent}]`,
+      `  before = var.previousSweepGasCeiling_${key}_${name}`,
+      `  equals = ${hclString(gas!)}`,
+      '}',
+    ];
+  });
+}
 
-// The deposit subsidy of one row, its Portal and price feed, and the subsidy's config. The deployer writes them,
-// because Etherplan has no loops.
+// The deposit subsidy of one row, its Portal and price feed, and the subsidy's config and sweep gas ceilings. The
+// deployer writes them, because Etherplan has no loops.
 export function rowResources(key: string, row: {
   portal: string;
   portalCodeHash: string;
@@ -335,6 +389,7 @@ export function rowResources(key: string, row: {
   priceFeed: string;
   priceFeedCodeHash: string;
   config: string[];
+  sweepGasCeilings: SweepGasCeilings;
 }): string {
   const config = `[${row.config.map(hclString).join(', ')}]`;
   return `${[
@@ -371,7 +426,7 @@ export function rowResources(key: string, row: {
     '    externals.operationExecutor.address,',
     `    externals.priceFeed_${key}.address,`,
     '    contracts.sipaFactory.address,',
-    `    ${initialSweepGasCeilings},`,
+    '    [],',
     '  ]',
     `  after = [externals.portal_${key}, externals.operationExecutor, externals.priceFeed_${key}, contracts.sipaFactory]`,
     '}',
@@ -406,6 +461,7 @@ export function rowResources(key: string, row: {
     `  before = var.previousDepositConfig_${key}`,
     `  equals = ${config}`,
     '}',
+    ...sweepGasCeilingResources(key, row.sweepGasCeilings),
   ].join('\n')}\n`;
 }
 
@@ -430,7 +486,11 @@ function depositConfig(document: BridgeSeedDocument): string[] {
 }
 
 // The rows file of a run: the channel's executor and one block for each row whose bridge enables subsidies.
-function rowsEthp(rows: Record<string, TableRow>, executor: { address: string; codeHash: string }): string {
+function rowsEthp(
+  rows: Record<string, TableRow>,
+  executor: { address: string; codeHash: string },
+  sweepGasCeilings: SweepGasCeilings,
+): string {
   const keys = Object.keys(rows).sort().filter(key => rows[key]!.document.deployment.withdrawalSubsidyEnabled);
   if (keys.length === 0) return '';
   const blocks = keys.map(key => {
@@ -442,6 +502,7 @@ function rowsEthp(rows: Record<string, TableRow>, executor: { address: string; c
       priceFeed: document.deployment.withdrawalPriceFeedAddress,
       priceFeedCodeHash: document.deployment.withdrawalPriceFeedCodeHash,
       config: depositConfig(document),
+      sweepGasCeilings,
     });
   });
   return [executorResource(executor), ...blocks].join('\n');
@@ -551,7 +612,7 @@ export function prepareNameCore(args: string[]): void {
     }),
     { mode: 0o600 },
   );
-  writeFileSync(rowsFile, rowsEthp(resolved.rows, resolved.channel.executor));
+  writeFileSync(rowsFile, rowsEthp(resolved.rows, resolved.channel.executor, seed.seed.sweepGasCeilings));
   // The values the repoint calls left at the last publish; a repoint must start from them.
   writeJson(
     path.join(directory, 'name-core-calls.json'),
@@ -588,7 +649,10 @@ export function prepareNameCore(args: string[]): void {
   );
 }
 
-const depositConfigAbi = parseAbi(['function $depositConfig() view returns (uint256, uint256, uint256)']);
+const depositSubsidyAbi = parseAbi([
+  'function $depositConfig() view returns (uint256, uint256, uint256)',
+  'function $sweepGasCeilings(uint8 intent) view returns (uint256)',
+]);
 
 // publish_name_core OUTPUT_DIR BUCKET ENVIRONMENT NAME_CORE_ID
 export async function publishNameCore(args: string[]): Promise<void> {
@@ -683,7 +747,7 @@ export async function publishNameCore(args: string[]): Promise<void> {
     );
     const config = await client.readContract({
       address: subsidy as Address,
-      abi: depositConfigAbi,
+      abi: depositSubsidyAbi,
       functionName: '$depositConfig',
     });
     requireValue(
@@ -692,6 +756,16 @@ export async function publishNameCore(args: string[]): Promise<void> {
     );
     depositSubsidies[key] = subsidy;
     subsidyCalls[`setDepositConfig_${key}`] = config.map(value => value.toString());
+    for (const [name, gas] of Object.entries(seed.seed.sweepGasCeilings)) {
+      const ceiling = await client.readContract({
+        address: subsidy as Address,
+        abi: depositSubsidyAbi,
+        functionName: '$sweepGasCeilings',
+        args: [intentNumbers[name as IntentName]],
+      });
+      requireValue(ceiling.toString() === gas, `row ${key} ${name} sweep gas ceiling differs from the name-core seed`);
+      subsidyCalls[`setSweepGasCeiling_${key}_${name}`] = gas;
+    }
   }
   const calls: Json = {
     ...subsidyCalls,
@@ -762,6 +836,6 @@ export function nameCoreAccounts(store: Store, nameCore: NameCoreReceipt): Accou
 
 // The name-core seed a revision recorded.
 export function nameCoreSeed(nameCore: NameCoreReceipt): NameCoreSeed {
-  return parseNameCoreSeedDocument({ deployment: nameCore.seed });
+  return parseNameCoreSeedDocument({ deployment: nameCore.seed }, { recorded: true });
 }
 
