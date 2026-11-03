@@ -124,6 +124,8 @@ A `UserOp` SIPA runs one ERC-4337 user operation for an account through the Entr
 
 The intent can name a precondition and a postcondition: the expected hashes of a view call result before and after the operation. A zero hash skips that condition. If a condition fails, the sweep reverts and the funds stay in the SIPA. If someone already submitted the operation, the SIPA does not run it again.
 
+An `AddPasskey` SIPA runs one fixed user operation: it adds one passkey to the account, writes the new record to the current `AccountMetadataRegistry` and notifies the `NamePortal`. The SIPA builds the operation itself, so a relayer runs only that operation, and only for an account of the account factory.
+
 ## SIPAFactory
 
 The `SIPAFactory` deploys each SIPA as a clone of an intent implementation. The clone arguments are the intent hash, the recovery commitment, the rollup version, the resweepable flag and the forwarding table. The implementations have no portal and no fee. A clone reads its portal and its tip from its table.
