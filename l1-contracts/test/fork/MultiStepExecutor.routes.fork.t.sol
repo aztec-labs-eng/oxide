@@ -40,6 +40,8 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
   address internal constant USDS = 0xdC035D45d973E3EC169d2276DDab16f1e407384F;
   address internal constant SUSDS = 0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD;
   address internal constant WA_ETH_USDC = 0xD4fa2D31b7968E448877f69A96DE69f5de8cD23E;
+  IERC4626 internal constant GAUNTLET_DAI_CORE = IERC4626(0x500331c9fF24D9d11aee6B07734Aa72343EA74a5);
+  IERC4626 internal constant IMF_USDS = IERC4626(0xdef1Fce2df6270Fdf7E1214343BeBbaB8583D43d);
   uint24 internal constant POOL_FEE_500 = 500;
   ITokenMessengerV2 internal constant CCTP_TOKEN_MESSENGER =
     ITokenMessengerV2(0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d);
@@ -90,6 +92,11 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
   uint256 internal constant SAVINGS_EXIT_USDC_BAND_HIGH = 2210e6;
   uint256 internal constant SAVINGS_EXIT_DAI_BAND_HIGH = 2210e18;
   uint256 internal constant LIFI_USDC_MIN_OUT = 2490e6;
+  bytes32 internal constant VAULT_COMMITMENT = keccak256("vaultCommitment");
+  uint256 internal constant BPS = 10_000;
+  uint256 internal constant VAULT_ENTRY_BUFFER_BPS = 10;
+  uint256 internal constant VAULT_HOLDING_PERIOD = 1 days;
+  uint256 internal constant VAULT_ROUNDING = 3;
 
   uint256 internal constant PLAIN_GAS_CEILING = 386_000;
   uint256 internal constant USDC_GAS_CEILING = 498_000;
@@ -103,10 +110,16 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
   uint256 internal constant LIFI_GAS_CEILING = 496_000;
   uint256 internal constant CCTP_GAS_CEILING = 609_000;
   uint256 internal constant ACROSS_GAS_CEILING = 685_000;
+  uint256 internal constant DAI_VAULT_ENTRY_GAS_CEILING = 953_000;
+  uint256 internal constant DAI_VAULT_EXIT_GAS_CEILING = 840_000;
+  uint256 internal constant USDS_VAULT_ENTRY_GAS_CEILING = 1_453_000;
+  uint256 internal constant USDS_VAULT_EXIT_GAS_CEILING = 1_265_000;
 
   OxidePortal internal daiPortal;
   OxidePortal internal wethPortal;
   OxidePortal internal sUsdsPortal;
+  OxidePortal internal daiVaultPortal;
+  OxidePortal internal usdsVaultPortal;
   MultiStepExecutor internal executor;
   AcrossAdapter internal acrossAdapter;
   CctpAdapter internal cctpAdapter;
@@ -133,6 +146,8 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
     daiPortal = _buildPortal(address(DAI));
     wethPortal = _buildPortal(WETH);
     sUsdsPortal = _buildPortal(SUSDS);
+    daiVaultPortal = _buildPortal(address(GAUNTLET_DAI_CORE));
+    usdsVaultPortal = _buildPortal(address(IMF_USDS));
     executor = new MultiStepExecutor();
     acrossAdapter = new AcrossAdapter(ACROSS_SPOKE_POOL);
     cctpAdapter = new CctpAdapter(CCTP_TOKEN_MESSENGER, USDC);
@@ -310,6 +325,18 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
     _assertNothingSticks();
   }
 
+  function test_GivenADaiMetaMorphoVault_WhenMovedInAndOut_ThenTheDaiPortalGetsTheDaiBackLessTheTips() external {
+    (uint256 entryGas, uint256 exitGas) = _vaultRoundTrip(GAUNTLET_DAI_CORE, daiVaultPortal, false, "DAI vault");
+    assertLe(entryGas, DAI_VAULT_ENTRY_GAS_CEILING);
+    assertLe(exitGas, DAI_VAULT_EXIT_GAS_CEILING);
+  }
+
+  function test_GivenAUsdsMetaMorphoVault_WhenMovedInAndOut_ThenTheDaiPortalGetsTheDaiBackLessTheTips() external {
+    (uint256 entryGas, uint256 exitGas) = _vaultRoundTrip(IMF_USDS, usdsVaultPortal, true, "USDS vault");
+    assertLe(entryGas, USDS_VAULT_ENTRY_GAS_CEILING);
+    assertLe(exitGas, USDS_VAULT_EXIT_GAS_CEILING);
+  }
+
   function test_GivenTheLifiIntentHookRoute_WhenRelayedAndSolved_ThenTheRecipientGetsWaEthUsdcForTheUsdc() external {
     uint256 shares = IERC4626(WA_ETH_USDC).previewDeposit(LIFI_USDC_MIN_OUT);
     LifiIntentAdapter.Open memory open =
@@ -469,6 +496,80 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
     MultiStepExecutor.Step[] memory _stepList
   ) internal pure returns (MultiStepExecutor.UserPayload memory) {
     return _payload(TIP, keccak256("recovery"), _remainderRecipient, _transferList, _stepList);
+  }
+
+  function _vaultRoundTrip(IERC4626 _vault, OxidePortal _vaultPortal, bool _viaUsds, string memory _route)
+    internal
+    returns (uint256 entryGas, uint256 exitGas)
+  {
+    uint256 minShares = (_vault.convertToShares(SWAPPED) * (BPS - VAULT_ENTRY_BUFFER_BPS)) / BPS;
+    MultiStepExecutor.UserPayload memory entry = _vaultEntryPayload(_vault, _vaultPortal, minShares, _viaUsds);
+    _logPayloadBytes(string.concat(_route, " entry"), entry);
+    vm.expectCall(address(_vaultPortal), abi.encodeWithSelector(IOxidePortal.deposit.selector, VAULT_COMMITMENT));
+
+    entryGas = _relay(entry);
+    console2.log(string.concat("fork: ", _route, " entry route, portal withdraw gas:"), entryGas);
+
+    uint256 shares = _vault.balanceOf(address(_vaultPortal));
+    assertGe(shares, minShares);
+    _assertTipPaidAndNothingSticks();
+
+    vm.warp(block.timestamp + VAULT_HOLDING_PERIOD);
+    uint256 minAssets = _vault.convertToAssets(shares - TIP);
+    MultiStepExecutor.UserPayload memory exit = _vaultExitPayload(_vault, minAssets, _viaUsds);
+    _logPayloadBytes(string.concat(_route, " exit"), exit);
+    vm.expectCall(address(daiPortal), abi.encodeWithSelector(IOxidePortal.deposit.selector, DAI_REDEPOSIT_COMMITMENT));
+
+    exitGas = _relayOn(_vaultPortal, address(_vault), shares, exit);
+    console2.log(string.concat("fork: ", _route, " exit route, portal withdraw gas:"), exitGas);
+
+    uint256 returned = DAI.balanceOf(address(daiPortal));
+    assertGe(returned, minAssets);
+    assertGe(returned + _vault.convertToAssets(TIP) + VAULT_ROUNDING, SWAPPED);
+    assertEq(_vault.balanceOf(relayer), TIP);
+    assertEq(_vault.balanceOf(address(_vaultPortal)), 0);
+    _assertNothingSticks();
+  }
+
+  function _vaultEntryPayload(IERC4626 _vault, OxidePortal _vaultPortal, uint256 _minShares, bool _viaUsds)
+    internal
+    view
+    returns (MultiStepExecutor.UserPayload memory)
+  {
+    MultiStepExecutor.Step memory deposit = _erc4626DepositStep(_vault, MAX, _minShares, address(depositAdapter));
+    MultiStepExecutor.Step memory toPortal = _portalDepositStep(_vaultPortal, MAX, VAULT_COMMITMENT);
+    if (_viaUsds) {
+      return _routePayload(
+        address(skyConverterAdapter),
+        _noTransfers(),
+        _steps(_daiToUsdsStep(MAX, address(erc4626Adapter)), deposit, toPortal)
+      );
+    }
+    return _routePayload(address(erc4626Adapter), _noTransfers(), _steps(deposit, toPortal));
+  }
+
+  function _vaultExitPayload(IERC4626 _vault, uint256 _minAssets, bool _viaUsds)
+    internal
+    view
+    returns (MultiStepExecutor.UserPayload memory)
+  {
+    MultiStepExecutor.Step memory toPortal = _portalDepositStep(daiPortal, MAX, DAI_REDEPOSIT_COMMITMENT);
+    if (_viaUsds) {
+      return _routePayload(
+        address(erc4626Adapter),
+        _noTransfers(),
+        _steps(
+          _erc4626RedeemStep(_vault, MAX, _minAssets, address(skyConverterAdapter)),
+          _usdsToDaiStep(MAX, address(depositAdapter)),
+          toPortal
+        )
+      );
+    }
+    return _routePayload(
+      address(erc4626Adapter),
+      _noTransfers(),
+      _steps(_erc4626RedeemStep(_vault, MAX, _minAssets, address(depositAdapter)), toPortal)
+    );
   }
 
   function _usdcPayload(uint256 _minOut) internal view returns (MultiStepExecutor.UserPayload memory) {
@@ -698,6 +799,8 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
       assertEq(USDT.balanceOf(holders[i]), 0, "no USDT sticks");
       assertEq(IERC20(WETH).balanceOf(holders[i]), 0, "no WETH sticks");
       assertEq(IERC20(SUSDS).balanceOf(holders[i]), 0, "no sUSDS sticks");
+      assertEq(GAUNTLET_DAI_CORE.balanceOf(holders[i]), 0, "no DAI vault shares stick");
+      assertEq(IMF_USDS.balanceOf(holders[i]), 0, "no USDS vault shares stick");
       assertEq(holders[i].balance, 0, "no ETH sticks");
     }
   }
