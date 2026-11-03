@@ -11,6 +11,9 @@ import {
 /** Zero min amount out, named so a route reads as a choice. */
 export const UNBOUNDED = 0n;
 
+/** The address that stands for ETH in a route. */
+export const ETH: Address = '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE';
+
 export type AdapterConfig = { address: Address };
 
 /** The chain of the executor and of every adapter. */
