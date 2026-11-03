@@ -1,0 +1,119 @@
+name: Sync main into next
+
+# Every night before the nightly deployment (02:00 UTC), merges main into next through a PR that merges itself when CI
+# passes. The PR must merge with a merge commit: a squash or a rebase drops the main parent, and the next sync then
+# shows again the conflicts that this one resolved.
+#
+# The PR author is the oxide-bot GitHub App, with read and write access to contents, pull requests and workflows. A PR
+# that GITHUB_TOKEN opens does not start CI, so the App is necessary. The App can bypass the review rule of next, but
+# not its required checks. The PR contains only the merge commit of the App and commits of main, which have their own
+# review:
+# - The App key is in the sync-next environment, which only main can use. A workflow on another branch cannot read it.
+# - Only the App can push to bot/** branches (ruleset), so no person can add a commit to the PR that merges itself.
+#
+# When the merge has conflicts, the job fails. A person resolves them in a usual PR from their own branch, with review.
+# The first run after that PR merges finds that next contains main.
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-main-into-next
+  cancel-in-progress: false
+
+env:
+  SYNC_BRANCH: bot/sync-main-into-next
+
+jobs:
+  sync:
+    name: Merge main into next
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: sync-next
+    timeout-minutes: 10
+    steps:
+      - name: Get the App token
+        id: app-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.OXIDE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.OXIDE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: next
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Merge main into the sync branch and open the PR
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: |
+          set -euo pipefail
+          user_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git fetch origin main next
+          git fetch origin "+refs/heads/$SYNC_BRANCH:refs/remotes/origin/$SYNC_BRANCH" 2>/dev/null || true
+
+          pr=$(gh pr list --base next --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // empty')
+
+          if git merge-base --is-ancestor origin/main origin/next; then
+            # A person merged main in another PR. An open sync PR is now out of date.
+            if [[ -n $pr ]]; then
+              gh pr close "$pr" --comment "next already contains main. The sync workflow closed this PR."
+            fi
+            echo "next already contains main." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # The sync branch is the merge of the current next and main, and nothing more. When it already is, keep it,
+          # so that the PR does not start CI again.
+          if git rev-parse --verify --quiet "origin/$SYNC_BRANCH" >/dev/null &&
+            [[ $(git rev-parse "origin/$SYNC_BRANCH^1") == $(git rev-parse origin/next) ]] &&
+            [[ $(git rev-parse "origin/$SYNC_BRANCH^2" 2>/dev/null) == $(git rev-parse origin/main) ]]; then
+            echo "The sync branch already merges the current next and main."
+          else
+            git checkout -B "$SYNC_BRANCH" origin/next
+            if ! git merge --no-ff --no-edit -m "chore: merge main into next" origin/main; then
+              conflicts=$(git diff --name-only --diff-filter=U)
+              git merge --abort
+              {
+                echo "## main does not merge into next without conflicts"
+                echo
+                echo "Files with conflicts:"
+                echo '```'
+                echo "$conflicts"
+                echo '```'
+                echo "Resolve them in a PR from your own branch. Merge that PR with \"Create a merge commit\":"
+                echo '```sh'
+                echo "git fetch origin && git checkout -B chore/merge-main-into-next origin/next"
+                echo "git merge origin/main   # resolve, then commit"
+                echo "git push -u origin chore/merge-main-into-next"
+                echo "gh pr create --base next --title 'chore: merge main into next'"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::main does not merge into next without conflicts. See the step summary."
+              exit 1
+            fi
+            git push --force origin "HEAD:refs/heads/$SYNC_BRANCH"
+          fi
+
+          if [[ -z $pr ]]; then
+            body=$(printf '%s\n\n%s\n' \
+              "Merges main into next. The Sync main into next workflow opened this PR and updates it every night." \
+              'Merge it with "Create a merge commit". Do not squash or rebase: that drops the main parent, and the next sync shows the same conflicts again.')
+            pr=$(gh pr create --base next --head "$SYNC_BRANCH" --title "chore: merge main into next" --body "$body" | grep -oE '[0-9]+$')
+          fi
+          if [[ $(gh pr view "$pr" --json autoMergeRequest --jq '.autoMergeRequest != null') != true ]]; then
+            gh pr merge "$pr" --auto --merge
+          fi
+          echo "Sync PR: #$pr merges main@$(git rev-parse --short origin/main) (auto-merge with a merge commit)" >> "$GITHUB_STEP_SUMMARY"
