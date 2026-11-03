@@ -1,7 +1,7 @@
 import type { Address } from 'viem';
 
 import { SkyConverterAdapterAbi } from '../../artifacts.js';
-import { adapterSteps } from './step.js';
+import { adapterSteps, coreSteps } from './step.js';
 
 export type SkyConverterConfig<Dai extends Address = Address, Usds extends Address = Address> = {
   address: Address;
@@ -13,6 +13,7 @@ export function skyConverterSteps<Dai extends Address, Usds extends Address>(c: 
   const define = adapterSteps(c.address, SkyConverterAdapterAbi);
   return {
     ...c,
+    ...coreSteps(c.address),
     daiToUsds() {
       return define.step({ fn: 'daiToUsds', in: c.dai, out: c.usds, args: s => [s.amount, s.recipient] as const });
     },
