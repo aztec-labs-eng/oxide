@@ -138,7 +138,7 @@ export type NameCoreContracts = {
   sipaFactory: string;
   depositSIPA: string;
   registrationSIPA: string;
-  userOpSIPA: string;
+  addPasskeySIPA: string;
   namePortal: string;
   registrationController: string;
   entryPoint: string;
@@ -149,7 +149,7 @@ export type NameCoreContracts = {
 
 // The SIPA implementations, by their Solidity `Intent` (`Intent.sol`). A new one repoints its intent; the factory keeps blessing the
 // earlier one.
-const implementationIntents = { depositSIPA: 1, registrationSIPA: 2, userOpSIPA: 3 } as const;
+const implementationIntents = { depositSIPA: 1, registrationSIPA: 2, addPasskeySIPA: 4 } as const;
 const implementations = Object.keys(implementationIntents) as (keyof typeof implementationIntents)[];
 
 export type NameCoreBody = Json & {
@@ -182,7 +182,7 @@ function parseContracts(value: unknown): NameCoreContracts {
     sipaFactory: at('sipaFactory'),
     depositSIPA: at('depositSIPA'),
     registrationSIPA: at('registrationSIPA'),
-    userOpSIPA: at('userOpSIPA'),
+    addPasskeySIPA: at('addPasskeySIPA'),
     namePortal: at('namePortal'),
     registrationController: at('registrationController'),
     entryPoint: at('entryPoint'),
@@ -695,7 +695,7 @@ export async function publishNameCore(args: string[]): Promise<void> {
     sipaFactory: contractAddress(release, 'sipaFactory'),
     depositSIPA: contractAddress(release, 'depositSIPA'),
     registrationSIPA: contractAddress(release, 'registrationSIPA'),
-    userOpSIPA: contractAddress(release, 'userOpSIPA'),
+    addPasskeySIPA: contractAddress(release, 'addPasskeySIPA'),
     namePortal: contractAddress(release, 'namePortal'),
     registrationController: controller,
     // A compile-time constant of RegistrationController, not a deployment output.
@@ -715,7 +715,14 @@ export async function publishNameCore(args: string[]): Promise<void> {
     'NamePortal account factory',
   );
   linked(cast(rpc, controller, 'SIPA_FACTORY()(address)'), contracts.sipaFactory, 'controller factory');
-  linked(cast(rpc, contracts.userOpSIPA, 'ENTRY_POINT()(address)'), contracts.entryPoint, 'UserOpSIPA EntryPoint');
+  linked(cast(rpc, contracts.addPasskeySIPA, 'ENTRY_POINT()(address)'), contracts.entryPoint, 'AddPasskeySIPA EntryPoint');
+  linked(
+    cast(rpc, contracts.addPasskeySIPA, 'ACCOUNT_FACTORY()(address)'),
+    resolved.accounts.contracts.accountFactory,
+    'AddPasskeySIPA account factory',
+  );
+  linked(cast(rpc, contracts.addPasskeySIPA, 'NAME_REGISTRY()(address)'), registry, 'AddPasskeySIPA registry');
+  linked(cast(rpc, contracts.addPasskeySIPA, 'NAME_PORTAL()(address)'), contracts.namePortal, 'AddPasskeySIPA NamePortal');
   linked(cast(rpc, controller, 'FEE_TOKEN()(address)'), seed.seed.feeTokenAddress, 'controller fee token');
   for (const name of implementations)
     linked(
@@ -773,7 +780,7 @@ export async function publishNameCore(args: string[]): Promise<void> {
     setResolver: contracts.resolver.toLowerCase(),
     blessDepositSIPA: contracts.depositSIPA.toLowerCase(),
     blessRegistrationSIPA: contracts.registrationSIPA.toLowerCase(),
-    blessUserOpSIPA: contracts.userOpSIPA.toLowerCase(),
+    blessAddPasskeySIPA: contracts.addPasskeySIPA.toLowerCase(),
   };
   const previous = current?.record;
   const sipaFactoryGeneration = parseGeneration(selection.sipaFactoryGeneration, 'SIPAFactory generation');

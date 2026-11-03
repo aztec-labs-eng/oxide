@@ -3,44 +3,30 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
-  AccountMetadataRegistryAbi,
+  type AddPasskeyIntent,
   CANONICAL_ENTRY_POINT_V08,
+  type PackedUserOperation,
   type R1PublicKeyArg,
   type SipaDeployArgs,
   SipaIntent,
-  type UserOpIntent,
   type UserRecordArg,
   buildSipaDeployAndSweepOperation,
-  conditionHash,
   encodeAddAuthKey,
+  encodeAddPasskeyIntentData,
+  encodeAddPasskeyProofs,
   encodeExecuteBatch,
-  encodeRemoveAuthKey,
   encodeSetUserRecord,
-  encodeUserOpIntentData,
-  encodeUserOpProofs,
   getAccountNonce,
   getAuthKeys,
   getUserOpHash,
   packU128LimbsToBytes32,
   predictSIPA,
-  readConditionHash,
-  userOpOfIntent,
 } from '@oxide/l1-contracts';
 import type { BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
-import {
-  type Address,
-  type Hex,
-  type PublicClient,
-  bytesToHex,
-  concat,
-  encodeFunctionData,
-  encodeFunctionResult,
-  keccak256,
-  stringToHex,
-} from 'viem';
+import { type Address, type Hex, type PublicClient, bytesToHex, concat, keccak256, stringToHex } from 'viem';
 
 import { USER_OP_VERIFICATION_GAS, recordUpdateCalls } from './record_update.js';
 
@@ -75,17 +61,13 @@ export async function findPasskey(
 export interface RotationIntent {
   sharedSecretSalt: Fr;
   newRecord: UserRecordArg;
-  intent: UserOpIntent;
+  intent: AddPasskeyIntent;
   deployArgs: SipaDeployArgs;
   sipa: Address;
   userOpHash: Hex;
 }
 
-/**
- * A rotation of `owner` to `recipient`: one user operation adds the `add` passkeys, removes the `remove` ones, and
- * points the record to `recipient`. The deposit subsidy covers the gas of one add and one remove, so a larger rotation
- * costs the relayer more than the subsidy pays.
- */
+/** A rotation of `owner` to `recipient`: one user operation adds the `add` passkey and points the record to `recipient`. */
 export async function buildRotationIntent(
   publicClient: PublicClient,
   args: {
@@ -99,88 +81,30 @@ export async function buildRotationIntent(
     /** The owner's record before the rotation. */
     record: UserRecordArg;
     recipient: AztecAddress;
-    add: { passkey: R1PublicKeyArg; credentialId: Hex; encryptedWalletKey: Hex }[];
-    remove: R1PublicKeyArg[];
+    add: { passkey: R1PublicKeyArg; credentialId: Hex; encryptedWalletKey: Hex };
   },
 ): Promise<RotationIntent> {
-  const { owner, metadataRegistry, rollupVersion } = args;
+  const { owner, rollupVersion } = args;
   const newRecord: UserRecordArg = { ...args.record, l2Address: args.recipient.toString() as Hex };
   const sharedSecretSalt = Fr.random();
-  const readRecord = encodeFunctionData({
-    abi: AccountMetadataRegistryAbi,
-    functionName: 'getUserRecord',
-    args: [owner],
-  });
-  const [nonce, preconditionHash, recipientCommitment, authKeys] = await Promise.all([
+  const [nonce, recipientCommitment] = await Promise.all([
     getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner),
-    readConditionHash(publicClient, metadataRegistry, readRecord),
     computeRecipientCommitment(sharedSecretSalt, args.recipient),
-    args.remove.length > 0 ? getAuthKeys(publicClient, owner) : [],
   ]);
-  const changed = [...args.add.map(({ passkey }) => passkey), ...args.remove];
-  const repeated = changed.find((a, i) => changed.findIndex(b => sameKey(a, b)) !== i);
-  if (repeated) {
-    throw new Error(`A rotation changes each passkey once, but it changes passkey ${repeated.qx} twice`);
-  }
-  if (args.remove.length > 0 && authKeys.length + args.add.length - args.remove.length < 1) {
-    throw new Error('A rotation must leave the account at least one passkey');
-  }
-  // The batch adds first, so a removal never takes the account's last key. Removal swaps the last key into the removed
-  // slot, so the batch removes from the highest index down.
-  const removals = args.remove
-    .map(passkey => {
-      const index = authKeys.findIndex(({ key }) => sameKey(key, passkey));
-      if (index < 0) {
-        throw new Error(`The account ${owner} has no passkey ${passkey.qx}`);
-      }
-      return { index: BigInt(index), passkey };
-    })
-    .sort((a, b) => Number(b.index - a.index));
-  const intent: UserOpIntent = {
-    owner,
-    nonce,
-    callData: encodeExecuteBatch([
-      ...args.add.map(({ passkey, credentialId, encryptedWalletKey }) => ({
-        target: owner,
-        value: 0n,
-        data: encodeAddAuthKey(passkey, passkeyMetadata(credentialId, encryptedWalletKey)),
-      })),
-      ...removals.map(({ index, passkey }) => ({
-        target: owner,
-        value: 0n,
-        data: encodeRemoveAuthKey(index, passkey),
-      })),
-      ...recordUpdateCalls({
-        owner,
-        metadataRegistry,
-        writeData: encodeSetUserRecord(owner, newRecord),
-        namePortal: args.namePortal,
-        namePortalRecipient: args.recipient.toString() as Hex,
-        rollupVersion,
-      }),
-    ]),
-    accountGasLimits: packU128LimbsToBytes32(
-      USER_OP_VERIFICATION_GAS,
-      CALL_GAS + ADD_GAS * BigInt(args.add.length) + REMOVE_GAS * BigInt(removals.length),
-    ),
-    precondition: {
-      target: metadataRegistry,
-      data: readRecord,
-      resultHash: preconditionHash,
-    },
-    postcondition: {
-      target: metadataRegistry,
-      data: readRecord,
-      resultHash: conditionHash(
-        encodeFunctionResult({ abi: AccountMetadataRegistryAbi, functionName: 'getUserRecord', result: newRecord }),
-      ),
-    },
+  const intent: AddPasskeyIntent = {
     rollupVersion,
     recipientCommitment: bytesToHex(recipientCommitment.toBuffer()),
+    owner,
+    nonce,
+    accountGasLimits: packU128LimbsToBytes32(USER_OP_VERIFICATION_GAS, CALL_GAS),
+    record: newRecord,
+    namePortalRecipient: args.recipient.toString() as Hex,
+    key: args.add.passkey,
+    metadata: passkeyMetadata(args.add.credentialId, args.add.encryptedWalletKey),
   };
   const deployArgs: SipaDeployArgs = {
     implementation: args.implementation,
-    intentHash: keccak256(encodeUserOpIntentData(intent)),
+    intentHash: keccak256(encodeAddPasskeyIntentData(intent)),
     recoveryCommitment: deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(owner)).toString() as Hex,
     rollupVersion,
     resweepable: false,
@@ -196,7 +120,7 @@ export async function buildRotationIntent(
     deployArgs.resweepable,
     deployArgs.forwardingTable,
   );
-  const userOpHash = await getUserOpHash(publicClient, CANONICAL_ENTRY_POINT_V08, userOpOfIntent(intent));
+  const userOpHash = await getUserOpHash(publicClient, CANONICAL_ENTRY_POINT_V08, userOpOf(intent, args));
   return { sharedSecretSalt, newRecord, intent, deployArgs, sipa, userOpHash };
 }
 
@@ -215,13 +139,13 @@ export function buildRotationSweep(
   return buildSipaDeployAndSweepOperation({
     sipa: rotation.sipa,
     sipaFactory: args.sipaFactory,
-    intent: SipaIntent.UserOp,
+    intent: SipaIntent.AddPasskey,
     deployArgs: rotation.deployArgs,
     sweepArgs: {
       token: args.token,
       relayer: args.operationExecutor,
-      intentData: encodeUserOpIntentData(rotation.intent),
-      proofs: encodeUserOpProofs(signature),
+      intentData: encodeAddPasskeyIntentData(rotation.intent),
+      proofs: encodeAddPasskeyProofs(signature),
     },
     depositSubsidy: args.depositSubsidy,
     payoutToken: args.token,
@@ -229,20 +153,42 @@ export function buildRotationSweep(
   });
 }
 
+/** The user operation that the SIPA submits for `intent`, without its signature. */
+function userOpOf(
+  intent: AddPasskeyIntent,
+  args: { metadataRegistry: Address; namePortal: Address },
+): PackedUserOperation {
+  return {
+    sender: intent.owner,
+    nonce: intent.nonce,
+    initCode: '0x',
+    callData: encodeExecuteBatch([
+      { target: intent.owner, value: 0n, data: encodeAddAuthKey(intent.key, intent.metadata) },
+      ...recordUpdateCalls({
+        owner: intent.owner,
+        metadataRegistry: args.metadataRegistry,
+        writeData: encodeSetUserRecord(intent.owner, intent.record),
+        namePortal: args.namePortal,
+        namePortalRecipient: intent.namePortalRecipient,
+        rollupVersion: intent.rollupVersion,
+      }),
+    ]),
+    accountGasLimits: intent.accountGasLimits,
+    preVerificationGas: 0n,
+    gasFees: `0x${'00'.repeat(32)}`,
+    paymasterAndData: '0x',
+    signature: '0x',
+  };
+}
+
 /** The metadata version and the credential ID hash, which start a passkey's metadata. */
 function metadataPrefix(credentialId: Hex): Hex {
   return concat([PASSKEY_METADATA_VERSION, keccak256(concat([CREDENTIAL_ID_TAG, credentialId]))]);
 }
 
-function sameKey(a: R1PublicKeyArg, b: R1PublicKeyArg): boolean {
-  return BigInt(a.qx) === BigInt(b.qx) && BigInt(a.qy) === BigInt(b.qy);
-}
-
-// Each call gas limit is about 1.5 times the gas that a rotation used in a test. The calls overwrite the record and
-// notify the name portal (122k), and each add (141k) and each remove (101k) adds to them.
-const CALL_GAS = 185_000n;
-const ADD_GAS = 215_000n;
-const REMOVE_GAS = 155_000n;
+// The call gas limit is about 1.5 times the gas that a rotation used in a test: the add (141k), the record write and
+// the name portal notification (122k).
+const CALL_GAS = 400_000n;
 
 /** The version of the passkey metadata format. */
 const PASSKEY_METADATA_VERSION: Hex = '0x01';

@@ -4,12 +4,6 @@ pragma solidity >=0.8.27;
 import {Intent} from "@periphery/Intent.sol";
 
 library Errors {
-  error UserOpSIPA__Resweepable();
-  error UserOpSIPA__PreconditionFailed();
-  error UserOpSIPA__PostconditionFailed();
-  error UserOpSIPA__ConditionReverted();
-  error UserOpSIPA__ConditionTargetHasNoCode();
-  error UserOpSIPA__NonceNotReached();
   error AddPasskeySIPA__ZeroAccountFactory();
   error AddPasskeySIPA__ZeroNameRegistry();
   error AddPasskeySIPA__ZeroNamePortal();

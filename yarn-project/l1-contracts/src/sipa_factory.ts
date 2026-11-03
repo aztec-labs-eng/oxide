@@ -21,7 +21,7 @@ export enum SipaIntent {
   None = 0,
   Deposit = 1,
   Registration = 2,
-  UserOp = 3,
+  /** 3 was UserOp, now deprecated. Do not reuse it: factories keep UserOpSIPA blessed as intent 3. */
   AddPasskey = 4,
 }
 

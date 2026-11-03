@@ -8,11 +8,11 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { StubPasskeySigner } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import {
+  ADD_PASSKEY_SWEEP_FEE,
   DEPOSIT_SWEEP_FEE,
   DepositSubsidyAbi,
   REGISTRATION_SWEEP_FEE,
   SipaIntent,
-  USER_OP_SWEEP_FEE,
   type UserRecordArg,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
@@ -102,19 +102,19 @@ const REGISTRATION_DEPOSIT = REGISTRATION_TERMS.min + REGISTRATION_TERMS.fee + T
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
 
 /** The kinds of sweep that the deposit subsidy pays for. */
-export type SweepFlow = 'deposit, first sweep' | 'deposit, resweep' | 'registration' | 'user op';
+export type SweepFlow = 'deposit, first sweep' | 'deposit, resweep' | 'registration' | 'add passkey';
 /** What one rung of each flow funds its SIPAs with. A resweep funds its seed's first sweep too. */
 const FUNDING: Record<SweepFlow, bigint> = {
   'deposit, first sweep': DEPOSIT_AMOUNT,
   'deposit, resweep': 2n * DEPOSIT_AMOUNT,
   registration: REGISTRATION_DEPOSIT,
-  'user op': DEPOSIT_AMOUNT,
+  'add passkey': DEPOSIT_AMOUNT,
 };
 
 /**
  * A deposit gas ladder: with a sufficient deposit subsidy (a funded pot whose cap does not bind), a profitable relayer
  * executes each sweep of `flows` at every rung. The flows are the kinds of sweep that the subsidy pays for: a plain
- * deposit's first sweep and its resweep, a registration, and a user operation. The sweep pays its
+ * deposit's first sweep and its resweep, a registration, and a passkey addition. The sweep pays its
  * fixed fee, and the subsidy tops the fee up to the gas it prices plus its margin. The relayer runs at the production
  * floor.
  *
@@ -142,7 +142,7 @@ export function describeDepositSubsidy(
     let l1: DeployedDepositL1;
     let identity: DeployedIdentityL1;
     let identityContracts: IdentityContracts;
-    /** The record of every user operation owner before its rotation. */
+    /** The record of every add-passkey owner before its rotation. */
     let rotationRecord: UserRecordArg;
     let broadcaster: BroadcasterContract;
     let recipient: AztecAddress;
@@ -153,7 +153,7 @@ export function describeDepositSubsidy(
     let ladderRelayer: LadderRelayer;
     /** Deposit SIPAs that a first sweep already settled, one for each resweep rung. */
     const sweptSipas: { sipa: Address; intentData: Hex }[] = [];
-    /** Accounts that own a name and a record, one for each user operation rung. */
+    /** Accounts that own a name and a record, one for each add-passkey rung. */
     const rotationOwners: Awaited<ReturnType<typeof deployNamedAccount>>[] = [];
     let registrations = 0;
 
@@ -270,11 +270,11 @@ export function describeDepositSubsidy(
           await waitForL1(l1Client, await token.write.transfer([registration.sipa, REGISTRATION_DEPOSIT]));
           return { sipa: registration.sipa, operation: registration.operation };
         }
-        case 'user op': {
+        case 'add passkey': {
           const { bootstrap, owner } = rotationOwners.shift()!;
           const rotation = await buildRotationIntent(l1PublicClient, {
             sipaFactory: l1.sipaFactory,
-            implementation: l1.userOpSIPAImplementation,
+            implementation: identity.addPasskeySIPAImplementation,
             forwardingTable: l1.forwardingTable,
             metadataRegistry: l1.accountMetadataRegistry,
             namePortal: identity.namePortal,
@@ -282,14 +282,11 @@ export function describeDepositSubsidy(
             owner,
             record: rotationRecord,
             recipient,
-            add: [
-              {
-                passkey: privateR1KeyToPublicKey(StubPasskeySigner.random().privateScalar),
-                credentialId: CREDENTIAL_ID,
-                encryptedWalletKey: ENCRYPTED_WALLET_KEY,
-              },
-            ],
-            remove: [],
+            add: {
+              passkey: privateR1KeyToPublicKey(StubPasskeySigner.random().privateScalar),
+              credentialId: CREDENTIAL_ID,
+              encryptedWalletKey: ENCRYPTED_WALLET_KEY,
+            },
           });
           await waitForL1(l1Client, await token.write.transfer([rotation.sipa, DEPOSIT_AMOUNT]));
           const signature = await signK1UserOpHash(bootstrap, rotation.userOpHash);
@@ -310,7 +307,7 @@ export function describeDepositSubsidy(
       'deposit, first sweep': DEPOSIT_SWEEP_FEE,
       'deposit, resweep': DEPOSIT_SWEEP_FEE,
       registration: REGISTRATION_SWEEP_FEE,
-      'user op': USER_OP_SWEEP_FEE,
+      'add passkey': ADD_PASSKEY_SWEEP_FEE,
     };
 
     /**
@@ -399,8 +396,8 @@ export function describeDepositSubsidy(
         resolverOperator: l1.resolverOperator,
       };
 
-      // Before the relayer starts and the gate closes: a resweep needs a SIPA that a first sweep settled, and a user
-      // operation needs an owner with a name and a record. These owners have no auth key, so they sign with their
+      // Before the relayer starts and the gate closes: a resweep needs a SIPA that a first sweep settled, and a passkey
+      // addition needs an owner with a name and a record. These owners have no auth key, so they sign with their
       // bootstrap key.
       // The rollup's L1 runs Prague, which has no P-256 precompile, so a passkey would verify in Solidity and overstate a
       // mainnet rotation's gas.
@@ -408,7 +405,7 @@ export function describeDepositSubsidy(
         if (flows.includes('deposit, resweep')) {
           sweptSipas.push(await seedSweptSipa());
         }
-        if (flows.includes('user op')) {
+        if (flows.includes('add passkey')) {
           const named = await deployNamedAccount(l1Client, l1PublicClient, {
             contracts: identityContracts,
             domainOwner,

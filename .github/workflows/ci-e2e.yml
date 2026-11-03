@@ -335,7 +335,7 @@ jobs:
           - e2e_deposit_subsidy/first_sweep
           - e2e_deposit_subsidy/resweep
           - e2e_deposit_subsidy/registration
-          - e2e_deposit_subsidy/user_op
+          - e2e_deposit_subsidy/add_passkey
           - e2e_l1_operation_relayer_submission
           - e2e_l1_operation_refunds
           - e2e_registration_relayer_submission

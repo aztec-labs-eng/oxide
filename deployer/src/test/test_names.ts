@@ -101,7 +101,7 @@ function units() {
       sipaFactory: hex('0', 39) + '2',
       depositSIPA: hex('0', 39) + '3',
       registrationSIPA: hex('0', 39) + '4',
-      userOpSIPA: hex('0', 38) + '1d',
+      addPasskeySIPA: hex('0', 38) + '1d',
       namePortal: hex('0', 39) + '1',
       registrationController: hex('F', 40),
       entryPoint: hex('0', 39) + 'e',

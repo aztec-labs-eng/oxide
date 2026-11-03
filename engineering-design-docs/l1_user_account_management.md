@@ -120,11 +120,9 @@ The relayer gets no payout for a record update, so only a relayer that runs with
 
 ## User operations
 
-A `UserOp` SIPA runs one ERC-4337 user operation for an account through the EntryPoint, and then deposits the funds.
-
-The intent can name a precondition and a postcondition: the expected hashes of a view call result before and after the operation. A zero hash skips that condition. If a condition fails, the sweep reverts and the funds stay in the SIPA. If someone already submitted the operation, the SIPA does not run it again.
-
 An `AddPasskey` SIPA runs one fixed user operation: it adds one passkey to the account, writes the new record to the current `AccountMetadataRegistry` and notifies the `NamePortal`. The SIPA builds the operation itself, so a relayer runs only that operation, and only for an account of the account factory.
+
+Intent 3 was the `UserOp` SIPA, which ran any user operation. It is retired. Factories keep its implementation blessed, so no new intent uses 3.
 
 ## SIPAFactory
 
