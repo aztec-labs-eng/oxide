@@ -25,7 +25,7 @@ data "aws_iam_policy_document" "slack_alerts" {
 resource "aws_iam_role" "slack_alerts" {
   count              = local.slack_alerts == null ? 0 : 1
   name               = "${local.root_resource_prefix}-alerts-slack-${var.environment}"
-  description        = "Amazon Q Developer delivery of the alerts topic to Slack, without command permissions"
+  description        = "Amazon Q Developer reads CloudWatch with this role to format the alerts that it posts in Slack"
   assume_role_policy = data.aws_iam_policy_document.slack_alerts_assume.json
 }
 
