@@ -12,6 +12,7 @@ import {
   SipaIntent,
   type UserRecordArg,
   buildSipaDeployAndSweepOperation,
+  computeUserOpHash,
   encodeAddAuthKey,
   encodeAddPasskeyIntentData,
   encodeAddPasskeyProofs,
@@ -19,18 +20,28 @@ import {
   encodeSetUserRecord,
   getAccountNonce,
   getAuthKeys,
-  getUserOpHash,
   packU128LimbsToBytes32,
   predictSIPA,
   readAccountMetadataRegistry,
 } from '@oxide/l1-contracts';
 import type { BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
+import { computeSIPAAddress } from '@oxide/oxide-lib/sipa_address.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
-import { type Address, type Hex, type PublicClient, bytesToHex, concat, keccak256, stringToHex } from 'viem';
+import {
+  type Address,
+  type Hex,
+  type PublicClient,
+  bytesToHex,
+  concat,
+  hexToBytes,
+  isAddressEqual,
+  keccak256,
+  stringToHex,
+} from 'viem';
 
-import { USER_OP_VERIFICATION_GAS, recordUpdateCalls } from './record_update.js';
+import { USER_OP_VERIFICATION_GAS, configuredChainId, recordUpdateCalls } from './record_update.js';
 
 /**
  * A passkey's auth key metadata: version (1 byte) ‖ keccak256(tag ‖ credential ID) ‖ encrypted wallet key. The
@@ -71,7 +82,7 @@ export type AddPasskeySipa = {
 
 /**
  * An add-passkey SIPA of `owner`: one user operation adds the `add` passkey and points the record to `recipient`. The
- * operation writes the record to the metadata registry and notifies the name portal that `implementation` names.
+ * operation writes the record to `metadataRegistry` and notifies `namePortal`.
  */
 export async function buildAddPasskeySipa(
   publicClient: PublicClient,
@@ -79,6 +90,8 @@ export async function buildAddPasskeySipa(
     sipaFactory: Address;
     implementation: Address;
     forwardingTable: Address;
+    metadataRegistry: Address;
+    namePortal: Address;
     rollupVersion: bigint;
     owner: Address;
     /** The owner's record before the passkey addition. */
@@ -88,6 +101,7 @@ export async function buildAddPasskeySipa(
   },
 ): Promise<AddPasskeySipa> {
   const { owner, rollupVersion } = args;
+  const chainId = configuredChainId(publicClient);
   if (args.record.rollupVersion !== rollupVersion) {
     throw new Error(
       `The record names rollup version ${args.record.rollupVersion}, but the passkey addition names ${rollupVersion}`,
@@ -98,10 +112,10 @@ export async function buildAddPasskeySipa(
   }
   const newRecord: UserRecordArg = { ...args.record, l2Address: args.recipient.toString() as Hex };
   const sharedSecretSalt = Fr.random();
-  const [nonce, recipientCommitment, sipaTargets] = await Promise.all([
+  const [nonce, recipientCommitment] = await Promise.all([
     getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner),
     computeRecipientCommitment(sharedSecretSalt, args.recipient),
-    readSipaTargets(publicClient, args.implementation),
+    checkSipaTargets(publicClient, args.implementation, args),
   ]);
   const intent: AddPasskeyIntent = {
     rollupVersion,
@@ -114,16 +128,27 @@ export async function buildAddPasskeySipa(
     key: args.add.passkey,
     metadata: passkeyMetadata(args.add.credentialId, args.add.encryptedWalletKey),
   };
+  const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(owner));
   const deployArgs: SipaDeployArgs = {
     implementation: args.implementation,
     intentHash: keccak256(encodeAddPasskeyIntentData(intent)),
-    recoveryCommitment: deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(owner)).toString() as Hex,
+    recoveryCommitment: recoveryCommitment.toString() as Hex,
     rollupVersion,
     resweepable: false,
     forwardingTable: args.forwardingTable,
   };
-  const [sipa, userOpHash] = await Promise.all([
-    predictSIPA(
+  const sipa = computeSIPAAddress({
+    sipaFactory: EthAddress.fromString(args.sipaFactory),
+    implementation: EthAddress.fromString(deployArgs.implementation),
+    intentHash: Buffer.from(hexToBytes(deployArgs.intentHash)),
+    recoveryCommitment,
+    rollupVersion,
+    resweepable: deployArgs.resweepable,
+    forwardingTable: EthAddress.fromString(deployArgs.forwardingTable),
+  }).toChecksumString();
+  let predicted: Address;
+  try {
+    predicted = await predictSIPA(
       publicClient,
       args.sipaFactory,
       deployArgs.implementation,
@@ -132,9 +157,14 @@ export async function buildAddPasskeySipa(
       rollupVersion,
       deployArgs.resweepable,
       deployArgs.forwardingTable,
-    ),
-    getUserOpHash(publicClient, CANONICAL_ENTRY_POINT_V08, buildAddPasskeyUserOp(intent, sipaTargets)),
-  ]);
+    );
+  } catch (err) {
+    throw new Error(`The SIPA factory ${args.sipaFactory} did not confirm the SIPA ${sipa}`, { cause: err });
+  }
+  if (!isAddressEqual(predicted, sipa)) {
+    throw new Error(`The SIPA factory ${args.sipaFactory} predicts ${predicted}, not the SIPA ${sipa}`);
+  }
+  const userOpHash = computeUserOpHash(chainId, CANONICAL_ENTRY_POINT_V08, buildAddPasskeyUserOp(intent, args));
   return { sharedSecretSalt, newRecord, intent, deployArgs, sipa, userOpHash };
 }
 
@@ -167,17 +197,25 @@ export function buildAddPasskeySweep(
   });
 }
 
-/** The metadata registry that the AddPasskey SIPA `implementation` writes and the name portal that it notifies. */
-async function readSipaTargets(
+/** Throws unless the AddPasskey SIPA `implementation` writes to `metadataRegistry` and notifies `namePortal`. */
+async function checkSipaTargets(
   publicClient: PublicClient,
   implementation: Address,
-): Promise<{ metadataRegistry: Address; namePortal: Address }> {
+  targets: { metadataRegistry: Address; namePortal: Address },
+): Promise<void> {
   const [nameRegistry, namePortal] = await Promise.all([
     publicClient.readContract({ address: implementation, abi: AddPasskeySIPAAbi, functionName: 'NAME_REGISTRY' }),
     publicClient.readContract({ address: implementation, abi: AddPasskeySIPAAbi, functionName: 'NAME_PORTAL' }),
   ]);
+  if (!isAddressEqual(namePortal, targets.namePortal)) {
+    throw new Error(
+      `The AddPasskey SIPA ${implementation} notifies the name portal ${namePortal}, not ${targets.namePortal}`,
+    );
+  }
   const metadataRegistry = await readAccountMetadataRegistry(publicClient, nameRegistry);
-  return { metadataRegistry, namePortal };
+  if (!isAddressEqual(metadataRegistry, targets.metadataRegistry)) {
+    throw new Error(`The current metadata registry is ${metadataRegistry}, not ${targets.metadataRegistry}`);
+  }
 }
 
 /** The user operation that the SIPA submits for `intent`, without its signature. */

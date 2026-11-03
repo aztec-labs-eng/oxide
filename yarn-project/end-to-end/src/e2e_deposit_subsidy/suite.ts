@@ -37,7 +37,6 @@ import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { type Address, type Hex, type PublicClient, bytesToHex, createPublicClient, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { foundry } from 'viem/chains';
 
 import {
   type DeployedDepositL1,
@@ -313,6 +312,8 @@ export function describeDepositSubsidy(
             sipaFactory: l1.sipaFactory,
             implementation: identity.addPasskeySIPAImplementation,
             forwardingTable: l1.forwardingTable,
+            metadataRegistry: l1.accountMetadataRegistry,
+            namePortal: identity.namePortal,
             rollupVersion,
             owner,
             record: rotationRecord,
@@ -391,7 +392,7 @@ export function describeDepositSubsidy(
       l1Client = deployL1ContractsValues.l1Client;
       expect(domainOwner.address).toBe(l1Client.account.address);
       const readL1RpcUrl = getL1RpcUrl(rollupSetup);
-      l1PublicClient = createPublicClient({ chain: foundry, transport: http(readL1RpcUrl), ccipRead: false });
+      l1PublicClient = createPublicClient({ chain: l1Client.chain, transport: http(readL1RpcUrl), ccipRead: false });
       recipient = accounts[1];
       recoveryCommitment = deriveRecoveryCommitment(Fr.random(), EthAddress.fromString(l1Client.account.address));
 

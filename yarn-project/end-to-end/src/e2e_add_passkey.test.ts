@@ -224,6 +224,8 @@ describe('e2e_add_passkey', () => {
       sipaFactory: setup.sipaFactory.toString() as Address,
       implementation: addPasskeyImplementation,
       forwardingTable,
+      metadataRegistry: accountMetadataRegistry,
+      namePortal,
       rollupVersion: BigInt(setup.context.deployL1ContractsValues.rollupVersion),
       owner,
       record,
