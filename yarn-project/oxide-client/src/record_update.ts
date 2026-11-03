@@ -84,7 +84,7 @@ export type RecordUpdateResult =
  *
  * - There is no on-chain check that the record did not change since the build, so a pending update can overwrite a
  *   newer record. Send one record update for each account at a time, and serialize every user operation of the account
- *   on nonce key 0, passkey rotations and additions included.
+ *   on nonce key 0, passkey additions included.
  * - `namePortalRecipient` must be the ClaimFPC of the destination: the gate of its registered rail consumes the
  *   notification. The builder cannot check that.
  * - `write` defaults to `setUserRecord`. A registry of another schema needs its own `write`; its address alone does

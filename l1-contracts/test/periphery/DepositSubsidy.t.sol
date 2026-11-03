@@ -5,7 +5,6 @@ import {
   SweepGasCeilings,
   SWEEP_GAS_DEPOSIT_CEILING,
   SWEEP_GAS_REGISTRATION_CEILING,
-  SWEEP_GAS_USER_OP_CEILING,
   SWEEP_GAS_ADD_PASSKEY_CEILING
 } from "@test/helpers/SweepGasCeilings.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
@@ -130,7 +129,6 @@ contract DepositSubsidyTest is OxidePortalBase {
   function test_GivenInitialCeilings_WhenConstructed_ThenEachIntentHasItsCeiling() external view {
     assertEq(sm.$sweepGasCeilings(Intents.DEPOSIT), SWEEP_GAS_DEPOSIT_CEILING);
     assertEq(sm.$sweepGasCeilings(Intents.REGISTRATION), SWEEP_GAS_REGISTRATION_CEILING);
-    assertEq(sm.$sweepGasCeilings(Intents.USER_OP), SWEEP_GAS_USER_OP_CEILING);
     assertEq(sm.$sweepGasCeilings(Intents.ADD_PASSKEY), SWEEP_GAS_ADD_PASSKEY_CEILING);
   }
 

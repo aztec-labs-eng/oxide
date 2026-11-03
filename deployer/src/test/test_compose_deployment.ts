@@ -129,7 +129,6 @@ function fixture(seedValue?: Json) {
       sipaFactory: hex('0', 39) + '2',
       depositSIPA: hex('0', 39) + '3',
       registrationSIPA: hex('0', 39) + '4',
-      userOpSIPA: hex('0', 38) + '1d',
       addPasskeySIPA: hex('0', 38) + '1e',
       namePortal: hex('0', 39) + '1',
       registrationController: hex('F', 40),
@@ -278,7 +277,6 @@ test('an app entry has the ordered public field list, with a list of bridges', (
     'sipaRecoveryProtocol',
     'depositSIPAImplementation',
     'registrationSIPAImplementation',
-    'userOpSIPAImplementation',
     'addPasskeySIPAImplementation',
     'forwardingTable',
     'feeToken',
@@ -350,12 +348,13 @@ test('an app entry has the ordered public field list, with a list of bridges', (
 test('an app entry names the zero address for a name-core revision without an add-passkey SIPA', () => {
   const { store, request, nameCoreCandidate, operatorCandidate, tableRef } = fixture();
   const candidate = nameCoreCandidate();
-  const { addPasskeySIPA: _, ...contracts } = candidate.contracts;
+  const { addPasskeySIPA: _, ...current } = candidate.contracts;
+  const contracts = { ...current, userOpSIPA: hex('0', 38) + '1d' };
   const nameCore = store.addRecord(nameCoreUnit, 'nc-v6', { ...candidate, contracts });
   const operator = store.addRecord(operatorUnit, 'rop-v6', operatorCandidate(tableRef, undefined, undefined, nameCore));
   const entry = buildEntry(resolveRecords({ ...request, nameCore, operator }, store), live, meta) as Json;
   assert.equal(entry.addPasskeySIPAImplementation, '0x0000000000000000000000000000000000000000');
-  assert.equal(entry.userOpSIPAImplementation, hex('0', 38) + '1d');
+  assert.equal(entry.userOpSIPAImplementation, undefined);
 });
 
 test('a bridge entry stops at its bridges, and a channel adds only the channel fields', () => {
