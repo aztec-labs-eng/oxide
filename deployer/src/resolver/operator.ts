@@ -252,6 +252,7 @@ export function prepareFoundation(args: string[]): void {
     public_domain: `${id}.${profile.domain}`,
     origin_domain: `origin-${id}.${profile.domain}`,
     alarm_topic_arn: stringField(process.env.RESOLVER_ALARM_TOPIC_ARN, 'RESOLVER_ALARM_TOPIC_ARN'),
+    ...resolverProfile(environment).foundation,
   });
   // bootstrap_resolver_db.sh creates this schema; keep it equal to the runtime root's default.
   writeJson(path.join(directory, 'db-bootstrap.json'), { db_schema: 'resolver' });

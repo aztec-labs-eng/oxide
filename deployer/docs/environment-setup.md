@@ -63,6 +63,8 @@ environment's facts from this file.
     "enclaveMemoryMiB": 12288                     // default 12288
   },
   "resolver": {                                   // required to run a resolver operator
+    "apiRateLimit": 5,                            // API requests per second
+    "apiBurstLimit": 10,                          // API requests in one burst
     "gatewayReservedConcurrency": 50,             // resolves that the gateway runs at the same time
     "gatewayProvisionedConcurrency": 0            // warm gateway executions, at most the reserved count
   }

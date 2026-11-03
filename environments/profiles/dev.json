@@ -20,5 +20,5 @@
   },
   "allowUnprofitableRelayer": true,
   "l1ObserverTokenSymbols": ["TST", "sUSDS"],
-  "resolver": { "gatewayReservedConcurrency": 50, "gatewayProvisionedConcurrency": 0 }
+  "resolver": { "apiRateLimit": 5, "apiBurstLimit": 10, "gatewayReservedConcurrency": 50, "gatewayProvisionedConcurrency": 0 }
 }

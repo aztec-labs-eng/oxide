@@ -162,10 +162,16 @@ export function parseTeeFleet(value: unknown, what: string): TeeFleetShape {
 }
 
 export type ResolverProfile = {
+  foundation: { api_rate_limit: number; api_burst_limit: number };
   runtime: { gateway_reserved_concurrency: number; gateway_provisioned_concurrency: number };
 };
 
-const resolverCounts = { gatewayReservedConcurrency: 1, gatewayProvisionedConcurrency: 0 } as const;
+const resolverCounts = {
+  apiRateLimit: 1,
+  apiBurstLimit: 1,
+  gatewayReservedConcurrency: 1,
+  gatewayProvisionedConcurrency: 0,
+} as const;
 
 export function resolverProfile(name: unknown): ResolverProfile {
   const environment = stringField(name, 'environment', environmentName);
@@ -185,6 +191,7 @@ export function parseResolver(value: unknown, what: string): ResolverProfile {
     return value as number;
   };
   return {
+    foundation: { api_rate_limit: count('apiRateLimit'), api_burst_limit: count('apiBurstLimit') },
     runtime: {
       gateway_reserved_concurrency: count('gatewayReservedConcurrency'),
       gateway_provisioned_concurrency: count('gatewayProvisionedConcurrency'),
