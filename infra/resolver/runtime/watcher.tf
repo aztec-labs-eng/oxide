@@ -1,5 +1,10 @@
-data "aws_ssm_parameter" "al2023_ami" {
-  name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
+data "aws_ami" "watcher" {
+  owners             = ["amazon"]
+  include_deprecated = true
+  filter {
+    name   = "name"
+    values = ["al2023-ami-2023.12.20261028.0-kernel-6.18-x86_64"]
+  }
 }
 
 locals {
@@ -47,7 +52,7 @@ resource "aws_ssm_parameter" "watcher_release" {
   description = "Nonsecret resolver watcher release; never put credentials in this parameter"
 }
 resource "aws_instance" "watcher" {
-  ami                         = data.aws_ssm_parameter.al2023_ami.value
+  ami                         = data.aws_ami.watcher.id
   instance_type               = var.watcher_instance_type
   subnet_id                   = local.foundation.watcher_subnet_id
   vpc_security_group_ids      = [local.foundation.watcher_security_group_id]
