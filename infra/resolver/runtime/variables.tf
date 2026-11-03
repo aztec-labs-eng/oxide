@@ -78,7 +78,6 @@ variable "gateway_timeout_seconds" {
 variable "gateway_reserved_concurrency" {
   description = "The most resolves that the gateway runs at the same time. Requests above it get a Lambda throttle 503. Set it per environment in the resolverGateway profile field."
   type        = number
-  default     = 2
   validation {
     condition     = var.gateway_reserved_concurrency >= 1 && floor(var.gateway_reserved_concurrency) == var.gateway_reserved_concurrency
     error_message = "gateway_reserved_concurrency must be a whole number of at least 1."

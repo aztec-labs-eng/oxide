@@ -27,10 +27,11 @@ export type TeeFleetShape = {
   enclaveMemoryMiB?: number;
 };
 
-// The capacity of the environment's resolver gateways. A field the profile leaves out keeps the default of the
-// infra/resolver roots. The Lambda gets the concurrency fields and the API stage gets the throttle fields.
+// The capacity of the environment's resolver gateways. reservedConcurrency is required; another field the profile
+// leaves out keeps the default of the infra/resolver roots. The Lambda gets the concurrency fields and the API stage
+// gets the throttle fields.
 export type ResolverGatewayCapacity = {
-  reservedConcurrency?: number;
+  reservedConcurrency: number;
   provisionedConcurrency?: number;
   apiRateLimit?: number;
   apiBurstLimit?: number;
@@ -170,10 +171,8 @@ export function parseTeeFleet(value: unknown, what: string): TeeFleetShape {
   return shape;
 }
 
-// The defaults of the infra/resolver roots: gateway_reserved_concurrency, gateway_provisioned_concurrency,
-// api_rate_limit and api_burst_limit.
+// The defaults of the infra/resolver roots: gateway_provisioned_concurrency, api_rate_limit and api_burst_limit.
 export const resolverGatewayDefaults = {
-  reservedConcurrency: 2,
   provisionedConcurrency: 0,
   apiRateLimit: 25,
   apiBurstLimit: 50,
@@ -189,24 +188,23 @@ const resolverGatewayMinimums = {
   apiBurstLimit: 1,
 } as const;
 
-// A profile that sets resolverGateway must admit no more resolves at the API than the gateway can run at the same
-// time. Otherwise the excess gets Lambda throttle 503s instead of 429s from the API.
+// An environment that runs a resolver operator sets resolverGateway. It must admit no more resolves at the API than
+// the gateway can run at the same time. Otherwise the excess gets Lambda throttle 503s instead of 429s from the API.
 export function parseResolverGateway(value: unknown, what: string): ResolverGatewayCapacity {
-  if (value === undefined) return {};
   const facts = record(value, what);
   const unknown = Object.keys(facts).filter(key => !(key in resolverGatewayMinimums));
   requireValue(unknown.length === 0, `${what} has unknown fields: ${unknown.join(', ')}`);
-  const capacity: ResolverGatewayCapacity = {};
+  const capacity: Partial<ResolverGatewayCapacity> = {};
   for (const [name, minimum] of Object.entries(resolverGatewayMinimums) as [keyof ResolverGatewayCapacity, number][]) {
     const count = facts[name];
-    if (count === undefined) continue;
+    if (count === undefined && name in resolverGatewayDefaults) continue;
     requireValue(
       Number.isSafeInteger(count) && (count as number) >= minimum,
       `${what} ${name} must be a whole number of at least ${minimum}`,
     );
     capacity[name] = count as number;
   }
-  const effective = { ...resolverGatewayDefaults, ...capacity };
+  const effective = { ...resolverGatewayDefaults, ...(capacity as ResolverGatewayCapacity) };
   requireValue(
     effective.provisionedConcurrency <= effective.reservedConcurrency,
     `${what} provisionedConcurrency must be at most reservedConcurrency`,
@@ -219,7 +217,7 @@ export function parseResolverGateway(value: unknown, what: string): ResolverGate
     `${what} admits ${rate}/s × ${worst}s + ${burst} burst = ${admitted} concurrent resolves, ` +
       `more than reservedConcurrency ${reserved}`,
   );
-  return capacity;
+  return capacity as ResolverGatewayCapacity;
 }
 
 // The resolver gateway capacity of the environment. It reads only the profile.
