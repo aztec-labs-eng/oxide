@@ -155,11 +155,18 @@ cp example.json nc-<tag>.json
     "feeTokenAddress": "0x…",        // the token registrations settle in; the forwarding table must list it
     "feeTokenCodeHash": "0x…",
     "registrationMin": "…",          // the least a name registration must deposit
-    "registrationFee": "…"           // charged for a name registration
+    "registrationFee": "…",          // charged for a name registration
+    "sweepGasCeilings": {            // the most gas that a deposit subsidy pays for one sweep, by intent
+      "deposit": "…",
+      "registration": "…",
+      "add_passkey": "…"
+    }
   }
 }
 // Amounts are in the fee token's base units.
-// Changing a value later redeploys the registration controller under the same name-core ID.
+// Each intent that a forwarding-table row lists must have a sweep gas ceiling.
+// Changing a fee value later redeploys the registration controller under the same name-core ID.
+// Changing a sweep gas ceiling later sets it on each deposit subsidy; the subsidies stay.
 ```
 
 ## 6. Write the forwarding-table seed (oxide-app only)

@@ -1,6 +1,5 @@
-// Two passkey rotations: passkey A signs a UserOp SIPA that adds passkey B, then one that replaces B with passkey C.
-// Each rotation moves the funds to a new L2 address that commits the new passkey set. After a freeze, C refunds the
-// last address's note.
+// A passkey addition: passkey A signs an AddPasskey SIPA that adds passkey B. The addition moves the funds to a new L2
+// address that commits the passkey set {A, B}. After a freeze, B refunds that address's note.
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
@@ -11,17 +10,19 @@ import {
   getPasskeyTestAccountData,
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import {
+  ADD_PASSKEY_SWEEP_FEE,
   CANONICAL_ENTRY_POINT_V08,
   NamePortalAbi,
   NameRegistryAbi,
   OxidePortalAbi,
-  USER_OP_SWEEP_FEE,
   type UserRecordArg,
+  blessForwardingTable,
+  blessSIPAImplementation,
   buildR1InstallUserOp,
+  deployAddPasskeySIPA,
   deployNamePortal,
   deployOperationExecutor,
   deployOxideAccountFactory,
-  deploySIPAImplementations,
   getAccountNonce,
   getAuthKeys,
   getUserOpHash,
@@ -31,13 +32,13 @@ import {
   signK1UserOpHash,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
-import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import {
-  type RotationIntent,
-  buildRotationIntent,
-  buildRotationSweep,
+  type AddPasskeySipa,
+  buildAddPasskeySipa,
+  buildAddPasskeySweep,
   findPasskey,
-} from '@oxide/oxide-client/passkey_rotation.js';
+} from '@oxide/oxide-client/add_passkey.js';
+import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { fetchSipaEvents, notifySipaRecipient } from '@oxide/oxide-client/sipa_events.js';
 import {
   type BroadcastL1Operation,
@@ -71,12 +72,11 @@ const RELAYER_KEY = getL1PrivateKey(9);
 const RELAYER_ADDRESS = privateKeyToAccount(RELAYER_KEY).address;
 const logger = getLogger();
 
-describe('e2e_passkey_rotation', () => {
+describe('e2e_add_passkey', () => {
   jest.setTimeout(TIMEOUT);
 
   let passkeyA: StubPasskeySigner;
   let passkeyB: AddedPasskey;
-  let passkeyC: AddedPasskey;
   let setup: RollupSetup;
   let publicClient: PublicClient;
   let portal: Portal;
@@ -85,14 +85,12 @@ describe('e2e_passkey_rotation', () => {
   let accountA: PasskeyTestAccountData;
   /** Commits the passkey set {A, B}, with B as its first signer. */
   let accountAB: PasskeyTestAccountData;
-  /** Commits the passkey set {A, C}, with C as its first signer. */
-  let accountAC: PasskeyTestAccountData;
   let owner: Address;
   let accountMetadataRegistry: Address;
   let namePortal: Address;
   let accountFactory: Address;
   let forwardingTable: Address;
-  let userOpImplementation: Address;
+  let addPasskeyImplementation: Address;
   let executor: EthAddress;
   let record: UserRecordArg;
 
@@ -102,10 +100,8 @@ describe('e2e_passkey_rotation', () => {
     passkeyA = accountA.signers[0];
     accountAB = await getPasskeyTestAccountData(Fr.random(), Fr.random(), [passkeyA]);
     passkeyB = { signer: accountAB.signers[0], credentialId: bytesToHex(new Uint8Array(20).fill(0xb1)) };
-    accountAC = await getPasskeyTestAccountData(Fr.random(), Fr.random(), [passkeyA]);
-    passkeyC = { signer: accountAC.signers[0], credentialId: bytesToHex(new Uint8Array(20).fill(0xc1)) };
 
-    setup = await RollupSetup.create({ accounts: { passkey: [accountA, accountAB, accountAC] } });
+    setup = await RollupSetup.create({ accounts: { passkey: [accountA, accountAB] } });
     const { l1Client, rollupVersion, l1ContractAddresses } = setup.context.deployL1ContractsValues;
     const { wallet, accounts } = setup.context;
     publicClient = createPublicClient({
@@ -120,17 +116,12 @@ describe('e2e_passkey_rotation', () => {
     portal = await portalFactory.deployPortal({ mintAmount: AMOUNT });
     broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
 
-    logger.info('Deploying the SIPA implementations and the forwarding table');
+    logger.info('Deploying the AddPasskey SIPA implementation and the forwarding table');
     await deployCanonicalEntryPoint(l1Client, publicClient);
     forwardingTable = await deployTestForwardingTable(l1Client, publicClient, {
       rollupVersion: BigInt(rollupVersion),
       rows: [{ token: portal.token.address, portal: portal.portal.address.toString() as Address }],
     });
-    ({ userOpSIPAImplementation: userOpImplementation } = await deploySIPAImplementations(l1Client, publicClient, {
-      sipaFactory,
-      forwardingTable,
-      nameRegistry,
-    }));
     executor = await deployOperationExecutor(l1Client);
     accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
     namePortal = await deployNamePortal(
@@ -140,6 +131,13 @@ describe('e2e_passkey_rotation', () => {
       l1ContractAddresses.registryAddress.toString() as Address,
       accountFactory,
     );
+    addPasskeyImplementation = await deployAddPasskeySIPA(l1Client, publicClient, {
+      accountFactory,
+      nameRegistry,
+      namePortal,
+    });
+    await blessSIPAImplementation(l1Client, publicClient, sipaFactory, addPasskeyImplementation);
+    await blessForwardingTable(l1Client, publicClient, sipaFactory, forwardingTable);
 
     accountMetadataRegistry = await publicClient.readContract({
       address: nameRegistry,
@@ -158,24 +156,15 @@ describe('e2e_passkey_rotation', () => {
     await setup?.teardown();
   });
 
-  it('adds passkey B, replaces it with passkey C, and C refunds the last address', async () => {
+  it('adds passkey B, and B refunds the new address', async () => {
     logger.info('1. Creating the L1 account with passkey A');
     await createAccountWithPasskeyA();
 
     logger.info('2. Adding passkey B');
-    await rotate({ from: accountA, to: accountAB, add: passkeyB, remove: [], keysAfter: [passkeyA, passkeyB.signer] });
+    await addPasskey({ from: accountA, to: accountAB, add: passkeyB, keysAfter: [passkeyA, passkeyB.signer] });
 
-    logger.info('3. Replacing passkey B with passkey C');
-    await rotate({
-      from: accountAB,
-      to: accountAC,
-      add: passkeyC,
-      remove: [passkeyB.signer],
-      keysAfter: [passkeyA, passkeyC.signer],
-    });
-
-    logger.info('4. Refunding with passkey C');
-    await refundWithPasskeyC();
+    logger.info('3. Refunding with passkey B');
+    await refundWithPasskeyB();
   });
 
   /** Deploys `owner` with passkey A, claims a name and points its record to the first L2 address. */
@@ -190,7 +179,7 @@ describe('e2e_passkey_rotation', () => {
       },
       domainOwner: DOMAIN_OWNER,
       nonce: 0n,
-      name: 'rotation.oxide.eth',
+      name: 'add-passkey.oxide.eth',
     });
     owner = named.owner;
     const nonce = await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner);
@@ -216,26 +205,24 @@ describe('e2e_passkey_rotation', () => {
     await setUserRecord(l1Client, publicClient, accountMetadataRegistry, owner, record);
   }
 
-  /** Rotates `from` to `to` with a UserOp SIPA that passkey A signs. The account ends with `keysAfter`, in order. */
-  async function rotate(args: RotationChange & { from: PasskeyTestAccountData }): Promise<void> {
-    const rotation = await buildIntent(args.to, args.add, args.remove);
-    const operation = signWithPasskeyA(rotation);
+  /**
+   * Moves `from` to `to` with an AddPasskey SIPA that passkey A signs. The account ends with `keysAfter`, in order.
+   */
+  async function addPasskey(args: AddPasskeyChange & { from: PasskeyTestAccountData }): Promise<void> {
+    const addition = await buildSipa(args.to, args.add);
+    const operation = signWithPasskeyA(addition);
     const [amount, balancesBefore] = await Promise.all([portal.getPrivateBalance(args.from.address), readL1Balances()]);
-    await withdrawToUserOpSipa(args.from, args.to, amount, rotation, operation);
-    const deposit = await expectRotatedAndDeposited(rotation, args, depositOf(amount), balancesBefore);
-    await claimOnL2(args.from, args.to, rotation, deposit);
-    record = rotation.newRecord;
+    await withdrawToAddPasskeySipa(args.from, args.to, amount, addition, operation);
+    const deposit = await expectAddedAndDeposited(addition, args, depositOf(amount), balancesBefore);
+    await claimOnL2(args.from, args.to, addition, deposit);
+    record = addition.newRecord;
   }
 
-  /** One user operation adds `add`, removes `remove`, and points the record to `to`. */
-  function buildIntent(
-    to: PasskeyTestAccountData,
-    add: AddedPasskey,
-    remove: StubPasskeySigner[],
-  ): Promise<RotationIntent> {
-    return buildRotationIntent(publicClient, {
+  /** One user operation adds `add` and points the record to `to`. */
+  function buildSipa(to: PasskeyTestAccountData, add: AddedPasskey): Promise<AddPasskeySipa> {
+    return buildAddPasskeySipa(publicClient, {
       sipaFactory: setup.sipaFactory.toString() as Address,
-      implementation: userOpImplementation,
+      implementation: addPasskeyImplementation,
       forwardingTable,
       metadataRegistry: accountMetadataRegistry,
       namePortal,
@@ -243,26 +230,23 @@ describe('e2e_passkey_rotation', () => {
       owner,
       record,
       recipient: to.address,
-      add: [
-        {
-          passkey: privateR1KeyToPublicKey(add.signer.privateScalar),
-          credentialId: add.credentialId,
-          encryptedWalletKey: ENCRYPTED_WALLET_KEY,
-        },
-      ],
-      remove: remove.map(signer => privateR1KeyToPublicKey(signer.privateScalar)),
+      add: {
+        passkey: privateR1KeyToPublicKey(add.signer.privateScalar),
+        credentialId: add.credentialId,
+        encryptedWalletKey: ENCRYPTED_WALLET_KEY,
+      },
     });
   }
 
-  /** The broadcast operation that deploys and sweeps the rotation's SIPA with passkey A's signature. */
-  function signWithPasskeyA(rotation: RotationIntent): BroadcastL1Operation {
+  /** The broadcast operation that deploys and sweeps the add-passkey SIPA with passkey A's signature. */
+  function signWithPasskeyA(addition: AddPasskeySipa): BroadcastL1Operation {
     const token = portal.token.address;
-    return buildRotationSweep(rotation, passkeySignature(passkeyA.privateScalar, rotation.userOpHash), {
+    return buildAddPasskeySweep(addition, passkeySignature(passkeyA.privateScalar, addition.userOpHash), {
       sipaFactory: setup.sipaFactory.toString() as Address,
       token,
       operationExecutor: executor.toString() as Address,
       depositSubsidy: portal.depositSubsidyAddress.toString() as Address,
-      condition: L1OperationCondition.balance(EthAddress.fromString(token), EthAddress.fromString(rotation.sipa)),
+      condition: L1OperationCondition.balance(EthAddress.fromString(token), EthAddress.fromString(addition.sipa)),
     });
   }
 
@@ -274,19 +258,21 @@ describe('e2e_passkey_rotation', () => {
     return { relayer, ownerEth };
   }
 
-  /** Withdraws `amount` from `from` to the rotation SIPA with its notification and sweep, and waits for the relayer. */
-  async function withdrawToUserOpSipa(
+  /**
+   * Withdraws `amount` from `from` to the add-passkey SIPA with its notification and sweep, and waits for the relayer.
+   */
+  async function withdrawToAddPasskeySipa(
     from: PasskeyTestAccountData,
     to: PasskeyTestAccountData,
     amount: bigint,
-    rotation: RotationIntent,
+    addition: AddPasskeySipa,
     operation: BroadcastL1Operation,
   ): Promise<void> {
     // The withdrawal tip and the sweep fee clear the relayer's floor at this price.
     await setEthUsdPrice(setup, FLOOR_CLEARING_ETH_USD);
     const relayer = await RelayerHarness.start({
       rollupSetup: setup,
-      tempDirPrefix: 'oxide-passkey-rotation-',
+      tempDirPrefix: 'oxide-add-passkey-',
       relayerPrivateKey: RELAYER_KEY,
       teeSigner: portal.signer,
       deployment: relayerDeploymentFor(portal, setup, {
@@ -299,7 +285,7 @@ describe('e2e_passkey_rotation', () => {
         readL1RpcUrl: getL1RpcUrl(setup),
         flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
         modes: ['l1-operations'],
-        signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_ROTATION_RELAYER_KEY' },
+        signer: { backend: 'env', privateKeyEnvVar: 'OXIDE_E2E_ADD_PASSKEY_RELAYER_KEY' },
         l1OperationsPollIntervalMs: 1000,
         disableSubmission: false,
         allowUnprofitable: false,
@@ -310,7 +296,7 @@ describe('e2e_passkey_rotation', () => {
       const { receipt, withdrawals } = await portal
         .withdrawOps(
           from.address,
-          EthAddress.fromString(rotation.sipa),
+          EthAddress.fromString(addition.sipa),
           amount,
           WITHDRAWAL_TIP,
           0n, // proverTip
@@ -318,9 +304,9 @@ describe('e2e_passkey_rotation', () => {
         )
         .submit(from.address, [
           notifySipaRecipient(portal.contract, to.address, {
-            sharedSecretSalt: rotation.sharedSecretSalt,
+            sharedSecretSalt: addition.sharedSecretSalt,
             resweepable: false,
-            intentHash: rotation.deployArgs.intentHash,
+            intentHash: addition.deployArgs.intentHash,
           }),
           broadcastL1Operation(broadcaster, operation),
         ]);
@@ -328,8 +314,8 @@ describe('e2e_passkey_rotation', () => {
       await waitForOperation(relayer, withdrawalId, 'Withdrawal operation');
       await setup.waitForReceiptProven(receipt);
       await waitForOperationStatus(relayer, withdrawalId, 'Withdrawal operation', 'executed');
-      const rotationId = computeL1OperationId(operation);
-      const executed = await waitForOperationStatus(relayer, rotationId, 'Rotation operation', 'executed');
+      const operationId = computeL1OperationId(operation);
+      const executed = await waitForOperationStatus(relayer, operationId, 'Add-passkey operation', 'executed');
       expect(executed.l2TxHash).toBe(receipt.txHash.toString());
       relayer.assertHealthy();
     } finally {
@@ -337,24 +323,27 @@ describe('e2e_passkey_rotation', () => {
     }
   }
 
-  /** Checks the rotated account and record, the name notification, the deposit and the tips. Returns the deposit. */
-  async function expectRotatedAndDeposited(
-    rotation: RotationIntent,
-    change: RotationChange,
+  /**
+   * Checks the account and record after the addition, the name notification, the deposit and the tips. Returns the
+   * deposit.
+   */
+  async function expectAddedAndDeposited(
+    addition: AddPasskeySipa,
+    change: AddPasskeyChange,
     deposited: bigint,
     balancesBefore: Awaited<ReturnType<typeof readL1Balances>>,
   ) {
-    const notificationTx = await expectRotated(rotation, change, balancesBefore.ownerEth);
-    const deposit = await expectDeposited(rotation.intent.recipientCommitment, deposited);
+    const notificationTx = await expectAdded(addition, change, balancesBefore.ownerEth);
+    const deposit = await expectDeposited(addition.intent.recipientCommitment, deposited);
     expect(deposit.transactionHash).toBe(notificationTx);
-    expect(await portal.token.read.balanceOf([rotation.sipa])).toBe(0n);
+    expect(await portal.token.read.balanceOf([addition.sipa])).toBe(0n);
     expect(await portal.token.read.balanceOf([RELAYER_ADDRESS])).toBe(
-      balancesBefore.relayer + WITHDRAWAL_TIP + USER_OP_SWEEP_FEE,
+      balancesBefore.relayer + WITHDRAWAL_TIP + ADD_PASSKEY_SWEEP_FEE,
     );
     return deposit;
   }
 
-  async function expectRotated(rotation: RotationIntent, change: RotationChange, ownerEthBefore: bigint): Promise<Hex> {
+  async function expectAdded(addition: AddPasskeySipa, change: AddPasskeyChange, ownerEthBefore: bigint): Promise<Hex> {
     const authKeys = await getAuthKeys(publicClient, owner);
     expect(authKeys.map(({ key }) => key)).toEqual(
       change.keysAfter.map(signer => privateR1KeyToPublicKey(signer.privateScalar)),
@@ -367,8 +356,8 @@ describe('e2e_passkey_rotation', () => {
     });
     // Passkey A keeps the metadata it was installed with.
     expect(authKeys[0].metadata).toBe('0x');
-    expect(await getUserRecord(publicClient, accountMetadataRegistry, owner)).toEqual(rotation.newRecord);
-    expect(await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner)).toBe(rotation.intent.nonce + 1n);
+    expect(await getUserRecord(publicClient, accountMetadataRegistry, owner)).toEqual(addition.newRecord);
+    expect(await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner)).toBe(addition.intent.nonce + 1n);
     // The account paid no gas for its operation.
     expect(await publicClient.getBalance({ address: owner })).toBe(ownerEthBefore);
     const notified = await getContract({
@@ -396,13 +385,13 @@ describe('e2e_passkey_rotation', () => {
   async function claimOnL2(
     from: PasskeyTestAccountData,
     to: PasskeyTestAccountData,
-    rotation: RotationIntent,
+    addition: AddPasskeySipa,
     deposit: Awaited<ReturnType<typeof expectDeposited>>,
   ): Promise<void> {
     const amount = deposit.args.amount!;
     const [event] = await fetchSipaEvents(setup.context.wallet, portal.contract.address, to.address);
-    expect(event.sharedSecretSalt.equals(rotation.sharedSecretSalt)).toBe(true);
-    expect(event.intentHash).toBe(rotation.deployArgs.intentHash);
+    expect(event.sharedSecretSalt.equals(addition.sharedSecretSalt)).toBe(true);
+    expect(event.intentHash).toBe(addition.deployArgs.intentHash);
     await setup.makeInboxMessageConsumable(Fr.fromString(deposit.args.key!));
     await portal.storeDeposit(to.address, amount, event.sharedSecretSalt, deposit.args.index!);
     // The spend leaves a note for the frozen-notes refund to take.
@@ -412,34 +401,36 @@ describe('e2e_passkey_rotation', () => {
     expect(await portal.getPrivateBalance(from.address)).toBe(0n);
   }
 
-  /** Freezes the portal, and passkey C refunds the last address's note. */
-  async function refundWithPasskeyC(): Promise<void> {
+  /** Freezes the portal, and passkey B refunds the new address's note. */
+  async function refundWithPasskeyB(): Promise<void> {
     await portal.freeze();
-    // The rotation to B and the rotation to C each take the withdrawal tip and the sweep fee.
-    const refunded = depositOf(depositOf(AMOUNT));
-    const notesToRefund = await portal.refundableFrozenNotes(accountAC.address);
+    // The addition of B takes the withdrawal tip and the sweep fee.
+    const refunded = depositOf(AMOUNT);
+    const notesToRefund = await portal.refundableFrozenNotes(accountAB.address);
     expect(notesToRefund).toHaveLength(1);
     expect(notesToRefund[0].amount.toBigInt()).toBe(refunded);
-    const { signer } = setup.passkeyAccount(accountAC.address);
-    expect(signer.kind === 'passkey' && signer.passkeySigner.publicKey).toEqual(passkeyC.signer.publicKey);
+    const { signer } = setup.passkeyAccount(accountAB.address);
+    expect(signer.kind === 'passkey' && signer.passkeySigner.publicKey).toEqual(passkeyB.signer.publicKey);
     const l1Recipient = EthAddress.fromString(privateKeyToAccount(generatePrivateKey()).address);
-    await portal.refundFrozenNotes({ owner: accountAC.address, l1Recipient, notesToRefund });
+    await portal.refundFrozenNotes({ owner: accountAB.address, l1Recipient, notesToRefund });
     expect(await portal.getPublicTokenBalance(l1Recipient)).toBe(refunded);
   }
 });
 
-/** What an address deposits after a rotation withdraws `amount` from it: the withdrawal tip and the sweep fee go. */
+/**
+ * What an address deposits after a passkey addition withdraws `amount` from it: the withdrawal tip and the sweep fee
+ * go.
+ */
 function depositOf(amount: bigint): bigint {
-  return amount - WITHDRAWAL_TIP - USER_OP_SWEEP_FEE;
+  return amount - WITHDRAWAL_TIP - ADD_PASSKEY_SWEEP_FEE;
 }
 
-/** A passkey that a rotation adds, with its stand-in WebAuthn credential ID. */
+/** A passkey that an addition adds, with its stand-in WebAuthn credential ID. */
 type AddedPasskey = { signer: StubPasskeySigner; credentialId: Hex };
 
-/** A rotation's target address, the passkeys it adds and removes, and the account's keys after it. */
-type RotationChange = {
+/** A passkey addition's target address, the passkey it adds, and the account's keys after it. */
+type AddPasskeyChange = {
   to: PasskeyTestAccountData;
   add: AddedPasskey;
-  remove: StubPasskeySigner[];
   keysAfter: StubPasskeySigner[];
 };

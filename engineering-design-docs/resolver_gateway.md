@@ -30,15 +30,17 @@ aws lambda update-alias --function-name <function> --name live --function-versio
 
 Alternatively, accept the current candidate after checking health with the same command without `--function-version <previous>`. Both commands reject intervening alias changes.
 
-## Provisioned capacity
+## Capacity
 
-The stage moves the alias and checks health. After health passes, it releases the previous version’s pool and provisions the serving version. It waits for `READY` before reporting success. Requests can encounter cold starts during allocation. The default provisioned count is 14 and reserved concurrency remains 70.
+The environment profile sets the gateway capacity in its `resolverGateway` field. Every environment that runs a resolver operator sets the field. `reservedConcurrency` has no default, so the profile must set it. Another field that the profile does not set keeps the default of the resolver Terraform roots. Production environments must set all fields.
 
-Bootstrap does not allocate capacity. Normal staging requires alias routing. If the account quota prevents reservation, the stage warns and skips allocation.
+- `reservedConcurrency` is the maximum number of resolves that run at the same time. It is also the spend cap. A request above it gets a Lambda throttle error, which the client sees as an HTTP 503.
+- `provisionedConcurrency` is the number of initialized executions that the `live` alias keeps. These executions do not have a cold start. Calculate it as the API rate multiplied by the warm resolve time, plus 2.
+- `apiRateLimit` and `apiBurstLimit` are the API stage throttle. A request above the throttle gets an HTTP 429 at the API, before it starts an execution.
 
-An allocation failure stops the stage. Inspect the live alias and follow the recovery procedure before retrying a pending cutover. A failed health check restores the previous version before pool replacement. An interrupted deployment can leave allocations for manual cleanup.
+The API must not admit more resolves than the gateway can run. The deployer refuses a profile where the API rate multiplied by the worst-case resolve time (10 seconds), plus the burst, is more than the reserved concurrency. Then the throttle, not the Lambda, rejects excess load.
 
-This layer provisions application environments. Native prover initialization and synthetic proof warm-up are separate changes. Keeping both versions warm during deployment is a later change.
+The foundation stage applies the throttle. The runtime stage applies the concurrency. When the alias moves to a new version, Lambda allocates the provisioned executions again, and requests can get cold starts during the allocation.
 
 ## Native prover selection
 

@@ -39,9 +39,9 @@ const WITHDRAWAL_FLOWS = [
   ['unprocessed_deposit_refund', 3],
 ] as const;
 const SWEEP_INTENTS = [
-  ['deposit', SipaIntent.Deposit, 'SWEEP_GAS_DEPOSIT_CEILING'],
-  ['registration', SipaIntent.Registration, 'SWEEP_GAS_REGISTRATION_CEILING'],
-  ['user_op', SipaIntent.UserOp, 'SWEEP_GAS_USER_OP_CEILING'],
+  ['deposit', SipaIntent.Deposit],
+  ['registration', SipaIntent.Registration],
+  ['add_passkey', SipaIntent.AddPasskey],
 ] as const;
 
 export type WithdrawalKind = (typeof WITHDRAWAL_FLOWS)[number][0];
@@ -188,26 +188,29 @@ async function readSweepKinds(context: Context, deployment: Deployment): Promise
     return [];
   }
   const { client } = context;
-  const read = <const N extends 'SWEEP_GAS_DEPLOY_ALLOWANCE' | (typeof SWEEP_INTENTS)[number][2]>(functionName: N) =>
-    client.readContract({ address: subsidy, abi: DepositSubsidyAbi, functionName });
   const [pot, config, deployAllowance] = await Promise.all([
     readPot(context, subsidy),
     client.readContract({ address: subsidy, abi: DepositSubsidyAbi, functionName: '$depositConfig' }),
-    read('SWEEP_GAS_DEPLOY_ALLOWANCE'),
+    client.readContract({ address: subsidy, abi: DepositSubsidyAbi, functionName: 'SWEEP_GAS_DEPLOY_ALLOWANCE' }),
   ]);
   const [targetRelayerProfit, maxSubsidy] = config;
   const kinds = await Promise.all(
-    SWEEP_INTENTS.map(([kind, intent, ceilingName]) =>
+    SWEEP_INTENTS.map(([kind, intent]) =>
       skipKindOnRevert(context, kind, async (): Promise<RelayerPrice[]> => {
         const [ceiling, row] = await Promise.all([
-          read(ceilingName),
+          client.readContract({
+            address: subsidy,
+            abi: DepositSubsidyAbi,
+            functionName: '$sweepGasCeilings',
+            args: [intent],
+          }),
           readForwardingTableRow(client, forwardingTable, pot.token, intent),
         ]);
-        const sweepGas = ceiling + deployAllowance;
-        const input = { ...pot, sweepGas, targetRelayerProfit, maxSubsidy };
-        if (row === undefined) {
+        if (row === undefined || ceiling === 0n) {
           return [];
         }
+        const sweepGas = ceiling + deployAllowance;
+        const input = { ...pot, sweepGas, targetRelayerProfit, maxSubsidy };
         const value = depositBreakEvenBaseFee({ ...input, sweepTip: row.sweepTip });
         return [{ measure: 'breakEven', kind, tokenSymbol: pot.tokenSymbol, value }];
       }),
