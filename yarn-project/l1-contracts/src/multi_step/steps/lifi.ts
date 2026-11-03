@@ -11,7 +11,7 @@ import {
 
 import { LifiIntentAdapterAbi } from '../../artifacts.js';
 import { type BuildLane, LaneBuilder, compileLane, laneSteps } from '../lane.js';
-import { type AdapterConfig, type Chain, adapterSteps } from './step.js';
+import { type AdapterConfig, type Chain, adapterSteps, coreSteps } from './step.js';
 
 export type LifiOpen<In extends Address = Address> = {
   token: In;
@@ -48,6 +48,7 @@ export function lifiSteps(c: LifiConfig, chain: Chain) {
   const define = adapterSteps(c.address, LifiIntentAdapterAbi);
   return {
     ...c,
+    ...coreSteps(c.address),
     open<In extends Address>(p: LifiOpen<In>) {
       assertOrder(p);
       return define.terminal({

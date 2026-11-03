@@ -1,7 +1,7 @@
 import { type Address, isAddressEqual } from 'viem';
 
 import { CurveAdapterAbi } from '../../artifacts.js';
-import { type AdapterConfig, adapterSteps } from './step.js';
+import { type AdapterConfig, adapterSteps, coreSteps } from './step.js';
 
 /** `coins[i]` is the pool's `coins(i)`. */
 export type CurvePool<Coin extends Address = Address> = {
@@ -13,6 +13,7 @@ export function curveSteps(c: AdapterConfig) {
   const define = adapterSteps(c.address, CurveAdapterAbi);
   return {
     ...c,
+    ...coreSteps(c.address),
     exchange<Coin extends Address, From extends Coin, To extends Coin>(p: {
       pool: CurvePool<Coin>;
       from: From;

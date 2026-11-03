@@ -1,7 +1,7 @@
 import { type Address, concatHex, isAddressEqual, numberToHex, zeroAddress } from 'viem';
 
 import { UniswapV3AdapterAbi } from '../../artifacts.js';
-import { type AdapterConfig, adapterSteps } from './step.js';
+import { type AdapterConfig, adapterSteps, coreSteps } from './step.js';
 
 /** Each hop names the pool fee and the token it pays. */
 export type UniswapV3Path<In extends Address = Address, Out extends Address = Address> = {
@@ -19,6 +19,7 @@ export function uniswapV3Steps(c: AdapterConfig) {
   const define = adapterSteps(c.address, UniswapV3AdapterAbi);
   return {
     ...c,
+    ...coreSteps(c.address),
     exactIn<In extends Address, Out extends Address>(p: { path: UniswapV3Path<In, Out>; minOut: bigint }) {
       return define.step({
         fn: 'uniswapV3ExactIn',

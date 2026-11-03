@@ -1,7 +1,7 @@
 import type { Address } from 'viem';
 
 import { ERC4626AdapterAbi } from '../../artifacts.js';
-import { type AdapterConfig, adapterSteps } from './step.js';
+import { type AdapterConfig, adapterSteps, coreSteps } from './step.js';
 
 export type Vault<Asset extends Address = Address, Share extends Address = Address> = {
   asset: Asset;
@@ -13,6 +13,7 @@ export function erc4626Steps(c: AdapterConfig) {
   const define = adapterSteps(c.address, ERC4626AdapterAbi);
   return {
     ...c,
+    ...coreSteps(c.address),
     deposit<Asset extends Address, Share extends Address>(p: { vault: Vault<Asset, Share>; minOut: bigint }) {
       return define.step({
         fn: 'erc4626Deposit',

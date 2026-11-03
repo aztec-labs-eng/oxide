@@ -2,7 +2,7 @@ import { type Address, type Hex, pad } from 'viem';
 
 import { CctpAdapterAbi } from '../../artifacts.js';
 import type { CctpFinality } from '../../cctp_bridge_on_withdraw.js';
-import { adapterSteps } from './step.js';
+import { adapterSteps, coreSteps } from './step.js';
 
 export type CctpConfig<Usdc extends Address = Address> = { address: Address; usdc: Usdc };
 
@@ -23,6 +23,7 @@ export function cctpSteps<Usdc extends Address>(c: CctpConfig<Usdc>) {
   const define = adapterSteps(c.address, CctpAdapterAbi);
   return {
     ...c,
+    ...coreSteps(c.address),
     deposit(p: CctpDeposit) {
       return define.terminal({
         fn: 'cctpDeposit',

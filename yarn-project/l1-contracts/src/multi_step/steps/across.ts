@@ -1,7 +1,7 @@
 import type { Address, Hex } from 'viem';
 
 import { AcrossAdapterAbi } from '../../artifacts.js';
-import { type AdapterConfig, adapterSteps } from './step.js';
+import { type AdapterConfig, adapterSteps, coreSteps } from './step.js';
 
 export type AcrossDeposit<In extends Address = Address> = {
   inputToken: In;
@@ -21,6 +21,7 @@ export function acrossSteps(c: AdapterConfig) {
   const define = adapterSteps(c.address, AcrossAdapterAbi);
   return {
     ...c,
+    ...coreSteps(c.address),
     deposit<In extends Address>({ refundTo, ...p }: AcrossDeposit<In>) {
       return define.terminal({
         fn: 'acrossDeposit',

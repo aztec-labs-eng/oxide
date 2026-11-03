@@ -3,8 +3,7 @@ import { type Address, maxUint256 } from 'viem';
 
 import { adapters } from './adapters.js';
 import type { LaneBuilder } from './lane.js';
-import { type Step, UNBOUNDED } from './steps/step.js';
-import { ETH } from './steps/weth.js';
+import { ETH, type Step, UNBOUNDED } from './steps/step.js';
 import { ADAPTERS, DAI, LITE_PSM, THREE_POOL, USDC, USDT, WETH } from './test_fixtures.js';
 import { withdrawalRoute } from './withdrawal_route.js';
 
@@ -59,6 +58,11 @@ describe('withdrawalRoute', () => {
     ]);
     expect(compiled.remainderRecipient).toBe(ADAPTERS.curve.address);
     expect(compiled.steps.map(step => step.target)).toEqual([ADAPTERS.makerPsm.address, ADAPTERS.curve.address]);
+  });
+
+  test('a core step on a bound adapter pays the token on unchanged', () => {
+    const forward = makerPsm.transfer({ token: DAI });
+    expect(dai().remainder(lane => lane.step(forward).to(RECIPIENT)).steps).toEqual([call(forward, RECIPIENT)]);
   });
 
   test('a route of ETH', () => {

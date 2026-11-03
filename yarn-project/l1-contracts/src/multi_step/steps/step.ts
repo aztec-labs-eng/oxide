@@ -6,10 +6,16 @@ import {
   type EncodeFunctionDataParameters,
   type Hex,
   encodeFunctionData,
+  isAddressEqual,
+  parseAbi,
+  zeroAddress,
 } from 'viem';
 
 /** Zero, named so a route reads as a choice. */
 export const UNBOUNDED = 0n;
+
+/** The address that stands for ETH, as the adapters read it. */
+export const ETH = zeroAddress;
 
 export type AdapterConfig = { address: Address };
 
@@ -76,3 +82,30 @@ export function adapterSteps<const abi extends Abi>(adapter: Address, abi: abi) 
     },
   };
 }
+
+/** The steps every adapter inherits from `CoreAdapter`: pay the balance on, unchanged. */
+export function coreSteps(adapter: Address) {
+  const define = adapterSteps(adapter, CORE_ADAPTER_ABI);
+  return {
+    transfer<Token extends Address>(p: { token: Token }) {
+      if (isAddressEqual(p.token, ETH)) {
+        throw new Error('transfer takes an ERC-20, use transferEth() for ETH');
+      }
+      return define.step({
+        fn: 'erc20Transfer',
+        in: p.token,
+        out: p.token,
+        args: s => [p.token, s.amount, s.recipient] as const,
+      });
+    },
+
+    transferEth() {
+      return define.step({ fn: 'ethTransfer', in: ETH, out: ETH, args: s => [s.amount, s.recipient] as const });
+    },
+  };
+}
+
+const CORE_ADAPTER_ABI = parseAbi([
+  'function erc20Transfer(address token, uint256 amount, address recipient)',
+  'function ethTransfer(uint256 amount, address recipient)',
+]);

@@ -6,7 +6,7 @@ Builders for the `MultiStepExecutor` payload. A route splits the withdrawn token
 
 The executor pays each lane first, then runs every step in order. A **fixed** lane gets an amount. The **remainder** lane gets the rest.
 
-A **step** is one adapter call: the adapter spends its whole balance and pays the next adapter, or the recipient. A **terminal** step (portal deposit, Across, CCTP, LI.FI) names its own destination and closes the lane.
+A **step** is one adapter call: the adapter spends its whole balance and pays the next adapter, or the recipient. A **terminal** step (portal deposit, Across, CCTP, LI.FI) names its own destination and closes the lane. Every adapter also has `transfer({ token })` and `transferEth()`, which pay the balance on unchanged.
 
 A lane only accepts a step that takes the token it holds. Literal addresses are checked by the compiler, plain `Address` values by the route at runtime, and the two mix.
 
@@ -65,6 +65,6 @@ A route fails to build when the executor or an adapter would reject it, or when 
 ## Add an adapter
 
 1. Add the ABI to `scripts/gen_abis.mjs` and its export to `artifacts.ts`.
-2. Add `steps/<name>.ts` with the market types and `<name>Steps(config)`, built on `adapterSteps(address, abi)`.
+2. Add `steps/<name>.ts` with the market types and `<name>Steps(config)`, built on `adapterSteps(address, abi)`, with `coreSteps(address)` spread in.
 3. Add it to `AdapterConfigs` and `STEPS` in `adapters.ts`.
 4. Export the module from `index.ts`.
