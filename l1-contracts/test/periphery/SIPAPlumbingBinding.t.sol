@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
+import {SweepGasCeilings} from "@test/helpers/SweepGasCeilings.sol";
 import {console2} from "forge-std/console2.sol";
 
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
@@ -143,7 +144,8 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
       address(portal),
       IOperationExecutor(address(operationExecutor)),
       AggregatorV3Interface(address(feed)),
-      sipaFactory
+      sipaFactory,
+      SweepGasCeilings.initial()
     );
     underlying.mint(address(sm), 100_000 ether);
     vm.prank(OWNER);
@@ -184,7 +186,8 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
       address(portal),
       IOperationExecutor(address(operationExecutor)),
       AggregatorV3Interface(address(feed)),
-      sipaFactory
+      sipaFactory,
+      SweepGasCeilings.initial()
     );
     underlying.mint(address(sm), 100_000 ether);
     vm.prank(OWNER);
@@ -193,8 +196,8 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     vm.txGasPrice(1 gwei);
 
     assertGt(
-      sm.quoteSubsidy(fee, sm.SWEEP_GAS_REGISTRATION_CEILING()),
-      sm.quoteSubsidy(fee, sm.SWEEP_GAS_DEPOSIT_CEILING()),
+      sm.quoteSubsidy(fee, sm.$sweepGasCeilings(Intents.REGISTRATION)),
+      sm.quoteSubsidy(fee, sm.$sweepGasCeilings(Intents.DEPOSIT)),
       "a registration must be quoted above a deposit at the ceiling"
     );
     assertGt(sm.SWEEP_GAS_SWAP_USDC_HOP(), 0, "the USDC route carries swap gas");

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
 import type { BridgeReceipt } from '../bridge/bridge_receipt.js';
+import { root } from '../lib/commands.js';
 import { type Requires, publishRevision, requireAnchor } from '../lib/unit_record.js';
 import { type AccountsBody, accountsUnit } from '../names/accounts.js';
 import {
@@ -42,6 +43,7 @@ const fees = {
   registrationMin: '100',
   registrationFee: '20',
 };
+const sweepGasCeilings = { deposit: '290000', registration: '810000' };
 
 // A bridge at `bridgePortal`, with its L2 token bound to that Portal.
 function bridgeAt(store: ReturnType<typeof memoryStore>, id: string, bridgePortal: string) {
@@ -124,20 +126,48 @@ function units() {
   };
 }
 
-test('the name-core seed holds the fee token and the registration terms', () => {
-  assert.deepEqual(parseNameCoreSeedDocument({ deployment: fees }), fees);
+test('the name-core seed holds the fee token, the registration terms and the sweep gas ceilings', () => {
+  const seed = { ...fees, sweepGasCeilings };
+  assert.deepEqual(parseNameCoreSeedDocument({ deployment: seed }), seed);
+  assert.throws(() => parseNameCoreSeedDocument({ deployment: fees }), /missing or unexpected/);
+  // A revision recorded before the seed held the ceilings still parses.
+  assert.deepEqual(parseNameCoreSeedDocument({ deployment: fees }, { recorded: true }), { ...fees, sweepGasCeilings: {} });
+  assert.throws(
+    () => parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: { ...sweepGasCeilings, userOp: '1' } } }),
+    /unknown intent: userOp/,
+  );
+  assert.throws(
+    () => parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: { deposit: '0' } } }),
+    /deposit sweep gas ceiling must be positive/,
+  );
+  assert.throws(() => parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: {} } }), /must list an intent/);
   // Sweep fees are per token, so the forwarding table holds them.
   assert.throws(
-    () => parseNameCoreSeedDocument({ deployment: { ...fees, depositFee: '1' } }),
+    () => parseNameCoreSeedDocument({ deployment: { ...seed, depositFee: '1' } }),
     /missing or unexpected/,
   );
-  assert.throws(() => parseNameCoreSeedDocument({ deployment: { ...fees, owner } }), /missing or unexpected/);
-  assert.throws(() => parseNameCoreSeedDocument({ deployment: fees, policies: {} }), /only deployment/);
+  assert.throws(() => parseNameCoreSeedDocument({ deployment: { ...seed, owner } }), /missing or unexpected/);
+  assert.throws(() => parseNameCoreSeedDocument({ deployment: seed, policies: {} }), /only deployment/);
   assert.throws(
-    () => parseNameCoreSeedDocument({ deployment: { ...fees, registrationFee: '100' } }),
+    () => parseNameCoreSeedDocument({ deployment: { ...seed, registrationFee: '100' } }),
     /does not deposit an amount into the Portal/,
   );
-  assert.throws(() => parseNameCoreSeedDocument({ deployment: { ...fees, registrationMin: '0' } }), /must be positive/);
+  assert.throws(() => parseNameCoreSeedDocument({ deployment: { ...seed, registrationMin: '0' } }), /must be positive/);
+});
+
+test('every checked-in name-core seed has the sweep gas ceilings that the forge tests measure', () => {
+  const measured = readFileSync(path.join(root, 'l1-contracts/test/helpers/SweepGasCeilings.sol'), 'utf8');
+  const ceiling = (name: string) =>
+    measured.match(new RegExp(`SWEEP_GAS_${name.toUpperCase()}_CEILING = ([0-9_]+);`))?.[1]?.replaceAll('_', '');
+  const seeds = path.join(root, 'environments/deployments/seeds');
+  const files = readdirSync(seeds)
+    .map(environment => path.join(seeds, environment, 'name-cores'))
+    .filter(directory => existsSync(directory))
+    .flatMap(directory => readdirSync(directory).map(file => path.join(directory, file)));
+  assert.ok(files.length > 0);
+  for (const file of files)
+    for (const [name, gas] of Object.entries(parseNameCoreSeedDocument(JSON.parse(readFileSync(file, 'utf8'))).sweepGasCeilings))
+      assert.equal(gas, ceiling(name), `${path.relative(seeds, file)} ${name}`);
 });
 
 test('accounts keep their owner for life', () => {
@@ -360,10 +390,21 @@ test("each row's deposit subsidy takes the channel's executor", () => {
     priceFeed: hex('c', 40),
     priceFeedCodeHash: hex('c', 64),
     config: ['1', '2', '3'],
+    sweepGasCeilings,
   });
   assert.match(row, /externals\.portal_dai\.address,\n    externals\.operationExecutor\.address,/);
   assert.match(row, /EXECUTOR = externals\.operationExecutor\.address/);
   assert.match(row, /default = \["0", "0", "0"\]/);
+  // The subsidy starts with no ceilings; one owner call sets each, so a new ceiling keeps the subsidy's address.
+  assert.match(row, /contracts\.sipaFactory\.address,\n    \[\],\n  \]/);
+  assert.match(
+    row,
+    /resource "call" "setSweepGasCeiling_dai_registration" \{\n  target = contracts\.depositSubsidy_dai\n  method = "setSweepGasCeiling"\n  args = \[2, "810000"\]/,
+  );
+  assert.match(
+    row,
+    /getter = "\$sweepGasCeilings"\n  args = \[1\]\n  before = var\.previousSweepGasCeiling_dai_deposit\n  equals = "290000"/,
+  );
 });
 test('a channel ID stays on one L2', () => {
   const f = units();
@@ -395,7 +436,10 @@ test('a repoint call starts from the value the current receipt recorded, and not
     const recorded = path.join(directory, 'calls.json');
     const out = path.join(directory, 'previous.ethpvars');
     const resolver = (hex('0', 39) + '5').toLowerCase();
-    writeFileSync(recorded, JSON.stringify({ setResolver: resolver, setDepositConfig_dai: ['1', '2', '3'] }));
+    writeFileSync(
+      recorded,
+      JSON.stringify({ setResolver: resolver, setDepositConfig_dai: ['1', '2', '3'], setSweepGasCeiling_dai_deposit: '290000' }),
+    );
     namesPlanInputs(['name-core', planFile(directory, [repoint(resolver)]), recorded, out]);
     assert.equal(readFileSync(out, 'utf8'), `previousResolver = "${resolver}"\n`);
     // Each case below is a separate release, so none starts from the values an earlier pass found.
@@ -416,6 +460,23 @@ test('a repoint call starts from the value the current receipt recorded, and not
     assert.equal(
       readFileSync(out, 'utf8'),
       `previousDepositConfig_dai = ["1","2","3"]\npreviousResolver = "${resolver}"\n`,
+    );
+    fresh();
+
+    // Name-core has one sweep-gas-ceiling call for each row and intent.
+    const ceiling = (actual: string) => ({
+      id: 'call:setSweepGasCeiling_dai_deposit',
+      action: 'conflict',
+      address: hex('A', 40),
+      observation: { bindingChecks: [{ observed: 'other', actual }] },
+    });
+    namesPlanInputs(['name-core', planFile(directory, [ceiling('290000')]), recorded, out]);
+    assert.equal(readFileSync(out, 'utf8'), 'previousSweepGasCeiling_dai_deposit = "290000"\n');
+    fresh();
+    // A ceiling the owner changed by hand is not the recorded value.
+    assert.throws(
+      () => namesPlanInputs(['name-core', planFile(directory, [ceiling('300000')]), recorded, out]),
+      /changed outside the deployer/,
     );
     fresh();
 

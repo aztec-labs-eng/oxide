@@ -56,7 +56,7 @@
 - Oxide deploys its L1 contracts only on Ethereum mainnet and Sepolia.
 - A deposit sent to a SIPA address on another EVM chain stays recoverable with the account bootstrap key.
 - Current CCIP deposit addresses are resweepable.
-- Owners are trusted to set subsidy fees safely.
+- Owners are trusted to set subsidy fees and gas ceilings safely.
 - Operators must set safe log-scan windows.
 - Relayers are untrusted and protect their own profit.
 - Sender RPC nodes can link SIPAs to recipients.

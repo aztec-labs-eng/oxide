@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {Intents} from "@periphery/Intent.sol";
+import {SweepGasCeilings} from "@test/helpers/SweepGasCeilings.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {UserOpSIPA, UserOpIntent, UserOpCondition} from "@periphery/UserOpSIPA.sol";
@@ -487,7 +489,8 @@ abstract contract UserOpSIPAGasFixture is UserOpSIPAFixture {
       address(portal),
       IOperationExecutor(address(operationExecutor)),
       AggregatorV3Interface(address(new MockV3Aggregator(8, PRICED_FEED_ANSWER))),
-      sipaFactory
+      sipaFactory,
+      SweepGasCeilings.initial()
     );
     underlying.mint(address(manager), 1000 ether);
     vm.prank(OWNER);
@@ -522,10 +525,10 @@ abstract contract UserOpSIPAGasFixture is UserOpSIPAFixture {
     uint256 pricedGas = _pricedGas(subsidy, USER_OP_SWEEP_TIP);
     assertLe(
       pricedGas,
-      manager.SWEEP_GAS_USER_OP_CEILING() + manager.FRESH_BALANCE_GAS(),
+      manager.$sweepGasCeilings(Intents.USER_OP) + manager.FRESH_BALANCE_GAS(),
       "user op pricing must stay within its ceiling"
     );
-    assertLe(chainGas, manager.SWEEP_GAS_USER_OP_CEILING());
+    assertLe(chainGas, manager.$sweepGasCeilings(Intents.USER_OP));
     assertEq(underlying.balanceOf(relayer), USER_OP_SWEEP_TIP + subsidy);
   }
 }
@@ -542,7 +545,7 @@ contract UserOpSIPAAddPasskeyGasTest is UserOpSIPAGasFixture {
   function test_userOpCeilingStaysWithinTenPercentOfTheAddPasskeyRotation() public {
     uint256 chainGas = _measure();
     assertLe(
-      manager.SWEEP_GAS_USER_OP_CEILING(),
+      manager.$sweepGasCeilings(Intents.USER_OP),
       (chainGas * 110) / 100,
       "SWEEP_GAS_USER_OP_CEILING has drifted well above the add-passkey rotation"
     );

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {SweepGasCeilings} from "@test/helpers/SweepGasCeilings.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
@@ -366,7 +367,12 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     vm.txGasPrice(4e8);
     MockV3Aggregator aggregator = new MockV3Aggregator(8, 2500e8);
     sm = new DepositSubsidy(
-      OWNER, address(daiPortal), IOperationExecutor(address(operationExecutor)), aggregator, sipaFactory
+      OWNER,
+      address(daiPortal),
+      IOperationExecutor(address(operationExecutor)),
+      aggregator,
+      sipaFactory,
+      SweepGasCeilings.initial()
     );
     vm.prank(OWNER);
     sm.setDepositConfig(uint128(_fee), type(uint128).max, 0);

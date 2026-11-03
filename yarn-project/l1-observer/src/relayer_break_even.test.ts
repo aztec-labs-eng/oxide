@@ -1,5 +1,6 @@
 import { OperationExecutorAbi } from '@oxide/l1-contracts/abis/OperationExecutor.js';
 import { LegacyOperationExecutorAbi } from '@oxide/l1-contracts/legacy_operation_executor.js';
+import { SipaIntent } from '@oxide/l1-contracts/sipa_factory.js';
 
 import { describe, expect, it } from '@jest/globals';
 import {
@@ -168,8 +169,11 @@ describe('readRelayerPrices', () => {
         }
         return MODELED_GAS[flow as number];
       },
-      SWEEP_GAS_DEPOSIT_CEILING: () => {
-        throw new ContractFunctionZeroDataError({ functionName: 'SWEEP_GAS_DEPOSIT_CEILING' });
+      $sweepGasCeilings: ([intent]) => {
+        if (intent === SipaIntent.Deposit) {
+          throw new ContractFunctionZeroDataError({ functionName: '$sweepGasCeilings' });
+        }
+        return SWEEP_GAS_CEILINGS[intent as number];
       },
     });
 
@@ -184,10 +188,22 @@ describe('readRelayerPrices', () => {
     ]);
   });
 
+  it('skips a sweep intent that the deposit subsidy does not subsidize', async () => {
+    const manifest = manifestOf([entry({ ...WITH_SWEEPS, withdrawalSubsidy: ZERO_ADDRESS })]);
+    const client = fakeClient(NOW - 60n, OperationExecutorAbi, {
+      $sweepGasCeilings: ([intent]) => (intent === SipaIntent.UserOp ? 0n : SWEEP_GAS_CEILINGS[intent as number]),
+    });
+
+    const { value, failures } = await readRelayerPrices({ client, manifest });
+
+    expect(failures).toEqual([]);
+    expect(value.get('v1')).toEqual([breakEven('deposit', 1_089_943_502n)]);
+  });
+
   it('fails the label when a kind read has a transient RPC error', async () => {
     const manifest = manifestOf([entry(WITH_SWEEPS)]);
     const client = fakeClient(NOW - 60n, OperationExecutorAbi, {
-      SWEEP_GAS_DEPOSIT_CEILING: () => {
+      $sweepGasCeilings: () => {
         throw new HttpRequestError({ url: 'https://rpc.example', details: 'timeout' });
       },
     });
@@ -200,11 +216,11 @@ describe('readRelayerPrices', () => {
 });
 
 const MODELED_GAS = [125_000n, 1_015_000n, 1_005_000n, 980_000n];
-const SWEEP_CONSTANTS: Record<string, bigint> = {
-  SWEEP_GAS_DEPLOY_ALLOWANCE: 84_000n,
-  SWEEP_GAS_DEPOSIT_CEILING: 270_000n,
-  SWEEP_GAS_REGISTRATION_CEILING: 810_000n,
-  SWEEP_GAS_USER_OP_CEILING: 740_000n,
+const SWEEP_GAS_DEPLOY_ALLOWANCE = 84_000n;
+const SWEEP_GAS_CEILINGS: Record<number, bigint> = {
+  [SipaIntent.Deposit]: 270_000n,
+  [SipaIntent.Registration]: 810_000n,
+  [SipaIntent.UserOp]: 740_000n,
 };
 const SWEEP_TIPS: Record<number, bigint> = { 1: E18 / 5n, 3: 0n };
 const BALANCES: Record<Address, bigint> = {
@@ -236,6 +252,8 @@ function fakeClient(
     $flowPricing: ([flow]) => [flow === 0 ? GWEI : 0n, 2n * E18],
     modeledTxGas: ([flow]) => MODELED_GAS[flow as number],
     $depositConfig: () => [E18 / 20n, E18, E18 / 10n],
+    SWEEP_GAS_DEPLOY_ALLOWANCE: () => SWEEP_GAS_DEPLOY_ALLOWANCE,
+    $sweepGasCeilings: ([intent]) => SWEEP_GAS_CEILINGS[intent as number],
     rowFor: ([token, intent]) => {
       if (SWEEP_TIPS[intent as number] === undefined) {
         throw new ContractFunctionRevertedError({ abi: [], functionName: 'rowFor' });
@@ -249,8 +267,7 @@ function fakeClient(
     getBlock: () => Promise.resolve({ number: 100n, timestamp: NOW, baseFeePerGas: 10n * GWEI }),
     getCode: () => Promise.resolve(executorCode),
     readContract: (call: { address: Address; functionName: string; args?: readonly unknown[] }) => {
-      const read = reads[call.functionName] ?? (() => SWEEP_CONSTANTS[call.functionName]);
-      return new Promise(resolve => resolve(read(call.args ?? [], call.address)));
+      return new Promise(resolve => resolve(reads[call.functionName]!(call.args ?? [], call.address)));
     },
   } as unknown as PublicClient;
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {SweepGasCeilings} from "@test/helpers/SweepGasCeilings.sol";
 import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
@@ -18,6 +19,8 @@ import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 import {Intent, Intents} from "@periphery/Intent.sol";
+
+Intent constant INTENT_WITHOUT_CEILING = Intent.wrap(255);
 
 contract BurningSIPAFactory {
   address internal immutable PORTAL;
@@ -156,7 +159,7 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
     assertGt(sipa.code.length, 0, "the call deployed the SIPA");
     assertEq(
       _pricedGas(subsidy, DEPOSIT_SWEEP_TIP),
-      burner.SWEEP_GAS_DEPOSIT_CEILING() + burner.SWEEP_GAS_DEPLOY_ALLOWANCE(),
+      burner.$sweepGasCeilings(Intents.DEPOSIT) + burner.SWEEP_GAS_DEPLOY_ALLOWANCE(),
       "a deploy must raise the ceiling by the deploy allowance"
     );
   }
@@ -169,7 +172,7 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
 
     assertEq(
       _pricedGas(subsidy, DEPOSIT_SWEEP_TIP),
-      burner.SWEEP_GAS_DEPOSIT_CEILING(),
+      burner.$sweepGasCeilings(Intents.DEPOSIT),
       "a sweep that deployed nothing must not draw the deploy allowance"
     );
   }
@@ -212,7 +215,16 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
       subsidy,
       abi.encodeCall(
         DepositSubsidy.deployAndSweepForSubsidy,
-        (forwardingTable, Intent.wrap(4), bytes32(0), true, address(underlying), address(operationExecutor), "", "")
+        (
+          forwardingTable,
+          INTENT_WITHOUT_CEILING,
+          bytes32(0),
+          true,
+          address(underlying),
+          address(operationExecutor),
+          "",
+          ""
+        )
       )
     );
 
@@ -258,7 +270,12 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
 
   function _newSubsidy(address _portal, SIPAFactory _factory) internal returns (DepositSubsidy subsidy) {
     subsidy = new DepositSubsidy(
-      OWNER, _portal, IOperationExecutor(address(operationExecutor)), AggregatorV3Interface(address(feed)), _factory
+      OWNER,
+      _portal,
+      IOperationExecutor(address(operationExecutor)),
+      AggregatorV3Interface(address(feed)),
+      _factory,
+      SweepGasCeilings.initial()
     );
     underlying.mint(address(subsidy), 1_000_000 ether);
     vm.prank(OWNER);
@@ -321,6 +338,6 @@ contract OpenIntentSIPAFactory is BurningSIPAFactory {
   constructor(address _portal, uint256 _fee, uint256 _burn) BurningSIPAFactory(_portal, _fee, _burn) {}
 
   function sipaIntentOf(address) external pure override returns (Intent) {
-    return Intent.wrap(4);
+    return INTENT_WITHOUT_CEILING;
   }
 }
