@@ -4,6 +4,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
   type AddPasskeyIntent,
+  AddPasskeySIPAAbi,
   CANONICAL_ENTRY_POINT_V08,
   type PackedUserOperation,
   type R1PublicKeyArg,
@@ -21,6 +22,7 @@ import {
   getUserOpHash,
   packU128LimbsToBytes32,
   predictSIPA,
+  readAccountMetadataRegistry,
 } from '@oxide/l1-contracts';
 import type { BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
@@ -57,8 +59,8 @@ export async function findPasskey(
   return { index: BigInt(index), passkey: key, encryptedWalletKey: `0x${metadata.slice(prefix.length)}` };
 }
 
-/** A rotation's intent, its SIPA, and the user operation hash that the account's signer signs. */
-export interface RotationIntent {
+/** An add-passkey intent, its SIPA, and the user operation hash that the account's signer signs. */
+export interface AddPasskeySipa {
   sharedSecretSalt: Fr;
   newRecord: UserRecordArg;
   intent: AddPasskeyIntent;
@@ -67,29 +69,39 @@ export interface RotationIntent {
   userOpHash: Hex;
 }
 
-/** A rotation of `owner` to `recipient`: one user operation adds the `add` passkey and points the record to `recipient`. */
-export async function buildRotationIntent(
+/**
+ * An add-passkey SIPA of `owner`: one user operation adds the `add` passkey and points the record to `recipient`. The
+ * operation writes the record to the metadata registry and notifies the name portal that `implementation` names.
+ */
+export async function buildAddPasskeySipa(
   publicClient: PublicClient,
   args: {
     sipaFactory: Address;
     implementation: Address;
     forwardingTable: Address;
-    metadataRegistry: Address;
-    namePortal: Address;
     rollupVersion: bigint;
     owner: Address;
-    /** The owner's record before the rotation. */
+    /** The owner's record before the passkey addition. */
     record: UserRecordArg;
     recipient: AztecAddress;
     add: { passkey: R1PublicKeyArg; credentialId: Hex; encryptedWalletKey: Hex };
   },
-): Promise<RotationIntent> {
+): Promise<AddPasskeySipa> {
   const { owner, rollupVersion } = args;
+  if (args.record.rollupVersion !== rollupVersion) {
+    throw new Error(
+      `The record names rollup version ${args.record.rollupVersion}, but the passkey addition names ${rollupVersion}`,
+    );
+  }
+  if (args.recipient.isZero()) {
+    throw new Error('A passkey addition needs a recipient that is not zero');
+  }
   const newRecord: UserRecordArg = { ...args.record, l2Address: args.recipient.toString() as Hex };
   const sharedSecretSalt = Fr.random();
-  const [nonce, recipientCommitment] = await Promise.all([
+  const [nonce, recipientCommitment, sipaTargets] = await Promise.all([
     getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner),
     computeRecipientCommitment(sharedSecretSalt, args.recipient),
+    readSipaTargets(publicClient, args.implementation),
   ]);
   const intent: AddPasskeyIntent = {
     rollupVersion,
@@ -110,23 +122,25 @@ export async function buildRotationIntent(
     resweepable: false,
     forwardingTable: args.forwardingTable,
   };
-  const sipa = await predictSIPA(
-    publicClient,
-    args.sipaFactory,
-    deployArgs.implementation,
-    deployArgs.intentHash,
-    deployArgs.recoveryCommitment,
-    rollupVersion,
-    deployArgs.resweepable,
-    deployArgs.forwardingTable,
-  );
-  const userOpHash = await getUserOpHash(publicClient, CANONICAL_ENTRY_POINT_V08, userOpOf(intent, args));
+  const [sipa, userOpHash] = await Promise.all([
+    predictSIPA(
+      publicClient,
+      args.sipaFactory,
+      deployArgs.implementation,
+      deployArgs.intentHash,
+      deployArgs.recoveryCommitment,
+      rollupVersion,
+      deployArgs.resweepable,
+      deployArgs.forwardingTable,
+    ),
+    getUserOpHash(publicClient, CANONICAL_ENTRY_POINT_V08, buildAddPasskeyUserOp(intent, sipaTargets)),
+  ]);
   return { sharedSecretSalt, newRecord, intent, deployArgs, sipa, userOpHash };
 }
 
-/** The operation that deploys and sweeps a signed rotation's SIPA. */
-export function buildRotationSweep(
-  rotation: RotationIntent,
+/** The operation that deploys and sweeps a signed add-passkey SIPA. */
+export function buildAddPasskeySweep(
+  addition: AddPasskeySipa,
   signature: Hex,
   args: {
     sipaFactory: Address;
@@ -137,14 +151,14 @@ export function buildRotationSweep(
   },
 ): BroadcastL1Operation {
   return buildSipaDeployAndSweepOperation({
-    sipa: rotation.sipa,
+    sipa: addition.sipa,
     sipaFactory: args.sipaFactory,
     intent: SipaIntent.AddPasskey,
-    deployArgs: rotation.deployArgs,
+    deployArgs: addition.deployArgs,
     sweepArgs: {
       token: args.token,
       relayer: args.operationExecutor,
-      intentData: encodeAddPasskeyIntentData(rotation.intent),
+      intentData: encodeAddPasskeyIntentData(addition.intent),
       proofs: encodeAddPasskeyProofs(signature),
     },
     depositSubsidy: args.depositSubsidy,
@@ -153,10 +167,23 @@ export function buildRotationSweep(
   });
 }
 
+/** The metadata registry that the AddPasskey SIPA `implementation` writes and the name portal that it notifies. */
+async function readSipaTargets(
+  publicClient: PublicClient,
+  implementation: Address,
+): Promise<{ metadataRegistry: Address; namePortal: Address }> {
+  const [nameRegistry, namePortal] = await Promise.all([
+    publicClient.readContract({ address: implementation, abi: AddPasskeySIPAAbi, functionName: 'NAME_REGISTRY' }),
+    publicClient.readContract({ address: implementation, abi: AddPasskeySIPAAbi, functionName: 'NAME_PORTAL' }),
+  ]);
+  const metadataRegistry = await readAccountMetadataRegistry(publicClient, nameRegistry);
+  return { metadataRegistry, namePortal };
+}
+
 /** The user operation that the SIPA submits for `intent`, without its signature. */
-function userOpOf(
+function buildAddPasskeyUserOp(
   intent: AddPasskeyIntent,
-  args: { metadataRegistry: Address; namePortal: Address },
+  targets: { metadataRegistry: Address; namePortal: Address },
 ): PackedUserOperation {
   return {
     sender: intent.owner,
@@ -166,9 +193,9 @@ function userOpOf(
       { target: intent.owner, value: 0n, data: encodeAddAuthKey(intent.key, intent.metadata) },
       ...recordUpdateCalls({
         owner: intent.owner,
-        metadataRegistry: args.metadataRegistry,
+        metadataRegistry: targets.metadataRegistry,
         writeData: encodeSetUserRecord(intent.owner, intent.record),
-        namePortal: args.namePortal,
+        namePortal: targets.namePortal,
         namePortalRecipient: intent.namePortalRecipient,
         rollupVersion: intent.rollupVersion,
       }),
@@ -186,8 +213,8 @@ function metadataPrefix(credentialId: Hex): Hex {
   return concat([PASSKEY_METADATA_VERSION, keccak256(concat([CREDENTIAL_ID_TAG, credentialId]))]);
 }
 
-// The call gas limit is about 1.5 times the gas that a rotation used in a test: the add (141k), the record write and
-// the name portal notification (122k).
+// The call gas limit is about 1.5 times the gas that a passkey addition used in a test: the add (141k), the record
+// write and the name portal notification (122k).
 const CALL_GAS = 400_000n;
 
 /** The version of the passkey metadata format. */

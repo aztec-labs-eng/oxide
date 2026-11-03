@@ -1,9 +1,11 @@
-import type { AuthKeyEntry } from '@oxide/l1-contracts';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+
+import type { AuthKeyEntry, UserRecordArg } from '@oxide/l1-contracts';
 
 import { describe, expect, it } from '@jest/globals';
 import type { Address, Hex, PublicClient } from 'viem';
 
-import { findPasskey, passkeyMetadata } from './passkey_rotation.js';
+import { buildAddPasskeySipa, findPasskey, passkeyMetadata } from './add_passkey.js';
 
 const OWNER: Address = '0x00000000000000000000000000000000000000aa';
 const CREDENTIAL_B: Hex = '0xb1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1';
@@ -47,5 +49,30 @@ describe('findPasskey', () => {
 
   it('returns undefined for a credential ID that no auth key names', async () => {
     expect(await findPasskey(publicClient, OWNER, '0xe1e1e1e1')).toBeUndefined();
+  });
+});
+
+describe('buildAddPasskeySipa', () => {
+  const args = {
+    sipaFactory: OWNER,
+    implementation: OWNER,
+    forwardingTable: OWNER,
+    rollupVersion: 1n,
+    owner: OWNER,
+    record: { rollupVersion: 1n } as UserRecordArg,
+    recipient: AztecAddress.fromBigIntUnsafe(1n),
+    add: { passkey: AUTH_KEYS[1].key, credentialId: CREDENTIAL_B, encryptedWalletKey: WALLET_KEY_B },
+  };
+
+  it('rejects a record of another rollup version', async () => {
+    await expect(
+      buildAddPasskeySipa(publicClient, { ...args, record: { rollupVersion: 2n } as UserRecordArg }),
+    ).rejects.toThrow('The record names rollup version 2, but the passkey addition names 1');
+  });
+
+  it('rejects a zero recipient', async () => {
+    await expect(buildAddPasskeySipa(publicClient, { ...args, recipient: AztecAddress.ZERO })).rejects.toThrow(
+      'A passkey addition needs a recipient that is not zero',
+    );
   });
 });

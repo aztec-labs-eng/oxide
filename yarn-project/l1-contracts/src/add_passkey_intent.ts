@@ -3,7 +3,10 @@ import { type Address, type Hex, encodeAbiParameters } from 'viem';
 import type { R1PublicKeyArg } from './account.js';
 import { RECORD_ABI, type UserRecordArg } from './account_metadata_registry.js';
 
-/** One user operation of `owner` that adds `key`, writes `record` and notifies the NamePortal. `AddPasskeyIntent`. */
+/**
+ * Mirrors `AddPasskeyIntent`: one user operation of `owner` that adds `key`, writes `record` and notifies the
+ * NamePortal.
+ */
 export interface AddPasskeyIntent {
   rollupVersion: bigint;
   /** The L2 note recipient of the deposit. */

@@ -77,7 +77,7 @@ jobs:
               { name: 'e2e: e2e_l1_operation_refunds' },
               { name: 'e2e: e2e_registration_relayer_submission' },
               { name: 'e2e: e2e_record_update' },
-              { name: 'e2e: e2e_passkey_rotation' },
+              { name: 'e2e: e2e_add_passkey' },
               { name: 'e2e: e2e_fpc_funding' },
               { name: 'e2e: e2e_oxide_portal/delegated_operations' },
               { name: 'e2e: e2e_oxide_portal/withdraw_flows' },

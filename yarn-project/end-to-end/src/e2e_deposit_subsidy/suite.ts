@@ -21,8 +21,8 @@ import {
   updateRegistrationController,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
+import { buildAddPasskeySipa, buildAddPasskeySweep } from '@oxide/oxide-client/add_passkey.js';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
-import { buildRotationIntent, buildRotationSweep } from '@oxide/oxide-client/passkey_rotation.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 import {
   type BroadcastL1Operation,
@@ -114,9 +114,8 @@ const FUNDING: Record<SweepFlow, bigint> = {
 /**
  * A deposit gas ladder: with a sufficient deposit subsidy (a funded pot whose cap does not bind), a profitable relayer
  * executes each sweep of `flows` at every rung. The flows are the kinds of sweep that the subsidy pays for: a plain
- * deposit's first sweep and its resweep, a registration, and a passkey addition. The sweep pays its
- * fixed fee, and the subsidy tops the fee up to the gas it prices plus its margin. The relayer runs at the production
- * floor.
+ * deposit's first sweep and its resweep, a registration, and a passkey addition. The sweep pays its fixed fee, and the
+ * subsidy tops the fee up to the gas it prices plus its margin. The relayer runs at the production floor.
  *
  * With `withSubsidyCases`, the suite also runs the subsidy case before the rungs and the empty-pot case after them. Both
  * are a deposit's first sweep at the 5 gwei rung, whatever `flows` holds.
@@ -142,8 +141,8 @@ export function describeDepositSubsidy(
     let l1: DeployedDepositL1;
     let identity: DeployedIdentityL1;
     let identityContracts: IdentityContracts;
-    /** The record of every add-passkey owner before its rotation. */
-    let rotationRecord: UserRecordArg;
+    /** The record of every add-passkey owner before its passkey addition. */
+    let addPasskeyRecord: UserRecordArg;
     let broadcaster: BroadcasterContract;
     let recipient: AztecAddress;
     let recoveryCommitment: Fr;
@@ -154,7 +153,7 @@ export function describeDepositSubsidy(
     /** Deposit SIPAs that a first sweep already settled, one for each resweep rung. */
     const sweptSipas: { sipa: Address; intentData: Hex }[] = [];
     /** Accounts that own a name and a record, one for each add-passkey rung. */
-    const rotationOwners: Awaited<ReturnType<typeof deployNamedAccount>>[] = [];
+    const addPasskeyOwners: Awaited<ReturnType<typeof deployNamedAccount>>[] = [];
     let registrations = 0;
 
     const rungs = flows.flatMap(flow => GAS_LADDER.map(rung => ({ flow, rung })));
@@ -271,16 +270,14 @@ export function describeDepositSubsidy(
           return { sipa: registration.sipa, operation: registration.operation };
         }
         case 'add passkey': {
-          const { bootstrap, owner } = rotationOwners.shift()!;
-          const rotation = await buildRotationIntent(l1PublicClient, {
+          const { bootstrap, owner } = addPasskeyOwners.shift()!;
+          const addition = await buildAddPasskeySipa(l1PublicClient, {
             sipaFactory: l1.sipaFactory,
             implementation: identity.addPasskeySIPAImplementation,
             forwardingTable: l1.forwardingTable,
-            metadataRegistry: l1.accountMetadataRegistry,
-            namePortal: identity.namePortal,
             rollupVersion,
             owner,
-            record: rotationRecord,
+            record: addPasskeyRecord,
             recipient,
             add: {
               passkey: privateR1KeyToPublicKey(StubPasskeySigner.random().privateScalar),
@@ -288,16 +285,16 @@ export function describeDepositSubsidy(
               encryptedWalletKey: ENCRYPTED_WALLET_KEY,
             },
           });
-          await waitForL1(l1Client, await token.write.transfer([rotation.sipa, DEPOSIT_AMOUNT]));
-          const signature = await signK1UserOpHash(bootstrap, rotation.userOpHash);
-          const operation = buildRotationSweep(rotation, signature, {
+          await waitForL1(l1Client, await token.write.transfer([addition.sipa, DEPOSIT_AMOUNT]));
+          const signature = await signK1UserOpHash(bootstrap, addition.userOpHash);
+          const operation = buildAddPasskeySweep(addition, signature, {
             sipaFactory: l1.sipaFactory,
             token: l1.token,
             operationExecutor: l1.operationExecutor,
             depositSubsidy: l1.depositSubsidy,
             condition: L1OperationCondition.immediate(),
           });
-          return { sipa: rotation.sipa, operation };
+          return { sipa: addition.sipa, operation };
         }
       }
     };
@@ -389,7 +386,7 @@ export function describeDepositSubsidy(
         sipaFactory: l1.sipaFactory,
         accountFactory: identity.accountFactory,
       };
-      rotationRecord = {
+      addPasskeyRecord = {
         l2Address: accounts[0].toString() as Hex,
         rollupVersion,
         publicKey: SECP256K1_G,
@@ -398,9 +395,8 @@ export function describeDepositSubsidy(
 
       // Before the relayer starts and the gate closes: a resweep needs a SIPA that a first sweep settled, and a passkey
       // addition needs an owner with a name and a record. These owners have no auth key, so they sign with their
-      // bootstrap key.
-      // The rollup's L1 runs Prague, which has no P-256 precompile, so a passkey would verify in Solidity and overstate a
-      // mainnet rotation's gas.
+      // bootstrap key. The rollup's L1 runs Prague, which has no P-256 precompile, so a passkey would verify in
+      // Solidity and overstate a mainnet passkey addition's gas.
       for (let i = 0; i < GAS_LADDER.length; i++) {
         if (flows.includes('deposit, resweep')) {
           sweptSipas.push(await seedSweptSipa());
@@ -410,11 +406,11 @@ export function describeDepositSubsidy(
             contracts: identityContracts,
             domainOwner,
             nonce: domainNonces.take(),
-            name: `ladder-rotation-${i}.oxide.eth`,
+            name: `ladder-add-passkey-${i}.oxide.eth`,
           });
           // The domain owner is the registration controller, so it can write the record.
-          await setUserRecord(l1Client, l1PublicClient, l1.accountMetadataRegistry, named.owner, rotationRecord);
-          rotationOwners.push(named);
+          await setUserRecord(l1Client, l1PublicClient, l1.accountMetadataRegistry, named.owner, addPasskeyRecord);
+          addPasskeyOwners.push(named);
         }
       }
       await updateRegistrationController(l1Client, l1PublicClient, l1.nameRegistry, identity.registrationController);

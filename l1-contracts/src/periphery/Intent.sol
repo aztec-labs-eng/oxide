@@ -14,7 +14,7 @@ library Intents {
   Intent internal constant DEPOSIT = Intent.wrap(1);
   Intent internal constant REGISTRATION = Intent.wrap(2);
   // solhint-disable-next-line oxide/no-comments
-  // 3 was USER_OP, now deprecated. Do not reuse it: factories keep UserOpSIPA blessed as intent 3.
+  // 3 was USER_OP, now deprecated. Do not reuse it: a factory that blessed UserOpSIPA keeps it as intent 3.
   Intent internal constant ADD_PASSKEY = Intent.wrap(4);
 }
 

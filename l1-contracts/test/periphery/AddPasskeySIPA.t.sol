@@ -30,6 +30,7 @@ import {ForwardingTableFixture, ADD_PASSKEY_SWEEP_TIP} from "@test/helpers/Forwa
 import {ERC7821} from "@openzeppelin/contracts/account/extensions/draft-ERC7821.sol";
 import {Execution} from "@openzeppelin/contracts/interfaces/draft-IERC7579.sol";
 import {PackedUserOperation} from "@account-abstraction/contracts/interfaces/PackedUserOperation.sol";
+import {IEntryPoint} from "@account-abstraction/contracts/interfaces/IEntryPoint.sol";
 import {
   ERC7579Utils,
   Mode,
@@ -246,6 +247,15 @@ contract AddPasskeySIPATest is AddPasskeySIPAFixture {
     AddPasskeyIntent memory intent = _addIntent();
     intent.rollupVersion = ROLLUP_VERSION + 1;
     _expectAddNotRun(intent, abi.encodeWithSelector(Errors.SIPA__RollupVersionMismatch.selector));
+  }
+
+  function test_aSignatureByAPasskeyOutsideTheAccountReverts() public {
+    AddPasskeyIntent memory intent = _addIntent();
+    (AddPasskeySIPA sipa, bytes memory data,) = _fundAdd(intent);
+    bytes memory proofs = abi.encode(AccountSignatures.r1(0, NEW_PASSKEY, entryPoint.getUserOpHash(_userOp(intent))));
+
+    vm.expectRevert(abi.encodeWithSelector(IEntryPoint.FailedOp.selector, 0, "AA24 signature error"));
+    sipa.sweep(address(underlying), relayer, data, proofs);
   }
 
   function test_aRecordForAnotherRollupVersionReverts() public {

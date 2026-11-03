@@ -222,7 +222,7 @@ const SWEEP_GAS_CEILINGS: Record<number, bigint> = {
   [SipaIntent.Registration]: 810_000n,
   [SipaIntent.AddPasskey]: 740_000n,
 };
-const SWEEP_TIPS: Record<number, bigint> = { 1: E18 / 5n, 4: 0n };
+const SWEEP_TIPS: Record<number, bigint> = { [SipaIntent.Deposit]: E18 / 5n, [SipaIntent.AddPasskey]: 0n };
 const BALANCES: Record<Address, bigint> = {
   [WITHDRAWAL_SUBSIDY]: 5n * E18,
   [DEPOSIT_SUBSIDY]: 10n * E18,

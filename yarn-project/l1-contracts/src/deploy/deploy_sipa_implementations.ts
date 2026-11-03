@@ -80,8 +80,6 @@ export async function blessForwardingTable(
   }
 }
 
-/** The add-passkey-intent implementation. It pins the account factory, the NameRegistry and the NamePortal that its
- *  user operation calls. */
 export function deployAddPasskeySIPA(
   walletClient: WalletClient,
   publicClient: PublicClient,

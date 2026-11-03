@@ -146,7 +146,7 @@ export async function deployDepositL1(
   await waitForL1(l1Client, await tokenContract.write.mint([l1Client.account.address, args.mintAmount]));
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
-  // A suite that sweeps registrations or user operations adds a RegistrationController with `deployIdentityL1`.
+  // A suite that sweeps registrations or passkey additions adds a RegistrationController with `deployIdentityL1`.
   const { nameRegistry, accountMetadataRegistry, sipaFactory } = await deployNameRegistryStack(
     l1Client,
     publicClient,
@@ -249,7 +249,7 @@ export interface RegistrationTerms {
   beneficiary: Address;
 }
 
-/** The contracts that registrations and user operations settle through, on top of {@link deployDepositL1}. */
+/** The contracts that registrations and passkey additions settle through, on top of {@link deployDepositL1}. */
 export interface DeployedIdentityL1 {
   accountFactory: Address;
   namePortal: Address;
@@ -260,10 +260,10 @@ export interface DeployedIdentityL1 {
 }
 
 /**
- * Deploys what registrations and user operations need on top of a deposit path: the canonical EntryPoint that a
+ * Deploys what registrations and passkey additions need on top of a deposit path: the canonical EntryPoint that a
  * registration installs the owner's key through, an account factory, a name portal that notifies L2, a
- * RegistrationController with `terms`, and the blessed AddPasskey SIPA implementation. The caller makes the controller active with `updateRegistrationController`, so
- * that it can first claim names as the domain owner.
+ * RegistrationController with `terms`, and the blessed AddPasskey SIPA implementation. The caller makes the controller
+ * active with `updateRegistrationController`, so that it can first claim names as the domain owner.
  */
 export async function deployIdentityL1(
   l1Client: ExtendedViemWalletClient,
