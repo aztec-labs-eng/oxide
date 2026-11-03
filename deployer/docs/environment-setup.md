@@ -61,6 +61,10 @@ environment's facts from this file.
     "maxHosts": 2,                                // default hosts + 1
     "enclaveCpuCount": 2,                         // default 2
     "enclaveMemoryMiB": 12288                     // default 12288
+  },
+  "resolver": {                                   // required to run a resolver operator
+    "gatewayReservedConcurrency": 50,             // resolves that the gateway runs at the same time
+    "gatewayProvisionedConcurrency": 0            // warm gateway executions, at most the reserved count
   }
 }
 ```

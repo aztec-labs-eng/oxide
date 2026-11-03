@@ -161,6 +161,37 @@ export function parseTeeFleet(value: unknown, what: string): TeeFleetShape {
   return shape;
 }
 
+export type ResolverProfile = {
+  runtime: { gateway_reserved_concurrency: number; gateway_provisioned_concurrency: number };
+};
+
+const resolverCounts = { gatewayReservedConcurrency: 1, gatewayProvisionedConcurrency: 0 } as const;
+
+export function resolverProfile(name: unknown): ResolverProfile {
+  const environment = stringField(name, 'environment', environmentName);
+  return parseResolver(environmentFacts(environment).resolver, `${environment} resolver`);
+}
+
+export function parseResolver(value: unknown, what: string): ResolverProfile {
+  const facts = record(value, what);
+  const unknown = Object.keys(facts).filter(key => !(key in resolverCounts));
+  requireValue(unknown.length === 0, `${what} has unknown fields: ${unknown.join(', ')}`);
+  const count = (name: keyof typeof resolverCounts): number => {
+    const value = facts[name];
+    requireValue(
+      Number.isSafeInteger(value) && (value as number) >= resolverCounts[name],
+      `${what} ${name} must be a whole number of at least ${resolverCounts[name]}`,
+    );
+    return value as number;
+  };
+  return {
+    runtime: {
+      gateway_reserved_concurrency: count('gatewayReservedConcurrency'),
+      gateway_provisioned_concurrency: count('gatewayProvisionedConcurrency'),
+    },
+  };
+}
+
 function optionalBoolean(value: unknown, what: string): boolean {
   requireValue(value === undefined || typeof value === 'boolean', `${what} must be true or false`);
   return value === true;

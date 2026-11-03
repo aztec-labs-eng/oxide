@@ -20,5 +20,6 @@
   "allowUnprofitableRelayer": true,
   "sharedSeeds": true,
   "nightly": { "branch": "main", "features": ["sky"] },
-  "l1ObserverTokenSymbols": ["TST", "sUSDS"]
+  "l1ObserverTokenSymbols": ["TST", "sUSDS"],
+  "resolver": { "gatewayReservedConcurrency": 50, "gatewayProvisionedConcurrency": 0 }
 }

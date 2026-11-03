@@ -18,5 +18,6 @@
   "allowUnprofitableRelayer": true,
   "sharedSeeds": true,
   "nightly": { "branch": "next", "features": [] },
-  "globalOtelEndpoint": "https://otel.aztec-labs.com"
+  "globalOtelEndpoint": "https://otel.aztec-labs.com",
+  "resolver": { "gatewayReservedConcurrency": 50, "gatewayProvisionedConcurrency": 0 }
 }

@@ -20,7 +20,7 @@ import {
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { parameterPath, resolve } from '../lib/aws_param_helpers.js';
 import { address, bytes32, cleanCommit, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
-import { deployEnvironment, requireSameL2 } from '../lib/environment.js';
+import { deployEnvironment, requireSameL2, resolverProfile } from '../lib/environment.js';
 import { aztecNodeUrlParameter } from '../lib/l2.js';
 import {
   type CatalogRef,
@@ -219,6 +219,7 @@ export function prepareOperator(args: string[]): void {
     watcher_scan_floor_block: scanFloor,
     // bootstrap_resolver_db.sh creates this schema; keep it equal to the runtime root's default.
     db_schema: 'resolver',
+    ...resolverProfile(environment).runtime,
   });
   writeJson(path.join(directory, 'contracts.json'), {
     nameRegistryAddress: accounts.contracts.nameRegistry,
