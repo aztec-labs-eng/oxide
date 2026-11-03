@@ -29,5 +29,14 @@
     "provisionedConcurrency": 14,
     "apiRateLimit": 5,
     "apiBurstLimit": 50
+  },
+  "slackAlerts": {
+    "workspaceId": "T8P21L9SL",
+    "channelId": "C0BV1RX5W2D",
+    "existingConfiguration": "oxide-alerts-prod",
+    "otherTopicArns": [
+      "arn:aws:sns:us-east-1:432342420910:oxide-budget-prod",
+      "arn:aws:sns:us-east-1:432342420910:oxide-critical-alerts-prod"
+    ]
   }
 }

@@ -14,12 +14,7 @@ provider "aws" {
   allowed_account_ids = [local.expected_account_id]
 
   default_tags {
-    tags = {
-      Project     = "oxide"
-      Environment = var.environment
-      ManagedBy   = "terraform"
-      Stack       = "root"
-    }
+    tags = local.default_tags
   }
 }
 
@@ -29,11 +24,25 @@ provider "aws" {
   allowed_account_ids = [local.expected_account_id]
 
   default_tags {
-    tags = {
-      Project     = "oxide"
-      Environment = var.environment
-      ManagedBy   = "terraform"
-      Stack       = "root"
-    }
+    tags = local.default_tags
+  }
+}
+
+provider "aws" {
+  alias               = "chatbot"
+  region              = "us-east-2"
+  allowed_account_ids = [local.expected_account_id]
+
+  default_tags {
+    tags = local.default_tags
+  }
+}
+
+locals {
+  default_tags = {
+    Project     = "oxide"
+    Environment = var.environment
+    ManagedBy   = "terraform"
+    Stack       = "root"
   }
 }

@@ -67,6 +67,10 @@ environment's facts from this file.
     "provisionedConcurrency": 0,                  // default 0: warm gateway executions
     "apiRateLimit": 5,                            // default 25: API requests per second
     "apiBurstLimit": 10                           // default 50: API requests in one burst
+  },
+  "slackAlerts": {                                // optional: the Slack channel that gets the alerts (see step 10)
+    "workspaceId": "T…",
+    "channelId": "C…"
   }
 }
 ```
@@ -146,6 +150,7 @@ CloudFront, certificate, DNS        serves the manifests at https://<domain>/
 TEE wildcard certificate            for fleet hostnames <fleet-id>.<domain>
 TEE host AMI                        baked by Image Builder on the first apply
 SNS alerts topic
+Amazon Q Slack configuration        with slackAlerts in the profile (step 10)
 CI deployment role                  assumed by GitHub Actions for this environment
 SSM settings, secret containers     filled in step 5
 ```
@@ -299,9 +304,37 @@ Every deployment also waits on the shared `operator-review` environment. It alre
 gh variable list --env operator-review    # expect OXIDE_OPERATOR_REVIEW_GATE=enabled
 ```
 
-## 10. Send alerts to Grafana OnCall
+## 10. Send alerts to Slack and Grafana OnCall
 
-Every alarm sends to the SNS topic `oxide-<environment>-alerts`. The topic has no subscriber until you give it the URL of a Grafana OnCall "Amazon SNS" integration. Seed the URL, then apply the root again:
+Every alarm sends to the SNS topic `oxide-<environment>-alerts`. The topic has no subscriber until the profile names a Slack channel or you give the root the URL of a Grafana OnCall integration. Use one, or both.
+
+### Slack
+
+The root subscribes one Slack channel to the topic through Amazon Q Developer in chat applications. Before the apply, authorize the Slack workspace in Amazon Q Developer for the environment's account, and invite `@Amazon Q` to the channel. Then add `slackAlerts` to the profile:
+
+```jsonc
+"slackAlerts": {
+  "workspaceId": "T…",                  // the authorized Slack workspace
+  "channelId": "C…",                    // the channel that gets the alerts
+  "existingConfiguration": "<name>",    // optional: the Amazon Q configuration that the root imports
+  "otherTopicArns": ["arn:aws:sns:…"]   // optional: other topics of the account that the channel gets
+}
+```
+
+Without `existingConfiguration`, the root creates the Amazon Q configuration `<rootResourcePrefix>-alerts-<environment>`. When an Amazon Q configuration of the account already uses the channel, set `existingConfiguration` to its name, and the root imports it.
+
+Before you apply an imported configuration, put each topic that it gets in `otherTopicArns`. The apply removes every other topic from the configuration. Read the topics with:
+
+```sh
+aws chatbot describe-slack-channel-configurations --region us-east-2 \
+  --query "SlackChannelConfigurations[?ConfigurationName=='<name>'].SnsTopicArns"
+```
+
+Apply the root again.
+
+### Grafana OnCall
+
+Give the topic the URL of a Grafana OnCall "Amazon SNS" integration. Seed the URL, then apply the root again:
 
 ```sh
 ALERTS_ONCALL_SNS_URL=<oncall-integration-url> \
@@ -323,7 +356,7 @@ aws cloudwatch set-alarm-state --alarm-name <alarm> --state-value ALARM --state-
 aws cloudwatch set-alarm-state --alarm-name <alarm> --state-value OK --state-reason test
 ```
 
-The `ALARM` command opens an alert group in OnCall. The `OK` command resolves it.
+The `ALARM` command posts the alarm in Slack and opens an alert group in OnCall. The `OK` command posts the recovery in Slack and resolves the alert group.
 
 ## 11. Send logs to the global collector
 
