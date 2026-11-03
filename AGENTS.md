@@ -20,6 +20,10 @@ Keep the documentation in engineering-design-docs in sync with code.
 This applies only to conceptual changes - don't modify the docs because of implementation details.
 Write `trust_model.md` at a high level. State behavior and guarantees. Do not name functions, addresses, or call sequences unless the concept needs them.
 
+## Linear issues
+
+Before you start work on a change, search Linear for an open issue that matches the work. If no issue matches, create one before you start the work. Use the `linear-issues` skill for the team, the project, and the labels.
+
 ## Development commands
 
 Use the narrowest command that covers the changed layer. Run full `./bootstrap.sh` only when cross-layer generated outputs are required.
