@@ -67,7 +67,32 @@ contract MultiStepExecutor is IExecutor {
   function execute(IExecutor.Flow, uint256 _amount, bytes calldata _userPayload, bytes calldata _relayerPayload)
     external
   {
-    _execute(IOxidePortal(msg.sender).UNDERLYING(), _amount, _userPayload, _relayerPayload);
+    IERC20 asset = IOxidePortal(msg.sender).UNDERLYING();
+    address recoveryRecipient = RECOVERY_RECIPIENT_SLOT.asAddress().tload();
+    if (recoveryRecipient != address(0)) {
+      // solhint-disable oxide/no-comments
+      // Recovery recipient was defined hence we are dealing with a recovery flow (only `recover(...)` fn writes to
+      // transient storage.
+      // solhint-enable oxide/no-comments
+      require(msg.sender == RECOVERY_PORTAL_SLOT.asAddress().tload(), Errors.MultiStepExecutor__NotTheRecoveryPortal());
+      asset.safeTransfer(recoveryRecipient, _amount);
+      return;
+    }
+
+    require(_relayerPayload.length == RELAYER_PAYLOAD_BYTES, Errors.MultiStepExecutor__InvalidRelayerPayload());
+
+    UserPayload memory payload = abi.decode(_userPayload, (UserPayload));
+    address tipRecipient = address(bytes20(_relayerPayload));
+    uint256 net = _amount - payload.relayerTip;
+
+    if (payload.relayerTip > 0) {
+      asset.safeTransfer(tipRecipient, payload.relayerTip);
+    }
+    _distribute(asset, payload.transfers, payload.remainderRecipient, net);
+
+    for (uint256 i = 0; i < payload.steps.length; i++) {
+      Address.functionCall(payload.steps[i].target, payload.steps[i].data);
+    }
   }
 
   function recover(
@@ -94,36 +119,6 @@ contract MultiStepExecutor is IExecutor {
     portalSlot.tstore(address(0));
 
     emit Recovered(_args.withdrawalId, _recipient, _args.content.amount - _args.content.proverTip);
-  }
-
-  function _execute(IERC20 _asset, uint256 _amount, bytes calldata _userPayload, bytes calldata _relayerPayload)
-    private
-  {
-    address recoveryRecipient = RECOVERY_RECIPIENT_SLOT.asAddress().tload();
-    if (recoveryRecipient != address(0)) {
-      // solhint-disable oxide/no-comments
-      // Recovery recipient was defined hence we are dealing with a recovery flow (only `recover(...)` fn writes to
-      // transient storage.
-      // solhint-enable oxide/no-comments
-      require(msg.sender == RECOVERY_PORTAL_SLOT.asAddress().tload(), Errors.MultiStepExecutor__NotTheRecoveryPortal());
-      _asset.safeTransfer(recoveryRecipient, _amount);
-      return;
-    }
-
-    require(_relayerPayload.length == RELAYER_PAYLOAD_BYTES, Errors.MultiStepExecutor__InvalidRelayerPayload());
-
-    UserPayload memory payload = abi.decode(_userPayload, (UserPayload));
-    address tipRecipient = address(bytes20(_relayerPayload));
-    uint256 net = _amount - payload.relayerTip;
-
-    if (payload.relayerTip > 0) {
-      _asset.safeTransfer(tipRecipient, payload.relayerTip);
-    }
-    _distribute(_asset, payload.transfers, payload.remainderRecipient, net);
-
-    for (uint256 i = 0; i < payload.steps.length; i++) {
-      Address.functionCall(payload.steps[i].target, payload.steps[i].data);
-    }
   }
 
   function _distribute(IERC20 _asset, Transfer[] memory _transfers, address _remainderRecipient, uint256 _total)
