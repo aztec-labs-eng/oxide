@@ -31,6 +31,7 @@ const contracts = [
   'SIPA',
   'DepositSIPA',
   'RegistrationSIPA',
+  'UserOpSIPA',
   'AddPasskeySIPA',
   'AccountMetadataController',
   'SIPAFactory',

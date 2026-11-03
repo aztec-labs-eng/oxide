@@ -39,7 +39,7 @@ This document uses the terms of [Payout and profit](./relayer.md#payout-and-prof
 
 ## Deposit subsidy
 
-The deposit subsidy pays for a SIPA sweep: a deposit, a registration or a passkey addition. The subsidy calls the sweep of the SIPA, so the whole sweep runs in the subsidy's call. It pays only a sweep that credits at least `minCreditedAmount` to L2.
+The deposit subsidy pays for a SIPA sweep: a deposit, a registration or a user operation. The subsidy calls the sweep of the SIPA, so the whole sweep runs in the subsidy's call. It pays only a sweep that credits at least `minCreditedAmount` to L2.
 
 ### When liveness holds
 

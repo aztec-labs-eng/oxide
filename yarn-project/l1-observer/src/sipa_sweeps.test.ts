@@ -289,9 +289,7 @@ describe('updateSipaSweeps', () => {
 
   it('ages a subsidized deploy-and-sweep from the funding', async () => {
     const funding = L1OperationCondition.balance(EthAddress.fromString(TOKEN), EthAddress.fromString(SIPA_E));
-    const tx = broadcast(105, NOW - 7_200, [
-      subsidizedDeployAndSweepOf(DEPOSIT_SUBSIDY, SipaIntent.AddPasskey, funding),
-    ]);
+    const tx = broadcast(105, NOW - 7_200, [subsidizedDeployAndSweepOf(DEPOSIT_SUBSIDY, SipaIntent.UserOp, funding)]);
     const node = fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } });
     const store = memoryStore({ rows: [row(SIPA_A, NOW - 4_000)] });
     const predicted = { [keccak256('0x')]: SIPA_E };
@@ -385,7 +383,7 @@ describe('updateSipaSweeps', () => {
     }
 
     it('charges every mainnet SIPA the DAI row in 6 decimals, even when the table lists the sent token', async () => {
-      for (const intent of [SipaIntent.Deposit, SipaIntent.Registration, SipaIntent.AddPasskey]) {
+      for (const intent of [SipaIntent.Deposit, SipaIntent.Registration, SipaIntent.UserOp, SipaIntent.AddPasskey]) {
         expect(await chargesOf({ intent, chainId: '1', listed: [dai] })).toEqual([
           [usdc, '2000000'],
           [usdt, '2000000'],
@@ -748,7 +746,7 @@ function fakeClient(args: {
           return Promise.resolve((args.blessed?.[call.address] ?? []).includes(call.args![0] as Address));
         case 'implementationFor':
           return Promise.resolve(
-            [SipaIntent.Deposit, SipaIntent.AddPasskey].includes(call.args![0] as SipaIntent)
+            [SipaIntent.Deposit, SipaIntent.UserOp, SipaIntent.AddPasskey].includes(call.args![0] as SipaIntent)
               ? IMPLEMENTATION
               : ZERO_ADDRESS,
           );

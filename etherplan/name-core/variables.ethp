@@ -95,6 +95,10 @@ variable "previousRegistrationSIPA" {
   type = address
   default = "0x0000000000000000000000000000000000000000"
 }
+variable "previousUserOpSIPA" {
+  type = address
+  default = "0x0000000000000000000000000000000000000000"
+}
 variable "previousAddPasskeySIPA" {
   type = address
   default = "0x0000000000000000000000000000000000000000"

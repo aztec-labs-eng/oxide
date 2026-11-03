@@ -91,6 +91,19 @@ resource "check" "registrationSIPAState" {
   INTENT = 2
 }
 
+resource "contract" "userOpSIPA" {
+  artifact = "../../dist/l1_name_registration/artifacts/UserOpSIPA.sol/UserOpSIPA.json"
+  source = "src/periphery/UserOpSIPA.sol"
+  name = "UserOpSIPA"
+  salt = derive
+  args = []
+}
+
+resource "check" "userOpSIPAState" {
+  target = contracts.userOpSIPA
+  INTENT = 3
+}
+
 resource "contract" "addPasskeySIPA" {
   artifact = "../../dist/l1_name_registration/artifacts/AddPasskeySIPA.sol/AddPasskeySIPA.json"
   source = "src/periphery/AddPasskeySIPA.sol"
@@ -140,12 +153,28 @@ resource "check" "blessRegistrationSIPAResult" {
   equals = contracts.registrationSIPA.address
 }
 
+resource "call" "blessUserOpSIPA" {
+  target = contracts.sipaFactory
+  method = "blessImplementation"
+  args = [contracts.userOpSIPA.address]
+  owner_only = true
+  after = [contracts.userOpSIPA, calls.blessRegistrationSIPA]
+}
+
+resource "check" "blessUserOpSIPAResult" {
+  target = calls.blessUserOpSIPA
+  getter = "implementationFor"
+  args = [3]
+  before = var.previousUserOpSIPA
+  equals = contracts.userOpSIPA.address
+}
+
 resource "call" "blessAddPasskeySIPA" {
   target = contracts.sipaFactory
   method = "blessImplementation"
   args = [contracts.addPasskeySIPA.address]
   owner_only = true
-  after = [contracts.addPasskeySIPA, calls.blessRegistrationSIPA]
+  after = [contracts.addPasskeySIPA, calls.blessUserOpSIPA]
 }
 
 resource "check" "blessAddPasskeySIPAResult" {

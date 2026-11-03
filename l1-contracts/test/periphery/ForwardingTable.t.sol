@@ -18,7 +18,7 @@ contract ForwardingTableTest is Test {
 
   Intent internal constant DEPOSIT = Intents.DEPOSIT;
   Intent internal constant REGISTRATION = Intents.REGISTRATION;
-  Intent internal constant ADD_PASSKEY = Intents.ADD_PASSKEY;
+  Intent internal constant USER_OP = Intents.USER_OP;
 
   address internal owner = makeAddr("owner");
   address internal funder = makeAddr("funder");
@@ -140,7 +140,7 @@ contract ForwardingTableTest is Test {
     intents[0] = IForwardingTable.IntentFees({intent: DEPOSIT, beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP});
     intents[1] = IForwardingTable.IntentFees({intent: REGISTRATION, beneficiaryFee: 0, sweepTip: 2 * SWEEP_TIP});
     intents[2] =
-      IForwardingTable.IntentFees({intent: ADD_PASSKEY, beneficiaryFee: 3 * BENEFICIARY_FEE, sweepTip: 3 * SWEEP_TIP});
+      IForwardingTable.IntentFees({intent: USER_OP, beneficiaryFee: 3 * BENEFICIARY_FEE, sweepTip: 3 * SWEEP_TIP});
     vm.prank(owner);
     table.addRow(dai, daiPortal, intents);
 

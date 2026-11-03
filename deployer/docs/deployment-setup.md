@@ -158,7 +158,8 @@ cp example.json nc-<tag>.json
     "registrationFee": "…",          // charged for a name registration
     "sweepGasCeilings": {            // the most gas that a deposit subsidy pays for one sweep, by intent
       "deposit": "…",
-      "registration": "…"
+      "registration": "…",
+      "add_passkey": "…"
     }
   }
 }

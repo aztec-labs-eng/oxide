@@ -60,14 +60,14 @@ export async function findPasskey(
 }
 
 /** An add-passkey intent, its SIPA, and the user operation hash that the account's signer signs. */
-export interface AddPasskeySipa {
+export type AddPasskeySipa = {
   sharedSecretSalt: Fr;
   newRecord: UserRecordArg;
   intent: AddPasskeyIntent;
   deployArgs: SipaDeployArgs;
   sipa: Address;
   userOpHash: Hex;
-}
+};
 
 /**
  * An add-passkey SIPA of `owner`: one user operation adds the `add` passkey and points the record to `recipient`. The
@@ -213,8 +213,7 @@ function metadataPrefix(credentialId: Hex): Hex {
   return concat([PASSKEY_METADATA_VERSION, keccak256(concat([CREDENTIAL_ID_TAG, credentialId]))]);
 }
 
-// The call gas limit is about 1.5 times the gas that a passkey addition used in a test: the add (141k), the record
-// write and the name portal notification (122k).
+/** About 1.5 times the gas of a passkey addition in a test (263k). */
 const CALL_GAS = 400_000n;
 
 /** The version of the passkey metadata format. */

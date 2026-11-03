@@ -7,7 +7,7 @@ import { RECORD_ABI, type UserRecordArg } from './account_metadata_registry.js';
  * Mirrors `AddPasskeyIntent`: one user operation of `owner` that adds `key`, writes `record` and notifies the
  * NamePortal.
  */
-export interface AddPasskeyIntent {
+export type AddPasskeyIntent = {
   rollupVersion: bigint;
   /** The L2 note recipient of the deposit. */
   recipientCommitment: Hex;
@@ -18,7 +18,7 @@ export interface AddPasskeyIntent {
   namePortalRecipient: Hex;
   key: R1PublicKeyArg;
   metadata: Hex;
-}
+};
 
 export function encodeAddPasskeyIntentData(intent: AddPasskeyIntent): Hex {
   return encodeAbiParameters(INTENT_ABI, [intent]);

@@ -112,17 +112,19 @@ A migration from a frozen deployment to a new rollup moves the record and the fu
 
 A portal freezes only when its rollup is no longer canonical. On the same rollup, the old portal stays live, and the funds leave it through withdrawals. The record update is the same.
 
-The record update has no check that the record did not change after the account signed it, so a pending update can overwrite a newer record. The wallet therefore sends one record update for each account at a time, and it puts all user operations of the account, passkey additions included, in one nonce sequence.
+The record update has no check that the record did not change after the account signed it, so a pending update can overwrite a newer record. The wallet therefore sends one record update for each account at a time, and it puts all user operations of the account, passkey rotations and additions included, in one nonce sequence.
 
 The EntryPoint does not revert when the call of the account fails, and the failed operation still uses its nonce. The wallet therefore simulates the operation before the broadcast and reads the result after it. The L2 sponsorship is spent when the broadcast lands, even if the L1 operation never runs. To recover, an operator pays for a name notification on L1, which gives the account its sponsorship back. The wallet then broadcasts the same operation again if it did not run, or signs a new operation if its nonce is used.
 
 The relayer gets no payout for a record update, so only a relayer that runs without a profit floor submits it.
 
-## AddPasskey SIPA
+## User operations
+
+A `UserOp` SIPA runs one ERC-4337 user operation for an account through the EntryPoint, and then deposits the funds.
+
+The intent can name a precondition and a postcondition: the expected hashes of a view call result before and after the operation. A zero hash skips that condition. If a condition fails, the sweep reverts and the funds stay in the SIPA. If someone already submitted the operation, the SIPA does not run it again.
 
 An `AddPasskey` SIPA runs one fixed user operation: it adds one passkey to the account, writes the new record to the current `AccountMetadataRegistry` and notifies the `NamePortal`. The SIPA builds the operation itself, so a relayer runs only that operation, and only for an account of the account factory.
-
-Intent 3 is reserved. A factory that blessed the `UserOp` SIPA, which ran any user operation, keeps it as intent 3, so no new intent uses 3.
 
 ## SIPAFactory
 

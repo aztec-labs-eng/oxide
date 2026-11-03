@@ -28,9 +28,10 @@ import {
   ForwardingTableFixture,
   DEPOSIT_SWEEP_TIP,
   REGISTRATION_SWEEP_TIP,
+  USER_OP_SWEEP_TIP,
   ADD_PASSKEY_SWEEP_TIP
 } from "@test/helpers/ForwardingTableFixture.sol";
-import {Intents} from "@periphery/Intent.sol";
+import {Intent, Intents} from "@periphery/Intent.sol";
 
 contract ReentrantSIPA {
   DepositSubsidy internal immutable DEPOSIT_SUBSIDY;
@@ -57,6 +58,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
 
   DepositSubsidy internal sm;
   MockV3Aggregator internal feed;
+  GasBurningSIPA internal userOpGasBurner;
   GasBurningSIPA internal addPasskeyGasBurner;
 
   function setUp() public virtual override {
@@ -77,6 +79,12 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, 0);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
+    userOpGasBurner = new GasBurningSIPA(address(portal), USER_OP_SWEEP_TIP, 1_000_000);
+    vm.mockCall(
+      address(sipaFactory),
+      abi.encodeCall(SIPAFactory.sipaIntentOf, (address(userOpGasBurner))),
+      abi.encode(Intents.USER_OP)
+    );
     addPasskeyGasBurner = new GasBurningSIPA(address(portal), ADD_PASSKEY_SWEEP_TIP, 1_000_000);
     vm.mockCall(
       address(sipaFactory),
@@ -266,28 +274,50 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     );
   }
 
+  function test_userOpSweepCapsUnderlyingSubsidy() external {
+    _assertSubsidyCap(Intents.USER_OP, userOpGasBurner, USER_OP_SWEEP_TIP, address(underlying), 0);
+  }
+
+  function test_userOpSweepCapsUsdcSubsidy() external {
+    _assertSubsidyCap(Intents.USER_OP, userOpGasBurner, USER_OP_SWEEP_TIP, address(USDC), sm.SWEEP_GAS_SWAP_USDC_HOP());
+  }
+
+  function test_userOpSweepCapsUsdtSubsidy() external {
+    _assertSubsidyCap(Intents.USER_OP, userOpGasBurner, USER_OP_SWEEP_TIP, address(USDT), sm.SWEEP_GAS_SWAP_USDT_HOP());
+  }
+
   function test_addPasskeySweepCapsUnderlyingSubsidy() external {
-    _assertAddPasskeySubsidyCap(address(underlying), 0);
+    _assertSubsidyCap(Intents.ADD_PASSKEY, addPasskeyGasBurner, ADD_PASSKEY_SWEEP_TIP, address(underlying), 0);
   }
 
   function test_addPasskeySweepCapsUsdcSubsidy() external {
-    _assertAddPasskeySubsidyCap(address(USDC), sm.SWEEP_GAS_SWAP_USDC_HOP());
+    _assertSubsidyCap(
+      Intents.ADD_PASSKEY, addPasskeyGasBurner, ADD_PASSKEY_SWEEP_TIP, address(USDC), sm.SWEEP_GAS_SWAP_USDC_HOP()
+    );
   }
 
   function test_addPasskeySweepCapsUsdtSubsidy() external {
-    _assertAddPasskeySubsidyCap(address(USDT), sm.SWEEP_GAS_SWAP_USDT_HOP());
+    _assertSubsidyCap(
+      Intents.ADD_PASSKEY, addPasskeyGasBurner, ADD_PASSKEY_SWEEP_TIP, address(USDT), sm.SWEEP_GAS_SWAP_USDT_HOP()
+    );
   }
 
-  function _assertAddPasskeySubsidyCap(address token, uint256 swapAllowance) internal {
-    uint256 ceiling = sm.$sweepGasCeilings(Intents.ADD_PASSKEY) + swapAllowance;
+  function _assertSubsidyCap(
+    Intent intent,
+    GasBurningSIPA burner,
+    uint256 sweepTip,
+    address token,
+    uint256 swapAllowance
+  ) internal {
+    uint256 ceiling = sm.$sweepGasCeilings(intent) + swapAllowance;
     uint256 expectedSubsidy =
-      (ceiling * PRICED_UNIT_FEE * uint256(PRICED_FEED_ANSWER)) / 1e8 + PRICED_MIN_PROFIT - ADD_PASSKEY_SWEEP_TIP;
+      (ceiling * PRICED_UNIT_FEE * uint256(PRICED_FEED_ANSWER)) / 1e8 + PRICED_MIN_PROFIT - sweepTip;
     uint256 relayerBefore = underlying.balanceOf(relayer);
 
-    (uint256 subsidy,) = RelayerTransaction.send(relayer, sm, _sweepCd(address(addPasskeyGasBurner), token, "", ""));
+    (uint256 subsidy,) = RelayerTransaction.send(relayer, sm, _sweepCd(address(burner), token, "", ""));
 
-    assertEq(subsidy, expectedSubsidy, "add-passkey subsidy must reach its cap with the token swap allowance");
-    assertEq(_pricedGas(subsidy, ADD_PASSKEY_SWEEP_TIP), ceiling);
+    assertEq(subsidy, expectedSubsidy, "subsidy must reach its cap with the token swap allowance");
+    assertEq(_pricedGas(subsidy, sweepTip), ceiling);
     assertEq(underlying.balanceOf(relayer) - relayerBefore, expectedSubsidy);
   }
 
