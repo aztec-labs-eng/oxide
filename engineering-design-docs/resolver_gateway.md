@@ -36,6 +36,8 @@ The `resolver` block of the environment profile sets the gateway reserved concur
 
 When all reserved executions are busy, Lambda refuses the next request and the API returns 503. The provisioned executions stay warm, so a resolve that one of them serves does not wait for a cold start. A provisioned concurrency of 0 keeps no execution warm.
 
+The `resolver` block also sets the API stage throttle. A resolve takes up to 8 s, so the stage can admit the rate limit × 8 + the burst limit resolves at the same time. The runtime plan fails when the reserved concurrency is below that number, or when the foundation state does not give the throttle.
+
 Provisioned concurrency counts against the reserved concurrency. The reserved concurrency counts against the Lambda account limit, and AWS keeps at least 100 executions of that limit unreserved.
 
 ## Native prover selection

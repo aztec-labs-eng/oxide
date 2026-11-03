@@ -48,6 +48,12 @@ output "db_proxy_endpoint" { value = aws_db_proxy.resolver.endpoint }
 output "db_proxy_name" { value = aws_db_proxy.resolver.name }
 output "api_id" { value = aws_apigatewayv2_api.resolver.id }
 output "api_execution_arn" { value = aws_apigatewayv2_api.resolver.execution_arn }
+output "api_throttle" {
+  value = {
+    rate_limit  = aws_apigatewayv2_stage.live.default_route_settings[0].throttling_rate_limit
+    burst_limit = aws_apigatewayv2_stage.live.default_route_settings[0].throttling_burst_limit
+  }
+}
 output "stage_name" { value = aws_apigatewayv2_stage.live.name }
 output "authorizer_id" { value = aws_apigatewayv2_authorizer.origin.id }
 output "cloudfront_distribution_id" { value = aws_cloudfront_distribution.resolver.id }

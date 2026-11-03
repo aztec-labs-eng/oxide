@@ -13,6 +13,10 @@ resource "terraform_data" "namespace" {
   lifecycle { prevent_destroy = true }
 }
 
+locals {
+  gateway_concurrency_floor = try(local.foundation.api_throttle.rate_limit * 8 + local.foundation.api_throttle.burst_limit, null)
+}
+
 resource "terraform_data" "input_guardrails" {
   input = local.foundation.vpc_id
   lifecycle {
@@ -27,6 +31,14 @@ resource "terraform_data" "input_guardrails" {
     precondition {
       condition     = var.gateway_provisioned_concurrency <= var.gateway_reserved_concurrency
       error_message = "The gateway provisioned concurrency must not exceed the gateway reserved concurrency."
+    }
+    precondition {
+      condition     = local.gateway_concurrency_floor != null
+      error_message = "The foundation state has no api_throttle output. Apply the resolver foundation, then plan the runtime again."
+    }
+    precondition {
+      condition     = var.gateway_reserved_concurrency >= coalesce(local.gateway_concurrency_floor, 0)
+      error_message = "The gateway reserved concurrency is ${var.gateway_reserved_concurrency}, but the API stage admits ${coalesce(local.gateway_concurrency_floor, 0)} resolves at the same time (${try(local.foundation.api_throttle.rate_limit, 0)} requests per second for 8 s and a burst of ${try(local.foundation.api_throttle.burst_limit, 0)}). Raise gatewayReservedConcurrency, or lower apiRateLimit or apiBurstLimit, in the environment profile."
     }
     precondition {
       condition = alltrue([
