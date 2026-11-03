@@ -1,6 +1,8 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { MAX_PRIVATE_LOGS_PER_TX } from '@aztec-labs/constants';
 
+import { RECOVERY_CHUNK_BYTES } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
+
 import { describe, expect, it } from '@jest/globals';
 
 import { buildPlainWithdrawal } from './executors/plain_withdrawal_executor.js';
@@ -9,6 +11,7 @@ import {
   assertRecoveryChunksFitInTx,
   buildRecoveryData,
   buildSimulationFinalizationData,
+  recoveryChunkCount,
 } from './submitted_withdrawal.js';
 
 async function plainWithdrawal(recoveryMemo?: Buffer): Promise<WithdrawOperation> {
@@ -45,5 +48,13 @@ describe('assertRecoveryChunksFitInTx', () => {
     expect(() => assertRecoveryChunksFitInTx(overLimit)).toThrow(
       `needs ${MAX_PRIVATE_LOGS_PER_TX + 1} private logs, over the ${MAX_PRIVATE_LOGS_PER_TX}-log tx limit`,
     );
+  });
+});
+
+describe('recoveryChunkCount', () => {
+  it('is one for a plain withdrawal, and one more each time the memo fills a chunk', async () => {
+    expect(recoveryChunkCount(await plainWithdrawal())).toBe(1);
+    expect(recoveryChunkCount(await plainWithdrawal(Buffer.alloc(95)))).toBe(2);
+    expect(recoveryChunkCount(await plainWithdrawal(Buffer.alloc(95 + RECOVERY_CHUNK_BYTES)))).toBe(3);
   });
 });
