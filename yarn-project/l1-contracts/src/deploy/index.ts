@@ -32,6 +32,7 @@ export {
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
   USER_OP_SWEEP_FEE,
+  ADD_PASSKEY_SWEEP_FEE,
   type ForwardingTableInitialRow,
   type ForwardingTableIntentFees,
   deployForwardingTable,
@@ -43,6 +44,7 @@ export {
   deployDepositSIPA,
   deployRegistrationSIPA,
   deployUserOpSIPA,
+  deployAddPasskeySIPA,
   deploySIPAImplementations,
 } from './deploy_sipa_implementations.js';
 export { deploySIPAResolver } from './deploy_sipa_resolver.js';

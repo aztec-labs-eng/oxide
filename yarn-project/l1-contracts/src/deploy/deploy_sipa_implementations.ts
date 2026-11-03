@@ -1,6 +1,8 @@
 import type { Address, PublicClient, WalletClient } from 'viem';
 
 import {
+  AddPasskeySIPAAbi,
+  AddPasskeySIPABytecode,
   DepositSIPAAbi,
   DepositSIPABytecode,
   RegistrationSIPAAbi,
@@ -85,7 +87,19 @@ export function deployUserOpSIPA(walletClient: WalletClient, publicClient: Publi
   return deployContract(walletClient, publicClient, UserOpSIPAAbi, UserOpSIPABytecode, []);
 }
 
-/** Deploy all three intent implementations, bless them, and approve `forwardingTable`. */
+export function deployAddPasskeySIPA(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  args: { accountFactory: Address; nameRegistry: Address; namePortal: Address },
+): Promise<Address> {
+  return deployContract(walletClient, publicClient, AddPasskeySIPAAbi, AddPasskeySIPABytecode, [
+    args.accountFactory,
+    args.nameRegistry,
+    args.namePortal,
+  ]);
+}
+
+/** Deploy the deposit, registration and user op implementations, bless them, and approve `forwardingTable`. */
 export async function deploySIPAImplementations(
   walletClient: WalletClient,
   publicClient: PublicClient,

@@ -112,7 +112,7 @@ A migration from a frozen deployment to a new rollup moves the record and the fu
 
 A portal freezes only when its rollup is no longer canonical. On the same rollup, the old portal stays live, and the funds leave it through withdrawals. The record update is the same.
 
-The record update has no check that the record did not change after the account signed it, so a pending update can overwrite a newer record. The wallet therefore sends one record update for each account at a time, and it puts all user operations of the account, passkey rotations included, in one nonce sequence.
+The record update has no check that the record did not change after the account signed it, so a pending update can overwrite a newer record. The wallet therefore sends one record update for each account at a time, and it puts all user operations of the account, passkey rotations and additions included, in one nonce sequence.
 
 The EntryPoint does not revert when the call of the account fails, and the failed operation still uses its nonce. The wallet therefore simulates the operation before the broadcast and reads the result after it. The L2 sponsorship is spent when the broadcast lands, even if the L1 operation never runs. To recover, an operator pays for a name notification on L1, which gives the account its sponsorship back. The wallet then broadcasts the same operation again if it did not run, or signs a new operation if its nonce is used.
 

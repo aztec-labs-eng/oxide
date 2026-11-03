@@ -264,6 +264,7 @@ export const repointableCalls: Record<NameProject, Record<string, string>> = {
     'call:blessDepositSIPA': 'previousDepositSIPA',
     'call:blessRegistrationSIPA': 'previousRegistrationSIPA',
     'call:blessUserOpSIPA': 'previousUserOpSIPA',
+    'call:blessAddPasskeySIPA': 'previousAddPasskeySIPA',
   },
   'forwarding-table': {
     'call:setBeneficiary': 'previousBeneficiary',

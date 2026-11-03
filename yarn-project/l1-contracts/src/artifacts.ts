@@ -47,6 +47,7 @@ export { SIPAAbi, SIPABytecode } from './abis/SIPA.js';
 export { DepositSIPAAbi, DepositSIPABytecode } from './abis/DepositSIPA.js';
 export { RegistrationSIPAAbi, RegistrationSIPABytecode } from './abis/RegistrationSIPA.js';
 export { UserOpSIPAAbi, UserOpSIPABytecode } from './abis/UserOpSIPA.js';
+export { AddPasskeySIPAAbi, AddPasskeySIPABytecode } from './abis/AddPasskeySIPA.js';
 export { AccountMetadataControllerAbi } from './abis/AccountMetadataController.js';
 export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
 export { ForwardingTableAbi, ForwardingTableBytecode } from './abis/ForwardingTable.js';

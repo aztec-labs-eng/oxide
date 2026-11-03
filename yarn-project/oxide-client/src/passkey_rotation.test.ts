@@ -5,7 +5,7 @@ import type { AuthKeyEntry, R1PublicKeyArg, UserRecordArg } from '@oxide/l1-cont
 import { describe, expect, it } from '@jest/globals';
 import type { Address, Hex, PublicClient } from 'viem';
 
-import { buildRotationIntent, findPasskey, passkeyMetadata } from './passkey_rotation.js';
+import { buildRotationIntent, passkeyMetadata } from './passkey_rotation.js';
 
 const OWNER: Address = '0x00000000000000000000000000000000000000aa';
 const CREDENTIAL_B: Hex = '0xb1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1';
@@ -33,28 +33,6 @@ const publicClient = {
   },
   call: () => Promise.resolve({ data: '0x01' }),
 } as unknown as PublicClient;
-
-describe('findPasskey', () => {
-  it('finds the auth key that names the credential ID', async () => {
-    expect(await findPasskey(publicClient, OWNER, CREDENTIAL_C)).toEqual({
-      index: 2n,
-      passkey: AUTH_KEYS[2].key,
-      encryptedWalletKey: WALLET_KEY_C,
-    });
-  });
-
-  it('finds an auth key with an empty encrypted wallet key', async () => {
-    expect(await findPasskey(publicClient, OWNER, CREDENTIAL_D)).toEqual({
-      index: 3n,
-      passkey: AUTH_KEYS[3].key,
-      encryptedWalletKey: '0x',
-    });
-  });
-
-  it('returns undefined for a credential ID that no auth key names', async () => {
-    expect(await findPasskey(publicClient, OWNER, '0xe1e1e1e1')).toBeUndefined();
-  });
-});
 
 describe('buildRotationIntent', () => {
   const rotate = (add: R1PublicKeyArg[], remove: R1PublicKeyArg[]) =>

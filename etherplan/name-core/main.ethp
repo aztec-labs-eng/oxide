@@ -104,6 +104,23 @@ resource "check" "userOpSIPAState" {
   INTENT = 3
 }
 
+resource "contract" "addPasskeySIPA" {
+  artifact = "../../dist/l1_name_registration/artifacts/AddPasskeySIPA.sol/AddPasskeySIPA.json"
+  source = "src/periphery/AddPasskeySIPA.sol"
+  name = "AddPasskeySIPA"
+  salt = derive
+  args = [contracts.accountFactory.address, contracts.nameRegistry.address, contracts.namePortal.address]
+  after = [contracts.accountFactory, contracts.nameRegistry, contracts.namePortal]
+}
+
+resource "check" "addPasskeySIPAState" {
+  target = contracts.addPasskeySIPA
+  ACCOUNT_FACTORY = contracts.accountFactory.address
+  NAME_REGISTRY = contracts.nameRegistry.address
+  NAME_PORTAL = contracts.namePortal.address
+  INTENT = 4
+}
+
 resource "call" "blessDepositSIPA" {
   target = contracts.sipaFactory
   method = "blessImplementation"
@@ -150,6 +167,22 @@ resource "check" "blessUserOpSIPAResult" {
   args = [3]
   before = var.previousUserOpSIPA
   equals = contracts.userOpSIPA.address
+}
+
+resource "call" "blessAddPasskeySIPA" {
+  target = contracts.sipaFactory
+  method = "blessImplementation"
+  args = [contracts.addPasskeySIPA.address]
+  owner_only = true
+  after = [contracts.addPasskeySIPA, calls.blessUserOpSIPA]
+}
+
+resource "check" "blessAddPasskeySIPAResult" {
+  target = calls.blessAddPasskeySIPA
+  getter = "implementationFor"
+  args = [4]
+  before = var.previousAddPasskeySIPA
+  equals = contracts.addPasskeySIPA.address
 }
 
 # The forwarding table. Approval is add-only, so a SIPA on an earlier table stays recognised.
@@ -246,7 +279,7 @@ resource "call" "setRegistrationController" {
   method = "updateRegistrationController"
   args = [contracts.registrationController.address]
   owner_only = true
-  after = [contracts.registrationController, calls.blessUserOpSIPA]
+  after = [contracts.registrationController, calls.blessAddPasskeySIPA]
 }
 
 resource "check" "setRegistrationControllerResult" {

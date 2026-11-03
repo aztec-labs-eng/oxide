@@ -14,7 +14,13 @@ import {
   requirePermanentContracts,
   reviewNamesPlan,
 } from '../names/common.js';
-import { executorResource, nameCoreUnit, parseNameCoreSeedDocument, rowResources } from '../names/name_core.js';
+import {
+  executorResource,
+  nameCoreSeed,
+  nameCoreUnit,
+  parseNameCoreSeedDocument,
+  rowResources,
+} from '../names/name_core.js';
 import {
   type ForwardingTableBody,
   forwardingTableBeneficiary,
@@ -43,7 +49,7 @@ const fees = {
   registrationMin: '100',
   registrationFee: '20',
 };
-const sweepGasCeilings = { deposit: '290000', registration: '810000' };
+const sweepGasCeilings = { deposit: '290000', registration: '810000', add_passkey: '820000' };
 
 // A bridge at `bridgePortal`, with its L2 token bound to that Portal.
 function bridgeAt(store: ReturnType<typeof memoryStore>, id: string, bridgePortal: string) {
@@ -102,6 +108,7 @@ function units() {
       depositSIPA: hex('0', 39) + '3',
       registrationSIPA: hex('0', 39) + '4',
       userOpSIPA: hex('0', 38) + '1d',
+      addPasskeySIPA: hex('0', 38) + '1e',
       namePortal: hex('0', 39) + '1',
       registrationController: hex('F', 40),
       entryPoint: hex('0', 39) + 'e',
@@ -178,6 +185,16 @@ test('accounts keep their owner for life', () => {
     () => requireAnchor(accountsUnit, current, { owner: hex('1', 40), domainOwner: owner } as AccountsBody, {}),
     /owner is fixed for acc-v1; a new value needs a new accounts ID/,
   );
+});
+
+test('a name-core recorded before the add-passkey SIPA and the sweep gas ceilings still parses', () => {
+  const f = units();
+  const { addPasskeySIPA: _, ...contracts } = f.nameCoreCandidate().contracts as Json;
+  const recorded = publishRevision(f.store, nameCoreUnit, 'nc-v1', f.nameCoreCandidate(f.accountsRef, { contracts, seed: fees }));
+  assert.equal(recorded.published, true);
+  assert.equal(recorded.record.contracts.addPasskeySIPA, undefined);
+  assert.equal(recorded.record.contracts.userOpSIPA, hex('0', 38) + '1d');
+  assert.deepEqual(nameCoreSeed(recorded.record).sweepGasCeilings, {});
 });
 
 test('name-core stays on its accounts and initial beneficiary, and follows its forwarding table', () => {
