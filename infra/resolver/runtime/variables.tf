@@ -76,8 +76,18 @@ variable "gateway_timeout_seconds" {
   }
 }
 variable "gateway_reserved_concurrency" {
-  type    = number
-  default = 2
+  type = number
+  validation {
+    condition     = var.gateway_reserved_concurrency >= 1 && var.gateway_reserved_concurrency == floor(var.gateway_reserved_concurrency)
+    error_message = "The gateway reserved concurrency must be a whole number of at least 1."
+  }
+}
+variable "gateway_provisioned_concurrency" {
+  type = number
+  validation {
+    condition     = var.gateway_provisioned_concurrency >= 0 && var.gateway_provisioned_concurrency == floor(var.gateway_provisioned_concurrency)
+    error_message = "The gateway provisioned concurrency must be a whole number of at least 0."
+  }
 }
 variable "gateway_prover_threads" {
   type    = number

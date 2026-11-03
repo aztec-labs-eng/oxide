@@ -32,13 +32,11 @@ Alternatively, accept the current candidate after checking health with the same 
 
 ## Provisioned capacity
 
-The stage moves the alias and checks health. After health passes, it releases the previous version’s pool and provisions the serving version. It waits for `READY` before reporting success. Requests can encounter cold starts during allocation. The default provisioned count is 14 and reserved concurrency remains 70.
+The `resolver` block of the environment profile sets the gateway reserved concurrency and the provisioned concurrency of the `live` alias. The resolver runtime apply sets both, so a value changed by hand goes back to the profile value at the next apply.
 
-Bootstrap does not allocate capacity. Normal staging requires alias routing. If the account quota prevents reservation, the stage warns and skips allocation.
+When all reserved executions are busy, Lambda refuses the next request and the API returns 503. The provisioned executions stay warm, so a resolve that one of them serves does not wait for a cold start. A provisioned concurrency of 0 keeps no execution warm.
 
-An allocation failure stops the stage. Inspect the live alias and follow the recovery procedure before retrying a pending cutover. A failed health check restores the previous version before pool replacement. An interrupted deployment can leave allocations for manual cleanup.
-
-This layer provisions application environments. Native prover initialization and synthetic proof warm-up are separate changes. Keeping both versions warm during deployment is a later change.
+Provisioned concurrency counts against the reserved concurrency. The reserved concurrency counts against the Lambda account limit, and AWS keeps at least 100 executions of that limit unreserved.
 
 ## Native prover selection
 

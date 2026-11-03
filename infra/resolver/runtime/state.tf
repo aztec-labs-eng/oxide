@@ -25,6 +25,10 @@ resource "terraform_data" "input_guardrails" {
       error_message = "The gateway timeout must be shorter than the HTTP API integration timeout."
     }
     precondition {
+      condition     = var.gateway_provisioned_concurrency <= var.gateway_reserved_concurrency
+      error_message = "The gateway provisioned concurrency must not exceed the gateway reserved concurrency."
+    }
+    precondition {
       condition = alltrue([
         for address in concat([var.name_registry_address, var.resolver_address, var.sipa_factory_address, var.operation_executor_address], keys(var.deposit_subsidies), values(var.deposit_subsidies)) :
         can(regex("^0x[0-9a-fA-F]{40}$", address))
