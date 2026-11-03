@@ -40,3 +40,9 @@ resource "aws_lambda_alias" "gateway" {
   function_name    = aws_lambda_function.gateway.function_name
   function_version = aws_lambda_function.gateway.version
 }
+resource "aws_lambda_provisioned_concurrency_config" "gateway" {
+  count                             = var.gateway_provisioned_concurrency > 0 ? 1 : 0
+  function_name                     = aws_lambda_alias.gateway.function_name
+  qualifier                         = aws_lambda_alias.gateway.name
+  provisioned_concurrent_executions = var.gateway_provisioned_concurrency
+}
