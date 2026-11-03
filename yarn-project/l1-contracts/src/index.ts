@@ -240,6 +240,7 @@ export {
   type UserOpJson,
   CANONICAL_ENTRY_POINT_V08,
   buildUserOp,
+  computeUserOpHash,
   getAccountNonce,
   getUserOpHash,
   handleOps,
