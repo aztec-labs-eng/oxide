@@ -10,7 +10,7 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {PlainWithdrawalExecutor, LITE_PSM_USDC} from "@periphery/PlainWithdrawalExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
-import {DAI, USDC, USDT} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
@@ -37,7 +37,6 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
 
   uint256 internal constant DAI_GAS_CEILING = 385_000;
   uint256 internal constant USDC_GAS_CEILING = 456_000;
-  uint256 internal constant USDC_WITH_DUST_GAS_CEILING = 482_000;
   uint256 internal constant USDT_GAS_CEILING = 554_000;
 
   OxidePortal internal daiPortal;
@@ -86,13 +85,14 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
     _assertFeeTipAndSubsidyPaid();
   }
 
-  function test_GivenTheUsdcPayloadWithDaiDust_WhenRelayed_ThenTheRecipientGetsTheUsdcAndTheDust() external {
+  function test_GivenTheUsdcPayloadWithDaiDust_WhenRelayed_ThenTheRecipientGetsTheUsdcAndTheRelayerTheDust() external {
     uint256 gasUsed = _relay(_stablecoinPayload(recipient, TIP, address(USDC), USDC_MIN_OUT), AMOUNT + DUST);
     console2.log("fork: plain withdrawal executor, USDC payout with DAI dust, portal withdraw gas:", gasUsed);
 
     assertEq(USDC.balanceOf(recipient), USDC_MIN_OUT);
-    assertEq(DAI.balanceOf(recipient), DUST);
-    assertLe(gasUsed, USDC_WITH_DUST_GAS_CEILING);
+    assertEq(DAI.balanceOf(recipient), 0);
+    assertGt(DAI.balanceOf(relayer), 1 + TIP + DUST, "the relayer gets the tip, the dust and a subsidy");
+    assertLe(gasUsed, USDC_GAS_CEILING);
     _assertFeeTipAndSubsidyPaid();
   }
 
@@ -161,6 +161,8 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
     assertEq(DAI.balanceOf(address(executor)), 0, "no DAI sticks");
     assertEq(USDC.balanceOf(address(executor)), 0, "no USDC sticks");
     assertEq(USDT.balanceOf(address(executor)), 0, "no USDT sticks");
+    assertEq(DAI.allowance(address(executor), address(LITE_PSM_USDC)), 0, "no PSM allowance sticks");
+    assertEq(DAI.allowance(address(executor), address(THREE_POOL)), 0, "no 3pool allowance sticks");
   }
 
   function _withdrawalArgs(bytes memory _userPayload) internal returns (IOxidePortal.WithdrawArgs memory) {

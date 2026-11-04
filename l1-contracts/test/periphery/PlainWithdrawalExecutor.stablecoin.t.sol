@@ -86,14 +86,29 @@ contract PlainWithdrawalExecutorStablecoinTest is PlainWithdrawalExecutorHelpers
     _assertNothingSticks();
   }
 
-  function test_GivenTheUsdcPayload_WhenRelayed_ThenTheRecipientGetsThePsmUsdcAndTheDaiDust() external {
+  function test_GivenTheUsdcPayload_WhenRelayed_ThenTheRecipientGetsThePsmUsdcAndTheRelayerTheDaiDust() external {
     _relay(_stablecoinPayload(alice, TIP, address(USDC), USDC_OUT), AMOUNT + DUST);
 
     assertEq(usdc.balanceOf(alice), USDC_OUT);
-    assertEq(dai.balanceOf(alice), DUST);
+    assertEq(dai.balanceOf(alice), 0);
     assertEq(dai.balanceOf(address(psm)), USDC_OUT * TO_18);
-    _assertFeeAndTipPaid();
+    assertEq(dai.balanceOf(feeBeneficiary), FEE);
+    assertEq(dai.balanceOf(relayer), TIP + DUST);
     _assertNothingSticks();
+  }
+
+  function test_GivenNoTipRecipient_WhenTheUsdcPayloadIsRelayed_ThenTheDaiDustStaysInTheExecutor() external {
+    IOxidePortal.WithdrawArgs memory args =
+      _relayedArgs(portal, executor, AMOUNT + DUST, 0, _stablecoinPayload(alice, 0, address(USDC), 0), address(0));
+    dai.mint(address(portal), AMOUNT + DUST);
+
+    vm.prank(alice);
+    portal.withdraw(args);
+
+    assertEq(usdc.balanceOf(alice), (AMOUNT - FEE) / TO_18);
+    assertEq(dai.balanceOf(alice), 0);
+    assertEq(dai.balanceOf(address(executor)), DUST);
+    assertEq(dai.allowance(address(executor), address(psm)), 0);
   }
 
   function test_GivenThePsmChargesAFee_WhenTheUsdcPayloadIsRelayed_ThenTheRecipientGetsTheUsdcThatTheDaiBuys()
@@ -106,9 +121,10 @@ contract PlainWithdrawalExecutorStablecoinTest is PlainWithdrawalExecutorHelpers
     _relay(_stablecoinPayload(alice, TIP, address(USDC), gemAmt), AMOUNT);
 
     assertEq(usdc.balanceOf(alice), gemAmt);
-    assertEq(dai.balanceOf(alice), SWAPPED - daiIn);
+    assertEq(dai.balanceOf(alice), 0);
     assertEq(dai.balanceOf(address(psm)), daiIn);
-    _assertFeeAndTipPaid();
+    assertEq(dai.balanceOf(feeBeneficiary), FEE);
+    assertEq(dai.balanceOf(relayer), TIP + SWAPPED - daiIn);
     _assertNothingSticks();
   }
 
@@ -400,6 +416,8 @@ contract PlainWithdrawalExecutorStablecoinTest is PlainWithdrawalExecutorHelpers
     assertEq(dai.balanceOf(address(executor)), 0, "no DAI sticks");
     assertEq(usdc.balanceOf(address(executor)), 0, "no USDC sticks");
     assertEq(usdt.balanceOf(address(executor)), 0, "no USDT sticks");
+    assertEq(dai.allowance(address(executor), address(psm)), 0, "no PSM allowance sticks");
+    assertEq(dai.allowance(address(executor), address(threePool)), 0, "no 3pool allowance sticks");
   }
 
   function _priceTheSubsidy() internal {

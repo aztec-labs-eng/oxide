@@ -116,7 +116,7 @@ The wallet then assembles these chunks in the order they were emitted within the
 Plain withdrawals are just `withdraw` through a canonical **payout executor**. The length of the user payload selects the output token:
 
 - The DAI payload is `(recipient, relayerTip)`. The executor pays DAI to `recipient`.
-- The stablecoin payload is `(recipient, relayerTip, outputToken, minOut, recoveryCommitment)`, and `outputToken` is USDC or USDT. The executor buys USDC through the Maker LitePSM or swaps DAI for USDT through the Curve 3pool, and it pays at least `minOut` of `outputToken` to `recipient`. The LitePSM rounding dust goes to `recipient` in DAI. This payload works only on mainnet, because the executor uses the mainnet addresses of these contracts.
+- The stablecoin payload is `(recipient, relayerTip, outputToken, minOut, recoveryCommitment)`, and `outputToken` is USDC or USDT. The executor buys USDC through the Maker LitePSM or swaps DAI for USDT through the Curve 3pool, and it pays at least `minOut` of `outputToken` to `recipient`. The LitePSM rounding dust, less than one USDC unit, goes in DAI to the relayer with its tip. With no relayer address in the relayer payload, the dust stays in the executor. This payload works only on mainnet, because the executor uses the mainnet addresses of these contracts.
 
 The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee), then pays `relayerTip` and its own withdrawal subsidy in DAI to the relayer-named recipient, and pays the remainder to `recipient` in the output token. All of this occurs in one L1 transaction.
 Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly.

@@ -103,26 +103,30 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     // Assert that non-zero tip is sent to non-zero address.
     require(!(relayerTip > 0 && tipRecipient == address(0)), Errors.PlainWithdrawalExecutor__ZeroTipRecipient());
 
-    if (relayerTip > 0) {
-      ASSET.safeTransfer(tipRecipient, relayerTip);
-    }
-
+    uint256 dust;
     if (daiPayout) {
       ASSET.safeTransfer(recipient, _amount - relayerTip);
     } else {
-      _payStablecoin(recipient, _amount - relayerTip, _userPayload);
+      dust = _payStablecoin(recipient, _amount - relayerTip, _userPayload);
     }
 
     if (tipRecipient != address(0)) {
+      uint256 tipPayout = relayerTip + dust;
+      if (tipPayout > 0) {
+        ASSET.safeTransfer(tipRecipient, tipPayout);
+      }
       SUBSIDY.paySubsidy(_flow, tipRecipient);
     }
   }
 
-  function _payStablecoin(address _recipient, uint256 _amountIn, bytes calldata _userPayload) private {
+  function _payStablecoin(address _recipient, uint256 _amountIn, bytes calldata _userPayload)
+    private
+    returns (uint256 dust)
+  {
     require(block.chainid == MAINNET_CHAIN_ID, Errors.PlainWithdrawalExecutor__StablecoinPayoutOffMainnet());
     (address outputToken, uint256 minOut) = _decodeStablecoinOutput(_userPayload);
     if (outputToken == address(USDC)) {
-      _buyUsdc(_recipient, _amountIn, minOut);
+      dust = _buyUsdc(_recipient, _amountIn, minOut);
     } else if (outputToken == address(USDT)) {
       _swapToUsdt(_recipient, _amountIn, minOut);
     } else {
@@ -130,17 +134,16 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     }
   }
 
-  function _buyUsdc(address _recipient, uint256 _amountIn, uint256 _minOut) private {
+  function _buyUsdc(address _recipient, uint256 _amountIn, uint256 _minOut) private returns (uint256 dust) {
     uint256 to18ConversionFactor = LITE_PSM_USDC.to18ConversionFactor();
     uint256 tout = LITE_PSM_USDC.tout();
     uint256 gemAmt = (_amountIn * WAD) / (to18ConversionFactor * (WAD + tout));
     require(gemAmt >= _minOut, Errors.PlainWithdrawalExecutor__InsufficientOutput(gemAmt, _minOut));
 
-    ASSET.forceApprove(address(LITE_PSM_USDC), _amountIn);
-    uint256 dust = _amountIn - LITE_PSM_USDC.buyGem(_recipient, gemAmt);
-    if (dust > 0) {
-      ASSET.safeTransfer(_recipient, dust);
-    }
+    uint256 daiIn = gemAmt * to18ConversionFactor;
+    daiIn += (daiIn * tout) / WAD;
+    ASSET.forceApprove(address(LITE_PSM_USDC), daiIn);
+    dust = _amountIn - LITE_PSM_USDC.buyGem(_recipient, gemAmt);
   }
 
   function _swapToUsdt(address _recipient, uint256 _amountIn, uint256 _minOut) private {
