@@ -278,6 +278,15 @@ describe('manifest entries from other relayer versions', () => {
     expect(result.unreadable).toEqual([]);
   });
 
+  it('reads the current fields of an entry that lists revisions', async () => {
+    const revisions = [
+      { updatedAt: 'first', gitSha: 'sha-1', enclaveUrl: 'https://old', bridges: [{ bridgeId: 'b' }] },
+    ];
+    const result = await resolve(document(entry({ revisions })));
+    expect(result.current.label).toBe('v4');
+    expect(result.unreadable).toEqual([]);
+  });
+
   it('watches a newer entry that has fields the relayer does not read', async () => {
     const newer = entry({ label: 'newer', portal: OTHER_PORTAL, futureContract: '0x' + '0c'.repeat(20) });
     const result = await resolve(document(entry(), newer));
