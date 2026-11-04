@@ -1,6 +1,6 @@
 # Withdraw-and-Execute: Executor Approach
 
-> Withdraw-and-swap, row 1 of [Aztec Actions coverage](#aztec-actions-coverage), still uses a different mechanism: the user withdraws to the counterfactual address of a `SwapEscrow` clone, and then a relayer deploys that clone and calls its `execute`, which does the swap. On a route other than ETH, the escrow can also swap up to 50 DAI to ETH for the recipient's gas. See [swap_on_withdraw_feature](../l1-contracts/src/periphery/swap_on_withdraw_feature). That mechanism pays two tips, because the withdrawal and the swap are not atomic (to be re-implemented on top of this spec).
+> Withdraw-and-swap, row 1 of [Aztec Actions coverage](#aztec-actions-coverage), still uses a different mechanism: the user withdraws to the counterfactual address of a `SwapEscrow` clone, and then a relayer deploys that clone and calls its `execute`, which does the swap. On a route other than ETH, the escrow can also swap up to 50 DAI to ETH for the recipient's gas. See [swap_on_withdraw_feature](../l1-contracts/src/periphery/swap_on_withdraw_feature). That mechanism pays two tips, because the withdrawal and the swap are not atomic (to be re-implemented on top of this spec). The payout executor pays a plain withdrawal in USDC or USDT in one transaction. See [Plain withdrawals](#plain-withdrawals).
 
 The committed call runs through an **executor** contract the message names.
 
@@ -113,9 +113,15 @@ The wallet then assembles these chunks in the order they were emitted within the
 
 ### Plain withdrawals
 
-Plain withdrawals are just `withdraw` through a canonical **payout executor**: payload is `(recipient, relayerTip)`.
-The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee), then pays `relayerTip` and its own withdrawal subsidy to the relayer-named recipient, and transfers the remainder to `recipient`.
+Plain withdrawals are just `withdraw` through a canonical **payout executor**. The length of the user payload selects the output token:
+
+- The DAI payload is `(recipient, relayerTip)`. The executor pays DAI to `recipient`.
+- The stablecoin payload is `(recipient, relayerTip, outputToken, minOut, recoveryCommitment)`, and `outputToken` is USDC or USDT. The executor buys USDC through the Maker LitePSM or swaps DAI for USDT through the Curve 3pool, and it pays at least `minOut` of `outputToken` to `recipient`. The LitePSM rounding dust goes to `recipient` in DAI. This payload works only on mainnet, because the executor uses the mainnet addresses of these contracts.
+
+The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee), then pays `relayerTip` and its own withdrawal subsidy in DAI to the relayer-named recipient, and pays the remainder to `recipient` in the output token. All of this occurs in one L1 transaction.
 Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly.
+
+A stablecoin payout can fail, for example when the LitePSM is halted, when the 3pool output is less than `minOut`, or when the stablecoin blocks `recipient`. Then the withdrawal reverts and stays pending. The account that `recoveryCommitment` commits to can sign a recovery that names a new recipient, and anyone can send the signed recovery to the executor. The executor then finalizes the withdrawal through the Portal and pays all of the amount after the fee in DAI to the signed recipient. A recovery pays no relayer tip and no subsidy. The DAI payload has no recovery, because a DAI transfer to `recipient` does not fail.
 
 ### Reentrancy
 
