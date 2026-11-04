@@ -88,7 +88,7 @@ describe('stablecoin withdrawal codec', () => {
 describe('stablecoin withdrawal codec', () => {
   const recipient = EthAddress.fromString('0x11223344556677889900aabbccddeeff00112233');
   const outputToken = EthAddress.fromString('0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48');
-  const recoveryCommitment = `0x${'ab'.repeat(32)}` as const;
+  const recoveryCommitment = `0x00${'ab'.repeat(31)}` as const;
   const payload = { recipient, relayerTip: 5n, outputToken, minOut: 2_497_000_000n, recoveryCommitment };
 
   it('puts each word where the executor reads it', () => {
@@ -113,6 +113,15 @@ describe('stablecoin withdrawal codec', () => {
     const encoded = encodeStablecoinWithdrawalPayload(payload);
     encoded.fill(0, 128, 160);
     expect(() => decodeStablecoinWithdrawalPayload(encoded)).toThrow(/nonzero/);
+  });
+
+  it('rejects a recovery commitment of more than 248 bits', () => {
+    const wide = `0x01${'00'.repeat(31)}` as const;
+    expect(() => encodeStablecoinWithdrawalPayload({ ...payload, recoveryCommitment: wide })).toThrow(/248 bits/);
+
+    const encoded = encodeStablecoinWithdrawalPayload(payload);
+    encoded[128] = 1;
+    expect(() => decodeStablecoinWithdrawalPayload(encoded)).toThrow(/248 bits/);
   });
 
   it('rejects a zero recipient', () => {

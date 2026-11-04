@@ -50,6 +50,7 @@ const STABLECOIN_USER_PAYLOAD_PARAMETERS = [
   { type: 'bytes32' },
 ] as const;
 const STABLECOIN_USER_PAYLOAD_BYTES = 160;
+const RECOVERY_COMMITMENT_BITS = 248n;
 
 /** A withdrawal that the executor pays in USDC or USDT. Only on mainnet, where the executor's swaps exist. */
 export interface StablecoinWithdrawalPayload extends StablecoinWithdrawalPayload {
@@ -97,8 +98,9 @@ export function decodeStablecoinWithdrawalPayload(payload: Buffer): StablecoinWi
 }
 
 function assertStablecoinRecoveryCommitment(recoveryCommitment: Hex): void {
-  if (BigInt(recoveryCommitment) === 0n) {
-    throw new Error('Stablecoin withdrawal recoveryCommitment must be nonzero.');
+  const value = BigInt(recoveryCommitment);
+  if (value === 0n || value >> RECOVERY_COMMITMENT_BITS !== 0n) {
+    throw new Error('Stablecoin withdrawal recoveryCommitment must be nonzero and fit 248 bits.');
   }
 }
 
