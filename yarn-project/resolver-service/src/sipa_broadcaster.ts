@@ -153,7 +153,7 @@ export class SipaBroadcaster {
     const intentData = encodeDepositIntentData(record.recipientCommitment);
     const intentHash = keccak256(intentData);
     const generation = await this.#generationOf(record, forwardingTable, intentHash, chainId);
-    const subsidies = await this.#depositSubsidies(generation, routed);
+    const subsidies = await this.#depositSubsidies(generation, routed, chainId);
     const { wallet, from, broadcaster } = await this.#context();
     const portals = [...new Map(routed.map(({ portal }) => [portal.toString().toLowerCase(), portal])).values()];
     const [deployed, l2Tokens] = await Promise.all([
@@ -311,10 +311,39 @@ export class SipaBroadcaster {
   /**
    * The deposit subsidy of each routed token, or undefined for a sweep without one. A subsidy of the generation fits a
    * token when the chain shows that it is bound to the factory, the payout token and the portal of the sweep. When a
-   * subsidy is bound to the factory and the payout token but none serves the portal, a subsidy is missing from the
-   * config or the manifest, so this fails.
+   * token has no fitting subsidy, the manifest subsidies of the same generation are tried too: a later deployment can
+   * keep the factory and the implementation but serve the token through a new portal, and only the manifest lists the
+   * subsidy of the earlier portal. When a subsidy is bound to the factory and the payout token but none serves the
+   * portal, a subsidy is missing from the config and the manifest, so this fails.
    */
-  async #depositSubsidies(generation: SipaGeneration, routed: RoutedToken[]): Promise<(EthAddress | undefined)[]> {
+  async #depositSubsidies(
+    generation: SipaGeneration,
+    routed: RoutedToken[],
+    chainId: bigint,
+  ): Promise<(EthAddress | undefined)[]> {
+    let picks = await this.#pickSubsidies(generation, routed);
+    if (picks.some(pick => !pick.subsidy) && this.deps.manifestGenerations) {
+      const listed = await this.deps.manifestGenerations(chainId, false);
+      const widened = mergeGenerations([generation], listed).find(candidate => sameGeneration(candidate, generation))!;
+      picks = await this.#pickSubsidies(widened, routed);
+    }
+    return picks.map(({ subsidy, servedPortals }, index) => {
+      const { payoutToken, portal } = routed[index];
+      if (!subsidy && servedPortals.length > 0) {
+        throw new Error(
+          `the deposit subsidies of ${payoutToken} on factory ${generation.sipaFactory} serve portals ` +
+            `${servedPortals.join(', ')}, not ${portal}`,
+        );
+      }
+      return subsidy;
+    });
+  }
+
+  /** For each routed token, the subsidy that fits it, and the portals of the subsidies bound to its factory and token. */
+  async #pickSubsidies(
+    generation: SipaGeneration,
+    routed: RoutedToken[],
+  ): Promise<{ subsidy?: EthAddress; servedPortals: EthAddress[] }[]> {
     const subsidies = generation.depositSubsidies;
     const bindings = await Promise.all(subsidies.map(subsidy => this.#bindingOf(subsidy)));
     const bound = subsidies.flatMap((subsidy, index) => {
@@ -323,15 +352,10 @@ export class SipaBroadcaster {
     });
     return routed.map(({ payoutToken, portal }) => {
       const sameBridge = bound.filter(({ token }) => token.equals(payoutToken));
-      const subsidy = sameBridge.find(binding => binding.portal.equals(portal))?.subsidy;
-      if (!subsidy && sameBridge.length > 0) {
-        const served = sameBridge.map(binding => binding.portal).join(', ');
-        throw new Error(
-          `the deposit subsidies of ${payoutToken} on factory ${generation.sipaFactory} serve portals ${served}, ` +
-            `not ${portal}`,
-        );
-      }
-      return subsidy;
+      return {
+        subsidy: sameBridge.find(binding => binding.portal.equals(portal))?.subsidy,
+        servedPortals: sameBridge.map(binding => binding.portal),
+      };
     });
   }
 

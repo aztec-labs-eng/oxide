@@ -166,8 +166,11 @@ export interface ManifestGenerationsOptions {
   now?: () => number;
   /** Read the manifest again when the cached copy is older than this. */
   maxAgeMs?: number;
-  /** A refresh on request reads the manifest only when the cached copy is older than this. */
+  /** A refresh on request reads the manifest only when the cached copy is older than this. After a failed read, no
+   *  read is tried again before this time. */
   minRefreshMs?: number;
+  /** The longest time that one read of the manifest, body included, can take. */
+  timeoutMs?: number;
 }
 
 /**
@@ -181,7 +184,9 @@ export class ManifestSipaGenerations {
   readonly #now: () => number;
   readonly #maxAgeMs: number;
   readonly #minRefreshMs: number;
+  readonly #timeoutMs: number;
   #cached?: { at: number; chainId: bigint; generations: SipaGeneration[] };
+  #lastFailure?: { at: number; chainId: bigint; error: string };
 
   constructor(
     private readonly url: string,
@@ -191,21 +196,29 @@ export class ManifestSipaGenerations {
     this.#now = options.now ?? Date.now;
     this.#maxAgeMs = options.maxAgeMs ?? 5 * 60_000;
     this.#minRefreshMs = options.minRefreshMs ?? 30_000;
+    this.#timeoutMs = options.timeoutMs ?? 10_000;
   }
 
   async get(chainId: bigint, refresh = false): Promise<SipaGeneration[]> {
-    const cached = this.#cached;
-    const age = cached ? this.#now() - cached.at : Infinity;
-    const fresh = cached?.chainId === chainId && age < (refresh ? this.#minRefreshMs : this.#maxAgeMs);
-    if (cached && fresh) {
+    const now = this.#now();
+    const cached = this.#cached?.chainId === chainId ? this.#cached : undefined;
+    const age = cached ? now - cached.at : Infinity;
+    const failure = this.#lastFailure?.chainId === chainId ? this.#lastFailure : undefined;
+    const recentFailure = failure !== undefined && now - failure.at < this.#minRefreshMs;
+    if (cached && (age < (refresh ? this.#minRefreshMs : this.#maxAgeMs) || recentFailure)) {
       return cached.generations;
+    }
+    if (recentFailure) {
+      throw new Error(`cannot read the SIPA generations from deployment manifest ${this.url}: ${failure.error}`);
     }
     try {
       const generations = parseManifestGenerations(await this.#read(), chainId);
       this.#cached = { at: this.#now(), chainId, generations };
+      this.#lastFailure = undefined;
       return generations;
     } catch (err) {
-      if (cached?.chainId !== chainId) {
+      this.#lastFailure = { at: this.#now(), chainId, error: String(err) };
+      if (!cached) {
         throw new Error(`cannot read the SIPA generations from deployment manifest ${this.url}: ${String(err)}`);
       }
       this.log.warn(`deployment manifest ${this.url} read failed; the last good copy stays in use: ${String(err)}`);
@@ -213,8 +226,9 @@ export class ManifestSipaGenerations {
     }
   }
 
+  /** Reads the manifest. The timeout also covers the body. */
   async #read(): Promise<unknown> {
-    const response = await this.#fetch(this.url, { cache: 'no-store' });
+    const response = await this.#fetch(this.url, { cache: 'no-store', signal: AbortSignal.timeout(this.#timeoutMs) });
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
     }

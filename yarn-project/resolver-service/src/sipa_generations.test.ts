@@ -122,6 +122,36 @@ describe('ManifestSipaGenerations', () => {
     now = 5000;
     await expect(generations.get(11155111n)).resolves.toEqual(expected);
     expect(fetchFn).toHaveBeenCalledTimes(3);
+
+    // A failed read is not tried again before the minimum refresh age.
+    now = 5050;
+    await expect(generations.get(11155111n, true)).resolves.toEqual(expected);
+    expect(fetchFn).toHaveBeenCalledTimes(3);
+    now = 5200;
+    await generations.get(11155111n, true);
+    expect(fetchFn).toHaveBeenCalledTimes(4);
+  });
+
+  it('gives up on a stalled read, and does not read again right after the failure', async () => {
+    let now = 0;
+    const fetchFn = jest
+      .fn<typeof fetch>()
+      .mockImplementation(
+        (_url, init) =>
+          new Promise((_resolve, reject) =>
+            init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)),
+          ),
+      );
+    const generations = new ManifestSipaGenerations('https://example.invalid/releases.json', {
+      fetchFn,
+      now: () => now,
+      minRefreshMs: 100,
+      timeoutMs: 10,
+    });
+    await expect(generations.get(1n)).rejects.toThrow('cannot read the SIPA generations');
+    now = 50;
+    await expect(generations.get(1n, true)).rejects.toThrow('cannot read the SIPA generations');
+    expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
   it('fails when it has no good copy', async () => {

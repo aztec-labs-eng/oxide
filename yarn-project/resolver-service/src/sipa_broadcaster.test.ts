@@ -482,6 +482,26 @@ describe('SipaBroadcaster SIPA generations', () => {
     expect(sendTx).not.toHaveBeenCalled();
   });
 
+  it('takes the subsidy of an earlier portal from the manifest when the configured one serves a new portal', async () => {
+    const newPortalSubsidy = EthAddress.random();
+    SUBSIDIES.set(newPortalSubsidy.toString(), { SIPA_FACTORY: sipaFactory, TOKEN: depositTokenA, PORTAL: portalB });
+    try {
+      manifestGenerations.mockResolvedValue([
+        { sipaFactory, depositImplementation: implementation, depositSubsidies: [subsidyA] },
+      ]);
+      const broadcaster = createBroadcaster([[depositTokenA, newPortalSubsidy]], '0x', 31337, true);
+      await broadcaster.broadcast(resolution(), [depositTokenA]);
+      expect(subsidizedSweeps().map(sweep => sweep.target)).toEqual([subsidyA]);
+
+      const withoutManifest = createBroadcaster([[depositTokenA, newPortalSubsidy]], '0x');
+      await expect(withoutManifest.broadcast(resolution(), [depositTokenA])).rejects.toThrow(
+        `serve portals ${portalB}, not ${portalA}`,
+      );
+    } finally {
+      SUBSIDIES.delete(newPortalSubsidy.toString());
+    }
+  });
+
   it('skips a candidate subsidy that reverts', async () => {
     const legacy = EthAddress.random();
     manifestGenerations.mockResolvedValue([{ ...oldGeneration, depositSubsidies: [legacy, oldSubsidyA] }]);
