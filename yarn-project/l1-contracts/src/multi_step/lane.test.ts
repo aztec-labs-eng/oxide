@@ -16,7 +16,7 @@ const LIFI_OPEN = {
   destinationChainId: 8453n,
   outputOracle: `0x${'01'.repeat(32)}`,
   outputSettler: `0x${'02'.repeat(32)}`,
-  outputToken: `0x${'03'.repeat(32)}`,
+  outputToken: '0x3000000000000000000000000000000000000003',
   recipient: FRIEND,
   minOut: 2490_000000n,
   refundTo: RECIPIENT,
