@@ -70,9 +70,9 @@ function aliasedByTheModulus(nullifier: Hex): Hex {
   return toHex(hexToBigInt(nullifier) + Fr.MODULUS, { size: 32 });
 }
 
-// A refund in production goes to the destination's `MigrationExecutor`, and `MigrationSubsidy` pays its relayer
-// (`inter_rollup.migration.ts`). This suite tests the refund builders and the relayer on the portal, through the plain
-// withdrawal executor, with a tip that pays the gas and no subsidy.
+// A relayer runs each refund to an L1 address, and the tip that comes out of the refund is its only payment.
+// `e2e_refund_subsidy` tests these refunds with the withdrawal subsidy, and `inter_rollup.migration.ts` tests refunds
+// into a new portal.
 describe('e2e_l1_operation_refunds', () => {
   let rollupSetup: RollupSetup;
   let portal: Portal;
