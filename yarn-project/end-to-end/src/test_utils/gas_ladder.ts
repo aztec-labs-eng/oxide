@@ -35,8 +35,7 @@ export interface GasRung {
   step: L1BaseFeeStep;
   /**
    * The rung is below the range of the withdrawal subsidy, so it pays nothing and the user's share alone has to clear
-   * the floor. At 0.02 gwei the withdrawal subsidy prices at most 0.02 + 0.1 gwei, below its 0.13 gwei start price. A
-   * flow whose subsidy pays here says so with {@link LadderFlow.subsidyPaysAt}.
+   * the floor. At 0.02 gwei the withdrawal subsidy prices at most 0.02 + 0.1 gwei, below its 0.13 gwei start price.
    */
   belowSubsidyRange?: boolean;
   /** The ETH/USD price of the rung, in whole dollars. It is {@link LADDER_ETH_USD} when not set. */
@@ -128,13 +127,6 @@ export interface LadderFlow {
   prepare(): Promise<PreparedOperation>;
   /** Expects the subsidy to have paid no more in `relayerTx` than this flow's pricing allows. */
   expectSubsidyBound(relayerTx: RelayerTransaction, ethUsdAnswer: bigint): Promise<void> | void;
-  /** Whether the subsidy pays a share at `rung`. Without it, the subsidy pays at every rung but a quiet one. */
-  subsidyPaysAt?(rung: GasRung): boolean;
-}
-
-/** Whether `flow`'s subsidy pays a share at `rung`. */
-function subsidyPaysAt(flow: LadderFlow, rung: GasRung): boolean {
-  return flow.subsidyPaysAt ? flow.subsidyPaysAt(rung) : !rung.belowSubsidyRange;
 }
 
 /** What a ladder's relayer transaction must show beyond its payout. */
@@ -175,7 +167,7 @@ export async function executeAtRung(
   );
   await expectLadderRelayerTransaction(relayer, flow, relayerTx, {
     step: rung.step,
-    subsidy: subsidyPaysAt(flow, rung) ? 'pays' : 'none',
+    subsidy: rung.belowSubsidyRange ? 'none' : 'pays',
     ethUsd: rungEthUsd(rung),
   });
   return relayerTx;
