@@ -219,7 +219,7 @@ async function checkSipaTargets(
 }
 
 /** The user operation that the SIPA submits for `intent`, without its signature. */
-function buildAddPasskeyUserOp(
+export function buildAddPasskeyUserOp(
   intent: AddPasskeyIntent,
   targets: { metadataRegistry: Address; namePortal: Address },
 ): PackedUserOperation {
