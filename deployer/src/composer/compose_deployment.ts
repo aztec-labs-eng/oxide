@@ -164,7 +164,7 @@ export type AppEntry = ChannelEntry & {
   sipaRecoveryProtocol: 'account';
   depositSIPAImplementation: string;
   registrationSIPAImplementation: string;
-  userOpSIPAImplementation: string;
+  addPasskeySIPAImplementation: string;
   // The table that every SIPA of this deployment routes through, and the token that registrations settle in.
   forwardingTable: string;
   feeToken: string;
@@ -591,7 +591,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     sipaRecoveryProtocol: 'account',
     depositSIPAImplementation: nameCore.contracts.depositSIPA,
     registrationSIPAImplementation: nameCore.contracts.registrationSIPA,
-    userOpSIPAImplementation: nameCore.contracts.userOpSIPA,
+    addPasskeySIPAImplementation: nameCore.contracts.addPasskeySIPA ?? zeroAddress,
     forwardingTable: forwardingTable.table,
     feeToken: nameCoreSeed(nameCore).feeTokenAddress,
     sipaResolver: nameCore.contracts.resolver,

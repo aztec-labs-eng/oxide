@@ -53,9 +53,10 @@
 - Resolver operators are trusted only for broadcast liveness.
 - A depositor accepts the resolver-selected SIPA configuration of an otherwise valid resolution by funding the address. The address commits to the pool, the pinned fee, and the routing. Proof, identity, recovery-key, and address-binding checks in the resolver are not part of that acceptance.
 - Resolver deposits retain a recovery path.
+- Oxide deploys its L1 contracts only on Ethereum mainnet and Sepolia.
 - A deposit sent to a SIPA address on another EVM chain stays recoverable with the account bootstrap key.
 - Current CCIP deposit addresses are resweepable.
-- Owners are trusted to set subsidy fees safely.
+- Owners are trusted to set subsidy fees and gas ceilings safely.
 - Operators must set safe log-scan windows.
 - Relayers are untrusted and protect their own profit.
 - Sender RPC nodes can link SIPAs to recipients.

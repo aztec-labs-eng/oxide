@@ -263,7 +263,7 @@ export const repointableCalls: Record<NameProject, Record<string, string>> = {
     'call:setResolver': 'previousResolver',
     'call:blessDepositSIPA': 'previousDepositSIPA',
     'call:blessRegistrationSIPA': 'previousRegistrationSIPA',
-    'call:blessUserOpSIPA': 'previousUserOpSIPA',
+    'call:blessAddPasskeySIPA': 'previousAddPasskeySIPA',
   },
   'forwarding-table': {
     'call:setBeneficiary': 'previousBeneficiary',
@@ -271,12 +271,13 @@ export const repointableCalls: Record<NameProject, Record<string, string>> = {
 };
 
 // The variable a repoint call expects its previous value in. Name-core has one deposit-config call for each
-// forwarding-table row, named after the row.
+// forwarding-table row, named after the row, and one sweep-gas-ceiling call for each row and intent.
 export function repointVariable(project: NameProject, id: string): string | undefined {
   const fixed = repointableCalls[project][id];
   if (fixed) return fixed;
-  const row = project === 'name-core' ? /^call:setDepositConfig_([a-z][a-z0-9]*)$/.exec(id) : null;
-  return row ? `previousDepositConfig_${row[1]}` : undefined;
+  if (project !== 'name-core') return undefined;
+  const row = /^call:(setDepositConfig_[a-z][a-z0-9]*|setSweepGasCeiling_[a-z][a-z0-9]*_[a-z_]+)$/.exec(id);
+  return row ? `previous${row[1]!.slice('set'.length)}` : undefined;
 }
 
 function lower(value: unknown): unknown {
