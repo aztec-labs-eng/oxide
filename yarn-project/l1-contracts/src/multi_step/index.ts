@@ -8,6 +8,7 @@ export {
   type LaneToTerminal,
 } from './lane.js';
 export * from './payload.js';
+export * from './recovery.js';
 export * from './withdrawal_route.js';
 export * from './steps/across.js';
 export * from './steps/cctp.js';

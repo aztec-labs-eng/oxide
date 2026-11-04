@@ -63,6 +63,7 @@ export {
   type ProverClaim,
   type ProverClaimArgs,
   type ExecutorCall,
+  type WithdrawArgs,
   encodeExecutorCall,
   OxidePortalContract,
 } from './oxide_portal.js';
