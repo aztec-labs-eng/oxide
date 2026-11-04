@@ -27,15 +27,8 @@ ETH_USD_MAX = 5_000 * 10**8
 DEFAULT_TARGET_WEI = 5 * GWEI + MAX_PRIORITY_FEE_WEI
 TARGET_WEI: dict[tuple[str, str], int] = {}
 # The intents that the deposit subsidy model covers. A user operation can make the relayer raise its gas limit, which
-# the liveness argument does not cover.
+# the liveness argument does not cover, so a routed intent outside this list must have a sweep gas ceiling of 0.
 INTENTS = ("deposit", "registration")
-# Intents that a mainnet table routes and that the model does not cover, each with the Linear issue that settles it.
-# The check notes such an intent while its sweep gas ceiling is above 0. It fails on an entry that no mainnet table
-# routes with a ceiling above 0, so the fix makes the check fail until its entry goes.
-UNMODELED_INTENTS: dict[str, str] = {
-    # A passkey addition runs a user operation. The plan stops its subsidy with a ceiling of 0.
-    "add_passkey": "OX-2391",
-}
 # Flows that are not live at their target, each with the Linear issue that fixes it. prove.py expects each one to
 # fail, so a fix makes the check fail until its entry goes.
 GAP_FLOWS: dict[str, str] = {
@@ -157,7 +150,6 @@ def flows() -> tuple[list[Flow], list[str], list[str]]:
     """Each mainnet flow, the problems that leave a flow unchecked, and notes for the log."""
     gas = json.loads(GAS.read_text())["rows"]
     found, problems, notes = [], [], []
-    unmodeled = set()
     for env in mainnet_envs():
         tables = sorted((SEEDS / env / "forwarding-tables").glob("ftb-*.json"))
         if not tables:
@@ -176,11 +168,7 @@ def flows() -> tuple[list[Flow], list[str], list[str]]:
                         notes.append(f"{where}: no subsidy (sweep gas ceiling 0)")
                         continue
                     if intent not in INTENTS:
-                        if intent in UNMODELED_INTENTS:
-                            unmodeled.add(intent)
-                            notes.append(f"{where}: not modeled, known gap {UNMODELED_INTENTS[intent]}")
-                        else:
-                            problems.append(f"{where}: the liveness model covers only {', '.join(INTENTS)}")
+                        problems.append(f"{where}: the liveness model covers only {', '.join(INTENTS)}")
                         continue
                     bridge = _bridge(env, key, tag)
                     if bridge is None:
@@ -203,6 +191,4 @@ def flows() -> tuple[list[Flow], list[str], list[str]]:
                             Flow(env, key, intent, variant, g["tier"], fee, profit, cap, int(g["coverGas"]),
                                  int(g["unpricedGas"]), TARGET_WEI.get((key, intent), DEFAULT_TARGET_WEI))
                         )
-    for stale in sorted(UNMODELED_INTENTS.keys() - unmodeled):
-        problems.append(f"flows.UNMODELED_INTENTS names {stale}, which no mainnet table routes with a ceiling above 0")
     return found, problems, notes

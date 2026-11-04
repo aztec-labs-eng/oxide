@@ -62,7 +62,7 @@ To add a subsidy, or to change how one prices or pays:
 So each flow needs one check at its target corner. A flow is one execution variant of one intent of one forwarding-table row, in an environment whose profile is on chain 1 (`formulas/flows.py`). Its fee is the row's sweep tip, and its config is the deposit policy of the row's bridge. Each flow must be live at its target gas price (5.1 gwei: a 5 gwei base fee plus the 0.1 gwei priority fee) at ETH $5,000, so it is live at every lower gas price and ETH price. The check fails when:
 
 - a flow is not live at its target (`mainnet-flows-live-at-their-targets`). A flow that waits on a fix is a known gap in `flows.GAP_FLOWS`, with its Linear issue. The check expects it to fail, so the fix makes the check fail until its entry goes;
-- a routed intent with a sweep gas ceiling above 0 has no gas row in `gas.json`, or the model does not cover it and it is not in `flows.UNMODELED_INTENTS` with its Linear issue. An intent with a ceiling of 0 in the name-core seed gets no subsidy, so the check skips it;
+- a routed intent with a sweep gas ceiling above 0 has no gas row in `gas.json`, or the model does not cover it. The model covers deposits and registrations. An intent with a ceiling of 0 in the name-core seed gets no subsidy, so the check skips it;
 - a routed row's bridge has a value that is not a number, such as a placeholder.
 
 An environment with no forwarding table has no routes and adds no flow.
