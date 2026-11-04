@@ -9,8 +9,8 @@
       "input": "dai",
       "idleDai": false,
       "tier": "chain-checked",
-      "coverGas": 395000,
-      "unpricedGas": 5200,
+      "coverGas": 396000,
+      "unpricedGas": 6500,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenADaiDepositFirstSweep_ThenItsGasRowBoundsTheRelay"
     },
     "daiDepositResweep": {
@@ -20,8 +20,8 @@
       "input": "dai",
       "idleDai": false,
       "tier": "chain-checked",
-      "coverGas": 310000,
-      "unpricedGas": 2100,
+      "coverGas": 311000,
+      "unpricedGas": 3500,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenADaiDepositResweep_ThenItsGasRowBoundsTheRelay"
     },
     "daiDepositFirstSweepUsdc": {
@@ -31,8 +31,8 @@
       "input": "usdc",
       "idleDai": false,
       "tier": "calibrated",
-      "coverGas": 501000,
-      "unpricedGas": 3000,
+      "coverGas": 502000,
+      "unpricedGas": 2500,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdcDepositFirstSweep_ThenItsGasRowBoundsTheRelay"
     },
     "daiDepositResweepUsdc": {
@@ -42,8 +42,8 @@
       "input": "usdc",
       "idleDai": false,
       "tier": "calibrated",
-      "coverGas": 421000,
-      "unpricedGas": 7000,
+      "coverGas": 422000,
+      "unpricedGas": 6600,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdcDepositResweep_ThenItsGasRowBoundsTheRelay"
     },
     "daiDepositFirstSweepUsdt": {
@@ -53,8 +53,8 @@
       "input": "usdt",
       "idleDai": false,
       "tier": "calibrated",
-      "coverGas": 503000,
-      "unpricedGas": 3100,
+      "coverGas": 504000,
+      "unpricedGas": 2500,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdtDepositFirstSweep_ThenItsGasRowBoundsTheRelay"
     },
     "daiDepositResweepUsdt": {
@@ -64,8 +64,8 @@
       "input": "usdt",
       "idleDai": false,
       "tier": "calibrated",
-      "coverGas": 423000,
-      "unpricedGas": 7000,
+      "coverGas": 424000,
+      "unpricedGas": 6600,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdtDepositResweep_ThenItsGasRowBoundsTheRelay"
     },
     "daiDepositFirstSweepUsdcIdleDai": {
@@ -75,8 +75,8 @@
       "input": "usdc",
       "idleDai": true,
       "tier": "calibrated",
-      "coverGas": 499000,
-      "unpricedGas": 18100,
+      "coverGas": 500000,
+      "unpricedGas": 17600,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdcDepositFirstSweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay"
     },
     "daiDepositResweepUsdcIdleDai": {
@@ -86,7 +86,7 @@
       "input": "usdc",
       "idleDai": true,
       "tier": "calibrated",
-      "coverGas": 413000,
+      "coverGas": 415000,
       "unpricedGas": 13100,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdcDepositResweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay"
     },
@@ -97,8 +97,8 @@
       "input": "usdt",
       "idleDai": true,
       "tier": "calibrated",
-      "coverGas": 501000,
-      "unpricedGas": 18200,
+      "coverGas": 502000,
+      "unpricedGas": 17600,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdtDepositFirstSweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay"
     },
     "daiDepositResweepUsdtIdleDai": {
@@ -108,8 +108,8 @@
       "input": "usdt",
       "idleDai": true,
       "tier": "calibrated",
-      "coverGas": 415000,
-      "unpricedGas": 13600,
+      "coverGas": 417000,
+      "unpricedGas": 13500,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdtDepositResweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay"
     },
     "daiRegistrationFirstSweep": {
@@ -119,8 +119,8 @@
       "input": "dai",
       "idleDai": false,
       "tier": "chain-checked",
-      "coverGas": 948000,
-      "unpricedGas": 38900,
+      "coverGas": 949000,
+      "unpricedGas": 39700,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenADaiRegistrationFirstSweep_ThenItsGasRowBoundsTheRelay"
     },
     "daiRegistrationSweep": {
@@ -130,8 +130,8 @@
       "input": "dai",
       "idleDai": false,
       "tier": "calibrated",
-      "coverGas": 863000,
-      "unpricedGas": 35600,
+      "coverGas": 864000,
+      "unpricedGas": 36600,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenADaiRegistrationSweep_ThenItsGasRowBoundsTheRelay"
     },
     "daiRegistrationFirstSweepUsdc": {
@@ -141,8 +141,8 @@
       "input": "usdc",
       "idleDai": false,
       "tier": "calibrated",
-      "coverGas": 1054000,
-      "unpricedGas": 12700,
+      "coverGas": 1055000,
+      "unpricedGas": 13300,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdcRegistrationFirstSweep_ThenItsGasRowBoundsTheRelay"
     },
     "daiRegistrationSweepUsdc": {
@@ -152,8 +152,8 @@
       "input": "usdc",
       "idleDai": false,
       "tier": "calibrated",
-      "coverGas": 969000,
-      "unpricedGas": 9400,
+      "coverGas": 970000,
+      "unpricedGas": 10300,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdcRegistrationSweep_ThenItsGasRowBoundsTheRelay"
     },
     "daiRegistrationFirstSweepUsdt": {
@@ -163,8 +163,8 @@
       "input": "usdt",
       "idleDai": false,
       "tier": "calibrated",
-      "coverGas": 1056000,
-      "unpricedGas": 10700,
+      "coverGas": 1057000,
+      "unpricedGas": 11400,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdtRegistrationFirstSweep_ThenItsGasRowBoundsTheRelay"
     },
     "daiRegistrationSweepUsdt": {
@@ -174,8 +174,8 @@
       "input": "usdt",
       "idleDai": false,
       "tier": "calibrated",
-      "coverGas": 971000,
-      "unpricedGas": 7500,
+      "coverGas": 972000,
+      "unpricedGas": 8300,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdtRegistrationSweep_ThenItsGasRowBoundsTheRelay"
     },
     "daiRegistrationFirstSweepUsdcIdleDai": {
@@ -185,8 +185,8 @@
       "input": "usdc",
       "idleDai": true,
       "tier": "calibrated",
-      "coverGas": 1052000,
-      "unpricedGas": 18200,
+      "coverGas": 1053000,
+      "unpricedGas": 17600,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdcRegistrationFirstSweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay"
     },
     "daiRegistrationSweepUsdcIdleDai": {
@@ -196,8 +196,8 @@
       "input": "usdc",
       "idleDai": true,
       "tier": "calibrated",
-      "coverGas": 967000,
-      "unpricedGas": 17500,
+      "coverGas": 968000,
+      "unpricedGas": 17000,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdcRegistrationSweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay"
     },
     "daiRegistrationFirstSweepUsdtIdleDai": {
@@ -207,8 +207,8 @@
       "input": "usdt",
       "idleDai": true,
       "tier": "calibrated",
-      "coverGas": 1054000,
-      "unpricedGas": 18200,
+      "coverGas": 1055000,
+      "unpricedGas": 17600,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdtRegistrationFirstSweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay"
     },
     "daiRegistrationSweepUsdtIdleDai": {
@@ -218,8 +218,8 @@
       "input": "usdt",
       "idleDai": true,
       "tier": "calibrated",
-      "coverGas": 969000,
-      "unpricedGas": 17500,
+      "coverGas": 970000,
+      "unpricedGas": 17000,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdtRegistrationSweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay"
     },
     "susdsDepositFirstSweep": {
@@ -229,8 +229,8 @@
       "input": "susds",
       "idleDai": false,
       "tier": "calibrated",
-      "coverGas": 393000,
-      "unpricedGas": 3800,
+      "coverGas": 394000,
+      "unpricedGas": 4900,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenASusdsDepositFirstSweep_ThenItsGasRowBoundsTheRelay"
     },
     "susdsDepositResweep": {
@@ -240,8 +240,8 @@
       "input": "susds",
       "idleDai": false,
       "tier": "calibrated",
-      "coverGas": 308000,
-      "unpricedGas": 3100,
+      "coverGas": 310000,
+      "unpricedGas": 2800,
       "test": "test/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenASusdsDepositResweep_ThenItsGasRowBoundsTheRelay"
     }
   }
