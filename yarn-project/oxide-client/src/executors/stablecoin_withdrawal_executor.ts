@@ -94,13 +94,17 @@ export interface StablecoinWithdrawal {
 
 /**
  * A withdrawal through the `StablecoinWithdrawalExecutor` that pays `recipient` in USDC or USDT, on mainnet only. Throws as
- * {@link buildStablecoinWithdrawal} does, on another output token, because the executor reverts on it, and on a zero
- * `recoveryAccount`, because only that account can sign `recover`.
+ * {@link buildStablecoinWithdrawal} does, on another output token, because the executor reverts on it, on a zero `minOut`,
+ * because the swap then has no price protection, and on a zero `recoveryAccount`, because only that account can sign
+ * `recover`.
  */
 export function buildStablecoinWithdrawal(args: StablecoinWithdrawalArgs): StablecoinWithdrawal {
   assertStablecoinWithdrawalTip(args.amount, args.proverTip, args.relayerTip, args.executor.fee);
   if (!STABLECOIN_OUTPUT_TOKENS.some(token => token.equals(args.outputToken))) {
     throw new Error(`The stablecoin withdrawal executor pays only USDC or USDT besides DAI, not ${args.outputToken}`);
+  }
+  if (args.minOut <= 0n) {
+    throw new Error('A zero minOut leaves the swap with no price protection');
   }
   if (args.recoveryAccount.isZero()) {
     throw new Error('A zero recoveryAccount cannot sign recover, so stuck funds would be lost');

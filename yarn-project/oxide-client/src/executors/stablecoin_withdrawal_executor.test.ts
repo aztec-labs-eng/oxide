@@ -167,6 +167,11 @@ describe('buildStablecoinWithdrawal', () => {
     }
   });
 
+  it('rejects a zero minOut', async () => {
+    const built = await args({ minOut: 0n });
+    expect(() => buildStablecoinWithdrawal(built)).toThrow(/zero minOut/);
+  });
+
   it('rejects a zero recovery account', async () => {
     const built = await args({ recoveryAccount: EthAddress.ZERO });
     expect(() => buildStablecoinWithdrawal(built)).toThrow(/zero recoveryAccount/);
