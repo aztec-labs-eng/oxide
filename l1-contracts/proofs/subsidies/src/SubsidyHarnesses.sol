@@ -5,7 +5,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20 as IERC20Oz} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
-import {SIPABase} from "@periphery/SIPABase.sol";
+import {Intent} from "@periphery/Intent.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
@@ -84,19 +84,21 @@ contract ExecutorStub {
 
 contract DepositSubsidyHarness is DepositSubsidy {
   constructor(address _owner, address _portal, address _executor, AggregatorV3Interface _feed)
-    DepositSubsidy(_owner, _portal, IOperationExecutor(_executor), _feed, SIPAFactory(address(0xF0)))
+    DepositSubsidy(
+      _owner, _portal, IOperationExecutor(_executor), _feed, SIPAFactory(address(0xF0)), new SweepGasCeiling[](0)
+    )
   {}
 
   function exposedQuote(uint256 _fee, uint256 _gas, uint256 _tokenPerEth) external view returns (uint256) {
     return _quoteSubsidy(_fee, _gas, _tokenPerEth);
   }
 
-  function exposedPricedGas(SIPABase.Intent _intent, address _token, Meter memory _meter)
-    external
-    view
-    returns (uint256)
-  {
-    return _pricedGas(_intent, _token, _meter);
+  function exposedPricedGas(Intent _intent, address _token, Meter memory _meter) external view returns (uint256) {
+    uint256 ceiling = _sweepGasCeilingFor(_intent, _token, _meter.deployed);
+    if (!_meter.relayerTransaction || ceiling == 0) {
+      return 0;
+    }
+    return _pricedGas(ceiling, _token, _meter);
   }
 
   function exposedOpenMeter(uint256 _startGas, address _relayer) external view returns (Meter memory) {

@@ -5,7 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
-import {SIPABase} from "@periphery/SIPABase.sol";
+import {Intent} from "@periphery/Intent.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {DepositSubsidySetup, PlainWithdrawalSubsidySetup} from "./SubsidySetup.sol";
 import {SubsidyFormulas, SubsidyFormulasHost} from "./generated/SubsidyFormulas.sol";
@@ -74,6 +74,7 @@ contract DepositSubsidyLinkHalmosTest is DepositSubsidySetup {
 
   struct Meter {
     uint8 intent;
+    uint256 baseCeiling;
     uint8 tokenChoice;
     bool deployed;
     bool relayerTransaction;
@@ -85,8 +86,9 @@ contract DepositSubsidyLinkHalmosTest is DepositSubsidySetup {
   }
 
   function check_link_depositPricedGas(Meter memory _m) public {
-    vm.assume(_m.intent < 4);
     vm.assume(tx.origin != address(subsidy));
+    vm.prank(OWNER);
+    subsidy.setSweepGasCeiling(Intent.wrap(_m.intent), _m.baseCeiling);
     token.set(address(subsidy), type(uint128).max, _m.relayerHoldsNoToken ? 0 : 1);
     DepositSubsidy.Meter memory meter;
     meter.deployed = _m.deployed;
@@ -96,9 +98,9 @@ contract DepositSubsidyLinkHalmosTest is DepositSubsidySetup {
     meter.calldataGas = _m.calldataGas;
     meter.executorHeadGas = _m.executorHeadGas;
     (bool codeOk, bytes memory codeOut) = address(subsidy)
-      .call(abi.encodeCall(subsidy.exposedPricedGas, (SIPABase.Intent(_m.intent), _sweepToken(_m.tokenChoice), meter)));
+      .call(abi.encodeCall(subsidy.exposedPricedGas, (Intent.wrap(_m.intent), _sweepToken(_m.tokenChoice), meter)));
     SubsidyFormulas.DepositPricedGasInputs memory inputs = SubsidyFormulas.DepositPricedGasInputs({
-      intent: _m.intent,
+      baseCeiling: _m.baseCeiling,
       tokenKind: _m.tokenChoice < 3 ? _m.tokenChoice : 3,
       deployed: _m.deployed,
       relayerTransaction: _m.relayerTransaction,

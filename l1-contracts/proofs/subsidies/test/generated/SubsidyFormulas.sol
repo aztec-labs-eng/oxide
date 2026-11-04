@@ -30,7 +30,7 @@ library SubsidyFormulas {
   }
 
   struct DepositPricedGasInputs {
-    uint256 intent;
+    uint256 baseCeiling;
     uint256 tokenKind;
     bool deployed;
     bool relayerTransaction;
@@ -42,9 +42,8 @@ library SubsidyFormulas {
   }
 
   function depositPricedGas(DepositPricedGasInputs memory i) internal pure returns (uint256) {
-    uint256 baseCeiling = ((i.intent == 1) ? 290000 : ((i.intent == 2) ? 810000 : ((i.intent == 3) ? 740000 : 0)));
-    uint256 deployCeiling = (i.deployed ? (baseCeiling + 82000) : baseCeiling);
-    uint256 ceiling = ((baseCeiling == 0) ? 0 : ((i.tokenKind == 0) ? deployCeiling : ((i.tokenKind == 1) ? (deployCeiling + 132000) : ((i.tokenKind == 2) ? (deployCeiling + 136000) : 0))));
+    uint256 deployCeiling = (i.deployed ? (i.baseCeiling + 82000) : i.baseCeiling);
+    uint256 ceiling = ((i.baseCeiling == 0) ? 0 : ((i.tokenKind == 0) ? deployCeiling : ((i.tokenKind == 1) ? (deployCeiling + 132000) : ((i.tokenKind == 2) ? (deployCeiling + 136000) : 0))));
     if (((!i.relayerTransaction) || (ceiling == 0))) {
       return 0;
     }

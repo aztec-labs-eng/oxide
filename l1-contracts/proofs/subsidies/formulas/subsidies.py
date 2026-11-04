@@ -23,17 +23,17 @@ def deposit_quote() -> Formula:
 
 
 def deposit_priced_gas() -> Formula:
-    """DepositSubsidy._pricedGas with _sweepGasCeilingFor and _sweepRefund inlined. tokenKind: 0 TOKEN, 1 USDC,
-    2 USDT, 3 any other token. intent: the SIPABase.Intent value."""
-    intent, token_kind = Var("intent"), Var("tokenKind")
+    """DepositSubsidy._pricedGas with _sweepGasCeilingFor and _sweepRefund inlined, behind the gate of
+    _sweepForSubsidy on a relayer transaction and a zero ceiling. baseCeiling: $sweepGasCeilings of the SIPA's intent.
+    tokenKind: 0 TOKEN, 1 USDC, 2 USDT, 3 any other token."""
+    base, token_kind = Var("baseCeiling"), Var("tokenKind")
     deployed, relayer_tx = Var("deployed", "bool"), Var("relayerTransaction", "bool")
     started_empty, fresh = Var("executorStartedEmpty", "bool"), Var("relayerHoldsNoToken", "bool")
     frame, calldata, head = Var("frameGas"), Var("calldataGas"), Var("executorHeadGas")
     f = Formula(
         "depositPricedGas",
-        [intent, token_kind, deployed, relayer_tx, started_empty, fresh, frame, calldata, head],
+        [base, token_kind, deployed, relayer_tx, started_empty, fresh, frame, calldata, head],
     )
-    base = f.let("baseCeiling", ite(intent.eq(1), 290_000, ite(intent.eq(2), 810_000, ite(intent.eq(3), 740_000, 0))))
     deploy = f.let("deployCeiling", ite(deployed, base + 82_000, base))
     ceiling = f.let(
         "ceiling",
