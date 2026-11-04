@@ -42,6 +42,66 @@ export function decodeStablecoinWithdrawalPayload(payload: Buffer): StablecoinWi
   return { recipient, relayerTip: BigInt(`0x${payload.subarray(85, 101).toString('hex')}`) };
 }
 
+const STABLECOIN_USER_PAYLOAD_PARAMETERS = [
+  { type: 'address' },
+  { type: 'uint256' },
+  { type: 'address' },
+  { type: 'uint256' },
+  { type: 'bytes32' },
+] as const;
+const STABLECOIN_USER_PAYLOAD_BYTES = 160;
+
+/** A withdrawal that the executor pays in USDC or USDT. Only on mainnet, where the executor's swaps exist. */
+export interface StablecoinWithdrawalPayload extends StablecoinWithdrawalPayload {
+  /** USDC or USDT. The executor reverts on another token. */
+  outputToken: EthAddress;
+  /** The least `outputToken`, in its own decimals, that `recipient` gets. */
+  minOut: bigint;
+  /** Opens to the account that signs `recover`. */
+  recoveryCommitment: Hex;
+}
+
+export function encodeStablecoinWithdrawalPayload(payload: StablecoinWithdrawalPayload): Buffer {
+  assertStablecoinWithdrawalRecipient(payload.recipient);
+  assertStablecoinRecoveryCommitment(payload.recoveryCommitment);
+  return Buffer.from(
+    encodeAbiParameters(STABLECOIN_USER_PAYLOAD_PARAMETERS, [
+      payload.recipient.toString() as Hex,
+      payload.relayerTip,
+      payload.outputToken.toString() as Hex,
+      payload.minOut,
+      payload.recoveryCommitment,
+    ]).slice(2),
+    'hex',
+  );
+}
+
+export function decodeStablecoinWithdrawalPayload(payload: Buffer): StablecoinWithdrawalPayload {
+  assertPayloadLength(payload, STABLECOIN_USER_PAYLOAD_BYTES, 'Stablecoin withdrawal user');
+  assertCanonicalAddressWord(payload, 0, 'Stablecoin withdrawal recipient');
+  assertCanonicalAddressWord(payload, 64, 'Stablecoin withdrawal output token');
+  const [recipient, relayerTip, outputToken, minOut, recoveryCommitment] = decodeAbiParameters(
+    STABLECOIN_USER_PAYLOAD_PARAMETERS,
+    `0x${payload.toString('hex')}`,
+  );
+  const ethRecipient = EthAddress.fromString(recipient);
+  assertStablecoinWithdrawalRecipient(ethRecipient);
+  assertStablecoinRecoveryCommitment(recoveryCommitment);
+  return {
+    recipient: ethRecipient,
+    relayerTip,
+    outputToken: EthAddress.fromString(outputToken),
+    minOut,
+    recoveryCommitment,
+  };
+}
+
+function assertStablecoinRecoveryCommitment(recoveryCommitment: Hex): void {
+  if (BigInt(recoveryCommitment) === 0n) {
+    throw new Error('Stablecoin withdrawal recoveryCommitment must be nonzero.');
+  }
+}
+
 export function assertStablecoinWithdrawalTip(
   amount: bigint,
   proverTip: bigint,

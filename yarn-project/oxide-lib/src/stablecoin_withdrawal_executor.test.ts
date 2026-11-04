@@ -4,6 +4,8 @@ import { getUserPayloadHash } from './content_hash.js';
 import {
   assertStablecoinWithdrawalTip,
   decodeStablecoinWithdrawalPayload,
+  decodeStablecoinWithdrawalPayload,
+  encodeStablecoinWithdrawalPayload,
   encodeStablecoinWithdrawalPayload,
   stablecoinWithdrawalNetAmount,
 } from './stablecoin_withdrawal_executor.js';
@@ -80,5 +82,57 @@ describe('stablecoin withdrawal codec', () => {
   it('rejects an executor amount that the fee takes whole', () => {
     expect(() => stablecoinWithdrawalNetAmount(100n, 10n, 90n)).toThrow(/not above the fee/);
     expect(() => stablecoinWithdrawalNetAmount(100n, 100n, 0n)).toThrow(/not above the fee/);
+  });
+});
+
+describe('stablecoin withdrawal codec', () => {
+  const recipient = EthAddress.fromString('0x11223344556677889900aabbccddeeff00112233');
+  const outputToken = EthAddress.fromString('0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48');
+  const recoveryCommitment = `0x${'ab'.repeat(32)}` as const;
+  const payload = { recipient, relayerTip: 5n, outputToken, minOut: 2_497_000_000n, recoveryCommitment };
+
+  it('puts each word where the executor reads it', () => {
+    const encoded = encodeStablecoinWithdrawalPayload(payload);
+
+    expect(encoded).toHaveLength(160);
+    expect(encoded.subarray(12, 32)).toEqual(recipient.toBuffer());
+    expect(BigInt(`0x${encoded.subarray(32, 64).toString('hex')}`)).toBe(5n);
+    expect(encoded.subarray(76, 96)).toEqual(outputToken.toBuffer());
+    expect(BigInt(`0x${encoded.subarray(96, 128).toString('hex')}`)).toBe(2_497_000_000n);
+    expect(`0x${encoded.subarray(128, 160).toString('hex')}`).toBe(recoveryCommitment);
+  });
+
+  it('decodes what it encodes', () => {
+    expect(decodeStablecoinWithdrawalPayload(encodeStablecoinWithdrawalPayload(payload))).toEqual(payload);
+  });
+
+  it('rejects a zero recovery commitment', () => {
+    const zero = `0x${'00'.repeat(32)}` as const;
+    expect(() => encodeStablecoinWithdrawalPayload({ ...payload, recoveryCommitment: zero })).toThrow(/nonzero/);
+
+    const encoded = encodeStablecoinWithdrawalPayload(payload);
+    encoded.fill(0, 128, 160);
+    expect(() => decodeStablecoinWithdrawalPayload(encoded)).toThrow(/nonzero/);
+  });
+
+  it('rejects a zero recipient', () => {
+    expect(() => encodeStablecoinWithdrawalPayload({ ...payload, recipient: EthAddress.ZERO })).toThrow(
+      /must not be zero/,
+    );
+  });
+
+  it('rejects malformed payload lengths', () => {
+    expect(() => decodeStablecoinWithdrawalPayload(Buffer.alloc(159))).toThrow(/160/);
+    expect(() => decodeStablecoinWithdrawalPayload(Buffer.alloc(161))).toThrow(/160/);
+  });
+
+  it('rejects a dirty output token word', () => {
+    const encoded = encodeStablecoinWithdrawalPayload(payload);
+    encoded[64] = 1;
+    expect(() => decodeStablecoinWithdrawalPayload(encoded)).toThrow(/output token address has non-zero padding/);
+  });
+
+  it('is not a DAI payload', () => {
+    expect(() => decodeStablecoinWithdrawalPayload(encodeStablecoinWithdrawalPayload(payload))).toThrow(/64/);
   });
 });
