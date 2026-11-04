@@ -44,8 +44,8 @@ import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 const TIMEOUT = 300_000;
 const REFUND_AMOUNT = 1_000n * 10n ** 18n;
 const TOTAL_PORTAL_BALANCE = 3n * REFUND_AMOUNT;
-const SUBSIDY_BUDGET = 1_000_000n * 10n ** 18n;
-const MAX_SUBSIDY_PER_REFUND = 100_000n * 10n ** 18n;
+/** Pays the gas of each refund at the feed price, so the relayer runs it with no subsidy. */
+const REFUND_TIP = 10n ** 18n;
 const L1_OPERATIONS_POLL_INTERVAL_MS = 1_000;
 // The gas price the relayer quotes and pays: anvil's minimum suggested tip of 1 gwei, capped at the priority fee that
 // the subsidies pay for, on a zero base fee.
@@ -70,20 +70,10 @@ function aliasedByTheModulus(nullifier: Hex): Hex {
   return toHex(hexToBigInt(nullifier) + Fr.MODULUS, { size: 32 });
 }
 
-describe.each([
-  { funding: 'tip-funded', refundTip: 10n ** 18n, subsidyRequired: false, budget: SUBSIDY_BUDGET, executes: true },
-  // This tip covers the overhead and fee reserve, but cannot fund execution without the subsidy.
-  {
-    funding: 'subsidy-dependent',
-    refundTip: 10n ** 17n,
-    subsidyRequired: true,
-    budget: SUBSIDY_BUDGET,
-    executes: true,
-  },
-  // `PlainWithdrawalSubsidy` quotes a modeled per-flow gas, so a refund is funded on its own tip or subsidy alone. An
-  // exhausted subsidy and no tip is what leaves one unprofitable, and the relayer defers it rather than dropping it.
-  { funding: 'exhausted-subsidy', refundTip: 0n, subsidyRequired: true, budget: 0n, executes: false },
-])('e2e_l1_operation_refunds ($funding)', ({ refundTip, subsidyRequired, budget, executes }) => {
+// A refund in production goes to the destination's `MigrationExecutor`, and `MigrationSubsidy` pays its relayer
+// (`inter_rollup.migration.ts`). This suite tests the refund builders and the relayer on the portal, through the plain
+// withdrawal executor, with a tip that pays the gas and no subsidy.
+describe('e2e_l1_operation_refunds', () => {
   let rollupSetup: RollupSetup;
   let portal: Portal;
   let relayer: RelayerHarness | undefined;
@@ -104,14 +94,7 @@ describe.each([
     const { l1Client } = deployL1ContractsValues;
     const factory = new PortalFactory(rollupSetup);
 
-    portal = await factory.deployPortal({
-      mintAmount: TOTAL_PORTAL_BALANCE,
-      subsidyPricing: {
-        refundSubsidyStartPriceWei: 0n,
-        maxSubsidyPerRefund: MAX_SUBSIDY_PER_REFUND,
-      },
-      subsidyBudget: budget,
-    });
+    portal = await factory.deployPortal({ mintAmount: TOTAL_PORTAL_BALANCE, subsidyBudget: 0n });
     logger.info('Portal deployment complete');
 
     logger.info('Creating a frozen note and an absorbed, unspent deposit');
@@ -180,10 +163,10 @@ describe.each([
     const carolRefundRecipient = await rollupSetup.refundRecipient(carol);
     const daveRefundRecipient = await rollupSetup.refundRecipient(dave);
     const executor = await deployOperationExecutor(l1Client);
-    // The OperationExecutor collects the tip and the subsidy, then pays the relayer that ran the operation.
+    // The OperationExecutor collects the tip, then pays the relayer that ran the operation.
     const executorCallFor = (recipient: EthAddress) =>
       plainExecutorCall(portal, recipient, {
-        relayerTip: refundTip,
+        relayerTip: REFUND_TIP,
         tipRecipient: executor,
       });
     const bobOwner = rollupSetup.passkeyAccount(bob);
@@ -299,18 +282,8 @@ describe.each([
         gasUsed: quote.gasUsed.toString(),
       });
       const executionCost = (quote.gasUsed * GAS_PRICE_WEI * FEED_ANSWER) / 10n ** BigInt(FEED_DECIMALS);
-      if (subsidyRequired) {
-        expect(refundTip).toBeLessThan(executionCost);
-      } else {
-        expect(refundTip).toBeGreaterThan(executionCost);
-      }
-      if (executes) {
-        expect(quote.result).toBeGreaterThan(refundTip);
-        expect(quote.result).toBeGreaterThan(executionCost);
-      } else {
-        expect(quote.result).toBe(refundTip);
-        expect(quote.result).toBeLessThan(executionCost);
-      }
+      expect(quote.result).toBe(REFUND_TIP);
+      expect(quote.result).toBeGreaterThan(executionCost);
       await broadcastL1Operation(broadcaster, operation).send({ from: alice });
       refunds.set(item.kind, { kind: item.kind, operationId, recipient: item.recipient, calldata: item.calldata });
       logger.info(`${item.kind} operation broadcast`);
@@ -353,12 +326,9 @@ describe.each([
           if (operation?.status === 'dropped' || operation?.status === 'blocked') {
             throw new Error(`${kind} refund reached terminal status ${operation.status}`);
           }
-          if (!executes) {
-            return operation?.status === 'pending' && operation.lastReason === 'unprofitable' ? true : undefined;
-          }
           return operation?.status === 'executed' ? true : undefined;
         },
-        `${kind} L1 operation ${executes ? 'execution' : 'profitability deferral'}`,
+        `${kind} L1 operation execution`,
         60,
         1,
       ).catch(async (error: unknown) => {
@@ -369,7 +339,7 @@ describe.each([
           { cause: error },
         );
       });
-      expect(await portal.getPublicTokenBalance(refund.recipient)).toBe(executes ? REFUND_AMOUNT - refundTip : 0n);
+      expect(await portal.getPublicTokenBalance(refund.recipient)).toBe(REFUND_AMOUNT - REFUND_TIP);
     },
     TIMEOUT,
   );
@@ -383,8 +353,8 @@ describe.each([
     }
     expect(kinds).toEqual({
       'note deposit': 'consumed',
-      'frozen deposit': executes ? 'refunded' : 'frozen-deposit',
-      'unprocessed deposit': executes ? 'refunded' : 'unprocessed-deposit',
+      'frozen deposit': 'refunded',
+      'unprocessed deposit': 'refunded',
     });
   });
 
@@ -392,7 +362,7 @@ describe.each([
   // the two apart, and the portal keys a spent refund nullifier by its raw bytes32, so the alias gets past the spent
   // set. The verifier contract refuses a public input at or above the modulus, so the portal accepts only the canonical
   // nullifier. The unprocessed flow runs the verifier before the enclave signature, so the verifier refuses it first.
-  (executes ? it : it.skip)(
+  it(
     'refuses an executed unprocessed deposit refund replayed under its nullifier plus the field modulus',
     async () => {
       const refund = decodeFunctionData({ abi: OxidePortalAbi, data: refunds.get('unprocessed deposit')!.calldata });
@@ -412,28 +382,12 @@ describe.each([
     TIMEOUT,
   );
 
-  it('accounts for relayer refund funding', async () => {
-    if (!executes) {
-      for (const refund of refunds.values()) {
-        expect(await relayer!.store.getPendingL1Operation(refund.operationId)).toMatchObject({
-          status: 'pending',
-          lastReason: 'unprofitable',
-          attempts: 0,
-        });
-      }
-      expect(await portal.token.read.balanceOf([relayerAddress])).toBe(0n);
-      expect(await portal.token.read.balanceOf([portal.withdrawalSubsidyAddress.toString()])).toBe(budget);
-      expect(await portal.getPortalBalance()).toBe(TOTAL_PORTAL_BALANCE);
-      return;
-    }
+  it('pays the relayer the three refund tips and no subsidy', async () => {
     for (const refund of refunds.values()) {
       expect((await relayer!.store.getPendingL1Operation(refund.operationId))?.status).toBe('executed');
     }
-    const payout = await portal.token.read.balanceOf([relayerAddress]);
-    expect(payout).toBeGreaterThan(3n * refundTip);
-    expect(await portal.token.read.balanceOf([portal.withdrawalSubsidyAddress.toString()])).toBe(
-      budget - (payout - 3n * refundTip),
-    );
+    expect(await portal.token.read.balanceOf([relayerAddress])).toBe(3n * REFUND_TIP);
+    expect(await portal.token.read.balanceOf([portal.withdrawalSubsidyAddress.toString()])).toBe(0n);
     expect(await portal.getPortalBalance()).toBe(0n);
   });
 });
