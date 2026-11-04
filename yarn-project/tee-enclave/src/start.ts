@@ -3,17 +3,13 @@ import type { AttestationProvider } from '@oxide/oxide-lib-tee/attestation_provi
 
 import { availableParallelism } from 'node:os';
 
-import { startRpcServer } from './rpc.js';
+import { closeRpcServer, startRpcServer } from './rpc.js';
 import { SignatureBudget } from './signature_budget.js';
 import { createEnclaveKeyMaterial, toWorkerData } from './worker_data.js';
 import { WorkerPool } from './worker_pool.js';
 
 const LISTEN_PORT = parseInt(process.env.OXIDE_TEE_LISTEN_PORT ?? '5001', 10);
 
-/**
- * Boot the enclave runtime: generate ephemeral keys, fetch the boot attestation, spawn the request worker pool, and
- * start the TCP RPC server on loopback. Resolves once the server is listening.
- */
 /** A running enclave runtime: its request dispatch, and its shutdown. */
 export interface StartedEnclave {
   dispatch(payload: Buffer): Promise<string>;
@@ -21,8 +17,9 @@ export interface StartedEnclave {
 }
 
 /**
- * `listen: false` boots the runtime without its TCP server, for a host that dispatches frames in process (an E2E
- * world's mock enclave).
+ * Boot the enclave runtime: generate ephemeral keys, fetch the boot attestation, spawn the request worker pool, and
+ * start the TCP RPC server on loopback. `listen: false` skips the server, for a host that dispatches frames in
+ * process (an E2E world's mock enclave).
  */
 export async function startEnclave(
   attestationProvider: AttestationProvider,
@@ -62,7 +59,7 @@ export async function startEnclave(
   return {
     dispatch,
     stop: async () => {
-      server.close();
+      await closeRpcServer(server);
       await pool.close();
     },
   };

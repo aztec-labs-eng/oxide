@@ -40,6 +40,19 @@ describe('MemoryRateLimiter', () => {
     expect(rl.allow('ip', 'name')).toBe(false);
   });
 
+  it('forgets a bucket once it has refilled, and the allowance stays whole', () => {
+    const { rl, advance } = setup();
+    rl.allow('ip', 'a');
+    rl.allow('ip', 'b');
+    advance(3600 * 1000); // both refilled: as good as unseen
+    expect(rl.allow('ip', 'c')).toBe(true);
+    expect(rl['buckets'].size).toBe(1);
+    for (let i = 0; i < 3; i++) {
+      expect(rl.allow('ip', 'a')).toBe(true);
+    }
+    expect(rl.allow('ip', 'a')).toBe(false);
+  });
+
   it('allowances are per (IP, name)', () => {
     const { rl } = setup();
     for (let i = 0; i < 3; i++) {

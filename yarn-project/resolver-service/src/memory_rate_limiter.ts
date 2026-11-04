@@ -8,15 +8,19 @@ const MS_PER_HOUR = 3_600_000;
  */
 export class MemoryRateLimiter implements RateLimiter {
   private readonly buckets = new Map<string, { tokens: number; at: number }>();
+  private swept: number;
 
   constructor(
     private readonly requestsPerHour: number,
     private readonly now: () => number = () => Date.now(),
-  ) {}
+  ) {
+    this.swept = now();
+  }
 
   allow(clientIp: string, nameHash: string): boolean {
     const key = `${clientIp}:${nameHash}`;
     const now = this.now();
+    this.sweep(now);
     const bucket = this.buckets.get(key) ?? { tokens: this.requestsPerHour, at: now };
     const tokens = Math.min(
       this.requestsPerHour,
@@ -31,6 +35,19 @@ export class MemoryRateLimiter implements RateLimiter {
   }
 
   close(): void {}
+
+  /** Drops the buckets idle for a full refill, at most once a refill: a full bucket allows what a missing one does. */
+  private sweep(now: number): void {
+    if (now - this.swept < MS_PER_HOUR) {
+      return;
+    }
+    this.swept = now;
+    for (const [key, bucket] of this.buckets) {
+      if (now - bucket.at >= MS_PER_HOUR) {
+        this.buckets.delete(key);
+      }
+    }
+  }
 }
 
 /** The limiter `redisUrl` names: in-process for `memory:`, else the fleet's Redis. */
