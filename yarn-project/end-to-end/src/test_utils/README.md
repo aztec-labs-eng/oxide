@@ -53,14 +53,14 @@ In `e2e_relayer_floor`, each row sets a base fee and an ETH/USD price with the k
 The gas ladder (`gas_ladder.ts`) states the rule for users: with a sufficient subsidy (a funded pot whose cap does not bind), a profitable relayer executes the user's operation under every rung's L1 condition. The suites run every kind of operation that a subsidy pays for:
 
 - `e2e_withdrawal_subsidy`: withdrawals, paid by the withdrawal subsidy.
-- `e2e_deposit_subsidy/sweeps`: a plain deposit's first sweep and its resweep, and a registration, all paid by the deposit subsidy, with the v6-prod subsidy config and the production fees of the DAI forwarding table row. It runs one rung for each flow, because the subsidy proof check covers the whole range of gas and ETH prices: each deposit sweep at the target corner of the check, and the registration at the 5 gwei rung.
+- `e2e_deposit_subsidy/sweeps`: a plain deposit's first sweep and its resweep, and a registration, all paid by the deposit subsidy, with the v6-prod subsidy config and the production fees of the DAI forwarding table row. It runs one rung for each flow, because the subsidy proof check covers the whole range of gas and ETH prices: each deposit sweep at the target corner of the check, and the registration at the 5 gwei rung. It also runs the funding recovery case once, on a first sweep at the target corner.
 
 Each kind of operation is a `LadderFlow`: how to prepare one operation, the user's share of the payout, and the bound of its subsidy. `executeAtRung` runs one operation at one rung. Every relayer transaction shows the rule's two sides:
 
 - **Liveness:** the relayer executes the operation, and the payout covers both the floor that the executor enforced and the gas that the relayer transaction used. The payout is the user's share plus the subsidy's share, and the subsidy pays a share unless the rung is below its range.
 - **No overpay:** the subsidy pays no more than its pricing allows. The withdrawal subsidy pays for no more gas than the relayer transaction used. The deposit subsidy pays at most the gas cost of the relayer transaction plus its profit, which is at most the sweep fee, less the sweep fee.
 
-The withdrawal ladder also has two cases at one condition. The relayer runs the same code for every subsidy, so the deposit suite does not repeat them, but each of its sweeps asserts the condition of the subsidy case:
+The relayer decides on the subsidy in two more cases, each at one condition. The withdrawal ladder runs both, red (`it.failing`) until its subsidy meters the withdrawal. The deposit suite runs the funding recovery case, and each of its sweeps asserts the condition of the subsidy case:
 
 - **The subsidy case:** the user's tip or fee is below the relayer's floor, and the subsidy lifts the payout over it. The case asserts that the user's share is below the `minPayout` the relayer sent, so the relayer executed the operation only because the payout it quoted counted the subsidy.
 - **The funding recovery case** (`executeAfterRefill`): with an empty pot the relayer defers the operation, spends no attempt and sends no transaction. Once the pot is funded again, the relayer executes the operation. The base fee and the price stay the same throughout.
