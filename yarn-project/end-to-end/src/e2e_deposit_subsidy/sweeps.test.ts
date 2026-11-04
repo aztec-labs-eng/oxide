@@ -175,8 +175,8 @@ const FUNDING: Record<SweepFlow, bigint> = {
  *
  * The subsidy proof check proves each mainnet flow live over the whole range of gas and ETH prices, from the gas rows
  * that a fork test pins. Each case here checks the premises of that proof on a real chain (see `expectWithinGasRow`).
- * The relayer's floor decisions are the same code for every operation, and `e2e_relayer_floor` and the withdrawal and
- * refund subsidy suites test them.
+ * The relayer's floor decisions are the same code for every operation, and `e2e_relayer_floor` and the withdrawal
+ * subsidy suite test them.
  *
  * The chain is pipelined, so the sequencer keeps producing L1 blocks through every case.
  */
