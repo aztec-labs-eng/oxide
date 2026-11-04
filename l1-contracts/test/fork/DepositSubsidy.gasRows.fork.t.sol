@@ -11,6 +11,7 @@ import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
+import {Intent, Intents} from "@periphery/Intent.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
@@ -21,6 +22,7 @@ import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {DaiRelayForkFixture} from "@test/fork/DaiRelayForkFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {ForwardingTableFixture} from "@test/helpers/ForwardingTableFixture.sol";
+import {SweepGasCeilings} from "@test/helpers/SweepGasCeilings.sol";
 
 interface VmCooling {
   function cool(address) external;
@@ -53,7 +55,7 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
   struct Measurement {
     string row;
     DepositSubsidy subsidy;
-    SIPABase.Intent intent;
+    Intent intent;
     address input;
     bool deployed;
     bool idleDai;
@@ -271,7 +273,7 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
     );
   }
 
-  function _recoverPricedGas(DepositSubsidy _subsidy, SIPABase.Intent _intent, uint256 _payout)
+  function _recoverPricedGas(DepositSubsidy _subsidy, Intent _intent, uint256 _payout)
     internal
     view
     returns (uint256 priced)
@@ -314,7 +316,7 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
     );
     assertEq(
       vm.parseJsonString(json, string.concat(row, ".intent")),
-      m.intent == SIPABase.Intent.Deposit ? "deposit" : "registration",
+      m.intent == Intents.DEPOSIT ? "deposit" : "registration",
       string.concat(m.row, ": the gas row names another intent")
     );
     assertEq(
@@ -370,14 +372,12 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
     }
   }
 
-  function _ceiling(DepositSubsidy _subsidy, SIPABase.Intent _intent, address _input, bool _deployed)
+  function _ceiling(DepositSubsidy _subsidy, Intent _intent, address _input, bool _deployed)
     internal
     view
     returns (uint256 ceiling)
   {
-    ceiling = _intent == SIPABase.Intent.Deposit
-      ? _subsidy.SWEEP_GAS_DEPOSIT_CEILING()
-      : _subsidy.SWEEP_GAS_REGISTRATION_CEILING();
+    ceiling = _subsidy.$sweepGasCeilings(_intent);
     if (_deployed) {
       ceiling += _subsidy.SWEEP_GAS_DEPLOY_ALLOWANCE();
     }
@@ -407,7 +407,7 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
 
   function _subsidyCd(
     address _sipa,
-    SIPABase.Intent _intent,
+    Intent _intent,
     bytes32 _recovery,
     IERC20 _input,
     bytes memory _intentData,
@@ -427,7 +427,12 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
 
   function _subsidyFor(address _portal) internal returns (DepositSubsidy subsidy) {
     subsidy = new DepositSubsidy(
-      OWNER, _portal, IOperationExecutor(address(operationExecutor)), CHAINLINK_ETH_USD, sipaFactory
+      OWNER,
+      _portal,
+      IOperationExecutor(address(operationExecutor)),
+      CHAINLINK_ETH_USD,
+      sipaFactory,
+      SweepGasCeilings.initial()
     );
     deal(address(subsidy.TOKEN()), address(subsidy), 1_000_000 ether);
     vm.prank(OWNER);
@@ -437,18 +442,17 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
   function _daiRowIntents() internal pure returns (IForwardingTable.IntentFees[] memory intents) {
     intents = new IForwardingTable.IntentFees[](2);
     intents[0] = IForwardingTable.IntentFees({
-      intent: SIPABase.Intent.Deposit, beneficiaryFee: DAI_DEPOSIT_BENEFICIARY_FEE, sweepTip: DAI_DEPOSIT_SWEEP_TIP
+      intent: Intents.DEPOSIT, beneficiaryFee: DAI_DEPOSIT_BENEFICIARY_FEE, sweepTip: DAI_DEPOSIT_SWEEP_TIP
     });
     intents[1] = IForwardingTable.IntentFees({
-      intent: SIPABase.Intent.Registration, beneficiaryFee: 0, sweepTip: DAI_REGISTRATION_SWEEP_TIP
+      intent: Intents.REGISTRATION, beneficiaryFee: 0, sweepTip: DAI_REGISTRATION_SWEEP_TIP
     });
   }
 
   function _susdsRowIntents() internal pure returns (IForwardingTable.IntentFees[] memory intents) {
     intents = new IForwardingTable.IntentFees[](1);
-    intents[0] = IForwardingTable.IntentFees({
-      intent: SIPABase.Intent.Deposit, beneficiaryFee: 0, sweepTip: SUSDS_DEPOSIT_SWEEP_TIP
-    });
+    intents[0] =
+      IForwardingTable.IntentFees({intent: Intents.DEPOSIT, beneficiaryFee: 0, sweepTip: SUSDS_DEPOSIT_SWEEP_TIP});
   }
 
   function _stageDeposit(
@@ -475,7 +479,7 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
       _input,
       sipa,
       _idleDai,
-      _subsidyCd(sipa, SIPABase.Intent.Deposit, _recoveryCommitment("recovery"), _input, intentData, "")
+      _subsidyCd(sipa, Intents.DEPOSIT, _recoveryCommitment("recovery"), _input, intentData, "")
     );
   }
 
@@ -502,7 +506,7 @@ contract DepositSubsidyGasRowsForkTest is DaiRelayForkFixture {
 
   function _registrationCd(address _sipa, IERC20 _input, string memory _salt) internal returns (bytes memory) {
     (uint256 key, bytes32 nameHash, bytes memory rd) = _registration(_salt);
-    return _subsidyCd(_sipa, SIPABase.Intent.Registration, regRecovery, _input, rd, _proofsFor(key, rd, nameHash));
+    return _subsidyCd(_sipa, Intents.REGISTRATION, regRecovery, _input, rd, _proofsFor(key, rd, nameHash));
   }
 
   function _stageRelay(
