@@ -45,15 +45,14 @@ fs_permissions = [
   { access = "read", path = "./proofs/subsidies" }
 ]
 
-# The subsidy proof check (proofs/subsidies/README.md). Halmos builds only its harnesses, its proofs and the subsidy
-# contracts they import, with the compiler settings of the default profile.
+# The subsidy proof check (proofs/subsidies/README.md). solift and Halmos build only its harnesses, its proofs and the
+# subsidy contracts they import, with the compiler settings of the default profile.
 [profile.subsidy-proofs]
 src = "proofs/subsidies/src"
 test = "proofs/subsidies/test"
 script = "proofs/subsidies/script"
 out = "proofs/subsidies/out"
 cache_path = "proofs/subsidies/cache"
-fs_permissions = [{ access = "read", path = "./proofs/subsidies/test/generated" }]
 
 [fmt]
 line_length = 120

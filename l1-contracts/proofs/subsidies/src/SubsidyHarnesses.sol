@@ -93,14 +93,6 @@ contract DepositSubsidyHarness is DepositSubsidy {
     return _quoteSubsidy(_fee, _gas, _tokenPerEth);
   }
 
-  function exposedPricedGasFor(Intent _intent, address _token, Meter memory _meter) external view returns (uint256) {
-    uint256 ceiling = _sweepGasCeilingFor(_intent, _token, _meter.deployed);
-    if (!_meter.relayerTransaction || ceiling == 0) {
-      return 0;
-    }
-    return _pricedGas(ceiling, _token, _meter);
-  }
-
   function exposedPricedGas(uint256 _ceiling, address _token, Meter memory _meter) external view returns (uint256) {
     return _pricedGas(_ceiling, _token, _meter);
   }
