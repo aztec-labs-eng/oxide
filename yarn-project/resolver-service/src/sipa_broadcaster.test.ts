@@ -14,7 +14,9 @@ import {
   MAINNET_USDC,
   MAINNET_USDT,
   SipaIntent,
+  computeSIPAAddress,
   decodeSipaSweepOperation,
+  encodeDepositIntentData,
 } from '@oxide/l1-contracts';
 import {
   L1OperationCondition,
@@ -29,12 +31,11 @@ import {
   type Hex,
   type PublicClient,
   decodeFunctionData,
-  encodePacked,
   keccak256,
 } from 'viem';
 
 import type { SipaBroadcasterConfig } from './config.js';
-import { NO_CANDIDATES, type SipaCandidates } from './sipa_generations.js';
+import type { SipaGeneration } from './sipa_generations.js';
 import { record } from './test_helpers.js';
 
 const forwardingTable = EthAddress.random();
@@ -78,16 +79,26 @@ const SUBSIDIES = new Map<string, { SIPA_FACTORY: EthAddress; TOKEN: EthAddress;
   [oldSubsidyA.toString(), { SIPA_FACTORY: oldFactory, TOKEN: depositTokenA, PORTAL: portalA }],
 ]);
 
-/** A stand-in for `SIPAFactory.predictSIPA`: a distinct address for each factory, implementation and recovery. */
+/** The address that the factory derives for the implementation and the recovery commitment. */
 function predict(factory: EthAddress, impl: EthAddress, recoveryCommitment: Hex): EthAddress {
-  const hash = keccak256(
-    encodePacked(
-      ['address', 'address', 'bytes32'],
-      [factory.toString() as Address, impl.toString() as Address, recoveryCommitment],
-    ),
+  return EthAddress.fromString(
+    computeSIPAAddress(factory.toString() as Address, {
+      implementation: impl.toString() as Address,
+      intentHash: keccak256(encodeDepositIntentData(Fr.ONE.toString())),
+      recoveryCommitment,
+      rollupVersion: 1n,
+      resweepable: true,
+      forwardingTable: forwardingTable.toString() as Address,
+    }),
   );
-  return EthAddress.fromString(`0x${hash.slice(-40)}`);
 }
+
+/** The earlier generation, as the manifest lists it. */
+const oldGeneration: SipaGeneration = {
+  sipaFactory: oldFactory,
+  depositImplementation: oldImplementation,
+  depositSubsidies: [oldSubsidyA],
+};
 
 const getContract = jest.fn<(address: AztecAddress) => Promise<ContractInstanceWithAddress | undefined>>();
 const registerContract = jest.fn<(instance: ContractInstanceWithAddress) => Promise<void>>();
@@ -102,7 +113,7 @@ jest.unstable_mockModule('@oxide/oxide-lib/aztec_node_client.js', () => ({
 }));
 const { SipaBroadcaster } = await import('./sipa_broadcaster.js');
 
-const manifestCandidates = jest.fn<(chainId: bigint, refresh: boolean) => Promise<SipaCandidates>>();
+const manifestGenerations = jest.fn<(chainId: bigint, refresh: boolean) => Promise<SipaGeneration[]>>();
 
 function createBroadcaster(
   subsidies: [EthAddress, EthAddress][] = [],
@@ -126,7 +137,7 @@ function createBroadcaster(
     } as unknown as PublicClient,
     sipaFactory,
     depositSIPAImplementationFor: () => Promise.resolve(IMPLEMENTATIONS.get(sipaFactory.toString())!),
-    manifestCandidates: withManifest ? manifestCandidates : undefined,
+    manifestGenerations: withManifest ? manifestGenerations : undefined,
   });
 }
 
@@ -198,11 +209,7 @@ beforeEach(() => {
   getContract.mockReset().mockImplementation(address => Promise.resolve({ address } as ContractInstanceWithAddress));
   registerContract.mockReset().mockResolvedValue(undefined);
   sendTx.mockReset().mockResolvedValue({ receipt: { txHash } });
-  manifestCandidates.mockReset().mockResolvedValue({
-    sipaFactories: [oldFactory],
-    depositImplementations: [oldImplementation],
-    depositSubsidies: [oldSubsidyA],
-  });
+  manifestGenerations.mockReset().mockResolvedValue([oldGeneration]);
   readContract.mockReset().mockImplementation(({ address, functionName, args }) => {
     const target = EthAddress.fromString(address).toString();
     if (functionName === 'rowFor' && forwardingTable.toString() === target) {
@@ -219,12 +226,6 @@ beforeEach(() => {
     }
     if (functionName === 'implementationFor' && IMPLEMENTATIONS.has(target)) {
       return Promise.resolve(IMPLEMENTATIONS.get(target)!.toString());
-    }
-    if (functionName === 'predictSIPA' && IMPLEMENTATIONS.has(target)) {
-      const [impl, , recoveryCommitment] = args as [Address, Hex, Hex];
-      return Promise.resolve(
-        predict(EthAddress.fromString(address), EthAddress.fromString(impl), recoveryCommitment).toString(),
-      );
     }
     if (functionName === 'L2_TOKEN' && portalA.toString() === target) {
       return Promise.resolve(l2TokenA.toString());
@@ -424,7 +425,7 @@ describe('SipaBroadcaster SIPA generations', () => {
     const [sweep] = subsidizedSweeps();
     expect(sweep.target).toEqual(oldSubsidyA);
     expect(sweep.functionName).toBe('deployAndSweepForSubsidy');
-    expect(manifestCandidates).toHaveBeenCalledWith(31337n, false);
+    expect(manifestGenerations).toHaveBeenCalledWith(31337n, false);
   });
 
   it('sweeps a deployed address of an earlier factory through the subsidy of that factory', async () => {
@@ -439,11 +440,13 @@ describe('SipaBroadcaster SIPA generations', () => {
     const broadcaster = createBroadcaster([[depositTokenA, subsidyA]], '0x', 31337, true);
     await broadcaster.broadcast(resolution(), [depositTokenA]);
     expect(subsidizedSweeps().map(sweep => sweep.target)).toEqual([subsidyA]);
-    expect(manifestCandidates).not.toHaveBeenCalledWith(expect.anything(), true);
+    expect(manifestGenerations).not.toHaveBeenCalled();
   });
 
   it('deploys an earlier implementation of the same factory through the factory, without a subsidy', async () => {
-    manifestCandidates.mockResolvedValue({ ...NO_CANDIDATES, depositImplementations: [oldImplementation] });
+    manifestGenerations.mockResolvedValue([
+      { sipaFactory, depositImplementation: oldImplementation, depositSubsidies: [subsidyA] },
+    ]);
     const broadcaster = createBroadcaster([[depositTokenA, subsidyA]], '0x', 31337, true);
     const funded = resolution(sipaFactory, oldImplementation);
     await broadcaster.broadcast(funded, [depositTokenA]);
@@ -460,27 +463,16 @@ describe('SipaBroadcaster SIPA generations', () => {
   });
 
   it('reads the manifest again when no generation matches, and remembers the match', async () => {
-    manifestCandidates.mockImplementation((_chainId, refresh) =>
-      Promise.resolve(
-        refresh
-          ? {
-              sipaFactories: [oldFactory],
-              depositImplementations: [oldImplementation],
-              depositSubsidies: [oldSubsidyA],
-            }
-          : NO_CANDIDATES,
-      ),
-    );
+    manifestGenerations.mockImplementation((_chainId, refresh) => Promise.resolve(refresh ? [oldGeneration] : []));
     const broadcaster = createBroadcaster([], '0x01', 31337, true);
     const funded = resolution(oldFactory, oldImplementation);
     await broadcaster.broadcast(funded, [depositTokenA]);
-    expect(manifestCandidates.mock.calls.map(([, refresh]) => refresh)).toEqual([false, true]);
+    expect(manifestGenerations.mock.calls.map(([, refresh]) => refresh)).toEqual([false, true]);
     expect(subsidizedSweeps().map(sweep => sweep.target)).toEqual([oldSubsidyA]);
 
-    const predictions = () => readContract.mock.calls.filter(([args]) => args.functionName === 'predictSIPA').length;
-    const before = predictions();
+    // The match is kept, so the second broadcast reads the manifest only for the subsidies.
     await broadcaster.broadcast(funded, [depositTokenA]);
-    expect(predictions()).toBe(before);
+    expect(manifestGenerations.mock.calls.map(([, refresh]) => refresh)).toEqual([false, true, false]);
   });
 
   it('refuses an address that no known generation derives', async () => {
@@ -490,13 +482,9 @@ describe('SipaBroadcaster SIPA generations', () => {
     expect(sendTx).not.toHaveBeenCalled();
   });
 
-  it('skips a candidate factory or subsidy that reverts', async () => {
+  it('skips a candidate subsidy that reverts', async () => {
     const legacy = EthAddress.random();
-    manifestCandidates.mockResolvedValue({
-      sipaFactories: [legacy, oldFactory],
-      depositImplementations: [oldImplementation],
-      depositSubsidies: [legacy, oldSubsidyA],
-    });
+    manifestGenerations.mockResolvedValue([{ ...oldGeneration, depositSubsidies: [legacy, oldSubsidyA] }]);
     const fallback = readContract.getMockImplementation()!;
     readContract.mockImplementation(args =>
       EthAddress.fromString(args.address).equals(legacy)

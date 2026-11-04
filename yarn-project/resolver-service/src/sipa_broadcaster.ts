@@ -15,10 +15,10 @@ import {
   SipaIntent,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
+  computeSIPAAddress,
   depositPayoutTokenFor,
   encodeDepositIntentData,
   isContractDeployed,
-  predictSIPA,
   readForwardingTableRow,
   readSIPAImplementation,
 } from '@oxide/l1-contracts';
@@ -42,7 +42,7 @@ import {
 
 import type { SipaBroadcasterConfig } from './config.js';
 import type { ResolutionRecord } from './resolver_store.js';
-import { type SipaCandidates, mergeCandidates } from './sipa_generations.js';
+import { type SipaGeneration, mergeGenerations } from './sipa_generations.js';
 
 export interface SipaBroadcasterDeps {
   publicClient: PublicClient;
@@ -51,17 +51,11 @@ export interface SipaBroadcasterDeps {
   /** Get the deposit implementation that the factory uses now. */
   depositSIPAImplementationFor: () => Promise<EthAddress>;
   /**
-   * The SIPA contracts of the generations that the deployment manifest lists, current and earlier. With `refresh`, read
-   * the manifest again unless the copy is recent. Absent when the resolver has no manifest: it then sweeps only the
-   * addresses of the configured factory.
+   * The SIPA generations that the deployment manifest lists, current and earlier. With `refresh`, read the manifest
+   * again unless the copy is recent. Absent when the resolver has no manifest: it then sweeps only the addresses of the
+   * configured factory.
    */
-  manifestCandidates?: (chainId: bigint, refresh: boolean) => Promise<SipaCandidates>;
-}
-
-/** The factory and the deposit implementation that a SIPA address is derived from. */
-interface SipaGeneration {
-  sipaFactory: EthAddress;
-  implementation: EthAddress;
+  manifestGenerations?: (chainId: bigint, refresh: boolean) => Promise<SipaGeneration[]>;
 }
 
 /** The immutables of a deposit subsidy that decide which SIPAs and tokens it can sweep. */
@@ -158,9 +152,8 @@ export class SipaBroadcaster {
     }
     const intentData = encodeDepositIntentData(record.recipientCommitment);
     const intentHash = keccak256(intentData);
-    const current = await this.#currentCandidates();
-    const { generation, candidates } = await this.#generationOf(record, forwardingTable, intentHash, chainId, current);
-    const subsidies = await this.#depositSubsidies(generation, routed, candidates);
+    const generation = await this.#generationOf(record, forwardingTable, intentHash, chainId);
+    const subsidies = await this.#depositSubsidies(generation, routed);
     const { wallet, from, broadcaster } = await this.#context();
     const portals = [...new Map(routed.map(({ portal }) => [portal.toString().toLowerCase(), portal])).values()];
     const [deployed, l2Tokens] = await Promise.all([
@@ -177,10 +170,10 @@ export class SipaBroadcaster {
           generation.sipaFactory.toString() as Address,
           SipaIntent.Deposit,
         ),
-      ).equals(generation.implementation);
+      ).equals(generation.depositImplementation);
     if (!subsidizedDeploy) {
       this.log.warn(
-        `sipa ${record.sipa} uses implementation ${generation.implementation}, which factory ` +
+        `sipa ${record.sipa} uses implementation ${generation.depositImplementation}, which factory ` +
           `${generation.sipaFactory} no longer deploys; its deploy and sweep goes without a deposit subsidy`,
       );
     }
@@ -208,7 +201,7 @@ export class SipaBroadcaster {
             sipaFactory: generation.sipaFactory.toString() as Address,
             intent: SipaIntent.Deposit,
             deployArgs: {
-              implementation: generation.implementation.toString() as Address,
+              implementation: generation.depositImplementation.toString() as Address,
               intentHash,
               recoveryCommitment: record.recoveryCommitment,
               rollupVersion: record.rollupVersion,
@@ -235,112 +228,94 @@ export class SipaBroadcaster {
   }
 
   /**
-   * The factory and the deposit implementation that the SIPA address is derived from. Tries the configured factory
-   * with its current implementation first, then each pair of the manifest candidates. When no pair matches, reads the
-   * manifest again, because the deployer publishes a new generation after it deploys it. Never falls back to the
-   * current generation: a sweep with the wrong generation deploys another address or reverts. Also returns the
-   * candidates that the match used, so the subsidy comes from the same list.
+   * The generation that the SIPA address is derived from: the configured factory with its current implementation and
+   * subsidies first, then the generations of the manifest. The address is computed locally, so each generation costs
+   * no call. When no generation matches, reads the manifest again, because the deployer publishes a new generation after
+   * it deploys it. Never falls back to the current generation: a sweep with the wrong generation deploys another address
+   * or reverts.
    */
   async #generationOf(
     record: ResolutionRecord,
     forwardingTable: EthAddress,
     intentHash: Hex,
     chainId: bigint,
-    current: SipaCandidates,
-  ): Promise<{ generation: SipaGeneration; candidates: SipaCandidates }> {
-    const manifest = (refresh: boolean) =>
-      this.deps.manifestCandidates
-        ? this.deps.manifestCandidates(chainId, refresh).then(listed => mergeCandidates(current, listed))
-        : Promise.resolve(current);
-    const key = record.sipa.toString().toLowerCase();
+  ): Promise<SipaGeneration> {
+    const current = await this.#currentGeneration();
+    const all = async (refresh: boolean) =>
+      mergeGenerations(
+        current,
+        this.deps.manifestGenerations ? await this.deps.manifestGenerations(chainId, refresh) : [],
+      );
+    const key = addressKey(record.sipa);
     const known = this.generations.get(key);
     if (known) {
-      return {
-        generation: known,
-        candidates: known.sipaFactory.equals(this.deps.sipaFactory) ? current : await manifest(false),
-      };
+      // The subsidies of a generation can change, so take them from the current lists.
+      const generations = known.sipaFactory.equals(this.deps.sipaFactory) ? current : await all(false);
+      return generations.find(generation => sameGeneration(generation, known)) ?? known;
     }
-    const tried = new Set<string>();
-    const matches = async (sipaFactory: EthAddress, implementation: EthAddress) => {
-      const pair = `${sipaFactory}:${implementation}`.toLowerCase();
-      if (tried.has(pair)) {
-        return false;
-      }
-      tried.add(pair);
-      const predicted = await unlessReverted(
-        predictSIPA(
-          this.deps.publicClient,
-          sipaFactory.toString() as Address,
-          implementation.toString() as Address,
-          intentHash,
-          record.recoveryCommitment,
-          record.rollupVersion,
-          true,
-          forwardingTable.toString() as Address,
-        ),
+    const args = {
+      intentHash,
+      recoveryCommitment: record.recoveryCommitment,
+      rollupVersion: record.rollupVersion,
+      resweepable: true,
+      forwardingTable: forwardingTable.toString() as Address,
+    };
+    const find = (generations: SipaGeneration[]) =>
+      generations.find(generation =>
+        EthAddress.fromString(
+          computeSIPAAddress(generation.sipaFactory.toString() as Address, {
+            ...args,
+            implementation: generation.depositImplementation.toString() as Address,
+          }),
+        ).equals(record.sipa),
       );
-      return predicted !== undefined && EthAddress.fromString(predicted).equals(record.sipa);
-    };
-    const find = async (candidates: SipaCandidates) => {
-      for (const sipaFactory of candidates.sipaFactories) {
-        for (const implementation of candidates.depositImplementations) {
-          if (await matches(sipaFactory, implementation)) {
-            return { sipaFactory, implementation };
-          }
-        }
-      }
-      return undefined;
-    };
 
-    let candidates = current;
-    let generation = await find(candidates);
-    if (!generation && this.deps.manifestCandidates) {
-      candidates = await manifest(false);
-      generation = await find(candidates);
+    let generations = current;
+    let generation = find(generations);
+    if (!generation && this.deps.manifestGenerations) {
+      generations = await all(false);
+      generation = find(generations);
       if (!generation) {
-        candidates = await manifest(true);
-        generation = await find(candidates);
+        generations = await all(true);
+        generation = find(generations);
       }
     }
     if (!generation) {
-      throw new Error(
-        `sipa ${record.sipa} matches no known SIPA generation (${tried.size} factory and implementation pairs tried)`,
-      );
+      throw new Error(`sipa ${record.sipa} matches no known SIPA generation (${generations.length} tried)`);
     }
     if (this.generations.size >= 10_000) {
       this.generations.clear();
     }
     this.generations.set(key, generation);
-    return { generation, candidates };
+    return generation;
   }
 
-  /** The configured factory, its current deposit implementation and the configured subsidies. */
-  async #currentCandidates(): Promise<SipaCandidates> {
-    let implementation: EthAddress | undefined;
+  /** The configured factory with its current deposit implementation and the configured subsidies. */
+  async #currentGeneration(): Promise<SipaGeneration[]> {
     try {
-      implementation = await this.deps.depositSIPAImplementationFor();
+      const depositImplementation = await this.deps.depositSIPAImplementationFor();
+      return [
+        {
+          sipaFactory: this.deps.sipaFactory,
+          depositImplementation,
+          depositSubsidies: [...this.config.depositSubsidies.values()],
+        },
+      ];
     } catch (err) {
       // An address of an earlier generation can still match.
       this.log.warn(`no current deposit implementation: ${String(err)}`);
+      return [];
     }
-    return {
-      sipaFactories: [this.deps.sipaFactory],
-      depositImplementations: implementation ? [implementation] : [],
-      depositSubsidies: [...this.config.depositSubsidies.values()],
-    };
   }
 
   /**
-   * The deposit subsidy of each routed token, or undefined for a sweep without one. A subsidy fits a token when it is
-   * bound to the SIPA factory, the payout token and the portal of the sweep. When a subsidy is bound to the factory and
-   * the payout token but none serves the portal, a subsidy is missing from the config or the manifest, so this fails.
+   * The deposit subsidy of each routed token, or undefined for a sweep without one. A subsidy of the generation fits a
+   * token when the chain shows that it is bound to the factory, the payout token and the portal of the sweep. When a
+   * subsidy is bound to the factory and the payout token but none serves the portal, a subsidy is missing from the
+   * config or the manifest, so this fails.
    */
-  async #depositSubsidies(
-    generation: SipaGeneration,
-    routed: RoutedToken[],
-    candidates: SipaCandidates,
-  ): Promise<(EthAddress | undefined)[]> {
-    const subsidies = candidates.depositSubsidies;
+  async #depositSubsidies(generation: SipaGeneration, routed: RoutedToken[]): Promise<(EthAddress | undefined)[]> {
+    const subsidies = generation.depositSubsidies;
     const bindings = await Promise.all(subsidies.map(subsidy => this.#bindingOf(subsidy)));
     const bound = subsidies.flatMap((subsidy, index) => {
       const binding = bindings[index];
@@ -473,4 +448,8 @@ async function unlessReverted<T>(read: Promise<T>): Promise<T | undefined> {
     }
     throw err;
   }
+}
+
+function sameGeneration(a: SipaGeneration, b: SipaGeneration): boolean {
+  return a.sipaFactory.equals(b.sipaFactory) && a.depositImplementation.equals(b.depositImplementation);
 }

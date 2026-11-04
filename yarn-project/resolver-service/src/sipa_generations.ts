@@ -2,20 +2,18 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 
 /**
- * The contracts of the SIPA generations that the resolver can have issued an address from. A deployment can replace
- * its SIPA factory, its deposit implementation and its deposit subsidies in place. An address keeps the generation it
- * was derived from, so a sweep must use the contracts of that generation. The broadcaster finds the factory and the
- * implementation of a SIPA by predicting its address from each pair, and it accepts a subsidy only when the chain
- * confirms that the subsidy is bound to that factory, payout token and portal. Thus a candidate list that is too wide
- * is safe, but a list that drops a generation leaves the addresses of that generation unswept.
+ * One SIPA generation: the factory, the deposit implementation and the deposit subsidies that a deployment used
+ * together. A deployment can replace these contracts in place. An address keeps the generation that it was derived
+ * from, so a sweep must use the contracts of that generation. The broadcaster finds the generation of a SIPA by
+ * computing its address from each generation. It accepts a subsidy only when the chain confirms that the subsidy is
+ * bound to the factory, the payout token and the portal of the sweep. Thus an extra subsidy is safe, but a list that
+ * drops a generation leaves the addresses of that generation unswept.
  */
-export interface SipaCandidates {
-  sipaFactories: EthAddress[];
-  depositImplementations: EthAddress[];
+export interface SipaGeneration {
+  sipaFactory: EthAddress;
+  depositImplementation: EthAddress;
   depositSubsidies: EthAddress[];
 }
-
-export const NO_CANDIDATES: SipaCandidates = { sipaFactories: [], depositImplementations: [], depositSubsidies: [] };
 
 type Json = Record<string, unknown>;
 
@@ -23,13 +21,6 @@ const addressPattern = /^0x[0-9a-fA-F]{40}$/;
 
 function isObject(value: unknown): value is Json {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** Adds each address once, in the order of first occurrence. Leaves out the zero address. */
-function addUnique(list: EthAddress[], address: EthAddress): void {
-  if (!address.isZero() && !list.some(known => known.equals(address))) {
-    list.push(address);
-  }
 }
 
 /** Reads an optional address field. An absent or empty field is undefined. A field that is not an address fails. */
@@ -44,92 +35,133 @@ function addressField(value: Json, name: string, where: string): EthAddress | un
   return EthAddress.fromString(field);
 }
 
-/** Adds the SIPA contracts of one deployment entry or one of its revisions. A revision holds only the values that
- *  changed, so a field that it does not hold is absent and is skipped. */
-function addContracts(candidates: SipaCandidates, value: Json, where: string): void {
-  const factory = addressField(value, 'sipaFactory', where);
-  if (factory) {
-    addUnique(candidates.sipaFactories, factory);
+function objectArray(value: unknown, where: string): Json[] {
+  if (value === undefined) {
+    return [];
   }
-  const implementation = addressField(value, 'depositSIPAImplementation', where);
-  if (implementation) {
-    addUnique(candidates.depositImplementations, implementation);
+  if (!Array.isArray(value)) {
+    throw new Error(`${where} is not an array`);
   }
-  const bridges = value.bridges;
-  if (bridges === undefined) {
-    return;
+  return value.map((item, index) => {
+    if (!isObject(item)) {
+      throw new Error(`${where}[${index}] is not an object`);
+    }
+    return item;
+  });
+}
+
+/** The SIPA contracts of a deployment at one point in its history. Bridges are keyed by bridge ID. */
+interface DeploymentState {
+  sipaFactory?: EthAddress;
+  depositImplementation?: EthAddress;
+  subsidies: Map<string, EthAddress>;
+  /** Subsidies of revision bridges that have no bridge ID, so they cannot replace a known bridge. */
+  unplacedSubsidies: EthAddress[];
+}
+
+/** Applies the fields that an entry or a revision holds. A revision holds only the values that changed. */
+function apply(state: DeploymentState, value: Json, where: string): void {
+  if ('sipaFactory' in value) {
+    state.sipaFactory = addressField(value, 'sipaFactory', where);
   }
-  if (!Array.isArray(bridges)) {
-    throw new Error(`${where}.bridges is not an array`);
+  if ('depositSIPAImplementation' in value) {
+    state.depositImplementation = addressField(value, 'depositSIPAImplementation', where);
   }
-  bridges.forEach((bridge, index) => {
-    if (!isObject(bridge)) {
-      throw new Error(`${where}.bridges[${index}] is not an object`);
+  objectArray(value.bridges, `${where}.bridges`).forEach((bridge, index) => {
+    if (!('depositSubsidy' in bridge)) {
+      return;
     }
     const subsidy = addressField(bridge, 'depositSubsidy', `${where}.bridges[${index}]`);
-    if (subsidy) {
-      addUnique(candidates.depositSubsidies, subsidy);
+    if (typeof bridge.bridgeId === 'string') {
+      if (subsidy) {
+        state.subsidies.set(bridge.bridgeId, subsidy);
+      } else {
+        state.subsidies.delete(bridge.bridgeId);
+      }
+    } else if (subsidy) {
+      state.unplacedSubsidies.push(subsidy);
     }
   });
 }
 
+function generationOf(state: DeploymentState): SipaGeneration | undefined {
+  if (!state.sipaFactory || state.sipaFactory.isZero() || !state.depositImplementation) {
+    return undefined;
+  }
+  return {
+    sipaFactory: state.sipaFactory,
+    depositImplementation: state.depositImplementation,
+    depositSubsidies: [...state.subsidies.values(), ...state.unplacedSubsidies].filter(subsidy => !subsidy.isZero()),
+  };
+}
+
 /**
- * The SIPA contracts that an environment deployment manifest lists for `chainId`: the current values of each
- * deployment and the values that its `revisions` keep. The order is current values first, then revisions from the
- * newest to the oldest.
+ * The SIPA generations that an environment deployment manifest lists for `chainId`. Each deployment gives its current
+ * generation, then one generation for each revision, from the newest to the oldest: a revision holds the values that
+ * the next publication replaced, so applying the revisions backwards over the entry rebuilds the earlier generations.
+ * A value that a later publication added is not in any revision, so an earlier generation keeps it. That can add a
+ * subsidy of a later generation, which the chain check rejects, but it cannot change a factory or an implementation.
  */
-export function parseManifestCandidates(value: unknown, chainId: bigint): SipaCandidates {
+export function parseManifestGenerations(value: unknown, chainId: bigint): SipaGeneration[] {
   if (!isObject(value)) {
     throw new Error('deployment manifest is not an object');
   }
   if (value.schemaVersion !== '5') {
     throw new Error(`deployment manifest has unsupported schemaVersion ${JSON.stringify(value.schemaVersion)}`);
   }
-  const deployments = value.deployments;
-  if (!Array.isArray(deployments)) {
+  if (!Array.isArray(value.deployments)) {
     throw new Error('deployment manifest has no deployments array');
   }
-  const candidates: SipaCandidates = { sipaFactories: [], depositImplementations: [], depositSubsidies: [] };
-  const revisions: { value: Json; where: string }[] = [];
-  deployments.forEach((deployment, index) => {
+  const generations: SipaGeneration[] = [];
+  objectArray(value.deployments, 'deployments').forEach((deployment, index) => {
     const where = `deployments[${index}]`;
-    if (!isObject(deployment)) {
-      throw new Error(`${where} is not an object`);
-    }
     if (String(deployment.chainId) !== chainId.toString()) {
       return;
     }
-    addContracts(candidates, deployment, where);
-    const history = deployment.revisions ?? [];
-    if (!Array.isArray(history)) {
-      throw new Error(`${where}.revisions is not an array`);
-    }
-    history.forEach((revision, revisionIndex) => {
-      if (!isObject(revision)) {
-        throw new Error(`${where}.revisions[${revisionIndex}] is not an object`);
+    const state: DeploymentState = { subsidies: new Map(), unplacedSubsidies: [] };
+    apply(state, deployment, where);
+    const add = () => {
+      const generation = generationOf(state);
+      if (generation) {
+        generations.push(generation);
       }
-      revisions.push({ value: revision, where: `${where}.revisions[${revisionIndex}]` });
-    });
+    };
+    add();
+    const revisions = objectArray(deployment.revisions, `${where}.revisions`);
+    for (let revision = revisions.length - 1; revision >= 0; revision--) {
+      apply(state, revisions[revision], `${where}.revisions[${revision}]`);
+      add();
+    }
   });
-  // Revisions are oldest first in each deployment. A newer subsidy is a better guess when two serve the same bridge.
-  for (const revision of revisions.reverse()) {
-    addContracts(candidates, revision.value, revision.where);
-  }
-  return candidates;
+  return mergeGenerations(generations);
 }
 
-/** Merges candidate lists. The earlier lists come first. */
-export function mergeCandidates(...lists: SipaCandidates[]): SipaCandidates {
-  const merged: SipaCandidates = { sipaFactories: [], depositImplementations: [], depositSubsidies: [] };
-  for (const list of lists) {
-    list.sipaFactories.forEach(address => addUnique(merged.sipaFactories, address));
-    list.depositImplementations.forEach(address => addUnique(merged.depositImplementations, address));
-    list.depositSubsidies.forEach(address => addUnique(merged.depositSubsidies, address));
+/**
+ * Merges generations with the same factory and implementation, and keeps the first position of each. The subsidies
+ * of a merged generation keep their order, earlier lists first.
+ */
+export function mergeGenerations(...lists: SipaGeneration[][]): SipaGeneration[] {
+  const merged: SipaGeneration[] = [];
+  for (const generation of lists.flat()) {
+    const known = merged.find(
+      candidate =>
+        candidate.sipaFactory.equals(generation.sipaFactory) &&
+        candidate.depositImplementation.equals(generation.depositImplementation),
+    );
+    if (!known) {
+      merged.push({ ...generation, depositSubsidies: [] });
+    }
+    const target = known ?? merged[merged.length - 1];
+    for (const subsidy of generation.depositSubsidies) {
+      if (!target.depositSubsidies.some(existing => existing.equals(subsidy))) {
+        target.depositSubsidies.push(subsidy);
+      }
+    }
   }
   return merged;
 }
 
-export interface ManifestCandidatesOptions {
+export interface ManifestGenerationsOptions {
   fetchFn?: typeof fetch;
   now?: () => number;
   /** Read the manifest again when the cached copy is older than this. */
@@ -139,21 +171,21 @@ export interface ManifestCandidatesOptions {
 }
 
 /**
- * Reads the SIPA candidates from the environment deployment manifest and keeps the last good copy. The deployer
+ * Reads the SIPA generations from the environment deployment manifest and keeps the last good copy. The deployer
  * publishes the manifest after it deploys a generation, so the caller requests a refresh when no candidate matches.
  * When a read fails, the last good copy stays in use. With no good copy, the read fails.
  */
-export class ManifestSipaCandidates {
+export class ManifestSipaGenerations {
   private readonly log = createLogger('oxide:resolver:sipa-generations');
   readonly #fetch: typeof fetch;
   readonly #now: () => number;
   readonly #maxAgeMs: number;
   readonly #minRefreshMs: number;
-  #cached?: { at: number; chainId: bigint; candidates: SipaCandidates };
+  #cached?: { at: number; chainId: bigint; generations: SipaGeneration[] };
 
   constructor(
     private readonly url: string,
-    options: ManifestCandidatesOptions = {},
+    options: ManifestGenerationsOptions = {},
   ) {
     this.#fetch = options.fetchFn ?? fetch;
     this.#now = options.now ?? Date.now;
@@ -161,23 +193,23 @@ export class ManifestSipaCandidates {
     this.#minRefreshMs = options.minRefreshMs ?? 30_000;
   }
 
-  async get(chainId: bigint, refresh = false): Promise<SipaCandidates> {
+  async get(chainId: bigint, refresh = false): Promise<SipaGeneration[]> {
     const cached = this.#cached;
     const age = cached ? this.#now() - cached.at : Infinity;
     const fresh = cached?.chainId === chainId && age < (refresh ? this.#minRefreshMs : this.#maxAgeMs);
     if (cached && fresh) {
-      return cached.candidates;
+      return cached.generations;
     }
     try {
-      const candidates = parseManifestCandidates(await this.#read(), chainId);
-      this.#cached = { at: this.#now(), chainId, candidates };
-      return candidates;
+      const generations = parseManifestGenerations(await this.#read(), chainId);
+      this.#cached = { at: this.#now(), chainId, generations };
+      return generations;
     } catch (err) {
       if (cached?.chainId !== chainId) {
         throw new Error(`cannot read the SIPA generations from deployment manifest ${this.url}: ${String(err)}`);
       }
       this.log.warn(`deployment manifest ${this.url} read failed; the last good copy stays in use: ${String(err)}`);
-      return cached.candidates;
+      return cached.generations;
     }
   }
 
