@@ -7,6 +7,7 @@ import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
+  DepositSubsidyAbi,
   type ForwardingTableIntentFees,
   SipaIntent,
   buildSipaDeployAndSweepOperation,
@@ -51,10 +52,12 @@ import {
   type LadderRelayer,
   RUNG_SUBSIDY_BOUND,
   closeGate,
+  executeAfterRefill,
   executeAtRung,
   expectExecutedOnTheSubsidy,
   rungEthUsd,
 } from '../test_utils/gas_ladder.js';
+import { PINNED_BASE_FEE_TX_FEES } from '../test_utils/l1/gas.js';
 import { expectContractCode, getL1PrivateKey, getL1RpcUrl, waitForL1 } from '../test_utils/l1/l1.js';
 import { type RelayerTransaction, gasCostOf } from '../test_utils/l1/relayer_transaction.js';
 import { RelayerHarness, relayerDeploymentAt } from '../test_utils/relayer_harness.js';
@@ -175,8 +178,9 @@ const FUNDING: Record<SweepFlow, bigint> = {
  *
  * The subsidy proof check proves each mainnet flow live over the whole range of gas and ETH prices, from the gas rows
  * that a fork test pins. Each case here checks the premises of that proof on a real chain (see `expectWithinGasRow`).
- * The relayer's floor decisions are the same code for every operation, and `e2e_relayer_floor` and the withdrawal
- * subsidy suite test them.
+ * `e2e_relayer_floor` tests the relayer's floor decisions on withdrawals with no subsidy. Two decisions rest on the
+ * subsidy, and this suite tests them: each case executes only because the relayer's quote counts the subsidy, and the
+ * funding recovery case defers a sweep on an empty pot and executes it once the pot is funded.
  *
  * The chain is pipelined, so the sequencer keeps producing L1 blocks through every case.
  */
@@ -204,8 +208,8 @@ describe('e2e_deposit_subsidy/sweeps', () => {
   let sweptSipa: { sipa: Address; intentData: Hex };
   let registrations = 0;
 
-  /** What every case funds its SIPAs with. */
-  const mintAmount = CASES.reduce((sum, { flow }) => sum + FUNDING[flow], 0n);
+  /** What every case and the funding recovery case fund their SIPAs with. */
+  const mintAmount = CASES.reduce((sum, { flow }) => sum + FUNDING[flow], 0n) + FUNDING['deposit, first sweep'];
 
   jest.setTimeout(TIMEOUT);
 
@@ -442,8 +446,10 @@ describe('e2e_deposit_subsidy/sweeps', () => {
     // Before the relayer starts and the gate closes: a resweep needs a SIPA that a first sweep settled.
     sweptSipa = await seedSweptSipa();
     await updateRegistrationController(l1Client, l1PublicClient, l1.nameRegistry, identity.registrationController);
-    // The seed drew nothing from the pot, so it still holds a rung's bound for every case.
-    expect(await token.read.balanceOf([l1.depositSubsidy])).toBeGreaterThan(BigInt(CASES.length) * RUNG_SUBSIDY_BOUND);
+    // The seed drew nothing from the pot, so it still holds a rung's bound for every case and the funding recovery case.
+    expect(await token.read.balanceOf([l1.depositSubsidy])).toBeGreaterThan(
+      BigInt(CASES.length + 1) * RUNG_SUBSIDY_BOUND,
+    );
 
     await closeGate(rollupSetup);
     relayer = await RelayerHarness.start({
@@ -498,6 +504,38 @@ describe('e2e_deposit_subsidy/sweeps', () => {
       const relayerTx = await executeAtRung(rollupSetup, ladderRelayer, sweepFlow(testCase.flow), testCase.rung);
       expectExecutedOnTheSubsidy(relayerTx, SHARES[testCase.flow]);
       expectWithinGasRow(testCase, relayerTx);
+    },
+    TIMEOUT,
+  );
+
+  // It empties the pot, so it runs after the cases. The withdrawal ladder's recovery case is red until the withdrawal
+  // subsidy meters the withdrawal, so this is the case that shows the relayer recovers once a pot is funded again.
+  it(
+    `deposit, first sweep at ${CORNER_RUNG.name}: the relayer defers on an empty pot and executes once the pot is funded`,
+    async () => {
+      const pot = await token.read.balanceOf([l1.depositSubsidy]);
+      const relayerTx = await executeAfterRefill(
+        rollupSetup,
+        ladderRelayer,
+        sweepFlow('deposit, first sweep'),
+        CORNER_RUNG,
+        {
+          emptyPot: async () => {
+            await waitForL1(
+              l1Client,
+              await l1Client.writeContract({
+                address: l1.depositSubsidy,
+                abi: DepositSubsidyAbi,
+                functionName: 'defund',
+              }),
+            );
+          },
+          refillPot: async () => {
+            await waitForL1(l1Client, await token.write.transfer([l1.depositSubsidy, pot], PINNED_BASE_FEE_TX_FEES));
+          },
+        },
+      );
+      expectExecutedOnTheSubsidy(relayerTx, SHARES['deposit, first sweep']);
     },
     TIMEOUT,
   );
