@@ -108,9 +108,9 @@ const TABLE_INTENTS: ForwardingTableIntentFees[] = [
 const sweepTipOf = (intent: SipaIntent): bigint => TABLE_INTENTS.find(fees => fees.intent === intent)!.sweepTip;
 
 /**
- * The target corner of the subsidy proof check (`l1-contracts/proofs/subsidies/formulas/flows.py`): a 5 gwei base fee
- * and ETH at $5,000. A flow that is live there with a 1 token-wei margin, at the gas bounds of its gas row, is live at
- * every lower gas price and ETH price.
+ * The target corner of the subsidy proof check (`l1-contracts/proofs/subsidies/subsidy_specs/flows.py`): a 5 gwei
+ * base fee and ETH at $5,000. A flow that is live there with a 1 token-wei margin, at the gas bounds of its gas row, is
+ * live at every lower gas price and ETH price.
  */
 const CORNER_RUNG: GasRung = {
   name: 'the target corner (5 gwei, ETH $5,000)',
