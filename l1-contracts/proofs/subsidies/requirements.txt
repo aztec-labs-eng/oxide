@@ -1,4 +1,1 @@
-halmos==0.3.3
-z3-solver==4.12.6.0
-yices-solver==2.6.4.post23
 solift @ git+https://github.com/vezenovm/solift@dabb24581c383071d05e15ce4bf364b2c604b282

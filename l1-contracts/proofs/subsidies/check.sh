@@ -15,9 +15,8 @@ export SOLIFT_FORGE=aztec-forge
 
 SHIM=$(mktemp -d)
 LOG=$(mktemp)
-RESULTS=$(mktemp)
 WORK=$(mktemp -d)
-trap 'rm -rf "$SHIM" "$LOG" "$RESULTS" "$WORK"' EXIT
+trap 'rm -rf "$SHIM" "$LOG" "$WORK"' EXIT
 
 FAILED=()
 stage() {
@@ -27,20 +26,18 @@ stage() {
   "$@" || FAILED+=("$name")
 }
 
-vectors_stage() {
-  "$PYTHON" -I "$HERE/formulas/gen.py" --vectors && (cd "$L1" && aztec-forge test)
-}
-
 # solift runs every spec of subsidy_specs/specs.py: it extracts each model from the source, links it to the bytecode with
-# Halmos, samples vectors, and proves the theorems. It fails when a result is not the expected one.
+# Halmos, proves the operator rows and lemmas that the models use, samples vectors, and proves the theorems. It fails
+# when a result is not the expected one.
 solift_stage() {
   (cd "$HERE" && PYTHONDONTWRITEBYTECODE=1 "$SOLIFT" run subsidy_specs.specs:SPECS --root "$L1" \
     --workspace "$WORK/solift" --results "$WORK/solift-results.json")
 }
 
-# Halmos calls `forge`, and needs build outputs with the AST: it skips, with only a warning, a contract whose cached
-# output has none. So it builds from an empty output directory. Halmos also reports a test that stops at the loop bound
-# as a pass with a warning. Each warning fails the check, and so does any check_ function without a PASS line.
+# The Halmos checks that solift cannot express: the meter's reads and the known gaps (test/*.halmos.t.sol). Halmos calls
+# `forge`, and needs build outputs with the AST: it skips, with only a warning, a contract whose cached output has none.
+# So it builds from an empty output directory. Halmos also reports a test that stops at the loop bound as a pass with a
+# warning. Each warning fails the check, and so does any check_ function without a PASS line.
 halmos_stage() {
   local status=0
   ln -sf "$(command -v aztec-forge)" "$SHIM/forge"
@@ -67,19 +64,13 @@ halmos_stage() {
   return $status
 }
 
-stage "The generated files match formulas/subsidies.py" "$PYTHON" -I "$HERE/formulas/gen.py" --check
-stage "z3: each formula has no farming, and every mainnet flow is live at its target" \
-  "$PYTHON" -I "$HERE/formulas/prove.py" --results "$RESULTS"
 stage "Every routed mainnet flow has its gas row and config" "$PYTHON" -I "$HERE/subsidy_specs/flow_theorems.py" --problems
 stage "solift: each model links to the bytecode, and its theorems hold" solift_stage
-stage "The models that solift extracts equal the formulas" \
-  "$PYTHON" -I "$HERE/subsidy_specs/equivalence.py" "$WORK/equivalence"
-stage "The generated Solidity gives the z3 model's result on every vector" vectors_stage
-stage "Halmos: each contract is its formula, the reads, the known gaps, and the operator facts they rest on" halmos_stage
+stage "Halmos: the meter's reads and the known gaps" halmos_stage
 stage "The registry finds every shape of subsidy and refuses missing evidence" \
-  "$PYTHON" -I "$HERE/formulas/test_registry.py"
+  "$PYTHON" -I "$HERE/subsidy_specs/test_registry.py"
 stage "Every subsidy contract is proved or exempt, with the evidence the registry needs" \
-  "$PYTHON" -I "$HERE/formulas/registry.py" "$RESULTS" "$LOG"
+  "$PYTHON" -I "$HERE/subsidy_specs/registry.py" "$WORK/solift-results.json" "$LOG"
 
 if [ ${#FAILED[@]} -gt 0 ]; then
   echo "check.sh: ${#FAILED[@]} stage(s) failed:" >&2

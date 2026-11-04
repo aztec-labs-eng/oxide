@@ -10,9 +10,7 @@ import json
 import pathlib
 from dataclasses import dataclass
 
-import z3
-
-from subsidies import MAX_PRIORITY_FEE_WEI, WAD, deposit_quote
+from subsidy_specs.model import oxide_constant
 
 ROOT = pathlib.Path(__file__).resolve().parents[4]
 PROFILES = ROOT / "environments" / "profiles"
@@ -20,8 +18,10 @@ SEEDS = ROOT / "environments" / "deployments" / "seeds"
 GAS = pathlib.Path(__file__).resolve().parents[1] / "gas.json"
 
 GWEI = 10**9
+# The priority fee that the subsidies price on top of the base fee.
+MAX_PRIORITY_FEE_WEI = oxide_constant("MAX_PRIORITY_FEE_WEI")
 # The highest ETH/USD feed answer (8 decimals) that each flow must be live at. A flow live there is live at every
-# lower ETH price (the liveness-dominates-lower-prices theorem in prove.py).
+# lower ETH price (the liveness-dominates-lower-prices theorem of deposit_subsidy.py).
 ETH_USD_MAX = 5_000 * 10**8
 # The transaction gas price that each flow must be live at: a base fee plus the priority fee that the subsidies pay.
 DEFAULT_TARGET_WEI = 5 * GWEI + MAX_PRIORITY_FEE_WEI
@@ -29,8 +29,8 @@ TARGET_WEI: dict[tuple[str, str], int] = {}
 # The intents that the deposit subsidy model covers. A user operation can make the relayer raise its gas limit, which
 # the liveness argument does not cover, so a routed intent outside this list must have a sweep gas ceiling of 0.
 INTENTS = ("deposit", "registration")
-# Flows that are not live at their target, each with the Linear issue that fixes it. prove.py expects each one to
-# fail, so a fix makes the check fail until its entry goes.
+# Flows that are not live at their target, each with the Linear issue that fixes it. Its flow theorem expects a
+# counterexample, so a fix makes the check fail until its entry goes.
 GAP_FLOWS: dict[str, str] = {
     # The registration gas ceiling clips a DAI-input registration by more gas than the 0.5 DAI fee covers.
     "v6-prod/dai/registration/daiRegistrationFirstSweep": "OX-2320",
@@ -75,41 +75,6 @@ class Flow:
 def token_per_eth(usd_per_eth_8: int) -> int:
     """Token units per ETH for an 18-decimal token worth $1, from an ETH/USD answer with 8 decimals."""
     return usd_per_eth_8 * 10**10
-
-
-def live(fee, profit, cap, priced, cover, gas_price, tokens_per_eth, margin=0, pot=None):
-    """The quote does not revert, and fee + subsidy reaches the payout that the executor requires plus `margin`. The
-    transaction gas price is `gas_price`, at most the base fee plus MAX_PRIORITY_FEE_WEI, so the subsidy prices it."""
-    v, r, o, _ = deposit_quote().model(
-        {
-            "fee": fee, "reimbursableGas": priced, "tokenPerEth": tokens_per_eth, "targetRelayerProfit": profit,
-            "maxSubsidyPerOperation": cap, "pot": cap if pot is None else pot, "txGasPrice": gas_price,
-            "baseFee": gas_price,
-        }
-    )
-    required = (cover * gas_price * tokens_per_eth + WAD - 1) / WAD
-    return z3.And(z3.Not(r), z3.Not(o), fee + v >= required + margin)
-
-
-def holds(expr) -> bool:
-    s = z3.Solver()
-    s.add(z3.Not(expr))
-    result = s.check()
-    if result == z3.unknown:
-        raise RuntimeError(f"the solver returned unknown: {s.reason_unknown()}")
-    return result == z3.unsat
-
-
-def live_at_corner(flow: Flow, gas_price: int, usd_per_eth_8: int = ETH_USD_MAX, cap: int | None = None,
-                   profit: int | None = None) -> bool:
-    """Live, with a 1 token-wei margin, at the flow's gas bounds."""
-    return holds(
-        live(
-            z3.IntVal(flow.fee), z3.IntVal(flow.profit if profit is None else profit),
-            z3.IntVal(flow.cap if cap is None else cap), z3.IntVal(flow.priced), z3.IntVal(flow.cover),
-            z3.IntVal(gas_price), z3.IntVal(token_per_eth(usd_per_eth_8)), margin=1,
-        )
-    )
 
 
 def _number(value, what: str, problems: list[str]) -> int | None:
@@ -188,7 +153,18 @@ def flows() -> tuple[list[Flow], list[str], list[str]]:
                             notes.append(f"{env}/{key}/{intent}/{variant}: unreachable: {g['unreachable']}")
                             continue
                         found.append(
-                            Flow(env, key, intent, variant, g["tier"], fee, profit, cap, int(g["coverGas"]),
-                                 int(g["unpricedGas"]), TARGET_WEI.get((key, intent), DEFAULT_TARGET_WEI))
+                            Flow(
+                                env,
+                                key,
+                                intent,
+                                variant,
+                                g["tier"],
+                                fee,
+                                profit,
+                                cap,
+                                int(g["coverGas"]),
+                                int(g["unpricedGas"]),
+                                TARGET_WEI.get((key, intent), DEFAULT_TARGET_WEI),
+                            )
                         )
     return found, problems, notes

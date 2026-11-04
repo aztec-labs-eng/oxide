@@ -188,7 +188,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install Halmos and the solvers
+      - name: Install solift, Halmos and the solvers
         run: pip install -r l1-contracts/proofs/subsidies/requirements.txt
 
       - name: yarn install (l1-contracts, for OpenZeppelin and forge-std)

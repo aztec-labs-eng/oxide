@@ -3,7 +3,7 @@ and ETH at $5,000, at the gas bounds of its gas row. With the liveness-dominates
 at every lower gas price and ETH price. A known gap of `flows.GAP_FLOWS` is an expected counterexample with its issue,
 so its fix fails the check until its entry goes. The known sUSDS gap is a theorem on the same model.
 
-The flows come from `formulas/flows.py`, which reads the seeds and gas.json. Run as a script with `--problems`, this
+The flows come from `flows.py`, which reads the seeds and gas.json. Run as a script with `--problems`, this
 module prints what leaves a routed flow without a check, and exits 1 if anything does. `specs.py` imports it to add
 the theorems to the spec.
 """
@@ -17,9 +17,7 @@ if __name__ == "__main__":
 import z3  # noqa: E402
 from solift.theorem import Theorem  # noqa: E402
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "formulas"))
-import flows  # noqa: E402
-
+from subsidy_specs import flows  # noqa: E402
 from subsidy_specs.deposit_subsidy import QUOTE, WAD, live  # noqa: E402
 
 GWEI = 10**9
