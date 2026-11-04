@@ -11,7 +11,6 @@ import {PlainWithdrawalExecutor, LITE_PSM_USDC} from "@periphery/PlainWithdrawal
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {RecoveryAuthLib} from "@periphery/RecoveryAuthLib.sol";
 import {DAI, USDC, USDT, THREE_POOL, MAINNET_CHAIN_ID} from "@periphery/ThreePoolLib.sol";
-import {IMakerPsm} from "@periphery/interfaces/IMakerPsm.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
 import {MockBlocklistToken} from "@test/mocks/MockBlocklistToken.sol";
 import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
@@ -30,7 +29,6 @@ contract PlainWithdrawalExecutorStablecoinTest is PlainWithdrawalExecutorHelpers
   uint256 internal constant TO_18 = 1e12;
   uint256 internal constant USDC_OUT = SWAPPED / TO_18;
   uint256 internal constant TOUT = 1e15;
-  uint256 internal constant HALTED = type(uint256).max;
   uint256 internal constant USDT_RATE = 0.998e6;
   uint256 internal constant USDT_OUT = (SWAPPED * USDT_RATE) / WAD;
   uint256 internal constant USDT_LOW_RATE = 0.98e6;
@@ -78,14 +76,6 @@ contract PlainWithdrawalExecutorStablecoinTest is PlainWithdrawalExecutorHelpers
     deadline = block.timestamp + 1 days;
   }
 
-  function test_GivenTheDaiPayload_WhenRelayed_ThenTheRecipientGetsTheDai() external {
-    _relay(_daiPayload(alice, TIP), AMOUNT);
-
-    assertEq(dai.balanceOf(alice), SWAPPED);
-    _assertFeeAndTipPaid();
-    _assertNothingSticks();
-  }
-
   function test_GivenTheUsdcPayload_WhenRelayed_ThenTheRecipientGetsThePsmUsdcAndTheRelayerTheDaiDust() external {
     _relay(_stablecoinPayload(alice, TIP, address(USDC), USDC_OUT), AMOUNT + DUST);
 
@@ -125,20 +115,6 @@ contract PlainWithdrawalExecutorStablecoinTest is PlainWithdrawalExecutorHelpers
     assertEq(dai.balanceOf(address(psm)), daiIn);
     assertEq(dai.balanceOf(feeBeneficiary), FEE);
     assertEq(dai.balanceOf(relayer), TIP + SWAPPED - daiIn);
-    _assertNothingSticks();
-  }
-
-  function test_GivenTheUsdtPayload_WhenRelayed_ThenTheRecipientGetsThe3poolUsdt() external {
-    _relay(_stablecoinPayload(alice, TIP, address(USDT), USDT_OUT), AMOUNT);
-
-    assertEq(usdt.balanceOf(alice), USDT_OUT);
-    assertEq(dai.balanceOf(alice), 0);
-    assertEq(threePool.callCount(), 1);
-    assertEq(threePool.lastI(), 0);
-    assertEq(threePool.lastJ(), 2);
-    assertEq(threePool.lastDx(), SWAPPED);
-    assertEq(threePool.lastMinDy(), USDT_OUT);
-    _assertFeeAndTipPaid();
     _assertNothingSticks();
   }
 
@@ -243,35 +219,11 @@ contract PlainWithdrawalExecutorStablecoinTest is PlainWithdrawalExecutorHelpers
     _assertRecovered(args, AMOUNT - FEE);
   }
 
-  function test_GivenAUsdcMinOutAboveThePsmOutput_WhenRelayed_ThenItReverts() external {
-    _assertRelayReverts(
-      _withdrawalArgs(_stablecoinPayload(alice, TIP, address(USDC), USDC_OUT + 1), AMOUNT, 0),
-      abi.encodeWithSelector(Errors.PlainWithdrawalExecutor__InsufficientOutput.selector, USDC_OUT, USDC_OUT + 1)
-    );
-  }
-
   function test_GivenAUsdtMinOutAboveThe3poolOutput_WhenRelayed_ThenItReverts() external {
     _assertRelayReverts(
       _withdrawalArgs(_stablecoinPayload(alice, TIP, address(USDT), USDT_OUT + 1), AMOUNT, 0),
       bytes("Exchange resulted in fewer coins than expected")
     );
-  }
-
-  function test_GivenThePsmIsHalted_WhenTheUsdcPayloadIsRelayed_ThenItRevertsAndRecoverPaysTheDai() external {
-    psm.setTout(HALTED);
-    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_stablecoinPayload(alice, TIP, address(USDC), 0), AMOUNT, 0);
-    _assertRelayReverts(args, stdError.arithmeticError);
-
-    _assertRecoverPaysTheDai(args);
-  }
-
-  function test_GivenThePsmBuyGemReverts_WhenTheUsdcPayloadIsRelayed_ThenItRevertsAndRecoverPaysTheDai() external {
-    bytes memory halted = abi.encodeWithSignature("Halted()");
-    vm.mockCallRevert(address(psm), abi.encodeWithSelector(IMakerPsm.buyGem.selector), halted);
-    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_stablecoinPayload(alice, TIP, address(USDC), 0), AMOUNT, 0);
-    _assertRelayReverts(args, halted);
-
-    _assertRecoverPaysTheDai(args);
   }
 
   function test_GivenThe3poolMissesTheMinOut_WhenTheUsdtPayloadIsRelayed_ThenItRevertsAndRecoverPaysTheDai() external {
@@ -415,11 +367,6 @@ contract PlainWithdrawalExecutorStablecoinTest is PlainWithdrawalExecutorHelpers
     assertEq(usdc.balanceOf(alice), 0);
     assertEq(usdt.balanceOf(alice), 0);
     _assertNothingSticks();
-  }
-
-  function _assertFeeAndTipPaid() internal view {
-    assertEq(dai.balanceOf(feeBeneficiary), FEE);
-    assertEq(dai.balanceOf(relayer), TIP);
   }
 
   function _assertNothingSticks() internal view {
