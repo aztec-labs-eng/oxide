@@ -148,6 +148,8 @@ Otherwise it returns `None`.
 
 `DepositSubsidy.deployAndSweepForSubsidy` takes the table as an argument, because a SIPA keeps the table that it was created with. It reverts when the factory did not approve the table. A sweep through the subsidy requires that the SIPA's row for the subsidy's token names the subsidy's portal. The subsidy reads the portal and the fee from the SIPA's `route` for that token.
 
+A deployment can replace its factory, its implementations, its table and its deposit subsidies, and keep its portals. Each set of these contracts is a SIPA generation. An address that a generation issued stays bound to that generation: a different factory or implementation derives a different address, and a `DepositSubsidy` sweeps only the SIPAs of its own factory. Thus the sweep of an address must use the factory, the implementation and the deposit subsidies of its own generation. The resolver does not store the generation with a resolution. When it broadcasts a sweep, it finds the generation from the address. It predicts the address from each candidate pair of factory and implementation, and it uses the pair that gives the address. The candidates are the configured factory with its current implementation, and the values of each deployment in the environment deployment manifest and in its `revisions`. The resolver uses a deposit subsidy only when the chain shows that the subsidy is bound to that factory, the payout token and the portal of the sweep. When no candidate gives the address, the resolver does not broadcast. To sweep the addresses of an earlier generation with a subsidy, keep the deposit subsidies of that generation funded until its addresses are empty.
+
 ## ForwardingTable
 
 The `ForwardingTable` routes the funds at a SIPA to the portal of each token. The contract comment in `ForwardingTable.sol` describes the rows and what the owner can change. [trust_model.md](./trust_model.md) states what the owner is trusted with.
@@ -156,7 +158,7 @@ A sweep reads the row of the swept token for the SIPA's intent. It pays the `ben
 
 The table is pinned to one rollup version, because a SIPA commits to a rollup version. A new rollup version needs a new table.
 
-One sweep moves one token. A client that broadcasts a sweep before the funds arrive broadcasts one sweep for each token that it accepts. The resolver broadcasts one sweep for each token that it sees in a SIPA, and each sweep goes through the deposit subsidy of that token's portal. The relayer settles each sweep as it is broadcast, and it does not change the token of a sweep.
+One sweep moves one token. A client that broadcasts a sweep before the funds arrive broadcasts one sweep for each token that it accepts. The resolver broadcasts one sweep for each token that it sees in a SIPA, and each sweep goes through the deposit subsidy of that token's portal in the generation of the SIPA. The relayer settles each sweep as it is broadcast, and it does not change the token of a sweep.
 
 ## Other contracts
 

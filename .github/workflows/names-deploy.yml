@@ -94,6 +94,7 @@ jobs:
         shell: bash
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      MAJOR_VERSION: ${{ vars.OXIDE_MAJOR_VERSION || '1' }}
       STAGE: ${{ inputs.stage }}
       UNIT_ID: ${{ inputs.unit_id }}
       ETHERPLAN_REQUIRE_BACKEND: '1'

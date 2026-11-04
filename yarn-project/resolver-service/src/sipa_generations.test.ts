@@ -1,0 +1,111 @@
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+
+import { describe, expect, it, jest } from '@jest/globals';
+
+import { ManifestSipaCandidates, mergeCandidates, parseManifestCandidates } from './sipa_generations.js';
+
+const [factory, oldFactory, impl, oldImpl, olderImpl, subsidyA, subsidyB, oldSubsidyA, otherChainFactory] = Array.from(
+  { length: 9 },
+  () => EthAddress.random(),
+);
+
+/** An environment manifest with one deployment that replaced its SIPA contracts twice, and one on another chain. */
+function manifest() {
+  return {
+    schemaVersion: '5',
+    deployments: [
+      {
+        chainId: '11155111',
+        sipaFactory: factory.toString(),
+        depositSIPAImplementation: impl.toString(),
+        bridges: [
+          { bridgeId: 'brg-a', depositSubsidy: subsidyA.toString() },
+          { bridgeId: 'brg-b', depositSubsidy: subsidyB.toString() },
+        ],
+        revisions: [
+          { updatedAt: 't1', gitSha: 'a', depositSIPAImplementation: olderImpl.toString() },
+          {
+            updatedAt: 't2',
+            gitSha: 'b',
+            sipaFactory: oldFactory.toString(),
+            depositSIPAImplementation: oldImpl.toString(),
+            bridges: [{ bridgeId: 'brg-a', key: 'dai', depositSubsidy: oldSubsidyA.toString() }],
+          },
+        ],
+      },
+      { chainId: '1', sipaFactory: otherChainFactory.toString(), bridges: [] },
+      // A legacy entry with no SIPA contracts.
+      { chainId: '11155111', bridges: [{ portal: EthAddress.random().toString(), depositSubsidy: '' }] },
+    ],
+  };
+}
+
+describe('parseManifestCandidates', () => {
+  it('lists the current values, then the revisions from the newest, of the deployments on the chain', () => {
+    expect(parseManifestCandidates(manifest(), 11155111n)).toEqual({
+      sipaFactories: [factory, oldFactory],
+      depositImplementations: [impl, oldImpl, olderImpl],
+      depositSubsidies: [subsidyA, subsidyB, oldSubsidyA],
+    });
+  });
+
+  it('rejects another schema and a field that is not an address', () => {
+    expect(() => parseManifestCandidates({ ...manifest(), schemaVersion: '4' }, 1n)).toThrow('schemaVersion');
+    const broken = manifest();
+    broken.deployments[0].sipaFactory = 'not an address';
+    expect(() => parseManifestCandidates(broken, 11155111n)).toThrow('deployments[0].sipaFactory is not an address');
+  });
+});
+
+describe('mergeCandidates', () => {
+  it('keeps the first occurrence of each address, in order', () => {
+    const merged = mergeCandidates(
+      { sipaFactories: [factory], depositImplementations: [impl], depositSubsidies: [] },
+      { sipaFactories: [oldFactory, factory], depositImplementations: [impl], depositSubsidies: [subsidyA] },
+    );
+    expect(merged).toEqual({
+      sipaFactories: [factory, oldFactory],
+      depositImplementations: [impl],
+      depositSubsidies: [subsidyA],
+    });
+  });
+});
+
+describe('ManifestSipaCandidates', () => {
+  const response = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
+
+  it('reuses a recent copy, refreshes on request only after the minimum age, and keeps the last good copy', async () => {
+    let now = 0;
+    const fetchFn = jest.fn<typeof fetch>().mockImplementation(() => response(manifest()));
+    const candidates = new ManifestSipaCandidates('https://example.invalid/releases.json', {
+      fetchFn,
+      now: () => now,
+      maxAgeMs: 1000,
+      minRefreshMs: 100,
+    });
+    const expected = parseManifestCandidates(manifest(), 11155111n);
+
+    await expect(candidates.get(11155111n)).resolves.toEqual(expected);
+    now = 50;
+    await candidates.get(11155111n, true);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+
+    now = 150;
+    await candidates.get(11155111n, false);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    await candidates.get(11155111n, true);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+
+    fetchFn.mockImplementation(() => response({}, 503));
+    now = 5000;
+    await expect(candidates.get(11155111n)).resolves.toEqual(expected);
+    expect(fetchFn).toHaveBeenCalledTimes(3);
+  });
+
+  it('fails when it has no good copy', async () => {
+    const candidates = new ManifestSipaCandidates('https://example.invalid/releases.json', {
+      fetchFn: () => response({}, 404),
+    });
+    await expect(candidates.get(1n)).rejects.toThrow('HTTP 404');
+  });
+});

@@ -47,6 +47,15 @@ variable "deposit_subsidies" {
   type        = map(string)
   default     = {}
 }
+variable "deployment_manifest_url" {
+  description = "The environment deployment manifest. The watcher reads the SIPA contracts of earlier generations from it. Empty: the watcher sweeps only addresses of sipa_factory_address."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.deployment_manifest_url == "" || can(regex("^https://[^@/]+/", var.deployment_manifest_url))
+    error_message = "deployment_manifest_url must be empty or a credential-free HTTPS URL."
+  }
+}
 variable "deposit_token_addresses" {
   type = list(string)
   validation {
