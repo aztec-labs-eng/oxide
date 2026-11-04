@@ -142,9 +142,19 @@ test('the name-core seed holds the fee token, the registration terms and the swe
     () => parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: { ...sweepGasCeilings, userOp: '1' } } }),
     /unknown intent: userOp/,
   );
+  // A ceiling of 0 stops the add-passkey subsidy. Deposits and registrations keep theirs.
+  const unsubsidized = { ...sweepGasCeilings, add_passkey: '0' };
+  assert.deepEqual(parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: unsubsidized } }), {
+    ...fees,
+    sweepGasCeilings: unsubsidized,
+  });
   assert.throws(
     () => parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: { deposit: '0' } } }),
     /deposit sweep gas ceiling must be positive/,
+  );
+  assert.throws(
+    () => parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: { registration: '0' } } }),
+    /registration sweep gas ceiling must be positive/,
   );
   assert.throws(() => parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: {} } }), /must list an intent/);
   // Sweep fees are per token, so the forwarding table holds them.
@@ -171,9 +181,10 @@ test('every checked-in name-core seed has the sweep gas ceilings that the forge 
     .filter(directory => existsSync(directory))
     .flatMap(directory => readdirSync(directory).map(file => path.join(directory, file)));
   assert.ok(files.length > 0);
+  // A ceiling of 0 stops the subsidy, so it is not a measured ceiling.
   for (const file of files)
     for (const [name, gas] of Object.entries(parseNameCoreSeedDocument(JSON.parse(readFileSync(file, 'utf8'))).sweepGasCeilings))
-      assert.equal(gas, ceiling(name), `${path.relative(seeds, file)} ${name}`);
+      if (gas !== '0') assert.equal(gas, ceiling(name), `${path.relative(seeds, file)} ${name}`);
 });
 
 test('accounts keep their owner for life', () => {

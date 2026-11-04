@@ -7,7 +7,7 @@
     "sweepGasCeilings": {
       "deposit": "290000",
       "registration": "810000",
-      "add_passkey": "820000"
+      "add_passkey": "0"
     }
   }
 }
