@@ -16,9 +16,7 @@ The `ForwardingTable` names the beneficiary of the deposit fees (see [l1_user_ac
 
 The plain withdrawal executor inherits `FeeChargingExecutorBase`, which pays a fixed fee to the funder of its bridge from each withdrawal before the executor runs. The fee is in the bridge's token. Refunds pay no fee, and a withdrawal that names an executor of its own (see [withdraw_and_execute.md](./withdraw_and_execute.md)) pays no fee.
 
-The multi-step executor reads its fee from a `WithdrawalPortalTable`: one fixed fee per Portal, in the Portal's token, paid to one beneficiary.
-
-The executor reverts a withdrawal if its amount after the prover tip is not more than the fee. Such a withdrawal gives nothing to its recipient, and the FPC pays its L2 fee, so without this check anyone could create it for free and make the withdrawal subsidy pay to relay it. The withdrawal can never land, so its amount after the prover tip stays in the Portal. The prover can still claim its tip. The client rejects such a withdrawal before it sends it.
+The multi-step executor's code does not enforce charging the fee. Instead, the frontend is expected to cooperate and to put the fee payment in the executor's `userPayload`.
 
 ## The funder contract
 

@@ -156,7 +156,8 @@ rows_ethp() { # key=portal:token:maxSubsidy..., the subsidies of the rows; the c
       const [key, rest] = arg.split('=');
       const [portal, codeHash, token, max] = rest.split(':');
       return rowResources(key, { portal, portalCodeHash: codeHash, token, priceFeed: '$feed',
-        priceFeedCodeHash: '$(code "$feed")', config: ['1', max, '3'] });
+        priceFeedCodeHash: '$(code "$feed")', config: ['1', max, '3'],
+        sweepGasCeilings: { deposit: '290000', registration: '810000', add_passkey: '820000' } });
     });
     const executor = executorResource({ address: '$executor', codeHash: '$(code "$executor")' });
     process.stdout.write([executor, ...lines].join('\n'));
@@ -168,15 +169,20 @@ record_core_calls() { # keys...
     subsidies=$(jq -c --arg key "setDepositConfig_$key" \
       --argjson config "$(call "$(outputs name-core depositSubsidy_$key)" '$depositConfig()(uint128,uint128,uint128)' | awk '{print $1}' | jq -R . | jq -sc .)" \
       '. + {($key): $config}' <<< "$subsidies")
+    for intent in deposit:1 registration:2 add_passkey:4; do
+      subsidies=$(jq -c --arg key "setSweepGasCeiling_${key}_${intent%%:*}" \
+        --arg gas "$(call "$(outputs name-core depositSubsidy_$key)" '$sweepGasCeilings(uint8)(uint256)' "${intent##*:}" | awk '{print $1}')" \
+        '. + {($key): $gas}' <<< "$subsidies")
+    done
   done
   jq -n --arg controller "$(call "$nameRegistry" 'registrationController()(address)' | tr A-F a-f)" \
     --arg resolver "$(call "$nameRegistry" 'resolver()(address)' | tr A-F a-f)" \
     --arg deposit "$(outputs name-core depositSIPA | tr A-F a-f)" \
     --arg registration "$(outputs name-core registrationSIPA | tr A-F a-f)" \
-    --arg userOp "$(outputs name-core userOpSIPA | tr A-F a-f)" \
+    --arg addPasskey "$(outputs name-core addPasskeySIPA | tr A-F a-f)" \
     --argjson subsidies "$subsidies" \
     '{setRegistrationController: $controller, setResolver: $resolver, blessDepositSIPA: $deposit,
-      blessRegistrationSIPA: $registration, blessUserOpSIPA: $userOp} + $subsidies' > "$OUT/core-calls.json"
+      blessRegistrationSIPA: $registration, blessAddPasskeySIPA: $addPasskey} + $subsidies' > "$OUT/core-calls.json"
 }
 apply_core() { # registrationFee feeTokenFunder rows... (key:portal:token:maxSubsidy)
   core_vars "$1" "$2"; shift 2
@@ -203,8 +209,8 @@ controller1=$(outputs name-core registrationController); resolver=$(outputs name
 check "$(call "$nameRegistry" 'registrationController()(address)')" "$controller1" 'registry points at the controller'
 check "$(call "$nameRegistry" 'resolver()(address)')" "$resolver" 'registry points at the Resolver'
 check "$(call "$controller1" 'FEE_TOKEN()(address)')" "$dai" 'controller settles registrations in the fee token'
-for intent in 1 2 3; do
-  name=$(case $intent in 1) echo depositSIPA ;; 2) echo registrationSIPA ;; 3) echo userOpSIPA ;; esac)
+for intent in 1 2 4; do
+  name=$(case $intent in 1) echo depositSIPA ;; 2) echo registrationSIPA ;; 4) echo addPasskeySIPA ;; esac)
   check "$(call "$factory" 'implementationFor(uint8)(address)' $intent)" "$(outputs name-core $name)" "intent $intent blessed"
 done
 check "$(call "$factory" 'approvedTable(address)(bool)' "$table")" true 'factory approves the table'

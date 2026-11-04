@@ -16,12 +16,13 @@ export interface SipaDeployArgs {
   forwardingTable: Address;
 }
 
-/** `SIPABase.Intent` — the family an implementation declares and the factory records against it. */
+/** The Solidity `Intent` (`Intent.sol`) — the family an implementation declares and the factory records against it. */
 export enum SipaIntent {
   None = 0,
   Deposit = 1,
   Registration = 2,
-  UserOp = 3,
+  // 3 was UserOp, now deprecated. Do not reuse it: a factory that blessed UserOpSIPA keeps it as intent 3.
+  AddPasskey = 4,
 }
 
 export function encodeDeploySIPA(args: SipaDeployArgs): Hex {

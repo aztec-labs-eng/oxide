@@ -23,5 +23,11 @@
     "hosts": 2,
     "enclaveCpuCount": 14,
     "enclaveMemoryMiB": 27648
+  },
+  "resolverGateway": {
+    "reservedConcurrency": 100,
+    "provisionedConcurrency": 14,
+    "apiRateLimit": 5,
+    "apiBurstLimit": 50
   }
 }

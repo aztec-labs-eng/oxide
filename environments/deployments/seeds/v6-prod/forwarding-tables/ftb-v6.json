@@ -10,6 +10,10 @@
         "registration": {
           "sweepTip": "500000000000000000",
           "beneficiaryFee": "0"
+        },
+        "add_passkey": {
+          "sweepTip": "350000000000000000",
+          "beneficiaryFee": "0"
         }
       }
     },

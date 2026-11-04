@@ -58,8 +58,8 @@ const decimal = /^(0|[1-9][0-9]*)$/;
 // ID of at most 32 characters, so a key has at most 12 characters.
 export const rowKeyPattern = /^[a-z][a-z0-9]{0,11}$/;
 
-// The intents of SIPABase.Intent that a row can list, by their seed names.
-export const intentNumbers = { deposit: 1, registration: 2 } as const;
+// The values of the Solidity `Intent` (`Intent.sol`) that a row can list, by their seed names.
+export const intentNumbers = { deposit: 1, registration: 2, add_passkey: 4 } as const;
 export type IntentName = keyof typeof intentNumbers;
 const intentNames = Object.keys(intentNumbers) as IntentName[];
 
