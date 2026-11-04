@@ -78,7 +78,11 @@ export interface StablecoinWithdrawalArgs extends StablecoinWithdrawalArgs {
   minOut: bigint;
   /** Signs `recover`: ERC-1271 if it has code, else `personal_sign`. */
   recoveryAccount: EthAddress;
-  /** Hides `recoveryAccount` in the payload. Fresh randomness if omitted. Do not use one salt for two withdrawals. */
+  /**
+   * Hides `recoveryAccount` in the payload. Fresh randomness if omitted. Do not use one salt for two withdrawals. A
+   * wallet that must recover after a restore derives the salt from its keys, or stores the returned salt in
+   * `recoveryMemo`, because nothing on chain reveals it.
+   */
   recoverySalt?: Fr;
 }
 
