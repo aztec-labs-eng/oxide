@@ -18,6 +18,10 @@ export type SipaBroadcasterConfig = {
   /** The `DepositSubsidy` of each payout token, keyed by the lowercase token address. A sweep whose payout token has
    *  no subsidy goes without one. See `depositPayoutTokenFor`. */
   depositSubsidies: Map<string, EthAddress>;
+  /** The environment deployment manifest (`releases.json`). Its deployments and their `revisions` list the SIPA
+   *  factories, deposit implementations and deposit subsidies of earlier generations, so the broadcaster can sweep an
+   *  address that an earlier generation issued. Absent → only addresses of the configured factory are swept. */
+  deploymentManifestUrl?: string;
 };
 
 /**
@@ -119,7 +123,25 @@ function loadSipaBroadcasterConfig(): SipaBroadcasterConfig {
     accountSalt: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SALT'),
     operationExecutor: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_OPERATION_EXECUTOR')),
     depositSubsidies: parseDepositSubsidies(optionalEnv('OXIDE_RESOLVER_DEPOSIT_SUBSIDIES')),
+    deploymentManifestUrl: parseManifestUrl(optionalEnv('OXIDE_RESOLVER_DEPLOYMENT_MANIFEST_URL')),
   };
+}
+
+/** Accepts an HTTP(S) URL without credentials. */
+export function parseManifestUrl(value: string | undefined): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`OXIDE_RESOLVER_DEPLOYMENT_MANIFEST_URL is not a URL (got '${value}')`);
+  }
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) {
+    throw new Error('OXIDE_RESOLVER_DEPLOYMENT_MANIFEST_URL must be a credential-free HTTP(S) URL');
+  }
+  return value;
 }
 
 /** Parses `token=subsidy,token=subsidy`. Each token can have one subsidy only. */

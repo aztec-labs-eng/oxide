@@ -208,6 +208,8 @@ export function prepareOperator(args: string[]): void {
   requireValue(Number.isSafeInteger(scanFloor), 'invalid watcher scan floor');
   const rows = Object.values(forwardingTable.rows);
   const capacity = resolverGatewayCapacity(environment);
+  const majorVersion = stringField(process.env.MAJOR_VERSION, 'MAJOR_VERSION');
+  requireValue(/^[1-9][0-9]*$/.test(majorVersion), 'MAJOR_VERSION must be a positive integer');
   writeJson(path.join(directory, 'runtime.tfvars.json'), {
     aws_region: region,
     aztec_node_url_parameter: aztecNodeUrlParameter(environment, forwardingTable.rollupVersion),
@@ -218,6 +220,9 @@ export function prepareOperator(args: string[]): void {
       Object.entries(nameCore.depositSubsidies).map(([key, subsidy]) => [forwardingTable.rows[key]!.token, subsidy]),
     ),
     watcher_scan_floor_block: scanFloor,
+    // The watcher reads the SIPA contracts of earlier generations from the environment manifest, so it can sweep the
+    // addresses that they issued.
+    deployment_manifest_url: `https://${deployEnvironment(environment).domain}/v${majorVersion}/${environment}/releases.json`,
     // bootstrap_resolver_db.sh creates this schema; keep it equal to the runtime root's default.
     db_schema: 'resolver',
     // A provisioned concurrency that the profile leaves out keeps the runtime root's default.
