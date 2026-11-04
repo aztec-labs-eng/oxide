@@ -434,6 +434,28 @@ test("each row's deposit subsidy takes the channel's executor", () => {
     /getter = "\$sweepGasCeilings"\n  args = \[1\]\n  before = var\.previousSweepGasCeiling_dai_deposit\n  equals = "290000"/,
   );
 });
+
+test('a ceiling of 0 sets the deposit subsidy to pay nothing for its intent', () => {
+  const row = rowResources('dai', {
+    portal: portal,
+    portalCodeHash: hex('1', 64),
+    token: hex('5', 40),
+    priceFeed: hex('c', 40),
+    priceFeedCodeHash: hex('c', 64),
+    config: ['1', '2', '3'],
+    sweepGasCeilings: { ...sweepGasCeilings, add_passkey: '0' },
+  });
+  // A subsidy that has a ceiling for the intent gets 0, and a new subsidy keeps 0.
+  assert.match(
+    row,
+    /resource "call" "setSweepGasCeiling_dai_add_passkey" \{\n  target = contracts\.depositSubsidy_dai\n  method = "setSweepGasCeiling"\n  args = \[4, "0"\]/,
+  );
+  assert.match(
+    row,
+    /getter = "\$sweepGasCeilings"\n  args = \[4\]\n  before = var\.previousSweepGasCeiling_dai_add_passkey\n  equals = "0"/,
+  );
+});
+
 test('a channel ID stays on one L2', () => {
   const f = units();
   assert.throws(
