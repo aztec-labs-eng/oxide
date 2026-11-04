@@ -72,6 +72,8 @@ stage "z3: each formula has no farming, and every mainnet flow is live at its ta
   "$PYTHON" -I "$HERE/formulas/prove.py" --results "$RESULTS"
 stage "Every routed mainnet flow has its gas row and config" "$PYTHON" -I "$HERE/subsidy_specs/flow_theorems.py" --problems
 stage "solift: each model links to the bytecode, and its theorems hold" solift_stage
+stage "The models that solift extracts equal the formulas" \
+  "$PYTHON" -I "$HERE/subsidy_specs/equivalence.py" "$WORK/equivalence"
 stage "The generated Solidity gives the z3 model's result on every vector" vectors_stage
 stage "Halmos: each contract is its formula, the reads, the known gaps, and the operator facts they rest on" halmos_stage
 stage "The registry finds every shape of subsidy and refuses missing evidence" \
