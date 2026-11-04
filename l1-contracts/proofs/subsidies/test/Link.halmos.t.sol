@@ -98,7 +98,7 @@ contract DepositSubsidyLinkHalmosTest is DepositSubsidySetup {
     meter.calldataGas = _m.calldataGas;
     meter.executorHeadGas = _m.executorHeadGas;
     (bool codeOk, bytes memory codeOut) = address(subsidy)
-      .call(abi.encodeCall(subsidy.exposedPricedGas, (Intent.wrap(_m.intent), _sweepToken(_m.tokenChoice), meter)));
+      .call(abi.encodeCall(subsidy.exposedPricedGasFor, (Intent.wrap(_m.intent), _sweepToken(_m.tokenChoice), meter)));
     SubsidyFormulas.DepositPricedGasInputs memory inputs = SubsidyFormulas.DepositPricedGasInputs({
       baseCeiling: _m.baseCeiling,
       tokenKind: _m.tokenChoice < 3 ? _m.tokenChoice : 3,
