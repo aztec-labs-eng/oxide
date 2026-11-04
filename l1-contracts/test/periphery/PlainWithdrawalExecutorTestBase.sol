@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: Apache-2.0
+pragma solidity >=0.8.27;
+
+import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
+import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {OxidePortal} from "@core/OxidePortal.sol";
+import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
+import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
+import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
+import {MultiStepExecutorHelpers} from "@test/periphery/MultiStepExecutorTestBase.sol";
+
+abstract contract PlainWithdrawalExecutorHelpers is MultiStepExecutorHelpers {
+  bytes32 internal constant RECOVERY_SALT = keccak256("recovery-salt");
+  uint256 internal constant RECOVERY_KEY = 0xB0B;
+
+  function _recoveryAccount() internal pure returns (address) {
+    return vm.addr(RECOVERY_KEY);
+  }
+
+  function _recoveryCommitment() internal pure returns (bytes32) {
+    return RecoveryCommitmentLib.deriveRecoveryCommitment(RECOVERY_SALT, _recoveryAccount());
+  }
+
+  function _daiPayload(address _recipient, uint256 _relayerTip) internal pure returns (bytes memory) {
+    return abi.encode(_recipient, _relayerTip);
+  }
+
+  function _stablecoinPayload(address _recipient, uint256 _relayerTip, address _outputToken, uint256 _minOut)
+    internal
+    pure
+    returns (bytes memory)
+  {
+    return abi.encode(_recipient, _relayerTip, _outputToken, _minOut, _recoveryCommitment());
+  }
+
+  function _recoverySignature(
+    PlainWithdrawalExecutor _executor,
+    bytes32 _withdrawalId,
+    address _recipient,
+    uint256 _deadline,
+    uint256 _key
+  ) internal view returns (bytes memory) {
+    bytes32 digest = keccak256(abi.encode(address(_executor), block.chainid, _withdrawalId, _recipient, _deadline));
+    return AccountSignatures.k1(_key, MessageHashUtils.toEthSignedMessageHash(digest));
+  }
+
+  function _recover(
+    PlainWithdrawalExecutor _executor,
+    IOxidePortal.WithdrawArgs memory _args,
+    address _recipient,
+    uint256 _deadline
+  ) internal {
+    bytes memory signature = _recoverySignature(_executor, _args.withdrawalId, _recipient, _deadline, RECOVERY_KEY);
+    _executor.recover(_args, RECOVERY_SALT, _recoveryAccount(), signature, _recipient, _deadline);
+  }
+
+  function _relayedArgs(
+    OxidePortal _portal,
+    PlainWithdrawalExecutor _executor,
+    uint256 _amount,
+    uint256 _proverTip,
+    bytes memory _userPayload,
+    address _relayer
+  ) internal returns (IOxidePortal.WithdrawArgs memory) {
+    return _withdrawArgsFor(_portal, address(_executor), _amount, _proverTip, _userPayload, abi.encodePacked(_relayer));
+  }
+}
