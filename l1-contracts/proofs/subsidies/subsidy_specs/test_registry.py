@@ -136,6 +136,14 @@ class Evidence(unittest.TestCase):
             found = self.problems(Proved(("x",), ("t",)), record(spec(vectors=vectors, theorems=[theorem("t")])))
             self.assertTrue(any("the vectors did not run or did not all agree" in p for p in found), found)
 
+    def test_a_record_with_no_link_vectors_or_theorems_is_refused_as_missing_evidence(self):
+        bare = {**spec(), "link": None, "vectors": None, "theorems": None}
+        found = self.problems(Proved(("x",), ("t",)), {**record(bare), "link": None})
+        self.assertIn("solift: the record has no operator checks", found)
+        self.assertIn("X: spec x has no link check", found)
+        self.assertIn("X: spec x: the vectors did not run or did not all agree (None of 0)", found)
+        self.assertIn("X: no spec of X has the theorem t", found)
+
     def test_a_record_with_a_failure_or_a_failed_operator_check_is_refused(self):
         found = self.problems(Proved(("x",), ("t",)), record(spec(theorems=[theorem("t")]), failures=("boom",)))
         self.assertIn("solift: boom", found)

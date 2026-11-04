@@ -221,9 +221,9 @@ def _record_problems(record: dict) -> list[str]:
     found = [f"solift: {failure}" for failure in record.get("failures", [])]
     if not record.get("ok") and not found:
         found.append("solift: the record is not ok")
-    link = record.get("link", {})
-    found += [f"solift: {problem}" for problem in link.get("problems", [])]
-    shared = link.get("shared", [])
+    link = record.get("link") or {}
+    found += [f"solift: {problem}" for problem in link.get("problems") or []]
+    shared = link.get("shared") or []
     if not shared:
         found.append("solift: the record has no operator checks")
     for check in shared:
@@ -237,18 +237,18 @@ def _spec_problems(name: str, spec: dict) -> list[str]:
     contract = _contract_of(spec["target"])
     if contract not in (name, f"{name}Harness"):
         found.append(f"{name}: spec {spec['spec']} targets {spec['target']}, which is not a function of {name}")
-    links = spec.get("link", [])
+    links = spec.get("link") or []
     if not any(c.get("check") == "check_link" for c in links):
         found.append(f"{name}: spec {spec['spec']} has no link check")
     for check in links:
         if check.get("verdict") != "PASS":
             found.append(f"{name}: spec {spec['spec']}: {check.get('check')} gave {check.get('verdict')}")
-    vectors = spec.get("vectors", {})
+    vectors = spec.get("vectors") or {}
     count, agree = vectors.get("count", 0), vectors.get("agree")
     if not count or agree != count:
         found.append(f"{name}: spec {spec['spec']}: the vectors did not run or did not all agree ({agree} of {count})")
     if not spec.get("ok") or spec.get("failures"):
-        found.append(f"{name}: spec {spec['spec']} has failures: {'; '.join(spec.get('failures', []))}")
+        found.append(f"{name}: spec {spec['spec']} has failures: {'; '.join(spec.get('failures') or [])}")
     return found
 
 
@@ -286,7 +286,7 @@ def problems(record: dict, halmos_log: str, contracts: dict | None = None, entri
     for name in sorted(entries.keys() - contracts.keys()):
         found.append(f"the registry names {name}, which is not a subsidy under l1-contracts/src")
     found += _record_problems(record)
-    specs = {spec["spec"]: spec for spec in record.get("specs", [])}
+    specs = {spec["spec"]: spec for spec in record.get("specs") or []}
     passes = halmos_passes(halmos_log)
     for name, entry in entries.items():
         if isinstance(entry, Exempt):
@@ -301,7 +301,7 @@ def problems(record: dict, halmos_log: str, contracts: dict | None = None, entri
                 found.append(f"{name}: names the spec {spec_name}, which the solift record does not have")
                 continue
             found += _spec_problems(name, specs[spec_name])
-            for result in specs[spec_name]["theorems"]:
+            for result in specs[spec_name].get("theorems") or []:
                 if result["id"] in theorems:
                     found.append(f"{name}: two specs of {name} have the theorem {result['id']}")
                 theorems[result["id"]] = result
