@@ -3,7 +3,6 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {USDC, USDT} from "@periphery/ThreePoolLib.sol";
 import {
   DepositSubsidyHarness,
   PlainWithdrawalSubsidyHarness,
@@ -33,19 +32,6 @@ contract DepositSubsidySetup is Test {
   function _configure(uint128 _targetRelayerProfit, uint128 _maxSubsidy) internal {
     vm.prank(OWNER);
     subsidy.setDepositConfig(_targetRelayerProfit, _maxSubsidy, 0);
-  }
-
-  function _sweepToken(uint8 _choice) internal view returns (address) {
-    if (_choice == 0) {
-      return address(token);
-    }
-    if (_choice == 1) {
-      return address(USDC);
-    }
-    if (_choice == 2) {
-      return address(USDT);
-    }
-    return address(0xBAD);
   }
 }
 
