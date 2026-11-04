@@ -49,7 +49,6 @@ const STABLECOIN_USER_PAYLOAD_PARAMETERS = [
   { type: 'uint256' },
   { type: 'bytes32' },
 ] as const;
-const STABLECOIN_USER_PAYLOAD_BYTES = 160;
 const RECOVERY_COMMITMENT_BITS = 248n;
 
 /** A withdrawal that the executor pays in USDC or USDT. Only on mainnet, where the executor's swaps exist. */
@@ -75,26 +74,6 @@ export function encodeStablecoinWithdrawalPayload(payload: StablecoinWithdrawalP
     ]).slice(2),
     'hex',
   );
-}
-
-export function decodeStablecoinWithdrawalPayload(payload: Buffer): StablecoinWithdrawalPayload {
-  assertPayloadLength(payload, STABLECOIN_USER_PAYLOAD_BYTES, 'Stablecoin withdrawal user');
-  assertCanonicalAddressWord(payload, 0, 'Stablecoin withdrawal recipient');
-  assertCanonicalAddressWord(payload, 64, 'Stablecoin withdrawal output token');
-  const [recipient, relayerTip, outputToken, minOut, recoveryCommitment] = decodeAbiParameters(
-    STABLECOIN_USER_PAYLOAD_PARAMETERS,
-    `0x${payload.toString('hex')}`,
-  );
-  const ethRecipient = EthAddress.fromString(recipient);
-  assertStablecoinWithdrawalRecipient(ethRecipient);
-  assertStablecoinRecoveryCommitment(recoveryCommitment);
-  return {
-    recipient: ethRecipient,
-    relayerTip,
-    outputToken: EthAddress.fromString(outputToken),
-    minOut,
-    recoveryCommitment,
-  };
 }
 
 function assertStablecoinRecoveryCommitment(recoveryCommitment: Hex): void {

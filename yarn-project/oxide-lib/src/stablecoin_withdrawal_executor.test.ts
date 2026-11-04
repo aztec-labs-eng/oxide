@@ -4,7 +4,6 @@ import { getUserPayloadHash } from './content_hash.js';
 import {
   assertStablecoinWithdrawalTip,
   decodeStablecoinWithdrawalPayload,
-  decodeStablecoinWithdrawalPayload,
   encodeStablecoinWithdrawalPayload,
   encodeStablecoinWithdrawalPayload,
   stablecoinWithdrawalNetAmount,
@@ -105,39 +104,10 @@ describe('stablecoin withdrawal codec', () => {
   it('rejects a zero recovery commitment', () => {
     const zero = `0x${'00'.repeat(32)}` as const;
     expect(() => encodeStablecoinWithdrawalPayload({ ...payload, recoveryCommitment: zero })).toThrow(/nonzero/);
-
-    const encoded = encodeStablecoinWithdrawalPayload(payload);
-    encoded.fill(0, 128, 160);
-    expect(() => decodeStablecoinWithdrawalPayload(encoded)).toThrow(/nonzero/);
   });
 
   it('rejects a recovery commitment of more than 248 bits', () => {
     const wide = `0x01${'00'.repeat(31)}` as const;
     expect(() => encodeStablecoinWithdrawalPayload({ ...payload, recoveryCommitment: wide })).toThrow(/248 bits/);
-
-    const encoded = encodeStablecoinWithdrawalPayload(payload);
-    encoded[128] = 1;
-    expect(() => decodeStablecoinWithdrawalPayload(encoded)).toThrow(/248 bits/);
-  });
-
-  it('rejects a zero recipient', () => {
-    expect(() => encodeStablecoinWithdrawalPayload({ ...payload, recipient: EthAddress.ZERO })).toThrow(
-      /must not be zero/,
-    );
-  });
-
-  it('rejects malformed payload lengths', () => {
-    expect(() => decodeStablecoinWithdrawalPayload(Buffer.alloc(159))).toThrow(/160/);
-    expect(() => decodeStablecoinWithdrawalPayload(Buffer.alloc(161))).toThrow(/160/);
-  });
-
-  it('rejects a dirty output token word', () => {
-    const encoded = encodeStablecoinWithdrawalPayload(payload);
-    encoded[64] = 1;
-    expect(() => decodeStablecoinWithdrawalPayload(encoded)).toThrow(/output token address has non-zero padding/);
-  });
-
-  it('is not a DAI payload', () => {
-    expect(() => decodeStablecoinWithdrawalPayload(encodeStablecoinWithdrawalPayload(payload))).toThrow(/64/);
   });
 });

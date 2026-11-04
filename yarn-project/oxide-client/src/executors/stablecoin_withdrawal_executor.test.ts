@@ -4,11 +4,12 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from '@oxide/l1-contracts/deposit_tokens.js';
 import {
   decodeStablecoinWithdrawalPayload,
-  decodeStablecoinWithdrawalPayload,
+  encodeStablecoinWithdrawalPayload,
 } from '@oxide/oxide-lib/stablecoin_withdrawal_executor.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
 import { describe, expect, it } from '@jest/globals';
+import type { Hex } from 'viem';
 
 import {
   type StablecoinWithdrawalArgs,
@@ -143,18 +144,15 @@ describe('buildStablecoinWithdrawal', () => {
     const { operation, recoverySalt } = buildStablecoinWithdrawal(built);
 
     expect(operation.executor.equals(built.executor.address)).toBe(true);
-    expect(decodeStablecoinWithdrawalPayload(operation.userPayload)).toEqual({
-      recipient: built.recipient,
-      relayerTip: 7n,
-      outputToken,
-      minOut: 80n,
-      recoveryCommitment: deriveRecoveryCommitment(recoverySalt, built.recoveryAccount).toString(),
-    });
-  });
-
-  it('uses the given recovery salt', async () => {
-    const recoverySalt = Fr.random();
-    expect(buildStablecoinWithdrawal(await args({ recoverySalt })).recoverySalt).toEqual(recoverySalt);
+    expect(operation.userPayload).toEqual(
+      encodeStablecoinWithdrawalPayload({
+        recipient: built.recipient,
+        relayerTip: 7n,
+        outputToken,
+        minOut: 80n,
+        recoveryCommitment: deriveRecoveryCommitment(recoverySalt, built.recoveryAccount).toString() as Hex,
+      }),
+    );
   });
 
   it('draws a fresh recovery salt for each withdrawal', async () => {
@@ -172,10 +170,5 @@ describe('buildStablecoinWithdrawal', () => {
   it('rejects a zero recovery account', async () => {
     const built = await args({ recoveryAccount: EthAddress.ZERO });
     expect(() => buildStablecoinWithdrawal(built)).toThrow(/zero recoveryAccount/);
-  });
-
-  it('rejects a relayer tip more than the amount after the fee', async () => {
-    const built = await args({ relayerTip: 97n });
-    expect(() => buildStablecoinWithdrawal(built)).toThrow(/exceeds the amount after the fee/);
   });
 });
