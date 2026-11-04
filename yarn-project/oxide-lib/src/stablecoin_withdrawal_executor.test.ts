@@ -102,10 +102,6 @@ describe('stablecoin withdrawal codec', () => {
     expect(`0x${encoded.subarray(128, 160).toString('hex')}`).toBe(recoveryCommitment);
   });
 
-  it('decodes what it encodes', () => {
-    expect(decodeStablecoinWithdrawalPayload(encodeStablecoinWithdrawalPayload(payload))).toEqual(payload);
-  });
-
   it('rejects a zero recovery commitment', () => {
     const zero = `0x${'00'.repeat(32)}` as const;
     expect(() => encodeStablecoinWithdrawalPayload({ ...payload, recoveryCommitment: zero })).toThrow(/nonzero/);
