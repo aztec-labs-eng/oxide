@@ -47,6 +47,14 @@ describe('readManifest', () => {
     expect(fetchFn.urls).toEqual([MANIFEST_URL]);
   });
 
+  it('reads the current fields of a deployment that lists revisions', () => {
+    const revisions = [{ updatedAt: 'first', gitSha: 'sha-1', nameRegistry: OTHER, bridges: [{ bridgeId: 'brg-1' }] }];
+    const manifest = parseManifest(MANIFEST_URL, manifestDocument([entry({ portal: PORTAL_A, revisions })]));
+
+    expect(manifest.deployments).toHaveLength(1);
+    expect(manifest.deployments[0].nameRegistry).toBe(NAME_REGISTRY);
+  });
+
   it('rejects an HTTP error', async () => {
     const fetchFn = fakeFetch({ ok: false, status: 503, body: {} });
 

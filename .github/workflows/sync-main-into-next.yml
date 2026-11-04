@@ -1,13 +1,17 @@
 name: Sync main into next
 
-# Every night before the nightly deployment (02:00 UTC), merges main into next through a PR that merges itself when CI
+# Every night before the nightly deployment (02:00 UTC), merges main into next through a PR, and merges the PR when CI
 # passes. The PR must merge with a merge commit: a squash or a rebase drops the main parent, and the next sync then
 # shows again the conflicts that this one resolved.
+#
+# GitHub auto-merge does not use the review bypass of the App, so the merge job merges the PR itself. It runs after the
+# sync job, and again each time CI - Required completes on the sync branch.
 #
 # The PR author is the oxide-bot GitHub App, with read and write access to contents, pull requests and workflows. A PR
 # that GITHUB_TOKEN opens does not start CI, so the App is necessary. The App can bypass the review rule of next, but
 # not its required checks. The PR contains only the merge commit of the App and commits of main, which have their own
 # review:
+# - The merge job merges only the head commit on which ci-required passed. The ruleset of next also requires it.
 # - The App key is in the sync-next environment, which only main can use. A workflow on another branch cannot read it.
 # - Only the App can push to bot/** branches (ruleset), so no person can add a commit to the PR that merges itself.
 #
@@ -17,13 +21,13 @@ on:
   schedule:
     - cron: '0 0 * * *'
   workflow_dispatch:
+  workflow_run:
+    workflows: [CI - Required]
+    types: [completed]
+    branches: [bot/sync-main-into-next]
 
 permissions:
   contents: read
-
-concurrency:
-  group: sync-main-into-next
-  cancel-in-progress: false
 
 env:
   SYNC_BRANCH: bot/sync-main-into-next
@@ -31,10 +35,13 @@ env:
 jobs:
   sync:
     name: Merge main into next
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name != 'workflow_run' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment: sync-next
     timeout-minutes: 10
+    concurrency:
+      group: sync-main-into-next
+      cancel-in-progress: false
     steps:
       - name: Get the App token
         id: app-token
@@ -64,7 +71,9 @@ jobs:
           git fetch origin main next
           git fetch origin "+refs/heads/$SYNC_BRANCH:refs/remotes/origin/$SYNC_BRANCH" 2>/dev/null || true
 
-          pr=$(gh pr list --base next --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // empty')
+          # --head matches the branch name in forks too, so keep only a PR from this repository that the App opened.
+          pr=$(gh pr list --base next --head "$SYNC_BRANCH" --state open --json number,isCrossRepository,author \
+            --jq "[.[] | select((.isCrossRepository | not) and .author.login == \"app/$APP_SLUG\")][0].number // empty")
 
           if git merge-base --is-ancestor origin/main origin/next; then
             # A person merged main in another PR. An open sync PR is now out of date.
@@ -113,7 +122,62 @@ jobs:
               'Merge it with "Create a merge commit". Do not squash or rebase: that drops the main parent, and the next sync shows the same conflicts again.')
             pr=$(gh pr create --base next --head "$SYNC_BRANCH" --title "chore: merge main into next" --body "$body" | grep -oE '[0-9]+$')
           fi
-          if [[ $(gh pr view "$pr" --json autoMergeRequest --jq '.autoMergeRequest != null') != true ]]; then
-            gh pr merge "$pr" --auto --merge
+          echo "Sync PR: #$pr merges main@$(git rev-parse --short origin/main)" >> "$GITHUB_STEP_SUMMARY"
+
+  merge:
+    name: Merge the sync PR when CI passes
+    needs: sync
+    # The sync job does not run on workflow_run. It fails on conflicts, and then there is nothing to merge.
+    if: >-
+      always() && github.ref == 'refs/heads/main' &&
+      (needs.sync.result == 'success' || needs.sync.result == 'skipped') &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    environment: sync-next
+    timeout-minutes: 5
+    concurrency:
+      group: sync-main-into-next-merge
+      cancel-in-progress: false
+    permissions:
+      checks: read
+      contents: read
+    steps:
+      - name: Get the App token
+        id: app-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.OXIDE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.OXIDE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+
+      - name: Merge the sync PR with a merge commit
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          # The App has no checks permission, so GITHUB_TOKEN reads the checks.
+          CHECKS_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # --head matches the branch name in forks too, so keep only a PR from this repository that the App opened.
+          read -r pr sha < <(gh pr list --base next --head "$SYNC_BRANCH" --state open \
+            --json number,headRefOid,isCrossRepository,author \
+            --jq "[.[] | select((.isCrossRepository | not) and .author.login == \"app/$APP_SLUG\")][0]
+              | select(.) | \"\(.number) \(.headRefOid)\"") || true
+          if [[ -z ${pr:-} ]]; then
+            echo "No open sync PR."
+            exit 0
           fi
-          echo "Sync PR: #$pr merges main@$(git rev-parse --short origin/main) (auto-merge with a merge commit)" >> "$GITHUB_STEP_SUMMARY"
+
+          ci=$(GH_TOKEN=$CHECKS_TOKEN gh api "repos/$GH_REPO/commits/$sha/check-runs?check_name=ci-required" \
+            --jq '[.check_runs[] | select(.app.slug == "github-actions")] | sort_by(.started_at) | last | .conclusion // ""')
+          if [[ $ci != success ]]; then
+            echo "ci-required on $sha is '${ci:-not complete}'. The merge waits." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # The App bypasses only the review rule of next. The required checks still apply.
+          gh pr merge "$pr" --merge --admin --match-head-commit "$sha"
+          echo "Merged sync PR #$pr at $sha." >> "$GITHUB_STEP_SUMMARY"

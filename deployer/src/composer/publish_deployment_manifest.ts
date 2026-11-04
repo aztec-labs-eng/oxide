@@ -8,15 +8,21 @@ import { deployEnvironment } from '../lib/environment.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
 import { type DeploymentType, type Entry, entryUnit, hasChannel, upgradeEntry } from './compose_deployment.js';
+import { deletedEntryValues } from './entry_diff.js';
 
 // Every public file is written here, and nothing else writes one. Category files label new deployments by version
 // and backfilled history by deployment ID. The environment file lists every deployment that has a channel by its
 // deployment ID, for relayers. Nothing writes the environment's `current.json`. Schema 5 lists each deployment's
-// bridges; a schema 4 file is rewritten in the schema 5 shape, one bridge for each deployment.
+// bridges; a schema 4 file is rewritten in the schema 5 shape, one bridge for each deployment. A republished
+// deployment keeps, in `revisions`, the values that each republication overwrote or removed.
 export type PublicRelease = Omit<Entry, 'warnings'> & {
   label: string;
   legacySource?: { url: string; sha256: string };
+  revisions?: PublicRevision[];
 };
+// The values that one republication overwrote or removed, in the shape of the entry, with the `updatedAt` and
+// `gitSha` of the replaced release. Each changed bridge keeps its `bridgeId`. Added values are not listed.
+export type PublicRevision = { updatedAt: string; gitSha: string } & Record<string, unknown>;
 export type PublicReleases = { schemaVersion: '5'; deployments: PublicRelease[] };
 export type ReleaseBump = 'minor' | 'patch';
 type PublicObject = { value: unknown; etag: string };
@@ -55,6 +61,18 @@ function withoutWarnings<T extends object>(value: T): Omit<T, 'warnings'> {
   return publicValue;
 }
 
+// The release that replaces `stored`: it keeps the stored revisions, and adds one when the entry overwrites or
+// removes a value of the stored release.
+function nextRelease(stored: PublicRelease | undefined, entry: Entry, label: string): PublicRelease {
+  const release = { ...withoutWarnings(entry), label };
+  const revisions = [...(stored?.revisions ?? [])];
+  if (stored) {
+    const deleted = deletedEntryValues(stored, release);
+    if (Object.keys(deleted).length) revisions.push({ updatedAt: stored.updatedAt, gitSha: stored.gitSha, ...deleted });
+  }
+  return { ...release, revisions };
+}
+
 function portalsOf(release: { bridges: { portal: string }[] }): string[] {
   return release.bridges.map(bridge => bridge.portal.toLowerCase());
 }
@@ -68,7 +86,7 @@ function storedSchema(document: Record<string, unknown>, what: string): void {
 
 // The environment file lists each deployment with its Portals, labelled by deployment ID. A bridge that stays in a
 // later deployment is listed under both. A deployment that drops a Portal it listed has moved, and is rejected.
-// Republishing a deployment replaces its entry.
+// Republishing a deployment replaces its entry and keeps its revisions.
 export function upsertEnvironmentRelease(
   value: unknown,
   entry: Entry,
@@ -94,7 +112,7 @@ export function upsertEnvironmentRelease(
   const sameLabel = releases.find(stored => stored.deploymentId === entry.deploymentId);
   const dropped = sameLabel ? portalsOf(sameLabel).filter(portal => !portalsOf(entry).includes(portal)) : [];
   requireValue(dropped.length === 0, `${entry.deploymentId} is already listed for Portals ${dropped.join(', ')}`);
-  const release: PublicRelease = { ...withoutWarnings(entry), label: entry.deploymentId };
+  const release = nextRelease(sameLabel, entry, entry.deploymentId);
   const index = releases.findIndex(stored => stored.deploymentId === entry.deploymentId);
   if (index === -1) releases.push(release);
   else releases[index] = release;
@@ -149,7 +167,7 @@ export function upsertRelease(
   else if (!latest) label = `v${majorVersion}.0.0`;
   else if (bump === 'minor') label = `v${majorVersion}.${latest.minor + 1n}.0`;
   else label = `v${majorVersion}.${latest.minor}.${latest.patch + 1n}`;
-  const release: PublicRelease = { ...withoutWarnings(entry), label };
+  const release = nextRelease(index === -1 ? undefined : releases[index], entry, label);
   if (index === -1) releases.push(release);
   else releases[index] = release;
   return { releases: { schemaVersion: '5', deployments: releases.sort(byDeploymentId) }, release };

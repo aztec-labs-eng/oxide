@@ -24,7 +24,7 @@ const bucket = 'oxide-releases-dev-test';
 const entry = (deploymentId: string, updatedAt = 'first') =>
   ({ deploymentId, bridges: [{ portal: `portal-${deploymentId}` }], updatedAt }) as unknown as Entry;
 const release = (deploymentId: string, label: string, updatedAt = 'first') =>
-  ({ ...entry(deploymentId, updatedAt), label }) as PublicRelease;
+  ({ ...entry(deploymentId, updatedAt), label, revisions: [] }) as PublicRelease;
 
 test('first release in a major path is vX.0.0 regardless of bump', () => {
   const first = entry('dep-v8');
@@ -137,7 +137,7 @@ const channelEntry = (deploymentId: string, portal: string | string[], updatedAt
     updatedAt,
   }) as unknown as Entry;
 const listed = (deploymentId: string, portal: string | string[], updatedAt = 'first') =>
-  ({ ...channelEntry(deploymentId, portal, updatedAt), label: deploymentId }) as PublicRelease;
+  ({ ...channelEntry(deploymentId, portal, updatedAt), label: deploymentId, revisions: [] }) as PublicRelease;
 const empty = { schemaVersion: '5', deployments: [] };
 
 test('the environment list has one entry per deployment, labelled by deployment ID', () => {
@@ -158,6 +158,32 @@ test('the environment list has one entry per deployment, labelled by deployment 
   // A deployment can gain a Portal.
   const grown = upsertEnvironmentRelease(second.releases, channelEntry('dep-v8', ['0xAA', '0xCC'], 'later'));
   assert.deepEqual(grown.releases.deployments[0], listed('dep-v8', ['0xAA', '0xCC'], 'later'));
+});
+
+test('republishing keeps the revisions and adds the values each update overwrote or removed', () => {
+  const published = (forwardingTable: string, updatedAt: string, gitSha: string) =>
+    ({ ...channelEntry('dep-v8', '0xAA', updatedAt), gitSha, forwardingTable }) as unknown as Entry;
+  // A release published before revisions existed starts with none.
+  const { revisions: _none, ...stored } = { ...published('0x01', 'first', 'sha-1'), label: 'v1.0.0', revisions: [] };
+  const second = upsertRelease({ schemaVersion: '5', deployments: [stored] }, published('0x02', 'second', 'sha-2'), '1');
+  assert.deepEqual(second.release.revisions, [{ updatedAt: 'first', gitSha: 'sha-1', forwardingTable: '0x01' }]);
+  // An update that changes only publication fields adds no revision.
+  const same = upsertRelease(second.releases, published('0x02', 'third', 'sha-3'), '1');
+  assert.deepEqual(same.release.revisions, second.release.revisions);
+  const fourth = upsertRelease(same.releases, published('0x04', 'fourth', 'sha-4'), '1');
+  assert.deepEqual(fourth.release.revisions, [
+    { updatedAt: 'first', gitSha: 'sha-1', forwardingTable: '0x01' },
+    { updatedAt: 'third', gitSha: 'sha-3', forwardingTable: '0x02' },
+  ]);
+  assert.equal((fourth.release as unknown as { forwardingTable: string }).forwardingTable, '0x04');
+  assert.equal(fourth.release.label, 'v1.0.0');
+
+  // The environment list keeps the same history.
+  const environment = upsertEnvironmentRelease(
+    upsertEnvironmentRelease(empty, published('0x01', 'first', 'sha-1')).releases,
+    published('0x02', 'second', 'sha-2'),
+  );
+  assert.deepEqual(environment.release.revisions, [{ updatedAt: 'first', gitSha: 'sha-1', forwardingTable: '0x01' }]);
 });
 
 test('the environment list lists a kept bridge under every deployment, and rejects a deployment that drops a Portal', () => {
