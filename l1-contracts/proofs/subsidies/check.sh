@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The subsidy proof check (README.md). CI runs it in ci-forge.yml.
-# Needs aztec-forge and the Python packages in requirements.txt. PYTHON and HALMOS override the commands.
+# Needs aztec-forge and the Python packages in requirements.txt. PYTHON, HALMOS and SOLIFT override the commands.
 # Each stage runs even when an earlier one fails, so one run shows every failure. The check fails at the end.
 set -uo pipefail
 
@@ -8,12 +8,16 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 L1=$(cd "$HERE/../.." && pwd)
 PYTHON=${PYTHON:-python3}
 HALMOS=${HALMOS:-halmos}
+SOLIFT=${SOLIFT:-solift}
 export FOUNDRY_PROFILE=subsidy-proofs
+# solift builds and tests with this forge, in the solift stage and in every script that loads the models.
+export SOLIFT_FORGE=aztec-forge
 
 SHIM=$(mktemp -d)
 LOG=$(mktemp)
 RESULTS=$(mktemp)
-trap 'rm -rf "$SHIM" "$LOG" "$RESULTS"' EXIT
+WORK=$(mktemp -d)
+trap 'rm -rf "$SHIM" "$LOG" "$RESULTS" "$WORK"' EXIT
 
 FAILED=()
 stage() {
@@ -25,6 +29,13 @@ stage() {
 
 vectors_stage() {
   "$PYTHON" -I "$HERE/formulas/gen.py" --vectors && (cd "$L1" && aztec-forge test)
+}
+
+# solift runs every spec of subsidy_specs/specs.py: it extracts each model from the source, links it to the bytecode with
+# Halmos, samples vectors, and proves the theorems. It fails when a result is not the expected one.
+solift_stage() {
+  (cd "$HERE" && PYTHONDONTWRITEBYTECODE=1 "$SOLIFT" run subsidy_specs.specs:SPECS --root "$L1" \
+    --workspace "$WORK/solift" --results "$WORK/solift-results.json")
 }
 
 # Halmos calls `forge`, and needs build outputs with the AST: it skips, with only a warning, a contract whose cached
@@ -59,6 +70,8 @@ halmos_stage() {
 stage "The generated files match formulas/subsidies.py" "$PYTHON" -I "$HERE/formulas/gen.py" --check
 stage "z3: each formula has no farming, and every mainnet flow is live at its target" \
   "$PYTHON" -I "$HERE/formulas/prove.py" --results "$RESULTS"
+stage "Every routed mainnet flow has its gas row and config" "$PYTHON" -I "$HERE/subsidy_specs/flow_theorems.py" --problems
+stage "solift: each model links to the bytecode, and its theorems hold" solift_stage
 stage "The generated Solidity gives the z3 model's result on every vector" vectors_stage
 stage "Halmos: each contract is its formula, the reads, the known gaps, and the operator facts they rest on" halmos_stage
 stage "The registry finds every shape of subsidy and refuses missing evidence" \
