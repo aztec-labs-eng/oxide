@@ -63,6 +63,7 @@ export {
   type ProverClaim,
   type ProverClaimArgs,
   type ExecutorCall,
+  type WithdrawArgs,
   encodeExecutorCall,
   OxidePortalContract,
 } from './oxide_portal.js';
@@ -202,6 +203,7 @@ export type { K1PointArg, UserRecordArg, ResolverOperatorArg } from './account_m
 export { callResolve, encodeResolve, resolveName, resolveWithProof } from './sipa_resolver.js';
 export {
   SipaIntent,
+  computeSIPAAddress,
   encodeDeploySIPA,
   predictSIPA,
   readApprovedTable,

@@ -142,9 +142,19 @@ test('the name-core seed holds the fee token, the registration terms and the swe
     () => parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: { ...sweepGasCeilings, userOp: '1' } } }),
     /unknown intent: userOp/,
   );
+  // A ceiling of 0 stops the add-passkey subsidy. Deposits and registrations keep theirs.
+  const unsubsidized = { ...sweepGasCeilings, add_passkey: '0' };
+  assert.deepEqual(parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: unsubsidized } }), {
+    ...fees,
+    sweepGasCeilings: unsubsidized,
+  });
   assert.throws(
     () => parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: { deposit: '0' } } }),
     /deposit sweep gas ceiling must be positive/,
+  );
+  assert.throws(
+    () => parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: { registration: '0' } } }),
+    /registration sweep gas ceiling must be positive/,
   );
   assert.throws(() => parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: {} } }), /must list an intent/);
   // Sweep fees are per token, so the forwarding table holds them.
@@ -171,9 +181,10 @@ test('every checked-in name-core seed has the sweep gas ceilings that the forge 
     .filter(directory => existsSync(directory))
     .flatMap(directory => readdirSync(directory).map(file => path.join(directory, file)));
   assert.ok(files.length > 0);
+  // A ceiling of 0 stops the subsidy, so it is not a measured ceiling.
   for (const file of files)
     for (const [name, gas] of Object.entries(parseNameCoreSeedDocument(JSON.parse(readFileSync(file, 'utf8'))).sweepGasCeilings))
-      assert.equal(gas, ceiling(name), `${path.relative(seeds, file)} ${name}`);
+      if (gas !== '0') assert.equal(gas, ceiling(name), `${path.relative(seeds, file)} ${name}`);
 });
 
 test('accounts keep their owner for life', () => {
@@ -423,6 +434,28 @@ test("each row's deposit subsidy takes the channel's executor", () => {
     /getter = "\$sweepGasCeilings"\n  args = \[1\]\n  before = var\.previousSweepGasCeiling_dai_deposit\n  equals = "290000"/,
   );
 });
+
+test('a ceiling of 0 sets the deposit subsidy to pay nothing for its intent', () => {
+  const row = rowResources('dai', {
+    portal: portal,
+    portalCodeHash: hex('1', 64),
+    token: hex('5', 40),
+    priceFeed: hex('c', 40),
+    priceFeedCodeHash: hex('c', 64),
+    config: ['1', '2', '3'],
+    sweepGasCeilings: { ...sweepGasCeilings, add_passkey: '0' },
+  });
+  // A subsidy that has a ceiling for the intent gets 0, and a new subsidy keeps 0.
+  assert.match(
+    row,
+    /resource "call" "setSweepGasCeiling_dai_add_passkey" \{\n  target = contracts\.depositSubsidy_dai\n  method = "setSweepGasCeiling"\n  args = \[4, "0"\]/,
+  );
+  assert.match(
+    row,
+    /getter = "\$sweepGasCeilings"\n  args = \[4\]\n  before = var\.previousSweepGasCeiling_dai_add_passkey\n  equals = "0"/,
+  );
+});
+
 test('a channel ID stays on one L2', () => {
   const f = units();
   assert.throws(

@@ -58,6 +58,10 @@ const compiledRoute = withdrawalRoute({ token: DAI })
 
 A lane ends at an address with `to`, or at a terminal step with `end`. A swap step takes a `minOut`. `UNBOUNDED` is zero, written out so the choice shows.
 
+## Recovery
+
+Instead of running the route, the recovery account signs `multiStepRecoveryDigest` and anyone sends `encodeMultiStepRecover` to the executor, which pays the withdrawn token to the signed recipient.
+
 ## Guards
 
 A route fails to build when the executor or an adapter would reject it, or when funds would be unprotected: a step that takes the wrong token, an unbounded last swap. The error names the step or the lane.
