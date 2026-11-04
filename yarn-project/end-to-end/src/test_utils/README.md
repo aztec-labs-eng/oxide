@@ -60,7 +60,7 @@ Each kind of operation is a `LadderFlow`: how to prepare one operation, the user
 - **Liveness:** the relayer executes the operation, and the payout covers both the floor that the executor enforced and the gas that the relayer transaction used. The payout is the user's share plus the subsidy's share, and the subsidy pays a share unless the rung is below its range.
 - **No overpay:** the subsidy pays no more than its pricing allows. The withdrawal subsidy pays for no more gas than the relayer transaction used. The deposit subsidy pays at most the gas cost of the relayer transaction plus its profit, which is at most the sweep fee, less the sweep fee.
 
-The withdrawal and refund ladders also have two cases at one condition. The relayer runs the same code for every subsidy, so the deposit suite does not repeat them, but each of its sweeps asserts the condition of the subsidy case:
+The withdrawal ladder also has two cases at one condition. The relayer runs the same code for every subsidy, so the deposit suite does not repeat them, but each of its sweeps asserts the condition of the subsidy case:
 
 - **The subsidy case:** the user's tip or fee is below the relayer's floor, and the subsidy lifts the payout over it. The case asserts that the user's share is below the `minPayout` the relayer sent, so the relayer executed the operation only because the payout it quoted counted the subsidy.
 - **The funding recovery case** (`executeAfterRefill`): with an empty pot the relayer defers the operation, spends no attempt and sends no transaction. Once the pot is funded again, the relayer executes the operation. The base fee and the price stay the same throughout.
@@ -85,5 +85,5 @@ The deposit subsidy pays nothing for a credit below `minCreditedAmount`. A bindi
 5. **Add scenarios as rows.** Use `it.each` rows on one fixture. The rows run in order, and each row measures its own balance changes.
 6. **Register each suite file in CI.** A new `*.test.ts` file needs an entry in the matrix of `.github/workflows/ci-e2e.yml` and in `REQUIRED` of `.github/workflows/ci-required.yml`. The Ratchet step checks that the files and the two lists agree.
 7. **Size the shards.** Each suite file is one CI shard, and it starts its own rollup (about 19 s).
-   - If a shard is almost as long as the slowest shard, split it. Put the body in `<suite>/suite.ts` and add thin shard files, as `e2e_refund_subsidy/` does.
+   - If a shard is almost as long as the slowest shard, split it. Put the body in `<suite>/suite.ts` and add thin shard files, as `e2e_withdrawal_l1_operation_relayer/` does.
    - If small files repeat one setup, fold them into one matrix file.
