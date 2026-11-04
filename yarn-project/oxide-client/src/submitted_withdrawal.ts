@@ -34,18 +34,13 @@ export function buildRecoveryData(
   }));
 }
 
-/** The number of `WithdrawalRecoveryChunk` events of the withdrawal. Each one is a private log of its tx. */
-export function recoveryChunkCount(op: WithdrawOperation) {
-  const [recoveryData] = buildRecoveryData([op], [buildSimulationFinalizationData(op)]);
-  return chunkRecoveryData(recoveryData).length;
-}
-
 /**
  * Throw if the recovery events of the withdrawals do not fit in the private logs of one tx. Only the recovery events
  * are counted: the note logs use the same limit, and proving fails if they push the tx over it.
  */
 export function assertRecoveryChunksFitInTx(withdrawOps: WithdrawOperation[]): void {
-  const chunkCount = withdrawOps.reduce((sum, op) => sum + recoveryChunkCount(op), 0);
+  const recoveryData = buildRecoveryData(withdrawOps, withdrawOps.map(buildSimulationFinalizationData));
+  const chunkCount = recoveryData.reduce((sum, data) => sum + chunkRecoveryData(data).length, 0);
   if (chunkCount > MAX_PRIVATE_LOGS_PER_TX) {
     throw new Error(
       `Withdrawal recovery needs ${chunkCount} private logs, over the ${MAX_PRIVATE_LOGS_PER_TX}-log tx limit. ` +

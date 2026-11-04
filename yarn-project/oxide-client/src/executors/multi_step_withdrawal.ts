@@ -7,7 +7,6 @@ import { withdrawalExecutionAmount } from '@oxide/oxide-lib/executor.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
 import type { WithdrawOperation } from '../l2_operations.js';
-import { recoveryChunkCount } from '../submitted_withdrawal.js';
 import type { FinalizationRequestBroadcastParams } from '../withdrawal_finalization_request.js';
 
 export type MultiStepWithdrawalArgs = {
@@ -25,8 +24,6 @@ export type MultiStepWithdrawalArgs = {
   recoveryAccount: EthAddress;
   /** Hides `recoveryAccount` in the payload. Fresh randomness if omitted. Do not use one salt for two withdrawals. */
   recoverySalt?: Fr;
-  /** The most `WithdrawalRecoveryChunk` events the withdrawal may emit. Each one is a private log the user pays for. */
-  maxRecoveryChunks: number;
   finalizationRequestBroadcastParams?: FinalizationRequestBroadcastParams;
   recoveryMemo?: Buffer;
   authwitNonce?: Fr;
@@ -61,7 +58,7 @@ export function checkedMultiStepRemainder(p: {
   return netAmount - fixedSpend;
 }
 
-/** A withdrawal through the `MultiStepExecutor`. Throws when its recovery data takes over `maxRecoveryChunks`. */
+/** A withdrawal through the `MultiStepExecutor`. */
 export function buildMultiStepWithdrawal(args: MultiStepWithdrawalArgs): MultiStepWithdrawal {
   if (args.recoveryAccount.isZero()) {
     throw new Error('A zero recoveryAccount cannot sign recover, so stuck funds would be lost');
@@ -92,13 +89,6 @@ export function buildMultiStepWithdrawal(args: MultiStepWithdrawalArgs): MultiSt
     recoveryMemo: args.recoveryMemo,
     authwitNonce: args.authwitNonce,
   };
-  const chunks = recoveryChunkCount(operation);
-  if (chunks > args.maxRecoveryChunks) {
-    throw new Error(
-      `The recovery data takes ${chunks} chunks, over maxRecoveryChunks ${args.maxRecoveryChunks}. ` +
-        'Shorten the route or the memo.',
-    );
-  }
   return { operation, recoverySalt };
 }
 

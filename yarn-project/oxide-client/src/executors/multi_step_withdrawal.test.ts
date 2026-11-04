@@ -1,13 +1,11 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
-import { MAX_PRIVATE_LOGS_PER_TX } from '@aztec-labs/constants';
 
 import { decodeMultiStepPayload } from '@oxide/l1-contracts/multi_step/index.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { recoveryChunkCount } from '../submitted_withdrawal.js';
 import {
   type MultiStepWithdrawalArgs,
   buildMultiStepWithdrawal,
@@ -73,18 +71,6 @@ describe('buildMultiStepWithdrawal', () => {
   });
 });
 
-describe('buildMultiStepWithdrawal recovery chunks', () => {
-  it('rejects a withdrawal whose recovery data takes more chunks than maxRecoveryChunks', async () => {
-    const args = await multiStepArgs();
-    const chunks = recoveryChunkCount(buildMultiStepWithdrawal(args).operation);
-
-    expect(() => buildMultiStepWithdrawal({ ...args, maxRecoveryChunks: chunks })).not.toThrow();
-    expect(() => buildMultiStepWithdrawal({ ...args, maxRecoveryChunks: chunks - 1 })).toThrow(
-      `takes ${chunks} chunks, over maxRecoveryChunks ${chunks - 1}`,
-    );
-  });
-});
-
 describe('checkedMultiStepRemainder', () => {
   it('is the amount less the prover tip, the relayer tip, the fee pool cut and the fixed lanes', () => {
     expect(
@@ -110,6 +96,5 @@ async function multiStepArgs(): Promise<MultiStepWithdrawalArgs> {
     amount: 1_000n,
     proverTip: 5n,
     recoveryAccount: EthAddress.random(),
-    maxRecoveryChunks: MAX_PRIVATE_LOGS_PER_TX,
   };
 }
