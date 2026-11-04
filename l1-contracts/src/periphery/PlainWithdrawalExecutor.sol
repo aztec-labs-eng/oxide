@@ -150,8 +150,9 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     uint256 slippageBound = (_amountIn * (ThreePoolLib.BPS_DENOMINATOR - ThreePoolLib.SWAP_MAX_SLIPPAGE_BPS))
       / ThreePoolLib.BPS_DENOMINATOR / ThreePoolLib.STABLE_TO_DAI_DECIMAL_SCALE;
     ASSET.forceApprove(address(THREE_POOL), _amountIn);
+    uint256 balanceBefore = USDT.balanceOf(address(this));
     THREE_POOL.exchange(POOL3_DAI_IDX, POOL3_USDT_IDX, _amountIn, Math.max(_minOut, slippageBound));
-    USDT.safeTransfer(_recipient, USDT.balanceOf(address(this)));
+    USDT.safeTransfer(_recipient, USDT.balanceOf(address(this)) - balanceBefore);
   }
 
   function _decodeUserPayload(bytes calldata _payload) private pure returns (address recipient, uint256 relayerTip) {

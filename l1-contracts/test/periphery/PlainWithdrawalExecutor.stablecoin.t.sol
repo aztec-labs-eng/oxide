@@ -142,6 +142,16 @@ contract PlainWithdrawalExecutorStablecoinTest is PlainWithdrawalExecutorHelpers
     _assertNothingSticks();
   }
 
+  function test_GivenUsdtAlreadyInTheExecutor_WhenRelayed_ThenOnlyTheSwapOutputIsPaid() external {
+    uint256 donation = 123e6;
+    usdt.mint(address(executor), donation);
+
+    _relay(_stablecoinPayload(alice, TIP, address(USDT), USDT_OUT), AMOUNT);
+
+    assertEq(usdt.balanceOf(alice), USDT_OUT);
+    assertEq(usdt.balanceOf(address(executor)), donation);
+  }
+
   function test_GivenAUsdtMinOutBelowTheSlippageBound_WhenRelayed_ThenThe3poolMinimumIsTheBound() external {
     _relay(_stablecoinPayload(alice, TIP, address(USDT), 0), AMOUNT);
 
