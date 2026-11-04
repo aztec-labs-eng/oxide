@@ -71,7 +71,9 @@ jobs:
           git fetch origin main next
           git fetch origin "+refs/heads/$SYNC_BRANCH:refs/remotes/origin/$SYNC_BRANCH" 2>/dev/null || true
 
-          pr=$(gh pr list --base next --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // empty')
+          # --head matches the branch name in forks too, so keep only a PR from this repository that the App opened.
+          pr=$(gh pr list --base next --head "$SYNC_BRANCH" --state open --json number,isCrossRepository,author \
+            --jq "[.[] | select((.isCrossRepository | not) and .author.login == \"app/$APP_SLUG\")][0].number // empty")
 
           if git merge-base --is-ancestor origin/main origin/next; then
             # A person merged main in another PR. An open sync PR is now out of date.
@@ -154,12 +156,16 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
           # The App has no checks permission, so GITHUB_TOKEN reads the checks.
           CHECKS_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          read -r pr sha < <(gh pr list --base next --head "$SYNC_BRANCH" --state open --json number,headRefOid \
-            --jq '.[0] | select(.) | "\(.number) \(.headRefOid)"') || true
+          # --head matches the branch name in forks too, so keep only a PR from this repository that the App opened.
+          read -r pr sha < <(gh pr list --base next --head "$SYNC_BRANCH" --state open \
+            --json number,headRefOid,isCrossRepository,author \
+            --jq "[.[] | select((.isCrossRepository | not) and .author.login == \"app/$APP_SLUG\")][0]
+              | select(.) | \"\(.number) \(.headRefOid)\"") || true
           if [[ -z ${pr:-} ]]; then
             echo "No open sync PR."
             exit 0
