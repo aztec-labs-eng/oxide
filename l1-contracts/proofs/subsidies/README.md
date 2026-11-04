@@ -63,7 +63,7 @@ To add a subsidy, or to change how one prices or pays:
 
 ## Liveness of each mainnet flow
 
-![Each mainnet flow is live up to its target: one corner check per flow, extended to every lower price by the domination theorem, from forge-pinned gas bounds](docs/flow-liveness.png)
+![Each mainnet flow is live up to its target: solift proves one flow theorem per flow at its target corner, from forge-pinned gas bounds, and the domination theorem extends it to every lower price](docs/flow-liveness.png)
 
 The `deposit-quote` spec proves this theorem, `liveness-dominates-lower-prices`, for every config:
 
