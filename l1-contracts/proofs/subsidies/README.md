@@ -80,6 +80,19 @@ The e2e rungs of `e2e_deposit_subsidy/sweeps` check the chain-checked rows again
 
 `formulas/limits.py` is a tool for config decisions. For each flow, it prints the highest gas price at which the flow is live, and the smallest `maxSubsidyPerOperation` and `targetRelayerProfit` that meet its target.
 
+## The same theorems on solift
+
+The check is moving to [solift](https://github.com/vezenovm/solift) (OX-2393), which extracts the model of each function from its source, so that nobody writes or regenerates a formula. During the switch both run. `subsidy_specs/` holds a solift spec for each linked function, with the theorems of `prove.py` under the same ids:
+
+| Spec | Function | Theorems |
+| --- | --- | --- |
+| `deposit-quote` | `DepositSubsidy._quoteSubsidy` | no farming, liveness in the envelope, `liveness-dominates-lower-prices`, one `flow ...` theorem for each mainnet flow, and the sUSDS gap |
+| `deposit-priced-gas` | `DepositSubsidy._pricedGas` | the priced gas against the gas that the transaction uses |
+| `deposit-sweep-gas-ceiling` | `DepositSubsidy._sweepGasCeilingFor` | a ceiling of 0, and a token that the subsidy does not route, price no gas |
+| `withdrawal-quote` | `PlainWithdrawalSubsidy.quoteSubsidy` | no farming against the modeled gas |
+
+For each spec, solift links the extracted model to the bytecode with Halmos, proves its operator rows and the OpenZeppelin lemmas in the same build, checks sampled vectors, and proves the theorems. The flow theorems use the flows of `formulas/flows.py`. `subsidy_specs/equivalence.py` proves each extracted model equal to its formula in `subsidies.py`: the same value, reverts and outside for every input. The formula of the priced gas is the composition of the ceiling and the priced gas, in the order of `_sweepForSubsidy`.
+
 ## What it trusts and what it does not cover
 
 - Trusted: the translator in `dsl.py` and `gen.py`, Halmos's EVM model, and the solvers (versions in `requirements.txt`). Halmos proves each row of the operator table on the bytecode, and the vectors check how the translator composes the rows on samples.
