@@ -75,15 +75,24 @@ function positive(value: unknown, name: string): string {
   return text;
 }
 
+// A ceiling of 0 stops the subsidy of an intent. Deposits and registrations must keep a subsidy.
+const subsidizedIntents: readonly IntentName[] = ['deposit', 'registration'];
+
 function parseSweepGasCeilings(value: unknown): SweepGasCeilings {
   const ceilings = record(value, 'sweep gas ceilings');
   requireValue(Object.keys(ceilings).length > 0, 'sweep gas ceilings must list an intent');
   for (const name of Object.keys(ceilings))
     requireValue(name in intentNumbers, `sweep gas ceilings list an unknown intent: ${name}`);
   return Object.fromEntries(
-    Object.keys(intentNumbers)
+    (Object.keys(intentNumbers) as IntentName[])
       .filter(name => name in ceilings)
-      .map(name => [name, positive(ceilings[name], `${name} sweep gas ceiling`)]),
+      .map(name => {
+        const field = `${name} sweep gas ceiling`;
+        return [
+          name,
+          subsidizedIntents.includes(name) ? positive(ceilings[name], field) : stringField(ceilings[name], field, decimal),
+        ];
+      }),
   );
 }
 
