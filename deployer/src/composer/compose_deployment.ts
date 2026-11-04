@@ -74,6 +74,7 @@ import { type NameCoreReceipt, nameCoreSeed, nameCoreUnit } from '../names/name_
 import { type OperatorReceipt, operatorGatewayUrl, operatorUnit } from '../resolver/operator.js';
 import { type FleetReceipt, fleetUnit } from '../tee/fleet_record.js';
 import { type HostRelease, parseHostRelease } from '../tee/host_release.js';
+import { deletedEntryValues } from './entry_diff.js';
 import { type ServingRelayer, servingRelayer } from './serving_relayer.js';
 
 type Json = Record<string, unknown>;
@@ -1271,6 +1272,14 @@ export async function composeDeployment(args: string[]): Promise<void> {
       `Deployment ${deploymentId} would publish a ${plan.current ? 'new revision' : 'first entry'}` +
         ` (${entry.deploymentType}, warnings: ${entry.warnings.join(', ') || 'none'})`,
     );
+    if (plan.current) {
+      const deleted = deletedEntryValues(plan.current.record.entry, entry);
+      console.log(
+        Object.keys(deleted).length
+          ? `The revision overwrites or removes these values:\n${JSON.stringify(deleted, null, 2)}`
+          : 'The revision only adds values',
+      );
+    }
     return;
   }
   // The composer is the only writer of these paths; the pointer write fails if another run moved it meanwhile.

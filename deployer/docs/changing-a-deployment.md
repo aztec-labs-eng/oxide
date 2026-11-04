@@ -10,6 +10,8 @@ new ID        a fixed value changed: deploy a new unit under a new tag
 unchanged     reused as it is
 ```
 
+When a deployment gets a new record, the published manifest keeps the addresses and values that the change replaced, in the deployment's `revisions`. The [deployment model](deployment-model.md) describes them.
+
 ## At a glance
 
 | Change | New ID | New record | Also |
