@@ -122,7 +122,7 @@ export async function buildAddPasskeySipa(
     recipientCommitment: bytesToHex(recipientCommitment.toBuffer()),
     owner,
     nonce,
-    accountGasLimits: packU128LimbsToBytes32(USER_OP_VERIFICATION_GAS, CALL_GAS),
+    accountGasLimits: packU128LimbsToBytes32(USER_OP_VERIFICATION_GAS, ADD_PASSKEY_CALL_GAS),
     record: newRecord,
     namePortalRecipient: args.recipient.toString() as Hex,
     key: args.add.passkey,
@@ -219,7 +219,7 @@ async function checkSipaTargets(
 }
 
 /** The user operation that the SIPA submits for `intent`, without its signature. */
-function buildAddPasskeyUserOp(
+export function buildAddPasskeyUserOp(
   intent: AddPasskeyIntent,
   targets: { metadataRegistry: Address; namePortal: Address },
 ): PackedUserOperation {
@@ -251,8 +251,8 @@ function metadataPrefix(credentialId: Hex): Hex {
   return concat([PASSKEY_METADATA_VERSION, keccak256(concat([CREDENTIAL_ID_TAG, credentialId]))]);
 }
 
-/** About 1.5 times the gas of a passkey addition in a test (263k). */
-const CALL_GAS = 400_000n;
+/** The call gas limit of a passkey addition. It is about 1.5 times the gas of a passkey addition in a test (263k). */
+export const ADD_PASSKEY_CALL_GAS = 400_000n;
 
 /** The version of the passkey metadata format. */
 const PASSKEY_METADATA_VERSION: Hex = '0x01';
