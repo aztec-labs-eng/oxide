@@ -11,6 +11,7 @@ import { describe, expect, it } from '@jest/globals';
 import type { Hex } from 'viem';
 
 import {
+  MAX_DAI_FOR_GAS,
   type StablecoinWithdrawalArgs,
   buildStablecoinWithdrawal,
   buildStablecoinWithdrawal,
@@ -150,8 +151,53 @@ describe('buildStablecoinWithdrawal', () => {
         outputToken,
         minOut: 80n,
         recoveryCommitment: deriveRecoveryCommitment(recoverySalt, built.recoveryAccount).toString() as Hex,
+        daiForGas: 0n,
       }),
     );
+  });
+
+  it('encodes a DAI payout with no minOut', async () => {
+    const built = await args({ outputToken: MAINNET_DAI, minOut: undefined });
+    const { operation, recoverySalt } = buildStablecoinWithdrawal(built);
+
+    expect(operation.userPayload).toEqual(
+      encodeStablecoinWithdrawalPayload({
+        recipient: built.recipient,
+        relayerTip: 7n,
+        outputToken: MAINNET_DAI,
+        minOut: 0n,
+        recoveryCommitment: deriveRecoveryCommitment(recoverySalt, built.recoveryAccount).toString() as Hex,
+        daiForGas: 0n,
+      }),
+    );
+  });
+
+  it('encodes a gas share of up to 50 DAI', async () => {
+    expect(MAX_DAI_FOR_GAS).toBe(50n * 10n ** 18n);
+    const built = await args({ amount: 1000n * 10n ** 18n, daiForGas: MAX_DAI_FOR_GAS });
+    const { operation, recoverySalt } = buildStablecoinWithdrawal(built);
+
+    expect(operation.userPayload).toEqual(
+      encodeStablecoinWithdrawalPayload({
+        recipient: built.recipient,
+        relayerTip: 7n,
+        outputToken: MAINNET_USDC,
+        minOut: 80n,
+        recoveryCommitment: deriveRecoveryCommitment(recoverySalt, built.recoveryAccount).toString() as Hex,
+        daiForGas: MAX_DAI_FOR_GAS,
+      }),
+    );
+  });
+
+  it('rejects a gas share above 50 DAI', async () => {
+    const built = await args({ amount: 1000n * 10n ** 18n, daiForGas: MAX_DAI_FOR_GAS + 1n });
+    expect(() => buildStablecoinWithdrawal(built)).toThrow(/above the executor maximum/);
+  });
+
+  it('rejects a relayer tip and gas share above the amount after the fee', async () => {
+    const built = await args();
+    expect(() => buildStablecoinWithdrawal({ ...built, daiForGas: 89n })).not.toThrow();
+    expect(() => buildStablecoinWithdrawal({ ...built, daiForGas: 90n })).toThrow(/exceed the amount after the fee/);
   });
 
   it('draws a fresh recovery salt for each withdrawal', async () => {
@@ -159,16 +205,24 @@ describe('buildStablecoinWithdrawal', () => {
     expect(buildStablecoinWithdrawal(built).recoverySalt).not.toEqual(buildStablecoinWithdrawal(built).recoverySalt);
   });
 
-  it('rejects an output token other than USDC or USDT', async () => {
-    for (const outputToken of [MAINNET_DAI, EthAddress.random()]) {
-      const built = await args({ outputToken });
-      expect(() => buildStablecoinWithdrawal(built)).toThrow(/only USDC or USDT/);
+  it('rejects an output token other than DAI, USDC or USDT', async () => {
+    const built = await args({ outputToken: EthAddress.random() });
+    expect(() => buildStablecoinWithdrawal(built)).toThrow(/only DAI, USDC or USDT/);
+  });
+
+  it.each([
+    ['USDC', MAINNET_USDC],
+    ['USDT', MAINNET_USDT],
+  ])('rejects a zero or missing minOut for %s', async (_, outputToken) => {
+    for (const minOut of [0n, undefined]) {
+      const built = await args({ outputToken, minOut });
+      expect(() => buildStablecoinWithdrawal(built)).toThrow(/zero minOut/);
     }
   });
 
-  it('rejects a zero minOut', async () => {
-    const built = await args({ minOut: 0n });
-    expect(() => buildStablecoinWithdrawal(built)).toThrow(/zero minOut/);
+  it('rejects a minOut for DAI, which the executor does not read', async () => {
+    const built = await args({ outputToken: MAINNET_DAI, minOut: 1n });
+    expect(() => buildStablecoinWithdrawal(built)).toThrow(/does not read minOut/);
   });
 
   it('rejects a zero recovery account', async () => {

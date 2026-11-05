@@ -88,17 +88,25 @@ describe('stablecoin withdrawal codec', () => {
   const recipient = EthAddress.fromString('0x11223344556677889900aabbccddeeff00112233');
   const outputToken = EthAddress.fromString('0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48');
   const recoveryCommitment = `0x00${'ab'.repeat(31)}` as const;
-  const payload = { recipient, relayerTip: 5n, outputToken, minOut: 2_497_000_000n, recoveryCommitment };
+  const payload = {
+    recipient,
+    relayerTip: 5n,
+    outputToken,
+    minOut: 2_497_000_000n,
+    recoveryCommitment,
+    daiForGas: 15n * 10n ** 18n,
+  };
 
   it('puts each word where the executor reads it', () => {
     const encoded = encodeStablecoinWithdrawalPayload(payload);
 
-    expect(encoded).toHaveLength(160);
+    expect(encoded).toHaveLength(192);
     expect(encoded.subarray(12, 32)).toEqual(recipient.toBuffer());
     expect(BigInt(`0x${encoded.subarray(32, 64).toString('hex')}`)).toBe(5n);
     expect(encoded.subarray(76, 96)).toEqual(outputToken.toBuffer());
     expect(BigInt(`0x${encoded.subarray(96, 128).toString('hex')}`)).toBe(2_497_000_000n);
     expect(`0x${encoded.subarray(128, 160).toString('hex')}`).toBe(recoveryCommitment);
+    expect(BigInt(`0x${encoded.subarray(160, 192).toString('hex')}`)).toBe(15n * 10n ** 18n);
   });
 
   it('rejects a zero recovery commitment', () => {

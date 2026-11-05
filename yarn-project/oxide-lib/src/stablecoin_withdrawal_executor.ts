@@ -48,17 +48,23 @@ const STABLECOIN_USER_PAYLOAD_PARAMETERS = [
   { type: 'address' },
   { type: 'uint256' },
   { type: 'bytes32' },
+  { type: 'uint256' },
 ] as const;
 const RECOVERY_COMMITMENT_BITS = 248n;
 
-/** A withdrawal that the executor pays in USDC or USDT. Only on mainnet, where the executor's swaps exist. */
+/**
+ * A withdrawal that the executor pays in DAI, USDC or USDT, optionally with an ETH gas share. Only on mainnet, where
+ * the executor's swaps exist.
+ */
 export interface StablecoinWithdrawalPayload extends StablecoinWithdrawalPayload {
-  /** USDC or USDT. The executor reverts on another token. */
+  /** DAI, USDC or USDT. The executor reverts on another token. */
   outputToken: EthAddress;
-  /** The least `outputToken`, in its own decimals, that `recipient` gets. */
+  /** The least `outputToken`, in its own decimals, that `recipient` gets. The executor does not read it for DAI. */
   minOut: bigint;
   /** Opens to the account that signs `recover`. */
   recoveryCommitment: Hex;
+  /** The DAI that the executor swaps to ETH for `recipient`. 0 for no gas share. */
+  daiForGas: bigint;
 }
 
 export function encodeStablecoinWithdrawalPayload(payload: StablecoinWithdrawalPayload): Buffer {
@@ -71,6 +77,7 @@ export function encodeStablecoinWithdrawalPayload(payload: StablecoinWithdrawalP
       payload.outputToken.toString() as Hex,
       payload.minOut,
       payload.recoveryCommitment,
+      payload.daiForGas,
     ]).slice(2),
     'hex',
   );
