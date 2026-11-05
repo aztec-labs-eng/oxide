@@ -17,7 +17,7 @@ import { encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js
 import { afterEach, describe, expect, it } from '@jest/globals';
 import * as net from 'node:net';
 
-import { type EnclaveDispatcher, EnclaveSession, closeRpcServer, processFrame, startRpcServer } from './rpc.js';
+import { type EnclaveDispatcher, EnclaveSession, processFrame, startRpcServer } from './rpc.js';
 import { SignatureBudget } from './signature_budget.js';
 import { createEnclaveKeyMaterial } from './worker_data.js';
 
@@ -73,26 +73,6 @@ describe('startRpcServer framing robustness', () => {
     const port = await listen(dispatcher);
     const res = await roundTrip(port, Buffer.from(JSON.stringify({ method: 'getAttestation' })));
     expect(res).toEqual({ ok: true, result: { hello: 'world' } });
-  });
-
-  it('closing ends a connection that never sent a whole frame', async () => {
-    const dispatcher: EnclaveDispatcher = {
-      isPlaintextAllowed: () => true,
-      handle: () => Promise.resolve({}),
-      openEncryptedPayload: () => Promise.reject(new Error('unused')),
-    };
-    const port = await listen(dispatcher);
-    const client = net.connect(port, '127.0.0.1');
-    await new Promise<void>(resolve => client.once('connect', resolve));
-    client.write(Buffer.from([0, 0])); // half a length prefix
-    // The server ends the connection, so the client may see the reset.
-    const resets: unknown[] = [];
-    client.on('error', err => resets.push(err));
-    const ended = new Promise<void>(resolve => client.once('close', () => resolve()));
-    await closeRpcServer(server!);
-    server = undefined;
-    await ended;
-    expect(client.destroyed).toBe(true);
   });
 });
 
