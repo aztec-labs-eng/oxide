@@ -138,4 +138,8 @@ contract MigrationSubsidyHarness is MigrationSubsidy {
   function exposedCappedGasPrice() external view returns (uint256) {
     return _cappedGasPrice();
   }
+
+  function exposedTokenWeiPerEth() external view returns (uint256) {
+    return _tokenWeiPerEth();
+  }
 }
