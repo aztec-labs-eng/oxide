@@ -67,7 +67,7 @@ Every relayer subsidy must pass the subsidy check ([l1-contracts/subsidy-check/R
 
 - A contract that reads the gas price, or inherits or calls one that does, is a subsidy, whatever its name.
 - A new quote shape needs its property tests in `l1-contracts/test/subsidy-check/subsidies/`: no farming, liveness with a 1 token-wei margin, lower prices, the boundaries, the exact quote for all the values that the code accepts, and a token that does not have 18 decimals, each with a positive witness. A fuzz test makes its inputs inside its premise with `bound()`, and does not call `vm.assume` or return early.
-- Write or update the subsidy's entry in `l1-contracts/subsidy-check/registry.py`: the tests that it needs and each known gap with its Linear issue. A subsidy that the check cannot test gets an exemption with the reason, for a human to accept.
+- Write or update the subsidy's entry in `l1-contracts/subsidy-check/registry.py`: the tests that it needs and each known gap with its Linear issue. A subsidy that the check cannot test gets an exemption with the reason and the hash of its source, for a human to accept. Do not update the hash of an exemption without a human review.
 - Put each subsidy test in a file whose name contains `Subsidy`, in a test contract whose name starts with the subsidy's name.
 - Run `./l1-contracts/subsidy-check/check.sh`. It must pass.
 
