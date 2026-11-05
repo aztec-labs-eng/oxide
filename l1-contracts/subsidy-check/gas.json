@@ -1,0 +1,248 @@
+{
+  "relayerCalldataPadding": 768,
+  "forkToChainRelay": 24604,
+  "rows": {
+    "daiDepositFirstSweep": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": true,
+      "input": "dai",
+      "idleDai": false,
+      "tier": "chain-checked",
+      "coverGas": 396000,
+      "unpricedGas": 6500,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenADaiDepositFirstSweep_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiDepositResweep": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": false,
+      "input": "dai",
+      "idleDai": false,
+      "tier": "chain-checked",
+      "coverGas": 311000,
+      "unpricedGas": 3500,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenADaiDepositResweep_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiDepositFirstSweepUsdc": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": true,
+      "input": "usdc",
+      "idleDai": false,
+      "tier": "calibrated",
+      "coverGas": 502000,
+      "unpricedGas": 2500,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdcDepositFirstSweep_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiDepositResweepUsdc": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": false,
+      "input": "usdc",
+      "idleDai": false,
+      "tier": "calibrated",
+      "coverGas": 422000,
+      "unpricedGas": 6600,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdcDepositResweep_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiDepositFirstSweepUsdt": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": true,
+      "input": "usdt",
+      "idleDai": false,
+      "tier": "calibrated",
+      "coverGas": 504000,
+      "unpricedGas": 2500,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdtDepositFirstSweep_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiDepositResweepUsdt": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": false,
+      "input": "usdt",
+      "idleDai": false,
+      "tier": "calibrated",
+      "coverGas": 424000,
+      "unpricedGas": 6600,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdtDepositResweep_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiDepositFirstSweepUsdcIdleDai": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": true,
+      "input": "usdc",
+      "idleDai": true,
+      "tier": "calibrated",
+      "coverGas": 500000,
+      "unpricedGas": 17600,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdcDepositFirstSweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiDepositResweepUsdcIdleDai": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": false,
+      "input": "usdc",
+      "idleDai": true,
+      "tier": "calibrated",
+      "coverGas": 415000,
+      "unpricedGas": 13100,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdcDepositResweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiDepositFirstSweepUsdtIdleDai": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": true,
+      "input": "usdt",
+      "idleDai": true,
+      "tier": "calibrated",
+      "coverGas": 502000,
+      "unpricedGas": 17600,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdtDepositFirstSweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiDepositResweepUsdtIdleDai": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": false,
+      "input": "usdt",
+      "idleDai": true,
+      "tier": "calibrated",
+      "coverGas": 417000,
+      "unpricedGas": 13500,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdtDepositResweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiRegistrationFirstSweep": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": true,
+      "input": "dai",
+      "idleDai": false,
+      "tier": "chain-checked",
+      "coverGas": 949000,
+      "unpricedGas": 39700,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenADaiRegistrationFirstSweep_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiRegistrationSweep": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": false,
+      "input": "dai",
+      "idleDai": false,
+      "tier": "calibrated",
+      "coverGas": 864000,
+      "unpricedGas": 36600,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenADaiRegistrationSweep_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiRegistrationFirstSweepUsdc": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": true,
+      "input": "usdc",
+      "idleDai": false,
+      "tier": "calibrated",
+      "coverGas": 1055000,
+      "unpricedGas": 13300,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdcRegistrationFirstSweep_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiRegistrationSweepUsdc": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": false,
+      "input": "usdc",
+      "idleDai": false,
+      "tier": "calibrated",
+      "coverGas": 970000,
+      "unpricedGas": 10300,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdcRegistrationSweep_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiRegistrationFirstSweepUsdt": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": true,
+      "input": "usdt",
+      "idleDai": false,
+      "tier": "calibrated",
+      "coverGas": 1057000,
+      "unpricedGas": 11400,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdtRegistrationFirstSweep_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiRegistrationSweepUsdt": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": false,
+      "input": "usdt",
+      "idleDai": false,
+      "tier": "calibrated",
+      "coverGas": 972000,
+      "unpricedGas": 8300,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdtRegistrationSweep_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiRegistrationFirstSweepUsdcIdleDai": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": true,
+      "input": "usdc",
+      "idleDai": true,
+      "tier": "calibrated",
+      "coverGas": 1053000,
+      "unpricedGas": 17600,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdcRegistrationFirstSweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiRegistrationSweepUsdcIdleDai": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": false,
+      "input": "usdc",
+      "idleDai": true,
+      "tier": "calibrated",
+      "coverGas": 968000,
+      "unpricedGas": 17000,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdcRegistrationSweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiRegistrationFirstSweepUsdtIdleDai": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": true,
+      "input": "usdt",
+      "idleDai": true,
+      "tier": "calibrated",
+      "coverGas": 1055000,
+      "unpricedGas": 17600,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdtRegistrationFirstSweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay"
+    },
+    "daiRegistrationSweepUsdtIdleDai": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": false,
+      "input": "usdt",
+      "idleDai": true,
+      "tier": "calibrated",
+      "coverGas": 970000,
+      "unpricedGas": 17000,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenAUsdtRegistrationSweepOfASipaThatHoldsDai_ThenItsGasRowBoundsTheRelay"
+    },
+    "susdsDepositFirstSweep": {
+      "row": "susds",
+      "intent": "deposit",
+      "deployed": true,
+      "input": "susds",
+      "idleDai": false,
+      "tier": "calibrated",
+      "coverGas": 394000,
+      "unpricedGas": 4900,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenASusdsDepositFirstSweep_ThenItsGasRowBoundsTheRelay"
+    },
+    "susdsDepositResweep": {
+      "row": "susds",
+      "intent": "deposit",
+      "deployed": false,
+      "input": "susds",
+      "idleDai": false,
+      "tier": "calibrated",
+      "coverGas": 310000,
+      "unpricedGas": 2800,
+      "test": "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol:test_GivenASusdsDepositResweep_ThenItsGasRowBoundsTheRelay"
+    }
+  }
+}
