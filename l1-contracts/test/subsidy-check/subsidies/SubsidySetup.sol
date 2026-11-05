@@ -55,7 +55,7 @@ contract DepositSubsidySetup is SubsidyPrices {
   DepositSubsidyHarness internal subsidy;
 
   function setUp() public virtual {
-    token = new PotToken();
+    token = new PotToken(18);
     feed = new FeedStub();
     executor = new ExecutorStub();
     PortalStub portal = new PortalStub(IERC20(address(token)));
