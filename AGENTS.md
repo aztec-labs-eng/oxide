@@ -70,7 +70,7 @@ Every relayer subsidy must pass the subsidy proof check ([l1-contracts/proofs/su
 - A contract that reads the gas price, or inherits or calls one that does, is a subsidy, whatever its name.
 - Run `./l1-contracts/proofs/subsidies/check.sh`. It must pass.
 
-A human reviews the theorems, the config and the gas constants, and the change of the arithmetic in the contract's diff: the check accepts any change for which the theorems still hold. The check accepts or rejects the code. Each counterexample is the red test for its fix.
+The Solidity is the source of truth: the check accepts any change for which the theorems still hold. A human reviews the theorems, the config and the gas constants. The check accepts or rejects the code. Each counterexample is the red test for its fix.
 
 ## Bindings-free client modules
 

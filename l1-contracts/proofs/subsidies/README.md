@@ -95,7 +95,7 @@ The e2e rungs of `e2e_deposit_subsidy/sweeps` check the chain-checked rows again
 ## What it trusts and what it does not cover
 
 - Trusted: solift's translation of a model to SMT terms (the vectors check it on samples), Halmos's EVM model, the solvers, the compiler, and the harness. solift is pinned by commit in `requirements.txt`, with the versions of Halmos and the solvers that it pins.
-- The model follows the source. An edit to a linked function passes when the theorems still hold for it, so the theorems carry the intent, and a reviewer reads the change of the arithmetic in the contract's diff. For example, `priced-gas-at-most-gas-used` assumes that the refund estimate is a sound bound, so the check accepts any refund constant. The fork gas rows find an overpricing only in the relays and states that they measure.
+- The Solidity is the only source of truth. Each run extracts the model again, so a change to a linked function, or a new compiler version, passes when the theorems still hold for it. A change of what a subsidy must guarantee is a change of its theorems.
 - Not covered: gas (forge measures it, and the premises above link the measurement to the chain), the input reads other than the meter (`test/Reads.halmos.t.sol`), the eligibility in `_sweepForSubsidy` around the priced gas, and the payment paths other than the known gaps.
 - An external view call and a cut point (`_tokenWeiPerEth()` in the withdrawal quote) are inputs, and the model assumes that they do not revert.
 - A theorem holds only for the inputs where each `mulDiv` operand is below 2^128, because the OpenZeppelin lemma is proved there. The registry refuses a theorem that does not keep its operands there.
