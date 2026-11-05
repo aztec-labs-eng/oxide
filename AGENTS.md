@@ -66,7 +66,7 @@ Outside tests, read the environment only through `OxideScript`, so tests can fak
 Every relayer subsidy must pass the subsidy proof check ([l1-contracts/proofs/subsidies/README.md](./l1-contracts/proofs/subsidies/README.md)). When you add a subsidy contract, or change how a subsidy prices or pays:
 
 - Write or update its solift spec in `l1-contracts/proofs/subsidies/subsidy_specs/`: the target function, its read map, its link to a harness function, and its theorems (no farming, with a witness). solift extracts the model from the source, so nobody writes a formula.
-- Write or update its entry in `subsidy_specs/registry.py`, with each known gap and its Linear issue. A subsidy that the check cannot model gets an exemption with the reason, for a human to accept.
+- Write or update a gas row in `gas.json` with its fork-test pin for each new flow or execution variant (its flow theorem then checks its liveness at its target), and its entry in `subsidy_specs/registry.py`, with each known gap and its Linear issue. A subsidy that the check cannot model gets an exemption with the reason, for a human to accept.
 - A contract that reads the gas price, or inherits or calls one that does, is a subsidy, whatever its name.
 - Run `./l1-contracts/proofs/subsidies/check.sh`. It must pass.
 
