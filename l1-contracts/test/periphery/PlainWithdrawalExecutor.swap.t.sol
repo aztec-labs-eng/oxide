@@ -13,7 +13,7 @@ import {Errors} from "@periphery/Errors.sol";
 import {PlainWithdrawalExecutor, LITE_PSM_USDC, WETH, DAI_WETH_PAIR} from "@periphery/PlainWithdrawalExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {RecoveryAuthLib} from "@periphery/RecoveryAuthLib.sol";
-import {DAI, USDC, USDT, THREE_POOL, MAINNET_CHAIN_ID} from "@periphery/ThreePoolLib.sol";
+import {USDC, USDT, THREE_POOL, MAINNET_CHAIN_ID} from "@periphery/ThreePoolLib.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
 import {MockBlocklistToken} from "@test/mocks/MockBlocklistToken.sol";
 import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
@@ -123,7 +123,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
   }
 
   function test_GivenTheUsdcPayload_WhenRelayed_ThenTheRecipientGetsThePsmUsdcAndTheRelayerTheDaiDust() external {
-    _relay(_swapPayload(alice, TIP, address(USDC), USDC_OUT), AMOUNT + DUST);
+    _relay(_swapPayload(alice, TIP, ROUTE_USDC, USDC_OUT), AMOUNT + DUST);
 
     assertEq(usdc.balanceOf(alice), USDC_OUT);
     assertEq(dai.balanceOf(alice), 0);
@@ -135,7 +135,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
 
   function test_GivenNoTipRecipient_WhenTheUsdcPayloadIsRelayed_ThenTheDaiDustStaysInTheExecutor() external {
     IOxidePortal.WithdrawArgs memory args =
-      _relayedArgs(portal, executor, AMOUNT + DUST, 0, _swapPayload(alice, 0, address(USDC), 0), address(0));
+      _relayedArgs(portal, executor, AMOUNT + DUST, 0, _swapPayload(alice, 0, ROUTE_USDC, 0), address(0));
     dai.mint(address(portal), AMOUNT + DUST);
 
     vm.prank(alice);
@@ -154,7 +154,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
     uint256 gemAmt = (SWAPPED * WAD) / (TO_18 * (WAD + TOUT));
     uint256 daiIn = gemAmt * TO_18 + (gemAmt * TO_18 * TOUT) / WAD;
 
-    _relay(_swapPayload(alice, TIP, address(USDC), gemAmt), AMOUNT);
+    _relay(_swapPayload(alice, TIP, ROUTE_USDC, gemAmt), AMOUNT);
 
     assertEq(usdc.balanceOf(alice), gemAmt);
     assertEq(dai.balanceOf(alice), 0);
@@ -168,14 +168,14 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
     uint256 donation = 123e6;
     usdt.mint(address(executor), donation);
 
-    _relay(_swapPayload(alice, TIP, address(USDT), USDT_OUT), AMOUNT);
+    _relay(_swapPayload(alice, TIP, ROUTE_USDT, USDT_OUT), AMOUNT);
 
     assertEq(usdt.balanceOf(alice), USDT_OUT);
     assertEq(usdt.balanceOf(address(executor)), donation);
   }
 
   function test_GivenAUsdtMinOutBelowTheSlippageBound_WhenRelayed_ThenThe3poolMinimumIsTheBound() external {
-    _relay(_swapPayload(alice, TIP, address(USDT), 0), AMOUNT);
+    _relay(_swapPayload(alice, TIP, ROUTE_USDT, 0), AMOUNT);
 
     assertEq(threePool.lastMinDy(), USDT_SLIPPAGE_BOUND);
     assertEq(usdt.balanceOf(alice), USDT_OUT);
@@ -185,10 +185,10 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
     _priceTheSubsidy();
     bytes[5] memory payloads = [
       _directPayload(alice, TIP),
-      _swapPayload(alice, TIP, address(dai), 0),
-      _swapPayload(alice, TIP, address(USDC), 0),
-      _swapPayload(alice, TIP, address(USDT), 0),
-      _swapPayload(alice, TIP, address(USDC), 0, GAS_SHARE)
+      _swapPayload(alice, TIP, ROUTE_DAI, 0),
+      _swapPayload(alice, TIP, ROUTE_USDC, 0),
+      _swapPayload(alice, TIP, ROUTE_USDT, 0),
+      _swapPayload(alice, TIP, ROUTE_USDC, 0, GAS_SHARE)
     ];
     for (uint256 i = 0; i < payloads.length; i++) {
       uint256 quoted = subsidy.quoteSubsidy(IExecutor.Flow.Withdrawal);
@@ -205,9 +205,8 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
   }
 
   function test_GivenAUserPayloadOfAnotherLength_WhenRelayed_ThenItRevertsAndTheWithdrawalStaysPending() external {
-    bytes memory words =
-      bytes.concat(_swapPayload(alice, TIP, address(USDC), 0), _swapPayload(alice, TIP, address(USDC), 0));
-    uint256[13] memory lengths = [uint256(0), 20, 32, 63, 65, 96, 128, 159, 160, 161, 191, 193, 224];
+    bytes memory words = bytes.concat(_swapPayload(alice, TIP, ROUTE_USDC, 0), _swapPayload(alice, TIP, ROUTE_USDC, 0));
+    uint256[12] memory lengths = [uint256(0), 20, 32, 63, 65, 96, 100, 102, 128, 160, 192, 202];
     for (uint256 i = 0; i < lengths.length; i++) {
       _assertRelayReverts(
         _withdrawalArgs(_prefix(words, lengths[i]), AMOUNT, 0),
@@ -216,22 +215,12 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
     }
   }
 
-  function test_GivenAnOutputTokenWordWithDirtyHighBits_WhenRelayed_ThenItReverts() external {
-    bytes32 dirtyUsdc = bytes32(uint256(uint160(address(USDC))) | (uint256(1) << 160));
-    bytes memory payload = abi.encode(alice, TIP, dirtyUsdc, uint256(0), _recoveryCommitment(), uint256(0));
-
-    _assertRelayReverts(
-      _withdrawalArgs(payload, AMOUNT, 0),
-      abi.encodeWithSelector(Errors.PlainWithdrawalExecutor__InvalidUserPayload.selector)
-    );
-  }
-
-  function test_GivenAnOutputTokenOtherThanTheAssetUsdcOrUsdt_WhenRelayed_ThenItReverts() external {
-    address[3] memory tokens = [address(0), address(DAI), makeAddr("other-token")];
-    for (uint256 i = 0; i < tokens.length; i++) {
+  function test_GivenARouteOtherThanUsdcUsdtOrDai_WhenRelayed_ThenItReverts() external {
+    uint8[3] memory routes = [ROUTE_ETH, 4, type(uint8).max];
+    for (uint256 i = 0; i < routes.length; i++) {
       _assertRelayReverts(
-        _withdrawalArgs(_swapPayload(alice, TIP, tokens[i], 0), AMOUNT, 0),
-        abi.encodeWithSelector(Errors.PlainWithdrawalExecutor__UnsupportedOutputToken.selector, tokens[i])
+        _withdrawalArgs(_swapPayload(alice, TIP, routes[i], 0), AMOUNT, 0),
+        abi.encodeWithSelector(Errors.PlainWithdrawalExecutor__UnknownRoute.selector, routes[i])
       );
     }
   }
@@ -239,15 +228,15 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
   function test_GivenAChainOtherThanMainnet_WhenASwapPayloadIsRelayed_ThenItRevertsAndTheDirectPayloadPays() external {
     vm.chainId(SEPOLIA_CHAIN_ID);
     _assertRelayReverts(
-      _withdrawalArgs(_swapPayload(alice, TIP, address(USDC), 0), AMOUNT, 0),
+      _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDC, 0), AMOUNT, 0),
       abi.encodeWithSelector(Errors.PlainWithdrawalExecutor__SwapOffMainnet.selector)
     );
     _assertRelayReverts(
-      _withdrawalArgs(_swapPayload(alice, TIP, address(USDT), 0), AMOUNT, 0),
+      _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDT, 0), AMOUNT, 0),
       abi.encodeWithSelector(Errors.PlainWithdrawalExecutor__SwapOffMainnet.selector)
     );
     _assertRelayReverts(
-      _withdrawalArgs(_swapPayload(alice, TIP, address(dai), 0, GAS_SHARE), AMOUNT, 0),
+      _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_DAI, 0, GAS_SHARE), AMOUNT, 0),
       abi.encodeWithSelector(Errors.PlainWithdrawalExecutor__SwapOffMainnet.selector)
     );
 
@@ -259,7 +248,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
 
   function test_GivenAChainOtherThanMainnet_WhenASwapWithdrawalIsRecovered_ThenTheRecipientGetsTheDai() external {
     vm.chainId(SEPOLIA_CHAIN_ID);
-    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_swapPayload(alice, TIP, address(USDC), 0), AMOUNT, 0);
+    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDC, 0), AMOUNT, 0);
     _assertRelayReverts(args, abi.encodeWithSelector(Errors.PlainWithdrawalExecutor__SwapOffMainnet.selector));
 
     _recover(executor, args, recoveryRecipient, deadline);
@@ -269,14 +258,14 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
 
   function test_GivenAUsdtMinOutAboveThe3poolOutput_WhenRelayed_ThenItReverts() external {
     _assertRelayReverts(
-      _withdrawalArgs(_swapPayload(alice, TIP, address(USDT), USDT_OUT + 1), AMOUNT, 0),
+      _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDT, USDT_OUT + 1), AMOUNT, 0),
       bytes("Exchange resulted in fewer coins than expected")
     );
   }
 
   function test_GivenThe3poolMissesTheMinOut_WhenTheUsdtPayloadIsRelayed_ThenItRevertsAndRecoverPaysTheDai() external {
     threePool.setRate(address(usdt), USDT_LOW_RATE);
-    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_swapPayload(alice, TIP, address(USDT), 0), AMOUNT, 0);
+    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDT, 0), AMOUNT, 0);
     _assertRelayReverts(args, bytes("Exchange resulted in fewer coins than expected"));
 
     _assertRecoverPaysTheDai(args);
@@ -284,7 +273,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
 
   function test_GivenUsdcBlocksTheRecipient_WhenTheUsdcPayloadIsRelayed_ThenItRevertsAndRecoverPaysTheDai() external {
     usdc.setBlocked(alice, true);
-    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_swapPayload(alice, TIP, address(USDC), 0), AMOUNT, 0);
+    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDC, 0), AMOUNT, 0);
     _assertRelayReverts(args, bytes("MockBlocklistToken: blocked"));
 
     _assertRecoverPaysTheDai(args);
@@ -292,8 +281,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
 
   function test_GivenAProverTip_WhenRecovered_ThenTheRecipientGetsTheRestAfterTheFeeWithNoTipOrSubsidy() external {
     _priceTheSubsidy();
-    IOxidePortal.WithdrawArgs memory args =
-      _withdrawalArgs(_swapPayload(alice, TIP, address(USDC), 0), AMOUNT, PROVER_TIP);
+    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDC, 0), AMOUNT, PROVER_TIP);
     bytes memory signature = _recoverySignature(executor, args.withdrawalId, recoveryRecipient, deadline, RECOVERY_KEY);
     address account = _recoveryAccount();
     vm.expectCall(address(subsidy), abi.encodeWithSelector(PlainWithdrawalSubsidy.paySubsidy.selector), 0);
@@ -307,8 +295,8 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
   }
 
   function test_GivenAWrongSignatureSaltOrDeadline_WhenRecovered_ThenItReverts() external {
-    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_swapPayload(alice, TIP, address(USDC), 0), AMOUNT, 0);
-    IOxidePortal.WithdrawArgs memory other = _withdrawalArgs(_swapPayload(alice, TIP, address(USDC), 0), AMOUNT, 0);
+    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDC, 0), AMOUNT, 0);
+    IOxidePortal.WithdrawArgs memory other = _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDC, 0), AMOUNT, 0);
     bytes memory signature = _recoverySignature(executor, args.withdrawalId, recoveryRecipient, deadline, RECOVERY_KEY);
     bytes4 invalid = RecoveryAuthLib.RecoveryAuthLib__InvalidSignature.selector;
     address account = _recoveryAccount();
@@ -333,7 +321,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
   }
 
   function test_GivenARecoveredWithdrawal_WhenRecoveredAgain_ThenItReverts() external {
-    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_swapPayload(alice, TIP, address(USDC), 0), AMOUNT, 0);
+    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDC, 0), AMOUNT, 0);
     _recover(executor, args, recoveryRecipient, deadline);
     bytes memory signature = _recoverySignature(executor, args.withdrawalId, recoveryRecipient, deadline, RECOVERY_KEY);
 
@@ -344,7 +332,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
   }
 
   function test_GivenARelayedWithdrawal_WhenRecovered_ThenItReverts() external {
-    IOxidePortal.WithdrawArgs memory args = _relay(_swapPayload(alice, TIP, address(USDC), 0), AMOUNT);
+    IOxidePortal.WithdrawArgs memory args = _relay(_swapPayload(alice, TIP, ROUTE_USDC, 0), AMOUNT);
     bytes memory signature = _recoverySignature(executor, args.withdrawalId, recoveryRecipient, deadline, RECOVERY_KEY);
 
     vm.expectRevert(CoreErrors.OxidePortal__WithdrawalAlreadyClaimed.selector);
@@ -361,7 +349,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
 
   function test_GivenAWithdrawalToAnotherExecutor_WhenRecovered_ThenItReverts() external {
     IOxidePortal.WithdrawArgs memory args =
-      _relayedArgs(portal, plainWithdrawalExecutor, AMOUNT, 0, _swapPayload(alice, TIP, address(USDC), 0), relayer);
+      _relayedArgs(portal, plainWithdrawalExecutor, AMOUNT, 0, _swapPayload(alice, TIP, ROUTE_USDC, 0), relayer);
     bytes memory signature = _recoverySignature(executor, args.withdrawalId, recoveryRecipient, deadline, RECOVERY_KEY);
 
     vm.expectRevert(Errors.PlainWithdrawalExecutor__NotThisExecutor.selector);
@@ -369,7 +357,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
   }
 
   function test_GivenAZeroRecoveryRecipient_WhenRecovered_ThenItReverts() external {
-    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_swapPayload(alice, TIP, address(USDC), 0), AMOUNT, 0);
+    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDC, 0), AMOUNT, 0);
     bytes memory signature = _recoverySignature(executor, args.withdrawalId, address(0), deadline, RECOVERY_KEY);
 
     vm.expectRevert(Errors.PlainWithdrawalExecutor__ZeroRecoveryRecipient.selector);
@@ -377,11 +365,9 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
   }
 
   function test_GivenARecover_WhenAnotherWithdrawalIsRelayedInTheSameTransaction_ThenItRunsItsRoute() external {
-    _recover(
-      executor, _withdrawalArgs(_swapPayload(alice, TIP, address(USDC), 0), AMOUNT, 0), recoveryRecipient, deadline
-    );
+    _recover(executor, _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDC, 0), AMOUNT, 0), recoveryRecipient, deadline);
 
-    _relay(_swapPayload(alice, TIP, address(USDC), 0), AMOUNT);
+    _relay(_swapPayload(alice, TIP, ROUTE_USDC, 0), AMOUNT);
 
     assertEq(dai.balanceOf(recoveryRecipient), AMOUNT - FEE);
     assertEq(usdc.balanceOf(alice), USDC_OUT);
@@ -389,8 +375,8 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
     _assertNothingSticks();
   }
 
-  function test_GivenTheAssetAsTheOutputToken_WhenRelayed_ThenTheRecipientGetsTheAssetWhateverTheMinOut() external {
-    _relay(_swapPayload(alice, TIP, address(dai), type(uint256).max), AMOUNT);
+  function test_GivenTheDaiRoute_WhenRelayed_ThenTheRecipientGetsTheAssetWhateverTheMinOut() external {
+    _relay(_swapPayload(alice, TIP, ROUTE_DAI, type(uint128).max), AMOUNT);
 
     assertEq(dai.balanceOf(alice), SWAPPED);
     assertEq(alice.balance, 0);
@@ -402,6 +388,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
 
   function test_GivenAGasShare_WhenEachOutputTokenIsRelayed_ThenTheRecipientGetsTheEthAndTheRestInTheToken() external {
     address[3] memory tokens = [address(dai), address(USDC), address(USDT)];
+    uint8[3] memory routes = [ROUTE_DAI, ROUTE_USDC, ROUTE_USDT];
     uint256[3] memory routeOut =
       [SWAPPED - GAS_SHARE, (SWAPPED - GAS_SHARE) / TO_18, ((SWAPPED - GAS_SHARE) * USDT_RATE) / WAD];
     for (uint256 i = 0; i < tokens.length; i++) {
@@ -411,7 +398,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
       uint256 tokenBefore = IERC20(tokens[i]).balanceOf(alice);
       uint256 relayerBefore = dai.balanceOf(relayer);
 
-      _relay(_swapPayload(alice, TIP, tokens[i], 0, GAS_SHARE), AMOUNT);
+      _relay(_swapPayload(alice, TIP, routes[i], 0, GAS_SHARE), AMOUNT);
 
       assertEq(alice.balance - ethBefore, ethOut, "the recipient gets the pair's ETH");
       assertEq(IERC20(tokens[i]).balanceOf(alice) - tokenBefore, routeOut[i], "the route gets the rest");
@@ -426,7 +413,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
     assertEq(maxDaiForGas, 50e18);
     uint256 ethOut = _pairEthOut(maxDaiForGas);
 
-    _relay(_swapPayload(alice, TIP, address(dai), 0, maxDaiForGas), AMOUNT);
+    _relay(_swapPayload(alice, TIP, ROUTE_DAI, 0, maxDaiForGas), AMOUNT);
 
     assertEq(alice.balance, ethOut);
     assertEq(dai.balanceOf(alice), SWAPPED - maxDaiForGas);
@@ -436,7 +423,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
   function test_GivenDaiForGasAboveTheMax_WhenRelayed_ThenItReverts() external {
     uint256 daiForGas = executor.MAX_DAI_FOR_GAS() + 1;
     _assertRelayReverts(
-      _withdrawalArgs(_swapPayload(alice, TIP, address(dai), 0, daiForGas), AMOUNT, 0),
+      _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_DAI, 0, daiForGas), AMOUNT, 0),
       abi.encodeWithSelector(Errors.PlainWithdrawalExecutor__DaiForGasExceedsMax.selector, daiForGas)
     );
   }
@@ -445,7 +432,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
     uint256 amount = FEE + TIP + GAS_SHARE;
     uint256 ethOut = _pairEthOut(GAS_SHARE);
 
-    _relay(_swapPayload(alice, TIP, address(dai), 0, GAS_SHARE), amount);
+    _relay(_swapPayload(alice, TIP, ROUTE_DAI, 0, GAS_SHARE), amount);
 
     assertEq(alice.balance, ethOut);
     assertEq(dai.balanceOf(alice), 0);
@@ -455,7 +442,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
 
   function test_GivenATipAndDaiForGasAboveTheAmount_WhenRelayed_ThenItReverts() external {
     _assertRelayReverts(
-      _withdrawalArgs(_swapPayload(alice, TIP, address(dai), 0, GAS_SHARE + 1), FEE + TIP + GAS_SHARE, 0),
+      _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_DAI, 0, GAS_SHARE + 1), FEE + TIP + GAS_SHARE, 0),
       abi.encodeWithSelector(Errors.PlainWithdrawalExecutor__DaiForGasExceedsAmountAfterTip.selector)
     );
   }
@@ -492,11 +479,11 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
 
   function test_GivenAUsdcMinOutOnTheAmountAfterTheGasShare_WhenRelayed_ThenItPaysAndOneMoreReverts() external {
     uint256 minOut = (SWAPPED - GAS_SHARE) / TO_18;
-    _relay(_swapPayload(alice, TIP, address(USDC), minOut, GAS_SHARE), AMOUNT);
+    _relay(_swapPayload(alice, TIP, ROUTE_USDC, minOut, GAS_SHARE), AMOUNT);
     assertEq(usdc.balanceOf(alice), minOut);
 
     _assertRelayReverts(
-      _withdrawalArgs(_swapPayload(alice, TIP, address(USDC), minOut + 1, GAS_SHARE), AMOUNT, 0),
+      _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDC, minOut + 1, GAS_SHARE), AMOUNT, 0),
       abi.encodeWithSelector(Errors.PlainWithdrawalExecutor__InsufficientOutput.selector, minOut, minOut + 1)
     );
   }
@@ -505,7 +492,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
     feed.setAnswer(FEED_BELOW_PAIR_PRICE);
     uint256 minOut = (SWAPPED - GAS_SHARE) / TO_18;
 
-    _relay(_swapPayload(alice, TIP, address(USDC), minOut, GAS_SHARE), AMOUNT);
+    _relay(_swapPayload(alice, TIP, ROUTE_USDC, minOut, GAS_SHARE), AMOUNT);
 
     assertEq(usdc.balanceOf(alice), SWAPPED / TO_18);
     assertEq(alice.balance, 0);
@@ -515,7 +502,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
   function test_GivenARecipientThatRejectsEth_WhenAGasShareIsRelayed_ThenItRevertsAndRecoverPaysTheDai() external {
     address rejecting = address(new EthRejectingRecipient());
     IOxidePortal.WithdrawArgs memory args =
-      _withdrawalArgs(_swapPayload(rejecting, TIP, address(USDC), 0, GAS_SHARE), AMOUNT, 0);
+      _withdrawalArgs(_swapPayload(rejecting, TIP, ROUTE_USDC, 0, GAS_SHARE), AMOUNT, 0);
     _assertRelayReverts(args, abi.encodeWithSelector(Errors.PlainWithdrawalExecutor__EthTransferFailed.selector));
 
     _assertRecoverPaysTheDai(args);
@@ -525,7 +512,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
   function test_GivenARecipientThatReentersThePortal_WhenAGasShareIsRelayed_ThenThePayoutRunsOnce() external {
     PortalReenteringRecipient reentering = new PortalReenteringRecipient(address(portal));
     IOxidePortal.WithdrawArgs memory args =
-      _withdrawalArgs(_swapPayload(address(reentering), TIP, address(dai), 0, GAS_SHARE), AMOUNT, 0);
+      _withdrawalArgs(_swapPayload(address(reentering), TIP, ROUTE_DAI, 0, GAS_SHARE), AMOUNT, 0);
     reentering.setReentry(abi.encodeCall(IOxidePortal.withdraw, (args)));
     uint256 ethOut = _pairEthOut(GAS_SHARE);
 
@@ -544,7 +531,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
 
   function test_GivenAGasSharePayload_WhenRecovered_ThenTheRecipientGetsAllTheDaiAndNoEth() external {
     IOxidePortal.WithdrawArgs memory args =
-      _withdrawalArgs(_swapPayload(alice, TIP, address(USDC), 0, GAS_SHARE), AMOUNT, 0);
+      _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDC, 0, GAS_SHARE), AMOUNT, 0);
 
     _assertRecoverPaysTheDai(args);
 
@@ -569,7 +556,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
     uint256 relayerBefore = dai.balanceOf(relayer);
     uint256 pairSwapsBefore = pair.callCount();
 
-    _relay(_swapPayload(alice, TIP, address(dai), 0, _daiForGas), AMOUNT);
+    _relay(_swapPayload(alice, TIP, ROUTE_DAI, 0, _daiForGas), AMOUNT);
 
     assertEq(alice.balance, 0, "no ETH");
     assertEq(dai.balanceOf(alice) - daiBefore, SWAPPED, "the route gets the gas share");

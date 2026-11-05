@@ -16,7 +16,6 @@ import {FeeChargingExecutorBase} from "@periphery/FeeChargingExecutorBase.sol";
 import {RecoveryAuthLib} from "@periphery/RecoveryAuthLib.sol";
 import {
   ThreePoolLib,
-  USDC,
   USDT,
   THREE_POOL,
   POOL3_DAI_IDX,
@@ -52,8 +51,12 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
   event Recovered(bytes32 indexed withdrawalId, address indexed recipient, uint256 amount);
 
   uint256 internal constant DIRECT_USER_PAYLOAD_BYTES = 2 * 32;
-  uint256 internal constant SWAP_USER_PAYLOAD_BYTES = 6 * 32;
+  uint256 internal constant SWAP_USER_PAYLOAD_BYTES = 101;
   uint256 internal constant RELAYER_PAYLOAD_BYTES = 20;
+
+  uint8 public constant ROUTE_USDC = 0;
+  uint8 public constant ROUTE_USDT = 1;
+  uint8 public constant ROUTE_DAI = 3;
 
   uint256 internal constant WAD = 1e18;
 
@@ -147,7 +150,7 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     returns (uint256 tipPayout)
   {
     require(block.chainid == MAINNET_CHAIN_ID, Errors.PlainWithdrawalExecutor__SwapOffMainnet());
-    (address recipient, uint256 relayerTip, address outputToken, uint256 minOut,, uint256 daiForGas) =
+    (uint8 route, address recipient, uint256 daiForGas, uint256 minOut,, uint256 relayerTip) =
       _decodeSwapUserPayload(_userPayload);
     _checkRecipientAndTip(recipient, relayerTip, _amount, _tipRecipient);
     uint256 routed = _amount - relayerTip;
@@ -158,14 +161,14 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     }
 
     uint256 dust;
-    if (outputToken == address(ASSET)) {
+    if (route == ROUTE_DAI) {
       ASSET.safeTransfer(recipient, routed);
-    } else if (outputToken == address(USDC)) {
+    } else if (route == ROUTE_USDC) {
       dust = _buyUsdc(recipient, routed, minOut);
-    } else if (outputToken == address(USDT)) {
+    } else if (route == ROUTE_USDT) {
       _swapToUsdt(recipient, routed, minOut);
     } else {
-      revert Errors.PlainWithdrawalExecutor__UnsupportedOutputToken(outputToken);
+      revert Errors.PlainWithdrawalExecutor__UnknownRoute(route);
     }
     tipPayout = relayerTip + dust;
   }
@@ -244,30 +247,22 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     private
     pure
     returns (
+      uint8 route,
       address recipient,
-      uint256 relayerTip,
-      address outputToken,
+      uint256 daiForGas,
       uint256 minOut,
       bytes32 recoveryCommitment,
-      uint256 daiForGas
+      uint256 relayerTip
     )
   {
-    require(_userPayload.length == SWAP_USER_PAYLOAD_BYTES, Errors.PlainWithdrawalExecutor__InvalidUserPayload());
-    uint256 recipientWord;
-    uint256 outputTokenWord;
     assembly {
-      recipientWord := calldataload(_userPayload.offset)
-      relayerTip := calldataload(add(_userPayload.offset, 32))
-      outputTokenWord := calldataload(add(_userPayload.offset, 64))
-      minOut := calldataload(add(_userPayload.offset, 96))
-      recoveryCommitment := calldataload(add(_userPayload.offset, 128))
-      daiForGas := calldataload(add(_userPayload.offset, 160))
+      let head := calldataload(_userPayload.offset)
+      route := shr(248, head)
+      recipient := shr(96, shl(8, head))
+      daiForGas := shr(128, calldataload(add(_userPayload.offset, 21)))
+      minOut := shr(128, calldataload(add(_userPayload.offset, 37)))
+      recoveryCommitment := calldataload(add(_userPayload.offset, 53))
+      relayerTip := shr(128, calldataload(add(_userPayload.offset, 85)))
     }
-    require(
-      recipientWord == uint160(recipientWord) && outputTokenWord == uint160(outputTokenWord),
-      Errors.PlainWithdrawalExecutor__InvalidUserPayload()
-    );
-    recipient = address(uint160(recipientWord));
-    outputToken = address(uint160(outputTokenWord));
   }
 }

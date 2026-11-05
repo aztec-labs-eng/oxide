@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
+import {SafeCast} from "@oz/utils/math/SafeCast.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
@@ -12,6 +13,11 @@ import {MultiStepExecutorHelpers} from "@test/periphery/MultiStepExecutorTestBas
 abstract contract PlainWithdrawalExecutorHelpers is MultiStepExecutorHelpers {
   bytes32 internal constant RECOVERY_SALT = keccak256("recovery-salt");
   uint256 internal constant RECOVERY_KEY = 0xB0B;
+
+  uint8 internal constant ROUTE_USDC = 0;
+  uint8 internal constant ROUTE_USDT = 1;
+  uint8 internal constant ROUTE_ETH = 2;
+  uint8 internal constant ROUTE_DAI = 3;
 
   function _recoveryAccount() internal pure returns (address) {
     return vm.addr(RECOVERY_KEY);
@@ -25,22 +31,27 @@ abstract contract PlainWithdrawalExecutorHelpers is MultiStepExecutorHelpers {
     return abi.encode(_recipient, _relayerTip);
   }
 
-  function _swapPayload(address _recipient, uint256 _relayerTip, address _outputToken, uint256 _minOut)
+  function _swapPayload(address _recipient, uint256 _relayerTip, uint8 _route, uint256 _minOut)
     internal
     pure
     returns (bytes memory)
   {
-    return _swapPayload(_recipient, _relayerTip, _outputToken, _minOut, 0);
+    return _swapPayload(_recipient, _relayerTip, _route, _minOut, 0);
   }
 
-  function _swapPayload(
-    address _recipient,
-    uint256 _relayerTip,
-    address _outputToken,
-    uint256 _minOut,
-    uint256 _daiForGas
-  ) internal pure returns (bytes memory) {
-    return abi.encode(_recipient, _relayerTip, _outputToken, _minOut, _recoveryCommitment(), _daiForGas);
+  function _swapPayload(address _recipient, uint256 _relayerTip, uint8 _route, uint256 _minOut, uint256 _daiForGas)
+    internal
+    pure
+    returns (bytes memory)
+  {
+    return abi.encodePacked(
+      _route,
+      _recipient,
+      SafeCast.toUint128(_daiForGas),
+      SafeCast.toUint128(_minOut),
+      _recoveryCommitment(),
+      SafeCast.toUint128(_relayerTip)
+    );
   }
 
   function _recoverySignature(

@@ -20,7 +20,7 @@ library Errors {
   error PlainWithdrawalExecutor__ZeroTipRecipient();
   error PlainWithdrawalExecutor__RelayerTipExceedsAmount();
   error PlainWithdrawalExecutor__SwapOffMainnet();
-  error PlainWithdrawalExecutor__UnsupportedOutputToken(address outputToken);
+  error PlainWithdrawalExecutor__UnknownRoute(uint8 route);
   error PlainWithdrawalExecutor__InsufficientOutput(uint256 amountOut, uint256 minOut);
   error PlainWithdrawalExecutor__NotThisExecutor();
   error PlainWithdrawalExecutor__ZeroRecoveryRecipient();
