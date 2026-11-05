@@ -6,6 +6,7 @@ import type { LaneBuilder } from '../lane.js';
 import { USDS, USDS_PSM } from '../test_fixtures.js';
 import { lifiSteps } from './lifi.js';
 import { makerPsmSteps } from './maker_psm.js';
+import { ETH } from './step.js';
 import { wethSteps } from './weth.js';
 
 describe('lifi', () => {
@@ -22,7 +23,7 @@ describe('lifi', () => {
     destinationChainId: 8453n,
     outputOracle: `0x${'01'.repeat(32)}`,
     outputSettler: `0x${'02'.repeat(32)}`,
-    outputToken: `0x${'03'.repeat(32)}`,
+    outputToken: '0x3000000000000000000000000000000000000003',
     recipient: '0x1111111111111111111111111111111111111111',
     minOut: 2490_000000n,
     refundTo: '0x2222222222222222222222222222222222222222',
@@ -36,6 +37,7 @@ describe('lifi', () => {
   const openArgs = {
     ...passThrough,
     recipient: pad(open.recipient, { size: 32 }),
+    outputToken: pad(open.outputToken, { size: 32 }),
     minOutput: minOut,
     refundRecipient: refundTo,
   };
@@ -68,7 +70,7 @@ describe('lifi', () => {
   test('openWithHook with a lane makes the adapter the recipient and compiles the lane in the output token', () => {
     const psm = makerPsmSteps({ address: '0x9400000000000000000000000000000000000001' });
     const sell = psm.buyGem({ psm: USDS_PSM, minOut: 1n });
-    const { recipient: _, ...order } = { ...open, destinationChainId: 1n, outputToken: pad(USDS, { size: 32 }) };
+    const { recipient: _, ...order } = { ...open, destinationChainId: 1n, outputToken: USDS };
     const hook = { lane: (lane: LaneBuilder) => lane.step(sell).to(open.recipient), fallbackTo: open.refundTo };
     const data = lifi.openWithHook({ ...order, hook }).encode({ amount: 7n });
     expect(decodeFunctionData({ abi: LifiIntentAdapterAbi, data })).toMatchObject({
@@ -87,7 +89,7 @@ describe('lifi', () => {
   });
 
   test('a lane hook runs only on the chain of the adapter, never pays the adapter, and needs a fallback', () => {
-    const { recipient: _, ...order } = { ...open, destinationChainId: 1n, outputToken: pad(USDS, { size: 32 }) };
+    const { recipient: _, ...order } = { ...open, destinationChainId: 1n, outputToken: USDS };
     const hook = { lane: (lane: LaneBuilder) => lane.to(open.recipient), fallbackTo: open.refundTo };
     expect(() => lifi.openWithHook({ ...order, destinationChainId: 8453n, hook })).toThrow(
       /needs destinationChainId 1/,
@@ -100,14 +102,17 @@ describe('lifi', () => {
     );
   });
 
-  test('a lane hook of a native output is a lane of ETH', () => {
+  test('a native output is token zero in the order, and a lane of ETH in a hook', () => {
     const weth = wethSteps({
       address: '0x9500000000000000000000000000000000000001',
       weth: '0x4000000000000000000000000000000000000004',
     });
-    const { recipient: _, ...order } = { ...open, destinationChainId: 1n, outputToken: pad(zeroAddress, { size: 32 }) };
+    const { recipient: _, ...order } = { ...open, destinationChainId: 1n, outputToken: ETH };
     const hook = { lane: (lane: LaneBuilder) => lane.step(weth.wrap()).to(open.recipient), fallbackTo: open.refundTo };
-    expect(() => lifi.openWithHook({ ...order, hook })).not.toThrow();
+    const data = lifi.openWithHook({ ...order, hook }).encode({ amount: 7n });
+    expect(decodeFunctionData({ abi: LifiIntentAdapterAbi, data })).toMatchObject({
+      args: [{ outputToken: pad(zeroAddress, { size: 32 }) }],
+    });
   });
 
   test('refuses a zero refundTo and an expiry that is not after the fill window', () => {
