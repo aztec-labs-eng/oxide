@@ -53,3 +53,7 @@ bench-out/
 
 # Measurement artifacts written by tests.
 test-artifacts/
+
+# The subsidy proof check (l1-contracts/proofs/subsidies): the build outputs of its Halmos stage.
+/l1-contracts/proofs/subsidies/cache/
+__pycache__/
