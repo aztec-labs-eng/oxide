@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
+import {DepositSubsidyHarness, PotToken, PortalStub} from "@test/subsidy-check/subsidies/SubsidyHarnesses.sol";
 import {DepositSubsidySetup, SubsidyMath} from "@test/subsidy-check/subsidies/SubsidySetup.sol";
 
 contract DepositSubsidyQuoteTest is DepositSubsidySetup {
@@ -275,6 +277,68 @@ contract DepositSubsidyQuoteTest is DepositSubsidySetup {
     assertEq(_quote(0, 0, ETH_2000), 0, "no priced gas pays nothing");
   }
 
+  function testFuzz_GivenAnyInputIncludingALargeTargetPayout_ThenTheSubsidyIsExactlyTheFeeOffsetQuote(
+    uint256 _fee,
+    uint256 _gas,
+    uint256 _tokenPerEth,
+    uint128 _profit,
+    uint128 _cap,
+    uint256 _pot,
+    uint256 _baseFee,
+    uint256 _txGasPrice
+  ) external {
+    uint256 fee = bound(_fee, 0, type(uint128).max);
+    uint256 gas = bound(_gas, 0, type(uint64).max);
+    uint256 tokenPerEth = bound(_tokenPerEth, 0, type(uint128).max);
+    uint256 pot = bound(_pot, 0, type(uint128).max);
+    _configure(_profit, _cap);
+    _fundPot(pot);
+    _setPrices(
+      bound(_baseFee, 0, type(uint64).max - SubsidyMath.MAX_PRIORITY_FEE_WEI), bound(_txGasPrice, 0, type(uint64).max)
+    );
+
+    uint256 paid = _quote(fee, gas, tokenPerEth);
+
+    uint256 gasCost = SubsidyMath.cost(gas, SubsidyMath.pricedGasPrice(block.basefee, tx.gasprice), tokenPerEth);
+    assertEq(
+      paid,
+      _feeOffsetQuote(gasCost, fee, _profit, _cap, pot),
+      "the subsidy is not the gas cost plus the capped profit less the fee, limited by the cap and the pot"
+    );
+  }
+
+  function test_GivenATargetPayoutAbove2To128_ThenTheSubsidyIsTheCap() external {
+    _configure(uint128(2 ** 127), 40e18);
+    _setPrices(1e18, 1e18);
+    assertEq(
+      _quote(2 ** 127, 1, 2 ** 127 + 1), 40e18, "a target payout of 2^128 + 1 token-wei pays the cap of 40 tokens"
+    );
+  }
+
+  function testFuzz_GivenATokenWithAnyDecimals_ThenTheTokenWeiPerEthScalesWithItsDecimals(
+    uint256 _decimals,
+    uint128 _usdPerEth
+  ) external {
+    uint8 decimals = uint8(bound(_decimals, 0, 36));
+    (DepositSubsidyHarness other,) = _subsidyWithDecimals(decimals);
+    feed.set(int256(uint256(_usdPerEth)), block.timestamp);
+    assertEq(
+      other.exposedTokenWeiPerEth(),
+      Math.mulDiv(_usdPerEth, 10 ** decimals, 1e8),
+      "the token wei per ETH does not scale with the decimals of the token"
+    );
+  }
+
+  function test_GivenASixDecimalToken_ThenTheQuotePaysTheGasInTheUnitsOfTheToken() external {
+    (DepositSubsidyHarness other, PotToken sixDecimals) = _subsidyWithDecimals(6);
+    sixDecimals.set(address(other), type(uint128).max, 1);
+    vm.prank(OWNER);
+    other.setDepositConfig(0, type(uint128).max, 0);
+    feed.set(2000e8, block.timestamp);
+    _setPrices(GWEI, GWEI);
+    assertEq(other.quoteSubsidy(0, 125_000), 250_000, "125,000 gas at 1 gwei and ETH at $2,000 is $0.25: 250,000 units");
+  }
+
   function testFuzz_Gap_OX2234_GivenAnyFeedAnswer_ThenEveryTokenIsPricedAtOneDollar(uint128 _usdPerEth) external {
     feed.set(int256(uint256(_usdPerEth)), block.timestamp);
     assertEq(
@@ -282,6 +346,21 @@ contract DepositSubsidyQuoteTest is DepositSubsidySetup {
       Math.mulDiv(_usdPerEth, 1e18, 1e8),
       "OX-2234: the subsidy no longer prices the token at $1"
     );
+  }
+
+  function _feeOffsetQuote(uint256 _gasCost, uint256 _fee, uint256 _profit, uint256 _cap, uint256 _pot)
+    internal
+    pure
+    returns (uint256)
+  {
+    uint256 target = _gasCost + Math.min(_profit, _fee);
+    return target > _fee ? Math.min(Math.min(target - _fee, _cap), _pot) : 0;
+  }
+
+  function _subsidyWithDecimals(uint8 _decimals) internal returns (DepositSubsidyHarness other, PotToken otherToken) {
+    otherToken = new PotToken(_decimals);
+    PortalStub portal = new PortalStub(IERC20(address(otherToken)));
+    other = new DepositSubsidyHarness(OWNER, address(portal), address(executor), feed);
   }
 
   function _envelope(

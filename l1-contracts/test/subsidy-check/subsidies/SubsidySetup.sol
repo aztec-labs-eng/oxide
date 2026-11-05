@@ -57,7 +57,7 @@ contract DepositSubsidySetup is SubsidyPrices {
   DepositSubsidyHarness internal subsidy;
 
   function setUp() public virtual {
-    token = new PotToken();
+    token = new PotToken(18);
     feed = new FeedStub();
     executor = new ExecutorStub();
     PortalStub portal = new PortalStub(IERC20(address(token)));
@@ -85,7 +85,7 @@ contract PlainWithdrawalSubsidySetup is SubsidyPrices {
   PlainWithdrawalSubsidyHarness internal subsidy;
 
   function setUp() public virtual {
-    token = new PotToken();
+    token = new PotToken(18);
     feed = new FeedStub();
     subsidy = new PlainWithdrawalSubsidyHarness(OWNER, IERC20(address(token)), EXECUTOR, feed);
     token.set(address(subsidy), type(uint128).max, 0);
@@ -105,7 +105,7 @@ contract MigrationSubsidySetup is SubsidyPrices {
   MigrationSubsidyHarness internal subsidy;
 
   function setUp() public virtual {
-    token = new PotToken();
+    token = new PotToken(18);
     feed = new FeedStub();
     PortalStub source = new PortalStub(IERC20(address(token)));
     subsidy = new MigrationSubsidyHarness(OWNER, IERC20(address(token)), address(source), EXECUTOR, feed);

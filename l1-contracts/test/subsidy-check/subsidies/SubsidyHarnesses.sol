@@ -12,12 +12,17 @@ import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 
 contract PotToken {
+  uint8 internal immutable DECIMALS;
   address public pot;
   uint256 public potBalance;
   uint256 public otherBalance;
 
-  function decimals() external pure returns (uint8) {
-    return 18;
+  constructor(uint8 _decimals) {
+    DECIMALS = _decimals;
+  }
+
+  function decimals() external view returns (uint8) {
+    return DECIMALS;
   }
 
   function set(address _pot, uint256 _potBalance, uint256 _otherBalance) external {
