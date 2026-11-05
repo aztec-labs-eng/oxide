@@ -37,8 +37,8 @@ IUniswapV2Pair constant DAI_WETH_PAIR = IUniswapV2Pair(0xA478c2975Ab1Ea89e819681
  *
  * - Direct: (recipient, relayerTip)
  *   Pays the asset as is.
- * - Swap: (recipient, relayerTip, outputToken, minOut, recoveryCommitment, daiForGas)
- *   Pays `outputToken`: the asset as is, or USDC or USDT for at least `minOut`. If `daiForGas` is not zero and the
+ * - Swap: (route, recipient, daiForGas, minOut, recoveryCommitment, relayerTip), packed into 101 bytes
+ *   Pays the route's token: the asset as is, or USDC or USDT for at least `minOut`. If `daiForGas` is not zero and the
  *   DAI/WETH pair gives at least the ETH/USD feed value less 2%, first swaps `daiForGas` to ETH for the recipient.
  *   Otherwise `daiForGas` stays in the amount that the executor pays in `outputToken`. A swap can fail, so the payload
  *   also commits to a recovery account.
