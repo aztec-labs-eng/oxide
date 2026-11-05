@@ -173,8 +173,6 @@ jobs:
       - name: Install the Docker Engine that the release builder pins
         if: steps.cached.outputs.cache-hit != 'true'
         run: |
-          set -x
-          dpkg -l | grep -E 'docker|moby|containerd' || true
           if [[ $(docker version --format '{{.Server.Version}}') != "$EXPECTED_DOCKER_VERSION" ]]; then
             # The runner image lists Docker's apt repository already. Add it only when it is missing.
             if ! grep -rqs download.docker.com /etc/apt/sources.list /etc/apt/sources.list.d; then
@@ -183,11 +181,10 @@ jobs:
               echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" |
                 sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
             fi
-            sudo apt-get update
-            apt-cache policy docker-ce docker-ce-cli
-            package=$(apt-cache madison docker-ce | awk -v v="$EXPECTED_DOCKER_VERSION" '$3 ~ "^5:" v "-" { print $3; exit }')
-            [[ -n $package ]] || { echo "No docker-ce package for $EXPECTED_DOCKER_VERSION" >&2; exit 1; }
-            sudo apt-get install -y --allow-downgrades "docker-ce=$package" "docker-ce-cli=$package"
+            sudo apt-get update -q
+            # Docker names its Ubuntu packages 5:<version>-1~ubuntu.<release>~<codename>.
+            package=$(. /etc/os-release && echo "5:$EXPECTED_DOCKER_VERSION-1~ubuntu.$VERSION_ID~$VERSION_CODENAME")
+            sudo apt-get install -y -q --allow-downgrades "docker-ce=$package" "docker-ce-cli=$package"
           fi
           docker version
           docker info
