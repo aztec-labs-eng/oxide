@@ -50,7 +50,7 @@ forge_stage() {
   (cd "$L1" && "$FORGE" test --json --match-path "$EVIDENCE" "$@") > "$RESULTS"
 }
 
-stage "The generated gas-row pins are current, and every gas row has its pin" "$PYTHON" -I "$HERE/gen.py" --check
+stage "The generated tests are current, and every routed flow and gas row has its check" "$PYTHON" -I "$HERE/gen.py" --check
 stage "The registry finds every shape of subsidy and refuses missing evidence" "$PYTHON" -I "$HERE/test_registry.py"
 if [ -n "$IMPORTED" ]; then
   RESULTS=$IMPORTED

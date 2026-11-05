@@ -25,7 +25,8 @@ fails when:
 - a gap has no Linear issue, or its test's name does not carry it;
 - an exemption has no reason, or its source hash is not the hash of the contract's source today.
 
-Each gas row's fork pin is evidence of DepositSubsidy, so each pin must pass.
+Each gas row's fork pin is evidence of DepositSubsidy, so each pin must pass. So is the corner test of each mainnet
+flow (gen.py): a live flow's corner test, and a known gap's shortfall test with its issue.
 
 The discovery reads source, so it cannot see a free function that reads the gas price, a price that a caller passes in
 as a parameter, or pricing that another contract does through an external call. A reviewer asks for those.
@@ -45,7 +46,9 @@ from dataclasses import dataclass
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
+import flows  # noqa: E402
 import gas_rows  # noqa: E402
+import gen  # noqa: E402
 
 L1 = pathlib.Path(__file__).resolve().parents[1]
 SRC = L1 / "src"
@@ -89,6 +92,22 @@ def gas_row_pins() -> tuple[str, ...]:
     """The fork pin of each gas row."""
     return tuple(f"{gas_rows.PINS}:{gas_rows.PIN_SUITE}.{gas_rows.pin_test(row)}" for row in sorted(gas_rows.rows()))
 
+
+def flow_corner_tests() -> tuple[tuple[str, ...], tuple[Gap, ...]]:
+    """The corner tests of each mainnet flow that must be live, and a gap for each one that is a known gap."""
+    found, _, _ = flows.flows()
+    suite_id = f"{gen.CORNERS.relative_to(L1)}:{gen.CORNER_SUITE}"
+    tests, gaps = [], []
+    for f in found:
+        issue = flows.GAP_FLOWS.get(f.id)
+        if issue is None:
+            tests.append(f"{suite_id}.{gen.corner_test(f)}")
+        else:
+            gaps.append(Gap(issue, f"{suite_id}.{gen.corner_test(f)}"))
+    return tuple(tests), tuple(gaps)
+
+
+LIVE_FLOW_TESTS, GAP_FLOW_TESTS = flow_corner_tests()
 
 SUBSIDIES = {
     "DepositSubsidy": Tested(
@@ -144,6 +163,10 @@ SUBSIDIES = {
                 "test_GivenAnIntentWithACeiling_WhenAFirstSweepIsRelayed_ThenTheSubsidyPays",
             ),
             *gas_row_pins(),
+            *LIVE_FLOW_TESTS,
+        ),
+        gaps=(
+            *GAP_FLOW_TESTS,
         ),
     ),
     "MigrationSubsidy": Tested(
