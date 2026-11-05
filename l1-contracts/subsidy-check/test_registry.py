@@ -16,6 +16,7 @@ import unittest
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import gas_rows  # noqa: E402
 import registry  # noqa: E402
 from registry import Exempt, Gap, Tested  # noqa: E402
 
@@ -229,6 +230,50 @@ class Evidence(unittest.TestCase):
                 for test_id in (*entry.tests, *(gap.test for gap in entry.gaps)):
                     path = registry.TEST_ID.match(test_id).group("path")
                     self.assertTrue((registry.L1 / path).exists(), f"{name}: {test_id}")
+
+
+def family(**axes):
+    return {"row": "dai", "intent": "deposit", "axes": axes, "exclude": []}
+
+
+def row(**fields):
+    return {"row": "dai", "intent": "deposit", **fields}
+
+
+class States(unittest.TestCase):
+    def test_the_repository_maps_each_state_to_one_gas_row(self):
+        self.assertEqual(gas_rows.state_problems(), [])
+
+    def test_each_gas_row_pin_is_evidence_of_the_deposit_subsidy(self):
+        tests = set(registry.SUBSIDIES["DepositSubsidy"].tests)
+        self.assertEqual(len(registry.gas_row_pins()), len(gas_rows.rows()))
+        self.assertTrue(set(registry.gas_row_pins()) <= tests)
+
+    def test_a_state_with_no_gas_row_is_refused(self):
+        found = gas_rows.state_problems({"a": row(input="dai")}, {"families": {"f": family(input=["dai", "usdc"])}})
+        self.assertIn("gas.json: f has no gas row for {'input': 'usdc'}. Add one, with its fork pin", found)
+
+    def test_two_gas_rows_for_one_state_are_refused(self):
+        found = gas_rows.state_problems(
+            {"a": row(input="dai"), "b": row(input="dai")}, {"families": {"f": family(input=["dai"])}}
+        )
+        self.assertIn("gas.json: f has 2 gas rows for {'input': 'dai'}: ['a', 'b']", found)
+
+    def test_a_gas_row_with_an_undeclared_value_is_refused(self):
+        found = gas_rows.state_problems(
+            {"a": row(input="dai"), "b": row(input="weth")}, {"families": {"f": family(input=["dai"])}}
+        )
+        self.assertIn("gas.json: b has input 'weth', which f does not declare", found)
+        self.assertIn("gas.json: b is in no family of states.json, or matches no combination of its family", found)
+
+    def test_a_gas_row_of_no_family_is_refused(self):
+        found = gas_rows.state_problems({"a": {"row": "susds", "intent": "deposit"}}, {"families": {}})
+        self.assertIn("gas.json: a is in no family of states.json, or matches no combination of its family", found)
+
+    def test_an_exclusion_needs_a_reason(self):
+        states = {"families": {"f": {**family(input=["dai", "usdc"]), "exclude": [{"when": {"input": "usdc"}}]}}}
+        found = gas_rows.state_problems({"a": row(input="dai")}, states)
+        self.assertIn("states.json: f excludes {'input': 'usdc'} with no reason", found)
 
 
 if __name__ == "__main__":
