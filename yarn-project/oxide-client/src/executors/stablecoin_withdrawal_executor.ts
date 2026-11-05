@@ -50,10 +50,9 @@ export interface StablecoinWithdrawalArgs {
 }
 
 /**
- * A withdrawal through the `StablecoinWithdrawalExecutor`. The executor pays its fee to its beneficiary,
- * `relayerTip` to the relayer, and the rest to `recipient`. Throws on a zero recipient, or when `relayerTip` is more
- * than the executor keeps after the fee. The executor call reverts on L1 for such a withdrawal, and nobody can release
- * it.
+ * A DAI exit. `recipient` gets the amount less the prover tip, the executor fee and `relayerTip`. For USDC or USDT, or
+ * for DAI with ETH for gas, use {@link buildStablecoinWithdrawal}. Throws on input that the executor rejects, because
+ * nobody could then finalize the withdrawal.
  */
 export function buildStablecoinWithdrawal(args: StablecoinWithdrawalArgs): WithdrawOperation {
   assertStablecoinWithdrawalTip(args.amount, args.proverTip, args.relayerTip, args.executor.fee);
@@ -70,7 +69,7 @@ export function buildStablecoinWithdrawal(args: StablecoinWithdrawalArgs): Withd
   };
 }
 
-/** The tokens that a stablecoin withdrawal can pay. Only on mainnet, where the executor's swaps exist. */
+/** The output tokens of {@link buildStablecoinWithdrawal}. Mainnet only. */
 export const STABLECOIN_OUTPUT_TOKENS = [MAINNET_DAI, MAINNET_USDC, MAINNET_USDT] as const;
 
 const STABLECOIN_ROUTES: readonly [EthAddress, StablecoinWithdrawalRoute][] = [
@@ -79,50 +78,43 @@ const STABLECOIN_ROUTES: readonly [EthAddress, StablecoinWithdrawalRoute][] = [
   [MAINNET_USDT, StablecoinWithdrawalRoute.USDT],
 ];
 
-/** The most DAI that the `StablecoinWithdrawalExecutor` swaps to ETH for the recipient of one withdrawal. */
+/** The most `daiForGas` of one withdrawal. */
 export const MAX_DAI_FOR_GAS = 50n * 10n ** 18n;
 
 export interface StablecoinWithdrawalArgs extends StablecoinWithdrawalArgs {
   /** DAI, USDC or USDT. */
   outputToken: EthAddress;
   /**
-   * The least `outputToken`, in its own decimals, that `recipient` gets. Below it, the withdrawal waits for `recover`.
-   * Required for USDC and USDT. Compute it on the amount that is left after the prover tip, the fee, `relayerTip` and
-   * `daiForGas`. Omit it for DAI, because the executor pays DAI as is and does not read it.
+   * Required for USDC and USDT. Omit it for DAI. The least `outputToken`, in its decimals, that `recipient` gets from
+   * the amount after the prover tip, the fee, `relayerTip` and `daiForGas`. If the swap gives less, the withdrawal waits
+   * for `recover`.
    */
   minOut?: bigint;
   /**
-   * The DAI, at most {@link MAX_DAI_FOR_GAS}, that the executor swaps to ETH for `recipient` in the same transaction, so
-   * that a new address can pay for gas. 0 if omitted. If the swap gives less than the ETH/USD feed value less 2%, or if
-   * the feed price is not valid or not recent, the executor does not swap. It then pays this DAI in `outputToken` too,
-   * and `recipient` gets no ETH. If `recipient` does not accept ETH, the withdrawal waits for `recover`.
+   * DAI to pay as ETH, so that a new `recipient` can pay for gas. At most {@link MAX_DAI_FOR_GAS}, 0 if omitted. ETH is
+   * not guaranteed: if the swap price is more than 2% under the ETH/USD feed, `recipient` gets this DAI in
+   * `outputToken`. If `recipient` rejects ETH, the withdrawal waits for `recover`.
    */
   daiForGas?: bigint;
-  /** Signs `recover`: ERC-1271 if it has code, else `personal_sign`. */
+  /** Signs `recover` if the payout fails. ERC-1271 if it has code, else `personal_sign`. */
   recoveryAccount: EthAddress;
   /**
-   * Hides `recoveryAccount` in the payload. Fresh randomness if omitted. Do not use one salt for two withdrawals. A
-   * wallet that must recover after a restore derives the salt from its keys, or stores the returned salt in
-   * `recoveryMemo`, because nothing on chain reveals it.
+   * Random if omitted. Use a new salt for each withdrawal. `recover` needs it and nothing on chain shows it, so derive it
+   * from the wallet keys or keep it in `recoveryMemo`.
    */
   recoverySalt?: Fr;
 }
 
 export interface StablecoinWithdrawal {
   operation: WithdrawOperation;
-  /** Recovery needs it, and nothing on chain reveals it. */
+  /** Keep it: `recover` needs it. */
   recoverySalt: Fr;
 }
 
 /**
- * A withdrawal through the `StablecoinWithdrawalExecutor` that pays `recipient` in DAI, USDC or USDT, with an optional ETH
- * gas share, on mainnet only. Throws as {@link buildStablecoinWithdrawal} does. Also throws on:
- * - another output token, because the executor reverts on it;
- * - a zero `minOut` for USDC or USDT, because the swap then has no price protection;
- * - a `minOut` for DAI, because the executor does not read it;
- * - a `daiForGas` above {@link MAX_DAI_FOR_GAS}, or above the amount that is left after the fee and `relayerTip`,
- *   because the executor reverts;
- * - a zero `recoveryAccount`, because only that account can sign `recover`.
+ * A USDC or USDT exit, or a DAI exit with ETH for gas. Mainnet only. If the payout fails, the withdrawal waits until
+ * `recoveryAccount` signs `recover`, which pays the DAI to an address that it picks. Throws on input that the executor
+ * rejects, or that leaves the swap with no price protection.
  */
 export function buildStablecoinWithdrawal(args: StablecoinWithdrawalArgs): StablecoinWithdrawal {
   const minOut = args.minOut ?? 0n;

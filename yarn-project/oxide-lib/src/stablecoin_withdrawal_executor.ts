@@ -45,26 +45,21 @@ export function decodeStablecoinWithdrawalPayload(payload: Buffer): StablecoinWi
 const STABLECOIN_USER_PAYLOAD_TYPES = ['uint8', 'address', 'uint128', 'uint128', 'bytes32', 'uint128'] as const;
 const RECOVERY_COMMITMENT_BITS = 248n;
 
-/** The token that the executor pays for a stablecoin withdrawal. The numbers are the `SwapEscrow` route numbers. */
+/** The output token of a stablecoin withdrawal, with the `SwapEscrow` route numbers. */
 export enum StablecoinWithdrawalRoute {
   USDC = 0,
   USDT = 1,
-  /** The executor pays the DAI as is. */
   DAI = 3,
 }
 
-/**
- * A withdrawal that the executor pays in DAI, USDC or USDT, optionally with an ETH gas share. Only on mainnet, where
- * the executor's swaps exist. The encoding is packed, so that the withdrawal and a short recovery memo fit in one
- * recovery chunk.
- */
+/** The payload of a stablecoin withdrawal. With a memo of up to 57 bytes, it fits in one recovery chunk. */
 export interface StablecoinWithdrawalPayload extends StablecoinWithdrawalPayload {
   route: StablecoinWithdrawalRoute;
-  /** The least output token, in its own decimals, that `recipient` gets. The executor does not read it for DAI. */
+  /** The least output token, in its decimals, that `recipient` gets. Not read for DAI. */
   minOut: bigint;
   /** Opens to the account that signs `recover`. */
   recoveryCommitment: Hex;
-  /** The DAI that the executor swaps to ETH for `recipient`. 0 for no gas share. */
+  /** DAI to pay as ETH. 0 for no ETH. */
   daiForGas: bigint;
 }
 
