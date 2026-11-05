@@ -244,6 +244,16 @@ class States(unittest.TestCase):
     def test_the_repository_maps_each_state_to_one_gas_row(self):
         self.assertEqual(gas_rows.state_problems(), [])
 
+    def test_every_mainnet_flow_has_a_corner_test_or_a_gap(self):
+        found, _, _ = registry.flows.flows()
+        entry = registry.SUBSIDIES["DepositSubsidy"]
+        named = " ".join((*entry.tests, *(gap.test for gap in entry.gaps)))
+        self.assertTrue(found)
+        for f in found:
+            self.assertIn(registry.gen.corner_test(f), named)
+        gaps = {gap.issue for gap in registry.GAP_FLOW_TESTS}
+        self.assertEqual(gaps, set(registry.flows.GAP_FLOWS.values()))
+
     def test_each_gas_row_pin_is_evidence_of_the_deposit_subsidy(self):
         tests = set(registry.SUBSIDIES["DepositSubsidy"].tests)
         self.assertEqual(len(registry.gas_row_pins()), len(gas_rows.rows()))
