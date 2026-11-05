@@ -15,7 +15,7 @@ Oxide is deployed as ten separate units. Every deploy leaves an immutable record
 | Name-core | `nc-` | The replaceable name contracts, the deposit address (SIPA) implementations, and the deposit subsidy of each forwarding-table row | `names-deploy.yml` |
 | Resolver operator | `rop-` | The resolver gateway and watcher, and their AWS stack | `resolver-provision.yml`, `names-deploy.yml` |
 | Relayer | `rly-` | Processes L1 operations and FPC funding for the Portals it serves | `relayer-deploy.yml` |
-| Feature | `fea-` | Contracts that serve bridges and that are not part of a bridge, such as another withdrawal executor or an escrow factory | `feature-deploy.yml` |
+| Feature | `fea-` | Contracts that serve bridges, or every Portal of the L2, and that are not part of a bridge, such as another withdrawal executor or an escrow factory | `feature-deploy.yml` |
 
 An eleventh kind, the **deployment** (`dep-`), ties the others together.
 
@@ -39,7 +39,7 @@ A **host release** (`enc-`) is one enclave build: its image, its host bundle and
 
 ## Features
 
-A bridge always deploys one `PlainWithdrawalExecutor`. It is the default executor of the Portal: withdrawals, the refund flows and the withdrawal fee use it. The Portal does not bind an executor, so other executors can serve the same Portal. A feature deploys those contracts, and other contracts that serve bridges, such as escrow factories. A contract that serves more than one Portal, such as an escrow factory that moves funds from one Portal to another, is a feature.
+A bridge always deploys one `PlainWithdrawalExecutor`. It is the default executor of the Portal: withdrawals, the refund flows and the withdrawal fee use it. The Portal does not bind an executor, so other executors can serve the same Portal. A feature deploys those contracts, and other contracts that serve bridges, such as escrow factories. A contract that serves more than one Portal, such as an escrow factory that moves funds from one Portal to another, or an executor that any Portal can name, is a feature.
 
 A feature seed names an Etherplan project under `etherplan/features/<project>/`, the L2, the bridges that the contracts bind, and the other variables of the project. The seed binds each role to a bridge key, not to a bridge ID. In an app, a key is a forwarding-table row. In an oxide-bridge deployment, the input `bridge_key` gives the key of its bridge. The run gives the bridge ID of each key, so one seed serves the bridges of each deployment:
 
@@ -67,7 +67,9 @@ The **cctp** feature (`etherplan/features/cctp/`) deploys one `CCTPBridgeEscrowF
 
 The **across** feature (`etherplan/features/across/`) deploys one `AcrossBridgeEscrowFactory` for bridge-on-withdraw through Across. It binds the DAI bridge as role `dai`. A withdrawal of that Portal pays an escrow address through the plain withdrawal executor, and the escrow swaps the DAI to USDC or USDT on the Curve 3pool and deposits it on the Across SpokePool for its recipient on another chain. The factory's constructor creates the `AcrossBridgeEscrow` implementation. The seed sets USDC, USDT, the Curve 3pool and the SpokePool, each with its code hash. A client finds the factory of a bridge in the feature with `"project": "across"` that binds the bridge, at `contracts.acrossBridgeEscrowFactory`. A bridge of a deployment without features names it in `acrossBridgeEscrowFactory`.
 
-A feature binds each bridge by identity: any revision of the bridge serves. A run without bridge keys, such as a `feature-deploy.yml` run without `bridges`, keeps the bridges of the feature's current revision. A deployment lists a feature only when every bridge it binds is a bridge of the deployment. When the deployment has a channel, a feature variable `operationExecutorCodeHash` must be the code hash of the channel's executor. The entry lists the feature's project, its bridges by role, its contract addresses, the addresses of the contracts that their constructors created (`<contract><Getter>`), and all the variables of its seed:
+The **multistep** feature (`etherplan/features/multistep/`) deploys one `MultiStepExecutor` and the adapters that its routes call. The executor and the adapters hold no state and serve every Portal of the L2, so the feature binds no bridge. The seed sets the contract that each adapter takes at construction, with its code hash. The Sky converter adapter is deployed on mainnet only.
+
+A feature binds each bridge by identity: any revision of the bridge serves. A run without bridge keys, such as a `feature-deploy.yml` run without `bridges`, keeps the bridges of the feature's current revision. A feature that binds no bridge needs no keys. A deployment lists a feature only when every bridge it binds is a bridge of the deployment. When the deployment has a channel, a feature variable `operationExecutorCodeHash` must be the code hash of the channel's executor. The entry lists the feature's project, its bridges by role, its contract addresses, the addresses of the contracts that their constructors created (`<contract><Getter>`), and all the variables of its seed:
 
 ```jsonc
 "features": {

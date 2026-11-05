@@ -8,7 +8,8 @@ import { environmentName, rollupVersionPattern } from '../lib/environment.js';
 import { seedName } from '../lib/seed_name.js';
 import { parseUnitId } from '../lib/unit_id.js';
 
-// A feature is a set of contracts that serve one or more bridges, such as a withdrawal executor or an escrow factory.
+// A feature is a set of contracts that serve one or more bridges, or every Portal of the L2, such as a withdrawal
+// executor or an escrow factory.
 // Its Etherplan project is etherplan/features/<project>. The seed names that project, the L2, the bridges the
 // contracts bind (role -> bridge ID), and the other variables of the project.
 export type FeatureSeed = {

@@ -132,7 +132,7 @@ Every bridge deploys a `PlainWithdrawalExecutor`. Another executor, such as the 
 
 ## 4a. Write a feature seed (optional)
 
-A feature deploys contracts that serve bridges of the deployment; see [Features](deployment-model.md#features). Copy the example of the project to the feature's ID and fill every `PENDING_` value:
+A feature deploys contracts that serve bridges of the deployment, or every Portal of its L2; see [Features](deployment-model.md#features). Copy the example of the project to the feature's ID and fill every `PENDING_` value:
 
 ```sh
 cd environments/deployments/seeds/<environment>/features
