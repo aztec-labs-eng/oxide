@@ -16,7 +16,8 @@ name: CI - Required
 on:
   pull_request:
     # Label changes flip the deployment-env guard, so the umbrella re-evaluates on them. A base change (`edited`)
-    # changes what the enclave PCR0 gate compares against, so the umbrella re-evaluates on it too.
+    # changes what the enclave PCR0 gate compares against, so the umbrella re-evaluates on it too. Every edit runs the
+    # job: a skipped job records a passing check over a failed one.
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled, edited]
   push:
     branches: [main, next]
@@ -27,8 +28,7 @@ permissions:
   statuses: read
 
 concurrency:
-  # An edit that keeps the base runs no job. Its own group keeps it from cancelling a run in progress.
-  group: ci-required-${{ github.ref }}${{ github.event.action == 'edited' && !github.event.changes.base && '-edit' || '' }}
+  group: ci-required-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -36,10 +36,9 @@ jobs:
     name: ci-required
     # Draft validation is opt-in so work-in-progress PRs consume no runner minutes.
     if: >-
-      (github.event.action != 'edited' || github.event.changes.base) &&
-      (github.event_name != 'pull_request' ||
+      github.event_name != 'pull_request' ||
       !github.event.pull_request.draft ||
-      contains(github.event.pull_request.labels.*.name, 'ci-draft'))
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
     runs-on: ubuntu-latest
     # Long enough for the slowest required chain: ci-e2e's build (25m), then an
     # e2e suite (28m), plus margin.

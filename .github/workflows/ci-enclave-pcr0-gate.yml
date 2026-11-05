@@ -12,7 +12,8 @@ name: CI - Enclave PCR0 Gate
 
 on:
   pull_request:
-    # `edited`, because a base change changes what the gate compares against.
+    # `edited`, because a base change changes what the gate compares against. Every edit runs the full workflow: a
+    # skipped job records a passing check over a failed one. The PCR0 cache keeps an edit without a base change cheap.
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled, edited]
   # Present-and-green on main and next pushes so ci-required (which also runs on push) finds the check.
   push:
@@ -23,8 +24,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  # An edit that keeps the base runs no job. Its own group keeps it from cancelling a run in progress.
-  group: ci-enclave-pcr0-gate-${{ github.ref }}${{ github.event.action == 'edited' && !github.event.changes.base && '-edit' || '' }}
+  group: ci-enclave-pcr0-gate-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -36,10 +36,9 @@ jobs:
   plan:
     name: Plan the enclave PCR0 check
     if: >-
-      (github.event.action != 'edited' || github.event.changes.base) &&
-      (github.event_name != 'pull_request' ||
+      github.event_name != 'pull_request' ||
       !github.event.pull_request.draft ||
-      contains(github.event.pull_request.labels.*.name, 'ci-draft'))
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -197,7 +196,6 @@ jobs:
     needs: [plan, measure]
     if: >-
       always() &&
-      (github.event.action != 'edited' || github.event.changes.base) &&
       (github.event_name != 'pull_request' ||
       !github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'ci-draft'))
