@@ -30,7 +30,7 @@ concurrency:
 env:
   LABEL: enclave-pcr0-breaking
   # Bump to discard every cached PCR0, for example after a change to how this workflow measures.
-  CACHE_PREFIX: enclave-pcr0-v1
+  CACHE_PREFIX: enclave-pcr0-v2
 
 jobs:
   plan:
@@ -162,12 +162,29 @@ jobs:
         if: steps.cached.outputs.cache-hit != 'true'
         id: pins
         run: |
-          for name in EXPECTED_BUILDX_VERSION EXPECTED_BUILDKIT_VERSION EXPECTED_NITRO_CLI_VERSION EXPECTED_NITRO_BLOBS_SHA256; do
+          for name in EXPECTED_DOCKER_VERSION EXPECTED_BUILDX_VERSION EXPECTED_BUILDKIT_VERSION EXPECTED_NITRO_CLI_VERSION EXPECTED_NITRO_BLOBS_SHA256; do
             value=$(yq -e ".jobs.release.env.$name" .github/workflows/tee-release.yml)
             [[ $value =~ ^[A-Za-z0-9.]+$ ]] || { echo "Invalid $name: $value" >&2; exit 1; }
             echo "$name=$value" >> "$GITHUB_ENV"
             echo "$name=$value" >> "$GITHUB_OUTPUT"
           done
+
+      # nitro-cli reads the image from the Docker Engine, so the engine version can change PCR0.
+      - name: Install the Docker Engine that the release builder pins
+        if: steps.cached.outputs.cache-hit != 'true'
+        run: |
+          if [[ $(docker version --format '{{.Server.Version}}') != "$EXPECTED_DOCKER_VERSION" ]]; then
+            sudo install -m 0755 -d /etc/apt/keyrings
+            sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+            echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" |
+              sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+            sudo apt-get update -q
+            package=$(apt-cache madison docker-ce | awk -v v="$EXPECTED_DOCKER_VERSION" '$3 ~ "^5:" v "-" { print $3; exit }')
+            [[ -n $package ]] || { echo "No docker-ce package for $EXPECTED_DOCKER_VERSION" >&2; exit 1; }
+            sudo apt-get install -y -q --allow-downgrades "docker-ce=$package" "docker-ce-cli=$package"
+          fi
+          docker version
+          docker info
 
       - if: steps.cached.outputs.cache-hit != 'true'
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
@@ -198,14 +215,11 @@ jobs:
           sudo chmod +x /usr/local/bin/nitro-cli
           nitro-cli --version
 
-      # The release builder pins the Docker Engine too. The engine does not change PCR0: the pinned BuildKit builds the
-      # image, and both sides use the same engine. So the gate accepts the engine of the runner.
       - name: Build the enclave
         if: steps.cached.outputs.cache-hit != 'true'
         run: |
-          EXPECTED_DOCKER_VERSION=$(docker version --format '{{.Server.Version}}')
-          export EXPECTED_DOCKER_VERSION
           bash deployer/bash/tee/build_enclave.sh dist/enclave-pcr0
+          echo "Image $(cat dist/enclave-pcr0/image.id), builder $(jq -c . dist/enclave-pcr0/builder.json)"
           mkdir -p enclave-pcr0
           jq -er '.PCR0' dist/enclave-pcr0/measurements.json > "enclave-pcr0/$SHA"
           echo "PCR0 of $SHA: $(cat "enclave-pcr0/$SHA")"
