@@ -1,6 +1,6 @@
 """The specs of DepositSubsidy: `_quoteSubsidy`, `_pricedGas` and `_sweepGasCeilingFor`, each with its read map and its
-link to the harness, and their theorems: no farming, liveness inside an envelope, the priced gas against the gas that
-the transaction uses, and what a ceiling of 0 prices."""
+link to the harness, and their theorems: no farming, liveness inside an envelope, liveness at a lower gas price and a
+lower ETH price, the priced gas against the gas that the transaction uses, and what a ceiling of 0 prices."""
 
 import z3
 from solift import Link, Spec
@@ -100,6 +100,28 @@ def required(cover, gas_price, token_per_eth):
     return (cover * gas_price * token_per_eth + WAD - 1) / WAD
 
 
+def live(q, fee, profit, cap, priced, cover, gas_price, token_per_eth, pot=None, margin=0):
+    """The quote at the given values does not revert, keeps every mulDiv operand below 2**128, and fee + subsidy
+    reaches the payout that the executor requires plus `margin`. The transaction gas price is `gas_price` and so is the
+    base fee, so the subsidy prices the whole gas price."""
+    terms = {
+        name: value if z3.is_expr(value) else z3.IntVal(value)
+        for name, value in (
+            ("_fee", fee),
+            ("_reimbursableGas", priced),
+            ("_tokenPerEth", token_per_eth),
+            ("targetRelayerProfit", profit),
+            ("maxSubsidyPerOperation", cap),
+            ("pot", cap if pot is None else pot),
+            ("txGasPrice", gas_price),
+            ("baseFee", gas_price),
+        )
+    }
+    at = q.at(**terms)
+    need = required(z3.IntVal(cover) if not z3.is_expr(cover) else cover, terms["txGasPrice"], terms["_tokenPerEth"])
+    return z3.And(z3.Not(at.reverts), z3.Not(at.outside), terms["_fee"] + at.value >= need + margin)
+
+
 @QUOTE.theorem(assume=("no-revert", "inside"), witness=paying)
 def deposit_no_farming(q):
     """no farming: subsidy <= reimbursable gas x tx.gasprice, every config and every input that does not revert"""
@@ -169,6 +191,63 @@ def deposit_liveness_without_margin(q):
 def deposit_liveness_without_margin_short_by_one(q):
     """without the margin, fee + subsidy is at most 1 token-wei below the executor's required payout"""
     return q._fee + q.result + 1 >= _required(q)
+
+
+# The corner of a flow and a lower point. The names differ from the model's inputs and locals, which the theorem
+# replaces with them through q.at.
+def _corner_names(q):
+    names = ("flowFee", "flowProfit", "flowCap", "flowPot", "coverGasBound", "unpricedGasBound", "coverGas")
+    names += ("pricedGas", "cornerGasPrice", "cornerTokenPerEth", "lowerGasPrice", "lowerTokenPerEth")
+    return {name: q.free(name) for name in names}
+
+
+def corner_domain(q):
+    """configs below 2**128 with a pot that holds the cap, gas bounds with the unpriced gas at most the cover gas and
+    the cover gas at most 2**24, a corner gas price below 2**40 and token price below 2**80, a transaction within the
+    bounds, and a lower point at or below the corner"""
+    v = _corner_names(q)
+    return z3.And(
+        v["flowFee"] >= 0, v["flowFee"] < 2**128, v["flowProfit"] >= 0, v["flowProfit"] < 2**128,
+        v["flowCap"] >= 0, v["flowCap"] < 2**128, v["flowPot"] >= v["flowCap"], v["flowPot"] < 2**256,
+        v["unpricedGasBound"] >= 0, v["unpricedGasBound"] <= v["coverGasBound"], v["coverGasBound"] <= 2**24,
+        v["cornerGasPrice"] >= 1, v["cornerGasPrice"] < 2**40, v["cornerTokenPerEth"] >= 1,
+        v["cornerTokenPerEth"] < 2**80, v["coverGas"] >= 0, v["coverGas"] <= v["coverGasBound"], v["pricedGas"] >= 0,
+        v["pricedGas"] <= v["coverGas"], v["coverGas"] - v["pricedGas"] <= v["unpricedGasBound"],
+        v["lowerGasPrice"] >= 1, v["lowerGasPrice"] <= v["cornerGasPrice"], v["lowerTokenPerEth"] >= 1,
+        v["lowerTokenPerEth"] <= v["cornerTokenPerEth"],
+    )  # fmt: skip
+
+
+def _corner_live(q, margin):
+    v = _corner_names(q)
+    priced = v["coverGasBound"] - v["unpricedGasBound"]
+    return live(q, v["flowFee"], v["flowProfit"], v["flowCap"], priced, v["coverGasBound"], v["cornerGasPrice"],
+                v["cornerTokenPerEth"], margin=margin)  # fmt: skip
+
+
+def _lower_live(q):
+    v = _corner_names(q)
+    return live(q, v["flowFee"], v["flowProfit"], v["flowCap"], v["pricedGas"], v["coverGas"], v["lowerGasPrice"],
+                v["lowerTokenPerEth"], pot=v["flowPot"])  # fmt: skip
+
+
+def corner_pays(q):
+    v = _corner_names(q)
+    paid = (v["coverGasBound"] - v["unpricedGasBound"]) * v["cornerGasPrice"] * v["cornerTokenPerEth"]
+    return z3.And(_corner_live(q, 1), v["pricedGas"] > 0, paid > v["flowFee"] * WAD)
+
+
+@QUOTE.theorem(given=corner_domain, witness=corner_pays)
+def liveness_dominates_lower_prices(q):
+    """live with a 1 token-wei margin at the gas bounds, a gas price and an ETH price => live for every transaction
+    within the bounds, at every lower gas price and ETH price, with any pot that holds the cap"""
+    return z3.Implies(_corner_live(q, 1), _lower_live(q))
+
+
+@QUOTE.theorem(given=corner_domain, expect="counterexample", reason="rounding: the corner needs the 1 token-wei margin")
+def liveness_dominates_lower_prices_without_margin(q):
+    """the same without the 1 token-wei margin"""
+    return z3.Implies(_corner_live(q, 0), _lower_live(q))
 
 
 def sound_bounds(q):
