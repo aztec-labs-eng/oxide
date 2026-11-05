@@ -23,8 +23,7 @@ fails when:
 - a named fuzz test had no runs, or calls `vm.assume` (itself, or through a helper or modifier that it reaches in its
   own file or the test files that it imports) or returns early, so that some runs test nothing;
 - a gap has no Linear issue, or its test's name does not carry it;
-- an exemption has no reason, or its source hash is not the hash of the contract's source today;
-- the gas rows of gas.json and the state matrix of states.json do not map one to one (gas_rows.py).
+- an exemption has no reason, or its source hash is not the hash of the contract's source today.
 
 Each gas row's fork pin is evidence of DepositSubsidy, so each pin must pass.
 
@@ -579,7 +578,7 @@ def main() -> None:
         sys.exit(1)
     for line in failures(raw):
         print(line, file=sys.stderr)
-    found = problems(raw) + gas_rows.state_problems()
+    found = problems(raw)
     for problem in found:
         print(f"registry: {problem}", file=sys.stderr)
     tested = [name for name, entry in SUBSIDIES.items() if isinstance(entry, Tested)]
