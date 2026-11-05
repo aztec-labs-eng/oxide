@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
-import {FeedStub} from "@test/subsidy-check/subsidies/SubsidyHarnesses.sol";
+import {FeedStub, PlainWithdrawalSubsidyHarness, PotToken} from "@test/subsidy-check/subsidies/SubsidyHarnesses.sol";
 import {PlainWithdrawalSubsidySetup, SubsidyMath} from "@test/subsidy-check/subsidies/SubsidySetup.sol";
 
 contract PlainWithdrawalSubsidyQuoteTest is PlainWithdrawalSubsidySetup {
@@ -209,5 +210,75 @@ contract PlainWithdrawalSubsidyQuoteTest is PlainWithdrawalSubsidySetup {
     assertEq(subsidy.quoteSubsidy(WITHDRAWAL), 2.75e17, "a tip above 0.1 gwei is priced at 0.1 gwei");
     _setPrices(2 * GWEI, 2.1 gwei);
     assertEq(subsidy.quoteSubsidy(WITHDRAWAL), 2.75e17, "a tip of 0.1 gwei is priced");
+  }
+
+  function testFuzz_GivenAnyInputIncludingALargePayout_ThenTheSubsidyIsExactlyTheModeledGasAboveTheStartPrice(
+    uint256 _flowChoice,
+    uint256 _start,
+    uint256 _maxSubsidy,
+    uint128 _usdPerEth,
+    uint256 _pot,
+    uint256 _baseFee,
+    uint256 _txGasPrice
+  ) external {
+    IExecutor.Flow f = _flow(_flowChoice);
+    uint256 start = bound(_start, 0, type(uint64).max);
+    uint256 pot = bound(_pot, 0, type(uint128).max);
+    _setUsdPerEth(_usdPerEth);
+    _price(f, start, _maxSubsidy);
+    _fundPot(pot);
+    _setPrices(
+      bound(_baseFee, 0, type(uint64).max - SubsidyMath.MAX_PRIORITY_FEE_WEI), bound(_txGasPrice, 0, type(uint64).max)
+    );
+
+    uint256 paid = subsidy.quoteSubsidy(f);
+
+    uint256 price = SubsidyMath.pricedGasPrice(block.basefee, tx.gasprice);
+    uint256 quoted = price > start
+      ? Math.mulDiv(subsidy.modeledTxGas(f) * (price - start), Math.mulDiv(_usdPerEth, WAD, 1e8), WAD)
+      : 0;
+    assertEq(
+      paid,
+      Math.min(Math.min(quoted, _maxSubsidy), pot),
+      "the subsidy is not the modeled gas at the price above the start price, limited by the cap and the pot"
+    );
+  }
+
+  function testFuzz_GivenATokenWithAnyDecimals_ThenTheTokenWeiPerEthScalesWithItsDecimals(
+    uint256 _decimals,
+    uint128 _usdPerEth
+  ) external {
+    uint8 decimals = uint8(bound(_decimals, 0, 36));
+    (PlainWithdrawalSubsidyHarness other,) = _subsidyWithDecimals(decimals);
+    feed.set(int256(uint256(_usdPerEth)), block.timestamp);
+    assertEq(
+      other.exposedTokenWeiPerEth(),
+      Math.mulDiv(_usdPerEth, 10 ** decimals, 1e8),
+      "the token wei per ETH does not scale with the decimals of the token"
+    );
+  }
+
+  function test_GivenASixDecimalToken_ThenTheQuotePaysTheGasInTheUnitsOfTheToken() external {
+    (PlainWithdrawalSubsidyHarness other, PotToken sixDecimals) = _subsidyWithDecimals(6);
+    sixDecimals.set(address(other), type(uint128).max, 0);
+    vm.prank(OWNER);
+    other.setFlowPricing(
+      WITHDRAWAL, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: GWEI, maxSubsidy: type(uint256).max})
+    );
+    feed.set(2000e8, block.timestamp);
+    _setPrices(2 * GWEI, 2 * GWEI);
+    assertEq(
+      other.quoteSubsidy(WITHDRAWAL),
+      250_000,
+      "125,000 modeled gas at 1 gwei above the start price and ETH at $2,000 is $0.25: 250,000 units"
+    );
+  }
+
+  function _subsidyWithDecimals(uint8 _decimals)
+    internal
+    returns (PlainWithdrawalSubsidyHarness other, PotToken otherToken)
+  {
+    otherToken = new PotToken(_decimals);
+    other = new PlainWithdrawalSubsidyHarness(OWNER, IERC20(address(otherToken)), EXECUTOR, feed);
   }
 }
