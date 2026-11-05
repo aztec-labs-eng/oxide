@@ -66,6 +66,10 @@ halmos_stage() {
 
 stage "solift: each model links to the bytecode, and its theorems hold" solift_stage
 stage "Halmos: the meter's reads and the known gaps" halmos_stage
+stage "The registry finds every shape of subsidy and refuses missing evidence" \
+  "$PYTHON" -I "$HERE/subsidy_specs/test_registry.py"
+stage "Every subsidy contract is proved or exempt, with the evidence the registry needs" \
+  "$PYTHON" -I "$HERE/subsidy_specs/registry.py" "$WORK/solift-results.json" "$LOG"
 
 if [ ${#FAILED[@]} -gt 0 ]; then
   echo "check.sh: ${#FAILED[@]} stage(s) failed:" >&2
