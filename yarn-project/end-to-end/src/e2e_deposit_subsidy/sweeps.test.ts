@@ -176,8 +176,9 @@ const FUNDING: Record<SweepFlow, bigint> = {
  * a relayer at the production floor executes one sweep of each mainnet flow at the rung of {@link CASES}. The sweep
  * pays its fixed fee, and the subsidy tops the fee up to the gas it prices plus its margin.
  *
- * The subsidy proof check proves each mainnet flow live over the whole range of gas and ETH prices, from the gas rows
- * that a fork test pins. Each case here checks the premises of that proof on a real chain (see `expectWithinGasRow`).
+ * The subsidy proof check proves each mainnet flow that is not a known gap live at every gas price up to its target and
+ * every ETH price up to $5,000, from the gas rows that a fork test pins. Each case here checks the premises of that
+ * proof on a real chain (see `expectWithinGasRow`).
  * `e2e_relayer_floor` tests the relayer's floor decisions on withdrawals with no subsidy. Two decisions rest on the
  * subsidy, and this suite tests them: each case executes only because the relayer's quote counts the subsidy, and the
  * funding recovery case defers a sweep on an empty pot and executes it once the pot is funded.
