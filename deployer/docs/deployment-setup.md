@@ -98,7 +98,7 @@ Then review every value. Amounts are in the underlying token's base units.
   // Can change later under the same bridge ID; the next run applies them.
   "policies": {
     "deposits": { … },                     // deposit subsidy of the bridge's row, used by name-core
-    "pricing": { … }                       // withdrawal, refund and prover subsidies
+    "pricing": { … }                       // withdrawal and refund subsidies
   },
 
   // Fixed for the life of the bridge ID: the L2 token address commits to these values.

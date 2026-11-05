@@ -141,7 +141,6 @@ jq -e --slurpfile result "$bridge_result_file" '
   select($executor.method == "pinned-runtime" and ($subsidy | length) == 1) |
   {plainWithdrawalExecutor: ($executor | {blockNumber, transactionHash, blockHash, codeHash}),
    firstProverProofSubmitter: proof("contract:firstProverProofSubmitter"; $bridge.firstProverProofSubmitter),
-   proverSubsidy: proof("contract:proverSubsidy"; $bridge.proverSubsidy),
    withdrawalSubsidy: ($executor | {blockNumber, transactionHash, blockHash, codeHash: $subsidy[0].codeHash}),
    fpcFunder: proof("contract:fpcFunder"; $bridge.fpcFunder)}
 ' "$BRIDGE_OUTPUT_DIR/verified-plan.json" > "$BRIDGE_OUTPUT_DIR/periphery-deployment.json"
@@ -155,7 +154,7 @@ jq -e --arg bridgeId "$BRIDGE_ID" --arg environment "$TARGET_ENVIRONMENT" \
     --slurpfile peripheryDeployment "$BRIDGE_OUTPUT_DIR/periphery-deployment.json" \
     --slurpfile l2Artifact "$BRIDGE_OUTPUT_DIR/l2-artifact-ref.json" \
     --slurpfile seed "$BRIDGE_OUTPUT_DIR/seed-ref.json" \
-  'select(.bridgeId == $bridgeId and .portal and .token and .txAmountCap and .teeRegistry and .portalFactory and .proverSubsidy and .withdrawalSubsidy and .withdrawalPriceFeed and .plainWithdrawalExecutor and .firstProverProofSubmitter and .fpcFunder and
+  'select(.bridgeId == $bridgeId and .portal and .token and .txAmountCap and .teeRegistry and .portalFactory and .withdrawalSubsidy and .withdrawalPriceFeed and .plainWithdrawalExecutor and .firstProverProofSubmitter and .fpcFunder and
       .frozenNotesRefundVerifier and .frozenDepositsRefundVerifier and .unprocessedDepositRefundVerifier and
       .frozenNotesRefundVkSha256 and .frozenDepositsRefundVkSha256 and .unprocessedDepositRefundVkSha256 and
       .l2Deployment.locked == true and .portalDeployment) |

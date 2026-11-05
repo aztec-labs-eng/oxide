@@ -123,8 +123,6 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
     ['withdrawalPriceFeedAddress', seed.withdrawalPriceFeedAddress],
     ['withdrawalPriceFeedCodeHash', seed.withdrawalPriceFeedCodeHash],
     ['plainWithdrawalExecutorFee', seed.withdrawalFee],
-    ['subsidyPolicyEnabled', true],
-    ['subsidyPerProverClaim', document.policies.pricing.subsidyPerProverClaim],
   ];
 
   // The executor pays out the Portal underlying, and the subsidy it creates reads the token's decimals.

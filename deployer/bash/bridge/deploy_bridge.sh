@@ -249,14 +249,12 @@ etherplan_output_file="$deployment_output_dir/etherplan.json"
 (cd etherplan/bridge && node "$repo_root/node_modules/etherplan/dist/cli.js" output \
   --workspace "$workspace" "${backend_args[@]}") > "$etherplan_output_file"
 etherplan_portal=$(jq -er '.addresses["external:oxidePortal"]' "$etherplan_output_file")
-prover_subsidy=$(jq -er '.addresses["contract:proverSubsidy"]' "$etherplan_output_file")
 plain_withdrawal_executor=$(jq -er '.addresses["contract:plainWithdrawalExecutor"]' "$etherplan_output_file")
 first_prover_proof_submitter=$(jq -er '.addresses["contract:firstProverProofSubmitter"]' "$etherplan_output_file")
 fpc_funder=$(jq -er '.addresses["contract:fpcFunder"]' "$etherplan_output_file")
 withdrawal_price_feed=$(jq -er '.addresses["external:withdrawalPriceFeed"]' "$etherplan_output_file")
 etherplan_chain_id=$(jq -er '.chain.id' "$etherplan_output_file")
-[[ ${etherplan_portal,,} == "${portal,,}" && $prover_subsidy =~ ^0x[[:xdigit:]]{40}$ &&
-   $plain_withdrawal_executor =~ ^0x[[:xdigit:]]{40}$ &&
+[[ ${etherplan_portal,,} == "${portal,,}" && $plain_withdrawal_executor =~ ^0x[[:xdigit:]]{40}$ &&
    $first_prover_proof_submitter =~ ^0x[[:xdigit:]]{40}$ && $fpc_funder =~ ^0x[[:xdigit:]]{40}$ &&
    $withdrawal_price_feed =~ ^0x[[:xdigit:]]{40}$ && $etherplan_chain_id == "$chain_id" ]] || {
   echo 'Etherplan output has an invalid bridge address or chain ID' >&2
@@ -305,7 +303,7 @@ done
 jq -c --arg workspace "$workspace" --arg bridgeId "${BRIDGE_ID:-}" --arg portal "$portal" --arg rollup "$rollup" \
   --arg token "$token" --arg txAmountCap "$tx_amount_cap" \
   --arg teeRegistry "$tee_registry" --arg portalFactory "$portal_factory" \
-  --arg proverSubsidy "$prover_subsidy" --arg withdrawalSubsidy "$withdrawal_subsidy" \
+  --arg withdrawalSubsidy "$withdrawal_subsidy" \
   --arg withdrawalPriceFeed "$withdrawal_price_feed" \
   --arg plainWithdrawalExecutor "$plain_withdrawal_executor" --arg fpcFunder "$fpc_funder" \
   --arg firstProverProofSubmitter "$first_prover_proof_submitter" \
@@ -313,7 +311,7 @@ jq -c --arg workspace "$workspace" --arg bridgeId "${BRIDGE_ID:-}" --arg portal 
   --argjson portalDeployment "$portal_deployment_json" '
   {workspace: $workspace, bridgeId: (if $bridgeId == "" then null else $bridgeId end), l1ChainId: $chainId,
     rollup: $rollup, portal: $portal, token: $token, txAmountCap: $txAmountCap,
-    teeRegistry: $teeRegistry, portalFactory: $portalFactory, proverSubsidy: $proverSubsidy,
+    teeRegistry: $teeRegistry, portalFactory: $portalFactory,
     withdrawalSubsidy: $withdrawalSubsidy, withdrawalPriceFeed: $withdrawalPriceFeed,
     plainWithdrawalExecutor: $plainWithdrawalExecutor, firstProverProofSubmitter: $firstProverProofSubmitter,
     fpcFunder: $fpcFunder,

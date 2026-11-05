@@ -105,7 +105,6 @@ export type BridgeFields = {
   fpcFunder: string;
   fpcBeneficiary: string;
   fpcBeneficiarySalt: string;
-  proverSubsidy: string;
   withdrawalSubsidy: string;
   plainWithdrawalExecutor: string;
   firstProverProofSubmitter: string;
@@ -516,7 +515,6 @@ function bridgeFields(records: Records, item: BridgeRecords): BridgeFields {
     fpcFunder: bridge.fpcFunder,
     fpcBeneficiary: bridge.claimFpc.beneficiary,
     fpcBeneficiarySalt: bridge.claimFpc.salt,
-    proverSubsidy: bridge.proverSubsidy,
     withdrawalSubsidy: bridge.withdrawalSubsidy ?? zeroAddress,
     plainWithdrawalExecutor: bridge.plainWithdrawalExecutor,
     firstProverProofSubmitter: bridge.firstProverProofSubmitter,
@@ -845,7 +843,6 @@ async function liveBridge(
       'PORTAL()(address)',
       portal,
     ],
-    ['ProverSubsidy', bridge.proverSubsidy, periphery.proverSubsidy, 'PORTAL()(address)', portal],
     ...(bridge.withdrawalSubsidy === null || periphery.withdrawalSubsidy === null
       ? []
       : [

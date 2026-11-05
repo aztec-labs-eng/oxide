@@ -113,7 +113,6 @@ function fixture(t: { after(fn: () => void): void }) {
     txAmountCap: '5166000000000000000000',
     teeRegistry: `0x${'7'.repeat(40)}`,
     portalFactory: `0x${'6'.repeat(40)}`,
-    proverSubsidy: `0x${'4'.repeat(40)}`,
     withdrawalSubsidy: createdWithdrawalSubsidy(`0x${'e'.repeat(40)}`),
     withdrawalPriceFeed: `0x${'d'.repeat(40)}`,
     plainWithdrawalExecutor: `0x${'e'.repeat(40)}`,
@@ -147,7 +146,6 @@ function fixture(t: { after(fn: () => void): void }) {
     peripheryDeployment: {
       plainWithdrawalExecutor: proof('e'),
       firstProverProofSubmitter: proof('8'),
-      proverSubsidy: proof('4'),
       withdrawalSubsidy: subsidyProof('e'),
       fpcFunder: proof('f'),
     },
@@ -396,7 +394,7 @@ test('a bridge plan for a deployed bridge may redeploy only periphery contracts'
     return invoke('check_bridge_plan', [file, current], 'a'.repeat(40));
   };
   const reuse = fixed.map(id => resource(id));
-  const kept = check([...reuse, resource('contract:plainWithdrawalExecutor'), resource('contract:proverSubsidy')]);
+  const kept = check([...reuse, resource('contract:plainWithdrawalExecutor'), resource('contract:firstProverProofSubmitter')]);
   assert.equal(kept.status, 0, kept.stderr);
   assert.match(kept.stdout, /deploying nothing/);
   const periphery = check([
@@ -415,9 +413,9 @@ test('a bridge plan for a deployed bridge may redeploy only periphery contracts'
   const conflict = check(fixed.map(id => resource(id, id === 'external:oxidePortal' ? 'conflict' : 'reuse')));
   assert.notEqual(conflict.status, 0);
   assert.match(conflict.stderr, /external:oxidePortal would conflict; .*new bridge ID/);
-  const peripheryConflict = check([...reuse, resource('contract:proverSubsidy', 'conflict')]);
+  const peripheryConflict = check([...reuse, resource('contract:firstProverProofSubmitter', 'conflict')]);
   assert.notEqual(peripheryConflict.status, 0);
-  assert.match(peripheryConflict.stderr, /contract:proverSubsidy would conflict/);
+  assert.match(peripheryConflict.stderr, /contract:firstProverProofSubmitter would conflict/);
   // The Portal and the bridge factory's contracts are not this project's to deploy.
   for (const id of ['contract:oxidePortal', 'contract:certManager', 'contract:frozenNotesVerifier']) {
     const unknown = check([...reuse, resource(id, 'deploy')]);

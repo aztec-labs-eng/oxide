@@ -48,7 +48,6 @@ export function buildBridgeL1Contracts(args: string[]): void {
       'src/periphery/StablecoinWithdrawalExecutor.sol',
       'src/periphery/FirstProverProofSubmitter.sol',
       'src/periphery/PlainWithdrawalSubsidy.sol',
-      'src/periphery/ProverSubsidy.sol',
       'src/periphery/fpc_funder/FPCFunderTestnet.sol',
       'src/periphery/fpc_funder/FPCFunderDAI.sol',
       ...(withVerifiers ? refundVerifiers.map(name => `src/generated/${name}.sol`) : []),

@@ -82,7 +82,6 @@ export type BridgeBody = {
   // The bridge factory's contracts that the Portal and the token are bound to.
   teeRegistry: string;
   portalFactory: string;
-  proverSubsidy: string;
   // The withdrawal executor's SUBSIDY(), which its constructor created.
   withdrawalSubsidy: string | null;
   withdrawalPriceFeed: string | null;
@@ -109,7 +108,6 @@ export type BridgeBody = {
   peripheryDeployment: {
     plainWithdrawalExecutor: DeploymentProof;
     firstProverProofSubmitter: DeploymentProof;
-    proverSubsidy: DeploymentProof;
     // The executor's creation transaction, with the runtime hash of the subsidy that it created.
     withdrawalSubsidy: DeploymentProof | null;
     fpcFunder: DeploymentProof;
@@ -151,7 +149,6 @@ const fixedFields = [
 const peripheryFields = [
   'plainWithdrawalExecutor',
   'firstProverProofSubmitter',
-  'proverSubsidy',
   'withdrawalSubsidy',
   'withdrawalPriceFeed',
   'fpcFunder',
@@ -259,7 +256,6 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
     txAmountCap,
     teeRegistry,
     portalFactory: stringField(r.portalFactory, 'portalFactory', address),
-    proverSubsidy: stringField(r.proverSubsidy, 'proverSubsidy', address),
     withdrawalSubsidy,
     withdrawalPriceFeed,
     plainWithdrawalExecutor: stringField(r.plainWithdrawalExecutor, 'plainWithdrawalExecutor', address),
@@ -307,7 +303,6 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
         periphery.firstProverProofSubmitter,
         'peripheryDeployment.firstProverProofSubmitter',
       ),
-      proverSubsidy: deploymentProof(periphery.proverSubsidy, 'peripheryDeployment.proverSubsidy'),
       withdrawalSubsidy:
         periphery.withdrawalSubsidy === null
           ? null
@@ -519,9 +514,7 @@ const peripheryResources = [
   'contract:fpcFunder',
   'contract:plainWithdrawalExecutor',
   'contract:firstProverProofSubmitter',
-  'contract:proverSubsidy',
   'external:withdrawalPriceFeed',
-  'call:setProverSubsidy',
 ];
 
 // Run between plan and apply once a bridge has a bridge revision: the Portal and the contracts it is bound to are

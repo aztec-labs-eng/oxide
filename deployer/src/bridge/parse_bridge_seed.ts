@@ -46,7 +46,6 @@ export type BridgePolicies = {
     refundSubsidyStartPriceWei: string;
     maxSubsidyPerWithdrawal: string;
     maxSubsidyPerRefund: string;
-    subsidyPerProverClaim: string;
   };
 };
 
@@ -187,7 +186,6 @@ export function parseSeedDocument(value: unknown): BridgeSeedDocument {
     'refundSubsidyStartPriceWei',
     'maxSubsidyPerWithdrawal',
     'maxSubsidyPerRefund',
-    'subsidyPerProverClaim',
   ]);
   return {
     deployment: parseSeed(document.deployment),

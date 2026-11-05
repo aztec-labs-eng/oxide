@@ -42,7 +42,7 @@ test('bridge deployment identity ignores policy revisions', () => {
   const original = parseSeedDocument(source);
   const repriced = parseSeedDocument({
     ...source,
-    policies: { ...source.policies, pricing: { ...source.policies.pricing, subsidyPerProverClaim: '1' } },
+    policies: { ...source.policies, pricing: { ...source.policies.pricing, maxSubsidyPerRefund: '1' } },
   });
   assert.equal(deploymentSeedSha256(repriced), deploymentSeedSha256(original));
 
