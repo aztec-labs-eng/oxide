@@ -99,6 +99,17 @@ The corner tests use the bounds in `gas.json`. `test/subsidy-check/fork/DepositS
 
 The check reads the source, so it does not find every subsidy. A reviewer must ask for an entry for a free function that reads the gas price, a contract that gets the gas price as an argument, and a contract that prices through an external call.
 
+## Mutation test
+
+`mutants/mutants.json` lists 38 small changes to the subsidy arithmetic: the deposit quote and meter, the withdrawal quote, and the migration quote and its eligibility. They are regression mutants: the subsidy tests must keep catching each one. `mutants/run.py` applies each change to the source, runs `check.sh` once for each of 3 fuzz seeds, and then restores the source. A test that fails is a catch only when it is not a known gap's test. The run fails when the check does not catch a change with each seed. `mutants/results.md` has the results.
+
+Run it after a change that can make the subsidy tests weaker. It takes about 13 minutes. It edits the source of its worktree, so run no other forge command there at the same time:
+
+```sh
+python3 -I l1-contracts/subsidy-check/mutants/run.py --out <dir>
+python3 -I l1-contracts/subsidy-check/mutants/run.py --summary <dir>
+```
+
 ## Limits
 
 Forge tests fixed inputs and samples, not every input. A change that is wrong only at inputs that no fixed test uses and the fuzzer does not sample can pass.

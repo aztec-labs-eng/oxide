@@ -1,0 +1,362 @@
+{
+  "mutants": [
+    {
+      "id": 1,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "uint256 targetPayout = gasCost + Math.min(cfg.targetRelayerProfit, _fee);",
+      "new": "uint256 targetPayout = gasCost + cfg.targetRelayerProfit;",
+      "what": "drop min(profit, fee)",
+      "attacks": "no farming",
+      "realistic": true
+    },
+    {
+      "id": 2,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "uint256 targetPayout = gasCost + Math.min(cfg.targetRelayerProfit, _fee);",
+      "new": "uint256 targetPayout = gasCost + (_fee < cfg.targetRelayerProfit ? _fee + 1 : cfg.targetRelayerProfit);",
+      "what": "the fee < profit boundary: cap the profit at fee + 1 wei",
+      "attacks": "no farming",
+      "realistic": true,
+      "region": "fee < profit"
+    },
+    {
+      "id": 3,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "refund = Math.min(refund, gross / 5);",
+      "new": "refund = Math.min(refund, gross / 6);",
+      "what": "refund cap gross/5 -> gross/6",
+      "attacks": "priced <= charged",
+      "realistic": true,
+      "region": "refund > gross/6"
+    },
+    {
+      "id": 4,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "refund = Math.min(refund, gross / 5);",
+      "new": "refund = Math.min(refund, gross / 4);",
+      "what": "refund cap gross/5 -> gross/4",
+      "attacks": "refund selection, liveness",
+      "realistic": true,
+      "region": "refund > gross/5"
+    },
+    {
+      "id": 5,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "uint256 public constant RESTORED_ZERO_SLOT_REFUND = 19_900;",
+      "new": "uint256 public constant RESTORED_ZERO_SLOT_REFUND = 19_000;",
+      "what": "RESTORED_ZERO_SLOT_REFUND 19,900 -> 19,000",
+      "attacks": "priced <= charged",
+      "realistic": true
+    },
+    {
+      "id": 6,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "uint256 public constant CLEARED_SLOT_REFUND = 4800;",
+      "new": "uint256 public constant CLEARED_SLOT_REFUND = 5000;",
+      "what": "CLEARED_SLOT_REFUND 4,800 -> 5,000",
+      "attacks": "refund selection, liveness",
+      "realistic": true
+    },
+    {
+      "id": 7,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "uint256 gasCost = Math.mulDiv(_reimbursableGas * gasPrice, _tokenPerEth, 1e18);",
+      "new": "uint256 gasCost = Math.mulDiv(_reimbursableGas * gasPrice, _tokenPerEth, 1e18, Math.Rounding.Ceil);",
+      "what": "round the token amount up",
+      "attacks": "no farming",
+      "realistic": true,
+      "region": "a fractional gas cost"
+    },
+    {
+      "id": 8,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "uint256 gasCost = Math.mulDiv(_reimbursableGas * gasPrice, _tokenPerEth, 1e18);",
+      "new": "uint256 gasCost = _reimbursableGas * gasPrice * (_tokenPerEth / 1e9) / 1e9;",
+      "what": "two-step rounding: floor the token price to 1e9 first",
+      "attacks": "liveness",
+      "realistic": true,
+      "region": "_tokenPerEth % 1e9 != 0, never for an 18-decimal token with an 8-decimal feed"
+    },
+    {
+      "id": 9,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "uint256 gasPrice = Math.min(tx.gasprice, block.basefee + OxideConstants.MAX_PRIORITY_FEE_WEI);",
+      "new": "uint256 gasPrice = tx.gasprice;",
+      "what": "price tx.gasprice without the base fee + 0.1 gwei cap",
+      "attacks": "no farming (priority fee)",
+      "realistic": true,
+      "region": "tip above 0.1 gwei"
+    },
+    {
+      "id": 10,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "return Math.min(gross - refund, _ceiling);",
+      "new": "return gross - refund;",
+      "what": "remove the ceiling min in _pricedGas",
+      "attacks": "ceiling",
+      "realistic": true
+    },
+    {
+      "id": 11,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "uint256 subsidy = Math.min(targetPayout - _fee, cfg.maxSubsidyPerOperation);",
+      "new": "uint256 subsidy = targetPayout - _fee;",
+      "what": "remove the cap min",
+      "attacks": "cap",
+      "realistic": true
+    },
+    {
+      "id": 12,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "return Math.min(subsidy, TOKEN.balanceOf(address(this)));",
+      "new": "return subsidy;",
+      "what": "remove the pot min",
+      "attacks": "pot",
+      "realistic": true
+    },
+    {
+      "id": 13,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "uint256 subsidy = Math.min(targetPayout - _fee, cfg.maxSubsidyPerOperation);",
+      "new": "uint256 subsidy = Math.min(targetPayout - _fee - 1, cfg.maxSubsidyPerOperation);",
+      "what": "off-by-one in the margin: targetPayout - fee - 1",
+      "attacks": "liveness",
+      "realistic": true,
+      "region": "when the payout lands within 1 token-wei of the required payout"
+    },
+    {
+      "id": 14,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "if (TOKEN.balanceOf(tx.origin) == 0) {",
+      "new": "if (TOKEN.balanceOf(tx.origin) != 0) {",
+      "what": "flip the fresh-balance condition",
+      "attacks": "priced <= charged",
+      "realistic": true
+    },
+    {
+      "id": 15,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "      return ceiling + SWEEP_GAS_SWAP_USDT_HOP;\n    }\n    return 0;",
+      "new": "      return ceiling + SWEEP_GAS_SWAP_USDT_HOP;\n    }\n    return ceiling;",
+      "what": "an unknown token gets a ceiling",
+      "attacks": "ceiling routing",
+      "realistic": true
+    },
+    {
+      "id": 16,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "    if (ceiling == 0) {\n      return 0;\n    }\n    if (_deployed) {",
+      "new": "    if (_deployed) {",
+      "what": "drop the ceiling-0 return",
+      "attacks": "ceiling routing",
+      "realistic": true,
+      "region": "a ceiling of 0 with a deploy or a swap"
+    },
+    {
+      "id": 17,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "if (msg.sender != address(EXECUTOR) || _relayer != address(EXECUTOR)) {",
+      "new": "if (msg.sender != address(EXECUTOR)) {",
+      "what": "_openMeter drops the relayer check",
+      "attacks": "meter reads",
+      "realistic": true
+    },
+    {
+      "id": 18,
+      "file": "src/periphery/PlainWithdrawalSubsidy.sol",
+      "old": "if (gasPrice <= pricing.startPriceWei) {",
+      "new": "if (gasPrice < pricing.startPriceWei) {",
+      "what": "withdrawal <= -> < at the start price",
+      "attacks": "withdrawal: the start price, where a reverting feed must still quote 0",
+      "realistic": true,
+      "region": "gas price = start price"
+    },
+    {
+      "id": 19,
+      "file": "src/periphery/PlainWithdrawalSubsidy.sol",
+      "old": "uint256 quoted = Math.mulDiv(modeledTxGas(_flow) * (gasPrice - pricing.startPriceWei), _tokenWeiPerEth(), 1e18);",
+      "new": "uint256 quoted = Math.mulDiv(modeledTxGas(_flow) * gasPrice, _tokenWeiPerEth(), 1e18);",
+      "what": "the withdrawal pays the whole price, not the price above the start",
+      "attacks": "no farming against the start price",
+      "realistic": true,
+      "region": "start price > 0"
+    },
+    {
+      "id": 20,
+      "file": "src/periphery/PlainWithdrawalSubsidy.sol",
+      "old": "    quoted = Math.min(quoted, pricing.maxSubsidy);\n",
+      "new": "",
+      "what": "remove the withdrawal cap min",
+      "attacks": "cap",
+      "realistic": true
+    },
+    {
+      "id": 21,
+      "file": "src/periphery/migration/MigrationSubsidy.sol",
+      "old": "uint256 subsidy = Math.min(gasCost + cfg.targetRelayerProfit, cfg.maxSubsidyPerOperation);",
+      "new": "uint256 subsidy = gasCost + cfg.targetRelayerProfit;",
+      "what": "remove the migration cap min",
+      "attacks": "cap",
+      "realistic": true
+    },
+    {
+      "id": 22,
+      "file": "src/periphery/migration/MigrationSubsidy.sol",
+      "old": "if (!context.direct || address(context.payoutToken) != address(TOKEN) || !_sourceFrozen()) {",
+      "new": "if (!context.direct || address(context.payoutToken) != address(TOKEN)) {",
+      "what": "remove the migration freeze check",
+      "attacks": "eligibility",
+      "realistic": true
+    },
+    {
+      "id": 23,
+      "file": "src/periphery/migration/MigrationSubsidy.sol",
+      "old": "if (_gas == 0 || _tokenPerEth == 0) {",
+      "new": "if (_gas == 0) {",
+      "what": "migration drops _tokenPerEth == 0: a stale feed pays the profit",
+      "attacks": "zero-input exceptions",
+      "realistic": true,
+      "region": "a stale or invalid feed"
+    },
+    {
+      "id": 24,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "uint256 gasCost = Math.mulDiv(_reimbursableGas * gasPrice, _tokenPerEth, 1e18);",
+      "new": "uint256 gasCost = Math.mulDiv(_reimbursableGas * gasPrice / 1e9, _tokenPerEth, 1e9);",
+      "what": "the gas cost floors to whole gwei first",
+      "attacks": "liveness",
+      "realistic": true,
+      "region": "(gas * price) % 1e9 != 0, and the two integer results differ"
+    },
+    {
+      "id": 25,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "return Math.min(subsidy, TOKEN.balanceOf(address(this)));",
+      "new": "return TOKEN.balanceOf(address(this)) > subsidy ? subsidy : 0;",
+      "what": "the pot clamp pays 0 when pot <= quote",
+      "attacks": "pot, liveness",
+      "realistic": true,
+      "region": "pot <= quote"
+    },
+    {
+      "id": 26,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "uint256 gasPrice = Math.min(tx.gasprice, block.basefee + OxideConstants.MAX_PRIORITY_FEE_WEI);",
+      "new": "uint256 gasPrice = tx.gasprice < block.basefee + OxideConstants.MAX_PRIORITY_FEE_WEI ? tx.gasprice : block.basefee;",
+      "what": "the tip is dropped at the cap",
+      "attacks": "liveness",
+      "realistic": true,
+      "region": "tx.gasprice >= base fee + 0.1 gwei"
+    },
+    {
+      "id": 27,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "uint256 targetPayout = gasCost + Math.min(cfg.targetRelayerProfit, _fee);",
+      "new": "uint256 targetPayout = gasCost + (cfg.targetRelayerProfit < _fee ? cfg.targetRelayerProfit : _fee - 1);",
+      "what": "the capped profit is fee - 1 when fee <= profit",
+      "attacks": "liveness",
+      "realistic": true,
+      "region": "fee <= profit (broad); fee = 0 reverts"
+    },
+    {
+      "id": 28,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "uint256 gasCost = Math.mulDiv(_reimbursableGas * gasPrice, _tokenPerEth, 1e18);",
+      "new": "uint256 gasCost = Math.mulDiv(uint64(_reimbursableGas * gasPrice), _tokenPerEth, 1e18);",
+      "what": "a narrowing cast of gas * price to uint64",
+      "attacks": "liveness",
+      "realistic": false,
+      "region": "gas * price >= 2^64 wei (about 18 ETH of gas)"
+    },
+    {
+      "id": 29,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "uint256 gasCost = Math.mulDiv(_reimbursableGas * gasPrice, _tokenPerEth, 1e18);",
+      "new": "uint256 gasCost = Math.mulDiv(_reimbursableGas, _tokenPerEth, 1e18) * gasPrice;",
+      "what": "the gas cost divides by 1e18 before it multiplies by the gas price",
+      "attacks": "liveness",
+      "realistic": true
+    },
+    {
+      "id": 30,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "uint256 targetPayout = gasCost + Math.min(cfg.targetRelayerProfit, _fee);",
+      "new": "uint256 targetPayout = uint128(gasCost + Math.min(cfg.targetRelayerProfit, _fee));",
+      "what": "a uint128 cast of the target payout",
+      "attacks": "liveness",
+      "realistic": true
+    },
+    {
+      "id": 31,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "if (TOKEN.balanceOf(tx.origin) == 0) {",
+      "new": "if (TOKEN.balanceOf(tx.origin) <= 1) {",
+      "what": "a relayer that holds 1 token-wei counts as fresh",
+      "attacks": "meter: priced gas at most charged gas",
+      "realistic": true
+    },
+    {
+      "id": 32,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "meter.executorStartedEmpty = context.startedEmpty;",
+      "new": "meter.executorStartedEmpty = !context.startedEmpty;",
+      "what": "the meter flips the empty state of the executor",
+      "attacks": "meter: refund selection",
+      "realistic": true
+    },
+    {
+      "id": 33,
+      "file": "src/periphery/DepositSubsidy.sol",
+      "old": "ceiling += SWEEP_GAS_DEPLOY_ALLOWANCE;",
+      "new": "ceiling = SWEEP_GAS_DEPLOY_ALLOWANCE;",
+      "what": "the deploy allowance replaces the route ceiling",
+      "attacks": "the ceiling rules",
+      "realistic": true
+    },
+    {
+      "id": 34,
+      "file": "src/periphery/PlainWithdrawalSubsidy.sol",
+      "old": "return FROZEN_DEPOSITS_REFUND_TX_GAS;",
+      "new": "return FROZEN_NOTES_REFUND_TX_GAS;",
+      "what": "a frozen deposits refund gets the frozen notes model",
+      "attacks": "withdrawal: the modeled gas of each flow",
+      "realistic": true
+    },
+    {
+      "id": 35,
+      "file": "src/periphery/PlainWithdrawalSubsidy.sol",
+      "old": "return Math.mulDiv(uint256(usdPerEth), 10 ** TOKEN_DECIMALS, 10 ** FEED_DECIMALS);",
+      "new": "return Math.mulDiv(uint256(usdPerEth), 1e18, 10 ** FEED_DECIMALS);",
+      "what": "the withdrawal ignores TOKEN_DECIMALS",
+      "attacks": "token units",
+      "realistic": true
+    },
+    {
+      "id": 36,
+      "file": "src/periphery/PlainWithdrawalSubsidy.sol",
+      "old": "block.timestamp - updatedAt > MAX_PRICE_AGE",
+      "new": "block.timestamp - updatedAt >= MAX_PRICE_AGE",
+      "what": "a feed exactly MAX_PRICE_AGE old is stale",
+      "attacks": "the feed age boundary",
+      "realistic": true
+    },
+    {
+      "id": 37,
+      "file": "src/periphery/migration/MigrationSubsidy.sol",
+      "old": "_migrated >= $config.minMigratedAmount",
+      "new": "_migrated > $config.minMigratedAmount",
+      "what": "a migration of exactly minMigratedAmount gets no subsidy",
+      "attacks": "migration: the minimum boundary",
+      "realistic": true
+    },
+    {
+      "id": 38,
+      "file": "src/periphery/migration/MigrationSubsidy.sol",
+      "old": "bool recorded = $recorded;",
+      "new": "bool recorded = $relayExecutor != address(0);",
+      "what": "a relayer context counts as a recorded migration",
+      "attacks": "migration: eligibility",
+      "realistic": true
+    }
+  ]
+}
