@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {IProverSubsidy} from "@core/interfaces/IProverSubsidy.sol";
+import {IV5ProverSubsidy} from "./IV5ProverSubsidy.sol";
 import {V5ProverClaimLib} from "./V5ProverClaimLib.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 
@@ -119,7 +119,7 @@ interface IV5OxidePortal {
 
   function refundUnprocessedDeposit(RefundUnprocessedDepositArgs calldata _args) external;
 
-  function claimProverTips(IProverSubsidy _proverSubsidy, ProverTipClaim[] calldata _claims)
+  function claimProverTips(IV5ProverSubsidy _proverSubsidy, ProverTipClaim[] calldata _claims)
     external
     returns (uint256 totalSubsidy);
 

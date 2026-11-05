@@ -240,7 +240,6 @@ SUBSIDIES = {
         "OX-1880 replaces its modeled quote with a meter and adds its property tests.",
         "696dfd418578",
     ),
-    "ProverSubsidy": Exempt("It pays a flat amount per claim that the owner sets. It prices no gas.", "f1d4e85cbca0"),
     "OperationExecutor": Exempt(
         "It reads tx.gasprice to require that the payout covers the relayer's gas. It pays nothing from a pot.",
         "1e8ed65adfe1",
