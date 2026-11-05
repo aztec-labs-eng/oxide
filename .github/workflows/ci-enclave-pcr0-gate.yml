@@ -174,10 +174,13 @@ jobs:
         if: steps.cached.outputs.cache-hit != 'true'
         run: |
           if [[ $(docker version --format '{{.Server.Version}}') != "$EXPECTED_DOCKER_VERSION" ]]; then
-            sudo install -m 0755 -d /etc/apt/keyrings
-            sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-            echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" |
-              sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+            # The runner image lists Docker's apt repository already. Add it only when it is missing.
+            if ! grep -rqs download.docker.com /etc/apt/sources.list /etc/apt/sources.list.d; then
+              sudo install -m 0755 -d /etc/apt/keyrings
+              sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+              echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" |
+                sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+            fi
             sudo apt-get update -q
             package=$(apt-cache madison docker-ce | awk -v v="$EXPECTED_DOCKER_VERSION" '$3 ~ "^5:" v "-" { print $3; exit }')
             [[ -n $package ]] || { echo "No docker-ce package for $EXPECTED_DOCKER_VERSION" >&2; exit 1; }
