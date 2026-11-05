@@ -9,7 +9,6 @@ import {
   FPC_FUNDER,
   MANIFEST_URL,
   PORTAL,
-  PROVER_SUBSIDY,
   SIPA_FACTORY,
   TOKEN,
   WITHDRAWAL_SUBSIDY,
@@ -29,7 +28,6 @@ const ACCOUNT_FACTORY_B = '0x0000000000000000000000000000000000000015' as Addres
 const NAME_REGISTRY_B = '0x0000000000000000000000000000000000000016' as Address;
 const DEPOSIT_SUBSIDY_B = '0x0000000000000000000000000000000000000017' as Address;
 const WITHDRAWAL_SUBSIDY_B = '0x0000000000000000000000000000000000000018' as Address;
-const PROVER_SUBSIDY_B = '0x0000000000000000000000000000000000000038' as Address;
 const FPC_FUNDER_B = '0x0000000000000000000000000000000000000019' as Address;
 const OTHER_TOKEN = '0x0000000000000000000000000000000000000021' as Address;
 
@@ -43,8 +41,6 @@ describe('readL1Stats', () => {
         [DEPOSIT_SUBSIDY_B]: 40_000_000n,
         [WITHDRAWAL_SUBSIDY]: 5_000_000n,
         [WITHDRAWAL_SUBSIDY_B]: 50_000_000n,
-        [PROVER_SUBSIDY]: 7_000_000n,
-        [PROVER_SUBSIDY_B]: 70_000_000n,
         [FPC_FUNDER]: 6_000_000n,
         [FPC_FUNDER_B]: 60_000_000n,
       },
@@ -68,7 +64,6 @@ describe('readL1Stats', () => {
           portalBalance: 5_000_000n,
           depositSubsidyBalance: 44_000_000n,
           withdrawalSubsidyBalance: 55_000_000n,
-          proverSubsidyBalance: 77_000_000n,
           fpcFunderBalance: 66_000_000n,
           fpcFunderBounty: 6_600_000n,
         },
@@ -81,7 +76,6 @@ describe('readL1Stats', () => {
           symbol: 'TST',
           portalBalance: 2_000_000n,
           withdrawalSubsidyBalance: 5_000_000n,
-          proverSubsidyBalance: 7_000_000n,
           fpcFunderBalance: 6_000_000n,
           fpcFunderBounty: 600_000n,
         },
@@ -93,7 +87,6 @@ describe('readL1Stats', () => {
           portalBalance: 3_000_000n,
           depositSubsidyBalance: 40_000_000n,
           withdrawalSubsidyBalance: 50_000_000n,
-          proverSubsidyBalance: 70_000_000n,
           fpcFunderBalance: 60_000_000n,
           fpcFunderBounty: 6_000_000n,
         },
@@ -113,14 +106,11 @@ describe('readL1Stats', () => {
         [DEPOSIT_SUBSIDY_B]: 40_000_000n,
         [WITHDRAWAL_SUBSIDY]: 5_000_000n,
         [WITHDRAWAL_SUBSIDY_B]: 50_000_000n,
-        [PROVER_SUBSIDY]: 7_000_000n,
-        [PROVER_SUBSIDY_B]: 70_000_000n,
         [FPC_FUNDER]: 6_000_000n,
         [FPC_FUNDER_B]: 60_000_000n,
       },
       contractTokens: {
         [DEPOSIT_SUBSIDY_B]: OTHER_TOKEN,
-        [PROVER_SUBSIDY_B]: OTHER_TOKEN,
       },
       tokenSymbols: { [TOKEN]: 'DAI', [OTHER_TOKEN]: 'sUSDS' },
     });
@@ -139,7 +129,6 @@ describe('readL1Stats', () => {
         portalBalance: 2_000_000n,
         depositSubsidyBalance: 4_000_000n,
         withdrawalSubsidyBalance: 55_000_000n,
-        proverSubsidyBalance: 7_000_000n,
         fpcFunderBalance: 66_000_000n,
         fpcFunderBounty: 0n,
       },
@@ -150,7 +139,6 @@ describe('readL1Stats', () => {
         portalBalance: 3_000_000n,
         depositSubsidyBalance: 40_000_000n,
         withdrawalSubsidyBalance: undefined,
-        proverSubsidyBalance: 70_000_000n,
         fpcFunderBalance: undefined,
         fpcFunderBounty: undefined,
       },
@@ -165,7 +153,6 @@ describe('readL1Stats', () => {
         [PORTAL_B]: 3_000_000n,
         [DEPOSIT_SUBSIDY]: 4_000_000n,
         [WITHDRAWAL_SUBSIDY]: 5_000_000n,
-        [PROVER_SUBSIDY]: 7_000_000n,
         [FPC_FUNDER]: 6_000_000n,
       },
       fpcQuotes: { [FPC_FUNDER]: [6_000_000n, 600_000n] },
@@ -179,7 +166,6 @@ describe('readL1Stats', () => {
       symbol: 'TST',
       depositSubsidyBalance: 4_000_000n,
       withdrawalSubsidyBalance: 5_000_000n,
-      proverSubsidyBalance: 7_000_000n,
       fpcFunderBalance: 6_000_000n,
       fpcFunderBounty: 600_000n,
     };
@@ -257,7 +243,6 @@ describe('readL1Stats', () => {
       entry({
         depositSubsidy: ZERO_ADDRESS,
         withdrawalSubsidy: ZERO_ADDRESS,
-        proverSubsidy: ZERO_ADDRESS,
         fpcFunder: ZERO_ADDRESS,
       }),
     ]);
@@ -270,7 +255,6 @@ describe('readL1Stats', () => {
           fpcFunderBalance: undefined,
           fpcFunderBounty: undefined,
           withdrawalSubsidyBalance: undefined,
-          proverSubsidyBalance: undefined,
         },
       ],
     });
@@ -519,7 +503,6 @@ function twoEntryManifest(): DeploymentManifest {
       accountFactory: ACCOUNT_FACTORY_B,
       depositSubsidy: DEPOSIT_SUBSIDY_B,
       withdrawalSubsidy: WITHDRAWAL_SUBSIDY_B,
-      proverSubsidy: PROVER_SUBSIDY_B,
       fpcFunder: FPC_FUNDER_B,
     }),
   ]);

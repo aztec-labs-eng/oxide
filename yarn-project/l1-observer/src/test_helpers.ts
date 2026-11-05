@@ -12,7 +12,6 @@ export const ACCOUNT_FACTORY = '0x0000000000000000000000000000000000000104' as A
 export const NAME_REGISTRY = '0x0000000000000000000000000000000000000105' as Address;
 export const DEPOSIT_SUBSIDY = '0x0000000000000000000000000000000000000106' as Address;
 export const WITHDRAWAL_SUBSIDY = '0x0000000000000000000000000000000000000107' as Address;
-export const PROVER_SUBSIDY = '0x0000000000000000000000000000000000000108' as Address;
 export const FPC_FUNDER = '0x0000000000000000000000000000000000000109' as Address;
 
 export function entry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -26,7 +25,6 @@ export function entry(overrides: Record<string, unknown> = {}): Record<string, u
     nameRegistry: NAME_REGISTRY,
     depositSubsidy: DEPOSIT_SUBSIDY,
     withdrawalSubsidy: WITHDRAWAL_SUBSIDY,
-    proverSubsidy: PROVER_SUBSIDY,
     fpcFunder: FPC_FUNDER,
     l2Token: L2_TOKEN,
     rollupVersion: '3',
@@ -41,7 +39,6 @@ const BRIDGE_FIELDS = new Set([
   'depositSubsidyManager',
   'withdrawalSubsidy',
   'withdrawalSubsidyManager',
-  'proverSubsidy',
   'fpcFunder',
   'l2Token',
 ]);

@@ -24,7 +24,6 @@ const BALANCE_HOLDERS = {
   portalBalance: 'portal',
   depositSubsidyBalance: 'depositSubsidy',
   withdrawalSubsidyBalance: 'withdrawalSubsidy',
-  proverSubsidyBalance: 'proverSubsidy',
   fpcFunderBalance: 'fpcFunder',
   fpcFunderBounty: 'fpcFunder',
 } as const satisfies Record<string, keyof Deployment>;
@@ -133,12 +132,11 @@ async function readFrozenPortals(client: PublicClient, portals: Address[], block
 }
 
 async function readSubsidyReserves(args: { client: PublicClient; manifest: DeploymentManifest; blockNumber: bigint }) {
-  const [depositSubsidyBalance, withdrawalSubsidyBalance, proverSubsidyBalance] = await Promise.all([
+  const [depositSubsidyBalance, withdrawalSubsidyBalance] = await Promise.all([
     readContractHoldings({ ...args, holders: distinctAddresses(args.manifest, 'depositSubsidy') }),
     readContractHoldings({ ...args, holders: distinctAddresses(args.manifest, 'withdrawalSubsidy') }),
-    readContractHoldings({ ...args, holders: distinctAddresses(args.manifest, 'proverSubsidy') }),
   ]);
-  return { depositSubsidyBalance, withdrawalSubsidyBalance, proverSubsidyBalance };
+  return { depositSubsidyBalance, withdrawalSubsidyBalance };
 }
 
 async function readContractHoldings(args: {

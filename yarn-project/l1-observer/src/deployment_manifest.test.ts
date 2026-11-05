@@ -436,23 +436,14 @@ describe('parseManifest', () => {
     legacy.withdrawalSubsidyManager = legacy.withdrawalSubsidy;
     delete legacy.depositSubsidy;
     delete legacy.withdrawalSubsidy;
-    delete legacy.proverSubsidy;
 
     const [deployment] = parseManifest(MANIFEST_URL, manifestDocument([legacy])).deployments;
 
     expect(deployment).toMatchObject({
       depositSubsidy: DEPOSIT_SUBSIDY,
       withdrawalSubsidy: WITHDRAWAL_SUBSIDY,
-      proverSubsidy: ZERO_ADDRESS,
       l2Broadcaster: L2_TOKEN,
     });
-  });
-
-  it('rejects an entry with the new names and no prover subsidy', () => {
-    const current = entry({});
-    delete current.proverSubsidy;
-
-    expect(() => parseManifest(MANIFEST_URL, manifestDocument([current]))).toThrow('proverSubsidy');
   });
 
   it('ignores a pre-launch prod label on mainnet, even when its entry is malformed', () => {
@@ -560,7 +551,6 @@ describe('parseManifest', () => {
         entry({
           depositSubsidy: ZERO_ADDRESS,
           withdrawalSubsidy: ZERO_ADDRESS,
-          proverSubsidy: ZERO_ADDRESS,
           fpcFunder: ZERO_ADDRESS,
         }),
       ]),
@@ -568,7 +558,6 @@ describe('parseManifest', () => {
 
     expect(distinctAddresses(manifest, 'depositSubsidy')).toEqual([]);
     expect(distinctAddresses(manifest, 'withdrawalSubsidy')).toEqual([]);
-    expect(distinctAddresses(manifest, 'proverSubsidy')).toEqual([]);
     expect(distinctAddresses(manifest, 'fpcFunder')).toEqual([]);
   });
 });
