@@ -64,6 +64,7 @@ halmos_stage() {
   return $status
 }
 
+stage "Every routed mainnet flow has its gas row and config" "$PYTHON" -I "$HERE/subsidy_specs/flow_theorems.py" --problems
 stage "solift: each model links to the bytecode, and its theorems hold" solift_stage
 stage "Halmos: the meter's reads and the known gaps" halmos_stage
 stage "The registry finds every shape of subsidy and refuses missing evidence" \
