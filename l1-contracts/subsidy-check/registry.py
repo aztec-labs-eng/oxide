@@ -93,6 +93,10 @@ SUBSIDIES = {
                 "test_GivenATipAtTheCap_ThenTheWholeGasPriceIsPriced",
                 "test_GivenATipAboveTheCap_ThenTheGasPriceIsPricedAtTheBaseFeePlusTheCap",
                 "test_GivenNoPricedGas_ThenTheSubsidyIsZero",
+                "testFuzz_GivenAnyInputIncludingALargeTargetPayout_ThenTheSubsidyIsExactlyTheFeeOffsetQuote",
+                "test_GivenATargetPayoutAbove2To128_ThenTheSubsidyIsTheCap",
+                "testFuzz_GivenATokenWithAnyDecimals_ThenTheTokenWeiPerEthScalesWithItsDecimals",
+                "test_GivenASixDecimalToken_ThenTheQuotePaysTheGasInTheUnitsOfTheToken",
             ),
             *suite(
                 DEPOSIT_METER,
@@ -132,6 +136,9 @@ SUBSIDIES = {
                 "test_GivenTheCapOrThePotBinds_ThenTheSubsidyIsClamped",
                 "test_GivenAFractionalGasCost_ThenItIsRoundedDown",
                 "test_GivenATipAboveTheCap_ThenTheGasPriceIsCappedAtTheBaseFeePlusTheCap",
+                "testFuzz_GivenAnyInputIncludingALargePayout_ThenTheSubsidyIsExactlyTheGasCostPlusTheProfit",
+                "testFuzz_GivenATokenWithAnyDecimals_ThenTheTokenWeiPerEthScalesWithItsDecimals",
+                "test_GivenASixDecimalToken_ThenTheQuotePaysTheGasInTheUnitsOfTheToken",
             ),
             *suite(
                 MIGRATION_FARM_SAFETY,
