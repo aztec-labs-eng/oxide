@@ -1,0 +1,204 @@
+{
+  "relayerCalldataPadding": 768,
+  "forkToChainRelay": 24604,
+  "rows": {
+    "daiDepositFirstSweep": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": true,
+      "input": "dai",
+      "idleDai": false,
+      "coverGas": 396000,
+      "unpricedGas": 6500
+    },
+    "daiDepositResweep": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": false,
+      "input": "dai",
+      "idleDai": false,
+      "coverGas": 311000,
+      "unpricedGas": 3500
+    },
+    "daiDepositFirstSweepUsdc": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": true,
+      "input": "usdc",
+      "idleDai": false,
+      "coverGas": 502000,
+      "unpricedGas": 2500
+    },
+    "daiDepositResweepUsdc": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": false,
+      "input": "usdc",
+      "idleDai": false,
+      "coverGas": 422000,
+      "unpricedGas": 6600
+    },
+    "daiDepositFirstSweepUsdt": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": true,
+      "input": "usdt",
+      "idleDai": false,
+      "coverGas": 504000,
+      "unpricedGas": 2500
+    },
+    "daiDepositResweepUsdt": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": false,
+      "input": "usdt",
+      "idleDai": false,
+      "coverGas": 424000,
+      "unpricedGas": 6600
+    },
+    "daiDepositFirstSweepUsdcIdleDai": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": true,
+      "input": "usdc",
+      "idleDai": true,
+      "coverGas": 500000,
+      "unpricedGas": 17600
+    },
+    "daiDepositResweepUsdcIdleDai": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": false,
+      "input": "usdc",
+      "idleDai": true,
+      "coverGas": 415000,
+      "unpricedGas": 13100
+    },
+    "daiDepositFirstSweepUsdtIdleDai": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": true,
+      "input": "usdt",
+      "idleDai": true,
+      "coverGas": 502000,
+      "unpricedGas": 17600
+    },
+    "daiDepositResweepUsdtIdleDai": {
+      "row": "dai",
+      "intent": "deposit",
+      "deployed": false,
+      "input": "usdt",
+      "idleDai": true,
+      "coverGas": 417000,
+      "unpricedGas": 13500
+    },
+    "daiRegistrationFirstSweep": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": true,
+      "input": "dai",
+      "idleDai": false,
+      "coverGas": 949000,
+      "unpricedGas": 39700
+    },
+    "daiRegistrationSweep": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": false,
+      "input": "dai",
+      "idleDai": false,
+      "coverGas": 864000,
+      "unpricedGas": 36600
+    },
+    "daiRegistrationFirstSweepUsdc": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": true,
+      "input": "usdc",
+      "idleDai": false,
+      "coverGas": 1055000,
+      "unpricedGas": 13300
+    },
+    "daiRegistrationSweepUsdc": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": false,
+      "input": "usdc",
+      "idleDai": false,
+      "coverGas": 970000,
+      "unpricedGas": 10300
+    },
+    "daiRegistrationFirstSweepUsdt": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": true,
+      "input": "usdt",
+      "idleDai": false,
+      "coverGas": 1057000,
+      "unpricedGas": 11400
+    },
+    "daiRegistrationSweepUsdt": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": false,
+      "input": "usdt",
+      "idleDai": false,
+      "coverGas": 972000,
+      "unpricedGas": 8300
+    },
+    "daiRegistrationFirstSweepUsdcIdleDai": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": true,
+      "input": "usdc",
+      "idleDai": true,
+      "coverGas": 1053000,
+      "unpricedGas": 17600
+    },
+    "daiRegistrationSweepUsdcIdleDai": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": false,
+      "input": "usdc",
+      "idleDai": true,
+      "coverGas": 968000,
+      "unpricedGas": 17000
+    },
+    "daiRegistrationFirstSweepUsdtIdleDai": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": true,
+      "input": "usdt",
+      "idleDai": true,
+      "coverGas": 1055000,
+      "unpricedGas": 17600
+    },
+    "daiRegistrationSweepUsdtIdleDai": {
+      "row": "dai",
+      "intent": "registration",
+      "deployed": false,
+      "input": "usdt",
+      "idleDai": true,
+      "coverGas": 970000,
+      "unpricedGas": 17000
+    },
+    "susdsDepositFirstSweep": {
+      "row": "susds",
+      "intent": "deposit",
+      "deployed": true,
+      "input": "susds",
+      "idleDai": false,
+      "coverGas": 394000,
+      "unpricedGas": 4900
+    },
+    "susdsDepositResweep": {
+      "row": "susds",
+      "intent": "deposit",
+      "deployed": false,
+      "input": "susds",
+      "idleDai": false,
+      "coverGas": 310000,
+      "unpricedGas": 2800
+    }
+  }
+}
