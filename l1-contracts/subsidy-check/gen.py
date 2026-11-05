@@ -6,6 +6,10 @@
   (flows.GAP_FLOWS) asserts its shortfall instead, and its test's name carries its issue.
 - test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol: the fork pin of each gas row, named by its `test` field, and the
   staging of each row, in the order that the measurements need: the deposit rows, then the registration rows.
+- test/subsidy-check/fork/DepositSubsidy.settlements.fork.t.sol: for each mainnet flow, a settlement of its gas row on the fork at
+  the production config through the relayer's cover rule, with the decision at the target corner on the measured
+  chain gas (flows.SETTLEMENT_GAP_FLOWS asserts a shortfall), and a relay by a relayer that holds the token, which
+  must gain nothing (flows.FARMING_GAP_FLOWS asserts a gain).
 
 Run: python3 -I gen.py           writes the files.
      python3 -I gen.py --check   fails when a file is stale, or when a routed flow or a gas row has no check.
@@ -25,8 +29,11 @@ import gas_rows  # noqa: E402
 L1 = HERE.parent
 CORNERS = L1 / "test" / "subsidy-check" / "subsidies" / "DepositSubsidy.flowCorners.t.sol"
 PINS = L1 / "test" / "subsidy-check" / "fork" / "DepositSubsidy.gasRows.fork.t.sol"
+SETTLEMENTS = L1 / "test" / "subsidy-check" / "fork" / "DepositSubsidy.settlements.fork.t.sol"
 CORNER_SUITE = "DepositSubsidyFlowCornersTest"
 PIN_SUITE = "DepositSubsidyGasRowsForkTest"
+SETTLEMENT_SUITE = "DepositSubsidySettlementsForkTest"
+SETTLEMENT_ENV = "v6-prod"
 STAGED_INTENTS = ("deposit", "registration")
 PIN_TEST = re.compile(r"^test/subsidy-check/fork/DepositSubsidy\.gasRows\.fork\.t\.sol:(test_\w+)$")
 HEADER = "// SPDX-License-Identifier: Apache-2.0\npragma solidity >=0.8.27;\n"
@@ -45,6 +52,20 @@ def corner_test(f: flows.Flow) -> str:
 
 def lower_test(f: flows.Flow) -> str:
     return f"testFuzz_Flow_{flow_name(f)}_IsLiveAtLowerPrices"
+
+
+def settlement_test(f: flows.Flow) -> str:
+    gap = flows.SETTLEMENT_GAP_FLOWS.get(f.id)
+    if gap is None:
+        return f"test_Settle_{flow_name(f)}_IsLiveAtTheCorner"
+    return f"test_Gap_{gap.replace('-', '')}_{flow_name(f)}_SettlesButIsShortAtTheCorner"
+
+
+def farming_test(f: flows.Flow) -> str:
+    gap = flows.FARMING_GAP_FLOWS.get(f.id)
+    if gap is None:
+        return f"test_Farm_{flow_name(f)}_GainsNothing"
+    return f"test_Gap_{gap.replace('-', '')}_{flow_name(f)}_Farms"
 
 
 def number(n: int) -> str:
@@ -117,10 +138,35 @@ def pins_source(rows: dict[str, dict]) -> str:
     return "\n".join(out) + "\n"
 
 
+def settlements_source(found: list[flows.Flow], rows: dict[str, dict]) -> str:
+    out = [
+        HEADER,
+        'import {DepositSubsidySettlementsFixture} from "@test/subsidy-check/fork/DepositSubsidySettlementsFixture.sol";',
+        "",
+        f"contract {SETTLEMENT_SUITE} is DepositSubsidySettlementsFixture {{",
+        "  function _stageRows() internal override {",
+        *(f'    _stageRow("{name}");' for name in staged_rows(rows)),
+        "  }",
+        "",
+    ]
+    for f in found:
+        settle = "_assertShortAtTheCorner" if f.id in flows.SETTLEMENT_GAP_FLOWS else "_assertLiveAtTheCorner"
+        farm = "_assertFarms" if f.id in flows.FARMING_GAP_FLOWS else "_assertGainsNothing"
+        out += [f"  function {settlement_test(f)}() external {{", f'    {settle}("{f.variant}");', "  }", ""]
+        out += [f"  function {farming_test(f)}() external {{", f'    {farm}("{f.variant}");', "  }", ""]
+    out[-1] = "}"
+    return "\n".join(out) + "\n"
+
+
 def problems(found: list[flows.Flow], flow_problems: list[str], rows: dict[str, dict]) -> list[str]:
     out = list(flow_problems)
-    for stale in sorted(flows.GAP_FLOWS.keys() - {f.id for f in found}):
-        out.append(f"flows.GAP_FLOWS names {stale}, which is not a mainnet flow")
+    for gaps, name in ((flows.GAP_FLOWS, "GAP_FLOWS"), (flows.SETTLEMENT_GAP_FLOWS, "SETTLEMENT_GAP_FLOWS"),
+                       (flows.FARMING_GAP_FLOWS, "FARMING_GAP_FLOWS")):  # fmt: skip
+        for stale in sorted(gaps.keys() - {f.id for f in found}):
+            out.append(f"flows.{name} names {stale}, which is not a mainnet flow")
+    for f in found:
+        if f.env != SETTLEMENT_ENV:
+            out.append(f"{f.id}: the settlement fixture stages the {SETTLEMENT_ENV} contracts, not {f.env}'s")
     tests = {}
     for name, g in rows.items():
         if g["intent"] not in STAGED_INTENTS:
@@ -138,7 +184,8 @@ def problems(found: list[flows.Flow], flow_problems: list[str], rows: dict[str, 
 def outputs() -> tuple[dict[pathlib.Path, str], list[str]]:
     found, flow_problems, _ = flows.flows()
     rows = gas_rows.rows()
-    return {CORNERS: corners_source(found), PINS: pins_source(rows)}, problems(found, flow_problems, rows)
+    files = {CORNERS: corners_source(found), PINS: pins_source(rows), SETTLEMENTS: settlements_source(found, rows)}
+    return files, problems(found, flow_problems, rows)
 
 
 def main() -> int:
