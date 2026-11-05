@@ -98,7 +98,6 @@ export class Portal {
   readonly teeRegistry: TeeRegistryContract;
   readonly depositSubsidyAddress: EthAddress;
   readonly withdrawalSubsidyAddress: EthAddress;
-  readonly proverSubsidyAddress: EthAddress;
   readonly plainWithdrawalExecutor: WithdrawalExecutor;
   readonly operationExecutorAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
@@ -132,7 +131,6 @@ export class Portal {
     this.teeRegistry = l1Contracts.teeRegistry;
     this.depositSubsidyAddress = l1Contracts.depositSubsidyAddress;
     this.withdrawalSubsidyAddress = l1Contracts.withdrawalSubsidyAddress;
-    this.proverSubsidyAddress = l1Contracts.proverSubsidyAddress;
     this.plainWithdrawalExecutor = l1Contracts.plainWithdrawalExecutor;
     this.operationExecutorAddress = l1Contracts.operationExecutorAddress;
     this.token = l1Contracts.token;

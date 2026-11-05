@@ -52,7 +52,6 @@ const TARGETS = {
   UserOpAdapter: { root: FOUNDRY_OUT, rel: 'UserOpAdapter.sol/UserOpAdapter.json' },
   CheckAdapter: { root: FOUNDRY_OUT, rel: 'CheckAdapter.sol/CheckAdapter.json' },
   MigrationSubsidy: { root: FOUNDRY_OUT, rel: 'MigrationSubsidy.sol/MigrationSubsidy.json' },
-  ProverSubsidy: { root: FOUNDRY_OUT, rel: 'ProverSubsidy.sol/ProverSubsidy.json' },
   MockCertManager: { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
   MockNitroValidator: { root: FOUNDRY_OUT, rel: 'MockNitroValidator.sol/MockNitroValidator.json' },
   // Test-friendly CertManager that pre-saves the test root via its constructor — pair with a

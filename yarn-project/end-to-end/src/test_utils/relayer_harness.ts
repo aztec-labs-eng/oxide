@@ -46,7 +46,6 @@ export interface RelayerHarnessDeployment {
   broadcaster: string;
   enclaveUrl: string;
   depositSubsidy: string;
-  proverSubsidy: string;
   plainWithdrawalExecutor: string;
   operationExecutor: string;
   fpcFunder: string;
@@ -322,7 +321,6 @@ const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVers
   broadcaster: AztecAddress.ZERO.toString(),
   enclaveUrl: '',
   depositSubsidy: EthAddress.ZERO.toString(),
-  proverSubsidy: EthAddress.ZERO.toString(),
   plainWithdrawalExecutor: EthAddress.ZERO.toString(),
   operationExecutor: EthAddress.ZERO.toString(),
   fpcFunder: EthAddress.ZERO.toString(),
@@ -364,7 +362,6 @@ export function relayerDeploymentFor(
     token: portal.token.address,
     nameRegistry: rollupSetup.nameRegistry.toString(),
     sipaFactory: rollupSetup.sipaFactory.toString(),
-    proverSubsidy: portal.proverSubsidyAddress.toString(),
     plainWithdrawalExecutor: portal.plainWithdrawalExecutor.address.toString(),
     ...overrides,
   });
@@ -417,7 +414,6 @@ function manifestDeployment(entry: RelayerManifestInput) {
         l2Token: deployment.l2Token,
         token: deployment.token,
         depositSubsidy: deployment.depositSubsidy,
-        proverSubsidy: deployment.proverSubsidy,
         plainWithdrawalExecutor: deployment.plainWithdrawalExecutor,
         fpcFunder: deployment.fpcFunder,
       },
