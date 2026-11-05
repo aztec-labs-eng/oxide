@@ -1,0 +1,41 @@
+# Subsidy check
+
+This check tests, with forge only, that each relayer subsidy meets its two goals: liveness and no farming. [subsidy.md](../../engineering-design-docs/subsidy.md) defines the goals and the terms, and shows why the deposit subsidy meets them. This README tells you where the tests are, and what they show that the code does not.
+
+## Terms
+
+This README uses the terms of [subsidy.md](../../engineering-design-docs/subsidy.md#terms) and of [Payout and profit](../../engineering-design-docs/relayer.md#payout-and-profit), and these terms:
+
+- **Required payout**: the smallest payout that `OperationExecutor` accepts, `gasToCover × tx.gasprice` in the payout token, rounded up.
+- **Live**: the payout is at least the required payout. The subsidy rounds down and the executor rounds up, so the tests keep a margin of 1 token-wei. Without it, the payout can be 1 token-wei short.
+- **Known gap**: a property that a subsidy does not meet today. It has a Linear issue, and a test with `Gap_OX<issue>_` in its name that passes while the gap is there. A fix makes this test fail, so the fix must also remove the gap test.
+
+## Pricing tests
+
+`test/subsidy-check/subsidies/` has a quote test file for the deposit subsidy. The tests call the production pricing function. `SubsidyHarnesses.sol` exposes the internal ones. The tests show:
+
+- **No farming**: the subsidy pays at most the gas that it prices, and at most its cap and its balance.
+- **Liveness**: when the profit and the cap are large enough for the gas of the transaction, and the balance holds the cap, the transaction is live. For the deposit subsidy, [When liveness holds](../../engineering-design-docs/subsidy.md#when-liveness-holds) gives these limits.
+- **Lower prices**: a transaction that is live stays live at every lower gas price and ETH price. See [Lower prices](#lower-prices).
+
+| Subsidy | What it pays | Tests |
+| --- | --- | --- |
+| `DepositSubsidy` | `subsidy`, as [subsidy.md](../../engineering-design-docs/subsidy.md#terms) defines it | `DepositSubsidy.quote.t.sol` |
+
+## Deposit meter
+
+The deposit subsidy measures the gas of its own call, and calculates the rest of the [relayer transaction](../../engineering-design-docs/subsidy.md#relayer-transaction). `DepositSubsidy.meter.t.sol` shows that `subsidyGas` is at most the gas that the transaction is charged, that the ceiling limits it, and that the meter starts only for a relayer transaction. `DepositSubsidy.payment.t.sol` tests the payment through the real `OperationExecutor`.
+
+## Write a property test
+
+- Make each input inside the premise of the property with `bound()`. Do not call `vm.assume`, and do not return early. Then each fuzz run tests the property.
+- For each property, add a test with fixed inputs at which the subsidy pays more than 0. A subsidy that pays nothing never overpays, so without this test a broken subsidy can pass the no-farming test.
+- Add fixed tests at the boundaries, for example where the cap or the balance limits the payment, or where the priority fee is at `MAX_PRIORITY_FEE_WEI`. The fuzzer seldom finds an exact boundary.
+
+## Lower prices
+
+The fuzz tests sample lower prices. This argument covers all of them. [When liveness holds](../../engineering-design-docs/subsidy.md#when-liveness-holds) shows that the deposit subsidy is live at every gas price up to a limit. Thus a transaction that is live at one gas price is live at each lower gas price. A lower ETH price has the same effect as a lower gas price, because the gas cost in tokens is `gasToCover × tx.gasprice × tokenWeiPerEth`. A transaction with less `gasToCover` and less `profitCoveredGas` costs less, so it is live too. The 1 token-wei margin covers the rounding at each price.
+
+## Limits
+
+Forge tests fixed inputs and samples, not every input. A change that is wrong only at inputs that no fixed test uses and the fuzzer does not sample can pass.
