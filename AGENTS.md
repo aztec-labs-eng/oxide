@@ -75,6 +75,7 @@ Some `@oxide/oxide-client` modules do not use the generated bindings (`@oxide/no
 - Add a module to `oxide-lib-tee` only if `@oxide/tee-enclave` imports it. Put all other shared code in `@oxide/oxide-lib`.
 - Keep tests and test helpers in `oxide-lib`, not in `oxide-lib-tee`.
 - `oxide-lib` re-exports each `oxide-lib-tee` module at the same path. When you add a module to `oxide-lib-tee`, add its re-export to `oxide-lib`.
+- A PR to `main` that changes the enclave PCR0 needs the `enclave-pcr0-breaking` label. The `Enclave PCR0 gate` check builds the enclave at the merge base and at the PR head and compares the PCR0s. A bridge factory's TeeRegistry must accept a new PCR0 before the enclave can run.
 
 ## Note size
 

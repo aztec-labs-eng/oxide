@@ -116,6 +116,8 @@ jobs:
               { name: 'deployment-env-wide change guard' },
               // Red when the Noir pin moves a class id or refund circuit vk without `noir-pin-breaking`.
               { name: 'Noir pin gate', rerunsOnLabel: true },
+              // Red when a PR to main changes the enclave PCR0 without `enclave-pcr0-breaking`.
+              { name: 'Enclave PCR0 gate', rerunsOnLabel: true },
               // Path-filtered: only runs when `noir-projects/**` changes.
               // Treat its absence on this SHA as a non-blocking skip.
               { name: 'noir check + test', skipOk: true },
