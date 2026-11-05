@@ -45,11 +45,11 @@ export function decodeStablecoinWithdrawalPayload(payload: Buffer): StablecoinWi
 const STABLECOIN_USER_PAYLOAD_TYPES = ['uint8', 'address', 'uint128', 'uint128', 'bytes32', 'uint128'] as const;
 const RECOVERY_COMMITMENT_BITS = 248n;
 
-/** The output token of a stablecoin withdrawal, with the `SwapEscrow` route numbers. */
+/** The output token of a stablecoin withdrawal, numbered as the executor's routes. */
 export enum StablecoinWithdrawalRoute {
   USDC = 0,
   USDT = 1,
-  DAI = 3,
+  DAI = 2,
 }
 
 /** The payload of a stablecoin withdrawal. With a memo of up to 57 bytes, it fits in one recovery chunk. */

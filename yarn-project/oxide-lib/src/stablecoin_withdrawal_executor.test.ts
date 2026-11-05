@@ -110,9 +110,9 @@ describe('stablecoin withdrawal codec', () => {
     expect(uint(encoded.subarray(85, 101))).toBe(5n);
   });
 
-  it('uses the SwapEscrow route numbers', () => {
+  it("uses the executor's route numbers", () => {
     expect([StablecoinWithdrawalRoute.USDC, StablecoinWithdrawalRoute.USDT, StablecoinWithdrawalRoute.DAI]).toEqual([
-      0, 1, 3,
+      0, 1, 2,
     ]);
   });
 
