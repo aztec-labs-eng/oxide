@@ -28,7 +28,7 @@ jobs:
     outputs:
       ref: ${{ steps.receipt.outputs.ref }}
       pcr0: ${{ steps.publish.outputs.pcr0 }}
-    runs-on: [self-hosted, linux, x64, gantry-oxide-builder]
+    runs-on: [self-hosted, linux, x64, gantry-oxide-builder-6.0.0]
     environment: ${{ inputs.environment }}
     timeout-minutes: 180
     defaults:
@@ -64,7 +64,7 @@ jobs:
       - name: Install deployment tools
         uses: ./.github/actions/setup-deployment-tools
         with:
-          cache-scope: gantry-oxide-builder
+          cache-scope: gantry-oxide-builder-6.0.0
 
       - name: Build deployment tools
         run: corepack yarn deploy:build
