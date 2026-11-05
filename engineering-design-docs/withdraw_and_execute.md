@@ -117,7 +117,9 @@ Plain withdrawals are just `withdraw` through a canonical **payout executor**. T
 The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee), then pays `relayerTip` and its own withdrawal subsidy in DAI to the relayer-named recipient, and pays the remainder to `recipient`. All of this occurs in one L1 transaction.
 Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly.
 
-If the swap fails, the withdrawal stays pending. The account that the payload commits to can sign a recovery that names a new recipient, and anyone can send it. The executor then pays the DAI to that recipient, with no tip and no subsidy.
+On mainnet, the payload can also ask for a gas share of at most 50 DAI, so that a new L1 address can pay for its first transactions. The executor swaps the gas share to ETH on a fixed Uniswap pool and sends the ETH to `recipient` in the same transaction. The swap must give at least the ETH/USD feed value less 2%. If it gives less, or if the feed price is not valid or not recent, the executor does not swap and pays that DAI with the remainder.
+
+If the swap fails, or if `recipient` does not accept ETH, the withdrawal stays pending. The account that the payload commits to can sign a recovery that names a new recipient, and anyone can send it. The executor then pays the DAI to that recipient, with no tip and no subsidy.
 
 ### Reentrancy
 
