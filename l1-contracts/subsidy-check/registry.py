@@ -23,7 +23,10 @@ fails when:
 - a named fuzz test had no runs, or calls `vm.assume` (itself, or through a helper or modifier that it reaches in its
   own file or the test files that it imports) or returns early, so that some runs test nothing;
 - a gap has no Linear issue, or its test's name does not carry it;
-- an exemption has no reason, or its source hash is not the hash of the contract's source today.
+- an exemption has no reason, or its source hash is not the hash of the contract's source today;
+- the gas rows of gas.json and the state matrix of states.json do not map one to one (gas_rows.py).
+
+Each gas row's fork pin is evidence of DepositSubsidy, so each pin must pass.
 
 The discovery reads source, so it cannot see a free function that reads the gas price, a price that a caller passes in
 as a parameter, or pricing that another contract does through an external call. A reviewer asks for those.
@@ -40,6 +43,10 @@ import re
 import sys
 import tomllib
 from dataclasses import dataclass
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+import gas_rows  # noqa: E402
 
 L1 = pathlib.Path(__file__).resolve().parents[1]
 SRC = L1 / "src"
@@ -77,6 +84,12 @@ DEPOSIT_METER = "test/subsidy-check/subsidies/DepositSubsidy.meter.t.sol"
 DEPOSIT_PAYMENT = "test/subsidy-check/subsidies/DepositSubsidy.payment.t.sol"
 MIGRATION_QUOTE = "test/subsidy-check/subsidies/MigrationSubsidy.quote.t.sol"
 MIGRATION_FARM_SAFETY = "test/periphery/migration/MigrationSubsidy.farmSafety.t.sol"
+
+
+def gas_row_pins() -> tuple[str, ...]:
+    """The fork pin of each gas row."""
+    return tuple(f"{gas_rows.PINS}:{gas_rows.PIN_SUITE}.{gas_rows.pin_test(row)}" for row in sorted(gas_rows.rows()))
+
 
 SUBSIDIES = {
     "DepositSubsidy": Tested(
@@ -131,6 +144,7 @@ SUBSIDIES = {
                 "test_GivenAnIntentWithACeilingOfZero_WhenAFirstSweepIsRelayed_ThenTheSubsidyPaysNothing",
                 "test_GivenAnIntentWithACeiling_WhenAFirstSweepIsRelayed_ThenTheSubsidyPays",
             ),
+            *gas_row_pins(),
         ),
     ),
     "MigrationSubsidy": Tested(
@@ -565,7 +579,7 @@ def main() -> None:
         sys.exit(1)
     for line in failures(raw):
         print(line, file=sys.stderr)
-    found = problems(raw)
+    found = problems(raw) + gas_rows.state_problems()
     for problem in found:
         print(f"registry: {problem}", file=sys.stderr)
     tested = [name for name, entry in SUBSIDIES.items() if isinstance(entry, Tested)]
