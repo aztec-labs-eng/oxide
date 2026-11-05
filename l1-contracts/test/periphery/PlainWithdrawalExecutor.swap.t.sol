@@ -131,6 +131,8 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
     _assertNothingSticks();
   }
 
+  // solhint-disable-next-line oxide/no-comments
+  // Intended: dust under one USDC unit stays; nothing reads it, and a self-relayer names itself to collect it.
   function test_GivenNoTipRecipient_WhenTheUsdcPayloadIsRelayed_ThenTheDaiDustStaysInTheExecutor() external {
     IOxidePortal.WithdrawArgs memory args =
       _relayedArgs(portal, executor, AMOUNT + DUST, 0, _swapPayload(alice, 0, ROUTE_USDC, 0), address(0));
