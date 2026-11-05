@@ -15,8 +15,9 @@ name: CI - Required
 
 on:
   pull_request:
-    # Label changes flip the deployment-env guard, so the umbrella re-evaluates on them.
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
+    # Label changes flip the deployment-env guard, so the umbrella re-evaluates on them. A base change (`edited`)
+    # changes what the enclave PCR0 gate compares against, so the umbrella re-evaluates on it too.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled, edited]
   push:
     branches: [main, next]
 
@@ -26,7 +27,8 @@ permissions:
   statuses: read
 
 concurrency:
-  group: ci-required-${{ github.ref }}
+  # An edit that keeps the base runs no job. Its own group keeps it from cancelling a run in progress.
+  group: ci-required-${{ github.ref }}${{ github.event.action == 'edited' && !github.event.changes.base && '-edit' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -34,9 +36,10 @@ jobs:
     name: ci-required
     # Draft validation is opt-in so work-in-progress PRs consume no runner minutes.
     if: >-
-      github.event_name != 'pull_request' ||
+      (github.event.action != 'edited' || github.event.changes.base) &&
+      (github.event_name != 'pull_request' ||
       !github.event.pull_request.draft ||
-      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+      contains(github.event.pull_request.labels.*.name, 'ci-draft'))
     runs-on: ubuntu-latest
     # Long enough for the slowest required chain: ci-e2e's build (25m), then an
     # e2e suite (28m), plus margin.
@@ -117,7 +120,7 @@ jobs:
               // Red when the Noir pin moves a class id or refund circuit vk without `noir-pin-breaking`.
               { name: 'Noir pin gate', rerunsOnLabel: true },
               // Red when a PR to main changes the enclave PCR0 without `enclave-pcr0-breaking`.
-              { name: 'Enclave PCR0 gate', rerunsOnLabel: true },
+              { name: 'Enclave PCR0 gate', rerunsOnLabel: true, rerunsOnBaseChange: true },
               // Path-filtered: only runs when `noir-projects/**` changes.
               // Treat its absence on this SHA as a non-blocking skip.
               { name: 'noir check + test', skipOk: true },
@@ -133,6 +136,11 @@ jobs:
             const labelEventAt = ['labeled', 'unlabeled'].includes(context.payload.action)
               ? new Date(context.payload.pull_request.updated_at)
               : null;
+            // A base change reruns the checks that compare against the base, so their verdicts from before it are stale.
+            const baseChangeAt =
+              context.payload.action === 'edited' && context.payload.changes?.base
+                ? new Date(context.payload.pull_request.updated_at)
+                : null;
             core.info(`Polling required checks on ${sha}`);
 
             const POLL_INTERVAL_MS = 30_000;
@@ -163,7 +171,8 @@ jobs:
                 const matches = checks.filter(
                   (c) =>
                     c.name === req.name &&
-                    !(req.rerunsOnLabel && labelEventAt && new Date(c.started_at) < labelEventAt),
+                    !(req.rerunsOnLabel && labelEventAt && new Date(c.started_at) < labelEventAt) &&
+                    !(req.rerunsOnBaseChange && baseChangeAt && new Date(c.started_at) < baseChangeAt),
                 );
                 if (matches.length === 0) {
                   return { ...req, present: false };

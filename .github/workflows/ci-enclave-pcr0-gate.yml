@@ -3,13 +3,17 @@ name: CI - Enclave PCR0 Gate
 # Fails a PR to main that changes the enclave PCR0 without the `enclave-pcr0-breaking` label. A new PCR0 runs only
 # where a bridge factory's TeeRegistry accepts it, so the change needs an explicit acknowledgement.
 #
+# A PR in a stack merges into the stack's target with the PRs below it. So the gate follows the stack down to its
+# target, and compares a PR whose stack goes to main against main. A PR whose stack goes to next passes.
+#
 # The gate builds the enclave at the merge base and at the PR head, with the toolchain that each side's
 # tee-release.yml pins, and compares the measured PCR0s. It builds only when the PR changes an input of the enclave
 # image. Each measured PCR0 is cached by commit, so a label change reruns the gate without a new build.
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
+    # `edited`, because a base change changes what the gate compares against.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled, edited]
   # Present-and-green on main and next pushes so ci-required (which also runs on push) finds the check.
   push:
     branches: [main, next]
@@ -19,7 +23,8 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: ci-enclave-pcr0-gate-${{ github.ref }}
+  # An edit that keeps the base runs no job. Its own group keeps it from cancelling a run in progress.
+  group: ci-enclave-pcr0-gate-${{ github.ref }}${{ github.event.action == 'edited' && !github.event.changes.base && '-edit' || '' }}
   cancel-in-progress: true
 
 env:
@@ -31,9 +36,10 @@ jobs:
   plan:
     name: Plan the enclave PCR0 check
     if: >-
-      github.event_name != 'pull_request' ||
+      (github.event.action != 'edited' || github.event.changes.base) &&
+      (github.event_name != 'pull_request' ||
       !github.event.pull_request.draft ||
-      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+      contains(github.event.pull_request.labels.*.name, 'ci-draft'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -58,12 +64,31 @@ jobs:
               core.info('Not a PR event; nothing to gate.');
               return;
             }
-            if (pr.base.ref !== 'main') {
-              core.info(`The PR targets ${pr.base.ref}, not main; ${pr.base.ref} can change the PCR0.`);
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+
+            // Follow the stack down: the open PR whose head is this PR's base, and so on, to main or next. A chain
+            // that ends at a branch with no PR, or at a branch with several, is gated against main.
+            const MAX_STACK_DEPTH = 20;
+            const chain = [pr.base.ref];
+            let target = null;
+            for (let depth = 0; depth < MAX_STACK_DEPTH; depth++) {
+              const branch = chain[chain.length - 1];
+              if (branch === 'main' || branch === 'next') {
+                target = branch;
+                break;
+              }
+              const { data: below } = await github.rest.pulls.list({ ...repo, state: 'open', head: `${repo.owner}:${branch}` });
+              if (below.length !== 1 || chain.includes(below[0].base.ref)) break;
+              chain.push(below[0].base.ref);
+            }
+            core.info(`Stack: ${pr.head.ref} -> ${chain.join(' -> ')}`);
+            if (target === 'next') {
+              core.info('The stack targets next, which can change the PCR0.');
               return;
             }
-            const repo = { owner: context.repo.owner, repo: context.repo.repo };
-            const { data: compare } = await github.rest.repos.compareCommits({ ...repo, base: pr.base.sha, head: pr.head.sha });
+            if (target === null) core.info('The stack target is unknown; comparing against main.');
+
+            const { data: compare } = await github.rest.repos.compareCommits({ ...repo, base: 'main', head: pr.head.sha });
             const baseSha = compare.merge_base_commit.sha;
             core.setOutput('base_sha', baseSha);
             core.setOutput('head_sha', pr.head.sha);
@@ -196,6 +221,7 @@ jobs:
     needs: [plan, measure]
     if: >-
       always() &&
+      (github.event.action != 'edited' || github.event.changes.base) &&
       (github.event_name != 'pull_request' ||
       !github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'ci-draft'))
