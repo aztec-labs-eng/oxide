@@ -238,12 +238,6 @@ variable_args+=(--var "l2Token=$token" --var "portalCodeHash=$portal_code_hash")
 if [[ -n ${BRIDGE_CURRENT_PORTAL:-} ]]; then
   "${deploy_cli[@]}" check_bridge_plan "etherplan/bridge/.etherplan/$workspace/plan.json" "$BRIDGE_CURRENT_PORTAL"
 fi
-if jq -e '.signers.owner != null' "etherplan/bridge/.etherplan/$workspace/plan.json" >/dev/null; then
-  : "${ETHERPLAN_OWNER:?ETHERPLAN_OWNER is required for subsidy policy calls}"
-  (cd etherplan/bridge && node "$repo_root/node_modules/etherplan/dist/cli.js" schedule \
-    --workspace "$workspace" --plan ".etherplan/$workspace/plan.json" \
-    --deployers "$ETHERPLAN_DEPLOYERS" --owner "$ETHERPLAN_OWNER" "${variable_args[@]}")
-fi
 "${deploy_cli[@]}" run_etherplan apply etherplan/bridge "$workspace" --pipeline "${variable_args[@]}"
 etherplan_output_file="$deployment_output_dir/etherplan.json"
 (cd etherplan/bridge && node "$repo_root/node_modules/etherplan/dist/cli.js" output \
