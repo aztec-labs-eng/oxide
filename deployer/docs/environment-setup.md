@@ -134,6 +134,8 @@ infra/root/scripts/root_terraform.sh <environment> plan -out=/tmp/<environment>-
 infra/root/scripts/root_terraform.sh <environment> apply /tmp/<environment>-root.tfplan
 ```
 
+To find the root changes that an environment does not have, run `infra/root/scripts/root_drift.sh <environment>` after `init`. The script plans without a lock and without a plan file. It prints the address and the action of each change, but no value. It exits with 0 when the environment is current, 2 when it is out of date, and 1 when the plan fails.
+
 What the root creates:
 
 ```text
