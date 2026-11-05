@@ -69,18 +69,21 @@ SETTLEMENT_GAP_FLOWS: dict[str, str] = {
     # The deposit gas ceiling clips an sUSDS first sweep by more gas than the config's profit covers.
     "v6-prod/susds/deposit/susdsDepositFirstSweep": "OX-2320",
     # A registration's UserOp needs EntryPoint to have more gas than 3/2 of the relay's gas (AA95), so the relayer
-    # doubles its gas limit, and its cover becomes about twice the gas that the relay uses.
-    "v6-prod/dai/registration/daiRegistrationFirstSweep": "OX-2400",
-    "v6-prod/dai/registration/daiRegistrationSweep": "OX-2400",
-    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdc": "OX-2400",
-    "v6-prod/dai/registration/daiRegistrationSweepUsdc": "OX-2400",
-    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdt": "OX-2400",
-    "v6-prod/dai/registration/daiRegistrationSweepUsdt": "OX-2400",
-    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdcIdleDai": "OX-2400",
-    "v6-prod/dai/registration/daiRegistrationSweepUsdcIdleDai": "OX-2400",
-    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdtIdleDai": "OX-2400",
-    "v6-prod/dai/registration/daiRegistrationSweepUsdtIdleDai": "OX-2400",
+    # doubles its gas limit, and its cover becomes about twice the gas that the relay uses. Their tests require that
+    # escalation (GAS_LIMIT_ESCALATION_ISSUE), and the other gap tests require that the first gas limit confirms.
+    "v6-prod/dai/registration/daiRegistrationFirstSweep": "OX-2325",
+    "v6-prod/dai/registration/daiRegistrationSweep": "OX-2325",
+    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdc": "OX-2325",
+    "v6-prod/dai/registration/daiRegistrationSweepUsdc": "OX-2325",
+    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdt": "OX-2325",
+    "v6-prod/dai/registration/daiRegistrationSweepUsdt": "OX-2325",
+    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdcIdleDai": "OX-2325",
+    "v6-prod/dai/registration/daiRegistrationSweepUsdcIdleDai": "OX-2325",
+    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdtIdleDai": "OX-2325",
+    "v6-prod/dai/registration/daiRegistrationSweepUsdtIdleDai": "OX-2325",
 }
+# The issue of the settlement gaps where the relayer's first gas limit does not confirm, so the relayer raises it.
+GAS_LIMIT_ESCALATION_ISSUE = "OX-2325"
 # Flows where a relayer that holds the token gains from relaying its own sweep, at the fork's prices and the real token
 # value, each with its Linear issue. Its test asserts the gain.
 FARMING_GAP_FLOWS: dict[str, str] = {
