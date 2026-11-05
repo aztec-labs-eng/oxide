@@ -57,7 +57,7 @@ format() {
 lint() {
   ensure_deps
   node solhint-plugin-oxide/test.js
-  ./node_modules/.bin/solhint --disc '{src,test}/**/*.sol'
+  ./node_modules/.bin/solhint --disc '{src,test,proofs}/**/*.sol'
 }
 
 test_cmd() {
