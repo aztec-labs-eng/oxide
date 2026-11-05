@@ -182,6 +182,12 @@ class Evidence(unittest.TestCase):
         self.assertIn("X: Halmos has no PASS for check_read_r in a test contract named after X", found)
         self.assertIn("X: Halmos has no PASS for the gap check_gap_h in a test named after X", found)
 
+    def test_every_mainnet_flow_has_a_theorem_or_a_gap(self):
+        flows, _, _ = registry.flows.flows()
+        entry = registry.SUBSIDIES["DepositSubsidy"]
+        needed = set(entry.theorems) | {gap.check for gap in entry.gaps}
+        self.assertTrue(flows)
+        self.assertEqual({f"flow {f.id}" for f in flows} - needed, set())
 
 
 if __name__ == "__main__":

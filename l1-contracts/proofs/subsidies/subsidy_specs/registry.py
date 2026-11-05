@@ -17,6 +17,8 @@ Halmos, and it fails when:
 - a spec's target is not a function of the subsidy (or of its harness), its link did not pass, or its vectors did not
   run or did not all agree;
 - a theorem is not proved with a witness, or rests on mulDiv outside the domain where its lemma is proved;
+- a mainnet flow has no theorem, or its theorem did not give its result: proved, or for a known gap the counterexample
+  with its issue;
 - a Halmos check of a subsidy has no PASS line in a test contract named after that subsidy;
 - a gap has no Linear issue, or its check did not give the result it pins.
 
@@ -31,6 +33,11 @@ import pathlib
 import re
 import sys
 from dataclasses import dataclass
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+from subsidy_specs import flows  # noqa: E402
 
 SRC = pathlib.Path(__file__).resolve().parents[3] / "src"
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -61,18 +68,31 @@ class Exempt:
     reason: str
 
 
+def _flow_theorems() -> tuple[tuple[str, ...], tuple[Gap, ...]]:
+    """A theorem for each mainnet flow that must be live, and a gap for each one that is a known gap."""
+    found, _, _ = flows.flows()
+    live = tuple(f"flow {f.id}" for f in found if f.id not in flows.GAP_FLOWS)
+    return live, tuple(Gap(issue, f"flow {flow}") for flow, issue in flows.GAP_FLOWS.items())
+
+
+LIVE_FLOWS, GAP_FLOWS = _flow_theorems()
+
 SUBSIDIES = {
     "DepositSubsidy": Proved(
         specs=("deposit-quote", "deposit-priced-gas", "deposit-sweep-gas-ceiling"),
         theorems=(
             "deposit-no-farming",
             "deposit-liveness",
+            "liveness-dominates-lower-prices",
             "priced-gas-at-most-gas-used",
             "sweep-gas-ceiling-zero-prices-no-gas",
+            *LIVE_FLOWS,
         ),
         halmos=("check_read_openMeterMarksOnlyARelayerTransaction",),
         gaps=(
             Gap("OX-2234", "check_gap_depositPricesEveryTokenAtOneDollar"),
+            Gap("OX-2234", "susds-resweep-no-farming"),
+            *GAP_FLOWS,
         ),
     ),
     "PlainWithdrawalSubsidy": Proved(
