@@ -11,7 +11,6 @@ export function sortByTipDescending<T>(candidates: readonly T[], tipOf: (candida
 
 export interface BatchQuote {
   totalGas: bigint;
-  subsidy: bigint;
 }
 
 export type QuoteBatch<T> = (batch: readonly T[]) => Promise<BatchQuote>;
@@ -53,7 +52,7 @@ export async function selectProfitableBatch<T>(
   /** Quote a batch and price it. `viable` is "fits one L1 tx and clears both profit floors". */
   const evaluate = async (candidateBatch: readonly T[]) => {
     const quoted = await quote(candidateBatch);
-    const reward = candidateBatch.reduce((sum, candidate) => sum + tipOf(candidate), 0n) + quoted.subsidy;
+    const reward = candidateBatch.reduce((sum, candidate) => sum + tipOf(candidate), 0n);
     // Both floors are in the quote currency, so the reward is valued before either is applied.
     const rewardValue = rewardValueOf(reward);
     const profit = rewardValue - gasCostOf(quoted.totalGas);
@@ -81,5 +80,5 @@ export async function selectProfitableBatch<T>(
   }
 
   // An empty batch has nothing to submit, so report a zero quote whatever the quote fn returns for it.
-  return { batch, quote: batch.length === 0 ? { totalGas: 0n, subsidy: 0n } : state.quoted };
+  return { batch, quote: batch.length === 0 ? { totalGas: 0n } : state.quoted };
 }

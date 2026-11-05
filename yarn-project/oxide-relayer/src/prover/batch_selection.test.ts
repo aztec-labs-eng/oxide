@@ -21,7 +21,7 @@ describe('selectProfitableBatch', () => {
   const BASE_GAS = 200_000n;
   const PER_ITEM_GAS = 150_000n;
   const gasQuote = (batch: readonly Job[]) =>
-    Promise.resolve({ totalGas: BASE_GAS + PER_ITEM_GAS * BigInt(batch.length), subsidy: 0n });
+    Promise.resolve({ totalGas: BASE_GAS + PER_ITEM_GAS * BigInt(batch.length) });
 
   // Price the reward one for one and the gas at 1 per unit, so profit is just tips minus gas.
   const priced = { rewardValueOf: (reward: bigint) => reward, gasCostOf: (gas: bigint) => gas };
@@ -32,7 +32,7 @@ describe('selectProfitableBatch', () => {
     // Items dear enough that the gas cap bites well before the item cap does.
     const EXPENSIVE_ITEM_GAS = 1_000_000n;
     const expensive = (batch: readonly Job[]) =>
-      Promise.resolve({ totalGas: BASE_GAS + EXPENSIVE_ITEM_GAS * BigInt(batch.length), subsidy: 0n });
+      Promise.resolve({ totalGas: BASE_GAS + EXPENSIVE_ITEM_GAS * BigInt(batch.length) });
 
     const { batch, quote } = await selectProfitableBatch(jobs(500), expensive, {
       tipOf,
@@ -47,8 +47,7 @@ describe('selectProfitableBatch', () => {
   });
 
   it('caps the batch at the item limit when gas is not the binding constraint', async () => {
-    const cheap = (batch: readonly Job[]) =>
-      Promise.resolve({ totalGas: BASE_GAS + 1_000n * BigInt(batch.length), subsidy: 0n });
+    const cheap = (batch: readonly Job[]) => Promise.resolve({ totalGas: BASE_GAS + 1_000n * BigInt(batch.length) });
 
     const { batch, quote } = await selectProfitableBatch(jobs(500), cheap, {
       tipOf,
@@ -61,8 +60,7 @@ describe('selectProfitableBatch', () => {
   });
 
   it('takes every candidate when there are fewer than the item limit', async () => {
-    const cheap = (batch: readonly Job[]) =>
-      Promise.resolve({ totalGas: BASE_GAS + 1_000n * BigInt(batch.length), subsidy: 0n });
+    const cheap = (batch: readonly Job[]) => Promise.resolve({ totalGas: BASE_GAS + 1_000n * BigInt(batch.length) });
 
     const { batch } = await selectProfitableBatch(jobs(MAX_ITEMS_PER_BATCH - 1), cheap, {
       tipOf,
@@ -105,7 +103,7 @@ describe('selectProfitableBatch', () => {
     );
 
     expect(batch).toEqual([]);
-    expect(quote).toEqual({ totalGas: 0n, subsidy: 0n });
+    expect(quote).toEqual({ totalGas: 0n });
   });
 
   it('returns an empty batch when the best batch clears the floor but misses the margin floor', async () => {

@@ -30,7 +30,7 @@ export interface ProfitablePartialEpochProofStarterConfig {
    * proves. The rollup records the first prover of a proof once for all of them. The first one gives the rollup.
    * `broadcasterAddress` is the Broadcaster that the finalization requests of the portal come through.
    */
-  portals: { portalAddress: EthAddress; proverSubsidyAddress: EthAddress; broadcasterAddress: AztecAddress }[];
+  portals: { portalAddress: EthAddress; broadcasterAddress: AztecAddress }[];
   l1Client: PublicClient;
   priceOracle: PriceOracle;
   /** Epoch-level early-submit thresholds for the whole partial epoch. */
@@ -64,7 +64,6 @@ export class ProfitablePartialEpochProofStarter {
       config.portals.map((entry, i) =>
         createPortalConfig({
           portal: contracts[i],
-          proverSubsidy: entry.proverSubsidyAddress,
           node,
           broadcaster: entry.broadcasterAddress,
         }),

@@ -28,7 +28,6 @@ export async function startEarlyProofStarter(
     l1Client: client,
     portals: deployments.map(({ publicConfig }) => ({
       portalAddress: publicConfig.portal,
-      proverSubsidyAddress: publicConfig.proverSubsidy,
       broadcasterAddress: publicConfig.broadcaster,
     })),
     priceOracle,

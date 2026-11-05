@@ -28,7 +28,7 @@ const priceOracle = {} as PriceOracle;
 function deployment(enclaveUrl: string): ResolvedManifestDeployment {
   return {
     label: 'v1',
-    publicConfig: { portal: EthAddress.random(), proverSubsidy: EthAddress.random(), enclaveUrl },
+    publicConfig: { portal: EthAddress.random(), enclaveUrl },
   } as unknown as ResolvedManifestDeployment;
 }
 

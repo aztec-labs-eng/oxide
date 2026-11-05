@@ -41,7 +41,6 @@ export async function startProverClaimCollector(
   const portals = await Promise.all(
     deployments.map(async ({ publicConfig }) => ({
       portalAddress: publicConfig.portal,
-      proverSubsidyAddress: publicConfig.proverSubsidy,
       broadcasterAddress: publicConfig.broadcaster,
       signer:
         teeSigner ??
