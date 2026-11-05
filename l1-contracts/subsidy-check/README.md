@@ -99,6 +99,14 @@ The corner tests use the bounds in `gas.json`. `test/subsidy-check/fork/DepositS
 
 The check reads the source, so it does not find every subsidy. A reviewer must ask for an entry for a free function that reads the gas price, a contract that gets the gas price as an argument, and a contract that prices through an external call.
 
+## Config report
+
+`report.py` runs the gas-row pins and the settlements, and prints a row for each flow: the gas on the fork, the cost at the target, the highest gas price at which the flow is live, and the smallest cap and profit that make it live at the target. Use it to choose the numbers in the seeds. Its formula must give the payout that each settlement logs and the result of each corner test, so the report agrees with the production quote.
+
+```sh
+python3 -I l1-contracts/subsidy-check/report.py
+```
+
 ## Limits
 
 Forge tests fixed inputs and samples, not every input. A change that is wrong only at inputs that no fixed test uses and the fuzzer does not sample can pass.
