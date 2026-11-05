@@ -6,8 +6,8 @@ name: CI - Enclave PCR0 Gate
 # A PR in a stack merges into the stack's target with the PRs below it. So the gate follows the stack down to its
 # target, and compares a PR whose stack goes to main against main. A PR whose stack goes to next passes.
 #
-# The gate builds the enclave at the merge base and at the PR head, with the toolchain that each side's
-# tee-release.yml pins, and compares the measured PCR0s. It builds only when the PR changes an input of the enclave
+# The gate builds the enclave on the release builder at the merge base and at the PR head, with the toolchain that
+# each side's tee-release.yml pins, and compares the measured PCR0s. It builds only when the PR changes an input of the enclave
 # image. Each measured PCR0 is cached by commit, so a label change reruns the gate without a new build.
 
 on:
@@ -30,7 +30,7 @@ concurrency:
 env:
   LABEL: enclave-pcr0-breaking
   # Bump to discard every cached PCR0, for example after a change to how this workflow measures.
-  CACHE_PREFIX: enclave-pcr0-v2
+  CACHE_PREFIX: enclave-pcr0-v3
 
 jobs:
   plan:
@@ -133,7 +133,9 @@ jobs:
     name: Measure the enclave PCR0 (${{ matrix.side }})
     needs: plan
     if: needs.plan.outputs.measure == 'true'
-    runs-on: ubuntu-latest
+    # The release builder, so the gate measures the PCR0 that a release gives. A hosted runner builds a different
+    # image from the same commit. The job gets no environment and no id-token, so it holds no AWS credentials.
+    runs-on: [self-hosted, linux, x64, gantry-oxide-builder]
     timeout-minutes: 90
     strategy:
       matrix:
@@ -163,60 +165,17 @@ jobs:
         id: pins
         run: |
           for name in EXPECTED_DOCKER_VERSION EXPECTED_BUILDX_VERSION EXPECTED_BUILDKIT_VERSION EXPECTED_NITRO_CLI_VERSION EXPECTED_NITRO_BLOBS_SHA256; do
-            value=$(yq -e ".jobs.release.env.$name" .github/workflows/tee-release.yml)
-            [[ $value =~ ^[A-Za-z0-9.]+$ ]] || { echo "Invalid $name: $value" >&2; exit 1; }
+            value=$(sed -nE "s/^ +$name: '?([A-Za-z0-9.]+)'?$/\1/p" .github/workflows/tee-release.yml)
+            [[ $value =~ ^[A-Za-z0-9.]+$ ]] || { echo "Cannot read $name from tee-release.yml" >&2; exit 1; }
             echo "$name=$value" >> "$GITHUB_ENV"
             echo "$name=$value" >> "$GITHUB_OUTPUT"
           done
-
-      # nitro-cli reads the image from the Docker Engine, so the engine version can change PCR0.
-      - name: Install the Docker Engine that the release builder pins
-        if: steps.cached.outputs.cache-hit != 'true'
-        run: |
-          if [[ $(docker version --format '{{.Server.Version}}') != "$EXPECTED_DOCKER_VERSION" ]]; then
-            # The runner image lists Docker's apt repository already. Add it only when it is missing.
-            if ! grep -rqs download.docker.com /etc/apt/sources.list /etc/apt/sources.list.d; then
-              sudo install -m 0755 -d /etc/apt/keyrings
-              sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-              echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" |
-                sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
-            fi
-            sudo apt-get update -q
-            # Docker names its Ubuntu packages 5:<version>-1~ubuntu.<release>~<codename>.
-            package=$(. /etc/os-release && echo "5:$EXPECTED_DOCKER_VERSION-1~ubuntu.$VERSION_ID~$VERSION_CODENAME")
-            sudo apt-get install -y -q --allow-downgrades "docker-ce=$package" "docker-ce-cli=$package"
-          fi
-          docker version
-          docker info
 
       - if: steps.cached.outputs.cache-hit != 'true'
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
         with:
           version: ${{ steps.pins.outputs.EXPECTED_BUILDX_VERSION }}
           driver-opts: image=moby/buildkit:v${{ steps.pins.outputs.EXPECTED_BUILDKIT_VERSION }}
-
-      # The release builder installs Nitro CLI from Amazon Linux 2, and the blobs of that package go into PCR0.
-      # build_enclave.sh checks the blobs against EXPECTED_NITRO_BLOBS_SHA256.
-      - name: Install Nitro CLI
-        if: steps.cached.outputs.cache-hit != 'true'
-        run: |
-          # --load, because setup-buildx-action makes the BuildKit container the default builder.
-          docker buildx build --load --tag oxide-nitro-cli - <<EOF
-          FROM amazonlinux:2@sha256:a16ae10b6b355377cc6efea843e771daa582ee0339352f425749304178d7c191
-          RUN amazon-linux-extras enable aws-nitro-enclaves-cli \
-            && yum install -y aws-nitro-enclaves-cli-$EXPECTED_NITRO_CLI_VERSION aws-nitro-enclaves-cli-devel-$EXPECTED_NITRO_CLI_VERSION \
-            && yum clean all
-          EOF
-          container=$(docker create oxide-nitro-cli)
-          sudo mkdir -p /usr/share/nitro_enclaves
-          sudo docker cp "$container:/usr/share/nitro_enclaves/blobs" /usr/share/nitro_enclaves/
-          docker rm "$container"
-          sudo tee /usr/local/bin/nitro-cli > /dev/null <<'EOF'
-          #!/usr/bin/env bash
-          exec docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:$PWD" -w "$PWD" oxide-nitro-cli nitro-cli "$@"
-          EOF
-          sudo chmod +x /usr/local/bin/nitro-cli
-          nitro-cli --version
 
       - name: Build the enclave
         if: steps.cached.outputs.cache-hit != 'true'
