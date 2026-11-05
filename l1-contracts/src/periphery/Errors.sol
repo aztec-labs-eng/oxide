@@ -184,7 +184,7 @@ library Errors {
   error FPCFunder__NothingToDeposit();
   error FPCFunder__FeedWithoutCode();
 
-  error FeePool__WethWithoutCode();
+  error FeePool__TokenWithoutCode();
   error FeePool__ZeroSpender();
   error FeePool__ActiveUntilNotInFuture(uint64 activeUntil);
   error FeePool__ZeroPeriod();
