@@ -117,7 +117,7 @@ Plain withdrawals are just `withdraw` through a canonical **payout executor**. T
 The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee), then pays `relayerTip` and its own withdrawal subsidy in DAI to the relayer-named recipient, and pays the remainder to `recipient`. All of this occurs in one L1 transaction.
 Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly.
 
-If a stablecoin swap fails, the withdrawal stays pending. The account that the payload commits to can sign a recovery that names a new recipient, and anyone can send it. The executor then pays the DAI to that recipient, with no tip and no subsidy.
+If the swap fails, the withdrawal stays pending. The account that the payload commits to can sign a recovery that names a new recipient, and anyone can send it. The executor then pays the DAI to that recipient, with no tip and no subsidy.
 
 ### Reentrancy
 

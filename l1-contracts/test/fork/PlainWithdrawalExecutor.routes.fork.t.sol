@@ -66,8 +66,8 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
     vm.txGasPrice(block.basefee + 1 gwei);
   }
 
-  function test_GivenTheDaiPayload_WhenRelayed_ThenTheRecipientGetsTheDai() external {
-    uint256 gasUsed = _relay(_daiPayload(recipient, TIP), AMOUNT);
+  function test_GivenTheDirectPayload_WhenRelayed_ThenTheRecipientGetsTheDai() external {
+    uint256 gasUsed = _relay(_directPayload(recipient, TIP), AMOUNT);
     console2.log("fork: plain withdrawal executor, DAI payout, portal withdraw gas:", gasUsed);
 
     assertEq(DAI.balanceOf(recipient), SWAPPED);
@@ -76,7 +76,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
   }
 
   function test_GivenTheUsdcPayload_WhenRelayed_ThenTheRecipientGetsAtLeastTheMinOutInUsdc() external {
-    uint256 gasUsed = _relay(_stablecoinPayload(recipient, TIP, address(USDC), USDC_MIN_OUT), AMOUNT);
+    uint256 gasUsed = _relay(_swapPayload(recipient, TIP, address(USDC), USDC_MIN_OUT), AMOUNT);
     console2.log("fork: plain withdrawal executor, USDC payout, portal withdraw gas:", gasUsed);
 
     assertEq(USDC.balanceOf(recipient), USDC_MIN_OUT);
@@ -86,7 +86,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
   }
 
   function test_GivenTheUsdcPayloadWithDaiDust_WhenRelayed_ThenTheRecipientGetsTheUsdcAndTheRelayerTheDust() external {
-    uint256 gasUsed = _relay(_stablecoinPayload(recipient, TIP, address(USDC), USDC_MIN_OUT), AMOUNT + DUST);
+    uint256 gasUsed = _relay(_swapPayload(recipient, TIP, address(USDC), USDC_MIN_OUT), AMOUNT + DUST);
     console2.log("fork: plain withdrawal executor, USDC payout with DAI dust, portal withdraw gas:", gasUsed);
 
     assertEq(USDC.balanceOf(recipient), USDC_MIN_OUT);
@@ -97,7 +97,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
   }
 
   function test_GivenTheUsdtPayload_WhenRelayed_ThenTheRecipientGetsAtLeastTheMinOutInUsdt() external {
-    uint256 gasUsed = _relay(_stablecoinPayload(recipient, TIP, address(USDT), USDT_MIN_OUT), AMOUNT);
+    uint256 gasUsed = _relay(_swapPayload(recipient, TIP, address(USDT), USDT_MIN_OUT), AMOUNT);
     console2.log("fork: plain withdrawal executor, USDT payout, portal withdraw gas:", gasUsed);
 
     uint256 usdtOut = USDT.balanceOf(recipient);
@@ -111,7 +111,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
 
   function test_GivenAUsdcMinOutAboveThePsmOutput_WhenRelayed_ThenTheWithdrawalStaysPending() external {
     _assertRelayReverts(
-      _withdrawalArgs(_stablecoinPayload(recipient, TIP, address(USDC), USDC_MIN_OUT + 1)),
+      _withdrawalArgs(_swapPayload(recipient, TIP, address(USDC), USDC_MIN_OUT + 1)),
       abi.encodeWithSelector(
         Errors.PlainWithdrawalExecutor__InsufficientOutput.selector, USDC_MIN_OUT, USDC_MIN_OUT + 1
       )
@@ -120,7 +120,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
 
   function test_GivenAUsdtMinOutAboveThe3poolOutput_WhenRelayed_ThenItStaysPendingAndRecoverPaysTheDai() external {
     IOxidePortal.WithdrawArgs memory args =
-      _withdrawalArgs(_stablecoinPayload(recipient, TIP, address(USDT), USDT_MIN_OUT_TOO_HIGH));
+      _withdrawalArgs(_swapPayload(recipient, TIP, address(USDT), USDT_MIN_OUT_TOO_HIGH));
     _assertRelayReverts(args, bytes("Exchange resulted in fewer coins than expected"));
 
     _assertRecoverPaysTheDai(args);
@@ -128,7 +128,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
 
   function test_GivenThePsmIsHalted_WhenTheUsdcPayloadIsRelayed_ThenItStaysPendingAndRecoverPaysTheDai() external {
     stdstore.target(address(LITE_PSM_USDC)).sig(LITE_PSM_USDC.tout.selector).checked_write(HALTED);
-    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_stablecoinPayload(recipient, TIP, address(USDC), 0));
+    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_swapPayload(recipient, TIP, address(USDC), 0));
     _assertRelayReverts(args, stdError.arithmeticError);
 
     _assertRecoverPaysTheDai(args);

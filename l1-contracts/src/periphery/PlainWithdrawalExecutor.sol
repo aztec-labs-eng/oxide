@@ -25,6 +25,17 @@ import {Errors} from "@periphery/Errors.sol";
 
 IMakerPsm constant LITE_PSM_USDC = IMakerPsm(0xf6e72Db5454dd049d0788e411b06CfAF16853042);
 
+// solhint-disable-next-line oxide/no-comments
+/**
+ * @notice Pays out plain withdrawals.
+ * @dev Based on the user payload length we select the payout:
+ *
+ * - Direct: (recipient, relayerTip)
+ *   Pays the asset as is.
+ * - Swap: (recipient, relayerTip, outputToken, minOut, recoveryCommitment)
+ *   Swaps the asset to `outputToken` (USDC or USDT) for at least `minOut`. A swap can fail, so the payload also
+ *   commits to a recovery account.
+ */
 contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
   using SafeERC20 for IERC20;
   using TransientSlot for bytes32;
@@ -32,8 +43,8 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
 
   event Recovered(bytes32 indexed withdrawalId, address indexed recipient, uint256 amount);
 
-  uint256 internal constant DAI_PAYLOAD_BYTES = 2 * 32;
-  uint256 internal constant STABLECOIN_PAYLOAD_BYTES = 5 * 32;
+  uint256 internal constant DIRECT_USER_PAYLOAD_BYTES = 2 * 32;
+  uint256 internal constant SWAP_USER_PAYLOAD_BYTES = 5 * 32;
   uint256 internal constant RELAYER_PAYLOAD_BYTES = 20;
 
   uint256 internal constant WAD = 1e18;
@@ -63,11 +74,11 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     require(_args.content.executor == address(this), Errors.PlainWithdrawalExecutor__NotThisExecutor());
     require(_recipient != address(0), Errors.PlainWithdrawalExecutor__ZeroRecoveryRecipient());
     require(
-      _args.userPayload.length == STABLECOIN_PAYLOAD_BYTES, Errors.PlainWithdrawalExecutor__NoRecoveryCommitment()
+      _args.userPayload.length == SWAP_USER_PAYLOAD_BYTES, Errors.PlainWithdrawalExecutor__RecoverRequiresSwapPayload()
     );
-    bytes32 commitment = bytes32(_args.userPayload[4 * 32:5 * 32]);
+    (,,,, bytes32 recoveryCommitment) = _decodeSwapUserPayload(_args.userPayload);
     bytes32 digest = keccak256(abi.encode(address(this), block.chainid, _args.withdrawalId, _recipient, _deadline));
-    RecoveryAuthLib.authorize(commitment, _recoverySalt, _account, digest, _signature, _deadline);
+    RecoveryAuthLib.authorize(recoveryCommitment, _recoverySalt, _account, digest, _signature, _deadline);
 
     TransientSlot.AddressSlot recipientSlot = RECOVERY_RECIPIENT_SLOT.asAddress();
     recipientSlot.tstore(_recipient);
@@ -89,29 +100,14 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
       return;
     }
 
-    bool daiPayout = _userPayload.length == DAI_PAYLOAD_BYTES;
-    require(
-      daiPayout || _userPayload.length == STABLECOIN_PAYLOAD_BYTES, Errors.PlainWithdrawalExecutor__InvalidUserPayload()
-    );
     require(_relayerPayload.length == RELAYER_PAYLOAD_BYTES, Errors.PlainWithdrawalExecutor__InvalidRelayerPayload());
-
-    (address recipient, uint256 relayerTip) = _decodeUserPayload(_userPayload);
     address tipRecipient = address(bytes20(_relayerPayload));
-    require(recipient != address(0), Errors.PlainWithdrawalExecutor__ZeroRecipient());
-    require(relayerTip <= _amount, Errors.PlainWithdrawalExecutor__RelayerTipExceedsAmount());
-    // solhint-disable-next-line oxide/no-comments
-    // Assert that non-zero tip is sent to non-zero address.
-    require(!(relayerTip > 0 && tipRecipient == address(0)), Errors.PlainWithdrawalExecutor__ZeroTipRecipient());
 
-    uint256 dust;
-    if (daiPayout) {
-      ASSET.safeTransfer(recipient, _amount - relayerTip);
-    } else {
-      dust = _payStablecoin(recipient, _amount - relayerTip, _userPayload);
-    }
+    uint256 tipPayout = _userPayload.length == SWAP_USER_PAYLOAD_BYTES
+      ? _paySwap(_amount, _userPayload, tipRecipient)
+      : _payDirect(_amount, _userPayload, tipRecipient);
 
     if (tipRecipient != address(0)) {
-      uint256 tipPayout = relayerTip + dust;
       if (tipPayout > 0) {
         ASSET.safeTransfer(tipRecipient, tipPayout);
       }
@@ -119,19 +115,43 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     }
   }
 
-  function _payStablecoin(address _recipient, uint256 _amountIn, bytes calldata _userPayload)
+  function _payDirect(uint256 _amount, bytes calldata _userPayload, address _tipRecipient)
     private
-    returns (uint256 dust)
+    returns (uint256 tipPayout)
   {
-    require(block.chainid == MAINNET_CHAIN_ID, Errors.PlainWithdrawalExecutor__StablecoinPayoutOffMainnet());
-    (address outputToken, uint256 minOut) = _decodeStablecoinOutput(_userPayload);
+    (address recipient, uint256 relayerTip) = _decodeDirectUserPayload(_userPayload);
+    _checkRecipientAndTip(recipient, relayerTip, _amount, _tipRecipient);
+    ASSET.safeTransfer(recipient, _amount - relayerTip);
+    tipPayout = relayerTip;
+  }
+
+  function _paySwap(uint256 _amount, bytes calldata _userPayload, address _tipRecipient)
+    private
+    returns (uint256 tipPayout)
+  {
+    require(block.chainid == MAINNET_CHAIN_ID, Errors.PlainWithdrawalExecutor__SwapOffMainnet());
+    (address recipient, uint256 relayerTip, address outputToken, uint256 minOut,) = _decodeSwapUserPayload(_userPayload);
+    _checkRecipientAndTip(recipient, relayerTip, _amount, _tipRecipient);
+    uint256 dust;
     if (outputToken == address(USDC)) {
-      dust = _buyUsdc(_recipient, _amountIn, minOut);
+      dust = _buyUsdc(recipient, _amount - relayerTip, minOut);
     } else if (outputToken == address(USDT)) {
-      _swapToUsdt(_recipient, _amountIn, minOut);
+      _swapToUsdt(recipient, _amount - relayerTip, minOut);
     } else {
       revert Errors.PlainWithdrawalExecutor__UnsupportedOutputToken(outputToken);
     }
+    tipPayout = relayerTip + dust;
+  }
+
+  function _checkRecipientAndTip(address _recipient, uint256 _relayerTip, uint256 _amount, address _tipRecipient)
+    private
+    pure
+  {
+    require(_recipient != address(0), Errors.PlainWithdrawalExecutor__ZeroRecipient());
+    require(_relayerTip <= _amount, Errors.PlainWithdrawalExecutor__RelayerTipExceedsAmount());
+    // solhint-disable-next-line oxide/no-comments
+    // Assert that non-zero tip is sent to non-zero address.
+    require(!(_relayerTip > 0 && _tipRecipient == address(0)), Errors.PlainWithdrawalExecutor__ZeroTipRecipient());
   }
 
   function _buyUsdc(address _recipient, uint256 _amountIn, uint256 _minOut) private returns (uint256 dust) {
@@ -155,23 +175,41 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     USDT.safeTransfer(_recipient, USDT.balanceOf(address(this)) - balanceBefore);
   }
 
-  function _decodeUserPayload(bytes calldata _payload) private pure returns (address recipient, uint256 relayerTip) {
+  function _decodeDirectUserPayload(bytes calldata _userPayload)
+    private
+    pure
+    returns (address recipient, uint256 relayerTip)
+  {
+    require(_userPayload.length == DIRECT_USER_PAYLOAD_BYTES, Errors.PlainWithdrawalExecutor__InvalidUserPayload());
     uint256 recipientWord;
     assembly {
-      recipientWord := calldataload(_payload.offset)
-      relayerTip := calldataload(add(_payload.offset, 32))
+      recipientWord := calldataload(_userPayload.offset)
+      relayerTip := calldataload(add(_userPayload.offset, 32))
     }
     require(recipientWord == uint160(recipientWord), Errors.PlainWithdrawalExecutor__InvalidUserPayload());
     recipient = address(uint160(recipientWord));
   }
 
-  function _decodeStablecoinOutput(bytes calldata _payload) private pure returns (address outputToken, uint256 minOut) {
+  function _decodeSwapUserPayload(bytes calldata _userPayload)
+    private
+    pure
+    returns (address recipient, uint256 relayerTip, address outputToken, uint256 minOut, bytes32 recoveryCommitment)
+  {
+    require(_userPayload.length == SWAP_USER_PAYLOAD_BYTES, Errors.PlainWithdrawalExecutor__InvalidUserPayload());
+    uint256 recipientWord;
     uint256 outputTokenWord;
     assembly {
-      outputTokenWord := calldataload(add(_payload.offset, 64))
-      minOut := calldataload(add(_payload.offset, 96))
+      recipientWord := calldataload(_userPayload.offset)
+      relayerTip := calldataload(add(_userPayload.offset, 32))
+      outputTokenWord := calldataload(add(_userPayload.offset, 64))
+      minOut := calldataload(add(_userPayload.offset, 96))
+      recoveryCommitment := calldataload(add(_userPayload.offset, 128))
     }
-    require(outputTokenWord == uint160(outputTokenWord), Errors.PlainWithdrawalExecutor__InvalidUserPayload());
+    require(
+      recipientWord == uint160(recipientWord) && outputTokenWord == uint160(outputTokenWord),
+      Errors.PlainWithdrawalExecutor__InvalidUserPayload()
+    );
+    recipient = address(uint160(recipientWord));
     outputToken = address(uint160(outputTokenWord));
   }
 }

@@ -19,12 +19,12 @@ library Errors {
   error PlainWithdrawalExecutor__ZeroRecipient();
   error PlainWithdrawalExecutor__ZeroTipRecipient();
   error PlainWithdrawalExecutor__RelayerTipExceedsAmount();
-  error PlainWithdrawalExecutor__StablecoinPayoutOffMainnet();
+  error PlainWithdrawalExecutor__SwapOffMainnet();
   error PlainWithdrawalExecutor__UnsupportedOutputToken(address outputToken);
   error PlainWithdrawalExecutor__InsufficientOutput(uint256 amountOut, uint256 minOut);
   error PlainWithdrawalExecutor__NotThisExecutor();
   error PlainWithdrawalExecutor__ZeroRecoveryRecipient();
-  error PlainWithdrawalExecutor__NoRecoveryCommitment();
+  error PlainWithdrawalExecutor__RecoverRequiresSwapPayload();
 
   error FeeChargingExecutorBase__UnauthorizedCaller();
   error FeeChargingExecutorBase__InvalidPortal();
