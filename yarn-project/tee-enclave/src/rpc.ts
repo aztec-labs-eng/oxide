@@ -92,9 +92,6 @@ export class EnclaveSession implements EnclaveDispatcher {
 /** Turns one request frame into a response JSON string. Never throws. */
 export type FrameHandler = (payload: Buffer) => Promise<string>;
 
-/** The connections each server from {@link startRpcServer} holds open, for {@link closeRpcServer}. */
-const openSockets = new WeakMap<net.Server, Map<number, net.Socket>>();
-
 /**
  * Bind a framed-RPC server to a socket. Every connection carries one request frame, gets one
  * response frame, then closes — matches the round-trip pattern the client transport expects.
@@ -104,12 +101,7 @@ export function startRpcServer(
   listen: net.ListenOptions,
   onError?: (err: unknown) => void,
 ): net.Server {
-  const sockets = new Map<number, net.Socket>();
-  let accepted = 0;
   const server = net.createServer(socket => {
-    const id = accepted++;
-    sockets.set(id, socket);
-    socket.on('close', () => sockets.delete(id));
     const reader = new FrameReader();
     let handled = false;
 
@@ -141,21 +133,8 @@ export function startRpcServer(
       }
     });
   });
-  openSockets.set(server, sockets);
   server.listen(listen);
   return server;
-}
-
-/**
- * Stops `server` and ends the connections it accepted. `server.close()` alone waits for them, and a client that never
- * sends a whole frame would hold its connection, and the process, open.
- */
-export function closeRpcServer(server: net.Server): Promise<void> {
-  const closed = new Promise<void>(resolve => server.close(() => resolve()));
-  for (const socket of openSockets.get(server)?.values() ?? []) {
-    socket.destroy();
-  }
-  return closed;
 }
 
 async function respond(socket: net.Socket, handleRequest: FrameHandler, payload: Buffer): Promise<void> {
