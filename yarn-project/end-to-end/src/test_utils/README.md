@@ -50,30 +50,31 @@ In `e2e_relayer_floor`, each row sets a base fee and an ETH/USD price with the k
 - To add a gas condition, add a row. Set the condition while the withdrawal is still unproven, because the relayer cannot quote it before the proof.
 - To add a knob, put it in `l1/gas.ts` together with its first caller.
 
-The gas ladder (`gas_ladder.ts`) states the rule for users: with a sufficient subsidy (a funded pot whose cap does not bind), a profitable relayer executes the user's operation under every rung's L1 condition. The ladders run every kind of operation that a subsidy pays for:
+The gas ladder (`gas_ladder.ts`) states the rule for users: with a sufficient subsidy (a funded pot whose cap does not bind), a profitable relayer executes the user's operation under every rung's L1 condition. The suites run every kind of operation that a subsidy pays for:
 
 - `e2e_withdrawal_subsidy`: withdrawals, paid by the withdrawal subsidy.
-- `e2e_deposit_subsidy`: a plain deposit's first sweep and its resweep, a registration, and a passkey addition, all paid by the deposit subsidy.
+- `e2e_deposit_subsidy/sweeps`: a plain deposit's first sweep and its resweep, and a registration, all paid by the deposit subsidy, with the v6-prod subsidy config and the production fees of the DAI forwarding table row. It runs one rung for each flow, because the subsidy check tests each flow at its target corner and samples the lower gas and ETH prices: each deposit sweep at the target corner of the check, and the registration at the 5 gwei rung. It also runs the funding recovery case once, on a first sweep at the target corner.
 
 Each kind of operation is a `LadderFlow`: how to prepare one operation, the user's share of the payout, and the bound of its subsidy. `executeAtRung` runs one operation at one rung. Every relayer transaction shows the rule's two sides:
 
 - **Liveness:** the relayer executes the operation, and the payout covers both the floor that the executor enforced and the gas that the relayer transaction used. The payout is the user's share plus the subsidy's share, and the subsidy pays a share unless the rung is below its range.
 - **No overpay:** the subsidy pays no more than its pricing allows. The withdrawal subsidy pays for no more gas than the relayer transaction used. The deposit subsidy pays at most the gas cost of the relayer transaction plus its profit, which is at most the sweep fee, less the sweep fee.
 
-Each ladder also has two cases at one condition:
+The relayer decides on the subsidy in two more cases, each at one condition. The withdrawal ladder runs both, red (`it.failing`) until its subsidy meters the withdrawal. The deposit suite runs the funding recovery case, and each of its sweeps asserts the condition of the subsidy case:
 
 - **The subsidy case:** the user's tip or fee is below the relayer's floor, and the subsidy lifts the payout over it. The case asserts that the user's share is below the `minPayout` the relayer sent, so the relayer executed the operation only because the payout it quoted counted the subsidy.
 - **The funding recovery case** (`executeAfterRefill`): with an empty pot the relayer defers the operation, spends no attempt and sends no transaction. Once the pot is funded again, the relayer executes the operation. The base fee and the price stay the same throughout.
 
+The deposit corner rung (`CORNER_RUNG` in `e2e_deposit_subsidy/sweeps.test.ts`) is the target corner of the subsidy check (`l1-contracts/subsidy-check/`): a 5 gwei base fee and ETH at $5,000. At this rung, each deposit sweep also checks its gas row in `gas.json` against its receipt. The registration is not live at the corner (OX-2320), so it checks its row at the 5 gwei rung, at the ladder's ETH price. There, the check shows that this registration is within its row and live, not that every registration within the row is live. The check is: the `gasToCover` that the relayer sent is at most `coverGas`, the payout is at least what the executor requires plus 1 token-wei, and the gas that the subsidy did not price is at most `unpricedGas`.
+
 The deposit subsidy pays nothing for a credit below `minCreditedAmount`. A binding cap pays the cap, and a short pot pays its balance. Its forge tests pin these limits.
 
-- The ETH/USD price is the gate between rungs. Only the relayer and the Oxide subsidies read the feed, so the sequencer and the prover see no change.
+- The ETH/USD price is the gate between rungs. Only the relayer and the Oxide subsidies read the feed, so the sequencer and the prover see no change. A rung runs at its own ETH/USD price, or at `LADDER_ETH_USD` when it sets none.
 - The base fee is chain-wide, as on mainnet. `holdL1BaseFee` pins it on each block while the sequencer and the prover keep sending.
 - Tips start quiet. The relayer bids anvil's `eth_maxPriorityFeePerGas`, which is the lowest tip paid in the latest block and 1 gwei when it pays none (`QUIET_PRIORITY_FEE_PER_GAS`), capped at `MAX_PRIORITY_FEE_WEI` (0.1 gwei, `RELAYER_QUIET_PRIORITY_FEE_PER_GAS`). The check of each relayer transaction asserts that the relayer bid the capped tip. The Aztec L1 deploy pays tips of about 50 gwei, so a ladder whose own deploys do not bring the tips down mines blocks with no tips first (`setNextL1BaseFee` with `mine`). Do this only in a suite that is not pipelined.
-- The rollup's L1 runs Prague, which has no P-256 precompile. So a passkey addition signs with the owner's bootstrap key, not with a passkey.
 - USDC and USDT deposits swap only on mainnet (chain id 1), so the ladders do not cover them.
 - Each withdrawal of the ladder has one shape, so its gas does not depend on the order of the rungs. The plain withdrawal executor takes a withdrawal fee, as in production. The relayer and the fee beneficiary already hold the token. The withdrawal is the only message that its Outbox epoch consumes, because a later message of an epoch writes a used word of the epoch's bitmap and costs about 17k gas less.
-- To add a rung, add it to `GAS_LADDER`. Every flow runs it. To add a kind of operation, add a `LadderFlow`.
+- To add a rung, add it to `GAS_LADDER`. Every flow that runs the whole ladder runs it. To add a kind of operation, add a `LadderFlow`.
 
 ## Rules
 
@@ -84,5 +85,5 @@ The deposit subsidy pays nothing for a credit below `minCreditedAmount`. A bindi
 5. **Add scenarios as rows.** Use `it.each` rows on one fixture. The rows run in order, and each row measures its own balance changes.
 6. **Register each suite file in CI.** A new `*.test.ts` file needs an entry in the matrix of `.github/workflows/ci-e2e.yml` and in `REQUIRED` of `.github/workflows/ci-required.yml`. The Ratchet step checks that the files and the two lists agree.
 7. **Size the shards.** Each suite file is one CI shard, and it starts its own rollup (about 19 s).
-   - If a shard is almost as long as the slowest shard, split it. Put the body in `<suite>/suite.ts` and add thin shard files, as `e2e_deposit_subsidy/` does.
+   - If a shard is almost as long as the slowest shard, split it. Put the body in `<suite>/suite.ts` and add thin shard files, as `e2e_withdrawal_l1_operation_relayer/` does.
    - If small files repeat one setup, fold them into one matrix file.
