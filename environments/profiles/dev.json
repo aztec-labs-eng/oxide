@@ -10,7 +10,7 @@
   "ssmRoot": "/oxide",
   "catalogPrefix": "oxide-poc/dev/",
   "globalOtelEndpoint": "https://otel.aztec-labs.com",
-  "ciAllowedRefs": ["refs/heads/main", "refs/heads/next", "refs/heads/rq/rehersals"],
+  "ciAllowedRefs": ["refs/heads/main", "refs/heads/next"],
   "allowAccountsAdoption": true,
   "chain": {
     "chainId": 11155111,
