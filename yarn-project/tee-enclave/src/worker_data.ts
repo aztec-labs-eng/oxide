@@ -6,8 +6,11 @@ import type { AttestationProvider } from '@oxide/oxide-lib-tee/attestation_provi
 import {
   type EnclaveEncryptionKeypair,
   P256PublicKey,
+  deriveEncryptionKeypair,
   generateEncryptionKeypair,
 } from '@oxide/oxide-lib-tee/encryption.js';
+
+import { createHash } from 'node:crypto';
 
 import { secpPublicKeyFromPrivateKey } from './libsecp256k1_signer.js';
 import { SignatureBudget, type SignatureBudgetWorkerData } from './signature_budget.js';
@@ -25,9 +28,12 @@ export interface EnclaveKeyMaterial {
 
 /** Generate fresh enclave keys and fetch the attestation committing to them. */
 export async function createEnclaveKeyMaterial(attestationProvider: AttestationProvider): Promise<EnclaveKeyMaterial> {
-  const signingKey = Buffer32.random();
+  // Test only; see deriveKeysFromSeed for why this is safe.
+  const seed = process.env.OXIDE_TEE_KEY_SEED;
+  const { signingKey, encryptionKeypair } = seed
+    ? await deriveKeysFromSeed(seed)
+    : { signingKey: Buffer32.random(), encryptionKeypair: await generateEncryptionKeypair() };
   const publicKey = secpPublicKeyFromPrivateKey(signingKey);
-  const encryptionKeypair = await generateEncryptionKeypair();
   const userData = {
     publicKeyX: publicKey.x,
     publicKeyY: publicKey.y,
@@ -36,6 +42,18 @@ export async function createEnclaveKeyMaterial(attestationProvider: AttestationP
   };
   const attestation = await attestationProvider.attest(computeAttestationUserData(userData));
   return { signingKey, encryptionKeypair, attestation: { attestation, userData } };
+}
+
+/**
+ * Same keys on every boot, so one registration serves every test. Safe because a Nitro host cannot set the enclave's
+ * environment, and the release image, which PCR0 measures, does not set OXIDE_TEE_KEY_SEED.
+ */
+async function deriveKeysFromSeed(seed: string): Promise<Pick<EnclaveKeyMaterial, 'signingKey' | 'encryptionKeypair'>> {
+  const derive = (label: string) => createHash('sha256').update(`${seed}:${label}`).digest();
+  return {
+    signingKey: Buffer32.fromBuffer(derive('signing')),
+    encryptionKeypair: await deriveEncryptionKeypair(derive('encryption')),
+  };
 }
 
 /**

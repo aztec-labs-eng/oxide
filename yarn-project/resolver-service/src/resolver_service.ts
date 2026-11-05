@@ -21,7 +21,8 @@ import type { ResolverConfig } from './config.js';
 import { createStore } from './create_store.js';
 import { type RunningGateway, startGateway } from './gateway.js';
 import { type RunningHealthServer, startHealthServer } from './health_server.js';
-import { RedisRateLimiter } from './redis_rate_limiter.js';
+import { type MemoryRateLimiter, createRateLimiter } from './memory_rate_limiter.js';
+import type { RedisRateLimiter } from './redis_rate_limiter.js';
 import { requireIndexedFunders } from './require_indexed_funders.js';
 import { type ResolverStore, isWatcherReady } from './resolver_store.js';
 import type { ResolverTelemetry } from './resolver_telemetry.js';
@@ -41,7 +42,7 @@ export class ResolverService {
     private readonly listener: RunningGateway | RunningHealthServer,
     private readonly watcher: SIPAWatcher,
     private readonly sdn: OfacSdnList,
-    private readonly rateLimiter?: RedisRateLimiter,
+    private readonly rateLimiter?: RedisRateLimiter | MemoryRateLimiter,
   ) {}
 
   static async create(config: ResolverConfig, telemetry?: ResolverTelemetry): Promise<ResolverService> {
@@ -124,7 +125,7 @@ export class ResolverService {
       if (!config.redisUrl) {
         throw new Error('the CCIP gateway requires a shared rate-limiter store');
       }
-      const rateLimiter = new RedisRateLimiter(config.requestsPerHour, config.redisUrl, undefined, config.dbSchema);
+      const rateLimiter = await createRateLimiter(config.requestsPerHour, config.redisUrl, config.dbSchema);
       const gateway = await startGateway(config, store, rateLimiter, publicClient, { telemetry });
       return new ResolverService(store, transferStore, gateway, watcher, sdn, rateLimiter);
     } catch (err) {

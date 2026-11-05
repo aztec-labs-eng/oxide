@@ -1,4 +1,4 @@
-import { sealRequest } from '@oxide/oxide-lib-tee/encryption.js';
+import { deriveEncryptionKeypair, sealRequest } from '@oxide/oxide-lib-tee/encryption.js';
 
 import { describe, expect, it } from '@jest/globals';
 
@@ -35,5 +35,15 @@ describe('enclave key material worker round trip', () => {
 
     const response = await opened.sealResponse(Buffer.from('pong'));
     expect((await sealed.openResponse(response)).toString('utf8')).toBe('pong');
+  });
+});
+
+describe('deriveEncryptionKeypair', () => {
+  it('derives from exactly the input bytes, wherever its buffer starts', async () => {
+    const pool = Buffer.alloc(96, 7);
+    const ikm = pool.subarray(32, 64);
+    const fromView = await deriveEncryptionKeypair(ikm);
+    const fromCopy = await deriveEncryptionKeypair(Uint8Array.from(ikm));
+    expect(fromView.publicKey.toSec1Uncompressed()).toEqual(fromCopy.publicKey.toSec1Uncompressed());
   });
 });
