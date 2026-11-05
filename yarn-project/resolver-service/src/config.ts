@@ -7,6 +7,8 @@ import { OFAC_SDN_LIST_URL } from '@oxide/watcher-lib/sanctions';
 
 import { type Hex, hexToBytes, isHex } from 'viem';
 
+import { MEMORY_RATE_LIMITER_URL } from './memory_rate_limiter.js';
+
 /** Config for submitting the SIPA broadcast tx.*/
 export type SipaBroadcasterConfig = {
   aztecNodeUrl: string;
@@ -217,8 +219,11 @@ export function loadConfig(): ResolverConfig {
   const redisUrl = optionalEnv('OXIDE_RESOLVER_REDIS_URL');
   if (mode !== 'watcher' && !redisUrl) {
     // The gateway is deployed as a fleet, so a per-instance bucket would multiply the limit by the instance count and
-    // reset on every cold start. There is no configuration in which it limits anything without a shared store.
+    // reset on every cold start. Only `all` mode, which runs as one process, can use the in-process limiter.
     throw new Error(`${mode} mode requires OXIDE_RESOLVER_REDIS_URL — the rate limit is fleet-wide or it is nothing`);
+  }
+  if (mode === 'gateway' && redisUrl === MEMORY_RATE_LIMITER_URL) {
+    throw new Error(`gateway mode requires a shared OXIDE_RESOLVER_REDIS_URL, not ${MEMORY_RATE_LIMITER_URL}`);
   }
 
   const proverThreads = optionalEnv('OXIDE_RESOLVER_PROVER_THREADS');
@@ -228,6 +233,10 @@ export function loadConfig(): ResolverConfig {
   }
   if (scanFloor !== undefined && !/^[0-9]+$/.test(scanFloor)) {
     throw new Error('OXIDE_RESOLVER_SCAN_FLOOR_BLOCK must be a nonnegative block number');
+  }
+  const requestsPerHour = optionalEnv('OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR') ?? '100';
+  if (!/^[1-9][0-9]*$/.test(requestsPerHour)) {
+    throw new Error('OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR must be a positive whole number');
   }
 
   return {
@@ -250,7 +259,7 @@ export function loadConfig(): ResolverConfig {
     // Default to one Ethereum slot; polling faster than blocks land just re-scans the same chain tip.
     pollIntervalMs: parseInt(optionalEnv('OXIDE_RESOLVER_POLL_INTERVAL_MS') ?? '12000', 10),
     dataDir: mode === 'gateway' ? undefined : requireEnv('OXIDE_RESOLVER_DATA_DIR'),
-    requestsPerHour: parseInt(optionalEnv('OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR') ?? '100', 10),
+    requestsPerHour: parseInt(requestsPerHour, 10),
     dbUrl,
     dbSchema: optionalEnv('OXIDE_RESOLVER_DB_SCHEMA'),
     dbCaPath: optionalEnv('OXIDE_RESOLVER_DB_CA_PATH'),
