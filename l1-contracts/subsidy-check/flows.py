@@ -71,6 +71,45 @@ GAP_FLOWS: dict[str, str] = {
     "v6-prod/dai/registration/daiRegistrationSweepUsdtIdleDai": "OX-2405",
 }
 
+# Flows whose measured settlement (test/subsidy-check/fork/DepositSubsidy.settlements.fork.t.sol) is not live at
+# the target corner, each with the Linear issue that fixes it. The measured gas is below the bounds of gas.json, so
+# this set can be smaller than GAP_FLOWS. Its test asserts the shortfall, so a fix makes the check fail until its
+# entry goes.
+SETTLEMENT_GAP_FLOWS: dict[str, str] = {
+    # An sUSDS first sweep goes over the deposit ceiling constant by more gas than the config's profit covers.
+    "v6-prod/susds/deposit/susdsDepositFirstSweep": "OX-2320",
+    # The v6-prod DAI deposit config does not pay these flows at the target corner, as in GAP_FLOWS. DAI already in a
+    # USDC or USDT SIPA also makes four of them short (OX-2327).
+    "v6-prod/dai/deposit/daiDepositFirstSweep": "OX-2405",
+    "v6-prod/dai/deposit/daiDepositFirstSweepUsdc": "OX-2405",
+    "v6-prod/dai/deposit/daiDepositResweepUsdc": "OX-2405",
+    "v6-prod/dai/deposit/daiDepositFirstSweepUsdt": "OX-2405",
+    "v6-prod/dai/deposit/daiDepositResweepUsdt": "OX-2405",
+    "v6-prod/dai/deposit/daiDepositFirstSweepUsdcIdleDai": "OX-2405",
+    "v6-prod/dai/deposit/daiDepositResweepUsdcIdleDai": "OX-2405",
+    "v6-prod/dai/deposit/daiDepositFirstSweepUsdtIdleDai": "OX-2405",
+    "v6-prod/dai/deposit/daiDepositResweepUsdtIdleDai": "OX-2405",
+    # A registration's UserOp needs EntryPoint to have more gas than 3/2 of the relay's gas (AA95), so the relayer
+    # doubles its gas limit, and its cover becomes about twice the gas that the relay uses.
+    "v6-prod/dai/registration/daiRegistrationFirstSweep": "OX-2400",
+    "v6-prod/dai/registration/daiRegistrationSweep": "OX-2400",
+    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdc": "OX-2400",
+    "v6-prod/dai/registration/daiRegistrationSweepUsdc": "OX-2400",
+    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdt": "OX-2400",
+    "v6-prod/dai/registration/daiRegistrationSweepUsdt": "OX-2400",
+    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdcIdleDai": "OX-2400",
+    "v6-prod/dai/registration/daiRegistrationSweepUsdcIdleDai": "OX-2400",
+    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdtIdleDai": "OX-2400",
+    "v6-prod/dai/registration/daiRegistrationSweepUsdtIdleDai": "OX-2400",
+}
+# Flows where a relayer that holds the token gains from relaying its own sweep, at the fork's prices and the real token
+# value, each with its Linear issue. Its test asserts the gain.
+FARMING_GAP_FLOWS: dict[str, str] = {
+    # The deposit subsidy values an sUSDS share at $1, and a share is worth more.
+    "v6-prod/susds/deposit/susdsDepositFirstSweep": "OX-2234",
+    "v6-prod/susds/deposit/susdsDepositResweep": "OX-2234",
+}
+
 
 @dataclass(frozen=True)
 class Flow:
