@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {console2} from "forge-std/console2.sol";
+
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {SweepGasCeilings} from "@test/helpers/SweepGasCeilings.sol";
@@ -441,6 +443,100 @@ contract AddPasskeySIPAGasTest is AddPasskeySIPASubsidyFixture {
     (bool ok,) = address(manager).call(callData);
     require(ok, "direct sweep reverted");
     return _lastCallChainCost(callData);
+  }
+}
+
+contract AddPasskeySIPACallGasTest is AddPasskeySIPASubsidyFixture {
+  uint256 internal constant MAX_ADD_PASSKEY_CALL_GAS = 4_000_000;
+  uint256 internal constant MAX_SIMULATION_GAS = 15_000_000;
+
+  /// forge-config: default.isolate = true
+  function test_anAddWithThreeHalvesOfItsGasEstimateSweepsAtTheRelayerFirstGasLimit() public {
+    _checkMetadataLengths();
+  }
+
+  /// forge-config: default.isolate = true
+  function test_anAddIntoAnEmptyRegistryWithThreeHalvesOfItsGasEstimateSweepsAtTheRelayerFirstGasLimit() public {
+    AccountMetadataRegistry empty = new AccountMetadataRegistry(INameRegistry(address(nameRegistry)));
+    vm.prank(OWNER);
+    nameRegistry.updateAccountMetadataRegistry(address(empty));
+    _checkMetadataLengths();
+  }
+
+  function _checkMetadataLengths() internal {
+    uint256[3] memory lengths = [uint256(33), 95, 223];
+    for (uint256 i = 0; i < lengths.length; i++) {
+      uint256 snapshot = vm.snapshotState();
+      _checkAdd(lengths[i]);
+      vm.revertToState(snapshot);
+    }
+  }
+
+  function _checkAdd(uint256 metadataLength) internal {
+    AddPasskeyIntent memory intent = _addIntent();
+    intent.metadata = _metadataOf(metadataLength);
+    uint256 estimate = _gasEstimate(intent);
+    uint256 callGas = (estimate * 3) / 2;
+    assertLe(callGas, MAX_ADD_PASSKEY_CALL_GAS, "the call gas of an add is more than MAX_ADD_PASSKEY_CALL_GAS");
+    intent.accountGasLimits = bytes32((VERIFICATION_GAS << 128) | callGas);
+
+    (sipa, data, proofs) = _fundAdd(intent);
+    bytes memory relay = abi.encodeCall(
+      OperationExecutor.execute,
+      (
+        address(manager),
+        abi.encodeCall(
+          DepositSubsidy.sweepForSubsidy,
+          (ISIPA(address(sipa)), address(underlying), address(operationExecutor), data, proofs)
+        ),
+        IPayoutToken(address(underlying)),
+        0,
+        0,
+        0
+      )
+    );
+    uint256 snapshot = vm.snapshotState();
+    uint256 txGas = _relayedTxGas(relay, MAX_SIMULATION_GAS);
+    vm.revertToState(snapshot);
+    uint256 gasLimit = (txGas * 3) / 2;
+    console2.log("add passkey, metadata bytes", metadataLength, "gas estimate", estimate);
+    console2.log("add passkey, metadata bytes", metadataLength, "relayed sweep", txGas);
+    assertLe(gasLimit, MAX_SIMULATION_GAS, "the relayer's first gas limit is more than its simulation gas");
+    _relayedTxGas(relay, gasLimit);
+
+    assertEq(account.authKeyCount(), 2);
+    AccountMetadataRegistry registry = AccountMetadataRegistry(nameRegistry.accountMetadataRegistry());
+    assertEq(registry.getUserRecord(address(account)).l2Address, NEW_L2_ADDRESS);
+  }
+
+  function _relayedTxGas(bytes memory relay, uint256 gasLimit) internal returns (uint256 txGas) {
+    uint256 executionGas = gasLimit - RelayerTransaction.TX_INTRINSIC_GAS - RelayerTransaction.calldataGas(relay);
+    vm.prank(relayer, relayer);
+    uint256 before = gasleft();
+    (bool ok,) = address(operationExecutor).call{gas: executionGas}(relay);
+    txGas = before - gasleft();
+    require(ok, "the relayed sweep reverted");
+  }
+
+  function _gasEstimate(AddPasskeyIntent memory intent) internal returns (uint256) {
+    bytes memory callData = _userOp(intent).callData;
+    uint256 snapshot = vm.snapshotState();
+    vm.prank(address(entryPoint));
+    uint256 before = gasleft();
+    (bool ok,) = address(account).call(callData);
+    uint256 txGas = before - gasleft();
+    require(ok, "a direct run of the add reverted");
+    vm.revertToState(snapshot);
+    return (txGas * 64) / 63;
+  }
+
+  function _metadataOf(uint256 length) internal pure returns (bytes memory) {
+    bytes memory walletKey = new bytes(length - 33);
+    for (uint256 i = 0; i < walletKey.length; i++) {
+      walletKey[i] = bytes1(uint8(i + 1));
+    }
+    return
+      abi.encodePacked(PASSKEY_METADATA_VERSION, keccak256(abi.encodePacked(CREDENTIAL_ID_TAG, hex"c0ffee")), walletKey);
   }
 }
 
