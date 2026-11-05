@@ -11,6 +11,8 @@ name: CI - Forge
 #
 # Coverage upload to Codecov / CloudWatch is deferred.
 # lcov is uploaded as a workflow artifact for inspection.
+#
+# Gate 1 runs the subsidy tests in the subsidy check (l1-contracts/subsidy-check/README.md).
 
 on:
   pull_request:
@@ -102,8 +104,14 @@ jobs:
       - name: forge test
         working-directory: l1-contracts
         # Plain `aztec-forge test` — no coverage instrumentation, the gas guard in
-        # TeeRegistry.t.sol still enforces its bound.
-        run: aztec-forge test -vvv
+        # TeeRegistry.t.sol still enforces its bound. The subsidy check below runs the subsidy tests, so this step
+        # skips them and no test runs twice.
+        run: aztec-forge test -vvv --no-match-path "$(./subsidy-check/check.sh --evidence-glob)"
+
+      - name: subsidy check
+        # Runs the subsidy tests and checks that every subsidy has passing evidence or an exemption
+        # (l1-contracts/subsidy-check/README.md).
+        run: ./l1-contracts/subsidy-check/check.sh
 
       - name: forge coverage (lcov)
         working-directory: l1-contracts
