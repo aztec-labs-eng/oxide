@@ -63,7 +63,7 @@ About the measurements:
 
 - Each row is measured in the state that costs the most gas: cold accounts, a new inbox bucket, and a relayer that holds none of the payout token.
 - The chain transaction uses more gas than the fork measures. `forkToChainRelay` is the calibrated difference.
-- The bounds assume that the relayer's first gas limit, 3/2 of the gas used, succeeds ([Evaluation sequence](../../engineering-design-docs/relayer.md#evaluation-sequence)).
+- The bounds assume that the relayer's first gas limit, 3/2 of the gas used, succeeds ([Evaluation sequence](../../engineering-design-docs/relayer.md#evaluation-sequence)). The settlements check this.
 - A USDC or USDT SIPA can hold DAI when its sweep runs, because anyone can send DAI to it. These variants have their own rows (`idleDai`).
 
 `gen.py` writes the pins and their staging order from `gas.json`. After you change a row, run it:
@@ -83,6 +83,15 @@ Each intent that a seed routes with a gas ceiling above 0 must have rows in `gas
 The subsidy prices an sUSDS share at $1 (OX-2234), but the relayer values a share at its real price, which is more. Thus a flow that is live at $1 a share is live at the real price.
 
 To add a flow, add its row to `gas.json` and the seed row that routes it, then run `gen.py`.
+
+## Settlements on the fork
+
+The corner tests use the bounds in `gas.json`. `test/subsidy-check/fork/DepositSubsidy.settlements.fork.t.sol`, which `gen.py` also writes, relays each flow on the mainnet fork at the production config, the way the relayer does. `test/subsidy-check/fork/RelayerCoverRule.sol` is a port of the relayer's [evaluation sequence](../../engineering-design-docs/relayer.md#evaluation-sequence). These tests use real gas, so their results can be different from the corner tests. Each flow has two tests:
+
+- **Settlement**: the relayer sends the flow at its first gas limit, as the gas rows assume, and the flow is live at the fork's ETH price and at the target. A flow that fails is a known gap in `flows.SETTLEMENT_GAP_FLOWS`.
+- **Farming**: a relayer that holds the payout token relays the flow. Its gain is the subsidy at the token's real value, less the gas cost. The fee nets out, because the farmer is both the depositor and the relayer. The gain must be 0 or less. A flow that gains is a known gap in `flows.FARMING_GAP_FLOWS`.
+
+`test/subsidy-check/fork/DepositSubsidy.settlementStates.fork.t.sol` tests what the relayer does in the states around the payment, for example when the cap is below its cost or the subsidy's balance is empty.
 
 ## Every subsidy is tested or exempt
 
