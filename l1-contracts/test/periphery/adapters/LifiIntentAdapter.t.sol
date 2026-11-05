@@ -38,7 +38,7 @@ contract LifiIntentAdapterTest is Test {
   function setUp() external {
     vm.warp(NOW);
     token = new TestERC20("Test", "TST", address(this));
-    adapter = new LifiIntentAdapter(settler, inputOracle);
+    adapter = new LifiIntentAdapter();
     token.mint(address(adapter), AMOUNT);
     vm.mockCall(address(settler), abi.encodeWithSelector(ILifiInputSettlerEscrow.open.selector), "");
   }
@@ -129,6 +129,8 @@ contract LifiIntentAdapterTest is Test {
       token: token,
       amount: _amount,
       destinationChainId: DESTINATION_CHAIN_ID,
+      inputSettler: settler,
+      inputOracle: inputOracle,
       outputOracle: OUTPUT_ORACLE,
       outputSettler: OUTPUT_SETTLER,
       outputToken: OUTPUT_TOKEN,
@@ -151,6 +153,8 @@ contract LifiIntentAdapterTest is Test {
       token: token,
       amount: _amount,
       destinationChainId: DESTINATION_CHAIN_ID,
+      inputSettler: settler,
+      inputOracle: inputOracle,
       outputOracle: OUTPUT_ORACLE,
       outputSettler: OUTPUT_SETTLER,
       outputToken: OUTPUT_TOKEN,

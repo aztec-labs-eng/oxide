@@ -2,7 +2,7 @@ import { acrossSteps } from './steps/across.js';
 import { type CctpConfig, cctpSteps } from './steps/cctp.js';
 import { curveSteps } from './steps/curve.js';
 import { erc4626Steps } from './steps/erc4626.js';
-import { type LifiConfig, lifiSteps } from './steps/lifi.js';
+import { lifiSteps } from './steps/lifi.js';
 import { makerPsmSteps } from './steps/maker_psm.js';
 import { portalDepositSteps } from './steps/portal_deposit.js';
 import { type SkyConverterConfig, skyConverterSteps } from './steps/sky_converter.js';
@@ -18,7 +18,7 @@ export type AdapterConfigs = {
   erc4626: AdapterConfig;
   portalDeposit: AdapterConfig;
   across: AdapterConfig;
-  lifi: LifiConfig;
+  lifi: AdapterConfig;
   weth: WethConfig;
   skyConverter: SkyConverterConfig;
   cctp: CctpConfig;

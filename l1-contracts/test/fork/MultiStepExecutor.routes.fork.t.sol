@@ -14,7 +14,7 @@ import {ITokenMessengerV2} from "@periphery/interfaces/ITokenMessengerV2.sol";
 import {IAcrossSpokePool} from "@periphery/interfaces/IAcrossSpokePool.sol";
 import {ICurve3Pool} from "@periphery/interfaces/ICurve3Pool.sol";
 import {IDaiUsds} from "@periphery/interfaces/IDaiUsds.sol";
-import {ILifiInputSettlerEscrow, StandardOrder} from "@periphery/interfaces/ILifiInputSettlerEscrow.sol";
+import {StandardOrder} from "@periphery/interfaces/ILifiInputSettlerEscrow.sol";
 import {IMakerPsm} from "@periphery/interfaces/IMakerPsm.sol";
 import {MultiStepExecutor} from "@periphery/MultiStepExecutor.sol";
 import {AcrossAdapter} from "@periphery/adapters/AcrossAdapter.sol";
@@ -138,7 +138,7 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
     cctpAdapter = new CctpAdapter(CCTP_TOKEN_MESSENGER, USDC);
     curveAdapter = new CurveAdapter();
     erc4626Adapter = new ERC4626Adapter();
-    lifiAdapter = new LifiIntentAdapter(ILifiInputSettlerEscrow(LIFI_INPUT_SETTLER), LIFI_SAME_CHAIN_ORACLE);
+    lifiAdapter = new LifiIntentAdapter();
     psmAdapter = new MakerPsmAdapter();
     depositAdapter = new PortalDepositAdapter();
     skyConverterAdapter = new SkyConverterAdapter(IDaiUsds(DAI_USDS));
@@ -591,6 +591,8 @@ contract MultiStepExecutorRoutesForkTest is LifiSolverFixture, MultiStepExecutor
       token: _open.token,
       amount: _open.amount,
       destinationChainId: _open.destinationChainId,
+      inputSettler: _open.inputSettler,
+      inputOracle: _open.inputOracle,
       outputOracle: _open.outputOracle,
       outputSettler: _open.outputSettler,
       outputToken: _open.outputToken,
