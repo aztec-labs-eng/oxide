@@ -137,9 +137,14 @@ def settlements_source(found: list[flows.Flow], rows: dict[str, dict]) -> str:
         "",
     ]
     for f in found:
-        settle = "_assertShortAtTheCorner" if f.id in flows.SETTLEMENT_GAP_FLOWS else "_assertLiveAtTheCorner"
+        gap = flows.SETTLEMENT_GAP_FLOWS.get(f.id)
+        if gap is None:
+            settle = f'_assertLiveAtTheCorner("{f.variant}")'
+        else:
+            escalates = "true" if gap == flows.GAS_LIMIT_ESCALATION_ISSUE else "false"
+            settle = f'_assertShortAtTheCorner("{f.variant}", {escalates})'
         farm = "_assertFarms" if f.id in flows.FARMING_GAP_FLOWS else "_assertGainsNothing"
-        out += [f"  function {settlement_test(f)}() external {{", f'    {settle}("{f.variant}");', "  }", ""]
+        out += [f"  function {settlement_test(f)}() external {{", f"    {settle};", "  }", ""]
         out += [f"  function {farming_test(f)}() external {{", f'    {farm}("{f.variant}");', "  }", ""]
     out[-1] = "}"
     return "\n".join(out) + "\n"
