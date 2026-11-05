@@ -76,8 +76,8 @@ const TOKEN = 10n ** 18n;
 /** What a plain deposit funds its SIPA with. What it credits after the 0.25 sweep fee must reach the subsidy's minimum. */
 const DEPOSIT_AMOUNT = 2n * TOKEN;
 /**
- * The deposit subsidy config of v6-prod (`environments/deployments/seeds/v6-prod/bridges/brg-dai-v6.json`), so a rung
- * shows whether production is live there. The pot is about 100 times what the whole ladder can draw, so it never binds.
+ * The deposit subsidy config of the ladder: a `targetRelayerProfit` of 0.1 token and a `maxSubsidyPerOperation` of 12
+ * tokens. The pot is about 100 times what the whole ladder can draw, so it never binds.
  */
 const SUBSIDY = {
   targetRelayerProfit: TOKEN / 10n,
@@ -111,7 +111,7 @@ const FUNDING: Record<SweepFlow, bigint> = {
 };
 
 /**
- * A deposit gas ladder: with the production deposit subsidy config and a funded pot, a profitable relayer
+ * A deposit gas ladder: with the ladder's deposit subsidy config and a funded pot, a profitable relayer
  * executes each sweep of `flows` at every rung. The flows are the kinds of sweep that the subsidy pays for: a plain
  * deposit's first sweep and its resweep, a registration, and a passkey addition. The sweep pays its fixed fee, and the
  * subsidy tops the fee up to the gas it prices plus its margin. The relayer runs at the production floor.
