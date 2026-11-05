@@ -93,6 +93,24 @@ class Discovery(unittest.TestCase):
         )
         self.assertIn("Pays", found)
 
+    def test_a_contract_that_attaches_a_subsidy_library_with_using_is_a_subsidy(self):
+        library = (
+            "library FeeMath { function price(uint256 g) internal view returns (uint256) { return g * tx.gasprice; } }"
+        )
+        found = discover(
+            a=library,
+            b="contract Pays { using FeeMath for uint256; function f(uint256 g) external view returns (uint256) "
+            "{ return g.price(); } }",
+            c="using FeeMath for uint256;\ncontract FilePays { function f(uint256 g) external view returns (uint256) "
+            "{ return g.price(); } }",
+            d="library Other { function twice(uint256 x) internal pure returns (uint256) { return 2 * x; } }\n"
+            "contract Plain { using Other for uint256; function f(uint256 x) external pure returns (uint256) "
+            "{ return x.twice(); } }",
+        )
+        self.assertIn("Pays", found)
+        self.assertIn("FilePays", found)
+        self.assertNotIn("Plain", found)
+
     def test_comments_and_strings_do_not_count(self):
         found = discover(a='contract Quiet {\n  // tx.gasprice\n  /* block.basefee */\n  string s = "gasprice()";\n}')
         self.assertNotIn("Quiet", found)
@@ -202,6 +220,23 @@ class Evidence(unittest.TestCase):
         passing = test("test_GivenAUnitTest_ThenItPasses")
         assert_refused(self, self.problems(Tested((), (Gap("", passing),))), passing)
         assert_refused(self, self.problems(Tested((), (Gap("OX-1", passing),))), passing)
+
+    def test_an_exemption_with_no_reason_is_refused(self):
+        assert_refused(self, self.problems(Exempt("  ")), "FixtureSubsidy")
+
+    def test_an_exemption_whose_source_changed_is_refused(self):
+        def found(source):
+            entries = {"FixtureSubsidy": Exempt("a reason", source)}
+            sources = {"FixtureSubsidy": "abc123abc123"}
+            root = pathlib.Path(self.root.name)
+            return registry.problems(FIXTURE, {"FixtureSubsidy": "test"}, entries, root, sources)
+
+        self.assertEqual(found("abc123abc123"), [])
+        assert_refused(self, found("000000000000"), "FixtureSubsidy", "abc123abc123")
+
+    def test_a_format_change_keeps_the_source_hash(self):
+        self.assertEqual(registry.source_hash("a  b\n\tc"), registry.source_hash("a b c"))
+        self.assertNotEqual(registry.source_hash("a b c"), registry.source_hash("a b d"))
 
     def test_a_stale_entry_is_refused(self):
         found = registry.problems(FIXTURE, {}, {"GoneSubsidy": Exempt("r")}, pathlib.Path(self.root.name))

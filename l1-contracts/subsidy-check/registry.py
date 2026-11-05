@@ -5,9 +5,11 @@ A subsidy is a contract or library under l1-contracts/src that:
 - has a name that ends in `Subsidy`, or inherits an interface named `I...Subsidy`;
 - reads the gas price: `tx.gasprice` or `block.basefee`, or `gasprice()` or `basefee()` in assembly;
 - inherits a subsidy, under any name or import alias, through any number of parents; or
-- calls a library that is a subsidy.
+- calls a library that is a subsidy, or attaches it with `using ... for`.
 
-Each one is either tested, with the forge tests that it needs and its known gaps, or exempt, with the reason. A test is
+Each one is either tested, with the forge tests that it needs and its known gaps, or exempt, with the reason and a hash
+of its source. A change to the source of an exempt contract fails the check until a reviewer accepts the exemption
+again and updates the hash. A test is
 named `path:Contract.function`. check.sh runs this on the `forge test --json` results of the subsidy tests, and it
 fails when:
 
@@ -18,7 +20,8 @@ fails when:
 - a named test is not in the results, did not pass, or was skipped, or a result is malformed;
 - a test is named twice;
 - a named fuzz test had no runs, or calls `vm.assume` or returns early, so that some runs test nothing;
-- a gap has no Linear issue, or its test's name does not carry it.
+- a gap has no Linear issue, or its test's name does not carry it;
+- an exemption has no reason, or its source hash is not the hash of the contract's source today.
 
 The discovery reads source, so it cannot see a free function that reads the gas price, a price that a caller passes in
 as a parameter, or pricing that another contract does through an external call. A reviewer asks for those.
@@ -26,6 +29,7 @@ as a parameter, or pricing that another contract does through an external call. 
 Run: python3 -I registry.py <forge test --json results>
 """
 
+import hashlib
 import json
 import pathlib
 import re
@@ -55,6 +59,8 @@ class Tested:
 @dataclass(frozen=True)
 class Exempt:
     reason: str
+    source: str = ""
+    """The `source_hash` of the contract when a reviewer accepted the exemption."""
 
 
 def suite(path: str, contract: str, *functions: str) -> tuple[str, ...]:
@@ -153,10 +159,14 @@ SUBSIDIES = {
             ),
         ),
     ),
-    "PlainWithdrawalSubsidy": Exempt("OX-1880 replaces its modeled quote with a meter and adds its property tests."),
-    "ProverSubsidy": Exempt("It pays a flat amount per claim that the owner sets. It prices no gas."),
+    "PlainWithdrawalSubsidy": Exempt(
+        "OX-1880 replaces its modeled quote with a meter and adds its property tests.",
+        "3afffbf0c2c5",
+    ),
+    "ProverSubsidy": Exempt("It pays a flat amount per claim that the owner sets. It prices no gas.", "b4b2807234cf"),
     "OperationExecutor": Exempt(
-        "It reads tx.gasprice to require that the payout covers the relayer's gas. It pays nothing from a pot."
+        "It reads tx.gasprice to require that the payout covers the relayer's gas. It pays nothing from a pot.",
+        "5820fff493dc",
     ),
 }
 
@@ -169,6 +179,7 @@ INTERFACE_SUBSIDY = re.compile(r"I\w*Subsidy")
 ISSUE = re.compile(r"[A-Z]+-\d+")
 TEST_ID = re.compile(r"^(?P<path>[^:]+\.sol):(?P<contract>\w+)\.(?P<function>\w+)$")
 SKIPS_A_RUN = re.compile(r"\bvm\s*\.\s*assume\s*\(|\breturn\s*;")
+USING = re.compile(r"\busing\s+(\w+)\s+for\b")
 MEMBER = re.compile(r"\b(\w+)\s*\.")
 
 
@@ -178,6 +189,8 @@ class Unit:
     name: str
     bases: tuple[str, ...]
     body: str
+    uses: tuple[str, ...] = ()
+    """The libraries that `using ... for` attaches in the unit, or at the level of its file."""
     calls: tuple[str, ...] = ()
     """The names whose members the unit reads (`Name.member`): the libraries that it calls."""
 
@@ -228,12 +241,27 @@ def units(src: pathlib.Path) -> list[Unit]:
     for path in sorted(src.rglob("*.sol")):
         code = COMMENT_OR_STRING.sub(" ", path.read_text())
         aliases = _aliases(code)
-        for m in DECLARATION.finditer(code):
+        declarations = [(m, _body(code, m.end() - 1)) for m in DECLARATION.finditer(code)]
+        file_level = code
+        for m, body in declarations:
+            start = m.end()
+            file_level = file_level[:start] + " " * len(body) + file_level[start + len(body) :]
+        file_uses = {aliases.get(n, n) for n in USING.findall(file_level)}
+        for m, body in declarations:
             kind, name, bases = m.group(1), m.group(2), m.group(3) or ""
-            body = _body(code, m.end() - 1)
+            uses = tuple(sorted(file_uses | {aliases.get(n, n) for n in USING.findall(body)}))
             calls = tuple(sorted({aliases.get(n, n) for n in MEMBER.findall(body)}))
-            found.append(Unit(kind, name, _bases(bases, aliases), body, calls))
+            found.append(Unit(kind, name, _bases(bases, aliases), body, uses, calls))
     return found
+
+
+def source_hash(body: str) -> str:
+    """A hash of a unit's source without comments, strings and spacing, so that a format change keeps it."""
+    return hashlib.sha256(" ".join(body.split()).encode()).hexdigest()[:12]
+
+
+def source_hashes(src: pathlib.Path = SRC) -> dict[str, str]:
+    return {u.name: source_hash(u.body) for u in units(src)}
 
 
 def subsidy_contracts(src: pathlib.Path = SRC) -> dict[str, str]:
@@ -255,7 +283,7 @@ def subsidy_contracts(src: pathlib.Path = SRC) -> dict[str, str]:
             if u.name in found:
                 continue
             parent = next((b for b in u.bases if b in found), None)
-            library = next((lib for lib in found if lib in libraries and lib in u.calls), None)
+            library = next((lib for lib in found if lib in libraries and (lib in u.calls or lib in u.uses)), None)
             if parent or library:
                 found[u.name] = f"it inherits {parent}" if parent else f"it calls the library {library}"
                 changed = True
@@ -348,9 +376,14 @@ def problems(
     contracts: dict | None = None,
     entries: dict = SUBSIDIES,
     root: pathlib.Path = L1,
+    sources: dict | None = None,
 ) -> list[str]:
+    """The problems of the registry. With no `contracts`, it reads l1-contracts/src for them and for `sources`."""
     found = []
-    contracts = subsidy_contracts() if contracts is None else contracts
+    if contracts is None:
+        contracts = subsidy_contracts()
+        sources = source_hashes() if sources is None else sources
+    sources = sources or {}
     for name in sorted(contracts.keys() - entries.keys()):
         found.append(f"{name} is a subsidy ({contracts[name]}) with no entry in the registry: test or exempt it")
     for name in sorted(entries.keys() - contracts.keys()):
@@ -360,6 +393,13 @@ def problems(
     named: dict[str, str] = {}
     for name, entry in entries.items():
         if isinstance(entry, Exempt):
+            if not entry.reason.strip():
+                found.append(f"{name}: its exemption has no reason")
+            if name in contracts and name in sources and entry.source != sources[name]:
+                found.append(
+                    f"{name}: its source changed since a reviewer accepted its exemption: review the reason, "
+                    f'then set its source hash to "{sources[name]}"'
+                )
             continue
         if not entry.tests:
             found.append(f"{name}: names no test")
