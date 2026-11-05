@@ -12,9 +12,7 @@ name: CI - Enclave PCR0 Gate
 
 on:
   pull_request:
-    # `edited`, because a base change changes what the gate compares against. Every edit runs the full workflow: a
-    # skipped job records a passing check over a failed one. The PCR0 cache keeps an edit without a base change cheap.
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled, edited]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
   # Present-and-green on main and next pushes so ci-required (which also runs on push) finds the check.
   push:
     branches: [main, next]

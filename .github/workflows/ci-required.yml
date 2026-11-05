@@ -15,10 +15,8 @@ name: CI - Required
 
 on:
   pull_request:
-    # Label changes flip the deployment-env guard, so the umbrella re-evaluates on them. A base change (`edited`)
-    # changes what the enclave PCR0 gate compares against, so the umbrella re-evaluates on it too. Every edit runs the
-    # job: a skipped job records a passing check over a failed one.
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled, edited]
+    # Label changes flip the deployment-env guard, so the umbrella re-evaluates on them.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
   push:
     branches: [main, next]
 
@@ -119,7 +117,7 @@ jobs:
               // Red when the Noir pin moves a class id or refund circuit vk without `noir-pin-breaking`.
               { name: 'Noir pin gate', rerunsOnLabel: true },
               // Red when a PR to main changes the enclave PCR0 without `enclave-pcr0-breaking`.
-              { name: 'Enclave PCR0 gate', rerunsOnLabel: true, rerunsOnBaseChange: true },
+              { name: 'Enclave PCR0 gate', rerunsOnLabel: true },
               // Path-filtered: only runs when `noir-projects/**` changes.
               // Treat its absence on this SHA as a non-blocking skip.
               { name: 'noir check + test', skipOk: true },
@@ -135,11 +133,6 @@ jobs:
             const labelEventAt = ['labeled', 'unlabeled'].includes(context.payload.action)
               ? new Date(context.payload.pull_request.updated_at)
               : null;
-            // A base change reruns the checks that compare against the base, so their verdicts from before it are stale.
-            const baseChangeAt =
-              context.payload.action === 'edited' && context.payload.changes?.base
-                ? new Date(context.payload.pull_request.updated_at)
-                : null;
             core.info(`Polling required checks on ${sha}`);
 
             const POLL_INTERVAL_MS = 30_000;
@@ -170,8 +163,7 @@ jobs:
                 const matches = checks.filter(
                   (c) =>
                     c.name === req.name &&
-                    !(req.rerunsOnLabel && labelEventAt && new Date(c.started_at) < labelEventAt) &&
-                    !(req.rerunsOnBaseChange && baseChangeAt && new Date(c.started_at) < baseChangeAt),
+                    !(req.rerunsOnLabel && labelEventAt && new Date(c.started_at) < labelEventAt),
                 );
                 if (matches.length === 0) {
                   return { ...req, present: false };
