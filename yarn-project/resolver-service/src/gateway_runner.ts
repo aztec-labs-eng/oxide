@@ -5,7 +5,7 @@ import { createPublicClient } from 'viem';
 import type { ResolverConfig } from './config.js';
 import { createStore } from './create_store.js';
 import { type RunningGateway, startGateway } from './gateway.js';
-import { RedisRateLimiter } from './redis_rate_limiter.js';
+import { createRateLimiter } from './memory_rate_limiter.js';
 import type { ResolverTelemetry } from './resolver_telemetry.js';
 
 /**
@@ -25,7 +25,7 @@ export async function runGateway(
     throw new Error('gateway mode requires a shared rate-limiter store');
   }
   const store = await createStore(config);
-  const rateLimiter = new RedisRateLimiter(config.requestsPerHour, config.redisUrl, undefined, config.dbSchema);
+  const rateLimiter = await createRateLimiter(config.requestsPerHour, config.redisUrl, config.dbSchema);
   const publicClient = createPublicClient({ transport: redactedHttp(config.l1RpcUrl) });
 
   const gateway = await startGateway(config, store, rateLimiter, publicClient, { telemetry });
