@@ -42,24 +42,25 @@ export function decodeStablecoinWithdrawalPayload(payload: Buffer): StablecoinWi
   return { recipient, relayerTip: BigInt(`0x${payload.subarray(85, 101).toString('hex')}`) };
 }
 
-const STABLECOIN_USER_PAYLOAD_PARAMETERS = [
-  { type: 'address' },
-  { type: 'uint256' },
-  { type: 'address' },
-  { type: 'uint256' },
-  { type: 'bytes32' },
-  { type: 'uint256' },
-] as const;
+const STABLECOIN_USER_PAYLOAD_TYPES = ['uint8', 'address', 'uint128', 'uint128', 'bytes32', 'uint128'] as const;
 const RECOVERY_COMMITMENT_BITS = 248n;
+
+/** The token that the executor pays for a stablecoin withdrawal. The numbers are the `SwapEscrow` route numbers. */
+export enum StablecoinWithdrawalRoute {
+  USDC = 0,
+  USDT = 1,
+  /** The executor pays the DAI as is. */
+  DAI = 3,
+}
 
 /**
  * A withdrawal that the executor pays in DAI, USDC or USDT, optionally with an ETH gas share. Only on mainnet, where
- * the executor's swaps exist.
+ * the executor's swaps exist. The encoding is packed, so that the withdrawal and a short recovery memo fit in one
+ * recovery chunk.
  */
 export interface StablecoinWithdrawalPayload extends StablecoinWithdrawalPayload {
-  /** DAI, USDC or USDT. The executor reverts on another token. */
-  outputToken: EthAddress;
-  /** The least `outputToken`, in its own decimals, that `recipient` gets. The executor does not read it for DAI. */
+  route: StablecoinWithdrawalRoute;
+  /** The least output token, in its own decimals, that `recipient` gets. The executor does not read it for DAI. */
   minOut: bigint;
   /** Opens to the account that signs `recover`. */
   recoveryCommitment: Hex;
@@ -71,13 +72,13 @@ export function encodeStablecoinWithdrawalPayload(payload: StablecoinWithdrawalP
   assertStablecoinWithdrawalRecipient(payload.recipient);
   assertStablecoinRecoveryCommitment(payload.recoveryCommitment);
   return Buffer.from(
-    encodeAbiParameters(STABLECOIN_USER_PAYLOAD_PARAMETERS, [
+    encodePacked(STABLECOIN_USER_PAYLOAD_TYPES, [
+      payload.route,
       payload.recipient.toString() as Hex,
-      payload.relayerTip,
-      payload.outputToken.toString() as Hex,
+      payload.daiForGas,
       payload.minOut,
       payload.recoveryCommitment,
-      payload.daiForGas,
+      payload.relayerTip,
     ]).slice(2),
     'hex',
   );

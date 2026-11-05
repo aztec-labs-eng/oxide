@@ -2,6 +2,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { getUserPayloadHash } from './content_hash.js';
 import {
+  StablecoinWithdrawalRoute,
   assertStablecoinWithdrawalTip,
   decodeStablecoinWithdrawalPayload,
   encodeStablecoinWithdrawalPayload,
@@ -86,27 +87,41 @@ describe('stablecoin withdrawal codec', () => {
 
 describe('stablecoin withdrawal codec', () => {
   const recipient = EthAddress.fromString('0x11223344556677889900aabbccddeeff00112233');
-  const outputToken = EthAddress.fromString('0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48');
   const recoveryCommitment = `0x00${'ab'.repeat(31)}` as const;
   const payload = {
     recipient,
     relayerTip: 5n,
-    outputToken,
+    route: StablecoinWithdrawalRoute.USDT,
     minOut: 2_497_000_000n,
     recoveryCommitment,
     daiForGas: 15n * 10n ** 18n,
   };
+  const uint = (bytes: Buffer) => BigInt(`0x${bytes.toString('hex')}`);
 
-  it('puts each word where the executor reads it', () => {
+  it('puts each field where the executor reads it', () => {
     const encoded = encodeStablecoinWithdrawalPayload(payload);
 
-    expect(encoded).toHaveLength(192);
-    expect(encoded.subarray(12, 32)).toEqual(recipient.toBuffer());
-    expect(BigInt(`0x${encoded.subarray(32, 64).toString('hex')}`)).toBe(5n);
-    expect(encoded.subarray(76, 96)).toEqual(outputToken.toBuffer());
-    expect(BigInt(`0x${encoded.subarray(96, 128).toString('hex')}`)).toBe(2_497_000_000n);
-    expect(`0x${encoded.subarray(128, 160).toString('hex')}`).toBe(recoveryCommitment);
-    expect(BigInt(`0x${encoded.subarray(160, 192).toString('hex')}`)).toBe(15n * 10n ** 18n);
+    expect(encoded).toHaveLength(101);
+    expect(encoded[0]).toBe(1);
+    expect(encoded.subarray(1, 21)).toEqual(recipient.toBuffer());
+    expect(uint(encoded.subarray(21, 37))).toBe(15n * 10n ** 18n);
+    expect(uint(encoded.subarray(37, 53))).toBe(2_497_000_000n);
+    expect(`0x${encoded.subarray(53, 85).toString('hex')}`).toBe(recoveryCommitment);
+    expect(uint(encoded.subarray(85, 101))).toBe(5n);
+  });
+
+  it('uses the SwapEscrow route numbers', () => {
+    expect([StablecoinWithdrawalRoute.USDC, StablecoinWithdrawalRoute.USDT, StablecoinWithdrawalRoute.DAI]).toEqual([
+      0, 1, 3,
+    ]);
+  });
+
+  it('rejects an amount that does not fit 128 bits, which the executor would read as another amount', () => {
+    const tooWide = 1n << 128n;
+    for (const field of ['relayerTip', 'minOut', 'daiForGas'] as const) {
+      expect(() => encodeStablecoinWithdrawalPayload({ ...payload, [field]: tooWide })).toThrow(/range/);
+      expect(() => encodeStablecoinWithdrawalPayload({ ...payload, [field]: tooWide - 1n })).not.toThrow();
+    }
   });
 
   it('rejects a zero recovery commitment', () => {

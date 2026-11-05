@@ -2,6 +2,7 @@ import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 
 import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from '@oxide/l1-contracts/deposit_tokens.js';
 import {
+  StablecoinWithdrawalRoute,
   decodeStablecoinWithdrawalPayload,
   encodeStablecoinWithdrawalPayload,
 } from '@oxide/oxide-lib/stablecoin_withdrawal_executor.js';
@@ -137,9 +138,9 @@ describe('buildStablecoinWithdrawal', () => {
   }
 
   it.each([
-    ['USDC', MAINNET_USDC],
-    ['USDT', MAINNET_USDT],
-  ])('encodes a %s payout with a commitment that opens to the recovery account', async (_, outputToken) => {
+    ['USDC', MAINNET_USDC, StablecoinWithdrawalRoute.USDC],
+    ['USDT', MAINNET_USDT, StablecoinWithdrawalRoute.USDT],
+  ])('encodes a %s payout with a commitment that opens to the recovery account', async (_, outputToken, route) => {
     const built = await args({ outputToken });
     const { operation, recoverySalt } = buildStablecoinWithdrawal(built);
 
@@ -148,7 +149,7 @@ describe('buildStablecoinWithdrawal', () => {
       encodeStablecoinWithdrawalPayload({
         recipient: built.recipient,
         relayerTip: 7n,
-        outputToken,
+        route,
         minOut: 80n,
         recoveryCommitment: deriveRecoveryCommitment(recoverySalt, built.recoveryAccount).toString() as Hex,
         daiForGas: 0n,
@@ -164,7 +165,7 @@ describe('buildStablecoinWithdrawal', () => {
       encodeStablecoinWithdrawalPayload({
         recipient: built.recipient,
         relayerTip: 7n,
-        outputToken: MAINNET_DAI,
+        route: StablecoinWithdrawalRoute.DAI,
         minOut: 0n,
         recoveryCommitment: deriveRecoveryCommitment(recoverySalt, built.recoveryAccount).toString() as Hex,
         daiForGas: 0n,
@@ -181,7 +182,7 @@ describe('buildStablecoinWithdrawal', () => {
       encodeStablecoinWithdrawalPayload({
         recipient: built.recipient,
         relayerTip: 7n,
-        outputToken: MAINNET_USDC,
+        route: StablecoinWithdrawalRoute.USDC,
         minOut: 80n,
         recoveryCommitment: deriveRecoveryCommitment(recoverySalt, built.recoveryAccount).toString() as Hex,
         daiForGas: MAX_DAI_FOR_GAS,

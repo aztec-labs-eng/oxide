@@ -3,7 +3,11 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { encodeStablecoinWithdrawalPayload } from './stablecoin_withdrawal_executor.js';
+import {
+  StablecoinWithdrawalRoute,
+  encodeStablecoinWithdrawalPayload,
+  encodeStablecoinWithdrawalPayload,
+} from './stablecoin_withdrawal_executor.js';
 import type { WithdrawalFinalizationData } from './withdrawal_finalization_data.js';
 import {
   RECOVERY_CHUNK_BYTES,
@@ -33,6 +37,19 @@ function recoveryData(overrides: Partial<WithdrawalFinalizationData> = {}, memo 
 }
 
 describe('withdrawal recovery data', () => {
+  it('fits a stablecoin withdrawal and a 57-byte memo in one chunk', () => {
+    const userPayload = encodeStablecoinWithdrawalPayload({
+      recipient: EthAddress.fromNumber(2),
+      relayerTip: MAX_AMOUNT,
+      route: StablecoinWithdrawalRoute.USDC,
+      minOut: MAX_AMOUNT,
+      recoveryCommitment: `0x00${'ab'.repeat(31)}`,
+      daiForGas: MAX_AMOUNT,
+    });
+    expect(chunkRecoveryData(recoveryData({ userPayload }, Buffer.alloc(57)))).toHaveLength(1);
+    expect(chunkRecoveryData(recoveryData({ userPayload }, Buffer.alloc(58)))).toHaveLength(2);
+  });
+
   it('fits a stablecoin withdrawal in one chunk and preserves every field', () => {
     const input = recoveryData();
     const inputChunks = chunkRecoveryData(input);

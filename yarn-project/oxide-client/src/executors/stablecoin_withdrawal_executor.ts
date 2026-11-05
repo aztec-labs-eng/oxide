@@ -4,6 +4,7 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { StablecoinWithdrawalExecutorAbi } from '@oxide/l1-contracts/artifacts.js';
 import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from '@oxide/l1-contracts/deposit_tokens.js';
 import {
+  StablecoinWithdrawalRoute,
   assertStablecoinWithdrawalTip,
   encodeStablecoinWithdrawalPayload,
   encodeStablecoinWithdrawalPayload,
@@ -72,6 +73,12 @@ export function buildStablecoinWithdrawal(args: StablecoinWithdrawalArgs): Withd
 /** The tokens that a stablecoin withdrawal can pay. Only on mainnet, where the executor's swaps exist. */
 export const STABLECOIN_OUTPUT_TOKENS = [MAINNET_DAI, MAINNET_USDC, MAINNET_USDT] as const;
 
+const STABLECOIN_ROUTES: readonly [EthAddress, StablecoinWithdrawalRoute][] = [
+  [MAINNET_DAI, StablecoinWithdrawalRoute.DAI],
+  [MAINNET_USDC, StablecoinWithdrawalRoute.USDC],
+  [MAINNET_USDT, StablecoinWithdrawalRoute.USDT],
+];
+
 /** The most DAI that the `StablecoinWithdrawalExecutor` swaps to ETH for the recipient of one withdrawal. */
 export const MAX_DAI_FOR_GAS = 50n * 10n ** 18n;
 
@@ -121,10 +128,11 @@ export function buildStablecoinWithdrawal(args: StablecoinWithdrawalArgs): Stabl
   const minOut = args.minOut ?? 0n;
   const daiForGas = args.daiForGas ?? 0n;
   assertStablecoinWithdrawalTip(args.amount, args.proverTip, args.relayerTip, args.executor.fee);
-  if (!STABLECOIN_OUTPUT_TOKENS.some(token => token.equals(args.outputToken))) {
+  const route = STABLECOIN_ROUTES.find(([token]) => token.equals(args.outputToken))?.[1];
+  if (route === undefined) {
     throw new Error(`The stablecoin withdrawal executor pays only DAI, USDC or USDT, not ${args.outputToken}`);
   }
-  if (args.outputToken.equals(MAINNET_DAI)) {
+  if (route === StablecoinWithdrawalRoute.DAI) {
     if (minOut !== 0n) {
       throw new Error('The executor pays DAI as is and does not read minOut, so a DAI payout takes no minOut');
     }
@@ -147,7 +155,7 @@ export function buildStablecoinWithdrawal(args: StablecoinWithdrawalArgs): Stabl
   const userPayload = encodeStablecoinWithdrawalPayload({
     recipient: args.recipient,
     relayerTip: args.relayerTip,
-    outputToken: args.outputToken,
+    route,
     minOut,
     recoveryCommitment: deriveRecoveryCommitment(recoverySalt, args.recoveryAccount).toString() as Hex,
     daiForGas,
