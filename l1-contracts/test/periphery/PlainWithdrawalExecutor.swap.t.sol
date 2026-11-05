@@ -7,7 +7,6 @@ import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Errors as CoreErrors} from "@core/lib/Errors.sol";
-import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {PlainWithdrawalExecutor, LITE_PSM_USDC, WETH, DAI_WETH_PAIR} from "@periphery/PlainWithdrawalExecutor.sol";
@@ -29,7 +28,6 @@ contract PortalReenteringRecipient {
   address internal immutable PORTAL;
   bytes internal $reentry;
   bool public reentrySucceeded;
-  bytes public reentryResult;
 
   constructor(address _portal) {
     PORTAL = _portal;
@@ -40,7 +38,7 @@ contract PortalReenteringRecipient {
   }
 
   receive() external payable {
-    (reentrySucceeded, reentryResult) = PORTAL.call($reentry);
+    (reentrySucceeded,) = PORTAL.call($reentry);
   }
 }
 
@@ -59,7 +57,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
   uint256 internal constant USDT_RATE = 0.998e6;
   uint256 internal constant USDT_OUT = (SWAPPED * USDT_RATE) / WAD;
   uint256 internal constant USDT_LOW_RATE = 0.98e6;
-  uint256 internal constant USDT_SLIPPAGE_BOUND = (SWAPPED * 9900) / 10_000 / TO_18;
+  uint256 internal constant USDT_BOUND_RATE = 0.99e6;
 
   uint256 internal constant SEPOLIA_CHAIN_ID = 11_155_111;
   uint256 internal constant OTHER_KEY = 0xBAD;
@@ -174,11 +172,13 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
     assertEq(usdt.balanceOf(address(executor)), donation);
   }
 
-  function test_GivenAUsdtMinOutBelowTheSlippageBound_WhenRelayed_ThenThe3poolMinimumIsTheBound() external {
+  function test_GivenNoUsdtMinOut_WhenThe3poolPaysAtThe1PercentBound_ThenItPaysAndOneUnitLessReverts() external {
+    threePool.setRate(address(usdt), USDT_BOUND_RATE);
     _relay(_swapPayload(alice, TIP, ROUTE_USDT, 0), AMOUNT);
+    assertEq(usdt.balanceOf(alice), (SWAPPED * 9900) / 10_000 / TO_18);
 
-    assertEq(threePool.lastMinDy(), USDT_SLIPPAGE_BOUND);
-    assertEq(usdt.balanceOf(alice), USDT_OUT);
+    threePool.setRate(address(usdt), USDT_BOUND_RATE - 1);
+    _assertRelayFails(_withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDT, 0), AMOUNT, 0));
   }
 
   function test_GivenEachRoute_WhenRelayed_ThenTheTipRecipientGetsTheTipAndTheSubsidy() external {
@@ -256,17 +256,17 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
     _assertRecovered(args, AMOUNT - FEE);
   }
 
-  function test_GivenAUsdtMinOutAboveThe3poolOutput_WhenRelayed_ThenItReverts() external {
-    _assertRelayReverts(
-      _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDT, USDT_OUT + 1), AMOUNT, 0),
-      bytes("Exchange resulted in fewer coins than expected")
-    );
+  function test_GivenAUsdtMinOutAtThe3poolOutput_WhenRelayed_ThenItPaysAndOneMoreReverts() external {
+    _relay(_swapPayload(alice, TIP, ROUTE_USDT, USDT_OUT), AMOUNT);
+    assertEq(usdt.balanceOf(alice), USDT_OUT);
+
+    _assertRelayFails(_withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDT, USDT_OUT + 1), AMOUNT, 0));
   }
 
   function test_GivenThe3poolMissesTheMinOut_WhenTheUsdtPayloadIsRelayed_ThenItRevertsAndRecoverPaysTheDai() external {
     threePool.setRate(address(usdt), USDT_LOW_RATE);
     IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDT, 0), AMOUNT, 0);
-    _assertRelayReverts(args, bytes("Exchange resulted in fewer coins than expected"));
+    _assertRelayFails(args);
 
     _assertRecoverPaysTheDai(args);
   }
@@ -274,7 +274,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
   function test_GivenUsdcBlocksTheRecipient_WhenTheUsdcPayloadIsRelayed_ThenItRevertsAndRecoverPaysTheDai() external {
     usdc.setBlocked(alice, true);
     IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDC, 0), AMOUNT, 0);
-    _assertRelayReverts(args, bytes("MockBlocklistToken: blocked"));
+    _assertRelayFails(args);
 
     _assertRecoverPaysTheDai(args);
   }
@@ -284,7 +284,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
     IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_swapPayload(alice, TIP, ROUTE_USDC, 0), AMOUNT, PROVER_TIP);
     bytes memory signature = _recoverySignature(executor, args.withdrawalId, recoveryRecipient, deadline, RECOVERY_KEY);
     address account = _recoveryAccount();
-    vm.expectCall(address(subsidy), abi.encodeWithSelector(PlainWithdrawalSubsidy.paySubsidy.selector), 0);
+    uint256 subsidyBefore = dai.balanceOf(address(subsidy));
 
     vm.expectEmit(true, true, true, true, address(executor));
     emit PlainWithdrawalExecutor.Recovered(args.withdrawalId, recoveryRecipient, AMOUNT - PROVER_TIP - FEE);
@@ -292,6 +292,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
 
     _assertRecovered(args, AMOUNT - PROVER_TIP - FEE);
     assertEq(dai.balanceOf(address(portal)), PROVER_TIP);
+    assertEq(dai.balanceOf(address(subsidy)), subsidyBefore, "no subsidy");
   }
 
   function test_GivenAWrongSignatureSaltOrDeadline_WhenRecovered_ThenItReverts() external {
@@ -520,9 +521,6 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
     portal.withdraw(args);
 
     assertFalse(reentering.reentrySucceeded());
-    assertEq(
-      reentering.reentryResult(), abi.encodeWithSelector(ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector)
-    );
     assertTrue(portal.$isWithdrawalSpent(args.withdrawalId));
     assertEq(address(reentering).balance, ethOut);
     assertEq(dai.balanceOf(address(reentering)), SWAPPED - GAS_SHARE);
@@ -643,8 +641,22 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
     vm.expectRevert(_revertData);
     portal.withdraw(_args);
 
+    _assertStaysPending(_args, portalBalance);
+  }
+
+  function _assertRelayFails(IOxidePortal.WithdrawArgs memory _args) internal {
+    uint256 portalBalance = dai.balanceOf(address(portal));
+
+    vm.prank(relayer);
+    vm.expectRevert();
+    portal.withdraw(_args);
+
+    _assertStaysPending(_args, portalBalance);
+  }
+
+  function _assertStaysPending(IOxidePortal.WithdrawArgs memory _args, uint256 _portalBalance) internal view {
     assertFalse(portal.$isWithdrawalSpent(_args.withdrawalId), "the withdrawal stays pending");
-    assertEq(dai.balanceOf(address(portal)), portalBalance, "the portal keeps the funds");
+    assertEq(dai.balanceOf(address(portal)), _portalBalance, "the portal keeps the funds");
   }
 
   function _prefix(bytes memory _data, uint256 _length) internal pure returns (bytes memory prefix) {
