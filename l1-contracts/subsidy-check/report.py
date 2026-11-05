@@ -3,9 +3,9 @@
 It runs the gas-row pins and the settlements (test/subsidy-check/fork/DepositSubsidy.{gasRows,settlements}.fork.t.sol) with
 `forge test --json`, reads their logs, and prints one table row for each flow:
 
-- the measured relay: the gross gas, the refund that the meter estimates and the refund that the EVM gave
-  (`vm.lastCallGas().gasRefunded`), the gas that the transaction is charged, the gas that the subsidy priced, and their
-  difference, on the fork;
+- the measured relay, which is the zero-cover execution that the relayer simulates first: the gross gas, the refund
+  that the meter estimates and the refund that the EVM gave (`vm.lastCallGas().gasRefunded`), the gas that the
+  transaction is charged, the gas that the subsidy priced, and their difference, on the fork;
 - the chain gas at the corner: the cover gas, the priced gas, the unpriced gas, the relayer's gas limit raises, and
   the token cost at the target corner;
 - the highest gas price at which the flow is live at its gas bounds, at ETH $5,000 and at the fork's ETH price, and the
@@ -16,6 +16,9 @@ The report checks its formula against the production quote: at each flow's corne
 the required payout that the settlement logged, and at the gas bounds it must give the live or gap split of the corner
 tests. A relayer that holds the token priced at most the gas that its transaction used (the gas-row pin) is listed
 apart, as the meter's margin, not as an underpricing budget.
+
+It fails when forge fails or a test does not pass, when a flow has no settlement logs or a gas row has no pin logs,
+or when its formula does not give the production quote.
 
 Run: python3 -I report.py [--results FILE]   (from l1-contracts/subsidy-check, with aztec-forge on PATH)
 """
@@ -39,6 +42,18 @@ FEED_TO_TOKEN_WEI = 10**10
 STEP = WAD // 100
 FORK_TESTS = "test/subsidy-check/fork/DepositSubsidy.{gasRows,settlements}.fork.t.sol"
 PAIR = re.compile(r"([a-z][a-z -]*?) (\d+)")
+SETTLEMENT_LOGS = (
+    "zero-cover gas",
+    "zero-cover gross",
+    "zero-cover refund",
+    "estimated refund",
+    "fork priced",
+    "chain cover",
+    "chain priced",
+    "escalations",
+    "corner payout",
+    "corner required",
+)
 
 
 def quote(fee: int, priced: int, token_per_eth: int, profit: int, cap: int, pot: int, gas_price: int) -> int:
@@ -124,6 +139,18 @@ def fork_eth_usd_8(settled: dict[str, int], f: flows.Flow) -> int | None:
     return cost * WAD // (priced * (5 * GWEI + flows.MAX_PRIORITY_FEE_WEI) * FEED_TO_TOKEN_WEI)
 
 
+def forge_problems(raw) -> list[str]:
+    """A line for each suite or test in the results that did not pass."""
+    if not isinstance(raw, dict) or not raw:
+        return ["forge: the results have no suites"]
+    found = []
+    for suite_id, suite in sorted(raw.items()):
+        for signature, test in sorted((suite.get("test_results") or {}).items()):
+            if test.get("status") != "Success":
+                found.append(f"forge: {suite_id} {signature}: {test.get('status')} ({test.get('reason')})")
+    return found
+
+
 def tokens(n: int | None) -> str:
     return "-" if n is None else f"{n / WAD:.2f}"
 
@@ -132,17 +159,29 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--results", type=pathlib.Path)
     args = parser.parse_args()
+    errors = []
     if args.results is None:
         proc = subprocess.run(
             ["aztec-forge", "test", "--json", "-vv", "--match-path", FORK_TESTS], cwd=L1, capture_output=True, text=True
         )
-        raw = json.loads(proc.stdout)
+        if proc.returncode != 0:
+            errors.append(f"forge: exit {proc.returncode}: {proc.stderr.strip()[-500:]}")
+        text = proc.stdout
     else:
-        raw = json.loads(args.results.read_text())
-    settlements = logs_by_row(raw, "settlement")
-    pins = gas_row_logs(raw)
+        text = args.results.read_text()
+    try:
+        raw = json.loads(text)
+    except json.JSONDecodeError:
+        for error in errors or ["forge: the output is not JSON"]:
+            print(f"report.py: {error}", file=sys.stderr)
+        return 1
+    errors += forge_problems(raw)
+    settlements = logs_by_row(raw, "settlement") if isinstance(raw, dict) else {}
+    pins = gas_row_logs(raw) if isinstance(raw, dict) else {}
     found, problems, _ = flows.flows()
-    errors = list(problems)
+    errors += problems
+    for row in sorted(json.loads((HERE / "gas.json").read_text())["rows"].keys() - pins.keys()):
+        errors.append(f"{row}: the gas-row pin logged no holder relay")
     eth_fork = next((e for f in found if (e := fork_eth_usd_8(settlements.get(f.variant, {}), f))), None)
 
     print("| Flow | Gross | Refund est. / actual | Charged | Priced | Unpriced (fork) | Chain cover | Chain priced |"
@@ -150,6 +189,9 @@ def main() -> int:
     print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
     for f in found:
         s = settlements.get(f.variant, {})
+        missing = [name for name in SETTLEMENT_LOGS if name not in s]
+        if missing:
+            errors.append(f"{f.id}: its settlement did not log {', '.join(missing)}")
         charged, priced = s.get("zero-cover gas"), s.get("fork priced")
         corner_cost = None
         if "chain cover" in s and "chain priced" in s:
@@ -164,7 +206,8 @@ def main() -> int:
         unpriced_fork = None if charged is None or priced is None else charged - priced
         limit_fork = "-" if eth_fork is None else f"{gas_limit(f, eth_fork) / GWEI:.3f}"
         print(
-            f"| {f.variant} | {s.get('gross', '-')} | {s.get('estimated refund', '-')} / {s.get('refund', '-')} | "
+            f"| {f.variant} | {s.get('zero-cover gross', '-')} | {s.get('estimated refund', '-')} / "
+            f"{s.get('zero-cover refund', '-')} | "
             f"{charged or '-'} | {priced or '-'} | {unpriced_fork if unpriced_fork is not None else '-'} | "
             f"{s.get('chain cover', '-')} | {s.get('chain priced', '-')} | {s.get('escalations', '-')} | "
             f"{tokens(corner_cost)} | {gas_limit(f, flows.ETH_USD_MAX) / GWEI:.3f} / {limit_fork} | "
