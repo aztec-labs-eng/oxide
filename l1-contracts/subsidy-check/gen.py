@@ -1,10 +1,14 @@
-"""Writes the forge tests that the subsidy check generates from gas.json.
+"""Writes the forge tests that the subsidy check generates from gas.json and the seeds.
 
+- test/subsidy-check/subsidies/DepositSubsidy.flowCorners.t.sol: for each mainnet flow (flows.py), a test that runs the
+  production quote at the flow's gas bounds and seed config, at its target gas price and ETH at $5,000. A live flow must
+  clear the executor's required payout by 1 token-wei. A known gap (flows.GAP_FLOWS) asserts its shortfall instead,
+  and its test's name carries its issue.
 - test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol: the fork pin of each gas row (gas_rows.pin_test), and the
   staging of each row, in the order that the measurements need: the deposit rows, then the registration rows.
 
 Run: python3 -I gen.py           writes the files.
-     python3 -I gen.py --check   fails when a file is stale, or when a gas row has no pin.
+     python3 -I gen.py --check   fails when a file is stale, or when a routed flow or a gas row has no check.
 """
 
 import difflib
@@ -14,13 +18,67 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import flows  # noqa: E402
 import gas_rows  # noqa: E402
 
 L1 = HERE.parent
+CORNERS = L1 / "test" / "subsidy-check" / "subsidies" / "DepositSubsidy.flowCorners.t.sol"
 PINS = L1 / gas_rows.PINS
+CORNER_SUITE = "DepositSubsidyFlowCornersTest"
 PIN_SUITE = gas_rows.PIN_SUITE
 STAGED_INTENTS = ("deposit", "registration")
 HEADER = "// SPDX-License-Identifier: Apache-2.0\npragma solidity >=0.8.27;\n"
+
+
+def flow_name(f: flows.Flow) -> str:
+    return f"{f.env.replace('-', '')}_{f.variant}"
+
+
+def corner_test(f: flows.Flow) -> str:
+    gap = flows.GAP_FLOWS.get(f.id)
+    if gap is None:
+        return f"test_Flow_{flow_name(f)}_IsLiveAtItsTarget"
+    return f"test_Gap_{gap.replace('-', '')}_{flow_name(f)}_IsShortAtItsTarget"
+
+
+def number(n: int) -> str:
+    """A literal that forge fmt keeps: a power-of-ten form for a round amount, else digits in groups of three."""
+    if n >= 10**6:
+        mantissa, exponent = n, 0
+        while mantissa % 10 == 0:
+            mantissa, exponent = mantissa // 10, exponent + 1
+        if exponent >= 6 and mantissa < 10**4:
+            return f"{mantissa}e{exponent}"
+    return f"{n:_}" if n >= 10**4 else str(n)
+
+
+def gwei(n: int) -> str:
+    return f"{n / 10**9:g} gwei" if n % 10**7 == 0 else number(n)
+
+
+def corners_source(found: list[flows.Flow]) -> str:
+    out = [
+        HEADER,
+        'import {DepositSubsidyFlowCorners} from "@test/subsidy-check/subsidies/DepositSubsidyFlowCorners.sol";',
+        "",
+        f"contract {CORNER_SUITE} is DepositSubsidyFlowCorners {{",
+    ]
+    for f in found:
+        constants = f"_{flow_name(f)}()"
+        if f.id in flows.GAP_FLOWS:
+            out += [f"  function {corner_test(f)}() external {{", f"    _assertShortAtTheTarget({constants});", "  }", ""]
+        else:
+            out += [f"  function {corner_test(f)}() external {{", f"    _assertLiveAtTheTarget({constants});", "  }", ""]
+        values = [number(v) for v in (f.fee, f.profit, f.cap, f.cover, f.unpriced)]
+        values += [gwei(f.target), f"{flows.ETH_USD_MAX // 10**8}e8"]
+        out += [
+            f"  function {constants[:-2]}() internal pure returns (Flow memory) {{",
+            f"    return _flow({', '.join(values)});",
+            "  }",
+            "",
+        ]
+    out[-1] = "}"
+    return "\n".join(out) + "\n"
 
 
 def staged_rows(rows: dict[str, dict]) -> list[str]:
@@ -45,8 +103,10 @@ def pins_source(rows: dict[str, dict]) -> str:
     return "\n".join(out) + "\n"
 
 
-def problems(rows: dict[str, dict]) -> list[str]:
-    out = []
+def problems(found: list[flows.Flow], flow_problems: list[str], rows: dict[str, dict]) -> list[str]:
+    out = list(flow_problems)
+    for stale in sorted(flows.GAP_FLOWS.keys() - {f.id for f in found}):
+        out.append(f"flows.GAP_FLOWS names {stale}, which is not a mainnet flow")
     for name, g in rows.items():
         if g["intent"] not in STAGED_INTENTS:
             out.append(f"gas.json: {name} has the intent {g['intent']}, which the fork fixture cannot stage")
@@ -54,8 +114,9 @@ def problems(rows: dict[str, dict]) -> list[str]:
 
 
 def outputs() -> tuple[dict[pathlib.Path, str], list[str]]:
+    found, flow_problems, _ = flows.flows()
     rows = gas_rows.rows()
-    return {PINS: pins_source(rows)}, problems(rows)
+    return {CORNERS: corners_source(found), PINS: pins_source(rows)}, problems(found, flow_problems, rows)
 
 
 def main() -> int:
