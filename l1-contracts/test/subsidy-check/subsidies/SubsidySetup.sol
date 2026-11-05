@@ -7,6 +7,8 @@ import {Math} from "@oz/utils/math/Math.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {
   DepositSubsidyHarness,
+  PlainWithdrawalSubsidyHarness,
+  MigrationSubsidyHarness,
   PotToken,
   PortalStub,
   FeedStub,
@@ -66,6 +68,53 @@ contract DepositSubsidySetup is SubsidyPrices {
   function _configure(uint128 _targetRelayerProfit, uint128 _maxSubsidy) internal {
     vm.prank(OWNER);
     subsidy.setDepositConfig(_targetRelayerProfit, _maxSubsidy, 0);
+  }
+
+  function _fundPot(uint256 _pot) internal {
+    token.set(address(subsidy), _pot, token.otherBalance());
+  }
+}
+
+contract PlainWithdrawalSubsidySetup is SubsidyPrices {
+  address internal constant OWNER = address(0xA11CE);
+  address internal constant EXECUTOR = address(0xE0);
+  address internal constant RELAYER = address(0xBEEF);
+
+  PotToken internal token;
+  FeedStub internal feed;
+  PlainWithdrawalSubsidyHarness internal subsidy;
+
+  function setUp() public virtual {
+    token = new PotToken(18);
+    feed = new FeedStub();
+    subsidy = new PlainWithdrawalSubsidyHarness(OWNER, IERC20(address(token)), EXECUTOR, feed);
+    token.set(address(subsidy), type(uint128).max, 0);
+  }
+
+  function _fundPot(uint256 _pot) internal {
+    token.set(address(subsidy), _pot, 0);
+  }
+}
+
+contract MigrationSubsidySetup is SubsidyPrices {
+  address internal constant OWNER = address(0xA11CE);
+  address internal constant EXECUTOR = address(0xE1);
+
+  PotToken internal token;
+  FeedStub internal feed;
+  MigrationSubsidyHarness internal subsidy;
+
+  function setUp() public virtual {
+    token = new PotToken(18);
+    feed = new FeedStub();
+    PortalStub source = new PortalStub(IERC20(address(token)));
+    subsidy = new MigrationSubsidyHarness(OWNER, IERC20(address(token)), address(source), EXECUTOR, feed);
+    token.set(address(subsidy), type(uint128).max, 1);
+  }
+
+  function _configure(uint128 _targetRelayerProfit, uint128 _maxSubsidy) internal {
+    vm.prank(OWNER);
+    subsidy.setConfig(_targetRelayerProfit, _maxSubsidy, 0);
   }
 
   function _fundPot(uint256 _pot) internal {
