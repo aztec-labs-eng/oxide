@@ -68,6 +68,15 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
   PlainWithdrawalSubsidy public immutable SUBSIDY;
   AggregatorV3Interface public immutable PRICE_FEED;
 
+  struct SwapUserPayload {
+    uint8 route;
+    address recipient;
+    uint256 daiForGas;
+    uint256 minOut;
+    bytes32 recoveryCommitment;
+    uint256 relayerTip;
+  }
+
   constructor(
     address _portal,
     uint256 _fee,
@@ -96,7 +105,7 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     require(
       _args.userPayload.length == SWAP_USER_PAYLOAD_BYTES, Errors.PlainWithdrawalExecutor__RecoverRequiresSwapPayload()
     );
-    (,,,, bytes32 recoveryCommitment,) = _decodeSwapUserPayload(_args.userPayload);
+    bytes32 recoveryCommitment = _decodeSwapUserPayload(_args.userPayload).recoveryCommitment;
     bytes32 digest = keccak256(abi.encode(address(this), block.chainid, _args.withdrawalId, _recipient, _deadline));
     RecoveryAuthLib.authorize(recoveryCommitment, _recoverySalt, _account, digest, _signature, _deadline);
 
@@ -150,27 +159,28 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     returns (uint256 tipPayout)
   {
     require(block.chainid == MAINNET_CHAIN_ID, Errors.PlainWithdrawalExecutor__SwapOffMainnet());
-    (uint8 route, address recipient, uint256 daiForGas, uint256 minOut,, uint256 relayerTip) =
-      _decodeSwapUserPayload(_userPayload);
-    _checkRecipientAndTip(recipient, relayerTip, _amount, _tipRecipient);
-    uint256 routed = _amount - relayerTip;
-    require(daiForGas <= routed, Errors.PlainWithdrawalExecutor__DaiForGasExceedsAmountAfterTip());
-    require(daiForGas <= MAX_DAI_FOR_GAS, Errors.PlainWithdrawalExecutor__DaiForGasExceedsMax(daiForGas));
-    if (daiForGas > 0 && _payGasShare(recipient, daiForGas)) {
-      routed -= daiForGas;
+    SwapUserPayload memory payload = _decodeSwapUserPayload(_userPayload);
+    _checkRecipientAndTip(payload.recipient, payload.relayerTip, _amount, _tipRecipient);
+    uint256 routed = _amount - payload.relayerTip;
+    require(payload.daiForGas <= routed, Errors.PlainWithdrawalExecutor__DaiForGasExceedsAmountAfterTip());
+    require(
+      payload.daiForGas <= MAX_DAI_FOR_GAS, Errors.PlainWithdrawalExecutor__DaiForGasExceedsMax(payload.daiForGas)
+    );
+    if (payload.daiForGas > 0 && _payGasShare(payload.recipient, payload.daiForGas)) {
+      routed -= payload.daiForGas;
     }
 
     uint256 dust;
-    if (route == ROUTE_DAI) {
-      ASSET.safeTransfer(recipient, routed);
-    } else if (route == ROUTE_USDC) {
-      dust = _buyUsdc(recipient, routed, minOut);
-    } else if (route == ROUTE_USDT) {
-      _swapToUsdt(recipient, routed, minOut);
+    if (payload.route == ROUTE_DAI) {
+      ASSET.safeTransfer(payload.recipient, routed);
+    } else if (payload.route == ROUTE_USDC) {
+      dust = _buyUsdc(payload.recipient, routed, payload.minOut);
+    } else if (payload.route == ROUTE_USDT) {
+      _swapToUsdt(payload.recipient, routed, payload.minOut);
     } else {
-      revert Errors.PlainWithdrawalExecutor__UnknownRoute(route);
+      revert Errors.PlainWithdrawalExecutor__UnknownRoute(payload.route);
     }
-    tipPayout = relayerTip + dust;
+    tipPayout = payload.relayerTip + dust;
   }
 
   function _checkRecipientAndTip(address _recipient, uint256 _relayerTip, uint256 _amount, address _tipRecipient)
@@ -243,26 +253,15 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     recipient = address(uint160(recipientWord));
   }
 
-  function _decodeSwapUserPayload(bytes calldata _userPayload)
-    private
-    pure
-    returns (
-      uint8 route,
-      address recipient,
-      uint256 daiForGas,
-      uint256 minOut,
-      bytes32 recoveryCommitment,
-      uint256 relayerTip
-    )
-  {
-    assembly {
+  function _decodeSwapUserPayload(bytes calldata _userPayload) private pure returns (SwapUserPayload memory payload) {
+    assembly ("memory-safe") {
       let head := calldataload(_userPayload.offset)
-      route := shr(248, head)
-      recipient := shr(96, shl(8, head))
-      daiForGas := shr(128, calldataload(add(_userPayload.offset, 21)))
-      minOut := shr(128, calldataload(add(_userPayload.offset, 37)))
-      recoveryCommitment := calldataload(add(_userPayload.offset, 53))
-      relayerTip := shr(128, calldataload(add(_userPayload.offset, 85)))
+      mstore(payload, shr(248, head))
+      mstore(add(payload, 0x20), shr(96, shl(8, head)))
+      mstore(add(payload, 0x40), shr(128, calldataload(add(_userPayload.offset, 21))))
+      mstore(add(payload, 0x60), shr(128, calldataload(add(_userPayload.offset, 37))))
+      mstore(add(payload, 0x80), calldataload(add(_userPayload.offset, 53)))
+      mstore(add(payload, 0xa0), shr(128, calldataload(add(_userPayload.offset, 85))))
     }
   }
 }
