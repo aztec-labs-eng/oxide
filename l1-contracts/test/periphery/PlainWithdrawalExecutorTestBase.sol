@@ -30,7 +30,17 @@ abstract contract PlainWithdrawalExecutorHelpers is MultiStepExecutorHelpers {
     pure
     returns (bytes memory)
   {
-    return abi.encode(_recipient, _relayerTip, _outputToken, _minOut, _recoveryCommitment());
+    return _swapPayload(_recipient, _relayerTip, _outputToken, _minOut, 0);
+  }
+
+  function _swapPayload(
+    address _recipient,
+    uint256 _relayerTip,
+    address _outputToken,
+    uint256 _minOut,
+    uint256 _daiForGas
+  ) internal pure returns (bytes memory) {
+    return abi.encode(_recipient, _relayerTip, _outputToken, _minOut, _recoveryCommitment(), _daiForGas);
   }
 
   function _recoverySignature(

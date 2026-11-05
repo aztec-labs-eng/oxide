@@ -157,7 +157,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
   function test_GivenAUserPayloadOfAnotherLength_WhenRelayed_ThenItRevertsAndTheWithdrawalStaysPending() external {
     bytes memory words =
       bytes.concat(_swapPayload(alice, TIP, address(USDC), 0), _swapPayload(alice, TIP, address(USDC), 0));
-    uint256[10] memory lengths = [uint256(0), 20, 32, 63, 65, 96, 128, 159, 161, 192];
+    uint256[13] memory lengths = [uint256(0), 20, 32, 63, 65, 96, 128, 159, 160, 161, 191, 193, 224];
     for (uint256 i = 0; i < lengths.length; i++) {
       _assertRelayReverts(
         _withdrawalArgs(_prefix(words, lengths[i]), AMOUNT, 0),
@@ -168,7 +168,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
 
   function test_GivenAnOutputTokenWordWithDirtyHighBits_WhenRelayed_ThenItReverts() external {
     bytes32 dirtyUsdc = bytes32(uint256(uint160(address(USDC))) | (uint256(1) << 160));
-    bytes memory payload = abi.encode(alice, TIP, dirtyUsdc, uint256(0), _recoveryCommitment());
+    bytes memory payload = abi.encode(alice, TIP, dirtyUsdc, uint256(0), _recoveryCommitment(), uint256(0));
 
     _assertRelayReverts(
       _withdrawalArgs(payload, AMOUNT, 0),
@@ -176,8 +176,8 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
     );
   }
 
-  function test_GivenAnOutputTokenOtherThanUsdcOrUsdt_WhenRelayed_ThenItReverts() external {
-    address[4] memory tokens = [address(0), address(DAI), address(dai), makeAddr("other-token")];
+  function test_GivenAnOutputTokenOtherThanTheAssetUsdcOrUsdt_WhenRelayed_ThenItReverts() external {
+    address[3] memory tokens = [address(0), address(DAI), makeAddr("other-token")];
     for (uint256 i = 0; i < tokens.length; i++) {
       _assertRelayReverts(
         _withdrawalArgs(_swapPayload(alice, TIP, tokens[i], 0), AMOUNT, 0),
