@@ -41,12 +41,12 @@ export interface ClaimProverTipsGasModel {
 }
 
 /**
- * Estimated from the trace of a one-claim `claimProverTips` in the portal's unit tests: about 107k gas for the claim
- * and 6k for the subsidy payout, against a mock rollup and outbox. The model adds the intrinsic gas, the claim
- * calldata and the cold reads of the real rollup, outbox and subsidy token. Calibrate it against claim receipts.
+ * Estimated from the trace of a one-claim `claimProverTips` in the portal's unit tests: about 107k gas against a mock
+ * rollup and outbox. The model adds the intrinsic gas, the claim calldata and the cold reads of the real rollup, outbox
+ * and token. Calibrate it against claim receipts.
  */
 export const PORTAL__CLAIM_PROVER_TIPS_GAS_MODEL: ClaimProverTipsGasModel = {
-  baseGas: 60_000n,
+  baseGas: 51_000n,
   gasPerClaim: 130_000n,
 };
 
@@ -74,7 +74,7 @@ export interface PartialEpochProofTerms {
 }
 
 export interface PartialEpochProofProfitInput extends PartialEpochProofTerms {
-  /** Prover tips plus prover subsidy of the claims the proof captures. */
+  /** Prover tips of the claims the proof captures. */
   rewardValue: bigint;
   /** Cost of the gas of the proof submission and of the claim transactions. */
   gasCostValue: bigint;
@@ -114,8 +114,6 @@ export interface ProverTipQuoteInput extends Partial<PartialEpochProofTerms> {
   gasPriceWei: bigint;
   /** ETH/USD feed answer, scaled by `10**ETH_USD_FEED_DECIMALS`. */
   usdPerEth: bigint;
-  /** The prover subsidy's quote for one claim, in units of the portal token. */
-  subsidyForOneClaim: bigint;
   /**
    * Checkpoints the proof covers, the initiation's checkpoint included: its one-based index in the epoch. Sets gas and
    * proving cost.
@@ -157,12 +155,10 @@ export function quoteProverTip(input: ProverTipQuoteInput): bigint {
   const marginDenominator = BPS_DENOMINATOR - marginBps;
   const minRewardForMargin = cost > 0n ? (cost * BPS_DENOMINATOR + marginDenominator - 1n) / marginDenominator : 0n;
   const minReward = maxBigInt(cost + minEpochProfit, minRewardForMargin);
-  // The prover values the tip and the subsidy together and rounds the value down. So the smallest token amount that
-  // is worth `minReward` rounds up.
+  // The prover rounds the value of the tip down. So the smallest token amount that is worth `minReward` rounds up.
   const { usdPerToken, decimals } = input.tokenPrice ?? PAR_TOKEN_PRICE;
   const tokenScale = 10n ** BigInt(decimals);
-  const minRewardTokens = (minReward * tokenScale + usdPerToken - 1n) / usdPerToken;
-  return maxBigInt(0n, minRewardTokens - input.subsidyForOneClaim);
+  return (minReward * tokenScale + usdPerToken - 1n) / usdPerToken;
 }
 
 function maxBigInt(a: bigint, b: bigint): bigint {
