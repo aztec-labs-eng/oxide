@@ -33,7 +33,6 @@ library Errors {
   error OxidePortal__InvalidFrozenDepositsRefundProof();
   error OxidePortal__InvalidUnprocessedDepositRefundProof();
   error OxidePortal__UnknownDepositMessage(bytes32 messageHash);
-  error OxidePortal__InvalidProver();
 
   error ProverClaim__UnprovenEpoch(uint256 epochNumber);
   error ProverClaim__PathTooShort(uint256 pathLength, uint256 minimumPathLength);

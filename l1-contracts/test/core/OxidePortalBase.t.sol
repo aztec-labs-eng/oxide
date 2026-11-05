@@ -19,7 +19,6 @@ import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
-import {ProverSubsidy} from "@periphery/ProverSubsidy.sol";
 import {StablecoinWithdrawalExecutor} from "@periphery/StablecoinWithdrawalExecutor.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
@@ -64,7 +63,6 @@ abstract contract OxidePortalBase is Test {
   OperationExecutor internal operationExecutor;
   AggregatorV3Interface internal ethUsdFeed;
   PlainWithdrawalSubsidy internal plainWithdrawalSubsidy;
-  ProverSubsidy internal proverSubsidy;
   StablecoinWithdrawalExecutor internal stablecoinWithdrawalExecutor;
   TestERC20 internal underlying;
   MockInbox internal inbox;
@@ -224,7 +222,6 @@ abstract contract OxidePortalBase is Test {
       SweepGasCeilings.initial()
     );
     plainWithdrawalSubsidy = stablecoinWithdrawalExecutor.SUBSIDY();
-    proverSubsidy = new ProverSubsidy(OWNER, address(portal));
 
     underlying.mint(USER, TX_AMOUNT_CAP * 10);
     vm.prank(USER);
