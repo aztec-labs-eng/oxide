@@ -1,4 +1,5 @@
 // Enclave-runtime entry point. `main.ts` wires `NsmAttestationProvider` and calls `startEnclave(provider)`.
+// Demo only: this comment changes the enclave PCR0 to show the Enclave PCR0 gate failing. Do not merge.
 import type { AttestationProvider } from '@oxide/oxide-lib-tee/attestation_provider.js';
 
 import { availableParallelism } from 'node:os';
