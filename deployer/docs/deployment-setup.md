@@ -165,6 +165,7 @@ cp example.json nc-<tag>.json
 }
 // Amounts are in the fee token's base units.
 // Each intent that a forwarding-table row lists must have a sweep gas ceiling.
+// An add_passkey ceiling of 0 stops the add-passkey subsidy. The deposit and registration ceilings must be positive.
 // Changing a fee value later redeploys the registration controller under the same name-core ID.
 // Changing a sweep gas ceiling later sets it on each deposit subsidy; the subsidies stay.
 ```

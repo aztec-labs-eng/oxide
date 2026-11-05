@@ -26,6 +26,7 @@ import { requireIndexedFunders } from './require_indexed_funders.js';
 import { type ResolverStore, isWatcherReady } from './resolver_store.js';
 import type { ResolverTelemetry } from './resolver_telemetry.js';
 import { SipaBroadcaster } from './sipa_broadcaster.js';
+import { ManifestSipaGenerations } from './sipa_generations.js';
 import { SIPAWatcher } from './sipa_watcher.js';
 
 /**
@@ -55,10 +56,14 @@ export class ResolverService {
     const publicClient = createPublicClient({ transport: redactedHttp(config.l1RpcUrl) });
     const store = await createStore(config);
     const transferStore = await SqliteTransferEventStore.open(path.join(dataDir, 'transfers.sqlite3'));
+    const manifest = sipaBroadcaster.deploymentManifestUrl
+      ? new ManifestSipaGenerations(sipaBroadcaster.deploymentManifestUrl)
+      : undefined;
     const broadcaster = new SipaBroadcaster(sipaBroadcaster, {
       publicClient,
       sipaFactory: config.sipaFactoryAddress,
       depositSIPAImplementationFor: () => depositImplementation(publicClient, config.sipaFactoryAddress.toString()),
+      manifestGenerations: manifest && ((chainId, refresh) => manifest.get(chainId, refresh)),
     });
     const node = createNodeClient({ url: sipaBroadcaster.aztecNodeUrl, apiKey: sipaBroadcaster.aztecNodeApiKey });
 

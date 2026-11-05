@@ -2,7 +2,8 @@ import { describe, expect, test } from '@jest/globals';
 import { decodeFunctionData } from 'viem';
 
 import { WethAdapterAbi } from '../../artifacts.js';
-import { ETH, wethSteps } from './weth.js';
+import { ETH } from './step.js';
+import { wethSteps } from './weth.js';
 
 describe('weth', () => {
   const weth = '0x4000000000000000000000000000000000000004';

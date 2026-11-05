@@ -1,10 +1,7 @@
-import { type Address, zeroAddress } from 'viem';
+import type { Address } from 'viem';
 
 import { WethAdapterAbi } from '../../artifacts.js';
-import { adapterSteps } from './step.js';
-
-/** The address that stands for ETH, as the adapters read it. */
-export const ETH = zeroAddress;
+import { ETH, adapterSteps } from './step.js';
 
 export type WethConfig<Weth extends Address = Address> = { address: Address; weth: Weth };
 

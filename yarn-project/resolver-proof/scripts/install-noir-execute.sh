@@ -11,7 +11,7 @@
 # Linux only.
 set -euo pipefail
 
-NOIR_EXECUTE_VERSION=1.0.0-rc.1
+NOIR_EXECUTE_VERSION=1.0.0-rc.3
 
 dest=${1:-}
 [ -n "$dest" ] || {

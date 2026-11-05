@@ -1,7 +1,6 @@
 import {
   type Address,
   type Hex,
-  decodeAbiParameters,
   encodeAbiParameters,
   isAddressEqual,
   pad,
@@ -11,7 +10,7 @@ import {
 
 import { LifiIntentAdapterAbi } from '../../artifacts.js';
 import { type BuildLane, LaneBuilder, compileLane, laneSteps } from '../lane.js';
-import { type AdapterConfig, type Chain, adapterSteps } from './step.js';
+import { type AdapterConfig, type Chain, ETH, adapterSteps } from './step.js';
 
 export type LifiOpen<In extends Address = Address> = {
   token: In;
@@ -20,7 +19,8 @@ export type LifiOpen<In extends Address = Address> = {
   outputOracle: Hex;
   /** Where the solver fills on the destination chain. */
   outputSettler: Hex;
-  outputToken: Hex;
+  /** On the destination chain. `ETH` for its native token. */
+  outputToken: Address;
   recipient: Address;
   minOut: bigint;
   /** Refunded on L1 when no solver fills. */
@@ -80,7 +80,7 @@ function laneHook(
   adapter: Address,
   chain: Chain,
   hook: { lane: BuildLane; fallbackTo: Address },
-  open: { destinationChainId: bigint; outputToken: Hex },
+  open: { destinationChainId: bigint; outputToken: Address },
 ) {
   if (open.destinationChainId !== chain.chainId) {
     throw new Error(
@@ -90,9 +90,8 @@ function laneHook(
   if (isAddressEqual(hook.fallbackTo, zeroAddress)) {
     throw new Error('fallbackTo must not be zero');
   }
-  const [token] = decodeAbiParameters(OUTPUT_TOKEN, open.outputToken);
   const spec = hook.lane(new LaneBuilder([]));
-  const { start, calls } = compileLane(token, spec, [adapter, ...laneSteps(spec).map(step => step.adapter)]);
+  const { start, calls } = compileLane(open.outputToken, spec, [adapter, ...laneSteps(spec).map(step => step.adapter)]);
   return {
     recipient: adapter,
     callbackData: encodeAbiParameters(HOOK_PARAMETERS, [start, hook.fallbackTo, calls]),
@@ -109,10 +108,20 @@ function assertOrder(p: Pick<LifiOpen, 'refundTo' | 'fillWindow' | 'expiryWindow
   }
 }
 
-const OUTPUT_TOKEN = parseAbiParameters('address');
 /** As `LifiIntentAdapter.outputFilled` reads them. */
 const HOOK_PARAMETERS = parseAbiParameters('address, address, (address target, bytes data)[]');
 
-function openArgs({ recipient, minOut, refundTo, ...p }: LifiOpen) {
-  return { ...p, recipient: pad(recipient, { size: 32 }), minOutput: minOut, refundRecipient: refundTo };
+function openArgs({ recipient, minOut, refundTo, outputToken, ...p }: LifiOpen) {
+  return {
+    ...p,
+    recipient: pad(recipient, { size: 32 }),
+    outputToken: outputTokenOf(outputToken),
+    minOutput: minOut,
+    refundRecipient: refundTo,
+  };
+}
+
+/** The order names the native token zero. */
+function outputTokenOf(token: Address) {
+  return pad(isAddressEqual(token, ETH) ? zeroAddress : token, { size: 32 });
 }
