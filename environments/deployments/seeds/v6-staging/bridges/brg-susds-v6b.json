@@ -2,7 +2,6 @@
   "deployment": {
     "underlyingAddress": "0xa080c6e954dc90f64ba6bfeea9033e8bdf29e16e",
     "underlyingCodeHash": "0xe6c9ad2b89920cad308e2cf49e9abe8e46e87f355731479e571b55800525fc05",
-    "bridgeFactory": "bfc-v6",
     "rollupVersion": "679261766",
     "txAmountCap": "5166000000000000000000",
     "rate": "1157407407407407407",
@@ -33,7 +32,7 @@
   },
   "claimFpc": {
     "classId": "0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b",
-    "salt": "0x05ab09341549a3c224b43d411689ab5826e0e3caafcab5e342b6861224f13aa3",
+    "salt": "0x0060a311c0929f2789576d4cd778ce31bee7e026b68db29ef4fd9616ba602605",
     "passwordHash": "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c"
   }
 }
