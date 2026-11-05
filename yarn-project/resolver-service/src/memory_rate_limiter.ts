@@ -27,7 +27,7 @@ export class MemoryRateLimiter implements RateLimiter {
     const bucket = this.buckets.get(key) ?? { tokens: this.requestsPerHour, at: now };
     const tokens = Math.min(
       this.requestsPerHour,
-      bucket.tokens + ((now - bucket.at) * this.requestsPerHour) / MS_PER_HOUR,
+      bucket.tokens + (Math.max(0, now - bucket.at) * this.requestsPerHour) / MS_PER_HOUR,
     );
     if (tokens < 1) {
       this.buckets.set(key, { tokens, at: now });

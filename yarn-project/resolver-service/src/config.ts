@@ -234,6 +234,10 @@ export function loadConfig(): ResolverConfig {
   if (scanFloor !== undefined && !/^[0-9]+$/.test(scanFloor)) {
     throw new Error('OXIDE_RESOLVER_SCAN_FLOOR_BLOCK must be a nonnegative block number');
   }
+  const requestsPerHour = optionalEnv('OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR') ?? '100';
+  if (!/^[1-9][0-9]*$/.test(requestsPerHour)) {
+    throw new Error('OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR must be a positive whole number');
+  }
 
   return {
     mode,
@@ -255,7 +259,7 @@ export function loadConfig(): ResolverConfig {
     // Default to one Ethereum slot; polling faster than blocks land just re-scans the same chain tip.
     pollIntervalMs: parseInt(optionalEnv('OXIDE_RESOLVER_POLL_INTERVAL_MS') ?? '12000', 10),
     dataDir: mode === 'gateway' ? undefined : requireEnv('OXIDE_RESOLVER_DATA_DIR'),
-    requestsPerHour: parseInt(optionalEnv('OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR') ?? '100', 10),
+    requestsPerHour: parseInt(requestsPerHour, 10),
     dbUrl,
     dbSchema: optionalEnv('OXIDE_RESOLVER_DB_SCHEMA'),
     dbCaPath: optionalEnv('OXIDE_RESOLVER_DB_CA_PATH'),
