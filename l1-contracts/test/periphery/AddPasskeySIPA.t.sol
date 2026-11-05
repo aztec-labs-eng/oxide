@@ -476,7 +476,9 @@ contract AddPasskeySIPACallGasTest is AddPasskeySIPASubsidyFixture {
     AddPasskeyIntent memory intent = _addIntent();
     intent.metadata = _metadataOf(metadataLength);
     uint256 estimate = _gasEstimate(intent);
-    uint256 callGas = (estimate * 3) / 2;
+    uint256 intrinsicGas =
+      RelayerTransaction.TX_INTRINSIC_GAS + RelayerTransaction.calldataGas(_userOp(intent).callData);
+    uint256 callGas = ((estimate - intrinsicGas) * 3) / 2;
     assertLe(callGas, MAX_ADD_PASSKEY_CALL_GAS, "the call gas of an add is more than MAX_ADD_PASSKEY_CALL_GAS");
     intent.accountGasLimits = bytes32((VERIFICATION_GAS << 128) | callGas);
 

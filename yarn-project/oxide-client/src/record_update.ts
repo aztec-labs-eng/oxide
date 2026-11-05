@@ -347,7 +347,7 @@ function decodeRevert(data: Hex): string {
 }
 
 /** The intrinsic gas of a call with `data`: the base cost and the calldata cost. */
-function intrinsicGas(data: Hex): bigint {
+export function intrinsicGas(data: Hex): bigint {
   const bytes = hexToBytes(data);
   const zeros = bytes.filter(b => b === 0).length;
   return 21_000n + 4n * BigInt(zeros) + 16n * BigInt(bytes.length - zeros);

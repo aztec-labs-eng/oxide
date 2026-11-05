@@ -42,7 +42,7 @@ import {
   stringToHex,
 } from 'viem';
 
-import { USER_OP_VERIFICATION_GAS, configuredChainId, recordUpdateCalls } from './record_update.js';
+import { USER_OP_VERIFICATION_GAS, configuredChainId, intrinsicGas, recordUpdateCalls } from './record_update.js';
 
 /**
  * A passkey's auth key metadata: version (1 byte) ‖ keccak256(tag ‖ credential ID) ‖ encrypted wallet key. The
@@ -262,7 +262,8 @@ function addPasskeyCallData(
 
 /**
  * The call gas of a passkey addition: {@link padGasEstimate} of the gas that the EntryPoint uses to run `callData` on
- * `owner` now. Throws when the run fails or when the call gas is more than {@link MAX_ADD_PASSKEY_CALL_GAS}.
+ * `owner` now, less the intrinsic gas of a transaction, which the account call does not use. Throws when the run fails
+ * or when the call gas is more than {@link MAX_ADD_PASSKEY_CALL_GAS}.
  */
 async function addPasskeyCallGas(publicClient: PublicClient, owner: Address, callData: Hex): Promise<bigint> {
   let estimate: bigint;
@@ -271,7 +272,7 @@ async function addPasskeyCallGas(publicClient: PublicClient, owner: Address, cal
   } catch (err) {
     throw new Error('The passkey addition fails in a gas estimate', { cause: err });
   }
-  const callGas = padGasEstimate(estimate);
+  const callGas = padGasEstimate(estimate - intrinsicGas(callData));
   if (callGas > MAX_ADD_PASSKEY_CALL_GAS) {
     throw new Error(`The passkey addition needs ${callGas} call gas, more than ${MAX_ADD_PASSKEY_CALL_GAS}`);
   }
