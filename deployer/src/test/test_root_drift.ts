@@ -16,6 +16,7 @@ function driver(t: TestContext) {
     'infra/root/scripts/root_drift.sh',
     'environments/profiles/dev.json',
     'deployer/bash/shared/load_deploy_env.sh',
+    'deployer/bash/shared/ci_ref_allowed.sh',
   ]) {
     mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     copyFileSync(path.join(repo, file), path.join(dir, file));
@@ -44,7 +45,7 @@ function driver(t: TestContext) {
     });
     return { ...result, summary: readFileSync(summary!, 'utf8') };
   };
-  return { planned, drift };
+  return { dir, planned, drift };
 }
 
 const secret = 'https://oncall.invalid/secret';
@@ -102,4 +103,19 @@ test('root_drift.sh exits 0 for a current environment and 1 for a failed plan, a
   result = drift();
   assert.equal(result.status, 1);
   assert.equal(result.summary, '### dev: plan failed\n');
+});
+
+test('ci_ref_allowed.sh --first prints the first ref that the CI role trusts, or main when the profile lists none', t => {
+  const { dir } = driver(t);
+  const profiles = { 'next-first': { ciAllowedRefs: ['refs/heads/next', 'refs/heads/main'] }, unlisted: {} };
+  for (const [name, profile] of Object.entries(profiles)) {
+    writeFileSync(path.join(dir, `environments/profiles/${name}.json`), JSON.stringify(profile));
+  }
+  const first = (environment: string) =>
+    spawnSync('bash', [path.join(dir, 'deployer/bash/shared/ci_ref_allowed.sh'), '--first'], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, TARGET_ENVIRONMENT: environment },
+    }).stdout;
+  assert.equal(first('next-first'), 'refs/heads/next\n');
+  assert.equal(first('unlisted'), 'refs/heads/main\n');
 });

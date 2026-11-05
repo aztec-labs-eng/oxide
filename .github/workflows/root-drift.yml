@@ -1,0 +1,164 @@
+name: Root drift check
+run-name: Root drift check / ${{ inputs.environment || 'all environments' }}
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to check; empty checks every environment profile
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: root-drift-${{ github.ref }}-${{ inputs.environment || 'all' }}
+  cancel-in-progress: false
+
+jobs:
+  environments:
+    name: Select the environments that this ref checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      here: ${{ steps.select.outputs.here }}
+      elsewhere: ${{ steps.select.outputs.elsewhere }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+      - name: Select the environments
+        id: select
+        env:
+          REQUESTED: ${{ inputs.environment }}
+        run: |
+          set -euo pipefail
+          here=() elsewhere=()
+          if [[ -n $REQUESTED ]]; then
+            [[ -f environments/profiles/$REQUESTED.json ]] || { echo "No profile environments/profiles/$REQUESTED.json." >&2; exit 1; }
+            TARGET_ENVIRONMENT=$REQUESTED bash deployer/bash/shared/ci_ref_allowed.sh "$GITHUB_REF" || {
+              echo "The CI role of $REQUESTED does not trust $GITHUB_REF; run this workflow on a ref in its ciAllowedRefs." >&2
+              exit 1
+            }
+            here=("$REQUESTED")
+          else
+            for profile in environments/profiles/*.json; do
+              environment=$(basename "$profile" .json)
+              ref=$(TARGET_ENVIRONMENT=$environment bash deployer/bash/shared/ci_ref_allowed.sh --first)
+              if [[ $ref == "$GITHUB_REF" ]]; then
+                here+=("$environment")
+              else
+                elsewhere+=("$environment=${ref#refs/heads/}")
+              fi
+            done
+          fi
+          {
+            echo "here=$(printf '%s\n' "${here[@]}" | jq -Rnc '[inputs | select(. != "")]')"
+            echo "elsewhere=$(printf '%s\n' "${elsewhere[@]}" | jq -Rnc '[inputs | select(. != "")]')"
+          } >> "$GITHUB_OUTPUT"
+
+  dispatch:
+    name: Start a run on the first trusted ref of each other environment
+    needs: environments
+    if: needs.environments.outputs.elsewhere != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start the runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ELSEWHERE: ${{ needs.environments.outputs.elsewhere }}
+        run: |
+          set -uo pipefail
+          failed=()
+          while IFS='=' read -r environment branch; do
+            if gh workflow run root-drift.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" -f environment="$environment"; then
+              echo "- $environment: checked in a separate run on $branch" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- $environment: could not start a run on $branch" >> "$GITHUB_STEP_SUMMARY"
+              failed+=("$environment")
+            fi
+          done < <(jq -r '.[]' <<< "$ELSEWHERE")
+          [[ ${#failed[@]} -eq 0 ]] || { echo "Could not start: ${failed[*]}" >&2; exit 1; }
+
+  plan:
+    name: Plan ${{ matrix.environment }}
+    needs: environments
+    if: needs.environments.outputs.here != '[]'
+    runs-on: ubuntu-24.04
+    environment: ${{ matrix.environment }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJSON(needs.environments.outputs.here) }}
+    env:
+      TARGET_ENVIRONMENT: ${{ matrix.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.22.1'
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: '1.15.6'
+          terraform_wrapper: false
+      - name: Select the AWS region of the environment
+        run: echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Install deployment dependencies
+        uses: ./.github/actions/setup-deployment-tools
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+
+      - name: Mask the OnCall URL, because the plan step writes the wrapper output to a file
+        run: source deployer/bash/shared/load_deploy_env.sh ALERTS_ONCALL_SNS_URL
+      - name: Initialize the root
+        run: infra/root/scripts/root_terraform.sh "$TARGET_ENVIRONMENT" init -no-color
+      - name: Plan the root
+        id: plan
+        run: |
+          set +e
+          infra/root/scripts/root_drift.sh "$TARGET_ENVIRONMENT"
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Send a notice to the Oxide alerts channel
+        if: ${{ !cancelled() && steps.plan.outputs.code != '0' }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.OXIDE_ALERTS_SLACK_WEBHOOK_URL }}
+          CODE: ${{ steps.plan.outputs.code }}
+        run: |
+          set -euo pipefail
+          case $CODE in
+            2) result='out of date. Apply the root with infra/root/scripts/root_terraform.sh.' ;;
+            1) result='plan failed. Read the log of the plan step.' ;;
+            *)
+              result='check failed before the plan. Read the log of the job.'
+              echo "### $TARGET_ENVIRONMENT: check failed" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+          esac
+          [[ -n $SLACK_WEBHOOK_URL ]] || {
+            echo 'The repository secret OXIDE_ALERTS_SLACK_WEBHOOK_URL is empty, so no notice was sent. Set it to the Slack incoming webhook of the Oxide alerts channel.' >&2
+            exit 1
+          }
+          text="Root Terraform of $TARGET_ENVIRONMENT on $GITHUB_REF_NAME: $result $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          jq -n --arg text "$text" '{text: $text}' |
+            curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK_URL"
+      - name: Fail when the environment is not current
+        if: ${{ !cancelled() && steps.plan.outputs.code != '0' }}
+        run: |
+          echo "$TARGET_ENVIRONMENT is not current." >&2
+          exit 1
