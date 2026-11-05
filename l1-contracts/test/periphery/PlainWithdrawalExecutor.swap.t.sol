@@ -216,7 +216,7 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
   }
 
   function test_GivenARouteOtherThanUsdcUsdtOrDai_WhenRelayed_ThenItReverts() external {
-    uint8[3] memory routes = [ROUTE_ETH, 4, type(uint8).max];
+    uint8[3] memory routes = [uint8(3), 4, type(uint8).max];
     for (uint256 i = 0; i < routes.length; i++) {
       _assertRelayReverts(
         _withdrawalArgs(_swapPayload(alice, TIP, routes[i], 0), AMOUNT, 0),

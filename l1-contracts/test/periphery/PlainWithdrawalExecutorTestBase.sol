@@ -16,8 +16,7 @@ abstract contract PlainWithdrawalExecutorHelpers is MultiStepExecutorHelpers {
 
   uint8 internal constant ROUTE_USDC = 0;
   uint8 internal constant ROUTE_USDT = 1;
-  uint8 internal constant ROUTE_ETH = 2;
-  uint8 internal constant ROUTE_DAI = 3;
+  uint8 internal constant ROUTE_DAI = 2;
 
   function _recoveryAccount() internal pure returns (address) {
     return vm.addr(RECOVERY_KEY);

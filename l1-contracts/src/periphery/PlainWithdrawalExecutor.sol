@@ -56,7 +56,7 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
 
   uint8 public constant ROUTE_USDC = 0;
   uint8 public constant ROUTE_USDT = 1;
-  uint8 public constant ROUTE_DAI = 3;
+  uint8 public constant ROUTE_DAI = 2;
 
   uint256 internal constant WAD = 1e18;
 
