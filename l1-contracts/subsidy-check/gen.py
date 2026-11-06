@@ -8,7 +8,8 @@
   staging of each row, in the order that the measurements need: the deposit rows, then the registration rows.
 
 Run: python3 -I gen.py           writes the files.
-     python3 -I gen.py --check   fails when a file is stale, or when a routed flow or a gas row has no check.
+     python3 -I gen.py --check   fails when a file is stale, when a routed flow or a gas row has no check, or when two
+                                 forwarding tables of an env route one row, so that two flows have one test name.
 """
 
 import difflib
@@ -105,6 +106,13 @@ def pins_source(rows: dict[str, dict]) -> str:
 
 def problems(found: list[flows.Flow], flow_problems: list[str], rows: dict[str, dict]) -> list[str]:
     out = list(flow_problems)
+    ids = [f.id for f in found]
+    for twice in sorted({i for i in ids if ids.count(i) > 1}):
+        env, row = twice.split("/")[:2]
+        out.append(
+            f"two forwarding tables of {env} route the row {row}, so the flow {twice} has two tests with one name. "
+            "Route each row in one table of the env"
+        )
     for stale in sorted(flows.GAP_FLOWS.keys() - {f.id for f in found}):
         out.append(f"flows.GAP_FLOWS names {stale}, which is not a mainnet flow")
     for name, g in rows.items():
