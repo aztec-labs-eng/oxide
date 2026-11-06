@@ -14,7 +14,7 @@ Forge can make the storage of an account cold again, but not the account. Thus e
 
 The unit tests read a mock price feed, which uses less gas than the Chainlink feed. [DepositSubsidy.gasRows.fork.t.sol](../../test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol) relays each mainnet deposit flow with the mainnet tokens and the Chainlink ETH/USD feed, and pins its gas row in the [subsidy check](../../subsidy-check/README.md#gas-rows). It also checks that `subsidyGas` is at most `gasUsed`, for a relayer that holds the payout token and for one that does not. The USDC and USDT sweeps swap to DAI through the Curve 3pool, also from a SIPA that already holds DAI.
 
-The `e2e_deposit_subsidy` ladder checks each payment against the gas in the receipt of its relayer transaction.
+The `e2e_deposit_subsidy/sweeps` suite checks the gas rows of three flows against the receipts of their relayer transactions.
 
 ### Gas refunds
 
