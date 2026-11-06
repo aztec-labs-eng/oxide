@@ -37,6 +37,8 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
     uint256 escalations;
     uint256 simulatedPayout;
     uint256 zeroCoverGas;
+    uint256 zeroCoverGross;
+    uint256 zeroCoverRefund;
     uint256 simulatedGas;
     uint256 confirmationLimit;
     uint256 gasToCover;
@@ -162,6 +164,8 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
     (ok, _s.simulatedPayout, _s.zeroCoverGas) =
       _send(_relayer, _r.sipa, _outer(_r, _s, 0, 0, 0), RelayerCoverRule.SIMULATION_GAS_LIMIT);
     require(ok, "the payout simulation reverted");
+    _s.zeroCoverGross = lastGross;
+    _s.zeroCoverRefund = lastRefund;
     vm.revertToState(_snapshot);
 
     bytes memory withPayout = _outer(_r, _s, _s.simulatedPayout, 0, 0);
@@ -196,7 +200,7 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
     console2.log("  zero-cover gas", s.zeroCoverGas, "simulated gas", s.simulatedGas);
     console2.log("  gas to cover", s.gasToCover, "quoted", s.quoted);
     console2.log("  simulated payout", s.simulatedPayout, "payout", s.payout);
-    console2.log("  gross", lastGross, "refund", lastRefund);
+    console2.log("  zero-cover gross", s.zeroCoverGross, "zero-cover refund", s.zeroCoverRefund);
     console2.log("  confirmation limit", s.confirmationLimit, "escalations", s.escalations);
     assertEq(s.escalations, 0, "the relayer's first gas limit does not confirm, so it raises the limit");
     assertTrue(s.sent, "the relayer defers this flow at the fork's ETH price");
@@ -258,6 +262,7 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
     console2.log("settlement", _row);
     console2.log("  zero-cover gas", s.zeroCoverGas, "simulated gas", s.simulatedGas);
     console2.log("  gas to cover", s.gasToCover, "quoted", s.quoted);
+    console2.log("  zero-cover gross", s.zeroCoverGross, "zero-cover refund", s.zeroCoverRefund);
     console2.log("  confirmation limit", s.confirmationLimit, "escalations", s.escalations);
     assertEq(s.escalations > 0, _escalates, "the gap's issue does not state whether the relayer raises its gas limit");
     Corner memory c = _corner(r, s);
