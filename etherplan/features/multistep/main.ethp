@@ -89,6 +89,14 @@ resource "contract" "lifiIntentAdapter" {
   args = []
 }
 
+resource "contract" "userOpAdapter" {
+  artifact = "../../../dist/l1_contracts/artifacts/UserOpAdapter.sol/UserOpAdapter.json"
+  source = "src/periphery/adapters/UserOpAdapter.sol"
+  name = "UserOpAdapter"
+  salt = derive
+  args = []
+}
+
 resource "contract" "checkAdapter" {
   artifact = "../../../dist/l1_contracts/artifacts/CheckAdapter.sol/CheckAdapter.json"
   source = "src/periphery/adapters/CheckAdapter.sol"

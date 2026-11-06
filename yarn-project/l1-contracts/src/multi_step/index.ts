@@ -14,4 +14,5 @@ export * from './steps/maker_psm.js';
 export * from './steps/portal_deposit.js';
 export * from './steps/sky_converter.js';
 export * from './steps/uniswap_v3.js';
+export * from './steps/user_op.js';
 export * from './steps/weth.js';

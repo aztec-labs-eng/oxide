@@ -589,6 +589,7 @@ test('feature pins of the multistep project are empty, since no constructor crea
     'ERC4626Adapter',
     'PortalDepositAdapter',
     'LifiIntentAdapter',
+    'UserOpAdapter',
     'CheckAdapter',
     'UniswapV3Adapter',
     'WethAdapter',

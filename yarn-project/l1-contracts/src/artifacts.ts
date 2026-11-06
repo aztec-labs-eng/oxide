@@ -37,6 +37,7 @@ export { PortalDepositAdapterAbi, PortalDepositAdapterBytecode } from './abis/Po
 export { AcrossAdapterAbi, AcrossAdapterBytecode } from './abis/AcrossAdapter.js';
 export { CctpAdapterAbi, CctpAdapterBytecode } from './abis/CctpAdapter.js';
 export { LifiIntentAdapterAbi, LifiIntentAdapterBytecode } from './abis/LifiIntentAdapter.js';
+export { UserOpAdapterAbi, UserOpAdapterBytecode } from './abis/UserOpAdapter.js';
 export { CheckAdapterAbi, CheckAdapterBytecode } from './abis/CheckAdapter.js';
 export { MigrationSubsidyAbi, MigrationSubsidyBytecode } from './abis/MigrationSubsidy.js';
 export { ProverSubsidyAbi, ProverSubsidyBytecode } from './abis/ProverSubsidy.js';
