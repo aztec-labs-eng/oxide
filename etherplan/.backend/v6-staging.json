@@ -1,6 +1,6 @@
 {
   "bucket": "oxide-etherplan-v6-staging-469938015483",
-  "confirmations": 5,
+  "confirmations": 1,
   "kmsKeyId": "arn:aws:kms:us-east-1:469938015483:key/2686a544-ce50-4402-8acc-61e2d904f2cb",
   "region": "us-east-1",
   "tableName": "oxide-etherplan-v6-staging"
