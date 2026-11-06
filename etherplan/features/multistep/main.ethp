@@ -1,0 +1,164 @@
+# Multi-step feature: the MultiStepExecutor and the adapters its routes call. The executor and the adapters hold no
+# state and serve every Portal of the L2, so the feature binds no bridge.
+
+chain_id = var.chainId
+mixer = var.mixer
+
+# External contracts
+
+resource "external" "uniswapUniversalRouter" {
+  address = var.uniswapUniversalRouterAddress
+  code_hash = var.uniswapUniversalRouterCodeHash
+}
+
+resource "external" "weth" {
+  address = var.wethAddress
+  code_hash = var.wethCodeHash
+}
+
+resource "external" "acrossSpokePool" {
+  address = var.acrossSpokePoolAddress
+  code_hash = var.acrossSpokePoolCodeHash
+}
+
+resource "external" "cctpTokenMessenger" {
+  address = var.cctpTokenMessengerAddress
+  code_hash = var.cctpTokenMessengerCodeHash
+}
+
+resource "external" "usdc" {
+  address = var.usdcAddress
+  code_hash = var.usdcCodeHash
+}
+
+resource "external" "skyDaiUsds" {
+  enabled = var.chainId == 1
+  address = var.skyDaiUsdsAddress
+  code_hash = var.skyDaiUsdsCodeHash
+}
+
+# Executor
+
+resource "contract" "multiStepExecutor" {
+  artifact = "../../../dist/l1_contracts/artifacts/MultiStepExecutor.sol/MultiStepExecutor.json"
+  source = "src/periphery/MultiStepExecutor.sol"
+  name = "MultiStepExecutor"
+  salt = derive
+  args = []
+}
+
+# Adapters
+
+resource "contract" "curveAdapter" {
+  artifact = "../../../dist/l1_contracts/artifacts/CurveAdapter.sol/CurveAdapter.json"
+  source = "src/periphery/adapters/CurveAdapter.sol"
+  name = "CurveAdapter"
+  salt = derive
+  args = []
+}
+
+resource "contract" "makerPsmAdapter" {
+  artifact = "../../../dist/l1_contracts/artifacts/MakerPsmAdapter.sol/MakerPsmAdapter.json"
+  source = "src/periphery/adapters/MakerPsmAdapter.sol"
+  name = "MakerPsmAdapter"
+  salt = derive
+  args = []
+}
+
+resource "contract" "erc4626Adapter" {
+  artifact = "../../../dist/l1_contracts/artifacts/ERC4626Adapter.sol/ERC4626Adapter.json"
+  source = "src/periphery/adapters/ERC4626Adapter.sol"
+  name = "ERC4626Adapter"
+  salt = derive
+  args = []
+}
+
+resource "contract" "portalDepositAdapter" {
+  artifact = "../../../dist/l1_contracts/artifacts/PortalDepositAdapter.sol/PortalDepositAdapter.json"
+  source = "src/periphery/adapters/PortalDepositAdapter.sol"
+  name = "PortalDepositAdapter"
+  salt = derive
+  args = []
+}
+
+resource "contract" "lifiIntentAdapter" {
+  artifact = "../../../dist/l1_contracts/artifacts/LifiIntentAdapter.sol/LifiIntentAdapter.json"
+  source = "src/periphery/adapters/LifiIntentAdapter.sol"
+  name = "LifiIntentAdapter"
+  salt = derive
+  args = []
+}
+
+resource "contract" "uniswapV3Adapter" {
+  artifact = "../../../dist/l1_contracts/artifacts/UniswapV3Adapter.sol/UniswapV3Adapter.json"
+  source = "src/periphery/adapters/UniswapV3Adapter.sol"
+  name = "UniswapV3Adapter"
+  salt = derive
+  args = [externals.uniswapUniversalRouter.address]
+  after = [externals.uniswapUniversalRouter]
+}
+
+resource "check" "uniswapV3AdapterState" {
+  target = contracts.uniswapV3Adapter
+  UNIVERSAL_ROUTER = externals.uniswapUniversalRouter.address
+}
+
+resource "contract" "wethAdapter" {
+  artifact = "../../../dist/l1_contracts/artifacts/WethAdapter.sol/WethAdapter.json"
+  source = "src/periphery/adapters/WethAdapter.sol"
+  name = "WethAdapter"
+  salt = derive
+  args = [externals.weth.address]
+  after = [externals.weth]
+}
+
+resource "check" "wethAdapterState" {
+  target = contracts.wethAdapter
+  WETH = externals.weth.address
+}
+
+resource "contract" "acrossAdapter" {
+  artifact = "../../../dist/l1_contracts/artifacts/AcrossAdapter.sol/AcrossAdapter.json"
+  source = "src/periphery/adapters/AcrossAdapter.sol"
+  name = "AcrossAdapter"
+  salt = derive
+  args = [externals.acrossSpokePool.address]
+  after = [externals.acrossSpokePool]
+}
+
+resource "check" "acrossAdapterState" {
+  target = contracts.acrossAdapter
+  SPOKE_POOL = externals.acrossSpokePool.address
+}
+
+resource "contract" "cctpAdapter" {
+  artifact = "../../../dist/l1_contracts/artifacts/CctpAdapter.sol/CctpAdapter.json"
+  source = "src/periphery/adapters/CctpAdapter.sol"
+  name = "CctpAdapter"
+  salt = derive
+  args = [externals.cctpTokenMessenger.address, externals.usdc.address]
+  after = [externals.cctpTokenMessenger, externals.usdc]
+}
+
+resource "check" "cctpAdapterState" {
+  target = contracts.cctpAdapter
+  TOKEN_MESSENGER = externals.cctpTokenMessenger.address
+  USDC = externals.usdc.address
+}
+
+# The Sky converter exists on mainnet only.
+
+resource "contract" "skyConverterAdapter" {
+  enabled = var.chainId == 1
+  artifact = "../../../dist/l1_contracts/artifacts/SkyConverterAdapter.sol/SkyConverterAdapter.json"
+  source = "src/periphery/adapters/SkyConverterAdapter.sol"
+  name = "SkyConverterAdapter"
+  salt = derive
+  args = [externals.skyDaiUsds.address]
+  after = [externals.skyDaiUsds]
+}
+
+resource "check" "skyConverterAdapterState" {
+  target = contracts.skyConverterAdapter
+  CONVERTER = externals.skyDaiUsds.address
+}
