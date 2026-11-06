@@ -123,7 +123,7 @@ jobs:
         # the gate does not read them, so they are skipped too, together with test/generated, whose tests deploy them.
         # test/mocks is skipped too: periphery mocks such as MockAcrossSpokePool overflow the stack with the optimizer
         # off, and a core test that imports a mock still compiles it. `forge test` above still runs them.
-        run: aztec-forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**' --skip 'test/fork/**' --skip 'src/generated/**' --skip 'test/generated/**' --skip 'test/mocks/**'
+        run: aztec-forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**' --skip 'test/fork/**' --skip 'test/subsidy-check/**' --skip 'src/generated/**' --skip 'test/generated/**' --skip 'test/mocks/**'
 
       - name: Gate core src coverage at ${{ env.OXIDE_COVERAGE_MIN }}%
         working-directory: l1-contracts
