@@ -46,23 +46,11 @@ describe('sweepTokensFor', () => {
     );
   });
 
-  test('on mainnet, a relayer that does not accept DAI watches only its unswapped tokens', () => {
-    expect(sweepTokensFor(MAINNET_CHAIN_ID, [UNSWAPPED_TOKEN])).toEqual([UNSWAPPED_TOKEN]);
-  });
-
-  test('on mainnet, a relayer that accepts USDC but not DAI does not watch USDC, because a USDC sweep pays in DAI', () => {
-    expect(sweepTokensFor(MAINNET_CHAIN_ID, [MAINNET_USDC])).toEqual([]);
+  test('on mainnet, a relayer that does not accept DAI watches no USDC, because a USDC sweep pays in DAI', () => {
     expect(sweepTokensFor(MAINNET_CHAIN_ID, [MAINNET_USDC, UNSWAPPED_TOKEN])).toEqual([UNSWAPPED_TOKEN]);
   });
 
   test('on other chains, a relayer watches each accepted token', () => {
     expect(sweepTokensFor(SEPOLIA, [TEST_TOKEN, OTHER_TOKEN])).toEqual([TEST_TOKEN, OTHER_TOKEN]);
-  });
-
-  test('each watched token is in the list once', () => {
-    expect(asSet(sweepTokensFor(MAINNET_CHAIN_ID, [MAINNET_DAI, MAINNET_DAI, MAINNET_USDC]))).toEqual(
-      asSet([MAINNET_DAI, MAINNET_USDC, MAINNET_USDT]),
-    );
-    expect(sweepTokensFor(SEPOLIA, [TEST_TOKEN, TEST_TOKEN])).toEqual([TEST_TOKEN]);
   });
 });

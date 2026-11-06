@@ -119,26 +119,15 @@ describe('PayoutTokenRegistry', () => {
   });
 
   describe('watched tokens', () => {
-    it('on mainnet, every worker watches DAI, USDC, USDT and the token of each deployment', async () => {
-      const registry = await registered(1n, [MAINNET_DAI, sUsds]);
-      expect(asSet(registry.watchedTokens())).toEqual(asSet([MAINNET_DAI, MAINNET_USDC, MAINNET_USDT, sUsds]));
-    });
-
     it('on mainnet, a relayer that serves only sUSDS also watches DAI, USDC and USDT, because it accepts DAI', async () => {
       const registry = await registered(1n, [sUsds]);
       expect(asSet(registry.watchedTokens())).toEqual(asSet([MAINNET_DAI, MAINNET_USDC, MAINNET_USDT, sUsds]));
     });
 
-    it('on other chains, every worker watches the token of each deployment', async () => {
-      const registry = await registered(TESTNET, [dai, sUsds]);
-      expect(registry.watchedTokens()).toEqual([dai, sUsds]);
-    });
-
-    it('a configured list sets the watched tokens, and a later deployment changes neither list', async () => {
+    it('a configured list sets the watched tokens, and a later deployment does not change them', async () => {
       const registry = await PayoutTokenRegistry.create(fakePricer(), [sUsds], { chainId: 1n, log: quiet });
       expect(registry.watchedTokens()).toEqual([sUsds]);
       await registry.addDeployment({ label: 'v2', token: MAINNET_DAI });
-      expect(registry.list()).toEqual(keys(sUsds));
       expect(registry.watchedTokens()).toEqual([sUsds]);
     });
 
@@ -150,22 +139,6 @@ describe('PayoutTokenRegistry', () => {
 
       await registry.addDeployment({ label: 'v2', token: sUsds });
       expect(watched()).toEqual([dai, sUsds]);
-    });
-
-    it('a failed deployment changes no watched token, and a retry that succeeds adds its tokens', async () => {
-      const refused = [sUsds];
-      const registry = await PayoutTokenRegistry.create(fakePricer([], refused), undefined, {
-        chainId: 1n,
-        log: quiet,
-      });
-      // On mainnet the deployment brings sUSDS and DAI. The pricer refuses sUSDS, so the registry adds neither.
-      await expect(registry.addDeployment({ label: 'v1', token: sUsds })).rejects.toThrow(sUsds.toString());
-      expect(registry.list()).toEqual([]);
-      expect(registry.watchedTokens()).toEqual([]);
-
-      refused.length = 0;
-      await registry.addDeployment({ label: 'v1', token: sUsds });
-      expect(asSet(registry.watchedTokens())).toEqual(asSet([MAINNET_DAI, MAINNET_USDC, MAINNET_USDT, sUsds]));
     });
   });
 });

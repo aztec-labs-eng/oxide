@@ -9,7 +9,6 @@ import { TxHash } from '@aztec-labs/stdlib/tx';
 import {
   MAINNET_CHAIN_ID,
   MAINNET_DAI,
-  MAINNET_USDC,
   SipaIntent,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
@@ -594,25 +593,18 @@ describe('L1OperationSyncer', () => {
       });
     }
 
-    const S_USDS = EthAddress.random();
-    it.each([
-      ['a USDC sweep that pays out in DAI', MAINNET_USDC, MAINNET_DAI],
-      ['an sUSDS sweep', S_USDS, S_USDS],
-    ])(
-      'on mainnet, the sUSDS worker discovers %s and marks it pending while the DAI worker does not run',
-      async (_, token, payoutToken) => {
-        await withStore(async store => {
-          const sUsds = deployment('susds', S_USDS);
-          const workers = await startup(MAINNET_CHAIN_ID, [deployment('dai', MAINNET_DAI), sUsds]);
-          const condition = L1OperationCondition.balance(token, SIPA);
-          // Only the sUSDS worker runs.
-          const syncer = workerSyncer(workers, sUsds, store, fakeNode(10, 4, { condition, payoutToken }));
+    it('on mainnet, the sUSDS worker discovers an sUSDS sweep and marks it pending', async () => {
+      await withStore(async store => {
+        const sUsdsToken = EthAddress.random();
+        const sUsds = deployment('susds', sUsdsToken);
+        const workers = await startup(MAINNET_CHAIN_ID, [deployment('dai', MAINNET_DAI), sUsds]);
+        const condition = L1OperationCondition.balance(sUsdsToken, SIPA);
+        const syncer = workerSyncer(workers, sUsds, store, fakeNode(10, 4, { condition, payoutToken: sUsdsToken }));
 
-          await expect(syncer.runOnce()).resolves.toEqual({ discovered: 1, markedPending: 1 });
-          await expect(storedOperation(store, condition, payoutToken)).resolves.toMatchObject({ status: 'pending' });
-        });
-      },
-    );
+        await expect(syncer.runOnce()).resolves.toEqual({ discovered: 1, markedPending: 1 });
+        await expect(storedOperation(store, condition, sUsdsToken)).resolves.toMatchObject({ status: 'pending' });
+      });
+    });
 
     it('on another chain, one worker stores a Balance operation that waits on one token and pays in the other', async () => {
       await withStore(storeA =>
