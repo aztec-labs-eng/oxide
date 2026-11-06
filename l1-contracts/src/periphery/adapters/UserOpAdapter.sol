@@ -21,6 +21,9 @@ contract UserOpAdapter is CoreAdapter {
   // solhint-disable-next-line oxide/no-comments
   /// @notice A user op can fail without a revert. If necessary, add a postcondition check after this call.
   function handleUserOp(HandleUserOp calldata _op) external {
+    if (ENTRY_POINT.getNonce(_op.sender, uint192(_op.nonce >> 64)) > _op.nonce) {
+      return;
+    }
     PackedUserOperation[] memory ops = new PackedUserOperation[](1);
     ops[0].sender = _op.sender;
     ops[0].nonce = _op.nonce;
