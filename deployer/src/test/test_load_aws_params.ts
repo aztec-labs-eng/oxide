@@ -48,7 +48,7 @@ writeFileSync(
     [`${prefix}/RELEASE_BUCKET`]: { Value: 'releases-bucket', Type: 'String' },
     [`${prefix}/PORTAL_OWNER`]: { Value: '0x1111111111111111111111111111111111111111', Type: 'String' },
     [`${prefix}/L2_DEPLOYER_SECRET`]: { Value: 'wrong-store', Type: 'SecureString' },
-    [`${prefix}/RESOLVER_SDN_URL`]: { Value: 'REPLACE_ME', Type: 'String' },
+    [`${prefix}/NAME_MAX_SPEND_WEI`]: { Value: 'REPLACE_ME', Type: 'String' },
   }),
 );
 writeFileSync(
@@ -178,7 +178,7 @@ test('Terraform vars use SSM; secrets use Secrets Manager and are masked in GitH
 
 test('missing, placeholder, and unknown inputs fail; optional vars stay unset', () => {
   assert.match(load(['BRIDGE_MAX_SPEND_WEI']).stderr, /Missing deployment input: BRIDGE_MAX_SPEND_WEI/);
-  assert.match(load(['RESOLVER_SDN_URL']).stderr, /empty or placeholder/);
+  assert.match(load(['NAME_MAX_SPEND_WEI']).stderr, /empty or placeholder/);
   assert.match(load(['NOT_IN_CATALOG']).stderr, /Unknown deployment input/);
   assert.match(load(['L1_RPC_URL'], { FAKE_ACCOUNT: '111111111111' }).stderr, /expected 537528034684/);
   const optional = load(['RELAYER_ALLOW_UNPROFITABLE'], { UNIT_ID: 'rly-v1' });

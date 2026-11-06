@@ -66,30 +66,6 @@ variable "waf_ip_rate_limit" {
   type    = number
   default = 1000
 }
-variable "watcher_az_index" {
-  type    = number
-  default = 0
-  validation {
-    condition     = contains([0, 1], var.watcher_az_index)
-    error_message = "watcher_az_index must be 0 or 1."
-  }
-}
-variable "watcher_volume_size_gb" {
-  type    = number
-  default = 30
-}
-variable "watcher_age_alarm_seconds" {
-  type    = number
-  default = 300
-}
-variable "watcher_scan_lag_alarm_blocks" {
-  type    = number
-  default = 1000
-}
-variable "funded_oldest_age_alarm_seconds" {
-  type    = number
-  default = 3600
-}
 variable "db_connection_alarm_threshold" {
   type    = number
   default = 50

@@ -6,7 +6,6 @@ const SERVICES = [
   [/^\/oxide\/tee\/[^/]+\/router$/, 'oxide-tee-router', 'aws_ecs'],
   [/^\/oxide\/tee\/[^/]+\/registrar$/, 'oxide-tee-registrar', 'aws_ecs'],
   [/^\/oxide\/relayer\/[^/]+\/[^/]+$/, 'oxide-relayer', 'aws_ec2'],
-  [/^\/oxide\/resolver\/[^/]+\/[^/]+\/watcher$/, 'oxide-resolver-watcher', 'aws_ec2'],
   // Resolver function names can be hashed.
   [/^\/aws\/lambda\/oxide-resolver-.+-gateway$/, 'oxide-resolver-gateway', 'aws_lambda'],
   [/^\/aws\/lambda\/oxide-resolver-.+-origin-authorizer$/, 'oxide-resolver-origin-authorizer', 'aws_lambda'],

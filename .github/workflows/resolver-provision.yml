@@ -1,7 +1,7 @@
 name: Provision resolver operator
 
 # The two slow, dependency-free halves of a resolver operator deployment, run alongside the name units:
-#   foundation: data stores, edge and IAM of the operator, the database bootstrap, and the watcher's L2 funding
+#   foundation: data stores, edge and IAM of the operator, and the database bootstrap
 #   image: the resolver service image, built and published for the operator
 # names-deploy.yml's operator stage then only applies the runtime that needs the contracts, channel and image.
 
@@ -21,10 +21,6 @@ on:
       unit_id:
         required: true
         type: string
-      l2_reference:
-        description: Revision reference JSON of a unit on the L2 of the operator, such as a bridge factory; the foundation funds the watcher on that L2
-        required: false
-        type: string
   workflow_dispatch:
     inputs:
       environment:
@@ -37,10 +33,6 @@ on:
       unit_id:
         description: ID of the resolver operator (rop-*)
         required: true
-        type: string
-      l2_reference:
-        description: Revision reference JSON of a unit on the operator's L2, such as a bridge factory (foundation)
-        required: false
         type: string
 
 permissions:
@@ -67,7 +59,6 @@ jobs:
       STAGE: ${{ inputs.stage }}
       UNIT_ID: ${{ inputs.unit_id }}
       OPERATOR_ID: ${{ inputs.unit_id }}
-      L2_REFERENCE: ${{ inputs.l2_reference }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -114,15 +105,12 @@ jobs:
           printf 'bucket = "%s"\nregion = "%s"\n' "$RESOLVER_STATE_BUCKET" "$AWS_REGION" \
             > "$RUNNER_TEMP/names/resolver-backend.hcl"
 
-      # Foundation: data stores, edge, IAM; then the one-time database bootstrap and the watcher's L2 account.
+      # Foundation: data stores, edge, IAM; then the one-time database bootstrap.
       - name: Prepare foundation inputs
         if: ${{ inputs.stage == 'foundation' }}
         run: |
           set -euo pipefail
-          [[ -n $L2_REFERENCE ]] || { echo 'l2 reference is required for foundation' >&2; exit 1; }
-          printf '%s' "$L2_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/names/l2-ref.json"
           corepack yarn deploy prepare_foundation "$TARGET_ENVIRONMENT" "$UNIT_ID" "$RUNNER_TEMP/names"
-          node deployer/dist/cli.js select_l2 --github-env "$NAMES_RELEASE_BUCKET" "$RUNNER_TEMP/names/l2-ref.json"
       - name: Ensure resolver foundation
         if: ${{ inputs.stage == 'foundation' }}
         run: |
@@ -141,22 +129,6 @@ jobs:
       - name: Configure the database URL
         if: ${{ inputs.stage == 'foundation' }}
         run: corepack yarn deploy configure_resolver_db_url "$RUNNER_TEMP/names/resolver-foundation.json"
-      - name: Restore Aztec toolchain
-        if: ${{ inputs.stage == 'foundation' }}
-        uses: ./.github/actions/setup-aztec-toolchain
-        with:
-          install-node: "false"
-      - name: Fund the watcher account
-        if: ${{ inputs.stage == 'foundation' }}
-        run: |
-          set -euo pipefail
-          # The environment's operations funder deploys and funds the watcher's L2 account, which pays for its
-          # broadcasts, before the operator stage requires it.
-          # Known risk: the fleet provision job funds its registrar from the same key, so an overlap can collide on the L1 nonce.
-          source deployer/bash/shared/load_deploy_env.sh OPERATIONS_FUNDER_PRIVATE_KEY
-          RELEASE_BUCKET=$NAMES_RELEASE_BUCKET node deployer/dist/cli.js fund_l2_account \
-            "$(jq -er '.secret_arns.value["l2-account-secret"]' "$RUNNER_TEMP/names/resolver-foundation.json")" \
-            schnorr 10000000000000000000 100000000000000000000
       - name: Select the foundation receipt
         if: ${{ inputs.stage == 'foundation' }}
         run: cp "$RUNNER_TEMP/names/bootstrap-ref.json" "$RUNNER_TEMP/names/unit-ref.json"
@@ -184,16 +156,8 @@ jobs:
         uses: ./.github/actions/setup-yarn-project-dependencies
         with:
           cache-scope: gantry-oxide-builder
-      - name: Restore compiled Noir artifacts
-        id: noir-build-cache
-        if: ${{ inputs.stage == 'image' }}
-        uses: ./.github/actions/restore-noir-build-cache
-        with:
-          save: "false"
       - name: Prepare pinned image and circuit inputs
         if: ${{ inputs.stage == 'image' }}
-        env:
-          NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
         run: bash deployer/bash/resolver/prepare-resolver-image.sh --dependencies-ready
       - name: Build and smoke test resolver image
         if: ${{ inputs.stage == 'image' }}

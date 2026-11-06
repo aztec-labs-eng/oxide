@@ -93,8 +93,13 @@ describe('resolver service e2e', () => {
     ]);
     let nameRegistryAddress: Address;
     let accountMetadataRegistryAddress: Address;
-    ({ forwardingTableAddress, nameRegistryAddress, accountMetadataRegistryAddress, sipaFactoryAddress, sipaResolverAddress } =
-      await deployResolverStack({ deployerWallet, publicClient, deployer, domainOwner, underlying: depositToken }));
+    ({
+      forwardingTableAddress,
+      nameRegistryAddress,
+      accountMetadataRegistryAddress,
+      sipaFactoryAddress,
+      sipaResolverAddress,
+    } = await deployResolverStack({ deployerWallet, publicClient, deployer, domainOwner, underlying: depositToken }));
 
     process.env.OXIDE_RESOLVER_PRIVATE_KEY = bytesToHex(CIRCUIT_RESOLVER_PRIVATE_KEY);
     process.env.OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS = nameRegistryAddress;
@@ -158,8 +163,15 @@ describe('resolver service e2e', () => {
    * uses the recipient public key and the resolver private key.
    */
   const deriveSipa = async (day: number, nonce: number): Promise<Address> => {
-    const sharedSecretSalt = computeSharedSecretSalt(RESOLVER_OPERATOR_PUBLIC_KEY, RECIPIENT_SIPA_PRIVATE_KEY, day, nonce);
-    const recipientCommitment = bytesToHex((await computeRecipientCommitment(sharedSecretSalt, USER_L2_ADDRESS)).toBuffer());
+    const sharedSecretSalt = computeSharedSecretSalt(
+      RESOLVER_OPERATOR_PUBLIC_KEY,
+      RECIPIENT_SIPA_PRIVATE_KEY,
+      day,
+      nonce,
+    );
+    const recipientCommitment = bytesToHex(
+      (await computeRecipientCommitment(sharedSecretSalt, USER_L2_ADDRESS)).toBuffer(),
+    );
     const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(user.address));
     const implementation = await readSIPAImplementation(publicClient, sipaFactoryAddress, SipaIntent.Deposit);
     return getAddress(
