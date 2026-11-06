@@ -1,0 +1,297 @@
+"""Tests of registry.py: the shapes of subsidy that discovery must find, and the evidence it must refuse.
+
+The evidence cases run on fixtures/forge-results.json, which a real `forge test --json` run wrote, with only the fields
+that the registry reads. A refusal test asserts that the registry refuses, and that a problem names what it refuses.
+
+Run: python3 -I test_registry.py (check.sh runs it).
+"""
+
+import copy
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import registry  # noqa: E402
+from registry import Exempt, Gap, Tested  # noqa: E402
+
+PRICED = "contract DepositSubsidy { function price() internal view returns (uint256) { return tx.gasprice; } }"
+FEE_MATH = "library FeeMath { function price() internal view returns (uint256) { return block.basefee; } }"
+FIXTURE = json.loads((HERE / "fixtures" / "forge-results.json").read_text())
+SUITE = "test/periphery/tmpfixture/FixtureSubsidy.t.sol:FixtureSubsidyTest"
+FIXTURE_SOURCE = """import {FixtureHelpers} from "@test/periphery/tmpfixture/FixtureHelpers.sol";
+contract FixtureSubsidyTest is FixtureHelpers {
+  modifier large(uint256 _x) { vm.assume(_x > 1); _; }
+  function testFuzz_GivenAFuzzTest_ThenItRuns(uint256 _x) external pure { assertLe(_small(_x), 10, "b"); }
+  function testFuzz_GivenAFuzzTest_ThenItAssumes(uint256 _x) external pure { vm.assume(_x > 1); }
+  function testFuzz_GivenAFuzzTest_ThenItReturns(uint256 _x) external pure { if (_x > 1) { return; } }
+  function testFuzz_GivenAFuzzTest_ThenItAssumesInAHelper(uint256 _x) external pure { _large(_x); }
+  function testFuzz_GivenAFuzzTest_ThenItAssumesInAModifier(uint256 _x) external pure large(_x) {}
+  function testFuzz_GivenAFuzzTest_ThenItAssumesWithForgeStd(address _a) external pure { assumeNotZeroAddress(_a); }
+}
+"""
+FIXTURE_HELPERS = """contract FixtureHelpers {
+  function _small(uint256 _x) internal pure returns (uint256) { return bound(_x, 0, 10); }
+  function _large(uint256 _x) internal pure returns (uint256) { return _atLeast(_x, 2); }
+  function _atLeast(uint256 _x, uint256 _min) internal pure returns (uint256) { vm.assume(_x >= _min); return _x; }
+}
+"""
+
+
+def discover(**files: str) -> dict:
+    with tempfile.TemporaryDirectory() as src:
+        for name, code in files.items():
+            (pathlib.Path(src) / f"{name}.sol").write_text(code)
+        return registry.subsidy_contracts(pathlib.Path(src))
+
+
+def hashes(**files: str) -> dict:
+    with tempfile.TemporaryDirectory() as src:
+        for name, code in files.items():
+            (pathlib.Path(src) / f"{name}.sol").write_text(code)
+        return registry.source_hashes(pathlib.Path(src))
+
+
+def test(function: str) -> str:
+    return f"{SUITE}.{function}"
+
+
+def assert_refused(case: unittest.TestCase, found: list[str], *names: str) -> None:
+    """The registry refuses: it reports a problem, and a problem names each of `names`."""
+    case.assertTrue(found, "the registry accepts it")
+    for name in names:
+        case.assertTrue(any(name in problem for problem in found), f"no problem names {name}: {found}")
+
+
+class Discovery(unittest.TestCase):
+    def test_a_subclass_with_another_name_is_a_subsidy(self):
+        self.assertIn("Reward", discover(a=PRICED, b="contract Reward is DepositSubsidy {}"))
+
+    def test_a_subclass_through_an_import_alias_is_a_subsidy(self):
+        found = discover(a=PRICED, b='import {DepositSubsidy as Base} from "./a.sol";\ncontract Renamed is Base {}')
+        self.assertIn("Renamed", found)
+
+    def test_an_import_alias_means_only_what_its_own_file_imports(self):
+        found = discover(
+            a=PRICED,
+            b='import {DepositSubsidy as Base} from "./a.sol";\ncontract Renamed is Base {}',
+            c="contract Helper {}",
+            d='import {Helper as Base} from "./c.sol";\ncontract Plain is Base {}',
+        )
+        self.assertIn("Renamed", found)
+        self.assertNotIn("Plain", found)
+
+    def test_a_subclass_with_constructor_arguments_is_a_subsidy(self):
+        self.assertIn("Pays", discover(a=PRICED, b="contract Pays is Ownable(msg.sender), DepositSubsidy { }"))
+
+    def test_an_assembly_read_of_the_gas_price_is_a_subsidy(self):
+        found = discover(
+            a="contract Payer { function f() external view returns (uint256 p) { assembly { p := gasprice() } } }"
+        )
+        self.assertIn("Payer", found)
+
+    def test_a_library_that_reads_the_base_fee_and_its_callers_are_subsidies(self):
+        found = discover(
+            a=FEE_MATH,
+            b="contract Pays { function f() external view returns (uint256) { return FeeMath.price(); } }",
+        )
+        self.assertIn("FeeMath", found)
+        self.assertIn("Pays", found)
+
+    def test_a_library_called_through_an_import_alias_is_a_subsidy(self):
+        found = discover(
+            a=FEE_MATH,
+            b='import {FeeMath as FM} from "./a.sol";\n'
+            "contract Pays { function f() external view returns (uint256) { return FM.price(); } }",
+        )
+        self.assertIn("Pays", found)
+
+    def test_a_contract_that_attaches_a_subsidy_library_with_using_is_a_subsidy(self):
+        library = (
+            "library FeeMath { function price(uint256 g) internal view returns (uint256) { return g * tx.gasprice; } }"
+        )
+        found = discover(
+            a=library,
+            b="contract Pays { using FeeMath for uint256; function f(uint256 g) external view returns (uint256) "
+            "{ return g.price(); } }",
+            c="using FeeMath for uint256;\ncontract FilePays { function f(uint256 g) external view returns (uint256) "
+            "{ return g.price(); } }",
+            d="library Other { function twice(uint256 x) internal pure returns (uint256) { return 2 * x; } }\n"
+            "contract Plain { using Other for uint256; function f(uint256 x) external pure returns (uint256) "
+            "{ return x.twice(); } }",
+        )
+        self.assertIn("Pays", found)
+        self.assertIn("FilePays", found)
+        self.assertNotIn("Plain", found)
+
+    def test_comments_and_strings_do_not_count(self):
+        found = discover(a='contract Quiet {\n  // tx.gasprice\n  /* block.basefee */\n  string s = "gasprice()";\n}')
+        self.assertNotIn("Quiet", found)
+
+    def test_a_subsidy_whose_name_another_contract_has_is_refused(self):
+        with tempfile.TemporaryDirectory() as root:
+            src = pathlib.Path(root)
+            for path in ("a", "b"):
+                (src / path).mkdir()
+            (src / "a/ProverSubsidy.sol").write_text(PRICED.replace("DepositSubsidy", "ProverSubsidy"))
+            (src / "b/ProverSubsidy.sol").write_text("contract ProverSubsidy {}")
+            contracts = registry.subsidy_contracts(src)
+            found = registry.name_clashes(contracts, src)
+            assert_refused(self, found, "ProverSubsidy", "a/ProverSubsidy.sol", "b/ProverSubsidy.sol")
+            (src / "b/ProverSubsidy.sol").write_text("contract Other {}")
+            self.assertEqual(registry.name_clashes(contracts, src), [])
+
+    def test_an_interface_is_not_a_subsidy(self):
+        found = discover(a="interface IProverSubsidy { function pay() external; }")
+        self.assertEqual(found, {})
+
+
+class Evidence(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        path = pathlib.Path(self.root.name) / "test/periphery/tmpfixture/FixtureSubsidy.t.sol"
+        path.parent.mkdir(parents=True)
+        path.write_text(FIXTURE_SOURCE)
+        (path.parent / "FixtureHelpers.sol").write_text(FIXTURE_HELPERS)
+
+    def tearDown(self):
+        self.root.cleanup()
+
+    def problems(self, entry, raw=None, name="FixtureSubsidy"):
+        raw = FIXTURE if raw is None else raw
+        return registry.problems(raw, {name: "test"}, {name: entry}, pathlib.Path(self.root.name))
+
+    def test_an_entry_with_passing_evidence_is_accepted(self):
+        entry = Tested(
+            (test("test_GivenAUnitTest_ThenItPasses"), test("testFuzz_GivenAFuzzTest_ThenItRuns")),
+            (Gap("OX-1", f"{SUITE}.test_GivenAUnitTest_ThenItPasses_Gap_OX1_"),),
+        )
+        raw = copy.deepcopy(FIXTURE)
+        tests = raw[SUITE]["test_results"]
+        tests["test_GivenAUnitTest_ThenItPasses_Gap_OX1_()"] = tests["test_GivenAUnitTest_ThenItPasses()"]
+        self.assertEqual(self.problems(entry, raw), [])
+
+    def test_results_that_also_hold_other_suites_are_accepted(self):
+        raw = copy.deepcopy(FIXTURE)
+        failing = FIXTURE[SUITE]["test_results"]["test_GivenAUnitTest_ThenItFails()"]
+        raw["test/periphery/Other.t.sol:OtherTest"] = {"test_results": {"test_Other()": failing}}
+        self.assertEqual(self.problems(Tested((test("test_GivenAUnitTest_ThenItPasses"),)), raw), [])
+
+    def test_an_entry_with_no_evidence_is_refused(self):
+        assert_refused(self, self.problems(Tested(())), "FixtureSubsidy")
+
+    def test_an_exempt_entry_needs_no_evidence(self):
+        self.assertEqual(self.problems(Exempt("a reason")), [])
+
+    def test_a_failing_test_is_refused(self):
+        failing = test("test_GivenAUnitTest_ThenItFails")
+        assert_refused(self, self.problems(Tested((failing,))), failing)
+
+    def test_a_fuzz_test_with_a_counterexample_is_refused(self):
+        failing = test("testFuzz_GivenAFuzzTest_ThenItFindsACounterexample")
+        assert_refused(self, self.problems(Tested((failing,))), failing)
+
+    def test_a_skipped_test_is_refused(self):
+        skipped = test("test_GivenASkippedTest_ThenItSkips")
+        assert_refused(self, self.problems(Tested((skipped,))), skipped)
+
+    def test_a_missing_test_is_refused(self):
+        missing = test("test_GivenNothing_ThenNothing")
+        assert_refused(self, self.problems(Tested((missing,))), missing)
+
+    def test_a_fuzz_test_with_no_runs_is_refused(self):
+        raw = copy.deepcopy(FIXTURE)
+        raw[SUITE]["test_results"]["testFuzz_GivenAFuzzTest_ThenItRuns(uint256)"]["kind"]["Fuzz"]["runs"] = 0
+        fuzz = test("testFuzz_GivenAFuzzTest_ThenItRuns")
+        assert_refused(self, self.problems(Tested((fuzz,)), raw), fuzz)
+
+    def test_a_fuzz_test_that_assumes_or_returns_early_is_refused(self):
+        raw = copy.deepcopy(FIXTURE)
+        tests = raw[SUITE]["test_results"]
+        runs = tests["testFuzz_GivenAFuzzTest_ThenItRuns(uint256)"]
+        for name in ("Assumes", "Returns", "AssumesInAHelper", "AssumesInAModifier", "AssumesWithForgeStd"):
+            tests[f"testFuzz_GivenAFuzzTest_ThenIt{name}(uint256)"] = runs
+            fuzz = test(f"testFuzz_GivenAFuzzTest_ThenIt{name}")
+            assert_refused(self, self.problems(Tested((fuzz,)), raw), fuzz)
+
+    def test_a_malformed_result_is_refused(self):
+        raw = copy.deepcopy(FIXTURE)
+        del raw[SUITE]["test_results"]["test_GivenAUnitTest_ThenItPasses()"]["status"]
+        assert_refused(self, self.problems(Tested((test("test_GivenAUnitTest_ThenItPasses"),)), raw), SUITE)
+        assert_refused(self, self.problems(Exempt("r"), {SUITE: {}}), SUITE)
+        assert_refused(self, self.problems(Exempt("r"), []))
+
+    def test_a_results_file_that_is_missing_or_not_json_is_refused(self):
+        bad = pathlib.Path(self.root.name) / "results.json"
+        bad.write_text("{")
+        for path in (bad, pathlib.Path(self.root.name) / "missing.json"):
+            run = subprocess.run(
+                [sys.executable, "-I", str(HERE / "registry.py"), str(path)], capture_output=True, text=True
+            )
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn(str(path), run.stderr)
+
+    def test_a_test_named_twice_is_refused(self):
+        twice = test("test_GivenAUnitTest_ThenItPasses")
+        assert_refused(self, self.problems(Tested((twice, twice))), twice)
+
+    def test_a_test_of_another_subsidy_is_refused(self):
+        passing = test("test_GivenAUnitTest_ThenItPasses")
+        assert_refused(self, self.problems(Tested((passing,)), name="OtherSubsidy"), passing)
+
+    def test_a_test_outside_the_subsidy_tests_is_refused(self):
+        raw = {"test/periphery/Other.t.sol:FixtureSubsidyTest": FIXTURE[SUITE]}
+        outside = "test/periphery/Other.t.sol:FixtureSubsidyTest.test_GivenAUnitTest_ThenItPasses"
+        assert_refused(self, self.problems(Tested((outside,)), raw), outside)
+
+    def test_a_gap_needs_a_linear_issue_in_its_test_name(self):
+        passing = test("test_GivenAUnitTest_ThenItPasses")
+        assert_refused(self, self.problems(Tested((), (Gap("", passing),))), passing)
+        assert_refused(self, self.problems(Tested((), (Gap("OX-1", passing),))), passing)
+
+    def test_an_exemption_with_no_reason_is_refused(self):
+        assert_refused(self, self.problems(Exempt("  ")), "FixtureSubsidy")
+
+    def test_an_exemption_whose_source_changed_is_refused(self):
+        def found(source):
+            entries = {"FixtureSubsidy": Exempt("a reason", source)}
+            sources = {"FixtureSubsidy": "abc123abc123"}
+            root = pathlib.Path(self.root.name)
+            return registry.problems(FIXTURE, {"FixtureSubsidy": "test"}, entries, root, sources)
+
+        self.assertEqual(found("abc123abc123"), [])
+        assert_refused(self, found("000000000000"), "FixtureSubsidy", "abc123abc123")
+
+    def test_a_change_to_the_imports_the_bases_or_an_inherited_contract_changes_the_source_hash(self):
+        base = "contract Base { function f() internal {} }"
+        child = 'import {Base} from "./a.sol";\nimport {Ownable} from "@oz/access/Ownable.sol";\n'
+        exempt = "contract ProverSubsidy is Base, Ownable { function pay() external {} }"
+        before = hashes(a=base, b=child + exempt)["ProverSubsidy"]
+        changed = {
+            "an import": hashes(a=base, b=child.replace("@oz/", "@openzeppelin/contracts/") + exempt),
+            "a base": hashes(a=base, b=child + exempt.replace("Base, Ownable", "Ownable")),
+            "an inherited contract": hashes(a=base.replace("{}", "{ revert(); }"), b=child + exempt),
+        }
+        for what, found in changed.items():
+            self.assertNotEqual(found["ProverSubsidy"], before, f"a change to {what} keeps the source hash")
+
+    def test_a_format_change_keeps_the_source_hash(self):
+        self.assertEqual(registry.source_hash("a  b\n\tc"), registry.source_hash("a b c"))
+        self.assertNotEqual(registry.source_hash("a b c"), registry.source_hash("a b d"))
+
+    def test_a_stale_entry_is_refused(self):
+        found = registry.problems(FIXTURE, {}, {"GoneSubsidy": Exempt("r")}, pathlib.Path(self.root.name))
+        assert_refused(self, found, "GoneSubsidy")
+
+    def test_a_subsidy_with_no_entry_is_refused(self):
+        found = registry.problems(FIXTURE, {"NewSubsidy": "test"}, {}, pathlib.Path(self.root.name))
+        assert_refused(self, found, "NewSubsidy")
+
+
+if __name__ == "__main__":
+    unittest.main()
