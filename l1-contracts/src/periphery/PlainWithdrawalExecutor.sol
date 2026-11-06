@@ -170,10 +170,7 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
 
   function _payGasShare(address _recipient, uint256 _daiIn) private returns (bool paid) {
     require(block.chainid == MAINNET_CHAIN_ID, Errors.PlainWithdrawalExecutor__SwapOffMainnet());
-    (bool priced, uint256 minEthOut) = EthUsdMinOutLib.tryEthMinOut(PRICE_FEED, _daiIn, GAS_SHARE_MAX_SLIPPAGE_BPS);
-    if (!priced) {
-      return false;
-    }
+    uint256 minEthOut = EthUsdMinOutLib.ethMinOut(PRICE_FEED, _daiIn, GAS_SHARE_MAX_SLIPPAGE_BPS);
 
     bool assetIsToken0 = address(ASSET) < address(WETH);
     (uint256 reserve0, uint256 reserve1,) = DAI_WETH_PAIR.getReserves();

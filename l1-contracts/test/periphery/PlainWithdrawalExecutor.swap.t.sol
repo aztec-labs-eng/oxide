@@ -467,21 +467,29 @@ contract PlainWithdrawalExecutorSwapTest is PlainWithdrawalExecutorHelpers {
     _assertGasShareSkipped(GAS_SHARE);
   }
 
-  function test_GivenAFeedPriceThatIsNotPositive_WhenAGasShareIsRelayed_ThenTheRouteGetsTheDai() external {
+  function test_GivenAFeedPriceThatIsNotPositive_WhenAGasShareIsRelayed_ThenItRevertsAndRecoverPaysTheDai() external {
+    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_payload(alice, TIP, ROUTE_USDC, 0, GAS_SHARE), AMOUNT, 0);
     int256[2] memory answers = [int256(0), -1];
     for (uint256 i = 0; i < answers.length; i++) {
       feed.setAnswer(answers[i]);
-      _assertGasShareSkipped(GAS_SHARE);
+      _assertRelayReverts(args, abi.encodeWithSelector(Errors.EthUsdMinOut__InvalidPrice.selector, answers[i]));
     }
+
+    _assertRecoverPaysTheDai(args);
   }
 
-  function test_GivenAStaleOrFutureFeedPrice_WhenAGasShareIsRelayed_ThenTheRouteGetsTheDai() external {
-    vm.warp(block.timestamp + 1 days);
-    uint256[2] memory updatedAts = [block.timestamp - EthUsdMinOutLib.MAX_PRICE_AGE - 1, block.timestamp + 1];
-    for (uint256 i = 0; i < updatedAts.length; i++) {
-      feed.setUpdatedAt(updatedAts[i]);
-      _assertGasShareSkipped(GAS_SHARE);
-    }
+  function test_GivenAStaleOrFutureFeedPrice_WhenAGasShareIsRelayed_ThenItRevertsAndRecoverPaysTheDai() external {
+    vm.warp(block.timestamp + 2 * EthUsdMinOutLib.MAX_PRICE_AGE);
+    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_payload(alice, TIP, ROUTE_USDC, 0, GAS_SHARE), AMOUNT, 0);
+
+    uint256 staleAt = block.timestamp - EthUsdMinOutLib.MAX_PRICE_AGE - 1;
+    feed.setUpdatedAt(staleAt);
+    _assertRelayReverts(args, abi.encodeWithSelector(Errors.EthUsdMinOut__StalePrice.selector, staleAt));
+
+    feed.setUpdatedAt(block.timestamp + 1);
+    _assertRelayFails(args);
+
+    _assertRecoverPaysTheDai(args);
   }
 
   function test_GivenAGasShareThatBuysNoEth_WhenRelayed_ThenTheRouteGetsTheDai() external {
