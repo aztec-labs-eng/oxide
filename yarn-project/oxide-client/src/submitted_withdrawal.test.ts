@@ -36,9 +36,9 @@ describe('buildRecoveryData', () => {
 
 describe('assertRecoveryChunksFitInTx', () => {
   it('counts the chunks of the memos', async () => {
-    // A plain withdrawal has space for a 94-byte memo in its one chunk. A 95-byte memo needs a second chunk.
+    // A plain withdrawal has space for a 57-byte memo in its one chunk. A 58-byte memo needs a second chunk.
     const ops = await Promise.all(
-      Array.from({ length: MAX_PRIVATE_LOGS_PER_TX / 2 }, () => plainWithdrawal(Buffer.alloc(95))),
+      Array.from({ length: MAX_PRIVATE_LOGS_PER_TX / 2 }, () => plainWithdrawal(Buffer.alloc(58))),
     );
     expect(() => assertRecoveryChunksFitInTx(ops)).not.toThrow();
     const overLimit = [...ops, await plainWithdrawal()];
