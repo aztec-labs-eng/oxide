@@ -183,7 +183,7 @@ abstract contract MigrationRelay is OxidePortalBase {
   ) internal returns (bytes memory) {
     bytes memory payload = _executor == address(migrationExecutor)
       ? _migrationPayload(_commitment, _tip)
-      : abi.encode(address(uint160(uint256(_commitment))), _tip);
+      : _plainPayload(address(uint160(uint256(_commitment))), _tip);
     WithdrawParams memory p = _migrationParams(payload, _amount);
     p.executor = _executor;
     p.proverTip = _amount > MIGRATION_PROVER_TIP ? MIGRATION_PROVER_TIP : 0;

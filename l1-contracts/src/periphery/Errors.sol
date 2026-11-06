@@ -24,7 +24,6 @@ library Errors {
   error PlainWithdrawalExecutor__InsufficientOutput(uint256 amountOut, uint256 minOut);
   error PlainWithdrawalExecutor__NotThisExecutor();
   error PlainWithdrawalExecutor__ZeroRecoveryRecipient();
-  error PlainWithdrawalExecutor__RecoverRequiresSwapPayload();
   error PlainWithdrawalExecutor__DaiForGasExceedsAmountAfterTip();
   error PlainWithdrawalExecutor__DaiForGasExceedsMax(uint256 daiForGas);
   error PlainWithdrawalExecutor__EthNotFromWeth();

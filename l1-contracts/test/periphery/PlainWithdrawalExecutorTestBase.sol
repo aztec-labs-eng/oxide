@@ -26,29 +26,36 @@ abstract contract PlainWithdrawalExecutorHelpers is MultiStepExecutorHelpers {
     return RecoveryCommitmentLib.deriveRecoveryCommitment(RECOVERY_SALT, _recoveryAccount());
   }
 
-  function _directPayload(address _recipient, uint256 _relayerTip) internal pure returns (bytes memory) {
-    return abi.encode(_recipient, _relayerTip);
-  }
-
-  function _swapPayload(address _recipient, uint256 _relayerTip, uint8 _route, uint256 _minOut)
+  function _payload(address _recipient, uint256 _relayerTip, uint8 _route, uint256 _minOut)
     internal
     pure
     returns (bytes memory)
   {
-    return _swapPayload(_recipient, _relayerTip, _route, _minOut, 0);
+    return _payload(_recipient, _relayerTip, _route, _minOut, 0);
   }
 
-  function _swapPayload(address _recipient, uint256 _relayerTip, uint8 _route, uint256 _minOut, uint256 _daiForGas)
+  function _payload(address _recipient, uint256 _relayerTip, uint8 _route, uint256 _minOut, uint256 _daiForGas)
     internal
     pure
     returns (bytes memory)
   {
+    return _payload(_recipient, _relayerTip, _route, _minOut, _daiForGas, _recoveryCommitment());
+  }
+
+  function _payload(
+    address _recipient,
+    uint256 _relayerTip,
+    uint8 _route,
+    uint256 _minOut,
+    uint256 _daiForGas,
+    bytes32 _commitment
+  ) internal pure returns (bytes memory) {
     return abi.encodePacked(
       _route,
       _recipient,
       SafeCast.toUint128(_daiForGas),
       SafeCast.toUint128(_minOut),
-      _recoveryCommitment(),
+      _commitment,
       SafeCast.toUint128(_relayerTip)
     );
   }

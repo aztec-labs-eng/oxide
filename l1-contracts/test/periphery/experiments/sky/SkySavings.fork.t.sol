@@ -101,7 +101,7 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
     deal(address(DAI), address(daiPortal), amount);
 
     IOxidePortal.WithdrawArgs memory release = _withdrawArgs(
-      daiPortal, address(daiExecutor), amount, abi.encode(escrow, RELEASE_TIP), abi.encodePacked(RELAYER)
+      daiPortal, address(daiExecutor), amount, _plainPayload(escrow, RELEASE_TIP), abi.encodePacked(RELAYER)
     );
     vm.prank(RELAYER);
     uint256 before = gasleft();

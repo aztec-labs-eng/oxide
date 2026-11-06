@@ -33,6 +33,7 @@ import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
+import {SafeCast} from "@oz/utils/math/SafeCast.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20 as IERC20OZ} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -91,6 +92,7 @@ abstract contract OxidePortalBase is Test {
 
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
+  uint8 internal constant PLAIN_WITHDRAWAL_ROUTE_DAI = 2;
   address internal constant PROCESSOR = address(0x9120);
 
   address internal constant FEE_BENEFICIARY = address(0xD819);
@@ -329,7 +331,7 @@ abstract contract OxidePortalBase is Test {
       recipient: USER,
       tipRecipient: PROCESSOR,
       executor: address(plainWithdrawalExecutor),
-      userPayloadHash: 0x00933e6c511ad85168d59c39a333286a8fec3f69d5448bb2ba1d3582c9e39f30,
+      userPayloadHash: bytes32(0),
       amount: 75 ether,
       processorTip: 0,
       proverTip: 0,
@@ -340,6 +342,7 @@ abstract contract OxidePortalBase is Test {
       archiveRoot: DEFAULT_ARCHIVE_ROOT,
       withdrawalId: bytes32(uint256(0xDEADBEEF))
     });
+    _syncPayloadHash(p);
   }
 
   function _contentHash(WithdrawParams memory p) internal pure returns (bytes32) {
@@ -690,7 +693,13 @@ abstract contract OxidePortalBase is Test {
   }
 
   function _userPayload(WithdrawParams memory p) internal pure returns (bytes memory) {
-    return abi.encode(p.recipient, p.processorTip);
+    return _plainPayload(p.recipient, p.processorTip);
+  }
+
+  function _plainPayload(address _recipient, uint256 _relayerTip) internal pure returns (bytes memory) {
+    return abi.encodePacked(
+      PLAIN_WITHDRAWAL_ROUTE_DAI, _recipient, uint128(0), uint128(0), bytes32(0), SafeCast.toUint128(_relayerTip)
+    );
   }
 
   function _relayerPayload(address _tipRecipient) internal pure returns (bytes memory) {

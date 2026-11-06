@@ -275,14 +275,15 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
 
   function test_GivenAWithdrawal_ThenTheReleaseGasIsMeasured() external {
     bytes memory userPayload = abi.encode(RECIPIENT, uint256(1e18));
+    bytes memory plainPayload = _plainPayload(RECIPIENT, 1e18);
     bytes memory relayerPayload = abi.encodePacked(RELAYER);
 
     dai.mint(address(portal), 30e18);
     _fundSUsdsPortal(30e18);
-    portal.withdraw(_daiWithdrawArgs(10e18, userPayload, relayerPayload));
+    portal.withdraw(_daiWithdrawArgs(10e18, plainPayload, relayerPayload));
     sUsdsPortal.withdraw(_skyWithdrawArgs(10e18, userPayload, relayerPayload));
 
-    IOxidePortal.WithdrawArgs memory plainArgs = _daiWithdrawArgs(10e18, userPayload, relayerPayload);
+    IOxidePortal.WithdrawArgs memory plainArgs = _daiWithdrawArgs(10e18, plainPayload, relayerPayload);
     uint256 before = gasleft();
     portal.withdraw(plainArgs);
     uint256 plainGas = before - gasleft();
@@ -356,7 +357,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
       new PlainWithdrawalExecutor(address(sUsdsPortal), 0, address(0), OWNER, ethUsdFeed);
     _fundSUsdsPortal(10e18);
     IOxidePortal.WithdrawArgs memory other = _withdrawArgs(
-      sUsdsPortal, address(sharesExecutor), 10e18, abi.encode(RECIPIENT, 1e18), abi.encodePacked(RELAYER)
+      sUsdsPortal, address(sharesExecutor), 10e18, _plainPayload(RECIPIENT, 1e18), abi.encodePacked(RELAYER)
     );
 
     vm.prank(RECIPIENT);
@@ -374,7 +375,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
     _freezePortal(sUsdsPortal);
     frozenNotesRefundVerifier.setAcceptAll(true);
     IOxidePortal.RefundFrozenNotesArgs memory args =
-      _frozenNotesRefundArgs(sUsdsPortal, address(sharesExecutor), 10e18, abi.encode(RECIPIENT, 1e18));
+      _frozenNotesRefundArgs(sUsdsPortal, address(sharesExecutor), 10e18, _plainPayload(RECIPIENT, 1e18));
     args.relayerPayload = abi.encodePacked(RELAYER);
     converter.setBroken(true);
 

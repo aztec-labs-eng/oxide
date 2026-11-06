@@ -70,8 +70,8 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
     vm.txGasPrice(block.basefee + 1 gwei);
   }
 
-  function test_GivenTheDirectPayload_WhenRelayed_ThenTheRecipientGetsTheDai() external {
-    uint256 gasUsed = _relay(_directPayload(recipient, TIP), AMOUNT);
+  function test_GivenTheDaiPayload_WhenRelayed_ThenTheRecipientGetsTheDai() external {
+    uint256 gasUsed = _relay(_payload(recipient, TIP, ROUTE_DAI, 0, 0, bytes32(0)), AMOUNT);
     console2.log("fork: plain withdrawal executor, DAI payout, portal withdraw gas:", gasUsed);
 
     assertEq(DAI.balanceOf(recipient), SWAPPED);
@@ -79,7 +79,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
   }
 
   function test_GivenTheUsdcPayload_WhenRelayed_ThenTheRecipientGetsAtLeastTheMinOutInUsdc() external {
-    uint256 gasUsed = _relay(_swapPayload(recipient, TIP, ROUTE_USDC, USDC_MIN_OUT), AMOUNT);
+    uint256 gasUsed = _relay(_payload(recipient, TIP, ROUTE_USDC, USDC_MIN_OUT), AMOUNT);
     console2.log("fork: plain withdrawal executor, USDC payout, portal withdraw gas:", gasUsed);
 
     assertEq(USDC.balanceOf(recipient), USDC_MIN_OUT);
@@ -88,7 +88,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
   }
 
   function test_GivenTheUsdcPayloadWithDaiDust_WhenRelayed_ThenTheRecipientGetsTheUsdcAndTheRelayerTheDust() external {
-    uint256 gasUsed = _relay(_swapPayload(recipient, TIP, ROUTE_USDC, USDC_MIN_OUT), AMOUNT + DUST);
+    uint256 gasUsed = _relay(_payload(recipient, TIP, ROUTE_USDC, USDC_MIN_OUT), AMOUNT + DUST);
     console2.log("fork: plain withdrawal executor, USDC payout with DAI dust, portal withdraw gas:", gasUsed);
 
     assertEq(USDC.balanceOf(recipient), USDC_MIN_OUT);
@@ -98,7 +98,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
   }
 
   function test_GivenTheUsdtPayload_WhenRelayed_ThenTheRecipientGetsAtLeastTheMinOutInUsdt() external {
-    uint256 gasUsed = _relay(_swapPayload(recipient, TIP, ROUTE_USDT, USDT_MIN_OUT), AMOUNT);
+    uint256 gasUsed = _relay(_payload(recipient, TIP, ROUTE_USDT, USDT_MIN_OUT), AMOUNT);
     console2.log("fork: plain withdrawal executor, USDT payout, portal withdraw gas:", gasUsed);
 
     uint256 usdtOut = USDT.balanceOf(recipient);
@@ -139,7 +139,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
     _sellDai(attacker, SANDWICH_DAI);
     assertLt(_pairEthOut(GAS_SHARE), _feedFloor(GAS_SHARE), "the sandwich moves the pair below the floor");
 
-    _relay(_swapPayload(recipient, TIP, ROUTE_DAI, 0, GAS_SHARE), AMOUNT);
+    _relay(_payload(recipient, TIP, ROUTE_DAI, 0, GAS_SHARE), AMOUNT);
 
     assertEq(recipient.balance, 0);
     assertEq(DAI.balanceOf(recipient), SWAPPED);
@@ -148,7 +148,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
 
   function test_GivenAUsdcMinOutAboveThePsmOutput_WhenRelayed_ThenTheWithdrawalStaysPending() external {
     _assertRelayReverts(
-      _withdrawalArgs(_swapPayload(recipient, TIP, ROUTE_USDC, USDC_MIN_OUT + 1)),
+      _withdrawalArgs(_payload(recipient, TIP, ROUTE_USDC, USDC_MIN_OUT + 1)),
       abi.encodeWithSelector(
         Errors.PlainWithdrawalExecutor__InsufficientOutput.selector, USDC_MIN_OUT, USDC_MIN_OUT + 1
       )
@@ -156,8 +156,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
   }
 
   function test_GivenAUsdtMinOutAboveThe3poolOutput_WhenRelayed_ThenItStaysPendingAndRecoverPaysTheDai() external {
-    IOxidePortal.WithdrawArgs memory args =
-      _withdrawalArgs(_swapPayload(recipient, TIP, ROUTE_USDT, USDT_MIN_OUT_TOO_HIGH));
+    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_payload(recipient, TIP, ROUTE_USDT, USDT_MIN_OUT_TOO_HIGH));
     _assertRelayFails(args);
 
     _assertRecoverPaysTheDai(args);
@@ -165,7 +164,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
 
   function test_GivenThePsmIsHalted_WhenTheUsdcPayloadIsRelayed_ThenItStaysPendingAndRecoverPaysTheDai() external {
     stdstore.target(address(LITE_PSM_USDC)).sig(LITE_PSM_USDC.tout.selector).checked_write(HALTED);
-    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_swapPayload(recipient, TIP, ROUTE_USDC, 0));
+    IOxidePortal.WithdrawArgs memory args = _withdrawalArgs(_payload(recipient, TIP, ROUTE_USDC, 0));
     _assertRelayFails(args);
 
     _assertRecoverPaysTheDai(args);
@@ -178,11 +177,11 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
     uint256 _minOutAfterGasShare
   ) internal {
     uint256 snapshot = vm.snapshotState();
-    uint256 withoutGasShare = _relay(_swapPayload(recipient, TIP, _route, _minOut), AMOUNT);
+    uint256 withoutGasShare = _relay(_payload(recipient, TIP, _route, _minOut), AMOUNT);
     uint256 ethOut = _pairEthOut(GAS_SHARE);
     vm.revertToState(snapshot);
 
-    uint256 withGasShare = _relay(_swapPayload(recipient, TIP, _route, _minOutAfterGasShare, GAS_SHARE), AMOUNT);
+    uint256 withGasShare = _relay(_payload(recipient, TIP, _route, _minOutAfterGasShare, GAS_SHARE), AMOUNT);
     console2.log(
       string.concat("fork: plain withdrawal executor, ", _token, " swap payload, portal withdraw gas:"), withoutGasShare
     );
