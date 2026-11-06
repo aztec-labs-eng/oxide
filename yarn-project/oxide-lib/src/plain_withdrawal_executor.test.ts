@@ -11,8 +11,8 @@ import {
 describe('plain withdrawal codec', () => {
   const recipient = EthAddress.fromString('0x0000000000000000000000000000000000000001');
 
-  it('uses exactly 64 bytes', () => {
-    expect(encodePlainWithdrawalPayload({ recipient, relayerTip: 5n })).toHaveLength(64);
+  it('uses exactly 101 bytes', () => {
+    expect(encodePlainWithdrawalPayload({ recipient, relayerTip: 5n })).toHaveLength(101);
   });
 
   it('encodes the canonical payload vector', () => {
@@ -20,10 +20,10 @@ describe('plain withdrawal codec', () => {
     const payload = encodePlainWithdrawalPayload({ recipient: vectorRecipient, relayerTip: 75317531n });
 
     expect(payload.toString('hex')).toBe(
-      '00000000000000000000000011223344556677889900aabbccddeeff0011223300000000000000000000000000000000000000000000000000000000047d411b',
+      '0211223344556677889900aabbccddeeff00112233' + '00'.repeat(64) + '000000000000000000000000047d411b',
     );
     expect(getUserPayloadHash(payload).toString()).toBe(
-      '0x00ce6a41ff263e87fd9e2bb589e3708df5b40098af39741e2a6f92cedc4610b6',
+      '0x007d66a5511ca19c8a005e7921310a7addff812282b91facba0bf4ce1b57a119',
     );
   });
 
@@ -33,19 +33,23 @@ describe('plain withdrawal codec', () => {
     );
   });
 
-  it('rejects malformed payload lengths', () => {
-    expect(() => decodePlainWithdrawalPayload(Buffer.alloc(63))).toThrow(/64/);
-    expect(() => decodePlainWithdrawalPayload(Buffer.alloc(65))).toThrow(/64/);
+  it('rejects a relayer tip above 128 bits', () => {
+    expect(() => encodePlainWithdrawalPayload({ recipient, relayerTip: 1n << 128n })).toThrow();
   });
 
-  it('rejects dirty address words', () => {
-    const payload = encodePlainWithdrawalPayload({ recipient, relayerTip: 5n });
-    payload[0] = 1;
-    expect(() => decodePlainWithdrawalPayload(payload)).toThrow(/padding/);
+  it('reads back the recipient and the relayer tip', () => {
+    const payload = encodePlainWithdrawalPayload({ recipient, relayerTip: (1n << 128n) - 1n });
+    expect(decodePlainWithdrawalPayload(payload)).toEqual({ recipient, relayerTip: (1n << 128n) - 1n });
+  });
+
+  it('rejects malformed payload lengths', () => {
+    expect(() => decodePlainWithdrawalPayload(Buffer.alloc(64))).toThrow(/101/);
+    expect(() => decodePlainWithdrawalPayload(Buffer.alloc(100))).toThrow(/101/);
+    expect(() => decodePlainWithdrawalPayload(Buffer.alloc(102))).toThrow(/101/);
   });
 
   it('rejects a zero recipient in decoded data', () => {
-    const payload = Buffer.alloc(64);
+    const payload = Buffer.alloc(101);
     expect(() => decodePlainWithdrawalPayload(payload)).toThrow(/must not be zero/);
   });
 

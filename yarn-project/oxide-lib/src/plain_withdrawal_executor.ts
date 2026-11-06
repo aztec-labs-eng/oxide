@@ -1,38 +1,45 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { type Hex, decodeAbiParameters, encodeAbiParameters } from 'viem';
+import { type Hex, encodePacked, zeroHash } from 'viem';
 
 import {
   type ExecutorCall,
-  assertCanonicalAddressWord,
   assertPayloadLength,
   encodeExecutorRelayerPayload,
   withdrawalExecutionAmount,
 } from './executor.js';
 
-const USER_PAYLOAD_PARAMETERS = [{ type: 'address' }, { type: 'uint256' }] as const;
-const USER_PAYLOAD_BYTES = 64;
+const USER_PAYLOAD_TYPES = ['uint8', 'address', 'uint128', 'uint128', 'bytes32', 'uint128'] as const;
+const USER_PAYLOAD_BYTES = 101;
+const DAI_ROUTE = 2;
 
 export interface PlainWithdrawalPayload {
   recipient: EthAddress;
   relayerTip: bigint;
 }
 
+/** Encode a payout of the asset as is, with no ETH for gas and no recovery: the executor's DAI route. */
 export function encodePlainWithdrawalPayload(payload: PlainWithdrawalPayload): Buffer {
   assertPlainWithdrawalRecipient(payload.recipient);
   return Buffer.from(
-    encodeAbiParameters(USER_PAYLOAD_PARAMETERS, [payload.recipient.toString() as Hex, payload.relayerTip]).slice(2),
+    encodePacked(USER_PAYLOAD_TYPES, [
+      DAI_ROUTE,
+      payload.recipient.toString() as Hex,
+      0n,
+      0n,
+      zeroHash,
+      payload.relayerTip,
+    ]).slice(2),
     'hex',
   );
 }
 
+/** Read the recipient and the relayer tip of a plain withdrawal payload, whatever its route. */
 export function decodePlainWithdrawalPayload(payload: Buffer): PlainWithdrawalPayload {
   assertPayloadLength(payload, USER_PAYLOAD_BYTES, 'Plain withdrawal user');
-  assertCanonicalAddressWord(payload, 0, 'Plain withdrawal recipient');
-  const [recipient, relayerTip] = decodeAbiParameters(USER_PAYLOAD_PARAMETERS, `0x${payload.toString('hex')}`);
-  const ethRecipient = EthAddress.fromString(recipient);
-  assertPlainWithdrawalRecipient(ethRecipient);
-  return { recipient: ethRecipient, relayerTip };
+  const recipient = EthAddress.fromBuffer(Buffer.from(payload.subarray(1, 21)));
+  assertPlainWithdrawalRecipient(recipient);
+  return { recipient, relayerTip: BigInt(`0x${payload.subarray(85, 101).toString('hex')}`) };
 }
 
 export function assertPlainWithdrawalTip(
