@@ -49,9 +49,18 @@ contract UserOpAdapterTest is Test {
     assertEq(entryPoint.getNonce(address(account), KEY), _nonceAfterOne(KEY));
   }
 
-  function test_AnOpThatAlreadyRanReverts() external {
+  function test_AnOpThatAlreadyRanIsSkipped() external {
     UserOpAdapter.HandleUserOp memory step = _step(_nonce(KEY));
     _runDirectly(step);
+
+    adapter.handleUserOp(step);
+
+    assertEq(account.getData(DATA_KEY), VALUE);
+    assertEq(entryPoint.getNonce(address(account), KEY), _nonceAfterOne(KEY));
+  }
+
+  function test_AnOpWhoseNonceIsAheadReverts() external {
+    UserOpAdapter.HandleUserOp memory step = _step(_nonceAfterOne(KEY));
 
     vm.expectRevert(abi.encodeWithSelector(IEntryPoint.FailedOp.selector, 0, "AA25 invalid account nonce"));
     adapter.handleUserOp(step);
