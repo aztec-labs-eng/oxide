@@ -92,7 +92,13 @@ function fakePublicClient(opts: ClientOpts = {}) {
 }
 
 function balanceWatcher(store: StateStore, client: PublicClient = fakePublicClient()) {
-  return new BalanceWatcher({ publicClient: client, store, tokens: [TOKEN], logWindow: 1_000n, maxAgeMs: MAX_AGE_MS });
+  return new BalanceWatcher({
+    publicClient: client,
+    store,
+    tokens: () => [TOKEN],
+    logWindow: 1_000n,
+    maxAgeMs: MAX_AGE_MS,
+  });
 }
 
 const CURSOR_KEY = { source: LogCursorSources.l1OperationTransferDiscovery, address: EthAddress.ZERO };

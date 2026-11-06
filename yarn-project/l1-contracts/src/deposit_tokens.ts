@@ -17,6 +17,11 @@ export function depositTokensFor(chainId: bigint, portalToken: EthAddress): EthA
   return chainId === MAINNET_CHAIN_ID ? MAINNET_DEPOSIT_TOKENS : [portalToken];
 }
 
+/** The tokens whose sweeps a relayer watches when it accepts `payoutTokens`: the deposit tokens of each one. */
+export function sweepTokensFor(chainId: bigint, payoutTokens: readonly EthAddress[]): EthAddress[] {
+  return unique(payoutTokens.flatMap(token => depositTokensFor(chainId, token)));
+}
+
 /**
  * The token a sweep of `sentToken` pays its fee and its subsidy in, and so the payout token of the L1 operation
  * that sweeps it. Every SIPA swaps: on mainnet it swaps USDC and USDT to DAI before it routes the funds. Every other
@@ -25,4 +30,8 @@ export function depositTokensFor(chainId: bigint, portalToken: EthAddress): EthA
 export function depositPayoutTokenFor(chainId: bigint, sentToken: EthAddress): EthAddress {
   const swapped = chainId === MAINNET_CHAIN_ID && (sentToken.equals(MAINNET_USDC) || sentToken.equals(MAINNET_USDT));
   return swapped ? MAINNET_DAI : sentToken;
+}
+
+function unique(tokens: EthAddress[]): EthAddress[] {
+  return tokens.filter((token, index) => tokens.findIndex(other => other.equals(token)) === index);
 }

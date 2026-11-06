@@ -148,13 +148,13 @@ function buildSyncer(
     broadcaster: BROADCASTER,
     ownership: opts.ownership ?? OWNS_ALL,
     payoutTokens: acceptsOnly(PAYOUT_TOKEN),
-    watchedTokens: opts.watchedTokens ?? [WATCHED_TOKEN],
+    watchedTokens: () => opts.watchedTokens ?? [WATCHED_TOKEN],
     telemetry: opts.telemetry,
     logger: opts.logger,
     balanceWatcher: new BalanceWatcher({
       publicClient: fakePublicClient(opts.balance ?? 0n),
       store,
-      tokens: opts.watchedTokens ?? [WATCHED_TOKEN],
+      tokens: () => opts.watchedTokens ?? [WATCHED_TOKEN],
       logWindow: 1_000n,
       maxAgeMs: 48 * 60 * 60_000,
     }),
@@ -276,7 +276,7 @@ describe('L1OperationSyncer', () => {
         broadcaster: BROADCASTER,
         ownership: OWNS_ALL,
         payoutTokens: acceptsOnly(EthAddress.random(), PAYOUT_TOKEN),
-        watchedTokens: [WATCHED_TOKEN],
+        watchedTokens: () => [WATCHED_TOKEN],
       });
       await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1 });
     });
@@ -291,7 +291,7 @@ describe('L1OperationSyncer', () => {
         broadcaster: BROADCASTER,
         ownership: OWNS_ALL,
         payoutTokens: acceptsOnly(PAYOUT_TOKEN),
-        watchedTokens: [WATCHED_TOKEN],
+        watchedTokens: () => [WATCHED_TOKEN],
       });
       await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1, markedPending: 0 });
 
