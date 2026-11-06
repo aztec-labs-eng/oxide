@@ -26,5 +26,10 @@
     "instanceType": "c6i.xlarge",
     "enclaveCpuCount": 2,
     "enclaveMemoryMiB": 4096
+  },
+  "resolverGateway": {
+    "reservedConcurrency": 60,
+    "apiRateLimit": 5,
+    "apiBurstLimit": 10
   }
 }

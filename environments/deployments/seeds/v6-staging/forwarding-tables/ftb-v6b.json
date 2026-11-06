@@ -1,5 +1,5 @@
 {
-  "beneficiary": "0x3c2d61cc98ded634e8bbbfc1fa071fe4b92e1250",
+  "beneficiaryRow": "tst",
   "rows": {
     "tst": {
       "intents": {
@@ -9,6 +9,10 @@
         },
         "registration": {
           "sweepTip": "500000000000000000",
+          "beneficiaryFee": "0"
+        },
+        "add_passkey": {
+          "sweepTip": "350000000000000000",
           "beneficiaryFee": "0"
         }
       }

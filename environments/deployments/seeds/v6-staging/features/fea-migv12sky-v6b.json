@@ -2,11 +2,11 @@
   "project": "migration",
   "rollupVersion": "679261766",
   "bridges": {
-    "destination": "brg-tst-v6"
+    "destination": "susds"
   },
   "variables": {
-    "sourcePortal": "0x12e9bf217cf5566bb82253c54400798205e1be62",
-    "sourcePortalCodeHash": "0x5e51532e2aeabedc5fdc9dd87012d232386e6b725558d968ace1eb827dff1115",
+    "sourcePortal": "0xe980bd03226ee772051f384bbe4570303bf7848b",
+    "sourcePortalCodeHash": "0xd406192a841a565dc2bf29059493732914ba14a9939594168dcd9543b59e69a5",
     "payoutToken": "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
     "payoutTokenCodeHash": "0x148066df4bd41cb10a776ef1bd0917e34485b2321fc71acc61dcdd59be74d4fa",
     "priceFeed": "0x694aa1769357215de4fac081bf1f309adc325306",
