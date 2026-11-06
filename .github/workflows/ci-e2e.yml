@@ -360,6 +360,7 @@ jobs:
           - e2e_cctp_bridge_on_withdraw
           - e2e_across_bridge_on_withdraw
           - e2e_multi_step_recovery
+          - e2e_multi_step_withdrawal
           - e2e_withdrawal_l1_operation_relayer/current_deployment
           - e2e_withdrawal_l1_operation_relayer/historical_deployment
           - e2e_relayer_floor

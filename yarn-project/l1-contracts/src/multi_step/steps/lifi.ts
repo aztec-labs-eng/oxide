@@ -15,6 +15,10 @@ import { type AdapterConfig, type Chain, ETH, adapterSteps } from './step.js';
 export type LifiOpen<In extends Address = Address> = {
   token: In;
   destinationChainId: bigint;
+  /** The LI.FI escrow on L1 that holds the input until the fill is proven. */
+  inputSettler: Address;
+  /** Proves the fill on L1. It must be on the same oracle network as `outputOracle`. */
+  inputOracle: Address;
   /** Proves the fill on the destination chain. */
   outputOracle: Hex;
   /** Where the solver fills on the destination chain. */
@@ -38,13 +42,8 @@ export type LifiOpenWithHook<In extends Address = Address> = Omit<LifiOpen<In>, 
   hook: { target: Address; calldata: Hex } | { lane: BuildLane; fallbackTo: Address };
 };
 
-export type LifiConfig = AdapterConfig & {
-  inputSettler: Address;
-  inputOracle: Address;
-};
-
 /** A lane hook runs only on `chain`. */
-export function lifiSteps(c: LifiConfig, chain: Chain) {
+export function lifiSteps(c: AdapterConfig, chain: Chain) {
   const define = adapterSteps(c.address, LifiIntentAdapterAbi);
   return {
     ...c,

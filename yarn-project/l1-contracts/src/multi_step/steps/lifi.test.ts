@@ -10,17 +10,12 @@ import { ETH } from './step.js';
 import { wethSteps } from './weth.js';
 
 describe('lifi', () => {
-  const lifi = lifiSteps(
-    {
-      address: '0x9000000000000000000000000000000000000001',
-      inputSettler: '0x9100000000000000000000000000000000000001',
-      inputOracle: '0x9200000000000000000000000000000000000001',
-    },
-    { chainId: 1n },
-  );
+  const lifi = lifiSteps({ address: '0x9000000000000000000000000000000000000001' }, { chainId: 1n });
   const open = {
     token: '0x1000000000000000000000000000000000000001',
     destinationChainId: 8453n,
+    inputSettler: '0x9100000000000000000000000000000000000001',
+    inputOracle: '0x9200000000000000000000000000000000000001',
     outputOracle: `0x${'01'.repeat(32)}`,
     outputSettler: `0x${'02'.repeat(32)}`,
     outputToken: '0x3000000000000000000000000000000000000003',

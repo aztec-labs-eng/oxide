@@ -24,6 +24,8 @@ abstract contract LifiSolverFixture is MainnetForkFixture {
       token: DAI,
       amount: type(uint256).max,
       destinationChainId: block.chainid,
+      inputSettler: ILifiInputSettlerEscrow(LIFI_INPUT_SETTLER),
+      inputOracle: LIFI_SAME_CHAIN_ORACLE,
       outputOracle: _lifiToBytes32(LIFI_SAME_CHAIN_ORACLE),
       outputSettler: _lifiToBytes32(LIFI_OUTPUT_SETTLER),
       outputToken: _lifiToBytes32(address(USDC)),
@@ -61,7 +63,7 @@ abstract contract LifiSolverFixture is MainnetForkFixture {
       originChainId: block.chainid,
       expires: uint32(block.timestamp) + _open.expiryWindow,
       fillDeadline: uint32(block.timestamp) + _open.fillWindow,
-      inputOracle: LIFI_SAME_CHAIN_ORACLE,
+      inputOracle: _open.inputOracle,
       inputs: inputs,
       outputs: outputs
     });

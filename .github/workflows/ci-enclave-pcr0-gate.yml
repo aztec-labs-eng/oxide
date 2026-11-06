@@ -1,0 +1,246 @@
+name: CI - Enclave PCR0 Gate
+
+# Fails a PR to main that changes the enclave PCR0 without the `enclave-pcr0-breaking` label. A new PCR0 runs only
+# where a bridge factory's TeeRegistry accepts it, so the change needs an explicit acknowledgement.
+#
+# A PR in a stack merges into the stack's target with the PRs below it. So the gate follows the stack down to its
+# target, and compares a PR whose stack goes to main against main. A PR whose stack goes to next passes.
+#
+# The gate builds the enclave on the release builder at the merge base and at the PR head, with the toolchain that
+# each side's tee-release.yml pins, and compares the measured PCR0s. It builds only when the PR changes an input of the enclave
+# image. Each measured PCR0 is cached by commit, so a label change reruns the gate without a new build.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
+  # Present-and-green on main and next pushes so ci-required (which also runs on push) finds the check.
+  push:
+    branches: [main, next]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ci-enclave-pcr0-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LABEL: enclave-pcr0-breaking
+  # Bump to discard every cached PCR0, for example after a change to how this workflow measures.
+  CACHE_PREFIX: enclave-pcr0-v3
+
+jobs:
+  plan:
+    name: Plan the enclave PCR0 check
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      measure: ${{ steps.plan.outputs.measure }}
+      base_sha: ${{ steps.plan.outputs.base_sha }}
+      head_sha: ${{ steps.plan.outputs.head_sha }}
+    steps:
+      - name: Find the enclave inputs that the PR changes
+        id: plan
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const DOCKERFILE = 'enclave/Dockerfile';
+            // Inputs that the Dockerfile does not COPY: the build script, the toolchain pins, and the build context filter.
+            const FIXED_INPUTS = ['enclave/', '.dockerignore', 'deployer/bash/tee/build_enclave.sh', '.github/workflows/tee-release.yml'];
+            // compareCommits lists at most this many files. A larger diff is measured without a file check.
+            const COMPARE_FILE_LIMIT = 300;
+
+            core.setOutput('measure', 'false');
+            const pr = context.payload.pull_request;
+            if (!pr) {
+              core.info('Not a PR event; nothing to gate.');
+              return;
+            }
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+
+            // Follow the stack down: the open PR whose head is this PR's base, and so on, to main or next. A chain
+            // that ends at a branch with no PR, or at a branch with several, is gated against main.
+            const MAX_STACK_DEPTH = 20;
+            const chain = [pr.base.ref];
+            let target = null;
+            for (let depth = 0; depth < MAX_STACK_DEPTH; depth++) {
+              const branch = chain[chain.length - 1];
+              if (branch === 'main' || branch === 'next') {
+                target = branch;
+                break;
+              }
+              const { data: below } = await github.rest.pulls.list({ ...repo, state: 'open', head: `${repo.owner}:${branch}` });
+              if (below.length !== 1 || chain.includes(below[0].base.ref)) break;
+              chain.push(below[0].base.ref);
+            }
+            core.info(`Stack: ${pr.head.ref} -> ${chain.join(' -> ')}`);
+            if (target === 'next') {
+              core.info('The stack targets next, which can change the PCR0.');
+              return;
+            }
+            if (target === null) core.info('The stack target is unknown; comparing against main.');
+
+            const { data: compare } = await github.rest.repos.compareCommits({ ...repo, base: 'main', head: pr.head.sha });
+            const baseSha = compare.merge_base_commit.sha;
+            core.setOutput('base_sha', baseSha);
+            core.setOutput('head_sha', pr.head.sha);
+
+            // The COPY sources of the Dockerfile, at both sides, so a new COPY cannot skip the gate.
+            const copySources = async (ref) => {
+              let text;
+              try {
+                const { data } = await github.rest.repos.getContent({ ...repo, path: DOCKERFILE, ref });
+                text = Buffer.from(data.content, 'base64').toString('utf8');
+              } catch (err) {
+                if (err.status === 404) return [];
+                throw err;
+              }
+              const sources = [];
+              for (const line of text.split('\n')) {
+                const words = line.trim().split(/\s+/);
+                if (words[0]?.toUpperCase() !== 'COPY' || words.some((w) => w.startsWith('--from='))) continue;
+                sources.push(...words.slice(1, -1).filter((w) => !w.startsWith('--')));
+              }
+              return sources;
+            };
+            const inputs = [...FIXED_INPUTS, ...(await copySources(baseSha)), ...(await copySources(pr.head.sha))];
+            const isInput = (file) =>
+              inputs.some((input) => (input.endsWith('/') ? file.startsWith(input) : file === input || file.startsWith(`${input}/`)));
+
+            const files = compare.files ?? [];
+            if (files.length >= COMPARE_FILE_LIMIT) {
+              core.info(`The PR changes ${files.length} or more files; measuring without a file check.`);
+              core.setOutput('measure', 'true');
+              return;
+            }
+            const changed = files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean)).filter(isInput);
+            if (changed.length === 0) {
+              core.info('The PR changes no enclave input.');
+              return;
+            }
+            core.info(`Enclave inputs that the PR changes:\n  ${[...new Set(changed)].join('\n  ')}`);
+            core.setOutput('measure', 'true');
+
+  measure:
+    name: Measure the enclave PCR0 (${{ matrix.side }})
+    needs: plan
+    if: needs.plan.outputs.measure == 'true'
+    # The release builder, so the gate measures the PCR0 that a release gives. A hosted runner builds a different
+    # image from the same commit. The job gets no environment and no id-token, so it holds no AWS credentials.
+    runs-on: [self-hosted, linux, x64, gantry-oxide-builder]
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        side: [base, head]
+    env:
+      SHA: ${{ matrix.side == 'base' && needs.plan.outputs.base_sha || needs.plan.outputs.head_sha }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Look up the cached PCR0
+        id: cached
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: enclave-pcr0
+          key: ${{ env.CACHE_PREFIX }}-${{ env.SHA }}
+          lookup-only: true
+
+      - if: steps.cached.outputs.cache-hit != 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+
+      - name: Read the toolchain pins of this commit
+        if: steps.cached.outputs.cache-hit != 'true'
+        id: pins
+        run: |
+          for name in EXPECTED_DOCKER_VERSION EXPECTED_BUILDX_VERSION EXPECTED_BUILDKIT_VERSION EXPECTED_NITRO_CLI_VERSION EXPECTED_NITRO_BLOBS_SHA256; do
+            value=$(sed -nE "s/^ +$name: '?([A-Za-z0-9.]+)'?$/\1/p" .github/workflows/tee-release.yml)
+            [[ $value =~ ^[A-Za-z0-9.]+$ ]] || { echo "Cannot read $name from tee-release.yml" >&2; exit 1; }
+            echo "$name=$value" >> "$GITHUB_ENV"
+            echo "$name=$value" >> "$GITHUB_OUTPUT"
+          done
+
+      - if: steps.cached.outputs.cache-hit != 'true'
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        with:
+          version: ${{ steps.pins.outputs.EXPECTED_BUILDX_VERSION }}
+          driver-opts: image=moby/buildkit:v${{ steps.pins.outputs.EXPECTED_BUILDKIT_VERSION }}
+
+      - name: Build the enclave
+        if: steps.cached.outputs.cache-hit != 'true'
+        run: |
+          bash deployer/bash/tee/build_enclave.sh dist/enclave-pcr0
+          echo "Image $(cat dist/enclave-pcr0/image.id), builder $(jq -c . dist/enclave-pcr0/builder.json)"
+          mkdir -p enclave-pcr0
+          jq -er '.PCR0' dist/enclave-pcr0/measurements.json > "enclave-pcr0/$SHA"
+          echo "PCR0 of $SHA: $(cat "enclave-pcr0/$SHA")"
+
+      - if: steps.cached.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: enclave-pcr0
+          key: ${{ env.CACHE_PREFIX }}-${{ env.SHA }}
+
+  gate:
+    name: Enclave PCR0 gate
+    needs: [plan, measure]
+    if: >-
+      always() &&
+      (github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE_SHA: ${{ needs.plan.outputs.base_sha }}
+      HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
+    steps:
+      - name: Check the plan and the measurements
+        env:
+          PLAN: ${{ needs.plan.result }}
+          MEASURE: ${{ needs.measure.result }}
+        run: |
+          [[ $PLAN == success ]] || { echo "::error::The plan job ended with '$PLAN'."; exit 1; }
+          [[ $MEASURE == success || $MEASURE == skipped ]] || { echo "::error::A measure job ended with '$MEASURE'."; exit 1; }
+
+      - name: Restore the base PCR0
+        if: needs.plan.outputs.measure == 'true'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: enclave-pcr0
+          key: ${{ env.CACHE_PREFIX }}-${{ env.BASE_SHA }}
+          fail-on-cache-miss: true
+
+      - name: Restore the head PCR0
+        if: needs.plan.outputs.measure == 'true'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: enclave-pcr0
+          key: ${{ env.CACHE_PREFIX }}-${{ env.HEAD_SHA }}
+          fail-on-cache-miss: true
+
+      - name: Require the label for a new PCR0
+        if: needs.plan.outputs.measure == 'true'
+        env:
+          HAS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, env.LABEL) }}
+        run: |
+          base=$(cat "enclave-pcr0/$BASE_SHA")
+          head=$(cat "enclave-pcr0/$HEAD_SHA")
+          echo "Merge base $BASE_SHA: PCR0 $base"
+          echo "PR head    $HEAD_SHA: PCR0 $head"
+          if [[ $base == "$head" ]]; then
+            echo 'The PR keeps the enclave PCR0.'
+          elif [[ $HAS_LABEL == true ]]; then
+            echo "::notice::'$LABEL' acknowledges a new enclave PCR0: $base -> $head"
+          else
+            echo "::error::This PR changes the enclave PCR0 ($base -> $head). A bridge factory's TeeRegistry must accept the new PCR0 before the enclave can run. Add '$LABEL' to acknowledge it."
+            exit 1
+          fi

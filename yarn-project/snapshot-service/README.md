@@ -40,7 +40,7 @@ A snapshot directory is self-contained: tar it, host it, copy it anywhere. Befor
 snapshot-service verify --data-dir ./snapshot
 ```
 
-`verify` replays every block into scratch trees and checks each against its own header, then reads every block's private logs back. It exits 1 when the snapshot does not verify. It never modifies the snapshot.
+`verify` replays every block into scratch trees and checks each against its own header, then reads one private log per block back. It exits 1 when the snapshot does not verify. It never modifies the snapshot.
 
 A snapshot that verifies is self-consistent, not necessarily the real chain: a fabricated chain verifies too. `verify` logs the pinned archive root; check it against a source of truth — after a freeze, the portal's frozen archive on L1 — before relying on the snapshot.
 
@@ -72,13 +72,7 @@ One exception is handled automatically: when only the world-state format moved b
 
 ## Trust model
 
-Treat a snapshot service like any RPC provider: a convenience, not an authority.
-
-**What a snapshot cannot do: forge data that gets checked against L1.** The portal stores the frozen archive root, and the Outbox stores the per-epoch message roots. The recovery flows prove every witness against one of those two roots, so a snapshot that serves a wrong witness is caught and the refund fails safely.
-
-**What a snapshot can do: hide things, and lie about things nothing anchors.** It can leave out a private log or a tx, and you cannot tell that silence from a chain where those never happened. It can serve an invented chain whose blocks, trees and logs all agree with each other. And it reports a tx mined after its pin as DROPPED, as if the tx never existed.
-
-**What to do about it.** When it matters, do not take a snapshot url on faith: capture your own from an archival node, or take the snapshot directory itself, run `verify` on it, and check the pinned archive root it logs against the portal's frozen archive on L1.
+Treat a snapshot service like any RPC provider.
 
 ## From code
 
