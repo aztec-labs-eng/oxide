@@ -17,7 +17,7 @@ async function skyArgs(): Promise<SkyEscrowWithdrawalArgs> {
     skyEscrowFactory: EthAddress.random(),
     dai: EthAddress.random(),
     from: await AztecAddress.random(),
-    withdrawalExecutor: { address: EthAddress.random(), fee: 7n },
+    withdrawalExecutor: { address: EthAddress.random(), fee: 7n, asset: EthAddress.random() },
     amount: 1_000n,
     withdrawalRelayerTip: 10n,
     proverTip: 0n,

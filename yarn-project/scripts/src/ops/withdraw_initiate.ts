@@ -4,7 +4,7 @@ import { TxHash } from '@aztec-labs/stdlib/tx';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import {
   buildStablecoinWithdrawal,
-  readStablecoinWithdrawalFee,
+  readStablecoinWithdrawalExecutor,
 } from '@oxide/oxide-client/executors/stablecoin_withdrawal_executor.js';
 import * as ops from '@oxide/oxide-client/l2_operations.js';
 
@@ -51,10 +51,10 @@ async function main() {
   });
   await syncDeposits(ctx, fromAlias);
   const { accounts, wallet, node, teeSigner, l2Token } = ctx;
-  const [, , withdrawalFee] = await Promise.all([
+  const [, , executor] = await Promise.all([
     assertStablecoinWithdrawalExecutorBinding(ctx.l1Client, deployment),
     assertPortalTakesNoFundingCut(ctx.l1Client, deployment),
-    readStablecoinWithdrawalFee(ctx.l1Client, deployment.executor),
+    readStablecoinWithdrawalExecutor(ctx.l1Client, deployment.executor),
   ]);
   const from = accounts[fromAlias];
 
@@ -64,7 +64,7 @@ async function main() {
   const recoveryAccount = EthAddress.fromString(ctx.l1Client.account.address);
   const { operation, recoverySalt } = buildStablecoinWithdrawal({
     from: from.address,
-    executor: { address: deployment.executor, fee: withdrawalFee },
+    executor,
     recipient: l1Recipient,
     relayerTip: 0n,
     amount,

@@ -23,7 +23,7 @@ describe('buildStablecoinWithdrawal', () => {
   async function args(overrides: Partial<StablecoinWithdrawalArgs> = {}): Promise<StablecoinWithdrawalArgs> {
     return {
       from: await AztecAddress.random(),
-      executor: { address: EthAddress.random(), fee: 1n },
+      executor: { address: EthAddress.random(), fee: 1n, asset: MAINNET_DAI },
       recipient: EthAddress.random(),
       relayerTip: 7n,
       amount: 100n,
@@ -123,7 +123,11 @@ describe('buildStablecoinWithdrawal', () => {
   });
 
   it('accepts a relayer tip equal to the amount after the fee, and rejects one more', async () => {
-    const built = await args({ executor: { address: EthAddress.random(), fee: 5n }, amount: 100n, proverTip: 10n });
+    const built = await args({
+      executor: { address: EthAddress.random(), fee: 5n, asset: MAINNET_DAI },
+      amount: 100n,
+      proverTip: 10n,
+    });
     expect(() => buildStablecoinWithdrawal({ ...built, relayerTip: 85n })).not.toThrow();
     expect(() => buildStablecoinWithdrawal({ ...built, relayerTip: 86n })).toThrow(/exceeds the amount after the fee/);
   });
@@ -138,6 +142,31 @@ describe('buildStablecoinWithdrawal', () => {
     expect(() => buildStablecoinWithdrawal({ ...built, daiForGas: 89n })).not.toThrow();
     expect(() => buildStablecoinWithdrawal({ ...built, daiForGas: 90n })).toThrow(/exceed the amount after the fee/);
   });
+
+  it("pays any portal's asset as is", async () => {
+    const built = await args({ executor: { address: EthAddress.random(), fee: 1n, asset: EthAddress.random() } });
+    const { operation, recoverySalt } = buildStablecoinWithdrawal(built);
+
+    expect(operation.userPayload).toEqual(
+      expectedPayload(built, recoverySalt, { route: StablecoinWithdrawalRoute.DAI }),
+    );
+  });
+
+  it.each([
+    ['DAI', { outputToken: MAINNET_DAI }],
+    ['USDC', { outputToken: MAINNET_USDC, minOut: 80n }],
+    ['USDT', { outputToken: MAINNET_USDT, minOut: 80n }],
+    ['ETH for gas', { daiForGas: 1n }],
+  ])(
+    'rejects %s from an executor that does not pay mainnet DAI, because the executor cannot pay it',
+    async (_, fields) => {
+      const built = await args({
+        executor: { address: EthAddress.random(), fee: 1n, asset: EthAddress.random() },
+        ...fields,
+      });
+      expect(() => buildStablecoinWithdrawal(built)).toThrow(/pays mainnet DAI/);
+    },
+  );
 
   it('rejects an output token other than DAI, USDC or USDT', async () => {
     const built = await args({ outputToken: EthAddress.random() });

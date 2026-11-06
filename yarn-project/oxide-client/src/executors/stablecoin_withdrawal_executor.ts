@@ -1,4 +1,4 @@
-import type { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 
 import { StablecoinWithdrawalExecutorAbi } from '@oxide/l1-contracts/artifacts.js';
@@ -28,10 +28,23 @@ export function readStablecoinWithdrawalFee(
   });
 }
 
-/** A withdrawal executor and the fee that it takes from each withdrawal. */
+/** Reads the fee that `executor` takes from each withdrawal and the asset that it pays. */
+export async function readStablecoinWithdrawalExecutor(
+  client: Pick<PublicClient, 'readContract'>,
+  executor: EthAddress,
+): Promise<WithdrawalExecutor> {
+  const [fee, asset] = await Promise.all([
+    readStablecoinWithdrawalFee(client, executor),
+    client.readContract({ address: executor.toString(), abi: StablecoinWithdrawalExecutorAbi, functionName: 'ASSET' }),
+  ]);
+  return { address: executor, fee, asset: EthAddress.fromString(asset) };
+}
+
+/** A withdrawal executor, the fee that it takes from each withdrawal and the asset that it pays. */
 export interface WithdrawalExecutor {
   address: EthAddress;
   fee: bigint;
+  asset: EthAddress;
 }
 
 /** The mainnet stablecoins that a stablecoin withdrawal from the DAI portal can pay. */
@@ -55,7 +68,10 @@ export interface StablecoinWithdrawalArgs {
   relayerTip: bigint;
   amount: bigint;
   proverTip: bigint;
-  /** One of {@link STABLECOIN_OUTPUT_TOKENS}, mainnet only. Omit it to get the portal's asset as is, on any chain. */
+  /**
+   * One of {@link STABLECOIN_OUTPUT_TOKENS}, only from an executor that pays mainnet DAI. Omit it to get the portal's
+   * asset as is, on any chain.
+   */
   outputToken?: EthAddress;
   /**
    * Required for USDC and USDT. Omit it for DAI. The least `outputToken`, in its decimals, that `recipient` gets from
@@ -64,9 +80,9 @@ export interface StablecoinWithdrawalArgs {
    */
   minOut?: bigint;
   /**
-   * DAI to pay as ETH, so that a new `recipient` can pay for gas. Mainnet only. At most {@link MAX_DAI_FOR_GAS}, 0 if
-   * omitted. ETH is not guaranteed: if the swap price is more than 2% under the ETH/USD feed, `recipient` gets this
-   * DAI in `outputToken`. If `recipient` rejects ETH, the withdrawal waits for `recover`.
+   * DAI to pay as ETH, so that a new `recipient` can pay for gas. Only from an executor that pays mainnet DAI. At most
+   * {@link MAX_DAI_FOR_GAS}, 0 if omitted. ETH is not guaranteed: if the swap price is more than 2% under the ETH/USD
+   * feed, `recipient` gets this DAI in `outputToken`. If `recipient` rejects ETH, the withdrawal waits for `recover`.
    */
   daiForGas?: bigint;
   /** Signs `recover` if the payout fails. ERC-1271 if it has code, else `personal_sign`. */
@@ -104,6 +120,11 @@ export function buildStablecoinWithdrawal(args: StablecoinWithdrawalArgs): Stabl
       : STABLECOIN_ROUTES.find(([token]) => token.equals(outputToken))?.[1];
   if (route === undefined) {
     throw new Error(`The stablecoin withdrawal executor pays only DAI, USDC or USDT, not ${outputToken}`);
+  }
+  if ((outputToken !== undefined || daiForGas > 0n) && !args.executor.asset.equals(MAINNET_DAI)) {
+    throw new Error(
+      `Only an executor that pays mainnet DAI swaps to an output token or to ETH, not one that pays ${args.executor.asset}`,
+    );
   }
   if (route === StablecoinWithdrawalRoute.DAI) {
     if (minOut !== 0n) {
