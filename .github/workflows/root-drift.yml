@@ -124,8 +124,6 @@ jobs:
       - name: Build deployment tools
         run: corepack yarn deploy:build
 
-      - name: Mask the OnCall URL, because the plan step writes the wrapper output to a file
-        run: source deployer/bash/shared/load_deploy_env.sh ALERTS_ONCALL_SNS_URL
       - name: Initialize the root
         run: infra/root/scripts/root_terraform.sh "$TARGET_ENVIRONMENT" init -no-color
       - name: Plan the root
