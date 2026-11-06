@@ -1,0 +1,88 @@
+# Sends one record per CI run attempt and per job to the shared OTLP collector, which feeds the
+# shared Grafana. See .github/ci-exporter/README.md.
+#
+# workflow_run runs this file from the default branch with access to secrets, so it checks out
+# only the default branch's exporter and passes event fields through env. It never checks out the
+# triggering run's commit.
+name: CI - Metrics export
+
+on:
+  workflow_run:
+    # The workflows that hold the checks of ci-required.yml, and ci-required.yml itself.
+    workflows:
+      - CI - Required
+      - CI - Deployment Environment Guard
+      - CI - E2E
+      - CI - Enclave PCR0 Gate
+      - CI - Forge
+      - CI - Format
+      - CI - Noir
+      - CI - Noir Pin Gate
+      - CI - TF Checks
+      - Gitleaks
+      - Workflow Lint
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Workflow run ID to export"
+        required: true
+        type: string
+      run_attempt:
+        description: "Attempt of that run"
+        required: true
+        default: "1"
+        type: string
+      dry_run:
+        description: "Print the records without sending them"
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  checks: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  export:
+    name: Export run
+    # A draft PR without `ci-draft` skips every job, so its runs have nothing to export.
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Wait for the run to complete
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          RUN_ATTEMPT: ${{ inputs.run_attempt }}
+        run: |
+          until [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT" --jq .status)" = completed ]; do
+            sleep 10
+          done
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/ci-exporter
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.22.1"
+
+      - name: Export
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt || inputs.run_attempt }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          CI_OTEL_TOKEN: ${{ secrets.CI_OTEL_TOKEN }}
+          CI_OTEL_ENDPOINT: ${{ vars.CI_OTEL_ENDPOINT }}
+          CI_OTEL_PROJECT: ${{ vars.CI_OTEL_PROJECT }}
+        run: |
+          args=(--run-id "$RUN_ID" --attempt "$RUN_ATTEMPT")
+          if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
+          node .github/ci-exporter/src/main.mjs "${args[@]}"

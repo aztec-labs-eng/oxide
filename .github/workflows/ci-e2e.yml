@@ -305,6 +305,9 @@ jobs:
         with:
           install-aztec: "false"
 
+      - name: Test the CI metrics exporter
+        run: node --test .github/ci-exporter/test/*.test.mjs
+
       - name: Install root workspace dependencies
         run: yarn install --immutable
 
