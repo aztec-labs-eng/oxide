@@ -331,6 +331,7 @@ export {
   MAINNET_USDT,
   depositPayoutTokenFor,
   depositTokensFor,
+  sweepTokensFor,
 } from './deposit_tokens.js';
 
 export { deployAddPasskeySIPA } from './deploy/deploy_sipa_implementations.js';
