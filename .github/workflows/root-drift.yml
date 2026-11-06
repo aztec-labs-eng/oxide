@@ -152,7 +152,7 @@ jobs:
             echo 'The repository secret OXIDE_ALERTS_SLACK_WEBHOOK_URL is empty, so no notice was sent. Set it to the Slack incoming webhook of the Oxide alerts channel.' >&2
             exit 1
           }
-          text="Root Terraform of $TARGET_ENVIRONMENT on $GITHUB_REF_NAME: $result $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          text="<!subteam^S0C6WET84RX> Root Terraform of $TARGET_ENVIRONMENT on $GITHUB_REF_NAME: $result $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           jq -n --arg text "$text" '{text: $text}' |
             curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK_URL"
       - name: Fail when the environment is not current

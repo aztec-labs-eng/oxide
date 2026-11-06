@@ -136,7 +136,7 @@ infra/root/scripts/root_terraform.sh <environment> apply /tmp/<environment>-root
 
 To find the root changes that an environment does not have, run `infra/root/scripts/root_drift.sh <environment>` after `init`. The script plans without a lock and without a plan file. It prints the address and the action of each change, but no value. It exits with 0 when the environment is current, 2 when it is out of date, and 1 when the plan fails.
 
-Only an operator applies the root. Every day, the `Root drift check` workflow runs `root_drift.sh` for each environment with the CI role from step 9, and it applies nothing. It plans each environment on the first ref in `ciAllowedRefs`. Its job summary shows each environment as current, out of date, plan failed, or check failed. For each environment that is not current, it sends a notice to the Oxide alerts channel through the Slack incoming webhook in the repository secret `OXIDE_ALERTS_SLACK_WEBHOOK_URL`.
+Only an operator applies the root. Every day, the `Root drift check` workflow runs `root_drift.sh` for each environment with the CI role from step 9, and it applies nothing. It plans each environment on the first ref in `ciAllowedRefs`. Its job summary shows each environment as current, out of date, plan failed, or check failed. For each environment that is not current, it sends a notice that tags `@oxide-oncall` to #oxide-alerts-prod, through the Slack incoming webhook in the repository secret `OXIDE_ALERTS_SLACK_WEBHOOK_URL`.
 
 What the root creates:
 
