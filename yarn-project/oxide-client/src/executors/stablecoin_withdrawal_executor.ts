@@ -82,7 +82,8 @@ export interface StablecoinWithdrawalArgs {
   /**
    * DAI to pay as ETH, so that a new `recipient` can pay for gas. Only from an executor that pays mainnet DAI. At most
    * {@link MAX_DAI_FOR_GAS}, 0 if omitted. ETH is not guaranteed: if the swap price is more than 2% under the ETH/USD
-   * feed, `recipient` gets this DAI in `outputToken`. If `recipient` rejects ETH, the withdrawal waits for `recover`.
+   * feed, `recipient` gets this DAI in `outputToken`. If `recipient` rejects ETH, or if the feed price is not valid or
+   * not recent, the withdrawal waits for `recover`.
    */
   daiForGas?: bigint;
   /** Signs `recover` if the payout fails. ERC-1271 if it has code, else `personal_sign`. */
