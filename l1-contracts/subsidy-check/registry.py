@@ -8,8 +8,8 @@ A subsidy is a contract or library under l1-contracts/src that:
 - calls a library that is a subsidy, or attaches it with `using ... for`.
 
 Each one is either tested, with the forge tests that it needs and its known gaps, or exempt, with the reason and a hash
-of its source. A change to the source of an exempt contract fails the check until a reviewer accepts the exemption
-again and updates the hash. A test is
+of its source: the imports of its file, its declaration, its body, and each contract under src that it inherits. A
+change to that source fails the check until a reviewer accepts the exemption again and updates the hash. A test is
 named `path:Contract.function`. check.sh runs this on the `forge test --json` results of the subsidy tests, and it
 fails when:
 
@@ -29,11 +29,14 @@ as a parameter, or pricing that another contract does through an external call. 
 Run: python3 -I registry.py <forge test --json results>
 """
 
+import functools
 import hashlib
 import json
+import os
 import pathlib
 import re
 import sys
+import tomllib
 from dataclasses import dataclass
 
 L1 = pathlib.Path(__file__).resolve().parents[1]
@@ -161,19 +164,20 @@ SUBSIDIES = {
     ),
     "PlainWithdrawalSubsidy": Exempt(
         "OX-1880 replaces its modeled quote with a meter and adds its property tests.",
-        "3afffbf0c2c5",
+        "696dfd418578",
     ),
-    "ProverSubsidy": Exempt("It pays a flat amount per claim that the owner sets. It prices no gas.", "b4b2807234cf"),
+    "ProverSubsidy": Exempt("It pays a flat amount per claim that the owner sets. It prices no gas.", "f1d4e85cbca0"),
     "OperationExecutor": Exempt(
         "It reads tx.gasprice to require that the payout covers the relayer's gas. It pays nothing from a pot.",
-        "5820fff493dc",
+        "1e8ed65adfe1",
     ),
 }
 
 COMMENT_OR_STRING = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'", re.S)
 DECLARATION = re.compile(r"\b(contract|library|interface)\s+(\w+)\s*(?:is\s+([^{]*))?\{")
-IMPORT_LIST = re.compile(r"\bimport\s*\{([^}]*)\}")
-ALIAS = re.compile(r"\b(\w+)\s+as\s+(\w+)")
+IMPORT = re.compile(r"\bimport\b([^;\"']*)[\"']([^\"']*)[\"'][^;]*;")
+IMPORT_NAMES = re.compile(r"\{([^}]*)\}")
+ALIAS = re.compile(r"^(\w+)(?:\s+as\s+(\w+))?$")
 GAS_PRICE_READ = re.compile(r"\btx\s*\.\s*gasprice\b|\bblock\s*\.\s*basefee\b|\b(?:gasprice|basefee)\s*\(\s*\)")
 INTERFACE_SUBSIDY = re.compile(r"I\w*Subsidy")
 ISSUE = re.compile(r"[A-Z]+-\d+")
@@ -193,6 +197,51 @@ class Unit:
     """The libraries that `using ... for` attaches in the unit, or at the level of its file."""
     calls: tuple[str, ...] = ()
     """The names whose members the unit reads (`Name.member`): the libraries that it calls."""
+    file: pathlib.Path | None = None
+    header: str = ""
+    """The declaration before the body, such as `contract A is B, C(1)`."""
+    imports: tuple[str, ...] = ()
+    """The import directives of its file."""
+    base_files: tuple[tuple[pathlib.Path, ...], ...] = ()
+    """For each base, the files that can declare it: its own file, or the files that its file imports it from."""
+
+
+def _strip_comments(code: str) -> str:
+    return COMMENT_OR_STRING.sub(lambda m: m.group(0) if m.group(0)[0] in "\"'" else " ", code)
+
+
+@functools.cache
+def remappings() -> tuple[tuple[str, str], ...]:
+    """The remappings of foundry.toml that have no context, longest prefix first."""
+    profile = tomllib.loads((L1 / "foundry.toml").read_text())["profile"]["default"]
+    found = [entry.partition("=")[::2] for entry in profile.get("remappings", [])]
+    return tuple(sorted(((p, t) for p, t in found if ":" not in p), key=lambda m: -len(m[0])))
+
+
+def resolve(imported: str, importer: pathlib.Path, root: pathlib.Path) -> pathlib.Path:
+    """The file that an import path names, as forge resolves it in the project at `root`."""
+    if imported.startswith("."):
+        return pathlib.Path(os.path.normpath(importer.parent / imported))
+    for prefix, target in remappings():
+        if imported.startswith(prefix):
+            return pathlib.Path(os.path.normpath(root / target / imported[len(prefix) :]))
+    return pathlib.Path(os.path.normpath(root / imported))
+
+
+def imports(code: str, file: pathlib.Path, root: pathlib.Path) -> tuple[list[str], dict, list]:
+    """The import directives of a file without comments, each name that it imports by name with the name it has in
+    the imported file and that file, and each file that it imports."""
+    directives, named, files = [], {}, []
+    for m in IMPORT.finditer(_strip_comments(code)):
+        target = resolve(m.group(2), file, root)
+        directives.append(" ".join(m.group(0).split()))
+        files.append(target)
+        listed = IMPORT_NAMES.search(m.group(1))
+        for item in listed.group(1).split(",") if listed else ():
+            alias = ALIAS.match(item.strip())
+            if alias:
+                named[alias.group(2) or alias.group(1)] = (alias.group(1), target)
+    return directives, named, files
 
 
 def _body(code: str, open_brace: int) -> str:
@@ -226,22 +275,18 @@ def _bases(text: str, aliases: dict) -> tuple[str, ...]:
     return tuple(names)
 
 
-def _aliases(code: str) -> dict[str, str]:
-    """The import aliases of one file, each with the name that it imports."""
-    found = {}
-    for imported in IMPORT_LIST.finditer(code):
-        for original, alias in ALIAS.findall(imported.group(1)):
-            found[alias] = original
-    return found
-
-
 def units(src: pathlib.Path) -> list[Unit]:
-    """Each contract, library and interface under `src`. A name resolves through the import aliases of its own file."""
+    """Each contract, library and interface under `src`, the `src` of a forge project. A name resolves through the
+    import aliases of its own file."""
+    src = src.resolve()
     found = []
     for path in sorted(src.rglob("*.sol")):
-        code = COMMENT_OR_STRING.sub(" ", path.read_text())
-        aliases = _aliases(code)
+        text = path.read_text()
+        code = COMMENT_OR_STRING.sub(" ", text)
+        directives, named, imported = imports(text, path, src.parent)
+        aliases = {local: original for local, (original, _) in named.items()}
         declarations = [(m, _body(code, m.end() - 1)) for m in DECLARATION.finditer(code)]
+        declared = {m.group(2) for m, _ in declarations}
         file_level = code
         for m, body in declarations:
             start = m.end()
@@ -251,7 +296,14 @@ def units(src: pathlib.Path) -> list[Unit]:
             kind, name, bases = m.group(1), m.group(2), m.group(3) or ""
             uses = tuple(sorted(file_uses | {aliases.get(n, n) for n in USING.findall(body)}))
             calls = tuple(sorted({aliases.get(n, n) for n in MEMBER.findall(body)}))
-            found.append(Unit(kind, name, _bases(bases, aliases), body, uses, calls))
+            local_bases = _bases(bases, {})
+            base_files = tuple(
+                (path,) if b in declared else (named[b][1],) if b in named else tuple(imported) for b in local_bases
+            )
+            header = " ".join(m.group(0)[:-1].split())
+            found.append(
+                Unit(kind, name, _bases(bases, aliases), body, uses, calls, path, header, tuple(directives), base_files)
+            )
     return found
 
 
@@ -261,7 +313,26 @@ def source_hash(body: str) -> str:
 
 
 def source_hashes(src: pathlib.Path = SRC) -> dict[str, str]:
-    return {u.name: source_hash(u.body) for u in units(src)}
+    """The source hash of each contract and library under `src`, by name. It covers the import directives of the
+    unit's file, its declaration and its body, and the source hash of each contract under `src` that it inherits, so a
+    change to its imports, its bases or the code it inherits changes it. It does not cover the libraries that it
+    calls, such as Errors, which many contracts share."""
+    concrete = [u for u in units(src) if u.kind != "interface"]
+    by_file = {(u.file, u.name): u for u in concrete}
+    memo: dict[tuple, str] = {}
+
+    def digest(u: Unit, seen: frozenset) -> str:
+        key = (u.file, u.name)
+        if key not in memo:
+            parents = []
+            for base, files in zip(u.bases, u.base_files):
+                parent = next((by_file[(f, base)] for f in files if (f, base) in by_file), None)
+                if parent is not None and (parent.file, parent.name) not in seen:
+                    parents.append(digest(parent, seen | {key}))
+            memo[key] = source_hash(" ".join((*u.imports, u.header, u.body, *parents)))
+        return memo[key]
+
+    return {u.name: digest(u, frozenset()) for u in concrete}
 
 
 def subsidy_contracts(src: pathlib.Path = SRC) -> dict[str, str]:

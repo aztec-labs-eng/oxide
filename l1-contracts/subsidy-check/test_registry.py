@@ -39,6 +39,13 @@ def discover(**files: str) -> dict:
         return registry.subsidy_contracts(pathlib.Path(src))
 
 
+def hashes(**files: str) -> dict:
+    with tempfile.TemporaryDirectory() as src:
+        for name, code in files.items():
+            (pathlib.Path(src) / f"{name}.sol").write_text(code)
+        return registry.source_hashes(pathlib.Path(src))
+
+
 def test(function: str) -> str:
     return f"{SUITE}.{function}"
 
@@ -233,6 +240,19 @@ class Evidence(unittest.TestCase):
 
         self.assertEqual(found("abc123abc123"), [])
         assert_refused(self, found("000000000000"), "FixtureSubsidy", "abc123abc123")
+
+    def test_a_change_to_the_imports_the_bases_or_an_inherited_contract_changes_the_source_hash(self):
+        base = "contract Base { function f() internal {} }"
+        child = 'import {Base} from "./a.sol";\nimport {Ownable} from "@oz/access/Ownable.sol";\n'
+        exempt = "contract ProverSubsidy is Base, Ownable { function pay() external {} }"
+        before = hashes(a=base, b=child + exempt)["ProverSubsidy"]
+        changed = {
+            "an import": hashes(a=base, b=child.replace("@oz/", "@openzeppelin/contracts/") + exempt),
+            "a base": hashes(a=base, b=child + exempt.replace("Base, Ownable", "Ownable")),
+            "an inherited contract": hashes(a=base.replace("{}", "{ revert(); }"), b=child + exempt),
+        }
+        for what, found in changed.items():
+            self.assertNotEqual(found["ProverSubsidy"], before, f"a change to {what} keeps the source hash")
 
     def test_a_format_change_keeps_the_source_hash(self):
         self.assertEqual(registry.source_hash("a  b\n\tc"), registry.source_hash("a b c"))
