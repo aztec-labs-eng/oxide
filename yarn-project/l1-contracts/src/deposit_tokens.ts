@@ -17,9 +17,16 @@ export function depositTokensFor(chainId: bigint, portalToken: EthAddress): EthA
   return chainId === MAINNET_CHAIN_ID ? MAINNET_DEPOSIT_TOKENS : [portalToken];
 }
 
-/** The tokens whose sweeps a relayer watches when it accepts `payoutTokens`: the deposit tokens of each one. */
+/**
+ * The tokens whose sweeps pay out in one of `payoutTokens`, so a relayer that accepts these payout tokens watches
+ * them. This is the inverse of `depositPayoutTokenFor`: on mainnet, USDC and USDT are on the list only when DAI is a
+ * payout token, and every other token only when it is a payout token itself.
+ */
 export function sweepTokensFor(chainId: bigint, payoutTokens: readonly EthAddress[]): EthAddress[] {
-  return unique(payoutTokens.flatMap(token => depositTokensFor(chainId, token)));
+  const candidates = chainId === MAINNET_CHAIN_ID ? [...payoutTokens, ...MAINNET_DEPOSIT_TOKENS] : [...payoutTokens];
+  const paysOut = (token: EthAddress) =>
+    payoutTokens.some(payoutToken => payoutToken.equals(depositPayoutTokenFor(chainId, token)));
+  return unique(candidates.filter(paysOut));
 }
 
 /**

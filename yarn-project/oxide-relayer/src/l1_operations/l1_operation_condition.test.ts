@@ -313,6 +313,61 @@ describe('BalanceWatcher', () => {
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
     });
   });
+
+  describe('a token that joins the watched tokens after the watcher starts', () => {
+    const JOINED_TOKEN = EthAddress.random();
+    const RECIPIENT = EthAddress.random();
+    const joined = operation(L1OperationCondition.balance(JOINED_TOKEN, RECIPIENT), {
+      operationId: `0x${'33'.repeat(32)}`,
+      payoutToken: JOINED_TOKEN,
+    });
+
+    /**
+     * One watcher whose chain is `chain`, which a test can change between polls. It has saved its transfer cursor
+     * after a poll for an operation on `TOKEN`, and then `JOINED_TOKEN` joins its tokens.
+     */
+    async function watcherWithSavedCursor(store: StateStore, chain: ClientOpts) {
+      let tokens = [TOKEN];
+      const watcher = new BalanceWatcher({
+        publicClient: fakePublicClient(chain),
+        store,
+        tokens: () => tokens,
+        logWindow: 1_000n,
+        maxAgeMs: MAX_AGE_MS,
+      });
+      await store.upsertPendingL1Operation(operation(BALANCE_CONDITION));
+      await watcher.runOnce();
+      await expect(store.getL1Cursor(CURSOR_KEY)).resolves.toMatchObject({ blockNumber: CHAIN_TIP });
+      // A new list, as the payout registry gives on each read.
+      tokens = [TOKEN, JOINED_TOKEN];
+      await store.upsertPendingL1Operation(joined);
+      return watcher;
+    }
+
+    it('marks an operation on it pending by its first balance read, when the recipient is funded already', async () => {
+      await withStore(async store => {
+        const chain: ClientOpts = {};
+        const watcher = await watcherWithSavedCursor(store, chain);
+
+        chain.balance = 5n;
+        await expect(watcher.runOnce()).resolves.toBe(1);
+        await expect(store.getPendingL1Operation(joined.operationId)).resolves.toMatchObject({ status: 'pending' });
+      });
+    });
+
+    it('marks an operation on it pending by a later transfer, after a zero balance read', async () => {
+      await withStore(async store => {
+        const chain: ClientOpts = {};
+        const watcher = await watcherWithSavedCursor(store, chain);
+        await expect(watcher.runOnce()).resolves.toBe(0);
+
+        chain.tip = CHAIN_TIP + 1n;
+        chain.transfers = [transferLog(JOINED_TOKEN, RECIPIENT, 1_000n, CHAIN_TIP + 1n)];
+        await expect(watcher.runOnce()).resolves.toBe(1);
+        await expect(store.getPendingL1Operation(joined.operationId)).resolves.toMatchObject({ status: 'pending' });
+      });
+    });
+  });
 });
 
 function fakeCompletion(statuses: OutboxStatus[]): WithdrawalCompletion {

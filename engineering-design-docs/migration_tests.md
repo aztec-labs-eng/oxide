@@ -445,5 +445,5 @@ A developer can run the same tests locally with one script.
 - The tests finalize only plain withdrawals that were in flight at the freeze. Any caller can finalize a Sky-executor withdrawal or run an escrow's second step, but only with data that the user keeps. A Sky escrow cannot run its second step after the freeze, because it deposits into the frozen portal. Only its recovery account can then recover the funds.
 - A balance below the migration fees stays in the source. The tests do not cover an externally funded refund of it.
 - Intra-rollup sources, on the destination's own rollup, are not covered. Adding one needs a protocol version with an attach mode and a live withdrawal through the source enclave interface.
-- The test tokens are plain ERC20s, and each relayer worker watches its own portal's underlying. On mainnet, the relayer watches only DAI, USDC and USDT deposits, so it does not sweep a sUSDS SIPA. The tests do not cover that.
+- The test tokens are plain ERC20s. Each relayer worker watches every token whose sweep pays out in an accepted payout token, so here it watches the underlying of each served portal. On mainnet it also watches USDC and USDT, which a SIPA swaps to DAI. The tests do not cover that swap.
 - The test sUSDS has no yield, so its amounts are exact without fixing time.
