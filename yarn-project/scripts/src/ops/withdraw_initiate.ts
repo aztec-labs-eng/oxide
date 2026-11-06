@@ -3,9 +3,9 @@ import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import {
-  buildPlainWithdrawal,
-  readPlainWithdrawalFee,
-} from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
+  buildStablecoinWithdrawal,
+  readStablecoinWithdrawalFee,
+} from '@oxide/oxide-client/executors/stablecoin_withdrawal_executor.js';
 import * as ops from '@oxide/oxide-client/l2_operations.js';
 
 import { writeFile } from 'node:fs/promises';
@@ -15,14 +15,14 @@ import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
 import { syncDeposits } from '../lib/sync_deposits.js';
 import { getFundedSponsoredFeePaymentMethod } from './sponsored_fpc.js';
 import {
-  assertPlainWithdrawalExecutorBinding,
   assertPortalTakesNoFundingCut,
+  assertStablecoinWithdrawalExecutorBinding,
   loadWithdrawalDeployment,
 } from './withdrawal_deployment.js';
 
 /**
- * Initiate a plain withdrawal of `amount` from an alias on L2 to `l1-recipient`. The Portal, token, L2 token
- * and plain withdrawal executor come from `scripts/.env` (see `.env.example`); the executor's on-chain binding is
+ * Initiate a stablecoin withdrawal of `amount` from an alias on L2 to `l1-recipient`. The Portal, token, L2 token
+ * and stablecoin withdrawal executor come from `scripts/.env` (see `.env.example`); the executor's on-chain binding is
  * checked against that Portal and token before anything is sent.
  *
  *   ops:withdraw-initiate <from-alias> <l1-recipient> <amount>
@@ -52,9 +52,9 @@ async function main() {
   await syncDeposits(ctx, fromAlias);
   const { accounts, wallet, node, teeSigner, l2Token } = ctx;
   const [, , withdrawalFee] = await Promise.all([
-    assertPlainWithdrawalExecutorBinding(ctx.l1Client, deployment),
+    assertStablecoinWithdrawalExecutorBinding(ctx.l1Client, deployment),
     assertPortalTakesNoFundingCut(ctx.l1Client, deployment),
-    readPlainWithdrawalFee(ctx.l1Client, deployment.executor),
+    readStablecoinWithdrawalFee(ctx.l1Client, deployment.executor),
   ]);
   const from = accounts[fromAlias];
 
@@ -67,7 +67,7 @@ async function main() {
     // The tx broadcasts no finalization request, so no relayer or prover finds the withdrawal, and nobody can collect
     // a tip.
     operations: [
-      buildPlainWithdrawal({
+      buildStablecoinWithdrawal({
         from: from.address,
         executor: { address: deployment.executor, fee: withdrawalFee },
         recipient: l1Recipient,

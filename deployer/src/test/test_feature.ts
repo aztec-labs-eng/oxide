@@ -536,7 +536,7 @@ test('the request takes features by ID', () => {
   );
 });
 
-const bridgeArtifacts = ['PlainWithdrawalExecutor', 'PlainWithdrawalSubsidy', 'FPCFunderTestnet'];
+const bridgeArtifacts = ['StablecoinWithdrawalExecutor', 'PlainWithdrawalSubsidy', 'FPCFunderTestnet'];
 const skyArtifacts = ['SkyWithdrawalExecutor', 'SkyEscrowFactory', 'SkyEscrow', 'PlainWithdrawalSubsidy'];
 const built = (names: string[]) =>
   names.every(name => existsSync(path.join(root, `dist/l1_contracts/artifacts/${name}.sol/${name}.json`)));

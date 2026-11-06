@@ -3,7 +3,7 @@ import { MAX_PRIVATE_LOGS_PER_TX } from '@aztec-labs/constants';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { buildPlainWithdrawal } from './executors/plain_withdrawal_executor.js';
+import { buildStablecoinWithdrawal } from './executors/stablecoin_withdrawal_executor.js';
 import type { WithdrawOperation } from './l2_operations.js';
 import {
   assertRecoveryChunksFitInTx,
@@ -11,8 +11,8 @@ import {
   buildSimulationFinalizationData,
 } from './submitted_withdrawal.js';
 
-async function plainWithdrawal(recoveryMemo?: Buffer): Promise<WithdrawOperation> {
-  return buildPlainWithdrawal({
+async function stablecoinWithdrawal(recoveryMemo?: Buffer): Promise<WithdrawOperation> {
+  return buildStablecoinWithdrawal({
     from: await AztecAddress.random(),
     executor: { address: EthAddress.random(), fee: 0n },
     recipient: EthAddress.random(),
@@ -25,7 +25,7 @@ async function plainWithdrawal(recoveryMemo?: Buffer): Promise<WithdrawOperation
 
 describe('buildRecoveryData', () => {
   it('pairs each withdrawal with its finalization data and its memo, empty if omitted', async () => {
-    const ops = [await plainWithdrawal(Buffer.from('memo')), await plainWithdrawal()];
+    const ops = [await stablecoinWithdrawal(Buffer.from('memo')), await stablecoinWithdrawal()];
     const finalizationData = ops.map(buildSimulationFinalizationData);
     expect(buildRecoveryData(ops, finalizationData)).toEqual([
       { finalizationData: finalizationData[0], memo: Buffer.from('memo') },
@@ -36,12 +36,12 @@ describe('buildRecoveryData', () => {
 
 describe('assertRecoveryChunksFitInTx', () => {
   it('counts the chunks of the memos', async () => {
-    // A plain withdrawal has space for a 94-byte memo in its one chunk. A 95-byte memo needs a second chunk.
+    // A stablecoin withdrawal has space for a 57-byte memo in its one chunk. A 58-byte memo needs a second chunk.
     const ops = await Promise.all(
-      Array.from({ length: MAX_PRIVATE_LOGS_PER_TX / 2 }, () => plainWithdrawal(Buffer.alloc(95))),
+      Array.from({ length: MAX_PRIVATE_LOGS_PER_TX / 2 }, () => stablecoinWithdrawal(Buffer.alloc(58))),
     );
     expect(() => assertRecoveryChunksFitInTx(ops)).not.toThrow();
-    const overLimit = [...ops, await plainWithdrawal()];
+    const overLimit = [...ops, await stablecoinWithdrawal()];
     expect(() => assertRecoveryChunksFitInTx(overLimit)).toThrow(
       `needs ${MAX_PRIVATE_LOGS_PER_TX + 1} private logs, over the ${MAX_PRIVATE_LOGS_PER_TX}-log tx limit`,
     );

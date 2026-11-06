@@ -31,7 +31,7 @@ export const bridgeVariableSuffixes = [
   'Portal',
   'PortalCodeHash',
   'Underlying',
-  'PlainWithdrawalExecutor',
+  'StablecoinWithdrawalExecutor',
   'FpcFunder',
 ] as const;
 

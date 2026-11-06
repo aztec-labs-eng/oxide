@@ -1,8 +1,11 @@
 import type { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import type { Fr } from '@aztec-labs/aztec.js/fields';
 
-import { PlainWithdrawalExecutorAbi } from '@oxide/l1-contracts/artifacts.js';
-import { assertPlainWithdrawalTip, encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
+import { StablecoinWithdrawalExecutorAbi } from '@oxide/l1-contracts/artifacts.js';
+import {
+  assertStablecoinWithdrawalTip,
+  encodeStablecoinWithdrawalPayload,
+} from '@oxide/oxide-lib/stablecoin_withdrawal_executor.js';
 
 import type { PublicClient } from 'viem';
 
@@ -10,13 +13,13 @@ import type { WithdrawOperation } from '../l2_operations.js';
 import type { FinalizationRequestBroadcastParams } from '../withdrawal_finalization_request.js';
 
 /** Reads the fee that `executor` takes from each withdrawal */
-export function readPlainWithdrawalFee(
+export function readStablecoinWithdrawalFee(
   client: Pick<PublicClient, 'readContract'>,
   executor: EthAddress,
 ): Promise<bigint> {
   return client.readContract({
     address: executor.toString(),
-    abi: PlainWithdrawalExecutorAbi,
+    abi: StablecoinWithdrawalExecutorAbi,
     functionName: 'FEE',
   });
 }
@@ -27,9 +30,9 @@ export interface WithdrawalExecutor {
   fee: bigint;
 }
 
-export interface PlainWithdrawalArgs {
+export interface StablecoinWithdrawalArgs {
   from: AztecAddress;
-  /** The deployment's `PlainWithdrawalExecutor`. */
+  /** The deployment's `StablecoinWithdrawalExecutor`. */
   executor: WithdrawalExecutor;
   recipient: EthAddress;
   /** The executor pays it to the relayer that finalizes the withdrawal on L1. 0 for self-relay. */
@@ -42,18 +45,18 @@ export interface PlainWithdrawalArgs {
 }
 
 /**
- * A withdrawal through the `PlainWithdrawalExecutor`. The executor pays its fee to its beneficiary,
+ * A withdrawal through the `StablecoinWithdrawalExecutor`. The executor pays its fee to its beneficiary,
  * `relayerTip` to the relayer, and the rest to `recipient`. Throws on a zero recipient, or when `relayerTip` is more
  * than the executor keeps after the fee. The executor call reverts on L1 for such a withdrawal, and nobody can release
  * it.
  */
-export function buildPlainWithdrawal(args: PlainWithdrawalArgs): WithdrawOperation {
-  assertPlainWithdrawalTip(args.amount, args.proverTip, args.relayerTip, args.executor.fee);
+export function buildStablecoinWithdrawal(args: StablecoinWithdrawalArgs): WithdrawOperation {
+  assertStablecoinWithdrawalTip(args.amount, args.proverTip, args.relayerTip, args.executor.fee);
   return {
     kind: 'withdraw',
     from: args.from,
     executor: args.executor.address,
-    userPayload: encodePlainWithdrawalPayload({ recipient: args.recipient, relayerTip: args.relayerTip }),
+    userPayload: encodeStablecoinWithdrawalPayload({ recipient: args.recipient, relayerTip: args.relayerTip }),
     amount: args.amount,
     proverTip: args.proverTip,
     finalizationRequestBroadcastParams: args.finalizationRequestBroadcastParams,

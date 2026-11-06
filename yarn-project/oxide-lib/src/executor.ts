@@ -43,9 +43,3 @@ export function assertPayloadLength(payload: Buffer, bytes: number, label: strin
     throw new Error(`${label} payload must contain exactly ${bytes} bytes.`);
   }
 }
-
-export function assertCanonicalAddressWord(payload: Buffer, offset: number, label: string): void {
-  if (payload.subarray(offset, offset + 12).some(byte => byte !== 0)) {
-    throw new Error(`${label} address has non-zero padding.`);
-  }
-}

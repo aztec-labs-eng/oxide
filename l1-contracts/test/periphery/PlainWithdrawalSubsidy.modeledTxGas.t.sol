@@ -308,7 +308,7 @@ contract PlainWithdrawalSubsidyModeledTxGasTest is OxidePortalBase {
       address(wiredOutbox),
       address(wiredInbox),
       address(rollup),
-      address(plainWithdrawalExecutor),
+      address(stablecoinWithdrawalExecutor),
       address(plainWithdrawalSubsidy),
       RELAYER,
       _recipient
