@@ -17,6 +17,7 @@ import unittest
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import gas_rows  # noqa: E402
 import registry  # noqa: E402
 from registry import Exempt, Gap, Tested  # noqa: E402
 
@@ -291,6 +292,41 @@ class Evidence(unittest.TestCase):
     def test_a_subsidy_with_no_entry_is_refused(self):
         found = registry.problems(FIXTURE, {"NewSubsidy": "test"}, {}, pathlib.Path(self.root.name))
         assert_refused(self, found, "NewSubsidy")
+
+
+def family(**axes):
+    return {"row": "dai", "intent": "deposit", "axes": axes, "exclude": []}
+
+
+def row(**fields):
+    return {"row": "dai", "intent": "deposit", **fields}
+
+
+class States(unittest.TestCase):
+    def test_a_state_with_no_gas_row_is_refused(self):
+        found = gas_rows.state_problems({"a": row(input="dai")}, {"families": {"f": family(input=["dai", "usdc"])}})
+        assert_refused(self, found, "usdc")
+
+    def test_two_gas_rows_for_one_state_are_refused(self):
+        found = gas_rows.state_problems(
+            {"first": row(input="dai"), "second": row(input="dai")}, {"families": {"f": family(input=["dai"])}}
+        )
+        assert_refused(self, found, "first", "second")
+
+    def test_a_gas_row_with_an_undeclared_value_is_refused(self):
+        found = gas_rows.state_problems(
+            {"a": row(input="dai"), "b": row(input="weth")}, {"families": {"f": family(input=["dai"])}}
+        )
+        assert_refused(self, found, "weth")
+
+    def test_a_gas_row_of_no_family_is_refused(self):
+        found = gas_rows.state_problems({"orphan": {"row": "susds", "intent": "deposit"}}, {"families": {}})
+        assert_refused(self, found, "orphan")
+
+    def test_an_exclusion_needs_a_reason(self):
+        states = {"families": {"f": {**family(input=["dai", "usdc"]), "exclude": [{"when": {"input": "usdc"}}]}}}
+        found = gas_rows.state_problems({"a": row(input="dai")}, states)
+        assert_refused(self, found, "usdc")
 
 
 if __name__ == "__main__":

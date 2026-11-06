@@ -10,19 +10,13 @@ import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
-import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
-import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {DEPOSIT_SWEEP_TIP, REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 import {Intents} from "@periphery/Intent.sol";
-
-interface VmCool {
-  function cool(address) external;
-}
 
 contract DepositSubsidySweepGasTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
@@ -31,14 +25,11 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
 
   DepositSIPA internal warmSipa;
   SIPABase internal regWarmupSipa;
-  SIPABase internal regTypicalSipa;
   SIPABase internal regCheapestSipa;
 
   bytes internal rdWarmup;
-  bytes internal rdTypical;
   bytes internal rdCheapest;
   uint256 internal kWarmup;
-  uint256 internal kTypical;
   uint256 internal kCheapest;
 
   function setUp() public virtual override {
@@ -66,10 +57,6 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
     (, kWarmup) = makeAddrAndKey("gasWarmup");
     rdWarmup = _regDataFor(keccak256("gas.warmup"), _ownerOf(kWarmup), NAME_PORTAL_RECIPIENT);
     regWarmupSipa = _deployAndFund(rdWarmup, DEPOSIT);
-
-    (, kTypical) = makeAddrAndKey("gasTypical");
-    rdTypical = _regDataFor(keccak256("gas.typical"), _ownerOf(kTypical), NAME_PORTAL_RECIPIENT);
-    regTypicalSipa = _deployAndFund(rdTypical, DEPOSIT);
 
     (bootstrapAddr, kCheapest) = makeAddrAndKey("gasCheapest");
     owner = _ownerOf(kCheapest);
@@ -163,34 +150,6 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
     );
   }
 
-  function test_GivenATypicalRegistration_ThenTheCeilingSitsAtOrAboveIt() external {
-    _warmInbox(8);
-    _submitDirect(
-      _cdFor(relayer, address(regWarmupSipa), rdWarmup, _proofsFor(kWarmup, rdWarmup, keccak256("gas.warmup")))
-    );
-
-    require(_ownerOf(kTypical).code.length == 0, "the typical owner must not be deployed yet");
-    bytes memory cd =
-      _cdFor(relayer, address(regTypicalSipa), rdTypical, _proofsFor(kTypical, rdTypical, keccak256("gas.typical")));
-    _openNextInboxBucket();
-    _coolAll(address(regTypicalSipa));
-    _submitDirect(cd);
-    uint256 typicalCost = _lastCallChainCost(cd);
-
-    console2.log("registration, typical (chain)", typicalCost);
-    console2.log("registration, ceiling", sm.$sweepGasCeilings(Intents.REGISTRATION));
-    assertGe(
-      sm.$sweepGasCeilings(Intents.REGISTRATION),
-      typicalCost,
-      "SWEEP_GAS_REGISTRATION_CEILING sits under a typical registration: relayers would be clipped on every one"
-    );
-    assertLe(
-      sm.$sweepGasCeilings(Intents.REGISTRATION),
-      (typicalCost * 110) / 100,
-      "SWEEP_GAS_REGISTRATION_CEILING has drifted well above the typical registration"
-    );
-  }
-
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
     return abi.encode(_field(_salt));
   }
@@ -235,63 +194,15 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
     );
   }
 
-  function _regDataFor(bytes32 _nameHash, address _owner, bytes32 _portalRecipient)
-    internal
-    view
-    returns (bytes memory)
-  {
-    bytes memory recordData = abi.encode(
-      _owner,
-      _nameHash,
-      _record(AccountMetadataRegistry.K1Point(G_X, G_Y), _field(L2_ADDRESS), resolverOperatorAddr, ROLLUP_VERSION)
-    );
-    return
-      abi.encode(recordData, REGISTRATION_FEE, FEE_BENEFICIARY, _field(RECIPIENT_COMMITMENT), _field(_portalRecipient));
-  }
-
-  function _proofsFor(uint256 _key, bytes memory _rd, bytes32 _nameHash) internal returns (bytes memory) {
-    return _proofsWithConsent(_consentSig(_key, _rd), _key, _rd, _nameHash);
-  }
-
-  function _proofsWithConsent(bytes memory _consent, uint256 _key, bytes memory _rd, bytes32 _nameHash)
-    internal
-    returns (bytes memory)
-  {
-    return _regProofs(
-      vm.addr(_key),
-      _consent,
-      _domainAuth(_nameHash, _ownerOf(_key), nextNonce++, block.timestamp + 1 days),
-      _noTerms(),
-      _r1InstallWith(_key, _ownerOf(_key), r1Key, _credentialId())
-    );
-  }
-
-  function _credentialId() internal pure returns (bytes memory) {
-    return abi.encodePacked(keccak256("credential-id.hi"), keccak256("credential-id.lo"));
-  }
-
   function _cd(address _sipa, bytes memory _intentData, bytes memory _proofs) internal view returns (bytes memory) {
-    return _cdFor(address(operationExecutor), _sipa, _intentData, _proofs);
-  }
-
-  function _cdFor(address _feeRecipient, address _sipa, bytes memory _intentData, bytes memory _proofs)
-    internal
-    view
-    returns (bytes memory)
-  {
     return abi.encodeCall(
-      DepositSubsidy.sweepForSubsidy, (ISIPA(_sipa), address(underlying), _feeRecipient, _intentData, _proofs)
+      DepositSubsidy.sweepForSubsidy,
+      (ISIPA(_sipa), address(underlying), address(operationExecutor), _intentData, _proofs)
     );
   }
 
   function _submit(bytes memory _callData) internal returns (uint256 quote) {
     (quote,) = RelayerTransaction.send(relayer, sm, _callData);
-  }
-
-  function _submitDirect(bytes memory _callData) internal {
-    vm.prank(relayer);
-    (bool ok,) = address(sm).call(_callData);
-    require(ok, "direct sweep reverted");
   }
 
   function _warmInbox(uint256 _n) internal {
@@ -301,33 +212,5 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
       vm.prank(relayer);
       s.sweep(address(underlying), relayer, _depositIntent("inboxWarm"), "");
     }
-  }
-
-  function _coolAll(address _sipa) internal {
-    address[18] memory a = [
-      _sipa,
-      address(sipaFactory),
-      address(depositSIPAImplementation),
-      address(registrationSIPAImplementation),
-      address(portal),
-      address(forwardingTable),
-      address(wiredInbox),
-      address(rollup),
-      address(registry),
-      address(underlying),
-      address(sm),
-      address(nameRegistry),
-      address(metadataRegistry),
-      address(namePortal),
-      address(registrationController),
-      address(accountFactory),
-      address(entryPoint),
-      OxideAccountFactory(address(accountFactory)).implementation()
-    ];
-    for (uint256 i = 0; i < a.length; i++) {
-      VmCool(address(vm)).cool(a[i]);
-    }
-    VmCool(address(vm)).cool(relayer);
-    VmCool(address(vm)).cool(FEE_BENEFICIARY);
   }
 }

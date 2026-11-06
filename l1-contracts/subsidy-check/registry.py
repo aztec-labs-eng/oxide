@@ -25,6 +25,8 @@ fails when:
 - a gap has no Linear issue, or its test's name does not carry it;
 - an exemption has no reason, or its source hash is not the hash of the contract's source today.
 
+Each gas row's fork pin is evidence of DepositSubsidy, so each pin must pass.
+
 The discovery reads source, so it cannot see a free function that reads the gas price, a price that a caller passes in
 as a parameter, or pricing that another contract does through an external call. A reviewer asks for those.
 
@@ -40,6 +42,10 @@ import re
 import sys
 import tomllib
 from dataclasses import dataclass
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+import gas_rows  # noqa: E402
 
 L1 = pathlib.Path(__file__).resolve().parents[1]
 SRC = L1 / "src"
@@ -77,6 +83,12 @@ DEPOSIT_METER = "test/subsidy-check/subsidies/DepositSubsidy.meter.t.sol"
 DEPOSIT_PAYMENT = "test/subsidy-check/subsidies/DepositSubsidy.payment.t.sol"
 MIGRATION_QUOTE = "test/subsidy-check/subsidies/MigrationSubsidy.quote.t.sol"
 MIGRATION_FARM_SAFETY = "test/periphery/migration/MigrationSubsidy.farmSafety.t.sol"
+
+
+def gas_row_pins() -> tuple[str, ...]:
+    """The fork pin of each gas row."""
+    return tuple(f"{gas_rows.PINS}:{gas_rows.PIN_SUITE}.{gas_rows.pin_test(row)}" for row in sorted(gas_rows.rows()))
+
 
 SUBSIDIES = {
     "DepositSubsidy": Tested(
@@ -131,6 +143,7 @@ SUBSIDIES = {
                 "test_GivenAnIntentWithACeilingOfZero_WhenAFirstSweepIsRelayed_ThenTheSubsidyPaysNothing",
                 "test_GivenAnIntentWithACeiling_WhenAFirstSweepIsRelayed_ThenTheSubsidyPays",
             ),
+            *gas_row_pins(),
         ),
     ),
     "MigrationSubsidy": Tested(

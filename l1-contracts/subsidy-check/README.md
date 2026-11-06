@@ -53,6 +53,25 @@ The fuzz tests sample lower prices. This argument covers all of them. [When live
 
 The same argument holds for the migration subsidy, with no fee.
 
+## Gas rows
+
+`gas.json` has one row for each execution variant of a deposit sweep: its token, a first sweep or a resweep, and DAI that is already in the SIPA. Each row has two upper bounds: `coverGas` on `gasToCover`, and `unpricedGas` on `profitCoveredGas`. `test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol` measures each row on a pinned mainnet fork, and fails when a bound is below the measurement or too far above it. `states.json` lists the variants, so a new variant with no row fails the check.
+
+About the measurements:
+
+- Each row is measured in the state that costs the most gas: cold accounts, a new inbox bucket, and a relayer that holds none of the payout token.
+- The chain transaction uses more gas than the fork measures. `forkToChainRelay` is the calibrated difference.
+- The bounds assume that the relayer's first gas limit, 3/2 of the gas used, succeeds ([Evaluation sequence](../../engineering-design-docs/relayer.md#evaluation-sequence)).
+- A USDC or USDT SIPA can hold DAI when its sweep runs, because anyone can send DAI to it. These variants have their own rows (`idleDai`).
+
+`gen.py` writes the pins and their staging order from `gas.json`. After you change a row, run it:
+
+```sh
+python3 -I l1-contracts/subsidy-check/gen.py
+```
+
+The check fails when a generated file is not what `gen.py` writes. A new operation or token also needs its staging in `test/subsidy-check/fork/DepositSubsidyGasRowsFixture.sol`.
+
 ## Every subsidy is tested or exempt
 
 `registry.py` lists each subsidy with the tests that it needs and its known gaps, or with the reason that it is exempt. The check finds each subsidy in the source: a contract that reads the gas price, or that inherits or calls one that does. It fails when a subsidy has no entry, when another contract or library has the name of a subsidy, or when a test that an entry names did not pass. An exemption has a reason and a hash of the contract's source: the imports of its file, its declaration, its body and each contract under `src` that it inherits. A change to any of them fails the check until a reviewer accepts the exemption again. The hash does not cover the libraries that the contract calls.
