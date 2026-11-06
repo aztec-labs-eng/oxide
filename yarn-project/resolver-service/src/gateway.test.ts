@@ -15,6 +15,7 @@ import {
   computeResolveResponse,
   decodeNameHash,
   parseRequest,
+  pruneNoncesOncePerDay,
   redactInfuraKeys,
   startGateway,
 } from './gateway.js';
@@ -117,9 +118,6 @@ async function startStubbedGateway(opts: {
   mode?: ResolverMode;
   proxyKind?: ProxyKind;
   allow?: (ip: string, nameHash: string) => boolean | Promise<boolean>;
-  heartbeat?: Date;
-  heartbeatReads?: { count: number };
-  now?: () => Date;
   resolve?: GatewayDeps['resolve'];
   /** What the stubbed NameRegistry's `resolver` returns; defaults to SIPA_RESOLVER. */
   resolver?: string;
@@ -131,14 +129,7 @@ async function startStubbedGateway(opts: {
       return opts.allow ? opts.allow(ip, nameHash) : true;
     },
   };
-  const store = {
-    getWatcherHeartbeat: () => {
-      if (opts.heartbeatReads) {
-        opts.heartbeatReads.count++;
-      }
-      return Promise.resolve(opts.heartbeat);
-    },
-  } as unknown as ResolverStore;
+  const store = {} as ResolverStore;
   const config = {
     mode: opts.mode ?? 'gateway',
     proxyKind: opts.proxyKind ?? ((opts.mode ?? 'gateway') === 'gateway' ? 'apigw' : 'none'),
@@ -146,7 +137,6 @@ async function startStubbedGateway(opts: {
     resolverAddress: EthAddress.fromString(SIPA_RESOLVER),
     httpHost: '127.0.0.1',
     httpPort: 0,
-    pollIntervalMs: 1000,
   } as ResolverConfig;
 
   // The sender check reads only `resolver`.
@@ -164,7 +154,6 @@ async function startStubbedGateway(opts: {
   const outcomes: string[] = [];
   const gateway = await startGateway(config, store, rateLimiter, publicClient, {
     resolve: opts.resolve ?? (() => Promise.resolve(RESOLVE_RESPONSE)),
-    now: opts.now ?? (() => HEARTBEAT),
     telemetry: {
       resolveCompleted: (outcome: string) => outcomes.push(outcome),
       flushBounded: () => Promise.resolve(),
@@ -173,11 +162,9 @@ async function startStubbedGateway(opts: {
   return { gateway, limiterCalls, outcomes, url: `http://127.0.0.1:${gateway.port}` };
 }
 
-const HEARTBEAT = new Date('2026-08-22T12:34:56.789Z');
-
 describe('gateway HTTP round-trip', () => {
   it('serves /health without touching the limiter or store', async () => {
-    const t = await startStubbedGateway({ heartbeat: HEARTBEAT });
+    const t = await startStubbedGateway({});
     try {
       const res = await fetch(`${t.url}/health`);
       expect(res.status).toBe(200);
@@ -189,7 +176,7 @@ describe('gateway HTTP round-trip', () => {
   });
 
   it('answers the GET and POST forms with the resolve response', async () => {
-    const t = await startStubbedGateway({ heartbeat: HEARTBEAT });
+    const t = await startStubbedGateway({});
     try {
       const get = await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`);
       expect(get.status).toBe(200);
@@ -210,7 +197,7 @@ describe('gateway HTTP round-trip', () => {
   // The gateway answers for the module it is configured with, not for whichever module the NameRegistry names: a
   // deployment env that preserves its registry keeps that pointer on an earlier generation's module.
   it('rejects a module that is not the one this gateway answers for', async () => {
-    const t = await startStubbedGateway({ heartbeat: HEARTBEAT });
+    const t = await startStubbedGateway({});
     try {
       const res = await fetch(`${t.url}/${OLD_SIPA_RESOLVER}/${resolveCallData()}.json`);
       expect(res.status).toBe(400);
@@ -220,7 +207,7 @@ describe('gateway HTTP round-trip', () => {
   });
 
   it('rejects an unexpected sender with 400 and other methods with 405', async () => {
-    const t = await startStubbedGateway({ heartbeat: HEARTBEAT });
+    const t = await startStubbedGateway({});
     try {
       const badSender = '0x00000000000000000000000000000000000000bb';
       const res = await fetch(`${t.url}/${badSender}/${resolveCallData()}.json`);
@@ -251,7 +238,6 @@ describe('gateway HTTP round-trip', () => {
     // report what actually failed.
     const key = 'aaaabbbbccccddddeeeeffff00001111';
     const t = await startStubbedGateway({
-      heartbeat: HEARTBEAT,
       resolve: () =>
         Promise.reject(new Error(`HTTP request failed.\nStatus: 429\nURL: https://mainnet.infura.io/v3/${key}`)),
     });
@@ -267,7 +253,7 @@ describe('gateway HTTP round-trip', () => {
   });
 
   it('returns 429 when the limit is exceeded', async () => {
-    const t = await startStubbedGateway({ heartbeat: HEARTBEAT, allow: () => false });
+    const t = await startStubbedGateway({ allow: () => false });
     try {
       const res = await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`);
       expect(res.status).toBe(429);
@@ -278,7 +264,6 @@ describe('gateway HTTP round-trip', () => {
 
   it('fails closed with 503 when the limiter is unavailable', async () => {
     const t = await startStubbedGateway({
-      heartbeat: HEARTBEAT,
       allow: () => Promise.reject(new Error('connection refused')),
     });
     try {
@@ -290,38 +275,8 @@ describe('gateway HTTP round-trip', () => {
     }
   });
 
-  it('requires a recent watcher heartbeat on every resolution', async () => {
-    const heartbeatReads = { count: 0 };
-    let now = HEARTBEAT.getTime();
-    let heartbeat: Date | undefined;
-    const t = await startStubbedGateway({
-      heartbeatReads,
-      now: () => new Date(now),
-      get heartbeat() {
-        return heartbeat;
-      },
-    });
-    try {
-      const before = await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`);
-      expect(before.status).toBe(503);
-      expect(await before.json()).toEqual({ message: 'watcher unavailable' });
-
-      heartbeat = HEARTBEAT;
-      const after = await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`);
-      expect(after.status).toBe(200);
-
-      now += 10_001;
-      const stale = await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`);
-      expect(stale.status).toBe(503);
-      expect(await stale.json()).toEqual({ message: 'watcher unavailable' });
-      expect(heartbeatReads.count).toBe(3);
-    } finally {
-      await t.gateway.close();
-    }
-  });
-
   it('rate-limits by the proxy-appended (last) X-Forwarded-For entry when a proxy is trusted', async () => {
-    const t = await startStubbedGateway({ mode: 'gateway', heartbeat: HEARTBEAT });
+    const t = await startStubbedGateway({ mode: 'gateway' });
     try {
       // A spoofer controls every entry but the last one, which the trusted proxy hop appended. Both requests must
       // therefore land in the same bucket rather than minting a fresh allowance each time.
@@ -338,7 +293,7 @@ describe('gateway HTTP round-trip', () => {
   });
 
   it('tolerates odd X-Forwarded-For shapes without falling back to a spoofable entry', async () => {
-    const t = await startStubbedGateway({ mode: 'gateway', heartbeat: HEARTBEAT });
+    const t = await startStubbedGateway({ mode: 'gateway' });
     try {
       // Whitespace and a trailing empty entry must not shift which entry is authoritative...
       await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, {
@@ -353,7 +308,7 @@ describe('gateway HTTP round-trip', () => {
   });
 
   it('ignores X-Forwarded-For entirely with no trusted proxy', async () => {
-    const t = await startStubbedGateway({ mode: 'all', proxyKind: 'none', heartbeat: HEARTBEAT });
+    const t = await startStubbedGateway({ mode: 'local', proxyKind: 'none' });
     try {
       await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`, {
         headers: { 'x-forwarded-for': '6.6.6.6' },
@@ -366,7 +321,7 @@ describe('gateway HTTP round-trip', () => {
   });
 
   it('rate-limits by CloudFront-Viewer-Address when the ingress is cloudfront', async () => {
-    const t = await startStubbedGateway({ mode: 'gateway', proxyKind: 'cloudfront', heartbeat: HEARTBEAT });
+    const t = await startStubbedGateway({ mode: 'gateway', proxyKind: 'cloudfront' });
     try {
       // CloudFront sets this header itself and strips any client-supplied version, so the IP is authoritative even
       // when XFF (which now carries a two-hop chain: CloudFront then API Gateway) points at the CloudFront edge.
@@ -420,5 +375,33 @@ describe('computeResolveResponse', () => {
 
     await expect(computeResolveResponse(deps, NAME_HASH)).rejects.toThrow(/rollup version 5, but .* serves 6/);
     expect(nonces).toBe(0);
+  });
+});
+
+describe('pruneNoncesOncePerDay', () => {
+  it('prunes once for each new day and ignores an earlier day', async () => {
+    const days: number[] = [];
+    const deps = {
+      store: { pruneNonces: (day: number) => (days.push(day), Promise.resolve(0)) },
+      log: { info: () => {}, warn: () => {} },
+    } as unknown as GatewayDeps;
+
+    for (const day of [10, 10, 11, 10, 11, 12]) {
+      pruneNoncesOncePerDay(deps, day);
+    }
+    await Promise.resolve();
+    expect(days).toEqual([10, 11, 12]);
+  });
+
+  it('logs a failed prune instead of failing the resolve', async () => {
+    const warnings: string[] = [];
+    const deps = {
+      store: { pruneNonces: () => Promise.reject(new Error('store down')) },
+      log: { info: () => {}, warn: (message: string) => warnings.push(message) },
+    } as unknown as GatewayDeps;
+
+    pruneNoncesOncePerDay(deps, 1);
+    await new Promise(resolve => setImmediate(resolve));
+    expect(warnings).toEqual(['failed to prune nonce counters: store down']);
   });
 });

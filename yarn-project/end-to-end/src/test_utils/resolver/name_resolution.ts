@@ -142,6 +142,8 @@ export async function registerResolverOperatorAndUser(params: {
   /** The L2 account the resolver sends notifications from. Recipients register it as a sender. */
   resolverL2Address?: AztecAddress;
   userL2Address?: AztecAddress;
+  /** The key the recipient derives its SIPAs with. Defaults to {@link USER_PUBLIC_KEY}. */
+  userPublicKey?: Secp256k1Point;
 }): Promise<void> {
   const { deployerWallet, publicClient, deployer, domainOwner, user, nameRegistryAddress } = params;
   const { accountMetadataRegistryAddress } = params;
@@ -156,7 +158,7 @@ export async function registerResolverOperatorAndUser(params: {
   const record: UserRecordArg = {
     l2Address: (params.userL2Address ?? USER_L2_ADDRESS).toString() as Hex,
     rollupVersion: ROLLUP_VERSION,
-    publicKey: USER_PUBLIC_KEY.toCoordinates(),
+    publicKey: (params.userPublicKey ?? USER_PUBLIC_KEY).toCoordinates(),
     resolverOperator: deployer.address,
   };
   const deadline = (await publicClient.getBlock()).timestamp + 1_000n;
