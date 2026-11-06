@@ -1,0 +1,23 @@
+{
+  "adopt": {
+    "source": "Oxide staging v12; Sepolia 11155111 block 11992244; https://d1g9k2awa2mp7i.cloudfront.net/staging.v4.json",
+    "domainOwner": "0x9b224b8f24ab76170771a361c68a3a470d9db059",
+    "nameRegistry": {
+      "address": "0xd27865e8b57d0c60d65ec86ba5fb9365a756b539",
+      "codeHash": "0x92a30f8ad6b9f347d1b7effda53f3e61317f21b1a2720ac7e442dc3aee020e07"
+    },
+    "accountMetadataRegistry": {
+      "address": "0x523bf3270084766b9ff136845d5ca0523c196fe4",
+      "codeHash": "0xa69f57f89330b249fdcfa8f63c99febc74e7935e3e4107d6c8c91ed5aa2fec96"
+    },
+    "accountFactory": {
+      "address": "0x1698667862c51bb5c3d933c824dd3d16924ab20c",
+      "codeHash": "0x5dacb152463270bc14457519aac8b8ebf54725029da29e3926da81bd19bbaf04"
+    },
+    "accountImplementationCodeHash": "0xadad8aa28cfe971a106ed2f0383111e15c43f89f8ce81bee48a4c6b2c7ae0744",
+    "legacyNameCore": {
+      "registrationController": "0xed58809d9386df2b80356db22ef86a87c95e45e4",
+      "resolver": "0xdd31b7a3bbc2d84ad9e7376fd42ee52c0e9926ad"
+    }
+  }
+}
