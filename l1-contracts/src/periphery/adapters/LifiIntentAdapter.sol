@@ -18,7 +18,9 @@ contract LifiIntentAdapter is CoreAdapter, ILifiOutputCallback {
     IERC20 token;
     uint256 amount;
     uint256 destinationChainId;
-    // The oracle on the destination chain that proves the fill to INPUT_ORACLE.
+    ILifiInputSettlerEscrow inputSettler;
+    address inputOracle;
+    // The oracle on the destination chain that proves the fill to inputOracle.
     bytes32 outputOracle;
     // The settler on the destination chain that the solver fills through.
     bytes32 outputSettler;
@@ -39,7 +41,9 @@ contract LifiIntentAdapter is CoreAdapter, ILifiOutputCallback {
     IERC20 token;
     uint256 amount;
     uint256 destinationChainId;
-    // The oracle on the destination chain that proves the fill to INPUT_ORACLE.
+    ILifiInputSettlerEscrow inputSettler;
+    address inputOracle;
+    // The oracle on the destination chain that proves the fill to inputOracle.
     bytes32 outputOracle;
     // The settler on the destination chain that the solver fills through.
     bytes32 outputSettler;
@@ -60,14 +64,6 @@ contract LifiIntentAdapter is CoreAdapter, ILifiOutputCallback {
 
   event HookFailed(bytes reason);
 
-  ILifiInputSettlerEscrow public immutable INPUT_SETTLER;
-  address public immutable INPUT_ORACLE;
-
-  constructor(ILifiInputSettlerEscrow _inputSettler, address _inputOracle) {
-    INPUT_SETTLER = _inputSettler;
-    INPUT_ORACLE = _inputOracle;
-  }
-
   function lifiOpen(Open calldata _open) external {
     _openOrder(_open, "");
   }
@@ -78,6 +74,8 @@ contract LifiIntentAdapter is CoreAdapter, ILifiOutputCallback {
         token: _openWithHook.token,
         amount: _openWithHook.amount,
         destinationChainId: _openWithHook.destinationChainId,
+        inputSettler: _openWithHook.inputSettler,
+        inputOracle: _openWithHook.inputOracle,
         outputOracle: _openWithHook.outputOracle,
         outputSettler: _openWithHook.outputSettler,
         outputToken: _openWithHook.outputToken,
@@ -146,13 +144,13 @@ contract LifiIntentAdapter is CoreAdapter, ILifiOutputCallback {
       originChainId: block.chainid,
       expires: uint32(block.timestamp) + _open.expiryWindow,
       fillDeadline: uint32(block.timestamp) + _open.fillWindow,
-      inputOracle: INPUT_ORACLE,
+      inputOracle: _open.inputOracle,
       inputs: inputs,
       outputs: outputs
     });
 
-    token.forceApprove(address(INPUT_SETTLER), amount);
-    INPUT_SETTLER.open(order);
+    token.forceApprove(address(_open.inputSettler), amount);
+    _open.inputSettler.open(order);
   }
 
   function _transfer(address _token, uint256 _amount, address _recipient) private {
