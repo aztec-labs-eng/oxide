@@ -27,6 +27,8 @@ fails when:
 
 Each gas row's fork pin is evidence of DepositSubsidy, so each pin must pass. So is the corner test of each mainnet
 flow (gen.py): a live flow's corner test, and a known gap's shortfall test with its issue.
+So is each flow's settlement on the fork and its farming test, with their known gaps (flows.SETTLEMENT_GAP_FLOWS and
+flows.FARMING_GAP_FLOWS).
 
 The discovery reads source, so it cannot see a free function that reads the gas price, a price that a caller passes in
 as a parameter, or pricing that another contract does through an external call. A reviewer asks for those.
@@ -109,6 +111,26 @@ def flow_corner_tests() -> tuple[tuple[str, ...], tuple[Gap, ...]]:
 
 LIVE_FLOW_TESTS, GAP_FLOW_TESTS = flow_corner_tests()
 
+
+def flow_settlement_tests() -> tuple[tuple[str, ...], tuple[Gap, ...]]:
+    """The settlement and farming tests of each mainnet flow, and a gap for each known settlement or farming gap."""
+    found, _, _ = flows.flows()
+    suite_id = f"{gen.SETTLEMENTS.relative_to(L1)}:{gen.SETTLEMENT_SUITE}"
+    tests, gaps = [], []
+    for f in found:
+        for gap_flows, test in ((flows.SETTLEMENT_GAP_FLOWS, gen.settlement_test(f)),
+                                (flows.FARMING_GAP_FLOWS, gen.farming_test(f))):  # fmt: skip
+            issue = gap_flows.get(f.id)
+            if issue is None:
+                tests.append(f"{suite_id}.{test}")
+            else:
+                gaps.append(Gap(issue, f"{suite_id}.{test}"))
+    return tuple(tests), tuple(gaps)
+
+
+SETTLEMENT_TESTS, SETTLEMENT_GAP_TESTS = flow_settlement_tests()
+SETTLEMENT_STATES = "test/subsidy-check/fork/DepositSubsidy.settlementStates.fork.t.sol"
+
 SUBSIDIES = {
     "DepositSubsidy": Tested(
         tests=(
@@ -164,9 +186,23 @@ SUBSIDIES = {
             ),
             *gas_row_pins(),
             *LIVE_FLOW_TESTS,
+            *SETTLEMENT_TESTS,
+            *suite(
+                SETTLEMENT_STATES,
+                "DepositSubsidySettlementStatesForkTest",
+                "test_GivenACreditBelowTheMinimum_ThenTheSubsidyPaysNothingAndTheRelayerDefers",
+                "test_GivenAnIntentWithACeilingOfZero_ThenTheSubsidyPaysNothingAndTheRelayerDefers",
+                "test_GivenACapOneTokenWeiBelowTheRelayersCost_ThenTheRelayerDefers",
+                "test_GivenACapAtTheRelayersCost_ThenTheRelayerSendsAndTheExecutorAccepts",
+                "test_GivenAnEmptyPot_ThenTheRelayerDefersUntilThePotIsFunded",
+                "test_GivenAPartlyFundedPot_ThenTheSubsidyIsThePot",
+                "test_GivenTheSusdsResweepWhereItsSubsidyTurnsOff_ThenTheFeeAlonePaysWithNoTransfer",
+                "test_GivenADustyExecutor_ThenARelayerThatHoldsTheTokenGainsNothing",
+            ),
         ),
         gaps=(
             *GAP_FLOW_TESTS,
+            *SETTLEMENT_GAP_TESTS,
         ),
     ),
     "MigrationSubsidy": Tested(

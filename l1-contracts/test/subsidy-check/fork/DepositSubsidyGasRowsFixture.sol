@@ -45,9 +45,11 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
 
   struct Relay {
     DepositSubsidy subsidy;
+    Intent intent;
     address input;
     address sipa;
     bool deployed;
+    bytes inner;
     bytes outer;
   }
 
@@ -409,6 +411,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
       sipa,
       _subsidyCd(sipa, Intents.DEPOSIT, _recoveryCommitment("recovery"), _input, intentData, "")
     );
+    relays[_row].intent = Intents.DEPOSIT;
   }
 
   function _stageRegistration(
@@ -424,6 +427,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     deal(address(_input), sipa, _amount);
     _stageIdleDai(sipa, _idleDai);
     _stageRelay(_row, daiSubsidy, _input, sipa, _registrationCd(sipa, _input, _salt));
+    relays[_row].intent = Intents.REGISTRATION;
   }
 
   function _stageIdleDai(address _sipa, bool _idleDai) internal {
@@ -443,9 +447,11 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     IERC20OZ payoutToken = IERC20OZ(address(_subsidy.TOKEN()));
     relays[_row] = Relay({
       subsidy: _subsidy,
+      intent: Intents.NONE,
       input: address(_input),
       sipa: _sipa,
       deployed: _sipa.code.length == 0,
+      inner: _inner,
       outer: abi.encodeCall(OperationExecutor.execute, (address(_subsidy), _inner, payoutToken, 0, 0, 0))
     });
   }
