@@ -142,6 +142,11 @@ export function buildStablecoinWithdrawal(args: StablecoinWithdrawalArgs): Stabl
       `Relayer tip ${args.relayerTip} and daiForGas ${daiForGas} exceed the amount after the fee ${netAmount}`,
     );
   }
+  if (route !== StablecoinWithdrawalRoute.DAI && args.relayerTip + daiForGas === netAmount) {
+    throw new Error(
+      `Relayer tip ${args.relayerTip} and daiForGas ${daiForGas} leave no DAI to swap to ${outputToken}, so the swap cannot reach minOut`,
+    );
+  }
   if (args.recoveryAccount.isZero()) {
     throw new Error('A zero recoveryAccount cannot sign recover, so stuck funds would be lost');
   }

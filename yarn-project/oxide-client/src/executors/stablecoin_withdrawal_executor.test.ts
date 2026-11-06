@@ -143,6 +143,16 @@ describe('buildStablecoinWithdrawal', () => {
     expect(() => buildStablecoinWithdrawal({ ...built, daiForGas: 90n })).toThrow(/exceed the amount after the fee/);
   });
 
+  it.each([
+    ['USDC', MAINNET_USDC],
+    ['USDT', MAINNET_USDT],
+  ])('rejects a %s payout that the relayer tip and gas share leave with no DAI to swap', async (_, outputToken) => {
+    const built = await args({ outputToken, minOut: 80n });
+    expect(() => buildStablecoinWithdrawal({ ...built, daiForGas: 88n })).not.toThrow();
+    expect(() => buildStablecoinWithdrawal({ ...built, daiForGas: 89n })).toThrow(/no DAI to swap/);
+    expect(() => buildStablecoinWithdrawal({ ...built, relayerTip: 96n })).toThrow(/no DAI to swap/);
+  });
+
   it("pays any portal's asset as is", async () => {
     const built = await args({ executor: { address: EthAddress.random(), fee: 1n, asset: EthAddress.random() } });
     const { operation, recoverySalt } = buildStablecoinWithdrawal(built);
