@@ -41,7 +41,7 @@ The deposit subsidy measures the gas of its own call, and calculates the rest of
 
 ## Write a property test
 
-- Make each input inside the premise of the property with `bound()`. Do not call `vm.assume`, and do not return early. Then each fuzz run tests the property. `registry.py` fails a fuzz test that does either.
+- Make each input inside the premise of the property with `bound()`. Do not call `vm.assume`, and do not return early. Then each fuzz run tests the property. `registry.py` fails a fuzz test that does either. It also fails a fuzz test that calls `vm.assume` through a helper or a modifier in its file or in a test file that it imports, or through an assume helper of forge-std.
 - For each property, add a test with fixed inputs at which the subsidy pays more than 0. A subsidy that pays nothing never overpays, so without this test a broken subsidy can pass the no-farming test.
 - Add fixed tests at the boundaries, for example where the cap or the balance limits the payment, or where the priority fee is at `MAX_PRIORITY_FEE_WEI`. The fuzzer seldom finds an exact boundary.
 - Test the exact quote for all the values that the code accepts, not only the values of real flows, and test a token that does not have 18 decimals. A cast that cuts a value, or a wrong unit, can give the correct result at the values of real flows.

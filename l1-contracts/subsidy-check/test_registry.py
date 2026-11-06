@@ -24,10 +24,21 @@ PRICED = "contract DepositSubsidy { function price() internal view returns (uint
 FEE_MATH = "library FeeMath { function price() internal view returns (uint256) { return block.basefee; } }"
 FIXTURE = json.loads((HERE / "fixtures" / "forge-results.json").read_text())
 SUITE = "test/periphery/tmpfixture/FixtureSubsidy.t.sol:FixtureSubsidyTest"
-FIXTURE_SOURCE = """contract FixtureSubsidyTest {
-  function testFuzz_GivenAFuzzTest_ThenItRuns(uint256 _x) external pure { assertLe(bound(_x, 0, 10), 10, "b"); }
+FIXTURE_SOURCE = """import {FixtureHelpers} from "@test/periphery/tmpfixture/FixtureHelpers.sol";
+contract FixtureSubsidyTest is FixtureHelpers {
+  modifier large(uint256 _x) { vm.assume(_x > 1); _; }
+  function testFuzz_GivenAFuzzTest_ThenItRuns(uint256 _x) external pure { assertLe(_small(_x), 10, "b"); }
   function testFuzz_GivenAFuzzTest_ThenItAssumes(uint256 _x) external pure { vm.assume(_x > 1); }
   function testFuzz_GivenAFuzzTest_ThenItReturns(uint256 _x) external pure { if (_x > 1) { return; } }
+  function testFuzz_GivenAFuzzTest_ThenItAssumesInAHelper(uint256 _x) external pure { _large(_x); }
+  function testFuzz_GivenAFuzzTest_ThenItAssumesInAModifier(uint256 _x) external pure large(_x) {}
+  function testFuzz_GivenAFuzzTest_ThenItAssumesWithForgeStd(address _a) external pure { assumeNotZeroAddress(_a); }
+}
+"""
+FIXTURE_HELPERS = """contract FixtureHelpers {
+  function _small(uint256 _x) internal pure returns (uint256) { return bound(_x, 0, 10); }
+  function _large(uint256 _x) internal pure returns (uint256) { return _atLeast(_x, 2); }
+  function _atLeast(uint256 _x, uint256 _min) internal pure returns (uint256) { vm.assume(_x >= _min); return _x; }
 }
 """
 
@@ -146,6 +157,7 @@ class Evidence(unittest.TestCase):
         path = pathlib.Path(self.root.name) / "test/periphery/tmpfixture/FixtureSubsidy.t.sol"
         path.parent.mkdir(parents=True)
         path.write_text(FIXTURE_SOURCE)
+        (path.parent / "FixtureHelpers.sol").write_text(FIXTURE_HELPERS)
 
     def tearDown(self):
         self.root.cleanup()
@@ -201,8 +213,9 @@ class Evidence(unittest.TestCase):
     def test_a_fuzz_test_that_assumes_or_returns_early_is_refused(self):
         raw = copy.deepcopy(FIXTURE)
         tests = raw[SUITE]["test_results"]
-        for name in ("Assumes", "Returns"):
-            tests[f"testFuzz_GivenAFuzzTest_ThenIt{name}(uint256)"] = tests["testFuzz_GivenAFuzzTest_ThenItRuns(uint256)"]
+        runs = tests["testFuzz_GivenAFuzzTest_ThenItRuns(uint256)"]
+        for name in ("Assumes", "Returns", "AssumesInAHelper", "AssumesInAModifier", "AssumesWithForgeStd"):
+            tests[f"testFuzz_GivenAFuzzTest_ThenIt{name}(uint256)"] = runs
             fuzz = test(f"testFuzz_GivenAFuzzTest_ThenIt{name}")
             assert_refused(self, self.problems(Tested((fuzz,)), raw), fuzz)
 

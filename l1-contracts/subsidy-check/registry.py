@@ -20,7 +20,8 @@ fails when:
   subsidy's name;
 - a named test is not in the results, did not pass, or was skipped, or a result is malformed;
 - a test is named twice;
-- a named fuzz test had no runs, or calls `vm.assume` or returns early, so that some runs test nothing;
+- a named fuzz test had no runs, or calls `vm.assume` (itself, or through a helper or modifier that it reaches in its
+  own file or the test files that it imports) or returns early, so that some runs test nothing;
 - a gap has no Linear issue, or its test's name does not carry it;
 - an exemption has no reason, or its source hash is not the hash of the contract's source today.
 
@@ -183,7 +184,11 @@ GAS_PRICE_READ = re.compile(r"\btx\s*\.\s*gasprice\b|\bblock\s*\.\s*basefee\b|\b
 INTERFACE_SUBSIDY = re.compile(r"I\w*Subsidy")
 ISSUE = re.compile(r"[A-Z]+-\d+")
 TEST_ID = re.compile(r"^(?P<path>[^:]+\.sol):(?P<contract>\w+)\.(?P<function>\w+)$")
-SKIPS_A_RUN = re.compile(r"\bvm\s*\.\s*assume\s*\(|\breturn\s*;")
+# vm.assume, vm.assumeNoRevert, and the assume helpers of forge-std, such as assumeNotZeroAddress.
+ASSUMES = re.compile(r"\bassume\w*\s*\(")
+RETURNS = re.compile(r"\breturn\s*;")
+DEFINITION = re.compile(r"\b(?:function|modifier)\s+(\w+)\s*\(")
+WORD = re.compile(r"\b\w+\b")
 USING = re.compile(r"\busing\s+(\w+)\s+for\b")
 MEMBER = re.compile(r"\b(\w+)\s*\.")
 
@@ -390,14 +395,43 @@ def glob_regex(glob: str) -> re.Pattern:
     return re.compile(out + r"\Z")
 
 
-def _function_source(path: pathlib.Path, function: str) -> str | None:
-    if not path.exists():
+def definitions(path: pathlib.Path, root: pathlib.Path) -> dict[str, list[tuple[str, str]]]:
+    """Each function and modifier, by name, with the text after its name and its body, in `path` and in each file
+    under `root`/test that it imports, through any number of imports."""
+    found: dict[str, list[tuple[str, str]]] = {}
+    seen, pending = set(), [pathlib.Path(os.path.normpath(path))]
+    while pending:
+        file = pending.pop()
+        if file in seen or not file.exists():
+            continue
+        seen.add(file)
+        text = file.read_text()
+        code = COMMENT_OR_STRING.sub(" ", text)
+        for m in DEFINITION.finditer(code):
+            end = min((i for i in (code.find("{", m.end()), code.find(";", m.end())) if i >= 0), default=len(code))
+            body = _body(code, end) if code[end : end + 1] == "{" else ""
+            found.setdefault(m.group(1), []).append((code[m.end() : end], body))
+        tests = pathlib.Path(os.path.normpath(root / "test"))
+        pending += [f for f in imports(text, file, root)[2] if f.is_relative_to(tests)]
+    return found
+
+
+def _fuzz_source(path: pathlib.Path, function: str, root: pathlib.Path) -> tuple[str, str] | None:
+    """The body of a test function, and all the source that it reaches: its modifiers, and each function and modifier
+    that it or they name, through any number of calls. A name resolves to each definition with that name."""
+    defs = definitions(path, root)
+    if function not in defs:
         return None
-    code = COMMENT_OR_STRING.sub(" ", path.read_text())
-    m = re.search(rf"\bfunction\s+{function}\s*\(", code)
-    if m is None:
-        return None
-    return _body(code, code.index("{", m.end()))
+    header, body = defs[function][0]
+    named, pending, reached = {function}, [header + " " + body], []
+    while pending:
+        text = pending.pop()
+        reached.append(text)
+        for name in set(WORD.findall(text)) - named:
+            if name in defs:
+                named.add(name)
+                pending += [h + " " + b for h, b in defs[name]]
+    return body, " ".join(reached)
 
 
 class Results:
@@ -450,11 +484,14 @@ def _test_problems(owner: str, test_id: str, results: Results, root: pathlib.Pat
     if fuzz is not None:
         if not fuzz.get("runs"):
             found.append(f"{owner}: {test_id} is a fuzz test with no runs")
-        body = _function_source(root / path, function)
-        if body is None:
+        source = _fuzz_source(root / path, function, root)
+        if source is None:
             found.append(f"{owner}: {test_id}: the source of {signature} is not in {path}")
-        elif SKIPS_A_RUN.search(body):
-            found.append(f"{owner}: {test_id} calls vm.assume or returns early, so some runs test nothing")
+        elif ASSUMES.search(source[1]) or RETURNS.search(source[0]):
+            found.append(
+                f"{owner}: {test_id} calls vm.assume, itself or through a helper or modifier, or returns early, so "
+                "some runs test nothing"
+            )
     return found
 
 
