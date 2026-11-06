@@ -1,33 +1,21 @@
 # @oxide/resolver-service
 
-The SIPA resolver resolves an ENS name to a counterfactual **SIPA** (Segregated Incoming Payment Address). It is an
-EIP-3668 CCIP HTTP gateway (`node dest/main.js`). Per request it reads the user and resolver entry through the
-NameRegistry, allocates the next `(user, day)` nonce, derives `sharedSecretSalt`/`recipientCommitment`/`recoveryCommitment`,
-generates the resolver-circuit honk proof, and returns the `(proof, publicInputs)` blob that the SIPAResolver's
-`resolveWithProof` consumes to yield the SIPA.
+The SIPA resolver resolves an ENS name to a counterfactual **SIPA** (Segregated Incoming Payment Address). It is an EIP-3668 CCIP HTTP gateway (`node dest/main.js`). Per request it reads the user and resolver entry through the NameRegistry, allocates the next `(user, day)` nonce, derives `sharedSecretSalt`/`recipientCommitment`/`recoveryCommitment`, generates the resolver-circuit honk proof, and returns the `(proof, publicInputs)` blob that the SIPAResolver's `resolveWithProof` consumes to yield the SIPA.
 
-The resolver does not watch, broadcast or announce SIPAs. The recipient wallet derives the same salt with its own
-private key and the operator public key, checks the SIPA of each nonce of a day for funds, and broadcasts the sweeps.
-Nonces of a `(user, day)` start at 0 and have no gaps, so the wallet knows where to look.
+The resolver does not watch, broadcast or announce SIPAs. The recipient wallet derives the same salt with its own private key and the operator public key, checks the SIPA of each nonce of a day for funds, and broadcasts the sweeps. Nonces of a `(user, day)` start at 0. A nonce can have no funded SIPA: an unpaid resolve or a failed request still uses it. Wallets must scan past empty nonces.
 
-| `OXIDE_RESOLVER_MODE` | no | `local` (default) / `gateway` |
+| `OXIDE_RESOLVER_MODE` | store | rate limiter |
 | --------------------- | ------------------------------------------------- | ----------------------------------------------- |
 | `local` (default)     | LMDB at `_DATA_DIR` (Postgres when `_DB_URL` set) | Redis at `_REDIS_URL`, or `memory:` in-process  |
 | `gateway`             | Postgres at `_DB_URL`                             | Redis at `_REDIS_URL`                           |
 
-`local` runs one process, for dev and e2e. `gateway` is one instance of the Lambda fleet: the instances share one SQL
-store, so the gateway capacity is the instance count. The store holds only the nonce counters. Each process drops the
-counters of past days once a day.
+`local` runs one process, for dev and e2e. `gateway` is one instance of the Lambda fleet: the instances share one SQL store, so the gateway capacity is the instance count. The store holds only the nonce counters. Each process drops the counters of past days once a day.
 
-The per-`(IP, name)` rate limiter is enforced strictly: while its store is unreachable every resolve is refused (503)
-rather than admitted unchecked.
+The per-`(IP, name)` rate limiter is enforced strictly: while its store is unreachable every resolve is refused (503) rather than admitted unchecked.
 
 The gateway refuses a name with 409 (outcome `undepositable_portal`) when the operator entry's forwarding table serves a rollup version other than the user record's, or when no deposit token has a table row whose portal is open on the canonical rollup. This stops payers from funding a SIPA on an old rollup.
 
-Which address the limiter buckets by depends on `OXIDE_RESOLVER_PROXY_KIND`, and every value is load-bearing: pick the
-wrong hop and a client either forges its own bucket per request or every client collapses into a single bucket keyed by
-the proxy's address. The prod gateway sits behind CloudFront in front of API Gateway (`cloudfront`), reading
-`CloudFront-Viewer-Address` — set by CloudFront itself, unforgeable by the client.
+Which address the limiter buckets by depends on `OXIDE_RESOLVER_PROXY_KIND`, and every value is load-bearing: pick the wrong hop and a client either forges its own bucket per request or every client collapses into a single bucket keyed by the proxy's address. The prod gateway sits behind CloudFront in front of API Gateway (`cloudfront`), reading `CloudFront-Viewer-Address` — set by CloudFront itself, unforgeable by the client.
 
 ## Configuration
 
@@ -50,14 +38,11 @@ the proxy's address. The prod gateway sits behind CloudFront in front of API Gat
 | `OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR`                 | no                | resolves allowed per `(IP, name)` per hour (default 100)                                                                                                                                        |
 | `OXIDE_RESOLVER_PROXY_KIND`                             | no                | `none` \| `apigw` \| `cloudfront`: which ingress fronts the listener, and so where the client IP for rate-limit bucketing comes from. Defaults to `apigw` in gateway mode and `none` in local mode. |
 
-`OXIDE_RESOLVER_{PRIVATE_KEY,DB_URL,REDIS_URL}_SECRET_ID` are accepted in place of the values themselves: each names an
-AWS Secrets Manager secret fetched at startup. That is how the Lambda-hosted gateway is configured — a value in Lambda
-env config would be readable via `GetFunctionConfiguration`.
+`OXIDE_RESOLVER_{PRIVATE_KEY,DB_URL,REDIS_URL}_SECRET_ID` are accepted in place of the values themselves: each names an AWS Secrets Manager secret fetched at startup. That is how the Lambda-hosted gateway is configured — a value in Lambda env config would be readable via `GetFunctionConfiguration`.
 
 ## Tests
 
-`yarn test` runs the LMDB leg of the store contract suite. The Postgres leg and the rate-limiter suite need live
-backing services, and skip themselves when not pointed at one:
+`yarn test` runs the LMDB leg of the store contract suite. The Postgres leg and the rate-limiter suite need live backing services, and skip themselves when not pointed at one:
 
 ```bash
 docker run --rm -d -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine
