@@ -60,22 +60,25 @@ async function main() {
 
   console.log(`Initiating withdraw of ${amount} from ${fromAlias} → L1 ${l1Recipient.toString()}`);
 
+  // The L1 sender signs `recover` if the payout fails.
+  const recoveryAccount = EthAddress.fromString(ctx.l1Client.account.address);
+  const { operation, recoverySalt } = buildStablecoinWithdrawal({
+    from: from.address,
+    executor: { address: deployment.executor, fee: withdrawalFee },
+    recipient: l1Recipient,
+    relayerTip: 0n,
+    amount,
+    proverTip: 0n,
+    recoveryAccount,
+  });
+
   const paymentMethod = await getFundedSponsoredFeePaymentMethod(node, wallet, from.address);
   const { receipt, withdrawals } = await ops.submit({ wallet, chain: node, paymentMethod }, from.address, {
     contract: l2Token,
     signer: teeSigner,
     // The tx broadcasts no finalization request, so no relayer or prover finds the withdrawal, and nobody can collect
     // a tip.
-    operations: [
-      buildStablecoinWithdrawal({
-        from: from.address,
-        executor: { address: deployment.executor, fee: withdrawalFee },
-        recipient: l1Recipient,
-        relayerTip: 0n,
-        amount,
-        proverTip: 0n,
-      }),
-    ],
+    operations: [operation],
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
     resolveDepositSpendMetadata: () => buildSpendMetadataFor(fromAlias, TxHash.zero()),
   });
@@ -83,6 +86,7 @@ async function main() {
   // Machine-parseable sentinel so orchestrators capture the initiation tx hash unambiguously, rather than
   // scraping the first 0x… token from stdout (which would match an account address logged at setup).
   console.log(`INITIATION_TX_HASH=${receipt.txHash.toString()}`);
+  console.log(`  recovery: ${recoveryAccount.toString()} signs recover with salt ${recoverySalt.toString()}`);
 
   // A finalizer without the owner's keys needs this finalization request. The owner can also finalize from its
   // recovery data, the encrypted `WithdrawalRecoveryChunk` events, with a fresh PXE.

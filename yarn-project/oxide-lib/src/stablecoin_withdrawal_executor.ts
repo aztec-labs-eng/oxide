@@ -17,48 +17,45 @@ const RECOVERY_COMMITMENT_BITS = 248n;
 export enum StablecoinWithdrawalRoute {
   USDC = 0,
   USDT = 1,
+  /** The portal's asset as is, on every chain. */
   DAI = 2,
 }
 
-export interface StablecoinWithdrawalPayload {
-  recipient: EthAddress;
-  relayerTip: bigint;
-}
-
 /** The payload of a stablecoin withdrawal. With a memo of up to 57 bytes, it fits in one recovery chunk. */
-export interface StablecoinWithdrawalPayload extends StablecoinWithdrawalPayload {
+export interface StablecoinWithdrawalPayload {
   route: StablecoinWithdrawalRoute;
-  /** The least output token, in its decimals, that `recipient` gets. Not read for DAI. */
+  recipient: EthAddress;
+  /** DAI to pay as ETH. 0 for no ETH. */
+  daiForGas: bigint;
+  /** The least output token, in its decimals, that `recipient` gets. Not read for the DAI route. */
   minOut: bigint;
   /** Opens to the account that signs `recover`. */
   recoveryCommitment: Hex;
-  /** DAI to pay as ETH. 0 for no ETH. */
-  daiForGas: bigint;
+  relayerTip: bigint;
 }
 
-/** Encode a payout of the asset as is, with no ETH for gas and no recovery: the executor's DAI route. */
+/** Throws on a recovery commitment that `recover` could never open. */
 export function encodeStablecoinWithdrawalPayload(payload: StablecoinWithdrawalPayload): Buffer {
-  return encodeUserPayload({
-    recipient: payload.recipient,
-    relayerTip: payload.relayerTip,
-    route: StablecoinWithdrawalRoute.DAI,
-    minOut: 0n,
-    recoveryCommitment: zeroHash,
-    daiForGas: 0n,
-  });
+  const commitment = BigInt(payload.recoveryCommitment);
+  if (commitment === 0n || commitment >> RECOVERY_COMMITMENT_BITS !== 0n) {
+    throw new Error('Stablecoin withdrawal recoveryCommitment must be nonzero and fit 248 bits.');
+  }
+  return encodeUserPayload(payload);
 }
 
-/** Read the recipient and the relayer tip of a stablecoin withdrawal payload, whatever its route. */
 export function decodeStablecoinWithdrawalPayload(payload: Buffer): StablecoinWithdrawalPayload {
   assertPayloadLength(payload, USER_PAYLOAD_BYTES, 'Stablecoin withdrawal user');
+  const uint = (start: number, end: number) => BigInt(`0x${payload.subarray(start, end).toString('hex')}`);
   const recipient = EthAddress.fromBuffer(Buffer.from(payload.subarray(1, 21)));
   assertStablecoinWithdrawalRecipient(recipient);
-  return { recipient, relayerTip: BigInt(`0x${payload.subarray(85, 101).toString('hex')}`) };
-}
-
-export function encodeStablecoinWithdrawalPayload(payload: StablecoinWithdrawalPayload): Buffer {
-  assertStablecoinRecoveryCommitment(payload.recoveryCommitment);
-  return encodeUserPayload(payload);
+  return {
+    route: payload[0] as StablecoinWithdrawalRoute,
+    recipient,
+    daiForGas: uint(21, 37),
+    minOut: uint(37, 53),
+    recoveryCommitment: `0x${payload.subarray(53, 85).toString('hex')}`,
+    relayerTip: uint(85, 101),
+  };
 }
 
 function encodeUserPayload(payload: StablecoinWithdrawalPayload): Buffer {
@@ -74,13 +71,6 @@ function encodeUserPayload(payload: StablecoinWithdrawalPayload): Buffer {
     ]).slice(2),
     'hex',
   );
-}
-
-function assertStablecoinRecoveryCommitment(recoveryCommitment: Hex): void {
-  const value = BigInt(recoveryCommitment);
-  if (value === 0n || value >> RECOVERY_COMMITMENT_BITS !== 0n) {
-    throw new Error('Stablecoin withdrawal recoveryCommitment must be nonzero and fit 248 bits.');
-  }
 }
 
 export function assertStablecoinWithdrawalTip(
@@ -115,6 +105,7 @@ function assertStablecoinWithdrawalRecipient(recipient: EthAddress): void {
 /**
  * Build the executor call that routes a refund through the canonical stablecoin withdrawal executor: the
  * executor pays `relayerTip` to the relayer-named `tipRecipient` and the remainder to `recipient`.
+ * The payload commits to no recovery account, because `recover` cannot reach a refund.
  */
 export function buildStablecoinExecutorCall(args: {
   executor: EthAddress;
@@ -123,7 +114,14 @@ export function buildStablecoinExecutorCall(args: {
   tipRecipient?: EthAddress;
 }): ExecutorCall {
   const relayerTip = args.relayerTip ?? 0n;
-  const userPayload = encodeStablecoinWithdrawalPayload({ recipient: args.recipient, relayerTip });
+  const userPayload = encodeUserPayload({
+    route: StablecoinWithdrawalRoute.DAI,
+    recipient: args.recipient,
+    daiForGas: 0n,
+    minOut: 0n,
+    recoveryCommitment: zeroHash,
+    relayerTip,
+  });
   const relayerPayload = encodeExecutorRelayerPayload({ tipRecipient: args.tipRecipient ?? EthAddress.ZERO });
   return { executor: args.executor, userPayload, relayerPayload };
 }

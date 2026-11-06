@@ -235,12 +235,13 @@ export class Portal {
         relayerTip,
         amount,
         proverTip,
+        recoveryAccount: this.l1Account(),
         finalizationRequestBroadcastParams: broadcaster && {
           broadcaster,
           portal: this.portal.address,
           payoutToken: EthAddress.fromString(this.token.address),
         },
-      }),
+      }).operation,
     );
     return this;
   }

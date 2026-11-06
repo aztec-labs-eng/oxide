@@ -19,8 +19,9 @@ async function stablecoinWithdrawal(recoveryMemo?: Buffer): Promise<WithdrawOper
     relayerTip: 0n,
     amount: 100n,
     proverTip: 0n,
+    recoveryAccount: EthAddress.random(),
     recoveryMemo,
-  });
+  }).operation;
 }
 
 describe('buildRecoveryData', () => {
