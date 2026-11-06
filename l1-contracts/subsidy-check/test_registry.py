@@ -17,7 +17,9 @@ import unittest
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import flows  # noqa: E402
 import gas_rows  # noqa: E402
+import gen  # noqa: E402
 import registry  # noqa: E402
 from registry import Exempt, Gap, Tested  # noqa: E402
 
@@ -327,6 +329,13 @@ class States(unittest.TestCase):
         states = {"families": {"f": {**family(input=["dai", "usdc"]), "exclude": [{"when": {"input": "usdc"}}]}}}
         found = gas_rows.state_problems({"a": row(input="dai")}, states)
         assert_refused(self, found, "usdc")
+
+
+class Flows(unittest.TestCase):
+    def test_two_tables_that_route_one_row_are_refused(self):
+        flow = flows.Flow("v6-prod", "dai", "deposit", "fixtureVariant", 1, 1, 1, 1, 1, 1)
+        assert_refused(self, gen.problems([flow, flow], [], {}), "v6-prod/dai/deposit/fixtureVariant")
+        self.assertFalse([p for p in gen.problems([flow], [], {}) if flow.id in p])
 
 
 if __name__ == "__main__":

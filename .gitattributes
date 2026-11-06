@@ -1,2 +1,3 @@
 # GitHub collapses these generated files in pull request diffs. l1-contracts/subsidy-check/gen.py writes them.
 l1-contracts/test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol linguist-generated=true
+l1-contracts/test/subsidy-check/subsidies/DepositSubsidy.flowCorners.t.sol linguist-generated=true
