@@ -18,8 +18,10 @@ contract UserOpAdapter is CoreAdapter {
 
   IEntryPoint public constant ENTRY_POINT = ERC4337Utils.ENTRYPOINT_V08;
 
-  // solhint-disable-next-line oxide/no-comments
+  // solhint-disable oxide/no-comments
   /// @notice A user op can fail without a revert. If necessary, add a postcondition check after this call.
+  /// @dev An op whose nonce the EntryPoint already used is skipped.
+  // solhint-enable oxide/no-comments
   function handleUserOp(HandleUserOp calldata _op) external {
     if (ENTRY_POINT.getNonce(_op.sender, uint192(_op.nonce >> 64)) > _op.nonce) {
       return;
