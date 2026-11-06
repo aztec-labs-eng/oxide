@@ -14,6 +14,7 @@ named `path:Contract.function`. check.sh runs this on the `forge test --json` re
 fails when:
 
 - a subsidy is not in the registry, or the registry names a contract that is not a subsidy (a stale entry);
+- another contract or library under src has the name of a subsidy;
 - a tested subsidy names no test;
 - a named test is outside the subsidy tests (`EVIDENCE`), or in a test contract whose name does not start with its
   subsidy's name;
@@ -361,6 +362,21 @@ def subsidy_contracts(src: pathlib.Path = SRC) -> dict[str, str]:
     return found
 
 
+def name_clashes(contracts: dict, src: pathlib.Path = SRC) -> list[str]:
+    """A problem for each subsidy whose name another contract or library under `src` also declares. The registry and
+    the source hashes know each subsidy by its name alone, so another contract with its name could use its entry."""
+    files: dict[str, list[str]] = {}
+    for u in units(src):
+        if u.kind != "interface":
+            files.setdefault(u.name, []).append(str(u.file.relative_to(src.resolve())))
+    return [
+        f"{name} is declared in {' and '.join(files[name])}: give each subsidy a name that no other contract or "
+        "library under l1-contracts/src has"
+        for name in sorted(contracts)
+        if len(files.get(name, ())) > 1
+    ]
+
+
 def glob_regex(glob: str) -> re.Pattern:
     """A regex for a path glob where `**/` matches any number of directories and `*` matches within one."""
     out, i = "", 0
@@ -454,6 +470,7 @@ def problems(
     if contracts is None:
         contracts = subsidy_contracts()
         sources = source_hashes() if sources is None else sources
+        found += name_clashes(contracts)
     sources = sources or {}
     for name in sorted(contracts.keys() - entries.keys()):
         found.append(f"{name} is a subsidy ({contracts[name]}) with no entry in the registry: test or exempt it")

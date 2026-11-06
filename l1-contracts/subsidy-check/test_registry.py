@@ -122,6 +122,19 @@ class Discovery(unittest.TestCase):
         found = discover(a='contract Quiet {\n  // tx.gasprice\n  /* block.basefee */\n  string s = "gasprice()";\n}')
         self.assertNotIn("Quiet", found)
 
+    def test_a_subsidy_whose_name_another_contract_has_is_refused(self):
+        with tempfile.TemporaryDirectory() as root:
+            src = pathlib.Path(root)
+            for path in ("a", "b"):
+                (src / path).mkdir()
+            (src / "a/ProverSubsidy.sol").write_text(PRICED.replace("DepositSubsidy", "ProverSubsidy"))
+            (src / "b/ProverSubsidy.sol").write_text("contract ProverSubsidy {}")
+            contracts = registry.subsidy_contracts(src)
+            found = registry.name_clashes(contracts, src)
+            assert_refused(self, found, "ProverSubsidy", "a/ProverSubsidy.sol", "b/ProverSubsidy.sol")
+            (src / "b/ProverSubsidy.sol").write_text("contract Other {}")
+            self.assertEqual(registry.name_clashes(contracts, src), [])
+
     def test_an_interface_is_not_a_subsidy(self):
         found = discover(a="interface IProverSubsidy { function pay() external; }")
         self.assertEqual(found, {})
