@@ -9,7 +9,7 @@ deposit smoke test.
 
 ```text
 [ ] Deployment setup is done and the seeds are on main
-[ ] The bridge seed's bridge factory has a seed
+[ ] The bridge factory of the run has a seed
 [ ] L1 deployer, Portal owner and operations funder hold enough ETH
 [ ] oxide-app: the name owner holds the fee token for the smoke test
       registrationMin + registrationFee + registration beneficiary fee   always
@@ -36,6 +36,7 @@ deployment_type: oxide-app          # oxide-bridge: bridge factory, bridge and f
 channel: false                      # oxide-bridge only: also add a channel; always on for oxide-app
 unit_tag: <tag>                     # every unit gets <prefix>-<tag> unless overridden
 bridge_ids: dai=brg-dai-v4          # oxide-app only: keep an existing bridge for a row; a row defaults to brg-<row>-<tag>
+bridge_key: dai                     # oxide-bridge only: the key that feature seeds use for the bridge
 features: sky                       # optional: deploy and list features; a key defaults to fea-<key>-<tag>
 publication: manifest|plan|entry    # plan:     deploy and check the units, save nothing
                                     # entry:    also save the deployment record

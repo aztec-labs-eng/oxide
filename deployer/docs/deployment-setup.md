@@ -85,7 +85,6 @@ Then review every value. Amounts are in the underlying token's base units.
   "deployment": {
     "underlyingAddress": "0x…",            // the L1 token the Portal holds
     "underlyingCodeHash": "0x…",
-    "bridgeFactory": "bfc-<name>",         // the bridge factory that deploys the Portal
     "rollupVersion": "<rollup-version>",   // must equal the bridge factory's
     "txAmountCap": "…",                    // largest amount of one deposit or withdrawal; also the token's max note amount
     "rate": "…",                           // deposit capacity refilled per second
@@ -133,7 +132,7 @@ Every bridge deploys a `PlainWithdrawalExecutor`. Another executor, such as the 
 
 ## 4a. Write a feature seed (optional)
 
-A feature deploys contracts that serve bridges of the deployment; see [Features](deployment-model.md#features). Copy the example of the project to the feature's ID and fill every `PENDING_` value:
+A feature deploys contracts that serve bridges of the deployment, or every Portal of its L2; see [Features](deployment-model.md#features). Copy the example of the project to the feature's ID and fill every `PENDING_` value:
 
 ```sh
 cd environments/deployments/seeds/<environment>/features
@@ -156,11 +155,19 @@ cp example.json nc-<tag>.json
     "feeTokenAddress": "0x…",        // the token registrations settle in; the forwarding table must list it
     "feeTokenCodeHash": "0x…",
     "registrationMin": "…",          // the least a name registration must deposit
-    "registrationFee": "…"           // charged for a name registration
+    "registrationFee": "…",          // charged for a name registration
+    "sweepGasCeilings": {            // the most gas that a deposit subsidy pays for one sweep, by intent
+      "deposit": "…",
+      "registration": "…",
+      "add_passkey": "…"
+    }
   }
 }
 // Amounts are in the fee token's base units.
-// Changing a value later redeploys the registration controller under the same name-core ID.
+// Each intent that a forwarding-table row lists must have a sweep gas ceiling.
+// An add_passkey ceiling of 0 stops the add-passkey subsidy. The deposit and registration ceilings must be positive.
+// Changing a fee value later redeploys the registration controller under the same name-core ID.
+// Changing a sweep gas ceiling later sets it on each deposit subsidy; the subsidies stay.
 ```
 
 ## 6. Write the forwarding-table seed (oxide-app only)
@@ -174,7 +181,7 @@ cp example.json ftb-<tag>.json
 
 ```jsonc
 {
-  "beneficiary": "0x…",              // receives each row's beneficiary fee; can change later
+  "beneficiaryRow": "dai",          // the beneficiary is the FPC funder of this row's bridge; only this row can charge a beneficiary fee
   "rows": {
     "dai": {                          // the row key: 1 to 12 lowercase letters and digits
       "intents": {                    // the intents the row serves, and their fees in the row token's base units
@@ -186,7 +193,8 @@ cp example.json ftb-<tag>.json
 }
 // The relayer gets the sweep tip of each sweep.
 // The fee token's row must list registration.
-// Under the same forwarding-table ID, you can add a row, add an intent to a row, or change the beneficiary.
+// Under the same forwarding-table ID, you can add a row, add an intent to a row, or change the beneficiary row.
+// When the FPC funder of the beneficiary row changes, the table follows it.
 // A listed row keeps its Portal and the fees of its listed intents. A change to them needs a new forwarding-table ID.
 ```
 

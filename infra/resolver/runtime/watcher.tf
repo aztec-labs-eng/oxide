@@ -41,6 +41,9 @@ resource "aws_ssm_parameter" "watcher_release" {
       local.watcher_env,
       length(var.deposit_subsidies) == 0 ? {} : {
         OXIDE_RESOLVER_DEPOSIT_SUBSIDIES = join(",", [for token, subsidy in var.deposit_subsidies : "${token}=${subsidy}"])
+      },
+      var.deployment_manifest_url == "" ? {} : {
+        OXIDE_RESOLVER_DEPLOYMENT_MANIFEST_URL = var.deployment_manifest_url
       }
     )
   })

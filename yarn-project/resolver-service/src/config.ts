@@ -7,6 +7,8 @@ import { OFAC_SDN_LIST_URL } from '@oxide/watcher-lib/sanctions';
 
 import { type Hex, hexToBytes, isHex } from 'viem';
 
+import { MEMORY_RATE_LIMITER_URL } from './memory_rate_limiter.js';
+
 /** Config for submitting the SIPA broadcast tx.*/
 export type SipaBroadcasterConfig = {
   aztecNodeUrl: string;
@@ -18,6 +20,10 @@ export type SipaBroadcasterConfig = {
   /** The `DepositSubsidy` of each payout token, keyed by the lowercase token address. A sweep whose payout token has
    *  no subsidy goes without one. See `depositPayoutTokenFor`. */
   depositSubsidies: Map<string, EthAddress>;
+  /** The environment deployment manifest (`releases.json`). Its deployments and their `revisions` list the SIPA
+   *  factories, deposit implementations and deposit subsidies of earlier generations, so the broadcaster can sweep an
+   *  address that an earlier generation issued. Absent → only addresses of the configured factory are swept. */
+  deploymentManifestUrl?: string;
 };
 
 /**
@@ -119,7 +125,25 @@ function loadSipaBroadcasterConfig(): SipaBroadcasterConfig {
     accountSalt: requireHex32('OXIDE_RESOLVER_L2_ACCOUNT_SALT'),
     operationExecutor: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_OPERATION_EXECUTOR')),
     depositSubsidies: parseDepositSubsidies(optionalEnv('OXIDE_RESOLVER_DEPOSIT_SUBSIDIES')),
+    deploymentManifestUrl: parseManifestUrl(optionalEnv('OXIDE_RESOLVER_DEPLOYMENT_MANIFEST_URL')),
   };
+}
+
+/** Accepts an HTTP(S) URL without credentials. */
+export function parseManifestUrl(value: string | undefined): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`OXIDE_RESOLVER_DEPLOYMENT_MANIFEST_URL is not a URL (got '${value}')`);
+  }
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) {
+    throw new Error('OXIDE_RESOLVER_DEPLOYMENT_MANIFEST_URL must be a credential-free HTTP(S) URL');
+  }
+  return value;
 }
 
 /** Parses `token=subsidy,token=subsidy`. Each token can have one subsidy only. */
@@ -195,8 +219,11 @@ export function loadConfig(): ResolverConfig {
   const redisUrl = optionalEnv('OXIDE_RESOLVER_REDIS_URL');
   if (mode !== 'watcher' && !redisUrl) {
     // The gateway is deployed as a fleet, so a per-instance bucket would multiply the limit by the instance count and
-    // reset on every cold start. There is no configuration in which it limits anything without a shared store.
+    // reset on every cold start. Only `all` mode, which runs as one process, can use the in-process limiter.
     throw new Error(`${mode} mode requires OXIDE_RESOLVER_REDIS_URL — the rate limit is fleet-wide or it is nothing`);
+  }
+  if (mode === 'gateway' && redisUrl === MEMORY_RATE_LIMITER_URL) {
+    throw new Error(`gateway mode requires a shared OXIDE_RESOLVER_REDIS_URL, not ${MEMORY_RATE_LIMITER_URL}`);
   }
 
   const proverThreads = optionalEnv('OXIDE_RESOLVER_PROVER_THREADS');
@@ -206,6 +233,10 @@ export function loadConfig(): ResolverConfig {
   }
   if (scanFloor !== undefined && !/^[0-9]+$/.test(scanFloor)) {
     throw new Error('OXIDE_RESOLVER_SCAN_FLOOR_BLOCK must be a nonnegative block number');
+  }
+  const requestsPerHour = optionalEnv('OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR') ?? '100';
+  if (!/^[1-9][0-9]*$/.test(requestsPerHour)) {
+    throw new Error('OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR must be a positive whole number');
   }
 
   return {
@@ -228,7 +259,7 @@ export function loadConfig(): ResolverConfig {
     // Default to one Ethereum slot; polling faster than blocks land just re-scans the same chain tip.
     pollIntervalMs: parseInt(optionalEnv('OXIDE_RESOLVER_POLL_INTERVAL_MS') ?? '12000', 10),
     dataDir: mode === 'gateway' ? undefined : requireEnv('OXIDE_RESOLVER_DATA_DIR'),
-    requestsPerHour: parseInt(optionalEnv('OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR') ?? '100', 10),
+    requestsPerHour: parseInt(requestsPerHour, 10),
     dbUrl,
     dbSchema: optionalEnv('OXIDE_RESOLVER_DB_SCHEMA'),
     dbCaPath: optionalEnv('OXIDE_RESOLVER_DB_CA_PATH'),

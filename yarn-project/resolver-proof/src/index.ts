@@ -1,5 +1,5 @@
-import { BackendType, Barretenberg } from '@aztec/bb.js';
-import type { InputMap } from '@aztec/noir-noir_js';
+import { BackendType, Barretenberg } from '@aztec-foundation/bb.js';
+import type { InputMap } from '@aztec-foundation/noir-noir_js';
 
 import { gunzipSync } from 'node:zlib';
 

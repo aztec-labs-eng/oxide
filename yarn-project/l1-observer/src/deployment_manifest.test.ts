@@ -47,6 +47,14 @@ describe('readManifest', () => {
     expect(fetchFn.urls).toEqual([MANIFEST_URL]);
   });
 
+  it('reads the current fields of a deployment that lists revisions', () => {
+    const revisions = [{ updatedAt: 'first', gitSha: 'sha-1', nameRegistry: OTHER, bridges: [{ bridgeId: 'brg-1' }] }];
+    const manifest = parseManifest(MANIFEST_URL, manifestDocument([entry({ portal: PORTAL_A, revisions })]));
+
+    expect(manifest.deployments).toHaveLength(1);
+    expect(manifest.deployments[0].nameRegistry).toBe(NAME_REGISTRY);
+  });
+
   it('rejects an HTTP error', async () => {
     const fetchFn = fakeFetch({ ok: false, status: 503, body: {} });
 
@@ -307,6 +315,112 @@ describe('parseManifest', () => {
     ]);
 
     expect(() => parseManifest(MANIFEST_URL, value)).toThrow('features.fea-mig.contracts.migrationExecutor is missing');
+  });
+
+  it('gives each bridge the swap escrow factory of the swap feature that binds it', () => {
+    const deployment = deploymentOf(entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B }));
+    const [bridgeA, bridgeB] = deployment.bridges as Record<string, unknown>[];
+    const value = releasesDocument([
+      {
+        ...deployment,
+        bridges: [
+          { ...bridgeA, bridgeId: 'brg-a' },
+          { ...bridgeB, bridgeId: 'brg-b' },
+        ],
+        features: {
+          'fea-swap': { project: 'swap', bridges: { dai: 'brg-a' }, contracts: { swapEscrowFactory: OTHER } },
+          'fea-sky': { project: 'sky', bridges: { dai: 'brg-b' }, contracts: { skyEscrowFactory: EXECUTOR } },
+        },
+      },
+    ]);
+
+    const [a, b] = parseManifest(MANIFEST_URL, value).deployments;
+
+    expect(a.swapEscrowFactoryV2).toBe(OTHER);
+    expect(b.swapEscrowFactoryV2).toBeUndefined();
+  });
+
+  it('keeps the swap escrow factory that a bridge names itself', () => {
+    const value = manifestDocument([entry({ portal: PORTAL_A, swapEscrowFactoryV2: EXECUTOR })]);
+
+    expect(parseManifest(MANIFEST_URL, value).deployments[0].swapEscrowFactoryV2).toBe(EXECUTOR);
+  });
+
+  it('rejects two swap features for one bridge', () => {
+    const swap = (factory: Address) => ({
+      project: 'swap',
+      bridges: { dai: 'brg-a' },
+      contracts: { swapEscrowFactory: factory },
+    });
+    const value = manifestDocument([
+      entry({
+        portal: PORTAL_A,
+        bridgeId: 'brg-a',
+        features: { 'fea-swap-1': swap(OTHER), 'fea-swap-2': swap(EXECUTOR) },
+      }),
+    ]);
+
+    expect(() => parseManifest(MANIFEST_URL, value)).toThrow('has more than one swap feature');
+  });
+
+  it('rejects a swap feature without a swap escrow factory', () => {
+    const value = manifestDocument([
+      entry({
+        portal: PORTAL_A,
+        bridgeId: 'brg-a',
+        features: { 'fea-swap': { project: 'swap', bridges: { dai: 'brg-a' }, contracts: {} } },
+      }),
+    ]);
+
+    expect(() => parseManifest(MANIFEST_URL, value)).toThrow(
+      'features.fea-swap.contracts.swapEscrowFactory is missing',
+    );
+  });
+
+  it('gives each bridge the bridge escrow factories of the cctp and across features that bind it', () => {
+    const deployment = deploymentOf(entry({ portal: PORTAL_A }), entry({ portal: PORTAL_B }));
+    const [bridgeA, bridgeB] = deployment.bridges as Record<string, unknown>[];
+    const value = releasesDocument([
+      {
+        ...deployment,
+        bridges: [
+          { ...bridgeA, bridgeId: 'brg-a' },
+          { ...bridgeB, bridgeId: 'brg-b' },
+        ],
+        features: {
+          'fea-cctp': { project: 'cctp', bridges: { dai: 'brg-a' }, contracts: { cctpBridgeEscrowFactory: OTHER } },
+          'fea-across': {
+            project: 'across',
+            bridges: { dai: 'brg-a' },
+            contracts: { acrossBridgeEscrowFactory: EXECUTOR },
+          },
+        },
+      },
+    ]);
+
+    const [a, b] = parseManifest(MANIFEST_URL, value).deployments;
+
+    expect(a.cctpBridgeEscrowFactory).toBe(OTHER);
+    expect(a.acrossBridgeEscrowFactory).toBe(EXECUTOR);
+    expect(b.cctpBridgeEscrowFactory).toBeUndefined();
+    expect(b.acrossBridgeEscrowFactory).toBeUndefined();
+  });
+
+  it('rejects two cctp features for one bridge', () => {
+    const cctp = (factory: Address) => ({
+      project: 'cctp',
+      bridges: { dai: 'brg-a' },
+      contracts: { cctpBridgeEscrowFactory: factory },
+    });
+    const value = manifestDocument([
+      entry({
+        portal: PORTAL_A,
+        bridgeId: 'brg-a',
+        features: { 'fea-cctp-1': cctp(OTHER), 'fea-cctp-2': cctp(EXECUTOR) },
+      }),
+    ]);
+
+    expect(() => parseManifest(MANIFEST_URL, value)).toThrow('has more than one cctp feature');
   });
 
   it('takes the label of a bridge from its deployment', () => {

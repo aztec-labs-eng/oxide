@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
@@ -7,9 +6,8 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { computeContractAddressFromInstance, computeInitializationHash } from '@aztec-labs/stdlib/contract';
 import { PublicKeys } from '@aztec-labs/stdlib/keys';
 
-import { parseJson } from '../lib/commands.js';
 import { unitSalt } from '../lib/unit_salt.js';
-import { parseSeedDocument, seedFile } from './parse_bridge_seed.js';
+import { readSeedFile } from './parse_bridge_seed.js';
 
 // ClaimFPC is deployed by the wallet team; its artifact is not in this repository.
 // Match the constructor ABI used by their counterfactual address calculation.
@@ -75,7 +73,7 @@ export async function deriveClaimFpcAddress(inputs: {
 export async function deriveClaimFpcAddressCommand(args: string[]): Promise<void> {
   if (args.length !== 2) throw new Error('usage: derive_claim_fpc_address ENVIRONMENT BRIDGE_ID');
   const [environment, bridgeId] = args;
-  const { claimFpc } = parseSeedDocument(parseJson(readFileSync(seedFile(environment, bridgeId)), 'bridge seed'));
+  const { claimFpc } = readSeedFile(environment, bridgeId);
   const beneficiary = await deriveClaimFpcAddress(claimFpc);
   console.log(JSON.stringify({ bridgeId, beneficiary, ...claimFpc }));
 }

@@ -47,6 +47,15 @@ variable "deposit_subsidies" {
   type        = map(string)
   default     = {}
 }
+variable "deployment_manifest_url" {
+  description = "The environment deployment manifest. The watcher reads the SIPA contracts of earlier generations from it. Empty: the watcher sweeps only addresses of sipa_factory_address."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.deployment_manifest_url == "" || can(regex("^https://[^@/]+/", var.deployment_manifest_url))
+    error_message = "deployment_manifest_url must be empty or a credential-free HTTPS URL."
+  }
+}
 variable "deposit_token_addresses" {
   type = list(string)
   validation {
@@ -76,8 +85,21 @@ variable "gateway_timeout_seconds" {
   }
 }
 variable "gateway_reserved_concurrency" {
-  type    = number
-  default = 2
+  description = "The most resolves that the gateway runs at the same time. Requests above it get a Lambda throttle 503. Set it per environment in the resolverGateway profile field."
+  type        = number
+  validation {
+    condition     = var.gateway_reserved_concurrency >= 1 && floor(var.gateway_reserved_concurrency) == var.gateway_reserved_concurrency
+    error_message = "gateway_reserved_concurrency must be a whole number of at least 1."
+  }
+}
+variable "gateway_provisioned_concurrency" {
+  description = "The gateway executions that the live alias keeps initialized, so that resolves skip the cold start. 0 provisions none."
+  type        = number
+  default     = 0
+  validation {
+    condition     = var.gateway_provisioned_concurrency >= 0 && floor(var.gateway_provisioned_concurrency) == var.gateway_provisioned_concurrency
+    error_message = "gateway_provisioned_concurrency must be a whole number of at least 0."
+  }
 }
 variable "gateway_prover_threads" {
   type    = number

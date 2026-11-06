@@ -66,17 +66,13 @@ test('a bridge factory seed names its L2, and may pin the attestation contracts'
   );
 });
 
-test('every checked-in bridge seed names a bridge factory seed of its environment', () => {
+test('no bridge seed file names a bridge factory: the run gives it', () => {
   for (const environment of readdirSync(seedsRoot)) {
     const bridges = path.join(seedsRoot, environment, 'bridges');
     if (!existsSync(bridges)) continue;
     for (const file of readdirSync(bridges)) {
       const seed = JSON.parse(readFileSync(path.join(bridges, file), 'utf8'));
-      const factory = seed.deployment.bridgeFactory;
-      assert.ok(
-        existsSync(path.join(seedsRoot, environment, 'bridge-factories', `${factory}.json`)),
-        `${environment}/bridges/${file} names bridge factory ${factory}, which has no seed`,
-      );
+      assert.equal('bridgeFactory' in seed.deployment, false, `${environment}/bridges/${file} names a bridge factory`);
     }
   }
 });

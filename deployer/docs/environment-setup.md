@@ -43,6 +43,7 @@ environment's facts from this file.
   "domain": "<domain>",                           // manifests and fleets are served under it
   "ssmRoot": "/oxide",                            // settings live under <ssmRoot>/<environment>/
   "catalogPrefix": "oxide-poc/<environment>/",    // records live under this prefix
+  "globalOtelEndpoint": "<url>",                  // optional: the global collector behind Grafana
   "chain": {                                      // the L1 every unit deploys to
     "chainId": 0,
     "genesisHash": "0x…",
@@ -52,17 +53,27 @@ environment's facts from this file.
   "ciAllowedRefs": ["refs/heads/main"],           // optional: refs CI may deploy from
   "allowUnprofitableRelayer": false,              // optional: test environments only
   "allowAccountsAdoption": false,                 // optional: an accounts seed may adopt existing contracts
+  "sharedSeeds": false,                           // optional: an ID <seed name>-<label> reads <seed name>.json (see Nightly deployment)
+  "nightly": { "branch": "main", "features": [] }, // optional: the nightly app, its branch and features (see Nightly deployment)
   "teeFleet": {                                   // optional: the fleets' host shape
     "instanceType": "m6i.xlarge",                 // default m6i.xlarge
     "hosts": 1,                                   // default 1
     "maxHosts": 2,                                // default hosts + 1
     "enclaveCpuCount": 2,                         // default 2
     "enclaveMemoryMiB": 12288                     // default 12288
+  },
+  "resolverGateway": {                            // required to run a resolver operator
+    "reservedConcurrency": 60,                    // required: resolves that the gateway runs at the same time
+    "provisionedConcurrency": 0,                  // default 0: warm gateway executions
+    "apiRateLimit": 5,                            // default 25: API requests per second
+    "apiBurstLimit": 10                           // default 50: API requests in one burst
   }
 }
 ```
 
 `rootResourcePrefix` defaults to `oxide`. It controls the names of the root's state and release buckets, Etherplan table, state/Etherplan/release KMS aliases, CI role, TEE registrar and router repositories, TEE image-builder resources and alerts topic. Set it to `oxidepoc` for an existing environment that uses those names, such as `dev`. Keep the value after deployment: changing it can replace resources that hold deployment data or state. Relayer and resolver repositories, the build-cache repository and deployment secrets use their existing naming conventions. `ssmRoot`, `catalogPrefix` and the root-state backend remain separate settings.
+
+With `globalOtelEndpoint`, create the global collector token before step 4 ([modules/otel-collector](../../infra/modules/otel-collector/README.md)).
 
 Read the chain values from the L1:
 
@@ -313,6 +324,10 @@ aws cloudwatch set-alarm-state --alarm-name <alarm> --state-value OK --state-rea
 ```
 
 The `ALARM` command opens an alert group in OnCall. The `OK` command resolves it.
+
+## 11. Send logs to the global collector
+
+When the profile sets `globalOtelEndpoint`, apply [the log forwarder](../../infra/log-forwarder/README.md).
 
 ## Optional: public TEE registry
 

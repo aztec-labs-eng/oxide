@@ -4,10 +4,29 @@ Per-env root for [modules/log-forwarder](../modules/log-forwarder/), a Lambda th
 
 It publishes the function ARN to `<ssmRoot>/<env>/shared/otel/log-forwarder-arn`. Units subscribe the log groups they own to it. This root subscribes the L1 observer log group.
 
-Apply order: `infra/root`, this root, `infra/tee/platform`, then the units.
+## Run
+
+Build the deployer first (`corepack yarn deploy:build`). The workflow `log-forwarder-deploy.yml` runs the same script.
 
 ```sh
-env=dev; p=../../environments/profiles/$env.json
-terraform init -backend-config="bucket=$(jq -er .rootStateBucket $p)" -backend-config="region=$(jq -er .region $p)" -backend-config="key=oxide/$env/log-forwarder/terraform.tfstate"
-terraform apply -var environment=$env
+export TARGET_ENVIRONMENT=<env>
+deployer/bash/log_forwarder/apply_log_forwarder.sh <dir> plan
+deployer/bash/log_forwarder/apply_log_forwarder.sh <dir> apply [FLEET_ID...]
 ```
+
+`apply` applies the saved plan, then the TEE platform root of each fleet, only when that plan changes nothing but `log_forwarder_arn`.
+
+## Apply order
+
+Apply after `infra/root`. If units already exist, run the script with each TEE fleet, then apply again (each plan adds only subscription filters):
+
+| Root | Apply with |
+|---|---|
+| `infra/tee/services` | `apply_tee.sh services <fleet> <dir> plan 1`, then `apply-plan 1` (count 0 stops the registrar) |
+| `infra/tee/releases` | `apply_tee.sh releases <fleet> <dir> plan`, then `apply-plan` (do not replace the host pool) |
+| `infra/resolver/foundation` | `resolver-provision.yml`, stage `foundation` |
+| `infra/relayer/foundation` | `relayer-deploy.yml` |
+
+## Check
+
+`aws logs describe-subscription-filters --log-group-name <log-group>` shows `oxide-log-forwarder`, and Grafana shows logs with `deployment.environment.name=<env>`.

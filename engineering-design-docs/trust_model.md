@@ -10,6 +10,7 @@
 - Nitro hardware and its root certificate are trusted.
 - Enclaves that run the `TeeRegistry`'s PCR0 are trusted to run honestly.
 - Every registered signer runs the one approved PCR0, so a signature made before the signer registered is as trustworthy as one made after.
+- A registration is permanent and a key is never revoked, so a vulnerability in an enclave image cannot be revoked either. Funds in that image's portals stay exposed until their owners move them.
 - Fund theft needs both private Aztec and TEE failure.
 - The wallet note validator and the enclave validator must accept exactly the same inputs.
 - Enclave hosts and network proxies are untrusted.
@@ -35,7 +36,8 @@
 
 ## Recovery
 
-- Frozen recovery trusts only proven archive state.
+- Frozen recovery pays out only against proven archive state.
+- Frozen recovery reads that state from a node or a snapshot service and it trusts these to answer honestly (without an honest answer a recovery is not possible).
 - A freeze is terminal and does not make a stranded note recoverable.
 - Any passkey of the account's passkey set authorizes frozen-fund recovery. A passkey removed from the set keeps that authority over the old address (the expectation here is that in case of passkey leak user quickly transfers funds to a new l2 account).
 - Account whose address commits no passkey uses the master fallback key instead.
@@ -52,12 +54,14 @@
 - Resolver operators are trusted only for broadcast liveness.
 - A depositor accepts the resolver-selected SIPA configuration of an otherwise valid resolution by funding the address. The address commits to the pool, the pinned fee, and the routing. Proof, identity, recovery-key, and address-binding checks in the resolver are not part of that acceptance.
 - Resolver deposits retain a recovery path.
+- Oxide deploys its L1 contracts only on Ethereum mainnet and Sepolia.
 - A deposit sent to a SIPA address on another EVM chain stays recoverable with the account bootstrap key.
 - Current CCIP deposit addresses are resweepable.
-- Owners are trusted to set subsidy fees safely.
+- Owners are trusted to set subsidy fees and gas ceilings safely.
 - Operators must set safe log-scan windows.
 - Relayers are untrusted and protect their own profit.
 - Sender RPC nodes can link SIPAs to recipients.
+- The party that chooses an Aztec node or a snapshot trusts it to serve honestly, and not to leak information about the queries made (e.g. what IP, timing of individual requests etc.),
 - TEE proxies can deny service but cannot forge signatures.
 - The forwarding-table owner cannot change a token and intent that the table already lists. A deposit address keeps its table, so these terms stay fixed for every deposit to it
 - The forwarding-table owner is trusted to choose the values for rows it lists later. Funds that wait at a SIPA address for an unlisted token or intent get the terms that the owner lists later.

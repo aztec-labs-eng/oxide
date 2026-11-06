@@ -14,6 +14,7 @@ import {
 } from '../lib/commands.js';
 import { accountsAdoptionAllowed, environmentChain, environmentName } from '../lib/environment.js';
 import { type CatalogRef, fetchCatalogBytes, parseCatalogRef, sha256 } from '../lib/s3_catalog_store.js';
+import { seedName } from '../lib/seed_name.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import {
   type Store,
@@ -141,7 +142,8 @@ export function readAccountsSeed(
 ): { adoption: AccountsAdoption; sha256: string } | undefined {
   stringField(environment, 'environment', environmentName);
   parseUnitId('accounts', id);
-  const file = path.join(root, 'environments/deployments/seeds', environment, 'accounts', `${id}.json`);
+  const seeds = path.join(root, 'environments/deployments/seeds', environment);
+  const file = path.join(seeds, 'accounts', `${seedName(environment, id)}.json`);
   if (!existsSync(file)) return undefined;
   requireValue(
     accountsAdoptionAllowed(environment),

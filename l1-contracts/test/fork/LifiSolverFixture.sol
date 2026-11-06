@@ -8,8 +8,8 @@ import {ILifiInputSettlerEscrow, MandateOutput, StandardOrder} from "@periphery/
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 
 abstract contract LifiSolverFixture is MainnetForkFixture {
-  address internal constant LIFI_INPUT_SETTLER = 0x1CC9260E285C2C8AC8D2E7102F3978056Ec1d0a8;
-  address internal constant LIFI_OUTPUT_SETTLER = 0x52602D7cc3D833F5d28ee6D01C7F82C9b2322e10;
+  address internal constant LIFI_INPUT_SETTLER = 0x00fC00edbe7C003b006f870068c548940000223e;
+  address internal constant LIFI_OUTPUT_SETTLER = 0x75220B7600c300005038432a0000f308e0000068;
   address internal constant LIFI_SAME_CHAIN_ORACLE = LIFI_OUTPUT_SETTLER;
   uint256 internal constant LIFI_NONCE = 1;
   uint32 internal constant LIFI_FILL_WINDOW = 10 minutes;
@@ -24,6 +24,8 @@ abstract contract LifiSolverFixture is MainnetForkFixture {
       token: DAI,
       amount: type(uint256).max,
       destinationChainId: block.chainid,
+      inputSettler: ILifiInputSettlerEscrow(LIFI_INPUT_SETTLER),
+      inputOracle: LIFI_SAME_CHAIN_ORACLE,
       outputOracle: _lifiToBytes32(LIFI_SAME_CHAIN_ORACLE),
       outputSettler: _lifiToBytes32(LIFI_OUTPUT_SETTLER),
       outputToken: _lifiToBytes32(address(USDC)),
@@ -61,7 +63,7 @@ abstract contract LifiSolverFixture is MainnetForkFixture {
       originChainId: block.chainid,
       expires: uint32(block.timestamp) + _open.expiryWindow,
       fillDeadline: uint32(block.timestamp) + _open.fillWindow,
-      inputOracle: LIFI_SAME_CHAIN_ORACLE,
+      inputOracle: _open.inputOracle,
       inputs: inputs,
       outputs: outputs
     });

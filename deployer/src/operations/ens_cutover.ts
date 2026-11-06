@@ -71,6 +71,7 @@ function deploymentFacts(entry: Json): Json {
     updatedAt: _updated,
     label: _label,
     warnings: _warnings,
+    revisions: _revisions,
     ...facts
   } = entry;
   return facts;

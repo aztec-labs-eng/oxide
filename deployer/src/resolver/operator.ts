@@ -20,7 +20,7 @@ import {
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { parameterPath, resolve } from '../lib/aws_param_helpers.js';
 import { address, bytes32, cleanCommit, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
-import { deployEnvironment, requireSameL2 } from '../lib/environment.js';
+import { deployEnvironment, requireSameL2, resolverGatewayCapacity } from '../lib/environment.js';
 import { aztecNodeUrlParameter } from '../lib/l2.js';
 import {
   type CatalogRef,
@@ -207,6 +207,9 @@ export function prepareOperator(args: string[]): void {
   const scanFloor = Math.min(...bridges.map(bridge => Number(bridge.portalDeployment.blockNumber)));
   requireValue(Number.isSafeInteger(scanFloor), 'invalid watcher scan floor');
   const rows = Object.values(forwardingTable.rows);
+  const capacity = resolverGatewayCapacity(environment);
+  const majorVersion = stringField(process.env.MAJOR_VERSION, 'MAJOR_VERSION');
+  requireValue(/^[1-9][0-9]*$/.test(majorVersion), 'MAJOR_VERSION must be a positive integer');
   writeJson(path.join(directory, 'runtime.tfvars.json'), {
     aws_region: region,
     aztec_node_url_parameter: aztecNodeUrlParameter(environment, forwardingTable.rollupVersion),
@@ -217,8 +220,14 @@ export function prepareOperator(args: string[]): void {
       Object.entries(nameCore.depositSubsidies).map(([key, subsidy]) => [forwardingTable.rows[key]!.token, subsidy]),
     ),
     watcher_scan_floor_block: scanFloor,
+    // The watcher reads the SIPA contracts of earlier generations from the environment manifest, so it can sweep the
+    // addresses that they issued.
+    deployment_manifest_url: `https://${deployEnvironment(environment).domain}/v${majorVersion}/${environment}/releases.json`,
     // bootstrap_resolver_db.sh creates this schema; keep it equal to the runtime root's default.
     db_schema: 'resolver',
+    // A provisioned concurrency that the profile leaves out keeps the runtime root's default.
+    gateway_reserved_concurrency: capacity.reservedConcurrency,
+    gateway_provisioned_concurrency: capacity.provisionedConcurrency,
   });
   writeJson(path.join(directory, 'contracts.json'), {
     nameRegistryAddress: accounts.contracts.nameRegistry,
@@ -245,12 +254,16 @@ export function prepareFoundation(args: string[]): void {
   requireValue(environment && id && directory && extra.length === 0, 'usage: prepare_foundation ENVIRONMENT OPERATOR_ID OUTPUT_DIR');
   parseUnitId('operator', id);
   const profile = deployEnvironment(environment);
+  const capacity = resolverGatewayCapacity(environment);
   writeJson(path.join(directory, 'foundation.tfvars.json'), {
     aws_region: stringField(process.env.AWS_REGION, 'AWS_REGION'),
     zone_id: profile.hostedZoneId,
     public_domain: `${id}.${profile.domain}`,
     origin_domain: `origin-${id}.${profile.domain}`,
     alarm_topic_arn: stringField(process.env.RESOLVER_ALARM_TOPIC_ARN, 'RESOLVER_ALARM_TOPIC_ARN'),
+    // A throttle that the profile leaves out keeps the foundation root's default.
+    api_rate_limit: capacity.apiRateLimit,
+    api_burst_limit: capacity.apiBurstLimit,
   });
   // bootstrap_resolver_db.sh creates this schema; keep it equal to the runtime root's default.
   writeJson(path.join(directory, 'db-bootstrap.json'), { db_schema: 'resolver' });

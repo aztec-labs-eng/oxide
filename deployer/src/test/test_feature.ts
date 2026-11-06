@@ -24,10 +24,15 @@ import {
   declaredVariables,
   featureProjectDirectory,
   migrationSubsidyConfigVariables,
+  parseBridgeKeys,
   parseFeatureSeed,
+  parseFeatureSeedFile,
   parseMigrationSubsidyConfig,
   pinVariable,
+  readFeatureSeedFile,
+  withFeatureBridges,
 } from '../feature/feature_seed.js';
+import { runFeatureSeed } from '../feature/prepare_feature_inputs.js';
 import { root, run } from '../lib/commands.js';
 import { dependency, planRevision, readCurrent, requireAnchor } from '../lib/unit_record.js';
 import { fleetUnit } from '../tee/fleet_record.js';
@@ -93,6 +98,64 @@ test('the Sky project declares the pin variables of its pinned contracts', () =>
     assert.ok(declared.has(name), name);
 });
 
+test('the swap project declares the pin variables of its pinned contract and the DAI bridge role', () => {
+  const declared = declaredVariables(featureProjectDirectory('swap'));
+  for (const name of [
+    'swapEscrowFactoryCodeHash',
+    'swapEscrowFactoryImplementationCodeHash',
+    'daiPortal',
+    'daiPortalCodeHash',
+    'daiUnderlying',
+  ])
+    assert.ok(declared.has(name), name);
+});
+
+test('the bridge-on-withdraw projects declare the pin variables of their pinned contract and the DAI bridge role', () => {
+  for (const [project, factory] of [
+    ['cctp', 'cctpBridgeEscrowFactory'],
+    ['across', 'acrossBridgeEscrowFactory'],
+  ] as const) {
+    const declared = declaredVariables(featureProjectDirectory(project));
+    for (const name of [
+      `${factory}CodeHash`,
+      `${factory}ImplementationCodeHash`,
+      'daiPortal',
+      'daiPortalCodeHash',
+      'daiUnderlying',
+    ])
+      assert.ok(declared.has(name), `${project}: ${name}`);
+  }
+});
+
+test('the multistep project deploys the Sky converter adapter on mainnet only', () => {
+  const externals = ['uniswapUniversalRouter', 'weth', 'acrossSpokePool', 'cctpTokenMessenger', 'usdc'];
+  const base = [
+    '--var',
+    'mixer=oxide/test/fea-multistep',
+    ...externals.flatMap((name, i) => [
+      '--var',
+      `${name}Address=${hex(String(i + 1), 40)}`,
+      '--var',
+      `${name}CodeHash=${hex(String(i + 1), 64)}`,
+    ]),
+  ];
+  const sky = ['--var', `skyDaiUsdsAddress=${hex('6', 40)}`, '--var', `skyDaiUsdsCodeHash=${hex('6', 64)}`];
+  const ids = (chainId: number) =>
+    compileSpec(featureProjectDirectory('multistep'), 'test', [...base, ...sky, '--var', `chainId=${chainId}`]);
+  const testnet = ids(11155111);
+  assert.ok(!testnet.contracts.some(contract => contract.id === 'skyConverterAdapter'));
+  assert.ok(!('skyDaiUsds' in testnet.externals));
+  const mainnet = ids(1);
+  assert.ok(mainnet.contracts.some(contract => contract.id === 'skyConverterAdapter'));
+  assert.ok('skyDaiUsds' in mainnet.externals);
+  assert.equal(mainnet.contracts.length, testnet.contracts.length + 1);
+});
+
+test('a feature seed that binds no bridge runs without FEATURE_BRIDGES', () => {
+  const seed = runFeatureSeed(memoryStore(), 'v6-prod', 'fea-multistep-v6', '');
+  assert.deepEqual(seed.bridges, {});
+});
+
 test('prepare requires each migration subsidy setting to be a uint128 decimal string', () => {
   const values = {
     targetRelayerProfit: '100000000000000000',
@@ -121,7 +184,7 @@ test('every checked-in feature seed parses and sets only variables its project d
     for (const file of readdirSync(directory)) {
       const value = JSON.parse(readFileSync(path.join(directory, file), 'utf8'));
       // An example seed is a template with values to fill in, so only its variable names are checked.
-      const seed = file.endsWith('example.json') ? value : parseFeatureSeed(value);
+      const seed = file.endsWith('example.json') ? value : parseFeatureSeedFile(value);
       const project = featureProjectDirectory(seed.project);
       const declared = new Set([
         ...declaredVariables(project),
@@ -130,6 +193,38 @@ test('every checked-in feature seed parses and sets only variables its project d
       for (const name of Object.keys(seed.variables)) assert.ok(declared.has(name), `${file}: ${name}`);
     }
   }
+});
+
+test('a feature seed file binds bridge keys, and the run gives the bridge of each key', () => {
+  const file = readFeatureSeedFile('v6-prod', 'fea-sky-v6');
+  assert.deepEqual(file.bridges, { dai: 'dai', sUsds: 'susds' });
+  const keys = parseBridgeKeys('dai=brg-dai-v6,susds=brg-susds-v6');
+  assert.deepEqual(withFeatureBridges(file, keys).bridges, { dai: 'brg-dai-v6', sUsds: 'brg-susds-v6' });
+  assert.deepEqual(withFeatureBridges(file, keys).variables, file.variables);
+  assert.throws(() => withFeatureBridges(file, { dai: 'brg-dai-v6' }), /binds bridge key susds as sUsds/);
+  assert.throws(() => parseBridgeKeys('dai=brg-dai-v6,dai=brg-dai-v7'), /bridge key dai is named twice/);
+  assert.throws(() => parseBridgeKeys('sUsds=brg-susds-v6'), /invalid bridge key pair/);
+  assert.throws(() => parseBridgeKeys('dai'), /invalid bridge key pair/);
+  // A key that names an Object property is an ordinary key.
+  assert.deepEqual(parseBridgeKeys('constructor=brg-dai-v6'), { constructor: 'brg-dai-v6' });
+  const inherited = { ...file, bridges: { dai: 'constructor' } };
+  assert.deepEqual(withFeatureBridges(inherited, { constructor: 'brg-dai-v6' }).bridges, { dai: 'brg-dai-v6' });
+  assert.throws(() => withFeatureBridges(inherited, {}), /binds bridge key constructor as dai, and the run gives no bridge/);
+});
+
+test('a feature run without bridges keeps the bridges of its current revision', () => {
+  const store = memoryStore();
+  assert.throws(() => runFeatureSeed(store, 'v6-prod', 'fea-sky-v6', ''), /has no revision; give FEATURE_BRIDGES/);
+  const dai = addBridge(store, 'brg-dai-v6');
+  const susds = addBridge(store, 'brg-susds-v6');
+  addFeature(store, 'fea-sky-v6', {
+    dai: { id: 'brg-dai-v6', ref: dai.ref },
+    sUsds: { id: 'brg-susds-v6', ref: susds.ref },
+  });
+  const kept = runFeatureSeed(store, 'v6-prod', 'fea-sky-v6', '');
+  assert.deepEqual(kept.bridges, { dai: 'brg-dai-v6', sUsds: 'brg-susds-v6' });
+  const given = runFeatureSeed(store, 'v6-prod', 'fea-sky-v6', 'dai=brg-dai-v7,susds=brg-susds-v7');
+  assert.deepEqual(given.bridges, { dai: 'brg-dai-v7', sUsds: 'brg-susds-v7' });
 });
 
 test('a feature ID stays on its project, its L2 and the bridges it binds', () => {
@@ -486,6 +581,41 @@ test('the spec resolver encodes and places a contract as the bridge pins do', t 
 const returns = (word: string | number) =>
   `0x7f${(typeof word === 'number' ? word.toString(16) : word.slice(2)).padStart(64, '0')}60005260206000f3`;
 
+test('feature pins of the multistep project are empty, since no constructor creates a contract', async t => {
+  const artifacts = [
+    'MultiStepExecutor',
+    'CurveAdapter',
+    'MakerPsmAdapter',
+    'ERC4626Adapter',
+    'PortalDepositAdapter',
+    'LifiIntentAdapter',
+    'UniswapV3Adapter',
+    'WethAdapter',
+    'AcrossAdapter',
+    'CctpAdapter',
+  ];
+  if (!built(artifacts) || anvilMissing()) {
+    t.skip('needs the multistep L1 build and Anvil');
+    return;
+  }
+  const externals = ['uniswapUniversalRouter', 'weth', 'acrossSpokePool', 'cctpTokenMessenger', 'usdc'];
+  const args = [
+    '--var',
+    'mixer=oxide/test/fea-multistep-pins',
+    '--var',
+    'chainId=31337',
+    ...externals.flatMap((name, i) => [
+      '--var',
+      `${name}Address=${hex(String(i + 1), 40)}`,
+      '--var',
+      `${name}CodeHash=${hex(String(i + 1), 64)}`,
+    ]),
+  ];
+  const spec = compileSpec(featureProjectDirectory('multistep'), 'test', args);
+  assert.equal(spec.contracts.length, artifacts.length);
+  assert.deepEqual(await computeFeaturePins(spec), {});
+});
+
 test('feature pins of the Sky project come from a local deployment of its contracts', async t => {
   if (!built(skyArtifacts) || anvilMissing()) {
     t.skip('needs the Sky L1 build and Anvil');
@@ -590,3 +720,110 @@ test('feature pins of the migration project come from a local deployment of its 
   );
   assert.notEqual(pin.codeHash, pin.created[0]!.codeHash);
 });
+
+test('feature pins of the swap project come from a local deployment of its contract', async t => {
+  if (!built(['SwapEscrowFactory', 'SwapEscrow']) || anvilMissing()) {
+    t.skip('needs the swap L1 build and Anvil');
+    return;
+  }
+  const a = (digit: string) => hex(digit, 40);
+  const vars: Record<string, string | number> = {
+    mixer: 'oxide/test/fea-swap-pins',
+    chainId: 31337,
+    rollupVersion: l2.rollupVersion,
+    daiPortal: a('1'),
+    daiPortalCodeHash: hex('1', 64),
+    daiUnderlying: a('2'),
+    daiCodeHash: hex('2', 64),
+    usdcAddress: a('3'),
+    usdcCodeHash: hex('3', 64),
+    usdtAddress: a('4'),
+    usdtCodeHash: hex('4', 64),
+    wethAddress: a('5'),
+    wethCodeHash: hex('5', 64),
+    uniswapUniversalRouterAddress: a('6'),
+    uniswapUniversalRouterCodeHash: hex('6', 64),
+    curveThreePoolAddress: a('7'),
+    curveThreePoolCodeHash: hex('7', 64),
+    ethUsdFeedAddress: a('8'),
+    ethUsdFeedCodeHash: hex('8', 64),
+    uniswapV2DaiWethPairAddress: a('9'),
+    uniswapV2DaiWethPairCodeHash: hex('9', 64),
+  };
+  const args = Object.entries(vars).flatMap(([name, item]) => ['--var', `${name}=${item}`]);
+  const spec = compileSpec(featureProjectDirectory('swap'), 'test', args);
+  // The SwapEscrow constructor requires code at the feed.
+  const prepare = (rpc: string) => run('cast', ['rpc', 'anvil_setCode', a('8'), returns(8), '--rpc-url', rpc]);
+  const pins = await computeFeaturePins(spec, undefined, prepare);
+  assert.deepEqual(Object.keys(pins), ['swapEscrowFactory']);
+  const pin = pins.swapEscrowFactory!;
+  assert.equal(pin.address, new SpecResolver(spec).address('swapEscrowFactory'));
+  assert.deepEqual(
+    pin.created.map(({ getter, createNonce }) => [getter, createNonce]),
+    [['IMPLEMENTATION', 1]],
+  );
+  assert.notEqual(pin.codeHash, pin.created[0]!.codeHash);
+  // The pins depend only on the build and the inputs.
+  assert.deepEqual(await computeFeaturePins(spec, undefined, prepare), pins);
+});
+
+for (const { project, factory, escrow, vars } of [
+  {
+    project: 'cctp',
+    factory: 'CCTPBridgeEscrowFactory',
+    escrow: 'CCTPBridgeEscrow',
+    vars: {
+      curveThreePoolAddress: hex('4', 40),
+      curveThreePoolCodeHash: hex('4', 64),
+      cctpTokenMessengerAddress: hex('5', 40),
+      cctpTokenMessengerCodeHash: hex('5', 64),
+      hyperEvmCctpForwarderAddress: hex('6', 40),
+    },
+  },
+  {
+    project: 'across',
+    factory: 'AcrossBridgeEscrowFactory',
+    escrow: 'AcrossBridgeEscrow',
+    vars: {
+      usdtAddress: hex('4', 40),
+      usdtCodeHash: hex('4', 64),
+      curveThreePoolAddress: hex('5', 40),
+      curveThreePoolCodeHash: hex('5', 64),
+      acrossSpokePoolAddress: hex('6', 40),
+      acrossSpokePoolCodeHash: hex('6', 64),
+    },
+  },
+]) {
+  test(`feature pins of the ${project} project come from a local deployment of its contract`, async t => {
+    if (!built([factory, escrow]) || anvilMissing()) {
+      t.skip(`needs the ${project} L1 build and Anvil`);
+      return;
+    }
+    const all: Record<string, string | number> = {
+      mixer: `oxide/test/fea-${project}-pins`,
+      chainId: 31337,
+      rollupVersion: l2.rollupVersion,
+      daiPortal: hex('1', 40),
+      daiPortalCodeHash: hex('1', 64),
+      daiUnderlying: hex('2', 40),
+      daiCodeHash: hex('2', 64),
+      usdcAddress: hex('3', 40),
+      usdcCodeHash: hex('3', 64),
+      ...vars,
+    };
+    const args = Object.entries(all).flatMap(([name, item]) => ['--var', `${name}=${item}`]);
+    const spec = compileSpec(featureProjectDirectory(project), 'test', args);
+    const id = `${project}BridgeEscrowFactory`;
+    const pins = await computeFeaturePins(spec);
+    assert.deepEqual(Object.keys(pins), [id]);
+    const pin = pins[id]!;
+    assert.equal(pin.address, new SpecResolver(spec).address(id));
+    assert.deepEqual(
+      pin.created.map(({ getter, createNonce }) => [getter, createNonce]),
+      [['IMPLEMENTATION', 1]],
+    );
+    assert.notEqual(pin.codeHash, pin.created[0]!.codeHash);
+    // The pins depend only on the build and the inputs.
+    assert.deepEqual(await computeFeaturePins(spec), pins);
+  });
+}

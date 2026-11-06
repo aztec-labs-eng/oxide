@@ -12,6 +12,10 @@ on:
       feature_id:
         required: true
         type: string
+      bridges:
+        required: false
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       environment:
@@ -22,6 +26,11 @@ on:
         description: Feature ID, for example fea-sky-v1; its seed is environments/deployments/seeds/<environment>/features/<feature_id>.json
         required: true
         type: string
+      bridges:
+        description: The bridge of each key that the seed binds, as key=bridge-id pairs separated by commas, for example dai=brg-dai-v6. Empty keeps the bridges of the current revision. A seed that binds no bridge needs none.
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -43,6 +52,7 @@ jobs:
       ETHERPLAN_REQUIRE_BACKEND: '1'
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       FEATURE_ID: ${{ inputs.feature_id }}
+      FEATURE_BRIDGES: ${{ inputs.bridges }}
       UNIT_ID: ${{ inputs.feature_id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
