@@ -6,6 +6,7 @@ export function userOpSteps(c: AdapterConfig) {
   const define = adapterSteps(c.address, UserOpAdapterAbi);
   return {
     ...c,
+    /** Sign the op with initCode, preVerificationGas, gasFees and paymasterAndData empty. */
     handle(op: Pick<PackedUserOperation, 'sender' | 'nonce' | 'callData' | 'accountGasLimits' | 'signature'>) {
       return define.noPayout({ fn: 'handleUserOp', in: NO_TOKEN, args: () => [op] as const });
     },
