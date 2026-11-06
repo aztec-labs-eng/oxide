@@ -32,6 +32,7 @@ export const contracts = [
   'AcrossAdapter',
   'CctpAdapter',
   'LifiIntentAdapter',
+  'CheckAdapter',
   'MigrationSubsidy',
   'ProverSubsidy',
   'OxidePortal',

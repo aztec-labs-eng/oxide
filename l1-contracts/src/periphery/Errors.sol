@@ -37,6 +37,9 @@ library Errors {
   error ERC4626Adapter__InsufficientOutput(uint256 amountOut, uint256 minOut);
   error AcrossAdapter__AmountNotAboveFee(uint256 amount, uint256 fee);
   error LifiIntentAdapter__NotSelf();
+  error CheckAdapter__TargetHasNoCode();
+  error CheckAdapter__CallReverted();
+  error CheckAdapter__ResultMismatch();
 
   error OxideAccount__InvalidR1Key();
   error OxideAccount__AuthKeyIndexOutOfBounds();
