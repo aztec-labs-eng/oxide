@@ -49,6 +49,7 @@ const TARGETS = {
   AcrossAdapter: { root: FOUNDRY_OUT, rel: 'AcrossAdapter.sol/AcrossAdapter.json' },
   CctpAdapter: { root: FOUNDRY_OUT, rel: 'CctpAdapter.sol/CctpAdapter.json' },
   LifiIntentAdapter: { root: FOUNDRY_OUT, rel: 'LifiIntentAdapter.sol/LifiIntentAdapter.json' },
+  UserOpAdapter: { root: FOUNDRY_OUT, rel: 'UserOpAdapter.sol/UserOpAdapter.json' },
   CheckAdapter: { root: FOUNDRY_OUT, rel: 'CheckAdapter.sol/CheckAdapter.json' },
   MigrationSubsidy: { root: FOUNDRY_OUT, rel: 'MigrationSubsidy.sol/MigrationSubsidy.json' },
   ProverSubsidy: { root: FOUNDRY_OUT, rel: 'ProverSubsidy.sol/ProverSubsidy.json' },

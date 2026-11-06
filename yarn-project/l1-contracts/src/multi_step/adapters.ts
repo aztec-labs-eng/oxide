@@ -9,6 +9,7 @@ import { portalDepositSteps } from './steps/portal_deposit.js';
 import { type SkyConverterConfig, skyConverterSteps } from './steps/sky_converter.js';
 import type { AdapterConfig, Chain } from './steps/step.js';
 import { uniswapV3Steps } from './steps/uniswap_v3.js';
+import { userOpSteps } from './steps/user_op.js';
 import { type WethConfig, wethSteps } from './steps/weth.js';
 
 /** An address, plus what the adapter fixes at deploy time. */
@@ -20,6 +21,7 @@ export type AdapterConfigs = {
   portalDeposit: AdapterConfig;
   across: AdapterConfig;
   lifi: AdapterConfig;
+  userOp: AdapterConfig;
   check: AdapterConfig;
   weth: WethConfig;
   skyConverter: SkyConverterConfig;
@@ -73,5 +75,6 @@ const STEPS = {
   across: acrossSteps,
   cctp: cctpSteps,
   lifi: lifiSteps,
+  userOp: userOpSteps,
   check: checkSteps,
 };
