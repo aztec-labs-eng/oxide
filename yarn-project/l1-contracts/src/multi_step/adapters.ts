@@ -1,5 +1,6 @@
 import { acrossSteps } from './steps/across.js';
 import { type CctpConfig, cctpSteps } from './steps/cctp.js';
+import { checkSteps } from './steps/check.js';
 import { curveSteps } from './steps/curve.js';
 import { erc4626Steps } from './steps/erc4626.js';
 import { lifiSteps } from './steps/lifi.js';
@@ -19,6 +20,7 @@ export type AdapterConfigs = {
   portalDeposit: AdapterConfig;
   across: AdapterConfig;
   lifi: AdapterConfig;
+  check: AdapterConfig;
   weth: WethConfig;
   skyConverter: SkyConverterConfig;
   cctp: CctpConfig;
@@ -71,4 +73,5 @@ const STEPS = {
   across: acrossSteps,
   cctp: cctpSteps,
   lifi: lifiSteps,
+  check: checkSteps,
 };
