@@ -11,38 +11,6 @@ import {
 
 const USER_PAYLOAD_TYPES = ['uint8', 'address', 'uint128', 'uint128', 'bytes32', 'uint128'] as const;
 const USER_PAYLOAD_BYTES = 101;
-const DAI_ROUTE = 2;
-
-export interface StablecoinWithdrawalPayload {
-  recipient: EthAddress;
-  relayerTip: bigint;
-}
-
-/** Encode a payout of the asset as is, with no ETH for gas and no recovery: the executor's DAI route. */
-export function encodeStablecoinWithdrawalPayload(payload: StablecoinWithdrawalPayload): Buffer {
-  assertStablecoinWithdrawalRecipient(payload.recipient);
-  return Buffer.from(
-    encodePacked(USER_PAYLOAD_TYPES, [
-      DAI_ROUTE,
-      payload.recipient.toString() as Hex,
-      0n,
-      0n,
-      zeroHash,
-      payload.relayerTip,
-    ]).slice(2),
-    'hex',
-  );
-}
-
-/** Read the recipient and the relayer tip of a stablecoin withdrawal payload, whatever its route. */
-export function decodeStablecoinWithdrawalPayload(payload: Buffer): StablecoinWithdrawalPayload {
-  assertPayloadLength(payload, USER_PAYLOAD_BYTES, 'Stablecoin withdrawal user');
-  const recipient = EthAddress.fromBuffer(Buffer.from(payload.subarray(1, 21)));
-  assertStablecoinWithdrawalRecipient(recipient);
-  return { recipient, relayerTip: BigInt(`0x${payload.subarray(85, 101).toString('hex')}`) };
-}
-
-const STABLECOIN_USER_PAYLOAD_TYPES = ['uint8', 'address', 'uint128', 'uint128', 'bytes32', 'uint128'] as const;
 const RECOVERY_COMMITMENT_BITS = 248n;
 
 /** The output token of a stablecoin withdrawal, numbered as the executor's routes. */
@@ -50,6 +18,11 @@ export enum StablecoinWithdrawalRoute {
   USDC = 0,
   USDT = 1,
   DAI = 2,
+}
+
+export interface StablecoinWithdrawalPayload {
+  recipient: EthAddress;
+  relayerTip: bigint;
 }
 
 /** The payload of a stablecoin withdrawal. With a memo of up to 57 bytes, it fits in one recovery chunk. */
@@ -63,11 +36,35 @@ export interface StablecoinWithdrawalPayload extends StablecoinWithdrawalPayload
   daiForGas: bigint;
 }
 
+/** Encode a payout of the asset as is, with no ETH for gas and no recovery: the executor's DAI route. */
 export function encodeStablecoinWithdrawalPayload(payload: StablecoinWithdrawalPayload): Buffer {
-  assertStablecoinWithdrawalRecipient(payload.recipient);
+  return encodeUserPayload({
+    recipient: payload.recipient,
+    relayerTip: payload.relayerTip,
+    route: StablecoinWithdrawalRoute.DAI,
+    minOut: 0n,
+    recoveryCommitment: zeroHash,
+    daiForGas: 0n,
+  });
+}
+
+/** Read the recipient and the relayer tip of a stablecoin withdrawal payload, whatever its route. */
+export function decodeStablecoinWithdrawalPayload(payload: Buffer): StablecoinWithdrawalPayload {
+  assertPayloadLength(payload, USER_PAYLOAD_BYTES, 'Stablecoin withdrawal user');
+  const recipient = EthAddress.fromBuffer(Buffer.from(payload.subarray(1, 21)));
+  assertStablecoinWithdrawalRecipient(recipient);
+  return { recipient, relayerTip: BigInt(`0x${payload.subarray(85, 101).toString('hex')}`) };
+}
+
+export function encodeStablecoinWithdrawalPayload(payload: StablecoinWithdrawalPayload): Buffer {
   assertStablecoinRecoveryCommitment(payload.recoveryCommitment);
+  return encodeUserPayload(payload);
+}
+
+function encodeUserPayload(payload: StablecoinWithdrawalPayload): Buffer {
+  assertStablecoinWithdrawalRecipient(payload.recipient);
   return Buffer.from(
-    encodePacked(STABLECOIN_USER_PAYLOAD_TYPES, [
+    encodePacked(USER_PAYLOAD_TYPES, [
       payload.route,
       payload.recipient.toString() as Hex,
       payload.daiForGas,
