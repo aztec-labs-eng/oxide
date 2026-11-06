@@ -73,7 +73,8 @@ describe('delegated (authwit) operations', () => {
             relayerTip: 0n,
             amount: WITHDRAW_AMOUNT,
             proverTip: 0n,
-          }),
+            recoveryAccount: portal.l1Account(),
+          }).operation,
         )
         .submit(bob);
 

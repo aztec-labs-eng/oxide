@@ -14,7 +14,10 @@ import {
   encodeL1OperationCalldata,
   l1OperationEventSelector,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { encodeStablecoinWithdrawalPayload } from '@oxide/oxide-lib/stablecoin_withdrawal_executor.js';
+import {
+  StablecoinWithdrawalRoute,
+  encodeStablecoinWithdrawalPayload,
+} from '@oxide/oxide-lib/stablecoin_withdrawal_executor.js';
 import { type PortalDomain, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
 import {
   type WithdrawalFinalizationData,
@@ -30,7 +33,14 @@ export function stablecoinWithdrawalFinalizationData(executor: EthAddress): With
     proverTip: 10n,
     randomness: Fr.random(),
     withdrawalSignature: ZERO_K1_NOTE_SIGNATURE,
-    userPayload: encodeStablecoinWithdrawalPayload({ recipient: EthAddress.random(), relayerTip: 100n }),
+    userPayload: encodeStablecoinWithdrawalPayload({
+      route: StablecoinWithdrawalRoute.DAI,
+      recipient: EthAddress.random(),
+      daiForGas: 0n,
+      minOut: 0n,
+      recoveryCommitment: `0x00${'ab'.repeat(31)}`,
+      relayerTip: 100n,
+    }),
   };
 }
 

@@ -14,13 +14,14 @@ import {
 async function stablecoinWithdrawal(recoveryMemo?: Buffer): Promise<WithdrawOperation> {
   return buildStablecoinWithdrawal({
     from: await AztecAddress.random(),
-    executor: { address: EthAddress.random(), fee: 0n },
+    executor: { address: EthAddress.random(), fee: 0n, asset: EthAddress.random() },
     recipient: EthAddress.random(),
     relayerTip: 0n,
     amount: 100n,
     proverTip: 0n,
+    recoveryAccount: EthAddress.random(),
     recoveryMemo,
-  });
+  }).operation;
 }
 
 describe('buildRecoveryData', () => {

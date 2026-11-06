@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
+import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {StablecoinWithdrawalExecutor} from "@periphery/StablecoinWithdrawalExecutor.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
@@ -39,6 +40,31 @@ contract StablecoinWithdrawalExecutorTest is Test {
     executor.execute(WITHDRAWAL, 10 ether, _daiPayload(RECIPIENT, 3 ether), abi.encodePacked(TIP_RECIPIENT));
     assertEq(asset.balanceOf(RECIPIENT), 7 ether);
     assertEq(asset.balanceOf(TIP_RECIPIENT), 3 ether);
+  }
+
+  function testDecodesThePayloadVectorThatOxideLibEncodes() external {
+    bytes memory userPayload =
+      hex"0211223344556677889900aabbccddeeff00112233000000000000000000000000000000000000000000000000000000000000000000ababababababababababababababababababababababababababababababab000000000000000000000000047d411b";
+    address vectorRecipient = 0x11223344556677889900aABbCcdDEeFF00112233;
+    assertEq(
+      userPayload,
+      abi.encodePacked(
+        ROUTE_DAI,
+        vectorRecipient,
+        uint128(0),
+        uint128(0),
+        bytes32(0x00ababababababababababababababababababababababababababababababab),
+        uint128(75_317_531)
+      )
+    );
+    assertEq(Hash.sha256ToField(userPayload), 0x00a0d457a9e6bccf6b9e7c51b3421c1cc44edd70393c9d06359254e42911488c);
+
+    asset.mint(address(executor), 100_000_000);
+    vm.prank(PORTAL);
+    executor.execute(WITHDRAWAL, 100_000_000, userPayload, abi.encodePacked(TIP_RECIPIENT));
+
+    assertEq(asset.balanceOf(vectorRecipient), 100_000_000 - 75_317_531);
+    assertEq(asset.balanceOf(TIP_RECIPIENT), 75_317_531);
   }
 
   function testPreservesDonation() external {

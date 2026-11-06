@@ -216,7 +216,7 @@ async function bridgeArgs(): Promise<CctpBridgeOnWithdrawArgs> {
     cctpBridgeEscrowFactory: EthAddress.random(),
     dai: EthAddress.random(),
     from: await AztecAddress.random(),
-    plainWithdrawalExecutor: { address: EthAddress.random(), fee: 0n },
+    plainWithdrawalExecutor: { address: EthAddress.random(), fee: 0n, asset: EthAddress.random() },
     amount: 100n * DAI,
     withdrawalRelayerTip: 1n * DAI,
     proverTip: 1n * DAI,
@@ -238,7 +238,7 @@ function quoteArgs(
   return {
     amount: escrowFunding,
     withdrawalRelayerTip: 0n,
-    plainWithdrawalExecutor: { address: EthAddress.random(), fee: 0n },
+    plainWithdrawalExecutor: { address: EthAddress.random(), fee: 0n, asset: EthAddress.random() },
     proverTip: 0n,
     relayerTip,
     minFinalityThreshold: CctpFinality.Fast,
