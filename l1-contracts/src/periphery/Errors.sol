@@ -14,20 +14,20 @@ library Errors {
   error AddPasskeySIPA__RecordNotSet();
   error OperationExecutor__InsufficientPayout(uint256 payout, uint256 minPayout);
 
-  error PlainWithdrawalExecutor__InvalidUserPayload();
-  error PlainWithdrawalExecutor__InvalidRelayerPayload();
-  error PlainWithdrawalExecutor__ZeroRecipient();
-  error PlainWithdrawalExecutor__ZeroTipRecipient();
-  error PlainWithdrawalExecutor__RelayerTipExceedsAmount();
-  error PlainWithdrawalExecutor__SwapOffMainnet();
-  error PlainWithdrawalExecutor__UnknownRoute(uint8 route);
-  error PlainWithdrawalExecutor__InsufficientOutput(uint256 amountOut, uint256 minOut);
-  error PlainWithdrawalExecutor__NotThisExecutor();
-  error PlainWithdrawalExecutor__ZeroRecoveryRecipient();
-  error PlainWithdrawalExecutor__DaiForGasExceedsAmountAfterTip();
-  error PlainWithdrawalExecutor__DaiForGasExceedsMax(uint256 daiForGas);
-  error PlainWithdrawalExecutor__EthNotFromWeth();
-  error PlainWithdrawalExecutor__EthTransferFailed();
+  error StablecoinWithdrawalExecutor__InvalidUserPayload();
+  error StablecoinWithdrawalExecutor__InvalidRelayerPayload();
+  error StablecoinWithdrawalExecutor__ZeroRecipient();
+  error StablecoinWithdrawalExecutor__ZeroTipRecipient();
+  error StablecoinWithdrawalExecutor__RelayerTipExceedsAmount();
+  error StablecoinWithdrawalExecutor__SwapOffMainnet();
+  error StablecoinWithdrawalExecutor__UnknownRoute(uint8 route);
+  error StablecoinWithdrawalExecutor__InsufficientOutput(uint256 amountOut, uint256 minOut);
+  error StablecoinWithdrawalExecutor__NotThisExecutor();
+  error StablecoinWithdrawalExecutor__ZeroRecoveryRecipient();
+  error StablecoinWithdrawalExecutor__DaiForGasExceedsAmountAfterTip();
+  error StablecoinWithdrawalExecutor__DaiForGasExceedsMax(uint256 daiForGas);
+  error StablecoinWithdrawalExecutor__EthNotFromWeth();
+  error StablecoinWithdrawalExecutor__EthTransferFailed();
 
   error FeeChargingExecutorBase__UnauthorizedCaller();
   error FeeChargingExecutorBase__InvalidPortal();

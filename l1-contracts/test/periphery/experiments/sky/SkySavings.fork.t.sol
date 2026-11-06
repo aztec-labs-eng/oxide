@@ -7,7 +7,7 @@ import {IERC20Metadata} from "@oz/token/ERC20/extensions/IERC20Metadata.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
+import {StablecoinWithdrawalExecutor} from "@periphery/StablecoinWithdrawalExecutor.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {SkyWithdrawalExecutor} from "@periphery/experiments/sky/SkyWithdrawalExecutor.sol";
 import {SkyEscrow} from "@periphery/experiments/sky/SkyEscrow.sol";
@@ -38,7 +38,7 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
 
   OxidePortal internal daiPortal;
   OxidePortal internal sUsdsPortal;
-  PlainWithdrawalExecutor internal daiExecutor;
+  StablecoinWithdrawalExecutor internal daiExecutor;
   SkyWithdrawalExecutor internal skyExecutor;
   SkyEscrowFactory internal escrowFactory;
 
@@ -58,7 +58,7 @@ contract SkySavingsForkTest is MainnetForkFixture, SkyHelpers {
     daiPortal = _newPortal(address(DAI), L2_TOKEN);
     sUsdsPortal = _newPortal(address(SUSDS), SUSDS_L2_TOKEN);
 
-    daiExecutor = new PlainWithdrawalExecutor(address(daiPortal), 0, address(0), OWNER, ethUsdFeed);
+    daiExecutor = new StablecoinWithdrawalExecutor(address(daiPortal), 0, address(0), OWNER, ethUsdFeed);
     skyExecutor = new SkyWithdrawalExecutor(sUsdsPortal, _route(), OWNER, ethUsdFeed);
     escrowFactory = new SkyEscrowFactory(_route(), daiPortal, sUsdsPortal, skyExecutor);
   }

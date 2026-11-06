@@ -20,7 +20,7 @@ import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {ProverSubsidy} from "@periphery/ProverSubsidy.sol";
-import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
+import {StablecoinWithdrawalExecutor} from "@periphery/StablecoinWithdrawalExecutor.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -65,7 +65,7 @@ abstract contract OxidePortalBase is Test {
   AggregatorV3Interface internal ethUsdFeed;
   PlainWithdrawalSubsidy internal plainWithdrawalSubsidy;
   ProverSubsidy internal proverSubsidy;
-  PlainWithdrawalExecutor internal plainWithdrawalExecutor;
+  StablecoinWithdrawalExecutor internal stablecoinWithdrawalExecutor;
   TestERC20 internal underlying;
   MockInbox internal inbox;
   IInbox internal wiredInbox;
@@ -92,7 +92,7 @@ abstract contract OxidePortalBase is Test {
 
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
-  uint8 internal constant PLAIN_WITHDRAWAL_ROUTE_DAI = 2;
+  uint8 internal constant STABLECOIN_WITHDRAWAL_ROUTE_DAI = 2;
   address internal constant PROCESSOR = address(0x9120);
 
   address internal constant FEE_BENEFICIARY = address(0xD819);
@@ -129,7 +129,7 @@ abstract contract OxidePortalBase is Test {
 
   address internal teeSigner;
   uint256 internal teePk;
-  uint256 internal plainWithdrawalFee;
+  uint256 internal stablecoinWithdrawalFee;
 
   struct WithdrawParams {
     address recipient;
@@ -207,10 +207,10 @@ abstract contract OxidePortalBase is Test {
     sipaFactory.blessTable(forwardingTable);
     vm.stopPrank();
     ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    plainWithdrawalExecutor = new PlainWithdrawalExecutor(
+    stablecoinWithdrawalExecutor = new StablecoinWithdrawalExecutor(
       address(portal),
-      plainWithdrawalFee,
-      plainWithdrawalFee == 0 ? address(0) : WITHDRAWAL_FEE_BENEFICIARY,
+      stablecoinWithdrawalFee,
+      stablecoinWithdrawalFee == 0 ? address(0) : WITHDRAWAL_FEE_BENEFICIARY,
       OWNER,
       ethUsdFeed
     );
@@ -223,7 +223,7 @@ abstract contract OxidePortalBase is Test {
       sipaFactory,
       SweepGasCeilings.initial()
     );
-    plainWithdrawalSubsidy = plainWithdrawalExecutor.SUBSIDY();
+    plainWithdrawalSubsidy = stablecoinWithdrawalExecutor.SUBSIDY();
     proverSubsidy = new ProverSubsidy(OWNER, address(portal));
 
     underlying.mint(USER, TX_AMOUNT_CAP * 10);
@@ -330,7 +330,7 @@ abstract contract OxidePortalBase is Test {
     p = WithdrawParams({
       recipient: USER,
       tipRecipient: PROCESSOR,
-      executor: address(plainWithdrawalExecutor),
+      executor: address(stablecoinWithdrawalExecutor),
       userPayloadHash: bytes32(0),
       amount: 75 ether,
       processorTip: 0,
@@ -698,7 +698,7 @@ abstract contract OxidePortalBase is Test {
 
   function _plainPayload(address _recipient, uint256 _relayerTip) internal pure returns (bytes memory) {
     return abi.encodePacked(
-      PLAIN_WITHDRAWAL_ROUTE_DAI, _recipient, uint128(0), uint128(0), bytes32(0), SafeCast.toUint128(_relayerTip)
+      STABLECOIN_WITHDRAWAL_ROUTE_DAI, _recipient, uint128(0), uint128(0), bytes32(0), SafeCast.toUint128(_relayerTip)
     );
   }
 

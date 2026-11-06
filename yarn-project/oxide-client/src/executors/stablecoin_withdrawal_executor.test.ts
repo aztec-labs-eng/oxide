@@ -1,16 +1,16 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 
-import { decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
+import { decodeStablecoinWithdrawalPayload } from '@oxide/oxide-lib/stablecoin_withdrawal_executor.js';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { buildPlainWithdrawal, readPlainWithdrawalFee } from './plain_withdrawal_executor.js';
+import { buildStablecoinWithdrawal, readStablecoinWithdrawalFee } from './stablecoin_withdrawal_executor.js';
 
-describe('buildPlainWithdrawal', () => {
+describe('buildStablecoinWithdrawal', () => {
   it('encodes the recipient and relayer tip into the user payload', async () => {
     const recipient = EthAddress.random();
     const executor = EthAddress.random();
-    const operation = buildPlainWithdrawal({
+    const operation = buildStablecoinWithdrawal({
       from: await AztecAddress.random(),
       executor: { address: executor, fee: 0n },
       recipient,
@@ -19,12 +19,12 @@ describe('buildPlainWithdrawal', () => {
       proverTip: 3n,
     });
     expect(operation.executor.equals(executor)).toBe(true);
-    expect(decodePlainWithdrawalPayload(operation.userPayload)).toEqual({ recipient, relayerTip: 7n });
+    expect(decodeStablecoinWithdrawalPayload(operation.userPayload)).toEqual({ recipient, relayerTip: 7n });
   });
 
   it('passes the recovery memo to the operation', async () => {
     const recoveryMemo = Buffer.from('escrow args');
-    const operation = buildPlainWithdrawal({
+    const operation = buildStablecoinWithdrawal({
       from: await AztecAddress.random(),
       executor: { address: EthAddress.random(), fee: 0n },
       recipient: EthAddress.random(),
@@ -39,7 +39,7 @@ describe('buildPlainWithdrawal', () => {
   it('rejects a zero recipient', async () => {
     const from = await AztecAddress.random();
     expect(() =>
-      buildPlainWithdrawal({
+      buildStablecoinWithdrawal({
         from,
         executor: { address: EthAddress.random(), fee: 0n },
         recipient: EthAddress.ZERO,
@@ -53,7 +53,7 @@ describe('buildPlainWithdrawal', () => {
   it('accepts a relayer tip equal to the executor amount', async () => {
     const from = await AztecAddress.random();
     expect(() =>
-      buildPlainWithdrawal({
+      buildStablecoinWithdrawal({
         from,
         executor: { address: EthAddress.random(), fee: 0n },
         recipient: EthAddress.random(),
@@ -67,7 +67,7 @@ describe('buildPlainWithdrawal', () => {
   it('rejects a relayer tip more than the executor amount', async () => {
     const from = await AztecAddress.random();
     expect(() =>
-      buildPlainWithdrawal({
+      buildStablecoinWithdrawal({
         from,
         executor: { address: EthAddress.random(), fee: 0n },
         recipient: EthAddress.random(),
@@ -81,7 +81,7 @@ describe('buildPlainWithdrawal', () => {
   it('rejects a relayer tip more than the executor amount after the fee', async () => {
     const from = await AztecAddress.random();
     expect(() =>
-      buildPlainWithdrawal({
+      buildStablecoinWithdrawal({
         from,
         executor: { address: EthAddress.random(), fee: 5n },
         recipient: EthAddress.random(),
@@ -93,7 +93,7 @@ describe('buildPlainWithdrawal', () => {
   });
 });
 
-describe('readPlainWithdrawalFee', () => {
+describe('readStablecoinWithdrawalFee', () => {
   it("reads the executor's FEE", async () => {
     const executor = EthAddress.random();
     const reads: unknown[] = [];
@@ -103,7 +103,7 @@ describe('readPlainWithdrawalFee', () => {
         return Promise.resolve(5n);
       },
     };
-    await expect(readPlainWithdrawalFee(client as never, executor)).resolves.toBe(5n);
+    await expect(readStablecoinWithdrawalFee(client as never, executor)).resolves.toBe(5n);
     expect(reads).toEqual([expect.objectContaining({ address: executor.toString(), functionName: 'FEE' })]);
   });
 });

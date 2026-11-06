@@ -5,7 +5,7 @@ import {console2} from "forge-std/console2.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
+import {StablecoinWithdrawalExecutor} from "@periphery/StablecoinWithdrawalExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {SkyWithdrawalExecutor} from "@periphery/experiments/sky/SkyWithdrawalExecutor.sol";
 import {SkyErrors} from "@periphery/experiments/sky/SkyErrors.sol";
@@ -295,7 +295,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
 
     console2.log("mocks: plain DAI withdraw, gas:", plainGas);
     console2.log("mocks: sUSDS withdraw through SkyWithdrawalExecutor, gas:", skyGas);
-    assertGt(skyGas, plainGas, "the Sky conversion cannot be cheaper than a plain withdrawal");
+    assertGt(skyGas, plainGas, "the Sky conversion cannot be cheaper than a stablecoin withdrawal");
   }
 
   function test_GivenAFrozenSUsdsPortal_WhenARefundGoesThroughTheSkyExecutor_ThenTheTipAndSubsidyArePaidInDai()
@@ -353,8 +353,8 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
   }
 
   function test_GivenAWithdrawalForAnotherExecutor_WhenWithdrawnInShares_ThenReverts() external {
-    PlainWithdrawalExecutor sharesExecutor =
-      new PlainWithdrawalExecutor(address(sUsdsPortal), 0, address(0), OWNER, ethUsdFeed);
+    StablecoinWithdrawalExecutor sharesExecutor =
+      new StablecoinWithdrawalExecutor(address(sUsdsPortal), 0, address(0), OWNER, ethUsdFeed);
     _fundSUsdsPortal(10e18);
     IOxidePortal.WithdrawArgs memory other = _withdrawArgs(
       sUsdsPortal, address(sharesExecutor), 10e18, _plainPayload(RECIPIENT, 1e18), abi.encodePacked(RELAYER)
@@ -368,8 +368,8 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
   }
 
   function test_GivenAFrozenSUsdsPortal_WhenARefundUsesThePlainExecutor_ThenItPreservesShares() external {
-    PlainWithdrawalExecutor sharesExecutor =
-      new PlainWithdrawalExecutor(address(sUsdsPortal), 0, address(0), OWNER, ethUsdFeed);
+    StablecoinWithdrawalExecutor sharesExecutor =
+      new StablecoinWithdrawalExecutor(address(sUsdsPortal), 0, address(0), OWNER, ethUsdFeed);
     sUsds.setPricePerShare(1.25e18);
     _fundSUsdsPortal(10e18);
     _freezePortal(sUsdsPortal);

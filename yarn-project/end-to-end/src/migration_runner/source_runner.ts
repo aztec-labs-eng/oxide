@@ -33,7 +33,10 @@ import {
   decodeExecutorRelayerPayload,
   encodeExecutorRelayerPayload,
 } from '@oxide/oxide-lib/executor.js';
-import { buildPlainExecutorCall, decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
+import {
+  buildStablecoinExecutorCall,
+  decodeStablecoinWithdrawalPayload,
+} from '@oxide/oxide-lib/stablecoin_withdrawal_executor.js';
 import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/refund-proof/frozen_notes_refund/types.js';
 import { captureSnapshot } from '@oxide/snapshot-service/capture.js';
@@ -505,7 +508,7 @@ export class SourceRunner {
           userPayload: Buffer.from(requested.userPayload.slice(2), 'hex'),
           relayerPayload: encodeExecutorRelayerPayload({ tipRecipient: EthAddress.fromString(tipRecipient) }),
         }
-      : buildPlainExecutorCall({
+      : buildStablecoinExecutorCall({
           executor: portal.plainWithdrawalExecutor.address,
           recipient: EthAddress.fromString(recipient!),
           relayerTip: BigInt(relayerTip!),
@@ -667,7 +670,7 @@ export class SourceRunner {
           const withdrawalId = new Buffer32(
             sha256(Buffer.concat([withdrawal.txHash.toBuffer(), messageHash.toBuffer()])),
           );
-          const { recipient, relayerTip } = decodePlainWithdrawalPayload(withdrawal.finalizationData.userPayload);
+          const { recipient, relayerTip } = decodeStablecoinWithdrawalPayload(withdrawal.finalizationData.userPayload);
           found.push({
             portal: label,
             withdrawal,
@@ -731,7 +734,7 @@ export class SourceRunner {
     if (!plain) {
       return described;
     }
-    const { recipient, relayerTip } = decodePlainWithdrawalPayload(toBuffer(refund.userPayload));
+    const { recipient, relayerTip } = decodeStablecoinWithdrawalPayload(toBuffer(refund.userPayload));
     return { ...described, recipient: lower(recipient.toString()), relayerTip: String(relayerTip) };
   }
 

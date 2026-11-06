@@ -4,17 +4,17 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
+import {StablecoinWithdrawalExecutor} from "@periphery/StablecoinWithdrawalExecutor.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 
-contract PlainWithdrawalExecutorTest is Test {
+contract StablecoinWithdrawalExecutorTest is Test {
   TestERC20 internal asset;
   AggregatorV3Interface internal priceFeed;
-  PlainWithdrawalExecutor internal executor;
+  StablecoinWithdrawalExecutor internal executor;
   PlainWithdrawalSubsidy internal subsidy;
   address internal constant PORTAL = address(0xA11CE);
   address internal constant OWNER = address(0x0B0B);
@@ -29,7 +29,7 @@ contract PlainWithdrawalExecutorTest is Test {
     asset = new TestERC20("Test", "TST", address(this));
     _mockPortal(PORTAL, address(asset));
     priceFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    executor = new PlainWithdrawalExecutor(PORTAL, 0, address(0), OWNER, priceFeed);
+    executor = new StablecoinWithdrawalExecutor(PORTAL, 0, address(0), OWNER, priceFeed);
     subsidy = executor.SUBSIDY();
   }
 
@@ -50,13 +50,13 @@ contract PlainWithdrawalExecutorTest is Test {
 
   function testRejectsNonCanonicalUserPayload() external {
     vm.prank(PORTAL);
-    vm.expectRevert(Errors.PlainWithdrawalExecutor__InvalidUserPayload.selector);
+    vm.expectRevert(Errors.StablecoinWithdrawalExecutor__InvalidUserPayload.selector);
     executor.execute(WITHDRAWAL, 1 ether, hex"00", abi.encodePacked(address(0)));
   }
 
   function testRejectsRelayerPayloadThatNamesASubsidy() external {
     vm.prank(PORTAL);
-    vm.expectRevert(Errors.PlainWithdrawalExecutor__InvalidRelayerPayload.selector);
+    vm.expectRevert(Errors.StablecoinWithdrawalExecutor__InvalidRelayerPayload.selector);
     executor.execute(WITHDRAWAL, 1 ether, _daiPayload(RECIPIENT, 0), abi.encodePacked(TIP_RECIPIENT, address(subsidy)));
   }
 
@@ -74,7 +74,7 @@ contract PlainWithdrawalExecutorTest is Test {
   function testRejectsTipWithoutRecipient() external {
     asset.mint(address(executor), 10 ether);
     vm.prank(PORTAL);
-    vm.expectRevert(Errors.PlainWithdrawalExecutor__ZeroTipRecipient.selector);
+    vm.expectRevert(Errors.StablecoinWithdrawalExecutor__ZeroTipRecipient.selector);
     executor.execute(WITHDRAWAL, 10 ether, _daiPayload(RECIPIENT, 1 ether), abi.encodePacked(address(0)));
   }
 
@@ -116,7 +116,8 @@ contract PlainWithdrawalExecutorTest is Test {
   }
 
   function testPaysTheFeeBeforeTheTipAndTheRecipient() external {
-    PlainWithdrawalExecutor charging = new PlainWithdrawalExecutor(PORTAL, 1 ether, BENEFICIARY, OWNER, priceFeed);
+    StablecoinWithdrawalExecutor charging =
+      new StablecoinWithdrawalExecutor(PORTAL, 1 ether, BENEFICIARY, OWNER, priceFeed);
     asset.mint(address(charging), 10 ether);
     vm.prank(PORTAL);
     charging.execute(WITHDRAWAL, 10 ether, _daiPayload(RECIPIENT, 3 ether), abi.encodePacked(TIP_RECIPIENT));
@@ -126,10 +127,11 @@ contract PlainWithdrawalExecutorTest is Test {
   }
 
   function testRejectsATipAboveTheAmountAfterTheFee() external {
-    PlainWithdrawalExecutor charging = new PlainWithdrawalExecutor(PORTAL, 1 ether, BENEFICIARY, OWNER, priceFeed);
+    StablecoinWithdrawalExecutor charging =
+      new StablecoinWithdrawalExecutor(PORTAL, 1 ether, BENEFICIARY, OWNER, priceFeed);
     asset.mint(address(charging), 10 ether);
     vm.prank(PORTAL);
-    vm.expectRevert(Errors.PlainWithdrawalExecutor__RelayerTipExceedsAmount.selector);
+    vm.expectRevert(Errors.StablecoinWithdrawalExecutor__RelayerTipExceedsAmount.selector);
     charging.execute(WITHDRAWAL, 10 ether, _daiPayload(RECIPIENT, 9.5 ether), abi.encodePacked(TIP_RECIPIENT));
   }
 

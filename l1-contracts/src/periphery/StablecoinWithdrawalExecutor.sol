@@ -39,7 +39,7 @@ IUniswapV2Pair constant DAI_WETH_PAIR = IUniswapV2Pair(0xA478c2975Ab1Ea89e819681
  *   recipient. Otherwise `daiForGas` stays in the amount that the executor pays in `outputToken`. A swap can fail, so
  *   the payload also commits to a recovery account.
  */
-contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
+contract StablecoinWithdrawalExecutor is FeeChargingExecutorBase {
   using SafeERC20 for IERC20;
   using TransientSlot for bytes32;
   using TransientSlot for TransientSlot.AddressSlot;
@@ -58,7 +58,7 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
   uint256 public constant MAX_DAI_FOR_GAS = 50e18;
   uint256 internal constant GAS_SHARE_MAX_SLIPPAGE_BPS = 200;
 
-  bytes32 internal constant RECOVERY_RECIPIENT_SLOT = keccak256("oxide.PlainWithdrawalExecutor.recoveryRecipient");
+  bytes32 internal constant RECOVERY_RECIPIENT_SLOT = keccak256("oxide.StablecoinWithdrawalExecutor.recoveryRecipient");
 
   PlainWithdrawalSubsidy public immutable SUBSIDY;
   AggregatorV3Interface public immutable PRICE_FEED;
@@ -84,7 +84,7 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
   }
 
   receive() external payable {
-    require(msg.sender == address(WETH), Errors.PlainWithdrawalExecutor__EthNotFromWeth());
+    require(msg.sender == address(WETH), Errors.StablecoinWithdrawalExecutor__EthNotFromWeth());
   }
 
   function recover(
@@ -95,8 +95,8 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     address _recipient,
     uint256 _deadline
   ) external {
-    require(_args.content.executor == address(this), Errors.PlainWithdrawalExecutor__NotThisExecutor());
-    require(_recipient != address(0), Errors.PlainWithdrawalExecutor__ZeroRecoveryRecipient());
+    require(_args.content.executor == address(this), Errors.StablecoinWithdrawalExecutor__NotThisExecutor());
+    require(_recipient != address(0), Errors.StablecoinWithdrawalExecutor__ZeroRecoveryRecipient());
     bytes32 recoveryCommitment = _decodeUserPayload(_args.userPayload).recoveryCommitment;
     bytes32 digest = keccak256(abi.encode(address(this), block.chainid, _args.withdrawalId, _recipient, _deadline));
     RecoveryAuthLib.authorize(recoveryCommitment, _recoverySalt, _account, digest, _signature, _deadline);
@@ -121,7 +121,9 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
       return;
     }
 
-    require(_relayerPayload.length == RELAYER_PAYLOAD_BYTES, Errors.PlainWithdrawalExecutor__InvalidRelayerPayload());
+    require(
+      _relayerPayload.length == RELAYER_PAYLOAD_BYTES, Errors.StablecoinWithdrawalExecutor__InvalidRelayerPayload()
+    );
     address tipRecipient = address(bytes20(_relayerPayload));
 
     uint256 tipPayout = _pay(_amount, _userPayload, tipRecipient);
@@ -139,17 +141,17 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     returns (uint256 tipPayout)
   {
     UserPayload memory payload = _decodeUserPayload(_userPayload);
-    require(payload.recipient != address(0), Errors.PlainWithdrawalExecutor__ZeroRecipient());
-    require(payload.relayerTip <= _amount, Errors.PlainWithdrawalExecutor__RelayerTipExceedsAmount());
+    require(payload.recipient != address(0), Errors.StablecoinWithdrawalExecutor__ZeroRecipient());
+    require(payload.relayerTip <= _amount, Errors.StablecoinWithdrawalExecutor__RelayerTipExceedsAmount());
     // solhint-disable-next-line oxide/no-comments
     // Assert that non-zero tip is sent to non-zero address.
     require(
-      !(payload.relayerTip > 0 && _tipRecipient == address(0)), Errors.PlainWithdrawalExecutor__ZeroTipRecipient()
+      !(payload.relayerTip > 0 && _tipRecipient == address(0)), Errors.StablecoinWithdrawalExecutor__ZeroTipRecipient()
     );
     uint256 routed = _amount - payload.relayerTip;
-    require(payload.daiForGas <= routed, Errors.PlainWithdrawalExecutor__DaiForGasExceedsAmountAfterTip());
+    require(payload.daiForGas <= routed, Errors.StablecoinWithdrawalExecutor__DaiForGasExceedsAmountAfterTip());
     require(
-      payload.daiForGas <= MAX_DAI_FOR_GAS, Errors.PlainWithdrawalExecutor__DaiForGasExceedsMax(payload.daiForGas)
+      payload.daiForGas <= MAX_DAI_FOR_GAS, Errors.StablecoinWithdrawalExecutor__DaiForGasExceedsMax(payload.daiForGas)
     );
     if (payload.daiForGas > 0 && _payGasShare(payload.recipient, payload.daiForGas)) {
       routed -= payload.daiForGas;
@@ -163,13 +165,13 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     } else if (payload.route == ROUTE_USDT) {
       _swapToUsdt(payload.recipient, routed, payload.minOut);
     } else {
-      revert Errors.PlainWithdrawalExecutor__UnknownRoute(payload.route);
+      revert Errors.StablecoinWithdrawalExecutor__UnknownRoute(payload.route);
     }
     tipPayout = payload.relayerTip + dust;
   }
 
   function _payGasShare(address _recipient, uint256 _daiIn) private returns (bool paid) {
-    require(block.chainid == MAINNET_CHAIN_ID, Errors.PlainWithdrawalExecutor__SwapOffMainnet());
+    require(block.chainid == MAINNET_CHAIN_ID, Errors.StablecoinWithdrawalExecutor__SwapOffMainnet());
     uint256 minEthOut = EthUsdMinOutLib.ethMinOut(PRICE_FEED, _daiIn, GAS_SHARE_MAX_SLIPPAGE_BPS);
 
     bool assetIsToken0 = address(ASSET) < address(WETH);
@@ -185,16 +187,16 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
     DAI_WETH_PAIR.swap(amount0Out, amount1Out, address(this), "");
     WETH.withdraw(ethOut);
     (bool sent,) = _recipient.call{value: ethOut}("");
-    require(sent, Errors.PlainWithdrawalExecutor__EthTransferFailed());
+    require(sent, Errors.StablecoinWithdrawalExecutor__EthTransferFailed());
     return true;
   }
 
   function _buyUsdc(address _recipient, uint256 _amountIn, uint256 _minOut) private returns (uint256 dust) {
-    require(block.chainid == MAINNET_CHAIN_ID, Errors.PlainWithdrawalExecutor__SwapOffMainnet());
+    require(block.chainid == MAINNET_CHAIN_ID, Errors.StablecoinWithdrawalExecutor__SwapOffMainnet());
     uint256 to18ConversionFactor = LITE_PSM_USDC.to18ConversionFactor();
     uint256 tout = LITE_PSM_USDC.tout();
     uint256 gemAmt = (_amountIn * WAD) / (to18ConversionFactor * (WAD + tout));
-    require(gemAmt >= _minOut, Errors.PlainWithdrawalExecutor__InsufficientOutput(gemAmt, _minOut));
+    require(gemAmt >= _minOut, Errors.StablecoinWithdrawalExecutor__InsufficientOutput(gemAmt, _minOut));
 
     uint256 daiIn = gemAmt * to18ConversionFactor;
     daiIn += (daiIn * tout) / WAD;
@@ -203,7 +205,7 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
   }
 
   function _swapToUsdt(address _recipient, uint256 _amountIn, uint256 _minOut) private {
-    require(block.chainid == MAINNET_CHAIN_ID, Errors.PlainWithdrawalExecutor__SwapOffMainnet());
+    require(block.chainid == MAINNET_CHAIN_ID, Errors.StablecoinWithdrawalExecutor__SwapOffMainnet());
     uint256 slippageBound = (_amountIn * (ThreePoolLib.BPS_DENOMINATOR - ThreePoolLib.SWAP_MAX_SLIPPAGE_BPS))
       / ThreePoolLib.BPS_DENOMINATOR / ThreePoolLib.STABLE_TO_DAI_DECIMAL_SCALE;
     ASSET.forceApprove(address(THREE_POOL), _amountIn);
@@ -213,7 +215,7 @@ contract PlainWithdrawalExecutor is FeeChargingExecutorBase {
   }
 
   function _decodeUserPayload(bytes calldata _userPayload) private pure returns (UserPayload memory payload) {
-    require(_userPayload.length == USER_PAYLOAD_BYTES, Errors.PlainWithdrawalExecutor__InvalidUserPayload());
+    require(_userPayload.length == USER_PAYLOAD_BYTES, Errors.StablecoinWithdrawalExecutor__InvalidUserPayload());
     assembly ("memory-safe") {
       let head := calldataload(_userPayload.offset)
       mstore(payload, shr(248, head))

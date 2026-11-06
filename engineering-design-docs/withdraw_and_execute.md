@@ -111,9 +111,9 @@ The wallet then assembles these chunks in the order they were emitted within the
 
 ## Implementation notes
 
-### Plain withdrawals
+### Stablecoin withdrawals
 
-Plain withdrawals are just `withdraw` through a canonical **payout executor**. The user payload picks the output token: DAI, or USDC or USDT on mainnet. The executor swaps DAI through the fixed Maker LitePSM (USDC) or Curve 3pool (USDT). All output tokens use the same packed payload, so that the withdrawal and a memo of up to 57 bytes fit in one [recovery](#recovery) chunk. A DAI payout with no gas share runs no swap, so its payload commits to no recovery account.
+Stablecoin withdrawals are just `withdraw` through the canonical **stablecoin withdrawal executor**. The user payload picks the output token: DAI, or USDC or USDT on mainnet. The executor swaps DAI through the fixed Maker LitePSM (USDC) or Curve 3pool (USDT). All output tokens use the same packed payload, so that the withdrawal and a memo of up to 57 bytes fit in one [recovery](#recovery) chunk. A DAI payout with no gas share runs no swap, so its payload commits to no recovery account.
 The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee), then pays `relayerTip` and its own withdrawal subsidy in DAI to the relayer-named recipient, and pays the remainder to `recipient`. All of this occurs in one L1 transaction.
 Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly.
 

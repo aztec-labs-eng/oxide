@@ -7,15 +7,20 @@ import {OxidePortal} from "@core/OxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {PlainWithdrawalExecutor, LITE_PSM_USDC, WETH, DAI_WETH_PAIR} from "@periphery/PlainWithdrawalExecutor.sol";
+import {
+  StablecoinWithdrawalExecutor,
+  LITE_PSM_USDC,
+  WETH,
+  DAI_WETH_PAIR
+} from "@periphery/StablecoinWithdrawalExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
-import {PlainWithdrawalExecutorHelpers} from "@test/periphery/PlainWithdrawalExecutorTestBase.sol";
+import {StablecoinWithdrawalExecutorHelpers} from "@test/periphery/StablecoinWithdrawalExecutorTestBase.sol";
 
-contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithdrawalExecutorHelpers {
+contract StablecoinWithdrawalExecutorRoutesForkTest is MainnetForkFixture, StablecoinWithdrawalExecutorHelpers {
   using stdStorage for StdStorage;
 
   AggregatorV3Interface internal constant CHAINLINK_ETH_USD =
@@ -43,7 +48,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
   uint256 internal constant GAS_SHARE_SLIPPAGE_BPS = 200;
 
   OxidePortal internal daiPortal;
-  PlainWithdrawalExecutor internal executor;
+  StablecoinWithdrawalExecutor internal executor;
   PlainWithdrawalSubsidy internal subsidy;
 
   address internal relayer = makeAddr("relayer");
@@ -58,7 +63,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
     _registerSigner();
 
     daiPortal = _buildPortal(address(DAI));
-    executor = new PlainWithdrawalExecutor(address(daiPortal), FEE, feeBeneficiary, OWNER, CHAINLINK_ETH_USD);
+    executor = new StablecoinWithdrawalExecutor(address(daiPortal), FEE, feeBeneficiary, OWNER, CHAINLINK_ETH_USD);
     subsidy = executor.SUBSIDY();
     vm.prank(OWNER);
     subsidy.setFlowPricing(
@@ -72,7 +77,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
 
   function test_GivenTheDaiPayload_WhenRelayed_ThenTheRecipientGetsTheDai() external {
     uint256 gasUsed = _relay(_payload(recipient, TIP, ROUTE_DAI, 0, 0, bytes32(0)), AMOUNT);
-    console2.log("fork: plain withdrawal executor, DAI payout, portal withdraw gas:", gasUsed);
+    console2.log("fork: stablecoin withdrawal executor, DAI payout, portal withdraw gas:", gasUsed);
 
     assertEq(DAI.balanceOf(recipient), SWAPPED);
     _assertFeeTipAndSubsidyPaid();
@@ -80,7 +85,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
 
   function test_GivenTheUsdcPayload_WhenRelayed_ThenTheRecipientGetsAtLeastTheMinOutInUsdc() external {
     uint256 gasUsed = _relay(_payload(recipient, TIP, ROUTE_USDC, USDC_MIN_OUT), AMOUNT);
-    console2.log("fork: plain withdrawal executor, USDC payout, portal withdraw gas:", gasUsed);
+    console2.log("fork: stablecoin withdrawal executor, USDC payout, portal withdraw gas:", gasUsed);
 
     assertEq(USDC.balanceOf(recipient), USDC_MIN_OUT);
     assertEq(DAI.balanceOf(recipient), 0);
@@ -89,7 +94,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
 
   function test_GivenTheUsdcPayloadWithDaiDust_WhenRelayed_ThenTheRecipientGetsTheUsdcAndTheRelayerTheDust() external {
     uint256 gasUsed = _relay(_payload(recipient, TIP, ROUTE_USDC, USDC_MIN_OUT), AMOUNT + DUST);
-    console2.log("fork: plain withdrawal executor, USDC payout with DAI dust, portal withdraw gas:", gasUsed);
+    console2.log("fork: stablecoin withdrawal executor, USDC payout with DAI dust, portal withdraw gas:", gasUsed);
 
     assertEq(USDC.balanceOf(recipient), USDC_MIN_OUT);
     assertEq(DAI.balanceOf(recipient), 0);
@@ -99,10 +104,10 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
 
   function test_GivenTheUsdtPayload_WhenRelayed_ThenTheRecipientGetsAtLeastTheMinOutInUsdt() external {
     uint256 gasUsed = _relay(_payload(recipient, TIP, ROUTE_USDT, USDT_MIN_OUT), AMOUNT);
-    console2.log("fork: plain withdrawal executor, USDT payout, portal withdraw gas:", gasUsed);
+    console2.log("fork: stablecoin withdrawal executor, USDT payout, portal withdraw gas:", gasUsed);
 
     uint256 usdtOut = USDT.balanceOf(recipient);
-    console2.log("fork: plain withdrawal executor, USDT out:", usdtOut);
+    console2.log("fork: stablecoin withdrawal executor, USDT out:", usdtOut);
     assertGe(usdtOut, USDT_MIN_OUT);
     assertLt(usdtOut, USDT_OUT_BAND_HIGH);
     assertEq(DAI.balanceOf(recipient), 0);
@@ -150,7 +155,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
     _assertRelayReverts(
       _withdrawalArgs(_payload(recipient, TIP, ROUTE_USDC, USDC_MIN_OUT + 1)),
       abi.encodeWithSelector(
-        Errors.PlainWithdrawalExecutor__InsufficientOutput.selector, USDC_MIN_OUT, USDC_MIN_OUT + 1
+        Errors.StablecoinWithdrawalExecutor__InsufficientOutput.selector, USDC_MIN_OUT, USDC_MIN_OUT + 1
       )
     );
   }
@@ -183,14 +188,15 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
 
     uint256 withGasShare = _relay(_payload(recipient, TIP, _route, _minOutAfterGasShare, GAS_SHARE), AMOUNT);
     console2.log(
-      string.concat("fork: plain withdrawal executor, ", _token, " swap payload, portal withdraw gas:"), withoutGasShare
+      string.concat("fork: stablecoin withdrawal executor, ", _token, " swap payload, portal withdraw gas:"),
+      withoutGasShare
     );
     console2.log(
-      string.concat("fork: plain withdrawal executor, ", _token, " payout with a gas share, portal withdraw gas:"),
+      string.concat("fork: stablecoin withdrawal executor, ", _token, " payout with a gas share, portal withdraw gas:"),
       withGasShare
     );
     console2.log(
-      string.concat("fork: plain withdrawal executor, ", _token, " payout, gas share gas:"),
+      string.concat("fork: stablecoin withdrawal executor, ", _token, " payout, gas share gas:"),
       withGasShare - withoutGasShare
     );
 
@@ -228,7 +234,7 @@ contract PlainWithdrawalExecutorRoutesForkTest is MainnetForkFixture, PlainWithd
     address account = _recoveryAccount();
     uint256 before = gasleft();
     executor.recover(_args, RECOVERY_SALT, account, signature, recoveryRecipient, block.timestamp);
-    console2.log("fork: plain withdrawal executor, recover gas:", before - gasleft());
+    console2.log("fork: stablecoin withdrawal executor, recover gas:", before - gasleft());
 
     assertTrue(daiPortal.$isWithdrawalSpent(_args.withdrawalId));
     assertEq(DAI.balanceOf(recoveryRecipient), AMOUNT - FEE);

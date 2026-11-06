@@ -5,12 +5,12 @@ import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/Messa
 import {SafeCast} from "@oz/utils/math/SafeCast.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
-import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
+import {StablecoinWithdrawalExecutor} from "@periphery/StablecoinWithdrawalExecutor.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 import {MultiStepExecutorHelpers} from "@test/periphery/MultiStepExecutorTestBase.sol";
 
-abstract contract PlainWithdrawalExecutorHelpers is MultiStepExecutorHelpers {
+abstract contract StablecoinWithdrawalExecutorHelpers is MultiStepExecutorHelpers {
   bytes32 internal constant RECOVERY_SALT = keccak256("recovery-salt");
   uint256 internal constant RECOVERY_KEY = 0xB0B;
 
@@ -61,7 +61,7 @@ abstract contract PlainWithdrawalExecutorHelpers is MultiStepExecutorHelpers {
   }
 
   function _recoverySignature(
-    PlainWithdrawalExecutor _executor,
+    StablecoinWithdrawalExecutor _executor,
     bytes32 _withdrawalId,
     address _recipient,
     uint256 _deadline,
@@ -72,7 +72,7 @@ abstract contract PlainWithdrawalExecutorHelpers is MultiStepExecutorHelpers {
   }
 
   function _recover(
-    PlainWithdrawalExecutor _executor,
+    StablecoinWithdrawalExecutor _executor,
     IOxidePortal.WithdrawArgs memory _args,
     address _recipient,
     uint256 _deadline
@@ -83,7 +83,7 @@ abstract contract PlainWithdrawalExecutorHelpers is MultiStepExecutorHelpers {
 
   function _relayedArgs(
     OxidePortal _portal,
-    PlainWithdrawalExecutor _executor,
+    StablecoinWithdrawalExecutor _executor,
     uint256 _amount,
     uint256 _proverTip,
     bytes memory _userPayload,

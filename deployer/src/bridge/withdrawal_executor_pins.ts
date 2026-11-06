@@ -23,7 +23,7 @@ const decimal = /^(0|[1-9][0-9]*)$/;
 // order, so the sorted IDs of `immutableReferences` match these names.
 const contracts = {
   executor: {
-    artifact: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json',
+    artifact: 'StablecoinWithdrawalExecutor.sol/StablecoinWithdrawalExecutor.json',
     immutables: ['PORTAL', 'ASSET', 'FEE', 'BENEFICIARY', 'SUBSIDY', 'PRICE_FEED'],
   },
   subsidy: {

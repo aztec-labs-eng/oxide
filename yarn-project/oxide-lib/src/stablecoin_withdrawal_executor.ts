@@ -13,14 +13,14 @@ const USER_PAYLOAD_TYPES = ['uint8', 'address', 'uint128', 'uint128', 'bytes32',
 const USER_PAYLOAD_BYTES = 101;
 const DAI_ROUTE = 2;
 
-export interface PlainWithdrawalPayload {
+export interface StablecoinWithdrawalPayload {
   recipient: EthAddress;
   relayerTip: bigint;
 }
 
 /** Encode a payout of the asset as is, with no ETH for gas and no recovery: the executor's DAI route. */
-export function encodePlainWithdrawalPayload(payload: PlainWithdrawalPayload): Buffer {
-  assertPlainWithdrawalRecipient(payload.recipient);
+export function encodeStablecoinWithdrawalPayload(payload: StablecoinWithdrawalPayload): Buffer {
+  assertStablecoinWithdrawalRecipient(payload.recipient);
   return Buffer.from(
     encodePacked(USER_PAYLOAD_TYPES, [
       DAI_ROUTE,
@@ -34,55 +34,55 @@ export function encodePlainWithdrawalPayload(payload: PlainWithdrawalPayload): B
   );
 }
 
-/** Read the recipient and the relayer tip of a plain withdrawal payload, whatever its route. */
-export function decodePlainWithdrawalPayload(payload: Buffer): PlainWithdrawalPayload {
-  assertPayloadLength(payload, USER_PAYLOAD_BYTES, 'Plain withdrawal user');
+/** Read the recipient and the relayer tip of a stablecoin withdrawal payload, whatever its route. */
+export function decodeStablecoinWithdrawalPayload(payload: Buffer): StablecoinWithdrawalPayload {
+  assertPayloadLength(payload, USER_PAYLOAD_BYTES, 'Stablecoin withdrawal user');
   const recipient = EthAddress.fromBuffer(Buffer.from(payload.subarray(1, 21)));
-  assertPlainWithdrawalRecipient(recipient);
+  assertStablecoinWithdrawalRecipient(recipient);
   return { recipient, relayerTip: BigInt(`0x${payload.subarray(85, 101).toString('hex')}`) };
 }
 
-export function assertPlainWithdrawalTip(
+export function assertStablecoinWithdrawalTip(
   amount: bigint,
   proverTip: bigint,
   relayerTip: bigint,
   withdrawalFee: bigint,
 ): void {
-  const netAmount = plainWithdrawalNetAmount(amount, proverTip, withdrawalFee);
+  const netAmount = stablecoinWithdrawalNetAmount(amount, proverTip, withdrawalFee);
   if (relayerTip > netAmount) {
-    throw new Error(`Plain withdrawal relayer tip ${relayerTip} exceeds the amount after the fee ${netAmount}.`);
+    throw new Error(`Stablecoin withdrawal relayer tip ${relayerTip} exceeds the amount after the fee ${netAmount}.`);
   }
 }
 
 /** The tokens left after the withdrawal fee. Throws if none are left, because the executor then reverts. */
-export function plainWithdrawalNetAmount(amount: bigint, proverTip: bigint, withdrawalFee: bigint): bigint {
+export function stablecoinWithdrawalNetAmount(amount: bigint, proverTip: bigint, withdrawalFee: bigint): bigint {
   const executorAmount = withdrawalExecutionAmount(amount, proverTip);
   if (executorAmount <= withdrawalFee) {
     throw new Error(
-      `Plain withdrawal amount after the prover tip ${executorAmount} is not above the fee ${withdrawalFee}.`,
+      `Stablecoin withdrawal amount after the prover tip ${executorAmount} is not above the fee ${withdrawalFee}.`,
     );
   }
   return executorAmount - withdrawalFee;
 }
 
-function assertPlainWithdrawalRecipient(recipient: EthAddress): void {
+function assertStablecoinWithdrawalRecipient(recipient: EthAddress): void {
   if (recipient.equals(EthAddress.ZERO)) {
-    throw new Error('Plain withdrawal recipient must not be zero.');
+    throw new Error('Stablecoin withdrawal recipient must not be zero.');
   }
 }
 
 /**
- * Build the executor call that routes a refund through the canonical plain withdrawal executor: the
+ * Build the executor call that routes a refund through the canonical stablecoin withdrawal executor: the
  * executor pays `relayerTip` to the relayer-named `tipRecipient` and the remainder to `recipient`.
  */
-export function buildPlainExecutorCall(args: {
+export function buildStablecoinExecutorCall(args: {
   executor: EthAddress;
   recipient: EthAddress;
   relayerTip?: bigint;
   tipRecipient?: EthAddress;
 }): ExecutorCall {
   const relayerTip = args.relayerTip ?? 0n;
-  const userPayload = encodePlainWithdrawalPayload({ recipient: args.recipient, relayerTip });
+  const userPayload = encodeStablecoinWithdrawalPayload({ recipient: args.recipient, relayerTip });
   const relayerPayload = encodeExecutorRelayerPayload({ tipRecipient: args.tipRecipient ?? EthAddress.ZERO });
   return { executor: args.executor, userPayload, relayerPayload };
 }

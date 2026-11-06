@@ -407,7 +407,7 @@ abstract contract MigrationRelay is OxidePortalBase {
       _operationExecutor,
       address(ethUsdFeed),
       _from,
-      address(plainWithdrawalExecutor)
+      address(stablecoinWithdrawalExecutor)
     ];
     for (uint256 i = 0; i < touched.length; i++) {
       VmCoolMigrationAccount(address(vm)).cool(touched[i]);
