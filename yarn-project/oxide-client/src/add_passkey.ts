@@ -42,6 +42,7 @@ import {
   stringToHex,
 } from 'viem';
 
+import { SIMULATED_SENDER_BALANCE } from './l1_operation_quote.js';
 import { USER_OP_VERIFICATION_GAS, configuredChainId, intrinsicGas, recordUpdateCalls } from './record_update.js';
 
 /**
@@ -268,7 +269,13 @@ function addPasskeyCallData(
 async function addPasskeyCallGas(publicClient: PublicClient, owner: Address, callData: Hex): Promise<bigint> {
   let estimate: bigint;
   try {
-    estimate = await publicClient.estimateGas({ account: CANONICAL_ENTRY_POINT_V08, to: owner, data: callData });
+    estimate = await publicClient.estimateGas({
+      account: CANONICAL_ENTRY_POINT_V08,
+      to: owner,
+      data: callData,
+      // A node caps an estimate at what the sender's balance pays for, and the EntryPoint can hold no ETH.
+      stateOverride: [{ address: CANONICAL_ENTRY_POINT_V08, balance: SIMULATED_SENDER_BALANCE }],
+    });
   } catch (err) {
     throw new Error('The passkey addition fails in a gas estimate', { cause: err });
   }

@@ -19,6 +19,7 @@ import {
   findPasskey,
   passkeyMetadata,
 } from './add_passkey.js';
+import { SIMULATED_SENDER_BALANCE } from './l1_operation_quote.js';
 import { USER_OP_VERIFICATION_GAS } from './record_update.js';
 
 const OWNER: Address = '0x00000000000000000000000000000000000000aa';
@@ -146,6 +147,7 @@ describe('buildAddPasskeySipa', () => {
       account: CANONICAL_ENTRY_POINT_V08,
       to: OWNER,
       data: buildAddPasskeyUserOp(intent, { metadataRegistry: METADATA_REGISTRY, namePortal: NAME_PORTAL }).callData,
+      stateOverride: [{ address: CANONICAL_ENTRY_POINT_V08, balance: SIMULATED_SENDER_BALANCE }],
     });
   });
 
