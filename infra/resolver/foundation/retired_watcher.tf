@@ -1,6 +1,6 @@
 # The SIPA watcher was removed. Its runtime instance uses these objects until the runtime apply terminates it, and the
-# foundation applies first, so the foundation forgets them instead of destroying them. Delete them by hand after the
-# runtime apply has run in each environment.
+# foundation applies first, so the foundation forgets them instead of destroying them. After the runtime apply, run
+# `corepack yarn deploy delete_retired_resolver_watcher ENVIRONMENT OPERATOR_ID` to delete them. It keeps the log group.
 
 removed {
   from = aws_ebs_volume.watcher_index

@@ -213,6 +213,7 @@ const shellCommands: Record<string, { interpreter: 'bash' | 'sh'; group: string 
   read_resolver_foundation: { interpreter: 'bash', group: 'resolver' },
   ensure_resolver_foundation: { interpreter: 'bash', group: 'resolver' },
   apply_resolver_runtime: { interpreter: 'bash', group: 'resolver' },
+  delete_retired_resolver_watcher: { interpreter: 'bash', group: 'resolver' },
   configure_resolver_db_url: { interpreter: 'bash', group: 'resolver' },
   build_enclave: { interpreter: 'bash', group: 'tee' },
   build_resolver_image: { interpreter: 'bash', group: 'resolver' },
