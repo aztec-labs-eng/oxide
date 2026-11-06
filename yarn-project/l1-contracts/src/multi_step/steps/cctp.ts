@@ -1,4 +1,4 @@
-import { type Address, type Hex, pad } from 'viem';
+import { type Address, type Hex, encodePacked, pad, stringToHex, zeroHash } from 'viem';
 
 import { CctpAdapterAbi } from '../../artifacts.js';
 import type { CctpFinality } from '../../cctp_bridge_on_withdraw.js';
@@ -23,6 +23,7 @@ export function cctpSteps<Usdc extends Address>(c: CctpConfig<Usdc>) {
   const define = adapterSteps(c.address, CctpAdapterAbi);
   return {
     ...c,
+    /** Burns, and the USDC mints once someone relays Circle's attestation to the destination, so `recipient` claims it. */
     deposit(p: CctpDeposit) {
       return define.noPayout({
         fn: 'cctpDeposit',
@@ -31,16 +32,50 @@ export function cctpSteps<Usdc extends Address>(c: CctpConfig<Usdc>) {
       });
     },
 
+    /** Burns like `deposit`, and Circle's Forwarding Service mints to `recipient`, for the forward fee in `maxFee`. */
+    forward(p: CctpDeposit) {
+      return hookedDeposit(define, c.usdc, {
+        ...p,
+        mintRecipient: mintRecipient(p),
+        destinationCaller: zeroHash,
+        hookData: FORWARD_HOOK,
+      });
+    },
+
     depositWithHook(p: CctpDepositWithHook) {
       const target = pad(p.hook.target, { size: 32 });
-      return define.noPayout({
-        fn: 'cctpDepositWithHook',
-        in: c.usdc,
-        args: s =>
-          [s.amount, p.destinationDomain, target, target, p.maxFee, p.minFinalityThreshold, p.hook.calldata] as const,
+      return hookedDeposit(define, c.usdc, {
+        ...p,
+        mintRecipient: target,
+        destinationCaller: target,
+        hookData: p.hook.calldata,
       });
     },
   };
+}
+
+/** The hook data of a direct forward, as `CCTPBridgeEscrow` encodes it: the magic, the hook version and no data. */
+const FORWARD_HOOK = encodePacked(['bytes24', 'uint32', 'uint32'], [stringToHex('cctp-forward', { size: 24 }), 0, 0]);
+
+function hookedDeposit<Usdc extends Address>(
+  define: ReturnType<typeof adapterSteps<typeof CctpAdapterAbi>>,
+  usdc: Usdc,
+  p: Omit<CctpDeposit, 'recipient'> & { mintRecipient: Hex; destinationCaller: Hex; hookData: Hex },
+) {
+  return define.noPayout({
+    fn: 'cctpDepositWithHook',
+    in: usdc,
+    args: s =>
+      [
+        s.amount,
+        p.destinationDomain,
+        p.mintRecipient,
+        p.destinationCaller,
+        p.maxFee,
+        p.minFinalityThreshold,
+        p.hookData,
+      ] as const,
+  });
 }
 
 // CCTP addresses are 32 bytes, left-padded.

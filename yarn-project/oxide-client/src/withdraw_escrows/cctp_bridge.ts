@@ -9,7 +9,7 @@ import {
   encodeCctpBridgeEscrowDeploy,
 } from '@oxide/l1-contracts/cctp_bridge_on_withdraw.js';
 
-import type { CctpFee } from './cctp_api.js';
+import { type CctpFee, cctpMaxFee } from '../quotes/providers/cctp_api.js';
 import {
   type EscrowFundingArgs,
   type EscrowWithdrawal,
@@ -82,10 +82,6 @@ export async function hyperCoreDestination(
   };
 }
 
-const BPS_DENOMINATOR = 10_000n;
-/** `CctpFee.minimumFee` is fractional, so it is scaled to hundredths of a basis point. */
-const MINIMUM_FEE_SCALE = 100;
-
 export type CctpBridgeQuoteArgs = EscrowFundingArgs &
   Pick<CctpBridgeOnWithdrawArgs, 'destination' | 'minFinalityThreshold'>;
 
@@ -149,14 +145,10 @@ export function buildCctpBridgeOnWithdraw(args: CctpBridgeOnWithdrawArgs): CctpB
 function computeMaxFee(args: CctpBridgeQuoteArgs, fees: CctpFee[]): bigint {
   const finalityThreshold: number = args.minFinalityThreshold;
   const fee = fees.find(entry => entry.finalityThreshold === finalityThreshold);
-  if (!fee?.forwardFee) {
+  if (!fee) {
     throw new Error(`CCTP fees have no forwardFee at finality ${args.minFinalityThreshold}`);
   }
-  const burnAmount = swappedAtPeg(args);
-  const minimumFee = BigInt(Math.ceil(Number((fee.minimumFee * MINIMUM_FEE_SCALE).toFixed(6))));
-  const denominator = BPS_DENOMINATOR * BigInt(MINIMUM_FEE_SCALE);
-  const protocolFee = (burnAmount * minimumFee + denominator - 1n) / denominator;
-  return protocolFee + fee.forwardFee.high;
+  return cctpMaxFee(fee, swappedAtPeg(args));
 }
 
 function checkedMinReceived(

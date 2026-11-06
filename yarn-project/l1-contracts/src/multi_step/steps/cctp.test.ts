@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { decodeFunctionData, pad, zeroAddress } from 'viem';
+import { decodeFunctionData, pad, zeroAddress, zeroHash } from 'viem';
 
 import { CctpAdapterAbi } from '../../artifacts.js';
 import { type CctpDeposit, cctpSteps } from './cctp.js';
@@ -25,6 +25,14 @@ describe('cctp', () => {
     });
   });
 
+  test('forward lets anyone deliver, and asks Circle to forward with the direct hook', () => {
+    const data = cctp.forward(deposit).encode({ amount: 7n, recipient: zeroAddress });
+    expect(decodeFunctionData({ abi: CctpAdapterAbi, data })).toEqual({
+      functionName: 'cctpDepositWithHook',
+      args: [7n, 6, pad(recipient, { size: 32 }), zeroHash, 1_000000n, 1000, FORWARD_HOOK],
+    });
+  });
+
   test('depositWithHook makes the target the recipient and the only caller, and passes its calldata', () => {
     const { recipient: _, ...withoutRecipient } = deposit;
     const target = '0x2222222222222222222222222222222222222222';
@@ -37,3 +45,6 @@ describe('cctp', () => {
     });
   });
 });
+
+// `bytes24("cctp-forward")`, hook version 0, data length 0, as `CCTPBridgeEscrow` packs them.
+const FORWARD_HOOK = '0x636374702d666f72776172640000000000000000000000000000000000000000';
