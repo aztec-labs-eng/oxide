@@ -7,7 +7,6 @@ import {Math} from "@oz/utils/math/Math.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {
   DepositSubsidyHarness,
-  PlainWithdrawalSubsidyHarness,
   MigrationSubsidyHarness,
   PotToken,
   PortalStub,
@@ -72,27 +71,6 @@ contract DepositSubsidySetup is SubsidyPrices {
 
   function _fundPot(uint256 _pot) internal {
     token.set(address(subsidy), _pot, token.otherBalance());
-  }
-}
-
-contract PlainWithdrawalSubsidySetup is SubsidyPrices {
-  address internal constant OWNER = address(0xA11CE);
-  address internal constant EXECUTOR = address(0xE0);
-  address internal constant RELAYER = address(0xBEEF);
-
-  PotToken internal token;
-  FeedStub internal feed;
-  PlainWithdrawalSubsidyHarness internal subsidy;
-
-  function setUp() public virtual {
-    token = new PotToken(18);
-    feed = new FeedStub();
-    subsidy = new PlainWithdrawalSubsidyHarness(OWNER, IERC20(address(token)), EXECUTOR, feed);
-    token.set(address(subsidy), type(uint128).max, 0);
-  }
-
-  function _fundPot(uint256 _pot) internal {
-    token.set(address(subsidy), _pot, 0);
   }
 }
 

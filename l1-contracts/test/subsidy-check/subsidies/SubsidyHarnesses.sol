@@ -4,7 +4,6 @@ pragma solidity >=0.8.27;
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20 as IERC20Oz} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
-import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {MigrationSubsidy} from "@periphery/migration/MigrationSubsidy.sol";
 import {Intent} from "@periphery/Intent.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
@@ -106,16 +105,6 @@ contract DepositSubsidyHarness is DepositSubsidy {
   function exposedOpenMeter(uint256 _startGas, address _relayer) external view returns (Meter memory) {
     return _openMeter(_startGas, _relayer);
   }
-
-  function exposedTokenWeiPerEth() external view returns (uint256) {
-    return _tokenWeiPerEth();
-  }
-}
-
-contract PlainWithdrawalSubsidyHarness is PlainWithdrawalSubsidy {
-  constructor(address _owner, IERC20 _token, address _executor, AggregatorV3Interface _feed)
-    PlainWithdrawalSubsidy(_owner, _token, _executor, _feed)
-  {}
 
   function exposedTokenWeiPerEth() external view returns (uint256) {
     return _tokenWeiPerEth();
