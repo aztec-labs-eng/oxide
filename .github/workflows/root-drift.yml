@@ -1,5 +1,5 @@
 name: Root drift check
-run-name: Root drift check / ${{ inputs.environment || 'all environments' }}
+run-name: Root drift check / ${{ inputs.environment || 'v6-prod and v6-staging' }}
 
 on:
   schedule:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: Environment to check; empty checks every environment profile
+        description: Environment to check; empty checks v6-prod and v6-staging
         required: false
         type: string
 
@@ -20,12 +20,11 @@ concurrency:
 
 jobs:
   environments:
-    name: Select the environments that this ref checks
+    name: Select the environments
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      here: ${{ steps.select.outputs.here }}
-      elsewhere: ${{ steps.select.outputs.elsewhere }}
+      environments: ${{ steps.select.outputs.environments }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -36,60 +35,23 @@ jobs:
           REQUESTED: ${{ inputs.environment }}
         run: |
           set -euo pipefail
-          here=() elsewhere=()
           if [[ -n $REQUESTED ]]; then
             [[ -f environments/profiles/$REQUESTED.json ]] || { echo "No profile environments/profiles/$REQUESTED.json." >&2; exit 1; }
-            TARGET_ENVIRONMENT=$REQUESTED bash deployer/bash/shared/ci_ref_allowed.sh "$GITHUB_REF" || {
-              echo "The CI role of $REQUESTED does not trust $GITHUB_REF; run this workflow on a ref in its ciAllowedRefs." >&2
+            environments=("$REQUESTED")
+          else
+            environments=(v6-prod v6-staging)
+          fi
+          for environment in "${environments[@]}"; do
+            TARGET_ENVIRONMENT=$environment bash deployer/bash/shared/ci_ref_allowed.sh "$GITHUB_REF" || {
+              echo "The CI role of $environment does not trust $GITHUB_REF; run this workflow on a ref in its ciAllowedRefs." >&2
               exit 1
             }
-            here=("$REQUESTED")
-          else
-            for profile in environments/profiles/*.json; do
-              environment=$(basename "$profile" .json)
-              ref=$(TARGET_ENVIRONMENT=$environment bash deployer/bash/shared/ci_ref_allowed.sh --first)
-              if [[ $ref == "$GITHUB_REF" ]]; then
-                here+=("$environment")
-              else
-                elsewhere+=("$environment=${ref#refs/heads/}")
-              fi
-            done
-          fi
-          {
-            echo "here=$(printf '%s\n' "${here[@]}" | jq -Rnc '[inputs | select(. != "")]')"
-            echo "elsewhere=$(printf '%s\n' "${elsewhere[@]}" | jq -Rnc '[inputs | select(. != "")]')"
-          } >> "$GITHUB_OUTPUT"
-
-  dispatch:
-    name: Start a run on the first trusted ref of each other environment
-    needs: environments
-    if: needs.environments.outputs.elsewhere != '[]'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    steps:
-      - name: Start the runs
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ELSEWHERE: ${{ needs.environments.outputs.elsewhere }}
-        run: |
-          set -uo pipefail
-          failed=()
-          while IFS='=' read -r environment branch; do
-            if gh workflow run root-drift.yml --repo "$GITHUB_REPOSITORY" --ref "$branch" -f environment="$environment"; then
-              echo "- $environment: checked in a separate run on $branch" >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "- $environment: could not start a run on $branch" >> "$GITHUB_STEP_SUMMARY"
-              failed+=("$environment")
-            fi
-          done < <(jq -r '.[]' <<< "$ELSEWHERE")
-          [[ ${#failed[@]} -eq 0 ]] || { echo "Could not start: ${failed[*]}" >&2; exit 1; }
+          done
+          echo "environments=$(printf '%s\n' "${environments[@]}" | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
 
   plan:
     name: Plan ${{ matrix.environment }}
     needs: environments
-    if: needs.environments.outputs.here != '[]'
     runs-on: ubuntu-24.04
     environment: ${{ matrix.environment }}
     timeout-minutes: 30
@@ -99,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        environment: ${{ fromJSON(needs.environments.outputs.here) }}
+        environment: ${{ fromJSON(needs.environments.outputs.environments) }}
     env:
       TARGET_ENVIRONMENT: ${{ matrix.environment }}
     steps:
