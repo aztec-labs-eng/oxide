@@ -51,7 +51,7 @@ const secret = 'https://oncall.invalid/secret';
 const change = (addr: string, action: string) => ({ type: 'planned_change', change: { resource: { addr }, action } });
 const summary = (message: string) => ({ type: 'change_summary', '@message': message });
 
-test('root_drift.sh lists the address and the action of each change and exits 2 for an out-of-date environment', t => {
+test('root_drift.sh passes the masks of root_terraform.sh to the runner, lists each change and exits 2 when out of date', t => {
   const { planned, drift } = driver(t);
   planned(2, [
     `::add-mask::${secret}`,
@@ -73,7 +73,7 @@ test('root_drift.sh lists the address and the action of each change and exits 2 
     '',
   ].join('\n');
   assert.equal(result.status, 2, result.stderr);
-  assert.equal(result.stdout, report);
+  assert.equal(result.stdout, `::add-mask::${secret}\n${report}`);
   assert.equal(result.summary, report);
 });
 

@@ -9,8 +9,9 @@ environment=$1
 plan=$(mktemp)
 trap 'rm -f "$plan"' EXIT
 
-"$(dirname "$0")/root_terraform.sh" "$environment" plan -json -detailed-exitcode -lock=false -input=false > "$plan"
-code=$?
+"$(dirname "$0")/root_terraform.sh" "$environment" plan -json -detailed-exitcode -lock=false -input=false |
+  tee "$plan" | grep --line-buffered '^::add-mask::'
+code=${PIPESTATUS[0]}
 events() { jq -Rr "fromjson? | $1" "$plan"; }
 summary=$(events 'select(.type == "change_summary") | .["@message"]')
 if [[ $code -eq 0 ]]; then
