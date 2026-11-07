@@ -44,9 +44,22 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
     _assertNothingSticks();
   }
 
+  function test_AZeroRemainderRecipientPassesWhenTheTransfersSpendEverything() external {
+    _relay(_transfersPayload(_transfers(NET, bob), address(0)), AMOUNT);
+
+    assertEq(dai.balanceOf(bob), NET);
+    assertEq(dai.balanceOf(relayer), TIP);
+    _assertNothingSticks();
+  }
+
   function test_AZeroRecipientReverts() external {
     _assertRelayReverts(
       _transfersPayload(_noTransfers(), address(0)),
+      AMOUNT,
+      abi.encodeWithSelector(Errors.MultiStepExecutor__ZeroRemainderRecipient.selector)
+    );
+    _assertRelayReverts(
+      _transfersPayload(_transfers(NET - 1, bob), address(0)),
       AMOUNT,
       abi.encodeWithSelector(Errors.MultiStepExecutor__ZeroRemainderRecipient.selector)
     );
@@ -293,7 +306,12 @@ contract MultiStepExecutorTest is MultiStepExecutorTestBase {
 
   function test_RecoverRevertsForAWithdrawalToAnotherExecutor() external {
     IOxidePortal.WithdrawArgs memory args = _withdrawArgsFor(
-      portal, address(plainWithdrawalExecutor), AMOUNT, 0, abi.encode(_plainPayload(alice)), abi.encodePacked(relayer)
+      portal,
+      address(stablecoinWithdrawalExecutor),
+      AMOUNT,
+      0,
+      abi.encode(_plainPayload(alice)),
+      abi.encodePacked(relayer)
     );
     bytes memory signature = _signWithPasskey(_recoveryDigest(args.withdrawalId, recoveryRecipient, deadline));
 

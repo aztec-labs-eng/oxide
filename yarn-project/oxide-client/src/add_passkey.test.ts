@@ -1,12 +1,26 @@
 import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 
-import type { AuthKeyEntry, UserRecordArg } from '@oxide/l1-contracts';
+import {
+  type AuthKeyEntry,
+  CANONICAL_ENTRY_POINT_V08,
+  type UserRecordArg,
+  computeSIPAAddress,
+  packU128LimbsToBytes32,
+} from '@oxide/l1-contracts';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import type { Address, Hex, PublicClient } from 'viem';
 
-import { buildAddPasskeySipa, findPasskey, passkeyMetadata } from './add_passkey.js';
+import {
+  MAX_ADD_PASSKEY_CALL_GAS,
+  buildAddPasskeySipa,
+  buildAddPasskeyUserOp,
+  findPasskey,
+  passkeyMetadata,
+} from './add_passkey.js';
+import { SIMULATED_SENDER_BALANCE } from './l1_operation_quote.js';
+import { USER_OP_VERIFICATION_GAS } from './record_update.js';
 
 const OWNER: Address = '0x00000000000000000000000000000000000000aa';
 const CREDENTIAL_B: Hex = '0xb1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1';
@@ -18,9 +32,12 @@ const SIPA_FACTORY: Address = '0x00000000000000000000000000000000000000f1';
 const IMPLEMENTATION: Address = '0x00000000000000000000000000000000000000f2';
 const NAME_PORTAL: Address = '0x00000000000000000000000000000000000000f5';
 const METADATA_REGISTRY: Address = '0x00000000000000000000000000000000000000f6';
+const GAS_ESTIMATE = 300_000n;
+// The intrinsic gas of the account call of `buildFixedAddition`.
+const INTRINSIC_GAS = 27_644n;
 // The SIPA and the user operation hash of `buildFixedAddition`.
-const SIPA: Address = '0xbaf6ff3C078BE0F88c287dAb3fE933a7cFcC521B';
-const USER_OP_HASH: Hex = '0x0b153e778344bb213b7b7db024e47e1e7dd92d5cb4788ff064a5f5da030eac39';
+const SIPA: Address = '0x817ca47c3c8Cc7E803c9F5bE4fE9A84b3660c7e6';
+const USER_OP_HASH: Hex = '0x5b42c103c2db842b59a118afd6f3c9e9c8a9952086fc84b743e85c6f9220e21d';
 
 const AUTH_KEYS: AuthKeyEntry[] = [
   { key: { qx: '0x01', qy: '0x02' }, metadata: '0x' },
@@ -121,6 +138,51 @@ describe('buildAddPasskeySipa', () => {
     ).rejects.toThrow(`The SIPA factory ${SIPA_FACTORY} did not confirm the SIPA ${SIPA}`);
   });
 
+  it('signs 3/2 of the gas estimate of the account call, less its intrinsic gas, as the call gas', async () => {
+    const estimateGas = jest.fn((_request: unknown) => Promise.resolve(GAS_ESTIMATE));
+    const { intent } = await buildFixedAddition(factoryClient(undefined, estimateGas));
+
+    expect(intent.accountGasLimits).toBe(packU128LimbsToBytes32(USER_OP_VERIFICATION_GAS, 408_534n));
+    expect(estimateGas).toHaveBeenCalledWith({
+      account: CANONICAL_ENTRY_POINT_V08,
+      to: OWNER,
+      data: buildAddPasskeyUserOp(intent, { metadataRegistry: METADATA_REGISTRY, namePortal: NAME_PORTAL }).callData,
+      stateOverride: [{ address: CANONICAL_ENTRY_POINT_V08, balance: SIMULATED_SENDER_BALANCE }],
+    });
+  });
+
+  it('signs a call gas at the limit', async () => {
+    const { intent } = await buildFixedAddition(
+      factoryClient(predictFromArgs, () => Promise.resolve(2_666_667n + INTRINSIC_GAS)),
+    );
+
+    expect(intent.accountGasLimits).toBe(packU128LimbsToBytes32(USER_OP_VERIFICATION_GAS, MAX_ADD_PASSKEY_CALL_GAS));
+  });
+
+  it('rejects a call gas above the limit', async () => {
+    await expect(
+      buildFixedAddition(factoryClient(predictFromArgs, () => Promise.resolve(2_666_668n + INTRINSIC_GAS))),
+    ).rejects.toThrow('The passkey addition needs 4000002 call gas, more than 4000000');
+  });
+
+  it('rejects an addition whose account call fails in a gas estimate', async () => {
+    const reverted = new Error('execution reverted');
+    const error = await buildFixedAddition(factoryClient(undefined, () => Promise.reject(reverted))).catch(
+      (err: unknown) => err,
+    );
+
+    expect(error).toEqual(new Error('The passkey addition fails in a gas estimate'));
+    expect((error as Error).cause).toBe(reverted);
+  });
+
+  it('checks the SIPA targets before the gas estimate', async () => {
+    const other: Address = '0x00000000000000000000000000000000000000e2';
+    const client = factoryClient(undefined, () => Promise.reject(new Error('execution reverted')));
+    await expect(buildFixedAddition(client, { namePortal: other })).rejects.toThrow(
+      `The AddPasskey SIPA ${IMPLEMENTATION} notifies the name portal ${NAME_PORTAL}, not ${other}`,
+    );
+  });
+
   it('rejects a client without a configured chain', async () => {
     await expect(buildAddPasskeySipa({ ...publicClient, chain: undefined } as PublicClient, args)).rejects.toThrow(
       'The public client needs a configured chain',
@@ -128,9 +190,17 @@ describe('buildAddPasskeySipa', () => {
   });
 });
 
-/** A client of a chain that holds the SIPA implementation, and whose SIPA factory answers with `predictSIPA`. */
-function factoryClient(predictSIPA: () => Promise<unknown> = () => Promise.resolve(SIPA)): PublicClient {
-  const reads: Record<string, () => Promise<unknown>> = {
+type ContractRead = { address: Address; functionName: string; args?: readonly unknown[] };
+
+/**
+ * A client of a chain that holds the SIPA implementation, whose SIPA factory answers with `predictSIPA`, and whose gas
+ * estimates answer with `estimateGas`.
+ */
+function factoryClient(
+  predictSIPA: (read: ContractRead) => Promise<unknown> = () => Promise.resolve(SIPA),
+  estimateGas: (request: unknown) => Promise<bigint> = () => Promise.resolve(GAS_ESTIMATE),
+): PublicClient {
+  const reads: Record<string, (read: ContractRead) => Promise<unknown>> = {
     getNonce: () => Promise.resolve(3n),
     NAME_REGISTRY: () => Promise.resolve('0x00000000000000000000000000000000000000f4'),
     NAME_PORTAL: () => Promise.resolve(NAME_PORTAL),
@@ -139,8 +209,31 @@ function factoryClient(predictSIPA: () => Promise<unknown> = () => Promise.resol
   };
   return {
     chain: { id: 31337 },
-    readContract: ({ functionName }: { functionName: string }) => reads[functionName](),
+    readContract: (read: ContractRead) => reads[read.functionName](read),
+    estimateGas,
   } as unknown as PublicClient;
+}
+
+/** A factory that predicts the SIPA of its arguments, as the deployed factory does. */
+function predictFromArgs({ address, args }: ContractRead): Promise<Address> {
+  const [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable, forwardingTable] = args as [
+    Address,
+    Hex,
+    Hex,
+    bigint,
+    boolean,
+    Address,
+  ];
+  return Promise.resolve(
+    computeSIPAAddress(address, {
+      implementation,
+      intentHash,
+      recoveryCommitment,
+      rollupVersion,
+      resweepable,
+      forwardingTable,
+    }),
+  );
 }
 
 /** A passkey addition with fixed inputs. The shared secret salt is random, so a fixed one pins the SIPA. */

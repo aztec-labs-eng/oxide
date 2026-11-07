@@ -21,10 +21,12 @@ import {
 } from './feature_seed.js';
 
 // The seed of a feature run. The run gives the bridge of each key that the seed file binds (FEATURE_BRIDGES, as
-// KEY=BRIDGE_ID pairs). Without it, the feature keeps the bridges of its current revision.
+// KEY=BRIDGE_ID pairs). Without it, the feature keeps the bridges of its current revision. A feature that binds no
+// bridge needs neither.
 export function runFeatureSeed(store: Store, environment: string, featureId: string, keys: string): FeatureSeed {
   const file = readFeatureSeedFile(environment, featureId);
-  if (keys) return withFeatureBridges(file, parseBridgeKeys(keys));
+  const bindsNoBridge = Object.keys(file.bridges).length === 0;
+  if (keys || bindsNoBridge) return withFeatureBridges(file, parseBridgeKeys(keys));
   const current = readCurrent(store, featureUnit, featureId);
   requireValue(current, `feature ${featureId} has no revision; give FEATURE_BRIDGES`);
   const bound = current.record.seed.bridges;
@@ -90,7 +92,7 @@ export function prepareFeatureInputs(args: string[]): void {
       [`${role}Portal`, bridge.portal],
       [`${role}PortalCodeHash`, bridge.portalDeployment.codeHash],
       [`${role}Underlying`, underlying],
-      [`${role}PlainWithdrawalExecutor`, bridge.plainWithdrawalExecutor],
+      [`${role}StablecoinWithdrawalExecutor`, bridge.plainWithdrawalExecutor],
       [`${role}FpcFunder`, bridge.fpcFunder],
     );
     bridges[role] = { id: bridgeId, ref: current.ref, portal: bridge.portal };

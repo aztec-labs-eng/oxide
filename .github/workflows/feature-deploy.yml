@@ -27,7 +27,7 @@ on:
         required: true
         type: string
       bridges:
-        description: The bridge of each key that the seed binds, as key=bridge-id pairs separated by commas, for example dai=brg-dai-v6. Empty keeps the bridges of the current revision.
+        description: The bridge of each key that the seed binds, as key=bridge-id pairs separated by commas, for example dai=brg-dai-v6. Empty keeps the bridges of the current revision. A seed that binds no bridge needs none.
         required: false
         type: string
         default: ''

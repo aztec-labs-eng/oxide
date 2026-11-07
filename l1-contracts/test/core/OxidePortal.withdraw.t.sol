@@ -152,7 +152,10 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
-    bytes32 userPayloadHash = Hash.sha256ToField(abi.encode(address(0xBEEF), p.processorTip));
+    WithdrawParams memory tampered = _defaultWithdrawParams();
+    tampered.recipient = address(0xBEEF);
+    bytes memory userPayload = _userPayload(tampered);
+    bytes32 userPayloadHash = Hash.sha256ToField(userPayload);
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
     portal.withdraw(
@@ -164,7 +167,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
           proverTip: p.proverTip,
           randomness: p.randomness
         }),
-        userPayload: abi.encode(address(0xBEEF), p.processorTip),
+        userPayload: userPayload,
         relayerPayload: abi.encode(address(this), address(0)),
         epochNumber: p.epochNumber,
         numCheckpointsInEpoch: 1,

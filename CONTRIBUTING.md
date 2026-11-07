@@ -60,7 +60,7 @@ Call these out in the description. Say what breaks, which live versions it affec
 - **TEE enclave**: the enclave image. A new image has a new PCR0, and `TeeRegistry` fixes the approved PCR0 at deployment, so a new image needs a new contract generation.
 - **Shared constants**: `OxideConstants.gen.sol` and the constants that L1, L2, circuits, and TypeScript share. All sides must change together.
 - **Deployment**: the desired-state files in `deployments/`, the deployment-env manifest schema that the app and the relayer read, and Terraform state. Say whether a rollout needs a manual step.
-- **Service interfaces**: the HTTP APIs of the relayer, resolver gateway, TEE, and account service, and their environment variables and config defaults.
+- **Service interfaces**: the HTTP APIs of the relayer, resolver gateway, and TEE, and their environment variables and config defaults.
 - **Client SDK**: exports of `@oxide/oxide-client` and `@oxide/oxide-lib` that external clients import, including the bindings-free modules.
 - **Observability**: renamed or removed metrics and log fields that dashboards or alerts depend on.
 

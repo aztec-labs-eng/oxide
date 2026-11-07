@@ -24,6 +24,7 @@ import {
   predictSIPA,
   readAccountMetadataRegistry,
 } from '@oxide/l1-contracts';
+import { padGasEstimate } from '@oxide/l1-contracts/write_receipt.js';
 import type { BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSIPAAddress } from '@oxide/oxide-lib/sipa_address.js';
@@ -41,7 +42,8 @@ import {
   stringToHex,
 } from 'viem';
 
-import { USER_OP_VERIFICATION_GAS, configuredChainId, recordUpdateCalls } from './record_update.js';
+import { SIMULATED_SENDER_BALANCE } from './l1_operation_quote.js';
+import { USER_OP_VERIFICATION_GAS, configuredChainId, intrinsicGas, recordUpdateCalls } from './record_update.js';
 
 /**
  * A passkey's auth key metadata: version (1 byte) ‖ keccak256(tag ‖ credential ID) ‖ encrypted wallet key. The
@@ -82,7 +84,8 @@ export type AddPasskeySipa = {
 
 /**
  * An add-passkey SIPA of `owner`: one user operation adds the `add` passkey and points the record to `recipient`. The
- * operation writes the record to `metadataRegistry` and notifies `namePortal`.
+ * operation writes the record to `metadataRegistry` and notifies `namePortal`. Its call gas comes from a gas estimate
+ * on the chain, so it follows the gas costs of the chain.
  */
 export async function buildAddPasskeySipa(
   publicClient: PublicClient,
@@ -117,16 +120,20 @@ export async function buildAddPasskeySipa(
     computeRecipientCommitment(sharedSecretSalt, args.recipient),
     checkSipaTargets(publicClient, args.implementation, args),
   ]);
-  const intent: AddPasskeyIntent = {
+  const calls = {
     rollupVersion,
-    recipientCommitment: bytesToHex(recipientCommitment.toBuffer()),
     owner,
-    nonce,
-    accountGasLimits: packU128LimbsToBytes32(USER_OP_VERIFICATION_GAS, ADD_PASSKEY_CALL_GAS),
     record: newRecord,
     namePortalRecipient: args.recipient.toString() as Hex,
     key: args.add.passkey,
     metadata: passkeyMetadata(args.add.credentialId, args.add.encryptedWalletKey),
+  };
+  const callGas = await addPasskeyCallGas(publicClient, owner, addPasskeyCallData(calls, args));
+  const intent: AddPasskeyIntent = {
+    ...calls,
+    recipientCommitment: bytesToHex(recipientCommitment.toBuffer()),
+    nonce,
+    accountGasLimits: packU128LimbsToBytes32(USER_OP_VERIFICATION_GAS, callGas),
   };
   const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(owner));
   const deployArgs: SipaDeployArgs = {
@@ -227,17 +234,7 @@ export function buildAddPasskeyUserOp(
     sender: intent.owner,
     nonce: intent.nonce,
     initCode: '0x',
-    callData: encodeExecuteBatch([
-      { target: intent.owner, value: 0n, data: encodeAddAuthKey(intent.key, intent.metadata) },
-      ...recordUpdateCalls({
-        owner: intent.owner,
-        metadataRegistry: targets.metadataRegistry,
-        writeData: encodeSetUserRecord(intent.owner, intent.record),
-        namePortal: targets.namePortal,
-        namePortalRecipient: intent.namePortalRecipient,
-        rollupVersion: intent.rollupVersion,
-      }),
-    ]),
+    callData: addPasskeyCallData(intent, targets),
     accountGasLimits: intent.accountGasLimits,
     preVerificationGas: 0n,
     gasFees: `0x${'00'.repeat(32)}`,
@@ -246,13 +243,59 @@ export function buildAddPasskeyUserOp(
   };
 }
 
+/** The account call of a passkey addition: it adds the passkey, writes the record and notifies the name portal. */
+function addPasskeyCallData(
+  intent: Pick<AddPasskeyIntent, 'owner' | 'key' | 'metadata' | 'record' | 'namePortalRecipient' | 'rollupVersion'>,
+  targets: { metadataRegistry: Address; namePortal: Address },
+): Hex {
+  return encodeExecuteBatch([
+    { target: intent.owner, value: 0n, data: encodeAddAuthKey(intent.key, intent.metadata) },
+    ...recordUpdateCalls({
+      owner: intent.owner,
+      metadataRegistry: targets.metadataRegistry,
+      writeData: encodeSetUserRecord(intent.owner, intent.record),
+      namePortal: targets.namePortal,
+      namePortalRecipient: intent.namePortalRecipient,
+      rollupVersion: intent.rollupVersion,
+    }),
+  ]);
+}
+
+/**
+ * The call gas of a passkey addition: {@link padGasEstimate} of the gas that the EntryPoint uses to run `callData` on
+ * `owner` now, less the intrinsic gas of a transaction, which the account call does not use. Throws when the run fails
+ * or when the call gas is more than {@link MAX_ADD_PASSKEY_CALL_GAS}.
+ */
+async function addPasskeyCallGas(publicClient: PublicClient, owner: Address, callData: Hex): Promise<bigint> {
+  let estimate: bigint;
+  try {
+    estimate = await publicClient.estimateGas({
+      account: CANONICAL_ENTRY_POINT_V08,
+      to: owner,
+      data: callData,
+      // A node caps an estimate at what the sender's balance pays for, and the EntryPoint can hold no ETH.
+      stateOverride: [{ address: CANONICAL_ENTRY_POINT_V08, balance: SIMULATED_SENDER_BALANCE }],
+    });
+  } catch (err) {
+    throw new Error('The passkey addition fails in a gas estimate', { cause: err });
+  }
+  const callGas = padGasEstimate(estimate - intrinsicGas(callData));
+  if (callGas > MAX_ADD_PASSKEY_CALL_GAS) {
+    throw new Error(`The passkey addition needs ${callGas} call gas, more than ${MAX_ADD_PASSKEY_CALL_GAS}`);
+  }
+  return callGas;
+}
+
 /** The metadata version and the credential ID hash, which start a passkey's metadata. */
 function metadataPrefix(credentialId: Hex): Hex {
   return concat([PASSKEY_METADATA_VERSION, keccak256(concat([CREDENTIAL_ID_TAG, credentialId]))]);
 }
 
-/** The call gas limit of a passkey addition. It is about 1.5 times the gas of a passkey addition in a test (263k). */
-export const ADD_PASSKEY_CALL_GAS = 400_000n;
+/**
+ * The most call gas that a passkey addition signs. The relayer's gas limit must be more than the call gas, so the cap
+ * keeps the sweep in the relayer's simulation gas.
+ */
+export const MAX_ADD_PASSKEY_CALL_GAS = 4_000_000n;
 
 /** The version of the passkey metadata format. */
 const PASSKEY_METADATA_VERSION: Hex = '0x01';

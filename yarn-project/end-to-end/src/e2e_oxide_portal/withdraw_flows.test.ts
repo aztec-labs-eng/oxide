@@ -18,7 +18,7 @@ const DEPOSIT_AMOUNT = 1_000n;
 // (Anvil's default account funded the deposits).
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
-// The plain withdrawal executor pays this fee of every withdrawal to the beneficiary.
+// The stablecoin withdrawal executor pays this fee of every withdrawal to the beneficiary.
 const WITHDRAWAL_FEE = 10n;
 const FEE_BENEFICIARY = EthAddress.fromString(`0x${'fee'.padStart(40, '0')}`);
 

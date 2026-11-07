@@ -348,7 +348,7 @@ The feature must bind only bridges of the deployment. Write the feature seed and
 
 This route deploys the feature and composes a new entry from the units that the deployment has now. It does not rebuild the enclave, the images or the bridges. Use it on a live deployment, for example when the enclave code on `main` changed after the deployment: a Deploy Oxide run then stops, because its enclave build has another PCR0 than the bridge factory.
 
-1. Run **Deploy feature contracts** (`feature-deploy.yml`) with `environment`, `feature_id`, for example `fea-mig-dai-v6`, and `bridges`, the bridge of each key that the seed binds. Do this once for each feature. The run prints the feature reference in its summary. A feature that has a revision keeps its bridges when `bridges` is empty.
+1. Run **Deploy feature contracts** (`feature-deploy.yml`) with `environment`, `feature_id`, for example `fea-mig-dai-v6`, and `bridges`, the bridge of each key that the seed binds, or nothing for a seed that binds no bridge. Do this once for each feature. The run prints the feature reference in its summary. A feature that has a revision keeps its bridges when `bridges` is empty.
 
    ```sh
    gh workflow run feature-deploy.yml --ref main -f environment=<environment> -f feature_id=fea-mig-dai-v6 \

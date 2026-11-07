@@ -128,11 +128,11 @@ node deployer/dist/cli.js derive_claim_fpc_address <environment> brg-<tag>
 
 The bridge factory deploys one Portal for each underlying token and set of caps (`txAmountCap`, `rate`, `globalLimit`). Two bridges with the same underlying token on one factory must have different caps.
 
-Every bridge deploys a `PlainWithdrawalExecutor`. Another executor, such as the Sky executor of an sUSDS bridge, is a feature.
+Every bridge deploys a `StablecoinWithdrawalExecutor`. Another executor, such as the Sky executor of an sUSDS bridge, is a feature.
 
 ## 4a. Write a feature seed (optional)
 
-A feature deploys contracts that serve bridges of the deployment; see [Features](deployment-model.md#features). Copy the example of the project to the feature's ID and fill every `PENDING_` value:
+A feature deploys contracts that serve bridges of the deployment, or every Portal of its L2; see [Features](deployment-model.md#features). Copy the example of the project to the feature's ID and fill every `PENDING_` value:
 
 ```sh
 cd environments/deployments/seeds/<environment>/features

@@ -25,7 +25,7 @@ abstract contract RelayedExit is RelayedWithdrawal {
   }
 
   function setUp() public virtual override {
-    plainWithdrawalFee = 0.1 ether;
+    stablecoinWithdrawalFee = 0.1 ether;
     super.setUp();
     underlying.mint(address(plainWithdrawalSubsidy), 1_000_000 ether);
     vm.startPrank(OWNER);
