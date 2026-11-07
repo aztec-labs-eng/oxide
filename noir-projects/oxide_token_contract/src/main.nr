@@ -40,7 +40,7 @@ pub contract OxideToken {
     };
     use aztec::{
         keys::getters::get_public_keys,
-        macros::{events::event, functions::{authorize_once, external, internal, only_self}, storage::storage},
+        macros::{events::event, functions::{authorize_once, external, internal, only_self, view}, storage::storage},
         messages::{delivery::MessageDelivery, logs::event::MAX_EVENT_SERIALIZED_LEN},
         note::{
             lifecycle::destroy_note,
@@ -104,6 +104,13 @@ pub contract OxideToken {
     #[external("utility")]
     unconstrained fn store_immutables(immutables: OxideTokenImmutables) {
         crate::immutables::store_immutables(self.address, immutables);
+    }
+
+    /// Returns the largest amount one `transfer` or `withdraw` moves: the portal's `TX_AMOUNT_CAP`.
+    #[external("private")]
+    #[view]
+    fn get_tx_amount_cap() -> u128 {
+        get_immutables(self.address).max_note_amount
     }
 
     /// Sets this token's class-update delay to ~infinity.
