@@ -6,13 +6,13 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { THREE_POOL_SWAP_MAX_SLIPPAGE_BPS } from '@oxide/l1-contracts/deposit_tokens.js';
 import { predictEscrowAddressLocally } from '@oxide/l1-contracts/escrow.js';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { plainWithdrawalNetAmount } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
+import { stablecoinWithdrawalNetAmount } from '@oxide/oxide-lib/stablecoin_withdrawal_executor.js';
 
 import type { Hex } from 'viem';
 
 import { type L1OperationBroadcaster, broadcastL1Operation } from '../broadcaster_calls.js';
-import { type WithdrawalExecutor, buildPlainWithdrawal } from '../executors/plain_withdrawal_executor.js';
+import { type WithdrawalExecutor, buildStablecoinWithdrawal } from '../executors/stablecoin_withdrawal_executor.js';
 import type { WithdrawOperation } from '../l2_operations.js';
 
 /** What every withdrawal into a counterfactual escrow needs. */
@@ -21,7 +21,7 @@ export interface EscrowWithdrawalArgs {
   dai: EthAddress;
   from: AztecAddress;
   /**
-   * PlainWithdrawalExecutor that the finalized withdrawal pays. It pays the fee and the tip, and forwards the rest to
+   * StablecoinWithdrawalExecutor that the finalized withdrawal pays. It pays the fee and the tip, and forwards the rest to
    * the escrow.
    */
   plainWithdrawalExecutor: WithdrawalExecutor;
@@ -79,7 +79,7 @@ export type EscrowFundingArgs = Pick<
 /** The DAI the withdrawal leaves at the escrow. Throws if `relayerTip` is not below it. */
 export function checkedEscrowFunding(args: EscrowFundingArgs): bigint {
   // The factory only executes above the tip, so a tip at or above the funding would leave the operation deferring.
-  const netAmount = plainWithdrawalNetAmount(args.amount, args.proverTip, args.plainWithdrawalExecutor.fee);
+  const netAmount = stablecoinWithdrawalNetAmount(args.amount, args.proverTip, args.plainWithdrawalExecutor.fee);
   const funding = netAmount - args.withdrawalRelayerTip;
   if (args.relayerTip >= funding) {
     throw new Error(
@@ -118,13 +118,15 @@ export function buildEscrowWithdrawal<TEscrowArgs>(
   const { escrowArgs, encodedArgs, deployCalldata } = escrowFor({ nonce, recoveryCommitment });
   const escrow = EthAddress.fromString(predictEscrowAddressLocally(factory.toString(), encodedArgs));
 
-  const operation = buildPlainWithdrawal({
+  const { operation } = buildStablecoinWithdrawal({
     from: args.from,
     executor: args.plainWithdrawalExecutor,
     recipient: escrow,
     relayerTip: args.withdrawalRelayerTip,
     amount: args.amount,
     proverTip: args.proverTip,
+    recoveryAccount: args.recoveryAccount,
+    recoverySalt,
     finalizationRequestBroadcastParams: { broadcaster: args.broadcaster, portal: args.portal, payoutToken: args.dai },
   });
   const l1Operation: BroadcastL1Operation = {

@@ -49,7 +49,7 @@ const PROVER_TIP = 70n * TOKEN;
 /** The processor tip. The subsidy comes on top of it. */
 const PROCESSOR_TIP = 100n * TOKEN;
 /**
- * The fee that the plain withdrawal executor takes from each withdrawal and pays to {@link FEE_BENEFICIARY}, as a
+ * The fee that the stablecoin withdrawal executor takes from each withdrawal and pays to {@link FEE_BENEFICIARY}, as a
  * production deployment does. So a withdrawal makes the same token transfers as on mainnet.
  */
 const WITHDRAWAL_FEE = TOKEN / 10n;

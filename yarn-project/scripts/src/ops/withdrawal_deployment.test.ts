@@ -4,8 +4,8 @@ import { describe, expect, it } from '@jest/globals';
 
 import {
   type WithdrawalDeployment,
-  assertPlainWithdrawalExecutorBinding,
   assertPortalTakesNoFundingCut,
+  assertStablecoinWithdrawalExecutorBinding,
   loadWithdrawalDeployment,
 } from './withdrawal_deployment.js';
 
@@ -72,13 +72,13 @@ describe('withdrawal deployment', () => {
 
   it('rejects an executor bound to another Portal', async () => {
     await expect(
-      assertPlainWithdrawalExecutorBinding(client(`0x${'aa'.repeat(20)}`, TOKEN) as never, deployment()),
+      assertStablecoinWithdrawalExecutorBinding(client(`0x${'aa'.repeat(20)}`, TOKEN) as never, deployment()),
     ).rejects.toThrow(/does not match/);
   });
 
   it('rejects an executor bound to another token', async () => {
     await expect(
-      assertPlainWithdrawalExecutorBinding(client(PORTAL, `0x${'aa'.repeat(20)}`) as never, deployment()),
+      assertStablecoinWithdrawalExecutorBinding(client(PORTAL, `0x${'aa'.repeat(20)}`) as never, deployment()),
     ).rejects.toThrow(/does not match/);
   });
 

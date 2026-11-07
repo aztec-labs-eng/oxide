@@ -195,7 +195,7 @@ contract MigrationSubsidyFarmSafetyTest is MigrationRelay {
   {
     address recipient = makeAddr("plainRecipient");
     bytes memory inner = _migrationWithdrawCallOf(
-      address(plainWithdrawalExecutor),
+      address(stablecoinWithdrawalExecutor),
       bytes32(uint256(uint160(recipient))),
       MIGRATION_AMOUNT,
       MIGRATION_TIP,

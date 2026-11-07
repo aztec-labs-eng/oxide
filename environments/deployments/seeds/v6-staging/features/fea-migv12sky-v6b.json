@@ -1,0 +1,19 @@
+{
+  "project": "migration",
+  "rollupVersion": "679261766",
+  "bridges": {
+    "destination": "susds"
+  },
+  "variables": {
+    "sourcePortal": "0xe980bd03226ee772051f384bbe4570303bf7848b",
+    "sourcePortalCodeHash": "0xd406192a841a565dc2bf29059493732914ba14a9939594168dcd9543b59e69a5",
+    "payoutToken": "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
+    "payoutTokenCodeHash": "0x148066df4bd41cb10a776ef1bd0917e34485b2321fc71acc61dcdd59be74d4fa",
+    "priceFeed": "0x694aa1769357215de4fac081bf1f309adc325306",
+    "priceFeedCodeHash": "0x9190afba2a699a9627d64ed68c7cc60e4005a8830b33183c4413b4e1a93b9ccd",
+    "operationExecutorCodeHash": "0x23c4ad752879b3280b11ccab3ddec004ade77eae41996a829101f3b678bb3ccc",
+    "targetRelayerProfit": "50000000000000000",
+    "maxSubsidyPerOperation": "50000000000000000000",
+    "minMigratedAmount": "1000000000000000"
+  }
+}

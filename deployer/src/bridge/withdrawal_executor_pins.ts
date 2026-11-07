@@ -23,8 +23,8 @@ const decimal = /^(0|[1-9][0-9]*)$/;
 // order, so the sorted IDs of `immutableReferences` match these names.
 const contracts = {
   executor: {
-    artifact: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json',
-    immutables: ['PORTAL', 'ASSET', 'FEE', 'BENEFICIARY', 'SUBSIDY'],
+    artifact: 'StablecoinWithdrawalExecutor.sol/StablecoinWithdrawalExecutor.json',
+    immutables: ['PORTAL', 'ASSET', 'FEE', 'BENEFICIARY', 'SUBSIDY', 'PRICE_FEED'],
   },
   subsidy: {
     artifact: 'PlainWithdrawalSubsidy.sol/PlainWithdrawalSubsidy.json',
@@ -168,6 +168,7 @@ export function computeWithdrawalExecutorPins(inputs: WithdrawalExecutorInputs):
     SUBSIDY: word(subsidy),
     FEE: word(BigInt(inputs.fee)),
     BENEFICIARY: word(inputs.beneficiary),
+    PRICE_FEED: word(inputs.priceFeed),
   };
   const subsidyValues: Record<string, Hex> = {
     EXECUTOR: word(executor),

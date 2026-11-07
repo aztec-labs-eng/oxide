@@ -30,6 +30,13 @@ locals {
         "us-east-1b",
       ]
     }
+    v6-staging = {
+      vpc_cidr = "10.90.0.0/16"
+      availability_zones = [
+        "us-east-1a",
+        "us-east-1b",
+      ]
+    }
     sky-staging = {
       vpc_cidr = "10.85.0.0/16"
       availability_zones = [

@@ -32,7 +32,7 @@ const FIXTURE_PROVER_TIP = 75317531n;
 const FIXTURE_RANDOMNESS = Fr.fromHexString('0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff');
 const FIXTURE_EXECUTOR = EthAddress.fromString('0x11223344556677889900aabbccddeeff00112233');
 const FIXTURE_USER_PAYLOAD = Buffer.from('deadbeef', 'hex');
-const FIXTURE_PLAIN_WITHDRAWAL_PAYLOAD = Buffer.from(
+const FIXTURE_STABLECOIN_WITHDRAWAL_PAYLOAD = Buffer.from(
   '00000000000000000000000011223344556677889900aabbccddeeff0011223300000000000000000000000000000000000000000000000000000000047d411b',
   'hex',
 );
@@ -40,7 +40,7 @@ const FIXTURE_SIGNER_PUBLIC_KEY = {
   x: Buffer32.fromString('0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20'),
   y: Buffer32.fromString('0x2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40'),
 };
-const FIXTURE_PLAIN_WITHDRAWAL_PAYLOAD_HASH = '0x00ce6a41ff263e87fd9e2bb589e3708df5b40098af39741e2a6f92cedc4610b6';
+const FIXTURE_STABLECOIN_WITHDRAWAL_PAYLOAD_HASH = '0x00ce6a41ff263e87fd9e2bb589e3708df5b40098af39741e2a6f92cedc4610b6';
 
 describe('content_hash TS ↔ Noir parity', () => {
   it('pins expected hashes for the Noir #[test]', async () => {
@@ -98,8 +98,10 @@ describe('content_hash TS ↔ Noir parity', () => {
     ).toBe(false);
   });
 
-  it('hashes the canonical plain withdrawal payload', () => {
-    expect(getUserPayloadHash(FIXTURE_PLAIN_WITHDRAWAL_PAYLOAD).toString()).toBe(FIXTURE_PLAIN_WITHDRAWAL_PAYLOAD_HASH);
+  it('hashes the canonical stablecoin withdrawal payload', () => {
+    expect(getUserPayloadHash(FIXTURE_STABLECOIN_WITHDRAWAL_PAYLOAD).toString()).toBe(
+      FIXTURE_STABLECOIN_WITHDRAWAL_PAYLOAD_HASH,
+    );
   });
 
   it('rejects withdrawal values outside the L2 u128 range', () => {

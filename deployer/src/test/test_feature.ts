@@ -127,6 +127,35 @@ test('the bridge-on-withdraw projects declare the pin variables of their pinned 
   }
 });
 
+test('the multistep project deploys the Sky converter adapter on mainnet only', () => {
+  const externals = ['uniswapUniversalRouter', 'weth', 'acrossSpokePool', 'cctpTokenMessenger', 'usdc'];
+  const base = [
+    '--var',
+    'mixer=oxide/test/fea-multistep',
+    ...externals.flatMap((name, i) => [
+      '--var',
+      `${name}Address=${hex(String(i + 1), 40)}`,
+      '--var',
+      `${name}CodeHash=${hex(String(i + 1), 64)}`,
+    ]),
+  ];
+  const sky = ['--var', `skyDaiUsdsAddress=${hex('6', 40)}`, '--var', `skyDaiUsdsCodeHash=${hex('6', 64)}`];
+  const ids = (chainId: number) =>
+    compileSpec(featureProjectDirectory('multistep'), 'test', [...base, ...sky, '--var', `chainId=${chainId}`]);
+  const testnet = ids(11155111);
+  assert.ok(!testnet.contracts.some(contract => contract.id === 'skyConverterAdapter'));
+  assert.ok(!('skyDaiUsds' in testnet.externals));
+  const mainnet = ids(1);
+  assert.ok(mainnet.contracts.some(contract => contract.id === 'skyConverterAdapter'));
+  assert.ok('skyDaiUsds' in mainnet.externals);
+  assert.equal(mainnet.contracts.length, testnet.contracts.length + 1);
+});
+
+test('a feature seed that binds no bridge runs without FEATURE_BRIDGES', () => {
+  const seed = runFeatureSeed(memoryStore(), 'v6-prod', 'fea-multistep-v6', '');
+  assert.deepEqual(seed.bridges, {});
+});
+
 test('prepare requires each migration subsidy setting to be a uint128 decimal string', () => {
   const values = {
     targetRelayerProfit: '100000000000000000',
@@ -507,7 +536,7 @@ test('the request takes features by ID', () => {
   );
 });
 
-const bridgeArtifacts = ['PlainWithdrawalExecutor', 'PlainWithdrawalSubsidy', 'FPCFunderTestnet'];
+const bridgeArtifacts = ['StablecoinWithdrawalExecutor', 'PlainWithdrawalSubsidy', 'FPCFunderTestnet'];
 const skyArtifacts = ['SkyWithdrawalExecutor', 'SkyEscrowFactory', 'SkyEscrow', 'PlainWithdrawalSubsidy'];
 const built = (names: string[]) =>
   names.every(name => existsSync(path.join(root, `dist/l1_contracts/artifacts/${name}.sol/${name}.json`)));
@@ -551,6 +580,43 @@ test('the spec resolver encodes and places a contract as the bridge pins do', t 
 // Runtime code that returns `word` for every call: PUSH32 word, MSTORE at 0, RETURN 32 bytes.
 const returns = (word: string | number) =>
   `0x7f${(typeof word === 'number' ? word.toString(16) : word.slice(2)).padStart(64, '0')}60005260206000f3`;
+
+test('feature pins of the multistep project are empty, since no constructor creates a contract', async t => {
+  const artifacts = [
+    'MultiStepExecutor',
+    'CurveAdapter',
+    'MakerPsmAdapter',
+    'ERC4626Adapter',
+    'PortalDepositAdapter',
+    'LifiIntentAdapter',
+    'UserOpAdapter',
+    'CheckAdapter',
+    'UniswapV3Adapter',
+    'WethAdapter',
+    'AcrossAdapter',
+    'CctpAdapter',
+  ];
+  if (!built(artifacts) || anvilMissing()) {
+    t.skip('needs the multistep L1 build and Anvil');
+    return;
+  }
+  const externals = ['uniswapUniversalRouter', 'weth', 'acrossSpokePool', 'cctpTokenMessenger', 'usdc'];
+  const args = [
+    '--var',
+    'mixer=oxide/test/fea-multistep-pins',
+    '--var',
+    'chainId=31337',
+    ...externals.flatMap((name, i) => [
+      '--var',
+      `${name}Address=${hex(String(i + 1), 40)}`,
+      '--var',
+      `${name}CodeHash=${hex(String(i + 1), 64)}`,
+    ]),
+  ];
+  const spec = compileSpec(featureProjectDirectory('multistep'), 'test', args);
+  assert.equal(spec.contracts.length, artifacts.length);
+  assert.deepEqual(await computeFeaturePins(spec), {});
+});
 
 test('feature pins of the Sky project come from a local deployment of its contracts', async t => {
   if (!built(skyArtifacts) || anvilMissing()) {

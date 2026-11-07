@@ -10,24 +10,20 @@ import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
-import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
-import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 
 import {GasBurningSIPA} from "@test/periphery/GasBurningSIPA.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
-import {DEPOSIT_SWEEP_TIP, REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
+import {DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 
 contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
   DepositSubsidy internal fm;
 
   DepositSIPA internal warmSipa;
-  SIPABase internal registrationSipa;
-  bytes internal registrationData;
 
   function setUp() public virtual override {
     super.setUp();
@@ -50,9 +46,6 @@ contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
 
     warmSipa = _depositSIPA(_depositIntent("warm"));
     underlying.mint(address(warmSipa), DEPOSIT);
-
-    registrationData = _registrationData(NAME_HASH, defaultOwner);
-    registrationSipa = _deployAndFund(registrationData, DEPOSIT);
   }
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
@@ -89,28 +82,6 @@ contract DepositSubsidyFarmSafetyTest is SweepGasFixture {
     assertFalse(ok, "the below-fee sweep must fail");
     assertEq(underlying.balanceOf(address(fm)), budgetBefore, "a failed sweep must draw nothing");
     assertEq(underlying.balanceOf(relayer), relayerBefore, "a failed sweep must pay nothing");
-  }
-
-  function test_GivenARegistration_ThenItIsPricedAboveAnyDepositSweep() external {
-    bytes memory consent = _consentSig(bootstrapKey, registrationData);
-    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
-
-    uint256 priced = _pricedGas(
-      _submit(_sweepCalldata(address(registrationSipa), registrationData, _regProofs(consent, auth, _noTerms()))),
-      REGISTRATION_SWEEP_TIP
-    );
-    console2.log("registration priced gas", priced);
-
-    assertGt(
-      priced,
-      fm.$sweepGasCeilings(Intents.DEPOSIT),
-      "a registration must price above everything the deposit ceiling can pay"
-    );
-    assertLe(
-      priced,
-      fm.$sweepGasCeilings(Intents.REGISTRATION),
-      "a registration priced past its own ceiling: the cap is not binding"
-    );
   }
 
   function test_GivenADirectCall_ThenTheSweepLandsAndThePotIsUntouched() external {

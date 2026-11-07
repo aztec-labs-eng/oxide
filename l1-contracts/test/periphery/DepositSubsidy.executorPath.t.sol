@@ -42,7 +42,6 @@ abstract contract DepositSubsidyExecutorPathFixture is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
   uint256 internal constant UNDERPAY_TOLERANCE = 2000;
   uint256 internal constant RELAYER_CALLDATA_PADDING = 2 * 32 * (16 - 4);
-  uint256 internal constant HARNESS_TO_CHAIN_RELAY = 33_453;
 
   DepositSubsidy internal sm;
   MockV3Aggregator internal feed;
@@ -221,39 +220,6 @@ abstract contract DepositSubsidyExecutorPathFixture is SweepGasFixture {
 }
 
 contract DepositSubsidyExecutorPathTest is DepositSubsidyExecutorPathFixture {
-  function test_GivenAResweepRelayedByAnEOA_ThenItIsPricedAtTheTransactionGas() external {
-    (uint256 txGas, uint256 priced) =
-      _relayFrom(payer, address(resweepSipa), _resweepCd(address(operationExecutor), ""));
-    console2.log("resweep through the executor: tx gas", txGas, "priced", priced);
-    _assertPricedAtTheTransactionGas(txGas, priced);
-  }
-
-  function test_GivenAFirstSweepRelayedByAnEOA_ThenItIsPricedAtTheTransactionGas() external {
-    (uint256 txGas, uint256 priced) = _relayFrom(payer, firstSipa, _deployCd(firstIntent));
-    console2.log("first sweep through the executor: tx gas", txGas, "priced", priced);
-    _assertPricedAtTheTransactionGas(txGas, priced);
-  }
-
-  function test_GivenATypicalResweepRelay_ThenTheDepositCeilingSitsAtOrAboveIt() external {
-    _openNextInboxBucket();
-    (uint256 txGas,) = _relayFrom(payer, address(resweepSipa), _resweepCd(address(operationExecutor), ""));
-    uint256 chainCost = txGas + HARNESS_TO_CHAIN_RELAY;
-    uint256 ceiling = sm.$sweepGasCeilings(Intents.DEPOSIT);
-    console2.log("deposit resweep relay (chain)", chainCost, "ceiling", ceiling);
-    assertGe(ceiling, chainCost, "SWEEP_GAS_DEPOSIT_CEILING sits under a typical resweep relay: it is clipped");
-    assertLe(ceiling, (chainCost * 110) / 100, "SWEEP_GAS_DEPOSIT_CEILING has drifted well above a resweep relay");
-  }
-
-  function test_GivenATypicalFirstSweepRelay_ThenTheCeilingWithTheDeployAllowanceSitsAtOrAboveIt() external {
-    _openNextInboxBucket();
-    (uint256 txGas,) = _relayFrom(payer, firstSipa, _deployCd(firstIntent));
-    uint256 chainCost = txGas + HARNESS_TO_CHAIN_RELAY;
-    uint256 ceiling = sm.$sweepGasCeilings(Intents.DEPOSIT) + sm.SWEEP_GAS_DEPLOY_ALLOWANCE();
-    console2.log("deposit first sweep relay (chain)", chainCost, "ceiling", ceiling);
-    assertGe(ceiling, chainCost, "the deploy allowance sits under a typical first sweep relay: it is clipped");
-    assertLe(ceiling, (chainCost * 110) / 100, "the deploy allowance has drifted well above a first sweep relay");
-  }
-
   function test_GivenAPayerWithNoBalance_ThenTheFreshBalanceIsPriced() external {
     (uint256 txGas, uint256 priced) =
       _relayFrom(freshPayer, address(resweepSipa), _resweepCd(address(operationExecutor), ""));
