@@ -26,8 +26,8 @@ from registry import Exempt, Gap, Tested  # noqa: E402
 PRICED = "contract DepositSubsidy { function price() internal view returns (uint256) { return tx.gasprice; } }"
 FEE_MATH = "library FeeMath { function price() internal view returns (uint256) { return block.basefee; } }"
 FIXTURE = json.loads((HERE / "fixtures" / "forge-results.json").read_text())
-SUITE = "test/periphery/tmpfixture/FixtureSubsidy.t.sol:FixtureSubsidyTest"
-FIXTURE_SOURCE = """import {FixtureHelpers} from "@test/periphery/tmpfixture/FixtureHelpers.sol";
+SUITE = "test/subsidy-check/tmpfixture/FixtureSubsidy.t.sol:FixtureSubsidyTest"
+FIXTURE_SOURCE = """import {FixtureHelpers} from "@test/subsidy-check/tmpfixture/FixtureHelpers.sol";
 contract FixtureSubsidyTest is FixtureHelpers {
   modifier large(uint256 _x) { vm.assume(_x > 1); _; }
   function testFuzz_GivenAFuzzTest_ThenItRuns(uint256 _x) external pure { assertLe(_small(_x), 10, "b"); }
@@ -158,7 +158,7 @@ class Discovery(unittest.TestCase):
 class Evidence(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.TemporaryDirectory()
-        path = pathlib.Path(self.root.name) / "test/periphery/tmpfixture/FixtureSubsidy.t.sol"
+        path = pathlib.Path(self.root.name) / "test/subsidy-check/tmpfixture/FixtureSubsidy.t.sol"
         path.parent.mkdir(parents=True)
         path.write_text(FIXTURE_SOURCE)
         (path.parent / "FixtureHelpers.sol").write_text(FIXTURE_HELPERS)
@@ -322,6 +322,77 @@ class Evidence(unittest.TestCase):
     def test_a_subsidy_with_no_entry_is_refused(self):
         found = registry.problems(FIXTURE, {"NewSubsidy": "test"}, {}, pathlib.Path(self.root.name))
         assert_refused(self, found, "NewSubsidy")
+
+
+class Location(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.path = pathlib.Path(self.root.name)
+
+    def tearDown(self):
+        self.root.cleanup()
+
+    def write(self, *paths):
+        for path in paths:
+            (self.path / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.path / path).write_text("contract C {}")
+
+    def test_a_nested_file_in_the_check_is_a_subsidy_test_and_a_file_outside_is_not(self):
+        self.assertTrue(registry.in_evidence("test/subsidy-check/subsidies/DepositSubsidy.quote.t.sol", {}))
+        self.assertFalse(registry.in_evidence("test/periphery/DepositSubsidy.t.sol", {}))
+        self.assertTrue(registry.in_evidence("test/periphery/DepositSubsidy.t.sol", {"test/periphery/DepositSubsidy.t.sol": "r"}))
+
+    def test_a_subsidy_test_file_outside_the_check_is_refused(self):
+        self.write("test/subsidy-check/subsidies/NewSubsidy.t.sol", "test/periphery/NewSubsidy.t.sol", "test/periphery/Other.t.sol")
+        found = registry.location_problems(self.path, {})
+        assert_refused(self, found, "test/periphery/NewSubsidy.t.sol")
+        self.assertEqual(len(found), 1, found)
+
+    def test_a_file_that_is_allowed_by_name_is_accepted(self):
+        self.write("test/periphery/NewSubsidy.t.sol")
+        self.assertEqual(registry.location_problems(self.path, {"test/periphery/NewSubsidy.t.sol": "a reason"}), [])
+
+    def test_an_allowance_that_is_stale_or_has_no_reason_is_refused(self):
+        self.write("test/periphery/NewSubsidy.t.sol")
+        assert_refused(self, registry.location_problems(self.path, {"test/periphery/NewSubsidy.t.sol": " "}), "NewSubsidy")
+        found = registry.location_problems(self.path, {"test/periphery/NewSubsidy.t.sol": "r", "test/periphery/GoneSubsidy.t.sol": "r"})
+        assert_refused(self, found, "test/periphery/GoneSubsidy.t.sol")
+
+
+class Inventory(unittest.TestCase):
+    PATH = "test/subsidy-check/subsidies/FixtureSubsidy.t.sol"
+
+    def entries(self, *tests):
+        return {"FixtureSubsidy": Tested(tuple(f"{self.PATH}:{t}" for t in tests))}
+
+    def test_an_inventory_that_the_entries_name_is_accepted(self):
+        inventory = {self.PATH: {"FixtureSubsidyTest": ["test_A", "test_B"]}, "test/periphery/Other.t.sol": {"O": ["test_C"]}}
+        entries = self.entries("FixtureSubsidyTest.test_A", "FixtureSubsidyTest.test_B")
+        self.assertEqual(registry.inventory_problems(inventory, entries), [])
+
+    def test_a_test_in_the_check_that_no_entry_names_is_refused(self):
+        inventory = {self.PATH: {"FixtureSubsidyTest": ["test_A", "test_B"]}}
+        found = registry.inventory_problems(inventory, self.entries("FixtureSubsidyTest.test_A"))
+        assert_refused(self, found, f"{self.PATH}:FixtureSubsidyTest.test_B")
+
+    def test_a_test_with_the_name_of_a_named_test_in_another_contract_is_refused(self):
+        inventory = {self.PATH: {"FixtureSubsidyTest": ["test_A"], "FixtureSubsidyOtherTest": ["test_A"]}}
+        found = registry.inventory_problems(inventory, self.entries("FixtureSubsidyTest.test_A"))
+        assert_refused(self, found, f"{self.PATH}:FixtureSubsidyOtherTest.test_A")
+
+    def test_the_tests_of_an_abstract_contract_are_named_in_the_contracts_that_inherit_it(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = pathlib.Path(root) / "test/subsidy-check/subsidies/Base.sol"
+            path.parent.mkdir(parents=True)
+            path.write_text("abstract contract FixtureSubsidyBase { function test_A() external {} }")
+            inventory = {"test/subsidy-check/subsidies/Base.sol": {"FixtureSubsidyBase": ["test_A"]}}
+            self.assertEqual(registry.inventory_problems(inventory, {}, pathlib.Path(root)), [])
+            path.write_text("contract FixtureSubsidyBase { function test_A() external {} }")
+            assert_refused(self, registry.inventory_problems(inventory, {}, pathlib.Path(root)), "FixtureSubsidyBase")
+
+    def test_a_malformed_inventory_is_refused(self):
+        assert_refused(self, registry.inventory_problems([], {}))
+        assert_refused(self, registry.inventory_problems({self.PATH: []}, {}), self.PATH)
 
 
 def family(**axes):

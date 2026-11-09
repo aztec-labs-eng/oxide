@@ -37,7 +37,7 @@ This README uses the terms of [subsidy.md](../../engineering-design-docs/subsidy
 | `DepositSubsidy` | `subsidy`, as [subsidy.md](../../engineering-design-docs/subsidy.md#terms) defines it | `DepositSubsidy.quote.t.sol` |
 | `MigrationSubsidy` | The gas that it measures, plus `targetRelayerProfit`. The subsidy alone pays the relayer. | `MigrationSubsidy.quote.t.sol` |
 
-- The migration subsidy pays a profit on purpose, so no test requires that a relayer gains nothing, and it has no farm-safety property (`registry.NO_FARM_SAFETY`, OX-2438). `test/periphery/migration/MigrationSubsidy.farmSafety.t.sol` shows that it pays only for a relayer transaction from a frozen portal, one time for each migration, and only at or above `minMigratedAmount`.
+- The migration subsidy pays a profit on purpose, so no test requires that a relayer gains nothing, and it has no farm-safety property (`registry.NO_FARM_SAFETY`, OX-2438). Its tests stay in `test/periphery/migration/`, which `registry.ALLOWED_OUTSIDE` allows by name. `test/periphery/migration/MigrationSubsidy.farmSafety.t.sol` shows that it pays only for a relayer transaction from a frozen portal, one time for each migration, and only at or above `minMigratedAmount`.
 
 ## Deposit meter
 
@@ -55,7 +55,7 @@ To give a subsidy the property, inherit `SubsidyFarmSafety` in its test contract
 - For each property, add a test with fixed inputs at which the subsidy pays more than 0. A subsidy that pays nothing never overpays, so without this test a broken subsidy can pass the no-farming test.
 - Add fixed tests at the boundaries, for example where the cap or the balance limits the payment, or where the priority fee is at `MAX_PRIORITY_FEE_WEI`. The fuzzer seldom finds an exact boundary.
 - Test the exact quote for all the values that the code accepts, not only the values of real flows, and test a token that does not have 18 decimals. A cast that cuts a value, or a wrong unit, can give the correct result at the values of real flows.
-- Put the test in a file whose name contains `Subsidy`, in a test contract whose name starts with the subsidy's name. Then add the test to the subsidy's entry in `registry.py`.
+- Put the test in `test/subsidy-check/`, in a file whose name contains `Subsidy` and a test contract whose name starts with the subsidy's name. Then add the test to the subsidy's entry in `registry.py`.
 
 ## Lower prices
 
@@ -106,6 +106,10 @@ The corner tests use the bounds in `gas.json`. `test/subsidy-check/fork/DepositS
 
 `registry.py` lists each subsidy with the tests that it needs and its known gaps, or with the reason that it is exempt. The check finds each subsidy in the source: a contract that reads the gas price, or that inherits or calls one that does. It fails when a subsidy has no entry, when another contract or library has the name of a subsidy, or when a test that an entry names did not pass. An exemption has a reason and a hash of the contract's source: the imports of its file, its declaration, its body and each contract under `src` that it inherits. A change to any of them fails the check until a reviewer accepts the exemption again. The hash does not cover the libraries that the contract calls.
 
+### Where the subsidy tests are
+
+Each subsidy test is in `test/subsidy-check/`, and an entry names it. The check fails on a `*Subsidy*` test file outside it that `ALLOWED_OUTSIDE` does not allow by name, and on a test in it that no entry names. Do not write a relay-pricing or ceiling-calibration test by hand: add a gas row.
+
 The check reads the source, so it does not find every subsidy. A reviewer must ask for an entry for a free function that reads the gas price, a contract that gets the gas price as an argument, and a contract that prices through an external call.
 
 ## Config report
@@ -119,3 +123,5 @@ python3 -I l1-contracts/subsidy-check/report.py
 ## Limits
 
 Forge tests fixed inputs and samples, not every input. A change that is wrong only at inputs that no fixed test uses and the fuzzer does not sample can pass.
+
+The location rule reads file names. A subsidy test in a file whose name does not contain `Subsidy`, outside `test/subsidy-check/`, is found only by a reviewer.

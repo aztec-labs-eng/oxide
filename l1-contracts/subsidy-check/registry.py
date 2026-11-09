@@ -18,8 +18,10 @@ fails when:
 - a tested subsidy names no test, or does not name the farm-safety property (`FARM_SAFETY`): one fuzz test over each
   caller shape and one fixed test of each shape, from test/subsidy-check/subsidies/SubsidyFarmSafety.sol. A subsidy in
   `NO_FARM_SAFETY` has a reason instead;
-- a named test is outside the subsidy tests (`EVIDENCE`), or in a test contract whose name does not start with its
-  subsidy's name;
+- a test file under l1-contracts/test whose name contains `Subsidy` is outside the subsidy tests (`EVIDENCE_DIR`, and
+  the files that `ALLOWED_OUTSIDE` allows by name with a reason), or an allowed file is gone or has no reason;
+- a test in the subsidy tests, in the forge test list (`--inventory`), is named by no entry;
+- a named test is outside the subsidy tests, or in a test contract whose name does not start with its subsidy's name;
 - a named test is not in the results, did not pass, or was skipped, or a result is malformed;
 - a test is named twice;
 - a named fuzz test had no runs, or calls `vm.assume` (itself, or through a helper or modifier that it reaches in its
@@ -35,7 +37,7 @@ flows.FARMING_GAP_FLOWS).
 The discovery reads source, so it cannot see a free function that reads the gas price, a price that a caller passes in
 as a parameter, or pricing that another contract does through an external call. A reviewer asks for those.
 
-Run: python3 -I registry.py <forge test --json results>
+Run: python3 -I registry.py <forge test --json results> [--inventory <forge test --list --json output>]
 """
 
 import functools
@@ -56,8 +58,31 @@ import gen  # noqa: E402
 
 L1 = pathlib.Path(__file__).resolve().parents[1]
 SRC = L1 / "src"
-# The subsidy tests. Each test that an entry names must be one of them. Locally, check.sh runs only these.
-EVIDENCE = "test/**/*Subsidy*"
+# The subsidy tests: each file under this folder, and the files outside it that ALLOWED_OUTSIDE names. Each test that an
+# entry names must be one of them, and each test in the folder must be named. Locally, check.sh runs only these.
+EVIDENCE_DIR = "test/subsidy-check/"
+MIGRATION_OUTSIDE = (
+    "MigrationSubsidy pays a profit to the relayer on purpose, so its tests are different. OX-2438 moves them into the "
+    "check."
+)
+PLAIN_WITHDRAWAL_OUTSIDE = "PlainWithdrawalSubsidy is exempt: OX-1880 replaces it and these tests."
+ALLOWED_OUTSIDE = {
+    "test/periphery/migration/MigrationSubsidy.t.sol": MIGRATION_OUTSIDE,
+    "test/periphery/migration/MigrationSubsidy.farmSafety.t.sol": MIGRATION_OUTSIDE,
+    "test/periphery/migration/MigrationSubsidy.relayedExit.t.sol": MIGRATION_OUTSIDE,
+    "test/periphery/ProverSubsidy.t.sol": "ProverSubsidy is exempt: it pays a flat amount and prices no gas. OX-2404 "
+    "removes it.",
+    "test/periphery/PlainWithdrawalSubsidy.t.sol": PLAIN_WITHDRAWAL_OUTSIDE,
+    "test/periphery/PlainWithdrawalSubsidy.modeledTxGas.t.sol": PLAIN_WITHDRAWAL_OUTSIDE,
+    "test/periphery/PlainWithdrawalSubsidy.relayedExit.t.sol": PLAIN_WITHDRAWAL_OUTSIDE,
+}
+# The --match-path of the forge run of check.sh: the subsidy tests.
+FORGE_MATCH = "{" + ",".join((EVIDENCE_DIR + "**", *sorted(ALLOWED_OUTSIDE))) + "}"
+
+
+def in_evidence(path: str, allowed_outside: dict = ALLOWED_OUTSIDE) -> bool:
+    """Whether a test file, by its path under l1-contracts, is one of the subsidy tests."""
+    return path.startswith(EVIDENCE_DIR) or path in allowed_outside
 
 
 @dataclass(frozen=True)
@@ -537,19 +562,6 @@ def name_clashes(contracts: dict, src: pathlib.Path = SRC) -> list[str]:
     ]
 
 
-def glob_regex(glob: str) -> re.Pattern:
-    """A regex for a path glob where `**/` matches any number of directories and `*` matches within one."""
-    out, i = "", 0
-    while i < len(glob):
-        if glob.startswith("**/", i):
-            out, i = out + "(?:.*/)?", i + 3
-        elif glob[i] == "*":
-            out, i = out + "[^/]*", i + 1
-        else:
-            out, i = out + re.escape(glob[i]), i + 1
-    return re.compile(out + r"\Z")
-
-
 def definitions(path: pathlib.Path, root: pathlib.Path) -> dict[str, list[tuple[str, str]]]:
     """Each function and modifier, by name, with the text after its name and its body, in `path` and in each file
     under `root`/test that it imports, through any number of imports."""
@@ -620,8 +632,8 @@ def _test_problems(owner: str, test_id: str, results: Results, root: pathlib.Pat
         return [f"{owner}: {test_id} is not a test name of the form path:Contract.function"]
     path, contract, function = m.group("path"), m.group("contract"), m.group("function")
     found = []
-    if not glob_regex(EVIDENCE).match(path):
-        found.append(f"{owner}: {test_id} is outside the subsidy tests ({EVIDENCE}), so check.sh does not run it")
+    if not in_evidence(path):
+        found.append(f"{owner}: {test_id} is outside the subsidy tests ({EVIDENCE_DIR}), so check.sh does not run it")
     if not contract.startswith(owner):
         found.append(f"{owner}: {test_id} is in a test contract that is not named after {owner}")
     matches = results.get(f"{path}:{contract}", function)
@@ -650,6 +662,62 @@ def _test_problems(owner: str, test_id: str, results: Results, root: pathlib.Pat
     return found
 
 
+def location_problems(root: pathlib.Path = L1, allowed_outside: dict = ALLOWED_OUTSIDE) -> list[str]:
+    """A problem for each test file under `root`/test whose name contains Subsidy and that is outside the subsidy tests,
+    and for each file in `allowed_outside` that is gone or has no reason."""
+    found = []
+    for file in sorted((root / "test").rglob("*.sol")):
+        path = file.relative_to(root).as_posix()
+        if "Subsidy" in file.name and not in_evidence(path, allowed_outside):
+            found.append(
+                f"{path} is a subsidy test outside {EVIDENCE_DIR}: move it into {EVIDENCE_DIR}, or allow it by name "
+                "with a reason in ALLOWED_OUTSIDE"
+            )
+    for path, reason in sorted(allowed_outside.items()):
+        if not (root / path).is_file():
+            found.append(f"ALLOWED_OUTSIDE names {path}, which does not exist: remove it")
+        elif not reason.strip():
+            found.append(f"ALLOWED_OUTSIDE allows {path} with no reason")
+    return found
+
+
+def _abstract(path: str, contract: str, root: pathlib.Path) -> bool:
+    """Whether `path` declares `contract` abstract. Forge lists the tests of an abstract contract, but runs them only in
+    the contracts that inherit it."""
+    file = root / path
+    code = COMMENT_OR_STRING.sub(" ", file.read_text()) if file.is_file() else ""
+    return re.search(rf"\babstract\s+contract\s+{re.escape(contract)}\b", code) is not None
+
+
+def inventory_problems(inventory, entries: dict = SUBSIDIES, root: pathlib.Path = L1) -> list[str]:
+    """A problem for each test in the subsidy tests that is in the `forge test --list --json` output and that no entry
+    names, by its path, contract and function. An abstract contract's tests are named in the contracts that inherit
+    it."""
+    if not isinstance(inventory, dict):
+        return ["forge: the test list is not a map of files"]
+    named = set()
+    for entry in entries.values():
+        if isinstance(entry, Tested):
+            named.update(entry.tests, (gap.test for gap in entry.gaps))
+    found = []
+    for path, contracts in sorted(inventory.items()):
+        if not path.startswith(EVIDENCE_DIR):
+            continue
+        if not isinstance(contracts, dict):
+            found.append(f"forge: the test list of {path} is malformed")
+            continue
+        for contract, functions in sorted(contracts.items()):
+            if _abstract(path, contract, root):
+                continue
+            for function in sorted(functions if isinstance(functions, list) else ()):
+                test_id = f"{path}:{contract}.{function}"
+                if test_id not in named:
+                    found.append(
+                        f"{test_id} is in the subsidy tests, but no registry entry names it: name it, or move it out"
+                    )
+    return found
+
+
 def problems(
     raw: dict,
     contracts: dict | None = None,
@@ -657,13 +725,19 @@ def problems(
     root: pathlib.Path = L1,
     sources: dict | None = None,
     no_farm_safety: dict = NO_FARM_SAFETY,
+    inventory=None,
 ) -> list[str]:
-    """The problems of the registry. With no `contracts`, it reads l1-contracts/src for them and for `sources`."""
+    """The problems of the registry. With no `contracts`, it reads l1-contracts/src for them and for `sources`, and
+    l1-contracts/test for the location of the subsidy tests. With an `inventory`, each subsidy test in it must be
+    named."""
     found = []
     if contracts is None:
         contracts = subsidy_contracts()
         sources = source_hashes() if sources is None else sources
         found += name_clashes(contracts)
+        found += location_problems(root)
+    if inventory is not None:
+        found += inventory_problems(inventory, entries, root)
     sources = sources or {}
     for name in sorted(contracts.keys() - entries.keys()):
         found.append(f"{name} is a subsidy ({contracts[name]}) with no entry in the registry: test or exempt it")
@@ -725,15 +799,26 @@ def failures(raw: dict) -> list[str]:
     return lines
 
 
-def main() -> None:
+def _read(path: str, what: str):
     try:
-        raw = json.loads(pathlib.Path(sys.argv[1]).read_text())
+        return json.loads(pathlib.Path(path).read_text())
     except (OSError, ValueError) as error:
-        print(f"registry: cannot read the forge results {sys.argv[1]}: {error}", file=sys.stderr)
+        print(f"registry: cannot read the {what} {path}: {error}", file=sys.stderr)
         sys.exit(1)
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    inventory = None
+    if len(args) == 3 and args[1] == "--inventory":
+        inventory = _read(args[2], "forge test list")
+    elif len(args) != 1:
+        print("usage: registry.py <forge results> [--inventory <forge test list>]", file=sys.stderr)
+        sys.exit(2)
+    raw = _read(args[0], "forge results")
     for line in failures(raw):
         print(line, file=sys.stderr)
-    found = problems(raw)
+    found = problems(raw, inventory=inventory)
     for problem in found:
         print(f"registry: {problem}", file=sys.stderr)
     tested = [name for name, entry in SUBSIDIES.items() if isinstance(entry, Tested)]
