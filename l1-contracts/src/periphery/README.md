@@ -8,7 +8,7 @@
 
 Forge gives no transaction receipt. Thus [RelayerTransaction.sol](../../test/periphery/RelayerTransaction.sol) calculates `gasUsed` of a relayer transaction from `vm.lastCallGas`, with the base gas, the calldata gas and the refund, as the EVM does.
 
-[DepositSubsidy.executorPath.t.sol](../../test/periphery/DepositSubsidy.executorPath.t.sol) sends each kind of relayer transaction through the real executor, subsidy, SIPA and portal. It checks that `subsidyGas` is at most `gasUsed`, and at most 2,000 gas (`UNDERPAY_TOLERANCE`) below it. This calibrates `EXECUTOR_PATH_GAS` and checks the refund constants. The difference is part of `profitCoveredGas` in [When liveness holds](../../../engineering-design-docs/subsidy.md#when-liveness-holds).
+[DepositSubsidy.gasRows.fork.t.sol](../../test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol) calibrates `EXECUTOR_PATH_GAS` and the refund constants. It relays each mainnet deposit flow through the real executor, subsidy, SIPA and portal, checks that `subsidyGas` is at most `gasUsed`, and pins the gas that the subsidy does not price to within 500 gas. That gas is part of `profitCoveredGas` in [When liveness holds](../../../engineering-design-docs/subsidy.md#when-liveness-holds). [DepositSubsidy.executorPath.t.sol](../../test/subsidy-check/subsidies/DepositSubsidy.executorPath.t.sol) relays a sweep with 1 KiB of zero proofs, and checks that `subsidyGas` is at most `gasUsed`, and at most 2,000 gas (`UNDERPAY_TOLERANCE`) below it.
 
 Forge can make the storage of an account cold again, but not the account. Thus each check sends its transaction before any other step of the test touches the accounts of that transaction.
 
@@ -29,7 +29,7 @@ Each intent has a ceiling in [DepositSubsidy.sol](./DepositSubsidy.sol) that lim
 For each mainnet deposit flow, [DepositSubsidy.gasRows.fork.t.sol](../../test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol) measures the gas that the subsidy does not price, with the gas over a ceiling constant, and pins it in the flow's gas row. The [subsidy check](../../subsidy-check/README.md#gas-rows) then tests that the relayer's margin, the smaller of `targetRelayerProfit` and the sweep tip, pays for that gas at the flow's target gas price. When you change a deposit or registration ceiling, the deploy allowance or a swap hop, update the gas rows and run the subsidy check.
 
 Other gas pins:
-- [DepositSubsidy.sweepGas.t.sol](../../test/periphery/DepositSubsidy.sweepGas.t.sol) checks that the meter, not the ceiling, prices a cheap relayer transaction.
+- [DepositSubsidy.sweepGas.t.sol](../../test/subsidy-check/subsidies/DepositSubsidy.sweepGas.t.sol) checks that the meter, not the ceiling, prices a resweep through the deploy entry and the cheapest registration.
 - [AddPasskeySIPA.t.sol](../../test/periphery/AddPasskeySIPA.t.sol) checks that an add with the longest credential id is below the add-passkey ceiling, and that the ceiling is at most 10% above its chain cost.
 - [SIPA.stableSweep.fork.t.sol](../../test/fork/SIPA.stableSweep.fork.t.sol) measures the USDC and USDT swap allowances on the pinned mainnet fork. The subsidy adds them to the base ceiling.
 

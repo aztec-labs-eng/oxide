@@ -2,7 +2,6 @@
 pragma solidity >=0.8.27;
 import {SweepGasCeilings} from "@test/helpers/SweepGasCeilings.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
@@ -24,13 +23,10 @@ interface VmCooling {
 abstract contract DepositSubsidyRelayFixture is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
   uint256 internal constant UNDERPAY_TOLERANCE = 2000;
-  uint256 internal constant RELAYER_CALLDATA_PADDING = 2 * 32 * (16 - 4);
 
   DepositSubsidy internal sm;
   MockV3Aggregator internal feed;
-  TestERC20 internal otherToken;
   address internal payer;
-  address internal freshPayer;
 
   bytes internal resweepIntent;
   DepositSIPA internal resweepSipa;
@@ -54,10 +50,8 @@ abstract contract DepositSubsidyRelayFixture is SweepGasFixture {
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
 
-    otherToken = new TestERC20("Other", "OTH", address(this));
     payer = makeAddr("payer");
     underlying.mint(payer, 1);
-    freshPayer = makeAddr("freshPayer");
 
     _warmInbox(8);
 
@@ -165,7 +159,7 @@ abstract contract DepositSubsidyRelayFixture is SweepGasFixture {
   }
 
   function _coolAll(address _sipa) internal {
-    address[13] memory a = [
+    address[12] memory a = [
       _sipa,
       address(sipaFactory),
       address(depositSIPAImplementation),
@@ -175,7 +169,6 @@ abstract contract DepositSubsidyRelayFixture is SweepGasFixture {
       address(rollup),
       address(registry),
       address(underlying),
-      address(otherToken),
       address(sm),
       address(feed),
       address(operationExecutor)

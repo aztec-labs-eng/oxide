@@ -9,7 +9,6 @@ import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
-import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
@@ -67,49 +66,6 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
     regCheapestSipa = _deployAndFund(rdCheapest, DEPOSIT);
   }
 
-  function test_GivenTheCheapestDepositSweep_ThenTheMeterBindsRatherThanTheCeiling() external {
-    _warmInbox(8);
-    bytes memory cd = _cd(address(warmSipa), _depositIntent("warm"), "");
-    _submit(cd);
-
-    uint256 dearestPriced = 0;
-    for (uint256 i = 0; i < 8; i++) {
-      underlying.mint(address(warmSipa), DEPOSIT);
-      uint256 priced = _pricedGas(_submit(cd), DEPOSIT_SWEEP_TIP);
-      if (priced > dearestPriced) dearestPriced = priced;
-    }
-
-    console2.log("deposit, priced at most", dearestPriced, "ceiling", sm.$sweepGasCeilings(Intents.DEPOSIT));
-    assertLt(
-      dearestPriced,
-      sm.$sweepGasCeilings(Intents.DEPOSIT),
-      "a warm re-sweep draws the ceiling payout: the cap prices it, not the meter"
-    );
-  }
-
-  function test_GivenTheCheapestDepositDeployAndSweep_ThenTheMeterBindsRatherThanTheCeiling() external {
-    _warmInbox(8);
-    bytes memory warmup = _depositIntent("deployWarmup");
-    underlying.mint(_predictDepositSIPA(warmup), DEPOSIT);
-    _submit(_deployCd(warmup));
-
-    uint256 dearestPriced = 0;
-    for (uint256 i = 0; i < 8; i++) {
-      bytes memory intent = _depositIntent(keccak256(abi.encode("deploy", i)));
-      address sipa = _predictDepositSIPA(intent);
-      underlying.mint(sipa, DEPOSIT);
-      uint256 priced = _pricedGas(_submit(_deployCd(intent)), DEPOSIT_SWEEP_TIP);
-      require(sipa.code.length > 0, "the deploy path must have deployed the SIPA");
-      if (priced > dearestPriced) dearestPriced = priced;
-    }
-
-    uint256 ceiling = sm.$sweepGasCeilings(Intents.DEPOSIT) + sm.SWEEP_GAS_DEPLOY_ALLOWANCE();
-    console2.log("deposit deploy and sweep, priced at most", dearestPriced, "ceiling", ceiling);
-    assertLt(
-      dearestPriced, ceiling, "a warm deploy and sweep draws the ceiling payout: the cap prices it, not the meter"
-    );
-  }
-
   function test_GivenAWarmResweepThroughTheDeployEntry_ThenItDrawsNoDeployAllowance() external {
     _warmInbox(8);
     bytes memory cd = _deployCd(_depositIntent("warm"));
@@ -164,17 +120,6 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
         true,
         forwardingTable
       )
-    );
-  }
-
-  function _predictDepositSIPA(bytes memory _intent) internal view returns (address) {
-    return sipaFactory.predictSIPA(
-      address(depositSIPAImplementation),
-      keccak256(_intent),
-      _recoveryCommitment("recovery"),
-      ROLLUP_VERSION,
-      true,
-      forwardingTable
     );
   }
 

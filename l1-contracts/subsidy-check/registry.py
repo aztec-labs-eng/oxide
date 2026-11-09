@@ -89,6 +89,12 @@ DEPOSIT_QUOTE = "test/subsidy-check/subsidies/DepositSubsidy.quote.t.sol"
 DEPOSIT_METER = "test/subsidy-check/subsidies/DepositSubsidy.meter.t.sol"
 DEPOSIT_PAYMENT = "test/subsidy-check/subsidies/DepositSubsidy.payment.t.sol"
 DEPOSIT_FARM_SAFETY = "test/subsidy-check/subsidies/DepositSubsidy.farmSafety.t.sol"
+DEPOSIT_ADMIN = "test/subsidy-check/subsidies/DepositSubsidy.admin.t.sol"
+DEPOSIT_RELAYS = "test/subsidy-check/subsidies/DepositSubsidy.executorPath.t.sol"
+DEPOSIT_DEPLOY_ENTRY = "test/subsidy-check/subsidies/DepositSubsidy.deployAndSweep.t.sol"
+DEPOSIT_INTENTS = "test/subsidy-check/subsidies/DepositSubsidy.intentPricing.t.sol"
+DEPOSIT_MINIMUM_CREDIT = "test/subsidy-check/subsidies/DepositSubsidy.minCreditedAmount.t.sol"
+DEPOSIT_CEILINGS = "test/subsidy-check/subsidies/DepositSubsidy.sweepGas.t.sol"
 MIGRATION_QUOTE = "test/subsidy-check/subsidies/MigrationSubsidy.quote.t.sol"
 MIGRATION_FARM_SAFETY = "test/periphery/migration/MigrationSubsidy.farmSafety.t.sol"
 
@@ -176,6 +182,12 @@ SUBSIDIES = {
                 "test_GivenATargetPayoutAbove2To128_ThenTheSubsidyIsTheCap",
                 "testFuzz_GivenATokenWithAnyDecimals_ThenTheTokenWeiPerEthScalesWithItsDecimals",
                 "test_GivenASixDecimalToken_ThenTheQuotePaysTheGasInTheUnitsOfTheToken",
+                "testFuzz_GivenAnyFeedRound_ThenThePriceIsReadOnlyWhileItIsFreshAndNotNegative",
+                "test_GivenAFeedAtTheMaxAge_ThenTheQuoteIsPriced",
+                "test_GivenAFeedOneSecondPastTheMaxAge_ThenTheQuoteIsZero",
+                "test_GivenAFeedDatedOneSecondAhead_ThenTheQuoteIsZero",
+                "test_GivenAZeroFeedAnswer_ThenTheQuoteIsZero",
+                "test_GivenANegativeFeedAnswer_ThenTheQuoteIsZero",
             ),
             *suite(
                 DEPOSIT_METER,
@@ -191,12 +203,62 @@ SUBSIDIES = {
                 "testFuzz_GivenATokenThatItDoesNotRoute_ThenTheCeilingIsZero",
                 "testFuzz_GivenARelayerTransaction_ThenTheMeterKeepsTheExecutorContext",
                 "test_GivenARoutedToken_ThenTheCeilingAddsItsAllowances",
+                "testFuzz_GivenACeilingForEachIntent_ThenEachIntentGetsItsOwn",
+                "testFuzz_GivenAnyCalldata_ThenTheMeterPricesItAtTheEvmCost",
+                "test_GivenEachLengthOfAPartialWord_ThenTheMeterPricesTheCalldataAtTheEvmCost",
+                "test_GivenZeroPaddedCalldata_ThenTheMeterPricesEachZeroByteAtTheEvmCost",
             ),
             *suite(
                 DEPOSIT_FARM_SAFETY,
                 "DepositSubsidyFarmSafetyTest",
                 *FARM_SAFETY,
                 "test_GivenACreditAtTheMinimum_ThenTheRelayIsPaidAsWithNoMinimumAndOneTokenWeiBelowIsNot",
+            ),
+            *suite(
+                DEPOSIT_ADMIN,
+                "DepositSubsidyAdminTest",
+                "test_GivenConstructed_ThenImmutablesDerivedFromGateway",
+                "test_GivenConstructed_ThenPriceFeedStored",
+                "test_GivenConstructed_ThenOwnerIsConstructorArg",
+                "test_GivenZeroOwner_WhenConstructed_ThenReverts",
+                "test_GivenCodelessFeed_WhenConstructed_ThenReverts",
+                "test_GivenFeedWithout8Decimals_WhenConstructed_ThenReverts",
+                "test_GivenInitialCeilings_WhenConstructed_ThenEachIntentHasItsCeiling",
+                "test_GivenOwner_WhenSetDepositConfig_ThenStoresAndAnnounces",
+                "test_GivenNonOwner_WhenSetDepositConfig_ThenReverts",
+                "test_GivenOwner_WhenSetSweepGasCeiling_ThenStoresAndEmits",
+                "test_GivenNonOwner_WhenSetSweepGasCeiling_ThenReverts",
+                "test_GivenOwner_WhenDefundCalled_ThenTransfersFullBalanceToOwner",
+                "test_GivenNonOwner_WhenDefundCalled_ThenReverts",
+            ),
+            *suite(
+                DEPOSIT_RELAYS,
+                "DepositSubsidyExecutorPathTest",
+                "test_GivenZeroPaddedProofs_ThenThePaddingIsPricedAtWhatItCosts",
+            ),
+            *suite(
+                DEPOSIT_DEPLOY_ENTRY,
+                "DepositSubsidyDeployAndSweepTest",
+                "test_GivenACeilingBoundSIPAAlreadyDeployed_WhenDeployAndSweep_ThenItGetsNoDeployAllowance",
+                "test_GivenAnUnknownToken_WhenDeployAndSweepDeploys_ThenNothingIsPriced",
+            ),
+            *suite(
+                DEPOSIT_INTENTS,
+                "DepositSubsidyIntentPricingTest",
+                "test_GivenAnAnswerThatWouldOverflowTheQuote_ThenTheSweepStillLands",
+                "test_GivenAnAddPasskeyCeilingOfZero_ThenAnAddPasskeySweepDrawsNothingWhileADepositSweepIsPaid",
+            ),
+            *suite(
+                DEPOSIT_MINIMUM_CREDIT,
+                "DepositSubsidyMinCreditedAmountUsdcTest",
+                "test_GivenAUsdcCreditBelowTheMinimum_ThenTheSweepLandsWithoutASubsidy",
+                "test_GivenAUsdcCreditAtTheMinimum_ThenItIsPaid",
+            ),
+            *suite(
+                DEPOSIT_CEILINGS,
+                "DepositSubsidySweepGasTest",
+                "test_GivenAWarmResweepThroughTheDeployEntry_ThenItDrawsNoDeployAllowance",
+                "test_GivenTheCheapestRegistration_ThenTheMeterBindsRatherThanTheCeiling",
             ),
             *suite(
                 DEPOSIT_PAYMENT,
