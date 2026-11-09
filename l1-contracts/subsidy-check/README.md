@@ -37,7 +37,7 @@ This README uses the terms of [subsidy.md](../../engineering-design-docs/subsidy
 | `DepositSubsidy` | `subsidy`, as [subsidy.md](../../engineering-design-docs/subsidy.md#terms) defines it | `DepositSubsidy.quote.t.sol` |
 | `MigrationSubsidy` | The gas that it measures, plus `targetRelayerProfit`. The subsidy alone pays the relayer. | `MigrationSubsidy.quote.t.sol` |
 
-- The migration subsidy pays a profit on purpose, so no test requires that a relayer gains nothing, and it has no farm-safety property (`registry.NO_FARM_SAFETY`, OX-2438). Its tests stay in `test/periphery/migration/`, which `registry.ALLOWED_OUTSIDE` allows by name. `test/periphery/migration/MigrationSubsidy.farmSafety.t.sol` shows that it pays only for a relayer transaction from a frozen portal, one time for each migration, and only at or above `minMigratedAmount`.
+- The migration subsidy pays a profit on purpose, so no test requires that a relayer gains nothing, and it has no farm-safety property. `test/periphery/migration/MigrationSubsidy.farmSafety.t.sol` shows that it pays only for a relayer transaction from a frozen portal, one time for each migration, and only at or above `minMigratedAmount`.
 
 ## Deposit meter
 
@@ -108,7 +108,7 @@ The corner tests use the bounds in `gas.json`. `test/subsidy-check/fork/DepositS
 
 ### Where the subsidy tests are
 
-Each subsidy test is in `test/subsidy-check/`, and an entry names it. The check fails on a `*Subsidy*` test file outside it that `ALLOWED_OUTSIDE` does not allow by name, and on a test in it that no entry names. Do not write a relay-pricing or ceiling-calibration test by hand: add a gas row.
+Each subsidy test is in `test/subsidy-check/`, and the registry names it. The check fails on a subsidy test elsewhere and on a test there that the registry does not name. Do not write a relay-pricing or ceiling-calibration test by hand: add a gas row.
 
 The check reads the source, so it does not find every subsidy. A reviewer must ask for an entry for a free function that reads the gas price, a contract that gets the gas price as an argument, and a contract that prices through an external call.
 
@@ -123,5 +123,3 @@ python3 -I l1-contracts/subsidy-check/report.py
 ## Limits
 
 Forge tests fixed inputs and samples, not every input. A change that is wrong only at inputs that no fixed test uses and the fuzzer does not sample can pass.
-
-The location rule reads file names. A subsidy test in a file whose name does not contain `Subsidy`, outside `test/subsidy-check/`, is found only by a reviewer.
