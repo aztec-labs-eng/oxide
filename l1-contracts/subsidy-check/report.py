@@ -1,7 +1,7 @@
 """The config report: for each mainnet flow, the gas of its relay on the fork and its limits under the config.
 
-It runs the gas-row pins and the settlements (test/subsidy-check/fork/DepositSubsidy.{gasRows,settlements}.fork.t.sol) with
-`forge test --json`, reads their logs, and prints one table row for each flow:
+It runs the gas-row pins and the settlements (test/subsidy-check/fork/*.{gasRows,settlements}.fork.t.sol) with
+`forge test --json`, reads their logs, and prints one table row for each deposit flow:
 
 - the measured relay, which is the zero-cover execution that the relayer simulates first: the gross gas, the refund
   that the meter estimates and the refund that the EVM gave (`vm.lastCallGas().gasRefunded`), the gas that the
@@ -11,6 +11,10 @@ It runs the gas-row pins and the settlements (test/subsidy-check/fork/DepositSub
 - the highest gas price at which the flow is live at its gas bounds, at ETH $5,000 and at the fork's ETH price, and the
   smallest cap and profit that make it live at its target. A search over the integer formula of `_quoteSubsidy` gives
   these.
+
+For each withdrawal flow, it prints the measured relay and the chain gas at the corner as for a deposit, then the tip
+at the corner (the relayer min tip at the ceiling of the flow's payout route), the smallest tip that makes the flow live
+at the target on its measured chain gas, and their difference. A negative margin is a known gap.
 
 The report checks its formula against the production quote: at each flow's corner, the formula must give the payout and
 the required payout that the settlement logged, and at the gas bounds it must give the live or gap split of the corner
@@ -40,7 +44,7 @@ WAD = 10**18
 GWEI = 10**9
 FEED_TO_TOKEN_WEI = 10**10
 STEP = WAD // 100
-FORK_TESTS = "test/subsidy-check/fork/DepositSubsidy.{gasRows,settlements}.fork.t.sol"
+FORK_TESTS = "test/subsidy-check/fork/{DepositSubsidy,StablecoinWithdrawalSubsidy}.{gasRows,settlements}.fork.t.sol"
 PAIR = re.compile(r"([a-z][a-z -]*?) (\d+)")
 SETTLEMENT_LOGS = (
     "zero-cover gas",
@@ -65,6 +69,41 @@ def quote(fee: int, priced: int, token_per_eth: int, profit: int, cap: int, pot:
     if target <= fee:
         return 0
     return min(target - fee, cap, pot)
+
+
+WITHDRAWAL_SETTLEMENT_LOGS = (
+    "zero-cover gas",
+    "zero-cover gross",
+    "zero-cover refund",
+    "fork priced",
+    "corner tip",
+    "route ceiling",
+    "chain cover",
+    "chain priced",
+    "escalations",
+    "corner payout",
+    "corner required",
+)
+
+
+def withdrawal_quote(priced: int, token_per_eth: int, start: int, cap: int, pot: int, gas_price: int) -> int:
+    """The integer formula of StablecoinWithdrawalSubsidy._quoteSubsidy, at a gas price that the subsidy prices whole."""
+    if gas_price <= start:
+        return 0
+    return min(priced * (gas_price - start) * token_per_eth // WAD, cap, pot)
+
+
+def withdrawal_min_tip(f: flows.WithdrawalFlow, ceiling: int, gas_price: int, token_per_eth: int) -> int:
+    """The relayer min tip of the l1-observer (withdrawalMinTip) at a route ceiling: the cost less the subsidy."""
+    cost = required(ceiling, gas_price, token_per_eth)
+    return max(cost - withdrawal_quote(ceiling, token_per_eth, f.start, f.cap, f.cap, gas_price), 0)
+
+
+def withdrawal_live(f: flows.WithdrawalFlow, ceiling: int) -> bool:
+    r = flows.ETH_USD_MAX * FEED_TO_TOKEN_WEI
+    tip = withdrawal_min_tip(f, ceiling, f.target, r)
+    paid = withdrawal_quote(f.priced, r, f.start, f.cap, f.cap, f.target)
+    return tip + paid >= required(f.cover, f.target, r) + 1
 
 
 def required(cover: int, gas_price: int, token_per_eth: int) -> int:
@@ -220,6 +259,37 @@ def main() -> int:
     print("| --- | ---: | ---: | ---: |")
     for row, p in pins.items():
         print(f"| {row} | {p['holder tx gas']} | {p['holder priced']} | {p['holder tx gas'] - p['holder priced']} |")
+    withdrawals, withdrawal_problems, _ = flows.withdrawal_flows()
+    errors += withdrawal_problems
+    print()
+    print("| Withdrawal flow | Gross | Refund | Charged | Priced | Unpriced (fork) | Chain cover | Chain priced |"
+          " Raises | Corner cost | Corner tip | Min tip | Margin |")  # fmt: skip
+    print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    corner = flows.ETH_USD_MAX * FEED_TO_TOKEN_WEI
+    for f in withdrawals:
+        s = settlements.get(f.variant, {})
+        missing = [name for name in WITHDRAWAL_SETTLEMENT_LOGS if name not in s]
+        if missing:
+            errors.append(f"{f.id}: its settlement did not log {', '.join(missing)}")
+            continue
+        tip = withdrawal_min_tip(f, s["route ceiling"], f.target, corner)
+        if tip != s["corner tip"]:
+            errors.append(f"{f.id}: the formula gives the corner tip {tip}, the production quote {s['corner tip']}")
+        paid = withdrawal_quote(s["chain priced"], corner, f.start, f.cap, 2**128, f.target)
+        corner_cost = required(s["chain cover"], f.target, corner)
+        if (tip + paid, corner_cost + 1) != (s["corner payout"], s["corner required"]):
+            errors.append(f"{f.id}: the formula gives {tip + paid}, {corner_cost + 1} at the corner, the production "
+                          f"quote {s['corner payout']}, {s['corner required']}")  # fmt: skip
+        if withdrawal_live(f, s["route ceiling"]) == (f.id in flows.GAP_FLOWS):
+            errors.append(f"{f.id}: the formula and flows.GAP_FLOWS disagree at the gas bounds")
+        min_tip = max(corner_cost + 1 - paid, 0)
+        margin = (tip - min_tip) / WAD
+        print(
+            f"| {f.variant} | {s['zero-cover gross']} | {s['zero-cover refund']} | {s['zero-cover gas']} | "
+            f"{s['fork priced']} | {s['zero-cover gas'] - s['fork priced']} | {s['chain cover']} | "
+            f"{s['chain priced']} | {s['escalations']} | {tokens(corner_cost)} | {tokens(tip)} | {tokens(min_tip)} | "
+            f"{margin:+.4f} |"
+        )
     if eth_fork is not None:
         print(f"\nThe fork's ETH price: ${eth_fork / 10**8:,.2f}.")
     for error in errors:
