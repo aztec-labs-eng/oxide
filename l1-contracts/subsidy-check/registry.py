@@ -15,7 +15,9 @@ fails when:
 
 - a subsidy is not in the registry, or the registry names a contract that is not a subsidy (a stale entry);
 - another contract or library under src has the name of a subsidy;
-- a tested subsidy names no test;
+- a tested subsidy names no test, or does not name the farm-safety property (`FARM_SAFETY`): one fuzz test over each
+  caller shape and one fixed test of each shape, from test/subsidy-check/subsidies/SubsidyFarmSafety.sol. A subsidy in
+  `NO_FARM_SAFETY` has a reason instead;
 - a named test is outside the subsidy tests (`EVIDENCE`), or in a test contract whose name does not start with its
   subsidy's name;
 - a named test is not in the results, did not pass, or was skipped, or a result is malformed;
@@ -86,8 +88,21 @@ def suite(path: str, contract: str, *functions: str) -> tuple[str, ...]:
 DEPOSIT_QUOTE = "test/subsidy-check/subsidies/DepositSubsidy.quote.t.sol"
 DEPOSIT_METER = "test/subsidy-check/subsidies/DepositSubsidy.meter.t.sol"
 DEPOSIT_PAYMENT = "test/subsidy-check/subsidies/DepositSubsidy.payment.t.sol"
+DEPOSIT_FARM_SAFETY = "test/subsidy-check/subsidies/DepositSubsidy.farmSafety.t.sol"
 MIGRATION_QUOTE = "test/subsidy-check/subsidies/MigrationSubsidy.quote.t.sol"
 MIGRATION_FARM_SAFETY = "test/periphery/migration/MigrationSubsidy.farmSafety.t.sol"
+
+
+# The farm-safety property (README.md#farm-safety). Each tested subsidy names both tests, which its test contract inherits
+# from SubsidyFarmSafety, except a subsidy in NO_FARM_SAFETY.
+FARM_SAFETY = (
+    "testFuzz_GivenAnyCaller_ThenOnlyARelayerTransactionDrawsFromThePot",
+    "test_GivenEachCaller_ThenOnlyARelayerTransactionDrawsFromThePot",
+)
+NO_FARM_SAFETY = {
+    "MigrationSubsidy": "It pays a profit to the relayer on purpose, so a relayer gains from its own migration. Its "
+    "eligibility tests are in MigrationSubsidy.farmSafety.t.sol until OX-2438 gives it the property.",
+}
 
 
 def gas_row_pins() -> tuple[str, ...]:
@@ -174,8 +189,14 @@ SUBSIDIES = {
                 "testFuzz_GivenACeiling_ThenThePricedGasIsAtMostTheCeilingPlusTheFreshBalanceGas",
                 "testFuzz_GivenACeilingOfZero_ThenEveryTokenGetsAZeroCeiling",
                 "testFuzz_GivenATokenThatItDoesNotRoute_ThenTheCeilingIsZero",
+                "testFuzz_GivenARelayerTransaction_ThenTheMeterKeepsTheExecutorContext",
                 "test_GivenARoutedToken_ThenTheCeilingAddsItsAllowances",
-                "testFuzz_GivenEachCallerRelayerAndPayoutCategory_ThenOnlyARelayerTransactionIsMetered",
+            ),
+            *suite(
+                DEPOSIT_FARM_SAFETY,
+                "DepositSubsidyFarmSafetyTest",
+                *FARM_SAFETY,
+                "test_GivenACreditAtTheMinimum_ThenTheRelayIsPaidAsWithNoMinimumAndOneTokenWeiBelowIsNot",
             ),
             *suite(
                 DEPOSIT_PAYMENT,
@@ -573,6 +594,7 @@ def problems(
     entries: dict = SUBSIDIES,
     root: pathlib.Path = L1,
     sources: dict | None = None,
+    no_farm_safety: dict = NO_FARM_SAFETY,
 ) -> list[str]:
     """The problems of the registry. With no `contracts`, it reads l1-contracts/src for them and for `sources`."""
     found = []
@@ -585,6 +607,11 @@ def problems(
         found.append(f"{name} is a subsidy ({contracts[name]}) with no entry in the registry: test or exempt it")
     for name in sorted(entries.keys() - contracts.keys()):
         found.append(f"the registry names {name}, which is not a subsidy under l1-contracts/src")
+    for name, reason in sorted(no_farm_safety.items()):
+        if not isinstance(entries.get(name), Tested):
+            found.append(f"{name} has no farm-safety property, but it is not a tested subsidy in the registry")
+        elif not reason.strip():
+            found.append(f"{name}: has no farm-safety property and gives no reason")
     results = Results(raw)
     found += results.problems
     named: dict[str, str] = {}
@@ -600,6 +627,13 @@ def problems(
             continue
         if not entry.tests:
             found.append(f"{name}: names no test")
+        if name not in no_farm_safety:
+            functions = {m.group("function") for m in map(TEST_ID.match, entry.tests) if m}
+            for function in FARM_SAFETY:
+                if function not in functions:
+                    found.append(
+                        f"{name}: names no {function}: give it the farm-safety property (README.md#farm-safety)"
+                    )
         for test_id in (*entry.tests, *(gap.test for gap in entry.gaps)):
             if test_id in named:
                 found.append(f"{name}: {test_id} is named twice (also by {named[test_id]})")

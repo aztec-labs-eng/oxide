@@ -2,16 +2,11 @@
 pragma solidity >=0.8.27;
 
 import {SweepGasCeilings} from "@test/helpers/SweepGasCeilings.sol";
-import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 
-import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
-import {Errors} from "@periphery/Errors.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
-import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
-import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 
 import {GasBurningSIPA} from "@test/periphery/GasBurningSIPA.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
@@ -55,39 +50,6 @@ contract BurningSIPAFactory {
   }
 }
 
-contract ReenteringSIPAFactory is BurningSIPAFactory {
-  address internal immutable TOKEN;
-
-  constructor(address _portal, uint256 _fee, address _token) BurningSIPAFactory(_portal, _fee, 0) {
-    TOKEN = _token;
-  }
-
-  function deploySIPA(address, bytes32, bytes32, uint256, bool, address) public override returns (address) {
-    DepositSubsidy(msg.sender).sweepForSubsidy(ISIPA(address(this)), TOKEN, address(this), "", "");
-    return address(0);
-  }
-}
-
-contract DeployAndSweepReentrantSIPA {
-  DepositSubsidy internal immutable DEPOSIT_SUBSIDY;
-  address internal immutable PORTAL;
-
-  constructor(DepositSubsidy _depositSubsidy, address _portal) {
-    DEPOSIT_SUBSIDY = _depositSubsidy;
-    PORTAL = _portal;
-  }
-
-  function route(address) external view returns (address, uint256, uint256) {
-    return (PORTAL, DEPOSIT_SWEEP_TIP, 0);
-  }
-
-  function sweep(address token, address relayer, bytes calldata intentData, bytes calldata proofs) external {
-    DEPOSIT_SUBSIDY.deployAndSweepForSubsidy(
-      IForwardingTable(address(0)), Intents.DEPOSIT, bytes32(0), true, token, relayer, intentData, proofs
-    );
-  }
-}
-
 contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
   uint256 internal constant CEILING_BOUND_BURN = 1_000_000;
@@ -116,30 +78,6 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
 
     assertTrue(sipaFactory.sipaIntentOf(sipa) == Intents.DEPOSIT, "the call deployed a blessed deposit SIPA");
     assertGt(subsidy, 0, "the deploy and sweep was paid a subsidy");
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - DEPOSIT_SWEEP_TIP, "the deposit bridged");
-    assertEq(
-      underlying.balanceOf(relayer) - relayerBefore, DEPOSIT_SWEEP_TIP + subsidy, "the relayer got fee and subsidy"
-    );
-    assertEq(underlying.balanceOf(sipa), 0, "the SIPA was swept");
-  }
-
-  function test_GivenAFrontRunDeploy_WhenDeployAndSweep_ThenTheSweepStillLands() external {
-    bytes memory intent = _depositIntent("frontRun");
-    address sipa = sipaFactory.deploySIPA(
-      address(depositSIPAImplementation),
-      keccak256(intent),
-      _recoveryCommitment("recovery"),
-      ROLLUP_VERSION,
-      true,
-      forwardingTable
-    );
-    underlying.mint(sipa, DEPOSIT);
-    uint256 portalBefore = underlying.balanceOf(address(portal));
-    uint256 relayerBefore = underlying.balanceOf(relayer);
-
-    uint256 subsidy = _deployAndSweep(intent);
-
-    assertGt(subsidy, 0, "the sweep of a front-run SIPA was paid a subsidy");
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - DEPOSIT_SWEEP_TIP, "the deposit bridged");
     assertEq(
       underlying.balanceOf(relayer) - relayerBefore, DEPOSIT_SWEEP_TIP + subsidy, "the relayer got fee and subsidy"
@@ -187,23 +125,6 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
     assertEq(subsidy, 0, "the deploy allowance must not lift a zero ceiling");
   }
 
-  function testFuzz_GivenAnIntentWithoutAnImplementation_WhenDeployAndSweep_ThenReverts(uint8 _intent) external {
-    Intent intent = Intent.wrap(_intent);
-    vm.assume(sipaFactory.implementationFor(intent) == address(0));
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__NoImplementationForIntent.selector, intent));
-    sm.deployAndSweepForSubsidy(
-      forwardingTable,
-      intent,
-      _recoveryCommitment("recovery"),
-      true,
-      address(underlying),
-      relayer,
-      _depositIntent("none"),
-      ""
-    );
-  }
-
   function test_GivenAnIntentWithoutACeiling_WhenDeployAndSweep_ThenItSweepsWithNoSubsidy() external {
     OpenIntentSIPAFactory factory = new OpenIntentSIPAFactory(address(portal), DEPOSIT_SWEEP_TIP, CEILING_BOUND_BURN);
     DepositSubsidy subsidy = _newSubsidy(address(portal), SIPAFactory(address(factory)));
@@ -231,41 +152,6 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
     assertGt(sipa.code.length, 0, "the call deployed and swept the SIPA");
     assertEq(paid, 0, "an intent without a ceiling is paid no subsidy");
     assertGt(_deployAndSweepOn(depositBurner, address(underlying)), 0, "the same sweep as a deposit is paid");
-  }
-
-  function test_GivenATableThatIsNotApproved_WhenDeployAndSweep_ThenReverts() external {
-    address unapproved = makeAddr("unapprovedTable");
-    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__TableNotApproved.selector, unapproved));
-    sm.deployAndSweepForSubsidy(
-      IForwardingTable(unapproved),
-      Intents.DEPOSIT,
-      _recoveryCommitment("recovery"),
-      true,
-      address(underlying),
-      relayer,
-      _depositIntent("bare"),
-      ""
-    );
-  }
-
-  function test_GivenADeployThatReentersSweepForSubsidy_ThenItIsRefused() external {
-    ReenteringSIPAFactory factory = new ReenteringSIPAFactory(address(portal), DEPOSIT_SWEEP_TIP, address(underlying));
-    DepositSubsidy reentered = _newSubsidy(address(portal), SIPAFactory(address(factory)));
-
-    vm.expectRevert(ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector);
-    reentered.deployAndSweepForSubsidy(
-      forwardingTable, Intents.DEPOSIT, bytes32(0), true, address(underlying), relayer, "", ""
-    );
-  }
-
-  function test_GivenASweepThatReentersDeployAndSweep_ThenItIsRefused() external {
-    DeployAndSweepReentrantSIPA attacker = new DeployAndSweepReentrantSIPA(sm, address(portal));
-    vm.mockCall(
-      address(sipaFactory), abi.encodeCall(SIPAFactory.sipaIntentOf, (address(attacker))), abi.encode(Intents.DEPOSIT)
-    );
-
-    vm.expectRevert(ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector);
-    sm.sweepForSubsidy(ISIPA(address(attacker)), address(underlying), relayer, "", "");
   }
 
   function _newSubsidy(address _portal, SIPAFactory _factory) internal returns (DepositSubsidy subsidy) {

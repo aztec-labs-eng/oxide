@@ -29,17 +29,37 @@ This README uses the terms of [subsidy.md](../../engineering-design-docs/subsidy
 - **Lower prices**: a transaction that is live stays live at every lower gas price and ETH price. See [Lower prices](#lower-prices).
 - **Exact quote**: for each input up to 2^128 token-wei, the subsidy is its pricing formula. This includes a gas cost above 2^128 token-wei before the cap applies. No real flow gets near these values, but the code accepts them.
 - **Token decimals**: `tokenWeiPerEth` is the feed price × 10^decimals / 10^8 for a token with 0 to 36 decimals. A quote in a 6-decimal token pays the gas in the units of that token.
+- **Farm safety**: only a relayer transaction draws from the pot. See [Farm safety](#farm-safety).
 
 | Subsidy | What it pays | Tests |
 | --- | --- | --- |
 | `DepositSubsidy` | `subsidy`, as [subsidy.md](../../engineering-design-docs/subsidy.md#terms) defines it | `DepositSubsidy.quote.t.sol` |
 | `MigrationSubsidy` | The gas that it measures, plus `targetRelayerProfit`. The subsidy alone pays the relayer. | `MigrationSubsidy.quote.t.sol` |
 
-- The migration subsidy pays a profit on purpose, so no test requires that a relayer gains nothing. `test/periphery/migration/MigrationSubsidy.farmSafety.t.sol` shows that it pays only for a relayer transaction from a frozen portal, one time for each migration, and only at or above `minMigratedAmount`.
+- The migration subsidy pays a profit on purpose, so no test requires that a relayer gains nothing, and it has no farm-safety property (`registry.NO_FARM_SAFETY`, OX-2438). `test/periphery/migration/MigrationSubsidy.farmSafety.t.sol` shows that it pays only for a relayer transaction from a frozen portal, one time for each migration, and only at or above `minMigratedAmount`.
 
 ## Deposit meter
 
-The deposit subsidy measures the gas of its own call, and calculates the rest of the [relayer transaction](../../engineering-design-docs/subsidy.md#relayer-transaction). `DepositSubsidy.meter.t.sol` shows that `subsidyGas` is at most the gas that the transaction is charged, that the ceiling limits it, and that the meter starts only for a relayer transaction. `DepositSubsidy.payment.t.sol` tests the payment through the real `OperationExecutor`.
+The deposit subsidy measures the gas of its own call, and calculates the rest of the [relayer transaction](../../engineering-design-docs/subsidy.md#relayer-transaction). `DepositSubsidy.meter.t.sol` shows that `subsidyGas` is at most the gas that the transaction is charged, that the ceiling limits it, and that the meter keeps the executor's context of a relayer transaction. `DepositSubsidy.payment.t.sol` tests the payment through the real `OperationExecutor`. [Farm safety](#farm-safety) tests which calls are relayer transactions.
+
+## Farm safety
+
+The farm-safety property shows that only a [relayer transaction](../../engineering-design-docs/subsidy.md#relayer-transaction) draws from the pot. `test/subsidy-check/subsidies/SubsidyFarmSafety.sol` has the caller shapes and the assertion. For each shape, the test sends one call through the real `OperationExecutor`, the real subsidy and the real portal. Then:
+
+- A relayer transaction draws more than 0 from the pot, and the relayer gets the draw and the fee.
+- Each other shape leaves the pot unchanged. The call can revert or land. A subsidy names the shapes whose operation must still run, as [Relayer transaction](../../engineering-design-docs/subsidy.md#relayer-transaction) says, and the test fails when one of them reverts.
+
+The shared shapes are: a code-free EOA (the relayer transaction), a contract caller, a contract that calls from its constructor, an EOA with an EIP-7702 delegation, a batch of two relays, a target that calls the subsidy, another `OperationExecutor` with the same code, an executor with other code, a direct call to the subsidy, a nested call through the executor, another payout token, and a replay of a relayer transaction. For a deposit, a replay is a second sweep of a SIPA that the first sweep emptied: a SIPA that gets a new deposit has a new sweep to pay. The fuzz test samples a shape, a caller and the parts of the relay that apply. A fixed test sends each shape one time, and its relayer transaction is the positive witness.
+
+Each shape changes one thing from the relayer transaction and keeps all the rest eligible, so a subsidy that drops a check pays it. A shape that only one subsidy has is a value of that subsidy's hooks. For example, the deposit subsidy adds a SIPA of another factory or of another portal, a table that is not approved, an intent with no implementation, three nested sweeps, a sweep that fails, and a credit under the minimum.
+
+To give a subsidy the property:
+
+- Make a test contract that inherits its subsidy's fixture and `SubsidyFarmSafety`, and implement the hooks: the subsidy, its token, its executor, its pot, the fee that the relayer gets, the fuzzed parts of a relay, the call of relay `i` for a given executor, the subsidy's own shapes, and the shapes whose operation must still run. `DepositSubsidy.farmSafety.t.sol` is an example.
+- Add a fixed test at each boundary of an own shape, for example a credit at the minimum.
+- Name the two tests of the property in the subsidy's entry. `registry.py` fails a tested subsidy that does not name `testFuzz_GivenAnyCaller_ThenOnlyARelayerTransactionDrawsFromThePot` and `test_GivenEachCaller_ThenOnlyARelayerTransactionDrawsFromThePot`, unless `NO_FARM_SAFETY` gives the reason.
+
+The property tests the pot, not the refusal. When two checks refuse one call, for example the subsidy and the SIPA factory both refuse a table that is not approved, the property does not show which check refused it.
 
 ## Write a property test
 

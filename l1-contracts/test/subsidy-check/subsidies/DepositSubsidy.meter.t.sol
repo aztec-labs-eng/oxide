@@ -211,35 +211,20 @@ contract DepositSubsidyMeterTest is DepositSubsidySetup {
     );
   }
 
-  function testFuzz_GivenEachCallerRelayerAndPayoutCategory_ThenOnlyARelayerTransactionIsMetered(
+  function testFuzz_GivenARelayerTransaction_ThenTheMeterKeepsTheExecutorContext(
     uint256 _startGas,
-    uint32 _headGas,
-    bool _startedEmpty,
-    uint256 _seed
+    uint256 _headGas,
+    bool _startedEmpty
   ) external {
-    address other = address(uint160(uint256(keccak256(abi.encode(_seed, "other")))));
-    for (uint256 category = 0; category < 16; category++) {
-      bool fromExecutor = category & 1 != 0;
-      bool relayerIsExecutor = category & 2 != 0;
-      bool direct = category & 4 != 0;
-      bool payoutIsToken = category & 8 != 0;
-      executor.set(direct, _startedEmpty, payoutIsToken ? address(token) : other, _headGas);
-      vm.prank(fromExecutor ? address(executor) : other);
-      DepositSubsidy.Meter memory meter =
-        subsidy.exposedOpenMeter(_startGas, relayerIsExecutor ? address(executor) : other);
+    uint256 headGas = bound(_headGas, 0, type(uint128).max);
+    executor.set(true, _startedEmpty, address(token), headGas);
+    vm.prank(address(executor));
+    DepositSubsidy.Meter memory meter = subsidy.exposedOpenMeter(_startGas, address(executor));
 
-      bool relayerTransaction = fromExecutor && relayerIsExecutor && direct && payoutIsToken;
-      assertEq(meter.relayerTransaction, relayerTransaction, "the meter marks the wrong calls as relayer transactions");
-      assertEq(meter.startGas, _startGas, "the meter loses its start gas");
-      if (relayerTransaction) {
-        assertEq(meter.executorHeadGas, _headGas, "the meter loses the executor's head gas");
-        assertEq(meter.executorStartedEmpty, _startedEmpty, "the meter loses the executor's start balance");
-        assertGt(meter.calldataGas, 0, "the meter prices no calldata");
-      } else {
-        assertEq(meter.executorHeadGas, 0, "a call that is not a relayer transaction reads head gas");
-        assertEq(meter.calldataGas, 0, "a call that is not a relayer transaction prices calldata");
-        assertFalse(meter.executorStartedEmpty, "a call that is not a relayer transaction reads the executor");
-      }
-    }
+    assertTrue(meter.relayerTransaction, "the meter does not mark a relayer transaction");
+    assertEq(meter.startGas, _startGas, "the meter loses its start gas");
+    assertEq(meter.executorHeadGas, headGas, "the meter loses the executor's head gas");
+    assertEq(meter.executorStartedEmpty, _startedEmpty, "the meter loses the executor's start balance");
+    assertGt(meter.calldataGas, 0, "the meter prices no calldata");
   }
 }
