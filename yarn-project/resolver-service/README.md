@@ -45,6 +45,8 @@ heartbeat from the last ten poll intervals. The watcher writes that heartbeat on
 
 The gateway refuses a name with 409 (outcome `undepositable_portal`) when the operator entry's forwarding table serves a rollup version other than the user record's, or when no deposit token has a table row whose portal is open on the canonical rollup. This stops payers from funding a SIPA on an old rollup.
 
+The gateway answers 400 (outcome `invalid_request`) to a request whose `{data}` is not `resolve(bytes,bytes)` calldata that wraps `addr(bytes32)`, or whose POST body is not JSON `{sender, data}`. It does not log this answer at error level, so a scanner does not look like a gateway fault.
+
 Which address the limiter buckets by depends on `OXIDE_RESOLVER_PROXY_KIND`, and every value is load-bearing: pick the
 wrong hop and a client either forges its own bucket per request or every client collapses into a single bucket keyed by
 the proxy's address. The prod gateway sits behind CloudFront in front of API Gateway (`cloudfront`), reading
