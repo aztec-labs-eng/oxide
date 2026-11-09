@@ -305,7 +305,6 @@ test('an app entry has the ordered public field list, with a list of bridges', (
     'fpcFunder',
     'fpcBeneficiary',
     'fpcBeneficiarySalt',
-    'proverSubsidy',
     'withdrawalSubsidy',
     'plainWithdrawalExecutor',
     'firstProverProofSubmitter',
@@ -390,7 +389,7 @@ test('catalog checks reject records that do not form one deployment', () => {
   superseded.store.addRecord(
     bridgeUnit,
     'brg-dai-v7',
-    { ...superseded.bridge, proverSubsidy: hex('D', 40) },
+    { ...superseded.bridge, fpcFunder: hex('D', 40) },
     { previous: superseded.bridgeRef },
   );
   assert.throws(

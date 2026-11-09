@@ -19,7 +19,7 @@ import {V5Caps} from "./V5Caps.sol";
 import {IV5OxidePortal} from "./IV5OxidePortal.sol";
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {V5ProverClaimLib} from "./V5ProverClaimLib.sol";
-import {IProverSubsidy} from "@core/interfaces/IProverSubsidy.sol";
+import {IV5ProverSubsidy} from "./IV5ProverSubsidy.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IV5NitroValidator, V5TEERegistrationLib} from "./V5TEERegistrationLib.sol";
 import {V5OxideConstants} from "./V5OxideConstants.sol";
@@ -477,7 +477,7 @@ contract V5OxidePortal is V5Caps, Ownable, ReentrancyGuardTransient, IV5OxidePor
     _assertTeeActive(signer);
   }
 
-  function claimProverTips(IProverSubsidy _proverSubsidy, IV5OxidePortal.ProverTipClaim[] calldata _claims)
+  function claimProverTips(IV5ProverSubsidy _proverSubsidy, IV5OxidePortal.ProverTipClaim[] calldata _claims)
     external
     nonReentrant
     returns (uint256 totalSubsidy)

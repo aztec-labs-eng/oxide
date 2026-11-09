@@ -122,13 +122,3 @@ variable "plainWithdrawalExecutorFee" {
 variable "fpcBeneficiary" {
   type = bytes32
 }
-
-variable "subsidyPolicyEnabled" {
-  type = bool
-  default = false
-}
-
-variable "subsidyPerProverClaim" {
-  type = string
-  default = "0"
-}

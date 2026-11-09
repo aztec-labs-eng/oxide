@@ -43,7 +43,6 @@ export { LifiIntentAdapterAbi, LifiIntentAdapterBytecode } from './abis/LifiInte
 export { UserOpAdapterAbi, UserOpAdapterBytecode } from './abis/UserOpAdapter.js';
 export { CheckAdapterAbi, CheckAdapterBytecode } from './abis/CheckAdapter.js';
 export { MigrationSubsidyAbi, MigrationSubsidyBytecode } from './abis/MigrationSubsidy.js';
-export { ProverSubsidyAbi, ProverSubsidyBytecode } from './abis/ProverSubsidy.js';
 export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
 export { PortalFactoryAbi, PortalFactoryBytecode } from './abis/PortalFactory.js';
 export { MockRollupAbi, MockRollupBytecode } from './abis/MockRollup.js';

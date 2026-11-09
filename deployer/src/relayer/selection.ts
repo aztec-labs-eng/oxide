@@ -53,7 +53,7 @@ export function parseReleases(value: unknown): Release[] {
 
 const servedFields = [
   'chainId', 'rollupVersion', 'withdrawalProtocol', 'token', 'underlying', 'l2Token', 'enclaveUrl', 'l2Broadcaster',
-  'operationExecutor', 'plainWithdrawalExecutor', 'fpcFunder', 'proverSubsidy',
+  'operationExecutor', 'plainWithdrawalExecutor', 'fpcFunder',
 ] as const;
 
 function sameValue(a: unknown, b: unknown): boolean {

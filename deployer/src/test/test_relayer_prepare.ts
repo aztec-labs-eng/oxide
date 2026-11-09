@@ -17,7 +17,7 @@ const entry = (label: string, portal: string, token: string, rollupVersion = l2.
   ({ label, portal, token, rollupVersion, withdrawalProtocol: 'l1-operation' });
 
 // A schema 5 deployment of one flat release: its Portal fields move into its one bridge.
-const bridgeFields = ['portal', 'token', 'l2Token', 'underlying', 'proverSubsidy', 'plainWithdrawalExecutor', 'fpcFunder'];
+const bridgeFields = ['portal', 'token', 'l2Token', 'underlying', 'plainWithdrawalExecutor', 'fpcFunder'];
 const deployment = (value: unknown) => {
   const entry = value as Record<string, unknown>;
   return {

@@ -186,8 +186,6 @@ library Errors {
   error MigrationSubsidy__UnexpectedFeedDecimals(uint8 decimals);
   error MigrationSubsidy__ZeroExecutor();
 
-  error ProverSubsidy__UnauthorizedPortal();
-
   error FirstProverProofSubmitter__CheckpointAlreadyProven(uint256 checkpoint, uint256 proven);
 
   error FPCFunder__ZeroBeneficiary();

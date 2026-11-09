@@ -8,7 +8,6 @@ import {
   OxidePortalContract,
   PlainWithdrawalSubsidyAbi,
   type PortalFactoryContract,
-  ProverSubsidyAbi,
   type TeeRegistryContract,
   TestERC20Abi,
   TestERC20Bytecode,
@@ -18,7 +17,6 @@ import {
   deployNitroValidator,
   deployOperationExecutor,
   deployPortalFactory,
-  deployProverSubsidy,
   deployStablecoinWithdrawalExecutor,
   deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
@@ -88,7 +86,6 @@ export interface SubsidyPricing {
   refundSubsidyStartPriceWei?: bigint;
   maxSubsidyPerWithdrawal?: bigint;
   maxSubsidyPerRefund?: bigint;
-  subsidyPerProverClaim?: bigint;
 }
 
 /** Mirrors `IExecutor.Flow`. */
@@ -136,28 +133,6 @@ async function configureWithdrawalSubsidy(
   await send(token.write.mint([withdrawalSubsidyAddress.toString(), budget]));
 }
 
-async function configureProverSubsidy(
-  l1Client: ExtendedViemWalletClient,
-  proverSubsidyAddress: EthAddress,
-  token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>,
-  pricing: SubsidyPricing,
-  budget: bigint,
-  logger?: Logger,
-): Promise<void> {
-  const proverSubsidy = getContract({
-    address: proverSubsidyAddress.toString() as Hex,
-    abi: ProverSubsidyAbi,
-    client: l1Client,
-  });
-  const send = async (hash: Promise<Hex>): Promise<void> => {
-    await l1Client.waitForTransactionReceipt({ hash: await hash });
-  };
-
-  await send(proverSubsidy.write.setSubsidy([pricing.subsidyPerProverClaim ?? 0n]));
-  logger?.info(`Funding prover subsidy ${proverSubsidyAddress} with ${budget}`);
-  await send(token.write.mint([proverSubsidyAddress.toString(), budget]));
-}
-
 export interface DeployedPortalL1Contracts {
   certManagerAddress: EthAddress;
   nitroValidatorAddress: EthAddress;
@@ -169,7 +144,6 @@ export interface DeployedPortalL1Contracts {
   teeRegistry: TeeRegistryContract;
   depositSubsidyAddress: EthAddress;
   withdrawalSubsidyAddress: EthAddress;
-  proverSubsidyAddress: EthAddress;
   plainWithdrawalExecutor: WithdrawalExecutor;
   /** The executor a relayer sends withdrawals through. */
   operationExecutorAddress: EthAddress;
@@ -391,7 +365,6 @@ export class PortalFactory {
     const operationExecutorAddress = operationExecutor.isZero()
       ? await deployOperationExecutor(l1Client)
       : operationExecutor;
-    const proverSubsidyAddress = await deployProverSubsidy(l1Client, owner, portal.address);
 
     if (subsidyPricing) {
       await configureWithdrawalSubsidy(
@@ -402,7 +375,6 @@ export class PortalFactory {
         subsidyBudget,
         logger,
       );
-      await configureProverSubsidy(l1Client, proverSubsidyAddress, token, subsidyPricing, subsidyBudget, logger);
     }
 
     // Reify the signer with the real portal domain now that we know the portal + l2Token.
@@ -441,7 +413,6 @@ export class PortalFactory {
       portal,
       depositSubsidyAddress,
       withdrawalSubsidyAddress,
-      proverSubsidyAddress,
       plainWithdrawalExecutor: {
         address: plainWithdrawalExecutorAddress,
         fee: plainWithdrawalExecutorFee.fee,

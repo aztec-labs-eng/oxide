@@ -191,7 +191,7 @@ test('a policy, a feature variable or a beneficiary change replaces no unit', ()
   const dai = changed.bridges.dai!;
   changed.bridges.dai = {
     ...dai,
-    policies: { ...dai.policies, pricing: { ...dai.policies.pricing, subsidyPerProverClaim: '1' } },
+    policies: { ...dai.policies, pricing: { ...dai.policies.pricing, maxSubsidyPerRefund: '1' } },
   };
   const sky = changed.features.sky!;
   changed.features.sky = { ...sky, variables: { ...sky.variables, skyDaiAddress: `0x${'1'.repeat(40)}` } };

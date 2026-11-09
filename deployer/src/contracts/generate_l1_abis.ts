@@ -35,7 +35,6 @@ export const contracts = [
   'UserOpAdapter',
   'CheckAdapter',
   'MigrationSubsidy',
-  'ProverSubsidy',
   'OxidePortal',
   'PortalFactory',
   'NameRegistry',

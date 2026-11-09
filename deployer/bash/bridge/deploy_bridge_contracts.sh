@@ -4,8 +4,7 @@ set -euo pipefail
 for name in WORKSPACE TARGET_ENVIRONMENT BRIDGE_ID BRIDGE_VARS_FILE BRIDGE_OUTPUT_DIR \
   BRIDGE_RELEASE_BUCKET BRIDGE_SEED_SHA256 BRIDGE_ROLLUP_VERSION EXPECTED_L1_GENESIS_HASH \
   BRIDGE_FPC_BENEFICIARY BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_SALT BRIDGE_CLAIM_FPC_PASSWORD_HASH \
-  ETHERPLAN_DEPLOYERS ETHERPLAN_OWNER \
-  ETHERPLAN_MAX_SPEND_WEI; do
+  ETHERPLAN_DEPLOYERS ETHERPLAN_MAX_SPEND_WEI; do
   [[ -n ${!name:-} ]] || { echo "Missing required environment variable: $name" >&2; exit 2; }
 done
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)
@@ -141,7 +140,6 @@ jq -e --slurpfile result "$bridge_result_file" '
   select($executor.method == "pinned-runtime" and ($subsidy | length) == 1) |
   {plainWithdrawalExecutor: ($executor | {blockNumber, transactionHash, blockHash, codeHash}),
    firstProverProofSubmitter: proof("contract:firstProverProofSubmitter"; $bridge.firstProverProofSubmitter),
-   proverSubsidy: proof("contract:proverSubsidy"; $bridge.proverSubsidy),
    withdrawalSubsidy: ($executor | {blockNumber, transactionHash, blockHash, codeHash: $subsidy[0].codeHash}),
    fpcFunder: proof("contract:fpcFunder"; $bridge.fpcFunder)}
 ' "$BRIDGE_OUTPUT_DIR/verified-plan.json" > "$BRIDGE_OUTPUT_DIR/periphery-deployment.json"
@@ -155,7 +153,7 @@ jq -e --arg bridgeId "$BRIDGE_ID" --arg environment "$TARGET_ENVIRONMENT" \
     --slurpfile peripheryDeployment "$BRIDGE_OUTPUT_DIR/periphery-deployment.json" \
     --slurpfile l2Artifact "$BRIDGE_OUTPUT_DIR/l2-artifact-ref.json" \
     --slurpfile seed "$BRIDGE_OUTPUT_DIR/seed-ref.json" \
-  'select(.bridgeId == $bridgeId and .portal and .token and .txAmountCap and .teeRegistry and .portalFactory and .proverSubsidy and .withdrawalSubsidy and .withdrawalPriceFeed and .plainWithdrawalExecutor and .firstProverProofSubmitter and .fpcFunder and
+  'select(.bridgeId == $bridgeId and .portal and .token and .txAmountCap and .teeRegistry and .portalFactory and .withdrawalSubsidy and .withdrawalPriceFeed and .plainWithdrawalExecutor and .firstProverProofSubmitter and .fpcFunder and
       .frozenNotesRefundVerifier and .frozenDepositsRefundVerifier and .unprocessedDepositRefundVerifier and
       .frozenNotesRefundVkSha256 and .frozenDepositsRefundVkSha256 and .unprocessedDepositRefundVkSha256 and
       .l2Deployment.locked == true and .portalDeployment) |

@@ -28,7 +28,6 @@ if [[ -n ${GITHUB_ENV:-} ]]; then
     {
       BRIDGE_ID: .bridgeId,
       WORKSPACE: .workspace,
-      ETHERPLAN_OWNER: .owner,
       EXPECTED_L1_GENESIS_HASH: .genesisHash,
       BRIDGE_ROLLUP_VERSION: .rollupVersion,
       BRIDGE_SEED_SHA256: .seedSha256,

@@ -247,7 +247,6 @@ export function bridgeCandidate(id: string, seedRef: CatalogRef, overrides: Json
     txAmountCap: '100',
     teeRegistry: hex('7', 40),
     portalFactory: hex('6', 40),
-    proverSubsidy: hex('9', 40),
     withdrawalSubsidy: createdWithdrawalSubsidy(hex('a', 40)),
     withdrawalPriceFeed: hex('c', 40),
     plainWithdrawalExecutor: hex('a', 40),
@@ -272,7 +271,6 @@ export function bridgeCandidate(id: string, seedRef: CatalogRef, overrides: Json
     peripheryDeployment: {
       plainWithdrawalExecutor: proof('b'),
       firstProverProofSubmitter: proof('8'),
-      proverSubsidy: proof('c'),
       withdrawalSubsidy: { ...proof('b'), codeHash: hex('3', 64) },
       fpcFunder: proof('d'),
     },
