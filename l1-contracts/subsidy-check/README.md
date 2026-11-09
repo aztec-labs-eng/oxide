@@ -29,6 +29,7 @@ This README uses the terms of [subsidy.md](../../engineering-design-docs/subsidy
 - **Lower prices**: a transaction that is live stays live at every lower gas price and ETH price. See [Lower prices](#lower-prices).
 - **Exact quote**: for each input up to 2^128 token-wei, the subsidy is its pricing formula. This includes a gas cost above 2^128 token-wei before the cap applies. No real flow gets near these values, but the code accepts them.
 - **Token decimals**: `tokenWeiPerEth` is the feed price × 10^decimals / 10^8 for a token with 0 to 36 decimals. A quote in a 6-decimal token pays the gas in the units of that token.
+- **Price feed**: the quote reads the ETH/USD feed only while its answer is not negative, not dated ahead, and at most `MAX_PRICE_AGE` old.
 - **Farm safety**: only a relayer transaction draws from the pot. See [Farm safety](#farm-safety).
 
 | Subsidy | What it pays | Tests |
@@ -40,7 +41,7 @@ This README uses the terms of [subsidy.md](../../engineering-design-docs/subsidy
 
 ## Deposit meter
 
-The deposit subsidy measures the gas of its own call, and calculates the rest of the [relayer transaction](../../engineering-design-docs/subsidy.md#relayer-transaction). `DepositSubsidy.meter.t.sol` shows that `subsidyGas` is at most the gas that the transaction is charged, that the ceiling limits it, and that the meter keeps the executor's context of a relayer transaction. `DepositSubsidy.payment.t.sol` tests the payment through the real `OperationExecutor`. [Farm safety](#farm-safety) tests which calls are relayer transactions.
+The deposit subsidy measures the gas of its own call, and calculates the rest of the [relayer transaction](../../engineering-design-docs/subsidy.md#relayer-transaction). `DepositSubsidy.meter.t.sol` shows that `subsidyGas` is at most the gas that the transaction is charged, that the ceiling limits it, and that the meter prices calldata at the EVM cost. `DepositSubsidy.payment.t.sol` tests the payment through the real `OperationExecutor`. The other deposit suites test the owner's controls, and relays in states that no gas row measures.
 
 ## Farm safety
 
