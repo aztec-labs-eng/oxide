@@ -30,7 +30,7 @@ For each mainnet deposit flow, [DepositSubsidy.gasRows.fork.t.sol](../../test/su
 
 Other gas pins:
 - [DepositSubsidy.sweepGas.t.sol](../../test/subsidy-check/subsidies/DepositSubsidy.sweepGas.t.sol) checks that the meter, not the ceiling, prices a resweep through the deploy entry and the cheapest registration.
-- [AddPasskeySIPA.t.sol](../../test/periphery/AddPasskeySIPA.t.sol) checks that an add with the longest credential id is below the add-passkey ceiling, and that the ceiling is at most 10% above its chain cost.
-- [SIPA.stableSweep.fork.t.sol](../../test/fork/SIPA.stableSweep.fork.t.sol) measures the USDC and USDT swap allowances on the pinned mainnet fork. The subsidy adds them to the base ceiling.
+
+Add-passkey sweeps get no subsidy: their intent's ceiling is 0.
 
 Measure again when the gas of an operation changes.
