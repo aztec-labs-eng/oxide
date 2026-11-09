@@ -39,6 +39,43 @@
         "idleDai": [false]
       },
       "exclude": []
+    },
+    "dai withdrawal": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "axes": {
+        "output": ["dai", "usdc", "usdt"],
+        "gasShare": ["none", "paid", "skipped"],
+        "donated": [false, true]
+      },
+      "exclude": []
+    },
+    "susds withdrawal": {
+      "row": "susds",
+      "intent": "withdrawal",
+      "axes": {
+        "output": ["susds", "usdc", "usdt"],
+        "gasShare": ["none", "paid", "skipped"],
+        "donated": [false, true]
+      },
+      "exclude": [
+        {
+          "when": { "output": "usdc" },
+          "reason": "The executor buys USDC from the PSM with DAI, so an sUSDS withdrawal to USDC reverts."
+        },
+        {
+          "when": { "output": "usdt" },
+          "reason": "The executor swaps DAI to USDT in the 3pool, so an sUSDS withdrawal to USDT reverts."
+        },
+        {
+          "when": { "gasShare": "paid" },
+          "reason": "The executor sells DAI on the DAI/WETH pair, so an sUSDS withdrawal with a gas share reverts."
+        },
+        {
+          "when": { "gasShare": "skipped" },
+          "reason": "The executor sells a gas share on the DAI/WETH pair. Thus an sUSDS share that buys ETH reverts, and the executor skips only a share that buys no ETH, which gives the user nothing."
+        }
+      ]
     }
   }
 }

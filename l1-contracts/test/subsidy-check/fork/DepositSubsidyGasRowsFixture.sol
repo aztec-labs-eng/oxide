@@ -21,6 +21,7 @@ import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 
 import {DaiRelayForkFixture} from "@test/fork/DaiRelayForkFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
+import {RelayerCoverRule} from "@test/subsidy-check/fork/RelayerCoverRule.sol";
 import {ForwardingTableFixture} from "@test/helpers/ForwardingTableFixture.sol";
 
 interface VmCooling {
@@ -226,7 +227,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     assertLe(m.priced, m.txGas, string.concat(m.row, ": the subsidy priced more gas than the transaction used"));
     uint256 chainCover = m.txGas + padding;
     uint256 chainUnpriced = chainCover - m.priced;
-    uint256 floorGas = _calldataFloorGas(m.outer);
+    uint256 floorGas = RelayerCoverRule.calldataFloorGas(m.outer);
 
     console2.log(m.row);
     console2.log("  tx gas", m.txGas, "priced", m.priced);
@@ -292,14 +293,6 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
       ceiling += _subsidy.SWEEP_GAS_SWAP_USDT_HOP();
     }
     ceiling += _subsidy.FRESH_BALANCE_GAS();
-  }
-
-  function _calldataFloorGas(bytes memory _data) internal pure returns (uint256) {
-    uint256 tokens;
-    for (uint256 i = 0; i < _data.length; i++) {
-      tokens += _data[i] == 0 ? 1 : 4;
-    }
-    return RelayerTransaction.TX_INTRINSIC_GAS + 10 * tokens;
   }
 
   function _tokenName(address _token) internal pure returns (string memory) {

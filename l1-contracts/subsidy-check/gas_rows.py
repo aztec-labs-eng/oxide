@@ -19,6 +19,10 @@ STATES = HERE / "states.json"
 # The fork tests that pin the gas rows, as a path in l1-contracts, and their test contract.
 PINS = "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol"
 PIN_SUITE = "DepositSubsidyGasRowsForkTest"
+WITHDRAWAL_PINS = "test/subsidy-check/fork/StablecoinWithdrawalSubsidy.gasRows.fork.t.sol"
+WITHDRAWAL_PIN_SUITE = "StablecoinWithdrawalSubsidyGasRowsForkTest"
+# The intent of a withdrawal row. The withdrawal fixture pins these rows, and the deposit fixture pins the others.
+WITHDRAWAL_INTENT = "withdrawal"
 
 
 def gas() -> dict:
@@ -27,6 +31,16 @@ def gas() -> dict:
 
 def rows() -> dict[str, dict]:
     return gas()["rows"]
+
+
+def deposit_rows(gas_rows: dict[str, dict] | None = None) -> dict[str, dict]:
+    gas_rows = rows() if gas_rows is None else gas_rows
+    return {name: g for name, g in gas_rows.items() if g["intent"] != WITHDRAWAL_INTENT}
+
+
+def withdrawal_rows(gas_rows: dict[str, dict] | None = None) -> dict[str, dict]:
+    gas_rows = rows() if gas_rows is None else gas_rows
+    return {name: g for name, g in gas_rows.items() if g["intent"] == WITHDRAWAL_INTENT}
 
 
 def _combinations(family: dict) -> list[dict]:
@@ -71,5 +85,5 @@ def state_problems(gas_rows: dict[str, dict] | None = None, states: dict | None 
 
 
 def pin_test(row: str) -> str:
-    """The name of the fork test that pins a gas row, in PIN_SUITE."""
+    """The name of the fork test that pins a gas row, in PIN_SUITE or WITHDRAWAL_PIN_SUITE."""
     return f"test_GasRow_{row}_BoundsTheRelay"

@@ -1,9 +1,14 @@
-"""The mainnet deposit flows that the subsidy check covers, read from the seeds and from gas.json.
+"""The mainnet flows that the subsidy check covers, read from the seeds and from gas.json.
 
-A flow is one execution variant (a row of gas.json) of one intent of one forwarding-table row, in an environment whose
-profile is on chain 1. Its fee is the row's sweep tip, and its config is the deposit policy of the row's bridge. Its gas
-row gives two upper bounds that forge pins: `coverGas`, on the gas that the relayer submits to cover, and `unpricedGas`,
-on that gas less the gas that the subsidy prices.
+A deposit flow is one execution variant (a row of gas.json) of one intent of one forwarding-table row, in an environment
+whose profile is on chain 1. Its fee is the row's sweep tip, and its config is the deposit policy of the row's bridge.
+
+A withdrawal flow is one execution variant of the withdrawals of one bridge with a withdrawal subsidy, in an environment
+whose profile is on chain 1. Its config is the withdrawal pricing of the bridge. The user sets the relayer tip, so its
+corner tip is the relayer min tip that the l1-observer formula gives at the ceiling of the flow's payout route.
+
+The gas row of a flow gives two upper bounds that forge pins: `coverGas`, on the gas that the relayer submits to cover,
+and `unpricedGas`, on that gas less the gas that the subsidy prices.
 """
 
 import json
@@ -38,6 +43,13 @@ TARGET_WEI = 5 * GWEI + MAX_PRIORITY_FEE_WEI
 # The intents that the deposit subsidy model covers. A user operation can make the relayer raise its gas limit, which
 # the liveness argument does not cover, so a routed intent outside this list must have a sweep gas ceiling of 0.
 INTENTS = ("deposit", "registration")
+# The intent of the withdrawal rows of gas.json.
+WITHDRAWAL_INTENT = gas_rows.WITHDRAWAL_INTENT
+# The gas rows of a withdrawal bridge, by the address of its underlying token.
+WITHDRAWAL_ROWS = {
+    "0x6b175474e89094c44da98b954eedeac495271d0f": "dai",
+    "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd": "susds",
+}
 # Flows that are not live at their target, each with the Linear issue that fixes it. Its corner test asserts the
 # shortfall, so a fix makes the check fail until its entry goes.
 GAP_FLOWS: dict[str, str] = {
@@ -61,6 +73,24 @@ GAP_FLOWS: dict[str, str] = {
     "v6-prod/dai/registration/daiRegistrationSweepUsdcIdleDai": "OX-2405",
     "v6-prod/dai/registration/daiRegistrationFirstSweepUsdtIdleDai": "OX-2405",
     "v6-prod/dai/registration/daiRegistrationSweepUsdtIdleDai": "OX-2405",
+    # The min tip prices the route's ceiling without the gas of the relayer's first payout slot (FRESH_BALANCE_GAS,
+    # 17,100) and the relayer's calldata padding. At the deepest path, a relayer that holds no DAI covers more gas than
+    # the ceiling: about 10,200 for DAI, 5,600 for USDC, 4,700 for DAI with a gas share, 500 for USDT and 50 for USDC
+    # with a gas share.
+    "v6-prod/dai/withdrawal/daiWithdrawalDai": "OX-2316",
+    "v6-prod/dai/withdrawal/daiWithdrawalDaiDonated": "OX-2316",
+    "v6-prod/dai/withdrawal/daiWithdrawalDaiGasShare": "OX-2316",
+    "v6-prod/dai/withdrawal/daiWithdrawalDaiGasShareDonated": "OX-2316",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdc": "OX-2316",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdcDonated": "OX-2316",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdcGasShare": "OX-2316",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdcGasShareDonated": "OX-2316",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdt": "OX-2316",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdtDonated": "OX-2316",
+    # The sUSDS bridge uses the DAI ceiling, and an sUSDS transfer costs more than a DAI transfer. A relayer that holds
+    # no sUSDS covers about 16,800 gas more than the ceiling at the deepest path.
+    "v6-prod/susds/withdrawal/susdsWithdrawalSusds": "OX-2417",
+    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsDonated": "OX-2417",
 }
 
 # Flows whose measured settlement (test/subsidy-check/fork/DepositSubsidy.settlements.fork.t.sol) is not live at
@@ -87,6 +117,19 @@ SETTLEMENT_GAP_FLOWS: dict[str, str] = {
     "v6-prod/dai/registration/daiRegistrationSweepUsdcIdleDai": "OX-2325",
     "v6-prod/dai/registration/daiRegistrationFirstSweepUsdtIdleDai": "OX-2325",
     "v6-prod/dai/registration/daiRegistrationSweepUsdtIdleDai": "OX-2325",
+    # The min tip prices less gas than a relayer that holds none of the token covers, as in GAP_FLOWS.
+    "v6-prod/dai/withdrawal/daiWithdrawalDai": "OX-2316",
+    "v6-prod/dai/withdrawal/daiWithdrawalDaiDonated": "OX-2316",
+    "v6-prod/dai/withdrawal/daiWithdrawalDaiGasShare": "OX-2316",
+    "v6-prod/dai/withdrawal/daiWithdrawalDaiGasShareDonated": "OX-2316",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdc": "OX-2316",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdcDonated": "OX-2316",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdcGasShare": "OX-2316",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdcGasShareDonated": "OX-2316",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdt": "OX-2316",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdtDonated": "OX-2316",
+    "v6-prod/susds/withdrawal/susdsWithdrawalSusds": "OX-2417",
+    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsDonated": "OX-2417",
 }
 # The issue of the settlement gaps where the relayer's first gas limit does not confirm, so the relayer raises it.
 GAS_LIMIT_ESCALATION_ISSUE = "OX-2325"
@@ -111,6 +154,29 @@ class Flow:
     cover: int
     unpriced: int
     target: int
+
+    @property
+    def id(self) -> str:
+        return f"{self.env}/{self.row}/{self.intent}/{self.variant}"
+
+    @property
+    def priced(self) -> int:
+        return self.cover - self.unpriced
+
+
+@dataclass(frozen=True)
+class WithdrawalFlow:
+    env: str
+    row: str
+    variant: str
+    start: int
+    cap: int
+    cover: int
+    unpriced: int
+    output: str
+    gas_share: str
+    target: int
+    intent: str = WITHDRAWAL_INTENT
 
     @property
     def id(self) -> str:
@@ -212,4 +278,56 @@ def flows() -> tuple[list[Flow], list[str], list[str]]:
                                 TARGET_WEI,
                             )
                         )
+    return found, problems, notes
+
+
+def _pending(value) -> bool:
+    return isinstance(value, str) and value.startswith("PENDING_")
+
+
+def withdrawal_flows() -> tuple[list[WithdrawalFlow], list[str], list[str]]:
+    """Each mainnet withdrawal flow, the problems that leave a flow unchecked, and notes for the log."""
+    gas = gas_rows.withdrawal_rows()
+    found, problems, notes = [], [], []
+    for env in mainnet_envs():
+        for bridge in sorted((SEEDS / env / "bridges").glob("*.json")):
+            where = f"{env} {bridge.name}"
+            seed = json.loads(bridge.read_text())
+            deployment = seed.get("deployment", {})
+            if not deployment.get("withdrawalSubsidyEnabled"):
+                notes.append(f"{where}: no withdrawal subsidy")
+                continue
+            pricing = seed.get("policies", {}).get("pricing", {})
+            start = pricing.get("withdrawalSubsidyStartPriceWei")
+            cap = pricing.get("maxSubsidyPerWithdrawal")
+            if _pending(start) or _pending(cap) or _pending(deployment.get("withdrawalFee")):
+                notes.append(f"{where}: no withdrawal flows (the withdrawal fee or pricing is pending)")
+                continue
+            underlying = str(deployment.get("underlyingAddress", "")).lower()
+            key = WITHDRAWAL_ROWS.get(underlying)
+            if key is None:
+                problems.append(f"{where}: no withdrawal gas rows for the token {underlying}. Add them, with pins")
+                continue
+            start = _number(start, f"{bridge.name} withdrawalSubsidyStartPriceWei", problems)
+            cap = _number(cap, f"{bridge.name} maxSubsidyPerWithdrawal", problems)
+            variants = {v: g for v, g in gas.items() if g["row"] == key}
+            if not variants:
+                problems.append(f"{where}: no withdrawal gas row in gas.json. Add one, with its forge pin")
+            if None in (start, cap):
+                continue
+            for variant, g in sorted(variants.items()):
+                found.append(
+                    WithdrawalFlow(
+                        env,
+                        key,
+                        variant,
+                        start,
+                        cap,
+                        int(g["coverGas"]),
+                        int(g["unpricedGas"]),
+                        g["output"],
+                        g["gasShare"],
+                        TARGET_WEI,
+                    )
+                )
     return found, problems, notes

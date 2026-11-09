@@ -29,10 +29,10 @@ fails when:
 - a gap has no Linear issue, or its test's name does not carry it;
 - an exemption has no reason, or its source hash is not the hash of the contract's source today.
 
-Each gas row's fork pin is evidence of DepositSubsidy, so each pin must pass. So is the corner test of each mainnet
-flow (gen.py): a live flow's corner test, and a known gap's shortfall test with its issue.
+Each deposit gas row's fork pin is evidence of DepositSubsidy, so each pin must pass. So is the corner test of each
+mainnet deposit flow (gen.py): a live flow's corner test, and a known gap's shortfall test with its issue.
 So is each flow's settlement on the fork and its farming test, with their known gaps (flows.SETTLEMENT_GAP_FLOWS and
-flows.FARMING_GAP_FLOWS).
+flows.FARMING_GAP_FLOWS). The withdrawal gas rows and flows are evidence of StablecoinWithdrawalSubsidy in the same way.
 
 The discovery reads source, so it cannot see a free function that reads the gas price, a price that a caller passes in
 as a parameter, or pricing that another contract does through an external call. A reviewer asks for those.
@@ -142,15 +142,14 @@ NO_FARM_SAFETY = {
 }
 
 
-def gas_row_pins() -> tuple[str, ...]:
+def gas_row_pins(path: str, suite_name: str, rows: dict[str, dict]) -> tuple[str, ...]:
     """The fork pin of each gas row."""
-    return tuple(f"{gas_rows.PINS}:{gas_rows.PIN_SUITE}.{gas_rows.pin_test(row)}" for row in sorted(gas_rows.rows()))
+    return tuple(f"{path}:{suite_name}.{gas_rows.pin_test(row)}" for row in sorted(rows))
 
 
-def flow_corner_tests() -> tuple[tuple[str, ...], tuple[Gap, ...]]:
+def flow_corner_tests(found: list, corners: pathlib.Path, suite_name: str) -> tuple[tuple[str, ...], tuple[Gap, ...]]:
     """The corner tests of each mainnet flow that must be live, and a gap for each one that is a known gap."""
-    found, _, _ = flows.flows()
-    suite_id = f"{gen.CORNERS.relative_to(L1)}:{gen.CORNER_SUITE}"
+    suite_id = f"{corners.relative_to(L1)}:{suite_name}"
     tests, gaps = [], []
     for f in found:
         issue = flows.GAP_FLOWS.get(f.id)
@@ -161,13 +160,11 @@ def flow_corner_tests() -> tuple[tuple[str, ...], tuple[Gap, ...]]:
     return tuple(tests), tuple(gaps)
 
 
-LIVE_FLOW_TESTS, GAP_FLOW_TESTS = flow_corner_tests()
-
-
-def flow_settlement_tests() -> tuple[tuple[str, ...], tuple[Gap, ...]]:
+def flow_settlement_tests(
+    found: list, settlements: pathlib.Path, suite_name: str
+) -> tuple[tuple[str, ...], tuple[Gap, ...]]:
     """The settlement and farming tests of each mainnet flow, and a gap for each known settlement or farming gap."""
-    found, _, _ = flows.flows()
-    suite_id = f"{gen.SETTLEMENTS.relative_to(L1)}:{gen.SETTLEMENT_SUITE}"
+    suite_id = f"{settlements.relative_to(L1)}:{suite_name}"
     tests, gaps = [], []
     for f in found:
         for gap_flows, test in ((flows.SETTLEMENT_GAP_FLOWS, gen.settlement_test(f)),
@@ -180,7 +177,20 @@ def flow_settlement_tests() -> tuple[tuple[str, ...], tuple[Gap, ...]]:
     return tuple(tests), tuple(gaps)
 
 
-SETTLEMENT_TESTS, SETTLEMENT_GAP_TESTS = flow_settlement_tests()
+DEPOSIT_FLOWS = flows.flows()[0]
+WITHDRAWAL_FLOWS = flows.withdrawal_flows()[0]
+DEPOSIT_GAS_ROW_PINS = gas_row_pins(gas_rows.PINS, gas_rows.PIN_SUITE, gas_rows.deposit_rows())
+WITHDRAWAL_GAS_ROW_PINS = gas_row_pins(
+    gas_rows.WITHDRAWAL_PINS, gas_rows.WITHDRAWAL_PIN_SUITE, gas_rows.withdrawal_rows()
+)
+LIVE_FLOW_TESTS, GAP_FLOW_TESTS = flow_corner_tests(DEPOSIT_FLOWS, gen.CORNERS, gen.CORNER_SUITE)
+SETTLEMENT_TESTS, SETTLEMENT_GAP_TESTS = flow_settlement_tests(DEPOSIT_FLOWS, gen.SETTLEMENTS, gen.SETTLEMENT_SUITE)
+LIVE_WITHDRAWAL_FLOW_TESTS, GAP_WITHDRAWAL_FLOW_TESTS = flow_corner_tests(
+    WITHDRAWAL_FLOWS, gen.WITHDRAWAL_CORNERS, gen.WITHDRAWAL_CORNER_SUITE
+)
+WITHDRAWAL_SETTLEMENT_TESTS, WITHDRAWAL_SETTLEMENT_GAP_TESTS = flow_settlement_tests(
+    WITHDRAWAL_FLOWS, gen.WITHDRAWAL_SETTLEMENTS, gen.WITHDRAWAL_SETTLEMENT_SUITE
+)
 SETTLEMENT_STATES = "test/subsidy-check/fork/DepositSubsidy.settlementStates.fork.t.sol"
 
 SUBSIDIES = {
@@ -298,7 +308,7 @@ SUBSIDIES = {
                 "test_GivenAnIntentWithACeilingOfZero_WhenAFirstSweepIsRelayed_ThenTheSubsidyPaysNothing",
                 "test_GivenAnIntentWithACeiling_WhenAFirstSweepIsRelayed_ThenTheSubsidyPays",
             ),
-            *gas_row_pins(),
+            *DEPOSIT_GAS_ROW_PINS,
             *LIVE_FLOW_TESTS,
             *SETTLEMENT_TESTS,
             *suite(
@@ -427,8 +437,13 @@ SUBSIDIES = {
                 "test_GivenTheUsdcRouteWithPsmDust_ThenTheSubsidyPaysItsGas",
                 "test_GivenAZeroTip_ThenTheSubsidyUnderpaysOnlyTheSlotThatTheTipWrites",
             ),
+            *WITHDRAWAL_GAS_ROW_PINS,
+            *LIVE_WITHDRAWAL_FLOW_TESTS,
+            *WITHDRAWAL_SETTLEMENT_TESTS,
         ),
         gaps=(
+            *GAP_WITHDRAWAL_FLOW_TESTS,
+            *WITHDRAWAL_SETTLEMENT_GAP_TESTS,
             Gap(
                 "OX-2413",
                 f"{WITHDRAWAL_ROUTES_FORK}:StablecoinWithdrawalSubsidyRouteRecipientGapForkTest."
