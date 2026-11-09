@@ -100,11 +100,7 @@ abstract contract StablecoinWithdrawalSubsidyGasRowsFixture is StablecoinWithdra
     r.route = _routeOf(bridge, vm.parseJsonString(json, string.concat(key, ".output")));
     r.daiForGas = _daiForGas(vm.parseJsonString(json, string.concat(key, ".gasShare")));
     r.recipient = makeAddr(string.concat("withdrawalGasRowsRecipient.", _row));
-    if (vm.parseJsonBool(json, string.concat(key, ".donated"))) {
-      deal(address(r.token), address(r.executor), DONATION);
-      deal(address(USDT), address(r.executor), DONATION);
-      deal(address(WETH), address(r.executor), DONATION);
-    }
+    _donate(r, vm.parseJsonString(json, string.concat(key, ".donated")));
     stagedRows.push(_row);
   }
 
@@ -128,6 +124,19 @@ abstract contract StablecoinWithdrawalSubsidyGasRowsFixture is StablecoinWithdra
     if (output == keccak256("usdc")) return ROUTE_USDC;
     require(output == keccak256("usdt"), "the fixture has no route to this output");
     return ROUTE_USDT;
+  }
+
+  function _donate(Row storage _r, string memory _donated) internal {
+    bytes32 donated = keccak256(bytes(_donated));
+    if (donated == keccak256("none")) return;
+    require(
+      donated == keccak256("all") || donated == keccak256("allButWeth"), "the fixture has no donated state of this name"
+    );
+    deal(address(_r.token), address(_r.executor), DONATION);
+    deal(address(USDT), address(_r.executor), DONATION);
+    if (donated == keccak256("all")) {
+      deal(address(WETH), address(_r.executor), DONATION);
+    }
   }
 
   function _daiForGas(string memory _gasShare) internal pure returns (uint256) {

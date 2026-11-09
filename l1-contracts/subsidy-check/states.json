@@ -46,9 +46,18 @@
       "axes": {
         "output": ["dai", "usdc", "usdt"],
         "gasShare": ["none", "paid", "skipped"],
-        "donated": [false, true]
+        "donated": ["none", "all", "allButWeth"]
       },
-      "exclude": []
+      "exclude": [
+        {
+          "when": { "donated": "allButWeth", "gasShare": "none" },
+          "reason": "Only a skipped gas share subtracts the refund of a WETH balance that the executor does not touch, so an executor that holds every token but WETH is a state of its own only with a skipped share."
+        },
+        {
+          "when": { "donated": "allButWeth", "gasShare": "paid" },
+          "reason": "Only a skipped gas share subtracts the refund of a WETH balance that the executor does not touch, so an executor that holds every token but WETH is a state of its own only with a skipped share."
+        }
+      ]
     },
     "susds withdrawal": {
       "row": "susds",
@@ -56,7 +65,7 @@
       "axes": {
         "output": ["susds", "usdc", "usdt"],
         "gasShare": ["none", "paid", "skipped"],
-        "donated": [false, true]
+        "donated": ["none", "all", "allButWeth"]
       },
       "exclude": [
         {
@@ -72,8 +81,8 @@
           "reason": "The executor sells DAI on the DAI/WETH pair, so an sUSDS withdrawal with a gas share reverts."
         },
         {
-          "when": { "gasShare": "skipped" },
-          "reason": "The executor sells a gas share on the DAI/WETH pair. Thus an sUSDS share that buys ETH reverts, and the executor skips only a share that buys no ETH, which gives the user nothing."
+          "when": { "donated": "allButWeth", "gasShare": "none" },
+          "reason": "Only a skipped gas share subtracts the refund of a WETH balance that the executor does not touch, so an executor that holds every token but WETH is a state of its own only with a skipped share."
         }
       ]
     }

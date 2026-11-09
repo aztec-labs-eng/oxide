@@ -71,7 +71,7 @@ The same argument holds for the migration subsidy, with no fee, and for the with
 
 ## Gas rows
 
-`gas.json` has one row for each execution variant of a deposit sweep: its token, a first sweep or a resweep, and DAI that is already in the SIPA. It also has one row for each execution variant of a withdrawal: its bridge, its output token, a gas share that the executor pays or skips, and an executor that holds a donation of the bridge token, USDT and WETH. Each row has two upper bounds: `coverGas` on `gasToCover`, and `unpricedGas` on `profitCoveredGas`. `test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol` and `StablecoinWithdrawalSubsidy.gasRows.fork.t.sol` measure each row on a pinned mainnet fork, and fails when a bound is below the measurement or too far above it. `states.json` lists the variants, so a new variant with no row fails the check.
+`gas.json` has one row for each execution variant of a deposit sweep: its token, a first sweep or a resweep, and DAI that is already in the SIPA. It also has one row for each execution variant of a withdrawal: its bridge, its output token, a gas share that the executor pays or skips, and an executor that holds a donation of the bridge token, USDT and WETH, or of all but WETH with a skipped share. Each row has two upper bounds: `coverGas` on `gasToCover`, and `unpricedGas` on `profitCoveredGas`. `test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol` and `StablecoinWithdrawalSubsidy.gasRows.fork.t.sol` measure each row on a pinned mainnet fork, and fails when a bound is below the measurement or too far above it. `states.json` lists the variants, so a new variant with no row fails the check.
 
 About the measurements:
 
@@ -79,7 +79,7 @@ About the measurements:
 - Each fork suite runs with `forge-config: default.isolate = true`, so forge runs each call as its own transaction: it charges the base gas, the calldata gas and the cold accounts as the chain does, and the transaction gas is the gas used less the capped refund. Without isolation, an account that the test touched before the relay stays warm, because `vm.cool` makes only the storage cold. `setUp` fails when the suite does not run isolated.
 - The chain cover of a row is the transaction gas plus `relayerCalldataPadding`.
 - The bounds assume that the relayer's first gas limit, 3/2 of the gas used, succeeds ([Evaluation sequence](../../engineering-design-docs/relayer.md#evaluation-sequence)). The settlements check this.
-- A USDC or USDT SIPA can hold DAI when its sweep runs, because anyone can send DAI to it. These variants have their own rows (`idleDai`). For the same reason, the withdrawal executor can hold the bridge token, USDT and WETH (`donated`).
+- A USDC or USDT SIPA can hold DAI when its sweep runs, because anyone can send DAI to it. These variants have their own rows (`idleDai`). For the same reason, the withdrawal executor can hold the bridge token, USDT and WETH (`donated`). With a skipped gas share, the subsidy still subtracts the refund of the executor's WETH balance, so an executor that holds all but WETH has its own rows.
 - A withdrawal with a zero tip and a USDC withdrawal that leaves PSM dust are not variants. At the target, a withdrawal pays its corner tip, which is more than zero. The dust changes only the amount of the tip transfer.
 
 `gen.py` writes the pins and their staging order from `gas.json`. After you change a row, run it:

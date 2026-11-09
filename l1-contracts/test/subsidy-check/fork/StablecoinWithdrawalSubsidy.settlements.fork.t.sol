@@ -28,6 +28,12 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
     _stageRow("daiWithdrawalUsdtSkippedGasShareDonated");
     _stageRow("susdsWithdrawalSusds");
     _stageRow("susdsWithdrawalSusdsDonated");
+    _stageRow("daiWithdrawalDaiSkippedGasShareAllButWeth");
+    _stageRow("daiWithdrawalUsdcSkippedGasShareAllButWeth");
+    _stageRow("daiWithdrawalUsdtSkippedGasShareAllButWeth");
+    _stageRow("susdsWithdrawalSusdsSkippedGasShare");
+    _stageRow("susdsWithdrawalSusdsSkippedGasShareDonated");
+    _stageRow("susdsWithdrawalSusdsSkippedGasShareAllButWeth");
   }
 
   function test_Gap_OX2316_v6prod_daiWithdrawalDai_SettlesButIsShortAtTheCorner() external {
@@ -68,6 +74,14 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
 
   function test_Farm_v6prod_daiWithdrawalDaiSkippedGasShare_GainsNothing() external {
     _assertGainsNothing("daiWithdrawalDaiSkippedGasShare");
+  }
+
+  function test_Settle_v6prod_daiWithdrawalDaiSkippedGasShareAllButWeth_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("daiWithdrawalDaiSkippedGasShareAllButWeth");
+  }
+
+  function test_Farm_v6prod_daiWithdrawalDaiSkippedGasShareAllButWeth_GainsNothing() external {
+    _assertGainsNothing("daiWithdrawalDaiSkippedGasShareAllButWeth");
   }
 
   function test_Settle_v6prod_daiWithdrawalDaiSkippedGasShareDonated_IsLiveAtTheCorner() external {
@@ -118,6 +132,14 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
     _assertGainsNothing("daiWithdrawalUsdcSkippedGasShare");
   }
 
+  function test_Settle_v6prod_daiWithdrawalUsdcSkippedGasShareAllButWeth_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("daiWithdrawalUsdcSkippedGasShareAllButWeth");
+  }
+
+  function test_Farm_v6prod_daiWithdrawalUsdcSkippedGasShareAllButWeth_GainsNothing() external {
+    _assertGainsNothing("daiWithdrawalUsdcSkippedGasShareAllButWeth");
+  }
+
   function test_Settle_v6prod_daiWithdrawalUsdcSkippedGasShareDonated_IsLiveAtTheCorner() external {
     _assertLiveAtTheCorner("daiWithdrawalUsdcSkippedGasShareDonated");
   }
@@ -166,6 +188,14 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
     _assertGainsNothing("daiWithdrawalUsdtSkippedGasShare");
   }
 
+  function test_Settle_v6prod_daiWithdrawalUsdtSkippedGasShareAllButWeth_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("daiWithdrawalUsdtSkippedGasShareAllButWeth");
+  }
+
+  function test_Farm_v6prod_daiWithdrawalUsdtSkippedGasShareAllButWeth_GainsNothing() external {
+    _assertGainsNothing("daiWithdrawalUsdtSkippedGasShareAllButWeth");
+  }
+
   function test_Settle_v6prod_daiWithdrawalUsdtSkippedGasShareDonated_IsLiveAtTheCorner() external {
     _assertLiveAtTheCorner("daiWithdrawalUsdtSkippedGasShareDonated");
   }
@@ -188,5 +218,29 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
 
   function test_Farm_v6prod_susdsWithdrawalSusdsDonated_GainsNothing() external {
     _assertGainsNothing("susdsWithdrawalSusdsDonated");
+  }
+
+  function test_Settle_v6prod_susdsWithdrawalSusdsSkippedGasShare_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("susdsWithdrawalSusdsSkippedGasShare");
+  }
+
+  function test_Farm_v6prod_susdsWithdrawalSusdsSkippedGasShare_GainsNothing() external {
+    _assertGainsNothing("susdsWithdrawalSusdsSkippedGasShare");
+  }
+
+  function test_Settle_v6prod_susdsWithdrawalSusdsSkippedGasShareAllButWeth_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("susdsWithdrawalSusdsSkippedGasShareAllButWeth");
+  }
+
+  function test_Farm_v6prod_susdsWithdrawalSusdsSkippedGasShareAllButWeth_GainsNothing() external {
+    _assertGainsNothing("susdsWithdrawalSusdsSkippedGasShareAllButWeth");
+  }
+
+  function test_Settle_v6prod_susdsWithdrawalSusdsSkippedGasShareDonated_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("susdsWithdrawalSusdsSkippedGasShareDonated");
+  }
+
+  function test_Farm_v6prod_susdsWithdrawalSusdsSkippedGasShareDonated_GainsNothing() external {
+    _assertGainsNothing("susdsWithdrawalSusdsSkippedGasShareDonated");
   }
 }

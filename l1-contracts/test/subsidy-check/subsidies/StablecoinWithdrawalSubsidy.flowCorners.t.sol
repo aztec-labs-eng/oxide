@@ -46,6 +46,14 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
     return _flow(13e7, 25e16, 319_000, 24_000, ROUTE_ASSET, true, 5.1 gwei, 5000e8);
   }
 
+  function test_Flow_v6prod_daiWithdrawalDaiSkippedGasShareAllButWeth_IsLiveAtItsTarget() external {
+    _assertLiveAtTheTarget(_v6prod_daiWithdrawalDaiSkippedGasShareAllButWeth());
+  }
+
+  function _v6prod_daiWithdrawalDaiSkippedGasShareAllButWeth() internal pure returns (Flow memory) {
+    return _flow(13e7, 25e16, 319_000, 24_000, ROUTE_ASSET, true, 5.1 gwei, 5000e8);
+  }
+
   function test_Flow_v6prod_daiWithdrawalDaiSkippedGasShareDonated_IsLiveAtItsTarget() external {
     _assertLiveAtTheTarget(_v6prod_daiWithdrawalDaiSkippedGasShareDonated());
   }
@@ -91,6 +99,14 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_daiWithdrawalUsdcSkippedGasShare() internal pure returns (Flow memory) {
+    return _flow(13e7, 25e16, 369_000, 24_000, ROUTE_USDC, true, 5.1 gwei, 5000e8);
+  }
+
+  function test_Flow_v6prod_daiWithdrawalUsdcSkippedGasShareAllButWeth_IsLiveAtItsTarget() external {
+    _assertLiveAtTheTarget(_v6prod_daiWithdrawalUsdcSkippedGasShareAllButWeth());
+  }
+
+  function _v6prod_daiWithdrawalUsdcSkippedGasShareAllButWeth() internal pure returns (Flow memory) {
     return _flow(13e7, 25e16, 369_000, 24_000, ROUTE_USDC, true, 5.1 gwei, 5000e8);
   }
 
@@ -142,6 +158,14 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
     return _flow(13e7, 25e16, 429_000, 7200, ROUTE_USDT, true, 5.1 gwei, 5000e8);
   }
 
+  function test_Flow_v6prod_daiWithdrawalUsdtSkippedGasShareAllButWeth_IsLiveAtItsTarget() external {
+    _assertLiveAtTheTarget(_v6prod_daiWithdrawalUsdtSkippedGasShareAllButWeth());
+  }
+
+  function _v6prod_daiWithdrawalUsdtSkippedGasShareAllButWeth() internal pure returns (Flow memory) {
+    return _flow(13e7, 25e16, 429_000, 24_000, ROUTE_USDT, true, 5.1 gwei, 5000e8);
+  }
+
   function test_Flow_v6prod_daiWithdrawalUsdtSkippedGasShareDonated_IsLiveAtItsTarget() external {
     _assertLiveAtTheTarget(_v6prod_daiWithdrawalUsdtSkippedGasShareDonated());
   }
@@ -164,5 +188,29 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
 
   function _v6prod_susdsWithdrawalSusdsDonated() internal pure returns (Flow memory) {
     return _flow(13e7, 25e16, 307_000, 2400, ROUTE_ASSET, false, 5.1 gwei, 5000e8);
+  }
+
+  function test_Flow_v6prod_susdsWithdrawalSusdsSkippedGasShare_IsLiveAtItsTarget() external {
+    _assertLiveAtTheTarget(_v6prod_susdsWithdrawalSusdsSkippedGasShare());
+  }
+
+  function _v6prod_susdsWithdrawalSusdsSkippedGasShare() internal pure returns (Flow memory) {
+    return _flow(13e7, 25e16, 326_000, 25_100, ROUTE_ASSET, true, 5.1 gwei, 5000e8);
+  }
+
+  function test_Flow_v6prod_susdsWithdrawalSusdsSkippedGasShareAllButWeth_IsLiveAtItsTarget() external {
+    _assertLiveAtTheTarget(_v6prod_susdsWithdrawalSusdsSkippedGasShareAllButWeth());
+  }
+
+  function _v6prod_susdsWithdrawalSusdsSkippedGasShareAllButWeth() internal pure returns (Flow memory) {
+    return _flow(13e7, 25e16, 326_000, 25_100, ROUTE_ASSET, true, 5.1 gwei, 5000e8);
+  }
+
+  function test_Flow_v6prod_susdsWithdrawalSusdsSkippedGasShareDonated_IsLiveAtItsTarget() external {
+    _assertLiveAtTheTarget(_v6prod_susdsWithdrawalSusdsSkippedGasShareDonated());
+  }
+
+  function _v6prod_susdsWithdrawalSusdsSkippedGasShareDonated() internal pure returns (Flow memory) {
+    return _flow(13e7, 25e16, 326_000, 8000, ROUTE_ASSET, true, 5.1 gwei, 5000e8);
   }
 }

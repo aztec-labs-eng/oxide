@@ -28,6 +28,12 @@ contract StablecoinWithdrawalSubsidyGasRowsForkTest is StablecoinWithdrawalSubsi
     _stageRow("daiWithdrawalUsdtSkippedGasShareDonated");
     _stageRow("susdsWithdrawalSusds");
     _stageRow("susdsWithdrawalSusdsDonated");
+    _stageRow("daiWithdrawalDaiSkippedGasShareAllButWeth");
+    _stageRow("daiWithdrawalUsdcSkippedGasShareAllButWeth");
+    _stageRow("daiWithdrawalUsdtSkippedGasShareAllButWeth");
+    _stageRow("susdsWithdrawalSusdsSkippedGasShare");
+    _stageRow("susdsWithdrawalSusdsSkippedGasShareDonated");
+    _stageRow("susdsWithdrawalSusdsSkippedGasShareAllButWeth");
   }
 
   function test_GasRow_daiWithdrawalDai_BoundsTheRelay() external {
@@ -108,5 +114,29 @@ contract StablecoinWithdrawalSubsidyGasRowsForkTest is StablecoinWithdrawalSubsi
 
   function test_GasRow_susdsWithdrawalSusdsDonated_BoundsTheRelay() external {
     _checkRow("susdsWithdrawalSusdsDonated");
+  }
+
+  function test_GasRow_daiWithdrawalDaiSkippedGasShareAllButWeth_BoundsTheRelay() external {
+    _checkRow("daiWithdrawalDaiSkippedGasShareAllButWeth");
+  }
+
+  function test_GasRow_daiWithdrawalUsdcSkippedGasShareAllButWeth_BoundsTheRelay() external {
+    _checkRow("daiWithdrawalUsdcSkippedGasShareAllButWeth");
+  }
+
+  function test_GasRow_daiWithdrawalUsdtSkippedGasShareAllButWeth_BoundsTheRelay() external {
+    _checkRow("daiWithdrawalUsdtSkippedGasShareAllButWeth");
+  }
+
+  function test_GasRow_susdsWithdrawalSusdsSkippedGasShare_BoundsTheRelay() external {
+    _checkRow("susdsWithdrawalSusdsSkippedGasShare");
+  }
+
+  function test_GasRow_susdsWithdrawalSusdsSkippedGasShareDonated_BoundsTheRelay() external {
+    _checkRow("susdsWithdrawalSusdsSkippedGasShareDonated");
+  }
+
+  function test_GasRow_susdsWithdrawalSusdsSkippedGasShareAllButWeth_BoundsTheRelay() external {
+    _checkRow("susdsWithdrawalSusdsSkippedGasShareAllButWeth");
   }
 }
