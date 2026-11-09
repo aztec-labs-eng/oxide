@@ -47,43 +47,13 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
     _setMinCreditedAmount(0);
   }
 
-  function test_GivenACreditBelowTheMinimum_WhenSweepForSubsidy_ThenTheSweepLandsWithoutASubsidy() external {
-    bytes memory cd = _sweepCd(_fundedSIPA("below"), _depositIntent("below"));
-    uint256 credited = _creditedBy(cd);
-    _setMinCreditedAmount(credited + 1);
-
-    _assertLandsUnpaid(cd, credited);
-  }
-
-  function test_GivenACreditAtTheMinimum_WhenSweepForSubsidy_ThenItIsPaidAsWithoutAMinimum() external {
-    bytes memory cd = _sweepCd(_fundedSIPA("at"), _depositIntent("at"));
-    _assertPaidAsWithoutAMinimum(cd, 0);
-  }
-
   function test_GivenACreditAboveTheMinimum_WhenSweepForSubsidy_ThenItIsPaidAsWithoutAMinimum() external {
     bytes memory cd = _sweepCd(_fundedSIPA("above"), _depositIntent("above"));
     _assertPaidAsWithoutAMinimum(cd, 1);
   }
 
-  function test_GivenACreditBelowTheMinimum_WhenDeployAndSweep_ThenTheSweepLandsWithoutASubsidy() external {
-    bytes memory cd = _deployCd(_fundedPrediction("deployBelow"));
-    uint256 credited = _creditedBy(cd);
-    _setMinCreditedAmount(credited + 1);
-
-    _assertLandsUnpaid(cd, credited);
-  }
-
-  function test_GivenACreditAtTheMinimum_WhenDeployAndSweep_ThenItIsPaidAsWithoutAMinimum() external {
-    _assertPaidAsWithoutAMinimum(_deployCd(_fundedPrediction("deployAt")), 0);
-  }
-
   function test_GivenACreditAboveTheMinimum_WhenDeployAndSweep_ThenItIsPaidAsWithoutAMinimum() external {
     _assertPaidAsWithoutAMinimum(_deployCd(_fundedPrediction("deployAbove")), 1);
-  }
-
-  function test_GivenADeposit_ThenTheMeasuredCreditIsWhatThePortalCredits() external {
-    bytes memory cd = _sweepCd(_fundedSIPA("credit"), _depositIntent("credit"));
-    assertEq(_creditedBy(cd), DEPOSIT - DEPOSIT_SWEEP_TIP, "the portal delta is the credit");
   }
 
   function _assertPaidAsWithoutAMinimum(bytes memory _cd, uint256 _margin) internal {
@@ -98,19 +68,6 @@ contract DepositSubsidyMinCreditedAmountTest is SweepGasFixture {
 
     assertGt(subsidy, 0, "a credit that meets the minimum must be paid");
     assertEq(subsidy, unbounded, "a credit that meets the minimum must be paid as if there were no minimum");
-  }
-
-  function _assertLandsUnpaid(bytes memory _cd, uint256 _credited) internal {
-    uint256 portalBefore = underlying.balanceOf(address(portal));
-    uint256 relayerBefore = underlying.balanceOf(relayer);
-    uint256 budgetBefore = underlying.balanceOf(address(sm));
-
-    uint256 subsidy = _submit(_cd);
-
-    assertEq(subsidy, 0, "a credit under the minimum must not be subsidized");
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, _credited, "the deposit still bridged");
-    assertEq(underlying.balanceOf(relayer) - relayerBefore, DEPOSIT_SWEEP_TIP, "the relayer keeps the fee");
-    assertEq(underlying.balanceOf(address(sm)), budgetBefore, "the budget is untouched");
   }
 
   function _creditedBy(bytes memory _cd) internal returns (uint256 credited) {

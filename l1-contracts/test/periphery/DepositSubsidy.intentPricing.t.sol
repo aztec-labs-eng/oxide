@@ -4,8 +4,6 @@ import {SweepGasCeilings} from "@test/helpers/SweepGasCeilings.sol";
 import {console2} from "forge-std/console2.sol";
 
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
-import {ForwardingTable} from "@periphery/ForwardingTable.sol";
-import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {USDC, USDT} from "@periphery/ThreePoolLib.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
@@ -13,44 +11,18 @@ import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
-import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
-
-import {Errors} from "@periphery/Errors.sol";
-import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 
 import {GasBurningSIPA} from "@test/periphery/GasBurningSIPA.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
-import {MockPortal} from "@test/mocks/MockPortal.sol";
 import {
-  ForwardingTableFixture,
   DEPOSIT_SWEEP_TIP,
   REGISTRATION_SWEEP_TIP,
   ADD_PASSKEY_SWEEP_TIP
 } from "@test/helpers/ForwardingTableFixture.sol";
 import {Intents} from "@periphery/Intent.sol";
-
-contract ReentrantSIPA {
-  DepositSubsidy internal immutable DEPOSIT_SUBSIDY;
-  address internal immutable PORTAL;
-  uint256 internal immutable FEE;
-
-  constructor(DepositSubsidy _depositSubsidy, address _portal, uint256 _fee) {
-    DEPOSIT_SUBSIDY = _depositSubsidy;
-    PORTAL = _portal;
-    FEE = _fee;
-  }
-
-  function route(address) external view returns (address, uint256, uint256) {
-    return (PORTAL, FEE, 0);
-  }
-
-  function sweep(address token, address relayer, bytes calldata intentData, bytes calldata proofs) external {
-    DEPOSIT_SUBSIDY.sweepForSubsidy(ISIPA(address(this)), token, relayer, intentData, proofs);
-  }
-}
 
 contract DepositSubsidyIntentPricingTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
@@ -114,44 +86,6 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     return abi.encodeCall(
       DepositSubsidy.sweepForSubsidy, (ISIPA(_sipa), _token, address(operationExecutor), _intentData, _proofs)
     );
-  }
-
-  function test_GivenANonSIPATarget_ThenTheSweepIsRefused() external {
-    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__NotASIPA.selector, address(this)));
-    sm.sweepForSubsidy(ISIPA(address(this)), address(underlying), relayer, _depositIntent("plain"), "");
-  }
-
-  function test_GivenASIPABoundToAnotherPortal_ThenTheSweepIsRefused() external {
-    MockPortal foreignPortal = new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION);
-    ForwardingTable foreignTable =
-      ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(foreignPortal)), TABLE_BENEFICIARY);
-    vm.prank(OWNER);
-    sipaFactory.blessTable(foreignTable);
-
-    DepositSIPA sipa = DepositSIPA(
-      sipaFactory.deploySIPA(
-        address(depositSIPAImplementation),
-        keccak256(_depositIntent("foreign")),
-        _recoveryCommitment("recovery"),
-        ROLLUP_VERSION,
-        true,
-        foreignTable
-      )
-    );
-    underlying.mint(address(sipa), DEPOSIT);
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__SIPABoundToAnotherPortal.selector, address(sipa)));
-    sm.sweepForSubsidy(ISIPA(address(sipa)), address(underlying), relayer, _depositIntent("foreign"), "");
-  }
-
-  function test_GivenANestedSweep_ThenItIsRefusedRatherThanPaidTwice() external {
-    ReentrantSIPA attacker = new ReentrantSIPA(sm, address(portal), DEPOSIT_SWEEP_TIP);
-    vm.mockCall(
-      address(sipaFactory), abi.encodeWithSelector(SIPAFactory.sipaIntentOf.selector), abi.encode(Intents.DEPOSIT)
-    );
-
-    vm.expectRevert(ReentrancyGuardTransient.ReentrancyGuardReentrantCall.selector);
-    sm.sweepForSubsidy(ISIPA(address(attacker)), address(underlying), relayer, _depositIntent("plain"), "");
   }
 
   function test_GivenAnUnfundedDepositSubsidy_ThenTheSweepStillLands() external {

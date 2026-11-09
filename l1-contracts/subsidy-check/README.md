@@ -29,17 +29,24 @@ This README uses the terms of [subsidy.md](../../engineering-design-docs/subsidy
 - **Lower prices**: a transaction that is live stays live at every lower gas price and ETH price. See [Lower prices](#lower-prices).
 - **Exact quote**: for each input up to 2^128 token-wei, the subsidy is its pricing formula. This includes a gas cost above 2^128 token-wei before the cap applies. No real flow gets near these values, but the code accepts them.
 - **Token decimals**: `tokenWeiPerEth` is the feed price × 10^decimals / 10^8 for a token with 0 to 36 decimals. A quote in a 6-decimal token pays the gas in the units of that token.
+- **Farm safety**: only a relayer transaction draws from the pot. See [Farm safety](#farm-safety).
 
 | Subsidy | What it pays | Tests |
 | --- | --- | --- |
 | `DepositSubsidy` | `subsidy`, as [subsidy.md](../../engineering-design-docs/subsidy.md#terms) defines it | `DepositSubsidy.quote.t.sol` |
 | `MigrationSubsidy` | The gas that it measures, plus `targetRelayerProfit`. The subsidy alone pays the relayer. | `MigrationSubsidy.quote.t.sol` |
 
-- The migration subsidy pays a profit on purpose, so no test requires that a relayer gains nothing. `test/periphery/migration/MigrationSubsidy.farmSafety.t.sol` shows that it pays only for a relayer transaction from a frozen portal, one time for each migration, and only at or above `minMigratedAmount`.
+- The migration subsidy pays a profit on purpose, so no test requires that a relayer gains nothing, and it has no farm-safety property (`registry.NO_FARM_SAFETY`, OX-2438). `test/periphery/migration/MigrationSubsidy.farmSafety.t.sol` shows that it pays only for a relayer transaction from a frozen portal, one time for each migration, and only at or above `minMigratedAmount`.
 
 ## Deposit meter
 
-The deposit subsidy measures the gas of its own call, and calculates the rest of the [relayer transaction](../../engineering-design-docs/subsidy.md#relayer-transaction). `DepositSubsidy.meter.t.sol` shows that `subsidyGas` is at most the gas that the transaction is charged, that the ceiling limits it, and that the meter starts only for a relayer transaction. `DepositSubsidy.payment.t.sol` tests the payment through the real `OperationExecutor`.
+The deposit subsidy measures the gas of its own call, and calculates the rest of the [relayer transaction](../../engineering-design-docs/subsidy.md#relayer-transaction). `DepositSubsidy.meter.t.sol` shows that `subsidyGas` is at most the gas that the transaction is charged, that the ceiling limits it, and that the meter keeps the executor's context of a relayer transaction. `DepositSubsidy.payment.t.sol` tests the payment through the real `OperationExecutor`. [Farm safety](#farm-safety) tests which calls are relayer transactions.
+
+## Farm safety
+
+`SubsidyFarmSafety.sol` sends each caller shape through the real contracts. Only a [relayer transaction](../../engineering-design-docs/subsidy.md#relayer-transaction) may draw from the pot. Every other shape must leave the pot unchanged, and a shape whose operation still runs must run it. Each shape changes one thing from the relayer transaction, so a subsidy that drops that check pays it, unless another contract makes the same check.
+
+To give a subsidy the property, inherit `SubsidyFarmSafety` in its test contract and implement the hooks (see `DepositSubsidy.farmSafety.t.sol`). A shape that only this subsidy has is a hook value. Then name the two tests of the property in the subsidy's entry.
 
 ## Write a property test
 

@@ -36,6 +36,7 @@ contract FixtureSubsidyTest is FixtureHelpers {
   function testFuzz_GivenAFuzzTest_ThenItAssumesInAHelper(uint256 _x) external pure { _large(_x); }
   function testFuzz_GivenAFuzzTest_ThenItAssumesInAModifier(uint256 _x) external pure large(_x) {}
   function testFuzz_GivenAFuzzTest_ThenItAssumesWithForgeStd(address _a) external pure { assumeNotZeroAddress(_a); }
+  function testFuzz_GivenAnyCaller_ThenOnlyARelayerTransactionDrawsFromThePot(uint256 _x) external pure { _small(_x); }
 }
 """
 FIXTURE_HELPERS = """contract FixtureHelpers {
@@ -165,9 +166,11 @@ class Evidence(unittest.TestCase):
     def tearDown(self):
         self.root.cleanup()
 
-    def problems(self, entry, raw=None, name="FixtureSubsidy"):
+    def problems(self, entry, raw=None, name="FixtureSubsidy", no_farm_safety=None):
         raw = FIXTURE if raw is None else raw
-        return registry.problems(raw, {name: "test"}, {name: entry}, pathlib.Path(self.root.name))
+        if no_farm_safety is None:
+            no_farm_safety = {name: "a fixture without the property"} if isinstance(entry, Tested) else {}
+        return registry.problems(raw, {name: "test"}, {name: entry}, pathlib.Path(self.root.name), {}, no_farm_safety)
 
     def test_an_entry_with_passing_evidence_is_accepted(self):
         entry = Tested(
@@ -265,7 +268,7 @@ class Evidence(unittest.TestCase):
             entries = {"FixtureSubsidy": Exempt("a reason", source)}
             sources = {"FixtureSubsidy": "abc123abc123"}
             root = pathlib.Path(self.root.name)
-            return registry.problems(FIXTURE, {"FixtureSubsidy": "test"}, entries, root, sources)
+            return registry.problems(FIXTURE, {"FixtureSubsidy": "test"}, entries, root, sources, {})
 
         self.assertEqual(found("abc123abc123"), [])
         assert_refused(self, found("000000000000"), "FixtureSubsidy", "abc123abc123")
@@ -286,6 +289,31 @@ class Evidence(unittest.TestCase):
     def test_a_format_change_keeps_the_source_hash(self):
         self.assertEqual(registry.source_hash("a  b\n\tc"), registry.source_hash("a b c"))
         self.assertNotEqual(registry.source_hash("a b c"), registry.source_hash("a b d"))
+
+    def farm_safety_results(self):
+        raw = copy.deepcopy(FIXTURE)
+        tests = raw[SUITE]["test_results"]
+        fuzz, fixed = registry.FARM_SAFETY
+        tests[f"{fuzz}(uint256)"] = tests["testFuzz_GivenAFuzzTest_ThenItRuns(uint256)"]
+        tests[f"{fixed}()"] = tests["test_GivenAUnitTest_ThenItPasses()"]
+        return raw
+
+    def test_an_entry_with_the_farm_safety_property_is_accepted(self):
+        entry = Tested(tuple(test(function) for function in registry.FARM_SAFETY))
+        self.assertEqual(self.problems(entry, self.farm_safety_results(), no_farm_safety={}), [])
+
+    def test_an_entry_without_the_farm_safety_property_is_refused(self):
+        fuzz, fixed = registry.FARM_SAFETY
+        raw = self.farm_safety_results()
+        assert_refused(self, self.problems(Tested((test(fixed),)), raw, no_farm_safety={}), "FixtureSubsidy", fuzz)
+        assert_refused(self, self.problems(Tested((test(fuzz),)), raw, no_farm_safety={}), "FixtureSubsidy", fixed)
+
+    def test_an_entry_without_the_farm_safety_property_needs_a_reason(self):
+        passing = Tested((test("test_GivenAUnitTest_ThenItPasses"),))
+        assert_refused(self, self.problems(passing, no_farm_safety={"FixtureSubsidy": "  "}), "FixtureSubsidy")
+        found = self.problems(passing, no_farm_safety={"FixtureSubsidy": "r", "GoneSubsidy": "r"})
+        assert_refused(self, found, "GoneSubsidy")
+        assert_refused(self, self.problems(Exempt("r"), no_farm_safety={"FixtureSubsidy": "r"}), "FixtureSubsidy")
 
     def test_a_stale_entry_is_refused(self):
         found = registry.problems(FIXTURE, {}, {"GoneSubsidy": Exempt("r")}, pathlib.Path(self.root.name))
