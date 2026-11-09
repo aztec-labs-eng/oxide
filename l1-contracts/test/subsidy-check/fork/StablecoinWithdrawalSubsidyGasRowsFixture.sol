@@ -238,6 +238,46 @@ abstract contract StablecoinWithdrawalSubsidyGasRowsFixture is StablecoinWithdra
     );
     vm.revertToState(snapshot);
     _assertGasRow(_measure(gasRelayer, r, outer), r);
+    _assertTheCeilingBounds(_row, r, holder.txGas);
+  }
+
+  function _assertTheCeilingBounds(string memory _row, Row memory _r, uint256 _chainCost) internal view {
+    string memory json = vm.readFile(GAS_ROWS);
+    string memory key = string.concat(".rows.", _row);
+    bool nothingDonated =
+      keccak256(bytes(vm.parseJsonString(json, string.concat(key, ".donated")))) == keccak256("none");
+    bool shareSkipped =
+      keccak256(bytes(vm.parseJsonString(json, string.concat(key, ".gasShare")))) == keccak256("skipped");
+    if (nothingDonated && !shareSkipped) {
+      uint256 ceiling = _routeCeiling(_r);
+      console2.log("  route ceiling", ceiling, "chain cost", _chainCost);
+      assertLe(
+        _chainCost,
+        ceiling,
+        string.concat(_row, ": the ceiling sits under the chain cost of the most expensive honest withdrawal")
+      );
+      assertLe(
+        ceiling,
+        (_chainCost * 110) / 100,
+        string.concat(
+          _row, ": the ceiling is more than 10% above the chain cost of the most expensive honest withdrawal"
+        )
+      );
+    }
+  }
+
+  function _routeCeiling(Row memory _r) internal view returns (uint256 ceiling) {
+    StablecoinWithdrawalSubsidy subsidy = _r.subsidy;
+    if (_r.route == ROUTE_USDC) {
+      ceiling = subsidy.USDC_ROUTE_GAS_CEILING();
+    } else if (_r.route == ROUTE_USDT) {
+      ceiling = subsidy.USDT_ROUTE_GAS_CEILING();
+    } else {
+      ceiling = subsidy.WITHDRAWAL_GAS_CEILING();
+    }
+    if (_r.daiForGas > 0) {
+      ceiling += subsidy.GAS_SHARE_GAS_CEILING();
+    }
   }
 
   function _assertGasRow(Measurement memory m, Row memory _r) internal {
