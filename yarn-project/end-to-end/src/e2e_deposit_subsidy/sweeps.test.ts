@@ -166,13 +166,12 @@ function profitOf(flow: SweepFlow): bigint {
 }
 /**
  * The one rung of each flow, and the gas row that it checks: the highest rung at which the gas row is live with the
- * v6-prod config. The resweep runs at {@link CORNER_RUNG}. With the v6-prod DAI config, the first sweep is not live at
- * the corner (OX-2405), so it runs at {@link FIVE_GWEI_RUNG}. The registration is not live at 1 gwei (OX-2320,
+ * v6-prod config. The deposit sweeps run at {@link CORNER_RUNG}. The registration is not live at 1 gwei (OX-2320,
  * OX-2405), so it runs at {@link HALF_GWEI_RUNG}. A rung below the corner shows that the sweep is within its gas row
  * and live there, not that the gas row is live at the target.
  */
 const CASES: { flow: SweepFlow; row: string; rung: GasRung }[] = [
-  { flow: 'deposit, first sweep', row: 'daiDepositFirstSweep', rung: FIVE_GWEI_RUNG },
+  { flow: 'deposit, first sweep', row: 'daiDepositFirstSweep', rung: CORNER_RUNG },
   { flow: 'deposit, resweep', row: 'daiDepositResweep', rung: CORNER_RUNG },
   { flow: 'registration', row: 'daiRegistrationFirstSweep', rung: HALF_GWEI_RUNG },
 ];
