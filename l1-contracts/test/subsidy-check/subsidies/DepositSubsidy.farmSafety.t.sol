@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {Vm} from "forge-std/Vm.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Address} from "@openzeppelin/contracts/utils/Address.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -65,6 +66,8 @@ contract DepositSubsidyFarmSafetyTest is DepositSubsidyRelayFixture, SubsidyFarm
   uint256 internal entry;
   uint256 internal amount;
   bytes32 internal salt;
+  address[] internal staged;
+  address[] internal stagedRelayers;
 
   function _subsidy() internal view override returns (address) {
     return address(sm);
@@ -90,6 +93,10 @@ contract DepositSubsidyFarmSafetyTest is DepositSubsidyRelayFixture, SubsidyFarm
     entry = _seed % ENTRIES;
     amount = bound(uint256(keccak256(abi.encode(_seed, "amount"))), 1 ether, DEPOSIT);
     salt = keccak256(abi.encode(_seed, "salt"));
+    delete staged;
+    delete stagedRelayers;
+    vm.getRecordedLogs();
+    vm.recordLogs();
   }
 
   function _relayCall(address _relayer, uint256 _index) internal override returns (bytes memory) {
@@ -99,6 +106,8 @@ contract DepositSubsidyFarmSafetyTest is DepositSubsidyRelayFixture, SubsidyFarm
       underlying.mint(address(sipa), DEPOSIT);
       sipa.sweep(address(underlying), payer, intent, "");
       underlying.mint(address(sipa), amount);
+      staged.push(address(sipa));
+      stagedRelayers.push(_relayer);
       return
         abi.encodeCall(
           DepositSubsidy.sweepForSubsidy, (ISIPA(address(sipa)), address(underlying), _relayer, intent, "")
@@ -107,8 +116,37 @@ contract DepositSubsidyFarmSafetyTest is DepositSubsidyRelayFixture, SubsidyFarm
     if (entry == FRONT_RUN_FIRST_SWEEP) {
       _depositSIPA(intent);
     }
-    underlying.mint(_predictDepositSIPA(intent), amount);
+    address predicted = _predictDepositSIPA(intent);
+    underlying.mint(predicted, amount);
+    staged.push(predicted);
+    stagedRelayers.push(_relayer);
     return _deployCall(forwardingTable, Intents.DEPOSIT, intent, _relayer);
+  }
+
+  function _assertTheOperationsRan() internal override {
+    assertGt(staged.length, 0, "no relay was staged, so the check tests nothing");
+    Vm.Log[] memory logs = vm.getRecordedLogs();
+    for (uint256 i = 0; i < staged.length; i++) {
+      assertEq(underlying.balanceOf(staged[i]), 0, "a call that is not a relayer transaction did not sweep its SIPA");
+      assertTrue(
+        _paidTheFee(logs, staged[i], stagedRelayers[i]), "a SIPA did not pay its fee to the relayer that the call names"
+      );
+    }
+  }
+
+  function _paidTheFee(Vm.Log[] memory _logs, address _sipa, address _relayer) internal view returns (bool) {
+    for (uint256 i = 0; i < _logs.length; i++) {
+      Vm.Log memory log = _logs[i];
+      if (
+        log.emitter == address(underlying) && log.topics.length == 3
+          && log.topics[0] == keccak256("Transfer(address,address,uint256)")
+          && log.topics[1] == bytes32(uint256(uint160(_sipa))) && log.topics[2] == bytes32(uint256(uint160(_relayer)))
+          && abi.decode(log.data, (uint256)) == DEPOSIT_SWEEP_TIP
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function _stillRuns(uint256 _shape) internal pure override returns (bool) {

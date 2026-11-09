@@ -76,6 +76,8 @@ abstract contract SubsidyFarmSafety is Test {
     return false;
   }
 
+  function _assertTheOperationsRan() internal virtual {}
+
   function testFuzz_GivenAnyCaller_ThenOnlyARelayerTransactionDrawsFromThePot(
     uint256 _shape,
     uint256 _seed,
@@ -122,6 +124,7 @@ abstract contract SubsidyFarmSafety is Test {
       assertEq(_pot(), potBefore, "a call that is not a relayer transaction changed the pot");
       if (_stillRuns(_shape)) {
         assertTrue(landed, "a call that is not a relayer transaction did not run");
+        _assertTheOperationsRan();
       }
     }
   }

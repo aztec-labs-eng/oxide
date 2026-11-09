@@ -47,7 +47,7 @@ The deposit subsidy measures the gas of its own call, and calculates the rest of
 The farm-safety property shows that only a [relayer transaction](../../engineering-design-docs/subsidy.md#relayer-transaction) draws from the pot. `test/subsidy-check/subsidies/SubsidyFarmSafety.sol` has the caller shapes and the assertion. For each shape, the test sends one call through the real `OperationExecutor`, the real subsidy and the real portal. Then:
 
 - A relayer transaction draws more than 0 from the pot, and the relayer gets the draw and the fee.
-- Each other shape leaves the pot unchanged. The call can revert or land. A subsidy names the shapes whose operation must still run, as [Relayer transaction](../../engineering-design-docs/subsidy.md#relayer-transaction) says, and the test fails when one of them reverts.
+- Each other shape leaves the pot unchanged. The call can revert or land. A subsidy names the shapes whose operation must still run, as [Relayer transaction](../../engineering-design-docs/subsidy.md#relayer-transaction) says, and the test fails when one of them reverts or its operation does not run. For a deposit, each SIPA that the shape staged must be empty.
 
 The shared shapes are: a code-free EOA (the relayer transaction), a contract caller, a contract that calls from its constructor, an EOA with an EIP-7702 delegation, a batch of two relays, a target that calls the subsidy, another `OperationExecutor` with the same code, an executor with other code, a direct call to the subsidy, a nested call through the executor, another payout token, and a replay of a relayer transaction. For a deposit, a replay is a second sweep of a SIPA that the first sweep emptied: a SIPA that gets a new deposit has a new sweep to pay. The fuzz test samples a shape, a caller and the parts of the relay that apply. A fixed test sends each shape one time, and its relayer transaction is the positive witness.
 
@@ -55,7 +55,7 @@ Each shape changes one thing from the relayer transaction and keeps all the rest
 
 To give a subsidy the property:
 
-- Make a test contract that inherits its subsidy's fixture and `SubsidyFarmSafety`, and implement the hooks: the subsidy, its token, its executor, its pot, the fee that the relayer gets, the fuzzed parts of a relay, the call of relay `i` for a given executor, the subsidy's own shapes, and the shapes whose operation must still run. `DepositSubsidy.farmSafety.t.sol` is an example.
+- Make a test contract that inherits its subsidy's fixture and `SubsidyFarmSafety`, and implement the hooks: the subsidy, its token, its executor, its pot, the fee that the relayer gets, the fuzzed parts of a relay, the call of relay `i` for a given executor, the subsidy's own shapes, the shapes whose operation must still run, and a check that their operations ran. `DepositSubsidy.farmSafety.t.sol` is an example.
 - Add a fixed test at each boundary of an own shape, for example a credit at the minimum.
 - Name the two tests of the property in the subsidy's entry. `registry.py` fails a tested subsidy that does not name `testFuzz_GivenAnyCaller_ThenOnlyARelayerTransactionDrawsFromThePot` and `test_GivenEachCaller_ThenOnlyARelayerTransactionDrawsFromThePot`, unless `NO_FARM_SAFETY` gives the reason.
 
