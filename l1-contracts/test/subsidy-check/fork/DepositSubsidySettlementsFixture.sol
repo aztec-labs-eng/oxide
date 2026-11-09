@@ -111,13 +111,13 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
     _coolAll(_sipa);
     vm.prank(_from, _from);
     bytes memory ret;
-    (ok, ret) = address(operationExecutor).call{gas: RelayerCoverRule.executionBudget(_limit, _outerCall)}(_outerCall);
+    (ok, ret) = address(operationExecutor).call{gas: _limit}(_outerCall);
     if (ok) {
       Vm.Gas memory g = vm.lastCallGas();
-      lastGross = RelayerTransaction.TX_INTRINSIC_GAS + RelayerTransaction.calldataGas(_outerCall) + g.gasTotalUsed;
+      lastGross = g.gasTotalUsed;
       lastRefund = uint256(int256(g.gasRefunded));
       payout = abi.decode(ret, (uint256));
-      txGas = RelayerTransaction.lastTxGas(_outerCall);
+      txGas = RelayerTransaction.lastIsolatedTxGas();
     }
   }
 
@@ -211,17 +211,8 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
   function _corner(Relay memory _r, Settlement memory _s) internal returns (Corner memory c) {
     c.priced = _readBackPricedGas(_s);
     string memory json = vm.readFile(GAS_ROWS);
-    uint256 forkToChain = vm.parseJsonUint(json, ".forkToChainRelay");
-    c.chainCover = Math.max(
-      _s.zeroCoverGas + forkToChain + vm.parseJsonUint(json, ".relayerCalldataPadding"), _s.gasToCover + forkToChain
-    );
-    Measurement memory m;
-    m.subsidy = _r.subsidy;
-    m.intent = _r.intent;
-    m.input = _r.input;
-    m.deployed = _r.deployed;
-    m.priced = c.priced;
-    c.chainPriced = _chainPriced(m, forkToChain);
+    c.chainCover = Math.max(_s.zeroCoverGas + vm.parseJsonUint(json, ".relayerCalldataPadding"), _s.gasToCover);
+    c.chainPriced = c.priced;
 
     vm.mockCall(
       address(CHAINLINK_ETH_USD),

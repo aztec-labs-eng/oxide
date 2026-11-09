@@ -77,6 +77,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
 
   function setUp() public virtual override {
     super.setUp();
+    RelayerTransaction.requireIsolation();
     susdsPortal = IOxidePortal(address(_buildPortal(address(SUSDS))));
     forwardingTable =
       ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY, _daiRowIntents());
@@ -173,7 +174,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     require(ok, "relay reverted");
 
     Measurement memory m;
-    m.txGas = RelayerTransaction.lastTxGas(relay.outer);
+    m.txGas = RelayerTransaction.lastIsolatedTxGas();
     m.row = _row;
     m.subsidy = relay.subsidy;
     m.input = relay.input;
@@ -189,7 +190,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     vm.prank(holderRelayer, holderRelayer);
     (bool ok, bytes memory ret) = address(operationExecutor).call(_relay.outer);
     require(ok, "relay reverted");
-    uint256 txGas = RelayerTransaction.lastTxGas(_relay.outer);
+    uint256 txGas = RelayerTransaction.lastIsolatedTxGas();
     uint256 priced =
       _recoverPricedGas(_relay.subsidy, sipaFactory.sipaIntentOf(_relay.sipa), abi.decode(ret, (uint256)));
     console2.log("  holder: tx gas", txGas, "priced", priced);
@@ -219,19 +220,18 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     string memory json = vm.readFile(GAS_ROWS);
     string memory row = string.concat(".rows.", m.row);
     uint256 padding = vm.parseJsonUint(json, ".relayerCalldataPadding");
-    uint256 forkToChain = vm.parseJsonUint(json, ".forkToChainRelay");
     uint256 coverGas = vm.parseJsonUint(json, string.concat(row, ".coverGas"));
     uint256 unpricedGas = vm.parseJsonUint(json, string.concat(row, ".unpricedGas"));
 
     assertLe(m.priced, m.txGas, string.concat(m.row, ": the subsidy priced more gas than the transaction used"));
-    uint256 chainCover = m.txGas + forkToChain + padding;
-    uint256 chainUnpriced = chainCover - _chainPriced(m, forkToChain);
+    uint256 chainCover = m.txGas + padding;
+    uint256 chainUnpriced = chainCover - m.priced;
     uint256 floorGas = _calldataFloorGas(m.outer);
 
     console2.log(m.row);
     console2.log("  tx gas", m.txGas, "priced", m.priced);
     console2.log("  chain cover", chainCover, "chain unpriced", chainUnpriced);
-    _logChainPriced(m, forkToChain);
+    console2.log("  ceiling", _ceiling(m.subsidy, m.intent, m.input, m.deployed));
     console2.log("  calldata floor", floorGas);
 
     assertEq(
@@ -265,16 +265,6 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
       string.concat(m.row, ": unpricedGas is more than 500 gas above the gas that the subsidy does not price")
     );
     assertLe(floorGas, m.txGas, string.concat(m.row, ": the EIP-7623 calldata floor sets the transaction gas"));
-  }
-
-  function _logChainPriced(Measurement memory m, uint256 _forkToChain) internal view {
-    console2.log("  chain priced", _chainPriced(m, _forkToChain));
-    console2.log("  ceiling", _ceiling(m.subsidy, m.intent, m.input, m.deployed));
-  }
-
-  function _chainPriced(Measurement memory m, uint256 _forkToChain) internal view returns (uint256) {
-    uint256 clipAllowance = 4 * _maxRefundEstimate(m.subsidy, m.input) > m.priced ? _forkToChain / 5 + 1 : 0;
-    return Math.min(m.priced + _forkToChain - clipAllowance, _ceiling(m.subsidy, m.intent, m.input, m.deployed));
   }
 
   function _maxRefundEstimate(DepositSubsidy _subsidy, address _input) internal view returns (uint256 refund) {

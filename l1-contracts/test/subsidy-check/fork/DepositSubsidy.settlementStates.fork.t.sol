@@ -6,6 +6,7 @@ import {Intents} from "@periphery/Intent.sol";
 import {DAI} from "@periphery/ThreePoolLib.sol";
 import {DepositSubsidySettlementsFixture} from "@test/subsidy-check/fork/DepositSubsidySettlementsFixture.sol";
 
+/// forge-config: default.isolate = true
 contract DepositSubsidySettlementStatesForkTest is DepositSubsidySettlementsFixture {
   string internal constant DAI_FIRST_SWEEP = "daiDepositFirstSweep";
   string internal constant SMALL_CREDIT = "daiDepositFirstSweepOfASmallCredit";
