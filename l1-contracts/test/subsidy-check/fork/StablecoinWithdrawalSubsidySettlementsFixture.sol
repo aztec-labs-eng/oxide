@@ -231,13 +231,29 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
     string memory json = vm.readFile(GAS_ROWS);
     c.chainCover = Math.max(_s.zeroCoverGas + vm.parseJsonUint(json, ".relayerCalldataPadding"), _s.gasToCover);
     c.chainPriced = _s.priced;
+    console2.log("  chain cover", c.chainCover, "chain priced", c.chainPriced);
+    _assertInsideTheGasRow(_r.name, json, c);
     c.subsidy = _cornerQuote(_r, c.chainPriced);
     assertGt(c.subsidy, 0, "no subsidy at the corner: the corner pays on another path than the measurement");
     c.payout = _s.tip + c.subsidy;
     c.required =
       RelayerCoverRule.quotedGasCost(c.chainCover, BASE_FEE + TIP, CORNER_USD_PER_ETH * FEED_TO_TOKEN_WEI) + 1;
-    console2.log("  chain cover", c.chainCover, "chain priced", c.chainPriced);
     console2.log("  corner payout", c.payout, "corner required", c.required);
+  }
+
+  function _assertInsideTheGasRow(string memory _row, string memory _json, Corner memory _c) internal pure {
+    string memory key = string.concat(".rows.", _row);
+    uint256 unpriced = _c.chainCover > _c.chainPriced ? _c.chainCover - _c.chainPriced : 0;
+    assertLe(
+      _c.chainCover,
+      vm.parseJsonUint(_json, string.concat(key, ".coverGas")),
+      string.concat(_row, ": the settlement covers more gas than the coverGas of its row")
+    );
+    assertLe(
+      unpriced,
+      vm.parseJsonUint(_json, string.concat(key, ".unpricedGas")),
+      string.concat(_row, ": the settlement leaves more gas unpriced than the unpricedGas of its row")
+    );
   }
 
   function _assertLiveAtTheCorner(string memory _row) internal {
