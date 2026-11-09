@@ -2,7 +2,6 @@
 // Copyright 2025 Aztec Labs.
 pragma solidity >=0.8.27;
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {IProverSubsidy} from "@core/interfaces/IProverSubsidy.sol";
 import {ProverClaimLib} from "@core/lib/ProverClaimLib.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 
@@ -97,7 +96,5 @@ interface IOxidePortal {
 
   function refundUnprocessedDeposit(RefundUnprocessedDepositArgs calldata _args) external;
 
-  function claimProverTips(IProverSubsidy _proverSubsidy, ProverTipClaim[] calldata _claims)
-    external
-    returns (uint256 totalSubsidy);
+  function claimProverTips(ProverTipClaim[] calldata _claims) external;
 }

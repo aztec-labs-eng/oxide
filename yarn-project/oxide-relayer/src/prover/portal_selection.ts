@@ -5,7 +5,7 @@ import type { ResolvedDeploymentEnvManifest, ResolvedManifestDeployment } from '
 /** A manifest entry that the prover collects from, and the token that its portal pays tips in. */
 export interface ProverPortal {
   deployment: ResolvedManifestDeployment;
-  /** The portal's underlying, read on chain. Prover tips and the prover subsidy are paid in it. */
+  /** The portal's underlying, read on chain. Prover tips are paid in it. */
   underlying: EthAddress;
 }
 
@@ -19,8 +19,7 @@ export interface ProverPortal {
  * Every historical entry has the `rollupVersion` of the pinned entry, and the registry keeps one rollup for each
  * version, so all entries are on the rollup of the pinned entry. That must be the rollup that the prover proves.
  *
- * Throws when the pinned entry is not on `rollupVersion`, when no entry is selected, or when a selected entry
- * publishes the zero address for `proverSubsidy`.
+ * Throws when the pinned entry is not on `rollupVersion` or when no entry is selected.
  */
 export async function selectProverPortals(
   manifest: Pick<ResolvedDeploymentEnvManifest, 'current' | 'historical'>,
@@ -53,15 +52,5 @@ export async function selectProverPortals(
         `${payoutTokens!.join(', ')}.`,
     );
   }
-  selected.forEach(({ deployment }) => assertProverSubsidyPublished(deployment));
   return selected;
-}
-
-// The portal requires a nonzero prover subsidy. Without it, the prover cannot collect rewards from the portal.
-function assertProverSubsidyPublished(deployment: ResolvedManifestDeployment): void {
-  if (deployment.publicConfig.proverSubsidy.isZero()) {
-    throw new Error(
-      `deployment ${deployment.publicConfig.portal} (${deployment.label}) publishes the zero address for proverSubsidy.`,
-    );
-  }
 }

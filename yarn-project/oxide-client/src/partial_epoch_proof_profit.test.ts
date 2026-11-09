@@ -21,13 +21,13 @@ const USD_PER_ETH = 2_000n * 10n ** 8n;
 /** 18-decimal USD from dollars and cents. */
 const usd = (dollars: bigint, cents = 0n): bigint => dollars * 10n ** 18n + cents * 10n ** 16n;
 
-// A proof of one checkpoint is 1_537_000 gas, and the claim transaction that collects one tip is 190_000 gas. Together
-// they are 1_727_000 gas, at 10 gwei 0.01727 ETH, or 34.54 USD at 2_000 USD per ETH. Each further checkpoint adds
+// A proof of one checkpoint is 1_537_000 gas, and the claim transaction that collects one tip is 181_000 gas. Together
+// they are 1_718_000 gas, at 10 gwei 0.01718 ETH, or 34.36 USD at 2_000 USD per ETH. Each further checkpoint adds
 // 37_000 gas, or 0.74 USD.
-const GAS_COST = usd(34n, 54n);
+const GAS_COST = usd(34n, 36n);
 const GAS_COST_PER_CHECKPOINT = usd(0n, 74n);
-// The claim transaction alone: 190_000 gas, or 3.80 USD.
-const CLAIM_GAS_COST = usd(3n, 80n);
+// The claim transaction alone: 181_000 gas, or 3.62 USD.
+const CLAIM_GAS_COST = usd(3n, 62n);
 
 const NO_TERMS: PartialEpochProofTerms = {
   minEpochProfit: 0n,
@@ -79,7 +79,7 @@ describe('claimProverTipsGas', () => {
 });
 
 describe('quoteProverTip', () => {
-  const base = { gasPriceWei: GAS_PRICE_WEI, usdPerEth: USD_PER_ETH, subsidyForOneClaim: 0n, checkpointCount: 1n };
+  const base = { gasPriceWei: GAS_PRICE_WEI, usdPerEth: USD_PER_ETH, checkpointCount: 1n };
   /** A proof of one gas unit and a claim of none, so a case can price a single unit. */
   const ONE_GAS = { submitEpochProofGasModel: { baseGas: 1n, gasPerCheckpoint: 0n } };
   const NO_CLAIM_GAS = { claimProverTipsGasModel: { baseGas: 0n, gasPerClaim: 0n } };
@@ -89,10 +89,10 @@ describe('quoteProverTip', () => {
     const gas =
       submitEpochProofGas(input.checkpointCount, input.submitEpochProofGasModel) +
       claimProverTipsGas(1n, input.claimProverTipsGasModel);
-    // The relayer values the tip and the subsidy together, rounding down.
+    // The relayer values the tip, rounding down.
     const { usdPerToken, decimals } = input.tokenPrice ?? PAR_TOKEN_PRICE;
     return computePartialEpochProofProfit({
-      rewardValue: ((tip + input.subsidyForOneClaim) * usdPerToken) / 10n ** BigInt(decimals),
+      rewardValue: (tip * usdPerToken) / 10n ** BigInt(decimals),
       gasCostValue: weiToUSD(gas * input.gasPriceWei, input.usdPerEth),
       checkpointCount: input.checkpointCount,
       minEpochProfit: input.minEpochProfit ?? EARLY_SUBMIT_POLICY__MIN_EPOCH_PROFIT,
@@ -101,7 +101,7 @@ describe('quoteProverTip', () => {
     }).profitable;
   };
 
-  it('asks for the gas cost when there is no subsidy and the relayer defaults apply', () => {
+  it('asks for the gas cost when the relayer defaults apply', () => {
     expect(quoteProverTip(base)).toBe(GAS_COST);
   });
 
@@ -112,15 +112,6 @@ describe('quoteProverTip', () => {
   it('charges the submission gas of every checkpoint the proof covers', () => {
     expect(quoteProverTip({ ...base, checkpointCount: 2n })).toBe(GAS_COST + GAS_COST_PER_CHECKPOINT);
     expect(quoteProverTip({ ...base, checkpointCount: 32n })).toBe(GAS_COST + 31n * GAS_COST_PER_CHECKPOINT);
-  });
-
-  it('asks for nothing when the subsidy covers the gas', () => {
-    expect(quoteProverTip({ ...base, subsidyForOneClaim: GAS_COST })).toBe(0n);
-    expect(quoteProverTip({ ...base, subsidyForOneClaim: usd(50n) })).toBe(0n);
-  });
-
-  it('asks for the part of the gas the subsidy does not cover', () => {
-    expect(quoteProverTip({ ...base, subsidyForOneClaim: usd(1n) })).toBe(usd(33n, 54n));
   });
 
   it('rounds the gas cost up', () => {
@@ -137,7 +128,6 @@ describe('quoteProverTip', () => {
   it('meets the margin', () => {
     // A 50% margin needs a reward of twice the cost.
     expect(quoteProverTip({ ...base, minEpochProfitMarginBps: 5_000n })).toBe(2n * GAS_COST);
-    expect(quoteProverTip({ ...base, minEpochProfitMarginBps: 5_000n, subsidyForOneClaim: GAS_COST })).toBe(GAS_COST);
   });
 
   describe('with a token that is not worth one USD', () => {
@@ -151,28 +141,21 @@ describe('quoteProverTip', () => {
     });
 
     it('asks for fewer tokens of a token worth more than one USD', () => {
-      // 34.54 USD at 1.11 USD a share is 31.117117... shares, rounded up.
-      expect(quoteProverTip({ ...base, tokenPrice: SHARE })).toBe(31_117_117_117_117_117_118n);
-    });
-
-    it('takes the subsidy off in tokens', () => {
-      // The subsidy is in shares too: 1.00 share of subsidy leaves 30.117117... shares to tip.
-      expect(quoteProverTip({ ...base, tokenPrice: SHARE, subsidyForOneClaim: usd(1n) })).toBe(
-        31_117_117_117_117_117_118n - usd(1n),
-      );
+      // 34.36 USD at 1.11 USD a share is 30.954954... shares, rounded up.
+      expect(quoteProverTip({ ...base, tokenPrice: SHARE })).toBe(30_954_954_954_954_954_955n);
     });
 
     it('scales the tip to the decimals of the token', () => {
-      // 34.54 USD in a 6-decimal USD token.
-      expect(quoteProverTip({ ...base, tokenPrice: SIX_DECIMALS })).toBe(34_540_000n);
+      // 34.36 USD in a 6-decimal USD token.
+      expect(quoteProverTip({ ...base, tokenPrice: SIX_DECIMALS })).toBe(34_360_000n);
     });
 
     it('gives the smallest tip the relayer rule accepts', () => {
       const cases = [
         { ...base, tokenPrice: SHARE },
-        { ...base, tokenPrice: SHARE, subsidyForOneClaim: usd(1n, 1n), minEpochProfitMarginBps: 1_234n },
+        { ...base, tokenPrice: SHARE, minEpochProfitMarginBps: 1_234n },
         { ...base, tokenPrice: SIX_DECIMALS, minEpochProfit: usd(0n, 1n) },
-        { ...base, tokenPrice: { usdPerToken: usd(0n, 99n) + 7n, decimals: 6 }, subsidyForOneClaim: 3n },
+        { ...base, tokenPrice: { usdPerToken: usd(0n, 99n) + 7n, decimals: 6 } },
       ];
       for (const input of cases) {
         const tip = quoteProverTip(input);
@@ -190,13 +173,12 @@ describe('quoteProverTip', () => {
   it('gives the smallest tip the relayer rule accepts', () => {
     const cases = [
       base,
-      { ...base, subsidyForOneClaim: usd(0n, 3n) },
       { ...base, minEpochProfitMarginBps: 3_000n },
-      { ...base, minEpochProfitMarginBps: 9_999n, subsidyForOneClaim: 7n },
+      { ...base, minEpochProfitMarginBps: 9_999n },
       { ...base, minEpochProfit: usd(2n), minEpochProfitMarginBps: 1_234n },
       { ...base, minEpochProfit: usd(0n, 1n), minEpochProfitMarginBps: 8_000n },
       { ...base, provingCostPerCheckpoint: 333n, checkpointCount: 7n, minEpochProfitMarginBps: 7n },
-      { ...base, checkpointCount: 32n, minEpochProfitMarginBps: 2_500n, subsidyForOneClaim: usd(1n) },
+      { ...base, checkpointCount: 32n, minEpochProfitMarginBps: 2_500n },
       { ...base, ...ONE_GAS, ...NO_CLAIM_GAS, gasPriceWei: 1n, usdPerEth: USD_PER_ETH + 1n },
     ];
     for (const input of cases) {

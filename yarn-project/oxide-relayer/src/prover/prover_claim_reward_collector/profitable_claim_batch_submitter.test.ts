@@ -93,11 +93,10 @@ describe('ProfitableClaimBatchSubmitter', () => {
       claimed: (_epoch: EpochNumber, leafId: bigint) => Promise.resolve(claimedLeaves.has(leafId.toString())),
       getContract: () => ({
         estimateGas: { claimProverTips: (...args: any[]) => estimateGas(...args) },
-        simulate: { claimProverTips: () => Promise.resolve({ result: 0n }) },
       }),
     } as any;
     const portal = {
-      context: { l1Portal: L1_PORTAL, token: TOKEN, proverSubsidy: EthAddress.random() },
+      context: { l1Portal: L1_PORTAL, token: TOKEN },
       adaptor: { buildProverClaimData: (...args: any[]) => buildProverClaimData(...args) },
       contract: portalContract,
     } as any;
@@ -123,7 +122,7 @@ describe('ProfitableClaimBatchSubmitter', () => {
     claimedLeaves = new Set();
     buildProverClaimData = jest.fn(() => Promise.resolve({ status: 'success', proverClaim: proverClaim() }));
     publish = jest.fn(() => Promise.resolve({ confirmed: Promise.resolve() }));
-    estimateGas = jest.fn((args: any) => Promise.resolve(FIXED_GAS + PER_CLAIM_GAS * BigInt(args[1].length)));
+    estimateGas = jest.fn((args: any) => Promise.resolve(FIXED_GAS + PER_CLAIM_GAS * BigInt(args[0].length)));
   });
 
   it('drops a claim past its deadline and never submits it', async () => {
@@ -281,21 +280,20 @@ describe('ProfitableClaimBatchSubmitter', () => {
   });
 
   describe('with two portals', () => {
-    /** A portal with its own claimed leaves and its own subsidy quote. */
-    const makePortal = ({ claimed = new Set<string>(), subsidy = 0n } = {}) => {
+    /** A portal with its own claimed leaves and its own gas estimate. */
+    const makePortal = ({ claimed = new Set<string>(), perClaimGas = PER_CLAIM_GAS } = {}) => {
       const l1Portal = EthAddress.random();
       const estimate = jest.fn((args: any, _opts: any) =>
-        Promise.resolve(FIXED_GAS + PER_CLAIM_GAS * BigInt(args[1].length)),
+        Promise.resolve(FIXED_GAS + perClaimGas * BigInt(args[0].length)),
       );
       const config = {
-        context: { l1Portal, token: TOKEN, proverSubsidy: EthAddress.random() },
+        context: { l1Portal, token: TOKEN },
         adaptor: { buildProverClaimData: (...args: any[]) => buildProverClaimData(...args) },
         contract: {
           address: l1Portal,
           claimed: (_epoch: EpochNumber, leafId: bigint) => Promise.resolve(claimed.has(leafId.toString())),
           getContract: () => ({
             estimateGas: { claimProverTips: estimate },
-            simulate: { claimProverTips: () => Promise.resolve({ result: subsidy }) },
           }),
         },
       } as any;
@@ -326,10 +324,10 @@ describe('ProfitableClaimBatchSubmitter', () => {
       expect(backlog.getPortalClaims(a.id)).toHaveLength(0);
     });
 
-    it('prices each portal with the subsidy that its own contract quotes', async () => {
-      // A tip of 100 against 150 gas at 1 wei loses 50. Portal B's subsidy of 100 makes it pay; portal A pays none.
-      const a = makePortal({ subsidy: 0n });
-      const b = makePortal({ subsidy: 100n });
+    it('prices each portal with the gas that its own contract estimates', async () => {
+      // A tip of 100 against 150 gas at 1 wei loses 50 on portal A. Portal B estimates 75 gas, so the tip pays.
+      const a = makePortal();
+      const b = makePortal({ perClaimGas: 25n });
       seed(sameClaimOn([a, b], 100n));
       const submitter = build({ portals: [a.config, b.config] });
 

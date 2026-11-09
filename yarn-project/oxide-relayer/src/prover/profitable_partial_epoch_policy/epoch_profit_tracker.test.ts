@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { PriceOracle, TokenPrice } from '../../price_oracle/price_oracle.js';
 import { portalId } from '../types.js';
 import { EpochProfitTracker, EpochProfitTrackerOptions } from './epoch_profit_tracker.js';
-import { DiscoveredClaim, EarlySubmitPortalConfig } from './types.js';
+import { DiscoveredClaim, ProverPortalConfig } from './types.js';
 
 describe('EpochProfitTracker', () => {
   const l1Portal = EthAddress.random();
@@ -19,7 +19,7 @@ describe('EpochProfitTracker', () => {
 
   // A single claim on portal `p`; only `rewardContext.tip` is priced. By default its checkpoint sits above the
   // (zero) proven tip so it survives filtering.
-  const claimFor = (p: EarlySubmitPortalConfig, tip = REWARD, checkpoint = 1): DiscoveredClaim =>
+  const claimFor = (p: ProverPortalConfig, tip = REWARD, checkpoint = 1): DiscoveredClaim =>
     ({
       portalId: portalId(p.context.l1Portal),
       checkpointNumber: CheckpointNumber(checkpoint),
@@ -33,20 +33,11 @@ describe('EpochProfitTracker', () => {
   const claim = (tip: bigint, checkpoint = 1): DiscoveredClaim => claimFor(portal, tip, checkpoint);
 
   // A portal of its own, for the cases with more than one portal.
-  const makePortal = (
-    quoteProverSubsidy: EarlySubmitPortalConfig['quoteProverSubsidy'] = () => Promise.resolve(0n),
-    portalToken = token,
-  ): EarlySubmitPortalConfig =>
+  const makePortal = (portalToken = token): ProverPortalConfig =>
     ({
-      context: {
-        l1Portal: EthAddress.random(),
-        token: portalToken,
-        l2Token: undefined,
-        proverSubsidy: EthAddress.random(),
-      },
+      context: { l1Portal: EthAddress.random(), token: portalToken, l2Token: undefined },
       adaptor: {},
-      quoteProverSubsidy,
-    }) as unknown as EarlySubmitPortalConfig;
+    }) as unknown as ProverPortalConfig;
 
   // `fork` distinguishes content: the same checkpoint numbers on a different fork carry different archive roots,
   // as after a reorg.
@@ -56,17 +47,10 @@ describe('EpochProfitTracker', () => {
       (_, i) => ({ number: CheckpointNumber(i + 1), archive: { root: `0x${fork}${i + 1}` } }) as unknown as Checkpoint,
     );
 
-  /** Every claim count the tracker asked the flat-subsidy quote for, in call order. */
-  let quotedClaimCounts: bigint[];
-
   const portal = {
-    context: { l1Portal, token, l2Token: undefined, proverSubsidy: EthAddress.random() },
+    context: { l1Portal, token, l2Token: undefined },
     adaptor: {},
-    quoteProverSubsidy: (numClaims: bigint) => {
-      quotedClaimCounts.push(numClaims);
-      return Promise.resolve(0n);
-    },
-  } as unknown as EarlySubmitPortalConfig;
+  } as unknown as ProverPortalConfig;
 
   // Mainnet-scale pricing: 1 gwei of L1 gas and 2_000 USD per ETH.
   const GAS_PRICE_WEI = 10n ** 9n;
@@ -155,7 +139,6 @@ describe('EpochProfitTracker', () => {
 
   beforeEach(() => {
     provenTips = [];
-    quotedClaimCounts = [];
     ethPriceReads = 0;
     tokenPriceReads = 0;
     discover = jest.fn(() => Promise.resolve([claim(REWARD)]));
@@ -166,8 +149,6 @@ describe('EpochProfitTracker', () => {
     expect(decision.submit).toBe(true);
     expect(decision.details?.provingCostValue).toBe(0n);
     expect(decision.details?.profit).toBe(PROFIT_BEFORE_PROVING);
-    // The prover subsidy is asked for its flat quote for the one discovered claim.
-    expect(quotedClaimCounts).toEqual([1n]);
   });
 
   it('charges the epoch for the proof submission gas', async () => {
@@ -281,12 +262,19 @@ describe('EpochProfitTracker', () => {
     expect(discover).toHaveBeenCalledTimes(1);
   });
 
-  it('excludes a portal whose subsidy quote fails; the others still price and submit', async () => {
+  it('excludes a portal whose token price read fails; the others still price and submit', async () => {
+    const unpricedToken = EthAddress.random();
     const healthy = makePortal();
-    const broken = makePortal(() => Promise.reject(new Error('WrongPortal')));
+    const broken = makePortal(unpricedToken);
     discover.mockImplementation(() => Promise.resolve([claimFor(healthy), claimFor(broken)]));
+    const oracle = oracleWith();
+    const failing = {
+      ...oracle,
+      getTokenPrice: (rewardToken: EthAddress) =>
+        rewardToken.equals(unpricedToken) ? Promise.reject(new Error('no price')) : oracle.getTokenPrice(rewardToken),
+    } satisfies PriceOracle;
 
-    const tracker = makeTracker(0n, EPOCH_GAS_MODEL, CLAIM_GAS_MODEL, [healthy, broken]);
+    const tracker = makeTracker(0n, EPOCH_GAS_MODEL, CLAIM_GAS_MODEL, [healthy, broken], failing);
     const decision = await tracker.evaluate(EpochNumber(1), checkpoints(2));
 
     expect(decision.submit).toBe(true);
@@ -298,7 +286,7 @@ describe('EpochProfitTracker', () => {
   it('values each portal reward in the token of that portal', async () => {
     const vaultToken = EthAddress.random();
     const stable = makePortal();
-    const vault = makePortal(undefined, vaultToken);
+    const vault = makePortal(vaultToken);
     discover.mockImplementation(() => Promise.resolve([claimFor(stable), claimFor(vault)]));
     // One share of the vault is worth 1.05 USD, as an sUSDS share is worth more than the USDS it converts to.
     const prices = new Map([[vaultToken.toString(), { usdPerToken: usd(1n, 5n), decimals: 18 }]]);
@@ -326,12 +314,12 @@ describe('EpochProfitTracker', () => {
   });
 
   it('submits when the rewards of all portals together pay for the proof, but no portal alone does', async () => {
-    // Each portal quotes its own subsidy. Portal A pays 0.50 + 0.30 and portal B pays 0.40 + 0.20. Each is below
-    // the 1.28 gas cost of the proof, but together they pay 1.40.
-    const a = makePortal(() => Promise.resolve(usd(0n, 30n)));
-    const b = makePortal(() => Promise.resolve(usd(0n, 20n)));
-    const claimOnA = claimFor(a, usd(0n, 50n));
-    const claimOnB = claimFor(b, usd(0n, 40n));
+    // Portal A pays 0.80 and portal B pays 0.60. Each is below the 1.28 gas cost of the proof, but together they pay
+    // 1.40.
+    const a = makePortal();
+    const b = makePortal();
+    const claimOnA = claimFor(a, usd(0n, 80n));
+    const claimOnB = claimFor(b, usd(0n, 60n));
 
     const evaluate = (claims: DiscoveredClaim[]) => {
       discover.mockImplementation(() => Promise.resolve(claims));
@@ -379,18 +367,6 @@ describe('EpochProfitTracker', () => {
       expect(decision.details?.profit).toBe(-5n * 10n ** 15n);
     });
 
-    it('keeps a claim whose subsidy pays for its gas at the max fee per gas', async () => {
-      // 5 cents of subsidy for each claim pays for the 2 cents of gas of a claim with no tip.
-      const subsidized = makePortal(numClaims => Promise.resolve(numClaims * usd(0n, 5n)));
-      discover.mockImplementation(() => Promise.resolve([claimFor(subsidized), claimFor(subsidized, 0n)]));
-
-      const tracker = makeTracker(0n, EPOCH_GAS_MODEL, CLAIM_GAS_MODEL, [subsidized]);
-      const decision = await tracker.evaluate(EpochNumber(1), checkpoints(1));
-
-      expect(decision.details?.claimCount).toBe(2);
-      expect(decision.details?.totalRewardValue).toBe(REWARD + usd(0n, 10n));
-    });
-
     it('declines a proof when the submitter will send none of its claims', async () => {
       // A 2-cent tip against 6 cents of claim gas at the max fee: 10_000 + 5_000 gas at 2 gwei.
       discover.mockImplementation(() => Promise.resolve([claim(usd(0n, 2n))]));
@@ -413,7 +389,7 @@ describe('EpochProfitTracker', () => {
       const decision = await tracker.evaluate(EpochNumber(1), checkpoints(1));
 
       expect(decision).toEqual({ submit: false, reason: 'max fee per gas above the cap' });
-      expect(quotedClaimCounts).toEqual([]);
+      expect(tokenPriceReads).toBe(0);
     });
 
     it('submits a proof when the max fee per gas is at the cap', async () => {

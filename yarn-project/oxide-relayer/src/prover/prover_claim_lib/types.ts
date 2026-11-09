@@ -1,16 +1,11 @@
 import { CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
-import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { OxidePortalContract, ProverClaim } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { ObservedTx, PortalContext, TxRef } from '../types.js';
 
 export type { ObservedTx, PortalContext, TxRef } from '../types.js';
-
-/** Portal context for the prover-claim path: the prover subsidy the Portal calls to settle the subsidy at claim
- *  time. */
-export type ProverClaimPortalContext = PortalContext & { proverSubsidy: EthAddress };
 
 export interface ProverClaimResult {
   content: Fr;
@@ -42,17 +37,16 @@ export interface ProverClaimPortalAdaptor extends ProverClaimDiscoveryPortalAdap
     tx: TxRef,
     withdrawalIndex: number,
     proofLength: bigint,
-    portal: ProverClaimPortalContext,
+    portal: PortalContext,
   ): Promise<BuildProverClaimResult>;
 }
 
 export interface ProverPortalConfig {
-  context: ProverClaimPortalContext;
+  context: PortalContext;
   adaptor: ProverClaimDiscoveryPortalAdaptor;
 }
 
-/** Portal config for the claim collector: its adaptor can also assemble claims for submission. The claim-time
- *  subsidy comes from simulating `claimProverTips`, so no subsidy quote is carried here. */
+/** Portal config for the claim collector: its adaptor can also assemble claims for submission. */
 export interface ProverClaimPortalConfig extends ProverPortalConfig {
   adaptor: ProverClaimPortalAdaptor;
   /** The portal contract that the claims are submitted to. */

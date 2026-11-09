@@ -3,7 +3,7 @@ import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { sleep } from '@aztec-labs/foundation/sleep';
 
-import { ProverClaim } from '@oxide/l1-contracts/oxide_portal.js';
+import { ProverClaim, toProverTipClaim } from '@oxide/l1-contracts/oxide_portal.js';
 
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
@@ -28,7 +28,7 @@ const claim: ProverClaim = {
 
 const l1Portal = EthAddress.random();
 const portal = {
-  context: { l1Portal, proverSubsidy: EthAddress.random() },
+  context: { l1Portal },
   contract: {
     address: l1Portal,
     getContract: () => ({ simulate: { claimProverTips: () => Promise.resolve() } }),
@@ -100,16 +100,15 @@ describe('BatchPublisher', () => {
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: l1Portal.toString(), gas: GAS, ...FEES }));
   });
 
-  it('simulates and sends each batch on its own portal, with that portal subsidy', async () => {
+  it('simulates and sends each batch on its own portal', async () => {
     const makePortal = () => {
       const address = EthAddress.random();
-      const proverSubsidy = EthAddress.random();
       const simulate = jest.fn((_args: any, _opts: any) => Promise.resolve());
       const config = {
-        context: { l1Portal: address, proverSubsidy },
+        context: { l1Portal: address },
         contract: { address, getContract: () => ({ simulate: { claimProverTips: simulate } }) },
       } as unknown as ProverClaimPortalConfig;
-      return { address, proverSubsidy, simulate, config };
+      return { address, simulate, config };
     };
     const a = makePortal();
     const b = makePortal();
@@ -119,9 +118,9 @@ describe('BatchPublisher', () => {
     await publisher.publish(b.config, [claim], FEES);
 
     expect(send.mock.calls.map(([request]) => request.to)).toEqual([a.address.toString(), b.address.toString()]);
-    for (const { simulate, proverSubsidy } of [a, b]) {
+    for (const { simulate } of [a, b]) {
       expect(simulate).toHaveBeenCalledTimes(1);
-      expect(simulate.mock.calls[0][0][0]).toBe(proverSubsidy.toString());
+      expect(simulate.mock.calls[0][0]).toEqual([[toProverTipClaim(claim)]]);
     }
   });
 

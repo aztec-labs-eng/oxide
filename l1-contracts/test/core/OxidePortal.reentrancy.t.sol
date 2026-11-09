@@ -4,7 +4,6 @@ pragma solidity >=0.8.27;
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {IProverSubsidy} from "@core/interfaces/IProverSubsidy.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 
@@ -88,9 +87,7 @@ contract OxidePortalReentrancyTest is OxidePortalBase {
 
   function testExecutorCannotReenterProverClaims() external givenTeeIsRegistered("callback-prover-claims") {
     IOxidePortal.ProverTipClaim[] memory claims = new IOxidePortal.ProverTipClaim[](0);
-    _withdrawWithCallback(
-      _defaultWithdrawParams(), abi.encodeCall(portal.claimProverTips, (IProverSubsidy(address(0)), claims)), false
-    );
+    _withdrawWithCallback(_defaultWithdrawParams(), abi.encodeCall(portal.claimProverTips, (claims)), false);
   }
 
   function testExecutorCannotReenterFreeze() external givenTeeIsRegistered("callback-freeze") {

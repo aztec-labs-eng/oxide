@@ -23,7 +23,6 @@ import { createClaimPortalConfig } from './portal_config.js';
 
 export interface CollectorPortal {
   portalAddress: EthAddress;
-  proverSubsidyAddress: EthAddress;
   /** The Broadcaster that the finalization requests of this portal come through. */
   broadcasterAddress: AztecAddress;
   /** TEE signer used to co-sign the withdrawal finalization embedded in each claim on this portal. */
@@ -79,7 +78,6 @@ export class OxideProverClaimRewardCollector {
       config.portals.map((entry, i) =>
         createClaimPortalConfig({
           portal: contracts[i],
-          proverSubsidy: entry.proverSubsidyAddress,
           adaptorDeps: { node, portal: contracts[i], requestSource: requestSources[i], rollup, signer: entry.signer },
         }),
       ),

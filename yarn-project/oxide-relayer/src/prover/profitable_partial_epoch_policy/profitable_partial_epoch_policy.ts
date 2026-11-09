@@ -19,16 +19,16 @@ import * as config from './config.js';
 import { EpochProfitTracker } from './epoch_profit_tracker.js';
 import {
   EarlySubmitPolicy,
-  EarlySubmitPortalConfig,
   PartialProofDecision,
   PartialProofPolicy,
   PartialProofPolicyInput,
+  ProverPortalConfig,
 } from './types.js';
 
 export interface ProfitablePartialEpochPolicyCreateOptions {
   portal?: OxidePortalContract;
   portalAddress?: EthAddress;
-  portals: EarlySubmitPortalConfig[];
+  portals: ProverPortalConfig[];
   priceOracle: PriceOracle;
   l1Client?: PublicClient;
   earlySubmitPolicy?: Partial<EarlySubmitPolicy>;

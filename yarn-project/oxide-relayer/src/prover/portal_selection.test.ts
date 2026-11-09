@@ -16,15 +16,11 @@ interface Entry {
 }
 
 /** A manifest entry whose portal pays in `underlying`. */
-const entry = (
-  label: string,
-  underlying: EthAddress,
-  { proverSubsidy = EthAddress.random(), rollupVersion = ROLLUP_VERSION } = {},
-): Entry => ({
+const entry = (label: string, underlying: EthAddress, { rollupVersion = ROLLUP_VERSION } = {}): Entry => ({
   underlying,
   deployment: {
     label,
-    publicConfig: { portal: EthAddress.random(), proverSubsidy, rollupVersion },
+    publicConfig: { portal: EthAddress.random(), rollupVersion },
   } as unknown as ResolvedManifestDeployment,
 });
 
@@ -64,13 +60,5 @@ describe('selectProverPortals', () => {
 
   it('refuses to start when no entry pays in a payout token', async () => {
     await expect(labels([EthAddress.random()], entries)).rejects.toThrow(/no deployment of rollup version 7/);
-  });
-
-  it('refuses a selected entry that publishes the zero address for proverSubsidy', async () => {
-    const broken = entry('broken', SUSDS, { proverSubsidy: EthAddress.ZERO });
-
-    await expect(labels([USDS, SUSDS], [pinned, broken])).rejects.toThrow(/zero address for proverSubsidy/);
-    // An entry that is not selected is not checked.
-    await expect(labels([USDS], [pinned, broken])).resolves.toEqual([`pinned:${USDS}`]);
   });
 });

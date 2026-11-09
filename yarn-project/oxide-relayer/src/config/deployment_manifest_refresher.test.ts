@@ -21,7 +21,6 @@ function entry(id: number, overrides: Record<string, unknown> = {}) {
     token: '0x' + '06'.repeat(20),
     l2Broadcaster: '0x' + '22'.repeat(32),
     enclaveUrl: 'https://enclave.example/rpc',
-    proverSubsidy: '0x' + '04'.repeat(20),
     plainWithdrawalExecutor: '0x' + '05'.repeat(20),
     operationExecutor: '0x' + '02'.repeat(20),
     fpcFunder: '0x' + '03'.repeat(20),

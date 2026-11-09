@@ -4,7 +4,6 @@ import { Logger, createLogger } from '@aztec-labs/foundation/log';
 import { RunningPromise } from '@aztec-labs/foundation/running-promise';
 
 import { ProverClaim, toProverTipClaim } from '@oxide/l1-contracts/oxide_portal.js';
-import { SIMULATED_SENDER_BALANCE } from '@oxide/oxide-client/l1_operation_quote.js';
 
 import type { FeeValuesEIP1559 } from 'viem';
 
@@ -176,7 +175,7 @@ export class ProfitableClaimBatchSubmitter {
       return;
     }
 
-    const quote = this.#quoteFor(portal, feeValues.maxFeePerGas);
+    const quote = this.#quoteFor(portal);
 
     // One price per poll for the whole selection: every sub-batch is then valued against the same prices.
     const [ethPrice, tokenPrice] = await Promise.all([
@@ -189,7 +188,7 @@ export class ProfitableClaimBatchSubmitter {
     const { batch } = await selectProfitableBatch(assembled, quote, {
       tipOf: claim => claim.claim.rewardContext.tip,
       minProfit: this.options.minBatchProfit,
-      // The tips and the subsidy are both in the portal's own token.
+      // The tips are in the portal's own token.
       rewardValueOf: reward => tokenToUsd(reward, tokenPrice),
       gasCostOf: gas => weiToUsd(gas * feeValues.maxFeePerGas, ethPrice),
     });
@@ -244,32 +243,16 @@ export class ProfitableClaimBatchSubmitter {
     }
   }
 
-  /**
-   * Quote a batch the way the chain will price it: `estimateGas` for the tx gas, and a simulation at the same
-   * price for the subsidy the prover subsidy pays out.
-   */
-  #quoteFor(
-    portal: ProverClaimPortalConfig,
-    maxFeePerGas: bigint,
-  ): (subset: readonly PendingProverClaim[]) => Promise<{ totalGas: bigint; subsidy: bigint }> {
+  /** Quote a batch the way the chain will price it: `estimateGas` for the tx gas. */
+  #quoteFor(portal: ProverClaimPortalConfig): (subset: readonly PendingProverClaim[]) => Promise<{ totalGas: bigint }> {
     const portalContract = portal.contract.getContract();
     const account = this.options.senderAddress.toString();
     return async subset => {
       if (subset.length === 0) {
-        return { totalGas: 0n, subsidy: 0n };
+        return { totalGas: 0n };
       }
-      const args = [
-        portal.context.proverSubsidy.toString(),
-        subset.map(claim => toProverTipClaim(claim.assembled!)),
-      ] as const;
-      const totalGas = await portalContract.estimateGas.claimProverTips(args, { account });
-      // A non-zero gas price makes the node check the sender's balance, so override it.
-      const { result } = await portalContract.simulate.claimProverTips(args, {
-        account,
-        gasPrice: maxFeePerGas,
-        stateOverride: [{ address: account, balance: SIMULATED_SENDER_BALANCE }],
-      });
-      return { totalGas, subsidy: result };
+      const args = [subset.map(claim => toProverTipClaim(claim.assembled!))] as const;
+      return { totalGas: await portalContract.estimateGas.claimProverTips(args, { account }) };
     };
   }
 

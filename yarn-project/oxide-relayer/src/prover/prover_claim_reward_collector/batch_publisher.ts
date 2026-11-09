@@ -91,7 +91,7 @@ export class BatchPublisher {
     feeValues: FeeValuesEIP1559,
     send: SendL1Tx,
   ) {
-    const args = [portal.context.proverSubsidy.toString(), claims.map(toProverTipClaim)] as const;
+    const args = [claims.map(toProverTipClaim)] as const;
 
     const contract = portal.contract.getContract();
     const account = this.options.l1TxQueue.address;

@@ -16,7 +16,7 @@ import { type PriceOracle, tokenToUsd, weiToUsd } from '../../price_oracle/price
 import { selectProfitableBatch } from '../batch_selection.js';
 import { ProverClaimDiscoverer } from '../prover_claim_lib/prover_claim_discoverer.js';
 import { portalId } from '../types.js';
-import { DiscoveredClaim, EarlySubmitPortalConfig, PartialProofDecision, ProverProfitEstimate } from './types.js';
+import { DiscoveredClaim, PartialProofDecision, ProverPortalConfig, ProverProfitEstimate } from './types.js';
 
 interface EpochCache {
   toCheckpoint: CheckpointNumber;
@@ -28,7 +28,7 @@ interface EpochCache {
 export interface EpochProfitTrackerOptions {
   discoverer: ProverClaimDiscoverer;
   rollup: RollupContract;
-  portals: EarlySubmitPortalConfig[];
+  portals: ProverPortalConfig[];
   priceOracle: PriceOracle;
   /** The per-gas price the proof submission tx and the claim txs are expected to pay. */
   getEffectiveGasPriceWei: () => Promise<bigint>;
@@ -52,7 +52,7 @@ export interface EpochProfitTrackerOptions {
 }
 
 export class EpochProfitTracker {
-  private readonly portals = new Map<string, EarlySubmitPortalConfig>();
+  private readonly portals = new Map<string, ProverPortalConfig>();
   private cache = new Map<EpochNumber, EpochCache>();
   private readonly log: Logger;
 
@@ -233,18 +233,15 @@ export class EpochProfitTracker {
     ethPrice: bigint,
   ): Promise<{ rewardValue: bigint; claimCount: number; claimGas: bigint }> {
     const portal = this.portals.get(portalClaims[0].portalId)!;
-    // The tips and the subsidy are both in the portal's own token, so one price values the whole selection.
+    // The tips are in the portal's own token, so one price values the whole selection.
     const tokenPrice = await this.options.priceOracle.getTokenPrice(portal.context.token);
     const tipOf = (claim: DiscoveredClaim) => claim.rewardContext.tip;
     const { batch, quote } = await selectProfitableBatch(
       portalClaims,
-      async subset => {
-        const claimCount = BigInt(subset.length);
-        return {
-          totalGas: claimProverTipsGas(claimCount, this.options.claimProverTipsGasModel),
-          subsidy: claimCount === 0n ? 0n : await portal.quoteProverSubsidy(claimCount),
-        };
-      },
+      subset =>
+        Promise.resolve({
+          totalGas: claimProverTipsGas(BigInt(subset.length), this.options.claimProverTipsGasModel),
+        }),
       {
         tipOf,
         minProfit: this.options.minClaimBatchProfit,
@@ -259,7 +256,10 @@ export class EpochProfitTracker {
       );
     }
     return {
-      rewardValue: tokenToUsd(batch.reduce((sum, claim) => sum + tipOf(claim), 0n) + quote.subsidy, tokenPrice),
+      rewardValue: tokenToUsd(
+        batch.reduce((sum, claim) => sum + tipOf(claim), 0n),
+        tokenPrice,
+      ),
       claimCount: batch.length,
       claimGas: quote.totalGas,
     };

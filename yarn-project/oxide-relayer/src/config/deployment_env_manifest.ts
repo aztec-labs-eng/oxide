@@ -24,7 +24,6 @@ export interface DeploymentEnvManifestPublicConfig {
   rollupVersion: bigint;
   enclaveUrl: string;
   broadcaster: AztecAddress;
-  proverSubsidy: EthAddress;
   operationExecutor: EthAddress;
   fpcFunder: EthAddress;
 }
@@ -122,7 +121,6 @@ interface RawDeployment {
   token?: unknown;
   enclaveUrl?: unknown;
   l2Broadcaster?: unknown;
-  proverSubsidy?: unknown;
   operationExecutor?: unknown;
   fpcFunder?: unknown;
 }
@@ -242,7 +240,6 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
         rollupVersion: field(entry, 'rollupVersion', rollupVersionOf),
         enclaveUrl: field(entry, 'enclaveUrl', v => v),
         broadcaster: field(entry, 'l2Broadcaster', v => AztecAddress.fromStringUnsafe(v)),
-        proverSubsidy: field(entry, 'proverSubsidy', v => EthAddress.fromString(v)),
         operationExecutor: field(entry, 'operationExecutor', v => EthAddress.fromString(v)),
         fpcFunder: field(entry, 'fpcFunder', v => EthAddress.fromString(v)),
       },
@@ -360,7 +357,6 @@ const SERVED_FIELDS = [
   'token',
   'enclaveUrl',
   'l2Broadcaster',
-  'proverSubsidy',
   'operationExecutor',
   'fpcFunder',
 ] as const satisfies readonly (keyof RawDeployment)[];
