@@ -124,14 +124,17 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
     return address(_token) == address(SUSDS) ? IShares(address(SUSDS)).convertToAssets(1e18) : 1e18;
   }
 
-  function _measurePriced(Row memory _r, bytes memory _inner, uint256 _startPriceWei, uint256 _snapshot)
-    internal
-    returns (uint256 priced)
-  {
+  function _measurePriced(
+    Row memory _r,
+    bytes memory _inner,
+    address _relayer,
+    uint256 _startPriceWei,
+    uint256 _snapshot
+  ) internal returns (uint256 priced) {
     uint256 price = _startPriceWei + PRICED_GAS_PRICE_STEP;
     vm.fee(price);
     vm.txGasPrice(price);
-    (bool ok,,) = _send(gasRelayer, _r, _outer(_r, _inner, 0, 0, 0), RelayerCoverRule.SIMULATION_GAS_LIMIT);
+    (bool ok,,) = _send(_relayer, _r, _outer(_r, _inner, 0, 0, 0), RelayerCoverRule.SIMULATION_GAS_LIMIT);
     require(ok, "the relay at the start price reverted");
     priced = _recoverPricedGas(lastPaid, PRICED_GAS_PRICE_STEP);
     vm.revertToState(_snapshot);
@@ -157,7 +160,7 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
     uint256 startPriceWei = _readBeforeTheRelay(r, s);
     inner = _withdrawCall(r, s.tip);
     uint256 snapshot = vm.snapshotState();
-    s.priced = _measurePriced(r, inner, startPriceWei, snapshot);
+    s.priced = _measurePriced(r, inner, _relayer, startPriceWei, snapshot);
     _simulate(r, s, inner, _relayer, snapshot);
     s.quoted = RelayerCoverRule.quotedGasCost(s.gasToCover, s.gasPrice, s.tokenWeiPerEth);
   }
@@ -275,28 +278,21 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
     assertLt(c.payout, c.required, "a known gap is live at the corner: remove it from flows.SETTLEMENT_GAP_FLOWS");
   }
 
-  function _farmingGasPrice(Row memory _r) internal returns (uint256) {
-    StablecoinWithdrawalSubsidyHarness quote = quotes[_r.name];
-    (uint256 startPriceWei, uint256 cap) = _r.subsidy.$pricing();
-    uint256 ceiling = quote.exposedRouteGasCeiling(_payload(_r));
-    uint256 price = startPriceWei + Math.ceilDiv(cap * 1e18, ceiling * quote.exposedTokenWeiPerEth());
+  function _farmingGasPrice(Row memory _r, bytes memory _inner) internal returns (uint256 price, uint256 cap) {
+    uint256 startPriceWei;
+    (startPriceWei, cap) = _r.subsidy.$pricing();
+    uint256 priced = _measurePriced(_r, _inner, holderRelayer, startPriceWei, vm.snapshotState());
+    price = startPriceWei + Math.ceilDiv(cap * 1e18, priced * _chainlinkTokenWeiPerEth());
     assertGt(price, TIP, "the farming gas price is below the priority fee");
-    return price;
   }
 
   function _farmingGain(string memory _row) internal returns (int256 gain, uint256 paid) {
     Row memory r = rows[_row];
-    uint256 snapshot = vm.snapshotState();
-    uint256 price = _farmingGasPrice(r);
     uint256 tokenUsd = _tokenUsd18(r.token);
     uint256 ethUsd = _ethUsd18();
-    vm.revertToState(snapshot);
-    vm.fee(price - TIP);
-    vm.txGasPrice(price);
-    bytes memory outer = _outer(r, _withdrawCall(r, RELAYED_WITHDRAWAL_TIP), 0, 0, 0);
-    (bool ok,, uint256 txGas) = _send(holderRelayer, r, outer, RelayerCoverRule.SIMULATION_GAS_LIMIT);
-    require(ok, "the farmer's relay reverted");
-    paid = lastPaid;
+    uint256 txGas;
+    uint256 price;
+    (paid, txGas, price) = _farmAtTheCapPrice(r);
     uint256 value = paid * tokenUsd / 1e18;
     uint256 cost = txGas * tx.gasprice * ethUsd / 1e18;
     gain = int256(value) - int256(cost);
@@ -304,6 +300,21 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
     console2.log("  gas price", price, "paid", paid);
     console2.log("  tx gas", txGas, "value", value);
     console2.log("  gas cost", cost);
+  }
+
+  function _farmAtTheCapPrice(Row memory _r) internal returns (uint256 paid, uint256 txGas, uint256 price) {
+    bytes memory inner = _withdrawCall(_r, RELAYED_WITHDRAWAL_TIP);
+    uint256 snapshot = vm.snapshotState();
+    uint256 cap;
+    (price, cap) = _farmingGasPrice(_r, inner);
+    vm.revertToState(snapshot);
+    vm.fee(price - TIP);
+    vm.txGasPrice(price);
+    bool ok;
+    (ok,, txGas) = _send(holderRelayer, _r, _outer(_r, inner, 0, 0, 0), RelayerCoverRule.SIMULATION_GAS_LIMIT);
+    require(ok, "the farmer's relay reverted");
+    paid = lastPaid;
+    assertEq(paid, cap, "the farmer's relay at its cap price is not paid the cap");
   }
 
   function _assertGainsNothing(string memory _row) internal {
