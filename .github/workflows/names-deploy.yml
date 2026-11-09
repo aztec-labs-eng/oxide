@@ -86,7 +86,7 @@ jobs:
     name: ${{ fromJSON('{"accounts":"Deploy accounts","name-core":"Deploy name-core","forwarding-table":"Deploy forwarding table","operator":"Deploy resolver operator","operator-runtime":"Update resolver operator runtime"}')[inputs.stage] }}
     outputs:
       ref: ${{ steps.receipt.outputs.ref }}
-    runs-on: ${{ startsWith(inputs.stage, 'operator') && fromJSON('["self-hosted", "linux", "x64", "gantry-oxide-builder"]') || fromJSON('["ubuntu-24.04"]') }}
+    runs-on: ${{ startsWith(inputs.stage, 'operator') && fromJSON('["self-hosted", "linux", "x64", "gantry-oxide-builder-6.0.0"]') || fromJSON('["ubuntu-24.04"]') }}
     environment: ${{ inputs.environment }}
     timeout-minutes: 360
     defaults:
@@ -131,7 +131,7 @@ jobs:
         uses: ./.github/actions/setup-deployment-tools
         with:
           install-mode: full
-          cache-scope: ${{ startsWith(inputs.stage, 'operator') && 'gantry-oxide-builder' || 'ubuntu-24.04' }}
+          cache-scope: ${{ startsWith(inputs.stage, 'operator') && 'gantry-oxide-builder-6.0.0' || 'ubuntu-24.04' }}
       - name: Build deployment tools
         run: corepack yarn deploy:build
       - name: Load deployment settings
@@ -188,7 +188,7 @@ jobs:
       - name: Set up L1 dependencies
         uses: ./.github/actions/setup-l1-dependencies
         with:
-          cache-scope: ${{ startsWith(inputs.stage, 'operator') && 'gantry-oxide-builder' || 'ubuntu-24.04' }}
+          cache-scope: ${{ startsWith(inputs.stage, 'operator') && 'gantry-oxide-builder-6.0.0' || 'ubuntu-24.04' }}
       - name: Build name contracts
         if: ${{ inputs.stage == 'accounts' || inputs.stage == 'name-core' || inputs.stage == 'forwarding-table' }}
         run: |
@@ -277,7 +277,7 @@ jobs:
         if: ${{ startsWith(inputs.stage, 'operator') && inputs.image_reference == '' }}
         uses: ./.github/actions/setup-yarn-project-dependencies
         with:
-          cache-scope: gantry-oxide-builder
+          cache-scope: gantry-oxide-builder-6.0.0
       - name: Restore compiled Noir artifacts
         id: noir-build-cache
         if: ${{ startsWith(inputs.stage, 'operator') && inputs.image_reference == '' }}
