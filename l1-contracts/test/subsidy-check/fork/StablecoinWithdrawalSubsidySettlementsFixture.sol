@@ -222,9 +222,13 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
     (r, s) = _settle(_row, gasRelayer);
     _logSettlement(_row, s);
     assertEq(s.escalations, 0, "the relayer's first gas limit does not confirm, so it raises the limit");
-    assertTrue(s.sent, "the relayer defers this flow at the fork's ETH price");
-    assertGe(s.simulatedPayout, s.quoted + 1, "the payout does not clear the relayer's cost by 1 token-wei");
-    assertGe(s.payout, s.quoted + 1, "the submitted payout does not clear the relayer's cost by 1 token-wei");
+    _assertSent(s);
+  }
+
+  function _assertSent(Settlement memory _s) internal pure {
+    assertTrue(_s.sent, "the relayer defers this flow at the fork's ETH price");
+    assertGe(_s.simulatedPayout, _s.quoted + 1, "the payout does not clear the relayer's cost by 1 token-wei");
+    assertGe(_s.payout, _s.quoted + 1, "the submitted payout does not clear the relayer's cost by 1 token-wei");
   }
 
   function _corner(Row memory _r, Settlement memory _s) internal returns (Corner memory c) {
@@ -266,6 +270,7 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
     (Row memory r, Settlement memory s) = _settle(_row, gasRelayer);
     _logSettlement(_row, s);
     assertEq(s.escalations > 0, _escalates, "the gap's issue does not state whether the relayer raises its gas limit");
+    _assertSent(s);
     Corner memory c = _corner(r, s);
     assertLt(c.payout, c.required, "a known gap is live at the corner: remove it from flows.SETTLEMENT_GAP_FLOWS");
   }
