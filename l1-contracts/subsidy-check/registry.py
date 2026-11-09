@@ -707,9 +707,12 @@ def inventory_problems(inventory, entries: dict = SUBSIDIES, root: pathlib.Path 
             found.append(f"forge: the test list of {path} is malformed")
             continue
         for contract, functions in sorted(contracts.items()):
+            if not isinstance(functions, list) or not all(isinstance(f, str) for f in functions):
+                found.append(f"forge: the test list of {path}:{contract} is malformed")
+                continue
             if _abstract(path, contract, root):
                 continue
-            for function in sorted(functions if isinstance(functions, list) else ()):
+            for function in sorted(functions):
                 test_id = f"{path}:{contract}.{function}"
                 if test_id not in named:
                     found.append(

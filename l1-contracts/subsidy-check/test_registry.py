@@ -393,6 +393,8 @@ class Inventory(unittest.TestCase):
     def test_a_malformed_inventory_is_refused(self):
         assert_refused(self, registry.inventory_problems([], {}))
         assert_refused(self, registry.inventory_problems({self.PATH: []}, {}), self.PATH)
+        assert_refused(self, registry.inventory_problems({self.PATH: {"FixtureSubsidyTest": None}}, {}), self.PATH)
+        assert_refused(self, registry.inventory_problems({self.PATH: {"FixtureSubsidyTest": [1]}}, {}), self.PATH)
 
 
 def family(**axes):
