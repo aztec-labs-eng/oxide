@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {DepositSubsidySettlementsFixture} from "@test/subsidy-check/fork/DepositSubsidySettlementsFixture.sol";
 
+/// forge-config: default.isolate = true
 contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
   function _stageRows() internal override {
     _stageRow("daiDepositFirstSweep");
@@ -29,16 +30,16 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
     _stageRow("daiRegistrationSweepUsdtIdleDai");
   }
 
-  function test_Gap_OX2405_v6prod_daiDepositFirstSweep_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiDepositFirstSweep", false);
+  function test_Settle_v6prod_daiDepositFirstSweep_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("daiDepositFirstSweep");
   }
 
   function test_Farm_v6prod_daiDepositFirstSweep_GainsNothing() external {
     _assertGainsNothing("daiDepositFirstSweep");
   }
 
-  function test_Gap_OX2405_v6prod_daiDepositFirstSweepUsdc_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiDepositFirstSweepUsdc", false);
+  function test_Settle_v6prod_daiDepositFirstSweepUsdc_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("daiDepositFirstSweepUsdc");
   }
 
   function test_Farm_v6prod_daiDepositFirstSweepUsdc_GainsNothing() external {
@@ -53,8 +54,8 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
     _assertGainsNothing("daiDepositFirstSweepUsdcIdleDai");
   }
 
-  function test_Gap_OX2405_v6prod_daiDepositFirstSweepUsdt_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiDepositFirstSweepUsdt", false);
+  function test_Settle_v6prod_daiDepositFirstSweepUsdt_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("daiDepositFirstSweepUsdt");
   }
 
   function test_Farm_v6prod_daiDepositFirstSweepUsdt_GainsNothing() external {
@@ -77,8 +78,8 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
     _assertGainsNothing("daiDepositResweep");
   }
 
-  function test_Gap_OX2405_v6prod_daiDepositResweepUsdc_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiDepositResweepUsdc", false);
+  function test_Settle_v6prod_daiDepositResweepUsdc_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("daiDepositResweepUsdc");
   }
 
   function test_Farm_v6prod_daiDepositResweepUsdc_GainsNothing() external {
@@ -93,8 +94,8 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
     _assertGainsNothing("daiDepositResweepUsdcIdleDai");
   }
 
-  function test_Gap_OX2405_v6prod_daiDepositResweepUsdt_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiDepositResweepUsdt", false);
+  function test_Settle_v6prod_daiDepositResweepUsdt_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("daiDepositResweepUsdt");
   }
 
   function test_Farm_v6prod_daiDepositResweepUsdt_GainsNothing() external {
@@ -189,8 +190,8 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
     _assertGainsNothing("daiRegistrationSweepUsdtIdleDai");
   }
 
-  function test_Gap_OX2320_v6prod_susdsDepositFirstSweep_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("susdsDepositFirstSweep", false);
+  function test_Settle_v6prod_susdsDepositFirstSweep_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("susdsDepositFirstSweep");
   }
 
   function test_Gap_OX2234_v6prod_susdsDepositFirstSweep_Farms() external {

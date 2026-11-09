@@ -41,20 +41,12 @@ INTENTS = ("deposit", "registration")
 # Flows that are not live at their target, each with the Linear issue that fixes it. Its corner test asserts the
 # shortfall, so a fix makes the check fail until its entry goes.
 GAP_FLOWS: dict[str, str] = {
-    # An sUSDS first sweep goes over the deposit ceiling constant by about 4.9k gas, more than the config's profit
-    # covers.
-    "v6-prod/susds/deposit/susdsDepositFirstSweep": "OX-2320",
     # The v6-prod DAI deposit config (a 0.1 DAI profit and a 12 DAI cap) does not pay these flows at their target: the
     # profit is less than the cost of their unpriced gas, or the cap is less than the cost of their gas. Thus the fix
     # of another issue alone leaves each of them short. Some of them also have another cause: the DAI-input
     # registrations go over the registration ceiling constant (OX-2320), and DAI already in a USDC or USDT SIPA makes
     # the refund estimate too large, so the subsidy prices too little gas (OX-2327). The gas-row pins fail when either
     # is fixed. When the config pays these flows, a flow that is still short takes the issue of its other cause.
-    "v6-prod/dai/deposit/daiDepositFirstSweep": "OX-2405",
-    "v6-prod/dai/deposit/daiDepositFirstSweepUsdc": "OX-2405",
-    "v6-prod/dai/deposit/daiDepositResweepUsdc": "OX-2405",
-    "v6-prod/dai/deposit/daiDepositFirstSweepUsdt": "OX-2405",
-    "v6-prod/dai/deposit/daiDepositResweepUsdt": "OX-2405",
     "v6-prod/dai/deposit/daiDepositFirstSweepUsdcIdleDai": "OX-2405",
     "v6-prod/dai/deposit/daiDepositResweepUsdcIdleDai": "OX-2405",
     "v6-prod/dai/deposit/daiDepositFirstSweepUsdtIdleDai": "OX-2405",
@@ -76,15 +68,8 @@ GAP_FLOWS: dict[str, str] = {
 # this set can be smaller than GAP_FLOWS. Its test asserts the shortfall, so a fix makes the check fail until its
 # entry goes.
 SETTLEMENT_GAP_FLOWS: dict[str, str] = {
-    # An sUSDS first sweep goes over the deposit ceiling constant by more gas than the config's profit covers.
-    "v6-prod/susds/deposit/susdsDepositFirstSweep": "OX-2320",
     # The v6-prod DAI deposit config does not pay these flows at the target corner, as in GAP_FLOWS. DAI already in a
-    # USDC or USDT SIPA also makes four of them short (OX-2327).
-    "v6-prod/dai/deposit/daiDepositFirstSweep": "OX-2405",
-    "v6-prod/dai/deposit/daiDepositFirstSweepUsdc": "OX-2405",
-    "v6-prod/dai/deposit/daiDepositResweepUsdc": "OX-2405",
-    "v6-prod/dai/deposit/daiDepositFirstSweepUsdt": "OX-2405",
-    "v6-prod/dai/deposit/daiDepositResweepUsdt": "OX-2405",
+    # USDC or USDT SIPA also makes them short (OX-2327).
     "v6-prod/dai/deposit/daiDepositFirstSweepUsdcIdleDai": "OX-2405",
     "v6-prod/dai/deposit/daiDepositResweepUsdcIdleDai": "OX-2405",
     "v6-prod/dai/deposit/daiDepositFirstSweepUsdtIdleDai": "OX-2405",

@@ -36,6 +36,8 @@ SETTLEMENT_SUITE = "DepositSubsidySettlementsForkTest"
 SETTLEMENT_ENV = "v6-prod"
 STAGED_INTENTS = ("deposit", "registration")
 HEADER = "// SPDX-License-Identifier: Apache-2.0\npragma solidity >=0.8.27;\n"
+# The fork suites measure each relay as its own transaction, as the chain charges it.
+ISOLATE = "/// forge-config: default.isolate = true"
 
 
 def flow_name(f: flows.Flow) -> str:
@@ -113,6 +115,7 @@ def pins_source(rows: dict[str, dict]) -> str:
         HEADER,
         'import {DepositSubsidyGasRowsFixture} from "@test/subsidy-check/fork/DepositSubsidyGasRowsFixture.sol";',
         "",
+        ISOLATE,
         f"contract {PIN_SUITE} is DepositSubsidyGasRowsFixture {{",
         "  function _stageRows() internal override {",
         *(f'    _stageRow("{name}");' for name in staged_rows(rows)),
@@ -130,6 +133,7 @@ def settlements_source(found: list[flows.Flow], rows: dict[str, dict]) -> str:
         HEADER,
         'import {DepositSubsidySettlementsFixture} from "@test/subsidy-check/fork/DepositSubsidySettlementsFixture.sol";',
         "",
+        ISOLATE,
         f"contract {SETTLEMENT_SUITE} is DepositSubsidySettlementsFixture {{",
         "  function _stageRows() internal override {",
         *(f'    _stageRow("{name}");' for name in staged_rows(rows)),

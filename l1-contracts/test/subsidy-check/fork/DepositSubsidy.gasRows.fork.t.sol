@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {DepositSubsidyGasRowsFixture} from "@test/subsidy-check/fork/DepositSubsidyGasRowsFixture.sol";
 
+/// forge-config: default.isolate = true
 contract DepositSubsidyGasRowsForkTest is DepositSubsidyGasRowsFixture {
   function _stageRows() internal override {
     _stageRow("daiDepositFirstSweep");

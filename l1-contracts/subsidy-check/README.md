@@ -62,7 +62,8 @@ The same argument holds for the migration subsidy, with no fee.
 About the measurements:
 
 - Each row is measured in the state that costs the most gas: cold accounts, a new inbox bucket, and a relayer that holds none of the payout token.
-- The chain transaction uses more gas than the fork measures. `forkToChainRelay` is the calibrated difference.
+- Each fork suite runs with `forge-config: default.isolate = true`, so forge runs each call as its own transaction: it charges the base gas, the calldata gas and the cold accounts as the chain does, and the transaction gas is the gas used less the capped refund. Without isolation, an account that the test touched before the relay stays warm, because `vm.cool` makes only the storage cold. `setUp` fails when the suite does not run isolated.
+- The chain cover of a row is the transaction gas plus `relayerCalldataPadding`.
 - The bounds assume that the relayer's first gas limit, 3/2 of the gas used, succeeds ([Evaluation sequence](../../engineering-design-docs/relayer.md#evaluation-sequence)). The settlements check this.
 - A USDC or USDT SIPA can hold DAI when its sweep runs, because anyone can send DAI to it. These variants have their own rows (`idleDai`).
 
