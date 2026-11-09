@@ -12,6 +12,7 @@ import {
   type RunningGateway,
   UndepositablePortalError,
   UnexpectedSenderError,
+  UnknownNameError,
   classifyResolveError,
   computeResolveResponse,
   decodeNameHash,
@@ -298,6 +299,22 @@ describe('gateway HTTP round-trip', () => {
       expect(new Set(t.outcomes)).toEqual(new Set(['invalid_request']));
       expect(t.errorLogs).toEqual([]);
       expect(t.limiterCalls).toEqual([]);
+    } finally {
+      await t.gateway.close();
+    }
+  });
+
+  it('answers 404 to a name that has no record, and logs no error', async () => {
+    const t = await startStubbedGateway({
+      heartbeat: HEARTBEAT,
+      resolve: () => Promise.reject(new UnknownNameError(`name not registered: ${NAME_HASH}`)),
+    });
+    try {
+      const res = await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`);
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ message: `name not registered: ${NAME_HASH}` });
+      expect(t.outcomes).toEqual(['unknown_name']);
+      expect(t.errorLogs).toEqual([]);
     } finally {
       await t.gateway.close();
     }

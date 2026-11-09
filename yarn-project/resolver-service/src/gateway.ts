@@ -98,6 +98,12 @@ export class UndepositablePortalError extends GatewayError {
   }
 }
 
+export class UnknownNameError extends GatewayError {
+  constructor(reason: string) {
+    super(404, reason);
+  }
+}
+
 /** Wraps proof or store failures so {@link classifyResolveError} can map them to a metric outcome. */
 export class ResolveStageError extends Error {
   constructor(
@@ -126,14 +132,14 @@ export function classifyResolveError(err: unknown): ResolveOutcome {
     if (err.message === 'watcher unavailable') {
       return 'watcher_unavailable';
     }
+    if (err instanceof UnknownNameError) {
+      return 'unknown_name';
+    }
     if (err.status < 500) {
       return 'invalid_request';
     }
   }
   const message = err instanceof Error ? err.message : String(err);
-  if (message.startsWith('name not registered')) {
-    return 'unknown_name';
-  }
   if (message.startsWith('nonce space exhausted') || message.includes('nonce out of range')) {
     return 'nonce_exhausted';
   }
@@ -185,10 +191,14 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
 
   // TODO(OX-988): Cache both reads with short TTLs so resolves don't hit the L1 RPC per request. See
   // https://linear.app/aztec-labs/issue/OX-988
-  const [{ userAddress, user, resolverOperator }, block] = await Promise.all([
+  const [registration, block] = await Promise.all([
     readRegistration(publicClient, config.nameRegistryAddress.toString(), nameHash),
     publicClient.getBlock(),
   ]);
+  if (typeof registration === 'string') {
+    throw new UnknownNameError(registration);
+  }
+  const { userAddress, user, resolverOperator } = registration;
 
   // Checked before the nonce allocation, so a refused name spends no nonce.
   const undepositable = await undepositableReason(
