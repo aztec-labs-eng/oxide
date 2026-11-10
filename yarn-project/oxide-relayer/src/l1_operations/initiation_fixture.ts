@@ -36,13 +36,15 @@ export function plainWithdrawalFinalizationData(executor: EthAddress): Withdrawa
 
 /**
  * An initiation tx that attests and sends `withdrawals`, and broadcasts a finalization request for each one in
- * `withdrawalsToBroadcast` (all by default) through a random Broadcaster. Returns the Broadcaster and node methods that
- * serve the tx.
+ * `withdrawalsToBroadcast` (all by default) through a random Broadcaster. Each request targets `request.target` (the
+ * portal by default) and pays out in `request.payoutToken` (a random token by default). Returns the Broadcaster and
+ * node methods that serve the tx.
  */
 export async function initiationFixture(
   portal: PortalDomain,
   withdrawals: WithdrawalFinalizationData[],
   withdrawalsToBroadcast = withdrawals,
+  request: { target?: EthAddress; payoutToken?: EthAddress } = {},
 ) {
   const txHash = TxHash.random();
   const broadcaster = await AztecAddress.random();
@@ -63,8 +65,8 @@ export async function initiationFixture(
       request: { contractAddress: broadcaster },
       calldata: [
         selector,
-        portal.l1Portal.toField(),
-        EthAddress.random().toField(),
+        (request.target ?? portal.l1Portal).toField(),
+        (request.payoutToken ?? EthAddress.random()).toField(),
         new Fr(bytesLen),
         new Fr(condition.kind),
         condition.token.toField(),

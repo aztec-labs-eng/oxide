@@ -1,0 +1,222 @@
+import { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import type { AztecNode } from '@aztec-labs/aztec.js/node';
+import type { Logger } from '@aztec-labs/foundation/log';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { BlockHash } from '@aztec-labs/stdlib/block';
+
+import { OperationExecutorAbi } from '@oxide/l1-contracts';
+import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import type { PortalDomain } from '@oxide/oxide-lib/types.js';
+import { encodeFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
+
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  BaseError,
+  type Hex,
+  InternalRpcError,
+  type PublicClient,
+  type TransactionReceipt,
+  type TransactionRequestEIP1559,
+  createPublicClient,
+  custom,
+  decodeFunctionData,
+  parseAbi,
+} from 'viem';
+
+import type { SentL1Tx } from '../l1/l1_tx_queue.js';
+import { fixedPriceOracle } from '../price_oracle/fixed_price_oracle.js';
+import { openSqliteStateStore } from '../state/sqlite_store.js';
+import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
+import type { StateStore } from '../state/types.js';
+import { initiationFixture, plainWithdrawalFinalizationData } from './initiation_fixture.js';
+import type { RoutedDeployment } from './l1_operation_router.js';
+
+/** The `withdraw` call that the completion builds. The enclave and the Outbox witness are not under test. */
+const COMPLETED_CALLDATA = '0xc0ffee' as Hex;
+jest.unstable_mockModule('@oxide/oxide-client/atlatl/withdrawal_finalization.js', () => ({
+  buildWithdrawalFinalizationCalldata: () => Promise.resolve(COMPLETED_CALLDATA),
+}));
+jest.unstable_mockModule('@oxide/oxide-client/archive_ref.js', () => ({
+  resolveTxCheckpointArchive: () => Promise.resolve(Fr.random()),
+}));
+const { L1OperationRelayer } = await import('./l1_operation_relayer.js');
+const { L1OperationRouter } = await import('./l1_operation_router.js');
+const { WithdrawalCompletion } = await import('./withdrawal_completion.js');
+
+const SENDER = EthAddress.random();
+const EXECUTOR = EthAddress.random();
+const PAYOUT_TOKEN = EthAddress.random();
+/** A contract that forwards the withdrawal to the Portal, such as a withdrawal subsidy. */
+const FORWARDER = EthAddress.random();
+const PORTAL_GETTER = parseAbi(['function PORTAL() view returns (address)']);
+
+const HEAD = 10;
+const PROVEN = 4;
+/** The L2 block of the initiation tx. It is above the proven tip, so a worker with a new store reads it. */
+const BROADCAST_BLOCK = 5;
+
+const quietLog = { info: () => {}, warn: () => {} } as unknown as Logger;
+
+/** A Portal of the deployment. Each Portal has its own L2 token, and all of them share the Broadcaster. */
+async function portalDomain(): Promise<PortalDomain> {
+  return {
+    l1Portal: EthAddress.random(),
+    l2Token: await AztecAddress.random(),
+    teeRegistry: EthAddress.random(),
+    rollupVersion: 4n,
+    l1ChainId: 1n,
+  };
+}
+
+/**
+ * An L1 client that quotes a payout above the gas cost for each operation. Each contract read fails in the RPC with an
+ * internal error (-32603). The error comes from viem, so it has the shape that a relayer gets.
+ */
+function l1Client(): PublicClient {
+  const failingRpc = createPublicClient({
+    transport: custom(
+      { request: () => Promise.reject(Object.assign(new Error('upstream internal error'), { code: -32603 })) },
+      { retryCount: 0 },
+    ),
+  });
+  return {
+    getBlock: () => Promise.resolve({ number: 10n, gasLimit: 30_000_000n, baseFeePerGas: 0n }),
+    estimateMaxPriorityFeePerGas: () => Promise.resolve(1n),
+    simulateBlocks: () => Promise.resolve([{ calls: [{ status: 'success', result: 500_000n, gasUsed: 100_000n }] }]),
+    readContract: (args: Parameters<PublicClient['readContract']>[0]) => failingRpc.readContract(args),
+  } as unknown as PublicClient;
+}
+
+/** An L1 tx queue that records each sent transaction and reports it as mined. */
+function recordingTxQueue() {
+  const sendTransaction = jest.fn((_request: TransactionRequestEIP1559): Promise<SentL1Tx> => {
+    const receipt = { status: 'success', gasUsed: 50_000n, effectiveGasPrice: 1n } as unknown as TransactionReceipt;
+    return Promise.resolve({ txHash: `0x${'01'.repeat(32)}`, nonce: 0, settled: Promise.resolve(receipt) });
+  });
+  const l1TxQueue: Parameters<typeof L1OperationRelayer.create>[0]['l1TxQueue'] = {
+    address: SENDER.toString(),
+    enqueue: submit => submit(sendTransaction),
+    maxFeePerGasCap: undefined,
+  };
+  return { l1TxQueue, sendTransaction };
+}
+
+describe('a withdrawal finalization on a Broadcaster that two Portals share', () => {
+  const cleanups: Array<() => Promise<void>> = [];
+  afterEach(async () => {
+    for (const cleanup of cleanups.splice(0).reverse()) {
+      await cleanup();
+    }
+  });
+
+  async function openStore(): Promise<StateStore> {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-withdrawal-routing-'));
+    const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'), TEST_RELAYER_DEPLOYMENT);
+    cleanups.push(async () => {
+      await store.close();
+      await rm(dir, { recursive: true, force: true });
+    });
+    return store;
+  }
+
+  /**
+   * The workers of two Portals on one Broadcaster, as `runRelayer` starts them. The initiation tx sent one withdrawal
+   * to the Portal of `named`, and broadcast its finalization request with `FORWARDER` as the target.
+   */
+  async function sharedBroadcaster() {
+    const [otherPortal, namedPortal] = [await portalDomain(), await portalDomain()];
+    const withdrawal = plainWithdrawalFinalizationData(EthAddress.random());
+    const initiation = await initiationFixture(namedPortal, [withdrawal], [withdrawal], {
+      target: FORWARDER,
+      payoutToken: PAYOUT_TOKEN,
+    });
+    const node = {
+      ...initiation.node,
+      getBlockNumber: (status?: string) => Promise.resolve(status === 'proven' ? PROVEN : HEAD),
+      getPublicLogsByTags: (query: { fromBlock: number; toBlock: number }) => {
+        const inRange = query.fromBlock <= BROADCAST_BLOCK && query.toBlock > BROADCAST_BLOCK;
+        const log = {
+          logData: [Fr.random()],
+          txHash: initiation.txHash,
+          blockNumber: BROADCAST_BLOCK,
+          blockHash: BlockHash.random(),
+        };
+        return Promise.resolve([inRange ? [log] : []]);
+      },
+      getTxReceipt: () => Promise.resolve({ blockNumber: BROADCAST_BLOCK, blockHash: BlockHash.random() }),
+      getL2ToL1MembershipWitness: () => Promise.resolve({}),
+    };
+    const l1 = l1Client();
+    const router = new L1OperationRouter(quietLog, l1);
+
+    const startWorker = async (label: string, domain: PortalDomain) => {
+      const store = await openStore();
+      const deployment: RoutedDeployment = {
+        label,
+        publicConfig: { portal: domain.l1Portal, token: PAYOUT_TOKEN, broadcaster: initiation.broadcaster },
+      };
+      const portal = { address: domain.l1Portal, getPortalDomain: () => Promise.resolve(domain) };
+      const { l1TxQueue, sendTransaction } = recordingTxQueue();
+      const relayer = L1OperationRelayer.create({
+        node: node as unknown as AztecNode,
+        publicClient: l1,
+        store,
+        broadcaster: initiation.broadcaster,
+        ownership: router.ownershipFor(deployment),
+        payoutTokens: { accepts: token => token.equals(PAYOUT_TOKEN) },
+        watchedTokens: () => [],
+        l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
+        executor: EXECUTOR,
+        executorVersion: 'gas-to-cover',
+        l1TxQueue,
+        sanctionsList: { isListed: () => false },
+        withdrawalCompletion: new WithdrawalCompletion(node as any, portal as any, domain.l2Token, {} as any, EXECUTOR),
+        priceOracle: fixedPriceOracle(),
+      });
+      router.addWorker(deployment);
+      router.attachStore(deployment, store);
+      return { relayer, store, sendTransaction };
+    };
+
+    const other = await startWorker('other', otherPortal);
+    const named = await startWorker('named', namedPortal);
+    const operationId = computeL1OperationId(
+      {
+        target: FORWARDER,
+        payoutToken: PAYOUT_TOKEN,
+        calldata: encodeFinalizationData(withdrawal),
+        condition: L1OperationCondition.messageInOutbox(),
+      },
+      initiation.txHash,
+    );
+    return { other, named, operationId, l1 };
+  }
+
+  it('is sent by the worker of the Portal that its message names, when the PORTAL() read of its target fails in the RPC', async () => {
+    const { other, named, operationId, l1 } = await sharedBroadcaster();
+    const read = l1.readContract({ address: FORWARDER.toString(), abi: PORTAL_GETTER, functionName: 'PORTAL' });
+    const failure = await read.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(BaseError);
+    expect((failure as BaseError).walk(cause => cause instanceof InternalRpcError)).toBeInstanceOf(InternalRpcError);
+
+    await other.relayer.runOnce();
+    await named.relayer.runOnce();
+
+    expect(named.sendTransaction).toHaveBeenCalledTimes(1);
+    const [request] = named.sendTransaction.mock.calls[0];
+    expect(request.to).toBe(EXECUTOR.toString());
+    const { args } = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
+    expect(args.slice(0, 2)).toEqual([FORWARDER.toChecksumString(), COMPLETED_CALLDATA]);
+    await expect(named.store.getPendingL1Operation(operationId)).resolves.toMatchObject({ status: 'executed' });
+
+    expect(other.sendTransaction).not.toHaveBeenCalled();
+    await expect(other.store.getPendingL1Operation(operationId)).resolves.toBeUndefined();
+  });
+});
