@@ -1,4 +1,5 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import type { AztecNode } from '@aztec-labs/aztec.js/node';
 import { TimeoutError } from '@aztec-labs/foundation/error';
 import { type DateProvider, TestDateProvider } from '@aztec-labs/foundation/timer';
 
@@ -38,6 +39,7 @@ import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { PendingL1Operation, StateStore } from '../state/types.js';
+import { L1OperationRelayer } from './l1_operation_relayer.js';
 import type { L1OperationOwnership } from './l1_operation_router.js';
 import { L1OperationScreener } from './l1_operation_screener.js';
 import { L1OperationSubmitter, type L1OperationSubmitterDeps } from './submitter.js';
@@ -1220,6 +1222,61 @@ describe('L1OperationSubmitter', () => {
       });
       expect(sendTransaction).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('L1OperationRelayer stop', () => {
+  it('writes nothing to the store after stop when the receipt of an in-flight tx arrives later', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-l1-op-stop-'));
+    const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'), TEST_RELAYER_DEPLOYMENT);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      await store.upsertPendingL1Operation(OPERATION);
+      const l1 = fakeSender({ held: true });
+      Object.assign(l1.client, {
+        simulateBlocks: jest.fn(() =>
+          Promise.resolve([{ calls: [{ status: 'success', result: PAYOUT, gasUsed: SIMULATED_GAS_USED }] }]),
+        ),
+        readContract: jest.fn(() => Promise.resolve(1n)),
+      });
+      const relayer = L1OperationRelayer.create({
+        node: {
+          getBlockNumber: jest.fn(() => Promise.resolve(0)),
+          getPublicLogsByTags: jest.fn(() => Promise.resolve([[]])),
+        } as unknown as AztecNode,
+        publicClient: l1.client,
+        store,
+        broadcaster: OPERATION.broadcaster,
+        ownership: { owns: () => true, givesWayTo: () => Promise.resolve(undefined) },
+        payoutTokens: { accepts: token => token.equals(PAYOUT_TOKEN) },
+        watchedTokens: () => [],
+        l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: MAX_PENDING_AGE_MS },
+        executor: EXECUTOR,
+        executorVersion: 'gas-to-cover',
+        l1TxQueue: l1.l1TxQueue,
+        sanctionsList: { isListed: () => false },
+        withdrawalCompletion: NO_WITHDRAWALS,
+        priceOracle: identityOracle,
+      });
+
+      await relayer.runOnce();
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+
+      await relayer.stop();
+      const setStatus = jest.spyOn(store, 'setL1OperationStatus');
+      await store.close();
+      l1.settle();
+      await new Promise(resolve => setImmediate(resolve));
+      await new Promise(resolve => setImmediate(resolve));
+
+      expect(setStatus).not.toHaveBeenCalled();
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 
