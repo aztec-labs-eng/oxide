@@ -21,21 +21,30 @@ const decimal = /^(0|[1-9][0-9]*)$/;
 
 // The immutables of each contract in the order of their declarations. The compiler gives the AST IDs in source
 // order, so the sorted IDs of `immutableReferences` match these names. Each bridge deploys both executors, with the
-// same constructor inputs. Each executor creates its own subsidy.
+// same constructor inputs. Each executor creates its own subsidy: the plain executor a PlainWithdrawalSubsidy, and
+// the stablecoin executor a StablecoinWithdrawalSubsidy.
 const executors = {
   plainWithdrawalExecutor: {
     artifact: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json',
     immutables: ['PORTAL', 'ASSET', 'FEE', 'BENEFICIARY', 'SUBSIDY'],
+    subsidy: {
+      artifact: 'PlainWithdrawalSubsidy.sol/PlainWithdrawalSubsidy.json',
+      immutables: ['EXECUTOR', 'TOKEN', 'TOKEN_DECIMALS', 'PRICE_FEED'],
+    },
   },
   stablecoinWithdrawalExecutor: {
     artifact: 'StablecoinWithdrawalExecutor.sol/StablecoinWithdrawalExecutor.json',
     immutables: ['PORTAL', 'ASSET', 'FEE', 'BENEFICIARY', 'SUBSIDY', 'PRICE_FEED'],
+    subsidy: {
+      artifact: 'StablecoinWithdrawalSubsidy.sol/StablecoinWithdrawalSubsidy.json',
+      immutables: ['PORTAL', 'EXECUTOR', 'OPERATION_EXECUTOR_CODEHASH', 'TOKEN', 'TOKEN_DECIMALS', 'PRICE_FEED'],
+    },
   },
 } as const;
-const subsidyContract = {
-  artifact: 'PlainWithdrawalSubsidy.sol/PlainWithdrawalSubsidy.json',
-  immutables: ['EXECUTOR', 'TOKEN', 'TOKEN_DECIMALS', 'PRICE_FEED'],
-} as const;
+
+// The stablecoin withdrawal subsidy trusts the relays of every contract that runs this code. The OperationExecutor has
+// no immutables, so its built runtime is the code that every channel deploys.
+const operationExecutorArtifact = 'OperationExecutor.sol/OperationExecutor.json';
 
 // The Etherplan contract name of each withdrawal executor of the bridge project.
 export type WithdrawalExecutorName = keyof typeof executors;
@@ -174,7 +183,7 @@ export function computeWithdrawalExecutorPins(
   const initcode = withdrawalExecutorInitcode(inputs, name);
   const executorContract = executors[name];
   const executorArtifact = readArtifact(executorContract.artifact);
-  const subsidyArtifact = readArtifact(subsidyContract.artifact);
+  const subsidyArtifact = readArtifact(executorContract.subsidy.artifact);
   const salt = keccak256(stringToHex(inputs.mixer));
   const executor = getContractAddress({ opcode: 'CREATE2', from: create2Factory, salt, bytecode: initcode });
   const subsidy = getContractAddress({ opcode: 'CREATE', from: executor, nonce: 1n });
@@ -187,7 +196,9 @@ export function computeWithdrawalExecutorPins(
     PRICE_FEED: word(inputs.priceFeed),
   };
   const subsidyValues: Record<string, Hex> = {
+    PORTAL: word(inputs.portal),
     EXECUTOR: word(executor),
+    OPERATION_EXECUTOR_CODEHASH: keccak256(readArtifact(operationExecutorArtifact).runtime),
     TOKEN: word(inputs.asset),
     TOKEN_DECIMALS: word(inputs.assetDecimals),
     PRICE_FEED: word(inputs.priceFeed),
@@ -198,7 +209,7 @@ export function computeWithdrawalExecutorPins(
     executor,
     executorCodeHash: runtimeCodeHash(executorArtifact, executorContract.immutables, executorValues),
     subsidy,
-    subsidyCodeHash: runtimeCodeHash(subsidyArtifact, subsidyContract.immutables, subsidyValues),
+    subsidyCodeHash: runtimeCodeHash(subsidyArtifact, executorContract.subsidy.immutables, subsidyValues),
   };
 }
 

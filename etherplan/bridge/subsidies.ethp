@@ -1,5 +1,5 @@
-# The withdrawal subsidy is not a resource of this project: the withdrawal executor creates it (main.ethp), and
-# deploy_bridge sets its flow pricing from the owner key.
+# The withdrawal subsidies are not resources of this project: each withdrawal executor creates its own (main.ethp), and
+# deploy_bridge sets their pricing from the owner key.
 
 resource "external" "withdrawalPriceFeed" {
   address = var.withdrawalPriceFeedAddress

@@ -42,7 +42,8 @@ variable "withdrawalSubsidyCodeHash" {
   type = bytes32
 }
 
-# The same runtime hashes for the stablecoin withdrawal executor and its own PlainWithdrawalSubsidy.
+# The same runtime hashes for the stablecoin withdrawal executor and the StablecoinWithdrawalSubsidy that its
+# constructor creates.
 variable "stablecoinWithdrawalExecutorCodeHash" {
   type = bytes32
 }

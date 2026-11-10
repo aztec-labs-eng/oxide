@@ -78,16 +78,16 @@ contract ProverSubsidyTest is OxidePortalBase {
   function test_GivenPortalCaller_WhenPaySubsidyCalled_ThenTransfersQuote() external {
     _setProverPricing(SUBSIDY_PER_PROVER_CLAIM);
     vm.prank(address(portal));
-    uint256 paid = ps.paySubsidy(2, address(this));
-    assertEq(paid, 2 * SUBSIDY_PER_PROVER_CLAIM);
+    uint256 subsidy = ps.paySubsidy(2, address(this));
+    assertEq(subsidy, 2 * SUBSIDY_PER_PROVER_CLAIM);
     assertEq(underlying.balanceOf(address(this)), 2 * SUBSIDY_PER_PROVER_CLAIM);
   }
 
   function test_GivenZeroQuote_WhenPaySubsidyCalled_ThenNoTransfer() external {
     _setProverPricing(0);
     vm.prank(address(portal));
-    uint256 paid = ps.paySubsidy(2, address(this));
-    assertEq(paid, 0);
+    uint256 subsidy = ps.paySubsidy(2, address(this));
+    assertEq(subsidy, 0);
     assertEq(underlying.balanceOf(address(this)), 0);
   }
 
