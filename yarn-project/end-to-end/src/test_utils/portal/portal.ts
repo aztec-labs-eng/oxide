@@ -21,8 +21,8 @@ import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { type ArchiveRef, resolveArchive } from '@oxide/oxide-client/archive_ref.js';
 import {
   type WithdrawalExecutor,
-  buildStablecoinWithdrawal,
-} from '@oxide/oxide-client/executors/stablecoin_withdrawal_executor.js';
+  buildPlainWithdrawal,
+} from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
@@ -33,10 +33,7 @@ import type { WithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
 import { type RecoveredWithdrawal, recoverWithdrawals } from '@oxide/oxide-client/withdrawal_recovery.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import { type ExecutorCall, encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
-import {
-  buildStablecoinExecutorCall,
-  decodeStablecoinWithdrawalPayload,
-} from '@oxide/oxide-lib/stablecoin_withdrawal_executor.js';
+import { buildPlainExecutorCall, decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import type { OxideTokenImmutables } from '@oxide/oxide-lib/token_immutables.js';
 import type { EnclaveIdentity, PortalDomain } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
@@ -228,7 +225,7 @@ export class Portal {
     broadcaster?: BroadcasterContract,
   ): this {
     this.pendingOperations.push(
-      buildStablecoinWithdrawal({
+      buildPlainWithdrawal({
         from,
         executor: this.plainWithdrawalExecutor,
         recipient: l1Recipient,
@@ -342,7 +339,7 @@ export class Portal {
       (await this.rollupSetup.getArchiveRootForReceipt(
         await this.rollupSetup.context.aztecNode.getTxReceipt(withdrawal.txHash),
       ));
-    const { relayerTip } = decodeStablecoinWithdrawalPayload(withdrawal.finalizationData.userPayload);
+    const { relayerTip } = decodePlainWithdrawalPayload(withdrawal.finalizationData.userPayload);
     const relayerPayload = encodeExecutorRelayerPayload({
       tipRecipient:
         relayerTip === 0n
@@ -444,7 +441,7 @@ export class Portal {
     tipRecipient?: EthAddress;
   }): Promise<void> {
     const owner = this.rollupSetup.passkeyAccount(args.owner);
-    const executorCall = this.stablecoinExecutorCall(args);
+    const executorCall = this.plainExecutorCall(args);
     await l1Ops.refundFrozenNotes(
       this.l1Context(),
       {
@@ -463,12 +460,12 @@ export class Portal {
     return EthAddress.fromString(this.rollupSetup.context.deployL1ContractsValues.l1Client.account.address);
   }
 
-  private stablecoinExecutorCall(args: {
+  private plainExecutorCall(args: {
     l1Recipient: EthAddress;
     processorTip?: bigint;
     tipRecipient?: EthAddress;
   }): ExecutorCall {
-    return stablecoinExecutorCall(this, args.l1Recipient, {
+    return plainExecutorCall(this, args.l1Recipient, {
       relayerTip: args.processorTip,
       tipRecipient: args.tipRecipient,
     });
@@ -489,7 +486,7 @@ export class Portal {
     deposits: Pick<DepositHandle, 'amount' | 'sharedSecretSalt' | 'messageKey' | 'messageLeafIndex'>[];
   }): Promise<void> {
     const recipient = await this.rollupSetup.refundRecipient(args.l2Recipient);
-    const executorCall = this.stablecoinExecutorCall(args);
+    const executorCall = this.plainExecutorCall(args);
     await l1Ops.refundFrozenDeposits(
       this.l1Context(),
       {
@@ -519,7 +516,7 @@ export class Portal {
     recipient?: RefundRecipientArgs;
   }): Promise<void> {
     const recipient = args.recipient ?? (await this.rollupSetup.refundRecipient(args.l2Recipient));
-    const executorCall = this.stablecoinExecutorCall(args);
+    const executorCall = this.plainExecutorCall(args);
     await l1Ops.refundUnprocessedDeposit(
       this.l1Context(),
       {
@@ -569,19 +566,19 @@ export class Portal {
 }
 
 /**
- * Route a refund through the canonical stablecoin withdrawal executor: it pays `relayerTip` to
+ * Route a refund through the canonical plain withdrawal executor: it pays `relayerTip` to
  * `tipRecipient` and the remainder to `l1Recipient`. The executor also pays its withdrawal subsidy
  * to a non-zero `tipRecipient`. A `tipRecipient` that the caller does not give defaults to the
  * submitting L1 account when there is a tip to pay.
  */
-export function stablecoinExecutorCall(
+export function plainExecutorCall(
   portal: Portal,
   l1Recipient: EthAddress,
   opts: { relayerTip?: bigint; tipRecipient?: EthAddress } = {},
 ): ExecutorCall {
   const relayerTip = opts.relayerTip ?? 0n;
   const tipRecipient = opts.tipRecipient ?? (relayerTip > 0n ? portal.l1Account() : EthAddress.ZERO);
-  return buildStablecoinExecutorCall({
+  return buildPlainExecutorCall({
     executor: portal.plainWithdrawalExecutor.address,
     recipient: l1Recipient,
     relayerTip,

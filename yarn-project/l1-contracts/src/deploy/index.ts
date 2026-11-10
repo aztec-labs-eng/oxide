@@ -6,7 +6,7 @@ export { type DeployTeeRegistryArgs, deployTeeRegistry } from './deploy_tee_regi
 export { deployFirstProverProofSubmitter } from './deploy_first_prover_proof_submitter.js';
 export { deployDepositSubsidy } from './deploy_deposit_subsidy.js';
 export { deployProverSubsidy } from './deploy_prover_subsidy.js';
-export { deployStablecoinWithdrawalExecutor } from './deploy_stablecoin_withdrawal_executor.js';
+export { deployPlainWithdrawalExecutor } from './deploy_plain_withdrawal_executor.js';
 export { type DeployMigrationExecutorArgs, deployMigrationExecutor } from './deploy_migration_executor.js';
 export {
   type PortalRefundVerifiers,

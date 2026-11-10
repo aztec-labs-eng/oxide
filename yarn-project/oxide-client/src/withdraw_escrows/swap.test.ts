@@ -8,8 +8,8 @@ import {
   predictSwapEscrowAddressLocally,
 } from '@oxide/l1-contracts';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
+import { decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import { deriveRecoveryCommitment } from '@oxide/oxide-lib/sipa_recovery.js';
-import { decodeStablecoinWithdrawalPayload } from '@oxide/oxide-lib/stablecoin_withdrawal_executor.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
 import type { PublicClient } from 'viem';
@@ -85,13 +85,13 @@ describe('buildSwapOnWithdraw', () => {
     expect(l1Operation.condition).toEqual(L1OperationCondition.balance(args.dai, escrow));
   });
 
-  it('withdraws to the escrow through the stablecoin withdrawal executor', async () => {
+  it('withdraws to the escrow through the plain withdrawal executor', async () => {
     const args = await swapArgs();
 
     const { escrow, operation } = buildSwapOnWithdraw(args);
 
     expect(operation.executor.equals(args.plainWithdrawalExecutor.address)).toBe(true);
-    const payload = decodeStablecoinWithdrawalPayload(operation.userPayload);
+    const payload = decodePlainWithdrawalPayload(operation.userPayload);
     expect(payload.recipient.equals(escrow)).toBe(true);
     expect(payload.relayerTip).toBe(args.withdrawalRelayerTip);
   });

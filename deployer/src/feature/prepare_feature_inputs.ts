@@ -92,7 +92,7 @@ export function prepareFeatureInputs(args: string[]): void {
       [`${role}Portal`, bridge.portal],
       [`${role}PortalCodeHash`, bridge.portalDeployment.codeHash],
       [`${role}Underlying`, underlying],
-      [`${role}StablecoinWithdrawalExecutor`, bridge.plainWithdrawalExecutor],
+      [`${role}PlainWithdrawalExecutor`, bridge.plainWithdrawalExecutor],
       [`${role}FpcFunder`, bridge.fpcFunder],
     );
     bridges[role] = { id: bridgeId, ref: current.ref, portal: bridge.portal };

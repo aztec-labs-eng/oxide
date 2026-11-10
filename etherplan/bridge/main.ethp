@@ -137,9 +137,9 @@ resource "check" "firstProverProofSubmitterState" {
 # runtimes before it signs, because receipt-block replay cannot prove a constructor that creates a contract.
 
 resource "contract" "plainWithdrawalExecutor" {
-  artifact = "../../dist/l1_contracts/artifacts/StablecoinWithdrawalExecutor.sol/StablecoinWithdrawalExecutor.json"
-  source = "src/periphery/StablecoinWithdrawalExecutor.sol"
-  name = "StablecoinWithdrawalExecutor"
+  artifact = "../../dist/l1_contracts/artifacts/PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json"
+  source = "src/periphery/PlainWithdrawalExecutor.sol"
+  name = "PlainWithdrawalExecutor"
   salt = derive
   code_hash = var.withdrawalExecutorCodeHash
   creation_proof_mode = "pinned_runtime"

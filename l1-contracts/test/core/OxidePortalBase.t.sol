@@ -20,7 +20,7 @@ import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {ProverSubsidy} from "@periphery/ProverSubsidy.sol";
-import {StablecoinWithdrawalExecutor} from "@periphery/StablecoinWithdrawalExecutor.sol";
+import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -33,7 +33,6 @@ import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
-import {SafeCast} from "@oz/utils/math/SafeCast.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20 as IERC20OZ} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -65,7 +64,7 @@ abstract contract OxidePortalBase is Test {
   AggregatorV3Interface internal ethUsdFeed;
   PlainWithdrawalSubsidy internal plainWithdrawalSubsidy;
   ProverSubsidy internal proverSubsidy;
-  StablecoinWithdrawalExecutor internal stablecoinWithdrawalExecutor;
+  PlainWithdrawalExecutor internal plainWithdrawalExecutor;
   TestERC20 internal underlying;
   MockInbox internal inbox;
   IInbox internal wiredInbox;
@@ -92,7 +91,6 @@ abstract contract OxidePortalBase is Test {
 
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
-  uint8 internal constant STABLECOIN_WITHDRAWAL_ROUTE_DAI = 2;
   address internal constant PROCESSOR = address(0x9120);
 
   address internal constant FEE_BENEFICIARY = address(0xD819);
@@ -129,7 +127,7 @@ abstract contract OxidePortalBase is Test {
 
   address internal teeSigner;
   uint256 internal teePk;
-  uint256 internal stablecoinWithdrawalFee;
+  uint256 internal plainWithdrawalFee;
 
   struct WithdrawParams {
     address recipient;
@@ -207,10 +205,10 @@ abstract contract OxidePortalBase is Test {
     sipaFactory.blessTable(forwardingTable);
     vm.stopPrank();
     ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    stablecoinWithdrawalExecutor = new StablecoinWithdrawalExecutor(
+    plainWithdrawalExecutor = new PlainWithdrawalExecutor(
       address(portal),
-      stablecoinWithdrawalFee,
-      stablecoinWithdrawalFee == 0 ? address(0) : WITHDRAWAL_FEE_BENEFICIARY,
+      plainWithdrawalFee,
+      plainWithdrawalFee == 0 ? address(0) : WITHDRAWAL_FEE_BENEFICIARY,
       OWNER,
       ethUsdFeed
     );
@@ -223,7 +221,7 @@ abstract contract OxidePortalBase is Test {
       sipaFactory,
       SweepGasCeilings.initial()
     );
-    plainWithdrawalSubsidy = stablecoinWithdrawalExecutor.SUBSIDY();
+    plainWithdrawalSubsidy = plainWithdrawalExecutor.SUBSIDY();
     proverSubsidy = new ProverSubsidy(OWNER, address(portal));
 
     underlying.mint(USER, TX_AMOUNT_CAP * 10);
@@ -330,8 +328,8 @@ abstract contract OxidePortalBase is Test {
     p = WithdrawParams({
       recipient: USER,
       tipRecipient: PROCESSOR,
-      executor: address(stablecoinWithdrawalExecutor),
-      userPayloadHash: bytes32(0),
+      executor: address(plainWithdrawalExecutor),
+      userPayloadHash: 0x00933e6c511ad85168d59c39a333286a8fec3f69d5448bb2ba1d3582c9e39f30,
       amount: 75 ether,
       processorTip: 0,
       proverTip: 0,
@@ -342,7 +340,6 @@ abstract contract OxidePortalBase is Test {
       archiveRoot: DEFAULT_ARCHIVE_ROOT,
       withdrawalId: bytes32(uint256(0xDEADBEEF))
     });
-    _syncPayloadHash(p);
   }
 
   function _contentHash(WithdrawParams memory p) internal pure returns (bytes32) {
@@ -693,13 +690,7 @@ abstract contract OxidePortalBase is Test {
   }
 
   function _userPayload(WithdrawParams memory p) internal pure returns (bytes memory) {
-    return _plainPayload(p.recipient, p.processorTip);
-  }
-
-  function _plainPayload(address _recipient, uint256 _relayerTip) internal pure returns (bytes memory) {
-    return abi.encodePacked(
-      STABLECOIN_WITHDRAWAL_ROUTE_DAI, _recipient, uint128(0), uint128(0), bytes32(0), SafeCast.toUint128(_relayerTip)
-    );
+    return abi.encode(p.recipient, p.processorTip);
   }
 
   function _relayerPayload(address _tipRecipient) internal pure returns (bytes memory) {

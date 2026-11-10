@@ -14,7 +14,7 @@ import {
   encodeL1OperationCalldata,
   l1OperationEventSelector,
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { encodeStablecoinWithdrawalPayload } from '@oxide/oxide-lib/stablecoin_withdrawal_executor.js';
+import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import { type PortalDomain, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
 import {
   type WithdrawalFinalizationData,
@@ -22,15 +22,15 @@ import {
   toOutboxWithdrawal,
 } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
-/** The finalization data of a stablecoin withdrawal, for tests. */
-export function stablecoinWithdrawalFinalizationData(executor: EthAddress): WithdrawalFinalizationData {
+/** The finalization data of a plain withdrawal, for tests. */
+export function plainWithdrawalFinalizationData(executor: EthAddress): WithdrawalFinalizationData {
   return {
     executor,
     amount: 1000n,
     proverTip: 10n,
     randomness: Fr.random(),
     withdrawalSignature: ZERO_K1_NOTE_SIGNATURE,
-    userPayload: encodeStablecoinWithdrawalPayload({ recipient: EthAddress.random(), relayerTip: 100n }),
+    userPayload: encodePlainWithdrawalPayload({ recipient: EthAddress.random(), relayerTip: 100n }),
   };
 }
 
