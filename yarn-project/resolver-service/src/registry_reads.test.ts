@@ -1,9 +1,9 @@
 import { ForwardingTableAbi, MAINNET_CHAIN_ID, MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from '@oxide/l1-contracts';
 
 import { describe, expect, it } from '@jest/globals';
-import { type Address, ContractFunctionRevertedError, type PublicClient } from 'viem';
+import { type Address, ContractFunctionRevertedError, type Hex, type PublicClient, zeroAddress, zeroHash } from 'viem';
 
-import { undepositableReason } from './registry_reads.js';
+import { readRegistration, undepositableReason } from './registry_reads.js';
 
 const TABLE = '0x00000000000000000000000000000000000000f1' as Address;
 const DAI = '0x00000000000000000000000000000000000000d1' as Address;
@@ -93,6 +93,39 @@ describe('undepositableReason', () => {
   it('refuses a table that routes no deposit token', async () => {
     await expect(undepositableReason(client({ [DAI]: DAI_PORTAL }), TABLE, 5n, [USDC])).resolves.toMatch(
       /lists no deposit/,
+    );
+  });
+});
+
+describe('readRegistration', () => {
+  const NAME_REGISTRY = '0x00000000000000000000000000000000000000e1' as Address;
+  const METADATA_REGISTRY = '0x00000000000000000000000000000000000000e2' as Address;
+  const OWNER = '0x00000000000000000000000000000000000000e3' as Address;
+
+  function registry(owners: Record<Hex, Address>, recordHolders: Address[]) {
+    const readContract = ({ functionName, args }: { functionName: string; args?: [Hex] }) => {
+      switch (functionName) {
+        case 'ownerOf':
+          return Promise.resolve(owners[args![0]] ?? zeroAddress);
+        case 'accountMetadataRegistry':
+          return Promise.resolve(METADATA_REGISTRY);
+        case 'hasUserRecord':
+          return Promise.resolve(recordHolders.includes(args![0] as Address));
+      }
+      throw new Error(`unexpected read ${functionName}`);
+    };
+    return { readContract } as unknown as PublicClient;
+  }
+
+  it('returns the reason for a name that has no owner', async () => {
+    await expect(readRegistration(registry({}, [OWNER]), NAME_REGISTRY, zeroHash)).resolves.toBe(
+      `name not registered: ${zeroHash}`,
+    );
+  });
+
+  it('returns the reason for an owner with no record in the current metadata registry', async () => {
+    await expect(readRegistration(registry({ [zeroHash]: OWNER }, []), NAME_REGISTRY, zeroHash)).resolves.toBe(
+      `name has no record in the current metadata registry: ${zeroHash}`,
     );
   });
 });
