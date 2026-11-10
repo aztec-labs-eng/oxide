@@ -342,7 +342,8 @@ export class L1TxQueue {
   /**
    * Reads the chain until it uses the nonce of the transaction or passes the expiry bound. Protect drops a
    * transaction after block `sentAtBlock + 1 + blockWindow`, and the last `+ 1` covers a relay that reads one block
-   * ahead of this sender at broadcast. It ends when the queue stops, so no RPC poll outlives the queue.
+   * ahead of this sender at broadcast. After the queue stops, it starts no RPC read and rejects with
+   * `L1TxQueueStoppedError`.
    */
   async #monitor(txHash: Hash, nonce: number, sentAtBlock: bigint): Promise<TransactionReceipt> {
     const lastBlock = sentAtBlock + BigInt(this.blockWindow + 2);
@@ -350,16 +351,18 @@ export class L1TxQueue {
     for (;;) {
       let terminalError: string | undefined;
       try {
-        const blockNumber = await this.client.getBlockNumber({ cacheTime: 0 });
-        const minedNonce = await this.client.getTransactionCount({ address: this.address, blockTag: 'latest' });
+        const blockNumber = await this.#monitorRead(txHash, () => this.client.getBlockNumber({ cacheTime: 0 }));
+        const minedNonce = await this.#monitorRead(txHash, () =>
+          this.client.getTransactionCount({ address: this.address, blockTag: 'latest' }),
+        );
         if (minedNonce > nonce) {
-          const receipt = await this.#readReceipt(txHash);
+          const receipt = await this.#monitorRead(txHash, () => this.#readReceipt(txHash));
           if (receipt) {
             return receipt;
           }
           // A node can count the nonce before it serves the receipt. Only a different transaction with the nonce in
           // a block shows a replacement.
-          const nonceUser = await this.#findNonceUser(nonce, sentAtBlock);
+          const nonceUser = await this.#findNonceUser(txHash, nonce, sentAtBlock);
           if (nonceUser !== undefined && nonceUser !== txHash) {
             terminalError = `L1 transaction ${txHash} has no receipt, and a different transaction used its nonce ${nonce}`;
           }
@@ -367,6 +370,9 @@ export class L1TxQueue {
           terminalError = `L1 transaction ${txHash} with nonce ${nonce} is not in a block up to block ${lastBlock}`;
         }
       } catch (err) {
+        if (this.stopped) {
+          throw new L1TxQueueStoppedError(txHash);
+        }
         if (!reportedReadError) {
           reportedReadError = true;
           this.log.warn('Failed to read the state of an L1 transaction; retrying', {
@@ -387,14 +393,24 @@ export class L1TxQueue {
     }
   }
 
+  /** Runs an RPC read of the monitor of `txHash`. After the queue stops, it throws instead of starting the read. */
+  async #monitorRead<T>(txHash: Hash, read: () => Promise<T>): Promise<T> {
+    if (this.stopped) {
+      throw new L1TxQueueStoppedError(txHash);
+    }
+    return await read();
+  }
+
   /**
    * Returns the hash of the transaction of this account with `nonce` in a block from `fromBlock` to the head. Returns
    * `undefined` when the node does not serve that block yet.
    */
-  async #findNonceUser(nonce: number, fromBlock: bigint): Promise<Hash | undefined> {
-    const head = await this.client.getBlockNumber({ cacheTime: 0 });
+  async #findNonceUser(txHash: Hash, nonce: number, fromBlock: bigint): Promise<Hash | undefined> {
+    const head = await this.#monitorRead(txHash, () => this.client.getBlockNumber({ cacheTime: 0 }));
     for (let blockNumber = fromBlock; blockNumber <= head; blockNumber++) {
-      const block = await this.client.getBlock({ blockNumber, includeTransactions: true });
+      const block = await this.#monitorRead(txHash, () =>
+        this.client.getBlock({ blockNumber, includeTransactions: true }),
+      );
       const tx = block.transactions.find(tx => tx.nonce === nonce && isAddressEqual(tx.from, this.address));
       if (tx) {
         return tx.hash;
