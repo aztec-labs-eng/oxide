@@ -23,7 +23,7 @@ async function swapArgs(): Promise<SwapOnWithdrawArgs> {
     swapEscrowFactoryV2: EthAddress.random(),
     dai: EthAddress.random(),
     from: await AztecAddress.random(),
-    plainWithdrawalExecutor: { address: EthAddress.random(), fee: 7n, asset: EthAddress.random() },
+    plainWithdrawalExecutor: { address: EthAddress.random(), fee: 7n },
     amount: 1_000n,
     withdrawalRelayerTip: 10n,
     proverTip: 5n,

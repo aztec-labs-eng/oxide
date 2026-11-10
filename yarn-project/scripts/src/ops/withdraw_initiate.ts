@@ -4,7 +4,7 @@ import { TxHash } from '@aztec-labs/stdlib/tx';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import {
   buildStablecoinWithdrawal,
-  readStablecoinWithdrawalExecutor,
+  readStablecoinWithdrawalFee,
 } from '@oxide/oxide-client/executors/stablecoin_withdrawal_executor.js';
 import * as ops from '@oxide/oxide-client/l2_operations.js';
 
@@ -51,26 +51,14 @@ async function main() {
   });
   await syncDeposits(ctx, fromAlias);
   const { accounts, wallet, node, teeSigner, l2Token } = ctx;
-  const [, , executor] = await Promise.all([
+  const [, , withdrawalFee] = await Promise.all([
     assertStablecoinWithdrawalExecutorBinding(ctx.l1Client, deployment),
     assertPortalTakesNoFundingCut(ctx.l1Client, deployment),
-    readStablecoinWithdrawalExecutor(ctx.l1Client, deployment.executor),
+    readStablecoinWithdrawalFee(ctx.l1Client, deployment.executor),
   ]);
   const from = accounts[fromAlias];
 
   console.log(`Initiating withdraw of ${amount} from ${fromAlias} → L1 ${l1Recipient.toString()}`);
-
-  // The L1 sender signs `recover` if the payout fails.
-  const recoveryAccount = EthAddress.fromString(ctx.l1Client.account.address);
-  const { operation, recoverySalt } = buildStablecoinWithdrawal({
-    from: from.address,
-    executor,
-    recipient: l1Recipient,
-    relayerTip: 0n,
-    amount,
-    proverTip: 0n,
-    recoveryAccount,
-  });
 
   const paymentMethod = await getFundedSponsoredFeePaymentMethod(node, wallet, from.address);
   const { receipt, withdrawals } = await ops.submit({ wallet, chain: node, paymentMethod }, from.address, {
@@ -78,7 +66,16 @@ async function main() {
     signer: teeSigner,
     // The tx broadcasts no finalization request, so no relayer or prover finds the withdrawal, and nobody can collect
     // a tip.
-    operations: [operation],
+    operations: [
+      buildStablecoinWithdrawal({
+        from: from.address,
+        executor: { address: deployment.executor, fee: withdrawalFee },
+        recipient: l1Recipient,
+        relayerTip: 0n,
+        amount,
+        proverTip: 0n,
+      }),
+    ],
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
     resolveDepositSpendMetadata: () => buildSpendMetadataFor(fromAlias, TxHash.zero()),
   });
@@ -86,7 +83,6 @@ async function main() {
   // Machine-parseable sentinel so orchestrators capture the initiation tx hash unambiguously, rather than
   // scraping the first 0x… token from stdout (which would match an account address logged at setup).
   console.log(`INITIATION_TX_HASH=${receipt.txHash.toString()}`);
-  console.log(`  recovery: ${recoveryAccount.toString()} signs recover with salt ${recoverySalt.toString()}`);
 
   // A finalizer without the owner's keys needs this finalization request. The owner can also finalize from its
   // recovery data, the encrypted `WithdrawalRecoveryChunk` events, with a fresh PXE.

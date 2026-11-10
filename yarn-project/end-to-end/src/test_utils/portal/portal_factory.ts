@@ -442,11 +442,7 @@ export class PortalFactory {
       depositSubsidyAddress,
       withdrawalSubsidyAddress,
       proverSubsidyAddress,
-      plainWithdrawalExecutor: {
-        address: plainWithdrawalExecutorAddress,
-        fee: plainWithdrawalExecutorFee.fee,
-        asset: EthAddress.fromString(token.address),
-      },
+      plainWithdrawalExecutor: { address: plainWithdrawalExecutorAddress, fee: plainWithdrawalExecutorFee.fee },
       operationExecutorAddress,
       token,
     };

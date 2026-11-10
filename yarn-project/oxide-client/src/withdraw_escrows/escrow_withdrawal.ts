@@ -118,15 +118,13 @@ export function buildEscrowWithdrawal<TEscrowArgs>(
   const { escrowArgs, encodedArgs, deployCalldata } = escrowFor({ nonce, recoveryCommitment });
   const escrow = EthAddress.fromString(predictEscrowAddressLocally(factory.toString(), encodedArgs));
 
-  const { operation } = buildStablecoinWithdrawal({
+  const operation = buildStablecoinWithdrawal({
     from: args.from,
     executor: args.plainWithdrawalExecutor,
     recipient: escrow,
     relayerTip: args.withdrawalRelayerTip,
     amount: args.amount,
     proverTip: args.proverTip,
-    recoveryAccount: args.recoveryAccount,
-    recoverySalt,
     finalizationRequestBroadcastParams: { broadcaster: args.broadcaster, portal: args.portal, payoutToken: args.dai },
   });
   const l1Operation: BroadcastL1Operation = {
