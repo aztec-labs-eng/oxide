@@ -46,6 +46,7 @@ export function buildBridgeL1Contracts(args: string[]): void {
       'src/core/lib/CertManager.sol',
       'src/core/lib/NitroValidator.sol',
       'src/periphery/PlainWithdrawalExecutor.sol',
+      'src/periphery/StablecoinWithdrawalExecutor.sol',
       'src/periphery/FirstProverProofSubmitter.sol',
       'src/periphery/PlainWithdrawalSubsidy.sol',
       'src/periphery/ProverSubsidy.sol',

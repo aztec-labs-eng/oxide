@@ -107,7 +107,12 @@ export type BridgeFields = {
   fpcBeneficiarySalt: string;
   proverSubsidy: string;
   withdrawalSubsidy: string;
+  // The Portal's default executor: withdrawals with the plain payload, the refunds and the withdrawal fee use it.
   plainWithdrawalExecutor: string;
+  // A second executor of the Portal, which reads the packed stablecoin payload, and its own withdrawal subsidy. Absent
+  // until the bridge revision deploys it.
+  stablecoinWithdrawalExecutor?: string;
+  stablecoinWithdrawalSubsidy?: string;
   firstProverProofSubmitter: string;
   frozenNotesRefundVerifier: string;
   frozenDepositsRefundVerifier: string;
@@ -519,6 +524,12 @@ function bridgeFields(records: Records, item: BridgeRecords): BridgeFields {
     proverSubsidy: bridge.proverSubsidy,
     withdrawalSubsidy: bridge.withdrawalSubsidy ?? zeroAddress,
     plainWithdrawalExecutor: bridge.plainWithdrawalExecutor,
+    ...(bridge.stablecoinWithdrawalExecutor === null || bridge.stablecoinWithdrawalSubsidy === null
+      ? {}
+      : {
+          stablecoinWithdrawalExecutor: bridge.stablecoinWithdrawalExecutor,
+          stablecoinWithdrawalSubsidy: bridge.stablecoinWithdrawalSubsidy,
+        }),
     firstProverProofSubmitter: bridge.firstProverProofSubmitter,
     frozenNotesRefundVerifier: bridge.frozenNotesRefundVerifier,
     frozenDepositsRefundVerifier: bridge.frozenDepositsRefundVerifier,
@@ -871,6 +882,7 @@ async function liveBridge(
             bridge.withdrawalPriceFeed,
           ],
         ]),
+    ...stablecoinWithdrawalChecks(bridge),
   ] as [string, string, DeploymentProof, string, string][]) {
     requireEqual(cast(rpc, ['codehash', contract]), proof.codeHash, `${name} code hash`);
     requireEqual(call(rpc, contract, getter), expected, `${name} ${getter.slice(0, getter.indexOf('('))}`);
@@ -880,6 +892,23 @@ async function liveBridge(
   if (call(rpc, portal, '$frozen()(bool)') === 'true') warnings.push(`portal-frozen:${bridge.id}`);
   const canonical = call(rpc, chain.registryAddress, 'getCanonicalRollup()(address)');
   if (!equalHex(canonical, bridge.rollup) && !warnings.includes('rollup-not-canonical')) warnings.push('rollup-not-canonical');
+}
+
+// The stablecoin withdrawal executor and its subsidy, when the revision deployed them: the code each runs, and the
+// contracts each points at.
+function stablecoinWithdrawalChecks(bridge: BridgeRecords['bridge']): [string, string, DeploymentProof, string, string][] {
+  const { stablecoinWithdrawalExecutor: executor, stablecoinWithdrawalSubsidy: subsidy, withdrawalPriceFeed } = bridge;
+  const { stablecoinWithdrawalExecutor: executorProof, stablecoinWithdrawalSubsidy: subsidyProof } =
+    bridge.peripheryDeployment;
+  if (executor === null || subsidy === null || executorProof === null || subsidyProof === null) return [];
+  requireValue(withdrawalPriceFeed !== null, `bridge ${bridge.id} has a stablecoin withdrawal executor and no price feed`);
+  return [
+    ['StablecoinWithdrawalExecutor', executor, executorProof, 'PORTAL()(address)', bridge.portal],
+    ['StablecoinWithdrawalExecutor', executor, executorProof, 'SUBSIDY()(address)', subsidy],
+    ['StablecoinWithdrawalExecutor', executor, executorProof, 'PRICE_FEED()(address)', withdrawalPriceFeed],
+    ['StablecoinWithdrawalSubsidy', subsidy, subsidyProof, 'EXECUTOR()(address)', executor],
+    ['StablecoinWithdrawalSubsidy', subsidy, subsidyProof, 'PRICE_FEED()(address)', withdrawalPriceFeed],
+  ];
 }
 
 // Every feature contract, and every contract that its constructor created, runs the code its revision recorded.

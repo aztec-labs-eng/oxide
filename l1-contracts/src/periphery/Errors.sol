@@ -20,6 +20,21 @@ library Errors {
   error PlainWithdrawalExecutor__ZeroTipRecipient();
   error PlainWithdrawalExecutor__RelayerTipExceedsAmount();
 
+  error StablecoinWithdrawalExecutor__InvalidUserPayload();
+  error StablecoinWithdrawalExecutor__InvalidRelayerPayload();
+  error StablecoinWithdrawalExecutor__ZeroRecipient();
+  error StablecoinWithdrawalExecutor__ZeroTipRecipient();
+  error StablecoinWithdrawalExecutor__RelayerTipExceedsAmount();
+  error StablecoinWithdrawalExecutor__SwapOffMainnet();
+  error StablecoinWithdrawalExecutor__UnknownRoute(uint8 route);
+  error StablecoinWithdrawalExecutor__InsufficientOutput(uint256 amountOut, uint256 minOut);
+  error StablecoinWithdrawalExecutor__NotThisExecutor();
+  error StablecoinWithdrawalExecutor__ZeroRecoveryRecipient();
+  error StablecoinWithdrawalExecutor__DaiForGasExceedsAmountAfterTip();
+  error StablecoinWithdrawalExecutor__DaiForGasExceedsMax(uint256 daiForGas);
+  error StablecoinWithdrawalExecutor__EthNotFromWeth();
+  error StablecoinWithdrawalExecutor__EthTransferFailed();
+
   error FeeChargingExecutorBase__UnauthorizedCaller();
   error FeeChargingExecutorBase__InvalidPortal();
   error FeeChargingExecutorBase__ZeroBeneficiary();

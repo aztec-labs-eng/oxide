@@ -15,6 +15,7 @@ export const contracts = [
   'NitroValidator',
   'TeeRegistry',
   'PlainWithdrawalExecutor',
+  'StablecoinWithdrawalExecutor',
   'FirstProverProofSubmitter',
   'DepositSubsidy',
   'IFPCFunder',

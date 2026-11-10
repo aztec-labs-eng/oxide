@@ -42,6 +42,15 @@ variable "withdrawalSubsidyCodeHash" {
   type = bytes32
 }
 
+# The same runtime hashes for the stablecoin withdrawal executor and its own PlainWithdrawalSubsidy.
+variable "stablecoinWithdrawalExecutorCodeHash" {
+  type = bytes32
+}
+
+variable "stablecoinWithdrawalSubsidyCodeHash" {
+  type = bytes32
+}
+
 # The environment's Portal owner, which also owns the subsidy contracts.
 variable "owner" {
   type = address

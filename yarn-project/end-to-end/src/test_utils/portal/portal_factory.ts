@@ -20,10 +20,12 @@ import {
   deployPlainWithdrawalExecutor,
   deployPortalFactory,
   deployProverSubsidy,
+  deployStablecoinWithdrawalExecutor,
   deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
 } from '@oxide/l1-contracts';
 import type { WithdrawalExecutor } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
+import type { StablecoinWithdrawalExecutor } from '@oxide/oxide-client/executors/stablecoin_withdrawal_executor.js';
 import { publishAndLockOxideToken } from '@oxide/oxide-client/token.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
@@ -171,6 +173,8 @@ export interface DeployedPortalL1Contracts {
   withdrawalSubsidyAddress: EthAddress;
   proverSubsidyAddress: EthAddress;
   plainWithdrawalExecutor: WithdrawalExecutor;
+  /** Deployed next to `plainWithdrawalExecutor`, with the same fee and its own withdrawal subsidy, as each bridge deploys it. */
+  stablecoinWithdrawalExecutor: StablecoinWithdrawalExecutor;
   /** The executor a relayer sends withdrawals through. */
   operationExecutorAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
@@ -388,6 +392,14 @@ export class PortalFactory {
         owner,
         subsidyPriceFeed,
       );
+    const { executor: stablecoinWithdrawalExecutorAddress } = await deployStablecoinWithdrawalExecutor(
+      l1Client,
+      portal.address,
+      plainWithdrawalExecutorFee.fee,
+      plainWithdrawalExecutorFee.beneficiary,
+      owner,
+      subsidyPriceFeed,
+    );
     const operationExecutorAddress = operationExecutor.isZero()
       ? await deployOperationExecutor(l1Client)
       : operationExecutor;
@@ -443,6 +455,11 @@ export class PortalFactory {
       withdrawalSubsidyAddress,
       proverSubsidyAddress,
       plainWithdrawalExecutor: { address: plainWithdrawalExecutorAddress, fee: plainWithdrawalExecutorFee.fee },
+      stablecoinWithdrawalExecutor: {
+        address: stablecoinWithdrawalExecutorAddress,
+        fee: plainWithdrawalExecutorFee.fee,
+        asset: EthAddress.fromString(token.address),
+      },
       operationExecutorAddress,
       token,
     };

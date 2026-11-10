@@ -31,3 +31,5 @@ fpcBeneficiary = "0x000000000000000000000000000000000000000000000000000000000000
 # deployer/src/test/test_withdrawal_executor_pins.ts computes these pins from the values above, with 18 decimals.
 withdrawalExecutorCodeHash = "0x45f95a696420a83691369c115358a4661357cdc1ebbb8ea29aba65bb5ee27fd0"
 withdrawalSubsidyCodeHash = "0xd6ca8face72d1dffca120ee5cef940c9ee8cf20228cccc4d4a933fa5bb6bd67d"
+stablecoinWithdrawalExecutorCodeHash = "0x53725aecdc2ac29ee7cd66fc14900b2625f1a780439ea6489b1b61a299812413"
+stablecoinWithdrawalSubsidyCodeHash = "0xc16b3d61e189f18e575901b6c1dd4573cde391355e0ae8e3431e9a2d0dbd864e"

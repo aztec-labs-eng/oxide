@@ -116,6 +116,18 @@ The wallet then assembles these chunks in the order they were emitted within the
 Plain withdrawals are just `withdraw` through a canonical **payout executor**: payload is `(recipient, relayerTip)`.
 The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee), then pays `relayerTip` and its own withdrawal subsidy to the relayer-named recipient, and transfers the remainder to `recipient`.
 Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly.
+The plain withdrawal executor is the Portal's default executor: the refund flows and the escrow withdrawals use it.
+
+### Stablecoin withdrawals
+
+Each bridge also deploys a canonical **stablecoin withdrawal executor** next to the plain withdrawal executor, with the same withdrawal fee and its own withdrawal subsidy. A wallet picks the executor that its withdrawal names, so a wallet that encodes the plain payload keeps working while other wallets move to the stablecoin payload.
+
+The user payload picks the output token: the portal's asset, or USDC or USDT on mainnet. The executor swaps DAI through the fixed Maker LitePSM (USDC) or Curve 3pool (USDT). All output tokens use the same packed payload, so that the withdrawal and a memo of up to 57 bytes fit in one [recovery](#recovery) chunk. Every stablecoin withdrawal payload commits to a recovery account.
+The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee), then pays `relayerTip` and its own withdrawal subsidy in the portal's asset to the relayer-named recipient, and pays the remainder to `recipient`. All of this occurs in one L1 transaction.
+
+On mainnet, the payload can also ask for a gas share of at most 50 DAI, so that a new L1 address can pay for its first transactions. The executor swaps the gas share to ETH on a fixed Uniswap pool and sends the ETH to `recipient` in the same transaction. The swap must give at least the ETH/USD feed value less 2%. If it gives less, the executor does not swap and pays that DAI with the remainder. If the feed price is not valid or not recent, the withdrawal reverts and stays pending until the feed price is valid again or the recovery account redirects it.
+
+If the payout fails, for example because the swap fails or `recipient` does not accept ETH, the withdrawal stays pending. The account that the payload commits to can sign a recovery of a pending withdrawal that names a new recipient, and anyone can send it. The recovery does not need a failed payout first. The executor then pays the portal's asset to that recipient, with no tip and no subsidy.
 
 ### Reentrancy
 

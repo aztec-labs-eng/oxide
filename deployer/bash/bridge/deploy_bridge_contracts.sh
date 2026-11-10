@@ -110,8 +110,10 @@ corepack yarn deploy withdrawal_executor_pins "$bridge_inputs" > "$pins_file"
 ETH_RPC_URL=${ETH_RPC_URL:-$L1_RPC_URL} \
   corepack yarn deploy run_etherplan plan etherplan/bridge "$WORKSPACE" \
     --pipeline "${bridge_var_args[@]}" --var "l2Token=$token" --var "portalCodeHash=$portal_code_hash" \
-    --var "withdrawalExecutorCodeHash=$(jq -er .executorCodeHash "$pins_file")" \
-    --var "withdrawalSubsidyCodeHash=$(jq -er .subsidyCodeHash "$pins_file")" \
+    --var "withdrawalExecutorCodeHash=$(jq -er .plainWithdrawalExecutor.executorCodeHash "$pins_file")" \
+    --var "withdrawalSubsidyCodeHash=$(jq -er .plainWithdrawalExecutor.subsidyCodeHash "$pins_file")" \
+    --var "stablecoinWithdrawalExecutorCodeHash=$(jq -er .stablecoinWithdrawalExecutor.executorCodeHash "$pins_file")" \
+    --var "stablecoinWithdrawalSubsidyCodeHash=$(jq -er .stablecoinWithdrawalExecutor.subsidyCodeHash "$pins_file")" \
   > "$BRIDGE_OUTPUT_DIR/post-apply-plan.log"
 cp "etherplan/bridge/.etherplan/$WORKSPACE/plan.json" "$BRIDGE_OUTPUT_DIR/verified-plan.json"
 
@@ -126,23 +128,32 @@ jq -e '
 jq -e '.portalDeployment | select(.blockNumber | test("^[1-9][0-9]*$"))' "$bridge_result_file" \
   > "$BRIDGE_OUTPUT_DIR/portal-deployment.json"
 
-# The withdrawal subsidy has no transaction of its own: the executor's creation transaction created it. Etherplan's
-# pinned-runtime proof of the executor records the address and the runtime hash of the subsidy.
+# A withdrawal subsidy has no transaction of its own: its executor's creation transaction created it. Etherplan's
+# pinned-runtime proof of each executor records the address and the runtime hash of its subsidy.
 jq -e --slurpfile result "$bridge_result_file" '
   def created($id; $address):
     [.resources[] | select(.id == $id and .observation.status == "verified") | .observation.creationProof] |
     select(length == 1) | .[0] |
     select((.address | ascii_downcase) == ($address | ascii_downcase) and (.blockNumber | test("^[1-9][0-9]*$")));
   def proof($id; $address): created($id; $address) | {blockNumber, transactionHash, blockHash, codeHash};
+  # The proofs of an executor and of the subsidy that it created, as [executor, subsidy].
+  def executor($id; $address; $subsidyAddress):
+    created($id; $address) as $executor |
+    [$executor.createdCode[] | select(.getter == "SUBSIDY" and .createNonce == 1 and
+      (.address | ascii_downcase) == ($subsidyAddress | ascii_downcase))] as $subsidy |
+    select($executor.method == "pinned-runtime" and ($subsidy | length) == 1) |
+    [($executor | {blockNumber, transactionHash, blockHash, codeHash}),
+     ($executor | {blockNumber, transactionHash, blockHash, codeHash: $subsidy[0].codeHash})];
   $result[0] as $bridge |
-  created("contract:plainWithdrawalExecutor"; $bridge.plainWithdrawalExecutor) as $executor |
-  [$executor.createdCode[] | select(.getter == "SUBSIDY" and .createNonce == 1 and
-    (.address | ascii_downcase) == ($bridge.withdrawalSubsidy | ascii_downcase))] as $subsidy |
-  select($executor.method == "pinned-runtime" and ($subsidy | length) == 1) |
-  {plainWithdrawalExecutor: ($executor | {blockNumber, transactionHash, blockHash, codeHash}),
+  executor("contract:plainWithdrawalExecutor"; $bridge.plainWithdrawalExecutor; $bridge.withdrawalSubsidy) as $plain |
+  executor("contract:stablecoinWithdrawalExecutor"; $bridge.stablecoinWithdrawalExecutor;
+    $bridge.stablecoinWithdrawalSubsidy) as $stablecoin |
+  {plainWithdrawalExecutor: $plain[0],
    firstProverProofSubmitter: proof("contract:firstProverProofSubmitter"; $bridge.firstProverProofSubmitter),
    proverSubsidy: proof("contract:proverSubsidy"; $bridge.proverSubsidy),
-   withdrawalSubsidy: ($executor | {blockNumber, transactionHash, blockHash, codeHash: $subsidy[0].codeHash}),
+   withdrawalSubsidy: $plain[1],
+   stablecoinWithdrawalExecutor: $stablecoin[0],
+   stablecoinWithdrawalSubsidy: $stablecoin[1],
    fpcFunder: proof("contract:fpcFunder"; $bridge.fpcFunder)}
 ' "$BRIDGE_OUTPUT_DIR/verified-plan.json" > "$BRIDGE_OUTPUT_DIR/periphery-deployment.json"
 
@@ -155,7 +166,7 @@ jq -e --arg bridgeId "$BRIDGE_ID" --arg environment "$TARGET_ENVIRONMENT" \
     --slurpfile peripheryDeployment "$BRIDGE_OUTPUT_DIR/periphery-deployment.json" \
     --slurpfile l2Artifact "$BRIDGE_OUTPUT_DIR/l2-artifact-ref.json" \
     --slurpfile seed "$BRIDGE_OUTPUT_DIR/seed-ref.json" \
-  'select(.bridgeId == $bridgeId and .portal and .token and .txAmountCap and .teeRegistry and .portalFactory and .proverSubsidy and .withdrawalSubsidy and .withdrawalPriceFeed and .plainWithdrawalExecutor and .firstProverProofSubmitter and .fpcFunder and
+  'select(.bridgeId == $bridgeId and .portal and .token and .txAmountCap and .teeRegistry and .portalFactory and .proverSubsidy and .withdrawalSubsidy and .withdrawalPriceFeed and .plainWithdrawalExecutor and .stablecoinWithdrawalExecutor and .stablecoinWithdrawalSubsidy and .firstProverProofSubmitter and .fpcFunder and
       .frozenNotesRefundVerifier and .frozenDepositsRefundVerifier and .unprocessedDepositRefundVerifier and
       .frozenNotesRefundVkSha256 and .frozenDepositsRefundVkSha256 and .unprocessedDepositRefundVkSha256 and
       .l2Deployment.locked == true and .portalDeployment) |

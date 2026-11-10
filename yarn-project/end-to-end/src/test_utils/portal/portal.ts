@@ -23,6 +23,7 @@ import {
   type WithdrawalExecutor,
   buildPlainWithdrawal,
 } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
+import type { StablecoinWithdrawalExecutor } from '@oxide/oxide-client/executors/stablecoin_withdrawal_executor.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
@@ -34,6 +35,7 @@ import { type RecoveredWithdrawal, recoverWithdrawals } from '@oxide/oxide-clien
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import { type ExecutorCall, encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
 import { buildPlainExecutorCall, decodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
+import { decodeStablecoinWithdrawalPayload } from '@oxide/oxide-lib/stablecoin_withdrawal_executor.js';
 import type { OxideTokenImmutables } from '@oxide/oxide-lib/token_immutables.js';
 import type { EnclaveIdentity, PortalDomain } from '@oxide/oxide-lib/types.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
@@ -97,6 +99,7 @@ export class Portal {
   readonly withdrawalSubsidyAddress: EthAddress;
   readonly proverSubsidyAddress: EthAddress;
   readonly plainWithdrawalExecutor: WithdrawalExecutor;
+  readonly stablecoinWithdrawalExecutor: StablecoinWithdrawalExecutor;
   readonly operationExecutorAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly resolveSpendMetadata: SpendMetadataResolver;
@@ -131,6 +134,7 @@ export class Portal {
     this.withdrawalSubsidyAddress = l1Contracts.withdrawalSubsidyAddress;
     this.proverSubsidyAddress = l1Contracts.proverSubsidyAddress;
     this.plainWithdrawalExecutor = l1Contracts.plainWithdrawalExecutor;
+    this.stablecoinWithdrawalExecutor = l1Contracts.stablecoinWithdrawalExecutor;
     this.operationExecutorAddress = l1Contracts.operationExecutorAddress;
     this.token = l1Contracts.token;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.fundedAccounts);
@@ -339,7 +343,10 @@ export class Portal {
       (await this.rollupSetup.getArchiveRootForReceipt(
         await this.rollupSetup.context.aztecNode.getTxReceipt(withdrawal.txHash),
       ));
-    const { relayerTip } = decodePlainWithdrawalPayload(withdrawal.finalizationData.userPayload);
+    const { executor, userPayload } = withdrawal.finalizationData;
+    const { relayerTip } = executor.equals(this.stablecoinWithdrawalExecutor.address)
+      ? decodeStablecoinWithdrawalPayload(userPayload)
+      : decodePlainWithdrawalPayload(userPayload);
     const relayerPayload = encodeExecutorRelayerPayload({
       tipRecipient:
         relayerTip === 0n

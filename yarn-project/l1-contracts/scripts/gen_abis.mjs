@@ -27,6 +27,10 @@ const TARGETS = {
     root: FOUNDRY_OUT,
     rel: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json',
   },
+  StablecoinWithdrawalExecutor: {
+    root: FOUNDRY_OUT,
+    rel: 'StablecoinWithdrawalExecutor.sol/StablecoinWithdrawalExecutor.json',
+  },
   FirstProverProofSubmitter: {
     root: FOUNDRY_OUT,
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',
