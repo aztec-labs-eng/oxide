@@ -15,7 +15,7 @@ import {
 } from 'viem';
 
 import { LogRecorder } from '../log_recorder.js';
-import { L1TxQueue, type SendL1Tx, type SentL1Tx, isAboveMaxFeePerGas } from './l1_tx_queue.js';
+import { L1TxQueue, L1TxQueueStoppedError, type SendL1Tx, type SentL1Tx, isAboveMaxFeePerGas } from './l1_tx_queue.js';
 
 const ADDRESS: Address = '0x00000000000000000000000000000000000000aa';
 const REQUEST = { to: '0x0000000000000000000000000000000000000001', data: '0x' } satisfies TransactionRequestEIP1559;
@@ -412,6 +412,16 @@ describe('L1TxQueue', () => {
     await queue.stop();
     await rejected;
     await expect(send(queue)).rejects.toThrow('is stopped');
+  });
+
+  it('ends the monitor of an unsettled transaction when the queue stops', async () => {
+    const queue = makeQueue();
+    const tx = await send(queue);
+    await queue.stop();
+    await expect(tx.settled).rejects.toBeInstanceOf(L1TxQueueStoppedError);
+    const reads = chain.client.getTransactionCount.mock.calls.length;
+    await sleep(20);
+    expect(chain.client.getTransactionCount.mock.calls.length).toBe(reads);
   });
 
   it('rejects an invalid block window', () => {

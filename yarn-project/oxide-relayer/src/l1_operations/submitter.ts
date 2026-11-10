@@ -25,7 +25,13 @@ import { type FeeValuesEIP1559, type Hex, type PublicClient, type TransactionRec
 
 import { CauseTransitions } from '../cause_transitions.js';
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
-import { type L1TxQueue, type SendL1Tx, type SentL1Tx, isAboveMaxFeePerGas } from '../l1/l1_tx_queue.js';
+import {
+  type L1TxQueue,
+  L1TxQueueStoppedError,
+  type SendL1Tx,
+  type SentL1Tx,
+  isAboveMaxFeePerGas,
+} from '../l1/l1_tx_queue.js';
 import { type PriceOracle, readTokenUnitsPerEth } from '../price_oracle/price_oracle.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
@@ -106,11 +112,27 @@ export class L1OperationSubmitter {
   private readonly deferrals = new CauseTransitions();
   /** The operations whose sent tx has no outcome yet. A batch skips them. */
   private readonly inFlight = new Set<Hex>();
+  /** The monitors of sent txs that have not finished. `stop` waits for them. */
+  private readonly monitors = new Set<Promise<void>>();
+  private readonly stopped: Promise<void>;
+  private resolveStopped = () => {};
   private retryNextBatch = false;
 
   constructor(private readonly deps: L1OperationSubmitterDeps) {
     this.log = deps.logger ?? createLogger('oxide-relayer:l1-operation-submitter');
     this.dateProvider = deps.dateProvider ?? new DateProvider();
+    this.stopped = new Promise(resolve => {
+      this.resolveStopped = resolve;
+    });
+  }
+
+  /**
+   * Ends the monitors of the sent txs without waiting for their receipts. An operation whose tx is in flight stays
+   * pending, and the relayer evaluates it again after a restart. After `stop` resolves, no monitor writes to the store.
+   */
+  async stop(): Promise<void> {
+    this.resolveStopped();
+    await Promise.allSettled(this.monitors);
   }
 
   async runOnce(): Promise<L1OperationRunSummary> {
@@ -416,12 +438,28 @@ export class L1OperationSubmitter {
       // An already rejected monitor is terminal and must be processed before this run returns.
     }
     this.inFlight.add(operation.operationId);
-    const monitor = this.#monitorBroadcast(sent, operation, pending ? this.backgroundSummary : summary).finally(() =>
-      this.inFlight.delete(operation.operationId),
-    );
+    const monitor: Promise<void> = this.#monitorBroadcast(
+      sent,
+      operation,
+      pending ? this.backgroundSummary : summary,
+    ).finally(() => {
+      this.inFlight.delete(operation.operationId);
+      this.monitors.delete(monitor);
+    });
+    this.monitors.add(monitor);
     if (!pending) {
       await monitor;
+      return;
     }
+    monitor.catch(err =>
+      this.log.error('L1 operation tx monitor failed', {
+        event: 'l1_operation_monitor_failed',
+        txHash,
+        nonce,
+        error: errMessage(err),
+        ...operationLogFields(operation),
+      }),
+    );
   }
 
   async #monitorBroadcast(
@@ -432,8 +470,16 @@ export class L1OperationSubmitter {
     const { txHash, nonce, settled } = sent;
     let receipt: TransactionReceipt;
     try {
-      receipt = await settled;
+      // `undefined` means the submitter stopped first.
+      const outcome = await Promise.race([settled, this.stopped.then(() => undefined)]);
+      if (outcome === undefined) {
+        return;
+      }
+      receipt = outcome;
     } catch (err) {
+      if (err instanceof L1TxQueueStoppedError) {
+        return;
+      }
       // A dropped tx (private mempools drop reverting txs silently) or a monitor error: defer without charging
       // an attempt. If someone else executed the operation, the next simulation reverts
       this.log.warn('L1 operation tx finished without success; will re-evaluate', {

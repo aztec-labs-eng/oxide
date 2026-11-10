@@ -25,11 +25,19 @@ import { protectEndpoints } from './flashbots_protect.js';
 const DEFAULT_POLL_INTERVAL_MS = 1_000;
 const PROTECT_TX_STATUS_TIMEOUT_MS = 5_000;
 
+/** `settled` rejects with this error when the queue stops before the transaction settles. */
+export class L1TxQueueStoppedError extends Error {
+  constructor(txHash: Hash) {
+    super(`L1 tx queue stopped before transaction ${txHash} settled`);
+    this.name = 'L1TxQueueStoppedError';
+  }
+}
+
 /** A broadcast transaction and its settlement result. */
 export interface SentL1Tx {
   txHash: Hash;
   nonce: number;
-  /** Resolves with a mined receipt, including a revert; rejects on replacement or expiry. */
+  /** Resolves with a mined receipt, including a revert; rejects on replacement, expiry, or queue stop. */
   settled: Promise<TransactionReceipt>;
   /** True when submission is disabled: the tx was not sent and `settled` holds a fake receipt. */
   simulated?: boolean;
@@ -334,7 +342,7 @@ export class L1TxQueue {
   /**
    * Reads the chain until it uses the nonce of the transaction or passes the expiry bound. Protect drops a
    * transaction after block `sentAtBlock + 1 + blockWindow`, and the last `+ 1` covers a relay that reads one block
-   * ahead of this sender at broadcast.
+   * ahead of this sender at broadcast. It ends when the queue stops, so no RPC poll outlives the queue.
    */
   async #monitor(txHash: Hash, nonce: number, sentAtBlock: bigint): Promise<TransactionReceipt> {
     const lastBlock = sentAtBlock + BigInt(this.blockWindow + 2);
@@ -372,7 +380,10 @@ export class L1TxQueue {
       if (terminalError) {
         throw new Error(terminalError);
       }
-      await sleep(this.pollIntervalMs);
+      await Promise.race([sleep(this.pollIntervalMs), this.stoppedSignal]);
+      if (this.stopped) {
+        throw new L1TxQueueStoppedError(txHash);
+      }
     }
   }
 
