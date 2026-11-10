@@ -3,7 +3,7 @@ import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 
-import { PlainWithdrawalSubsidyAbi, TestERC20Abi } from '@oxide/l1-contracts';
+import { StablecoinWithdrawalSubsidyAbi, TestERC20Abi } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -12,6 +12,7 @@ import { type Address, type Hex, getContract, parseEventLogs, parseGwei } from '
 import {
   GAS_LADDER,
   type GasRung,
+  LADDER_ETH_USD,
   type LadderFlow,
   closeGate,
   decideAtRung,
@@ -35,7 +36,7 @@ import {
   type WithdrawalRelayer,
   depositAndStoreFor,
   depositToAlice,
-  expectWithdrawalSubsidyWithinGas,
+  expectStablecoinWithdrawalSubsidyMetersGas,
   startWithdrawalRelayer,
   withdrawWithBroadcast,
 } from './test_utils/withdrawal_relayer.js';
@@ -56,19 +57,19 @@ const WITHDRAWAL_FEE = TOKEN / 10n;
 /** Receives the withdrawal fee. It already holds the token, as a production fee beneficiary does. */
 const FEE_BENEFICIARY = EthAddress.fromString(`0x${'fee'.padStart(40, '0')}`);
 
-/**
- * The wallet's withdrawal tip. It pays the gas of a relayed withdrawal below the subsidy's start price: the gas that
- * the subsidy prices x 0.13 gwei.
- */
-const WALLET_TIP = TOKEN / 10n;
 /** The subsidy cases' condition, the 5 gwei rung. There the wallet's tip is far below the relayer's floor. */
 const SUBSIDY_CASE_RUNG: GasRung = { name: '5 gwei', baseFeeWei: parseGwei('5'), step: 'hold' };
 /** The withdrawal subsidy's start price in production. */
 const LADDER_START_PRICE_WEI = parseGwei('0.13');
+/** The gas of a withdrawal that a code-free EOA relays through the OperationExecutor and the withdrawal subsidy. */
+const RELAYED_WITHDRAWAL_GAS = 246_000n;
+/**
+ * The user's withdrawal tip. It pays the gas of a relayed withdrawal below the subsidy's start price, at the ladder's
+ * ETH/USD price, and 20% more.
+ */
+const WALLET_TIP = (RELAYED_WITHDRAWAL_GAS * LADDER_START_PRICE_WEI * LADDER_ETH_USD * 12n) / 10n;
 /** The ladder's subsidy pot and cap: about 100 times what the whole ladder can draw, so neither binds at a rung. */
 const LADDER_POT = 10_000n * TOKEN;
-/** `IExecutor.Flow.Withdrawal`. */
-const WITHDRAWAL_FLOW = 0;
 /** The withdrawals of the busy-block case, each from its own account, all in one L2 block. */
 const BUSY_BLOCK_WITHDRAWALS = 4;
 /** The Outbox path of the only message of an epoch: the epoch tree of 32 checkpoints. */
@@ -130,6 +131,7 @@ describe('e2e_withdrawal_subsidy', () => {
           amount: DEPOSIT_AMOUNT,
           processorTip: PROCESSOR_TIP,
           proverTip: PROVER_TIP,
+          executor: 'stablecoin',
         });
         // The relayer stores the operation from the unproven L2 head, and it waits until the Outbox carries the
         // withdrawal message.
@@ -152,7 +154,7 @@ describe('e2e_withdrawal_subsidy', () => {
           token: portal.token.address,
           executor: relayer.executor,
           relayer: relayer.relayer,
-          subsidy: portal.withdrawalSubsidyAddress,
+          subsidy: portal.stablecoinWithdrawalExecutor.subsidy,
         });
         logger.info(
           `Finalized at base fee ${relayerTx.baseFeePerGas} wei, gas used ${relayerTx.receipt.gasUsed}; payout ` +
@@ -163,7 +165,7 @@ describe('e2e_withdrawal_subsidy', () => {
         // The executor forwards the processor tip and the subsidy to the relayer.
         expect(relayerTx.subsidyPaid).toBeGreaterThan(0n);
         expect(relayerTx.payout).toBe(PROCESSOR_TIP + relayerTx.subsidyPaid);
-        await expectWithdrawalSubsidyWithinGas(l1Client, portal, relayerTx, FEED_ANSWER);
+        await expectStablecoinWithdrawalSubsidyMetersGas(l1Client, portal, relayerTx, FEED_ANSWER);
 
         const after = await balances();
         expect(after.relayer - before.relayer).toBe(PROCESSOR_TIP + relayerTx.subsidyPaid);
@@ -208,12 +210,12 @@ describe('e2e_withdrawal_subsidy', () => {
       }
 
       const subsidy = getContract({
-        address: portal.withdrawalSubsidyAddress.toString() as Address,
-        abi: PlainWithdrawalSubsidyAbi,
+        address: portal.stablecoinWithdrawalExecutor.subsidy.toString() as Address,
+        abi: StablecoinWithdrawalSubsidyAbi,
         client: deployL1ContractsValues.l1Client,
       });
-      expect(await subsidy.read.$flowPricing([WITHDRAWAL_FLOW])).toEqual([LADDER_START_PRICE_WEI, LADDER_POT]);
-      expect(await portal.getPublicTokenBalance(portal.withdrawalSubsidyAddress)).toBe(LADDER_POT);
+      expect(await subsidy.read.$pricing()).toEqual([LADDER_START_PRICE_WEI, LADDER_POT]);
+      expect(await portal.getPublicTokenBalance(portal.stablecoinWithdrawalExecutor.subsidy)).toBe(LADDER_POT);
 
       // The Aztec L1 deploy pays tips of about 50 gwei. The relayer bids the lowest tip in the latest block, and the
       // sequencer bids the largest tip of the last blocks. Blocks with no tips bring both back to 1 gwei, as on a quiet
@@ -232,16 +234,13 @@ describe('e2e_withdrawal_subsidy', () => {
 
     /**
      * Expects the relayer transaction `hash` to consume the only Outbox message of its epoch. Logs the shape of the
-     * message's witness: the checkpoints of its epoch and the length of its path.
+     * message's witness, the checkpoints of its epoch and the length of its path, and the gas of the transaction.
      */
     const expectOnlyMessageOfItsEpoch = async (hash: Hex) => {
       const { l1Client, l1ContractAddresses } = rollupSetup.context.deployL1ContractsValues;
       const outbox = l1ContractAddresses.outboxAddress.toString() as Address;
-      const consumed = parseEventLogs({
-        abi: OutboxAbi,
-        eventName: 'MessageConsumed',
-        logs: (await l1Client.getTransactionReceipt({ hash })).logs,
-      });
+      const receipt = await l1Client.getTransactionReceipt({ hash });
+      const consumed = parseEventLogs({ abi: OutboxAbi, eventName: 'MessageConsumed', logs: receipt.logs });
       expect(consumed).toHaveLength(1);
       const { epoch, leafId, numCheckpointsInEpoch } = consumed[0].args;
       const consumedInEpoch = await l1Client.getContractEvents({
@@ -254,7 +253,7 @@ describe('e2e_withdrawal_subsidy', () => {
       expect(consumedInEpoch).toHaveLength(1);
       logger.info(
         `Relayer transaction ${hash} consumed the only message of epoch ${epoch}: ${numCheckpointsInEpoch} ` +
-          `checkpoints, path length ${leafId.toString(2).length - 1}`,
+          `checkpoints, path length ${leafId.toString(2).length - 1}, gas used ${receipt.gasUsed}`,
       );
     };
 
@@ -268,8 +267,8 @@ describe('e2e_withdrawal_subsidy', () => {
         name,
         token: portal.token.address,
         share: tip,
-        subsidy: portal.withdrawalSubsidyAddress,
-        potBalance: () => portal.getPublicTokenBalance(portal.withdrawalSubsidyAddress),
+        subsidy: portal.stablecoinWithdrawalExecutor.subsidy,
+        potBalance: () => portal.getPublicTokenBalance(portal.stablecoinWithdrawalExecutor.subsidy),
         prepare: async () => {
           // The Outbox keeps one bitmap of consumed messages for each epoch. A withdrawal that is not the first of its
           // epoch writes a used word of that bitmap, which costs about 17k gas less. The previous withdrawal is proven,
@@ -282,6 +281,7 @@ describe('e2e_withdrawal_subsidy', () => {
             amount: DEPOSIT_AMOUNT,
             processorTip: tip,
             proverTip: PROVER_TIP,
+            executor: 'stablecoin',
           });
           await relayer.waitForOperation(operationId, row => row.status === 'waiting');
           // The gate defers the withdrawal once it is proven.
@@ -303,17 +303,13 @@ describe('e2e_withdrawal_subsidy', () => {
           };
         },
         expectSubsidyBound: (relayerTx, ethUsdAnswer) =>
-          expectWithdrawalSubsidyWithinGas(l1Client, portal, relayerTx, ethUsdAnswer),
+          expectStablecoinWithdrawalSubsidyMetersGas(l1Client, portal, relayerTx, ethUsdAnswer),
       };
     };
 
-    // The withdrawal subsidy pays one fixed gas figure for a withdrawal, 127k gas, the cheapest direct call to the portal.
-    // A relayed withdrawal uses more gas, so each case where the subsidy pays on the wallet's tip is red until the
-    // subsidy meters the withdrawal. `it.failing` passes while a case fails.
-
     // The wallet's tip is below the relayer's floor, and the subsidy lifts the payout over it. The relayer finalizes
     // the withdrawal only if it counts the subsidy in the payout it quotes.
-    it.failing(
+    it(
       `${SUBSIDY_CASE_RUNG.name}: the relayer counts the subsidy toward its floor`,
       async () => {
         const flow = withdrawalFlow('withdrawal with a tip below the floor', WALLET_TIP);
@@ -323,19 +319,17 @@ describe('e2e_withdrawal_subsidy', () => {
       TIMEOUT,
     );
 
-    for (const rung of GAS_LADDER) {
-      (rung.belowSubsidyRange ? it : it.failing)(
-        `${rung.name}: a profitable relayer finalizes the withdrawal`,
-        async () => {
-          await executeAtRung(rollupSetup, relayer, withdrawalFlow('withdrawal', WALLET_TIP), rung);
-        },
-        TIMEOUT,
-      );
-    }
+    it.each(GAS_LADDER)(
+      '$name: a profitable relayer finalizes the withdrawal',
+      async rung => {
+        await executeAtRung(rollupSetup, relayer, withdrawalFlow('withdrawal', WALLET_TIP), rung);
+      },
+      TIMEOUT,
+    );
 
     // Messages that share an L2 block share its out-hash subtree, so each one has a longer Outbox path than the only
     // message of an epoch, and its relayer transaction checks more of the path.
-    it.failing(
+    it(
       `${SUBSIDY_CASE_RUNG.name}: a profitable relayer finalizes each withdrawal of a busy L2 block`,
       async () => {
         const { accounts, aztecNode, aztecNodeService, cheatCodes, deployL1ContractsValues } = rollupSetup.context;
@@ -361,6 +355,7 @@ describe('e2e_withdrawal_subsidy', () => {
                 amount: DEPOSIT_AMOUNT,
                 processorTip: WALLET_TIP,
                 proverTip: PROVER_TIP,
+                executor: 'stablecoin',
               }),
             ),
           );
@@ -403,7 +398,7 @@ describe('e2e_withdrawal_subsidy', () => {
             token: portal.token.address,
             executor: relayer.executor,
             relayer: relayer.relayer,
-            subsidy: portal.withdrawalSubsidyAddress,
+            subsidy: portal.stablecoinWithdrawalExecutor.subsidy,
           });
           await expectLadderRelayerTransaction(relayer, flow, relayerTx, { step: 'hold', subsidy: 'pays' });
         }
@@ -412,7 +407,7 @@ describe('e2e_withdrawal_subsidy', () => {
     );
 
     // It empties the pot, so it runs after the rungs.
-    it.failing(
+    it(
       `${SUBSIDY_CASE_RUNG.name}: the relayer defers on an empty pot and finalizes once the pot is funded`,
       async () => {
         const { l1Client } = rollupSetup.context.deployL1ContractsValues;
@@ -422,8 +417,8 @@ describe('e2e_withdrawal_subsidy', () => {
             await waitForL1(
               l1Client,
               await l1Client.writeContract({
-                address: portal.withdrawalSubsidyAddress.toString() as Address,
-                abi: PlainWithdrawalSubsidyAbi,
+                address: portal.stablecoinWithdrawalExecutor.subsidy.toString() as Address,
+                abi: StablecoinWithdrawalSubsidyAbi,
                 functionName: 'defund',
               }),
             );
@@ -432,7 +427,7 @@ describe('e2e_withdrawal_subsidy', () => {
             await waitForL1(
               l1Client,
               await portal.token.write.mint(
-                [portal.withdrawalSubsidyAddress.toString(), LADDER_POT],
+                [portal.stablecoinWithdrawalExecutor.subsidy.toString(), LADDER_POT],
                 PINNED_BASE_FEE_TX_FEES,
               ),
             );

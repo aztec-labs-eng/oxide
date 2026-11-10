@@ -23,7 +23,10 @@ import {
   type WithdrawalExecutor,
   buildPlainWithdrawal,
 } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
-import type { StablecoinWithdrawalExecutor } from '@oxide/oxide-client/executors/stablecoin_withdrawal_executor.js';
+import {
+  type StablecoinWithdrawalExecutor,
+  buildStablecoinWithdrawal,
+} from '@oxide/oxide-client/executors/stablecoin_withdrawal_executor.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
@@ -243,6 +246,36 @@ export class Portal {
         },
       }),
     );
+    return this;
+  }
+
+  /**
+   * {@link withdrawOps} through the stablecoin withdrawal executor, paid in the portal's asset. `l1Recipient` is also
+   * the recovery account. With `broadcaster`, the finalization request targets the executor's withdrawal subsidy.
+   */
+  stablecoinWithdrawalOps(
+    from: AztecAddress,
+    l1Recipient: EthAddress,
+    amount: bigint,
+    relayerTip: bigint = 0n,
+    proverTip: bigint = 0n,
+    broadcaster?: BroadcasterContract,
+  ): this {
+    const { operation } = buildStablecoinWithdrawal({
+      from,
+      executor: this.stablecoinWithdrawalExecutor,
+      recipient: l1Recipient,
+      relayerTip,
+      amount,
+      proverTip,
+      recoveryAccount: l1Recipient,
+      finalizationRequestBroadcastParams: broadcaster && {
+        broadcaster,
+        portal: this.portal.address,
+        payoutToken: EthAddress.fromString(this.token.address),
+      },
+    });
+    this.pendingOperations.push(operation);
     return this;
   }
 
