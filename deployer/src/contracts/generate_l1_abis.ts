@@ -14,6 +14,7 @@ export const contracts = [
   'UnprocessedDepositRefundVerifier',
   'NitroValidator',
   'TeeRegistry',
+  'PlainWithdrawalExecutor',
   'StablecoinWithdrawalExecutor',
   'FirstProverProofSubmitter',
   'DepositSubsidy',

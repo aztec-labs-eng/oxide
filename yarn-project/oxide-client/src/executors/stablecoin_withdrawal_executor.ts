@@ -15,6 +15,7 @@ import type { Hex, PublicClient } from 'viem';
 
 import type { WithdrawOperation } from '../l2_operations.js';
 import type { FinalizationRequestBroadcastParams } from '../withdrawal_finalization_request.js';
+import type { WithdrawalExecutor } from './plain_withdrawal_executor.js';
 
 /** Reads the fee that `executor` takes from each withdrawal */
 export function readStablecoinWithdrawalFee(
@@ -32,7 +33,7 @@ export function readStablecoinWithdrawalFee(
 export async function readStablecoinWithdrawalExecutor(
   client: Pick<PublicClient, 'readContract'>,
   executor: EthAddress,
-): Promise<WithdrawalExecutor> {
+): Promise<StablecoinWithdrawalExecutor> {
   const [fee, asset] = await Promise.all([
     readStablecoinWithdrawalFee(client, executor),
     client.readContract({ address: executor.toString(), abi: StablecoinWithdrawalExecutorAbi, functionName: 'ASSET' }),
@@ -40,10 +41,8 @@ export async function readStablecoinWithdrawalExecutor(
   return { address: executor, fee, asset: EthAddress.fromString(asset) };
 }
 
-/** A withdrawal executor, the fee that it takes from each withdrawal and the asset that it pays. */
-export interface WithdrawalExecutor {
-  address: EthAddress;
-  fee: bigint;
+/** A stablecoin withdrawal executor, the fee that it takes from each withdrawal and the asset that it pays. */
+export interface StablecoinWithdrawalExecutor extends WithdrawalExecutor {
   asset: EthAddress;
 }
 
@@ -62,7 +61,7 @@ export const MAX_DAI_FOR_GAS = 50n * 10n ** 18n;
 export interface StablecoinWithdrawalArgs {
   from: AztecAddress;
   /** The deployment's `StablecoinWithdrawalExecutor`. */
-  executor: WithdrawalExecutor;
+  executor: StablecoinWithdrawalExecutor;
   recipient: EthAddress;
   /** The executor pays it to the relayer that finalizes the withdrawal on L1. 0 for self-relay. */
   relayerTip: bigint;

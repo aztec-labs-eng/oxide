@@ -5,7 +5,7 @@ import {console2} from "forge-std/console2.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {StablecoinWithdrawalExecutor} from "@periphery/StablecoinWithdrawalExecutor.sol";
+import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {SkyWithdrawalExecutor} from "@periphery/experiments/sky/SkyWithdrawalExecutor.sol";
 import {SkyErrors} from "@periphery/experiments/sky/SkyErrors.sol";
@@ -275,15 +275,14 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
 
   function test_GivenAWithdrawal_ThenTheReleaseGasIsMeasured() external {
     bytes memory userPayload = abi.encode(RECIPIENT, uint256(1e18));
-    bytes memory plainPayload = _plainPayload(RECIPIENT, 1e18);
     bytes memory relayerPayload = abi.encodePacked(RELAYER);
 
     dai.mint(address(portal), 30e18);
     _fundSUsdsPortal(30e18);
-    portal.withdraw(_daiWithdrawArgs(10e18, plainPayload, relayerPayload));
+    portal.withdraw(_daiWithdrawArgs(10e18, userPayload, relayerPayload));
     sUsdsPortal.withdraw(_skyWithdrawArgs(10e18, userPayload, relayerPayload));
 
-    IOxidePortal.WithdrawArgs memory plainArgs = _daiWithdrawArgs(10e18, plainPayload, relayerPayload);
+    IOxidePortal.WithdrawArgs memory plainArgs = _daiWithdrawArgs(10e18, userPayload, relayerPayload);
     uint256 before = gasleft();
     portal.withdraw(plainArgs);
     uint256 plainGas = before - gasleft();
@@ -295,7 +294,7 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
 
     console2.log("mocks: plain DAI withdraw, gas:", plainGas);
     console2.log("mocks: sUSDS withdraw through SkyWithdrawalExecutor, gas:", skyGas);
-    assertGt(skyGas, plainGas, "the Sky conversion cannot be cheaper than a stablecoin withdrawal");
+    assertGt(skyGas, plainGas, "the Sky conversion cannot be cheaper than a plain withdrawal");
   }
 
   function test_GivenAFrozenSUsdsPortal_WhenARefundGoesThroughTheSkyExecutor_ThenTheTipAndSubsidyArePaidInDai()
@@ -353,11 +352,11 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
   }
 
   function test_GivenAWithdrawalForAnotherExecutor_WhenWithdrawnInShares_ThenReverts() external {
-    StablecoinWithdrawalExecutor sharesExecutor =
-      new StablecoinWithdrawalExecutor(address(sUsdsPortal), 0, address(0), OWNER, ethUsdFeed);
+    PlainWithdrawalExecutor sharesExecutor =
+      new PlainWithdrawalExecutor(address(sUsdsPortal), 0, address(0), OWNER, ethUsdFeed);
     _fundSUsdsPortal(10e18);
     IOxidePortal.WithdrawArgs memory other = _withdrawArgs(
-      sUsdsPortal, address(sharesExecutor), 10e18, _plainPayload(RECIPIENT, 1e18), abi.encodePacked(RELAYER)
+      sUsdsPortal, address(sharesExecutor), 10e18, abi.encode(RECIPIENT, 1e18), abi.encodePacked(RELAYER)
     );
 
     vm.prank(RECIPIENT);
@@ -368,14 +367,14 @@ contract SkyWithdrawalExecutorTest is SkyTestBase {
   }
 
   function test_GivenAFrozenSUsdsPortal_WhenARefundUsesThePlainExecutor_ThenItPreservesShares() external {
-    StablecoinWithdrawalExecutor sharesExecutor =
-      new StablecoinWithdrawalExecutor(address(sUsdsPortal), 0, address(0), OWNER, ethUsdFeed);
+    PlainWithdrawalExecutor sharesExecutor =
+      new PlainWithdrawalExecutor(address(sUsdsPortal), 0, address(0), OWNER, ethUsdFeed);
     sUsds.setPricePerShare(1.25e18);
     _fundSUsdsPortal(10e18);
     _freezePortal(sUsdsPortal);
     frozenNotesRefundVerifier.setAcceptAll(true);
     IOxidePortal.RefundFrozenNotesArgs memory args =
-      _frozenNotesRefundArgs(sUsdsPortal, address(sharesExecutor), 10e18, _plainPayload(RECIPIENT, 1e18));
+      _frozenNotesRefundArgs(sUsdsPortal, address(sharesExecutor), 10e18, abi.encode(RECIPIENT, 1e18));
     args.relayerPayload = abi.encodePacked(RELAYER);
     converter.setBroken(true);
 

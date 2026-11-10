@@ -7,7 +7,7 @@
 #      bridge's current revision, only verify the token that the revision recorded.
 #   3. Deploy the Portal through the factory from the owner key, if it has no code yet.
 #   4. Plan and apply the bridge's Etherplan project, which verifies the Portal and deploys the periphery.
-#   5. Set the flow pricing of the withdrawal subsidy that the withdrawal executor created, from the owner key.
+#   5. Set the flow pricing of the withdrawal subsidy that each withdrawal executor created, from the owner key.
 # The last stdout line is the bridge result JSON.
 set -euo pipefail
 
@@ -124,13 +124,16 @@ fi
 deployment_output_dir=$(mktemp -d)
 trap 'rm -rf -- "$deployment_output_dir"' EXIT
 
-# The withdrawal executor's constructor creates its withdrawal subsidy, so Etherplan pins both runtimes before it
+# Each withdrawal executor's constructor creates its withdrawal subsidy, so Etherplan pins both runtimes before it
 # signs. The pins come from the artifacts built above and the prepared constructor inputs.
 pins_file="$deployment_output_dir/withdrawal-executor-pins.json"
 "${deploy_cli[@]}" withdrawal_executor_pins "$bridge_inputs" > "$pins_file"
-pin() { jq -er --arg name "$1" '.[$name]' "$pins_file"; }
-variable_args+=(--var "withdrawalExecutorCodeHash=$(pin executorCodeHash)"
-  --var "withdrawalSubsidyCodeHash=$(pin subsidyCodeHash)")
+# pin EXECUTOR FIELD: EXECUTOR is the executor's Etherplan contract name.
+pin() { jq -er --arg executor "$1" --arg name "$2" '.[$executor][$name]' "$pins_file"; }
+variable_args+=(--var "withdrawalExecutorCodeHash=$(pin plainWithdrawalExecutor executorCodeHash)"
+  --var "withdrawalSubsidyCodeHash=$(pin plainWithdrawalExecutor subsidyCodeHash)"
+  --var "stablecoinWithdrawalExecutorCodeHash=$(pin stablecoinWithdrawalExecutor executorCodeHash)"
+  --var "stablecoinWithdrawalSubsidyCodeHash=$(pin stablecoinWithdrawalExecutor subsidyCodeHash)")
 
 # 1. The Portal address does not depend on the L2 token, so the token can commit to it before the Portal exists.
 caps="($tx_amount_cap,$rate,$global_limit)"
@@ -251,55 +254,65 @@ etherplan_output_file="$deployment_output_dir/etherplan.json"
 etherplan_portal=$(jq -er '.addresses["external:oxidePortal"]' "$etherplan_output_file")
 prover_subsidy=$(jq -er '.addresses["contract:proverSubsidy"]' "$etherplan_output_file")
 plain_withdrawal_executor=$(jq -er '.addresses["contract:plainWithdrawalExecutor"]' "$etherplan_output_file")
+stablecoin_withdrawal_executor=$(jq -er '.addresses["contract:stablecoinWithdrawalExecutor"]' "$etherplan_output_file")
 first_prover_proof_submitter=$(jq -er '.addresses["contract:firstProverProofSubmitter"]' "$etherplan_output_file")
 fpc_funder=$(jq -er '.addresses["contract:fpcFunder"]' "$etherplan_output_file")
 withdrawal_price_feed=$(jq -er '.addresses["external:withdrawalPriceFeed"]' "$etherplan_output_file")
 etherplan_chain_id=$(jq -er '.chain.id' "$etherplan_output_file")
 [[ ${etherplan_portal,,} == "${portal,,}" && $prover_subsidy =~ ^0x[[:xdigit:]]{40}$ &&
-   $plain_withdrawal_executor =~ ^0x[[:xdigit:]]{40}$ &&
+   $plain_withdrawal_executor =~ ^0x[[:xdigit:]]{40}$ && $stablecoin_withdrawal_executor =~ ^0x[[:xdigit:]]{40}$ &&
    $first_prover_proof_submitter =~ ^0x[[:xdigit:]]{40}$ && $fpc_funder =~ ^0x[[:xdigit:]]{40}$ &&
    $withdrawal_price_feed =~ ^0x[[:xdigit:]]{40}$ && $etherplan_chain_id == "$chain_id" ]] || {
   echo 'Etherplan output has an invalid bridge address or chain ID' >&2
   exit 1
 }
 
-# 5. The withdrawal subsidy is the executor's SUBSIDY(). Etherplan verified its pinned runtime; it is not a
-# resource of the project, so its owner sets the flow pricing here.
-withdrawal_subsidy=$(cast call "$plain_withdrawal_executor" 'SUBSIDY()(address)' --rpc-url "$L1_RPC_URL")
-subsidy_owner=$(cast call "$withdrawal_subsidy" 'owner()(address)' --rpc-url "$L1_RPC_URL")
-[[ ${plain_withdrawal_executor,,} == "$(pin executor | tr '[:upper:]' '[:lower:]')" &&
-   ${withdrawal_subsidy,,} == "$(pin subsidy | tr '[:upper:]' '[:lower:]')" &&
-   $(cast codehash "$withdrawal_subsidy" --rpc-url "$L1_RPC_URL") == "$(pin subsidyCodeHash)" &&
-   ${subsidy_owner,,} == "$(input owner | tr '[:upper:]' '[:lower:]')" ]] || {
-  echo "The withdrawal executor $plain_withdrawal_executor and its subsidy differ from the computed pins or owner" >&2
-  exit 1
-}
-# Prints the start price and the largest subsidy of flow $1, one decimal per line. cast appends a scientific form to a
-# large number, so keep only the first word of each line.
-flow_pricing() {
-  cast call "$withdrawal_subsidy" '$flowPricing(uint8)(uint256,uint256)' "$1" --rpc-url "$L1_RPC_URL" | cut -d' ' -f1
-}
-for flow in 0 1 2 3; do
-  desired=$(jq -er --argjson flow "$flow" \
-    '.withdrawalFlowPricing[$flow] | "\(.startPriceWei)\n\(.maxSubsidy)"' "$bridge_inputs")
-  [[ $(flow_pricing "$flow") == "$desired" ]] && continue
-  : "${OWNER_KEYSTORE:?OWNER_KEYSTORE is required to set the withdrawal subsidy pricing}"
-  [[ -f $OWNER_KEYSTORE ]] || { echo "Owner keystore does not exist: $OWNER_KEYSTORE" >&2; exit 2; }
-  password_args=()
-  if [[ -n ${OWNER_KEYSTORE_PASSWORD_FILE:-} ]]; then
-    password_args=(--password-file "$OWNER_KEYSTORE_PASSWORD_FILE")
-  fi
-  pricing="($(head -n 1 <<<"$desired"),$(tail -n 1 <<<"$desired"))"
-  cast send "$withdrawal_subsidy" 'setFlowPricing(uint8,(uint256,uint256))' "$flow" "$pricing" \
-    --rpc-url "$L1_RPC_URL" --keystore "$OWNER_KEYSTORE" "${password_args[@]}" \
-    --confirmations "${L1_CONFIRMATIONS:-1}" --json > "$deployment_output_dir/flow-pricing-$flow.json"
-  status=$(jq -er '.status' "$deployment_output_dir/flow-pricing-$flow.json")
-  [[ $status == 0x1 || $status == 1 ]] || { echo "setFlowPricing($flow) failed with status $status" >&2; exit 1; }
-  [[ $(flow_pricing "$flow") == "$desired" ]] || {
-    echo "The withdrawal subsidy pricing of flow $flow differs after setFlowPricing" >&2
+# 5. Each withdrawal subsidy is its executor's SUBSIDY(). Etherplan verified its pinned runtime; it is not a
+# resource of the project, so its owner sets the flow pricing here. Both subsidies get the same pricing.
+# price_withdrawal_subsidy EXECUTOR_NAME EXECUTOR_ADDRESS: sets priced_subsidy to the subsidy address.
+price_withdrawal_subsidy() {
+  local name=$1 executor=$2 subsidy subsidy_owner flow desired pricing status
+  subsidy=$(cast call "$executor" 'SUBSIDY()(address)' --rpc-url "$L1_RPC_URL")
+  subsidy_owner=$(cast call "$subsidy" 'owner()(address)' --rpc-url "$L1_RPC_URL")
+  [[ ${executor,,} == "$(pin "$name" executor | tr '[:upper:]' '[:lower:]')" &&
+     ${subsidy,,} == "$(pin "$name" subsidy | tr '[:upper:]' '[:lower:]')" &&
+     $(cast codehash "$subsidy" --rpc-url "$L1_RPC_URL") == "$(pin "$name" subsidyCodeHash)" &&
+     ${subsidy_owner,,} == "$(input owner | tr '[:upper:]' '[:lower:]')" ]] || {
+    echo "The withdrawal executor $executor and its subsidy differ from the computed pins or owner" >&2
     exit 1
   }
-done
+  # Prints the start price and the largest subsidy of flow $1, one decimal per line. cast appends a scientific form
+  # to a large number, so keep only the first word of each line.
+  flow_pricing() {
+    cast call "$subsidy" '$flowPricing(uint8)(uint256,uint256)' "$1" --rpc-url "$L1_RPC_URL" | cut -d' ' -f1
+  }
+  for flow in 0 1 2 3; do
+    desired=$(jq -er --argjson flow "$flow" \
+      '.withdrawalFlowPricing[$flow] | "\(.startPriceWei)\n\(.maxSubsidy)"' "$bridge_inputs")
+    [[ $(flow_pricing "$flow") == "$desired" ]] && continue
+    : "${OWNER_KEYSTORE:?OWNER_KEYSTORE is required to set the withdrawal subsidy pricing}"
+    [[ -f $OWNER_KEYSTORE ]] || { echo "Owner keystore does not exist: $OWNER_KEYSTORE" >&2; exit 2; }
+    password_args=()
+    if [[ -n ${OWNER_KEYSTORE_PASSWORD_FILE:-} ]]; then
+      password_args=(--password-file "$OWNER_KEYSTORE_PASSWORD_FILE")
+    fi
+    pricing="($(head -n 1 <<<"$desired"),$(tail -n 1 <<<"$desired"))"
+    cast send "$subsidy" 'setFlowPricing(uint8,(uint256,uint256))' "$flow" "$pricing" \
+      --rpc-url "$L1_RPC_URL" --keystore "$OWNER_KEYSTORE" "${password_args[@]}" \
+      --confirmations "${L1_CONFIRMATIONS:-1}" --json > "$deployment_output_dir/$name-flow-pricing-$flow.json"
+    status=$(jq -er '.status' "$deployment_output_dir/$name-flow-pricing-$flow.json")
+    [[ $status == 0x1 || $status == 1 ]] || { echo "setFlowPricing($flow) failed with status $status" >&2; exit 1; }
+    [[ $(flow_pricing "$flow") == "$desired" ]] || {
+      echo "The withdrawal subsidy pricing of flow $flow differs after setFlowPricing" >&2
+      exit 1
+    }
+  done
+  priced_subsidy=$subsidy
+}
+price_withdrawal_subsidy plainWithdrawalExecutor "$plain_withdrawal_executor"
+withdrawal_subsidy=$priced_subsidy
+price_withdrawal_subsidy stablecoinWithdrawalExecutor "$stablecoin_withdrawal_executor"
+stablecoin_withdrawal_subsidy=$priced_subsidy
 
 # The refund verifiers and their keys are the bridge factory's; the Etherplan checks read them from the Portal.
 jq -c --arg workspace "$workspace" --arg bridgeId "${BRIDGE_ID:-}" --arg portal "$portal" --arg rollup "$rollup" \
@@ -308,6 +321,8 @@ jq -c --arg workspace "$workspace" --arg bridgeId "${BRIDGE_ID:-}" --arg portal 
   --arg proverSubsidy "$prover_subsidy" --arg withdrawalSubsidy "$withdrawal_subsidy" \
   --arg withdrawalPriceFeed "$withdrawal_price_feed" \
   --arg plainWithdrawalExecutor "$plain_withdrawal_executor" --arg fpcFunder "$fpc_funder" \
+  --arg stablecoinWithdrawalExecutor "$stablecoin_withdrawal_executor" \
+  --arg stablecoinWithdrawalSubsidy "$stablecoin_withdrawal_subsidy" \
   --arg firstProverProofSubmitter "$first_prover_proof_submitter" \
   --argjson chainId "$chain_id" --slurpfile l2 "$token_result_file" \
   --argjson portalDeployment "$portal_deployment_json" '
@@ -316,6 +331,7 @@ jq -c --arg workspace "$workspace" --arg bridgeId "${BRIDGE_ID:-}" --arg portal 
     teeRegistry: $teeRegistry, portalFactory: $portalFactory, proverSubsidy: $proverSubsidy,
     withdrawalSubsidy: $withdrawalSubsidy, withdrawalPriceFeed: $withdrawalPriceFeed,
     plainWithdrawalExecutor: $plainWithdrawalExecutor, firstProverProofSubmitter: $firstProverProofSubmitter,
+    stablecoinWithdrawalExecutor: $stablecoinWithdrawalExecutor, stablecoinWithdrawalSubsidy: $stablecoinWithdrawalSubsidy,
     fpcFunder: $fpcFunder,
     frozenNotesRefundVerifier, frozenDepositsRefundVerifier, unprocessedDepositRefundVerifier,
     frozenNotesRefundVkSha256, frozenDepositsRefundVkSha256, unprocessedDepositRefundVkSha256,

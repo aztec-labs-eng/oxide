@@ -366,8 +366,14 @@ contract StablecoinWithdrawalExecutorSwapTest is StablecoinWithdrawalExecutorHel
   }
 
   function test_GivenAWithdrawalToAnotherExecutor_WhenRecovered_ThenItReverts() external {
-    IOxidePortal.WithdrawArgs memory args =
-      _relayedArgs(portal, stablecoinWithdrawalExecutor, AMOUNT, 0, _payload(alice, TIP, ROUTE_USDC, 0), relayer);
+    IOxidePortal.WithdrawArgs memory args = _withdrawArgsFor(
+      portal,
+      address(plainWithdrawalExecutor),
+      AMOUNT,
+      0,
+      _payload(alice, TIP, ROUTE_USDC, 0),
+      abi.encodePacked(relayer)
+    );
     bytes memory signature = _recoverySignature(executor, args.withdrawalId, recoveryRecipient, deadline, RECOVERY_KEY);
 
     vm.expectRevert(Errors.StablecoinWithdrawalExecutor__NotThisExecutor.selector);

@@ -57,7 +57,7 @@ describe('delegated (authwit) operations', () => {
   );
 
   it(
-    "Bob initiates Alice's withdrawal with one authwit from her, and Alice recovers it in a fresh wallet and finalizes it",
+    "Bob initiates Alice's stablecoin withdrawal with one authwit from her, and Alice recovers it in a fresh wallet and finalizes it",
     async () => {
       const { wallet } = rollupSetup.context;
       const createAuthWit = jest.spyOn(wallet, 'createAuthWit');
@@ -68,7 +68,7 @@ describe('delegated (authwit) operations', () => {
         .prebuiltOps(
           buildStablecoinWithdrawal({
             from: alice,
-            executor: portal.plainWithdrawalExecutor,
+            executor: portal.stablecoinWithdrawalExecutor,
             recipient: ALICE_L1_RECIPIENT,
             relayerTip: 0n,
             amount: WITHDRAW_AMOUNT,
