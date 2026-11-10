@@ -18,6 +18,8 @@ fails when:
 - a tested subsidy names no test, or does not name the farm-safety property (`FARM_SAFETY`): one fuzz test over each
   caller shape and one fixed test of each shape, from test/subsidy-check/subsidies/SubsidyFarmSafety.sol. A subsidy in
   `NO_FARM_SAFETY` has a reason instead;
+- a tested subsidy names no fork pin of a gas row in gas.json (`GAS_ROW_PINS`). A subsidy in `NO_GAS_ROWS` has a reason
+  with its Linear issue instead, and names no pin;
 - a test file under l1-contracts/test whose name contains `Subsidy` is outside the subsidy tests (`EVIDENCE_DIR`, and
   the files that `ALLOWED_OUTSIDE` allows by name with a reason), or an allowed file is gone or has no reason;
 - a test in the subsidy tests, in the forge test list (`--inventory`), is named by no entry;
@@ -183,6 +185,13 @@ DEPOSIT_GAS_ROW_PINS = gas_row_pins(gas_rows.PINS, gas_rows.PIN_SUITE, gas_rows.
 WITHDRAWAL_GAS_ROW_PINS = gas_row_pins(
     gas_rows.WITHDRAWAL_PINS, gas_rows.WITHDRAWAL_PIN_SUITE, gas_rows.withdrawal_rows()
 )
+# The fork pin of each gas row (README.md#gas-rows). Each tested subsidy names the pin of at least one row, except a
+# subsidy in NO_GAS_ROWS.
+GAS_ROW_PINS = frozenset((*DEPOSIT_GAS_ROW_PINS, *WITHDRAWAL_GAS_ROW_PINS))
+NO_GAS_ROWS = {
+    "MigrationSubsidy": "It meters each migration flow up to a gas ceiling (migrationGasCeiling), and no gas row "
+    "measures the ceilings on the fork. OX-2446 gives the migration flows gas rows, corner tests and settlements.",
+}
 LIVE_FLOW_TESTS, GAP_FLOW_TESTS = flow_corner_tests(DEPOSIT_FLOWS, gen.CORNERS, gen.CORNER_SUITE)
 SETTLEMENT_TESTS, SETTLEMENT_GAP_TESTS = flow_settlement_tests(DEPOSIT_FLOWS, gen.SETTLEMENTS, gen.SETTLEMENT_SUITE)
 LIVE_WITHDRAWAL_FLOW_TESTS, GAP_WITHDRAWAL_FLOW_TESTS = flow_corner_tests(
@@ -842,6 +851,8 @@ def problems(
     sources: dict | None = None,
     no_farm_safety: dict = NO_FARM_SAFETY,
     inventory=None,
+    no_gas_rows: dict = NO_GAS_ROWS,
+    gas_row_pins: frozenset = GAS_ROW_PINS,
 ) -> list[str]:
     """The problems of the registry. With no `contracts`, it reads l1-contracts/src for them and for `sources`, and
     l1-contracts/test for the location of the subsidy tests. With an `inventory`, each subsidy test in it must be
@@ -864,6 +875,14 @@ def problems(
             found.append(f"{name} has no farm-safety property, but it is not a tested subsidy in the registry")
         elif not reason.strip():
             found.append(f"{name}: has no farm-safety property and gives no reason")
+    for name, reason in sorted(no_gas_rows.items()):
+        entry = entries.get(name)
+        if not isinstance(entry, Tested):
+            found.append(f"{name} has no gas rows, but it is not a tested subsidy in the registry")
+        elif not ISSUE.search(reason):
+            found.append(f"{name}: has no gas rows and its reason names no Linear issue")
+        elif gas_row_pins.intersection(entry.tests):
+            found.append(f"{name}: names a gas-row pin, so remove it from NO_GAS_ROWS")
     results = Results(raw)
     found += results.problems
     named: dict[str, str] = {}
@@ -879,6 +898,11 @@ def problems(
             continue
         if not entry.tests:
             found.append(f"{name}: names no test")
+        if name not in no_gas_rows and not gas_row_pins.intersection(entry.tests):
+            found.append(
+                f"{name}: names no gas-row pin: give each of its flows a row in gas.json (README.md#gas-rows), "
+                "or a reason with its Linear issue in NO_GAS_ROWS"
+            )
         if name not in no_farm_safety:
             functions = {m.group("function") for m in map(TEST_ID.match, entry.tests) if m}
             for function in FARM_SAFETY:

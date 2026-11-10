@@ -166,11 +166,22 @@ class Evidence(unittest.TestCase):
     def tearDown(self):
         self.root.cleanup()
 
-    def problems(self, entry, raw=None, name="FixtureSubsidy", no_farm_safety=None):
+    def problems(self, entry, raw=None, name="FixtureSubsidy", no_farm_safety=None, no_gas_rows=None, pins=None):
         raw = FIXTURE if raw is None else raw
         if no_farm_safety is None:
             no_farm_safety = {name: "a fixture without the property"} if isinstance(entry, Tested) else {}
-        return registry.problems(raw, {name: "test"}, {name: entry}, pathlib.Path(self.root.name), {}, no_farm_safety)
+        if no_gas_rows is None:
+            no_gas_rows = {name: "a fixture without gas rows, OX-1"} if isinstance(entry, Tested) else {}
+        return registry.problems(
+            raw,
+            {name: "test"},
+            {name: entry},
+            pathlib.Path(self.root.name),
+            {},
+            no_farm_safety,
+            no_gas_rows=no_gas_rows,
+            gas_row_pins=frozenset() if pins is None else pins,
+        )
 
     def test_an_entry_with_passing_evidence_is_accepted(self):
         entry = Tested(
@@ -268,7 +279,7 @@ class Evidence(unittest.TestCase):
             entries = {"FixtureSubsidy": Exempt("a reason", source)}
             sources = {"FixtureSubsidy": "abc123abc123"}
             root = pathlib.Path(self.root.name)
-            return registry.problems(FIXTURE, {"FixtureSubsidy": "test"}, entries, root, sources, {})
+            return registry.problems(FIXTURE, {"FixtureSubsidy": "test"}, entries, root, sources, {}, no_gas_rows={})
 
         self.assertEqual(found("abc123abc123"), [])
         assert_refused(self, found("000000000000"), "FixtureSubsidy", "abc123abc123")
@@ -314,6 +325,26 @@ class Evidence(unittest.TestCase):
         found = self.problems(passing, no_farm_safety={"FixtureSubsidy": "r", "GoneSubsidy": "r"})
         assert_refused(self, found, "GoneSubsidy")
         assert_refused(self, self.problems(Exempt("r"), no_farm_safety={"FixtureSubsidy": "r"}), "FixtureSubsidy")
+
+    def test_an_entry_with_a_gas_row_pin_is_accepted(self):
+        pin = test("test_GivenAUnitTest_ThenItPasses")
+        self.assertEqual(self.problems(Tested((pin,)), no_gas_rows={}, pins=frozenset({pin})), [])
+
+    def test_an_entry_without_a_gas_row_pin_is_refused(self):
+        passing = Tested((test("test_GivenAUnitTest_ThenItPasses"),))
+        other = frozenset({test("testFuzz_GivenAFuzzTest_ThenItRuns")})
+        assert_refused(self, self.problems(passing, no_gas_rows={}, pins=other), "FixtureSubsidy", "gas.json")
+
+    def test_an_entry_without_gas_rows_needs_a_reason_with_its_issue(self):
+        pin = test("test_GivenAUnitTest_ThenItPasses")
+        passing = Tested((pin,))
+        for reason in ("  ", "a reason with no issue"):
+            assert_refused(self, self.problems(passing, no_gas_rows={"FixtureSubsidy": reason}), "FixtureSubsidy")
+        found = self.problems(passing, no_gas_rows={"FixtureSubsidy": "r OX-1", "GoneSubsidy": "r OX-1"})
+        assert_refused(self, found, "GoneSubsidy")
+        assert_refused(self, self.problems(Exempt("r"), no_gas_rows={"FixtureSubsidy": "r OX-1"}), "FixtureSubsidy")
+        found = self.problems(passing, no_gas_rows={"FixtureSubsidy": "r OX-1"}, pins=frozenset({pin}))
+        assert_refused(self, found, "FixtureSubsidy", "NO_GAS_ROWS")
 
     def test_a_stale_entry_is_refused(self):
         found = registry.problems(FIXTURE, {}, {"GoneSubsidy": Exempt("r")}, pathlib.Path(self.root.name))
