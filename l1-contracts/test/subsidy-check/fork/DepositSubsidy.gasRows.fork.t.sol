@@ -117,4 +117,60 @@ contract DepositSubsidyGasRowsForkTest is DepositSubsidyGasRowsFixture {
   function test_GasRow_susdsDepositResweep_BoundsTheRelay() external {
     _checkRow("susdsDepositResweep");
   }
+
+  function test_Ceiling_daiDepositFirstSweep_BoundsTheHonestSweep() external {
+    _checkCeiling("daiDepositFirstSweep");
+  }
+
+  function test_Ceiling_daiDepositResweep_BoundsTheHonestSweep() external {
+    _checkCeiling("daiDepositResweep");
+  }
+
+  function test_Ceiling_daiDepositFirstSweepUsdc_BoundsTheHonestSweep() external {
+    _checkCeiling("daiDepositFirstSweepUsdc");
+  }
+
+  function test_Gap_OX2460_daiDepositResweepUsdc_CeilingIsOutsideItsBound() external {
+    _checkCeilingGap("daiDepositResweepUsdc");
+  }
+
+  function test_Gap_OX2460_daiDepositFirstSweepUsdt_CeilingIsOutsideItsBound() external {
+    _checkCeilingGap("daiDepositFirstSweepUsdt");
+  }
+
+  function test_Gap_OX2460_daiDepositResweepUsdt_CeilingIsOutsideItsBound() external {
+    _checkCeilingGap("daiDepositResweepUsdt");
+  }
+
+  function test_Gap_OX2320_daiRegistrationFirstSweep_CeilingIsOutsideItsBound() external {
+    _checkCeilingGap("daiRegistrationFirstSweep");
+  }
+
+  function test_Gap_OX2320_daiRegistrationSweep_CeilingIsOutsideItsBound() external {
+    _checkCeilingGap("daiRegistrationSweep");
+  }
+
+  function test_Ceiling_daiRegistrationFirstSweepUsdc_BoundsTheHonestSweep() external {
+    _checkCeiling("daiRegistrationFirstSweepUsdc");
+  }
+
+  function test_Ceiling_daiRegistrationSweepUsdc_BoundsTheHonestSweep() external {
+    _checkCeiling("daiRegistrationSweepUsdc");
+  }
+
+  function test_Ceiling_daiRegistrationFirstSweepUsdt_BoundsTheHonestSweep() external {
+    _checkCeiling("daiRegistrationFirstSweepUsdt");
+  }
+
+  function test_Ceiling_daiRegistrationSweepUsdt_BoundsTheHonestSweep() external {
+    _checkCeiling("daiRegistrationSweepUsdt");
+  }
+
+  function test_Ceiling_susdsDepositFirstSweep_BoundsTheHonestSweep() external {
+    _checkCeiling("susdsDepositFirstSweep");
+  }
+
+  function test_Ceiling_susdsDepositResweep_BoundsTheHonestSweep() external {
+    _checkCeiling("susdsDepositResweep");
+  }
 }

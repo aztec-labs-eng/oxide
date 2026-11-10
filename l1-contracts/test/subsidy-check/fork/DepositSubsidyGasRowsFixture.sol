@@ -21,6 +21,7 @@ import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 
 import {DaiRelayForkFixture} from "@test/fork/DaiRelayForkFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
+import {CeilingRule} from "@test/subsidy-check/fork/CeilingRule.sol";
 import {RelayerCoverRule} from "@test/subsidy-check/fork/RelayerCoverRule.sol";
 import {ForwardingTableFixture} from "@test/helpers/ForwardingTableFixture.sol";
 
@@ -186,12 +187,38 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     _assertGasRow(m);
   }
 
-  function _assertHolderPricedAtMostTheTransactionGas(string memory _row, Relay memory _relay) internal {
+  function _checkCeiling(string memory _row) internal {
+    (uint256 ceiling, uint256 chainCost) = _honestCeilingAndCost(_row);
+    CeilingRule.assertBoundsTheHonestCost(_row, ceiling, chainCost);
+  }
+
+  function _checkCeilingGap(string memory _row) internal {
+    (uint256 ceiling, uint256 chainCost) = _honestCeilingAndCost(_row);
+    CeilingRule.assertOutsideTheBound(_row, ceiling, chainCost);
+  }
+
+  function _honestCeilingAndCost(string memory _row) internal returns (uint256 ceiling, uint256 chainCost) {
+    string memory json = vm.readFile(GAS_ROWS);
+    assertFalse(
+      vm.parseJsonBool(json, string.concat(".rows.", _row, ".idleDai")),
+      string.concat(_row, ": a SIPA with idle DAI is not the most expensive honest sweep")
+    );
+    Relay memory relay = relays[_row];
+    _openNextInboxBucket();
+    chainCost = _assertHolderPricedAtMostTheTransactionGas(_row, relay);
+    ceiling = _ceiling(relay.subsidy, relay.intent, relay.input, relay.deployed) - relay.subsidy.FRESH_BALANCE_GAS();
+    console2.log("  ceiling", ceiling, "chain cost", chainCost);
+  }
+
+  function _assertHolderPricedAtMostTheTransactionGas(string memory _row, Relay memory _relay)
+    internal
+    returns (uint256 txGas)
+  {
     _coolAll(_relay.sipa);
     vm.prank(holderRelayer, holderRelayer);
     (bool ok, bytes memory ret) = address(operationExecutor).call(_relay.outer);
     require(ok, "relay reverted");
-    uint256 txGas = RelayerTransaction.lastIsolatedTxGas();
+    txGas = RelayerTransaction.lastIsolatedTxGas();
     uint256 priced =
       _recoverPricedGas(_relay.subsidy, sipaFactory.sipaIntentOf(_relay.sipa), abi.decode(ret, (uint256)));
     console2.log("  holder: tx gas", txGas, "priced", priced);

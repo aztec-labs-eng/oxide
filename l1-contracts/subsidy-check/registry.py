@@ -31,7 +31,8 @@ fails when:
 - a gap has no Linear issue, or its test's name does not carry it;
 - an exemption has no reason, or its source hash is not the hash of the contract's source today.
 
-Each deposit gas row's fork pin is evidence of DepositSubsidy, so each pin must pass. So is the corner test of each
+Each deposit gas row's fork pin is evidence of DepositSubsidy, so each pin must pass. So is the ceiling bound of each
+deposit gas row with no idle DAI. So is the corner test of each
 mainnet deposit flow (gen.py): a live flow's corner test, and a known gap's shortfall test with its issue.
 So is each flow's settlement on the fork and its farming test, with their known gaps (flows.SETTLEMENT_GAP_FLOWS and
 flows.FARMING_GAP_FLOWS). The withdrawal gas rows and flows are evidence of StablecoinWithdrawalSubsidy in the same way.
@@ -193,6 +194,15 @@ NO_GAS_ROWS = {
     "measures the ceilings on the fork. OX-2446 gives the migration flows gas rows, corner tests and settlements.",
 }
 LIVE_FLOW_TESTS, GAP_FLOW_TESTS = flow_corner_tests(DEPOSIT_FLOWS, gen.CORNERS, gen.CORNER_SUITE)
+DEPOSIT_CEILING_TESTS = tuple(
+    f"{gas_rows.PINS}:{gas_rows.PIN_SUITE}.{gas_rows.ceiling_test(row)}"
+    for row in sorted(gas_rows.ceiling_rows())
+    if row not in gas_rows.CEILING_GAP_ROWS
+)
+DEPOSIT_CEILING_GAP_TESTS = tuple(
+    Gap(issue, f"{gas_rows.PINS}:{gas_rows.PIN_SUITE}.{gas_rows.ceiling_test(row)}")
+    for row, issue in sorted(gas_rows.CEILING_GAP_ROWS.items())
+)
 SETTLEMENT_TESTS, SETTLEMENT_GAP_TESTS = flow_settlement_tests(DEPOSIT_FLOWS, gen.SETTLEMENTS, gen.SETTLEMENT_SUITE)
 LIVE_WITHDRAWAL_FLOW_TESTS, GAP_WITHDRAWAL_FLOW_TESTS = flow_corner_tests(
     WITHDRAWAL_FLOWS, gen.WITHDRAWAL_CORNERS, gen.WITHDRAWAL_CORNER_SUITE
@@ -318,6 +328,7 @@ SUBSIDIES = {
                 "test_GivenAnIntentWithACeiling_WhenAFirstSweepIsRelayed_ThenTheSubsidyPays",
             ),
             *DEPOSIT_GAS_ROW_PINS,
+            *DEPOSIT_CEILING_TESTS,
             *LIVE_FLOW_TESTS,
             *SETTLEMENT_TESTS,
             *suite(
@@ -334,6 +345,7 @@ SUBSIDIES = {
             ),
         ),
         gaps=(
+            *DEPOSIT_CEILING_GAP_TESTS,
             *GAP_FLOW_TESTS,
             *SETTLEMENT_GAP_TESTS,
         ),

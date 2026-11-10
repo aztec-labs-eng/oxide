@@ -90,6 +90,13 @@ python3 -I l1-contracts/subsidy-check/gen.py
 
 The check fails when a generated file is not what `gen.py` writes. A new operation or token also needs its staging in `test/subsidy-check/fork/DepositSubsidyGasRowsFixture.sol`, or for a withdrawal in `StablecoinWithdrawalSubsidyGasRowsFixture.sol`.
 
+## Ceilings
+
+A ceiling limits the gas that one relay can draw from the pot. The gas row of the most expensive honest relay of each ceiling bounds it: the ceiling is at or above the chain cost of that relay, for a relayer that holds the token, and at most 10% above it. A ceiling under that cost makes the honest relay go over the ceiling constant. A ceiling far above it lets a relayer that burns gas draw more for each operation. `test/subsidy-check/fork/CeilingRule.sol` holds the rule.
+
+- A withdrawal route ceiling, with the gas-share ceiling for a share, is bounded by its row with nothing donated and a share that is not skipped.
+- A deposit ceiling is the seed's ceiling of the intent, with the deploy allowance for a first sweep and the swap allowance of the token. It is bounded by each row of the intent with no idle DAI. `gen.py` writes a test for each of these rows.
+
 ## Flows at the target
 
 `gen.py` writes a corner test for each flow in `test/subsidy-check/subsidies/DepositSubsidy.flowCorners.t.sol`, from the seeds and `gas.json`. A corner test runs the production quote with the flow's config, at the target and at the flow's gas bounds: the highest prices and the most gas. The flow must be live there. By [Lower prices](#lower-prices), it is then live at every lower price and for every transaction inside its bounds. A flow that is not live is a known gap in `flows.GAP_FLOWS`.

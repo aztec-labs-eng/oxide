@@ -4,8 +4,9 @@
   production quote at the flow's gas bounds and seed config, at its target gas price and ETH at $5,000. A live flow must
   clear the executor's required payout by 1 token-wei. A known gap (flows.GAP_FLOWS) asserts its shortfall instead,
   and its test's name carries its issue.
-- test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol: the fork pin of each gas row (gas_rows.pin_test), and the
-  staging of each row, in the order that the measurements need: the deposit rows, then the registration rows.
+- test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol: the fork pin of each gas row (gas_rows.pin_test), the
+  ceiling bound of each row with no idle DAI (gas_rows.ceiling_test), and the staging of each row, in the order that the measurements need: the
+  deposit rows, then the registration rows.
 - test/subsidy-check/fork/DepositSubsidy.settlements.fork.t.sol: for each mainnet flow, a settlement of its gas row on the fork at
   the production config through the relayer's cover rule, with the decision at the target corner on the measured
   chain gas (flows.SETTLEMENT_GAP_FLOWS asserts a shortfall), and a relay by a relayer that holds the token, at the
@@ -177,6 +178,9 @@ def pins_source(rows: dict[str, dict]) -> str:
     out = _rows_contract(PIN_SUITE, "DepositSubsidyGasRowsFixture", staged_rows(rows))
     for name in gas_rows.deposit_rows(rows):
         out += _test(gas_rows.pin_test(name), f'_checkRow("{name}")')
+    for name in gas_rows.ceiling_rows(rows):
+        check = "_checkCeilingGap" if name in gas_rows.CEILING_GAP_ROWS else "_checkCeiling"
+        out += _test(gas_rows.ceiling_test(name), f'{check}("{name}")')
     out[-1] = "}"
     return "\n".join(out) + "\n"
 
@@ -244,6 +248,8 @@ def problems(found: list[Flow], flow_problems: list[str], rows: dict[str, dict])
                        (flows.FARMING_GAP_FLOWS, "FARMING_GAP_FLOWS")):  # fmt: skip
         for stale in sorted(gaps.keys() - {f.id for f in found}):
             out.append(f"flows.{name} names {stale}, which is not a mainnet flow")
+    for stale in sorted(gas_rows.CEILING_GAP_ROWS.keys() - gas_rows.ceiling_rows(rows).keys()):
+        out.append(f"gas_rows.CEILING_GAP_ROWS names {stale}, which is not a deposit gas row with no idle DAI")
     for live in sorted(flows.DEFERRED_GAP_FLOWS - flows.SETTLEMENT_GAP_FLOWS.keys()):
         out.append(f"flows.DEFERRED_GAP_FLOWS names {live}, which is not a settlement gap")
     for f in found:
