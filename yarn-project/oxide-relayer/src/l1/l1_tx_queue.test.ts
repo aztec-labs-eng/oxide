@@ -424,6 +424,32 @@ describe('L1TxQueue', () => {
     expect(chain.client.getTransactionCount.mock.calls.length).toBe(reads);
   });
 
+  it('starts no RPC read after the queue stops while a monitor read is in progress', async () => {
+    const queue = makeQueue();
+    const tx = await send(queue);
+    let release = () => {};
+    let held = false;
+    chain.client.getBlockNumber.mockImplementationOnce(() => {
+      held = true;
+      return new Promise(resolve => {
+        release = () => resolve(chain.blockNumber);
+      });
+    });
+    while (!held) {
+      await sleep(1);
+    }
+    await queue.stop();
+    const reads = () =>
+      chain.client.getBlockNumber.mock.calls.length +
+      chain.client.getTransactionCount.mock.calls.length +
+      chain.client.getTransactionReceipt.mock.calls.length +
+      chain.client.getBlock.mock.calls.length;
+    const readsAtStop = reads();
+    release();
+    await expect(tx.settled).rejects.toBeInstanceOf(L1TxQueueStoppedError);
+    expect(reads()).toBe(readsAtStop);
+  });
+
   it('rejects an invalid block window', () => {
     expect(() => makeQueue({ blockWindow: 0 })).toThrow('invalid L1 block window');
     expect(() => makeQueue({ blockWindow: 2.5 })).toThrow('invalid L1 block window');
