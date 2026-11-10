@@ -238,10 +238,7 @@ function buildSubmitter(
       ...overrides.config,
     },
     withdrawalCompletion: overrides.withdrawalCompletion ?? NO_WITHDRAWALS,
-    ownership: {
-      owns: () => Promise.resolve(true),
-      givesWayTo: overrides.givesWayTo ?? (() => Promise.resolve(undefined)),
-    },
+    ownership: { owns: () => true, givesWayTo: overrides.givesWayTo ?? (() => Promise.resolve(undefined)) },
     allowUnprofitable: overrides.allowUnprofitable,
     dateProvider: overrides.dateProvider,
     telemetry: overrides.telemetry,
@@ -1145,7 +1142,7 @@ describe('L1OperationSubmitter', () => {
   });
 
   describe('a withdrawal finalization that targets a forwarder', () => {
-    /** A contract that names the Portal in `PORTAL()`, such as a withdrawal subsidy or a fake one. */
+    /** A contract that forwards the withdrawal to the Portal, such as a withdrawal subsidy, or a fake one. */
     const FORWARDER = EthAddress.random();
     const COMPLETED_CALLDATA = '0xc0ffee' as Hex;
     const FINALIZATION = { ...OPERATION, target: FORWARDER, condition: L1OperationCondition.messageInOutbox() };
@@ -1290,7 +1287,7 @@ describe('L1OperationRelayer stop', () => {
         publicClient: l1.client,
         store,
         broadcaster: OPERATION.broadcaster,
-        ownership: { owns: () => Promise.resolve(true), givesWayTo: () => Promise.resolve(undefined) },
+        ownership: { owns: () => true, givesWayTo: () => Promise.resolve(undefined) },
         payoutTokens: { accepts: token => token.equals(PAYOUT_TOKEN) },
         watchedTokens: () => [],
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: MAX_PENDING_AGE_MS },

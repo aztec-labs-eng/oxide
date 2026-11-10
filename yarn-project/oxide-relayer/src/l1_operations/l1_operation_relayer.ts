@@ -81,6 +81,7 @@ export class L1OperationRelayer {
       store: config.store,
       broadcaster: config.broadcaster,
       ownership: config.ownership,
+      withdrawalCompletion: config.withdrawalCompletion,
       payoutTokens: config.payoutTokens,
       watchedTokens: config.watchedTokens,
       balanceWatcher: new BalanceWatcher({

@@ -4,6 +4,7 @@ import type { AztecNode } from '@aztec-labs/aztec.js/node';
 import type { Logger } from '@aztec-labs/foundation/log';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { BlockHash } from '@aztec-labs/stdlib/block';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -125,7 +126,8 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
 
   /**
    * The workers of two Portals on one Broadcaster, as `runRelayer` starts them. The initiation tx sent one withdrawal
-   * to the Portal of `named`, and broadcast its finalization request with `FORWARDER` as the target.
+   * to the Portal of `named`, and broadcast its finalization request with `FORWARDER` as the target. A test changes
+   * `serves` between polls to change what the Aztec node serves.
    */
   async function sharedBroadcaster() {
     const [otherPortal, namedPortal] = [await portalDomain(), await portalDomain()];
@@ -134,9 +136,16 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
       target: FORWARDER,
       payoutToken: PAYOUT_TOKEN,
     });
+    const serves = { txEffect: 'served' as 'served' | 'missing' | 'rejected', broadcastTx: true, proven: PROVEN };
     const node = {
-      ...initiation.node,
-      getBlockNumber: (status?: string) => Promise.resolve(status === 'proven' ? PROVEN : HEAD),
+      getTxByHash: (hash: TxHash) => (serves.broadcastTx ? initiation.node.getTxByHash(hash) : undefined),
+      getTxEffect: (hash: TxHash) => {
+        if (serves.txEffect === 'rejected') {
+          return Promise.reject(new Error('node unavailable'));
+        }
+        return serves.txEffect === 'missing' ? Promise.resolve(undefined) : initiation.node.getTxEffect(hash);
+      },
+      getBlockNumber: (status?: string) => Promise.resolve(status === 'proven' ? serves.proven : HEAD),
       getPublicLogsByTags: (query: { fromBlock: number; toBlock: number }) => {
         const inRange = query.fromBlock <= BROADCAST_BLOCK && query.toBlock > BROADCAST_BLOCK;
         const log = {
@@ -151,7 +160,7 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
       getL2ToL1MembershipWitness: () => Promise.resolve({}),
     };
     const l1 = l1Client();
-    const router = new L1OperationRouter(quietLog, l1);
+    const router = new L1OperationRouter(quietLog);
 
     const startWorker = async (label: string, domain: PortalDomain) => {
       const store = await openStore();
@@ -193,7 +202,7 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
       },
       initiation.txHash,
     );
-    return { other, named, operationId, l1 };
+    return { other, named, operationId, l1, serves };
   }
 
   it('is sent by the worker of the Portal that its message names, when the PORTAL() read of its target fails in the RPC', async () => {
@@ -219,4 +228,29 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
     expect(other.sendTransaction).not.toHaveBeenCalled();
     await expect(other.store.getPendingL1Operation(operationId)).resolves.toBeUndefined();
   });
+
+  it.each(['missing', 'rejected'] as const)(
+    'is kept while the tx-effect read is %s, and is sent on a later poll by the worker of the Portal that its message names',
+    async txEffect => {
+      const { other, named, operationId, serves } = await sharedBroadcaster();
+      serves.txEffect = txEffect;
+      await other.relayer.runOnce();
+      await named.relayer.runOnce();
+      // No worker can read the withdrawal message yet, so each worker keeps the request.
+      for (const worker of [other, named]) {
+        expect(worker.sendTransaction).not.toHaveBeenCalled();
+        await expect(worker.store.getPendingL1Operation(operationId)).resolves.toMatchObject({ status: 'waiting' });
+      }
+
+      // Before the next poll the broadcast is proven and the node prunes its payload. The stored request needs neither.
+      Object.assign(serves, { txEffect: 'served', broadcastTx: false, proven: HEAD });
+      await other.relayer.runOnce();
+      await named.relayer.runOnce();
+
+      expect(named.sendTransaction).toHaveBeenCalledTimes(1);
+      await expect(named.store.getPendingL1Operation(operationId)).resolves.toMatchObject({ status: 'executed' });
+      expect(other.sendTransaction).not.toHaveBeenCalled();
+      await expect(other.store.getPendingL1Operation(operationId)).resolves.toMatchObject({ status: 'dropped' });
+    },
+  );
 });

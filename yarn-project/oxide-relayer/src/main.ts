@@ -194,7 +194,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       // All startup deployments are added to the router before any worker is started, so the priority order is fixed:
       // the pinned deployment first, which is always running, then the manifest order. The owner of an operation can
       // change; a worker that saved the operation then gives way to the new owner before it submits.
-      const router = new L1OperationRouter(log, publicClient);
+      const router = new L1OperationRouter(log);
       const payoutTokenRegistry = await PayoutTokenRegistry.create(priceOracle, config.l1OperationsPayoutTokens, {
         chainId,
         log,

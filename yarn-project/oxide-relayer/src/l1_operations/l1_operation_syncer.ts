@@ -28,6 +28,7 @@ import {
 import type { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
 import type { L1OperationOwnership } from './l1_operation_router.js';
 import type { PayoutTokenFilter } from './payout_token_registry.js';
+import type { WithdrawalCompletion } from './withdrawal_completion.js';
 
 /** Per-poll counts: operations first seen on L2, and waiting operations whose condition fired. */
 export interface L1OperationSyncSummary {
@@ -40,6 +41,8 @@ export interface L1OperationSyncerDeps {
   store: StateStore;
   broadcaster: AztecAddress;
   ownership: L1OperationOwnership;
+  /** Finds the withdrawal finalizations that are not withdrawals of this worker's Portal. */
+  withdrawalCompletion: Pick<WithdrawalCompletion, 'isForAnotherPortal'>;
   payoutTokens: PayoutTokenFilter;
   /** The tokens of the `Balance` operations that the syncer keeps. It reads them on each check, so they can change. */
   watchedTokens: () => readonly EthAddress[];
@@ -158,7 +161,7 @@ export class L1OperationSyncer {
     const byId = new Map(operations.map(operation => [computeL1OperationId(operation, txHash), operation] as const));
     const pending: PendingL1Operation[] = [];
     for (const [operationId, operation] of byId) {
-      if (!(await this.deps.ownership.owns(operation))) {
+      if (!(await this.handles(operation, l2TxHash))) {
         this.log.debug('Leaving L1 operation to another worker on this broadcaster', {
           operationId,
           target: operation.target.toString().toLowerCase(),
@@ -227,6 +230,21 @@ export class L1OperationSyncer {
       }
     }
     return pending.length;
+  }
+
+  /**
+   * Whether this worker handles an operation of the tx `l2TxHash`. The router decides, and a worker also leaves each
+   * withdrawal finalization that is not a withdrawal of its Portal: the withdrawal message names the Portal, and the
+   * target does not.
+   */
+  private async handles(operation: BroadcastL1Operation, l2TxHash: string): Promise<boolean> {
+    if (!this.deps.ownership.owns(operation)) {
+      return false;
+    }
+    if (operation.condition.kind !== L1OperationConditionKind.MessageInOutbox) {
+      return true;
+    }
+    return !(await this.deps.withdrawalCompletion.isForAnotherPortal({ l2TxHash, calldata: operation.calldata }));
   }
 
   /** Returns true on the first skip. Keeps the latest block, so a re-included tx stays until the cursor passes it. */

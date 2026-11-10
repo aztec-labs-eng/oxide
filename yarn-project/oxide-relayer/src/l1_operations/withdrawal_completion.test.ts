@@ -44,8 +44,16 @@ beforeEach(() => {
   buildWithdrawalFinalizationCalldata.mockClear();
 });
 
-async function completionFor(withdrawals: WithdrawalFinalizationData[], witness: unknown = undefined) {
-  const fixture = await initiationFixture(portalDomain, withdrawals);
+/**
+ * The completion of the portal under test, and an initiation tx that attests `withdrawals` and sends them to `sentTo`:
+ * that portal, unless the test names another one.
+ */
+async function completionFor(
+  withdrawals: WithdrawalFinalizationData[],
+  witness: unknown = undefined,
+  sentTo: PortalDomain = portalDomain,
+) {
+  const fixture = await initiationFixture(sentTo, withdrawals);
   const getL2ToL1MembershipWitness = jest.fn((..._args: unknown[]) => Promise.resolve(witness));
   const chain = { ...fixture.node, getL2ToL1MembershipWitness } as any;
   const portal = {
@@ -148,6 +156,56 @@ describe('WithdrawalCompletion.outboxStatus', () => {
         reason: expect.stringContaining('did not attest'),
       });
     }
+  });
+});
+
+describe('WithdrawalCompletion.isForAnotherPortal', () => {
+  it('is false for a withdrawal that the tx sent to this portal, whatever the operation targets', async () => {
+    const withdrawals = [plainWithdrawalFinalizationData(executor)];
+    const { completion, fixture } = await completionFor(withdrawals);
+    const calldata = encodeFinalizationData(withdrawals[0]);
+    for (const target of [portalDomain.l1Portal, EthAddress.random()]) {
+      const op = operation({ txHash: fixture.txHash.toString(), calldata, target });
+      await expect(completion.isForAnotherPortal(op)).resolves.toBe(false);
+    }
+  });
+
+  it('is true for a withdrawal that the tx sent to another portal, even when the operation targets this portal', async () => {
+    const withdrawals = [plainWithdrawalFinalizationData(executor)];
+    const otherPortal = { ...portalDomain, l1Portal: EthAddress.random(), l2Token: await AztecAddress.random() };
+    const { completion, fixture } = await completionFor(withdrawals, undefined, otherPortal);
+    const op = operation({ txHash: fixture.txHash.toString(), calldata: encodeFinalizationData(withdrawals[0]) });
+    await expect(completion.isForAnotherPortal(op)).resolves.toBe(true);
+  });
+
+  it('is true for a malformed request and for a withdrawal that the tx did not attest', async () => {
+    const { completion, fixture } = await completionFor([plainWithdrawalFinalizationData(executor)]);
+    const txHash = fixture.txHash.toString();
+    const unattested = encodeFinalizationData(plainWithdrawalFinalizationData(executor));
+    for (const calldata of [Buffer.from('not a request'), unattested]) {
+      await expect(completion.isForAnotherPortal(operation({ txHash, calldata }))).resolves.toBe(true);
+    }
+  });
+
+  it('is false while the tx effect cannot be read, so the request is not left', async () => {
+    const withdrawals = [plainWithdrawalFinalizationData(executor)];
+    const { completion, fixture } = await completionFor(withdrawals);
+    const calldata = encodeFinalizationData(withdrawals[0]);
+    // The fixture node serves only its own tx.
+    const unknownTx = operation({ txHash: TxHash.random().toString(), calldata });
+    await expect(completion.isForAnotherPortal(unknownTx)).resolves.toBe(false);
+
+    const getTxEffect = () => Promise.reject(new Error('node unavailable'));
+    const portal = { address: portalDomain.l1Portal, getPortalDomain: () => Promise.resolve(portalDomain) } as any;
+    const unreachable = new WithdrawalCompletion(
+      { getTxEffect } as any,
+      portal,
+      portalDomain.l2Token,
+      {} as any,
+      executor,
+    );
+    const op = operation({ txHash: fixture.txHash.toString(), calldata });
+    await expect(unreachable.isForAnotherPortal(op)).resolves.toBe(false);
   });
 });
 

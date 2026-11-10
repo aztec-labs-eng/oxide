@@ -37,9 +37,10 @@ import { type PayoutTokenFilter, PayoutTokenRegistry } from './payout_token_regi
 import type { OutboxStatus, WithdrawalCompletion } from './withdrawal_completion.js';
 
 /** A worker that is alone on its Broadcaster, so it handles every operation. */
-const OWNS_ALL: L1OperationOwnership = {
-  owns: () => Promise.resolve(true),
-  givesWayTo: () => Promise.resolve(undefined),
+const OWNS_ALL: L1OperationOwnership = { owns: () => true, givesWayTo: () => Promise.resolve(undefined) };
+/** A worker whose Portal every broadcast withdrawal is for. */
+const KEEPS_ALL: L1OperationSyncerDeps['withdrawalCompletion'] = {
+  isForAnotherPortal: () => Promise.resolve(false),
 };
 /** A payout-token filter that accepts exactly `tokens`. */
 function acceptsOnly(...tokens: EthAddress[]): PayoutTokenFilter {
@@ -148,6 +149,7 @@ function buildSyncer(
     watchedTokens?: EthAddress[];
     outboxStatus?: OutboxStatus;
     ownership?: L1OperationOwnership;
+    withdrawalCompletion?: L1OperationSyncerDeps['withdrawalCompletion'];
     telemetry?: L1OperationSyncerDeps['telemetry'];
     logger?: L1OperationSyncerDeps['logger'];
   } = {},
@@ -157,6 +159,7 @@ function buildSyncer(
     store,
     broadcaster: BROADCASTER,
     ownership: opts.ownership ?? OWNS_ALL,
+    withdrawalCompletion: opts.withdrawalCompletion ?? KEEPS_ALL,
     payoutTokens: acceptsOnly(PAYOUT_TOKEN),
     watchedTokens: () => opts.watchedTokens ?? [WATCHED_TOKEN],
     telemetry: opts.telemetry,
@@ -266,10 +269,7 @@ describe('L1OperationSyncer', () => {
     await withStore(async store => {
       const skipped = jest.fn();
       const telemetry = { l1OperationSkippedFor: skipped } as unknown as L1OperationSyncerDeps['telemetry'];
-      const ownership: L1OperationOwnership = {
-        owns: () => Promise.resolve(false),
-        givesWayTo: () => Promise.resolve(undefined),
-      };
+      const ownership: L1OperationOwnership = { owns: () => false, givesWayTo: () => Promise.resolve(undefined) };
       await expect(buildSyncer(store, fakeNode(10, 4), { ownership, telemetry }).runOnce()).resolves.toMatchObject({
         discovered: 0,
       });
@@ -281,6 +281,66 @@ describe('L1OperationSyncer', () => {
     });
   });
 
+  describe('a withdrawal finalization', () => {
+    const condition = L1OperationCondition.messageInOutbox();
+    const OTHER_CALLDATA = Buffer.from('badc0ffee0ddf00d', 'hex');
+    /** A worker whose Portal only the withdrawal with `CALLDATA` is for. */
+    const keepsOnlyCalldata = () =>
+      jest.fn<L1OperationSyncerDeps['withdrawalCompletion']['isForAnotherPortal']>(({ calldata }) =>
+        Promise.resolve(!calldata.equals(CALLDATA)),
+      );
+
+    it('is never stored when it is not a withdrawal of the Portal of the worker, and counts no skip', async () => {
+      await withStore(async store => {
+        const skipped = jest.fn();
+        const telemetry = { l1OperationSkippedFor: skipped } as unknown as L1OperationSyncerDeps['telemetry'];
+        const isForAnotherPortal = keepsOnlyCalldata();
+        const node = fakeNode(10, 4, { operations: [{ condition, calldata: OTHER_CALLDATA }] });
+        const syncer = buildSyncer(store, node, { withdrawalCompletion: { isForAnotherPortal }, telemetry });
+        await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 0 });
+
+        expect(isForAnotherPortal).toHaveBeenCalledWith({ l2TxHash: TX_HASH.toString(), calldata: OTHER_CALLDATA });
+        await expect(storedOperation(store, condition, PAYOUT_TOKEN, OTHER_CALLDATA)).resolves.toBeUndefined();
+        expect(skipped).not.toHaveBeenCalled();
+        // The broadcast is still consumed: the cursor moves past it.
+        await expect(store.getL2Cursor(CURSOR_KEY)).resolves.toMatchObject({ blockNumber: 4n });
+      });
+    });
+
+    it('is stored for the Portal of the worker, whatever it targets, next to requests of the tx that are not', async () => {
+      await withStore(async store => {
+        const operations = [
+          { condition, calldata: OTHER_CALLDATA },
+          { target: EthAddress.random(), condition, calldata: CALLDATA },
+          { condition, calldata: Buffer.from('not a request') },
+        ];
+        const syncer = buildSyncer(store, fakeNode(10, 4, { operations }), {
+          withdrawalCompletion: { isForAnotherPortal: keepsOnlyCalldata() },
+        });
+        await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1 });
+
+        const waiting = await store.listWaitingL1Operations(L1OperationConditionKind.MessageInOutbox);
+        expect(waiting).toHaveLength(1);
+        expect(waiting[0]).toMatchObject({ target: operations[1].target, status: 'waiting' });
+        expect(waiting[0].calldata.equals(CALLDATA)).toBe(true);
+      });
+    });
+
+    it.each([
+      ['Immediate', L1OperationCondition.immediate()],
+      ['Balance', BALANCE_CONDITION],
+    ])('is the only operation with a message check: a %s operation is stored without it', async (_kind, other) => {
+      await withStore(async store => {
+        const isForAnotherPortal = jest.fn(() => Promise.resolve(true));
+        const syncer = buildSyncer(store, fakeNode(10, 4, { condition: other }), {
+          withdrawalCompletion: { isForAnotherPortal },
+        });
+        await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1 });
+        expect(isForAnotherPortal).not.toHaveBeenCalled();
+      });
+    });
+  });
+
   it('stores an operation that pays out in any accepted token', async () => {
     await withStore(async store => {
       const syncer = new L1OperationSyncer({
@@ -288,6 +348,7 @@ describe('L1OperationSyncer', () => {
         store,
         broadcaster: BROADCASTER,
         ownership: OWNS_ALL,
+        withdrawalCompletion: KEEPS_ALL,
         payoutTokens: acceptsOnly(EthAddress.random(), PAYOUT_TOKEN),
         watchedTokens: () => [WATCHED_TOKEN],
       });
@@ -303,6 +364,7 @@ describe('L1OperationSyncer', () => {
         store,
         broadcaster: BROADCASTER,
         ownership: OWNS_ALL,
+        withdrawalCompletion: KEEPS_ALL,
         payoutTokens: acceptsOnly(PAYOUT_TOKEN),
         watchedTokens: () => [WATCHED_TOKEN],
       });
@@ -539,6 +601,7 @@ describe('L1OperationSyncer', () => {
         store,
         broadcaster: BROADCASTER,
         ownership: OWNS_ALL,
+        withdrawalCompletion: KEEPS_ALL,
         payoutTokens: acceptsOnly(PAYOUT_TOKEN),
         watchedTokens: () => tokens,
       });
@@ -566,9 +629,7 @@ describe('L1OperationSyncer', () => {
         chainId,
         log: quietLog,
       });
-      const router = new L1OperationRouter(quietLog, {
-        readContract: () => Promise.reject(new Error('a Balance operation reads no PORTAL()')),
-      });
+      const router = new L1OperationRouter(quietLog);
       for (const routed of deployments) {
         router.addWorker(routed);
         await registry.addDeployment({ label: routed.label, token: routed.publicConfig.token });
@@ -589,6 +650,7 @@ describe('L1OperationSyncer', () => {
         store,
         broadcaster: BROADCASTER,
         ownership: router.ownershipFor(routed),
+        withdrawalCompletion: KEEPS_ALL,
         payoutTokens: registry,
         watchedTokens: () => registry.watchedTokens(),
         balanceWatcher: new BalanceWatcher({
@@ -668,8 +730,13 @@ function sipaDeploy(token: EthAddress) {
 }
 
 /** The stored row, at any status, for the operation that `fakeNode` broadcasts with `condition` and `payoutToken`. */
-function storedOperation(store: StateStore, condition: L1OperationCondition, payoutToken: EthAddress) {
-  const operationId = computeL1OperationId({ target: TARGET, payoutToken, calldata: CALLDATA, condition }, TX_HASH);
+function storedOperation(
+  store: StateStore,
+  condition: L1OperationCondition,
+  payoutToken: EthAddress,
+  calldata = CALLDATA,
+) {
+  const operationId = computeL1OperationId({ target: TARGET, payoutToken, calldata, condition }, TX_HASH);
   return store.getPendingL1Operation(operationId);
 }
 
