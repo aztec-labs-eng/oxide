@@ -243,49 +243,42 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
     uint256 startPriceWei;
     (startPriceWei, cap) = _r.subsidy.$pricing();
     uint256 priced = _measurePriced(_r, _inner, holderRelayer, startPriceWei, vm.snapshotState());
-    price = startPriceWei + Math.ceilDiv(cap * 1e18, priced * _chainlinkTokenWeiPerEth());
-    assertGt(price, TIP, "the farming gas price is below the priority fee");
+    price = SettlementRules.capGasPrice(startPriceWei, cap, priced, _chainlinkTokenWeiPerEth(), TIP);
   }
 
-  function _farmingGain(string memory _row) internal returns (int256 gain, uint256 paid) {
+  function _farmingGain(string memory _row) internal returns (int256 gain, uint256 paid, uint256 cap) {
     Row memory r = rows[_row];
-    uint256 tokenUsd = _tokenUsd18(r.token);
-    uint256 ethUsd = _ethUsd18();
     uint256 txGas;
     uint256 price;
-    (paid, txGas, price) = _farmAtTheCapPrice(r);
-    uint256 value = paid * tokenUsd / 1e18;
-    uint256 cost = txGas * tx.gasprice * ethUsd / 1e18;
-    gain = int256(value) - int256(cost);
+    (paid, cap, txGas, price) = _farmAtTheCapPrice(r);
+    gain = SettlementRules.farmingGain(paid, _tokenUsd18(r.token), txGas, price, _ethUsd18());
     console2.log("farming", _row);
     console2.log("  gas price", price, "paid", paid);
-    console2.log("  tx gas", txGas, "value", value);
-    console2.log("  gas cost", cost);
+    console2.log("  tx gas", txGas);
   }
 
-  function _farmAtTheCapPrice(Row memory _r) internal returns (uint256 paid, uint256 txGas, uint256 price) {
+  function _farmAtTheCapPrice(Row memory _r)
+    internal
+    returns (uint256 paid, uint256 cap, uint256 txGas, uint256 price)
+  {
     bytes memory inner = _withdrawCall(_r, RELAYED_WITHDRAWAL_TIP);
     uint256 snapshot = vm.snapshotState();
-    uint256 cap;
     (price, cap) = _farmingGasPrice(_r, inner);
     vm.revertToState(snapshot);
-    vm.fee(price - TIP);
-    vm.txGasPrice(price);
+    SettlementRules.relayAt(price, TIP);
     bool ok;
     (ok,, txGas) = _send(holderRelayer, _r, _outer(_r, inner, 0, 0, 0), RelayerCoverRule.SIMULATION_GAS_LIMIT);
     require(ok, "the farmer's relay reverted");
     paid = lastPaid;
-    assertEq(paid, cap, "the farmer's relay at its cap price is not paid the cap");
   }
 
   function _assertGainsNothing(string memory _row) internal {
-    (int256 gain, uint256 paid) = _farmingGain(_row);
-    assertGt(paid, 0, "the farmer's relay got no subsidy, so the check tests nothing");
-    assertLe(gain, 0, "a relayer that holds the token gains from relaying its own withdrawal");
+    (int256 gain, uint256 paid, uint256 cap) = _farmingGain(_row);
+    SettlementRules.assertGainsNothingAtTheCap(gain, paid, cap);
   }
 
   function _assertFarms(string memory _row) internal {
-    (int256 gain,) = _farmingGain(_row);
-    assertGt(gain, 0, "a known farming gap gains nothing: remove it from flows.FARMING_GAP_FLOWS");
+    (int256 gain, uint256 paid, uint256 cap) = _farmingGain(_row);
+    SettlementRules.assertFarmsAtTheCap(gain, paid, cap);
   }
 }

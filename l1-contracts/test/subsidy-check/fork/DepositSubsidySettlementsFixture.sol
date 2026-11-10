@@ -262,34 +262,30 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
     assertLt(c.payout, c.required, "a known gap is live at the corner: remove it from flows.SETTLEMENT_GAP_FLOWS");
   }
 
-  function _farmingGain(string memory _row) internal returns (int256 gain, uint256 paid) {
-    Relay memory r = relays[_row];
-    _openNextInboxBucket();
-    uint256 snapshot = vm.snapshotState();
-    Settlement memory s;
-    _readBeforeTheRelay(r, s);
-    uint256 tokenUsd = _tokenUsd18(IERC20(address(s.token)));
-    uint256 ethUsd = _ethUsd18();
-    vm.revertToState(snapshot);
-    (bool ok,, uint256 txGas) = _send(holderRelayer, r.sipa, r.outer, RelayerCoverRule.SIMULATION_GAS_LIMIT);
+  function _farmingGain(string memory _row) internal returns (int256 gain, uint256 paid, uint256 cap) {
+    (Relay memory r, Settlement memory s) = _quote(_row, holderRelayer);
+    uint256 priced = _readBackPricedGas(s);
+    cap = s.cap;
+    uint256 price =
+      SettlementRules.capGasPrice(0, s.cap + s.fee - Math.min(s.profit, s.fee), priced, s.subsidyTokenWeiPerEth, TIP);
+    SettlementRules.relayAt(price, TIP);
+    (bool ok,, uint256 txGas) =
+      _send(holderRelayer, r.sipa, _outer(r, s, 0, 0, 0), RelayerCoverRule.SIMULATION_GAS_LIMIT);
     require(ok, "the farmer's relay reverted");
     paid = s.potBefore - s.token.balanceOf(address(r.subsidy));
-    uint256 value = paid * tokenUsd / 1e18;
-    uint256 cost = txGas * tx.gasprice * ethUsd / 1e18;
-    gain = int256(value) - int256(cost);
+    gain = SettlementRules.farmingGain(paid, _tokenUsd18(IERC20(address(s.token))), txGas, price, _ethUsd18());
     console2.log("farming", _row);
-    console2.log("  paid", paid, "tx gas", txGas);
-    console2.log("  value", value, "gas cost", cost);
+    console2.log("  gas price", price, "paid", paid);
+    console2.log("  priced gas", priced, "tx gas", txGas);
   }
 
   function _assertGainsNothing(string memory _row) internal {
-    (int256 gain, uint256 paid) = _farmingGain(_row);
-    assertGt(paid, 0, "the farmer's relay got no subsidy, so the check tests nothing");
-    assertLe(gain, 0, "a relayer that holds the token gains from relaying its own sweep");
+    (int256 gain, uint256 paid, uint256 cap) = _farmingGain(_row);
+    SettlementRules.assertGainsNothingAtTheCap(gain, paid, cap);
   }
 
   function _assertFarms(string memory _row) internal {
-    (int256 gain,) = _farmingGain(_row);
-    assertGt(gain, 0, "a known farming gap gains nothing: remove it from flows.FARMING_GAP_FLOWS");
+    (int256 gain, uint256 paid, uint256 cap) = _farmingGain(_row);
+    SettlementRules.assertFarmsAtTheCap(gain, paid, cap);
   }
 }

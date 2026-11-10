@@ -8,11 +8,10 @@
   staging of each row, in the order that the measurements need: the deposit rows, then the registration rows.
 - test/subsidy-check/fork/DepositSubsidy.settlements.fork.t.sol: for each mainnet flow, a settlement of its gas row on the fork at
   the production config through the relayer's cover rule, with the decision at the target corner on the measured
-  chain gas (flows.SETTLEMENT_GAP_FLOWS asserts a shortfall), and a relay by a relayer that holds the token, which
-  must gain nothing (flows.FARMING_GAP_FLOWS asserts a gain).
+  chain gas (flows.SETTLEMENT_GAP_FLOWS asserts a shortfall), and a relay by a relayer that holds the token, at the
+  gas price where the subsidy reaches its cap, which must gain nothing (flows.FARMING_GAP_FLOWS asserts a gain).
 - The same three files for each mainnet withdrawal flow, in StablecoinWithdrawalSubsidy.{flowCorners,gasRows,settlements}.
-  A withdrawal flow pays the wallet's tip (flows.WITHDRAWAL_TIP), and its farming test relays at the gas price where
-  the farmer's priced gas reaches the cap.
+  A withdrawal flow pays the wallet's tip (flows.WITHDRAWAL_TIP).
 
 Run: python3 -I gen.py           writes the files.
      python3 -I gen.py --check   fails when a file is stale, when a routed flow or a gas row has no check, or when two

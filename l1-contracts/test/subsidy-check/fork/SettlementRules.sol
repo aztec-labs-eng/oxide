@@ -26,6 +26,41 @@ library SettlementRules {
     }
   }
 
+  function capGasPrice(
+    uint256 _startPriceWei,
+    uint256 _gasCostAtTheCap,
+    uint256 _pricedGas,
+    uint256 _tokenWeiPerEth,
+    uint256 _priorityFee
+  ) internal pure returns (uint256 price) {
+    price = _startPriceWei + Math.ceilDiv(_gasCostAtTheCap * 1e18, _pricedGas * _tokenWeiPerEth);
+    VM.assertGt(price, _priorityFee, "the farming gas price is below the priority fee");
+  }
+
+  function relayAt(uint256 _gasPrice, uint256 _priorityFee) internal {
+    VM.fee(_gasPrice - _priorityFee);
+    VM.txGasPrice(_gasPrice);
+  }
+
+  function farmingGain(uint256 _paid, uint256 _tokenUsd18, uint256 _txGas, uint256 _gasPrice, uint256 _ethUsd18)
+    internal
+    pure
+    returns (int256)
+  {
+    return int256(_paid * _tokenUsd18 / 1e18) - int256(_txGas * _gasPrice * _ethUsd18 / 1e18);
+  }
+
+  function assertGainsNothingAtTheCap(int256 _gain, uint256 _paid, uint256 _cap) internal pure {
+    VM.assertGt(_cap, 0, "the cap is 0, so the farming test tests nothing");
+    VM.assertEq(_paid, _cap, "the farmer's relay at its cap price is not paid the cap");
+    VM.assertLe(_gain, 0, "a relayer that holds the token gains from relaying its own flow");
+  }
+
+  function assertFarmsAtTheCap(int256 _gain, uint256 _paid, uint256 _cap) internal pure {
+    VM.assertEq(_paid, _cap, "the farmer's relay at its cap price is not paid the cap");
+    VM.assertGt(_gain, 0, "a known farming gap gains nothing: remove it from flows.FARMING_GAP_FLOWS");
+  }
+
   function firstLimitCover(string memory _gasRows, uint256 _zeroCoverGas, uint256 _simulatedGas)
     internal
     pure
