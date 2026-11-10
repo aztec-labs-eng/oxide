@@ -1,5 +1,5 @@
 # Swap-on-withdraw feature: the escrow factory that swaps a DAI withdrawal to USDC, USDT, ETH or DAI for its
-# recipient. A withdrawal of the DAI Portal pays the escrow address through the Portal's plain withdrawal executor.
+# recipient. A withdrawal of the DAI Portal pays the escrow address through the Portal's stablecoin withdrawal executor.
 
 chain_id = var.chainId
 mixer = var.mixer

@@ -9,7 +9,7 @@ import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 
 import { beforeAll, describe, expect, it, jest } from '@jest/globals';
 
-import { initiationFixture, plainWithdrawalFinalizationData } from '../../l1_operations/initiation_fixture.js';
+import { initiationFixture, stablecoinWithdrawalFinalizationData } from '../../l1_operations/initiation_fixture.js';
 import { FinalizationRequestSource } from '../finalization_request_source.js';
 import { ObservedTx, TxRef } from '../prover_claim_lib/index.js';
 import { ProverClaimAdaptor, ProverClaimAdaptorDeps, ProverClaimDiscoveryAdaptor } from './adaptor.js';
@@ -26,7 +26,7 @@ beforeAll(async () => {
     rollupVersion: 3n,
     l1ChainId: 31337n,
   };
-  fixture = await initiationFixture(portalDomain, [plainWithdrawalFinalizationData(EthAddress.random())]);
+  fixture = await initiationFixture(portalDomain, [stablecoinWithdrawalFinalizationData(EthAddress.random())]);
 });
 
 const observedTx = (epoch: number, checkpoint: number): ObservedTx => ({
@@ -144,8 +144,8 @@ describe('ProverClaimDiscoveryAdaptor request discovery', () => {
 
   it('finds the withdrawal index of a request and keeps one request per withdrawal', async () => {
     const withdrawals = [
-      plainWithdrawalFinalizationData(EthAddress.random()),
-      plainWithdrawalFinalizationData(EthAddress.random()),
+      stablecoinWithdrawalFinalizationData(EthAddress.random()),
+      stablecoinWithdrawalFinalizationData(EthAddress.random()),
     ];
     const initiation = await initiationFixture(portalDomain, withdrawals, [withdrawals[1], withdrawals[1]]);
     const adaptor = await ProverClaimDiscoveryAdaptor.create({
@@ -157,7 +157,11 @@ describe('ProverClaimDiscoveryAdaptor request discovery', () => {
   });
 
   it('discovers nothing without a request', async () => {
-    const silent = await initiationFixture(portalDomain, [plainWithdrawalFinalizationData(EthAddress.random())], []);
+    const silent = await initiationFixture(
+      portalDomain,
+      [stablecoinWithdrawalFinalizationData(EthAddress.random())],
+      [],
+    );
     const adaptor = await ProverClaimDiscoveryAdaptor.create({
       portal: livePortal(),
       requestSource: requestSourceOf(silent),

@@ -2,11 +2,11 @@ import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 
 import * as env from '@oxide/deploy-lib/env.js';
-import { PlainWithdrawalExecutorAbi } from '@oxide/l1-contracts/artifacts.js';
+import { StablecoinWithdrawalExecutorAbi } from '@oxide/l1-contracts/artifacts.js';
 
 import { parseAbi } from 'viem';
 
-/** The L1 and L2 contracts a plain withdrawal spans. */
+/** The L1 and L2 contracts a stablecoin withdrawal spans. */
 export interface WithdrawalDeployment {
   portal: EthAddress;
   token: EthAddress;
@@ -28,20 +28,20 @@ export function loadWithdrawalDeployment(): WithdrawalDeployment {
   };
 }
 
-export async function assertPlainWithdrawalExecutorBinding(
+export async function assertStablecoinWithdrawalExecutorBinding(
   l1Client: Pick<ExtendedViemWalletClient, 'readContract'>,
   deployment: WithdrawalDeployment,
 ): Promise<void> {
   const address = deployment.executor.toString() as `0x${string}`;
   const [portal, asset] = await Promise.all([
-    l1Client.readContract({ address, abi: PlainWithdrawalExecutorAbi, functionName: 'PORTAL' }),
-    l1Client.readContract({ address, abi: PlainWithdrawalExecutorAbi, functionName: 'ASSET' }),
+    l1Client.readContract({ address, abi: StablecoinWithdrawalExecutorAbi, functionName: 'PORTAL' }),
+    l1Client.readContract({ address, abi: StablecoinWithdrawalExecutorAbi, functionName: 'ASSET' }),
   ]);
   if (
     String(portal).toLowerCase() !== deployment.portal.toString().toLowerCase() ||
     String(asset).toLowerCase() !== deployment.token.toString().toLowerCase()
   ) {
-    throw new Error('the selected plain withdrawal executor does not match the selected Portal and token.');
+    throw new Error('the selected stablecoin withdrawal executor does not match the selected Portal and token.');
   }
 }
 

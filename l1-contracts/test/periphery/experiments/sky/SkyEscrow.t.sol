@@ -87,7 +87,7 @@ contract SkyEscrowTest is SkyTestBase {
     dai.mint(address(portal), amount);
 
     vm.prank(RELAYER);
-    portal.withdraw(_daiWithdrawArgs(amount, abi.encode(escrow, releaseTip), abi.encodePacked(RELAYER)));
+    portal.withdraw(_daiWithdrawArgs(amount, _plainPayload(escrow, releaseTip), abi.encodePacked(RELAYER)));
 
     uint256 escrowed = amount - releaseTip;
     assertEq(dai.balanceOf(escrow), escrowed, "the release pays the escrow in dai");
