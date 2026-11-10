@@ -14,7 +14,6 @@ import {
 import {RelayerCoverRule} from "@test/subsidy-check/fork/RelayerCoverRule.sol";
 import {SettlementRules} from "@test/subsidy-check/fork/SettlementRules.sol";
 import {StablecoinWithdrawalSubsidyHarness} from "@test/subsidy-check/subsidies/SubsidyHarnesses.sol";
-import {SubsidyMath} from "@test/subsidy-check/subsidies/SubsidySetup.sol";
 
 interface IShares {
   function convertToAssets(uint256 _shares) external view returns (uint256);
@@ -29,7 +28,6 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
 
   struct Settlement {
     uint256 tip;
-    uint256 ceiling;
     uint256 priced;
     uint256 cap;
     uint256 potBefore;
@@ -85,9 +83,7 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
     });
   }
 
-  function _payload(Row memory _r) internal pure returns (bytes memory) {
-    return abi.encodePacked(_r.route, _r.recipient, uint128(_r.daiForGas), uint128(0), bytes32(0), uint128(0));
-  }
+  function _walletTip() internal pure virtual returns (uint256);
 
   function _mockCornerFeed() internal {
     vm.mockCall(
@@ -95,18 +91,6 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
       abi.encodeWithSelector(AggregatorV3Interface.latestRoundData.selector),
       abi.encode(uint80(1), int256(CORNER_USD_PER_ETH), block.timestamp, block.timestamp, uint80(1))
     );
-  }
-
-  function _cornerTip(Row memory _r) internal returns (uint256 tip, uint256 ceiling) {
-    StablecoinWithdrawalSubsidyHarness quote = quotes[_r.name];
-    _mockCornerFeed();
-    uint256 tokenWeiPerEth = quote.exposedTokenWeiPerEth();
-    ceiling = quote.exposedRouteGasCeiling(_payload(_r));
-    uint256 cost = SubsidyMath.required(ceiling, BASE_FEE + TIP, tokenWeiPerEth);
-    uint256 paid = quote.exposedQuote(ceiling, tokenWeiPerEth);
-    vm.clearMockedCalls();
-    tip = cost > paid ? cost - paid : 0;
-    assertGt(tip, 0, "the subsidy alone pays the ceiling at the corner, so the corner does not test the tip");
   }
 
   function _cornerQuote(Row memory _r, uint256 _priced) internal returns (uint256 subsidy) {
@@ -143,14 +127,12 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
     vm.txGasPrice(BASE_FEE + TIP);
   }
 
-  function _readBeforeTheRelay(Row memory _r, Settlement memory _s) internal returns (uint256 startPriceWei) {
-    uint256 snapshot = vm.snapshotState();
-    (_s.tip, _s.ceiling) = _cornerTip(_r);
+  function _readBeforeTheRelay(Row memory _r, Settlement memory _s) internal view returns (uint256 startPriceWei) {
+    _s.tip = _walletTip();
     (startPriceWei, _s.cap) = _r.subsidy.$pricing();
     _s.potBefore = _r.token.balanceOf(address(_r.subsidy));
     _s.tokenWeiPerEth = RelayerCoverRule.tokenWeiPerEth(_ethUsd18(), 18, _tokenUsd18(_r.token));
     _s.gasPrice = tx.gasprice;
-    vm.revertToState(snapshot);
   }
 
   function _quote(string memory _row, address _relayer)
@@ -218,8 +200,7 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
     console2.log("  simulated payout", s.simulatedPayout, "payout", s.payout);
     console2.log("  zero-cover gross", s.zeroCoverGross, "zero-cover refund", s.zeroCoverRefund);
     console2.log("  confirmation limit", s.confirmationLimit, "escalations", s.escalations);
-    console2.log("  fork priced", s.priced, "corner tip", s.tip);
-    console2.log("  route ceiling", s.ceiling);
+    console2.log("  fork priced", s.priced, "wallet tip", s.tip);
   }
 
   function _assertSettles(string memory _row) internal returns (Row memory r, Settlement memory s) {

@@ -12,9 +12,11 @@ It runs the gas-row pins and the settlements (test/subsidy-check/fork/*.{gasRows
   smallest cap and profit that make it live at its target. A search over the integer formula of `_quoteSubsidy` gives
   these.
 
-For each withdrawal flow, it prints the measured relay and the chain gas at the corner as for a deposit, then the tip
-at the corner (the relayer min tip at the ceiling of the flow's payout route), the smallest tip that makes the flow live
-at the target on its measured chain gas, and their difference. A negative margin is a known gap.
+For each withdrawal flow, it prints the measured relay and the chain gas at the corner as for a deposit, then the limits
+of the flow at its gas bounds with the wallet's tip (flows.WITHDRAWAL_TIP): the highest gas price at which it is live,
+the largest start price and the smallest cap that make it live at its target, and the smallest tip that makes it live
+at its target with the pricing of the seed. A flow has no start price and no cap when the tip is less than the cost of
+its unpriced gas at the target.
 
 The report checks its formula against the production quote: at each flow's corner, the formula must give the payout and
 the required payout that the settlement logged, and at the gas bounds it must give the live or gap split of the corner
@@ -76,8 +78,7 @@ WITHDRAWAL_SETTLEMENT_LOGS = (
     "zero-cover gross",
     "zero-cover refund",
     "fork priced",
-    "corner tip",
-    "route ceiling",
+    "wallet tip",
     "chain cover",
     "chain priced",
     "escalations",
@@ -93,17 +94,39 @@ def withdrawal_quote(priced: int, token_per_eth: int, start: int, cap: int, pot:
     return min(priced * (gas_price - start) * token_per_eth // WAD, cap, pot)
 
 
-def withdrawal_min_tip(f: flows.WithdrawalFlow, ceiling: int, gas_price: int, token_per_eth: int) -> int:
-    """The relayer min tip of the l1-observer (withdrawalMinTip) at a route ceiling: the cost less the subsidy."""
-    cost = required(ceiling, gas_price, token_per_eth)
-    return max(cost - withdrawal_quote(ceiling, token_per_eth, f.start, f.cap, f.cap, gas_price), 0)
+def withdrawal_live(
+    f: flows.WithdrawalFlow,
+    gas_price: int,
+    usd_per_eth_8: int,
+    cap: int | None = None,
+    start: int | None = None,
+    tip: int | None = None,
+) -> bool:
+    cap = f.cap if cap is None else cap
+    start = f.start if start is None else start
+    tip = f.tip if tip is None else tip
+    r = usd_per_eth_8 * FEED_TO_TOKEN_WEI
+    return tip + withdrawal_quote(f.priced, r, start, cap, cap, gas_price) >= required(f.cover, gas_price, r) + 1
 
 
-def withdrawal_live(f: flows.WithdrawalFlow, ceiling: int) -> bool:
-    r = flows.ETH_USD_MAX * FEED_TO_TOKEN_WEI
-    tip = withdrawal_min_tip(f, ceiling, f.target, r)
-    paid = withdrawal_quote(f.priced, r, f.start, f.cap, f.cap, f.target)
-    return tip + paid >= required(f.cover, f.target, r) + 1
+def withdrawal_live_from_zero(f: flows.WithdrawalFlow, gas_price: int, usd_per_eth_8: int, cap: int) -> bool:
+    """Whether a cap makes the flow live when the subsidy prices all of the gas price (a start price of 0)."""
+    return withdrawal_live(f, gas_price, usd_per_eth_8, cap=cap, start=0)
+
+
+def largest_start(f: flows.WithdrawalFlow) -> int | None:
+    """The largest start price at which the flow is live at its target when the cap does not bind, or None."""
+
+    def ok(start: int) -> bool:
+        return withdrawal_live(f, f.target, flows.ETH_USD_MAX, cap=1000 * WAD, start=start)
+
+    if not ok(0):
+        return None
+    lo, hi = 0, f.target
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        lo, hi = (mid, hi) if ok(mid) else (lo, mid)
+    return lo
 
 
 def required(cover: int, gas_price: int, token_per_eth: int) -> int:
@@ -117,17 +140,17 @@ def live(f: flows.Flow, gas_price: int, usd_per_eth_8: int, cap: int | None = No
     return f.fee + quote(f.fee, f.priced, r, profit, cap, cap, gas_price) >= required(f.cover, gas_price, r) + 1
 
 
-def gas_limit(f: flows.Flow, usd_per_eth_8: int) -> int:
+def gas_limit(f, usd_per_eth_8: int, is_live=live) -> int:
     lo, hi = 0, 1000 * GWEI
     while hi - lo > 10**6:
         mid = (lo + hi) // 2
-        lo, hi = (mid, hi) if live(f, mid, usd_per_eth_8) else (lo, mid)
+        lo, hi = (mid, hi) if is_live(f, mid, usd_per_eth_8) else (lo, mid)
     return lo
 
 
-def smallest(f: flows.Flow, field: str, ceiling: int) -> int | None:
+def smallest(f, field: str, ceiling: int, is_live=live) -> int | None:
     def ok(value: int) -> bool:
-        return live(f, f.target, flows.ETH_USD_MAX, **{field: value})
+        return is_live(f, f.target, flows.ETH_USD_MAX, **{field: value})
 
     if not ok(ceiling):
         return None
@@ -263,8 +286,8 @@ def main() -> int:
     errors += withdrawal_problems
     print()
     print("| Withdrawal flow | Gross | Refund | Charged | Priced | Unpriced (fork) | Chain cover | Chain priced |"
-          " Raises | Corner cost | Corner tip | Min tip | Margin |")  # fmt: skip
-    print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+          " Raises | Corner cost | Tip | Live to (gwei), $5,000 / fork ETH | Max start (gwei) | Min cap | Min tip |")  # fmt: skip
+    print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
     corner = flows.ETH_USD_MAX * FEED_TO_TOKEN_WEI
     for f in withdrawals:
         s = settlements.get(f.variant, {})
@@ -272,23 +295,25 @@ def main() -> int:
         if missing:
             errors.append(f"{f.id}: its settlement did not log {', '.join(missing)}")
             continue
-        tip = withdrawal_min_tip(f, s["route ceiling"], f.target, corner)
-        if tip != s["corner tip"]:
-            errors.append(f"{f.id}: the formula gives the corner tip {tip}, the production quote {s['corner tip']}")
+        if f.tip != s["wallet tip"]:
+            errors.append(f"{f.id}: its settlement pays the tip {s['wallet tip']}, not flows.WITHDRAWAL_TIP {f.tip}")
         paid = withdrawal_quote(s["chain priced"], corner, f.start, f.cap, 2**128, f.target)
         corner_cost = required(s["chain cover"], f.target, corner)
-        if (tip + paid, corner_cost + 1) != (s["corner payout"], s["corner required"]):
-            errors.append(f"{f.id}: the formula gives {tip + paid}, {corner_cost + 1} at the corner, the production "
+        if (f.tip + paid, corner_cost + 1) != (s["corner payout"], s["corner required"]):
+            errors.append(f"{f.id}: the formula gives {f.tip + paid}, {corner_cost + 1} at the corner, the production "
                           f"quote {s['corner payout']}, {s['corner required']}")  # fmt: skip
-        if withdrawal_live(f, s["route ceiling"]) == (f.id in flows.GAP_FLOWS):
+        if withdrawal_live(f, f.target, flows.ETH_USD_MAX) == (f.id in flows.GAP_FLOWS):
             errors.append(f"{f.id}: the formula and flows.GAP_FLOWS disagree at the gas bounds")
-        min_tip = max(corner_cost + 1 - paid, 0)
-        margin = (tip - min_tip) / WAD
+        limit_fork = "-" if eth_fork is None else f"{gas_limit(f, eth_fork, withdrawal_live) / GWEI:.3f}"
+        start = largest_start(f)
         print(
             f"| {f.variant} | {s['zero-cover gross']} | {s['zero-cover refund']} | {s['zero-cover gas']} | "
             f"{s['fork priced']} | {s['zero-cover gas'] - s['fork priced']} | {s['chain cover']} | "
-            f"{s['chain priced']} | {s['escalations']} | {tokens(corner_cost)} | {tokens(tip)} | {tokens(min_tip)} | "
-            f"{margin:+.4f} |"
+            f"{s['chain priced']} | {s['escalations']} | {tokens(corner_cost)} | {tokens(f.tip)} | "
+            f"{gas_limit(f, flows.ETH_USD_MAX, withdrawal_live) / GWEI:.3f} / {limit_fork} | "
+            f"{'-' if start is None else f'{start / GWEI:.4f}'} | "
+            f"{tokens(smallest(f, 'cap', 1000 * WAD, withdrawal_live_from_zero))} | "
+            f"{tokens(smallest(f, 'tip', 1000 * WAD, withdrawal_live))} |"
         )
     if eth_fork is not None:
         print(f"\nThe fork's ETH price: ${eth_fork / 10**8:,.2f}.")

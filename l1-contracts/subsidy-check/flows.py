@@ -4,8 +4,8 @@ A deposit flow is one execution variant (a row of gas.json) of one intent of one
 whose profile is on chain 1. Its fee is the row's sweep tip, and its config is the deposit policy of the row's bridge.
 
 A withdrawal flow is one execution variant of the withdrawals of one bridge with a withdrawal subsidy, in an environment
-whose profile is on chain 1. Its config is the withdrawal pricing of the bridge. The user sets the relayer tip, so its
-corner tip is the relayer min tip that the l1-observer formula gives at the ceiling of the flow's payout route.
+whose profile is on chain 1. Its config is the withdrawal pricing of the bridge, and its tip is the relayer tip that a
+wallet puts in each withdrawal (`WITHDRAWAL_TIP`).
 
 The gas row of a flow gives two upper bounds that forge pins: `coverGas`, on the gas that the relayer submits to cover,
 and `unpricedGas`, on that gas less the gas that the subsidy prices.
@@ -45,11 +45,46 @@ TARGET_WEI = 5 * GWEI + MAX_PRIORITY_FEE_WEI
 INTENTS = ("deposit", "registration")
 # The intent of the withdrawal rows of gas.json.
 WITHDRAWAL_INTENT = gas_rows.WITHDRAWAL_INTENT
+# The relayer tip that a wallet puts in each plain withdrawal, in token-wei: 0.10 of the bridge's token. The wallets do
+# not change it with the gas price.
+WITHDRAWAL_TIP = 10**17
 # The gas rows of a withdrawal bridge, by the address of its underlying token.
 WITHDRAWAL_ROWS = {
     "0x6b175474e89094c44da98b954eedeac495271d0f": "dai",
     "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd": "susds",
 }
+# The withdrawal flows that the v6-prod withdrawal pricing does not pay at their target. The wallet's tip and the cap
+# (0.25) give the relayer at most 0.35 of the token, and a withdrawal costs 7.68 to 13.29 at the target. At the fork's
+# prices, the simulated payout does not clear the relayer's quoted cost either, so the relayer defers each of them.
+WITHDRAWAL_PRICING_ISSUE = "OX-2447"
+WITHDRAWAL_PRICING_GAPS = (
+    "v6-prod/dai/withdrawal/daiWithdrawalDai",
+    "v6-prod/dai/withdrawal/daiWithdrawalDaiDonated",
+    "v6-prod/dai/withdrawal/daiWithdrawalDaiGasShare",
+    "v6-prod/dai/withdrawal/daiWithdrawalDaiGasShareDonated",
+    "v6-prod/dai/withdrawal/daiWithdrawalDaiSkippedGasShare",
+    "v6-prod/dai/withdrawal/daiWithdrawalDaiSkippedGasShareDonated",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdc",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdcDonated",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdcGasShare",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdcGasShareDonated",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdcSkippedGasShare",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdcSkippedGasShareDonated",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdt",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdtDonated",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdtGasShare",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdtGasShareDonated",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdtSkippedGasShare",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdtSkippedGasShareDonated",
+    "v6-prod/susds/withdrawal/susdsWithdrawalSusds",
+    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsDonated",
+    "v6-prod/dai/withdrawal/daiWithdrawalDaiSkippedGasShareAllButWeth",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdcSkippedGasShareAllButWeth",
+    "v6-prod/dai/withdrawal/daiWithdrawalUsdtSkippedGasShareAllButWeth",
+    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsSkippedGasShare",
+    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsSkippedGasShareDonated",
+    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsSkippedGasShareAllButWeth",
+)
 # Flows that are not live at their target, each with the Linear issue that fixes it. Its corner test asserts the
 # shortfall, so a fix makes the check fail until its entry goes.
 GAP_FLOWS: dict[str, str] = {
@@ -73,24 +108,7 @@ GAP_FLOWS: dict[str, str] = {
     "v6-prod/dai/registration/daiRegistrationSweepUsdcIdleDai": "OX-2405",
     "v6-prod/dai/registration/daiRegistrationFirstSweepUsdtIdleDai": "OX-2405",
     "v6-prod/dai/registration/daiRegistrationSweepUsdtIdleDai": "OX-2405",
-    # The min tip prices the route's ceiling without the gas of the relayer's first payout slot (FRESH_BALANCE_GAS,
-    # 17,100) and the relayer's calldata padding. At the deepest path, a relayer that holds no DAI covers more gas than
-    # the ceiling: about 10,200 for DAI, 5,600 for USDC, 4,700 for DAI with a gas share, 500 for USDT and 50 for USDC
-    # with a gas share.
-    "v6-prod/dai/withdrawal/daiWithdrawalDai": "OX-2316",
-    "v6-prod/dai/withdrawal/daiWithdrawalDaiDonated": "OX-2316",
-    "v6-prod/dai/withdrawal/daiWithdrawalDaiGasShare": "OX-2316",
-    "v6-prod/dai/withdrawal/daiWithdrawalDaiGasShareDonated": "OX-2316",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdc": "OX-2316",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdcDonated": "OX-2316",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdcGasShare": "OX-2316",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdcGasShareDonated": "OX-2316",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdt": "OX-2316",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdtDonated": "OX-2316",
-    # The sUSDS bridge uses the DAI ceiling, and an sUSDS transfer costs more than a DAI transfer. A relayer that holds
-    # no sUSDS covers about 16,800 gas more than the ceiling at the deepest path.
-    "v6-prod/susds/withdrawal/susdsWithdrawalSusds": "OX-2417",
-    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsDonated": "OX-2417",
+    **dict.fromkeys(WITHDRAWAL_PRICING_GAPS, WITHDRAWAL_PRICING_ISSUE),
 }
 
 # Flows whose measured settlement (test/subsidy-check/fork/DepositSubsidy.settlements.fork.t.sol) is not live at
@@ -117,19 +135,7 @@ SETTLEMENT_GAP_FLOWS: dict[str, str] = {
     "v6-prod/dai/registration/daiRegistrationSweepUsdcIdleDai": "OX-2325",
     "v6-prod/dai/registration/daiRegistrationFirstSweepUsdtIdleDai": "OX-2325",
     "v6-prod/dai/registration/daiRegistrationSweepUsdtIdleDai": "OX-2325",
-    # The min tip prices less gas than a relayer that holds none of the token covers, as in GAP_FLOWS.
-    "v6-prod/dai/withdrawal/daiWithdrawalDai": "OX-2316",
-    "v6-prod/dai/withdrawal/daiWithdrawalDaiDonated": "OX-2316",
-    "v6-prod/dai/withdrawal/daiWithdrawalDaiGasShare": "OX-2316",
-    "v6-prod/dai/withdrawal/daiWithdrawalDaiGasShareDonated": "OX-2316",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdc": "OX-2316",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdcDonated": "OX-2316",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdcGasShare": "OX-2316",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdcGasShareDonated": "OX-2316",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdt": "OX-2316",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdtDonated": "OX-2316",
-    "v6-prod/susds/withdrawal/susdsWithdrawalSusds": "OX-2417",
-    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsDonated": "OX-2417",
+    **dict.fromkeys(WITHDRAWAL_PRICING_GAPS, WITHDRAWAL_PRICING_ISSUE),
 }
 # The issue of the settlement gaps where the relayer's first gas limit does not confirm, so the relayer raises it.
 GAS_LIMIT_ESCALATION_ISSUE = "OX-2325"
@@ -149,6 +155,7 @@ DEFERRED_GAP_FLOWS: frozenset[str] = frozenset({
     "v6-prod/dai/registration/daiRegistrationSweepUsdcIdleDai",
     "v6-prod/dai/registration/daiRegistrationFirstSweepUsdtIdleDai",
     "v6-prod/dai/registration/daiRegistrationSweepUsdtIdleDai",
+    *WITHDRAWAL_PRICING_GAPS,
 })
 # Flows where a relayer that holds the token gains from relaying its own sweep, at the fork's prices and the real token
 # value, each with its Linear issue. Its test asserts the gain.
@@ -186,12 +193,11 @@ class WithdrawalFlow:
     env: str
     row: str
     variant: str
+    tip: int
     start: int
     cap: int
     cover: int
     unpriced: int
-    output: str
-    gas_share: str
     target: int
     intent: str = WITHDRAWAL_INTENT
 
@@ -338,12 +344,11 @@ def withdrawal_flows() -> tuple[list[WithdrawalFlow], list[str], list[str]]:
                         env,
                         key,
                         variant,
+                        WITHDRAWAL_TIP,
                         start,
                         cap,
                         int(g["coverGas"]),
                         int(g["unpricedGas"]),
-                        g["output"],
-                        g["gasShare"],
                         TARGET_WEI,
                     )
                 )
