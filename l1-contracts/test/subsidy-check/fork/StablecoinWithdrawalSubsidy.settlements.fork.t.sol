@@ -37,7 +37,7 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
   }
 
   function test_Gap_OX2316_v6prod_daiWithdrawalDai_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiWithdrawalDai", false);
+    _assertShortAtTheCorner("daiWithdrawalDai", false, true);
   }
 
   function test_Farm_v6prod_daiWithdrawalDai_GainsNothing() external {
@@ -45,7 +45,7 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
   }
 
   function test_Gap_OX2316_v6prod_daiWithdrawalDaiDonated_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiWithdrawalDaiDonated", false);
+    _assertShortAtTheCorner("daiWithdrawalDaiDonated", false, true);
   }
 
   function test_Farm_v6prod_daiWithdrawalDaiDonated_GainsNothing() external {
@@ -53,7 +53,7 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
   }
 
   function test_Gap_OX2316_v6prod_daiWithdrawalDaiGasShare_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiWithdrawalDaiGasShare", false);
+    _assertShortAtTheCorner("daiWithdrawalDaiGasShare", false, true);
   }
 
   function test_Farm_v6prod_daiWithdrawalDaiGasShare_GainsNothing() external {
@@ -61,7 +61,7 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
   }
 
   function test_Gap_OX2316_v6prod_daiWithdrawalDaiGasShareDonated_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiWithdrawalDaiGasShareDonated", false);
+    _assertShortAtTheCorner("daiWithdrawalDaiGasShareDonated", false, true);
   }
 
   function test_Farm_v6prod_daiWithdrawalDaiGasShareDonated_GainsNothing() external {
@@ -93,7 +93,7 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
   }
 
   function test_Gap_OX2316_v6prod_daiWithdrawalUsdc_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiWithdrawalUsdc", false);
+    _assertShortAtTheCorner("daiWithdrawalUsdc", false, true);
   }
 
   function test_Farm_v6prod_daiWithdrawalUsdc_GainsNothing() external {
@@ -101,7 +101,7 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
   }
 
   function test_Gap_OX2316_v6prod_daiWithdrawalUsdcDonated_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiWithdrawalUsdcDonated", false);
+    _assertShortAtTheCorner("daiWithdrawalUsdcDonated", false, true);
   }
 
   function test_Farm_v6prod_daiWithdrawalUsdcDonated_GainsNothing() external {
@@ -109,7 +109,7 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
   }
 
   function test_Gap_OX2316_v6prod_daiWithdrawalUsdcGasShare_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiWithdrawalUsdcGasShare", false);
+    _assertShortAtTheCorner("daiWithdrawalUsdcGasShare", false, true);
   }
 
   function test_Farm_v6prod_daiWithdrawalUsdcGasShare_GainsNothing() external {
@@ -117,7 +117,7 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
   }
 
   function test_Gap_OX2316_v6prod_daiWithdrawalUsdcGasShareDonated_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiWithdrawalUsdcGasShareDonated", false);
+    _assertShortAtTheCorner("daiWithdrawalUsdcGasShareDonated", false, true);
   }
 
   function test_Farm_v6prod_daiWithdrawalUsdcGasShareDonated_GainsNothing() external {
@@ -149,7 +149,7 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
   }
 
   function test_Gap_OX2316_v6prod_daiWithdrawalUsdt_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiWithdrawalUsdt", false);
+    _assertShortAtTheCorner("daiWithdrawalUsdt", false, true);
   }
 
   function test_Farm_v6prod_daiWithdrawalUsdt_GainsNothing() external {
@@ -157,7 +157,7 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
   }
 
   function test_Gap_OX2316_v6prod_daiWithdrawalUsdtDonated_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiWithdrawalUsdtDonated", false);
+    _assertShortAtTheCorner("daiWithdrawalUsdtDonated", false, true);
   }
 
   function test_Farm_v6prod_daiWithdrawalUsdtDonated_GainsNothing() external {
@@ -205,7 +205,7 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
   }
 
   function test_Gap_OX2417_v6prod_susdsWithdrawalSusds_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("susdsWithdrawalSusds", false);
+    _assertShortAtTheCorner("susdsWithdrawalSusds", false, true);
   }
 
   function test_Farm_v6prod_susdsWithdrawalSusds_GainsNothing() external {
@@ -213,7 +213,7 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
   }
 
   function test_Gap_OX2417_v6prod_susdsWithdrawalSusdsDonated_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("susdsWithdrawalSusdsDonated", false);
+    _assertShortAtTheCorner("susdsWithdrawalSusdsDonated", false, true);
   }
 
   function test_Farm_v6prod_susdsWithdrawalSusdsDonated_GainsNothing() external {

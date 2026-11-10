@@ -13,6 +13,7 @@ import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface
 import {Intents} from "@periphery/Intent.sol";
 import {DepositSubsidyGasRowsFixture} from "@test/subsidy-check/fork/DepositSubsidyGasRowsFixture.sol";
 import {RelayerCoverRule} from "@test/subsidy-check/fork/RelayerCoverRule.sol";
+import {SettlementRules} from "@test/subsidy-check/fork/SettlementRules.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 
 interface IShares {
@@ -203,16 +204,15 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
     console2.log("  zero-cover gross", s.zeroCoverGross, "zero-cover refund", s.zeroCoverRefund);
     console2.log("  confirmation limit", s.confirmationLimit, "escalations", s.escalations);
     assertEq(s.escalations, 0, "the relayer's first gas limit does not confirm, so it raises the limit");
-    assertTrue(s.sent, "the relayer defers this flow at the fork's ETH price");
-    assertGe(s.simulatedPayout, s.quoted + 1, "the payout does not clear the relayer's cost by 1 token-wei");
-    assertGe(s.payout, s.quoted + 1, "the submitted payout does not clear the relayer's cost by 1 token-wei");
+    SettlementRules.assertSent(s.sent, s.simulatedPayout, s.payout, s.quoted);
   }
 
-  function _corner(Relay memory _r, Settlement memory _s) internal returns (Corner memory c) {
+  function _corner(string memory _row, Relay memory _r, Settlement memory _s) internal returns (Corner memory c) {
     c.priced = _readBackPricedGas(_s);
     string memory json = vm.readFile(GAS_ROWS);
     c.chainCover = Math.max(_s.zeroCoverGas + vm.parseJsonUint(json, ".relayerCalldataPadding"), _s.gasToCover);
     c.chainPriced = c.priced;
+    SettlementRules.assertInsideTheGasRow(_row, json, _s.zeroCoverGas, _s.simulatedGas, c.chainPriced);
 
     vm.mockCall(
       address(CHAINLINK_ETH_USD),
@@ -244,19 +244,21 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
 
   function _assertLiveAtTheCorner(string memory _row) internal {
     (Relay memory r, Settlement memory s) = _assertSettles(_row);
-    Corner memory c = _corner(r, s);
+    Corner memory c = _corner(_row, r, s);
     assertGe(c.payout, c.required, "the flow is not live at the target corner on its measured chain gas");
   }
 
-  function _assertShortAtTheCorner(string memory _row, bool _escalates) internal {
+  function _assertShortAtTheCorner(string memory _row, bool _escalates, bool _sent) internal {
     (Relay memory r, Settlement memory s) = _settle(_row, gasRelayer);
     console2.log("settlement", _row);
     console2.log("  zero-cover gas", s.zeroCoverGas, "simulated gas", s.simulatedGas);
     console2.log("  gas to cover", s.gasToCover, "quoted", s.quoted);
+    console2.log("  simulated payout", s.simulatedPayout, "payout", s.payout);
     console2.log("  zero-cover gross", s.zeroCoverGross, "zero-cover refund", s.zeroCoverRefund);
     console2.log("  confirmation limit", s.confirmationLimit, "escalations", s.escalations);
     assertEq(s.escalations > 0, _escalates, "the gap's issue does not state whether the relayer raises its gas limit");
-    Corner memory c = _corner(r, s);
+    SettlementRules.assertSentAsStated(_sent, s.sent, s.simulatedPayout, s.payout, s.quoted);
+    Corner memory c = _corner(_row, r, s);
     assertLt(c.payout, c.required, "a known gap is live at the corner: remove it from flows.SETTLEMENT_GAP_FLOWS");
   }
 

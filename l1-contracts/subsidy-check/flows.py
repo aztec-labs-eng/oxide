@@ -133,6 +133,23 @@ SETTLEMENT_GAP_FLOWS: dict[str, str] = {
 }
 # The issue of the settlement gaps where the relayer's first gas limit does not confirm, so the relayer raises it.
 GAS_LIMIT_ESCALATION_ISSUE = "OX-2325"
+# The settlement gaps that the relayer defers at the fork's prices, because the simulated payout does not clear its
+# quoted cost. Their tests assert that the relayer does not send them, and the tests of the other gaps assert that it
+# sends them at a payout that clears the cost.
+DEFERRED_GAP_FLOWS: frozenset[str] = frozenset({
+    "v6-prod/dai/deposit/daiDepositFirstSweepUsdcIdleDai",
+    "v6-prod/dai/deposit/daiDepositFirstSweepUsdtIdleDai",
+    "v6-prod/dai/registration/daiRegistrationFirstSweep",
+    "v6-prod/dai/registration/daiRegistrationSweep",
+    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdc",
+    "v6-prod/dai/registration/daiRegistrationSweepUsdc",
+    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdt",
+    "v6-prod/dai/registration/daiRegistrationSweepUsdt",
+    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdcIdleDai",
+    "v6-prod/dai/registration/daiRegistrationSweepUsdcIdleDai",
+    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdtIdleDai",
+    "v6-prod/dai/registration/daiRegistrationSweepUsdtIdleDai",
+})
 # Flows where a relayer that holds the token gains from relaying its own sweep, at the fork's prices and the real token
 # value, each with its Linear issue. Its test asserts the gain.
 FARMING_GAP_FLOWS: dict[str, str] = {

@@ -12,6 +12,7 @@ import {
   StablecoinWithdrawalSubsidyGasRowsFixture
 } from "@test/subsidy-check/fork/StablecoinWithdrawalSubsidyGasRowsFixture.sol";
 import {RelayerCoverRule} from "@test/subsidy-check/fork/RelayerCoverRule.sol";
+import {SettlementRules} from "@test/subsidy-check/fork/SettlementRules.sol";
 import {StablecoinWithdrawalSubsidyHarness} from "@test/subsidy-check/subsidies/SubsidyHarnesses.sol";
 import {SubsidyMath} from "@test/subsidy-check/subsidies/SubsidySetup.sol";
 
@@ -225,13 +226,7 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
     (r, s) = _settle(_row, gasRelayer);
     _logSettlement(_row, s);
     assertEq(s.escalations, 0, "the relayer's first gas limit does not confirm, so it raises the limit");
-    _assertSent(s);
-  }
-
-  function _assertSent(Settlement memory _s) internal pure {
-    assertTrue(_s.sent, "the relayer defers this flow at the fork's ETH price");
-    assertGe(_s.simulatedPayout, _s.quoted + 1, "the payout does not clear the relayer's cost by 1 token-wei");
-    assertGe(_s.payout, _s.quoted + 1, "the submitted payout does not clear the relayer's cost by 1 token-wei");
+    SettlementRules.assertSent(s.sent, s.simulatedPayout, s.payout, s.quoted);
   }
 
   function _corner(Row memory _r, Settlement memory _s) internal returns (Corner memory c) {
@@ -239,7 +234,7 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
     c.chainCover = Math.max(_s.zeroCoverGas + vm.parseJsonUint(json, ".relayerCalldataPadding"), _s.gasToCover);
     c.chainPriced = _s.priced;
     console2.log("  chain cover", c.chainCover, "chain priced", c.chainPriced);
-    _assertInsideTheGasRow(_r.name, json, c);
+    SettlementRules.assertInsideTheGasRow(_r.name, json, _s.zeroCoverGas, _s.simulatedGas, c.chainPriced);
     c.subsidy = _cornerQuote(_r, c.chainPriced);
     assertGt(c.subsidy, 0, "no subsidy at the corner: the corner pays on another path than the measurement");
     c.payout = _s.tip + c.subsidy;
@@ -248,32 +243,17 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
     console2.log("  corner payout", c.payout, "corner required", c.required);
   }
 
-  function _assertInsideTheGasRow(string memory _row, string memory _json, Corner memory _c) internal pure {
-    string memory key = string.concat(".rows.", _row);
-    uint256 unpriced = _c.chainCover > _c.chainPriced ? _c.chainCover - _c.chainPriced : 0;
-    assertLe(
-      _c.chainCover,
-      vm.parseJsonUint(_json, string.concat(key, ".coverGas")),
-      string.concat(_row, ": the settlement covers more gas than the coverGas of its row")
-    );
-    assertLe(
-      unpriced,
-      vm.parseJsonUint(_json, string.concat(key, ".unpricedGas")),
-      string.concat(_row, ": the settlement leaves more gas unpriced than the unpricedGas of its row")
-    );
-  }
-
   function _assertLiveAtTheCorner(string memory _row) internal {
     (Row memory r, Settlement memory s) = _assertSettles(_row);
     Corner memory c = _corner(r, s);
     assertGe(c.payout, c.required, "the flow is not live at the target corner on its measured chain gas");
   }
 
-  function _assertShortAtTheCorner(string memory _row, bool _escalates) internal {
+  function _assertShortAtTheCorner(string memory _row, bool _escalates, bool _sent) internal {
     (Row memory r, Settlement memory s) = _settle(_row, gasRelayer);
     _logSettlement(_row, s);
     assertEq(s.escalations > 0, _escalates, "the gap's issue does not state whether the relayer raises its gas limit");
-    _assertSent(s);
+    SettlementRules.assertSentAsStated(_sent, s.sent, s.simulatedPayout, s.payout, s.quoted);
     Corner memory c = _corner(r, s);
     assertLt(c.payout, c.required, "a known gap is live at the corner: remove it from flows.SETTLEMENT_GAP_FLOWS");
   }

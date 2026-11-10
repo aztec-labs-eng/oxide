@@ -71,7 +71,8 @@ def settlement_test(f: Flow) -> str:
     gap = flows.SETTLEMENT_GAP_FLOWS.get(f.id)
     if gap is None:
         return f"test_Settle_{flow_name(f)}_IsLiveAtTheCorner"
-    return f"test_Gap_{gap.replace('-', '')}_{flow_name(f)}_SettlesButIsShortAtTheCorner"
+    outcome = "IsDeferredAndShort" if f.id in flows.DEFERRED_GAP_FLOWS else "SettlesButIsShort"
+    return f"test_Gap_{gap.replace('-', '')}_{flow_name(f)}_{outcome}AtTheCorner"
 
 
 def farming_test(f: Flow) -> str:
@@ -196,7 +197,8 @@ def _settlement_tests(f: Flow) -> list[str]:
         settle = f'_assertLiveAtTheCorner("{f.variant}")'
     else:
         escalates = "true" if gap == flows.GAS_LIMIT_ESCALATION_ISSUE else "false"
-        settle = f'_assertShortAtTheCorner("{f.variant}", {escalates})'
+        sent = "false" if f.id in flows.DEFERRED_GAP_FLOWS else "true"
+        settle = f'_assertShortAtTheCorner("{f.variant}", {escalates}, {sent})'
     farm = "_assertFarms" if f.id in flows.FARMING_GAP_FLOWS else "_assertGainsNothing"
     out = [f"  function {settlement_test(f)}() external {{", f"    {settle};", "  }", ""]
     return out + [f"  function {farming_test(f)}() external {{", f'    {farm}("{f.variant}");', "  }", ""]
@@ -238,6 +240,8 @@ def problems(found: list[Flow], flow_problems: list[str], rows: dict[str, dict])
                        (flows.FARMING_GAP_FLOWS, "FARMING_GAP_FLOWS")):  # fmt: skip
         for stale in sorted(gaps.keys() - {f.id for f in found}):
             out.append(f"flows.{name} names {stale}, which is not a mainnet flow")
+    for live in sorted(flows.DEFERRED_GAP_FLOWS - flows.SETTLEMENT_GAP_FLOWS.keys()):
+        out.append(f"flows.DEFERRED_GAP_FLOWS names {live}, which is not a settlement gap")
     for f in found:
         if f.env != SETTLEMENT_ENV:
             out.append(f"{f.id}: the settlement fixture stages the {SETTLEMENT_ENV} contracts, not {f.env}'s")
