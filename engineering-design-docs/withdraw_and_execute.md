@@ -111,15 +111,11 @@ The wallet then assembles these chunks in the order they were emitted within the
 
 ## Implementation notes
 
-### Stablecoin withdrawals
+### Plain withdrawals
 
-Stablecoin withdrawals are just `withdraw` through the canonical **stablecoin withdrawal executor**. The user payload picks the output token: DAI, or USDC or USDT on mainnet. The executor swaps DAI through the fixed Maker LitePSM (USDC) or Curve 3pool (USDT). All output tokens use the same packed payload, so that the withdrawal and a memo of up to 57 bytes fit in one [recovery](#recovery) chunk. Every withdrawal payload commits to a recovery account. A refund payload commits to none, because a refund cannot be recovered.
-The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee), then pays `relayerTip` and its own withdrawal subsidy in DAI to the relayer-named recipient, and pays the remainder to `recipient`. All of this occurs in one L1 transaction.
+Plain withdrawals are just `withdraw` through a canonical **payout executor**: payload is `(recipient, relayerTip)`.
+The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee), then pays `relayerTip` and its own withdrawal subsidy to the relayer-named recipient, and transfers the remainder to `recipient`.
 Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly.
-
-On mainnet, the payload can also ask for a gas share of at most 50 DAI, so that a new L1 address can pay for its first transactions. The executor swaps the gas share to ETH on a fixed Uniswap pool and sends the ETH to `recipient` in the same transaction. The swap must give at least the ETH/USD feed value less 2%. If it gives less, the executor does not swap and pays that DAI with the remainder. If the feed price is not valid or not recent, the withdrawal reverts and stays pending until the feed price is valid again or the recovery account redirects it.
-
-If the payout fails, for example because the swap fails or `recipient` does not accept ETH, the withdrawal stays pending. The account that the payload commits to can sign a recovery of a pending withdrawal that names a new recipient, and anyone can send it. The recovery does not need a failed payout first. The executor then pays the portal's asset to that recipient, with no tip and no subsidy.
 
 ### Reentrancy
 

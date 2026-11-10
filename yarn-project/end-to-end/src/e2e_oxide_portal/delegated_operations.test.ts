@@ -1,7 +1,7 @@
 import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import type { AuthWitness } from '@aztec-labs/aztec.js/authorization';
 
-import { buildStablecoinWithdrawal } from '@oxide/oxide-client/executors/stablecoin_withdrawal_executor.js';
+import { buildPlainWithdrawal } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 
 import { jest } from '@jest/globals';
 
@@ -66,15 +66,14 @@ describe('delegated (authwit) operations', () => {
 
       const initiation = await portal
         .prebuiltOps(
-          buildStablecoinWithdrawal({
+          buildPlainWithdrawal({
             from: alice,
             executor: portal.plainWithdrawalExecutor,
             recipient: ALICE_L1_RECIPIENT,
             relayerTip: 0n,
             amount: WITHDRAW_AMOUNT,
             proverTip: 0n,
-            recoveryAccount: portal.l1Account(),
-          }).operation,
+          }),
         )
         .submit(bob);
 

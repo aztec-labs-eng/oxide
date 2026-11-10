@@ -23,9 +23,9 @@ const TARGETS = {
   MetadataV2Registry: { root: FOUNDRY_OUT, rel: 'MetadataV2.sol/MetadataV2Registry.json' },
   MetadataV2Controller: { root: FOUNDRY_OUT, rel: 'MetadataV2.sol/MetadataV2Controller.json' },
   OxidePortal: { root: FOUNDRY_OUT, rel: 'OxidePortal.sol/OxidePortal.json' },
-  StablecoinWithdrawalExecutor: {
+  PlainWithdrawalExecutor: {
     root: FOUNDRY_OUT,
-    rel: 'StablecoinWithdrawalExecutor.sol/StablecoinWithdrawalExecutor.json',
+    rel: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json',
   },
   FirstProverProofSubmitter: {
     root: FOUNDRY_OUT,

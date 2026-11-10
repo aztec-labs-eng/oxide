@@ -204,7 +204,7 @@ async function bridgeArgs(): Promise<AcrossBridgeOnWithdrawArgs> {
     acrossBridgeEscrowFactory: EthAddress.random(),
     dai: EthAddress.random(),
     from: await AztecAddress.random(),
-    plainWithdrawalExecutor: { address: EthAddress.random(), fee: 0n, asset: EthAddress.random() },
+    plainWithdrawalExecutor: { address: EthAddress.random(), fee: 0n },
     amount: 100n * DAI,
     withdrawalRelayerTip: 1n * DAI,
     proverTip: 1n * DAI,
@@ -221,7 +221,7 @@ function quoteArgs(escrowFunding: bigint, relayerTip = 0n): AcrossBridgeQuoteArg
   return {
     amount: escrowFunding,
     withdrawalRelayerTip: 0n,
-    plainWithdrawalExecutor: { address: EthAddress.random(), fee: 0n, asset: EthAddress.random() },
+    plainWithdrawalExecutor: { address: EthAddress.random(), fee: 0n },
     proverTip: 0n,
     relayerTip,
     route: ROUTE,
