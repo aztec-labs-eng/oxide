@@ -8,6 +8,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import {
   AccountMetadataRegistryAbi,
   DepositSubsidyAbi,
+  type ForwardingTableIntentFees,
   MockVerifierAbi,
   MockVerifierBytecode,
   SipaIntent,
@@ -127,6 +128,8 @@ export async function deployDepositL1(
     mintAmount: bigint;
     subsidy: DepositSubsidyConfig;
     subsidyBudget: bigint;
+    /** The fees of each intent in the forwarding table. Without it, the table has the default fees. */
+    forwardingTableIntents?: ForwardingTableIntentFees[];
   },
 ): Promise<DeployedDepositL1> {
   if (!l1Client.chain) {
@@ -186,6 +189,7 @@ export async function deployDepositL1(
   const forwardingTable = await deployTestForwardingTable(l1Client, publicClient, {
     rollupVersion: args.aztec.rollupVersion,
     rows: [{ token, portal: portalAddress }],
+    intents: args.forwardingTableIntents,
   });
   const { depositSIPAImplementation, registrationSIPAImplementation } = await deploySIPAImplementations(
     l1Client,

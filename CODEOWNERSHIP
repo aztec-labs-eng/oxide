@@ -93,6 +93,8 @@
 /l1-contracts/src/periphery/interfaces/IWithdrawalSubsidy.sol @nchamo @benesjan
 /l1-contracts/test/periphery/*Subsidy* @nchamo @benesjan
 /l1-contracts/test/periphery/SweepGasFixture.sol @nchamo @benesjan
+/l1-contracts/subsidy-check/ @nchamo @benesjan
+/l1-contracts/test/subsidy-check/ @nchamo @benesjan
 #####################################################
 
 #####################################################
@@ -113,7 +115,6 @@
 /l1-contracts/src/periphery/interfaces/IOxideAccountFactory.sol @sirasistant @benesjan
 /l1-contracts/test/periphery/account/ @sirasistant @benesjan
 /l1-contracts/test/periphery/OxidePaymaster.t.sol @sirasistant @benesjan
-/yarn-project/account-service/ @sirasistant @benesjan
 #####################################################
 
 #####################################################

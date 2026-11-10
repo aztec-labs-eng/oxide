@@ -137,7 +137,7 @@ abstract contract RelayedWithdrawal is OxidePortalBase {
       address(rollup),
       address(registry),
       address(teeRegistry),
-      address(plainWithdrawalExecutor),
+      address(stablecoinWithdrawalExecutor),
       address(plainWithdrawalSubsidy),
       address(operationExecutor),
       WITHDRAWAL_RELAYER,

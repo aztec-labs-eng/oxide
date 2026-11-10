@@ -23,9 +23,9 @@ const TARGETS = {
   MetadataV2Registry: { root: FOUNDRY_OUT, rel: 'MetadataV2.sol/MetadataV2Registry.json' },
   MetadataV2Controller: { root: FOUNDRY_OUT, rel: 'MetadataV2.sol/MetadataV2Controller.json' },
   OxidePortal: { root: FOUNDRY_OUT, rel: 'OxidePortal.sol/OxidePortal.json' },
-  PlainWithdrawalExecutor: {
+  StablecoinWithdrawalExecutor: {
     root: FOUNDRY_OUT,
-    rel: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json',
+    rel: 'StablecoinWithdrawalExecutor.sol/StablecoinWithdrawalExecutor.json',
   },
   FirstProverProofSubmitter: {
     root: FOUNDRY_OUT,
@@ -49,6 +49,8 @@ const TARGETS = {
   AcrossAdapter: { root: FOUNDRY_OUT, rel: 'AcrossAdapter.sol/AcrossAdapter.json' },
   CctpAdapter: { root: FOUNDRY_OUT, rel: 'CctpAdapter.sol/CctpAdapter.json' },
   LifiIntentAdapter: { root: FOUNDRY_OUT, rel: 'LifiIntentAdapter.sol/LifiIntentAdapter.json' },
+  UserOpAdapter: { root: FOUNDRY_OUT, rel: 'UserOpAdapter.sol/UserOpAdapter.json' },
+  CheckAdapter: { root: FOUNDRY_OUT, rel: 'CheckAdapter.sol/CheckAdapter.json' },
   MigrationSubsidy: { root: FOUNDRY_OUT, rel: 'MigrationSubsidy.sol/MigrationSubsidy.json' },
   ProverSubsidy: { root: FOUNDRY_OUT, rel: 'ProverSubsidy.sol/ProverSubsidy.json' },
   MockCertManager: { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },

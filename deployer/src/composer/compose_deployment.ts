@@ -841,7 +841,7 @@ async function liveBridge(
   const periphery = bridge.peripheryDeployment;
   for (const [name, contract, proof, getter, expected] of [
     [
-      'PlainWithdrawalExecutor',
+      'StablecoinWithdrawalExecutor',
       bridge.plainWithdrawalExecutor,
       periphery.plainWithdrawalExecutor,
       'PORTAL()(address)',
@@ -852,7 +852,7 @@ async function liveBridge(
       ? []
       : [
           [
-            'PlainWithdrawalExecutor',
+            'StablecoinWithdrawalExecutor',
             bridge.plainWithdrawalExecutor,
             periphery.plainWithdrawalExecutor,
             'SUBSIDY()(address)',

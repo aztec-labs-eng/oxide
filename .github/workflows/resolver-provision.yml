@@ -48,7 +48,7 @@ jobs:
     name: ${{ fromJSON('{"foundation":"Provision resolver foundation","image":"Build and publish resolver image"}')[inputs.stage] }}
     outputs:
       ref: ${{ steps.receipt.outputs.ref }}
-    runs-on: ${{ inputs.stage == 'image' && fromJSON('["self-hosted", "linux", "x64", "gantry-oxide-builder"]') || fromJSON('["ubuntu-24.04"]') }}
+    runs-on: ${{ inputs.stage == 'image' && fromJSON('["self-hosted", "linux", "x64", "gantry-oxide-builder-6.0.0"]') || fromJSON('["ubuntu-24.04"]') }}
     environment: ${{ inputs.environment }}
     timeout-minutes: 120
     defaults:
@@ -89,7 +89,7 @@ jobs:
         uses: ./.github/actions/setup-deployment-tools
         with:
           install-mode: full
-          cache-scope: ${{ inputs.stage == 'image' && 'gantry-oxide-builder' || 'ubuntu-24.04' }}
+          cache-scope: ${{ inputs.stage == 'image' && 'gantry-oxide-builder-6.0.0' || 'ubuntu-24.04' }}
       - name: Build deployment tools
         run: corepack yarn deploy:build
       - name: Load deployment settings
@@ -141,7 +141,7 @@ jobs:
         if: ${{ inputs.stage == 'image' }}
         uses: ./.github/actions/setup-l1-dependencies
         with:
-          cache-scope: gantry-oxide-builder
+          cache-scope: gantry-oxide-builder-6.0.0
       - name: Load image cache repository
         if: ${{ inputs.stage == 'image' }}
         run: node deployer/dist/cli.js load_aws_params --github-env IMAGE_BUILD_CACHE_REPOSITORY
@@ -155,7 +155,7 @@ jobs:
         if: ${{ inputs.stage == 'image' }}
         uses: ./.github/actions/setup-yarn-project-dependencies
         with:
-          cache-scope: gantry-oxide-builder
+          cache-scope: gantry-oxide-builder-6.0.0
       - name: Prepare pinned image and circuit inputs
         if: ${{ inputs.stage == 'image' }}
         run: bash deployer/bash/resolver/prepare-resolver-image.sh --dependencies-ready

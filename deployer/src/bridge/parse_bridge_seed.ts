@@ -31,7 +31,7 @@ export type BridgeSeed = {
   // The ETH/USD feed of the withdrawal subsidy. The chain ID 1 DAI FPC funder also uses it.
   withdrawalPriceFeedAddress: string;
   withdrawalPriceFeedCodeHash: string;
-  // The fee, in token base units, that the plain withdrawal executor takes from each withdrawal.
+  // The fee, in token base units, that the stablecoin withdrawal executor takes from each withdrawal.
   withdrawalFee: string;
 };
 

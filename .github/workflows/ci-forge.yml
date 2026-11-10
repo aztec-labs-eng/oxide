@@ -11,6 +11,8 @@ name: CI - Forge
 #
 # Coverage upload to Codecov / CloudWatch is deferred.
 # lcov is uploaded as a workflow artifact for inspection.
+#
+# Gate 1 also runs the subsidy check on the results of its forge step (l1-contracts/subsidy-check/README.md).
 
 on:
   pull_request:
@@ -102,8 +104,19 @@ jobs:
       - name: forge test
         working-directory: l1-contracts
         # Plain `aztec-forge test` — no coverage instrumentation, the gas guard in
-        # TeeRegistry.t.sol still enforces its bound.
-        run: aztec-forge test -vvv
+        # TeeRegistry.t.sol still enforces its bound. It writes the results that the subsidy check reads, so forge
+        # compiles and runs each test once. The results hold no traces: with -vvv they hold the trace of every test,
+        # about 2 GB. When a test fails, the step runs the failed tests again with their traces.
+        run: |
+          aztec-forge test --json-file "$RUNNER_TEMP/forge-results.json" || {
+            aztec-forge test --rerun -vvv
+            exit 1
+          }
+
+      - name: subsidy check
+        # Checks that every subsidy has passing evidence in those results, or an exemption
+        # (l1-contracts/subsidy-check/README.md).
+        run: ./l1-contracts/subsidy-check/check.sh --forge-results "$RUNNER_TEMP/forge-results.json"
 
       - name: forge coverage (lcov)
         working-directory: l1-contracts
@@ -123,7 +136,7 @@ jobs:
         # the gate does not read them, so they are skipped too, together with test/generated, whose tests deploy them.
         # test/mocks is skipped too: periphery mocks such as MockAcrossSpokePool overflow the stack with the optimizer
         # off, and a core test that imports a mock still compiles it. `forge test` above still runs them.
-        run: aztec-forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**' --skip 'test/fork/**' --skip 'src/generated/**' --skip 'test/generated/**' --skip 'test/mocks/**'
+        run: aztec-forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**' --skip 'test/fork/**' --skip 'test/subsidy-check/**' --skip 'src/generated/**' --skip 'test/generated/**' --skip 'test/mocks/**'
 
       - name: Gate core src coverage at ${{ env.OXIDE_COVERAGE_MIN }}%
         working-directory: l1-contracts

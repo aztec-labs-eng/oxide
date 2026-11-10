@@ -17,13 +17,13 @@ import {
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployOperationExecutor,
-  deployPlainWithdrawalExecutor,
   deployPortalFactory,
   deployProverSubsidy,
+  deployStablecoinWithdrawalExecutor,
   deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
 } from '@oxide/l1-contracts';
-import type { WithdrawalExecutor } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
+import type { WithdrawalExecutor } from '@oxide/oxide-client/executors/stablecoin_withdrawal_executor.js';
 import { publishAndLockOxideToken } from '@oxide/oxide-client/token.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
@@ -306,7 +306,7 @@ export class PortalFactory {
      * migration suite names the Registry that an older rollup shares with this one.
      */
     registry?: EthAddress;
-    /** The fee that the portal's plain withdrawal executor takes from each withdrawal. Defaults to no fee. */
+    /** The fee that the portal's stablecoin withdrawal executor takes from each withdrawal. Defaults to no fee. */
     plainWithdrawalExecutorFee?: { fee: bigint; beneficiary: EthAddress };
   } = {}): Promise<Portal> {
     if (versionPortal && existingSigner) {
@@ -380,7 +380,7 @@ export class PortalFactory {
       sipaFactory ?? this.rollupSetup.sipaFactory,
     );
     const { executor: plainWithdrawalExecutorAddress, withdrawalSubsidy: withdrawalSubsidyAddress } =
-      await deployPlainWithdrawalExecutor(
+      await deployStablecoinWithdrawalExecutor(
         l1Client,
         portal.address,
         plainWithdrawalExecutorFee.fee,
@@ -442,7 +442,11 @@ export class PortalFactory {
       depositSubsidyAddress,
       withdrawalSubsidyAddress,
       proverSubsidyAddress,
-      plainWithdrawalExecutor: { address: plainWithdrawalExecutorAddress, fee: plainWithdrawalExecutorFee.fee },
+      plainWithdrawalExecutor: {
+        address: plainWithdrawalExecutorAddress,
+        fee: plainWithdrawalExecutorFee.fee,
+        asset: EthAddress.fromString(token.address),
+      },
       operationExecutorAddress,
       token,
     };

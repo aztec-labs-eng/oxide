@@ -18,7 +18,7 @@ import {
   withdrawalExecutorInitcode,
 } from '../bridge/withdrawal_executor_pins.js';
 
-const artifacts = ['PlainWithdrawalExecutor', 'PlainWithdrawalSubsidy', 'FPCFunderTestnet'].map(name =>
+const artifacts = ['StablecoinWithdrawalExecutor', 'PlainWithdrawalSubsidy', 'FPCFunderTestnet'].map(name =>
   path.join(root, `dist/l1_contracts/artifacts/${name}.sol/${name}.json`),
 );
 const built = () => artifacts.every(file => existsSync(file));
@@ -102,7 +102,7 @@ async function deployOnAnvil(
 
 const anvilMissing = () => Boolean(spawnSync('anvil', ['--version']).error);
 
-test('computed plain executor pins match a local deployment', async t => {
+test('computed stablecoin withdrawal executor pins match a local deployment', async t => {
   if (!built() || anvilMissing()) {
     t.skip('needs the bridge L1 build and Anvil');
     return;
