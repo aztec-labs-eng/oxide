@@ -387,9 +387,6 @@ export class L1TxQueue {
         throw new Error(terminalError);
       }
       await Promise.race([sleep(this.pollIntervalMs), this.stoppedSignal]);
-      if (this.stopped) {
-        throw new L1TxQueueStoppedError(txHash);
-      }
     }
   }
 

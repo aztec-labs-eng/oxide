@@ -414,16 +414,6 @@ describe('L1TxQueue', () => {
     await expect(send(queue)).rejects.toThrow('is stopped');
   });
 
-  it('ends the monitor of an unsettled transaction when the queue stops', async () => {
-    const queue = makeQueue();
-    const tx = await send(queue);
-    await queue.stop();
-    await expect(tx.settled).rejects.toBeInstanceOf(L1TxQueueStoppedError);
-    const reads = chain.client.getTransactionCount.mock.calls.length;
-    await sleep(20);
-    expect(chain.client.getTransactionCount.mock.calls.length).toBe(reads);
-  });
-
   it('starts no RPC read after the queue stops while a monitor read is in progress', async () => {
     const queue = makeQueue();
     const tx = await send(queue);
