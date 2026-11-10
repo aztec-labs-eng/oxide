@@ -30,10 +30,48 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 
-# The lockfile describes every workspace present in the checkout, including
-# packages outside the resolver graph. Copy that exact set of manifests and
-# sources; .dockerignore excludes dependencies and build products.
-COPY yarn-project /repo/yarn-project
+# Copy every workspace manifest so Yarn resolves the full locked graph.
+COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml /repo/yarn-project/
+COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
+COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
+COPY yarn-project/migration-lib/package.json /repo/yarn-project/migration-lib/package.json
+COPY yarn-project/experiments/package.json /repo/yarn-project/experiments/package.json
+COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
+COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
+COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
+COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
+COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
+COPY yarn-project/oxide-lib-tee/package.json /repo/yarn-project/oxide-lib-tee/package.json
+COPY yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
+COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
+COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
+COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/package.json
+COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json
+COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-service/package.json
+COPY yarn-project/snapshot-service/package.json /repo/yarn-project/snapshot-service/package.json
+COPY yarn-project/tee-enclave/package.json /repo/yarn-project/tee-enclave/package.json
+COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
+COPY yarn-project/tee-registrar/package.json /repo/yarn-project/tee-registrar/package.json
+COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.json
+COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
+COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
+
+RUN cd yarn-project && yarn install --immutable
+
+COPY yarn-project/tsconfig.base.json /repo/yarn-project/tsconfig.base.json
+
+# Copy the resolver build graph after dependencies are installed.
+COPY yarn-project/telemetry /repo/yarn-project/telemetry
+COPY yarn-project/oxide-lib-tee /repo/yarn-project/oxide-lib-tee
+COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
+COPY yarn-project/l1-contracts /repo/yarn-project/l1-contracts
+COPY yarn-project/refund-proof /repo/yarn-project/refund-proof
+COPY yarn-project/noir-contracts.js /repo/yarn-project/noir-contracts.js
+COPY yarn-project/oxide-client /repo/yarn-project/oxide-client
+COPY yarn-project/resolver-lib /repo/yarn-project/resolver-lib
+COPY yarn-project/resolver-proof /repo/yarn-project/resolver-proof
+COPY yarn-project/watcher-lib /repo/yarn-project/watcher-lib
+COPY yarn-project/resolver-service /repo/yarn-project/resolver-service
 COPY noir-projects /repo/noir-projects
 
 # These generated bindings come from the host's pinned contract builds. Fail
@@ -47,11 +85,10 @@ RUN test -f yarn-project/noir-contracts.js/src/Broadcaster.ts && \
     test -f noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json && \
     test -f noir-projects/resolver_circuit/pinned/resolver_circuit.json
 
-# Install, then build the dependency chain. noir-contracts.js codegen (`yarn generate` → aztec:builder
+# Build the dependency chain. noir-contracts.js codegen (`yarn generate` → aztec:builder
 # → bb) needs a full CRS and is a host/bootstrap concern, so we don't regenerate it here: its prebuilt
 # `src/` + `artifacts/` are copied in (only `dest/` is .dockerignored), and we just `tsc`-compile them.
 RUN cd yarn-project && \
-    yarn install --immutable && \
     yarn workspace @oxide/telemetry build && \
     yarn workspace @oxide/oxide-lib-tee build && \
     yarn workspace @oxide/oxide-lib build && \

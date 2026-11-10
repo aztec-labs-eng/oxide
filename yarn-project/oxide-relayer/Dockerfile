@@ -28,7 +28,7 @@ RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 
 # Yarn workspace skeleton — every workspace's package.json must be visible so
 # `yarn install --immutable` resolves the same graph the lockfile was built from.
-COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
+COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml /repo/yarn-project/
 COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
 COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
 COPY yarn-project/migration-lib/package.json /repo/yarn-project/migration-lib/package.json
@@ -53,6 +53,10 @@ COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.
 COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
 COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
 
+RUN cd yarn-project && yarn install --immutable
+
+COPY yarn-project/tsconfig.base.json /repo/yarn-project/tsconfig.base.json
+
 # Full source for the relayer's build graph only.
 COPY yarn-project/telemetry /repo/yarn-project/telemetry
 COPY yarn-project/oxide-lib-tee /repo/yarn-project/oxide-lib-tee
@@ -69,11 +73,10 @@ COPY noir-projects/frozen_notes_refund/target/frozen_notes_refund.json /repo/noi
 COPY noir-projects/frozen_deposits_refund/target/frozen_deposits_refund.json /repo/noir-projects/frozen_deposits_refund/target/frozen_deposits_refund.json
 COPY noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json /repo/noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json
 
-# Install, then build the dependency chain. noir-contracts.js codegen is a host/bootstrap concern:
+# Build the dependency chain. noir-contracts.js codegen is a host/bootstrap concern:
 # its prebuilt `src/` + `artifacts/` are copied in (only `dest/` is .dockerignored), so we just
 # tsc-compile them here.
 RUN cd yarn-project && \
-    yarn install --immutable && \
     yarn workspace @oxide/telemetry build && \
     yarn workspace @oxide/oxide-lib-tee build && \
     yarn workspace @oxide/oxide-lib build && \
