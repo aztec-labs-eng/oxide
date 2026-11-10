@@ -1,5 +1,5 @@
 name: Root drift check
-run-name: Root drift check / ${{ inputs.environment || 'v6-prod on main, v6-staging on next' }}
+run-name: Root drift check / ${{ inputs.environment || 'v6-prod and v6-staging' }}
 
 on:
   schedule:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: Environment to check on this branch; empty checks v6-prod on main and v6-staging on next
+        description: Environment to check; empty checks v6-prod and v6-staging
         required: false
         type: string
 
@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      targets: ${{ steps.select.outputs.targets }}
+      environments: ${{ steps.select.outputs.environments }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -37,23 +37,20 @@ jobs:
           set -euo pipefail
           if [[ -n $REQUESTED ]]; then
             [[ -f environments/profiles/$REQUESTED.json ]] || { echo "No profile environments/profiles/$REQUESTED.json." >&2; exit 1; }
-            targets=("$REQUESTED=${GITHUB_REF#refs/heads/}")
+            environments=("$REQUESTED")
           else
-            targets=(v6-prod=main v6-staging=next)
+            environments=(v6-prod v6-staging)
           fi
-          for target in "${targets[@]}"; do
-            environment=${target%%=*} branch=${target#*=}
-            for ref in "$GITHUB_REF" "refs/heads/$branch"; do
-              TARGET_ENVIRONMENT=$environment bash deployer/bash/shared/ci_ref_allowed.sh "$ref" || {
-                echo "The CI role of $environment does not trust $ref; it trusts only the refs in its ciAllowedRefs." >&2
-                exit 1
-              }
-            done
+          for environment in "${environments[@]}"; do
+            TARGET_ENVIRONMENT=$environment bash deployer/bash/shared/ci_ref_allowed.sh "$GITHUB_REF" || {
+              echo "The CI role of $environment does not trust $GITHUB_REF; run this workflow on a ref in its ciAllowedRefs." >&2
+              exit 1
+            }
           done
-          echo "targets=$(printf '%s\n' "${targets[@]}" | jq -Rnc '[inputs | split("=") | {environment: .[0], branch: .[1]}]')" >> "$GITHUB_OUTPUT"
+          echo "environments=$(printf '%s\n' "${environments[@]}" | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
 
   plan:
-    name: Plan ${{ matrix.environment }} on ${{ matrix.branch }}
+    name: Plan ${{ matrix.environment }}
     needs: environments
     runs-on: ubuntu-24.04
     environment: ${{ matrix.environment }}
@@ -64,14 +61,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.environments.outputs.targets) }}
+        environment: ${{ fromJSON(needs.environments.outputs.environments) }}
     env:
       TARGET_ENVIRONMENT: ${{ matrix.environment }}
-      BRANCH: ${{ matrix.branch }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ matrix.branch }}
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24.22.1'
@@ -118,7 +114,7 @@ jobs:
             echo 'The repository secret OXIDE_ALERTS_SLACK_WEBHOOK_URL is empty, so no notice was sent. Set it to the Slack incoming webhook of the Oxide alerts channel.' >&2
             exit 1
           }
-          text="<!subteam^S0C6WET84RX> Root Terraform of $TARGET_ENVIRONMENT on $BRANCH: $result $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          text="<!subteam^S0C6WET84RX> Root Terraform of $TARGET_ENVIRONMENT on $GITHUB_REF_NAME: $result $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           jq -n --arg text "$text" '{text: $text}' |
             curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK_URL"
       - name: Fail when the environment is not current
