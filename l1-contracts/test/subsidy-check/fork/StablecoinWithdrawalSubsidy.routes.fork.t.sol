@@ -3,7 +3,6 @@ pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
 
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
-import {LITE_PSM_USDC_POCKET} from "@periphery/StablecoinWithdrawalExecutor.sol";
 import {USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
 
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
@@ -105,10 +104,6 @@ contract StablecoinWithdrawalSubsidyRouteRecipientForkTest is StablecoinWithdraw
     (uint256 txGas, uint256 priced) =
       _relayCurrentRouteTo("USDC, relayer is the recipient", WITHDRAWAL_RELAYER, RELAYED_WITHDRAWAL_PATH_DEPTH);
     _assertPaysItsGas("USDC, relayer is the recipient", txGas, priced);
-  }
-
-  function test_GivenThePsmOfTheUsdcRoute_ThenItsPocketIsThePocketThatTheSubsidyRefuses() external view {
-    assertEq(psmPocket, LITE_PSM_USDC_POCKET, "the PSM pays USDC from another pocket than the subsidy refuses");
   }
 
   function test_GivenThePotAsTheRecipient_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction()

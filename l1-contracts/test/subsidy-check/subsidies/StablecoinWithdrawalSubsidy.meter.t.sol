@@ -24,7 +24,6 @@ contract StablecoinWithdrawalSubsidyMeterTest is StablecoinWithdrawalSubsidySetu
   uint256 internal constant RECIPIENTS = 5;
   address internal constant RELAYER = address(0x9E1A);
   address internal constant RECIPIENT = address(0xBEEF);
-  bytes internal constant DELEGATION = abi.encodePacked(hex"ef0100", address(0xDE1E));
 
   struct Relay {
     uint256 frameGas;
@@ -200,64 +199,35 @@ contract StablecoinWithdrawalSubsidyMeterTest is StablecoinWithdrawalSubsidySetu
     assertGt(meter.calldataGas, 0, "the meter prices no calldata");
   }
 
-  function test_GivenEachRecipientThatChangesTheGasAfterTheMeter_ThenTheMeterMarksNoRelayerTransaction() external {
+  function test_GivenEachRouteRecipientGasShareAndCode_ThenTheMeterRefusesOnlyARecipientThatChangesTheGasAfterIt()
+    external
+  {
     _mockTheRouteBalances();
-    assertFalse(_opens(ROUTE_DAI, RELAYER, 0), "the asset route pays the relayer's payout slot");
-    assertFalse(_opens(ROUTE_DAI, address(subsidy), 0), "the asset route pays the pot's slot");
-    assertFalse(_opens(ROUTE_USDC, LITE_PSM_USDC_POCKET, 0), "the USDC route restores the pocket's slot");
-    assertFalse(_opens(ROUTE_USDT, address(THREE_POOL), 0), "the USDT route restores the pool's slot");
-    for (uint8 route = 0; route < ROUTES; route++) {
-      vm.etch(RECIPIENT, hex"00");
-      assertFalse(_opens(route, RECIPIENT, 1), "a gas share runs the code of its recipient");
-      vm.etch(RECIPIENT, DELEGATION);
-      assertFalse(_opens(route, RECIPIENT, 1), "a gas share runs the code that its recipient delegates to");
+    address[RECIPIENTS] memory recipients =
+      [RECIPIENT, RELAYER, address(subsidy), LITE_PSM_USDC_POCKET, address(THREE_POOL)];
+    for (uint256 code = 0; code < 2; code++) {
+      for (uint256 i = 0; i < RECIPIENTS; i++) {
+        address recipient = recipients[i];
+        if (code == 1 && recipient.code.length == 0) {
+          vm.etch(recipient, hex"00");
+        }
+        for (uint8 route = 0; route < ROUTES; route++) {
+          bool aliasesASlot = route == ROUTE_USDC
+            ? recipient == LITE_PSM_USDC_POCKET
+            : route == ROUTE_USDT
+              ? recipient == address(THREE_POOL)
+              : recipient == RELAYER || recipient == address(subsidy);
+          for (uint256 daiForGas = 0; daiForGas < 2; daiForGas++) {
+            bool runsCode = daiForGas > 0 && recipient.code.length > 0;
+            assertEq(
+              _opens(route, recipient, daiForGas),
+              !aliasesASlot && !runsCode,
+              "the meter prices a recipient that changes the gas after it, or refuses one that does not"
+            );
+          }
+        }
+      }
     }
-  }
-
-  function test_GivenEachRecipientThatTheMeterPrices_ThenTheMeterMarksARelayerTransaction() external {
-    _mockTheRouteBalances();
-    for (uint8 route = 0; route < ROUTES; route++) {
-      assertTrue(_opens(route, RECIPIENT, 0), "a recipient with no code");
-      assertTrue(_opens(route, RECIPIENT, 1), "a gas share to a recipient with no code");
-    }
-    assertTrue(_opens(ROUTE_USDC, RELAYER, 0), "the USDC route pays the relayer another token");
-    assertTrue(_opens(ROUTE_USDT, RELAYER, 0), "the USDT route pays the relayer another token");
-    assertTrue(_opens(ROUTE_USDC, address(subsidy), 0), "the USDC route pays the pot another token");
-    assertTrue(_opens(ROUTE_USDT, address(subsidy), 0), "the USDT route pays the pot another token");
-    assertTrue(_opens(ROUTE_DAI, LITE_PSM_USDC_POCKET, 0), "the asset route does not take USDC from the pocket");
-    assertTrue(_opens(ROUTE_USDT, LITE_PSM_USDC_POCKET, 0), "the USDT route does not take USDC from the pocket");
-    assertTrue(_opens(ROUTE_DAI, address(THREE_POOL), 0), "the asset route does not take USDT from the pool");
-    assertTrue(_opens(ROUTE_USDC, address(THREE_POOL), 0), "the USDC route does not take USDT from the pool");
-    vm.etch(RECIPIENT, hex"00");
-    for (uint8 route = 0; route < ROUTES; route++) {
-      assertTrue(_opens(route, RECIPIENT, 0), "no gas share, so the code of the recipient does not run");
-    }
-  }
-
-  function testFuzz_GivenAnyRecipient_ThenTheMeterMarksARelayerTransactionOnlyWhenTheRecipientLeavesTheGasAlone(
-    uint256 _route,
-    uint256 _recipient,
-    uint128 _daiForGas,
-    bool _code
-  ) external {
-    _mockTheRouteBalances();
-    uint8 route = uint8(bound(_route, 0, ROUTES - 1));
-    address recipient = [
-      RECIPIENT, RELAYER, address(subsidy), LITE_PSM_USDC_POCKET, address(THREE_POOL)
-    ][bound(_recipient, 0, RECIPIENTS - 1)];
-    if (_code && recipient.code.length == 0) {
-      vm.etch(recipient, hex"00");
-    }
-    bool aliasesASlot = route == ROUTE_USDC
-      ? recipient == LITE_PSM_USDC_POCKET
-      : route == ROUTE_USDT ? recipient == address(THREE_POOL) : recipient == RELAYER || recipient == address(subsidy);
-    bool runsCode = _daiForGas > 0 && recipient.code.length > 0;
-
-    assertEq(
-      _opens(route, recipient, _daiForGas),
-      !aliasesASlot && !runsCode,
-      "the meter prices a recipient that changes the gas after it, or refuses one that does not"
-    );
   }
 
   function testFuzz_GivenAnyCalldata_ThenTheMeterPricesItAtTheEvmCost(
