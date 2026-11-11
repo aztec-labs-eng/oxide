@@ -20,6 +20,7 @@ import {
 } from 'viem';
 
 import { readUsdPerEth, weiToUSD } from './eth_usd_price_feed.js';
+import type { PortalTokenPrice } from './partial_epoch_proof_profit.js';
 
 /**
  * The most calldata gas that a `uint256` argument adds when it changes from zero to a nonzero value: 32 bytes at 16
@@ -115,6 +116,22 @@ export interface L1OperationQuoteBlock {
  */
 export function gasCostInToken(gasToCover: bigint, gasPrice: bigint, tokenWeiPerEth: bigint): bigint {
   return (gasToCover * gasPrice * tokenWeiPerEth + WEI_PER_ETH - 1n) / WEI_PER_ETH;
+}
+
+/** The direction to round a division. */
+export type Rounding = 'up' | 'down';
+
+/**
+ * The units of a token that one ETH is worth: `tokenWeiPerEth` of `OperationExecutor.execute`. `ethPrice` is USD per
+ * ETH, scaled to 18 decimals. Rounds up by default. Throws when the token has no USD value.
+ */
+export function tokenUnitsPerEth(ethPrice: bigint, price: PortalTokenPrice, rounding: Rounding = 'up'): bigint {
+  if (price.usdPerToken <= 0n) {
+    throw new Error(`refusing to price gas in a token worth ${price.usdPerToken} USD`);
+  }
+  const scaled = ethPrice * 10n ** BigInt(price.decimals);
+  const remainder = rounding === 'up' ? price.usdPerToken - 1n : 0n;
+  return (scaled + remainder) / price.usdPerToken;
 }
 
 /** The gas limit of a simulation that sets none: the gas limit of the quote block, capped at 15M gas. */

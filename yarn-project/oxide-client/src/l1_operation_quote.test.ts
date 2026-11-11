@@ -17,6 +17,7 @@ import {
   quoteL1Operation,
   readOperationExecutorVersion,
   simulateL1Operation,
+  tokenUnitsPerEth,
 } from './l1_operation_quote.js';
 
 const EXECUTOR = '0x00000000000000000000000000000000000000e1' as Address;
@@ -32,6 +33,7 @@ const BASE_FEE = 1_500_000_000n;
 const PRIORITY_FEE = 100_000_000n;
 const USD_PER_ETH = 3_000n * 10n ** 8n;
 const L1_TIMESTAMP = 1_700_000_000n;
+const USD = 10n ** 18n;
 
 function fakeClient(call: Record<string, unknown>, priorityFee = PRIORITY_FEE) {
   const simulateBlocks = jest.fn((_args: unknown) => Promise.resolve([{ calls: [call] }]));
@@ -290,5 +292,35 @@ describe('L1 operation gas limit', () => {
     for (const gasUsed of [21_000n, 100_001n, 2_892_587n]) {
       expect(minGasToCover(l1OperationGasLimit(gasUsed, quoteBlock))).toBeLessThanOrEqual(gasUsed);
     }
+  });
+});
+
+describe('tokenUnitsPerEth', () => {
+  it('is the ETH price in whole tokens, at the decimals of the token', () => {
+    expect(tokenUnitsPerEth(3_000n * USD, { usdPerToken: USD, decimals: 18 })).toBe(3_000n * 10n ** 18n);
+    expect(tokenUnitsPerEth(3_000n * USD, { usdPerToken: USD, decimals: 6 })).toBe(3_000n * 10n ** 6n);
+  });
+
+  it('charges fewer units of a token that is worth more than one USD', () => {
+    // An sUSDS share at 1.05 USDS: 3000 USD buys 2857.142857... shares.
+    expect(tokenUnitsPerEth(3_000n * USD, { usdPerToken: 105n * 10n ** 16n, decimals: 18 })).toBe(
+      2_857_142_857_142_857_142_858n,
+    );
+  });
+
+  it('rounds up by default', () => {
+    expect(tokenUnitsPerEth(1n, { usdPerToken: 3n, decimals: 0 })).toBe(1n);
+    expect(tokenUnitsPerEth(1n, { usdPerToken: 3n, decimals: 0 }, 'up')).toBe(1n);
+  });
+
+  it('rounds down when asked to', () => {
+    expect(tokenUnitsPerEth(1n, { usdPerToken: 3n, decimals: 0 }, 'down')).toBe(0n);
+    expect(tokenUnitsPerEth(3_000n * USD, { usdPerToken: 105n * 10n ** 16n, decimals: 18 }, 'down')).toBe(
+      2_857_142_857_142_857_142_857n,
+    );
+  });
+
+  it('refuses a token with no USD value', () => {
+    expect(() => tokenUnitsPerEth(3_000n * USD, { usdPerToken: 0n, decimals: 18 })).toThrow(/refusing to price gas/);
   });
 });
