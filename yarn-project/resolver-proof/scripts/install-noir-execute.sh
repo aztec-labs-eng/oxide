@@ -8,7 +8,7 @@
 # executor solves that artifact to the same witness as the wasm solver, so ci-jest validates a bump. The
 # resolver-service image and .github/workflows/ci-jest.yml both run this script.
 #
-# Linux only.
+# Linux and macOS.
 set -euo pipefail
 
 NOIR_EXECUTE_VERSION=1.0.0-rc.3
@@ -19,19 +19,20 @@ dest=${1:-}
   exit 1
 }
 
-[ "$(uname -s)" = Linux ] || {
-  echo "$0 installs the linux release only" >&2
-  exit 1
-}
-
-case "$(uname -m)" in
-  x86_64) target=x86_64-unknown-linux-gnu ;;
-  aarch64) target=aarch64-unknown-linux-gnu ;;
+case "$(uname -s):$(uname -m)" in
+  Linux:x86_64) target=x86_64-unknown-linux-gnu ;;
+  Linux:aarch64) target=aarch64-unknown-linux-gnu ;;
+  Darwin:x86_64) target=x86_64-apple-darwin ;;
+  Darwin:arm64) target=aarch64-apple-darwin ;;
   *)
-    echo "no noir release for architecture '$(uname -m)'" >&2
+    echo "no noir release for '$(uname -s):$(uname -m)'" >&2
     exit 1
     ;;
 esac
+
+if [ -x "$dest" ] && [ "$("$dest" --version)" = "noir-execute version = ${NOIR_EXECUTE_VERSION}" ]; then
+  exit 0
+fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -40,8 +41,8 @@ url="https://github.com/noir-lang/noir/releases/download/v${NOIR_EXECUTE_VERSION
 echo "Installing noir-execute ${NOIR_EXECUTE_VERSION} (${target}) to ${dest}"
 curl -fsSL --retry 3 -o "$tmp/noir.tar.gz" "$url"
 
-# The archive holds every binary of the release, each under a ./ prefix in the linux archives.
-tar xzf "$tmp/noir.tar.gz" -C "$tmp" ./noir-execute
+# The archive holds every binary of the release.
+tar xzf "$tmp/noir.tar.gz" -C "$tmp"
 install -m 755 "$tmp/noir-execute" "$dest"
 
 got=$("$dest" --version)

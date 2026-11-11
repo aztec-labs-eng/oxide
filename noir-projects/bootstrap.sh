@@ -114,7 +114,7 @@ build() {
   done
 
   # Package outputs are separate; shared tool caches provide their own locking.
-  parallel --will-cite --tag --line-buffer --halt now,fail=1 -j "$jobs" "$PWD/bootstrap.sh" ::: "${projects[@]}"
+  parallel --will-cite --tag --line-buffer --halt now,fail=1 -j "$jobs" ./bootstrap.sh ::: "${projects[@]}"
 }
 
 format() {

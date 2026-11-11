@@ -54,11 +54,15 @@ function lastWord(text: string): string {
 // The factory's constructor creates its OxideAccount implementation, whose immutables hold its own address and
 // chain ID. Deploying the built initcode through the same CREATE2 factory and salt on a local chain with the target
 // chain ID yields the exact parent and child runtimes that Etherplan pins before signing.
-export async function computeAccountFactoryPins(chainId: number, mixer: string): Promise<AccountFactoryPins> {
+export async function computeAccountFactoryPins(
+  chainId: number,
+  mixer: string,
+  artifactFile = artifact,
+): Promise<AccountFactoryPins> {
   requireValue(Number.isSafeInteger(chainId) && chainId > 0, 'invalid chain ID');
   requireValue(/^[!-~]+$/.test(mixer), 'invalid Etherplan mixer');
   const compiled = record(
-    parseJson(readFileSync(path.join(root, artifact)), 'account factory artifact'),
+    parseJson(readFileSync(path.join(root, artifactFile)), 'account factory artifact'),
     'account factory artifact',
   );
   const initcode = stringField(
