@@ -149,7 +149,7 @@ describe('e2e_multi_step_withdrawal', () => {
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'defers a multi-step withdrawal while gas is above the headroom of its quoted tip, then finalizes it when gas falls, swapping the remainder on Curve',
+    'defers a quoted Curve withdrawal during a gas spike, then finalizes it when gas falls',
     async () => {
       const l1 = await deployExecutorAndCurvePool();
       const { contract: broadcaster } = await BroadcasterContract.deploy(rollupSetup.context.wallet).send({
@@ -206,22 +206,25 @@ describe('e2e_multi_step_withdrawal', () => {
           buildUserPayload: relayerTip => withdrawalFor(relayerTip).userPayload,
         });
         expect(quote.baseFeePerGas).toBeLessThanOrEqual(QUOTE_BASE_FEE);
+
         // One L2 tx initiates the withdrawal and broadcasts its finalization request.
         const { receipt, withdrawals } = await portal.prebuiltOps(withdrawalFor(quote.relayerTip)).submit(alice);
         const { operationId } = withdrawals[0].finalizationRequest!;
         await relayer.waitForOperation(operationId, row => row.status === 'waiting');
 
+        // The spike starts after the L2 tx: the sequencer of this suite publishes no block while the base fee is held.
         // The relayer cannot quote the withdrawal before the proof, so its first quote sees the spike.
         const stopSpike = await holdL1BaseFee(rollupSetup, SPIKE_BASE_FEE);
         try {
           await rollupSetup.waitForReceiptProven(receipt);
           await expectDeferred(relayer, operationId);
+          expect(await portal.getPublicTokenBalance(relayer.relayer)).toBe(0n);
         } finally {
           await stopSpike();
+          // Gas falls back to the base fee of the quote, also for the next test if this one fails.
+          await setNextL1BaseFee(rollupSetup, quote.baseFeePerGas, { mine: true });
         }
 
-        // Gas falls back to the base fee of the quote.
-        await setNextL1BaseFee(rollupSetup, quote.baseFeePerGas, { mine: true });
         await relayer.waitForOperation(operationId, row => row.status === 'executed');
         await assertEveryoneWasPaid(l1, relayer, quote.relayerTip);
         // The relayer's floor accepted the tip, and the quoted gas bound covers the gas that the relayer covered.
