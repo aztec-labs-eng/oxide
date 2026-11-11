@@ -25,19 +25,15 @@ import { PAR_TOKEN_PRICE, type PortalTokenPrice } from './partial_epoch_proof_pr
  *
  *   gas bound × (base fee + priority fee) × headroom
  *
- * The gas bound is an upper limit of the `gasToCover` of the relayer. The price is the price that the relayer quotes
- * at, from the same functions. The headroom pays for a gas price that rises until the proof. A tip that is too low
- * does not lose funds: the relayer defers the withdrawal until the gas price falls.
+ * The gas bound is the most `gasToCover` that the wallet expects from the relayer. The price is the price that the
+ * relayer quotes at, from the same functions. The headroom pays for a gas price that rises until the proof. A tip that
+ * is too low does not lose funds: the relayer defers the withdrawal until the gas price falls.
  *
  * Every live portal has an `OperationExecutor` that prices `gasToCover` at the gas price of the transaction. This
  * module does not quote for an older executor, which requires the gas at the fee ceiling.
  */
 
-/**
- * How much more than the gas cost at the quote block the tip pays, in percent. On 14 days of mainnet base fees to
- * block 26,394,417, 93% of the tips with this headroom cover the gas cost 40 minutes after the quote, and 95% do
- * after 20 minutes.
- */
+/** How much more than the gas cost at the quote block the tip pays, in percent. */
 export const RELAYER_TIP_HEADROOM_PERCENT = 50n;
 
 /**
@@ -164,8 +160,8 @@ export interface MultiStepRouteSimulation {
  * Limits of the result:
  * - It is the gas of the route only if its steps use the same gas in the withdrawal. A step that reads `tx.origin`,
  *   the gas left, or the state of the withdrawal can use a different amount.
- * - A route of more than about 500,000 gas that requires almost 3/2 of the gas that it uses can pass here and still
- *   make the relayer raise the gas limit.
+ * - A route that requires almost 3/2 of the gas that it uses can pass here and still make the relayer raise the gas
+ *   limit.
  * In these cases the tip can be too low, and the relayer defers the withdrawal.
  */
 export async function simulateMultiStepRouteGas(
@@ -185,8 +181,8 @@ export async function simulateMultiStepRouteGas(
 }
 
 /**
- * The gas bound of a multi-step withdrawal whose route uses `routeGas` in {@link simulateMultiStepRouteGas}: an upper
- * limit of the `gasToCover` of the relayer.
+ * The gas bound of a multi-step withdrawal whose route uses `routeGas` in {@link simulateMultiStepRouteGas}, with the
+ * limits of that function.
  */
 export function multiStepWithdrawalGasBound(routeGas: bigint, userPayload: Hex): bigint {
   const payloadBytes = size(userPayload);
