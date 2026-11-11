@@ -103,23 +103,31 @@ test('every seed pins an ETH/USD feed, also when withdrawal subsidy is disabled'
   );
 });
 
-test('the withdrawal subsidies of a bridge take their pricing from the seed', () => {
+test('each withdrawal subsidy of a bridge takes its own pricing from the seed', () => {
   const file = path.join(root, 'environments/deployments/seeds/dev/bridges/example.json');
   const source = exampleDocument(file);
   const pricing = {
     ...source.policies.pricing,
     withdrawalSubsidyStartPriceWei: '11',
     maxSubsidyPerWithdrawal: '12',
+    stablecoinWithdrawalSubsidyStartPriceWei: '21',
+    maxSubsidyPerStablecoinWithdrawal: '22',
     refundSubsidyStartPriceWei: '31',
     maxSubsidyPerRefund: '32',
   };
   const policies = { ...source.policies, pricing };
-  const withdrawal = { startPriceWei: '11', maxSubsidy: '12' };
   const refund = { startPriceWei: '31', maxSubsidy: '32' };
   assert.deepEqual(withdrawalSubsidyPricing(parseSeedDocument({ ...source, policies })), {
-    withdrawalFlowPricing: [withdrawal, refund, refund, refund],
-    stablecoinWithdrawalPricing: withdrawal,
+    withdrawalFlowPricing: [{ startPriceWei: '11', maxSubsidy: '12' }, refund, refund, refund],
+    stablecoinWithdrawalPricing: { startPriceWei: '21', maxSubsidy: '22' },
   });
+  for (const field of ['stablecoinWithdrawalSubsidyStartPriceWei', 'maxSubsidyPerStablecoinWithdrawal']) {
+    const { [field]: _, ...shared } = pricing;
+    assert.throws(
+      () => parseSeedDocument({ ...source, policies: { ...source.policies, pricing: shared } }),
+      /policies.pricing has missing or unexpected fields/,
+    );
+  }
 
   const zero = { startPriceWei: '0', maxSubsidy: '0' };
   const disabled = { ...source.deployment, withdrawalSubsidyEnabled: false };

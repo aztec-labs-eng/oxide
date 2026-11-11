@@ -59,8 +59,8 @@ export type SubsidyPricing = { startPriceWei: string; maxSubsidy: string };
 
 // The pricing that deploy_bridge sets on each withdrawal subsidy of a bridge, from the pricing policy of its seed. The
 // plain withdrawal executor's subsidy has a pricing for each flow, in IExecutor.Flow order: the withdrawal, then the
-// three refunds. The stablecoin withdrawal executor's subsidy pays only withdrawals, so it gets the withdrawal pricing.
-// A seed without the withdrawal subsidy keeps zero pricing, so the subsidies pay nothing.
+// three refunds. The stablecoin withdrawal executor's subsidy pays only withdrawals, and it has its own withdrawal
+// pricing in the seed. A seed without the withdrawal subsidy keeps zero pricing, so the subsidies pay nothing.
 export function withdrawalSubsidyPricing(document: BridgeSeedDocument): {
   withdrawalFlowPricing: SubsidyPricing[];
   stablecoinWithdrawalPricing: SubsidyPricing;
@@ -70,7 +70,13 @@ export function withdrawalSubsidyPricing(document: BridgeSeedDocument): {
     document.deployment.withdrawalSubsidyEnabled ? { startPriceWei, maxSubsidy } : { startPriceWei: '0', maxSubsidy: '0' };
   const withdrawal = priced(pricing.withdrawalSubsidyStartPriceWei, pricing.maxSubsidyPerWithdrawal);
   const refund = priced(pricing.refundSubsidyStartPriceWei, pricing.maxSubsidyPerRefund);
-  return { withdrawalFlowPricing: [withdrawal, refund, refund, refund], stablecoinWithdrawalPricing: withdrawal };
+  return {
+    withdrawalFlowPricing: [withdrawal, refund, refund, refund],
+    stablecoinWithdrawalPricing: priced(
+      pricing.stablecoinWithdrawalSubsidyStartPriceWei,
+      pricing.maxSubsidyPerStablecoinWithdrawal,
+    ),
+  };
 }
 
 // Bridge Etherplan inputs: the environment's L1 and Registry from environments/profiles/<environment>.json, the bridge's

@@ -4,8 +4,8 @@ A deposit flow is one execution variant (a row of gas.json) of one intent of one
 whose profile is on chain 1. Its fee is the row's sweep tip, and its config is the deposit policy of the row's bridge.
 
 A withdrawal flow is one execution variant of the withdrawals of one bridge with a withdrawal subsidy, in an environment
-whose profile is on chain 1. Its config is the withdrawal pricing of the bridge, and its tip is the relayer tip that a
-wallet puts in each withdrawal (`WITHDRAWAL_TIP`).
+whose profile is on chain 1. Its config is the stablecoin withdrawal pricing of the bridge, and its tip is the relayer
+tip that a wallet puts in each withdrawal (`WITHDRAWAL_TIP`).
 
 The gas row of a flow gives two upper bounds that forge pins: `coverGas`, on the gas that the relayer submits to cover,
 and `unpricedGas`, on that gas less the gas that the subsidy prices.
@@ -302,8 +302,8 @@ def withdrawal_flows() -> tuple[list[WithdrawalFlow], list[str], list[str]]:
                 notes.append(f"{where}: no withdrawal subsidy")
                 continue
             pricing = seed.get("policies", {}).get("pricing", {})
-            start = pricing.get("withdrawalSubsidyStartPriceWei")
-            cap = pricing.get("maxSubsidyPerWithdrawal")
+            start = pricing.get("stablecoinWithdrawalSubsidyStartPriceWei")
+            cap = pricing.get("maxSubsidyPerStablecoinWithdrawal")
             if _pending(start) or _pending(cap) or _pending(deployment.get("withdrawalFee")):
                 notes.append(f"{where}: no withdrawal flows (the withdrawal fee or pricing is pending)")
                 continue
@@ -312,8 +312,8 @@ def withdrawal_flows() -> tuple[list[WithdrawalFlow], list[str], list[str]]:
             if key is None:
                 problems.append(f"{where}: no withdrawal gas rows for the token {underlying}. Add them, with pins")
                 continue
-            start = _number(start, f"{bridge.name} withdrawalSubsidyStartPriceWei", problems)
-            cap = _number(cap, f"{bridge.name} maxSubsidyPerWithdrawal", problems)
+            start = _number(start, f"{bridge.name} stablecoinWithdrawalSubsidyStartPriceWei", problems)
+            cap = _number(cap, f"{bridge.name} maxSubsidyPerStablecoinWithdrawal", problems)
             variants = {v: g for v, g in gas.items() if g["row"] == key}
             if not variants:
                 problems.append(f"{where}: no withdrawal gas row in gas.json. Add one, with its forge pin")
