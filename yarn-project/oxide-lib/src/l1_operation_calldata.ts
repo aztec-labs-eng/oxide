@@ -135,10 +135,11 @@ export async function l1OperationLogTag(): Promise<Tag> {
 
 /**
  * The L1 operations that `broadcaster` enqueued in the tx. One tx can also carry the broadcasts of another deployment,
- * and that deployment's relayer executes them. Malformed candidates (e.g. a garbage byte length) are skipped.
+ * and that deployment's relayer executes them. Malformed candidates (e.g. a garbage byte length) are skipped. It reads
+ * only the public calls of the tx.
  */
 export function extractL1Operations(
-  tx: Tx,
+  tx: Pick<Tx, 'getPublicCallRequestsWithCalldata'>,
   selector: FunctionSelector,
   broadcaster: AztecAddress,
 ): BroadcastL1Operation[] {

@@ -1,8 +1,9 @@
 import type { Fr } from '@aztec-labs/aztec.js/fields';
-import type { TxEffect, TxHash } from '@aztec-labs/stdlib/tx';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { extractWithdrawalMessageHashes } from '@oxide/oxide-lib/da_extractors.js';
 import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
+import type { TeeTxEffect } from '@oxide/oxide-lib/tx_effect_hint.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import {
   type WithdrawalFinalizationData,
@@ -10,7 +11,6 @@ import {
   toOutboxWithdrawal,
 } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
-import type { ChainDataSource } from './chain_data_source.js';
 import { PermanentError } from './errors.js';
 
 /**
@@ -37,15 +37,23 @@ export interface LocatedWithdrawalMessage {
 export type VerifiedWithdrawalInTx = WithdrawalInTx & LocatedWithdrawalMessage;
 
 /**
+ * Serves the tx effect that {@link verifyWithdrawalInTx} reads. The check reads the part of the tx effect that the
+ * enclave reads, so a `ChainDataSource` is a source, and so is a caller that keeps only that part.
+ */
+export interface WithdrawalTxEffectSource {
+  getTxEffect(txHash: TxHash): Promise<{ data: TeeTxEffect } | undefined>;
+}
+
+/**
  * Recompute the withdrawal message from the finalization data and require that the tx attested it (operation DA) and
  * sent it (L2-to-L1 messages). Throws a {@link PermanentError} on a mismatch: tx effects are immutable, so the data can
  * never become valid for this tx.
  */
 export async function verifyWithdrawalInTx(
-  chain: Pick<ChainDataSource, 'getTxEffect'>,
+  chain: WithdrawalTxEffectSource,
   portal: PortalDomain,
   withdrawal: WithdrawalInTx,
-  effect?: TxEffect,
+  effect?: TeeTxEffect,
 ): Promise<LocatedWithdrawalMessage> {
   const txEffect = effect ?? (await chain.getTxEffect(withdrawal.txHash))?.data;
   if (!txEffect) {

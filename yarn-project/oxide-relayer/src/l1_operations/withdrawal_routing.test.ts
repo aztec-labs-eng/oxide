@@ -129,8 +129,9 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
    * The workers of two Portals on one Broadcaster, as `runRelayer` starts them: they share the reads of the broadcast
    * txs. The initiation tx sent one withdrawal to the Portal of `named`, and broadcast its finalization request with
    * `FORWARDER` as the target. A test changes `serves` between polls to change what the Aztec node serves.
+   * `maxKeptFields` is the limit of the shared reads. The default is the limit of a relayer.
    */
-  async function sharedBroadcaster() {
+  async function sharedBroadcaster(maxKeptFields?: number) {
     const [otherPortal, namedPortal] = [await portalDomain(), await portalDomain()];
     const withdrawal = plainWithdrawalFinalizationData(EthAddress.random());
     const initiation = await initiationFixture(namedPortal, [withdrawal], [withdrawal], {
@@ -182,7 +183,7 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
     };
     const l1 = l1Client();
     const router = new L1OperationRouter(quietLog);
-    const broadcastReads = new SharedBroadcastReads(node as unknown as AztecNode);
+    const broadcastReads = new SharedBroadcastReads(node as unknown as AztecNode, maxKeptFields);
 
     const startWorker = async (label: string, domain: PortalDomain) => {
       const store = await openStore();
@@ -271,6 +272,19 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
 
     expect(named.sendTransaction).toHaveBeenCalledTimes(1);
     expect(node.getTxByHash).toHaveBeenCalledTimes(1);
+  });
+
+  it('is sent by its worker when the shared reads are over their limit, and then each scan fetches it', async () => {
+    // With a limit of one field, the reads forget each answer when they get it.
+    const { other, named, node } = await sharedBroadcaster(1);
+    await other.relayer.runOnce();
+    await named.relayer.runOnce();
+    await other.relayer.runOnce();
+
+    expect(named.sendTransaction).toHaveBeenCalledTimes(1);
+    expect(other.sendTransaction).not.toHaveBeenCalled();
+    // The two scans of the other worker and the scan of the named worker.
+    expect(node.getTxByHash).toHaveBeenCalledTimes(3);
   });
 
   it('is sent by its worker when a later block includes the tx again with another tx effect', async () => {

@@ -8,7 +8,11 @@ import { buildWithdrawalFinalizationCalldata } from '@oxide/oxide-client/atlatl/
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { PermanentError } from '@oxide/oxide-client/errors.js';
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
-import { type WithdrawalInTx, verifyWithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
+import {
+  type WithdrawalInTx,
+  type WithdrawalTxEffectSource,
+  verifyWithdrawalInTx,
+} from '@oxide/oxide-client/withdrawal_in_tx.js';
 import { encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
 import { decodeFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
@@ -64,7 +68,7 @@ export class WithdrawalCompletion {
    */
   async isForAnotherPortal(
     request: Pick<PendingL1Operation, 'l2TxHash' | 'calldata'>,
-    chain: Pick<ChainDataSource, 'getTxEffect'> = this.chain,
+    chain: WithdrawalTxEffectSource = this.chain,
   ): Promise<boolean> {
     try {
       await verifyWithdrawalInTx(chain, await this.portal.getPortalDomain(), this.#decodeRequest(request));
