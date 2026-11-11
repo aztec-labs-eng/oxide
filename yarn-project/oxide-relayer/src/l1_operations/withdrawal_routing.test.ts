@@ -4,7 +4,7 @@ import type { AztecNode } from '@aztec-labs/aztec.js/node';
 import type { Logger } from '@aztec-labs/foundation/log';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { BlockHash } from '@aztec-labs/stdlib/block';
-import type { TxHash } from '@aztec-labs/stdlib/tx';
+import { TxEffect, type TxHash } from '@aztec-labs/stdlib/tx';
 
 import { OperationExecutorAbi } from '@oxide/l1-contracts';
 import { L1OperationCondition, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -137,24 +137,38 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
       target: FORWARDER,
       payoutToken: PAYOUT_TOKEN,
     });
-    const serves = { txEffect: 'served' as 'served' | 'missing' | 'rejected', broadcastTx: true, proven: PROVEN };
+    const serves = {
+      /** `unattested` is a tx effect that has no withdrawal attestation, as for a tx that reverted. */
+      txEffect: 'served' as 'served' | 'missing' | 'rejected' | 'unattested',
+      broadcastTx: true,
+      proven: PROVEN,
+      /** The block that has the initiation tx. */
+      block: { number: BROADCAST_BLOCK, hash: BlockHash.ZERO },
+    };
     const node = {
       getTxByHash: jest.fn((hash: TxHash) => (serves.broadcastTx ? initiation.node.getTxByHash(hash) : undefined)),
-      getTxEffect: jest.fn((hash: TxHash) => {
+      getTxEffect: jest.fn(async (hash: TxHash) => {
         if (serves.txEffect === 'rejected') {
-          return Promise.reject(new Error('node unavailable'));
+          throw new Error('node unavailable');
         }
-        return serves.txEffect === 'missing' ? Promise.resolve(undefined) : initiation.node.getTxEffect(hash);
+        const served = serves.txEffect === 'missing' ? undefined : await initiation.node.getTxEffect(hash);
+        if (!served) {
+          return undefined;
+        }
+        const unattested = TxEffect.empty();
+        unattested.txHash = hash;
+        const data = serves.txEffect === 'unattested' ? unattested : served.data;
+        return { ...served, data, l2BlockHash: serves.block.hash };
       }),
       getBlockNumber: (status?: string) => Promise.resolve(status === 'proven' ? serves.proven : HEAD),
       getPublicLogsByTags: (query: { fromBlock: number; toBlock: number }) => {
-        const inRange = query.fromBlock <= BROADCAST_BLOCK && query.toBlock > BROADCAST_BLOCK;
+        const inRange = query.fromBlock <= serves.block.number && query.toBlock > serves.block.number;
         // The log names the block of the tx effect that the node serves.
         const log = {
           logData: [Fr.random()],
           txHash: initiation.txHash,
-          blockNumber: BROADCAST_BLOCK,
-          blockHash: BlockHash.ZERO,
+          blockNumber: serves.block.number,
+          blockHash: serves.block.hash,
         };
         return Promise.resolve([inRange ? [log] : []]);
       },
@@ -244,6 +258,32 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
     expect(node.getTxByHash).toHaveBeenCalledTimes(1);
     // One read for the syncers, and one for the Outbox check of the named worker.
     expect(node.getTxEffect).toHaveBeenCalledTimes(2);
+  });
+
+  it('is fetched once when the two workers scan at the same time', async () => {
+    const { other, named, node } = await sharedBroadcaster();
+    await Promise.all([other.relayer.runOnce(), named.relayer.runOnce()]);
+
+    expect(named.sendTransaction).toHaveBeenCalledTimes(1);
+    expect(node.getTxByHash).toHaveBeenCalledTimes(1);
+  });
+
+  it('is sent by its worker when a later block includes the tx again with another tx effect', async () => {
+    const { other, named, operationId, serves, node } = await sharedBroadcaster();
+    // The tx effect of the first block has no withdrawal attestation, so each worker leaves the request.
+    serves.txEffect = 'unattested';
+    await other.relayer.runOnce();
+    await named.relayer.runOnce();
+    await expect(named.store.getPendingL1Operation(operationId)).resolves.toBeUndefined();
+
+    Object.assign(serves, { txEffect: 'served', block: { number: BROADCAST_BLOCK + 1, hash: BlockHash.random() } });
+    await other.relayer.runOnce();
+    await named.relayer.runOnce();
+
+    expect(named.sendTransaction).toHaveBeenCalledTimes(1);
+    expect(other.sendTransaction).not.toHaveBeenCalled();
+    // The tx hash names the tx, so the workers fetch it once. They read the tx effect of each block.
+    expect(node.getTxByHash).toHaveBeenCalledTimes(1);
   });
 
   it.each(['missing', 'rejected'] as const)(
