@@ -13,7 +13,8 @@
     "start": "node ./dest/bin/oxide-relayer.js run",
     "lint": "../node_modules/.bin/eslint --cache ./src",
     "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src",
-    "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --runInBand"
+    "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --runInBand",
+    "test:bench": "LOG_LEVEL=${LOG_LEVEL:-silent} NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --testRegex='./src/.*\\.bench\\.ts$' --runInBand --forceExit"
   },
   "dependencies": {
     "@aztec-labs/aztec.js": "6.0.0",
