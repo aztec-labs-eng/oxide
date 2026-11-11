@@ -5,6 +5,7 @@ import { TestERC20Abi } from '@oxide/l1-contracts';
 import type { PendingL1Operation } from '@oxide/oxide-relayer';
 
 import { expect } from '@jest/globals';
+import { readFileSync } from 'node:fs';
 import { type Address, type Hex, parseGwei } from 'viem';
 
 import { type L1BaseFeeStep, RELAYER_QUIET_PRIORITY_FEE_PER_GAS, holdL1BaseFee, setEthUsdPrice } from './l1/gas.js';
@@ -50,6 +51,32 @@ export const GAS_LADDER: GasRung[] = [
   { name: '5 gwei, rising a step each block', baseFeeWei: parseGwei('5'), step: 'rise' },
   { name: '5 gwei, falling a step each block', baseFeeWei: parseGwei('5'), step: 'fall' },
 ];
+
+/**
+ * The target corner of the subsidy check (`l1-contracts/subsidy-check/flows.py`): a 5 gwei base fee and ETH at $5,000.
+ * The check tests each flow there with a 1 token-wei margin, at the gas bounds of its gas row. A written argument and
+ * the sampled quote property tests extend that to every lower gas price and ETH price.
+ */
+export const CORNER_RUNG: GasRung = {
+  name: 'the target corner (5 gwei, ETH $5,000)',
+  baseFeeWei: parseGwei('5'),
+  step: 'hold',
+  ethUsd: 5_000n,
+};
+
+/** Reads the JSON file at `path`, relative to the repository root. */
+export function readRootJson(path: string) {
+  return JSON.parse(readFileSync(new URL(`../../../../${path}`, import.meta.url), 'utf8'));
+}
+
+/** A gas row of the subsidy check (`l1-contracts/subsidy-check/gas.json`), for one execution variant. */
+export interface GasRow {
+  /** An upper bound on the `gasToCover` that the relayer sends. */
+  coverGas: number;
+  /** An upper bound on `gasToCover` less the gas that the subsidy prices. */
+  unpricedGas: number;
+}
+export const GAS_ROWS: Record<string, GasRow> = readRootJson('l1-contracts/subsidy-check/gas.json').rows;
 
 /** The ETH/USD price, in whole dollars, of a rung that does not set its own: mainnet's on 29 September 2026. */
 export const LADDER_ETH_USD = 2_741n;
