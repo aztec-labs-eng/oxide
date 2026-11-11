@@ -121,8 +121,9 @@ abstract contract MultiStepWithdrawalGasBoundFixture is DaiRelayForkFixture, Rel
 
   function _assertTheFirstGasLimitIsEnough(bytes memory _inner, uint256 _txGas) internal {
     bytes memory outer = abi.encodeCall(OperationExecutor.execute, (_exitTarget(), _inner, _payoutToken(), 0, 0, 0));
+    uint256 intrinsicGas = RelayerTransaction.TX_INTRINSIC_GAS + RelayerTransaction.calldataGas(outer);
     vm.prank(WITHDRAWAL_RELAYER, WITHDRAWAL_RELAYER);
-    (bool ok,) = address(operationExecutor).call{gas: (_txGas * 3) / 2 - RelayerTransaction.TX_INTRINSIC_GAS}(outer);
+    (bool ok,) = address(operationExecutor).call{gas: (_txGas * 3) / 2 - intrinsicGas}(outer);
     assertTrue(ok, "the relayer transaction passes at 3/2 of its gas");
   }
 
