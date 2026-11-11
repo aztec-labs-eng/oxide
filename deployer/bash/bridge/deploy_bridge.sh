@@ -288,7 +288,7 @@ set_subsidy_pricing() {
     cast call "$subsidy" "$getter" "${key[@]}" --rpc-url "$L1_RPC_URL" | cut -d' ' -f1
   }
   [[ $(current_pricing) == "$desired" ]] && return 0
-  : "${OWNER_KEYSTORE:?OWNER_KEYSTORE is required to set the withdrawal subsidy pricing}"
+  : "${OWNER_KEYSTORE:?OWNER_KEYSTORE is required to set the subsidy pricing}"
   [[ -f $OWNER_KEYSTORE ]] || { echo "Owner keystore does not exist: $OWNER_KEYSTORE" >&2; exit 2; }
   password_args=()
   if [[ -n ${OWNER_KEYSTORE_PASSWORD_FILE:-} ]]; then
@@ -302,7 +302,7 @@ set_subsidy_pricing() {
   status=$(jq -er '.status' "$deployment_output_dir/$label.json")
   [[ $status == 0x1 || $status == 1 ]] || { echo "$label failed with status $status" >&2; exit 1; }
   [[ $(current_pricing) == "$desired" ]] || {
-    echo "The withdrawal subsidy pricing of $label differs after $setter" >&2
+    echo "The subsidy pricing of $label differs after $setter" >&2
     exit 1
   }
 }
