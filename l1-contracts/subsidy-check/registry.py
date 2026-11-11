@@ -478,6 +478,13 @@ SUBSIDIES = {
                 "test_GivenTheUsdcRouteWithPsmDust_ThenTheSubsidyPaysItsGas",
                 "test_GivenAZeroTip_ThenTheSubsidyUnderpaysOnlyTheSlotThatTheTipWrites",
             ),
+            *suite(
+                WITHDRAWAL_ROUTES_FORK,
+                "StablecoinWithdrawalSubsidyRouteRecipientForkTest",
+                "test_GivenThePotAsTheRecipient_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction",
+                "test_GivenThePsmPocketAsTheRecipientOfUsdc_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction",
+                "test_GivenThe3poolAsTheRecipientOfUsdtAndDonations_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction",
+            ),
             *WITHDRAWAL_GAS_ROW_PINS,
             *LIVE_WITHDRAWAL_FLOW_TESTS,
             *WITHDRAWAL_SETTLEMENT_TESTS,
