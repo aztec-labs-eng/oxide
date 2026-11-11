@@ -25,7 +25,7 @@ This README uses the terms of [subsidy.md](../../engineering-design-docs/subsidy
 `test/subsidy-check/subsidies/` has a quote test file for each tested subsidy. The tests call the production pricing function. `SubsidyHarnesses.sol` exposes the internal ones. The tests show:
 
 - **No farming**: the subsidy pays at most the gas that it prices (for a migration, plus `targetRelayerProfit`), and at most its cap and its balance.
-- **Liveness**: when the profit and the cap are large enough for the gas of the transaction, and the balance holds the cap, the transaction is live. For the deposit subsidy, [When liveness holds](../../engineering-design-docs/subsidy.md#when-liveness-holds) gives these limits.
+- **Liveness**: when the profit (for a withdrawal, the tip) and the cap are large enough for the gas of the transaction, and the balance holds the cap, the transaction is live. For the deposit subsidy, [When liveness holds](../../engineering-design-docs/subsidy.md#when-liveness-holds) gives these limits.
 - **Lower prices**: a transaction that is live stays live at every lower gas price and ETH price. See [Lower prices](#lower-prices).
 - **Exact quote**: for each input up to 2^128 token-wei, the subsidy is its pricing formula. This includes a gas cost above 2^128 token-wei before the cap applies. No real flow gets near these values, but the code accepts them.
 - **Token decimals**: `tokenWeiPerEth` is the feed price × 10^decimals / 10^8 for a token with 0 to 36 decimals. A quote in a 6-decimal token pays the gas in the units of that token.
@@ -36,6 +36,7 @@ This README uses the terms of [subsidy.md](../../engineering-design-docs/subsidy
 | --- | --- | --- |
 | `DepositSubsidy` | `subsidy`, as [subsidy.md](../../engineering-design-docs/subsidy.md#terms) defines it | `DepositSubsidy.quote.t.sol` |
 | `MigrationSubsidy` | The gas that it measures, plus `targetRelayerProfit`. The subsidy alone pays the relayer. | `MigrationSubsidy.quote.t.sol` |
+| `StablecoinWithdrawalSubsidy` | The gas that it measures, at the part of the gas price above `startPriceWei`. The tip pays the rest. | `StablecoinWithdrawalSubsidy.quote.t.sol` |
 
 - The migration subsidy pays a profit on purpose, so no test requires that a relayer gains nothing, and it has no farm-safety property. `test/periphery/migration/MigrationSubsidy.farmSafety.t.sol` shows that it pays only for a relayer transaction from a frozen portal, one time for each migration, and only at or above `minMigratedAmount`.
 
@@ -45,9 +46,15 @@ The deposit subsidy measures the gas of its own call, and calculates the rest of
 
 ## Farm safety
 
-`SubsidyFarmSafety.sol` sends each caller shape through the real contracts. Only a [relayer transaction](../../engineering-design-docs/subsidy.md#relayer-transaction) may draw from the pot. Every other shape must leave the pot unchanged, and a shape whose operation still runs must run it. Each shape changes one thing from the relayer transaction, so a subsidy that drops that check pays it, unless another contract makes the same check.
+`SubsidyFarmSafety.sol` sends each caller shape through the real contracts. Only a [relayer transaction](../../engineering-design-docs/subsidy.md#relayer-transaction) may draw from the pot. Every other shape must leave the pot unchanged. A shape whose operation still runs must run it, and a shape that the subsidy refuses must revert. Each shape changes one thing from the relayer transaction, so a subsidy that drops that check pays it, unless another contract makes the same check.
 
 To give a subsidy the property, inherit `SubsidyFarmSafety` in its test contract and implement the hooks (see `DepositSubsidy.farmSafety.t.sol`). A shape that only this subsidy has is a hook value. Then name the two tests of the property in the subsidy's entry.
+
+## Withdrawal meter
+
+The withdrawal subsidy measures the gas of its own call, which forwards the withdrawal to the portal, and calculates the rest of the relayer transaction. The user payload of a withdrawal selects a payout route: DAI, USDC or USDT, with or without an ETH gas share. The meter takes the ceiling of the route and subtracts the refunds of the slots that the route restores. `StablecoinWithdrawalSubsidy.meter.t.sol` shows that the priced gas is at most the gas that the transaction is charged, that the ceiling of the route limits it, that each route subtracts its refunds, and that the meter prices calldata at the EVM cost. `StablecoinWithdrawalSubsidy.farmSafety.t.sol` gives it the farm-safety property. A recipient that makes refunds or that is the relayer makes the subsidy price more gas than the transaction is charged, which is a known gap (OX-2413).
+
+The check does not yet test withdrawal liveness at the target: `gas.json`, the corner tests and the settlements have deposit flows only (OX-2313).
 
 ## Write a property test
 
@@ -61,7 +68,7 @@ To give a subsidy the property, inherit `SubsidyFarmSafety` in its test contract
 
 The fuzz tests sample lower prices. This argument covers all of them. [When liveness holds](../../engineering-design-docs/subsidy.md#when-liveness-holds) shows that the deposit subsidy is live at every gas price up to a limit. Thus a transaction that is live at one gas price is live at each lower gas price. A lower ETH price has the same effect as a lower gas price, because the gas cost in tokens is `gasToCover × tx.gasprice × tokenWeiPerEth`. A transaction with less `gasToCover` and less `profitCoveredGas` costs less, so it is live too. The 1 token-wei margin covers the rounding at each price.
 
-The same argument holds for the migration subsidy, with no fee.
+The same argument holds for the migration subsidy, with no fee, and for the withdrawal subsidy, with the tip in place of the profit.
 
 ## Gas rows
 

@@ -160,9 +160,9 @@ resource "check" "plainWithdrawalExecutorFee" {
   BENEFICIARY = contracts.fpcFunder.address
 }
 
-# Stablecoin withdrawal executor: a second executor of the Portal, with the same fee and beneficiary and its own
-# PlainWithdrawalSubsidy. It reads the packed stablecoin payload. The plain withdrawal executor stays the Portal's default,
-# so clients that encode the plain payload keep working.
+# Stablecoin withdrawal executor: a second executor of the Portal, with the same fee and beneficiary. Its constructor
+# creates its StablecoinWithdrawalSubsidy with its first CREATE. It reads the packed stablecoin payload. The plain
+# withdrawal executor is the Portal's default, for clients that encode the plain payload.
 
 resource "contract" "stablecoinWithdrawalExecutor" {
   artifact = "../../dist/l1_contracts/artifacts/StablecoinWithdrawalExecutor.sol/StablecoinWithdrawalExecutor.json"

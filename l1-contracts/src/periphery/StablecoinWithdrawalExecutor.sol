@@ -10,10 +10,11 @@ import {IUniswapV2Pair} from "@uniswap/v2-core/contracts/interfaces/IUniswapV2Pa
 import {IWETH9} from "@uniswap/v4-periphery/src/interfaces/external/IWETH9.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
+import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsidy.sol";
 import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 import {FeeChargingExecutorBase} from "@periphery/FeeChargingExecutorBase.sol";
 import {RecoveryAuthLib} from "@periphery/RecoveryAuthLib.sol";
+import {StablecoinWithdrawalPayloadLib} from "@periphery/StablecoinWithdrawalPayloadLib.sol";
 import {
   ThreePoolLib,
   USDT,
@@ -24,6 +25,7 @@ import {
 } from "@periphery/ThreePoolLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {IMakerPsm} from "@periphery/interfaces/IMakerPsm.sol";
+import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 IMakerPsm constant LITE_PSM_USDC = IMakerPsm(0xf6e72Db5454dd049d0788e411b06CfAF16853042);
@@ -46,12 +48,11 @@ contract StablecoinWithdrawalExecutor is FeeChargingExecutorBase {
 
   event Recovered(bytes32 indexed withdrawalId, address indexed recipient, uint256 amount);
 
-  uint256 internal constant USER_PAYLOAD_BYTES = 101;
   uint256 internal constant RELAYER_PAYLOAD_BYTES = 20;
 
-  uint8 public constant ROUTE_USDC = 0;
-  uint8 public constant ROUTE_USDT = 1;
-  uint8 public constant ROUTE_DAI = 2;
+  uint8 public constant ROUTE_USDC = StablecoinWithdrawalPayloadLib.ROUTE_USDC;
+  uint8 public constant ROUTE_USDT = StablecoinWithdrawalPayloadLib.ROUTE_USDT;
+  uint8 public constant ROUTE_DAI = StablecoinWithdrawalPayloadLib.ROUTE_DAI;
 
   uint256 internal constant WAD = 1e18;
 
@@ -60,17 +61,8 @@ contract StablecoinWithdrawalExecutor is FeeChargingExecutorBase {
 
   bytes32 internal constant RECOVERY_RECIPIENT_SLOT = keccak256("oxide.StablecoinWithdrawalExecutor.recoveryRecipient");
 
-  PlainWithdrawalSubsidy public immutable SUBSIDY;
+  StablecoinWithdrawalSubsidy public immutable SUBSIDY;
   AggregatorV3Interface public immutable PRICE_FEED;
-
-  struct UserPayload {
-    uint8 route;
-    address recipient;
-    uint256 daiForGas;
-    uint256 minOut;
-    bytes32 recoveryCommitment;
-    uint256 relayerTip;
-  }
 
   constructor(
     address _portal,
@@ -79,7 +71,9 @@ contract StablecoinWithdrawalExecutor is FeeChargingExecutorBase {
     address _subsidyOwner,
     AggregatorV3Interface _priceFeed
   ) FeeChargingExecutorBase(_portal, _fee, _feeBeneficiary) {
-    SUBSIDY = new PlainWithdrawalSubsidy(_subsidyOwner, ASSET, address(this), _priceFeed);
+    SUBSIDY = new StablecoinWithdrawalSubsidy(
+      _subsidyOwner, ASSET, _portal, address(this), keccak256(type(OperationExecutor).runtimeCode), _priceFeed
+    );
     PRICE_FEED = _priceFeed;
   }
 
@@ -97,7 +91,7 @@ contract StablecoinWithdrawalExecutor is FeeChargingExecutorBase {
   ) external {
     require(_args.content.executor == address(this), Errors.StablecoinWithdrawalExecutor__NotThisExecutor());
     require(_recipient != address(0), Errors.StablecoinWithdrawalExecutor__ZeroRecoveryRecipient());
-    bytes32 recoveryCommitment = _decodeUserPayload(_args.userPayload).recoveryCommitment;
+    bytes32 recoveryCommitment = StablecoinWithdrawalPayloadLib.decode(_args.userPayload).recoveryCommitment;
     bytes32 digest = keccak256(abi.encode(address(this), block.chainid, _args.withdrawalId, _recipient, _deadline));
     RecoveryAuthLib.authorize(recoveryCommitment, _recoverySalt, _account, digest, _signature, _deadline);
 
@@ -111,7 +105,7 @@ contract StablecoinWithdrawalExecutor is FeeChargingExecutorBase {
 
   // solhint-disable-next-line oxide/no-comments
   // We don't need to worry about re-entrancy here as portal is trusted and has re-entrancy guards implemented.
-  function _execute(IExecutor.Flow _flow, uint256 _amount, bytes calldata _userPayload, bytes calldata _relayerPayload)
+  function _execute(IExecutor.Flow, uint256 _amount, bytes calldata _userPayload, bytes calldata _relayerPayload)
     internal
     override
   {
@@ -132,7 +126,6 @@ contract StablecoinWithdrawalExecutor is FeeChargingExecutorBase {
       if (tipPayout > 0) {
         ASSET.safeTransfer(tipRecipient, tipPayout);
       }
-      SUBSIDY.paySubsidy(_flow, tipRecipient);
     }
   }
 
@@ -140,7 +133,7 @@ contract StablecoinWithdrawalExecutor is FeeChargingExecutorBase {
     private
     returns (uint256 tipPayout)
   {
-    UserPayload memory payload = _decodeUserPayload(_userPayload);
+    StablecoinWithdrawalPayloadLib.UserPayload memory payload = StablecoinWithdrawalPayloadLib.decode(_userPayload);
     require(payload.recipient != address(0), Errors.StablecoinWithdrawalExecutor__ZeroRecipient());
     require(payload.relayerTip <= _amount, Errors.StablecoinWithdrawalExecutor__RelayerTipExceedsAmount());
     // solhint-disable-next-line oxide/no-comments
@@ -212,18 +205,5 @@ contract StablecoinWithdrawalExecutor is FeeChargingExecutorBase {
     uint256 balanceBefore = USDT.balanceOf(address(this));
     THREE_POOL.exchange(POOL3_DAI_IDX, POOL3_USDT_IDX, _amountIn, Math.max(_minOut, slippageBound));
     USDT.safeTransfer(_recipient, USDT.balanceOf(address(this)) - balanceBefore);
-  }
-
-  function _decodeUserPayload(bytes calldata _userPayload) private pure returns (UserPayload memory payload) {
-    require(_userPayload.length == USER_PAYLOAD_BYTES, Errors.StablecoinWithdrawalExecutor__InvalidUserPayload());
-    assembly ("memory-safe") {
-      let head := calldataload(_userPayload.offset)
-      mstore(payload, shr(248, head))
-      mstore(add(payload, 0x20), shr(96, shl(8, head)))
-      mstore(add(payload, 0x40), shr(128, calldataload(add(_userPayload.offset, 21))))
-      mstore(add(payload, 0x60), shr(128, calldataload(add(_userPayload.offset, 37))))
-      mstore(add(payload, 0x80), calldataload(add(_userPayload.offset, 53)))
-      mstore(add(payload, 0xa0), shr(128, calldataload(add(_userPayload.offset, 85))))
-    }
   }
 }

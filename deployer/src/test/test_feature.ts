@@ -541,6 +541,7 @@ const bridgeArtifacts = [
   'PlainWithdrawalExecutor',
   'StablecoinWithdrawalExecutor',
   'PlainWithdrawalSubsidy',
+  'StablecoinWithdrawalSubsidy',
   'FPCFunderTestnet',
 ];
 const skyArtifacts = ['SkyWithdrawalExecutor', 'SkyEscrowFactory', 'SkyEscrow', 'PlainWithdrawalSubsidy'];

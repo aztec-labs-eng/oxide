@@ -29,21 +29,29 @@ export function readStablecoinWithdrawalFee(
   });
 }
 
-/** Reads the fee that `executor` takes from each withdrawal and the asset that it pays. */
+/** Reads the fee that `executor` takes from each withdrawal, the asset that it pays and its withdrawal subsidy. */
 export async function readStablecoinWithdrawalExecutor(
   client: Pick<PublicClient, 'readContract'>,
   executor: EthAddress,
 ): Promise<StablecoinWithdrawalExecutor> {
-  const [fee, asset] = await Promise.all([
+  const read = (functionName: 'ASSET' | 'SUBSIDY') =>
+    client.readContract({ address: executor.toString(), abi: StablecoinWithdrawalExecutorAbi, functionName });
+  const [fee, asset, subsidy] = await Promise.all([
     readStablecoinWithdrawalFee(client, executor),
-    client.readContract({ address: executor.toString(), abi: StablecoinWithdrawalExecutorAbi, functionName: 'ASSET' }),
+    read('ASSET'),
+    read('SUBSIDY'),
   ]);
-  return { address: executor, fee, asset: EthAddress.fromString(asset) };
+  return { address: executor, fee, asset: EthAddress.fromString(asset), subsidy: EthAddress.fromString(subsidy) };
 }
 
-/** A stablecoin withdrawal executor, the fee that it takes from each withdrawal and the asset that it pays. */
+/**
+ * A stablecoin withdrawal executor, the fee that it takes from each withdrawal, the asset that it pays and the
+ * withdrawal subsidy that its constructor created.
+ */
 export interface StablecoinWithdrawalExecutor extends WithdrawalExecutor {
   asset: EthAddress;
+  /** Forwards a relayed withdrawal to the portal and pays the relayer's gas. The finalization request targets it. */
+  subsidy: EthAddress;
 }
 
 /** The mainnet stablecoins that a stablecoin withdrawal from the DAI portal can pay. */
@@ -92,6 +100,7 @@ export interface StablecoinWithdrawalArgs {
    * from the wallet keys or keep it in `recoveryMemo`.
    */
   recoverySalt?: Fr;
+  /** Its `target` is ignored: the finalization request targets the executor's subsidy. */
   finalizationRequestBroadcastParams?: FinalizationRequestBroadcastParams;
   recoveryMemo?: Buffer;
   authwitNonce?: Fr;
@@ -166,7 +175,10 @@ export function buildStablecoinWithdrawal(args: StablecoinWithdrawalArgs): Stabl
     userPayload,
     amount: args.amount,
     proverTip: args.proverTip,
-    finalizationRequestBroadcastParams: args.finalizationRequestBroadcastParams,
+    finalizationRequestBroadcastParams: args.finalizationRequestBroadcastParams && {
+      ...args.finalizationRequestBroadcastParams,
+      target: args.executor.subsidy,
+    },
     recoveryMemo: args.recoveryMemo,
     authwitNonce: args.authwitNonce,
   };

@@ -21,6 +21,8 @@ import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {ProverSubsidy} from "@periphery/ProverSubsidy.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
+import {StablecoinWithdrawalExecutor} from "@periphery/StablecoinWithdrawalExecutor.sol";
+import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsidy.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
@@ -65,6 +67,8 @@ abstract contract OxidePortalBase is Test {
   PlainWithdrawalSubsidy internal plainWithdrawalSubsidy;
   ProverSubsidy internal proverSubsidy;
   PlainWithdrawalExecutor internal plainWithdrawalExecutor;
+  StablecoinWithdrawalExecutor internal stablecoinWithdrawalExecutor;
+  StablecoinWithdrawalSubsidy internal stablecoinWithdrawalSubsidy;
   TestERC20 internal underlying;
   MockInbox internal inbox;
   IInbox internal wiredInbox;
@@ -128,6 +132,7 @@ abstract contract OxidePortalBase is Test {
   address internal teeSigner;
   uint256 internal teePk;
   uint256 internal plainWithdrawalFee;
+  uint256 internal stablecoinWithdrawalFee;
 
   struct WithdrawParams {
     address recipient;
@@ -223,6 +228,14 @@ abstract contract OxidePortalBase is Test {
     );
     plainWithdrawalSubsidy = plainWithdrawalExecutor.SUBSIDY();
     proverSubsidy = new ProverSubsidy(OWNER, address(portal));
+    stablecoinWithdrawalExecutor = new StablecoinWithdrawalExecutor(
+      address(portal),
+      stablecoinWithdrawalFee,
+      stablecoinWithdrawalFee == 0 ? address(0) : WITHDRAWAL_FEE_BENEFICIARY,
+      OWNER,
+      ethUsdFeed
+    );
+    stablecoinWithdrawalSubsidy = stablecoinWithdrawalExecutor.SUBSIDY();
 
     underlying.mint(USER, TX_AMOUNT_CAP * 10);
     vm.prank(USER);

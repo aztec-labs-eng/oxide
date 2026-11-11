@@ -1,8 +1,8 @@
 # Periphery contracts
 
-## Deposit subsidy
+## Subsidies
 
-[DepositSubsidy.sol](./DepositSubsidy.sol) implements the [deposit subsidy](../../../engineering-design-docs/subsidy.md#deposit-subsidy). This section tells where its gas figures come from and how the tests measure them.
+[DepositSubsidy.sol](./DepositSubsidy.sol) and [StablecoinWithdrawalSubsidy.sol](./StablecoinWithdrawalSubsidy.sol) implement the [subsidies](../../../engineering-design-docs/subsidy.md). This section tells where their gas figures come from and how the tests measure them. In this README, the withdrawal subsidy is the subsidy of the stablecoin withdrawal executor. The plain withdrawal executor and the Sky withdrawal executor use [PlainWithdrawalSubsidy.sol](./PlainWithdrawalSubsidy.sol), which prices a fixed gas for each flow.
 
 ### Measurement
 
@@ -10,21 +10,40 @@ Forge gives no transaction receipt. Thus [RelayerTransaction.sol](../../test/per
 
 [DepositSubsidy.gasRows.fork.t.sol](../../test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol) calibrates `EXECUTOR_PATH_GAS` and the refund constants. It relays each mainnet deposit flow through the real executor, subsidy, SIPA and portal, checks that `subsidyGas` is at most `gasUsed`, and pins the gas that the subsidy does not price to within 500 gas. That gas is part of `profitCoveredGas` in [When liveness holds](../../../engineering-design-docs/subsidy.md#when-liveness-holds). [DepositSubsidy.executorPath.t.sol](../../test/subsidy-check/subsidies/DepositSubsidy.executorPath.t.sol) relays a sweep with 1 KiB of zero proofs, and checks that `subsidyGas` is at most `gasUsed`, and at most 2,000 gas (`UNDERPAY_TOLERANCE`) below it.
 
-Forge can make the storage of an account cold again, but not the account. Thus each check sends its transaction before any other step of the test touches the accounts of that transaction.
+[StablecoinWithdrawalSubsidy.relays.t.sol](../../test/subsidy-check/subsidies/StablecoinWithdrawalSubsidy.relays.t.sol) relays a withdrawal from an `OperationExecutor` that holds the token, and checks that `subsidyGas` is at most `gasUsed`, and at most 2,000 gas below it.
 
-The unit tests read a mock price feed, which uses less gas than the Chainlink feed. [DepositSubsidy.gasRows.fork.t.sol](../../test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol) relays each mainnet deposit flow with the mainnet tokens and the Chainlink ETH/USD feed, and pins its gas row in the [subsidy check](../../subsidy-check/README.md#gas-rows). It also checks that `subsidyGas` is at most `gasUsed`, for a relayer that holds the payout token and for one that does not. The USDC and USDT sweeps swap to DAI through the Curve 3pool, also from a SIPA that already holds DAI.
+Forge can make the storage of an account cold again, but not the account. Thus each check sends its transaction before any other step of the test touches the accounts of that transaction. Forge counts the refund of a storage slot from the start of the test, so `setUp` gives tokens to each account that the transaction touches.
 
-The `e2e_deposit_subsidy/sweeps` suite checks the gas rows of three flows against the receipts of their relayer transactions.
+The unit tests read a mock price feed, which uses less gas than the Chainlink feed. [DepositSubsidy.gasRows.fork.t.sol](../../test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol) relays each mainnet deposit flow with the mainnet tokens and the Chainlink ETH/USD feed, and pins its gas row in the [subsidy check](../../subsidy-check/README.md#gas-rows). It also checks that `subsidyGas` is at most `gasUsed`, for a relayer that holds the payout token and for one that does not. The USDC and USDT sweeps swap to DAI through the Curve 3pool, also from a SIPA that already holds DAI. [StablecoinWithdrawalSubsidy.routes.fork.t.sol](../../test/subsidy-check/fork/StablecoinWithdrawalSubsidy.routes.fork.t.sol) relays withdrawals with mainnet DAI and the Chainlink ETH/USD feed, each as its own transaction: the USDC route through the Maker LitePSM with PSM dust, a zero tip, and the two cases of OX-2413.
+
+The `e2e_deposit_subsidy/sweeps` suite checks the gas rows of three flows against the receipts of their relayer transactions. The `e2e_withdrawal_subsidy` ladder checks each withdrawal payment against the gas in the receipt of its relayer transaction.
 
 ### Gas refunds
 
-No contract can read the EIP-3529 refund of its transaction. Thus the subsidy subtracts a constant for each slot that a sweep clears or restores. The tests in [Measurement](#measurement) compare these constants with the refund that forge counts.
+No contract can read the EIP-3529 refund of its transaction. Thus each subsidy subtracts a constant for each slot that its transaction clears or restores. The tests in [Measurement](#measurement) compare these constants with the refund that forge counts.
 
-The subsidy does not subtract the refund of 4,800 gas of the payment that empties its balance. This occurs once for each top-up. In this case, `subsidyGas` can be more than `gasUsed`, which [Why farming is prevented](../../../engineering-design-docs/subsidy.md#why-farming-is-prevented) does not allow.
+The withdrawal subsidy also subtracts the refunds of the payout route, which it reads from the user payload. The executor takes these slots back to their start value:
+- USDC: the executor's DAI allowance to the PSM.
+- USDT: the executor's DAI allowance to the 3pool, the 3pool's reentrancy lock and the executor's USDT balance.
+- A gas share: the executor's WETH balance and the pair's lock.
+
+A slot that starts at zero refunds 19,900 gas, and a slot that starts above zero refunds 2,800. The subsidy reads the executor's USDT and WETH balances before the withdrawal, because anyone can send tokens to the executor. `StablecoinWithdrawalSubsidy.meter.t.sol` checks the slots of each route.
+
+The withdrawal subsidy pays less gas than the relayer spends in two cases. Both are on the safe side:
+- The executor skips a gas share when the pair's price is more than 2% from the feed. The subsidy still subtracts the refunds of the gas share, 22,700 gas.
+- A withdrawal with a zero tip leaves the payout slot of the `OperationExecutor` for the payment after the meter. `EXIT_PATH_GAS` assumes that the tip already wrote it, so the relayer gets about 20,000 gas less.
+
+The withdrawal subsidy pays more gas than the relayer spends in two cases, a known gap (OX-2413). The overpricing is at most a fifth of the transaction gas:
+- The executor sends the ETH of a gas share with all the gas of the call. A recipient with code can make refunds that the meter does not subtract, or warm the slots that the payment after the meter writes.
+- When the relayer is the recipient, the withdrawal warms the relayer's payout slot, so the payment after the meter costs about 4,800 gas less than `EXIT_PATH_GAS`.
+
+The subsidies do not subtract a refund of 4,800 gas in two cases. In these cases, `subsidyGas` can be more than `gasUsed`, which [Why farming is prevented](../../../engineering-design-docs/subsidy.md#why-farming-is-prevented) does not allow:
+- The payment that empties a subsidy's balance. This occurs once for each top-up.
+- The withdrawal that empties the portal's balance. This occurs once until deposits fill the portal again.
 
 ## Subsidy gas ceilings
 
-Each intent has a ceiling in [DepositSubsidy.sol](./DepositSubsidy.sol) that limits `subsidyGas`. Below its ceiling, the meter prices an operation. When an operation goes over the ceiling constant, the relayer pays for the gas over it. An intent without a ceiling gets no subsidy. The constructor takes the starting ceilings, and the owner can change them with `setSweepGasCeiling`.
+Each intent has a ceiling in [DepositSubsidy.sol](./DepositSubsidy.sol) that limits `subsidyGas`. Below its ceiling, the meter prices an operation. When an operation goes over the ceiling constant, the relayer pays for the gas over it. An intent without a ceiling gets no subsidy. The constructor takes the starting ceilings, and the owner can change them with `setSweepGasCeiling`. Each payout route of a withdrawal has a ceiling in [StablecoinWithdrawalSubsidy.sol](./StablecoinWithdrawalSubsidy.sol): `WITHDRAWAL_GAS_CEILING` for DAI, `USDC_ROUTE_GAS_CEILING` and `USDT_ROUTE_GAS_CEILING`. A gas share adds `GAS_SHARE_GAS_CEILING`. These ceilings are constants. Keep each ceiling between the chain cost of the most expensive honest withdrawal of its route and 10% above that cost. That withdrawal has an Outbox path of 20 levels, a recipient that holds none of the output token, and a gas share to a new account. The relayer's fresh-balance gas is not part of a ceiling, because the meter adds it to each ceiling.
 
 For each mainnet deposit flow, [DepositSubsidy.gasRows.fork.t.sol](../../test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol) measures the gas that the subsidy does not price, with the gas over a ceiling constant, and pins it in the flow's gas row. The [subsidy check](../../subsidy-check/README.md#gas-rows) then tests that the relayer's margin, the smaller of `targetRelayerProfit` and the sweep tip, pays for that gas at the flow's target gas price. When you change a deposit or registration ceiling, the deploy allowance or a swap hop, update the gas rows and run the subsidy check.
 
@@ -34,3 +53,7 @@ Other gas pins:
 Add-passkey sweeps get no subsidy: their intent's ceiling is 0.
 
 Measure again when the gas of an operation changes.
+
+## Withdrawal subsidy executors
+
+The withdrawal subsidy accepts each executor that runs the `OperationExecutor` code that the subsidy was built with (`OPERATION_EXECUTOR_CODEHASH`). The `OperationExecutor` has no immutables, so the subsidy pays the relays of every channel's executor, and a bridge needs no channel when it deploys. When the code of the `OperationExecutor` changes, the new executor has another code hash, so the existing withdrawal subsidies reject its relays.

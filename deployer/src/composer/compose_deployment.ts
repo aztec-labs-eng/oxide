@@ -907,6 +907,7 @@ function stablecoinWithdrawalChecks(bridge: BridgeRecords['bridge']): [string, s
     ['StablecoinWithdrawalExecutor', executor, executorProof, 'SUBSIDY()(address)', subsidy],
     ['StablecoinWithdrawalExecutor', executor, executorProof, 'PRICE_FEED()(address)', withdrawalPriceFeed],
     ['StablecoinWithdrawalSubsidy', subsidy, subsidyProof, 'EXECUTOR()(address)', executor],
+    ['StablecoinWithdrawalSubsidy', subsidy, subsidyProof, 'PORTAL()(address)', bridge.portal],
     ['StablecoinWithdrawalSubsidy', subsidy, subsidyProof, 'PRICE_FEED()(address)', withdrawalPriceFeed],
   ];
 }
@@ -962,6 +963,18 @@ async function liveFleet(records: Records, rpc: string): Promise<void> {
 async function liveChannel(records: Records, rpc: string, node: ReturnType<typeof deploymentAztecNode>): Promise<void> {
   const { executor, broadcaster } = records.channel!;
   requireEqual(cast(rpc, ['codehash', executor.address]), executor.codeHash, 'OperationExecutor code hash');
+  // A stablecoin withdrawal subsidy pays only the withdrawals of an executor that runs the OperationExecutor code it
+  // was built with.
+  for (const { bridge } of records.bridges) {
+    if (bridge.stablecoinWithdrawalSubsidy === null) continue;
+    requireValue(
+      equalHex(
+        call(rpc, bridge.stablecoinWithdrawalSubsidy, 'OPERATION_EXECUTOR_CODEHASH()(bytes32)'),
+        executor.codeHash,
+      ),
+      `the stablecoin withdrawal subsidy of bridge ${bridge.id} does not trust the channel's OperationExecutor`,
+    );
+  }
   const instance = await node.getContract(AztecAddress.fromStringUnsafe(broadcaster.address), 'checkpointed');
   requireValue(
     instance && equalHex(instance.currentContractClassId.toString(), broadcaster.classId),

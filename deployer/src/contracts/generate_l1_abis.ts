@@ -21,6 +21,7 @@ export const contracts = [
   'IFPCFunder',
   'Errors',
   'PlainWithdrawalSubsidy',
+  'StablecoinWithdrawalSubsidy',
   'MigrationExecutor',
   'MultiStepExecutor',
   'MakerPsmAdapter',

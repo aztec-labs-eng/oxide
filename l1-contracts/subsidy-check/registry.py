@@ -65,7 +65,7 @@ MIGRATION_OUTSIDE = (
     "MigrationSubsidy pays a profit to the relayer on purpose, so its tests are different. OX-2438 moves them into the "
     "check."
 )
-PLAIN_WITHDRAWAL_OUTSIDE = "PlainWithdrawalSubsidy is exempt: OX-1880 replaces it and these tests."
+PLAIN_WITHDRAWAL_OUTSIDE = "PlainWithdrawalSubsidy is exempt: OX-2456 removes it and these tests."
 ALLOWED_OUTSIDE = {
     "test/periphery/migration/MigrationSubsidy.t.sol": MIGRATION_OUTSIDE,
     "test/periphery/migration/MigrationSubsidy.farmSafety.t.sol": MIGRATION_OUTSIDE,
@@ -122,6 +122,12 @@ DEPOSIT_MINIMUM_CREDIT = "test/subsidy-check/subsidies/DepositSubsidy.minCredite
 DEPOSIT_CEILINGS = "test/subsidy-check/subsidies/DepositSubsidy.sweepGas.t.sol"
 MIGRATION_QUOTE = "test/subsidy-check/subsidies/MigrationSubsidy.quote.t.sol"
 MIGRATION_FARM_SAFETY = "test/periphery/migration/MigrationSubsidy.farmSafety.t.sol"
+WITHDRAWAL_QUOTE = "test/subsidy-check/subsidies/StablecoinWithdrawalSubsidy.quote.t.sol"
+WITHDRAWAL_METER = "test/subsidy-check/subsidies/StablecoinWithdrawalSubsidy.meter.t.sol"
+WITHDRAWAL_ADMIN = "test/subsidy-check/subsidies/StablecoinWithdrawalSubsidy.admin.t.sol"
+WITHDRAWAL_RELAYS = "test/subsidy-check/subsidies/StablecoinWithdrawalSubsidy.relays.t.sol"
+WITHDRAWAL_FARM_SAFETY = "test/subsidy-check/subsidies/StablecoinWithdrawalSubsidy.farmSafety.t.sol"
+WITHDRAWAL_ROUTES_FORK = "test/subsidy-check/fork/StablecoinWithdrawalSubsidy.routes.fork.t.sol"
 
 
 # The farm-safety property (README.md#farm-safety). Each tested subsidy names both tests, which its test contract inherits
@@ -344,8 +350,100 @@ SUBSIDIES = {
             ),
         ),
     ),
+    "StablecoinWithdrawalSubsidy": Tested(
+        tests=(
+            *suite(
+                WITHDRAWAL_QUOTE,
+                "StablecoinWithdrawalSubsidyQuoteTest",
+                "testFuzz_GivenAnyInput_ThenTheSubsidyIsAtMostTheGasAboveTheStartPriceTheCapAndThePot",
+                "test_GivenAPriceAboveTheStartPrice_ThenTheNoFarmingBoundIsReachedWithAPositivePayment",
+                "testFuzz_GivenTheEnvelope_ThenTheTipAndTheSubsidyPayTheRequiredPayout",
+                "test_GivenAZeroTipAndAZeroStartPrice_ThenThePayoutLandsExactlyOnTheRequiredPayout",
+                "test_GivenACapAtTheRequiredPayoutLessTheTip_ThenThePayoutLandsExactlyOnTheRequiredPayout",
+                "testFuzz_GivenALiveCorner_ThenEveryLowerPriceAndEverySmallerTransactionIsLive",
+                "test_GivenAPriceAtOrBelowTheStartPrice_ThenTheSubsidyIsZero",
+                "test_GivenNoPricedGasOrNoTokenPrice_ThenTheSubsidyIsZero",
+                "test_GivenTheCapOrThePotBinds_ThenTheSubsidyIsClamped",
+                "test_GivenAFractionalGasCost_ThenItIsRoundedDown",
+                "test_GivenATipAboveTheCap_ThenTheGasPriceIsCappedAtTheBaseFeePlusTheCap",
+                "testFuzz_GivenAnyInputIncludingALargePayout_ThenTheSubsidyIsExactlyTheGasAboveTheStartPrice",
+                "testFuzz_GivenATokenWithAnyDecimals_ThenTheTokenWeiPerEthScalesWithItsDecimals",
+                "test_GivenASixDecimalToken_ThenTheQuotePaysTheGasInTheUnitsOfTheToken",
+                "testFuzz_GivenAnyFeedRound_ThenThePriceIsReadOnlyWhileItIsFreshAndNotNegative",
+                "test_GivenAFeedAtTheMaxAge_ThenTheQuoteIsPriced",
+                "test_GivenAFeedOneSecondPastTheMaxAge_ThenTheQuoteIsZero",
+                "test_GivenAFeedDatedOneSecondAhead_ThenTheQuoteIsZero",
+                "test_GivenAZeroFeedAnswer_ThenTheQuoteIsZero",
+                "test_GivenANegativeFeedAnswer_ThenTheQuoteIsZero",
+            ),
+            *suite(
+                WITHDRAWAL_METER,
+                "StablecoinWithdrawalSubsidyMeterTest",
+                "testFuzz_GivenAnUnclippedRelay_ThenThePricedGasIsTheGrossGasLessTheProtocolRefunds",
+                "test_GivenARefundAboveAFifthOfTheGross_ThenAFifthOfTheGrossIsSubtracted",
+                "test_GivenARefundAtAFifthOfTheGross_ThenTheRefundIsSubtractedWhole",
+                "testFuzz_GivenSoundGasBounds_ThenThePricedGasIsAtMostTheChargedGas",
+                "testFuzz_GivenAnUnpricedRefund_ThenTheOverpricingIsAtMostThatRefund",
+                "test_GivenAnUnpricedRefund_ThenThePricedGasIsAboveTheChargedGas",
+                "testFuzz_GivenACeiling_ThenThePricedGasIsAtMostTheCeilingPlusTheFreshBalanceGas",
+                "testFuzz_GivenARelayerTransaction_ThenTheMeterKeepsTheExecutorContext",
+                "testFuzz_GivenAnyCalldata_ThenTheMeterPricesItAtTheEvmCost",
+                "test_GivenEachLengthOfAPartialWord_ThenTheMeterPricesTheCalldataAtTheEvmCost",
+                "test_GivenZeroPaddedCalldata_ThenTheMeterPricesEachZeroByteAtTheEvmCost",
+                "test_GivenEachRouteAndGasShare_ThenTheMeterTakesTheCeilingOfTheRoute",
+                "testFuzz_GivenAnyPayload_ThenTheCeilingFollowsItsRouteAndGasShare",
+                "testFuzz_GivenAPayloadOfAnotherLength_ThenTheMeterReverts",
+                "testFuzz_GivenEachRouteGasShareAndBalance_ThenTheRouteRefundIsTheSlotsThatTheRouteRestores",
+                "test_GivenAGasShareToAnExecutorWithNoWeth_ThenTheRouteRefundIsTheWethBalanceAndThePairLock",
+                "testFuzz_GivenARouteRefund_ThenThePricedGasSubtractsItWithTheProtocolRefunds",
+            ),
+            *suite(
+                WITHDRAWAL_ADMIN,
+                "StablecoinWithdrawalSubsidyAdminTest",
+                "test_GivenZeroOwner_WhenConstructed_ThenReverts",
+                "test_GivenFeedWithoutCode_WhenConstructed_ThenReverts",
+                "test_GivenFeedWithout8Decimals_WhenConstructed_ThenReverts",
+                "test_GivenZeroExecutor_WhenConstructed_ThenReverts",
+                "test_GivenNonOwner_WhenSetPricing_ThenReverts",
+                "test_GivenOwner_WhenSetPricing_ThenRoundTrips",
+                "test_GivenNonOwner_WhenDefund_ThenReverts",
+                "test_GivenOwner_WhenDefund_ThenSweepsFullBalanceToOwner",
+                "test_GivenEmptyReserve_WhenDefund_ThenNoop",
+            ),
+            *suite(
+                WITHDRAWAL_RELAYS,
+                "StablecoinWithdrawalSubsidyRelayPricingTest",
+                "test_GivenAGasPriceAtTheStartPriceAndAFeedThatReverts_ThenTheExitLandsWithoutReadingTheFeed",
+            ),
+            *suite(
+                WITHDRAWAL_RELAYS,
+                "StablecoinWithdrawalSubsidyOperationExecutorHoldsTokenTest",
+                "test_GivenAnOperationExecutorThatHoldsTheToken_ThenTheSubsidyPaysItsGas",
+            ),
+            *suite(WITHDRAWAL_FARM_SAFETY, "StablecoinWithdrawalSubsidyFarmSafetyTest", *FARM_SAFETY),
+            *suite(
+                WITHDRAWAL_ROUTES_FORK,
+                "StablecoinWithdrawalSubsidyRoutesForkTest",
+                "test_GivenTheUsdcRouteWithPsmDust_ThenTheSubsidyPaysItsGas",
+                "test_GivenAZeroTip_ThenTheSubsidyUnderpaysOnlyTheSlotThatTheTipWrites",
+            ),
+        ),
+        gaps=(
+            Gap(
+                "OX-2413",
+                f"{WITHDRAWAL_ROUTES_FORK}:StablecoinWithdrawalSubsidyRouteRecipientGapForkTest."
+                "test_Gap_OX2413_GivenAGasShareToARecipientThatMakesARefund_ThenTheSubsidyPricesThatRefund",
+            ),
+            Gap(
+                "OX-2413",
+                f"{WITHDRAWAL_ROUTES_FORK}:StablecoinWithdrawalSubsidyRouteRecipientGapForkTest."
+                "test_Gap_OX2413_GivenTheRelayerAsTheRecipient_ThenTheSubsidyPricesTheTailThatTheWithdrawalWarms",
+            ),
+        ),
+    ),
     "PlainWithdrawalSubsidy": Exempt(
-        "OX-1880 replaces its modeled quote with a meter and adds its property tests.",
+        "The plain withdrawal executor pays a modeled quote. OX-2456 removes it when the wallet sends its stablecoin"
+        " withdrawals through the stablecoin withdrawal executor.",
         "696dfd418578",
     ),
     "ProverSubsidy": Exempt("It pays a flat amount per claim that the owner sets. It prices no gas.", "f1d4e85cbca0"),

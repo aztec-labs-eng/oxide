@@ -9,6 +9,7 @@ import {
   PlainWithdrawalSubsidyAbi,
   type PortalFactoryContract,
   ProverSubsidyAbi,
+  StablecoinWithdrawalSubsidyAbi,
   type TeeRegistryContract,
   TestERC20Abi,
   TestERC20Bytecode,
@@ -136,6 +137,35 @@ async function configureWithdrawalSubsidy(
   }
   logger?.info(`Funding withdrawal subsidy ${withdrawalSubsidyAddress} with ${budget}`);
   await send(token.write.mint([withdrawalSubsidyAddress.toString(), budget]));
+}
+
+/** The stablecoin withdrawal executor's subsidy pays only withdrawals, so it gets the withdrawal pricing. */
+async function configureStablecoinWithdrawalSubsidy(
+  l1Client: ExtendedViemWalletClient,
+  subsidyAddress: EthAddress,
+  token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>,
+  pricing: SubsidyPricing,
+  budget: bigint,
+  logger?: Logger,
+): Promise<void> {
+  const subsidy = getContract({
+    address: subsidyAddress.toString() as Hex,
+    abi: StablecoinWithdrawalSubsidyAbi,
+    client: l1Client,
+  });
+  const send = async (hash: Promise<Hex>): Promise<void> => {
+    await l1Client.waitForTransactionReceipt({ hash: await hash });
+  };
+  await send(
+    subsidy.write.setPricing([
+      {
+        startPriceWei: pricing.withdrawalSubsidyStartPriceWei ?? 0n,
+        maxSubsidy: pricing.maxSubsidyPerWithdrawal ?? 0n,
+      },
+    ]),
+  );
+  logger?.info(`Funding stablecoin withdrawal subsidy ${subsidyAddress} with ${budget}`);
+  await send(token.write.mint([subsidyAddress.toString(), budget]));
 }
 
 async function configureProverSubsidy(
@@ -285,11 +315,11 @@ export class PortalFactory {
      */
     version?: Portal;
     /**
-     * Pricing to write onto the withdrawal subsidy. Omitted, the withdrawal subsidy is deployed but left
-     * unconfigured and unfunded, so it quotes no subsidy and a batch has to live off its tips.
+     * Pricing to write onto both withdrawal subsidies. Omitted, the withdrawal subsidies are deployed but left
+     * unconfigured and unfunded, so they quote no subsidy and a batch has to live off its tips.
      */
     subsidyPricing?: SubsidyPricing;
-    /** Underlying tokens minted to the withdrawal subsidy so it can pay out. */
+    /** Underlying tokens minted to each withdrawal subsidy so it can pay out. */
     subsidyBudget?: bigint;
     /**
      * SIPAFactory the portal's DepositSubsidy accepts sweeps from. Defaults to the rollup setup's factory.
@@ -392,14 +422,15 @@ export class PortalFactory {
         owner,
         subsidyPriceFeed,
       );
-    const { executor: stablecoinWithdrawalExecutorAddress } = await deployStablecoinWithdrawalExecutor(
-      l1Client,
-      portal.address,
-      plainWithdrawalExecutorFee.fee,
-      plainWithdrawalExecutorFee.beneficiary,
-      owner,
-      subsidyPriceFeed,
-    );
+    const { executor: stablecoinWithdrawalExecutorAddress, withdrawalSubsidy: stablecoinWithdrawalSubsidyAddress } =
+      await deployStablecoinWithdrawalExecutor(
+        l1Client,
+        portal.address,
+        plainWithdrawalExecutorFee.fee,
+        plainWithdrawalExecutorFee.beneficiary,
+        owner,
+        subsidyPriceFeed,
+      );
     const operationExecutorAddress = operationExecutor.isZero()
       ? await deployOperationExecutor(l1Client)
       : operationExecutor;
@@ -409,6 +440,14 @@ export class PortalFactory {
       await configureWithdrawalSubsidy(
         l1Client,
         withdrawalSubsidyAddress,
+        token,
+        subsidyPricing,
+        subsidyBudget,
+        logger,
+      );
+      await configureStablecoinWithdrawalSubsidy(
+        l1Client,
+        stablecoinWithdrawalSubsidyAddress,
         token,
         subsidyPricing,
         subsidyBudget,
@@ -459,6 +498,7 @@ export class PortalFactory {
         address: stablecoinWithdrawalExecutorAddress,
         fee: plainWithdrawalExecutorFee.fee,
         asset: EthAddress.fromString(token.address),
+        subsidy: stablecoinWithdrawalSubsidyAddress,
       },
       operationExecutorAddress,
       token,

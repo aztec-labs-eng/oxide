@@ -147,8 +147,9 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
     rollupVersion: seed.rollupVersion,
     l2Beneficiary: fpcBeneficiary,
   };
-  // The flow pricing that deploy_bridge sets on the subsidy, in IExecutor.Flow order: the withdrawal, then the three
-  // refunds. A seed without the withdrawal subsidy keeps zero pricing, so the subsidy pays nothing.
+  // The flow pricing that deploy_bridge sets on the plain withdrawal executor's subsidy, in IExecutor.Flow order: the
+  // withdrawal, then the three refunds. The stablecoin withdrawal executor's subsidy pays only withdrawals, so it gets
+  // the withdrawal pricing. A seed without the withdrawal subsidy keeps zero pricing, so the subsidies pay nothing.
   const { pricing } = document.policies;
   const zero = { startPriceWei: '0', maxSubsidy: '0' };
   const withdrawal = seed.withdrawalSubsidyEnabled
@@ -199,6 +200,7 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       withdrawalExecutor,
       fpcFunder,
       withdrawalFlowPricing: [withdrawal, refund, refund, refund],
+      stablecoinWithdrawalPricing: withdrawal,
     }),
   );
 }

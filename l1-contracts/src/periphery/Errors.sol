@@ -174,6 +174,12 @@ library Errors {
   error PlainWithdrawalSubsidy__UnexpectedFeedDecimals(uint8 decimals);
   error PlainWithdrawalSubsidy__ZeroExecutor();
 
+  error StablecoinWithdrawalSubsidy__FeedWithoutCode();
+  error StablecoinWithdrawalSubsidy__UnexpectedFeedDecimals(uint8 decimals);
+  error StablecoinWithdrawalSubsidy__ZeroExecutor();
+  error StablecoinWithdrawalSubsidy__NotOperationExecutor(address caller);
+  error StablecoinWithdrawalSubsidy__UnexpectedExecutor(address executor);
+
   error MigrationExecutor__PortalWithoutCode(address portal);
   error MigrationExecutor__SamePortal();
   error MigrationExecutor__UnderlyingMismatch();

@@ -25,6 +25,8 @@ export {
   ErrorsAbi,
   PlainWithdrawalSubsidyAbi,
   PlainWithdrawalSubsidyBytecode,
+  StablecoinWithdrawalSubsidyAbi,
+  StablecoinWithdrawalSubsidyBytecode,
   ProverSubsidyAbi,
   ProverSubsidyBytecode,
   PlainWithdrawalExecutorAbi,

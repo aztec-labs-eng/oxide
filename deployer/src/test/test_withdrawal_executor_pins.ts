@@ -26,6 +26,7 @@ const artifacts = [
   'PlainWithdrawalExecutor',
   'StablecoinWithdrawalExecutor',
   'PlainWithdrawalSubsidy',
+  'StablecoinWithdrawalSubsidy',
   'FPCFunderTestnet',
 ].map(name =>
   path.join(root, `dist/l1_contracts/artifacts/${name}.sol/${name}.json`),

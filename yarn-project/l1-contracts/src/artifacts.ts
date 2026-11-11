@@ -29,6 +29,10 @@ export { DepositSubsidyAbi, DepositSubsidyBytecode } from './abis/DepositSubsidy
 export { IFPCFunderAbi } from './abis/IFPCFunder.js';
 export { ErrorsAbi } from './abis/Errors.js';
 export { PlainWithdrawalSubsidyAbi, PlainWithdrawalSubsidyBytecode } from './abis/PlainWithdrawalSubsidy.js';
+export {
+  StablecoinWithdrawalSubsidyAbi,
+  StablecoinWithdrawalSubsidyBytecode,
+} from './abis/StablecoinWithdrawalSubsidy.js';
 export { MigrationExecutorAbi, MigrationExecutorBytecode } from './abis/MigrationExecutor.js';
 export { MultiStepExecutorAbi, MultiStepExecutorBytecode } from './abis/MultiStepExecutor.js';
 export { MakerPsmAdapterAbi, MakerPsmAdapterBytecode } from './abis/MakerPsmAdapter.js';
