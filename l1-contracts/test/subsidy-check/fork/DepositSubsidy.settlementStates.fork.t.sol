@@ -5,6 +5,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Intents} from "@periphery/Intent.sol";
 import {DAI} from "@periphery/ThreePoolLib.sol";
 import {DepositSubsidySettlementsFixture} from "@test/subsidy-check/fork/DepositSubsidySettlementsFixture.sol";
+import {SettlementRules} from "@test/subsidy-check/fork/SettlementRules.sol";
 
 /// forge-config: default.isolate = true
 contract DepositSubsidySettlementStatesForkTest is DepositSubsidySettlementsFixture {
@@ -95,8 +96,7 @@ contract DepositSubsidySettlementStatesForkTest is DepositSubsidySettlementsFixt
   }
 
   function test_GivenADustyExecutor_ThenARelayerThatHoldsTheTokenGainsNothing() external {
-    (int256 gain, uint256 paid) = _farmingGain(DAI_FIRST_SWEEP);
-    assertGt(paid, 0, "the farmer's relay got no subsidy, so the check tests nothing");
-    assertLe(gain, 0, "a relayer that holds the token gains from its own sweep through a dusty executor");
+    (int256 gain, uint256 paid, uint256 cap) = _farmingGain(DAI_FIRST_SWEEP);
+    SettlementRules.assertGainsNothingAtTheCap(gain, paid, cap);
   }
 }

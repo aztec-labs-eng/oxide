@@ -8,8 +8,10 @@
   staging of each row, in the order that the measurements need: the deposit rows, then the registration rows.
 - test/subsidy-check/fork/DepositSubsidy.settlements.fork.t.sol: for each mainnet flow, a settlement of its gas row on the fork at
   the production config through the relayer's cover rule, with the decision at the target corner on the measured
-  chain gas (flows.SETTLEMENT_GAP_FLOWS asserts a shortfall), and a relay by a relayer that holds the token, which
-  must gain nothing (flows.FARMING_GAP_FLOWS asserts a gain).
+  chain gas (flows.SETTLEMENT_GAP_FLOWS asserts a shortfall), and a relay by a relayer that holds the token, at the
+  gas price where the subsidy reaches its cap, which must gain nothing (flows.FARMING_GAP_FLOWS asserts a gain).
+- The same three files for each mainnet withdrawal flow, in StablecoinWithdrawalSubsidy.{flowCorners,gasRows,settlements}.
+  A withdrawal flow pays the wallet's tip (flows.WITHDRAWAL_TIP).
 
 Run: python3 -I gen.py           writes the files.
      python3 -I gen.py --check   fails when a file is stale, when a routed flow or a gas row has no check, or when two
@@ -33,6 +35,12 @@ SETTLEMENTS = L1 / "test" / "subsidy-check" / "fork" / "DepositSubsidy.settlemen
 CORNER_SUITE = "DepositSubsidyFlowCornersTest"
 PIN_SUITE = gas_rows.PIN_SUITE
 SETTLEMENT_SUITE = "DepositSubsidySettlementsForkTest"
+WITHDRAWAL_CORNERS = L1 / "test" / "subsidy-check" / "subsidies" / "StablecoinWithdrawalSubsidy.flowCorners.t.sol"
+WITHDRAWAL_PINS = L1 / gas_rows.WITHDRAWAL_PINS
+WITHDRAWAL_SETTLEMENTS = L1 / "test" / "subsidy-check" / "fork" / "StablecoinWithdrawalSubsidy.settlements.fork.t.sol"
+WITHDRAWAL_CORNER_SUITE = "StablecoinWithdrawalSubsidyFlowCornersTest"
+WITHDRAWAL_PIN_SUITE = gas_rows.WITHDRAWAL_PIN_SUITE
+WITHDRAWAL_SETTLEMENT_SUITE = "StablecoinWithdrawalSubsidySettlementsForkTest"
 SETTLEMENT_ENV = "v6-prod"
 STAGED_INTENTS = ("deposit", "registration")
 HEADER = "// SPDX-License-Identifier: Apache-2.0\npragma solidity >=0.8.27;\n"
@@ -40,25 +48,29 @@ HEADER = "// SPDX-License-Identifier: Apache-2.0\npragma solidity >=0.8.27;\n"
 ISOLATE = "/// forge-config: default.isolate = true"
 
 
-def flow_name(f: flows.Flow) -> str:
+Flow = flows.Flow | flows.WithdrawalFlow
+
+
+def flow_name(f: Flow) -> str:
     return f"{f.env.replace('-', '')}_{f.variant}"
 
 
-def corner_test(f: flows.Flow) -> str:
+def corner_test(f: Flow) -> str:
     gap = flows.GAP_FLOWS.get(f.id)
     if gap is None:
         return f"test_Flow_{flow_name(f)}_IsLiveAtItsTarget"
     return f"test_Gap_{gap.replace('-', '')}_{flow_name(f)}_IsShortAtItsTarget"
 
 
-def settlement_test(f: flows.Flow) -> str:
+def settlement_test(f: Flow) -> str:
     gap = flows.SETTLEMENT_GAP_FLOWS.get(f.id)
     if gap is None:
         return f"test_Settle_{flow_name(f)}_IsLiveAtTheCorner"
-    return f"test_Gap_{gap.replace('-', '')}_{flow_name(f)}_SettlesButIsShortAtTheCorner"
+    outcome = "IsDeferredAndShort" if f.id in flows.DEFERRED_GAP_FLOWS else "SettlesButIsShort"
+    return f"test_Gap_{gap.replace('-', '')}_{flow_name(f)}_{outcome}AtTheCorner"
 
 
-def farming_test(f: flows.Flow) -> str:
+def farming_test(f: Flow) -> str:
     gap = flows.FARMING_GAP_FLOWS.get(f.id)
     if gap is None:
         return f"test_Farm_{flow_name(f)}_GainsNothing"
@@ -80,6 +92,14 @@ def gwei(n: int) -> str:
     return f"{n / 10**9:g} gwei" if n % 10**7 == 0 else number(n)
 
 
+def _test(name: str, body: str) -> list[str]:
+    """A test function, with its header on one line when forge fmt keeps it on one."""
+    header = f"  function {name}() external {{"
+    if len(header) > 120:
+        return [f"  function {name}()", "    external", "  {", f"    {body};", "  }", ""]
+    return [header, f"    {body};", "  }", ""]
+
+
 def corners_source(found: list[flows.Flow]) -> str:
     out = [
         HEADER,
@@ -89,11 +109,32 @@ def corners_source(found: list[flows.Flow]) -> str:
     ]
     for f in found:
         constants = f"_{flow_name(f)}()"
-        if f.id in flows.GAP_FLOWS:
-            out += [f"  function {corner_test(f)}() external {{", f"    _assertShortAtTheTarget({constants});", "  }", ""]
-        else:
-            out += [f"  function {corner_test(f)}() external {{", f"    _assertLiveAtTheTarget({constants});", "  }", ""]
+        check = "_assertShortAtTheTarget" if f.id in flows.GAP_FLOWS else "_assertLiveAtTheTarget"
+        out += _test(corner_test(f), f"{check}({constants})")
         values = [number(v) for v in (f.fee, f.profit, f.cap, f.cover, f.unpriced)]
+        values += [gwei(f.target), f"{flows.ETH_USD_MAX // 10**8}e8"]
+        out += [
+            f"  function {constants[:-2]}() internal pure returns (Flow memory) {{",
+            f"    return _flow({', '.join(values)});",
+            "  }",
+            "",
+        ]
+    out[-1] = "}"
+    return "\n".join(out) + "\n"
+
+
+def withdrawal_corners_source(found: list[flows.WithdrawalFlow]) -> str:
+    out = [
+        HEADER,
+        *_import("StablecoinWithdrawalSubsidyFlowCorners", "subsidies"),
+        "",
+        f"contract {WITHDRAWAL_CORNER_SUITE} is StablecoinWithdrawalSubsidyFlowCorners {{",
+    ]
+    for f in found:
+        constants = f"_{flow_name(f)}()"
+        check = "_assertShortAtTheTarget" if f.id in flows.GAP_FLOWS else "_assertLiveAtTheTarget"
+        out += _test(corner_test(f), f"{check}({constants})")
+        values = [number(v) for v in (f.tip, f.start, f.cap, f.cover, f.unpriced)]
         values += [gwei(f.target), f"{flows.ETH_USD_MAX // 10**8}e8"]
         out += [
             f"  function {constants[:-2]}() internal pure returns (Flow memory) {{",
@@ -110,55 +151,91 @@ def staged_rows(rows: dict[str, dict]) -> list[str]:
     return [name for intent in STAGED_INTENTS for name, g in rows.items() if g["intent"] == intent]
 
 
-def pins_source(rows: dict[str, dict]) -> str:
-    out = [
+def _import(name: str, folder: str) -> list[str]:
+    """An import of a contract in test/subsidy-check/<folder>, on one line when forge fmt keeps it on one."""
+    line = f'import {{{name}}} from "@test/subsidy-check/{folder}/{name}.sol";'
+    if len(line) <= 120:
+        return [line]
+    return ["import {", f"  {name}", f'}} from "@test/subsidy-check/{folder}/{name}.sol";']
+
+
+def _rows_contract(suite: str, fixture: str, staged: list[str]) -> list[str]:
+    return [
         HEADER,
-        'import {DepositSubsidyGasRowsFixture} from "@test/subsidy-check/fork/DepositSubsidyGasRowsFixture.sol";',
+        *_import(fixture, "fork"),
         "",
         ISOLATE,
-        f"contract {PIN_SUITE} is DepositSubsidyGasRowsFixture {{",
+        f"contract {suite} is {fixture} {{",
         "  function _stageRows() internal override {",
-        *(f'    _stageRow("{name}");' for name in staged_rows(rows)),
+        *(f'    _stageRow("{name}");' for name in staged),
         "  }",
         "",
     ]
-    for name in rows:
-        out += [f"  function {gas_rows.pin_test(name)}() external {{", f'    _checkRow("{name}");', "  }", ""]
+
+
+def pins_source(rows: dict[str, dict]) -> str:
+    out = _rows_contract(PIN_SUITE, "DepositSubsidyGasRowsFixture", staged_rows(rows))
+    for name in gas_rows.deposit_rows(rows):
+        out += _test(gas_rows.pin_test(name), f'_checkRow("{name}")')
+    out[-1] = "}"
+    return "\n".join(out) + "\n"
+
+
+def withdrawal_pins_source(rows: dict[str, dict]) -> str:
+    staged = list(gas_rows.withdrawal_rows(rows))
+    out = _rows_contract(WITHDRAWAL_PIN_SUITE, "StablecoinWithdrawalSubsidyGasRowsFixture", staged)
+    for name in staged:
+        out += _test(gas_rows.pin_test(name), f'_checkRow("{name}")')
+    out[-1] = "}"
+    return "\n".join(out) + "\n"
+
+
+def _settlement_tests(f: Flow) -> list[str]:
+    gap = flows.SETTLEMENT_GAP_FLOWS.get(f.id)
+    if gap is None:
+        settle = f'_assertLiveAtTheCorner("{f.variant}")'
+    else:
+        escalates = "true" if gap == flows.GAS_LIMIT_ESCALATION_ISSUE else "false"
+        sent = "false" if f.id in flows.DEFERRED_GAP_FLOWS else "true"
+        settle = f'_assertShortAtTheCorner("{f.variant}", {escalates}, {sent})'
+    farm = "_assertFarms" if f.id in flows.FARMING_GAP_FLOWS else "_assertGainsNothing"
+    return _test(settlement_test(f), settle) + _test(farming_test(f), f'{farm}("{f.variant}")')
+
+
+def withdrawal_settlements_source(found: list[flows.WithdrawalFlow], rows: dict[str, dict]) -> str:
+    staged = list(gas_rows.withdrawal_rows(rows))
+    out = _rows_contract(WITHDRAWAL_SETTLEMENT_SUITE, "StablecoinWithdrawalSubsidySettlementsFixture", staged)
+    out += [
+        "  function _walletTip() internal pure override returns (uint256) {",
+        f"    return {number(flows.WITHDRAWAL_TIP)};",
+        "  }",
+        "",
+    ]
+    for f in found:
+        out += _settlement_tests(f)
     out[-1] = "}"
     return "\n".join(out) + "\n"
 
 
 def settlements_source(found: list[flows.Flow], rows: dict[str, dict]) -> str:
-    out = [
-        HEADER,
-        'import {DepositSubsidySettlementsFixture} from "@test/subsidy-check/fork/DepositSubsidySettlementsFixture.sol";',
-        "",
-        ISOLATE,
-        f"contract {SETTLEMENT_SUITE} is DepositSubsidySettlementsFixture {{",
-        "  function _stageRows() internal override {",
-        *(f'    _stageRow("{name}");' for name in staged_rows(rows)),
-        "  }",
-        "",
-    ]
+    out = _rows_contract(SETTLEMENT_SUITE, "DepositSubsidySettlementsFixture", staged_rows(rows))
     for f in found:
-        gap = flows.SETTLEMENT_GAP_FLOWS.get(f.id)
-        if gap is None:
-            settle = f'_assertLiveAtTheCorner("{f.variant}")'
-        else:
-            escalates = "true" if gap == flows.GAS_LIMIT_ESCALATION_ISSUE else "false"
-            settle = f'_assertShortAtTheCorner("{f.variant}", {escalates})'
-        farm = "_assertFarms" if f.id in flows.FARMING_GAP_FLOWS else "_assertGainsNothing"
-        out += [f"  function {settlement_test(f)}() external {{", f"    {settle};", "  }", ""]
-        out += [f"  function {farming_test(f)}() external {{", f'    {farm}("{f.variant}");', "  }", ""]
+        out += _settlement_tests(f)
     out[-1] = "}"
     return "\n".join(out) + "\n"
 
 
-def problems(found: list[flows.Flow], flow_problems: list[str], rows: dict[str, dict]) -> list[str]:
+def problems(found: list[Flow], flow_problems: list[str], rows: dict[str, dict]) -> list[str]:
     out = list(flow_problems)
     ids = [f.id for f in found]
     for twice in sorted({i for i in ids if ids.count(i) > 1}):
-        env, row = twice.split("/")[:2]
+        env, row, intent = twice.split("/")[:3]
+        if intent == flows.WITHDRAWAL_INTENT:
+            out.append(
+                f"two bridge seeds of {env} have the token of the row {row}, so the flow {twice} has two tests with "
+                "one name. Give each token one bridge in the env"
+            )
+            continue
         out.append(
             f"two forwarding tables of {env} route the row {row}, so the flow {twice} has two tests with one name. "
             "Route each row in one table of the env"
@@ -167,20 +244,30 @@ def problems(found: list[flows.Flow], flow_problems: list[str], rows: dict[str, 
                        (flows.FARMING_GAP_FLOWS, "FARMING_GAP_FLOWS")):  # fmt: skip
         for stale in sorted(gaps.keys() - {f.id for f in found}):
             out.append(f"flows.{name} names {stale}, which is not a mainnet flow")
+    for live in sorted(flows.DEFERRED_GAP_FLOWS - flows.SETTLEMENT_GAP_FLOWS.keys()):
+        out.append(f"flows.DEFERRED_GAP_FLOWS names {live}, which is not a settlement gap")
     for f in found:
         if f.env != SETTLEMENT_ENV:
             out.append(f"{f.id}: the settlement fixture stages the {SETTLEMENT_ENV} contracts, not {f.env}'s")
     for name, g in rows.items():
-        if g["intent"] not in STAGED_INTENTS:
+        if g["intent"] not in (*STAGED_INTENTS, flows.WITHDRAWAL_INTENT):
             out.append(f"gas.json: {name} has the intent {g['intent']}, which the fork fixture cannot stage")
     return out + gas_rows.state_problems(rows)
 
 
 def outputs() -> tuple[dict[pathlib.Path, str], list[str]]:
     found, flow_problems, _ = flows.flows()
+    withdrawals, withdrawal_problems, _ = flows.withdrawal_flows()
     rows = gas_rows.rows()
-    files = {CORNERS: corners_source(found), PINS: pins_source(rows), SETTLEMENTS: settlements_source(found, rows)}
-    return files, problems(found, flow_problems, rows)
+    files = {
+        CORNERS: corners_source(found),
+        PINS: pins_source(rows),
+        SETTLEMENTS: settlements_source(found, rows),
+        WITHDRAWAL_CORNERS: withdrawal_corners_source(withdrawals),
+        WITHDRAWAL_PINS: withdrawal_pins_source(rows),
+        WITHDRAWAL_SETTLEMENTS: withdrawal_settlements_source(withdrawals, rows),
+    }
+    return files, problems([*found, *withdrawals], flow_problems + withdrawal_problems, rows)
 
 
 def main() -> int:

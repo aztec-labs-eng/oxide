@@ -16,7 +16,8 @@ This README uses the terms of [subsidy.md](../../engineering-design-docs/subsidy
 
 - **Required payout**: the smallest payout that `OperationExecutor` accepts, `gasToCover × tx.gasprice` in the payout token, rounded up.
 - **Live**: the payout is at least the required payout. The subsidy rounds down and the executor rounds up, so the tests keep a margin of 1 token-wei. Without it, the payout can be 1 token-wei short.
-- **Flow**: one SIPA sweep that a relayer sends on mainnet. It is one operation (a deposit or a registration) from one token, in one state of the SIPA (for example, a first sweep or a resweep), with the fee and the config of one forwarding-table row.
+- **Flow**: one SIPA sweep that a relayer sends on mainnet. It is one operation (a deposit or a registration) from one token, in one state of the SIPA (for example, a first sweep or a resweep), with the fee and the config of one forwarding-table row. A withdrawal flow is one withdrawal of a bridge on mainnet: one output token, with or without a gas share, in one state of the executor, with the wallet tip and the withdrawal pricing of the bridge.
+- **Wallet tip**: the relayer tip that a wallet puts in each plain withdrawal, from the user's funds: 0.10 of the bridge's token (`flows.WITHDRAWAL_TIP`). The wallets do not change it with the gas price. Each withdrawal flow pays this tip.
 - **Target**: the prices at which each flow must be live: a 5 gwei base fee, a 0.1 gwei priority fee, and ETH at $5,000.
 - **Known gap**: a property that a subsidy does not meet today. It has a Linear issue, and a test with `Gap_OX<issue>_` in its name that passes while the gap is there. A fix makes this test fail, so the fix must also remove the gap test and the gap's entry.
 
@@ -52,9 +53,7 @@ To give a subsidy the property, inherit `SubsidyFarmSafety` in its test contract
 
 ## Withdrawal meter
 
-The withdrawal subsidy measures the gas of its own call, which forwards the withdrawal to the portal, and calculates the rest of the relayer transaction. The user payload of a withdrawal selects a payout route: DAI, USDC or USDT, with or without an ETH gas share. The meter takes the ceiling of the route and subtracts the refunds of the slots that the route restores. `StablecoinWithdrawalSubsidy.meter.t.sol` shows that the priced gas is at most the gas that the transaction is charged, that the ceiling of the route limits it, that each route subtracts its refunds, and that the meter prices calldata at the EVM cost. `StablecoinWithdrawalSubsidy.farmSafety.t.sol` gives it the farm-safety property. A recipient that makes refunds or that is the relayer makes the subsidy price more gas than the transaction is charged, which is a known gap (OX-2413).
-
-The check does not yet test withdrawal liveness at the target: `gas.json`, the corner tests and the settlements have deposit flows only (OX-2313).
+The withdrawal subsidy measures the gas of its own call, which forwards the withdrawal to the portal, and calculates the rest of the relayer transaction. The user payload of a withdrawal selects a payout route: DAI, USDC or USDT, with or without an ETH gas share. The meter takes the ceiling of the route and subtracts the refunds of the slots that the route restores. `StablecoinWithdrawalSubsidy.meter.t.sol` shows that the priced gas is at most the gas that the transaction is charged, that the ceiling of the route limits it, that each route subtracts its refunds, and that the meter prices calldata at the EVM cost. `StablecoinWithdrawalSubsidy.farmSafety.t.sol` gives it the farm-safety property. The withdrawal flows have gas rows, corner tests and settlements, as the deposit flows do. `StablecoinWithdrawalSubsidy.routes.fork.t.sol` relays the states that have no gas row. A recipient that makes refunds or that is the relayer makes the subsidy price more gas than the transaction is charged, which is a known gap.
 
 ## Write a property test
 
@@ -72,15 +71,16 @@ The same argument holds for the migration subsidy, with no fee, and for the with
 
 ## Gas rows
 
-`gas.json` has one row for each execution variant of a deposit sweep: its token, a first sweep or a resweep, and DAI that is already in the SIPA. Each row has two upper bounds: `coverGas` on `gasToCover`, and `unpricedGas` on `profitCoveredGas`. `test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol` measures each row on a pinned mainnet fork, and fails when a bound is below the measurement or too far above it. `states.json` lists the variants, so a new variant with no row fails the check.
+`gas.json` has one row for each execution variant of a deposit sweep: its token, a first sweep or a resweep, and DAI that is already in the SIPA. It also has one row for each execution variant of a withdrawal: its bridge, its output token, a gas share that the executor pays or skips, and an executor that holds a donation of the bridge token, USDT and WETH, or of all but WETH with a skipped share. Each row has two upper bounds: `coverGas` on `gasToCover`, and `unpricedGas` on `profitCoveredGas`. `test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol` and `StablecoinWithdrawalSubsidy.gasRows.fork.t.sol` measure each row on a pinned mainnet fork, and fails when a bound is below the measurement or too far above it. `states.json` lists the variants, so a new variant with no row fails the check.
 
 About the measurements:
 
-- Each row is measured in the state that costs the most gas: cold accounts, a new inbox bucket, and a relayer that holds none of the payout token.
+- Each row is measured in the state that costs the most gas: cold accounts, a new inbox bucket, and a relayer that holds none of the payout token. A withdrawal row has an Outbox path of 20 levels, and a recipient and a gas share recipient that hold nothing.
 - Each fork suite runs with `forge-config: default.isolate = true`, so forge runs each call as its own transaction: it charges the base gas, the calldata gas and the cold accounts as the chain does, and the transaction gas is the gas used less the capped refund. Without isolation, an account that the test touched before the relay stays warm, because `vm.cool` makes only the storage cold. `setUp` fails when the suite does not run isolated.
 - The chain cover of a row is the transaction gas plus `relayerCalldataPadding`.
 - The bounds assume that the relayer's first gas limit, 3/2 of the gas used, succeeds ([Evaluation sequence](../../engineering-design-docs/relayer.md#evaluation-sequence)). The settlements check this.
-- A USDC or USDT SIPA can hold DAI when its sweep runs, because anyone can send DAI to it. These variants have their own rows (`idleDai`).
+- A USDC or USDT SIPA can hold DAI when its sweep runs, because anyone can send DAI to it. These variants have their own rows (`idleDai`). For the same reason, the withdrawal executor can hold the bridge token, USDT and WETH (`donated`). With a skipped gas share, the subsidy still subtracts the refund of the executor's WETH balance, so an executor that holds all but WETH has its own rows.
+- A withdrawal with a zero tip and a USDC withdrawal that leaves PSM dust are not variants. A withdrawal pays the wallet tip, which is more than zero. The dust changes only the amount of the tip transfer.
 
 `gen.py` writes the pins and their staging order from `gas.json`. After you change a row, run it:
 
@@ -88,7 +88,7 @@ About the measurements:
 python3 -I l1-contracts/subsidy-check/gen.py
 ```
 
-The check fails when a generated file is not what `gen.py` writes. A new operation or token also needs its staging in `test/subsidy-check/fork/DepositSubsidyGasRowsFixture.sol`.
+The check fails when a generated file is not what `gen.py` writes. A new operation or token also needs its staging in `test/subsidy-check/fork/DepositSubsidyGasRowsFixture.sol`, or for a withdrawal in `StablecoinWithdrawalSubsidyGasRowsFixture.sol`.
 
 ## Flows at the target
 
@@ -96,7 +96,9 @@ The check fails when a generated file is not what `gen.py` writes. A new operati
 
 Each intent that a seed routes with a gas ceiling above 0 must have rows in `gas.json`. An intent with a ceiling of 0 gets no subsidy, so the check skips it.
 
-The subsidy prices an sUSDS share at $1 (OX-2234), but the relayer values a share at its real price, which is more. Thus a flow that is live at $1 a share is live at the real price.
+A withdrawal flow is each withdrawal row of a bridge whose seed turns on the withdrawal subsidy, in a mainnet environment. A bridge whose withdrawal fee or pricing is pending has no flows. `gen.py` writes their corner tests in `test/subsidy-check/subsidies/StablecoinWithdrawalSubsidy.flowCorners.t.sol`. A corner test pays the wallet tip and the production quote of the flow's priced gas at the target, and the payout must be at least the required payout of its cover gas, with a margin of 1 token-wei. The payout is at most the wallet tip plus the cap, so the pricing of the seed decides if a withdrawal flow is live.
+
+The subsidy prices an sUSDS share at $1, but the relayer values a share at its real price, which is more. Thus a flow that is live at $1 a share is live at the real price. The corner also values the tip of an sUSDS flow at $1 a share, so an sUSDS gap is a shortfall at $1 a share.
 
 To add a flow, add its row to `gas.json` and the seed row that routes it, then run `gen.py`.
 
@@ -104,8 +106,13 @@ To add a flow, add its row to `gas.json` and the seed row that routes it, then r
 
 The corner tests use the bounds in `gas.json`. `test/subsidy-check/fork/DepositSubsidy.settlements.fork.t.sol`, which `gen.py` also writes, relays each flow on the mainnet fork at the production config, the way the relayer does. `test/subsidy-check/fork/RelayerCoverRule.sol` is a port of the relayer's [evaluation sequence](../../engineering-design-docs/relayer.md#evaluation-sequence). These tests use real gas, so their results can be different from the corner tests. Each flow has two tests:
 
-- **Settlement**: the relayer sends the flow at its first gas limit, as the gas rows assume, and the flow is live at the fork's ETH price and at the target. A flow that fails is a known gap in `flows.SETTLEMENT_GAP_FLOWS`.
-- **Farming**: a relayer that holds the payout token relays the flow. Its gain is the subsidy at the token's real value, less the gas cost. The fee nets out, because the farmer is both the depositor and the relayer. The gain must be 0 or less. A flow that gains is a known gap in `flows.FARMING_GAP_FLOWS`.
+- **Settlement**: the relayer sends the flow at its first gas limit, as the gas rows assume, and the flow is live at the fork's ETH price and at the target. A flow that fails is a known gap in `flows.SETTLEMENT_GAP_FLOWS`. The test of a gap states whether the relayer sends it, and `flows.DEFERRED_GAP_FLOWS` lists the gaps that it defers. Each settlement fixture applies `test/subsidy-check/fork/SettlementRules.sol`: a flow that the relayer sends clears its quoted cost by 1 token-wei, and its cover at the first gas limit is inside its gas row.
+- **Farming**: a relayer that holds the payout token relays the flow. Its gain is the subsidy at the token's real value, less the gas cost. The fee nets out, because the farmer is both the depositor and the relayer. The farmer relays at the gas price where the subsidy of its priced gas reaches the cap, where its gain is largest. `SettlementRules.sol` calculates this price and requires that the farmer gets the cap. The gain must be 0 or less. A flow that gains is a known gap in `flows.FARMING_GAP_FLOWS`.
+
+`test/subsidy-check/fork/StablecoinWithdrawalSubsidy.settlements.fork.t.sol` makes the same two tests for each withdrawal flow, with the wallet tip:
+
+- The cap binds at the fork's gas price, so the payout does not show the priced gas. The settlement measures the priced gas with a relay at 0.01 gwei above the start price, where the cap does not bind.
+- The farmer is the user and the relayer, so the tip nets out. The test does not count the withdrawal fee, which the farmer also pays.
 
 `test/subsidy-check/fork/DepositSubsidy.settlementStates.fork.t.sol` tests what the relayer does in the states around the payment, for example when the cap is below its cost or the subsidy's balance is empty.
 
@@ -121,7 +128,7 @@ The check reads the source, so it does not find every subsidy. A reviewer must a
 
 ## Config report
 
-`report.py` runs the gas-row pins and the settlements, and prints a row for each flow: the gas on the fork, the cost at the target, the highest gas price at which the flow is live, and the smallest cap and profit that make it live at the target. Use it to choose the numbers in the seeds. Its formula must give the payout that each settlement logs and the result of each corner test, so the report agrees with the production quote.
+`report.py` runs the gas-row pins and the settlements, and prints a row for each flow: the gas on the fork, the cost at the target, the highest gas price at which the flow is live, and the smallest cap and profit that make it live at the target. For each withdrawal flow, it prints the wallet tip, the highest gas price at which the flow is live, the largest start price and the smallest cap that make it live at the target, and the smallest tip that makes it live at the target with the pricing of the seed. Use it to choose the numbers in the seeds. Its formula must give the payout that each settlement logs and the result of each corner test, so the report agrees with the production quote.
 
 ```sh
 python3 -I l1-contracts/subsidy-check/report.py
