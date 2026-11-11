@@ -42,6 +42,9 @@ contract StablecoinWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     uint256 calldataGas;
     uint256 ceiling;
     uint256 routeRefund;
+    bool gasShare;
+    address gasShareRecipient;
+    uint256 gasShareRecipientBalance;
   }
 
   address public immutable PORTAL;
@@ -136,6 +139,7 @@ contract StablecoinWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
       return 0;
     }
     uint256 tokenWeiPerEth = _tokenWeiPerEth();
+    meter.routeRefund += _gasShareRefund(meter);
     meter.frameGas = meter.startGas - gasleft();
 
     subsidy = _quoteSubsidy(_pricedGas(meter), tokenWeiPerEth);
@@ -172,6 +176,11 @@ contract StablecoinWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     meter.exitExecutorStartedEmpty = TOKEN.balanceOf(EXECUTOR) == 0;
     meter.ceiling = _routeGasCeiling(payload);
     meter.routeRefund = _routeRefund(payload);
+    if (payload.daiForGas > 0) {
+      meter.gasShare = true;
+      meter.gasShareRecipient = payload.recipient;
+      meter.gasShareRecipientBalance = payload.recipient.balance;
+    }
   }
 
   function _refusesRecipient(StablecoinWithdrawalPayloadLib.UserPayload memory _payload) internal view returns (bool) {
@@ -199,10 +208,13 @@ contract StablecoinWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
       refund = 2 * RESTORED_ZERO_SLOT_REFUND
         + (USDT.balanceOf(EXECUTOR) == 0 ? RESTORED_ZERO_SLOT_REFUND : RESTORED_SLOT_REFUND);
     }
-    if (_payload.daiForGas > 0) {
-      refund += (WETH.balanceOf(EXECUTOR) == 0 ? RESTORED_ZERO_SLOT_REFUND : RESTORED_SLOT_REFUND)
-        + RESTORED_SLOT_REFUND;
+  }
+
+  function _gasShareRefund(Meter memory _meter) internal view returns (uint256) {
+    if (!_meter.gasShare || _meter.gasShareRecipient.balance <= _meter.gasShareRecipientBalance) {
+      return 0;
     }
+    return (WETH.balanceOf(EXECUTOR) == 0 ? RESTORED_ZERO_SLOT_REFUND : RESTORED_SLOT_REFUND) + RESTORED_SLOT_REFUND;
   }
 
   function _routeGasCeiling(StablecoinWithdrawalPayloadLib.UserPayload memory _payload)

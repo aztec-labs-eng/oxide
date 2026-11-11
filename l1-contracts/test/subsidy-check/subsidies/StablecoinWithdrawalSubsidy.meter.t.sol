@@ -299,34 +299,87 @@ contract StablecoinWithdrawalSubsidyMeterTest is StablecoinWithdrawalSubsidySetu
     subsidy.exposedRouteGasCeiling(new bytes(length));
   }
 
-  function testFuzz_GivenEachRouteGasShareAndBalance_ThenTheRouteRefundIsTheSlotsThatTheRouteRestores(
+  function testFuzz_GivenEachRouteAndBalance_ThenTheRouteRefundIsTheSlotsThatTheRouteRestores(
     uint128 _daiForGas,
-    uint256 _usdtBalance,
-    uint256 _wethBalance
+    uint256 _usdtBalance
   ) external {
     uint256 usdtBalance = bound(_usdtBalance, 0, 1);
-    uint256 wethBalance = bound(_wethBalance, 0, 1);
     _mockExitExecutorBalance(address(USDT), usdtBalance);
-    _mockExitExecutorBalance(address(WETH), wethBalance);
     uint256 usdtSlot = usdtBalance == 0 ? RESTORED_ZERO_SLOT : RESTORED_SLOT;
-    uint256 share = _daiForGas > 0 ? (wethBalance == 0 ? RESTORED_ZERO_SLOT : RESTORED_SLOT) + RESTORED_SLOT : 0;
 
-    assertEq(subsidy.exposedRouteRefund(_payload(ROUTE_DAI, _daiForGas)), share, "the DAI route restores a slot");
+    assertEq(subsidy.exposedRouteRefund(_payload(ROUTE_DAI, _daiForGas)), 0, "the DAI route restores a slot");
     assertEq(
       subsidy.exposedRouteRefund(_payload(ROUTE_USDC, _daiForGas)),
-      RESTORED_ZERO_SLOT + share,
+      RESTORED_ZERO_SLOT,
       "the USDC route does not restore the PSM allowance"
     );
     assertEq(
       subsidy.exposedRouteRefund(_payload(ROUTE_USDT, _daiForGas)),
-      2 * RESTORED_ZERO_SLOT + usdtSlot + share,
+      2 * RESTORED_ZERO_SLOT + usdtSlot,
       "the USDT route does not restore the 3pool allowance, the 3pool lock and the executor's USDT balance"
     );
   }
 
-  function test_GivenAGasShareToAnExecutorWithNoWeth_ThenTheRouteRefundIsTheWethBalanceAndThePairLock() external {
+  function testFuzz_GivenAnyGasShare_ThenTheGasShareRefundFollowsThePaymentOfTheShare(
+    uint256 _balanceBefore,
+    uint256 _paid,
+    uint256 _wethBalance
+  ) external {
+    uint256 balanceBefore = bound(_balanceBefore, 0, type(uint128).max);
+    uint256 paid = bound(_paid, 0, type(uint128).max);
+    uint256 wethBalance = bound(_wethBalance, 0, 1);
+    _mockExitExecutorBalance(address(WETH), wethBalance);
+    vm.deal(RECIPIENT, balanceBefore + paid);
+    uint256 paidShare = (wethBalance == 0 ? RESTORED_ZERO_SLOT : RESTORED_SLOT) + RESTORED_SLOT;
+
+    assertEq(
+      subsidy.exposedGasShareRefund(_gasShareMeter(true, balanceBefore)),
+      paid > 0 ? paidShare : 0,
+      "the gas-share refund does not follow the ETH that the recipient got"
+    );
+    assertEq(
+      subsidy.exposedGasShareRefund(_gasShareMeter(false, balanceBefore)),
+      0,
+      "a withdrawal with no gas share subtracts a gas-share refund"
+    );
+  }
+
+  function test_GivenAPaidGasShare_ThenTheGasShareRefundIsTheWethBalanceAndThePairLock() external {
+    vm.deal(RECIPIENT, 1);
     _mockExitExecutorBalance(address(WETH), 0);
-    assertEq(subsidy.exposedRouteRefund(_payload(ROUTE_DAI, 15 ether)), 22_700, "the gas share refunds 22,700");
+    assertEq(subsidy.exposedGasShareRefund(_gasShareMeter(true, 0)), 22_700, "the gas share refunds 22,700");
+    _mockExitExecutorBalance(address(WETH), 1);
+    assertEq(
+      subsidy.exposedGasShareRefund(_gasShareMeter(true, 0)),
+      5600,
+      "the gas share of an executor that holds WETH refunds 5,600"
+    );
+  }
+
+  function test_GivenASkippedGasShare_ThenTheGasShareRefundIsZeroAndTheWethBalanceIsNotRead() external {
+    vm.deal(RECIPIENT, 1 ether);
+    assertEq(address(WETH).code.length, 0, "a read of the WETH balance must revert in this test");
+    assertEq(subsidy.exposedGasShareRefund(_gasShareMeter(true, 1 ether)), 0, "a skipped gas share makes no refund");
+  }
+
+  function test_GivenNoGasShareAndAZeroAddressThatHoldsEth_ThenTheGasShareRefundIsZero() external {
+    vm.deal(address(0), 1 ether);
+    StablecoinWithdrawalSubsidy.Meter memory meter;
+    assertEq(subsidy.exposedGasShareRefund(meter), 0, "the ETH of the zero address reads as a paid gas share");
+  }
+
+  function test_GivenAGasShare_ThenTheMeterRecordsTheRecipientAndItsEthBalance() external {
+    vm.deal(RECIPIENT, 7);
+    StablecoinWithdrawalSubsidy.Meter memory meter = _opened(_payload(ROUTE_DAI, 1));
+    assertTrue(meter.gasShare, "the meter does not mark the gas share");
+    assertEq(meter.gasShareRecipient, RECIPIENT, "the meter loses the recipient of the gas share");
+    assertEq(meter.gasShareRecipientBalance, 7, "the meter loses the ETH balance of the recipient");
+    assertEq(meter.routeRefund, 0, "the meter subtracts a gas-share refund before the withdrawal");
+
+    meter = _opened(_payload(ROUTE_DAI, 0));
+    assertFalse(meter.gasShare, "the meter marks a gas share that the payload does not have");
+    assertEq(meter.gasShareRecipient, address(0), "the meter records a recipient with no gas share");
+    assertEq(meter.gasShareRecipientBalance, 0, "the meter records an ETH balance with no gas share");
   }
 
   function testFuzz_GivenARouteRefund_ThenThePricedGasSubtractsItWithTheProtocolRefunds(
@@ -358,13 +411,26 @@ contract StablecoinWithdrawalSubsidyMeterTest is StablecoinWithdrawalSubsidySetu
 
   function _mockTheRouteBalances() internal {
     _mockExitExecutorBalance(address(USDT), 0);
-    _mockExitExecutorBalance(address(WETH), 0);
   }
 
   function _opens(uint8 _route, address _recipient, uint256 _daiForGas) internal returns (bool) {
+    return _opened(_payloadTo(_route, _recipient, _daiForGas)).relayerTransaction;
+  }
+
+  function _opened(bytes memory _userPayload) internal returns (StablecoinWithdrawalSubsidy.Meter memory) {
     executor.set(true, false, address(token), 0);
     vm.prank(address(executor), RELAYER);
-    return subsidy.exposedOpenMeter(0, _payloadTo(_route, _recipient, _daiForGas)).relayerTransaction;
+    return subsidy.exposedOpenMeter(0, _userPayload);
+  }
+
+  function _gasShareMeter(bool _gasShare, uint256 _balanceBefore)
+    internal
+    pure
+    returns (StablecoinWithdrawalSubsidy.Meter memory meter)
+  {
+    meter.gasShare = _gasShare;
+    meter.gasShareRecipient = RECIPIENT;
+    meter.gasShareRecipientBalance = _balanceBefore;
   }
 
   function _mockExitExecutorBalance(address _token, uint256 _balance) internal {
