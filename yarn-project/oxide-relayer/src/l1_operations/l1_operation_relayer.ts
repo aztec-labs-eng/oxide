@@ -19,6 +19,7 @@ import { L1OperationScreener } from './l1_operation_screener.js';
 import { L1OperationSyncer } from './l1_operation_syncer.js';
 import type { PayoutTokenFilter } from './payout_token_registry.js';
 import { PredicateScreener, type PredicateScreenerConfig } from './predicate_screener.js';
+import type { SharedBroadcastReads } from './shared_broadcast_reads.js';
 import { L1OperationSubmitter, type L1OperationSubmitterDeps } from './submitter.js';
 import type { WithdrawalCompletion } from './withdrawal_completion.js';
 
@@ -34,6 +35,8 @@ export interface L1OperationRelayerConfig {
   broadcaster: AztecAddress;
   ownership: L1OperationOwnership;
   payoutTokens: PayoutTokenFilter;
+  /** The reads of the broadcast txs. The workers of a process share them, so each of these reads is made once. */
+  broadcastReads?: SharedBroadcastReads;
   /** The tokens of the `Balance` operations that the worker keeps and watches. It reads them on each poll. */
   watchedTokens: () => readonly EthAddress[];
   logScanWindow?: bigint;
@@ -83,6 +86,7 @@ export class L1OperationRelayer {
       ownership: config.ownership,
       withdrawalCompletion: config.withdrawalCompletion,
       payoutTokens: config.payoutTokens,
+      broadcastReads: config.broadcastReads,
       watchedTokens: config.watchedTokens,
       balanceWatcher: new BalanceWatcher({
         publicClient: config.publicClient,

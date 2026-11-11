@@ -57,13 +57,17 @@ export class WithdrawalCompletion {
 
   /**
    * Whether the request is not a withdrawal of this portal: it does not decode, or the initiation tx did not attest and
-   * send its withdrawal to this portal. The answer is for the tx effect that the node serves. A tx that reverts in one
+   * send its withdrawal to this portal. The answer is for the tx effect that `chain` serves. A tx that reverts in one
    * block and is included again without a revert has another tx effect, so the syncer asks again on each scan of an
-   * unproven block. It is false while the tx effect cannot be read. Then `outboxStatus` decides on a later poll.
+   * unproven block, with the tx effect of the block that the log of the broadcast names. It is false while the tx
+   * effect cannot be read. Then `outboxStatus` decides on a later poll.
    */
-  async isForAnotherPortal(request: Pick<PendingL1Operation, 'l2TxHash' | 'calldata'>): Promise<boolean> {
+  async isForAnotherPortal(
+    request: Pick<PendingL1Operation, 'l2TxHash' | 'calldata'>,
+    chain: Pick<ChainDataSource, 'getTxEffect'> = this.chain,
+  ): Promise<boolean> {
     try {
-      await verifyWithdrawalInTx(this.chain, await this.portal.getPortalDomain(), this.#decodeRequest(request));
+      await verifyWithdrawalInTx(chain, await this.portal.getPortalDomain(), this.#decodeRequest(request));
       return false;
     } catch (err) {
       return err instanceof PermanentError;

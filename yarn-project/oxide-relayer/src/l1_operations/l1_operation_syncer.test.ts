@@ -299,7 +299,10 @@ describe('L1OperationSyncer', () => {
         const syncer = buildSyncer(store, node, { withdrawalCompletion: { isForAnotherPortal }, telemetry });
         await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 0 });
 
-        expect(isForAnotherPortal).toHaveBeenCalledWith({ l2TxHash: TX_HASH.toString(), calldata: OTHER_CALLDATA });
+        expect(isForAnotherPortal).toHaveBeenCalledWith(
+          { l2TxHash: TX_HASH.toString(), calldata: OTHER_CALLDATA },
+          { getTxEffect: expect.any(Function) },
+        );
         await expect(storedOperation(store, condition, PAYOUT_TOKEN, OTHER_CALLDATA)).resolves.toBeUndefined();
         expect(skipped).not.toHaveBeenCalled();
         // The broadcast is still consumed: the cursor moves past it.

@@ -46,6 +46,7 @@ jest.unstable_mockModule('@oxide/oxide-client/archive_ref.js', () => ({
 }));
 const { L1OperationRelayer } = await import('./l1_operation_relayer.js');
 const { L1OperationRouter } = await import('./l1_operation_router.js');
+const { SharedBroadcastReads } = await import('./shared_broadcast_reads.js');
 const { WithdrawalCompletion } = await import('./withdrawal_completion.js');
 
 const SENDER = EthAddress.random();
@@ -125,9 +126,9 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
   }
 
   /**
-   * The workers of two Portals on one Broadcaster, as `runRelayer` starts them. The initiation tx sent one withdrawal
-   * to the Portal of `named`, and broadcast its finalization request with `FORWARDER` as the target. A test changes
-   * `serves` between polls to change what the Aztec node serves.
+   * The workers of two Portals on one Broadcaster, as `runRelayer` starts them: they share the reads of the broadcast
+   * txs. The initiation tx sent one withdrawal to the Portal of `named`, and broadcast its finalization request with
+   * `FORWARDER` as the target. A test changes `serves` between polls to change what the Aztec node serves.
    */
   async function sharedBroadcaster() {
     const [otherPortal, namedPortal] = [await portalDomain(), await portalDomain()];
@@ -138,21 +139,22 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
     });
     const serves = { txEffect: 'served' as 'served' | 'missing' | 'rejected', broadcastTx: true, proven: PROVEN };
     const node = {
-      getTxByHash: (hash: TxHash) => (serves.broadcastTx ? initiation.node.getTxByHash(hash) : undefined),
-      getTxEffect: (hash: TxHash) => {
+      getTxByHash: jest.fn((hash: TxHash) => (serves.broadcastTx ? initiation.node.getTxByHash(hash) : undefined)),
+      getTxEffect: jest.fn((hash: TxHash) => {
         if (serves.txEffect === 'rejected') {
           return Promise.reject(new Error('node unavailable'));
         }
         return serves.txEffect === 'missing' ? Promise.resolve(undefined) : initiation.node.getTxEffect(hash);
-      },
+      }),
       getBlockNumber: (status?: string) => Promise.resolve(status === 'proven' ? serves.proven : HEAD),
       getPublicLogsByTags: (query: { fromBlock: number; toBlock: number }) => {
         const inRange = query.fromBlock <= BROADCAST_BLOCK && query.toBlock > BROADCAST_BLOCK;
+        // The log names the block of the tx effect that the node serves.
         const log = {
           logData: [Fr.random()],
           txHash: initiation.txHash,
           blockNumber: BROADCAST_BLOCK,
-          blockHash: BlockHash.random(),
+          blockHash: BlockHash.ZERO,
         };
         return Promise.resolve([inRange ? [log] : []]);
       },
@@ -161,6 +163,7 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
     };
     const l1 = l1Client();
     const router = new L1OperationRouter(quietLog);
+    const broadcastReads = new SharedBroadcastReads(node as unknown as AztecNode);
 
     const startWorker = async (label: string, domain: PortalDomain) => {
       const store = await openStore();
@@ -177,6 +180,7 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
         broadcaster: initiation.broadcaster,
         ownership: router.ownershipFor(deployment),
         payoutTokens: { accepts: token => token.equals(PAYOUT_TOKEN) },
+        broadcastReads,
         watchedTokens: () => [],
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
         executor: EXECUTOR,
@@ -202,7 +206,7 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
       },
       initiation.txHash,
     );
-    return { other, named, operationId, l1, serves };
+    return { other, named, operationId, l1, serves, node };
   }
 
   it('is sent by the worker of the Portal that its message names, when the PORTAL() read of its target fails in the RPC', async () => {
@@ -227,6 +231,19 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
 
     expect(other.sendTransaction).not.toHaveBeenCalled();
     await expect(other.store.getPendingL1Operation(operationId)).resolves.toBeUndefined();
+  });
+
+  it('is fetched once and its tx effect is read once by the syncers of the two workers, on each scan', async () => {
+    const { other, named, node } = await sharedBroadcaster();
+    await other.relayer.runOnce();
+    await named.relayer.runOnce();
+    expect(named.sendTransaction).toHaveBeenCalledTimes(1);
+    // The other worker has no row for the tx, so it scans the broadcast again.
+    await other.relayer.runOnce();
+
+    expect(node.getTxByHash).toHaveBeenCalledTimes(1);
+    // One read for the syncers, and one for the Outbox check of the named worker.
+    expect(node.getTxEffect).toHaveBeenCalledTimes(2);
   });
 
   it.each(['missing', 'rejected'] as const)(

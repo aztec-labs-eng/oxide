@@ -29,6 +29,7 @@ import { createL1TxQueue } from './l1/l1_tx_queue.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { L1OperationRouter } from './l1_operations/l1_operation_router.js';
 import { PayoutTokenRegistry } from './l1_operations/payout_token_registry.js';
+import { SharedBroadcastReads } from './l1_operations/shared_broadcast_reads.js';
 import { WithdrawalCompletion } from './l1_operations/withdrawal_completion.js';
 import { UsdPeggedPriceOracle } from './price_oracle/usd_pegged_price_oracle.js';
 import { startEpochProofs } from './prover/index.js';
@@ -195,6 +196,9 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       // the pinned deployment first, which is always running, then the manifest order. The owner of an operation can
       // change; a worker that saved the operation then gives way to the new owner before it submits.
       const router = new L1OperationRouter(log);
+      // The workers on a Broadcaster scan the same broadcasts. They share these reads, so the node reads for a
+      // broadcast do not grow with the number of workers.
+      const broadcastReads = new SharedBroadcastReads(node);
       const payoutTokenRegistry = await PayoutTokenRegistry.create(priceOracle, config.l1OperationsPayoutTokens, {
         chainId,
         log,
@@ -231,6 +235,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
           broadcaster: publicConfig.broadcaster,
           ownership: router.ownershipFor(deployment),
           payoutTokens: payoutTokenRegistry,
+          broadcastReads,
           watchedTokens: () => payoutTokenRegistry.watchedTokens(),
           l1OperationsSubmission,
           allowUnprofitable: config.allowUnprofitable,

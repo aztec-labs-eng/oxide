@@ -4,7 +4,6 @@ import type { AztecNode } from '@aztec-labs/aztec.js/node';
 import { BlockNumber } from '@aztec-labs/foundation/branded-types';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 import type { FunctionSelector } from '@aztec-labs/stdlib/abi';
-import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { classifyL1Operation } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
@@ -28,6 +27,7 @@ import {
 import type { BalanceWatcher, OutboxWatcher } from './l1_operation_condition.js';
 import type { L1OperationOwnership } from './l1_operation_router.js';
 import type { PayoutTokenFilter } from './payout_token_registry.js';
+import { type BroadcastInclusion, SharedBroadcastReads } from './shared_broadcast_reads.js';
 import type { WithdrawalCompletion } from './withdrawal_completion.js';
 
 /** Per-poll counts: operations first seen on L2, and waiting operations whose condition fired. */
@@ -44,6 +44,8 @@ export interface L1OperationSyncerDeps {
   /** Finds the withdrawal finalizations that are not withdrawals of this worker's Portal. */
   withdrawalCompletion: Pick<WithdrawalCompletion, 'isForAnotherPortal'>;
   payoutTokens: PayoutTokenFilter;
+  /** The reads of the broadcast txs. The workers of a process share them. The default is for one syncer only. */
+  broadcastReads?: SharedBroadcastReads;
   /** The tokens of the `Balance` operations that the syncer keeps. It reads them on each check, so they can change. */
   watchedTokens: () => readonly EthAddress[];
   /** Marks waiting `Balance` operations pending. Undefined leaves them waiting forever. */
@@ -65,9 +67,11 @@ export class L1OperationSyncer {
   private selector?: FunctionSelector;
   /** Skipped operation IDs by L2 block, so a skip in the re-scanned unproven window counts once. */
   private readonly skipped = new Map<string, bigint>();
+  private readonly broadcastReads: SharedBroadcastReads;
 
   constructor(private readonly deps: L1OperationSyncerDeps) {
     this.log = deps.logger ?? createLogger('oxide-relayer:l1-operation-syncer');
+    this.broadcastReads = deps.broadcastReads ?? new SharedBroadcastReads(deps.node);
   }
 
   async runOnce(): Promise<L1OperationSyncSummary> {
@@ -100,7 +104,11 @@ export class L1OperationSyncer {
           continue;
         }
         processedTxs.add(txHash.toString());
-        discovered += await this.processTx(txHash, BigInt(event.metadata.l2BlockNumber));
+        discovered += await this.processTx({
+          txHash,
+          l2BlockNumber: BigInt(event.metadata.l2BlockNumber),
+          l2BlockHash: event.metadata.l2BlockHash,
+        });
       }
       afterEvent = nextCursor;
     } while (afterEvent);
@@ -119,7 +127,8 @@ export class L1OperationSyncer {
   }
 
   /** Fetch the broadcast tx and persist every operation that this broadcaster enqueued in it. */
-  private async processTx(txHash: TxHash, l2BlockNumber: bigint): Promise<number> {
+  private async processTx(inclusion: BroadcastInclusion): Promise<number> {
+    const { txHash, l2BlockNumber } = inclusion;
     const l2TxHash = txHash.toString();
     const known = await this.deps.store.l2BlockForL2Tx(this.deps.broadcaster, l2TxHash);
     if (known !== undefined) {
@@ -137,7 +146,7 @@ export class L1OperationSyncer {
       return 0;
     }
 
-    const tx = await this.deps.node.getTxByHash(txHash);
+    const tx = await this.broadcastReads.getTx(inclusion);
     if (!tx) {
       this.log.warn('Broadcast tx no longer held by the node; L1 operation payload is unrecoverable', {
         event: 'l1_operation_tx_unavailable',
@@ -161,7 +170,7 @@ export class L1OperationSyncer {
     const byId = new Map(operations.map(operation => [computeL1OperationId(operation, txHash), operation] as const));
     const pending: PendingL1Operation[] = [];
     for (const [operationId, operation] of byId) {
-      if (!(await this.handles(operation, l2TxHash))) {
+      if (!(await this.handles(operation, inclusion))) {
         this.log.debug('Leaving L1 operation to another worker on this broadcaster', {
           operationId,
           target: operation.target.toString().toLowerCase(),
@@ -233,18 +242,20 @@ export class L1OperationSyncer {
   }
 
   /**
-   * Whether this worker handles an operation of the tx `l2TxHash`. The router decides, and a worker also leaves each
+   * Whether this worker handles an operation of the broadcast tx. The router decides, and a worker also leaves each
    * withdrawal finalization that is not a withdrawal of its Portal: the withdrawal message names the Portal, and the
-   * target does not.
+   * target does not. The check reads the tx effect of the block that the log of the broadcast names.
    */
-  private async handles(operation: BroadcastL1Operation, l2TxHash: string): Promise<boolean> {
+  private async handles(operation: BroadcastL1Operation, inclusion: BroadcastInclusion): Promise<boolean> {
     if (!this.deps.ownership.owns(operation)) {
       return false;
     }
     if (operation.condition.kind !== L1OperationConditionKind.MessageInOutbox) {
       return true;
     }
-    return !(await this.deps.withdrawalCompletion.isForAnotherPortal({ l2TxHash, calldata: operation.calldata }));
+    const request = { l2TxHash: inclusion.txHash.toString(), calldata: operation.calldata };
+    const chain = { getTxEffect: () => this.broadcastReads.getTxEffect(inclusion) };
+    return !(await this.deps.withdrawalCompletion.isForAnotherPortal(request, chain));
   }
 
   /** Returns true on the first skip. Keeps the latest block, so a re-included tx stays until the cursor passes it. */
@@ -281,6 +292,7 @@ export class L1OperationSyncer {
 
   private async advanceCursor(blockNumber: bigint): Promise<void> {
     await this.deps.store.upsertL2Cursor({ ...this.cursorKey(), blockNumber, lastPolledAt: new Date() });
+    this.broadcastReads.forgetThrough(blockNumber);
     for (const [operationId, l2BlockNumber] of this.skipped) {
       if (l2BlockNumber <= blockNumber) {
         this.skipped.delete(operationId);
