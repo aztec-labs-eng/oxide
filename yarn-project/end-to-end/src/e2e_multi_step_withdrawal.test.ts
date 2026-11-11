@@ -1,4 +1,5 @@
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
@@ -45,6 +46,7 @@ import { adapters, withdrawalRoute } from '@oxide/l1-contracts/multi_step/index.
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { buildMultiStepWithdrawal } from '@oxide/oxide-client/executors/multi_step_withdrawal.js';
 import { recordUpdateCalls } from '@oxide/oxide-client/record_update.js';
+import { quoteMultiStepWithdrawalTip } from '@oxide/oxide-client/relayer_tip_quote.js';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -61,28 +63,51 @@ import {
 
 import { SECP256K1_G, deployNamedAccount } from './test_utils/deposit/identity_sweeps.js';
 import { deployCanonicalEntryPoint } from './test_utils/l1/entry_point.js';
+import { holdL1BaseFee, setNextL1BaseFee } from './test_utils/l1/gas.js';
 import { deploy, getL1RpcUrl, waitForL1 } from './test_utils/l1/l1.js';
+import { FEED_ANSWER } from './test_utils/l1/price_feed_stub.js';
+import {
+  expectRelayerTransactionPaysItsGas,
+  findRelayerTransactionHashes,
+  readRelayerTransaction,
+} from './test_utils/l1/relayer_transaction.js';
 import { passkeySignature } from './test_utils/l1/smart_account.js';
 import { DOMAIN_OWNER } from './test_utils/migration/metadata_migration.js';
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
-import { type WithdrawalRelayer, depositToAlice, startWithdrawalRelayer } from './test_utils/withdrawal_relayer.js';
+import {
+  type WithdrawalRelayer,
+  depositToAlice,
+  expectDeferred,
+  startWithdrawalRelayer,
+} from './test_utils/withdrawal_relayer.js';
 import { P256_N, hashToScalar, privateR1KeyToPublicKey } from './utils.js';
 
 const TIMEOUT = 600_000;
 
 const AMOUNT = 1_000n * 10n ** 18n;
 const PROVER_TIP = 70n * 10n ** 18n;
-// The relayer's payout. It clears the gas-priced `minPayout` at the stubbed 2000 USD/ETH feed.
+/**
+ * The relayer tip of the user operation route. Its EntryPoint requires more gas than it uses, so it has no simulated
+ * quote. The tip clears the relayer's floor at the stubbed 2000 USD/ETH feed.
+ */
 const RELAYER_TIP = 100n * 10n ** 18n;
 const FEE_POOL_CUT = 5n * 10n ** 18n;
 const CAROL_DAI = 20n * 10n ** 18n;
-const REMAINDER = AMOUNT - PROVER_TIP - RELAYER_TIP - FEE_POOL_CUT - CAROL_DAI;
 /** 0.99 USDT per DAI, scaled from DAI's 18 decimals to USDT's 6. */
 const USDT_RATE = 99n * 10n ** 4n;
-const USDT_OUT = (REMAINDER * USDT_RATE) / 10n ** 18n;
 const POOL_LIQUIDITY = 1_000_000n * 10n ** 6n;
+const GWEI = 10n ** 9n;
+/** The most that the base fee can be when the deferred withdrawal gets its quote. */
+const QUOTE_BASE_FEE = GWEI;
+/** A base fee that the headroom of a tip quoted at {@link QUOTE_BASE_FEE} or less does not cover. */
+const SPIKE_BASE_FEE = 5n * GWEI;
+
+/** The DAI that the Curve route swaps for Bob after the tips, the fee pool cut and Carol's DAI. */
+const curveRemainder = (relayerTip: bigint) => AMOUNT - PROVER_TIP - relayerTip - FEE_POOL_CUT - CAROL_DAI;
+/** The USDT that the Curve route gives Bob for {@link curveRemainder}. */
+const curveUsdtOut = (relayerTip: bigint) => (curveRemainder(relayerTip) * USDT_RATE) / 10n ** 18n;
 /** The amount of a withdrawal that routes no token: the tips, so nothing remains. */
 const TIPS = PROVER_TIP + RELAYER_TIP;
 const PASSKEY_A = hashToScalar('multi-step-passkey-a', P256_N);
@@ -116,15 +141,15 @@ describe('e2e_multi_step_withdrawal', () => {
       transport: http(getL1RpcUrl(rollupSetup)),
       ccipRead: false,
     });
-    // The tests deposit `AMOUNT`, then `TIPS`.
-    portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: AMOUNT + TIPS });
+    // The tests deposit `AMOUNT`, then `TIPS`, then `AMOUNT`.
+    portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: 2n * AMOUNT + TIPS });
     dai = portal.token.address;
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'finalizes a multi-step withdrawal through the relayer, swapping the remainder on Curve',
+    'finalizes a multi-step withdrawal with a quoted tip through the relayer, swapping the remainder on Curve',
     async () => {
       const l1 = await deployExecutorAndCurvePool();
       const { contract: broadcaster } = await BroadcasterContract.deploy(rollupSetup.context.wallet).send({
@@ -133,36 +158,30 @@ describe('e2e_multi_step_withdrawal', () => {
       const relayer = await startWithdrawalRelayer(rollupSetup, portal, broadcaster);
       try {
         await depositToAlice(rollupSetup, portal, AMOUNT);
+        const fromBlock = await l1Client.getBlockNumber();
 
-        // Alice wants a fixed amount of DAI for Carol, and the rest swapped to USDT on Curve for Bob.
-        const compiledRoute = withdrawalRoute({ token: dai })
-          .fixed(CAROL_DAI, lane => lane.to(CAROL.toString()))
-          .remainder(lane =>
-            lane
-              .step(l1.steps.curve.exchange({ pool: l1.pool, from: dai, to: l1.usdt.address, minOut: USDT_OUT }))
-              .to(BOB.toString()),
-          );
-        const { operation } = buildMultiStepWithdrawal({
-          from: alice,
-          executor: EthAddress.fromString(l1.executor),
-          amount: AMOUNT,
-          proverTip: PROVER_TIP,
-          relayerTip: RELAYER_TIP,
-          feePoolCut: { amount: FEE_POOL_CUT, beneficiary: FEE_POOL },
-          compiledRoute,
-          recoveryAccount: RECOVERY_ACCOUNT,
-          finalizationRequestBroadcastParams: {
-            broadcaster,
-            portal: portal.portal.address,
-            payoutToken: EthAddress.fromString(dai),
-          },
-        });
-        // One L2 tx initiates the withdrawal and broadcasts its finalization request.
-        const { receipt, withdrawals } = await portal.prebuiltOps(operation).submit(alice);
-        const { operationId } = withdrawals[0].finalizationRequest!;
+        const { quote, operationId, receipt } = await withdrawOnCurveWithQuotedTip(l1, broadcaster);
 
         await waitForRelayerToFinalize(relayer, operationId, receipt);
-        await assertEveryoneWasPaid(l1, relayer);
+        await assertEveryoneWasPaid(l1, relayer, quote.relayerTip);
+        // The relayer's floor accepted the tip, and the quoted gas bound covers the gas that the relayer covered.
+        const [hash] = await findRelayerTransactionHashes(l1Client, {
+          token: dai,
+          executor: relayer.executor,
+          relayer: relayer.relayer,
+          fromBlock,
+        });
+        const relayerTx = await readRelayerTransaction(l1Client, hash, {
+          token: dai,
+          executor: relayer.executor,
+          relayer: relayer.relayer,
+        });
+        logger.info(
+          `Quoted tip ${quote.relayerTip} for a gas bound of ${quote.gasBound} (route ${quote.routeGas}); the relayer ` +
+            `covered ${relayerTx.gasToCover} gas and used ${relayerTx.receipt.gasUsed}`,
+        );
+        expectRelayerTransactionPaysItsGas(relayerTx, relayer.relayer, FEED_ANSWER);
+        expect(relayerTx.gasToCover).toBeLessThanOrEqual(quote.gasBound);
       } finally {
         await relayer.stop();
       }
@@ -218,6 +237,44 @@ describe('e2e_multi_step_withdrawal', () => {
         await waitForRelayerToFinalize(relayer, operationId, receipt);
         await assertKeyAddedAndNoTokenLeft(l1, account, op.nonce, keyB, portalBalanceBefore);
         await assertRecordRepointed(named, newRecord);
+      } finally {
+        await relayer.stop();
+      }
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'defers a multi-step withdrawal while gas is above the headroom of its quoted tip, then finalizes it when gas falls',
+    async () => {
+      const l1 = await deployExecutorAndCurvePool();
+      const { contract: broadcaster } = await BroadcasterContract.deploy(rollupSetup.context.wallet).send({
+        from: alice,
+      });
+      const relayer = await startWithdrawalRelayer(rollupSetup, portal, broadcaster);
+      try {
+        await depositToAlice(rollupSetup, portal, AMOUNT);
+        // The quote reads the latest block. No block of this suite fills its gas target, so the base fee only falls.
+        await setNextL1BaseFee(rollupSetup, QUOTE_BASE_FEE, { mine: true });
+        const { quote, operationId, receipt } = await withdrawOnCurveWithQuotedTip(l1, broadcaster);
+        expect(quote.baseFeePerGas).toBeLessThanOrEqual(QUOTE_BASE_FEE);
+        await relayer.waitForOperation(operationId, row => row.status === 'waiting');
+        const relayerBalance = await portal.getPublicTokenBalance(relayer.relayer);
+
+        // The relayer cannot quote the withdrawal before the proof, so its first quote sees the spike.
+        const stopSpike = await holdL1BaseFee(rollupSetup, SPIKE_BASE_FEE);
+        try {
+          await rollupSetup.waitForReceiptProven(receipt);
+          await expectDeferred(relayer, operationId);
+          expect(await portal.getPublicTokenBalance(relayer.relayer)).toBe(relayerBalance);
+        } finally {
+          await stopSpike();
+        }
+
+        // Gas falls back to the base fee of the quote.
+        await setNextL1BaseFee(rollupSetup, quote.baseFeePerGas, { mine: true });
+        await relayer.waitForOperation(operationId, row => row.status === 'executed');
+        expect(await portal.getPublicTokenBalance(relayer.relayer)).toBe(relayerBalance + quote.relayerTip);
       } finally {
         await relayer.stop();
       }
@@ -339,6 +396,59 @@ describe('e2e_multi_step_withdrawal', () => {
     return op;
   }
 
+  /**
+   * Alice withdraws `AMOUNT`: a fixed amount of DAI for Carol, and the rest swapped to USDT on Curve for Bob. The
+   * relayer tip is the quote for this route at the latest L1 block. One L2 tx initiates the withdrawal and broadcasts
+   * its finalization request.
+   */
+  async function withdrawOnCurveWithQuotedTip(l1: L1Side, broadcaster: BroadcasterContract) {
+    // Each payload of the quote has the same recovery salt, so the final payload is the one that the quote simulated.
+    const recoverySalt = Fr.random();
+    const withdrawalFor = (relayerTip: bigint) =>
+      buildMultiStepWithdrawal({
+        from: alice,
+        executor: EthAddress.fromString(l1.executor),
+        amount: AMOUNT,
+        proverTip: PROVER_TIP,
+        relayerTip,
+        feePoolCut: { amount: FEE_POOL_CUT, beneficiary: FEE_POOL },
+        compiledRoute: withdrawalRoute({ token: dai })
+          .fixed(CAROL_DAI, lane => lane.to(CAROL.toString()))
+          .remainder(lane =>
+            lane
+              .step(
+                l1.steps.curve.exchange({
+                  pool: l1.pool,
+                  from: dai,
+                  to: l1.usdt.address,
+                  minOut: curveUsdtOut(relayerTip),
+                }),
+              )
+              .to(BOB.toString()),
+          ),
+        recoveryAccount: RECOVERY_ACCOUNT,
+        recoverySalt,
+        finalizationRequestBroadcastParams: {
+          broadcaster,
+          portal: portal.portal.address,
+          payoutToken: EthAddress.fromString(dai),
+        },
+      }).operation;
+    const quote = await quoteMultiStepWithdrawalTip(publicClient, {
+      portal: portal.portal.address.toString() as Address,
+      executor: l1.executor,
+      token: dai,
+      executionAmount: AMOUNT - PROVER_TIP,
+      // The relayer names its `OperationExecutor`, which forwards the tip to the relayer.
+      tipRecipient: portal.operationExecutorAddress.toString() as Address,
+      ethUsdFeed: rollupSetup.priceFeed.toString() as Address,
+      buildUserPayload: relayerTip => `0x${withdrawalFor(relayerTip).userPayload.toString('hex')}`,
+    });
+    const { receipt, withdrawals } = await portal.prebuiltOps(withdrawalFor(quote.relayerTip)).submit(alice);
+    const { operationId } = withdrawals[0].finalizationRequest!;
+    return { quote, operationId, receipt };
+  }
+
   /** The relayer holds the request until the Outbox carries the message, then finalizes it. */
   async function waitForRelayerToFinalize(relayer: WithdrawalRelayer, operationId: Hex, receipt: TxReceipt) {
     const discovered = await relayer.waitForOperation(operationId);
@@ -351,11 +461,15 @@ describe('e2e_multi_step_withdrawal', () => {
   }
 
   /** The tip, the fee pool cut, Carol's DAI and Bob's USDT were paid, and nothing stayed behind. */
-  async function assertEveryoneWasPaid({ executor, curveAdapter, usdt }: L1Side, relayer: WithdrawalRelayer) {
-    expect(await portal.getPublicTokenBalance(relayer.relayer)).toBe(RELAYER_TIP);
+  async function assertEveryoneWasPaid(
+    { executor, curveAdapter, usdt }: L1Side,
+    relayer: WithdrawalRelayer,
+    relayerTip: bigint,
+  ) {
+    expect(await portal.getPublicTokenBalance(relayer.relayer)).toBe(relayerTip);
     expect(await portal.getPublicTokenBalance(FEE_POOL)).toBe(FEE_POOL_CUT);
     expect(await portal.getPublicTokenBalance(CAROL)).toBe(CAROL_DAI);
-    expect(await usdt.read.balanceOf([BOB.toString()])).toBe(USDT_OUT);
+    expect(await usdt.read.balanceOf([BOB.toString()])).toBe(curveUsdtOut(relayerTip));
     expect(await portal.getPublicTokenBalance(BOB)).toBe(0n);
     expect(await portal.getPublicTokenBalance(EthAddress.fromString(executor))).toBe(0n);
     expect(await portal.getPublicTokenBalance(EthAddress.fromString(curveAdapter))).toBe(0n);
