@@ -81,7 +81,7 @@ About the measurements:
 - The bounds assume that the relayer's first gas limit, 3/2 of the gas used, succeeds ([Evaluation sequence](../../engineering-design-docs/relayer.md#evaluation-sequence)). The settlements check this.
 - The withdrawal executor can hold the bridge token, USDT and WETH when a withdrawal runs, because anyone can send tokens to it. These variants have their own rows (`donated`). With a skipped gas share, the subsidy still subtracts the refund of the executor's WETH balance, so an executor that holds all but WETH has its own rows.
 - A withdrawal with a zero tip and a USDC withdrawal that leaves PSM dust are not variants. A withdrawal pays the wallet tip, which is more than zero. The dust changes only the amount of the tip transfer.
-- A USDC or USDT sweep of a SIPA that already holds DAI is not a variant (`idleDai`). No deposit flow of a wallet makes this state. The subsidy then prices less gas than the sweep uses, so the pot pays less and no relayer gains. `DepositSubsidy.settlementStates.fork.t.sol` tests this.
+- A USDC or USDT sweep of a SIPA that already holds DAI is not a variant (`idleDai`). The subsidy then prices less gas than the sweep uses, so the pot pays less and no relayer gains. This underpayment is accepted. `DepositSubsidy.settlementStates.fork.t.sol` tests this.
 
 `gen.py` writes the pins and their staging order from `gas.json`. After you change a row, run it:
 

@@ -103,8 +103,13 @@ contract DepositSubsidySettlementStatesForkTest is DepositSubsidySettlementsFixt
   }
 
   function test_GivenASIPAThatHoldsDai_ThenItsUsdcSweepIsPricedBelowItsGasAndGainsNothing() external {
-    (, Settlement memory s) = _quote(USDC_SWEEP_OF_A_SIPA_WITH_DAI, holderRelayer);
+    (Relay memory r, Settlement memory s) = _quote(USDC_SWEEP_OF_A_SIPA_WITH_DAI, holderRelayer);
     uint256 priced = _readBackPricedGas(s);
+    assertLt(
+      priced,
+      _ceiling(r.subsidy, r.intent, r.input, r.deployed) - r.subsidy.FRESH_BALANCE_GAS(),
+      "the ceiling prices the sweep, so the refund estimate is not the cause of the unpriced gas"
+    );
     uint256 unpricedRefund = daiSubsidy.RESTORED_ZERO_SLOT_REFUND() - daiSubsidy.CLEARED_SLOT_REFUND();
     assertGe(
       s.zeroCoverGas,
