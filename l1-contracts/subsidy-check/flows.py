@@ -89,10 +89,7 @@ WITHDRAWAL_PRICING_GAPS = (
 # shortfall, so a fix makes the check fail until its entry goes.
 GAP_FLOWS: dict[str, str] = {
     # The v6-prod DAI deposit config (a 0.1 DAI profit and a 12 DAI cap) does not pay these flows at their target: the
-    # profit is less than the cost of their unpriced gas, or the cap is less than the cost of their gas. Thus the fix
-    # of another issue alone leaves each of them short. The DAI-input registrations also have another cause: they go
-    # over the registration ceiling constant (OX-2320). The gas-row pins fail when it is fixed. When the config pays
-    # these flows, a flow that is still short takes the issue of its other cause.
+    # profit is less than the cost of their unpriced gas, or the cap is less than the cost of their gas.
     "v6-prod/dai/registration/daiRegistrationFirstSweep": "OX-2405",
     "v6-prod/dai/registration/daiRegistrationSweep": "OX-2405",
     "v6-prod/dai/registration/daiRegistrationFirstSweepUsdc": "OX-2405",
