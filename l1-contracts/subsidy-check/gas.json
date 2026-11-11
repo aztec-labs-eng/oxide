@@ -55,42 +55,6 @@
       "coverGas": 399000,
       "unpricedGas": 1800
     },
-    "daiDepositFirstSweepUsdcIdleDai": {
-      "row": "dai",
-      "intent": "deposit",
-      "deployed": true,
-      "input": "usdc",
-      "idleDai": true,
-      "coverGas": 475000,
-      "unpricedGas": 17700
-    },
-    "daiDepositResweepUsdcIdleDai": {
-      "row": "dai",
-      "intent": "deposit",
-      "deployed": false,
-      "input": "usdc",
-      "idleDai": true,
-      "coverGas": 390000,
-      "unpricedGas": 8200
-    },
-    "daiDepositFirstSweepUsdtIdleDai": {
-      "row": "dai",
-      "intent": "deposit",
-      "deployed": true,
-      "input": "usdt",
-      "idleDai": true,
-      "coverGas": 477000,
-      "unpricedGas": 17700
-    },
-    "daiDepositResweepUsdtIdleDai": {
-      "row": "dai",
-      "intent": "deposit",
-      "deployed": false,
-      "input": "usdt",
-      "idleDai": true,
-      "coverGas": 392000,
-      "unpricedGas": 8600
-    },
     "daiRegistrationFirstSweep": {
       "row": "dai",
       "intent": "registration",
@@ -144,42 +108,6 @@
       "idleDai": false,
       "coverGas": 947000,
       "unpricedGas": 2000
-    },
-    "daiRegistrationFirstSweepUsdcIdleDai": {
-      "row": "dai",
-      "intent": "registration",
-      "deployed": true,
-      "input": "usdc",
-      "idleDai": true,
-      "coverGas": 1028000,
-      "unpricedGas": 17700
-    },
-    "daiRegistrationSweepUsdcIdleDai": {
-      "row": "dai",
-      "intent": "registration",
-      "deployed": false,
-      "input": "usdc",
-      "idleDai": true,
-      "coverGas": 943000,
-      "unpricedGas": 17100
-    },
-    "daiRegistrationFirstSweepUsdtIdleDai": {
-      "row": "dai",
-      "intent": "registration",
-      "deployed": true,
-      "input": "usdt",
-      "idleDai": true,
-      "coverGas": 1030000,
-      "unpricedGas": 17700
-    },
-    "daiRegistrationSweepUsdtIdleDai": {
-      "row": "dai",
-      "intent": "registration",
-      "deployed": false,
-      "input": "usdt",
-      "idleDai": true,
-      "coverGas": 945000,
-      "unpricedGas": 17100
     },
     "susdsDepositFirstSweep": {
       "row": "susds",

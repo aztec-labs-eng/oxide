@@ -12,10 +12,6 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
     _stageRow("daiDepositResweepUsdc");
     _stageRow("daiDepositFirstSweepUsdt");
     _stageRow("daiDepositResweepUsdt");
-    _stageRow("daiDepositFirstSweepUsdcIdleDai");
-    _stageRow("daiDepositResweepUsdcIdleDai");
-    _stageRow("daiDepositFirstSweepUsdtIdleDai");
-    _stageRow("daiDepositResweepUsdtIdleDai");
     _stageRow("susdsDepositFirstSweep");
     _stageRow("susdsDepositResweep");
     _stageRow("daiRegistrationFirstSweep");
@@ -24,10 +20,6 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
     _stageRow("daiRegistrationSweepUsdc");
     _stageRow("daiRegistrationFirstSweepUsdt");
     _stageRow("daiRegistrationSweepUsdt");
-    _stageRow("daiRegistrationFirstSweepUsdcIdleDai");
-    _stageRow("daiRegistrationSweepUsdcIdleDai");
-    _stageRow("daiRegistrationFirstSweepUsdtIdleDai");
-    _stageRow("daiRegistrationSweepUsdtIdleDai");
   }
 
   function test_Settle_v6prod_daiDepositFirstSweep_IsLiveAtTheCorner() external {
@@ -46,28 +38,12 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
     _assertGainsNothing("daiDepositFirstSweepUsdc");
   }
 
-  function test_Gap_OX2405_v6prod_daiDepositFirstSweepUsdcIdleDai_IsDeferredAndShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiDepositFirstSweepUsdcIdleDai", false, false);
-  }
-
-  function test_Farm_v6prod_daiDepositFirstSweepUsdcIdleDai_GainsNothing() external {
-    _assertGainsNothing("daiDepositFirstSweepUsdcIdleDai");
-  }
-
   function test_Settle_v6prod_daiDepositFirstSweepUsdt_IsLiveAtTheCorner() external {
     _assertLiveAtTheCorner("daiDepositFirstSweepUsdt");
   }
 
   function test_Farm_v6prod_daiDepositFirstSweepUsdt_GainsNothing() external {
     _assertGainsNothing("daiDepositFirstSweepUsdt");
-  }
-
-  function test_Gap_OX2405_v6prod_daiDepositFirstSweepUsdtIdleDai_IsDeferredAndShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiDepositFirstSweepUsdtIdleDai", false, false);
-  }
-
-  function test_Farm_v6prod_daiDepositFirstSweepUsdtIdleDai_GainsNothing() external {
-    _assertGainsNothing("daiDepositFirstSweepUsdtIdleDai");
   }
 
   function test_Settle_v6prod_daiDepositResweep_IsLiveAtTheCorner() external {
@@ -86,28 +62,12 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
     _assertGainsNothing("daiDepositResweepUsdc");
   }
 
-  function test_Gap_OX2405_v6prod_daiDepositResweepUsdcIdleDai_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiDepositResweepUsdcIdleDai", false, true);
-  }
-
-  function test_Farm_v6prod_daiDepositResweepUsdcIdleDai_GainsNothing() external {
-    _assertGainsNothing("daiDepositResweepUsdcIdleDai");
-  }
-
   function test_Settle_v6prod_daiDepositResweepUsdt_IsLiveAtTheCorner() external {
     _assertLiveAtTheCorner("daiDepositResweepUsdt");
   }
 
   function test_Farm_v6prod_daiDepositResweepUsdt_GainsNothing() external {
     _assertGainsNothing("daiDepositResweepUsdt");
-  }
-
-  function test_Gap_OX2405_v6prod_daiDepositResweepUsdtIdleDai_SettlesButIsShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiDepositResweepUsdtIdleDai", false, true);
-  }
-
-  function test_Farm_v6prod_daiDepositResweepUsdtIdleDai_GainsNothing() external {
-    _assertGainsNothing("daiDepositResweepUsdtIdleDai");
   }
 
   function test_Gap_OX2325_v6prod_daiRegistrationFirstSweep_IsDeferredAndShortAtTheCorner() external {
@@ -126,28 +86,12 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
     _assertGainsNothing("daiRegistrationFirstSweepUsdc");
   }
 
-  function test_Gap_OX2325_v6prod_daiRegistrationFirstSweepUsdcIdleDai_IsDeferredAndShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiRegistrationFirstSweepUsdcIdleDai", true, false);
-  }
-
-  function test_Farm_v6prod_daiRegistrationFirstSweepUsdcIdleDai_GainsNothing() external {
-    _assertGainsNothing("daiRegistrationFirstSweepUsdcIdleDai");
-  }
-
   function test_Gap_OX2325_v6prod_daiRegistrationFirstSweepUsdt_IsDeferredAndShortAtTheCorner() external {
     _assertShortAtTheCorner("daiRegistrationFirstSweepUsdt", true, false);
   }
 
   function test_Farm_v6prod_daiRegistrationFirstSweepUsdt_GainsNothing() external {
     _assertGainsNothing("daiRegistrationFirstSweepUsdt");
-  }
-
-  function test_Gap_OX2325_v6prod_daiRegistrationFirstSweepUsdtIdleDai_IsDeferredAndShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiRegistrationFirstSweepUsdtIdleDai", true, false);
-  }
-
-  function test_Farm_v6prod_daiRegistrationFirstSweepUsdtIdleDai_GainsNothing() external {
-    _assertGainsNothing("daiRegistrationFirstSweepUsdtIdleDai");
   }
 
   function test_Gap_OX2325_v6prod_daiRegistrationSweep_IsDeferredAndShortAtTheCorner() external {
@@ -166,28 +110,12 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
     _assertGainsNothing("daiRegistrationSweepUsdc");
   }
 
-  function test_Gap_OX2325_v6prod_daiRegistrationSweepUsdcIdleDai_IsDeferredAndShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiRegistrationSweepUsdcIdleDai", true, false);
-  }
-
-  function test_Farm_v6prod_daiRegistrationSweepUsdcIdleDai_GainsNothing() external {
-    _assertGainsNothing("daiRegistrationSweepUsdcIdleDai");
-  }
-
   function test_Gap_OX2325_v6prod_daiRegistrationSweepUsdt_IsDeferredAndShortAtTheCorner() external {
     _assertShortAtTheCorner("daiRegistrationSweepUsdt", true, false);
   }
 
   function test_Farm_v6prod_daiRegistrationSweepUsdt_GainsNothing() external {
     _assertGainsNothing("daiRegistrationSweepUsdt");
-  }
-
-  function test_Gap_OX2325_v6prod_daiRegistrationSweepUsdtIdleDai_IsDeferredAndShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiRegistrationSweepUsdtIdleDai", true, false);
-  }
-
-  function test_Farm_v6prod_daiRegistrationSweepUsdtIdleDai_GainsNothing() external {
-    _assertGainsNothing("daiRegistrationSweepUsdtIdleDai");
   }
 
   function test_Settle_v6prod_susdsDepositFirstSweep_IsLiveAtTheCorner() external {

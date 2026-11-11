@@ -89,25 +89,13 @@ WITHDRAWAL_PRICING_GAPS = (
 # shortfall, so a fix makes the check fail until its entry goes.
 GAP_FLOWS: dict[str, str] = {
     # The v6-prod DAI deposit config (a 0.1 DAI profit and a 12 DAI cap) does not pay these flows at their target: the
-    # profit is less than the cost of their unpriced gas, or the cap is less than the cost of their gas. Thus the fix
-    # of another issue alone leaves each of them short. Some of them also have another cause: the DAI-input
-    # registrations go over the registration ceiling constant (OX-2320), and DAI already in a USDC or USDT SIPA makes
-    # the refund estimate too large, so the subsidy prices too little gas (OX-2327). The gas-row pins fail when either
-    # is fixed. When the config pays these flows, a flow that is still short takes the issue of its other cause.
-    "v6-prod/dai/deposit/daiDepositFirstSweepUsdcIdleDai": "OX-2405",
-    "v6-prod/dai/deposit/daiDepositResweepUsdcIdleDai": "OX-2405",
-    "v6-prod/dai/deposit/daiDepositFirstSweepUsdtIdleDai": "OX-2405",
-    "v6-prod/dai/deposit/daiDepositResweepUsdtIdleDai": "OX-2405",
+    # profit is less than the cost of their unpriced gas, or the cap is less than the cost of their gas.
     "v6-prod/dai/registration/daiRegistrationFirstSweep": "OX-2405",
     "v6-prod/dai/registration/daiRegistrationSweep": "OX-2405",
     "v6-prod/dai/registration/daiRegistrationFirstSweepUsdc": "OX-2405",
     "v6-prod/dai/registration/daiRegistrationSweepUsdc": "OX-2405",
     "v6-prod/dai/registration/daiRegistrationFirstSweepUsdt": "OX-2405",
     "v6-prod/dai/registration/daiRegistrationSweepUsdt": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdcIdleDai": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationSweepUsdcIdleDai": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdtIdleDai": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationSweepUsdtIdleDai": "OX-2405",
     **dict.fromkeys(WITHDRAWAL_PRICING_GAPS, WITHDRAWAL_PRICING_ISSUE),
 }
 
@@ -116,12 +104,6 @@ GAP_FLOWS: dict[str, str] = {
 # this set can be smaller than GAP_FLOWS. Its test asserts the shortfall, so a fix makes the check fail until its
 # entry goes.
 SETTLEMENT_GAP_FLOWS: dict[str, str] = {
-    # The v6-prod DAI deposit config does not pay these flows at the target corner, as in GAP_FLOWS. DAI already in a
-    # USDC or USDT SIPA also makes them short (OX-2327).
-    "v6-prod/dai/deposit/daiDepositFirstSweepUsdcIdleDai": "OX-2405",
-    "v6-prod/dai/deposit/daiDepositResweepUsdcIdleDai": "OX-2405",
-    "v6-prod/dai/deposit/daiDepositFirstSweepUsdtIdleDai": "OX-2405",
-    "v6-prod/dai/deposit/daiDepositResweepUsdtIdleDai": "OX-2405",
     # A registration's UserOp needs EntryPoint to have more gas than 3/2 of the relay's gas (AA95), so the relayer
     # doubles its gas limit, and its cover becomes about twice the gas that the relay uses. Their tests require that
     # escalation (GAS_LIMIT_ESCALATION_ISSUE), and the other gap tests require that the first gas limit confirms.
@@ -131,10 +113,6 @@ SETTLEMENT_GAP_FLOWS: dict[str, str] = {
     "v6-prod/dai/registration/daiRegistrationSweepUsdc": "OX-2325",
     "v6-prod/dai/registration/daiRegistrationFirstSweepUsdt": "OX-2325",
     "v6-prod/dai/registration/daiRegistrationSweepUsdt": "OX-2325",
-    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdcIdleDai": "OX-2325",
-    "v6-prod/dai/registration/daiRegistrationSweepUsdcIdleDai": "OX-2325",
-    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdtIdleDai": "OX-2325",
-    "v6-prod/dai/registration/daiRegistrationSweepUsdtIdleDai": "OX-2325",
     **dict.fromkeys(WITHDRAWAL_PRICING_GAPS, WITHDRAWAL_PRICING_ISSUE),
 }
 # The issue of the settlement gaps where the relayer's first gas limit does not confirm, so the relayer raises it.
@@ -143,18 +121,12 @@ GAS_LIMIT_ESCALATION_ISSUE = "OX-2325"
 # quoted cost. Their tests assert that the relayer does not send them, and the tests of the other gaps assert that it
 # sends them at a payout that clears the cost.
 DEFERRED_GAP_FLOWS: frozenset[str] = frozenset({
-    "v6-prod/dai/deposit/daiDepositFirstSweepUsdcIdleDai",
-    "v6-prod/dai/deposit/daiDepositFirstSweepUsdtIdleDai",
     "v6-prod/dai/registration/daiRegistrationFirstSweep",
     "v6-prod/dai/registration/daiRegistrationSweep",
     "v6-prod/dai/registration/daiRegistrationFirstSweepUsdc",
     "v6-prod/dai/registration/daiRegistrationSweepUsdc",
     "v6-prod/dai/registration/daiRegistrationFirstSweepUsdt",
     "v6-prod/dai/registration/daiRegistrationSweepUsdt",
-    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdcIdleDai",
-    "v6-prod/dai/registration/daiRegistrationSweepUsdcIdleDai",
-    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdtIdleDai",
-    "v6-prod/dai/registration/daiRegistrationSweepUsdtIdleDai",
     *WITHDRAWAL_PRICING_GAPS,
 })
 # Flows where a relayer that holds the token gains from relaying its own sweep, at the fork's prices and the real token

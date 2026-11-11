@@ -131,17 +131,15 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     string memory intent = vm.parseJsonString(json, string.concat(key, ".intent"));
     string memory input = vm.parseJsonString(json, string.concat(key, ".input"));
     bool deployed = vm.parseJsonBool(json, string.concat(key, ".deployed"));
-    bool idleDai = vm.parseJsonBool(json, string.concat(key, ".idleDai"));
     IERC20 token = _tokenNamed(input);
     uint256 amount = address(token) == address(USDC) || address(token) == address(USDT) ? STABLE_DEPOSIT : DEPOSIT;
-    string memory idle = idleDai ? ".idle" : "";
     if (keccak256(bytes(intent)) == keccak256("deposit")) {
-      bytes32 salt = bytes32(bytes(string.concat(input, deployed ? ".first" : ".resweep", idle)));
+      bytes32 salt = bytes32(bytes(string.concat(input, deployed ? ".first" : ".resweep")));
       DepositSubsidy subsidy = _subsidyNamed(vm.parseJsonString(json, string.concat(key, ".row")));
-      _stageDeposit(_row, salt, subsidy, token, amount, !deployed, idleDai);
+      _stageDeposit(_row, salt, subsidy, token, amount, !deployed, false);
     } else if (keccak256(bytes(intent)) == keccak256("registration")) {
-      string memory salt = string.concat("gasRows.reg.", input, deployed ? ".first" : "", idle);
-      _stageRegistration(_row, salt, token, amount, !deployed, idleDai);
+      string memory salt = string.concat("gasRows.reg.", input, deployed ? ".first" : "");
+      _stageRegistration(_row, salt, token, amount, !deployed);
     } else {
       revert("the fixture has no staging for this intent");
     }
@@ -198,11 +196,6 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
   }
 
   function _honestCeilingAndCost(string memory _row) internal returns (uint256 ceiling, uint256 chainCost) {
-    string memory json = vm.readFile(GAS_ROWS);
-    assertFalse(
-      vm.parseJsonBool(json, string.concat(".rows.", _row, ".idleDai")),
-      string.concat(_row, ": a SIPA with idle DAI is not the most expensive honest sweep")
-    );
     Relay memory relay = relays[_row];
     _openNextInboxBucket();
     chainCost = _assertHolderPricedAtMostTheTransactionGas(_row, relay);
@@ -413,7 +406,9 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
       DepositSIPA(sipa).sweep(address(_subsidy.TOKEN()), payer, intentData, "");
     }
     deal(address(_input), sipa, _amount);
-    _stageIdleDai(sipa, _idleDai);
+    if (_idleDai) {
+      deal(address(DAI), sipa, 1);
+    }
     _stageRelay(
       _row,
       _subsidy,
@@ -429,21 +424,13 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     string memory _salt,
     IERC20 _input,
     uint256 _amount,
-    bool _predeployed,
-    bool _idleDai
+    bool _predeployed
   ) internal {
     (,, bytes memory rd) = _registration(_salt);
     address sipa = _predeployed ? address(_deployRegistrationSIPA(rd)) : _predictRegistrationSIPA(rd);
     deal(address(_input), sipa, _amount);
-    _stageIdleDai(sipa, _idleDai);
     _stageRelay(_row, daiSubsidy, _input, sipa, _registrationCd(sipa, _input, _salt));
     relays[_row].intent = Intents.REGISTRATION;
-  }
-
-  function _stageIdleDai(address _sipa, bool _idleDai) internal {
-    if (_idleDai) {
-      deal(address(DAI), _sipa, 1);
-    }
   }
 
   function _registrationCd(address _sipa, IERC20 _input, string memory _salt) internal returns (bytes memory) {

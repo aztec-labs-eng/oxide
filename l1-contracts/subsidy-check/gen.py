@@ -5,7 +5,7 @@
   clear the executor's required payout by 1 token-wei. A known gap (flows.GAP_FLOWS) asserts its shortfall instead,
   and its test's name carries its issue.
 - test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol: the fork pin of each gas row (gas_rows.pin_test), the
-  ceiling bound of each row with no idle DAI (gas_rows.ceiling_test), and the staging of each row, in the order that the measurements need: the
+  ceiling bound of each row (gas_rows.ceiling_test), and the staging of each row, in the order that the measurements need: the
   deposit rows, then the registration rows.
 - test/subsidy-check/fork/DepositSubsidy.settlements.fork.t.sol: for each mainnet flow, a settlement of its gas row on the fork at
   the production config through the relayer's cover rule, with the decision at the target corner on the measured
@@ -249,7 +249,7 @@ def problems(found: list[Flow], flow_problems: list[str], rows: dict[str, dict])
         for stale in sorted(gaps.keys() - {f.id for f in found}):
             out.append(f"flows.{name} names {stale}, which is not a mainnet flow")
     for stale in sorted(gas_rows.CEILING_GAP_ROWS.keys() - gas_rows.ceiling_rows(rows).keys()):
-        out.append(f"gas_rows.CEILING_GAP_ROWS names {stale}, which is not a deposit gas row with no idle DAI")
+        out.append(f"gas_rows.CEILING_GAP_ROWS names {stale}, which is not a deposit gas row")
     for live in sorted(flows.DEFERRED_GAP_FLOWS - flows.SETTLEMENT_GAP_FLOWS.keys()):
         out.append(f"flows.DEFERRED_GAP_FLOWS names {live}, which is not a settlement gap")
     for f in found:
