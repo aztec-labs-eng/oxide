@@ -98,9 +98,9 @@ def pin_test(row: str) -> str:
 
 
 def ceiling_rows(gas_rows: dict[str, dict] | None = None) -> dict[str, dict]:
-    """The deposit gas rows of the most expensive honest sweep of each ceiling: the rows with no idle DAI. Each one
-    bounds the ceiling of its intent, SIPA deployment and token."""
-    return {name: g for name, g in deposit_rows(gas_rows).items() if not g["idleDai"]}
+    """The deposit gas rows: each one is the most expensive honest sweep of its ceiling, and bounds the ceiling of its
+    intent, SIPA deployment and token."""
+    return deposit_rows(gas_rows)
 
 
 def ceiling_test(row: str) -> str:

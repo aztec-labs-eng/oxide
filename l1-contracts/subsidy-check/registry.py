@@ -35,7 +35,7 @@ fails when:
 - an exemption has no reason, or its source hash is not the hash of the contract's source today.
 
 Each deposit gas row's fork pin is evidence of DepositSubsidy, so each pin must pass. So is the ceiling bound of each
-deposit gas row with no idle DAI. So is the corner test of each
+deposit gas row. So is the corner test of each
 mainnet deposit flow (gen.py): a live flow's corner test, and a known gap's shortfall test with its issue.
 So is each flow's settlement on the fork and its farming test, with their known gaps (flows.SETTLEMENT_GAP_FLOWS and
 flows.FARMING_GAP_FLOWS). The withdrawal gas rows and flows are evidence of StablecoinWithdrawalSubsidy in the same way.
@@ -361,6 +361,7 @@ SUBSIDIES = {
                 "test_GivenAPartlyFundedPot_ThenTheSubsidyIsThePot",
                 "test_GivenTheSusdsResweepWhereItsSubsidyTurnsOff_ThenTheFeeAlonePaysWithNoTransfer",
                 "test_GivenADustyExecutor_ThenARelayerThatHoldsTheTokenGainsNothing",
+                "test_GivenASIPAThatHoldsDai_ThenItsUsdcSweepIsPricedBelowItsGasAndGainsNothing",
             ),
         ),
         gaps=(
