@@ -13,6 +13,7 @@ import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsid
 import {USDT} from "@periphery/ThreePoolLib.sol";
 
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
+import {CeilingRule} from "@test/subsidy-check/fork/CeilingRule.sol";
 import {RelayerCoverRule} from "@test/subsidy-check/fork/RelayerCoverRule.sol";
 import {
   StablecoinWithdrawalSubsidyRouteFixture
@@ -251,18 +252,7 @@ abstract contract StablecoinWithdrawalSubsidyGasRowsFixture is StablecoinWithdra
     if (nothingDonated && !shareSkipped) {
       uint256 ceiling = _routeCeiling(_r);
       console2.log("  route ceiling", ceiling, "chain cost", _chainCost);
-      assertLe(
-        _chainCost,
-        ceiling,
-        string.concat(_row, ": the ceiling sits under the chain cost of the most expensive honest withdrawal")
-      );
-      assertLe(
-        ceiling,
-        (_chainCost * 110) / 100,
-        string.concat(
-          _row, ": the ceiling is more than 10% above the chain cost of the most expensive honest withdrawal"
-        )
-      );
+      CeilingRule.assertBoundsTheHonestCost(_row, ceiling, _chainCost);
     }
   }
 

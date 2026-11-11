@@ -30,7 +30,7 @@ This README uses the terms of [subsidy.md](../../engineering-design-docs/subsidy
 - **Lower prices**: a transaction that is live stays live at every lower gas price and ETH price. See [Lower prices](#lower-prices).
 - **Exact quote**: for each input up to 2^128 token-wei, the subsidy is its pricing formula. This includes a gas cost above 2^128 token-wei before the cap applies. No real flow gets near these values, but the code accepts them.
 - **Token decimals**: `tokenWeiPerEth` is the feed price × 10^decimals / 10^8 for a token with 0 to 36 decimals. A quote in a 6-decimal token pays the gas in the units of that token.
-- **Price feed**: the quote reads the ETH/USD feed only while its answer is not negative, not dated ahead, and at most `MAX_PRICE_AGE` old.
+- **Price feed**: the quote reads the ETH/USD feed only while its answer is not negative, not dated ahead, and at most `MAX_PRICE_AGE` old. Each tested subsidy that reads a price feed has the tests that `registry.PRICE_FEED` names.
 - **Farm safety**: only a relayer transaction draws from the pot. See [Farm safety](#farm-safety).
 
 | Subsidy | What it pays | Tests |
@@ -90,6 +90,13 @@ python3 -I l1-contracts/subsidy-check/gen.py
 
 The check fails when a generated file is not what `gen.py` writes. A new operation or token also needs its staging in `test/subsidy-check/fork/DepositSubsidyGasRowsFixture.sol`, or for a withdrawal in `StablecoinWithdrawalSubsidyGasRowsFixture.sol`.
 
+## Ceilings
+
+A ceiling limits the gas that one relay can draw from the pot. The gas row of the most expensive honest relay of each ceiling bounds it: the ceiling is at or above the chain cost of that relay, for a relayer that holds the token, and at most 10% above it. A ceiling under that cost makes the honest relay go over the ceiling constant. A ceiling far above it lets a relayer that burns gas draw more for each operation. `test/subsidy-check/fork/CeilingRule.sol` holds the rule.
+
+- A withdrawal route ceiling, with the gas-share ceiling for a share, is bounded by its row with nothing donated and a share that is not skipped.
+- A deposit ceiling is the seed's ceiling of the intent, with the deploy allowance for a first sweep and the swap allowance of the token. It is bounded by each row of the intent with no idle DAI. `gen.py` writes a test for each of these rows.
+
 ## Flows at the target
 
 `gen.py` writes a corner test for each flow in `test/subsidy-check/subsidies/DepositSubsidy.flowCorners.t.sol`, from the seeds and `gas.json`. A corner test runs the production quote with the flow's config, at the target and at the flow's gas bounds: the highest prices and the most gas. The flow must be live there. By [Lower prices](#lower-prices), it is then live at every lower price and for every transaction inside its bounds. A flow that is not live is a known gap in `flows.GAP_FLOWS`.
@@ -118,7 +125,7 @@ The corner tests use the bounds in `gas.json`. `test/subsidy-check/fork/DepositS
 
 ## Every subsidy is tested or exempt
 
-`registry.py` lists each subsidy with the tests that it needs and its known gaps, or with the reason that it is exempt. The check finds each subsidy in the source: a contract that reads the gas price, inherits a contract that does, or calls a library that does. A contract that only calls a subsidy contract is not a subsidy. It fails when a subsidy has no entry, when another contract or library has the name of a subsidy, or when a test that an entry names did not pass. A tested subsidy names the fork pin of at least one of its gas rows. A subsidy that has no gas rows yet is in `NO_GAS_ROWS`, with a reason and its Linear issue. An exemption has a reason and a hash of the contract's source: the imports of its file, its declaration, its body and each contract under `src` that it inherits. A change to any of them fails the check until a reviewer accepts the exemption again. The hash does not cover the libraries that the contract calls.
+`registry.py` lists each subsidy with the tests that it needs and its known gaps, or with the reason that it is exempt. The check finds each subsidy in the source: a contract that reads the gas price, inherits a contract that does, or calls a library that does. A contract that only calls a subsidy contract is not a subsidy. It fails when a subsidy has no entry, when another contract or library has the name of a subsidy, or when a test that an entry names did not pass. A tested subsidy names the fork pin of at least one of its gas rows. A subsidy that has no gas rows yet is in `NO_GAS_ROWS`, with a reason and its Linear issue. A tested subsidy that reads a price feed names the price-feed tests, or is in `NO_PRICE_FEED_TESTS` with a reason and its Linear issue. An exemption has a reason and a hash of the contract's source: the imports of its file, its declaration, its body and each contract under `src` that it inherits. A change to any of them fails the check until a reviewer accepts the exemption again. The hash does not cover the libraries that the contract calls.
 
 ### Where the subsidy tests are
 

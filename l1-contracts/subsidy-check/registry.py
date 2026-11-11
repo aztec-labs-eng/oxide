@@ -20,6 +20,9 @@ fails when:
   `NO_FARM_SAFETY` has a reason instead;
 - a tested subsidy names no fork pin of a gas row in gas.json (`GAS_ROW_PINS`). A subsidy in `NO_GAS_ROWS` has a reason
   with its Linear issue instead, and names no pin;
+- a tested subsidy that reads a price feed (`latestRoundData`, itself, through a contract that it inherits, or through a
+  library that it calls) does not name the price-feed tests (`PRICE_FEED`). A subsidy in `NO_PRICE_FEED_TESTS` has a
+  reason with its Linear issue instead;
 - a test file under l1-contracts/test whose name contains `Subsidy` is outside the subsidy tests (`EVIDENCE_DIR`, and
   the files that `ALLOWED_OUTSIDE` allows by name with a reason), or an allowed file is gone or has no reason;
 - a test in the subsidy tests, in the forge test list (`--inventory`), is named by no entry;
@@ -31,7 +34,8 @@ fails when:
 - a gap has no Linear issue, or its test's name does not carry it;
 - an exemption has no reason, or its source hash is not the hash of the contract's source today.
 
-Each deposit gas row's fork pin is evidence of DepositSubsidy, so each pin must pass. So is the corner test of each
+Each deposit gas row's fork pin is evidence of DepositSubsidy, so each pin must pass. So is the ceiling bound of each
+deposit gas row with no idle DAI. So is the corner test of each
 mainnet deposit flow (gen.py): a live flow's corner test, and a known gap's shortfall test with its issue.
 So is each flow's settlement on the fork and its farming test, with their known gaps (flows.SETTLEMENT_GAP_FLOWS and
 flows.FARMING_GAP_FLOWS). The withdrawal gas rows and flows are evidence of StablecoinWithdrawalSubsidy in the same way.
@@ -144,6 +148,22 @@ NO_FARM_SAFETY = {
 }
 
 
+# The price-feed tests (README.md#pricing-tests). Each tested subsidy that reads a price feed names all of them, except
+# a subsidy in NO_PRICE_FEED_TESTS.
+PRICE_FEED = (
+    "testFuzz_GivenAnyFeedRound_ThenThePriceIsReadOnlyWhileItIsFreshAndNotNegative",
+    "test_GivenAFeedAtTheMaxAge_ThenTheQuoteIsPriced",
+    "test_GivenAFeedOneSecondPastTheMaxAge_ThenTheQuoteIsZero",
+    "test_GivenAFeedDatedOneSecondAhead_ThenTheQuoteIsZero",
+    "test_GivenAZeroFeedAnswer_ThenTheQuoteIsZero",
+    "test_GivenANegativeFeedAnswer_ThenTheQuoteIsZero",
+)
+NO_PRICE_FEED_TESTS = {
+    "MigrationSubsidy": "Its price-feed tests are in test/periphery/migration/MigrationSubsidy.t.sol, outside the "
+    "check. OX-2438 moves them into the check.",
+}
+
+
 def gas_row_pins(path: str, suite_name: str, rows: dict[str, dict]) -> tuple[str, ...]:
     """The fork pin of each gas row."""
     return tuple(f"{path}:{suite_name}.{gas_rows.pin_test(row)}" for row in sorted(rows))
@@ -193,6 +213,15 @@ NO_GAS_ROWS = {
     "measures the ceilings on the fork. OX-2446 gives the migration flows gas rows, corner tests and settlements.",
 }
 LIVE_FLOW_TESTS, GAP_FLOW_TESTS = flow_corner_tests(DEPOSIT_FLOWS, gen.CORNERS, gen.CORNER_SUITE)
+DEPOSIT_CEILING_TESTS = tuple(
+    f"{gas_rows.PINS}:{gas_rows.PIN_SUITE}.{gas_rows.ceiling_test(row)}"
+    for row in sorted(gas_rows.ceiling_rows())
+    if row not in gas_rows.CEILING_GAP_ROWS
+)
+DEPOSIT_CEILING_GAP_TESTS = tuple(
+    Gap(issue, f"{gas_rows.PINS}:{gas_rows.PIN_SUITE}.{gas_rows.ceiling_test(row)}")
+    for row, issue in sorted(gas_rows.CEILING_GAP_ROWS.items())
+)
 SETTLEMENT_TESTS, SETTLEMENT_GAP_TESTS = flow_settlement_tests(DEPOSIT_FLOWS, gen.SETTLEMENTS, gen.SETTLEMENT_SUITE)
 LIVE_WITHDRAWAL_FLOW_TESTS, GAP_WITHDRAWAL_FLOW_TESTS = flow_corner_tests(
     WITHDRAWAL_FLOWS, gen.WITHDRAWAL_CORNERS, gen.WITHDRAWAL_CORNER_SUITE
@@ -318,6 +347,7 @@ SUBSIDIES = {
                 "test_GivenAnIntentWithACeiling_WhenAFirstSweepIsRelayed_ThenTheSubsidyPays",
             ),
             *DEPOSIT_GAS_ROW_PINS,
+            *DEPOSIT_CEILING_TESTS,
             *LIVE_FLOW_TESTS,
             *SETTLEMENT_TESTS,
             *suite(
@@ -334,6 +364,7 @@ SUBSIDIES = {
             ),
         ),
         gaps=(
+            *DEPOSIT_CEILING_GAP_TESTS,
             *GAP_FLOW_TESTS,
             *SETTLEMENT_GAP_TESTS,
         ),
@@ -482,6 +513,7 @@ DECLARATION = re.compile(r"\b(contract|library|interface)\s+(\w+)\s*(?:is\s+([^{
 IMPORT = re.compile(r"\bimport\b([^;\"']*)[\"']([^\"']*)[\"'][^;]*;")
 IMPORT_NAMES = re.compile(r"\{([^}]*)\}")
 ALIAS = re.compile(r"^(\w+)(?:\s+as\s+(\w+))?$")
+FEED_READ = re.compile(r"\blatestRoundData\s*\(")
 GAS_PRICE_READ = re.compile(r"\btx\s*\.\s*gasprice\b|\bblock\s*\.\s*basefee\b|\b(?:gasprice|basefee)\s*\(\s*\)")
 INTERFACE_SUBSIDY = re.compile(r"I\w*Subsidy")
 ISSUE = re.compile(r"[A-Z]+-\d+")
@@ -669,6 +701,25 @@ def subsidy_contracts(src: pathlib.Path = SRC) -> dict[str, str]:
     return found
 
 
+def feed_readers(src: pathlib.Path = SRC) -> frozenset[str]:
+    """Each contract and library under `src` that reads a price feed (`latestRoundData`), inherits a contract that does,
+    or calls a library that does."""
+    candidates = [u for u in units(src) if u.kind != "interface"]
+    found = {u.name for u in candidates if FEED_READ.search(u.body)}
+    libraries = {u.name for u in candidates if u.kind == "library"}
+    changed = True
+    while changed:
+        changed = False
+        for u in candidates:
+            if u.name in found:
+                continue
+            library = any(lib in libraries and (lib in u.calls or lib in u.uses) for lib in found)
+            if library or any(b in found for b in u.bases):
+                found.add(u.name)
+                changed = True
+    return frozenset(found)
+
+
 def name_clashes(contracts: dict, src: pathlib.Path = SRC) -> list[str]:
     """A problem for each subsidy whose name another contract or library under `src` also declares. The registry and
     the source hashes know each subsidy by its name alone, so another contract with its name could use its entry."""
@@ -853,14 +904,17 @@ def problems(
     inventory=None,
     no_gas_rows: dict = NO_GAS_ROWS,
     gas_row_pins: frozenset = GAS_ROW_PINS,
+    readers: frozenset | None = None,
+    no_price_feed: dict = NO_PRICE_FEED_TESTS,
 ) -> list[str]:
-    """The problems of the registry. With no `contracts`, it reads l1-contracts/src for them and for `sources`, and
-    l1-contracts/test for the location of the subsidy tests. With an `inventory`, each subsidy test in it must be
-    named."""
+    """The problems of the registry. With no `contracts`, it reads l1-contracts/src for them, for `sources` and for the
+    price-feed `readers`, and l1-contracts/test for the location of the subsidy tests. With an `inventory`, each
+    subsidy test in it must be named."""
     found = []
     if contracts is None:
         contracts = subsidy_contracts()
         sources = source_hashes() if sources is None else sources
+        readers = feed_readers() if readers is None else readers
         found += name_clashes(contracts)
         found += location_problems(root)
     if inventory is not None:
@@ -883,6 +937,15 @@ def problems(
             found.append(f"{name}: has no gas rows and its reason names no Linear issue")
         elif gas_row_pins.intersection(entry.tests):
             found.append(f"{name}: names a gas-row pin, so remove it from NO_GAS_ROWS")
+    readers = readers or frozenset()
+    for name, reason in sorted(no_price_feed.items()):
+        entry = entries.get(name)
+        if not isinstance(entry, Tested):
+            found.append(f"{name} has no price-feed tests, but it is not a tested subsidy in the registry")
+        elif name not in readers:
+            found.append(f"{name}: reads no price feed, so remove it from NO_PRICE_FEED_TESTS")
+        elif not ISSUE.search(reason):
+            found.append(f"{name}: has no price-feed tests and its reason names no Linear issue")
     results = Results(raw)
     found += results.problems
     named: dict[str, str] = {}
@@ -903,12 +966,19 @@ def problems(
                 f"{name}: names no gas-row pin: give each of its flows a row in gas.json (README.md#gas-rows), "
                 "or a reason with its Linear issue in NO_GAS_ROWS"
             )
+        functions = {m.group("function") for m in map(TEST_ID.match, entry.tests) if m}
         if name not in no_farm_safety:
-            functions = {m.group("function") for m in map(TEST_ID.match, entry.tests) if m}
             for function in FARM_SAFETY:
                 if function not in functions:
                     found.append(
                         f"{name}: names no {function}: give it the farm-safety property (README.md#farm-safety)"
+                    )
+        if name in readers and name not in no_price_feed:
+            for function in PRICE_FEED:
+                if function not in functions:
+                    found.append(
+                        f"{name}: reads a price feed and names no {function}: give it the price-feed tests "
+                        "(README.md#pricing-tests), or a reason with its Linear issue in NO_PRICE_FEED_TESTS"
                     )
         for test_id in (*entry.tests, *(gap.test for gap in entry.gaps)):
             if test_id in named:

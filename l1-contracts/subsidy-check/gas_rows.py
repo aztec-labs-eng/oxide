@@ -23,6 +23,14 @@ WITHDRAWAL_PINS = "test/subsidy-check/fork/StablecoinWithdrawalSubsidy.gasRows.f
 WITHDRAWAL_PIN_SUITE = "StablecoinWithdrawalSubsidyGasRowsForkTest"
 # The intent of a withdrawal row. The withdrawal fixture pins these rows, and the deposit fixture pins the others.
 WITHDRAWAL_INTENT = "withdrawal"
+# The deposit gas rows whose ceiling is outside its bound (README.md#ceilings), with the Linear issue of each.
+CEILING_GAP_ROWS = {
+    "daiRegistrationFirstSweep": "OX-2320",
+    "daiRegistrationSweep": "OX-2320",
+    "daiDepositFirstSweepUsdt": "OX-2460",
+    "daiDepositResweepUsdc": "OX-2460",
+    "daiDepositResweepUsdt": "OX-2460",
+}
 
 
 def gas() -> dict:
@@ -87,3 +95,17 @@ def state_problems(gas_rows: dict[str, dict] | None = None, states: dict | None 
 def pin_test(row: str) -> str:
     """The name of the fork test that pins a gas row, in PIN_SUITE or WITHDRAWAL_PIN_SUITE."""
     return f"test_GasRow_{row}_BoundsTheRelay"
+
+
+def ceiling_rows(gas_rows: dict[str, dict] | None = None) -> dict[str, dict]:
+    """The deposit gas rows of the most expensive honest sweep of each ceiling: the rows with no idle DAI. Each one
+    bounds the ceiling of its intent, SIPA deployment and token."""
+    return {name: g for name, g in deposit_rows(gas_rows).items() if not g["idleDai"]}
+
+
+def ceiling_test(row: str) -> str:
+    """The name of the fork test that bounds the ceiling of a deposit gas row by its chain cost, in PIN_SUITE."""
+    gap = CEILING_GAP_ROWS.get(row)
+    if gap is None:
+        return f"test_Ceiling_{row}_BoundsTheHonestSweep"
+    return f"test_Gap_{gap.replace('-', '')}_{row}_CeilingIsOutsideItsBound"
