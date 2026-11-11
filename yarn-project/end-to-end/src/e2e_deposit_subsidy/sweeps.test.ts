@@ -93,7 +93,7 @@ const SUBSIDY_POT = 10_000n * TOKEN;
 type SeedIntentFees = Record<'sweepTip' | 'beneficiaryFee', string>;
 /** The fees of the DAI row of the v6-prod forwarding table seed, for each intent that the suite sweeps. */
 const PRODUCTION_DAI_ROW: Record<'deposit' | 'registration', SeedIntentFees> = readRootJson(
-  'environments/deployments/seeds/v6-prod/forwarding-tables/ftb-v6.json',
+  'environments/deployments/seeds/v6-prod/forwarding-tables/ftb-v6a.json',
 ).rows.dai.intents;
 const productionFees = (intent: SipaIntent, fees: SeedIntentFees): ForwardingTableIntentFees => ({
   intent,

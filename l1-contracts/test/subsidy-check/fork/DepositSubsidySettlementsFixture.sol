@@ -79,7 +79,7 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
   }
 
   function _assertTheFeesAreTheSeedFees() internal view {
-    string memory json = _seed("forwarding-tables/ftb-v6.json");
+    string memory json = _seed("forwarding-tables/ftb-v6a.json");
     assertEq(DAI_DEPOSIT_SWEEP_TIP, vm.parseJsonUint(json, ".rows.dai.intents.deposit.sweepTip"), "DAI deposit tip");
     assertEq(
       DAI_DEPOSIT_BENEFICIARY_FEE,
