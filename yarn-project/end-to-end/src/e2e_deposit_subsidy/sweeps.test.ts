@@ -46,7 +46,7 @@ import {
 } from '../test_utils/deposit/identity_sweeps.js';
 import {
   CORNER_RUNG,
-  GAS_LADDER,
+  FIVE_GWEI_RUNG,
   GAS_ROWS,
   type GasRung,
   type LadderFlow,
@@ -104,10 +104,8 @@ const TABLE_INTENTS: ForwardingTableIntentFees[] = [
 ];
 const sweepTipOf = (intent: SipaIntent): bigint => TABLE_INTENTS.find(fees => fees.intent === intent)!.sweepTip;
 
-/** The ladder's 5 gwei rung, at the ladder's ETH price. */
-const FIVE_GWEI_RUNG = GAS_LADDER.find(({ name }) => name === '5 gwei')!;
-/** The ladder's 2 gwei rung, at the ladder's ETH price. */
-const TWO_GWEI_RUNG = GAS_LADDER.find(({ name }) => name === '2 gwei')!;
+/** A rung at 2 gwei, at `LADDER_ETH_USD`, below the corner. */
+const TWO_GWEI_RUNG: GasRung = { name: '2 gwei', baseFeeWei: parseGwei('2') };
 /** The v6-prod sweep gas ceilings, from its seed, so that the suite's subsidy prices a sweep as production does. */
 const SEED_CEILINGS: Record<'deposit' | 'registration' | 'add_passkey', string> = readRootJson(
   'environments/deployments/seeds/v6-prod/name-cores/nc-v6.json',
