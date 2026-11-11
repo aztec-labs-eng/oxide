@@ -1,6 +1,26 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { DEFAULT_FLASHBOTS_BLOCK_RANGE, assertNotFlashbots, protectEndpoints } from './flashbots_protect.js';
+import {
+  DEFAULT_FLASHBOTS_BLOCK_RANGE,
+  assertLocalFork,
+  assertNotFlashbots,
+  protectEndpoints,
+} from './flashbots_protect.js';
+
+describe('assertLocalFork', () => {
+  it('accepts local Anvil endpoints, including the Docker Desktop host', () => {
+    for (const host of ['localhost', '127.0.0.1', '[::1]', 'host.docker.internal']) {
+      expect(() => assertLocalFork(`http://${host}:8545`, 'anvil/v1.7.1')).not.toThrow();
+    }
+  });
+
+  it('rejects remote nodes and local endpoints that do not run Anvil', () => {
+    expect(() => assertLocalFork('https://mainnet.example.com', 'anvil/v1.7.1')).toThrow(/local-fork/);
+    expect(() => assertLocalFork('http://localhost.example.com', 'anvil/v1.7.1')).toThrow(/local-fork/);
+    expect(() => assertLocalFork('http://127.0.0.1:8545', 'Geth/v1')).toThrow(/local-fork/);
+    expect(() => assertLocalFork('http://127.0.0.1:8545', '')).toThrow(/local-fork/);
+  });
+});
 
 const MAINNET = 1;
 const SEPOLIA = 11155111;

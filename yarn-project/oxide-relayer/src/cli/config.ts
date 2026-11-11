@@ -42,6 +42,8 @@ export interface RunConfig extends ProverRunConfig {
    * it points at Protect: submission picks its own endpoint and takes no configuration (`l1/flashbots_protect.ts`).
    */
   readL1RpcUrl: string;
+  /** Submit to a local Anvil fork through the read RPC, including when its chain ID is 1. */
+  localFork?: boolean;
   /** Block window of an L1 tx on every chain: the Protect drop window, and the window the relayer expires a tx on. */
   flashbotsBlockRange: number;
   /** Cap on the `maxFeePerGas` of every relayer tx. Unset means no relayer cap. */
@@ -127,6 +129,7 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   portal?: string;
   excludePortals?: string;
   readL1Rpc?: string;
+  localFork?: boolean;
   flashbotsBlockRange?: number;
   l1MaxFeePerGasGwei?: number;
   aztecNode?: string;

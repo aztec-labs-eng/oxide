@@ -19,6 +19,15 @@
  */
 import { mainnet } from 'viem/chains';
 
+/** Reject a local-fork override unless both the URL and the RPC identify a local Anvil instance. */
+export function assertLocalFork(readL1RpcUrl: string, clientVersion: string): void {
+  const url = new URL(readL1RpcUrl);
+  const hosts = ['127.0.0.1', 'localhost', '[::1]', 'host.docker.internal'];
+  if (url.protocol !== 'http:' || !hosts.includes(url.hostname) || !/^anvil\//i.test(clientVersion)) {
+    throw new Error('--local-fork requires an HTTP RPC on localhost or host.docker.internal running Anvil');
+  }
+}
+
 /** Protect's endpoints all sit under this domain, one host per chain. */
 const FLASHBOTS_DOMAIN = 'flashbots.net';
 /** The mainnet Protect RPC in fast mode. */

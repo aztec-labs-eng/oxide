@@ -24,7 +24,7 @@ import { DeploymentManifestRefresher } from './config/deployment_manifest_refres
 import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
 import { HistoricalDeploymentSupervisor } from './historical_deployment_supervisor.js';
 import { getL1PublicClient } from './l1/client.js';
-import { assertNotFlashbots } from './l1/flashbots_protect.js';
+import { assertLocalFork, assertNotFlashbots } from './l1/flashbots_protect.js';
 import { createL1TxQueue } from './l1/l1_tx_queue.js';
 import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { L1OperationRouter } from './l1_operations/l1_operation_router.js';
@@ -58,6 +58,16 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
 
   // Assert read URL is not mistakenly set to Flashbots
   assertNotFlashbots(config.readL1RpcUrl);
+  if (config.localFork) {
+    const response = await fetch(config.readL1RpcUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'web3_clientVersion', params: [] }),
+      signal: AbortSignal.timeout(5_000),
+    });
+    const body = (await response.json()) as { result?: string };
+    assertLocalFork(config.readL1RpcUrl, body.result ?? '');
+  }
 
   // Listen for signals only during the wait. A signal during the rest of startup ends the process at once.
   const manifestShutdown = listenForShutdown(opts.shutdownSignal);
@@ -111,6 +121,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       ? createEphemeralSigner()
       : await loadSigner(config.signer);
   const l1TxQueue = createL1TxQueue({
+    localFork: config.localFork,
     client: publicClient,
     account: signer.account,
     readL1RpcUrl: config.readL1RpcUrl,

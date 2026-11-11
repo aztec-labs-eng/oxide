@@ -19,6 +19,7 @@ const DEFAULT_L1_OPERATIONS_RETRY_BACKOFF_MS = 30_000;
 const DEFAULT_L1_OPERATIONS_MAX_PENDING_AGE_SECONDS = 2 * 7 * 24 * 60 * 60;
 
 export const RELAYER_ENV_VARS = [
+  'OXIDE_RELAYER_LOCAL_FORK',
   'OXIDE_DEPLOYMENT_ENV_MANIFEST_URL',
   'OXIDE_PORTAL',
   'OXIDE_RELAYER_EXCLUDE_PORTALS',
@@ -72,6 +73,13 @@ export interface CliOptionSpec {
 }
 
 export const RUN_OPTIONS: readonly CliOptionSpec[] = [
+  {
+    flags: '--local-fork [value]',
+    description: 'submit through the read RPC after verifying a local Anvil fork',
+    env: 'OXIDE_RELAYER_LOCAL_FORK',
+    defaultValue: false,
+    parseVal: value => parseBoolean(value, 'local fork'),
+  },
   {
     flags: '--deployment-env-manifest <url>',
     description: 'deployment env manifest URL',

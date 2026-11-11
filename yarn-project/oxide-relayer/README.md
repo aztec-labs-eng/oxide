@@ -22,6 +22,8 @@ The GitHub `release` environment holds the `DOCKERHUB_USERNAME` and `DOCKERHUB_P
 
 ## Runtime inputs
 
+For a local mainnet fork, add `--local-fork` or set `OXIDE_RELAYER_LOCAL_FORK=true`. Startup requires an HTTP read RPC on loopback or `host.docker.internal` that identifies itself as Anvil. The relayer submits through that RPC and keeps public-mempool nonce handling. Normal mainnet runs keep the Flashbots Protect route.
+
 Set `OXIDE_DEPLOYMENT_ENV_MANIFEST_URL`, `OXIDE_PORTAL`, `READ_L1_RPC_URL`, and `AZTEC_NODE_URL`. The CLI accepts equivalent `run` options; use `docker run --rm oxide-relayer:local run --help` to inspect them.
 
 `OXIDE_DEPLOYMENT_ENV_MANIFEST_URL` (`--deployment-env-manifest`) names the releases list, `v<major>/<env>/releases.json`, a schema v5 deployment env manifest that lists every published deployment with a channel. It can be an `https://` URL, a `file://` URL, or a path. Each deployment lists its bridges. The relayer makes one entry for each bridge, from the fields of the deployment and the fields of the bridge, and the entry has the label of its deployment. The deployment supplies the rollup version, enclave URL, Broadcaster, and OperationExecutor. Each bridge supplies the Portal, L2 token, advertised payout token, plain withdrawal executor, subsidies, and FPC funder. The relayer rejects a list with two deployments for one label, two entries for one Portal, or two entries for one label and one token. If the list cannot be read at startup, the relayer logs `Deployment env manifest not available yet` and reads it again every 60 seconds, so you can start a relayer before its deployment is published. If the list is malformed, startup fails.

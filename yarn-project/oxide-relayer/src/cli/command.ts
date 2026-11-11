@@ -87,6 +87,7 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
     excludePortals:
       opts.excludePortals === undefined ? [] : parseEthAddresses(opts.excludePortals, '--exclude-portals'),
     readL1RpcUrl: opts.readL1Rpc ?? missing('--read-l1-rpc, READ_L1_RPC_URL, L1_RPC_URL, or ETHEREUM_HOST'),
+    localFork: opts.localFork,
     flashbotsBlockRange: opts.flashbotsBlockRange!,
     l1MaxFeePerGasGwei: opts.l1MaxFeePerGasGwei,
     aztecNodeUrl: opts.aztecNode ?? missing('--aztec-node, AZTEC_NODE_URL, or OXIDE_AZTEC_NODE_URL'),

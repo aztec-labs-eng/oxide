@@ -444,9 +444,11 @@ export function createL1TxQueue(options: {
   flashbotsBlockRange: number;
   disableSubmission?: boolean;
   maxFeePerGasCap?: bigint;
+  /** Startup has verified that the read RPC is a local Anvil instance. */
+  localFork?: boolean;
 }): L1TxQueue {
   const { client, account, readL1RpcUrl, flashbotsBlockRange, disableSubmission, maxFeePerGasCap } = options;
-  const endpoints = protectEndpoints(client.chain.id, flashbotsBlockRange);
+  const endpoints = options.localFork ? undefined : protectEndpoints(client.chain.id, flashbotsBlockRange);
   const wallet = createWalletClient({
     account,
     chain: client.chain,
