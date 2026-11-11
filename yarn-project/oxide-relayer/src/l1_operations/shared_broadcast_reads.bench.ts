@@ -170,21 +170,23 @@ describe('shared broadcast reads benchmark', () => {
     const unshared = await scan(unsharedReads);
     const shared = await scan(node => new SharedBroadcastReads(node));
 
-    const row = (name: string, { getTxByHash, getTxEffect, all, seconds }: typeof shared) =>
-      `| ${name} | ${getTxByHash} | ${getTxEffect} | ${all} | ${seconds.toFixed(1)} s |`;
-    const less = (before: number, after: number) => `-${Math.round((1 - after / before) * 100)}%`;
+    const reduction = (before: number, after: number) => `${Math.round((1 - after / before) * 100)}%`;
+    const row = (name: string, of: (result: typeof shared) => number, unit = '') => {
+      const [before, after] = [of(unshared), of(shared)];
+      const show = (value: number) => (unit ? `${value.toFixed(1)} ${unit}` : `${value}`);
+      return `| ${name} | ${show(before)} | ${show(after)} | ${reduction(before, after)} |`;
+    };
     console.log(
       [
         `${BRIDGES.join(' and ')} on one Broadcaster, ${WITHDRAWALS} unproven withdrawals, ${POLLS} polls, ` +
           `${LATENCY_MS} ms for each node read`,
         '',
-        '| Syncers | `getTxByHash` | `getTxEffect` | All node reads | Time in scans |',
-        '|---|---|---|---|---|',
-        row('ask the node on each scan', unshared),
-        row('share the reads', shared),
-        `| change | ${less(unshared.getTxByHash, shared.getTxByHash)} | ` +
-          `${less(unshared.getTxEffect, shared.getTxEffect)} | ${less(unshared.all, shared.all)} | ` +
-          `${less(unshared.seconds, shared.seconds)} |`,
+        '| | Ask the node on each scan | Share the reads | Reduction |',
+        '|---|---|---|---|',
+        row('`getTxByHash`', result => result.getTxByHash),
+        row('`getTxEffect`', result => result.getTxEffect),
+        row('All node reads', result => result.all),
+        row('Time in scans', result => result.seconds, 's'),
       ].join('\n'),
     );
 
