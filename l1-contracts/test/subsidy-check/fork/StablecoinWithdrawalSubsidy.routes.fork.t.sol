@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
 
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
+import {LITE_PSM_USDC_POCKET} from "@periphery/StablecoinWithdrawalExecutor.sol";
 import {USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
 
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
@@ -51,9 +52,8 @@ contract StablecoinWithdrawalSubsidyRoutesForkTest is StablecoinWithdrawalSubsid
 }
 
 /// forge-config: default.isolate = true
-contract StablecoinWithdrawalSubsidyRouteRecipientGapForkTest is StablecoinWithdrawalSubsidyRouteFixture {
-  uint256 internal constant RESTORED_ZERO_SLOT_REFUND = 19_900;
-  uint256 internal constant RELAYER_SLOT_TAIL_SAVING = 4800;
+contract StablecoinWithdrawalSubsidyRouteRecipientForkTest is StablecoinWithdrawalSubsidyRouteFixture {
+  uint256 internal constant DONATION = 1;
 
   RefundingRecipient internal refundingRecipient;
 
@@ -62,7 +62,7 @@ contract StablecoinWithdrawalSubsidyRouteRecipientGapForkTest is StablecoinWithd
     refundingRecipient = new RefundingRecipient();
   }
 
-  function test_Gap_OX2413_GivenAGasShareToARecipientThatMakesARefund_ThenTheSubsidyPricesThatRefund()
+  function test_GivenAGasShareToARecipientThatMakesARefund_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction()
     external
     givenTeeIsRegistered("tee")
   {
@@ -72,34 +72,44 @@ contract StablecoinWithdrawalSubsidyRouteRecipientGapForkTest is StablecoinWithd
     (uint256 txGas, uint256 priced) = _relayCurrentRouteTo(
       "DAI, gas share, refunding recipient", address(refundingRecipient), RELAYED_WITHDRAWAL_PATH_DEPTH
     );
-    console2.log("DAI, gas share, refunding recipient tx gas", txGas);
-    console2.log("DAI, gas share, refunding recipient priced", priced);
-    assertGt(priced, txGas, "the subsidy prices the refund of the recipient: the gap is fixed, remove this test");
-    assertLe(
-      priced - txGas, RESTORED_ZERO_SLOT_REFUND, "the subsidy prices more than the refund that the recipient made"
-    );
+    assertGt(address(refundingRecipient).balance, 0, "the recipient did not get the gas share");
+    _assertPricesAtMostTheGas("DAI, gas share, refunding recipient", txGas, priced);
   }
 
-  function test_Gap_OX2413_GivenTheRelayerAsTheRecipient_ThenTheSubsidyPricesTheTailThatTheWithdrawalWarms()
+  function test_GivenAGasShareToADelegatedEoa_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction()
     external
     givenTeeIsRegistered("tee")
   {
+    address delegated = makeAddr("delegatedRecipient");
+    vm.etch(delegated, abi.encodePacked(hex"ef0100", address(refundingRecipient)));
+    route.route = ROUTE_DAI;
+    route.daiForGas = GAS_SHARE;
+    route.relayerTip = RELAYED_WITHDRAWAL_TIP;
+    (uint256 txGas, uint256 priced) =
+      _relayCurrentRouteTo("DAI, gas share, delegated EOA", delegated, RELAYED_WITHDRAWAL_PATH_DEPTH);
+    assertGt(delegated.balance, 0, "the recipient did not get the gas share");
+    _assertPricesAtMostTheGas("DAI, gas share, delegated EOA", txGas, priced);
+  }
+
+  function test_GivenARecipientWithCodeAndNoGasShare_ThenTheSubsidyPaysItsGas() external givenTeeIsRegistered("tee") {
     route.route = ROUTE_DAI;
     route.relayerTip = RELAYED_WITHDRAWAL_TIP;
     (uint256 txGas, uint256 priced) =
-      _relayCurrentRouteTo("DAI, relayer is the recipient", WITHDRAWAL_RELAYER, RELAYED_WITHDRAWAL_PATH_DEPTH);
-    console2.log("DAI, relayer is the recipient tx gas", txGas);
-    console2.log("DAI, relayer is the recipient priced", priced);
-    assertGt(priced, txGas, "the subsidy prices the warm relayer slot: the gap is fixed, remove this test");
-    assertLe(
-      priced - txGas, RELAYER_SLOT_TAIL_SAVING, "the subsidy prices more than the tail that the withdrawal warms"
-    );
+      _relayCurrentRouteTo("DAI, recipient with code", address(refundingRecipient), RELAYED_WITHDRAWAL_PATH_DEPTH);
+    _assertPaysItsGas("DAI, recipient with code", txGas, priced);
   }
-}
 
-/// forge-config: default.isolate = true
-contract StablecoinWithdrawalSubsidyRouteRecipientForkTest is StablecoinWithdrawalSubsidyRouteFixture {
-  uint256 internal constant DONATION = 1;
+  function test_GivenTheRelayerAsTheRecipientOfUsdc_ThenTheSubsidyPaysItsGas() external givenTeeIsRegistered("tee") {
+    route.route = ROUTE_USDC;
+    route.relayerTip = RELAYED_WITHDRAWAL_TIP;
+    (uint256 txGas, uint256 priced) =
+      _relayCurrentRouteTo("USDC, relayer is the recipient", WITHDRAWAL_RELAYER, RELAYED_WITHDRAWAL_PATH_DEPTH);
+    _assertPaysItsGas("USDC, relayer is the recipient", txGas, priced);
+  }
+
+  function test_GivenThePsmOfTheUsdcRoute_ThenItsPocketIsThePocketThatTheSubsidyRefuses() external view {
+    assertEq(psmPocket, LITE_PSM_USDC_POCKET, "the PSM pays USDC from another pocket than the subsidy refuses");
+  }
 
   function test_GivenThePotAsTheRecipient_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction()
     external

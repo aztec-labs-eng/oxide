@@ -438,6 +438,9 @@ SUBSIDIES = {
                 "test_GivenAnUnpricedRefund_ThenThePricedGasIsAboveTheChargedGas",
                 "testFuzz_GivenACeiling_ThenThePricedGasIsAtMostTheCeilingPlusTheFreshBalanceGas",
                 "testFuzz_GivenARelayerTransaction_ThenTheMeterKeepsTheExecutorContext",
+                "test_GivenEachRecipientThatChangesTheGasAfterTheMeter_ThenTheMeterMarksNoRelayerTransaction",
+                "test_GivenEachRecipientThatTheMeterPrices_ThenTheMeterMarksARelayerTransaction",
+                "testFuzz_GivenAnyRecipient_ThenTheMeterMarksARelayerTransactionOnlyWhenTheRecipientLeavesTheGasAlone",
                 "testFuzz_GivenAnyCalldata_ThenTheMeterPricesItAtTheEvmCost",
                 "test_GivenEachLengthOfAPartialWord_ThenTheMeterPricesTheCalldataAtTheEvmCost",
                 "test_GivenZeroPaddedCalldata_ThenTheMeterPricesEachZeroByteAtTheEvmCost",
@@ -481,6 +484,11 @@ SUBSIDIES = {
             *suite(
                 WITHDRAWAL_ROUTES_FORK,
                 "StablecoinWithdrawalSubsidyRouteRecipientForkTest",
+                "test_GivenAGasShareToARecipientThatMakesARefund_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction",
+                "test_GivenAGasShareToADelegatedEoa_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction",
+                "test_GivenARecipientWithCodeAndNoGasShare_ThenTheSubsidyPaysItsGas",
+                "test_GivenTheRelayerAsTheRecipientOfUsdc_ThenTheSubsidyPaysItsGas",
+                "test_GivenThePsmOfTheUsdcRoute_ThenItsPocketIsThePocketThatTheSubsidyRefuses",
                 "test_GivenThePotAsTheRecipient_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction",
                 "test_GivenThePsmPocketAsTheRecipientOfUsdc_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction",
                 "test_GivenThe3poolAsTheRecipientOfUsdtAndDonations_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction",
@@ -492,16 +500,6 @@ SUBSIDIES = {
         gaps=(
             *GAP_WITHDRAWAL_FLOW_TESTS,
             *WITHDRAWAL_SETTLEMENT_GAP_TESTS,
-            Gap(
-                "OX-2413",
-                f"{WITHDRAWAL_ROUTES_FORK}:StablecoinWithdrawalSubsidyRouteRecipientGapForkTest."
-                "test_Gap_OX2413_GivenAGasShareToARecipientThatMakesARefund_ThenTheSubsidyPricesThatRefund",
-            ),
-            Gap(
-                "OX-2413",
-                f"{WITHDRAWAL_ROUTES_FORK}:StablecoinWithdrawalSubsidyRouteRecipientGapForkTest."
-                "test_Gap_OX2413_GivenTheRelayerAsTheRecipient_ThenTheSubsidyPricesTheTailThatTheWithdrawalWarms",
-            ),
         ),
     ),
     "PlainWithdrawalSubsidy": Exempt(
