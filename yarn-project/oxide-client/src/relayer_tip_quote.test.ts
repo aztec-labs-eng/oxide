@@ -7,6 +7,7 @@ import { SIMULATED_SENDER_BALANCE, UINT256_EXTRA_CALLDATA_GAS } from './l1_opera
 import {
   MAX_QUOTED_USER_PAYLOAD_BYTES,
   PORTAL_WITHDRAWAL_GAS_BOUND,
+  type RelayerTipPriceArgs,
   RouteNeedsPinnedGasBoundError,
   multiStepWithdrawalGasBound,
   quoteMultiStepWithdrawalTip,
@@ -60,8 +61,9 @@ const route = {
 };
 const simulation = { ...route, userPayload: payloadOf(7n), feeValues: FEE_VALUES, quoteBlock: QUOTE_BLOCK };
 
-/** The tip for `gasBound` at 1.6 gwei and 3,000 units of the payout token for each ETH, with 50% headroom. */
-const tipFor = (gasBound: bigint) => (gasBound * 1_600_000_000n * 3_000n * 150n + 99n) / 100n;
+/** The tip for `gasBound` at 1.6 gwei, by default at 3,000 units of the payout token for each ETH and 50% headroom. */
+const tipFor = (gasBound: bigint, { tokensPerEth = 3_000n, headroomPercent = 50n } = {}) =>
+  (gasBound * 1_600_000_000n * tokensPerEth * (100n + headroomPercent) + 99n) / 100n;
 
 describe('quotedRelayerTip', () => {
   it('is the gas bound at the base fee plus the priority fee, with the headroom', () => {
@@ -86,12 +88,12 @@ describe('quotedRelayerTip', () => {
 });
 
 describe('quoteRelayerTip', () => {
-  it('prices a pinned gas bound at the latest block, the capped priority fee and the ETH/USD feed', async () => {
+  it('prices a pinned gas bound at the latest block, the priority fee and the ETH/USD feed, with the given headroom', async () => {
     const { client, getBlock } = fakeClient([]);
-    const quote = await quoteRelayerTip(client, { gasBound: 400_000n, ethUsdFeed: ETH_USD_FEED });
+    const quote = await quoteRelayerTip(client, { gasBound: 400_000n, ethUsdFeed: ETH_USD_FEED, headroomPercent: 25n });
     expect(getBlock).toHaveBeenCalledWith({ blockTag: 'latest' });
     expect(quote).toEqual({
-      relayerTip: 2_880_000_000_000_000_000n,
+      relayerTip: 2_400_000_000_000_000_000n,
       minPayout: 1_920_000_000_000_000_000n,
       gasBound: 400_000n,
       baseFeePerGas: BASE_FEE,
@@ -202,8 +204,11 @@ describe('multiStepWithdrawalGasBound', () => {
 });
 
 describe('quoteMultiStepWithdrawalTip', () => {
-  const quote = (client: PublicClient, buildUserPayload: (relayerTip: bigint) => Hex | Uint8Array) =>
-    quoteMultiStepWithdrawalTip(client, { ...route, ethUsdFeed: ETH_USD_FEED, buildUserPayload });
+  const quote = (
+    client: PublicClient,
+    buildUserPayload: (relayerTip: bigint) => Hex | Uint8Array,
+    prices: Pick<RelayerTipPriceArgs, 'payoutTokenPrice' | 'headroomPercent'> = {},
+  ) => quoteMultiStepWithdrawalTip(client, { ...route, ethUsdFeed: ETH_USD_FEED, buildUserPayload, ...prices });
   const boundOf = (routeGas: bigint) => routeGas + PORTAL_WITHDRAWAL_GAS_BOUND;
   /** The simulation of one payload, and its confirmation at 3/2 of the gas. */
   const passes = (routeGas: bigint): [SimulatedCall, SimulatedCall][] => [
@@ -237,7 +242,7 @@ describe('quoteMultiStepWithdrawalTip', () => {
     ]);
   });
 
-  it('quotes again while the payload of the tip uses more gas than the tip pays for, up to three payloads', async () => {
+  it('quotes again while the payload of the tip uses more gas than the tip pays for, up to three payloads, at the given token price and headroom', async () => {
     const moreGas = ROUTE_GAS + 50_000n;
     const mostGas = ROUTE_GAS + 100_000n;
     const { client } = fakeClient([
@@ -247,15 +252,16 @@ describe('quoteMultiStepWithdrawalTip', () => {
       ...passes(mostGas),
     ]);
     const buildUserPayload = jest.fn(payloadOf);
-    const result = await quote(client, buildUserPayload);
+    // A payout token worth 2 USD: one ETH is worth 1,500 units.
+    const result = await quote(client, buildUserPayload, {
+      payoutTokenPrice: { usdPerToken: 2n * 10n ** 18n, decimals: 18 },
+      headroomPercent: 25n,
+    });
 
-    const relayerTip = tipFor(boundOf(mostGas) + UINT256_EXTRA_CALLDATA_GAS);
-    expect(buildUserPayload.mock.calls).toEqual([
-      [1n],
-      [tipFor(boundOf(ROUTE_GAS) + UINT256_EXTRA_CALLDATA_GAS)],
-      [tipFor(boundOf(moreGas) + UINT256_EXTRA_CALLDATA_GAS)],
-      [relayerTip],
-    ]);
+    const tipAt = (routeGas: bigint) =>
+      tipFor(boundOf(routeGas) + UINT256_EXTRA_CALLDATA_GAS, { tokensPerEth: 1_500n, headroomPercent: 25n });
+    const relayerTip = tipAt(mostGas);
+    expect(buildUserPayload.mock.calls).toEqual([[1n], [tipAt(ROUTE_GAS)], [tipAt(moreGas)], [relayerTip]]);
     expect(result).toMatchObject({ relayerTip, userPayload: payloadOf(relayerTip), routeGas: mostGas });
   });
 
