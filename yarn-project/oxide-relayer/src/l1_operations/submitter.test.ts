@@ -1290,7 +1290,7 @@ describe('L1OperationRelayer stop', () => {
         publicClient: l1.client,
         store,
         broadcaster: OPERATION.broadcaster,
-        ownership: { owns: () => true, givesWayTo: () => Promise.resolve(undefined) },
+        ownership: { owns: () => Promise.resolve(true), givesWayTo: () => Promise.resolve(undefined) },
         payoutTokens: { accepts: token => token.equals(PAYOUT_TOKEN) },
         watchedTokens: () => [],
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: MAX_PENDING_AGE_MS },
