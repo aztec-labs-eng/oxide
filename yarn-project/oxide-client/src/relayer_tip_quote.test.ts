@@ -234,28 +234,37 @@ describe('quoteMultiStepWithdrawalTip', () => {
     ]);
   });
 
-  it('quotes again when the payload of the tip uses more gas than the tip pays for', async () => {
+  it('quotes again while the payload of the tip uses more gas than the tip pays for, up to three payloads', async () => {
     const moreGas = ROUTE_GAS + 50_000n;
-    const { client } = fakeClient([[transferred, routeUses(ROUTE_GAS)], ...passes(moreGas), ...passes(moreGas)]);
+    const mostGas = ROUTE_GAS + 100_000n;
+    const { client } = fakeClient([
+      [transferred, routeUses(ROUTE_GAS)],
+      ...passes(moreGas),
+      ...passes(mostGas),
+      ...passes(mostGas),
+    ]);
     const buildUserPayload = jest.fn(payloadOf);
     const result = await quote(client, buildUserPayload);
 
-    const relayerTip = tipFor(boundOf(moreGas) + UINT256_EXTRA_CALLDATA_GAS);
+    const relayerTip = tipFor(boundOf(mostGas) + UINT256_EXTRA_CALLDATA_GAS);
     expect(buildUserPayload.mock.calls).toEqual([
       [1n],
       [tipFor(boundOf(ROUTE_GAS) + UINT256_EXTRA_CALLDATA_GAS)],
+      [tipFor(boundOf(moreGas) + UINT256_EXTRA_CALLDATA_GAS)],
       [relayerTip],
     ]);
-    expect(result).toMatchObject({ relayerTip, userPayload: payloadOf(relayerTip), routeGas: moreGas });
+    expect(result).toMatchObject({ relayerTip, userPayload: payloadOf(relayerTip), routeGas: mostGas });
   });
 
-  it('requires a pinned gas bound when the gas rises with each tip', async () => {
-    const { client } = fakeClient([
+  it('requires a pinned gas bound when the gas rises with each of three tips', async () => {
+    const { client, requests } = fakeClient([
       [transferred, routeUses(ROUTE_GAS)],
       ...passes(ROUTE_GAS + 50_000n),
       ...passes(ROUTE_GAS + 100_000n),
       ...passes(ROUTE_GAS + 150_000n),
     ]);
     await expect(quote(client, payloadOf)).rejects.toThrow(RouteNeedsPinnedGasBoundError);
+    // The placeholder payload, then three payloads with their confirmations.
+    expect(requests()).toHaveLength(7);
   });
 });
