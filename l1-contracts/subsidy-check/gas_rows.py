@@ -24,13 +24,7 @@ WITHDRAWAL_PIN_SUITE = "StablecoinWithdrawalSubsidyGasRowsForkTest"
 # The intent of a withdrawal row. The withdrawal fixture pins these rows, and the deposit fixture pins the others.
 WITHDRAWAL_INTENT = "withdrawal"
 # The deposit gas rows whose ceiling is outside its bound (README.md#ceilings), with the Linear issue of each.
-CEILING_GAP_ROWS = {
-    "daiRegistrationFirstSweep": "OX-2320",
-    "daiRegistrationSweep": "OX-2320",
-    "daiDepositFirstSweepUsdt": "OX-2460",
-    "daiDepositResweepUsdc": "OX-2460",
-    "daiDepositResweepUsdt": "OX-2460",
-}
+CEILING_GAP_ROWS: dict[str, str] = {}
 
 
 def gas() -> dict:

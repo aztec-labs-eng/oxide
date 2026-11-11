@@ -5,8 +5,8 @@
     "registrationMin": "9500000000000000000",
     "registrationFee": "5000000000000000000",
     "sweepGasCeilings": {
-      "deposit": "290000",
-      "registration": "810000",
+      "deposit": "278000",
+      "registration": "855000",
       "add_passkey": "0"
     }
   }
