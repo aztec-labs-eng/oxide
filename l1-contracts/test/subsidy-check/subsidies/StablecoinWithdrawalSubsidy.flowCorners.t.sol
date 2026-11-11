@@ -43,7 +43,7 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_daiWithdrawalDaiSkippedGasShare() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 322_000, 24_000, 5.1 gwei, 5000e8);
+    return _flow(1e17, 13e7, 25e16, 322_000, 1300, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2447_v6prod_daiWithdrawalDaiSkippedGasShareAllButWeth_IsShortAtItsTarget() external {
@@ -51,7 +51,7 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_daiWithdrawalDaiSkippedGasShareAllButWeth() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 322_000, 24_000, 5.1 gwei, 5000e8);
+    return _flow(1e17, 13e7, 25e16, 322_000, 1300, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2447_v6prod_daiWithdrawalDaiSkippedGasShareDonated_IsShortAtItsTarget() external {
@@ -59,7 +59,7 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_daiWithdrawalDaiSkippedGasShareDonated() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 322_000, 6900, 5.1 gwei, 5000e8);
+    return _flow(1e17, 13e7, 25e16, 322_000, 1300, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2447_v6prod_daiWithdrawalUsdc_IsShortAtItsTarget() external {
@@ -99,7 +99,7 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_daiWithdrawalUsdcSkippedGasShare() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 372_000, 24_000, 5.1 gwei, 5000e8);
+    return _flow(1e17, 13e7, 25e16, 372_000, 1300, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2447_v6prod_daiWithdrawalUsdcSkippedGasShareAllButWeth_IsShortAtItsTarget() external {
@@ -107,7 +107,7 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_daiWithdrawalUsdcSkippedGasShareAllButWeth() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 372_000, 24_000, 5.1 gwei, 5000e8);
+    return _flow(1e17, 13e7, 25e16, 372_000, 1300, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2447_v6prod_daiWithdrawalUsdcSkippedGasShareDonated_IsShortAtItsTarget() external {
@@ -115,7 +115,7 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_daiWithdrawalUsdcSkippedGasShareDonated() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 372_000, 6900, 5.1 gwei, 5000e8);
+    return _flow(1e17, 13e7, 25e16, 372_000, 1300, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2447_v6prod_daiWithdrawalUsdt_IsShortAtItsTarget() external {
@@ -155,7 +155,7 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_daiWithdrawalUsdtSkippedGasShare() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 432_000, 7800, 5.1 gwei, 5000e8);
+    return _flow(1e17, 13e7, 25e16, 432_000, 1300, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2447_v6prod_daiWithdrawalUsdtSkippedGasShareAllButWeth_IsShortAtItsTarget() external {
@@ -163,7 +163,7 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_daiWithdrawalUsdtSkippedGasShareAllButWeth() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 432_000, 24_000, 5.1 gwei, 5000e8);
+    return _flow(1e17, 13e7, 25e16, 432_000, 1300, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2447_v6prod_daiWithdrawalUsdtSkippedGasShareDonated_IsShortAtItsTarget() external {
@@ -171,7 +171,7 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_daiWithdrawalUsdtSkippedGasShareDonated() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 432_000, 6900, 5.1 gwei, 5000e8);
+    return _flow(1e17, 13e7, 25e16, 432_000, 1300, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2447_v6prod_steakusdcWithdrawalSteakusdc_IsShortAtItsTarget() external {
@@ -235,7 +235,7 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_susdsWithdrawalSusdsSkippedGasShare() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 329_000, 25_100, 5.1 gwei, 5000e8);
+    return _flow(1e17, 13e7, 25e16, 329_000, 2400, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2447_v6prod_susdsWithdrawalSusdsSkippedGasShareAllButWeth_IsShortAtItsTarget() external {
@@ -243,7 +243,7 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_susdsWithdrawalSusdsSkippedGasShareAllButWeth() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 329_000, 25_100, 5.1 gwei, 5000e8);
+    return _flow(1e17, 13e7, 25e16, 329_000, 2400, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2447_v6prod_susdsWithdrawalSusdsSkippedGasShareDonated_IsShortAtItsTarget() external {
@@ -251,6 +251,6 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_susdsWithdrawalSusdsSkippedGasShareDonated() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 329_000, 8000, 5.1 gwei, 5000e8);
+    return _flow(1e17, 13e7, 25e16, 329_000, 2400, 5.1 gwei, 5000e8);
   }
 }
