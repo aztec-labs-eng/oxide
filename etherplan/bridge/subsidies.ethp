@@ -1,5 +1,5 @@
-# The plain withdrawal executor's subsidy is not a resource of this project: the executor creates it (main.ethp), and
-# deploy_bridge sets its flow pricing from the owner key.
+# The plain withdrawal executor's subsidy is not a resource of this project: the executor creates it (main.ethp).
+# deploy_bridge sets the pricing of both withdrawal subsidies from the owner key.
 
 resource "external" "withdrawalPriceFeed" {
   address = var.withdrawalPriceFeedAddress
@@ -65,20 +65,4 @@ resource "check" "stablecoinWithdrawalSubsidyState" {
   OPERATION_EXECUTOR_CODEHASH = var.operationExecutorCodeHash
   TOKEN = externals.underlying.address
   PRICE_FEED = externals.withdrawalPriceFeed.address
-}
-
-resource "call" "setStablecoinWithdrawalPricing" {
-  enabled = var.subsidyPolicyEnabled
-  target = contracts.stablecoinWithdrawalSubsidy
-  method = "setPricing"
-  args = [var.stablecoinWithdrawalPricing]
-  owner_only = true
-  after = [contracts.stablecoinWithdrawalSubsidy]
-}
-
-resource "check" "setStablecoinWithdrawalPricingResult" {
-  target = calls.setStablecoinWithdrawalPricing
-  getter = "$pricing"
-  before = var.previousStablecoinWithdrawalPricing
-  equals = var.stablecoinWithdrawalPricing
 }

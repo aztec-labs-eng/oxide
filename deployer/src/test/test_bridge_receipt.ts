@@ -443,18 +443,14 @@ test('a bridge plan for a deployed bridge may redeploy only periphery contracts'
   ]);
   assert.equal(periphery.status, 0, periphery.stderr);
   assert.match(periphery.stdout, /deploying contract:fpcFunder, contract:plainWithdrawalExecutor$/m);
-  // The stablecoin withdrawal subsidy is a contract of the project, and the owner sets its pricing with a call.
+  // The stablecoin withdrawal subsidy is a contract of the project.
   const stablecoin = check([
     ...reuse,
     resource('contract:stablecoinWithdrawalExecutor', 'deploy'),
     resource('contract:stablecoinWithdrawalSubsidy', 'deploy'),
-    resource('call:setStablecoinWithdrawalPricing', 'call'),
   ]);
   assert.equal(stablecoin.status, 0, stablecoin.stderr);
   assert.match(stablecoin.stdout, /deploying contract:stablecoinWithdrawalExecutor, contract:stablecoinWithdrawalSubsidy$/m);
-  const pricingConflict = check([...reuse, resource('call:setStablecoinWithdrawalPricing', 'conflict')]);
-  assert.notEqual(pricingConflict.status, 0);
-  assert.match(pricingConflict.stderr, /call:setStablecoinWithdrawalPricing would conflict/);
   // The plain withdrawal executor creates its withdrawal subsidy, so the project has no resource for it.
   const subsidy = check([...reuse, resource('contract:withdrawalSubsidy', 'deploy')]);
   assert.notEqual(subsidy.status, 0);

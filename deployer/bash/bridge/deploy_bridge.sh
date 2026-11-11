@@ -7,7 +7,7 @@
 #      bridge's current revision, only verify the token that the revision recorded.
 #   3. Deploy the Portal through the factory from the owner key, if it has no code yet.
 #   4. Plan and apply the bridge's Etherplan project, which verifies the Portal and deploys the periphery.
-#   5. Set the flow pricing of the withdrawal subsidy that the plain withdrawal executor created, from the owner key.
+#   5. Set the pricing of the withdrawal subsidy of each withdrawal executor, from the owner key.
 # The last stdout line is the bridge result JSON.
 set -euo pipefail
 
@@ -238,18 +238,7 @@ portal_deployment_json=$(jq -cn --argjson proof "$portal_proof" --arg blockNumbe
 # 4. The Portal exists, so Etherplan can verify it and deploy the periphery that points at it.
 variable_args+=(--var "l2Token=$token" --var "portalCodeHash=$portal_code_hash")
 plan_file="etherplan/bridge/.etherplan/$workspace/plan.json"
-plan_bridge() { "${deploy_cli[@]}" run_etherplan plan etherplan/bridge "$workspace" "$@" "${variable_args[@]}"; }
-# A call that changes a value must name the value that it replaces. A stablecoin withdrawal subsidy that holds the
-# pricing of an earlier seed makes its pricing call a conflict. The pipeline plan saves no plan with a conflict, so
-# plan without the pipeline to read that pricing, and then plan again with it.
-if ! plan_bridge --pipeline; then
-  plan_bridge || true
-  previous_pricing=$(jq -ce '[.resources[] |
-    select(.id == "call:setStablecoinWithdrawalPricing" and .action == "conflict") |
-    .observation.bindingChecks[0] | select(.observed == "other") | .actual] | first' "$plan_file")
-  variable_args+=(--var "previousStablecoinWithdrawalPricing=$previous_pricing")
-  plan_bridge --pipeline
-fi
+"${deploy_cli[@]}" run_etherplan plan etherplan/bridge "$workspace" --pipeline "${variable_args[@]}"
 "${deploy_cli[@]}" check_withdrawal_executor_plan "$plan_file" "$pins_file"
 # A bridge with a bridge revision keeps its Portal; only periphery contracts may deploy.
 if [[ -n ${BRIDGE_CURRENT_PORTAL:-} ]]; then
@@ -283,8 +272,10 @@ etherplan_chain_id=$(jq -er '.chain.id' "$etherplan_output_file")
   exit 1
 }
 
-# 5. The plain withdrawal executor's subsidy is its SUBSIDY(). Etherplan verified its pinned runtime; it is not a
-# resource of the project, so its owner sets the flow pricing here.
+# 5. The owner sets the pricing of each withdrawal subsidy here. The plain withdrawal executor's subsidy is its
+# SUBSIDY(). Etherplan verified its pinned runtime; it is not a resource of the project. It has a pricing for each
+# flow. The stablecoin withdrawal subsidy is a contract of the project, so Etherplan verified its owner and its
+# executor. It pays only withdrawals, so it has one pricing.
 withdrawal_subsidy=$(cast call "$plain_withdrawal_executor" 'SUBSIDY()(address)' --rpc-url "$L1_RPC_URL")
 subsidy_owner=$(cast call "$withdrawal_subsidy" 'owner()(address)' --rpc-url "$L1_RPC_URL")
 [[ ${plain_withdrawal_executor,,} == "$(pin executor | tr '[:upper:]' '[:lower:]')" &&
@@ -294,15 +285,15 @@ subsidy_owner=$(cast call "$withdrawal_subsidy" 'owner()(address)' --rpc-url "$L
   echo "The withdrawal executor $plain_withdrawal_executor and its subsidy differ from the computed pins or owner" >&2
   exit 1
 }
-# Prints the start price and the largest subsidy of flow $1, one decimal per line. cast appends a scientific form to a
-# large number, so keep only the first word of each line.
-flow_pricing() {
-  cast call "$withdrawal_subsidy" '$flowPricing(uint8)(uint256,uint256)' "$1" --rpc-url "$L1_RPC_URL" | cut -d' ' -f1
-}
-for flow in 0 1 2 3; do
-  desired=$(jq -er --argjson flow "$flow" \
-    '.withdrawalFlowPricing[$flow] | "\(.startPriceWei)\n\(.maxSubsidy)"' "$bridge_inputs")
-  [[ $(flow_pricing "$flow") == "$desired" ]] && continue
+# set_subsidy_pricing LABEL SUBSIDY GETTER SETTER DESIRED [KEY]: when GETTER of KEY does not print DESIRED, the owner
+# sends SETTER with KEY and DESIRED. DESIRED is the start price and the largest subsidy, one decimal per line.
+set_subsidy_pricing() {
+  local label=$1 subsidy=$2 getter=$3 setter=$4 desired=$5 key=("${@:6}") pricing status
+  # cast appends a scientific form to a large number, so keep only the first word of each line.
+  current_pricing() {
+    cast call "$subsidy" "$getter" "${key[@]}" --rpc-url "$L1_RPC_URL" | cut -d' ' -f1
+  }
+  [[ $(current_pricing) == "$desired" ]] && return 0
   : "${OWNER_KEYSTORE:?OWNER_KEYSTORE is required to set the withdrawal subsidy pricing}"
   [[ -f $OWNER_KEYSTORE ]] || { echo "Owner keystore does not exist: $OWNER_KEYSTORE" >&2; exit 2; }
   password_args=()
@@ -310,16 +301,25 @@ for flow in 0 1 2 3; do
     password_args=(--password-file "$OWNER_KEYSTORE_PASSWORD_FILE")
   fi
   pricing="($(head -n 1 <<<"$desired"),$(tail -n 1 <<<"$desired"))"
-  cast send "$withdrawal_subsidy" 'setFlowPricing(uint8,(uint256,uint256))' "$flow" "$pricing" \
+  cast send "$subsidy" "$setter" "${key[@]}" "$pricing" \
     --rpc-url "$L1_RPC_URL" --keystore "$OWNER_KEYSTORE" "${password_args[@]}" \
-    --confirmations "${L1_CONFIRMATIONS:-1}" --json > "$deployment_output_dir/flow-pricing-$flow.json"
-  status=$(jq -er '.status' "$deployment_output_dir/flow-pricing-$flow.json")
-  [[ $status == 0x1 || $status == 1 ]] || { echo "setFlowPricing($flow) failed with status $status" >&2; exit 1; }
-  [[ $(flow_pricing "$flow") == "$desired" ]] || {
-    echo "The withdrawal subsidy pricing of flow $flow differs after setFlowPricing" >&2
+    --confirmations "${L1_CONFIRMATIONS:-1}" --json > "$deployment_output_dir/$label.json"
+  status=$(jq -er '.status' "$deployment_output_dir/$label.json")
+  [[ $status == 0x1 || $status == 1 ]] || { echo "$label failed with status $status" >&2; exit 1; }
+  [[ $(current_pricing) == "$desired" ]] || {
+    echo "The withdrawal subsidy pricing of $label differs after $setter" >&2
     exit 1
   }
+}
+for flow in 0 1 2 3; do
+  desired=$(jq -er --argjson flow "$flow" \
+    '.withdrawalFlowPricing[$flow] | "\(.startPriceWei)\n\(.maxSubsidy)"' "$bridge_inputs")
+  set_subsidy_pricing "plainWithdrawalExecutor-flow-pricing-$flow" "$withdrawal_subsidy" \
+    '$flowPricing(uint8)(uint256,uint256)' 'setFlowPricing(uint8,(uint256,uint256))' "$desired" "$flow"
 done
+desired=$(jq -er '.stablecoinWithdrawalPricing | "\(.startPriceWei)\n\(.maxSubsidy)"' "$bridge_inputs")
+set_subsidy_pricing stablecoinWithdrawalSubsidy-pricing "$stablecoin_withdrawal_subsidy" \
+  '$pricing()(uint256,uint256)' 'setPricing((uint256,uint256))' "$desired"
 
 # The refund verifiers and their keys are the bridge factory's; the Etherplan checks read them from the Portal.
 jq -c --arg workspace "$workspace" --arg bridgeId "${BRIDGE_ID:-}" --arg portal "$portal" --arg rollup "$rollup" \

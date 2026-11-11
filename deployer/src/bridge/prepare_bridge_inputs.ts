@@ -96,18 +96,6 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
   const { claimFpc } = document;
   const fpcBeneficiary = await deriveClaimFpcAddress(claimFpc);
 
-  // The flow pricing that deploy_bridge sets on the plain withdrawal executor's subsidy, in IExecutor.Flow order: the
-  // withdrawal, then the three refunds. The stablecoin withdrawal subsidy pays only withdrawals, so Etherplan sets the
-  // withdrawal pricing on it. A seed without the withdrawal subsidy keeps zero pricing, so the subsidies pay nothing.
-  const { pricing } = document.policies;
-  const zero = { startPriceWei: '0', maxSubsidy: '0' };
-  const withdrawal = seed.withdrawalSubsidyEnabled
-    ? { startPriceWei: pricing.withdrawalSubsidyStartPriceWei, maxSubsidy: pricing.maxSubsidyPerWithdrawal }
-    : zero;
-  const refund = seed.withdrawalSubsidyEnabled
-    ? { startPriceWei: pricing.refundSubsidyStartPriceWei, maxSubsidy: pricing.maxSubsidyPerRefund }
-    : zero;
-
   const fields: [string, unknown][] = [
     ['mixer', mixer],
     ['chainId', chain.chainId],
@@ -136,8 +124,7 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
     ['withdrawalPriceFeedCodeHash', seed.withdrawalPriceFeedCodeHash],
     ['plainWithdrawalExecutorFee', seed.withdrawalFee],
     ['subsidyPolicyEnabled', true],
-    ['subsidyPerProverClaim', pricing.subsidyPerProverClaim],
-    ['stablecoinWithdrawalPricing', [withdrawal.startPriceWei, withdrawal.maxSubsidy]],
+    ['subsidyPerProverClaim', document.policies.pricing.subsidyPerProverClaim],
   ];
 
   // The executor pays out the Portal underlying, and the subsidy it creates reads the token's decimals.
@@ -160,6 +147,17 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
     rollupVersion: seed.rollupVersion,
     l2Beneficiary: fpcBeneficiary,
   };
+  // The flow pricing that deploy_bridge sets on the plain withdrawal executor's subsidy, in IExecutor.Flow order: the
+  // withdrawal, then the three refunds. The stablecoin withdrawal executor's subsidy pays only withdrawals, so it gets
+  // the withdrawal pricing. A seed without the withdrawal subsidy keeps zero pricing, so the subsidies pay nothing.
+  const { pricing } = document.policies;
+  const zero = { startPriceWei: '0', maxSubsidy: '0' };
+  const withdrawal = seed.withdrawalSubsidyEnabled
+    ? { startPriceWei: pricing.withdrawalSubsidyStartPriceWei, maxSubsidy: pricing.maxSubsidyPerWithdrawal }
+    : zero;
+  const refund = seed.withdrawalSubsidyEnabled
+    ? { startPriceWei: pricing.refundSubsidyStartPriceWei, maxSubsidy: pricing.maxSubsidyPerRefund }
+    : zero;
 
   const contents = fields.map(([name, value]) => `${name} = ${JSON.stringify(value)}`).join('\n') + '\n';
   mkdirSync(path.dirname(destination), { recursive: true });
@@ -202,6 +200,7 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       withdrawalExecutor,
       fpcFunder,
       withdrawalFlowPricing: [withdrawal, refund, refund, refund],
+      stablecoinWithdrawalPricing: withdrawal,
     }),
   );
 }

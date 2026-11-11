@@ -554,7 +554,6 @@ const peripheryResources = [
   'contract:plainWithdrawalExecutor',
   'contract:stablecoinWithdrawalExecutor',
   'contract:stablecoinWithdrawalSubsidy',
-  'call:setStablecoinWithdrawalPricing',
   'contract:firstProverProofSubmitter',
   'contract:proverSubsidy',
   'external:withdrawalPriceFeed',

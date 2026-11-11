@@ -137,15 +137,3 @@ variable "subsidyPerProverClaim" {
   type = string
   default = "0"
 }
-
-# The start price in wei and the largest subsidy of the stablecoin withdrawal subsidy.
-variable "stablecoinWithdrawalPricing" {
-  type = list(string)
-  default = ["0", "0"]
-}
-
-# The pricing that the stablecoin withdrawal subsidy has before this plan. deploy_bridge reads it from a first plan.
-variable "previousStablecoinWithdrawalPricing" {
-  type = list(string)
-  default = ["0", "0"]
-}
