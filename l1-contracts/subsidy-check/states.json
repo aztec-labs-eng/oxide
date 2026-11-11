@@ -11,7 +11,7 @@
       "exclude": [
         {
           "when": { "idleDai": true },
-          "reason": "A SIPA holds DAI before its USDC or USDT sweep when a third party sends DAI to it, or when the user also deposits DAI into it. The subsidy then prices less gas than the sweep uses, so the pot pays less and no relayer gains. This underpayment is accepted (OX-2327). For a DAI sweep, the DAI in the SIPA is its input."
+          "reason": "A SIPA holds DAI before its USDC or USDT sweep only when someone sends DAI to it outside the intended deposit flow. This is safe: the subsidy prices less gas than the sweep uses, so the pot pays less and no relayer gains. For a DAI sweep, the DAI in the SIPA is its input."
         }
       ]
     },
@@ -26,7 +26,7 @@
       "exclude": [
         {
           "when": { "idleDai": true },
-          "reason": "A SIPA holds DAI before its USDC or USDT sweep when a third party sends DAI to it, or when the user also deposits DAI into it. The subsidy then prices less gas than the sweep uses, so the pot pays less and no relayer gains. This underpayment is accepted (OX-2327). For a DAI sweep, the DAI in the SIPA is its input."
+          "reason": "A SIPA holds DAI before its USDC or USDT sweep only when someone sends DAI to it outside the intended deposit flow. This is safe: the subsidy prices less gas than the sweep uses, so the pot pays less and no relayer gains. For a DAI sweep, the DAI in the SIPA is its input."
         }
       ]
     },

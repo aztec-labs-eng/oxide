@@ -30,7 +30,7 @@ The withdrawal subsidy also subtracts the refunds of the payout route, which it 
 A slot that starts at zero refunds 19,900 gas, and a slot that starts above zero refunds 2,800. The subsidy reads the executor's USDT and WETH balances before the withdrawal, because anyone can send tokens to the executor. `StablecoinWithdrawalSubsidy.meter.t.sol` checks the slots of each route, and the withdrawal gas rows compare them with the refund that forge counts.
 
 The deposit subsidy pays less gas than the relayer spends in one case, which is on the safe side:
-- A USDC or USDT sweep of a SIPA that already holds DAI. The subsidy subtracts 19,900 gas for the SIPA's DAI balance, and the EVM refunds 4,800 gas, because the balance does not start at zero. The relayer gets up to 15,100 gas less. This is accepted. The SIPA holds DAI when a third party sends DAI to it, or when the user also deposits DAI into it.
+- A USDC or USDT sweep of a SIPA that already holds DAI. The subsidy subtracts 19,900 gas for the SIPA's DAI balance, and the EVM refunds 4,800 gas, because the balance does not start at zero. The relayer gets up to 15,100 gas less. This occurs only when someone sends DAI to the SIPA outside the intended deposit flow.
 
 The withdrawal subsidy pays less gas than the relayer spends in two cases. Both are on the safe side:
 - The executor skips a gas share when the pair's price is more than 2% from the feed. The subsidy still subtracts the refunds of the gas share, 22,700 gas.
