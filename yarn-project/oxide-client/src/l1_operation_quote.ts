@@ -347,7 +347,8 @@ function executeCall(
       } as const);
 }
 
-function baseFeeOf(block: L1OperationQuoteBlock): bigint {
+/** The base fee of `block`. Throws for a block that has none. */
+export function baseFeeOf(block: L1OperationQuoteBlock): bigint {
   if (block.baseFeePerGas === null) {
     throw new Error(`L1 block ${block.number} has no base fee`);
   }
