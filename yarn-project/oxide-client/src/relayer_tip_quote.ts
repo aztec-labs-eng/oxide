@@ -2,7 +2,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { MultiStepExecutorAbi } from '@oxide/l1-contracts/abis/MultiStepExecutor.js';
 
-import { type Address, type FeeValuesEIP1559, type Hex, type PublicClient, erc20Abi, size } from 'viem';
+import { type Address, type FeeValuesEIP1559, type Hex, type PublicClient, bytesToHex, erc20Abi, size } from 'viem';
 
 import { ETH_USD_FEED_DECIMALS, readUsdPerEth } from './eth_usd_price_feed.js';
 import {
@@ -64,8 +64,8 @@ const MAX_QUOTE_ROUNDS = 3;
  * that a test pins.
  */
 export class RouteNeedsPinnedGasBoundError extends Error {
-  constructor(reason: string) {
-    super(`${reason}: quote this route with a pinned gas bound`);
+  constructor(reason: string, options?: ErrorOptions) {
+    super(`${reason}: quote this route with a pinned gas bound`, options);
     this.name = 'RouteNeedsPinnedGasBoundError';
   }
 }
@@ -172,10 +172,10 @@ export async function simulateMultiStepRouteGas(
   const gas = l1OperationGasLimit(routeGas, route.quoteBlock);
   try {
     await simulateRoute(client, route, gas);
-  } catch (error) {
-    throw new RouteNeedsPinnedGasBoundError(
-      `the route uses ${routeGas} gas and does not pass with ${gas} gas (${errorMessage(error)})`,
-    );
+  } catch (cause) {
+    throw new RouteNeedsPinnedGasBoundError(`the route uses ${routeGas} gas and does not pass with ${gas} gas`, {
+      cause,
+    });
   }
   return routeGas;
 }
@@ -200,10 +200,10 @@ export type MultiStepWithdrawalTipQuoteArgs = Omit<
 > &
   RelayerTipPriceArgs & {
     /**
-     * The user payload of the withdrawal for a relayer tip. Two payloads can differ only in the tip and in the amounts
-     * that follow from it, so use one recovery salt for all of them.
+     * The user payload of the withdrawal for a relayer tip, as hex or as bytes. Two payloads can differ only in the tip
+     * and in the amounts that follow from it, so use one recovery salt for all of them.
      */
-    buildUserPayload: (relayerTip: bigint) => Hex;
+    buildUserPayload: (relayerTip: bigint) => Hex | Uint8Array;
   };
 
 export interface MultiStepWithdrawalTipQuote extends RelayerTipQuote {
@@ -221,12 +221,26 @@ export interface MultiStepWithdrawalTipQuote extends RelayerTipQuote {
  *
  * The returned payload passed the simulation with the amounts that the tip leaves, for example the minimum output of
  * a swap.
+ *
+ * @example
+ * const recoverySalt = Fr.random();
+ * const withdrawalFor = (relayerTip: bigint) => buildMultiStepWithdrawal({ ...withdrawal, relayerTip, recoverySalt });
+ * const quote = await quoteMultiStepWithdrawalTip(client, {
+ *   ...deployment,
+ *   executionAmount: withdrawal.amount - withdrawal.proverTip,
+ *   buildUserPayload: relayerTip => withdrawalFor(relayerTip).operation.userPayload,
+ * });
+ * const { operation } = withdrawalFor(quote.relayerTip);
  */
 export async function quoteMultiStepWithdrawalTip(
   client: PriceClient & SimulationClient,
   args: MultiStepWithdrawalTipQuoteArgs,
 ): Promise<MultiStepWithdrawalTipQuote> {
-  const { buildUserPayload, headroomPercent } = args;
+  const { headroomPercent } = args;
+  const buildUserPayload = (relayerTip: bigint): Hex => {
+    const userPayload = args.buildUserPayload(relayerTip);
+    return typeof userPayload === 'string' ? userPayload : bytesToHex(userPayload);
+  };
   const prices = await readRelayerTipPrices(client, args);
   const route = (userPayload: Hex): MultiStepRouteSimulation => ({
     portal: args.portal,
@@ -331,8 +345,4 @@ async function simulateRoute(client: SimulationClient, route: MultiStepRouteSimu
     throw new Error(`multi-step route simulation failed: ${execute.error.message}`);
   }
   return execute.gasUsed;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

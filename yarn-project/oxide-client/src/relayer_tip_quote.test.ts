@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
-import { type Address, type Hex, type PublicClient, numberToHex } from 'viem';
+import { type Address, type Hex, type PublicClient, hexToBytes, numberToHex } from 'viem';
 
 import { priceFeedForChainId } from './eth_usd_price_feed.js';
 import { SIMULATED_SENDER_BALANCE, UINT256_EXTRA_CALLDATA_GAS } from './l1_operation_quote.js';
@@ -169,7 +169,9 @@ describe('simulateMultiStepRouteGas', () => {
       [transferred, routeUses(ROUTE_GAS)],
       [transferred, reverts('out of gas')],
     ]);
-    await expect(simulateMultiStepRouteGas(client, simulation)).rejects.toThrow(RouteNeedsPinnedGasBoundError);
+    const error = await simulateMultiStepRouteGas(client, simulation).catch(e => e);
+    expect(error).toBeInstanceOf(RouteNeedsPinnedGasBoundError);
+    expect(error.cause.message).toMatch(/out of gas/);
   });
 });
 
@@ -200,7 +202,7 @@ describe('multiStepWithdrawalGasBound', () => {
 });
 
 describe('quoteMultiStepWithdrawalTip', () => {
-  const quote = (client: PublicClient, buildUserPayload: (relayerTip: bigint) => Hex) =>
+  const quote = (client: PublicClient, buildUserPayload: (relayerTip: bigint) => Hex | Uint8Array) =>
     quoteMultiStepWithdrawalTip(client, { ...route, ethUsdFeed: ETH_USD_FEED, buildUserPayload });
   const boundOf = (routeGas: bigint) => routeGas + PORTAL_WITHDRAWAL_GAS_BOUND;
   /** The simulation of one payload, and its confirmation at 3/2 of the gas. */
@@ -209,9 +211,10 @@ describe('quoteMultiStepWithdrawalTip', () => {
     [transferred, routeUses(routeGas)],
   ];
 
-  it('returns the payload of the quoted tip, which it simulated last', async () => {
+  it('returns the payload of the quoted tip, which it simulated last, as hex', async () => {
     const { client, requests } = fakeClient([[transferred, routeUses(ROUTE_GAS)], ...passes(ROUTE_GAS)]);
-    const buildUserPayload = jest.fn(payloadOf);
+    // The builder gives bytes, as the multi-step withdrawal builder does.
+    const buildUserPayload = jest.fn((relayerTip: bigint) => hexToBytes(payloadOf(relayerTip)));
     const result = await quote(client, buildUserPayload);
 
     // The tip also pays for a tip word with more nonzero bytes than the placeholder has.

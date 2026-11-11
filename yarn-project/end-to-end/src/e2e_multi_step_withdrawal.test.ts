@@ -442,7 +442,7 @@ describe('e2e_multi_step_withdrawal', () => {
       // The relayer names its `OperationExecutor`, which forwards the tip to the relayer.
       tipRecipient: portal.operationExecutorAddress.toString() as Address,
       ethUsdFeed: rollupSetup.priceFeed.toString() as Address,
-      buildUserPayload: relayerTip => `0x${withdrawalFor(relayerTip).userPayload.toString('hex')}`,
+      buildUserPayload: relayerTip => withdrawalFor(relayerTip).userPayload,
     });
     const { receipt, withdrawals } = await portal.prebuiltOps(withdrawalFor(quote.relayerTip)).submit(alice);
     const { operationId } = withdrawals[0].finalizationRequest!;
