@@ -46,14 +46,6 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
     return _flow(1e17, 13e7, 25e16, 317_000, 1300, 5.1 gwei, 5000e8);
   }
 
-  function test_Gap_OX2447_v6prod_daiWithdrawalDaiSkippedGasShareAllButWeth_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_daiWithdrawalDaiSkippedGasShareAllButWeth());
-  }
-
-  function _v6prod_daiWithdrawalDaiSkippedGasShareAllButWeth() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 317_000, 1300, 5.1 gwei, 5000e8);
-  }
-
   function test_Gap_OX2447_v6prod_daiWithdrawalDaiSkippedGasShareDonated_IsShortAtItsTarget() external {
     _assertShortAtTheTarget(_v6prod_daiWithdrawalDaiSkippedGasShareDonated());
   }
@@ -99,14 +91,6 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_daiWithdrawalUsdcSkippedGasShare() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 367_000, 1300, 5.1 gwei, 5000e8);
-  }
-
-  function test_Gap_OX2447_v6prod_daiWithdrawalUsdcSkippedGasShareAllButWeth_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_daiWithdrawalUsdcSkippedGasShareAllButWeth());
-  }
-
-  function _v6prod_daiWithdrawalUsdcSkippedGasShareAllButWeth() internal pure returns (Flow memory) {
     return _flow(1e17, 13e7, 25e16, 367_000, 1300, 5.1 gwei, 5000e8);
   }
 
@@ -158,14 +142,6 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
     return _flow(1e17, 13e7, 25e16, 427_000, 1300, 5.1 gwei, 5000e8);
   }
 
-  function test_Gap_OX2447_v6prod_daiWithdrawalUsdtSkippedGasShareAllButWeth_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_daiWithdrawalUsdtSkippedGasShareAllButWeth());
-  }
-
-  function _v6prod_daiWithdrawalUsdtSkippedGasShareAllButWeth() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 427_000, 1300, 5.1 gwei, 5000e8);
-  }
-
   function test_Gap_OX2447_v6prod_daiWithdrawalUsdtSkippedGasShareDonated_IsShortAtItsTarget() external {
     _assertShortAtTheTarget(_v6prod_daiWithdrawalUsdtSkippedGasShareDonated());
   }
@@ -195,15 +171,7 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_steakusdcWithdrawalSteakusdcSkippedGasShare() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 335_000, 27_800, 5.1 gwei, 5000e8);
-  }
-
-  function test_Gap_OX2447_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth());
-  }
-
-  function _v6prod_steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 335_000, 27_800, 5.1 gwei, 5000e8);
+    return _flow(1e17, 13e7, 25e16, 335_000, 5100, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2447_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShareDonated_IsShortAtItsTarget() external {
@@ -211,7 +179,7 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_steakusdcWithdrawalSteakusdcSkippedGasShareDonated() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 335_000, 10_700, 5.1 gwei, 5000e8);
+    return _flow(1e17, 13e7, 25e16, 335_000, 5100, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2447_v6prod_susdsWithdrawalSusds_IsShortAtItsTarget() external {
@@ -235,14 +203,6 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
   }
 
   function _v6prod_susdsWithdrawalSusdsSkippedGasShare() internal pure returns (Flow memory) {
-    return _flow(1e17, 13e7, 25e16, 323_000, 2400, 5.1 gwei, 5000e8);
-  }
-
-  function test_Gap_OX2447_v6prod_susdsWithdrawalSusdsSkippedGasShareAllButWeth_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_susdsWithdrawalSusdsSkippedGasShareAllButWeth());
-  }
-
-  function _v6prod_susdsWithdrawalSusdsSkippedGasShareAllButWeth() internal pure returns (Flow memory) {
     return _flow(1e17, 13e7, 25e16, 323_000, 2400, 5.1 gwei, 5000e8);
   }
 

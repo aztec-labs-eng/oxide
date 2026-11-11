@@ -79,17 +79,12 @@ WITHDRAWAL_PRICING_GAPS = (
     "v6-prod/dai/withdrawal/daiWithdrawalUsdtSkippedGasShareDonated",
     "v6-prod/susds/withdrawal/susdsWithdrawalSusds",
     "v6-prod/susds/withdrawal/susdsWithdrawalSusdsDonated",
-    "v6-prod/dai/withdrawal/daiWithdrawalDaiSkippedGasShareAllButWeth",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdcSkippedGasShareAllButWeth",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdtSkippedGasShareAllButWeth",
     "v6-prod/susds/withdrawal/susdsWithdrawalSusdsSkippedGasShare",
     "v6-prod/susds/withdrawal/susdsWithdrawalSusdsSkippedGasShareDonated",
-    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsSkippedGasShareAllButWeth",
     "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdc",
     "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcDonated",
     "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcSkippedGasShare",
     "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcSkippedGasShareDonated",
-    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth",
 )
 # Flows that are not live at their target, each with the Linear issue that fixes it. Its corner test asserts the
 # shortfall, so a fix makes the check fail until its entry goes.

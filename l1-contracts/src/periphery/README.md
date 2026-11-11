@@ -25,16 +25,14 @@ No contract can read the EIP-3529 refund of its transaction. Thus each subsidy s
 The withdrawal subsidy also subtracts the refunds of the payout route, which it reads from the user payload. The executor takes these slots back to their start value:
 - USDC: the executor's DAI allowance to the PSM.
 - USDT: the executor's DAI allowance to the 3pool, the 3pool's reentrancy lock and the executor's USDT balance.
-- A gas share: the executor's WETH balance and the pair's lock.
+- A gas share that the executor pays: the executor's WETH balance and the pair's lock.
 
-A slot that starts at zero refunds 19,900 gas, and a slot that starts above zero refunds 2,800. The subsidy reads the executor's USDT and WETH balances before the withdrawal, because anyone can send tokens to the executor. `StablecoinWithdrawalSubsidy.meter.t.sol` checks the slots of each route, and the withdrawal gas rows compare them with the refund that forge counts.
+A slot that starts at zero refunds 19,900 gas, and a slot that starts above zero refunds 2,800. The subsidy reads the executor's USDT balance before the withdrawal, because anyone can send tokens to the executor. The executor skips a gas share when the pair's price is more than 2% from the feed, and then it makes no refund. Thus the subsidy subtracts the refunds of a gas share only when the ETH balance of the recipient is higher after the withdrawal. It reads the executor's WETH balance then: the executor takes that balance back to its start value, so the value after the withdrawal is the start value. `StablecoinWithdrawalSubsidy.meter.t.sol` checks the slots of each route, and the withdrawal gas rows compare them with the refund that forge counts.
 
 The deposit subsidy pays less gas than the relayer spends in one case, which is on the safe side:
 - A USDC or USDT sweep of a SIPA that already holds DAI. The subsidy subtracts the refund of a DAI balance that starts at zero, so the relayer gets up to 15,100 gas less. This occurs only when someone sends DAI to the SIPA outside the intended deposit flow.
 
-The withdrawal subsidy pays less gas than the relayer spends in two cases. Both are on the safe side:
-- The executor skips a gas share when the pair's price is more than 2% from the feed. The subsidy still subtracts the refunds of the gas share, 22,700 gas.
-- A withdrawal with a zero tip leaves the payout slot of the `OperationExecutor` for the payment after the meter. `EXIT_PATH_GAS` assumes that the tip already wrote it, so the relayer gets about 20,000 gas less.
+The withdrawal subsidy pays less gas than the relayer spends in one case, which is on the safe side. A withdrawal with a zero tip leaves the payout slot of the `OperationExecutor` for the payment after the meter. `EXIT_PATH_GAS` assumes that the tip already wrote it, so the relayer gets about 20,000 gas less.
 
 The withdrawal subsidy does not pay a withdrawal whose recipient changes the refunds or the payment after the meter. The withdrawal still runs, and the relayer gets only the tip:
 - A gas share to a recipient with code. The executor sends the ETH of a gas share with all the gas of the call. The code of the recipient can make refunds that the meter does not subtract, or warm and write the slots that the payment after the meter writes. An EOA with an EIP-7702 delegation has code.
