@@ -447,6 +447,11 @@ test('a bridge plan for a deployed bridge may redeploy only periphery contracts'
   assert.notEqual(subsidy.status, 0);
   assert.match(subsidy.stderr, /unknown bridge resource contract:withdrawalSubsidy/);
 
+  // The project has no call: deploy_bridge sets each subsidy value from the owner key after apply.
+  const call = check([...reuse, resource('call:setProverSubsidy', 'call')]);
+  assert.notEqual(call.status, 0);
+  assert.match(call.stderr, /unknown bridge resource call:setProverSubsidy/);
+
   const conflict = check(fixed.map(id => resource(id, id === 'external:oxidePortal' ? 'conflict' : 'reuse')));
   assert.notEqual(conflict.status, 0);
   assert.match(conflict.stderr, /external:oxidePortal would conflict; .*new bridge ID/);

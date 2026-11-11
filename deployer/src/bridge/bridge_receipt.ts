@@ -557,7 +557,6 @@ const peripheryResources = [
   'contract:firstProverProofSubmitter',
   'contract:proverSubsidy',
   'external:withdrawalPriceFeed',
-  'call:setProverSubsidy',
 ];
 
 // Run between plan and apply once a bridge has a bridge revision: the Portal and the contracts it is bound to are
@@ -584,9 +583,7 @@ export function checkBridgePlan(args: string[]): void {
     } else {
       requireValue(peripheryResources.includes(id), `unknown bridge resource ${id}`);
       requireValue(
-        resource.action === 'reuse' ||
-          resource.action === 'deploy' ||
-          (id.startsWith('call:') && resource.action === 'call'),
+        resource.action === 'reuse' || resource.action === 'deploy',
         `${id} would ${String(resource.action)}`,
       );
     }

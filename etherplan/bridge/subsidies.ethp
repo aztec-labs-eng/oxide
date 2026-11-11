@@ -1,5 +1,5 @@
-# The withdrawal subsidies are not resources of this project: each withdrawal executor creates its own (main.ethp), and
-# deploy_bridge sets their pricing from the owner key.
+# The withdrawal subsidies are not resources of this project: each withdrawal executor creates its own (main.ethp).
+# deploy_bridge sets their pricing, and the subsidy of each prover claim, from the owner key.
 
 resource "external" "withdrawalPriceFeed" {
   address = var.withdrawalPriceFeedAddress
@@ -20,20 +20,4 @@ resource "check" "proverSubsidyState" {
   owner = var.owner
   PORTAL = externals.oxidePortal.address
   TOKEN = externals.underlying.address
-}
-
-resource "call" "setProverSubsidy" {
-  enabled = var.subsidyPolicyEnabled
-  target = contracts.proverSubsidy
-  method = "setSubsidy"
-  args = [var.subsidyPerProverClaim]
-  owner_only = true
-  after = [contracts.proverSubsidy]
-}
-
-resource "check" "setProverSubsidyResult" {
-  target = calls.setProverSubsidy
-  getter = "$subsidyPerProverClaim"
-  before = 0
-  equals = var.subsidyPerProverClaim
 }

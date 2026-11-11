@@ -7,7 +7,8 @@
 #      bridge's current revision, only verify the token that the revision recorded.
 #   3. Deploy the Portal through the factory from the owner key, if it has no code yet.
 #   4. Plan and apply the bridge's Etherplan project, which verifies the Portal and deploys the periphery.
-#   5. Set the pricing of the withdrawal subsidy that each withdrawal executor created, from the owner key.
+#   5. Set the pricing of the withdrawal subsidy that each withdrawal executor created, and the subsidy of each
+#      prover claim, from the owner key.
 # The last stdout line is the bridge result JSON.
 set -euo pipefail
 
@@ -241,12 +242,6 @@ variable_args+=(--var "l2Token=$token" --var "portalCodeHash=$portal_code_hash")
 if [[ -n ${BRIDGE_CURRENT_PORTAL:-} ]]; then
   "${deploy_cli[@]}" check_bridge_plan "etherplan/bridge/.etherplan/$workspace/plan.json" "$BRIDGE_CURRENT_PORTAL"
 fi
-if jq -e '.signers.owner != null' "etherplan/bridge/.etherplan/$workspace/plan.json" >/dev/null; then
-  : "${ETHERPLAN_OWNER:?ETHERPLAN_OWNER is required for subsidy policy calls}"
-  (cd etherplan/bridge && node "$repo_root/node_modules/etherplan/dist/cli.js" schedule \
-    --workspace "$workspace" --plan ".etherplan/$workspace/plan.json" \
-    --deployers "$ETHERPLAN_DEPLOYERS" --owner "$ETHERPLAN_OWNER" "${variable_args[@]}")
-fi
 "${deploy_cli[@]}" run_etherplan apply etherplan/bridge "$workspace" --pipeline "${variable_args[@]}"
 etherplan_output_file="$deployment_output_dir/etherplan.json"
 (cd etherplan/bridge && node "$repo_root/node_modules/etherplan/dist/cli.js" output \
@@ -284,45 +279,26 @@ check_withdrawal_subsidy() {
   }
   checked_subsidy=$subsidy
 }
-# set_subsidy_pricing LABEL SUBSIDY GETTER SETTER DESIRED [KEY]: when GETTER of KEY does not print DESIRED, the owner
-# sends SETTER with KEY and DESIRED. DESIRED is the start price and the largest subsidy, one decimal per line.
-set_subsidy_pricing() {
-  local label=$1 subsidy=$2 getter=$3 setter=$4 desired=$5 key=("${@:6}") pricing status
-  # cast appends a scientific form to a large number, so keep only the first word of each line.
-  current_pricing() {
-    cast call "$subsidy" "$getter" "${key[@]}" --rpc-url "$L1_RPC_URL" | cut -d' ' -f1
-  }
-  [[ $(current_pricing) == "$desired" ]] && return 0
-  : "${OWNER_KEYSTORE:?OWNER_KEYSTORE is required to set the withdrawal subsidy pricing}"
-  [[ -f $OWNER_KEYSTORE ]] || { echo "Owner keystore does not exist: $OWNER_KEYSTORE" >&2; exit 2; }
-  password_args=()
-  if [[ -n ${OWNER_KEYSTORE_PASSWORD_FILE:-} ]]; then
-    password_args=(--password-file "$OWNER_KEYSTORE_PASSWORD_FILE")
-  fi
-  pricing="($(head -n 1 <<<"$desired"),$(tail -n 1 <<<"$desired"))"
-  cast send "$subsidy" "$setter" "${key[@]}" "$pricing" \
-    --rpc-url "$L1_RPC_URL" --keystore "$OWNER_KEYSTORE" "${password_args[@]}" \
-    --confirmations "${L1_CONFIRMATIONS:-1}" --json > "$deployment_output_dir/$label.json"
-  status=$(jq -er '.status' "$deployment_output_dir/$label.json")
-  [[ $status == 0x1 || $status == 1 ]] || { echo "$label failed with status $status" >&2; exit 1; }
-  [[ $(current_pricing) == "$desired" ]] || {
-    echo "The withdrawal subsidy pricing of $label differs after $setter" >&2
-    exit 1
-  }
-}
+# set_subsidy_value LABEL SUBSIDY GETTER SETTER DESIRED [KEY]...: when GETTER of KEY does not print DESIRED, the owner
+# sends SETTER with KEY and DESIRED.
+set_subsidy_value() { bash "$repo_root/deployer/bash/bridge/set_subsidy_value.sh" "$deployment_output_dir" "$@"; }
 check_withdrawal_subsidy plainWithdrawalExecutor "$plain_withdrawal_executor"
 withdrawal_subsidy=$checked_subsidy
 for flow in 0 1 2 3; do
   desired=$(jq -er --argjson flow "$flow" \
     '.withdrawalFlowPricing[$flow] | "\(.startPriceWei)\n\(.maxSubsidy)"' "$bridge_inputs")
-  set_subsidy_pricing "plainWithdrawalExecutor-flow-pricing-$flow" "$withdrawal_subsidy" \
+  set_subsidy_value "plainWithdrawalExecutor-flow-pricing-$flow" "$withdrawal_subsidy" \
     '$flowPricing(uint8)(uint256,uint256)' 'setFlowPricing(uint8,(uint256,uint256))' "$desired" "$flow"
 done
 check_withdrawal_subsidy stablecoinWithdrawalExecutor "$stablecoin_withdrawal_executor"
 stablecoin_withdrawal_subsidy=$checked_subsidy
 desired=$(jq -er '.stablecoinWithdrawalPricing | "\(.startPriceWei)\n\(.maxSubsidy)"' "$bridge_inputs")
-set_subsidy_pricing stablecoinWithdrawalExecutor-pricing "$stablecoin_withdrawal_subsidy" \
+set_subsidy_value stablecoinWithdrawalExecutor-pricing "$stablecoin_withdrawal_subsidy" \
   '$pricing()(uint256,uint256)' 'setPricing((uint256,uint256))' "$desired"
+# The prover subsidy is a contract of the project. A call of the project to a contract that the same plan deploys
+# makes the pipeline plan stale when the contract already has the value, so the owner sets the value here.
+set_subsidy_value proverSubsidy-claim "$prover_subsidy" '$subsidyPerProverClaim()(uint256)' 'setSubsidy(uint256)' \
+  "$(input subsidyPerProverClaim)"
 
 # The refund verifiers and their keys are the bridge factory's; the Etherplan checks read them from the Portal.
 jq -c --arg workspace "$workspace" --arg bridgeId "${BRIDGE_ID:-}" --arg portal "$portal" --arg rollup "$rollup" \
