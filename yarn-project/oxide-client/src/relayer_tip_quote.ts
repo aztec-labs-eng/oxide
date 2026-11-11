@@ -154,8 +154,7 @@ export interface MultiStepRouteSimulation {
  * Then the route must pass at 3/2 of that gas: the rule of the first gas limit of the relayer
  * ({@link l1OperationGasLimit}). A route that requires much more gas than it uses does not pass, for example a user
  * operation through the EntryPoint. For such a route the relayer raises the gas limit, and `gasToCover` is then 2/3 of
- * the gas limit, more than the gas used. For a route that passes, the relayer keeps its first gas limit, 3/2 of the gas
- * of the full transaction, and `gasToCover` is the gas that the transaction uses.
+ * the gas limit, more than the gas used.
  *
  * Limits of the result:
  * - It is the gas of the route only if its steps use the same gas in the withdrawal. A step that reads `tx.origin`,
