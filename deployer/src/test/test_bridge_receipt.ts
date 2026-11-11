@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -408,6 +409,16 @@ test('a revision without the stablecoin withdrawal executor reads it as null, an
   const refused = publish(unpaired, rerun.sourceCommit);
   assert.notEqual(refused.status, 0);
   assert.match(refused.stderr, /stablecoin withdrawal executor fields and deployment proofs must be paired/);
+});
+
+// A pipeline plan fixes the nonce offset of each action. Apply skips a call that the contract already satisfies, and
+// the plan is then stale. deploy_bridge and deploy_bridge_factory apply these projects as pipelines.
+test('a project that is applied as a pipeline has no call', () => {
+  for (const project of ['bridge', 'bridge-factory']) {
+    const directory = path.join(root, 'etherplan', project);
+    for (const file of readdirSync(directory).filter(name => name.endsWith('.ethp')))
+      assert.doesNotMatch(readFileSync(path.join(directory, file), 'utf8'), /^resource "call"/m, `${project}/${file}`);
+  }
 });
 
 test('a bridge plan for a deployed bridge may redeploy only periphery contracts', t => {
