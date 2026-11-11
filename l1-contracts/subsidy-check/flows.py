@@ -54,38 +54,21 @@ WITHDRAWAL_ROWS = {
     "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd": "susds",
     "0xbeef088055857739c12cd3765f20b7679def0f51": "steakusdc",
 }
-# The withdrawal flows that the v6-prod withdrawal pricing does not pay at their target. The wallet's tip and the cap
-# (0.25) give the relayer at most 0.35 of the token, and a withdrawal costs 7.68 to 13.29 at the target. At the fork's
-# prices, the simulated payout does not clear the relayer's quoted cost either, so the relayer defers each of them.
-WITHDRAWAL_PRICING_ISSUE = "OX-2447"
-WITHDRAWAL_PRICING_GAPS = (
-    "v6-prod/dai/withdrawal/daiWithdrawalDai",
-    "v6-prod/dai/withdrawal/daiWithdrawalDaiDonated",
-    "v6-prod/dai/withdrawal/daiWithdrawalDaiGasShare",
-    "v6-prod/dai/withdrawal/daiWithdrawalDaiGasShareDonated",
-    "v6-prod/dai/withdrawal/daiWithdrawalDaiSkippedGasShare",
-    "v6-prod/dai/withdrawal/daiWithdrawalDaiSkippedGasShareDonated",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdc",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdcDonated",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdcGasShare",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdcGasShareDonated",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdcSkippedGasShare",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdcSkippedGasShareDonated",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdt",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdtDonated",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdtGasShare",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdtGasShareDonated",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdtSkippedGasShare",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdtSkippedGasShareDonated",
-    "v6-prod/susds/withdrawal/susdsWithdrawalSusds",
-    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsDonated",
-    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsSkippedGasShare",
-    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsSkippedGasShareDonated",
-    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdc",
-    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcDonated",
-    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcSkippedGasShare",
-    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcSkippedGasShareDonated",
-)
+# The sUSDS and steakUSDC withdrawal flows, which the v6-prod withdrawal pricing of their bridges does not pay at their
+# target, each with the Linear issue that fixes it. The wallet's tip and the cap (0.25) give the relayer at most 0.35 of
+# the token, and a withdrawal costs 7.84 to 8.40 at the target. At the fork's prices, the simulated payout does not clear
+# the relayer's quoted cost either, so the relayer defers each of them. The sUSDS pricing waits for the value of an sUSDS
+# share. The steakUSDC flows leave more gas unpriced than the tip pays for, so no pricing makes them live.
+WITHDRAWAL_PRICING_GAPS: dict[str, str] = {
+    "v6-prod/susds/withdrawal/susdsWithdrawalSusds": "OX-2495",
+    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsDonated": "OX-2495",
+    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsSkippedGasShare": "OX-2495",
+    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsSkippedGasShareDonated": "OX-2495",
+    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdc": "OX-2496",
+    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcDonated": "OX-2496",
+    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcSkippedGasShare": "OX-2496",
+    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcSkippedGasShareDonated": "OX-2496",
+}
 # Flows that are not live at their target, each with the Linear issue that fixes it. Its corner test asserts the
 # shortfall, so a fix makes the check fail until its entry goes.
 GAP_FLOWS: dict[str, str] = {
@@ -97,7 +80,7 @@ GAP_FLOWS: dict[str, str] = {
     "v6-prod/dai/registration/daiRegistrationSweepUsdc": "OX-2405",
     "v6-prod/dai/registration/daiRegistrationFirstSweepUsdt": "OX-2405",
     "v6-prod/dai/registration/daiRegistrationSweepUsdt": "OX-2405",
-    **dict.fromkeys(WITHDRAWAL_PRICING_GAPS, WITHDRAWAL_PRICING_ISSUE),
+    **WITHDRAWAL_PRICING_GAPS,
 }
 
 # Flows whose measured settlement (test/subsidy-check/fork/DepositSubsidy.settlements.fork.t.sol) is not live at
@@ -114,7 +97,7 @@ SETTLEMENT_GAP_FLOWS: dict[str, str] = {
     "v6-prod/dai/registration/daiRegistrationSweepUsdc": "OX-2325",
     "v6-prod/dai/registration/daiRegistrationFirstSweepUsdt": "OX-2325",
     "v6-prod/dai/registration/daiRegistrationSweepUsdt": "OX-2325",
-    **dict.fromkeys(WITHDRAWAL_PRICING_GAPS, WITHDRAWAL_PRICING_ISSUE),
+    **WITHDRAWAL_PRICING_GAPS,
 }
 # The issue of the settlement gaps where the relayer's first gas limit does not confirm, so the relayer raises it.
 GAS_LIMIT_ESCALATION_ISSUE = "OX-2325"
