@@ -119,8 +119,8 @@ contract StablecoinWithdrawalExecutorSwapTest is StablecoinWithdrawalExecutorHel
     pair.sync();
     feed = MockV3Aggregator(address(ethUsdFeed));
 
-    executor = new StablecoinWithdrawalExecutor(address(portal), FEE, feeBeneficiary, OWNER, ethUsdFeed);
-    subsidy = executor.SUBSIDY();
+    executor = new StablecoinWithdrawalExecutor(address(portal), FEE, feeBeneficiary, ethUsdFeed);
+    subsidy = _newStablecoinWithdrawalSubsidy(executor, ethUsdFeed);
     deadline = block.timestamp + 1 days;
   }
 

@@ -20,35 +20,17 @@ const artifacts = 'dist/l1_contracts/artifacts';
 const decimal = /^(0|[1-9][0-9]*)$/;
 
 // The immutables of each contract in the order of their declarations. The compiler gives the AST IDs in source
-// order, so the sorted IDs of `immutableReferences` match these names. Each bridge deploys both executors, with the
-// same constructor inputs. Each executor creates its own subsidy: the plain executor a PlainWithdrawalSubsidy, and
-// the stablecoin executor a StablecoinWithdrawalSubsidy.
-const executors = {
-  plainWithdrawalExecutor: {
+// order, so the sorted IDs of `immutableReferences` match these names.
+const contracts = {
+  executor: {
     artifact: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json',
     immutables: ['PORTAL', 'ASSET', 'FEE', 'BENEFICIARY', 'SUBSIDY'],
-    subsidy: {
-      artifact: 'PlainWithdrawalSubsidy.sol/PlainWithdrawalSubsidy.json',
-      immutables: ['EXECUTOR', 'TOKEN', 'TOKEN_DECIMALS', 'PRICE_FEED'],
-    },
   },
-  stablecoinWithdrawalExecutor: {
-    artifact: 'StablecoinWithdrawalExecutor.sol/StablecoinWithdrawalExecutor.json',
-    immutables: ['PORTAL', 'ASSET', 'FEE', 'BENEFICIARY', 'SUBSIDY', 'PRICE_FEED'],
-    subsidy: {
-      artifact: 'StablecoinWithdrawalSubsidy.sol/StablecoinWithdrawalSubsidy.json',
-      immutables: ['PORTAL', 'EXECUTOR', 'OPERATION_EXECUTOR_CODEHASH', 'TOKEN', 'TOKEN_DECIMALS', 'PRICE_FEED'],
-    },
+  subsidy: {
+    artifact: 'PlainWithdrawalSubsidy.sol/PlainWithdrawalSubsidy.json',
+    immutables: ['EXECUTOR', 'TOKEN', 'TOKEN_DECIMALS', 'PRICE_FEED'],
   },
 } as const;
-
-// The stablecoin withdrawal subsidy trusts the relays of every contract that runs this code. The OperationExecutor has
-// no immutables, so its built runtime is the code that every channel deploys.
-const operationExecutorArtifact = 'OperationExecutor.sol/OperationExecutor.json';
-
-// The Etherplan contract name of each withdrawal executor of the bridge project.
-export type WithdrawalExecutorName = keyof typeof executors;
-export const withdrawalExecutorNames = Object.keys(executors) as WithdrawalExecutorName[];
 
 export type FpcFunderInputs = {
   chainId: number;
@@ -81,9 +63,6 @@ export type WithdrawalExecutorPins = {
   subsidy: string;
   subsidyCodeHash: string;
 };
-
-// The pins of every withdrawal executor of the bridge.
-export type BridgeWithdrawalExecutorPins = Record<WithdrawalExecutorName, WithdrawalExecutorPins>;
 
 type Artifact = {
   abi: Abi;
@@ -164,11 +143,10 @@ export function resolveWithdrawalExecutorInputs(
   return { ...inputs, beneficiary };
 }
 
-// The executor initcode with its constructor arguments, as Etherplan sends it to the CREATE2 factory. Both executors
-// take the same constructor arguments.
-export function withdrawalExecutorInitcode(inputs: WithdrawalExecutorInputs, name: WithdrawalExecutorName): Hex {
+// The executor initcode with its constructor arguments, as Etherplan sends it to the CREATE2 factory.
+export function withdrawalExecutorInitcode(inputs: WithdrawalExecutorInputs): Hex {
   validateInputs(inputs);
-  const artifact = readArtifact(executors[name].artifact);
+  const artifact = readArtifact(contracts.executor.artifact);
   const args = [inputs.portal, BigInt(inputs.fee), inputs.beneficiary, inputs.owner, inputs.priceFeed];
   return encodeDeployData({ abi: artifact.abi, bytecode: artifact.bytecode, args });
 }
@@ -176,14 +154,11 @@ export function withdrawalExecutorInitcode(inputs: WithdrawalExecutorInputs, nam
 // Computes the executor and subsidy pins offline from the built artifacts and the constructor inputs. Etherplan
 // derives the salt from the mixer and deploys through its CREATE2 factory. The executor constructor creates the
 // subsidy with its first CREATE, so the subsidy is at CREATE(executor, 1).
-export function computeWithdrawalExecutorPins(
-  inputs: WithdrawalExecutorInputs,
-  name: WithdrawalExecutorName,
-): WithdrawalExecutorPins {
-  const initcode = withdrawalExecutorInitcode(inputs, name);
-  const executorContract = executors[name];
+export function computeWithdrawalExecutorPins(inputs: WithdrawalExecutorInputs): WithdrawalExecutorPins {
+  const initcode = withdrawalExecutorInitcode(inputs);
+  const executorContract = contracts.executor;
   const executorArtifact = readArtifact(executorContract.artifact);
-  const subsidyArtifact = readArtifact(executorContract.subsidy.artifact);
+  const subsidyArtifact = readArtifact(contracts.subsidy.artifact);
   const salt = keccak256(stringToHex(inputs.mixer));
   const executor = getContractAddress({ opcode: 'CREATE2', from: create2Factory, salt, bytecode: initcode });
   const subsidy = getContractAddress({ opcode: 'CREATE', from: executor, nonce: 1n });
@@ -193,12 +168,9 @@ export function computeWithdrawalExecutorPins(
     SUBSIDY: word(subsidy),
     FEE: word(BigInt(inputs.fee)),
     BENEFICIARY: word(inputs.beneficiary),
-    PRICE_FEED: word(inputs.priceFeed),
   };
   const subsidyValues: Record<string, Hex> = {
-    PORTAL: word(inputs.portal),
     EXECUTOR: word(executor),
-    OPERATION_EXECUTOR_CODEHASH: keccak256(readArtifact(operationExecutorArtifact).runtime),
     TOKEN: word(inputs.asset),
     TOKEN_DECIMALS: word(inputs.assetDecimals),
     PRICE_FEED: word(inputs.priceFeed),
@@ -209,14 +181,8 @@ export function computeWithdrawalExecutorPins(
     executor,
     executorCodeHash: runtimeCodeHash(executorArtifact, executorContract.immutables, executorValues),
     subsidy,
-    subsidyCodeHash: runtimeCodeHash(subsidyArtifact, executorContract.subsidy.immutables, subsidyValues),
+    subsidyCodeHash: runtimeCodeHash(subsidyArtifact, contracts.subsidy.immutables, subsidyValues),
   };
-}
-
-export function computeBridgeWithdrawalExecutorPins(inputs: WithdrawalExecutorInputs): BridgeWithdrawalExecutorPins {
-  return Object.fromEntries(
-    withdrawalExecutorNames.map(name => [name, computeWithdrawalExecutorPins(inputs, name)]),
-  ) as BridgeWithdrawalExecutorPins;
 }
 
 export function parseBridgeWithdrawalExecutorInputs(value: unknown): BridgeWithdrawalExecutorInputs {
@@ -253,19 +219,8 @@ export function parseFpcFunderInputs(value: unknown): FpcFunderInputs {
   };
 }
 
-export function parseBridgeWithdrawalExecutorPins(value: unknown): BridgeWithdrawalExecutorPins {
+export function parseWithdrawalExecutorPins(value: unknown): WithdrawalExecutorPins {
   const pins = record(value, 'withdrawal executor pins');
-  requireValue(
-    Object.keys(pins).length === withdrawalExecutorNames.length && withdrawalExecutorNames.every(name => name in pins),
-    'withdrawal executor pins have missing or unexpected executors',
-  );
-  return Object.fromEntries(
-    withdrawalExecutorNames.map(name => [name, parseWithdrawalExecutorPins(pins[name], name)]),
-  ) as BridgeWithdrawalExecutorPins;
-}
-
-function parseWithdrawalExecutorPins(value: unknown, name: WithdrawalExecutorName): WithdrawalExecutorPins {
-  const pins = record(value, `${name} pins`);
   return {
     salt: stringField(pins.salt, 'executor salt', bytes32),
     initcodeHash: stringField(pins.initcodeHash, 'executor initcode hash', bytes32),
@@ -276,8 +231,8 @@ function parseWithdrawalExecutorPins(value: unknown, name: WithdrawalExecutorNam
   };
 }
 
-// withdrawal_executor_pins INPUTS_JSON: prints the pins of each executor, by its Etherplan contract name, for the
-// `withdrawalExecutor` inputs that prepare_bridge_inputs wrote. Build the bridge L1 contracts first.
+// withdrawal_executor_pins INPUTS_JSON: prints the pins for the `withdrawalExecutor` inputs that
+// prepare_bridge_inputs wrote. Build the bridge L1 contracts first.
 export function withdrawalExecutorPinsCommand(args: string[]): void {
   const [file, ...extra] = args;
   requireValue(file && extra.length === 0, 'usage: withdrawal_executor_pins INPUTS_JSON');
@@ -287,29 +242,21 @@ export function withdrawalExecutorPinsCommand(args: string[]): void {
     prepared,
     fpcFunderAddress(prepared, parseFpcFunderInputs(inputs.fpcFunder)),
   );
-  console.log(JSON.stringify(computeBridgeWithdrawalExecutorPins(executor)));
+  console.log(JSON.stringify(computeWithdrawalExecutorPins(executor)));
 }
 
-// Requires the saved bridge plan to deploy each withdrawal executor exactly where, and as, its pins expect.
-export function requireBridgePlanMatchesPins(plan: Record<string, unknown>, pins: BridgeWithdrawalExecutorPins): void {
-  for (const name of withdrawalExecutorNames) requireBridgePlanMatchesExecutorPins(plan, name, pins[name]);
-}
-
-function requireBridgePlanMatchesExecutorPins(
-  plan: Record<string, unknown>,
-  name: WithdrawalExecutorName,
-  pins: WithdrawalExecutorPins,
-): void {
+// Requires the saved bridge plan to deploy the withdrawal executor exactly where, and as, the pins expect.
+export function requireBridgePlanMatchesPins(plan: Record<string, unknown>, pins: WithdrawalExecutorPins): void {
   requireValue(Array.isArray(plan.resources), 'Etherplan plan has no resource list');
   const resource = plan.resources
     .map(value => record(value, 'planned resource'))
-    .find(value => value.id === `contract:${name}`);
-  requireValue(resource, `bridge plan omits contract:${name}`);
+    .find(value => value.id === 'contract:plainWithdrawalExecutor');
+  requireValue(resource, 'bridge plan omits contract:plainWithdrawalExecutor');
   const created = Array.isArray(resource.createdCode)
     ? resource.createdCode.map(value => record(value, 'created code'))
     : [];
   const same = (value: unknown, expected: string) => String(value).toLowerCase() === expected.toLowerCase();
-  requireValue(same(resource.address, pins.executor), `bridge plan places ${name} elsewhere`);
+  requireValue(same(resource.address, pins.executor), 'bridge plan places the withdrawal executor elsewhere');
   if (resource.action !== 'deploy') return;
   requireValue(
     resource.creationProofMode === 'pinned-runtime' &&
@@ -321,7 +268,7 @@ function requireBridgePlanMatchesExecutorPins(
       created[0]!.createNonce === 1 &&
       same(created[0]!.address, pins.subsidy) &&
       same(created[0]!.codeHash, pins.subsidyCodeHash),
-    `bridge plan differs from the computed ${name} pins`,
+    'bridge plan differs from the computed withdrawal executor pins',
   );
 }
 
@@ -330,8 +277,7 @@ export function checkWithdrawalExecutorPlan(args: string[]): void {
   const [planFile, pinsFile, ...extra] = args;
   requireValue(planFile && pinsFile && extra.length === 0, 'usage: check_withdrawal_executor_plan PLAN_JSON PINS_JSON');
   const plan = record(parseJson(readFileSync(planFile), 'bridge plan'), 'bridge plan');
-  const pins = parseBridgeWithdrawalExecutorPins(parseJson(readFileSync(pinsFile), 'withdrawal executor pins'));
+  const pins = parseWithdrawalExecutorPins(parseJson(readFileSync(pinsFile), 'withdrawal executor pins'));
   requireBridgePlanMatchesPins(plan, pins);
-  for (const name of withdrawalExecutorNames)
-    console.log(`Bridge plan places ${name} at ${pins[name].executor} and its subsidy at ${pins[name].subsidy}`);
+  console.log(`Bridge plan places the withdrawal executor at ${pins.executor} and its subsidy at ${pins.subsidy}`);
 }

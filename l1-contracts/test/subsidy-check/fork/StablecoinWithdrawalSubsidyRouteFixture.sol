@@ -55,9 +55,9 @@ abstract contract StablecoinWithdrawalSubsidyRouteFixture is
     stablecoinWithdrawalFee = 0.1 ether;
     DaiRelayForkFixture.setUp();
     stablecoinWithdrawalExecutor = new StablecoinWithdrawalExecutor(
-      address(portal), stablecoinWithdrawalFee, WITHDRAWAL_FEE_BENEFICIARY, OWNER, CHAINLINK_ETH_USD
+      address(portal), stablecoinWithdrawalFee, WITHDRAWAL_FEE_BENEFICIARY, CHAINLINK_ETH_USD
     );
-    stablecoinWithdrawalSubsidy = stablecoinWithdrawalExecutor.SUBSIDY();
+    stablecoinWithdrawalSubsidy = _newStablecoinWithdrawalSubsidy(stablecoinWithdrawalExecutor, CHAINLINK_ETH_USD);
     _dealDai(address(stablecoinWithdrawalSubsidy), 1_000_000 ether);
     vm.prank(OWNER);
     stablecoinWithdrawalSubsidy.setPricing(

@@ -104,16 +104,18 @@ corepack yarn deploy publish_l2_token_artifact \
 # A fresh plan reads Etherplan's verified creation proofs of the periphery from remote state.
 # Keep the deployment plan as evidence before replacing its local saved path.
 cp "etherplan/bridge/.etherplan/$WORKSPACE/plan.json" "$BRIDGE_OUTPUT_DIR/deployment-plan.json"
-# deploy_bridge built the artifacts, so the same inputs give the same withdrawal executor pins.
+# deploy_bridge built the artifacts, so the same inputs give the same withdrawal executor pins and the same
+# OperationExecutor code hash.
 pins_file="$BRIDGE_OUTPUT_DIR/withdrawal-executor-pins.json"
 corepack yarn deploy withdrawal_executor_pins "$bridge_inputs" > "$pins_file"
+operation_executor_runtime=$(jq -er '.deployedBytecode.object' \
+  dist/l1_contracts/artifacts/OperationExecutor.sol/OperationExecutor.json)
 ETH_RPC_URL=${ETH_RPC_URL:-$L1_RPC_URL} \
   corepack yarn deploy run_etherplan plan etherplan/bridge "$WORKSPACE" \
     --pipeline "${bridge_var_args[@]}" --var "l2Token=$token" --var "portalCodeHash=$portal_code_hash" \
-    --var "withdrawalExecutorCodeHash=$(jq -er .plainWithdrawalExecutor.executorCodeHash "$pins_file")" \
-    --var "withdrawalSubsidyCodeHash=$(jq -er .plainWithdrawalExecutor.subsidyCodeHash "$pins_file")" \
-    --var "stablecoinWithdrawalExecutorCodeHash=$(jq -er .stablecoinWithdrawalExecutor.executorCodeHash "$pins_file")" \
-    --var "stablecoinWithdrawalSubsidyCodeHash=$(jq -er .stablecoinWithdrawalExecutor.subsidyCodeHash "$pins_file")" \
+    --var "withdrawalExecutorCodeHash=$(jq -er .executorCodeHash "$pins_file")" \
+    --var "withdrawalSubsidyCodeHash=$(jq -er .subsidyCodeHash "$pins_file")" \
+    --var "operationExecutorCodeHash=$(cast keccak "$operation_executor_runtime")" \
   > "$BRIDGE_OUTPUT_DIR/post-apply-plan.log"
 cp "etherplan/bridge/.etherplan/$WORKSPACE/plan.json" "$BRIDGE_OUTPUT_DIR/verified-plan.json"
 
@@ -128,32 +130,26 @@ jq -e '
 jq -e '.portalDeployment | select(.blockNumber | test("^[1-9][0-9]*$"))' "$bridge_result_file" \
   > "$BRIDGE_OUTPUT_DIR/portal-deployment.json"
 
-# A withdrawal subsidy has no transaction of its own: its executor's creation transaction created it. Etherplan's
-# pinned-runtime proof of each executor records the address and the runtime hash of its subsidy.
+# The plain withdrawal executor's subsidy has no transaction of its own: the executor's creation transaction created
+# it. Etherplan's pinned-runtime proof of the executor records the address and the runtime hash of the subsidy.
 jq -e --slurpfile result "$bridge_result_file" '
   def created($id; $address):
     [.resources[] | select(.id == $id and .observation.status == "verified") | .observation.creationProof] |
     select(length == 1) | .[0] |
     select((.address | ascii_downcase) == ($address | ascii_downcase) and (.blockNumber | test("^[1-9][0-9]*$")));
   def proof($id; $address): created($id; $address) | {blockNumber, transactionHash, blockHash, codeHash};
-  # The proofs of an executor and of the subsidy that it created, as [executor, subsidy].
-  def executor($id; $address; $subsidyAddress):
-    created($id; $address) as $executor |
-    [$executor.createdCode[] | select(.getter == "SUBSIDY" and .createNonce == 1 and
-      (.address | ascii_downcase) == ($subsidyAddress | ascii_downcase))] as $subsidy |
-    select($executor.method == "pinned-runtime" and ($subsidy | length) == 1) |
-    [($executor | {blockNumber, transactionHash, blockHash, codeHash}),
-     ($executor | {blockNumber, transactionHash, blockHash, codeHash: $subsidy[0].codeHash})];
   $result[0] as $bridge |
-  executor("contract:plainWithdrawalExecutor"; $bridge.plainWithdrawalExecutor; $bridge.withdrawalSubsidy) as $plain |
-  executor("contract:stablecoinWithdrawalExecutor"; $bridge.stablecoinWithdrawalExecutor;
-    $bridge.stablecoinWithdrawalSubsidy) as $stablecoin |
-  {plainWithdrawalExecutor: $plain[0],
+  created("contract:plainWithdrawalExecutor"; $bridge.plainWithdrawalExecutor) as $executor |
+  [$executor.createdCode[] | select(.getter == "SUBSIDY" and .createNonce == 1 and
+    (.address | ascii_downcase) == ($bridge.withdrawalSubsidy | ascii_downcase))] as $subsidy |
+  select($executor.method == "pinned-runtime" and ($subsidy | length) == 1) |
+  {plainWithdrawalExecutor: ($executor | {blockNumber, transactionHash, blockHash, codeHash}),
    firstProverProofSubmitter: proof("contract:firstProverProofSubmitter"; $bridge.firstProverProofSubmitter),
    proverSubsidy: proof("contract:proverSubsidy"; $bridge.proverSubsidy),
-   withdrawalSubsidy: $plain[1],
-   stablecoinWithdrawalExecutor: $stablecoin[0],
-   stablecoinWithdrawalSubsidy: $stablecoin[1],
+   withdrawalSubsidy: ($executor | {blockNumber, transactionHash, blockHash, codeHash: $subsidy[0].codeHash}),
+   stablecoinWithdrawalExecutor:
+     proof("contract:stablecoinWithdrawalExecutor"; $bridge.stablecoinWithdrawalExecutor),
+   stablecoinWithdrawalSubsidy: proof("contract:stablecoinWithdrawalSubsidy"; $bridge.stablecoinWithdrawalSubsidy),
    fpcFunder: proof("contract:fpcFunder"; $bridge.fpcFunder)}
 ' "$BRIDGE_OUTPUT_DIR/verified-plan.json" > "$BRIDGE_OUTPUT_DIR/periphery-deployment.json"
 

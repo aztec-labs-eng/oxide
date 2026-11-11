@@ -22,6 +22,7 @@ import {
   deployPortalFactory,
   deployProverSubsidy,
   deployStablecoinWithdrawalExecutor,
+  deployStablecoinWithdrawalSubsidy,
   deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
 } from '@oxide/l1-contracts';
@@ -422,18 +423,23 @@ export class PortalFactory {
         owner,
         subsidyPriceFeed,
       );
-    const { executor: stablecoinWithdrawalExecutorAddress, withdrawalSubsidy: stablecoinWithdrawalSubsidyAddress } =
-      await deployStablecoinWithdrawalExecutor(
-        l1Client,
-        portal.address,
-        plainWithdrawalExecutorFee.fee,
-        plainWithdrawalExecutorFee.beneficiary,
-        owner,
-        subsidyPriceFeed,
-      );
+    const stablecoinWithdrawalExecutorAddress = await deployStablecoinWithdrawalExecutor(
+      l1Client,
+      portal.address,
+      plainWithdrawalExecutorFee.fee,
+      plainWithdrawalExecutorFee.beneficiary,
+      subsidyPriceFeed,
+    );
     const operationExecutorAddress = operationExecutor.isZero()
       ? await deployOperationExecutor(l1Client)
       : operationExecutor;
+    const stablecoinWithdrawalSubsidyAddress = await deployStablecoinWithdrawalSubsidy(
+      l1Client,
+      owner,
+      stablecoinWithdrawalExecutorAddress,
+      operationExecutorAddress,
+      subsidyPriceFeed,
+    );
     const proverSubsidyAddress = await deployProverSubsidy(l1Client, owner, portal.address);
 
     if (subsidyPricing) {

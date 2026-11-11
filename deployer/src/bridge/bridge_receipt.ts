@@ -87,8 +87,8 @@ export type BridgeBody = {
   withdrawalSubsidy: string | null;
   withdrawalPriceFeed: string | null;
   plainWithdrawalExecutor: string;
-  // The second withdrawal executor, which reads the packed stablecoin payload, and the withdrawal subsidy that its
-  // constructor created. Both are null in a revision that did not deploy it.
+  // The second withdrawal executor, which reads the packed stablecoin payload, and its withdrawal subsidy. Both are
+  // null in a revision that did not deploy them.
   stablecoinWithdrawalExecutor: string | null;
   stablecoinWithdrawalSubsidy: string | null;
   firstProverProofSubmitter: string;
@@ -116,7 +116,6 @@ export type BridgeBody = {
     proverSubsidy: DeploymentProof;
     // The executor's creation transaction, with the runtime hash of the subsidy that it created.
     withdrawalSubsidy: DeploymentProof | null;
-    // The stablecoin executor's creation transaction, and the same transaction with the runtime hash of its subsidy.
     stablecoinWithdrawalExecutor: DeploymentProof | null;
     stablecoinWithdrawalSubsidy: DeploymentProof | null;
     fpcFunder: DeploymentProof;
@@ -554,6 +553,8 @@ const peripheryResources = [
   'contract:fpcFunder',
   'contract:plainWithdrawalExecutor',
   'contract:stablecoinWithdrawalExecutor',
+  'contract:stablecoinWithdrawalSubsidy',
+  'call:setStablecoinWithdrawalPricing',
   'contract:firstProverProofSubmitter',
   'contract:proverSubsidy',
   'external:withdrawalPriceFeed',

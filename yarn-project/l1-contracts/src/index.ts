@@ -58,6 +58,7 @@ export {
   deployProverSubsidy,
   deployPlainWithdrawalExecutor,
   deployStablecoinWithdrawalExecutor,
+  deployStablecoinWithdrawalSubsidy,
   type DeployMigrationExecutorArgs,
   deployMigrationExecutor,
   deployPortalFactory,

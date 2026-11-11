@@ -694,6 +694,7 @@ test('a bridge periphery revision composes with the same fleet, host, channel an
 
   // A revision that deploys the stablecoin withdrawal executor adds it and its subsidy next to the default executor.
   const stablecoin = hex('9', 39) + '2';
+  const stablecoinSubsidy = hex('9', 39) + '3';
   const stablecoinProof = { blockNumber: '1', transactionHash: hex('8', 64), blockHash: hex('9', 64) };
   const withStablecoin = store.addRecord(
     bridgeUnit,
@@ -702,7 +703,7 @@ test('a bridge periphery revision composes with the same fleet, host, channel an
       ...bridge,
       sourceCommit: 'c'.repeat(40),
       stablecoinWithdrawalExecutor: stablecoin,
-      stablecoinWithdrawalSubsidy: createdWithdrawalSubsidy(stablecoin),
+      stablecoinWithdrawalSubsidy: stablecoinSubsidy,
       peripheryDeployment: {
         ...(bridge.peripheryDeployment as Json),
         stablecoinWithdrawalExecutor: { ...stablecoinProof, codeHash: hex('d', 64) },
@@ -718,7 +719,7 @@ test('a bridge periphery revision composes with the same fleet, host, channel an
   ).bridges[0]!;
   assert.equal(both.plainWithdrawalExecutor, bridge.plainWithdrawalExecutor);
   assert.equal(both.stablecoinWithdrawalExecutor, stablecoin);
-  assert.equal(both.stablecoinWithdrawalSubsidy, createdWithdrawalSubsidy(stablecoin));
+  assert.equal(both.stablecoinWithdrawalSubsidy, stablecoinSubsidy);
 
   const otherPortal = hex('E', 40);
   const moved = store.addRecord(bridgeUnit, 'brg-dai-v7', {
