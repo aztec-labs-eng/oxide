@@ -62,7 +62,7 @@
       "input": "dai",
       "idleDai": false,
       "coverGas": 925000,
-      "unpricedGas": 15200
+      "unpricedGas": 2400
     },
     "daiRegistrationSweep": {
       "row": "dai",
@@ -71,7 +71,7 @@
       "input": "dai",
       "idleDai": false,
       "coverGas": 840000,
-      "unpricedGas": 12100
+      "unpricedGas": 1800
     },
     "daiRegistrationFirstSweepUsdc": {
       "row": "dai",

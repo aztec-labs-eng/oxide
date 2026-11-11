@@ -90,24 +90,24 @@ contract DepositSubsidyGasRowsForkTest is DepositSubsidyGasRowsFixture {
     _checkCeiling("daiDepositFirstSweepUsdc");
   }
 
-  function test_Gap_OX2460_daiDepositResweepUsdc_CeilingIsOutsideItsBound() external {
-    _checkCeilingGap("daiDepositResweepUsdc");
+  function test_Ceiling_daiDepositResweepUsdc_BoundsTheHonestSweep() external {
+    _checkCeiling("daiDepositResweepUsdc");
   }
 
-  function test_Gap_OX2460_daiDepositFirstSweepUsdt_CeilingIsOutsideItsBound() external {
-    _checkCeilingGap("daiDepositFirstSweepUsdt");
+  function test_Ceiling_daiDepositFirstSweepUsdt_BoundsTheHonestSweep() external {
+    _checkCeiling("daiDepositFirstSweepUsdt");
   }
 
-  function test_Gap_OX2460_daiDepositResweepUsdt_CeilingIsOutsideItsBound() external {
-    _checkCeilingGap("daiDepositResweepUsdt");
+  function test_Ceiling_daiDepositResweepUsdt_BoundsTheHonestSweep() external {
+    _checkCeiling("daiDepositResweepUsdt");
   }
 
-  function test_Gap_OX2320_daiRegistrationFirstSweep_CeilingIsOutsideItsBound() external {
-    _checkCeilingGap("daiRegistrationFirstSweep");
+  function test_Ceiling_daiRegistrationFirstSweep_BoundsTheHonestSweep() external {
+    _checkCeiling("daiRegistrationFirstSweep");
   }
 
-  function test_Gap_OX2320_daiRegistrationSweep_CeilingIsOutsideItsBound() external {
-    _checkCeilingGap("daiRegistrationSweep");
+  function test_Ceiling_daiRegistrationSweep_BoundsTheHonestSweep() external {
+    _checkCeiling("daiRegistrationSweep");
   }
 
   function test_Ceiling_daiRegistrationFirstSweepUsdc_BoundsTheHonestSweep() external {
