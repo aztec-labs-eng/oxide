@@ -140,13 +140,18 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
     const serves = {
       /** `unattested` is a tx effect that has no withdrawal attestation, as for a tx that reverted. */
       txEffect: 'served' as 'served' | 'missing' | 'rejected' | 'unattested',
-      broadcastTx: true,
+      broadcastTx: 'served' as 'served' | 'missing' | 'rejected',
       proven: PROVEN,
       /** The block that has the initiation tx. */
       block: { number: BROADCAST_BLOCK, hash: BlockHash.ZERO },
     };
     const node = {
-      getTxByHash: jest.fn((hash: TxHash) => (serves.broadcastTx ? initiation.node.getTxByHash(hash) : undefined)),
+      getTxByHash: jest.fn((hash: TxHash) => {
+        if (serves.broadcastTx === 'rejected') {
+          throw new Error('node unavailable');
+        }
+        return serves.broadcastTx === 'served' ? initiation.node.getTxByHash(hash) : undefined;
+      }),
       getTxEffect: jest.fn(async (hash: TxHash) => {
         if (serves.txEffect === 'rejected') {
           throw new Error('node unavailable');
@@ -300,7 +305,7 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
       }
 
       // Before the next poll the broadcast is proven and the node prunes its payload. The stored request needs neither.
-      Object.assign(serves, { txEffect: 'served', broadcastTx: false, proven: HEAD });
+      Object.assign(serves, { txEffect: 'served', broadcastTx: 'missing', proven: HEAD });
       await other.relayer.runOnce();
       await named.relayer.runOnce();
 
@@ -308,6 +313,27 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
       await expect(named.store.getPendingL1Operation(operationId)).resolves.toMatchObject({ status: 'executed' });
       expect(other.sendTransaction).not.toHaveBeenCalled();
       await expect(other.store.getPendingL1Operation(operationId)).resolves.toMatchObject({ status: 'dropped' });
+    },
+  );
+
+  it.each(['missing', 'rejected'] as const)(
+    'is sent by its worker on a later poll, when the fetch of the broadcast tx is %s on the first poll',
+    async broadcastTx => {
+      const { other, named, operationId, serves } = await sharedBroadcaster();
+      serves.broadcastTx = broadcastTx;
+      for (const worker of [other, named]) {
+        // A missing tx gives the worker no request, and a failed fetch fails the poll.
+        await worker.relayer.runOnce().catch(() => undefined);
+        await expect(worker.store.getPendingL1Operation(operationId)).resolves.toBeUndefined();
+      }
+
+      serves.broadcastTx = 'served';
+      await other.relayer.runOnce();
+      await named.relayer.runOnce();
+
+      expect(named.sendTransaction).toHaveBeenCalledTimes(1);
+      await expect(named.store.getPendingL1Operation(operationId)).resolves.toMatchObject({ status: 'executed' });
+      expect(other.sendTransaction).not.toHaveBeenCalled();
     },
   );
 });
