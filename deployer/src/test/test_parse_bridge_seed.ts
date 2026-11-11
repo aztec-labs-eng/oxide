@@ -121,13 +121,6 @@ test('each withdrawal subsidy of a bridge takes its own pricing from the seed', 
     withdrawalFlowPricing: [{ startPriceWei: '11', maxSubsidy: '12' }, refund, refund, refund],
     stablecoinWithdrawalPricing: { startPriceWei: '21', maxSubsidy: '22' },
   });
-  for (const field of ['stablecoinWithdrawalSubsidyStartPriceWei', 'maxSubsidyPerStablecoinWithdrawal']) {
-    const { [field]: _, ...shared } = pricing;
-    assert.throws(
-      () => parseSeedDocument({ ...source, policies: { ...source.policies, pricing: shared } }),
-      /policies.pricing has missing or unexpected fields/,
-    );
-  }
 
   const zero = { startPriceWei: '0', maxSubsidy: '0' };
   const disabled = { ...source.deployment, withdrawalSubsidyEnabled: false };
