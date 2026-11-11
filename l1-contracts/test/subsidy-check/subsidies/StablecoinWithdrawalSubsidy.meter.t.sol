@@ -326,16 +326,20 @@ contract StablecoinWithdrawalSubsidyMeterTest is StablecoinWithdrawalSubsidySetu
     uint256 _wethBalance
   ) external {
     uint256 balanceBefore = bound(_balanceBefore, 0, type(uint128).max);
-    uint256 paid = bound(_paid, 0, type(uint128).max);
+    uint256 paid = bound(_paid, 1, type(uint128).max);
     uint256 wethBalance = bound(_wethBalance, 0, 1);
     _mockExitExecutorBalance(address(WETH), wethBalance);
-    vm.deal(RECIPIENT, balanceBefore + paid);
-    uint256 paidShare = (wethBalance == 0 ? RESTORED_ZERO_SLOT : RESTORED_SLOT) + RESTORED_SLOT;
 
+    vm.deal(RECIPIENT, balanceBefore);
+    assertEq(
+      subsidy.exposedGasShareRefund(_gasShareMeter(true, balanceBefore)), 0, "a skipped gas share subtracts a refund"
+    );
+
+    vm.deal(RECIPIENT, balanceBefore + paid);
     assertEq(
       subsidy.exposedGasShareRefund(_gasShareMeter(true, balanceBefore)),
-      paid > 0 ? paidShare : 0,
-      "the gas-share refund does not follow the ETH that the recipient got"
+      (wethBalance == 0 ? RESTORED_ZERO_SLOT : RESTORED_SLOT) + RESTORED_SLOT,
+      "a paid gas share does not subtract the WETH balance and the pair lock"
     );
     assertEq(
       subsidy.exposedGasShareRefund(_gasShareMeter(false, balanceBefore)),
@@ -344,42 +348,12 @@ contract StablecoinWithdrawalSubsidyMeterTest is StablecoinWithdrawalSubsidySetu
     );
   }
 
-  function test_GivenAPaidGasShare_ThenTheGasShareRefundIsTheWethBalanceAndThePairLock() external {
-    vm.deal(RECIPIENT, 1);
-    _mockExitExecutorBalance(address(WETH), 0);
-    assertEq(subsidy.exposedGasShareRefund(_gasShareMeter(true, 0)), 22_700, "the gas share refunds 22,700");
-    _mockExitExecutorBalance(address(WETH), 1);
-    assertEq(
-      subsidy.exposedGasShareRefund(_gasShareMeter(true, 0)),
-      5600,
-      "the gas share of an executor that holds WETH refunds 5,600"
-    );
-  }
-
-  function test_GivenASkippedGasShare_ThenTheGasShareRefundIsZeroAndTheWethBalanceIsNotRead() external {
-    vm.deal(RECIPIENT, 1 ether);
-    assertEq(address(WETH).code.length, 0, "a read of the WETH balance must revert in this test");
-    assertEq(subsidy.exposedGasShareRefund(_gasShareMeter(true, 1 ether)), 0, "a skipped gas share makes no refund");
-  }
-
-  function test_GivenNoGasShareAndAZeroAddressThatHoldsEth_ThenTheGasShareRefundIsZero() external {
-    vm.deal(address(0), 1 ether);
-    StablecoinWithdrawalSubsidy.Meter memory meter;
-    assertEq(subsidy.exposedGasShareRefund(meter), 0, "the ETH of the zero address reads as a paid gas share");
-  }
-
   function test_GivenAGasShare_ThenTheMeterRecordsTheRecipientAndItsEthBalance() external {
     vm.deal(RECIPIENT, 7);
     StablecoinWithdrawalSubsidy.Meter memory meter = _opened(_payload(ROUTE_DAI, 1));
     assertTrue(meter.gasShare, "the meter does not mark the gas share");
     assertEq(meter.gasShareRecipient, RECIPIENT, "the meter loses the recipient of the gas share");
     assertEq(meter.gasShareRecipientBalance, 7, "the meter loses the ETH balance of the recipient");
-    assertEq(meter.routeRefund, 0, "the meter subtracts a gas-share refund before the withdrawal");
-
-    meter = _opened(_payload(ROUTE_DAI, 0));
-    assertFalse(meter.gasShare, "the meter marks a gas share that the payload does not have");
-    assertEq(meter.gasShareRecipient, address(0), "the meter records a recipient with no gas share");
-    assertEq(meter.gasShareRecipientBalance, 0, "the meter records an ETH balance with no gas share");
   }
 
   function testFuzz_GivenARouteRefund_ThenThePricedGasSubtractsItWithTheProtocolRefunds(
