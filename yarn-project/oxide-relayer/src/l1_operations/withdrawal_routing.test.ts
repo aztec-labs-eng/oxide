@@ -275,8 +275,8 @@ describe('a withdrawal finalization on a Broadcaster that two Portals share', ()
   });
 
   it('is sent by its worker when the shared reads are over their limit, and then each scan fetches it', async () => {
-    // With a limit of one field, the reads forget each answer when they get it.
-    const { other, named, node } = await sharedBroadcaster(1);
+    // The public calls of a withdrawal broadcast have more than 50 fields, so the reads forget them when they get them.
+    const { other, named, node } = await sharedBroadcaster(50);
     await other.relayer.runOnce();
     await named.relayer.runOnce();
     await other.relayer.runOnce();
