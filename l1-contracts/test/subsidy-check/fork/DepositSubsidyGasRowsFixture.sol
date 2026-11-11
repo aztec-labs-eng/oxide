@@ -31,6 +31,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
   string internal constant GAS_ROWS = "subsidy-check/gas.json";
   string internal constant SEEDS = "../environments/deployments/seeds/v6-prod/";
   IERC20 internal constant SUSDS = IERC20(0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD);
+  IERC20 internal constant STEAKUSDC = IERC20(0xbeef088055857739C12CD3765F20b7679Def0f51);
   bytes32 internal constant USDC_IMPLEMENTATION_SLOT =
     0x7050c9e0f4ca769c69bd3a8ef740bc37934f8e2c036e5a723fd8ee048ed3f8c3;
   bytes32 internal constant ERC1967_IMPLEMENTATION_SLOT =
@@ -42,6 +43,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
   uint128 internal constant DAI_DEPOSIT_BENEFICIARY_FEE = 15e16;
   uint128 internal constant DAI_REGISTRATION_SWEEP_TIP = 5e17;
   uint128 internal constant SUSDS_DEPOSIT_SWEEP_TIP = 25e16;
+  uint128 internal constant STEAKUSDC_DEPOSIT_SWEEP_TIP = 25e16;
 
   struct Relay {
     DepositSubsidy subsidy;
@@ -67,6 +69,8 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
   DepositSubsidy internal daiSubsidy;
   DepositSubsidy internal susdsSubsidy;
   IOxidePortal internal susdsPortal;
+  DepositSubsidy internal steakusdcSubsidy;
+  IOxidePortal internal steakusdcPortal;
   address internal payer;
   address internal gasRelayer;
   address internal holderRelayer;
@@ -79,10 +83,12 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     super.setUp();
     RelayerTransaction.requireIsolation();
     susdsPortal = IOxidePortal(address(_buildPortal(address(SUSDS))));
+    steakusdcPortal = IOxidePortal(address(_buildPortal(address(STEAKUSDC))));
     forwardingTable =
       ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY, _daiRowIntents());
     vm.startPrank(OWNER);
     forwardingTable.addRow(address(SUSDS), susdsPortal, _susdsRowIntents());
+    forwardingTable.addRow(address(STEAKUSDC), steakusdcPortal, _steakusdcRowIntents());
     sipaFactory.blessTable(forwardingTable);
     vm.stopPrank();
 
@@ -100,6 +106,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
 
     daiSubsidy = _subsidyFor(address(portal));
     susdsSubsidy = _subsidyFor(address(susdsPortal));
+    steakusdcSubsidy = _subsidyFor(address(steakusdcPortal));
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
 
@@ -117,8 +124,10 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
 
     assertEq(DAI.balanceOf(gasRelayer), 0, "the relayer must hold no DAI");
     assertEq(SUSDS.balanceOf(gasRelayer), 0, "the relayer must hold no sUSDS");
+    assertEq(STEAKUSDC.balanceOf(gasRelayer), 0, "the relayer must hold no steakUSDC");
     deal(address(DAI), holderRelayer, 1);
     deal(address(SUSDS), holderRelayer, 1);
+    deal(address(STEAKUSDC), holderRelayer, 1);
   }
 
   function _stageRows() internal virtual;
@@ -150,6 +159,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     if (name == keccak256("dai")) return DAI;
     if (name == keccak256("usdc")) return USDC;
     if (name == keccak256("usdt")) return USDT;
+    if (name == keccak256("steakusdc")) return STEAKUSDC;
     require(name == keccak256("susds"), "the fixture has no token of this name");
     return SUSDS;
   }
@@ -157,6 +167,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
   function _subsidyNamed(string memory _row) internal view returns (DepositSubsidy) {
     bytes32 name = keccak256(bytes(_row));
     if (name == keccak256("dai")) return daiSubsidy;
+    if (name == keccak256("steakusdc")) return steakusdcSubsidy;
     require(name == keccak256("susds"), "the fixture has no subsidy for this forwarding-table row");
     return susdsSubsidy;
   }
@@ -306,6 +317,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     if (_token == address(DAI)) return "dai";
     if (_token == address(USDC)) return "usdc";
     if (_token == address(USDT)) return "usdt";
+    if (_token == address(STEAKUSDC)) return "steakusdc";
     require(_token == address(SUSDS), "no gas row names this token");
     return "susds";
   }
@@ -374,6 +386,12 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     intents = new IForwardingTable.IntentFees[](1);
     intents[0] =
       IForwardingTable.IntentFees({intent: Intents.DEPOSIT, beneficiaryFee: 0, sweepTip: SUSDS_DEPOSIT_SWEEP_TIP});
+  }
+
+  function _steakusdcRowIntents() internal pure returns (IForwardingTable.IntentFees[] memory intents) {
+    intents = new IForwardingTable.IntentFees[](1);
+    intents[0] =
+      IForwardingTable.IntentFees({intent: Intents.DEPOSIT, beneficiaryFee: 0, sweepTip: STEAKUSDC_DEPOSIT_SWEEP_TIP});
   }
 
   function _stageDeposit(
@@ -497,22 +515,25 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
   }
 
   function _coolAll(address _sipa) internal {
-    address[33] memory a = [
+    address[36] memory a = [
       _sipa,
       address(sipaFactory),
       address(depositSIPAImplementation),
       address(registrationSIPAImplementation),
       address(portal),
       address(susdsPortal),
+      address(steakusdcPortal),
       address(forwardingTable),
       address(wiredInbox),
       address(rollup),
       address(registry),
       address(DAI),
       address(SUSDS),
+      address(STEAKUSDC),
       susdsImplementation,
       address(daiSubsidy),
       address(susdsSubsidy),
+      address(steakusdcSubsidy),
       address(CHAINLINK_ETH_USD),
       chainlinkAggregator,
       address(operationExecutor),

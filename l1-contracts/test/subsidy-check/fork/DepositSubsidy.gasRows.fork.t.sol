@@ -18,6 +18,8 @@ contract DepositSubsidyGasRowsForkTest is DepositSubsidyGasRowsFixture {
     _stageRow("daiDepositResweepUsdtIdleDai");
     _stageRow("susdsDepositFirstSweep");
     _stageRow("susdsDepositResweep");
+    _stageRow("steakusdcDepositFirstSweep");
+    _stageRow("steakusdcDepositResweep");
     _stageRow("daiRegistrationFirstSweep");
     _stageRow("daiRegistrationSweep");
     _stageRow("daiRegistrationFirstSweepUsdc");
@@ -116,5 +118,13 @@ contract DepositSubsidyGasRowsForkTest is DepositSubsidyGasRowsFixture {
 
   function test_GasRow_susdsDepositResweep_BoundsTheRelay() external {
     _checkRow("susdsDepositResweep");
+  }
+
+  function test_GasRow_steakusdcDepositFirstSweep_BoundsTheRelay() external {
+    _checkRow("steakusdcDepositFirstSweep");
+  }
+
+  function test_GasRow_steakusdcDepositResweep_BoundsTheRelay() external {
+    _checkRow("steakusdcDepositResweep");
   }
 }

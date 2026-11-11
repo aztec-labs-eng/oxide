@@ -64,6 +64,7 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
     super.setUp();
     _applyDepositPolicy(daiSubsidy, "bridges/brg-dai-v6.json");
     _applyDepositPolicy(susdsSubsidy, "bridges/brg-susds-v6.json");
+    _applyDepositPolicy(steakusdcSubsidy, "bridges/brg-steakusdc-v6.json");
     _assertTheFeesAreTheSeedFees();
     vm.fee(BASE_FEE);
     vm.txGasPrice(BASE_FEE + TIP);
@@ -90,6 +91,9 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
       DAI_REGISTRATION_SWEEP_TIP, vm.parseJsonUint(json, ".rows.dai.intents.registration.sweepTip"), "registration tip"
     );
     assertEq(SUSDS_DEPOSIT_SWEEP_TIP, vm.parseJsonUint(json, ".rows.susds.intents.deposit.sweepTip"), "sUSDS tip");
+    assertEq(
+      STEAKUSDC_DEPOSIT_SWEEP_TIP, vm.parseJsonUint(json, ".rows.steakusdc.intents.deposit.sweepTip"), "steakUSDC tip"
+    );
   }
 
   function _outer(
@@ -127,6 +131,7 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
   }
 
   function _tokenUsd18(IERC20 _token) internal view returns (uint256) {
+    if (address(_token) == address(STEAKUSDC)) return IShares(address(STEAKUSDC)).convertToAssets(1e18) * 1e12;
     return address(_token) == address(SUSDS) ? IShares(address(SUSDS)).convertToAssets(1e18) : 1e18;
   }
 

@@ -18,6 +18,8 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
     _stageRow("daiDepositResweepUsdtIdleDai");
     _stageRow("susdsDepositFirstSweep");
     _stageRow("susdsDepositResweep");
+    _stageRow("steakusdcDepositFirstSweep");
+    _stageRow("steakusdcDepositResweep");
     _stageRow("daiRegistrationFirstSweep");
     _stageRow("daiRegistrationSweep");
     _stageRow("daiRegistrationFirstSweepUsdc");
@@ -204,5 +206,21 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
 
   function test_Gap_OX2234_v6prod_susdsDepositResweep_Farms() external {
     _assertFarms("susdsDepositResweep");
+  }
+
+  function test_Settle_v6prod_steakusdcDepositFirstSweep_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("steakusdcDepositFirstSweep");
+  }
+
+  function test_Farm_v6prod_steakusdcDepositFirstSweep_GainsNothing() external {
+    _assertGainsNothing("steakusdcDepositFirstSweep");
+  }
+
+  function test_Settle_v6prod_steakusdcDepositResweep_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("steakusdcDepositResweep");
+  }
+
+  function test_Farm_v6prod_steakusdcDepositResweep_GainsNothing() external {
+    _assertGainsNothing("steakusdcDepositResweep");
   }
 }

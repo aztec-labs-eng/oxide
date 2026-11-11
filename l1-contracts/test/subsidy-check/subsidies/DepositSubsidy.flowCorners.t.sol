@@ -179,4 +179,20 @@ contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
   function _v6prod_susdsDepositResweep() internal pure returns (Flow memory) {
     return _flow(25e16, 1e17, 12e18, 285_000, 2800, 5.1 gwei, 5000e8);
   }
+
+  function test_Flow_v6prod_steakusdcDepositFirstSweep_IsLiveAtItsTarget() external {
+    _assertLiveAtTheTarget(_v6prod_steakusdcDepositFirstSweep());
+  }
+
+  function _v6prod_steakusdcDepositFirstSweep() internal pure returns (Flow memory) {
+    return _flow(25e16, 16e16, 12e18, 375_000, 6100, 5.1 gwei, 5000e8);
+  }
+
+  function test_Flow_v6prod_steakusdcDepositResweep_IsLiveAtItsTarget() external {
+    _assertLiveAtTheTarget(_v6prod_steakusdcDepositResweep());
+  }
+
+  function _v6prod_steakusdcDepositResweep() internal pure returns (Flow memory) {
+    return _flow(25e16, 16e16, 12e18, 290_000, 5500, 5.1 gwei, 5000e8);
+  }
 }

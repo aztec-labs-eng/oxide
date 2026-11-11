@@ -13,7 +13,7 @@
   },
   "policies": {
     "deposits": {
-      "targetRelayerProfit": "100000000000000000",
+      "targetRelayerProfit": "160000000000000000",
       "maxSubsidyPerOperation": "12000000000000000000",
       "minCreditedAmount": "1000000000000000000"
     },

@@ -39,6 +39,16 @@
         "idleDai": [false]
       },
       "exclude": []
+    },
+    "steakusdc deposit": {
+      "row": "steakusdc",
+      "intent": "deposit",
+      "axes": {
+        "input": ["steakusdc"],
+        "deployed": [true, false],
+        "idleDai": [false]
+      },
+      "exclude": []
     }
   }
 }

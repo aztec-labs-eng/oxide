@@ -198,6 +198,24 @@
       "idleDai": false,
       "coverGas": 285000,
       "unpricedGas": 2800
+    },
+    "steakusdcDepositFirstSweep": {
+      "row": "steakusdc",
+      "intent": "deposit",
+      "deployed": true,
+      "input": "steakusdc",
+      "idleDai": false,
+      "coverGas": 375000,
+      "unpricedGas": 6100
+    },
+    "steakusdcDepositResweep": {
+      "row": "steakusdc",
+      "intent": "deposit",
+      "deployed": false,
+      "input": "steakusdc",
+      "idleDai": false,
+      "coverGas": 290000,
+      "unpricedGas": 5500
     }
   }
 }
