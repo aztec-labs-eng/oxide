@@ -75,7 +75,7 @@ export class RouteNeedsPinnedGasBoundError extends Error {
 }
 
 /** The fees and the prices of one quote. */
-export interface RelayerTipPrices {
+interface RelayerTipPrices {
   quoteBlock: L1OperationQuoteBlock;
   feeValues: FeeValuesEIP1559;
   /** The ETH/USD feed answer, with 8 decimals. */
@@ -105,7 +105,8 @@ export interface RelayerTipPriceArgs {
   headroomPercent?: bigint;
 }
 
-type QuoteClient = Pick<PublicClient, 'getBlock' | 'estimateMaxPriorityFeePerGas' | 'simulateBlocks' | 'readContract'>;
+type PriceClient = Pick<PublicClient, 'getBlock' | 'estimateMaxPriorityFeePerGas' | 'readContract'>;
+type SimulationClient = Pick<PublicClient, 'simulateBlocks'>;
 
 /**
  * The tip for `gasBound`: its gas cost at the base fee of the quote block plus the priority fee, with the headroom.
@@ -127,7 +128,7 @@ export function quotedRelayerTip(
  * For a multi-step route, {@link quoteMultiStepWithdrawalTip} finds the gas bound.
  */
 export async function quoteRelayerTip(
-  client: QuoteClient,
+  client: PriceClient,
   args: RelayerTipPriceArgs & { gasBound: bigint },
 ): Promise<RelayerTipQuote> {
   return quoteAt(await readRelayerTipPrices(client, args), args.gasBound, args.headroomPercent);
@@ -168,7 +169,7 @@ export interface MultiStepRouteSimulation {
  * In these cases the tip can be too low, and the relayer defers the withdrawal.
  */
 export async function simulateMultiStepRouteGas(
-  client: Pick<PublicClient, 'simulateBlocks'>,
+  client: SimulationClient,
   route: MultiStepRouteSimulation,
 ): Promise<bigint> {
   const routeGas = await simulateRoute(client, route);
@@ -226,7 +227,7 @@ export interface MultiStepWithdrawalTipQuote extends RelayerTipQuote {
  * a swap.
  */
 export async function quoteMultiStepWithdrawalTip(
-  client: QuoteClient,
+  client: PriceClient & SimulationClient,
   args: MultiStepWithdrawalTipQuoteArgs,
 ): Promise<MultiStepWithdrawalTipQuote> {
   const { buildUserPayload, headroomPercent } = args;
@@ -264,7 +265,7 @@ export async function quoteMultiStepWithdrawalTip(
 
 /** Reads the fees and the prices that one quote uses, at the latest block. */
 async function readRelayerTipPrices(
-  client: Pick<QuoteClient, 'getBlock' | 'estimateMaxPriorityFeePerGas' | 'readContract'>,
+  client: PriceClient,
   { ethUsdFeed, payoutTokenPrice = PAR_TOKEN_PRICE }: RelayerTipPriceArgs,
 ): Promise<RelayerTipPrices> {
   const quoteBlock = await client.getBlock({ blockTag: 'latest' });
@@ -292,11 +293,7 @@ function quoteAt(prices: RelayerTipPrices, gasBound: bigint, headroomPercent?: b
  * Simulates the transfer to the executor and the route, each as a transaction from the portal. Returns the gas that
  * the route uses after refunds. Throws if the transfer or the route fails. `gas` is the gas limit of the route.
  */
-async function simulateRoute(
-  client: Pick<PublicClient, 'simulateBlocks'>,
-  route: MultiStepRouteSimulation,
-  gas?: bigint,
-): Promise<bigint> {
+async function simulateRoute(client: SimulationClient, route: MultiStepRouteSimulation, gas?: bigint): Promise<bigint> {
   const { portal, executor, token, executionAmount, userPayload, tipRecipient, feeValues, quoteBlock } = route;
   const [block] = await client.simulateBlocks({
     blockNumber: quoteBlock.number,
