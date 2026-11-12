@@ -1,0 +1,89 @@
+name: oxide-local
+x-host-access: &host-access
+  extra_hosts:
+    - host.docker.internal:host-gateway
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: oxide
+      POSTGRES_PASSWORD: oxide-local
+      POSTGRES_DB: oxide
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U oxide -d oxide]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  redis:
+    image: valkey/valkey:7-alpine
+    healthcheck:
+      test: [CMD, valkey-cli, ping]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  tee:
+    <<: *host-access
+    image: oxide-local-runtime:dev
+    cpus: 2
+    environment:
+      OXIDE_LOCAL_DATA_DIR: /data
+      OXIDE_LOCAL_L1_RPC: http://host.docker.internal:8545
+    volumes:
+      - type: bind
+        source: ${OXIDE_LOCAL_DATA:?Start through deployer/local/oxide.sh}
+        target: /data
+        read_only: true
+    ports:
+      - 127.0.0.1:8082:8080
+  watcher:
+    <<: *host-access
+    image: oxide-local-runtime:dev
+    command: [node, resolver-service/dest/main.js]
+    env_file: ${OXIDE_LOCAL_DATA}/resolver.env
+    environment:
+      OXIDE_RESOLVER_MODE: watcher
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8081/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 2s
+      timeout: 5s
+      retries: 90
+    volumes:
+      - watcher:/data/watcher
+    depends_on:
+      postgres:
+        condition: service_healthy
+  gateway:
+    <<: *host-access
+    image: oxide-local-runtime:dev
+    command: [node, resolver-service/dest/main.js]
+    env_file: ${OXIDE_LOCAL_DATA}/resolver.env
+    environment:
+      OXIDE_RESOLVER_MODE: gateway
+      OXIDE_RESOLVER_HTTP_HOST: 0.0.0.0
+      OXIDE_RESOLVER_PROXY_KIND: none
+    ports:
+      - 127.0.0.1:8081:8081
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  relayer:
+    <<: *host-access
+    image: oxide-local-runtime:dev
+    command: [node, oxide-relayer/dest/bin/oxide-relayer.js, run, --local-fork, --modes, "l1-operations,fpc-funding"]
+    env_file: ${OXIDE_LOCAL_DATA}/relayer.env
+    volumes:
+      - type: bind
+        source: ${OXIDE_LOCAL_DATA}
+        target: /deployment
+        read_only: true
+      - relayer:/data
+    depends_on:
+      - tee
+volumes:
+  postgres:
+  watcher:
+  relayer:

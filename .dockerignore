@@ -1,5 +1,7 @@
 .git
 .context
+environments/deployments/seeds/local
+yarn-project/end-to-end/src/local_deployment/.env.local
 dist
 docs
 l1-contracts

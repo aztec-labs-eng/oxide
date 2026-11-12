@@ -7,14 +7,14 @@
 # ---------- Stage 0: noir-execute ----------
 # The witness solver, from the noir release that yarn-project/resolver-proof/scripts/install-noir-execute.sh pins.
 # Without it the gateway falls back to the wasm solver noir_js bundles.
-FROM --platform=linux/amd64 node:24.22.1-trixie-slim@sha256:43b9ba1142b8dcf33fa8f922ca1be85714adc444e0586c7cf7726daaeabc1bea AS noir-execute
+FROM node:24.22.1-trixie-slim@sha256:43b9ba1142b8dcf33fa8f922ca1be85714adc444e0586c7cf7726daaeabc1bea AS noir-execute
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 COPY --chmod=0755 yarn-project/resolver-proof/scripts/install-noir-execute.sh /install-noir-execute.sh
 RUN bash /install-noir-execute.sh /usr/local/bin/noir-execute
 
 # ---------- Stage 1: builder ----------
-FROM --platform=linux/amd64 node:24.22.1-trixie-slim@sha256:43b9ba1142b8dcf33fa8f922ca1be85714adc444e0586c7cf7726daaeabc1bea AS builder
+FROM node:24.22.1-trixie-slim@sha256:43b9ba1142b8dcf33fa8f922ca1be85714adc444e0586c7cf7726daaeabc1bea AS dependencies
 WORKDIR /repo
 
 ARG SOURCE_DATE_EPOCH=0
@@ -58,6 +58,8 @@ COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/packag
 
 RUN cd yarn-project && yarn install --immutable
 
+FROM dependencies AS resolver-build
+
 COPY yarn-project/tsconfig.base.json /repo/yarn-project/tsconfig.base.json
 
 # Copy the resolver build graph after dependencies are installed.
@@ -99,11 +101,13 @@ RUN cd yarn-project && \
     yarn workspace @oxide/resolver-lib build && \
     yarn workspace @oxide/resolver-proof build && \
     yarn workspace @oxide/watcher-lib build && \
-    yarn workspace @oxide/resolver-service build && \
-    yarn workspaces focus @oxide/resolver-service --production
+    yarn workspace @oxide/resolver-service build
+
+FROM resolver-build AS builder
+RUN cd yarn-project && yarn workspaces focus @oxide/resolver-service --production
 
 # ---------- Stage 2: runtime ----------
-FROM --platform=linux/amd64 node:24.22.1-trixie-slim@sha256:43b9ba1142b8dcf33fa8f922ca1be85714adc444e0586c7cf7726daaeabc1bea AS runtime
+FROM node:24.22.1-trixie-slim@sha256:43b9ba1142b8dcf33fa8f922ca1be85714adc444e0586c7cf7726daaeabc1bea AS runtime-base
 WORKDIR /repo/yarn-project
 
 ENV LANG=C.UTF-8 \
@@ -146,6 +150,11 @@ COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0@sha256:3a108c4ceee9e
 ENV AWS_LWA_PORT=8081 \
     AWS_LWA_READINESS_CHECK_PATH=/health
 
+COPY --from=noir-execute /usr/local/bin/noir-execute /usr/local/bin/noir-execute
+ENV OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH=/usr/local/bin/noir-execute
+
+FROM runtime-base AS runtime
+
 # Copy the built, pruned workspace.
 COPY --from=builder /repo/yarn-project /repo/yarn-project
 
@@ -153,8 +162,5 @@ COPY --from=builder /repo/yarn-project /repo/yarn-project
 COPY --from=builder /repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json /repo/noir-projects/resolver_circuit/pinned/resolver_circuit.json
 
 # Each BB package must select its own native binary. A shared BB_BINARY_PATH makes the v6 wallet use the v5 prover.
-
-COPY --from=noir-execute /usr/local/bin/noir-execute /usr/local/bin/noir-execute
-ENV OXIDE_RESOLVER_NOIR_EXECUTE_BINARY_PATH=/usr/local/bin/noir-execute
 
 CMD ["node", "resolver-service/dest/main.js"]
