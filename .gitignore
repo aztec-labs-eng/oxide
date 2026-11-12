@@ -15,6 +15,7 @@ codegenCache.json
 .eslintcache
 *.local.md
 /.context/
+/environments/deployments/seeds/local/
 /l1-contracts/.deps/
 /l1-contracts/.cache/
 /noir-projects/*/.bb/
