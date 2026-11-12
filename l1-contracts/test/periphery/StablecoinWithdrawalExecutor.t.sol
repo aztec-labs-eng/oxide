@@ -7,7 +7,6 @@ import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {StablecoinWithdrawalExecutor} from "@periphery/StablecoinWithdrawalExecutor.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
-import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsidy.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
@@ -16,9 +15,8 @@ contract StablecoinWithdrawalExecutorTest is Test {
   TestERC20 internal asset;
   AggregatorV3Interface internal priceFeed;
   StablecoinWithdrawalExecutor internal executor;
-  StablecoinWithdrawalSubsidy internal subsidy;
   address internal constant PORTAL = address(0xA11CE);
-  address internal constant OWNER = address(0x0B0B);
+  address internal constant SUBSIDY = address(0x5B51D);
   address internal constant RECIPIENT = address(0xBEEF);
   address internal constant TIP_RECIPIENT = address(0xCAFE);
   address internal constant BENEFICIARY = address(0xFEE);
@@ -30,8 +28,7 @@ contract StablecoinWithdrawalExecutorTest is Test {
     asset = new TestERC20("Test", "TST", address(this));
     _mockPortal(PORTAL, address(asset));
     priceFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    executor = new StablecoinWithdrawalExecutor(PORTAL, 0, address(0), OWNER, priceFeed);
-    subsidy = executor.SUBSIDY();
+    executor = new StablecoinWithdrawalExecutor(PORTAL, 0, address(0), priceFeed);
   }
 
   function testExecutesCanonicalPayload() external {
@@ -83,7 +80,7 @@ contract StablecoinWithdrawalExecutorTest is Test {
   function testRejectsRelayerPayloadThatNamesASubsidy() external {
     vm.prank(PORTAL);
     vm.expectRevert(Errors.StablecoinWithdrawalExecutor__InvalidRelayerPayload.selector);
-    executor.execute(WITHDRAWAL, 1 ether, _daiPayload(RECIPIENT, 0), abi.encodePacked(TIP_RECIPIENT, address(subsidy)));
+    executor.execute(WITHDRAWAL, 1 ether, _daiPayload(RECIPIENT, 0), abi.encodePacked(TIP_RECIPIENT, SUBSIDY));
   }
 
   function testRejectsTipWithoutRecipient() external {
@@ -94,8 +91,7 @@ contract StablecoinWithdrawalExecutorTest is Test {
   }
 
   function testPaysTheFeeBeforeTheTipAndTheRecipient() external {
-    StablecoinWithdrawalExecutor charging =
-      new StablecoinWithdrawalExecutor(PORTAL, 1 ether, BENEFICIARY, OWNER, priceFeed);
+    StablecoinWithdrawalExecutor charging = new StablecoinWithdrawalExecutor(PORTAL, 1 ether, BENEFICIARY, priceFeed);
     asset.mint(address(charging), 10 ether);
     vm.prank(PORTAL);
     charging.execute(WITHDRAWAL, 10 ether, _daiPayload(RECIPIENT, 3 ether), abi.encodePacked(TIP_RECIPIENT));
@@ -105,21 +101,11 @@ contract StablecoinWithdrawalExecutorTest is Test {
   }
 
   function testRejectsATipAboveTheAmountAfterTheFee() external {
-    StablecoinWithdrawalExecutor charging =
-      new StablecoinWithdrawalExecutor(PORTAL, 1 ether, BENEFICIARY, OWNER, priceFeed);
+    StablecoinWithdrawalExecutor charging = new StablecoinWithdrawalExecutor(PORTAL, 1 ether, BENEFICIARY, priceFeed);
     asset.mint(address(charging), 10 ether);
     vm.prank(PORTAL);
     vm.expectRevert(Errors.StablecoinWithdrawalExecutor__RelayerTipExceedsAmount.selector);
     charging.execute(WITHDRAWAL, 10 ether, _daiPayload(RECIPIENT, 9.5 ether), abi.encodePacked(TIP_RECIPIENT));
-  }
-
-  function testCreatesAWithdrawalSubsidyBoundToItself() external view {
-    assertEq(subsidy.EXECUTOR(), address(executor));
-    assertEq(subsidy.PORTAL(), PORTAL);
-    assertEq(address(subsidy.TOKEN()), address(asset));
-    assertEq(address(subsidy.PRICE_FEED()), address(priceFeed));
-    assertEq(subsidy.owner(), OWNER);
-    assertEq(address(subsidy), vm.computeCreateAddress(address(executor), 1));
   }
 
   function _daiPayload(address _recipient, uint256 _relayerTip) private pure returns (bytes memory) {

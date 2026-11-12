@@ -160,19 +160,16 @@ resource "check" "plainWithdrawalExecutorFee" {
   BENEFICIARY = contracts.fpcFunder.address
 }
 
-# Stablecoin withdrawal executor: a second executor of the Portal, with the same fee and beneficiary. Its constructor
-# creates its StablecoinWithdrawalSubsidy with its first CREATE. It reads the packed stablecoin payload. The plain
-# withdrawal executor is the Portal's default, for clients that encode the plain payload.
+# Stablecoin withdrawal executor: a second executor of the Portal, with the same fee and beneficiary. It reads the
+# packed stablecoin payload. The plain withdrawal executor is the Portal's default, for clients that encode the plain
+# payload. Its withdrawal subsidy is a contract of this project (subsidies.ethp).
 
 resource "contract" "stablecoinWithdrawalExecutor" {
   artifact = "../../dist/l1_contracts/artifacts/StablecoinWithdrawalExecutor.sol/StablecoinWithdrawalExecutor.json"
   source = "src/periphery/StablecoinWithdrawalExecutor.sol"
   name = "StablecoinWithdrawalExecutor"
   salt = derive
-  code_hash = var.stablecoinWithdrawalExecutorCodeHash
-  creation_proof_mode = "pinned_runtime"
-  created_code = [{ getter = "SUBSIDY", create_nonce = 1, code_hash = var.stablecoinWithdrawalSubsidyCodeHash }]
-  args = [externals.oxidePortal.address, var.plainWithdrawalExecutorFee, contracts.fpcFunder.address, var.owner, externals.withdrawalPriceFeed.address]
+  args = [externals.oxidePortal.address, var.plainWithdrawalExecutorFee, contracts.fpcFunder.address, externals.withdrawalPriceFeed.address]
   after = [externals.oxidePortal, externals.withdrawalPriceFeed, contracts.fpcFunder]
 }
 

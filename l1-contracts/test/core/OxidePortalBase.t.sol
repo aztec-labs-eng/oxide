@@ -232,14 +232,22 @@ abstract contract OxidePortalBase is Test {
       address(portal),
       stablecoinWithdrawalFee,
       stablecoinWithdrawalFee == 0 ? address(0) : WITHDRAWAL_FEE_BENEFICIARY,
-      OWNER,
       ethUsdFeed
     );
-    stablecoinWithdrawalSubsidy = stablecoinWithdrawalExecutor.SUBSIDY();
+    stablecoinWithdrawalSubsidy = _newStablecoinWithdrawalSubsidy(stablecoinWithdrawalExecutor, ethUsdFeed);
 
     underlying.mint(USER, TX_AMOUNT_CAP * 10);
     vm.prank(USER);
     underlying.approve(address(portal), type(uint256).max);
+  }
+
+  function _newStablecoinWithdrawalSubsidy(StablecoinWithdrawalExecutor _executor, AggregatorV3Interface _priceFeed)
+    internal
+    returns (StablecoinWithdrawalSubsidy)
+  {
+    return new StablecoinWithdrawalSubsidy(
+      OWNER, _executor.ASSET(), _executor.PORTAL(), address(_executor), address(operationExecutor).codehash, _priceFeed
+    );
   }
 
   function _buildPortal(address _underlying) internal returns (OxidePortal) {

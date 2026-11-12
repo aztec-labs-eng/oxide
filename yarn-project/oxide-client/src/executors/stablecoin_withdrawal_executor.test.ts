@@ -238,18 +238,18 @@ describe('buildStablecoinWithdrawal', () => {
 });
 
 describe('readStablecoinWithdrawalExecutor', () => {
-  it("reads the executor's fee, asset and withdrawal subsidy", async () => {
+  it("reads the executor's fee and asset, and keeps the given withdrawal subsidy", async () => {
     const executor = EthAddress.random();
     const asset = EthAddress.random();
     const subsidy = EthAddress.random();
-    const values: Record<string, unknown> = { FEE: 5n, ASSET: asset.toString(), SUBSIDY: subsidy.toString() };
+    const values: Record<string, unknown> = { FEE: 5n, ASSET: asset.toString() };
     const client = {
       readContract: ({ address, functionName }: { address: string; functionName: string }) => {
         expect(address).toBe(executor.toString());
         return Promise.resolve(values[functionName]);
       },
     };
-    const read = await readStablecoinWithdrawalExecutor(client as never, executor);
+    const read = await readStablecoinWithdrawalExecutor(client as never, executor, subsidy);
     expect(read.address.equals(executor)).toBe(true);
     expect(read.fee).toBe(5n);
     expect(read.asset.equals(asset)).toBe(true);

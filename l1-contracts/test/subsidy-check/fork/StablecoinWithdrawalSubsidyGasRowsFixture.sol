@@ -92,9 +92,9 @@ abstract contract StablecoinWithdrawalSubsidyGasRowsFixture is StablecoinWithdra
     r.token = _tokenNamed(bridge);
     r.portal = address(r.token) == address(DAI_TOKEN) ? portal : susdsPortal;
     r.executor = new StablecoinWithdrawalExecutor(
-      address(r.portal), _seedWithdrawalFee(bridge), WITHDRAWAL_FEE_BENEFICIARY, OWNER, CHAINLINK_ETH_USD
+      address(r.portal), _seedWithdrawalFee(bridge), WITHDRAWAL_FEE_BENEFICIARY, CHAINLINK_ETH_USD
     );
-    r.subsidy = r.executor.SUBSIDY();
+    r.subsidy = _newStablecoinWithdrawalSubsidy(r.executor, CHAINLINK_ETH_USD);
     deal(address(r.token), address(r.subsidy), POT);
     vm.prank(OWNER);
     r.subsidy.setPricing(StablecoinWithdrawalSubsidy.Pricing({startPriceWei: 0, maxSubsidy: POT}));

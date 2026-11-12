@@ -10,7 +10,6 @@ import {IUniswapV2Pair} from "@uniswap/v2-core/contracts/interfaces/IUniswapV2Pa
 import {IWETH9} from "@uniswap/v4-periphery/src/interfaces/external/IWETH9.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsidy.sol";
 import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 import {FeeChargingExecutorBase} from "@periphery/FeeChargingExecutorBase.sol";
 import {RecoveryAuthLib} from "@periphery/RecoveryAuthLib.sol";
@@ -25,7 +24,6 @@ import {
 } from "@periphery/ThreePoolLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {IMakerPsm} from "@periphery/interfaces/IMakerPsm.sol";
-import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 IMakerPsm constant LITE_PSM_USDC = IMakerPsm(0xf6e72Db5454dd049d0788e411b06CfAF16853042);
@@ -61,19 +59,11 @@ contract StablecoinWithdrawalExecutor is FeeChargingExecutorBase {
 
   bytes32 internal constant RECOVERY_RECIPIENT_SLOT = keccak256("oxide.StablecoinWithdrawalExecutor.recoveryRecipient");
 
-  StablecoinWithdrawalSubsidy public immutable SUBSIDY;
   AggregatorV3Interface public immutable PRICE_FEED;
 
-  constructor(
-    address _portal,
-    uint256 _fee,
-    address _feeBeneficiary,
-    address _subsidyOwner,
-    AggregatorV3Interface _priceFeed
-  ) FeeChargingExecutorBase(_portal, _fee, _feeBeneficiary) {
-    SUBSIDY = new StablecoinWithdrawalSubsidy(
-      _subsidyOwner, ASSET, _portal, address(this), keccak256(type(OperationExecutor).runtimeCode), _priceFeed
-    );
+  constructor(address _portal, uint256 _fee, address _feeBeneficiary, AggregatorV3Interface _priceFeed)
+    FeeChargingExecutorBase(_portal, _fee, _feeBeneficiary)
+  {
     PRICE_FEED = _priceFeed;
   }
 

@@ -29,24 +29,26 @@ export function readStablecoinWithdrawalFee(
   });
 }
 
-/** Reads the fee that `executor` takes from each withdrawal, the asset that it pays and its withdrawal subsidy. */
+/**
+ * Reads the fee that `executor` takes from each withdrawal and the asset that it pays. `subsidy` is the withdrawal
+ * subsidy of `executor`. The executor does not name its subsidy, so the caller takes both addresses from the
+ * deployment manifest.
+ */
 export async function readStablecoinWithdrawalExecutor(
   client: Pick<PublicClient, 'readContract'>,
   executor: EthAddress,
+  subsidy: EthAddress,
 ): Promise<StablecoinWithdrawalExecutor> {
-  const read = (functionName: 'ASSET' | 'SUBSIDY') =>
-    client.readContract({ address: executor.toString(), abi: StablecoinWithdrawalExecutorAbi, functionName });
-  const [fee, asset, subsidy] = await Promise.all([
+  const [fee, asset] = await Promise.all([
     readStablecoinWithdrawalFee(client, executor),
-    read('ASSET'),
-    read('SUBSIDY'),
+    client.readContract({ address: executor.toString(), abi: StablecoinWithdrawalExecutorAbi, functionName: 'ASSET' }),
   ]);
-  return { address: executor, fee, asset: EthAddress.fromString(asset), subsidy: EthAddress.fromString(subsidy) };
+  return { address: executor, fee, asset: EthAddress.fromString(asset), subsidy };
 }
 
 /**
- * A stablecoin withdrawal executor, the fee that it takes from each withdrawal, the asset that it pays and the
- * withdrawal subsidy that its constructor created.
+ * A stablecoin withdrawal executor, the fee that it takes from each withdrawal, the asset that it pays and its
+ * withdrawal subsidy.
  */
 export interface StablecoinWithdrawalExecutor extends WithdrawalExecutor {
   asset: EthAddress;
