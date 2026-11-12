@@ -135,6 +135,9 @@ FARMING_GAP_FLOWS: dict[str, str] = {
     # The deposit subsidy values an sUSDS share at $1, and a share is worth more.
     "v6-prod/susds/deposit/susdsDepositFirstSweep": "OX-2234",
     "v6-prod/susds/deposit/susdsDepositResweep": "OX-2234",
+    # The deposit subsidy values a steakUSDC share at $1, and a share is worth more.
+    "v6-prod/steakusdc/deposit/steakusdcDepositFirstSweep": "OX-2234",
+    "v6-prod/steakusdc/deposit/steakusdcDepositResweep": "OX-2234",
 }
 
 

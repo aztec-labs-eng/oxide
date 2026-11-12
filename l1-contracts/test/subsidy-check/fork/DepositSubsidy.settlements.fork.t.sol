@@ -140,15 +140,15 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
     _assertLiveAtTheCorner("steakusdcDepositFirstSweep");
   }
 
-  function test_Farm_v6prod_steakusdcDepositFirstSweep_GainsNothing() external {
-    _assertGainsNothing("steakusdcDepositFirstSweep");
+  function test_Gap_OX2234_v6prod_steakusdcDepositFirstSweep_Farms() external {
+    _assertFarms("steakusdcDepositFirstSweep");
   }
 
   function test_Settle_v6prod_steakusdcDepositResweep_IsLiveAtTheCorner() external {
     _assertLiveAtTheCorner("steakusdcDepositResweep");
   }
 
-  function test_Farm_v6prod_steakusdcDepositResweep_GainsNothing() external {
-    _assertGainsNothing("steakusdcDepositResweep");
+  function test_Gap_OX2234_v6prod_steakusdcDepositResweep_Farms() external {
+    _assertFarms("steakusdcDepositResweep");
   }
 }
