@@ -34,7 +34,7 @@ import { PAR_TOKEN_PRICE, type PortalTokenPrice } from './partial_epoch_proof_pr
  */
 
 /** How much more than the gas cost at the quote block the tip pays, in percent. */
-export const RELAYER_TIP_HEADROOM_PERCENT = 50n;
+export const RELAYER_TIP_HEADROOM_PERCENT = 10n;
 
 /**
  * The most gas that the relayer covers for a multi-step withdrawal, less the gas of its route: the gas of the relayer

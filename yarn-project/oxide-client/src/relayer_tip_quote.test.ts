@@ -67,8 +67,8 @@ const route = {
 };
 const simulation = { ...route, userPayload: payloadOf(7n), feeValues: FEE_VALUES, quoteBlock: QUOTE_BLOCK };
 
-/** The tip for `gasBound` at 1.6 gwei, by default at 3,000 units of the payout token for each ETH and 50% headroom. */
-const tipFor = (gasBound: bigint, { tokensPerEth = 3_000n, headroomPercent = 50n } = {}) =>
+/** The tip for `gasBound` at 1.6 gwei, by default at 3,000 units of the payout token for each ETH and 10% headroom. */
+const tipFor = (gasBound: bigint, { tokensPerEth = 3_000n, headroomPercent = 10n } = {}) =>
   (gasBound * 1_600_000_000n * tokensPerEth * (100n + headroomPercent) + 99n) / 100n;
 
 describe('quotedRelayerTip', () => {
@@ -76,12 +76,12 @@ describe('quotedRelayerTip', () => {
     // 400,000 gas at 1.6 gwei and 3,000 tokens for each ETH cost 1.92 tokens.
     const tip = (headroomPercent?: bigint) =>
       quotedRelayerTip(400_000n, QUOTE_BLOCK, FEE_VALUES, PAR_TOKEN_WEI_PER_ETH, headroomPercent);
-    expect(tip()).toBe(2_880_000_000_000_000_000n);
+    expect(tip()).toBe(2_112_000_000_000_000_000n);
     expect(tip(0n)).toBe(1_920_000_000_000_000_000n);
   });
 
   it('rounds up', () => {
-    // 1 gas at 1 wei costs 1 unit, and 1.5 units with the headroom.
+    // 1 gas at 1 wei costs 1 unit, and 1.1 units with the headroom.
     const tip = quotedRelayerTip(
       1n,
       { number: 1n, baseFeePerGas: 1n },
@@ -115,7 +115,7 @@ describe('quoteRelayerTip', () => {
       payoutTokenPrice: { usdPerToken: 105n * 10n ** 16n, decimals: 18 },
     });
     expect(quote.minPayout).toBe(1_828_571_428_571_428_572n);
-    expect(quote.relayerTip).toBe(2_742_857_142_857_142_858n);
+    expect(quote.relayerTip).toBe(2_011_428_571_428_571_430n);
   });
 });
 
