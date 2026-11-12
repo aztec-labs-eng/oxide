@@ -11,6 +11,6 @@
     "deploy": "node deployer/dist/cli.js"
   },
   "devDependencies": {
-    "etherplan": "github:aztec-labs-eng/etherplan#v0.2.3-beta"
+    "etherplan": "github:aztec-labs-eng/etherplan#v0.3.0-beta"
   }
 }
