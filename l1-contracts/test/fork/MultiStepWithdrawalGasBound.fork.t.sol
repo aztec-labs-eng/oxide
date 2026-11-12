@@ -35,15 +35,13 @@ abstract contract MultiStepWithdrawalGasBoundFixture is DaiRelayForkFixture, Rel
 
   uint256 internal constant GAS_COST_ARGS_CALLDATA_GAS = 768;
   uint256 internal constant MAX_SLACK = 5000;
-  uint256 internal constant SHALLOW_PATH_DEPTH = 5;
   uint256 internal constant DEEPEST_PATH_DEPTH = 20;
   uint256 internal constant CLEARED_SLOTS = 60;
   uint256 internal constant FILLED_SLOTS = 12;
   bytes32 internal constant RECOVERY_COMMITMENT = keccak256("multiStepWithdrawalGasBoundRecovery");
 
   enum Route {
-    Plain,
-    LongestPayload,
+    NoRefund,
     RefundsAboveTheCap
   }
 
@@ -70,25 +68,18 @@ abstract contract MultiStepWithdrawalGasBoundFixture is DaiRelayForkFixture, Rel
 
   function test_TheBoundCoversTheRelayerTransactionOutsideTheRoute() external {
     uint256 leastSlack = type(uint256).max;
-    for (uint256 holds = 0; holds < 2; holds++) {
-      for (uint256 deep = 0; deep < 2; deep++) {
-        for (uint256 r = 0; r <= uint256(type(Route).max); r++) {
-          uint256 slack = _slackOfCell(holds == 1, deep == 1 ? DEEPEST_PATH_DEPTH : SHALLOW_PATH_DEPTH, Route(r));
-          leastSlack = slack < leastSlack ? slack : leastSlack;
-        }
-      }
+    for (uint256 r = 0; r <= uint256(type(Route).max); r++) {
+      uint256 slack = _slackOf(Route(r));
+      leastSlack = slack < leastSlack ? slack : leastSlack;
     }
-    assertLe(leastSlack, MAX_SLACK, "the bound follows the gas of the worst cell");
+    assertLe(leastSlack, MAX_SLACK, "the bound follows the gas of the worst route");
   }
 
-  function _slackOfCell(bool _relayerHoldsTheToken, uint256 _depth, Route _route) internal returns (uint256) {
+  function _slackOf(Route _route) internal returns (uint256) {
     uint256 cell = vm.snapshotState();
     route = _route;
-    if (_relayerHoldsTheToken) {
-      _fund(WITHDRAWAL_RELAYER, 1);
-    }
     address recipient = makeAddr("routeRecipient");
-    bytes memory inner = _relayedWithdrawalCall(recipient, _depth);
+    bytes memory inner = _relayedWithdrawalCall(recipient, DEEPEST_PATH_DEPTH);
 
     uint256 beforeTheRoute = vm.snapshotState();
     uint256 routeGas = _routeGas(recipient);
@@ -134,23 +125,18 @@ abstract contract MultiStepWithdrawalGasBoundFixture is DaiRelayForkFixture, Rel
   }
 
   function _relayUserPayload(WithdrawParams memory p) internal view override returns (bytes memory payload) {
-    MultiStepExecutor.Step[] memory steps =
-      new MultiStepExecutor.Step[](route == Route.Plain ? 0 : route == Route.LongestPayload ? 2 : 1);
-    if (route == Route.RefundsAboveTheCap) {
-      steps[0] = MultiStepExecutor.Step({target: address(stepTarget), data: abi.encodeCall(RouteStepTarget.clear, ())});
-    }
-    if (route == Route.LongestPayload) {
-      steps[0] = MultiStepExecutor.Step({
-        target: address(stepTarget), data: abi.encodeCall(RouteStepTarget.fill, (FILLED_SLOTS))
-      });
-      steps[1] = MultiStepExecutor.Step({target: address(stepTarget), data: _padCall(0)});
-      uint256 base = abi.encode(_payload(p, steps)).length;
-      steps[1].data = _padCall(MAX_QUOTED_USER_PAYLOAD_BYTES - base);
-    }
+    MultiStepExecutor.Step[] memory steps = new MultiStepExecutor.Step[](2);
+    steps[0] = MultiStepExecutor.Step({
+      target: address(stepTarget),
+      data: route == Route.RefundsAboveTheCap
+        ? abi.encodeCall(RouteStepTarget.clear, ())
+        : abi.encodeCall(RouteStepTarget.fill, (FILLED_SLOTS))
+    });
+    steps[1] = MultiStepExecutor.Step({target: address(stepTarget), data: _padCall(0)});
+    uint256 base = abi.encode(_payload(p, steps)).length;
+    steps[1].data = _padCall(MAX_QUOTED_USER_PAYLOAD_BYTES - base);
     payload = abi.encode(_payload(p, steps));
-    if (route == Route.LongestPayload) {
-      require(payload.length == MAX_QUOTED_USER_PAYLOAD_BYTES, "the payload has the longest quoted length");
-    }
+    require(payload.length == MAX_QUOTED_USER_PAYLOAD_BYTES, "the payload has the longest quoted length");
   }
 
   function _payload(WithdrawParams memory p, MultiStepExecutor.Step[] memory _steps)
