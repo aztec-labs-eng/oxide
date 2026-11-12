@@ -367,6 +367,7 @@ jobs:
           - e2e_proof_validation/refund_proofs
           - name_resolution
           - resolver_service
+          - local_deployment/config
           - local_deployment/networking
           - local_deployment/proofs
           - sipa_recovery

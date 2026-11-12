@@ -105,6 +105,8 @@ export async function prepareRegistrationSipa(
     /** The L2 account that the record names and that the deposit's remainder bridges to. */
     recipient: AztecAddress;
     name: string;
+    /** An ENS name hash when the registration will be resolved through the gateway. */
+    nameHash?: Hex;
     /** The whole fee the controller charges. */
     fee: bigint;
     beneficiary: Address;
@@ -115,7 +117,7 @@ export async function prepareRegistrationSipa(
   const { contracts, rollupVersion } = args;
   const bootstrap = privateKeyToAccount(generatePrivateKey());
   const owner = predictAccountAddressLocally(contracts.accountFactory, bootstrap.address);
-  const nameHash = keccak256(toBytes(args.name));
+  const nameHash = args.nameHash ?? keccak256(toBytes(args.name));
   const record: UserRecordArg = {
     l2Address: args.recipient.toString() as Hex,
     rollupVersion,

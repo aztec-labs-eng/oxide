@@ -104,6 +104,7 @@ jobs:
               { name: 'e2e: e2e_proof_validation/refund_proofs' },
               { name: 'e2e: name_resolution' },
               { name: 'e2e: resolver_service' },
+              { name: 'e2e: local_deployment/config' },
               { name: 'e2e: local_deployment/networking' },
               { name: 'e2e: local_deployment/proofs' },
               { name: 'e2e: sipa_recovery' },
