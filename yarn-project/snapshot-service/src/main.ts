@@ -1,9 +1,10 @@
 import { BlockNumber } from '@aztec/foundation/branded-types';
 import { createLogger } from '@aztec/foundation/log';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import { Command, InvalidArgumentError } from 'commander';
 
-import { captureSnapshot } from './capture.js';
+import { captureSnapshot, genesisFromConfig } from './capture.js';
 import { createCaptureSources } from './capture_sources.js';
 import { SnapshotReader } from './snapshot_reader.js';
 import { startSnapshotServer } from './snapshot_server.js';
@@ -32,11 +33,35 @@ export function createCliProgram(): Command {
     .option('--pinned-block <number>', 'block to pin the snapshot at, defaulting to the node proven tip', integer)
     .option('--from-l1-block <number>', 'L1 block to start the Inbox scan at', integer)
     .option('--map-size-kb <number>', 'LMDB map size per store, in KB', integer)
+    .option(
+      '--genesis-from-config',
+      'build the genesis prefill from the genesis config instead of reading block 0, so a pruned node can serve',
+    )
+    .option(
+      '--prefunded-account <address...>',
+      'account the network prefunded with fee juice at genesis, with --genesis-from-config',
+      (value: string, previous: AztecAddress[] = []) => [...previous, AztecAddress.fromStringUnsafe(value)],
+    )
     .action(async options => {
+      if (options.prefundedAccount && !options.genesisFromConfig) {
+        throw new InvalidArgumentError('--prefunded-account needs --genesis-from-config');
+      }
       const sources = await createCaptureSources(options.nodeUrl, options.l1Rpc);
+      let genesis;
+      if (options.genesisFromConfig) {
+        const genesisBlock = await sources.node.getBlockData(BlockNumber.ZERO);
+        if (!genesisBlock) {
+          throw new Error('Node did not serve the genesis block.');
+        }
+        genesis = await genesisFromConfig(
+          options.prefundedAccount ?? [],
+          genesisBlock.header.globalVariables.timestamp,
+        );
+      }
       const meta = await captureSnapshot(sources, {
         dataDir: options.dataDir,
         pinnedBlockNumber: options.pinnedBlock === undefined ? undefined : BlockNumber(options.pinnedBlock),
+        genesis,
         fromL1Block: options.fromL1Block === undefined ? undefined : BigInt(options.fromL1Block),
         mapSizeKb: options.mapSizeKb,
         logger,

@@ -4,6 +4,7 @@ import { Fr } from '@aztec/foundation/curves/bn254';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import { CONTRACT_INSTANCE_PUBLISHED_EVENT_TAG, ProtocolContractAddress } from '@aztec/protocol-contracts';
 import { bufferAsFields } from '@aztec/stdlib/abi';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
 import { ContractClassLog, ContractClassLogFields, PrivateLog, SiloedTag } from '@aztec/stdlib/logs';
 import { makeContractClassPublic, makeContractInstanceFromClassId } from '@aztec/stdlib/testing';
 
@@ -12,7 +13,7 @@ import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-import { type CaptureSources, type SnapshotSourceNode, captureSnapshot } from './capture.js';
+import { type CaptureSources, type SnapshotSourceNode, captureSnapshot, genesisFromConfig } from './capture.js';
 import { openSnapshotDatabase } from './snapshot_database.js';
 import { SnapshotReader } from './snapshot_reader.js';
 import {
@@ -258,6 +259,55 @@ describe('captureSnapshot', () => {
       await boundarySources.close();
       await boundary.cleanup();
     }
+  });
+
+  describe('with a genesis prefill from config', () => {
+    let configFixture: TestSnapshot;
+    let configSources: Awaited<ReturnType<typeof createTestCaptureSources>>;
+    let prefunded: AztecAddress;
+
+    beforeAll(async () => {
+      // A network built the way the node builds one, with one prefunded account.
+      prefunded = await AztecAddress.random();
+      configFixture = await makeTestSnapshot({
+        checkpointCount: 1,
+        genesis: await genesisFromConfig([prefunded], 0n),
+      });
+      configSources = await createTestCaptureSources(configFixture);
+    });
+
+    afterAll(async () => {
+      await configSources?.close();
+      await configFixture?.cleanup();
+    });
+
+    it('builds the prefill the walk discovers', async () => {
+      const walked = await captureSnapshot(configSources, { dataDir });
+      expect(await genesisFromConfig([prefunded], 0n)).toEqual(walked.genesis);
+      expect(walked.genesis.publicData).toHaveLength(1);
+    });
+
+    it('captures without reads at block 0', async () => {
+      // What a pruned node does: it holds no world state at block 0.
+      const pruned: CaptureSources = {
+        ...configSources,
+        node: overrideNode(configSources.node, {
+          getNullifierMembershipWitness: () => Promise.reject(new Error('pruned')),
+          getPublicDataWitness: () => Promise.reject(new Error('pruned')),
+        }),
+      };
+      const genesis = await genesisFromConfig([prefunded], 0n);
+      const meta = await captureSnapshot(pruned, { dataDir, genesis });
+      expect(meta.complete).toBe(true);
+      expect(meta.genesis).toEqual(genesis);
+    });
+
+    it('refuses a prefill that misses a prefunded account', async () => {
+      const genesis = await genesisFromConfig([], 0n);
+      await expect(captureSnapshot(configSources, { dataDir, genesis })).rejects.toThrow(
+        'The network prefunded accounts or public data that the prefill does not hold',
+      );
+    });
   });
 
   it('repairs a directory whose checkpoints were stored without their logs', async () => {
