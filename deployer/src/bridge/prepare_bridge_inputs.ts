@@ -57,10 +57,7 @@ export function runBridgeFactory(store: Store, bridgeId: string, requested: stri
 
 export type SubsidyPricing = { startPriceWei: string; maxSubsidy: string };
 
-// The pricing that deploy_bridge sets on each withdrawal subsidy of a bridge, from the pricing policy of its seed. The
-// plain withdrawal executor's subsidy has a pricing for each flow, in IExecutor.Flow order: the withdrawal, then the
-// three refunds. The stablecoin withdrawal executor's subsidy pays only withdrawals, and it has its own withdrawal
-// pricing in the seed. A seed without the withdrawal subsidy keeps zero pricing, so the subsidies pay nothing.
+// withdrawalFlowPricing is in IExecutor.Flow order: the withdrawal, then the three refunds.
 export function withdrawalSubsidyPricing(document: BridgeSeedDocument): {
   withdrawalFlowPricing: SubsidyPricing[];
   stablecoinWithdrawalPricing: SubsidyPricing;
