@@ -21,7 +21,7 @@ A subsidy pays for the gas of the whole transaction, but it can measure only the
 - The transaction is one call to `OperationExecutor.execute`, and the subsidy is the target of this call. The executor calls its target one time, so the transaction contains one subsidy call.
 - The operation pays its fee to the executor, in the subsidy's token.
 
-The subsidy reads these facts from `OperationExecutor.executionContext()`. For any other shape, the subsidy pays nothing. The operation still runs, and the caller still gets the user's fee. The withdrawal subsidy of the stablecoin withdrawal executor is different when its caller does not run the `OperationExecutor` code: it reverts, so that an incorrect code hash or caller is visible.
+The subsidy reads these facts from `OperationExecutor.executionContext()`. For any other shape, the subsidy pays nothing. The operation still runs, and the caller still gets the user's fee. The stablecoin withdrawal subsidy is different when its caller does not run the `OperationExecutor` code: it reverts, so that an incorrect code hash or caller is visible. The stablecoin withdrawal subsidy also pays nothing when the recipient can change the gas outside its measurement.
 
 Thus a relayer must send each operation from a code-free EOA, one operation in each transaction, through the `OperationExecutor`.
 

@@ -2,6 +2,10 @@
 pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
 
+import {OperationExecutor} from "@periphery/OperationExecutor.sol";
+import {USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+
+import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {
   StablecoinWithdrawalSubsidyRouteFixture
 } from "@test/subsidy-check/fork/StablecoinWithdrawalSubsidyRouteFixture.sol";
@@ -47,9 +51,8 @@ contract StablecoinWithdrawalSubsidyRoutesForkTest is StablecoinWithdrawalSubsid
 }
 
 /// forge-config: default.isolate = true
-contract StablecoinWithdrawalSubsidyRouteRecipientGapForkTest is StablecoinWithdrawalSubsidyRouteFixture {
-  uint256 internal constant RESTORED_ZERO_SLOT_REFUND = 19_900;
-  uint256 internal constant RELAYER_SLOT_TAIL_SAVING = 4800;
+contract StablecoinWithdrawalSubsidyRouteRecipientForkTest is StablecoinWithdrawalSubsidyRouteFixture {
+  uint256 internal constant DONATION = 1;
 
   RefundingRecipient internal refundingRecipient;
 
@@ -58,7 +61,7 @@ contract StablecoinWithdrawalSubsidyRouteRecipientGapForkTest is StablecoinWithd
     refundingRecipient = new RefundingRecipient();
   }
 
-  function test_Gap_OX2413_GivenAGasShareToARecipientThatMakesARefund_ThenTheSubsidyPricesThatRefund()
+  function test_GivenAGasShareToARecipientThatMakesARefund_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction()
     external
     givenTeeIsRegistered("tee")
   {
@@ -68,27 +71,96 @@ contract StablecoinWithdrawalSubsidyRouteRecipientGapForkTest is StablecoinWithd
     (uint256 txGas, uint256 priced) = _relayCurrentRouteTo(
       "DAI, gas share, refunding recipient", address(refundingRecipient), RELAYED_WITHDRAWAL_PATH_DEPTH
     );
-    console2.log("DAI, gas share, refunding recipient tx gas", txGas);
-    console2.log("DAI, gas share, refunding recipient priced", priced);
-    assertGt(priced, txGas, "the subsidy prices the refund of the recipient: the gap is fixed, remove this test");
-    assertLe(
-      priced - txGas, RESTORED_ZERO_SLOT_REFUND, "the subsidy prices more than the refund that the recipient made"
-    );
+    assertGt(address(refundingRecipient).balance, 0, "the recipient did not get the gas share");
+    _assertPricesAtMostTheGas("DAI, gas share, refunding recipient", txGas, priced);
   }
 
-  function test_Gap_OX2413_GivenTheRelayerAsTheRecipient_ThenTheSubsidyPricesTheTailThatTheWithdrawalWarms()
+  function test_GivenAGasShareToADelegatedEoa_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction()
+    external
+    givenTeeIsRegistered("tee")
+  {
+    address delegated = makeAddr("delegatedRecipient");
+    vm.etch(delegated, abi.encodePacked(hex"ef0100", address(refundingRecipient)));
+    route.route = ROUTE_DAI;
+    route.daiForGas = GAS_SHARE;
+    route.relayerTip = RELAYED_WITHDRAWAL_TIP;
+    (uint256 txGas, uint256 priced) =
+      _relayCurrentRouteTo("DAI, gas share, delegated EOA", delegated, RELAYED_WITHDRAWAL_PATH_DEPTH);
+    assertGt(delegated.balance, 0, "the recipient did not get the gas share");
+    _assertPricesAtMostTheGas("DAI, gas share, delegated EOA", txGas, priced);
+  }
+
+  function test_GivenARecipientWithCodeAndNoGasShare_ThenTheSubsidyPaysItsGas() external givenTeeIsRegistered("tee") {
+    route.route = ROUTE_DAI;
+    route.relayerTip = RELAYED_WITHDRAWAL_TIP;
+    (uint256 txGas, uint256 priced) =
+      _relayCurrentRouteTo("DAI, recipient with code", address(refundingRecipient), RELAYED_WITHDRAWAL_PATH_DEPTH);
+    _assertPaysItsGas("DAI, recipient with code", txGas, priced);
+  }
+
+  function test_GivenTheRelayerAsTheRecipientOfUsdc_ThenTheSubsidyPaysItsGas() external givenTeeIsRegistered("tee") {
+    route.route = ROUTE_USDC;
+    route.relayerTip = RELAYED_WITHDRAWAL_TIP;
+    (uint256 txGas, uint256 priced) =
+      _relayCurrentRouteTo("USDC, relayer is the recipient", WITHDRAWAL_RELAYER, RELAYED_WITHDRAWAL_PATH_DEPTH);
+    _assertPaysItsGas("USDC, relayer is the recipient", txGas, priced);
+  }
+
+  function test_GivenThePotAsTheRecipient_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction()
     external
     givenTeeIsRegistered("tee")
   {
     route.route = ROUTE_DAI;
     route.relayerTip = RELAYED_WITHDRAWAL_TIP;
+    (uint256 txGas, uint256 priced) = _relayToThePot();
+    _assertPricesAtMostTheGas("DAI, the pot is the recipient", txGas, priced);
+  }
+
+  function test_GivenThePsmPocketAsTheRecipientOfUsdc_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction()
+    external
+    givenTeeIsRegistered("tee")
+  {
+    route.route = ROUTE_USDC;
+    route.relayerTip = RELAYED_WITHDRAWAL_TIP;
     (uint256 txGas, uint256 priced) =
-      _relayCurrentRouteTo("DAI, relayer is the recipient", WITHDRAWAL_RELAYER, RELAYED_WITHDRAWAL_PATH_DEPTH);
-    console2.log("DAI, relayer is the recipient tx gas", txGas);
-    console2.log("DAI, relayer is the recipient priced", priced);
-    assertGt(priced, txGas, "the subsidy prices the warm relayer slot: the gap is fixed, remove this test");
-    assertLe(
-      priced - txGas, RELAYER_SLOT_TAIL_SAVING, "the subsidy prices more than the tail that the withdrawal warms"
+      _relayCurrentRouteTo("USDC, the PSM pocket is the recipient", psmPocket, RELAYED_WITHDRAWAL_PATH_DEPTH);
+    _assertPricesAtMostTheGas("USDC, the PSM pocket is the recipient", txGas, priced);
+  }
+
+  function test_GivenThe3poolAsTheRecipientOfUsdtAndDonations_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction()
+    external
+    givenTeeIsRegistered("tee")
+  {
+    _dealDai(address(operationExecutor), DONATION);
+    _dealDai(address(stablecoinWithdrawalExecutor), DONATION);
+    deal(address(USDT), address(stablecoinWithdrawalExecutor), DONATION);
+    route.route = ROUTE_USDT;
+    route.relayerTip = RELAYED_WITHDRAWAL_TIP;
+    (uint256 txGas, uint256 priced) =
+      _relayCurrentRouteTo("USDT, the 3pool is the recipient", address(THREE_POOL), RELAYED_WITHDRAWAL_PATH_DEPTH);
+    _assertPricesAtMostTheGas("USDT, the 3pool is the recipient", txGas, priced);
+  }
+
+  function _relayToThePot() internal returns (uint256 txGas, uint256 priced) {
+    address pot = address(stablecoinWithdrawalSubsidy);
+    bytes memory outer = abi.encodeCall(
+      OperationExecutor.execute,
+      (pot, _relayedWithdrawalCall(pot, RELAYED_WITHDRAWAL_PATH_DEPTH), _payoutToken(), 0, 0, 0)
     );
+    _coolEveryAccountOfTheRelay(pot);
+    vm.prank(WITHDRAWAL_RELAYER, WITHDRAWAL_RELAYER);
+    (bool ok, bytes memory ret) = address(operationExecutor).call(outer);
+    require(ok, "the relayed exit reverted");
+    txGas = RelayerTransaction.lastIsolatedTxGas();
+    console2.log("DAI, the pot is the recipient refund", uint256(int256(vm.lastCallGas().gasRefunded)));
+    assertTrue(portal.$isWithdrawalSpent(RELAYED_WITHDRAWAL_ID), "the withdrawal lands");
+    uint256 subsidy = abi.decode(ret, (uint256)) - RELAYED_WITHDRAWAL_TIP;
+    priced = (subsidy * 1e18) / (RELAY_GAS_PRICE * _feedTokenWeiPerEth());
+  }
+
+  function _assertPricesAtMostTheGas(string memory _label, uint256 _txGas, uint256 _priced) internal pure {
+    console2.log(_label, "tx gas", _txGas);
+    console2.log(_label, "priced", _priced);
+    assertLe(_priced, _txGas, "the subsidy pays more gas than the relayer's transaction uses: a relayer farms it");
   }
 }
