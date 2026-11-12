@@ -62,7 +62,7 @@ contract StablecoinWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
   // This doesn't open a farm vector because we measure the gas precisely and we reimburse only that precise value.
   // This just caps the damage a relayer is able to inflict on the subsidy by padding calldata.
   // solhint-enable oxide/no-comments
-  uint256 public constant WITHDRAWAL_GAS_CEILING = 290_000;
+  uint256 public constant WITHDRAWAL_GAS_CEILING = 295_000;
   uint256 public constant USDC_ROUTE_GAS_CEILING = 345_000;
   uint256 public constant USDT_ROUTE_GAS_CEILING = 410_000;
   uint256 public constant GAS_SHARE_GAS_CEILING = 115_000;
