@@ -259,7 +259,7 @@
       "output": "usdt",
       "gasShare": "none",
       "donated": "none",
-      "coverGas": 411000,
+      "coverGas": 412000,
       "unpricedGas": 1300
     },
     "daiWithdrawalUsdtDonated": {
@@ -268,7 +268,7 @@
       "output": "usdt",
       "gasShare": "none",
       "donated": "all",
-      "coverGas": 411000,
+      "coverGas": 412000,
       "unpricedGas": 1300
     },
     "daiWithdrawalUsdtGasShare": {
