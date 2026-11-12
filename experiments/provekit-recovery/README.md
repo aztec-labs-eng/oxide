@@ -1,12 +1,12 @@
 # Delayed proof-only refund path spike
 
-See [REPORT.md](REPORT.md) for the result, [REPORT.html](REPORT.html) for a portable reading copy, [COVERAGE.md](COVERAGE.md) for predicates, and [results/summary.json](results/summary.json) for machine-readable outcomes. The experiment includes an augmented one-note fallback recovery circuit, a measured library/Mavros signature comparison, CPU WASM tooling, and a local proof-only Groth16 wrapping service. The matched pipeline uses the compatibility patch described below. Earlier main-protocol and small-proof measurements remain separate.
+See [REPORT.md](REPORT.md) for the result, [REPORT.html](REPORT.html) for a portable reading copy, and [COVERAGE.md](COVERAGE.md) for predicates. The report contains the retained benchmark outcomes; raw per-command JSON and logs are not included. The experiment includes an augmented one-note fallback recovery circuit, a measured library/Mavros signature comparison, CPU WASM tooling, and a local proof-only Groth16 wrapping service. The matched pipeline uses the compatibility patch described below. Earlier main-protocol and small-proof measurements remain separate.
 
-Issue: [OX-2487](https://linear.app/aztec-labs/issue/OX-2487). OX-2483 and all prior gnark files are preserved; OX-914 remains canceled. No production files or deployments changed. The dual-verifier payment harness was removed from scope by the user. `INITIAL_*.md` and `results/initial-*.json` preserve the earlier compatibility-only result.
+Issue: [OX-2487](https://linear.app/aztec-labs/issue/OX-2487). OX-2483 and all prior gnark files are preserved; OX-914 remains canceled. No production files or deployments changed. The dual-verifier payment harness was removed from scope by the user. `INITIAL_*.md` preserves the earlier compatibility-only result.
 
 ## Dependencies
 
-Use the exact identities in `dependencies.json`, `library-dependencies.json`, `package-lock.json`, and `results/alternative-toolchains.json`. The tested host uses Node 24.15.0, Go 1.26.8, Python 3.14.6 (3.11+ required), Rust nightly-2026-03-04, wasm-bindgen 0.2.113, and Chrome 157.0.8103.52. Mavros uses Rust 1.96.0 and LLVM 22.1.4; its build failed with the selected nightly on ARM because of an upstream plotting dependency, then passed with stable Rust. Keep Aztec 6.0.0 unchanged.
+Use the exact identities in `dependencies.json`, `library-dependencies.json`, and `package-lock.json`. The tested host uses Node 24.15.0, Go 1.26.8, Python 3.14.6 (3.11+ required), Rust nightly-2026-03-04, wasm-bindgen 0.2.113, and Chrome 157.0.8103.52. Mavros uses Rust 1.96.0 and LLVM 22.1.4; its build failed with the selected nightly on ARM because of an upstream plotting dependency, then passed with stable Rust. Keep Aztec 6.0.0 unchanged.
 
 `fetch.py` gets exact ProveKit/Mavros commits and checks dependency manifests. `check-library-pins.py` checks all five direct/transitive Noir library commits and rejects changed tracked source. Noir beta.26 accepts release tags, not commit IDs, in these git dependency declarations; the separate pin check is required before compiling. Dependencies are not symlinked from other worktrees.
 
@@ -76,7 +76,7 @@ This is an execution baseline with the upstream domain-parameter and PoW gaps de
 
 The original smoke commands below use the square circuit at paired revision `98cc5cf1`. Keep them separate from the matched recovery commands above. The unadapted main-protocol proof remains incompatible. The pinned application matrices, inner key, protocol parameters, public-input count, and wrapper keys select the statement. There is no caller artifact URL or caller-supplied circuit definition.
 
-For the smoke compiler on the measured macOS ARM host, download Noir `v1.0.0-beta.19` from the URL in `results/alternative-toolchains.json`, check its SHA-256, and extract it to `artifacts/nargo-beta19/`. Its exact compiler commit is `74d6be658e1ad252f87943292ba09bdd4da80bd4`. Other platforms need the corresponding pinned release asset and a new artifact identity.
+For the historical smoke compiler on the measured macOS ARM host, use Noir `v1.0.0-beta.19` at commit `74d6be658e1ad252f87943292ba09bdd4da80bd4`. The tested release asset was `nargo-aarch64-apple-darwin.tar.gz` with SHA-256 `3d02143efcc06a5c991f69bb6bb770e639230549d64f35ed13defb44420b7a75`. Other platforms need the matching release asset and a new artifact identity.
 
 ```sh
 bash run-alternatives.sh recursive-smoke
@@ -129,7 +129,7 @@ The local server allows one wrapping job at a time and returns 503 when busy. It
 
 ## Results and validation
 
-`measure.py` records command identities, timings, CPU counters, OS peak child RSS, exit codes, and log hashes. It writes repository-relative paths. `results/native-cli-memory-10.json` records ten fresh native proving processes and the mean OS maximum resident set. This follows the Ethproofs peak-RSS metric, but it is not browser page/worker memory; profile a browser or obtain World’s browser measurements before making mobile memory claims. `inventory.py` hashes the source/artifacts and checks the prior experiment's 100 files. Build trees are excluded. Regenerate the matched-pipeline report with `python3 summarize-compatible.py`, then `python3 write-compatible-report.py`, then `python3 render-report.py`. The older `summarize.py` describes the pre-compatibility campaign. The checked-in JSON keeps curated summaries, final measurements, and selected compatibility failures. Routine per-run JSON and logs are generated locally but are not part of the review artifact.
+`measure.py` records command identities, timings, CPU counters, OS peak child RSS, exit codes, and log hashes. It writes repository-relative paths. The native CLI memory result averages ten fresh process peaks using the Ethproofs metric; this is not browser page/worker memory. Browser profiling or measurements from World are still needed for mobile memory claims. The report and coverage map contain the retained results. Commands can regenerate raw records locally; `results/*.json` and `results/*.log` are ignored and are not part of the review artifact.
 
 The old `run.sh reproduce` retains eight compatibility checks for the initial pins. Their passing status means the recorded failures were reproduced. The earlier frozen-refund artifact probes read the repository-pinned Aztec artifact without changing it. Missing main black-box lowering and broken release recursion are not evidence that pure-Noir libraries or Mavros cannot work.
 

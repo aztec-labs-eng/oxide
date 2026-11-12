@@ -1,8 +1,0 @@
-2026/11/12 11:26:30 No valid PK/VK url or file combo provided, generating new keys unsafely
-OXIDE_PHASE key_loading 0
-Native transcript replay complete. Remaining: 0 hint bytes, 0 transcript bytes
-11:26:37 INF compiling circuit
-11:26:40 INF parsed circuit inputs nbPublic=1 nbSecret=1380302
-11:28:11 INF building constraint builder nbConstraints=33177348
-OXIDE_PHASE constraint_load_or_compile 94006
-2026/11/12 11:28:21 ccs written to artifacts/recovery-compatible.ccs

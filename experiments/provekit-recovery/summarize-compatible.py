@@ -25,7 +25,7 @@ def artifact(name):
     return {"path": name, "bytes": path.stat().st_size, "sha256": digest}
 
 
-record = read("results/pre-compatibility-summary.json")
+record = read("pre-compatibility-summary.json")
 record["schema"] = "oxide.provekit-recovery-spike.v3"
 record["previous_pipeline"] = {"recovery": record.pop("recovery"), "wrapper": record.pop("wrapper")}
 record["previous_pipeline"]["limitations"] = "The main-protocol recovery proof and square wrapper use incompatible protocols. The historical unpatched square wrapper has the domain-parameter and PoW gaps described in COMPATIBILITY.md; its measurements establish execution only."

@@ -16,7 +16,7 @@ def entry(path):
     return {"bytes": path.stat().st_size, "sha256": digest}
 
 
-old = json.loads((root / "results/prior-work-hashes.json").read_text())
+old = json.loads((root / "prior-work-hashes.json").read_text())
 changed = [name for name, digest in old.items() if entry(repo / name)["sha256"] != digest]
 sources = {}
 for directory in [root, repo / "yarn-project/experiments/src/provekit-recovery"]:

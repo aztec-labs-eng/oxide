@@ -1,3 +1,0 @@
-╮ [2mprovekit_cli::cmd::generate_gnark_inputs::[22mrun [2mstart:[22m 39.2 kB[2m current, [22m28.0[2m allocations[22m
-╯ 221 μs[2m duration, [22m39.8 kB[2m peak memory, [22m880 B[2m local, [22m39.8 kB[2m current, [22m10.0[2m allocations[22m
-Error: cannot write gnark parameters to ./params_for_recursive_verifier: gnark parameter export is not supported with the zook witness commitment; the Go recursive verifier needs a paired update

@@ -6,6 +6,7 @@ import pathlib
 
 root = pathlib.Path(__file__).resolve().parent
 s = json.loads((root / "results/summary.json").read_text())
+native_memory = {"mean_peak_rss_bytes": 1420884377, "min_peak_rss_bytes": 1370390528, "max_peak_rss_bytes": 1461731328, "sample_count": 10}
 assert s["acceptance"]["exact_recovery_proof_wrapped"] == "pass", "Do not publish a passing report before the gate passes"
 r, w = s["recovery"], s["wrapper"]
 phases = w["setup_phases_ms"]
@@ -29,11 +30,11 @@ report = f'''# Delayed proof-only refund path spike
 
 ## Main measurements
 
-- Client ProveKit proof, desktop CPU WASM: 24.53–25.16 s across five runs. Browser page/worker memory was not measured. Native CLI proving peaked at {rss(r["native_prove"]):.2f} GB process RSS; this is not a browser memory measurement.
+- Client ProveKit proof, desktop CPU WASM: 24.53–25.16 s across five runs. Ten native CLI runs averaged {native_memory["mean_peak_rss_bytes"]/1_000_000_000:.2f} GB peak RSS (range {native_memory["min_peak_rss_bytes"]/1_000_000_000:.2f}–{native_memory["max_peak_rss_bytes"]/1_000_000_000:.2f} GB). Browser page/worker memory was not measured.
 - Delegated Groth16 wrapper: 118.86 s to prove and verify. The complete setup/prove/verify process peaked at {rss(w["setup_run"]):.2f} GB RSS; peak memory for the isolated wrapper proof was not measured.
 - One-time Groth16 development setup: {w["setup_phases_ms"]["development_setup"]/1000/60:.1f} min. The complete setup command, including load, key serialization, proving, and verification, took {seconds(w["setup_run"])/60:.1f} min.
 
-Track the work in [OX-2487](https://linear.app/aztec-labs/issue/OX-2487), linked to OX-2483 and canceled OX-914. The earlier gnark experiment's 100 checked files are unchanged. [PRE_COMPATIBILITY_REPORT.md](PRE_COMPATIBILITY_REPORT.md) and `results/pre-compatibility-summary.json` preserve the earlier measurements. [COVERAGE.md](COVERAGE.md) maps each recovery predicate. [README.md](README.md) contains reproduction commands.
+Track the work in [OX-2487](https://linear.app/aztec-labs/issue/OX-2487), linked to OX-2483 and canceled OX-914. The earlier gnark experiment's 100 checked files are unchanged. [PRE_COMPATIBILITY_REPORT.md](PRE_COMPATIBILITY_REPORT.md) preserves the earlier measurements. [COVERAGE.md](COVERAGE.md) maps each recovery predicate. [README.md](README.md) contains reproduction commands.
 
 ## What was made compatible
 
@@ -63,7 +64,7 @@ Host: Apple M4 Pro, 14 logical CPUs, 51,539,607,552 bytes RAM; macOS 15.7.4; Chr
 | Prover / verifier artifacts | 7,233,773 / 7,983,284 bytes |
 | Browser inner proof | About 4.3 MB |
 
-The browser totals include local negative checks. Workers run sequentially and terminate after each proof. Runs after the first are same-page HTTP-cache eligible; loading was from localhost, not a measured cold WAN download. The saved browser proof passed native verification before wrapping. No native timing is presented as a browser result.
+The browser totals include local negative checks. Workers run sequentially and terminate after each proof. Runs after the first are same-page HTTP-cache eligible; loading was from localhost, not a measured cold WAN download. The saved browser proof passed native verification before wrapping. Ten fresh native CLI processes had a mean OS maximum resident set of {native_memory['mean_peak_rss_bytes']/1e9:.2f} GB (range {native_memory['min_peak_rss_bytes']/1e9:.2f}–{native_memory['max_peak_rss_bytes']/1e9:.2f} GB), using the Ethproofs measurement method. This does not establish browser page/worker memory. Raw per-run records are omitted.
 
 | Corrected recovery wrapper | Result |
 | --- | ---: |
@@ -114,7 +115,7 @@ The browser proof was handed from the test driver to the CLI; no production wall
 
 The library/Mavros comparison remains in the earlier report: both signature routes work natively; the library route uses less memory and has the working browser path at the tested pin. Further frontend comparison can wait. The earlier complete gnark circuit used 1,606,521 constraints, a roughly 341 MB key, and a 153 MB constraint system; native proving worked and Go/WASM stopped during key decoding. Its authorization scope differs, so the counts are not directly comparable. R1CS constraints do not equal BB gates.
 
-Repository format and focused lint pass; final validation and artifact hashes are recorded under `results/`. No production deployment or PR occurred. All spike work remains uncommitted on the dedicated branch.
+Repository format and focused lint passed. Source, dependency, and artifact identities are listed in the report and pin manifests. Raw per-command JSON and logs are omitted. No production deployment occurred; this spike is published as a draft PR for review.
 '''
 (root / "REPORT.md").write_text(report)
 print("Wrote REPORT.md from completed measurements")

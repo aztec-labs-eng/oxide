@@ -1,8 +1,0 @@
-{
-  "artifact": "noir-projects/frozen_notes_refund/target/frozen_notes_refund.json",
-  "sha256": "6b7af3729af7e7e4077c89cf11d9f09234c7391febb9ecf3d0de20ec09b36179",
-  "noir_version": "1.0.0-rc.3+5a7ee9bf5ed8973076df7bb0d2b723024db09ae7",
-  "aztec": "6.0.0",
-  "status": "incomplete_recovery_interoperability_input",
-  "reference": "../gnark-recovery/results/noir-baseline.json"
-}

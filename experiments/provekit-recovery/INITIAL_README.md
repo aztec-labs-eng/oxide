@@ -1,6 +1,6 @@
 # ProveKit frozen-note recovery spike
 
-**Result: stop at the compatibility gate. Complete recovery is not implemented.** The small CPU WASM proof verifies in the browser. Both inspected ProveKit revisions fail required integration tests. See [REPORT.md](REPORT.md), [COVERAGE.md](COVERAGE.md), and [results/summary.json](results/summary.json).
+**Result at that stage: stop at the compatibility gate. Complete recovery was not implemented.** The small CPU WASM proof verified in the browser. Both inspected ProveKit revisions failed required integration tests. See [INITIAL_REPORT.md](INITIAL_REPORT.md), [REPORT.md](REPORT.md), and [COVERAGE.md](COVERAGE.md). Raw JSON and logs from that stage are not included.
 
 Tracking issue: [OX-2487](https://linear.app/aztec-labs/issue/OX-2487). This follows [OX-2483](https://linear.app/aztec-labs/issue/OX-2483). OX-914 remains canceled. The prior gnark experiment and its measurements are preserved. No production circuit, contract, enclave module, or deployment pipeline changed. No contract was deployed.
 
@@ -31,11 +31,11 @@ bash run.sh inventory
 
 `reproduce` checks exact errors and exit codes. A passing reproduction means the failures were reproduced; it does not mean recovery passed. It also generates and verifies a native control proof. Native runs are labeled diagnostic controls and do not count as browser results. The native verifier rejects the saved browser proof, which is a separate unresolved integration failure.
 
-The refund probes read the existing `noir-projects/frozen_notes_refund/target/frozen_notes_refund.json`. They do not rebuild or change it. If this artifact is absent, build it with `./noir-projects/bootstrap.sh frozen_notes_refund` from the repository root. Follow the repository bootstrap requirements on a new worktree. Compare the artifact hash with `results/baseline.json`; a different artifact is a new test input.
+The refund probes read the existing `noir-projects/frozen_notes_refund/target/frozen_notes_refund.json`. They do not rebuild or change it. If this artifact is absent, build it with `./noir-projects/bootstrap.sh frozen_notes_refund` from the repository root. Follow the repository bootstrap requirements on a new worktree. The spike records the artifact identity in its compatibility notes; a different artifact is a new test input.
 
 ## Files and limits
 
-`PLAN.md` is the short plan used in this run. `probe/` and `probe-main/` test the unchanged refund artifact against each pinned lowering implementation. `measure.py` saves commands, exit codes, timings, process resource counters, and logs. `results/inventory.json` binds sources and artifacts to hashes and checks the prior experiment's 100 source/result files. `fixtures/recovery-fixture-manifest.json` inventories the existing positive and negative recovery fixtures for the next implementation; they were not proved with ProveKit.
+`PLAN.md` is the short plan used in this run. `probe/` and `probe-main/` test the unchanged refund artifact against each pinned lowering implementation. `measure.py` can save commands, exit codes, timings, process resource counters, and logs locally. `fixtures/recovery-fixture-manifest.json` inventories the existing positive and negative recovery fixtures for the next implementation; they were not proved with ProveKit.
 
 The browser source is in `yarn-project/experiments/src/provekit-recovery/`. There is no complete recovery circuit, sequential BB/recovery-ProveKit flow, wrapping HTTP service, or payment harness in this result. Adding stubs for these stages would not establish proof validity or privacy. The corresponding Solidity experiment directories were not created because no compatible wrapper was produced.
 

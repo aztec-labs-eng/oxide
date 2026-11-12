@@ -11,4 +11,6 @@ __pycache__/
 /smoke/target/
 /circuits/*/target/
 /circuits/*/mavros_debug/
+/results/*.json
+/results/*.log
 !/smoke/Prover.toml

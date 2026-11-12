@@ -7,12 +7,12 @@
 | Test | Result | Evidence |
 | --- | --- | --- |
 | Build stable CPU WASM and small Noir circuit | Pass | Pinned v1 source, Rust target, prepared keys, artifact inventory |
-| Prove and verify the small hiding proof in Chrome | Pass locally, five runs | `results/browser-smoke.json` |
+| Prove and verify the small hiding proof in Chrome | Pass locally, five runs | Raw run record omitted |
 | Reject altered claim, truncated proof, and malformed proof in WASM | Pass, each run | `negatives` in the browser result |
-| Verify that browser proof with the stable native verifier | Fail | `results/saved-browser-proof-verify.log`: sumcheck equality failure |
-| Generate and verify a native control proof | Pass | `results/v1-native-diagnostic-*.json`; this is not browser evidence |
-| Export stable proof and use its Go wrapper | Fail before setup | `results/v1-wrap.log`; native control has the same wrapper failure |
-| Export with current main | Fail unconditionally | `results/main-export.log` |
+| Verify that browser proof with the stable native verifier | Fail | Sumcheck equality failure; raw log omitted |
+| Generate and verify a native control proof | Pass | Native control only; raw run record omitted |
+| Export stable proof and use its Go wrapper | Fail before setup | Native control has the same wrapper failure; raw log omitted |
+| Export with current main | Fail unconditionally | Raw log omitted |
 | Lower the unchanged refund artifact with stable v1 | Fail | Unsupported `MULTI_SCALAR_MUL` |
 | Lower the unchanged refund artifact with main | Fail | Unsupported `EMBEDDED_CURVE_ADD` |
 | Complete recovery, both proofs, wrapped payment | Not implemented after gate failures | No wrapper, augmented recovery circuit, or payment result |
