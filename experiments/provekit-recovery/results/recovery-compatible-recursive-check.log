@@ -1,7 +1,0 @@
-2026/11/12 09:39:01 No valid PK/VK url or file combo provided, generating new keys unsafely
-Native transcript replay complete. Remaining: 0 hint bytes, 0 transcript bytes
-09:39:08 INF compiling circuit
-09:39:11 INF parsed circuit inputs nbPublic=1 nbSecret=1380308
-09:47:47 INF building constraint builder nbConstraints=59194664
-09:48:31 ERR error="placeholder function: to be replaced by commitment computation" nbConstraints=59194664
-2026/11/12 09:48:31 failed to prepare and verify circuit: verify circuit: placeholder function: to be replaced by commitment computation

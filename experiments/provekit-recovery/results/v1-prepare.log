@@ -1,6 +1,0 @@
-╮ [2mprovekit_cli::cmd::prepare::[22mrun [2mstart:[22m 39.2 kB[2m current, [22m35.0[2m allocations[22m
-
-thread 'main' (142857370) panicked at /Users/maximvezenov/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/provekit_nargo_toml-1.0.0-beta.26/src/lib.rs:437:33:
-Failed to lock git dependencies cache: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
-╯ 1.43 ms[2m duration, [22m42.8 kB[2m peak memory, [22m3.90 kB[2m local, [22m39.7 kB[2m current, [22m92.0[2m allocations[22m
