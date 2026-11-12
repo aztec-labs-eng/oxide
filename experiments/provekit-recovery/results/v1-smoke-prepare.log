@@ -1,0 +1,23 @@
+╮ [2mprovekit_cli::cmd::prepare::[22mrun [2mstart:[22m 39.2 kB[2m current, [22m35.0[2m allocations[22m
+│ [2m 136 ms [22m[1;32mINFO[0m Number of opcodes before: 1
+│ [2m 136 ms [22m[1;32mINFO[0m Number of opcodes 1
+│ [2m 136 ms [22m[1;32mINFO[0m Number of opcodes after: 1
+│ [2m 136 ms [22m[1;32mINFO[0m Opcode count stabilized: true
+├─╮ [2mprovekit_r1cs_compiler::noir_proof_scheme::[22mfrom_program [2mstart:[22m 13.5 MB[2m current, [22m1.84M[2m allocations[22m
+│ │ [2m20.8 μs [22m[1;32mINFO[0m Program noir version: 1.0.0-beta.26+unknown
+│ │ [2m33.8 μs [22m[1;32mINFO[0m Program entry point: fn main(secret: Field, square: pub Field);
+│ │ [2m 187 μs [22m[1;32mINFO[0m ACIR: 1 opcodes.
+│ │ [2m 540 μs [22m[1;32mINFO[0m R1CS 1 constraints, 3 witnesses, A 1 entries, B 1 entries, C 1 entries
+│ │ [2m 823 μs [22m[1;32mINFO[0m Witness split: w1 size = 3, w2 size = 0
+├─╯ 981 μs[2m duration, [22m13.5 MB[2m peak memory, [22m7.01 kB[2m local, [22m13.5 MB[2m current, [22m93.0[2m allocations[22m
+├─╮ [2mprovekit_common::file::[22mwrite path="artifacts/web/smoke.pkp" [2mstart:[22m 13.5 MB[2m current, [22m1.84M[2m allocations[22m
+│ ├─╮ [2mprovekit_common::file::bin::[22mwrite_bin path="artifacts/web/smoke.pkp" format=[80, 114, 118, 75, 105, 116, 80, 114] major=1 minor=1 compression=Xz [2mstart:[22m 13.5 MB[2m current, [22m1.84M[2m allocations[22m
+│ │ │ [2m6.47 ms [22m[1;32mINFO[0m Wrote 592 B bytes to "artifacts/web/smoke.pkp" (0.11 compression ratio) path="artifacts/web/smoke.pkp" size=592 compressed=592 uncompressed=5510
+│ ├─╯ 6.52 ms[2m duration, [22m13.5 MB[2m peak memory, [22m44.8 kB[2m local, [22m13.5 MB[2m current, [22m137[2m allocations[22m
+├─╯ [2mwrite: [22m6.54 ms[2m duration, [22m13.5 MB[2m peak memory, [22m45.1 kB[2m local, [22m13.5 MB[2m current, [22m146[2m allocations[22m
+├─╮ [2mprovekit_common::file::[22mwrite path="artifacts/web/smoke.pkv" [2mstart:[22m 13.5 MB[2m current, [22m1.84M[2m allocations[22m
+│ ├─╮ [2mprovekit_common::file::bin::[22mwrite_bin path="artifacts/web/smoke.pkv" format=[80, 114, 118, 75, 105, 116, 86, 114] major=1 minor=2 compression=Zstd [2mstart:[22m 13.5 MB[2m current, [22m1.84M[2m allocations[22m
+│ │ │ [2m4.86 ms [22m[1;32mINFO[0m Wrote 550 B bytes to "artifacts/web/smoke.pkv" (0.10 compression ratio) path="artifacts/web/smoke.pkv" size=550 compressed=550 uncompressed=5341
+│ ├─╯ 4.88 ms[2m duration, [22m13.5 MB[2m peak memory, [22m11.6 kB[2m local, [22m13.5 MB[2m current, [22m122[2m allocations[22m
+├─╯ [2mwrite: [22m4.90 ms[2m duration, [22m13.5 MB[2m peak memory, [22m11.8 kB[2m local, [22m13.5 MB[2m current, [22m131[2m allocations[22m
+╯ [2mrun: [22m157 ms[2m duration, [22m50.9 MB[2m peak memory, [22m50.8 MB[2m local, [22m150 kB[2m current, [22m1.84M[2m allocations[22m

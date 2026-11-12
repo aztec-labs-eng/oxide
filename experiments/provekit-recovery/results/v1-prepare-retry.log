@@ -1,0 +1,3 @@
+╮ [2mprovekit_cli::cmd::prepare::[22mrun [2mstart:[22m 39.2 kB[2m current, [22m35.0[2m allocations[22m
+╯ 1.94 ms[2m duration, [22m42.8 kB[2m peak memory, [22m3.90 kB[2m local, [22m39.6 kB[2m current, [22m97.0[2m allocations[22m
+Error: Invalid value for `compiler_version` in package smoke. Requirements may only refer to full releases

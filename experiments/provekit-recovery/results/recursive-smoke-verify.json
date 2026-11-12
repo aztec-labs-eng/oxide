@@ -1,0 +1,20 @@
+{
+  "schema": "oxide.provekit-command.v1",
+  "timestamp_utc": "2026-11-12T03:30:09.588331+00:00",
+  "command": [
+    "upstream-recursive/target/release-fast/provekit-cli",
+    "verify",
+    "artifacts/recursive-smoke.pkv",
+    "artifacts/recursive-smoke-proof.json"
+  ],
+  "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+  "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+  "elapsed_ms": 631.5862080082297,
+  "exit_code": 0,
+  "child_user_cpu_seconds": 0.328611,
+  "child_system_cpu_seconds": 0.399669,
+  "child_maxrss_os_value": 53149696,
+  "maxrss_unit": "bytes",
+  "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+  "log_sha256": "fb1d5597af932234d7109a03767c1b1e37c4b9c3a51b355b5c3520de5906c315"
+}

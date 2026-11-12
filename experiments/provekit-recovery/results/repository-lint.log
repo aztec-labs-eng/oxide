@@ -1,0 +1,20 @@
+ok   no-set-env rejects vm.setEnv in a test
+ok   no-set-env rejects vm.setEnv in a script
+ok   env-reads-in-oxide-script rejects raw vm.env* reads in a script
+ok   env-reads-in-oxide-script rejects raw reads under a test directory outside the package
+ok   env-reads-in-oxide-script accepts a script that reads through the helpers
+ok   env-reads-in-oxide-script accepts raw reads in the base itself
+ok   env-reads-in-oxide-script accepts raw reads in a test
+7 solhint-plugin-oxide cases passed
+
+==> lint @oxide/experiments
+
+/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/yarn-project/experiments/src/provekit-recovery/smoke.worker.js
+   2:22  error  Unable to resolve path to module '@noir-lang/noir_js'      import-x/no-unresolved
+   3:40  error  Unable to resolve path to module '@noir-lang/acvm_js'      import-x/no-unresolved
+   4:56  error  Unable to resolve path to module './pkg/provekit_wasm.js'  import-x/no-unresolved
+  58:34  error  Identifier 'narg_string' is not in camel case              camelcase
+
+✖ 4 problems (4 errors, 0 warnings)
+
+lint failures in: @oxide/experiments

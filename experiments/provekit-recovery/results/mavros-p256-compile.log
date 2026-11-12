@@ -1,0 +1,136 @@
+INFO     ｉ [info]: Compiling Noir project | root: "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/upstream-mavros/noir_tests/ecdsa_secp256r1_constrained" | r1cs_output: "artifacts/p256.r1cs" | binary_output: "artifacts/p256.json"
+INFO     run_noir_compiler [ 295ms | 100.00% ]
+INFO     make_struct_access_static [ 308ms | 7.58% / 100.00% ]
+INFO     ┝━ PassManager::run [ 80.6ms | 0.74% / 26.22% ] phase: validate_return_reachability
+INFO     │  ┝━ run_pass [ 75.7ms | 24.62% ] pass: defunctionalize
+INFO     │  ┕━ run_pass [ 2.63ms | 0.85% ] pass: return_reachability_validation
+INFO     ┕━ PassManager::run [ 204ms | 0.80% / 66.21% ] phase: make_struct_access_static
+INFO        ┝━ run_pass [ 9.82ms | 3.19% ] pass: instruction_lowering_operand_shapes
+INFO        ┝━ run_pass [ 403µs | 0.13% ] pass: prepare_entry_point
+INFO        ┝━ run_pass [ 11.2ms | 3.65% ] pass: lower_zst_slices
+INFO        ┝━ run_pass [ 10.7ms | 3.48% ] pass: elide_tuples
+INFO        ┝━ run_pass [ 7.46ms | 2.43% ] pass: normalize_asserts
+INFO        ┝━ run_pass [ 26.5ms | 8.60% ] pass: simplifier
+INFO        ┝━ run_pass [ 94.8ms | 21.55% / 30.84% ] pass: scs
+INFO        │  ┕━ ValueRangeAnalysis::run [ 28.6ms | 9.29% ]
+INFO        ┝━ run_pass [ 2.47ms | 0.80% ] pass: remove_unreachable_functions
+INFO        ┝━ run_pass [ 2.50ms | 0.81% ] pass: remove_unreachable_blocks
+INFO        ┕━ run_pass [ 35.2ms | 5.60% / 11.46% ] pass: dce
+INFO           ┕━ ValueRangeAnalysis::run [ 18.0ms | 5.86% ]
+INFO     monomorphize [ 374ms | 6.77% / 100.00% ]
+INFO     ┝━ PassManager::run [ 329ms | 0.58% / 88.05% ] phase: pre_wti
+INFO     │  ┝━ run_pass [ 4.94ms | 1.32% ] pass: lower_degenerate_array
+INFO     │  ┝━ run_pass [ 7.29ms | 1.95% ] pass: mem2reg
+INFO     │  ┝━ run_pass [ 64.6ms | 12.54% / 17.28% ] pass: scs
+INFO     │  │  ┕━ ValueRangeAnalysis::run [ 17.7ms | 4.74% ]
+INFO     │  ┝━ run_pass [ 7.43ms | 1.99% ] pass: array_sroa
+INFO     │  ┝━ run_pass [ 7.90ms | 2.11% ] pass: mem2reg
+INFO     │  ┝━ run_pass [ 7.28ms | 1.95% ] pass: arg_promotion
+INFO     │  ┝━ run_pass [ 7.46ms | 2.00% ] pass: mem2reg
+INFO     │  ┝━ run_pass [ 7.92ms | 2.12% ] pass: array_boundary_expansion
+INFO     │  ┝━ run_pass [ 7.32ms | 1.96% ] pass: array_sroa
+INFO     │  ┝━ run_pass [ 6.85ms | 1.83% ] pass: mem2reg
+INFO     │  ┝━ run_pass [ 30.6ms | 3.73% / 8.19% ] pass: dce
+INFO     │  │  ┕━ ValueRangeAnalysis::run [ 16.7ms | 4.46% ]
+INFO     │  ┝━ run_pass [ 4.00ms | 1.07% ] pass: normalize_asserts
+INFO     │  ┝━ run_pass [ 63.3ms | 12.36% / 16.94% ] pass: scs
+INFO     │  │  ┕━ ValueRangeAnalysis::run [ 17.1ms | 4.58% ]
+INFO     │  ┝━ run_pass [ 74.0ms | 15.17% / 19.79% ] pass: pre
+INFO     │  │  ┕━ ValueRangeAnalysis::run [ 17.3ms | 4.62% ]
+INFO     │  ┝━ run_pass [ 152µs | 0.04% ] pass: trivial_phi_elimination
+INFO     │  ┝━ run_pass [ 2.29ms | 0.61% ] pass: remove_unreachable_functions
+INFO     │  ┝━ run_pass [ 15.5ms | 4.16% ] pass: purify_witness_slices
+INFO     │  ┝━ run_pass [ 5.81ms | 1.55% ] pass: elide_tuples
+INFO     │  ┕━ run_pass [ 2.28ms | 0.61% ] pass: remove_unreachable_functions
+INFO     ┝━ PassManager::run [ 3.47ms | 0.92% / 0.93% ] phase: assert_constant_validation
+INFO     │  ┕━ run_pass [ 49.6µs | 0.01% ] pass: assert_constant_validation
+INFO     ┕━ UntaintControlFlow::run [ 15.9ms | 4.07% / 4.24% ]
+INFO        ┕━ UntaintControlFlow::apply_types [ 651µs | 0.17% ]
+INFO     spill_witness [ 1.91s | 0.03% / 100.00% ]
+INFO     ┕━ PassManager::run [ 1.91s | 0.14% / 99.97% ] phase: witness_spilling
+INFO        ┝━ run_pass [ 7.27ms | 0.38% ] pass: instruction_lowering_pure_bit_decompositions
+INFO        ┝━ run_pass [ 39.5ms | 0.69% / 2.07% ] pass: instruction_lowering_slice_ops
+INFO        │  ┕━ ValueRangeAnalysis::run [ 26.4ms | 1.38% ]
+INFO        ┝━ run_pass [ 41.0ms | 0.76% / 2.15% ] pass: instruction_lowering_pure_guards
+INFO        │  ┕━ ValueRangeAnalysis::run [ 26.5ms | 1.39% ]
+INFO        ┝━ run_pass [ 42.5ms | 0.69% / 2.23% ] pass: instruction_lowering_witness_memory_ops
+INFO        │  ┕━ ValueRangeAnalysis::run [ 29.4ms | 1.54% ]
+INFO        ┝━ run_pass [ 4.70ms | 0.25% ] pass: fix_double_jumps
+INFO        ┝━ run_pass [ 6.29ms | 0.33% ] pass: normalize_asserts
+INFO        ┝━ run_pass [ 55.3ms | 2.89% ] pass: scs
+INFO        ┝━ run_pass [ 14.4ms | 0.75% ] pass: simplifier
+INFO        ┝━ run_pass [ 58.8ms | 3.08% ] pass: pre
+INFO        ┝━ run_pass [ 14.7ms | 0.77% ] pass: simplifier
+INFO        ┝━ run_pass [ 57.9ms | 3.03% ] pass: pre
+INFO        ┝━ run_pass [ 58.4ms | 3.06% ] pass: scs
+INFO        ┝━ run_pass [ 60.0ms | 3.14% ] pass: pre
+INFO        ┝━ run_pass [ 122µs | 0.01% ] pass: deduplicate_phis
+INFO        ┝━ run_pass [ 12.3ms | 0.65% ] pass: dce
+INFO        ┝━ run_pass [ 3.84ms | 0.20% ] pass: fix_double_jumps
+INFO        ┝━ run_pass [ 7.34ms | 0.38% ] pass: simplify_asserts
+INFO        ┝━ run_pass [ 10.7ms | 0.56% ] pass: dce
+INFO        ┝━ run_pass [ 39.9ms | 0.68% / 2.09% ] pass: instruction_lowering_witness_array_access
+INFO        │  ┕━ ValueRangeAnalysis::run [ 26.8ms | 1.41% ]
+INFO        ┝━ run_pass [ 43.8ms | 0.90% / 2.29% ] pass: instruction_lowering_slice_select
+INFO        │  ┕━ ValueRangeAnalysis::run [ 26.6ms | 1.39% ]
+INFO        ┝━ run_pass [ 9.68ms | 0.51% ] pass: wide_witness_ints
+INFO        ┝━ run_pass [ 42.4ms | 0.72% / 2.22% ] pass: instruction_lowering_witness_narrowing_casts
+INFO        │  ┕━ ValueRangeAnalysis::run [ 28.6ms | 1.50% ]
+INFO        ┝━ run_pass [ 195ms | 2.64% / 10.22% ] pass: instruction_lowering_witness_integer_ops
+INFO        │  ┝━ ValueRangeAnalysis::run [ 26.5ms | 1.39% ]
+INFO        │  ┝━ ValueRangeAnalysis::run [ 58.5ms | 3.06% ]
+INFO        │  ┕━ ValueRangeAnalysis::run [ 59.6ms | 3.12% ]
+INFO        ┝━ run_pass [ 24.1ms | 1.26% ] pass: simplifier
+INFO        ┝━ run_pass [ 128ms | 6.69% ] pass: pre
+INFO        ┝━ run_pass [ 18.0ms | 0.94% ] pass: simplifier
+INFO        ┝━ run_pass [ 107ms | 5.61% ] pass: pre
+INFO        ┝━ run_pass [ 110ms | 0.53% / 5.78% ] pass: specializer
+INFO        │  ┝━ CostEstimator::run [ 100ms | 5.25% ]
+INFO        │  ┝━ Specializer::try_spec [ 4.88µs | 0.00% ] function: eq#[[W(?), W(?), W(?)], [79228162514264337593543950335, 1329207713375316943599865982674272256, 65535]] | expected_savings: 5
+INFO        │  │  ┕━ ｉ [info]: Specialization rejected, would need less than 10 codesize to be worth it | specialization: eq#[[W(?), W(?), W(?)], [79228162514264337593543950335, 1329207713375316943599865982674272256, 65535]] | saved_constraints: 5 | savings_to_code_ratio: 5.0
+INFO        │  ┝━ Specializer::try_spec [ 1.92µs | 0.00% ] function: eq#[[W(?), W(?), W(?)], [0, 0, 0]] | expected_savings: 1
+INFO        │  │  ┕━ ｉ [info]: Specialization rejected, would need less than 10 codesize to be worth it | specialization: eq#[[W(?), W(?), W(?)], [0, 0, 0]] | saved_constraints: 1 | savings_to_code_ratio: 5.0
+INFO        │  ┕━ Specializer::try_spec [ 2.33µs | 0.00% ] function: eq#[[W(?), W(?), W(?)], [1199312638048588760350969894021571921, 1329207713375316943599865982674272188, 65535]] | expected_savings: 8
+INFO        │     ┕━ ｉ [info]: Specialization rejected, would need less than 10 codesize to be worth it | specialization: eq#[[W(?), W(?), W(?)], [1199312638048588760350969894021571921, 1329207713375316943599865982674272188, 65535]] | saved_constraints: 8 | savings_to_code_ratio: 5.0
+INFO        ┝━ run_pass [ 97.2ms | 5.09% ] pass: scs
+INFO        ┝━ run_pass [ 18.0ms | 0.94% ] pass: simplifier
+INFO        ┝━ run_pass [ 103ms | 5.41% ] pass: pre
+INFO        ┝━ run_pass [ 123ms | 1.73% / 6.44% ] pass: lookup_spilling
+INFO        │  ┝━ CostEstimator::run [ 89.9ms | 4.71% ]
+INFO        │  ┕━ ｉ [info]: lookup sizing: rangecheck tables [4, 6, 7, 8, 15], spread tables []
+INFO        ┝━ run_pass [ 77.4ms | 0.92% / 4.06% ] pass: degree_spilling
+INFO        │  ┕━ ValueRangeAnalysis::run [ 59.9ms | 3.14% ]
+INFO        ┝━ run_pass [ 20.1ms | 1.05% ] pass: simplifier
+INFO        ┝━ run_pass [ 116ms | 6.07% ] pass: pre
+INFO        ┝━ run_pass [ 19.3ms | 1.01% ] pass: simplifier
+INFO        ┝━ run_pass [ 112ms | 5.86% ] pass: pre
+INFO        ┝━ run_pass [ 3.68ms | 0.19% ] pass: remove_unreachable_functions
+INFO        ┕━ run_pass [ 3.30ms | 0.17% ] pass: fix_double_jumps
+INFO     generate_r1cs [ 506ms | 13.60% / 100.00% ]
+INFO     ┝━ PassManager::run [ 18.9ms | 0.63% / 3.74% ] phase: r1cs_phase_1
+INFO     │  ┝━ run_pass [ 5.96ms | 1.18% ] pass: witness_write_to_fresh
+INFO     │  ┝━ run_pass [ 6.62ms | 1.31% ] pass: dce
+INFO     │  ┕━ run_pass [ 3.15ms | 0.62% ] pass: fix_double_jumps
+INFO     ┝━ R1CGen::run [ 418ms | 82.66% ]
+INFO     ┝━ ｉ [info]: R1CS generated | num_constraints: 342244 | num_terms: 2014524 | algebraic_constraints: 28903 | tables_constraints: 33625 | lookups_constraints: 279716 | total_witness: 619636
+INFO     ┕━ ｉ [info]: LogUp soundness | requested_bits: 128 | field_bits: 253 | table_entries: 33424 | lookups: 278936 | soundness_degree_d: 312360 | per_challenge_bits: 234 | challenges: 1 | achieved_bits: 234
+INFO     prepare_program_ssa [ 130ms | 11.41% / 100.00% ]
+INFO     ┝━ PassManager::run [ 19.2ms | 1.79% / 14.80% ] phase: witgen_lowering
+INFO     │  ┝━ run_pass [ 6.48ms | 5.00% ] pass: lower_guards
+INFO     │  ┝━ run_pass [ 937µs | 0.72% ] pass: witness_write_to_void
+INFO     │  ┝━ run_pass [ 973µs | 0.75% ] pass: strip_witness_of
+INFO     │  ┕━ run_pass [ 8.48ms | 6.54% ] pass: dce
+INFO     ┝━ PassManager::run [ 51.2ms | 1.90% / 39.49% ] phase: ad_lowering
+INFO     │  ┝━ run_pass [ 6.50ms | 5.01% ] pass: witness_lowering
+INFO     │  ┝━ run_pass [ 12.6ms | 9.69% ] pass: cse
+INFO     │  ┝━ run_pass [ 5.84ms | 4.51% ] pass: dce
+INFO     │  ┝━ run_pass [ 5.21ms | 4.02% ] pass: lower_map_casts
+INFO     │  ┝━ run_pass [ 12.5ms | 9.64% ] pass: cse
+INFO     │  ┕━ run_pass [ 6.13ms | 4.73% ] pass: dce
+INFO     ┕━ PassManager::run [ 44.5ms | 2.59% / 34.30% ] phase: program_tail
+INFO        ┝━ run_pass [ 17.8ms | 13.70% ] pass: merge_identical_functions
+INFO        ┝━ run_pass [ 18.3ms | 9.42% / 14.09% ] pass: rc_insertion
+INFO        │  ┕━ LivenessAnalysis::run [ 6.06ms | 4.67% ]
+INFO        ┕━ run_pass [ 5.07ms | 3.91% ] pass: fix_double_jumps
+INFO     ｉ [info]: Program binary generated | binary_size: 1110184
+INFO     ｉ [info]: Artifacts saved successfully | r1cs_output: "artifacts/p256.r1cs" | binary_output: "artifacts/p256.json" | r1cs_constraints: 342244 | r1cs_bytes: 89785062 | binary_size: 1110184

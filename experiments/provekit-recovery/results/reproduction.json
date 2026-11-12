@@ -1,0 +1,63 @@
+{
+  "schema": "oxide.provekit-reproduction.v1",
+  "checks": [
+    {
+      "name": "saved-browser-proof-verify",
+      "expected_exit_code": 1,
+      "observed_exit_code": 1,
+      "expected_message": "Sumcheck equality assertion failed",
+      "reproduced": true
+    },
+    {
+      "name": "native-control-prove",
+      "expected_exit_code": 0,
+      "observed_exit_code": 0,
+      "expected_message": null,
+      "reproduced": true
+    },
+    {
+      "name": "native-control-verify",
+      "expected_exit_code": 0,
+      "observed_exit_code": 0,
+      "expected_message": null,
+      "reproduced": true
+    },
+    {
+      "name": "saved-browser-proof-export",
+      "expected_exit_code": 0,
+      "observed_exit_code": 0,
+      "expected_message": null,
+      "reproduced": true
+    },
+    {
+      "name": "saved-browser-proof-wrap",
+      "expected_exit_code": 1,
+      "observed_exit_code": 1,
+      "expected_message": "deferred array too short: expected at least 5 elements, got 0",
+      "reproduced": true
+    },
+    {
+      "name": "main-export-rejection",
+      "expected_exit_code": 1,
+      "observed_exit_code": 1,
+      "expected_message": "gnark parameter export is not supported with the zook witness commitment",
+      "reproduced": true
+    },
+    {
+      "name": "refund-v1-rejection",
+      "expected_exit_code": 101,
+      "observed_exit_code": 101,
+      "expected_message": "BLACKBOX::MULTI_SCALAR_MUL",
+      "reproduced": true
+    },
+    {
+      "name": "refund-main-rejection",
+      "expected_exit_code": 101,
+      "observed_exit_code": 101,
+      "expected_message": "BLACKBOX::EMBEDDED_CURVE_ADD",
+      "reproduced": true
+    }
+  ],
+  "all_expected_results_reproduced": true,
+  "recovery_acceptance": "fail_integration_gate"
+}

@@ -1,0 +1,6 @@
+2026/11/12 11:00:18 No valid PK/VK url or file combo provided, generating new keys unsafely
+Native transcript replay complete. Remaining: 0 hint bytes, 0 transcript bytes
+11:00:25 INF compiling circuit
+11:00:28 INF parsed circuit inputs nbPublic=1 nbSecret=1380308
+11:02:02 INF building constraint builder nbConstraints=33229618
+2026/11/12 11:02:14 ccs written to artifacts/recovery-compatible.ccs

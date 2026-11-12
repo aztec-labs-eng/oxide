@@ -1,0 +1,39 @@
+╮ [2mprovekit_cli::cmd::verify::[22mrun [2mstart:[22m 39.3 kB[2m current, [22m26.0[2m allocations[22m
+╮ [2mprovekit_common::file::io::[22mread path="/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/compatible-altered-recovery-proof.json" [2mstart:[22m 158 kB[2m current, [22m259[2m allocations[22m
+╮ [2mprovekit_common::file::io::[22mread path="artifacts/recovery-compatible.pkv" [2mstart:[22m 158 kB[2m current, [22m259[2m allocations[22m
+├─╮ [2mprovekit_common::file::io::json::[22mread_json path="/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/compatible-altered-recovery-proof.json" size=4309244 [2mstart:[22m 159 kB[2m current, [22m274[2m allocations[22m
+├─╮ [2mprovekit_common::file::io::bin::[22mread_bin path="artifacts/recovery-compatible.pkv" format=[80, 114, 118, 75, 105, 116, 86, 114] major=1 minor=3 size=7983284 [2mstart:[22m 159 kB[2m current, [22m290[2m allocations[22m
+├─╯ 84.3 ms[2m duration, [22m287 MB[2m peak memory, [22m287 MB[2m local, [22m202 MB[2m current, [22m795[2m allocations[22m
+╯ [2mread: [22m84.3 ms[2m duration, [22m287 MB[2m peak memory, [22m287 MB[2m local, [22m202 MB[2m current, [22m819[2m allocations[22m
+├─╯ 1.39 s[2m duration, [22m287 MB[2m peak memory, [22m287 MB[2m local, [22m205 MB[2m current, [22m808[2m allocations[22m
+╯ [2mread: [22m1.39 s[2m duration, [22m287 MB[2m peak memory, [22m287 MB[2m local, [22m205 MB[2m current, [22m835[2m allocations[22m
+├─╮ [2mprovekit_verifier::[22mverify [2mstart:[22m 205 MB[2m current, [22m1.08k[2m allocations[22m
+│ ├─╮ [2mprovekit_verifier::whir_r1cs::[22mverify [2mstart:[22m 205 MB[2m current, [22m1.18k[2m allocations[22m
+│ │ ├─╮ [2mwhir::protocols::irs_commit::[22mreceive_commitment self=size 1×524288/8 rate 2⁻2.00 samples 127 in- 1 out-domain [2mstart:[22m 208 MB[2m current, [22m1.33k[2m allocations[22m
+│ │ │ ├─╮ [2mwhir::protocols::matrix_commit::[22mreceive_commitment self=MatrixCommit(262144 x 8) [2mstart:[22m 208 MB[2m current, [22m1.34k[2m allocations[22m
+│ │ │ ├─╯ 8.88 μs[2m duration, [22m208 MB[2m peak memory, [22m606 B[2m local, [22m208 MB[2m current, [22m9.00[2m allocations[22m
+│ │ ├─╯ [2mreceive_commitment: [22m57.8 μs[2m duration, [22m208 MB[2m peak memory, [22m1.11 kB[2m local, [22m208 MB[2m current, [22m28.0[2m allocations[22m
+│ │ ├─╮ [2mwhir::protocols::irs_commit::[22mreceive_commitment self=size 20×4096/8 rate 2⁻2.00 samples 127 in- 1 out-domain [2mstart:[22m 208 MB[2m current, [22m1.36k[2m allocations[22m
+│ │ │ ├─╮ [2mwhir::protocols::matrix_commit::[22mreceive_commitment self=MatrixCommit(2048 x 160) [2mstart:[22m 208 MB[2m current, [22m1.37k[2m allocations[22m
+│ │ │ ├─╯ 4.04 μs[2m duration, [22m208 MB[2m peak memory, [22m466 B[2m local, [22m208 MB[2m current, [22m7.00[2m allocations[22m
+│ │ ├─╯ [2mreceive_commitment: [22m55.7 μs[2m duration, [22m208 MB[2m peak memory, [22m1.46 kB[2m local, [22m208 MB[2m current, [22m85.0[2m allocations[22m
+│ │ ├─╮ [2mwhir::protocols::irs_commit::[22mreceive_commitment self=size 1×524288/8 rate 2⁻2.00 samples 127 in- 1 out-domain [2mstart:[22m 208 MB[2m current, [22m1.50k[2m allocations[22m
+│ │ │ ├─╮ [2mwhir::protocols::matrix_commit::[22mreceive_commitment self=MatrixCommit(262144 x 8) [2mstart:[22m 208 MB[2m current, [22m1.51k[2m allocations[22m
+│ │ │ ├─╯ 1.08 μs[2m duration, [22m208 MB[2m peak memory, [22m466 B[2m local, [22m208 MB[2m current, [22m7.00[2m allocations[22m
+│ │ ├─╯ [2mreceive_commitment: [22m8.58 μs[2m duration, [22m208 MB[2m peak memory, [22m770 B[2m local, [22m208 MB[2m current, [22m25.0[2m allocations[22m
+│ │ ├─╮ [2mwhir::protocols::irs_commit::[22mreceive_commitment self=size 20×4096/8 rate 2⁻2.00 samples 127 in- 1 out-domain [2mstart:[22m 208 MB[2m current, [22m1.53k[2m allocations[22m
+│ │ │ ├─╮ [2mwhir::protocols::matrix_commit::[22mreceive_commitment self=MatrixCommit(2048 x 160) [2mstart:[22m 208 MB[2m current, [22m1.54k[2m allocations[22m
+│ │ │ ├─╯ 1.96 μs[2m duration, [22m208 MB[2m peak memory, [22m466 B[2m local, [22m208 MB[2m current, [22m7.00[2m allocations[22m
+│ │ ├─╯ [2mreceive_commitment: [22m29.0 μs[2m duration, [22m208 MB[2m peak memory, [22m1.46 kB[2m local, [22m208 MB[2m current, [22m85.0[2m allocations[22m
+╮ [2mprovekit_common::utils::sumcheck::[22mtranspose_r1cs_matrices [2mstart:[22m 208 MB[2m current, [22m1.62k[2m allocations[22m
+╮ [2mprovekit_verifier::whir_r1cs::[22mrun_sumcheck_verifier [2mstart:[22m 208 MB[2m current, [22m1.62k[2m allocations[22m
+╯ 99.3 μs[2m duration, [22m392 MB[2m peak memory, [22m184 MB[2m local, [22m392 MB[2m current, [22m79.0[2m allocations[22m
+╯ 97.1 ms[2m duration, [22m529 MB[2m peak memory, [22m320 MB[2m local, [22m356 MB[2m current, [22m85.0[2m allocations[22m
+│ ├─╯ [2mverify: [22m223 ms[2m duration, [22m529 MB[2m peak memory, [22m324 MB[2m local, [22m205 MB[2m current, [22m526[2m allocations[22m
+├─╯ [2mverify: [22m224 ms[2m duration, [22m529 MB[2m peak memory, [22m324 MB[2m local, [22m205 MB[2m current, [22m634[2m allocations[22m
+╯ [2mrun: [22m1.62 s[2m duration, [22m529 MB[2m peak memory, [22m528 MB[2m local, [22m177 kB[2m current, [22m1.69k[2m allocations[22m
+Error: While verifying Noir proof
+
+Caused by:
+    0: while verifying sumcheck
+    1: Sumcheck equality assertion failed

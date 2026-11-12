@@ -1,0 +1,9 @@
+╮ [2mprovekit_cli::cmd::prepare::[22mrun [2mstart:[22m 39.3 kB[2m current, [22m35.0[2m allocations[22m
+├─╮ [2mprovekit_r1cs_compiler::noir_proof_scheme::[22mfrom_file path="circuits/recovery_fallback/target/recovery_fallback.json" hash_config=Skyscraper size=3705422 [2mstart:[22m 40.1 kB[2m current, [22m50.0[2m allocations[22m
+├─╯ 668 ms[2m duration, [22m39.6 MB[2m peak memory, [22m39.5 MB[2m local, [22m40.1 kB[2m current, [22m811[2m allocations[22m
+╯ [2mrun: [22m669 ms[2m duration, [22m39.6 MB[2m peak memory, [22m39.5 MB[2m local, [22m39.8 kB[2m current, [22m822[2m allocations[22m
+Error: while compiling Noir program
+
+Caused by:
+    0: while reading Noir program
+    1: wrong msgpack marker Array32 at line 1 column 2282686

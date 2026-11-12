@@ -1,0 +1,60 @@
+╮ [2mprovekit_cli::cmd::prepare::[22mrun [2mstart:[22m 39.3 kB[2m current, [22m39.0[2m allocations[22m
+Cloning into '/Users/maximvezenov/nargo/github.com/zkpassport/noir_bigcurve/v0.14.0-2'...
+Cloning into '/Users/maximvezenov/nargo/github.com/zkpassport/noir-bignum/v0.10.0-2'...
+Cloning into '/Users/maximvezenov/nargo/github.com/zkpassport/noir-ecdsa/v0.5.0'...
+│ [2m7.69  s [22m[1;32mINFO[0m Number of opcodes before: 47408
+│ [2m7.71  s [22m[1;32mINFO[0m Number of opcodes 39841
+│ [2m7.85  s [22m[1;32mINFO[0m Number of opcodes 30449
+│ [2m7.98  s [22m[1;32mINFO[0m Number of opcodes 30723
+│ [2m8.11  s [22m[1;32mINFO[0m Number of opcodes after: 30207
+│ [2m8.11  s [22m[1;32mINFO[0m Opcode count stabilized: false
+bug: Brillig function call isn't properly covered by a manual constraint
+    ┌─ /Users/maximvezenov/nargo/github.com/zkpassport/noir_bigcurve/v0.14.0-2/src/ops/msm.nr:215:9
+    │  
+215 │ ╭         CurveJ::<BN, Curve>::compute_linear_expression_transcript(
+216 │ │             mul_points,
+217 │ │             mul_scalars,
+218 │ │             add_points,
+219 │ │         )
+    │ ╰─────────' This Brillig call's inputs and its return values haven't been sufficiently constrained. This should be done to prevent potential soundness vulnerabilities
+    │  
+    = Call stack:
+      1: main
+              at circuits/library_secp256r1/src/main.nr:11:12
+      2: verify_secp256r1_ecdsa
+              at /Users/maximvezenov/nargo/github.com/zkpassport/noir-ecdsa/v0.5.0/src/ecdsa.nr:163:5
+      3: verify_ecdsa
+              at /Users/maximvezenov/nargo/github.com/zkpassport/noir-ecdsa/v0.5.0/src/ecdsa.nr:104:19
+      4: derive_curve_impl
+              at /Users/maximvezenov/nargo/github.com/zkpassport/noir_bigcurve/v0.14.0-2/src/bigcurve.nr:211:18
+      5: evaluate_linear_expression
+              at /Users/maximvezenov/nargo/github.com/zkpassport/noir_bigcurve/v0.14.0-2/src/ops/msm.nr:215:9
+
+├─╮ [2mprovekit_r1cs_compiler::noir_proof_scheme::[22mfrom_program [2mstart:[22m 93.5 MB[2m current, [22m46.1M[2m allocations[22m
+│ │ [2m1.93 ms [22m[1;32mINFO[0m Program noir version: 1.0.0-beta.26+40d6574f851d926f93e0c3a271bac3e6e82ac905
+│ │ [2m2.08 ms [22m[1;32mINFO[0m Program entry point: fn main(hashed_message: pub [u8; 32], pub_key_x: pub [u8; 32], pub_key_y: pub [u8; 32], signature: [u8; 64]);
+│ │ [2m2.51 ms [22m[1;32mINFO[0m ACIR: 30207 opcodes.
+│ │ [2m2.16  s [22m[1;32mINFO[0m R1CS 158391 constraints, 278822 witnesses, A 399477 entries, B 161702 entries, C 310882 entries
+│ │ [2m2.16  s [22m[1;32mINFO[0m Gaussian elimination: found 14935 linear constraints out of 158391
+│ │ [2m2.23  s [22m[1;32mINFO[0m Gaussian elimination: 14930 substitutions found
+│ │ [2m2.23  s [22m[1;32mINFO[0m Gaussian elimination: phase 2b (backward chains) complete
+│ │ [2m2.24  s [22m[1;32mINFO[0m Gaussian elimination: phase 3 (rebuild rows in parallel) complete
+│ │ [2m2.25  s [22m[1;32mINFO[0m Gaussian elimination: phase 4 (intern + assemble matrices) complete
+│ │ [2m2.31  s [22m[1;32mINFO[0m Column removal: 278822 -> 258442 real + 19596 virtual witnesses (278038 total for solving), 784 builders pruned
+│ │ [2m2.31  s [22m[1;32mINFO[0m Gaussian elimination: phase 5 (remove dead columns) complete
+│ │ [2m2.31  s [22m[1;32mINFO[0m Gaussian elimination: 158391 -> 143461 constraints (9.4% reduction), 14930 substitutions
+│ │ [2m2.31  s [22m[1;32mINFO[0m Column removal: 278822 -> 258442 witnesses (7.3% reduction), 784 builders pruned
+│ │ [2m2.31  s [22m[1;32mINFO[0m After GE optimization: 143461 constraints, 258442 witnesses (14930 eliminated, 9.4% constraint reduction)
+│ │ [2m2.48  s [22m[1;32mINFO[0m Witness split: w1 = 126710, w2 = 131732 (real, committed) + 19596 virtual (solving only)
+├─╯ 2.50 s[2m duration, [22m305 MB[2m peak memory, [22m211 MB[2m local, [22m145 MB[2m current, [22m2.63M[2m allocations[22m
+├─╮ [2mprovekit_common::file::io::[22mwrite path="artifacts/library-p256.pkp" [2mstart:[22m 216 MB[2m current, [22m48.7M[2m allocations[22m
+│ ├─╮ [2mprovekit_common::file::io::bin::[22mwrite_bin path="artifacts/library-p256.pkp" format=[80, 114, 118, 75, 105, 116, 80, 114] version=(4, 0) compression=Xz hash_config=Some(Skyscraper) [2mstart:[22m 216 MB[2m current, [22m48.7M[2m allocations[22m
+│ │ │ [2m2.44  s [22m[1;32mINFO[0m Wrote 856 kB to "artifacts/library-p256.pkp" path="artifacts/library-p256.pkp" size=856397
+│ ├─╯ 2.44 s[2m duration, [22m252 MB[2m peak memory, [22m35.5 MB[2m local, [22m216 MB[2m current, [22m578k[2m allocations[22m
+├─╯ [2mwrite: [22m2.44 s[2m duration, [22m252 MB[2m peak memory, [22m35.5 MB[2m local, [22m216 MB[2m current, [22m578k[2m allocations[22m
+├─╮ [2mprovekit_common::file::io::[22mwrite path="artifacts/library-p256.pkv" [2mstart:[22m 59.7 MB[2m current, [22m49.3M[2m allocations[22m
+│ ├─╮ [2mprovekit_common::file::io::bin::[22mwrite_bin path="artifacts/library-p256.pkv" format=[80, 114, 118, 75, 105, 116, 86, 114] version=(4, 0) compression=Zstd hash_config=Some(Skyscraper) [2mstart:[22m 59.7 MB[2m current, [22m49.3M[2m allocations[22m
+│ │ │ [2m16.9 ms [22m[1;32mINFO[0m Wrote 1.48 MB to "artifacts/library-p256.pkv" path="artifacts/library-p256.pkv" size=1484281
+│ ├─╯ 16.9 ms[2m duration, [22m70.4 MB[2m peak memory, [22m10.6 MB[2m local, [22m59.7 MB[2m current, [22m235[2m allocations[22m
+├─╯ [2mwrite: [22m17.0 ms[2m duration, [22m70.4 MB[2m peak memory, [22m10.6 MB[2m local, [22m59.7 MB[2m current, [22m244[2m allocations[22m
+╯ [2mrun: [22m13.3 s[2m duration, [22m590 MB[2m peak memory, [22m590 MB[2m local, [22m158 kB[2m current, [22m49.3M[2m allocations[22m

@@ -1,0 +1,4 @@
+
+thread 'main' (143380837) panicked at /Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/upstream/provekit/r1cs-compiler/src/noir_to_r1cs.rs:860:25:
+not implemented: Other black box function: BLACKBOX::EMBEDDED_CURVE_ADD input1: [w17275, w17276], input2: [w1903, w1904], predicate: 1, outputs: [w17277, w17278]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

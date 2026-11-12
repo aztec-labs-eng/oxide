@@ -1,0 +1,23 @@
+{
+  "source": [
+    {
+      "path": "circuits/recovery_fallback/src/main.nr",
+      "sha256": "cf1602d51923b30f4ff1d258c531b9f654d2ab99ae41b9dc7d59d3434e0cad4a",
+      "unchanged": true
+    },
+    {
+      "path": "circuits/recovery_fallback/src/state.nr",
+      "sha256": "bddcb814ebf8956853e3e22cc2a495c77c1fe02b9d5822c8259f5f675211fbcc",
+      "unchanged": true
+    }
+  ],
+  "acir_input": {
+    "path": "circuits/recovery_fallback/target/recovery_fallback.json",
+    "sha256": "70b220b28e11a572a0cd7e75b765e0d9fd26759d2c84a7701123c8805868ef96",
+    "bytes": 3705422
+  },
+  "lowering": "Same saved beta.26 ACIR; old matched hiding protocol with frontend backport",
+  "compiled_capacity": 1,
+  "occupancy": 1,
+  "public_fields": 28
+}

@@ -1,0 +1,17 @@
+╮ [2mprovekit_cli::cmd::prove::[22mrun [2mstart:[22m 39.5 kB[2m current, [22m33.0[2m allocations[22m
+├─╮ [2mprovekit_common::file::io::[22mread path="artifacts/recovery-fallback.pkp" [2mstart:[22m 40.3 kB[2m current, [22m46.0[2m allocations[22m
+│ ├─╮ [2mprovekit_common::file::io::bin::[22mread_bin path="artifacts/recovery-fallback.pkp" format=[80, 114, 118, 75, 105, 116, 80, 114] major=4 minor=0 size=6882805 [2mstart:[22m 41.1 kB[2m current, [22m63.0[2m allocations[22m
+│ ├─╯ 802 ms[2m duration, [22m941 MB[2m peak memory, [22m941 MB[2m local, [22m673 MB[2m current, [22m3.95M[2m allocations[22m
+├─╯ [2mread: [22m802 ms[2m duration, [22m941 MB[2m peak memory, [22m941 MB[2m local, [22m673 MB[2m current, [22m3.95M[2m allocations[22m
+│ [2m 802 ms [22m[1;32mINFO[0m Read Noir proof scheme constraints=620181 witnesses=811574
+├─╮ [2mprovekit_backend_bn254::prove::[22mprove_with_toml [2mstart:[22m 673 MB[2m current, [22m3.95M[2m allocations[22m
+│ ├─╮ [2mprovekit_backend_bn254::prove::[22mprove [2mstart:[22m 673 MB[2m current, [22m3.99M[2m allocations[22m
+│ │ ├─╮ [2mprovekit_backend_bn254::prove::[22mgenerate_noir_witness [2mstart:[22m 673 MB[2m current, [22m3.99M[2m allocations[22m
+│ │ ├─╯ 20.3 ms[2m duration, [22m677 MB[2m peak memory, [22m4.43 MB[2m local, [22m673 MB[2m current, [22m97.0k[2m allocations[22m
+│ ├─╯ [2mprove: [22m20.3 ms[2m duration, [22m677 MB[2m peak memory, [22m4.43 MB[2m local, [22m673 MB[2m current, [22m97.0k[2m allocations[22m
+├─╯ [2mprove_with_toml: [22m45.4 ms[2m duration, [22m677 MB[2m peak memory, [22m4.60 MB[2m local, [22m40.5 kB[2m current, [22m139k[2m allocations[22m
+╯ [2mrun: [22m848 ms[2m duration, [22m941 MB[2m peak memory, [22m941 MB[2m local, [22m40.4 kB[2m current, [22m4.09M[2m allocations[22m
+Error: While proving Noir program statement
+
+Caused by:
+    Failed to solve program: 'Cannot satisfy constraint'

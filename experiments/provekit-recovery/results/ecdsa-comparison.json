@@ -1,0 +1,1464 @@
+{
+  "schema": "oxide.provekit-ecdsa-comparison.v1",
+  "backend": "a1354df03d6e40db0a22bbff81c74033cf694b43",
+  "configuration": {
+    "hash": "skyscraper",
+    "witness_mode": "zk",
+    "execution": "native CPU",
+    "samples": 5,
+    "public_inputs": "96 byte fields: digest, key x, key y",
+    "occupancy": 1
+  },
+  "sources_sha256": {
+    "circuits/library_secp256r1/src/main.nr": "757fb63db042e47416ba8cb64af74102208908ffd96158c2f7a0a36350e4df40",
+    "circuits/mavros_secp256k1/src/main.nr": "e4d5706097462ef752999e8c92349df3f8a27d2e89de1477fc6441352bbeaa1d",
+    "circuits/mavros_secp256r1/src/main.nr": "52756b194be74b0447dedba704e9c1550286d2025a1426b91061c8530b40c165",
+    "circuits/library_secp256k1/src/main.nr": "845da45aff85e3b9b9578013881c520194722db24280fbe944ce3a24b1043042"
+  },
+  "checks": [
+    {
+      "name": "ecdsa-p256-openssl-valid",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "ecdsa-p256-openssl-high-s",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-prove-0",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-verify-0",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-prove-1",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-verify-1",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-prove-2",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-verify-2",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-prove-3",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-verify-3",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-prove-4",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-verify-4",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-signature",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-digest",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-off-curve-key",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-zero-r",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-zero-s",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-r-order",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-s-order",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-high-s",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-library-p256-public-claim",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-prove-0",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-verify-0",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-prove-1",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-verify-1",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-prove-2",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-verify-2",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-prove-3",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-verify-3",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-prove-4",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-verify-4",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-signature-verify",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-digest-verify",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-off-curve-key-verify",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-zero-r-verify",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-zero-s-verify",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-r-order-verify",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-s-order-verify",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-high-s-verify",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-p256-public-public-claim",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "ecdsa-k1-openssl-valid",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "ecdsa-k1-openssl-high-s",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-prove-0",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-verify-0",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-prove-1",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-verify-1",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-prove-2",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-verify-2",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-prove-3",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-verify-3",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-prove-4",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-verify-4",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-signature",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-digest",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-off-curve-key",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-zero-r",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-zero-s",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-r-order",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-s-order",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-high-s",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-library-k1-public-claim",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-prove-0",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-verify-0",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-prove-1",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-verify-1",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-prove-2",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-verify-2",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-prove-3",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-verify-3",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-prove-4",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-verify-4",
+      "expected_acceptance": true,
+      "exit_code": 0,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-signature-verify",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-digest-verify",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-off-curve-key-verify",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-zero-r-verify",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-zero-s-verify",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-r-order-verify",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-s-order-verify",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-high-s-verify",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    },
+    {
+      "name": "compare-mavros-k1-public-public-claim",
+      "expected_acceptance": false,
+      "exit_code": 1,
+      "passed": true
+    }
+  ],
+  "measurements": [
+    {
+      "name": "compare-library-p256-prove-0",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:46.734025+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/library-p256.pkp",
+        "-i",
+        "fixtures/secp256r1.toml",
+        "-o",
+        "artifacts/library-p256-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 809.3565830495209,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 1.743404,
+      "child_system_cpu_seconds": 0.42189099999999996,
+      "child_maxrss_os_value": 411795456,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "ed61ae1be56049ecf56dcd1b061a25b55016c05c414a7578bbe9312ac2891a9b"
+    },
+    {
+      "name": "compare-library-p256-verify-0",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:47.017240+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/library-p256.pkv",
+        "--proof",
+        "artifacts/library-p256-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 257.8428329434246,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.146914,
+      "child_system_cpu_seconds": 0.201753,
+      "child_maxrss_os_value": 119930880,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "cdb31b4037bc332ae8949d0956609b967aef68d4a697be83732cf161244d05e1"
+    },
+    {
+      "name": "compare-library-p256-prove-1",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:47.827203+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/library-p256.pkp",
+        "-i",
+        "fixtures/secp256r1.toml",
+        "-o",
+        "artifacts/library-p256-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 784.1165419667959,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 1.77594,
+      "child_system_cpu_seconds": 0.406703,
+      "child_maxrss_os_value": 422789120,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "9e6f30bdef4b951f0689b1e94c93167b9d8853aa7abde92b970b9dcbffc16f9e"
+    },
+    {
+      "name": "compare-library-p256-verify-1",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:48.115237+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/library-p256.pkv",
+        "--proof",
+        "artifacts/library-p256-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 261.55879092402756,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.15176599999999998,
+      "child_system_cpu_seconds": 0.20418799999999998,
+      "child_maxrss_os_value": 115949568,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "c3ce502119852aeef59ea13ae62dc176ae7ea3ad1827e661429eb6bd09cf84f2"
+    },
+    {
+      "name": "compare-library-p256-prove-2",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:48.899398+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/library-p256.pkp",
+        "-i",
+        "fixtures/secp256r1.toml",
+        "-o",
+        "artifacts/library-p256-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 757.6335000339895,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 1.7416369999999999,
+      "child_system_cpu_seconds": 0.381461,
+      "child_maxrss_os_value": 419135488,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "0300d71b0aef2a196d8e0bc515c103c901e1ec62236abb917ea2fc6b5dc7cefe"
+    },
+    {
+      "name": "compare-library-p256-verify-2",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:49.181363+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/library-p256.pkv",
+        "--proof",
+        "artifacts/library-p256-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 256.26791710965335,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.14724099999999998,
+      "child_system_cpu_seconds": 0.20399199999999998,
+      "child_maxrss_os_value": 122961920,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "2ca8d779f028d4cfc00dec46ec2c4fa3b28c1351d62553f343cd05b03dbcde6c"
+    },
+    {
+      "name": "compare-library-p256-prove-3",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:49.949317+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/library-p256.pkp",
+        "-i",
+        "fixtures/secp256r1.toml",
+        "-o",
+        "artifacts/library-p256-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 743.9007919747382,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 1.735156,
+      "child_system_cpu_seconds": 0.36972,
+      "child_maxrss_os_value": 381632512,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "e6468ea4656d03d7fd2ad8d7a371427c43c8890e1b990858576de5c002cc2583"
+    },
+    {
+      "name": "compare-library-p256-verify-3",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:50.235473+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/library-p256.pkv",
+        "--proof",
+        "artifacts/library-p256-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 260.7755840290338,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.148223,
+      "child_system_cpu_seconds": 0.19966299999999998,
+      "child_maxrss_os_value": 115900416,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "37c7a37429b9ba7f10ee396f0fa21d3e900473bac23e449dd1bff872c622eb13"
+    },
+    {
+      "name": "compare-library-p256-prove-4",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:51.033093+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/library-p256.pkp",
+        "-i",
+        "fixtures/secp256r1.toml",
+        "-o",
+        "artifacts/library-p256-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 771.9528751913458,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 1.747922,
+      "child_system_cpu_seconds": 0.40870999999999996,
+      "child_maxrss_os_value": 399835136,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "b6f3739935f9478e2a6e79cc5f94c35f70ab0b7591b9a7ab7fe8b6791a598735"
+    },
+    {
+      "name": "compare-library-p256-verify-4",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:51.311749+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/library-p256.pkv",
+        "--proof",
+        "artifacts/library-p256-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 254.10233298316598,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.14782,
+      "child_system_cpu_seconds": 0.201149,
+      "child_maxrss_os_value": 123617280,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "167d93f21ae32eb447cf4a7a9e4c3c59aa3cb8a55a3b9491cedf2bb2d1c8cfc7"
+    },
+    {
+      "name": "compare-mavros-p256-public-prove-0",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:53.897333+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/mavros-p256-public.pkp",
+        "-i",
+        "fixtures/secp256r1.toml",
+        "-o",
+        "artifacts/mavros-p256-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 604.442791081965,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 2.717979,
+      "child_system_cpu_seconds": 0.37793099999999996,
+      "child_maxrss_os_value": 593543168,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "105f4a99be376f7c3648da9dcc1ae4fb846bdefda3c437eb9c9435f25d9248d4"
+    },
+    {
+      "name": "compare-mavros-p256-public-verify-0",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:54.215688+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/mavros-p256-public.pkv",
+        "--proof",
+        "artifacts/mavros-p256-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 293.3992079924792,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.273984,
+      "child_system_cpu_seconds": 0.220932,
+      "child_maxrss_os_value": 221265920,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "b84b3f2d0cdcbcddfa5890fa1bddcde63f779ce4cf153064e49a62ffdbe52757"
+    },
+    {
+      "name": "compare-mavros-p256-public-prove-1",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:54.848598+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/mavros-p256-public.pkp",
+        "-i",
+        "fixtures/secp256r1.toml",
+        "-o",
+        "artifacts/mavros-p256-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 608.4191252011806,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 2.707439,
+      "child_system_cpu_seconds": 0.371761,
+      "child_maxrss_os_value": 623951872,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "dba5a87cbe2c058759f6b781c605e7996725b5354947939f4aa218c6ec3ddfa5"
+    },
+    {
+      "name": "compare-mavros-p256-public-verify-1",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:55.170394+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/mavros-p256-public.pkv",
+        "--proof",
+        "artifacts/mavros-p256-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 295.94879201613367,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.269996,
+      "child_system_cpu_seconds": 0.223403,
+      "child_maxrss_os_value": 211582976,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "d50614da07c4e3b355e98d6ac72858c7726c5ec3b9b65439c92910e2106d7ff3"
+    },
+    {
+      "name": "compare-mavros-p256-public-prove-2",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:55.795886+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/mavros-p256-public.pkp",
+        "-i",
+        "fixtures/secp256r1.toml",
+        "-o",
+        "artifacts/mavros-p256-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 600.2936251461506,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 2.691391,
+      "child_system_cpu_seconds": 0.368515,
+      "child_maxrss_os_value": 610385920,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "fb39da41e16debf9041465c81b68a6258164a48e2f217e43829cc4e81f96ea31"
+    },
+    {
+      "name": "compare-mavros-p256-public-verify-2",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:56.116997+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/mavros-p256-public.pkv",
+        "--proof",
+        "artifacts/mavros-p256-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 296.2959168944508,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.270941,
+      "child_system_cpu_seconds": 0.216877,
+      "child_maxrss_os_value": 207028224,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "60440321f8fef1b2bfa410bfdba3e466e77e3a4a68daea8919d27c3d4ba1503c"
+    },
+    {
+      "name": "compare-mavros-p256-public-prove-3",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:56.745030+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/mavros-p256-public.pkp",
+        "-i",
+        "fixtures/secp256r1.toml",
+        "-o",
+        "artifacts/mavros-p256-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 602.5530840270221,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 2.700734,
+      "child_system_cpu_seconds": 0.37851599999999996,
+      "child_maxrss_os_value": 610238464,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "663c86931f297fbff861a0146b06309e37ede9492fb1410c5531b49a4c1b69d9"
+    },
+    {
+      "name": "compare-mavros-p256-public-verify-3",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:57.070099+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/mavros-p256-public.pkv",
+        "--proof",
+        "artifacts/mavros-p256-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 295.4018749296665,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.27419,
+      "child_system_cpu_seconds": 0.22563799999999998,
+      "child_maxrss_os_value": 213549056,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "dca3e231bbac3fe9eb2625d8c3491e2caede3e8e850590e9ba6a2abb8ed1e799"
+    },
+    {
+      "name": "compare-mavros-p256-public-prove-4",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:57.699571+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/mavros-p256-public.pkp",
+        "-i",
+        "fixtures/secp256r1.toml",
+        "-o",
+        "artifacts/mavros-p256-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 604.8814998939633,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 2.7069,
+      "child_system_cpu_seconds": 0.384834,
+      "child_maxrss_os_value": 602226688,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "1ce2dab8914e7b55cda729d09cddadf21b50aadea8fb604a2a73abb84bfa0819"
+    },
+    {
+      "name": "compare-mavros-p256-public-verify-4",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:58.020509+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/mavros-p256-public.pkv",
+        "--proof",
+        "artifacts/mavros-p256-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 295.74312502518296,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.27183199999999996,
+      "child_system_cpu_seconds": 0.22183899999999998,
+      "child_maxrss_os_value": 211353600,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "8e2fd3f88989a9ad315bdf76954e941d1046d5a54bc226062dfd8868bc5cc37c"
+    },
+    {
+      "name": "compare-library-k1-prove-0",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:06.171863+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/library-k1.pkp",
+        "-i",
+        "fixtures/secp256k1.toml",
+        "-o",
+        "artifacts/library-k1-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 720.4392089042813,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 1.708955,
+      "child_system_cpu_seconds": 0.38992699999999997,
+      "child_maxrss_os_value": 386023424,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "cbecfa2926d59a07536bdb24696ae0b736005699ccfd01d691a07e435ebe522e"
+    },
+    {
+      "name": "compare-library-k1-verify-0",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:06.456007+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/library-k1.pkv",
+        "--proof",
+        "artifacts/library-k1-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 264.11704113706946,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.150498,
+      "child_system_cpu_seconds": 0.206399,
+      "child_maxrss_os_value": 116998144,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "68c6dd307477306453c3808b095d3f970a62d628b5ce97e9cc6171046a48fb10"
+    },
+    {
+      "name": "compare-library-k1-prove-1",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:07.252973+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/library-k1.pkp",
+        "-i",
+        "fixtures/secp256k1.toml",
+        "-o",
+        "artifacts/library-k1-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 750.7638749666512,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 1.701339,
+      "child_system_cpu_seconds": 0.392125,
+      "child_maxrss_os_value": 365215744,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "e731396f6907b2921af1ddec5ba95e1198337ee45e0fa16d73bf033fe23e3745"
+    },
+    {
+      "name": "compare-library-k1-verify-1",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:07.538101+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/library-k1.pkv",
+        "--proof",
+        "artifacts/library-k1-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 259.4065840821713,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.149761,
+      "child_system_cpu_seconds": 0.205249,
+      "child_maxrss_os_value": 114819072,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "48a7309e561d2fa6c25009382dcca64e69aa2dcc810d6b46298c76b951adc307"
+    },
+    {
+      "name": "compare-library-k1-prove-2",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:08.289725+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/library-k1.pkp",
+        "-i",
+        "fixtures/secp256k1.toml",
+        "-o",
+        "artifacts/library-k1-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 725.7445419672877,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 1.715015,
+      "child_system_cpu_seconds": 0.395534,
+      "child_maxrss_os_value": 374571008,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "d910370b0c10dd52cd5c91944b85d94ee7ae9c26ffeaa7125fb7760cef89b85e"
+    },
+    {
+      "name": "compare-library-k1-verify-2",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:08.569243+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/library-k1.pkv",
+        "--proof",
+        "artifacts/library-k1-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 254.22525010071695,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.14785299999999998,
+      "child_system_cpu_seconds": 0.199338,
+      "child_maxrss_os_value": 121520128,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "56bec1de578a99cb1b7fd28357e2479f0f2e07adff54cca98ea1231b8f285304"
+    },
+    {
+      "name": "compare-library-k1-prove-3",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:09.320843+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/library-k1.pkp",
+        "-i",
+        "fixtures/secp256k1.toml",
+        "-o",
+        "artifacts/library-k1-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 726.8562919925898,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 1.70765,
+      "child_system_cpu_seconds": 0.399733,
+      "child_maxrss_os_value": 414269440,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "2dad6ddf5f0ec3d8ebac0982944f3728549363b1af0bd2c4e0410e4d36aed010"
+    },
+    {
+      "name": "compare-library-k1-verify-3",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:09.599985+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/library-k1.pkv",
+        "--proof",
+        "artifacts/library-k1-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 253.47595801576972,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.147978,
+      "child_system_cpu_seconds": 0.19742099999999999,
+      "child_maxrss_os_value": 124239872,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "4a5916f9fed175692b1005aa0c59a1b333d48e4ac7e5679e0d2c306b83211969"
+    },
+    {
+      "name": "compare-library-k1-prove-4",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:10.342145+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/library-k1.pkp",
+        "-i",
+        "fixtures/secp256k1.toml",
+        "-o",
+        "artifacts/library-k1-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 717.8549158852547,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 1.698694,
+      "child_system_cpu_seconds": 0.377731,
+      "child_maxrss_os_value": 366968832,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "7b9ce46a215e9b4a4432fb9680db54060e4c45402ca5f58bca8a30a79d47707d"
+    },
+    {
+      "name": "compare-library-k1-verify-4",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:10.626465+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/library-k1.pkv",
+        "--proof",
+        "artifacts/library-k1-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 259.9864159710705,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.150121,
+      "child_system_cpu_seconds": 0.19899699999999998,
+      "child_maxrss_os_value": 121798656,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "e8246097b03a367d1b0b4ee30432093eaac0c12639b017c7e3b611c8b8dbecc7"
+    },
+    {
+      "name": "compare-mavros-k1-public-prove-0",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:13.273039+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/mavros-k1-public.pkp",
+        "-i",
+        "fixtures/secp256k1.toml",
+        "-o",
+        "artifacts/mavros-k1-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 606.1749998480082,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 2.63955,
+      "child_system_cpu_seconds": 0.337939,
+      "child_maxrss_os_value": 608698368,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "da667ad8e6b2ad975acba8face3b6f107fa8c2db3507aa19f857305fb88766c3"
+    },
+    {
+      "name": "compare-mavros-k1-public-verify-0",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:13.600055+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/mavros-k1-public.pkv",
+        "--proof",
+        "artifacts/mavros-k1-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 300.8470409549773,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.267827,
+      "child_system_cpu_seconds": 0.222628,
+      "child_maxrss_os_value": 206585856,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "6c2d7dcad6c38b4b27f5a41a4b73fcd726fd3122fd49ba8427c2f66132a365e1"
+    },
+    {
+      "name": "compare-mavros-k1-public-prove-1",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:14.220765+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/mavros-k1-public.pkp",
+        "-i",
+        "fixtures/secp256k1.toml",
+        "-o",
+        "artifacts/mavros-k1-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 595.545208081603,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 2.662114,
+      "child_system_cpu_seconds": 0.361717,
+      "child_maxrss_os_value": 608796672,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "65ea0aff1459e14b5f5f276b4f18b7cece2a1fc6ba887ed69e69a775f3b9a278"
+    },
+    {
+      "name": "compare-mavros-k1-public-verify-1",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:14.537715+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/mavros-k1-public.pkv",
+        "--proof",
+        "artifacts/mavros-k1-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 292.00337501242757,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.271696,
+      "child_system_cpu_seconds": 0.22339799999999999,
+      "child_maxrss_os_value": 203931648,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "af04964d7744e6fcdc5ebeb7931faf62a96281b9be06843429e4b78995c8750d"
+    },
+    {
+      "name": "compare-mavros-k1-public-prove-2",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:15.168432+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/mavros-k1-public.pkp",
+        "-i",
+        "fixtures/secp256k1.toml",
+        "-o",
+        "artifacts/mavros-k1-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 607.2100829333067,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 2.664587,
+      "child_system_cpu_seconds": 0.36233499999999996,
+      "child_maxrss_os_value": 609091584,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "adb471fbb4cb664639899dc41b8b65e36cb382ddf4839b32b1ee375f2046612e"
+    },
+    {
+      "name": "compare-mavros-k1-public-verify-2",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:15.499228+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/mavros-k1-public.pkv",
+        "--proof",
+        "artifacts/mavros-k1-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 301.5374159440398,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.27122799999999997,
+      "child_system_cpu_seconds": 0.223717,
+      "child_maxrss_os_value": 205062144,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "556bf2b0741137daf6dfa14e9580b1953350e18a715b3c1863f48d6dc4fe6b6d"
+    },
+    {
+      "name": "compare-mavros-k1-public-prove-3",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:16.114463+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/mavros-k1-public.pkp",
+        "-i",
+        "fixtures/secp256k1.toml",
+        "-o",
+        "artifacts/mavros-k1-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 589.7826659493148,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 2.612078,
+      "child_system_cpu_seconds": 0.364861,
+      "child_maxrss_os_value": 616775680,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "d25ffaf157f5af90978412ef6ea91e054e4c4cc573b1e3646f6b59342cfd2de0"
+    },
+    {
+      "name": "compare-mavros-k1-public-verify-3",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:16.434099+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/mavros-k1-public.pkv",
+        "--proof",
+        "artifacts/mavros-k1-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 293.76875003799796,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.270929,
+      "child_system_cpu_seconds": 0.22335,
+      "child_maxrss_os_value": 210812928,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "38f322d1d56593bf4f23d0c1983d92bcab2caac4f55b70e9803ef48c027b79d6"
+    },
+    {
+      "name": "compare-mavros-k1-public-prove-4",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:17.045872+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/mavros-k1-public.pkp",
+        "-i",
+        "fixtures/secp256k1.toml",
+        "-o",
+        "artifacts/mavros-k1-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 587.1025000233203,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 2.684054,
+      "child_system_cpu_seconds": 0.372646,
+      "child_maxrss_os_value": 607748096,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "b156793514b0141a7ed91c20f3be0d6b081f7d9960c6b965abe96e37bb044739"
+    },
+    {
+      "name": "compare-mavros-k1-public-verify-4",
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:44:17.369254+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/mavros-k1-public.pkv",
+        "--proof",
+        "artifacts/mavros-k1-public-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 298.58970805071294,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.274571,
+      "child_system_cpu_seconds": 0.22352,
+      "child_maxrss_os_value": 213204992,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "d97982d8eca8838d31705706eae0b677d9a7b7ead5308a24e6562fc437d12cbd"
+    }
+  ],
+  "all_passed": true,
+  "limits": "Native CLI includes key load and proof serialization. OS child RSS does not establish browser page RAM. Both circuits require low-s; OpenSSL also accepts high-s. These are primitive results, not complete recovery."
+}

@@ -1,0 +1,18 @@
+{
+  "schema": "oxide.provekit-command.v1",
+  "timestamp_utc": "2026-11-12T01:58:29.865551+00:00",
+  "command": [
+    "upstream/target/release/oxide-provekit-main-compatibility",
+    "../../noir-projects/frozen_notes_refund/target/frozen_notes_refund.json"
+  ],
+  "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+  "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+  "elapsed_ms": 448.1960837729275,
+  "exit_code": 101,
+  "child_user_cpu_seconds": 0.0773,
+  "child_system_cpu_seconds": 0.197661,
+  "child_maxrss_os_value": 25755648,
+  "maxrss_unit": "bytes",
+  "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+  "log_sha256": "4033d7a378bc33784ad2e5be5565491c53aad105ea7136fb84e3013c683aacc5"
+}

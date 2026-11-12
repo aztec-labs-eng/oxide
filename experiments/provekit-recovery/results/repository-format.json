@@ -1,0 +1,19 @@
+{
+  "schema": "oxide.provekit-command.v1",
+  "timestamp_utc": "2026-11-12T02:08:51.774315+00:00",
+  "command": [
+    "./bootstrap.sh",
+    "format",
+    "--check"
+  ],
+  "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3",
+  "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+  "elapsed_ms": 1011.1509999260306,
+  "exit_code": 101,
+  "child_user_cpu_seconds": 0.480356,
+  "child_system_cpu_seconds": 0.146388,
+  "child_maxrss_os_value": 298729472,
+  "maxrss_unit": "bytes",
+  "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+  "log_sha256": "8e1fca0ad4bff4ac6dd6292add792fe203a1f55d393ebd6f75ab648fd75d3c88"
+}

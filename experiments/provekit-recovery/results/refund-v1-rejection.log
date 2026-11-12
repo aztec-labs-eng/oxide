@@ -1,0 +1,4 @@
+
+thread 'main' (143547682) panicked at /Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/upstream-v1/provekit/r1cs-compiler/src/noir_to_r1cs.rs:663:25:
+not implemented: Other black box function: BLACKBOX::MULTI_SCALAR_MUL points: [1, 17631683881184975370165255887551781615748388533673675138860], scalars: [w1913, w1914], predicate: 1, outputs: [w2883, w2884]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

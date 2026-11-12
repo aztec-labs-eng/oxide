@@ -1,0 +1,17 @@
+╮ [2mprovekit_cli::cmd::prepare::[22mrun [2mstart:[22m 39.3 kB[2m current, [22m44.0[2m allocations[22m
+├─╮ [2mprovekit_r1cs_compiler::noir_proof_scheme::[22mcompile [2mstart:[22m 39.7 kB[2m current, [22m53.0[2m allocations[22m
+│ │ [2m93.9 μs [22m[1;32mINFO[0m Reading basic artifacts from "artifacts/fallback.json"
+│ │ [2m 154 ms [22m[1;32mINFO[0m Reading R1CS from "artifacts/fallback.r1cs"
+│ │ [2m2.75  s [22m[1;32mINFO[0m R1CS: 850551 constraints, witness layout: algebraic=757912, challenges=2, digest=c55d0b72fd9a8d6764b3d07945c1e9ecd45bbc1ec8f38f599ba50929a804305a
+├─╯ 4.41 s[2m duration, [22m6.70 GB[2m peak memory, [22m6.70 GB[2m local, [22m1.43 GB[2m current, [22m4.44M[2m allocations[22m
+├─╮ [2mprovekit_common::file::io::[22mwrite path="artifacts/fallback.pkp" [2mstart:[22m 1.44 GB[2m current, [22m4.44M[2m allocations[22m
+│ ├─╮ [2mprovekit_common::file::io::bin::[22mwrite_bin path="artifacts/fallback.pkp" format=[80, 114, 118, 75, 105, 116, 80, 114] version=(4, 0) compression=Xz hash_config=Some(Skyscraper) [2mstart:[22m 1.44 GB[2m current, [22m4.44M[2m allocations[22m
+│ │ │ [2m22.2 ms [22m[1;32mINFO[0m Wrote 46.5 kB to "artifacts/fallback.pkp" path="artifacts/fallback.pkp" size=46497
+│ ├─╯ 22.2 ms[2m duration, [22m1.44 GB[2m peak memory, [22m3.68 MB[2m local, [22m1.44 GB[2m current, [22m258[2m allocations[22m
+├─╯ [2mwrite: [22m22.3 ms[2m duration, [22m1.44 GB[2m peak memory, [22m3.68 MB[2m local, [22m1.44 GB[2m current, [22m267[2m allocations[22m
+├─╮ [2mprovekit_common::file::io::[22mwrite path="artifacts/fallback.pkv" [2mstart:[22m 1.43 GB[2m current, [22m4.44M[2m allocations[22m
+│ ├─╮ [2mprovekit_common::file::io::bin::[22mwrite_bin path="artifacts/fallback.pkv" format=[80, 114, 118, 75, 105, 116, 86, 114] version=(4, 0) compression=Zstd hash_config=Some(Skyscraper) [2mstart:[22m 1.43 GB[2m current, [22m4.44M[2m allocations[22m
+│ │ │ [2m 322 ms [22m[1;32mINFO[0m Wrote 7.94 MB to "artifacts/fallback.pkv" path="artifacts/fallback.pkv" size=7942913
+│ ├─╯ 322 ms[2m duration, [22m1.88 GB[2m peak memory, [22m454 MB[2m local, [22m1.43 GB[2m current, [22m260[2m allocations[22m
+├─╯ [2mwrite: [22m322 ms[2m duration, [22m1.88 GB[2m peak memory, [22m454 MB[2m local, [22m1.43 GB[2m current, [22m269[2m allocations[22m
+╯ [2mrun: [22m4.81 s[2m duration, [22m6.70 GB[2m peak memory, [22m6.70 GB[2m local, [22m47.6 kB[2m current, [22m4.44M[2m allocations[22m

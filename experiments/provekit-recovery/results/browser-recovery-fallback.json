@@ -1,0 +1,440 @@
+{
+  "schema": "oxide.provekit-browser-smoke.v1",
+  "timestampUTC": "2026-11-12T13:25:31.464Z",
+  "host": {
+    "platform": "darwin",
+    "release": "24.6.0",
+    "arch": "arm64"
+  },
+  "configuration": {
+    "backend": "CPU WASM",
+    "threads": 1,
+    "witnessMode": "main explicit zk",
+    "circuit": "recovery-fallback",
+    "capacity": 1,
+    "occupancy": 1,
+    "statement": "fallback recovery with bounded historical creation evidence",
+    "backendCommit": "a1354df03d6e40db0a22bbff81c74033cf694b43"
+  },
+  "mobileAcceptance": "unverified",
+  "totalAttributablePeakBytes": null,
+  "artifacts": {
+    "acvm_js_bg.wasm": {
+      "bytes": 3050737,
+      "sha256": "c982c452f91142e3f01a6ce5a9ecd652d48fff7ab644e4343c8130a29e82785a"
+    },
+    "index.html": {
+      "bytes": 1229,
+      "sha256": "8ba22942bd48fef9eb3b5e811c7386d8d260aa0678e8652f92b43f4d6c7271b5"
+    },
+    "noirc_abi_wasm_bg.wasm": {
+      "bytes": 658569,
+      "sha256": "8691ec541313f1489670b05c93ed9791aaf897c547579d0d4a77e0678b08185c"
+    },
+    "pkg/provekit_wasm.d.ts": {
+      "bytes": 5266,
+      "sha256": "1fe0e5221ce1a89e21570532deb5ed065cc734a3fd8ab1924488bb3ec8e9eacd"
+    },
+    "pkg/provekit_wasm.js": {
+      "bytes": 31312,
+      "sha256": "305d0a925d2954bf40e949e19c7f8e5b8cd1aeb82312a455621c999b5d4b5cb7"
+    },
+    "pkg/provekit_wasm_bg.wasm": {
+      "bytes": 6705233,
+      "sha256": "abdff1e0abb4fe16fbf5e44eec13a036f238878a607f997cdff99b14d79d635a"
+    },
+    "pkg/provekit_wasm_bg.wasm.d.ts": {
+      "bytes": 2196,
+      "sha256": "456b9e425c7808da7975d5742e08ef606da44fe328ae5e46c0772395db3b4a4b"
+    },
+    "pkg/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js": {
+      "bytes": 4563,
+      "sha256": "e4615d5bbbd6efc303810bbe56f82ca0e9c89b1879c07a10c2d667549a1b5f8f"
+    },
+    "smoke.pkp": {
+      "bytes": 6882805,
+      "sha256": "9af57fd4b4c345ce382170f967d9ee98f0d63fb66b40f25d1596fdf6018083db"
+    },
+    "smoke.pkv": {
+      "bytes": 8031266,
+      "sha256": "6a0a03c7b9e0cba1fa67b01a088d6ac990dc3c5a986cb22ec20018063ce946aa"
+    },
+    "smoke.worker.js": {
+      "bytes": 111983,
+      "sha256": "9129fb1603b6d9e9f4315002b68c17fd136ee5a21b560b8d261834515cffef9b"
+    }
+  },
+  "runs": [
+    {
+      "type": "result",
+      "stages": {
+        "runtimeMS": 21.044999837875366,
+        "artifactMS": 19.619999885559082,
+        "keyDecodeMS": 2147.2750000953674,
+        "witnessMS": 1261.2000000476837,
+        "proveMS": 9302.990000009537,
+        "verifyMS": 1125.4349999427795
+      },
+      "constraints": 620181,
+      "witnesses": 811574,
+      "negatives": {
+        "alteredClaimRejected": true,
+        "truncatedProofRejected": true,
+        "malformedProofRejected": true
+      },
+      "totalMS": 14470.430000066757,
+      "proofBytes": 696175,
+      "proofSHA256": "e0ca0cccb0c6e56c2026e063a12c5782e994ebe20f2f1a0097ab83b36d35dc18",
+      "cache": "fresh browser context over localhost"
+    },
+    {
+      "type": "result",
+      "stages": {
+        "runtimeMS": 18.730000019073486,
+        "artifactMS": 22.774999856948853,
+        "keyDecodeMS": 1803.9199998378754,
+        "witnessMS": 1221.2000000476837,
+        "proveMS": 9390.164999961853,
+        "verifyMS": 1132.125
+      },
+      "constraints": 620181,
+      "witnesses": 811574,
+      "negatives": {
+        "alteredClaimRejected": true,
+        "truncatedProofRejected": true,
+        "malformedProofRejected": true
+      },
+      "totalMS": 14196.93499994278,
+      "proofBytes": 695535,
+      "proofSHA256": "3d1d93516ad18d46d11f92b20fbd349dd68b4ff1d7272d08361a0d7e84ff0f92",
+      "cache": "same-page HTTP cache eligible; new worker"
+    },
+    {
+      "type": "result",
+      "stages": {
+        "runtimeMS": 18.480000019073486,
+        "artifactMS": 23.62999987602234,
+        "keyDecodeMS": 1837.4550001621246,
+        "witnessMS": 1256.4800000190735,
+        "proveMS": 9341.420000076294,
+        "verifyMS": 1126.8250000476837
+      },
+      "constraints": 620181,
+      "witnesses": 811574,
+      "negatives": {
+        "alteredClaimRejected": true,
+        "truncatedProofRejected": true,
+        "malformedProofRejected": true
+      },
+      "totalMS": 14205.72000002861,
+      "proofBytes": 695703,
+      "proofSHA256": "2b6e4b71cb007c9f02947a49420cde6a8407c070dd58c86945b5047f0d347c3e",
+      "cache": "same-page HTTP cache eligible; new worker"
+    },
+    {
+      "type": "result",
+      "stages": {
+        "runtimeMS": 14.72000002861023,
+        "artifactMS": 18.84499979019165,
+        "keyDecodeMS": 1806.6749999523163,
+        "witnessMS": 1240.3300001621246,
+        "proveMS": 9322.19000005722,
+        "verifyMS": 1135.539999961853
+      },
+      "constraints": 620181,
+      "witnesses": 811574,
+      "negatives": {
+        "alteredClaimRejected": true,
+        "truncatedProofRejected": true,
+        "malformedProofRejected": true
+      },
+      "totalMS": 14137.27999997139,
+      "proofBytes": 695407,
+      "proofSHA256": "825756dcfba855632b0d11b101191665b18608e740b9b5e9140585a8d4eac2ed",
+      "cache": "same-page HTTP cache eligible; new worker"
+    },
+    {
+      "type": "result",
+      "stages": {
+        "runtimeMS": 16.005000114440918,
+        "artifactMS": 21.09999990463257,
+        "keyDecodeMS": 1807.5950000286102,
+        "witnessMS": 1241.164999961853,
+        "proveMS": 9355.014999866486,
+        "verifyMS": 1135.1500000953674
+      },
+      "constraints": 620181,
+      "witnesses": 811574,
+      "negatives": {
+        "alteredClaimRejected": true,
+        "truncatedProofRejected": true,
+        "malformedProofRejected": true
+      },
+      "totalMS": 14176.234999895096,
+      "proofBytes": 695407,
+      "proofSHA256": "d0e232797a57dbc8b0abc85804759f5fffbc18b14d92154f4ed7e0ecc49c1fc8",
+      "cache": "same-page HTTP cache eligible; new worker"
+    }
+  ],
+  "browser": "157.0.8103.52",
+  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+  "status": "pass",
+  "network": [
+    {
+      "method": "GET",
+      "path": "/",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/smoke.worker.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/provekit_wasm.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/provekit_wasm_bg.wasm",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/provekit_wasm.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/smoke.pkp",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/smoke.pkv",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/noirc_abi_wasm_bg.wasm",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/acvm_js_bg.wasm",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/smoke.worker.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/provekit_wasm.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/provekit_wasm_bg.wasm",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/provekit_wasm.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/smoke.pkp",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/smoke.pkv",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/noirc_abi_wasm_bg.wasm",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/acvm_js_bg.wasm",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/smoke.worker.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/provekit_wasm.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/provekit_wasm_bg.wasm",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/provekit_wasm.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/smoke.pkp",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/smoke.pkv",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/noirc_abi_wasm_bg.wasm",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/acvm_js_bg.wasm",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/smoke.worker.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/provekit_wasm.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/provekit_wasm_bg.wasm",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/provekit_wasm.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/smoke.pkp",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/smoke.pkv",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/noirc_abi_wasm_bg.wasm",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/acvm_js_bg.wasm",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/smoke.worker.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/provekit_wasm.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/provekit_wasm_bg.wasm",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/provekit_wasm.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/smoke.pkp",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/smoke.pkv",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/noirc_abi_wasm_bg.wasm",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/acvm_js_bg.wasm",
+      "bodyBytes": 0
+    }
+  ],
+  "privateWitnessUploadObserved": false
+}

@@ -1,0 +1,26 @@
+{
+  "schema": "oxide.provekit-command.v1",
+  "timestamp_utc": "2026-11-12T14:37:53.786859+00:00",
+  "command": [
+    "cargo",
+    "+nightly-2026-03-04",
+    "test",
+    "--offline",
+    "--profile",
+    "release-fast",
+    "-p",
+    "provekit-r1cs-compiler",
+    "--lib",
+    "noir_to_r1cs::tests"
+  ],
+  "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recursive-noir26-src",
+  "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+  "elapsed_ms": 417.5673748832196,
+  "exit_code": 101,
+  "child_user_cpu_seconds": 0.08847,
+  "child_system_cpu_seconds": 0.131238,
+  "child_maxrss_os_value": 103694336,
+  "maxrss_unit": "bytes",
+  "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+  "log_sha256": "382945a7baf9ad2f449b97af4719cdc6c795c07df86de3bc5e4a1671cc283459"
+}

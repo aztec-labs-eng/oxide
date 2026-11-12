@@ -1,0 +1,11 @@
+2026/11/11 22:30:10 No valid PK/VK url or file combo provided, generating new keys unsafely
+Native transcript replay complete. Remaining: 0 hint bytes, 0 transcript bytes
+22:30:10 INF compiling circuit
+22:30:10 INF parsed circuit inputs nbPublic=1 nbSecret=483954
+22:30:35 INF building constraint builder nbConstraints=8968881
+2026/11/11 22:30:35 PK/VK not provided, generating new keys unsafely. Consider providing keys from an MPC ceremony.
+2026/11/11 22:42:59 Proving key saved to artifacts/recursive-smoke-keys/pk_11Nov_22-41-40.bin
+2026/11/11 22:42:59 Verifying key saved to artifacts/recursive-smoke-keys/vk_11Nov_22-41-40.bin
+22:43:05 DBG constraint system solver done nbConstraints=8968881 took=5812.782834
+22:43:23 DBG prover done acceleration=none backend=groth16 curve=bn254 nbConstraints=8968881 took=18063.977542
+22:43:23 DBG verifier done backend=groth16 curve=bn254 took=1.525167

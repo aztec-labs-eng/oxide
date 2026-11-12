@@ -1,0 +1,27 @@
+{
+  "zkpassport/noir-ecdsa": {
+    "tag": "v0.5.0",
+    "commit": "94ab77ed0cdc99309115fae383eb011af2bd0f48",
+    "manifest_sha256": "a41007ec7aabcee73b65413983253bc947052f8f38e77fcdc89e07bbf716694e"
+  },
+  "zkpassport/noir_bigcurve": {
+    "tag": "v0.14.0-2",
+    "commit": "42c995b5652463ba22c8e2205298f99af057254b",
+    "manifest_sha256": "00556cb11777b56e6378c92cde9fc291908b49b0bb28e66c74a4fcf0ed361044"
+  },
+  "zkpassport/noir-bignum": {
+    "tag": "v0.10.0-2",
+    "commit": "a5fe5b5676e2b2589199160705a588ba779a1eb5",
+    "manifest_sha256": "5bf861735de8ff3a6be84f7f5b7c69117381ea643d2a65fd47bb3246eb3e3be7"
+  },
+  "noir-lang/poseidon": {
+    "tag": "v0.3.0",
+    "commit": "0880c371e88e583d39515fd3f877538657ac41eb",
+    "manifest_sha256": "551d27ec7bf58e6e40896ee424210ac0f3724b29c05068cf34fef3ea8ca1b57a"
+  },
+  "noir-lang/sha256": {
+    "tag": "v0.3.0",
+    "commit": "9442e5b6856f98b2ec029882d7e90199ecff91ba",
+    "manifest_sha256": "b74e83c6dd7560e15a7c7fb5352f1a64d81e44d0981f4281115e510e3efe550f"
+  }
+}

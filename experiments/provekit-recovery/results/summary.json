@@ -1,0 +1,1917 @@
+{
+  "schema": "oxide.provekit-recovery-spike.v3",
+  "recommendation": "Continue a bounded prototype with delegated wrapping. Review the compatibility patch and recursive verifier before production. Mobile acceptance remains unverified.",
+  "scope": "Matched one-note fallback recovery with full bounded creation evidence, desktop CPU WASM, and delegated Groth16 wrapping. No payment harness.",
+  "dependencies": {
+    "upstream": {
+      "repository": "https://github.com/worldfnd/ProveKit",
+      "commit": "a1354df03d6e40db0a22bbff81c74033cf694b43",
+      "rust_toolchain": "nightly-2026-03-04",
+      "files": {
+        "Cargo.toml": "8632afa56288b601a3327501bc0e4870feb370047f86872bab1dac67d929baeb",
+        "Cargo.lock": "b1ecb74a1d680bc6acca09a18db8cfeacafcacc225a688209c6933b9fdda0d65",
+        "rust-toolchain.toml": "2506204e4e837ad77a678b9e22b81b873e5b1eff40c47d6df0aeb7d00c51ac82",
+        "recursive-verifier/go.mod": "01d20cb3b0c47ba26ebdb38075d2bf42923b297e3fc73ecff7df6051fb37f824",
+        "recursive-verifier/go.sum": "c9519e6f98c3d289549fd77b4a45541f7bb6fb7bf4415ab773cf9c99198c7a5a"
+      },
+      "cargo_git_revisions": [
+        {
+          "name": "acir",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "acir_field",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "acvm",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "acvm_blackbox_solver",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "bn254_blackbox_solver",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "brillig",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "brillig_vm",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "fm",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "iter-extended",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "mavros-artifacts",
+          "source": "git+https://github.com/reilabs/mavros?rev=a4f2a3d7aa430a27238bef401f772bfb9b2d0d01#a4f2a3d7aa430a27238bef401f772bfb9b2d0d01"
+        },
+        {
+          "name": "mavros-limb-arith",
+          "source": "git+https://github.com/reilabs/mavros?rev=a4f2a3d7aa430a27238bef401f772bfb9b2d0d01#a4f2a3d7aa430a27238bef401f772bfb9b2d0d01"
+        },
+        {
+          "name": "mavros-opcode-gen",
+          "source": "git+https://github.com/reilabs/mavros?rev=a4f2a3d7aa430a27238bef401f772bfb9b2d0d01#a4f2a3d7aa430a27238bef401f772bfb9b2d0d01"
+        },
+        {
+          "name": "mavros-vm",
+          "source": "git+https://github.com/reilabs/mavros?rev=a4f2a3d7aa430a27238bef401f772bfb9b2d0d01#a4f2a3d7aa430a27238bef401f772bfb9b2d0d01"
+        },
+        {
+          "name": "msgpack_tagged",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "msgpack_tagged_derive",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "nargo",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "nargo_cli",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "nargo_doc",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "nargo_expand",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "nargo_fmt",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "nargo_toml",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noir-bignum-paramgen",
+          "source": "git+https://github.com/noir-lang/noir-bignum-paramgen?rev=e5cfb26ce4330bd95557b962440fbb20aec763e5#e5cfb26ce4330bd95557b962440fbb20aec763e5"
+        },
+        {
+          "name": "noir_artifact_cli",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noir_ast_fuzzer",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noir_debugger",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noir_greybox_fuzzer",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noir_lsp",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_abi",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_arena",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_artifacts",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_artifacts_info",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_driver",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_errors",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_evaluator",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_frontend",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_printable_type",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_span",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "whir",
+          "source": "git+https://github.com/worldfnd/whir.git?rev=d2b16529d0a4fad4f53d088281e9062898d35f5b#d2b16529d0a4fad4f53d088281e9062898d35f5b"
+        }
+      ],
+      "node_version": "24.15.0",
+      "wasm_bindgen_cli": "0.2.113",
+      "go_toolchain": "1.26.8",
+      "rustc": "1.96.0-nightly (d9563937f 2026-03-03)",
+      "build_profile": "release-fast"
+    },
+    "upstream-v1": {
+      "repository": "https://github.com/worldfnd/ProveKit",
+      "commit": "b70237803e8f381083120e76aee5f7f891793b0b",
+      "rust_toolchain": "nightly-2026-03-04",
+      "files": {
+        "Cargo.toml": "eaff6766c86a923125ceecc83371c966f87b532f6640ae607aaa08b2b9f557e8",
+        "Cargo.lock": "3f4d8e0162ab43da125d3ef05ca73646f3654f9728eebd631e3cdc4e01faad24",
+        "rust-toolchain.toml": "c96b7f920714c1422853a726f6fb6a211d36a975366392601422751c39b18139",
+        "recursive-verifier/go.mod": "c2b65b17e18b7ff2d50b5108a6db86017ac67ab670611581ebddc7bc64d4728c",
+        "recursive-verifier/go.sum": "f7c8ba38457bf8e37e36f1562fed2cb301537911e28845abe44c08adb133da86"
+      },
+      "cargo_git_revisions": [],
+      "node_version": "24.15.0",
+      "wasm_bindgen_cli": "0.2.113",
+      "go_toolchain": "1.26.8",
+      "rustc": "1.96.0-nightly (d9563937f 2026-03-03)",
+      "build_profile": "release-fast"
+    },
+    "upstream-mavros": {
+      "repository": "https://github.com/reilabs/mavros",
+      "commit": "a4f2a3d7aa430a27238bef401f772bfb9b2d0d01",
+      "rust_toolchain": "1.96.0",
+      "llvm_version": "22.1.4",
+      "noir_revision": "59467ac7c66cc27dcf70edc22a9d8b655a9fdf76",
+      "files": {
+        "Cargo.toml": "4415375646804001fa0db6e6246346c5356a8047f7aa0c22714258e6d5c92939",
+        "Cargo.lock": "e2c0b11a9fb132113982546bf24acc6364772fd8b9e37ecea5acd7b0af776659",
+        "compiler/Cargo.toml": "368ef530873e7951769a977a8cdc27aad2df166628f95ce0c1780fe9fade5803"
+      }
+    },
+    "upstream-recursive": {
+      "repository": "https://github.com/worldfnd/ProveKit",
+      "commit": "98cc5cf1a6ee42ce53c5373cbc1f166a8f4251b6",
+      "rust_toolchain": "nightly-2026-03-04",
+      "files": {
+        "Cargo.toml": "3bda466a20e427c20d826bc6b87f575870b69d245d6f676a3215fbf0f299d60c",
+        "Cargo.lock": "f29fe729fd1a2e402d93ecd76328f34f647c81b2f41f08d8129e3a2f13f744d7",
+        "rust-toolchain.toml": "2506204e4e837ad77a678b9e22b81b873e5b1eff40c47d6df0aeb7d00c51ac82",
+        "recursive-verifier/go.mod": "01d20cb3b0c47ba26ebdb38075d2bf42923b297e3fc73ecff7df6051fb37f824",
+        "recursive-verifier/go.sum": "c9519e6f98c3d289549fd77b4a45541f7bb6fb7bf4415ab773cf9c99198c7a5a"
+      }
+    }
+  },
+  "noir_libraries": {
+    "zkpassport/noir-ecdsa": {
+      "tag": "v0.5.0",
+      "commit": "94ab77ed0cdc99309115fae383eb011af2bd0f48",
+      "manifest_sha256": "a41007ec7aabcee73b65413983253bc947052f8f38e77fcdc89e07bbf716694e"
+    },
+    "zkpassport/noir_bigcurve": {
+      "tag": "v0.14.0-2",
+      "commit": "42c995b5652463ba22c8e2205298f99af057254b",
+      "manifest_sha256": "00556cb11777b56e6378c92cde9fc291908b49b0bb28e66c74a4fcf0ed361044"
+    },
+    "zkpassport/noir-bignum": {
+      "tag": "v0.10.0-2",
+      "commit": "a5fe5b5676e2b2589199160705a588ba779a1eb5",
+      "manifest_sha256": "5bf861735de8ff3a6be84f7f5b7c69117381ea643d2a65fd47bb3246eb3e3be7"
+    },
+    "noir-lang/poseidon": {
+      "tag": "v0.3.0",
+      "commit": "0880c371e88e583d39515fd3f877538657ac41eb",
+      "manifest_sha256": "551d27ec7bf58e6e40896ee424210ac0f3724b29c05068cf34fef3ea8ca1b57a"
+    },
+    "noir-lang/sha256": {
+      "tag": "v0.3.0",
+      "commit": "9442e5b6856f98b2ec029882d7e90199ecff91ba",
+      "manifest_sha256": "b74e83c6dd7560e15a7c7fb5352f1a64d81e44d0981f4281115e510e3efe550f"
+    }
+  },
+  "toolchains": {
+    "nargo_beta19": {
+      "url": "https://github.com/noir-lang/noir/releases/download/v1.0.0-beta.19/nargo-aarch64-apple-darwin.tar.gz",
+      "sha256": "3d02143efcc06a5c991f69bb6bb770e639230549d64f35ed13defb44420b7a75"
+    },
+    "openssl": "4.1.0 23 Oct 2026",
+    "execution": "native CPU unless browser result explicitly identified",
+    "comparison_threads": "upstream default Rayon thread count; no thread override",
+    "mavros_rust": "1.96.0",
+    "mavros_llvm": "22.1.4",
+    "go": "1.26.8",
+    "browser": "157.0.8103.52",
+    "os": "macOS 15.7.4 arm64",
+    "cpu": "Apple M4 Pro",
+    "logical_cpus": 14,
+    "installed_ram_bytes": 51539607552
+  },
+  "acceptance": {
+    "fallback_inner_proof_native": "pass",
+    "fallback_inner_proof_desktop_cpu_wasm": "pass",
+    "fallback_fixture_checks": true,
+    "full_passkey_recovery": "not implemented",
+    "smoke_groth16_wrapper": "historical execution pass; unpatched verifier has known parameter-binding and PoW gaps",
+    "wrapper_boundary_checks": true,
+    "exact_recovery_proof_wrapped": "pass",
+    "physical_mobile_time": "unverified",
+    "physical_mobile_attributable_memory": "unverified",
+    "dual_payment_harness": "out of revised scope",
+    "production_deployment": false,
+    "full_service_latency": "deferred at user request"
+  },
+  "primitives": [
+    {
+      "name": "library-p256",
+      "prove": {
+        "samples": 5,
+        "median_ms": 771.9528751913458,
+        "max_process_rss_bytes": 422789120
+      },
+      "verify": {
+        "samples": 5,
+        "median_ms": 257.8428329434246,
+        "max_process_rss_bytes": 123617280
+      },
+      "artifacts": [
+        {
+          "path": "artifacts/library-p256.pkp",
+          "bytes": 856397,
+          "sha256": "d544e09922a57e87f43112bde8206bc58711fdbdcb192d1b2925962adbfb5b46"
+        },
+        {
+          "path": "artifacts/library-p256.pkv",
+          "bytes": 1484281,
+          "sha256": "2ed55786946ab718dfa13f56bd5dfe8daa5253ff18b9b8607cbb3408992c9a86"
+        },
+        {
+          "path": "artifacts/library-p256-proof.json",
+          "bytes": 671330,
+          "sha256": "b33e5f567715eb26b62579c39763fae51b5317128746a340da77a50c47e23122"
+        }
+      ]
+    },
+    {
+      "name": "mavros-p256-public",
+      "prove": {
+        "samples": 5,
+        "median_ms": 604.442791081965,
+        "max_process_rss_bytes": 623951872
+      },
+      "verify": {
+        "samples": 5,
+        "median_ms": 295.74312502518296,
+        "max_process_rss_bytes": 221265920
+      },
+      "artifacts": [
+        {
+          "path": "artifacts/mavros-p256-public.pkp",
+          "bytes": 70909,
+          "sha256": "ab1fa62d24806d62a66a5d2d8deda0a60b29b52fab1386f283367cfcd158e682"
+        },
+        {
+          "path": "artifacts/mavros-p256-public.pkv",
+          "bytes": 4282060,
+          "sha256": "aba2bbbf21dddcd0940fcd051cc4d55d760e4862959b542f4dbb0b7acfd84579"
+        },
+        {
+          "path": "artifacts/mavros-p256-public-proof.json",
+          "bytes": 698806,
+          "sha256": "ba162da1bca139e74d3e68c62f0b6bec69498ca295a6ca9b9e2d37b534f55010"
+        }
+      ]
+    },
+    {
+      "name": "library-k1",
+      "prove": {
+        "samples": 5,
+        "median_ms": 725.7445419672877,
+        "max_process_rss_bytes": 414269440
+      },
+      "verify": {
+        "samples": 5,
+        "median_ms": 259.4065840821713,
+        "max_process_rss_bytes": 124239872
+      },
+      "artifacts": [
+        {
+          "path": "artifacts/library-k1.pkp",
+          "bytes": 842149,
+          "sha256": "fb69949c677ea1980d47628aada419f1cb2fe94ce626af2db55880f306fa94ac"
+        },
+        {
+          "path": "artifacts/library-k1.pkv",
+          "bytes": 1483451,
+          "sha256": "457845d41d13193bbd8a1cb9bb8ac26bfc17a256c854e97fdc0c7eed36e5d1b1"
+        },
+        {
+          "path": "artifacts/library-k1-proof.json",
+          "bytes": 671670,
+          "sha256": "a87af0587d018249e93f1e86e5b9aa8afee78789b9444c5cb5b8d085c3b4e5e5"
+        }
+      ]
+    },
+    {
+      "name": "mavros-k1-public",
+      "prove": {
+        "samples": 5,
+        "median_ms": 595.545208081603,
+        "max_process_rss_bytes": 616775680
+      },
+      "verify": {
+        "samples": 5,
+        "median_ms": 298.58970805071294,
+        "max_process_rss_bytes": 213204992
+      },
+      "artifacts": [
+        {
+          "path": "artifacts/mavros-k1-public.pkp",
+          "bytes": 70965,
+          "sha256": "16c7fea7a9bf8f0f283fcf7ca719672c68f2bd7c6d984c214dde3a4a0fcfb854"
+        },
+        {
+          "path": "artifacts/mavros-k1-public.pkv",
+          "bytes": 4296633,
+          "sha256": "3a0dd7d8a1b97ba41b6db1e7d70760a480a5e0c46f4f867458c8b46d8e3ec9da"
+        },
+        {
+          "path": "artifacts/mavros-k1-public-proof.json",
+          "bytes": 699618,
+          "sha256": "25e793747a9f7d8241ff963ffbd0da8805dcf8b9523225f27665c39b2f416682"
+        }
+      ]
+    }
+  ],
+  "validation": {
+    "recovery_checks": 42,
+    "mavros_state_checks": 44,
+    "ecdsa_checks": 80,
+    "wrapper_checks": 13,
+    "repository": "See results/compatible-final-validation.json; results/final-validation.json preserves the earlier checks.",
+    "compatible_recovery_checks": 42,
+    "compatible_lowering_tests": 7,
+    "matrix_positive_assignments": 12,
+    "matrix_changed_output_rejections": 396,
+    "recovery_wrapper_local_checks": 45,
+    "recovery_wrapper_http_partial_checks": 47
+  },
+  "failures_preserved": [
+    "results/initial-summary.json",
+    "results/recovery-checks-initial.json",
+    "results/mavros-checks-initial.json",
+    "INITIAL_REPORT.md",
+    "COMPATIBILITY.md",
+    "results/recovery-recursive-compile-initial.json",
+    "results/recovery-recursive-compile-ownership.json",
+    "results/recovery-recursive-prepare-current-acir.json",
+    "results/recovery-compatible-recursive-check.json",
+    "results/recovery-compatible-unbound-setup.json"
+  ],
+  "measurement_limits": [
+    "Native CLI process RSS is not total attributable page/worker RAM.",
+    "No physical iPhone 13 or Pixel 6 runs.",
+    "Later browser runs are same-page HTTP-cache eligible, not a controlled WAN benchmark.",
+    "R1CS constraints and BB gates are not equivalent units.",
+    "No capacities 5 or 20, passkey recovery, Solidity gas, or wrapper aggregation measurement.",
+    "The compatible browser proof and wrapper use one protocol. Previous main-protocol and smoke-wrapper measurements remain separate.",
+    "Development setup ran alongside documentation and small validation commands on a shared desktop. One extra browser service fixture ran during key serialization; the five primary browser runs preceded setup.",
+    "Runtime GOMEMLIMIT is a Go GC target, not an OS RAM cap.",
+    "The browser proof was transferred from the test driver to the local CLI; a production wallet UI was not built.",
+    "The optional HTTP latency run was stopped at the user request after the required wrapping and 45 local checks had passed. No completed service latency or second-proof key-reuse result is claimed."
+  ],
+  "previous_pipeline": {
+    "recovery": {
+      "capacity": 1,
+      "occupancy": 1,
+      "public_input_fields": 28,
+      "r1cs_constraints": 620181,
+      "real_witnesses": 811574,
+      "witness_mode": "zk",
+      "hash": "skyscraper",
+      "registry_constant": "7",
+      "creation_evidence_bounds": {
+        "note_hashes": 64,
+        "nullifiers": 64,
+        "withdrawals": 8,
+        "logs": 64,
+        "log_fields": 16,
+        "packed_log_slots": 1088,
+        "transaction_path_depth": 13
+      },
+      "native_prove": {
+        "schema": "oxide.provekit-command.v1",
+        "timestamp_utc": "2026-11-12T13:21:25.126327+00:00",
+        "command": [
+          "upstream/target/release-fast/provekit-cli",
+          "prove",
+          "-p",
+          "artifacts/recovery-fallback.pkp",
+          "-i",
+          "artifacts/recovery-fallback-input.toml",
+          "-o",
+          "artifacts/recovery-fallback-proof.json"
+        ],
+        "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+        "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+        "elapsed_ms": 3162.772208917886,
+        "exit_code": 0,
+        "child_user_cpu_seconds": 5.753228,
+        "child_system_cpu_seconds": 0.683014,
+        "child_maxrss_os_value": 1470332928,
+        "maxrss_unit": "bytes",
+        "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+        "log_sha256": "74d56b8d0ef4b0d0563839fa58d988e131e98e2afe2a3655710321974acbbbef"
+      },
+      "native_verify": {
+        "schema": "oxide.provekit-command.v1",
+        "timestamp_utc": "2026-11-12T13:21:58.700370+00:00",
+        "command": [
+          "upstream/target/release-fast/provekit-cli",
+          "verify",
+          "-v",
+          "artifacts/recovery-fallback.pkv",
+          "--proof",
+          "artifacts/recovery-fallback-proof.json"
+        ],
+        "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+        "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+        "elapsed_ms": 430.5147500708699,
+        "exit_code": 0,
+        "child_user_cpu_seconds": 0.862217,
+        "child_system_cpu_seconds": 0.259809,
+        "child_maxrss_os_value": 677593088,
+        "maxrss_unit": "bytes",
+        "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+        "log_sha256": "e6da1bc5046939fd500063763c0fd256a25fb9719f8be0cebfb0779d643df24f"
+      },
+      "browser_runs": [
+        {
+          "type": "result",
+          "stages": {
+            "runtimeMS": 21.044999837875366,
+            "artifactMS": 19.619999885559082,
+            "keyDecodeMS": 2147.2750000953674,
+            "witnessMS": 1261.2000000476837,
+            "proveMS": 9302.990000009537,
+            "verifyMS": 1125.4349999427795
+          },
+          "constraints": 620181,
+          "witnesses": 811574,
+          "negatives": {
+            "alteredClaimRejected": true,
+            "truncatedProofRejected": true,
+            "malformedProofRejected": true
+          },
+          "totalMS": 14470.430000066757,
+          "proofBytes": 696175,
+          "proofSHA256": "e0ca0cccb0c6e56c2026e063a12c5782e994ebe20f2f1a0097ab83b36d35dc18",
+          "cache": "fresh browser context over localhost"
+        },
+        {
+          "type": "result",
+          "stages": {
+            "runtimeMS": 18.730000019073486,
+            "artifactMS": 22.774999856948853,
+            "keyDecodeMS": 1803.9199998378754,
+            "witnessMS": 1221.2000000476837,
+            "proveMS": 9390.164999961853,
+            "verifyMS": 1132.125
+          },
+          "constraints": 620181,
+          "witnesses": 811574,
+          "negatives": {
+            "alteredClaimRejected": true,
+            "truncatedProofRejected": true,
+            "malformedProofRejected": true
+          },
+          "totalMS": 14196.93499994278,
+          "proofBytes": 695535,
+          "proofSHA256": "3d1d93516ad18d46d11f92b20fbd349dd68b4ff1d7272d08361a0d7e84ff0f92",
+          "cache": "same-page HTTP cache eligible; new worker"
+        },
+        {
+          "type": "result",
+          "stages": {
+            "runtimeMS": 18.480000019073486,
+            "artifactMS": 23.62999987602234,
+            "keyDecodeMS": 1837.4550001621246,
+            "witnessMS": 1256.4800000190735,
+            "proveMS": 9341.420000076294,
+            "verifyMS": 1126.8250000476837
+          },
+          "constraints": 620181,
+          "witnesses": 811574,
+          "negatives": {
+            "alteredClaimRejected": true,
+            "truncatedProofRejected": true,
+            "malformedProofRejected": true
+          },
+          "totalMS": 14205.72000002861,
+          "proofBytes": 695703,
+          "proofSHA256": "2b6e4b71cb007c9f02947a49420cde6a8407c070dd58c86945b5047f0d347c3e",
+          "cache": "same-page HTTP cache eligible; new worker"
+        },
+        {
+          "type": "result",
+          "stages": {
+            "runtimeMS": 14.72000002861023,
+            "artifactMS": 18.84499979019165,
+            "keyDecodeMS": 1806.6749999523163,
+            "witnessMS": 1240.3300001621246,
+            "proveMS": 9322.19000005722,
+            "verifyMS": 1135.539999961853
+          },
+          "constraints": 620181,
+          "witnesses": 811574,
+          "negatives": {
+            "alteredClaimRejected": true,
+            "truncatedProofRejected": true,
+            "malformedProofRejected": true
+          },
+          "totalMS": 14137.27999997139,
+          "proofBytes": 695407,
+          "proofSHA256": "825756dcfba855632b0d11b101191665b18608e740b9b5e9140585a8d4eac2ed",
+          "cache": "same-page HTTP cache eligible; new worker"
+        },
+        {
+          "type": "result",
+          "stages": {
+            "runtimeMS": 16.005000114440918,
+            "artifactMS": 21.09999990463257,
+            "keyDecodeMS": 1807.5950000286102,
+            "witnessMS": 1241.164999961853,
+            "proveMS": 9355.014999866486,
+            "verifyMS": 1135.1500000953674
+          },
+          "constraints": 620181,
+          "witnesses": 811574,
+          "negatives": {
+            "alteredClaimRejected": true,
+            "truncatedProofRejected": true,
+            "malformedProofRejected": true
+          },
+          "totalMS": 14176.234999895096,
+          "proofBytes": 695407,
+          "proofSHA256": "d0e232797a57dbc8b0abc85804759f5fffbc18b14d92154f4ed7e0ecc49c1fc8",
+          "cache": "same-page HTTP cache eligible; new worker"
+        }
+      ],
+      "browser_native_cross_verify": true,
+      "artifacts": [
+        {
+          "path": "artifacts/recovery-fallback.pkp",
+          "bytes": 6882805,
+          "sha256": "9af57fd4b4c345ce382170f967d9ee98f0d63fb66b40f25d1596fdf6018083db"
+        },
+        {
+          "path": "artifacts/recovery-fallback.pkv",
+          "bytes": 8031266,
+          "sha256": "6a0a03c7b9e0cba1fa67b01a088d6ac990dc3c5a986cb22ec20018063ce946aa"
+        },
+        {
+          "path": "artifacts/recovery-fallback-proof.json",
+          "bytes": 697366,
+          "sha256": "81c61867c7f640b1d3c0eb93ab642358d1b2eb491f10e7b4948f0471647e6427"
+        }
+      ],
+      "source": [
+        {
+          "path": "circuits/recovery_fallback/src/main.nr",
+          "bytes": 9922,
+          "sha256": "cf1602d51923b30f4ff1d258c531b9f654d2ab99ae41b9dc7d59d3434e0cad4a"
+        },
+        {
+          "path": "circuits/recovery_fallback/src/state.nr",
+          "bytes": 4957,
+          "sha256": "bddcb814ebf8956853e3e22cc2a495c77c1fe02b9d5822c8259f5f675211fbcc"
+        }
+      ]
+    },
+    "wrapper": {
+      "inner_statement": "synthetic square, one public field",
+      "capacity": null,
+      "occupancy": null,
+      "recursive_r1cs_constraints": 8968881,
+      "setup_run": {
+        "schema": "oxide.provekit-command.v1",
+        "timestamp_utc": "2026-11-12T03:43:24.188401+00:00",
+        "command": [
+          "artifacts/wrap-recursive",
+          "--config",
+          "artifacts/recursive-params.json",
+          "--r1cs",
+          "artifacts/recursive-r1cs.json",
+          "--saveKeys",
+          "artifacts/recursive-smoke-keys"
+        ],
+        "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+        "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+        "elapsed_ms": 793905.7084999513,
+        "exit_code": 0,
+        "child_user_cpu_seconds": 5229.56966,
+        "child_system_cpu_seconds": 102.531762,
+        "child_maxrss_os_value": 21387739136,
+        "maxrss_unit": "bytes",
+        "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+        "log_sha256": "f1a3d37c28979d5d32971a6c174f47a2444c98af10fcf2869eb0c517fe62ff3d"
+      },
+      "saved_key_cli_run": {
+        "schema": "oxide.provekit-command.v1",
+        "timestamp_utc": "2026-11-12T03:49:02.138898+00:00",
+        "command": [
+          "python3",
+          "wrapper-service.py",
+          "wrap",
+          "--manifest",
+          "artifacts/wrapper-smoke-manifest.json",
+          "--request",
+          "artifacts/wrapper-smoke-request.json",
+          "--output",
+          "artifacts/wrapper-smoke-response.json"
+        ],
+        "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+        "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+        "elapsed_ms": 227478.4242499154,
+        "exit_code": 0,
+        "child_user_cpu_seconds": 1996.971467,
+        "child_system_cpu_seconds": 37.167679,
+        "child_maxrss_os_value": 21287583744,
+        "maxrss_unit": "bytes",
+        "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+        "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "http_checks": {
+        "scope": "native smoke wrapper; not wrapped recovery",
+        "all_passed": true,
+        "checks": [
+          {
+            "name": "local-valid-wrapper",
+            "passed": true
+          },
+          {
+            "name": "unknown-circuit",
+            "passed": true,
+            "http_status": 400
+          },
+          {
+            "name": "mismatched-claim",
+            "passed": true,
+            "http_status": 400
+          },
+          {
+            "name": "witness-upload",
+            "passed": true,
+            "http_status": 400
+          },
+          {
+            "name": "caller-artifact-url",
+            "passed": true,
+            "http_status": 400
+          },
+          {
+            "name": "bad-proof-fields",
+            "passed": true,
+            "http_status": 400
+          },
+          {
+            "name": "duplicate-json-keys",
+            "passed": true
+          },
+          {
+            "name": "wrong-wrapper-key-pin",
+            "passed": true
+          },
+          {
+            "name": "malformed-response",
+            "passed": true
+          },
+          {
+            "name": "substituted-response-claim",
+            "passed": true
+          },
+          {
+            "name": "corrupt-groth16-proof",
+            "passed": true
+          },
+          {
+            "name": "service-unavailable",
+            "passed": true
+          },
+          {
+            "name": "http-second-proof-same-key",
+            "passed": true,
+            "elapsed_ms": 227475.38812481798,
+            "request_bytes": 1500984,
+            "response_bytes": 371,
+            "public_claim_fields": 1,
+            "top_level_request_fields": [
+              "circuit_id",
+              "proof",
+              "public_claim"
+            ]
+          }
+        ]
+      },
+      "dev_setup": true,
+      "proof_bytes": 196,
+      "response_bytes": 371,
+      "key_loading_ms": null,
+      "steady_state_resident_proving_ms": null,
+      "concurrency_tested": 1,
+      "groth16_prover_log_ms": 18063.977542,
+      "groth16_verifier_log_ms": 1.525167,
+      "solidity_gas": null
+    },
+    "limitations": "The main-protocol recovery proof and square wrapper use incompatible protocols. The historical unpatched square wrapper has the domain-parameter and PoW gaps described in COMPATIBILITY.md; its measurements establish execution only."
+  },
+  "compatible_dependencies": {
+    "base_commit": "98cc5cf1a6ee42ce53c5373cbc1f166a8f4251b6",
+    "frontend_source_commit": "a1354df03d6e40db0a22bbff81c74033cf694b43",
+    "noir_commit": "40d6574f851d926f93e0c3a271bac3e6e82ac905",
+    "whir_commit": "0aeaa7f337c743d9ddfcb9d909628d6491e3355c",
+    "changes": [
+      "provekit/common/src/utils/mod.rs",
+      "provekit/prover/src/input_utils.rs",
+      "provekit/r1cs-compiler/src/msm/mod.rs",
+      "provekit/r1cs-compiler/src/msm/scalar_relation.rs",
+      "provekit/r1cs-compiler/src/noir_proof_scheme.rs",
+      "provekit/r1cs-compiler/src/noir_to_r1cs.rs",
+      "tooling/cli/src/cmd/circuit_stats/display.rs",
+      "tooling/cli/src/cmd/circuit_stats/memory.rs",
+      "tooling/cli/src/cmd/circuit_stats/mod.rs",
+      "tooling/cli/src/cmd/circuit_stats/stats_collector.rs",
+      "Cargo.toml",
+      "provekit/r1cs-compiler/Cargo.toml"
+    ],
+    "purpose": "Use existing beta.26 recovery ACIR with the paired hiding protocol. No WHIR/Spartan or Go recursive-verifier code changed. Backport upstream ACIR/MSM canonicality handling and CLI statistics; convert field representations through canonical bytes.",
+    "hashes": {
+      "recursive-noir26.Cargo.lock": "58f84a7bfda7e88783fcb1c26d610181024037e0fbb49bf527af4dfd6ef1be34",
+      "recursive-noir26.patch": "dcd3b5be339a5b3a4ed30e41baf3a41d9fe75672eba5f0bf5b76acb858c1a361"
+    }
+  },
+  "recovery": {
+    "capacity": 1,
+    "occupancy": 1,
+    "public_input_fields": 28,
+    "r1cs_constraints": 620139,
+    "real_witnesses": 811591,
+    "witness_mode": "paired WhirZkConfig",
+    "hash": "skyscraper",
+    "registry_constant": "7",
+    "creation_evidence_bounds": {
+      "note_hashes": 64,
+      "nullifiers": 64,
+      "withdrawals": 8,
+      "logs": 64,
+      "log_fields": 16,
+      "packed_log_slots": 1088,
+      "transaction_path_depth": 13
+    },
+    "native_prove": {
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T14:37:17.757849+00:00",
+      "command": [
+        "artifacts/recursive-noir26-src/target/release-fast/provekit-cli",
+        "prove",
+        "artifacts/recovery-compatible.pkp",
+        "artifacts/recovery-fallback-input.toml",
+        "--out",
+        "artifacts/recovery-compatible-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 3651.794291101396,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 9.162013,
+      "child_system_cpu_seconds": 0.8750439999999999,
+      "child_maxrss_os_value": 1472462848,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "f396f7e54118e4245a4c684504a727fa89f6abd9a157ae105fffb6f95ddaeb4b"
+    },
+    "native_verify": {
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T14:37:26.209365+00:00",
+      "command": [
+        "artifacts/recursive-noir26-src/target/release-fast/provekit-cli",
+        "verify",
+        "artifacts/recovery-compatible.pkv",
+        "artifacts/recovery-compatible-proof.json"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 1679.5764160342515,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 1.606462,
+      "child_system_cpu_seconds": 1.1593579999999999,
+      "child_maxrss_os_value": 796655616,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "0ac0440dd19791bb1f517b7eaf790575896dbf7fd9116e1205022aff59ec7eeb"
+    },
+    "browser_runs": [
+      {
+        "type": "result",
+        "stages": {
+          "runtimeMS": 18.424999952316284,
+          "artifactMS": 20.619999885559082,
+          "keyDecodeMS": 2176.8049998283386,
+          "witnessMS": 1248.625,
+          "proveMS": 18237.06500005722,
+          "verifyMS": 2196.7249999046326
+        },
+        "constraints": 620139,
+        "witnesses": 811591,
+        "negatives": {
+          "alteredClaimRejected": true,
+          "truncatedProofRejected": true,
+          "malformedProofRejected": true
+        },
+        "totalMS": 24530.120000123978,
+        "proofBytes": 4308355,
+        "proofSHA256": "d53265e0759cb7c966a312539a1f0c0b53fd24bc8e66d030bbb94990fcd14f42",
+        "cache": "fresh browser context over localhost"
+      },
+      {
+        "type": "result",
+        "stages": {
+          "runtimeMS": 16.255000114440918,
+          "artifactMS": 18.680000066757202,
+          "keyDecodeMS": 2227.880000114441,
+          "witnessMS": 1270.0599999427795,
+          "proveMS": 18666.805000066757,
+          "verifyMS": 2203.005000114441
+        },
+        "constraints": 620139,
+        "witnesses": 811591,
+        "negatives": {
+          "alteredClaimRejected": true,
+          "truncatedProofRejected": true,
+          "malformedProofRejected": true
+        },
+        "totalMS": 25046.40499997139,
+        "proofBytes": 4309635,
+        "proofSHA256": "1c44c7a5cb4ff9f5e55aec60d32365777a5c9a7e213d18eb28c3dcf55520cd68",
+        "cache": "same-page HTTP cache eligible; new worker"
+      },
+      {
+        "type": "result",
+        "stages": {
+          "runtimeMS": 16.84999990463257,
+          "artifactMS": 19.825000047683716,
+          "keyDecodeMS": 2206.5049998760223,
+          "witnessMS": 1270.5049998760223,
+          "proveMS": 18596.359999895096,
+          "verifyMS": 2206.585000038147
+        },
+        "constraints": 620139,
+        "witnesses": 811591,
+        "negatives": {
+          "alteredClaimRejected": true,
+          "truncatedProofRejected": true,
+          "malformedProofRejected": true
+        },
+        "totalMS": 24950.955000162125,
+        "proofBytes": 4308483,
+        "proofSHA256": "38df86826eac3c79126fad9316de235d2a06b21161308d2f8a38fde992f7b385",
+        "cache": "same-page HTTP cache eligible; new worker"
+      },
+      {
+        "type": "result",
+        "stages": {
+          "runtimeMS": 18.33999991416931,
+          "artifactMS": 20.980000019073486,
+          "keyDecodeMS": 2225.864999771118,
+          "witnessMS": 1277.079999923706,
+          "proveMS": 18717.075000047684,
+          "verifyMS": 2216.7350001335144
+        },
+        "constraints": 620139,
+        "witnesses": 811591,
+        "negatives": {
+          "alteredClaimRejected": true,
+          "truncatedProofRejected": true,
+          "malformedProofRejected": true
+        },
+        "totalMS": 25113.46999979019,
+        "proofBytes": 4303875,
+        "proofSHA256": "f8cb91c1cab2c365b8b25f57aaa70937aa93e1b0d0795af086e885cc912439a0",
+        "cache": "same-page HTTP cache eligible; new worker"
+      },
+      {
+        "type": "result",
+        "stages": {
+          "runtimeMS": 17.47000002861023,
+          "artifactMS": 21.625,
+          "keyDecodeMS": 2244.5099999904633,
+          "witnessMS": 1287.3150000572205,
+          "proveMS": 18729.34499979019,
+          "verifyMS": 2212.954999923706
+        },
+        "constraints": 620139,
+        "witnesses": 811591,
+        "negatives": {
+          "alteredClaimRejected": true,
+          "truncatedProofRejected": true,
+          "malformedProofRejected": true
+        },
+        "totalMS": 25161.150000095367,
+        "proofBytes": 4310235,
+        "proofSHA256": "234ddc4b542115d2aa2ddb4b6666d014e14e463bee359f492a4ac8dcba2831c9",
+        "cache": "same-page HTTP cache eligible; new worker"
+      }
+    ],
+    "browser_native_cross_verify": true,
+    "artifacts": [
+      {
+        "path": "artifacts/recovery-compatible.pkp",
+        "bytes": 7233773,
+        "sha256": "6ec0f589ae48bdc66fa0e7377ba28a22b2182ee55127628ac6cef0e47454e0e2"
+      },
+      {
+        "path": "artifacts/recovery-compatible.pkv",
+        "bytes": 7983284,
+        "sha256": "cc0a986b7796b8ceeec04e3f11b5dc71dde8227d6f60e28056df2465b26ba630"
+      },
+      {
+        "path": "artifacts/recovery-compatible-proof.json",
+        "bytes": 4309378,
+        "sha256": "900fb4096dbd105fa7c4318b892ffdf3acfb9a3ef63cbe7f9a87dcd7ad6bf40c"
+      },
+      {
+        "path": "artifacts/browser-recovery-compatible-proof.json",
+        "bytes": 4308355,
+        "sha256": "d53265e0759cb7c966a312539a1f0c0b53fd24bc8e66d030bbb94990fcd14f42"
+      }
+    ],
+    "source": [
+      {
+        "path": "circuits/recovery_fallback/src/main.nr",
+        "bytes": 9922,
+        "sha256": "cf1602d51923b30f4ff1d258c531b9f654d2ab99ae41b9dc7d59d3434e0cad4a"
+      },
+      {
+        "path": "circuits/recovery_fallback/src/state.nr",
+        "bytes": 4957,
+        "sha256": "bddcb814ebf8956853e3e22cc2a495c77c1fe02b9d5822c8259f5f675211fbcc"
+      }
+    ],
+    "prepare": {
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T14:37:07.959939+00:00",
+      "command": [
+        "artifacts/recursive-noir26-src/target/release-fast/provekit-cli",
+        "prepare",
+        "circuits/recovery_fallback/target/recovery_fallback.json",
+        "--hash",
+        "skyscraper",
+        "--pkp",
+        "artifacts/recovery-compatible.pkp",
+        "--pkv",
+        "artifacts/recovery-compatible.pkv"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 83345.17508302815,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 81.592639,
+      "child_system_cpu_seconds": 1.661129,
+      "child_maxrss_os_value": 2281848832,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "b5bf3ed7d425fc9e033ee9889c6daa12d3fbb90688528655dd2c2c6047172cd0"
+    }
+  },
+  "wrapper": {
+    "inner_statement": "same one-note fallback recovery with full bounded creation evidence",
+    "capacity": 1,
+    "occupancy": 1,
+    "public_claim_fields": 28,
+    "outer_public_fields": 1,
+    "recursive_r1cs_constraints": 33177348,
+    "original_recursive_r1cs_constraints": 59194664,
+    "compile": {
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T16:28:21.957576+00:00",
+      "command": [
+        "artifacts/wrap-recovery-bound",
+        "--config",
+        "artifacts/recovery-compatible-browser-params.json",
+        "--r1cs",
+        "artifacts/recovery-compatible-r1cs.json",
+        "--ccs",
+        "artifacts/recovery-compatible.ccs"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "runtime_configuration": {
+        "GOMEMLIMIT": "18000000000",
+        "OXIDE_WRAPPER_COMPILE_ONLY": "1"
+      },
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 113200.1198749058,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 224.378744,
+      "child_system_cpu_seconds": 29.390571,
+      "child_maxrss_os_value": 22897721344,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "eee2662f95121bb84648647cdfe569ce1fb29da7fa1b8d3d287908f0a283bf59"
+    },
+    "setup_run": {
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T17:08:17.244003+00:00",
+      "command": [
+        "artifacts/wrap-recovery-bound",
+        "--config",
+        "artifacts/recovery-compatible-browser-params.json",
+        "--r1cs",
+        "artifacts/recovery-compatible-r1cs.json",
+        "--saveKeys",
+        "artifacts/recovery-compatible-keys"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "runtime_configuration": {
+        "GOMEMLIMIT": "32000000000",
+        "OXIDE_WRAPPER_CCS": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recovery-compatible.ccs"
+      },
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 2375677.0730828866,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 16012.567796,
+      "child_system_cpu_seconds": 376.723203,
+      "child_maxrss_os_value": 27257044992,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "0fadeac23d1181a5654431bbafff72f142681e92204a978efb13239dfb83f085"
+    },
+    "matrix_differential_tests": {
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T15:59:59.505293+00:00",
+      "command": [
+        "/tmp/oxide-gnark-toolchain/go/bin/go",
+        "-C",
+        "upstream-recursive/recursive-verifier",
+        "test",
+        "-mod=readonly",
+        "-overlay",
+        "../../artifacts/wrapper-overlay-recovery/overlay.json",
+        "./app/circuit",
+        "-run",
+        "TestOxideMatrix",
+        "-count=1"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 1319.7007500566542,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.431815,
+      "child_system_cpu_seconds": 1.111761,
+      "child_maxrss_os_value": 315015168,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "b1d21fbb759e579ce44b488acdb2eb9c4f2ddebe72180636b18868176bdaefaf"
+    },
+    "binding_tests": {
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T16:25:47.084092+00:00",
+      "command": [
+        "/tmp/oxide-gnark-toolchain/go/bin/go",
+        "-C",
+        "upstream-recursive/recursive-verifier",
+        "test",
+        "-mod=readonly",
+        "-overlay",
+        "../../artifacts/wrapper-overlay-recovery/overlay.json",
+        "./app/circuit",
+        "-run",
+        "TestOxide",
+        "-count=1",
+        "-v"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "runtime_configuration": {},
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 6372.812292072922,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 29.124567,
+      "child_system_cpu_seconds": 1.224493,
+      "child_maxrss_os_value": 338771968,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "ac3aa0b27911079035fe4780a2770d0640600b9ac0e40e408540ab13f0517a73"
+    },
+    "local_checks": {
+      "scope": "actual bounded one-note fallback recovery wrapper",
+      "all_passed": true,
+      "checks": [
+        {
+          "name": "valid-browser-recovery-wrapper",
+          "passed": true
+        },
+        {
+          "name": "statement-identity-independent-of-operator-binary",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-0",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-1",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-2",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-3",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-4",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-5",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-6",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-7",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-8",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-9",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-10",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-11",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-12",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-13",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-14",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-15",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-16",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-17",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-18",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-19",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-20",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-21",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-22",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-23",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-24",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-25",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-26",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-27",
+          "passed": true
+        },
+        {
+          "name": "unknown-circuit",
+          "passed": true
+        },
+        {
+          "name": "mismatched-claim",
+          "passed": true
+        },
+        {
+          "name": "witness-upload",
+          "passed": true
+        },
+        {
+          "name": "caller-artifact-url",
+          "passed": true
+        },
+        {
+          "name": "bad-proof-fields",
+          "passed": true
+        },
+        {
+          "name": "noncanonical-claim",
+          "passed": true
+        },
+        {
+          "name": "duplicate-json-keys",
+          "passed": true
+        },
+        {
+          "name": "malformed-response",
+          "passed": true
+        },
+        {
+          "name": "duplicate-response-fields",
+          "passed": true
+        },
+        {
+          "name": "trailing-response",
+          "passed": true
+        },
+        {
+          "name": "corrupt-groth16-proof",
+          "passed": true
+        },
+        {
+          "name": "padded-groth16-proof",
+          "passed": true
+        },
+        {
+          "name": "actual-other-wrapper-key",
+          "passed": true
+        },
+        {
+          "name": "actual-other-inner-key",
+          "passed": true
+        },
+        {
+          "name": "service-unavailable",
+          "passed": true
+        }
+      ]
+    },
+    "http_checks": {
+      "scope": "actual bounded one-note fallback recovery wrapper",
+      "all_passed": false,
+      "checks": [
+        {
+          "name": "valid-browser-recovery-wrapper",
+          "passed": true
+        },
+        {
+          "name": "statement-identity-independent-of-operator-binary",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-0",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-1",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-2",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-3",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-4",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-5",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-6",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-7",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-8",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-9",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-10",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-11",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-12",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-13",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-14",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-15",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-16",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-17",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-18",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-19",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-20",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-21",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-22",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-23",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-24",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-25",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-26",
+          "passed": true
+        },
+        {
+          "name": "groth16-public-field-27",
+          "passed": true
+        },
+        {
+          "name": "unknown-circuit",
+          "passed": true
+        },
+        {
+          "name": "mismatched-claim",
+          "passed": true
+        },
+        {
+          "name": "witness-upload",
+          "passed": true
+        },
+        {
+          "name": "caller-artifact-url",
+          "passed": true
+        },
+        {
+          "name": "bad-proof-fields",
+          "passed": true
+        },
+        {
+          "name": "noncanonical-claim",
+          "passed": true
+        },
+        {
+          "name": "duplicate-json-keys",
+          "passed": true
+        },
+        {
+          "name": "malformed-response",
+          "passed": true
+        },
+        {
+          "name": "duplicate-response-fields",
+          "passed": true
+        },
+        {
+          "name": "trailing-response",
+          "passed": true
+        },
+        {
+          "name": "corrupt-groth16-proof",
+          "passed": true
+        },
+        {
+          "name": "padded-groth16-proof",
+          "passed": true
+        },
+        {
+          "name": "actual-other-wrapper-key",
+          "passed": true
+        },
+        {
+          "name": "actual-other-inner-key",
+          "passed": true
+        },
+        {
+          "name": "service-unavailable",
+          "passed": true
+        },
+        {
+          "name": "http-other-circuit-transcript",
+          "passed": true
+        },
+        {
+          "name": "concurrent-request-rejected-503",
+          "passed": true
+        }
+      ],
+      "status": "cancelled_on_user_request",
+      "reason": "The user confirmed that successful wrapping is sufficient for this spike and asked to defer service latency testing until a requested next step.",
+      "measurement_validity": "Incomplete HTTP run; do not report its elapsed time or process resource counters as a completed service benchmark."
+    },
+    "dev_setup": true,
+    "proof_bytes": 196,
+    "response_bytes": 370,
+    "manifest": {
+      "schema": "oxide.provekit-wrapper.v1",
+      "identity": "public-statement-v2",
+      "development_setup": true,
+      "statement": "One-note fallback recovery with bounded creation evidence; registry 7",
+      "circuit_id": "bfe4732a7af4db8551ea2aa4928fb25788d52e7e91d72d7d77729c10f5632a3c",
+      "files": {
+        "inner_vk": {
+          "path": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recovery-compatible.pkv",
+          "sha256": "cc0a986b7796b8ceeec04e3f11b5dc71dde8227d6f60e28056df2465b26ba630",
+          "bytes": 7983284
+        },
+        "r1cs": {
+          "path": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recovery-compatible-r1cs.json",
+          "sha256": "eae388a8a5b32656b1472b724e450e877fbb9baf87b99a898ff6597bd4d32171",
+          "bytes": 94931495
+        },
+        "wrapper_pk": {
+          "path": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recovery-compatible-keys/pk_12Nov_12-01-41.bin",
+          "sha256": "e78120fa609cfec06f6f0f33c92fd4cbd4a560409a443eec8d4e12cf313a0a2c",
+          "bytes": 9305102447
+        },
+        "wrapper_vk": {
+          "path": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recovery-compatible-keys/vk_12Nov_12-01-41.bin",
+          "sha256": "19bed044c071b776e5215b53295cbcfbedb312e7e503953daaa6205ce1b08c88",
+          "bytes": 528
+        },
+        "inner_binary": {
+          "path": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recursive-noir26-src/target/release-fast/provekit-cli",
+          "sha256": "b7def8d8a2bdb62832351b6741eb627989eac5d0123149a1c63b54cedcfc745f",
+          "bytes": 18232064
+        },
+        "wrapper_binary": {
+          "path": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/wrap-recovery-bound",
+          "sha256": "7f8dcbc301796af82040c6c9b8f409d2f0ea3ed43c14f28fdc91b9123a7ef408",
+          "bytes": 25552226
+        },
+        "ccs": {
+          "path": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recovery-compatible.ccs",
+          "sha256": "d406d6ab7b26cc23e2ab8a8076895b486f7a3a0121d7f4015068aa76f265dcb8",
+          "bytes": 4035870101
+        }
+      },
+      "protocol_parameters": {
+        "blinded_commitment_whir_config": {
+          "n_rounds": 5,
+          "rate": 2,
+          "n_vars": 19,
+          "folding_factor": [
+            3,
+            3,
+            3,
+            3,
+            3,
+            3
+          ],
+          "ood_samples": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "num_queries": [
+            62,
+            41,
+            31,
+            24,
+            20
+          ],
+          "pow_bits": [
+            9,
+            8,
+            7,
+            6,
+            9
+          ],
+          "pow_thresholds": [
+            18786624067678312,
+            55983906202016720,
+            77984534171686272,
+            254057177368005792,
+            22342747603335828
+          ],
+          "sumcheck_pow_thresholds": [
+            18446744073709551615,
+            18446744073709551615,
+            18446744073709551615,
+            18446744073709551615,
+            18446744073709551615
+          ],
+          "initial_sumcheck_pow_threshold": 18446744073709551615,
+          "initial_skip_pow_threshold": 18446744073709551615,
+          "final_queries": 20,
+          "final_pow_bits": 9,
+          "final_pow_threshold": 27157749354027232,
+          "final_folding_pow_bits": 0,
+          "final_folding_pow_threshold": 18446744073709551615,
+          "domain_generator": "13536764371732269273912573961853310557438878140379554347802702086337840854307",
+          "batch_size": 1,
+          "initial_in_domain_samples": 127
+        },
+        "blinding_commitment_whir_config": {
+          "n_rounds": 3,
+          "rate": 2,
+          "n_vars": 12,
+          "folding_factor": [
+            3,
+            3,
+            3,
+            3
+          ],
+          "ood_samples": [
+            1,
+            1,
+            1
+          ],
+          "num_queries": [
+            62,
+            41,
+            31
+          ],
+          "pow_bits": [
+            9,
+            8,
+            7
+          ],
+          "pow_thresholds": [
+            18786624067678312,
+            55983906202016720,
+            77984534171686272
+          ],
+          "sumcheck_pow_thresholds": [
+            18446744073709551615,
+            18446744073709551615,
+            18446744073709551615
+          ],
+          "initial_sumcheck_pow_threshold": 18446744073709551615,
+          "initial_skip_pow_threshold": 18446744073709551615,
+          "final_queries": 31,
+          "final_pow_bits": 6,
+          "final_pow_threshold": 254057177368005792,
+          "final_folding_pow_bits": 0,
+          "final_folding_pow_threshold": 18446744073709551615,
+          "domain_generator": "20619701001583904760601357484951574588621083236087856586626117568842480512645",
+          "batch_size": 20,
+          "initial_in_domain_samples": 127
+        },
+        "log_num_constraints": 20,
+        "log_num_variables": 19,
+        "log_a_num_terms": 23,
+        "protocol_id": [
+          246,
+          27,
+          216,
+          3,
+          205,
+          232,
+          204,
+          202,
+          45,
+          185,
+          243,
+          186,
+          19,
+          135,
+          196,
+          23,
+          185,
+          43,
+          164,
+          137,
+          72,
+          147,
+          124,
+          10,
+          187,
+          210,
+          8,
+          185,
+          23,
+          28,
+          169,
+          64,
+          160,
+          194,
+          154,
+          11,
+          212,
+          17,
+          173,
+          97,
+          141,
+          105,
+          86,
+          235,
+          134,
+          62,
+          195,
+          172,
+          60,
+          69,
+          224,
+          93,
+          77,
+          75,
+          213,
+          31,
+          170,
+          200,
+          10,
+          162,
+          46,
+          238,
+          118,
+          59
+        ],
+        "num_challenges": 28,
+        "challenge_offsets": [
+          18106,
+          18107,
+          22461,
+          22462,
+          24512,
+          24513,
+          26563,
+          26564,
+          28614,
+          28615,
+          29101,
+          29102,
+          29588,
+          29589,
+          30075,
+          30076,
+          30562,
+          30563,
+          309826,
+          310817,
+          311803,
+          313768,
+          314222,
+          319611,
+          320438,
+          334967,
+          335881,
+          343807
+        ],
+        "w1_size": 330980
+      },
+      "public_input_count": 28
+    },
+    "concurrency_tested": 1,
+    "queue_policy": "No queue; 503 while busy",
+    "solidity_gas": null,
+    "setup_phases_ms": {
+      "key_loading": 0,
+      "constraint_load_or_compile": 3485,
+      "development_setup": 1968223,
+      "groth16_prove": 118857,
+      "groth16_verify": 3
+    },
+    "server_operations": [
+      {
+        "status": 400,
+        "request_bytes": 4308878,
+        "response_bytes": 27,
+        "elapsed_ms": 3.998290980234742
+      },
+      {
+        "status": 400,
+        "request_bytes": 4308878,
+        "response_bytes": 27,
+        "elapsed_ms": 4.111957969143987
+      },
+      {
+        "status": 400,
+        "request_bytes": 4308923,
+        "response_bytes": 27,
+        "elapsed_ms": 3.2773329876363277
+      },
+      {
+        "status": 400,
+        "request_bytes": 4308918,
+        "response_bytes": 27,
+        "elapsed_ms": 3.5662499722093344
+      },
+      {
+        "status": 400,
+        "request_bytes": 4308927,
+        "response_bytes": 27,
+        "elapsed_ms": 4.142208956182003
+      },
+      {
+        "status": 400,
+        "request_bytes": 4308875,
+        "response_bytes": 27,
+        "elapsed_ms": 3.769374918192625
+      },
+      {
+        "operation": "provekit-cli",
+        "elapsed_ms": 615.5424579046667,
+        "exit_code": 1,
+        "user_cpu_seconds": 0.602768,
+        "system_cpu_seconds": 0.395534,
+        "children_maxrss_os_value": 539361280,
+        "phases_ms": {}
+      },
+      {
+        "status": 400,
+        "request_bytes": 1505582,
+        "response_bytes": 27,
+        "elapsed_ms": 629.7319999430329
+      },
+      {
+        "operation": "provekit-cli",
+        "elapsed_ms": 1599.495709175244,
+        "exit_code": 0,
+        "user_cpu_seconds": 1.6061820000000002,
+        "system_cpu_seconds": 1.109087,
+        "children_maxrss_os_value": 821608448,
+        "phases_ms": {}
+      },
+      {
+        "operation": "provekit-cli",
+        "elapsed_ms": 1492.211583070457,
+        "exit_code": 0,
+        "user_cpu_seconds": 0.4555769999999999,
+        "system_cpu_seconds": 1.020704,
+        "children_maxrss_os_value": 821608448,
+        "phases_ms": {}
+      }
+    ],
+    "cancelled_service_run": {
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T17:30:43.703559+00:00",
+      "command": [
+        "python3",
+        "wrapper-service.py",
+        "serve",
+        "--manifest",
+        "artifacts/wrapper-recovery-manifest.json",
+        "--max-successful-jobs",
+        "1"
+      ],
+      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "runtime_configuration": {
+        "GOMEMLIMIT": "32000000000"
+      },
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 683957.9260000028,
+      "exit_code": -2,
+      "child_user_cpu_seconds": 10.841852,
+      "child_system_cpu_seconds": 3.76652,
+      "child_maxrss_os_value": 821608448,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "91b62032f715043c003a8b9a6fd755e3049c9abf3531d615c3087c4345f0c9f4",
+      "status": "cancelled_on_user_request",
+      "reason": "The user confirmed that successful wrapping is sufficient for this spike and asked to defer service latency testing until a requested next step.",
+      "measurement_validity": "Incomplete HTTP run; do not report its elapsed time or process resource counters as a completed service benchmark."
+    },
+    "stopped_candidate_os_sample": {
+      "path": "results/recovery-compatible-setup-sample.txt",
+      "physical_footprint_peak_display": "42.2G",
+      "scope": "Stopped, unbound candidate; peak to sample time, not a whole-run maximum; macOS display units retained"
+    },
+    "setup_os_sample": {
+      "path": "results/recovery-compatible-bound-setup-later-sample.txt",
+      "physical_footprint_peak_display": "42.3G",
+      "scope": "Corrected setup; peak to sample time, not guaranteed whole-run maximum; macOS display units retained"
+    }
+  }
+}

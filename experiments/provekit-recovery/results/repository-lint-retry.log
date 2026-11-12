@@ -1,0 +1,10 @@
+ok   no-set-env rejects vm.setEnv in a test
+ok   no-set-env rejects vm.setEnv in a script
+ok   env-reads-in-oxide-script rejects raw vm.env* reads in a script
+ok   env-reads-in-oxide-script rejects raw reads under a test directory outside the package
+ok   env-reads-in-oxide-script accepts a script that reads through the helpers
+ok   env-reads-in-oxide-script accepts raw reads in the base itself
+ok   env-reads-in-oxide-script accepts raw reads in a test
+7 solhint-plugin-oxide cases passed
+
+==> lint @oxide/experiments

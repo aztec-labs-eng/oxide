@@ -1,0 +1,17 @@
+╮ [2mprovekit_cli::cmd::prepare::[22mrun [2mstart:[22m 39.3 kB[2m current, [22m44.0[2m allocations[22m
+├─╮ [2mprovekit_r1cs_compiler::noir_proof_scheme::[22mcompile [2mstart:[22m 39.7 kB[2m current, [22m53.0[2m allocations[22m
+│ │ [2m 125 μs [22m[1;32mINFO[0m Reading basic artifacts from "artifacts/mavros-k1-public.json"
+│ │ [2m 366 ms [22m[1;32mINFO[0m Reading R1CS from "artifacts/mavros-k1-public.r1cs"
+│ │ [2m 490 ms [22m[1;32mINFO[0m R1CS: 342244 constraints, witness layout: algebraic=272878, challenges=2, digest=5d84e831597e2b78c06a88b2ae6c23ef390342ba1ac8335984b94cdccad2dbe8
+├─╯ 577 ms[2m duration, [22m278 MB[2m peak memory, [22m278 MB[2m local, [22m46.1 MB[2m current, [22m2.06M[2m allocations[22m
+├─╮ [2mprovekit_common::file::io::[22mwrite path="artifacts/mavros-k1-public.pkp" [2mstart:[22m 49.7 MB[2m current, [22m2.06M[2m allocations[22m
+│ ├─╮ [2mprovekit_common::file::io::bin::[22mwrite_bin path="artifacts/mavros-k1-public.pkp" format=[80, 114, 118, 75, 105, 116, 80, 114] version=(4, 0) compression=Xz hash_config=Some(Skyscraper) [2mstart:[22m 49.7 MB[2m current, [22m2.06M[2m allocations[22m
+│ │ │ [2m26.1 ms [22m[1;32mINFO[0m Wrote 71.0 kB to "artifacts/mavros-k1-public.pkp" path="artifacts/mavros-k1-public.pkp" size=70965
+│ ├─╯ 26.1 ms[2m duration, [22m52.5 MB[2m peak memory, [22m2.78 MB[2m local, [22m49.7 MB[2m current, [22m231[2m allocations[22m
+├─╯ [2mwrite: [22m26.1 ms[2m duration, [22m52.5 MB[2m peak memory, [22m2.78 MB[2m local, [22m49.7 MB[2m current, [22m240[2m allocations[22m
+├─╮ [2mprovekit_common::file::io::[22mwrite path="artifacts/mavros-k1-public.pkv" [2mstart:[22m 41.6 MB[2m current, [22m2.06M[2m allocations[22m
+│ ├─╮ [2mprovekit_common::file::io::bin::[22mwrite_bin path="artifacts/mavros-k1-public.pkv" format=[80, 114, 118, 75, 105, 116, 86, 114] version=(4, 0) compression=Zstd hash_config=Some(Skyscraper) [2mstart:[22m 41.6 MB[2m current, [22m2.06M[2m allocations[22m
+│ │ │ [2m33.8 ms [22m[1;32mINFO[0m Wrote 4.30 MB to "artifacts/mavros-k1-public.pkv" path="artifacts/mavros-k1-public.pkv" size=4296633
+│ ├─╯ 33.8 ms[2m duration, [22m73.7 MB[2m peak memory, [22m32.1 MB[2m local, [22m41.6 MB[2m current, [22m224[2m allocations[22m
+├─╯ [2mwrite: [22m33.9 ms[2m duration, [22m73.7 MB[2m peak memory, [22m32.1 MB[2m local, [22m41.6 MB[2m current, [22m233[2m allocations[22m
+╯ [2mrun: [22m640 ms[2m duration, [22m278 MB[2m peak memory, [22m278 MB[2m local, [22m47.7 kB[2m current, [22m2.06M[2m allocations[22m

@@ -1,0 +1,25 @@
+{
+  "base_commit": "98cc5cf1a6ee42ce53c5373cbc1f166a8f4251b6",
+  "frontend_source_commit": "a1354df03d6e40db0a22bbff81c74033cf694b43",
+  "noir_commit": "40d6574f851d926f93e0c3a271bac3e6e82ac905",
+  "whir_commit": "0aeaa7f337c743d9ddfcb9d909628d6491e3355c",
+  "changes": [
+    "provekit/common/src/utils/mod.rs",
+    "provekit/prover/src/input_utils.rs",
+    "provekit/r1cs-compiler/src/msm/mod.rs",
+    "provekit/r1cs-compiler/src/msm/scalar_relation.rs",
+    "provekit/r1cs-compiler/src/noir_proof_scheme.rs",
+    "provekit/r1cs-compiler/src/noir_to_r1cs.rs",
+    "tooling/cli/src/cmd/circuit_stats/display.rs",
+    "tooling/cli/src/cmd/circuit_stats/memory.rs",
+    "tooling/cli/src/cmd/circuit_stats/mod.rs",
+    "tooling/cli/src/cmd/circuit_stats/stats_collector.rs",
+    "Cargo.toml",
+    "provekit/r1cs-compiler/Cargo.toml"
+  ],
+  "purpose": "Use existing beta.26 recovery ACIR with the paired hiding protocol. No WHIR/Spartan or Go recursive-verifier code changed. Backport upstream ACIR/MSM canonicality handling and CLI statistics; convert field representations through canonical bytes.",
+  "hashes": {
+    "recursive-noir26.Cargo.lock": "58f84a7bfda7e88783fcb1c26d610181024037e0fbb49bf527af4dfd6ef1be34",
+    "recursive-noir26.patch": "dcd3b5be339a5b3a4ed30e41baf3a41d9fe75672eba5f0bf5b76acb858c1a361"
+  }
+}

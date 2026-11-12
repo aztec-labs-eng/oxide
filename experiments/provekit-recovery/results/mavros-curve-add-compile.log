@@ -1,0 +1,10 @@
+
+thread 'main' (143680813) panicked at /Users/maximvezenov/.cargo/git/checkouts/noir-ded4b9ac736e871b/59467ac/tooling/nargo_toml/src/lib.rs:437:33:
+Failed to lock git dependencies cache: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+error: the compiler unexpectedly panicked. this is a bug.
+
+note: we would appreciate a bug report: https://github.com/reilabs/mavros/issues/new
+note: mavros 0.1.0 running on aarch64-macos
+note: compiler flags: compile upstream-mavros/noir_tests/embedded_curve_add --r1cs-output ../../artifacts/mavros-curve-add.r1cs --binary-output ../../artifacts/mavros-curve-add.json

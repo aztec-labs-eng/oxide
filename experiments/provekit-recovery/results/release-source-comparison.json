@@ -1,0 +1,22 @@
+{
+  "tooling/cli/src/cmd/generate_gnark_inputs.rs": {
+    "v1_blob": "222479b23d4f38937c449a40e94a92e8c579d346",
+    "tag_v1_0_2_blob": "222479b23d4f38937c449a40e94a92e8c579d346",
+    "identical": true
+  },
+  "tooling/provekit-gnark/src/gnark_config.rs": {
+    "v1_blob": "4b2ece92b62844a0f20b8bac94f5a3f622422c8b",
+    "tag_v1_0_2_blob": "4b2ece92b62844a0f20b8bac94f5a3f622422c8b",
+    "identical": true
+  },
+  "recursive-verifier/app/circuit/types.go": {
+    "v1_blob": "f6db49d00fb5226ce6568ca53a46ab1078eee4f5",
+    "tag_v1_0_2_blob": "f6db49d00fb5226ce6568ca53a46ab1078eee4f5",
+    "identical": true
+  },
+  "recursive-verifier/app/circuit/circuit.go": {
+    "v1_blob": "006924ff0f8195185e32942974076b259edd9cd9",
+    "tag_v1_0_2_blob": "006924ff0f8195185e32942974076b259edd9cd9",
+    "identical": true
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "schema": "oxide.provekit-command.v1",
+  "timestamp_utc": "2026-11-12T03:44:15.168432+00:00",
+  "command": [
+    "upstream/target/release-fast/provekit-cli",
+    "prove",
+    "-p",
+    "artifacts/mavros-k1-public.pkp",
+    "-i",
+    "fixtures/secp256k1.toml",
+    "-o",
+    "artifacts/mavros-k1-public-proof.json"
+  ],
+  "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+  "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+  "elapsed_ms": 607.2100829333067,
+  "exit_code": 0,
+  "child_user_cpu_seconds": 2.664587,
+  "child_system_cpu_seconds": 0.36233499999999996,
+  "child_maxrss_os_value": 609091584,
+  "maxrss_unit": "bytes",
+  "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+  "log_sha256": "adb471fbb4cb664639899dc41b8b65e36cb382ddf4839b32b1ee375f2046612e"
+}

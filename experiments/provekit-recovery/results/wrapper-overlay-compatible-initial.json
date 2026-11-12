@@ -1,0 +1,8 @@
+{
+  "upstream_commit": "98cc5cf1a6ee42ce53c5373cbc1f166a8f4251b6",
+  "upstream_source_sha256": {
+    "app/circuit/circuit.go": "e63c887d13cf366ba20783e9dcce8f8fc3dd9aafc8ae585ee6f78668ef9a9490",
+    "cmd/cli/main.go": "2139a54692c75a2b54eb36aba4d16249ba82763e4ba59946b00a22ee4dab789f"
+  },
+  "changes": "Export an already verified Groth16 proof and verify a response against the local key and claim. No cryptographic constraints changed."
+}

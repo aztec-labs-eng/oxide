@@ -1,0 +1,24 @@
+╮ [2mprovekit_cli::cmd::prepare::[22mrun [2mstart:[22m 39.2 kB[2m current, [22m35.0[2m allocations[22m
+├─╮ [2mprovekit_r1cs_compiler::noir_proof_scheme::[22mfrom_file path="smoke/target/smoke.json" hash_config=Skyscraper size=941 [2mstart:[22m 40.0 kB[2m current, [22m50.0[2m allocations[22m
+│ ├─╮ [2mprovekit_r1cs_compiler::noir_proof_scheme::[22mfrom_program [2mstart:[22m 42.8 kB[2m current, [22m100[2m allocations[22m
+│ │ │ [2m7.83 μs [22m[1;32mINFO[0m Program noir version: 1.0.0-beta.19+74d6be658e1ad252f87943292ba09bdd4da80bd4
+│ │ │ [2m39.3 μs [22m[1;32mINFO[0m Program entry point: fn main(secret: Field, square: pub Field);
+│ │ │ [2m43.1 μs [22m[1;32mINFO[0m ACIR: 1 witnesses, 1 opcodes.
+│ │ │ [2m 205 μs [22m[1;32mINFO[0m R1CS 1 constraints, 3 witnesses, A 1 entries, B 1 entries, C 1 entries
+│ │ │ [2m 260 μs [22m[1;32mINFO[0m Gaussian elimination: found 0 linear constraints out of 1
+│ │ │ [2m 273 μs [22m[1;32mINFO[0m Gaussian elimination: 0 substitutions found
+│ │ │ [2m 277 μs [22m[1;32mINFO[0m After GE optimization: 1 constraints, 3 witnesses (0 eliminated, 0.0% constraint reduction)
+│ │ │ [2m 663 μs [22m[1;32mINFO[0m Witness split: w1 = 3, w2 = 0 (real, committed) + 0 virtual (solving only)
+│ ├─╯ 725 μs[2m duration, [22m158 kB[2m peak memory, [22m116 kB[2m local, [22m157 kB[2m current, [22m335[2m allocations[22m
+├─╯ [2mfrom_file: [22m1.29 ms[2m duration, [22m158 kB[2m peak memory, [22m119 kB[2m local, [22m155 kB[2m current, [22m394[2m allocations[22m
+├─╮ [2mprovekit_common::file::io::[22mwrite path="artifacts/recursive-smoke.pkp" [2mstart:[22m 159 kB[2m current, [22m477[2m allocations[22m
+│ ├─╮ [2mprovekit_common::file::io::bin::[22mwrite_bin path="artifacts/recursive-smoke.pkp" format=[80, 114, 118, 75, 105, 116, 80, 114] version=(1, 2) compression=Xz hash_config=Some(Skyscraper) [2mstart:[22m 160 kB[2m current, [22m495[2m allocations[22m
+│ │ │ [2m11.0 ms [22m[1;32mINFO[0m Wrote 593 B to "artifacts/recursive-smoke.pkp" path="artifacts/recursive-smoke.pkp" size=593
+│ ├─╯ 11.1 ms[2m duration, [22m201 kB[2m peak memory, [22m42.1 kB[2m local, [22m160 kB[2m current, [22m137[2m allocations[22m
+├─╯ [2mwrite: [22m11.1 ms[2m duration, [22m201 kB[2m peak memory, [22m42.4 kB[2m local, [22m159 kB[2m current, [22m146[2m allocations[22m
+├─╮ [2mprovekit_common::file::io::[22mwrite path="artifacts/recursive-smoke.pkv" [2mstart:[22m 159 kB[2m current, [22m624[2m allocations[22m
+│ ├─╮ [2mprovekit_common::file::io::bin::[22mwrite_bin path="artifacts/recursive-smoke.pkv" format=[80, 114, 118, 75, 105, 116, 86, 114] version=(1, 3) compression=Zstd hash_config=Some(Skyscraper) [2mstart:[22m 160 kB[2m current, [22m642[2m allocations[22m
+│ │ │ [2m4.81 ms [22m[1;32mINFO[0m Wrote 545 B to "artifacts/recursive-smoke.pkv" path="artifacts/recursive-smoke.pkv" size=545
+│ ├─╯ 4.85 ms[2m duration, [22m171 kB[2m peak memory, [22m11.8 kB[2m local, [22m160 kB[2m current, [22m123[2m allocations[22m
+├─╯ [2mwrite: [22m4.88 ms[2m duration, [22m171 kB[2m peak memory, [22m12.1 kB[2m local, [22m159 kB[2m current, [22m132[2m allocations[22m
+╯ [2mrun: [22m17.5 ms[2m duration, [22m201 kB[2m peak memory, [22m162 kB[2m local, [22m149 kB[2m current, [22m720[2m allocations[22m

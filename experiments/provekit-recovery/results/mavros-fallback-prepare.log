@@ -1,0 +1,10 @@
+╮ [2mprovekit_cli::cmd::prepare::[22mrun [2mstart:[22m 39.3 kB[2m current, [22m44.0[2m allocations[22m
+├─╮ [2mprovekit_r1cs_compiler::noir_proof_scheme::[22mcompile [2mstart:[22m 39.7 kB[2m current, [22m53.0[2m allocations[22m
+│ │ [2m1.92 ms [22m[1;32mINFO[0m Reading basic artifacts from "circuits/frozen_state_fallback/target/basic.json"
+├─╯ 2.12 ms[2m duration, [22m48.0 kB[2m peak memory, [22m8.62 kB[2m local, [22m47.7 kB[2m current, [22m108[2m allocations[22m
+╯ [2mrun: [22m3.26 ms[2m duration, [22m48.0 kB[2m peak memory, [22m9.01 kB[2m local, [22m47.7 kB[2m current, [22m120[2m allocations[22m
+Error: while compiling with Mavros
+
+Caused by:
+    0: while opening basic artifacts
+    1: No such file or directory (os error 2)

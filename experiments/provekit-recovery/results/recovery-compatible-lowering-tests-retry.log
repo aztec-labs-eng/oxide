@@ -1,0 +1,224 @@
+ Downloading crates ...
+  Downloaded test-case-macros v3.3.1
+  Downloaded test-case-core v3.3.1
+  Downloaded test-case v3.3.1
+   Compiling cfg-if v1.0.4
+   Compiling subtle v2.6.1
+   Compiling libc v0.2.186
+   Compiling getrandom v0.4.3
+   Compiling once_cell v1.21.4
+   Compiling syn v2.0.118
+   Compiling num-integer v0.1.46
+   Compiling smallvec v1.15.2
+   Compiling hashbrown v0.15.5
+   Compiling log v0.4.33
+   Compiling serde_json v1.0.150
+   Compiling clap_builder v4.6.0
+   Compiling crc32fast v1.5.0
+   Compiling digest v0.10.7
+   Compiling ctutils v0.4.2
+   Compiling ff v0.14.0
+   Compiling num-bigint v0.4.6
+   Compiling num-bigint v0.5.1
+   Compiling tracing-core v0.1.36
+   Compiling group v0.14.0
+   Compiling flate2 v1.1.9
+   Compiling getrandom v0.2.17
+   Compiling cpufeatures v0.3.0
+   Compiling cpufeatures v0.2.17
+   Compiling lzma-sys v0.1.20
+   Compiling keccak v0.2.0
+   Compiling rand_core v0.6.4
+   Compiling keccak v0.1.6
+   Compiling sha2 v0.10.9
+   Compiling xz2 v0.1.7
+   Compiling sha3 v0.10.9
+   Compiling test-case-core v3.3.1
+   Compiling zeroize_derive v1.5.0
+   Compiling zerocopy-derive v0.8.52
+   Compiling serde_derive v1.0.228
+   Compiling enum-ordinalize-derive v4.3.2
+   Compiling ark-serialize-derive v0.6.0
+   Compiling ark-ff-asm v0.6.0
+   Compiling ark-ff-macros v0.6.0
+   Compiling ark-serialize-derive v0.5.0
+   Compiling ark-ff-asm v0.5.0
+   Compiling ark-ff-macros v0.5.0
+   Compiling thiserror-impl v2.0.18
+   Compiling num_enum_derive v0.7.6
+   Compiling tracing-attributes v0.1.31
+   Compiling strum_macros v0.28.0
+   Compiling clap_derive v4.6.1
+   Compiling opcode-gen v0.1.0 (https://github.com/reilabs/mavros?rev=3e47fd58001a0109a0314bc080b5246fd807ba04#3e47fd58)
+   Compiling derive-where v1.6.1
+   Compiling test-case-macros v3.3.1
+   Compiling enum-ordinalize v4.3.2
+   Compiling zeroize v1.9.0
+   Compiling educe v0.6.0
+   Compiling test-case v3.3.1
+   Compiling hybrid-array v0.4.12
+   Compiling arrayvec v0.7.7
+   Compiling der v0.8.0
+   Compiling num_enum v0.7.6
+   Compiling blake3 v1.8.3
+   Compiling thiserror v2.0.18
+   Compiling tracing v0.1.44
+   Compiling zerocopy v0.8.52
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.1
+   Compiling crypto-bigint v0.7.5
+   Compiling block-padding v0.4.2
+   Compiling wnaf v0.14.0-rc.0
+   Compiling inout v0.2.2
+   Compiling cobs v0.3.0
+   Compiling clap v4.6.1
+   Compiling digest v0.11.3
+   Compiling cipher v0.5.2
+   Compiling spki v0.8.0
+   Compiling sec1 v0.8.1
+   Compiling hmac v0.13.0
+   Compiling signature v3.0.0
+   Compiling sha2 v0.11.0
+   Compiling blake2 v0.11.0-rc.6
+   Compiling serde v1.0.228
+   Compiling cbc v0.2.1
+   Compiling aes v0.9.3
+   Compiling rfc6979 v0.6.0-pre.0
+   Compiling pkcs8 v0.11.0
+   Compiling rmp-serde v1.3.1
+   Compiling serde-big-array v0.5.1
+   Compiling serde_spanned v0.6.9
+   Compiling toml_datetime v0.6.11
+   Compiling codespan-reporting v0.13.1
+   Compiling ordered-float v5.3.0
+   Compiling heapless v0.7.17
+   Compiling bincode v1.3.3
+   Compiling toml_edit v0.22.27
+   Compiling msgpack_tagged v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling codespan v0.13.1
+   Compiling fm v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling postcard v1.1.3
+   Compiling noirc_span v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling noirc_errors v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling elliptic-curve v0.14.0-rc.36
+   Compiling primefield v0.14.0-rc.13
+   Compiling ecdsa v0.17.0-rc.21
+   Compiling primeorder v0.14.0-rc.13
+   Compiling p256 v0.14.0-rc.13
+   Compiling k256 v0.14.0-rc.13
+   Compiling toml v0.8.23
+   Compiling ppv-lite86 v0.2.21
+   Compiling ahash v0.8.12
+   Compiling half v2.7.1
+   Compiling rand_chacha v0.3.1
+   Compiling ciborium-ll v0.2.2
+   Compiling rand v0.8.6
+   Compiling ciborium v0.2.2
+   Compiling ark-std v0.6.0
+   Compiling ark-std v0.5.0
+   Compiling ruint v1.18.0
+   Compiling ark-serialize v0.6.0
+   Compiling ark-serialize v0.5.0
+   Compiling ark-ff v0.6.0
+   Compiling ark-ff v0.5.0
+   Compiling ark-poly v0.6.0
+   Compiling ark-poly v0.5.0
+   Compiling spongefish v1.0.0-rc1 (https://github.com/arkworks-rs/spongefish?rev=fcc277f8a857fdeeadd7cca92ab08de63b1ff1a1#fcc277f8)
+   Compiling whir v0.1.0 (https://github.com/WizardOfMenlo/whir/?rev=0aeaa7f337c743d9ddfcb9d909628d6491e3355c#0aeaa7f3)
+   Compiling spongefish-pow v1.0.0-rc1 (https://github.com/arkworks-rs/spongefish?rev=fcc277f8a857fdeeadd7cca92ab08de63b1ff1a1#fcc277f8)
+   Compiling ark-ec v0.5.0
+   Compiling ark-ec v0.6.0
+   Compiling ark-bn254 v0.5.0
+   Compiling mavros-artifacts v0.1.0 (https://github.com/reilabs/mavros?rev=3e47fd58001a0109a0314bc080b5246fd807ba04#3e47fd58)
+   Compiling skyscraper v0.1.0 (/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recursive-noir26-src/skyscraper/core)
+   Compiling ntt v0.1.0 (/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recursive-noir26-src/ntt)
+   Compiling poseidon2 v0.1.0 (/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recursive-noir26-src/poseidon2)
+   Compiling ark-bn254 v0.6.0
+   Compiling mavros-vm v0.1.0 (https://github.com/reilabs/mavros?rev=3e47fd58001a0109a0314bc080b5246fd807ba04#3e47fd58)
+   Compiling acir_field v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling brillig v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling acir v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling acvm_blackbox_solver v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling brillig_vm v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling acvm v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling noirc_printable_type v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling noirc_abi v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling provekit-common v0.1.0 (/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recursive-noir26-src/provekit/common)
+   Compiling noirc_artifacts v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+warning: unused import: `DependencyInfo`
+ --> provekit/common/src/witness/witness_builder.rs:9:17
+  |
+9 |                 DependencyInfo, LayerScheduler, LayeredWitnessBuilders, SplitError,
+  |                 ^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+   Compiling provekit-prover v0.1.0 (/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recursive-noir26-src/provekit/prover)
+warning: unused imports: `mavros_vm::interpreter as mavros_interpreter`, `std::path::Path`, and `whir::transcript::VerifierMessage`
+  --> provekit/prover/src/lib.rs:25:5
+   |
+25 |     mavros_vm::interpreter as mavros_interpreter, provekit_common::MavrosProver, std::path::Path,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^                                 ^^^^^^^^^^^^^^^
+26 |     whir::transcript::VerifierMessage,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: method `prove_mavros` is never used
+  --> provekit/prover/src/whir_r1cs.rs:68:8
+   |
+48 | pub trait WhirR1CSProver {
+   |           -------------- method in this trait
+...
+68 |     fn prove_mavros(
+   |        ^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `provekit-common` (lib) generated 1 warning (run `cargo fix --lib -p provekit-common` to apply 1 suggestion)
+warning: `provekit-prover` (lib) generated 2 warnings (run `cargo fix --lib -p provekit-prover` to apply 1 suggestion)
+   Compiling provekit-r1cs-compiler v0.1.0 (/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recursive-noir26-src/provekit/r1cs-compiler)
+error[E0369]: cannot multiply `SparseMatrix` by `&[Fp<MontBackend<ark_bn254::fields::fr::FrConfig, 4>, 4>]`
+    --> provekit/r1cs-compiler/src/noir_to_r1cs.rs:1110:20
+     |
+1110 |             r1cs.a * &witness[..],
+     |             ------ ^ ------------ &[Fp<MontBackend<ark_bn254::fields::fr::FrConfig, 4>, 4>]
+     |             |
+     |             SparseMatrix
+     |
+note: `SparseMatrix` does not implement `std::ops::Mul<&[Fp<MontBackend<ark_bn254::fields::fr::FrConfig, 4>, 4>]>`
+    --> provekit/common/src/sparse_matrix.rs:57:1
+     |
+  57 | pub struct SparseMatrix {
+     | ^^^^^^^^^^^^^^^^^^^^^^^ `SparseMatrix` is defined in another crate
+
+error[E0369]: cannot multiply `SparseMatrix` by `&[Fp<MontBackend<ark_bn254::fields::fr::FrConfig, 4>, 4>]`
+    --> provekit/r1cs-compiler/src/noir_to_r1cs.rs:1111:20
+     |
+1111 |             r1cs.b * &witness[..],
+     |             ------ ^ ------------ &[Fp<MontBackend<ark_bn254::fields::fr::FrConfig, 4>, 4>]
+     |             |
+     |             SparseMatrix
+     |
+note: `SparseMatrix` does not implement `std::ops::Mul<&[Fp<MontBackend<ark_bn254::fields::fr::FrConfig, 4>, 4>]>`
+    --> provekit/common/src/sparse_matrix.rs:57:1
+     |
+  57 | pub struct SparseMatrix {
+     | ^^^^^^^^^^^^^^^^^^^^^^^ `SparseMatrix` is defined in another crate
+
+error[E0369]: cannot multiply `SparseMatrix` by `&[Fp<MontBackend<ark_bn254::fields::fr::FrConfig, 4>, 4>]`
+    --> provekit/r1cs-compiler/src/noir_to_r1cs.rs:1112:20
+     |
+1112 |             r1cs.c * &witness[..],
+     |             ------ ^ ------------ &[Fp<MontBackend<ark_bn254::fields::fr::FrConfig, 4>, 4>]
+     |             |
+     |             SparseMatrix
+     |
+note: `SparseMatrix` does not implement `std::ops::Mul<&[Fp<MontBackend<ark_bn254::fields::fr::FrConfig, 4>, 4>]>`
+    --> provekit/common/src/sparse_matrix.rs:57:1
+     |
+  57 | pub struct SparseMatrix {
+     | ^^^^^^^^^^^^^^^^^^^^^^^ `SparseMatrix` is defined in another crate
+
+For more information about this error, try `rustc --explain E0369`.
+error: could not compile `provekit-r1cs-compiler` (lib test) due to 3 previous errors

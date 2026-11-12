@@ -1,0 +1,215 @@
+{
+  "upstream": {
+    "repository": "https://github.com/worldfnd/ProveKit",
+    "commit": "a1354df03d6e40db0a22bbff81c74033cf694b43",
+    "rust_toolchain": "nightly-2026-03-04",
+    "files": {
+      "Cargo.toml": "8632afa56288b601a3327501bc0e4870feb370047f86872bab1dac67d929baeb",
+      "Cargo.lock": "b1ecb74a1d680bc6acca09a18db8cfeacafcacc225a688209c6933b9fdda0d65",
+      "rust-toolchain.toml": "2506204e4e837ad77a678b9e22b81b873e5b1eff40c47d6df0aeb7d00c51ac82",
+      "recursive-verifier/go.mod": "01d20cb3b0c47ba26ebdb38075d2bf42923b297e3fc73ecff7df6051fb37f824",
+      "recursive-verifier/go.sum": "c9519e6f98c3d289549fd77b4a45541f7bb6fb7bf4415ab773cf9c99198c7a5a"
+    },
+    "cargo_git_revisions": [
+      {
+        "name": "acir",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "acir_field",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "acvm",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "acvm_blackbox_solver",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "bn254_blackbox_solver",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "brillig",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "brillig_vm",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "fm",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "iter-extended",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "mavros-artifacts",
+        "source": "git+https://github.com/reilabs/mavros?rev=a4f2a3d7aa430a27238bef401f772bfb9b2d0d01#a4f2a3d7aa430a27238bef401f772bfb9b2d0d01"
+      },
+      {
+        "name": "mavros-limb-arith",
+        "source": "git+https://github.com/reilabs/mavros?rev=a4f2a3d7aa430a27238bef401f772bfb9b2d0d01#a4f2a3d7aa430a27238bef401f772bfb9b2d0d01"
+      },
+      {
+        "name": "mavros-opcode-gen",
+        "source": "git+https://github.com/reilabs/mavros?rev=a4f2a3d7aa430a27238bef401f772bfb9b2d0d01#a4f2a3d7aa430a27238bef401f772bfb9b2d0d01"
+      },
+      {
+        "name": "mavros-vm",
+        "source": "git+https://github.com/reilabs/mavros?rev=a4f2a3d7aa430a27238bef401f772bfb9b2d0d01#a4f2a3d7aa430a27238bef401f772bfb9b2d0d01"
+      },
+      {
+        "name": "msgpack_tagged",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "msgpack_tagged_derive",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "nargo",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "nargo_cli",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "nargo_doc",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "nargo_expand",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "nargo_fmt",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "nargo_toml",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "noir-bignum-paramgen",
+        "source": "git+https://github.com/noir-lang/noir-bignum-paramgen?rev=e5cfb26ce4330bd95557b962440fbb20aec763e5#e5cfb26ce4330bd95557b962440fbb20aec763e5"
+      },
+      {
+        "name": "noir_artifact_cli",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "noir_ast_fuzzer",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "noir_debugger",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "noir_greybox_fuzzer",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "noir_lsp",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "noirc_abi",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "noirc_arena",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "noirc_artifacts",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "noirc_artifacts_info",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "noirc_driver",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "noirc_errors",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "noirc_evaluator",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "noirc_frontend",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "noirc_printable_type",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "noirc_span",
+        "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+      },
+      {
+        "name": "whir",
+        "source": "git+https://github.com/worldfnd/whir.git?rev=d2b16529d0a4fad4f53d088281e9062898d35f5b#d2b16529d0a4fad4f53d088281e9062898d35f5b"
+      }
+    ],
+    "node_version": "24.15.0",
+    "wasm_bindgen_cli": "0.2.113",
+    "go_toolchain": "1.26.8",
+    "rustc": "1.96.0-nightly (d9563937f 2026-03-03)",
+    "build_profile": "release-fast"
+  },
+  "upstream-v1": {
+    "repository": "https://github.com/worldfnd/ProveKit",
+    "commit": "b70237803e8f381083120e76aee5f7f891793b0b",
+    "rust_toolchain": "nightly-2026-03-04",
+    "files": {
+      "Cargo.toml": "eaff6766c86a923125ceecc83371c966f87b532f6640ae607aaa08b2b9f557e8",
+      "Cargo.lock": "3f4d8e0162ab43da125d3ef05ca73646f3654f9728eebd631e3cdc4e01faad24",
+      "rust-toolchain.toml": "c96b7f920714c1422853a726f6fb6a211d36a975366392601422751c39b18139",
+      "recursive-verifier/go.mod": "c2b65b17e18b7ff2d50b5108a6db86017ac67ab670611581ebddc7bc64d4728c",
+      "recursive-verifier/go.sum": "f7c8ba38457bf8e37e36f1562fed2cb301537911e28845abe44c08adb133da86"
+    },
+    "cargo_git_revisions": [],
+    "node_version": "24.15.0",
+    "wasm_bindgen_cli": "0.2.113",
+    "go_toolchain": "1.26.8",
+    "rustc": "1.96.0-nightly (d9563937f 2026-03-03)",
+    "build_profile": "release-fast"
+  },
+  "upstream-mavros": {
+    "repository": "https://github.com/reilabs/mavros",
+    "commit": "a4f2a3d7aa430a27238bef401f772bfb9b2d0d01",
+    "rust_toolchain": "1.96.0",
+    "llvm_version": "22.1.4",
+    "noir_revision": "59467ac7c66cc27dcf70edc22a9d8b655a9fdf76",
+    "files": {
+      "Cargo.toml": "4415375646804001fa0db6e6246346c5356a8047f7aa0c22714258e6d5c92939",
+      "Cargo.lock": "e2c0b11a9fb132113982546bf24acc6364772fd8b9e37ecea5acd7b0af776659",
+      "compiler/Cargo.toml": "368ef530873e7951769a977a8cdc27aad2df166628f95ce0c1780fe9fade5803"
+    }
+  },
+  "upstream-recursive": {
+    "repository": "https://github.com/worldfnd/ProveKit",
+    "commit": "98cc5cf1a6ee42ce53c5373cbc1f166a8f4251b6",
+    "rust_toolchain": "nightly-2026-03-04",
+    "files": {
+      "Cargo.toml": "3bda466a20e427c20d826bc6b87f575870b69d245d6f676a3215fbf0f299d60c",
+      "Cargo.lock": "f29fe729fd1a2e402d93ecd76328f34f647c81b2f41f08d8129e3a2f13f744d7",
+      "rust-toolchain.toml": "2506204e4e837ad77a678b9e22b81b873e5b1eff40c47d6df0aeb7d00c51ac82",
+      "recursive-verifier/go.mod": "01d20cb3b0c47ba26ebdb38075d2bf42923b297e3fc73ecff7df6051fb37f824",
+      "recursive-verifier/go.sum": "c9519e6f98c3d289549fd77b4a45541f7bb6fb7bf4415ab773cf9c99198c7a5a"
+    }
+  }
+}

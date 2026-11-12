@@ -1,0 +1,31 @@
+╮ [2mprovekit_cli::cmd::verify::[22mrun [2mstart:[22m 39.2 kB[2m current, [22m29.0[2m allocations[22m
+╮ [2mprovekit_common::file::[22mread path="fixtures/smoke.pkv" [2mstart:[22m 158 kB[2m current, [22m276[2m allocations[22m
+╮ [2mprovekit_common::file::[22mread path="fixtures/smoke-proof.json" [2mstart:[22m 158 kB[2m current, [22m276[2m allocations[22m
+├─╮ [2mprovekit_common::file::json::[22mread_json path="fixtures/smoke-proof.json" size=378814 [2mstart:[22m 160 kB[2m current, [22m306[2m allocations[22m
+├─╮ [2mprovekit_common::file::bin::[22mread_bin path="fixtures/smoke.pkv" format=[80, 114, 118, 75, 105, 116, 86, 114] major=1 minor=2 size=550 [2mstart:[22m 160 kB[2m current, [22m305[2m allocations[22m
+├─╯ 491 μs[2m duration, [22m307 kB[2m peak memory, [22m149 kB[2m local, [22m165 kB[2m current, [22m197[2m allocations[22m
+╯ [2mread: [22m861 μs[2m duration, [22m307 kB[2m peak memory, [22m154 kB[2m local, [22m164 kB[2m current, [22m222[2m allocations[22m
+├─╯ 112 ms[2m duration, [22m1.33 MB[2m peak memory, [22m1.17 MB[2m local, [22m448 kB[2m current, [22m202[2m allocations[22m
+╯ [2mread: [22m113 ms[2m duration, [22m1.33 MB[2m peak memory, [22m1.17 MB[2m local, [22m447 kB[2m current, [22m232[2m allocations[22m
+├─╮ [2mprovekit_verifier::[22mverify [2mstart:[22m 447 kB[2m current, [22m507[2m allocations[22m
+│ ├─╮ [2mprovekit_verifier::whir_r1cs::[22mverify [2mstart:[22m 448 kB[2m current, [22m531[2m allocations[22m
+│ │ ├─╮ [2mwhir::protocols::irs_commit::[22mreceive_commitment self=size 1×16384/8 rate 2⁻2.00 samples 127 in- 1 out-domain [2mstart:[22m 733 kB[2m current, [22m648[2m allocations[22m
+│ │ │ ├─╮ [2mwhir::protocols::matrix_commit::[22mreceive_commitment self=MatrixCommit(8192 x 8) [2mstart:[22m 733 kB[2m current, [22m656[2m allocations[22m
+│ │ │ ├─╯ 3.00 μs[2m duration, [22m733 kB[2m peak memory, [22m606 B[2m local, [22m733 kB[2m current, [22m9.00[2m allocations[22m
+│ │ ├─╯ [2mreceive_commitment: [22m32.2 μs[2m duration, [22m733 kB[2m peak memory, [22m1.11 kB[2m local, [22m733 kB[2m current, [22m28.0[2m allocations[22m
+│ │ ├─╮ [2mwhir::protocols::irs_commit::[22mreceive_commitment self=size 2×8192/8 rate 2⁻2.00 samples 127 in- 1 out-domain [2mstart:[22m 733 kB[2m current, [22m676[2m allocations[22m
+│ │ │ ├─╮ [2mwhir::protocols::matrix_commit::[22mreceive_commitment self=MatrixCommit(4096 x 16) [2mstart:[22m 733 kB[2m current, [22m683[2m allocations[22m
+│ │ │ ├─╯ 2.25 μs[2m duration, [22m733 kB[2m peak memory, [22m466 B[2m local, [22m733 kB[2m current, [22m7.00[2m allocations[22m
+│ │ ├─╯ [2mreceive_commitment: [22m9.54 μs[2m duration, [22m733 kB[2m peak memory, [22m770 B[2m local, [22m733 kB[2m current, [22m28.0[2m allocations[22m
+╮ [2mprovekit_common::utils::sumcheck::[22mtranspose_r1cs_matrices [2mstart:[22m 738 kB[2m current, [22m704[2m allocations[22m
+╮ [2mprovekit_verifier::whir_r1cs::[22mrun_sumcheck_verifier [2mstart:[22m 743 kB[2m current, [22m722[2m allocations[22m
+╯ 24.6 μs[2m duration, [22m743 kB[2m peak memory, [22m5.68 kB[2m local, [22m743 kB[2m current, [22m27.0[2m allocations[22m
+╯ 34.2 μs[2m duration, [22m743 kB[2m peak memory, [22m668 B[2m local, [22m743 kB[2m current, [22m36.0[2m allocations[22m
+│ ├─╯ [2mverify: [22m259 μs[2m duration, [22m743 kB[2m peak memory, [22m295 kB[2m local, [22m458 kB[2m current, [22m230[2m allocations[22m
+├─╯ [2mverify: [22m322 μs[2m duration, [22m743 kB[2m peak memory, [22m296 kB[2m local, [22m454 kB[2m current, [22m257[2m allocations[22m
+╯ [2mrun: [22m114 ms[2m duration, [22m1.33 MB[2m peak memory, [22m1.29 MB[2m local, [22m170 kB[2m current, [22m737[2m allocations[22m
+Error: While verifying Noir proof
+
+Caused by:
+    0: while verifying sumcheck
+    1: Sumcheck equality assertion failed

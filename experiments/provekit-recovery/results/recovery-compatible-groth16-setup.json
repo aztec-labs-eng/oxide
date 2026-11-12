@@ -1,0 +1,27 @@
+{
+  "schema": "oxide.provekit-command.v1",
+  "timestamp_utc": "2026-11-12T17:08:17.244003+00:00",
+  "command": [
+    "artifacts/wrap-recovery-bound",
+    "--config",
+    "artifacts/recovery-compatible-browser-params.json",
+    "--r1cs",
+    "artifacts/recovery-compatible-r1cs.json",
+    "--saveKeys",
+    "artifacts/recovery-compatible-keys"
+  ],
+  "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+  "runtime_configuration": {
+    "GOMEMLIMIT": "32000000000",
+    "OXIDE_WRAPPER_CCS": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recovery-compatible.ccs"
+  },
+  "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+  "elapsed_ms": 2375677.0730828866,
+  "exit_code": 0,
+  "child_user_cpu_seconds": 16012.567796,
+  "child_system_cpu_seconds": 376.723203,
+  "child_maxrss_os_value": 27257044992,
+  "maxrss_unit": "bytes",
+  "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+  "log_sha256": "0fadeac23d1181a5654431bbafff72f142681e92204a978efb13239dfb83f085"
+}

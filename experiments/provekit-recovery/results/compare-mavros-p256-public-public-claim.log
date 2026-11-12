@@ -1,0 +1,42 @@
+╮ [2mprovekit_cli::cmd::verify::[22mrun [2mstart:[22m 39.2 kB[2m current, [22m29.0[2m allocations[22m
+╮ [2mprovekit_common::file::io::[22mread path="artifacts/altered-ecdsa-proof.json" [2mstart:[22m 158 kB[2m current, [22m268[2m allocations[22m
+│ [2m11.2 μs [22m[1;38;5;208mWARN[0m Reading a JSON artifact. JSON files carry no header, so the format, version, and proof-field checks that the binary `.np` format performs are all skipped here. A file written by an incompatible ProveKit version, or for a different proof field, is not rejected up front; it fails later during verification with an error that does not name the real cause.
+╮ [2mprovekit_common::file::io::[22mread path="artifacts/mavros-p256-public.pkv" [2mstart:[22m 158 kB[2m current, [22m276[2m allocations[22m
+├─╮ [2mprovekit_common::file::io::json::[22mread_json path="artifacts/altered-ecdsa-proof.json" size=698400 [2mstart:[22m 159 kB[2m current, [22m291[2m allocations[22m
+├─╮ [2mprovekit_common::file::io::bin::[22mread_bin path="artifacts/mavros-p256-public.pkv" format=[80, 114, 118, 75, 105, 116, 86, 114] major=4 minor=0 size=4282060 [2mstart:[22m 160 kB[2m current, [22m311[2m allocations[22m
+├─╯ 18.8 ms[2m duration, [22m58.7 MB[2m peak memory, [22m58.5 MB[2m local, [22m37.7 MB[2m current, [22m810[2m allocations[22m
+╯ [2mread: [22m18.9 ms[2m duration, [22m58.7 MB[2m peak memory, [22m58.5 MB[2m local, [22m37.7 MB[2m current, [22m847[2m allocations[22m
+├─╯ 221 ms[2m duration, [22m58.7 MB[2m peak memory, [22m58.5 MB[2m local, [22m38.1 MB[2m current, [22m836[2m allocations[22m
+╯ [2mread: [22m221 ms[2m duration, [22m58.7 MB[2m peak memory, [22m58.5 MB[2m local, [22m38.1 MB[2m current, [22m868[2m allocations[22m
+├─╮ [2mprovekit_backend_bn254::verify::[22mverify [2mstart:[22m 38.1 MB[2m current, [22m1.12k[2m allocations[22m
+│ ├─╮ [2mprovekit_verifier::whir_r1cs::[22mverify_with_session [2mstart:[22m 38.1 MB[2m current, [22m1.23k[2m allocations[22m
+│ │ ├─╮ [2mwhir::protocols::zook::commit::[22mzook::receive_commitment vector_size=524288 num_rounds=5 [2mstart:[22m 38.6 MB[2m current, [22m5.68k[2m allocations[22m
+│ │ │ ├─╮ [2mwhir::protocols::irs_commit::[22mreceive_commitment self=size 1×524288/8 rate 2⁻2.00 samples 128 in-domain [2mstart:[22m 38.6 MB[2m current, [22m5.69k[2m allocations[22m
+│ │ │ │ ├─╮ [2mwhir::protocols::matrix_commit::[22mreceive_commitment self=MatrixCommit(262144 x 8) [2mstart:[22m 38.6 MB[2m current, [22m5.70k[2m allocations[22m
+│ │ │ │ ├─╯ 5.29 μs[2m duration, [22m38.6 MB[2m peak memory, [22m606 B[2m local, [22m38.6 MB[2m current, [22m8.00[2m allocations[22m
+│ │ │ ├─╯ [2mreceive_commitment: [22m18.8 μs[2m duration, [22m38.6 MB[2m peak memory, [22m1.11 kB[2m local, [22m38.6 MB[2m current, [22m21.0[2m allocations[22m
+│ │ ├─╯ [2mzook::receive_commitment: [22m30.0 μs[2m duration, [22m38.6 MB[2m peak memory, [22m1.51 kB[2m local, [22m38.6 MB[2m current, [22m30.0[2m allocations[22m
+│ │ ├─╮ [2mwhir::protocols::irs_commit::[22mreceive_commitment_with_ood self=size 1×128/8 rate 2⁻2.00 samples 127 in-domain [2mstart:[22m 38.6 MB[2m current, [22m5.71k[2m allocations[22m
+│ │ │ ├─╮ [2mwhir::protocols::irs_commit::[22mreceive_commitment self=size 1×128/8 rate 2⁻2.00 samples 127 in-domain [2mstart:[22m 38.6 MB[2m current, [22m5.72k[2m allocations[22m
+│ │ │ │ ├─╮ [2mwhir::protocols::matrix_commit::[22mreceive_commitment self=MatrixCommit(64 x 8) [2mstart:[22m 38.6 MB[2m current, [22m5.73k[2m allocations[22m
+│ │ │ │ ├─╯ 2.33 μs[2m duration, [22m38.6 MB[2m peak memory, [22m466 B[2m local, [22m38.6 MB[2m current, [22m7.00[2m allocations[22m
+│ │ │ ├─╯ [2mreceive_commitment: [22m5.29 μs[2m duration, [22m38.6 MB[2m peak memory, [22m770 B[2m local, [22m38.6 MB[2m current, [22m18.0[2m allocations[22m
+│ │ ├─╯ [2mreceive_commitment_with_ood: [22m13.3 μs[2m duration, [22m38.6 MB[2m peak memory, [22m1.07 kB[2m local, [22m38.6 MB[2m current, [22m37.0[2m allocations[22m
+│ │ ├─╮ [2mwhir::protocols::zook::commit::[22mzook::receive_commitment vector_size=524288 num_rounds=5 [2mstart:[22m 38.6 MB[2m current, [22m5.75k[2m allocations[22m
+│ │ │ ├─╮ [2mwhir::protocols::irs_commit::[22mreceive_commitment self=size 1×524288/8 rate 2⁻2.00 samples 128 in-domain [2mstart:[22m 38.6 MB[2m current, [22m5.76k[2m allocations[22m
+│ │ │ │ ├─╮ [2mwhir::protocols::matrix_commit::[22mreceive_commitment self=MatrixCommit(262144 x 8) [2mstart:[22m 38.6 MB[2m current, [22m5.77k[2m allocations[22m
+│ │ │ │ ├─╯ 1.25 μs[2m duration, [22m38.6 MB[2m peak memory, [22m466 B[2m local, [22m38.6 MB[2m current, [22m7.00[2m allocations[22m
+│ │ │ ├─╯ [2mreceive_commitment: [22m5.50 μs[2m duration, [22m38.6 MB[2m peak memory, [22m770 B[2m local, [22m38.6 MB[2m current, [22m18.0[2m allocations[22m
+│ │ ├─╯ [2mzook::receive_commitment: [22m8.88 μs[2m duration, [22m38.6 MB[2m peak memory, [22m1.03 kB[2m local, [22m38.6 MB[2m current, [22m26.0[2m allocations[22m
+╮ [2mprovekit_common::utils::sumcheck::[22mtranspose_r1cs_matrices [2mstart:[22m 38.6 MB[2m current, [22m5.78k[2m allocations[22m
+╮ [2mprovekit_verifier::whir_r1cs::[22mrun_sumcheck_verifier [2mstart:[22m 45.1 MB[2m current, [22m5.79k[2m allocations[22m
+╯ 91.2 μs[2m duration, [22m70.9 MB[2m peak memory, [22m25.8 MB[2m local, [22m70.9 MB[2m current, [22m69.0[2m allocations[22m
+╯ 7.54 ms[2m duration, [22m102 MB[2m peak memory, [22m63.8 MB[2m local, [22m70.3 MB[2m current, [22m88.0[2m allocations[22m
+│ ├─╯ [2mverify_with_session: [22m34.0 ms[2m duration, [22m102 MB[2m peak memory, [22m64.4 MB[2m local, [22m38.1 MB[2m current, [22m4.64k[2m allocations[22m
+├─╯ [2mverify: [22m34.2 ms[2m duration, [22m102 MB[2m peak memory, [22m64.4 MB[2m local, [22m38.1 MB[2m current, [22m4.75k[2m allocations[22m
+╯ [2mrun: [22m256 ms[2m duration, [22m102 MB[2m peak memory, [22m102 MB[2m local, [22m172 kB[2m current, [22m5.84k[2m allocations[22m
+Error: While verifying Noir proof
+
+Caused by:
+    0: while verifying sumcheck
+    1: Sumcheck equality assertion failed

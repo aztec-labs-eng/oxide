@@ -1,0 +1,243 @@
+   Compiling compiler_builtins v0.1.160 (/Users/maximvezenov/.rustup/toolchains/nightly-2026-03-04-aarch64-apple-darwin/lib/rustlib/src/rust/library/compiler-builtins/compiler-builtins)
+   Compiling core v0.0.0 (/Users/maximvezenov/.rustup/toolchains/nightly-2026-03-04-aarch64-apple-darwin/lib/rustlib/src/rust/library/core)
+   Compiling libc v0.2.178
+   Compiling object v0.37.3
+   Compiling std v0.0.0 (/Users/maximvezenov/.rustup/toolchains/nightly-2026-03-04-aarch64-apple-darwin/lib/rustlib/src/rust/library/std)
+   Compiling wasm-bindgen-shared v0.2.113
+   Compiling bumpalo v3.20.3
+   Compiling getrandom v0.4.3
+   Compiling wasm-bindgen v0.2.113
+   Compiling cc v1.2.65
+   Compiling rayon-core v1.13.0
+   Compiling getrandom v0.3.4
+   Compiling blake3 v1.8.3
+   Compiling num-traits v0.2.19
+   Compiling zerocopy v0.8.52
+   Compiling generic-array v0.14.7
+   Compiling serde_core v1.0.228
+   Compiling serde v1.0.228
+   Compiling ahash v0.8.12
+   Compiling crossbeam-utils v0.8.21
+   Compiling thiserror v2.0.18
+   Compiling wasm-bindgen-macro-support v0.2.113
+   Compiling crc32fast v1.5.0
+   Compiling zmij v1.0.21
+   Compiling serde_json v1.0.150
+   Compiling bn254-multiplier v0.1.0 (/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recursive-noir26-src/skyscraper/bn254-multiplier)
+   Compiling heapless v0.7.17
+   Compiling anyhow v1.0.102
+   Compiling wasm-bindgen-macro v0.2.113
+   Compiling rustc-std-workspace-core v1.99.0 (/Users/maximvezenov/.rustup/toolchains/nightly-2026-03-04-aarch64-apple-darwin/lib/rustlib/src/rust/library/rustc-std-workspace-core)
+   Compiling alloc v0.0.0 (/Users/maximvezenov/.rustup/toolchains/nightly-2026-03-04-aarch64-apple-darwin/lib/rustlib/src/rust/library/alloc)
+   Compiling adler2 v2.0.1
+   Compiling cfg-if v1.0.4
+   Compiling memchr v2.7.6
+   Compiling rustc-demangle v0.1.27
+   Compiling panic_abort v0.0.0 (/Users/maximvezenov/.rustup/toolchains/nightly-2026-03-04-aarch64-apple-darwin/lib/rustlib/src/rust/library/panic_abort)
+   Compiling rustc-literal-escaper v0.0.7
+   Compiling dlmalloc v0.2.11
+   Compiling unwind v0.0.0 (/Users/maximvezenov/.rustup/toolchains/nightly-2026-03-04-aarch64-apple-darwin/lib/rustlib/src/rust/library/unwind)
+   Compiling rustc-std-workspace-alloc v1.99.0 (/Users/maximvezenov/.rustup/toolchains/nightly-2026-03-04-aarch64-apple-darwin/lib/rustlib/src/rust/library/rustc-std-workspace-alloc)
+   Compiling panic_unwind v0.0.0 (/Users/maximvezenov/.rustup/toolchains/nightly-2026-03-04-aarch64-apple-darwin/lib/rustlib/src/rust/library/panic_unwind)
+   Compiling gimli v0.32.3
+   Compiling std_detect v0.1.5 (/Users/maximvezenov/.rustup/toolchains/nightly-2026-03-04-aarch64-apple-darwin/lib/rustlib/src/rust/library/std_detect)
+   Compiling hashbrown v0.16.1
+   Compiling miniz_oxide v0.8.9
+   Compiling addr2line v0.25.1
+   Compiling proc_macro v0.0.0 (/Users/maximvezenov/.rustup/toolchains/nightly-2026-03-04-aarch64-apple-darwin/lib/rustlib/src/rust/library/proc_macro)
+   Compiling once_cell v1.21.4
+   Compiling unicode-ident v1.0.24
+   Compiling typenum v1.20.1
+   Compiling subtle v2.6.1
+   Compiling zeroize v1.9.0
+   Compiling const-oid v0.9.6
+   Compiling rand_core v0.10.1
+   Compiling either v1.16.0
+   Compiling allocator-api2 v0.2.21
+   Compiling cmov v0.5.4
+   Compiling const-oid v0.10.2
+   Compiling arrayvec v0.7.7
+   Compiling base64ct v1.8.3
+   Compiling ff v0.14.0
+   Compiling ctutils v0.4.2
+   Compiling cpubits v0.1.1
+   Compiling base16ct v1.0.0
+   Compiling group v0.14.0
+   Compiling hashbrown v0.17.1
+   Compiling pem-rfc7468 v1.0.0
+   Compiling itertools v0.13.0
+   Compiling itertools v0.14.0
+   Compiling der v0.8.0
+   Compiling hex v0.4.3
+   Compiling arrayref v0.3.9
+   Compiling smallvec v1.15.2
+   Compiling num-integer v0.1.46
+   Compiling rmp v0.8.15
+   Compiling constant_time_eq v0.4.2
+   Compiling hybrid-array v0.4.12
+   Compiling simd-adler32 v0.3.9
+   Compiling num-bigint v0.4.6
+   Compiling crossbeam-epoch v0.9.18
+   Compiling num-bigint v0.5.1
+   Compiling crossbeam-deque v0.8.6
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.12.1
+   Compiling digest v0.10.7
+   Compiling block-padding v0.4.2
+   Compiling itertools v0.15.0
+   Compiling inout v0.2.2
+   Compiling js-sys v0.3.90
+   Compiling flate2 v1.1.9
+   Compiling spki v0.8.0
+   Compiling sec1 v0.8.1
+   Compiling wnaf v0.14.0-rc.0
+   Compiling pkcs8 v0.11.0
+   Compiling hashbrown v0.15.5
+   Compiling base64 v0.23.1
+   Compiling num_enum v0.7.6
+   Compiling strum v0.28.0
+   Compiling serde_bytes v0.11.19
+   Compiling equivalent v1.0.2
+   Compiling indexmap v2.14.0
+   Compiling tracing-core v0.1.36
+   Compiling keccak v0.2.0
+   Compiling log v0.4.33
+   Compiling utf8parse v0.2.2
+   Compiling pin-project-lite v0.2.17
+   Compiling anstyle-parse v1.0.0
+   Compiling colorchoice v1.0.5
+   Compiling anstyle v1.0.14
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling tracing v0.1.44
+   Compiling memchr v2.8.2
+   Compiling rmp-serde v1.3.1
+   Compiling serde-big-array v0.5.1
+   Compiling itoa v1.0.18
+   Compiling anstyle-query v1.1.5
+   Compiling byteorder v1.5.0
+   Compiling msgpack_tagged v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling keccak v0.1.6
+   Compiling anstream v1.0.0
+   Compiling toml_datetime v0.6.11
+   Compiling serde_spanned v0.6.9
+   Compiling sha3 v0.10.9
+   Compiling sha2 v0.10.9
+   Compiling ciborium-io v0.2.2
+   Compiling winnow v0.7.15
+   Compiling clap_lex v1.1.0
+   Compiling strsim v0.11.1
+   Compiling rustc-hash v2.1.2
+   Compiling toml_write v0.1.2
+   Compiling clap_builder v4.6.0
+   Compiling hash32 v0.2.1
+warning: unstable feature specified for `-Ctarget-feature`: `atomics`
+  |
+  = note: this feature is not stably supported; its behavior can change in the future
+
+   Compiling stable_deref_trait v1.2.1
+   Compiling iter-extended v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling ordered-float v5.3.0
+   Compiling cobs v0.3.0
+warning: `bn254-multiplier` (lib) generated 1 warning
+   Compiling bytemuck v1.25.0
+   Compiling hex-literal v0.4.1
+   Compiling static_assertions v1.1.0
+   Compiling bytes v1.12.0
+   Compiling base64 v0.22.1
+   Compiling crc-catalog v2.5.0
+   Compiling ppv-lite86 v0.2.21
+   Compiling half v2.7.1
+   Compiling crc v3.4.0
+   Compiling postcard v1.1.3
+   Compiling crossbeam-channel v0.5.15
+   Compiling twox-hash v2.1.2
+   Compiling lzma-rs v0.3.0
+   Compiling ruzstd v0.8.3
+   Compiling ciborium-ll v0.2.2
+   Compiling console_error_panic_hook v0.1.7
+   Compiling ciborium v0.2.2
+   Compiling toml_edit v0.22.27
+   Compiling clap v4.6.1
+   Compiling toml v0.8.23
+   Compiling getrandom v0.2.17
+   Compiling web-sys v0.3.90
+   Compiling serde-wasm-bindgen v0.6.5
+   Compiling crypto-common v0.2.2
+   Compiling crypto-bigint v0.7.5
+   Compiling rand_core v0.6.4
+   Compiling rand_chacha v0.3.1
+   Compiling rand v0.8.6
+   Compiling digest v0.11.3
+   Compiling cipher v0.5.2
+   Compiling hmac v0.13.0
+   Compiling signature v3.0.0
+   Compiling sha2 v0.11.0
+   Compiling blake2 v0.11.0-rc.6
+   Compiling aes v0.9.3
+   Compiling cbc v0.2.1
+   Compiling rfc6979 v0.6.0-pre.0
+   Compiling ark-std v0.6.0
+   Compiling ark-std v0.5.0
+   Compiling ruint v1.18.0
+   Compiling ark-serialize v0.5.0
+   Compiling ark-serialize v0.6.0
+   Compiling ark-ff v0.5.0
+   Compiling ark-ff v0.6.0
+   Compiling wasm_sync v0.1.2
+   Compiling elliptic-curve v0.14.0-rc.36
+   Compiling primefield v0.14.0-rc.13
+   Compiling rayon v1.12.0
+   Compiling primeorder v0.14.0-rc.13
+   Compiling ecdsa v0.17.0-rc.21
+   Compiling p256 v0.14.0-rc.13
+   Compiling k256 v0.14.0-rc.13
+   Compiling wasm-bindgen-rayon v1.3.0
+   Compiling ark-poly v0.6.0
+   Compiling ark-poly v0.5.0
+   Compiling spongefish v1.0.0-rc1 (https://github.com/arkworks-rs/spongefish?rev=fcc277f8a857fdeeadd7cca92ab08de63b1ff1a1#fcc277f8)
+   Compiling whir v0.1.0 (https://github.com/WizardOfMenlo/whir/?rev=0aeaa7f337c743d9ddfcb9d909628d6491e3355c#0aeaa7f3)
+   Compiling spongefish-pow v1.0.0-rc1 (https://github.com/arkworks-rs/spongefish?rev=fcc277f8a857fdeeadd7cca92ab08de63b1ff1a1#fcc277f8)
+   Compiling ark-ec v0.5.0
+   Compiling ark-ec v0.6.0
+   Compiling ark-bn254 v0.5.0
+   Compiling poseidon2 v0.1.0 (/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recursive-noir26-src/poseidon2)
+   Compiling skyscraper v0.1.0 (/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recursive-noir26-src/skyscraper/core)
+   Compiling ntt v0.1.0 (/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recursive-noir26-src/ntt)
+warning: unused import: `crate::ark_interleaved::ntt_nr_ark`
+ --> ntt/src/ntt.rs:4:5
+  |
+4 |     crate::ark_interleaved::ntt_nr_ark,
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+   Compiling ark-bn254 v0.6.0
+   Compiling acir_field v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling brillig v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+warning: `skyscraper` (lib) generated 1 warning (1 duplicate)
+warning: `ntt` (lib) generated 2 warnings (1 duplicate) (run `cargo fix --lib -p ntt` to apply 1 suggestion)
+   Compiling acir v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling acvm_blackbox_solver v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling brillig_vm v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling acvm v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling noirc_printable_type v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling noirc_abi v1.0.0-beta.26 (https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f)
+   Compiling provekit-common v0.1.0 (/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recursive-noir26-src/provekit/common)
+warning: unused import: `DependencyInfo`
+ --> provekit/common/src/witness/witness_builder.rs:9:17
+  |
+9 |                 DependencyInfo, LayerScheduler, LayeredWitnessBuilders, SplitError,
+  |                 ^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+   Compiling provekit-prover v0.1.0 (/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recursive-noir26-src/provekit/prover)
+   Compiling provekit-verifier v0.1.0 (/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recursive-noir26-src/provekit/verifier)
+warning: `provekit-verifier` (lib) generated 1 warning (1 duplicate)
+warning: `provekit-prover` (lib) generated 1 warning (1 duplicate)
+warning: `provekit-common` (lib) generated 2 warnings (1 duplicate) (run `cargo fix --lib -p provekit-common` to apply 1 suggestion)
+warning: `poseidon2` (lib) generated 1 warning (1 duplicate)
+   Compiling provekit-wasm v0.1.0 (/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recursive-noir26-src/tooling/provekit-wasm)
+warning: `provekit-wasm` (lib) generated 1 warning (1 duplicate)
+    Finished `release-fast` profile [optimized] target(s) in 44.69s

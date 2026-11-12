@@ -1,0 +1,11 @@
+╮ [2mprovekit_cli::cmd::prepare::[22mrun [2mstart:[22m 39.3 kB[2m current, [22m39.0[2m allocations[22m
+error: unnecessary pub keyword on parameter for function check_state
+   ┌─ circuits/recovery_fallback/src/state.nr:65:12
+   │
+65 │     claim: pub [Field; 28],
+   │            --- unnecessary pub parameter
+   │
+   = The `pub` keyword only has effects on arguments to the entry-point function of a program. Thus, adding it to other function parameters can be deceiving and should be removed
+
+╯ 742 ms[2m duration, [22m279 MB[2m peak memory, [22m279 MB[2m local, [22m149 kB[2m current, [22m9.25M[2m allocations[22m
+Error: Aborting due to 1 previous error

@@ -1,0 +1,227 @@
+{
+  "schema": "oxide.provekit-inventory.v1",
+  "repository_head": "bac9673a5b5246a4a2a0591cc3ad55a067946551",
+  "sources": {
+    "experiments/provekit-recovery/fetch.py": {
+      "bytes": 1150,
+      "sha256": "88af29b4fc55cbe87daab2e59fcacbcc294342f8d2c8a656c9bafa9adf57fb7f"
+    },
+    "experiments/provekit-recovery/measure.py": {
+      "bytes": 1574,
+      "sha256": "f4f388027aa2c7ca23b9e092e5a15c5a538cbb48b8879a14f30533cdbaabc8ee"
+    },
+    "experiments/provekit-recovery/dependencies.json": {
+      "bytes": 8344,
+      "sha256": "cc898d6481db80e4c6e31ff2c25e135108ea0b368deab0bc367f6b6eb548ce81"
+    },
+    "experiments/provekit-recovery/browser-test.mjs": {
+      "bytes": 4024,
+      "sha256": "b13514da1e627c532526905d89336c00fb457cd4808df186460bca2b4e800750"
+    },
+    "experiments/provekit-recovery/reproduce.py": {
+      "bytes": 2732,
+      "sha256": "b41c647215701d60103713f9f26241ca3a97c3776b5de276c978599bb4295d4b"
+    },
+    "experiments/provekit-recovery/REPORT.md": {
+      "bytes": 8710,
+      "sha256": "b5905bede219ff717166032eaf46c7462338dfcc9ef0063b81c31570e3bbabe0"
+    },
+    "experiments/provekit-recovery/run.sh": {
+      "bytes": 2245,
+      "sha256": "fbd345284fc6ec97e9e8e5ea5a9e0ddf35631ec3357ed0f2b2fbb4fc1141d802"
+    },
+    "experiments/provekit-recovery/README.md": {
+      "bytes": 4702,
+      "sha256": "4d15830d5da042001e93aaf6293733ff2b3f795da49a3a9f1f2df4f34dc9d7bc"
+    },
+    "experiments/provekit-recovery/build-browser.mjs": {
+      "bytes": 1558,
+      "sha256": "5bc3dba0885bb64909db2a284a7eebd1fdadcb46d64fa14de78935131aced135"
+    },
+    "experiments/provekit-recovery/.gitignore": {
+      "bytes": 143,
+      "sha256": "cb9c042302ca5bb016b31b550d871df022504150935b7db6c4c9179b4fb1bc0f"
+    },
+    "experiments/provekit-recovery/package-lock.json": {
+      "bytes": 17771,
+      "sha256": "1da7e68220a55176fef17faa090379b3a8ca8bc159dd0aefaf19914b81a8eaa2"
+    },
+    "experiments/provekit-recovery/package.json": {
+      "bytes": 296,
+      "sha256": "0cefe049fa23976678a1d45fb04d2bc063d52bfc247c203cc9751aed2f617bec"
+    },
+    "experiments/provekit-recovery/COMPATIBILITY.md": {
+      "bytes": 3058,
+      "sha256": "358b4d51b0c79992a4a403f7c5e12dfa69f524b7ef0c30232d3e59b379afc91d"
+    },
+    "experiments/provekit-recovery/PLAN.md": {
+      "bytes": 1558,
+      "sha256": "0cf7cff89e36cf337e7f8a731e767c8f9fb7dea7227d74072ca212ec9bf0ce1f"
+    },
+    "experiments/provekit-recovery/COVERAGE.md": {
+      "bytes": 9337,
+      "sha256": "e47a6105e3f5d13b46d19b20a41211a2e651e6fe11b393ac3306944853044faf"
+    },
+    "experiments/provekit-recovery/inventory.py": {
+      "bytes": 1709,
+      "sha256": "6e2d22d58a0ccd2984190b32ea07f77591c47ecfb6916d4dbd3ff1b6f923f291"
+    },
+    "experiments/provekit-recovery/smoke/Nargo.toml": {
+      "bytes": 38,
+      "sha256": "147865b081c9eaa1bfd83ec44220544b1ce2f3f8ac783f610bf9cf73b1bcead2"
+    },
+    "experiments/provekit-recovery/smoke/Prover.toml": {
+      "bytes": 26,
+      "sha256": "4e91b485a7d74996f30cff2bc75b50a96afdaa6d8177c6f21f158fc201bbc079"
+    },
+    "experiments/provekit-recovery/fixtures/smoke-proof.json": {
+      "bytes": 378814,
+      "sha256": "f20e39536608b442c42ce59eea220b502f0716bcbae2e405057435de6674cfdb"
+    },
+    "experiments/provekit-recovery/fixtures/smoke.pkp": {
+      "bytes": 592,
+      "sha256": "158bcae45b4baf7c9d851003ecea443ceaa363216875cad7f0fb526655c7afa9"
+    },
+    "experiments/provekit-recovery/fixtures/smoke.pkv": {
+      "bytes": 550,
+      "sha256": "f44827774ce4d9b8ed5f535136ddb74eef1d2bb08141ad5dce704b3f78b52ea8"
+    },
+    "experiments/provekit-recovery/fixtures/recovery-fixture-manifest.json": {
+      "bytes": 14265,
+      "sha256": "89abf926f34f2b87c5c5d8ae276c9ea28ae903d3a446ce35b7da29cf005253c5"
+    },
+    "experiments/provekit-recovery/probe/Cargo.toml": {
+      "bytes": 286,
+      "sha256": "282d52f1726ec41cfca763ded841c1bf03fcdab546d8141f586db1f43c1f5aea"
+    },
+    "experiments/provekit-recovery/probe/Cargo.lock": {
+      "bytes": 92152,
+      "sha256": "89ce5089063e8fe4468ece5efdbf3dc8b1b0fa3d82dab2439b2a23f92f871387"
+    },
+    "experiments/provekit-recovery/probe-main/Cargo.toml": {
+      "bytes": 285,
+      "sha256": "230a4caa8e6ac8522042d847123633ccbbe15ef106755d467acdc0d4269483ba"
+    },
+    "experiments/provekit-recovery/probe-main/Cargo.lock": {
+      "bytes": 72574,
+      "sha256": "4829881de1cd96b39977db267e422c1d69a203328a15866b13ed0558f1b4be0e"
+    },
+    "experiments/provekit-recovery/probe-main/src/main.rs": {
+      "bytes": 503,
+      "sha256": "efeecaef21620b1a970fb5d9e28a4d04e9a2faebb9537850f913e77ed2e11ed9"
+    },
+    "experiments/provekit-recovery/probe/src/main.rs": {
+      "bytes": 403,
+      "sha256": "a2d405d6bdf3efa097fd07b9caf74096f13184620e6e33728e9be0b843ab0747"
+    },
+    "experiments/provekit-recovery/smoke/src/main.nr": {
+      "bytes": 85,
+      "sha256": "178eb909c118e13896a448ae870ad3f555bc1c96fbf9d8695dea8c4eb3454d26"
+    },
+    "yarn-project/experiments/src/provekit-recovery/smoke.worker.js": {
+      "bytes": 3269,
+      "sha256": "a9427459941613b12cbeb76dd416bb95e7a8d7fb28ac09e379f0031cd1a7f300"
+    },
+    "yarn-project/experiments/src/provekit-recovery/smoke.html": {
+      "bytes": 1192,
+      "sha256": "e49d73c5e2998c6588efabe9c493aacb5d8a1a3208753f7b4b05f2da46fc3e95"
+    },
+    "yarn-project/experiments/src/provekit-recovery/tsconfig.json": {
+      "bytes": 185,
+      "sha256": "246fd0faf1d6f788b6daacf290a216383bad8ec46d572071ef6db523799a3246"
+    }
+  },
+  "artifacts": {
+    "artifacts/native-diagnostic-proof.json": {
+      "bytes": 382686,
+      "sha256": "522714ce458eb3ac67bc24b918f8c1f5733456db7a6f7249a784b8a424ba12da"
+    },
+    "artifacts/v1-params.json": {
+      "bytes": 1009091,
+      "sha256": "248887a1ae55a12dc5801de3ebaf6a8634273feb3e7ca134796f8eb42c0306f7"
+    },
+    "artifacts/reproduced-r1cs.json": {
+      "bytes": 617,
+      "sha256": "46ce6c564acb743fe8f6c4f8d42a78794facc66e5d132107c3bfb07593f111d2"
+    },
+    "artifacts/native-r1cs.json": {
+      "bytes": 617,
+      "sha256": "46ce6c564acb743fe8f6c4f8d42a78794facc66e5d132107c3bfb07593f111d2"
+    },
+    "artifacts/native-control.json": {
+      "bytes": 377822,
+      "sha256": "cb3125753727c6d5fe2771195b33221d80f3f476d82280aeeea213e551f9e6fd"
+    },
+    "artifacts/wrap-v1": {
+      "bytes": 25380018,
+      "sha256": "f5be5c140b0ac4a3724743006c82972fe1dadc0aaa1a7fb3571a8635143d9588"
+    },
+    "artifacts/reproduced-params.json": {
+      "bytes": 1009091,
+      "sha256": "248887a1ae55a12dc5801de3ebaf6a8634273feb3e7ca134796f8eb42c0306f7"
+    },
+    "artifacts/browser-proof.json": {
+      "bytes": 378814,
+      "sha256": "f20e39536608b442c42ce59eea220b502f0716bcbae2e405057435de6674cfdb"
+    },
+    "artifacts/native-params.json": {
+      "bytes": 1019856,
+      "sha256": "5ed218eb02e8436f7ec18b4d380c5c7dfb49113608bf82f998531fdbb6f0b947"
+    },
+    "artifacts/v1-r1cs.json": {
+      "bytes": 617,
+      "sha256": "46ce6c564acb743fe8f6c4f8d42a78794facc66e5d132107c3bfb07593f111d2"
+    },
+    "artifacts/noir/smoke.json": {
+      "bytes": 966,
+      "sha256": "46914a5b9480730e4ff174f6735cd0db296810b706cc82586a8d97cecec7fea2"
+    },
+    "artifacts/web/index.html": {
+      "bytes": 1192,
+      "sha256": "e49d73c5e2998c6588efabe9c493aacb5d8a1a3208753f7b4b05f2da46fc3e95"
+    },
+    "artifacts/web/smoke.worker.js": {
+      "bytes": 111811,
+      "sha256": "eb76afb0446a83451173d317155a016ab7182d6260bcda73d2d5cfbc9cac8da7"
+    },
+    "artifacts/web/acvm_js_bg.wasm": {
+      "bytes": 3050737,
+      "sha256": "c982c452f91142e3f01a6ce5a9ecd652d48fff7ab644e4343c8130a29e82785a"
+    },
+    "artifacts/web/smoke.pkp": {
+      "bytes": 592,
+      "sha256": "158bcae45b4baf7c9d851003ecea443ceaa363216875cad7f0fb526655c7afa9"
+    },
+    "artifacts/web/noirc_abi_wasm_bg.wasm": {
+      "bytes": 658569,
+      "sha256": "8691ec541313f1489670b05c93ed9791aaf897c547579d0d4a77e0678b08185c"
+    },
+    "artifacts/web/smoke.pkv": {
+      "bytes": 550,
+      "sha256": "f44827774ce4d9b8ed5f535136ddb74eef1d2bb08141ad5dce704b3f78b52ea8"
+    },
+    "artifacts/web/pkg/provekit_wasm.js": {
+      "bytes": 31312,
+      "sha256": "ef6cecdb4977eb8daf9923a70376df3da043487465c26a7a5952fe30cbdc6868"
+    },
+    "artifacts/web/pkg/provekit_wasm.d.ts": {
+      "bytes": 5266,
+      "sha256": "2f694858dc3141dd60eee9a9a047a1818b4065299b0e10f87338fd52dd8d2954"
+    },
+    "artifacts/web/pkg/provekit_wasm_bg.wasm": {
+      "bytes": 5752018,
+      "sha256": "4f66f89ae9118535776d673f5bec9ff033caad134686a07c23b1b4234572e6a7"
+    },
+    "artifacts/web/pkg/provekit_wasm_bg.wasm.d.ts": {
+      "bytes": 2196,
+      "sha256": "90142df7b67ae14e4b8a76d6aa1a9072ebd2bdb3781e4dd31bd8d1da26e4f5a6"
+    },
+    "artifacts/web/pkg/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js": {
+      "bytes": 4563,
+      "sha256": "e4615d5bbbd6efc303810bbe56f82ca0e9c89b1879c07a10c2d667549a1b5f8f"
+    }
+  },
+  "prior_files_checked": 100,
+  "prior_files_changed": [],
+  "old_generated_artifacts": "Not regenerated; their existing inventory is preserved with the prior experiment."
+}

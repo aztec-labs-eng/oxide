@@ -1,0 +1,152 @@
+{
+  "schema": "oxide.provekit-browser-smoke.v1",
+  "timestampUTC": "2026-11-12T17:02:10.563Z",
+  "host": {
+    "platform": "darwin",
+    "release": "24.6.0",
+    "arch": "arm64"
+  },
+  "configuration": {
+    "backend": "CPU WASM",
+    "threads": 1,
+    "witnessMode": "paired WhirZkConfig; Skyscraper",
+    "circuit": "recovery-compatible-service",
+    "capacity": 1,
+    "occupancy": 1
+  },
+  "mobileAcceptance": "unverified",
+  "totalAttributablePeakBytes": null,
+  "requestedRuns": 1,
+  "concurrentWork": "Corrected Groth16 development setup active; this run is a functional service fixture, not the primary timing campaign",
+  "artifacts": {
+    "acvm_js_bg.wasm": {
+      "bytes": 3050737,
+      "sha256": "c982c452f91142e3f01a6ce5a9ecd652d48fff7ab644e4343c8130a29e82785a"
+    },
+    "index.html": {
+      "bytes": 1229,
+      "sha256": "8ba22942bd48fef9eb3b5e811c7386d8d260aa0678e8652f92b43f4d6c7271b5"
+    },
+    "noirc_abi_wasm_bg.wasm": {
+      "bytes": 658569,
+      "sha256": "8691ec541313f1489670b05c93ed9791aaf897c547579d0d4a77e0678b08185c"
+    },
+    "pkg/provekit_wasm.d.ts": {
+      "bytes": 5266,
+      "sha256": "79ef21bf91c8c38757ea3518683b0bbe32c46e5d6628c7d7ca602b8d723198f7"
+    },
+    "pkg/provekit_wasm.js": {
+      "bytes": 31312,
+      "sha256": "305d0a925d2954bf40e949e19c7f8e5b8cd1aeb82312a455621c999b5d4b5cb7"
+    },
+    "pkg/provekit_wasm_bg.wasm": {
+      "bytes": 6910505,
+      "sha256": "05975ab737717adf23e9a8e11e15778cf74a27d24e0ba47fdb65b44a2b00eb00"
+    },
+    "pkg/provekit_wasm_bg.wasm.d.ts": {
+      "bytes": 2196,
+      "sha256": "086f44fabd49d932183cc3b854ae96a9208266501b1ede80af25fc722b35ce0e"
+    },
+    "pkg/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js": {
+      "bytes": 4563,
+      "sha256": "e4615d5bbbd6efc303810bbe56f82ca0e9c89b1879c07a10c2d667549a1b5f8f"
+    },
+    "smoke.pkp": {
+      "bytes": 7233773,
+      "sha256": "6ec0f589ae48bdc66fa0e7377ba28a22b2182ee55127628ac6cef0e47454e0e2"
+    },
+    "smoke.pkv": {
+      "bytes": 7983284,
+      "sha256": "cc0a986b7796b8ceeec04e3f11b5dc71dde8227d6f60e28056df2465b26ba630"
+    },
+    "smoke.worker.js": {
+      "bytes": 111983,
+      "sha256": "9129fb1603b6d9e9f4315002b68c17fd136ee5a21b560b8d261834515cffef9b"
+    }
+  },
+  "runs": [
+    {
+      "type": "result",
+      "stages": {
+        "runtimeMS": 18.130000114440918,
+        "artifactMS": 21.039999961853027,
+        "keyDecodeMS": 2335.465000152588,
+        "witnessMS": 1332.6500000953674,
+        "proveMS": 19643.05999994278,
+        "verifyMS": 2271.0300002098083
+      },
+      "constraints": 620139,
+      "witnesses": 811591,
+      "negatives": {
+        "alteredClaimRejected": true,
+        "truncatedProofRejected": true,
+        "malformedProofRejected": true
+      },
+      "totalMS": 26270.930000066757,
+      "proofBytes": 4307887,
+      "proofSHA256": "a686c0c64cd2613d378b452b47a5e74229e89e2618114cae29ada6e333b39ee2",
+      "cache": "fresh browser context over localhost"
+    }
+  ],
+  "browser": "157.0.8103.52",
+  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36",
+  "status": "pass",
+  "network": [
+    {
+      "method": "GET",
+      "path": "/",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/smoke.worker.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/provekit_wasm.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/provekit_wasm_bg.wasm",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/pkg/provekit_wasm.js",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/smoke.pkp",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/smoke.pkv",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/noirc_abi_wasm_bg.wasm",
+      "bodyBytes": 0
+    },
+    {
+      "method": "GET",
+      "path": "/acvm_js_bg.wasm",
+      "bodyBytes": 0
+    }
+  ],
+  "privateWitnessUploadObserved": false
+}

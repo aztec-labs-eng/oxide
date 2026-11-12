@@ -1,0 +1,4 @@
+2026/11/12 11:02:31 No valid PK/VK url or file combo provided, generating new keys unsafely
+Native transcript replay complete. Remaining: 0 hint bytes, 0 transcript bytes
+Loaded pinned constraint system: 33229618 constraints
+2026/11/12 11:02:43 PK/VK not provided, generating new keys unsafely. Consider providing keys from an MPC ceremony.

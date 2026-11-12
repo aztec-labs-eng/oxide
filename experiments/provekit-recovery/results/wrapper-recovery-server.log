@@ -1,0 +1,25 @@
+{"listen": "http://127.0.0.1:8766/wrap", "circuit_id": "bfe4732a7af4db8551ea2aa4928fb25788d52e7e91d72d7d77729c10f5632a3c"}
+{"status": 400, "request_bytes": 4308878, "response_bytes": 27, "elapsed_ms": 3.998290980234742}
+{"status": 400, "request_bytes": 4308878, "response_bytes": 27, "elapsed_ms": 4.111957969143987}
+{"status": 400, "request_bytes": 4308923, "response_bytes": 27, "elapsed_ms": 3.2773329876363277}
+{"status": 400, "request_bytes": 4308918, "response_bytes": 27, "elapsed_ms": 3.5662499722093344}
+{"status": 400, "request_bytes": 4308927, "response_bytes": 27, "elapsed_ms": 4.142208956182003}
+{"status": 400, "request_bytes": 4308875, "response_bytes": 27, "elapsed_ms": 3.769374918192625}
+{"operation": "provekit-cli", "elapsed_ms": 615.5424579046667, "exit_code": 1, "user_cpu_seconds": 0.602768, "system_cpu_seconds": 0.395534, "children_maxrss_os_value": 539361280, "phases_ms": {}}
+{"status": 400, "request_bytes": 1505582, "response_bytes": 27, "elapsed_ms": 629.7319999430329}
+{"operation": "provekit-cli", "elapsed_ms": 1599.495709175244, "exit_code": 0, "user_cpu_seconds": 1.6061820000000002, "system_cpu_seconds": 1.109087, "children_maxrss_os_value": 821608448, "phases_ms": {}}
+{"operation": "provekit-cli", "elapsed_ms": 1492.211583070457, "exit_code": 0, "user_cpu_seconds": 0.4555769999999999, "system_cpu_seconds": 1.020704, "children_maxrss_os_value": 821608448, "phases_ms": {}}
+Traceback (most recent call last):
+  File "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/wrapper-service.py", line 280, in <module>
+    main()
+    ~~~~^^
+  File "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/wrapper-service.py", line 254, in main
+    return serve(manifest, args.port, args.max_successful_jobs)
+  File "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/wrapper-service.py", line 217, in serve
+    server.serve_forever()
+    ~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/socketserver.py", line 235, in serve_forever
+    ready = selector.select(poll_interval)
+  File "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/selectors.py", line 398, in select
+    fd_event_list = self._selector.poll(timeout)
+KeyboardInterrupt

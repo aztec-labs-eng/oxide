@@ -1,0 +1,2 @@
+2026/11/11 21:37:58 No valid PK/VK url or file combo provided, generating new keys unsafely
+2026/11/11 21:37:58 failed to prepare and verify circuit: verification failed: deferred array too short: expected at least 5 elements, got 0

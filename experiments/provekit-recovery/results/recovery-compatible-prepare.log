@@ -1,0 +1,27 @@
+╮ [2mprovekit_cli::cmd::prepare::[22mrun [2mstart:[22m 39.3 kB[2m current, [22m35.0[2m allocations[22m
+├─╮ [2mprovekit_r1cs_compiler::noir_proof_scheme::[22mfrom_file path="circuits/recovery_fallback/target/recovery_fallback.json" hash_config=Skyscraper size=3705422 [2mstart:[22m 40.1 kB[2m current, [22m50.0[2m allocations[22m
+│ ├─╮ [2mprovekit_r1cs_compiler::noir_proof_scheme::[22mfrom_program [2mstart:[22m 78.6 MB[2m current, [22m1.10M[2m allocations[22m
+│ │ │ [2m42.1 μs [22m[1;32mINFO[0m Program noir version: 1.0.0-beta.26+40d6574f851d926f93e0c3a271bac3e6e82ac905
+│ │ │ [2m68.3 μs [22m[1;32mINFO[0m Program entry point: fn main(claim: pub [Field; 28], tip: [Field; 23], tip_path: [Field; 30], owner: Field, key_hashes: [Field; 5], ivpk: std::embedded_curve_ops::EmbeddedCurvePoint {x: Field, y: Field}, instance: [Field; 4], nhk: std::embedded_curve_ops::EmbeddedCurveScalar {lo: Field, hi: Field}, fallback_key: std::embedded_curve_ops::EmbeddedCurvePoint {x: Field, y: Field}, sig_s: std::embedded_curve_ops::EmbeddedCurveScalar {lo: Field, hi: Field}, sig_e: std::embedded_curve_ops::EmbeddedCurveScalar {lo: Field, hi: Field}, note: state::Note {amount: u128, randomness: Field, nonce: Field, index: Field, path: [Field; 42], low_nullifier: Field, next_nullifier: Field, next_index: Field, low_index: Field, low_path: [Field; 42]}, evidence: Evidence {header: [Field; 23], header_index: Field, header_path: [Field; 30], is_tip: bool, tx_index: Field, tx_depth: u32, tx_path: [Field; 13], marker: Field, tx_hash: Field, fee: Field, public_data_hash: Field, public_logs_hash: Field, class_log_hash: Field, note_hashes: [Field; 64], nullifiers: [Field; 64], messages: [Field; 8], log_lengths: [u32; 64], logs: [[Field; 16]; 64], packed_logs: [Field; 1088], tee_notes: [Field; 64], required_nullifiers: [Field; 64], withdrawals: [Field; 8], n_tee: u32, n_required: u32, n_withdrawals: u32, signature_r: [u8; 32], signature_s: [u8; 32], registration_index: Field, registration_path: [Field; 36], anchor_index: Field, anchor_path: [Field; 30]});
+│ │ │ [2m96.2 μs [22m[1;32mINFO[0m ACIR: 131288 opcodes.
+│ │ │ [2m24.7  s [22m[1;32mINFO[0m R1CS 683253 constraints, 1003560 witnesses, A 3547888 entries, B 5499192 entries, C 961743 entries
+│ │ │ [2m24.7  s [22m[1;32mINFO[0m Gaussian elimination: found 63862 linear constraints out of 683253
+│ │ │ [2m24.9  s [22m[1;32mINFO[0m Gaussian elimination: 63114 substitutions found
+│ │ │ [2m57.6  s [22m[1;32mINFO[0m Column removal: 1003560 -> 811591 real + 172947 virtual witnesses (984538 total for solving), 19022 builders pruned
+│ │ │ [2m57.6  s [22m[1;32mINFO[0m Gaussian elimination: 683253 -> 620139 constraints (9.2% reduction), 63114 substitutions
+│ │ │ [2m57.6  s [22m[1;32mINFO[0m Column removal: 1003560 -> 811591 witnesses (19.1% reduction), 19022 builders pruned
+│ │ │ [2m57.6  s [22m[1;32mINFO[0m After GE optimization: 620139 constraints, 811591 witnesses (63114 eliminated, 9.2% constraint reduction)
+│ │ │ [2m58.7  s [22m[1;32mINFO[0m Witness split: w1 = 330980, w2 = 480611 (real, committed) + 172947 virtual (solving only)
+│ ├─╯ 58.8 s[2m duration, [22m1.79 GB[2m peak memory, [22m1.71 GB[2m local, [22m590 MB[2m current, [22m20.7M[2m allocations[22m
+├─╯ [2mfrom_file: [22m60.1 s[2m duration, [22m1.79 GB[2m peak memory, [22m1.79 GB[2m local, [22m583 MB[2m current, [22m21.8M[2m allocations[22m
+├─╮ [2mprovekit_common::file::io::[22mwrite path="artifacts/recovery-compatible.pkp" [2mstart:[22m 712 MB[2m current, [22m22.1M[2m allocations[22m
+│ ├─╮ [2mprovekit_common::file::io::bin::[22mwrite_bin path="artifacts/recovery-compatible.pkp" format=[80, 114, 118, 75, 105, 116, 80, 114] version=(1, 2) compression=Xz hash_config=Some(Skyscraper) [2mstart:[22m 712 MB[2m current, [22m22.1M[2m allocations[22m
+│ │ │ [2m22.8  s [22m[1;32mINFO[0m Wrote 7.23 MB to "artifacts/recovery-compatible.pkp" path="artifacts/recovery-compatible.pkp" size=7233773
+│ ├─╯ 22.8 s[2m duration, [22m996 MB[2m peak memory, [22m284 MB[2m local, [22m712 MB[2m current, [22m4.06M[2m allocations[22m
+├─╯ [2mwrite: [22m22.8 s[2m duration, [22m996 MB[2m peak memory, [22m284 MB[2m local, [22m712 MB[2m current, [22m4.06M[2m allocations[22m
+├─╮ [2mprovekit_common::file::io::[22mwrite path="artifacts/recovery-compatible.pkv" [2mstart:[22m 712 MB[2m current, [22m26.2M[2m allocations[22m
+│ ├─╮ [2mprovekit_common::file::io::bin::[22mwrite_bin path="artifacts/recovery-compatible.pkv" format=[80, 114, 118, 75, 105, 116, 86, 114] version=(1, 3) compression=Zstd hash_config=Some(Skyscraper) [2mstart:[22m 712 MB[2m current, [22m26.2M[2m allocations[22m
+│ │ │ [2m 108 ms [22m[1;32mINFO[0m Wrote 7.98 MB to "artifacts/recovery-compatible.pkv" path="artifacts/recovery-compatible.pkv" size=7983284
+│ ├─╯ 109 ms[2m duration, [22m811 MB[2m peak memory, [22m99.6 MB[2m local, [22m712 MB[2m current, [22m243[2m allocations[22m
+├─╯ [2mwrite: [22m109 ms[2m duration, [22m811 MB[2m peak memory, [22m99.6 MB[2m local, [22m712 MB[2m current, [22m252[2m allocations[22m
+╯ [2mrun: [22m83.1 s[2m duration, [22m1.79 GB[2m peak memory, [22m1.79 GB[2m local, [22m149 kB[2m current, [22m26.2M[2m allocations[22m

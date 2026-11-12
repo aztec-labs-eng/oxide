@@ -1,0 +1,27 @@
+{
+  "schema": "oxide.provekit-command.v1",
+  "timestamp_utc": "2026-11-12T15:59:59.505293+00:00",
+  "command": [
+    "/tmp/oxide-gnark-toolchain/go/bin/go",
+    "-C",
+    "upstream-recursive/recursive-verifier",
+    "test",
+    "-mod=readonly",
+    "-overlay",
+    "../../artifacts/wrapper-overlay-recovery/overlay.json",
+    "./app/circuit",
+    "-run",
+    "TestOxideMatrix",
+    "-count=1"
+  ],
+  "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+  "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+  "elapsed_ms": 1319.7007500566542,
+  "exit_code": 0,
+  "child_user_cpu_seconds": 0.431815,
+  "child_system_cpu_seconds": 1.111761,
+  "child_maxrss_os_value": 315015168,
+  "maxrss_unit": "bytes",
+  "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+  "log_sha256": "b1d21fbb759e579ce44b488acdb2eb9c4f2ddebe72180636b18868176bdaefaf"
+}

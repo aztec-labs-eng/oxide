@@ -1,0 +1,17 @@
+{
+  "nargo_beta19": {
+    "url": "https://github.com/noir-lang/noir/releases/download/v1.0.0-beta.19/nargo-aarch64-apple-darwin.tar.gz",
+    "sha256": "3d02143efcc06a5c991f69bb6bb770e639230549d64f35ed13defb44420b7a75"
+  },
+  "openssl": "4.1.0 23 Oct 2026",
+  "execution": "native CPU unless browser result explicitly identified",
+  "comparison_threads": "upstream default Rayon thread count; no thread override",
+  "mavros_rust": "1.96.0",
+  "mavros_llvm": "22.1.4",
+  "go": "1.26.8",
+  "browser": "157.0.8103.52",
+  "os": "macOS 15.7.4 arm64",
+  "cpu": "Apple M4 Pro",
+  "logical_cpus": 14,
+  "installed_ram_bytes": 51539607552
+}
