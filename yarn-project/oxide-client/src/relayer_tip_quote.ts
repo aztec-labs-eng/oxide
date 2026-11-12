@@ -195,13 +195,18 @@ export async function simulateMultiStepRouteGas(
  * limits of that function.
  */
 export function multiStepWithdrawalGasBound(routeGas: bigint, userPayload: Hex): bigint {
+  requireQuotedPayloadLength(userPayload);
+  return routeGas + PORTAL_WITHDRAWAL_GAS_BOUND;
+}
+
+/** Throws for a user payload that is longer than {@link PORTAL_WITHDRAWAL_GAS_BOUND} applies to. */
+function requireQuotedPayloadLength(userPayload: Hex): void {
   const payloadBytes = size(userPayload);
   if (payloadBytes > MAX_QUOTED_USER_PAYLOAD_BYTES) {
     throw new RouteNeedsPinnedGasBoundError(
       `the user payload has ${payloadBytes} bytes, more than ${MAX_QUOTED_USER_PAYLOAD_BYTES}`,
     );
   }
-  return routeGas + PORTAL_WITHDRAWAL_GAS_BOUND;
 }
 
 export type MultiStepWithdrawalTipQuoteArgs = Omit<
@@ -248,8 +253,11 @@ export async function quoteMultiStepWithdrawalTip(
 ): Promise<MultiStepWithdrawalTipQuote> {
   const { headroomPercent } = args;
   const buildUserPayload = (relayerTip: bigint): Hex => {
-    const userPayload = args.buildUserPayload(relayerTip);
-    return typeof userPayload === 'string' ? userPayload : bytesToHex(userPayload);
+    const built = args.buildUserPayload(relayerTip);
+    const userPayload = typeof built === 'string' ? built : bytesToHex(built);
+    // Before the simulation: a node can refuse a request with a payload of this length.
+    requireQuotedPayloadLength(userPayload);
+    return userPayload;
   };
   const prices = await readRelayerTipPrices(client, args);
   const route = (userPayload: Hex): MultiStepRouteSimulation => ({

@@ -277,6 +277,13 @@ describe('quoteMultiStepWithdrawalTip', () => {
     expect(result).toMatchObject({ relayerTip, userPayload: payloadOf(relayerTip), routeGas: mostGas });
   });
 
+  it('requires a pinned gas bound for a payload above the pinned length, before a simulation', async () => {
+    const { client, requests } = fakeClient([]);
+    const tooLong: Hex = `0x${'ff'.repeat(MAX_QUOTED_USER_PAYLOAD_BYTES + 1)}`;
+    await expect(quote(client, () => tooLong)).rejects.toThrow(RouteNeedsPinnedGasBoundError);
+    expect(requests()).toHaveLength(0);
+  });
+
   it('requires a pinned gas bound when the gas rises with each of three tips', async () => {
     const { client, requests } = fakeClient([
       [transferred, routeUses(ROUTE_GAS)],
