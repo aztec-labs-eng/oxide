@@ -106,6 +106,7 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
   }
 
   function _tokenUsd18(IERC20 _token) internal view returns (uint256) {
+    if (address(_token) == address(STEAKUSDC)) return IShares(address(STEAKUSDC)).convertToAssets(1e18) * 1e12;
     return address(_token) == address(SUSDS) ? IShares(address(SUSDS)).convertToAssets(1e18) : 1e18;
   }
 

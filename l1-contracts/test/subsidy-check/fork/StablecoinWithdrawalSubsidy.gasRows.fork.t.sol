@@ -34,6 +34,11 @@ contract StablecoinWithdrawalSubsidyGasRowsForkTest is StablecoinWithdrawalSubsi
     _stageRow("susdsWithdrawalSusdsSkippedGasShare");
     _stageRow("susdsWithdrawalSusdsSkippedGasShareDonated");
     _stageRow("susdsWithdrawalSusdsSkippedGasShareAllButWeth");
+    _stageRow("steakusdcWithdrawalSteakusdc");
+    _stageRow("steakusdcWithdrawalSteakusdcDonated");
+    _stageRow("steakusdcWithdrawalSteakusdcSkippedGasShare");
+    _stageRow("steakusdcWithdrawalSteakusdcSkippedGasShareDonated");
+    _stageRow("steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth");
   }
 
   function test_GasRow_daiWithdrawalDai_BoundsTheRelay() external {
@@ -138,5 +143,25 @@ contract StablecoinWithdrawalSubsidyGasRowsForkTest is StablecoinWithdrawalSubsi
 
   function test_GasRow_susdsWithdrawalSusdsSkippedGasShareAllButWeth_BoundsTheRelay() external {
     _checkRow("susdsWithdrawalSusdsSkippedGasShareAllButWeth");
+  }
+
+  function test_GasRow_steakusdcWithdrawalSteakusdc_BoundsTheRelay() external {
+    _checkRow("steakusdcWithdrawalSteakusdc");
+  }
+
+  function test_GasRow_steakusdcWithdrawalSteakusdcDonated_BoundsTheRelay() external {
+    _checkRow("steakusdcWithdrawalSteakusdcDonated");
+  }
+
+  function test_GasRow_steakusdcWithdrawalSteakusdcSkippedGasShare_BoundsTheRelay() external {
+    _checkRow("steakusdcWithdrawalSteakusdcSkippedGasShare");
+  }
+
+  function test_GasRow_steakusdcWithdrawalSteakusdcSkippedGasShareDonated_BoundsTheRelay() external {
+    _checkRow("steakusdcWithdrawalSteakusdcSkippedGasShareDonated");
+  }
+
+  function test_GasRow_steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth_BoundsTheRelay() external {
+    _checkRow("steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth");
   }
 }

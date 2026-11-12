@@ -174,6 +174,46 @@ contract StablecoinWithdrawalSubsidyFlowCornersTest is StablecoinWithdrawalSubsi
     return _flow(1e17, 13e7, 25e16, 429_000, 6900, 5.1 gwei, 5000e8);
   }
 
+  function test_Gap_OX2447_v6prod_steakusdcWithdrawalSteakusdc_IsShortAtItsTarget() external {
+    _assertShortAtTheTarget(_v6prod_steakusdcWithdrawalSteakusdc());
+  }
+
+  function _v6prod_steakusdcWithdrawalSteakusdc() internal pure returns (Flow memory) {
+    return _flow(1e17, 13e7, 25e16, 314_000, 5100, 5.1 gwei, 5000e8);
+  }
+
+  function test_Gap_OX2447_v6prod_steakusdcWithdrawalSteakusdcDonated_IsShortAtItsTarget() external {
+    _assertShortAtTheTarget(_v6prod_steakusdcWithdrawalSteakusdcDonated());
+  }
+
+  function _v6prod_steakusdcWithdrawalSteakusdcDonated() internal pure returns (Flow memory) {
+    return _flow(1e17, 13e7, 25e16, 314_000, 5100, 5.1 gwei, 5000e8);
+  }
+
+  function test_Gap_OX2447_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShare_IsShortAtItsTarget() external {
+    _assertShortAtTheTarget(_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShare());
+  }
+
+  function _v6prod_steakusdcWithdrawalSteakusdcSkippedGasShare() internal pure returns (Flow memory) {
+    return _flow(1e17, 13e7, 25e16, 332_000, 27_800, 5.1 gwei, 5000e8);
+  }
+
+  function test_Gap_OX2447_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth_IsShortAtItsTarget() external {
+    _assertShortAtTheTarget(_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth());
+  }
+
+  function _v6prod_steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth() internal pure returns (Flow memory) {
+    return _flow(1e17, 13e7, 25e16, 332_000, 27_800, 5.1 gwei, 5000e8);
+  }
+
+  function test_Gap_OX2447_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShareDonated_IsShortAtItsTarget() external {
+    _assertShortAtTheTarget(_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShareDonated());
+  }
+
+  function _v6prod_steakusdcWithdrawalSteakusdcSkippedGasShareDonated() internal pure returns (Flow memory) {
+    return _flow(1e17, 13e7, 25e16, 332_000, 10_700, 5.1 gwei, 5000e8);
+  }
+
   function test_Gap_OX2447_v6prod_susdsWithdrawalSusds_IsShortAtItsTarget() external {
     _assertShortAtTheTarget(_v6prod_susdsWithdrawalSusds());
   }
