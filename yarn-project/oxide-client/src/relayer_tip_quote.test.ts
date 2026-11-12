@@ -37,10 +37,16 @@ const transferred: SimulatedCall = { status: 'success', gasUsed: 51_000n, result
 const routeUses = (gasUsed: bigint): SimulatedCall => ({ status: 'success', gasUsed });
 const reverts = (message: string): SimulatedCall => ({ status: 'failure', error: new Error(message) });
 
-/** A client whose simulations answer with `simulations`, in sequence: the transfer call and the route call of each. */
-function fakeClient(simulations: [SimulatedCall, SimulatedCall][]) {
+/**
+ * A client whose simulations answer with `simulations`, in sequence: the transfer call and the route call of each, or
+ * the error of a request that the node does not answer.
+ */
+function fakeClient(simulations: ([SimulatedCall, SimulatedCall] | Error)[]) {
   const answers = [...simulations];
-  const simulateBlocks = jest.fn((_args: unknown) => Promise.resolve([{ calls: answers.shift() }]));
+  const simulateBlocks = jest.fn((_args: unknown) => {
+    const answer = answers.shift();
+    return answer instanceof Error ? Promise.reject(answer) : Promise.resolve([{ calls: answer }]);
+  });
   const getBlock = jest.fn((_args: unknown) => Promise.resolve({ ...QUOTE_BLOCK, timestamp: L1_TIMESTAMP }));
   const estimateMaxPriorityFeePerGas = jest.fn(() => Promise.resolve(PRIORITY_FEE));
   const readContract = jest.fn((_args: unknown) => Promise.resolve([1n, USD_PER_ETH, 0n, L1_TIMESTAMP, 1n] as const));
@@ -174,6 +180,12 @@ describe('simulateMultiStepRouteGas', () => {
     const error = await simulateMultiStepRouteGas(client, simulation).catch(e => e);
     expect(error).toBeInstanceOf(RouteNeedsPinnedGasBoundError);
     expect(error.cause.message).toMatch(/out of gas/);
+  });
+
+  it('gives the error of the node when the run at 3/2 of the gas gets no answer', async () => {
+    const { client } = fakeClient([[transferred, routeUses(ROUTE_GAS)], new Error('request timed out')]);
+    const error = await simulateMultiStepRouteGas(client, simulation).catch(e => e);
+    expect(error.message).toBe('request timed out');
   });
 });
 

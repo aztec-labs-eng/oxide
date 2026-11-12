@@ -73,6 +73,9 @@ export class RouteNeedsPinnedGasBoundError extends Error {
   }
 }
 
+/** The route failed in a simulation: `MultiStepExecutor.execute` reverted or ran out of gas. */
+class RouteFailedError extends Error {}
+
 /** The fees and the prices of one quote. */
 interface RelayerTipPrices {
   quoteBlock: L1OperationQuoteBlock;
@@ -175,6 +178,10 @@ export async function simulateMultiStepRouteGas(
   try {
     await simulateRoute(client, route, gas);
   } catch (cause) {
+    // An error of the node says nothing about the gas that the route requires.
+    if (!(cause instanceof RouteFailedError)) {
+      throw cause;
+    }
     throw new RouteNeedsPinnedGasBoundError(`the route uses ${routeGas} gas and does not pass with ${gas} gas`, {
       cause,
     });
@@ -344,7 +351,7 @@ async function simulateRoute(client: SimulationClient, route: MultiStepRouteSimu
     throw new Error(`the portal cannot send ${executionAmount} of ${token} to the executor: ${reason}`);
   }
   if (execute.status === 'failure') {
-    throw new Error(`multi-step route simulation failed: ${execute.error.message}`);
+    throw new RouteFailedError(`multi-step route simulation failed: ${execute.error.message}`);
   }
   return execute.gasUsed;
 }
