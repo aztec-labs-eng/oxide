@@ -445,8 +445,9 @@ SUBSIDIES = {
                 "test_GivenEachRouteAndGasShare_ThenTheMeterTakesTheCeilingOfTheRoute",
                 "testFuzz_GivenAnyPayload_ThenTheCeilingFollowsItsRouteAndGasShare",
                 "testFuzz_GivenAPayloadOfAnotherLength_ThenTheMeterReverts",
-                "testFuzz_GivenEachRouteGasShareAndBalance_ThenTheRouteRefundIsTheSlotsThatTheRouteRestores",
-                "test_GivenAGasShareToAnExecutorWithNoWeth_ThenTheRouteRefundIsTheWethBalanceAndThePairLock",
+                "testFuzz_GivenEachRouteAndBalance_ThenTheRouteRefundIsTheSlotsThatTheRouteRestores",
+                "testFuzz_GivenAnyGasShare_ThenTheGasShareRefundFollowsThePaymentOfTheShare",
+                "test_GivenAGasShare_ThenTheMeterRecordsTheRecipientAndItsEthBalance",
                 "testFuzz_GivenARouteRefund_ThenThePricedGasSubtractsItWithTheProtocolRefunds",
             ),
             *suite(

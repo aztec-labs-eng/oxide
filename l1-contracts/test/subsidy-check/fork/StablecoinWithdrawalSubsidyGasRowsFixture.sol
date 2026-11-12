@@ -145,14 +145,10 @@ abstract contract StablecoinWithdrawalSubsidyGasRowsFixture is StablecoinWithdra
   function _donate(Row storage _r, string memory _donated) internal {
     bytes32 donated = keccak256(bytes(_donated));
     if (donated == keccak256("none")) return;
-    require(
-      donated == keccak256("all") || donated == keccak256("allButWeth"), "the fixture has no donated state of this name"
-    );
+    require(donated == keccak256("all"), "the fixture has no donated state of this name");
     deal(address(_r.token), address(_r.executor), DONATION);
     deal(address(USDT), address(_r.executor), DONATION);
-    if (donated == keccak256("all")) {
-      deal(address(WETH), address(_r.executor), DONATION);
-    }
+    deal(address(WETH), address(_r.executor), DONATION);
   }
 
   function _daiForGas(string memory _gasShare) internal pure returns (uint256) {

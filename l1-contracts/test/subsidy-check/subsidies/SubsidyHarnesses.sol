@@ -156,6 +156,10 @@ contract StablecoinWithdrawalSubsidyHarness is StablecoinWithdrawalSubsidy {
     return _routeRefund(StablecoinWithdrawalPayloadLib.decode(_userPayload));
   }
 
+  function exposedGasShareRefund(Meter memory _meter) external view returns (uint256) {
+    return _gasShareRefund(_meter);
+  }
+
   function exposedCappedGasPrice() external view returns (uint256) {
     return _cappedGasPrice();
   }

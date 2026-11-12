@@ -28,17 +28,12 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
     _stageRow("daiWithdrawalUsdtSkippedGasShareDonated");
     _stageRow("susdsWithdrawalSusds");
     _stageRow("susdsWithdrawalSusdsDonated");
-    _stageRow("daiWithdrawalDaiSkippedGasShareAllButWeth");
-    _stageRow("daiWithdrawalUsdcSkippedGasShareAllButWeth");
-    _stageRow("daiWithdrawalUsdtSkippedGasShareAllButWeth");
     _stageRow("susdsWithdrawalSusdsSkippedGasShare");
     _stageRow("susdsWithdrawalSusdsSkippedGasShareDonated");
-    _stageRow("susdsWithdrawalSusdsSkippedGasShareAllButWeth");
     _stageRow("steakusdcWithdrawalSteakusdc");
     _stageRow("steakusdcWithdrawalSteakusdcDonated");
     _stageRow("steakusdcWithdrawalSteakusdcSkippedGasShare");
     _stageRow("steakusdcWithdrawalSteakusdcSkippedGasShareDonated");
-    _stageRow("steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth");
   }
 
   function _walletTip() internal pure override returns (uint256) {
@@ -83,14 +78,6 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
 
   function test_Farm_v6prod_daiWithdrawalDaiSkippedGasShare_GainsNothing() external {
     _assertGainsNothing("daiWithdrawalDaiSkippedGasShare");
-  }
-
-  function test_Gap_OX2447_v6prod_daiWithdrawalDaiSkippedGasShareAllButWeth_IsDeferredAndShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiWithdrawalDaiSkippedGasShareAllButWeth", false, false);
-  }
-
-  function test_Farm_v6prod_daiWithdrawalDaiSkippedGasShareAllButWeth_GainsNothing() external {
-    _assertGainsNothing("daiWithdrawalDaiSkippedGasShareAllButWeth");
   }
 
   function test_Gap_OX2447_v6prod_daiWithdrawalDaiSkippedGasShareDonated_IsDeferredAndShortAtTheCorner() external {
@@ -141,14 +128,6 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
     _assertGainsNothing("daiWithdrawalUsdcSkippedGasShare");
   }
 
-  function test_Gap_OX2447_v6prod_daiWithdrawalUsdcSkippedGasShareAllButWeth_IsDeferredAndShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiWithdrawalUsdcSkippedGasShareAllButWeth", false, false);
-  }
-
-  function test_Farm_v6prod_daiWithdrawalUsdcSkippedGasShareAllButWeth_GainsNothing() external {
-    _assertGainsNothing("daiWithdrawalUsdcSkippedGasShareAllButWeth");
-  }
-
   function test_Gap_OX2447_v6prod_daiWithdrawalUsdcSkippedGasShareDonated_IsDeferredAndShortAtTheCorner() external {
     _assertShortAtTheCorner("daiWithdrawalUsdcSkippedGasShareDonated", false, false);
   }
@@ -197,14 +176,6 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
     _assertGainsNothing("daiWithdrawalUsdtSkippedGasShare");
   }
 
-  function test_Gap_OX2447_v6prod_daiWithdrawalUsdtSkippedGasShareAllButWeth_IsDeferredAndShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiWithdrawalUsdtSkippedGasShareAllButWeth", false, false);
-  }
-
-  function test_Farm_v6prod_daiWithdrawalUsdtSkippedGasShareAllButWeth_GainsNothing() external {
-    _assertGainsNothing("daiWithdrawalUsdtSkippedGasShareAllButWeth");
-  }
-
   function test_Gap_OX2447_v6prod_daiWithdrawalUsdtSkippedGasShareDonated_IsDeferredAndShortAtTheCorner() external {
     _assertShortAtTheCorner("daiWithdrawalUsdtSkippedGasShareDonated", false, false);
   }
@@ -235,16 +206,6 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
 
   function test_Farm_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShare_GainsNothing() external {
     _assertGainsNothing("steakusdcWithdrawalSteakusdcSkippedGasShare");
-  }
-
-  function test_Gap_OX2447_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth_IsDeferredAndShortAtTheCorner()
-    external
-  {
-    _assertShortAtTheCorner("steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth", false, false);
-  }
-
-  function test_Farm_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth_GainsNothing() external {
-    _assertGainsNothing("steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth");
   }
 
   function test_Gap_OX2447_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShareDonated_IsDeferredAndShortAtTheCorner()
@@ -279,16 +240,6 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
 
   function test_Farm_v6prod_susdsWithdrawalSusdsSkippedGasShare_GainsNothing() external {
     _assertGainsNothing("susdsWithdrawalSusdsSkippedGasShare");
-  }
-
-  function test_Gap_OX2447_v6prod_susdsWithdrawalSusdsSkippedGasShareAllButWeth_IsDeferredAndShortAtTheCorner()
-    external
-  {
-    _assertShortAtTheCorner("susdsWithdrawalSusdsSkippedGasShareAllButWeth", false, false);
-  }
-
-  function test_Farm_v6prod_susdsWithdrawalSusdsSkippedGasShareAllButWeth_GainsNothing() external {
-    _assertGainsNothing("susdsWithdrawalSusdsSkippedGasShareAllButWeth");
   }
 
   function test_Gap_OX2447_v6prod_susdsWithdrawalSusdsSkippedGasShareDonated_IsDeferredAndShortAtTheCorner() external {
