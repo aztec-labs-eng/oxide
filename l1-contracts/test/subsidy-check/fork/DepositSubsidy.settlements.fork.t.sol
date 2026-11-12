@@ -72,48 +72,48 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
     _assertGainsNothing("daiDepositResweepUsdt");
   }
 
-  function test_Gap_OX2325_v6prod_daiRegistrationFirstSweep_IsDeferredAndShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiRegistrationFirstSweep", true, false);
+  function test_Settle_v6prod_daiRegistrationFirstSweep_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("daiRegistrationFirstSweep");
   }
 
   function test_Farm_v6prod_daiRegistrationFirstSweep_GainsNothing() external {
     _assertGainsNothing("daiRegistrationFirstSweep");
   }
 
-  function test_Gap_OX2325_v6prod_daiRegistrationFirstSweepUsdc_IsDeferredAndShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiRegistrationFirstSweepUsdc", true, false);
+  function test_Settle_v6prod_daiRegistrationFirstSweepUsdc_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("daiRegistrationFirstSweepUsdc");
   }
 
   function test_Farm_v6prod_daiRegistrationFirstSweepUsdc_GainsNothing() external {
     _assertGainsNothing("daiRegistrationFirstSweepUsdc");
   }
 
-  function test_Gap_OX2325_v6prod_daiRegistrationFirstSweepUsdt_IsDeferredAndShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiRegistrationFirstSweepUsdt", true, false);
+  function test_Settle_v6prod_daiRegistrationFirstSweepUsdt_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("daiRegistrationFirstSweepUsdt");
   }
 
   function test_Farm_v6prod_daiRegistrationFirstSweepUsdt_GainsNothing() external {
     _assertGainsNothing("daiRegistrationFirstSweepUsdt");
   }
 
-  function test_Gap_OX2325_v6prod_daiRegistrationSweep_IsDeferredAndShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiRegistrationSweep", true, false);
+  function test_Settle_v6prod_daiRegistrationSweep_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("daiRegistrationSweep");
   }
 
   function test_Farm_v6prod_daiRegistrationSweep_GainsNothing() external {
     _assertGainsNothing("daiRegistrationSweep");
   }
 
-  function test_Gap_OX2325_v6prod_daiRegistrationSweepUsdc_IsDeferredAndShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiRegistrationSweepUsdc", true, false);
+  function test_Settle_v6prod_daiRegistrationSweepUsdc_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("daiRegistrationSweepUsdc");
   }
 
   function test_Farm_v6prod_daiRegistrationSweepUsdc_GainsNothing() external {
     _assertGainsNothing("daiRegistrationSweepUsdc");
   }
 
-  function test_Gap_OX2325_v6prod_daiRegistrationSweepUsdt_IsDeferredAndShortAtTheCorner() external {
-    _assertShortAtTheCorner("daiRegistrationSweepUsdt", true, false);
+  function test_Settle_v6prod_daiRegistrationSweepUsdt_IsLiveAtTheCorner() external {
+    _assertLiveAtTheCorner("daiRegistrationSweepUsdt");
   }
 
   function test_Farm_v6prod_daiRegistrationSweepUsdt_GainsNothing() external {

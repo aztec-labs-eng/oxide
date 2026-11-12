@@ -253,7 +253,7 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
     assertGe(c.payout, c.required, "the flow is not live at the target corner on its measured chain gas");
   }
 
-  function _assertShortAtTheCorner(string memory _row, bool _escalates, bool _sent) internal {
+  function _assertShortAtTheCorner(string memory _row, bool _sent) internal {
     (Relay memory r, Settlement memory s) = _settle(_row, gasRelayer);
     console2.log("settlement", _row);
     console2.log("  zero-cover gas", s.zeroCoverGas, "simulated gas", s.simulatedGas);
@@ -261,7 +261,7 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
     console2.log("  simulated payout", s.simulatedPayout, "payout", s.payout);
     console2.log("  zero-cover gross", s.zeroCoverGross, "zero-cover refund", s.zeroCoverRefund);
     console2.log("  confirmation limit", s.confirmationLimit, "escalations", s.escalations);
-    assertEq(s.escalations > 0, _escalates, "the gap's issue does not state whether the relayer raises its gas limit");
+    assertEq(s.escalations, 0, "the relayer's first gas limit does not confirm, so it raises the limit");
     SettlementRules.assertSentAsStated(_sent, s.sent, s.simulatedPayout, s.payout, s.quoted);
     Corner memory c = _corner(_row, r, s);
     assertLt(c.payout, c.required, "a known gap is live at the corner: remove it from flows.SETTLEMENT_GAP_FLOWS");

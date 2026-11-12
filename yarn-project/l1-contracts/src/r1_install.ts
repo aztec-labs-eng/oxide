@@ -4,9 +4,9 @@ import { type R1PublicKeyArg, encodeAddAuthKey } from './account.js';
 import { type PackedUserOperation, packU128LimbsToBytes32 } from './entrypoint.js';
 
 // Mirror `RegistrationController.R1_INSTALL_*`.
-export const R1_INSTALL_VERIFICATION_GAS = 155_000n;
-export const R1_INSTALL_CALL_GAS_BASE = 390_000n;
-export const R1_INSTALL_CALL_GAS_PER_WORD = 145_000n;
+export const R1_INSTALL_VERIFICATION_GAS = 90_000n;
+export const R1_INSTALL_CALL_GAS_BASE = 150_000n;
+export const R1_INSTALL_CALL_GAS_PER_WORD = 55_000n;
 
 /** The gas limits a RegistrationController puts in the R1 install UserOp. */
 export interface R1InstallGas {

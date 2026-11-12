@@ -231,10 +231,10 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
     assertGe(c.payout, c.required, "the flow is not live at the target corner on its measured chain gas");
   }
 
-  function _assertShortAtTheCorner(string memory _row, bool _escalates, bool _sent) internal {
+  function _assertShortAtTheCorner(string memory _row, bool _sent) internal {
     (Row memory r, Settlement memory s) = _settle(_row, gasRelayer);
     _logSettlement(_row, s);
-    assertEq(s.escalations > 0, _escalates, "the gap's issue does not state whether the relayer raises its gas limit");
+    assertEq(s.escalations, 0, "the relayer's first gas limit does not confirm, so it raises the limit");
     SettlementRules.assertSentAsStated(_sent, s.sent, s.simulatedPayout, s.payout, s.quoted);
     Corner memory c = _corner(r, s);
     assertLt(c.payout, c.required, "a known gap is live at the corner: remove it from flows.SETTLEMENT_GAP_FLOWS");

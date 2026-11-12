@@ -199,9 +199,8 @@ def _settlement_tests(f: Flow) -> list[str]:
     if gap is None:
         settle = f'_assertLiveAtTheCorner("{f.variant}")'
     else:
-        escalates = "true" if gap == flows.GAS_LIMIT_ESCALATION_ISSUE else "false"
         sent = "false" if f.id in flows.DEFERRED_GAP_FLOWS else "true"
-        settle = f'_assertShortAtTheCorner("{f.variant}", {escalates}, {sent})'
+        settle = f'_assertShortAtTheCorner("{f.variant}", {sent})'
     farm = "_assertFarms" if f.id in flows.FARMING_GAP_FLOWS else "_assertGainsNothing"
     return _test(settlement_test(f), settle) + _test(farming_test(f), f'{farm}("{f.variant}")')
 
