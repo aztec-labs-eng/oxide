@@ -10,7 +10,7 @@
     "--max-successful-jobs",
     "1"
   ],
-  "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+  "cwd": "$REPO/experiments/provekit-recovery",
   "runtime_configuration": {
     "GOMEMLIMIT": "32000000000"
   },

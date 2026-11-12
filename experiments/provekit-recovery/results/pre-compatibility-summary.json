@@ -305,7 +305,7 @@
         "-o",
         "artifacts/recovery-fallback-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 3162.772208917886,
       "exit_code": 0,
@@ -327,7 +327,7 @@
         "--proof",
         "artifacts/recovery-fallback-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 430.5147500708699,
       "exit_code": 0,
@@ -498,7 +498,7 @@
         "--saveKeys",
         "artifacts/recursive-smoke-keys"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 793905.7084999513,
       "exit_code": 0,
@@ -523,7 +523,7 @@
         "--output",
         "artifacts/wrapper-smoke-response.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 227478.4242499154,
       "exit_code": 0,

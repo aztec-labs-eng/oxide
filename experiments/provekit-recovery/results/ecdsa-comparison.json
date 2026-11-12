@@ -512,7 +512,7 @@
         "-o",
         "artifacts/library-p256-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 809.3565830495209,
       "exit_code": 0,
@@ -535,7 +535,7 @@
         "--proof",
         "artifacts/library-p256-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 257.8428329434246,
       "exit_code": 0,
@@ -560,7 +560,7 @@
         "-o",
         "artifacts/library-p256-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 784.1165419667959,
       "exit_code": 0,
@@ -583,7 +583,7 @@
         "--proof",
         "artifacts/library-p256-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 261.55879092402756,
       "exit_code": 0,
@@ -608,7 +608,7 @@
         "-o",
         "artifacts/library-p256-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 757.6335000339895,
       "exit_code": 0,
@@ -631,7 +631,7 @@
         "--proof",
         "artifacts/library-p256-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 256.26791710965335,
       "exit_code": 0,
@@ -656,7 +656,7 @@
         "-o",
         "artifacts/library-p256-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 743.9007919747382,
       "exit_code": 0,
@@ -679,7 +679,7 @@
         "--proof",
         "artifacts/library-p256-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 260.7755840290338,
       "exit_code": 0,
@@ -704,7 +704,7 @@
         "-o",
         "artifacts/library-p256-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 771.9528751913458,
       "exit_code": 0,
@@ -727,7 +727,7 @@
         "--proof",
         "artifacts/library-p256-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 254.10233298316598,
       "exit_code": 0,
@@ -752,7 +752,7 @@
         "-o",
         "artifacts/mavros-p256-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 604.442791081965,
       "exit_code": 0,
@@ -775,7 +775,7 @@
         "--proof",
         "artifacts/mavros-p256-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 293.3992079924792,
       "exit_code": 0,
@@ -800,7 +800,7 @@
         "-o",
         "artifacts/mavros-p256-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 608.4191252011806,
       "exit_code": 0,
@@ -823,7 +823,7 @@
         "--proof",
         "artifacts/mavros-p256-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 295.94879201613367,
       "exit_code": 0,
@@ -848,7 +848,7 @@
         "-o",
         "artifacts/mavros-p256-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 600.2936251461506,
       "exit_code": 0,
@@ -871,7 +871,7 @@
         "--proof",
         "artifacts/mavros-p256-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 296.2959168944508,
       "exit_code": 0,
@@ -896,7 +896,7 @@
         "-o",
         "artifacts/mavros-p256-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 602.5530840270221,
       "exit_code": 0,
@@ -919,7 +919,7 @@
         "--proof",
         "artifacts/mavros-p256-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 295.4018749296665,
       "exit_code": 0,
@@ -944,7 +944,7 @@
         "-o",
         "artifacts/mavros-p256-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 604.8814998939633,
       "exit_code": 0,
@@ -967,7 +967,7 @@
         "--proof",
         "artifacts/mavros-p256-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 295.74312502518296,
       "exit_code": 0,
@@ -992,7 +992,7 @@
         "-o",
         "artifacts/library-k1-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 720.4392089042813,
       "exit_code": 0,
@@ -1015,7 +1015,7 @@
         "--proof",
         "artifacts/library-k1-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 264.11704113706946,
       "exit_code": 0,
@@ -1040,7 +1040,7 @@
         "-o",
         "artifacts/library-k1-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 750.7638749666512,
       "exit_code": 0,
@@ -1063,7 +1063,7 @@
         "--proof",
         "artifacts/library-k1-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 259.4065840821713,
       "exit_code": 0,
@@ -1088,7 +1088,7 @@
         "-o",
         "artifacts/library-k1-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 725.7445419672877,
       "exit_code": 0,
@@ -1111,7 +1111,7 @@
         "--proof",
         "artifacts/library-k1-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 254.22525010071695,
       "exit_code": 0,
@@ -1136,7 +1136,7 @@
         "-o",
         "artifacts/library-k1-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 726.8562919925898,
       "exit_code": 0,
@@ -1159,7 +1159,7 @@
         "--proof",
         "artifacts/library-k1-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 253.47595801576972,
       "exit_code": 0,
@@ -1184,7 +1184,7 @@
         "-o",
         "artifacts/library-k1-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 717.8549158852547,
       "exit_code": 0,
@@ -1207,7 +1207,7 @@
         "--proof",
         "artifacts/library-k1-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 259.9864159710705,
       "exit_code": 0,
@@ -1232,7 +1232,7 @@
         "-o",
         "artifacts/mavros-k1-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 606.1749998480082,
       "exit_code": 0,
@@ -1255,7 +1255,7 @@
         "--proof",
         "artifacts/mavros-k1-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 300.8470409549773,
       "exit_code": 0,
@@ -1280,7 +1280,7 @@
         "-o",
         "artifacts/mavros-k1-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 595.545208081603,
       "exit_code": 0,
@@ -1303,7 +1303,7 @@
         "--proof",
         "artifacts/mavros-k1-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 292.00337501242757,
       "exit_code": 0,
@@ -1328,7 +1328,7 @@
         "-o",
         "artifacts/mavros-k1-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 607.2100829333067,
       "exit_code": 0,
@@ -1351,7 +1351,7 @@
         "--proof",
         "artifacts/mavros-k1-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 301.5374159440398,
       "exit_code": 0,
@@ -1376,7 +1376,7 @@
         "-o",
         "artifacts/mavros-k1-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 589.7826659493148,
       "exit_code": 0,
@@ -1399,7 +1399,7 @@
         "--proof",
         "artifacts/mavros-k1-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 293.76875003799796,
       "exit_code": 0,
@@ -1424,7 +1424,7 @@
         "-o",
         "artifacts/mavros-k1-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 587.1025000233203,
       "exit_code": 0,
@@ -1447,7 +1447,7 @@
         "--proof",
         "artifacts/mavros-k1-public-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 298.58970805071294,
       "exit_code": 0,

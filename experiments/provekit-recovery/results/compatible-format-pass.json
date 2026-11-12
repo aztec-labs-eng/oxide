@@ -6,7 +6,7 @@
     "format",
     "--check"
   ],
-  "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3",
+  "cwd": "$REPO",
   "runtime_configuration": {},
   "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
   "elapsed_ms": 6494.627374922857,

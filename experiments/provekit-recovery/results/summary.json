@@ -466,7 +466,7 @@
           "-o",
           "artifacts/recovery-fallback-proof.json"
         ],
-        "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+        "cwd": "$REPO/experiments/provekit-recovery",
         "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
         "elapsed_ms": 3162.772208917886,
         "exit_code": 0,
@@ -488,7 +488,7 @@
           "--proof",
           "artifacts/recovery-fallback-proof.json"
         ],
-        "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+        "cwd": "$REPO/experiments/provekit-recovery",
         "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
         "elapsed_ms": 430.5147500708699,
         "exit_code": 0,
@@ -659,7 +659,7 @@
           "--saveKeys",
           "artifacts/recursive-smoke-keys"
         ],
-        "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+        "cwd": "$REPO/experiments/provekit-recovery",
         "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
         "elapsed_ms": 793905.7084999513,
         "exit_code": 0,
@@ -684,7 +684,7 @@
           "--output",
           "artifacts/wrapper-smoke-response.json"
         ],
-        "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+        "cwd": "$REPO/experiments/provekit-recovery",
         "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
         "elapsed_ms": 227478.4242499154,
         "exit_code": 0,
@@ -833,7 +833,7 @@
         "--out",
         "artifacts/recovery-compatible-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 3651.794291101396,
       "exit_code": 0,
@@ -853,7 +853,7 @@
         "artifacts/recovery-compatible.pkv",
         "artifacts/recovery-compatible-proof.json"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 1679.5764160342515,
       "exit_code": 0,
@@ -1025,7 +1025,7 @@
         "--pkv",
         "artifacts/recovery-compatible.pkv"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 83345.17508302815,
       "exit_code": 0,
@@ -1057,7 +1057,7 @@
         "--ccs",
         "artifacts/recovery-compatible.ccs"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "runtime_configuration": {
         "GOMEMLIMIT": "18000000000",
         "OXIDE_WRAPPER_COMPILE_ONLY": "1"
@@ -1084,10 +1084,10 @@
         "--saveKeys",
         "artifacts/recovery-compatible-keys"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "runtime_configuration": {
         "GOMEMLIMIT": "32000000000",
-        "OXIDE_WRAPPER_CCS": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recovery-compatible.ccs"
+        "OXIDE_WRAPPER_CCS": "$REPO/experiments/provekit-recovery/artifacts/recovery-compatible.ccs"
       },
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 2375677.0730828866,
@@ -1115,7 +1115,7 @@
         "TestOxideMatrix",
         "-count=1"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 1319.7007500566542,
       "exit_code": 0,
@@ -1143,7 +1143,7 @@
         "-count=1",
         "-v"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "runtime_configuration": {},
       "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
       "elapsed_ms": 6372.812292072922,
@@ -1549,37 +1549,37 @@
       "circuit_id": "bfe4732a7af4db8551ea2aa4928fb25788d52e7e91d72d7d77729c10f5632a3c",
       "files": {
         "inner_vk": {
-          "path": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recovery-compatible.pkv",
+          "path": "$REPO/experiments/provekit-recovery/artifacts/recovery-compatible.pkv",
           "sha256": "cc0a986b7796b8ceeec04e3f11b5dc71dde8227d6f60e28056df2465b26ba630",
           "bytes": 7983284
         },
         "r1cs": {
-          "path": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recovery-compatible-r1cs.json",
+          "path": "$REPO/experiments/provekit-recovery/artifacts/recovery-compatible-r1cs.json",
           "sha256": "eae388a8a5b32656b1472b724e450e877fbb9baf87b99a898ff6597bd4d32171",
           "bytes": 94931495
         },
         "wrapper_pk": {
-          "path": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recovery-compatible-keys/pk_12Nov_12-01-41.bin",
+          "path": "$REPO/experiments/provekit-recovery/artifacts/recovery-compatible-keys/pk_12Nov_12-01-41.bin",
           "sha256": "e78120fa609cfec06f6f0f33c92fd4cbd4a560409a443eec8d4e12cf313a0a2c",
           "bytes": 9305102447
         },
         "wrapper_vk": {
-          "path": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recovery-compatible-keys/vk_12Nov_12-01-41.bin",
+          "path": "$REPO/experiments/provekit-recovery/artifacts/recovery-compatible-keys/vk_12Nov_12-01-41.bin",
           "sha256": "19bed044c071b776e5215b53295cbcfbedb312e7e503953daaa6205ce1b08c88",
           "bytes": 528
         },
         "inner_binary": {
-          "path": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recursive-noir26-src/target/release-fast/provekit-cli",
+          "path": "$REPO/experiments/provekit-recovery/artifacts/recursive-noir26-src/target/release-fast/provekit-cli",
           "sha256": "b7def8d8a2bdb62832351b6741eb627989eac5d0123149a1c63b54cedcfc745f",
           "bytes": 18232064
         },
         "wrapper_binary": {
-          "path": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/wrap-recovery-bound",
+          "path": "$REPO/experiments/provekit-recovery/artifacts/wrap-recovery-bound",
           "sha256": "7f8dcbc301796af82040c6c9b8f409d2f0ea3ed43c14f28fdc91b9123a7ef408",
           "bytes": 25552226
         },
         "ccs": {
-          "path": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recovery-compatible.ccs",
+          "path": "$REPO/experiments/provekit-recovery/artifacts/recovery-compatible.ccs",
           "sha256": "d406d6ab7b26cc23e2ab8a8076895b486f7a3a0121d7f4015068aa76f265dcb8",
           "bytes": 4035870101
         }
@@ -1886,7 +1886,7 @@
         "--max-successful-jobs",
         "1"
       ],
-      "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+      "cwd": "$REPO/experiments/provekit-recovery",
       "runtime_configuration": {
         "GOMEMLIMIT": "32000000000"
       },

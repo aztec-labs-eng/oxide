@@ -10,10 +10,10 @@
     "--saveKeys",
     "artifacts/recovery-compatible-keys"
   ],
-  "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+  "cwd": "$REPO/experiments/provekit-recovery",
   "runtime_configuration": {
     "GOMEMLIMIT": "32000000000",
-    "OXIDE_WRAPPER_CCS": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recovery-compatible.ccs"
+    "OXIDE_WRAPPER_CCS": "$REPO/experiments/provekit-recovery/artifacts/recovery-compatible.ccs"
   },
   "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
   "elapsed_ms": 2375677.0730828866,

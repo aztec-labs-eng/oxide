@@ -12,7 +12,7 @@
     "-p",
     "provekit-cli"
   ],
-  "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery/artifacts/recursive-noir26-src",
+  "cwd": "$REPO/experiments/provekit-recovery/artifacts/recursive-noir26-src",
   "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
   "elapsed_ms": 54842.15374989435,
   "exit_code": 0,

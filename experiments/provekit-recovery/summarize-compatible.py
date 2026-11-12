@@ -41,7 +41,8 @@ manifest = read("artifacts/wrapper-recovery-manifest.json")
 response = read("artifacts/recovery-compatible-response.json")
 record["recovery"] = dict(record["previous_pipeline"]["recovery"], r1cs_constraints=620139, real_witnesses=811591, witness_mode="paired WhirZkConfig", native_prove=result("recovery-compatible-prove"), native_verify=result("recovery-compatible-verify"), prepare=result("recovery-compatible-prepare"), browser_runs=browser["runs"], browser_native_cross_verify=result("recovery-compatible-browser-native-verify")["exit_code"] == 0, artifacts=[artifact(f"artifacts/recovery-compatible{x}") for x in [".pkp", ".pkv", "-proof.json"]] + [artifact("artifacts/browser-recovery-compatible-proof.json")])
 record["wrapper"] = {"inner_statement": "same one-note fallback recovery with full bounded creation evidence", "capacity": 1, "occupancy": 1, "public_claim_fields": 28, "outer_public_fields": 1, "recursive_r1cs_constraints": 33177348, "original_recursive_r1cs_constraints": 59194664, "compile": result("recovery-compatible-wrapper-compile"), "setup_run": setup, "matrix_differential_tests": result("recovery-compatible-matrix-tests"), "binding_tests": result("recovery-compatible-binding-tests"), "local_checks": local, "http_checks": http, "dev_setup": True, "proof_bytes": len(base64.b64decode(response["proof"])), "response_bytes": (ROOT / "artifacts/recovery-compatible-response.json").stat().st_size, "manifest": manifest, "concurrency_tested": 1, "queue_policy": "No queue; 503 while busy", "solidity_gas": None}
-server_lines = (ROOT / "results/wrapper-recovery-server.log").read_text().splitlines()
+server_log = ROOT / "results/wrapper-recovery-server.log"
+server_lines = server_log.read_text().splitlines() if server_log.exists() else []
 operations = []
 for line in server_lines:
     try:

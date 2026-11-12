@@ -15,7 +15,7 @@
     "-count=1",
     "-v"
   ],
-  "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+  "cwd": "$REPO/experiments/provekit-recovery",
   "runtime_configuration": {},
   "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
   "elapsed_ms": 6372.812292072922,

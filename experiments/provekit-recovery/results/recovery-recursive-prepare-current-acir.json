@@ -12,7 +12,7 @@
     "--pkv",
     "artifacts/recovery-recursive-current.pkv"
   ],
-  "cwd": "/Users/maximvezenov/Documents/dev/worktrees/oxide/oxide-wt-3/experiments/provekit-recovery",
+  "cwd": "$REPO/experiments/provekit-recovery",
   "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
   "elapsed_ms": 691.4025000296533,
   "exit_code": 1,

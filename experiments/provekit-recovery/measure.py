@@ -13,11 +13,24 @@ import sys
 import time
 
 root = pathlib.Path(__file__).resolve().parent
+repo_root = root.parents[1].resolve()
 name, *command = sys.argv[1:]
 if not name.replace("-", "").replace("_", "").isalnum() or not command:
     raise SystemExit("Usage: measure.py NAME COMMAND [ARG...]")
 results = root / "results"
 results.mkdir(exist_ok=True)
+
+
+def portable_path(value):
+    path = pathlib.Path(value)
+    if path.is_absolute():
+        try:
+            return path.resolve().relative_to(repo_root).as_posix()
+        except ValueError:
+            return f"<external>/{path.name}"
+    return value
+
+
 start = time.monotonic()
 with (results / f"{name}.log").open("w") as log:
     process = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT)
@@ -25,8 +38,8 @@ usage = resource.getrusage(resource.RUSAGE_CHILDREN)
 record = {
     "schema": "oxide.provekit-command.v1",
     "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-    "command": command,
-    "cwd": str(pathlib.Path.cwd()),
+    "command": [portable_path(value) for value in command],
+    "cwd": portable_path(str(pathlib.Path.cwd().resolve())),
     "runtime_configuration": {key: os.environ[key] for key in ["GOMEMLIMIT", "GOGC", "GOMAXPROCS", "OXIDE_WRAPPER_CCS", "OXIDE_WRAPPER_COMPILE_ONLY", "OXIDE_WRAPPER_CHECK_ONLY"] if key in os.environ},
     "platform": platform.platform(),
     "elapsed_ms": (time.monotonic() - start) * 1000,
