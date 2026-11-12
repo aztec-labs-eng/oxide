@@ -30,7 +30,7 @@ contract RouteStepTarget {
 }
 
 abstract contract MultiStepWithdrawalGasBoundFixture is DaiRelayForkFixture, RelayedWithdrawal {
-  uint256 internal constant PORTAL_WITHDRAWAL_GAS_BOUND = 160_000;
+  uint256 internal constant PORTAL_WITHDRAWAL_GAS_BOUND = 165_000;
   uint256 internal constant MAX_QUOTED_USER_PAYLOAD_BYTES = 4096;
 
   uint256 internal constant GAS_COST_ARGS_CALLDATA_GAS = 768;
@@ -38,6 +38,7 @@ abstract contract MultiStepWithdrawalGasBoundFixture is DaiRelayForkFixture, Rel
   uint256 internal constant SHALLOW_PATH_DEPTH = 5;
   uint256 internal constant DEEPEST_PATH_DEPTH = 20;
   uint256 internal constant CLEARED_SLOTS = 60;
+  uint256 internal constant FILLED_SLOTS = 12;
   bytes32 internal constant RECOVERY_COMMITMENT = keccak256("multiStepWithdrawalGasBoundRecovery");
 
   enum Route {
@@ -105,18 +106,23 @@ abstract contract MultiStepWithdrawalGasBoundFixture is DaiRelayForkFixture, Rel
     return bound - gasToCover;
   }
 
-  function _routeGas(address _recipient) internal returns (uint256) {
+  function _routeGas(address _recipient) internal returns (uint256 routeGas) {
     WithdrawParams memory p = _relayedWithdrawalParams(_recipient, 0, RELAYED_WITHDRAWAL_ID);
     uint256 executionAmount = p.amount - p.proverTip;
     IERC20 token = _payoutToken();
+    bytes memory userPayload = _relayUserPayload(p);
+    bytes memory relayerPayload = _relayerPayload(address(operationExecutor));
     vm.prank(address(portal), address(portal));
     (bool funded,) = address(token).call(abi.encodeCall(IERC20.transfer, (address(multiStepExecutor), executionAmount)));
     assertTrue(funded, "the portal funds the executor");
     vm.prank(address(portal), address(portal));
-    multiStepExecutor.execute(
-      IExecutor.Flow.Withdrawal, executionAmount, _relayUserPayload(p), _relayerPayload(address(operationExecutor))
+    multiStepExecutor.execute(IExecutor.Flow.Withdrawal, executionAmount, userPayload, relayerPayload);
+    routeGas = RelayerTransaction.lastIsolatedTxGas();
+    bytes memory routeCall = abi.encodeCall(
+      MultiStepExecutor.execute, (IExecutor.Flow.Withdrawal, executionAmount, userPayload, relayerPayload)
     );
-    return RelayerTransaction.lastIsolatedTxGas();
+    uint256 calldataFloor = RelayerTransaction.TX_INTRINSIC_GAS + (RelayerTransaction.calldataGas(routeCall) * 5) / 2;
+    assertGt(routeGas, calldataFloor, "the route uses more gas than its calldata floor");
   }
 
   function _assertTheFirstGasLimitIsEnough(bytes memory _inner, uint256 _txGas) internal {
@@ -128,14 +134,18 @@ abstract contract MultiStepWithdrawalGasBoundFixture is DaiRelayForkFixture, Rel
   }
 
   function _relayUserPayload(WithdrawParams memory p) internal view override returns (bytes memory payload) {
-    MultiStepExecutor.Step[] memory steps = new MultiStepExecutor.Step[](route == Route.Plain ? 0 : 1);
+    MultiStepExecutor.Step[] memory steps =
+      new MultiStepExecutor.Step[](route == Route.Plain ? 0 : route == Route.LongestPayload ? 2 : 1);
     if (route == Route.RefundsAboveTheCap) {
       steps[0] = MultiStepExecutor.Step({target: address(stepTarget), data: abi.encodeCall(RouteStepTarget.clear, ())});
     }
     if (route == Route.LongestPayload) {
-      steps[0] = MultiStepExecutor.Step({target: address(stepTarget), data: _padCall(0)});
+      steps[0] = MultiStepExecutor.Step({
+        target: address(stepTarget), data: abi.encodeCall(RouteStepTarget.fill, (FILLED_SLOTS))
+      });
+      steps[1] = MultiStepExecutor.Step({target: address(stepTarget), data: _padCall(0)});
       uint256 base = abi.encode(_payload(p, steps)).length;
-      steps[0].data = _padCall(MAX_QUOTED_USER_PAYLOAD_BYTES - base);
+      steps[1].data = _padCall(MAX_QUOTED_USER_PAYLOAD_BYTES - base);
     }
     payload = abi.encode(_payload(p, steps));
     if (route == Route.LongestPayload) {

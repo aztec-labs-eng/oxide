@@ -42,9 +42,12 @@ export const RELAYER_TIP_HEADROOM_PERCENT = 50n;
  * a relayer that holds none of the token, and to a user payload of {@link MAX_QUOTED_USER_PAYLOAD_BYTES} or less.
  * `MultiStepWithdrawalGasBound.fork.t.sol` measures it, and has the same value.
  */
-export const PORTAL_WITHDRAWAL_GAS_BOUND = 160_000n;
+export const PORTAL_WITHDRAWAL_GAS_BOUND = 165_000n;
 
-/** The longest user payload that {@link PORTAL_WITHDRAWAL_GAS_BOUND} applies to. */
+/**
+ * The longest user payload that {@link PORTAL_WITHDRAWAL_GAS_BOUND} applies to. The gas outside the route rises with
+ * the length of the payload, because the `OperationExecutor` and the portal each copy it.
+ */
 export const MAX_QUOTED_USER_PAYLOAD_BYTES = 4096;
 
 /** `IExecutor.Flow.Withdrawal`. */
