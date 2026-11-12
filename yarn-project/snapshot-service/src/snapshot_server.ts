@@ -56,11 +56,13 @@ export interface SnapshotServerOptions {
  * preflight does not reach this guard: the foundation RPC server answers it first.
  */
 const rejectUnknownRoutes: NonNullable<SafeJsonRpcServerOptions['middlewares']>[number] = (ctx, next) => {
-  if ((ctx.method === 'POST' && ctx.path === '/') || (ctx.method === 'GET' && ctx.path === '/status')) {
+  const served =
+    ctx.path === '/' ? ctx.method === 'POST' : ctx.path === '/status' && ['GET', 'HEAD'].includes(ctx.method);
+  if (served) {
     return next();
   }
   ctx.status = 404;
-  // The body is not read, so the connection cannot serve a second request.
+  // Without this header Node keeps the socket open until the unread body ends.
   ctx.set('Connection', 'close');
 };
 

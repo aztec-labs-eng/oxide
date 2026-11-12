@@ -106,19 +106,21 @@ describe('startSnapshotServer', () => {
     ['POST', '/not-a-route'],
     ['PUT', '/'],
     ['OPTIONS', '/'],
-  ])('answers 404 to %s %s before the request body ends', async (method, path) => {
+  ])('answers 404 to %s %s and closes the connection before the request body ends', async (method, path) => {
     const request = http.request(`${server.url}${path}`, {
       method,
       headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked' },
     });
-    // A socket error after the answer is expected: the server closes a connection whose body it did not read.
     request.on('error', () => {});
-    const status = new Promise<number | undefined>(resolve => request.on('response', res => resolve(res.statusCode)));
+    let status: number | undefined;
+    request.on('response', response => (status = response.resume().statusCode));
+    const closed = new Promise<void>(resolve => request.on('socket', socket => socket.on('close', () => resolve())));
     request.write('{"jsonrpc":"2.0","id":1,"method":"aztec_getBlockNumber","params":');
     let timer: NodeJS.Timeout | undefined;
-    const bodyStillOpen = new Promise<string>(resolve => (timer = setTimeout(() => resolve('no answer'), 2_000)));
+    const bodyStillOpen = new Promise<string>(resolve => (timer = setTimeout(() => resolve('still open'), 2_000)));
     try {
-      expect(await Promise.race([status, bodyStillOpen])).toBe(404);
+      expect(await Promise.race([closed, bodyStillOpen])).toBeUndefined();
+      expect(status).toBe(404);
     } finally {
       clearTimeout(timer);
       request.destroy();
@@ -127,6 +129,7 @@ describe('startSnapshotServer', () => {
 
   it('serves the status route and the preflight', async () => {
     expect((await fetch(`${server.url}/status`)).status).toBe(200);
+    expect((await fetch(`${server.url}/status`, { method: 'HEAD' })).status).toBe(200);
     const preflight = await fetch(server.url, {
       method: 'OPTIONS',
       headers: { origin: 'https://wallet.example', 'access-control-request-method': 'POST' },
