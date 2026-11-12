@@ -4,6 +4,12 @@
 
 **Recommendation: pursue a delayed proof-only refund path.** The client proof took about 25 seconds on this desktop. Groth16 setup is a one-time cost per circuit/key; producing a wrapper took about two minutes. This supports the proposed portal sunset experiment, subject to review and mobile testing. No production code or deployment changed.
 
+## Main measurements
+
+- Client ProveKit proof, desktop CPU WASM: 24.53–25.16 s across five runs. Browser page/worker memory was not measured. Native CLI proving peaked at 1.47 GB process RSS; this is not a browser memory measurement.
+- Delegated Groth16 wrapper: 118.86 s to prove and verify. The complete setup/prove/verify process peaked at 27.26 GB RSS; peak memory for the isolated wrapper proof was not measured.
+- One-time Groth16 development setup: 32.8 min. The complete setup command, including load, key serialization, proving, and verification, took 39.6 min.
+
 Track the work in [OX-2487](https://linear.app/aztec-labs/issue/OX-2487), linked to OX-2483 and canceled OX-914. The earlier gnark experiment's 100 checked files are unchanged. [PRE_COMPATIBILITY_REPORT.md](PRE_COMPATIBILITY_REPORT.md) and `results/pre-compatibility-summary.json` preserve the earlier measurements. [COVERAGE.md](COVERAGE.md) maps each recovery predicate. [README.md](README.md) contains reproduction commands.
 
 ## What was made compatible
