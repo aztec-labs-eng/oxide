@@ -34,6 +34,11 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
     _stageRow("susdsWithdrawalSusdsSkippedGasShare");
     _stageRow("susdsWithdrawalSusdsSkippedGasShareDonated");
     _stageRow("susdsWithdrawalSusdsSkippedGasShareAllButWeth");
+    _stageRow("steakusdcWithdrawalSteakusdc");
+    _stageRow("steakusdcWithdrawalSteakusdcDonated");
+    _stageRow("steakusdcWithdrawalSteakusdcSkippedGasShare");
+    _stageRow("steakusdcWithdrawalSteakusdcSkippedGasShareDonated");
+    _stageRow("steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth");
   }
 
   function _walletTip() internal pure override returns (uint256) {
@@ -206,6 +211,50 @@ contract StablecoinWithdrawalSubsidySettlementsForkTest is StablecoinWithdrawalS
 
   function test_Farm_v6prod_daiWithdrawalUsdtSkippedGasShareDonated_GainsNothing() external {
     _assertGainsNothing("daiWithdrawalUsdtSkippedGasShareDonated");
+  }
+
+  function test_Gap_OX2447_v6prod_steakusdcWithdrawalSteakusdc_IsDeferredAndShortAtTheCorner() external {
+    _assertShortAtTheCorner("steakusdcWithdrawalSteakusdc", false, false);
+  }
+
+  function test_Farm_v6prod_steakusdcWithdrawalSteakusdc_GainsNothing() external {
+    _assertGainsNothing("steakusdcWithdrawalSteakusdc");
+  }
+
+  function test_Gap_OX2447_v6prod_steakusdcWithdrawalSteakusdcDonated_IsDeferredAndShortAtTheCorner() external {
+    _assertShortAtTheCorner("steakusdcWithdrawalSteakusdcDonated", false, false);
+  }
+
+  function test_Farm_v6prod_steakusdcWithdrawalSteakusdcDonated_GainsNothing() external {
+    _assertGainsNothing("steakusdcWithdrawalSteakusdcDonated");
+  }
+
+  function test_Gap_OX2447_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShare_IsDeferredAndShortAtTheCorner() external {
+    _assertShortAtTheCorner("steakusdcWithdrawalSteakusdcSkippedGasShare", false, false);
+  }
+
+  function test_Farm_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShare_GainsNothing() external {
+    _assertGainsNothing("steakusdcWithdrawalSteakusdcSkippedGasShare");
+  }
+
+  function test_Gap_OX2447_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth_IsDeferredAndShortAtTheCorner()
+    external
+  {
+    _assertShortAtTheCorner("steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth", false, false);
+  }
+
+  function test_Farm_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth_GainsNothing() external {
+    _assertGainsNothing("steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth");
+  }
+
+  function test_Gap_OX2447_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShareDonated_IsDeferredAndShortAtTheCorner()
+    external
+  {
+    _assertShortAtTheCorner("steakusdcWithdrawalSteakusdcSkippedGasShareDonated", false, false);
+  }
+
+  function test_Farm_v6prod_steakusdcWithdrawalSteakusdcSkippedGasShareDonated_GainsNothing() external {
+    _assertGainsNothing("steakusdcWithdrawalSteakusdcSkippedGasShareDonated");
   }
 
   function test_Gap_OX2447_v6prod_susdsWithdrawalSusds_IsDeferredAndShortAtTheCorner() external {

@@ -52,6 +52,7 @@ WITHDRAWAL_TIP = 10**17
 WITHDRAWAL_ROWS = {
     "0x6b175474e89094c44da98b954eedeac495271d0f": "dai",
     "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd": "susds",
+    "0xbeef088055857739c12cd3765f20b7679def0f51": "steakusdc",
 }
 # The withdrawal flows that the v6-prod withdrawal pricing does not pay at their target. The wallet's tip and the cap
 # (0.25) give the relayer at most 0.35 of the token, and a withdrawal costs 7.68 to 13.29 at the target. At the fork's
@@ -84,6 +85,11 @@ WITHDRAWAL_PRICING_GAPS = (
     "v6-prod/susds/withdrawal/susdsWithdrawalSusdsSkippedGasShare",
     "v6-prod/susds/withdrawal/susdsWithdrawalSusdsSkippedGasShareDonated",
     "v6-prod/susds/withdrawal/susdsWithdrawalSusdsSkippedGasShareAllButWeth",
+    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdc",
+    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcDonated",
+    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcSkippedGasShare",
+    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcSkippedGasShareDonated",
+    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth",
 )
 # Flows that are not live at their target, each with the Linear issue that fixes it. Its corner test asserts the
 # shortfall, so a fix makes the check fail until its entry goes.

@@ -378,6 +378,51 @@
       "donated": "allButWeth",
       "coverGas": 326000,
       "unpricedGas": 25100
+    },
+    "steakusdcWithdrawalSteakusdc": {
+      "row": "steakusdc",
+      "intent": "withdrawal",
+      "output": "steakusdc",
+      "gasShare": "none",
+      "donated": "none",
+      "coverGas": 314000,
+      "unpricedGas": 5100
+    },
+    "steakusdcWithdrawalSteakusdcDonated": {
+      "row": "steakusdc",
+      "intent": "withdrawal",
+      "output": "steakusdc",
+      "gasShare": "none",
+      "donated": "all",
+      "coverGas": 314000,
+      "unpricedGas": 5100
+    },
+    "steakusdcWithdrawalSteakusdcSkippedGasShare": {
+      "row": "steakusdc",
+      "intent": "withdrawal",
+      "output": "steakusdc",
+      "gasShare": "skipped",
+      "donated": "none",
+      "coverGas": 332000,
+      "unpricedGas": 27800
+    },
+    "steakusdcWithdrawalSteakusdcSkippedGasShareDonated": {
+      "row": "steakusdc",
+      "intent": "withdrawal",
+      "output": "steakusdc",
+      "gasShare": "skipped",
+      "donated": "all",
+      "coverGas": 332000,
+      "unpricedGas": 10700
+    },
+    "steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth": {
+      "row": "steakusdc",
+      "intent": "withdrawal",
+      "output": "steakusdc",
+      "gasShare": "skipped",
+      "donated": "allButWeth",
+      "coverGas": 332000,
+      "unpricedGas": 27800
     }
   }
 }

@@ -26,6 +26,7 @@ interface VmCooling {
 abstract contract StablecoinWithdrawalSubsidyGasRowsFixture is StablecoinWithdrawalSubsidyRouteFixture {
   string internal constant SEEDS = "../environments/deployments/seeds/v6-prod/";
   IERC20 internal constant SUSDS = IERC20(0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD);
+  IERC20 internal constant STEAKUSDC = IERC20(0xbeef088055857739C12CD3765F20b7679Def0f51);
   uint256 internal constant SKIPPED_GAS_SHARE = 1;
   uint256 internal constant DONATION = 1;
   uint256 internal constant POT = 1_000_000 ether;
@@ -49,6 +50,7 @@ abstract contract StablecoinWithdrawalSubsidyGasRowsFixture is StablecoinWithdra
   }
 
   OxidePortal internal susdsPortal;
+  OxidePortal internal steakusdcPortal;
   address internal gasRelayer;
   address internal holderRelayer;
   IERC20 internal rowToken;
@@ -63,10 +65,14 @@ abstract contract StablecoinWithdrawalSubsidyGasRowsFixture is StablecoinWithdra
     susdsPortal = _buildPortal(address(SUSDS));
     deal(address(SUSDS), address(susdsPortal), RELAY_PORTAL_FLOAT);
     deal(address(SUSDS), WITHDRAWAL_FEE_BENEFICIARY, 1);
+    steakusdcPortal = _buildPortal(address(STEAKUSDC));
+    deal(address(STEAKUSDC), address(steakusdcPortal), RELAY_PORTAL_FLOAT);
+    deal(address(STEAKUSDC), WITHDRAWAL_FEE_BENEFICIARY, 1);
     gasRelayer = makeAddr("withdrawalGasRowsRelayer");
     holderRelayer = makeAddr("withdrawalGasRowsHolderRelayer");
     _dealDai(holderRelayer, 1);
     deal(address(SUSDS), holderRelayer, 1);
+    deal(address(STEAKUSDC), holderRelayer, 1);
     teeSigner = TEST_TEE_SIGNER;
     teePk = TEST_TEE_PK;
     _registerSigner();
@@ -75,6 +81,7 @@ abstract contract StablecoinWithdrawalSubsidyGasRowsFixture is StablecoinWithdra
 
     assertEq(DAI_TOKEN.balanceOf(gasRelayer), 0, "the relayer must hold no DAI");
     assertEq(SUSDS.balanceOf(gasRelayer), 0, "the relayer must hold no sUSDS");
+    assertEq(STEAKUSDC.balanceOf(gasRelayer), 0, "the relayer must hold no steakUSDC");
   }
 
   function _stageRows() internal virtual;
@@ -90,7 +97,7 @@ abstract contract StablecoinWithdrawalSubsidyGasRowsFixture is StablecoinWithdra
     Row storage r = rows[_row];
     r.name = _row;
     r.token = _tokenNamed(bridge);
-    r.portal = address(r.token) == address(DAI_TOKEN) ? portal : susdsPortal;
+    r.portal = _portalOf(r.token);
     r.executor = new StablecoinWithdrawalExecutor(
       address(r.portal), _seedWithdrawalFee(bridge), WITHDRAWAL_FEE_BENEFICIARY, OWNER, CHAINLINK_ETH_USD
     );
@@ -105,15 +112,23 @@ abstract contract StablecoinWithdrawalSubsidyGasRowsFixture is StablecoinWithdra
     stagedRows.push(_row);
   }
 
+  function _portalOf(IERC20 _token) internal view returns (OxidePortal) {
+    if (address(_token) == address(DAI_TOKEN)) return portal;
+    if (address(_token) == address(STEAKUSDC)) return steakusdcPortal;
+    return susdsPortal;
+  }
+
   function _tokenNamed(string memory _name) internal pure returns (IERC20) {
     bytes32 name = keccak256(bytes(_name));
     if (name == keccak256("dai")) return DAI_TOKEN;
+    if (name == keccak256("steakusdc")) return STEAKUSDC;
     require(name == keccak256("susds"), "the fixture has no bridge of this name");
     return SUSDS;
   }
 
   function _tokenName(IERC20 _token) internal pure returns (string memory) {
     if (address(_token) == address(DAI_TOKEN)) return "dai";
+    if (address(_token) == address(STEAKUSDC)) return "steakusdc";
     require(address(_token) == address(SUSDS), "no gas row names this token");
     return "susds";
   }
@@ -314,8 +329,8 @@ abstract contract StablecoinWithdrawalSubsidyGasRowsFixture is StablecoinWithdra
   }
 
   function _fund(address _to, uint256 _amount) internal override {
-    if (address(rowToken) == address(SUSDS)) {
-      deal(address(SUSDS), _to, SUSDS.balanceOf(_to) + _amount);
+    if (address(rowToken) == address(SUSDS) || address(rowToken) == address(STEAKUSDC)) {
+      deal(address(rowToken), _to, rowToken.balanceOf(_to) + _amount);
     } else {
       _dealDai(_to, _amount);
     }
