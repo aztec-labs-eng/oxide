@@ -78,8 +78,8 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
   function _seedPricing(string memory _bridge) internal view returns (StablecoinWithdrawalSubsidy.Pricing memory) {
     string memory json = _bridgeSeed(_bridge);
     return StablecoinWithdrawalSubsidy.Pricing({
-      startPriceWei: vm.parseJsonUint(json, ".policies.pricing.withdrawalSubsidyStartPriceWei"),
-      maxSubsidy: vm.parseJsonUint(json, ".policies.pricing.maxSubsidyPerWithdrawal")
+      startPriceWei: vm.parseJsonUint(json, ".policies.pricing.stablecoinWithdrawalSubsidyStartPriceWei"),
+      maxSubsidy: vm.parseJsonUint(json, ".policies.pricing.maxSubsidyPerStablecoinWithdrawal")
     });
   }
 
