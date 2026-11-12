@@ -14,6 +14,8 @@ When you change the headings of a document that has a table of contents, update 
 
 Treat `AGENTS.md` as the canonical guidance file. Update it instead of `CLAUDE.md`.
 
+For local deployment setup or customization, read [.agents/skills/oxide-local-deployment/SKILL.md](.agents/skills/oxide-local-deployment/SKILL.md).
+
 ## Workflow rule
 
 Keep the documentation in engineering-design-docs in sync with code.

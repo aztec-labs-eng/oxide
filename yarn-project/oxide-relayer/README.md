@@ -22,7 +22,7 @@ The GitHub `release` environment holds the `DOCKERHUB_USERNAME` and `DOCKERHUB_P
 
 ## Runtime inputs
 
-For a local mainnet fork, add `--local-fork` or set `OXIDE_RELAYER_LOCAL_FORK=true`. Startup requires an HTTP read RPC on loopback or `host.docker.internal` that identifies itself as Anvil. The relayer submits through that RPC and keeps public-mempool nonce handling. Normal mainnet runs keep the Flashbots Protect route.
+For a local mainnet fork, add `--local-fork` or set `OXIDE_RELAYER_LOCAL_FORK=true`. Startup requires an HTTP read RPC on loopback or `host.docker.internal` that identifies itself as Anvil. The relayer submits through that RPC and keeps public-mempool nonce handling. Normal mainnet runs keep the Flashbots Protect route. See [the local deployment guide](../../deployer/local/README.md).
 
 Set `OXIDE_DEPLOYMENT_ENV_MANIFEST_URL`, `OXIDE_PORTAL`, `READ_L1_RPC_URL`, and `AZTEC_NODE_URL`. The CLI accepts equivalent `run` options; use `docker run --rm oxide-relayer:local run --help` to inspect them.
 

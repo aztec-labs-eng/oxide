@@ -12,6 +12,7 @@ This index lists the canonical design documents. Read only the document that you
 | [subsidy.md](./subsidy.md)                                       | Subsidies: the relayer transaction they pay for, and why liveness and no farming hold                                   | 5KB                 |
 | [trust_model.md](./trust_model.md)                               | The trust boundary between attacker-controlled and trusted execution                                                    | 2KB                 |
 | [resolver_gateway.md](./resolver_gateway.md)                     | Resolver gateway: the versioned gateway deployment, the live alias and the native bb backend                            | 4KB                 |
+| [local_deployment.md](./local_deployment.md)                     | Local mainnet fork, fresh Aztec rollup, Docker services, and development TEE                                            | 2KB                 |
 | [migration_tests.md](./migration_tests.md)                       | Inter-rollup migration tests: each pull request moves user funds from every old release to the code under test          | 16KB                |
 
 Untracked documents in this directory are in-flight drafts. Do not treat them as canonical, and do not add them to this index.

@@ -27,11 +27,12 @@ case "$command" in
     ;;
   validate) exec node --env-file-if-exists="$local_env" yarn-project/end-to-end/dest/src/local_deployment/validate.js ;;
   down|status|reset) exec node deployer/local/control.mjs "$command" ;;
+  smoke) exec node yarn-project/end-to-end/dest/src/local_deployment/smoke_runner.js ;;
   logs)
     exec docker compose --env-file .context/local-deployment/compose.env -f deployer/local/compose.yaml logs -f "$@"
     ;;
   *)
     echo 'Usage: bash deployer/local/oxide.sh up [--fork-block NUMBER] [--enable-proofs] [--skip-build]'
-    echo '       bash deployer/local/oxide.sh {build|validate|status|logs|down|reset}'
+    echo '       bash deployer/local/oxide.sh {build|validate|status|logs|down|reset|smoke}'
     ;;
 esac
