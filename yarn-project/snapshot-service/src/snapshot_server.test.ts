@@ -7,6 +7,7 @@ import { TxHash, TxStatus } from '@aztec/stdlib/tx';
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
+import http from 'http';
 
 import { SnapshotReader } from './snapshot_reader.js';
 import { type SnapshotServer, SnapshotServiceApiSchema, startSnapshotServer } from './snapshot_server.js';
@@ -87,6 +88,39 @@ describe('startSnapshotServer', () => {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'aztec_sendTx', params: [] }),
     });
     expect(((await response.json()) as { error: { message: string } }).error.message).toMatch(/not found/i);
+  });
+
+  it.each([
+    ['POST', '/not-a-route'],
+    ['PUT', '/'],
+    ['OPTIONS', '/'],
+  ])('answers 404 to %s %s before the request body ends', async (method, path) => {
+    const request = http.request(`${server.url}${path}`, {
+      method,
+      headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked' },
+    });
+    // A socket error after the answer is expected: the server closes a connection whose body it did not read.
+    request.on('error', () => {});
+    const status = new Promise<number | undefined>(resolve => request.on('response', res => resolve(res.statusCode)));
+    request.write('{"jsonrpc":"2.0","id":1,"method":"aztec_getBlockNumber","params":');
+    let timer: NodeJS.Timeout | undefined;
+    const bodyStillOpen = new Promise<string>(resolve => (timer = setTimeout(() => resolve('no answer'), 2_000)));
+    try {
+      expect(await Promise.race([status, bodyStillOpen])).toBe(404);
+    } finally {
+      clearTimeout(timer);
+      request.destroy();
+    }
+  });
+
+  it('serves the status route and the preflight', async () => {
+    expect((await fetch(`${server.url}/status`)).status).toBe(200);
+    const preflight = await fetch(server.url, {
+      method: 'OPTIONS',
+      headers: { origin: 'https://wallet.example', 'access-control-request-method': 'POST' },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe('*');
   });
 
   describe('the wire format carries every answer unchanged', () => {

@@ -1,4 +1,8 @@
-import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec/foundation/json-rpc/server';
+import {
+  type SafeJsonRpcServerOptions,
+  createNamespacedSafeJsonRpcServer,
+  startHttpRpcServer,
+} from '@aztec/foundation/json-rpc/server';
 import type { ApiSchemaFor } from '@aztec/foundation/schemas';
 import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
 
@@ -47,6 +51,19 @@ export interface SnapshotServerOptions {
 }
 
 /**
+ * Answers 404 to a request outside the routes the server has, before the body parser waits for the body. A CORS
+ * preflight does not reach this guard: the foundation RPC server answers it first.
+ */
+const rejectUnknownRoutes: NonNullable<SafeJsonRpcServerOptions['middlewares']>[number] = (ctx, next) => {
+  if ((ctx.method === 'POST' && ctx.path === '/') || (ctx.method === 'GET' && ctx.path === '/status')) {
+    return next();
+  }
+  ctx.status = 404;
+  // The body is not read, so the connection cannot serve a second request.
+  ctx.set('Connection', 'close');
+};
+
+/**
  * Serves a snapshot over the node's own JSON-RPC API, so a client points at a snapshot url exactly as it points at a
  * node url. The methods are registered under the `aztec` namespace the node client calls.
  *
@@ -60,7 +77,7 @@ export async function startSnapshotServer(
   const host = options.host ?? '127.0.0.1';
   const rpcServer = createNamespacedSafeJsonRpcServer(
     { aztec: [snapshot, SnapshotServiceApiSchema] },
-    { maxBodySizeBytes: options.maxBodySizeBytes ?? '50mb' },
+    { maxBodySizeBytes: options.maxBodySizeBytes ?? '50mb', middlewares: [rejectUnknownRoutes] },
   );
   const server = await startHttpRpcServer(rpcServer, { host, port: options.port ?? 0 });
   return {
