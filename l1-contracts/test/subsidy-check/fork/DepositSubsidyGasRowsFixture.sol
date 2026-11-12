@@ -21,6 +21,8 @@ import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 
 import {DaiRelayForkFixture} from "@test/fork/DaiRelayForkFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
+import {CeilingRule} from "@test/subsidy-check/fork/CeilingRule.sol";
+import {RelayerCoverRule} from "@test/subsidy-check/fork/RelayerCoverRule.sol";
 import {ForwardingTableFixture} from "@test/helpers/ForwardingTableFixture.sol";
 
 interface VmCooling {
@@ -138,17 +140,15 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     string memory intent = vm.parseJsonString(json, string.concat(key, ".intent"));
     string memory input = vm.parseJsonString(json, string.concat(key, ".input"));
     bool deployed = vm.parseJsonBool(json, string.concat(key, ".deployed"));
-    bool idleDai = vm.parseJsonBool(json, string.concat(key, ".idleDai"));
     IERC20 token = _tokenNamed(input);
     uint256 amount = address(token) == address(USDC) || address(token) == address(USDT) ? STABLE_DEPOSIT : DEPOSIT;
-    string memory idle = idleDai ? ".idle" : "";
     if (keccak256(bytes(intent)) == keccak256("deposit")) {
-      bytes32 salt = bytes32(bytes(string.concat(input, deployed ? ".first" : ".resweep", idle)));
+      bytes32 salt = bytes32(bytes(string.concat(input, deployed ? ".first" : ".resweep")));
       DepositSubsidy subsidy = _subsidyNamed(vm.parseJsonString(json, string.concat(key, ".row")));
-      _stageDeposit(_row, salt, subsidy, token, amount, !deployed, idleDai);
+      _stageDeposit(_row, salt, subsidy, token, amount, !deployed, false);
     } else if (keccak256(bytes(intent)) == keccak256("registration")) {
-      string memory salt = string.concat("gasRows.reg.", input, deployed ? ".first" : "", idle);
-      _stageRegistration(_row, salt, token, amount, !deployed, idleDai);
+      string memory salt = string.concat("gasRows.reg.", input, deployed ? ".first" : "");
+      _stageRegistration(_row, salt, token, amount, !deployed);
     } else {
       revert("the fixture has no staging for this intent");
     }
@@ -196,12 +196,33 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     _assertGasRow(m);
   }
 
-  function _assertHolderPricedAtMostTheTransactionGas(string memory _row, Relay memory _relay) internal {
+  function _checkCeiling(string memory _row) internal {
+    (uint256 ceiling, uint256 chainCost) = _honestCeilingAndCost(_row);
+    CeilingRule.assertBoundsTheHonestCost(_row, ceiling, chainCost);
+  }
+
+  function _checkCeilingGap(string memory _row) internal {
+    (uint256 ceiling, uint256 chainCost) = _honestCeilingAndCost(_row);
+    CeilingRule.assertOutsideTheBound(_row, ceiling, chainCost);
+  }
+
+  function _honestCeilingAndCost(string memory _row) internal returns (uint256 ceiling, uint256 chainCost) {
+    Relay memory relay = relays[_row];
+    _openNextInboxBucket();
+    chainCost = _assertHolderPricedAtMostTheTransactionGas(_row, relay);
+    ceiling = _ceiling(relay.subsidy, relay.intent, relay.input, relay.deployed) - relay.subsidy.FRESH_BALANCE_GAS();
+    console2.log("  ceiling", ceiling, "chain cost", chainCost);
+  }
+
+  function _assertHolderPricedAtMostTheTransactionGas(string memory _row, Relay memory _relay)
+    internal
+    returns (uint256 txGas)
+  {
     _coolAll(_relay.sipa);
     vm.prank(holderRelayer, holderRelayer);
     (bool ok, bytes memory ret) = address(operationExecutor).call(_relay.outer);
     require(ok, "relay reverted");
-    uint256 txGas = RelayerTransaction.lastIsolatedTxGas();
+    txGas = RelayerTransaction.lastIsolatedTxGas();
     uint256 priced =
       _recoverPricedGas(_relay.subsidy, sipaFactory.sipaIntentOf(_relay.sipa), abi.decode(ret, (uint256)));
     console2.log("  holder: tx gas", txGas, "priced", priced);
@@ -237,7 +258,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     assertLe(m.priced, m.txGas, string.concat(m.row, ": the subsidy priced more gas than the transaction used"));
     uint256 chainCover = m.txGas + padding;
     uint256 chainUnpriced = chainCover - m.priced;
-    uint256 floorGas = _calldataFloorGas(m.outer);
+    uint256 floorGas = RelayerCoverRule.calldataFloorGas(m.outer);
 
     console2.log(m.row);
     console2.log("  tx gas", m.txGas, "priced", m.priced);
@@ -303,14 +324,6 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
       ceiling += _subsidy.SWEEP_GAS_SWAP_USDT_HOP();
     }
     ceiling += _subsidy.FRESH_BALANCE_GAS();
-  }
-
-  function _calldataFloorGas(bytes memory _data) internal pure returns (uint256) {
-    uint256 tokens;
-    for (uint256 i = 0; i < _data.length; i++) {
-      tokens += _data[i] == 0 ? 1 : 4;
-    }
-    return RelayerTransaction.TX_INTRINSIC_GAS + 10 * tokens;
   }
 
   function _tokenName(address _token) internal pure returns (string memory) {
@@ -411,7 +424,9 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
       DepositSIPA(sipa).sweep(address(_subsidy.TOKEN()), payer, intentData, "");
     }
     deal(address(_input), sipa, _amount);
-    _stageIdleDai(sipa, _idleDai);
+    if (_idleDai) {
+      deal(address(DAI), sipa, 1);
+    }
     _stageRelay(
       _row,
       _subsidy,
@@ -427,21 +442,13 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     string memory _salt,
     IERC20 _input,
     uint256 _amount,
-    bool _predeployed,
-    bool _idleDai
+    bool _predeployed
   ) internal {
     (,, bytes memory rd) = _registration(_salt);
     address sipa = _predeployed ? address(_deployRegistrationSIPA(rd)) : _predictRegistrationSIPA(rd);
     deal(address(_input), sipa, _amount);
-    _stageIdleDai(sipa, _idleDai);
     _stageRelay(_row, daiSubsidy, _input, sipa, _registrationCd(sipa, _input, _salt));
     relays[_row].intent = Intents.REGISTRATION;
-  }
-
-  function _stageIdleDai(address _sipa, bool _idleDai) internal {
-    if (_idleDai) {
-      deal(address(DAI), _sipa, 1);
-    }
   }
 
   function _registrationCd(address _sipa, IERC20 _input, string memory _salt) internal returns (bytes memory) {

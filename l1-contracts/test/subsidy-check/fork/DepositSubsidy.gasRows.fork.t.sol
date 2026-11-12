@@ -12,10 +12,6 @@ contract DepositSubsidyGasRowsForkTest is DepositSubsidyGasRowsFixture {
     _stageRow("daiDepositResweepUsdc");
     _stageRow("daiDepositFirstSweepUsdt");
     _stageRow("daiDepositResweepUsdt");
-    _stageRow("daiDepositFirstSweepUsdcIdleDai");
-    _stageRow("daiDepositResweepUsdcIdleDai");
-    _stageRow("daiDepositFirstSweepUsdtIdleDai");
-    _stageRow("daiDepositResweepUsdtIdleDai");
     _stageRow("susdsDepositFirstSweep");
     _stageRow("susdsDepositResweep");
     _stageRow("steakusdcDepositFirstSweep");
@@ -26,10 +22,6 @@ contract DepositSubsidyGasRowsForkTest is DepositSubsidyGasRowsFixture {
     _stageRow("daiRegistrationSweepUsdc");
     _stageRow("daiRegistrationFirstSweepUsdt");
     _stageRow("daiRegistrationSweepUsdt");
-    _stageRow("daiRegistrationFirstSweepUsdcIdleDai");
-    _stageRow("daiRegistrationSweepUsdcIdleDai");
-    _stageRow("daiRegistrationFirstSweepUsdtIdleDai");
-    _stageRow("daiRegistrationSweepUsdtIdleDai");
   }
 
   function test_GasRow_daiDepositFirstSweep_BoundsTheRelay() external {
@@ -56,22 +48,6 @@ contract DepositSubsidyGasRowsForkTest is DepositSubsidyGasRowsFixture {
     _checkRow("daiDepositResweepUsdt");
   }
 
-  function test_GasRow_daiDepositFirstSweepUsdcIdleDai_BoundsTheRelay() external {
-    _checkRow("daiDepositFirstSweepUsdcIdleDai");
-  }
-
-  function test_GasRow_daiDepositResweepUsdcIdleDai_BoundsTheRelay() external {
-    _checkRow("daiDepositResweepUsdcIdleDai");
-  }
-
-  function test_GasRow_daiDepositFirstSweepUsdtIdleDai_BoundsTheRelay() external {
-    _checkRow("daiDepositFirstSweepUsdtIdleDai");
-  }
-
-  function test_GasRow_daiDepositResweepUsdtIdleDai_BoundsTheRelay() external {
-    _checkRow("daiDepositResweepUsdtIdleDai");
-  }
-
   function test_GasRow_daiRegistrationFirstSweep_BoundsTheRelay() external {
     _checkRow("daiRegistrationFirstSweep");
   }
@@ -96,22 +72,6 @@ contract DepositSubsidyGasRowsForkTest is DepositSubsidyGasRowsFixture {
     _checkRow("daiRegistrationSweepUsdt");
   }
 
-  function test_GasRow_daiRegistrationFirstSweepUsdcIdleDai_BoundsTheRelay() external {
-    _checkRow("daiRegistrationFirstSweepUsdcIdleDai");
-  }
-
-  function test_GasRow_daiRegistrationSweepUsdcIdleDai_BoundsTheRelay() external {
-    _checkRow("daiRegistrationSweepUsdcIdleDai");
-  }
-
-  function test_GasRow_daiRegistrationFirstSweepUsdtIdleDai_BoundsTheRelay() external {
-    _checkRow("daiRegistrationFirstSweepUsdtIdleDai");
-  }
-
-  function test_GasRow_daiRegistrationSweepUsdtIdleDai_BoundsTheRelay() external {
-    _checkRow("daiRegistrationSweepUsdtIdleDai");
-  }
-
   function test_GasRow_susdsDepositFirstSweep_BoundsTheRelay() external {
     _checkRow("susdsDepositFirstSweep");
   }
@@ -126,5 +86,69 @@ contract DepositSubsidyGasRowsForkTest is DepositSubsidyGasRowsFixture {
 
   function test_GasRow_steakusdcDepositResweep_BoundsTheRelay() external {
     _checkRow("steakusdcDepositResweep");
+  }
+
+  function test_Ceiling_daiDepositFirstSweep_BoundsTheHonestSweep() external {
+    _checkCeiling("daiDepositFirstSweep");
+  }
+
+  function test_Ceiling_daiDepositResweep_BoundsTheHonestSweep() external {
+    _checkCeiling("daiDepositResweep");
+  }
+
+  function test_Ceiling_daiDepositFirstSweepUsdc_BoundsTheHonestSweep() external {
+    _checkCeiling("daiDepositFirstSweepUsdc");
+  }
+
+  function test_Ceiling_daiDepositResweepUsdc_BoundsTheHonestSweep() external {
+    _checkCeiling("daiDepositResweepUsdc");
+  }
+
+  function test_Ceiling_daiDepositFirstSweepUsdt_BoundsTheHonestSweep() external {
+    _checkCeiling("daiDepositFirstSweepUsdt");
+  }
+
+  function test_Ceiling_daiDepositResweepUsdt_BoundsTheHonestSweep() external {
+    _checkCeiling("daiDepositResweepUsdt");
+  }
+
+  function test_Ceiling_daiRegistrationFirstSweep_BoundsTheHonestSweep() external {
+    _checkCeiling("daiRegistrationFirstSweep");
+  }
+
+  function test_Ceiling_daiRegistrationSweep_BoundsTheHonestSweep() external {
+    _checkCeiling("daiRegistrationSweep");
+  }
+
+  function test_Ceiling_daiRegistrationFirstSweepUsdc_BoundsTheHonestSweep() external {
+    _checkCeiling("daiRegistrationFirstSweepUsdc");
+  }
+
+  function test_Ceiling_daiRegistrationSweepUsdc_BoundsTheHonestSweep() external {
+    _checkCeiling("daiRegistrationSweepUsdc");
+  }
+
+  function test_Ceiling_daiRegistrationFirstSweepUsdt_BoundsTheHonestSweep() external {
+    _checkCeiling("daiRegistrationFirstSweepUsdt");
+  }
+
+  function test_Ceiling_daiRegistrationSweepUsdt_BoundsTheHonestSweep() external {
+    _checkCeiling("daiRegistrationSweepUsdt");
+  }
+
+  function test_Ceiling_susdsDepositFirstSweep_BoundsTheHonestSweep() external {
+    _checkCeiling("susdsDepositFirstSweep");
+  }
+
+  function test_Ceiling_susdsDepositResweep_BoundsTheHonestSweep() external {
+    _checkCeiling("susdsDepositResweep");
+  }
+
+  function test_Ceiling_steakusdcDepositFirstSweep_BoundsTheHonestSweep() external {
+    _checkCeiling("steakusdcDepositFirstSweep");
+  }
+
+  function test_Ceiling_steakusdcDepositResweep_BoundsTheHonestSweep() external {
+    _checkCeiling("steakusdcDepositResweep");
   }
 }

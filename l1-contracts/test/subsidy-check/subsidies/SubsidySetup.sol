@@ -5,9 +5,11 @@ import {Test} from "forge-std/Test.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
+import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsidy.sol";
 import {
   DepositSubsidyHarness,
   MigrationSubsidyHarness,
+  StablecoinWithdrawalSubsidyHarness,
   PotToken,
   PortalStub,
   FeedStub,
@@ -93,6 +95,34 @@ contract MigrationSubsidySetup is SubsidyPrices {
   function _configure(uint128 _targetRelayerProfit, uint128 _maxSubsidy) internal {
     vm.prank(OWNER);
     subsidy.setConfig(_targetRelayerProfit, _maxSubsidy, 0);
+  }
+
+  function _fundPot(uint256 _pot) internal {
+    token.set(address(subsidy), _pot, token.otherBalance());
+  }
+}
+
+contract StablecoinWithdrawalSubsidySetup is SubsidyPrices {
+  address internal constant OWNER = address(0xA11CE);
+  address internal constant PORTAL = address(0xB0);
+  address internal constant EXIT_EXECUTOR = address(0xE2);
+
+  PotToken internal token;
+  FeedStub internal feed;
+  ExecutorStub internal executor;
+  StablecoinWithdrawalSubsidyHarness internal subsidy;
+
+  function setUp() public virtual {
+    token = new PotToken(18);
+    feed = new FeedStub();
+    executor = new ExecutorStub();
+    subsidy = new StablecoinWithdrawalSubsidyHarness(OWNER, IERC20(address(token)), PORTAL, EXIT_EXECUTOR, feed);
+    token.set(address(subsidy), type(uint128).max, 1);
+  }
+
+  function _price(uint256 _startPriceWei, uint256 _maxSubsidy) internal {
+    vm.prank(OWNER);
+    subsidy.setPricing(StablecoinWithdrawalSubsidy.Pricing({startPriceWei: _startPriceWei, maxSubsidy: _maxSubsidy}));
   }
 
   function _fundPot(uint256 _pot) internal {

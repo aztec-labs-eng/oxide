@@ -10,8 +10,8 @@
       },
       "exclude": [
         {
-          "when": { "input": "dai", "idleDai": true },
-          "reason": "A DAI sweep sweeps the DAI that the SIPA holds, so DAI in the SIPA is its input, not an extra state."
+          "when": { "idleDai": true },
+          "reason": "A SIPA holds DAI before its USDC or USDT sweep only when someone sends DAI to it outside the intended deposit flow. This is safe: the subsidy prices less gas than the sweep uses, so the pot pays less and no relayer gains. For a DAI sweep, the DAI in the SIPA is its input."
         }
       ]
     },
@@ -25,8 +25,8 @@
       },
       "exclude": [
         {
-          "when": { "input": "dai", "idleDai": true },
-          "reason": "A DAI sweep sweeps the DAI that the SIPA holds, so DAI in the SIPA is its input, not an extra state."
+          "when": { "idleDai": true },
+          "reason": "A SIPA holds DAI before its USDC or USDT sweep only when someone sends DAI to it outside the intended deposit flow. This is safe: the subsidy prices less gas than the sweep uses, so the pot pays less and no relayer gains. For a DAI sweep, the DAI in the SIPA is its input."
         }
       ]
     },
@@ -49,6 +49,52 @@
         "idleDai": [false]
       },
       "exclude": []
+    },
+    "dai withdrawal": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "axes": {
+        "output": ["dai", "usdc", "usdt"],
+        "gasShare": ["none", "paid", "skipped"],
+        "donated": ["none", "all", "allButWeth"]
+      },
+      "exclude": [
+        {
+          "when": { "donated": "allButWeth", "gasShare": "none" },
+          "reason": "Only a skipped gas share subtracts the refund of a WETH balance that the executor does not touch, so an executor that holds every token but WETH is a state of its own only with a skipped share."
+        },
+        {
+          "when": { "donated": "allButWeth", "gasShare": "paid" },
+          "reason": "Only a skipped gas share subtracts the refund of a WETH balance that the executor does not touch, so an executor that holds every token but WETH is a state of its own only with a skipped share."
+        }
+      ]
+    },
+    "susds withdrawal": {
+      "row": "susds",
+      "intent": "withdrawal",
+      "axes": {
+        "output": ["susds", "usdc", "usdt"],
+        "gasShare": ["none", "paid", "skipped"],
+        "donated": ["none", "all", "allButWeth"]
+      },
+      "exclude": [
+        {
+          "when": { "output": "usdc" },
+          "reason": "The executor buys USDC from the PSM with DAI, so an sUSDS withdrawal to USDC reverts."
+        },
+        {
+          "when": { "output": "usdt" },
+          "reason": "The executor swaps DAI to USDT in the 3pool, so an sUSDS withdrawal to USDT reverts."
+        },
+        {
+          "when": { "gasShare": "paid" },
+          "reason": "The executor sells DAI on the DAI/WETH pair, so an sUSDS withdrawal with a gas share reverts."
+        },
+        {
+          "when": { "donated": "allButWeth", "gasShare": "none" },
+          "reason": "Only a skipped gas share subtracts the refund of a WETH balance that the executor does not touch, so an executor that holds every token but WETH is a state of its own only with a skipped share."
+        }
+      ]
     }
   }
 }

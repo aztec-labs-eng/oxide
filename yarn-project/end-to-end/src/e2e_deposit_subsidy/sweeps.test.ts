@@ -120,8 +120,8 @@ const CORNER_RUNG: GasRung = {
 };
 /** The ladder's 5 gwei rung, at the ladder's ETH price. */
 const FIVE_GWEI_RUNG = GAS_LADDER.find(({ name }) => name === '5 gwei')!;
-/** A rung below the ladder's 1 gwei rung, at the ladder's ETH price, where the subsidy still pays a share. */
-const HALF_GWEI_RUNG: GasRung = { name: '0.5 gwei', baseFeeWei: parseGwei('0.5'), step: 'hold' };
+/** The ladder's 2 gwei rung, at the ladder's ETH price. */
+const TWO_GWEI_RUNG = GAS_LADDER.find(({ name }) => name === '2 gwei')!;
 /** The v6-prod sweep gas ceilings, from its seed, so that the suite's subsidy prices a sweep as production does. */
 const SEED_CEILINGS: Record<'deposit' | 'registration' | 'add_passkey', string> = readRootJson(
   'environments/deployments/seeds/v6-prod/name-cores/nc-v6.json',
@@ -166,14 +166,14 @@ function profitOf(flow: SweepFlow): bigint {
 }
 /**
  * The one rung of each flow, and the gas row that it checks: the highest rung at which the gas row is live with the
- * v6-prod config. The deposit sweeps run at {@link CORNER_RUNG}. The registration is not live at 1 gwei (OX-2320,
- * OX-2405), so it runs at {@link HALF_GWEI_RUNG}. A rung below the corner shows that the sweep is within its gas row
+ * v6-prod config. The deposit sweeps run at {@link CORNER_RUNG}. The registration is not live at 5 gwei (OX-2405), so
+ * it runs at {@link TWO_GWEI_RUNG}. A rung below the corner shows that the sweep is within its gas row
  * and live there, not that the gas row is live at the target.
  */
 const CASES: { flow: SweepFlow; row: string; rung: GasRung }[] = [
   { flow: 'deposit, first sweep', row: 'daiDepositFirstSweep', rung: CORNER_RUNG },
   { flow: 'deposit, resweep', row: 'daiDepositResweep', rung: CORNER_RUNG },
-  { flow: 'registration', row: 'daiRegistrationFirstSweep', rung: HALF_GWEI_RUNG },
+  { flow: 'registration', row: 'daiRegistrationFirstSweep', rung: TWO_GWEI_RUNG },
 ];
 /** What the case of each flow funds its SIPAs with. A resweep funds its seed's first sweep too. */
 const FUNDING: Record<SweepFlow, bigint> = {

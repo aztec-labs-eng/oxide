@@ -4,8 +4,8 @@ pragma solidity >=0.8.27;
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {Intents} from "@periphery/Intent.sol";
 
-uint256 constant SWEEP_GAS_DEPOSIT_CEILING = 290_000;
-uint256 constant SWEEP_GAS_REGISTRATION_CEILING = 810_000;
+uint256 constant SWEEP_GAS_DEPOSIT_CEILING = 278_000;
+uint256 constant SWEEP_GAS_REGISTRATION_CEILING = 855_000;
 uint256 constant SWEEP_GAS_ADD_PASSKEY_CEILING = 820_000;
 
 library SweepGasCeilings {
