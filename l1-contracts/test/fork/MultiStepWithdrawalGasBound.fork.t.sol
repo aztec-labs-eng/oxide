@@ -30,7 +30,7 @@ contract RouteStepTarget {
 }
 
 abstract contract MultiStepWithdrawalGasBoundFixture is DaiRelayForkFixture, RelayedWithdrawal {
-  uint256 internal constant PORTAL_WITHDRAWAL_GAS_BOUND = 188_000;
+  uint256 internal constant PORTAL_WITHDRAWAL_GAS_BOUND = 182_000;
   uint256 internal constant MAX_QUOTED_USER_PAYLOAD_BYTES = 4096;
 
   uint256 internal constant GAS_COST_ARGS_CALLDATA_GAS = 768;
@@ -81,8 +81,6 @@ abstract contract MultiStepWithdrawalGasBoundFixture is DaiRelayForkFixture, Rel
     address recipient = makeAddr("routeRecipient");
     bytes memory inner = _relayedWithdrawalCall(recipient, DEEPEST_PATH_DEPTH);
     _fund(address(operationExecutor), 1);
-    _freeze();
-    assertEq(portal.$freezeEpochNumber(), RELAYED_WITHDRAWAL_EPOCH, "the withdrawal is in the freeze epoch");
 
     uint256 beforeTheRoute = vm.snapshotState();
     uint256 routeGas = _routeGas(recipient);

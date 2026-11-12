@@ -40,10 +40,13 @@ export const RELAYER_TIP_HEADROOM_PERCENT = 50n;
  * The most gas that the relayer covers for a multi-step withdrawal, less the gas of its route: the gas of the relayer
  * transaction outside `MultiStepExecutor.execute`. It applies to DAI and to sUSDS, to an Outbox path of 20 or less,
  * and to a user payload of {@link MAX_QUOTED_USER_PAYLOAD_BYTES} or less. It is the gas of the state that uses the
- * most: a relayer that holds none of the token, an `OperationExecutor` that holds some of it, and a frozen portal.
- * `MultiStepWithdrawalGasBound.fork.t.sol` measures it, and has the same value.
+ * most on a portal that is not frozen: a relayer that holds none of the token and an `OperationExecutor` that holds
+ * some of it. `MultiStepWithdrawalGasBound.fork.t.sol` measures it, and has the same value.
+ *
+ * A frozen portal accepts only a withdrawal from before the freeze, so a freeze comes after the quote. Its checks use
+ * about 6,500 gas more, which the headroom pays for.
  */
-export const PORTAL_WITHDRAWAL_GAS_BOUND = 188_000n;
+export const PORTAL_WITHDRAWAL_GAS_BOUND = 182_000n;
 
 /**
  * The longest user payload that {@link PORTAL_WITHDRAWAL_GAS_BOUND} applies to. The gas outside the route rises with
