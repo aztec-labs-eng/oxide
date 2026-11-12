@@ -5,13 +5,13 @@
     {
       "id": "oxide-v1-aztec-v5",
       "kind": "inter-rollup",
-      "oxideCommit": "456443d0911ad517cd32d4fc10e8ee5837a14052",
+      "oxideCommit": "1165561fc52cb8e5f2004f3e8ea71696562ad359",
       "aztecVersion": "5.2.0",
       "protocol": 1,
       "portals": ["dai", "susds"],
       "artifact": {
-        "file": "oxide-source-456443d0911ad517cd32d4fc10e8ee5837a14052-linux-x64.tar.zst",
-        "sha256": "19cf32f5da373a2039c2dedf6c4c2e5c275359950e1ac28d8158a792bd06d80f"
+        "file": "oxide-source-1165561fc52cb8e5f2004f3e8ea71696562ad359-linux-x64.tar.zst",
+        "sha256": "0f4eb0a8a36fd078af3aaf0584f09b75444a73cb04d594929b1e8c70594f3dcc"
       }
     },
     {
