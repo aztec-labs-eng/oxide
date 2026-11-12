@@ -128,7 +128,7 @@ test('the bridge-on-withdraw projects declare the pin variables of their pinned 
   }
 });
 
-test('the multistep project deploys the Sky converter adapter on mainnet only', () => {
+test('the multistep project deploys the Sky converter adapter wherever its seed supplies the converter', () => {
   const externals = ['uniswapUniversalRouter', 'weth', 'acrossSpokePool', 'cctpTokenMessenger', 'usdc'];
   const base = [
     '--var',
@@ -141,15 +141,17 @@ test('the multistep project deploys the Sky converter adapter on mainnet only', 
     ]),
   ];
   const sky = ['--var', `skyDaiUsdsAddress=${hex('6', 40)}`, '--var', `skyDaiUsdsCodeHash=${hex('6', 64)}`];
-  const ids = (chainId: number) =>
-    compileSpec(featureProjectDirectory('multistep'), 'test', [...base, ...sky, '--var', `chainId=${chainId}`]);
-  const testnet = ids(11155111);
-  assert.ok(!testnet.contracts.some(contract => contract.id === 'skyConverterAdapter'));
-  assert.ok(!('skyDaiUsds' in testnet.externals));
-  const mainnet = ids(1);
-  assert.ok(mainnet.contracts.some(contract => contract.id === 'skyConverterAdapter'));
-  assert.ok('skyDaiUsds' in mainnet.externals);
-  assert.equal(mainnet.contracts.length, testnet.contracts.length + 1);
+  const ids = (chainId: number, vars: string[]) =>
+    compileSpec(featureProjectDirectory('multistep'), 'test', [...base, ...vars, '--var', `chainId=${chainId}`]);
+  for (const chainId of [1, 11155111, 31337]) {
+    const without = ids(chainId, []);
+    assert.ok(!without.contracts.some(contract => contract.id === 'skyConverterAdapter'));
+    assert.ok(!('skyDaiUsds' in without.externals));
+    const supplied = ids(chainId, sky);
+    assert.ok(supplied.contracts.some(contract => contract.id === 'skyConverterAdapter'));
+    assert.ok('skyDaiUsds' in supplied.externals);
+    assert.equal(supplied.contracts.length, without.contracts.length + 1);
+  }
 });
 
 test('a feature seed that binds no bridge runs without FEATURE_BRIDGES', () => {
