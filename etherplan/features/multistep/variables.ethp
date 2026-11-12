@@ -49,7 +49,7 @@ variable "usdcCodeHash" {
   type = bytes32
 }
 
-# The Sky converter. Mainnet only, so a testnet seed leaves it unset.
+# The Sky converter. A seed of a chain without one leaves it unset.
 variable "skyDaiUsdsAddress" {
   type = address
   default = null
