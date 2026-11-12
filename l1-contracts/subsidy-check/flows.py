@@ -72,14 +72,6 @@ WITHDRAWAL_PRICING_GAPS: dict[str, str] = {
 # Flows that are not live at their target, each with the Linear issue that fixes it. Its corner test asserts the
 # shortfall, so a fix makes the check fail until its entry goes.
 GAP_FLOWS: dict[str, str] = {
-    # The v6-prod DAI deposit config (a 0.1 DAI profit and a 12 DAI cap) does not pay these flows at their target: the
-    # profit is less than the cost of their unpriced gas, or the cap is less than the cost of their gas.
-    "v6-prod/dai/registration/daiRegistrationFirstSweep": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationSweep": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdc": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationSweepUsdc": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdt": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationSweepUsdt": "OX-2405",
     **WITHDRAWAL_PRICING_GAPS,
 }
 
