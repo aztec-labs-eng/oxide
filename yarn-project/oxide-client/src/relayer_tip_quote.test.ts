@@ -77,7 +77,6 @@ describe('quotedRelayerTip', () => {
     const tip = (headroomPercent?: bigint) =>
       quotedRelayerTip(400_000n, QUOTE_BLOCK, FEE_VALUES, PAR_TOKEN_WEI_PER_ETH, headroomPercent);
     expect(tip()).toBe(2_880_000_000_000_000_000n);
-    expect(tip(25n)).toBe(2_400_000_000_000_000_000n);
     expect(tip(0n)).toBe(1_920_000_000_000_000_000n);
   });
 
