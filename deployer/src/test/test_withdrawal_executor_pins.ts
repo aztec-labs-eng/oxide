@@ -8,27 +8,17 @@ import { test } from 'node:test';
 import { root, run } from '../lib/commands.js';
 import {
   type BridgeWithdrawalExecutorInputs,
-  type BridgeWithdrawalExecutorPins,
   type WithdrawalExecutorInputs,
-  type WithdrawalExecutorName,
   type WithdrawalExecutorPins,
-  computeBridgeWithdrawalExecutorPins,
   computeWithdrawalExecutorPins,
   create2Factory,
   fpcFunderAddress,
   requireBridgePlanMatchesPins,
   resolveWithdrawalExecutorInputs,
   withdrawalExecutorInitcode,
-  withdrawalExecutorNames,
 } from '../bridge/withdrawal_executor_pins.js';
 
-const artifacts = [
-  'PlainWithdrawalExecutor',
-  'StablecoinWithdrawalExecutor',
-  'PlainWithdrawalSubsidy',
-  'StablecoinWithdrawalSubsidy',
-  'FPCFunderTestnet',
-].map(name =>
+const artifacts = ['PlainWithdrawalExecutor', 'PlainWithdrawalSubsidy', 'FPCFunderTestnet'].map(name =>
   path.join(root, `dist/l1_contracts/artifacts/${name}.sol/${name}.json`),
 );
 const built = () => artifacts.every(file => existsSync(file));
@@ -60,11 +50,9 @@ test('computed withdrawal executor pins reproduce the local overlay pins', t => 
     l2Beneficiary: value('fpcBeneficiary'),
   });
   const inputs = resolveWithdrawalExecutorInputs(prepared, fpcFunder);
-  const pins = computeBridgeWithdrawalExecutorPins(inputs);
-  assert.equal(pins.plainWithdrawalExecutor.executorCodeHash, value('withdrawalExecutorCodeHash'));
-  assert.equal(pins.plainWithdrawalExecutor.subsidyCodeHash, value('withdrawalSubsidyCodeHash'));
-  assert.equal(pins.stablecoinWithdrawalExecutor.executorCodeHash, value('stablecoinWithdrawalExecutorCodeHash'));
-  assert.equal(pins.stablecoinWithdrawalExecutor.subsidyCodeHash, value('stablecoinWithdrawalSubsidyCodeHash'));
+  const pins = computeWithdrawalExecutorPins(inputs);
+  assert.equal(pins.executorCodeHash, value('withdrawalExecutorCodeHash'));
+  assert.equal(pins.subsidyCodeHash, value('withdrawalSubsidyCodeHash'));
 });
 
 function freePort(): Promise<number> {
@@ -84,7 +72,6 @@ const returns = (word: string | number) =>
 
 async function deployOnAnvil(
   inputs: WithdrawalExecutorInputs,
-  name: WithdrawalExecutorName,
   stubs: Record<string, string>,
 ): Promise<{ executorCodeHash: string; subsidy: string; subsidyCodeHash: string }> {
   const port = await freePort();
@@ -99,8 +86,8 @@ async function deployOnAnvil(
     }
     assert.ok(ready, 'local Anvil chain did not start');
     for (const [target, code] of Object.entries(stubs)) cast(['rpc', 'anvil_setCode', target, code]);
-    const pins = computeWithdrawalExecutorPins(inputs, name);
-    const initcode = withdrawalExecutorInitcode(inputs, name);
+    const pins = computeWithdrawalExecutorPins(inputs);
+    const initcode = withdrawalExecutorInitcode(inputs);
     cast(['send', create2Factory, pins.salt + initcode.slice(2), '--private-key', anvilKey]);
     const subsidy = cast(['call', pins.executor, 'SUBSIDY()(address)']);
     return {
@@ -115,7 +102,7 @@ async function deployOnAnvil(
 
 const anvilMissing = () => Boolean(spawnSync('anvil', ['--version']).error);
 
-test('computed pins of each withdrawal executor match a local deployment', async t => {
+test('computed plain executor pins match a local deployment', async t => {
   if (!built() || anvilMissing()) {
     t.skip('needs the bridge L1 build and Anvil');
     return;
@@ -131,78 +118,54 @@ test('computed pins of each withdrawal executor match a local deployment', async
     beneficiary: a('9'),
   };
   // The Portal returns its underlying, the token returns its decimals, and the feed returns its 8 decimals.
-  const stubs = {
+  const deployed = await deployOnAnvil(inputs, {
     [inputs.portal]: returns(inputs.asset),
     [inputs.asset]: returns(6),
     [inputs.priceFeed]: returns(8),
-  };
-  for (const name of withdrawalExecutorNames) {
-    const deployed = await deployOnAnvil(inputs, name, stubs);
-    const pins = computeWithdrawalExecutorPins(inputs, name);
-    assert.equal(deployed.executorCodeHash, pins.executorCodeHash, name);
-    assert.equal(deployed.subsidy.toLowerCase(), pins.subsidy.toLowerCase(), name);
-    assert.equal(deployed.subsidyCodeHash, pins.subsidyCodeHash, name);
-  }
+  });
+  const pins = computeWithdrawalExecutorPins(inputs);
+  assert.equal(deployed.executorCodeHash, pins.executorCodeHash);
+  assert.equal(deployed.subsidy.toLowerCase(), pins.subsidy.toLowerCase());
+  assert.equal(deployed.subsidyCodeHash, pins.subsidyCodeHash);
 });
 
-const executorPins = (digit: number): WithdrawalExecutorPins => ({
+const pins: WithdrawalExecutorPins = {
   salt: `0x${'1'.repeat(64)}`,
-  initcodeHash: `0x${String(digit).repeat(64)}`,
-  executor: a(String(digit + 1)),
-  executorCodeHash: `0x${String(digit + 2).repeat(64)}`,
-  subsidy: a(String(digit + 3)),
-  subsidyCodeHash: `0x${String(digit + 4).repeat(64)}`,
-});
-const pins: BridgeWithdrawalExecutorPins = {
-  plainWithdrawalExecutor: executorPins(2),
-  stablecoinWithdrawalExecutor: executorPins(4),
+  initcodeHash: `0x${'2'.repeat(64)}`,
+  executor: a('3'),
+  executorCodeHash: `0x${'5'.repeat(64)}`,
+  subsidy: a('4'),
+  subsidyCodeHash: `0x${'6'.repeat(64)}`,
 };
-const resource = (name: WithdrawalExecutorName) => ({
-  id: `contract:${name}`,
+const resource = {
+  id: 'contract:plainWithdrawalExecutor',
   action: 'deploy',
-  address: pins[name].executor,
-  salt: pins[name].salt,
-  initcodeHash: pins[name].initcodeHash,
-  expectedCodeHash: pins[name].executorCodeHash,
+  address: pins.executor,
+  salt: pins.salt,
+  initcodeHash: pins.initcodeHash,
+  expectedCodeHash: pins.executorCodeHash,
   creationProofMode: 'pinned-runtime',
-  createdCode: [
-    { getter: 'SUBSIDY', createNonce: 1, address: pins[name].subsidy, codeHash: pins[name].subsidyCodeHash },
-  ],
-});
-const plan = (changed: Partial<Record<WithdrawalExecutorName, object>> = {}) => ({
-  resources: [
-    { id: 'external:oxidePortal' },
-    ...withdrawalExecutorNames.map(name => ({ ...resource(name), ...changed[name] })),
-  ],
-});
+  createdCode: [{ getter: 'SUBSIDY', createNonce: 1, address: pins.subsidy, codeHash: pins.subsidyCodeHash }],
+};
+const plan = (value: object) => ({ resources: [{ id: 'external:oxidePortal' }, value] });
 
-test('bridge plan must deploy each withdrawal executor with its computed pins', () => {
-  requireBridgePlanMatchesPins(plan(), pins);
-  for (const name of withdrawalExecutorNames) {
-    requireBridgePlanMatchesPins(plan({ [name]: { action: 'reuse', createdCode: [] } }), pins);
-    for (const changed of [
-      { expectedCodeHash: `0x${'9'.repeat(64)}` },
-      { createdCode: [] },
-      { createdCode: [{ ...resource(name).createdCode[0], codeHash: `0x${'9'.repeat(64)}` }] },
-      { creationProofMode: 'replay' },
-    ])
-      assert.throws(
-        () => requireBridgePlanMatchesPins(plan({ [name]: changed }), pins),
-        new RegExp(`differs from the computed ${name} pins`),
-      );
+test('bridge plan must deploy the withdrawal executor with the computed pins', () => {
+  requireBridgePlanMatchesPins(plan(resource), pins);
+  requireBridgePlanMatchesPins(plan({ id: resource.id, action: 'reuse', address: pins.executor }), pins);
+  for (const changed of [
+    { expectedCodeHash: `0x${'7'.repeat(64)}` },
+    { createdCode: [] },
+    { createdCode: [{ ...resource.createdCode[0], codeHash: `0x${'7'.repeat(64)}` }] },
+    { creationProofMode: 'replay' },
+  ])
     assert.throws(
-      () => requireBridgePlanMatchesPins(plan({ [name]: { address: a('9') } }), pins),
-      new RegExp(`places ${name} elsewhere`),
+      () => requireBridgePlanMatchesPins(plan({ ...resource, ...changed }), pins),
+      /differs from the computed withdrawal executor pins/,
     );
-    assert.throws(
-      () =>
-        requireBridgePlanMatchesPins(
-          { resources: plan().resources.filter(value => value.id !== `contract:${name}`) },
-          pins,
-        ),
-      new RegExp(`omits contract:${name}`),
-    );
-  }
+  assert.throws(
+    () => requireBridgePlanMatchesPins(plan({ ...resource, address: a('8') }), pins),
+    /places the withdrawal executor elsewhere/,
+  );
 });
 
 const base: WithdrawalExecutorInputs = {
@@ -217,5 +180,5 @@ const base: WithdrawalExecutorInputs = {
 };
 
 test('withdrawal executor inputs reject a non-decimal fee', () => {
-  assert.throws(() => computeBridgeWithdrawalExecutorPins({ ...base, fee: '0x10' }), /invalid withdrawal fee/);
+  assert.throws(() => computeWithdrawalExecutorPins({ ...base, fee: '0x10' }), /invalid withdrawal fee/);
 });

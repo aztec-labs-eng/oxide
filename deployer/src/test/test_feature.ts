@@ -8,7 +8,6 @@ import {
   computeWithdrawalExecutorPins,
   fpcFunderAddress,
   resolveWithdrawalExecutorInputs,
-  withdrawalExecutorNames,
 } from '../bridge/withdrawal_executor_pins.js';
 import {
   type ComposeRequest,
@@ -537,13 +536,7 @@ test('the request takes features by ID', () => {
   );
 });
 
-const bridgeArtifacts = [
-  'PlainWithdrawalExecutor',
-  'StablecoinWithdrawalExecutor',
-  'PlainWithdrawalSubsidy',
-  'StablecoinWithdrawalSubsidy',
-  'FPCFunderTestnet',
-];
+const bridgeArtifacts = ['PlainWithdrawalExecutor', 'PlainWithdrawalSubsidy', 'FPCFunderTestnet'];
 const skyArtifacts = ['SkyWithdrawalExecutor', 'SkyEscrowFactory', 'SkyEscrow', 'PlainWithdrawalSubsidy'];
 const built = (names: string[]) =>
   names.every(name => existsSync(path.join(root, `dist/l1_contracts/artifacts/${name}.sol/${name}.json`)));
@@ -574,14 +567,14 @@ test('the spec resolver encodes and places a contract as the bridge pins do', t 
     rollupVersion: value('rollupVersion'),
     l2Beneficiary: value('fpcBeneficiary'),
   });
+  const executor = computeWithdrawalExecutorPins(resolveWithdrawalExecutorInputs(prepared, funder));
   assert.equal(resolver.address('fpcFunder'), funder.toLowerCase());
-  for (const name of withdrawalExecutorNames) {
-    const executor = computeWithdrawalExecutorPins(resolveWithdrawalExecutorInputs(prepared, funder), name);
-    assert.equal(resolver.address(name), executor.executor.toLowerCase());
-    assert.equal(resolver.initcodeHash(name), executor.initcodeHash);
-    assert.deepEqual(resolver.dependencies(name), ['fpcFunder']);
-    assert.ok(resolver.deploymentOrder().indexOf('fpcFunder') < resolver.deploymentOrder().indexOf(name));
-  }
+  assert.equal(resolver.address('plainWithdrawalExecutor'), executor.executor.toLowerCase());
+  assert.equal(resolver.initcodeHash('plainWithdrawalExecutor'), executor.initcodeHash);
+  assert.deepEqual(resolver.dependencies('plainWithdrawalExecutor'), ['fpcFunder']);
+  assert.ok(
+    resolver.deploymentOrder().indexOf('fpcFunder') < resolver.deploymentOrder().indexOf('plainWithdrawalExecutor'),
+  );
 });
 
 // Runtime code that returns `word` for every call: PUSH32 word, MSTORE at 0, RETURN 32 bytes.

@@ -42,13 +42,8 @@ variable "withdrawalSubsidyCodeHash" {
   type = bytes32
 }
 
-# The same runtime hashes for the stablecoin withdrawal executor and the StablecoinWithdrawalSubsidy that its
-# constructor creates.
-variable "stablecoinWithdrawalExecutorCodeHash" {
-  type = bytes32
-}
-
-variable "stablecoinWithdrawalSubsidyCodeHash" {
+# The runtime hash of the OperationExecutor. deploy_bridge reads it from the built artifact, which has no immutables.
+variable "operationExecutorCodeHash" {
   type = bytes32
 }
 

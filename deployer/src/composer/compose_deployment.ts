@@ -904,7 +904,6 @@ function stablecoinWithdrawalChecks(bridge: BridgeRecords['bridge']): [string, s
   requireValue(withdrawalPriceFeed !== null, `bridge ${bridge.id} has a stablecoin withdrawal executor and no price feed`);
   return [
     ['StablecoinWithdrawalExecutor', executor, executorProof, 'PORTAL()(address)', bridge.portal],
-    ['StablecoinWithdrawalExecutor', executor, executorProof, 'SUBSIDY()(address)', subsidy],
     ['StablecoinWithdrawalExecutor', executor, executorProof, 'PRICE_FEED()(address)', withdrawalPriceFeed],
     ['StablecoinWithdrawalSubsidy', subsidy, subsidyProof, 'EXECUTOR()(address)', executor],
     ['StablecoinWithdrawalSubsidy', subsidy, subsidyProof, 'PORTAL()(address)', bridge.portal],

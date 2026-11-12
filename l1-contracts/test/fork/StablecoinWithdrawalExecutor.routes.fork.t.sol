@@ -60,7 +60,7 @@ contract StablecoinWithdrawalExecutorRoutesForkTest is MainnetForkFixture, Stabl
     _registerSigner();
 
     daiPortal = _buildPortal(address(DAI));
-    executor = new StablecoinWithdrawalExecutor(address(daiPortal), FEE, feeBeneficiary, OWNER, CHAINLINK_ETH_USD);
+    executor = new StablecoinWithdrawalExecutor(address(daiPortal), FEE, feeBeneficiary, CHAINLINK_ETH_USD);
     deal(address(DAI), feeBeneficiary, 1);
     deal(address(DAI), relayer, 1);
     vm.txGasPrice(block.basefee + 1 gwei);
