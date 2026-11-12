@@ -5984,6 +5984,8 @@ __metadata:
     "@aztec-labs/ethereum": "npm:6.0.0"
     "@aztec-labs/foundation": "npm:6.0.0"
     "@aztec-labs/kv-store": "npm:6.0.0"
+    "@aztec-labs/protocol-contracts": "npm:6.0.0"
+    "@aztec-labs/pxe": "npm:6.0.0"
     "@aztec-labs/stdlib": "npm:6.0.0"
     "@aztec-labs/world-state": "npm:6.0.0"
     "@jest/globals": "npm:^30.0.0"
