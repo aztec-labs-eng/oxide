@@ -21,9 +21,9 @@ interface IShares {
 }
 
 abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixture {
-  uint256 internal constant BASE_FEE = 5 gwei;
+  uint256 internal constant BASE_FEE = 3 gwei;
   uint256 internal constant TIP = OxideConstants.MAX_PRIORITY_FEE_WEI;
-  uint256 internal constant CORNER_USD_PER_ETH = 5000e8;
+  uint256 internal constant CORNER_USD_PER_ETH = 3900e8;
   uint256 internal constant FEED_TO_TOKEN_WEI = 1e10;
 
   struct Settlement {
