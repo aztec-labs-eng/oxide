@@ -37,9 +37,9 @@ GWEI = 10**9
 MAX_PRIORITY_FEE_WEI = oxide_constant("MAX_PRIORITY_FEE_WEI")
 # The highest ETH/USD feed answer (8 decimals) that each flow must be live at. A flow live there is live at every
 # lower ETH price (the lower-price argument of README.md, which the lower-price tests sample).
-ETH_USD_MAX = 5_000 * 10**8
+ETH_USD_MAX = 3_900 * 10**8
 # The transaction gas price that each flow must be live at: a base fee plus the priority fee that the subsidies pay.
-TARGET_WEI = 5 * GWEI + MAX_PRIORITY_FEE_WEI
+TARGET_WEI = 3 * GWEI + MAX_PRIORITY_FEE_WEI
 # The intents that the deposit subsidy model covers. A user operation can make the relayer raise its gas limit, which
 # the liveness argument does not cover, so a routed intent outside this list must have a sweep gas ceiling of 0.
 INTENTS = ("deposit", "registration")
