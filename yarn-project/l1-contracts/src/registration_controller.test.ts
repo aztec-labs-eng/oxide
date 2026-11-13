@@ -1,6 +1,7 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import {
   ContractFunctionExecutionError,
+  ContractFunctionRevertedError,
   ContractFunctionZeroDataError,
   type PublicClient,
   type WalletClient,
@@ -85,6 +86,24 @@ describe('RegistrationController beneficiaries', () => {
       { abi: RegistrationControllerAbi, functionName: 'R1_INSTALL_BATCH_CALL_GAS' },
     );
     await expect(failWith(noData)).resolves.toEqual({ verification: 1n, callBase: 1n, callPerWord: 1n });
+    const emptyRevert = new ContractFunctionExecutionError(
+      new ContractFunctionRevertedError({
+        abi: RegistrationControllerAbi,
+        functionName: 'R1_INSTALL_BATCH_CALL_GAS',
+        data: '0x',
+      }),
+      { abi: RegistrationControllerAbi, functionName: 'R1_INSTALL_BATCH_CALL_GAS' },
+    );
+    await expect(failWith(emptyRevert)).resolves.toEqual({ verification: 1n, callBase: 1n, callPerWord: 1n });
+    const reasonRevert = new ContractFunctionExecutionError(
+      new ContractFunctionRevertedError({
+        abi: RegistrationControllerAbi,
+        functionName: 'R1_INSTALL_BATCH_CALL_GAS',
+        data: '0x08c379a0000000000000000000000000000000000000000000000000000000000000002000000000000000000000000000000000000000000000000000000000000000046e6f706500000000000000000000000000000000000000000000000000000000',
+      }),
+      { abi: RegistrationControllerAbi, functionName: 'R1_INSTALL_BATCH_CALL_GAS' },
+    );
+    await expect(failWith(reasonRevert)).rejects.toThrow();
     await expect(failWith(new Error('rpc down'))).rejects.toThrow('rpc down');
   });
 

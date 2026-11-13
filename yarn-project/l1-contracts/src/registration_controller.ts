@@ -1,6 +1,7 @@
 import {
   type Address,
   BaseError,
+  ContractFunctionRevertedError,
   ContractFunctionZeroDataError,
   type Hex,
   type PublicClient,
@@ -57,7 +58,11 @@ export async function readR1InstallGas(publicClient: PublicClient, controller: A
   return { verification, callBase, callPerWord, ...(batchCall === undefined ? {} : { batchCall }) };
 }
 
-/** A controller that predates backup keys has no `R1_INSTALL_BATCH_CALL_GAS`; its read returns no data. */
+/** A controller that predates backup keys has no `R1_INSTALL_BATCH_CALL_GAS`: the call reverts with no data, or returns none. */
+const isMissingFunction = (e: unknown): boolean =>
+  e instanceof ContractFunctionZeroDataError ||
+  (e instanceof ContractFunctionRevertedError && (e.raw === undefined || e.raw === '0x'));
+
 async function readR1InstallBatchCallGas(publicClient: PublicClient, controller: Address): Promise<bigint | undefined> {
   try {
     return (await publicClient.readContract({
@@ -66,7 +71,7 @@ async function readR1InstallBatchCallGas(publicClient: PublicClient, controller:
       functionName: 'R1_INSTALL_BATCH_CALL_GAS',
     })) as bigint;
   } catch (err) {
-    if (err instanceof BaseError && err.walk(e => e instanceof ContractFunctionZeroDataError)) {
+    if (err instanceof BaseError && err.walk(isMissingFunction)) {
       return undefined;
     }
     throw err;
