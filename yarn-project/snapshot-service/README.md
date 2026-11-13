@@ -14,6 +14,8 @@ snapshot-service capture --node-url https://node.example --l1-rpc https://eth.ex
 
 The capture pins itself at the node's proven tip, which after a freeze is the frozen block. Pass `--pinned-block <n>` to pin at another block.
 
+If the node is behind a gateway that needs an API key, pass `--node-api-key <key>` or set `$AZTEC_NODE_API_KEY`. The capture sends the key as an `x-api-key` header, and only over https or to a loopback node.
+
 A capture is safe to interrupt. Rerun the same command and it continues where it stopped; a directory that was already complete stays servable throughout a rerun. Rerunning with a higher pin extends the capture. A lower pin is refused.
 
 ### Capture from a pruned node
