@@ -19,6 +19,10 @@ contract MockSUsds is ERC20, Ownable {
   bool public broken;
 
   event Referral(uint16 indexed referral, address indexed owner, uint256 assets, uint256 shares);
+  event Deposit(address indexed sender, address indexed owner, uint256 assets, uint256 shares);
+  event Withdraw(
+    address indexed sender, address indexed receiver, address indexed owner, uint256 assets, uint256 shares
+  );
 
   error MockSUsds__Paused();
   error MockSUsds__PriceDecrease();
@@ -60,11 +64,20 @@ contract MockSUsds is ERC20, Ownable {
     return (_shares * pricePerShare()) / WAD;
   }
 
+  function previewDeposit(uint256 _assets) external view returns (uint256) {
+    return convertToShares(_assets);
+  }
+
+  function previewRedeem(uint256 _shares) external view returns (uint256) {
+    return convertToAssets(_shares);
+  }
+
   function deposit(uint256 _assets, address _receiver) public returns (uint256 shares) {
     require(!broken, MockSUsds__Paused());
     shares = convertToShares(_assets);
     USDS.transferFrom(msg.sender, address(this), _assets);
     _mint(_receiver, shares);
+    emit Deposit(msg.sender, _receiver, _assets, shares);
   }
 
   function deposit(uint256 _assets, address _receiver, uint16 _referral) external returns (uint256 shares) {
@@ -84,5 +97,6 @@ contract MockSUsds is ERC20, Ownable {
       USDS.mint(address(this), assets - held);
     }
     USDS.transfer(_receiver, assets);
+    emit Withdraw(msg.sender, _receiver, _owner, assets, _shares);
   }
 }

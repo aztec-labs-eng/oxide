@@ -132,7 +132,7 @@ jobs:
     if: needs.plan.outputs.measure == 'true'
     # The release builder, so the gate measures the PCR0 that a release gives. A hosted runner builds a different
     # image from the same commit. The job gets no environment and no id-token, so it holds no AWS credentials.
-    runs-on: [self-hosted, linux, x64, gantry-oxide-builder]
+    runs-on: [self-hosted, linux, x64, gantry-oxide-builder-6.0.0]
     timeout-minutes: 90
     strategy:
       matrix:

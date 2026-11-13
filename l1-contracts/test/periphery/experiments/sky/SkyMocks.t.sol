@@ -93,6 +93,40 @@ contract SkyMocksTest is Test {
     assertEq(usds.balanceOf(USER), assets);
   }
 
+  function test_previews_matchWhatDepositAndRedeemPay() public {
+    sUsds.setRatePerSecond(ONE_PERCENT_PER_DAY);
+    vm.warp(block.timestamp + 1 days);
+
+    uint256 quotedShares = sUsds.previewDeposit(100e18);
+    uint256 shares = _deposit(100e18);
+    assertEq(shares, quotedShares);
+
+    vm.warp(block.timestamp + 1 days);
+    uint256 quotedAssets = sUsds.previewRedeem(shares);
+    vm.prank(USER);
+    assertEq(sUsds.redeem(shares, USER, USER), quotedAssets);
+  }
+
+  function test_deposit_emitsTheErc4626DepositEvent() public {
+    usds.mint(USER, 100e18);
+    vm.startPrank(USER);
+    usds.approve(address(sUsds), 100e18);
+    vm.expectEmit(true, true, true, true, address(sUsds));
+    emit MockSUsds.Deposit(USER, address(0xCAFE), 100e18, sUsds.convertToShares(100e18));
+    sUsds.deposit(100e18, address(0xCAFE));
+    vm.stopPrank();
+  }
+
+  function test_redeem_emitsTheErc4626WithdrawEvent() public {
+    uint256 shares = _deposit(100e18);
+    vm.prank(USER);
+    sUsds.approve(address(this), shares);
+
+    vm.expectEmit(true, true, true, true, address(sUsds));
+    emit MockSUsds.Withdraw(address(this), address(0xCAFE), USER, sUsds.convertToAssets(shares), shares);
+    sUsds.redeem(shares, address(0xCAFE), USER);
+  }
+
   function test_converter_paysFromWhatItHoldsWithoutMinting() public {
     usds.addMinter(address(converter));
     dai.mint(USER, 100e18);

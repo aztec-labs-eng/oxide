@@ -278,7 +278,7 @@ describe('e2e_portal_version_relayer', () => {
     'finalizes a withdrawal from portal %i and pays the relayer its tip plus that portal withdrawal subsidy',
     async index => {
       const entry = portals[index];
-      // The withdrawal flow runs at the stub price, as `e2e_withdrawal_subsidy` does.
+      // The withdrawal flow runs at the stub price.
       await setEthUsdPrice(rollupSetup, FEED_ANSWER);
       const { portal } = entry;
       await depositToAlice(rollupSetup, portal, WITHDRAWAL_AMOUNT);

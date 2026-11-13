@@ -1,7 +1,36 @@
-# The withdrawal subsidy is not a resource of this project: the withdrawal executor creates it (main.ethp), and
-# deploy_bridge sets its flow pricing from the owner key.
+# The plain withdrawal executor's subsidy is not a resource of this project: the executor creates it (main.ethp).
+# deploy_bridge sets the pricing of both withdrawal subsidies from the owner key.
 
 resource "external" "withdrawalPriceFeed" {
   address = var.withdrawalPriceFeedAddress
   code_hash = var.withdrawalPriceFeedCodeHash
+}
+
+# The stablecoin withdrawal executor's subsidy pays the withdrawals that a relayer sends through a contract with the
+# OperationExecutor code.
+
+resource "contract" "stablecoinWithdrawalSubsidy" {
+  artifact = "../../dist/l1_contracts/artifacts/StablecoinWithdrawalSubsidy.sol/StablecoinWithdrawalSubsidy.json"
+  source = "src/periphery/StablecoinWithdrawalSubsidy.sol"
+  name = "StablecoinWithdrawalSubsidy"
+  salt = derive
+  args = [
+    var.owner,
+    externals.underlying.address,
+    externals.oxidePortal.address,
+    contracts.stablecoinWithdrawalExecutor.address,
+    var.operationExecutorCodeHash,
+    externals.withdrawalPriceFeed.address,
+  ]
+  after = [externals.oxidePortal, externals.withdrawalPriceFeed, contracts.stablecoinWithdrawalExecutor]
+}
+
+resource "check" "stablecoinWithdrawalSubsidyState" {
+  target = contracts.stablecoinWithdrawalSubsidy
+  owner = var.owner
+  PORTAL = externals.oxidePortal.address
+  EXECUTOR = contracts.stablecoinWithdrawalExecutor.address
+  OPERATION_EXECUTOR_CODEHASH = var.operationExecutorCodeHash
+  TOKEN = externals.underlying.address
+  PRICE_FEED = externals.withdrawalPriceFeed.address
 }

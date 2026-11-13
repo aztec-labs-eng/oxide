@@ -11,7 +11,7 @@ import {
   readSeedFile,
   withBridgeFactory,
 } from '../bridge/parse_bridge_seed.js';
-import { runBridgeFactory } from '../bridge/prepare_bridge_inputs.js';
+import { runBridgeFactory, withdrawalSubsidyPricing } from '../bridge/prepare_bridge_inputs.js';
 import { root } from '../lib/commands.js';
 import { addBridge, memoryStore } from './fixtures.js';
 
@@ -101,6 +101,33 @@ test('every seed pins an ETH/USD feed, also when withdrawal subsidy is disabled'
     () => parseSeedDocument({ ...source, deployment: { ...deployment, withdrawalPriceFeedAddress: null } }),
     /invalid withdrawalPriceFeedAddress/,
   );
+});
+
+test('each withdrawal subsidy of a bridge takes its own pricing from the seed', () => {
+  const file = path.join(root, 'environments/deployments/seeds/dev/bridges/example.json');
+  const source = exampleDocument(file);
+  const pricing = {
+    ...source.policies.pricing,
+    withdrawalSubsidyStartPriceWei: '11',
+    maxSubsidyPerWithdrawal: '12',
+    stablecoinWithdrawalSubsidyStartPriceWei: '21',
+    maxSubsidyPerStablecoinWithdrawal: '22',
+    refundSubsidyStartPriceWei: '31',
+    maxSubsidyPerRefund: '32',
+  };
+  const policies = { ...source.policies, pricing };
+  const refund = { startPriceWei: '31', maxSubsidy: '32' };
+  assert.deepEqual(withdrawalSubsidyPricing(parseSeedDocument({ ...source, policies })), {
+    withdrawalFlowPricing: [{ startPriceWei: '11', maxSubsidy: '12' }, refund, refund, refund],
+    stablecoinWithdrawalPricing: { startPriceWei: '21', maxSubsidy: '22' },
+  });
+
+  const zero = { startPriceWei: '0', maxSubsidy: '0' };
+  const disabled = { ...source.deployment, withdrawalSubsidyEnabled: false };
+  assert.deepEqual(withdrawalSubsidyPricing(parseSeedDocument({ ...source, deployment: disabled, policies })), {
+    withdrawalFlowPricing: [zero, zero, zero, zero],
+    stablecoinWithdrawalPricing: zero,
+  });
 });
 
 test('a seed names its bridge factory and the Portal transaction cap', () => {

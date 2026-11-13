@@ -4,7 +4,7 @@ import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import type { TxReceipt } from '@aztec-labs/stdlib/tx';
 
-import { PlainWithdrawalSubsidyAbi } from '@oxide/l1-contracts';
+import { PlainWithdrawalSubsidyAbi, StablecoinWithdrawalSubsidyAbi } from '@oxide/l1-contracts';
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE, type PendingL1Operation, type SqliteStateStore } from '@oxide/oxide-relayer';
@@ -145,6 +145,42 @@ export async function expectWithdrawalSubsidyWithinGas(
 }
 
 /**
+ * How much less gas than a relayer transaction used the stablecoin withdrawal subsidy may pay for: its forge
+ * calibration's tolerance.
+ */
+const EXIT_PRICING_TOLERANCE_GAS = 2_000n;
+
+/**
+ * Expects the subsidy of the stablecoin withdrawal executor of `portal` to have paid for no more gas than `relayerTx`
+ * used, and for no less than that gas less {@link EXIT_PRICING_TOLERANCE_GAS}. The subsidy prices its gas at the gas
+ * price of `relayerTx` capped at the base fee plus its priority allowance, less its start price. The forge tests of
+ * `StablecoinWithdrawalSubsidy` pin the formula. `ethUsdAnswer` is the feed answer of `relayerTx`.
+ */
+export async function expectStablecoinWithdrawalSubsidyMetersGas(
+  l1Client: ExtendedViemWalletClient,
+  portal: Portal,
+  relayerTx: RelayerTransaction,
+  ethUsdAnswer: bigint,
+): Promise<void> {
+  const subsidy = getContract({
+    address: portal.stablecoinWithdrawalExecutor.subsidy.toString() as Address,
+    abi: StablecoinWithdrawalSubsidyAbi,
+    client: l1Client,
+  });
+  const [startPrice] = await subsidy.read.$pricing();
+
+  const { effectiveGasPrice, gasUsed } = relayerTx.receipt;
+  const cappedGasPrice =
+    effectiveGasPrice < relayerTx.baseFeePerGas + MAX_PRIORITY_FEE_WEI
+      ? effectiveGasPrice
+      : relayerTx.baseFeePerGas + MAX_PRIORITY_FEE_WEI;
+  const pricedGasPrice = cappedGasPrice > startPrice ? cappedGasPrice - startPrice : 0n;
+  const priceGas = (gas: bigint) => (gas * pricedGasPrice * ethUsdAnswer) / 10n ** BigInt(FEED_DECIMALS);
+  expect(relayerTx.subsidyPaid).toBeLessThanOrEqual(priceGas(gasUsed));
+  expect(relayerTx.subsidyPaid).toBeGreaterThanOrEqual(priceGas(gasUsed - EXIT_PRICING_TOLERANCE_GAS));
+}
+
+/**
  * The first account deposits `amount` into `portal` and stores the note on L2.
  */
 export async function depositToAlice(rollupSetup: RollupSetup, portal: Portal, amount: bigint): Promise<void> {
@@ -168,17 +204,28 @@ export async function depositAndStoreFor(
 /**
  * The first account, or `withdrawal.from`, initiates a withdrawal of `amount` to `l1Recipient` and broadcasts the
  * finalization request as one L2 tx. The wallet builds the request after the TEE signs, and the relayer turns it into
- * `OxidePortal.withdraw` calldata once the initiation's message is consumable.
+ * `withdraw` calldata once the initiation's message is consumable. A plain withdrawal's request targets the portal. A
+ * stablecoin withdrawal's request targets the stablecoin withdrawal executor's subsidy, which forwards the withdrawal
+ * to the portal and pays the relayer's gas.
  */
 export async function withdrawWithBroadcast(
   rollupSetup: RollupSetup,
   portal: Portal,
   broadcaster: BroadcasterContract,
-  withdrawal: { from?: AztecAddress; l1Recipient: EthAddress; amount: bigint; processorTip: bigint; proverTip: bigint },
+  withdrawal: {
+    from?: AztecAddress;
+    l1Recipient: EthAddress;
+    amount: bigint;
+    processorTip: bigint;
+    proverTip: bigint;
+    executor?: 'plain' | 'stablecoin';
+  },
 ): Promise<{ operationId: Hex; broadcastCalldata: Buffer; receipt: TxReceipt }> {
   const alice = withdrawal.from ?? rollupSetup.context.accounts[0];
-  const { receipt, withdrawals } = await portal
-    .withdrawOps(
+  const stage = withdrawal.executor === 'stablecoin' ? portal.stablecoinWithdrawalOps : portal.withdrawOps;
+  const { receipt, withdrawals } = await stage
+    .call(
+      portal,
       alice,
       withdrawal.l1Recipient,
       withdrawal.amount,

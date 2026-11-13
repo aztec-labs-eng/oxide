@@ -19,8 +19,10 @@
     },
     "pricing": {
       "withdrawalSubsidyStartPriceWei": "130000000",
+      "stablecoinWithdrawalSubsidyStartPriceWei": "130000000",
       "refundSubsidyStartPriceWei": "100000000",
       "maxSubsidyPerWithdrawal": "250000000000000000",
+      "maxSubsidyPerStablecoinWithdrawal": "250000000000000000",
       "maxSubsidyPerRefund": "1000000000000000000"
     }
   },

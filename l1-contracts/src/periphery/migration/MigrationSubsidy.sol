@@ -23,8 +23,8 @@ contract MigrationSubsidy is Ownable, ReentrancyGuardTransient {
 
   // solhint-disable oxide/no-comments
   // `targetRelayerProfit` is the relayer's whole profit. This subsidy expects to pay the relayer in full for the gas
-  // of the transaction, so unlike PlainWithdrawalSubsidy, which leaves the profit to the wallet's tip and prices only
-  // gas above a start price, this subsidy adds a fixed profit to each payment.
+  // of the transaction, so unlike StablecoinWithdrawalSubsidy, which leaves the profit to the wallet's tip and prices
+  // only gas above a start price, this subsidy adds a fixed profit to each payment.
   // solhint-enable oxide/no-comments
   struct Config {
     uint128 targetRelayerProfit;

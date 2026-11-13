@@ -1,6 +1,5 @@
 {
   "relayerCalldataPadding": 768,
-  "forkToChainRelay": 24604,
   "rows": {
     "daiDepositFirstSweep": {
       "row": "dai",
@@ -8,8 +7,8 @@
       "deployed": true,
       "input": "dai",
       "idleDai": false,
-      "coverGas": 396000,
-      "unpricedGas": 6500
+      "coverGas": 372000,
+      "unpricedGas": 2400
     },
     "daiDepositResweep": {
       "row": "dai",
@@ -17,8 +16,8 @@
       "deployed": false,
       "input": "dai",
       "idleDai": false,
-      "coverGas": 311000,
-      "unpricedGas": 3500
+      "coverGas": 287000,
+      "unpricedGas": 1800
     },
     "daiDepositFirstSweepUsdc": {
       "row": "dai",
@@ -26,8 +25,8 @@
       "deployed": true,
       "input": "usdc",
       "idleDai": false,
-      "coverGas": 502000,
-      "unpricedGas": 2500
+      "coverGas": 477000,
+      "unpricedGas": 2600
     },
     "daiDepositResweepUsdc": {
       "row": "dai",
@@ -35,8 +34,8 @@
       "deployed": false,
       "input": "usdc",
       "idleDai": false,
-      "coverGas": 422000,
-      "unpricedGas": 6600
+      "coverGas": 397000,
+      "unpricedGas": 1800
     },
     "daiDepositFirstSweepUsdt": {
       "row": "dai",
@@ -44,8 +43,8 @@
       "deployed": true,
       "input": "usdt",
       "idleDai": false,
-      "coverGas": 504000,
-      "unpricedGas": 2500
+      "coverGas": 479000,
+      "unpricedGas": 2600
     },
     "daiDepositResweepUsdt": {
       "row": "dai",
@@ -53,44 +52,8 @@
       "deployed": false,
       "input": "usdt",
       "idleDai": false,
-      "coverGas": 424000,
-      "unpricedGas": 6600
-    },
-    "daiDepositFirstSweepUsdcIdleDai": {
-      "row": "dai",
-      "intent": "deposit",
-      "deployed": true,
-      "input": "usdc",
-      "idleDai": true,
-      "coverGas": 500000,
-      "unpricedGas": 17600
-    },
-    "daiDepositResweepUsdcIdleDai": {
-      "row": "dai",
-      "intent": "deposit",
-      "deployed": false,
-      "input": "usdc",
-      "idleDai": true,
-      "coverGas": 415000,
-      "unpricedGas": 13100
-    },
-    "daiDepositFirstSweepUsdtIdleDai": {
-      "row": "dai",
-      "intent": "deposit",
-      "deployed": true,
-      "input": "usdt",
-      "idleDai": true,
-      "coverGas": 502000,
-      "unpricedGas": 17600
-    },
-    "daiDepositResweepUsdtIdleDai": {
-      "row": "dai",
-      "intent": "deposit",
-      "deployed": false,
-      "input": "usdt",
-      "idleDai": true,
-      "coverGas": 417000,
-      "unpricedGas": 13500
+      "coverGas": 399000,
+      "unpricedGas": 1800
     },
     "daiRegistrationFirstSweep": {
       "row": "dai",
@@ -98,8 +61,8 @@
       "deployed": true,
       "input": "dai",
       "idleDai": false,
-      "coverGas": 949000,
-      "unpricedGas": 39700
+      "coverGas": 925000,
+      "unpricedGas": 2400
     },
     "daiRegistrationSweep": {
       "row": "dai",
@@ -107,8 +70,8 @@
       "deployed": false,
       "input": "dai",
       "idleDai": false,
-      "coverGas": 864000,
-      "unpricedGas": 36600
+      "coverGas": 840000,
+      "unpricedGas": 1800
     },
     "daiRegistrationFirstSweepUsdc": {
       "row": "dai",
@@ -116,8 +79,8 @@
       "deployed": true,
       "input": "usdc",
       "idleDai": false,
-      "coverGas": 1055000,
-      "unpricedGas": 13300
+      "coverGas": 1030000,
+      "unpricedGas": 2600
     },
     "daiRegistrationSweepUsdc": {
       "row": "dai",
@@ -125,8 +88,8 @@
       "deployed": false,
       "input": "usdc",
       "idleDai": false,
-      "coverGas": 970000,
-      "unpricedGas": 10300
+      "coverGas": 945000,
+      "unpricedGas": 2000
     },
     "daiRegistrationFirstSweepUsdt": {
       "row": "dai",
@@ -134,8 +97,8 @@
       "deployed": true,
       "input": "usdt",
       "idleDai": false,
-      "coverGas": 1057000,
-      "unpricedGas": 11400
+      "coverGas": 1032000,
+      "unpricedGas": 2600
     },
     "daiRegistrationSweepUsdt": {
       "row": "dai",
@@ -143,44 +106,8 @@
       "deployed": false,
       "input": "usdt",
       "idleDai": false,
-      "coverGas": 972000,
-      "unpricedGas": 8300
-    },
-    "daiRegistrationFirstSweepUsdcIdleDai": {
-      "row": "dai",
-      "intent": "registration",
-      "deployed": true,
-      "input": "usdc",
-      "idleDai": true,
-      "coverGas": 1053000,
-      "unpricedGas": 17600
-    },
-    "daiRegistrationSweepUsdcIdleDai": {
-      "row": "dai",
-      "intent": "registration",
-      "deployed": false,
-      "input": "usdc",
-      "idleDai": true,
-      "coverGas": 968000,
-      "unpricedGas": 17000
-    },
-    "daiRegistrationFirstSweepUsdtIdleDai": {
-      "row": "dai",
-      "intent": "registration",
-      "deployed": true,
-      "input": "usdt",
-      "idleDai": true,
-      "coverGas": 1055000,
-      "unpricedGas": 17600
-    },
-    "daiRegistrationSweepUsdtIdleDai": {
-      "row": "dai",
-      "intent": "registration",
-      "deployed": false,
-      "input": "usdt",
-      "idleDai": true,
-      "coverGas": 970000,
-      "unpricedGas": 17000
+      "coverGas": 947000,
+      "unpricedGas": 2000
     },
     "susdsDepositFirstSweep": {
       "row": "susds",
@@ -188,8 +115,8 @@
       "deployed": true,
       "input": "susds",
       "idleDai": false,
-      "coverGas": 394000,
-      "unpricedGas": 4900
+      "coverGas": 370000,
+      "unpricedGas": 3500
     },
     "susdsDepositResweep": {
       "row": "susds",
@@ -197,8 +124,260 @@
       "deployed": false,
       "input": "susds",
       "idleDai": false,
-      "coverGas": 310000,
-      "unpricedGas": 2800
+      "coverGas": 285000,
+      "unpricedGas": 2900
+    },
+    "steakusdcDepositFirstSweep": {
+      "row": "steakusdc",
+      "intent": "deposit",
+      "deployed": true,
+      "input": "steakusdc",
+      "idleDai": false,
+      "coverGas": 375000,
+      "unpricedGas": 6200
+    },
+    "steakusdcDepositResweep": {
+      "row": "steakusdc",
+      "intent": "deposit",
+      "deployed": false,
+      "input": "steakusdc",
+      "idleDai": false,
+      "coverGas": 290000,
+      "unpricedGas": 5600
+    },
+    "daiWithdrawalDai": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "output": "dai",
+      "gasShare": "none",
+      "donated": "none",
+      "coverGas": 301000,
+      "unpricedGas": 1300
+    },
+    "daiWithdrawalDaiDonated": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "output": "dai",
+      "gasShare": "none",
+      "donated": "all",
+      "coverGas": 301000,
+      "unpricedGas": 1300
+    },
+    "daiWithdrawalDaiGasShare": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "output": "dai",
+      "gasShare": "paid",
+      "donated": "none",
+      "coverGas": 411000,
+      "unpricedGas": 1300
+    },
+    "daiWithdrawalDaiGasShareDonated": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "output": "dai",
+      "gasShare": "paid",
+      "donated": "all",
+      "coverGas": 411000,
+      "unpricedGas": 1300
+    },
+    "daiWithdrawalDaiSkippedGasShare": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "output": "dai",
+      "gasShare": "skipped",
+      "donated": "none",
+      "coverGas": 317000,
+      "unpricedGas": 1300
+    },
+    "daiWithdrawalDaiSkippedGasShareDonated": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "output": "dai",
+      "gasShare": "skipped",
+      "donated": "all",
+      "coverGas": 317000,
+      "unpricedGas": 1300
+    },
+    "daiWithdrawalUsdc": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "output": "usdc",
+      "gasShare": "none",
+      "donated": "none",
+      "coverGas": 352000,
+      "unpricedGas": 1300
+    },
+    "daiWithdrawalUsdcDonated": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "output": "usdc",
+      "gasShare": "none",
+      "donated": "all",
+      "coverGas": 352000,
+      "unpricedGas": 1300
+    },
+    "daiWithdrawalUsdcGasShare": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "output": "usdc",
+      "gasShare": "paid",
+      "donated": "none",
+      "coverGas": 461000,
+      "unpricedGas": 1300
+    },
+    "daiWithdrawalUsdcGasShareDonated": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "output": "usdc",
+      "gasShare": "paid",
+      "donated": "all",
+      "coverGas": 461000,
+      "unpricedGas": 1300
+    },
+    "daiWithdrawalUsdcSkippedGasShare": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "output": "usdc",
+      "gasShare": "skipped",
+      "donated": "none",
+      "coverGas": 367000,
+      "unpricedGas": 1300
+    },
+    "daiWithdrawalUsdcSkippedGasShareDonated": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "output": "usdc",
+      "gasShare": "skipped",
+      "donated": "all",
+      "coverGas": 367000,
+      "unpricedGas": 1300
+    },
+    "daiWithdrawalUsdt": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "output": "usdt",
+      "gasShare": "none",
+      "donated": "none",
+      "coverGas": 412000,
+      "unpricedGas": 1300
+    },
+    "daiWithdrawalUsdtDonated": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "output": "usdt",
+      "gasShare": "none",
+      "donated": "all",
+      "coverGas": 412000,
+      "unpricedGas": 1300
+    },
+    "daiWithdrawalUsdtGasShare": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "output": "usdt",
+      "gasShare": "paid",
+      "donated": "none",
+      "coverGas": 521000,
+      "unpricedGas": 1300
+    },
+    "daiWithdrawalUsdtGasShareDonated": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "output": "usdt",
+      "gasShare": "paid",
+      "donated": "all",
+      "coverGas": 521000,
+      "unpricedGas": 1300
+    },
+    "daiWithdrawalUsdtSkippedGasShare": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "output": "usdt",
+      "gasShare": "skipped",
+      "donated": "none",
+      "coverGas": 427000,
+      "unpricedGas": 1300
+    },
+    "daiWithdrawalUsdtSkippedGasShareDonated": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "output": "usdt",
+      "gasShare": "skipped",
+      "donated": "all",
+      "coverGas": 427000,
+      "unpricedGas": 1300
+    },
+    "susdsWithdrawalSusds": {
+      "row": "susds",
+      "intent": "withdrawal",
+      "output": "susds",
+      "gasShare": "none",
+      "donated": "none",
+      "coverGas": 308000,
+      "unpricedGas": 2400
+    },
+    "susdsWithdrawalSusdsDonated": {
+      "row": "susds",
+      "intent": "withdrawal",
+      "output": "susds",
+      "gasShare": "none",
+      "donated": "all",
+      "coverGas": 308000,
+      "unpricedGas": 2400
+    },
+    "susdsWithdrawalSusdsSkippedGasShare": {
+      "row": "susds",
+      "intent": "withdrawal",
+      "output": "susds",
+      "gasShare": "skipped",
+      "donated": "none",
+      "coverGas": 323000,
+      "unpricedGas": 2400
+    },
+    "susdsWithdrawalSusdsSkippedGasShareDonated": {
+      "row": "susds",
+      "intent": "withdrawal",
+      "output": "susds",
+      "gasShare": "skipped",
+      "donated": "all",
+      "coverGas": 323000,
+      "unpricedGas": 2400
+    },
+    "steakusdcWithdrawalSteakusdc": {
+      "row": "steakusdc",
+      "intent": "withdrawal",
+      "output": "steakusdc",
+      "gasShare": "none",
+      "donated": "none",
+      "coverGas": 314000,
+      "unpricedGas": 5100
+    },
+    "steakusdcWithdrawalSteakusdcDonated": {
+      "row": "steakusdc",
+      "intent": "withdrawal",
+      "output": "steakusdc",
+      "gasShare": "none",
+      "donated": "all",
+      "coverGas": 314000,
+      "unpricedGas": 5100
+    },
+    "steakusdcWithdrawalSteakusdcSkippedGasShare": {
+      "row": "steakusdc",
+      "intent": "withdrawal",
+      "output": "steakusdc",
+      "gasShare": "skipped",
+      "donated": "none",
+      "coverGas": 335000,
+      "unpricedGas": 5100
+    },
+    "steakusdcWithdrawalSteakusdcSkippedGasShareDonated": {
+      "row": "steakusdc",
+      "intent": "withdrawal",
+      "output": "steakusdc",
+      "gasShare": "skipped",
+      "donated": "all",
+      "coverGas": 335000,
+      "unpricedGas": 5100
     }
   }
 }

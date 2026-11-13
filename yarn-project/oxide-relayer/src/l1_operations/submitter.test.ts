@@ -1,4 +1,5 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import type { AztecNode } from '@aztec-labs/aztec.js/node';
 import { TimeoutError } from '@aztec-labs/foundation/error';
 import { type DateProvider, TestDateProvider } from '@aztec-labs/foundation/timer';
 
@@ -38,6 +39,7 @@ import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import { openSqliteStateStore } from '../state/sqlite_store.js';
 import { TEST_RELAYER_DEPLOYMENT } from '../state/test_fixtures.js';
 import type { PendingL1Operation, StateStore } from '../state/types.js';
+import { L1OperationRelayer } from './l1_operation_relayer.js';
 import type { L1OperationOwnership } from './l1_operation_router.js';
 import { L1OperationScreener } from './l1_operation_screener.js';
 import { L1OperationSubmitter, type L1OperationSubmitterDeps } from './submitter.js';
@@ -236,7 +238,10 @@ function buildSubmitter(
       ...overrides.config,
     },
     withdrawalCompletion: overrides.withdrawalCompletion ?? NO_WITHDRAWALS,
-    ownership: { owns: () => true, givesWayTo: overrides.givesWayTo ?? (() => Promise.resolve(undefined)) },
+    ownership: {
+      owns: () => Promise.resolve(true),
+      givesWayTo: overrides.givesWayTo ?? (() => Promise.resolve(undefined)),
+    },
     allowUnprofitable: overrides.allowUnprofitable,
     dateProvider: overrides.dateProvider,
     telemetry: overrides.telemetry,
@@ -1139,6 +1144,44 @@ describe('L1OperationSubmitter', () => {
     );
   });
 
+  describe('a withdrawal finalization that targets a forwarder', () => {
+    /** A contract that names the Portal in `PORTAL()`, such as a withdrawal subsidy or a fake one. */
+    const FORWARDER = EthAddress.random();
+    const COMPLETED_CALLDATA = '0xc0ffee' as Hex;
+    const FINALIZATION = { ...OPERATION, target: FORWARDER, condition: L1OperationCondition.messageInOutbox() };
+    const COMPLETION = {
+      resolveCalldata: () => Promise.resolve(COMPLETED_CALLDATA),
+    } as unknown as WithdrawalCompletion;
+
+    it('sends the completed withdrawal to the forwarder through the executor when the simulation pays', async () => {
+      await withStore(async store => {
+        const { submitter, sendTransaction } = buildSubmitter(store, { withdrawalCompletion: COMPLETION });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ submitted: 1 });
+        const request = sendTransaction.mock.calls[0][0];
+        expect(request.to).toBe(EXECUTOR.toString());
+        const { args } = decodeFunctionData({ abi: OperationExecutorAbi, data: request.data as Hex });
+        expect(args.slice(0, 2)).toEqual([FORWARDER.toChecksumString(), COMPLETED_CALLDATA]);
+      }, FINALIZATION);
+    });
+
+    it('defers a forwarder that does not pay, so a fake one costs the relayer no gas', async () => {
+      await withStore(async store => {
+        const { submitter, sendTransaction } = buildSubmitter(store, {
+          withdrawalCompletion: COMPLETION,
+          quote: () => Promise.resolve({ status: 'success', result: 0n }),
+        });
+
+        await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, submitted: 0 });
+        await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({
+          status: 'pending',
+          lastReason: 'unprofitable',
+        });
+        expect(sendTransaction).not.toHaveBeenCalled();
+      }, FINALIZATION);
+    });
+  });
+
   it('blocks an operation with a listed target before it is priced', async () => {
     await withStore(async store => {
       const { submitter, sendTransaction, simulateBlocks } = buildSubmitter(store, { listed: [TARGET] });
@@ -1220,6 +1263,61 @@ describe('L1OperationSubmitter', () => {
       });
       expect(sendTransaction).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('L1OperationRelayer stop', () => {
+  it('writes nothing to the store after stop when the receipt of an in-flight tx arrives later', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'oxide-relayer-l1-op-stop-'));
+    const store = await openSqliteStateStore(path.join(dir, 'state.sqlite3'), TEST_RELAYER_DEPLOYMENT);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      await store.upsertPendingL1Operation(OPERATION);
+      const l1 = fakeSender({ held: true });
+      Object.assign(l1.client, {
+        simulateBlocks: jest.fn(() =>
+          Promise.resolve([{ calls: [{ status: 'success', result: PAYOUT, gasUsed: SIMULATED_GAS_USED }] }]),
+        ),
+        readContract: jest.fn(() => Promise.resolve(1n)),
+      });
+      const relayer = L1OperationRelayer.create({
+        node: {
+          getBlockNumber: jest.fn(() => Promise.resolve(0)),
+          getPublicLogsByTags: jest.fn(() => Promise.resolve([[]])),
+        } as unknown as AztecNode,
+        publicClient: l1.client,
+        store,
+        broadcaster: OPERATION.broadcaster,
+        ownership: { owns: () => Promise.resolve(true), givesWayTo: () => Promise.resolve(undefined) },
+        payoutTokens: { accepts: token => token.equals(PAYOUT_TOKEN) },
+        watchedTokens: () => [],
+        l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: MAX_PENDING_AGE_MS },
+        executor: EXECUTOR,
+        executorVersion: 'gas-to-cover',
+        l1TxQueue: l1.l1TxQueue,
+        sanctionsList: { isListed: () => false },
+        withdrawalCompletion: NO_WITHDRAWALS,
+        priceOracle: identityOracle,
+      });
+
+      await relayer.runOnce();
+      expect(l1.sendTransaction).toHaveBeenCalledTimes(1);
+
+      await relayer.stop();
+      const setStatus = jest.spyOn(store, 'setL1OperationStatus');
+      await store.close();
+      l1.settle();
+      await new Promise(resolve => setImmediate(resolve));
+      await new Promise(resolve => setImmediate(resolve));
+
+      expect(setStatus).not.toHaveBeenCalled();
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

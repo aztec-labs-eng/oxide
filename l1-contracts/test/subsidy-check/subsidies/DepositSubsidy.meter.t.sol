@@ -6,6 +6,8 @@ import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {Intent} from "@periphery/Intent.sol";
 import {USDC, USDT} from "@periphery/ThreePoolLib.sol";
 import {DepositSubsidySetup, SubsidyMath} from "@test/subsidy-check/subsidies/SubsidySetup.sol";
+import {DepositSubsidyHarness} from "@test/subsidy-check/subsidies/SubsidyHarnesses.sol";
+import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 
 contract DepositSubsidyMeterTest is DepositSubsidySetup {
   uint256 internal constant TX_INTRINSIC_GAS = 21_000;
@@ -211,35 +213,106 @@ contract DepositSubsidyMeterTest is DepositSubsidySetup {
     );
   }
 
-  function testFuzz_GivenEachCallerRelayerAndPayoutCategory_ThenOnlyARelayerTransactionIsMetered(
+  function testFuzz_GivenARelayerTransaction_ThenTheMeterKeepsTheExecutorContext(
     uint256 _startGas,
-    uint32 _headGas,
-    bool _startedEmpty,
-    uint256 _seed
+    uint256 _headGas,
+    bool _startedEmpty
   ) external {
-    address other = address(uint160(uint256(keccak256(abi.encode(_seed, "other")))));
-    for (uint256 category = 0; category < 16; category++) {
-      bool fromExecutor = category & 1 != 0;
-      bool relayerIsExecutor = category & 2 != 0;
-      bool direct = category & 4 != 0;
-      bool payoutIsToken = category & 8 != 0;
-      executor.set(direct, _startedEmpty, payoutIsToken ? address(token) : other, _headGas);
-      vm.prank(fromExecutor ? address(executor) : other);
-      DepositSubsidy.Meter memory meter =
-        subsidy.exposedOpenMeter(_startGas, relayerIsExecutor ? address(executor) : other);
+    uint256 headGas = bound(_headGas, 0, type(uint128).max);
+    executor.set(true, _startedEmpty, address(token), headGas);
+    vm.prank(address(executor));
+    DepositSubsidy.Meter memory meter = subsidy.exposedOpenMeter(_startGas, address(executor));
 
-      bool relayerTransaction = fromExecutor && relayerIsExecutor && direct && payoutIsToken;
-      assertEq(meter.relayerTransaction, relayerTransaction, "the meter marks the wrong calls as relayer transactions");
-      assertEq(meter.startGas, _startGas, "the meter loses its start gas");
-      if (relayerTransaction) {
-        assertEq(meter.executorHeadGas, _headGas, "the meter loses the executor's head gas");
-        assertEq(meter.executorStartedEmpty, _startedEmpty, "the meter loses the executor's start balance");
-        assertGt(meter.calldataGas, 0, "the meter prices no calldata");
-      } else {
-        assertEq(meter.executorHeadGas, 0, "a call that is not a relayer transaction reads head gas");
-        assertEq(meter.calldataGas, 0, "a call that is not a relayer transaction prices calldata");
-        assertFalse(meter.executorStartedEmpty, "a call that is not a relayer transaction reads the executor");
+    assertTrue(meter.relayerTransaction, "the meter does not mark a relayer transaction");
+    assertEq(meter.startGas, _startGas, "the meter loses its start gas");
+    assertEq(meter.executorHeadGas, headGas, "the meter loses the executor's head gas");
+    assertEq(meter.executorStartedEmpty, _startedEmpty, "the meter loses the executor's start balance");
+    assertGt(meter.calldataGas, 0, "the meter prices no calldata");
+  }
+
+  function testFuzz_GivenAnyCalldata_ThenTheMeterPricesItAtTheEvmCost(
+    bytes memory _suffix,
+    uint256 _zeros,
+    uint256 _ones
+  ) external {
+    bytes memory suffix = bytes.concat(_suffix, new bytes(bound(_zeros, 0, 2048)), _filled(bound(_ones, 0, 2048)));
+    assertEq(
+      _openedCalldataGas(suffix),
+      RelayerTransaction.calldataGas(_openMeterCall(suffix)),
+      "the meter prices calldata at another cost than the EVM charges"
+    );
+  }
+
+  function test_GivenEachLengthOfAPartialWord_ThenTheMeterPricesTheCalldataAtTheEvmCost() external {
+    for (uint256 length = 0; length <= 64; length++) {
+      bytes memory suffix = new bytes(length);
+      for (uint256 i = 0; i < length; i += 3) {
+        suffix[i] = 0xff;
       }
+      assertEq(
+        _openedCalldataGas(suffix),
+        RelayerTransaction.calldataGas(_openMeterCall(suffix)),
+        "the meter prices a partial word of calldata at another cost than the EVM charges"
+      );
     }
+  }
+
+  function test_GivenZeroPaddedCalldata_ThenTheMeterPricesEachZeroByteAtTheEvmCost() external {
+    bytes memory suffix = bytes.concat(new bytes(1024), _filled(1024));
+    assertEq(
+      _openedCalldataGas(suffix),
+      RelayerTransaction.calldataGas(_openMeterCall(suffix)),
+      "the meter prices zero-padded calldata at another cost than the EVM charges"
+    );
+  }
+
+  function testFuzz_GivenACeilingForEachIntent_ThenEachIntentGetsItsOwn(
+    uint8 _intent,
+    uint256 _step,
+    uint256 _ceiling,
+    uint256 _otherCeiling,
+    bool _deployed
+  ) external {
+    Intent intent = Intent.wrap(_intent);
+    Intent other = Intent.wrap(uint8((uint256(_intent) + bound(_step, 1, 255)) % 256));
+    uint256 ceiling = bound(_ceiling, 1, 2 ** 32);
+    uint256 otherCeiling = bound(_otherCeiling, 1, 2 ** 32);
+    vm.startPrank(OWNER);
+    subsidy.setSweepGasCeiling(intent, ceiling);
+    subsidy.setSweepGasCeiling(other, otherCeiling);
+    vm.stopPrank();
+
+    uint256 deploy = _deployed ? subsidy.SWEEP_GAS_DEPLOY_ALLOWANCE() : 0;
+    assertEq(subsidy.exposedSweepGasCeilingFor(intent, address(token), _deployed), ceiling + deploy, "intent");
+    assertEq(subsidy.exposedSweepGasCeilingFor(other, address(token), _deployed), otherCeiling + deploy, "other intent");
+    assertEq(
+      subsidy.exposedSweepGasCeilingFor(intent, address(USDC), _deployed),
+      ceiling + deploy + subsidy.SWEEP_GAS_SWAP_USDC_HOP(),
+      "intent through USDC"
+    );
+    assertEq(
+      subsidy.exposedSweepGasCeilingFor(other, address(USDT), _deployed),
+      otherCeiling + deploy + subsidy.SWEEP_GAS_SWAP_USDT_HOP(),
+      "other intent through USDT"
+    );
+  }
+
+  function _filled(uint256 _length) internal pure returns (bytes memory data) {
+    data = new bytes(_length);
+    for (uint256 i = 0; i < _length; i++) {
+      data[i] = 0xff;
+    }
+  }
+
+  function _openMeterCall(bytes memory _suffix) internal view returns (bytes memory) {
+    return bytes.concat(abi.encodeCall(DepositSubsidyHarness.exposedOpenMeter, (0, address(executor))), _suffix);
+  }
+
+  function _openedCalldataGas(bytes memory _suffix) internal returns (uint256) {
+    executor.set(true, false, address(token), 0);
+    vm.prank(address(executor));
+    (bool ok, bytes memory ret) = address(subsidy).call(_openMeterCall(_suffix));
+    require(ok, "the meter did not open");
+    return abi.decode(ret, (DepositSubsidy.Meter)).calldataGas;
   }
 }

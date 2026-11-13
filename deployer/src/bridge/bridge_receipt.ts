@@ -86,6 +86,10 @@ export type BridgeBody = {
   withdrawalSubsidy: string | null;
   withdrawalPriceFeed: string | null;
   plainWithdrawalExecutor: string;
+  // The second withdrawal executor, which reads the packed stablecoin payload, and its withdrawal subsidy. Both are
+  // null in a revision that did not deploy them.
+  stablecoinWithdrawalExecutor: string | null;
+  stablecoinWithdrawalSubsidy: string | null;
   firstProverProofSubmitter: string;
   fpcFunder: string;
   // The bridge factory's refund verifiers, which the Portal reads from its PortalFactory.
@@ -110,6 +114,8 @@ export type BridgeBody = {
     firstProverProofSubmitter: DeploymentProof;
     // The executor's creation transaction, with the runtime hash of the subsidy that it created.
     withdrawalSubsidy: DeploymentProof | null;
+    stablecoinWithdrawalExecutor: DeploymentProof | null;
+    stablecoinWithdrawalSubsidy: DeploymentProof | null;
     fpcFunder: DeploymentProof;
   };
 };
@@ -148,6 +154,8 @@ const fixedFields = [
 // The contracts that the Portal does not bind. A new revision may redeploy them.
 const peripheryFields = [
   'plainWithdrawalExecutor',
+  'stablecoinWithdrawalExecutor',
+  'stablecoinWithdrawalSubsidy',
   'firstProverProofSubmitter',
   'withdrawalSubsidy',
   'withdrawalPriceFeed',
@@ -175,6 +183,10 @@ function parseClaimFpc(claim: Record<string, unknown>, name: string): ClaimFpc {
 
 const pick = (body: BridgeBody, fields: readonly (keyof BridgeBody)[]) =>
   Object.fromEntries(fields.map(field => [field, body[field]]));
+
+// A field that a revision from before the field existed does not have. Such a revision reads as null.
+const nullable = <T>(value: unknown, parse: (value: unknown) => T): T | null =>
+  value === undefined || value === null ? null : parse(value);
 
 function deploymentProof(value: unknown, name: string): DeploymentProof {
   const proof = record(value, name);
@@ -241,6 +253,24 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
     (periphery.withdrawalSubsidy === null) === (withdrawalSubsidy === null),
     'withdrawal subsidy deployment proof differs from withdrawalSubsidy',
   );
+  const stablecoin = {
+    executor: nullable(r.stablecoinWithdrawalExecutor, value =>
+      stringField(value, 'stablecoinWithdrawalExecutor', address),
+    ),
+    subsidy: nullable(r.stablecoinWithdrawalSubsidy, value =>
+      stringField(value, 'stablecoinWithdrawalSubsidy', address),
+    ),
+    executorProof: nullable(periphery.stablecoinWithdrawalExecutor, value =>
+      deploymentProof(value, 'peripheryDeployment.stablecoinWithdrawalExecutor'),
+    ),
+    subsidyProof: nullable(periphery.stablecoinWithdrawalSubsidy, value =>
+      deploymentProof(value, 'peripheryDeployment.stablecoinWithdrawalSubsidy'),
+    ),
+  };
+  requireValue(
+    Object.values(stablecoin).every(value => value === null) || Object.values(stablecoin).every(value => value !== null),
+    'stablecoin withdrawal executor fields and deployment proofs must be paired',
+  );
   const workspace = stringField(r.workspace, 'workspace', /^[a-z0-9_-]+$/);
   requireValue(workspace === `${environment}__${bridgeId}`, 'bridge workspace differs from bridge identity');
   return {
@@ -259,6 +289,8 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
     withdrawalSubsidy,
     withdrawalPriceFeed,
     plainWithdrawalExecutor: stringField(r.plainWithdrawalExecutor, 'plainWithdrawalExecutor', address),
+    stablecoinWithdrawalExecutor: stablecoin.executor,
+    stablecoinWithdrawalSubsidy: stablecoin.subsidy,
     firstProverProofSubmitter: stringField(r.firstProverProofSubmitter, 'firstProverProofSubmitter', address),
     fpcFunder: stringField(r.fpcFunder, 'fpcFunder', address),
     frozenNotesRefundVerifier: stringField(r.frozenNotesRefundVerifier, 'frozenNotesRefundVerifier', address),
@@ -307,6 +339,8 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
         periphery.withdrawalSubsidy === null
           ? null
           : deploymentProof(periphery.withdrawalSubsidy, 'peripheryDeployment.withdrawalSubsidy'),
+      stablecoinWithdrawalExecutor: stablecoin.executorProof,
+      stablecoinWithdrawalSubsidy: stablecoin.subsidyProof,
       fpcFunder: deploymentProof(periphery.fpcFunder, 'peripheryDeployment.fpcFunder'),
     },
   };
@@ -513,6 +547,8 @@ const portalResources = [
 const peripheryResources = [
   'contract:fpcFunder',
   'contract:plainWithdrawalExecutor',
+  'contract:stablecoinWithdrawalExecutor',
+  'contract:stablecoinWithdrawalSubsidy',
   'contract:firstProverProofSubmitter',
   'external:withdrawalPriceFeed',
 ];

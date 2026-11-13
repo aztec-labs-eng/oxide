@@ -4,10 +4,7 @@ import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
-import {
-  StablecoinWithdrawalRoute,
-  encodeStablecoinWithdrawalPayload,
-} from '@oxide/oxide-lib/stablecoin_withdrawal_executor.js';
+import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 import { chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
@@ -32,14 +29,7 @@ describe('buildRecoveryChunkCapsules', () => {
     const large = { finalizationData: finalizationData(Buffer.alloc(700, 1)), memo: Buffer.alloc(0) };
     const small = {
       finalizationData: finalizationData(
-        encodeStablecoinWithdrawalPayload({
-          route: StablecoinWithdrawalRoute.DAI,
-          recipient: EthAddress.fromNumber(5),
-          daiForGas: 0n,
-          minOut: 0n,
-          recoveryCommitment: `0x00${'ab'.repeat(31)}`,
-          relayerTip: 3n,
-        }),
+        encodePlainWithdrawalPayload({ recipient: EthAddress.fromNumber(5), relayerTip: 3n }),
       ),
       memo: Buffer.from('memo'),
     };

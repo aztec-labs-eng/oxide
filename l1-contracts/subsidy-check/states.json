@@ -10,8 +10,8 @@
       },
       "exclude": [
         {
-          "when": { "input": "dai", "idleDai": true },
-          "reason": "A DAI sweep sweeps the DAI that the SIPA holds, so DAI in the SIPA is its input, not an extra state."
+          "when": { "idleDai": true },
+          "reason": "A SIPA holds DAI before its USDC or USDT sweep only when someone sends DAI to it outside the intended deposit flow. This is safe: the subsidy prices less gas than the sweep uses, so the pot pays less and no relayer gains. For a DAI sweep, the DAI in the SIPA is its input."
         }
       ]
     },
@@ -25,8 +25,8 @@
       },
       "exclude": [
         {
-          "when": { "input": "dai", "idleDai": true },
-          "reason": "A DAI sweep sweeps the DAI that the SIPA holds, so DAI in the SIPA is its input, not an extra state."
+          "when": { "idleDai": true },
+          "reason": "A SIPA holds DAI before its USDC or USDT sweep only when someone sends DAI to it outside the intended deposit flow. This is safe: the subsidy prices less gas than the sweep uses, so the pot pays less and no relayer gains. For a DAI sweep, the DAI in the SIPA is its input."
         }
       ]
     },
@@ -39,6 +39,72 @@
         "idleDai": [false]
       },
       "exclude": []
+    },
+    "steakusdc deposit": {
+      "row": "steakusdc",
+      "intent": "deposit",
+      "axes": {
+        "input": ["steakusdc"],
+        "deployed": [true, false],
+        "idleDai": [false]
+      },
+      "exclude": []
+    },
+    "dai withdrawal": {
+      "row": "dai",
+      "intent": "withdrawal",
+      "axes": {
+        "output": ["dai", "usdc", "usdt"],
+        "gasShare": ["none", "paid", "skipped"],
+        "donated": ["none", "all"]
+      },
+      "exclude": []
+    },
+    "susds withdrawal": {
+      "row": "susds",
+      "intent": "withdrawal",
+      "axes": {
+        "output": ["susds", "usdc", "usdt"],
+        "gasShare": ["none", "paid", "skipped"],
+        "donated": ["none", "all"]
+      },
+      "exclude": [
+        {
+          "when": { "output": "usdc" },
+          "reason": "The executor buys USDC from the PSM with DAI, so an sUSDS withdrawal to USDC reverts."
+        },
+        {
+          "when": { "output": "usdt" },
+          "reason": "The executor swaps DAI to USDT in the 3pool, so an sUSDS withdrawal to USDT reverts."
+        },
+        {
+          "when": { "gasShare": "paid" },
+          "reason": "The executor sells DAI on the DAI/WETH pair, so an sUSDS withdrawal with a gas share reverts."
+        }
+      ]
+    },
+    "steakusdc withdrawal": {
+      "row": "steakusdc",
+      "intent": "withdrawal",
+      "axes": {
+        "output": ["steakusdc", "usdc", "usdt"],
+        "gasShare": ["none", "paid", "skipped"],
+        "donated": ["none", "all"]
+      },
+      "exclude": [
+        {
+          "when": { "output": "usdc" },
+          "reason": "The executor buys USDC from the PSM with DAI, so a steakUSDC withdrawal to USDC reverts."
+        },
+        {
+          "when": { "output": "usdt" },
+          "reason": "The executor swaps DAI to USDT in the 3pool, so a steakUSDC withdrawal to USDT reverts."
+        },
+        {
+          "when": { "gasShare": "paid" },
+          "reason": "The executor sells DAI on the DAI/WETH pair, so a steakUSDC withdrawal with a gas share reverts."
+        }
+      ]
     }
   }
 }

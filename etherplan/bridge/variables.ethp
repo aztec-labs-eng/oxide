@@ -42,6 +42,11 @@ variable "withdrawalSubsidyCodeHash" {
   type = bytes32
 }
 
+# The runtime hash of the OperationExecutor. deploy_bridge reads it from the built artifact, which has no immutables.
+variable "operationExecutorCodeHash" {
+  type = bytes32
+}
+
 # The environment's Portal owner, which also owns the subsidy contracts.
 variable "owner" {
   type = address

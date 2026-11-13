@@ -3,12 +3,15 @@ pragma solidity >=0.8.27;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Intents} from "@periphery/Intent.sol";
-import {DAI} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC} from "@periphery/ThreePoolLib.sol";
 import {DepositSubsidySettlementsFixture} from "@test/subsidy-check/fork/DepositSubsidySettlementsFixture.sol";
+import {SettlementRules} from "@test/subsidy-check/fork/SettlementRules.sol";
 
+/// forge-config: default.isolate = true
 contract DepositSubsidySettlementStatesForkTest is DepositSubsidySettlementsFixture {
   string internal constant DAI_FIRST_SWEEP = "daiDepositFirstSweep";
   string internal constant SMALL_CREDIT = "daiDepositFirstSweepOfASmallCredit";
+  string internal constant USDC_SWEEP_OF_A_SIPA_WITH_DAI = "daiDepositFirstSweepUsdcOfASipaWithDai";
 
   function setUp() public override {
     super.setUp();
@@ -19,6 +22,7 @@ contract DepositSubsidySettlementStatesForkTest is DepositSubsidySettlementsFixt
     _stageRow(DAI_FIRST_SWEEP);
     _stageRow("susdsDepositResweep");
     _stageDeposit(SMALL_CREDIT, "dai.first.small", daiSubsidy, DAI, 0.5 ether, false, false);
+    _stageDeposit(USDC_SWEEP_OF_A_SIPA_WITH_DAI, "usdc.first.dai", daiSubsidy, USDC, STABLE_DEPOSIT, false, true);
   }
 
   function _warmTheConfigLikeTheCapChange() internal {
@@ -94,8 +98,26 @@ contract DepositSubsidySettlementStatesForkTest is DepositSubsidySettlementsFixt
   }
 
   function test_GivenADustyExecutor_ThenARelayerThatHoldsTheTokenGainsNothing() external {
-    (int256 gain, uint256 paid) = _farmingGain(DAI_FIRST_SWEEP);
-    assertGt(paid, 0, "the farmer's relay got no subsidy, so the check tests nothing");
-    assertLe(gain, 0, "a relayer that holds the token gains from its own sweep through a dusty executor");
+    (int256 gain, uint256 paid, uint256 cap) = _farmingGain(DAI_FIRST_SWEEP);
+    SettlementRules.assertGainsNothingAtTheCap(gain, paid, cap);
+  }
+
+  function test_GivenASIPAThatHoldsDai_ThenItsUsdcSweepIsPricedBelowItsGasAndGainsNothing() external {
+    (Relay memory r, Settlement memory s) = _quote(USDC_SWEEP_OF_A_SIPA_WITH_DAI, holderRelayer);
+    uint256 priced = _readBackPricedGas(s);
+    assertLt(
+      priced,
+      _ceiling(r.subsidy, r.intent, r.input, r.deployed) - r.subsidy.FRESH_BALANCE_GAS(),
+      "the ceiling prices the sweep, so the refund estimate is not the cause of the unpriced gas"
+    );
+    uint256 unpricedRefund = daiSubsidy.RESTORED_ZERO_SLOT_REFUND() - daiSubsidy.CLEARED_SLOT_REFUND();
+    assertGe(
+      s.zeroCoverGas,
+      priced + unpricedRefund,
+      "the subsidy prices the refund of a DAI balance that starts at zero, or the sweep no longer clears the balance"
+    );
+
+    (int256 gain, uint256 paid, uint256 cap) = _farmingGain(USDC_SWEEP_OF_A_SIPA_WITH_DAI);
+    SettlementRules.assertGainsNothingAtTheCap(gain, paid, cap);
   }
 }

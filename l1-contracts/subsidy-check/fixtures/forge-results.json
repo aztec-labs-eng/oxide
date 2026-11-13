@@ -1,5 +1,5 @@
 {
-  "test/periphery/tmpfixture/FixtureSubsidy.t.sol:FixtureSubsidyTest": {
+  "test/subsidy-check/tmpfixture/FixtureSubsidy.t.sol:FixtureSubsidyTest": {
     "duration": "7ms 573\u00b5s",
     "test_results": {
       "testFuzz_GivenAFuzzTest_ThenItFindsACounterexample(uint256)": {

@@ -1,6 +1,6 @@
 # CCTP bridge-on-withdraw feature: the escrow factory that swaps a DAI withdrawal to USDC and burns it through CCTP V2
 # for its recipient on another chain. A withdrawal of the DAI Portal pays the escrow address through the Portal's
-# stablecoin withdrawal executor.
+# plain withdrawal executor.
 
 chain_id = var.chainId
 mixer = var.mixer

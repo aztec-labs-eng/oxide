@@ -2,6 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {Math} from "@oz/utils/math/Math.sol";
+
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 
 library RelayerCoverRule {
@@ -36,7 +37,11 @@ library RelayerCoverRule {
     return Math.mulDiv(_gasToCover * _gasPrice, _tokenWeiPerEth, 1e18, Math.Rounding.Ceil);
   }
 
-  function executionBudget(uint256 _limit, bytes memory _calldata) internal pure returns (uint256) {
-    return _limit - RelayerTransaction.TX_INTRINSIC_GAS - RelayerTransaction.calldataGas(_calldata);
+  function calldataFloorGas(bytes memory _data) internal pure returns (uint256) {
+    uint256 tokens;
+    for (uint256 i = 0; i < _data.length; i++) {
+      tokens += _data[i] == 0 ? 1 : 4;
+    }
+    return RelayerTransaction.TX_INTRINSIC_GAS + 10 * tokens;
   }
 }

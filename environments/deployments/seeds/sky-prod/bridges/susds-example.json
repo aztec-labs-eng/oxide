@@ -19,8 +19,10 @@
     },
     "pricing": {
       "withdrawalSubsidyStartPriceWei": "PENDING_PROD_WITHDRAWAL_START_PRICE_WEI",
+      "stablecoinWithdrawalSubsidyStartPriceWei": "PENDING_PROD_WITHDRAWAL_START_PRICE_WEI",
       "refundSubsidyStartPriceWei": "PENDING_PROD_REFUND_START_PRICE_WEI",
       "maxSubsidyPerWithdrawal": "PENDING_PROD_MAX_SUBSIDY_PER_WITHDRAWAL",
+      "maxSubsidyPerStablecoinWithdrawal": "PENDING_PROD_MAX_SUBSIDY_PER_WITHDRAWAL",
       "maxSubsidyPerRefund": "PENDING_PROD_MAX_SUBSIDY_PER_REFUND"
     }
   },
