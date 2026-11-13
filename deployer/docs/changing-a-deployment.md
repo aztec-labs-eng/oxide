@@ -73,7 +73,7 @@ Oxide later to record it.
 ```jsonc
 // environments/deployments/seeds/<environment>/bridges/brg-dai001.json
 "policies": {
-  "pricing": { … }      // withdrawal and refund subsidies
+  "pricing": { … }      // plain withdrawal, stablecoin withdrawal and refund subsidies
 }
 ```
 

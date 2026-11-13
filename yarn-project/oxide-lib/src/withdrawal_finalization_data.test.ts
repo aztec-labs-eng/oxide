@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { StablecoinWithdrawalRoute, encodeStablecoinWithdrawalPayload } from './stablecoin_withdrawal_executor.js';
+import { encodePlainWithdrawalPayload } from './plain_withdrawal_executor.js';
 import {
   type WithdrawalFinalizationData,
   decodeFinalizationData,
@@ -17,14 +17,7 @@ function finalizationData(): WithdrawalFinalizationData {
     proverTip: 100n,
     randomness: Fr.random(),
     withdrawalSignature: { sLo: new Fr((1n << 128n) - 1n), sHi: Fr.ONE, rLo: Fr.ZERO, rHi: new Fr(7) },
-    userPayload: encodeStablecoinWithdrawalPayload({
-      route: StablecoinWithdrawalRoute.DAI,
-      recipient: EthAddress.fromNumber(2),
-      daiForGas: 0n,
-      minOut: 0n,
-      recoveryCommitment: `0x00${'ab'.repeat(31)}`,
-      relayerTip: 3n,
-    }),
+    userPayload: encodePlainWithdrawalPayload({ recipient: EthAddress.fromNumber(2), relayerTip: 3n }),
   };
 }
 

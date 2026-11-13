@@ -185,7 +185,7 @@ abstract contract SkyTestBase is SkyHelpers {
     internal
     returns (IOxidePortal.WithdrawArgs memory)
   {
-    return _withdrawArgs(portal, address(stablecoinWithdrawalExecutor), _amount, _userPayload, _relayerPayload);
+    return _withdrawArgs(portal, address(plainWithdrawalExecutor), _amount, _userPayload, _relayerPayload);
   }
 
   function _configureSkySubsidy(uint256 _maxSubsidy) internal {

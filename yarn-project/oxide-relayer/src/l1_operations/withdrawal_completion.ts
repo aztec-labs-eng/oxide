@@ -21,7 +21,8 @@ export type OutboxStatus = { status: 'ready' } | { status: 'waiting' } | { statu
 
 /**
  * Completes an operation condition by `MessageInOutbox`. The operation's stored calldata is the finalization request
- * that the wallet broadcast in the initiation tx: the finalization data of the withdrawal.
+ * that the wallet broadcast in the initiation tx: the finalization data of the withdrawal. The operation can target
+ * any contract, such as a withdrawal subsidy; the withdrawal message names the portal.
  *
  * Completion consists of:
  * 1. Getting the L2 to L1 message witness,
@@ -72,13 +73,10 @@ export class WithdrawalCompletion {
   }
 
   /**
-   * Decode a finalization request for this portal. The executor and user payload pass through unchanged;
+   * Decode a finalization request. The executor and user payload pass through unchanged;
    * simulation checks whether execution succeeds and pays enough to relay.
    */
   #decodeRequest(operation: PendingL1Operation): WithdrawalInTx {
-    if (!operation.target.equals(this.portal.address)) {
-      throw new PermanentError(`Finalization request targets ${operation.target}, not portal ${this.portal.address}`);
-    }
     let withdrawal: WithdrawalInTx;
     try {
       withdrawal = {

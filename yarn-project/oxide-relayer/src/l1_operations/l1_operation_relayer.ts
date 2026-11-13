@@ -138,6 +138,7 @@ export class L1OperationRelayer {
       await this.runningPromise.stop();
       this.log.info(`Stopped L1 operation relayer`);
     }
+    await this.submitter.stop();
   }
 
   public isRunning(): boolean {

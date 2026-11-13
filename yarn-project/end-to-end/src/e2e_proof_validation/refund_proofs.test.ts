@@ -28,7 +28,7 @@ import { jest } from '@jest/globals';
 import type { Abi } from 'viem';
 
 import { FrozenPortalFixture, type FullBatches } from '../test_utils/portal/frozen_portal.js';
-import { type DepositHandle, stablecoinExecutorCall } from '../test_utils/portal/portal.js';
+import { type DepositHandle, plainExecutorCall } from '../test_utils/portal/portal.js';
 import { isGeneratingTestData, maybeExportFixture, verifyDirectly } from '../test_utils/portal/proof_validation.js';
 import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 
@@ -61,7 +61,7 @@ function proofContext(rollupSetup: RollupSetup, fixture: FrozenPortalFixture) {
     chain: rollupSetup.context.aztecNode,
     signer: portal.signer,
     executor: portal.plainWithdrawalExecutor.address,
-    userPayloadHash: getUserPayloadHash(stablecoinExecutorCall(portal, L1_RECIPIENT).userPayload),
+    userPayloadHash: getUserPayloadHash(plainExecutorCall(portal, L1_RECIPIENT).userPayload),
   };
 }
 

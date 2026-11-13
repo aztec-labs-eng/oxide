@@ -3,6 +3,7 @@ pragma solidity >=0.8.27;
 
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
+import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 import {DepositSubsidyHarness, PotToken, PortalStub} from "@test/subsidy-check/subsidies/SubsidyHarnesses.sol";
 import {DepositSubsidySetup, SubsidyMath} from "@test/subsidy-check/subsidies/SubsidySetup.sol";
 
@@ -14,6 +15,7 @@ contract DepositSubsidyQuoteTest is DepositSubsidySetup {
   uint256 internal constant SLACK = 2 ** 126;
   uint256 internal constant ETH_2000 = 2000e18;
   uint256 internal constant ETH_2324 = 2324.26e18;
+  uint256 internal constant MAX_PRICE_AGE = EthUsdMinOutLib.MAX_PRICE_AGE;
 
   struct Envelope {
     uint256 cover;
@@ -337,6 +339,57 @@ contract DepositSubsidyQuoteTest is DepositSubsidySetup {
     feed.set(2000e8, block.timestamp);
     _setPrices(GWEI, GWEI);
     assertEq(other.quoteSubsidy(0, 125_000), 250_000, "125,000 gas at 1 gwei and ETH at $2,000 is $0.25: 250,000 units");
+  }
+
+  function testFuzz_GivenAnyFeedRound_ThenThePriceIsReadOnlyWhileItIsFreshAndNotNegative(
+    int128 _answer,
+    uint256 _now,
+    int256 _age
+  ) external {
+    uint256 nowTs = bound(_now, 2 * MAX_PRICE_AGE, type(uint64).max);
+    int256 age = bound(_age, -int256(2 * MAX_PRICE_AGE), int256(2 * MAX_PRICE_AGE));
+    uint256 updatedAt = uint256(int256(nowTs) - age);
+    vm.warp(nowTs);
+    feed.set(_answer, updatedAt);
+
+    bool usable = _answer >= 0 && age >= 0 && uint256(age) <= MAX_PRICE_AGE;
+    assertEq(
+      subsidy.exposedTokenWeiPerEth(),
+      usable ? uint256(int256(_answer)) * 1e10 : 0,
+      "the subsidy reads a feed answer that is negative, dated ahead or older than the max age"
+    );
+  }
+
+  function test_GivenAFeedAtTheMaxAge_ThenTheQuoteIsPriced() external {
+    _quoteAtFeedAge(int256(MAX_PRICE_AGE), 2000e8);
+    assertEq(subsidy.quoteSubsidy(0, 1000), 2e15, "a feed at the max age is not read");
+  }
+
+  function test_GivenAFeedOneSecondPastTheMaxAge_ThenTheQuoteIsZero() external {
+    _quoteAtFeedAge(int256(MAX_PRICE_AGE) + 1, 2000e8);
+    assertEq(subsidy.quoteSubsidy(0, 1000), 0, "a stale feed is read");
+  }
+
+  function test_GivenAFeedDatedOneSecondAhead_ThenTheQuoteIsZero() external {
+    _quoteAtFeedAge(-1, 2000e8);
+    assertEq(subsidy.quoteSubsidy(0, 1000), 0, "a feed dated ahead is read");
+  }
+
+  function test_GivenAZeroFeedAnswer_ThenTheQuoteIsZero() external {
+    _quoteAtFeedAge(0, 0);
+    assertEq(subsidy.quoteSubsidy(0, 1000), 0, "a zero feed answer prices gas");
+  }
+
+  function test_GivenANegativeFeedAnswer_ThenTheQuoteIsZero() external {
+    _quoteAtFeedAge(0, -1);
+    assertEq(subsidy.quoteSubsidy(0, 1000), 0, "a negative feed answer is read");
+  }
+
+  function _quoteAtFeedAge(int256 _age, int256 _answer) internal {
+    _flat(0, type(uint128).max, type(uint128).max);
+    uint256 nowTs = 10 * MAX_PRICE_AGE;
+    vm.warp(nowTs);
+    feed.set(_answer, uint256(int256(nowTs) - _age));
   }
 
   function _feeOffsetQuote(uint256 _gasCost, uint256 _fee, uint256 _profit, uint256 _cap, uint256 _pot)

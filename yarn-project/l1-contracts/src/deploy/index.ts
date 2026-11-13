@@ -5,7 +5,9 @@ export { deployNitroValidator } from './deploy_nitro_validator.js';
 export { type DeployTeeRegistryArgs, deployTeeRegistry } from './deploy_tee_registry.js';
 export { deployFirstProverProofSubmitter } from './deploy_first_prover_proof_submitter.js';
 export { deployDepositSubsidy } from './deploy_deposit_subsidy.js';
+export { deployPlainWithdrawalExecutor } from './deploy_plain_withdrawal_executor.js';
 export { deployStablecoinWithdrawalExecutor } from './deploy_stablecoin_withdrawal_executor.js';
+export { deployStablecoinWithdrawalSubsidy } from './deploy_stablecoin_withdrawal_subsidy.js';
 export { type DeployMigrationExecutorArgs, deployMigrationExecutor } from './deploy_migration_executor.js';
 export {
   type PortalRefundVerifiers,

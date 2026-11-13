@@ -13,6 +13,7 @@ import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface
 import {Intents} from "@periphery/Intent.sol";
 import {DepositSubsidyGasRowsFixture} from "@test/subsidy-check/fork/DepositSubsidyGasRowsFixture.sol";
 import {RelayerCoverRule} from "@test/subsidy-check/fork/RelayerCoverRule.sol";
+import {SettlementRules} from "@test/subsidy-check/fork/SettlementRules.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 
 interface IShares {
@@ -64,6 +65,7 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
     super.setUp();
     _applyDepositPolicy(daiSubsidy, "bridges/brg-dai-v6.json");
     _applyDepositPolicy(susdsSubsidy, "bridges/brg-susds-v6.json");
+    _applyDepositPolicy(steakusdcSubsidy, "bridges/brg-steakusdc-v6.json");
     _assertTheFeesAreTheSeedFees();
     vm.fee(BASE_FEE);
     vm.txGasPrice(BASE_FEE + TIP);
@@ -79,7 +81,7 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
   }
 
   function _assertTheFeesAreTheSeedFees() internal view {
-    string memory json = _seed("forwarding-tables/ftb-v6.json");
+    string memory json = _seed("forwarding-tables/ftb-v6a.json");
     assertEq(DAI_DEPOSIT_SWEEP_TIP, vm.parseJsonUint(json, ".rows.dai.intents.deposit.sweepTip"), "DAI deposit tip");
     assertEq(
       DAI_DEPOSIT_BENEFICIARY_FEE,
@@ -90,6 +92,9 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
       DAI_REGISTRATION_SWEEP_TIP, vm.parseJsonUint(json, ".rows.dai.intents.registration.sweepTip"), "registration tip"
     );
     assertEq(SUSDS_DEPOSIT_SWEEP_TIP, vm.parseJsonUint(json, ".rows.susds.intents.deposit.sweepTip"), "sUSDS tip");
+    assertEq(
+      STEAKUSDC_DEPOSIT_SWEEP_TIP, vm.parseJsonUint(json, ".rows.steakusdc.intents.deposit.sweepTip"), "steakUSDC tip"
+    );
   }
 
   function _outer(
@@ -111,13 +116,13 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
     _coolAll(_sipa);
     vm.prank(_from, _from);
     bytes memory ret;
-    (ok, ret) = address(operationExecutor).call{gas: RelayerCoverRule.executionBudget(_limit, _outerCall)}(_outerCall);
+    (ok, ret) = address(operationExecutor).call{gas: _limit}(_outerCall);
     if (ok) {
       Vm.Gas memory g = vm.lastCallGas();
-      lastGross = RelayerTransaction.TX_INTRINSIC_GAS + RelayerTransaction.calldataGas(_outerCall) + g.gasTotalUsed;
+      lastGross = g.gasTotalUsed;
       lastRefund = uint256(int256(g.gasRefunded));
       payout = abi.decode(ret, (uint256));
-      txGas = RelayerTransaction.lastTxGas(_outerCall);
+      txGas = RelayerTransaction.lastIsolatedTxGas();
     }
   }
 
@@ -127,6 +132,7 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
   }
 
   function _tokenUsd18(IERC20 _token) internal view returns (uint256) {
+    if (address(_token) == address(STEAKUSDC)) return IShares(address(STEAKUSDC)).convertToAssets(1e18) * 1e12;
     return address(_token) == address(SUSDS) ? IShares(address(SUSDS)).convertToAssets(1e18) : 1e18;
   }
 
@@ -203,25 +209,15 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
     console2.log("  zero-cover gross", s.zeroCoverGross, "zero-cover refund", s.zeroCoverRefund);
     console2.log("  confirmation limit", s.confirmationLimit, "escalations", s.escalations);
     assertEq(s.escalations, 0, "the relayer's first gas limit does not confirm, so it raises the limit");
-    assertTrue(s.sent, "the relayer defers this flow at the fork's ETH price");
-    assertGe(s.simulatedPayout, s.quoted + 1, "the payout does not clear the relayer's cost by 1 token-wei");
-    assertGe(s.payout, s.quoted + 1, "the submitted payout does not clear the relayer's cost by 1 token-wei");
+    SettlementRules.assertSent(s.sent, s.simulatedPayout, s.payout, s.quoted);
   }
 
-  function _corner(Relay memory _r, Settlement memory _s) internal returns (Corner memory c) {
+  function _corner(string memory _row, Relay memory _r, Settlement memory _s) internal returns (Corner memory c) {
     c.priced = _readBackPricedGas(_s);
     string memory json = vm.readFile(GAS_ROWS);
-    uint256 forkToChain = vm.parseJsonUint(json, ".forkToChainRelay");
-    c.chainCover = Math.max(
-      _s.zeroCoverGas + forkToChain + vm.parseJsonUint(json, ".relayerCalldataPadding"), _s.gasToCover + forkToChain
-    );
-    Measurement memory m;
-    m.subsidy = _r.subsidy;
-    m.intent = _r.intent;
-    m.input = _r.input;
-    m.deployed = _r.deployed;
-    m.priced = c.priced;
-    c.chainPriced = _chainPriced(m, forkToChain);
+    c.chainCover = Math.max(_s.zeroCoverGas + vm.parseJsonUint(json, ".relayerCalldataPadding"), _s.gasToCover);
+    c.chainPriced = c.priced;
+    SettlementRules.assertInsideTheGasRow(_row, json, _s.zeroCoverGas, _s.simulatedGas, c.chainPriced);
 
     vm.mockCall(
       address(CHAINLINK_ETH_USD),
@@ -253,50 +249,48 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
 
   function _assertLiveAtTheCorner(string memory _row) internal {
     (Relay memory r, Settlement memory s) = _assertSettles(_row);
-    Corner memory c = _corner(r, s);
+    Corner memory c = _corner(_row, r, s);
     assertGe(c.payout, c.required, "the flow is not live at the target corner on its measured chain gas");
   }
 
-  function _assertShortAtTheCorner(string memory _row, bool _escalates) internal {
+  function _assertShortAtTheCorner(string memory _row, bool _escalates, bool _sent) internal {
     (Relay memory r, Settlement memory s) = _settle(_row, gasRelayer);
     console2.log("settlement", _row);
     console2.log("  zero-cover gas", s.zeroCoverGas, "simulated gas", s.simulatedGas);
     console2.log("  gas to cover", s.gasToCover, "quoted", s.quoted);
+    console2.log("  simulated payout", s.simulatedPayout, "payout", s.payout);
     console2.log("  zero-cover gross", s.zeroCoverGross, "zero-cover refund", s.zeroCoverRefund);
     console2.log("  confirmation limit", s.confirmationLimit, "escalations", s.escalations);
     assertEq(s.escalations > 0, _escalates, "the gap's issue does not state whether the relayer raises its gas limit");
-    Corner memory c = _corner(r, s);
+    SettlementRules.assertSentAsStated(_sent, s.sent, s.simulatedPayout, s.payout, s.quoted);
+    Corner memory c = _corner(_row, r, s);
     assertLt(c.payout, c.required, "a known gap is live at the corner: remove it from flows.SETTLEMENT_GAP_FLOWS");
   }
 
-  function _farmingGain(string memory _row) internal returns (int256 gain, uint256 paid) {
-    Relay memory r = relays[_row];
-    _openNextInboxBucket();
-    uint256 snapshot = vm.snapshotState();
-    Settlement memory s;
-    _readBeforeTheRelay(r, s);
-    uint256 tokenUsd = _tokenUsd18(IERC20(address(s.token)));
-    uint256 ethUsd = _ethUsd18();
-    vm.revertToState(snapshot);
-    (bool ok,, uint256 txGas) = _send(holderRelayer, r.sipa, r.outer, RelayerCoverRule.SIMULATION_GAS_LIMIT);
+  function _farmingGain(string memory _row) internal returns (int256 gain, uint256 paid, uint256 cap) {
+    (Relay memory r, Settlement memory s) = _quote(_row, holderRelayer);
+    uint256 priced = _readBackPricedGas(s);
+    cap = s.cap;
+    uint256 price =
+      SettlementRules.capGasPrice(0, s.cap + s.fee - Math.min(s.profit, s.fee), priced, s.subsidyTokenWeiPerEth, TIP);
+    SettlementRules.relayAt(price, TIP);
+    (bool ok,, uint256 txGas) =
+      _send(holderRelayer, r.sipa, _outer(r, s, 0, 0, 0), RelayerCoverRule.SIMULATION_GAS_LIMIT);
     require(ok, "the farmer's relay reverted");
     paid = s.potBefore - s.token.balanceOf(address(r.subsidy));
-    uint256 value = paid * tokenUsd / 1e18;
-    uint256 cost = txGas * tx.gasprice * ethUsd / 1e18;
-    gain = int256(value) - int256(cost);
+    gain = SettlementRules.farmingGain(paid, _tokenUsd18(IERC20(address(s.token))), txGas, price, _ethUsd18());
     console2.log("farming", _row);
-    console2.log("  paid", paid, "tx gas", txGas);
-    console2.log("  value", value, "gas cost", cost);
+    console2.log("  gas price", price, "paid", paid);
+    console2.log("  priced gas", priced, "tx gas", txGas);
   }
 
   function _assertGainsNothing(string memory _row) internal {
-    (int256 gain, uint256 paid) = _farmingGain(_row);
-    assertGt(paid, 0, "the farmer's relay got no subsidy, so the check tests nothing");
-    assertLe(gain, 0, "a relayer that holds the token gains from relaying its own sweep");
+    (int256 gain, uint256 paid, uint256 cap) = _farmingGain(_row);
+    SettlementRules.assertGainsNothingAtTheCap(gain, paid, cap);
   }
 
   function _assertFarms(string memory _row) internal {
-    (int256 gain,) = _farmingGain(_row);
-    assertGt(gain, 0, "a known farming gap gains nothing: remove it from flows.FARMING_GAP_FLOWS");
+    (int256 gain, uint256 paid, uint256 cap) = _farmingGain(_row);
+    SettlementRules.assertFarmsAtTheCap(gain, paid, cap);
   }
 }

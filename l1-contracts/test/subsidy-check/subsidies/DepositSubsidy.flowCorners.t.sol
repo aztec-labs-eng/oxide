@@ -4,44 +4,28 @@ pragma solidity >=0.8.27;
 import {DepositSubsidyFlowCorners} from "@test/subsidy-check/subsidies/DepositSubsidyFlowCorners.sol";
 
 contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
-  function test_Gap_OX2405_v6prod_daiDepositFirstSweep_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_daiDepositFirstSweep());
+  function test_Flow_v6prod_daiDepositFirstSweep_IsLiveAtItsTarget() external {
+    _assertLiveAtTheTarget(_v6prod_daiDepositFirstSweep());
   }
 
   function _v6prod_daiDepositFirstSweep() internal pure returns (Flow memory) {
-    return _flow(25e16, 1e17, 12e18, 396_000, 6500, 5.1 gwei, 5000e8);
+    return _flow(25e16, 1e17, 12e18, 372_000, 2400, 5.1 gwei, 5000e8);
   }
 
-  function test_Gap_OX2405_v6prod_daiDepositFirstSweepUsdc_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_daiDepositFirstSweepUsdc());
+  function test_Flow_v6prod_daiDepositFirstSweepUsdc_IsLiveAtItsTarget() external {
+    _assertLiveAtTheTarget(_v6prod_daiDepositFirstSweepUsdc());
   }
 
   function _v6prod_daiDepositFirstSweepUsdc() internal pure returns (Flow memory) {
-    return _flow(25e16, 1e17, 12e18, 502_000, 2500, 5.1 gwei, 5000e8);
+    return _flow(25e16, 1e17, 12e18, 477_000, 2600, 5.1 gwei, 5000e8);
   }
 
-  function test_Gap_OX2405_v6prod_daiDepositFirstSweepUsdcIdleDai_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_daiDepositFirstSweepUsdcIdleDai());
-  }
-
-  function _v6prod_daiDepositFirstSweepUsdcIdleDai() internal pure returns (Flow memory) {
-    return _flow(25e16, 1e17, 12e18, 500_000, 17_600, 5.1 gwei, 5000e8);
-  }
-
-  function test_Gap_OX2405_v6prod_daiDepositFirstSweepUsdt_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_daiDepositFirstSweepUsdt());
+  function test_Flow_v6prod_daiDepositFirstSweepUsdt_IsLiveAtItsTarget() external {
+    _assertLiveAtTheTarget(_v6prod_daiDepositFirstSweepUsdt());
   }
 
   function _v6prod_daiDepositFirstSweepUsdt() internal pure returns (Flow memory) {
-    return _flow(25e16, 1e17, 12e18, 504_000, 2500, 5.1 gwei, 5000e8);
-  }
-
-  function test_Gap_OX2405_v6prod_daiDepositFirstSweepUsdtIdleDai_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_daiDepositFirstSweepUsdtIdleDai());
-  }
-
-  function _v6prod_daiDepositFirstSweepUsdtIdleDai() internal pure returns (Flow memory) {
-    return _flow(25e16, 1e17, 12e18, 502_000, 17_600, 5.1 gwei, 5000e8);
+    return _flow(25e16, 1e17, 12e18, 479_000, 2600, 5.1 gwei, 5000e8);
   }
 
   function test_Flow_v6prod_daiDepositResweep_IsLiveAtItsTarget() external {
@@ -49,39 +33,23 @@ contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
   }
 
   function _v6prod_daiDepositResweep() internal pure returns (Flow memory) {
-    return _flow(25e16, 1e17, 12e18, 311_000, 3500, 5.1 gwei, 5000e8);
+    return _flow(25e16, 1e17, 12e18, 287_000, 1800, 5.1 gwei, 5000e8);
   }
 
-  function test_Gap_OX2405_v6prod_daiDepositResweepUsdc_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_daiDepositResweepUsdc());
+  function test_Flow_v6prod_daiDepositResweepUsdc_IsLiveAtItsTarget() external {
+    _assertLiveAtTheTarget(_v6prod_daiDepositResweepUsdc());
   }
 
   function _v6prod_daiDepositResweepUsdc() internal pure returns (Flow memory) {
-    return _flow(25e16, 1e17, 12e18, 422_000, 6600, 5.1 gwei, 5000e8);
+    return _flow(25e16, 1e17, 12e18, 397_000, 1800, 5.1 gwei, 5000e8);
   }
 
-  function test_Gap_OX2405_v6prod_daiDepositResweepUsdcIdleDai_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_daiDepositResweepUsdcIdleDai());
-  }
-
-  function _v6prod_daiDepositResweepUsdcIdleDai() internal pure returns (Flow memory) {
-    return _flow(25e16, 1e17, 12e18, 415_000, 13_100, 5.1 gwei, 5000e8);
-  }
-
-  function test_Gap_OX2405_v6prod_daiDepositResweepUsdt_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_daiDepositResweepUsdt());
+  function test_Flow_v6prod_daiDepositResweepUsdt_IsLiveAtItsTarget() external {
+    _assertLiveAtTheTarget(_v6prod_daiDepositResweepUsdt());
   }
 
   function _v6prod_daiDepositResweepUsdt() internal pure returns (Flow memory) {
-    return _flow(25e16, 1e17, 12e18, 424_000, 6600, 5.1 gwei, 5000e8);
-  }
-
-  function test_Gap_OX2405_v6prod_daiDepositResweepUsdtIdleDai_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_daiDepositResweepUsdtIdleDai());
-  }
-
-  function _v6prod_daiDepositResweepUsdtIdleDai() internal pure returns (Flow memory) {
-    return _flow(25e16, 1e17, 12e18, 417_000, 13_500, 5.1 gwei, 5000e8);
+    return _flow(25e16, 1e17, 12e18, 399_000, 1800, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2405_v6prod_daiRegistrationFirstSweep_IsShortAtItsTarget() external {
@@ -89,7 +57,7 @@ contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
   }
 
   function _v6prod_daiRegistrationFirstSweep() internal pure returns (Flow memory) {
-    return _flow(5e17, 1e17, 12e18, 949_000, 39_700, 5.1 gwei, 5000e8);
+    return _flow(5e17, 1e17, 12e18, 925_000, 2400, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2405_v6prod_daiRegistrationFirstSweepUsdc_IsShortAtItsTarget() external {
@@ -97,15 +65,7 @@ contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
   }
 
   function _v6prod_daiRegistrationFirstSweepUsdc() internal pure returns (Flow memory) {
-    return _flow(5e17, 1e17, 12e18, 1_055_000, 13_300, 5.1 gwei, 5000e8);
-  }
-
-  function test_Gap_OX2405_v6prod_daiRegistrationFirstSweepUsdcIdleDai_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_daiRegistrationFirstSweepUsdcIdleDai());
-  }
-
-  function _v6prod_daiRegistrationFirstSweepUsdcIdleDai() internal pure returns (Flow memory) {
-    return _flow(5e17, 1e17, 12e18, 1_053_000, 17_600, 5.1 gwei, 5000e8);
+    return _flow(5e17, 1e17, 12e18, 1_030_000, 2600, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2405_v6prod_daiRegistrationFirstSweepUsdt_IsShortAtItsTarget() external {
@@ -113,15 +73,7 @@ contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
   }
 
   function _v6prod_daiRegistrationFirstSweepUsdt() internal pure returns (Flow memory) {
-    return _flow(5e17, 1e17, 12e18, 1_057_000, 11_400, 5.1 gwei, 5000e8);
-  }
-
-  function test_Gap_OX2405_v6prod_daiRegistrationFirstSweepUsdtIdleDai_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_daiRegistrationFirstSweepUsdtIdleDai());
-  }
-
-  function _v6prod_daiRegistrationFirstSweepUsdtIdleDai() internal pure returns (Flow memory) {
-    return _flow(5e17, 1e17, 12e18, 1_055_000, 17_600, 5.1 gwei, 5000e8);
+    return _flow(5e17, 1e17, 12e18, 1_032_000, 2600, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2405_v6prod_daiRegistrationSweep_IsShortAtItsTarget() external {
@@ -129,7 +81,7 @@ contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
   }
 
   function _v6prod_daiRegistrationSweep() internal pure returns (Flow memory) {
-    return _flow(5e17, 1e17, 12e18, 864_000, 36_600, 5.1 gwei, 5000e8);
+    return _flow(5e17, 1e17, 12e18, 840_000, 1800, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2405_v6prod_daiRegistrationSweepUsdc_IsShortAtItsTarget() external {
@@ -137,15 +89,7 @@ contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
   }
 
   function _v6prod_daiRegistrationSweepUsdc() internal pure returns (Flow memory) {
-    return _flow(5e17, 1e17, 12e18, 970_000, 10_300, 5.1 gwei, 5000e8);
-  }
-
-  function test_Gap_OX2405_v6prod_daiRegistrationSweepUsdcIdleDai_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_daiRegistrationSweepUsdcIdleDai());
-  }
-
-  function _v6prod_daiRegistrationSweepUsdcIdleDai() internal pure returns (Flow memory) {
-    return _flow(5e17, 1e17, 12e18, 968_000, 17_000, 5.1 gwei, 5000e8);
+    return _flow(5e17, 1e17, 12e18, 945_000, 2000, 5.1 gwei, 5000e8);
   }
 
   function test_Gap_OX2405_v6prod_daiRegistrationSweepUsdt_IsShortAtItsTarget() external {
@@ -153,23 +97,15 @@ contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
   }
 
   function _v6prod_daiRegistrationSweepUsdt() internal pure returns (Flow memory) {
-    return _flow(5e17, 1e17, 12e18, 972_000, 8300, 5.1 gwei, 5000e8);
+    return _flow(5e17, 1e17, 12e18, 947_000, 2000, 5.1 gwei, 5000e8);
   }
 
-  function test_Gap_OX2405_v6prod_daiRegistrationSweepUsdtIdleDai_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_daiRegistrationSweepUsdtIdleDai());
-  }
-
-  function _v6prod_daiRegistrationSweepUsdtIdleDai() internal pure returns (Flow memory) {
-    return _flow(5e17, 1e17, 12e18, 970_000, 17_000, 5.1 gwei, 5000e8);
-  }
-
-  function test_Gap_OX2320_v6prod_susdsDepositFirstSweep_IsShortAtItsTarget() external {
-    _assertShortAtTheTarget(_v6prod_susdsDepositFirstSweep());
+  function test_Flow_v6prod_susdsDepositFirstSweep_IsLiveAtItsTarget() external {
+    _assertLiveAtTheTarget(_v6prod_susdsDepositFirstSweep());
   }
 
   function _v6prod_susdsDepositFirstSweep() internal pure returns (Flow memory) {
-    return _flow(25e16, 1e17, 12e18, 394_000, 4900, 5.1 gwei, 5000e8);
+    return _flow(25e16, 1e17, 12e18, 370_000, 3500, 5.1 gwei, 5000e8);
   }
 
   function test_Flow_v6prod_susdsDepositResweep_IsLiveAtItsTarget() external {
@@ -177,6 +113,22 @@ contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
   }
 
   function _v6prod_susdsDepositResweep() internal pure returns (Flow memory) {
-    return _flow(25e16, 1e17, 12e18, 310_000, 2800, 5.1 gwei, 5000e8);
+    return _flow(25e16, 1e17, 12e18, 285_000, 2900, 5.1 gwei, 5000e8);
+  }
+
+  function test_Flow_v6prod_steakusdcDepositFirstSweep_IsLiveAtItsTarget() external {
+    _assertLiveAtTheTarget(_v6prod_steakusdcDepositFirstSweep());
+  }
+
+  function _v6prod_steakusdcDepositFirstSweep() internal pure returns (Flow memory) {
+    return _flow(25e16, 16e16, 12e18, 375_000, 6200, 5.1 gwei, 5000e8);
+  }
+
+  function test_Flow_v6prod_steakusdcDepositResweep_IsLiveAtItsTarget() external {
+    _assertLiveAtTheTarget(_v6prod_steakusdcDepositResweep());
+  }
+
+  function _v6prod_steakusdcDepositResweep() internal pure returns (Flow memory) {
+    return _flow(25e16, 16e16, 12e18, 290_000, 5600, 5.1 gwei, 5000e8);
   }
 }

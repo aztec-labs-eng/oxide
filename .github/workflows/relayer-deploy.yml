@@ -33,7 +33,7 @@ jobs:
     name: Deploy and verify relayer
     outputs:
       ref: ${{ steps.receipt.outputs.ref }}
-    runs-on: [self-hosted, linux, x64, gantry-oxide-builder]
+    runs-on: [self-hosted, linux, x64, gantry-oxide-builder-6.0.0]
     environment: ${{ inputs.environment }}
     timeout-minutes: 360
     env:
@@ -66,7 +66,7 @@ jobs:
       - name: Install deployment dependencies
         uses: ./.github/actions/setup-deployment-tools
         with:
-          cache-scope: gantry-oxide-builder
+          cache-scope: gantry-oxide-builder-6.0.0
       - name: Build deployment tools
         run: corepack yarn deploy:build
       - name: Load deployment settings
@@ -84,11 +84,11 @@ jobs:
       - name: Set up L1 dependencies
         uses: ./.github/actions/setup-l1-dependencies
         with:
-          cache-scope: gantry-oxide-builder
+          cache-scope: gantry-oxide-builder-6.0.0
       - name: Set up relayer image dependencies
         uses: ./.github/actions/setup-yarn-project-dependencies
         with:
-          cache-scope: gantry-oxide-builder
+          cache-scope: gantry-oxide-builder-6.0.0
       - name: Restore compiled Noir artifacts
         id: noir-build-cache
         uses: ./.github/actions/restore-noir-build-cache

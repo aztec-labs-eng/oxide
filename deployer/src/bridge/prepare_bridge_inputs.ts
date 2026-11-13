@@ -17,7 +17,7 @@ import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { type Store, readCurrent, s3Store } from '../lib/unit_record.js';
 import { bridgeUnit } from './bridge_receipt.js';
 import { deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
-import { deploymentSeedSha256, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
+import { type BridgeSeedDocument, deploymentSeedSha256, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
 import type { BridgeWithdrawalExecutorInputs, FpcFunderInputs } from './withdrawal_executor_pins.js';
 
 // The address PortalFactory.predictPortalAddress gives for an underlying token and the Portal caps. It does not
@@ -53,6 +53,30 @@ export function runBridgeFactory(store: Store, bridgeId: string, requested: stri
     `bridge ${bridgeId} belongs to bridge factory ${bound}, not ${factory}; a new factory needs a new bridge ID`,
   );
   return factory;
+}
+
+export type SubsidyPricing = { startPriceWei: string; maxSubsidy: string };
+
+// The pricing that deploy_bridge sets on each withdrawal subsidy of a bridge, from the pricing policy of its seed. The
+// plain withdrawal executor's subsidy has a pricing for each flow, in IExecutor.Flow order: the withdrawal, then the
+// three refunds. The stablecoin withdrawal executor's subsidy pays only withdrawals, and it has its own withdrawal
+// pricing in the seed. A seed without the withdrawal subsidy keeps zero pricing, so the subsidies pay nothing.
+export function withdrawalSubsidyPricing(document: BridgeSeedDocument): {
+  withdrawalFlowPricing: SubsidyPricing[];
+  stablecoinWithdrawalPricing: SubsidyPricing;
+} {
+  const { pricing } = document.policies;
+  const priced = (startPriceWei: string, maxSubsidy: string): SubsidyPricing =>
+    document.deployment.withdrawalSubsidyEnabled ? { startPriceWei, maxSubsidy } : { startPriceWei: '0', maxSubsidy: '0' };
+  const withdrawal = priced(pricing.withdrawalSubsidyStartPriceWei, pricing.maxSubsidyPerWithdrawal);
+  const refund = priced(pricing.refundSubsidyStartPriceWei, pricing.maxSubsidyPerRefund);
+  return {
+    withdrawalFlowPricing: [withdrawal, refund, refund, refund],
+    stablecoinWithdrawalPricing: priced(
+      pricing.stablecoinWithdrawalSubsidyStartPriceWei,
+      pricing.maxSubsidyPerStablecoinWithdrawal,
+    ),
+  };
 }
 
 // Bridge Etherplan inputs: the environment's L1 and Registry from environments/profiles/<environment>.json, the bridge's
@@ -145,17 +169,6 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
     rollupVersion: seed.rollupVersion,
     l2Beneficiary: fpcBeneficiary,
   };
-  // The flow pricing that deploy_bridge sets on the subsidy, in IExecutor.Flow order: the withdrawal, then the three
-  // refunds. A seed without the withdrawal subsidy keeps zero pricing, so the subsidy pays nothing.
-  const { pricing } = document.policies;
-  const zero = { startPriceWei: '0', maxSubsidy: '0' };
-  const withdrawal = seed.withdrawalSubsidyEnabled
-    ? { startPriceWei: pricing.withdrawalSubsidyStartPriceWei, maxSubsidy: pricing.maxSubsidyPerWithdrawal }
-    : zero;
-  const refund = seed.withdrawalSubsidyEnabled
-    ? { startPriceWei: pricing.refundSubsidyStartPriceWei, maxSubsidy: pricing.maxSubsidyPerRefund }
-    : zero;
-
   const contents = fields.map(([name, value]) => `${name} = ${JSON.stringify(value)}`).join('\n') + '\n';
   mkdirSync(path.dirname(destination), { recursive: true });
   writeFileSync(destination, contents, { mode: 0o600 });
@@ -196,7 +209,7 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       tokenDecimals: document.token.decimals,
       withdrawalExecutor,
       fpcFunder,
-      withdrawalFlowPricing: [withdrawal, refund, refund, refund],
+      ...withdrawalSubsidyPricing(document),
     }),
   );
 }

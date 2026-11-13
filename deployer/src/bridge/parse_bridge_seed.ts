@@ -31,7 +31,7 @@ export type BridgeSeed = {
   // The ETH/USD feed of the withdrawal subsidy. The chain ID 1 DAI FPC funder also uses it.
   withdrawalPriceFeedAddress: string;
   withdrawalPriceFeedCodeHash: string;
-  // The fee, in token base units, that the stablecoin withdrawal executor takes from each withdrawal.
+  // The fee, in token base units, that the plain withdrawal executor takes from each withdrawal.
   withdrawalFee: string;
 };
 
@@ -43,8 +43,10 @@ export type BridgePolicies = {
   };
   pricing: {
     withdrawalSubsidyStartPriceWei: string;
+    stablecoinWithdrawalSubsidyStartPriceWei: string;
     refundSubsidyStartPriceWei: string;
     maxSubsidyPerWithdrawal: string;
+    maxSubsidyPerStablecoinWithdrawal: string;
     maxSubsidyPerRefund: string;
   };
 };
@@ -183,8 +185,10 @@ export function parseSeedDocument(value: unknown): BridgeSeedDocument {
   );
   const pricing = policyFields(policies.pricing, 'policies.pricing', [
     'withdrawalSubsidyStartPriceWei',
+    'stablecoinWithdrawalSubsidyStartPriceWei',
     'refundSubsidyStartPriceWei',
     'maxSubsidyPerWithdrawal',
+    'maxSubsidyPerStablecoinWithdrawal',
     'maxSubsidyPerRefund',
   ]);
   return {

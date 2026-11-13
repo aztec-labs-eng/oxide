@@ -5,6 +5,8 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20 as IERC20Oz} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {MigrationSubsidy} from "@periphery/migration/MigrationSubsidy.sol";
+import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsidy.sol";
+import {StablecoinWithdrawalPayloadLib} from "@periphery/StablecoinWithdrawalPayloadLib.sol";
 import {Intent} from "@periphery/Intent.sol";
 import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
@@ -118,6 +120,44 @@ contract MigrationSubsidyHarness is MigrationSubsidy {
 
   function exposedQuote(uint256 _gas, uint256 _tokenPerEth) external view returns (uint256) {
     return _quoteSubsidy(_gas, _tokenPerEth);
+  }
+
+  function exposedCappedGasPrice() external view returns (uint256) {
+    return _cappedGasPrice();
+  }
+
+  function exposedTokenWeiPerEth() external view returns (uint256) {
+    return _tokenWeiPerEth();
+  }
+}
+
+contract StablecoinWithdrawalSubsidyHarness is StablecoinWithdrawalSubsidy {
+  constructor(address _owner, IERC20 _token, address _portal, address _executor, AggregatorV3Interface _feed)
+    StablecoinWithdrawalSubsidy(_owner, _token, _portal, _executor, bytes32(0), _feed)
+  {}
+
+  function exposedQuote(uint256 _gas, uint256 _tokenPerEth) external view returns (uint256) {
+    return _quoteSubsidy(_gas, _tokenPerEth);
+  }
+
+  function exposedPricedGas(Meter memory _meter) external view returns (uint256) {
+    return _pricedGas(_meter);
+  }
+
+  function exposedOpenMeter(uint256 _startGas, bytes calldata _userPayload) external view returns (Meter memory) {
+    return _openMeter(_startGas, _userPayload);
+  }
+
+  function exposedRouteGasCeiling(bytes calldata _userPayload) external pure returns (uint256) {
+    return _routeGasCeiling(StablecoinWithdrawalPayloadLib.decode(_userPayload));
+  }
+
+  function exposedRouteRefund(bytes calldata _userPayload) external view returns (uint256) {
+    return _routeRefund(StablecoinWithdrawalPayloadLib.decode(_userPayload));
+  }
+
+  function exposedGasShareRefund(Meter memory _meter) external view returns (uint256) {
+    return _gasShareRefund(_meter);
   }
 
   function exposedCappedGasPrice() external view returns (uint256) {

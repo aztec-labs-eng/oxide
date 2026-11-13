@@ -145,7 +145,7 @@ describe('L1OperationSubmitter against anvil', () => {
       screener: new L1OperationScreener({ isListed: () => false }),
       config: { retryBackoffMs: 0, maxPendingAgeMs: MAX_PENDING_AGE_MS },
       withdrawalCompletion: NO_WITHDRAWALS,
-      ownership: { owns: () => true, givesWayTo: () => Promise.resolve(undefined) },
+      ownership: { owns: () => Promise.resolve(true), givesWayTo: () => Promise.resolve(undefined) },
       allowUnprofitable: false,
     });
   }

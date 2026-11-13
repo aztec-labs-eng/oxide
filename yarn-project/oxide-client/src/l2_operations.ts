@@ -67,7 +67,7 @@ export interface TransferOperation {
   authwitNonce?: Fr;
 }
 
-/** A withdrawal through `executor`. Executor helpers, such as `buildStablecoinWithdrawal`, build the payload. */
+/** A withdrawal through `executor`. Executor helpers, such as `buildPlainWithdrawal`, build the payload. */
 export interface WithdrawOperation {
   kind: 'withdraw';
   from: AztecAddress;

@@ -13,7 +13,10 @@ root=$(cd "$(dirname "$0")/.." && pwd -P)
 [[ $environment =~ ^[a-z][a-z0-9-]*$ ]] || { echo "Invalid environment: $environment" >&2; exit 2; }
 facts=$(jq -ce . "$root/../../environments/profiles/$environment.json")
 
-export AWS_PROFILE=${AWS_PROFILE:-$(jq -er .profile <<< "$facts")}
+if [[ -z ${AWS_PROFILE:-} && -z ${AWS_ACCESS_KEY_ID:-} ]]; then
+  AWS_PROFILE=$(jq -er .profile <<< "$facts")
+  export AWS_PROFILE
+fi
 export TF_VAR_environment=$environment
 if [[ $command == init ]]; then
   exec terraform -chdir="$root" init -reconfigure -input=false \

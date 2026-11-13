@@ -158,7 +158,7 @@ export class L1OperationSyncer {
     const byId = new Map(operations.map(operation => [computeL1OperationId(operation, txHash), operation] as const));
     const pending: PendingL1Operation[] = [];
     for (const [operationId, operation] of byId) {
-      if (!this.deps.ownership.owns(operation)) {
+      if (!(await this.deps.ownership.owns(operation))) {
         this.log.debug('Leaving L1 operation to another worker on this broadcaster', {
           operationId,
           target: operation.target.toString().toLowerCase(),
