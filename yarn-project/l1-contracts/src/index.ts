@@ -319,8 +319,9 @@ export {
   encodeLegacyRegistrationProofs,
   decodeRegistrationProofs,
 } from './intent.js';
-export type { R1InstallArg, RegistrationIntent, RegistrationProofs, SignedTermsArg } from './intent.js';
+export type { BackupR1KeyArg, R1InstallArg, RegistrationIntent, RegistrationProofs, SignedTermsArg } from './intent.js';
 export {
+  R1_INSTALL_BATCH_CALL_GAS,
   R1_INSTALL_CALL_GAS_BASE,
   R1_INSTALL_CALL_GAS_PER_WORD,
   R1_INSTALL_GAS,

@@ -1,4 +1,11 @@
-import type { Address, Hex, PublicClient, WalletClient } from 'viem';
+import {
+  type Address,
+  BaseError,
+  ContractFunctionZeroDataError,
+  type Hex,
+  type PublicClient,
+  type WalletClient,
+} from 'viem';
 
 import { AccountMetadataControllerAbi, RegistrationControllerAbi } from './artifacts.js';
 import type { R1InstallGas } from './r1_install.js';
@@ -41,12 +48,29 @@ export async function readR1InstallGas(publicClient: PublicClient, controller: A
     functionName: 'R1_INSTALL_VERIFICATION_GAS' | 'R1_INSTALL_CALL_GAS_BASE' | 'R1_INSTALL_CALL_GAS_PER_WORD',
   ) =>
     (await publicClient.readContract({ address: controller, abi: RegistrationControllerAbi, functionName })) as bigint;
-  const [verification, callBase, callPerWord] = await Promise.all([
+  const [verification, callBase, callPerWord, batchCall] = await Promise.all([
     read('R1_INSTALL_VERIFICATION_GAS'),
     read('R1_INSTALL_CALL_GAS_BASE'),
     read('R1_INSTALL_CALL_GAS_PER_WORD'),
+    readR1InstallBatchCallGas(publicClient, controller),
   ]);
-  return { verification, callBase, callPerWord };
+  return { verification, callBase, callPerWord, ...(batchCall === undefined ? {} : { batchCall }) };
+}
+
+/** A controller that predates backup keys has no `R1_INSTALL_BATCH_CALL_GAS`; its read returns no data. */
+async function readR1InstallBatchCallGas(publicClient: PublicClient, controller: Address): Promise<bigint | undefined> {
+  try {
+    return (await publicClient.readContract({
+      address: controller,
+      abi: RegistrationControllerAbi,
+      functionName: 'R1_INSTALL_BATCH_CALL_GAS',
+    })) as bigint;
+  } catch (err) {
+    if (err instanceof BaseError && err.walk(e => e instanceof ContractFunctionZeroDataError)) {
+      return undefined;
+    }
+    throw err;
+  }
 }
 
 export async function readIsBeneficiary(

@@ -5,11 +5,13 @@ import {
 } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { describe, expect, test } from '@jest/globals';
-import { type Hex, decodeAbiParameters, parseAbiParameters } from 'viem';
+import { type Hex, decodeAbiParameters, keccak256, parseAbiParameters } from 'viem';
 
+import { encodeAddAuthKey, encodeExecuteBatch } from './account.js';
 import type { UserRecordArg } from './account_metadata_registry.js';
 import { packU128LimbsToBytes32 } from './entrypoint.js';
 import {
+  type BackupR1KeyArg,
   type RegistrationIntent,
   type RegistrationProofs,
   decodeRegistrationIntentData,
@@ -22,8 +24,10 @@ import {
   encodeRegistrationRecord,
 } from './intent.js';
 import {
+  R1_INSTALL_BATCH_CALL_GAS,
   R1_INSTALL_CALL_GAS_BASE,
   R1_INSTALL_CALL_GAS_PER_WORD,
+  R1_INSTALL_GAS,
   R1_INSTALL_VERIFICATION_GAS,
   buildR1InstallUserOp,
   r1InstallCallGas,
@@ -31,7 +35,9 @@ import {
 import { SipaIntent } from './sipa_factory.js';
 import { buildSipaDeployAndSweepOperation } from './sipa_sweep_operation.js';
 
-const [TIER_2K] = L1_OPERATION_BROADCAST_TIERS;
+const [TIER_2K, TIER_4K] = L1_OPERATION_BROADCAST_TIERS;
+
+const GOLDEN = '0x909dcc1bc05a41d954ef03d28d13fefbf78f9350338c8daf11d1fd02ecc08e29' as Hex;
 
 const RECIPIENT_COMMITMENT = `0x${'ab'.repeat(32)}` as Hex;
 const NAME_PORTAL_RECIPIENT = `0x${'ac'.repeat(32)}` as Hex;
@@ -178,6 +184,70 @@ describe('intent codec', () => {
     expect(buildR1InstallUserOp(owner, 0n, key, metadata).accountGasLimits).toBe(
       packU128LimbsToBytes32(R1_INSTALL_VERIFICATION_GAS, r1InstallCallGas(metadata)),
     );
+  });
+});
+
+const BACKUP: BackupR1KeyArg = { qx: `0x${'33'.repeat(32)}`, qy: `0x${'44'.repeat(32)}`, metadata: '0x0102' };
+
+describe('registration backups', () => {
+  test('proofs with a backup round-trip and lead with the six-member head', () => {
+    const proofs = encodeRegistrationProofs({ ...PROOFS, backups: [BACKUP] });
+    expect(BigInt(proofs.slice(0, 66))).toBe(6n * 32n);
+    expect(decodeRegistrationProofs(proofs)).toEqual({ ...PROOFS, backups: [BACKUP] });
+  });
+
+  test('empty backups encode the five-member proofs of before', () => {
+    expect(encodeRegistrationProofs({ ...PROOFS, backups: [] })).toBe(encodeRegistrationProofs(PROOFS));
+    expect(BigInt(encodeRegistrationProofs(PROOFS).slice(0, 66))).toBe(5n * 32n);
+  });
+
+  // A backup adds about 256 bytes. With 32-byte credential ids on both keys it still fits the 2k tier on the immutable
+  // schedule, but signed terms push it into the 4k one.
+  test('a registration bundle with a backup takes the 2k tier without terms and the 4k tier with them', () => {
+    const credentialId = `0x${'ab'.repeat(32)}` as Hex;
+    const withBackup = (proofs: RegistrationProofs) =>
+      sweepBundle(
+        encodeRegistrationIntentData(INTENT),
+        encodeRegistrationProofs({
+          ...proofs,
+          r1Install: { ...proofs.r1Install, metadata: credentialId },
+          backups: [{ ...BACKUP, metadata: credentialId }],
+        }),
+      );
+    expect(encodeL1OperationCalldata(withBackup(PROOFS)).tier).toBe(TIER_2K);
+    expect(encodeL1OperationCalldata(withBackup(SIGNED_TERMS_PROOFS)).tier).toBe(TIER_4K);
+  });
+
+  test('the install op with a backup batches both keys and adds their gas', () => {
+    const owner = '0x0000000000000000000000000000000000000001';
+    const key = { qx: `0x${'11'.repeat(32)}`, qy: `0x${'22'.repeat(32)}` } as const;
+    const op = buildR1InstallUserOp(owner, 0n, key, '0x', R1_INSTALL_GAS, [BACKUP]);
+    expect(op.callData).toBe(
+      encodeExecuteBatch([
+        { target: owner, value: 0n, data: encodeAddAuthKey(key, '0x') },
+        { target: owner, value: 0n, data: encodeAddAuthKey(BACKUP, BACKUP.metadata) },
+      ]),
+    );
+    expect(op.accountGasLimits).toBe(
+      packU128LimbsToBytes32(
+        R1_INSTALL_VERIFICATION_GAS,
+        r1InstallCallGas('0x') + r1InstallCallGas(BACKUP.metadata) + R1_INSTALL_BATCH_CALL_GAS,
+      ),
+    );
+    expect(buildR1InstallUserOp(owner, 0n, key, '0x').callData).toBe(encodeAddAuthKey(key, '0x'));
+  });
+
+  // Pinned against `RegisterBackupsTest.test_batchCallDataMatchesTheTypeScriptGoldenValue`.
+  test('the batch install calldata matches the controller golden value', () => {
+    const owner = '0x0000000000000000000000000000000000000001';
+    const key = { qx: `0x${'11'.repeat(32)}`, qy: `0x${'22'.repeat(32)}` } as const;
+    expect(keccak256(buildR1InstallUserOp(owner, 0n, key, '0x', R1_INSTALL_GAS, [BACKUP]).callData)).toBe(GOLDEN);
+  });
+
+  test('a controller that predates backups cannot build a batch', () => {
+    const earlier = { verification: 1n, callBase: 1n, callPerWord: 1n };
+    const owner = '0x0000000000000000000000000000000000000001';
+    expect(() => buildR1InstallUserOp(owner, 0n, BACKUP, '0x', earlier, [BACKUP])).toThrow(/predates backup keys/);
   });
 });
 

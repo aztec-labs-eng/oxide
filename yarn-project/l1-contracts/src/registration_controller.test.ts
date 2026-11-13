@@ -1,6 +1,12 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import type { PublicClient, WalletClient } from 'viem';
+import {
+  ContractFunctionExecutionError,
+  ContractFunctionZeroDataError,
+  type PublicClient,
+  type WalletClient,
+} from 'viem';
 
+import { RegistrationControllerAbi } from './artifacts.js';
 import {
   addBeneficiary,
   readIsBeneficiary,
@@ -52,6 +58,34 @@ describe('RegistrationController beneficiaries', () => {
       callPerWord: 30_000n,
     });
     expect(readContract.mock.calls.every(([request]) => request.address === CONTROLLER)).toBe(true);
+  });
+
+  it('reads the batch call gas of a controller that installs backup keys', async () => {
+    const readContract = jest.fn((request: { functionName: string }) =>
+      Promise.resolve(request.functionName === 'R1_INSTALL_BATCH_CALL_GAS' ? 60_000n : 1n),
+    );
+    const publicClient = { readContract } as unknown as PublicClient;
+    await expect(readR1InstallGas(publicClient, CONTROLLER)).resolves.toEqual({
+      verification: 1n,
+      callBase: 1n,
+      callPerWord: 1n,
+      batchCall: 60_000n,
+    });
+  });
+
+  it('reads no batch call gas off a controller that predates backup keys, and rethrows any other failure', async () => {
+    const failWith = (error: Error) => {
+      const readContract = jest.fn((request: { functionName: string }) =>
+        request.functionName === 'R1_INSTALL_BATCH_CALL_GAS' ? Promise.reject(error) : Promise.resolve(1n),
+      );
+      return readR1InstallGas({ readContract } as unknown as PublicClient, CONTROLLER);
+    };
+    const noData = new ContractFunctionExecutionError(
+      new ContractFunctionZeroDataError({ functionName: 'R1_INSTALL_BATCH_CALL_GAS' }),
+      { abi: RegistrationControllerAbi, functionName: 'R1_INSTALL_BATCH_CALL_GAS' },
+    );
+    await expect(failWith(noData)).resolves.toEqual({ verification: 1n, callBase: 1n, callPerWord: 1n });
+    await expect(failWith(new Error('rpc down'))).rejects.toThrow('rpc down');
   });
 
   it('reads isBeneficiary off the controller', async () => {

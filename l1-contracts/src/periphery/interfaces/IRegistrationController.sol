@@ -16,6 +16,12 @@ struct R1Install {
   bytes signature;
 }
 
+struct BackupR1Key {
+  bytes32 qx;
+  bytes32 qy;
+  bytes metadata;
+}
+
 interface IRegistrationController {
   function SIPA_FACTORY() external view returns (address);
 

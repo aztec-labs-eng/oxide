@@ -141,6 +141,7 @@ library Errors {
   error RegistrationController__TermsNonceAlreadyUsed();
   error RegistrationController__InvalidTermsSignature();
   error RegistrationController__R1KeyNotInstalled();
+  error RegistrationController__TooManyBackupKeys(uint256 count, uint256 max);
 
   error NamePortal__ZeroNameRegistry();
   error NamePortal__ZeroAztecRegistry();

@@ -34,7 +34,7 @@ The requirement of the signature by the domain owner can be disabled by the owne
 
 The owner of a name is an `OxideAccount`, an ERC-4337 smart account that holds the user's passkeys. `OxideAccountFactory` deploys one clone for each user. Its address follows from the user's bootstrap key, which follows from the user's master secret (MSK) - this allows for recovery just from the MSK.
 
-Registration installs the first passkey. After that, only the passkeys control the account and the lower-security bootstrap key is deprecated.
+Registration installs the first passkey. It can also install one backup passkey beside it, in the same bootstrap-signed operation, so an account whose sign-up passkey is bound to one device starts with a second way in. After that, only the passkeys control the account and the lower-security bootstrap key is deprecated.
 
 The account is a convenience. The contracts could use a hash of the passkey as the owner, move the name when the passkeys change, and emit an event at registration that links the bootstrap key to the owner. The account gives this in one place: the wallet computes its address from the MSK, the address does not change across rollups or passkey changes, and contracts can check its consent with ERC-1271.
 

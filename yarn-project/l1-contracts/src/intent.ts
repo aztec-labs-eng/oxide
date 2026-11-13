@@ -1,4 +1,4 @@
-import { type Address, type Hex, decodeAbiParameters, encodeAbiParameters } from 'viem';
+import { type Address, type Hex, decodeAbiParameters, encodeAbiParameters, hexToBigInt, size, slice } from 'viem';
 
 import type { UserRecordArg } from './account_metadata_registry.js';
 import type { DomainAuthArg } from './name_registry.js';
@@ -116,6 +116,14 @@ export interface R1InstallArg {
   signature: Hex;
 }
 
+/** Mirrors `IRegistrationController.BackupR1Key`: a further P-256 key the registration installs beside the sign-up
+ *  key, inside the same bootstrap-signed install UserOp. */
+export interface BackupR1KeyArg {
+  qx: Hex;
+  qy: Hex;
+  metadata: Hex;
+}
+
 /** The registration intent's `proofs`: the authorizations the controller and registries verify but the intent hash does not commit. */
 export interface RegistrationProofs {
   /** The owner account's ERC-1271 signature over the consent digest, wrapped as an ERC-7739 PersonalSign
@@ -129,6 +137,8 @@ export interface RegistrationProofs {
   signedTerms: SignedTermsArg;
   /** The r1 key install the sweep bundles through the EntryPoint; skipped when the account already holds a key. */
   r1Install: R1InstallArg;
+  /** Keys installed after `r1Install`, in order. Absent or empty encodes the five-member proofs of before. */
+  backups?: readonly BackupR1KeyArg[];
 }
 
 /** The empty `SignedTerms` the terms contract reads as "no signed terms". */
@@ -178,14 +188,32 @@ const REGISTRATION_PROOFS_ABI = [
   R1_INSTALL_TUPLE,
 ] as const;
 
+const BACKUP_R1_KEYS = {
+  type: 'tuple[]',
+  components: [
+    { name: 'qx', type: 'bytes32' },
+    { name: 'qy', type: 'bytes32' },
+    { name: 'metadata', type: 'bytes' },
+  ],
+} as const;
+
+const REGISTRATION_PROOFS_WITH_BACKUPS_ABI = [...REGISTRATION_PROOFS_ABI, BACKUP_R1_KEYS] as const;
+
+// The proofs' first word is the offset of `consentSig`, which is the head size: 6 words when backups are present.
+const PROOFS_WITH_BACKUPS_HEAD = 6n * 32n;
+
 export function encodeRegistrationProofs(proofs: RegistrationProofs): Hex {
-  return encodeAbiParameters(REGISTRATION_PROOFS_ABI, [
+  const members = [
     proofs.consentSig,
     proofs.bootstrap,
     proofs.domainAuth,
     proofs.signedTerms ?? EMPTY_SIGNED_TERMS,
     proofs.r1Install,
-  ]);
+  ] as const;
+  if (!proofs.backups?.length) {
+    return encodeAbiParameters(REGISTRATION_PROOFS_ABI, members);
+  }
+  return encodeAbiParameters(REGISTRATION_PROOFS_WITH_BACKUPS_ABI, [...members, proofs.backups]);
 }
 
 export function encodeLegacyRegistrationProofs(proofs: Omit<RegistrationProofs, 'bootstrap'>): Hex {
@@ -196,6 +224,13 @@ export function encodeLegacyRegistrationProofs(proofs: Omit<RegistrationProofs, 
 }
 
 export function decodeRegistrationProofs(proofs: Hex): RegistrationProofs {
+  if (size(proofs) >= 32 && hexToBigInt(slice(proofs, 0, 32)) === PROOFS_WITH_BACKUPS_HEAD) {
+    const [consentSig, bootstrap, domainAuth, signedTerms, r1Install, backups] = decodeAbiParameters(
+      REGISTRATION_PROOFS_WITH_BACKUPS_ABI,
+      proofs,
+    );
+    return { consentSig, bootstrap, domainAuth, signedTerms, r1Install, backups } as RegistrationProofs;
+  }
   const [consentSig, bootstrap, domainAuth, signedTerms, r1Install] = decodeAbiParameters(
     REGISTRATION_PROOFS_ABI,
     proofs,
