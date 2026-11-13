@@ -63,6 +63,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 plan="$spec_dir/.etherplan/$workspace/plan.json"
+# The plan phase writes this file when it gives an unfinished saved plan again in place of a new plan.
+resumed="$spec_dir/.etherplan/$workspace/resumed-plan"
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)
 etherplan="$repo_root/node_modules/etherplan/dist/cli.js"
 [[ -f $etherplan ]] || { echo 'Install root Yarn dependencies before running Etherplan' >&2; exit 2; }
@@ -95,9 +97,23 @@ ensure_backend_initialized() {
   fi
 }
 
-# TODO: resume an interrupted apply instead of planning afresh. After a reorg or a crash mid-apply, a new plan
-# reports the already-sent CREATE2 deployments as unverified and blocks; Etherplan expects the interrupted saved
-# plan (plans/<planHash>.json in the backend) to be applied again so it can check its journal against the chain.
+# With a backend, Etherplan applies no other plan while a saved plan has an unfinished transaction. A new plan also
+# cannot verify the contracts that the interrupted apply deployed. Thus the plan phase gives the unfinished saved
+# plan again, and the apply phase continues it. Apply refuses the saved plan when the spec or an artifact of this run
+# differs from the inputs of the plan; then run the commit and the inputs of the interrupted run again.
+resume_unfinished_plan() {
+  local hash
+  hash=$(node "$repo_root/deployer/dist/cli.js" etherplan_unfinished_plan "$backend" "$plan") || exit $?
+  [[ -n $hash ]] || return 1
+  printf '%s\n' "$hash" > "$resumed"
+  local notice="Etherplan plan $hash of $project ($workspace) has an unfinished transaction."
+  notice+=" This run makes no new plan and continues that plan."
+  if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+    echo "::warning::$notice"
+  fi
+  echo "$notice" >&2
+}
+
 run_plan() {
   : "${ETHERPLAN_DEPLOYERS:?ETHERPLAN_DEPLOYERS is required for plan}"
   : "${ETHERPLAN_MAX_SPEND_WEI:?ETHERPLAN_MAX_SPEND_WEI is required for plan}"
@@ -107,9 +123,12 @@ run_plan() {
     owner_args=(--owner "$ETHERPLAN_OWNER")
   fi
   mkdir -p "$(dirname "$plan")"
-  rm -f "$plan"
+  rm -f "$plan" "$resumed"
   node "$etherplan" validate --workspace "$workspace" "${variable_args[@]}"
   ensure_backend_initialized
+  if [[ -n $backend ]] && resume_unfinished_plan; then
+    return
+  fi
   node "$etherplan" plan --workspace "$workspace" --deployers "$ETHERPLAN_DEPLOYERS" \
     "${parallel_args[@]}" "${pipeline_args[@]}" \
     "${owner_args[@]}" --max-spend-wei "$ETHERPLAN_MAX_SPEND_WEI" --out "$plan" \

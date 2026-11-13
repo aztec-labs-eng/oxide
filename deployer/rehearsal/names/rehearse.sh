@@ -75,6 +75,11 @@ apply_project() { # project mixer vars calls; mirrors deployer/bash/names/apply_
   done
   node deployer/dist/cli.js run_etherplan plan etherplan/$project $W "${pvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null
   node deployer/dist/cli.js review_names_plan $project $plan | jq -c '.changes | map("\(.action) \(.id)")'
+  # A rerun continues an unfinished saved plan with the inputs that the plan holds; they must give the same spec.
+  local spec; spec=$(jq -r .specHash $plan)
+  node deployer/dist/cli.js names_resumed_plan_inputs $project $plan "$OUT/resumed.ethpvars" > /dev/null
+  node deployer/dist/cli.js run_etherplan plan etherplan/$project $W "${pvars[@]}" --var-file "$OUT/resumed.ethpvars" > /dev/null
+  check "$(jq -r .specHash $plan)" "$spec" "$project: the saved plan holds the inputs of its spec"
   node deployer/dist/cli.js run_etherplan apply etherplan/$project $W "${pvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null
   node deployer/dist/cli.js run_etherplan plan etherplan/$project $W "${pvars[@]}" > /dev/null
   node deployer/dist/cli.js verify_names_repeat_plan $project $plan
