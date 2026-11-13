@@ -59,6 +59,8 @@ export interface TestSnapshotOptions {
    * branch to the epoch's outbox tree and nothing to the log index, while still holding a place in the epoch.
    */
   emptyCheckpoints?: number[];
+  /** Tag that every private log carries, so one tag has a log in every block. */
+  privateLogTag?: Fr;
   /** ENR the source node reports. A capture records it; a reader must never serve it back. */
   nodeEnr?: string;
 }
@@ -123,6 +125,13 @@ export async function makeTestSnapshot(options: TestSnapshotOptions = {}): Promi
       // still the random one it was built with. On a real chain it is the archive of its last block.
       built.checkpoint.header.lastArchiveRoot = built.checkpoint.blocks[0].header.lastArchive.root;
       built.checkpoint.archive = built.checkpoint.blocks[built.checkpoint.blocks.length - 1].archive;
+      if (options.privateLogTag) {
+        for (const log of built.checkpoint.blocks
+          .flatMap(block => block.body.txEffects)
+          .flatMap(tx => tx.privateLogs)) {
+          log.fields[0] = options.privateLogTag;
+        }
+      }
       blocks.push(...built.checkpoint.blocks);
       messages.set(number, built.messages);
       checkpoints.push(
