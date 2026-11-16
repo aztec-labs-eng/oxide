@@ -347,6 +347,27 @@ describe('snapshot world state', () => {
       }
     });
 
+    it('stamps the installed trees with the current schema version, so serve reuses them', async () => {
+      const fixture = await makeTestSnapshot({ checkpointCount: 2 });
+      try {
+        const database = await openSnapshotDatabase({
+          dataDir: fixture.dataDir,
+          genesisBlockHash: fixture.meta.genesisBlockHash,
+        });
+        await database.meta.set({ ...fixture.meta, worldStateDbVersion: WORLD_STATE_DB_VERSION + 1 });
+        await database.close();
+        await expect(verifySnapshot({ dataDir: fixture.dataDir })).resolves.toBeDefined();
+
+        const logger = createLogger('snapshot-service:test');
+        const reported = jest.spyOn(logger, 'info');
+        const snapshot = await SnapshotReader.open({ dataDir: fixture.dataDir, logger });
+        await snapshot.close();
+        expect(reported).toHaveBeenCalledWith(expect.stringContaining('world state is at the pinned block'));
+      } finally {
+        await fixture.cleanup();
+      }
+    });
+
     it('leaves the trees of a snapshot that does not verify as they were', async () => {
       const fixture = await makeTestSnapshot({ checkpointCount: 2 });
       try {
