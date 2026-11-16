@@ -40,7 +40,7 @@ The archive holds the whole snapshot directory after `verify` and one `serve`, `
 
 1. Upload the verified snapshot with its checksum.
    1. Run `verify` on the snapshot directory. Compare the pinned archive root that it logs with the portal's frozen archive on L1. The wallet's v5 snapshot runbook gives the commands.
-   2. Put `world_state/` in the directory. `verify` builds its trees in scratch space and does not keep them. A separate Oxide PR, not yet open, makes `verify` install its trees into the directory. Until that PR merges, run `serve` once in the release image. If another build wrote the trees under a different schema version, the host deletes and rebuilds them. Wait for the log line `Serving snapshot pinned at block`, then stop the container:
+   2. Put `world_state/` in the directory. `verify` builds its trees in scratch space and does not keep them. Oxide #1631 makes `verify` install its trees into the directory. Until that PR merges, run `serve` once in the release image. If another build wrote the trees under a different schema version, the host deletes and rebuilds them. Wait for the log line `Serving snapshot pinned at block`, then stop the container:
 
       ```sh
       docker run --rm -v <snapshot dir>:/data <ecr repository>@<image_digest> serve
