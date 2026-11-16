@@ -8,13 +8,13 @@ import { BlockHeader, PartialStateReference, StateReference } from '@aztec-labs/
 import { WORLD_STATE_DB_VERSION, WORLD_STATE_DIR } from '@aztec-labs/world-state';
 
 import { describe, expect, it, jest } from '@jest/globals';
-import { cp, mkdtemp, readdir, rm, stat, writeFile } from 'fs/promises';
+import { cp, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { openSnapshotDatabase } from './snapshot_database.js';
 import { SnapshotReader } from './snapshot_reader.js';
-import { assertBlockMatchesTrees } from './snapshot_world_state.js';
+import { assertBlockMatchesTrees, openWorldStateTrees } from './snapshot_world_state.js';
 import { type TestSnapshot, makeTestSnapshot } from './test/test_snapshot.js';
 import { verifySnapshot } from './verify.js';
 
@@ -329,6 +329,37 @@ describe('snapshot world state', () => {
       const fixture = await makeTestSnapshot({ checkpointCount: 2, emptyCheckpoints: [2] });
       try {
         await expect(verifySnapshot({ dataDir: fixture.dataDir })).resolves.toMatchObject({ complete: true });
+      } finally {
+        await fixture.cleanup();
+      }
+    });
+
+    it('installs the trees it built, so serve starts at the pinned block', async () => {
+      const fixture = await makeTestSnapshot({ checkpointCount: 2 });
+      try {
+        await expect(verifySnapshot({ dataDir: fixture.dataDir })).resolves.toBeDefined();
+        const worldState = await openWorldStateTrees({ dataDir: fixture.dataDir, meta: fixture.meta });
+        try {
+          const summary = await worldState.getStatusSummary();
+          expect(summary.unfinalizedBlockNumber).toEqual(fixture.meta.pinnedBlockNumber);
+        } finally {
+          await worldState.close();
+        }
+      } finally {
+        await fixture.cleanup();
+      }
+    });
+
+    it('leaves the trees of a snapshot that does not verify as they were', async () => {
+      const fixture = await makeTestSnapshot({ checkpointCount: 2 });
+      try {
+        const sentinel = join(fixture.dataDir, WORLD_STATE_DIR, 'sentinel');
+        await mkdir(join(fixture.dataDir, WORLD_STATE_DIR));
+        await writeFile(sentinel, 'existing trees');
+        await tamperWithSecondBlock(fixture);
+
+        await expect(verifySnapshot({ dataDir: fixture.dataDir })).resolves.toBeUndefined();
+        await expect(readdir(join(fixture.dataDir, WORLD_STATE_DIR))).resolves.toEqual(['sentinel']);
       } finally {
         await fixture.cleanup();
       }
