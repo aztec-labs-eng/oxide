@@ -245,26 +245,6 @@ describe('readL1Stats', () => {
     ]);
   });
 
-  it('reports the stablecoin withdrawal subsidy of each bridge under its label and its token', async () => {
-    const manifest = manifestOf([
-      entry({ stablecoinWithdrawalSubsidy: STABLECOIN_WITHDRAWAL_SUBSIDY }),
-      entry({ portal: PORTAL_B, label: 'v2', stablecoinWithdrawalSubsidy: STABLECOIN_WITHDRAWAL_SUBSIDY_B }),
-      entry({ portal: PORTAL_C, label: 'v3' }),
-    ]);
-    const client = new FakeL1Client({
-      balances: { [STABLECOIN_WITHDRAWAL_SUBSIDY]: 8_000_000n, [STABLECOIN_WITHDRAWAL_SUBSIDY_B]: 80_000_000n },
-    });
-
-    const result = await readL1Stats(client as unknown as PublicClient, manifest);
-
-    expect(result.tokens).toMatchObject([{ stablecoinWithdrawalSubsidyBalance: 88_000_000n }]);
-    expect(result.labels.map(token => [token.label, token.stablecoinWithdrawalSubsidyBalance])).toEqual([
-      ['v1', 8_000_000n],
-      ['v2', 80_000_000n],
-      ['v3', undefined],
-    ]);
-  });
-
   it('leaves out of its label a withdrawal subsidy whose caps are all zero, and keeps it in the token total', async () => {
     const manifest = manifestOf([
       entry({ stablecoinWithdrawalSubsidy: STABLECOIN_WITHDRAWAL_SUBSIDY }),

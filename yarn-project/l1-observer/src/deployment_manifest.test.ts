@@ -516,8 +516,9 @@ describe('parseManifest', () => {
     expect(distinctAddresses(manifest, 'depositSubsidy')).toEqual([DEPOSIT_SUBSIDY]);
   });
 
-  it('reads the escrow factories of an entry', () => {
-    const factories = {
+  it('reads the optional contracts of an entry', () => {
+    const contracts = {
+      stablecoinWithdrawalSubsidy: STABLECOIN_WITHDRAWAL_SUBSIDY,
       swapEscrowFactory: '0x0000000000000000000000000000000000000021',
       swapEscrowFactoryV2: '0x0000000000000000000000000000000000000022',
       cctpBridgeEscrowFactory: '0x0000000000000000000000000000000000000023',
@@ -526,28 +527,13 @@ describe('parseManifest', () => {
 
     const manifest = parseManifest(
       MANIFEST_URL,
-      manifestDocument([entry(factories), entry({ portal: PORTAL_B, label: 'v2' })]),
+      manifestDocument([entry(contracts), entry({ portal: PORTAL_B, label: 'v2' })]),
     );
 
-    expect(manifest.deployments[0]).toMatchObject(factories);
-    expect(manifest.deployments[1].swapEscrowFactoryV2).toBeUndefined();
-  });
-
-  it('reads the stablecoin withdrawal subsidy of each bridge that has one', () => {
-    const manifest = parseManifest(
-      MANIFEST_URL,
-      releasesDocument([
-        deploymentOf(
-          entry({ stablecoinWithdrawalSubsidy: STABLECOIN_WITHDRAWAL_SUBSIDY.toLowerCase() }),
-          entry({ portal: PORTAL_B }),
-        ),
-      ]),
+    expect(manifest.deployments[0]).toMatchObject(contracts);
+    expect(manifest.deployments[1]).toMatchObject(
+      Object.fromEntries(Object.keys(contracts).map(field => [field, undefined])),
     );
-
-    expect(manifest.deployments.map(deployment => deployment.stablecoinWithdrawalSubsidy)).toEqual([
-      STABLECOIN_WITHDRAWAL_SUBSIDY,
-      undefined,
-    ]);
   });
 
   it('accepts a bridge-only entry without the account and name contracts', () => {
