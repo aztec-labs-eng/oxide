@@ -2,7 +2,7 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { StablecoinWithdrawalExecutorAbi } from '@oxide/l1-contracts/artifacts.js';
-import { encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
+import { encodeExecutorRelayerPayload, withdrawalExecutionAmount } from '@oxide/oxide-lib/executor.js';
 import {
   StablecoinWithdrawalRoute,
   encodeStablecoinWithdrawalPayload,
@@ -77,7 +77,9 @@ export async function quoteStablecoinWithdrawal(
   client: Pick<PublicClient, 'readContract' | 'simulateBlocks'>,
   args: StablecoinWithdrawalQuoteArgs,
 ): Promise<StablecoinWithdrawalQuote> {
-  stablecoinWithdrawalRoute(args.executor, args.outputToken, args.daiForGas ?? 0n);
+  const daiForGas = args.daiForGas ?? 0n;
+  stablecoinWithdrawalRoute(args.executor, args.outputToken, daiForGas);
+  const executed = withdrawalExecutionAmount(args.amount, args.proverTip);
   const [portal, balanceSlot] = await Promise.all([
     client.readContract({
       address: args.executor.address.toString(),
@@ -88,8 +90,6 @@ export async function quoteStablecoinWithdrawal(
   ]);
   const simulate = (executed: bigint, daiForGas: bigint) =>
     simulateExecute(client, args, { portal, balanceSlot, executed, daiForGas });
-  const daiForGas = args.daiForGas ?? 0n;
-  const executed = args.amount - args.proverTip;
   const quote = await simulate(executed, daiForGas);
   if (daiForGas === 0n || quote.gasOut > 0n) {
     return quote;

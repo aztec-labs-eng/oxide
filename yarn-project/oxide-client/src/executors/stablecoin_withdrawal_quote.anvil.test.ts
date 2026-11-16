@@ -153,7 +153,11 @@ async function executeForReal(
   }
 }
 
-const quote = (executor: StablecoinWithdrawalExecutor, recipient: EthAddress, payout: Payout & { amount?: bigint }) =>
+const quote = (
+  executor: StablecoinWithdrawalExecutor,
+  recipient: EthAddress,
+  payout: Payout & { amount?: bigint; proverTip?: bigint },
+) =>
   quoteStablecoinWithdrawal(client, {
     executor,
     recipient,
@@ -229,4 +233,10 @@ describe('quoteStablecoinWithdrawal on mainnet state', () => {
     },
     TIMEOUT,
   );
+
+  it('names the prover tip when it exceeds the amount', async () => {
+    await expect(quote(paying, recipient, { outputToken: MAINNET_USDC, proverTip: AMOUNT + 1n })).rejects.toThrow(
+      'Withdrawal prover tip exceeds the withdrawal amount.',
+    );
+  });
 });
