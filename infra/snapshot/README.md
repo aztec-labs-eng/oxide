@@ -93,11 +93,13 @@ A new `archive_sha256` deletes `/var/lib/oxide-snapshot/data`, including `world_
 | Alarm | Fires when |
 | --- | --- |
 | `instance-status` | An EC2 status check fails. |
-| `service-unhealthy` | The container is not running, the volume is not mounted, or `/status` on the host does not answer 200. A first serve that builds `world_state/` keeps this alarm on until the build ends. |
+| `service-unhealthy` | The container is not running, the volume is not mounted, or `/status` on the host does not answer 200. |
 | `endpoint-unhealthy` | Through the public URL, `aztec_getNodeInfo` fails, or `aztec_getBlockNumber` fails or does not return `pinned_block`. The host sends these calls every minute through the NAT gateway. |
 | `disk-low` | The volume has less than `disk_free_alarm_gb` free. |
 | `server-errors` | The service returns more than `target_5xx_alarm_count` 5xx responses in 5 minutes. |
 | `public-unreachable` | Route 53 health checkers cannot fetch `/status` through the public URL. |
+
+A first serve that builds `world_state/` does not listen until the build ends. Until then, `service-unhealthy`, `endpoint-unhealthy` and `public-unreachable` fire.
 
 Set `alarm_topic_arn` to the environment's alerts topic to send the alarms to on-call.
 
