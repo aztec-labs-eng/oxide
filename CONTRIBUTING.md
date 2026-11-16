@@ -1,6 +1,6 @@
 # Contributing Guidelines
 
-These guidelines apply to the entire repository. [CODEOWNERS](./CODEOWNERS) lists the primary and secondary owner of each component.
+These guidelines apply to the entire repository. [CODEOWNERSHIP](./CODEOWNERSHIP) lists the primary and secondary owner of each component.
 
 ## External contributions
 
