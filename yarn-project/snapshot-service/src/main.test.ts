@@ -1,6 +1,22 @@
 import { expect, it } from '@jest/globals';
+import { HttpRequestError } from 'viem';
 
-import { createCliProgram } from './main.js';
+import { createCliProgram, redactUrls } from './main.js';
+
+it('prints an RPC error with no key from the URL path, query or user info', () => {
+  const urls = [
+    'https://mainnet.infura.io/v3/path-secret',
+    'https://rpc.test/?apikey=query-secret',
+    'https://user:info-secret@rpc.test/',
+  ];
+  for (const url of urls) {
+    const message = new HttpRequestError({ url, status: 429 }).message;
+    expect(message).toMatch(/secret/);
+    const printed = redactUrls(message);
+    expect(printed).not.toMatch(/secret/);
+    expect(printed).toContain(`URL: ${new URL(url).origin}`);
+  }
+});
 
 it('accepts no command-line option for the node API key, so it cannot reach argv', async () => {
   const program = createCliProgram();
