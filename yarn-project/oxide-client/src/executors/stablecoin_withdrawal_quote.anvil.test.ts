@@ -1,8 +1,3 @@
-/**
- * The quote against mainnet state: anvil runs on chain 1 with the accounts of the fork fixture that the forge fork
- * suites load (`l1-contracts/test/fixtures/fork/`), so the PSM, the 3pool and the DAI/WETH pair price it. For each
- * route, a real `execute` from the portal on the same state must pay exactly the quote, with the quote as `minOut`.
- */
 import { startAnvil } from '@aztec-labs/ethereum/test';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
@@ -66,7 +61,6 @@ const testClient = (rpcUrl: string) =>
     .extend(publicActions)
     .extend(walletActions);
 
-/** Puts the fork fixture's accounts on the anvil chain. */
 async function loadAllocs() {
   const allocs = JSON.parse(readFileSync(FIXTURE, 'utf8')) as Allocs;
   for (const [address, account] of Object.entries(allocs)) {
@@ -82,7 +76,6 @@ async function loadAllocs() {
   }
 }
 
-/** A feed that answers `answer` now, so the price is recent at any anvil time. */
 async function deployFeed(answer: bigint): Promise<EthAddress> {
   const hash = await client.deployContract({
     abi: MockV3AggregatorAbi,
@@ -109,7 +102,6 @@ interface Payout {
   daiForGas?: bigint;
 }
 
-/** What a real `execute` from the portal pays a fresh recipient, with `minOut` set; the chain is restored after. */
 async function executeForReal(
   executor: StablecoinWithdrawalExecutor,
   recipient: EthAddress,
@@ -161,7 +153,7 @@ async function executeForReal(
   }
 }
 
-const quote = (executor: StablecoinWithdrawalExecutor, recipient: EthAddress, payout: Payout) =>
+const quote = (executor: StablecoinWithdrawalExecutor, recipient: EthAddress, payout: Payout & { amount?: bigint }) =>
   quoteStablecoinWithdrawal(client, {
     executor,
     recipient,
@@ -176,7 +168,6 @@ beforeAll(async () => {
   stop = anvil.stop;
   client = testClient(anvil.rpcUrl);
   await loadAllocs();
-  // A portal that names mainnet DAI as its asset, as the executor's constructor reads it.
   await client.setCode({ address: PORTAL, bytecode: `0x73${MAINNET_DAI.toString().slice(2)}60005260206000f3` });
   await client.impersonateAccount({ address: PORTAL });
   await client.setBalance({ address: PORTAL, value: 10n ** 20n });
@@ -186,7 +177,6 @@ beforeAll(async () => {
     functionName: 'latestRoundData',
   });
   paying = await deployExecutor(await deployFeed(answer));
-  // An ETH price so low that the pair pays far less ETH than the feed asks for, so the executor skips the gas share.
   skipping = await deployExecutor(await deployFeed(answer / 10n));
 }, 300_000);
 
@@ -231,4 +221,8 @@ describe('quoteStablecoinWithdrawal on mainnet state', () => {
     },
     TIMEOUT,
   );
+
+  it('throws the revert reason when execute reverts', async () => {
+    await expect(quote(paying, recipient, { outputToken: MAINNET_USDC, amount: 0n })).rejects.toThrow(/reverts: /);
+  }, TIMEOUT);
 });

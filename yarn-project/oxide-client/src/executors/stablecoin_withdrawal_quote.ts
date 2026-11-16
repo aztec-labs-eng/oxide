@@ -34,7 +34,6 @@ const WETH_WITHDRAWAL_ABI = parseAbi(['event Withdrawal(address indexed src, uin
 /** `IExecutor.Flow.Withdrawal`. */
 const WITHDRAWAL_FLOW = 0;
 
-/** The simulation opens no recovery. The commitment only has to be nonzero and fit in 248 bits. */
 const SIMULATION_COMMITMENT =
   `0x00${keccak256(new TextEncoder().encode('oxide.stablecoin-withdrawal-quote')).slice(4)}` as Hex;
 
@@ -42,7 +41,6 @@ const SIMULATION_TIP_RECIPIENT = EthAddress.fromString(
   `0x${keccak256(new TextEncoder().encode('oxide.stablecoin-withdrawal-quote.tip-recipient')).slice(-40)}`,
 );
 
-/** Storage slots that the balance probe tries for the asset's `balanceOf` mapping. DAI keeps it at 2. */
 const BALANCE_SLOT_CANDIDATES = 32;
 const BALANCE_SLOT_MARKER = 1n << 128n;
 const BALANCE_PROBE_HOLDER = '0x1111111111111111111111111111111111111111';
@@ -68,15 +66,12 @@ export interface StablecoinWithdrawalQuote {
 }
 
 /**
- * What `recipient` gets if the withdrawal is finalized now. The quote simulates the executor's `execute` as its portal
- * calls it, with the executor funded by a state override, so the PSM, the 3pool and the DAI/WETH pair price it.
+ * What `recipient` gets if the withdrawal is finalized now, from a simulated `execute`.
  *
- * A gas share that the executor skips now is quoted as paid: `amountOut` is the output of the amount without the gas
- * share. Thus a `minOut` from the quote stays valid when the gas share pays at finalization. If the gas share is
- * skipped at finalization, `recipient` gets more.
+ * A gas share that the executor skips now is quoted as paid, so a `minOut` from the quote stays valid when the share
+ * pays at finalization. If it is skipped at finalization, `recipient` gets more.
  *
- * Throws when the simulated `execute` reverts, for example when the PSM is halted, a pool cannot fill, or the price
- * feed is not recent.
+ * Throws when the simulated `execute` reverts.
  */
 export async function quoteStablecoinWithdrawal(
   client: Pick<PublicClient, 'readContract' | 'simulateBlocks'>,
