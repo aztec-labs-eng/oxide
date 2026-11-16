@@ -44,18 +44,8 @@ variable "alarm_sns_topic_arn" {
   default     = ""
 }
 
-variable "deposit_subsidy_low_tokens" {
-  description = "Deposit subsidy balance, in tokens, below which the deposit subsidy alarm is active."
-  type        = number
-}
-
-variable "withdrawal_subsidy_low_tokens" {
-  description = "Withdrawal subsidy balance, in tokens, below which the withdrawal subsidy alarm is active."
-  type        = number
-}
-
-variable "migration_subsidy_low_tokens" {
-  description = "Migration subsidy balance of a label, in tokens, below which the migration subsidy alarm is active."
+variable "subsidy_low_tokens" {
+  description = "Subsidy balance of a label, in tokens, below which the deposit, withdrawal, stablecoin withdrawal and migration subsidy alarms are active."
   type        = number
 }
 

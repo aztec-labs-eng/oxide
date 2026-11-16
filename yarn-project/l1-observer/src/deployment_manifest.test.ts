@@ -19,6 +19,7 @@ import {
   MANIFEST_URL,
   NAME_REGISTRY,
   SIPA_FACTORY,
+  STABLECOIN_WITHDRAWAL_SUBSIDY,
   TOKEN,
   WITHDRAWAL_SUBSIDY,
   ZERO_ADDRESS,
@@ -530,6 +531,23 @@ describe('parseManifest', () => {
 
     expect(manifest.deployments[0]).toMatchObject(factories);
     expect(manifest.deployments[1].swapEscrowFactoryV2).toBeUndefined();
+  });
+
+  it('reads the stablecoin withdrawal subsidy of each bridge that has one', () => {
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      releasesDocument([
+        deploymentOf(
+          entry({ stablecoinWithdrawalSubsidy: STABLECOIN_WITHDRAWAL_SUBSIDY.toLowerCase() }),
+          entry({ portal: PORTAL_B }),
+        ),
+      ]),
+    );
+
+    expect(manifest.deployments.map(deployment => deployment.stablecoinWithdrawalSubsidy)).toEqual([
+      STABLECOIN_WITHDRAWAL_SUBSIDY,
+      undefined,
+    ]);
   });
 
   it('accepts a bridge-only entry without the account and name contracts', () => {
