@@ -2,7 +2,7 @@ import { BlockNumber } from '@aztec-labs/foundation/branded-types';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 import type { L2Block } from '@aztec-labs/stdlib/block';
 import { SiloedTag } from '@aztec-labs/stdlib/logs';
-import { WORLD_STATE_DIR } from '@aztec-labs/world-state';
+import { WORLD_STATE_DB_VERSION, WORLD_STATE_DIR } from '@aztec-labs/world-state';
 
 import { mkdtemp, rename, rm } from 'fs/promises';
 import { dirname, join, resolve } from 'path';
@@ -73,8 +73,11 @@ export async function verifySnapshot(options: VerifySnapshotOptions): Promise<Sn
     } finally {
       await worldState.close();
     }
-    if (verified) {
-      await installWorldStateTrees(scratchDir, options.dataDir, logger);
+    if (verified && (await installWorldStateTrees(scratchDir, options.dataDir, logger))) {
+      // serve deletes trees stamped with another schema version.
+      if (meta.worldStateDbVersion !== WORLD_STATE_DB_VERSION) {
+        await database.meta.set({ ...meta, worldStateDbVersion: WORLD_STATE_DB_VERSION });
+      }
     }
     return verified;
   } finally {
@@ -89,7 +92,7 @@ export async function verifySnapshot(options: VerifySnapshotOptions): Promise<Sn
  * Replaces the snapshot's trees with the verified scratch trees. The scratch trees move in beside the old ones first,
  * so a scratch directory on another filesystem leaves the snapshot as it was.
  */
-async function installWorldStateTrees(scratchDir: string, dataDir: string, logger: Logger): Promise<void> {
+async function installWorldStateTrees(scratchDir: string, dataDir: string, logger: Logger): Promise<boolean> {
   const target = join(dataDir, WORLD_STATE_DIR);
   const staged = `${target}.verified`;
   await rm(staged, { recursive: true, force: true });
@@ -103,11 +106,12 @@ async function installWorldStateTrees(scratchDir: string, dataDir: string, logge
       `Scratch directory ${scratchDir} is on another filesystem than ${dataDir}, so verify cannot keep the trees it ` +
         `built. serve will build them again.`,
     );
-    return;
+    return false;
   }
   await rm(target, { recursive: true, force: true });
   await rename(staged, target);
   logger.verbose(`Installed the verified world-state trees at ${target}`);
+  return true;
 }
 
 /**
