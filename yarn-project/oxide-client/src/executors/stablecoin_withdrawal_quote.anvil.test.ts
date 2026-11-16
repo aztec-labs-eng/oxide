@@ -222,7 +222,11 @@ describe('quoteStablecoinWithdrawal on mainnet state', () => {
     TIMEOUT,
   );
 
-  it('throws the revert reason when execute reverts', async () => {
-    await expect(quote(paying, recipient, { outputToken: MAINNET_USDC, amount: 0n })).rejects.toThrow(/reverts: /);
-  }, TIMEOUT);
+  it(
+    'throws the revert reason when execute reverts',
+    async () => {
+      await expect(quote(paying, recipient, { outputToken: MAINNET_USDC, amount: 0n })).rejects.toThrow(/reverts: /);
+    },
+    TIMEOUT,
+  );
 });
