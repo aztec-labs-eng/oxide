@@ -1,0 +1,110 @@
+name: Publish v5 snapshot image
+
+# Builds yarn-project/snapshot-service/Dockerfile at a v5-pinned commit and pushes it to the environment's
+# oxide-snapshot-<env> ECR repository (infra/snapshot/foundation) as v5-<commit>. The repository is immutable, so a
+# tag names exactly one image. AWS credentials load only after all repository-controlled build code ran.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment with the deployment AWS role
+        required: true
+        type: environment
+      commit:
+        description: Full 40-character v5-pinned commit to build
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snapshot-image-${{ inputs.environment }}-${{ inputs.commit }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: Build and push the snapshot image
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      COMMIT: ${{ inputs.commit }}
+    steps:
+      - name: Check inputs
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]] || { echo "Invalid environment: $TARGET_ENVIRONMENT" >&2; exit 1; }
+          [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "commit must be a full lowercase commit SHA." >&2; exit 1; }
+
+      - name: Check out the v5 commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0 # the v5-pinned guard reads the branch
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Require the commit to be on v5-pinned
+        run: git merge-base --is-ancestor "$COMMIT" origin/v5-pinned
+
+      # The v5 tree may not have this environment's profile, so it comes from this workflow's commit.
+      - name: Check out the environment profiles
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          path: ops
+          sparse-checkout: environments/profiles
+          persist-credentials: false
+
+      - name: Select the AWS region of the environment
+        run: echo "AWS_REGION=$(jq -er .region "ops/environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+
+      - name: Set up toolchain (node + aztec)
+        uses: ./.github/actions/setup-aztec-toolchain
+
+      # The Dockerfile copies the L1 ABIs, the refund circuits and the contract bindings that the bootstrap generates.
+      - name: Bootstrap the v5 tree
+        run: |
+          (cd yarn-project && corepack yarn install --immutable)
+          ./bootstrap.sh
+
+      - name: Build image
+        run: |
+          docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load \
+            --build-arg "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$COMMIT" \
+            -f yarn-project/snapshot-service/Dockerfile -t snapshot-service:build .
+          docker run --rm snapshot-service:build --help >/dev/null
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd # v2.1.7
+
+      - name: Push image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          set -euo pipefail
+          repository="oxide-snapshot-$TARGET_ENVIRONMENT"
+          tag="v5-$COMMIT"
+          if aws ecr describe-images --repository-name "$repository" --image-ids "imageTag=$tag" >/dev/null 2>&1; then
+            echo "$repository:$tag exists. The repository is immutable, so it is not pushed again."
+          else
+            docker tag snapshot-service:build "$REGISTRY/$repository:$tag"
+            docker push "$REGISTRY/$repository:$tag"
+          fi
+          digest="$(aws ecr describe-images --repository-name "$repository" --image-ids "imageTag=$tag" \
+            --query 'imageDetails[0].imageDigest' --output text)"
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Invalid image digest: $digest" >&2; exit 1; }
+          printf 'Image `%s/%s:%s`\n\nSet `image_digest = "%s"` in infra/snapshot/runtime.\n' \
+            "$REGISTRY" "$repository" "$tag" "$digest" >> "$GITHUB_STEP_SUMMARY"
