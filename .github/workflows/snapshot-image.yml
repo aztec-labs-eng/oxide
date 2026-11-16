@@ -106,5 +106,6 @@ jobs:
           digest="$(aws ecr describe-images --repository-name "$repository" --image-ids "imageTag=$tag" \
             --query 'imageDetails[0].imageDigest' --output text)"
           [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Invalid image digest: $digest" >&2; exit 1; }
+          # shellcheck disable=SC2016 # the backticks are Markdown
           printf 'Image `%s/%s:%s`\n\nSet `image_digest = "%s"` in infra/snapshot/runtime.\n' \
             "$REGISTRY" "$repository" "$tag" "$digest" >> "$GITHUB_STEP_SUMMARY"
