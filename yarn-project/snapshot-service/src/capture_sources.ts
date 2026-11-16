@@ -38,8 +38,7 @@ export async function createCaptureSources(
   const rpcChainId = await l1Client.getChainId();
   if (rpcChainId !== l1ChainId) {
     throw new Error(
-      `L1 RPC at ${l1RpcUrl} reports chain id ${rpcChainId}, but the node reports ${l1ChainId}. They are not the ` +
-        `same chain.`,
+      `L1 RPC reports chain id ${rpcChainId}, but the node reports ${l1ChainId}. They are not the same chain.`,
     );
   }
 
