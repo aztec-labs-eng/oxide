@@ -18,7 +18,7 @@ A request goes to CloudFront, which terminates TLS with the account's `*.<domain
 
 On each start of `oxide-snapshot.service`, the host reads the release parameter `/oxide-snapshot-<env>-<rollup>/release`. If the volume does not hold the release's archive, the host downloads the archive from the bucket, checks its SHA-256, and unpacks it into `/var/lib/oxide-snapshot/data`. A failed check stops the start. Then the host runs `serve` in the release image.
 
-A first `serve` without `world_state/` builds the trees before it listens. On mainnet this took 2 hours 6 minutes. Put `world_state/` in the archive to skip the build.
+The archive holds the whole snapshot directory after `verify`, `world_state/` included, so the first `serve` listens within minutes. For mainnet the directory is 4.6 GB. `serve` also accepts an archive without `world_state/`: it then builds the trees before it listens, which took 2 hours 6 minutes on mainnet.
 
 ## Before the first rollup in an account
 
@@ -40,19 +40,22 @@ A first `serve` without `world_state/` builds the trees before it listens. On ma
 
 1. Upload the verified snapshot with its checksum.
    1. Run `verify` on the snapshot directory. Compare the pinned archive root that it logs with the portal's frozen archive on L1. The wallet's v5 snapshot runbook gives the commands.
-   2. Stop every `serve` of the directory. Archive the contents of the directory, not the directory itself:
+   2. Put `world_state/` in the directory. `verify` builds its trees in scratch space and does not keep them. A separate Oxide PR, not yet open, makes `verify` install its trees into the directory. Until that PR merges, run `serve` on the directory once, wait for it to log `Snapshot world state is at the pinned block`, and stop it.
+   3. Stop every `serve` of the directory. Archive the contents of the directory, not the directory itself:
 
       ```sh
       tar -C <snapshot dir> -cf - . | zstd -T0 -o <name>.tar.zst
       sha256sum <name>.tar.zst > <name>.tar.zst.sha256
       ```
 
-   3. Upload both files to the foundation's `archive_bucket` output:
+   4. Upload both files to the foundation's `archive_bucket` output:
 
       ```sh
       aws s3 cp <name>.tar.zst s3://<archive_bucket>/v5/<rollup_version>/<name>.tar.zst
       aws s3 cp <name>.tar.zst.sha256 s3://<archive_bucket>/v5/<rollup_version>/<name>.tar.zst.sha256
       ```
+
+   `serve` checks a shipped `world_state/` only against one leaf of the archive tree. An operator who distrusts a downloaded archive deletes `world_state/` from the unpacked directory and runs `verify` on it.
 
 2. Set the release. In the runtime variables, set `image_digest` from the image workflow, `archive_key`, `archive_sha256`, and `pinned_block`. Copy the other values from `runtime/terraform.tfvars.example` and the table above.
 3. Apply the runtime. Use a state key such as `snapshot/<env>/<rollup_version>/runtime/terraform.tfstate`.
@@ -99,7 +102,7 @@ A new `archive_sha256` deletes `/var/lib/oxide-snapshot/data`, including `world_
 | `server-errors` | The service returns more than `target_5xx_alarm_count` 5xx responses in 5 minutes. |
 | `public-unreachable` | Route 53 health checkers cannot fetch `/status` through the public URL. |
 
-A first serve that builds `world_state/` does not listen until the build ends. Until then, `service-unhealthy`, `endpoint-unhealthy` and `public-unreachable` fire.
+`service-unhealthy`, `endpoint-unhealthy` and `public-unreachable` fire on a first start only when the archive has no `world_state/`. That serve does not listen until it builds the trees, about 2 hours on mainnet.
 
 Set `alarm_topic_arn` to the environment's alerts topic to send the alarms to on-call.
 

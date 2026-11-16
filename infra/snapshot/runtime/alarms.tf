@@ -29,7 +29,7 @@ resource "aws_cloudwatch_metric_alarm" "service" {
   threshold           = 1
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "breaching"
-  alarm_description   = "The snapshot container is not running, its volume is not mounted, or its /status is not 200. A first serve that builds world_state/ keeps this alarm on until the build ends."
+  alarm_description   = "The snapshot container is not running, its volume is not mounted, or its /status is not 200. It stays on during a first serve of an archive without world_state/, until that serve builds the trees."
   alarm_actions       = local.alarm_actions
   ok_actions          = local.alarm_actions
 }

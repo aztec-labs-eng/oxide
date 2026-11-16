@@ -101,7 +101,7 @@ variable "host_az_index" {
   }
 }
 variable "volume_size_gb" {
-  description = "Holds the downloaded archive and the restored snapshot at the same time during a restore."
+  description = "Holds the downloaded archive and the restored snapshot at the same time during a restore. The mainnet snapshot is 4.6 GB with world_state/."
   type        = number
   default     = 50
   validation {
