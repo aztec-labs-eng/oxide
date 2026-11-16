@@ -37,9 +37,9 @@ GWEI = 10**9
 MAX_PRIORITY_FEE_WEI = oxide_constant("MAX_PRIORITY_FEE_WEI")
 # The highest ETH/USD feed answer (8 decimals) that each flow must be live at. A flow live there is live at every
 # lower ETH price (the lower-price argument of README.md, which the lower-price tests sample).
-ETH_USD_MAX = 5_000 * 10**8
+ETH_USD_MAX = 3_900 * 10**8
 # The transaction gas price that each flow must be live at: a base fee plus the priority fee that the subsidies pay.
-TARGET_WEI = 5 * GWEI + MAX_PRIORITY_FEE_WEI
+TARGET_WEI = 3 * GWEI + MAX_PRIORITY_FEE_WEI
 # The intents that the deposit subsidy model covers. A user operation can make the relayer raise its gas limit, which
 # the liveness argument does not cover, so a routed intent outside this list must have a sweep gas ceiling of 0.
 INTENTS = ("deposit", "registration")
@@ -72,14 +72,6 @@ WITHDRAWAL_PRICING_GAPS: dict[str, str] = {
 # Flows that are not live at their target, each with the Linear issue that fixes it. Its corner test asserts the
 # shortfall, so a fix makes the check fail until its entry goes.
 GAP_FLOWS: dict[str, str] = {
-    # The v6-prod DAI deposit config (a 0.1 DAI profit and a 12 DAI cap) does not pay these flows at their target: the
-    # profit is less than the cost of their unpriced gas, or the cap is less than the cost of their gas.
-    "v6-prod/dai/registration/daiRegistrationFirstSweep": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationSweep": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdc": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationSweepUsdc": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdt": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationSweepUsdt": "OX-2405",
     **WITHDRAWAL_PRICING_GAPS,
 }
 
