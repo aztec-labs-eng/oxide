@@ -159,3 +159,29 @@ resource "check" "plainWithdrawalExecutorFee" {
   FEE = var.plainWithdrawalExecutorFee
   BENEFICIARY = contracts.fpcFunder.address
 }
+
+# Stablecoin withdrawal executor: a second executor of the Portal, with the same fee and beneficiary. It reads the
+# packed stablecoin payload. The plain withdrawal executor is the Portal's default, for clients that encode the plain
+# payload. Its withdrawal subsidy is a contract of this project (subsidies.ethp).
+
+resource "contract" "stablecoinWithdrawalExecutor" {
+  artifact = "../../dist/l1_contracts/artifacts/StablecoinWithdrawalExecutor.sol/StablecoinWithdrawalExecutor.json"
+  source = "src/periphery/StablecoinWithdrawalExecutor.sol"
+  name = "StablecoinWithdrawalExecutor"
+  salt = derive
+  args = [externals.oxidePortal.address, var.plainWithdrawalExecutorFee, contracts.fpcFunder.address, externals.withdrawalPriceFeed.address]
+  after = [externals.oxidePortal, externals.withdrawalPriceFeed, contracts.fpcFunder]
+}
+
+resource "check" "stablecoinWithdrawalExecutorState" {
+  target = contracts.stablecoinWithdrawalExecutor
+  PORTAL = externals.oxidePortal.address
+  ASSET = externals.underlying.address
+  PRICE_FEED = externals.withdrawalPriceFeed.address
+}
+
+resource "check" "stablecoinWithdrawalExecutorFee" {
+  target = contracts.stablecoinWithdrawalExecutor
+  FEE = var.plainWithdrawalExecutorFee
+  BENEFICIARY = contracts.fpcFunder.address
+}

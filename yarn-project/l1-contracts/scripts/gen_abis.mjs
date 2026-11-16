@@ -27,6 +27,10 @@ const TARGETS = {
     root: FOUNDRY_OUT,
     rel: 'PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json',
   },
+  StablecoinWithdrawalExecutor: {
+    root: FOUNDRY_OUT,
+    rel: 'StablecoinWithdrawalExecutor.sol/StablecoinWithdrawalExecutor.json',
+  },
   FirstProverProofSubmitter: {
     root: FOUNDRY_OUT,
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',
@@ -36,6 +40,10 @@ const TARGETS = {
   Errors: { root: FOUNDRY_OUT, rel: 'Errors.sol/Errors.json' },
   DepositSubsidy: { root: FOUNDRY_OUT, rel: 'DepositSubsidy.sol/DepositSubsidy.json' },
   PlainWithdrawalSubsidy: { root: FOUNDRY_OUT, rel: 'PlainWithdrawalSubsidy.sol/PlainWithdrawalSubsidy.json' },
+  StablecoinWithdrawalSubsidy: {
+    root: FOUNDRY_OUT,
+    rel: 'StablecoinWithdrawalSubsidy.sol/StablecoinWithdrawalSubsidy.json',
+  },
   MigrationExecutor: { root: FOUNDRY_OUT, rel: 'MigrationExecutor.sol/MigrationExecutor.json' },
   MultiStepExecutor: { root: FOUNDRY_OUT, rel: 'MultiStepExecutor.sol/MultiStepExecutor.json' },
   // The adapters that `MultiStepExecutor` steps call.

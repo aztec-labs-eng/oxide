@@ -13,6 +13,7 @@ export * from './submitted_withdrawal.js';
 export * from './withdrawal_finalization_request.js';
 export * from './executors/multi_step_withdrawal.js';
 export * from './executors/plain_withdrawal_executor.js';
+export * from './executors/stablecoin_withdrawal_executor.js';
 export * from './quotes/types.js';
 export * from './quotes/slippage.js';
 export * from './quotes/providers/maker_psm.js';

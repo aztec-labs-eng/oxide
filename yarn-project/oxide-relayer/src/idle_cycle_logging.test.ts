@@ -22,7 +22,10 @@ import { TEST_RELAYER_DEPLOYMENT } from './state/test_fixtures.js';
 import type { StateStore } from './state/types.js';
 
 /** A worker that is alone on its Broadcaster, so it handles every operation. */
-const OWNS_ALL: L1OperationOwnership = { owns: () => true, givesWayTo: () => Promise.resolve(undefined) };
+const OWNS_ALL: L1OperationOwnership = {
+  owns: () => Promise.resolve(true),
+  givesWayTo: () => Promise.resolve(undefined),
+};
 /** A payout-token filter that accepts exactly `tokens`. */
 function acceptsOnly(...tokens: EthAddress[]): PayoutTokenFilter {
   return { accepts: token => tokens.some(accepted => accepted.equals(token)) };
@@ -154,7 +157,7 @@ describe('idle-cycle logging', () => {
         broadcaster: BROADCASTER,
         ownership: OWNS_ALL,
         payoutTokens: acceptsOnly(TOKEN),
-        watchedTokens: [TOKEN],
+        watchedTokens: () => [TOKEN],
         l1OperationsSubmission: { retryBackoffMs: 0, maxPendingAgeMs: 48 * 60 * 60_000 },
         executor: EXECUTOR,
         executorVersion: 'gas-to-cover',

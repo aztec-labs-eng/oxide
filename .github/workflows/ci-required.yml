@@ -95,6 +95,7 @@ jobs:
               { name: 'e2e: e2e_across_bridge_on_withdraw' },
               { name: 'e2e: e2e_multi_step_recovery' },
               { name: 'e2e: e2e_multi_step_withdrawal' },
+              { name: 'e2e: e2e_stablecoin_withdrawal_recovery' },
               { name: 'e2e: e2e_withdrawal_l1_operation_relayer/current_deployment' },
               { name: 'e2e: e2e_withdrawal_l1_operation_relayer/historical_deployment' },
               { name: 'e2e: e2e_relayer_floor' },

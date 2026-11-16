@@ -690,6 +690,36 @@ test('a bridge periphery revision composes with the same fleet, host, channel an
   const entry = buildEntry(records, live, meta);
   assert.equal(entry.bridges[0]!.plainWithdrawalExecutor, executor);
   assert.equal(entry.bridges[0]!.portal, portal);
+  assert.equal('stablecoinWithdrawalExecutor' in entry.bridges[0]!, false, 'the revision has no stablecoin executor');
+
+  // A revision that deploys the stablecoin withdrawal executor adds it and its subsidy next to the default executor.
+  const stablecoin = hex('9', 39) + '2';
+  const stablecoinSubsidy = hex('9', 39) + '3';
+  const stablecoinProof = { blockNumber: '1', transactionHash: hex('8', 64), blockHash: hex('9', 64) };
+  const withStablecoin = store.addRecord(
+    bridgeUnit,
+    'brg-dai-v7',
+    {
+      ...bridge,
+      sourceCommit: 'c'.repeat(40),
+      stablecoinWithdrawalExecutor: stablecoin,
+      stablecoinWithdrawalSubsidy: stablecoinSubsidy,
+      peripheryDeployment: {
+        ...(bridge.peripheryDeployment as Json),
+        stablecoinWithdrawalExecutor: { ...stablecoinProof, codeHash: hex('d', 64) },
+        stablecoinWithdrawalSubsidy: { ...stablecoinProof, codeHash: hex('3', 64) },
+      },
+    },
+    { previous: revisionRef },
+  );
+  const both = buildEntry(
+    resolveRecords({ ...request, bridges: [{ key: 'dai', ref: withStablecoin }] }, store),
+    live,
+    meta,
+  ).bridges[0]!;
+  assert.equal(both.plainWithdrawalExecutor, bridge.plainWithdrawalExecutor);
+  assert.equal(both.stablecoinWithdrawalExecutor, stablecoin);
+  assert.equal(both.stablecoinWithdrawalSubsidy, stablecoinSubsidy);
 
   const otherPortal = hex('E', 40);
   const moved = store.addRecord(bridgeUnit, 'brg-dai-v7', {

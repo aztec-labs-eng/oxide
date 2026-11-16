@@ -15,9 +15,18 @@ fails when:
 
 - a subsidy is not in the registry, or the registry names a contract that is not a subsidy (a stale entry);
 - another contract or library under src has the name of a subsidy;
-- a tested subsidy names no test;
-- a named test is outside the subsidy tests (`EVIDENCE`), or in a test contract whose name does not start with its
-  subsidy's name;
+- a tested subsidy names no test, or does not name the farm-safety property (`FARM_SAFETY`): one fuzz test over each
+  caller shape and one fixed test of each shape, from test/subsidy-check/subsidies/SubsidyFarmSafety.sol. A subsidy in
+  `NO_FARM_SAFETY` has a reason instead;
+- a tested subsidy names no fork pin of a gas row in gas.json (`GAS_ROW_PINS`). A subsidy in `NO_GAS_ROWS` has a reason
+  with its Linear issue instead, and names no pin;
+- a tested subsidy that reads a price feed (`latestRoundData`, itself, through a contract that it inherits, or through a
+  library that it calls) does not name the price-feed tests (`PRICE_FEED`). A subsidy in `NO_PRICE_FEED_TESTS` has a
+  reason with its Linear issue instead;
+- a test file under l1-contracts/test whose name contains `Subsidy` is outside the subsidy tests (`EVIDENCE_DIR`, and
+  the files that `ALLOWED_OUTSIDE` allows by name with a reason), or an allowed file is gone or has no reason;
+- a test in the subsidy tests, in the forge test list (`--inventory`), is named by no entry;
+- a named test is outside the subsidy tests, or in a test contract whose name does not start with its subsidy's name;
 - a named test is not in the results, did not pass, or was skipped, or a result is malformed;
 - a test is named twice;
 - a named fuzz test had no runs, or calls `vm.assume` (itself, or through a helper or modifier that it reaches in its
@@ -25,15 +34,16 @@ fails when:
 - a gap has no Linear issue, or its test's name does not carry it;
 - an exemption has no reason, or its source hash is not the hash of the contract's source today.
 
-Each gas row's fork pin is evidence of DepositSubsidy, so each pin must pass. So is the corner test of each mainnet
-flow (gen.py): a live flow's corner test, and a known gap's shortfall test with its issue.
+Each deposit gas row's fork pin is evidence of DepositSubsidy, so each pin must pass. So is the ceiling bound of each
+deposit gas row. So is the corner test of each
+mainnet deposit flow (gen.py): a live flow's corner test, and a known gap's shortfall test with its issue.
 So is each flow's settlement on the fork and its farming test, with their known gaps (flows.SETTLEMENT_GAP_FLOWS and
-flows.FARMING_GAP_FLOWS).
+flows.FARMING_GAP_FLOWS). The withdrawal gas rows and flows are evidence of StablecoinWithdrawalSubsidy in the same way.
 
 The discovery reads source, so it cannot see a free function that reads the gas price, a price that a caller passes in
 as a parameter, or pricing that another contract does through an external call. A reviewer asks for those.
 
-Run: python3 -I registry.py <forge test --json results>
+Run: python3 -I registry.py <forge test --json results> [--inventory <forge test --list --json output>]
 """
 
 import functools
@@ -54,8 +64,31 @@ import gen  # noqa: E402
 
 L1 = pathlib.Path(__file__).resolve().parents[1]
 SRC = L1 / "src"
-# The subsidy tests. Each test that an entry names must be one of them. Locally, check.sh runs only these.
-EVIDENCE = "test/**/*Subsidy*"
+# The subsidy tests: each file under this folder, and the files outside it that ALLOWED_OUTSIDE names. Each test that an
+# entry names must be one of them, and each test in the folder must be named. Locally, check.sh runs only these.
+EVIDENCE_DIR = "test/subsidy-check/"
+MIGRATION_OUTSIDE = (
+    "MigrationSubsidy pays a profit to the relayer on purpose, so its tests are different. OX-2438 moves them into the "
+    "check."
+)
+PLAIN_WITHDRAWAL_OUTSIDE = "PlainWithdrawalSubsidy is exempt: OX-2456 removes it and these tests."
+ALLOWED_OUTSIDE = {
+    "test/periphery/migration/MigrationSubsidy.t.sol": MIGRATION_OUTSIDE,
+    "test/periphery/migration/MigrationSubsidy.farmSafety.t.sol": MIGRATION_OUTSIDE,
+    "test/periphery/migration/MigrationSubsidy.relayedExit.t.sol": MIGRATION_OUTSIDE,
+    "test/periphery/ProverSubsidy.t.sol": "ProverSubsidy is exempt: it pays a flat amount and prices no gas. OX-2404 "
+    "removes it.",
+    "test/periphery/PlainWithdrawalSubsidy.t.sol": PLAIN_WITHDRAWAL_OUTSIDE,
+    "test/periphery/PlainWithdrawalSubsidy.modeledTxGas.t.sol": PLAIN_WITHDRAWAL_OUTSIDE,
+    "test/periphery/PlainWithdrawalSubsidy.relayedExit.t.sol": PLAIN_WITHDRAWAL_OUTSIDE,
+}
+# The --match-path of the forge run of check.sh: the subsidy tests.
+FORGE_MATCH = "{" + ",".join((EVIDENCE_DIR + "**", *sorted(ALLOWED_OUTSIDE))) + "}"
+
+
+def in_evidence(path: str, allowed_outside: dict = ALLOWED_OUTSIDE) -> bool:
+    """Whether a test file, by its path under l1-contracts, is one of the subsidy tests."""
+    return path.startswith(EVIDENCE_DIR) or path in allowed_outside
 
 
 @dataclass(frozen=True)
@@ -86,19 +119,59 @@ def suite(path: str, contract: str, *functions: str) -> tuple[str, ...]:
 DEPOSIT_QUOTE = "test/subsidy-check/subsidies/DepositSubsidy.quote.t.sol"
 DEPOSIT_METER = "test/subsidy-check/subsidies/DepositSubsidy.meter.t.sol"
 DEPOSIT_PAYMENT = "test/subsidy-check/subsidies/DepositSubsidy.payment.t.sol"
+DEPOSIT_FARM_SAFETY = "test/subsidy-check/subsidies/DepositSubsidy.farmSafety.t.sol"
+DEPOSIT_ADMIN = "test/subsidy-check/subsidies/DepositSubsidy.admin.t.sol"
+DEPOSIT_RELAYS = "test/subsidy-check/subsidies/DepositSubsidy.executorPath.t.sol"
+DEPOSIT_DEPLOY_ENTRY = "test/subsidy-check/subsidies/DepositSubsidy.deployAndSweep.t.sol"
+DEPOSIT_INTENTS = "test/subsidy-check/subsidies/DepositSubsidy.intentPricing.t.sol"
+DEPOSIT_MINIMUM_CREDIT = "test/subsidy-check/subsidies/DepositSubsidy.minCreditedAmount.t.sol"
+DEPOSIT_CEILINGS = "test/subsidy-check/subsidies/DepositSubsidy.sweepGas.t.sol"
 MIGRATION_QUOTE = "test/subsidy-check/subsidies/MigrationSubsidy.quote.t.sol"
 MIGRATION_FARM_SAFETY = "test/periphery/migration/MigrationSubsidy.farmSafety.t.sol"
+WITHDRAWAL_QUOTE = "test/subsidy-check/subsidies/StablecoinWithdrawalSubsidy.quote.t.sol"
+WITHDRAWAL_METER = "test/subsidy-check/subsidies/StablecoinWithdrawalSubsidy.meter.t.sol"
+WITHDRAWAL_ADMIN = "test/subsidy-check/subsidies/StablecoinWithdrawalSubsidy.admin.t.sol"
+WITHDRAWAL_RELAYS = "test/subsidy-check/subsidies/StablecoinWithdrawalSubsidy.relays.t.sol"
+WITHDRAWAL_FARM_SAFETY = "test/subsidy-check/subsidies/StablecoinWithdrawalSubsidy.farmSafety.t.sol"
+WITHDRAWAL_ROUTES_FORK = "test/subsidy-check/fork/StablecoinWithdrawalSubsidy.routes.fork.t.sol"
 
 
-def gas_row_pins() -> tuple[str, ...]:
+# The farm-safety property (README.md#farm-safety). Each tested subsidy names both tests, which its test contract inherits
+# from SubsidyFarmSafety, except a subsidy in NO_FARM_SAFETY.
+FARM_SAFETY = (
+    "testFuzz_GivenAnyCaller_ThenOnlyARelayerTransactionDrawsFromThePot",
+    "test_GivenEachCaller_ThenOnlyARelayerTransactionDrawsFromThePot",
+)
+NO_FARM_SAFETY = {
+    "MigrationSubsidy": "It pays a profit to the relayer on purpose, so a relayer gains from its own migration. Its "
+    "eligibility tests are in MigrationSubsidy.farmSafety.t.sol until OX-2438 gives it the property.",
+}
+
+
+# The price-feed tests (README.md#pricing-tests). Each tested subsidy that reads a price feed names all of them, except
+# a subsidy in NO_PRICE_FEED_TESTS.
+PRICE_FEED = (
+    "testFuzz_GivenAnyFeedRound_ThenThePriceIsReadOnlyWhileItIsFreshAndNotNegative",
+    "test_GivenAFeedAtTheMaxAge_ThenTheQuoteIsPriced",
+    "test_GivenAFeedOneSecondPastTheMaxAge_ThenTheQuoteIsZero",
+    "test_GivenAFeedDatedOneSecondAhead_ThenTheQuoteIsZero",
+    "test_GivenAZeroFeedAnswer_ThenTheQuoteIsZero",
+    "test_GivenANegativeFeedAnswer_ThenTheQuoteIsZero",
+)
+NO_PRICE_FEED_TESTS = {
+    "MigrationSubsidy": "Its price-feed tests are in test/periphery/migration/MigrationSubsidy.t.sol, outside the "
+    "check. OX-2438 moves them into the check.",
+}
+
+
+def gas_row_pins(path: str, suite_name: str, rows: dict[str, dict]) -> tuple[str, ...]:
     """The fork pin of each gas row."""
-    return tuple(f"{gas_rows.PINS}:{gas_rows.PIN_SUITE}.{gas_rows.pin_test(row)}" for row in sorted(gas_rows.rows()))
+    return tuple(f"{path}:{suite_name}.{gas_rows.pin_test(row)}" for row in sorted(rows))
 
 
-def flow_corner_tests() -> tuple[tuple[str, ...], tuple[Gap, ...]]:
+def flow_corner_tests(found: list, corners: pathlib.Path, suite_name: str) -> tuple[tuple[str, ...], tuple[Gap, ...]]:
     """The corner tests of each mainnet flow that must be live, and a gap for each one that is a known gap."""
-    found, _, _ = flows.flows()
-    suite_id = f"{gen.CORNERS.relative_to(L1)}:{gen.CORNER_SUITE}"
+    suite_id = f"{corners.relative_to(L1)}:{suite_name}"
     tests, gaps = [], []
     for f in found:
         issue = flows.GAP_FLOWS.get(f.id)
@@ -109,13 +182,11 @@ def flow_corner_tests() -> tuple[tuple[str, ...], tuple[Gap, ...]]:
     return tuple(tests), tuple(gaps)
 
 
-LIVE_FLOW_TESTS, GAP_FLOW_TESTS = flow_corner_tests()
-
-
-def flow_settlement_tests() -> tuple[tuple[str, ...], tuple[Gap, ...]]:
+def flow_settlement_tests(
+    found: list, settlements: pathlib.Path, suite_name: str
+) -> tuple[tuple[str, ...], tuple[Gap, ...]]:
     """The settlement and farming tests of each mainnet flow, and a gap for each known settlement or farming gap."""
-    found, _, _ = flows.flows()
-    suite_id = f"{gen.SETTLEMENTS.relative_to(L1)}:{gen.SETTLEMENT_SUITE}"
+    suite_id = f"{settlements.relative_to(L1)}:{suite_name}"
     tests, gaps = [], []
     for f in found:
         for gap_flows, test in ((flows.SETTLEMENT_GAP_FLOWS, gen.settlement_test(f)),
@@ -128,7 +199,36 @@ def flow_settlement_tests() -> tuple[tuple[str, ...], tuple[Gap, ...]]:
     return tuple(tests), tuple(gaps)
 
 
-SETTLEMENT_TESTS, SETTLEMENT_GAP_TESTS = flow_settlement_tests()
+DEPOSIT_FLOWS = flows.flows()[0]
+WITHDRAWAL_FLOWS = flows.withdrawal_flows()[0]
+DEPOSIT_GAS_ROW_PINS = gas_row_pins(gas_rows.PINS, gas_rows.PIN_SUITE, gas_rows.deposit_rows())
+WITHDRAWAL_GAS_ROW_PINS = gas_row_pins(
+    gas_rows.WITHDRAWAL_PINS, gas_rows.WITHDRAWAL_PIN_SUITE, gas_rows.withdrawal_rows()
+)
+# The fork pin of each gas row (README.md#gas-rows). Each tested subsidy names the pin of at least one row, except a
+# subsidy in NO_GAS_ROWS.
+GAS_ROW_PINS = frozenset((*DEPOSIT_GAS_ROW_PINS, *WITHDRAWAL_GAS_ROW_PINS))
+NO_GAS_ROWS = {
+    "MigrationSubsidy": "It meters each migration flow up to a gas ceiling (migrationGasCeiling), and no gas row "
+    "measures the ceilings on the fork. OX-2446 gives the migration flows gas rows, corner tests and settlements.",
+}
+LIVE_FLOW_TESTS, GAP_FLOW_TESTS = flow_corner_tests(DEPOSIT_FLOWS, gen.CORNERS, gen.CORNER_SUITE)
+DEPOSIT_CEILING_TESTS = tuple(
+    f"{gas_rows.PINS}:{gas_rows.PIN_SUITE}.{gas_rows.ceiling_test(row)}"
+    for row in sorted(gas_rows.ceiling_rows())
+    if row not in gas_rows.CEILING_GAP_ROWS
+)
+DEPOSIT_CEILING_GAP_TESTS = tuple(
+    Gap(issue, f"{gas_rows.PINS}:{gas_rows.PIN_SUITE}.{gas_rows.ceiling_test(row)}")
+    for row, issue in sorted(gas_rows.CEILING_GAP_ROWS.items())
+)
+SETTLEMENT_TESTS, SETTLEMENT_GAP_TESTS = flow_settlement_tests(DEPOSIT_FLOWS, gen.SETTLEMENTS, gen.SETTLEMENT_SUITE)
+LIVE_WITHDRAWAL_FLOW_TESTS, GAP_WITHDRAWAL_FLOW_TESTS = flow_corner_tests(
+    WITHDRAWAL_FLOWS, gen.WITHDRAWAL_CORNERS, gen.WITHDRAWAL_CORNER_SUITE
+)
+WITHDRAWAL_SETTLEMENT_TESTS, WITHDRAWAL_SETTLEMENT_GAP_TESTS = flow_settlement_tests(
+    WITHDRAWAL_FLOWS, gen.WITHDRAWAL_SETTLEMENTS, gen.WITHDRAWAL_SETTLEMENT_SUITE
+)
 SETTLEMENT_STATES = "test/subsidy-check/fork/DepositSubsidy.settlementStates.fork.t.sol"
 
 SUBSIDIES = {
@@ -161,6 +261,12 @@ SUBSIDIES = {
                 "test_GivenATargetPayoutAbove2To128_ThenTheSubsidyIsTheCap",
                 "testFuzz_GivenATokenWithAnyDecimals_ThenTheTokenWeiPerEthScalesWithItsDecimals",
                 "test_GivenASixDecimalToken_ThenTheQuotePaysTheGasInTheUnitsOfTheToken",
+                "testFuzz_GivenAnyFeedRound_ThenThePriceIsReadOnlyWhileItIsFreshAndNotNegative",
+                "test_GivenAFeedAtTheMaxAge_ThenTheQuoteIsPriced",
+                "test_GivenAFeedOneSecondPastTheMaxAge_ThenTheQuoteIsZero",
+                "test_GivenAFeedDatedOneSecondAhead_ThenTheQuoteIsZero",
+                "test_GivenAZeroFeedAnswer_ThenTheQuoteIsZero",
+                "test_GivenANegativeFeedAnswer_ThenTheQuoteIsZero",
             ),
             *suite(
                 DEPOSIT_METER,
@@ -174,8 +280,64 @@ SUBSIDIES = {
                 "testFuzz_GivenACeiling_ThenThePricedGasIsAtMostTheCeilingPlusTheFreshBalanceGas",
                 "testFuzz_GivenACeilingOfZero_ThenEveryTokenGetsAZeroCeiling",
                 "testFuzz_GivenATokenThatItDoesNotRoute_ThenTheCeilingIsZero",
+                "testFuzz_GivenARelayerTransaction_ThenTheMeterKeepsTheExecutorContext",
                 "test_GivenARoutedToken_ThenTheCeilingAddsItsAllowances",
-                "testFuzz_GivenEachCallerRelayerAndPayoutCategory_ThenOnlyARelayerTransactionIsMetered",
+                "testFuzz_GivenACeilingForEachIntent_ThenEachIntentGetsItsOwn",
+                "testFuzz_GivenAnyCalldata_ThenTheMeterPricesItAtTheEvmCost",
+                "test_GivenEachLengthOfAPartialWord_ThenTheMeterPricesTheCalldataAtTheEvmCost",
+                "test_GivenZeroPaddedCalldata_ThenTheMeterPricesEachZeroByteAtTheEvmCost",
+            ),
+            *suite(
+                DEPOSIT_FARM_SAFETY,
+                "DepositSubsidyFarmSafetyTest",
+                *FARM_SAFETY,
+                "test_GivenACreditAtTheMinimum_ThenTheRelayIsPaidAsWithNoMinimumAndOneTokenWeiBelowIsNot",
+            ),
+            *suite(
+                DEPOSIT_ADMIN,
+                "DepositSubsidyAdminTest",
+                "test_GivenConstructed_ThenImmutablesDerivedFromGateway",
+                "test_GivenConstructed_ThenPriceFeedStored",
+                "test_GivenConstructed_ThenOwnerIsConstructorArg",
+                "test_GivenZeroOwner_WhenConstructed_ThenReverts",
+                "test_GivenCodelessFeed_WhenConstructed_ThenReverts",
+                "test_GivenFeedWithout8Decimals_WhenConstructed_ThenReverts",
+                "test_GivenInitialCeilings_WhenConstructed_ThenEachIntentHasItsCeiling",
+                "test_GivenOwner_WhenSetDepositConfig_ThenStoresAndAnnounces",
+                "test_GivenNonOwner_WhenSetDepositConfig_ThenReverts",
+                "test_GivenOwner_WhenSetSweepGasCeiling_ThenStoresAndEmits",
+                "test_GivenNonOwner_WhenSetSweepGasCeiling_ThenReverts",
+                "test_GivenOwner_WhenDefundCalled_ThenTransfersFullBalanceToOwner",
+                "test_GivenNonOwner_WhenDefundCalled_ThenReverts",
+            ),
+            *suite(
+                DEPOSIT_RELAYS,
+                "DepositSubsidyExecutorPathTest",
+                "test_GivenZeroPaddedProofs_ThenThePaddingIsPricedAtWhatItCosts",
+            ),
+            *suite(
+                DEPOSIT_DEPLOY_ENTRY,
+                "DepositSubsidyDeployAndSweepTest",
+                "test_GivenACeilingBoundSIPAAlreadyDeployed_WhenDeployAndSweep_ThenItGetsNoDeployAllowance",
+                "test_GivenAnUnknownToken_WhenDeployAndSweepDeploys_ThenNothingIsPriced",
+            ),
+            *suite(
+                DEPOSIT_INTENTS,
+                "DepositSubsidyIntentPricingTest",
+                "test_GivenAnAnswerThatWouldOverflowTheQuote_ThenTheSweepStillLands",
+                "test_GivenAnAddPasskeyCeilingOfZero_ThenAnAddPasskeySweepDrawsNothingWhileADepositSweepIsPaid",
+            ),
+            *suite(
+                DEPOSIT_MINIMUM_CREDIT,
+                "DepositSubsidyMinCreditedAmountUsdcTest",
+                "test_GivenAUsdcCreditBelowTheMinimum_ThenTheSweepLandsWithoutASubsidy",
+                "test_GivenAUsdcCreditAtTheMinimum_ThenItIsPaid",
+            ),
+            *suite(
+                DEPOSIT_CEILINGS,
+                "DepositSubsidySweepGasTest",
+                "test_GivenAWarmResweepThroughTheDeployEntry_ThenItDrawsNoDeployAllowance",
+                "test_GivenTheCheapestRegistration_ThenTheMeterBindsRatherThanTheCeiling",
             ),
             *suite(
                 DEPOSIT_PAYMENT,
@@ -184,7 +346,8 @@ SUBSIDIES = {
                 "test_GivenAnIntentWithACeilingOfZero_WhenAFirstSweepIsRelayed_ThenTheSubsidyPaysNothing",
                 "test_GivenAnIntentWithACeiling_WhenAFirstSweepIsRelayed_ThenTheSubsidyPays",
             ),
-            *gas_row_pins(),
+            *DEPOSIT_GAS_ROW_PINS,
+            *DEPOSIT_CEILING_TESTS,
             *LIVE_FLOW_TESTS,
             *SETTLEMENT_TESTS,
             *suite(
@@ -198,9 +361,11 @@ SUBSIDIES = {
                 "test_GivenAPartlyFundedPot_ThenTheSubsidyIsThePot",
                 "test_GivenTheSusdsResweepWhereItsSubsidyTurnsOff_ThenTheFeeAlonePaysWithNoTransfer",
                 "test_GivenADustyExecutor_ThenARelayerThatHoldsTheTokenGainsNothing",
+                "test_GivenASIPAThatHoldsDai_ThenItsUsdcSweepIsPricedBelowItsGasAndGainsNothing",
             ),
         ),
         gaps=(
+            *DEPOSIT_CEILING_GAP_TESTS,
             *GAP_FLOW_TESTS,
             *SETTLEMENT_GAP_TESTS,
         ),
@@ -236,8 +401,108 @@ SUBSIDIES = {
             ),
         ),
     ),
+    "StablecoinWithdrawalSubsidy": Tested(
+        tests=(
+            *suite(
+                WITHDRAWAL_QUOTE,
+                "StablecoinWithdrawalSubsidyQuoteTest",
+                "testFuzz_GivenAnyInput_ThenTheSubsidyIsAtMostTheGasAboveTheStartPriceTheCapAndThePot",
+                "test_GivenAPriceAboveTheStartPrice_ThenTheNoFarmingBoundIsReachedWithAPositivePayment",
+                "testFuzz_GivenTheEnvelope_ThenTheTipAndTheSubsidyPayTheRequiredPayout",
+                "test_GivenAZeroTipAndAZeroStartPrice_ThenThePayoutLandsExactlyOnTheRequiredPayout",
+                "test_GivenACapAtTheRequiredPayoutLessTheTip_ThenThePayoutLandsExactlyOnTheRequiredPayout",
+                "testFuzz_GivenALiveCorner_ThenEveryLowerPriceAndEverySmallerTransactionIsLive",
+                "test_GivenAPriceAtOrBelowTheStartPrice_ThenTheSubsidyIsZero",
+                "test_GivenNoPricedGasOrNoTokenPrice_ThenTheSubsidyIsZero",
+                "test_GivenTheCapOrThePotBinds_ThenTheSubsidyIsClamped",
+                "test_GivenAFractionalGasCost_ThenItIsRoundedDown",
+                "test_GivenATipAboveTheCap_ThenTheGasPriceIsCappedAtTheBaseFeePlusTheCap",
+                "testFuzz_GivenAnyInputIncludingALargePayout_ThenTheSubsidyIsExactlyTheGasAboveTheStartPrice",
+                "testFuzz_GivenATokenWithAnyDecimals_ThenTheTokenWeiPerEthScalesWithItsDecimals",
+                "test_GivenASixDecimalToken_ThenTheQuotePaysTheGasInTheUnitsOfTheToken",
+                "testFuzz_GivenAnyFeedRound_ThenThePriceIsReadOnlyWhileItIsFreshAndNotNegative",
+                "test_GivenAFeedAtTheMaxAge_ThenTheQuoteIsPriced",
+                "test_GivenAFeedOneSecondPastTheMaxAge_ThenTheQuoteIsZero",
+                "test_GivenAFeedDatedOneSecondAhead_ThenTheQuoteIsZero",
+                "test_GivenAZeroFeedAnswer_ThenTheQuoteIsZero",
+                "test_GivenANegativeFeedAnswer_ThenTheQuoteIsZero",
+            ),
+            *suite(
+                WITHDRAWAL_METER,
+                "StablecoinWithdrawalSubsidyMeterTest",
+                "testFuzz_GivenAnUnclippedRelay_ThenThePricedGasIsTheGrossGasLessTheProtocolRefunds",
+                "test_GivenARefundAboveAFifthOfTheGross_ThenAFifthOfTheGrossIsSubtracted",
+                "test_GivenARefundAtAFifthOfTheGross_ThenTheRefundIsSubtractedWhole",
+                "testFuzz_GivenSoundGasBounds_ThenThePricedGasIsAtMostTheChargedGas",
+                "testFuzz_GivenAnUnpricedRefund_ThenTheOverpricingIsAtMostThatRefund",
+                "test_GivenAnUnpricedRefund_ThenThePricedGasIsAboveTheChargedGas",
+                "testFuzz_GivenACeiling_ThenThePricedGasIsAtMostTheCeilingPlusTheFreshBalanceGas",
+                "testFuzz_GivenARelayerTransaction_ThenTheMeterKeepsTheExecutorContext",
+                "test_GivenEachRouteRecipientGasShareAndCode_ThenTheMeterRefusesOnlyARecipientThatChangesTheGasAfterIt",
+                "testFuzz_GivenAnyCalldata_ThenTheMeterPricesItAtTheEvmCost",
+                "test_GivenEachLengthOfAPartialWord_ThenTheMeterPricesTheCalldataAtTheEvmCost",
+                "test_GivenZeroPaddedCalldata_ThenTheMeterPricesEachZeroByteAtTheEvmCost",
+                "test_GivenEachRouteAndGasShare_ThenTheMeterTakesTheCeilingOfTheRoute",
+                "testFuzz_GivenAnyPayload_ThenTheCeilingFollowsItsRouteAndGasShare",
+                "testFuzz_GivenAPayloadOfAnotherLength_ThenTheMeterReverts",
+                "testFuzz_GivenEachRouteAndBalance_ThenTheRouteRefundIsTheSlotsThatTheRouteRestores",
+                "testFuzz_GivenAnyGasShare_ThenTheGasShareRefundFollowsThePaymentOfTheShare",
+                "test_GivenAGasShare_ThenTheMeterRecordsTheRecipientAndItsEthBalance",
+                "testFuzz_GivenARouteRefund_ThenThePricedGasSubtractsItWithTheProtocolRefunds",
+            ),
+            *suite(
+                WITHDRAWAL_ADMIN,
+                "StablecoinWithdrawalSubsidyAdminTest",
+                "test_GivenZeroOwner_WhenConstructed_ThenReverts",
+                "test_GivenFeedWithoutCode_WhenConstructed_ThenReverts",
+                "test_GivenFeedWithout8Decimals_WhenConstructed_ThenReverts",
+                "test_GivenZeroExecutor_WhenConstructed_ThenReverts",
+                "test_GivenNonOwner_WhenSetPricing_ThenReverts",
+                "test_GivenOwner_WhenSetPricing_ThenRoundTrips",
+                "test_GivenNonOwner_WhenDefund_ThenReverts",
+                "test_GivenOwner_WhenDefund_ThenSweepsFullBalanceToOwner",
+                "test_GivenEmptyReserve_WhenDefund_ThenNoop",
+            ),
+            *suite(
+                WITHDRAWAL_RELAYS,
+                "StablecoinWithdrawalSubsidyRelayPricingTest",
+                "test_GivenAGasPriceAtTheStartPriceAndAFeedThatReverts_ThenTheExitLandsWithoutReadingTheFeed",
+            ),
+            *suite(
+                WITHDRAWAL_RELAYS,
+                "StablecoinWithdrawalSubsidyOperationExecutorHoldsTokenTest",
+                "test_GivenAnOperationExecutorThatHoldsTheToken_ThenTheSubsidyPaysItsGas",
+            ),
+            *suite(WITHDRAWAL_FARM_SAFETY, "StablecoinWithdrawalSubsidyFarmSafetyTest", *FARM_SAFETY),
+            *suite(
+                WITHDRAWAL_ROUTES_FORK,
+                "StablecoinWithdrawalSubsidyRoutesForkTest",
+                "test_GivenTheUsdcRouteWithPsmDust_ThenTheSubsidyPaysItsGas",
+                "test_GivenAZeroTip_ThenTheSubsidyUnderpaysOnlyTheSlotThatTheTipWrites",
+            ),
+            *suite(
+                WITHDRAWAL_ROUTES_FORK,
+                "StablecoinWithdrawalSubsidyRouteRecipientForkTest",
+                "test_GivenAGasShareToARecipientThatMakesARefund_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction",
+                "test_GivenAGasShareToADelegatedEoa_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction",
+                "test_GivenARecipientWithCodeAndNoGasShare_ThenTheSubsidyPaysItsGas",
+                "test_GivenTheRelayerAsTheRecipientOfUsdc_ThenTheSubsidyPaysItsGas",
+                "test_GivenThePotAsTheRecipient_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction",
+                "test_GivenThePsmPocketAsTheRecipientOfUsdc_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction",
+                "test_GivenThe3poolAsTheRecipientOfUsdtAndDonations_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction",
+            ),
+            *WITHDRAWAL_GAS_ROW_PINS,
+            *LIVE_WITHDRAWAL_FLOW_TESTS,
+            *WITHDRAWAL_SETTLEMENT_TESTS,
+        ),
+        gaps=(
+            *GAP_WITHDRAWAL_FLOW_TESTS,
+            *WITHDRAWAL_SETTLEMENT_GAP_TESTS,
+        ),
+    ),
     "PlainWithdrawalSubsidy": Exempt(
-        "OX-1880 replaces its modeled quote with a meter and adds its property tests.",
+        "The plain withdrawal executor pays a modeled quote. OX-2456 removes it when the wallet sends its stablecoin"
+        " withdrawals through the stablecoin withdrawal executor.",
         "696dfd418578",
     ),
     "ProverSubsidy": Exempt("It pays a flat amount per claim that the owner sets. It prices no gas.", "f1d4e85cbca0"),
@@ -252,6 +517,7 @@ DECLARATION = re.compile(r"\b(contract|library|interface)\s+(\w+)\s*(?:is\s+([^{
 IMPORT = re.compile(r"\bimport\b([^;\"']*)[\"']([^\"']*)[\"'][^;]*;")
 IMPORT_NAMES = re.compile(r"\{([^}]*)\}")
 ALIAS = re.compile(r"^(\w+)(?:\s+as\s+(\w+))?$")
+FEED_READ = re.compile(r"\blatestRoundData\s*\(")
 GAS_PRICE_READ = re.compile(r"\btx\s*\.\s*gasprice\b|\bblock\s*\.\s*basefee\b|\b(?:gasprice|basefee)\s*\(\s*\)")
 INTERFACE_SUBSIDY = re.compile(r"I\w*Subsidy")
 ISSUE = re.compile(r"[A-Z]+-\d+")
@@ -439,6 +705,25 @@ def subsidy_contracts(src: pathlib.Path = SRC) -> dict[str, str]:
     return found
 
 
+def feed_readers(src: pathlib.Path = SRC) -> frozenset[str]:
+    """Each contract and library under `src` that reads a price feed (`latestRoundData`), inherits a contract that does,
+    or calls a library that does."""
+    candidates = [u for u in units(src) if u.kind != "interface"]
+    found = {u.name for u in candidates if FEED_READ.search(u.body)}
+    libraries = {u.name for u in candidates if u.kind == "library"}
+    changed = True
+    while changed:
+        changed = False
+        for u in candidates:
+            if u.name in found:
+                continue
+            library = any(lib in libraries and (lib in u.calls or lib in u.uses) for lib in found)
+            if library or any(b in found for b in u.bases):
+                found.add(u.name)
+                changed = True
+    return frozenset(found)
+
+
 def name_clashes(contracts: dict, src: pathlib.Path = SRC) -> list[str]:
     """A problem for each subsidy whose name another contract or library under `src` also declares. The registry and
     the source hashes know each subsidy by its name alone, so another contract with its name could use its entry."""
@@ -452,19 +737,6 @@ def name_clashes(contracts: dict, src: pathlib.Path = SRC) -> list[str]:
         for name in sorted(contracts)
         if len(files.get(name, ())) > 1
     ]
-
-
-def glob_regex(glob: str) -> re.Pattern:
-    """A regex for a path glob where `**/` matches any number of directories and `*` matches within one."""
-    out, i = "", 0
-    while i < len(glob):
-        if glob.startswith("**/", i):
-            out, i = out + "(?:.*/)?", i + 3
-        elif glob[i] == "*":
-            out, i = out + "[^/]*", i + 1
-        else:
-            out, i = out + re.escape(glob[i]), i + 1
-    return re.compile(out + r"\Z")
 
 
 def definitions(path: pathlib.Path, root: pathlib.Path) -> dict[str, list[tuple[str, str]]]:
@@ -537,8 +809,8 @@ def _test_problems(owner: str, test_id: str, results: Results, root: pathlib.Pat
         return [f"{owner}: {test_id} is not a test name of the form path:Contract.function"]
     path, contract, function = m.group("path"), m.group("contract"), m.group("function")
     found = []
-    if not glob_regex(EVIDENCE).match(path):
-        found.append(f"{owner}: {test_id} is outside the subsidy tests ({EVIDENCE}), so check.sh does not run it")
+    if not in_evidence(path):
+        found.append(f"{owner}: {test_id} is outside the subsidy tests ({EVIDENCE_DIR}), so check.sh does not run it")
     if not contract.startswith(owner):
         found.append(f"{owner}: {test_id} is in a test contract that is not named after {owner}")
     matches = results.get(f"{path}:{contract}", function)
@@ -567,24 +839,117 @@ def _test_problems(owner: str, test_id: str, results: Results, root: pathlib.Pat
     return found
 
 
+def location_problems(root: pathlib.Path = L1, allowed_outside: dict = ALLOWED_OUTSIDE) -> list[str]:
+    """A problem for each test file under `root`/test whose name contains Subsidy and that is outside the subsidy tests,
+    and for each file in `allowed_outside` that is gone or has no reason."""
+    found = []
+    for file in sorted((root / "test").rglob("*.sol")):
+        path = file.relative_to(root).as_posix()
+        if "Subsidy" in file.name and not in_evidence(path, allowed_outside):
+            found.append(
+                f"{path} is a subsidy test outside {EVIDENCE_DIR}: move it into {EVIDENCE_DIR}, or allow it by name "
+                "with a reason in ALLOWED_OUTSIDE"
+            )
+    for path, reason in sorted(allowed_outside.items()):
+        if not (root / path).is_file():
+            found.append(f"ALLOWED_OUTSIDE names {path}, which does not exist: remove it")
+        elif not reason.strip():
+            found.append(f"ALLOWED_OUTSIDE allows {path} with no reason")
+    return found
+
+
+def _abstract(path: str, contract: str, root: pathlib.Path) -> bool:
+    """Whether `path` declares `contract` abstract. Forge lists the tests of an abstract contract, but runs them only in
+    the contracts that inherit it."""
+    file = root / path
+    code = COMMENT_OR_STRING.sub(" ", file.read_text()) if file.is_file() else ""
+    return re.search(rf"\babstract\s+contract\s+{re.escape(contract)}\b", code) is not None
+
+
+def inventory_problems(inventory, entries: dict = SUBSIDIES, root: pathlib.Path = L1) -> list[str]:
+    """A problem for each test in the subsidy tests that is in the `forge test --list --json` output and that no entry
+    names, by its path, contract and function. An abstract contract's tests are named in the contracts that inherit
+    it."""
+    if not isinstance(inventory, dict):
+        return ["forge: the test list is not a map of files"]
+    named = set()
+    for entry in entries.values():
+        if isinstance(entry, Tested):
+            named.update(entry.tests, (gap.test for gap in entry.gaps))
+    found = []
+    for path, contracts in sorted(inventory.items()):
+        if not path.startswith(EVIDENCE_DIR):
+            continue
+        if not isinstance(contracts, dict):
+            found.append(f"forge: the test list of {path} is malformed")
+            continue
+        for contract, functions in sorted(contracts.items()):
+            if not isinstance(functions, list) or not all(isinstance(f, str) for f in functions):
+                found.append(f"forge: the test list of {path}:{contract} is malformed")
+                continue
+            if _abstract(path, contract, root):
+                continue
+            for function in sorted(functions):
+                test_id = f"{path}:{contract}.{function}"
+                if test_id not in named:
+                    found.append(
+                        f"{test_id} is in the subsidy tests, but no registry entry names it: name it, or move it out"
+                    )
+    return found
+
+
 def problems(
     raw: dict,
     contracts: dict | None = None,
     entries: dict = SUBSIDIES,
     root: pathlib.Path = L1,
     sources: dict | None = None,
+    no_farm_safety: dict = NO_FARM_SAFETY,
+    inventory=None,
+    no_gas_rows: dict = NO_GAS_ROWS,
+    gas_row_pins: frozenset = GAS_ROW_PINS,
+    readers: frozenset | None = None,
+    no_price_feed: dict = NO_PRICE_FEED_TESTS,
 ) -> list[str]:
-    """The problems of the registry. With no `contracts`, it reads l1-contracts/src for them and for `sources`."""
+    """The problems of the registry. With no `contracts`, it reads l1-contracts/src for them, for `sources` and for the
+    price-feed `readers`, and l1-contracts/test for the location of the subsidy tests. With an `inventory`, each
+    subsidy test in it must be named."""
     found = []
     if contracts is None:
         contracts = subsidy_contracts()
         sources = source_hashes() if sources is None else sources
+        readers = feed_readers() if readers is None else readers
         found += name_clashes(contracts)
+        found += location_problems(root)
+    if inventory is not None:
+        found += inventory_problems(inventory, entries, root)
     sources = sources or {}
     for name in sorted(contracts.keys() - entries.keys()):
         found.append(f"{name} is a subsidy ({contracts[name]}) with no entry in the registry: test or exempt it")
     for name in sorted(entries.keys() - contracts.keys()):
         found.append(f"the registry names {name}, which is not a subsidy under l1-contracts/src")
+    for name, reason in sorted(no_farm_safety.items()):
+        if not isinstance(entries.get(name), Tested):
+            found.append(f"{name} has no farm-safety property, but it is not a tested subsidy in the registry")
+        elif not reason.strip():
+            found.append(f"{name}: has no farm-safety property and gives no reason")
+    for name, reason in sorted(no_gas_rows.items()):
+        entry = entries.get(name)
+        if not isinstance(entry, Tested):
+            found.append(f"{name} has no gas rows, but it is not a tested subsidy in the registry")
+        elif not ISSUE.search(reason):
+            found.append(f"{name}: has no gas rows and its reason names no Linear issue")
+        elif gas_row_pins.intersection(entry.tests):
+            found.append(f"{name}: names a gas-row pin, so remove it from NO_GAS_ROWS")
+    readers = readers or frozenset()
+    for name, reason in sorted(no_price_feed.items()):
+        entry = entries.get(name)
+        if not isinstance(entry, Tested):
+            found.append(f"{name} has no price-feed tests, but it is not a tested subsidy in the registry")
+        elif name not in readers:
+            found.append(f"{name}: reads no price feed, so remove it from NO_PRICE_FEED_TESTS")
+        elif not ISSUE.search(reason):
+            found.append(f"{name}: has no price-feed tests and its reason names no Linear issue")
     results = Results(raw)
     found += results.problems
     named: dict[str, str] = {}
@@ -600,6 +965,25 @@ def problems(
             continue
         if not entry.tests:
             found.append(f"{name}: names no test")
+        if name not in no_gas_rows and not gas_row_pins.intersection(entry.tests):
+            found.append(
+                f"{name}: names no gas-row pin: give each of its flows a row in gas.json (README.md#gas-rows), "
+                "or a reason with its Linear issue in NO_GAS_ROWS"
+            )
+        functions = {m.group("function") for m in map(TEST_ID.match, entry.tests) if m}
+        if name not in no_farm_safety:
+            for function in FARM_SAFETY:
+                if function not in functions:
+                    found.append(
+                        f"{name}: names no {function}: give it the farm-safety property (README.md#farm-safety)"
+                    )
+        if name in readers and name not in no_price_feed:
+            for function in PRICE_FEED:
+                if function not in functions:
+                    found.append(
+                        f"{name}: reads a price feed and names no {function}: give it the price-feed tests "
+                        "(README.md#pricing-tests), or a reason with its Linear issue in NO_PRICE_FEED_TESTS"
+                    )
         for test_id in (*entry.tests, *(gap.test for gap in entry.gaps)):
             if test_id in named:
                 found.append(f"{name}: {test_id} is named twice (also by {named[test_id]})")
@@ -629,15 +1013,26 @@ def failures(raw: dict) -> list[str]:
     return lines
 
 
-def main() -> None:
+def _read(path: str, what: str):
     try:
-        raw = json.loads(pathlib.Path(sys.argv[1]).read_text())
+        return json.loads(pathlib.Path(path).read_text())
     except (OSError, ValueError) as error:
-        print(f"registry: cannot read the forge results {sys.argv[1]}: {error}", file=sys.stderr)
+        print(f"registry: cannot read the {what} {path}: {error}", file=sys.stderr)
         sys.exit(1)
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    inventory = None
+    if len(args) == 3 and args[1] == "--inventory":
+        inventory = _read(args[2], "forge test list")
+    elif len(args) != 1:
+        print("usage: registry.py <forge results> [--inventory <forge test list>]", file=sys.stderr)
+        sys.exit(2)
+    raw = _read(args[0], "forge results")
     for line in failures(raw):
         print(line, file=sys.stderr)
-    found = problems(raw)
+    found = problems(raw, inventory=inventory)
     for problem in found:
         print(f"registry: {problem}", file=sys.stderr)
     tested = [name for name, entry in SUBSIDIES.items() if isinstance(entry, Tested)]

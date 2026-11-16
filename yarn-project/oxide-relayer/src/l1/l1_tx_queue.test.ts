@@ -15,7 +15,7 @@ import {
 } from 'viem';
 
 import { LogRecorder } from '../log_recorder.js';
-import { L1TxQueue, type SendL1Tx, type SentL1Tx, isAboveMaxFeePerGas } from './l1_tx_queue.js';
+import { L1TxQueue, L1TxQueueStoppedError, type SendL1Tx, type SentL1Tx, isAboveMaxFeePerGas } from './l1_tx_queue.js';
 
 const ADDRESS: Address = '0x00000000000000000000000000000000000000aa';
 const REQUEST = { to: '0x0000000000000000000000000000000000000001', data: '0x' } satisfies TransactionRequestEIP1559;
@@ -412,6 +412,32 @@ describe('L1TxQueue', () => {
     await queue.stop();
     await rejected;
     await expect(send(queue)).rejects.toThrow('is stopped');
+  });
+
+  it('starts no RPC read after the queue stops while a monitor read is in progress', async () => {
+    const queue = makeQueue();
+    const tx = await send(queue);
+    let release = () => {};
+    let held = false;
+    chain.client.getBlockNumber.mockImplementationOnce(() => {
+      held = true;
+      return new Promise(resolve => {
+        release = () => resolve(chain.blockNumber);
+      });
+    });
+    while (!held) {
+      await sleep(1);
+    }
+    await queue.stop();
+    const reads = () =>
+      chain.client.getBlockNumber.mock.calls.length +
+      chain.client.getTransactionCount.mock.calls.length +
+      chain.client.getTransactionReceipt.mock.calls.length +
+      chain.client.getBlock.mock.calls.length;
+    const readsAtStop = reads();
+    release();
+    await expect(tx.settled).rejects.toBeInstanceOf(L1TxQueueStoppedError);
+    expect(reads()).toBe(readsAtStop);
   });
 
   it('rejects an invalid block window', () => {

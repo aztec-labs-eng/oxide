@@ -57,10 +57,12 @@ done
 }
 
 # The host reads its release only on service start, so a runtime update onto a running watcher must restart it.
+# Old release images fill the root disk. Prune them before the restart, while the running watcher keeps its image.
 parameters=$(jq -nc '{commands: [
   "set -e",
   "mountpoint -q /var/lib/oxide-resolver",
   "systemctl enable oxide-resolver-watcher.service",
+  "docker image prune -af || true",
   "systemctl restart oxide-resolver-watcher.service",
   "for attempt in $(seq 1 36); do curl -fsS http://127.0.0.1:8081/health >/dev/null && exit 0; sleep 5; done",
   "journalctl -u oxide-resolver-watcher.service -n 20 --no-pager >&2",

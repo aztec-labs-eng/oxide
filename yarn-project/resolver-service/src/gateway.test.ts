@@ -8,9 +8,11 @@ import type { ProxyKind, ResolverConfig, ResolverMode } from './config.js';
 import {
   type GatewayDeps,
   GatewayError,
+  ResolveStageError,
   type RunningGateway,
   UndepositablePortalError,
   UnexpectedSenderError,
+  UnknownNameError,
   classifyResolveError,
   computeResolveResponse,
   decodeNameHash,
@@ -27,19 +29,38 @@ const REGISTRY_ADDRESS = '0x00000000000000000000000000000000000000cc';
 const NAME_HASH = '0x00000000000000000000000000000000000000000000000000000000deadbeef' as Hex;
 const RESOLVE_RESPONSE = '0x1234' as Hex;
 
-/** A well-formed CCIP `resolve(name, addr(node))` calldata blob for NAME_HASH. */
-function resolveCallData(): Hex {
-  const inner = encodeFunctionData({
+/** A CCIP `resolve(name, data)` calldata blob; `data` defaults to the well-formed `addr(NAME_HASH)` call. */
+function resolveCallData(
+  data: Hex = encodeFunctionData({
     abi: parseAbi(['function addr(bytes32 node) view returns (address)']),
     functionName: 'addr',
     args: [NAME_HASH],
-  });
+  }),
+): Hex {
   return encodeFunctionData({
     abi: parseAbi(['function resolve(bytes name, bytes data) view returns (bytes)']),
     functionName: 'resolve',
-    args: ['0x6f78696465' as Hex, inner],
+    args: ['0x6f78696465' as Hex, data],
   });
 }
+
+const RESOLVE_SELECTOR = '0x9061b923';
+
+function abiWord(value: bigint): string {
+  return value.toString(16).padStart(64, '0');
+}
+
+const MALFORMED_DATA: Record<string, string> = {
+  'an unknown selector': '0xdeadbeef',
+  'empty calldata': '0x',
+  'a word that is not hex': 'HEAD',
+  'an escaped character': '%7Bd',
+  'a truncated selector': '0x9061b9',
+  'a selector with no arguments': RESOLVE_SELECTOR,
+  'an out-of-range offset': `${RESOLVE_SELECTOR}${'f'.repeat(64)}${abiWord(0x40n)}`,
+  'an out-of-bounds offset': `${RESOLVE_SELECTOR}${abiWord(0x1000n)}${abiWord(0x40n)}`,
+  'a wrapped call that is not addr(bytes32)': resolveCallData('0xdeadbeef'),
+};
 
 function fakeGet(url: string): IncomingMessage {
   return { method: 'GET', url } as IncomingMessage;
@@ -73,6 +94,8 @@ describe('parseRequest', () => {
     await expect(parseRequest(fakePost(JSON.stringify({ sender: SIPA_RESOLVER })))).rejects.toMatchObject({
       status: 400,
     });
+    await expect(parseRequest(fakePost('{"sender":'))).rejects.toMatchObject({ status: 400 });
+    await expect(parseRequest(fakePost('null'))).rejects.toMatchObject({ status: 400 });
   });
 
   it('rejects other methods', async () => {
@@ -110,6 +133,7 @@ type RoundTrip = {
   limiterCalls: { ip: string; nameHash: string }[];
   /** The outcome of each resolve, in the order the gateway records it. */
   outcomes: string[];
+  errorLogs: string[];
   url: string;
 };
 
@@ -121,8 +145,6 @@ async function startStubbedGateway(opts: {
   heartbeatReads?: { count: number };
   now?: () => Date;
   resolve?: GatewayDeps['resolve'];
-  /** What the stubbed NameRegistry's `resolver` returns; defaults to SIPA_RESOLVER. */
-  resolver?: string;
 }): Promise<RoundTrip> {
   const limiterCalls: RoundTrip['limiterCalls'] = [];
   const rateLimiter: RateLimiter = {
@@ -149,19 +171,13 @@ async function startStubbedGateway(opts: {
     pollIntervalMs: 1000,
   } as ResolverConfig;
 
-  // The sender check reads only `resolver`.
   const publicClient = {
-    readContract: ({ functionName }: { functionName: string }) => {
-      switch (functionName) {
-        case 'resolver':
-          return Promise.resolve(opts.resolver ?? SIPA_RESOLVER);
-        default:
-          return Promise.reject(new Error(`unexpected readContract: ${functionName}`));
-      }
-    },
+    readContract: ({ functionName }: { functionName: string }) =>
+      Promise.reject(new Error(`unexpected readContract: ${functionName}`)),
   } as unknown as PublicClient;
 
   const outcomes: string[] = [];
+  const errorLogs: string[] = [];
   const gateway = await startGateway(config, store, rateLimiter, publicClient, {
     resolve: opts.resolve ?? (() => Promise.resolve(RESOLVE_RESPONSE)),
     now: opts.now ?? (() => HEARTBEAT),
@@ -169,8 +185,12 @@ async function startStubbedGateway(opts: {
       resolveCompleted: (outcome: string) => outcomes.push(outcome),
       flushBounded: () => Promise.resolve(),
     } as never,
+    log: {
+      info: () => {},
+      error: (message: string) => errorLogs.push(message),
+    } as never,
   });
-  return { gateway, limiterCalls, outcomes, url: `http://127.0.0.1:${gateway.port}` };
+  return { gateway, limiterCalls, outcomes, errorLogs, url: `http://127.0.0.1:${gateway.port}` };
 }
 
 const HEARTBEAT = new Date('2026-08-22T12:34:56.789Z');
@@ -261,6 +281,61 @@ describe('gateway HTTP round-trip', () => {
       const body = await res.text();
       expect(body).not.toContain(key);
       expect((JSON.parse(body) as { message: string }).message).toContain('Status: 429\nURL: <infura-url>');
+    } finally {
+      await t.gateway.close();
+    }
+  });
+
+  it('answers 400 to a request that it cannot decode, and logs no error', async () => {
+    const t = await startStubbedGateway({ heartbeat: HEARTBEAT });
+    try {
+      const statuses: Record<string, number> = {};
+      for (const [shape, data] of Object.entries(MALFORMED_DATA)) {
+        statuses[shape] = (await fetch(`${t.url}/${SIPA_RESOLVER}/${data}.json`)).status;
+      }
+      statuses['a POST body that is not JSON'] = (await fetch(t.url, { method: 'POST', body: '{"sender":' })).status;
+
+      expect(Object.entries(statuses).filter(([, status]) => status !== 400)).toEqual([]);
+      expect(new Set(t.outcomes)).toEqual(new Set(['invalid_request']));
+      expect(t.errorLogs).toEqual([]);
+      expect(t.limiterCalls).toEqual([]);
+    } finally {
+      await t.gateway.close();
+    }
+  });
+
+  it('answers 404 to a name that has no record, and logs no error', async () => {
+    const t = await startStubbedGateway({
+      heartbeat: HEARTBEAT,
+      resolve: () => Promise.reject(new UnknownNameError(`name not registered: ${NAME_HASH}`)),
+    });
+    try {
+      const res = await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`);
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ message: `name not registered: ${NAME_HASH}` });
+      expect(t.outcomes).toEqual(['unknown_name']);
+      expect(t.errorLogs).toEqual([]);
+    } finally {
+      await t.gateway.close();
+    }
+  });
+
+  it('answers 500 to a store, proof, or RPC failure, and logs it as an error', async () => {
+    const failures = [
+      new ResolveStageError('store', new Error('connection reset')),
+      new ResolveStageError('proof', new Error('prover exited')),
+      new Error('HTTP request failed.'),
+    ];
+    let next = 0;
+    const t = await startStubbedGateway({ heartbeat: HEARTBEAT, resolve: () => Promise.reject(failures[next++]) });
+    try {
+      const statuses: number[] = [];
+      for (const _ of failures) {
+        statuses.push((await fetch(`${t.url}/${SIPA_RESOLVER}/${resolveCallData()}.json`)).status);
+      }
+      expect(statuses).toEqual([500, 500, 500]);
+      expect(t.outcomes).toEqual(['store_error', 'proof_error', 'internal_error']);
+      expect(t.errorLogs).toHaveLength(3);
     } finally {
       await t.gateway.close();
     }

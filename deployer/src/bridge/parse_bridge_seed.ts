@@ -43,8 +43,10 @@ export type BridgePolicies = {
   };
   pricing: {
     withdrawalSubsidyStartPriceWei: string;
+    stablecoinWithdrawalSubsidyStartPriceWei: string;
     refundSubsidyStartPriceWei: string;
     maxSubsidyPerWithdrawal: string;
+    maxSubsidyPerStablecoinWithdrawal: string;
     maxSubsidyPerRefund: string;
     subsidyPerProverClaim: string;
   };
@@ -184,8 +186,10 @@ export function parseSeedDocument(value: unknown): BridgeSeedDocument {
   );
   const pricing = policyFields(policies.pricing, 'policies.pricing', [
     'withdrawalSubsidyStartPriceWei',
+    'stablecoinWithdrawalSubsidyStartPriceWei',
     'refundSubsidyStartPriceWei',
     'maxSubsidyPerWithdrawal',
+    'maxSubsidyPerStablecoinWithdrawal',
     'maxSubsidyPerRefund',
     'subsidyPerProverClaim',
   ]);

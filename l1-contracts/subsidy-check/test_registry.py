@@ -26,8 +26,8 @@ from registry import Exempt, Gap, Tested  # noqa: E402
 PRICED = "contract DepositSubsidy { function price() internal view returns (uint256) { return tx.gasprice; } }"
 FEE_MATH = "library FeeMath { function price() internal view returns (uint256) { return block.basefee; } }"
 FIXTURE = json.loads((HERE / "fixtures" / "forge-results.json").read_text())
-SUITE = "test/periphery/tmpfixture/FixtureSubsidy.t.sol:FixtureSubsidyTest"
-FIXTURE_SOURCE = """import {FixtureHelpers} from "@test/periphery/tmpfixture/FixtureHelpers.sol";
+SUITE = "test/subsidy-check/tmpfixture/FixtureSubsidy.t.sol:FixtureSubsidyTest"
+FIXTURE_SOURCE = """import {FixtureHelpers} from "@test/subsidy-check/tmpfixture/FixtureHelpers.sol";
 contract FixtureSubsidyTest is FixtureHelpers {
   modifier large(uint256 _x) { vm.assume(_x > 1); _; }
   function testFuzz_GivenAFuzzTest_ThenItRuns(uint256 _x) external pure { assertLe(_small(_x), 10, "b"); }
@@ -36,6 +36,10 @@ contract FixtureSubsidyTest is FixtureHelpers {
   function testFuzz_GivenAFuzzTest_ThenItAssumesInAHelper(uint256 _x) external pure { _large(_x); }
   function testFuzz_GivenAFuzzTest_ThenItAssumesInAModifier(uint256 _x) external pure large(_x) {}
   function testFuzz_GivenAFuzzTest_ThenItAssumesWithForgeStd(address _a) external pure { assumeNotZeroAddress(_a); }
+  function testFuzz_GivenAnyCaller_ThenOnlyARelayerTransactionDrawsFromThePot(uint256 _x) external pure { _small(_x); }
+  function testFuzz_GivenAnyFeedRound_ThenThePriceIsReadOnlyWhileItIsFreshAndNotNegative(uint256 _x) external pure {
+    _small(_x);
+  }
 }
 """
 FIXTURE_HELPERS = """contract FixtureHelpers {
@@ -154,10 +158,43 @@ class Discovery(unittest.TestCase):
         self.assertEqual(found, {})
 
 
+def readers(**files: str) -> frozenset:
+    with tempfile.TemporaryDirectory() as src:
+        for name, code in files.items():
+            (pathlib.Path(src) / f"{name}.sol").write_text(code)
+        return registry.feed_readers(pathlib.Path(src))
+
+
+FEED_READ = (
+    "contract DepositSubsidy { function price() internal view returns (int256 a) { (, a,,,) = FEED.latestRoundData(); "
+    "} }"
+)
+FEED_LIB = (
+    "library FeedLib { function read(address f) internal view returns (int256 a) { (, a,,,) = "
+    "AggregatorV3Interface(f).latestRoundData(); } }"
+)
+
+
+class FeedReaders(unittest.TestCase):
+    def test_a_contract_that_reads_a_feed_its_subclass_and_a_caller_of_a_feed_library_read_a_feed(self):
+        found = readers(
+            a=FEED_READ,
+            b="contract Reward is DepositSubsidy {}",
+            c=FEED_LIB,
+            d="contract Pays { function f(address x) external view returns (int256) { return FeedLib.read(x); } }",
+            e="contract Plain { function f() external pure returns (uint256) { return 1; } }",
+            f='contract Quiet {\n  // FEED.latestRoundData()\n  string s = "latestRoundData()";\n}',
+        )
+        self.assertEqual(found, frozenset({"DepositSubsidy", "Reward", "FeedLib", "Pays"}))
+
+    def test_an_interface_that_declares_latest_round_data_does_not_read_a_feed(self):
+        self.assertEqual(readers(a="interface AggregatorV3Interface { function latestRoundData() external view; }"), set())
+
+
 class Evidence(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.TemporaryDirectory()
-        path = pathlib.Path(self.root.name) / "test/periphery/tmpfixture/FixtureSubsidy.t.sol"
+        path = pathlib.Path(self.root.name) / "test/subsidy-check/tmpfixture/FixtureSubsidy.t.sol"
         path.parent.mkdir(parents=True)
         path.write_text(FIXTURE_SOURCE)
         (path.parent / "FixtureHelpers.sol").write_text(FIXTURE_HELPERS)
@@ -165,9 +202,34 @@ class Evidence(unittest.TestCase):
     def tearDown(self):
         self.root.cleanup()
 
-    def problems(self, entry, raw=None, name="FixtureSubsidy"):
+    def problems(
+        self,
+        entry,
+        raw=None,
+        name="FixtureSubsidy",
+        no_farm_safety=None,
+        no_gas_rows=None,
+        pins=None,
+        readers=frozenset(),
+        no_price_feed=None,
+    ):
         raw = FIXTURE if raw is None else raw
-        return registry.problems(raw, {name: "test"}, {name: entry}, pathlib.Path(self.root.name))
+        if no_farm_safety is None:
+            no_farm_safety = {name: "a fixture without the property"} if isinstance(entry, Tested) else {}
+        if no_gas_rows is None:
+            no_gas_rows = {name: "a fixture without gas rows, OX-1"} if isinstance(entry, Tested) else {}
+        return registry.problems(
+            raw,
+            {name: "test"},
+            {name: entry},
+            pathlib.Path(self.root.name),
+            {},
+            no_farm_safety,
+            no_gas_rows=no_gas_rows,
+            gas_row_pins=frozenset() if pins is None else pins,
+            readers=readers,
+            no_price_feed={} if no_price_feed is None else no_price_feed,
+        )
 
     def test_an_entry_with_passing_evidence_is_accepted(self):
         entry = Tested(
@@ -265,7 +327,9 @@ class Evidence(unittest.TestCase):
             entries = {"FixtureSubsidy": Exempt("a reason", source)}
             sources = {"FixtureSubsidy": "abc123abc123"}
             root = pathlib.Path(self.root.name)
-            return registry.problems(FIXTURE, {"FixtureSubsidy": "test"}, entries, root, sources)
+            return registry.problems(
+                FIXTURE, {"FixtureSubsidy": "test"}, entries, root, sources, {}, no_gas_rows={}, no_price_feed={}
+            )
 
         self.assertEqual(found("abc123abc123"), [])
         assert_refused(self, found("000000000000"), "FixtureSubsidy", "abc123abc123")
@@ -287,6 +351,90 @@ class Evidence(unittest.TestCase):
         self.assertEqual(registry.source_hash("a  b\n\tc"), registry.source_hash("a b c"))
         self.assertNotEqual(registry.source_hash("a b c"), registry.source_hash("a b d"))
 
+    def farm_safety_results(self):
+        raw = copy.deepcopy(FIXTURE)
+        tests = raw[SUITE]["test_results"]
+        fuzz, fixed = registry.FARM_SAFETY
+        tests[f"{fuzz}(uint256)"] = tests["testFuzz_GivenAFuzzTest_ThenItRuns(uint256)"]
+        tests[f"{fixed}()"] = tests["test_GivenAUnitTest_ThenItPasses()"]
+        return raw
+
+    def test_an_entry_with_the_farm_safety_property_is_accepted(self):
+        entry = Tested(tuple(test(function) for function in registry.FARM_SAFETY))
+        self.assertEqual(self.problems(entry, self.farm_safety_results(), no_farm_safety={}), [])
+
+    def test_an_entry_without_the_farm_safety_property_is_refused(self):
+        fuzz, fixed = registry.FARM_SAFETY
+        raw = self.farm_safety_results()
+        assert_refused(self, self.problems(Tested((test(fixed),)), raw, no_farm_safety={}), "FixtureSubsidy", fuzz)
+        assert_refused(self, self.problems(Tested((test(fuzz),)), raw, no_farm_safety={}), "FixtureSubsidy", fixed)
+
+    def test_an_entry_without_the_farm_safety_property_needs_a_reason(self):
+        passing = Tested((test("test_GivenAUnitTest_ThenItPasses"),))
+        assert_refused(self, self.problems(passing, no_farm_safety={"FixtureSubsidy": "  "}), "FixtureSubsidy")
+        found = self.problems(passing, no_farm_safety={"FixtureSubsidy": "r", "GoneSubsidy": "r"})
+        assert_refused(self, found, "GoneSubsidy")
+        assert_refused(self, self.problems(Exempt("r"), no_farm_safety={"FixtureSubsidy": "r"}), "FixtureSubsidy")
+
+    def test_an_entry_with_a_gas_row_pin_is_accepted(self):
+        pin = test("test_GivenAUnitTest_ThenItPasses")
+        self.assertEqual(self.problems(Tested((pin,)), no_gas_rows={}, pins=frozenset({pin})), [])
+
+    def test_an_entry_without_a_gas_row_pin_is_refused(self):
+        passing = Tested((test("test_GivenAUnitTest_ThenItPasses"),))
+        other = frozenset({test("testFuzz_GivenAFuzzTest_ThenItRuns")})
+        assert_refused(self, self.problems(passing, no_gas_rows={}, pins=other), "FixtureSubsidy", "gas.json")
+
+    def test_an_entry_without_gas_rows_needs_a_reason_with_its_issue(self):
+        pin = test("test_GivenAUnitTest_ThenItPasses")
+        passing = Tested((pin,))
+        for reason in ("  ", "a reason with no issue"):
+            assert_refused(self, self.problems(passing, no_gas_rows={"FixtureSubsidy": reason}), "FixtureSubsidy")
+        found = self.problems(passing, no_gas_rows={"FixtureSubsidy": "r OX-1", "GoneSubsidy": "r OX-1"})
+        assert_refused(self, found, "GoneSubsidy")
+        assert_refused(self, self.problems(Exempt("r"), no_gas_rows={"FixtureSubsidy": "r OX-1"}), "FixtureSubsidy")
+        found = self.problems(passing, no_gas_rows={"FixtureSubsidy": "r OX-1"}, pins=frozenset({pin}))
+        assert_refused(self, found, "FixtureSubsidy", "NO_GAS_ROWS")
+
+    def price_feed_results(self):
+        raw = copy.deepcopy(FIXTURE)
+        tests = raw[SUITE]["test_results"]
+        fuzz, *fixed = registry.PRICE_FEED
+        tests[f"{fuzz}(uint256)"] = tests["testFuzz_GivenAFuzzTest_ThenItRuns(uint256)"]
+        for function in fixed:
+            tests[f"{function}()"] = tests["test_GivenAUnitTest_ThenItPasses()"]
+        return raw
+
+    def test_a_feed_reader_with_the_price_feed_tests_is_accepted(self):
+        entry = Tested(tuple(test(function) for function in registry.PRICE_FEED))
+        readers = frozenset({"FixtureSubsidy"})
+        self.assertEqual(self.problems(entry, self.price_feed_results(), readers=readers), [])
+
+    def test_a_feed_reader_without_a_price_feed_test_is_refused(self):
+        raw = self.price_feed_results()
+        readers = frozenset({"FixtureSubsidy"})
+        for missing in registry.PRICE_FEED:
+            entry = Tested(tuple(test(function) for function in registry.PRICE_FEED if function != missing))
+            assert_refused(self, self.problems(entry, raw, readers=readers), "FixtureSubsidy", missing)
+
+    def test_a_subsidy_that_reads_no_feed_needs_no_price_feed_tests(self):
+        self.assertEqual(self.problems(Tested((test("test_GivenAUnitTest_ThenItPasses"),))), [])
+
+    def test_a_feed_reader_without_price_feed_tests_needs_a_reason_with_its_issue(self):
+        passing = Tested((test("test_GivenAUnitTest_ThenItPasses"),))
+        readers = frozenset({"FixtureSubsidy"})
+        found = self.problems(passing, readers=readers, no_price_feed={"FixtureSubsidy": "r OX-1"})
+        self.assertEqual(found, [])
+        for reason in ("  ", "a reason with no issue"):
+            found = self.problems(passing, readers=readers, no_price_feed={"FixtureSubsidy": reason})
+            assert_refused(self, found, "FixtureSubsidy")
+        found = self.problems(passing, readers=readers, no_price_feed={"FixtureSubsidy": "r OX-1", "GoneSubsidy": "r OX-1"})
+        assert_refused(self, found, "GoneSubsidy")
+        found = self.problems(passing, no_price_feed={"FixtureSubsidy": "r OX-1"})
+        assert_refused(self, found, "FixtureSubsidy", "NO_PRICE_FEED_TESTS")
+        found = self.problems(Exempt("r"), readers=readers, no_price_feed={"FixtureSubsidy": "r OX-1"})
+        assert_refused(self, found, "FixtureSubsidy")
+
     def test_a_stale_entry_is_refused(self):
         found = registry.problems(FIXTURE, {}, {"GoneSubsidy": Exempt("r")}, pathlib.Path(self.root.name))
         assert_refused(self, found, "GoneSubsidy")
@@ -294,6 +442,79 @@ class Evidence(unittest.TestCase):
     def test_a_subsidy_with_no_entry_is_refused(self):
         found = registry.problems(FIXTURE, {"NewSubsidy": "test"}, {}, pathlib.Path(self.root.name))
         assert_refused(self, found, "NewSubsidy")
+
+
+class Location(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.path = pathlib.Path(self.root.name)
+
+    def tearDown(self):
+        self.root.cleanup()
+
+    def write(self, *paths):
+        for path in paths:
+            (self.path / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.path / path).write_text("contract C {}")
+
+    def test_a_nested_file_in_the_check_is_a_subsidy_test_and_a_file_outside_is_not(self):
+        self.assertTrue(registry.in_evidence("test/subsidy-check/subsidies/DepositSubsidy.quote.t.sol", {}))
+        self.assertFalse(registry.in_evidence("test/periphery/DepositSubsidy.t.sol", {}))
+        self.assertTrue(registry.in_evidence("test/periphery/DepositSubsidy.t.sol", {"test/periphery/DepositSubsidy.t.sol": "r"}))
+
+    def test_a_subsidy_test_file_outside_the_check_is_refused(self):
+        self.write("test/subsidy-check/subsidies/NewSubsidy.t.sol", "test/periphery/NewSubsidy.t.sol", "test/periphery/Other.t.sol")
+        found = registry.location_problems(self.path, {})
+        assert_refused(self, found, "test/periphery/NewSubsidy.t.sol")
+        self.assertEqual(len(found), 1, found)
+
+    def test_a_file_that_is_allowed_by_name_is_accepted(self):
+        self.write("test/periphery/NewSubsidy.t.sol")
+        self.assertEqual(registry.location_problems(self.path, {"test/periphery/NewSubsidy.t.sol": "a reason"}), [])
+
+    def test_an_allowance_that_is_stale_or_has_no_reason_is_refused(self):
+        self.write("test/periphery/NewSubsidy.t.sol")
+        assert_refused(self, registry.location_problems(self.path, {"test/periphery/NewSubsidy.t.sol": " "}), "NewSubsidy")
+        found = registry.location_problems(self.path, {"test/periphery/NewSubsidy.t.sol": "r", "test/periphery/GoneSubsidy.t.sol": "r"})
+        assert_refused(self, found, "test/periphery/GoneSubsidy.t.sol")
+
+
+class Inventory(unittest.TestCase):
+    PATH = "test/subsidy-check/subsidies/FixtureSubsidy.t.sol"
+
+    def entries(self, *tests):
+        return {"FixtureSubsidy": Tested(tuple(f"{self.PATH}:{t}" for t in tests))}
+
+    def test_an_inventory_that_the_entries_name_is_accepted(self):
+        inventory = {self.PATH: {"FixtureSubsidyTest": ["test_A", "test_B"]}, "test/periphery/Other.t.sol": {"O": ["test_C"]}}
+        entries = self.entries("FixtureSubsidyTest.test_A", "FixtureSubsidyTest.test_B")
+        self.assertEqual(registry.inventory_problems(inventory, entries), [])
+
+    def test_a_test_in_the_check_that_no_entry_names_is_refused(self):
+        inventory = {self.PATH: {"FixtureSubsidyTest": ["test_A", "test_B"]}}
+        found = registry.inventory_problems(inventory, self.entries("FixtureSubsidyTest.test_A"))
+        assert_refused(self, found, f"{self.PATH}:FixtureSubsidyTest.test_B")
+
+    def test_a_test_with_the_name_of_a_named_test_in_another_contract_is_refused(self):
+        inventory = {self.PATH: {"FixtureSubsidyTest": ["test_A"], "FixtureSubsidyOtherTest": ["test_A"]}}
+        found = registry.inventory_problems(inventory, self.entries("FixtureSubsidyTest.test_A"))
+        assert_refused(self, found, f"{self.PATH}:FixtureSubsidyOtherTest.test_A")
+
+    def test_the_tests_of_an_abstract_contract_are_named_in_the_contracts_that_inherit_it(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = pathlib.Path(root) / "test/subsidy-check/subsidies/Base.sol"
+            path.parent.mkdir(parents=True)
+            path.write_text("abstract contract FixtureSubsidyBase { function test_A() external {} }")
+            inventory = {"test/subsidy-check/subsidies/Base.sol": {"FixtureSubsidyBase": ["test_A"]}}
+            self.assertEqual(registry.inventory_problems(inventory, {}, pathlib.Path(root)), [])
+            path.write_text("contract FixtureSubsidyBase { function test_A() external {} }")
+            assert_refused(self, registry.inventory_problems(inventory, {}, pathlib.Path(root)), "FixtureSubsidyBase")
+
+    def test_a_malformed_inventory_is_refused(self):
+        assert_refused(self, registry.inventory_problems([], {}))
+        assert_refused(self, registry.inventory_problems({self.PATH: []}, {}), self.PATH)
+        assert_refused(self, registry.inventory_problems({self.PATH: {"FixtureSubsidyTest": None}}, {}), self.PATH)
+        assert_refused(self, registry.inventory_problems({self.PATH: {"FixtureSubsidyTest": [1]}}, {}), self.PATH)
 
 
 def family(**axes):

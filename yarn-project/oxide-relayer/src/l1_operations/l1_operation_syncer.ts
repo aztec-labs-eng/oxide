@@ -41,7 +41,8 @@ export interface L1OperationSyncerDeps {
   broadcaster: AztecAddress;
   ownership: L1OperationOwnership;
   payoutTokens: PayoutTokenFilter;
-  watchedTokens: EthAddress[];
+  /** The tokens of the `Balance` operations that the syncer keeps. It reads them on each check, so they can change. */
+  watchedTokens: () => readonly EthAddress[];
   /** Marks waiting `Balance` operations pending. Undefined leaves them waiting forever. */
   balanceWatcher?: BalanceWatcher;
   /** Marks waiting `MessageInOutbox` operations pending. */
@@ -157,7 +158,7 @@ export class L1OperationSyncer {
     const byId = new Map(operations.map(operation => [computeL1OperationId(operation, txHash), operation] as const));
     const pending: PendingL1Operation[] = [];
     for (const [operationId, operation] of byId) {
-      if (!this.deps.ownership.owns(operation)) {
+      if (!(await this.deps.ownership.owns(operation))) {
         this.log.debug('Leaving L1 operation to another worker on this broadcaster', {
           operationId,
           target: operation.target.toString().toLowerCase(),
@@ -245,7 +246,7 @@ export class L1OperationSyncer {
 
   private watchesToken(token: EthAddress): boolean {
     const key = addressKey(token);
-    return this.deps.watchedTokens.some(watched => addressKey(watched) === key);
+    return this.deps.watchedTokens().some(watched => addressKey(watched) === key);
   }
 
   private async eventSelector(): Promise<FunctionSelector> {

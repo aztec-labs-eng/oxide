@@ -84,6 +84,15 @@ describe('WithdrawalCompletion.outboxStatus', () => {
     expect(getL2ToL1MembershipWitness).toHaveBeenCalledWith(fixture.txHash, fixture.effect.l2ToL1Msgs[1], 1);
   });
 
+  it('is ready for a request that targets a forwarder, because the withdrawal message names the portal', async () => {
+    const withdrawals = [plainWithdrawalFinalizationData(executor)];
+    const { completion, fixture } = await completionFor(withdrawals, {});
+    const calldata = encodeFinalizationData(withdrawals[0]);
+    const forwarded = operation({ txHash: fixture.txHash.toString(), calldata, target: EthAddress.random() });
+
+    await expect(completion.outboxStatus(forwarded)).resolves.toEqual({ status: 'ready' });
+  });
+
   it('waits while the message has no witness', async () => {
     const withdrawals = [plainWithdrawalFinalizationData(executor)];
     const { completion, fixture } = await completionFor(withdrawals);
@@ -104,14 +113,12 @@ describe('WithdrawalCompletion.outboxStatus', () => {
     });
   });
 
-  it('is unrecoverable for a malformed request, another portal, or an unattested withdrawal', async () => {
+  it('is unrecoverable for a malformed request or an unattested withdrawal', async () => {
     const withdrawals = [plainWithdrawalFinalizationData(executor)];
     const { completion, fixture } = await completionFor(withdrawals, {});
     const txHash = fixture.txHash.toString();
-    const valid = encodeFinalizationData(withdrawals[0]);
     const cases: [PendingL1Operation, string][] = [
       [operation({ txHash, calldata: Buffer.from('not a request') }), 'malformed finalization request'],
-      [operation({ txHash, calldata: valid, target: EthAddress.random() }), 'not portal'],
       [
         operation({ txHash, calldata: encodeFinalizationData(plainWithdrawalFinalizationData(executor)) }),
         'did not attest',

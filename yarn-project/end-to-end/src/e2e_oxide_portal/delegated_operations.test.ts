@@ -1,7 +1,7 @@
 import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import type { AuthWitness } from '@aztec-labs/aztec.js/authorization';
 
-import { buildPlainWithdrawal } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
+import { buildStablecoinWithdrawal } from '@oxide/oxide-client/executors/stablecoin_withdrawal_executor.js';
 
 import { jest } from '@jest/globals';
 
@@ -57,7 +57,7 @@ describe('delegated (authwit) operations', () => {
   );
 
   it(
-    "Bob initiates Alice's withdrawal with one authwit from her, and Alice recovers it in a fresh wallet and finalizes it",
+    "Bob initiates Alice's stablecoin withdrawal with one authwit from her, and Alice recovers it in a fresh wallet and finalizes it",
     async () => {
       const { wallet } = rollupSetup.context;
       const createAuthWit = jest.spyOn(wallet, 'createAuthWit');
@@ -66,14 +66,15 @@ describe('delegated (authwit) operations', () => {
 
       const initiation = await portal
         .prebuiltOps(
-          buildPlainWithdrawal({
+          buildStablecoinWithdrawal({
             from: alice,
-            executor: portal.plainWithdrawalExecutor,
+            executor: portal.stablecoinWithdrawalExecutor,
             recipient: ALICE_L1_RECIPIENT,
             relayerTip: 0n,
             amount: WITHDRAW_AMOUNT,
             proverTip: 0n,
-          }),
+            recoveryAccount: portal.l1Account(),
+          }).operation,
         )
         .submit(bob);
 

@@ -98,7 +98,7 @@ Then review every value. Amounts are in the underlying token's base units.
   // Can change later under the same bridge ID; the next run applies them.
   "policies": {
     "deposits": { … },                     // deposit subsidy of the bridge's row, used by name-core
-    "pricing": { … }                       // withdrawal, refund and prover subsidies
+    "pricing": { … }                       // plain withdrawal, stablecoin withdrawal, refund and prover subsidies
   },
 
   // Fixed for the life of the bridge ID: the L2 token address commits to these values.
@@ -128,7 +128,7 @@ node deployer/dist/cli.js derive_claim_fpc_address <environment> brg-<tag>
 
 The bridge factory deploys one Portal for each underlying token and set of caps (`txAmountCap`, `rate`, `globalLimit`). Two bridges with the same underlying token on one factory must have different caps.
 
-Every bridge deploys a `PlainWithdrawalExecutor`. Another executor, such as the Sky executor of an sUSDS bridge, is a feature.
+Every bridge deploys a `PlainWithdrawalExecutor` and a `StablecoinWithdrawalExecutor`. Each executor has its own withdrawal subsidy, and the deploy does not fund either of them. Another executor, such as the Sky executor of an sUSDS bridge, is a feature.
 
 ## 4a. Write a feature seed (optional)
 

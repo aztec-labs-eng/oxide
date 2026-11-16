@@ -28,6 +28,7 @@ rate = "1000000"
 globalLimit = "1000000000000"
 plainWithdrawalExecutorFee = "100000000000000000"
 fpcBeneficiary = "0x000000000000000000000000000000000000000000000000000000000000d00d"
+operationExecutorCodeHash = "0x9999999999999999999999999999999999999999999999999999999999999999"
 # deployer/src/test/test_withdrawal_executor_pins.ts computes these pins from the values above, with 18 decimals.
 withdrawalExecutorCodeHash = "0x45f95a696420a83691369c115358a4661357cdc1ebbb8ea29aba65bb5ee27fd0"
 withdrawalSubsidyCodeHash = "0xd6ca8face72d1dffca120ee5cef940c9ee8cf20228cccc4d4a933fa5bb6bd67d"

@@ -20,11 +20,19 @@ export { TestERC20Bytecode } from '@aztec-foundation/l1-artifacts/TestERC20Bytec
 export { NitroValidatorAbi, NitroValidatorBytecode } from './abis/NitroValidator.js';
 export { TeeRegistryAbi, TeeRegistryBytecode } from './abis/TeeRegistry.js';
 export { PlainWithdrawalExecutorAbi, PlainWithdrawalExecutorBytecode } from './abis/PlainWithdrawalExecutor.js';
+export {
+  StablecoinWithdrawalExecutorAbi,
+  StablecoinWithdrawalExecutorBytecode,
+} from './abis/StablecoinWithdrawalExecutor.js';
 export { FirstProverProofSubmitterAbi, FirstProverProofSubmitterBytecode } from './abis/FirstProverProofSubmitter.js';
 export { DepositSubsidyAbi, DepositSubsidyBytecode } from './abis/DepositSubsidy.js';
 export { IFPCFunderAbi } from './abis/IFPCFunder.js';
 export { ErrorsAbi } from './abis/Errors.js';
 export { PlainWithdrawalSubsidyAbi, PlainWithdrawalSubsidyBytecode } from './abis/PlainWithdrawalSubsidy.js';
+export {
+  StablecoinWithdrawalSubsidyAbi,
+  StablecoinWithdrawalSubsidyBytecode,
+} from './abis/StablecoinWithdrawalSubsidy.js';
 export { MigrationExecutorAbi, MigrationExecutorBytecode } from './abis/MigrationExecutor.js';
 export { MultiStepExecutorAbi, MultiStepExecutorBytecode } from './abis/MultiStepExecutor.js';
 export { MakerPsmAdapterAbi, MakerPsmAdapterBytecode } from './abis/MakerPsmAdapter.js';

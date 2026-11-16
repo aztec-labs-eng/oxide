@@ -3,9 +3,9 @@ pragma solidity >=0.8.27;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Intents} from "@periphery/Intent.sol";
-import {DepositSubsidyExecutorPathFixture} from "@test/periphery/DepositSubsidy.executorPath.t.sol";
+import {DepositSubsidyRelayFixture} from "@test/subsidy-check/subsidies/DepositSubsidyRelayFixture.sol";
 
-contract DepositSubsidyPaymentTest is DepositSubsidyExecutorPathFixture {
+contract DepositSubsidyPaymentTest is DepositSubsidyRelayFixture {
   function _relayAndExpectNoTransfer(address _sipa, bytes memory _inner) internal {
     uint256 potBefore = underlying.balanceOf(address(sm));
     vm.expectCall(address(underlying), abi.encodeCall(IERC20.transfer, (address(operationExecutor), 0)), 0);
