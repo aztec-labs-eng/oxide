@@ -16,6 +16,8 @@ sha256=$(jq -er .archive_sha256 <<<"$release")
   die 'Release image must be an ECR image pinned by SHA-256 digest'
 [[ $sha256 =~ ^[0-9a-f]{64}$ ]] || die 'Invalid archive checksum'
 mountpoint -q "$state" || die 'Snapshot state volume is not mounted'
+# Picks up a larger volume_size_gb.
+xfs_growfs "$state" >/dev/null
 
 # A restore that stops part way leaves no marker, so the next start begins it again.
 if [[ ! -f $state/restored-$sha256 ]]; then
