@@ -11,8 +11,13 @@ locals {
   origin_domain = "${var.host_label}-origin.${local.domain}"
 }
 
-# Only CloudFront reaches the origin, so every request passes the WAF.
+# Any CloudFront distribution can reach the ALB, so the ALB forwards only requests with this distribution's secret header.
 data "aws_ec2_managed_prefix_list" "cloudfront" { name = "com.amazonaws.global.cloudfront.origin-facing" }
+
+resource "random_password" "origin_credential" {
+  length  = 48
+  special = false
+}
 
 resource "aws_security_group" "alb" {
   name_prefix = "${local.short}-alb-"
@@ -76,6 +81,23 @@ resource "aws_lb_listener" "https" {
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
   certificate_arn   = data.aws_ssm_parameter.certificate_arn.insecure_value
   default_action {
+    type = "fixed-response"
+    fixed_response {
+      content_type = "text/plain"
+      status_code  = "403"
+    }
+  }
+}
+resource "aws_lb_listener_rule" "from_distribution" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 1
+  condition {
+    http_header {
+      http_header_name = "X-Oxide-Origin"
+      values           = [random_password.origin_credential.result]
+    }
+  }
+  action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.snapshot.arn
   }
@@ -176,6 +198,10 @@ resource "aws_cloudfront_distribution" "snapshot" {
   origin {
     domain_name = local.origin_domain
     origin_id   = "snapshot-alb"
+    custom_header {
+      name  = "X-Oxide-Origin"
+      value = random_password.origin_credential.result
+    }
     custom_origin_config {
       http_port              = 80
       https_port             = 443
@@ -203,7 +229,7 @@ resource "aws_cloudfront_distribution" "snapshot" {
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
   }
-  depends_on = [aws_route53_record.origin, aws_lb_listener.https]
+  depends_on = [aws_route53_record.origin, aws_lb_listener_rule.from_distribution]
 }
 resource "aws_route53_record" "public" {
   for_each = toset(["A", "AAAA"])

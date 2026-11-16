@@ -12,7 +12,7 @@ These two Terraform roots host `yarn-project/snapshot-service` from the `v5-pinn
 
 ## Request path
 
-A request goes to CloudFront, which terminates TLS with the account's `*.<domain>` certificate. The WAF on the distribution blocks a body larger than `max_body_bytes` (default 64 KiB) and an IP address that sends more than `waf_ip_rate_limit` requests in 5 minutes (default 1500). CloudFront then sends the request over HTTPS to an ALB at `<host_label>-origin.<domain>`. The ALB accepts only CloudFront's origin-facing addresses and forwards to port 8080 on the host. The service answers CORS for every origin.
+A request goes to CloudFront, which terminates TLS with the account's `*.<domain>` certificate. The WAF on the distribution blocks a body larger than `max_body_bytes` (default 64 KiB) and an IP address that sends more than `waf_ip_rate_limit` requests in 5 minutes (default 1500). CloudFront then sends the request over HTTPS to an ALB at `<host_label>-origin.<domain>`. The ALB accepts only CloudFront's origin-facing addresses. It forwards a request to port 8080 on the host only when the request carries the distribution's secret `X-Oxide-Origin` header, and answers 403 to all other requests. The service answers CORS for every origin.
 
 ## Host
 
