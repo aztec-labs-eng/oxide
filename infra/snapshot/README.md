@@ -18,7 +18,7 @@ A request goes to CloudFront, which terminates TLS with the account's `*.<domain
 
 On each start of `oxide-snapshot.service`, the host reads the release parameter `/oxide-snapshot-<env>-<rollup>/release`. If the volume does not hold the release's archive, the host downloads the archive from the bucket, checks its SHA-256, and unpacks it into `/var/lib/oxide-snapshot/data`. A failed check stops the start. Then the host runs `serve` in the release image.
 
-The archive holds the whole snapshot directory after `verify`, `world_state/` included, so the first `serve` listens within minutes. For mainnet the directory is 4.6 GB. `serve` also accepts an archive without `world_state/`: it then builds the trees before it listens, which took 2 hours 6 minutes on mainnet.
+The archive holds the whole snapshot directory after `verify` and one `serve`, `world_state/` included, so the first `serve` listens within minutes. For mainnet the directory is 4.6 GB. `serve` also accepts an archive without `world_state/`: it then builds the trees before it listens, which took 2 hours 6 minutes on mainnet.
 
 ## Before the first rollup in an account
 
@@ -40,7 +40,12 @@ The archive holds the whole snapshot directory after `verify`, `world_state/` in
 
 1. Upload the verified snapshot with its checksum.
    1. Run `verify` on the snapshot directory. Compare the pinned archive root that it logs with the portal's frozen archive on L1. The wallet's v5 snapshot runbook gives the commands.
-   2. Put `world_state/` in the directory. `verify` builds its trees in scratch space and does not keep them. A separate Oxide PR, not yet open, makes `verify` install its trees into the directory. Until that PR merges, run `serve` on the directory once, wait for it to log `Snapshot world state is at the pinned block`, and stop it.
+   2. Put `world_state/` in the directory. `verify` builds its trees in scratch space and does not keep them. A separate Oxide PR, not yet open, makes `verify` install its trees into the directory. Until that PR merges, run `serve` once in the release image. If another build wrote the trees under a different schema version, the host deletes and rebuilds them. Wait for the log line `Serving snapshot pinned at block`, then stop the container:
+
+      ```sh
+      docker run --rm -v <snapshot dir>:/data <ecr repository>@<image_digest> serve
+      ```
+
    3. Stop every `serve` of the directory. Archive the contents of the directory, not the directory itself:
 
       ```sh
