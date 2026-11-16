@@ -520,7 +520,9 @@ async function discoverGenesisState(
   for (let key = Fr.ZERO; ; ) {
     const witness = await node.getNullifierMembershipWitness(genesisBlock, key);
     if (!witness) {
-      throw new Error(`Node did not serve the nullifier ${key} at block 0. A snapshot needs an archival node.`);
+      throw new Error(
+        `Node did not serve the nullifier ${key} at block 0. Pass --genesis-from-config to capture from a pruned node.`,
+      );
     }
     if (key.toBigInt() >= BigInt(INITIAL_NULLIFIER_TREE_SIZE)) {
       nullifiers.push(key);
@@ -535,7 +537,9 @@ async function discoverGenesisState(
   for (let slot = Fr.ZERO; ; ) {
     const witness = await node.getPublicDataWitness(genesisBlock, slot);
     if (!witness) {
-      throw new Error(`Node did not serve the public data slot ${slot} at block 0. A snapshot needs an archival node.`);
+      throw new Error(
+        `Node did not serve the public data slot ${slot} at block 0. Pass --genesis-from-config to capture from a pruned node.`,
+      );
     }
     if (slot.toBigInt() >= BigInt(INITIAL_PUBLIC_DATA_TREE_SIZE)) {
       publicData.push({ slot, value: witness.leafPreimage.leaf.value });
