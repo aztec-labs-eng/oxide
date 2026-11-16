@@ -48,8 +48,8 @@ const BALANCE_SLOT_MARKER = 1n << 128n;
 const BALANCE_PROBE_HOLDER = '0x1111111111111111111111111111111111111111';
 
 export interface StablecoinWithdrawalQuoteArgs {
-  /** The deployment's `StablecoinWithdrawalExecutor`. */
-  executor: StablecoinWithdrawalExecutor;
+  /** The deployment's `StablecoinWithdrawalExecutor` and the asset that it pays. */
+  executor: Pick<StablecoinWithdrawalExecutor, 'address' | 'asset'>;
   recipient: EthAddress;
   amount: bigint;
   proverTip: bigint;
