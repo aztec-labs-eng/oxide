@@ -164,7 +164,6 @@ export class SipaBroadcaster {
       const { token, payoutToken } = route;
       const sweep = {
         sipa: record.sipa.toString() as Address,
-        sipaFactory: generation.depositSIPAFactory.toString() as Address,
         sweepArgs: {
           token: token.toString() as Address,
           relayer: this.config.operationExecutor.toString() as Address,
@@ -182,6 +181,7 @@ export class SipaBroadcaster {
         ? buildSipaSweepOperation(sweep)
         : buildSipaDeployAndSweepOperation({
             ...sweep,
+            sipaFactory: generation.depositSIPAFactory.toString() as Address,
             deployArgs: {
               implementation: generation.depositImplementation.toString() as Address,
               intentHash,

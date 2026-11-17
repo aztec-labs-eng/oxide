@@ -639,7 +639,6 @@ describe('L1OperationSyncer', () => {
 function sipaSweep(token: EthAddress) {
   return {
     sipa: SIPA.toString() as Address,
-    sipaFactory: EthAddress.random().toString() as Address,
     sweepArgs: {
       token: token.toString() as Address,
       relayer: TARGET.toString() as Address,
@@ -654,6 +653,7 @@ function sipaSweep(token: EthAddress) {
 function sipaDeploy(token: EthAddress) {
   return {
     ...sipaSweep(token),
+    sipaFactory: EthAddress.random().toString() as Address,
     deployArgs: {
       implementation: EthAddress.random().toString() as Address,
       intentHash: keccak256('0x1234'),

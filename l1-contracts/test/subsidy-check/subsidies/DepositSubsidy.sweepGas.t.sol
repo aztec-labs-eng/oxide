@@ -135,7 +135,7 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
   function _cd(address _sipa, bytes memory _intentData, bytes memory _proofs) internal view returns (bytes memory) {
     return abi.encodeCall(
       DepositSubsidy.sweepForSubsidy,
-      (registrationSIPAFactory, ISIPA(_sipa), address(underlying), address(operationExecutor), _intentData, _proofs)
+      (ISIPA(_sipa), address(underlying), address(operationExecutor), _intentData, _proofs)
     );
   }
 

@@ -169,7 +169,6 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   }
 
   function sweepForSubsidy(
-    ISIPAFactory _sipaFactory,
     ISIPA _sipa,
     address _token,
     address _relayer,
@@ -177,7 +176,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     bytes calldata _proofs
   ) external nonReentrant returns (uint256 subsidy) {
     Meter memory meter = _openMeter(gasleft(), _relayer);
-    subsidy = _sweepForSubsidy(_sipaFactory, _sipa, _token, _relayer, _intentData, _proofs, meter);
+    subsidy = _sweepForSubsidy(ISIPAFactory(_sipa.SIPA_FACTORY()), _sipa, _token, _relayer, _intentData, _proofs, meter);
   }
 
   function _setSweepGasCeiling(ISIPAFactory _sipaFactory, uint256 _gas) internal {

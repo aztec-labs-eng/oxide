@@ -21,7 +21,6 @@ const BALANCE = L1OperationCondition.balance(EthAddress.fromString(TOKEN), EthAd
 
 const SWEEP = {
   sipa: ADDRESS,
-  sipaFactory: ADDRESS,
   sweepArgs: { token: TOKEN, relayer: ADDRESS, intentData: encodeDepositIntentData(BYTES32), proofs: '0x' as Hex },
   payoutToken: TOKEN,
   condition: BALANCE,
@@ -34,7 +33,7 @@ const DEPLOY_ARGS = {
   resweepable: true,
   forwardingTable: getAddress(ADDRESS),
 };
-const DEPLOY_SWEEP = { ...SWEEP, deployArgs: DEPLOY_ARGS };
+const DEPLOY_SWEEP = { ...SWEEP, sipaFactory: ADDRESS, deployArgs: DEPLOY_ARGS };
 const EXECUTOR_CALL = { executor: ADDRESS, userPayload: '0x' as Hex, relayerPayload: '0x' as Hex, amount: 1n };
 
 function operation(calldata: Hex, condition = L1OperationCondition.immediate()): BroadcastL1Operation {

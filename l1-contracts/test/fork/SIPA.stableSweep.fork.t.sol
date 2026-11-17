@@ -297,8 +297,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
         relayer,
         DepositSubsidy(_sm),
         abi.encodeCall(
-          DepositSubsidy.sweepForSubsidy,
-          (registrationSIPAFactory, ISIPA(sipa), address(_token), address(operationExecutor), data, proofs)
+          DepositSubsidy.sweepForSubsidy, (ISIPA(sipa), address(_token), address(operationExecutor), data, proofs)
         )
       );
     }

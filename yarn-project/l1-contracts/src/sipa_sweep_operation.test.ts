@@ -41,13 +41,12 @@ const SWEEP_ARGS = { token: TOKEN, relayer: EXECUTOR, intentData: INTENT_DATA, p
 
 const BASE = {
   sipa: SIPA,
-  sipaFactory: SIPA_FACTORY,
   sweepArgs: SWEEP_ARGS,
   payoutToken: TOKEN,
   condition: L1OperationCondition.immediate(),
 };
 
-const DEPLOY_BASE = { ...BASE, deployArgs: DEPLOY_ARGS };
+const DEPLOY_BASE = { ...BASE, sipaFactory: SIPA_FACTORY, deployArgs: DEPLOY_ARGS };
 
 function decodeAggregate3(calldata: Buffer) {
   const decoded = decodeFunctionData({ abi: multicall3Abi, data: `0x${calldata.toString('hex')}` });
@@ -90,7 +89,7 @@ describe('buildSipaDeployAndSweepOperation', () => {
     expect(sweep.allowFailure).toBe(false);
     expect(decodeFunctionData({ abi: DepositSubsidyAbi, data: sweep.callData })).toEqual({
       functionName: 'sweepForSubsidy',
-      args: [SIPA_FACTORY, SIPA, TOKEN, EXECUTOR, INTENT_DATA, '0x'],
+      args: [SIPA, TOKEN, EXECUTOR, INTENT_DATA, '0x'],
     });
   });
 
@@ -131,7 +130,7 @@ describe('buildSipaSweepOperation', () => {
     expect(operation.payoutToken.toString().toLowerCase()).toBe(TOKEN);
     expect(decodeFunctionData({ abi: DepositSubsidyAbi, data: `0x${operation.calldata.toString('hex')}` })).toEqual({
       functionName: 'sweepForSubsidy',
-      args: [SIPA_FACTORY, SIPA, TOKEN, EXECUTOR, INTENT_DATA, '0x'],
+      args: [SIPA, TOKEN, EXECUTOR, INTENT_DATA, '0x'],
     });
   });
 

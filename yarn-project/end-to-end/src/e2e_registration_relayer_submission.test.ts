@@ -417,7 +417,6 @@ describe('e2e_registration_relayer_submission', () => {
       await setController(REGISTRATION_FEE);
       const sweepOnly = buildSipaSweepOperation({
         sipa: fixture.sipa,
-        sipaFactory: registrationSIPAFactory,
         sweepArgs: {
           token: portal.token.address,
           relayer: operationExecutor.toString() as Address,

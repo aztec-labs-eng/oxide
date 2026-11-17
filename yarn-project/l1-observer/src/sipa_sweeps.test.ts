@@ -574,7 +574,6 @@ function extract(tx: unknown): Promise<BroadcastL1Operation[]> {
 function sweepParams(sipa: Address, token: Address = TOKEN) {
   return {
     sipa,
-    sipaFactory: SIPA_FACTORY,
     sweepArgs: { token, relayer: EXECUTOR, intentData: '0x' as const, proofs: '0x' as const },
     payoutToken: TOKEN,
     condition: L1OperationCondition.immediate(),

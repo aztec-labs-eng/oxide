@@ -23,15 +23,15 @@ export function encodeSweep(args: SweepArgs): Hex {
 }
 
 /**
- * `DepositSubsidy.sweepForSubsidy(sipaFactory, sipa, ...)` calldata: the same sweep, driven by the deposit subsidy.
- * `sipaFactory` is the factory that made the SIPA. The subsidy pays for the gas of the sweep when a code-free EOA sends
- * it through the bound executor. A bare `encodeSweep` still bridges the deposit; it just earns nothing on top of the fee.
+ * `DepositSubsidy.sweepForSubsidy(sipa, ...)` calldata: the same sweep, driven by the deposit subsidy. The subsidy
+ * pays for the gas of the sweep when a code-free EOA sends it through the bound executor. A bare `encodeSweep` still
+ * bridges the deposit; it just earns nothing on top of the fee.
  */
-export function encodeSweepForSubsidy(sipaFactory: Address, sipa: Address, args: SweepArgs): Hex {
+export function encodeSweepForSubsidy(sipa: Address, args: SweepArgs): Hex {
   return encodeFunctionData({
     abi: DepositSubsidyAbi,
     functionName: 'sweepForSubsidy',
-    args: [sipaFactory, sipa, args.token, args.relayer, args.intentData, args.proofs],
+    args: [sipa, args.token, args.relayer, args.intentData, args.proofs],
   });
 }
 

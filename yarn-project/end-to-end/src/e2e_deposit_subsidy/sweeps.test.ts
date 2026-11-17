@@ -276,7 +276,6 @@ describe('e2e_deposit_subsidy/sweeps', () => {
         await waitForL1(l1Client, await token.write.transfer([sipa, DEPOSIT_AMOUNT]));
         const operation = buildSipaSweepOperation({
           sipa,
-          sipaFactory: l1.depositSIPAFactory,
           sweepArgs: sweepArgsFor(intentData, l1.operationExecutor),
           ...subsidyAndPayout,
         });

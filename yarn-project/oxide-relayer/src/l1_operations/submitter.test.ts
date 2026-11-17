@@ -984,7 +984,6 @@ describe('L1OperationSubmitter', () => {
   it('records the operation kind with the defer reason', async () => {
     const sweep = buildSipaSweepOperation({
       sipa: TARGET.toString(),
-      sipaFactory: TARGET.toString(),
       sweepArgs: { token: PAYOUT_TOKEN.toString(), relayer: EXECUTOR.toString(), intentData: '0x', proofs: '0x' },
       payoutToken: PAYOUT_TOKEN.toString(),
       condition: L1OperationCondition.immediate(),

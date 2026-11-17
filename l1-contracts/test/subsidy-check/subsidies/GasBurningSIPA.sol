@@ -2,11 +2,13 @@
 pragma solidity >=0.8.27;
 
 contract GasBurningSIPA {
+  address public immutable SIPA_FACTORY;
   address internal immutable PORTAL;
   uint256 internal immutable FEE;
   uint256 internal immutable BURN;
 
-  constructor(address _portal, uint256 _fee, uint256 _burn) {
+  constructor(address _sipaFactory, address _portal, uint256 _fee, uint256 _burn) {
+    SIPA_FACTORY = _sipaFactory;
     PORTAL = _portal;
     FEE = _fee;
     BURN = _burn;

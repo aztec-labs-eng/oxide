@@ -179,7 +179,7 @@ function subsidizedSweeps() {
 
 /** The swept token of a subsidy call: its place depends on the function. */
 function sweptToken(sweep: ReturnType<typeof subsidizedSweeps>[number]): EthAddress {
-  return EthAddress.fromString(sweep.args![sweep.functionName === 'deployAndSweepForSubsidy' ? 4 : 2] as Address);
+  return EthAddress.fromString(sweep.args![sweep.functionName === 'deployAndSweepForSubsidy' ? 4 : 1] as Address);
 }
 
 /** The L2 tokens that each sent transaction notifies the recipient through. */
@@ -312,10 +312,6 @@ describe('SipaBroadcaster deposit subsidies', () => {
     const sweeps = subsidizedSweeps();
     expect(sweeps.map(sweep => sweep.target)).toEqual([subsidyA, subsidyB]);
     expect(sweeps.map(sweptToken)).toEqual([depositTokenA, depositTokenB]);
-    expect(sweeps.map(sweep => EthAddress.fromString(sweep.args![0] as Address))).toEqual([
-      depositSIPAFactory,
-      depositSIPAFactory,
-    ]);
   });
 
   it('does not use a configured subsidy that is bound to another payout token', async () => {

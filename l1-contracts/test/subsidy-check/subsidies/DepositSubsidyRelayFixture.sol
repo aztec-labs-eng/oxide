@@ -96,7 +96,7 @@ abstract contract DepositSubsidyRelayFixture is SweepGasFixture {
   function _resweepCd(address _relayer, bytes memory _proofs) internal view returns (bytes memory) {
     return abi.encodeCall(
       DepositSubsidy.sweepForSubsidy,
-      (depositSIPAFactory, ISIPA(address(resweepSipa)), address(underlying), _relayer, resweepIntent, _proofs)
+      (ISIPA(address(resweepSipa)), address(underlying), _relayer, resweepIntent, _proofs)
     );
   }
 

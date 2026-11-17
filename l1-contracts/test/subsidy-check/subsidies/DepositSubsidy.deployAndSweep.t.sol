@@ -35,12 +35,13 @@ contract BurningSIPAFactory is ISIPAFactory {
   }
 
   function predictSIPA(bytes32, bytes32, uint256, bool, IForwardingTable) public view returns (address) {
-    bytes32 initCodeHash = keccak256(abi.encodePacked(type(GasBurningSIPA).creationCode, abi.encode(PORTAL, FEE, BURN)));
+    bytes32 initCodeHash =
+      keccak256(abi.encodePacked(type(GasBurningSIPA).creationCode, abi.encode(address(this), PORTAL, FEE, BURN)));
     return address(uint160(uint256(keccak256(abi.encodePacked(bytes1(0xff), address(this), bytes32(0), initCodeHash)))));
   }
 
   function deploySIPA(bytes32, bytes32, uint256, bool, IForwardingTable) public virtual returns (address) {
-    return address(new GasBurningSIPA{salt: bytes32(0)}(PORTAL, FEE, BURN));
+    return address(new GasBurningSIPA{salt: bytes32(0)}(address(this), PORTAL, FEE, BURN));
   }
 }
 

@@ -348,7 +348,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     if (_sipa.code.length > 0) {
       return abi.encodeCall(
         DepositSubsidy.sweepForSubsidy,
-        (_sipaFactory, ISIPA(_sipa), address(_input), address(operationExecutor), _intentData, _proofs)
+        (ISIPA(_sipa), address(_input), address(operationExecutor), _intentData, _proofs)
       );
     }
     return abi.encodeCall(

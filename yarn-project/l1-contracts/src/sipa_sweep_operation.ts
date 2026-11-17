@@ -43,8 +43,6 @@ export async function isContractDeployed(publicClient: PublicClient, address: Ad
 
 export interface BuildSipaSweepOperationParams {
   sipa: Address;
-  /** The factory that made the SIPA. The deposit subsidy checks the SIPA against it, and deploys through it. */
-  sipaFactory: Address;
   /** `relayer` MUST be the operation executor: it is the address the sweep pays, and the executor forwards the payout. */
   sweepArgs: SweepArgs;
   /**
@@ -59,6 +57,8 @@ export interface BuildSipaSweepOperationParams {
 }
 
 export interface BuildSipaDeployAndSweepOperationParams extends BuildSipaSweepOperationParams {
+  /** The factory that deploys the SIPA. */
+  sipaFactory: Address;
   deployArgs: SipaCloneArgs | LegacySipaDeployArgs;
   multicall3?: Address;
 }
@@ -68,7 +68,7 @@ function sweepCall(params: BuildSipaSweepOperationParams): Aggregate3Call {
   if (!params.depositSubsidy) {
     return { target: params.sipa, allowFailure: false, callData: encodeSweep(params.sweepArgs) };
   }
-  const callData = encodeSweepForSubsidy(params.sipaFactory, params.sipa, params.sweepArgs);
+  const callData = encodeSweepForSubsidy(params.sipa, params.sweepArgs);
   return { target: params.depositSubsidy, allowFailure: false, callData };
 }
 
@@ -227,7 +227,7 @@ function decodeSweepCall(target: Address, data: Hex): SipaSweepTarget | undefine
   try {
     const subsidy = decodeFunctionData({ abi: DepositSubsidyAbi, data });
     if (subsidy.functionName === 'sweepForSubsidy') {
-      return { sipa: getAddress(subsidy.args[1]), token: getAddress(subsidy.args[2]) };
+      return { sipa: getAddress(subsidy.args[0]), token: getAddress(subsidy.args[1]) };
     }
   } catch {
     /* not a subsidy call */

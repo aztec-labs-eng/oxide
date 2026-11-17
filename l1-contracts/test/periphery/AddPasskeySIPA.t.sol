@@ -427,7 +427,7 @@ contract AddPasskeySIPACallGasTest is AddPasskeySIPASubsidyFixture {
         address(manager),
         abi.encodeCall(
           DepositSubsidy.sweepForSubsidy,
-          (addPasskeySIPAFactory, ISIPA(address(sipa)), address(underlying), address(operationExecutor), data, proofs)
+          (ISIPA(address(sipa)), address(underlying), address(operationExecutor), data, proofs)
         ),
         IPayoutToken(address(underlying)),
         0,

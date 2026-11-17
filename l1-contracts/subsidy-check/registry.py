@@ -332,7 +332,7 @@ SUBSIDIES = {
                 "test_GivenAnAnswerThatWouldOverflowTheQuote_ThenTheSweepStillLands",
                 "test_GivenAnAddPasskeyCeilingOfZero_ThenAnAddPasskeySweepDrawsNothingWhileADepositSweepIsPaid",
                 "test_GivenAnUnlistedFactory_WhenSweeping_ThenReverts",
-                "test_GivenAnotherListedFactory_WhenSweeping_ThenReverts",
+                "test_GivenACloneThatTheListedFactoryItNamesDidNotDeploy_WhenSweeping_ThenReverts",
                 "test_GivenAnUnlistedFactory_WhenDeployingAndSweeping_ThenReverts",
             ),
             *suite(

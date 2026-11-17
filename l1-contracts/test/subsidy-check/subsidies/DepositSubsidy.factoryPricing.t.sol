@@ -9,6 +9,8 @@ import {ISIPAFactory} from "@periphery/interfaces/ISIPAFactory.sol";
 import {DepositSIPAFactory} from "@periphery/DepositSIPAFactory.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
+import {SIPABase} from "@periphery/SIPABase.sol";
+import {Clones} from "@oz/proxy/Clones.sol";
 
 import {GasBurningSIPA} from "@test/subsidy-check/subsidies/GasBurningSIPA.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
@@ -41,7 +43,8 @@ contract DepositSubsidyFactoryPricingTest is SweepGasFixture {
     sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, 0);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
-    addPasskeyGasBurner = new GasBurningSIPA(address(portal), ADD_PASSKEY_SWEEP_TIP, 1_000_000);
+    addPasskeyGasBurner =
+      new GasBurningSIPA(address(addPasskeySIPAFactory), address(portal), ADD_PASSKEY_SWEEP_TIP, 1_000_000);
     vm.mockCall(
       address(addPasskeySIPAFactory),
       abi.encodeCall(ISIPAFactory.isSIPA, (address(addPasskeyGasBurner))),
@@ -62,21 +65,16 @@ contract DepositSubsidyFactoryPricingTest is SweepGasFixture {
   }
 
   function _sweep(address _sipa, bytes memory _intentData, bytes memory _proofs) internal returns (uint256 subsidy) {
-    (subsidy,) = RelayerTransaction.send(
-      relayer, sm, _sweepCd(depositSIPAFactory, _sipa, address(underlying), _intentData, _proofs)
-    );
+    (subsidy,) = RelayerTransaction.send(relayer, sm, _sweepCd(_sipa, address(underlying), _intentData, _proofs));
   }
 
-  function _sweepCd(
-    ISIPAFactory _sipaFactory,
-    address _sipa,
-    address _token,
-    bytes memory _intentData,
-    bytes memory _proofs
-  ) internal view returns (bytes memory) {
+  function _sweepCd(address _sipa, address _token, bytes memory _intentData, bytes memory _proofs)
+    internal
+    view
+    returns (bytes memory)
+  {
     return abi.encodeCall(
-      DepositSubsidy.sweepForSubsidy,
-      (_sipaFactory, ISIPA(_sipa), _token, address(operationExecutor), _intentData, _proofs)
+      DepositSubsidy.sweepForSubsidy, (ISIPA(_sipa), _token, address(operationExecutor), _intentData, _proofs)
     );
   }
 
@@ -103,9 +101,8 @@ contract DepositSubsidyFactoryPricingTest is SweepGasFixture {
   function test_GivenAnAddPasskeyCeilingOfZero_ThenAnAddPasskeySweepDrawsNothingWhileADepositSweepIsPaid() external {
     vm.prank(OWNER);
     sm.setSweepGasCeiling(addPasskeySIPAFactory, 0);
-    (uint256 addPasskey,) = RelayerTransaction.send(
-      relayer, sm, _sweepCd(addPasskeySIPAFactory, address(addPasskeyGasBurner), address(underlying), "", "")
-    );
+    (uint256 addPasskey,) =
+      RelayerTransaction.send(relayer, sm, _sweepCd(address(addPasskeyGasBurner), address(underlying), "", ""));
     assertEq(addPasskey, 0, "an add-passkey sweep drew from the pot with a ceiling of 0");
 
     DepositSIPA sipa = _depositSIPA(_depositIntent("deposit"));
@@ -126,19 +123,30 @@ contract DepositSubsidyFactoryPricingTest is SweepGasFixture {
     assertTrue(unlisted.isSIPA(address(sipa)), "the SIPA is a real SIPA of the unlisted factory");
 
     vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__NotASIPA.selector, address(unlisted), address(sipa)));
-    sm.sweepForSubsidy(unlisted, ISIPA(address(sipa)), address(underlying), relayer, _depositIntent("unlisted"), "");
+    sm.sweepForSubsidy(ISIPA(address(sipa)), address(underlying), relayer, _depositIntent("unlisted"), "");
   }
 
-  function test_GivenAnotherListedFactory_WhenSweeping_ThenReverts() external {
-    DepositSIPA sipa = _depositSIPA(_depositIntent("wrong"));
-    underlying.mint(address(sipa), DEPOSIT);
+  function test_GivenACloneThatTheListedFactoryItNamesDidNotDeploy_WhenSweeping_ThenReverts() external {
+    bytes memory intent = _depositIntent("clone");
+    address clone = Clones.cloneWithImmutableArgs(
+      depositSIPAFactory.IMPLEMENTATION(),
+      abi.encode(
+        SIPABase.Args({
+          intentHash: keccak256(intent),
+          recoveryCommitment: _recoveryCommitment("recovery"),
+          rollupVersion: ROLLUP_VERSION,
+          resweepable: true,
+          table: forwardingTable
+        })
+      )
+    );
+    underlying.mint(clone, DEPOSIT);
+    assertEq(ISIPA(clone).SIPA_FACTORY(), address(depositSIPAFactory), "the clone names the listed deposit factory");
 
     vm.expectRevert(
-      abi.encodeWithSelector(Errors.DepositSubsidy__NotASIPA.selector, address(registrationSIPAFactory), address(sipa))
+      abi.encodeWithSelector(Errors.DepositSubsidy__NotASIPA.selector, address(depositSIPAFactory), clone)
     );
-    sm.sweepForSubsidy(
-      registrationSIPAFactory, ISIPA(address(sipa)), address(underlying), relayer, _depositIntent("wrong"), ""
-    );
+    sm.sweepForSubsidy(ISIPA(clone), address(underlying), relayer, intent, "");
   }
 
   function test_GivenAnUnlistedFactory_WhenDeployingAndSweeping_ThenReverts() external {
