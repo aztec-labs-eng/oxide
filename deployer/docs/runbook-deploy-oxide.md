@@ -190,7 +190,7 @@ reused; the run picks up where it stopped.
 
 If an Etherplan apply stopped before its transactions were complete, run the failed jobs again at the same commit and with the same inputs. The plan step finds the unfinished saved plan in the backend and makes no new plan. The apply step continues that plan. The job shows a warning with the hash of the plan.
 
-Etherplan applies no other plan to that unit until the unfinished plan is complete. If the commit or the inputs changed, the apply step refuses the saved plan because the spec or an artifact is different (`stale-spec` or `stale-artifact`). Then run the workflow at the commit and with the inputs of the interrupted run first. The job also stops if the saved plan can spend more than `ETHERPLAN_MAX_SPEND_WEI`, or if more than one saved plan is unfinished.
+Etherplan applies no other plan to that unit until the unfinished plan is complete. If the commit or the inputs changed, the apply step refuses the saved plan because the spec or an artifact is different (`stale-spec` or `stale-artifact`). Then run the workflow at the commit and with the inputs of the interrupted run first. The spend cap of the run (`ETHERPLAN_MAX_SPEND_WEI`) also applies to the saved plan. The job stops if more than one saved plan is unfinished.
 
 ## Next
 

@@ -27,7 +27,6 @@ import { prepareBridgeFactoryInputs } from './bridge_factory/prepare_bridge_fact
 import { buildL1OperationExecutorContract } from './channel/build_l1_operation_executor_contract.js';
 import { buildL2Broadcaster } from './channel/build_l2_broadcaster.js';
 import { publishChannel } from './channel/publish_channel.js';
-import { etherplanUnfinishedPlan } from './etherplan/unfinished_plan.js';
 import { buildFeatureL1Contracts, checkFeaturePlan, featurePinsCommand } from './feature/feature_pins.js';
 import { currentFeatureRefs, publishFeature } from './feature/feature_record.js';
 import { prepareFeatureInputs } from './feature/prepare_feature_inputs.js';
@@ -128,7 +127,6 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   check_contract_constants: checkContractConstants,
   check_bridge_plan: checkBridgePlan,
   check_feature_plan: checkFeaturePlan,
-  etherplan_unfinished_plan: etherplanUnfinishedPlan,
   check_bridge_factory_plan: checkBridgeFactoryPlan,
   check_withdrawal_executor_plan: checkWithdrawalExecutorPlan,
   check_checkpointed_l2_token: checkCheckpointedL2Token,
