@@ -49,7 +49,9 @@ The deposit subsidy measures the gas of its own call, and calculates the rest of
 
 `SubsidyFarmSafety.sol` sends each caller shape through the real contracts. Only a [relayer transaction](../../engineering-design-docs/subsidy.md#relayer-transaction) may draw from the pot. Every other shape must leave the pot unchanged. A shape whose operation still runs must run it, and a shape that the subsidy refuses must revert. Each shape changes one thing from the relayer transaction, so a subsidy that drops that check pays it, unless another contract makes the same check.
 
-To give a subsidy the property, inherit `SubsidyFarmSafety` in its test contract and implement the hooks (see `DepositSubsidy.farmSafety.t.sol`). A shape that only this subsidy has is a hook value. Then name the two tests of the property in the subsidy's entry.
+`SubsidyFarmSafety.sol` also tests the payment: with a cap below the quote, a relayer transaction draws exactly the cap. A change to the transfer does not change the quote, so only this test finds it.
+
+To give a subsidy the property, inherit `SubsidyFarmSafety` in its test contract and implement the hooks (see `DepositSubsidy.farmSafety.t.sol`). A shape that only this subsidy has is a hook value. Then name the two tests of the property and the payment test (`registry.EXACT_PAYMENT`) in the subsidy's entry.
 
 ## Withdrawal meter
 

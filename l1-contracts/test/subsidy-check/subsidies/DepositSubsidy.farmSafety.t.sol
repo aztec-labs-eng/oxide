@@ -89,6 +89,12 @@ contract DepositSubsidyFarmSafetyTest is DepositSubsidyRelayFixture, SubsidyFarm
     return DEPOSIT_SWEEP_TIP;
   }
 
+  function _capEachPayment(uint256 _cap) internal override {
+    (uint128 profit,, uint128 minimum) = sm.$depositConfig();
+    vm.prank(OWNER);
+    sm.setDepositConfig(profit, uint128(_cap), minimum);
+  }
+
   function _stage(uint256 _seed) internal override {
     entry = _seed % ENTRIES;
     amount = bound(uint256(keccak256(abi.encode(_seed, "amount"))), 1 ether, DEPOSIT);

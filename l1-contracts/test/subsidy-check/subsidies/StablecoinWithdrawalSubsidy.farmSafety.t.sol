@@ -7,6 +7,7 @@ import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
+import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsidy.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {RelayedExit} from "@test/periphery/RelayedExit.sol";
 import {SubsidyFarmSafety} from "@test/subsidy-check/subsidies/SubsidyFarmSafety.sol";
@@ -52,6 +53,14 @@ contract StablecoinWithdrawalSubsidyFarmSafetyTest is RelayedExit, SubsidyFarmSa
 
   function _relayFee() internal pure override returns (uint256) {
     return RELAYED_WITHDRAWAL_TIP;
+  }
+
+  function _capEachPayment(uint256 _cap) internal override {
+    (uint256 startPriceWei,) = stablecoinWithdrawalSubsidy.$pricing();
+    vm.prank(OWNER);
+    stablecoinWithdrawalSubsidy.setPricing(
+      StablecoinWithdrawalSubsidy.Pricing({startPriceWei: startPriceWei, maxSubsidy: _cap})
+    );
   }
 
   function _stage(uint256 _seed) internal override {
