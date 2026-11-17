@@ -49,6 +49,13 @@ regexes = [
   # `cctpTokenMessenger...` as a key name and flags the address or hash beside it.
   '''cctpTokenMessenger(Address|CodeHash)["']?\s*[:=]\s*["']0x[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?''',
 
+  # Public token addresses under a `token` key, such as the USDC of each CCTP destination. generic-api-key reads `token`
+  # as a key name and flags the address beside it.
+  '''\btoken:\s*'0x[0-9a-fA-F]{40}\b''',
+
+  # The USDC mint on Solana, a public key in base58.
+  '''EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v''',
+
   # Public token contract addresses retained in the staging deployment snapshots.
   '''0x0ae52caf03c6781b649286ea438790c11bde9b85326482fd670dbf1e62b4f15f''',
   '''0x1ec5f444408db914e9e452b7319ee33c802ed774c19c18d632aaf822c62decc0''',
