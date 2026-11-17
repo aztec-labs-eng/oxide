@@ -615,11 +615,14 @@ export function registrationResources(plan: RegistrationFactoriesPlan): string {
   ].join('\n')}\n`;
 }
 
-// The registry values that a first revision of a name-core ID repoints from. A new name-core ID on existing accounts
-// takes over the NameRegistry from the name-core it points at now. That name-core must be on the same accounts and
-// its receipt must record those contracts, or adopted accounts must name them as the earlier pipeline's; any other
-// value changed outside the deployer.
-export function handoverCalls(store: Store, accounts: AccountsReceipt, rpc: string): Json {
+// What a first revision of a name-core ID takes over: the registry values it repoints from, and the whitelist of the
+// name-core it replaces, so that the pending registrations of that name-core still settle.
+export type Handover = { calls: Json; registrationFactories?: string[] };
+
+// A new name-core ID on existing accounts takes over the NameRegistry from the name-core it points at now. That
+// name-core must be on the same accounts and its receipt must record those contracts, or adopted accounts must name
+// them as the earlier pipeline's; any other value changed outside the deployer.
+export function readHandover(store: Store, accounts: AccountsReceipt, rpc: string): Handover {
   const registry = accounts.contracts.nameRegistry;
   return handoverFrom(
     store,
@@ -629,14 +632,15 @@ export function handoverCalls(store: Store, accounts: AccountsReceipt, rpc: stri
   );
 }
 
-// The handover calls for the controller and resolver the NameRegistry points at now.
-export function handoverFrom(store: Store, accounts: AccountsReceipt, controller: string, resolver: string): Json {
+// The handover from the controller and resolver the NameRegistry points at now.
+export function handoverFrom(store: Store, accounts: AccountsReceipt, controller: string, resolver: string): Handover {
   const zero = `0x${'0'.repeat(40)}`;
-  if (controller === zero && resolver === zero) return {};
+  if (controller === zero && resolver === zero) return { calls: {} };
+  const calls = { setRegistrationController: controller, setResolver: resolver };
   const legacy = accounts.adopted?.legacyNameCore;
   if (legacy?.registrationController === controller && legacy.resolver === resolver) {
     console.error(`Taking over the NameRegistry from the earlier pipeline that ${accounts.id} adopted`);
-    return { setRegistrationController: controller, setResolver: resolver };
+    return { calls };
   }
   const ids = [
     ...new Set(
@@ -661,7 +665,7 @@ export function handoverFrom(store: Store, accounts: AccountsReceipt, controller
       `${accounts.id} recorded; it changed outside the deployer`,
   );
   console.error(`Taking over the NameRegistry from ${owner.id}`);
-  return { setRegistrationController: controller, setResolver: resolver };
+  return { calls, registrationFactories: owner.registrationFactories };
 }
 
 // prepare_name_core ACCOUNTS_REF BRIDGE_REFS_JSON CHANNEL_REF BUCKET ENVIRONMENT NAME_CORE_ID OUTPUT_DIR
@@ -711,8 +715,10 @@ export async function prepareNameCore(args: string[]): Promise<void> {
     accountFactory: accounts.contracts.accountFactory,
     namePortal,
   });
+  // A revision starts from its ID's last record; a new ID starts from the name-core it takes over from.
+  const earlier: Handover = current === undefined ? readHandover(store, accounts, rpc) : current.record;
   const registration = planRegistrationFactories({
-    previous: current?.record.registrationFactories,
+    previous: earlier.registrationFactories,
     registrationFactory: pins.registration.factory,
     droppedFactories: seed.seed.droppedRegistrationFactories,
   });
@@ -746,10 +752,7 @@ export async function prepareNameCore(args: string[]): Promise<void> {
   writeFileSync(rowsFile, rowsEthp(resolved.rows, resolved.channel.executor, seed.seed.sweepGasCeilings));
   writeFileSync(registrationFile, registrationResources(registration));
   // The values the repoint calls left at the last publish; a repoint must start from them.
-  writeJson(
-    path.join(directory, 'name-core-calls.json'),
-    current?.record.calls ?? handoverCalls(store, accounts, rpc),
-  );
+  writeJson(path.join(directory, 'name-core-calls.json'), earlier.calls);
   writeJson(path.join(directory, 'name-core-selection.json'), {
     accounts: resolved.accountsRef,
     bridges: Object.fromEntries(rowKeys(resolved.requires).map(key => [key, resolved.requires[bridgeRole(key)]!.ref])),

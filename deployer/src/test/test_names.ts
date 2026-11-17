@@ -6,8 +6,8 @@ import { test } from 'node:test';
 
 import type { BridgeReceipt } from '../bridge/bridge_receipt.js';
 import { root } from '../lib/commands.js';
-import { type Requires, publishRevision, requireAnchor } from '../lib/unit_record.js';
-import { type AccountsBody, accountsUnit } from '../names/accounts.js';
+import { type Requires, publishRevision, readRecord, requireAnchor } from '../lib/unit_record.js';
+import { type AccountsBody, type AccountsReceipt, accountsUnit } from '../names/accounts.js';
 import {
   namesPlanInputs,
   repointVariable,
@@ -17,6 +17,7 @@ import {
 } from '../names/common.js';
 import {
   executorResource,
+  handoverFrom,
   nameCoreSipaFactories,
   nameCoreUnit,
   parseNameCoreSeedDocument,
@@ -736,6 +737,17 @@ test('the controller whitelist keeps the registration factories of pending regis
   assert.deepEqual(plan(grown.whitelist, [older]), { whitelist: [registration, earlier].sort(), dropped: [older] });
   // The current registration factory cannot leave the whitelist.
   assert.throws(() => plan(undefined, [registration]), /drops the current registration factory/);
+});
+
+test('a new name-core ID keeps the whitelist of the name-core it takes the NameRegistry over from', () => {
+  const f = units();
+  const accounts = readRecord(f.store, accountsUnit, f.accountsRef) as AccountsReceipt;
+  const controller = f.nameCoreCandidate().contracts.registrationController.toLowerCase();
+  const resolver = f.nameCoreCandidate().contracts.resolver.toLowerCase();
+  assert.deepEqual(handoverFrom(f.store, accounts, controller, resolver), {
+    calls: { setRegistrationController: controller, setResolver: resolver },
+    registrationFactories: [sipaFactories.registration.toLowerCase()],
+  });
 });
 
 test('the whitelist calls run before the NameRegistry points at the controller', () => {

@@ -39,7 +39,7 @@ Name-core deploys one SIPA factory for each SIPA type, adds the FPC funder of th
 
 The registration controller accepts the registration SIPAs of the factories on its whitelist. A registration SIPA calls the controller that the NameRegistry points at when it sweeps, so the whitelist keeps the factories of the registrations that are not swept yet.
 
-- The whitelist is the whitelist of name-core's previous record, plus the current registration factory, minus the factories in `droppedRegistrationFactories` of the name-core seed. A previous record without a whitelist adds nothing.
+- The whitelist is the previous whitelist, plus the current registration factory, minus the factories in `droppedRegistrationFactories` of the name-core seed. The previous whitelist is the whitelist of the last record of the name-core ID. A new name-core ID on existing accounts takes the whitelist of the name-core that it takes the NameRegistry over from. A previous record without a whitelist adds nothing.
 - The NameRegistry owner manages the whitelist; the controller has no owner of its own. Its constructor does not take a registration factory, so a new registration factory does not redeploy the controller. The owner allows each factory of the whitelist, and removes the dropped ones, in the same apply and before the NameRegistry points at the controller. Thus a pending SIPA of an earlier factory never meets a controller that rejects it.
 - Drop a factory only when none of its SIPAs is pending.
 - The name-core record holds the whitelist.
