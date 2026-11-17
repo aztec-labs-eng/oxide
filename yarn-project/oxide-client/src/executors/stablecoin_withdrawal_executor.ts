@@ -65,6 +65,30 @@ const STABLECOIN_ROUTES: readonly [EthAddress, StablecoinWithdrawalRoute][] = [
   [MAINNET_USDT, StablecoinWithdrawalRoute.USDT],
 ];
 
+/**
+ * The route that pays `outputToken`, the portal's asset if it is omitted. Throws if the executor cannot pay it: only an
+ * executor that pays mainnet DAI swaps to an output token or to ETH.
+ */
+export function stablecoinWithdrawalRoute(
+  executor: Pick<StablecoinWithdrawalExecutor, 'asset'>,
+  outputToken: EthAddress | undefined,
+  daiForGas: bigint,
+): StablecoinWithdrawalRoute {
+  const route =
+    outputToken === undefined
+      ? StablecoinWithdrawalRoute.DAI
+      : STABLECOIN_ROUTES.find(([token]) => token.equals(outputToken))?.[1];
+  if (route === undefined) {
+    throw new Error(`The stablecoin withdrawal executor pays only DAI, USDC or USDT, not ${outputToken}`);
+  }
+  if ((outputToken !== undefined || daiForGas > 0n) && !executor.asset.equals(MAINNET_DAI)) {
+    throw new Error(
+      `Only an executor that pays mainnet DAI swaps to an output token or to ETH, not one that pays ${executor.asset}`,
+    );
+  }
+  return route;
+}
+
 /** The most `daiForGas` of one withdrawal. */
 export const MAX_DAI_FOR_GAS = 50n * 10n ** 18n;
 
@@ -125,18 +149,7 @@ export function buildStablecoinWithdrawal(args: StablecoinWithdrawalArgs): Stabl
   const daiForGas = args.daiForGas ?? 0n;
   assertStablecoinWithdrawalTip(args.amount, args.proverTip, args.relayerTip, args.executor.fee);
   const { outputToken } = args;
-  const route =
-    outputToken === undefined
-      ? StablecoinWithdrawalRoute.DAI
-      : STABLECOIN_ROUTES.find(([token]) => token.equals(outputToken))?.[1];
-  if (route === undefined) {
-    throw new Error(`The stablecoin withdrawal executor pays only DAI, USDC or USDT, not ${outputToken}`);
-  }
-  if ((outputToken !== undefined || daiForGas > 0n) && !args.executor.asset.equals(MAINNET_DAI)) {
-    throw new Error(
-      `Only an executor that pays mainnet DAI swaps to an output token or to ETH, not one that pays ${args.executor.asset}`,
-    );
-  }
+  const route = stablecoinWithdrawalRoute(args.executor, outputToken, daiForGas);
   if (route === StablecoinWithdrawalRoute.DAI) {
     if (minOut !== 0n) {
       throw new Error('The executor pays DAI as is and does not read minOut, so a DAI payout takes no minOut');

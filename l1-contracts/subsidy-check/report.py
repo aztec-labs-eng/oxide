@@ -198,7 +198,7 @@ def fork_eth_usd_8(settled: dict[str, int], f: flows.Flow) -> int | None:
     if not priced or not payout:
         return None
     cost = payout - min(f.profit, f.fee)
-    return cost * WAD // (priced * (5 * GWEI + flows.MAX_PRIORITY_FEE_WEI) * FEED_TO_TOKEN_WEI)
+    return cost * WAD // (priced * flows.TARGET_WEI * FEED_TO_TOKEN_WEI)
 
 
 def forge_problems(raw) -> list[str]:
