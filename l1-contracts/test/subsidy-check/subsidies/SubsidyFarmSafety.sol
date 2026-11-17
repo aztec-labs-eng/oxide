@@ -68,6 +68,8 @@ abstract contract SubsidyFarmSafety is Test {
 
   function _sendOwnShape(uint256 _shape, address _caller, uint256 _seed) internal virtual returns (bool);
 
+  function _capEachPayment(uint256 _cap) internal virtual;
+
   function _isRelayerTransaction(uint256 _shape) internal view virtual returns (bool) {
     return _shape == RELAYER;
   }
@@ -96,6 +98,28 @@ abstract contract SubsidyFarmSafety is Test {
       _check(shape, shape, _farmer(shape));
       vm.revertToState(snapshot);
     }
+  }
+
+  function testFuzz_GivenACapBelowTheQuote_ThenARelayerTransactionDrawsExactlyTheCap(uint256 _seed, uint256 _cap)
+    external
+  {
+    _stage(_seed);
+    address relayer = _farmer(_seed);
+    bytes memory relay = _outer(_relayCall(address(_executor()), 0), _payoutToken());
+    uint256 snapshot = vm.snapshotState();
+    uint256 quote = _draw(relayer, relay);
+    vm.revertToState(snapshot);
+    assertGt(quote, 1, "a relayer transaction drew too little from the pot to cap");
+    uint256 cap = bound(_cap, 1, quote / 2);
+    _capEachPayment(cap);
+
+    assertEq(_draw(relayer, relay), cap, "a relayer transaction did not draw exactly its capped quote");
+  }
+
+  function _draw(address _relayer, bytes memory _relay) internal returns (uint256) {
+    uint256 potBefore = _pot();
+    assertTrue(_send(_relayer, address(_executor()), _relay), "a relayer transaction reverted");
+    return potBefore - _pot();
   }
 
   function _farmer(uint256 _seed) internal pure returns (address) {
