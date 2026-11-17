@@ -43,7 +43,7 @@ export type MultiStepWithdrawal = {
 };
 
 /** The amount less the prover tip, `relayerTip`, `feePoolCut` and the fixed lanes. Throws at zero, since steps need funds. */
-export function checkedMultiStepRemainder(p: MultiStepSpend) {
+export function calculateMultiStepRemainder(p: MultiStepSpend) {
   const { netAmount, fixedSpend } = sumSpend(p);
   if (fixedSpend >= netAmount) {
     throw new Error(
@@ -69,7 +69,7 @@ export function buildMultiStepWithdrawal(args: MultiStepWithdrawalArgs): MultiSt
     assertNothingRemains(spend);
   } else {
     // Run only for its throw: the remainder lane must get something.
-    checkedMultiStepRemainder(spend);
+    calculateMultiStepRemainder(spend);
   }
   const recoverySalt = args.recoverySalt ?? Fr.random();
   const userPayload = encodeMultiStepPayload({
