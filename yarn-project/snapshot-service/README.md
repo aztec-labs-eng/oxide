@@ -16,6 +16,20 @@ The capture pins itself at the node's proven tip, which after a freeze is the fr
 
 A capture is safe to interrupt. Rerun the same command and it continues where it stopped; a directory that was already complete stays servable throughout a rerun. Rerunning with a higher pin extends the capture. A lower pin is refused.
 
+### Capture from a pruned node
+
+By default, the capture reads the nullifier and public data trees at block 0 to find the genesis prefill. A pruned node cannot serve those reads. The node archiver keeps every block, so the prefill is the only part of a capture that needs an archival node.
+
+To capture from a pruned node, build the prefill from the network's genesis config:
+
+```sh
+snapshot-service capture --node-url https://node.example --l1-rpc https://eth.example --data-dir ./snapshot --genesis-from-config
+```
+
+The prefill holds the protocol contract nullifiers and the genesis timestamp from the block-0 header. Mainnet and testnet prefund no accounts, so this is their full prefill. If the network prefunded accounts with fee juice at genesis, also pass `--prefunded-account <address>` for each account.
+
+The capture rebuilds the genesis archive root from the prefill. If that root is not the archive root of the node's block 0, the capture stops. This means that the network prefunded something that the prefill does not hold. Add the missing accounts, or capture from an archival node without `--genesis-from-config`.
+
 ## Serve
 
 ```sh
@@ -64,6 +78,7 @@ One exception is handled automatically: when only the world-state format moved b
 | `Snapshot was captured against aztec <x> ... Recapture from an archival node.` | The captured data is in another release's format, which this build cannot read. | Serve with the release named in the message. If it is gone and an archival node still exists, recapture with the current release. |
 | `Snapshot capture did not finish. Rerun capture to continue it.` | A capture was interrupted before it completed. | Rerun the same `capture` command; it continues where it stopped. |
 | `Node did not serve ... A snapshot needs an archival node.` | The node prunes history. A capture needs every block body from block 1, and reads at block 0. | Capture from an archival node. |
+| `The supplied genesis prefill builds archive root <x>, but the node's block 0 has archive root <y>.` | The network prefunded accounts or public data at genesis that `--genesis-from-config` did not include. | Pass `--prefunded-account` for each prefunded account, or capture from an archival node without `--genesis-from-config`. |
 | The L1 log scan fails or stalls. | Public L1 RPCs cap how many blocks one log query may span, and some prune old logs entirely. | Use an L1 RPC with full history. `--from-l1-block <n>` skips the L1 blocks that predate the rollup. |
 | `capture` warns: `The L1 Outbox holds no root covering checkpoint <n>, the last of epoch <e> ...` | The freeze landed part way through an epoch, so L1 never proved its tail. L2-to-L1 withdrawal witnesses for those last checkpoints cannot be built — the L1 Outbox would not accept them either. | Nothing; the rest of the snapshot is sound. Recover the affected funds through the frozen-notes path instead. |
 | `These trees were built from a different capture.` | The `world_state/` directory belongs to another snapshot. | Delete `world_state/` inside the data directory; `serve` rebuilds it from the captured blocks. |
