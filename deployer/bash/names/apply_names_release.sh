@@ -21,7 +21,7 @@ esac
 
 cd "$root"
 workspace=$(bash deployer/bash/etherplan/etherplan_workspace.sh "$TARGET_ENVIRONMENT" "$unit_id")
-variables=(--var-file "$var_file" --var "mixer=$(corepack yarn deploy unit_id "$kind" "$unit_id" --mixer)")
+variables=(--pipeline --var-file "$var_file" --var "mixer=$(corepack yarn deploy unit_id "$kind" "$unit_id" --mixer)")
 plan_file="$root/etherplan/$project/.etherplan/$workspace/plan.json"
 
 # A repoint call conflicts while it expects the zero value; each plan shows what it reads now. Plan again until
@@ -55,9 +55,9 @@ fi
 
 (
   cd "$root/etherplan/$project"
-  # Etherplan pins an owner only when the plan has owner actions; pass --owner only then.
+  # Pass the owner pinned by the pipeline plan when scheduling.
   owner_args=()
-  if jq -e '.signers.owner != null' ".etherplan/$workspace/plan.json" > /dev/null; then
+  if jq -e '.pipeline.owner != null' ".etherplan/$workspace/plan.json" > /dev/null; then
     owner_args=(--owner "$ETHERPLAN_OWNER")
   fi
   node "$root/node_modules/etherplan/dist/cli.js" schedule --workspace "$workspace" \
@@ -67,7 +67,7 @@ fi
 )
 corepack yarn deploy run_etherplan apply "etherplan/$project" "$workspace" "${variables[@]}"
 # After apply the repoint calls hold their new values, so the repeat plan expects those.
-repeat_variables=(--var-file "$var_file" --var "mixer=$(corepack yarn deploy unit_id "$kind" "$unit_id" --mixer)")
+repeat_variables=(--pipeline --var-file "$var_file" --var "mixer=$(corepack yarn deploy unit_id "$kind" "$unit_id" --mixer)")
 corepack yarn deploy run_etherplan plan "etherplan/$project" "$workspace" "${repeat_variables[@]}"
 corepack yarn deploy verify_names_repeat_plan "$project" "$plan_file"
 if [[ -n ${NAMES_PLAN_DIR:-} ]]; then
