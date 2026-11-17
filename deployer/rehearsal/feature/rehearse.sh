@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Rehearses the migration feature on Anvil against mock Portals, as deploy_feature runs it without the catalog: the
-# pins, the plan and its check, apply, the repeat plan, and subsidy configuration. Then a withdrawal of the old Portal
-# that names the executor deposits into the new Portal, a second configuration changes nothing, and a new config is set.
+# pins, the pipeline plan and its check, schedule, apply, the repeat plan, and subsidy configuration. A withdrawal
+# of the old Portal that names the executor deposits into the new Portal. A second configuration changes nothing, and
+# a new config is set.
 # It needs Foundry, the built deployer (corepack yarn deploy:build) and the MigrationExecutor artifacts in
 # dist/l1_contracts. It uses the local Etherplan workspace "rehearsal".
 set -euo pipefail
@@ -73,11 +74,16 @@ config_of() { call "$1" '$config()(uint128,uint128,uint128)' | cut -d' ' -f1 | p
 say 'deploy the feature as deploy_feature does'
 inputs 100 2000 30
 cli feature_pins "$OUT/inputs.json" "$OUT" > /dev/null
-vars=(--var-file "$OUT/feature.ethpvars" --var-file "$OUT/pins.ethpvars")
+vars=(--pipeline --var-file "$OUT/feature.ethpvars" --var-file "$OUT/pins.ethpvars")
 plan=$P/.etherplan/$W/plan.json
 cli run_etherplan plan $P $W "${vars[@]}" > /dev/null
 cli check_feature_plan "$plan" "$OUT/pins.json"
 jq -c '[.resources[] | select(.action != "reuse") | "\(.action) \(.id)"]' "$plan"
+if jq -e '.pipeline.owner != null' "$plan" > /dev/null; then
+  (cd "$P" && node "$ROOT/node_modules/etherplan/dist/cli.js" schedule \
+    --workspace "$W" --plan ".etherplan/$W/plan.json" \
+    --deployers "$ETHERPLAN_DEPLOYERS" --owner "$ETHERPLAN_OWNER" "${vars[@]}") > /dev/null
+fi
 cli run_etherplan apply $P $W "${vars[@]}" > /dev/null
 cli run_etherplan plan $P $W "${vars[@]}" > /dev/null
 jq -e 'all(.resources[]; .action == "reuse")' "$plan" > /dev/null && echo 'ok: the repeat plan reuses every resource'

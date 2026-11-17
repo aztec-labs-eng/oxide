@@ -21,11 +21,11 @@ esac
 
 cd "$root"
 workspace=$(bash deployer/bash/etherplan/etherplan_workspace.sh "$TARGET_ENVIRONMENT" "$unit_id")
-variables=(--pipeline --var-file "$var_file" --var "mixer=$(corepack yarn deploy unit_id "$kind" "$unit_id" --mixer)")
+variables=(--var-file "$var_file" --var "mixer=$(corepack yarn deploy unit_id "$kind" "$unit_id" --mixer)")
 plan_file="$root/etherplan/$project/.etherplan/$workspace/plan.json"
 
-# A repoint call conflicts while it expects the zero value; each plan shows what it reads now. Plan again until
-# the inputs settle.
+# A repoint call conflicts while it expects the zero value; each plan shows what it reads now.
+# Discovery plans can contain conflicts, so pipeline only the final plan.
 if [[ $project != accounts || $# -eq 5 ]]; then
   previous_vars="$(dirname "$var_file")/$project-previous.ethpvars"
   rm -f "$previous_vars.json"
@@ -41,7 +41,7 @@ if [[ $project != accounts || $# -eq 5 ]]; then
   done
   variables+=(--var-file "$previous_vars")
 fi
-corepack yarn deploy run_etherplan plan "etherplan/$project" "$workspace" "${variables[@]}"
+corepack yarn deploy run_etherplan plan "etherplan/$project" "$workspace" --pipeline "${variables[@]}"
 review_args=("$project" "$plan_file")
 [[ $project != accounts ]] || review_args+=("$extra_file")
 corepack yarn deploy review_names_plan "${review_args[@]}"
@@ -62,10 +62,10 @@ fi
   fi
   node "$root/node_modules/etherplan/dist/cli.js" schedule --workspace "$workspace" \
     --plan ".etherplan/$workspace/plan.json" \
-    --deployers "$ETHERPLAN_DEPLOYERS" "${owner_args[@]}" \
+    --pipeline --deployers "$ETHERPLAN_DEPLOYERS" "${owner_args[@]}" \
     "${variables[@]}"
 )
-corepack yarn deploy run_etherplan apply "etherplan/$project" "$workspace" "${variables[@]}"
+corepack yarn deploy run_etherplan apply "etherplan/$project" "$workspace" --pipeline "${variables[@]}"
 # After apply the repoint calls hold their new values, so the repeat plan expects those.
 repeat_variables=(--pipeline --var-file "$var_file" --var "mixer=$(corepack yarn deploy unit_id "$kind" "$unit_id" --mixer)")
 corepack yarn deploy run_etherplan plan "etherplan/$project" "$workspace" "${repeat_variables[@]}"
