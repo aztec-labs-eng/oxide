@@ -46,14 +46,14 @@ The deposit subsidy pays for a SIPA sweep: a deposit, a registration or a passke
 `profitCoveredGas = gasToCover − subsidyGas` is the gas that the subsidy does not pay. The relayer pays for it from its profit. It is the gas that the subsidy purposefully prices below `gasUsed`, plus the relayer's calldata padding.
 
 Liveness holds only up to a gas price limit. Above the limit, the relayer defers the sweep until the gas price falls. Two limits apply based on the config:
-- `profitLimit = min(targetRelayerProfit, fee) / profitCoveredGas`. Above this gas price, the profit does not pay for `profitCoveredGas`.
+- `profitLimit = (min(targetRelayerProfit, fee) − 1 token-wei) / profitCoveredGas`. Above this gas price, the profit does not pay for `profitCoveredGas`.
 - `budgetLimit = (fee + maxSubsidyPerOperation) / gasToCover`. Above this gas price, `maxSubsidyPerOperation` stops the payout below the gas cost.
 
-Liveness holds while `tx.gasprice ≤ min(profitLimit, budgetLimit)` and the subsidy's balance is sufficient. Each operation type has its own limits, because `fee` and `gasToCover` are different. The ceiling is not a gas price limit: it limits the gas of one sweep at any gas price.
+Liveness holds while `tx.gasprice ≤ min(profitLimit, budgetLimit)`, the subsidy's balance is sufficient, and the ETH/USD feed answer is positive, not later than the block time, and at most MAX_PRICE_AGE (3,900 s) old. With any other feed answer, the subsidy is 0. Each operation type has its own limits, because `fee` and `gasToCover` are different. The ceiling is not a gas price limit: it limits the gas of one sweep at any gas price.
 
 With `tx.gasprice ≤ min(profitLimit, budgetLimit)`:
 1. `priorityFee ≤ MAX_PRIORITY_FEE_WEI`, so `gasPrice = tx.gasprice`.
-2. `tx.gasprice ≤ profitLimit`, so `min(targetRelayerProfit, fee) ≥ profitCoveredGas × tx.gasprice`. `gasToCover = subsidyGas + profitCoveredGas`, so `target = subsidyGas × tx.gasprice + min(targetRelayerProfit, fee) ≥ gasToCover × tx.gasprice`.
+2. `tx.gasprice ≤ profitLimit`, so `min(targetRelayerProfit, fee) ≥ profitCoveredGas × tx.gasprice + 1 token-wei`. The subsidy rounds its gas cost in tokens down, and the executor rounds the required payout up. The 1 token-wei covers this rounding. `gasToCover = subsidyGas + profitCoveredGas`, so `target = subsidyGas × tx.gasprice + min(targetRelayerProfit, fee) ≥ gasToCover × tx.gasprice`. target is a whole number of token-wei, so it is at least the gas cost rounded up.
 3. `tx.gasprice ≤ budgetLimit`, so `fee + maxSubsidyPerOperation ≥ gasToCover × tx.gasprice`. Thus `payout = min(max(fee, target), fee + maxSubsidyPerOperation) ≥ gasToCover × tx.gasprice`, the gas cost.
 
 ### Why farming is prevented
