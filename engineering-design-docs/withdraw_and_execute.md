@@ -130,6 +130,8 @@ The subsidy also does not pay a withdrawal whose recipient can change the gas th
 
 On mainnet, the payload can also ask for a gas share of at most 50 DAI, so that a new L1 address can pay for its first transactions. The executor swaps the gas share to ETH on a fixed Uniswap pool and sends the ETH to `recipient` in the same transaction. The swap must give at least the ETH/USD feed value less 2%. If it gives less, the executor does not swap and pays that DAI with the remainder. If the feed price is not valid or not recent, the withdrawal reverts and stays pending until the feed price is valid again or the recovery account redirects it.
 
+A wallet sets `minOut` from a quote, which simulates the executor's `execute` as the portal calls it. The quote prices a gas share that the executor does not swap now as swapped, so that `minOut` stays valid if the swap gives enough ETH at finalization.
+
 If the payout fails, for example because the swap fails or `recipient` does not accept ETH, the withdrawal stays pending. The account that the payload commits to can sign a recovery of a pending withdrawal that names a new recipient, and anyone can send it. The recovery does not need a failed payout first. The executor then pays the portal's asset to that recipient, with no tip and no subsidy.
 
 ### Reentrancy
