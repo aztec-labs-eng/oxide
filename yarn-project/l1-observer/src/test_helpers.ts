@@ -42,6 +42,7 @@ const BRIDGE_FIELDS = new Set([
   'depositSubsidyManager',
   'withdrawalSubsidy',
   'withdrawalSubsidyManager',
+  'stablecoinWithdrawalSubsidy',
   'proverSubsidy',
   'fpcFunder',
   'l2Token',
