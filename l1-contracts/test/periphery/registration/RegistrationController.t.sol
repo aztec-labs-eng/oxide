@@ -4,7 +4,6 @@ import {RegistrationTestBase} from "./RegistrationTestBase.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {RegistrationSIPAFactory} from "@periphery/RegistrationSIPAFactory.sol";
-import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Clones} from "@oz/proxy/Clones.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
@@ -66,23 +65,19 @@ contract RegistrationControllerTest is RegistrationTestBase {
     registrationController.register(address(underlying), DEPOSIT, registrationData, proofs);
   }
 
-  function test_ownerSetsARegistrationFactory() external {
+  function test_setRegistrationFactoryFollowsTheRegistryOwner() external {
     address factory = makeAddr("factory");
-
-    vm.expectEmit(address(registrationController));
-    emit RegistrationController.RegistrationFactorySet(factory, true);
+    address newOwner = makeAddr("newOwner");
     vm.prank(OWNER);
+    nameRegistry.transferOwnership(newOwner);
+
+    vm.prank(OWNER);
+    vm.expectRevert(Errors.RegistrationController__NotRegistryOwner.selector);
+    registrationController.setRegistrationFactory(factory, true);
+
+    vm.prank(newOwner);
     registrationController.setRegistrationFactory(factory, true);
     assertTrue(registrationController.isRegistrationFactory(factory));
-
-    vm.prank(OWNER);
-    registrationController.setRegistrationFactory(factory, false);
-    assertFalse(registrationController.isRegistrationFactory(factory));
-  }
-
-  function test_setRegistrationFactoryRejectsNonOwner() external {
-    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    registrationController.setRegistrationFactory(makeAddr("factory"), true);
   }
 
   function test_claimForRejectsNonControllerCaller() external {
@@ -133,16 +128,9 @@ contract RegistrationControllerTest is RegistrationTestBase {
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
-  function test_setRegistrationFactoryRejectsZeroFactory() external {
-    vm.prank(OWNER);
-    vm.expectRevert(Errors.RegistrationController__ZeroSIPAFactory.selector);
-    registrationController.setRegistrationFactory(address(0), true);
-  }
-
   function test_constructorRejectsZeroNamePortal() external {
     vm.expectRevert(Errors.RegistrationController__ZeroNamePortal.selector);
     new RegistrationController(
-      OWNER,
       INameRegistry(address(nameRegistry)),
       accountFactory,
       INamePortal(address(0)),

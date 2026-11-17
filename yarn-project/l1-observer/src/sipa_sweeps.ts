@@ -2,8 +2,8 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 
 import { DepositSubsidyAbi } from '@oxide/l1-contracts/abis/DepositSubsidy.js';
+import { ISIPAFactoryAbi } from '@oxide/l1-contracts/abis/ISIPAFactory.js';
 import { SIPAAbi } from '@oxide/l1-contracts/abis/SIPA.js';
-import { SIPAFactoryAbi } from '@oxide/l1-contracts/abis/SIPAFactory.js';
 import { depositPayoutTokenFor } from '@oxide/l1-contracts/deposit_tokens.js';
 import { readForwardingTableRow } from '@oxide/l1-contracts/forwarding_table.js';
 import { predictSIPA } from '@oxide/l1-contracts/sipa_factory.js';
@@ -263,7 +263,7 @@ async function sweepEntry(scan: Scan, sweep: SipaSweepTarget): Promise<EntryRef 
 }
 
 function isSIPA(client: PublicClient, factory: Address, sipa: Address): Promise<boolean> {
-  return client.readContract({ address: factory, abi: SIPAFactoryAbi, functionName: 'isSIPA', args: [sipa] });
+  return client.readContract({ address: factory, abi: ISIPAFactoryAbi, functionName: 'isSIPA', args: [sipa] });
 }
 
 async function predictsSipa(client: PublicClient, deploy: SipaDeployCall, sipa: Address): Promise<boolean> {

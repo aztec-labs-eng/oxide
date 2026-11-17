@@ -95,7 +95,6 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     vm.stopPrank();
 
     registrationController = new RegistrationController(
-      OWNER,
       INameRegistry(address(nameRegistry)),
       accountFactory,
       namePortal,

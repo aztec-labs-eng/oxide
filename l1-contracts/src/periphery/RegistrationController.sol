@@ -21,7 +21,7 @@ import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract RegistrationController is IRegistrationController, IAccountMetadataController, EIP712, Ownable {
+contract RegistrationController is IRegistrationController, IAccountMetadataController, EIP712 {
   bytes32 private constant SIGNED_TERMS_TYPEHASH = keccak256(
     "SignedTerms(bytes32 nameHash,address owner,uint256 fee,uint256 minDeposit,uint256 nonce,uint256 deadline)"
   );
@@ -53,7 +53,6 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
   );
 
   constructor(
-    address initialOwner,
     INameRegistry nameRegistry,
     IOxideAccountFactory accountFactory,
     INamePortal namePortal,
@@ -61,7 +60,7 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
     uint256 registrationMin,
     uint256 registrationFee,
     address initialBeneficiary
-  ) EIP712("Oxide RegistrationController", "1") Ownable(initialOwner) {
+  ) EIP712("Oxide RegistrationController", "1") {
     require(address(nameRegistry) != address(0), Errors.RegistrationController__ZeroNameRegistry());
     require(address(accountFactory) != address(0), Errors.RegistrationController__ZeroAccountFactory());
     require(address(namePortal) != address(0), Errors.RegistrationController__ZeroNamePortal());
@@ -75,12 +74,16 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
     _addBeneficiary(initialBeneficiary);
   }
 
-  function addBeneficiary(address beneficiary) external onlyOwner returns (uint256 beneficiaryId) {
+  modifier onlyRegistryOwner() {
+    require(msg.sender == Ownable(address(NAME_REGISTRY)).owner(), Errors.RegistrationController__NotRegistryOwner());
+    _;
+  }
+
+  function addBeneficiary(address beneficiary) external onlyRegistryOwner returns (uint256 beneficiaryId) {
     beneficiaryId = _addBeneficiary(beneficiary);
   }
 
-  function setRegistrationFactory(address sipaFactory, bool allowed) external onlyOwner {
-    require(sipaFactory != address(0), Errors.RegistrationController__ZeroSIPAFactory());
+  function setRegistrationFactory(address sipaFactory, bool allowed) external onlyRegistryOwner {
     isRegistrationFactory[sipaFactory] = allowed;
     emit RegistrationFactorySet(sipaFactory, allowed);
   }

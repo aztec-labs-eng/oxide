@@ -4,7 +4,7 @@ import { getAddress } from 'viem';
 import { computeSIPAAddress } from './sipa_factory.js';
 
 describe('computeSIPAAddress', () => {
-  // The expected addresses are what SIPAFactory.predictSIPA returned on anvil, for a factory deployed at the address.
+  // The expected addresses are what a factory's predictSIPA returned on anvil, for a factory deployed at the address.
   const factory = '0xe7f1725e7734ce288f8367e1bb143e90bb3f0512';
 
   it.each([

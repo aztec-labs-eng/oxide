@@ -5,9 +5,9 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 
 import {
+  ISIPAFactoryAbi,
   MULTICALL3_ADDRESS,
   SIPAAbi,
-  SIPAFactoryAbi,
   TestERC20Abi,
   TestERC20Bytecode,
   accountPersonalSignHash,
@@ -157,7 +157,7 @@ describe('sipa recovery', () => {
         resweepable: true,
         forwardingTable,
       }),
-    ).rejects.toThrow('SIPAFactory__RecoveryCommitmentTooLarge');
+    ).rejects.toThrow('SIPAFactoryBase__RecoveryCommitmentTooLarge');
   });
 
   it.each([false, true])(
@@ -378,7 +378,7 @@ describe('sipa recovery', () => {
     await publicClient.waitForTransactionReceipt({
       hash: await deployerWallet.writeContract({
         address: sipaFactory,
-        abi: SIPAFactoryAbi,
+        abi: ISIPAFactoryAbi,
         functionName: 'deploySIPA',
         args: [intentHash, recoveryCommitment, ROLLUP_VERSION, true, forwardingTable],
         account: deployer,

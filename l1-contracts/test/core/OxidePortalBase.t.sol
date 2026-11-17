@@ -188,7 +188,6 @@ abstract contract OxidePortalBase is Test {
     registrationSIPAImplementation = RegistrationSIPA(registrationSIPAFactory.IMPLEMENTATION());
     resolver = new Resolver(nameRegistry, depositSIPAFactory, mockResolverVerifier, OWNER);
     registrationController = new RegistrationController(
-      OWNER,
       INameRegistry(address(nameRegistry)),
       accountFactory,
       namePortal,

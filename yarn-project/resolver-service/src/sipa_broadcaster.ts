@@ -164,7 +164,7 @@ export class SipaBroadcaster {
       const { token, payoutToken } = route;
       const sweep = {
         sipa: record.sipa.toString() as Address,
-        sipaFactory: generation.sipaFactory.toString() as Address,
+        sipaFactory: generation.depositSIPAFactory.toString() as Address,
         sweepArgs: {
           token: token.toString() as Address,
           relayer: this.config.operationExecutor.toString() as Address,
@@ -232,7 +232,7 @@ export class SipaBroadcaster {
     const known = this.generations.get(key);
     if (known) {
       // The subsidies of a generation can change, so take them from the current lists.
-      const generations = known.sipaFactory.equals(this.deps.depositSIPAFactory) ? current : await all(false);
+      const generations = known.depositSIPAFactory.equals(this.deps.depositSIPAFactory) ? current : await all(false);
       return generations.find(generation => sameGeneration(generation, known)) ?? known;
     }
     const args = {
@@ -245,7 +245,7 @@ export class SipaBroadcaster {
     const find = (generations: SipaGeneration[]) =>
       generations.find(generation =>
         EthAddress.fromString(
-          computeSIPAAddress(generation.sipaFactory.toString() as Address, {
+          computeSIPAAddress(generation.depositSIPAFactory.toString() as Address, {
             ...args,
             implementation: generation.depositImplementation.toString() as Address,
           }),
@@ -278,7 +278,7 @@ export class SipaBroadcaster {
       const depositImplementation = await this.deps.depositSIPAImplementationFor();
       return [
         {
-          sipaFactory: this.deps.depositSIPAFactory,
+          depositSIPAFactory: this.deps.depositSIPAFactory,
           depositImplementation,
           depositSubsidies: [...this.config.depositSubsidies.values()],
         },
@@ -313,7 +313,7 @@ export class SipaBroadcaster {
       const { payoutToken, portal } = routed[index];
       if (!subsidy && servedPortals.length > 0) {
         throw new Error(
-          `the deposit subsidies of ${payoutToken} for factory ${generation.sipaFactory} serve portals ` +
+          `the deposit subsidies of ${payoutToken} for factory ${generation.depositSIPAFactory} serve portals ` +
             `${servedPortals.join(', ')}, not ${portal}`,
         );
       }
@@ -355,7 +355,7 @@ export class SipaBroadcaster {
     if (!binding) {
       return false;
     }
-    const key = `${addressKey(subsidy)}:${addressKey(generation.sipaFactory)}`;
+    const key = `${addressKey(subsidy)}:${addressKey(generation.depositSIPAFactory)}`;
     if (this.listedFactories.get(key)) {
       return true;
     }
@@ -364,7 +364,7 @@ export class SipaBroadcaster {
         address: subsidy.toString() as Address,
         abi: DepositSubsidyAbi,
         functionName: '$sweepGasCeilings',
-        args: [generation.sipaFactory.toString() as Address],
+        args: [generation.depositSIPAFactory.toString() as Address],
       }) as Promise<readonly [boolean, bigint]>,
     );
     const listed = ceiling?.[0] ?? false;
@@ -418,7 +418,7 @@ export class SipaBroadcaster {
           this.deps.publicClient,
           table,
           payoutToken.toString() as Address,
-          generation.sipaFactory.toString() as Address,
+          generation.depositSIPAFactory.toString() as Address,
         ),
       ),
     );
@@ -484,5 +484,5 @@ async function unlessReverted<T>(read: Promise<T>): Promise<T | undefined> {
 }
 
 function sameGeneration(a: SipaGeneration, b: SipaGeneration): boolean {
-  return a.sipaFactory.equals(b.sipaFactory) && a.depositImplementation.equals(b.depositImplementation);
+  return a.depositSIPAFactory.equals(b.depositSIPAFactory) && a.depositImplementation.equals(b.depositImplementation);
 }

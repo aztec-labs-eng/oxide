@@ -45,8 +45,8 @@ function manifest(): { schemaVersion: string; deployments: Record<string, unknow
 describe('parseManifestGenerations', () => {
   it('rebuilds each generation from the entry and its revisions, newest first', () => {
     expect(parseManifestGenerations(manifest(), 11155111n)).toEqual([
-      { sipaFactory: factory, depositImplementation: impl, depositSubsidies: [subsidyA, subsidyB] },
-      { sipaFactory: oldFactory, depositImplementation: oldImpl, depositSubsidies: [oldSubsidyA, subsidyB] },
+      { depositSIPAFactory: factory, depositImplementation: impl, depositSubsidies: [subsidyA, subsidyB] },
+      { depositSIPAFactory: oldFactory, depositImplementation: oldImpl, depositSubsidies: [oldSubsidyA, subsidyB] },
     ]);
   });
 
@@ -70,15 +70,15 @@ describe('parseManifestGenerations', () => {
 describe('mergeGenerations', () => {
   it('merges the subsidies of the same factory and implementation, and keeps the first position', () => {
     const merged = mergeGenerations(
-      [{ sipaFactory: factory, depositImplementation: impl, depositSubsidies: [subsidyA] }],
+      [{ depositSIPAFactory: factory, depositImplementation: impl, depositSubsidies: [subsidyA] }],
       [
-        { sipaFactory: oldFactory, depositImplementation: oldImpl, depositSubsidies: [] },
-        { sipaFactory: factory, depositImplementation: impl, depositSubsidies: [subsidyB, subsidyA] },
+        { depositSIPAFactory: oldFactory, depositImplementation: oldImpl, depositSubsidies: [] },
+        { depositSIPAFactory: factory, depositImplementation: impl, depositSubsidies: [subsidyB, subsidyA] },
       ],
     );
     expect(merged).toEqual([
-      { sipaFactory: factory, depositImplementation: impl, depositSubsidies: [subsidyA, subsidyB] },
-      { sipaFactory: oldFactory, depositImplementation: oldImpl, depositSubsidies: [] },
+      { depositSIPAFactory: factory, depositImplementation: impl, depositSubsidies: [subsidyA, subsidyB] },
+      { depositSIPAFactory: oldFactory, depositImplementation: oldImpl, depositSubsidies: [] },
     ]);
   });
 });

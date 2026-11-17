@@ -72,7 +72,7 @@ abstract contract SIPAFactoryBase is ISIPAFactory {
   ) private pure returns (bytes memory) {
     require(
       RecoveryCommitmentLib.fitsL2Field(recoveryCommitment),
-      Errors.SIPAFactory__RecoveryCommitmentTooLarge(recoveryCommitment)
+      Errors.SIPAFactoryBase__RecoveryCommitmentTooLarge(recoveryCommitment)
     );
     return abi.encode(
       SIPABase.Args({

@@ -14,7 +14,7 @@ import {
   multicall3Abi,
 } from 'viem';
 
-import { DepositSubsidyAbi, SIPAAbi, SIPAFactoryAbi } from './artifacts.js';
+import { DepositSubsidyAbi, ISIPAFactoryAbi, SIPAAbi } from './artifacts.js';
 import { type LegacySipaDeployArgs, encodeLegacySipaDeploy } from './legacy_sipa.js';
 import { type SweepArgs, encodeDeployAndSweepForSubsidy, encodeSweep, encodeSweepForSubsidy } from './sipa.js';
 import { type SipaCloneArgs, encodeDeploySIPA } from './sipa_factory.js';
@@ -194,7 +194,7 @@ export function decodeSubsidizedDeployAndSweep(operation: BroadcastL1Operation):
 
 function decodeDeployCall(factory: Address, data: Hex): SipaDeployCall | undefined {
   try {
-    const decoded = decodeFunctionData({ abi: SIPAFactoryAbi, data });
+    const decoded = decodeFunctionData({ abi: ISIPAFactoryAbi, data });
     if (decoded.functionName === 'deploySIPA') {
       const [intentHash, recoveryCommitment, rollupVersion, resweepable, forwardingTable] = decoded.args;
       return {

@@ -53,7 +53,7 @@ const subsidyDai = EthAddress.random();
 const txHash = TxHash.zero();
 
 /** The current deposit factory and an earlier one, each with its implementation. */
-const sipaFactory = EthAddress.random();
+const depositSIPAFactory = EthAddress.random();
 const implementation = EthAddress.random();
 const oldFactory = EthAddress.random();
 const oldImplementation = EthAddress.random();
@@ -66,14 +66,14 @@ const ROWS = new Map([
   [MAINNET_DAI.toString(), portalA],
 ]);
 /** The deposit factories that the table lists. */
-const ROW_KEYS = new Set([sipaFactory.toString(), oldFactory.toString()]);
+const ROW_KEYS = new Set([depositSIPAFactory.toString(), oldFactory.toString()]);
 
 /** The payout token and portal of each deposit subsidy, and the factories that it lists. */
 type Subsidy = { TOKEN: EthAddress; PORTAL: EthAddress; factories: EthAddress[] };
 const SUBSIDIES = new Map<string, Subsidy>([
-  [subsidyA.toString(), { factories: [sipaFactory], TOKEN: depositTokenA, PORTAL: portalA }],
-  [subsidyB.toString(), { factories: [sipaFactory], TOKEN: depositTokenB, PORTAL: portalB }],
-  [subsidyDai.toString(), { factories: [sipaFactory], TOKEN: MAINNET_DAI, PORTAL: portalA }],
+  [subsidyA.toString(), { factories: [depositSIPAFactory], TOKEN: depositTokenA, PORTAL: portalA }],
+  [subsidyB.toString(), { factories: [depositSIPAFactory], TOKEN: depositTokenB, PORTAL: portalB }],
+  [subsidyDai.toString(), { factories: [depositSIPAFactory], TOKEN: MAINNET_DAI, PORTAL: portalA }],
   [oldSubsidyA.toString(), { factories: [oldFactory], TOKEN: depositTokenA, PORTAL: portalA }],
 ]);
 
@@ -93,7 +93,7 @@ function predict(factory: EthAddress, impl: EthAddress, recoveryCommitment: Hex)
 
 /** The earlier deposit factory, as the manifest lists it. */
 const oldGeneration: SipaGeneration = {
-  sipaFactory: oldFactory,
+  depositSIPAFactory: oldFactory,
   depositImplementation: oldImplementation,
   depositSubsidies: [oldSubsidyA],
 };
@@ -133,14 +133,14 @@ function createBroadcaster(
       getCode: () => Promise.resolve(sipaCode),
       getChainId: () => Promise.resolve(chainId),
     } as unknown as PublicClient,
-    depositSIPAFactory: sipaFactory,
+    depositSIPAFactory,
     depositSIPAImplementationFor: () => Promise.resolve(implementation),
     manifestGenerations: withManifest ? manifestGenerations : undefined,
   });
 }
 
 /** A resolution whose address the given factory and implementation derive. */
-function resolution(factory = sipaFactory, impl = implementation) {
+function resolution(factory = depositSIPAFactory, impl = implementation) {
   const recoveryCommitment = Fr.random().toString();
   return record(predict(factory, impl, recoveryCommitment), {
     forwardingTable,
@@ -312,7 +312,10 @@ describe('SipaBroadcaster deposit subsidies', () => {
     const sweeps = subsidizedSweeps();
     expect(sweeps.map(sweep => sweep.target)).toEqual([subsidyA, subsidyB]);
     expect(sweeps.map(sweptToken)).toEqual([depositTokenA, depositTokenB]);
-    expect(sweeps.map(sweep => EthAddress.fromString(sweep.args![0] as Address))).toEqual([sipaFactory, sipaFactory]);
+    expect(sweeps.map(sweep => EthAddress.fromString(sweep.args![0] as Address))).toEqual([
+      depositSIPAFactory,
+      depositSIPAFactory,
+    ]);
   });
 
   it('does not use a configured subsidy that is bound to another payout token', async () => {
@@ -332,11 +335,11 @@ describe('SipaBroadcaster deposit subsidies', () => {
 
   it('rejects a sweep when the subsidies of its factory and payout token serve another portal', async () => {
     const wrongPortal = EthAddress.random();
-    SUBSIDIES.set(wrongPortal.toString(), { factories: [sipaFactory], TOKEN: depositTokenB, PORTAL: portalA });
+    SUBSIDIES.set(wrongPortal.toString(), { factories: [depositSIPAFactory], TOKEN: depositTokenB, PORTAL: portalA });
     try {
       const broadcaster = createBroadcaster([[depositTokenB, wrongPortal]]);
       await expect(broadcaster.broadcast(resolution(), [depositTokenB])).rejects.toThrow(
-        `the deposit subsidies of ${depositTokenB} for factory ${sipaFactory} serve portals ${portalA}, not ${portalB}`,
+        `the deposit subsidies of ${depositTokenB} for factory ${depositSIPAFactory} serve portals ${portalA}, not ${portalB}`,
       );
       expect(sendTx).not.toHaveBeenCalled();
       expect(getContract).not.toHaveBeenCalled();
@@ -377,7 +380,7 @@ describe('SipaBroadcaster sweep operations', () => {
     expect(sweep.target).toEqual(subsidyA);
     expect(sweep.functionName).toBe('deployAndSweepForSubsidy');
     expect(EthAddress.fromString(sweep.args?.[0] as Address)).toEqual(forwardingTable);
-    expect(EthAddress.fromString(sweep.args?.[1] as Address)).toEqual(sipaFactory);
+    expect(EthAddress.fromString(sweep.args?.[1] as Address)).toEqual(depositSIPAFactory);
   });
 
   it.each([
@@ -467,10 +470,14 @@ describe('SipaBroadcaster SIPA generations', () => {
 
   it('takes the subsidy of an earlier portal from the manifest when the configured one serves a new portal', async () => {
     const newPortalSubsidy = EthAddress.random();
-    SUBSIDIES.set(newPortalSubsidy.toString(), { factories: [sipaFactory], TOKEN: depositTokenA, PORTAL: portalB });
+    SUBSIDIES.set(newPortalSubsidy.toString(), {
+      factories: [depositSIPAFactory],
+      TOKEN: depositTokenA,
+      PORTAL: portalB,
+    });
     try {
       manifestGenerations.mockResolvedValue([
-        { sipaFactory, depositImplementation: implementation, depositSubsidies: [subsidyA] },
+        { depositSIPAFactory, depositImplementation: implementation, depositSubsidies: [subsidyA] },
       ]);
       const broadcaster = createBroadcaster([[depositTokenA, newPortalSubsidy]], '0x', 31337, true);
       await broadcaster.broadcast(resolution(), [depositTokenA]);

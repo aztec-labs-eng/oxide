@@ -7,13 +7,12 @@ import { deployContract } from './deploy_contract.js';
  * Deploys the RegistrationController (payment policy, owner consent verification, name claim + record write, 4337
  * account deploy, name-portal notification). Bless it afterward with `NameRegistry.updateRegistrationController`
  * (owner gated). It reads the domain owner and the metadata registry from the name registry; `initialBeneficiary` is
- * seeded as beneficiary id 0. It accepts no registration SIPA until `initialOwner` allows their factory with
- * `setRegistrationFactory`; `initialOwner` adds beneficiaries with `addBeneficiary`.
+ * seeded as beneficiary id 0. The name registry owner allows each registration SIPA factory with
+ * `setRegistrationFactory` and adds beneficiaries with `addBeneficiary`.
  */
 export function deployRegistrationController(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  initialOwner: Address,
   nameRegistry: Address,
   accountFactory: Address,
   namePortal: Address,
@@ -23,7 +22,6 @@ export function deployRegistrationController(
   initialBeneficiary: Address,
 ): Promise<Address> {
   return deployContract(walletClient, publicClient, RegistrationControllerAbi, RegistrationControllerBytecode, [
-    initialOwner,
     nameRegistry,
     accountFactory,
     namePortal,

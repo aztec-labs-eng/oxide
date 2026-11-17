@@ -110,7 +110,7 @@ export {
   RegistrationSIPABytecode,
   SIPAAbi,
   SIPABytecode,
-  SIPAFactoryAbi,
+  ISIPAFactoryAbi,
   DepositSIPAFactoryAbi,
   DepositSIPAFactoryBytecode,
   RegistrationSIPAFactoryAbi,

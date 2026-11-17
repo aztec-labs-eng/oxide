@@ -108,7 +108,7 @@ const TARGETS = {
     rel: 'IAccountMetadataController.sol/IAccountMetadataController.json',
   },
   // The API every SIPA factory shares. One factory per SIPA type, no owner.
-  SIPAFactory: { root: FOUNDRY_OUT, rel: 'ISIPAFactory.sol/ISIPAFactory.json' },
+  ISIPAFactory: { root: FOUNDRY_OUT, rel: 'ISIPAFactory.sol/ISIPAFactory.json' },
   // The factories; each deploys its implementation in its constructor, so the deploy needs bytecode.
   DepositSIPAFactory: { root: FOUNDRY_OUT, rel: 'DepositSIPAFactory.sol/DepositSIPAFactory.json' },
   RegistrationSIPAFactory: { root: FOUNDRY_OUT, rel: 'RegistrationSIPAFactory.sol/RegistrationSIPAFactory.json' },

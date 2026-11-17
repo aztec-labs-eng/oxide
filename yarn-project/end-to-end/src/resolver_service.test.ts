@@ -9,12 +9,12 @@ import type { TxHash } from '@aztec-labs/stdlib/tx';
 import { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import {
+  ISIPAFactoryAbi,
   MULTICALL3_ADDRESS,
   MockPortalAbi,
   OperationExecutorAbi,
   OperationExecutorBytecode,
   SIPAAbi,
-  SIPAFactoryAbi,
   TestERC20Abi,
   TestERC20Bytecode,
   deployContract,
@@ -373,7 +373,7 @@ describe('resolver service e2e', () => {
     }
     const [deploy, sweep] = bundle.args[0];
     expect(deploy.target.toLowerCase()).toBe(depositSIPAFactoryAddress.toLowerCase());
-    const deployArgs = decodeFunctionData({ abi: SIPAFactoryAbi, data: deploy.callData });
+    const deployArgs = decodeFunctionData({ abi: ISIPAFactoryAbi, data: deploy.callData });
     expect(deployArgs.functionName).toBe('deploySIPA');
     const [intentHash, recoveryCommitment, rollupVersion, resweepable, forwardingTable] = deployArgs.args as readonly [
       Hex,

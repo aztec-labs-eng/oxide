@@ -49,9 +49,9 @@ contract SIPAFactoryTest is RegistriesTestBase {
   function test_recoveryCommitmentLargerThanAFieldReverts() public {
     bytes32 large = bytes32(uint256(1) << RecoveryCommitmentLib.L2_FIELD_SAFE_BITS);
 
-    vm.expectRevert(abi.encodeWithSelector(Errors.SIPAFactory__RecoveryCommitmentTooLarge.selector, large));
+    vm.expectRevert(abi.encodeWithSelector(Errors.SIPAFactoryBase__RecoveryCommitmentTooLarge.selector, large));
     depositSIPAFactory.predictSIPA(keccak256("intent"), large, ROLLUP_VERSION, true, forwardingTable);
-    vm.expectRevert(abi.encodeWithSelector(Errors.SIPAFactory__RecoveryCommitmentTooLarge.selector, large));
+    vm.expectRevert(abi.encodeWithSelector(Errors.SIPAFactoryBase__RecoveryCommitmentTooLarge.selector, large));
     depositSIPAFactory.deploySIPA(keccak256("intent"), large, ROLLUP_VERSION, true, forwardingTable);
   }
 

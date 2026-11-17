@@ -10,10 +10,10 @@ import {
   zeroHash,
 } from 'viem';
 
-import { DepositSIPAFactoryAbi, SIPAAbi, SIPAFactoryAbi, SIPAResolverAbi } from './artifacts.js';
+import { DepositSIPAFactoryAbi, ISIPAFactoryAbi, SIPAAbi, SIPAResolverAbi } from './artifacts.js';
 
 /** The shared factory ABI with the errors that every factory reverts with, so a read names its revert. */
-const SIPA_FACTORY_ABI = [...SIPAFactoryAbi, ...DepositSIPAFactoryAbi.filter(item => item.type === 'error')];
+const SIPA_FACTORY_ABI = [...ISIPAFactoryAbi, ...DepositSIPAFactoryAbi.filter(item => item.type === 'error')];
 
 /** The args that a SIPA factory takes: the clone commits to them, and the factory's address and implementation fix
  *  the rest of the SIPA's create2 address. The table gives the portal and the sweep tip for each token that the SIPA
@@ -33,10 +33,10 @@ export interface SipaDeployArgs extends SipaCloneArgs {
   implementation: Address;
 }
 
-/** `SIPAFactory.deploySIPA(...)` calldata. The factory deploys a clone of its own implementation. */
+/** `ISIPAFactory.deploySIPA(...)` calldata. The factory deploys a clone of its own implementation. */
 export function encodeDeploySIPA(args: SipaCloneArgs): Hex {
   return encodeFunctionData({
-    abi: SIPAFactoryAbi,
+    abi: ISIPAFactoryAbi,
     functionName: 'deploySIPA',
     args: [args.intentHash, args.recoveryCommitment, args.rollupVersion, args.resweepable, args.forwardingTable],
   });
@@ -46,7 +46,7 @@ export function encodeDeploySIPA(args: SipaCloneArgs): Hex {
 export async function readSIPAImplementation(publicClient: PublicClient, sipaFactory: Address): Promise<Address> {
   return (await publicClient.readContract({
     address: sipaFactory,
-    abi: SIPAFactoryAbi,
+    abi: ISIPAFactoryAbi,
     functionName: 'IMPLEMENTATION',
   } as any)) as Address;
 }
@@ -79,7 +79,7 @@ export async function readApprovedTable(
 export async function readIsSIPA(publicClient: PublicClient, sipaFactory: Address, sipa: Address): Promise<boolean> {
   return (await publicClient.readContract({
     address: sipaFactory,
-    abi: SIPAFactoryAbi,
+    abi: ISIPAFactoryAbi,
     functionName: 'isSIPA',
     args: [sipa],
   } as any)) as boolean;
@@ -99,7 +99,7 @@ export async function predictSIPA(
   } as any)) as Address;
 }
 
-/** The SIPA args that `SIPAFactory._args` encodes: `abi.encode(SIPABase.Args)`. */
+/** The SIPA args that `SIPAFactoryBase._args` encodes: `abi.encode(SIPABase.Args)`. */
 const SIPA_ARGS = [
   { type: 'bytes32' },
   { type: 'bytes32' },

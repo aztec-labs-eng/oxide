@@ -111,7 +111,6 @@ resource "contract" "registrationController" {
   name = "RegistrationController"
   salt = derive
   args = [
-    var.owner,
     contracts.nameRegistry.address,
     contracts.accountFactory.address,
     contracts.namePortal.address,
@@ -130,7 +129,6 @@ resource "contract" "registrationController" {
 
 resource "check" "registrationControllerState" {
   target = contracts.registrationController
-  owner = var.owner
   NAME_REGISTRY = contracts.nameRegistry.address
   ACCOUNT_FACTORY = contracts.accountFactory.address
   NAME_PORTAL = contracts.namePortal.address

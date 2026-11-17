@@ -57,7 +57,6 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     resolver.approveTable(forwardingTable);
 
     registrationController = new RegistrationController(
-      OWNER,
       INameRegistry(address(nameRegistry)),
       accountFactory,
       namePortal,

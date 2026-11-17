@@ -24,7 +24,6 @@ contract MetadataV2Registry is AccountMetadataRegistry {
 
 contract MetadataV2Controller is RegistrationController {
   constructor(
-    address initialOwner,
     INameRegistry nameRegistry,
     IOxideAccountFactory accountFactory,
     INamePortal namePortal,
@@ -34,14 +33,7 @@ contract MetadataV2Controller is RegistrationController {
     address initialBeneficiary
   )
     RegistrationController(
-      initialOwner,
-      nameRegistry,
-      accountFactory,
-      namePortal,
-      feeToken,
-      registrationMin,
-      registrationFee,
-      initialBeneficiary
+      nameRegistry, accountFactory, namePortal, feeToken, registrationMin, registrationFee, initialBeneficiary
     )
   {}
 

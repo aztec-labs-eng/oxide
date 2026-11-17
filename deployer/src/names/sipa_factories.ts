@@ -31,15 +31,19 @@ const factoryArtifacts: Record<SipaType, string> = {
 };
 const namePortalArtifact = 'dist/l1_name_registration/artifacts/NamePortal.sol/NamePortal.json';
 
-function initcode(artifact: string, types: string[], args: unknown[]): Hex {
+function initcode(artifact: string, addresses: string[]): Hex {
   const compiled = record(parseJson(readFileSync(path.join(root, artifact)), artifact), artifact);
   const bytecode = record(compiled.bytecode, `${artifact} bytecode`);
   requireValue(Object.keys(record(bytecode.linkReferences ?? {}, 'link references')).length === 0, `${artifact} needs libraries`);
   const code = stringField(bytecode.object, `${artifact} initcode`, /^0x([0-9a-fA-F]{2})+$/) as Hex;
   // viem rejects a mixed-case address whose checksum is wrong, so pass addresses in lowercase.
-  const lower = (value: unknown, type: string): unknown =>
-    type === 'address' ? String(value).toLowerCase() : type === 'address[]' ? (value as string[]).map(at => at.toLowerCase()) : value;
-  return concatHex([code, encodeAbiParameters(types.map(type => ({ type })), args.map((arg, i) => lower(arg, types[i]!)))]);
+  return concatHex([
+    code,
+    encodeAbiParameters(
+      addresses.map(() => ({ type: 'address' })),
+      addresses.map(at => at.toLowerCase()),
+    ),
+  ]);
 }
 
 // The address of a contract that Etherplan deploys with `salt = derive` in a project with this mixer.
@@ -54,23 +58,16 @@ export function derivedAddress(mixer: string, code: Hex): string {
 
 // The NamePortal that name-core deploys. AddPasskeySIPAFactory takes it as a constructor input.
 export function predictNamePortal(mixer: string, nameRegistry: string, aztecRegistry: string, accountFactory: string): string {
-  return derivedAddress(
-    mixer,
-    initcode(namePortalArtifact, ['address', 'address', 'address'], [nameRegistry, aztecRegistry, accountFactory]),
-  );
+  return derivedAddress(mixer, initcode(namePortalArtifact, [nameRegistry, aztecRegistry, accountFactory]));
 }
 
 export type SipaFactoryInputs = { nameRegistry: string; accountFactory: string; namePortal: string };
 
 function factoryInitcodes(inputs: SipaFactoryInputs): Record<SipaType, Hex> {
   return {
-    deposit: initcode(factoryArtifacts.deposit, [], []),
-    registration: initcode(factoryArtifacts.registration, ['address'], [inputs.nameRegistry]),
-    add_passkey: initcode(
-      factoryArtifacts.add_passkey,
-      ['address', 'address', 'address'],
-      [inputs.accountFactory, inputs.nameRegistry, inputs.namePortal],
-    ),
+    deposit: initcode(factoryArtifacts.deposit, []),
+    registration: initcode(factoryArtifacts.registration, [inputs.nameRegistry]),
+    add_passkey: initcode(factoryArtifacts.add_passkey, [inputs.accountFactory, inputs.nameRegistry, inputs.namePortal]),
   };
 }
 

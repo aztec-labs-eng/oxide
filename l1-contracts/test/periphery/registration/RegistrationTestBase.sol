@@ -309,7 +309,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     returns (RegistrationController)
   {
     RegistrationController controller = new RegistrationController(
-      OWNER,
       INameRegistry(address(nameRegistry)),
       accountFactory,
       namePortal,

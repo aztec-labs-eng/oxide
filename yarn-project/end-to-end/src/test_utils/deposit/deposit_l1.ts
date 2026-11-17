@@ -295,7 +295,6 @@ export async function deployIdentityL1(
   const registrationController = await deployRegistrationController(
     l1Client,
     publicClient,
-    l1Client.account.address,
     l1.nameRegistry,
     accountFactory,
     namePortal,

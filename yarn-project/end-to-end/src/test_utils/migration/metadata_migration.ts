@@ -254,7 +254,7 @@ async function stopSetups(setup: RollupSetup | undefined, sourceSetup: RollupSet
 
 /**
  * Two rollups on one Anvil in the production registry layout: a source rollup that the Aztec Registry no longer
- * points at, and a canonical destination rollup. The NameRegistry and the SIPAFactory come from the source setup.
+ * points at, and a canonical destination rollup. The NameRegistry and the SIPA factories come from the source setup.
  * A same-rollup scenario deploys its source on the destination rollup.
  */
 export class MetadataMigrationHarness {
@@ -737,7 +737,6 @@ export class MetadataMigrationHarness {
   ): Promise<{ destinationRegistry: Address; controller: Address }> {
     const { l1Client } = this.setup.context.deployL1ContractsValues;
     const controllerArgs = [
-      l1Client.account.address,
       this.nameRegistry,
       this.accountFactory,
       namePortal,

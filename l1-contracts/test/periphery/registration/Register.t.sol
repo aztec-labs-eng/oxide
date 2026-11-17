@@ -11,7 +11,6 @@ import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {IEntryPoint} from "@account-abstraction/contracts/interfaces/IEntryPoint.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {ForwardingTableFixture, REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -830,12 +829,11 @@ contract RegisterTest is RegistrationTestBase {
     assertEq(underlying.balanceOf(address(sipa)), 0);
   }
 
-  function test_addBeneficiaryOnlyOwner() external {
-    address funder2 = makeAddr("funder2");
-    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    registrationController.addBeneficiary(funder2);
+  function test_addBeneficiaryOnlyRegistryOwner() external {
+    vm.expectRevert(Errors.RegistrationController__NotRegistryOwner.selector);
+    registrationController.addBeneficiary(makeAddr("funder2"));
     vm.prank(regDomainOwner);
-    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, regDomainOwner));
-    registrationController.addBeneficiary(funder2);
+    vm.expectRevert(Errors.RegistrationController__NotRegistryOwner.selector);
+    registrationController.addBeneficiary(makeAddr("funder2"));
   }
 }

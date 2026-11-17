@@ -10,7 +10,7 @@ import { createLogger } from '@aztec-labs/foundation/log';
  * drops a generation leaves the addresses of that generation unswept.
  */
 export interface SipaGeneration {
-  sipaFactory: EthAddress;
+  depositSIPAFactory: EthAddress;
   depositImplementation: EthAddress;
   depositSubsidies: EthAddress[];
 }
@@ -52,7 +52,7 @@ function objectArray(value: unknown, where: string): Json[] {
 
 /** The SIPA contracts of a deployment at one point in its history. Bridges are keyed by bridge ID. */
 interface DeploymentState {
-  depositFactory?: EthAddress;
+  depositSIPAFactory?: EthAddress;
   depositImplementation?: EthAddress;
   subsidies: Map<string, EthAddress>;
   /** Subsidies of revision bridges that have no bridge ID, so they cannot replace a known bridge. */
@@ -62,7 +62,7 @@ interface DeploymentState {
 /** Applies the fields that an entry or a revision holds. A revision holds only the values that changed. */
 function apply(state: DeploymentState, value: Json, where: string): void {
   if ('depositSIPAFactory' in value) {
-    state.depositFactory = addressField(value, 'depositSIPAFactory', where);
+    state.depositSIPAFactory = addressField(value, 'depositSIPAFactory', where);
   }
   if ('depositSIPAImplementation' in value) {
     state.depositImplementation = addressField(value, 'depositSIPAImplementation', where);
@@ -85,11 +85,11 @@ function apply(state: DeploymentState, value: Json, where: string): void {
 }
 
 function generationOf(state: DeploymentState): SipaGeneration | undefined {
-  if (!state.depositFactory || state.depositFactory.isZero() || !state.depositImplementation) {
+  if (!state.depositSIPAFactory || state.depositSIPAFactory.isZero() || !state.depositImplementation) {
     return undefined;
   }
   return {
-    sipaFactory: state.depositFactory,
+    depositSIPAFactory: state.depositSIPAFactory,
     depositImplementation: state.depositImplementation,
     depositSubsidies: [...state.subsidies.values(), ...state.unplacedSubsidies].filter(subsidy => !subsidy.isZero()),
   };
@@ -145,7 +145,7 @@ export function mergeGenerations(...lists: SipaGeneration[][]): SipaGeneration[]
   for (const generation of lists.flat()) {
     const known = merged.find(
       candidate =>
-        candidate.sipaFactory.equals(generation.sipaFactory) &&
+        candidate.depositSIPAFactory.equals(generation.depositSIPAFactory) &&
         candidate.depositImplementation.equals(generation.depositImplementation),
     );
     if (!known) {

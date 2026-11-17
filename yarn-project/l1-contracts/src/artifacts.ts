@@ -69,7 +69,7 @@ export { DepositSIPAAbi, DepositSIPABytecode } from './abis/DepositSIPA.js';
 export { RegistrationSIPAAbi, RegistrationSIPABytecode } from './abis/RegistrationSIPA.js';
 export { AddPasskeySIPAAbi, AddPasskeySIPABytecode } from './abis/AddPasskeySIPA.js';
 export { AccountMetadataControllerAbi } from './abis/AccountMetadataController.js';
-export { SIPAFactoryAbi } from './abis/SIPAFactory.js';
+export { ISIPAFactoryAbi } from './abis/ISIPAFactory.js';
 export { DepositSIPAFactoryAbi, DepositSIPAFactoryBytecode } from './abis/DepositSIPAFactory.js';
 export { RegistrationSIPAFactoryAbi, RegistrationSIPAFactoryBytecode } from './abis/RegistrationSIPAFactory.js';
 export { AddPasskeySIPAFactoryAbi, AddPasskeySIPAFactoryBytecode } from './abis/AddPasskeySIPAFactory.js';

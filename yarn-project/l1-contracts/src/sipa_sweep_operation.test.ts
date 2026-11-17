@@ -5,7 +5,7 @@ import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js'
 import { describe, expect, test } from '@jest/globals';
 import { type Address, type Hex, decodeFunctionData, getAddress, keccak256, multicall3Abi } from 'viem';
 
-import { DepositSubsidyAbi, SIPAAbi, SIPAFactoryAbi } from './artifacts.js';
+import { DepositSubsidyAbi, ISIPAFactoryAbi, SIPAAbi } from './artifacts.js';
 import { encodeDepositIntentData } from './intent.js';
 import { encodeLegacySipaDeploy } from './legacy_sipa.js';
 import {
@@ -106,7 +106,7 @@ describe('buildSipaDeployAndSweepOperation', () => {
     const [deploy, sweep] = decodeAggregate3(operation.calldata);
     expect(deploy.target).toBe(SIPA_FACTORY);
     expect(deploy.allowFailure).toBe(true);
-    expect(decodeFunctionData({ abi: SIPAFactoryAbi, data: deploy.callData })).toEqual({
+    expect(decodeFunctionData({ abi: ISIPAFactoryAbi, data: deploy.callData })).toEqual({
       functionName: 'deploySIPA',
       args: [INTENT_HASH, RECOVERY, 4n, true, getAddress(FORWARDING_TABLE)],
     });

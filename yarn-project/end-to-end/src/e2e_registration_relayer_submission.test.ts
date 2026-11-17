@@ -8,13 +8,13 @@ import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
   ErrorsAbi,
+  ISIPAFactoryAbi,
   R1_INSTALL_CALL_GAS_BASE,
   R1_INSTALL_CALL_GAS_PER_WORD,
   R1_INSTALL_VERIFICATION_GAS,
   REGISTRATION_SWEEP_FEE,
   RegistrationControllerAbi,
   SIPAAbi,
-  SIPAFactoryAbi,
   buildSipaSweepOperation,
   defaultSweepGasCeilings,
   deployDepositSubsidy,
@@ -166,7 +166,6 @@ describe('e2e_registration_relayer_submission', () => {
     registrationController = await deployRegistrationController(
       l1Client,
       publicClient,
-      l1Client.account.address,
       nameRegistry,
       accountFactory,
       namePortal,
@@ -363,7 +362,6 @@ describe('e2e_registration_relayer_submission', () => {
         const controller = await deployRegistrationController(
           l1Client,
           publicClient,
-          l1Client.account.address,
           nameRegistry,
           accountFactory,
           namePortal,
@@ -386,7 +384,7 @@ describe('e2e_registration_relayer_submission', () => {
         l1Client,
         await l1Client.writeContract({
           address: registrationSIPAFactory,
-          abi: SIPAFactoryAbi,
+          abi: ISIPAFactoryAbi,
           functionName: 'deploySIPA',
           args: [
             fixture.intentHash,
