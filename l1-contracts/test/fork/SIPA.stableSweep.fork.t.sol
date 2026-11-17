@@ -59,7 +59,6 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     registrationController = new RegistrationController(
       OWNER,
       INameRegistry(address(nameRegistry)),
-      registrationSIPAFactory,
       accountFactory,
       namePortal,
       IERC20OZ(address(DAI)),
@@ -67,6 +66,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
       REGISTRATION_FEE,
       FEE_BENEFICIARY
     );
+    _allowRegistrationFactory(registrationController);
     _setController(address(registrationController));
   }
 

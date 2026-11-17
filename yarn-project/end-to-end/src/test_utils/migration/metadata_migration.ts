@@ -42,6 +42,7 @@ import {
   readResolverOperator,
   readSIPAImplementations,
   readUserAddress,
+  setRegistrationFactory,
   setResolverOperator,
   setUserRecord,
   signDomainAuth,
@@ -738,7 +739,6 @@ export class MetadataMigrationHarness {
     const controllerArgs = [
       l1Client.account.address,
       this.nameRegistry,
-      this.sipaFactories.registrationSIPAFactory,
       this.accountFactory,
       namePortal,
       token,
@@ -758,6 +758,13 @@ export class MetadataMigrationHarness {
     } else {
       controller = await deployRegistrationController(l1Client, this.publicClient, ...controllerArgs);
     }
+    await setRegistrationFactory(
+      l1Client,
+      this.publicClient,
+      controller,
+      this.sipaFactories.registrationSIPAFactory,
+      true,
+    );
     await updateRegistrationController(l1Client, this.publicClient, this.nameRegistry, controller);
     return { destinationRegistry, controller };
   }

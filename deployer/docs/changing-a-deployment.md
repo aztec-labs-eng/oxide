@@ -136,7 +136,7 @@ unchanged: [bridges, fleet, channel, accounts]
 
 Rerun Deploy Oxide with the same tag. Name-core deploys the changed contract and points the registry at it, then adds the fee token's FPC funder on the new contracts. The forwarding table approves itself on a new Resolver.
 
-A change to a SIPA implementation is a new factory of its SIPA type, so the new deposit addresses of that type change. The earlier factory stays on the rows, so its SIPAs still sweep. A new registration factory joins the controller whitelist, and the earlier one stays on it; see [Registration factory whitelist](deployment-model.md#registration-factory-whitelist).
+A change to a SIPA implementation is a new factory of its SIPA type, so the new deposit addresses of that type change. The earlier factory stays on the rows, so its SIPAs still sweep. A new registration factory joins the whitelist of the same controller, and the earlier one stays on it; see [Registration factory whitelist](deployment-model.md#registration-factory-whitelist).
 
 To remove a registration factory from the whitelist, add it to `droppedRegistrationFactories` in the name-core seed and rerun. Do this only when none of its SIPAs is pending.
 

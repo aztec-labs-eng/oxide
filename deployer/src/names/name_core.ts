@@ -535,10 +535,8 @@ function rowsEthp(
 }
 
 export type RegistrationFactoriesPlan = {
-  // The registration factories that the controller allows after the run.
+  // The registration factories that the controller allows after the run. The owner allows each of them.
   whitelist: string[];
-  // The factories of the whitelist that the owner allows, besides the controller's own, which it takes at construction.
-  allowed: string[];
   // The factories that the owner removes from the whitelist.
   dropped: string[];
 };
@@ -546,7 +544,7 @@ export type RegistrationFactoriesPlan = {
 // A registration SIPA calls the controller that the NameRegistry points at when it sweeps, and the controller accepts
 // the SIPAs of the factories on its whitelist. The whitelist is the previous one, plus the current registration
 // factory, minus the seed's dropped factories, so a new factory does not strand a pending registration of an earlier
-// one.
+// one. The controller does not take a factory, so a new registration factory keeps the controller.
 export function planRegistrationFactories(args: {
   previous: string[] | undefined;
   registrationFactory: string;
@@ -561,7 +559,7 @@ export function planRegistrationFactories(args: {
   const whitelist = [...new Set([...(args.previous ?? []), registrationFactory].map(factory => factory.toLowerCase()))]
     .filter(factory => !dropped.includes(factory))
     .sort();
-  return { whitelist, allowed: whitelist.filter(factory => factory !== registrationFactory), dropped };
+  return { whitelist, dropped };
 }
 
 function whitelistCall(factory: string, allow: boolean): { id: string; lines: string[] } {
@@ -593,7 +591,7 @@ function whitelistCall(factory: string, allow: boolean): { id: string; lines: st
 // SIPA of an earlier factory never meets a controller that rejects it. A call whose result already holds does nothing.
 export function registrationResources(plan: RegistrationFactoriesPlan): string {
   const calls = [
-    ...plan.allowed.map(factory => whitelistCall(factory, true)),
+    ...plan.whitelist.map(factory => whitelistCall(factory, true)),
     ...plan.dropped.map(factory => whitelistCall(factory, false)),
   ];
   return `${[
@@ -791,7 +789,6 @@ function parseRegistrationPlan(value: unknown): RegistrationFactoriesPlan {
   const plan = record(value, 'registration factories');
   return {
     whitelist: addressList(plan.whitelist, 'registration factories'),
-    allowed: addressList(plan.allowed, 'allowed registration factories'),
     dropped: addressList(plan.dropped, 'dropped registration factories'),
   };
 }

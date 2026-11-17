@@ -101,8 +101,6 @@ An account writes its own record: the `AccountMetadataRegistry` accepts a write 
 
 After the `AccountMetadataRegistry` is replaced, the account keeps its name in `NameRegistry` and writes its record into the new registry the same way. A new deployment on the same rollup requires a record update only when it replaces the `AccountMetadataRegistry`, because the record does not contain the portal address. The operator updates its resolver operator entry when the deployment has a new forwarding table. A same-rollup update keeps the rollup version and the L2 address.
 
-The controller keeps a whitelist of registration SIPA factories, and it accepts a registration SIPA only from a whitelisted factory. The constructor takes the first whitelist, and the `NameRegistry` owner can add and remove a factory. A new controller or a new registration factory keeps the earlier factories on the whitelist, so the pending registration SIPAs of an earlier factory can still settle after a redeploy. The owner removes a factory only when none of its SIPAs waits for a sweep. After the removal, a SIPA of that factory can no longer settle. Claimed names remain valid. Funds at such SIPAs remain recoverable, so their recovery data and dependencies must remain available.
-
 ### Migration
 
 A migration from a frozen deployment to a new rollup moves the record and the funds in two independent steps. Neither step charges the account a fee or needs a deposit.

@@ -308,10 +308,9 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     internal
     returns (RegistrationController)
   {
-    return new RegistrationController(
+    RegistrationController controller = new RegistrationController(
       OWNER,
       INameRegistry(address(nameRegistry)),
-      registrationSIPAFactory,
       accountFactory,
       namePortal,
       IERC20(address(underlying)),
@@ -319,6 +318,13 @@ abstract contract RegistrationTestBase is OxidePortalBase {
       registrationFee,
       initialBeneficiary
     );
+    _allowRegistrationFactory(controller);
+    return controller;
+  }
+
+  function _allowRegistrationFactory(RegistrationController controller) internal {
+    vm.prank(OWNER);
+    controller.setRegistrationFactory(address(registrationSIPAFactory), true);
   }
 
   function _setController(address controller) internal {

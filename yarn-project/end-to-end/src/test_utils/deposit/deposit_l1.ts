@@ -30,6 +30,7 @@ import {
   predictSIPA,
   readSIPAImplementation,
   readSIPAImplementations,
+  setRegistrationFactory,
   setSweepGasCeiling,
 } from '@oxide/l1-contracts';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -296,7 +297,6 @@ export async function deployIdentityL1(
     publicClient,
     l1Client.account.address,
     l1.nameRegistry,
-    l1.registrationSIPAFactory,
     accountFactory,
     namePortal,
     l1.token,
@@ -304,6 +304,7 @@ export async function deployIdentityL1(
     terms.fee,
     terms.beneficiary,
   );
+  await setRegistrationFactory(l1Client, publicClient, registrationController, l1.registrationSIPAFactory, true);
   const addPasskeySIPAFactory = await deployAddPasskeySIPAFactory(l1Client, publicClient, {
     accountFactory,
     nameRegistry: l1.nameRegistry,

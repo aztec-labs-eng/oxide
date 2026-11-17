@@ -29,6 +29,7 @@ import {
   readAccountMetadataRegistry,
   readNameOf,
   readUserAddress,
+  setRegistrationFactory,
   updateRegistrationController,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
@@ -167,7 +168,6 @@ describe('e2e_registration_relayer_submission', () => {
       publicClient,
       l1Client.account.address,
       nameRegistry,
-      registrationSIPAFactory,
       accountFactory,
       namePortal,
       portal.token.address,
@@ -175,6 +175,7 @@ describe('e2e_registration_relayer_submission', () => {
       REGISTRATION_FEE,
       FEE_BENEFICIARY,
     );
+    await setRegistrationFactory(l1Client, publicClient, registrationController, registrationSIPAFactory, true);
     await updateRegistrationController(l1Client, publicClient, nameRegistry, registrationController);
 
     operationExecutor = await deployOperationExecutor(l1Client);
@@ -364,7 +365,6 @@ describe('e2e_registration_relayer_submission', () => {
           publicClient,
           l1Client.account.address,
           nameRegistry,
-          registrationSIPAFactory,
           accountFactory,
           namePortal,
           portal.token.address,
@@ -372,6 +372,7 @@ describe('e2e_registration_relayer_submission', () => {
           registrationFee,
           FEE_BENEFICIARY,
         );
+        await setRegistrationFactory(l1Client, publicClient, controller, registrationSIPAFactory, true);
         await updateRegistrationController(l1Client, publicClient, nameRegistry, controller);
         return getAddress(controller);
       };

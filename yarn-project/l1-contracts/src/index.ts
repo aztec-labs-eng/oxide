@@ -185,6 +185,7 @@ export {
   readR1InstallGas,
   readRegistrationFee,
   readRegistrationMin,
+  setRegistrationFactory,
 } from './registration_controller.js';
 export {
   buildNameClaimTypedData,

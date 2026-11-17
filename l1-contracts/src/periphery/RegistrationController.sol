@@ -55,7 +55,6 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
   constructor(
     address initialOwner,
     INameRegistry nameRegistry,
-    ISIPAFactory registrationSIPAFactory,
     IOxideAccountFactory accountFactory,
     INamePortal namePortal,
     IERC20 feeToken,
@@ -74,7 +73,6 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
     REGISTRATION_MIN = registrationMin;
     REGISTRATION_FEE = registrationFee;
     _addBeneficiary(initialBeneficiary);
-    _setRegistrationFactory(address(registrationSIPAFactory), true);
   }
 
   function addBeneficiary(address beneficiary) external onlyOwner returns (uint256 beneficiaryId) {
@@ -82,10 +80,6 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
   }
 
   function setRegistrationFactory(address sipaFactory, bool allowed) external onlyOwner {
-    _setRegistrationFactory(sipaFactory, allowed);
-  }
-
-  function _setRegistrationFactory(address sipaFactory, bool allowed) internal {
     require(sipaFactory != address(0), Errors.RegistrationController__ZeroSIPAFactory());
     isRegistrationFactory[sipaFactory] = allowed;
     emit RegistrationFactorySet(sipaFactory, allowed);

@@ -97,7 +97,6 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     registrationController = new RegistrationController(
       OWNER,
       INameRegistry(address(nameRegistry)),
-      registrationSIPAFactory,
       accountFactory,
       namePortal,
       IERC20OZ(address(DAI)),
@@ -105,6 +104,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
       REGISTRATION_FEE,
       FEE_BENEFICIARY
     );
+    _allowRegistrationFactory(registrationController);
     _setController(address(registrationController));
 
     daiSubsidy = _subsidyFor(address(portal));

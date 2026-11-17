@@ -2,12 +2,12 @@
 # inputs change gets a new address, and the NameRegistry calls below repoint the registry to it. The deployer supplies
 # each call's prior value from the current receipt. Each SIPA type has its own factory, which creates its
 # implementation in its constructor: a new implementation is a new factory and new SIPA addresses. An earlier factory
-# stays on chain, so its SIPAs still sweep. The controller takes the current registration factory, and the owner allows
-# the other factories of its whitelist before the NameRegistry points at it. This project adds the FPC funder of the
-# fee token's bridge as a registration beneficiary and deploys the deposit subsidy of each row, bound to the channel's
-# executor. The forwarding table deploys after name-core: it keys its fees by these factories and approves itself on
-# the Resolver. Etherplan has no loops, so prepare_name_core writes the executor and the resources of each row to
-# rows.ethp, and the whitelist calls and the controller repoint to registration.ethp.
+# stays on chain, so its SIPAs still sweep. The controller does not take a factory, so a new registration factory keeps
+# the controller: the owner allows each factory of the whitelist before the NameRegistry points at the controller. This
+# project adds the FPC funder of the fee token's bridge as a registration beneficiary and deploys the deposit subsidy of
+# each row, bound to the channel's executor. The forwarding table deploys after name-core: it keys its fees by these
+# factories and approves itself on the Resolver. Etherplan has no loops, so prepare_name_core writes the executor and
+# the resources of each row to rows.ethp, and the whitelist calls and the controller repoint to registration.ethp.
 
 chain_id = var.chainId
 mixer = var.mixer
@@ -113,7 +113,6 @@ resource "contract" "registrationController" {
   args = [
     var.owner,
     contracts.nameRegistry.address,
-    contracts.registrationSIPAFactory.address,
     contracts.accountFactory.address,
     contracts.namePortal.address,
     externals.feeToken.address,
@@ -123,7 +122,6 @@ resource "contract" "registrationController" {
   ]
   after = [
     contracts.nameRegistry,
-    contracts.registrationSIPAFactory,
     contracts.accountFactory,
     contracts.namePortal,
     externals.feeToken,

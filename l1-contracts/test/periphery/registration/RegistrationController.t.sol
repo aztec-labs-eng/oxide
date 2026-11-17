@@ -133,10 +133,10 @@ contract RegistrationControllerTest is RegistrationTestBase {
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
-  function test_constructorRejectsZeroRegistrationFactory() external {
-    registrationSIPAFactory = RegistrationSIPAFactory(address(0));
+  function test_setRegistrationFactoryRejectsZeroFactory() external {
+    vm.prank(OWNER);
     vm.expectRevert(Errors.RegistrationController__ZeroSIPAFactory.selector);
-    _deployController(REGISTRATION_MIN, REGISTRATION_FEE, FEE_BENEFICIARY);
+    registrationController.setRegistrationFactory(address(0), true);
   }
 
   function test_constructorRejectsZeroNamePortal() external {
@@ -144,7 +144,6 @@ contract RegistrationControllerTest is RegistrationTestBase {
     new RegistrationController(
       OWNER,
       INameRegistry(address(nameRegistry)),
-      registrationSIPAFactory,
       accountFactory,
       INamePortal(address(0)),
       IERC20(address(underlying)),

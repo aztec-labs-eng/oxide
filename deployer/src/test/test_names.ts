@@ -254,13 +254,13 @@ test('a name-core run reads only the fields it needs from its previous revision'
   const record = nameCoreUnit.parseBody(previous as never, { requires: (previous as { requires: Requires }).requires } as never);
   assert.equal(record.contracts.registrationSIPAFactory, undefined);
   assert.equal(record.registrationFactories, undefined);
-  // It has no whitelist, so the next controller allows only the current registration factory, as on a first deployment.
+  // It has no whitelist, so the controller allows only the current registration factory, as on a first deployment.
   const plan = planRegistrationFactories({
     previous: record.registrationFactories,
     registrationFactory: sipaFactories.registration,
     droppedFactories: [],
   });
-  assert.deepEqual(plan, { whitelist: [sipaFactories.registration], allowed: [], dropped: [] });
+  assert.deepEqual(plan, { whitelist: [sipaFactories.registration], dropped: [] });
   // A unit that needs the SIPA factories does not take it.
   assert.throws(() => nameCoreSipaFactories(record as never), /records no SIPA factory and implementation of each type/);
 });
@@ -727,17 +727,13 @@ test('the controller whitelist keeps the registration factories of pending regis
   const older = lower(hex('4', 40));
   const plan = (previous: string[] | undefined, dropped: string[] = []) =>
     planRegistrationFactories({ previous, registrationFactory: registration, droppedFactories: dropped });
-  // A first revision allows only its registration factory, which the controller takes at construction.
-  assert.deepEqual(plan(undefined), { whitelist: [registration], allowed: [], dropped: [] });
-  // A new registration factory joins the whitelist, which keeps the earlier factories; the owner allows those.
+  // A first revision allows only its registration factory.
+  assert.deepEqual(plan(undefined), { whitelist: [registration], dropped: [] });
+  // A new registration factory joins the whitelist, which keeps the earlier factories.
   const grown = plan([earlier, older]);
-  assert.deepEqual(grown, { whitelist: [registration, earlier, older].sort(), allowed: [earlier, older], dropped: [] });
+  assert.deepEqual(grown, { whitelist: [registration, earlier, older].sort(), dropped: [] });
   // A drop leaves the whitelist, and the owner removes it.
-  assert.deepEqual(plan(grown.whitelist, [older]), {
-    whitelist: [registration, earlier].sort(),
-    allowed: [earlier],
-    dropped: [older],
-  });
+  assert.deepEqual(plan(grown.whitelist, [older]), { whitelist: [registration, earlier].sort(), dropped: [older] });
   // The current registration factory cannot leave the whitelist.
   assert.throws(() => plan(undefined, [registration]), /drops the current registration factory/);
 });
@@ -745,7 +741,7 @@ test('the controller whitelist keeps the registration factories of pending regis
 test('the whitelist calls run before the NameRegistry points at the controller', () => {
   const earlier = hex('3', 40).toLowerCase();
   const older = hex('4', 40).toLowerCase();
-  const resources = registrationResources({ whitelist: [earlier], allowed: [earlier], dropped: [older] });
+  const resources = registrationResources({ whitelist: [earlier], dropped: [older] });
   const allow = `allowRegistrationFactory_${earlier.slice(2)}`;
   const drop = `dropRegistrationFactory_${older.slice(2)}`;
   assert.match(
@@ -758,10 +754,5 @@ test('the whitelist calls run before the NameRegistry points at the controller',
     new RegExp(
       `resource "call" "setRegistrationController" \\{[^}]*after = \\[contracts\\.registrationController, calls\\.addFeeTokenBeneficiary, calls\\.${allow}, calls\\.${drop}\\]`,
     ),
-  );
-  // With nothing to change, the repoint waits only for the controller and its beneficiary.
-  assert.match(
-    registrationResources({ whitelist: [earlier], allowed: [], dropped: [] }),
-    /after = \[contracts\.registrationController, calls\.addFeeTokenBeneficiary\]/,
   );
 });

@@ -190,7 +190,6 @@ abstract contract OxidePortalBase is Test {
     registrationController = new RegistrationController(
       OWNER,
       INameRegistry(address(nameRegistry)),
-      registrationSIPAFactory,
       accountFactory,
       namePortal,
       IERC20OZ(address(underlying)),
@@ -199,6 +198,7 @@ abstract contract OxidePortalBase is Test {
       FEE_BENEFICIARY
     );
     vm.startPrank(OWNER);
+    registrationController.setRegistrationFactory(address(registrationSIPAFactory), true);
     nameRegistry.updateAccountMetadataRegistry(address(metadataRegistry));
     nameRegistry.updateResolver(address(resolver));
     nameRegistry.updateRegistrationController(address(registrationController));
