@@ -8,7 +8,7 @@ import { across } from './across.js';
 
 const BASE_USDC: Address = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const BNB_USDT: Address = '0x55d398326f99059fF775485246999027B3197955';
-const BASE = { chainId: 8_453, token: BASE_USDC };
+const BASE = { kind: 'evm', chainId: 8_453, token: BASE_USDC } as const;
 const AMOUNT = 1_000_000_000n;
 // The percentage fee, and twice the gas fee.
 const FEE = 100_000n + 2n * 4_006n;
@@ -75,7 +75,11 @@ describe('across', () => {
       outputToken: { address: BNB_USDT, symbol: 'USDT', decimals: 18, chainId: 56 },
     });
 
-    const quote = (await bridge.quote({ ...request, token: USDT, destination: { chainId: 56, token: BNB_USDT } }))!;
+    const quote = (await bridge.quote({
+      ...request,
+      token: USDT,
+      destination: { kind: 'evm', chainId: 56, token: BNB_USDT },
+    }))!;
 
     expect(quote.expectedOut).toBe((AMOUNT - FEE) * 10n ** 12n);
   });

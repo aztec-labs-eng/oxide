@@ -3,7 +3,17 @@ import { ETH, lifiSteps } from '@oxide/l1-contracts/multi_step/index.js';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { type Address, type Hex, decodeFunctionData, encodeFunctionData, pad, zeroAddress } from 'viem';
 
-import { ADAPTERS, RECIPIENT, REFUND_TO, mockFetch, stepData } from '../test_helpers.js';
+import {
+  ADAPTERS,
+  RECIPIENT,
+  REFUND_TO,
+  SOLANA_RECIPIENT,
+  SOLANA_RECIPIENT_BYTES,
+  SOLANA_USDC,
+  SOLANA_USDC_BYTES,
+  mockFetch,
+  stepData,
+} from '../test_helpers.js';
 import { lifi } from './lifi.js';
 import { INPUT_SETTLER_ABI, fetchLifiQuote } from './lifi_api.js';
 
@@ -11,7 +21,8 @@ import { INPUT_SETTLER_ABI, fetchLifiQuote } from './lifi_api.js';
 const USDC: Address = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
 const USDT: Address = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
 const BASE_USDC: Address = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
-const BASE = { chainId: 8_453, token: BASE_USDC };
+const BASE = { kind: 'evm', chainId: 8_453, token: BASE_USDC } as const;
+const SOLANA = { kind: 'solana', token: SOLANA_USDC } as const;
 const AMOUNT = 1_000_000_000n;
 const INPUT_SETTLER: Address = '0x00fC00edbe7C003b006f870068c548940000223e';
 const INPUT_ORACLE: Address = '0x008C3800F3Ad9b3B662d002E90Cc00000000eE17';
@@ -76,12 +87,13 @@ const ORDER = {
   outputOracle: pad(INPUT_ORACLE, { size: 32 }).toLowerCase() as Hex,
   outputSettler: OUTPUT_SETTLER as Hex,
   outputToken: BASE_USDC,
+  recipient: pad(RECIPIENT, { size: 32 }),
   nonce: NONCE,
   fillWindow: FILL_DEADLINE - QUOTED_AT,
   expiryWindow: EXPIRES - QUOTED_AT,
   context: CONTEXT as Hex,
 };
-const request = { token: USDC, destination: BASE, amount: AMOUNT };
+const request = { token: USDC, destination: BASE, amount: AMOUNT, recipient: RECIPIENT };
 
 describe('fetchLifiQuote', () => {
   it('decodes the order out of the transaction that the quote opens', async () => {
@@ -144,7 +156,7 @@ describe('fetchLifiQuote', () => {
 });
 
 describe('lifi', () => {
-  it('quotes for the adapter as the user and the receiver, with the windows from now', async () => {
+  it('quotes for the adapter as the user and for the recipient, with the windows from now', async () => {
     api.respondWith(200, { quotes: [QUOTE] });
 
     const quote = await intents.quote(request);
@@ -153,7 +165,7 @@ describe('lifi', () => {
       user: { chain: 'eip155:1', address: ADAPTERS.lifi.address },
       intent: {
         inputs: [{ chain: 'eip155:1', user: ADAPTERS.lifi.address, asset: USDC, amount: String(AMOUNT) }],
-        outputs: [{ chain: 'eip155:8453', receiver: ADAPTERS.lifi.address, asset: BASE_USDC, amount: null }],
+        outputs: [{ chain: 'eip155:8453', receiver: RECIPIENT, asset: BASE_USDC, amount: null }],
       },
     });
     expect(quote).toEqual({
@@ -163,26 +175,22 @@ describe('lifi', () => {
     });
   });
 
-  it('opens the quoted order for the recipient and refundTo, bounded at the minOut of the caller', async () => {
+  it('opens the quoted order for refundTo, bounded at the minOut of the caller', async () => {
     api.respondWith(200, { quotes: [QUOTE] });
     const quote = await intents.quote(request);
 
-    expect(stepData(intents.step(quote, { recipient: RECIPIENT, refundTo: REFUND_TO, minOut: MIN_OUT }))).toEqual(
-      stepData(steps.open({ ...ORDER, recipient: RECIPIENT, refundTo: REFUND_TO, minOut: MIN_OUT })),
+    expect(stepData(intents.step(quote, { refundTo: REFUND_TO, minOut: MIN_OUT }))).toEqual(
+      stepData(steps.open({ ...ORDER, refundTo: REFUND_TO, minOut: MIN_OUT })),
     );
   });
 
   it('swaps on Ethereum through a same-chain order', async () => {
     api.respondWith(200, { quotes: [sameChainQuote(USDT, 999_000_000n)] });
 
-    const quote = await intents.quote({
-      token: USDC,
-      destination: { chainId: 1, token: USDT },
-      amount: AMOUNT,
-    });
+    const quote = await intents.quote({ ...request, destination: { kind: 'evm', chainId: 1, token: USDT } });
 
     expect(JSON.parse(api.spy.mock.calls[0][1]?.body as string).intent.outputs).toEqual([
-      { chain: 'eip155:1', receiver: ADAPTERS.lifi.address, asset: USDT, amount: null },
+      { chain: 'eip155:1', receiver: RECIPIENT, asset: USDT, amount: null },
     ]);
     expect(quote).toMatchObject({
       order: { destinationChainId: 1n, inputOracle: SAME_CHAIN_ORACLE },
@@ -193,7 +201,7 @@ describe('lifi', () => {
   it('asks for the native token as zero, which LI.FI quotes, and keeps ETH in the order', async () => {
     api.respondWith(200, { quotes: [sameChainQuote(zeroAddress, 1n)] });
 
-    const quote = await intents.quote({ ...request, destination: { chainId: 1, token: ETH } });
+    const quote = await intents.quote({ ...request, destination: { kind: 'evm', chainId: 1, token: ETH } });
 
     expect(JSON.parse(api.spy.mock.calls[0][1]?.body as string).intent.outputs[0].asset).toBe(zeroAddress);
     expect(quote.order.outputToken).toBe(ETH);
@@ -226,17 +234,42 @@ describe('lifi', () => {
       `The fill deadline ${FILL_DEADLINE} of the LI.FI quote has passed`,
     );
   });
+
+  it('quotes to Solana in base58, and orders the output to the bytes of the recipient', async () => {
+    api.respondWith(200, { quotes: [solanaQuote()] });
+
+    const quote = await intents.quote({ ...request, destination: SOLANA, recipient: SOLANA_RECIPIENT });
+
+    expect(JSON.parse(api.spy.mock.calls[0][1]?.body as string).intent.outputs).toEqual([
+      { chain: 'solana:1151111081099710', receiver: SOLANA_RECIPIENT, asset: SOLANA_USDC, amount: null },
+    ]);
+    expect(quote.order).toMatchObject({
+      destinationChainId: 1_151_111_081_099_710n,
+      outputToken: SOLANA_USDC_BYTES,
+      recipient: SOLANA_RECIPIENT_BYTES,
+    });
+  });
 });
 
 /** `QUOTE` with its output on Ethereum. */
 function sameChainQuote(token: Address, amount: bigint) {
+  return quoteWithOutput({ chainId: 1n, token: pad(token, { size: 32 }), amount }, SAME_CHAIN_ORACLE);
+}
+
+/** `QUOTE` with its output in USDC on Solana. */
+function solanaQuote() {
+  const output = { chainId: 1_151_111_081_099_710n, token: SOLANA_USDC_BYTES, amount: EXPECTED_OUT } as const;
+  return quoteWithOutput(output, INPUT_ORACLE);
+}
+
+function quoteWithOutput(output: { chainId: bigint; token: Hex; amount: bigint }, inputOracle: Address) {
   const data = QUOTE.order.openIntentTx.data as Hex;
   const [order] = decodeFunctionData({ abi: INPUT_SETTLER_ABI, data }).args;
-  const outputs = order.outputs.map(output => ({ ...output, chainId: 1n, token: pad(token, { size: 32 }), amount }));
-  const sameChainData = encodeFunctionData({
+  const outputs = order.outputs.map(quoted => ({ ...quoted, ...output }));
+  const quoteData = encodeFunctionData({
     abi: INPUT_SETTLER_ABI,
     functionName: 'open',
-    args: [{ ...order, inputOracle: SAME_CHAIN_ORACLE, outputs }],
+    args: [{ ...order, inputOracle, outputs }],
   });
-  return { ...QUOTE, order: { ...QUOTE.order, openIntentTx: { ...QUOTE.order.openIntentTx, data: sameChainData } } };
+  return { ...QUOTE, order: { ...QUOTE.order, openIntentTx: { ...QUOTE.order.openIntentTx, data: quoteData } } };
 }

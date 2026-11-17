@@ -1,5 +1,6 @@
 import { type Address, type Hex, decodeFunctionData, parseAbi } from 'viem';
 
+import type { BridgeDestination } from '../types.js';
 import { fetchWithTimeout } from '../utils.js';
 
 export type LifiApiOptions = {
@@ -17,12 +18,12 @@ export async function fetchLifiQuote(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        user: { chain: caip2(request.input.chainId), address: request.user },
+        user: { chain: caip2('evm', request.input.chainId), address: request.user },
         intent: {
           intentType: 'oif-swap',
           inputs: [
             {
-              chain: caip2(request.input.chainId),
+              chain: caip2('evm', request.input.chainId),
               user: request.user,
               asset: request.input.token,
               amount: String(request.input.amount),
@@ -30,7 +31,7 @@ export async function fetchLifiQuote(
           ],
           outputs: [
             {
-              chain: caip2(request.output.chainId),
+              chain: caip2(request.output.kind, request.output.chainId),
               receiver: request.output.receiver,
               asset: request.output.token,
               amount: null,
@@ -105,7 +106,8 @@ type LifiQuoteRequest = {
   /** Gets the input back on failure. */
   user: Address;
   input: { chainId: number; token: Address; amount: bigint };
-  output: { chainId: number; token: Address; receiver: Address };
+  /** In the address format of the chain. */
+  output: { kind: BridgeDestination['kind']; chainId: number; token: string; receiver: string };
 };
 
 const LIFI_ORDER_TYPE = 'oif-user-open-v0';
@@ -118,8 +120,8 @@ function decodeOpen(data: Hex): LifiStandardOrder {
   }
 }
 
-function caip2(chainId: number): string {
-  return `eip155:${chainId}`;
+function caip2(kind: BridgeDestination['kind'], chainId: number): string {
+  return `${kind === 'evm' ? 'eip155' : 'solana'}:${chainId}`;
 }
 
 const LIFI_ORDER_API_URL = 'https://order.li.fi';

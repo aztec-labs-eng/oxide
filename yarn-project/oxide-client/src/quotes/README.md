@@ -9,6 +9,8 @@ A **provider** wraps one venue. It has two calls.
 - `quote(request)` asks the venue now and returns `expectedOut`. It returns `undefined` when the provider does not serve the pair. It throws when it cannot quote.
 - `step(quote, options)` builds the step for that quote. Where the output can vary, the caller sets the bound with `minOut` or `maxSlippageBps`. Some providers need extra data to build the step.
 
+A bridge destination has a `kind`: `evm` or `solana`. The destination sets the address format of its token and of the recipient: hex on an EVM chain, base58 on Solana.
+
 ## Use
 
 Bind the providers of a deployment once. Each provider takes the step builders of its adapter.
@@ -43,7 +45,7 @@ if (!gas || !usdc) {
 }
 const bridge = await acrossProvider.quote({
   token: USDC,
-  destination: { chainId: 8453, token: BASE_USDC },
+  destination: { kind: 'evm', chainId: 8453, token: BASE_USDC },
   amount: usdc.expectedOut,
 });
 if (!bridge) {

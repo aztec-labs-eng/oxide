@@ -2,7 +2,7 @@ import type { NO_TOKEN, Step, acrossSteps } from '@oxide/l1-contracts/multi_step
 
 import type { Address } from 'viem';
 
-import type { BridgeProvider, BridgeRequest, BridgeStepOptions, Quote } from '../types.js';
+import type { BridgeProvider, BridgeRequest, EvmDestination, Quote } from '../types.js';
 import { type AcrossApiOptions, fetchAcrossSuggestedFees } from './across_api.js';
 
 export type AcrossProviderConfig = {
@@ -10,13 +10,19 @@ export type AcrossProviderConfig = {
   api?: AcrossApiOptions;
 };
 
-export type AcrossRequest<In extends Address = Address> = BridgeRequest & {
+export type AcrossRequest<In extends Address = Address> = BridgeRequest<EvmDestination> & {
   token: In;
+};
+
+export type AcrossStepOptions = {
+  recipient: Address;
+  /** Gets the input back on L1 when no relayer fills the deposit. */
+  refundTo: Address;
 };
 
 export type AcrossQuote<In extends Address = Address> = Quote & {
   token: In;
-  destination: BridgeRequest['destination'];
+  destination: EvmDestination;
   outputDecimals: number;
   fee: bigint;
   /** Seconds. */
@@ -57,7 +63,7 @@ export function across(config: AcrossProviderConfig) {
       };
     },
 
-    step<In extends Address>(quote: AcrossQuote<In>, options: BridgeStepOptions): Step<In, NO_TOKEN> {
+    step<In extends Address>(quote: AcrossQuote<In>, options: AcrossStepOptions): Step<In, NO_TOKEN> {
       return config.steps.deposit({
         inputToken: quote.token,
         destinationChainId: BigInt(quote.destination.chainId),
@@ -69,7 +75,7 @@ export function across(config: AcrossProviderConfig) {
         fillDeadlineOffset: ACROSS_FILL_DEADLINE_OFFSET,
       });
     },
-  } satisfies BridgeProvider<AcrossRequest, AcrossQuote>;
+  } satisfies BridgeProvider<AcrossRequest, AcrossQuote, AcrossStepOptions>;
 }
 
 /** As `AcrossAdapter` scales the output. */

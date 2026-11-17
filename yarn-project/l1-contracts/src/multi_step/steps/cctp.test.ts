@@ -44,6 +44,17 @@ describe('cctp', () => {
       args: [7n, 6, pad(target, { size: 32 }), pad(target, { size: 32 }), 1_000000n, 1000, '0xbeef'],
     });
   });
+
+  test('forward mints to a 32-byte recipient as it is', () => {
+    const solanaTokenAccount = `0x${'ab'.repeat(32)}` as const;
+    const data = cctp
+      .forward({ ...deposit, destinationDomain: 5, recipient: solanaTokenAccount })
+      .encode({ amount: 7n, recipient: zeroAddress });
+    expect(decodeFunctionData({ abi: CctpAdapterAbi, data })).toEqual({
+      functionName: 'cctpDepositWithHook',
+      args: [7n, 5, solanaTokenAccount, zeroHash, 1_000000n, 1000, FORWARD_HOOK],
+    });
+  });
 });
 
 // `bytes24("cctp-forward")`, hook version 0, data length 0, as `CCTPBridgeEscrow` packs them.

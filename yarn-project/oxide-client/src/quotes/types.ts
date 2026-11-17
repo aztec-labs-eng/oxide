@@ -8,12 +8,6 @@ export type Quote = {
   expectedOut: bigint;
 };
 
-export type BridgeStepOptions = {
-  recipient: Address;
-  /** Gets the input back on L1 when the bridge does not deliver. */
-  refundTo: Address;
-};
-
 export type SwapStepOptions = { minOut: bigint } | { maxSlippageBps: number };
 
 export type SwapProvider<TRequest, TQuote extends Quote> = {
@@ -22,13 +16,20 @@ export type SwapProvider<TRequest, TQuote extends Quote> = {
   step(quote: TQuote, options: SwapStepOptions): Step;
 };
 
-export type BridgeRequest = {
+export type EvmDestination = { kind: 'evm'; chainId: number; token: Address };
+
+/** `token` is the base58 key of the mint. */
+export type SolanaDestination = { kind: 'solana'; token: string };
+
+export type BridgeDestination = EvmDestination | SolanaDestination;
+
+export type BridgeRequest<Destination extends BridgeDestination = BridgeDestination> = {
   token: Address;
-  destination: { chainId: number; token: Address };
+  destination: Destination;
   amount: bigint;
 };
 
-export type BridgeProvider<TRequest extends BridgeRequest, TQuote extends Quote, TOptions = BridgeStepOptions> = {
+export type BridgeProvider<TRequest extends BridgeRequest, TQuote extends Quote, TOptions> = {
   /** `undefined` when the provider does not serve the pair. Throws when it cannot quote. */
   quote(request: TRequest): Promise<TQuote | undefined>;
   step(quote: TQuote, options: TOptions): Step<Address, NO_TOKEN>;

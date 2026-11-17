@@ -8,7 +8,8 @@ export type CctpConfig<Usdc extends Address = Address> = { address: Address; usd
 
 export type CctpDeposit = {
   destinationDomain: number;
-  recipient: Address;
+  /** Up to 32 bytes, left-padded. */
+  recipient: Hex;
   /** In USDC units. */
   maxFee: bigint;
   minFinalityThreshold: CctpFinality;

@@ -19,6 +19,11 @@ export const ADAPTERS = {
 export const STEPS = adapters({ chainId: 1n, configs: ADAPTERS });
 export const RECIPIENT = testAddress('11');
 export const REFUND_TO = testAddress('22');
+// Solana keys, with their bytes as Solana tools print them. The recipient is the SPL token program key.
+export const SOLANA_USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+export const SOLANA_USDC_BYTES = '0xc6fa7af3bedbad3a3d65f36aabc97431b1bbe4c2d2f6e0e47ca60203452f5d61';
+export const SOLANA_RECIPIENT = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+export const SOLANA_RECIPIENT_BYTES = '0x06ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a9';
 
 export function testAddress(byte: string): Address {
   return getAddress(`0x${byte.repeat(20)}`);
