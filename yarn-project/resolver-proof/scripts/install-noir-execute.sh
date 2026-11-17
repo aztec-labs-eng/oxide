@@ -8,8 +8,8 @@
 # executor solves that artifact to the same witness as the wasm solver, so ci-jest validates a bump. The
 # resolver-service image and .github/workflows/ci-jest.yml both run this script.
 #
-# The SHA256_* pins fix the release tarball bytes, checked before anything is extracted. Bump all three with
-# repin-noir-execute.sh.
+# The SHA256_* pins fix the release tarball bytes, checked before anything is extracted. Bump them with the version:
+#   gh release view v<version> -R noir-lang/noir --json assets --jq '.assets[] | select(.name | test("linux-gnu")) | "\(.name) \(.digest)"'
 #
 # Linux only.
 set -euo pipefail
