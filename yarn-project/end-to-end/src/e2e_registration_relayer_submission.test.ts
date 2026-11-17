@@ -16,6 +16,7 @@ import {
   SIPAAbi,
   SIPAFactoryAbi,
   buildSipaSweepOperation,
+  defaultSweepGasCeilings,
   deployDepositSubsidy,
   deployNamePortal,
   deployOperationExecutor,
@@ -101,7 +102,7 @@ describe('e2e_registration_relayer_submission', () => {
   let namePortal: Address;
   let nameRegistry: Address;
   let accountMetadataRegistry: Address;
-  let sipaFactory: Address;
+  let registrationSIPAFactory: Address;
   let registrationImplementation: EthAddress;
   let forwardingTable: EthAddress;
   let depositSubsidy: EthAddress;
@@ -132,14 +133,14 @@ describe('e2e_registration_relayer_submission', () => {
     broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
 
     nameRegistry = rollupSetup.nameRegistry.toString() as Address;
-    sipaFactory = rollupSetup.sipaFactory.toString() as Address;
+    registrationSIPAFactory = rollupSetup.registrationSIPAFactory.toString() as Address;
     accountMetadataRegistry = await readAccountMetadataRegistry(publicClient, nameRegistry);
 
-    // The registration implementation is blessed on the factory here, and the factory approves a table that lists this
-    // suite's portal. A SIPA of it only sweeps after both.
+    // A table that lists this suite's portal for the registration factory. A SIPA of the factory sweeps through it.
     const periphery = await deployDepositPeriphery(l1Client, {
       nameRegistry: rollupSetup.nameRegistry,
-      sipaFactory: rollupSetup.sipaFactory,
+      depositSIPAFactory: rollupSetup.depositSIPAFactory,
+      registrationSIPAFactory: rollupSetup.registrationSIPAFactory,
       portal: portal.portal.address,
       token: portal.token.address,
       rollupVersion,
@@ -164,8 +165,9 @@ describe('e2e_registration_relayer_submission', () => {
     registrationController = await deployRegistrationController(
       l1Client,
       publicClient,
+      l1Client.account.address,
       nameRegistry,
-      sipaFactory,
+      registrationSIPAFactory,
       accountFactory,
       namePortal,
       portal.token.address,
@@ -182,7 +184,7 @@ describe('e2e_registration_relayer_submission', () => {
       portal.portal.address,
       operationExecutor,
       rollupSetup.priceFeed,
-      rollupSetup.sipaFactory,
+      defaultSweepGasCeilings(rollupSetup.sipaFactories),
     );
 
     // The relayer's cut of the production registration fee clears its floor at this price.
@@ -221,7 +223,7 @@ describe('e2e_registration_relayer_submission', () => {
   const prepareRegistration = (args: { name: string }): Promise<RegistrationFixture> =>
     prepareRegistrationSipa(publicClient, {
       chainId: rollupSetup.context.deployL1ContractsValues.l1Client.chain.id,
-      contracts: { nameRegistry, accountMetadataRegistry, sipaFactory, accountFactory },
+      contracts: { nameRegistry, accountMetadataRegistry, registrationSIPAFactory, accountFactory },
       domainOwner,
       nonce: domainNonces.take(),
       implementation: registrationImplementation.toString() as Address,
@@ -360,8 +362,9 @@ describe('e2e_registration_relayer_submission', () => {
         const controller = await deployRegistrationController(
           l1Client,
           publicClient,
+          l1Client.account.address,
           nameRegistry,
-          sipaFactory,
+          registrationSIPAFactory,
           accountFactory,
           namePortal,
           portal.token.address,
@@ -381,11 +384,10 @@ describe('e2e_registration_relayer_submission', () => {
       await waitForL1(
         l1Client,
         await l1Client.writeContract({
-          address: sipaFactory,
+          address: registrationSIPAFactory,
           abi: SIPAFactoryAbi,
           functionName: 'deploySIPA',
           args: [
-            registrationImplementation.toString() as Address,
             fixture.intentHash,
             recoveryCommitment.toString() as Hex,
             rollupVersion,
@@ -416,6 +418,7 @@ describe('e2e_registration_relayer_submission', () => {
       await setController(REGISTRATION_FEE);
       const sweepOnly = buildSipaSweepOperation({
         sipa: fixture.sipa,
+        sipaFactory: registrationSIPAFactory,
         sweepArgs: {
           token: portal.token.address,
           relayer: operationExecutor.toString() as Address,

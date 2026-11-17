@@ -6,6 +6,7 @@ import { type Address, ContractFunctionRevertedError, type Hex, type PublicClien
 import { readRegistration, undepositableReason } from './registry_reads.js';
 
 const TABLE = '0x00000000000000000000000000000000000000f1' as Address;
+const DEPOSIT_FACTORY = '0x00000000000000000000000000000000000000f2' as Address;
 const DAI = '0x00000000000000000000000000000000000000d1' as Address;
 const USDC = '0x00000000000000000000000000000000000000d2' as Address;
 const DAI_PORTAL = '0x00000000000000000000000000000000000000a1' as Address;
@@ -24,14 +25,14 @@ function client(
   }: {
     address: Address;
     functionName: string;
-    args?: [Address];
+    args?: [Address, Address];
   }) => {
     switch (functionName) {
       case 'ROLLUP_VERSION':
         return Promise.resolve(5n);
       case 'rowFor': {
         const portal = rows[args![0].toLowerCase() as Address];
-        if (!portal) {
+        if (!portal || args![1] !== DEPOSIT_FACTORY) {
           return Promise.reject(new ContractFunctionRevertedError({ abi: ForwardingTableAbi, functionName }));
         }
         return Promise.resolve([portal, TABLE, 0n, 0n]);
@@ -55,30 +56,32 @@ function client(
 
 describe('undepositableReason', () => {
   it('accepts a deposit row with an open portal on the canonical rollup', async () => {
-    await expect(undepositableReason(client({ [DAI]: DAI_PORTAL }), TABLE, 5n, [DAI])).resolves.toBeUndefined();
+    await expect(
+      undepositableReason(client({ [DAI]: DAI_PORTAL }), TABLE, DEPOSIT_FACTORY, 5n, [DAI]),
+    ).resolves.toBeUndefined();
   });
 
   it('refuses a table for another rollup version', async () => {
-    await expect(undepositableReason(client({ [DAI]: DAI_PORTAL }), TABLE, 4n, [DAI])).resolves.toMatch(
-      /rollup version 4, but .* serves 5/,
-    );
+    await expect(
+      undepositableReason(client({ [DAI]: DAI_PORTAL }), TABLE, DEPOSIT_FACTORY, 4n, [DAI]),
+    ).resolves.toMatch(/rollup version 4, but .* serves 5/);
   });
 
   it('refuses a frozen portal and a portal whose rollup is not canonical', async () => {
     const rows = { [DAI]: DAI_PORTAL };
-    await expect(undepositableReason(client(rows, { frozen: [DAI_PORTAL] }), TABLE, 5n, [DAI])).resolves.toMatch(
-      /frozen/,
-    );
+    await expect(
+      undepositableReason(client(rows, { frozen: [DAI_PORTAL] }), TABLE, DEPOSIT_FACTORY, 5n, [DAI]),
+    ).resolves.toMatch(/frozen/);
     const newRollup = '0x00000000000000000000000000000000000000b2';
-    await expect(undepositableReason(client(rows, { canonicalRollup: newRollup }), TABLE, 5n, [DAI])).resolves.toMatch(
-      /canonical/,
-    );
+    await expect(
+      undepositableReason(client(rows, { canonicalRollup: newRollup }), TABLE, DEPOSIT_FACTORY, 5n, [DAI]),
+    ).resolves.toMatch(/canonical/);
   });
 
   it('accepts a table while one deposit token can still deposit', async () => {
     const rows = { [DAI]: DAI_PORTAL, [USDC]: USDC_PORTAL };
     await expect(
-      undepositableReason(client(rows, { frozen: [DAI_PORTAL] }), TABLE, 5n, [DAI, USDC]),
+      undepositableReason(client(rows, { frozen: [DAI_PORTAL] }), TABLE, DEPOSIT_FACTORY, 5n, [DAI, USDC]),
     ).resolves.toBeUndefined();
   });
 
@@ -86,14 +89,16 @@ describe('undepositableReason', () => {
     const rows = { [MAINNET_DAI.toString() as Address]: DAI_PORTAL };
     const mainnet = client(rows, { chainId: MAINNET_CHAIN_ID });
     const tokens = [MAINNET_USDC, MAINNET_USDT].map(token => token.toString() as Address);
-    await expect(undepositableReason(mainnet, TABLE, 5n, tokens)).resolves.toBeUndefined();
-    await expect(undepositableReason(client(rows), TABLE, 5n, tokens)).resolves.toMatch(/lists no deposit/);
+    await expect(undepositableReason(mainnet, TABLE, DEPOSIT_FACTORY, 5n, tokens)).resolves.toBeUndefined();
+    await expect(undepositableReason(client(rows), TABLE, DEPOSIT_FACTORY, 5n, tokens)).resolves.toMatch(
+      /lists no deposit/,
+    );
   });
 
   it('refuses a table that routes no deposit token', async () => {
-    await expect(undepositableReason(client({ [DAI]: DAI_PORTAL }), TABLE, 5n, [USDC])).resolves.toMatch(
-      /lists no deposit/,
-    );
+    await expect(
+      undepositableReason(client({ [DAI]: DAI_PORTAL }), TABLE, DEPOSIT_FACTORY, 5n, [USDC]),
+    ).resolves.toMatch(/lists no deposit/);
   });
 });
 

@@ -47,7 +47,7 @@ Each unit gets the ID `<seed name>-<digest>`. The digest is the first 8 hexadeci
 
 The forwarding table and the deployment can grow:
 
-- The current table stays when the live table runs the code of the build, and the run only adds rows or intents to it.
+- The current table stays when the live table runs the code of the build, and the run only adds rows or SIPA types to it.
 - The current deployment stays when the run only adds bridges or features to it.
 
 The plan reads the current deployment from the `current.json` manifest of the apps.

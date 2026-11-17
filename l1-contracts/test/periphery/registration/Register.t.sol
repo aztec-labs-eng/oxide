@@ -11,6 +11,7 @@ import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {IEntryPoint} from "@account-abstraction/contracts/interfaces/IEntryPoint.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {ForwardingTableFixture, REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -24,15 +25,13 @@ contract RegisterTest is RegistrationTestBase {
   }
 
   function _switchToNewTableWithRegistrationBeneficiaryFee(uint128 beneficiaryFee) internal {
-    IForwardingTable.IntentFees[] memory intents = ForwardingTableFixture.standardIntents();
-    intents[1].beneficiaryFee = beneficiaryFee;
-    _switchToNewTable(intents);
+    IForwardingTable.FactoryFees[] memory fees = ForwardingTableFixture.standardFees(sipaFactories);
+    fees[1].beneficiaryFee = beneficiaryFee;
+    _switchToNewTable(fees);
   }
 
-  function _switchToNewTable(IForwardingTable.IntentFees[] memory _intents) internal {
-    forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY, _intents);
-    vm.prank(OWNER);
-    sipaFactory.blessTable(forwardingTable);
+  function _switchToNewTable(IForwardingTable.FactoryFees[] memory _fees) internal {
+    forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY, _fees);
   }
 
   function _sweepDefault() internal returns (SIPABase sipa, bytes memory registrationData) {
@@ -228,25 +227,6 @@ contract RegisterTest is RegistrationTestBase {
     DomainAuth memory realAuth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
     _sweepRegistration(sipa, registrationData, consent, realAuth, _noTerms());
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
-  }
-
-  function test_depositIntentDoesNotRegister() external {
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    SIPABase deposit = SIPABase(
-      sipaFactory.deploySIPA(
-        address(depositSIPAImplementation),
-        keccak256(registrationData),
-        _recoveryCommitment("recovery"),
-        ROLLUP_VERSION,
-        true,
-        forwardingTable
-      )
-    );
-    underlying.mint(address(deposit), DEPOSIT);
-
-    deposit.sweep(address(underlying), relayer, registrationData, "");
-    assertEq(nameRegistry.ownerOf(NAME_HASH), address(0));
-    assertFalse(metadataRegistry.hasUserRecord(defaultOwner));
   }
 
   function test_swappedRoutingKeysOnFundedSIPARevert() external {
@@ -850,11 +830,12 @@ contract RegisterTest is RegistrationTestBase {
     assertEq(underlying.balanceOf(address(sipa)), 0);
   }
 
-  function test_addBeneficiaryOnlyRegistryOwner() external {
-    vm.expectRevert(Errors.RegistrationController__NotRegistryOwner.selector);
-    registrationController.addBeneficiary(makeAddr("funder2"));
+  function test_addBeneficiaryOnlyOwner() external {
+    address funder2 = makeAddr("funder2");
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
+    registrationController.addBeneficiary(funder2);
     vm.prank(regDomainOwner);
-    vm.expectRevert(Errors.RegistrationController__NotRegistryOwner.selector);
-    registrationController.addBeneficiary(makeAddr("funder2"));
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, regDomainOwner));
+    registrationController.addBeneficiary(funder2);
   }
 }

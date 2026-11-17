@@ -45,11 +45,30 @@ variable "aztecRegistryCodeHash" {
 
 
 
-variable "sipaFactoryGeneration" {
-  type = number
-  default = 0
-  description = "Raising it deploys a new SIPAFactory, for a change to the factory's own code."
+variable "depositSIPAFactoryCodeHash" {
+  type = bytes32
 }
+
+variable "depositSIPACodeHash" {
+  type = bytes32
+}
+
+variable "registrationSIPAFactoryCodeHash" {
+  type = bytes32
+}
+
+variable "registrationSIPACodeHash" {
+  type = bytes32
+}
+
+variable "addPasskeySIPAFactoryCodeHash" {
+  type = bytes32
+}
+
+variable "addPasskeySIPACodeHash" {
+  type = bytes32
+}
+
 
 
 variable "registrationMin" {
@@ -87,24 +106,9 @@ variable "previousResolver" {
 
 
 
-variable "previousDepositSIPA" {
-  type = address
-  default = "0x0000000000000000000000000000000000000000"
-}
-variable "previousRegistrationSIPA" {
-  type = address
-  default = "0x0000000000000000000000000000000000000000"
-}
-variable "previousAddPasskeySIPA" {
-  type = address
-  default = "0x0000000000000000000000000000000000000000"
-}
 variable "rollupVersion" {
   type = string
-  description = "The forwarding table's rollup version; every row's Portal is on it."
-}
-variable "forwardingTableAddress" {
-  type = address
+  description = "The rollup version of the bridges; every row's Portal is on it."
 }
 variable "feeTokenFunder" {
   type = address

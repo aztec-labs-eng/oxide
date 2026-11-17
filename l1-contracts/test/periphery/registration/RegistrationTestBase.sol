@@ -309,8 +309,9 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     returns (RegistrationController)
   {
     return new RegistrationController(
+      OWNER,
       INameRegistry(address(nameRegistry)),
-      sipaFactory,
+      registrationSIPAFactory,
       accountFactory,
       namePortal,
       IERC20(address(underlying)),
@@ -327,32 +328,22 @@ abstract contract RegistrationTestBase is OxidePortalBase {
 
   function _deployRegistrationSIPA(bytes memory registrationData) internal returns (SIPABase) {
     return SIPABase(
-      sipaFactory.deploySIPA(
-        address(registrationSIPAImplementation),
-        keccak256(registrationData),
-        regRecovery,
-        ROLLUP_VERSION,
-        true,
-        forwardingTable
+      registrationSIPAFactory.deploySIPA(
+        keccak256(registrationData), regRecovery, ROLLUP_VERSION, true, forwardingTable
       )
     );
   }
 
   function _predictRegistrationSIPA(bytes memory registrationData) internal view returns (address) {
-    return sipaFactory.predictSIPA(
-      address(registrationSIPAImplementation),
-      keccak256(registrationData),
-      regRecovery,
-      ROLLUP_VERSION,
-      true,
-      forwardingTable
+    return registrationSIPAFactory.predictSIPA(
+      keccak256(registrationData), regRecovery, ROLLUP_VERSION, true, forwardingTable
     );
   }
 
   function _listInTable(address token) internal {
     IOxidePortal tokenPortal = IOxidePortal(address(_buildPortal(token)));
     vm.prank(OWNER);
-    forwardingTable.addRow(token, tokenPortal, ForwardingTableFixture.standardIntents());
+    forwardingTable.addRow(token, tokenPortal, ForwardingTableFixture.standardFees(sipaFactories));
   }
 
   function _deployAndFund(bytes memory registrationData, uint256 amount) internal returns (SIPABase sipa) {

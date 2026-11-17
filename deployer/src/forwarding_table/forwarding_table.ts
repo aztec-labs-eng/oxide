@@ -31,11 +31,11 @@ import {
   parseRevisionRef,
   publishRevision,
   readCurrent,
-  readRecord,
   requireAnchor,
-  requireCurrentRevision,
   requireDependency,
+  readRecord,
   s3Store,
+  sameIdentity,
   sameRef,
   unitDirectory,
 } from '../lib/unit_record.js';
@@ -50,46 +50,44 @@ import {
   writeJson,
   zeroAddress,
 } from '../names/common.js';
+import { type NameCoreReceipt, nameCoreRowKeys, nameCoreSeed, nameCoreSipaFactories, readNameCore } from '../names/name_core.js';
+import { type RowBridges, bridgeRefsFile, bridgeRole, resolveRowBridges, rowKeyPattern } from '../names/row_bridges.js';
+import { type SipaFactories, type SipaType, sipaTypes } from '../names/sipa_factories.js';
+
+export { bridgeRole, rowKeyPattern };
 
 type Json = Record<string, unknown>;
 const decimal = /^(0|[1-9][0-9]*)$/;
 
-// A row key names one token of a table, such as dai or susds. The default bridge ID brg-<key>-<tag> must stay a unit
-// ID of at most 32 characters, so a key has at most 12 characters.
-export const rowKeyPattern = /^[a-z][a-z0-9]{0,11}$/;
-
-// The values of the Solidity `Intent` (`Intent.sol`) that a row can list, by their seed names.
-export const intentNumbers = { deposit: 1, registration: 2, add_passkey: 4 } as const;
-export type IntentName = keyof typeof intentNumbers;
-const intentNames = Object.keys(intentNumbers) as IntentName[];
-
-export type IntentFees = { sweepTip: string; beneficiaryFee: string };
-export type RowIntents = Partial<Record<IntentName, IntentFees>>;
+export type FactoryFees = { sweepTip: string; beneficiaryFee: string };
+// The fees of a row by SIPA type. A seed lists them so, and the table lists them for name-core's factory of each type.
+export type TypeFees = Partial<Record<SipaType, FactoryFees>>;
 // `beneficiaryRow` names the row whose bridge's FPC funder is the table beneficiary. The FPC funder converts only its
 // bridge's token, so only that row can charge a beneficiary fee.
-export type ForwardingTableSeed = { beneficiaryRow: string; rows: Record<string, { intents: RowIntents }> };
+export type ForwardingTableSeed = { beneficiaryRow: string; rows: Record<string, { factories: TypeFees }> };
 
-function parseIntents(value: unknown, what: string): RowIntents {
+function parseFees(value: unknown, what: string): FactoryFees {
+  const f = record(value, what);
+  requireValue(
+    Object.keys(f).length === 2 && 'sweepTip' in f && 'beneficiaryFee' in f,
+    `${what} must contain only sweepTip and beneficiaryFee`,
+  );
+  const sweepTip = stringField(f.sweepTip, `${what}.sweepTip`, decimal);
+  const beneficiaryFee = stringField(f.beneficiaryFee, `${what}.beneficiaryFee`, decimal);
+  requireValue(BigInt(sweepTip) > 0n, `${what}.sweepTip must be positive`);
+  requireValue(BigInt(sweepTip) < 2n ** 128n && BigInt(beneficiaryFee) < 2n ** 128n, `${what} fees must fit in 128 bits`);
+  return { sweepTip, beneficiaryFee };
+}
+
+function parseTypeFees(value: unknown, what: string): TypeFees {
   const raw = record(value, what);
-  requireValue(Object.keys(raw).length > 0, `${what} must list at least one intent`);
+  requireValue(Object.keys(raw).length > 0, `${what} must list at least one SIPA type`);
   return Object.fromEntries(
     Object.entries(raw).map(([name, fees]) => {
-      requireValue((intentNames as string[]).includes(name), `${what} has an unknown intent: ${name}`);
-      const f = record(fees, `${what}.${name}`);
-      requireValue(
-        Object.keys(f).length === 2 && 'sweepTip' in f && 'beneficiaryFee' in f,
-        `${what}.${name} must contain only sweepTip and beneficiaryFee`,
-      );
-      const sweepTip = stringField(f.sweepTip, `${what}.${name}.sweepTip`, decimal);
-      const beneficiaryFee = stringField(f.beneficiaryFee, `${what}.${name}.beneficiaryFee`, decimal);
-      requireValue(BigInt(sweepTip) > 0n, `${what}.${name}.sweepTip must be positive`);
-      requireValue(
-        BigInt(sweepTip) < 2n ** 128n && BigInt(beneficiaryFee) < 2n ** 128n,
-        `${what}.${name} fees must fit in 128 bits`,
-      );
-      return [name, { sweepTip, beneficiaryFee }];
+      requireValue((sipaTypes as string[]).includes(name), `${what} has an unknown SIPA type: ${name}`);
+      return [name, parseFees(fees, `${what}.${name}`)];
     }),
-  ) as RowIntents;
+  ) as TypeFees;
 }
 
 export function parseForwardingTableSeedDocument(value: unknown): ForwardingTableSeed {
@@ -108,13 +106,13 @@ export function parseForwardingTableSeedDocument(value: unknown): ForwardingTabl
       Object.entries(rows).map(([key, row]) => {
         requireValue(rowKeyPattern.test(key), `forwarding-table row key must match ${rowKeyPattern}: ${key}`);
         const r = record(row, `row ${key}`);
-        requireValue(Object.keys(r).length === 1 && 'intents' in r, `row ${key} must contain only intents`);
-        const intents = parseIntents(r.intents, `row ${key} intents`);
+        requireValue(Object.keys(r).length === 1 && 'factories' in r, `row ${key} must contain only factories`);
+        const factories = parseTypeFees(r.factories, `row ${key} factories`);
         requireValue(
-          key === beneficiaryRow || Object.values(intents).every(fees => BigInt(fees.beneficiaryFee) === 0n),
+          key === beneficiaryRow || Object.values(factories).every(fees => BigInt(fees.beneficiaryFee) === 0n),
           `row ${key} charges a beneficiary fee, but only the beneficiary row ${beneficiaryRow} can`,
         );
-        return [key, { intents }];
+        return [key, { factories }];
       }),
     ),
   };
@@ -142,8 +140,24 @@ export function readForwardingTableSeed(environment: string, id: string): { seed
   return { seed: parseForwardingTableSeedDocument(parseJson(bytes, 'forwarding-table seed')), sha256: sha256(bytes) };
 }
 
+// The fees of each SIPA factory that a row lists, by factory address, with the SIPA type of the factory.
+export type ListedFactory = FactoryFees & { sipaType: SipaType };
+export type ListedFactories = Record<string, ListedFactory>;
 
-export type ForwardingRow = { bridge: string; token: string; portal: string; intents: RowIntents };
+function parseListedFactories(value: unknown, what: string): ListedFactories {
+  const raw = record(value, what);
+  requireValue(Object.keys(raw).length > 0, `${what} must list at least one SIPA factory`);
+  return Object.fromEntries(
+    Object.entries(raw).map(([factory, listed]) => {
+      stringField(factory, `${what} factory`, address);
+      const { sipaType, ...fees } = record(listed, `${what}.${factory}`);
+      requireValue((sipaTypes as unknown[]).includes(sipaType), `${what}.${factory} has an unknown SIPA type`);
+      return [factory.toLowerCase(), { sipaType: sipaType as SipaType, ...parseFees(fees, `${what}.${factory}`) }];
+    }),
+  );
+}
+
+export type ForwardingRow = { bridge: string; token: string; portal: string; factories: ListedFactories };
 
 export type ForwardingTableBody = Json & {
   owner: string;
@@ -153,15 +167,13 @@ export type ForwardingTableBody = Json & {
   // The constructor's beneficiary, so it is fixed for the ID; `beneficiary` is the current one.
   initialBeneficiary: string;
   beneficiary: string;
+  // The Resolver that approves the table, so that it predicts deposit addresses on it.
+  resolver: string;
   rows: Record<string, ForwardingRow>;
   calls: Json;
 };
 
 export type ForwardingTableReceipt = UnitRecord<ForwardingTableBody>;
-
-export function bridgeRole(key: string): string {
-  return `bridge:${key}`;
-}
 
 function parseRows(value: unknown): Record<string, ForwardingRow> {
   const rows = record(value, 'forwarding-table rows');
@@ -176,7 +188,7 @@ function parseRows(value: unknown): Record<string, ForwardingRow> {
           bridge: parseUnitId('bridge', r.bridge, `row ${key} bridge`),
           token: stringField(r.token, `row ${key} token`, address).toLowerCase(),
           portal: stringField(r.portal, `row ${key} Portal`, address).toLowerCase(),
-          intents: parseIntents(r.intents, `row ${key} intents`),
+          factories: parseListedFactories(r.factories, `row ${key} factories`),
         },
       ];
     }),
@@ -184,10 +196,11 @@ function parseRows(value: unknown): Record<string, ForwardingRow> {
 }
 
 // The table that routes the sweeps of every SIPA on it, for one rollup version. The owner, the rollup version and the
-// first beneficiary are constructor inputs, so they are fixed for the ID, and so is the table address. A revision can
-// add a row, add an intent to a row, or change the beneficiary. The table is append-only, so a listed row keeps its
-// Portal and the fees of its intents; a new Portal or a new fee for a listed token needs a new table ID. The table
-// needs only its bridges; name-core approves it and holds the deposit subsidy of each row.
+// first beneficiary are constructor inputs, so they are fixed for the ID, and so is the table address. A row keys its
+// fees by SIPA factory, so the table follows the exact name-core revision that deployed the factories, and approves
+// itself on that name-core's Resolver. A revision can add a row, add a factory to a row, or change the beneficiary.
+// The table is append-only, so a listed row keeps its Portal and the fees of each listed factory; a new Portal or a
+// new fee for a listed factory needs a new table ID. A new factory of a SIPA type gets the seed's fees of that type.
 export const forwardingTableUnit: UnitSpec<ForwardingTableBody> = {
   kind: 'forwardingTable',
   stages: ['deployed'],
@@ -205,10 +218,11 @@ export const forwardingTableUnit: UnitSpec<ForwardingTableBody> = {
       const upstream = requireDependency(requires, bridgeRole(key), 'bridge', 'identity');
       requireValue(upstream.id === row.bridge, `requires.${bridgeRole(key)} is not the bridge of row ${key}`);
     }
-    const roles = Object.keys(rows).map(bridgeRole);
+    requireDependency(requires, 'nameCore', 'nameCore', 'exact');
+    const roles = [...Object.keys(rows).map(bridgeRole), 'nameCore'];
     requireValue(
       Object.keys(requires).every(role => roles.includes(role)),
-      'a forwarding table requires only the bridges of its rows',
+      'a forwarding table requires only the bridges of its rows and its name-core',
     );
     return {
       ...r,
@@ -217,6 +231,7 @@ export const forwardingTableUnit: UnitSpec<ForwardingTableBody> = {
       table: stringField(r.table, 'forwarding table', address).toLowerCase(),
       initialBeneficiary: stringField(r.initialBeneficiary, 'initial beneficiary', address).toLowerCase(),
       beneficiary: stringField(r.beneficiary, 'forwarding-table beneficiary', address).toLowerCase(),
+      resolver: stringField(r.resolver, 'approving Resolver', address).toLowerCase(),
       rows,
       calls: record(r.calls, 'recorded calls'),
     };
@@ -251,63 +266,95 @@ export function feeTokenRow(table: { rows: Record<string, { token: string }> }, 
   return keys[0]!;
 }
 
-type Bridges = Record<string, { ref: CatalogRef; bridge: BridgeReceipt; token: string }>;
-
-type Resolved = { bridges: Bridges; rollupVersion: string; l1ChainId: number; requires: Requires };
-
-// The bridges that a table run serves. Every bridge is on one L1 and one L2, and every row has its own token.
-export function resolveForwardingTable(store: Store, bridgeRefs: Record<string, CatalogRef>): Resolved {
-  requireValue(Object.keys(bridgeRefs).length > 0, 'a forwarding table needs at least one bridge');
-  const bridges: Bridges = {};
-  for (const [key, ref] of Object.entries(bridgeRefs)) {
-    requireValue(rowKeyPattern.test(key), `invalid forwarding-table row key: ${key}`);
-    const bridge = readBridge(store, ref);
-    requireCurrentRevision(store, bridgeUnit, bridge.id, ref, `bridge ${bridge.id} reference is not its current revision`);
-    const token = parseSeed(store.fetch(bridge.seed)).underlyingAddress.toLowerCase();
-    bridges[key] = { ref, bridge, token };
-  }
-  const all = Object.values(bridges);
-  const chains = new Set(all.map(item => `${item.bridge.l1ChainId}/${item.bridge.l1GenesisHash.toLowerCase()}`));
-  requireValue(chains.size === 1, 'the bridges of a forwarding table are on more than one L1 chain');
-  const versions = new Set(all.map(item => item.bridge.rollupVersion));
-  requireValue(versions.size === 1, 'the bridges of a forwarding table are on more than one rollup version');
-  const tokens = all.map(item => item.token);
-  requireValue(new Set(tokens).size === tokens.length, 'two rows of a forwarding table have the same token');
-  const ids = all.map(item => item.bridge.id);
-  requireValue(new Set(ids).size === ids.length, 'two rows of a forwarding table name the same bridge');
-  return {
-    bridges,
-    rollupVersion: [...versions][0]!,
-    l1ChainId: all[0]!.bridge.l1ChainId,
-    requires: Object.fromEntries(
-      Object.entries(bridges).map(([key, item]) => [bridgeRole(key), dependency('identity', item.ref, item.bridge)]),
-    ),
-  };
+// The fees that a factory-keyed row charges for the SIPAs of one factory.
+export function rowFees(row: ForwardingRow, factory: string): FactoryFees | undefined {
+  const listed = row.factories[factory.toLowerCase()];
+  return listed && { sweepTip: listed.sweepTip, beneficiaryFee: listed.beneficiaryFee };
 }
 
-function bridgeRefsFile(file: string, environment: string): Record<string, CatalogRef> {
-  const value = record(parseJson(readFileSync(file), file), 'bridge references');
-  return Object.fromEntries(
-    Object.entries(value).map(([key, ref]) => [key, parseRevisionRef(ref, environment, 'bridge').ref]),
+type Resolved = {
+  nameCore: NameCoreReceipt;
+  sipaFactories: SipaFactories;
+  bridges: RowBridges;
+  rollupVersion: string;
+  l1ChainId: number;
+  requires: Requires;
+};
+
+// The name-core and the bridges that a table run serves. Name-core binds the bridge of each row, because it holds the
+// deposit subsidy of each row, so the table rows are name-core's rows.
+export function resolveForwardingTable(
+  store: Store,
+  nameCoreRef: CatalogRef,
+  bridgeRefs: Record<string, CatalogRef>,
+): Resolved {
+  const nameCore = readNameCore(store, nameCoreRef);
+  const sipaFactories = nameCoreSipaFactories(nameCore);
+  const resolved = resolveRowBridges(store, bridgeRefs);
+  requireValue(
+    JSON.stringify(nameCoreRowKeys(nameCore)) === JSON.stringify(Object.keys(resolved.bridges).sort()),
+    `the rows (${Object.keys(resolved.bridges).sort().join(', ')}) differ from the rows of name-core ${nameCore.id} ` +
+      `(${nameCoreRowKeys(nameCore).join(', ')})`,
   );
+  for (const [key, { bridge }] of Object.entries(resolved.bridges))
+    requireValue(
+      sameIdentity(nameCore.requires[bridgeRole(key)], bridge),
+      `name-core ${nameCore.id} binds another bridge for row ${key} than ${bridge.id}`,
+    );
+  return {
+    nameCore,
+    sipaFactories,
+    bridges: resolved.bridges,
+    rollupVersion: resolved.rollupVersion,
+    l1ChainId: resolved.l1ChainId,
+    requires: { nameCore: dependency('exact', nameCoreRef, nameCore), ...resolved.requires },
+  };
 }
 
 export function requireLive(actual: unknown, expected: unknown, name: string): void {
   requireValue(String(actual).toLowerCase() === String(expected).toLowerCase(), `${name} differs: ${String(actual)}`);
 }
 
-// prepare_forwarding_table BRIDGE_REFS_JSON BUCKET ENVIRONMENT FORWARDING_TABLE_ID OUTPUT_DIR
+// The row that a run writes: what the table lists, and name-core's factory of each SIPA type that the seed row lists,
+// with the seed's fees. A listed factory keeps its fees, so a new fee for it needs a new table ID.
+export function targetRow(
+  key: string,
+  listed: ListedFactories,
+  seed: TypeFees,
+  sipaFactories: SipaFactories,
+): ListedFactories {
+  const target: ListedFactories = { ...listed };
+  for (const type of sipaTypes) {
+    const fees = seed[type];
+    if (!fees) continue;
+    const factory = sipaFactories[type].toLowerCase();
+    const existing = listed[factory];
+    requireValue(
+      !existing || (existing.sweepTip === fees.sweepTip && existing.beneficiaryFee === fees.beneficiaryFee),
+      `row ${key} lists the ${type} SIPA factory ${factory} with ${JSON.stringify(rowFees({ factories: listed } as ForwardingRow, factory))}, ` +
+        `but the seed sets ${JSON.stringify(fees)}; a listed factory keeps its fees, so a new fee needs a new forwarding table ID`,
+    );
+    target[factory] = { sipaType: type, ...fees };
+  }
+  return target;
+}
+
+// prepare_forwarding_table NAME_CORE_REF BRIDGE_REFS_JSON BUCKET ENVIRONMENT FORWARDING_TABLE_ID OUTPUT_DIR
 // BRIDGE_REFS_JSON maps each row key to the bridge reference of that row.
 export function prepareForwardingTable(args: string[]): void {
-  const [bridgesFile, bucket, environment, id, directory, ...extra] = args;
+  const [nameCoreFile, bridgesFile, bucket, environment, id, directory, ...extra] = args;
   requireValue(
-    bridgesFile && bucket && environment && id && directory && extra.length === 0,
-    'usage: prepare_forwarding_table BRIDGE_REFS_JSON BUCKET ENVIRONMENT FORWARDING_TABLE_ID OUTPUT_DIR',
+    nameCoreFile && bridgesFile && bucket && environment && id && directory && extra.length === 0,
+    'usage: prepare_forwarding_table NAME_CORE_REF BRIDGE_REFS_JSON BUCKET ENVIRONMENT FORWARDING_TABLE_ID OUTPUT_DIR',
   );
   parseUnitId('forwardingTable', id);
   const store = s3Store(bucket, environment);
-  const resolved = resolveForwardingTable(store, bridgeRefsFile(bridgesFile, environment));
-  const { bridges, rollupVersion } = resolved;
+  const resolved = resolveForwardingTable(
+    store,
+    parseRevisionRef(parseJson(readFileSync(nameCoreFile), nameCoreFile), environment, 'nameCore').ref,
+    bridgeRefsFile(bridgesFile, environment),
+  );
+  const { bridges, rollupVersion, nameCore, sipaFactories } = resolved;
   const { seed, sha256: seedSha256 } = readForwardingTableSeed(environment, id);
   const keys = Object.keys(seed.rows).sort();
   requireValue(
@@ -315,8 +362,21 @@ export function prepareForwardingTable(args: string[]): void {
     `the forwarding-table seed rows (${keys.join(', ')}) differ from the bridges of the run ` +
       `(${Object.keys(bridges).sort().join(', ')})`,
   );
-  // The name owner owns the table, as it owns the name contracts that approve it.
+  // Registrations settle in the fee token, so its row takes registrations, and the registration fee pays its tip.
+  const nameSeed = nameCoreSeed(nameCore);
+  const feeKey = feeTokenRow(
+    { rows: Object.fromEntries(Object.entries(bridges).map(([key, item]) => [key, { token: item.token }])) },
+    nameSeed.feeTokenAddress,
+  );
+  const registration = seed.rows[feeKey]!.factories.registration;
+  requireValue(registration, `row ${feeKey} has the fee token, so it must list registration`);
+  requireValue(
+    BigInt(nameSeed.registrationFee) >= BigInt(registration.sweepTip),
+    `registration fee is below the registration sweep tip of row ${feeKey}`,
+  );
+  // The name owner owns the table, as it owns the name contracts and the Resolver that approves it.
   const owner = nameOwner(environment);
+  requireValue(owner.toLowerCase() === nameCore.owner.toLowerCase(), 'NAME_OWNER is not the name-core owner');
   const current = readCurrent(store, forwardingTableUnit, id);
   const beneficiary = forwardingTableBeneficiary(seed, bridges);
   const initialBeneficiary = current?.record.initialBeneficiary ?? beneficiary;
@@ -326,14 +386,23 @@ export function prepareForwardingTable(args: string[]): void {
     { owner, rollupVersion, initialBeneficiary, table: current?.record.table ?? zeroAddress } as ForwardingTableBody,
     resolved.requires,
   );
-  requireAppendOnly(
-    current?.record.rows ?? {},
-    Object.fromEntries(
-      Object.entries(seed.rows).map(([key, row]) => [key, { portal: bridges[key]!.bridge.portal, intents: row.intents }]),
-    ),
+  const rows = Object.fromEntries(
+    keys.map(key => {
+      const recorded = current?.record.rows[key];
+      const portal = bridges[key]!.bridge.portal.toLowerCase();
+      requireValue(
+        !recorded || recorded.portal === portal,
+        `row ${key} moves from Portal ${recorded?.portal} to ${portal}; a listed row keeps its Portal, so a new bridge ` +
+          'needs a new forwarding table ID',
+      );
+      return [key, { portal, factories: targetRow(key, recorded?.factories ?? {}, seed.rows[key]!.factories, sipaFactories) }];
+    }),
   );
+  const dropped = Object.keys(current?.record.rows ?? {}).filter(key => !(key in rows));
+  requireValue(dropped.length === 0, `the forwarding table drops rows ${dropped.join(', ')}; removing a row is not supported`);
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   requireLive(run('cast', ['chain-id', '--rpc-url', rpc]).stdout.trim(), resolved.l1ChainId, 'L1 chain ID');
+  requireLive(liveCall(rpc, nameCore.contracts.resolver, 'owner()(address)'), owner, 'Resolver owner');
   for (const [key, { bridge, token }] of Object.entries(bridges)) {
     requireLive(liveCodeHash(bridge.portal, rpc), bridge.portalDeployment.codeHash, `row ${key} Portal code hash`);
     requireLive(liveCall(rpc, bridge.portal, 'UNDERLYING()(address)'), token, `row ${key} Portal underlying`);
@@ -351,6 +420,8 @@ export function prepareForwardingTable(args: string[]): void {
   // The values the repoint calls left at the last publish; a repoint must start from them.
   writeJson(path.join(directory, 'forwarding-table-calls.json'), current?.record.calls ?? {});
   writeJson(path.join(directory, 'forwarding-table-selection.json'), {
+    nameCore: resolved.requires.nameCore!.ref,
+    resolver: nameCore.contracts.resolver.toLowerCase(),
     bridges: Object.fromEntries(Object.entries(bridges).map(([key, item]) => [key, item.ref])),
     requires: resolved.requires,
     owner,
@@ -358,6 +429,7 @@ export function prepareForwardingTable(args: string[]): void {
     initialBeneficiary,
     seed,
     seedSha256,
+    rows,
     sourceCommit: cleanCommit(),
     previous: current?.ref ?? null,
   });
@@ -371,91 +443,89 @@ export function prepareForwardingTable(args: string[]): void {
 }
 
 const tableAbi = parseAbi([
-  'struct IntentFees { uint8 intent; uint128 beneficiaryFee; uint128 sweepTip; }',
+  'struct FactoryFees { address sipaFactory; uint128 beneficiaryFee; uint128 sweepTip; }',
   'function $rows(address token) view returns (address portal)',
-  'function rowFor(address token, uint8 intent) view returns (address portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip)',
-  'function addRow(address token, address portal, IntentFees[] intents)',
-  'function addIntents(address token, IntentFees[] intents)',
+  'function rowFor(address token, address sipaFactory) view returns (address portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip)',
+  'function addRow(address token, address portal, FactoryFees[] factories)',
+  'function addFactories(address token, FactoryFees[] factories)',
 ]);
 
-type LiveRow = { portal: string; intents: RowIntents };
+const resolverAbi = parseAbi([
+  'function approvedTable(address table) view returns (bool)',
+  'function approveTable(address table)',
+]);
+
+// The fees of each listed factory, by factory address.
+export type LiveRow = { portal: string; factories: Record<string, FactoryFees> };
 
 function isRevert(error: unknown): boolean {
   return error instanceof BaseError && Boolean(error.walk(cause => cause instanceof ContractFunctionRevertedError));
 }
 
-// The row that the table holds for a token now: its Portal, or zero, and the fees of each intent it lists.
-export async function readLiveRow(client: PublicClient, table: Address, token: Address): Promise<LiveRow> {
-  const portal = await client.readContract({ address: table, abi: tableAbi, functionName: '$rows', args: [token] });
-  const intents: RowIntents = {};
-  if (portal.toLowerCase() !== zeroAddress) {
-    for (const name of intentNames) {
-      try {
-        const [, , beneficiaryFee, sweepTip] = await client.readContract({
-          address: table,
-          abi: tableAbi,
-          functionName: 'rowFor',
-          args: [token, intentNumbers[name]],
-        });
-        intents[name] = { sweepTip: sweepTip.toString(), beneficiaryFee: beneficiaryFee.toString() };
-      } catch (error) {
-        if (!isRevert(error)) throw error;
-      }
-    }
-  }
-  return { portal: portal.toLowerCase(), intents };
+async function readPortal(client: PublicClient, table: Address, token: Address): Promise<string> {
+  return (await client.readContract({ address: table, abi: tableAbi, functionName: '$rows', args: [token] })).toLowerCase();
 }
 
-function canonicalIntents(intents: RowIntents): string {
-  return JSON.stringify(intentNames.filter(name => intents[name]).map(name => [name, intents[name]]));
+// The fees of one key of a row, or undefined when the row does not list it.
+async function readFees(
+  read: () => Promise<readonly [unknown, unknown, bigint, bigint]>,
+): Promise<FactoryFees | undefined> {
+  try {
+    const [, , beneficiaryFee, sweepTip] = await read();
+    return { sweepTip: sweepTip.toString(), beneficiaryFee: beneficiaryFee.toString() };
+  } catch (error) {
+    if (!isRevert(error)) throw error;
+    return undefined;
+  }
+}
+
+// The row that the table holds for a token now: its Portal, or zero, and the fees of each of `factories` it lists.
+export async function readLiveRow(
+  client: PublicClient,
+  table: Address,
+  token: Address,
+  factories: string[],
+): Promise<LiveRow> {
+  const portal = await readPortal(client, table, token);
+  const listed: Record<string, FactoryFees> = {};
+  if (portal !== zeroAddress)
+    for (const factory of factories) {
+      const fees = await readFees(() =>
+        client.readContract({ address: table, abi: tableAbi, functionName: 'rowFor', args: [token, factory as Address] }),
+      );
+      if (fees) listed[factory.toLowerCase()] = fees;
+    }
+  return { portal, factories: listed };
+}
+
+function canonical(fees: Record<string, FactoryFees>): string {
+  return JSON.stringify(
+    Object.keys(fees)
+      .map(key => key.toLowerCase())
+      .sort()
+      .map(key => [key, { sweepTip: fees[key]!.sweepTip, beneficiaryFee: fees[key]!.beneficiaryFee }]),
+  );
 }
 
 export function sameRow(a: LiveRow, b: LiveRow): boolean {
-  return a.portal.toLowerCase() === b.portal.toLowerCase() && canonicalIntents(a.intents) === canonicalIntents(b.intents);
+  return a.portal.toLowerCase() === b.portal.toLowerCase() && canonical(a.factories) === canonical(b.factories);
 }
 
-const emptyRow: LiveRow = { portal: zeroAddress, intents: {} };
-
-// A SIPA on the table can hold any listed token, so the table is append-only: every row stays, and keeps its Portal
-// and the fees of each listed intent. Any other change needs a new table ID.
-function requireAppendOnly(current: Record<string, LiveRow>, next: Record<string, LiveRow>): void {
-  const dropped = Object.keys(current).filter(key => !(key in next));
-  requireValue(
-    dropped.length === 0,
-    `the forwarding table drops rows ${dropped.join(', ')}; removing a row is not supported`,
-  );
-  for (const [key, row] of Object.entries(current)) requireRowKept(key, row, next[key]!);
+// The live shape of a row that lists `factories`.
+export function liveShape(portal: string, factories: ListedFactories): LiveRow {
+  return {
+    portal: portal.toLowerCase(),
+    factories: Object.fromEntries(
+      Object.entries(factories).map(([factory, { sweepTip, beneficiaryFee }]) => [factory, { sweepTip, beneficiaryFee }]),
+    ),
+  };
 }
 
-// The intents that `to` adds to the row `from`, which `to` must keep.
-function addedIntents(key: string, from: LiveRow, to: LiveRow): RowIntents {
-  if (from.portal.toLowerCase() === zeroAddress) return to.intents;
-  requireRowKept(key, from, to);
-  return Object.fromEntries(
-    intentNames.filter(name => to.intents[name] && !from.intents[name]).map(name => [name, to.intents[name]!]),
-  ) as RowIntents;
-}
-
-function requireRowKept(key: string, from: LiveRow, to: LiveRow): void {
-  requireValue(
-    from.portal.toLowerCase() === to.portal.toLowerCase(),
-    `row ${key} moves from Portal ${from.portal} to ${to.portal}; a listed row keeps its Portal, so a new bridge ` +
-      'needs a new forwarding table ID',
-  );
-  for (const name of intentNames.filter(name => from.intents[name])) {
-    const listed = from.intents[name]!;
-    const next = to.intents[name];
-    requireValue(
-      next?.sweepTip === listed.sweepTip && next.beneficiaryFee === listed.beneficiaryFee,
-      `row ${key} changes or drops intent ${name} (listed ${JSON.stringify(listed)}, now ` +
-        `${JSON.stringify(next ?? null)}); a listed intent keeps its fees, so a new fee needs a new forwarding table ID`,
-    );
-  }
-}
+const emptyRow: LiveRow = { portal: zeroAddress, factories: {} };
 
 export type RowWrite = { key: string; token: string; target: LiveRow; recorded: LiveRow | undefined };
 
-// Adds each row or intent that the target has and the table does not. A row must still hold what the current receipt
+// Adds each row or factory that the target has and the table does not. A row must still hold what the current receipt
 // recorded (or nothing, for a new row); anything else changed outside the deployer. Returns the transaction of each
 // written row.
 export async function writeRows(
@@ -467,27 +537,39 @@ export async function writeRows(
   const account = wallet.account!;
   const txHashes: Record<string, string> = {};
   for (const { key, token, target, recorded } of rows) {
-    const live = await readLiveRow(client, table, token as Address);
+    const factories = Object.keys(target.factories);
+    const live = await readLiveRow(client, table, token as Address, factories);
     if (sameRow(live, target)) continue;
     const expected = recorded ?? emptyRow;
     requireValue(
-      sameRow(live, expected),
+      sameRow(live, {
+        portal: expected.portal,
+        factories: Object.fromEntries(Object.entries(expected.factories).filter(([factory]) => factories.includes(factory))),
+      }),
       `row ${key} holds ${JSON.stringify(live)}, not the ${JSON.stringify(expected)} the current receipt recorded; ` +
         'it changed outside the deployer',
     );
-    const added = addedIntents(key, live, target);
-    const intents = intentNames
-      .filter(name => added[name])
-      .map(name => ({
-        intent: intentNumbers[name],
-        beneficiaryFee: BigInt(added[name]!.beneficiaryFee),
-        sweepTip: BigInt(added[name]!.sweepTip),
+    requireValue(
+      live.portal === zeroAddress || live.portal === target.portal.toLowerCase(),
+      `row ${key} routes to Portal ${live.portal}, not ${target.portal}; a new bridge needs a new forwarding table ID`,
+    );
+    const added = factories
+      .filter(factory => !(factory in live.factories))
+      .map(factory => ({
+        sipaFactory: factory as Address,
+        beneficiaryFee: BigInt(target.factories[factory]!.beneficiaryFee),
+        sweepTip: BigInt(target.factories[factory]!.sweepTip),
       }));
-    // A new token gets its row; a listed token gets only the intents it lacks.
-    const listed = live.portal.toLowerCase() !== zeroAddress;
+    // A new token gets its row; a listed token gets only the factories it lacks.
+    const listed = live.portal !== zeroAddress;
     let hash: Hex;
     if (listed) {
-      const request = { address: table, abi: tableAbi, functionName: 'addIntents', args: [token as Address, intents] } as const;
+      const request = {
+        address: table,
+        abi: tableAbi,
+        functionName: 'addFactories',
+        args: [token as Address, added],
+      } as const;
       await client.simulateContract({ ...request, account });
       hash = await wallet.writeContract({ ...request, chain: wallet.chain, account });
     } else {
@@ -495,23 +577,40 @@ export async function writeRows(
         address: table,
         abi: tableAbi,
         functionName: 'addRow',
-        args: [token as Address, target.portal as Address, intents],
+        args: [token as Address, target.portal as Address, added],
       } as const;
       await client.simulateContract({ ...request, account });
       hash = await wallet.writeContract({ ...request, chain: wallet.chain, account });
     }
     const receipt = await waitForReceipt(client, hash);
-    requireValue(receipt.status === 'success', `${listed ? 'addIntents' : 'addRow'} for row ${key} failed: ${hash}`);
-    requireValue(sameRow(await readLiveRow(client, table, token as Address), target), `row ${key} did not update`);
+    requireValue(receipt.status === 'success', `${listed ? 'addFactories' : 'addRow'} for row ${key} failed: ${hash}`);
+    requireValue(
+      sameRow(await readLiveRow(client, table, token as Address, factories), target),
+      `row ${key} did not update`,
+    );
     txHashes[key] = hash;
     console.error(`Row ${key}: ${token} -> ${target.portal} (${hash})`);
   }
   return txHashes;
 }
 
+function parseSelectedRows(value: unknown): Record<string, { portal: string; factories: ListedFactories }> {
+  return Object.fromEntries(
+    Object.entries(record(value, 'selected rows')).map(([key, row]) => {
+      const r = record(row, `selected row ${key}`);
+      return [
+        key,
+        {
+          portal: stringField(r.portal, `selected row ${key} Portal`, address).toLowerCase(),
+          factories: parseListedFactories(r.factories, `selected row ${key} factories`),
+        },
+      ];
+    }),
+  );
+}
 
-// set_forwarding_rows OUTPUT_DIR BUCKET ENVIRONMENT FORWARDING_TABLE_ID: adds each row or intent of the seed that the
-// table lacks.
+// set_forwarding_rows OUTPUT_DIR BUCKET ENVIRONMENT FORWARDING_TABLE_ID: adds each row or SIPA factory that the table
+// lacks, then approves the table on name-core's Resolver, so the Resolver predicts deposit addresses on it.
 export async function setForwardingRows(args: string[]): Promise<void> {
   const [directory, bucket, environment, id, ...extra] = args;
   requireValue(
@@ -527,7 +626,7 @@ export async function setForwardingRows(args: string[]): Promise<void> {
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const release = releaseAddresses('forwarding-table', `${environment}__${id}`, rpc);
   const table = contractAddress(release, 'forwardingTable') as Address;
-  const seed = parseForwardingTableSeedDocument(selection.seed);
+  const selected = parseSelectedRows(selection.rows);
   const bridges = record(selection.bridges, 'selected bridges');
   const client = createPublicClient({ transport: http(rpc) });
   const account = privateKeyToAccount(stringField(process.env.OWNER_PRIVATE_KEY, 'OWNER_PRIVATE_KEY', bytes32) as Hex);
@@ -546,22 +645,36 @@ export async function setForwardingRows(args: string[]): Promise<void> {
     },
     transport: http(rpc),
   });
-  const rows = Object.keys(seed.rows)
+  const rows = Object.keys(selected)
     .sort()
     .map(key => {
       const bridge = readBridge(store, parseRevisionRef(bridges[key], environment, 'bridge').ref);
-      const token = parseSeed(store.fetch(bridge.seed)).underlyingAddress.toLowerCase();
       const recordedRow = current?.record.rows[key];
       return {
         key,
-        token,
-        target: { portal: bridge.portal.toLowerCase(), intents: seed.rows[key]!.intents },
-        recorded: recordedRow ? { portal: recordedRow.portal, intents: recordedRow.intents } : undefined,
+        token: parseSeed(store.fetch(bridge.seed)).underlyingAddress.toLowerCase(),
+        target: liveShape(selected[key]!.portal, selected[key]!.factories),
+        recorded: recordedRow ? liveShape(recordedRow.portal, recordedRow.factories) : undefined,
       };
     });
   const txHashes = await writeRows(client, wallet, table, rows);
-  writeJson(path.join(directory, 'forwarding-table-rows.json'), { txHashes });
-  console.log(JSON.stringify({ table, txHashes }, null, 2));
+  const resolver = stringField(selection.resolver, 'approving Resolver', address) as Address;
+  const approved = () => client.readContract({ address: resolver, abi: resolverAbi, functionName: 'approvedTable', args: [table] });
+  let approveTxHash: string | undefined;
+  if (!(await approved())) {
+    const request = { address: resolver, abi: resolverAbi, functionName: 'approveTable', args: [table] } as const;
+    await client.simulateContract({ ...request, account });
+    const hash = await wallet.writeContract({ ...request, chain: wallet.chain, account });
+    const receipt = await waitForReceipt(client, hash);
+    requireValue(receipt.status === 'success', `approveTable on ${resolver} failed: ${hash}`);
+    requireValue(await approved(), `the Resolver ${resolver} does not approve the table`);
+    approveTxHash = hash;
+    console.error(`Approved ${table} on Resolver ${resolver} (${hash})`);
+  }
+  writeJson(path.join(directory, 'forwarding-table-rows.json'), {
+    txHashes: { ...txHashes, ...(approveTxHash ? { approveTable: approveTxHash } : {}) },
+  });
+  console.log(JSON.stringify({ table, resolver, txHashes, approveTxHash: approveTxHash ?? null }, null, 2));
 }
 
 // publish_forwarding_table OUTPUT_DIR BUCKET ENVIRONMENT FORWARDING_TABLE_ID
@@ -577,6 +690,7 @@ export async function publishForwardingTable(args: string[]): Promise<void> {
   const store = s3Store(bucket, environment);
   const resolved = resolveForwardingTable(
     store,
+    parseRevisionRef(selection.nameCore, environment, 'nameCore').ref,
     Object.fromEntries(
       Object.entries(record(selection.bridges, 'selected bridges')).map(([key, ref]) => [
         key,
@@ -599,18 +713,20 @@ export async function publishForwardingTable(args: string[]): Promise<void> {
   );
   const owner = stringField(selection.owner, 'owner', address);
   const beneficiary = forwardingTableBeneficiary(seed, resolved.bridges);
+  const resolver = resolved.nameCore.contracts.resolver.toLowerCase();
+  requireValue(resolver === stringField(selection.resolver, 'approving Resolver', address), 'the Resolver changed since preparation');
   const client = createPublicClient({ transport: http(rpc) });
   requireLive(liveCall(rpc, table, 'owner()(address)'), owner, 'forwarding-table owner');
   requireLive(liveCall(rpc, table, 'ROLLUP_VERSION()(uint256)').split(' ')[0], resolved.rollupVersion, 'table rollup version');
   requireLive(liveCall(rpc, table, '$beneficiary()(address)'), beneficiary, 'table beneficiary');
+  requireLive(liveCall(rpc, resolver, 'approvedTable(address)(bool)', [table]), 'true', 'Resolver approval of the table');
+  const selected = parseSelectedRows(selection.rows);
   const rows: Record<string, ForwardingRow> = {};
   for (const [key, { bridge, token }] of Object.entries(resolved.bridges)) {
-    const live = await readLiveRow(client, table as Address, token as Address);
-    requireValue(
-      sameRow(live, { portal: bridge.portal, intents: seed.rows[key]!.intents }),
-      `row ${key} on chain differs from the seed`,
-    );
-    rows[key] = { bridge: bridge.id, token, portal: bridge.portal.toLowerCase(), intents: seed.rows[key]!.intents };
+    const target = selected[key]!;
+    const live = await readLiveRow(client, table as Address, token as Address, Object.keys(target.factories));
+    requireValue(sameRow(live, liveShape(target.portal, target.factories)), `row ${key} on chain differs from the run`);
+    rows[key] = { bridge: bridge.id, token, portal: bridge.portal.toLowerCase(), factories: target.factories };
   }
   const plans = Object.fromEntries(
     ['forwarding-table'].map(stage => {
@@ -633,6 +749,7 @@ export async function publishForwardingTable(args: string[]): Promise<void> {
     table,
     initialBeneficiary: stringField(selection.initialBeneficiary, 'initial beneficiary', address).toLowerCase(),
     beneficiary,
+    resolver,
     seed,
     seedSha256,
     rows,

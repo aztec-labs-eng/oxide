@@ -14,7 +14,6 @@ import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
-import {Intents} from "@periphery/Intent.sol";
 
 interface VmCooling {
   function cool(address) external;
@@ -41,8 +40,7 @@ abstract contract DepositSubsidyRelayFixture is SweepGasFixture {
       address(portal),
       IOperationExecutor(address(operationExecutor)),
       AggregatorV3Interface(address(feed)),
-      sipaFactory,
-      SweepGasCeilings.initial()
+      SweepGasCeilings.initial(sipaFactories)
     );
     underlying.mint(address(sm), 1_000_000 ether);
     vm.prank(OWNER);
@@ -98,7 +96,7 @@ abstract contract DepositSubsidyRelayFixture is SweepGasFixture {
   function _resweepCd(address _relayer, bytes memory _proofs) internal view returns (bytes memory) {
     return abi.encodeCall(
       DepositSubsidy.sweepForSubsidy,
-      (ISIPA(address(resweepSipa)), address(underlying), _relayer, resweepIntent, _proofs)
+      (depositSIPAFactory, ISIPA(address(resweepSipa)), address(underlying), _relayer, resweepIntent, _proofs)
     );
   }
 
@@ -111,7 +109,7 @@ abstract contract DepositSubsidyRelayFixture is SweepGasFixture {
       DepositSubsidy.deployAndSweepForSubsidy,
       (
         forwardingTable,
-        Intents.DEPOSIT,
+        depositSIPAFactory,
         _recoveryCommitment("recovery"),
         true,
         address(underlying),
@@ -128,25 +126,15 @@ abstract contract DepositSubsidyRelayFixture is SweepGasFixture {
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
     return DepositSIPA(
-      sipaFactory.deploySIPA(
-        address(depositSIPAImplementation),
-        keccak256(_intent),
-        _recoveryCommitment("recovery"),
-        ROLLUP_VERSION,
-        true,
-        forwardingTable
+      depositSIPAFactory.deploySIPA(
+        keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable
       )
     );
   }
 
   function _predictDepositSIPA(bytes memory _intent) internal view returns (address) {
-    return sipaFactory.predictSIPA(
-      address(depositSIPAImplementation),
-      keccak256(_intent),
-      _recoveryCommitment("recovery"),
-      ROLLUP_VERSION,
-      true,
-      forwardingTable
+    return depositSIPAFactory.predictSIPA(
+      keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable
     );
   }
 
@@ -161,7 +149,7 @@ abstract contract DepositSubsidyRelayFixture is SweepGasFixture {
   function _coolAll(address _sipa) internal {
     address[12] memory a = [
       _sipa,
-      address(sipaFactory),
+      address(depositSIPAFactory),
       address(depositSIPAImplementation),
       address(portal),
       address(forwardingTable),

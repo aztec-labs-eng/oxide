@@ -2,12 +2,12 @@
 pragma solidity >=0.8.27;
 import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
 import {RegistrationRouter} from "@periphery/RegistrationRouter.sol";
+import {RegistrationSIPAFactory} from "@periphery/RegistrationSIPAFactory.sol";
+import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
-import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
-import {Intents} from "@periphery/Intent.sol";
 
 contract RegistrationRouterTest is RegistrationTestBase {
   uint256 internal constant DEPOSIT = 100 ether;
@@ -17,7 +17,7 @@ contract RegistrationRouterTest is RegistrationTestBase {
 
   function setUp() public override {
     super.setUp();
-    router = new RegistrationRouter(INameRegistry(address(nameRegistry)));
+    router = new RegistrationRouter();
     underlying.mint(caller, DEPOSIT * 10);
     vm.prank(caller);
     underlying.approve(address(router), type(uint256).max);
@@ -27,6 +27,7 @@ contract RegistrationRouterTest is RegistrationTestBase {
     internal
     returns (RegistrationRouter.RegisterParams memory p)
   {
+    p.sipaFactory = registrationSIPAFactory;
     p.recoveryCommitment = _recoveryCommitment("recovery");
     p.forwardingTable = forwardingTable;
     p.resweepable = true;
@@ -84,32 +85,6 @@ contract RegistrationRouterTest is RegistrationTestBase {
 
     vm.prank(caller);
     vm.expectRevert();
-    router.register(p);
-  }
-
-  function test_aTableThatIsNotApprovedReverts() external {
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    RegistrationRouter.RegisterParams memory p = _params(registrationData, DEPOSIT);
-    p.forwardingTable = IForwardingTable(makeAddr("unapprovedTable"));
-
-    vm.prank(caller);
-    vm.expectRevert(
-      abi.encodeWithSelector(Errors.RegistrationRouter__TableNotApproved.selector, address(p.forwardingTable))
-    );
-    router.register(p);
-  }
-
-  function test_noRegistrationImplementationReverts() external {
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    RegistrationRouter.RegisterParams memory p = _params(registrationData, DEPOSIT);
-    vm.mockCall(
-      address(sipaFactory),
-      abi.encodeWithSelector(sipaFactory.implementationFor.selector, Intents.REGISTRATION),
-      abi.encode(address(0))
-    );
-
-    vm.prank(caller);
-    vm.expectRevert(Errors.RegistrationRouter__NoRegistrationImplementation.selector);
     router.register(p);
   }
 

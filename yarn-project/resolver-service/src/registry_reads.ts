@@ -2,7 +2,6 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
   type ResolverOperatorArg,
-  SipaIntent,
   type UserRecordArg,
   depositPayoutTokenFor,
   getUserRecord,
@@ -60,6 +59,7 @@ const AZTEC_REGISTRY_ABI = parseAbi(['function getCanonicalRollup() view returns
 export async function undepositableReason(
   publicClient: PublicClient,
   forwardingTable: Address,
+  depositSIPAFactory: Address,
   rollupVersion: bigint,
   tokens: Address[],
 ): Promise<string | undefined> {
@@ -79,7 +79,7 @@ export async function undepositableReason(
     ),
   ];
   const rows = await Promise.all(
-    payoutTokens.map(token => readForwardingTableRow(publicClient, forwardingTable, token, SipaIntent.Deposit)),
+    payoutTokens.map(token => readForwardingTableRow(publicClient, forwardingTable, token, depositSIPAFactory)),
   );
   const portals = [...new Set(rows.flatMap(row => (row ? [row.portal.toLowerCase() as Address] : [])))];
   if (portals.length === 0) {

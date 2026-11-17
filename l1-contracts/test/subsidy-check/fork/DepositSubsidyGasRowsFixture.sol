@@ -11,7 +11,7 @@ import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
-import {Intent, Intents} from "@periphery/Intent.sol";
+import {ISIPAFactory} from "@periphery/interfaces/ISIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
@@ -49,7 +49,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
 
   struct Relay {
     DepositSubsidy subsidy;
-    Intent intent;
+    ISIPAFactory sipaFactory;
     address input;
     address sipa;
     bool deployed;
@@ -60,7 +60,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
   struct Measurement {
     string row;
     DepositSubsidy subsidy;
-    Intent intent;
+    ISIPAFactory sipaFactory;
     address input;
     bool deployed;
     uint256 txGas;
@@ -87,16 +87,17 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     susdsPortal = IOxidePortal(address(_buildPortal(address(SUSDS))));
     steakusdcPortal = IOxidePortal(address(_buildPortal(address(STEAKUSDC))));
     forwardingTable =
-      ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY, _daiRowIntents());
+      ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY, _daiRowFees());
     vm.startPrank(OWNER);
-    forwardingTable.addRow(address(SUSDS), susdsPortal, _susdsRowIntents());
-    forwardingTable.addRow(address(STEAKUSDC), steakusdcPortal, _steakusdcRowIntents());
-    sipaFactory.blessTable(forwardingTable);
+    forwardingTable.addRow(address(SUSDS), susdsPortal, _depositRowFees(SUSDS_DEPOSIT_SWEEP_TIP));
+    forwardingTable.addRow(address(STEAKUSDC), steakusdcPortal, _depositRowFees(STEAKUSDC_DEPOSIT_SWEEP_TIP));
+    resolver.approveTable(forwardingTable);
     vm.stopPrank();
 
     registrationController = new RegistrationController(
+      OWNER,
       INameRegistry(address(nameRegistry)),
-      sipaFactory,
+      registrationSIPAFactory,
       accountFactory,
       namePortal,
       IERC20OZ(address(DAI)),
@@ -137,20 +138,20 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
   function _stageRow(string memory _row) internal {
     string memory json = vm.readFile(GAS_ROWS);
     string memory key = string.concat(".rows.", _row);
-    string memory intent = vm.parseJsonString(json, string.concat(key, ".intent"));
+    string memory operation = vm.parseJsonString(json, string.concat(key, ".operation"));
     string memory input = vm.parseJsonString(json, string.concat(key, ".input"));
     bool deployed = vm.parseJsonBool(json, string.concat(key, ".deployed"));
     IERC20 token = _tokenNamed(input);
     uint256 amount = address(token) == address(USDC) || address(token) == address(USDT) ? STABLE_DEPOSIT : DEPOSIT;
-    if (keccak256(bytes(intent)) == keccak256("deposit")) {
+    if (keccak256(bytes(operation)) == keccak256("deposit")) {
       bytes32 salt = bytes32(bytes(string.concat(input, deployed ? ".first" : ".resweep")));
       DepositSubsidy subsidy = _subsidyNamed(vm.parseJsonString(json, string.concat(key, ".row")));
       _stageDeposit(_row, salt, subsidy, token, amount, !deployed, false);
-    } else if (keccak256(bytes(intent)) == keccak256("registration")) {
+    } else if (keccak256(bytes(operation)) == keccak256("registration")) {
       string memory salt = string.concat("gasRows.reg.", input, deployed ? ".first" : "");
       _stageRegistration(_row, salt, token, amount, !deployed);
     } else {
-      revert("the fixture has no staging for this intent");
+      revert("the fixture has no staging for this operation");
     }
   }
 
@@ -191,8 +192,9 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     m.input = relay.input;
     m.deployed = relay.deployed;
     m.outer = relay.outer;
-    m.intent = sipaFactory.sipaIntentOf(relay.sipa);
-    m.priced = _recoverPricedGas(relay.subsidy, m.intent, abi.decode(ret, (uint256)));
+    m.sipaFactory = relay.sipaFactory;
+    assertTrue(m.sipaFactory.isSIPA(relay.sipa), string.concat(_row, ": the relay did not sweep a SIPA of its factory"));
+    m.priced = _recoverPricedGas(relay.subsidy, m.sipaFactory, abi.decode(ret, (uint256)));
     _assertGasRow(m);
   }
 
@@ -210,7 +212,8 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     Relay memory relay = relays[_row];
     _openNextInboxBucket();
     chainCost = _assertHolderPricedAtMostTheTransactionGas(_row, relay);
-    ceiling = _ceiling(relay.subsidy, relay.intent, relay.input, relay.deployed) - relay.subsidy.FRESH_BALANCE_GAS();
+    ceiling =
+      _ceiling(relay.subsidy, relay.sipaFactory, relay.input, relay.deployed) - relay.subsidy.FRESH_BALANCE_GAS();
     console2.log("  ceiling", ceiling, "chain cost", chainCost);
   }
 
@@ -223,20 +226,19 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     (bool ok, bytes memory ret) = address(operationExecutor).call(_relay.outer);
     require(ok, "relay reverted");
     txGas = RelayerTransaction.lastIsolatedTxGas();
-    uint256 priced =
-      _recoverPricedGas(_relay.subsidy, sipaFactory.sipaIntentOf(_relay.sipa), abi.decode(ret, (uint256)));
+    uint256 priced = _recoverPricedGas(_relay.subsidy, _relay.sipaFactory, abi.decode(ret, (uint256)));
     console2.log("  holder: tx gas", txGas, "priced", priced);
     assertLe(
       priced, txGas, string.concat(_row, ": the subsidy priced more gas than a relayer that holds the token used")
     );
   }
 
-  function _recoverPricedGas(DepositSubsidy _subsidy, Intent _intent, uint256 _payout)
+  function _recoverPricedGas(DepositSubsidy _subsidy, ISIPAFactory _sipaFactory, uint256 _payout)
     internal
     view
     returns (uint256 priced)
   {
-    (,,, uint128 tip) = forwardingTable.rowFor(address(_subsidy.TOKEN()), _intent);
+    (,,, uint128 tip) = forwardingTable.rowFor(address(_subsidy.TOKEN()), address(_sipaFactory));
     (uint128 profit,,) = _subsidy.$depositConfig();
     uint256 gasCost = _payout - Math.min(profit, tip);
     uint256 tokenWeiPerEth = _chainlinkTokenWeiPerEth();
@@ -263,7 +265,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     console2.log(m.row);
     console2.log("  tx gas", m.txGas, "priced", m.priced);
     console2.log("  chain cover", chainCover, "chain unpriced", chainUnpriced);
-    console2.log("  ceiling", _ceiling(m.subsidy, m.intent, m.input, m.deployed));
+    console2.log("  ceiling", _ceiling(m.subsidy, m.sipaFactory, m.input, m.deployed));
     console2.log("  calldata floor", floorGas);
 
     assertEq(
@@ -272,9 +274,9 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
       string.concat(m.row, ": the gas row names another forwarding-table row")
     );
     assertEq(
-      vm.parseJsonString(json, string.concat(row, ".intent")),
-      m.intent == Intents.DEPOSIT ? "deposit" : "registration",
-      string.concat(m.row, ": the gas row names another intent")
+      vm.parseJsonString(json, string.concat(row, ".operation")),
+      address(m.sipaFactory) == address(depositSIPAFactory) ? "deposit" : "registration",
+      string.concat(m.row, ": the gas row names another operation")
     );
     assertEq(
       vm.parseJsonBool(json, string.concat(row, ".deployed")),
@@ -309,12 +311,13 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     }
   }
 
-  function _ceiling(DepositSubsidy _subsidy, Intent _intent, address _input, bool _deployed)
+  function _ceiling(DepositSubsidy _subsidy, ISIPAFactory _sipaFactory, address _input, bool _deployed)
     internal
     view
     returns (uint256 ceiling)
   {
-    ceiling = _subsidy.$sweepGasCeilings(_intent);
+    (, uint248 listedGas) = _subsidy.$sweepGasCeilings(_sipaFactory);
+    ceiling = listedGas;
     if (_deployed) {
       ceiling += _subsidy.SWEEP_GAS_DEPLOY_ALLOWANCE();
     }
@@ -337,7 +340,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
 
   function _subsidyCd(
     address _sipa,
-    Intent _intent,
+    ISIPAFactory _sipaFactory,
     bytes32 _recovery,
     IERC20 _input,
     bytes memory _intentData,
@@ -346,12 +349,21 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     if (_sipa.code.length > 0) {
       return abi.encodeCall(
         DepositSubsidy.sweepForSubsidy,
-        (ISIPA(_sipa), address(_input), address(operationExecutor), _intentData, _proofs)
+        (_sipaFactory, ISIPA(_sipa), address(_input), address(operationExecutor), _intentData, _proofs)
       );
     }
     return abi.encodeCall(
       DepositSubsidy.deployAndSweepForSubsidy,
-      (forwardingTable, _intent, _recovery, true, address(_input), address(operationExecutor), _intentData, _proofs)
+      (
+        forwardingTable,
+        _sipaFactory,
+        _recovery,
+        true,
+        address(_input),
+        address(operationExecutor),
+        _intentData,
+        _proofs
+      )
     );
   }
 
@@ -361,7 +373,6 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
       _portal,
       IOperationExecutor(address(operationExecutor)),
       CHAINLINK_ETH_USD,
-      sipaFactory,
       new DepositSubsidy.SweepGasCeiling[](0)
     );
     _applySeedCeilings(subsidy);
@@ -377,34 +388,32 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
   function _applySeedCeilings(DepositSubsidy _subsidy) internal {
     string memory json = _seed("name-cores/nc-v6.json");
     vm.startPrank(OWNER);
-    _subsidy.setSweepGasCeiling(Intents.DEPOSIT, vm.parseJsonUint(json, ".deployment.sweepGasCeilings.deposit"));
+    _subsidy.setSweepGasCeiling(depositSIPAFactory, vm.parseJsonUint(json, ".deployment.sweepGasCeilings.deposit"));
     _subsidy.setSweepGasCeiling(
-      Intents.REGISTRATION, vm.parseJsonUint(json, ".deployment.sweepGasCeilings.registration")
+      registrationSIPAFactory, vm.parseJsonUint(json, ".deployment.sweepGasCeilings.registration")
     );
-    _subsidy.setSweepGasCeiling(Intents.ADD_PASSKEY, vm.parseJsonUint(json, ".deployment.sweepGasCeilings.add_passkey"));
+    _subsidy.setSweepGasCeiling(
+      addPasskeySIPAFactory, vm.parseJsonUint(json, ".deployment.sweepGasCeilings.add_passkey")
+    );
     vm.stopPrank();
   }
 
-  function _daiRowIntents() internal pure returns (IForwardingTable.IntentFees[] memory intents) {
-    intents = new IForwardingTable.IntentFees[](2);
-    intents[0] = IForwardingTable.IntentFees({
-      intent: Intents.DEPOSIT, beneficiaryFee: DAI_DEPOSIT_BENEFICIARY_FEE, sweepTip: DAI_DEPOSIT_SWEEP_TIP
+  function _daiRowFees() internal view returns (IForwardingTable.FactoryFees[] memory fees) {
+    fees = new IForwardingTable.FactoryFees[](2);
+    fees[0] = IForwardingTable.FactoryFees({
+      sipaFactory: address(depositSIPAFactory),
+      beneficiaryFee: DAI_DEPOSIT_BENEFICIARY_FEE,
+      sweepTip: DAI_DEPOSIT_SWEEP_TIP
     });
-    intents[1] = IForwardingTable.IntentFees({
-      intent: Intents.REGISTRATION, beneficiaryFee: 0, sweepTip: DAI_REGISTRATION_SWEEP_TIP
+    fees[1] = IForwardingTable.FactoryFees({
+      sipaFactory: address(registrationSIPAFactory), beneficiaryFee: 0, sweepTip: DAI_REGISTRATION_SWEEP_TIP
     });
   }
 
-  function _susdsRowIntents() internal pure returns (IForwardingTable.IntentFees[] memory intents) {
-    intents = new IForwardingTable.IntentFees[](1);
-    intents[0] =
-      IForwardingTable.IntentFees({intent: Intents.DEPOSIT, beneficiaryFee: 0, sweepTip: SUSDS_DEPOSIT_SWEEP_TIP});
-  }
-
-  function _steakusdcRowIntents() internal pure returns (IForwardingTable.IntentFees[] memory intents) {
-    intents = new IForwardingTable.IntentFees[](1);
-    intents[0] =
-      IForwardingTable.IntentFees({intent: Intents.DEPOSIT, beneficiaryFee: 0, sweepTip: STEAKUSDC_DEPOSIT_SWEEP_TIP});
+  function _depositRowFees(uint128 _sweepTip) internal view returns (IForwardingTable.FactoryFees[] memory fees) {
+    fees = new IForwardingTable.FactoryFees[](1);
+    fees[0] =
+      IForwardingTable.FactoryFees({sipaFactory: address(depositSIPAFactory), beneficiaryFee: 0, sweepTip: _sweepTip});
   }
 
   function _stageDeposit(
@@ -432,9 +441,9 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
       _subsidy,
       _input,
       sipa,
-      _subsidyCd(sipa, Intents.DEPOSIT, _recoveryCommitment("recovery"), _input, intentData, "")
+      depositSIPAFactory,
+      _subsidyCd(sipa, depositSIPAFactory, _recoveryCommitment("recovery"), _input, intentData, "")
     );
-    relays[_row].intent = Intents.DEPOSIT;
   }
 
   function _stageRegistration(
@@ -447,22 +456,26 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     (,, bytes memory rd) = _registration(_salt);
     address sipa = _predeployed ? address(_deployRegistrationSIPA(rd)) : _predictRegistrationSIPA(rd);
     deal(address(_input), sipa, _amount);
-    _stageRelay(_row, daiSubsidy, _input, sipa, _registrationCd(sipa, _input, _salt));
-    relays[_row].intent = Intents.REGISTRATION;
+    _stageRelay(_row, daiSubsidy, _input, sipa, registrationSIPAFactory, _registrationCd(sipa, _input, _salt));
   }
 
   function _registrationCd(address _sipa, IERC20 _input, string memory _salt) internal returns (bytes memory) {
     (uint256 key, bytes32 nameHash, bytes memory rd) = _registration(_salt);
-    return _subsidyCd(_sipa, Intents.REGISTRATION, regRecovery, _input, rd, _proofsFor(key, rd, nameHash));
+    return _subsidyCd(_sipa, registrationSIPAFactory, regRecovery, _input, rd, _proofsFor(key, rd, nameHash));
   }
 
-  function _stageRelay(string memory _row, DepositSubsidy _subsidy, IERC20 _input, address _sipa, bytes memory _inner)
-    internal
-  {
+  function _stageRelay(
+    string memory _row,
+    DepositSubsidy _subsidy,
+    IERC20 _input,
+    address _sipa,
+    ISIPAFactory _sipaFactory,
+    bytes memory _inner
+  ) internal {
     IERC20OZ payoutToken = IERC20OZ(address(_subsidy.TOKEN()));
     relays[_row] = Relay({
       subsidy: _subsidy,
-      intent: Intents.NONE,
+      sipaFactory: _sipaFactory,
       input: address(_input),
       sipa: _sipa,
       deployed: _sipa.code.length == 0,
@@ -490,25 +503,15 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
     return DepositSIPA(
-      sipaFactory.deploySIPA(
-        address(depositSIPAImplementation),
-        keccak256(_intent),
-        _recoveryCommitment("recovery"),
-        ROLLUP_VERSION,
-        true,
-        forwardingTable
+      depositSIPAFactory.deploySIPA(
+        keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable
       )
     );
   }
 
   function _predictDepositSIPA(bytes memory _intent) internal view returns (address) {
-    return sipaFactory.predictSIPA(
-      address(depositSIPAImplementation),
-      keccak256(_intent),
-      _recoveryCommitment("recovery"),
-      ROLLUP_VERSION,
-      true,
-      forwardingTable
+    return depositSIPAFactory.predictSIPA(
+      keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable
     );
   }
 
@@ -522,9 +525,10 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
   }
 
   function _coolAll(address _sipa) internal {
-    address[36] memory a = [
+    address[37] memory a = [
       _sipa,
-      address(sipaFactory),
+      address(depositSIPAFactory),
+      address(registrationSIPAFactory),
       address(depositSIPAImplementation),
       address(registrationSIPAImplementation),
       address(portal),

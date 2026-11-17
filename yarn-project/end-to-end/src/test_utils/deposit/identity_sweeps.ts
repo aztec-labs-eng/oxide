@@ -6,7 +6,6 @@ import {
   CANONICAL_ENTRY_POINT_V08,
   EMPTY_SIGNED_TERMS,
   type R1PublicKeyArg,
-  SipaIntent,
   type UserRecordArg,
   accountPersonalSignHash,
   buildR1InstallUserOp,
@@ -61,7 +60,7 @@ export class DomainNonces {
 export interface IdentityContracts {
   nameRegistry: Address;
   accountMetadataRegistry: Address;
-  sipaFactory: Address;
+  registrationSIPAFactory: Address;
   accountFactory: Address;
 }
 
@@ -92,9 +91,9 @@ export async function prepareRegistrationSipa(
     contracts: IdentityContracts;
     domainOwner: PrivateKeyAccount;
     nonce: bigint;
-    /** The blessed RegistrationSIPA implementation. */
+    /** The implementation of the registration factory. */
     implementation: Address;
-    /** The table that the implementation is blessed for, and that lists `token`. */
+    /** The table that lists `token` for the registration factory. */
     forwardingTable: Address;
     resolverOperator: Address;
     depositSubsidy: Address;
@@ -140,16 +139,13 @@ export async function prepareRegistrationSipa(
   const intentHash = keccak256(intentData);
 
   // The address the payer funds, which the consent below names.
-  const sipa = await predictSIPA(
-    publicClient,
-    contracts.sipaFactory,
-    args.implementation,
+  const sipa = await predictSIPA(publicClient, contracts.registrationSIPAFactory, {
     intentHash,
-    args.recoveryCommitment.toString() as Hex,
+    recoveryCommitment: args.recoveryCommitment.toString() as Hex,
     rollupVersion,
-    false,
-    args.forwardingTable,
-  );
+    resweepable: false,
+    forwardingTable: args.forwardingTable,
+  });
 
   // Consent covers the record slice, bound to this chain, this metadata registry, and the settling address. One
   // signature authorizes one address. The owner account validates it through ERC-1271, so the bootstrap key signs
@@ -199,8 +195,7 @@ export async function prepareRegistrationSipa(
 
   const operation = buildSipaDeployAndSweepOperation({
     sipa,
-    sipaFactory: contracts.sipaFactory,
-    intent: SipaIntent.Registration,
+    sipaFactory: contracts.registrationSIPAFactory,
     deployArgs: {
       implementation: args.implementation,
       intentHash,

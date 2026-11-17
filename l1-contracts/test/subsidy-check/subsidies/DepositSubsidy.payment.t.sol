@@ -2,7 +2,6 @@
 pragma solidity >=0.8.27;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {Intents} from "@periphery/Intent.sol";
 import {DepositSubsidyRelayFixture} from "@test/subsidy-check/subsidies/DepositSubsidyRelayFixture.sol";
 
 contract DepositSubsidyPaymentTest is DepositSubsidyRelayFixture {
@@ -24,13 +23,13 @@ contract DepositSubsidyPaymentTest is DepositSubsidyRelayFixture {
     _relayAndExpectNoTransfer(address(resweepSipa), _resweepCd(address(operationExecutor), ""));
   }
 
-  function test_GivenAnIntentWithACeilingOfZero_WhenAFirstSweepIsRelayed_ThenTheSubsidyPaysNothing() external {
+  function test_GivenAFactoryWithACeilingOfZero_WhenAFirstSweepIsRelayed_ThenTheSubsidyPaysNothing() external {
     vm.prank(OWNER);
-    sm.setSweepGasCeiling(Intents.DEPOSIT, 0);
+    sm.setSweepGasCeiling(depositSIPAFactory, 0);
     _relayAndExpectNoTransfer(firstSipa, _deployCd(firstIntent));
   }
 
-  function test_GivenAnIntentWithACeiling_WhenAFirstSweepIsRelayed_ThenTheSubsidyPays() external {
+  function test_GivenAFactoryWithACeiling_WhenAFirstSweepIsRelayed_ThenTheSubsidyPays() external {
     uint256 potBefore = underlying.balanceOf(address(sm));
     vm.prank(payer, payer);
     (bool ok,) = address(operationExecutor).call(_executeCd(_deployCd(firstIntent), IERC20(address(underlying))));

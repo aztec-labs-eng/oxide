@@ -9,12 +9,9 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {Errors} from "@periphery/Errors.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
-import {Intent} from "@periphery/Intent.sol";
 
 abstract contract SIPABase {
   using SafeERC20 for IERC20;
-
-  function INTENT() public pure virtual returns (Intent);
 
   struct Args {
     bytes32 intentHash;
@@ -33,6 +30,8 @@ abstract contract SIPABase {
 
   address private immutable IMPLEMENTATION = address(this);
 
+  address public immutable SIPA_FACTORY;
+
   mapping(bytes32 nonce => bool used) public usedNonces;
 
   bool public swept;
@@ -40,6 +39,10 @@ abstract contract SIPABase {
   event Sweep(uint256 index, uint256 amount);
 
   event Recovered(address indexed token, address indexed target, uint256 amount);
+
+  constructor() {
+    SIPA_FACTORY = msg.sender;
+  }
 
   function intentHash() external view returns (bytes32) {
     return _args().intentHash;
@@ -58,7 +61,7 @@ abstract contract SIPABase {
   }
 
   function route(address token) external view returns (IOxidePortal portal_, uint256 sweepTip, uint256 beneficiaryFee) {
-    (portal_,, beneficiaryFee, sweepTip) = _args().table.rowFor(token, INTENT());
+    (portal_,, beneficiaryFee, sweepTip) = _args().table.rowFor(token, SIPA_FACTORY);
   }
 
   function resweepable() external view returns (bool) {
@@ -82,7 +85,7 @@ abstract contract SIPABase {
 
   function _route(IForwardingTable table_, address relayer, Routing memory routing) private {
     (IOxidePortal portal_, address beneficiary, uint256 beneficiaryFee, uint256 tip) =
-      table_.rowFor(routing.token, INTENT());
+      table_.rowFor(routing.token, SIPA_FACTORY);
     IERC20 token = IERC20(routing.token);
 
     uint256 balance = token.balanceOf(address(this));

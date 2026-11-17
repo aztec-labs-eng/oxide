@@ -16,7 +16,6 @@ import { retryUntil } from '@aztec-labs/foundation/retry';
 import {
   CANONICAL_ENTRY_POINT_V08,
   EntryPointAbi,
-  SipaIntent,
   TestERC20Abi,
   deployOperationExecutor,
   getUserRecord,
@@ -749,7 +748,10 @@ describe.each(SOURCES)('migration from $id', source => {
     user: AztecAddress,
   ): Promise<{ deposit: DestinationDeposit; sweepFee: bigint }> {
     const deposit = await destinations.prepareDeposit(destination, user, { operationExecutor });
-    return { deposit, sweepFee: await destinations.sweepFee(SipaIntent.Deposit, destination) };
+    return {
+      deposit,
+      sweepFee: await destinations.sweepFee(destinations.deployment.depositSIPAFactory, destination),
+    };
   }
 
   /**

@@ -6,15 +6,19 @@ import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
+  ADD_PASSKEY_SWEEP_FEE,
   AccountMetadataRegistryAbi,
   DepositSubsidyAbi,
-  type ForwardingTableIntentFees,
+  type ForwardingTableFactoryFees,
   MockVerifierAbi,
   MockVerifierBytecode,
-  SipaIntent,
-  blessSIPAImplementation,
+  type SIPAFactories,
+  addForwardingTableFactories,
+  approveForwardingTable,
   buildSipaDeployAndSweepOperation,
-  deployAddPasskeySIPA,
+  defaultForwardingTableFees,
+  defaultSweepGasCeilings,
+  deployAddPasskeySIPAFactory,
   deployDepositSubsidy,
   deployNamePortal,
   deployNameRegistryStack,
@@ -22,9 +26,11 @@ import {
   deployOxideAccountFactory,
   deployPortalFactory,
   deployRegistrationController,
-  deploySIPAImplementations,
   encodeDepositIntentData,
   predictSIPA,
+  readSIPAImplementation,
+  readSIPAImplementations,
+  setSweepGasCeiling,
 } from '@oxide/l1-contracts';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
@@ -62,11 +68,14 @@ export interface DeployedDepositL1 {
   verifier: Address;
   nameRegistry: Address;
   accountMetadataRegistry: Address;
-  sipaFactory: Address;
+  depositSIPAFactory: Address;
+  registrationSIPAFactory: Address;
   depositSIPAImplementation: Address;
   registrationSIPAImplementation: Address;
+  /** The resolver, which approves `forwardingTable`. The deployer owns it. */
+  sipaResolver: Address;
   portal: Address;
-  /** The table that lists `token` at `portal` for every intent. The factory approves it. */
+  /** The table that lists `token` at `portal` for the deposit and the registration factory. */
   forwardingTable: Address;
   resolverOperator: Address;
   depositSubsidy: Address;
@@ -110,8 +119,9 @@ export function depositToken(
 }
 
 /**
- * Deploys a portal with its deposit path: a token minted to the deployer, the name registry stack, the blessed deposit
- * SIPA implementation, a configured and funded deposit subsidy, a resolver operator entry, and an operation executor.
+ * Deploys a portal with its deposit path: a token minted to the deployer, the name registry stack with the deposit and
+ * the registration SIPA factories, a forwarding table that the resolver approves, a configured and funded deposit
+ * subsidy that lists both factories, a resolver operator entry, and an operation executor.
  */
 export async function deployDepositL1(
   l1Client: ExtendedViemWalletClient,
@@ -128,8 +138,10 @@ export async function deployDepositL1(
     mintAmount: bigint;
     subsidy: DepositSubsidyConfig;
     subsidyBudget: bigint;
-    /** The fees of each intent in the forwarding table. Without it, the table has the default fees. */
-    forwardingTableIntents?: ForwardingTableIntentFees[];
+    /** The fees of each SIPA factory in the forwarding table. Without it, the table has the default fees. */
+    forwardingTableFees?: (
+      factories: Pick<SIPAFactories, 'depositSIPAFactory' | 'registrationSIPAFactory'>,
+    ) => ForwardingTableFactoryFees[];
   },
 ): Promise<DeployedDepositL1> {
   if (!l1Client.chain) {
@@ -150,12 +162,8 @@ export async function deployDepositL1(
 
   const verifier = await deploy(l1Client, MockVerifierAbi, MockVerifierBytecode);
   // A suite that sweeps registrations or passkey additions adds a RegistrationController with `deployIdentityL1`.
-  const { nameRegistry, accountMetadataRegistry, sipaFactory } = await deployNameRegistryStack(
-    l1Client,
-    publicClient,
-    verifier,
-    l1Client.account.address,
-  );
+  const { nameRegistry, accountMetadataRegistry, depositSIPAFactory, registrationSIPAFactory, sipaResolver } =
+    await deployNameRegistryStack(l1Client, publicClient, verifier, l1Client.account.address);
   const owner = EthAddress.fromString(l1Client.account.address);
   const teeRegistry = await deployLocalTeeRegistry(l1Client, {
     registry: EthAddress.fromString(args.aztec.registry),
@@ -184,17 +192,18 @@ export async function deployDepositL1(
   );
 
   const portalAddress = portal.address.toString() as Address;
-  // A SIPA reaches the portal through the forwarding table in its args, so the table must list the token, and the
-  // factory must bless the implementations and approve the table.
+  // A SIPA reaches the portal through the forwarding table in its args, so the table must list the token for the
+  // SIPA's factory, and the resolver must approve the table to resolve names to SIPAs on it.
+  const factories = { depositSIPAFactory, registrationSIPAFactory };
   const forwardingTable = await deployTestForwardingTable(l1Client, publicClient, {
     rollupVersion: args.aztec.rollupVersion,
     rows: [{ token, portal: portalAddress }],
-    intents: args.forwardingTableIntents,
+    fees: args.forwardingTableFees?.(factories) ?? defaultForwardingTableFees(factories),
   });
-  const { depositSIPAImplementation, registrationSIPAImplementation } = await deploySIPAImplementations(
-    l1Client,
+  await approveForwardingTable(l1Client, publicClient, sipaResolver, forwardingTable);
+  const { depositSIPAImplementation, registrationSIPAImplementation } = await readSIPAImplementations(
     publicClient,
-    { sipaFactory, forwardingTable, nameRegistry },
+    factories,
   );
   const operationExecutor = (await deployOperationExecutor(l1Client)).toString() as Address;
   const depositSubsidy = (
@@ -204,7 +213,7 @@ export async function deployDepositL1(
       EthAddress.fromString(portalAddress),
       EthAddress.fromString(operationExecutor),
       args.priceFeed,
-      EthAddress.fromString(sipaFactory),
+      defaultSweepGasCeilings(factories),
     )
   ).toString() as Address;
   await setDepositSubsidyConfig(l1Client, depositSubsidy, args.subsidy);
@@ -232,9 +241,11 @@ export async function deployDepositL1(
     verifier,
     nameRegistry,
     accountMetadataRegistry,
-    sipaFactory,
+    depositSIPAFactory,
+    registrationSIPAFactory,
     depositSIPAImplementation,
     registrationSIPAImplementation,
+    sipaResolver,
     portal: portalAddress,
     forwardingTable,
     resolverOperator: l1Client.account.address,
@@ -259,15 +270,17 @@ export interface DeployedIdentityL1 {
   namePortal: Address;
   /** Deployed, but not yet the NameRegistry's controller. */
   registrationController: Address;
-  /** Blessed on the factory. */
+  /** Listed in the forwarding table, and on the deposit subsidy with no subsidy. */
+  addPasskeySIPAFactory: Address;
   addPasskeySIPAImplementation: Address;
 }
 
 /**
  * Deploys what registrations and passkey additions need on top of a deposit path: the canonical EntryPoint that a
  * registration installs the owner's key through, an account factory, a name portal that notifies L2, a
- * RegistrationController with `terms`, and the blessed AddPasskey SIPA implementation. The caller makes the controller
- * active with `updateRegistrationController`, so that it can first claim names as the domain owner.
+ * RegistrationController with `terms`, and the AddPasskey SIPA factory. The table lists the AddPasskey factory with its
+ * default fees, and the deposit subsidy lists it with a zero ceiling. The caller makes the controller active with
+ * `updateRegistrationController`, so that it can first claim names as the domain owner.
  */
 export async function deployIdentityL1(
   l1Client: ExtendedViemWalletClient,
@@ -281,8 +294,9 @@ export async function deployIdentityL1(
   const registrationController = await deployRegistrationController(
     l1Client,
     publicClient,
+    l1Client.account.address,
     l1.nameRegistry,
-    l1.sipaFactory,
+    l1.registrationSIPAFactory,
     accountFactory,
     namePortal,
     l1.token,
@@ -290,13 +304,17 @@ export async function deployIdentityL1(
     terms.fee,
     terms.beneficiary,
   );
-  const addPasskeySIPAImplementation = await deployAddPasskeySIPA(l1Client, publicClient, {
+  const addPasskeySIPAFactory = await deployAddPasskeySIPAFactory(l1Client, publicClient, {
     accountFactory,
     nameRegistry: l1.nameRegistry,
     namePortal,
   });
-  await blessSIPAImplementation(l1Client, publicClient, l1.sipaFactory, addPasskeySIPAImplementation);
-  return { accountFactory, namePortal, registrationController, addPasskeySIPAImplementation };
+  await addForwardingTableFactories(l1Client, publicClient, l1.forwardingTable, l1.token, [
+    { sipaFactory: addPasskeySIPAFactory, beneficiaryFee: 0n, sweepTip: ADD_PASSKEY_SWEEP_FEE },
+  ]);
+  await setSweepGasCeiling(l1Client, publicClient, l1.depositSubsidy, { sipaFactory: addPasskeySIPAFactory, gas: 0n });
+  const addPasskeySIPAImplementation = await readSIPAImplementation(publicClient, addPasskeySIPAFactory);
+  return { accountFactory, namePortal, registrationController, addPasskeySIPAFactory, addPasskeySIPAImplementation };
 }
 
 /**
@@ -306,7 +324,7 @@ export async function deployIdentityL1(
  */
 export async function prepareSipa(
   publicClient: PublicClient,
-  l1: Pick<DeployedDepositL1, 'sipaFactory' | 'depositSIPAImplementation' | 'forwardingTable'>,
+  l1: Pick<DeployedDepositL1, 'depositSIPAFactory' | 'forwardingTable'>,
   args: { recipient: AztecAddress; recoveryCommitment: Fr; rollupVersion: bigint },
 ): Promise<{ intentData: Hex; intentHash: Hex; sipa: Address }> {
   const sharedSecretSalt = Fr.random();
@@ -314,16 +332,13 @@ export async function prepareSipa(
   const intentData = encodeDepositIntentData(bytesToHex(recipientCommitment.toBuffer()));
   const intentHash = keccak256(intentData);
   // Resweepable, as every CCIP resolution is.
-  const sipa = await predictSIPA(
-    publicClient,
-    l1.sipaFactory,
-    l1.depositSIPAImplementation,
+  const sipa = await predictSIPA(publicClient, l1.depositSIPAFactory, {
     intentHash,
-    args.recoveryCommitment.toString() as Hex,
-    args.rollupVersion,
-    true,
-    l1.forwardingTable,
-  );
+    recoveryCommitment: args.recoveryCommitment.toString() as Hex,
+    rollupVersion: args.rollupVersion,
+    resweepable: true,
+    forwardingTable: l1.forwardingTable,
+  });
   return { intentData, intentHash, sipa };
 }
 
@@ -334,15 +349,19 @@ export async function prepareSipa(
 export function buildDepositSweepOperation(
   l1: Pick<
     DeployedDepositL1,
-    'token' | 'sipaFactory' | 'depositSIPAImplementation' | 'forwardingTable' | 'depositSubsidy' | 'operationExecutor'
+    | 'token'
+    | 'depositSIPAFactory'
+    | 'depositSIPAImplementation'
+    | 'forwardingTable'
+    | 'depositSubsidy'
+    | 'operationExecutor'
   >,
   prepared: { sipa: Address; intentHash: Hex; intentData: Hex },
   args: { recoveryCommitment: Fr; rollupVersion: bigint },
 ): BroadcastL1Operation {
   return buildSipaDeployAndSweepOperation({
     sipa: prepared.sipa,
-    sipaFactory: l1.sipaFactory,
-    intent: SipaIntent.Deposit,
+    sipaFactory: l1.depositSIPAFactory,
     deployArgs: {
       implementation: l1.depositSIPAImplementation,
       intentHash: prepared.intentHash,

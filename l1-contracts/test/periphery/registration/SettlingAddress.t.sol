@@ -19,16 +19,11 @@ contract SettlingAddressTest is RegistrationTestBase {
     returns (SIPABase sipa)
   {
     sipa = SIPABase(
-      sipaFactory.deploySIPA(
-        address(registrationSIPAImplementation),
-        keccak256(registrationData),
-        recovery,
-        ROLLUP_VERSION,
-        resweepable,
-        forwardingTable
+      registrationSIPAFactory.deploySIPA(
+        keccak256(registrationData), recovery, ROLLUP_VERSION, resweepable, forwardingTable
       )
     );
-    assertTrue(sipaFactory.isBlessed(address(sipa)), "provenance admits it; only the consent does not");
+    assertTrue(registrationSIPAFactory.isSIPA(address(sipa)), "provenance admits it; only the consent does not");
     underlying.mint(address(sipa), REGISTRATION_MIN + REGISTRATION_FEE);
   }
 
@@ -100,13 +95,8 @@ contract SettlingAddressTest is RegistrationTestBase {
     );
 
     SIPABase reRoutedSipa = SIPABase(
-      sipaFactory.deploySIPA(
-        address(registrationSIPAImplementation),
-        keccak256(reRouted),
-        _recoveryCommitment("attackerRecovery"),
-        ROLLUP_VERSION,
-        true,
-        forwardingTable
+      registrationSIPAFactory.deploySIPA(
+        keccak256(reRouted), _recoveryCommitment("attackerRecovery"), ROLLUP_VERSION, true, forwardingTable
       )
     );
     underlying.mint(address(reRoutedSipa), DEPOSIT);

@@ -7,7 +7,6 @@ import * as accountStore from '@oxide/deploy-lib/account_store.js';
 import * as env from '@oxide/deploy-lib/env.js';
 import type { ScriptContext } from '@oxide/deploy-lib/setup.js';
 import {
-  SipaIntent,
   encodeDepositIntentData,
   getSipaSweeps,
   getUserRecord,
@@ -16,7 +15,6 @@ import {
   predictSIPA,
   readAccountMetadataRegistry,
   readResolverOperator,
-  readSIPAImplementation,
 } from '@oxide/l1-contracts';
 import { fetchSipaEvents } from '@oxide/oxide-client/sipa_events.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
@@ -34,7 +32,7 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   const chain = createEthereumChain([l1RpcUrl], Number(env.requireEnv('L1_CHAIN_ID'))).chainInfo;
   const publicClient = createPublicClient({ chain, transport: http(l1RpcUrl), ccipRead: false });
   const registry = await readAccountMetadataRegistry(publicClient, env.nameRegistryAddress());
-  const sipaFactory = env.sipaFactoryAddress();
+  const sipaFactory = env.depositSIPAFactoryAddress();
 
   // The account's L1 address is the deterministic factory deployment of its bootstrap key; the metadata record is
   // keyed by it. A zero resolver operator means no record, so the account holds no SIPA deposits.
@@ -65,28 +63,23 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
   const lookback = env.logLookbackBlocks();
   const sweepFromBlock = head > lookback ? head - lookback : 0n;
 
-  // A received deposit's intent is the recipient commitment alone; the SIPA address commits to its keccak. The
-  // implementation is the deposit implementation that the factory uses now. A resolution from before a new pointing
-  // derived against the earlier implementation, so this does not find its SIPA. The table is the operator's forwarding
-  // table.
+  // A received deposit's intent is the recipient commitment alone; the SIPA address commits to its keccak. The factory
+  // is the deposit factory of the environment. A resolution through an earlier deposit factory derived another address,
+  // so this does not find its SIPA. The table is the operator's forwarding table.
   const { oxidePortal: forwardingTable } = resolverOperator;
-  const implementation = await readSIPAImplementation(publicClient, sipaFactory, SipaIntent.Deposit);
   let recorded = 0;
   for (const event of events) {
     const recipientCommitment = await computeRecipientCommitment(event.sharedSecretSalt, recipient);
     // The recovery commitment binds the salt and the locally derived `l1Account`, not registry state.
     const recoveryCommitment = deriveRecoveryCommitment(event.sharedSecretSalt, EthAddress.fromString(l1Account));
     const intentHash = keccak256(encodeDepositIntentData(recipientCommitment.toString() as Hex));
-    const sipa = await predictSIPA(
-      publicClient,
-      sipaFactory,
-      implementation,
+    const sipa = await predictSIPA(publicClient, sipaFactory, {
       intentHash,
-      recoveryCommitment.toString() as Hex,
+      recoveryCommitment: recoveryCommitment.toString() as Hex,
       rollupVersion,
-      event.resweepable,
+      resweepable: event.resweepable,
       forwardingTable,
-    );
+    });
 
     const sweeps = await getSipaSweeps(publicClient, sipa, sweepFromBlock);
     for (const sweep of sweeps) {

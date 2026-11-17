@@ -28,7 +28,6 @@ import {
   REGISTRATION_SWEEP_TIP
 } from "@test/helpers/ForwardingTableFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
-import {Intents} from "@periphery/Intent.sol";
 
 contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
   using SafeERC20 for IERC20;
@@ -52,14 +51,15 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     RegistrationTestBase.setUp();
 
     daiPortal = _buildPortal(address(DAI));
-    forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(daiPortal)), TABLE_BENEFICIARY);
-    vm.startPrank(OWNER);
-    sipaFactory.blessTable(forwardingTable);
-    vm.stopPrank();
+    forwardingTable =
+      ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(daiPortal)), TABLE_BENEFICIARY, sipaFactories);
+    vm.prank(OWNER);
+    resolver.approveTable(forwardingTable);
 
     registrationController = new RegistrationController(
+      OWNER,
       INameRegistry(address(nameRegistry)),
-      sipaFactory,
+      registrationSIPAFactory,
       accountFactory,
       namePortal,
       IERC20OZ(address(DAI)),
@@ -298,7 +298,8 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
         relayer,
         DepositSubsidy(_sm),
         abi.encodeCall(
-          DepositSubsidy.sweepForSubsidy, (ISIPA(sipa), address(_token), address(operationExecutor), data, proofs)
+          DepositSubsidy.sweepForSubsidy,
+          (registrationSIPAFactory, ISIPA(sipa), address(_token), address(operationExecutor), data, proofs)
         )
       );
     }
@@ -317,10 +318,12 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
 
   function _listUsdc() internal returns (OxidePortal usdcPortal) {
     usdcPortal = _buildPortal(address(USDC));
-    IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](1);
-    intents[0] = IForwardingTable.IntentFees({intent: Intents.DEPOSIT, beneficiaryFee: 0, sweepTip: USDC_SWEEP_TIP});
+    IForwardingTable.FactoryFees[] memory fees = new IForwardingTable.FactoryFees[](1);
+    fees[0] = IForwardingTable.FactoryFees({
+      sipaFactory: address(depositSIPAFactory), beneficiaryFee: 0, sweepTip: USDC_SWEEP_TIP
+    });
     vm.prank(OWNER);
-    forwardingTable.addRow(address(USDC), IOxidePortal(address(usdcPortal)), intents);
+    forwardingTable.addRow(address(USDC), IOxidePortal(address(usdcPortal)), fees);
   }
 
   function _depositIntent() internal pure returns (bytes memory) {
@@ -329,8 +332,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
 
   function _sipa() internal returns (DepositSIPA) {
     return DepositSIPA(
-      sipaFactory.deploySIPA(
-        address(depositSIPAImplementation),
+      depositSIPAFactory.deploySIPA(
         keccak256(_depositIntent()),
         _recoveryCommitment(string.concat("recovery", vm.toString(sipaNonce++))),
         ROLLUP_VERSION,

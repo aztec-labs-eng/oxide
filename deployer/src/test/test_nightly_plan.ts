@@ -69,7 +69,7 @@ function published(plan: ReturnType<typeof planNightlyIds>, base: NightlySeeds):
       rows: Object.fromEntries(
         Object.entries(base.forwardingTable.rows).map(([key, row]) => [
           key,
-          { bridge: plan.bridgeIds[key]!, intents: row.intents },
+          { bridge: plan.bridgeIds[key]!, fees: row.factories },
         ]),
       ),
       codeMatches: true,
@@ -212,19 +212,19 @@ test('a fixed bridge value replaces that bridge, its features, the table and the
   assert.equal(next.bridgeFactoryId, first.bridgeFactoryId);
 });
 
-test('the table and the deployment stay when a run only adds an intent', () => {
+test('the table and the deployment stay when a run only adds a SIPA type', () => {
   const first = planNightlyIds(config, seeds(), digests, null);
   const changed = seeds();
-  changed.forwardingTable.rows.susds!.intents.registration = { sweepTip: '1', beneficiaryFee: '0' };
+  changed.forwardingTable.rows.susds!.factories.registration = { sweepTip: '1', beneficiaryFee: '0' };
   const next = planNightlyIds(config, changed, digests, published(first, seeds()));
   assert.equal(next.forwardingTableId, first.forwardingTableId);
   assert.equal(next.deploymentId, first.deploymentId);
 });
 
-test('a new fee for a listed intent or new table code replaces the table, not the deployment', () => {
+test('a new fee for a listed SIPA type or new table code replaces the table, not the deployment', () => {
   const first = planNightlyIds(config, seeds(), digests, null);
   const changed = seeds();
-  changed.forwardingTable.rows.dai!.intents.deposit = { sweepTip: '1', beneficiaryFee: '0' };
+  changed.forwardingTable.rows.dai!.factories.deposit = { sweepTip: '1', beneficiaryFee: '0' };
   const fee = planNightlyIds(config, changed, digests, published(first, seeds()));
   assert.notEqual(fee.forwardingTableId, first.forwardingTableId);
   assert.equal(fee.deploymentId, first.deploymentId);
@@ -257,9 +257,9 @@ test('a new Portal owner replaces the bridge factory and every unit fixed to it'
 });
 
 test('a revert after growth gets a new ID, not the ID that grew', () => {
-  // The table grows from one intent to two, then the second intent goes again.
+  // The table grows from one SIPA type to two, then the second type goes again.
   const base = seeds();
-  delete base.forwardingTable.rows.dai!.intents.registration;
+  delete base.forwardingTable.rows.dai!.factories.registration;
   const first = planNightlyIds(config, base, digests, null);
   const grown = planNightlyIds(config, seeds(), digests, published(first, base));
   assert.equal(grown.forwardingTableId, first.forwardingTableId);

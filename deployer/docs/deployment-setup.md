@@ -156,15 +156,16 @@ cp example.json nc-<tag>.json
     "feeTokenCodeHash": "0x…",
     "registrationMin": "…",          // the least a name registration must deposit
     "registrationFee": "…",          // charged for a name registration
-    "sweepGasCeilings": {            // the most gas that a deposit subsidy pays for one sweep, by intent
+    "sweepGasCeilings": {            // the most gas that a deposit subsidy pays for one sweep, by SIPA type
       "deposit": "…",
       "registration": "…",
       "add_passkey": "…"
-    }
+    },
+    "droppedRegistrationFactories": [] // optional: registration factories that leave the controller whitelist; only when none of their SIPAs is pending
   }
 }
 // Amounts are in the fee token's base units.
-// Each intent that a forwarding-table row lists must have a sweep gas ceiling.
+// Each SIPA type must have a sweep gas ceiling.
 // An add_passkey ceiling of 0 stops the add-passkey subsidy. The deposit and registration ceilings must be positive.
 // Changing a fee value later redeploys the registration controller under the same name-core ID.
 // Changing a sweep gas ceiling later sets it on each deposit subsidy; the subsidies stay.
@@ -184,7 +185,7 @@ cp example.json ftb-<tag>.json
   "beneficiaryRow": "dai",          // the beneficiary is the FPC funder of this row's bridge; only this row can charge a beneficiary fee
   "rows": {
     "dai": {                          // the row key: 1 to 12 lowercase letters and digits
-      "intents": {                    // the intents the row serves, and their fees in the row token's base units
+      "factories": {                  // the SIPA types the row serves, and their fees in the row token's base units
         "deposit": { "sweepTip": "…", "beneficiaryFee": "0" },
         "registration": { "sweepTip": "…", "beneficiaryFee": "0" }
       }
@@ -193,9 +194,10 @@ cp example.json ftb-<tag>.json
 }
 // The relayer gets the sweep tip of each sweep.
 // The fee token's row must list registration.
-// Under the same forwarding-table ID, you can add a row, add an intent to a row, or change the beneficiary row.
+// Under the same forwarding-table ID, you can add a row, add a SIPA type to a row, or change the beneficiary row.
 // When the FPC funder of the beneficiary row changes, the table follows it.
-// A listed row keeps its Portal and the fees of its listed intents. A change to them needs a new forwarding-table ID.
+// A listed row keeps its Portal and the fees of its listed factories. A change to them needs a new forwarding-table ID.
+// A new factory of a SIPA type joins each row with the seed's fees of that type.
 ```
 
 Accounts and the resolver operator need no seed. The accounts owner is the environment's name owner. The resolver operator is `RESOLVER_OPERATOR`, which defaults to the name owner.

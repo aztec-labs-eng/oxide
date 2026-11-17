@@ -52,6 +52,7 @@ import type { RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 
 import path from 'node:path';
 import {
+  type Address,
   type Chain,
   type Hex,
   createPublicClient,
@@ -152,8 +153,10 @@ export class RollupSetup {
     public readonly schnorrAccount: InitialAccountData,
     /** The NameRegistry the suite's portals and record reads pin. */
     public readonly nameRegistry: EthAddress,
-    /** The SIPAFactory the suite's intent implementations are blessed on. */
-    public readonly sipaFactory: EthAddress,
+    /** The deposit SIPA factory that the suite's deposit subsidies list. */
+    public readonly depositSIPAFactory: EthAddress,
+    /** The registration SIPA factory that the suite's deposit subsidies list. */
+    public readonly registrationSIPAFactory: EthAddress,
     /** The chain's ETH/USD feed */
     public readonly priceFeed: EthAddress,
     private readonly proverMode: boolean,
@@ -254,7 +257,10 @@ export class RollupSetup {
       180,
       5,
     );
-    const { nameRegistry, sipaFactory } = await RollupSetup.deployNameRegistryStackFor(ctx, l1PollingIntervalMS);
+    const { nameRegistry, depositSIPAFactory, registrationSIPAFactory } = await RollupSetup.deployNameRegistryStackFor(
+      ctx,
+      l1PollingIntervalMS,
+    );
     const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client, {
       keepExisting: opts.keepPriceFeed,
     });
@@ -263,7 +269,8 @@ export class RollupSetup {
       fundedAccounts,
       schnorrAccount,
       nameRegistry,
-      sipaFactory,
+      depositSIPAFactory,
+      registrationSIPAFactory,
       priceFeed,
       mode === 'prover',
       opts.proverId,
@@ -274,7 +281,7 @@ export class RollupSetup {
   private static async deployNameRegistryStackFor(
     ctx: EndToEndContext,
     pollingInterval: number | undefined,
-  ): Promise<{ nameRegistry: EthAddress; sipaFactory: EthAddress }> {
+  ): Promise<{ nameRegistry: EthAddress; depositSIPAFactory: EthAddress; registrationSIPAFactory: EthAddress }> {
     const l1Client = ctx.deployL1ContractsValues.l1Client;
     const publicClient = createPublicClient({
       chain: l1Client.chain,
@@ -284,13 +291,25 @@ export class RollupSetup {
     const verifier = await deployContract(l1Client, publicClient, MockVerifierAbi, MockVerifierBytecode);
     // These e2e paths exercise resolution/deposit, not registration-by-deposit, so no RegistrationController is
     // deployed or blessed.
-    const { nameRegistry, sipaFactory } = await deployNameRegistryStack(
+    const { nameRegistry, depositSIPAFactory, registrationSIPAFactory } = await deployNameRegistryStack(
       l1Client,
       publicClient,
       verifier,
       l1Client.account.address,
     );
-    return { nameRegistry: EthAddress.fromString(nameRegistry), sipaFactory: EthAddress.fromString(sipaFactory) };
+    return {
+      nameRegistry: EthAddress.fromString(nameRegistry),
+      depositSIPAFactory: EthAddress.fromString(depositSIPAFactory),
+      registrationSIPAFactory: EthAddress.fromString(registrationSIPAFactory),
+    };
+  }
+
+  /** The deposit and the registration SIPA factories, as the deposit subsidies list them. */
+  get sipaFactories(): { depositSIPAFactory: Address; registrationSIPAFactory: Address } {
+    return {
+      depositSIPAFactory: this.depositSIPAFactory.toString() as Address,
+      registrationSIPAFactory: this.registrationSIPAFactory.toString() as Address,
+    };
   }
 
   /** The funded passkey test account at `address`, or throw. */

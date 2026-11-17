@@ -13,7 +13,7 @@ locals {
     OXIDE_RESOLVER_DATA_DIR                            = "/var/lib/oxide-resolver"
     OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS               = var.name_registry_address
     OXIDE_RESOLVER_ADDRESS                             = var.resolver_address
-    OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS                = var.sipa_factory_address
+    OXIDE_RESOLVER_DEPOSIT_SIPA_FACTORY_ADDRESS        = var.deposit_sipa_factory_address
     OXIDE_RESOLVER_OPERATION_EXECUTOR                  = var.operation_executor_address
     OXIDE_RESOLVER_BROADCASTER_ADDRESS                 = var.broadcaster_address
     OXIDE_RESOLVER_DEPOSIT_TOKENS                      = join(",", var.deposit_token_addresses)

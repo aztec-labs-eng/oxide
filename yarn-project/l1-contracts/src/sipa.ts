@@ -1,7 +1,6 @@
 import { type Address, type Hex, type PublicClient, encodeFunctionData } from 'viem';
 
 import { DepositSubsidyAbi, SIPAAbi } from './artifacts.js';
-import type { SipaIntent } from './sipa_factory.js';
 
 /** Inputs for `SIPA.sweep(token, relayer, intentData, proofs)`. */
 export interface SweepArgs {
@@ -24,23 +23,23 @@ export function encodeSweep(args: SweepArgs): Hex {
 }
 
 /**
- * `DepositSubsidy.sweepForSubsidy(sipa, ...)` calldata: the same sweep, driven by the deposit subsidy. The subsidy
- * pays for the gas of the sweep when a code-free EOA sends it through the bound executor. A bare `encodeSweep` still
- * bridges the deposit; it just earns nothing on top of the fee.
+ * `DepositSubsidy.sweepForSubsidy(sipaFactory, sipa, ...)` calldata: the same sweep, driven by the deposit subsidy.
+ * `sipaFactory` is the factory that made the SIPA. The subsidy pays for the gas of the sweep when a code-free EOA sends
+ * it through the bound executor. A bare `encodeSweep` still bridges the deposit; it just earns nothing on top of the fee.
  */
-export function encodeSweepForSubsidy(sipa: Address, args: SweepArgs): Hex {
+export function encodeSweepForSubsidy(sipaFactory: Address, sipa: Address, args: SweepArgs): Hex {
   return encodeFunctionData({
     abi: DepositSubsidyAbi,
     functionName: 'sweepForSubsidy',
-    args: [sipa, args.token, args.relayer, args.intentData, args.proofs],
+    args: [sipaFactory, sipa, args.token, args.relayer, args.intentData, args.proofs],
   });
 }
 
-/** The SIPA that `deployAndSweepForSubsidy` deploys. The deposit subsidy gets the implementation from the table, the
- *  rollup version from its portal, and the intent hash from the sweep's `intentData`. */
+/** The SIPA that `deployAndSweepForSubsidy` deploys. The deposit subsidy gets the implementation from `sipaFactory`,
+ *  the rollup version from its portal, and the intent hash from the sweep's `intentData`. */
 export interface SubsidizedDeployArgs {
   forwardingTable: Address;
-  intent: SipaIntent;
+  sipaFactory: Address;
   recoveryCommitment: Hex;
   resweepable: boolean;
 }
@@ -52,7 +51,7 @@ export function encodeDeployAndSweepForSubsidy(deploy: SubsidizedDeployArgs, arg
     functionName: 'deployAndSweepForSubsidy',
     args: [
       deploy.forwardingTable,
-      deploy.intent,
+      deploy.sipaFactory,
       deploy.recoveryCommitment,
       deploy.resweepable,
       args.token,

@@ -2,7 +2,7 @@
   "beneficiaryRow": "tst",
   "rows": {
     "tst": {
-      "intents": {
+      "factories": {
         "deposit": {
           "sweepTip": "250000000000000000",
           "beneficiaryFee": "0"
@@ -18,7 +18,7 @@
       }
     },
     "susds": {
-      "intents": {
+      "factories": {
         "deposit": {
           "sweepTip": "250000000000000000",
           "beneficiaryFee": "0"

@@ -481,6 +481,7 @@ describe('computeResolveResponse', () => {
     const deps = {
       config: {
         nameRegistryAddress: EthAddress.fromString(REGISTRY_ADDRESS),
+        depositSIPAFactoryAddress: EthAddress.fromString('0x00000000000000000000000000000000000000d5'),
         resolverPrivateKey: {},
         resolverPublicKey: {},
         depositTokens: [],

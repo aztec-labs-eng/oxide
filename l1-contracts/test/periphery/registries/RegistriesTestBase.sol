@@ -10,13 +10,17 @@ import {ForwardingTable} from "@periphery/ForwardingTable.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
-import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {DepositSIPAFactory} from "@periphery/DepositSIPAFactory.sol";
+import {RegistrationSIPAFactory} from "@periphery/RegistrationSIPAFactory.sol";
+import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
+import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {Resolver} from "@periphery/Resolver.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {MockVerifier} from "./mocks/MockVerifier.sol";
 import {MockPortal} from "@test/mocks/MockPortal.sol";
 import {ForwardingTableFixture} from "@test/helpers/ForwardingTableFixture.sol";
+import {SIPAFactories, SIPAFactoriesLib} from "@test/helpers/SIPAFactories.sol";
 
 abstract contract RegistriesTestBase is Test {
   bytes32 internal constant NAME_CLAIM_TYPEHASH =
@@ -51,7 +55,9 @@ abstract contract RegistriesTestBase is Test {
 
   NameRegistry internal nameRegistry;
   AccountMetadataRegistry internal metadataRegistry;
-  SIPAFactory internal sipaFactory;
+  SIPAFactories internal sipaFactories;
+  DepositSIPAFactory internal depositSIPAFactory;
+  RegistrationSIPAFactory internal registrationSIPAFactory;
   Resolver internal resolver;
   MockVerifier internal verifier;
   MockPortal internal mockPortal;
@@ -86,21 +92,26 @@ abstract contract RegistriesTestBase is Test {
     mockUnderlying = IERC20(makeAddr("mockUnderlying"));
     mockPortal = new MockPortal(mockUnderlying, ROLLUP_VERSION);
     nameRegistry = new NameRegistry(registryOwner, domainOwner);
-    sipaFactory = new SIPAFactory(registryOwner);
+    sipaFactories = SIPAFactoriesLib.deploy(
+      INameRegistry(address(nameRegistry)),
+      IOxideAccountFactory(makeAddr("accountFactory")),
+      INamePortal(makeAddr("namePortal"))
+    );
+    depositSIPAFactory = sipaFactories.deposit;
+    registrationSIPAFactory = sipaFactories.registration;
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
-    resolver = new Resolver(nameRegistry, sipaFactory, verifier);
-    forwardingTable =
-      ForwardingTableFixture.deploy(registryOwner, IOxidePortal(address(mockPortal)), makeAddr("tableBeneficiary"));
-    depositSIPAImplementation = new DepositSIPA();
-    registrationSIPAImplementation = new RegistrationSIPA(INameRegistry(address(nameRegistry)));
+    resolver = new Resolver(nameRegistry, depositSIPAFactory, verifier, registryOwner);
+    forwardingTable = ForwardingTableFixture.deploy(
+      registryOwner, IOxidePortal(address(mockPortal)), makeAddr("tableBeneficiary"), sipaFactories
+    );
+    depositSIPAImplementation = DepositSIPA(depositSIPAFactory.IMPLEMENTATION());
+    registrationSIPAImplementation = RegistrationSIPA(registrationSIPAFactory.IMPLEMENTATION());
 
     vm.startPrank(registryOwner);
     nameRegistry.updateAccountMetadataRegistry(address(metadataRegistry));
     nameRegistry.updateResolver(address(resolver));
     nameRegistry.updateRegistrationController(registrationControllerAddr);
-    sipaFactory.blessImplementation(address(depositSIPAImplementation));
-    sipaFactory.blessImplementation(address(registrationSIPAImplementation));
-    sipaFactory.blessTable(forwardingTable);
+    resolver.approveTable(forwardingTable);
     vm.stopPrank();
   }
 

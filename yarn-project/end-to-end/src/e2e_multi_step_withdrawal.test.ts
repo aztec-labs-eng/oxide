@@ -282,7 +282,7 @@ describe('e2e_multi_step_withdrawal', () => {
       contracts: {
         nameRegistry,
         accountMetadataRegistry: registry,
-        sipaFactory: rollupSetup.sipaFactory.toString() as Address,
+        registrationSIPAFactory: rollupSetup.registrationSIPAFactory.toString() as Address,
         accountFactory,
       },
       domainOwner: DOMAIN_OWNER,

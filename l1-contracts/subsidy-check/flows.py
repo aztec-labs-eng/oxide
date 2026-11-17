@@ -1,6 +1,6 @@
 """The mainnet flows that the subsidy check covers, read from the seeds and from gas.json.
 
-A deposit flow is one execution variant (a row of gas.json) of one intent of one forwarding-table row, in an environment
+A deposit flow is one execution variant (a row of gas.json) of one SIPA factory of one forwarding-table row, in an environment
 whose profile is on chain 1. Its fee is the row's sweep tip, and its config is the deposit policy of the row's bridge.
 
 A withdrawal flow is one execution variant of the withdrawals of one bridge with a withdrawal subsidy, in an environment
@@ -40,11 +40,11 @@ MAX_PRIORITY_FEE_WEI = oxide_constant("MAX_PRIORITY_FEE_WEI")
 ETH_USD_MAX = 3_900 * 10**8
 # The transaction gas price that each flow must be live at: a base fee plus the priority fee that the subsidies pay.
 TARGET_WEI = 3 * GWEI + MAX_PRIORITY_FEE_WEI
-# The intents that the deposit subsidy model covers. A user operation can make the relayer raise its gas limit, which
-# the liveness argument does not cover, so a routed intent outside this list must have a sweep gas ceiling of 0.
-INTENTS = ("deposit", "registration")
-# The intent of the withdrawal rows of gas.json.
-WITHDRAWAL_INTENT = gas_rows.WITHDRAWAL_INTENT
+# The SIPA factories that the deposit subsidy model covers. A user operation can make the relayer raise its gas limit,
+# which the liveness argument does not cover, so a routed factory outside this list must have a sweep gas ceiling of 0.
+SIPA_FACTORIES = ("deposit", "registration")
+# The operation of the withdrawal rows of gas.json.
+WITHDRAWAL_OPERATION = gas_rows.WITHDRAWAL_OPERATION
 # The relayer tip that a wallet puts in each plain withdrawal, in token-wei: 0.10 of the bridge's token. The wallets do
 # not change it with the gas price.
 WITHDRAWAL_TIP = 10**17
@@ -121,7 +121,7 @@ FARMING_GAP_FLOWS: dict[str, str] = {
 class Flow:
     env: str
     row: str
-    intent: str
+    operation: str
     variant: str
     fee: int
     profit: int
@@ -132,7 +132,7 @@ class Flow:
 
     @property
     def id(self) -> str:
-        return f"{self.env}/{self.row}/{self.intent}/{self.variant}"
+        return f"{self.env}/{self.row}/{self.operation}/{self.variant}"
 
     @property
     def priced(self) -> int:
@@ -150,11 +150,11 @@ class WithdrawalFlow:
     cover: int
     unpriced: int
     target: int
-    intent: str = WITHDRAWAL_INTENT
+    operation: str = WITHDRAWAL_OPERATION
 
     @property
     def id(self) -> str:
-        return f"{self.env}/{self.row}/{self.intent}/{self.variant}"
+        return f"{self.env}/{self.row}/{self.operation}/{self.variant}"
 
     @property
     def priced(self) -> int:
@@ -192,12 +192,12 @@ def _bridge(env: str, key: str, tag: str) -> pathlib.Path | None:
 
 
 def sweep_gas_ceilings(env: str) -> dict[str, int] | None:
-    """The sweep gas ceiling of each intent in the env's name-core seed, or None without exactly one name core."""
+    """The sweep gas ceiling of each SIPA factory in the env's name-core seed, or None without exactly one name core."""
     cores = sorted((SEEDS / env / "name-cores").glob("*.json"))
     if len(cores) != 1:
         return None
     ceilings = json.loads(cores[0].read_text())["deployment"]["sweepGasCeilings"]
-    return {intent: int(gas) for intent, gas in ceilings.items()}
+    return {factory: int(gas) for factory, gas in ceilings.items()}
 
 
 def flows() -> tuple[list[Flow], list[str], list[str]]:
@@ -216,13 +216,13 @@ def flows() -> tuple[list[Flow], list[str], list[str]]:
         for table in tables:
             tag = table.stem.removeprefix("ftb-")
             for key, row in json.loads(table.read_text())["rows"].items():
-                for intent, fees in row["intents"].items():
-                    where = f"{env} {table.name} row {key} {intent}"
-                    if ceilings.get(intent, 0) == 0:
+                for factory, fees in row["factories"].items():
+                    where = f"{env} {table.name} row {key} {factory}"
+                    if ceilings.get(factory, 0) == 0:
                         notes.append(f"{where}: no subsidy (sweep gas ceiling 0)")
                         continue
-                    if intent not in INTENTS:
-                        problems.append(f"{where}: the liveness model covers only {', '.join(INTENTS)}")
+                    if factory not in SIPA_FACTORIES:
+                        problems.append(f"{where}: the liveness model covers only {', '.join(SIPA_FACTORIES)}")
                         continue
                     bridge = _bridge(env, key, tag)
                     if bridge is None:
@@ -232,7 +232,7 @@ def flows() -> tuple[list[Flow], list[str], list[str]]:
                     fee = _number(fees["sweepTip"], f"{where} sweepTip", problems)
                     profit = _number(policy["targetRelayerProfit"], f"{bridge.name} targetRelayerProfit", problems)
                     cap = _number(policy["maxSubsidyPerOperation"], f"{bridge.name} maxSubsidyPerOperation", problems)
-                    variants = {v: g for v, g in gas.items() if g["row"] == key and g["intent"] == intent}
+                    variants = {v: g for v, g in gas.items() if g["row"] == key and g["operation"] == factory}
                     if not variants:
                         problems.append(f"{where}: no gas row in gas.json. Add one, with its forge pin")
                     if None in (fee, profit, cap):
@@ -242,7 +242,7 @@ def flows() -> tuple[list[Flow], list[str], list[str]]:
                             Flow(
                                 env,
                                 key,
-                                intent,
+                                factory,
                                 variant,
                                 fee,
                                 profit,

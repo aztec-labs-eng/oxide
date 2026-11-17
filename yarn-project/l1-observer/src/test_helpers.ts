@@ -22,7 +22,7 @@ export function entry(overrides: Record<string, unknown> = {}): Record<string, u
     label: 'v1',
     chainId: '11155111',
     token: TOKEN,
-    sipaFactory: SIPA_FACTORY,
+    depositSIPAFactory: SIPA_FACTORY,
     accountFactory: ACCOUNT_FACTORY,
     nameRegistry: NAME_REGISTRY,
     depositSubsidy: DEPOSIT_SUBSIDY,

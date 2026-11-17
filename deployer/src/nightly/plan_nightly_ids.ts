@@ -9,8 +9,9 @@ import { entryUnit } from '../composer/compose_deployment.js';
 import { publicReleasePrefix, readPublic } from '../composer/publish_deployment_manifest.js';
 import { type FeatureSeedFile, parseFeatureSeedFile } from '../feature/feature_seed.js';
 import {
+  type ForwardingTableReceipt,
   type ForwardingTableSeed,
-  type RowIntents,
+  type TypeFees,
   forwardingTableUnit,
   parseForwardingTableSeedDocument,
   rowKeyPattern,
@@ -67,7 +68,8 @@ export type PreviousForwardingTable = {
   id: string;
   owner: string;
   rollupVersion: string;
-  rows: Record<string, { bridge: string; intents: RowIntents }>;
+  // The fees of each SIPA type. A row whose factories of one type charge different fees has none.
+  rows: Record<string, { bridge: string; fees: TypeFees | undefined }>;
   // Whether the live table runs the code of this build.
   codeMatches: boolean;
 };
@@ -118,7 +120,7 @@ function hashedId(seed: string, inputs: unknown): string {
   return id;
 }
 
-function sameIntents(a: RowIntents, b: RowIntents | undefined): boolean {
+function sameFees(a: TypeFees, b: TypeFees | undefined): boolean {
   return canonicalSha256(a) === canonicalSha256(b ?? null);
 }
 
@@ -130,7 +132,7 @@ function sameIntents(a: RowIntents, b: RowIntents | undefined): boolean {
 // - The channel, from its L2 and the code of its executor and broadcaster.
 // - Each feature, from its project, its L2 and its bridges.
 // - The forwarding table, from its code, its owner, its L2, and the bridge and fees of each row. The current table
-//   stays while the run only adds rows or intents to it, as the table is append-only.
+//   stays while the run only adds rows or SIPA types to it, as the table is append-only.
 // - The accounts, from their owner, their domain owner and the contracts that their seed adopts.
 // - The name-core, from its accounts and its initial beneficiary, the name owner.
 // - The resolver operator, from its accounts and the operator address.
@@ -199,7 +201,7 @@ export function planNightlyIds(
   }
 
   const rows = Object.fromEntries(
-    rowKeys.map(key => [key, { bridge: bridgeDigests[key], intents: table.rows[key]!.intents }]),
+    rowKeys.map(key => [key, { bridge: bridgeDigests[key], factories: table.rows[key]!.factories }]),
   );
   const owner = settings.nameOwner.toLowerCase();
   const current = previous?.forwardingTable;
@@ -211,8 +213,9 @@ export function planNightlyIds(
     Object.entries(current.rows).every(
       ([key, row]) =>
         bridgeIds[key] === row.bridge &&
-        Object.entries(row.intents).every(([intent, fees]) =>
-          sameIntents({ [intent]: fees }, { [intent]: table.rows[key]!.intents[intent as keyof RowIntents] }),
+        row.fees !== undefined &&
+        Object.entries(row.fees).every(([type, fees]) =>
+          sameFees({ [type]: fees }, { [type]: table.rows[key]!.factories[type as keyof TypeFees] }),
         ),
     );
   const forwardingTableId = appendsToCurrent
@@ -345,11 +348,23 @@ function readPrevious(bucket: string, environment: string, majorVersion: string)
       owner: table.owner,
       rollupVersion: table.rollupVersion,
       rows: Object.fromEntries(
-        Object.entries(table.rows).map(([key, row]) => [key, { bridge: row.bridge, intents: row.intents }]),
+        Object.entries(table.rows).map(([key, row]) => [key, { bridge: row.bridge, fees: rowTypeFees(table, key) }]),
       ),
       codeMatches: runsArtifactCode(liveCode, path.join(root, forwardingTableArtifact)),
     },
   };
+}
+
+// The fees of each SIPA type in a row, when every factory of a type charges the same.
+function rowTypeFees(table: ForwardingTableReceipt, key: string): TypeFees | undefined {
+  const row = table.rows[key]!;
+  const fees: TypeFees = {};
+  for (const { sipaType, sweepTip, beneficiaryFee } of Object.values(row.factories)) {
+    const known = fees[sipaType];
+    if (known && (known.sweepTip !== sweepTip || known.beneficiaryFee !== beneficiaryFee)) return undefined;
+    fees[sipaType] = { sweepTip, beneficiaryFee };
+  }
+  return fees;
 }
 
 const forwardingTableArtifact = 'dist/l1_stealth_deposit/artifacts/ForwardingTable.sol/ForwardingTable.json';

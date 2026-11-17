@@ -55,8 +55,9 @@ export type ResolverConfig = {
    *  rather than read off `NameRegistry.resolver`, because a deployment env that preserves its registry across
    *  generations keeps that pointer on the module an earlier Pool needs. */
   resolverAddress: EthAddress;
-  /** SIPAFactory — SIPA create2 address prediction targets it. */
-  sipaFactoryAddress: EthAddress;
+  /** The deposit SIPA factory — SIPA create2 address prediction targets it. It must be the factory of the on-chain
+   *  resolver, `Resolver.DEPOSIT_SIPA_FACTORY`. */
+  depositSIPAFactoryAddress: EthAddress;
   l1RpcUrl: string;
   /** ERC20s a SIPA may be funded with; the watcher scans Transfer events to SIPAs across all of them. */
   depositTokens: EthAddress[];
@@ -245,7 +246,7 @@ export function loadConfig(): ResolverConfig {
     resolverPublicKey,
     nameRegistryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS')),
     resolverAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_ADDRESS')),
-    sipaFactoryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS')),
+    depositSIPAFactoryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_DEPOSIT_SIPA_FACTORY_ADDRESS')),
     l1RpcUrl: requireEnv('OXIDE_RESOLVER_L1_RPC_URL'),
     depositTokens,
     logScanWindow: BigInt(optionalEnv('OXIDE_RESOLVER_LOG_SCAN_WINDOW') ?? '1000'),

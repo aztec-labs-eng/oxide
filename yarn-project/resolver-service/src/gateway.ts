@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
-import { SipaIntent, encodeDepositIntentData, predictSIPA, readSIPAImplementation } from '@oxide/l1-contracts';
+import { encodeDepositIntentData, predictSIPA } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -52,21 +52,6 @@ export type GatewayDeps = {
    */
   flushAfterEachRequest: boolean;
 };
-
-/** The deposit implementation that the on-chain resolver uses now. Read on each resolution, because the factory owner
- *  can point the deposit intent to a new implementation. Zero means that the factory has no deposit implementation:
- *  an address predicted from it would get no sweep. */
-async function depositImplementation(deps: GatewayDeps): Promise<Address> {
-  const implementation = await readSIPAImplementation(
-    deps.publicClient,
-    deps.config.sipaFactoryAddress.toString(),
-    SipaIntent.Deposit,
-  );
-  if (/^0x0{40}$/i.test(implementation)) {
-    throw new Error('SIPAFactory has no deposit implementation blessed');
-  }
-  return implementation;
-}
 
 export class GatewayError extends Error {
   constructor(
@@ -204,6 +189,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   const undepositable = await undepositableReason(
     publicClient,
     resolverOperator.oxidePortal,
+    config.depositSIPAFactoryAddress.toString(),
     user.rollupVersion,
     config.depositTokens.map(token => token.toString() as Address),
   );
@@ -251,18 +237,13 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   );
   const [{ proof, publicInputs }, sipa] = await Promise.all([
     proofPromise,
-    depositImplementation(deps).then(implementation =>
-      predictSIPA(
-        publicClient,
-        config.sipaFactoryAddress.toString(),
-        implementation,
-        intentHash,
-        recoveryCommitment.toString(),
-        user.rollupVersion,
-        true, // CCIP resolutions always produce resweepable SIPAs.
-        resolverOperator.oxidePortal,
-      ),
-    ),
+    predictSIPA(publicClient, config.depositSIPAFactoryAddress.toString(), {
+      intentHash,
+      recoveryCommitment: recoveryCommitment.toString(),
+      rollupVersion: user.rollupVersion,
+      resweepable: true, // CCIP resolutions always produce resweepable SIPAs.
+      forwardingTable: resolverOperator.oxidePortal,
+    }),
   ]);
 
   await store

@@ -5,7 +5,8 @@ import {SweepGasCeilings} from "@test/helpers/SweepGasCeilings.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
-import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {ISIPAFactory} from "@periphery/interfaces/ISIPAFactory.sol";
+import {DepositSIPAFactory} from "@periphery/DepositSIPAFactory.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 
@@ -14,9 +15,9 @@ import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {DEPOSIT_SWEEP_TIP, ADD_PASSKEY_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
-import {Intents} from "@periphery/Intent.sol";
+import {Errors} from "@periphery/Errors.sol";
 
-contract DepositSubsidyIntentPricingTest is SweepGasFixture {
+contract DepositSubsidyFactoryPricingTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
 
   DepositSubsidy internal sm;
@@ -31,8 +32,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
       address(portal),
       IOperationExecutor(address(operationExecutor)),
       AggregatorV3Interface(address(feed)),
-      sipaFactory,
-      SweepGasCeilings.initial()
+      SweepGasCeilings.initial(sipaFactories)
     );
     underlying.mint(address(sm), 1_000_000 ether);
     underlying.mint(relayer, 1);
@@ -43,9 +43,9 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     vm.txGasPrice(PRICED_BASEFEE);
     addPasskeyGasBurner = new GasBurningSIPA(address(portal), ADD_PASSKEY_SWEEP_TIP, 1_000_000);
     vm.mockCall(
-      address(sipaFactory),
-      abi.encodeCall(SIPAFactory.sipaIntentOf, (address(addPasskeyGasBurner))),
-      abi.encode(Intents.ADD_PASSKEY)
+      address(addPasskeySIPAFactory),
+      abi.encodeCall(ISIPAFactory.isSIPA, (address(addPasskeyGasBurner))),
+      abi.encode(true)
     );
   }
 
@@ -55,28 +55,28 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
     return DepositSIPA(
-      sipaFactory.deploySIPA(
-        address(depositSIPAImplementation),
-        keccak256(_intent),
-        _recoveryCommitment("recovery"),
-        ROLLUP_VERSION,
-        true,
-        forwardingTable
+      depositSIPAFactory.deploySIPA(
+        keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable
       )
     );
   }
 
   function _sweep(address _sipa, bytes memory _intentData, bytes memory _proofs) internal returns (uint256 subsidy) {
-    (subsidy,) = RelayerTransaction.send(relayer, sm, _sweepCd(_sipa, address(underlying), _intentData, _proofs));
+    (subsidy,) = RelayerTransaction.send(
+      relayer, sm, _sweepCd(depositSIPAFactory, _sipa, address(underlying), _intentData, _proofs)
+    );
   }
 
-  function _sweepCd(address _sipa, address _token, bytes memory _intentData, bytes memory _proofs)
-    internal
-    view
-    returns (bytes memory)
-  {
+  function _sweepCd(
+    ISIPAFactory _sipaFactory,
+    address _sipa,
+    address _token,
+    bytes memory _intentData,
+    bytes memory _proofs
+  ) internal view returns (bytes memory) {
     return abi.encodeCall(
-      DepositSubsidy.sweepForSubsidy, (ISIPA(_sipa), _token, address(operationExecutor), _intentData, _proofs)
+      DepositSubsidy.sweepForSubsidy,
+      (_sipaFactory, ISIPA(_sipa), _token, address(operationExecutor), _intentData, _proofs)
     );
   }
 
@@ -102,15 +102,58 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
 
   function test_GivenAnAddPasskeyCeilingOfZero_ThenAnAddPasskeySweepDrawsNothingWhileADepositSweepIsPaid() external {
     vm.prank(OWNER);
-    sm.setSweepGasCeiling(Intents.ADD_PASSKEY, 0);
-    (uint256 addPasskey,) =
-      RelayerTransaction.send(relayer, sm, _sweepCd(address(addPasskeyGasBurner), address(underlying), "", ""));
+    sm.setSweepGasCeiling(addPasskeySIPAFactory, 0);
+    (uint256 addPasskey,) = RelayerTransaction.send(
+      relayer, sm, _sweepCd(addPasskeySIPAFactory, address(addPasskeyGasBurner), address(underlying), "", "")
+    );
     assertEq(addPasskey, 0, "an add-passkey sweep drew from the pot with a ceiling of 0");
 
     DepositSIPA sipa = _depositSIPA(_depositIntent("deposit"));
     underlying.mint(address(sipa), DEPOSIT);
     assertGt(
       _sweep(address(sipa), _depositIntent("deposit"), ""), 0, "a deposit sweep with its own ceiling drew nothing"
+    );
+  }
+
+  function test_GivenAnUnlistedFactory_WhenSweeping_ThenReverts() external {
+    DepositSIPAFactory unlisted = new DepositSIPAFactory();
+    DepositSIPA sipa = DepositSIPA(
+      unlisted.deploySIPA(
+        keccak256(_depositIntent("unlisted")), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable
+      )
+    );
+    underlying.mint(address(sipa), DEPOSIT);
+    assertTrue(unlisted.isSIPA(address(sipa)), "the SIPA is a real SIPA of the unlisted factory");
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__NotASIPA.selector, address(unlisted), address(sipa)));
+    sm.sweepForSubsidy(unlisted, ISIPA(address(sipa)), address(underlying), relayer, _depositIntent("unlisted"), "");
+  }
+
+  function test_GivenAnotherListedFactory_WhenSweeping_ThenReverts() external {
+    DepositSIPA sipa = _depositSIPA(_depositIntent("wrong"));
+    underlying.mint(address(sipa), DEPOSIT);
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.DepositSubsidy__NotASIPA.selector, address(registrationSIPAFactory), address(sipa))
+    );
+    sm.sweepForSubsidy(
+      registrationSIPAFactory, ISIPA(address(sipa)), address(underlying), relayer, _depositIntent("wrong"), ""
+    );
+  }
+
+  function test_GivenAnUnlistedFactory_WhenDeployingAndSweeping_ThenReverts() external {
+    DepositSIPAFactory unlisted = new DepositSIPAFactory();
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__FactoryNotListed.selector, address(unlisted)));
+    sm.deployAndSweepForSubsidy(
+      forwardingTable,
+      unlisted,
+      _recoveryCommitment("recovery"),
+      true,
+      address(underlying),
+      relayer,
+      _depositIntent("unlisted"),
+      ""
     );
   }
 }

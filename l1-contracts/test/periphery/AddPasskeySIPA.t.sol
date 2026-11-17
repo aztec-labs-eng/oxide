@@ -60,13 +60,7 @@ abstract contract AddPasskeySIPAFixture is SweepGasFixture {
     super.setUp();
     account = OxideAccount(payable(accountFactory.deploy(bootstrap)));
     destination = AccountMetadataRegistry(nameRegistry.accountMetadataRegistry());
-    addImplementation = new AddPasskeySIPA(
-      IOxideAccountFactory(address(accountFactory)),
-      INameRegistry(address(nameRegistry)),
-      INamePortal(address(namePortal))
-    );
-    vm.prank(OWNER);
-    sipaFactory.blessImplementation(address(addImplementation));
+    addImplementation = AddPasskeySIPA(addPasskeySIPAFactory.IMPLEMENTATION());
     vm.prank(address(registrationController));
     nameRegistry.claimName(
       NAME_HASH, defaultOwner, _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days)
@@ -135,9 +129,7 @@ abstract contract AddPasskeySIPAFixture is SweepGasFixture {
     returns (AddPasskeySIPA sipa)
   {
     sipa = AddPasskeySIPA(
-      sipaFactory.deploySIPA(
-        address(addImplementation), keccak256(data), regRecovery, ROLLUP_VERSION, resweepable, forwardingTable
-      )
+      addPasskeySIPAFactory.deploySIPA(keccak256(data), regRecovery, ROLLUP_VERSION, resweepable, forwardingTable)
     );
     MintableToken(token).mint(address(sipa), amount);
   }
@@ -351,9 +343,8 @@ contract AddPasskeySIPAStableSettleTest is AddPasskeySIPAFixture {
     MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000 ether);
 
     daiPortal = _buildPortal(address(DAI));
-    forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(daiPortal)), TABLE_BENEFICIARY);
-    vm.prank(OWNER);
-    sipaFactory.blessTable(forwardingTable);
+    forwardingTable =
+      ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(daiPortal)), TABLE_BENEFICIARY, sipaFactories);
   }
 
   function test_aUsdcSweepRunsTheAddAndDepositsDai() public {
@@ -383,8 +374,7 @@ abstract contract AddPasskeySIPASubsidyFixture is AddPasskeySIPAFixture {
       address(portal),
       IOperationExecutor(address(operationExecutor)),
       AggregatorV3Interface(address(new MockV3Aggregator(8, PRICED_FEED_ANSWER))),
-      sipaFactory,
-      SweepGasCeilings.initial()
+      SweepGasCeilings.initial(sipaFactories)
     );
     underlying.mint(address(manager), 1000 ether);
     vm.prank(OWNER);
@@ -437,7 +427,7 @@ contract AddPasskeySIPACallGasTest is AddPasskeySIPASubsidyFixture {
         address(manager),
         abi.encodeCall(
           DepositSubsidy.sweepForSubsidy,
-          (ISIPA(address(sipa)), address(underlying), address(operationExecutor), data, proofs)
+          (addPasskeySIPAFactory, ISIPA(address(sipa)), address(underlying), address(operationExecutor), data, proofs)
         ),
         IPayoutToken(address(underlying)),
         0,

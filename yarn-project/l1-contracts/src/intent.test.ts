@@ -28,7 +28,6 @@ import {
   buildR1InstallUserOp,
   r1InstallCallGas,
 } from './r1_install.js';
-import { SipaIntent } from './sipa_factory.js';
 import { buildSipaDeployAndSweepOperation } from './sipa_sweep_operation.js';
 
 const [TIER_2K] = L1_OPERATION_BROADCAST_TIERS;
@@ -81,7 +80,6 @@ function sweepBundle(intentData: Hex, proofs: Hex): Buffer {
   const operation = buildSipaDeployAndSweepOperation({
     sipa: OWNER,
     sipaFactory: BENEFICIARY,
-    intent: SipaIntent.Registration,
     deployArgs: {
       implementation: OWNER,
       intentHash: NAME_HASH,

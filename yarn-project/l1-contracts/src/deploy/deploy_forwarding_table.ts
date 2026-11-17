@@ -1,11 +1,11 @@
 import type { Address, PublicClient, WalletClient } from 'viem';
 
 import { ForwardingTableAbi, ForwardingTableBytecode } from '../artifacts.js';
-import { SipaIntent } from '../sipa_factory.js';
 import { deployContract } from './deploy_contract.js';
+import type { SIPAFactories } from './deploy_sipa_factory.js';
 
 /**
- * The sweep tip of each intent in a forwarding table row, in the units of the row's token. The relayer gets the tip
+ * The sweep tip of each SIPA type in a forwarding table row, in the units of the row's token. The relayer gets the tip
  * from each sweep.
  *
  * The tips are different because the sweeps are different: a registration writes two registries, deploys the owner's
@@ -16,9 +16,9 @@ export const DEPOSIT_SWEEP_FEE = 250_000_000_000_000_000n;
 export const REGISTRATION_SWEEP_FEE = 500_000_000_000_000_000n;
 export const ADD_PASSKEY_SWEEP_FEE = 350_000_000_000_000_000n;
 
-/** The fees of one intent in a forwarding table row. `IForwardingTable.IntentFees`. */
-export interface ForwardingTableIntentFees {
-  intent: SipaIntent;
+/** The fees of the SIPAs of one factory in a forwarding table row. `IForwardingTable.FactoryFees`. */
+export interface ForwardingTableFactoryFees {
+  sipaFactory: Address;
   beneficiaryFee: bigint;
   sweepTip: bigint;
 }
@@ -27,15 +27,20 @@ export interface ForwardingTableIntentFees {
 export interface ForwardingTableInitialRow {
   token: Address;
   portal: Address;
-  intents: ForwardingTableIntentFees[];
+  factories: ForwardingTableFactoryFees[];
 }
 
-/** The three intents with the default sweep tips and no beneficiary fee. */
-export const DEFAULT_FORWARDING_TABLE_INTENTS: ForwardingTableIntentFees[] = [
-  { intent: SipaIntent.Deposit, beneficiaryFee: 0n, sweepTip: DEPOSIT_SWEEP_FEE },
-  { intent: SipaIntent.Registration, beneficiaryFee: 0n, sweepTip: REGISTRATION_SWEEP_FEE },
-  { intent: SipaIntent.AddPasskey, beneficiaryFee: 0n, sweepTip: ADD_PASSKEY_SWEEP_FEE },
-];
+/** Each factory of `sipaFactories` with its default sweep tip and no beneficiary fee. */
+export function defaultForwardingTableFees(sipaFactories: Partial<SIPAFactories>): ForwardingTableFactoryFees[] {
+  const tips: [Address | undefined, bigint][] = [
+    [sipaFactories.depositSIPAFactory, DEPOSIT_SWEEP_FEE],
+    [sipaFactories.registrationSIPAFactory, REGISTRATION_SWEEP_FEE],
+    [sipaFactories.addPasskeySIPAFactory, ADD_PASSKEY_SWEEP_FEE],
+  ];
+  return tips.flatMap(([sipaFactory, sweepTip]) =>
+    sipaFactory ? [{ sipaFactory, beneficiaryFee: 0n, sweepTip }] : [],
+  );
+}
 
 /**
  * Deploy a forwarding table for one rollup version. The constructor lists `rows`, so the table can route sweeps
@@ -47,4 +52,27 @@ export function deployForwardingTable(
   args: { owner: Address; rollupVersion: bigint; beneficiary: Address; rows: ForwardingTableInitialRow[] },
 ): Promise<Address> {
   return deployContract(walletClient, publicClient, ForwardingTableAbi, ForwardingTableBytecode, [args]);
+}
+
+/**
+ * List `fees` for `token` in `forwardingTable`, which already lists the token. The table is append-only, so a factory
+ * that the row lists already reverts. `walletClient` must sign as the table's owner.
+ */
+export async function addForwardingTableFactories(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  forwardingTable: Address,
+  token: Address,
+  fees: ForwardingTableFactoryFees[],
+): Promise<void> {
+  const hash = await walletClient.writeContract({
+    address: forwardingTable,
+    abi: ForwardingTableAbi,
+    functionName: 'addFactories',
+    args: [token, fees],
+  } as never);
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== 'success') {
+    throw new Error(`ForwardingTable.addFactories(${token}) reverted in tx ${hash}`);
+  }
 }

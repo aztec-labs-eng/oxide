@@ -21,15 +21,15 @@ When a deployment gets a new record, the published manifest keeps the addresses 
 | Bridge pricing policy | - | None; values change on chain | - |
 | Bridge periphery contract | - | Bridge, deployment | Smoke test |
 | ClaimFPC of a bridge | - | Bridge, deployment. An app: also forwarding table, name-core, operator | Deploy the ClaimFPC, smoke test |
-| Name-core fees or contracts | - | Name-core, operator, deployment | Smoke test |
-| Beneficiary or a new intent | - | Forwarding table, name-core, operator, deployment | Smoke test |
-| Fees of a listed intent | Forwarding table | Name-core, operator, deployment | New deposit addresses, smoke test |
-| Deposit policy | - | Name-core, operator, deployment | Smoke test |
+| Name-core fees or contracts | - | Name-core, forwarding table, operator, deployment | Smoke test |
+| Beneficiary or a new SIPA type for a row | - | Forwarding table, deployment | Smoke test |
+| Fees of a listed SIPA type | Forwarding table | Operator, deployment | New deposit addresses, smoke test |
+| Deposit policy | - | Name-core, forwarding table, operator, deployment | Smoke test |
 | Registrar or router code | - | Fleet, deployment | - |
-| A new token | The token's bridge | Forwarding table, name-core, operator, deployment | Smoke test |
+| A new token | The token's bridge | Name-core, forwarding table, operator, deployment | Smoke test |
 | A fixed bridge value of a token | The token's bridge, forwarding table, deployment | Name-core, operator | New deposit addresses, smoke test |
 | Enclave code, Portal code or token code | Bridge factory, every bridge, fleet, forwarding table, deployment | Name-core, operator | Approve the PCR0, new deposit addresses, smoke test |
-| Forwarding-table code | Forwarding table | Name-core, operator, deployment | New deposit addresses, smoke test |
+| Forwarding-table code | Forwarding table | Operator, deployment | New deposit addresses, smoke test |
 | New L2 | Bridge factory, every bridge, fleet, channel, forwarding table, deployment | Name-core, operator | Approve the PCR0, a relayer for the L2 |
 | Add a channel to a bridge | Channel | Deployment | - |
 | Feature contract or variable | - | Feature, deployment | - |
@@ -111,7 +111,7 @@ A new ClaimFPC class, salt or password for the FPC funder of a bridge.
 
 ```yaml
 new record: [bridge, deployment]
-new record for an app: [forwarding table, name-core, operator]
+new record for an app: [name-core, forwarding table, operator]
 unchanged: [fleet, channel, accounts]
 ```
 
@@ -130,28 +130,30 @@ Give the address from `derive_claim_fpc_address` to the wallet team, so that the
 ```
 
 ```yaml
-new record: [name-core, operator, deployment]   # the operator pins name-core exactly
-unchanged: [bridges, fleet, channel, accounts, forwarding table]
+new record: [name-core, forwarding table, operator, deployment]   # the table and the operator follow name-core exactly
+unchanged: [bridges, fleet, channel, accounts]
 ```
 
-Rerun Deploy Oxide with the same tag. Name-core deploys the changed contract and points the registry at it, then approves the table and adds the fee token's FPC funder on the new contracts.
+Rerun Deploy Oxide with the same tag. Name-core deploys the changed contract and points the registry at it, then adds the fee token's FPC funder on the new contracts. The forwarding table approves itself on a new Resolver.
 
-A change to a deposit address implementation repoints its intent to the new implementation. Every new deposit address changes; the factory keeps recognising the addresses of the earlier implementation.
+A change to a SIPA implementation is a new factory of its SIPA type, so the new deposit addresses of that type change. The earlier factory stays on the rows, so its SIPAs still sweep. A new registration factory joins the controller whitelist, and the earlier one stays on it; see [Registration factory whitelist](deployment-model.md#registration-factory-whitelist).
 
-## Beneficiary or a new intent
+To remove a registration factory from the whitelist, add it to `droppedRegistrationFactories` in the name-core seed and rerun. Do this only when none of its SIPAs is pending.
+
+## Beneficiary or a new SIPA type for a row
 
 ```jsonc
 // environments/deployments/seeds/<environment>/forwarding-tables/ftb-zkmon.json
 "beneficiaryRow": "dai",
-"rows": { "dai": { "intents": { "deposit": { "sweepTip": "…", "beneficiaryFee": "…" } } } }
+"rows": { "dai": { "factories": { "deposit": { "sweepTip": "…", "beneficiaryFee": "…" } } } }
 ```
 
 ```yaml
-new record: [forwarding table, name-core, operator, deployment]   # name-core pins the table exactly; the operator pins name-core
-unchanged: [bridges, fleet, channel, accounts]
+new record: [forwarding table, deployment]   # the deployment pins the table exactly
+unchanged: [bridges, fleet, channel, accounts, name-core, operator]
 ```
 
-Rerun Deploy Oxide with the same tag. The table adds the new intents and sets the beneficiary to the FPC funder of the beneficiary row's bridge. The table address and the deposit addresses stay.
+Rerun Deploy Oxide with the same tag. The table adds name-core's factory of each new SIPA type and sets the beneficiary to the FPC funder of the beneficiary row's bridge. The table address and the deposit addresses stay.
 
 ## Deposit policy
 
@@ -163,8 +165,8 @@ Rerun Deploy Oxide with the same tag. The table adds the new intents and sets th
 ```
 
 ```yaml
-new record: [name-core, operator, deployment]
-unchanged: [bridges, fleet, channel, accounts, forwarding table]
+new record: [name-core, forwarding table, operator, deployment]
+unchanged: [bridges, fleet, channel, accounts]
 ```
 
 Rerun Deploy Oxide with the same tag.
@@ -185,7 +187,7 @@ Add a row to the forwarding-table seed and a bridge seed for it. The new bridge 
 
 ```yaml
 new ID: [brg-usdc-zkmon]                 # new seed file; the run gives it bfc-v1
-new record: [ftb-zkmon, nc-zkmon, rop-zkmon, dep-zkmon]   # the row joins the table; name-core adds its subsidy
+new record: [nc-zkmon, ftb-zkmon, rop-zkmon, dep-zkmon]   # name-core adds the row's subsidy; the row joins the table
 unchanged: [bfc-v1, flt-zkmon, chn-zkmon, acc-zkmon, the other bridges]
 ```
 
@@ -202,7 +204,7 @@ new ID:
   brg-dai-zkmon: brg-dai-zkmon2        # new seed file; the run gives it bfc-v1
   ftb-zkmon: ftb-zkmon2                # a copy of the table seed; a listed row cannot move
   dep-zkmon: dep-zkmon2
-new record: [nc-zkmon, rop-zkmon]      # name-core approves the new table and deploys its new subsidy
+new record: [nc-zkmon, rop-zkmon]      # name-core deploys the new subsidy; the new table approves itself on the Resolver
 unchanged: [bfc-v1, flt-zkmon, chn-zkmon, acc-zkmon, the other bridges]
 refused: moving dep-zkmon onto brg-dai-zkmon2
 ```
@@ -216,7 +218,7 @@ gh workflow run deploy-oxide.yml --ref main \
   -f publication=manifest -f version_bump=patch
 ```
 
-Users get new deposit addresses. The old table stays approved, so a SIPA on it sweeps to the old Portal at any time. Keep the old bridge live for as long as users can still send funds to old deposit addresses. `dep-zkmon` stays in `releases.json` for withdrawals and refunds on the old Portal; `current.json` moves to `dep-zkmon2`.
+Users get new deposit addresses. A SIPA on the old table still sweeps to the old Portal at any time. Keep the old bridge live for as long as users can still send funds to old deposit addresses. `dep-zkmon` stays in `releases.json` for withdrawals and refunds on the old Portal; `current.json` moves to `dep-zkmon2`.
 
 A bridge factory deploys one Portal for each underlying token and set of caps (`txAmountCap`, `rate`, `globalLimit`). The Portal address does not depend on the other seed values. Thus, under one bridge factory:
 
@@ -239,7 +241,7 @@ new feature ID:
   fea-mig-dai-v6                       # one migration feature seed for each old Portal
   fea-mig-susds-v6
 new build: enclave                     # a new host release; the new TeeRegistry accepts its PCR0
-new record: [nc-v5, rop-v5]            # name-core approves the new table and deploys the new subsidies
+new record: [nc-v5, rop-v5]            # name-core deploys the new subsidies; the new table approves itself on the Resolver
 unchanged: [chn-v5, acc-v5, rly-dai]
 refused: moving flt-v5 or dep-v5 onto bfc-v2
 ```
@@ -256,21 +258,21 @@ refused: moving flt-v5 or dep-v5 onto bfc-v2
 3. Run Deploy Oxide with the new tag, and the existing name-core, accounts, operator and channel. The run builds the new enclave, deploys `bfc-v2` with its PCR0, deploys the bridges one at a time, and deploys the new table with a row for each new bridge. Select the migration features with `features`, for example `migdai=fea-mig-dai-v6,migsusds=fea-mig-susds-v6`. The feature stage runs after the bridges. It deploys each migration executor, and sets the config of the subsidy that the executor created. Compose stops if the code hash of a feature is not the code hash of the channel's executor.
 4. Send payout tokens to each migration subsidy, `features.<feature ID>.contracts.migrationExecutorSubsidy` in the deployment manifest. The deployer does not fund the subsidies. The feature step prints a warning in its log and in the run summary when a subsidy holds no payout token. The owner can take the tokens back with `defund(token)`. Do not send tokens to a migration executor: it holds no tokens between calls, and it has no function that takes tokens back.
 
-Users get new deposit addresses, and new deposits go to the new Portals. Users move the funds they hold on L2 from the old bridges to the new ones: a withdrawal or a refund of an old Portal that names its migration executor deposits the funds into the new Portal. The old table stays approved, so a SIPA on it sweeps to the old Portals at any time. The old bridge factory, its bridges and its fleet stay live until you remove them from the manifests. Keep them for as long as users can still send funds to old deposit addresses.
+Users get new deposit addresses, and new deposits go to the new Portals. Users move the funds they hold on L2 from the old bridges to the new ones: a withdrawal or a refund of an old Portal that names its migration executor deposits the funds into the new Portal. A SIPA on the old table still sweeps to the old Portals at any time. The old bridge factory, its bridges and its fleet stay live until you remove them from the manifests. Keep them for as long as users can still send funds to old deposit addresses.
 
 A rebuild that does not change the enclave code keeps the same PCR0. A fleet runs such a host release without a new bridge factory.
 
 ## Forwarding-table code
 
-Every SIPA address commits to its table, and the table's code fixes its address. New table code is a new forwarding-table ID. The deployment keeps its ID, because its Portals stay. The same applies to a new fee for a listed intent.
+Every SIPA address commits to its table, and the table's code fixes its address. New table code is a new forwarding-table ID. The deployment keeps its ID, because its Portals stay. The same applies to a new fee for a listed SIPA factory.
 
 ```yaml
 new ID: [ftb-zkmon2]
-new record: [nc-zkmon, rop-zkmon, dep-zkmon]   # name-core approves the new table; the operator entry points at it
-unchanged: [bridges, fleet, channel, accounts]
+new record: [rop-zkmon, dep-zkmon]   # the new table approves itself on the Resolver; the operator entry points at it
+unchanged: [bridges, fleet, channel, accounts, name-core]
 ```
 
-Rerun Deploy Oxide with the same tag and `-f forwarding_table_id=ftb-zkmon2`. Every user gets new deposit addresses under the same deployment label. The old table stays approved on the factory, so the SIPAs on it still sweep through its rows, at the old fees.
+Rerun Deploy Oxide with the same tag and `-f forwarding_table_id=ftb-zkmon2`. Every user gets new deposit addresses under the same deployment label. The SIPAs on the old table still sweep through its rows, at the old fees.
 
 ## New L2
 
@@ -278,7 +280,7 @@ A bridge factory's L2, a channel's L2 and a forwarding table's L2 are fixed, so 
 
 ```yaml
 new ID: [bridge factory, every bridge, fleet, channel, forwarding table, deployment]
-new record: [name-core, operator]      # name-core approves the new table; the operator entry points at it
+new record: [name-core, operator]      # name-core deploys the subsidies of the new bridges; the operator entry points at the new table
 unchanged: [accounts]
 also:
   - a bridge factory seed, bridge seeds and a forwarding-table seed with the new rollupVersion
@@ -292,7 +294,7 @@ aws ssm put-parameter --type String \
   --value <url>
 ```
 
-The name contracts serve any L2. A user's record names one L2, and the operator serves the L2 of its table: users who stay on the old L2 stop resolving until they move to the new one. An earlier table stays approved, so its SIPAs still sweep.
+The name contracts serve any L2. A user's record names one L2, and the operator serves the L2 of its table: users who stay on the old L2 stop resolving until they move to the new one. The SIPAs of an earlier table still sweep.
 
 ## Add a channel to a bridge
 

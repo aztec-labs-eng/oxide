@@ -253,17 +253,13 @@ export function verifyNamesRepeatPlan(args: string[]): void {
   console.log(`${project} repeat plan reuses every contract and call`);
 }
 
-// The calls that repoint an existing binding, and the variable holding the value they expect before the call. A
-// bless repoints its intent to a new implementation; the factory keeps blessing the earlier one.
+// The calls that repoint an existing binding, and the variable holding the value they expect before the call.
 export const repointableCalls: Record<NameProject, Record<string, string>> = {
   // A new AccountMetadataRegistry code repoints the NameRegistry to it. The records in the earlier registry stay there.
   accounts: { 'call:setAccountMetadataRegistry': 'previousAccountMetadataRegistry' },
   'name-core': {
     'call:setRegistrationController': 'previousRegistrationController',
     'call:setResolver': 'previousResolver',
-    'call:blessDepositSIPA': 'previousDepositSIPA',
-    'call:blessRegistrationSIPA': 'previousRegistrationSIPA',
-    'call:blessAddPasskeySIPA': 'previousAddPasskeySIPA',
   },
   'forwarding-table': {
     'call:setBeneficiary': 'previousBeneficiary',
@@ -271,7 +267,7 @@ export const repointableCalls: Record<NameProject, Record<string, string>> = {
 };
 
 // The variable a repoint call expects its previous value in. Name-core has one deposit-config call for each
-// forwarding-table row, named after the row, and one sweep-gas-ceiling call for each row and intent.
+// forwarding-table row, named after the row, and one sweep-gas-ceiling call for each row and SIPA type.
 export function repointVariable(project: NameProject, id: string): string | undefined {
   const fixed = repointableCalls[project][id];
   if (fixed) return fixed;

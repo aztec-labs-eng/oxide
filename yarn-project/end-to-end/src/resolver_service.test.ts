@@ -105,7 +105,7 @@ describe('resolver service e2e', () => {
   let deployerWallet: WalletClient;
   let nameRegistryAddress: Address;
   let accountMetadataRegistryAddress: Address;
-  let sipaFactoryAddress: Address;
+  let depositSIPAFactoryAddress: Address;
   let sipaResolverAddress: Address;
   let portalAddress: Address;
   let forwardingTableAddress: Address;
@@ -176,7 +176,7 @@ describe('resolver service e2e', () => {
       forwardingTableAddress,
       nameRegistryAddress,
       accountMetadataRegistryAddress,
-      sipaFactoryAddress,
+      depositSIPAFactoryAddress,
       sipaResolverAddress,
     } = await deployResolverStack({
       deployerWallet,
@@ -245,7 +245,7 @@ describe('resolver service e2e', () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'resolver-service-'));
     process.env.OXIDE_RESOLVER_PRIVATE_KEY = bytesToHex(CIRCUIT_RESOLVER_PRIVATE_KEY);
     process.env.OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS = nameRegistryAddress;
-    process.env.OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS = sipaFactoryAddress;
+    process.env.OXIDE_RESOLVER_DEPOSIT_SIPA_FACTORY_ADDRESS = depositSIPAFactoryAddress;
     process.env.OXIDE_RESOLVER_ADDRESS = sipaResolverAddress;
     process.env.OXIDE_RESOLVER_L1_RPC_URL = rpcUrl;
     process.env.OXIDE_RESOLVER_DATA_DIR = dataDir;
@@ -372,11 +372,16 @@ describe('resolver service e2e', () => {
       throw new Error(`expected aggregate3, got ${bundle.functionName}`);
     }
     const [deploy, sweep] = bundle.args[0];
-    expect(deploy.target.toLowerCase()).toBe(sipaFactoryAddress.toLowerCase());
+    expect(deploy.target.toLowerCase()).toBe(depositSIPAFactoryAddress.toLowerCase());
     const deployArgs = decodeFunctionData({ abi: SIPAFactoryAbi, data: deploy.callData });
     expect(deployArgs.functionName).toBe('deploySIPA');
-    const [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable, forwardingTable] =
-      deployArgs.args as readonly [Address, Hex, Hex, bigint, boolean, Address];
+    const [intentHash, recoveryCommitment, rollupVersion, resweepable, forwardingTable] = deployArgs.args as readonly [
+      Hex,
+      Hex,
+      bigint,
+      boolean,
+      Address,
+    ];
     expect(rollupVersion).toBe(ROLLUP_VERSION);
     expect(resweepable).toBe(true);
     expect(forwardingTable.toLowerCase()).toBe(forwardingTableAddress.toLowerCase());
@@ -386,16 +391,13 @@ describe('resolver service e2e', () => {
     expect(token.toLowerCase()).toBe(depositToken.toLowerCase());
     expect(relayer.toLowerCase()).toBe(operationExecutor.toLowerCase());
     // The SIPA the deploy commits to is the one the sweep targets, and the one the name resolved to.
-    const predicted = await predictSIPA(
-      publicClient,
-      sipaFactoryAddress,
-      implementation,
+    const predicted = await predictSIPA(publicClient, depositSIPAFactoryAddress, {
       intentHash,
       recoveryCommitment,
       rollupVersion,
       resweepable,
       forwardingTable,
-    );
+    });
     expect(sweep.target.toLowerCase()).toBe(predicted.toLowerCase());
     return predicted.toLowerCase();
   };

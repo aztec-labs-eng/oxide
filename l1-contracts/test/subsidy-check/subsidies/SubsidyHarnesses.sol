@@ -7,8 +7,7 @@ import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {MigrationSubsidy} from "@periphery/migration/MigrationSubsidy.sol";
 import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsidy.sol";
 import {StablecoinWithdrawalPayloadLib} from "@periphery/StablecoinWithdrawalPayloadLib.sol";
-import {Intent} from "@periphery/Intent.sol";
-import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {ISIPAFactory} from "@periphery/interfaces/ISIPAFactory.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 
@@ -87,9 +86,7 @@ contract ExecutorStub {
 
 contract DepositSubsidyHarness is DepositSubsidy {
   constructor(address _owner, address _portal, address _executor, AggregatorV3Interface _feed)
-    DepositSubsidy(
-      _owner, _portal, IOperationExecutor(_executor), _feed, SIPAFactory(address(0xF0)), new SweepGasCeiling[](0)
-    )
+    DepositSubsidy(_owner, _portal, IOperationExecutor(_executor), _feed, new SweepGasCeiling[](0))
   {}
 
   function exposedQuote(uint256 _fee, uint256 _gas, uint256 _tokenPerEth) external view returns (uint256) {
@@ -100,8 +97,12 @@ contract DepositSubsidyHarness is DepositSubsidy {
     return _pricedGas(_ceiling, _token, _meter);
   }
 
-  function exposedSweepGasCeilingFor(Intent _intent, address _token, bool _deployed) external view returns (uint256) {
-    return _sweepGasCeilingFor(_intent, _token, _deployed);
+  function exposedSweepGasCeilingFor(ISIPAFactory _sipaFactory, address _token, bool _deployed)
+    external
+    view
+    returns (uint256)
+  {
+    return _sweepGasCeilingFor($sweepGasCeilings[_sipaFactory].gas, _token, _deployed);
   }
 
   function exposedOpenMeter(uint256 _startGas, address _relayer) external view returns (Meter memory) {

@@ -4,26 +4,15 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import { ManifestSipaGenerations, mergeGenerations, parseManifestGenerations } from './sipa_generations.js';
 
-const [
-  factory,
-  oldFactory,
-  impl,
-  oldImpl,
-  olderImpl,
-  subsidyA,
-  subsidyB,
-  oldSubsidyA,
-  otherChainFactory,
-  legacyPortal,
-] = Array.from({ length: 10 }, () => EthAddress.random());
+const [factory, oldFactory, impl, oldImpl, subsidyA, subsidyB, oldSubsidyA, otherChainFactory, legacyPortal] =
+  Array.from({ length: 9 }, () => EthAddress.random());
 
 /**
  * An environment manifest with one deployment and its history, oldest first:
- * 1. factory `oldFactory`, implementation `olderImpl`, subsidies A = `oldSubsidyA`, B = `subsidyB`;
- * 2. a new implementation in the same factory: `oldImpl`;
- * 3. a new factory, implementation and subsidy A: `factory`, `impl`, `subsidyA`.
- * Each revision holds the values that the next publication replaced. A deployment on another chain and a legacy entry
- * with no SIPA contracts are left out.
+ * 1. deposit factory `oldFactory` with implementation `oldImpl`, subsidies A = `oldSubsidyA`, B = `subsidyB`;
+ * 2. a new deposit factory, implementation and subsidy A: `factory`, `impl`, `subsidyA`.
+ * Each revision holds the values that the next publication replaced. A deployment on another chain and an entry with
+ * no SIPA contracts are left out.
  */
 function manifest(): { schemaVersion: string; deployments: Record<string, unknown>[] } {
   return {
@@ -31,24 +20,23 @@ function manifest(): { schemaVersion: string; deployments: Record<string, unknow
     deployments: [
       {
         chainId: '11155111',
-        sipaFactory: factory.toString(),
+        depositSIPAFactory: factory.toString(),
         depositSIPAImplementation: impl.toString(),
         bridges: [
           { bridgeId: 'brg-a', depositSubsidy: subsidyA.toString() },
           { bridgeId: 'brg-b', depositSubsidy: subsidyB.toString() },
         ],
         revisions: [
-          { updatedAt: 't1', gitSha: 'a', depositSIPAImplementation: olderImpl.toString() },
           {
-            updatedAt: 't2',
-            gitSha: 'b',
-            sipaFactory: oldFactory.toString(),
+            updatedAt: 't1',
+            gitSha: 'a',
+            depositSIPAFactory: oldFactory.toString(),
             depositSIPAImplementation: oldImpl.toString(),
             bridges: [{ bridgeId: 'brg-a', key: 'dai', depositSubsidy: oldSubsidyA.toString() }],
           },
         ],
       },
-      { chainId: '1', sipaFactory: otherChainFactory.toString(), depositSIPAImplementation: impl.toString() },
+      { chainId: '1', depositSIPAFactory: otherChainFactory.toString(), depositSIPAImplementation: impl.toString() },
       { chainId: '11155111', bridges: [{ portal: legacyPortal.toString(), depositSubsidy: '' }] },
     ],
   };
@@ -59,21 +47,23 @@ describe('parseManifestGenerations', () => {
     expect(parseManifestGenerations(manifest(), 11155111n)).toEqual([
       { sipaFactory: factory, depositImplementation: impl, depositSubsidies: [subsidyA, subsidyB] },
       { sipaFactory: oldFactory, depositImplementation: oldImpl, depositSubsidies: [oldSubsidyA, subsidyB] },
-      { sipaFactory: oldFactory, depositImplementation: olderImpl, depositSubsidies: [oldSubsidyA, subsidyB] },
     ]);
   });
 
   it('adds no generation for a revision that changes no SIPA contract', () => {
     const value = manifest();
-    (value.deployments[0].revisions as unknown[]).push({ updatedAt: 't3', gitSha: 'c', enclaveUrl: 'https://old' });
-    expect(parseManifestGenerations(value, 11155111n)).toHaveLength(3);
+    (value.deployments[0].revisions as unknown[]).push({ updatedAt: 't2', gitSha: 'b', enclaveUrl: 'https://old' });
+    expect(parseManifestGenerations(value, 11155111n)).toHaveLength(2);
   });
 
   it('rejects another schema and a field that is not an address', () => {
     expect(() => parseManifestGenerations({ ...manifest(), schemaVersion: '4' }, 1n)).toThrow('schemaVersion');
+    expect(() => parseManifestGenerations({ ...manifest(), schemaVersion: '6' }, 1n)).toThrow('schemaVersion');
     const broken = manifest();
-    broken.deployments[0].sipaFactory = 'not an address';
-    expect(() => parseManifestGenerations(broken, 11155111n)).toThrow('deployments[0].sipaFactory is not an address');
+    broken.deployments[0].depositSIPAFactory = 'not an address';
+    expect(() => parseManifestGenerations(broken, 11155111n)).toThrow(
+      'deployments[0].depositSIPAFactory is not an address',
+    );
   });
 });
 

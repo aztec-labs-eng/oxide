@@ -80,8 +80,7 @@ describe('findPasskey', () => {
 
 describe('buildAddPasskeySipa', () => {
   const args = {
-    sipaFactory: OWNER,
-    implementation: OWNER,
+    addPasskeySIPAFactory: OWNER,
     forwardingTable: OWNER,
     metadataRegistry: OWNER,
     namePortal: OWNER,
@@ -202,6 +201,7 @@ function factoryClient(
 ): PublicClient {
   const reads: Record<string, (read: ContractRead) => Promise<unknown>> = {
     getNonce: () => Promise.resolve(3n),
+    IMPLEMENTATION: () => Promise.resolve(IMPLEMENTATION),
     NAME_REGISTRY: () => Promise.resolve('0x00000000000000000000000000000000000000f4'),
     NAME_PORTAL: () => Promise.resolve(NAME_PORTAL),
     accountMetadataRegistry: () => Promise.resolve(METADATA_REGISTRY),
@@ -214,10 +214,9 @@ function factoryClient(
   } as unknown as PublicClient;
 }
 
-/** A factory that predicts the SIPA of its arguments, as the deployed factory does. */
+/** A factory that predicts the SIPA of its arguments from its implementation, as the deployed factory does. */
 function predictFromArgs({ address, args }: ContractRead): Promise<Address> {
-  const [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable, forwardingTable] = args as [
-    Address,
+  const [intentHash, recoveryCommitment, rollupVersion, resweepable, forwardingTable] = args as [
     Hex,
     Hex,
     bigint,
@@ -226,7 +225,7 @@ function predictFromArgs({ address, args }: ContractRead): Promise<Address> {
   ];
   return Promise.resolve(
     computeSIPAAddress(address, {
-      implementation,
+      implementation: IMPLEMENTATION,
       intentHash,
       recoveryCommitment,
       rollupVersion,
@@ -244,8 +243,7 @@ async function buildFixedAddition(
   jest.spyOn(Fr, 'random').mockReturnValue(new Fr(5n));
   try {
     return await buildAddPasskeySipa(publicClient, {
-      sipaFactory: SIPA_FACTORY,
-      implementation: IMPLEMENTATION,
+      addPasskeySIPAFactory: SIPA_FACTORY,
       forwardingTable: '0x00000000000000000000000000000000000000f3',
       metadataRegistry: METADATA_REGISTRY,
       namePortal: NAME_PORTAL,

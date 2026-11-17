@@ -2,7 +2,7 @@
   "beneficiaryRow": "dai",
   "rows": {
     "dai": {
-      "intents": {
+      "factories": {
         "deposit": {
           "sweepTip": "250000000000000000",
           "beneficiaryFee": "150000000000000000"
@@ -18,7 +18,7 @@
       }
     },
     "susds": {
-      "intents": {
+      "factories": {
         "deposit": {
           "sweepTip": "250000000000000000",
           "beneficiaryFee": "0"
@@ -26,7 +26,7 @@
       }
     },
     "steakusdc": {
-      "intents": {
+      "factories": {
         "deposit": {
           "sweepTip": "250000000000000000",
           "beneficiaryFee": "0"

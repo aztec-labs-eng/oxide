@@ -71,7 +71,7 @@ The resolver answers only the Ethereum address record. `addr(node)` and `addr(no
 
 The resolver doesn't hold state: it holds the `NameRegistry` address as an immutable to go from `nameHash -> user`, and reads the current `AccountMetadataRegistry` pointer from the `NameRegistry` at call time to go from `user -> record` and `user -> resolver operator entry`.
 
-The resolver reads the forwarding table from the operator entry. It reverts when the table's `ROLLUP_VERSION` is not the rollup version of the user record. It reverts when the `SIPAFactory` did not approve the table. It predicts the deposit SIPA with the factory's current deposit implementation, and with the table in the clone arguments.
+The resolver reads the forwarding table from the operator entry. It reverts when the table's `ROLLUP_VERSION` is not the rollup version of the user record. It reverts when its owner did not approve the table; a revoke stops new resolutions and does not change an existing SIPA. It predicts the deposit SIPA with its deposit SIPA factory, and with the table in the clone arguments.
 
 The gateway refuses a name when the table's rollup version differs from the user record. It also refuses a name when no deposit token has a table row whose portal is open on the canonical rollup. An account that did not migrate to the new rollup does not resolve.
 
@@ -101,7 +101,7 @@ An account writes its own record: the `AccountMetadataRegistry` accepts a write 
 
 After the `AccountMetadataRegistry` is replaced, the account keeps its name in `NameRegistry` and writes its record into the new registry the same way. A new deployment on the same rollup requires a record update only when it replaces the `AccountMetadataRegistry`, because the record does not contain the portal address. The operator updates its resolver operator entry when the deployment has a new forwarding table. A same-rollup update keeps the rollup version and the L2 address.
 
-When a new controller uses a different SIPA factory, pending registration SIPAs from the old factory can no longer settle. Claimed names remain valid. Funds at retired SIPAs remain recoverable, so their recovery data and dependencies must remain available.
+The controller keeps a whitelist of registration SIPA factories, and it accepts a registration SIPA only from a whitelisted factory. The constructor takes the first whitelist, and the `NameRegistry` owner can add and remove a factory. A new controller or a new registration factory keeps the earlier factories on the whitelist, so the pending registration SIPAs of an earlier factory can still settle after a redeploy. The owner removes a factory only when none of its SIPAs waits for a sweep. After the removal, a SIPA of that factory can no longer settle. Claimed names remain valid. Funds at such SIPAs remain recoverable, so their recovery data and dependencies must remain available.
 
 ### Migration
 
@@ -122,37 +122,27 @@ The relayer gets no payout for a record update, so only a relayer that runs with
 
 An `AddPasskey` SIPA runs one fixed user operation: it adds one passkey to the account, writes the new record to the current `AccountMetadataRegistry` and notifies the `NamePortal`. The SIPA builds the operation itself, so a relayer runs only that operation, and only for an account of the account factory.
 
-Intent 3 is reserved. A factory that blessed the `UserOp` SIPA, which ran any user operation, keeps it as intent 3, so no new intent uses 3.
+## SIPA factories
 
-## SIPAFactory
+Each SIPA type has its own factory: `DepositSIPAFactory`, `RegistrationSIPAFactory` and `AddPasskeySIPAFactory`. A factory has no owner and deploys its one implementation in its constructor, so a new implementation needs a new factory. The forwarding table, the deposit subsidy, the resolver and the registration controller identify a SIPA by its factory.
 
-The `SIPAFactory` deploys each SIPA as a clone of an intent implementation. The clone arguments are the intent hash, the recovery commitment, the rollup version, the resweepable flag and the forwarding table. The implementations have no portal and no fee. A clone reads its portal and its tip from its table.
+The factory deploys each SIPA as a clone of its implementation. The clone arguments are the intent hash, the recovery commitment, the rollup version, the resweepable flag and the forwarding table. The implementations have no portal and no fee. A clone reads its portal and its tip from its table.
 
-The factory keeps implementations and tables separately:
+`isSIPA` admits a clone only when all these conditions are true:
 
-- `implementationFor[intent]` is the implementation that new SIPAs of an intent use. One implementation serves all approved tables. `blessImplementation(implementation)` reads the intent from the implementation, records it in `intentOf[implementation]`, and points the intent to the implementation. The owner can point an intent to a new implementation.
-- `approvedTable[table]` lists the tables that SIPAs can commit to. `blessTable(table)` approves a table. A new table does not need new implementations.
-
-The factory has no function that removes an implementation or a table. Thus `intentOf` keeps each earlier implementation.
-
-A new pointing changes the deposit address of every user at the same time, because the address of a SIPA comes from its implementation. A SIPA of an earlier implementation stays blessed, and it can still sweep. But `DepositSubsidy.deployAndSweepForSubsidy` deploys only with the current implementation. After a new pointing, a funded SIPA of an earlier implementation that has no code must be deployed with `deploySIPA`, and that deploy gets no subsidy ([OX-2101](https://linear.app/aztec-labs/issue/OX-2101/subsidized-deploy-of-a-sipa-that-uses-an-earlier-implementation)).
-
-`sipaIntentOf` admits a clone only when all these conditions are true:
-
-1. `intentOf` has an intent for the clone's implementation.
+1. The clone's implementation is the factory's implementation.
 2. The clone arguments have the correct length.
-3. The factory deployed the clone at its address with these arguments.
-4. The factory approved the table in the clone arguments.
+3. This factory deployed the clone at its address with these arguments.
 
-Otherwise it returns `None`.
+A factory does not check the table; the resolver does.
 
-`DepositSubsidy.deployAndSweepForSubsidy` takes the table as an argument, because a SIPA keeps the table that it was created with. It reverts when the factory did not approve the table. A sweep through the subsidy requires that the SIPA's row for the subsidy's token names the subsidy's portal. The subsidy reads the portal and the fee from the SIPA's `route` for that token.
+`DepositSubsidy.deployAndSweepForSubsidy` takes the table and the factory as arguments, because a SIPA keeps the table that it was created with. The subsidy accepts only a factory that its owner listed, and reverts when the factory does not admit the SIPA. A sweep through the subsidy requires that the SIPA's row for the subsidy's token names the subsidy's portal. The subsidy reads the portal and the fee from the SIPA's `route` for that token. It does not check the table: its fee cap makes sure that a farmer who relays the sweep of their own SIPA gains nothing.
 
 ## ForwardingTable
 
 The `ForwardingTable` routes the funds at a SIPA to the portal of each token. The contract comment in `ForwardingTable.sol` describes the rows and what the owner can change. [trust_model.md](./trust_model.md) states what the owner is trusted with.
 
-A sweep reads the row of the swept token for the SIPA's intent. It pays the `beneficiaryFee` to the beneficiary and the `sweepTip` to the relayer, and it deposits the remainder in the row's portal. When the intent names a fee, the SIPA pays the fee minus the `sweepTip` to the fee recipient of the intent. On mainnet, every SIPA swaps a USDC or USDT funding into DAI, and then reads the DAI row.
+A sweep reads the fees of the SIPA's factory in the row of the swept token. It pays the `beneficiaryFee` to the beneficiary and the `sweepTip` to the relayer, and it deposits the remainder in the row's portal. When the intent data of the SIPA names a fee, the SIPA pays the fee minus the `sweepTip` to the fee recipient that the intent data names. On mainnet, every SIPA swaps a USDC or USDT funding into DAI, and then reads the DAI row.
 
 The table is pinned to one rollup version, because a SIPA commits to a rollup version. A new rollup version needs a new table.
 
@@ -162,7 +152,7 @@ One sweep moves one token. A client that broadcasts a sweep before the funds arr
 
 A contract that needs an address the owner can change reads it through the `NameRegistry` at call time. The resolver follows the `accountMetadataRegistry` pointer on every resolution.
 
-Admission is the exception. The `SIPAFactory` answers `isBlessed` and `sipaIntentOf` itself, so the deposit subsidy and the registration controller ask it directly rather than through a pointer the owner can re-aim. A funded SIPA stays reachable whichever module the `NameRegistry` names.
+Admission is the exception. Each SIPA factory answers `isSIPA` itself, so the deposit subsidy and the registration controller ask the factories that they hold directly rather than through a pointer the owner can re-aim. A funded SIPA stays reachable whichever module the `NameRegistry` names.
 
 That distinction matters because a `NameRegistry` can outlive a contract generation. A deployment env that redeploys its generation and keeps its `NameRegistry` keeps every claimed name and its `ClaimFPC`, and the pointers that the `NameRegistry` carries are then read by the generation already on chain. The SIPA implementations of an earlier generation read the `resolver` pointer to admit a sweep, and a module of a later generation does not answer that call, so moving the pointer would leave those implementations' funded SIPAs unable to settle. The pointer stays where the earlier implementations need it.
 

@@ -22,7 +22,10 @@ import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";
 import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
 import {ForwardingTableFixture, DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
-import {Intent, Intents} from "@periphery/Intent.sol";
+import {SIPAFactories, SIPAFactoriesLib} from "@test/helpers/SIPAFactories.sol";
+import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
+import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
+import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 
 contract MockDepositPortal {
   IERC20 public immutable UNDERLYING;
@@ -54,10 +57,6 @@ contract MockDepositPortal {
 }
 
 contract FeeRoutingSIPA is SIPABase {
-  function INTENT() public pure override returns (Intent) {
-    return Intents.DEPOSIT;
-  }
-
   function _execute(address token, bytes calldata intentData, bytes calldata)
     internal
     pure
@@ -71,6 +70,14 @@ contract FeeRoutingSIPA is SIPABase {
 }
 
 contract DepositSIPATest is Test {
+  function _deploySIPAFactories() internal returns (SIPAFactories memory) {
+    return SIPAFactoriesLib.deploy(
+      INameRegistry(makeAddr("nameRegistry")),
+      IOxideAccountFactory(makeAddr("accountFactory")),
+      INamePortal(makeAddr("namePortal"))
+    );
+  }
+
   uint256 internal constant ROLLUP_VERSION = 7;
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
   uint256 internal constant DEPOSIT_AMOUNT = 1000e18;
@@ -86,6 +93,7 @@ contract DepositSIPATest is Test {
 
   TestERC20 internal token;
   MockDepositPortal internal portal;
+  SIPAFactories internal sipaFactories;
   ForwardingTable internal table;
   DepositSIPA internal implementation;
   uint256 internal fee = DEPOSIT_SWEEP_TIP;
@@ -102,15 +110,20 @@ contract DepositSIPATest is Test {
   function setUp() public {
     token = new TestERC20("Test", "TST", address(this));
     portal = new MockDepositPortal(IERC20(address(token)), ROLLUP_VERSION);
+    sipaFactories = _deploySIPAFactories();
     table = new ForwardingTable(
       ForwardingTableFixture.args(
         address(this),
         ROLLUP_VERSION,
         makeAddr("tableBeneficiary"),
-        ForwardingTableFixture.standardRows(IOxidePortal(address(portal)))
+        ForwardingTableFixture.standardRows(IOxidePortal(address(portal)), sipaFactories)
       )
     );
-    implementation = new DepositSIPA();
+    IForwardingTable.FactoryFees[] memory selfFees = new IForwardingTable.FactoryFees[](1);
+    selfFees[0] =
+      IForwardingTable.FactoryFees({sipaFactory: address(this), beneficiaryFee: 0, sweepTip: DEPOSIT_SWEEP_TIP});
+    table.addFactories(address(token), selfFees);
+    implementation = DepositSIPA(sipaFactories.deposit.IMPLEMENTATION());
 
     accountFactory = new OxideAccountFactory();
     (bootstrap, bootstrapKey) = makeAddrAndKey("bootstrap");
@@ -527,6 +540,14 @@ contract DepositSIPATest is Test {
 }
 
 contract DepositSIPAStableSettleTest is Test {
+  function _deploySIPAFactories() internal returns (SIPAFactories memory) {
+    return SIPAFactoriesLib.deploy(
+      INameRegistry(makeAddr("nameRegistry")),
+      IOxideAccountFactory(makeAddr("accountFactory")),
+      INamePortal(makeAddr("namePortal"))
+    );
+  }
+
   uint256 internal constant ROLLUP_VERSION = 7;
   bytes32 internal constant RECIPIENT_HASH = keccak256("recipient");
   uint256 internal constant AMOUNT_6DEC = 1000e6;
@@ -536,6 +557,7 @@ contract DepositSIPAStableSettleTest is Test {
 
   MockCurve3Pool internal threePool;
   MockDepositPortal internal daiPortal;
+  SIPAFactories internal sipaFactories;
   ForwardingTable internal table;
   DepositSIPA internal implementation;
 
@@ -548,15 +570,16 @@ contract DepositSIPAStableSettleTest is Test {
     MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000e18);
 
     daiPortal = new MockDepositPortal(DAI, ROLLUP_VERSION);
+    sipaFactories = _deploySIPAFactories();
     table = new ForwardingTable(
       ForwardingTableFixture.args(
         address(this),
         ROLLUP_VERSION,
         makeAddr("tableBeneficiary"),
-        ForwardingTableFixture.standardRows(IOxidePortal(address(daiPortal)))
+        ForwardingTableFixture.standardRows(IOxidePortal(address(daiPortal)), sipaFactories)
       )
     );
-    implementation = new DepositSIPA();
+    implementation = DepositSIPA(sipaFactories.deposit.IMPLEMENTATION());
   }
 
   function test_usdcSweepSwapsIntoDaiBeforeTheDeposit() public {
@@ -668,9 +691,11 @@ contract DepositSIPAStableSettleTest is Test {
 
   function _listUsdc() internal returns (MockDepositPortal usdcPortal) {
     usdcPortal = new MockDepositPortal(USDC, ROLLUP_VERSION);
-    IForwardingTable.IntentFees[] memory intents = new IForwardingTable.IntentFees[](1);
-    intents[0] = IForwardingTable.IntentFees({intent: Intents.DEPOSIT, beneficiaryFee: 0, sweepTip: USDC_SWEEP_TIP});
-    table.addRow(address(USDC), IOxidePortal(address(usdcPortal)), intents);
+    IForwardingTable.FactoryFees[] memory fees = new IForwardingTable.FactoryFees[](1);
+    fees[0] = IForwardingTable.FactoryFees({
+      sipaFactory: address(sipaFactories.deposit), beneficiaryFee: 0, sweepTip: USDC_SWEEP_TIP
+    });
+    table.addRow(address(USDC), IOxidePortal(address(usdcPortal)), fees);
   }
 
   function _intent() internal pure returns (bytes memory) {

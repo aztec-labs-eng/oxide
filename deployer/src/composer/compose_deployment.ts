@@ -28,6 +28,7 @@ import {
   bridgeRole,
   feeTokenRow,
   forwardingTableUnit,
+  liveShape,
   readLiveRow,
   rowKeyPattern,
   sameRow,
@@ -70,7 +71,7 @@ import {
   sameRef,
 } from '../lib/unit_record.js';
 import { type AccountsReceipt, accountsUnit } from '../names/accounts.js';
-import { type NameCoreReceipt, nameCoreSeed, nameCoreUnit } from '../names/name_core.js';
+import { type NameCoreReceipt, nameCoreSeed, nameCoreSipaFactories, nameCoreUnit } from '../names/name_core.js';
 import { type OperatorReceipt, operatorGatewayUrl, operatorUnit } from '../resolver/operator.js';
 import { type FleetReceipt, fleetUnit } from '../tee/fleet_record.js';
 import { type HostRelease, parseHostRelease } from '../tee/host_release.js';
@@ -166,7 +167,9 @@ export type AppEntry = ChannelEntry & {
   accountMetadataRegistry: string;
   registrationController: string;
   namePortal: string;
-  sipaFactory: string;
+  depositSIPAFactory: string;
+  registrationSIPAFactory: string;
+  addPasskeySIPAFactory: string;
   sipaRecoveryProtocol: 'account';
   depositSIPAImplementation: string;
   registrationSIPAImplementation: string;
@@ -463,13 +466,14 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
     "forwarding-table reference is not the forwarding table's current revision",
   );
   requireCurrentRevision(store, operatorUnit, operator.id, request.operator, "operator reference is not the operator's current revision");
-  // name-core is bound to its accounts, and serves this exact table revision: it approved it and holds its subsidies.
+  // name-core is bound to its accounts, and the table keys its fees by the factories of this exact name-core revision.
   requireSatisfied(nameCore.requires.accounts, request.accounts, accounts, 'name-core is bound to other accounts');
+  nameCoreSipaFactories(nameCore);
   requireSatisfied(
-    nameCore.requires.forwardingTable,
-    request.forwardingTable,
-    forwardingTable,
-    'name-core serves another forwarding-table revision',
+    forwardingTable.requires.nameCore,
+    request.nameCore,
+    nameCore,
+    'the forwarding table keys its fees by the factories of another name-core revision',
   );
   if (nameCore.requires.channel)
     requireSatisfied(nameCore.requires.channel, request.channel, channel, 'name-core is bound to another channel');
@@ -483,6 +487,7 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
   for (const { key, ref, bridge, seed } of bridges) {
     const row = forwardingTable.rows[key!]!;
     requireSatisfied(forwardingTable.requires[bridgeRole(key!)], ref, bridge, `row ${key} serves another bridge than ${bridge.id}`);
+    requireSatisfied(nameCore.requires[bridgeRole(key!)], ref, bridge, `name-core binds another bridge than ${bridge.id} for row ${key}`);
     requireValue(equalHex(row.portal, bridge.portal), `row ${key} routes to another Portal than ${bridge.id}`);
     requireValue(equalHex(row.token, seed.underlyingAddress), `row ${key} lists another token than the Portal holds`);
   }
@@ -592,6 +597,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
   };
   if (!records.accounts || !records.nameCore || !records.forwardingTable || !records.operator) return channelEntry;
   const { accounts, nameCore, forwardingTable, operator } = records;
+  const sipaFactories = nameCoreSipaFactories(nameCore);
   const publicUrl = stringField(record(operator.runtime, 'operator runtime').public_url, 'resolver public URL', /^https:\/\/[^@]+$/);
   return {
     ...channelEntry,
@@ -599,11 +605,13 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     accountMetadataRegistry: accounts.contracts.accountMetadataRegistry,
     registrationController: nameCore.contracts.registrationController,
     namePortal: nameCore.contracts.namePortal,
-    sipaFactory: nameCore.contracts.sipaFactory,
+    depositSIPAFactory: sipaFactories.deposit,
+    registrationSIPAFactory: sipaFactories.registration,
+    addPasskeySIPAFactory: sipaFactories.add_passkey,
     sipaRecoveryProtocol: 'account',
-    depositSIPAImplementation: nameCore.contracts.depositSIPA,
-    registrationSIPAImplementation: nameCore.contracts.registrationSIPA,
-    addPasskeySIPAImplementation: nameCore.contracts.addPasskeySIPA ?? zeroAddress,
+    depositSIPAImplementation: nameCore.contracts.depositSIPA!,
+    registrationSIPAImplementation: nameCore.contracts.registrationSIPA!,
+    addPasskeySIPAImplementation: nameCore.contracts.addPasskeySIPA!,
     forwardingTable: forwardingTable.table,
     feeToken: nameCoreSeed(nameCore).feeTokenAddress,
     sipaResolver: nameCore.contracts.resolver,
@@ -1163,17 +1171,17 @@ async function liveFull(records: Records, rpc: string, smoke: Json | undefined, 
       live.publicKey.y.toString() === operator!.entry.publicKey.y,
     'the live operator entry differs from the operator receipt',
   );
-  // The table is approved on the factory and still routes each row to the Portal its receipt recorded.
+  // The Resolver approves the table, and the table still routes each row to the Portal and fees its receipt recorded.
   const table = forwardingTable!;
   requireEqual(
-    call(rpc, nameCore!.contracts.sipaFactory, 'approvedTable(address)(bool)', [table.table]),
+    call(rpc, nameCore!.contracts.resolver, 'approvedTable(address)(bool)', [table.table]),
     'true',
     'forwarding-table approval',
   );
   const client = createPublicClient({ transport: http(rpc) });
   for (const [key, row] of Object.entries(table.rows)) {
-    const liveRow = await readLiveRow(client, table.table as Address, row.token as Address);
-    requireValue(sameRow(liveRow, { portal: row.portal, intents: row.intents }), `forwarding-table row ${key} moved on chain`);
+    const liveRow = await readLiveRow(client, table.table as Address, row.token as Address, Object.keys(row.factories));
+    requireValue(sameRow(liveRow, liveShape(row.portal, row.factories)), `forwarding-table row ${key} moved on chain`);
   }
   if (!smoke) return;
   warnings.push(...smokeWarnings(smoke));

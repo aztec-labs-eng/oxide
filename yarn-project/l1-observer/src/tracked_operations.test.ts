@@ -890,6 +890,7 @@ function escrowOperation(factory: Address, calldata: Hex, escrow = escrowOf(fact
 function sweepOf(sipa: Address): BroadcastL1Operation {
   return buildSipaSweepOperation({
     sipa,
+    sipaFactory: FACTORY,
     sweepArgs: { token: TOKEN, relayer: FACTORY, intentData: '0x', proofs: '0x' },
     payoutToken: TOKEN,
     condition: L1OperationCondition.balance(EthAddress.fromString(TOKEN), EthAddress.fromString(sipa)),

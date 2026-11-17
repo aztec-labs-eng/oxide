@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-import {Intents} from "@periphery/Intent.sol";
 import {
   SweepGasCeilings,
   SWEEP_GAS_DEPOSIT_CEILING,
@@ -8,6 +7,8 @@ import {
   SWEEP_GAS_ADD_PASSKEY_CEILING
 } from "@test/helpers/SweepGasCeilings.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
+import {SafeCast} from "@oz/utils/math/SafeCast.sol";
+import {ISIPAFactory} from "@periphery/interfaces/ISIPAFactory.sol";
 
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
@@ -33,7 +34,6 @@ contract DepositSubsidyAdminTest is OxidePortalBase {
     assertEq(sm.PORTAL(), address(portal));
     assertEq(address(sm.EXECUTOR()), address(operationExecutor));
     assertEq(address(sm.TOKEN()), address(underlying));
-    assertEq(address(sm.SIPA_FACTORY()), address(sipaFactory));
     assertEq(sm.ROLLUP_VERSION(), portal.ROLLUP_VERSION());
   }
 
@@ -53,8 +53,7 @@ contract DepositSubsidyAdminTest is OxidePortalBase {
       address(portal),
       IOperationExecutor(address(operationExecutor)),
       AggregatorV3Interface(address(feed)),
-      sipaFactory,
-      SweepGasCeilings.initial()
+      SweepGasCeilings.initial(sipaFactories)
     );
   }
 
@@ -72,10 +71,13 @@ contract DepositSubsidyAdminTest is OxidePortalBase {
     _newSm(address(feed18));
   }
 
-  function test_GivenInitialCeilings_WhenConstructed_ThenEachIntentHasItsCeiling() external view {
-    assertEq(sm.$sweepGasCeilings(Intents.DEPOSIT), SWEEP_GAS_DEPOSIT_CEILING);
-    assertEq(sm.$sweepGasCeilings(Intents.REGISTRATION), SWEEP_GAS_REGISTRATION_CEILING);
-    assertEq(sm.$sweepGasCeilings(Intents.ADD_PASSKEY), SWEEP_GAS_ADD_PASSKEY_CEILING);
+  function test_GivenInitialCeilings_WhenConstructed_ThenEachFactoryIsListedWithItsCeiling() external view {
+    assertEq(SweepGasCeilings.gasOf(sm, depositSIPAFactory), SWEEP_GAS_DEPOSIT_CEILING);
+    assertEq(SweepGasCeilings.gasOf(sm, registrationSIPAFactory), SWEEP_GAS_REGISTRATION_CEILING);
+    assertEq(SweepGasCeilings.gasOf(sm, addPasskeySIPAFactory), SWEEP_GAS_ADD_PASSKEY_CEILING);
+    assertTrue(SweepGasCeilings.isListed(sm, depositSIPAFactory));
+    assertTrue(SweepGasCeilings.isListed(sm, registrationSIPAFactory));
+    assertTrue(SweepGasCeilings.isListed(sm, addPasskeySIPAFactory));
   }
 
   function test_GivenOwner_WhenSetDepositConfig_ThenStoresAndAnnounces() external {
@@ -97,16 +99,25 @@ contract DepositSubsidyAdminTest is OxidePortalBase {
 
   function test_GivenOwner_WhenSetSweepGasCeiling_ThenStoresAndEmits() external {
     vm.expectEmit(true, true, true, true, address(sm));
-    emit DepositSubsidy.SweepGasCeilingSet(Intents.ADD_PASSKEY, 900_000);
+    emit DepositSubsidy.SweepGasCeilingSet(addPasskeySIPAFactory, 900_000);
     vm.prank(OWNER);
-    sm.setSweepGasCeiling(Intents.ADD_PASSKEY, 900_000);
+    sm.setSweepGasCeiling(addPasskeySIPAFactory, 900_000);
 
-    assertEq(sm.$sweepGasCeilings(Intents.ADD_PASSKEY), 900_000);
+    assertEq(SweepGasCeilings.gasOf(sm, addPasskeySIPAFactory), 900_000);
+  }
+
+  function test_GivenOwner_WhenSetZeroSweepGasCeiling_ThenTheFactoryStaysListed() external {
+    ISIPAFactory next = ISIPAFactory(makeAddr("nextFactory"));
+    vm.prank(OWNER);
+    sm.setSweepGasCeiling(next, 0);
+
+    assertTrue(SweepGasCeilings.isListed(sm, next), "a zero ceiling lists the factory without a subsidy");
+    assertEq(SweepGasCeilings.gasOf(sm, next), 0);
   }
 
   function test_GivenNonOwner_WhenSetSweepGasCeiling_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    sm.setSweepGasCeiling(Intents.ADD_PASSKEY, 900_000);
+    sm.setSweepGasCeiling(addPasskeySIPAFactory, 900_000);
   }
 
   function test_GivenOwner_WhenDefundCalled_ThenTransfersFullBalanceToOwner() external {
@@ -132,8 +143,7 @@ contract DepositSubsidyAdminTest is OxidePortalBase {
       address(portal),
       IOperationExecutor(address(operationExecutor)),
       AggregatorV3Interface(_feed),
-      sipaFactory,
-      SweepGasCeilings.initial()
+      SweepGasCeilings.initial(sipaFactories)
     );
   }
 }

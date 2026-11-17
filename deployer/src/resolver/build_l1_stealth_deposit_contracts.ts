@@ -25,7 +25,7 @@ export function buildL1StealthDepositContracts(args: string[]): void {
       '--sizes',
       '--out',
       artifacts,
-      'src/periphery/SIPAFactory.sol',
+      'src/periphery/DepositSIPAFactory.sol',
       'src/periphery/ForwardingTable.sol',
       'src/periphery/DepositSIPA.sol',
       'src/periphery/DepositSubsidy.sol',

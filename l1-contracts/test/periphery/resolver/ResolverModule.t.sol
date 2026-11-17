@@ -6,12 +6,42 @@ import {Resolver} from "@periphery/Resolver.sol";
 import {IExtendedResolver} from "@periphery/interfaces/IExtendedResolver.sol";
 import {ISupportsInterface} from "@periphery/interfaces/ISupportsInterface.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 
 contract ResolverConstructionTest is RegistriesTestBase {
   function test_constructorWiresImmutables() public view {
     assertEq(address(resolver.NAME_REGISTRY()), address(nameRegistry));
-    assertEq(address(resolver.SIPA_FACTORY()), address(sipaFactory));
+    assertEq(address(resolver.DEPOSIT_SIPA_FACTORY()), address(depositSIPAFactory));
     assertEq(address(resolver.VERIFIER()), address(verifier));
+  }
+
+  function test_ownerApprovesAndRevokesATable() public {
+    IForwardingTable table = IForwardingTable(makeAddr("nextTable"));
+    vm.expectEmit(address(resolver));
+    emit Resolver.TableApproved(address(table));
+    vm.prank(registryOwner);
+    resolver.approveTable(table);
+    assertTrue(resolver.approvedTable(address(table)));
+
+    vm.expectEmit(address(resolver));
+    emit Resolver.TableRevoked(address(table));
+    vm.prank(registryOwner);
+    resolver.revokeTable(table);
+    assertFalse(resolver.approvedTable(address(table)));
+  }
+
+  function test_approveTableRejectsTheZeroTable() public {
+    vm.prank(registryOwner);
+    vm.expectRevert(Errors.Resolver__ZeroTable.selector);
+    resolver.approveTable(IForwardingTable(address(0)));
+  }
+
+  function test_aNonOwnerCannotApproveOrRevokeATable() public {
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
+    resolver.approveTable(IForwardingTable(makeAddr("nextTable")));
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
+    resolver.revokeTable(forwardingTable);
   }
 
   function test_supportsInterface() public view {
@@ -50,7 +80,7 @@ contract ResolverPointerTest is RegistriesTestBase {
   }
 
   function test_oldModuleStillResolvesAfterLatestMoves() public {
-    Resolver newModule = new Resolver(nameRegistry, sipaFactory, verifier);
+    Resolver newModule = new Resolver(nameRegistry, depositSIPAFactory, verifier, registryOwner);
     vm.prank(registryOwner);
     nameRegistry.updateResolver(address(newModule));
 
@@ -59,7 +89,7 @@ contract ResolverPointerTest is RegistriesTestBase {
   }
 
   function test_newModuleResolvesExistingRecords() public {
-    Resolver newModule = new Resolver(nameRegistry, sipaFactory, verifier);
+    Resolver newModule = new Resolver(nameRegistry, depositSIPAFactory, verifier, registryOwner);
     vm.prank(registryOwner);
     nameRegistry.updateResolver(address(newModule));
 

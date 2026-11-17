@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Math} from "@oz/utils/math/Math.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
-import {Intent} from "@periphery/Intent.sol";
+import {ISIPAFactory} from "@periphery/interfaces/ISIPAFactory.sol";
 import {USDC, USDT} from "@periphery/ThreePoolLib.sol";
 import {DepositSubsidySetup, SubsidyMath} from "@test/subsidy-check/subsidies/SubsidySetup.sol";
 import {DepositSubsidyHarness} from "@test/subsidy-check/subsidies/SubsidyHarnesses.sol";
@@ -172,42 +172,44 @@ contract DepositSubsidyMeterTest is DepositSubsidySetup {
     }
   }
 
-  function testFuzz_GivenACeilingOfZero_ThenEveryTokenGetsAZeroCeiling(uint8 _intent, address _other) external {
-    Intent intent = Intent.wrap(_intent);
+  function testFuzz_GivenACeilingOfZero_ThenEveryTokenGetsAZeroCeiling(address _factory, address _other) external {
+    ISIPAFactory factory = ISIPAFactory(_factory);
     vm.prank(OWNER);
-    subsidy.setSweepGasCeiling(intent, 0);
+    subsidy.setSweepGasCeiling(factory, 0);
     address[4] memory tokens = [address(token), address(USDC), address(USDT), _other];
     for (uint256 i = 0; i < tokens.length; i++) {
-      assertEq(subsidy.exposedSweepGasCeilingFor(intent, tokens[i], false), 0, "a ceiling of 0 grows for a resweep");
-      assertEq(subsidy.exposedSweepGasCeilingFor(intent, tokens[i], true), 0, "a ceiling of 0 grows for a deploy");
+      assertEq(subsidy.exposedSweepGasCeilingFor(factory, tokens[i], false), 0, "a ceiling of 0 grows for a resweep");
+      assertEq(subsidy.exposedSweepGasCeilingFor(factory, tokens[i], true), 0, "a ceiling of 0 grows for a deploy");
     }
   }
 
-  function testFuzz_GivenATokenThatItDoesNotRoute_ThenTheCeilingIsZero(uint8 _intent, uint256 _ceiling, uint256 _seed)
-    external
-  {
-    Intent intent = Intent.wrap(_intent);
+  function testFuzz_GivenATokenThatItDoesNotRoute_ThenTheCeilingIsZero(
+    address _factory,
+    uint256 _ceiling,
+    uint256 _seed
+  ) external {
+    ISIPAFactory factory = ISIPAFactory(_factory);
     vm.prank(OWNER);
-    subsidy.setSweepGasCeiling(intent, bound(_ceiling, 1, 2 ** 32));
+    subsidy.setSweepGasCeiling(factory, bound(_ceiling, 1, 2 ** 32));
     address unrouted = address(uint160(uint256(keccak256(abi.encode(_seed, "unrouted")))));
-    assertEq(subsidy.exposedSweepGasCeilingFor(intent, unrouted, false), 0, "an unrouted token gets a ceiling");
-    assertEq(subsidy.exposedSweepGasCeilingFor(intent, unrouted, true), 0, "an unrouted deploy gets a ceiling");
+    assertEq(subsidy.exposedSweepGasCeilingFor(factory, unrouted, false), 0, "an unrouted token gets a ceiling");
+    assertEq(subsidy.exposedSweepGasCeilingFor(factory, unrouted, true), 0, "an unrouted deploy gets a ceiling");
   }
 
   function test_GivenARoutedToken_ThenTheCeilingAddsItsAllowances() external {
-    Intent intent = Intent.wrap(1);
+    ISIPAFactory factory = ISIPAFactory(makeAddr("factory"));
     vm.prank(OWNER);
-    subsidy.setSweepGasCeiling(intent, 290_000);
+    subsidy.setSweepGasCeiling(factory, 290_000);
     uint256 deploy = subsidy.SWEEP_GAS_DEPLOY_ALLOWANCE();
-    assertEq(subsidy.exposedSweepGasCeilingFor(intent, address(token), false), 290_000, "token resweep");
-    assertEq(subsidy.exposedSweepGasCeilingFor(intent, address(token), true), 290_000 + deploy, "token deploy");
+    assertEq(subsidy.exposedSweepGasCeilingFor(factory, address(token), false), 290_000, "token resweep");
+    assertEq(subsidy.exposedSweepGasCeilingFor(factory, address(token), true), 290_000 + deploy, "token deploy");
     assertEq(
-      subsidy.exposedSweepGasCeilingFor(intent, address(USDC), false),
+      subsidy.exposedSweepGasCeilingFor(factory, address(USDC), false),
       290_000 + subsidy.SWEEP_GAS_SWAP_USDC_HOP(),
       "USDC resweep"
     );
     assertEq(
-      subsidy.exposedSweepGasCeilingFor(intent, address(USDT), true),
+      subsidy.exposedSweepGasCeilingFor(factory, address(USDT), true),
       290_000 + deploy + subsidy.SWEEP_GAS_SWAP_USDT_HOP(),
       "USDT deploy"
     );
@@ -266,34 +268,36 @@ contract DepositSubsidyMeterTest is DepositSubsidySetup {
     );
   }
 
-  function testFuzz_GivenACeilingForEachIntent_ThenEachIntentGetsItsOwn(
-    uint8 _intent,
+  function testFuzz_GivenACeilingForEachFactory_ThenEachFactoryGetsItsOwn(
+    address _factory,
     uint256 _step,
     uint256 _ceiling,
     uint256 _otherCeiling,
     bool _deployed
   ) external {
-    Intent intent = Intent.wrap(_intent);
-    Intent other = Intent.wrap(uint8((uint256(_intent) + bound(_step, 1, 255)) % 256));
+    ISIPAFactory factory = ISIPAFactory(_factory);
+    ISIPAFactory other = ISIPAFactory(address(uint160(_factory) ^ uint160(bound(_step, 1, type(uint160).max))));
     uint256 ceiling = bound(_ceiling, 1, 2 ** 32);
     uint256 otherCeiling = bound(_otherCeiling, 1, 2 ** 32);
     vm.startPrank(OWNER);
-    subsidy.setSweepGasCeiling(intent, ceiling);
+    subsidy.setSweepGasCeiling(factory, ceiling);
     subsidy.setSweepGasCeiling(other, otherCeiling);
     vm.stopPrank();
 
     uint256 deploy = _deployed ? subsidy.SWEEP_GAS_DEPLOY_ALLOWANCE() : 0;
-    assertEq(subsidy.exposedSweepGasCeilingFor(intent, address(token), _deployed), ceiling + deploy, "intent");
-    assertEq(subsidy.exposedSweepGasCeilingFor(other, address(token), _deployed), otherCeiling + deploy, "other intent");
+    assertEq(subsidy.exposedSweepGasCeilingFor(factory, address(token), _deployed), ceiling + deploy, "factory");
     assertEq(
-      subsidy.exposedSweepGasCeilingFor(intent, address(USDC), _deployed),
+      subsidy.exposedSweepGasCeilingFor(other, address(token), _deployed), otherCeiling + deploy, "other factory"
+    );
+    assertEq(
+      subsidy.exposedSweepGasCeilingFor(factory, address(USDC), _deployed),
       ceiling + deploy + subsidy.SWEEP_GAS_SWAP_USDC_HOP(),
-      "intent through USDC"
+      "factory through USDC"
     );
     assertEq(
       subsidy.exposedSweepGasCeilingFor(other, address(USDT), _deployed),
       otherCeiling + deploy + subsidy.SWEEP_GAS_SWAP_USDT_HOP(),
-      "other intent through USDT"
+      "other factory through USDT"
     );
   }
 

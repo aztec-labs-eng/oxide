@@ -2,11 +2,11 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 
 /**
- * One SIPA generation: the factory, the deposit implementation and the deposit subsidies that a deployment used
+ * One SIPA generation: the deposit factory, its implementation and the deposit subsidies that a deployment used
  * together. A deployment can replace these contracts in place. An address keeps the generation that it was derived
  * from, so a sweep must use the contracts of that generation. The broadcaster finds the generation of a SIPA by
- * computing its address from each generation. It accepts a subsidy only when the chain confirms that the subsidy is
- * bound to the factory, the payout token and the portal of the sweep. Thus an extra subsidy is safe, but a list that
+ * computing its address from each generation. It accepts a subsidy only when the chain confirms that the subsidy
+ * serves the factory, the payout token and the portal of the sweep. Thus an extra subsidy is safe, but a list that
  * drops a generation leaves the addresses of that generation unswept.
  */
 export interface SipaGeneration {
@@ -52,7 +52,7 @@ function objectArray(value: unknown, where: string): Json[] {
 
 /** The SIPA contracts of a deployment at one point in its history. Bridges are keyed by bridge ID. */
 interface DeploymentState {
-  sipaFactory?: EthAddress;
+  depositFactory?: EthAddress;
   depositImplementation?: EthAddress;
   subsidies: Map<string, EthAddress>;
   /** Subsidies of revision bridges that have no bridge ID, so they cannot replace a known bridge. */
@@ -61,8 +61,8 @@ interface DeploymentState {
 
 /** Applies the fields that an entry or a revision holds. A revision holds only the values that changed. */
 function apply(state: DeploymentState, value: Json, where: string): void {
-  if ('sipaFactory' in value) {
-    state.sipaFactory = addressField(value, 'sipaFactory', where);
+  if ('depositSIPAFactory' in value) {
+    state.depositFactory = addressField(value, 'depositSIPAFactory', where);
   }
   if ('depositSIPAImplementation' in value) {
     state.depositImplementation = addressField(value, 'depositSIPAImplementation', where);
@@ -85,11 +85,11 @@ function apply(state: DeploymentState, value: Json, where: string): void {
 }
 
 function generationOf(state: DeploymentState): SipaGeneration | undefined {
-  if (!state.sipaFactory || state.sipaFactory.isZero() || !state.depositImplementation) {
+  if (!state.depositFactory || state.depositFactory.isZero() || !state.depositImplementation) {
     return undefined;
   }
   return {
-    sipaFactory: state.sipaFactory,
+    sipaFactory: state.depositFactory,
     depositImplementation: state.depositImplementation,
     depositSubsidies: [...state.subsidies.values(), ...state.unplacedSubsidies].filter(subsidy => !subsidy.isZero()),
   };

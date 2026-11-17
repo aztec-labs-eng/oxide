@@ -39,7 +39,7 @@ variable "image_digest" {
 }
 variable "name_registry_address" { type = string }
 variable "resolver_address" { type = string }
-variable "sipa_factory_address" { type = string }
+variable "deposit_sipa_factory_address" { type = string }
 variable "operation_executor_address" { type = string }
 variable "broadcaster_address" { type = string }
 variable "deposit_subsidies" {
@@ -48,7 +48,7 @@ variable "deposit_subsidies" {
   default     = {}
 }
 variable "deployment_manifest_url" {
-  description = "The environment deployment manifest. The watcher reads the SIPA contracts of earlier generations from it. Empty: the watcher sweeps only addresses of sipa_factory_address."
+  description = "The environment deployment manifest. The watcher reads the SIPA contracts of earlier generations from it. Empty: the watcher sweeps only addresses of deposit_sipa_factory_address."
   type        = string
   default     = ""
   validation {

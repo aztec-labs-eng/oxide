@@ -1,7 +1,7 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 
-import { SipaIntent, readSIPAImplementation } from '@oxide/l1-contracts';
+import { readSIPAImplementation } from '@oxide/l1-contracts';
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 import { redactedHttp } from '@oxide/oxide-lib/redacted_http.js';
 import type { CursorStore } from '@oxide/watcher-lib/cursor';
@@ -62,8 +62,9 @@ export class ResolverService {
       : undefined;
     const broadcaster = new SipaBroadcaster(sipaBroadcaster, {
       publicClient,
-      sipaFactory: config.sipaFactoryAddress,
-      depositSIPAImplementationFor: () => depositImplementation(publicClient, config.sipaFactoryAddress.toString()),
+      depositSIPAFactory: config.depositSIPAFactoryAddress,
+      depositSIPAImplementationFor: () =>
+        depositImplementation(publicClient, config.depositSIPAFactoryAddress.toString()),
       manifestGenerations: manifest && ((chainId, refresh) => manifest.get(chainId, refresh)),
     });
     const node = createNodeClient({ url: sipaBroadcaster.aztecNodeUrl, apiKey: sipaBroadcaster.aztecNodeApiKey });
@@ -158,15 +159,12 @@ export class ResolverService {
   }
 }
 
-/** The deposit implementation that the factory uses now. Not memoized, because the factory owner can point the deposit
- *  intent to a new implementation. When the factory has none, no sweep can reach the address, so this refuses rather
- *  than broadcasting against the zero address. */
+/** The implementation that the deposit factory deployed. The factory never changes it, but a failed read is tried
+ *  again on the next sweep, so it is read each time. */
 async function depositImplementation(publicClient: PublicClient, sipaFactory: Address): Promise<EthAddress> {
-  const implementation = EthAddress.fromString(
-    await readSIPAImplementation(publicClient, sipaFactory, SipaIntent.Deposit),
-  );
+  const implementation = EthAddress.fromString(await readSIPAImplementation(publicClient, sipaFactory));
   if (implementation.isZero()) {
-    throw new Error(`SIPAFactory ${sipaFactory} has no deposit implementation blessed`);
+    throw new Error(`deposit SIPA factory ${sipaFactory} has no implementation`);
   }
   return implementation;
 }

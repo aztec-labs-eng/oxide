@@ -3,7 +3,8 @@ pragma solidity >=0.8.27;
 
 import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
 import {SIPABase} from "./SIPABase.sol";
-import {SIPAFactory} from "./SIPAFactory.sol";
+import {ISIPA} from "./interfaces/ISIPA.sol";
+import {ISIPAFactory} from "./interfaces/ISIPAFactory.sol";
 import {IOxideAccountFactory} from "./interfaces/IOxideAccountFactory.sol";
 import {INameRegistry, DomainAuth} from "./interfaces/INameRegistry.sol";
 import {INamePortal} from "./interfaces/INamePortal.sol";
@@ -19,9 +20,8 @@ import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {Intents} from "@periphery/Intent.sol";
 
-contract RegistrationController is IRegistrationController, IAccountMetadataController, EIP712 {
+contract RegistrationController is IRegistrationController, IAccountMetadataController, EIP712, Ownable {
   bytes32 private constant SIGNED_TERMS_TYPEHASH = keccak256(
     "SignedTerms(bytes32 nameHash,address owner,uint256 fee,uint256 minDeposit,uint256 nonce,uint256 deadline)"
   );
@@ -32,7 +32,6 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
   uint256 public constant R1_INSTALL_CALL_GAS_PER_WORD = 145_000;
 
   INameRegistry public immutable NAME_REGISTRY;
-  address public immutable override SIPA_FACTORY;
   IOxideAccountFactory public immutable ACCOUNT_FACTORY;
   INamePortal public immutable NAME_PORTAL;
   IERC20 public immutable FEE_TOKEN;
@@ -45,39 +44,51 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
 
   mapping(uint256 => bool) public usedTermsNonces;
 
+  mapping(address sipaFactory => bool allowed) public isRegistrationFactory;
+
   event BeneficiaryAdded(uint256 indexed beneficiaryId, address indexed beneficiary);
+  event RegistrationFactorySet(address indexed sipaFactory, bool allowed);
   event TermsApplied(
     address indexed owner, bytes32 indexed nameHash, uint256 fee, uint256 minDeposit, uint256 nonce, uint256 deadline
   );
 
   constructor(
+    address initialOwner,
     INameRegistry nameRegistry,
-    SIPAFactory sipaFactory,
+    ISIPAFactory registrationSIPAFactory,
     IOxideAccountFactory accountFactory,
     INamePortal namePortal,
     IERC20 feeToken,
     uint256 registrationMin,
     uint256 registrationFee,
     address initialBeneficiary
-  ) EIP712("Oxide RegistrationController", "1") {
+  ) EIP712("Oxide RegistrationController", "1") Ownable(initialOwner) {
     require(address(nameRegistry) != address(0), Errors.RegistrationController__ZeroNameRegistry());
-    require(address(sipaFactory) != address(0), Errors.RegistrationController__ZeroSIPAFactory());
     require(address(accountFactory) != address(0), Errors.RegistrationController__ZeroAccountFactory());
     require(address(namePortal) != address(0), Errors.RegistrationController__ZeroNamePortal());
     require(address(feeToken) != address(0), Errors.RegistrationController__ZeroFeeToken());
     NAME_REGISTRY = nameRegistry;
-    SIPA_FACTORY = address(sipaFactory);
     ACCOUNT_FACTORY = accountFactory;
     NAME_PORTAL = namePortal;
     FEE_TOKEN = feeToken;
     REGISTRATION_MIN = registrationMin;
     REGISTRATION_FEE = registrationFee;
     _addBeneficiary(initialBeneficiary);
+    _setRegistrationFactory(address(registrationSIPAFactory), true);
   }
 
-  function addBeneficiary(address beneficiary) external returns (uint256 beneficiaryId) {
-    require(msg.sender == Ownable(address(NAME_REGISTRY)).owner(), Errors.RegistrationController__NotRegistryOwner());
+  function addBeneficiary(address beneficiary) external onlyOwner returns (uint256 beneficiaryId) {
     beneficiaryId = _addBeneficiary(beneficiary);
+  }
+
+  function setRegistrationFactory(address sipaFactory, bool allowed) external onlyOwner {
+    _setRegistrationFactory(sipaFactory, allowed);
+  }
+
+  function _setRegistrationFactory(address sipaFactory, bool allowed) internal {
+    require(sipaFactory != address(0), Errors.RegistrationController__ZeroSIPAFactory());
+    isRegistrationFactory[sipaFactory] = allowed;
+    emit RegistrationFactorySet(sipaFactory, allowed);
   }
 
   function metadataStateHash(address owner) public view virtual override returns (bytes32) {
@@ -216,8 +227,9 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
   }
 
   function _requireRegistrationSIPA(address caller, bytes calldata registrationData) internal view {
+    address sipaFactory = ISIPA(caller).SIPA_FACTORY();
     require(
-      SIPAFactory(SIPA_FACTORY).sipaIntentOf(caller) == Intents.REGISTRATION,
+      isRegistrationFactory[sipaFactory] && ISIPAFactory(sipaFactory).isSIPA(caller),
       Errors.RegistrationController__CallerNotSIPA(caller)
     );
 

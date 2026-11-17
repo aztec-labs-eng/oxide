@@ -15,9 +15,10 @@ import {
   type ResolverOperatorArg,
   type SIPAImplementations,
   type UserRecordArg,
-  blessForwardingTable,
+  approveForwardingTable,
   buildR1InstallUserOp,
   claimName,
+  defaultForwardingTableFees,
   deployAccount,
   deployAccountMetadataRegistry,
   deployNamePortal,
@@ -25,7 +26,6 @@ import {
   deployOxideAccountFactory,
   deployRegistrationController,
   deployResolverVerifierAndZkTranscriptLib,
-  deploySIPAImplementations,
   deploySIPAResolver,
   encodeDepositIntentData,
   encodeSetUserRecord,
@@ -37,8 +37,10 @@ import {
   handleOps,
   hasUserRecord,
   predictSIPA,
+  readApprovedTable,
   readMetadataStateHash,
   readResolverOperator,
+  readSIPAImplementations,
   readUserAddress,
   setResolverOperator,
   setUserRecord,
@@ -256,6 +258,8 @@ async function stopSetups(setup: RollupSetup | undefined, sourceSetup: RollupSet
  */
 export class MetadataMigrationHarness {
   private resolver?: Promise<Address>;
+  /** The destination tables, which the destination resolver approves once it exists. */
+  private readonly destinationTables: Address[] = [];
 
   private constructor(
     readonly sourceSetup: RollupSetup,
@@ -264,7 +268,7 @@ export class MetadataMigrationHarness {
     readonly chainId: bigint,
     readonly rollupVersion: bigint,
     readonly nameRegistry: Address,
-    readonly sipaFactory: Address,
+    readonly sipaFactories: { depositSIPAFactory: Address; registrationSIPAFactory: Address },
     readonly accountFactory: Address,
     readonly broadcaster: BroadcasterContract,
     readonly notification: NameNotificationTestContract,
@@ -351,7 +355,7 @@ export class MetadataMigrationHarness {
       BigInt(deployL1ContractsValues.l1Client.chain.id),
       BigInt(deployL1ContractsValues.rollupVersion),
       sourceSetup.nameRegistry.toString() as Address,
-      sourceSetup.sipaFactory.toString() as Address,
+      sourceSetup.sipaFactories,
       accountFactory,
       broadcaster,
       notification,
@@ -520,10 +524,10 @@ export class MetadataMigrationHarness {
       tempDirPrefix: 'oxide-metadata-migration-',
       relayerPrivateKey: RELAYER_KEY,
       teeSigner: source.signer,
-      // The NameRegistry and the SIPAFactory come from the source setup, not from the destination setup.
+      // The NameRegistry and the SIPA factories come from the source setup, not from the destination setup.
       deployment: relayerDeploymentFor(destination, this.setup, {
         nameRegistry: this.nameRegistry,
-        sipaFactory: this.sipaFactory,
+        depositSIPAFactory: this.sipaFactories.depositSIPAFactory,
         accountMetadataRegistry: destinationRegistry,
         broadcaster: this.broadcaster.address.toString(),
         depositSubsidy: destination.depositSubsidyAddress.toString(),
@@ -557,7 +561,10 @@ export class MetadataMigrationHarness {
     return this.resolver;
   }
 
-  /** Deploys the SIPA resolver with its verifier and makes it the NameRegistry resolver. */
+  /**
+   * Deploys the SIPA resolver with its verifier, approves each destination table on it, and makes it the NameRegistry
+   * resolver.
+   */
   private async deployDestinationResolver(): Promise<Address> {
     const { l1Client } = this.setup.context.deployL1ContractsValues;
     const { verifier } = await deployResolverVerifierAndZkTranscriptLib(l1Client, this.publicClient);
@@ -565,32 +572,38 @@ export class MetadataMigrationHarness {
       l1Client,
       this.publicClient,
       this.nameRegistry,
-      this.sipaFactory,
+      this.sipaFactories.depositSIPAFactory,
       verifier,
+      l1Client.account.address,
     );
+    for (const table of this.destinationTables) {
+      await this.approveDestinationTable(resolver, table);
+    }
     await updateResolver(l1Client, this.publicClient, this.nameRegistry, resolver);
     return resolver;
   }
 
+  /** Approves `table` on `resolver`, unless it is approved already. */
+  private async approveDestinationTable(resolver: Address, table: Address): Promise<void> {
+    if (!(await readApprovedTable(this.publicClient, resolver, table))) {
+      const { l1Client } = this.setup.context.deployL1ContractsValues;
+      await approveForwardingTable(l1Client, this.publicClient, resolver, table);
+    }
+  }
+
   /** The recipient commitment and the deposit SIPA that today's resolution for `nonce` must return. */
-  async expectedResolution(
-    fixture: Pick<NameRecord, 'recipient' | 'owner' | 'implementations' | 'forwardingTable'>,
-    nonce: number,
-  ) {
-    const { recipient, owner, implementations, forwardingTable } = fixture;
+  async expectedResolution(fixture: Pick<NameRecord, 'recipient' | 'owner' | 'forwardingTable'>, nonce: number) {
+    const { recipient, owner, forwardingTable } = fixture;
     const day = Number((await this.publicClient.getBlock()).timestamp / SECONDS_PER_DAY);
     const salt = computeSharedSecretSalt(USER_PUBLIC_KEY, CIRCUIT_RESOLVER_PRIVATE_KEY, day, nonce);
     const commitment = bytesToHex((await computeRecipientCommitment(salt, recipient)).toBuffer());
-    const predicted = await predictSIPA(
-      this.publicClient,
-      this.sipaFactory,
-      implementations.depositSIPAImplementation,
-      keccak256(encodeDepositIntentData(commitment)),
-      deriveRecoveryCommitment(salt, EthAddress.fromString(owner)).toString() as Hex,
-      this.rollupVersion,
-      true,
+    const predicted = await predictSIPA(this.publicClient, this.sipaFactories.depositSIPAFactory, {
+      intentHash: keccak256(encodeDepositIntentData(commitment)),
+      recoveryCommitment: deriveRecoveryCommitment(salt, EthAddress.fromString(owner)).toString() as Hex,
+      rollupVersion: this.rollupVersion,
+      resweepable: true,
       forwardingTable,
-    );
+    });
     return { day, commitment, predicted };
   }
 
@@ -630,6 +643,7 @@ export class MetadataMigrationHarness {
     const sourceTable = await deployTestForwardingTable(l1Client, this.publicClient, {
       rollupVersion: sourceRecord.rollupVersion,
       rows: [{ token, portal: source.portal }],
+      fees: defaultForwardingTableFees(this.sipaFactories),
     });
     const sourceOperator: ResolverOperatorArg = {
       publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
@@ -689,17 +703,15 @@ export class MetadataMigrationHarness {
     const forwardingTable = await deployTestForwardingTable(l1Client, this.publicClient, {
       rollupVersion: this.rollupVersion,
       rows: [{ token: destination.token.address, portal: destination.portal.address.toString() as Address }],
+      fees: defaultForwardingTableFees(this.sipaFactories),
     });
-    let implementations = existingImplementations;
-    if (implementations) {
-      await blessForwardingTable(l1Client, this.publicClient, this.sipaFactory, forwardingTable);
-    } else {
-      implementations = await deploySIPAImplementations(l1Client, this.publicClient, {
-        sipaFactory: this.sipaFactory,
-        forwardingTable,
-        nameRegistry: this.nameRegistry,
-      });
+    // The destination resolver resolves names to SIPAs on this table only once it approves the table.
+    this.destinationTables.push(forwardingTable);
+    if (this.resolver) {
+      await this.approveDestinationTable(await this.resolver, forwardingTable);
     }
+    const implementations =
+      existingImplementations ?? (await readSIPAImplementations(this.publicClient, this.sipaFactories));
     const operator: ResolverOperatorArg = {
       ...sourceOperator,
       l2Address: accounts[0].toString() as Hex,
@@ -724,8 +736,9 @@ export class MetadataMigrationHarness {
   ): Promise<{ destinationRegistry: Address; controller: Address }> {
     const { l1Client } = this.setup.context.deployL1ContractsValues;
     const controllerArgs = [
+      l1Client.account.address,
       this.nameRegistry,
-      this.sipaFactory,
+      this.sipaFactories.registrationSIPAFactory,
       this.accountFactory,
       namePortal,
       token,

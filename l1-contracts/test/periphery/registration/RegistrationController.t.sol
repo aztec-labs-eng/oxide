@@ -3,6 +3,9 @@ pragma solidity >=0.8.27;
 import {RegistrationTestBase} from "./RegistrationTestBase.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
+import {RegistrationSIPAFactory} from "@periphery/RegistrationSIPAFactory.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Clones} from "@oz/proxy/Clones.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -29,8 +32,57 @@ contract RegistrationControllerTest is RegistrationTestBase {
   function test_registerRejectsNonSIPACaller() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     bytes memory proofs = _proofs(registrationData);
-    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__CallerNotSIPA.selector, address(this)));
+    vm.expectRevert();
     registrationController.register(address(underlying), DEPOSIT, registrationData, proofs);
+  }
+
+  function test_registerRejectsASIPAOfAFactoryThatIsNotWhitelisted() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    bytes memory proofs = _proofs(registrationData);
+    RegistrationSIPAFactory other = new RegistrationSIPAFactory(INameRegistry(address(nameRegistry)));
+    address sipa = other.deploySIPA(keccak256(registrationData), regRecovery, ROLLUP_VERSION, true, forwardingTable);
+
+    vm.prank(sipa);
+    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__CallerNotSIPA.selector, sipa));
+    registrationController.register(address(underlying), DEPOSIT, registrationData, proofs);
+  }
+
+  function test_registerRejectsACloneThatTheWhitelistedFactoryDidNotDeploy() external {
+    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
+    bytes memory proofs = _proofs(registrationData);
+    bytes memory args = abi.encode(
+      SIPABase.Args({
+        intentHash: keccak256(registrationData),
+        recoveryCommitment: regRecovery,
+        rollupVersion: ROLLUP_VERSION,
+        resweepable: true,
+        table: forwardingTable
+      })
+    );
+    address clone = Clones.cloneWithImmutableArgs(registrationSIPAFactory.IMPLEMENTATION(), args);
+
+    vm.prank(clone);
+    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__CallerNotSIPA.selector, clone));
+    registrationController.register(address(underlying), DEPOSIT, registrationData, proofs);
+  }
+
+  function test_ownerSetsARegistrationFactory() external {
+    address factory = makeAddr("factory");
+
+    vm.expectEmit(address(registrationController));
+    emit RegistrationController.RegistrationFactorySet(factory, true);
+    vm.prank(OWNER);
+    registrationController.setRegistrationFactory(factory, true);
+    assertTrue(registrationController.isRegistrationFactory(factory));
+
+    vm.prank(OWNER);
+    registrationController.setRegistrationFactory(factory, false);
+    assertFalse(registrationController.isRegistrationFactory(factory));
+  }
+
+  function test_setRegistrationFactoryRejectsNonOwner() external {
+    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
+    registrationController.setRegistrationFactory(makeAddr("factory"), true);
   }
 
   function test_claimForRejectsNonControllerCaller() external {
@@ -81,11 +133,18 @@ contract RegistrationControllerTest is RegistrationTestBase {
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
+  function test_constructorRejectsZeroRegistrationFactory() external {
+    registrationSIPAFactory = RegistrationSIPAFactory(address(0));
+    vm.expectRevert(Errors.RegistrationController__ZeroSIPAFactory.selector);
+    _deployController(REGISTRATION_MIN, REGISTRATION_FEE, FEE_BENEFICIARY);
+  }
+
   function test_constructorRejectsZeroNamePortal() external {
     vm.expectRevert(Errors.RegistrationController__ZeroNamePortal.selector);
     new RegistrationController(
+      OWNER,
       INameRegistry(address(nameRegistry)),
-      sipaFactory,
+      registrationSIPAFactory,
       accountFactory,
       INamePortal(address(0)),
       IERC20(address(underlying)),

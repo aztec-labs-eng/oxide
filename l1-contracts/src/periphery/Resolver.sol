@@ -7,12 +7,12 @@ import {SupportsInterface} from "./SupportsInterface.sol";
 import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IForwardingTable} from "./interfaces/IForwardingTable.sol";
-import {SIPAFactory} from "./SIPAFactory.sol";
+import {ISIPAFactory} from "./interfaces/ISIPAFactory.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {RecoveryCommitmentLib} from "./RecoveryCommitmentLib.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {Intents} from "@periphery/Intent.sol";
 
-contract Resolver is IExtendedResolver, SupportsInterface {
+contract Resolver is IExtendedResolver, SupportsInterface, Ownable {
   error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData);
 
   // solhint-disable-next-line oxide/no-comments
@@ -34,13 +34,32 @@ contract Resolver is IExtendedResolver, SupportsInterface {
   }
 
   INameRegistry public immutable NAME_REGISTRY;
-  SIPAFactory public immutable SIPA_FACTORY;
+  ISIPAFactory public immutable DEPOSIT_SIPA_FACTORY;
   IVerifier public immutable VERIFIER;
 
-  constructor(INameRegistry _nameRegistry, SIPAFactory _sipaFactory, IVerifier _verifier) {
+  mapping(address table => bool approved) public approvedTable;
+
+  event TableApproved(address indexed table);
+
+  event TableRevoked(address indexed table);
+
+  constructor(INameRegistry _nameRegistry, ISIPAFactory _depositSIPAFactory, IVerifier _verifier, address _owner)
+    Ownable(_owner)
+  {
     NAME_REGISTRY = _nameRegistry;
-    SIPA_FACTORY = _sipaFactory;
+    DEPOSIT_SIPA_FACTORY = _depositSIPAFactory;
     VERIFIER = _verifier;
+  }
+
+  function approveTable(IForwardingTable table) external onlyOwner {
+    require(address(table) != address(0), Errors.Resolver__ZeroTable());
+    approvedTable[address(table)] = true;
+    emit TableApproved(address(table));
+  }
+
+  function revokeTable(IForwardingTable table) external onlyOwner {
+    approvedTable[address(table)] = false;
+    emit TableRevoked(address(table));
   }
 
   function supportsInterface(bytes4 interfaceID) public pure override returns (bool) {
@@ -145,14 +164,10 @@ contract Resolver is IExtendedResolver, SupportsInterface {
     uint256 rollupVersion,
     IForwardingTable table
   ) internal view returns (address) {
-    if (!SIPA_FACTORY.approvedTable(address(table))) {
+    if (!approvedTable[address(table)]) {
       revert Errors.Resolver__TableNotApproved(address(table));
     }
-    address implementation = SIPA_FACTORY.implementationFor(Intents.DEPOSIT);
-    if (implementation == address(0)) revert Errors.Resolver__NoDepositImplementation();
-
-    return SIPA_FACTORY.predictSIPA(
-      implementation,
+    return DEPOSIT_SIPA_FACTORY.predictSIPA(
       keccak256(abi.encode(resolution.recipientCommitment)),
       RecoveryCommitmentLib.deriveRecoveryCommitment(resolution.sharedSecretSalt, userAddress),
       rollupVersion,

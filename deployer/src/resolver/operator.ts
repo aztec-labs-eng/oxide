@@ -51,7 +51,7 @@ import {
 } from '../lib/unit_record.js';
 import { type AccountsReceipt, readAccounts } from '../names/accounts.js';
 import { readJson, resolverOperator, writeJson } from '../names/common.js';
-import { type NameCoreReceipt, readNameCore, resolverPins } from '../names/name_core.js';
+import { type NameCoreReceipt, nameCoreSipaFactories, readNameCore, resolverPins } from '../names/name_core.js';
 import { checkOperatorRuntime } from './check_operator_runtime.js';
 import { waitForReceipt } from '../lib/l1_receipt.js';
 
@@ -117,7 +117,8 @@ type Resolved = {
   requires: Requires;
 };
 
-// The forwarding table an operator serves is on its name-core; the channel must be on the table's L2.
+// The forwarding table an operator serves keys its fees by its name-core's factories. The channel must be on the
+// table's L2.
 export function resolveOperator(
   store: Store,
   accountsRef: CatalogRef,
@@ -130,10 +131,10 @@ export function resolveOperator(
   requireSatisfied(nameCore.requires.accounts, accountsRef, accounts, 'name-core is bound to other accounts');
   const forwardingTable = readForwardingTable(store, forwardingTableRef);
   requireSatisfied(
-    nameCore.requires.forwardingTable,
-    forwardingTableRef,
-    forwardingTable,
-    'name-core serves another forwarding-table revision',
+    forwardingTable.requires.nameCore,
+    nameCoreRef,
+    nameCore,
+    'the forwarding table keys its fees by the factories of another name-core revision',
   );
   const channel = readRecord(store, channelUnit, channelRef) as ChannelReceipt;
   const bridge = Object.values(forwardingTableBridges(store, forwardingTable))[0]!;
@@ -149,8 +150,8 @@ export function resolveOperator(
     requires: {
       accounts: dependency('identity', accountsRef, accounts),
       nameCore: dependency('exact', nameCoreRef, nameCore),
-      // The entry names the table, which is fixed for its ID. The operator follows each table revision through the
-      // exact name-core revision, which pins the table exactly.
+      // The entry names the table, which is fixed for its ID. The operator follows the exact name-core revision, and
+      // the table revision of that name-core.
       forwardingTable: dependency('identity', forwardingTableRef, forwardingTable),
       channel: dependency('identity', channelRef, channel),
     },
@@ -232,7 +233,7 @@ export function prepareOperator(args: string[]): void {
   writeJson(path.join(directory, 'contracts.json'), {
     nameRegistryAddress: accounts.contracts.nameRegistry,
     resolverAddress: nameCore.contracts.resolver,
-    sipaFactoryAddress: nameCore.contracts.sipaFactory,
+    depositSIPAFactoryAddress: nameCoreSipaFactories(nameCore).deposit,
   });
   writeJson(path.join(directory, 'channel.json'), channel);
   writeJson(path.join(directory, 'operator-selection.json'), {

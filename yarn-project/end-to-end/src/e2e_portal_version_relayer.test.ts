@@ -4,7 +4,13 @@ import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { PortalFactoryAbi, SIPAAbi, deployOperationExecutor, deploySIPAImplementations } from '@oxide/l1-contracts';
+import {
+  PortalFactoryAbi,
+  SIPAAbi,
+  defaultForwardingTableFees,
+  deployOperationExecutor,
+  readSIPAImplementation,
+} from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -128,12 +134,12 @@ describe('e2e_portal_version_relayer', () => {
         token: portal.token.address as Address,
         portal: portal.portal.address.toString() as Address,
       })),
+      fees: defaultForwardingTableFees(rollupSetup.sipaFactories),
     });
-    ({ depositSIPAImplementation } = await deploySIPAImplementations(l1Client, publicClient, {
-      sipaFactory: rollupSetup.sipaFactory.toString() as Address,
-      forwardingTable,
-      nameRegistry: rollupSetup.nameRegistry.toString() as Address,
-    }));
+    depositSIPAImplementation = await readSIPAImplementation(
+      publicClient,
+      rollupSetup.sipaFactories.depositSIPAFactory,
+    );
     for (const portal of [first, second]) {
       await setDepositSubsidyConfig(l1Client, portal.depositSubsidyAddress.toString() as Address, DEPOSIT_SUBSIDY);
       await waitForL1(
@@ -201,7 +207,7 @@ describe('e2e_portal_version_relayer', () => {
   /** The deposit path of `portal`: its token, its subsidy, and the table and implementation that every SIPA shares. */
   const depositL1 = (portal: Portal) => ({
     token: portal.token.address as Address,
-    sipaFactory: rollupSetup.sipaFactory.toString() as Address,
+    depositSIPAFactory: rollupSetup.depositSIPAFactory.toString() as Address,
     depositSIPAImplementation,
     forwardingTable,
     depositSubsidy: portal.depositSubsidyAddress.toString() as Address,

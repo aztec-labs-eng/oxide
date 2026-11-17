@@ -111,7 +111,12 @@ export {
   SIPAAbi,
   SIPABytecode,
   SIPAFactoryAbi,
-  SIPAFactoryBytecode,
+  DepositSIPAFactoryAbi,
+  DepositSIPAFactoryBytecode,
+  RegistrationSIPAFactoryAbi,
+  RegistrationSIPAFactoryBytecode,
+  AddPasskeySIPAFactoryAbi,
+  AddPasskeySIPAFactoryBytecode,
   ForwardingTableAbi,
   ForwardingTableBytecode,
   SIPAResolverAbi,
@@ -142,17 +147,22 @@ export {
   deployAccountMetadataRegistry,
   deployNameRegistryStack,
   deployRegistrationController,
-  deployDepositSIPA,
-  deployRegistrationSIPA,
-  DEFAULT_FORWARDING_TABLE_INTENTS,
+  addForwardingTableFactories,
+  approveForwardingTable,
+  defaultForwardingTableFees,
+  defaultSweepGasCeilings,
   DEPOSIT_SWEEP_FEE,
+  DEPOSIT_SWEEP_GAS_CEILING,
   REGISTRATION_SWEEP_FEE,
+  REGISTRATION_SWEEP_GAS_CEILING,
   deployForwardingTable,
-  deploySIPAImplementations,
-  blessForwardingTable,
-  blessSIPAImplementation,
+  deployDepositSIPAFactory,
+  deployRegistrationSIPAFactory,
+  deployAddPasskeySIPAFactory,
+  readSIPAImplementations,
+  setSweepGasCeiling,
+  sipaFactoryList,
   deployNamePortal,
-  deploySIPAFactory,
   deploySIPAResolver,
   deployResolverVerifierAndZkTranscriptLib,
   deployZKTranscriptLib,
@@ -161,10 +171,12 @@ export {
 } from './deploy/index.js';
 export type {
   ForwardingTableInitialRow,
-  ForwardingTableIntentFees,
+  ForwardingTableFactoryFees,
   LinkLibraries,
   LinkReferences,
+  SIPAFactories,
   SIPAImplementations,
+  SweepGasCeilingArg,
 } from './deploy/index.js';
 export {
   addBeneficiary,
@@ -208,15 +220,15 @@ export {
 export type { K1PointArg, UserRecordArg, ResolverOperatorArg } from './account_metadata_registry.js';
 export { callResolve, encodeResolve, resolveName, resolveWithProof } from './sipa_resolver.js';
 export {
-  SipaIntent,
   computeSIPAAddress,
   encodeDeploySIPA,
   predictSIPA,
   readApprovedTable,
-  readBlessedIntent,
+  readIsSIPA,
+  readSIPAFactoryOf,
   readSIPAImplementation,
 } from './sipa_factory.js';
-export type { SipaDeployArgs } from './sipa_factory.js';
+export type { SipaCloneArgs, SipaDeployArgs } from './sipa_factory.js';
 // ERC-4337 account: a user's stable identity, deployed by a CREATE2 factory.
 export {
   type AuthKeyEntry,
@@ -341,5 +353,4 @@ export {
   sweepTokensFor,
 } from './deposit_tokens.js';
 
-export { deployAddPasskeySIPA } from './deploy/deploy_sipa_implementations.js';
 export { ADD_PASSKEY_SWEEP_FEE } from './deploy/deploy_forwarding_table.js';

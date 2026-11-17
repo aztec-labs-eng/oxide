@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 import {SweepGasCeilings} from "@test/helpers/SweepGasCeilings.sol";
+import {SIPAFactories, SIPAFactoriesLib} from "@test/helpers/SIPAFactories.sol";
 import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {NameRegistry} from "@periphery/NameRegistry.sol";
@@ -9,7 +10,9 @@ import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {NamePortal} from "@periphery/NamePortal.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
-import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {DepositSIPAFactory} from "@periphery/DepositSIPAFactory.sol";
+import {RegistrationSIPAFactory} from "@periphery/RegistrationSIPAFactory.sol";
+import {AddPasskeySIPAFactory} from "@periphery/AddPasskeySIPAFactory.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {ForwardingTable} from "@periphery/ForwardingTable.sol";
@@ -56,7 +59,10 @@ abstract contract OxidePortalBase is Test {
   RegistrationController internal registrationController;
   NamePortal internal namePortal;
   IOxideAccountFactory internal accountFactory;
-  SIPAFactory internal sipaFactory;
+  SIPAFactories internal sipaFactories;
+  DepositSIPAFactory internal depositSIPAFactory;
+  RegistrationSIPAFactory internal registrationSIPAFactory;
+  AddPasskeySIPAFactory internal addPasskeySIPAFactory;
   ForwardingTable internal forwardingTable;
   DepositSIPA internal depositSIPAImplementation;
   RegistrationSIPA internal registrationSIPAImplementation;
@@ -172,13 +178,19 @@ abstract contract OxidePortalBase is Test {
     accountFactory = _deployAccountFactory();
     IVerifier mockResolverVerifier = IVerifier(address(new MockProofVerifier()));
     nameRegistry = new NameRegistry(OWNER, OWNER);
-    sipaFactory = new SIPAFactory(OWNER);
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
     namePortal = new NamePortal(INameRegistry(address(nameRegistry)), IRegistry(address(registry)), accountFactory);
-    resolver = new Resolver(nameRegistry, sipaFactory, mockResolverVerifier);
+    sipaFactories = SIPAFactoriesLib.deploy(INameRegistry(address(nameRegistry)), accountFactory, namePortal);
+    depositSIPAFactory = sipaFactories.deposit;
+    registrationSIPAFactory = sipaFactories.registration;
+    addPasskeySIPAFactory = sipaFactories.addPasskey;
+    depositSIPAImplementation = DepositSIPA(depositSIPAFactory.IMPLEMENTATION());
+    registrationSIPAImplementation = RegistrationSIPA(registrationSIPAFactory.IMPLEMENTATION());
+    resolver = new Resolver(nameRegistry, depositSIPAFactory, mockResolverVerifier, OWNER);
     registrationController = new RegistrationController(
+      OWNER,
       INameRegistry(address(nameRegistry)),
-      sipaFactory,
+      registrationSIPAFactory,
       accountFactory,
       namePortal,
       IERC20OZ(address(underlying)),
@@ -201,14 +213,10 @@ abstract contract OxidePortalBase is Test {
       TEE_REGISTRY_L2_RECIPIENT
     );
     portal = _buildPortal(address(underlying));
-    forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY);
-    depositSIPAImplementation = new DepositSIPA();
-    registrationSIPAImplementation = new RegistrationSIPA(INameRegistry(address(nameRegistry)));
-    vm.startPrank(OWNER);
-    sipaFactory.blessImplementation(address(depositSIPAImplementation));
-    sipaFactory.blessImplementation(address(registrationSIPAImplementation));
-    sipaFactory.blessTable(forwardingTable);
-    vm.stopPrank();
+    forwardingTable =
+      ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY, sipaFactories);
+    vm.prank(OWNER);
+    resolver.approveTable(forwardingTable);
     ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
     plainWithdrawalExecutor = new PlainWithdrawalExecutor(
       address(portal),
@@ -223,8 +231,7 @@ abstract contract OxidePortalBase is Test {
       address(portal),
       IOperationExecutor(address(operationExecutor)),
       ethUsdFeed,
-      sipaFactory,
-      SweepGasCeilings.initial()
+      SweepGasCeilings.initial(sipaFactories)
     );
     plainWithdrawalSubsidy = plainWithdrawalExecutor.SUBSIDY();
     proverSubsidy = new ProverSubsidy(OWNER, address(portal));

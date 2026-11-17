@@ -117,7 +117,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
         token: l1.token,
         nameRegistry: l1.nameRegistry,
         accountMetadataRegistry: l1.accountMetadataRegistry,
-        sipaFactory: l1.sipaFactory,
+        depositSIPAFactory: l1.depositSIPAFactory,
         broadcaster: broadcaster.address.toString(),
         depositSubsidy: l1.depositSubsidy,
         operationExecutor: l1.operationExecutor,

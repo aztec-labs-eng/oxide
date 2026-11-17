@@ -518,11 +518,11 @@ class Inventory(unittest.TestCase):
 
 
 def family(**axes):
-    return {"row": "dai", "intent": "deposit", "axes": axes, "exclude": []}
+    return {"row": "dai", "operation": "deposit", "axes": axes, "exclude": []}
 
 
 def row(**fields):
-    return {"row": "dai", "intent": "deposit", **fields}
+    return {"row": "dai", "operation": "deposit", **fields}
 
 
 class States(unittest.TestCase):
@@ -543,7 +543,7 @@ class States(unittest.TestCase):
         assert_refused(self, found, "weth")
 
     def test_a_gas_row_of_no_family_is_refused(self):
-        found = gas_rows.state_problems({"orphan": {"row": "susds", "intent": "deposit"}}, {"families": {}})
+        found = gas_rows.state_problems({"orphan": {"row": "susds", "operation": "deposit"}}, {"families": {}})
         assert_refused(self, found, "orphan")
 
     def test_an_exclusion_needs_a_reason(self):

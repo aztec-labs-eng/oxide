@@ -2,11 +2,10 @@
 pragma solidity >=0.8.27;
 
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {Intent} from "@periphery/Intent.sol";
 
 interface IForwardingTable {
-  struct IntentFees {
-    Intent intent;
+  struct FactoryFees {
+    address sipaFactory;
     uint128 beneficiaryFee;
     uint128 sweepTip;
   }
@@ -14,7 +13,7 @@ interface IForwardingTable {
   struct InitialRow {
     address token;
     IOxidePortal portal;
-    IntentFees[] intents;
+    FactoryFees[] factories;
   }
 
   struct ConstructorArgs {
@@ -24,9 +23,9 @@ interface IForwardingTable {
     InitialRow[] rows;
   }
 
-  event RowAdded(address indexed token, address indexed portal, IntentFees[] intents);
+  event RowAdded(address indexed token, address indexed portal, FactoryFees[] factories);
 
-  event IntentsAdded(address indexed token, IntentFees[] intents);
+  event FactoriesAdded(address indexed token, FactoryFees[] factories);
 
   event BeneficiaryUpdated(address indexed previous, address indexed current);
 
@@ -34,14 +33,14 @@ interface IForwardingTable {
 
   function $beneficiary() external view returns (address);
 
-  function rowFor(address _token, Intent _intent)
+  function rowFor(address _token, address _sipaFactory)
     external
     view
     returns (IOxidePortal portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip);
 
-  function addRow(address _token, IOxidePortal _portal, IntentFees[] calldata _intents) external;
+  function addRow(address _token, IOxidePortal _portal, FactoryFees[] calldata _factories) external;
 
-  function addIntents(address _token, IntentFees[] calldata _intents) external;
+  function addFactories(address _token, FactoryFees[] calldata _factories) external;
 
   function setBeneficiary(address _beneficiary) external;
 }

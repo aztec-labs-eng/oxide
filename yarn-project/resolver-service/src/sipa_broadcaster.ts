@@ -12,7 +12,6 @@ import { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 import {
   DepositSubsidyAbi,
   OxidePortalAbi,
-  SipaIntent,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
   computeSIPAAddress,
@@ -20,7 +19,6 @@ import {
   encodeDepositIntentData,
   isContractDeployed,
   readForwardingTableRow,
-  readSIPAImplementation,
 } from '@oxide/l1-contracts';
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
@@ -46,9 +44,9 @@ import { type SipaGeneration, mergeGenerations } from './sipa_generations.js';
 
 export interface SipaBroadcasterDeps {
   publicClient: PublicClient;
-  /** The SIPA factory that the gateway predicts new addresses from. */
-  sipaFactory: EthAddress;
-  /** Get the deposit implementation that the factory uses now. */
+  /** The deposit SIPA factory that the gateway predicts new addresses from. */
+  depositSIPAFactory: EthAddress;
+  /** Get the implementation of the deposit factory. */
   depositSIPAImplementationFor: () => Promise<EthAddress>;
   /**
    * The SIPA generations that the deployment manifest lists, current and earlier. With `refresh`, read the manifest
@@ -58,9 +56,8 @@ export interface SipaBroadcasterDeps {
   manifestGenerations?: (chainId: bigint, refresh: boolean) => Promise<SipaGeneration[]>;
 }
 
-/** The immutables of a deposit subsidy that decide which SIPAs and tokens it can sweep. */
+/** The immutables of a deposit subsidy that decide which tokens it can sweep. */
 interface SubsidyBinding {
-  sipaFactory: EthAddress;
   token: EthAddress;
   portal: EthAddress;
 }
@@ -91,6 +88,8 @@ export class SipaBroadcaster {
     broadcaster: BroadcasterContract;
   }>;
   private readonly subsidyBindings = new Map<string, SubsidyBinding | undefined>();
+  /** Whether a subsidy lists a factory, keyed by subsidy and factory. A listing is add-only. */
+  private readonly listedFactories = new Map<string, boolean>();
   private readonly generations = new Map<string, SipaGeneration>();
   private readonly l2Tokens = new Map<string, OxideTokenContract>();
 
@@ -137,8 +136,8 @@ export class SipaBroadcaster {
 
   /**
    * Send the recipient event and one sweep per funded token in one L2 transaction. Each sweep uses the factory and the
-   * deposit implementation that the SIPA address is derived from, and the deposit subsidy of that factory for its
-   * payout token. The recipient gets one event on the L2 token of each portal that a sweep reaches.
+   * deposit implementation that the SIPA address is derived from, and a deposit subsidy that serves that factory for
+   * its payout token. The recipient gets one event on the L2 token of each portal that a sweep reaches.
    */
   async broadcast(record: ResolutionRecord, tokens: EthAddress[]): Promise<TxHash> {
     const forwardingTable = record.forwardingTable;
@@ -146,13 +145,13 @@ export class SipaBroadcaster {
       throw new Error(`sipa ${record.sipa} has no forwarding table; it predates the table and needs a recovery`);
     }
     const chainId = BigInt(await this.deps.publicClient.getChainId());
-    const routed = await this.#route(record.sipa, forwardingTable, tokens, chainId);
-    if (routed.length === 0) {
-      throw new Error(`sipa ${record.sipa} has no funded token that forwarding table ${forwardingTable} lists`);
-    }
     const intentData = encodeDepositIntentData(record.recipientCommitment);
     const intentHash = keccak256(intentData);
     const generation = await this.#generationOf(record, forwardingTable, intentHash, chainId);
+    const routed = await this.#route(record.sipa, generation, forwardingTable, tokens, chainId);
+    if (routed.length === 0) {
+      throw new Error(`sipa ${record.sipa} has no funded token that forwarding table ${forwardingTable} lists`);
+    }
     const subsidies = await this.#depositSubsidies(generation, routed, chainId);
     const { wallet, from, broadcaster } = await this.#context();
     const portals = [...new Map(routed.map(({ portal }) => [portal.toString().toLowerCase(), portal])).values()];
@@ -160,34 +159,19 @@ export class SipaBroadcaster {
       isContractDeployed(this.deps.publicClient, record.sipa.toString() as Address),
       Promise.all(portals.map(portal => this.#l2TokenFor(portal))),
     ]);
-    // `deployAndSweepForSubsidy` deploys only the implementation that the factory uses now. A SIPA of an earlier
-    // implementation of the same factory is deployed through the factory instead, and earns the fee alone.
-    const subsidizedDeploy =
-      deployed ||
-      EthAddress.fromString(
-        await readSIPAImplementation(
-          this.deps.publicClient,
-          generation.sipaFactory.toString() as Address,
-          SipaIntent.Deposit,
-        ),
-      ).equals(generation.depositImplementation);
-    if (!subsidizedDeploy) {
-      this.log.warn(
-        `sipa ${record.sipa} uses implementation ${generation.depositImplementation}, which factory ` +
-          `${generation.sipaFactory} no longer deploys; its deploy and sweep goes without a deposit subsidy`,
-      );
-    }
+    // A factory deploys only its own implementation, so a subsidy deploys the SIPA of any factory that it lists.
     const sweepOperation = (route: RoutedToken, depositSubsidy: EthAddress | undefined) => {
       const { token, payoutToken } = route;
       const sweep = {
         sipa: record.sipa.toString() as Address,
+        sipaFactory: generation.sipaFactory.toString() as Address,
         sweepArgs: {
           token: token.toString() as Address,
           relayer: this.config.operationExecutor.toString() as Address,
           intentData,
           proofs: '0x' as const,
         },
-        depositSubsidy: (subsidizedDeploy ? depositSubsidy : undefined)?.toString() as Address | undefined,
+        depositSubsidy: depositSubsidy?.toString() as Address | undefined,
         payoutToken: payoutToken.toString() as Address,
         // The watcher has already found funds in the SIPA, so the condition fires on the relayer's first balance read.
         // After a reverting simulation, the relayer reads the balance again, and drops the sweep if the SIPA is empty.
@@ -198,8 +182,6 @@ export class SipaBroadcaster {
         ? buildSipaSweepOperation(sweep)
         : buildSipaDeployAndSweepOperation({
             ...sweep,
-            sipaFactory: generation.sipaFactory.toString() as Address,
-            intent: SipaIntent.Deposit,
             deployArgs: {
               implementation: generation.depositImplementation.toString() as Address,
               intentHash,
@@ -250,7 +232,7 @@ export class SipaBroadcaster {
     const known = this.generations.get(key);
     if (known) {
       // The subsidies of a generation can change, so take them from the current lists.
-      const generations = known.sipaFactory.equals(this.deps.sipaFactory) ? current : await all(false);
+      const generations = known.sipaFactory.equals(this.deps.depositSIPAFactory) ? current : await all(false);
       return generations.find(generation => sameGeneration(generation, known)) ?? known;
     }
     const args = {
@@ -290,13 +272,13 @@ export class SipaBroadcaster {
     return generation;
   }
 
-  /** The configured factory with its current deposit implementation and the configured subsidies. */
+  /** The configured deposit factory with its implementation and the configured subsidies. */
   async #currentGeneration(): Promise<SipaGeneration[]> {
     try {
       const depositImplementation = await this.deps.depositSIPAImplementationFor();
       return [
         {
-          sipaFactory: this.deps.sipaFactory,
+          sipaFactory: this.deps.depositSIPAFactory,
           depositImplementation,
           depositSubsidies: [...this.config.depositSubsidies.values()],
         },
@@ -310,7 +292,7 @@ export class SipaBroadcaster {
 
   /**
    * The deposit subsidy of each routed token, or undefined for a sweep without one. A subsidy of the generation fits a
-   * token when the chain shows that it is bound to the factory, the payout token and the portal of the sweep. When a
+   * token when the chain shows that it serves the factory, the payout token and the portal of the sweep. When a
    * token has no fitting subsidy, the manifest subsidies of the same generation are tried too: a later deployment can
    * keep the factory and the implementation but serve the token through a new portal, and only the manifest lists the
    * subsidy of the earlier portal. When a subsidy is bound to the factory and the payout token but none serves the
@@ -331,7 +313,7 @@ export class SipaBroadcaster {
       const { payoutToken, portal } = routed[index];
       if (!subsidy && servedPortals.length > 0) {
         throw new Error(
-          `the deposit subsidies of ${payoutToken} on factory ${generation.sipaFactory} serve portals ` +
+          `the deposit subsidies of ${payoutToken} for factory ${generation.sipaFactory} serve portals ` +
             `${servedPortals.join(', ')}, not ${portal}`,
         );
       }
@@ -339,16 +321,19 @@ export class SipaBroadcaster {
     });
   }
 
-  /** For each routed token, the subsidy that fits it, and the portals of the subsidies bound to its factory and token. */
+  /** For each routed token, the subsidy that fits it, and the portals of the subsidies that serve its factory and token. */
   async #pickSubsidies(
     generation: SipaGeneration,
     routed: RoutedToken[],
   ): Promise<{ subsidy?: EthAddress; servedPortals: EthAddress[] }[]> {
     const subsidies = generation.depositSubsidies;
     const bindings = await Promise.all(subsidies.map(subsidy => this.#bindingOf(subsidy)));
+    const serves = await Promise.all(
+      subsidies.map((subsidy, index) => this.#servesFactory(subsidy, bindings[index], generation)),
+    );
     const bound = subsidies.flatMap((subsidy, index) => {
       const binding = bindings[index];
-      return binding?.sipaFactory.equals(generation.sipaFactory) ? [{ subsidy, ...binding }] : [];
+      return binding && serves[index] ? [{ subsidy, ...binding }] : [];
     });
     return routed.map(({ payoutToken, portal }) => {
       const sameBridge = bound.filter(({ token }) => token.equals(payoutToken));
@@ -360,31 +345,52 @@ export class SipaBroadcaster {
   }
 
   /**
+   * True when `subsidy` serves the factory of `generation`: it serves each factory that it lists.
+   */
+  async #servesFactory(
+    subsidy: EthAddress,
+    binding: SubsidyBinding | undefined,
+    generation: SipaGeneration,
+  ): Promise<boolean> {
+    if (!binding) {
+      return false;
+    }
+    const key = `${addressKey(subsidy)}:${addressKey(generation.sipaFactory)}`;
+    if (this.listedFactories.get(key)) {
+      return true;
+    }
+    const ceiling = await unlessReverted(
+      this.deps.publicClient.readContract({
+        address: subsidy.toString() as Address,
+        abi: DepositSubsidyAbi,
+        functionName: '$sweepGasCeilings',
+        args: [generation.sipaFactory.toString() as Address],
+      }) as Promise<readonly [boolean, bigint]>,
+    );
+    const listed = ceiling?.[0] ?? false;
+    if (listed) {
+      this.listedFactories.set(key, true);
+    }
+    return listed;
+  }
+
+  /**
    * Read the immutables of a deposit subsidy once, then reuse them. Undefined for an address that does not answer as a
-   * deposit subsidy, such as a subsidy of an earlier contract version. A failed read for another reason fails.
+   * deposit subsidy. A failed read for another reason fails.
    */
   async #bindingOf(subsidy: EthAddress): Promise<SubsidyBinding | undefined> {
     const key = addressKey(subsidy);
     if (this.subsidyBindings.has(key)) {
       return this.subsidyBindings.get(key);
     }
-    const read = (functionName: 'SIPA_FACTORY' | 'TOKEN' | 'PORTAL') =>
+    const address = subsidy.toString() as Address;
+    const read = (functionName: 'TOKEN' | 'PORTAL') =>
       unlessReverted(
-        this.deps.publicClient.readContract({
-          address: subsidy.toString() as Address,
-          abi: DepositSubsidyAbi,
-          functionName,
-        }) as Promise<string>,
+        this.deps.publicClient.readContract({ address, abi: DepositSubsidyAbi, functionName }) as Promise<string>,
       );
-    const [sipaFactory, token, portal] = await Promise.all([read('SIPA_FACTORY'), read('TOKEN'), read('PORTAL')]);
+    const [token, portal] = await Promise.all([read('TOKEN'), read('PORTAL')]);
     const binding =
-      sipaFactory && token && portal
-        ? {
-            sipaFactory: EthAddress.fromString(sipaFactory),
-            token: EthAddress.fromString(token),
-            portal: EthAddress.fromString(portal),
-          }
-        : undefined;
+      token && portal ? { token: EthAddress.fromString(token), portal: EthAddress.fromString(portal) } : undefined;
     if (!binding) {
       this.log.warn(`${subsidy} does not answer as a deposit subsidy; no sweep uses it`);
     }
@@ -394,22 +400,25 @@ export class SipaBroadcaster {
 
   /**
    * The portal of each token for a deposit. The SIPA swaps some tokens before it reads the table, so the table row is
-   * the row of the payout token. A token whose payout token the table does not list is left out: its sweep reverts.
+   * the row of the payout token, for the deposit factory of `generation`. A token whose payout token the table does not
+   * list is left out: its sweep reverts.
    */
   async #route(
     sipa: EthAddress,
+    generation: SipaGeneration,
     forwardingTable: EthAddress,
     tokens: EthAddress[],
     chainId: bigint,
   ): Promise<RoutedToken[]> {
     const payoutTokens = tokens.map(token => depositPayoutTokenFor(chainId, token));
+    const table = forwardingTable.toString() as Address;
     const rows = await Promise.all(
       payoutTokens.map(payoutToken =>
         readForwardingTableRow(
           this.deps.publicClient,
-          forwardingTable.toString() as Address,
+          table,
           payoutToken.toString() as Address,
-          SipaIntent.Deposit,
+          generation.sipaFactory.toString() as Address,
         ),
       ),
     );

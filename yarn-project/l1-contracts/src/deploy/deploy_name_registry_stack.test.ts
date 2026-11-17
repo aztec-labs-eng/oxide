@@ -11,6 +11,7 @@ const DEPLOYED = [
   '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
   '0xcccccccccccccccccccccccccccccccccccccccc',
   '0xdddddddddddddddddddddddddddddddddddddddd',
+  '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
 ];
 
 function fakeClients(account: { address: string } | null = { address: DEPLOYER }) {
@@ -33,13 +34,14 @@ function fakeClients(account: { address: string } | null = { address: DEPLOYER }
 }
 
 describe('deployNameRegistryStack', () => {
-  it('returns the four deployed addresses in deployment order', async () => {
+  it('returns the deployed addresses in deployment order', async () => {
     const { wallet, publicClient } = fakeClients();
     await expect(deployNameRegistryStack(wallet, publicClient, VERIFIER, DOMAIN_OWNER)).resolves.toEqual({
       nameRegistry: DEPLOYED[0],
-      sipaFactory: DEPLOYED[1],
-      accountMetadataRegistry: DEPLOYED[2],
-      sipaResolver: DEPLOYED[3],
+      depositSIPAFactory: DEPLOYED[1],
+      registrationSIPAFactory: DEPLOYED[2],
+      accountMetadataRegistry: DEPLOYED[3],
+      sipaResolver: DEPLOYED[4],
     });
   });
 
@@ -47,7 +49,13 @@ describe('deployNameRegistryStack', () => {
     const { wallet, publicClient, deployContract } = fakeClients();
     await deployNameRegistryStack(wallet, publicClient, VERIFIER, DOMAIN_OWNER);
     const args = deployContract.mock.calls.map(([request]: any[]) => request.args);
-    expect(args).toEqual([[DEPLOYER, DOMAIN_OWNER], [DEPLOYER], [DEPLOYED[0]], [DEPLOYED[0], DEPLOYED[1], VERIFIER]]);
+    expect(args).toEqual([
+      [DEPLOYER, DOMAIN_OWNER],
+      [],
+      [DEPLOYED[0]],
+      [DEPLOYED[0]],
+      [DEPLOYED[0], DEPLOYED[1], VERIFIER, DEPLOYER],
+    ]);
   });
 
   it('points the name registry at the metadata registry and the resolver', async () => {
@@ -56,8 +64,8 @@ describe('deployNameRegistryStack', () => {
     expect(
       writeContract.mock.calls.map(([request]: any[]) => [request.address, request.functionName, request.args]),
     ).toEqual([
-      [DEPLOYED[0], 'updateAccountMetadataRegistry', [DEPLOYED[2]]],
-      [DEPLOYED[0], 'updateResolver', [DEPLOYED[3]]],
+      [DEPLOYED[0], 'updateAccountMetadataRegistry', [DEPLOYED[3]]],
+      [DEPLOYED[0], 'updateResolver', [DEPLOYED[4]]],
     ]);
   });
 

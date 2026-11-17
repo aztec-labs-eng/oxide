@@ -1,9 +1,10 @@
 import { describe, expect, it } from '@jest/globals';
-import type { Address } from 'viem';
+import { type Address, getAddress } from 'viem';
 
 import {
   defaultToken,
   distinctAddresses,
+  distinctSIPAFactories,
   manifestChainId,
   parseManifest,
   portalAddresses,
@@ -54,6 +55,33 @@ describe('readManifest', () => {
 
     expect(manifest.deployments).toHaveLength(1);
     expect(manifest.deployments[0].nameRegistry).toBe(NAME_REGISTRY);
+  });
+
+  it('reads the SIPA factories of each type, and the ones that the revisions replaced', () => {
+    const revisions = [
+      { updatedAt: 'first', gitSha: 'sha-1', sipaFactory: OTHER },
+      { updatedAt: 'second', gitSha: 'sha-2', depositSIPAFactory: SIPA_FACTORY_B },
+    ];
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      manifestDocument([entry({ portal: PORTAL_A, registrationSIPAFactory: EXECUTOR, revisions })]),
+    );
+    expect(manifest.deployments[0]).toMatchObject({
+      depositSIPAFactory: SIPA_FACTORY,
+      registrationSIPAFactory: EXECUTOR,
+      earlierSIPAFactories: [SIPA_FACTORY_B],
+    });
+    expect(distinctSIPAFactories(manifest)).toEqual([SIPA_FACTORY, EXECUTOR, SIPA_FACTORY_B]);
+  });
+
+  it('keeps an app entry without the SIPA factories of each type for its portal, and reads no `sipaFactory`', () => {
+    const manifest = parseManifest(
+      MANIFEST_URL,
+      manifestDocument([entry({ portal: PORTAL_A, depositSIPAFactory: undefined, sipaFactory: OTHER })]),
+    );
+    expect(manifest.deployments).toHaveLength(1);
+    expect(manifest.deployments[0]).toMatchObject({ portal: getAddress(PORTAL_A), depositSIPAFactory: undefined });
+    expect(distinctSIPAFactories(manifest)).toEqual([]);
   });
 
   it('rejects an HTTP error', async () => {
@@ -127,8 +155,8 @@ describe('parseManifest', () => {
     ],
     [
       'a zero contract address',
-      manifestDocument([entry({ sipaFactory: ZERO_ADDRESS })]),
-      `${MANIFEST_URL} deployments[0].bridges[0].sipaFactory is the zero address`,
+      manifestDocument([entry({ depositSIPAFactory: ZERO_ADDRESS })]),
+      `${MANIFEST_URL} deployments[0].bridges[0].depositSIPAFactory is the zero address`,
     ],
     [
       'a non-numeric chain ID',
@@ -162,14 +190,14 @@ describe('parseManifest', () => {
           portal: PORTAL_B,
           label: 'v2',
           nameRegistry: REGISTRY_B,
-          sipaFactory: SIPA_FACTORY_B,
+          depositSIPAFactory: SIPA_FACTORY_B,
           accountFactory: ACCOUNT_FACTORY_B,
         }),
       ]),
     );
 
     expect(distinctAddresses(manifest, 'nameRegistry')).toEqual([NAME_REGISTRY, REGISTRY_B]);
-    expect(distinctAddresses(manifest, 'sipaFactory')).toEqual([SIPA_FACTORY, SIPA_FACTORY_B]);
+    expect(distinctSIPAFactories(manifest)).toEqual([SIPA_FACTORY, SIPA_FACTORY_B]);
     expect(distinctAddresses(manifest, 'accountFactory')).toEqual([ACCOUNT_FACTORY, ACCOUNT_FACTORY_B]);
   });
 
@@ -249,7 +277,7 @@ describe('parseManifest', () => {
     ]);
     expect(manifest.deployments[1]).toMatchObject({
       chainId: '11155111',
-      sipaFactory: SIPA_FACTORY,
+      depositSIPAFactory: SIPA_FACTORY,
       nameRegistry: NAME_REGISTRY,
       l2Token: `0x${'22'.repeat(32)}`,
       depositSubsidy: subsidyB,
@@ -538,7 +566,7 @@ describe('parseManifest', () => {
 
   it('accepts a bridge-only entry without the account and name contracts', () => {
     const bridge = entry({ portal: PORTAL_B, label: 'v2' });
-    delete bridge.sipaFactory;
+    delete bridge.depositSIPAFactory;
     delete bridge.accountFactory;
     delete bridge.nameRegistry;
     delete bridge.depositSubsidy;
@@ -546,12 +574,12 @@ describe('parseManifest', () => {
     const manifest = parseManifest(MANIFEST_URL, manifestDocument([entry({ portal: PORTAL_A }), bridge]));
 
     expect(manifest.deployments[1]).toMatchObject({
-      sipaFactory: undefined,
+      depositSIPAFactory: undefined,
       accountFactory: undefined,
       nameRegistry: undefined,
       depositSubsidy: ZERO_ADDRESS,
     });
-    expect(distinctAddresses(manifest, 'sipaFactory')).toEqual([SIPA_FACTORY]);
+    expect(distinctSIPAFactories(manifest)).toEqual([SIPA_FACTORY]);
     expect(distinctAddresses(manifest, 'accountFactory')).toEqual([ACCOUNT_FACTORY]);
     expect(distinctAddresses(manifest, 'nameRegistry')).toEqual([NAME_REGISTRY]);
     expect(distinctAddresses(manifest, 'depositSubsidy')).toEqual([DEPOSIT_SUBSIDY]);

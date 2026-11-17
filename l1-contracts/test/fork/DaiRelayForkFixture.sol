@@ -32,9 +32,10 @@ abstract contract DaiRelayForkFixture is MainnetForkFixture, SweepGasFixture {
     super.setUp();
 
     portal = _buildPortal(address(DAI));
-    forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY);
+    forwardingTable =
+      ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY, sipaFactories);
     vm.prank(OWNER);
-    sipaFactory.blessTable(forwardingTable);
+    resolver.approveTable(forwardingTable);
 
     ethUsdFeed = CHAINLINK_ETH_USD;
     chainlinkAggregator = IChainlinkProxy(address(CHAINLINK_ETH_USD)).aggregator();

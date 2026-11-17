@@ -9,7 +9,6 @@ import {
   type PackedUserOperation,
   type R1PublicKeyArg,
   type SipaDeployArgs,
-  SipaIntent,
   type UserRecordArg,
   buildSipaDeployAndSweepOperation,
   computeUserOpHash,
@@ -23,6 +22,7 @@ import {
   packU128LimbsToBytes32,
   predictSIPA,
   readAccountMetadataRegistry,
+  readSIPAImplementation,
 } from '@oxide/l1-contracts';
 import { padGasEstimate } from '@oxide/l1-contracts/write_receipt.js';
 import type { BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -90,8 +90,8 @@ export type AddPasskeySipa = {
 export async function buildAddPasskeySipa(
   publicClient: PublicClient,
   args: {
-    sipaFactory: Address;
-    implementation: Address;
+    /** The add-passkey SIPA factory. Its implementation fixes what the SIPA writes and notifies. */
+    addPasskeySIPAFactory: Address;
     forwardingTable: Address;
     metadataRegistry: Address;
     namePortal: Address;
@@ -115,10 +115,11 @@ export async function buildAddPasskeySipa(
   }
   const newRecord: UserRecordArg = { ...args.record, l2Address: args.recipient.toString() as Hex };
   const sharedSecretSalt = Fr.random();
+  const implementation = await readSIPAImplementation(publicClient, args.addPasskeySIPAFactory);
   const [nonce, recipientCommitment] = await Promise.all([
     getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner),
     computeRecipientCommitment(sharedSecretSalt, args.recipient),
-    checkSipaTargets(publicClient, args.implementation, args),
+    checkSipaTargets(publicClient, implementation, args),
   ]);
   const calls = {
     rollupVersion,
@@ -137,7 +138,7 @@ export async function buildAddPasskeySipa(
   };
   const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(owner));
   const deployArgs: SipaDeployArgs = {
-    implementation: args.implementation,
+    implementation,
     intentHash: keccak256(encodeAddPasskeyIntentData(intent)),
     recoveryCommitment: recoveryCommitment.toString() as Hex,
     rollupVersion,
@@ -145,7 +146,7 @@ export async function buildAddPasskeySipa(
     forwardingTable: args.forwardingTable,
   };
   const sipa = computeSIPAAddress({
-    sipaFactory: EthAddress.fromString(args.sipaFactory),
+    sipaFactory: EthAddress.fromString(args.addPasskeySIPAFactory),
     implementation: EthAddress.fromString(deployArgs.implementation),
     intentHash: Buffer.from(hexToBytes(deployArgs.intentHash)),
     recoveryCommitment,
@@ -155,21 +156,12 @@ export async function buildAddPasskeySipa(
   }).toChecksumString();
   let predicted: Address;
   try {
-    predicted = await predictSIPA(
-      publicClient,
-      args.sipaFactory,
-      deployArgs.implementation,
-      deployArgs.intentHash,
-      deployArgs.recoveryCommitment,
-      rollupVersion,
-      deployArgs.resweepable,
-      deployArgs.forwardingTable,
-    );
+    predicted = await predictSIPA(publicClient, args.addPasskeySIPAFactory, deployArgs);
   } catch (err) {
-    throw new Error(`The SIPA factory ${args.sipaFactory} did not confirm the SIPA ${sipa}`, { cause: err });
+    throw new Error(`The SIPA factory ${args.addPasskeySIPAFactory} did not confirm the SIPA ${sipa}`, { cause: err });
   }
   if (!isAddressEqual(predicted, sipa)) {
-    throw new Error(`The SIPA factory ${args.sipaFactory} predicts ${predicted}, not the SIPA ${sipa}`);
+    throw new Error(`The SIPA factory ${args.addPasskeySIPAFactory} predicts ${predicted}, not the SIPA ${sipa}`);
   }
   const userOpHash = computeUserOpHash(chainId, CANONICAL_ENTRY_POINT_V08, buildAddPasskeyUserOp(intent, args));
   return { sharedSecretSalt, newRecord, intent, deployArgs, sipa, userOpHash };
@@ -180,7 +172,7 @@ export function buildAddPasskeySweep(
   addition: AddPasskeySipa,
   signature: Hex,
   args: {
-    sipaFactory: Address;
+    addPasskeySIPAFactory: Address;
     token: Address;
     operationExecutor: Address;
     depositSubsidy: Address;
@@ -189,8 +181,7 @@ export function buildAddPasskeySweep(
 ): BroadcastL1Operation {
   return buildSipaDeployAndSweepOperation({
     sipa: addition.sipa,
-    sipaFactory: args.sipaFactory,
-    intent: SipaIntent.AddPasskey,
+    sipaFactory: args.addPasskeySIPAFactory,
     deployArgs: addition.deployArgs,
     sweepArgs: {
       token: args.token,

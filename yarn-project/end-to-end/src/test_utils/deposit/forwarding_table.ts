@@ -1,17 +1,13 @@
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 
-import {
-  DEFAULT_FORWARDING_TABLE_INTENTS,
-  type ForwardingTableIntentFees,
-  deployForwardingTable,
-} from '@oxide/l1-contracts';
+import { type ForwardingTableFactoryFees, deployForwardingTable } from '@oxide/l1-contracts';
 
 import type { Address, PublicClient } from 'viem';
 
 /**
- * Deploys a forwarding table for `rollupVersion` that routes each token to its portal, with the fees of `intents` for
- * every row. Without `intents`, every intent has its default sweep tip and no beneficiary fee. The deployer owns the
- * table and is its beneficiary.
+ * Deploys a forwarding table for `rollupVersion` that routes each token to its portal, with the fees of each SIPA
+ * factory of `fees` for every row. `defaultForwardingTableFees` gives each factory its default sweep tip and no
+ * beneficiary fee. The deployer owns the table and is its beneficiary.
  */
 export function deployTestForwardingTable(
   l1Client: ExtendedViemWalletClient,
@@ -19,14 +15,13 @@ export function deployTestForwardingTable(
   args: {
     rollupVersion: bigint;
     rows: { token: Address; portal: Address }[];
-    intents?: ForwardingTableIntentFees[];
+    fees: ForwardingTableFactoryFees[];
   },
 ): Promise<Address> {
-  const intents = args.intents ?? DEFAULT_FORWARDING_TABLE_INTENTS;
   return deployForwardingTable(l1Client, publicClient, {
     owner: l1Client.account.address,
     rollupVersion: args.rollupVersion,
     beneficiary: l1Client.account.address,
-    rows: args.rows.map(row => ({ ...row, intents })),
+    rows: args.rows.map(row => ({ ...row, factories: args.fees })),
   });
 }

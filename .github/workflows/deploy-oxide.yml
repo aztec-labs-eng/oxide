@@ -637,33 +637,37 @@ jobs:
       stage: accounts
       unit_id: ${{ inputs.accounts_id || format('acc-{0}', inputs.unit_tag) }}
 
-  # The bridge factory job can be skipped, so the jobs after the bridges check the results they need.
-  forwarding_table:
-    name: Deploy forwarding table
-    if: ${{ !cancelled() && inputs.deployment_type == 'oxide-app' && needs.bridge_refs.result == 'success' }}
-    needs: [bridge_refs]
-    uses: ./.github/workflows/names-deploy.yml
-    with:
-      environment: ${{ inputs.environment }}
-      stage: forwarding-table
-      unit_id: ${{ inputs.forwarding_table_id || format('ftb-{0}', inputs.unit_tag) }}
-      bridge_references: ${{ needs.bridge_refs.outputs.refs }}
-
-  # Name-core approves the table and deploys the deposit subsidy of each row, bound to the channel's executor.
+  # Name-core deploys the SIPA factories and the deposit subsidy of each row, bound to the channel's executor. The
+  # bridge factory job can be skipped, so the jobs after the bridges check the results they need.
   name_core:
     name: Deploy name-core
     if: >-
-      ${{ !cancelled() && needs.accounts.result == 'success' && needs.forwarding_table.result == 'success' &&
+      ${{ !cancelled() && needs.accounts.result == 'success' && needs.bridge_refs.result == 'success' &&
           needs.channel.result == 'success' }}
-    needs: [accounts, forwarding_table, channel]
+    needs: [accounts, bridge_refs, channel]
     uses: ./.github/workflows/names-deploy.yml
     with:
       environment: ${{ inputs.environment }}
       stage: name-core
       unit_id: ${{ inputs.name_core_id || format('nc-{0}', inputs.unit_tag) }}
       accounts_reference: ${{ needs.accounts.outputs.ref }}
-      forwarding_table_reference: ${{ needs.forwarding_table.outputs.ref }}
+      bridge_references: ${{ needs.bridge_refs.outputs.refs }}
       channel_reference: ${{ needs.channel.outputs.ref }}
+
+  # The table keys its fees by name-core's SIPA factories, and approves itself on name-core's Resolver.
+  forwarding_table:
+    name: Deploy forwarding table
+    if: >-
+      ${{ !cancelled() && inputs.deployment_type == 'oxide-app' && needs.bridge_refs.result == 'success' &&
+          needs.name_core.result == 'success' }}
+    needs: [bridge_refs, name_core]
+    uses: ./.github/workflows/names-deploy.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: forwarding-table
+      unit_id: ${{ inputs.forwarding_table_id || format('ftb-{0}', inputs.unit_tag) }}
+      bridge_references: ${{ needs.bridge_refs.outputs.refs }}
+      name_core_reference: ${{ needs.name_core.outputs.ref }}
 
   # The operator's data stores, edge and image need no name unit, so they provision alongside name-core.
   # The foundation funds the watcher on the bridge factory's L2, so it does not wait for the bridge.

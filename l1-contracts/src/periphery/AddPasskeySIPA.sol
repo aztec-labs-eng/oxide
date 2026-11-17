@@ -9,7 +9,6 @@ import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
 import {INamePortal} from "./interfaces/INamePortal.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IOxideAccountFactory} from "./interfaces/IOxideAccountFactory.sol";
-import {Intent, Intents} from "./Intent.sol";
 import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
 import {IEntryPoint, PackedUserOperation} from "@openzeppelin/contracts/interfaces/draft-IERC4337.sol";
 import {ERC7821} from "@openzeppelin/contracts/account/extensions/draft-ERC7821.sol";
@@ -47,10 +46,6 @@ contract AddPasskeySIPA is SIPABase {
     ACCOUNT_FACTORY = accountFactory;
     NAME_REGISTRY = nameRegistry;
     NAME_PORTAL = namePortal;
-  }
-
-  function INTENT() public pure override returns (Intent) {
-    return Intents.ADD_PASSKEY;
   }
 
   function _buildCallData(AccountMetadataRegistry registry, AddPasskeyIntent memory intent)
