@@ -18,7 +18,7 @@ This README uses the terms of [subsidy.md](../../engineering-design-docs/subsidy
 - **Live**: the payout is at least the required payout. The subsidy rounds down and the executor rounds up, so the tests keep a margin of 1 token-wei. Without it, the payout can be 1 token-wei short.
 - **Flow**: one SIPA sweep that a relayer sends on mainnet. It is one operation (a deposit or a registration) from one token, in one state of the SIPA (for example, a first sweep or a resweep), with the fee and the config of one forwarding-table row. A withdrawal flow is one withdrawal of a bridge on mainnet: one output token, with or without a gas share, in one state of the executor, with the wallet tip and the withdrawal pricing of the bridge.
 - **Wallet tip**: the relayer tip that a wallet puts in each plain withdrawal, from the user's funds: 0.10 of the bridge's token (`flows.WITHDRAWAL_TIP`). The wallets do not change it with the gas price. Each withdrawal flow pays this tip.
-- **Target**: the prices at which each flow must be live: a 5 gwei base fee, a 0.1 gwei priority fee, and ETH at $5,000.
+- **Target**: the prices at which each flow must be live: a 3 gwei base fee, a 0.1 gwei priority fee, and ETH at $3,900.
 - **Known gap**: a property that a subsidy does not meet today. It has a Linear issue, and a test with `Gap_OX<issue>_` in its name that passes while the gap is there. A fix makes this test fail, so the fix must also remove the gap test and the gap's entry.
 
 ## Pricing tests
@@ -49,7 +49,9 @@ The deposit subsidy measures the gas of its own call, and calculates the rest of
 
 `SubsidyFarmSafety.sol` sends each caller shape through the real contracts. Only a [relayer transaction](../../engineering-design-docs/subsidy.md#relayer-transaction) may draw from the pot. Every other shape must leave the pot unchanged. A shape whose operation still runs must run it, and a shape that the subsidy refuses must revert. Each shape changes one thing from the relayer transaction, so a subsidy that drops that check pays it, unless another contract makes the same check.
 
-To give a subsidy the property, inherit `SubsidyFarmSafety` in its test contract and implement the hooks (see `DepositSubsidy.farmSafety.t.sol`). A shape that only this subsidy has is a hook value. Then name the two tests of the property in the subsidy's entry.
+`SubsidyFarmSafety.sol` also tests the payment: with a cap below the quote, a relayer transaction draws exactly the cap. A change to the transfer does not change the quote, so only this test finds it.
+
+To give a subsidy the property, inherit `SubsidyFarmSafety` in its test contract and implement the hooks (see `DepositSubsidy.farmSafety.t.sol`). A shape that only this subsidy has is a hook value. Then name the two tests of the property and the payment test (`registry.EXACT_PAYMENT`) in the subsidy's entry.
 
 ## Withdrawal meter
 

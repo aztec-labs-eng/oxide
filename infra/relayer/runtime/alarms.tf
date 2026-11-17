@@ -13,7 +13,8 @@ resource "aws_cloudwatch_metric_alarm" "instance" {
   evaluation_periods  = 2
   threshold           = 0
   comparison_operator = "GreaterThanThreshold"
-  treat_missing_data  = "breaching"
+  treat_missing_data  = "notBreaching"
+  alarm_description   = "An EC2 status check of the relayer host failed. No data is not a breach, because a new instance sends no data for about 6 minutes. The process-unhealthy alarm detects a stopped relayer host."
   alarm_actions       = local.alarm_actions
   ok_actions          = local.alarm_actions
 }

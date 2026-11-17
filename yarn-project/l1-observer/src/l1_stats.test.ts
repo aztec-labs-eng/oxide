@@ -11,6 +11,7 @@ import {
   PORTAL,
   PROVER_SUBSIDY,
   SIPA_FACTORY,
+  STABLECOIN_WITHDRAWAL_SUBSIDY,
   TOKEN,
   WITHDRAWAL_SUBSIDY,
   ZERO_ADDRESS,
@@ -31,6 +32,7 @@ const DEPOSIT_SUBSIDY_B = '0x0000000000000000000000000000000000000017' as Addres
 const WITHDRAWAL_SUBSIDY_B = '0x0000000000000000000000000000000000000018' as Address;
 const PROVER_SUBSIDY_B = '0x0000000000000000000000000000000000000038' as Address;
 const FPC_FUNDER_B = '0x0000000000000000000000000000000000000019' as Address;
+const STABLECOIN_WITHDRAWAL_SUBSIDY_B = '0x0000000000000000000000000000000000000039' as Address;
 const OTHER_TOKEN = '0x0000000000000000000000000000000000000021' as Address;
 
 describe('readL1Stats', () => {
@@ -243,6 +245,48 @@ describe('readL1Stats', () => {
     ]);
   });
 
+  it('leaves out of its label a withdrawal subsidy whose caps are all zero, and keeps it in the token total', async () => {
+    const manifest = manifestOf([
+      entry({ stablecoinWithdrawalSubsidy: STABLECOIN_WITHDRAWAL_SUBSIDY }),
+      entry({
+        portal: PORTAL_B,
+        label: 'v2',
+        withdrawalSubsidy: WITHDRAWAL_SUBSIDY_B,
+        stablecoinWithdrawalSubsidy: STABLECOIN_WITHDRAWAL_SUBSIDY_B,
+      }),
+    ]);
+    const client = new FakeL1Client({
+      balances: {
+        [WITHDRAWAL_SUBSIDY]: 5_000_000n,
+        [WITHDRAWAL_SUBSIDY_B]: 50_000_000n,
+        [STABLECOIN_WITHDRAWAL_SUBSIDY]: 8_000_000n,
+        [STABLECOIN_WITHDRAWAL_SUBSIDY_B]: 80_000_000n,
+      },
+      caps: {
+        [WITHDRAWAL_SUBSIDY]: [0n, 0n, 0n, 0n],
+        [WITHDRAWAL_SUBSIDY_B]: [0n, 0n, 0n, 1n],
+        [STABLECOIN_WITHDRAWAL_SUBSIDY]: [1n],
+        [STABLECOIN_WITHDRAWAL_SUBSIDY_B]: [0n],
+      },
+    });
+
+    const result = await readL1Stats(client as unknown as PublicClient, manifest);
+
+    expect(result.tokens).toMatchObject([
+      { withdrawalSubsidyBalance: 55_000_000n, stablecoinWithdrawalSubsidyBalance: 88_000_000n },
+    ]);
+    expect(
+      result.labels.map(token => [
+        token.label,
+        token.withdrawalSubsidyBalance,
+        token.stablecoinWithdrawalSubsidyBalance,
+      ]),
+    ).toEqual([
+      ['v1', undefined, 8_000_000n],
+      ['v2', 50_000_000n, undefined],
+    ]);
+  });
+
   it('rejects a client connected to another chain', async () => {
     const client = new FakeL1Client({ chainId: 1 });
 
@@ -381,6 +425,7 @@ class FakeL1Client {
   readonly blockNumbers: bigint[] = [];
   readonly nonceReads: Address[] = [];
   private readonly balances: Record<Address, bigint>;
+  private readonly caps: Record<Address, bigint[]>;
   private readonly chainId: number;
   private readonly contractTokens: Record<Address, Address>;
   private readonly decimals: number;
@@ -396,6 +441,7 @@ class FakeL1Client {
   constructor(
     options: {
       balances?: Record<Address, bigint>;
+      caps?: Record<Address, bigint[]>;
       chainId?: number;
       contractTokens?: Record<Address, Address>;
       decimals?: number;
@@ -410,6 +456,7 @@ class FakeL1Client {
     } = {},
   ) {
     this.balances = options.balances ?? {};
+    this.caps = options.caps ?? {};
     this.chainId = options.chainId ?? 11155111;
     this.contractTokens = options.contractTokens ?? {};
     this.decimals = options.decimals ?? 6;
@@ -467,11 +514,24 @@ class FakeL1Client {
 
   readContract(args: {
     address: Address;
-    functionName: 'TOKEN' | 'inputToken' | 'balanceOf' | 'decimals' | 'symbol' | '$frozen' | 'quoteBalanceAndBounty';
-    args?: readonly [Address];
+    functionName:
+      | 'TOKEN'
+      | 'inputToken'
+      | 'balanceOf'
+      | 'decimals'
+      | 'symbol'
+      | '$frozen'
+      | 'quoteBalanceAndBounty'
+      | '$flowPricing'
+      | '$pricing';
+    args?: readonly [Address] | readonly [number];
     blockNumber: bigint;
   }): Promise<bigint | number | string | boolean | readonly [bigint, bigint]> {
     this.blockNumbers.push(args.blockNumber);
+    if (args.functionName === '$flowPricing' || args.functionName === '$pricing') {
+      const flow = args.functionName === '$pricing' ? 0 : (args.args![0] as number);
+      return Promise.resolve([0n, this.caps[args.address]?.[flow] ?? 1n] as const);
+    }
     if (args.functionName === 'TOKEN' || args.functionName === 'inputToken') {
       return Promise.resolve(this.contractTokens[args.address] ?? TOKEN);
     }
@@ -490,7 +550,7 @@ class FakeL1Client {
         ? Promise.reject(new Error('quote reverted'))
         : Promise.resolve(this.fpcQuotes[args.address] ?? [0n, 0n]);
     }
-    return Promise.resolve(this.balances[args.args![0]] ?? 0n);
+    return Promise.resolve(this.balances[args.args![0] as Address] ?? 0n);
   }
 }
 
