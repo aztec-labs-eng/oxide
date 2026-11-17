@@ -8,10 +8,15 @@
 # executor solves that artifact to the same witness as the wasm solver, so ci-jest validates a bump. The
 # resolver-service image and .github/workflows/ci-jest.yml both run this script.
 #
+# The SHA256_* pins fix the release tarball bytes, checked before anything is extracted. Bump all three with
+# repin-noir-execute.sh.
+#
 # Linux only.
 set -euo pipefail
 
 NOIR_EXECUTE_VERSION=1.0.0-rc.3
+SHA256_X86_64=5792dd962afce1eed834570f95d9f72cc4a09d45cd846d3b80b7a57392732973
+SHA256_AARCH64=98be47cd6b2a81f3857c029acd8298fd590eebeb153ef51e1dc6f10c973e00e9
 
 dest=${1:-}
 [ -n "$dest" ] || {
@@ -25,8 +30,8 @@ dest=${1:-}
 }
 
 case "$(uname -m)" in
-  x86_64) target=x86_64-unknown-linux-gnu ;;
-  aarch64) target=aarch64-unknown-linux-gnu ;;
+  x86_64) target=x86_64-unknown-linux-gnu expected=$SHA256_X86_64 ;;
+  aarch64) target=aarch64-unknown-linux-gnu expected=$SHA256_AARCH64 ;;
   *)
     echo "no noir release for architecture '$(uname -m)'" >&2
     exit 1
@@ -39,6 +44,12 @@ trap 'rm -rf "$tmp"' EXIT
 url="https://github.com/noir-lang/noir/releases/download/v${NOIR_EXECUTE_VERSION}/noir-${target}.tar.gz"
 echo "Installing noir-execute ${NOIR_EXECUTE_VERSION} (${target}) to ${dest}"
 curl -fsSL --retry 3 -o "$tmp/noir.tar.gz" "$url"
+
+actual=$(sha256sum "$tmp/noir.tar.gz" | cut -d' ' -f1)
+[ "$actual" = "$expected" ] || {
+  echo "noir-${target}.tar.gz has sha256 $actual, expected $expected" >&2
+  exit 1
+}
 
 # The archive holds every binary of the release, each under a ./ prefix in the linux archives.
 tar xzf "$tmp/noir.tar.gz" -C "$tmp" ./noir-execute
