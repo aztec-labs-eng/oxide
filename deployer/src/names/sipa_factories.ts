@@ -1,9 +1,16 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { type Hex, concatHex, encodeAbiParameters, getContractAddress, keccak256, stringToBytes } from 'viem';
+import { type Hex, concatHex, encodeAbiParameters, keccak256, stringToBytes } from 'viem';
 
 import { address, bytes32, parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
-import { anvilKey, cast, create2Factory, lastWord, withLocalChain } from '../resolver/account_factory_pins.js';
+import {
+  anvilKey,
+  cast,
+  create2Factory,
+  derivedAddress,
+  lastWord,
+  withLocalChain,
+} from '../resolver/account_factory_pins.js';
 
 // The SIPA types by their seed names, and the name-core contract that is the factory of each. A factory deploys one
 // implementation in its constructor, so a new implementation is a new factory. Every SIPA address commits to its
@@ -44,16 +51,6 @@ function initcode(artifact: string, addresses: string[]): Hex {
       addresses.map(at => at.toLowerCase()),
     ),
   ]);
-}
-
-// The address of a contract that Etherplan deploys with `salt = derive` in a project with this mixer.
-export function derivedAddress(mixer: string, code: Hex): string {
-  return getContractAddress({
-    opcode: 'CREATE2',
-    from: create2Factory,
-    salt: keccak256(stringToBytes(mixer)),
-    bytecode: code,
-  }).toLowerCase();
 }
 
 // The NamePortal that name-core deploys. AddPasskeySIPAFactory takes it as a constructor input.

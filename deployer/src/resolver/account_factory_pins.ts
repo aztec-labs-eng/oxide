@@ -2,11 +2,22 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { type Hex, getContractAddress, keccak256, stringToBytes } from 'viem';
 
 import { address, bytes32, parseJson, record, requireValue, root, run, stringField } from '../lib/commands.js';
 
 // Etherplan's bundled atomic CREATE2 factory; Anvil predeploys the same runtime at the same address.
 export const create2Factory = '0x4e59b44847b379578588920cA78FbF26c0B4956C';
+
+// The address of a contract that Etherplan deploys with `salt = derive` in a project with this mixer.
+export function derivedAddress(mixer: string, code: Hex): string {
+  return getContractAddress({
+    opcode: 'CREATE2',
+    from: create2Factory,
+    salt: keccak256(stringToBytes(mixer)),
+    bytecode: code,
+  }).toLowerCase();
+}
 const create2FactoryCodeHash = '0x2fa86add0aed31f33a762c9d88e807c475bd51d0f52bd0955754b2608f7e4989';
 // Anvil's first well-known development account; it signs only on the throwaway local chain.
 export const anvilKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
@@ -93,12 +104,7 @@ export async function computeAccountFactoryPins(chainId: number, mixer: string):
   );
   return withLocalChain(chainId, rpc => {
     const salt = stringField(cast(['keccak', mixer]), 'derived salt', bytes32);
-    // cast create2 prints the address first, then the salt.
-    const factory = stringField(
-      lastWord(cast(['create2', '--deployer', create2Factory, '--salt', salt, '--init-code', initcode])),
-      'predicted account factory',
-      address,
-    );
+    const factory = derivedAddress(mixer, initcode as Hex);
     cast(['send', create2Factory, salt + initcode.slice(2), '--rpc-url', rpc, '--private-key', anvilKey]);
     const implementation = stringField(
       cast(['call', factory, 'implementation()(address)', '--rpc-url', rpc]),
