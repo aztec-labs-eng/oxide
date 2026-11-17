@@ -38,12 +38,15 @@ const remainder = calculateMultiStepRemainder({
 
 const gas = await uniswapV3Provider.quote({ from: DAI, to: WETH, amount: GAS_DAI });
 const usdc = await psmProvider.quote({ from: DAI, to: USDC, amount: remainder });
+if (!gas || !usdc) {
+  throw new Error('No quote for this route');
+}
 const bridge = await acrossProvider.quote({
   token: USDC,
   destination: { chainId: 8453, token: BASE_USDC },
   amount: usdc.expectedOut,
 });
-if (!gas || !usdc || !bridge) {
+if (!bridge) {
   throw new Error('No quote for this route');
 }
 
