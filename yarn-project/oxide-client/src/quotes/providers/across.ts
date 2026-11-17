@@ -2,15 +2,7 @@ import type { NO_TOKEN, Step, acrossSteps } from '@oxide/l1-contracts/multi_step
 
 import type { Address } from 'viem';
 
-import { nowSeconds } from '../api.js';
-import {
-  type BridgeProvider,
-  type BridgeRequest,
-  type BridgeUser,
-  type Destination,
-  type Quote,
-  QuoteError,
-} from '../types.js';
+import type { BridgeProvider, BridgeRequest, BridgeStepOptions, Quote } from '../types.js';
 import { type AcrossApiOptions, fetchAcrossSuggestedFees } from './across_api.js';
 
 export type AcrossProviderConfig = {
@@ -24,70 +16,60 @@ export type AcrossRequest<In extends Address = Address> = BridgeRequest & {
 
 export type AcrossQuote<In extends Address = Address> = Quote & {
   token: In;
-  destination: Destination;
+  destination: BridgeRequest['destination'];
   outputDecimals: number;
-  /** In the units of `token`. */
   fee: bigint;
   /** Seconds. */
   fillTime: number;
 };
 
-/** Bounded at `expectedOut`. See "Bounds" in `quotes/README.md`. */
-export function across(c: AcrossProviderConfig) {
-  const provider = {
-    /** `undefined` when Across has the route disabled. */
-    async quote<In extends Address>(r: AcrossRequest<In>): Promise<AcrossQuote<In> | undefined> {
+export function across(config: AcrossProviderConfig) {
+  return {
+    async quote<In extends Address>(request: AcrossRequest<In>): Promise<AcrossQuote<In> | undefined> {
       const fees = await fetchAcrossSuggestedFees(
         {
-          inputToken: r.token,
-          outputToken: r.destination.token,
-          destinationChainId: r.destination.chainId,
-          amount: r.amount,
+          inputToken: request.token,
+          outputToken: request.destination.token,
+          destinationChainId: request.destination.chainId,
+          amount: request.amount,
         },
-        c.api,
+        config.api,
       );
       if (!fees) {
         return undefined;
       }
-      if (r.amount < fees.minDeposit || r.amount > fees.maxDeposit) {
-        throw new QuoteError('amount', `Across takes from ${fees.minDeposit} to ${fees.maxDeposit} of ${r.token}`, {
-          min: fees.minDeposit,
-          max: fees.maxDeposit,
-        });
+      if (request.amount < fees.minDeposit || request.amount > fees.maxDeposit) {
+        throw new Error(`Across takes from ${fees.minDeposit} to ${fees.maxDeposit} of ${request.token}`);
       }
       const percentageFee = fees.totalRelayFee - fees.relayerGasFee;
       const fee = percentageFee + ACROSS_GAS_FEE_MARGIN * fees.relayerGasFee;
-      if (r.amount <= fee) {
-        throw new QuoteError('amount', `The Across fee (${fee}) takes the whole deposit (${r.amount})`);
+      if (request.amount <= fee) {
+        throw new Error(`The Across fee (${fee}) takes the whole deposit (${request.amount})`);
       }
-      const expectedOut = scale(r.amount - fee, fees.inputDecimals, fees.outputDecimals);
+      const expectedOut = scale(request.amount - fee, fees.inputDecimals, fees.outputDecimals);
       return {
-        token: r.token,
-        destination: r.destination,
+        token: request.token,
+        destination: request.destination,
         outputDecimals: fees.outputDecimals,
         fee,
         fillTime: fees.estimatedFillTimeSec,
-        amount: r.amount,
         expectedOut,
-        minOut: expectedOut,
-        quotedAt: nowSeconds(),
       };
     },
 
-    step<In extends Address>(q: AcrossQuote<In>, user: BridgeUser): Step<In, NO_TOKEN> {
-      return c.steps.deposit({
-        inputToken: q.token,
-        destinationChainId: BigInt(q.destination.chainId),
-        outputToken: q.destination.token,
-        outputDecimals: q.outputDecimals,
-        recipient: user.recipient,
-        fee: q.fee,
-        refundTo: user.refundTo,
+    step<In extends Address>(quote: AcrossQuote<In>, options: BridgeStepOptions): Step<In, NO_TOKEN> {
+      return config.steps.deposit({
+        inputToken: quote.token,
+        destinationChainId: BigInt(quote.destination.chainId),
+        outputToken: quote.destination.token,
+        outputDecimals: quote.outputDecimals,
+        recipient: options.recipient,
+        fee: quote.fee,
+        refundTo: options.refundTo,
         fillDeadlineOffset: ACROSS_FILL_DEADLINE_OFFSET,
       });
     },
   } satisfies BridgeProvider<AcrossRequest, AcrossQuote>;
-  return provider;
 }
 
 /** As `AcrossAdapter` scales the output. */
@@ -97,8 +79,8 @@ function scale(amount: bigint, fromDecimals: number, toDecimals: number): bigint
     : amount / 10n ** BigInt(fromDecimals - toDecimals);
 }
 
-/** Seconds after the deposit opens on L1 until an unfilled deposit refunds. */
+/** Seconds from the L1 deposit until an unfilled deposit refunds. */
 const ACROSS_FILL_DEADLINE_OFFSET = 6 * 3600;
 
-/** Covers a rise in destination gas before the finalization, and the percentage fee on any input above the quoted `amount`. */
+/** Covers a gas rise before finalization, and the fee on input above the quoted amount. */
 const ACROSS_GAS_FEE_MARGIN = 2n;

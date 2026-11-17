@@ -23,7 +23,7 @@ const bridge = cctp({
   steps: STEPS.cctp,
   api: { baseUrl: 'https://cctp.test' },
 });
-const request = { token: USDC, destination: BASE, amount: AMOUNT, maxSlippageBps: 30 };
+const request = { token: USDC, destination: BASE, amount: AMOUNT };
 // 1 bps of 1000 USDC, plus the forwarding fee.
 const MAX_FEE = 100_000n + 135_797n;
 
@@ -40,10 +40,7 @@ describe('cctp', () => {
       destinationDomain: 6,
       finality: CctpFinality.Fast,
       fee: MAX_FEE,
-      amount: AMOUNT,
       expectedOut: AMOUNT - MAX_FEE,
-      minOut: AMOUNT - MAX_FEE,
-      quotedAt: expect.any(Number),
     });
   });
 

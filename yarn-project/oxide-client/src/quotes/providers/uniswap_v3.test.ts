@@ -1,4 +1,4 @@
-import { ETH, UNBOUNDED } from '@oxide/l1-contracts/multi_step/index.js';
+import { ETH } from '@oxide/l1-contracts/multi_step/index.js';
 import { DAI, USDC, WETH } from '@oxide/l1-contracts/multi_step/test_fixtures.js';
 
 import { describe, expect, it } from '@jest/globals';
@@ -8,6 +8,7 @@ import { uniswapV3 } from './uniswap_v3.js';
 
 const DAI_AMOUNT = 2_500n * 10n ** 18n;
 const ONE_ETH = 10n ** 18n;
+const MIN_OUT = 997_000n * 10n ** 12n;
 const DAI_USDC_WETH = {
   tokenIn: DAI,
   hops: [
@@ -22,7 +23,7 @@ const uniswap = uniswapV3({
   api: { apiKey: 'key', baseUrl: 'https://uniswap.test' },
   steps: STEPS.uniswapV3,
 });
-const request = { from: DAI, to: WETH, amount: DAI_AMOUNT, maxSlippageBps: 30 };
+const request = { from: DAI, to: WETH, amount: DAI_AMOUNT };
 const HOP = { tokenIn: DAI, tokenOut: WETH, fee: '500' };
 
 const DAI_USDC_WETH_QUOTE = classicQuote(
@@ -36,7 +37,7 @@ const DAI_USDC_WETH_QUOTE = classicQuote(
 );
 
 describe('uniswapV3', () => {
-  it('asks the API for a V3 route, and quotes its output less the slippage', async () => {
+  it('asks the API for a V3 route, and quotes its output', async () => {
     api.respondWith(200, DAI_USDC_WETH_QUOTE);
 
     const quote = await uniswap.quote(request);
@@ -57,22 +58,16 @@ describe('uniswapV3', () => {
     });
     expect(quote).toEqual({
       path: DAI_USDC_WETH,
-      amount: DAI_AMOUNT,
       expectedOut: ONE_ETH,
-      minOut: 997_000n * 10n ** 12n,
-      quotedAt: expect.any(Number),
     });
   });
 
-  it('swaps along the path with the bound, or with the override', async () => {
+  it('swaps along the path, bounded at the minOut of the caller', async () => {
     api.respondWith(200, DAI_USDC_WETH_QUOTE);
     const quote = (await uniswap.quote(request))!;
 
-    expect(stepData(uniswap.step(quote))).toEqual(
-      stepData(STEPS.uniswapV3.exactIn({ path: DAI_USDC_WETH, minOut: quote.minOut })),
-    );
-    expect(stepData(uniswap.step(quote, { minOut: UNBOUNDED }))).toEqual(
-      stepData(STEPS.uniswapV3.exactIn({ path: DAI_USDC_WETH, minOut: UNBOUNDED })),
+    expect(stepData(uniswap.step(quote, { minOut: MIN_OUT }))).toEqual(
+      stepData(STEPS.uniswapV3.exactIn({ path: DAI_USDC_WETH, minOut: MIN_OUT })),
     );
   });
 
@@ -91,12 +86,9 @@ describe('uniswapV3', () => {
     await expect(uniswap.quote(request)).rejects.toThrow('Uniswap quoted a DUTCH_V2 swap');
   });
 
-  it('rejects with the API reason when it has no quote', async () => {
+  it('rejects with the API message when it has no quote', async () => {
     api.respondWith(404, { errorCode: 'ResourceNotFound', detail: 'No quotes available' });
-    await expect(uniswap.quote(request)).rejects.toMatchObject({
-      reason: 'config',
-      message: 'Uniswap quote returned 404: No quotes available',
-    });
+    await expect(uniswap.quote(request)).rejects.toThrow('Uniswap quote returned 404: No quotes available');
   });
 
   it('does not quote ETH, since the adapter swaps ERC-20 tokens only', async () => {
@@ -105,7 +97,6 @@ describe('uniswapV3', () => {
   });
 });
 
-/** A `POST /quote` response with a CLASSIC route of V3 pools, as the API's schema describes it. */
 function classicQuote(route: { tokenIn: string; tokenOut: string; fee: string; type?: string }[][], amountOut: bigint) {
   return {
     requestId: 'r',

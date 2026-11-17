@@ -23,7 +23,7 @@ export function cctpSteps<Usdc extends Address>(c: CctpConfig<Usdc>) {
   const define = adapterSteps(c.address, CctpAdapterAbi);
   return {
     ...c,
-    /** Burns, and the USDC mints once someone relays Circle's attestation to the destination, so `recipient` claims it. */
+    /** Someone relays Circle's attestation to mint on the destination. */
     deposit(p: CctpDeposit) {
       return define.noPayout({
         fn: 'cctpDeposit',
@@ -32,7 +32,7 @@ export function cctpSteps<Usdc extends Address>(c: CctpConfig<Usdc>) {
       });
     },
 
-    /** Burns like `deposit`, and Circle's Forwarding Service mints to `recipient`, for the forward fee in `maxFee`. */
+    /** Circle mints to `recipient`. `maxFee` covers its forward fee. */
     forward(p: CctpDeposit) {
       return hookedDeposit(define, c.usdc, {
         ...p,

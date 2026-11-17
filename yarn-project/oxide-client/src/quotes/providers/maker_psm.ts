@@ -2,13 +2,12 @@ import type { Psm, Step, makerPsmSteps } from '@oxide/l1-contracts/multi_step/in
 
 import { type Address, type PublicClient, isAddressEqual, parseAbi } from 'viem';
 
-import { apiCall, nowSeconds } from '../api.js';
 import type { Quote, SwapProvider, SwapStepOptions } from '../types.js';
+import { stepMinOut } from '../utils.js';
 
 export type MakerPsmProviderConfig = {
-  /** For example the USDC LitePSM and its USDS wrapper. */
   psms: readonly Psm[];
-  client: Pick<PublicClient, 'readContract'>;
+  client: Pick<PublicClient, 'multicall'>;
   steps: ReturnType<typeof makerPsmSteps>;
 };
 
@@ -22,38 +21,37 @@ export type MakerPsmQuote<From extends Address = Address, To extends Address = A
   psm: Psm<From, To>;
 };
 
-/** At the PSM's `tout`. The price is fixed, so `minOut` is `expectedOut`. */
-export function makerPsm(c: MakerPsmProviderConfig) {
-  const provider = {
-    /** `undefined` when no PSM of the config sells `from` for `to`. */
+export function makerPsm(config: MakerPsmProviderConfig) {
+  return {
     async quote<From extends Address, To extends Address>(
-      r: MakerPsmRequest<From, To>,
+      request: MakerPsmRequest<From, To>,
     ): Promise<MakerPsmQuote<From, To> | undefined> {
-      const psm = c.psms.find(p => isAddressEqual(p.stable, r.from) && isAddressEqual(p.gem, r.to));
+      const psm = config.psms.find(
+        candidate => isAddressEqual(candidate.stable, request.from) && isAddressEqual(candidate.gem, request.to),
+      );
       if (!psm) {
         return undefined;
       }
       const contract = { address: psm.address, abi: PSM_ABI } as const;
-      const [tout, to18ConversionFactor] = await apiCall(
-        'Maker PSM read',
-        Promise.all([
-          c.client.readContract({ ...contract, functionName: 'tout' }),
-          c.client.readContract({ ...contract, functionName: 'to18ConversionFactor' }),
-        ]),
-      );
+      const [tout, to18ConversionFactor] = await config.client.multicall({
+        contracts: [
+          { ...contract, functionName: 'tout' },
+          { ...contract, functionName: 'to18ConversionFactor' },
+        ],
+        allowFailure: false,
+      });
       // As `MakerPsmAdapter.psmBuyGem` computes it.
-      const expectedOut = (r.amount * WAD) / (to18ConversionFactor * (WAD + tout));
-      return { psm: psm as Psm<From, To>, amount: r.amount, expectedOut, minOut: expectedOut, quotedAt: nowSeconds() };
+      const expectedOut = (request.amount * WAD) / (to18ConversionFactor * (WAD + tout));
+      return { psm: psm as Psm<From, To>, expectedOut };
     },
 
     step<From extends Address, To extends Address>(
-      q: MakerPsmQuote<From, To>,
-      o: SwapStepOptions = {},
+      quote: MakerPsmQuote<From, To>,
+      options: SwapStepOptions,
     ): Step<From, To> {
-      return c.steps.buyGem({ psm: q.psm, minOut: o.minOut ?? q.minOut });
+      return config.steps.buyGem({ psm: quote.psm, minOut: stepMinOut(quote, options) });
     },
   } satisfies SwapProvider<MakerPsmRequest, MakerPsmQuote>;
-  return provider;
 }
 
 const WAD = 10n ** 18n;

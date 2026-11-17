@@ -1,6 +1,6 @@
 import type { Hex } from 'viem';
 
-import { type AcrossApiOptions, acrossFetch, checkedJson } from '../quotes/providers/across_api.js';
+import { type AcrossApiOptions, acrossFetch } from '../quotes/providers/across_api.js';
 import type { AcrossBridgeQuoteArgs } from './across_bridge.js';
 import { swappedAtPeg } from './escrow_withdrawal.js';
 
@@ -86,4 +86,12 @@ function requiredTxHash(status: string, txHash: Hex | null | undefined): Hex {
     throw new Error(`Across deposit status is ${status} but has no transaction hash`);
   }
   return txHash;
+}
+
+async function checkedJson(name: string, response: Response): Promise<unknown> {
+  if (!response.ok) {
+    const { message } = (await response.json().catch(() => ({}))) as { message?: string };
+    throw new Error(`Across ${name} returned ${response.status}${message ? `: ${message}` : ''}`);
+  }
+  return await response.json();
 }

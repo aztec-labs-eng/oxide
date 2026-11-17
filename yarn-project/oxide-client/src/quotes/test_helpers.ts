@@ -24,13 +24,12 @@ export function testAddress(byte: string): Address {
   return getAddress(`0x${byte.repeat(20)}`);
 }
 
-/** A step as plain data, with its call encoded for a fixed flow, so two steps compare with `toEqual`. */
+/** A step as plain data, so two steps compare with `toEqual`. */
 export function stepData(step: Step) {
   const { adapter, fn, in: input, out, minOut } = step;
   return { adapter, fn, in: input, out, minOut, data: step.encode({ amount: 1n, recipient: RECIPIENT }) };
 }
 
-/** Spies on `fetch` for each test of the file. `respondWith` answers every call with `status` and `body`. */
 export function mockFetch() {
   let spy: jest.SpiedFunction<typeof fetch>;
   beforeEach(() => {
@@ -49,18 +48,22 @@ export function mockFetch() {
   };
 }
 
-/** A client whose reads answer from `answers`, by function name. It records every read in `reads`. */
 export function fakeClient(answers: Record<string, (args: readonly unknown[]) => unknown>) {
   const reads: Read[] = [];
-  const readContract = (p: Read) => {
-    reads.push({ address: p.address, functionName: p.functionName, args: p.args ?? [] });
-    const answer = answers[p.functionName];
+  const readContract = (read: Read) => {
+    reads.push({ address: read.address, functionName: read.functionName, args: read.args ?? [] });
+    const answer = answers[read.functionName];
     if (!answer) {
-      return Promise.reject(new Error(`no answer for ${p.functionName}`));
+      return Promise.reject(new Error(`no answer for ${read.functionName}`));
     }
-    return Promise.resolve(answer(p.args ?? []));
+    return Promise.resolve(answer(read.args ?? []));
   };
-  return { reads, readContract: readContract as unknown as PublicClient['readContract'] };
+  const multicall = ({ contracts }: { contracts: readonly Read[] }) => Promise.all(contracts.map(readContract));
+  return {
+    reads,
+    readContract: readContract as unknown as PublicClient['readContract'],
+    multicall: multicall as unknown as PublicClient['multicall'],
+  };
 }
 
 type Read = { address: Address; functionName: string; args: readonly unknown[] };

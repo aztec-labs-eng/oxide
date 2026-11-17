@@ -3,18 +3,9 @@ import type { NO_TOKEN, Step, cctpSteps } from '@oxide/l1-contracts/multi_step/i
 
 import { type Address, isAddressEqual } from 'viem';
 
-import { nowSeconds } from '../api.js';
-import {
-  type BridgeProvider,
-  type BridgeRequest,
-  type BridgeUser,
-  type Destination,
-  type Quote,
-  QuoteError,
-} from '../types.js';
+import type { BridgeProvider, BridgeRequest, BridgeStepOptions, Quote } from '../types.js';
 import { type CctpApiOptions, cctpMaxFee, fetchCctpFees } from './cctp_api.js';
 
-/** With its native USDC. */
 export type CctpDestination = {
   chainId: number;
   domain: number;
@@ -27,18 +18,15 @@ export type CctpProviderConfig<Usdc extends Address> = {
   api?: CctpApiOptions;
 };
 
-/** `token` is the adapter's USDC and `destination.token` the chain's, else the quote is `undefined`. */
 export type CctpRequest = BridgeRequest & {
-  /** Default `CctpFinality.Fast`. */
   finality?: CctpFinality;
 };
 
 export type CctpQuote = Quote & {
   token: Address;
-  destination: Destination;
+  destination: BridgeRequest['destination'];
   destinationDomain: number;
   finality: CctpFinality;
-  /** The `maxFee` of the burn, in USDC units. */
   fee: bigint;
 };
 
@@ -58,54 +46,50 @@ export const MAINNET_CCTP_DESTINATIONS: readonly CctpDestination[] = [
   { chainId: 480, domain: 14, usdc: '0x79A02482A880bCE3F13e09Da970dC34db4CD24d1' },
 ];
 
-/** Bounded at `expectedOut`. See "Bounds" in `quotes/README.md`. */
-export function cctp<Usdc extends Address>(c: CctpProviderConfig<Usdc>) {
-  const provider = {
-    /** `undefined` when the config cannot serve the request. */
-    async quote(r: CctpRequest): Promise<CctpQuote | undefined> {
-      if (!isAddressEqual(r.token, c.steps.usdc)) {
+export function cctp<Usdc extends Address>(config: CctpProviderConfig<Usdc>) {
+  return {
+    async quote(request: CctpRequest): Promise<CctpQuote | undefined> {
+      if (!isAddressEqual(request.token, config.steps.usdc)) {
         return undefined;
       }
-      const destination = c.destinations.find(
-        d => d.chainId === r.destination.chainId && isAddressEqual(d.usdc, r.destination.token),
+      const destination = config.destinations.find(
+        candidate =>
+          candidate.chainId === request.destination.chainId &&
+          isAddressEqual(candidate.usdc, request.destination.token),
       );
       if (!destination) {
         return undefined;
       }
-      const finality = r.finality ?? CctpFinality.Fast;
+      const finality = request.finality ?? CctpFinality.Fast;
       const finalityThreshold: number = finality;
-      const fees = await fetchCctpFees({ domain: destination.domain }, c.api);
+      const fees = await fetchCctpFees({ domain: destination.domain }, config.api);
       const fee = fees.find(entry => entry.finalityThreshold === finalityThreshold);
       if (!fee) {
-        throw new QuoteError('config', `CCTP fees have no entry at finality ${finality}`);
+        throw new Error(`CCTP fees have no entry at finality ${finality}`);
       }
-      const maxFee = cctpMaxFee(fee, r.amount);
-      if (r.amount <= maxFee) {
-        throw new QuoteError('amount', `The CCTP fee (${maxFee}) takes the whole burn (${r.amount})`);
+      const maxFee = cctpMaxFee(fee, request.amount);
+      if (request.amount <= maxFee) {
+        throw new Error(`The CCTP fee (${maxFee}) takes the whole burn (${request.amount})`);
       }
-      const expectedOut = r.amount - maxFee;
+      const expectedOut = request.amount - maxFee;
       return {
-        token: r.token,
-        destination: r.destination,
+        token: request.token,
+        destination: request.destination,
         destinationDomain: destination.domain,
         finality,
         fee: maxFee,
-        amount: r.amount,
         expectedOut,
-        minOut: expectedOut,
-        quotedAt: nowSeconds(),
       };
     },
 
-    /** Circle forwards the USDC to `recipient`. Every transfer arrives, so `refundTo` is unused. */
-    step(q: CctpQuote, user: BridgeUser): Step<Usdc, NO_TOKEN> {
-      return c.steps.forward({
-        destinationDomain: q.destinationDomain,
-        recipient: user.recipient,
-        maxFee: q.fee,
-        minFinalityThreshold: q.finality,
+    /** Circle always delivers, so `refundTo` is unused. */
+    step(quote: CctpQuote, options: BridgeStepOptions): Step<Usdc, NO_TOKEN> {
+      return config.steps.forward({
+        destinationDomain: quote.destinationDomain,
+        recipient: options.recipient,
+        maxFee: quote.fee,
+        minFinalityThreshold: quote.finality,
       });
     },
   } satisfies BridgeProvider<CctpRequest, CctpQuote>;
-  return provider;
 }

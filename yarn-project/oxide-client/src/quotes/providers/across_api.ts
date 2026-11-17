@@ -1,27 +1,24 @@
 import type { Address } from 'viem';
 
-import { apiFetch, statusReason } from '../api.js';
-import { ETHEREUM_CHAIN_ID, QuoteError } from '../types.js';
+import { ETHEREUM_CHAIN_ID } from '../types.js';
+import { fetchWithTimeout } from '../utils.js';
 
-/** Across' app API. */
 export const ACROSS_API_URL = 'https://app.across.to/api';
 
 export type AcrossApiOptions = {
-  /** Default `ACROSS_API_URL`. */
   baseUrl?: string;
 };
 
-/** `undefined` when Across has the route disabled. Throws with the Across reason otherwise. */
 export async function fetchAcrossSuggestedFees(
-  q: { inputToken: Address; outputToken: Address; destinationChainId: number; amount: bigint },
+  request: { inputToken: Address; outputToken: Address; destinationChainId: number; amount: bigint },
   options: AcrossApiOptions = {},
 ): Promise<AcrossSuggestedFees | undefined> {
   const params = new URLSearchParams({
-    inputToken: q.inputToken,
-    outputToken: q.outputToken,
+    inputToken: request.inputToken,
+    outputToken: request.outputToken,
     originChainId: String(ETHEREUM_CHAIN_ID),
-    destinationChainId: String(q.destinationChainId),
-    amount: String(q.amount),
+    destinationChainId: String(request.destinationChainId),
+    amount: String(request.amount),
     allowUnmatchedDecimals: 'true',
   });
   const response = await acrossFetch(`/suggested-fees?${params}`, options);
@@ -49,26 +46,24 @@ export async function fetchAcrossSuggestedFees(
   };
 }
 
-/** Across does not serve the pair, so the quote is `undefined`. */
 const ROUTE_NOT_ENABLED = 'ROUTE_NOT_ENABLED';
 
 export function acrossFetch(path: string, options: AcrossApiOptions): Promise<Response> {
-  return apiFetch('Across', `${options.baseUrl ?? ACROSS_API_URL}${path}`);
+  return fetchWithTimeout(`${options.baseUrl ?? ACROSS_API_URL}${path}`);
 }
 
-/** The body of a 2xx, or `undefined` on an `unsupported` Across code. Throws with the Across reason, `amount` for a deposit outside the limits. */
-export async function checkedJson<T>(
+/** `undefined` on an `unsupported` Across code. */
+async function checkedJson<Body>(
   name: string,
   response: Response,
   unsupported: readonly string[] = [],
-): Promise<T | undefined> {
+): Promise<Body | undefined> {
   if (!response.ok) {
     const { code, message }: { code?: string; message?: string } = await response.json().catch(() => ({}));
     if (code !== undefined && unsupported.includes(code)) {
       return undefined;
     }
-    const reason = code === 'AMOUNT_TOO_LOW' || code === 'AMOUNT_TOO_HIGH' ? 'amount' : statusReason(response.status);
-    throw new QuoteError(reason, `Across ${name} returned ${response.status}${message ? `: ${message}` : ''}`);
+    throw new Error(`Across ${name} returned ${response.status}${message ? `: ${message}` : ''}`);
   }
   return await response.json();
 }

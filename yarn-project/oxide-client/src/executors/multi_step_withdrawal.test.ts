@@ -10,7 +10,7 @@ import { zeroAddress } from 'viem';
 import {
   type MultiStepWithdrawalArgs,
   buildMultiStepWithdrawal,
-  checkedMultiStepRemainder,
+  calculateMultiStepRemainder,
 } from './multi_step_withdrawal.js';
 
 describe('buildMultiStepWithdrawal', () => {
@@ -93,13 +93,13 @@ describe('buildMultiStepWithdrawal', () => {
   });
 });
 
-describe('checkedMultiStepRemainder', () => {
+describe('calculateMultiStepRemainder', () => {
   it('is the amount less the prover tip, the relayer tip, the fee pool cut and the fixed lanes', () => {
     expect(
-      checkedMultiStepRemainder({ amount: 1_000n, proverTip: 5n, relayerTip: 20n, feePoolCut: 15n, fixed: [30n] }),
+      calculateMultiStepRemainder({ amount: 1_000n, proverTip: 5n, relayerTip: 20n, feePoolCut: 15n, fixed: [30n] }),
     ).toBe(930n);
     expect(() =>
-      checkedMultiStepRemainder({ amount: 1_000n, proverTip: 5n, relayerTip: 950n, feePoolCut: 15n, fixed: [30n] }),
+      calculateMultiStepRemainder({ amount: 1_000n, proverTip: 5n, relayerTip: 950n, feePoolCut: 15n, fixed: [30n] }),
     ).toThrow(/fixed lanes \(995\) must be below/);
   });
 });

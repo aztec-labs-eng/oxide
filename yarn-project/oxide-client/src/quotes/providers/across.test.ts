@@ -13,7 +13,7 @@ const AMOUNT = 1_000_000_000n;
 // The percentage fee, and twice the gas fee.
 const FEE = 100_000n + 2n * 4_006n;
 
-// `GET /suggested-fees` for 1000 USDC to Base, 28 October 2026, without the fields the provider does not read.
+// `GET /suggested-fees` for 1000 USDC to Base, trimmed.
 const SUGGESTED_FEES = {
   estimatedFillTimeSec: 2,
   totalRelayFee: { pct: '104006000000000', total: '104006' },
@@ -26,10 +26,10 @@ const SUGGESTED_FEES = {
 const api = mockFetch();
 
 const bridge = across({ steps: STEPS.across, api: { baseUrl: 'https://across.test' } });
-const request = { token: USDC, destination: BASE, amount: AMOUNT, maxSlippageBps: 30 };
+const request = { token: USDC, destination: BASE, amount: AMOUNT };
 
 describe('across', () => {
-  it('quotes the deposit less the fee and a gas margin, with minOut at expectedOut', async () => {
+  it('quotes the deposit less the fee and a gas margin', async () => {
     api.respondWith(200, SUGGESTED_FEES);
 
     const quote = await bridge.quote(request);
@@ -44,10 +44,7 @@ describe('across', () => {
       outputDecimals: 6,
       fee: FEE,
       fillTime: 2,
-      amount: AMOUNT,
       expectedOut: AMOUNT - FEE,
-      minOut: AMOUNT - FEE,
-      quotedAt: expect.any(Number),
     });
   });
 
@@ -90,27 +87,10 @@ describe('across', () => {
     );
   });
 
-  it('is undefined for a disabled route, and rejects an amount outside the limits as amount, a 5xx or a 429 as api, and another 4xx as config', async () => {
+  it('is undefined for a disabled route, and rejects another error with the Across message', async () => {
     api.respondWith(400, { code: 'ROUTE_NOT_ENABLED', message: 'Route is not enabled.' });
     await expect(bridge.quote(request)).resolves.toBeUndefined();
     api.respondWith(400, { code: 'AMOUNT_TOO_LOW', message: 'Sent amount is too low.' });
-    await expect(bridge.quote(request)).rejects.toMatchObject({ reason: 'amount' });
-    api.respondWith(502, {});
-    await expect(bridge.quote(request)).rejects.toMatchObject({ reason: 'api' });
-    api.respondWith(429, {});
-    await expect(bridge.quote(request)).rejects.toMatchObject({ reason: 'api' });
-    api.respondWith(400, { code: 'INVALID_PARAM', message: 'Invalid token.' });
-    await expect(bridge.quote(request)).rejects.toMatchObject({
-      reason: 'config',
-      message: 'Across suggested-fees returned 400: Invalid token.',
-    });
-  });
-
-  it('rejects an unreachable API as api', async () => {
-    api.spy.mockRejectedValue(new TypeError('fetch failed'));
-    await expect(bridge.quote(request)).rejects.toMatchObject({
-      reason: 'api',
-      message: 'Across failed: fetch failed',
-    });
+    await expect(bridge.quote(request)).rejects.toThrow('Across suggested-fees returned 400: Sent amount is too low.');
   });
 });

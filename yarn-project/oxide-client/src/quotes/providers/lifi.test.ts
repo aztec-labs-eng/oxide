@@ -7,7 +7,7 @@ import { ADAPTERS, RECIPIENT, REFUND_TO, mockFetch, stepData } from '../test_hel
 import { lifi } from './lifi.js';
 import { INPUT_SETTLER_ABI, fetchLifiQuote } from './lifi_api.js';
 
-// The mainnet tokens, settler and oracle that the recorded quote names.
+// As the recorded quote names them.
 const USDC: Address = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
 const USDT: Address = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
 const BASE_USDC: Address = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
@@ -24,12 +24,9 @@ const EXPIRES = 1_793_380_718;
 const NONCE = 2_167_855_352_243_918_562_096_694_210_198_836_354n;
 const CONTEXT = '0xe0000000000000000000000000fc03bb2f5b429a7d1d0ae57e316ba2d34f118a886ae22ec8';
 const EXPECTED_OUT = 999_901_311n;
-// 30 bps below the quoted output.
 const MIN_OUT = 996_901_607n;
 
-// `POST /api/v1/integrator/quote/request` for 1000 USDC to Base USDC, 28 October 2026. The data opens a `StandardOrder`
-// for the user 0x1111…, with a nonce, `expires` 48 hours and `fillDeadline` 13 minutes after the quote, and one output
-// of 999.901311 USDC with an exclusivity context for the quoting solver.
+// `POST /api/v1/integrator/quote/request` for 1000 USDC to Base USDC.
 const QUOTE = {
   order: {
     type: 'oif-user-open-v0',
@@ -84,7 +81,7 @@ const ORDER = {
   expiryWindow: EXPIRES - QUOTED_AT,
   context: CONTEXT as Hex,
 };
-const request = { token: USDC, destination: BASE, amount: AMOUNT, maxSlippageBps: 30 };
+const request = { token: USDC, destination: BASE, amount: AMOUNT };
 
 describe('fetchLifiQuote', () => {
   it('decodes the order out of the transaction that the quote opens', async () => {
@@ -161,19 +158,16 @@ describe('lifi', () => {
     });
     expect(quote).toEqual({
       order: ORDER,
-      amount: AMOUNT,
       expectedOut: EXPECTED_OUT,
-      minOut: MIN_OUT,
-      quotedAt: QUOTED_AT,
       validUntil: 1_793_207_956,
     });
   });
 
-  it('opens the quoted order for the recipient and refundTo, bounded at minOut', async () => {
+  it('opens the quoted order for the recipient and refundTo, bounded at the minOut of the caller', async () => {
     api.respondWith(200, { quotes: [QUOTE] });
     const quote = await intents.quote(request);
 
-    expect(stepData(intents.step(quote, { recipient: RECIPIENT, refundTo: REFUND_TO }))).toEqual(
+    expect(stepData(intents.step(quote, { recipient: RECIPIENT, refundTo: REFUND_TO, minOut: MIN_OUT }))).toEqual(
       stepData(steps.open({ ...ORDER, recipient: RECIPIENT, refundTo: REFUND_TO, minOut: MIN_OUT })),
     );
   });
@@ -185,7 +179,6 @@ describe('lifi', () => {
       token: USDC,
       destination: { chainId: 1, token: USDT },
       amount: AMOUNT,
-      maxSlippageBps: 0,
     });
 
     expect(JSON.parse(api.spy.mock.calls[0][1]?.body as string).intent.outputs).toEqual([
@@ -194,7 +187,6 @@ describe('lifi', () => {
     expect(quote).toMatchObject({
       order: { destinationChainId: 1n, inputOracle: SAME_CHAIN_ORACLE },
       expectedOut: 999_000_000n,
-      minOut: 999_000_000n,
     });
   });
 
@@ -227,17 +219,16 @@ describe('lifi', () => {
     await expect(intents.quote(request)).rejects.toThrow('No LI.FI solver quotes');
   });
 
-  it('rejects a quote that has already passed its fill deadline as api, since a new quote may serve', async () => {
+  it('rejects a quote that has already passed its fill deadline', async () => {
     jest.spyOn(Date, 'now').mockReturnValue(FILL_DEADLINE * 1000);
     api.respondWith(200, { quotes: [QUOTE] });
-    await expect(intents.quote(request)).rejects.toMatchObject({
-      reason: 'api',
-      message: `The fill deadline ${FILL_DEADLINE} of the LI.FI quote has passed`,
-    });
+    await expect(intents.quote(request)).rejects.toThrow(
+      `The fill deadline ${FILL_DEADLINE} of the LI.FI quote has passed`,
+    );
   });
 });
 
-/** `QUOTE` with its one output moved to `amount` of `token` on Ethereum. */
+/** `QUOTE` with its output on Ethereum. */
 function sameChainQuote(token: Address, amount: bigint) {
   const data = QUOTE.order.openIntentTx.data as Hex;
   const [order] = decodeFunctionData({ abi: INPUT_SETTLER_ABI, data }).args;
