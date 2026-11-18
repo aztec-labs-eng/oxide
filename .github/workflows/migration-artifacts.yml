@@ -3,11 +3,16 @@ name: migration-artifacts
 # Builds and publishes the source artifact of a release, so that the migration tests of every later release can run
 # this release as a source (see migration/README.md). A prod/v* tag publishes automatically. A migration-test/* tag
 # publishes the artifact of a commit before it reaches main, for example the head of a pull request. A manual run
-# publishes any tag or commit, for example a release that is already tagged. A manual run needs this workflow on main.
+# publishes a tag or commit that main already contains, for example a release that is already tagged. A manual run
+# needs this workflow on main.
+#
+# A manual run is a main run, so its cache saves land in main's cache, which every deploy job restores. It therefore
+# refuses any commit that main does not contain before running repository code. A commit not yet on main goes through
+# a migration-test/* tag, whose caches stay in that tag's scope.
 #
 # Published artifacts are immutable. The publish job never replaces an asset: an asset with the same name and the
-# same digest is a no-op, and one with another digest fails the run. The build job has a read-only token. Only the
-# publish job, which runs no repository code, can write.
+# same digest is a no-op, and one with another digest fails the run. Only the publish job, which runs no repository
+# code, can write to the repository.
 
 on:
   push:
@@ -42,6 +47,15 @@ jobs:
           ref: ${{ inputs.ref || github.ref }}
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Refuse a manual run of a commit that main does not contain
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$(git rev-parse HEAD) is not on main. Publish a commit before it merges with a migration-test/* tag."
+            exit 1
+          fi
 
       - name: Read the toolchain of the commit
         id: toolchain
