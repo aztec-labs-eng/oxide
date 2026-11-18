@@ -2,6 +2,7 @@ import { BlockNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { createLogger } from '@aztec/foundation/log';
 import { L2Block } from '@aztec/stdlib/block';
+import { MAX_LOGS_PER_TAG } from '@aztec/stdlib/interfaces/client';
 import { AppendOnlyTreeSnapshot } from '@aztec/stdlib/trees';
 import { BlockHeader, PartialStateReference, StateReference } from '@aztec/stdlib/tx';
 import { WORLD_STATE_DB_VERSION, WORLD_STATE_DIR } from '@aztec/world-state';
@@ -307,6 +308,15 @@ describe('snapshot world state', () => {
             `Snapshot holds block ${fixture.blocks[1].number} but serves no private log for its tag`,
           ),
         );
+      } finally {
+        await fixture.cleanup();
+      }
+    });
+
+    it('reads back the log of a block whose tag earlier blocks fill a page with', async () => {
+      const fixture = await makeTestSnapshot({ checkpointCount: MAX_LOGS_PER_TAG + 2, privateLogTag: new Fr(77) });
+      try {
+        await expect(verifySnapshot({ dataDir: fixture.dataDir })).resolves.toBeDefined();
       } finally {
         await fixture.cleanup();
       }
