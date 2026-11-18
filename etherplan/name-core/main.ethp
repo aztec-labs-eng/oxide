@@ -82,7 +82,6 @@ resource "contract" "registrationSIPA" {
   name = "RegistrationSIPA"
   salt = derive
   args = [contracts.nameRegistry.address]
-  after = [contracts.nameRegistry]
 }
 
 resource "check" "registrationSIPAState" {
@@ -97,7 +96,6 @@ resource "contract" "addPasskeySIPA" {
   name = "AddPasskeySIPA"
   salt = derive
   args = [contracts.accountFactory.address, contracts.nameRegistry.address, contracts.namePortal.address]
-  after = [contracts.accountFactory, contracts.nameRegistry, contracts.namePortal]
 }
 
 resource "check" "addPasskeySIPAState" {
@@ -186,7 +184,7 @@ resource "contract" "namePortal" {
   name = "NamePortal"
   salt = derive
   args = [contracts.nameRegistry.address, externals.aztecRegistry.address, contracts.accountFactory.address]
-  after = [contracts.nameRegistry, externals.aztecRegistry, contracts.accountFactory]
+  after = [externals.aztecRegistry]
 }
 
 resource "check" "namePortalState" {
@@ -211,13 +209,7 @@ resource "contract" "registrationController" {
     var.registrationFee,
     var.initialBeneficiary,
   ]
-  after = [
-    contracts.nameRegistry,
-    contracts.sipaFactory,
-    contracts.accountFactory,
-    contracts.namePortal,
-    externals.feeToken,
-  ]
+  after = [externals.feeToken]
 }
 
 resource "check" "registrationControllerState" {
@@ -256,13 +248,7 @@ resource "call" "setRegistrationController" {
   method = "updateRegistrationController"
   args = [contracts.registrationController.address]
   owner_only = true
-  after = [
-    contracts.registrationController,
-    calls.blessDepositSIPA,
-    calls.blessRegistrationSIPA,
-    calls.blessAddPasskeySIPA,
-    calls.blessTable,
-  ]
+  after = [calls.blessDepositSIPA, calls.blessRegistrationSIPA, calls.blessAddPasskeySIPA, calls.blessTable]
 }
 
 resource "check" "setRegistrationControllerResult" {
@@ -297,7 +283,6 @@ resource "contract" "resolverVerifier" {
   salt = derive
   args = []
   libraries = { "src/pinned/PinnedResolverVerifier.sol:RelationsLib" = contracts.resolverRelations.address, "src/pinned/PinnedResolverVerifier.sol:ZKTranscriptLib" = contracts.resolverTranscript.address }
-  after = [contracts.resolverRelations, contracts.resolverTranscript]
 }
 
 resource "contract" "resolver" {
@@ -310,7 +295,6 @@ resource "contract" "resolver" {
     contracts.sipaFactory.address,
     contracts.resolverVerifier.address,
   ]
-  after = [contracts.nameRegistry, contracts.sipaFactory, contracts.resolverVerifier]
 }
 
 resource "check" "resolverState" {
@@ -326,13 +310,7 @@ resource "call" "setResolver" {
   method = "updateResolver"
   args = [contracts.resolver.address]
   owner_only = true
-  after = [
-    contracts.resolver,
-    calls.blessDepositSIPA,
-    calls.blessRegistrationSIPA,
-    calls.blessAddPasskeySIPA,
-    calls.blessTable,
-  ]
+  after = [calls.blessDepositSIPA, calls.blessRegistrationSIPA, calls.blessAddPasskeySIPA, calls.blessTable]
 }
 
 resource "check" "setResolverResult" {

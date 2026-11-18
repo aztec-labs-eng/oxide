@@ -14,7 +14,7 @@ This index lists the canonical design documents. Read only the document that you
 | [resolver_gateway.md](./resolver_gateway.md)                     | Resolver gateway: the versioned gateway deployment, the live alias and the native bb backend                            | 4KB                 |
 | [migration_tests.md](./migration_tests.md)                       | Inter-rollup migration tests: each pull request moves user funds from every old release to the code under test          | 16KB                |
 | [TERMINOLOGY.md](./TERMINOLOGY.md)                               | Exit, refund, withdrawal, withdrawal initiation and withdrawal finalization, and how they relate                        | 1KB                 |
-| [deploy_pipelining.md](./deploy_pipelining.md)                   | Deployment waves, receipt waits, signer lanes, confirmation policy and the combined-plan target                           | 3KB                 |
+| [deploy_pipelining.md](./deploy_pipelining.md)                   | Deployment waves, signer lanes, confirmation policy, shared phases and reviewed execution assumptions                    | 8KB                 |
 
 Untracked documents in this directory are in-flight drafts. Do not treat them as canonical, and do not add them to this index.
 Implementation plans are ephemeral. Delete them after the work merges, and do not index them.

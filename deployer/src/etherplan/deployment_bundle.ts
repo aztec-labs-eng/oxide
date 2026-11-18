@@ -44,7 +44,7 @@ import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
 import { accountsUnit } from '../names/accounts.js';
 import { ethpvars, liveCodeHash, nameOwner } from '../names/common.js';
-import { executorResource, readNameCoreSeed, rowResources } from '../names/name_core.js';
+import { nameCoreRows, readNameCoreSeed } from '../names/name_core.js';
 
 type Json = Record<string, unknown>;
 type Unit = {
@@ -411,22 +411,22 @@ export async function prepareDeploymentBundle(args: string[]): Promise<void> {
         const fee = Object.values(bindings).find(binding => same(binding.underlying, core.feeTokenAddress));
         requireValue(fee, 'name-core fee token has no prepared bridge');
         requireValue(same(name, accounts.record.owner), 'name owner differs from accounts');
-        const rows = [executorResource(channel.record.executor)];
-        for (const [key, binding] of Object.entries(bindings)) {
-          const policy = binding.document.policies.deposits;
-          rows.push(
-            rowResources(key, {
+        const rows = Object.fromEntries(
+          Object.entries(bindings).map(([key, binding]) => [
+            key,
+            {
               portal: binding.portal,
               portalCodeHash: binding.portalCodeHash,
               token: binding.underlying,
-              priceFeed: binding.document.deployment.withdrawalPriceFeedAddress,
-              priceFeedCodeHash: binding.document.deployment.withdrawalPriceFeedCodeHash,
-              config: [policy.targetRelayerProfit, policy.maxSubsidyPerOperation, policy.minCreditedAmount],
-              sweepGasCeilings: core.sweepGasCeilings,
-            }),
-          );
-        }
-        writeFileSync(path.join(root, 'etherplan/name-core/rows.ethp'), rows.join('\n'), { mode: 0o600 });
+              document: binding.document,
+            },
+          ]),
+        );
+        writeFileSync(
+          path.join(root, 'etherplan/name-core/rows.ethp'),
+          nameCoreRows(rows, channel.record.executor, core.sweepGasCeilings),
+          { mode: 0o600 },
+        );
         await add('name-core', coreId, {
           ...core,
           chainId: chain.chainId,

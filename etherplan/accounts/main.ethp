@@ -34,7 +34,6 @@ resource "contract" "accountMetadataRegistry" {
   code_hash = var.existingAccountMetadataRegistryCodeHash
   ignore_metadata = var.existingAccountMetadataRegistry == null ? null : true
   args = [contracts.nameRegistry.address]
-  after = [contracts.nameRegistry]
 }
 
 resource "check" "accountMetadataRegistryState" {
@@ -131,3 +130,12 @@ variable "existingAccountFactory" {
   default = null
   description = "An account factory an accounts seed adopts in place of deploying one; accountFactoryCodeHash pins its code."
 }
+
+execution_assumptions = [
+  {
+    consumer = contracts.accountMetadataRegistry
+    location = "args[0]"
+    reference = contracts.nameRegistry.address
+    reason = "AccountMetadataRegistry.sol:41 stores NAME_REGISTRY without a call."
+  }
+]

@@ -14,6 +14,10 @@ One sender controls each signing key at a time. The writer lock protects applies
 
 The name contracts are configured before they are activated. All implementation approvals and table approval must complete before the registry selects a registration controller or resolver.
 
+Execution assumptions name the exact constructor argument, call argument or library link and its source line. They suppress a warning only for that reviewed use. They do not add an execution edge. Conditional assumptions are omitted when the plan selects a pinned external. Runtime reads keep their execution edges, including TEE validation, Portal access, price feeds and implementation approval. The graph must contain no unreviewed references.
+
+With fresh local deployments, the reviewed standalone schedules need three waves for the bridge factory, two for bridge periphery, two for accounts and three for name-core. Shared phases can overlap these waves across projects. Removing a store-only edge changes neither a creation input nor a CREATE2 salt.
+
 ## Confirmation policy
 
 Waves advance after one canonical receipt. Before apply writes state or reports success, it checks every completed transaction at the configured finality depth. Signer history from another plan still needs that depth. A unit is published only after apply and verification succeed.

@@ -445,7 +445,7 @@ export function rowResources(
     '    contracts.sipaFactory.address,',
     `    [${ceilings.join(', ')}],`,
     '  ]',
-    `  after = [externals.portal_${key}, externals.operationExecutor, externals.priceFeed_${key}, contracts.sipaFactory]`,
+    `  after = [externals.portal_${key}, externals.operationExecutor, externals.priceFeed_${key}]`,
     '}',
     '',
     `resource "check" "depositSubsidy_${key}State" {`,
@@ -502,8 +502,135 @@ function depositConfig(document: BridgeSeedDocument): string[] {
   return [d.targetRelayerProfit, d.maxSubsidyPerOperation, d.minCreditedAmount];
 }
 
+type StoreOnlyAssumption = { consumer: string; location: string; reference: string; reason: string };
+const nameCoreStoreOnly: StoreOnlyAssumption[] = [
+  {
+    consumer: 'contracts.namePortal',
+    location: 'args[0]',
+    reference: 'contracts.nameRegistry.address',
+    reason: 'NamePortal.sol:34 stores NAME_REGISTRY without a call.',
+  },
+  {
+    consumer: 'contracts.namePortal',
+    location: 'args[2]',
+    reference: 'contracts.accountFactory.address',
+    reason: 'NamePortal.sol:36 stores ACCOUNT_FACTORY without a call.',
+  },
+  {
+    consumer: 'contracts.registrationSIPA',
+    location: 'args[0]',
+    reference: 'contracts.nameRegistry.address',
+    reason: 'RegistrationSIPA.sol:17 stores NAME_REGISTRY without a call.',
+  },
+  {
+    consumer: 'contracts.addPasskeySIPA',
+    location: 'args[0]',
+    reference: 'contracts.accountFactory.address',
+    reason: 'AddPasskeySIPA.sol:47 stores the address without a call.',
+  },
+  {
+    consumer: 'contracts.addPasskeySIPA',
+    location: 'args[1]',
+    reference: 'contracts.nameRegistry.address',
+    reason: 'AddPasskeySIPA.sol:48 stores the address without a call.',
+  },
+  {
+    consumer: 'contracts.addPasskeySIPA',
+    location: 'args[2]',
+    reference: 'contracts.namePortal.address',
+    reason: 'AddPasskeySIPA.sol:49 stores the address without a call.',
+  },
+  {
+    consumer: 'contracts.registrationController',
+    location: 'args[0]',
+    reference: 'contracts.nameRegistry.address',
+    reason: 'RegistrationController.sol:68 stores the address without a call.',
+  },
+  {
+    consumer: 'contracts.registrationController',
+    location: 'args[1]',
+    reference: 'contracts.sipaFactory.address',
+    reason: 'RegistrationController.sol:69 stores the address without a call.',
+  },
+  {
+    consumer: 'contracts.registrationController',
+    location: 'args[2]',
+    reference: 'contracts.accountFactory.address',
+    reason: 'RegistrationController.sol:70 stores the address without a call.',
+  },
+  {
+    consumer: 'contracts.registrationController',
+    location: 'args[3]',
+    reference: 'contracts.namePortal.address',
+    reason: 'RegistrationController.sol:71 stores the address without a call.',
+  },
+  {
+    consumer: 'contracts.resolver',
+    location: 'args[0]',
+    reference: 'contracts.nameRegistry.address',
+    reason: 'Resolver.sol:41 stores the address without a call.',
+  },
+  {
+    consumer: 'contracts.resolver',
+    location: 'args[1]',
+    reference: 'contracts.sipaFactory.address',
+    reason: 'Resolver.sol:42 stores the address without a call.',
+  },
+  {
+    consumer: 'contracts.resolver',
+    location: 'args[2]',
+    reference: 'contracts.resolverVerifier.address',
+    reason: 'Resolver.sol:43 stores the address without a call.',
+  },
+  {
+    consumer: 'contracts.resolverVerifier',
+    location: 'libraries.src/pinned/PinnedResolverVerifier.sol:RelationsLib',
+    reference: 'contracts.resolverRelations.address',
+    reason: 'PinnedResolverVerifier.sol:1970 initializes only numeric values; RelationsLib runs during verification.',
+  },
+  {
+    consumer: 'contracts.resolverVerifier',
+    location: 'libraries.src/pinned/PinnedResolverVerifier.sol:ZKTranscriptLib',
+    reference: 'contracts.resolverTranscript.address',
+    reason:
+      'PinnedResolverVerifier.sol:1970 initializes only numeric values; ZKTranscriptLib runs during verification.',
+  },
+  {
+    consumer: 'calls.setRegistrationController',
+    location: 'args[0]',
+    reference: 'contracts.registrationController.address',
+    reason: 'NameRegistry.sol:59 stores registrationController without a call.',
+  },
+  {
+    consumer: 'calls.setResolver',
+    location: 'args[0]',
+    reference: 'contracts.resolver.address',
+    reason: 'NameRegistry.sol:53 stores resolver without a call.',
+  },
+];
+
+function nameCoreAssumptions(keys: string[]): string {
+  const assumptions = [
+    ...nameCoreStoreOnly,
+    ...keys.map(key => ({
+      consumer: `contracts.depositSubsidy_${key}`,
+      location: 'args[4]',
+      reference: 'contracts.sipaFactory.address',
+      reason: 'DepositSubsidy.sol:126 stores SIPA_FACTORY without a call.',
+    })),
+  ];
+  return [
+    'execution_assumptions = [',
+    ...assumptions.map(
+      item =>
+        `  { consumer = ${item.consumer}, location = ${hclString(item.location)}, reference = ${item.reference}, reason = ${hclString(item.reason)} },`,
+    ),
+    ']',
+  ].join('\n');
+}
+
 // The rows file of a run: the channel's executor and one block for each row whose bridge enables subsidies.
-function rowsEthp(
+export function nameCoreRows(
   rows: Record<string, TableRow>,
   executor: { address: string; codeHash: string },
   sweepGasCeilings: SweepGasCeilings,
@@ -511,7 +638,7 @@ function rowsEthp(
   const keys = Object.keys(rows)
     .sort()
     .filter(key => rows[key]!.document.deployment.withdrawalSubsidyEnabled);
-  if (keys.length === 0) return '';
+  if (keys.length === 0) return nameCoreAssumptions([]);
   const blocks = keys.map(key => {
     const { portal, portalCodeHash, token, document } = rows[key]!;
     return rowResources(key, {
@@ -524,7 +651,7 @@ function rowsEthp(
       sweepGasCeilings,
     });
   });
-  return [executorResource(executor), ...blocks].join('\n');
+  return [nameCoreAssumptions(keys), executorResource(executor), ...blocks].join('\n');
 }
 
 // The registry values that a first revision of a name-core ID repoints from. A new name-core ID on existing accounts
@@ -635,7 +762,7 @@ export async function prepareNameCore(args: string[]): Promise<void> {
     }),
     { mode: 0o600 },
   );
-  writeFileSync(rowsFile, rowsEthp(resolved.rows, resolved.channel.executor, seed.seed.sweepGasCeilings));
+  writeFileSync(rowsFile, nameCoreRows(resolved.rows, resolved.channel.executor, seed.seed.sweepGasCeilings));
   // The values the repoint calls left at the last publish; a repoint must start from them.
   let calls = current?.record.calls;
   if (!calls && process.env.ETHERPLAN_WORKSPACE_PLAN_HASH) {

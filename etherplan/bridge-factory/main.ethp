@@ -26,7 +26,6 @@ resource "contract" "nitroValidator" {
   name = "NitroValidator"
   salt = derive
   args = [contracts.certManager.address]
-  after = [contracts.certManager]
 }
 
 resource "check" "nitroValidatorState" {
@@ -70,11 +69,7 @@ resource "contract" "teeRegistry" {
     var.rollupVersion,
     var.teeRegistryL2Recipient,
   ]
-  after = [
-    externals.registry,
-    var.teeAttestationPinned ? externals.teeCertManager : contracts.certManager,
-    var.teeAttestationPinned ? externals.teeNitroValidator : contracts.nitroValidator,
-  ]
+  after = [externals.registry, var.teeAttestationPinned ? externals.teeNitroValidator : contracts.nitroValidator]
 }
 
 resource "check" "teeRegistryState" {
@@ -101,12 +96,7 @@ resource "contract" "portalFactory" {
     var.rollupVersion,
     [contracts.frozenNotesVerifier.address, contracts.frozenDepositsVerifier.address, contracts.unprocessedDepositVerifier.address],
   ]
-  after = [
-    contracts.teeRegistry,
-    contracts.frozenNotesVerifier,
-    contracts.frozenDepositsVerifier,
-    contracts.unprocessedDepositVerifier,
-  ]
+  after = [contracts.teeRegistry]
 }
 
 resource "check" "portalFactoryState" {
@@ -119,3 +109,38 @@ resource "check" "portalFactoryState" {
   FROZEN_DEPOSITS_REFUND_VERIFIER = contracts.frozenDepositsVerifier.address
   UNPROCESSED_DEPOSIT_REFUND_VERIFIER = contracts.unprocessedDepositVerifier.address
 }
+
+execution_assumptions = [
+  {
+    enabled = !var.teeAttestationPinned
+    consumer = contracts.nitroValidator
+    location = "args[0]"
+    reference = contracts.certManager.address
+    reason = "NitroValidator.sol:53 stores certManager without a call."
+  },
+  {
+    enabled = !var.teeAttestationPinned
+    consumer = contracts.teeRegistry
+    location = "args[1]"
+    reference = contracts.certManager.address
+    reason = "TeeRegistry.sol:66 stores the CertManager; line 64 reads the NitroValidator."
+  },
+  {
+    consumer = contracts.portalFactory
+    location = "args[4][0]"
+    reference = contracts.frozenNotesVerifier.address
+    reason = "PortalFactory.sol:49 stores the verifier without a call."
+  },
+  {
+    consumer = contracts.portalFactory
+    location = "args[4][1]"
+    reference = contracts.frozenDepositsVerifier.address
+    reason = "PortalFactory.sol:50 stores the verifier without a call."
+  },
+  {
+    consumer = contracts.portalFactory
+    location = "args[4][2]"
+    reference = contracts.unprocessedDepositVerifier.address
+    reason = "PortalFactory.sol:51 stores the verifier without a call."
+  }
+]

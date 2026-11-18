@@ -55,7 +55,7 @@ resource "contract" "stablecoinWithdrawalSubsidy" {
     var.operationExecutorCodeHash,
     externals.withdrawalPriceFeed.address,
   ]
-  after = [externals.oxidePortal, externals.withdrawalPriceFeed, contracts.stablecoinWithdrawalExecutor]
+  after = [externals.oxidePortal, externals.withdrawalPriceFeed]
 }
 
 resource "check" "stablecoinWithdrawalSubsidyState" {

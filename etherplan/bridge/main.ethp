@@ -145,7 +145,7 @@ resource "contract" "plainWithdrawalExecutor" {
   creation_proof_mode = "pinned_runtime"
   created_code = [{ getter = "SUBSIDY", create_nonce = 1, code_hash = var.withdrawalSubsidyCodeHash }]
   args = [externals.oxidePortal.address, var.plainWithdrawalExecutorFee, contracts.fpcFunder.address, var.owner, externals.withdrawalPriceFeed.address]
-  after = [externals.oxidePortal, externals.withdrawalPriceFeed, contracts.fpcFunder]
+  after = [externals.oxidePortal, externals.withdrawalPriceFeed]
 }
 
 resource "check" "plainWithdrawalExecutorState" {
@@ -170,7 +170,7 @@ resource "contract" "stablecoinWithdrawalExecutor" {
   name = "StablecoinWithdrawalExecutor"
   salt = derive
   args = [externals.oxidePortal.address, var.plainWithdrawalExecutorFee, contracts.fpcFunder.address, externals.withdrawalPriceFeed.address]
-  after = [externals.oxidePortal, externals.withdrawalPriceFeed, contracts.fpcFunder]
+  after = [externals.oxidePortal, externals.withdrawalPriceFeed]
 }
 
 resource "check" "stablecoinWithdrawalExecutorState" {
@@ -185,3 +185,24 @@ resource "check" "stablecoinWithdrawalExecutorFee" {
   FEE = var.plainWithdrawalExecutorFee
   BENEFICIARY = contracts.fpcFunder.address
 }
+
+execution_assumptions = [
+  {
+    consumer = contracts.plainWithdrawalExecutor
+    location = "args[2]"
+    reference = contracts.fpcFunder.address
+    reason = "FeeChargingExecutorBase.sol:31 stores BENEFICIARY without a call."
+  },
+  {
+    consumer = contracts.stablecoinWithdrawalExecutor
+    location = "args[2]"
+    reference = contracts.fpcFunder.address
+    reason = "FeeChargingExecutorBase.sol:31 stores BENEFICIARY without a call."
+  },
+  {
+    consumer = contracts.stablecoinWithdrawalSubsidy
+    location = "args[3]"
+    reference = contracts.stablecoinWithdrawalExecutor.address
+    reason = "StablecoinWithdrawalSubsidy.sol:98 stores EXECUTOR without a call."
+  }
+]
