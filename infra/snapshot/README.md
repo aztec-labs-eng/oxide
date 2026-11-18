@@ -14,6 +14,8 @@ The runtime does not deploy to `v6-dev`: that account publishes no zone or wildc
 
 On each service start, the host reads its release parameter. If the volume does not hold the release's archive, the host downloads it, checks its SHA-256 and unpacks it. Then it runs `serve` in the release image.
 
+The WAF blocks a body over 64 KiB, a request that the AWS common rule set matches, and an IP address that sends more than `waf_ip_rate_limit` (10,000) requests in 5 minutes. One upgrade of an account with many v5 deposits sends up to about 3,000 requests in 5 minutes.
+
 ## Deploy
 
 `snapshot-deploy.yml` builds the image at a `v5-pinned` commit, applies both roots, restarts the service and checks that the public URL returns `pinned_block`.

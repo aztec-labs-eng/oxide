@@ -73,7 +73,7 @@ variable "host_label" {
 variable "waf_ip_rate_limit" {
   description = "Requests from one IP address in 5 minutes before the edge blocks it."
   type        = number
-  default     = 1500
+  default     = 10000
   validation {
     condition     = var.waf_ip_rate_limit >= 100
     error_message = "waf_ip_rate_limit must be at least 100."

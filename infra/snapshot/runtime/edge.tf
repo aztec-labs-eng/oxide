@@ -171,6 +171,39 @@ resource "aws_wafv2_web_acl" "edge" {
       sampled_requests_enabled   = true
     }
   }
+  rule {
+    name     = "aws-common"
+    priority = 2
+    override_action {
+      none {}
+    }
+    statement {
+      managed_rule_group_statement {
+        name        = "AWSManagedRulesCommonRuleSet"
+        vendor_name = "AWS"
+        # The node client batches calls into one request, so a body can exceed the rule's 8 KB.
+        # The body-size rule caps it.
+        rule_action_override {
+          name = "SizeRestrictions_BODY"
+          action_to_use {
+            count {}
+          }
+        }
+        # Clients outside a browser may send no User-Agent header.
+        rule_action_override {
+          name = "NoUserAgent_HEADER"
+          action_to_use {
+            count {}
+          }
+        }
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${local.name}-common"
+      sampled_requests_enabled   = true
+    }
+  }
   visibility_config {
     cloudwatch_metrics_enabled = true
     metric_name                = "${local.name}-edge"
