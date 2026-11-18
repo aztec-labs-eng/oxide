@@ -33,10 +33,7 @@ export function runFeatureSeed(store: Store, environment: string, featureId: str
   const bridges: Record<string, string> = {};
   for (const [role, key] of Object.entries(file.bridges)) {
     requireValue(Object.hasOwn(bound, role), `feature ${featureId} binds no bridge as ${role}; give FEATURE_BRIDGES`);
-    requireValue(
-      !Object.hasOwn(bridges, key) || bridges[key] === bound[role],
-      `bridge key ${key} names two bridges`,
-    );
+    requireValue(!Object.hasOwn(bridges, key) || bridges[key] === bound[role], `bridge key ${key} names two bridges`);
     bridges[key] = bound[role]!;
   }
   return withFeatureBridges(file, bridges);
@@ -137,4 +134,30 @@ export function prepareFeatureInputs(args: string[]): void {
   };
   writeFileSync(path.join(out, 'inputs.json'), `${JSON.stringify(inputs, null, 2)}\n`, { mode: 0o600 });
   console.log(JSON.stringify(inputs, null, 2));
+}
+
+// Wait only for this feature's bound bridges and for receipts from this source revision.
+export async function waitFeatureBridges(args: string[]): Promise<void> {
+  const [id, bucket, sourceCommit, ...extra] = args;
+  requireValue(
+    id && bucket && sourceCommit && extra.length === 0,
+    'usage: wait_feature_bridges FEATURE_ID BUCKET SOURCE_COMMIT',
+  );
+  requireValue(/^[0-9a-f]{40}$/.test(sourceCommit), 'Invalid source commit');
+  requireValue(bucketPattern.test(bucket), 'Invalid releases bucket');
+  const { name: environment } = deployEnvironment();
+  const store = s3Store(bucket, environment);
+  const seed = runFeatureSeed(store, environment, parseUnitId('feature', id), process.env.FEATURE_BRIDGES ?? '');
+  const pending = new Set(Object.values(seed.bridges));
+  const deadline = Date.now() + 100 * 60_000;
+  while (pending.size) {
+    for (const bridgeId of pending) {
+      const current = readCurrent(store, bridgeUnit, bridgeId);
+      if (current?.record.sourceCommit === sourceCommit) pending.delete(bridgeId);
+    }
+    if (!pending.size) break;
+    requireValue(Date.now() < deadline, `Timed out waiting for feature bridges: ${[...pending].join(', ')}`);
+    console.error(`Waiting for verified bridges: ${[...pending].join(', ')}`);
+    await new Promise(resolve => setTimeout(resolve, 5000));
+  }
 }

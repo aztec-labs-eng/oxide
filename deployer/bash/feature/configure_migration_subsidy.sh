@@ -70,7 +70,9 @@ if [[ -n ${OWNER_KEYSTORE_PASSWORD_FILE:-} ]]; then
   password_args=(--password-file "$OWNER_KEYSTORE_PASSWORD_FILE")
 fi
 send_started=$SECONDS
-cast send "$subsidy" 'setConfig(uint128,uint128,uint128)' "${desired_config[@]}" \
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)
+node "$root/deployer/dist/cli.js" with_key_lease features/migration "$(jq -er .workspace "$inputs")" \
+  "$subsidy_owner" cast send "$subsidy" 'setConfig(uint128,uint128,uint128)' "${desired_config[@]}" \
   --rpc-url "$L1_RPC_URL" --keystore "$OWNER_KEYSTORE" "${password_args[@]}" \
   --confirmations "${L1_CONFIRMATIONS:-1}" --json > "$output_dir/migration-config.json"
 status=$(jq -er '.status' "$output_dir/migration-config.json")

@@ -81,7 +81,7 @@ done
 
 input() { jq -er --arg name "$1" '.[$name] | if type == "number" then tostring else strings end' "$bridge_inputs"; }
 portal_factory=$(input portalFactory)
-portal_factory_block=$(input portalFactoryDeploymentBlock)
+
 tee_registry=$(input teeRegistry)
 portal=$(input portal)
 underlying=$(input underlying)
@@ -94,7 +94,7 @@ token_symbol=$(input tokenSymbol)
 token_decimals=$(input tokenDecimals)
 [[ $portal_factory =~ ^0x[[:xdigit:]]{40}$ && $tee_registry =~ ^0x[[:xdigit:]]{40}$ &&
    $portal =~ ^0x[[:xdigit:]]{40}$ && $underlying =~ ^0x[[:xdigit:]]{40}$ && $rollup =~ ^0x[[:xdigit:]]{40}$ &&
-   $portal_factory_block =~ ^[1-9][0-9]*$ && $tx_amount_cap =~ ^[1-9][0-9]*$ && $rate =~ ^(0|[1-9][0-9]*)$ &&
+   $tx_amount_cap =~ ^[1-9][0-9]*$ && $rate =~ ^(0|[1-9][0-9]*)$ &&
    $global_limit =~ ^(0|[1-9][0-9]*)$ && $token_decimals =~ ^[0-9]+$ ]] || {
   echo 'Prepared bridge inputs have an invalid address, block or cap' >&2
   exit 2
@@ -139,12 +139,6 @@ variable_args+=(--var "operationExecutorCodeHash=$(cast keccak "$operation_execu
 
 # 1. The Portal address does not depend on the L2 token, so the token can commit to it before the Portal exists.
 caps="($tx_amount_cap,$rate,$global_limit)"
-predicted=$(cast call "$portal_factory" 'predictPortalAddress(address,(uint128,uint256,uint256))(address)' \
-  "$underlying" "$caps" --rpc-url "$L1_RPC_URL")
-[[ ${predicted,,} == "${portal,,}" ]] || {
-  echo "PortalFactory predicts $predicted, not the prepared Portal $portal" >&2
-  exit 1
-}
 chain_id=$(cast chain-id --rpc-url "$L1_RPC_URL")
 [[ $chain_id =~ ^[1-9][0-9]*$ ]] || { echo 'L1 RPC returned an invalid chain ID' >&2; exit 1; }
 
@@ -168,6 +162,15 @@ jq -e --arg portal "$portal" --arg teeRegistry "$tee_registry" --arg cap "$tx_am
   echo 'L2 token result is missing the address, the Portal binding, the lock, or the required status' >&2
   exit 1
 }
+
+# L2 deployment used predicted addresses. Confirm the published factory before any L1 send.
+"${deploy_cli[@]}" await_bridge_factory "$bridge_inputs" "$BRIDGE_RELEASE_BUCKET"
+portal_factory_block=$(input portalFactoryDeploymentBlock)
+[[ $portal_factory_block =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid factory deployment block' >&2; exit 1; }
+jq -e '.bridgeFactoryRef | {path, sha256}' "$bridge_inputs" > "$BRIDGE_OUTPUT_DIR/bridge-factory-ref.json"
+predicted=$(cast call "$portal_factory" 'predictPortalAddress(address,(uint128,uint256,uint256))(address)' \
+  "$underlying" "$caps" --rpc-url "$L1_RPC_URL")
+[[ ${predicted,,} == "${portal,,}" ]] || { echo 'Published factory predicts another Portal' >&2; exit 1; }
 
 # 3. Only the factory owner can deploy the Portal. A Portal that the factory did not create is never used: the
 # PortalDeployed log of a factory transaction must name it, with this token and these caps.
@@ -204,7 +207,8 @@ if [[ $(cast code "$portal" --rpc-url "$L1_RPC_URL") == 0x ]]; then
   send_started=$SECONDS
   PORTAL_FACTORY_ADDRESS="$portal_factory" UNDERLYING_ADDRESS="$underlying" L2_TOKEN_ADDRESS="$token" \
     TX_AMOUNT_CAP="$tx_amount_cap" RATE="$rate" GLOBAL_LIMIT="$global_limit" \
-    "${deploy_cli[@]}" deploy_portal > "$deploy_receipt_file"
+    "${deploy_cli[@]}" with_key_lease bridge "$workspace" "$(input owner)" \
+    node "$repo_root/deployer/dist/cli.js" deploy_portal > "$deploy_receipt_file"
   deploy_status=$(jq -er '.status' "$deploy_receipt_file")
   "${deploy_cli[@]}" record_receipt_waits script bridge "$workspace" "$deploy_receipt_file" "$((SECONDS - send_started))"
   [[ $deploy_status == 0x1 || $deploy_status == 1 ]] || {
@@ -303,7 +307,8 @@ set_subsidy_pricing() {
   fi
   pricing="($(head -n 1 <<<"$desired"),$(tail -n 1 <<<"$desired"))"
   local send_started=$SECONDS
-  cast send "$subsidy" "$setter" "${key[@]}" "$pricing" \
+  "${deploy_cli[@]}" with_key_lease bridge "$workspace" "$(input owner)" \
+    cast send "$subsidy" "$setter" "${key[@]}" "$pricing" \
     --rpc-url "$L1_RPC_URL" --keystore "$OWNER_KEYSTORE" "${password_args[@]}" \
     --confirmations "${L1_CONFIRMATIONS:-1}" --json > "$deployment_output_dir/$label.json"
   status=$(jq -er '.status' "$deployment_output_dir/$label.json")

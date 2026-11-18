@@ -28,6 +28,9 @@ export ETHERPLAN_REQUIRE_BACKEND=1
 
 out="dist/feature-deployment/$TARGET_ENVIRONMENT/$FEATURE_ID"
 mkdir -p "$out"
+if [[ ${WAIT_FOR_BRIDGES:-false} == true ]]; then
+  corepack yarn deploy wait_feature_bridges "$FEATURE_ID" "$FEATURE_RELEASE_BUCKET" "$GITHUB_SHA"
+fi
 corepack yarn deploy prepare_feature_inputs "$FEATURE_ID" "$out" "$FEATURE_RELEASE_BUCKET" > /dev/null
 inputs="$out/inputs.json"
 project=$(jq -er .project "$inputs")

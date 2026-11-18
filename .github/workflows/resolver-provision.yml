@@ -21,6 +21,10 @@ on:
       unit_id:
         required: true
         type: string
+      rollup_version:
+        description: Rollup version from the validated deployment seed
+        required: false
+        type: string
       l2_reference:
         description: Revision reference JSON of a unit on the L2 of the operator, such as a bridge factory; the foundation funds the watcher on that L2
         required: false
@@ -37,6 +41,10 @@ on:
       unit_id:
         description: ID of the resolver operator (rop-*)
         required: true
+        type: string
+      rollup_version:
+        description: Rollup version from the validated deployment seed
+        required: false
         type: string
       l2_reference:
         description: Revision reference JSON of a unit on the operator's L2, such as a bridge factory (foundation)
@@ -68,6 +76,7 @@ jobs:
       UNIT_ID: ${{ inputs.unit_id }}
       OPERATOR_ID: ${{ inputs.unit_id }}
       L2_REFERENCE: ${{ inputs.l2_reference }}
+      ROLLUP_VERSION: ${{ inputs.rollup_version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -119,10 +128,14 @@ jobs:
         if: ${{ inputs.stage == 'foundation' }}
         run: |
           set -euo pipefail
-          [[ -n $L2_REFERENCE ]] || { echo 'l2 reference is required for foundation' >&2; exit 1; }
-          printf '%s' "$L2_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/names/l2-ref.json"
           corepack yarn deploy prepare_foundation "$TARGET_ENVIRONMENT" "$UNIT_ID" "$RUNNER_TEMP/names"
-          node deployer/dist/cli.js select_l2 --github-env "$NAMES_RELEASE_BUCKET" "$RUNNER_TEMP/names/l2-ref.json"
+          if [[ -n $ROLLUP_VERSION ]]; then
+            [[ -z $L2_REFERENCE ]] || { echo 'Give one L2 selector' >&2; exit 1; }
+            node deployer/dist/cli.js select_l2 --github-env --rollup-version "$ROLLUP_VERSION"
+          else
+            printf '%s' "$L2_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/names/l2-ref.json"
+            node deployer/dist/cli.js select_l2 --github-env "$NAMES_RELEASE_BUCKET" "$RUNNER_TEMP/names/l2-ref.json"
+          fi
       - name: Ensure resolver foundation
         if: ${{ inputs.stage == 'foundation' }}
         run: |

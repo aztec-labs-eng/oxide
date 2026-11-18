@@ -12,6 +12,10 @@ on:
       feature_id:
         required: true
         type: string
+      wait_for_bridges:
+        required: false
+        type: boolean
+        default: false
       bridges:
         required: false
         type: string
@@ -26,6 +30,10 @@ on:
         description: Feature ID, for example fea-sky-v1; its seed is environments/deployments/seeds/<environment>/features/<feature_id>.json
         required: true
         type: string
+      wait_for_bridges:
+        required: false
+        type: boolean
+        default: false
       bridges:
         description: The bridge of each key that the seed binds, as key=bridge-id pairs separated by commas, for example dai=brg-dai-v6. Empty keeps the bridges of the current revision. A seed that binds no bridge needs none.
         required: false
@@ -36,9 +44,9 @@ permissions:
   contents: read
   id-token: write
 
-# Features and bridges share the L1 deployer and Portal owner keys.
+# The backend signer leases serialize transactions; unit work can overlap.
 concurrency:
-  group: bridge-contract-deploy-${{ inputs.environment }}
+  group: feature-deploy-${{ inputs.environment }}-${{ inputs.feature_id }}
   cancel-in-progress: false
 
 jobs:
@@ -53,6 +61,7 @@ jobs:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       FEATURE_ID: ${{ inputs.feature_id }}
       FEATURE_BRIDGES: ${{ inputs.bridges }}
+      WAIT_FOR_BRIDGES: ${{ inputs.wait_for_bridges }}
       UNIT_ID: ${{ inputs.feature_id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

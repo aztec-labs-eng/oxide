@@ -78,7 +78,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: names-l1-signer-${{ inputs.environment }}
+  group: names-${{ inputs.environment }}-${{ inputs.unit_id }}
   cancel-in-progress: false
 
 jobs:

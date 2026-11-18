@@ -1,8 +1,22 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
-import { address, output, requireIgnoredOutput, requireValue, run, stringField } from '../lib/commands.js';
+import {
+  factoryBindings,
+  parseFactoryPrediction,
+  predictPortalAddressOffline,
+} from '../bridge_factory/predict_bridge_factory.js';
+import {
+  address,
+  output,
+  parseJson,
+  record,
+  requireIgnoredOutput,
+  requireValue,
+  run,
+  stringField,
+} from '../lib/commands.js';
 import { environmentChain, environmentName } from '../lib/environment.js';
 import { l1Rpc, registryL2 } from '../lib/l2.js';
 import { bucketPattern } from '../lib/release_schema.js';
@@ -100,8 +114,14 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
   const chain = environmentChain(environment);
   const l2 = registryL2(chain.registryAddress, seed.rollupVersion);
   const factoryRevision = readCurrentBridgeFactory(store, seed.bridgeFactory);
-  requireValue(factoryRevision, `Bridge factory ${seed.bridgeFactory} has no revision; deploy it first`);
-  const factory = factoryRevision.record;
+  const prediction = process.env.BRIDGE_FACTORY_PREDICTION;
+  requireValue(
+    factoryRevision || prediction,
+    `Bridge factory ${seed.bridgeFactory} has no revision or prepared prediction`,
+  );
+  const factory = factoryRevision
+    ? factoryBindings(factoryRevision.record)
+    : parseFactoryPrediction(parseJson(prediction!, 'factory prediction'), environment, seed.bridgeFactory);
   requireValue(
     factory.rollupVersion === seed.rollupVersion,
     'Bridge seed rollup version differs from its bridge factory',
@@ -110,8 +130,18 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
     factory.rollup.toLowerCase() === l2.rollup.toLowerCase(),
     'Bridge factory Rollup differs from the Registry',
   );
-  const portal = predictPortalAddress(factory.portalFactory, seed.underlyingAddress, seed);
+  const portal = predictPortalAddressOffline(
+    { ...factory, registryAddress: chain.registryAddress },
+    seed.underlyingAddress,
+    seed,
+  );
+  if (factoryRevision)
+    requireValue(
+      portal.toLowerCase() === predictPortalAddress(factory.portalFactory, seed.underlyingAddress, seed).toLowerCase(),
+      'Offline Portal prediction differs from the deployed factory',
+    );
   const owner = stringField(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
+  requireValue(owner.toLowerCase() === factory.owner.toLowerCase(), 'Portal owner differs from the factory owner');
   const { claimFpc } = document;
   const fpcBeneficiary = await deriveClaimFpcAddress(claimFpc);
 
@@ -129,9 +159,9 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
     ['inbox', l2.inbox],
     ['outbox', l2.outbox],
     ['teeRegistryAddress', factory.teeRegistry],
-    ['teeRegistryCodeHash', factory.teeRegistryDeployment.codeHash],
+    ['teeRegistryCodeHash', factory.teeRegistryCodeHash],
     ['portalFactoryAddress', factory.portalFactory],
-    ['portalFactoryCodeHash', factory.portalFactoryDeployment.codeHash],
+    ['portalFactoryCodeHash', factory.portalFactoryCodeHash],
     ['frozenNotesRefundVerifier', factory.frozenNotesRefundVerifier],
     ['frozenDepositsRefundVerifier', factory.frozenDepositsRefundVerifier],
     ['unprocessedDepositRefundVerifier', factory.unprocessedDepositRefundVerifier],
@@ -182,9 +212,10 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       rollupVersion: seed.rollupVersion,
       rollup: l2.rollup,
       bridgeFactoryId: seed.bridgeFactory,
-      bridgeFactoryRef: factoryRevision.ref,
+      bridgeFactoryRef: factoryRevision?.ref ?? null,
+      factoryBindings: factory,
       portalFactory: factory.portalFactory,
-      portalFactoryDeploymentBlock: factory.portalFactoryDeployment.blockNumber,
+      portalFactoryDeploymentBlock: factoryRevision?.record.portalFactoryDeployment.blockNumber ?? null,
       teeRegistry: factory.teeRegistry,
       frozenNotesRefundVerifier: factory.frozenNotesRefundVerifier,
       frozenDepositsRefundVerifier: factory.frozenDepositsRefundVerifier,
@@ -211,4 +242,37 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
       ...withdrawalSubsidyPricing(document),
     }),
   );
+}
+
+// The token can deploy from predicted bindings. L1 sends still require the published, verified factory revision.
+export async function awaitBridgeFactory(args: string[]): Promise<void> {
+  const [file, bucket, ...extra] = args;
+  requireValue(
+    file && bucket && extra.length === 0 && bucketPattern.test(bucket),
+    'usage: await_bridge_factory INPUTS_JSON RELEASES_BUCKET',
+  );
+  const destination = requireIgnoredOutput(file, 'Bridge inputs');
+  const inputs = record(parseJson(readFileSync(destination), 'Bridge inputs'), 'Bridge inputs');
+  const store = s3Store(bucket, stringField(inputs.environment, 'environment', environmentName));
+  const id = parseUnitId('bridgeFactory', stringField(inputs.bridgeFactoryId, 'bridgeFactoryId'));
+  const expected = record(inputs.factoryBindings, 'factory bindings');
+  const deadline = Date.now() + 100 * 60_000;
+  for (;;) {
+    const current = readCurrentBridgeFactory(store, id);
+    if (current) {
+      const actual = factoryBindings(current.record);
+      for (const [key, value] of Object.entries(actual))
+        requireValue(
+          String(value).toLowerCase() === String(expected[key]).toLowerCase(),
+          `Published factory differs from predicted ${key}`,
+        );
+      inputs.bridgeFactoryRef = current.ref;
+      inputs.portalFactoryDeploymentBlock = current.record.portalFactoryDeployment.blockNumber;
+      writeFileSync(destination, `${JSON.stringify(inputs)}\n`, { mode: 0o600 });
+      return;
+    }
+    requireValue(Date.now() < deadline, `Timed out waiting for bridge factory ${id}`);
+    console.error(`Waiting for verified bridge factory ${id}`);
+    await new Promise(resolve => setTimeout(resolve, 5000));
+  }
 }

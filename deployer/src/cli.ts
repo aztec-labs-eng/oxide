@@ -11,7 +11,7 @@ import { buildBridgeL1Contracts } from './bridge/build_bridge_l1_contracts.js';
 import { buildL2Token } from './bridge/build_l2_token.js';
 import { buildRefundVerifiers } from './bridge/build_refund_verifiers.js';
 import { checkCheckpointedL2Token } from './bridge/check_checkpointed_l2_token.js';
-import { prepareBridgeInputs } from './bridge/prepare_bridge_inputs.js';
+import { awaitBridgeFactory, prepareBridgeInputs } from './bridge/prepare_bridge_inputs.js';
 import { publishL2TokenArtifact } from './bridge/publish_l2_token_artifact.js';
 import { publishSeed } from './bridge/publish_seed.js';
 import { runCmdWithBridgeParams } from './bridge/run_cmd_with_bridge_params.js';
@@ -23,6 +23,7 @@ import {
   publishBridgeFactorySeed,
   writeBridgeFactoryCurrent,
 } from './bridge_factory/bridge_factory_receipt.js';
+import { predictBridgeFactory } from './bridge_factory/predict_bridge_factory.js';
 import { prepareBridgeFactoryInputs } from './bridge_factory/prepare_bridge_factory_inputs.js';
 import { buildL1OperationExecutorContract } from './channel/build_l1_operation_executor_contract.js';
 import { buildL2Broadcaster } from './channel/build_l2_broadcaster.js';
@@ -34,9 +35,10 @@ import { checkContractConstants } from './contracts/check_contract_constants.js'
 import { generateL1Abis } from './contracts/generate_l1_abis.js';
 import { setupL1Dependencies } from './contracts/setup_l1_dependencies.js';
 import { recordReceiptWaits } from './etherplan/receipt_waits.js';
+import { withKeyLease } from './etherplan/with_key_lease.js';
 import { buildFeatureL1Contracts, checkFeaturePlan, featurePinsCommand } from './feature/feature_pins.js';
 import { currentFeatureRefs, publishFeature } from './feature/feature_record.js';
-import { prepareFeatureInputs } from './feature/prepare_feature_inputs.js';
+import { prepareFeatureInputs, waitFeatureBridges } from './feature/prepare_feature_inputs.js';
 import {
   currentBridgeRefs,
   prepareForwardingTable,
@@ -199,6 +201,10 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   relayer_start: startRelayer,
   relayer_check: checkRelayer,
   select_l2: selectL2,
+  await_bridge_factory: awaitBridgeFactory,
+  predict_bridge_factory: predictBridgeFactory,
+  wait_feature_bridges: waitFeatureBridges,
+  with_key_lease: withKeyLease,
   setup_l1_dependencies: setupL1Dependencies,
   unit_id: unitIdCommand,
   withdrawal_executor_pins: withdrawalExecutorPinsCommand,

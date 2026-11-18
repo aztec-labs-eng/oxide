@@ -6,8 +6,8 @@ import { getContractAddress } from 'viem';
 
 import {
   address,
-  bytes32,
   buildRun,
+  bytes32,
   parseJson,
   record,
   requireIgnoredOutput,
@@ -54,14 +54,31 @@ const same = (a: unknown, b: unknown) => String(a).toLowerCase() === String(b).t
 export async function computeFeaturePins(
   spec: CompiledSpec,
   forkUrl?: string,
-  prepare?: (rpc: string) => void,
+  prepare?: (rpc: string) => unknown,
+  forkBlockNumber?: number,
 ): Promise<FeaturePins> {
+  if (!spec.contracts.some(contract => contract.creationProofMode === 'pinned-runtime')) return {};
   const resolver = new SpecResolver(spec);
   const port = await freePort();
   const rpc = `http://127.0.0.1:${port}`;
-  const anvil = spawn('anvil', ['--port', String(port), '--silent', ...(forkUrl ? ['--fork-url', forkUrl] : [])], {
-    stdio: 'ignore',
-  });
+  const anvil = spawn(
+    'anvil',
+    [
+      '--port',
+      String(port),
+      '--silent',
+      ...(forkUrl
+        ? [
+            '--fork-url',
+            forkUrl,
+            ...(forkBlockNumber === undefined ? [] : ['--fork-block-number', String(forkBlockNumber)]),
+          ]
+        : []),
+    ],
+    {
+      stdio: 'ignore',
+    },
+  );
   const cast = (args: string[]) => run('cast', [...args, '--rpc-url', rpc]).stdout.trim();
   try {
     let ready = false;
@@ -70,7 +87,7 @@ export async function computeFeaturePins(
       if (!ready) await new Promise(resolve => setTimeout(resolve, 100));
     }
     requireValue(ready, 'local Anvil chain did not start');
-    prepare?.(rpc);
+    await prepare?.(rpc);
     requireValue(cast(['code', spec.factory]) !== '0x', 'the local chain has no Etherplan CREATE2 factory');
     for (const id of resolver.deploymentOrder()) {
       const target = resolver.address(id);
@@ -114,7 +131,7 @@ export async function computeFeaturePins(
     }
     return pins;
   } finally {
-    anvil.kill();
+    anvil.kill('SIGKILL');
   }
 }
 

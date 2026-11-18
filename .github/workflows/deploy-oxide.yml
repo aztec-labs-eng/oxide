@@ -178,6 +178,7 @@ jobs:
       feature_bridges: ${{ steps.request.outputs.feature_bridges }}
       features: ${{ steps.request.outputs.features }}
       major_version: ${{ steps.request.outputs.major_version }}
+      rollup_version: ${{ steps.request.outputs.rollup_version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -230,6 +231,10 @@ jobs:
           shared_seeds=$(jq -r '.sharedSeeds // false' "environments/profiles/$TARGET_ENVIRONMENT.json")
           seed_of() { if [[ $shared_seeds == true ]]; then printf '%s' "${1%-*}"; else printf '%s' "$1"; fi; }
           [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/bridge-factories/$(seed_of "$BRIDGE_FACTORY_ID").json" ]]
+          factory_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/bridge-factories/$(seed_of "$BRIDGE_FACTORY_ID").json"
+          rollup_version=$(jq -er '.deployment.rollupVersion' "$factory_seed")
+          [[ $rollup_version =~ ^(0|[1-9][0-9]*)$ ]]
+          echo "rollup_version=$rollup_version" >> "$GITHUB_OUTPUT"
           # An app deploys the bridge of each forwarding-table row; a bridge deployment deploys one bridge.
           bridge_ids=()
           bridge_pairs=()
@@ -267,6 +272,9 @@ jobs:
             [[ $id =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#id} -le 32 ]] || { echo "invalid bridge ID $id" >&2; exit 1; }
             bridge_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/bridges/$(seed_of "$id").json"
             [[ -f $bridge_seed ]] || { echo "missing bridge seed $bridge_seed" >&2; exit 1; }
+            [[ $(jq -er '.deployment.rollupVersion' "$bridge_seed") == "$rollup_version" ]] || {
+              echo "Bridge $id and its factory must serve the same L2" >&2; exit 1;
+            }
             unit_ids+=("$id")
           done
           echo "bridges=$(printf '%s\n' "${bridge_ids[@]}" | jq -Rsc 'split("\n")[:-1]')" >> "$GITHUB_OUTPUT"
@@ -359,15 +367,17 @@ jobs:
     needs: host_release
     runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
-    timeout-minutes: 15
+    timeout-minutes: 90
     outputs:
       ref: ${{ steps.current.outputs.ref }}
       deploy: ${{ steps.current.outputs.deploy }}
+      prediction: ${{ steps.current.outputs.prediction }}
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
       UNIT_ID: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
       HOST_PCR0: ${{ needs.host_release.outputs.pcr0 }}
+      HOST_RELEASE_REFERENCE: ${{ needs.host_release.outputs.ref }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -377,6 +387,12 @@ jobs:
         with:
           node-version: '24.22.1'
 
+      - uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1.9.1
+        with:
+          version: v1.7.1
+      - uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-node: "false"
       - name: Select the AWS region of the environment
         run: |
           [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
@@ -406,6 +422,14 @@ jobs:
           node deployer/dist/cli.js bridge_factory_current "$BRIDGE_FACTORY_RELEASE_BUCKET" "$BRIDGE_FACTORY_ID" \
             "$directory"
           if [[ ! -f "$directory/current-bridge-factory.json" ]]; then
+            source deployer/bash/shared/load_deploy_env.sh PORTAL_OWNER L1_RPC_URL
+            corepack yarn deploy setup_l1_dependencies
+            corepack yarn deploy build_refund_verifiers
+            corepack yarn deploy build_bridge_l1_contracts --refund-verifiers
+            node deployer/dist/cli.js prepare_bridge_factory_inputs "$BRIDGE_FACTORY_ID" "$TARGET_ENVIRONMENT" \
+              "$directory/factory.ethpvars" "$BRIDGE_FACTORY_RELEASE_BUCKET" > "$directory/inputs.json"
+            prediction=$(node deployer/dist/cli.js predict_bridge_factory "$directory/inputs.json" "$directory/prediction.json")
+            echo "prediction=$prediction" >> "$GITHUB_OUTPUT"
             echo 'deploy=true' >> "$GITHUB_OUTPUT"
             echo "$BRIDGE_FACTORY_ID has no revision; the run deploys it." >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -431,17 +455,11 @@ jobs:
       # A new bridge factory accepts the PCR0 of the host release that this run built.
       host_release_reference: ${{ needs.host_release.outputs.ref }}
 
-  # One bridge at a time: the bridges share the L1 deployer and Portal owner keys.
+  # The token starts from prepared CREATE2 bindings; L1 sends wait for the verified factory.
   bridge:
     name: Deploy bridge ${{ matrix.bridge_id }}
-    # A reused bridge factory skips bridge_factory; that skip must not suppress the bridge.
-    if: >-
-      ${{ !cancelled() &&
-          needs.bridge_factory_status.result == 'success' &&
-          (needs.bridge_factory_status.outputs.deploy == 'false' || needs.bridge_factory.result == 'success') }}
-    needs: [preflight, bridge_factory_status, bridge_factory]
+    needs: [preflight, bridge_factory_status]
     strategy:
-      max-parallel: 1
       fail-fast: true
       matrix:
         bridge_id: ${{ fromJSON(needs.preflight.outputs.bridges) }}
@@ -449,6 +467,7 @@ jobs:
     with:
       environment: ${{ inputs.environment }}
       bridge_id: ${{ matrix.bridge_id }}
+      factory_prediction: ${{ needs.bridge_factory_status.outputs.prediction }}
       bridge_factory_id: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
 
   # A matrix job has no reliable outputs, so the run reads each bridge's current revision back from the catalog.
@@ -510,14 +529,12 @@ jobs:
             echo "ref=$(jq -c .bridge "$directory/refs.json")" >> "$GITHUB_OUTPUT"
           fi
 
-  # A feature binds the current revisions of its bridges, so it waits for them. One at a time: features share the L1
-  # deployer and Portal owner keys with the bridges.
+  # Each feature waits only for the verified revisions of the bridge keys in its seed.
   feature:
     name: Deploy feature ${{ matrix.feature_id }}
-    if: ${{ !cancelled() && needs.preflight.outputs.features != '[]' && needs.bridge_refs.result == 'success' }}
-    needs: [preflight, bridge_refs]
+    if: needs.preflight.outputs.features != '[]'
+    needs: preflight
     strategy:
-      max-parallel: 1
       fail-fast: true
       matrix:
         feature_id: ${{ fromJSON(needs.preflight.outputs.features) }}
@@ -526,6 +543,7 @@ jobs:
       environment: ${{ inputs.environment }}
       feature_id: ${{ matrix.feature_id }}
       bridges: ${{ needs.preflight.outputs.feature_bridges }}
+      wait_for_bridges: true
 
   # A matrix job has no reliable outputs, so the run reads each feature's current revision back from the catalog.
   feature_refs:
@@ -612,20 +630,16 @@ jobs:
       router_reference: ${{ needs.router_image.outputs.router_ref }}
       stage: verify-publish
 
-  # The channel takes its L2 from the bridge factory, so it does not wait for the bridge.
+  # The checked seed selects the L2 before any L1 deployment.
   channel:
     name: Set up L1 executor and L2 broadcaster
-    if: >-
-      ${{ !cancelled() &&
-          needs.bridge_factory_status.result == 'success' &&
-          (needs.bridge_factory_status.outputs.deploy == 'false' || needs.bridge_factory.result == 'success') &&
-          (inputs.deployment_type == 'oxide-app' || inputs.channel) }}
-    needs: [bridge_factory_status, bridge_factory]
+    if: inputs.deployment_type == 'oxide-app' || inputs.channel
+    needs: preflight
     uses: ./.github/workflows/ensure-channel.yml
     with:
       environment: ${{ inputs.environment }}
       channel_id: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_tag) }}
-      l2_reference: ${{ needs.bridge_factory.outputs.ref || needs.bridge_factory_status.outputs.ref }}
+      rollup_version: ${{ needs.preflight.outputs.rollup_version }}
 
   accounts:
     name: Deploy accounts
@@ -665,21 +679,17 @@ jobs:
       forwarding_table_reference: ${{ needs.forwarding_table.outputs.ref }}
       channel_reference: ${{ needs.channel.outputs.ref }}
 
-  # The operator's data stores, edge and image need no name unit, so they provision alongside name-core.
-  # The foundation funds the watcher on the bridge factory's L2, so it does not wait for the bridge.
+  # The foundation uses the checked seed's L2 and needs no deployed factory.
   resolver_foundation:
     name: Provision resolver foundation
-    if: >-
-      ${{ !cancelled() && inputs.deployment_type == 'oxide-app' &&
-          needs.bridge_factory_status.result == 'success' &&
-          (needs.bridge_factory_status.outputs.deploy == 'false' || needs.bridge_factory.result == 'success') }}
-    needs: [preflight, bridge_factory_status, bridge_factory]
+    if: inputs.deployment_type == 'oxide-app'
+    needs: preflight
     uses: ./.github/workflows/resolver-provision.yml
     with:
       environment: ${{ inputs.environment }}
       stage: foundation
       unit_id: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
-      l2_reference: ${{ needs.bridge_factory.outputs.ref || needs.bridge_factory_status.outputs.ref }}
+      rollup_version: ${{ needs.preflight.outputs.rollup_version }}
 
   resolver_image:
     name: Build and publish resolver image

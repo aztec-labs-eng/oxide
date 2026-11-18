@@ -10,7 +10,7 @@ The deployer records the number of waves that sent transactions, the number of s
 
 A resource must follow a dependency when its constructor or call reads the dependency's deployed state. An address that is stored without a read does not by itself require a receipt. Such an edge can be removed only after the assumption is reviewed and recorded.
 
-One sender controls each signing key at a time. The writer lock protects applies that share a signer. Calls that use the same key outside Etherplan must finish before the next apply starts. A failed or pending transaction can block all later nonces of that key.
+One sender controls each signing key at a time. The writer lock protects applies that share a signer. Temporary calls outside Etherplan acquire the same signer lease. The lease stays held until their receipts are confirmed. A failed or pending transaction can block all later nonces of that key.
 
 The name contracts are configured before they are activated. All implementation approvals and table approval must complete before the registry selects a registration controller or resolver.
 
@@ -28,9 +28,17 @@ The stablecoin withdrawal subsidy receives its pricing in a checked Etherplan ow
 
 ## Deployment plan
 
-Today, each unit has its own project, workspace, saved plan and journal. The workflow orders these units and serializes applies that share keys. Each apply writes a local receipt-wait report. Collection of these records in the workflow report is a separate step.
+Today, each unit has its own project, workspace, saved plan and journal. The workflow uses data dependencies. Preflight selects the L2 for the channel and resolver foundation. Each feature waits only for verified bridge revisions that its seed binds. Unit work overlaps; backend signer leases serialize sends that share keys. Each apply writes a local receipt-wait report. Collection of these records in the workflow report is a separate step.
 
 The planned combined apply will schedule several project and workspace pairs as one graph. Each pair must keep its mixer, state scope and journal scope. L2 token and broadcaster deployment are gates: work that needs neither can run first; Portal deployment follows the locked L2 token. These gates must not be replaced by assumed L2 completion.
+
+## Predicted addresses
+
+A fresh bridge factory has no published record during preparation. The deployer computes its CREATE2 addresses and simulates its constructors on a disposable L1 fork to obtain runtime hashes. These values are predictions, not deployment proofs. The L2 token can bind the predicted Portal and TeeRegistry before L1 sends complete.
+
+Before a bridge sends to L1, it waits for the verified factory revision and checks every predicted binding against that revision. It also compares the offline Portal prediction with the factory getter. A mismatch stops deployment. Only verified revisions provide publication references and receipt evidence.
+
+The channel deploys its L1 executor and L2 broadcaster in parallel. It publishes only after both finish.
 
 ## Rehearsal
 

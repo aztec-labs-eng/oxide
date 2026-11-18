@@ -53,7 +53,7 @@ done
 bridge_inputs="$BRIDGE_OUTPUT_DIR/inputs.json"
 [[ -f $bridge_inputs ]] || { echo "Missing prepared bridge inputs: $bridge_inputs" >&2; exit 2; }
 export BRIDGE_INPUTS="$bridge_inputs"
-jq -e '.bridgeFactoryRef | {path, sha256}' "$bridge_inputs" > "$BRIDGE_OUTPUT_DIR/bridge-factory-ref.json"
+
 [[ $EXPECTED_L1_GENESIS_HASH =~ ^0x[[:xdigit:]]{64}$ ]] || { echo 'Invalid expected L1 genesis hash' >&2; exit 2; }
 for name in BRIDGE_FPC_BENEFICIARY BRIDGE_CLAIM_FPC_CLASS_ID BRIDGE_CLAIM_FPC_SALT BRIDGE_CLAIM_FPC_PASSWORD_HASH; do
   [[ ${!name} =~ ^0x[[:xdigit:]]{64}$ ]] || { echo "Invalid $name" >&2; exit 2; }
