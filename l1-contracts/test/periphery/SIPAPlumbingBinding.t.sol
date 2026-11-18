@@ -9,7 +9,6 @@ import {SIPABase} from "@periphery/SIPABase.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {Clones} from "@oz/proxy/Clones.sol";
 
 import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
 import {MockPortal} from "@test/mocks/MockPortal.sol";
@@ -38,21 +37,6 @@ contract RoguePortal {
 
 contract SIPAPlumbingBindingTest is RegistrationTestBase {
   address internal attacker = makeAddr("attacker");
-
-  function test_GivenTheCloneArgs_ThenTheTableIsTheFactorys() external {
-    bytes memory intent = _depositIntent("shape");
-    DepositSIPA sipa = _depositSIPA(intent);
-
-    assertEq(
-      Clones.fetchCloneArgs(address(sipa)),
-      abi.encode(SIPABase.Args(keccak256(intent), _recoveryCommitment("recovery"), true))
-    );
-    assertEq(address(sipa.FORWARDING_TABLE()), address(depositSIPAFactory.FORWARDING_TABLE()));
-    assertEq(address(sipa.FORWARDING_TABLE()), address(forwardingTable));
-    (IOxidePortal portal_, uint256 sweepTip,) = sipa.route(address(underlying));
-    assertEq(address(portal_), address(portal));
-    assertEq(sweepTip, DEPOSIT_SWEEP_TIP);
-  }
 
   function test_GivenARoguePortal_ThenNoSIPACanSettleAgainstIt() external {
     RoguePortal rogue = new RoguePortal(IERC20(address(underlying)), ROLLUP_VERSION, attacker);

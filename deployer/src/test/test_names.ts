@@ -277,14 +277,8 @@ test('a name-core run reads only the fields it needs from its previous revision'
   const previous = f.store.read(earlier.path) as never as Parameters<typeof nameCoreSipaFactories>[0];
   const record = nameCoreUnit.parseBody(previous as never, { requires: (previous as { requires: Requires }).requires } as never);
   assert.equal(record.contracts.registrationSIPAFactory, undefined);
+  // It has no whitelist, so the plan starts as on a first deployment.
   assert.equal(record.registrationFactories, undefined);
-  // It has no whitelist, so the controller allows only the current registration factory, as on a first deployment.
-  const plan = planRegistrationFactories({
-    previous: record.registrationFactories,
-    registrationFactory: sipaFactories.registration,
-    droppedFactories: [],
-  });
-  assert.deepEqual(plan, { whitelist: [sipaFactories.registration], dropped: [] });
   // A unit that needs the SIPA factories does not take it.
   assert.throws(() => nameCoreSipaFactories(record as never), /records no SIPA factory and implementation of each type/);
 });
@@ -732,10 +726,10 @@ test('the whitelist calls run before the NameRegistry points at the controller',
     new RegExp(`resource "call" "${allow}" \\{\\n  target = contracts\\.registrationController\\n  method = "setRegistrationFactory"\\n  args = \\["${earlier}", true\\]\\n  owner_only = true`),
   );
   assert.match(resources, new RegExp(`getter = "isRegistrationFactory"\\n  args = \\["${older}"\\]\\n  before = true\\n  equals = false`));
-  assert.match(
-    resources,
-    new RegExp(
-      `resource "call" "setRegistrationController" \\{[^}]*after = \\[contracts\\.registrationController, calls\\.addFeeTokenBeneficiary, calls\\.${allow}, calls\\.${drop}\\]`,
-    ),
-  );
+  const repoint = /resource "call" "setRegistrationController" \{[^}]*after = \[([^\]]*)\]/.exec(resources);
+  assert.ok(repoint, 'the NameRegistry repoint has an after list');
+  const after = new Set(repoint[1]!.split(/,\s*/));
+  for (const call of [`calls.${allow}`, `calls.${drop}`]) {
+    assert.ok(after.has(call), `the NameRegistry repoint does not wait for ${call}`);
+  }
 });

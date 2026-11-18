@@ -7,7 +7,7 @@ import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {RegistrationSIPAFactory} from "@periphery/RegistrationSIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {INameRegistry, DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
-import {R1Install} from "@periphery/interfaces/IRegistrationController.sol";
+import {R1Install, SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
@@ -85,7 +85,7 @@ contract ControllerRotationTest is RegistrationTestBase {
     assertEq(underlying.balanceOf(address(otherSipa)), NEXT_MIN + NEXT_FEE);
   }
 
-  function test_aNewControllerThatAlsoAllowsTheOldFactoryRegistersAPendingSIPAOfTheOldFactory() public {
+  function test_aNewControllerWithTheSameTermsRegistersAPendingSIPAOfAnAllowedOldFactory() public {
     bytes memory data = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(data, REGISTRATION_MIN + REGISTRATION_FEE);
     bytes memory consent = _consentSig(bootstrapKey, data);
@@ -93,6 +93,26 @@ contract ControllerRotationTest is RegistrationTestBase {
     _rotate(REGISTRATION_MIN, REGISTRATION_FEE, FEE_BENEFICIARY, true);
 
     _sweepRegistration(sipa, data, consent, auth, _noTerms());
+    assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
+    assertEq(underlying.balanceOf(address(sipa)), 0);
+  }
+
+  function test_aNewFeeRejectsAPendingSIPAOfAnAllowedOldFactoryUntilTheDomainOwnerSignsItsFee() public {
+    bytes memory data = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(data, REGISTRATION_MIN + REGISTRATION_FEE);
+    bytes memory consent = _consentSig(bootstrapKey, data);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
+    registrationController = _rotate(REGISTRATION_MIN, NEXT_FEE, FEE_BENEFICIARY, true);
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.RegistrationController__FeeMismatch.selector, REGISTRATION_FEE, NEXT_FEE)
+    );
+    _sweepRegistration(sipa, data, consent, auth, _noTerms());
+    assertEq(underlying.balanceOf(address(sipa)), REGISTRATION_MIN + REGISTRATION_FEE);
+
+    SignedTerms memory terms =
+      _signedTerms(NAME_HASH, defaultOwner, REGISTRATION_FEE, REGISTRATION_MIN, nextNonce++, block.timestamp + 1 days);
+    _sweepRegistration(sipa, data, consent, auth, terms);
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
     assertEq(underlying.balanceOf(address(sipa)), 0);
   }

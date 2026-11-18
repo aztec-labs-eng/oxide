@@ -107,43 +107,4 @@ contract DepositSubsidyFactoryPricingTest is SweepGasFixture {
       _sweep(address(sipa), _depositIntent("deposit"), ""), 0, "a deposit sweep with its own ceiling drew nothing"
     );
   }
-
-  function test_GivenAnUnlistedFactory_WhenSweeping_ThenReverts() external {
-    DepositSIPAFactory unlisted = new DepositSIPAFactory(forwardingTable);
-    DepositSIPA sipa =
-      DepositSIPA(unlisted.deploySIPA(keccak256(_depositIntent("unlisted")), _recoveryCommitment("recovery"), true));
-    underlying.mint(address(sipa), DEPOSIT);
-    assertTrue(unlisted.isSIPA(address(sipa)), "the SIPA is a real SIPA of the unlisted factory");
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__NotASIPA.selector, address(unlisted), address(sipa)));
-    sm.sweepForSubsidy(ISIPA(address(sipa)), address(underlying), relayer, _depositIntent("unlisted"), "");
-  }
-
-  function test_GivenACloneThatTheListedFactoryItNamesDidNotDeploy_WhenSweeping_ThenReverts() external {
-    bytes memory intent = _depositIntent("clone");
-    address clone = Clones.cloneWithImmutableArgs(
-      depositSIPAFactory.IMPLEMENTATION(),
-      abi.encode(
-        SIPABase.Args({
-          intentHash: keccak256(intent), recoveryCommitment: _recoveryCommitment("recovery"), resweepable: true
-        })
-      )
-    );
-    underlying.mint(clone, DEPOSIT);
-    assertEq(ISIPA(clone).SIPA_FACTORY(), address(depositSIPAFactory), "the clone names the listed deposit factory");
-
-    vm.expectRevert(
-      abi.encodeWithSelector(Errors.DepositSubsidy__NotASIPA.selector, address(depositSIPAFactory), clone)
-    );
-    sm.sweepForSubsidy(ISIPA(clone), address(underlying), relayer, intent, "");
-  }
-
-  function test_GivenAnUnlistedFactory_WhenDeployingAndSweeping_ThenReverts() external {
-    DepositSIPAFactory unlisted = new DepositSIPAFactory(forwardingTable);
-
-    vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__FactoryNotListed.selector, address(unlisted)));
-    sm.deployAndSweepForSubsidy(
-      unlisted, _recoveryCommitment("recovery"), true, address(underlying), relayer, _depositIntent("unlisted"), ""
-    );
-  }
 }

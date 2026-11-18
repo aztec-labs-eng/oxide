@@ -27,8 +27,4 @@ library SweepGasCeilings {
     (, uint248 gas) = subsidy.$sweepGasCeilings(sipaFactory);
     return gas;
   }
-
-  function isListed(DepositSubsidy subsidy, ISIPAFactory sipaFactory) internal view returns (bool listed) {
-    (listed,) = subsidy.$sweepGasCeilings(sipaFactory);
-  }
 }

@@ -701,7 +701,8 @@ function whitelistCall(factory: string, allow: boolean): { id: string; lines: st
 }
 
 // The owner calls that set the controller's whitelist, then the NameRegistry repoint, which waits for them: a pending
-// SIPA of an earlier factory never meets a controller that rejects it. A call whose result already holds does nothing.
+// SIPA of an earlier factory never meets a controller whose whitelist rejects it. A call whose result already holds
+// does nothing.
 export function registrationResources(plan: RegistrationFactoriesPlan): string {
   const calls = [
     ...plan.whitelist.map(factory => whitelistCall(factory, true)),
@@ -729,7 +730,7 @@ export function registrationResources(plan: RegistrationFactoriesPlan): string {
 }
 
 // What a first revision of a name-core ID takes over: the registry values it repoints from, and the whitelist of the
-// name-core it replaces, so that the pending registrations of that name-core still settle.
+// name-core it replaces, so that the new controller still allows the factories of the pending registrations.
 export type Handover = { calls: Json; registrationFactories?: string[] };
 
 // A new name-core ID on existing accounts takes over the NameRegistry from the name-core it points at now. That

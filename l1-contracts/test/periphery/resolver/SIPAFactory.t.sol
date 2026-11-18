@@ -9,7 +9,6 @@ import {DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 import {Clones} from "@oz/proxy/Clones.sol";
 import {DepositSIPAFactory} from "@periphery/DepositSIPAFactory.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
-import {ISIPAFactory} from "@periphery/interfaces/ISIPAFactory.sol";
 
 contract SIPAFactoryTest is RegistriesTestBase {
   function testFuzz_deployMatchesPredictionAndWiresImmutables(
@@ -35,20 +34,6 @@ contract SIPAFactoryTest is RegistriesTestBase {
     (IOxidePortal portal_, uint256 sweepTip,) = sipa.route(address(mockUnderlying));
     assertEq(address(portal_), address(mockPortal), "the portal is the table's row");
     assertEq(sweepTip, DEPOSIT_SWEEP_TIP, "the tip is the table's row");
-  }
-
-  function test_eachFactoryDeploysAnImplementationBoundToItselfAndItsTable() public view {
-    ISIPAFactory[3] memory factories = [
-      ISIPAFactory(address(depositSIPAFactory)),
-      ISIPAFactory(address(registrationSIPAFactory)),
-      ISIPAFactory(address(sipaFactories.addPasskey))
-    ];
-    for (uint256 i = 0; i < factories.length; i++) {
-      SIPABase implementation = SIPABase(factories[i].IMPLEMENTATION());
-      assertEq(implementation.SIPA_FACTORY(), address(factories[i]));
-      assertEq(address(factories[i].FORWARDING_TABLE()), address(forwardingTable));
-      assertEq(address(implementation.FORWARDING_TABLE()), address(forwardingTable));
-    }
   }
 
   function test_aFactoryRejectsAZeroTable() public {

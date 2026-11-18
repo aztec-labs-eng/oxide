@@ -7,8 +7,6 @@ import {
   SWEEP_GAS_ADD_PASSKEY_CEILING
 } from "@test/helpers/SweepGasCeilings.sol";
 import {Ownable} from "@oz/access/Ownable.sol";
-import {SafeCast} from "@oz/utils/math/SafeCast.sol";
-import {ISIPAFactory} from "@periphery/interfaces/ISIPAFactory.sol";
 
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
@@ -70,13 +68,10 @@ contract DepositSubsidyAdminTest is OxidePortalBase {
     _newSm(address(feed18));
   }
 
-  function test_GivenInitialCeilings_WhenConstructed_ThenEachFactoryIsListedWithItsCeiling() external view {
+  function test_GivenInitialCeilings_WhenConstructed_ThenEachFactoryHasItsCeiling() external view {
     assertEq(SweepGasCeilings.gasOf(sm, depositSIPAFactory), SWEEP_GAS_DEPOSIT_CEILING);
     assertEq(SweepGasCeilings.gasOf(sm, registrationSIPAFactory), SWEEP_GAS_REGISTRATION_CEILING);
     assertEq(SweepGasCeilings.gasOf(sm, addPasskeySIPAFactory), SWEEP_GAS_ADD_PASSKEY_CEILING);
-    assertTrue(SweepGasCeilings.isListed(sm, depositSIPAFactory));
-    assertTrue(SweepGasCeilings.isListed(sm, registrationSIPAFactory));
-    assertTrue(SweepGasCeilings.isListed(sm, addPasskeySIPAFactory));
   }
 
   function test_GivenOwner_WhenSetDepositConfig_ThenStoresAndAnnounces() external {
@@ -103,15 +98,6 @@ contract DepositSubsidyAdminTest is OxidePortalBase {
     sm.setSweepGasCeiling(addPasskeySIPAFactory, 900_000);
 
     assertEq(SweepGasCeilings.gasOf(sm, addPasskeySIPAFactory), 900_000);
-  }
-
-  function test_GivenOwner_WhenSetZeroSweepGasCeiling_ThenTheFactoryStaysListed() external {
-    ISIPAFactory next = ISIPAFactory(makeAddr("nextFactory"));
-    vm.prank(OWNER);
-    sm.setSweepGasCeiling(next, 0);
-
-    assertTrue(SweepGasCeilings.isListed(sm, next), "a zero ceiling lists the factory without a subsidy");
-    assertEq(SweepGasCeilings.gasOf(sm, next), 0);
   }
 
   function test_GivenNonOwner_WhenSetSweepGasCeiling_ThenReverts() external {

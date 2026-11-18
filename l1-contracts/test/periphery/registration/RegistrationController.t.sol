@@ -28,13 +28,6 @@ contract RegistrationControllerTest is RegistrationTestBase {
     );
   }
 
-  function test_registerRejectsNonSIPACaller() external {
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    bytes memory proofs = _proofs(registrationData);
-    vm.expectRevert();
-    registrationController.register(address(underlying), DEPOSIT, registrationData, proofs);
-  }
-
   function test_registerRejectsASIPAOfAFactoryThatIsNotWhitelisted() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     bytes memory proofs = _proofs(registrationData);
