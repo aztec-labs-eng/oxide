@@ -155,114 +155,74 @@ const tableAbi = parseAbi([
   'function addFactories(address token, FactoryFees[] factories)',
 ]);
 
-// The fees of each listed factory, by factory address.
-export type LiveRow = { portal: string; factories: Record<string, FactoryFees> };
+// The token, Portal and factory fees that a row must hold on the table.
+export type RowTarget = Pick<TableRow, 'token' | 'portal'> & { factories: Record<string, FactoryFees> };
 
 function isRevert(error: unknown): boolean {
   return error instanceof BaseError && Boolean(error.walk(cause => cause instanceof ContractFunctionRevertedError));
 }
 
-// The fees of one factory of a row, or undefined when the row does not list it.
-async function readFees(
-  read: () => Promise<readonly [unknown, unknown, bigint, bigint]>,
-): Promise<FactoryFees | undefined> {
-  try {
-    const [, , beneficiaryFee, sweepTip] = await read();
-    return { sweepTip: sweepTip.toString(), beneficiaryFee: beneficiaryFee.toString() };
-  } catch (error) {
-    if (!isRevert(error)) throw error;
-    return undefined;
-  }
-}
-
-// The row that the table holds for a token now: its Portal, or zero, and the fees of each of `factories` it lists.
-export async function readLiveRow(
+// The table's Portal for the row's token, or zero, and the fees of each of the row's factories that it lists.
+async function readLiveRow(
   client: PublicClient,
   table: Address,
-  token: Address,
-  factories: string[],
-): Promise<LiveRow> {
-  const portal = (
-    await client.readContract({ address: table, abi: tableAbi, functionName: '$rows', args: [token] })
-  ).toLowerCase();
-  const listed: Record<string, FactoryFees> = {};
+  row: RowTarget,
+): Promise<{ portal: string; factories: Record<string, FactoryFees> }> {
+  const token = row.token as Address;
+  const portal = (await client.readContract({ address: table, abi: tableAbi, functionName: '$rows', args: [token] })).toLowerCase();
+  const factories: Record<string, FactoryFees> = {};
   if (portal !== zeroAddress)
-    for (const factory of factories) {
-      const fees = await readFees(() =>
-        client.readContract({ address: table, abi: tableAbi, functionName: 'rowFor', args: [token, factory as Address] }),
-      );
-      if (fees) listed[factory.toLowerCase()] = fees;
-    }
-  return { portal, factories: listed };
-}
-
-function canonical(fees: Record<string, FactoryFees>): string {
-  return JSON.stringify(
-    Object.keys(fees)
-      .map(key => key.toLowerCase())
-      .sort()
-      .map(key => [key, { sweepTip: fees[key]!.sweepTip, beneficiaryFee: fees[key]!.beneficiaryFee }]),
-  );
-}
-
-export function sameRow(a: LiveRow, b: LiveRow): boolean {
-  return a.portal.toLowerCase() === b.portal.toLowerCase() && canonical(a.factories) === canonical(b.factories);
-}
-
-// The live shape of a row that lists `factories`.
-export function liveShape(portal: string, factories: ListedFactories): LiveRow {
-  return {
-    portal: portal.toLowerCase(),
-    factories: Object.fromEntries(
-      Object.entries(factories).map(([factory, { sweepTip, beneficiaryFee }]) => [factory, { sweepTip, beneficiaryFee }]),
-    ),
-  };
-}
-
-export type RowWrite = { key: string; token: string; target: LiveRow };
-
-// The write of each row that name-core lists on its table.
-export function tableRowWrites(rows: Record<string, TableRow>): RowWrite[] {
-  return Object.entries(rows).map(([key, row]) => ({ key, token: row.token, target: liveShape(row.portal, row.factories) }));
+    for (const factory of Object.keys(row.factories))
+      try {
+        const [, , beneficiaryFee, sweepTip] = await client.readContract({
+          address: table,
+          abi: tableAbi,
+          functionName: 'rowFor',
+          args: [token, factory as Address],
+        });
+        factories[factory] = { sweepTip: sweepTip.toString(), beneficiaryFee: beneficiaryFee.toString() };
+      } catch (error) {
+        if (!isRevert(error)) throw error;
+      }
+  return { portal, factories };
 }
 
 // A write that a row needs: a new row for an unlisted token, or the factories that a listed row lacks.
-export type PlannedRowWrite = RowWrite & {
+type RowWrite = {
+  key: string;
+  row: RowTarget;
   listed: boolean;
   added: { sipaFactory: Address; beneficiaryFee: bigint; sweepTip: bigint }[];
 };
 
 // The writes that bring the table to `rows`. The table is append-only: a listed row keeps its Portal and a listed
 // factory keeps its fees, so a target that differs from either needs a new forwarding table.
-export async function planRowWrites(client: PublicClient, table: Address, rows: RowWrite[]): Promise<PlannedRowWrite[]> {
-  const writes: PlannedRowWrite[] = [];
-  for (const row of rows) {
-    const { key, token, target } = row;
-    const factories = Object.keys(target.factories);
-    const live = await readLiveRow(client, table, token as Address, factories);
-    if (sameRow(live, target)) continue;
+export async function planRowWrites(client: PublicClient, table: Address, rows: Record<string, RowTarget>): Promise<RowWrite[]> {
+  const writes: RowWrite[] = [];
+  for (const [key, row] of Object.entries(rows)) {
+    const live = await readLiveRow(client, table, row);
+    const listed = live.portal !== zeroAddress;
     requireValue(
-      live.portal === zeroAddress || live.portal === target.portal.toLowerCase(),
-      `row ${key} routes to Portal ${live.portal}, not ${target.portal}; a listed row keeps its Portal, so a new ` +
+      !listed || live.portal === row.portal.toLowerCase(),
+      `row ${key} routes to Portal ${live.portal}, not ${row.portal}; a listed row keeps its Portal, so a new ` +
         'bridge needs a new forwarding table ID',
     );
-    for (const [factory, fees] of Object.entries(live.factories))
+    for (const [factory, fees] of Object.entries(live.factories)) {
+      const target = row.factories[factory]!;
       requireValue(
-        canonical({ [factory]: fees }) === canonical({ [factory]: target.factories[factory]! }),
-        `row ${key} lists SIPA factory ${factory} with ${JSON.stringify(fees)}, not ${JSON.stringify(target.factories[factory])}; ` +
+        fees.sweepTip === target.sweepTip && fees.beneficiaryFee === target.beneficiaryFee,
+        `row ${key} lists SIPA factory ${factory} with ${JSON.stringify(fees)}, not ${JSON.stringify(target)}; ` +
           'a listed factory keeps its fees, so a new fee needs a new forwarding table ID',
       );
-    writes.push({
-      ...row,
-      listed: live.portal !== zeroAddress,
-      added: factories
-        .filter(factory => !(factory in live.factories))
-        .map(factory => ({
-          sipaFactory: factory as Address,
-          beneficiaryFee: BigInt(target.factories[factory]!.beneficiaryFee),
-          sweepTip: BigInt(target.factories[factory]!.sweepTip),
-        })),
-    });
+    }
+    const added = Object.entries(row.factories)
+      .filter(([factory]) => !(factory in live.factories))
+      .map(([factory, fees]) => ({
+        sipaFactory: factory as Address,
+        beneficiaryFee: BigInt(fees.beneficiaryFee),
+        sweepTip: BigInt(fees.sweepTip),
+      }));
+    if (added.length > 0) writes.push({ key, row, listed, added });
   }
   return writes;
 }
@@ -272,36 +232,26 @@ export async function writeRows(
   client: PublicClient,
   wallet: WalletClient,
   table: Address,
-  rows: RowWrite[],
+  rows: Record<string, RowTarget>,
 ): Promise<Record<string, string>> {
   const account = wallet.account!;
   const txHashes: Record<string, string> = {};
-  for (const { key, token, target, listed, added } of await planRowWrites(client, table, rows)) {
+  for (const { key, row, listed, added } of await planRowWrites(client, table, rows)) {
+    const token = row.token as Address;
     // A new token gets its row; a listed token gets only the factories it lacks.
+    const call = { address: table, abi: tableAbi, account, chain: wallet.chain } as const;
     let hash: Hex;
     if (listed) {
-      const request = {
-        address: table,
-        abi: tableAbi,
-        functionName: 'addFactories',
-        args: [token as Address, added],
-      } as const;
-      await client.simulateContract({ ...request, account });
-      hash = await wallet.writeContract({ ...request, chain: wallet.chain, account });
+      const { request } = await client.simulateContract({ ...call, functionName: 'addFactories', args: [token, added] });
+      hash = await wallet.writeContract(request);
     } else {
-      const request = {
-        address: table,
-        abi: tableAbi,
-        functionName: 'addRow',
-        args: [token as Address, target.portal as Address, added],
-      } as const;
-      await client.simulateContract({ ...request, account });
-      hash = await wallet.writeContract({ ...request, chain: wallet.chain, account });
+      const { request } = await client.simulateContract({ ...call, functionName: 'addRow', args: [token, row.portal as Address, added] });
+      hash = await wallet.writeContract(request);
     }
     const receipt = await waitForReceipt(client, hash);
     requireValue(receipt.status === 'success', `${listed ? 'addFactories' : 'addRow'} for row ${key} failed: ${hash}`);
     txHashes[key] = hash;
-    console.error(`Row ${key}: ${token} -> ${target.portal} (${hash})`);
+    console.error(`Row ${key}: ${token} -> ${row.portal} (${hash})`);
   }
   return txHashes;
 }

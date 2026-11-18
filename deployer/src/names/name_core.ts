@@ -21,7 +21,6 @@ import {
   publishRevision,
   readCurrent,
   readRecord,
-  readRequired,
   requireAnchor,
   requireCurrentRevision,
   requireDependency,
@@ -65,16 +64,12 @@ import {
   type TableRow,
   feeTokenRow,
   listedFactories,
-  liveShape,
   parseSweepFees,
   parseTableRows,
   planRowWrites,
-  readLiveRow,
   requireBeneficiaryFees,
   rowTypeFees,
-  sameRow,
   sweepFeeRows,
-  tableRowWrites,
   writeRows,
 } from './table_rows.js';
 
@@ -842,7 +837,7 @@ export async function prepareNameCore(args: string[]): Promise<void> {
   });
   const tableRows = targetTableRows(resolved.rows, seed.seed.sweepFees, pinnedFactories(pins));
   // The table is append-only, so a changed fee or Portal of a listed row stops the run before anything deploys.
-  await planRowWrites(createPublicClient({ transport: http(rpc) }), table.table as Address, tableRowWrites(tableRows));
+  await planRowWrites(createPublicClient({ transport: http(rpc) }), table.table as Address, tableRows);
   // A revision starts from its ID's last record; a new ID starts from the name-core it takes over from.
   const earlier: Handover = current === undefined ? readHandover(store, accounts, rpc) : current.record;
   const registration = planRegistrationFactories({
@@ -970,7 +965,7 @@ export async function setNameCoreRows(args: string[]): Promise<void> {
     },
     transport: http(rpc),
   });
-  const txHashes = await writeRows(client, wallet, table.table as Address, tableRowWrites(rows));
+  const txHashes = await writeRows(client, wallet, table.table as Address, rows);
   writeJson(path.join(directory, 'name-core-rows.json'), { txHashes });
   console.log(JSON.stringify({ table: table.table, txHashes }, null, 2));
 }
@@ -1029,21 +1024,14 @@ export async function publishNameCore(args: string[]): Promise<void> {
   const controller = contractAddress(release, 'registrationController');
   const pins = record(selection.sipaFactoryPins, 'SIPA factory pins') as unknown as SipaFactoryPins;
   const deployed = deployedFactories(release, pins);
-  const factories = Object.fromEntries(sipaTypes.map(type => [sipaFactoryContracts[type], deployed[type]]));
-  const implementations = Object.fromEntries(
-    sipaTypes.map(type => [
-      sipaImplementationContracts[type],
-      stringField(cast(rpc, factories[sipaFactoryContracts[type]]!, 'IMPLEMENTATION()(address)'), `${type} SIPA`, address)
-        .toLowerCase(),
-    ]),
-  );
+  const implementation = (type: SipaType) => pins[type].implementation.toLowerCase();
   const contracts: Required<NameCoreContracts> = {
-    depositSIPAFactory: factories.depositSIPAFactory!,
-    registrationSIPAFactory: factories.registrationSIPAFactory!,
-    addPasskeySIPAFactory: factories.addPasskeySIPAFactory!,
-    depositSIPA: implementations.depositSIPA!,
-    registrationSIPA: implementations.registrationSIPA!,
-    addPasskeySIPA: implementations.addPasskeySIPA!,
+    depositSIPAFactory: deployed.deposit,
+    registrationSIPAFactory: deployed.registration,
+    addPasskeySIPAFactory: deployed.add_passkey,
+    depositSIPA: implementation('deposit'),
+    registrationSIPA: implementation('registration'),
+    addPasskeySIPA: implementation('add_passkey'),
     namePortal: contractAddress(release, 'namePortal'),
     registrationController: controller,
     // A compile-time constant of RegistrationController, not a deployment output.
@@ -1055,13 +1043,8 @@ export async function publishNameCore(args: string[]): Promise<void> {
   const linked = (actual: string, expectedValue: string, what: string) =>
     requireValue(actual.toLowerCase() === expectedValue.toLowerCase(), `${what} does not match the deployed contracts`);
   for (const type of sipaTypes) {
-    const factory = contracts[sipaFactoryContracts[type]];
-    const implementation = contracts[sipaImplementationContracts[type]];
-    linked(factory, pins[type].factory, `${type} SIPA factory pin`);
-    linked(implementation, pins[type].implementation, `${type} SIPA pin`);
-    linked(cast(rpc, implementation, 'SIPA_FACTORY()(address)'), factory, `${type} SIPA factory`);
-    linked(cast(rpc, factory, 'FORWARDING_TABLE()(address)'), table.table, `${type} SIPA factory forwarding table`);
-    linked(cast(rpc, implementation, 'FORWARDING_TABLE()(address)'), table.table, `${type} SIPA forwarding table`);
+    linked(cast(rpc, deployed[type], 'IMPLEMENTATION()(address)'), implementation(type), `${type} SIPA pin`);
+    linked(cast(rpc, implementation(type), 'FORWARDING_TABLE()(address)'), table.table, `${type} SIPA forwarding table`);
   }
   linked(contracts.namePortal, String(selection.namePortal), 'predicted NamePortal');
   linked(cast(rpc, registry, 'registrationController()(address)'), controller, 'NameRegistry controller');
@@ -1105,10 +1088,8 @@ export async function publishNameCore(args: string[]): Promise<void> {
     JSON.stringify(tableRows) === JSON.stringify(parseTableRows(selection.tableRows, 'selected forwarding-table rows')),
     'the forwarding-table rows changed since preparation',
   );
-  for (const [key, row] of Object.entries(tableRows)) {
-    const live = await readLiveRow(client, table.table as Address, row.token as Address, Object.keys(row.factories));
-    requireValue(sameRow(live, liveShape(row.portal, row.factories)), `forwarding-table row ${key} on chain differs from the run`);
-  }
+  const missing = await planRowWrites(client, table.table as Address, tableRows);
+  requireValue(missing.length === 0, `the forwarding table lacks rows ${missing.map(write => write.key).join(', ')} of the run`);
   const depositSubsidies: Record<string, string> = {};
   const subsidyCalls: Json = {};
   for (const [key, row] of Object.entries(resolved.rows)) {
@@ -1212,11 +1193,6 @@ export async function publishNameCore(args: string[]): Promise<void> {
   const { ref, record: published } = publishRevision(store, nameCoreUnit, id, receipt, { expected });
   writeJson(path.join(directory, 'name-core-output.json'), published);
   console.log(JSON.stringify(ref, null, 2));
-}
-
-// The accounts a name-core revision is bound to, which must still have the identity it recorded.
-export function nameCoreAccounts(store: Store, nameCore: NameCoreReceipt): AccountsReceipt {
-  return readRequired(store, accountsUnit, nameCore.requires, 'accounts');
 }
 
 // The name-core seed a revision recorded.

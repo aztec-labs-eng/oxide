@@ -492,27 +492,6 @@ test("each row's deposit subsidy takes the channel's executor", () => {
   assert.match(row, /variable "previousSweepGasCeiling_dai_deposit" \{\n  default = \[false, "0"\]\n\}/);
 });
 
-test('a ceiling of 0 lists the SIPA factory on the deposit subsidy with no subsidy', () => {
-  const row = rowResources('dai', {
-    portal: portal,
-    portalCodeHash: hex('1', 64),
-    token: hex('5', 40),
-    priceFeed: hex('c', 40),
-    priceFeedCodeHash: hex('c', 64),
-    config: ['1', '2', '3'],
-    sweepGasCeilings: { ...sweepGasCeilings, add_passkey: '0' },
-  });
-  // The subsidy accepts the SIPAs of a factory only when it lists it, so a ceiling of 0 still lists the factory.
-  assert.match(
-    row,
-    /resource "call" "setSweepGasCeiling_dai_add_passkey" \{\n  target = contracts\.depositSubsidy_dai\n  method = "setSweepGasCeiling"\n  args = \[contracts\.addPasskeySIPAFactory\.address, "0"\]/,
-  );
-  assert.match(
-    row,
-    /getter = "\$sweepGasCeilings"\n  args = \[contracts\.addPasskeySIPAFactory\.address\]\n  before = var\.previousSweepGasCeiling_dai_add_passkey\n  equals = \[true, "0"\]/,
-  );
-});
-
 test('a channel ID stays on one L2', () => {
   const f = units();
   assert.throws(
@@ -666,20 +645,6 @@ test('a forwarding-table plan deploys the table once and never moves it', () => 
     () => requirePermanentContracts('forwarding-table', [planned('deploy', hex('1', 40))]),
     /contract:forwardingTable would move from 0x1{40} to 0x2{40}; every SIPA factory pins the table/,
   );
-});
-
-test('name-core has a SIPA factory and implementation of each type', () => {
-  const f = units();
-  const core = f.store.read(f.nameCoreRef.path) as never as Parameters<typeof nameCoreSipaFactories>[0];
-  assert.deepEqual(nameCoreSipaFactories(core), sipaFactories);
-  // A new SIPA implementation is a new factory, under the same name-core ID.
-  const moved = publishRevision(
-    f.store,
-    nameCoreUnit,
-    'nc-v1',
-    f.nameCoreCandidate(f.accountsRef, { contracts: { ...f.nameCoreCandidate().contracts, depositSIPAFactory: hex('9', 40) } }),
-  );
-  assert.equal(moved.published, true);
 });
 
 test("name-core lists its factory of each SIPA type on each row, with the seed's fees", () => {

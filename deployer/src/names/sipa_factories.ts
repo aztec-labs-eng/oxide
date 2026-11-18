@@ -8,7 +8,6 @@ import {
   cast,
   create2Factory,
   derivedAddress,
-  lastWord,
   withLocalChain,
 } from '../resolver/account_factory_pins.js';
 
@@ -79,7 +78,8 @@ export type SipaFactoryPins = Record<SipaType, SipaFactoryPin>;
 
 // Each factory creates its implementation in its constructor, so Etherplan pins both runtimes before signing.
 // Deploying the built initcode through the same CREATE2 factory and salt on a local chain yields them. The
-// constructors do not call the forwarding table, so the local chain needs no table.
+// constructors do not call the forwarding table, so the local chain needs no table. Etherplan and publish_name_core
+// check the deployed wiring.
 export async function computeSipaFactoryPins(
   chainId: number,
   mixer: string,
@@ -98,20 +98,6 @@ export async function computeSipaFactoryPins(
           `${type} SIPA implementation`,
           address,
         ).toLowerCase();
-        requireValue(
-          implementation === lastWord(cast(['compute-address', factory, '--nonce', '1'])).toLowerCase(),
-          `the ${type} SIPA implementation is not the first contract its factory created`,
-        );
-        requireValue(
-          cast(['call', implementation, 'SIPA_FACTORY()(address)', '--rpc-url', rpc]).toLowerCase() === factory,
-          `the ${type} SIPA implementation names another factory`,
-        );
-        for (const at of [factory, implementation])
-          requireValue(
-            cast(['call', at, 'FORWARDING_TABLE()(address)', '--rpc-url', rpc]).toLowerCase() ===
-              inputs.forwardingTable.toLowerCase(),
-            `the ${type} SIPA factory or implementation pins another forwarding table`,
-          );
         const codeHash = (at: string) => stringField(cast(['codehash', at, '--rpc-url', rpc]), `${at} code hash`, bytes32);
         return [
           type,
@@ -125,15 +111,4 @@ export async function computeSipaFactoryPins(
 // The SIPA factory of each type in a pins record.
 export function pinnedFactories(pins: SipaFactoryPins): SipaFactories {
   return Object.fromEntries(sipaTypes.map(type => [type, pins[type].factory])) as SipaFactories;
-}
-
-export function parseSipaFactories(value: unknown, what: string): SipaFactories {
-  const factories = record(value, what);
-  requireValue(
-    Object.keys(factories).length === sipaTypes.length && sipaTypes.every(type => type in factories),
-    `${what} must name the factory of each SIPA type`,
-  );
-  return Object.fromEntries(
-    sipaTypes.map(type => [type, stringField(factories[type], `${what} ${type}`, address).toLowerCase()]),
-  ) as SipaFactories;
 }

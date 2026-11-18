@@ -124,11 +124,11 @@ write_rows() { # key=token:portal... ; the code that set_name_core_rows runs bef
     const transport = http('$ETH_RPC_URL');
     const client = createPublicClient({ chain: foundry, transport });
     const wallet = createWalletClient({ account: privateKeyToAccount('$K0'), chain: foundry, transport });
-    const rows = process.argv.slice(2).map(arg => {
+    const rows = Object.fromEntries(process.argv.slice(2).map(arg => {
       const [key, rest] = arg.split('=');
       const [token, portal] = rest.split(':');
-      return { key, token, target: { portal: portal.toLowerCase(), factories } };
-    });
+      return [key, { token, portal: portal.toLowerCase(), factories }];
+    }));
     console.log(JSON.stringify(await writeRows(client, wallet, '$table', rows)));
   " "$(by_factory "${row_fees:-$fees}")" "$@"
 }
