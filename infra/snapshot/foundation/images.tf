@@ -1,4 +1,3 @@
-# .github/workflows/snapshot-image.yml pushes v5-<commit> tags here.
 resource "aws_ecr_repository" "snapshot" {
   name                 = local.name
   image_tag_mutability = "IMMUTABLE"
