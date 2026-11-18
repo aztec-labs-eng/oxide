@@ -4,10 +4,9 @@ import {console2} from "forge-std/console2.sol";
 
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
-import {RelayedExit} from "@test/periphery/RelayedExit.sol";
+import {PlainRelayedExit} from "@test/periphery/PlainRelayedExit.sol";
 
-contract PlainWithdrawalSubsidyRelayedExitTest is RelayedExit {
-  uint256 internal constant EXIT_PRICING_TOLERANCE = 2000;
+contract PlainWithdrawalSubsidyRelayedExitTest is PlainRelayedExit {
   uint256 internal constant BUSY_CHECKPOINT_PATH_DEPTH = 12;
 
   function test_GivenAWithdrawalAtTheShallowestPath_ThenTheSubsidyPaysItsGas() external givenTeeIsRegistered("tee") {

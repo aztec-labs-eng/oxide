@@ -56,10 +56,7 @@ export class FinalizationRequestSource {
     const verified: VerifiedWithdrawalInTx[] = [];
     const seen = new Set<number>();
     for (const operation of operations) {
-      if (
-        operation.condition.kind !== L1OperationConditionKind.MessageInOutbox ||
-        !operation.target.equals(this.portal.l1Portal)
-      ) {
+      if (operation.condition.kind !== L1OperationConditionKind.MessageInOutbox) {
         continue;
       }
       let withdrawal: WithdrawalInTx;
@@ -78,11 +75,10 @@ export class FinalizationRequestSource {
         seen.add(message.withdrawalIndex);
         verified.push({ ...withdrawal, ...message });
       } catch (error) {
-        // A missing tx effect is transient; a mismatch is not.
+        // A missing tx effect is transient. A mismatch is a withdrawal of another portal on the Broadcaster, or none.
         if (!(error instanceof PermanentError)) {
           throw error;
         }
-        this.warnDropped(key, error);
       }
     }
     verified.sort((a, b) => a.withdrawalIndex - b.withdrawalIndex);
@@ -97,7 +93,7 @@ export class FinalizationRequestSource {
   }
 
   private warnDropped(txHash: string, error: unknown): void {
-    this.log.warn('Dropping a finalization request that does not decode or match its initiation tx', {
+    this.log.warn('Dropping a finalization request that does not decode', {
       txHash,
       error: error instanceof Error ? error.message : String(error),
     });

@@ -23,6 +23,7 @@ cd "$root"
 workspace=$(bash deployer/bash/etherplan/etherplan_workspace.sh "$TARGET_ENVIRONMENT" "$unit_id")
 variables=(--var-file "$var_file" --var "mixer=$(corepack yarn deploy unit_id "$kind" "$unit_id" --mixer)")
 plan_file="$root/etherplan/$project/.etherplan/$workspace/plan.json"
+resumed_file="$root/etherplan/$project/.etherplan/$workspace/resumed-plan"
 
 # A repoint call conflicts while it expects the zero value; each plan shows what it reads now. Plan again until
 # the inputs settle.
@@ -35,6 +36,11 @@ if [[ $project != accounts || $# -eq 5 ]]; then
     corepack yarn deploy run_etherplan plan "etherplan/$project" "$workspace" "${variables[@]}" \
       --var-file "$previous_vars" || status=$?
     [[ $status -le 1 && -f $plan_file ]] || exit "$status"
+    # An unfinished saved plan has its inputs in it. A new plan cannot give them.
+    if [[ -f $resumed_file ]]; then
+      corepack yarn deploy names_resumed_plan_inputs "$project" "$plan_file" "$previous_vars"
+      break
+    fi
     settled=$(cat "$previous_vars")
     corepack yarn deploy names_plan_inputs "$project" "$plan_file" "$calls_file" "$previous_vars"
     [[ $(cat "$previous_vars") != "$settled" ]] || break

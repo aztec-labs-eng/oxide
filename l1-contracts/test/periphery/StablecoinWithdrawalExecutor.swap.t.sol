@@ -4,7 +4,6 @@ pragma solidity >=0.8.27;
 import {stdError} from "forge-std/StdError.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
-import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Errors as CoreErrors} from "@core/lib/Errors.sol";
 import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
@@ -15,7 +14,7 @@ import {
   WETH,
   DAI_WETH_PAIR
 } from "@periphery/StablecoinWithdrawalExecutor.sol";
-import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
+import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsidy.sol";
 import {RecoveryAuthLib} from "@periphery/RecoveryAuthLib.sol";
 import {USDC, USDT, THREE_POOL, MAINNET_CHAIN_ID} from "@periphery/ThreePoolLib.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
@@ -83,7 +82,7 @@ contract StablecoinWithdrawalExecutorSwapTest is StablecoinWithdrawalExecutorHel
   MockUniswapV2Pair internal pair;
   MockV3Aggregator internal feed;
   StablecoinWithdrawalExecutor internal executor;
-  PlainWithdrawalSubsidy internal subsidy;
+  StablecoinWithdrawalSubsidy internal subsidy;
 
   address internal relayer = makeAddr("relayer");
   address internal alice = makeAddr("alice");
@@ -120,8 +119,8 @@ contract StablecoinWithdrawalExecutorSwapTest is StablecoinWithdrawalExecutorHel
     pair.sync();
     feed = MockV3Aggregator(address(ethUsdFeed));
 
-    executor = new StablecoinWithdrawalExecutor(address(portal), FEE, feeBeneficiary, OWNER, ethUsdFeed);
-    subsidy = executor.SUBSIDY();
+    executor = new StablecoinWithdrawalExecutor(address(portal), FEE, feeBeneficiary, ethUsdFeed);
+    subsidy = _newStablecoinWithdrawalSubsidy(executor, ethUsdFeed);
     deadline = block.timestamp + 1 days;
   }
 
@@ -188,7 +187,7 @@ contract StablecoinWithdrawalExecutorSwapTest is StablecoinWithdrawalExecutorHel
     _assertRelayFails(_withdrawalArgs(_payload(alice, TIP, ROUTE_USDT, 0), AMOUNT, 0));
   }
 
-  function test_GivenEachRoute_WhenRelayed_ThenTheTipRecipientGetsTheTipAndTheSubsidy() external {
+  function test_GivenEachRoute_WhenSentToThePortal_ThenTheTipRecipientGetsTheTipAndNoSubsidy() external {
     _priceTheSubsidy();
     bytes[4] memory payloads = [
       _payload(alice, TIP, ROUTE_DAI, 0),
@@ -197,15 +196,13 @@ contract StablecoinWithdrawalExecutorSwapTest is StablecoinWithdrawalExecutorHel
       _payload(alice, TIP, ROUTE_USDC, 0, GAS_SHARE)
     ];
     for (uint256 i = 0; i < payloads.length; i++) {
-      uint256 quoted = subsidy.quoteSubsidy(IExecutor.Flow.Withdrawal);
-      assertGt(quoted, 0, "the subsidy must quote a payout");
       uint256 relayerBefore = dai.balanceOf(relayer);
       uint256 subsidyBefore = dai.balanceOf(address(subsidy));
 
       _relay(payloads[i], AMOUNT);
 
-      assertEq(dai.balanceOf(relayer) - relayerBefore, TIP + quoted);
-      assertEq(subsidyBefore - dai.balanceOf(address(subsidy)), quoted);
+      assertEq(dai.balanceOf(relayer) - relayerBefore, TIP);
+      assertEq(dai.balanceOf(address(subsidy)), subsidyBefore, "only a relay through the subsidy is subsidized");
     }
     _assertNothingSticks();
   }
@@ -366,8 +363,14 @@ contract StablecoinWithdrawalExecutorSwapTest is StablecoinWithdrawalExecutorHel
   }
 
   function test_GivenAWithdrawalToAnotherExecutor_WhenRecovered_ThenItReverts() external {
-    IOxidePortal.WithdrawArgs memory args =
-      _relayedArgs(portal, stablecoinWithdrawalExecutor, AMOUNT, 0, _payload(alice, TIP, ROUTE_USDC, 0), relayer);
+    IOxidePortal.WithdrawArgs memory args = _withdrawArgsFor(
+      portal,
+      address(plainWithdrawalExecutor),
+      AMOUNT,
+      0,
+      _payload(alice, TIP, ROUTE_USDC, 0),
+      abi.encodePacked(relayer)
+    );
     bytes memory signature = _recoverySignature(executor, args.withdrawalId, recoveryRecipient, deadline, RECOVERY_KEY);
 
     vm.expectRevert(Errors.StablecoinWithdrawalExecutor__NotThisExecutor.selector);
@@ -635,9 +638,7 @@ contract StablecoinWithdrawalExecutorSwapTest is StablecoinWithdrawalExecutorHel
 
   function _priceTheSubsidy() internal {
     vm.prank(OWNER);
-    subsidy.setFlowPricing(
-      IExecutor.Flow.Withdrawal, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 100 ether})
-    );
+    subsidy.setPricing(StablecoinWithdrawalSubsidy.Pricing({startPriceWei: 0, maxSubsidy: 100 ether}));
     dai.mint(address(subsidy), 100 ether);
     vm.fee(SUBSIDY_GAS_PRICE);
     vm.txGasPrice(SUBSIDY_GAS_PRICE);

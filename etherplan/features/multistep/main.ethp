@@ -4,6 +4,11 @@
 chain_id = var.chainId
 mixer = var.mixer
 
+locals {
+  # The Sky converter adapter deploys wherever the seed supplies a converter.
+  sky_converter = var.skyDaiUsdsAddress != null
+}
+
 # External contracts
 
 resource "external" "uniswapUniversalRouter" {
@@ -32,7 +37,7 @@ resource "external" "usdc" {
 }
 
 resource "external" "skyDaiUsds" {
-  enabled = var.chainId == 1
+  enabled = local.sky_converter
   address = var.skyDaiUsdsAddress
   code_hash = var.skyDaiUsdsCodeHash
 }
@@ -162,10 +167,8 @@ resource "check" "cctpAdapterState" {
   USDC = externals.usdc.address
 }
 
-# The Sky converter exists on mainnet only.
-
 resource "contract" "skyConverterAdapter" {
-  enabled = var.chainId == 1
+  enabled = local.sky_converter
   artifact = "../../../dist/l1_contracts/artifacts/SkyConverterAdapter.sol/SkyConverterAdapter.json"
   source = "src/periphery/adapters/SkyConverterAdapter.sol"
   name = "SkyConverterAdapter"

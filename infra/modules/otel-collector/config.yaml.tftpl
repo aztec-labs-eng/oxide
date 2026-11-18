@@ -204,10 +204,10 @@ exporters:
         metric_name_selectors: ["^oxide\\.tee_router\\.target\\.routable$"]
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol]
-        metric_name_selectors: ["^oxide\\.l1_observer\\.(portal_escrow_balance|(deposit|withdrawal|prover)_subsidy\\.balance|fpc_funder\\.(balance|bounty)|portal\\.(deposit|withdrawal|refund|tip_released)\\.volume|registration\\.fees)$"]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.(portal_escrow_balance|(deposit|withdrawal|stablecoin_withdrawal|prover)_subsidy\\.balance|fpc_funder\\.(balance|bounty)|portal\\.(deposit|withdrawal|refund|tip_released)\\.volume|registration\\.fees)$"]
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol, oxide.l1_observer.deployment_label]
-        metric_name_selectors: ["^oxide\\.l1_observer\\.label\\.(portal_escrow_balance|(deposit|withdrawal|prover)_subsidy\\.balance|fpc_funder\\.(balance|bounty))$", "^oxide\\.l1_observer\\.migration\\.subsidy_balance$"]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.label\\.(portal_escrow_balance|(deposit|withdrawal|stablecoin_withdrawal|prover)_subsidy\\.balance|fpc_funder\\.(balance|bounty))$", "^oxide\\.l1_observer\\.migration\\.subsidy_balance$"]
       - dimensions:
           - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol, oxide.l1_observer.deployment_label, oxide.l1_observer.portal_address]
         metric_name_selectors: ["^oxide\\.l1_observer\\.portal\\.escrow_unexplained$"]

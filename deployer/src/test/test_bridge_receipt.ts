@@ -375,6 +375,42 @@ test('a periphery change publishes a revision that keeps the fixed facts and ret
   assert.match(newClass.stderr, /l2Artifact is fixed/);
 });
 
+test('a revision without the stablecoin withdrawal executor reads it as null, and a periphery revision adds it', t => {
+  const { stored, publish, receipt, rerun, factory } = fixture(t);
+  factory();
+  const first = JSON.parse(publish(receipt, receipt.sourceCommit).stdout);
+  const original = stored(first.path);
+  assert.equal(original.stablecoinWithdrawalExecutor, null);
+  assert.equal(original.stablecoinWithdrawalSubsidy, null);
+
+  const executor = `0x${'9'.repeat(40)}`;
+  const subsidy = `0x${'8'.repeat(40)}`;
+  const withStablecoin = {
+    ...rerun,
+    stablecoinWithdrawalExecutor: executor,
+    stablecoinWithdrawalSubsidy: subsidy,
+    peripheryDeployment: {
+      ...rerun.peripheryDeployment,
+      stablecoinWithdrawalExecutor: proof('9'),
+      stablecoinWithdrawalSubsidy: proof('8'),
+    },
+  };
+  const second = publish(withStablecoin, rerun.sourceCommit);
+  assert.equal(second.status, 0, second.stderr);
+  const revision = stored(JSON.parse(second.stdout).path);
+  assert.deepEqual(revision.previous, first);
+  assert.equal(revision.anchorSha256, original.anchorSha256);
+  assert.equal(revision.plainWithdrawalExecutor, receipt.plainWithdrawalExecutor);
+  assert.equal(revision.stablecoinWithdrawalExecutor, executor);
+  assert.equal(revision.stablecoinWithdrawalSubsidy, subsidy);
+  assert.deepEqual(revision.retiredExecutors, [], 'the plain withdrawal executor stays the default');
+
+  const { stablecoinWithdrawalSubsidy: _subsidy, ...unpaired } = withStablecoin;
+  const refused = publish(unpaired, rerun.sourceCommit);
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /stablecoin withdrawal executor fields and deployment proofs must be paired/);
+});
+
 test('a bridge plan for a deployed bridge may redeploy only periphery contracts', t => {
   const { output, invoke } = fixture(t);
   const portal = `0x${'2'.repeat(40)}`;
@@ -407,7 +443,15 @@ test('a bridge plan for a deployed bridge may redeploy only periphery contracts'
   ]);
   assert.equal(periphery.status, 0, periphery.stderr);
   assert.match(periphery.stdout, /deploying contract:fpcFunder, contract:plainWithdrawalExecutor$/m);
-  // The executor creates the withdrawal subsidy, so the project has no subsidy resource.
+  // The stablecoin withdrawal subsidy is a contract of the project.
+  const stablecoin = check([
+    ...reuse,
+    resource('contract:stablecoinWithdrawalExecutor', 'deploy'),
+    resource('contract:stablecoinWithdrawalSubsidy', 'deploy'),
+  ]);
+  assert.equal(stablecoin.status, 0, stablecoin.stderr);
+  assert.match(stablecoin.stdout, /deploying contract:stablecoinWithdrawalExecutor, contract:stablecoinWithdrawalSubsidy$/m);
+  // The plain withdrawal executor creates its withdrawal subsidy, so the project has no resource for it.
   const subsidy = check([...reuse, resource('contract:withdrawalSubsidy', 'deploy')]);
   assert.notEqual(subsidy.status, 0);
   assert.match(subsidy.stderr, /unknown bridge resource contract:withdrawalSubsidy/);

@@ -4,7 +4,6 @@ pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
 import {StdStorage, stdStorage} from "forge-std/StdStorage.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
-import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {
@@ -13,7 +12,6 @@ import {
   WETH,
   DAI_WETH_PAIR
 } from "@periphery/StablecoinWithdrawalExecutor.sol";
-import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
 import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
@@ -49,7 +47,6 @@ contract StablecoinWithdrawalExecutorRoutesForkTest is MainnetForkFixture, Stabl
 
   OxidePortal internal daiPortal;
   StablecoinWithdrawalExecutor internal executor;
-  PlainWithdrawalSubsidy internal subsidy;
 
   address internal relayer = makeAddr("relayer");
   address internal recipient = makeAddr("recipient");
@@ -63,13 +60,7 @@ contract StablecoinWithdrawalExecutorRoutesForkTest is MainnetForkFixture, Stabl
     _registerSigner();
 
     daiPortal = _buildPortal(address(DAI));
-    executor = new StablecoinWithdrawalExecutor(address(daiPortal), FEE, feeBeneficiary, OWNER, CHAINLINK_ETH_USD);
-    subsidy = executor.SUBSIDY();
-    vm.prank(OWNER);
-    subsidy.setFlowPricing(
-      IExecutor.Flow.Withdrawal, PlainWithdrawalSubsidy.FlowPricing({startPriceWei: 0, maxSubsidy: 10e18})
-    );
-    deal(address(DAI), address(subsidy), 1000e18);
+    executor = new StablecoinWithdrawalExecutor(address(daiPortal), FEE, feeBeneficiary, CHAINLINK_ETH_USD);
     deal(address(DAI), feeBeneficiary, 1);
     deal(address(DAI), relayer, 1);
     vm.txGasPrice(block.basefee + 1 gwei);
@@ -80,7 +71,7 @@ contract StablecoinWithdrawalExecutorRoutesForkTest is MainnetForkFixture, Stabl
     console2.log("fork: stablecoin withdrawal executor, DAI payout, portal withdraw gas:", gasUsed);
 
     assertEq(DAI.balanceOf(recipient), SWAPPED);
-    _assertFeeTipAndSubsidyPaid();
+    _assertFeeAndTipPaid();
   }
 
   function test_GivenTheUsdcPayload_WhenRelayed_ThenTheRecipientGetsAtLeastTheMinOutInUsdc() external {
@@ -89,7 +80,7 @@ contract StablecoinWithdrawalExecutorRoutesForkTest is MainnetForkFixture, Stabl
 
     assertEq(USDC.balanceOf(recipient), USDC_MIN_OUT);
     assertEq(DAI.balanceOf(recipient), 0);
-    _assertFeeTipAndSubsidyPaid();
+    _assertFeeAndTipPaid();
   }
 
   function test_GivenTheUsdcPayloadWithDaiDust_WhenRelayed_ThenTheRecipientGetsTheUsdcAndTheRelayerTheDust() external {
@@ -98,8 +89,8 @@ contract StablecoinWithdrawalExecutorRoutesForkTest is MainnetForkFixture, Stabl
 
     assertEq(USDC.balanceOf(recipient), USDC_MIN_OUT);
     assertEq(DAI.balanceOf(recipient), 0);
-    assertGt(DAI.balanceOf(relayer), 1 + TIP + DUST, "the relayer gets the tip, the dust and a subsidy");
-    _assertFeeTipAndSubsidyPaid();
+    assertGe(DAI.balanceOf(relayer), 1 + TIP + DUST, "the relayer gets the tip and the dust");
+    _assertFeeAndTipPaid();
   }
 
   function test_GivenTheUsdtPayload_WhenRelayed_ThenTheRecipientGetsAtLeastTheMinOutInUsdt() external {
@@ -111,14 +102,14 @@ contract StablecoinWithdrawalExecutorRoutesForkTest is MainnetForkFixture, Stabl
     assertGe(usdtOut, USDT_MIN_OUT);
     assertLt(usdtOut, USDT_OUT_BAND_HIGH);
     assertEq(DAI.balanceOf(recipient), 0);
-    _assertFeeTipAndSubsidyPaid();
+    _assertFeeAndTipPaid();
   }
 
   function test_GivenADaiPayoutWithAGasShare_WhenRelayed_ThenTheRecipientGetsEthWithinTheFeedBand() external {
     _relayWithAndWithoutAGasShare("DAI", ROUTE_DAI, 0, 0);
 
     assertEq(DAI.balanceOf(recipient), SWAPPED - GAS_SHARE);
-    _assertFeeTipAndSubsidyPaid();
+    _assertFeeAndTipPaid();
   }
 
   function test_GivenAUsdcPayoutWithAGasShare_WhenRelayed_ThenTheRecipientGetsEthWithinTheFeedBand() external {
@@ -126,7 +117,7 @@ contract StablecoinWithdrawalExecutorRoutesForkTest is MainnetForkFixture, Stabl
 
     assertEq(USDC.balanceOf(recipient), USDC_MIN_OUT_AFTER_GAS_SHARE);
     assertEq(DAI.balanceOf(recipient), 0);
-    _assertFeeTipAndSubsidyPaid();
+    _assertFeeAndTipPaid();
   }
 
   function test_GivenAUsdtPayoutWithAGasShare_WhenRelayed_ThenTheRecipientGetsEthWithinTheFeedBand() external {
@@ -136,7 +127,7 @@ contract StablecoinWithdrawalExecutorRoutesForkTest is MainnetForkFixture, Stabl
     assertGe(usdtOut, USDT_MIN_OUT_AFTER_GAS_SHARE);
     assertLt(usdtOut, USDT_OUT_AFTER_GAS_SHARE_BAND_HIGH);
     assertEq(DAI.balanceOf(recipient), 0);
-    _assertFeeTipAndSubsidyPaid();
+    _assertFeeAndTipPaid();
   }
 
   function test_GivenASandwichThatMovesThePairPrice_WhenAGasShareIsRelayed_ThenTheRouteGetsTheDai() external {
@@ -148,7 +139,7 @@ contract StablecoinWithdrawalExecutorRoutesForkTest is MainnetForkFixture, Stabl
 
     assertEq(recipient.balance, 0);
     assertEq(DAI.balanceOf(recipient), SWAPPED);
-    _assertFeeTipAndSubsidyPaid();
+    _assertFeeAndTipPaid();
   }
 
   function test_GivenAUsdcMinOutAboveThePsmOutput_WhenRelayed_ThenTheWithdrawalStaysPending() external {
@@ -244,9 +235,9 @@ contract StablecoinWithdrawalExecutorRoutesForkTest is MainnetForkFixture, Stabl
     _assertNothingSticks();
   }
 
-  function _assertFeeTipAndSubsidyPaid() internal view {
+  function _assertFeeAndTipPaid() internal view {
     assertEq(DAI.balanceOf(feeBeneficiary), 1 + FEE);
-    assertGt(DAI.balanceOf(relayer), 1 + TIP, "the relayer gets the tip and a subsidy");
+    assertGe(DAI.balanceOf(relayer), 1 + TIP, "the relayer gets the tip");
     assertEq(DAI.balanceOf(address(daiPortal)), 0);
     _assertNothingSticks();
   }

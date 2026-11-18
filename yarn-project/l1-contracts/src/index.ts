@@ -25,8 +25,12 @@ export {
   ErrorsAbi,
   PlainWithdrawalSubsidyAbi,
   PlainWithdrawalSubsidyBytecode,
+  StablecoinWithdrawalSubsidyAbi,
+  StablecoinWithdrawalSubsidyBytecode,
   ProverSubsidyAbi,
   ProverSubsidyBytecode,
+  PlainWithdrawalExecutorAbi,
+  PlainWithdrawalExecutorBytecode,
   StablecoinWithdrawalExecutorAbi,
   StablecoinWithdrawalExecutorBytecode,
   MigrationExecutorAbi,
@@ -52,7 +56,9 @@ export {
   deployFirstProverProofSubmitter,
   deployDepositSubsidy,
   deployProverSubsidy,
+  deployPlainWithdrawalExecutor,
   deployStablecoinWithdrawalExecutor,
+  deployStablecoinWithdrawalSubsidy,
   type DeployMigrationExecutorArgs,
   deployMigrationExecutor,
   deployPortalFactory,
@@ -296,6 +302,7 @@ export {
 } from './escrow.js';
 export * from './migration.js';
 export * from './multi_step/index.js';
+export * from './stablecoin_withdrawal/recovery.js';
 export * from './swap_on_withdraw.js';
 export * from './cctp_bridge_on_withdraw.js';
 export * from './across_bridge_on_withdraw.js';

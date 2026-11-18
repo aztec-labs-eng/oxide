@@ -23,9 +23,10 @@ export type LifiOpen<In extends Address = Address> = {
   outputOracle: Hex;
   /** Where the solver fills on the destination chain. */
   outputSettler: Hex;
-  /** On the destination chain. `ETH` for its native token. */
-  outputToken: Address;
-  recipient: Address;
+  /** On the destination chain, up to 32 bytes, left-padded. `ETH` for the native token of an EVM chain. */
+  outputToken: Hex;
+  /** Up to 32 bytes, left-padded. */
+  recipient: Hex;
   minOut: bigint;
   /** Refunded on L1 when no solver fills. */
   refundTo: Address;
@@ -38,7 +39,9 @@ export type LifiOpen<In extends Address = Address> = {
 };
 
 /** When the order fills, `hook.target` gets the output and `hook.calldata`, or this adapter runs `hook.lane` and pays `hook.fallbackTo` if it fails. */
-export type LifiOpenWithHook<In extends Address = Address> = Omit<LifiOpen<In>, 'recipient'> & {
+export type LifiOpenWithHook<In extends Address = Address> = Omit<LifiOpen<In>, 'recipient' | 'outputToken'> & {
+  /** An EVM address: a hook runs only on an EVM chain. */
+  outputToken: Address;
   hook: { target: Address; calldata: Hex } | { lane: BuildLane; fallbackTo: Address };
 };
 
@@ -121,6 +124,6 @@ function openArgs({ recipient, minOut, refundTo, outputToken, ...p }: LifiOpen) 
 }
 
 /** The order names the native token zero. */
-function outputTokenOf(token: Address) {
-  return pad(isAddressEqual(token, ETH) ? zeroAddress : token, { size: 32 });
+function outputTokenOf(token: Hex) {
+  return pad(token.toLowerCase() === ETH.toLowerCase() ? zeroAddress : token, { size: 32 });
 }

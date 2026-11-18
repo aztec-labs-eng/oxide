@@ -15,6 +15,7 @@ import type { Hex, PublicClient } from 'viem';
 
 import type { WithdrawOperation } from '../l2_operations.js';
 import type { FinalizationRequestBroadcastParams } from '../withdrawal_finalization_request.js';
+import type { WithdrawalExecutor } from './plain_withdrawal_executor.js';
 
 /** Reads the fee that `executor` takes from each withdrawal */
 export function readStablecoinWithdrawalFee(
@@ -28,23 +29,31 @@ export function readStablecoinWithdrawalFee(
   });
 }
 
-/** Reads the fee that `executor` takes from each withdrawal and the asset that it pays. */
+/**
+ * Reads the fee that `executor` takes from each withdrawal and the asset that it pays. `subsidy` is the withdrawal
+ * subsidy of `executor`. The executor does not name its subsidy, so the caller takes both addresses from the
+ * deployment manifest.
+ */
 export async function readStablecoinWithdrawalExecutor(
   client: Pick<PublicClient, 'readContract'>,
   executor: EthAddress,
-): Promise<WithdrawalExecutor> {
+  subsidy: EthAddress,
+): Promise<StablecoinWithdrawalExecutor> {
   const [fee, asset] = await Promise.all([
     readStablecoinWithdrawalFee(client, executor),
     client.readContract({ address: executor.toString(), abi: StablecoinWithdrawalExecutorAbi, functionName: 'ASSET' }),
   ]);
-  return { address: executor, fee, asset: EthAddress.fromString(asset) };
+  return { address: executor, fee, asset: EthAddress.fromString(asset), subsidy };
 }
 
-/** A withdrawal executor, the fee that it takes from each withdrawal and the asset that it pays. */
-export interface WithdrawalExecutor {
-  address: EthAddress;
-  fee: bigint;
+/**
+ * A stablecoin withdrawal executor, the fee that it takes from each withdrawal, the asset that it pays and its
+ * withdrawal subsidy.
+ */
+export interface StablecoinWithdrawalExecutor extends WithdrawalExecutor {
   asset: EthAddress;
+  /** Forwards a relayed withdrawal to the portal and pays the relayer's gas. The finalization request targets it. */
+  subsidy: EthAddress;
 }
 
 /** The mainnet stablecoins that a stablecoin withdrawal from the DAI portal can pay. */
@@ -56,13 +65,37 @@ const STABLECOIN_ROUTES: readonly [EthAddress, StablecoinWithdrawalRoute][] = [
   [MAINNET_USDT, StablecoinWithdrawalRoute.USDT],
 ];
 
+/**
+ * The route that pays `outputToken`, the portal's asset if it is omitted. Throws if the executor cannot pay it: only an
+ * executor that pays mainnet DAI swaps to an output token or to ETH.
+ */
+export function stablecoinWithdrawalRoute(
+  executor: Pick<StablecoinWithdrawalExecutor, 'asset'>,
+  outputToken: EthAddress | undefined,
+  daiForGas: bigint,
+): StablecoinWithdrawalRoute {
+  const route =
+    outputToken === undefined
+      ? StablecoinWithdrawalRoute.DAI
+      : STABLECOIN_ROUTES.find(([token]) => token.equals(outputToken))?.[1];
+  if (route === undefined) {
+    throw new Error(`The stablecoin withdrawal executor pays only DAI, USDC or USDT, not ${outputToken}`);
+  }
+  if ((outputToken !== undefined || daiForGas > 0n) && !executor.asset.equals(MAINNET_DAI)) {
+    throw new Error(
+      `Only an executor that pays mainnet DAI swaps to an output token or to ETH, not one that pays ${executor.asset}`,
+    );
+  }
+  return route;
+}
+
 /** The most `daiForGas` of one withdrawal. */
 export const MAX_DAI_FOR_GAS = 50n * 10n ** 18n;
 
 export interface StablecoinWithdrawalArgs {
   from: AztecAddress;
   /** The deployment's `StablecoinWithdrawalExecutor`. */
-  executor: WithdrawalExecutor;
+  executor: StablecoinWithdrawalExecutor;
   recipient: EthAddress;
   /** The executor pays it to the relayer that finalizes the withdrawal on L1. 0 for self-relay. */
   relayerTip: bigint;
@@ -93,6 +126,7 @@ export interface StablecoinWithdrawalArgs {
    * from the wallet keys or keep it in `recoveryMemo`.
    */
   recoverySalt?: Fr;
+  /** Its `target` is ignored: the finalization request targets the executor's subsidy. */
   finalizationRequestBroadcastParams?: FinalizationRequestBroadcastParams;
   recoveryMemo?: Buffer;
   authwitNonce?: Fr;
@@ -115,18 +149,7 @@ export function buildStablecoinWithdrawal(args: StablecoinWithdrawalArgs): Stabl
   const daiForGas = args.daiForGas ?? 0n;
   assertStablecoinWithdrawalTip(args.amount, args.proverTip, args.relayerTip, args.executor.fee);
   const { outputToken } = args;
-  const route =
-    outputToken === undefined
-      ? StablecoinWithdrawalRoute.DAI
-      : STABLECOIN_ROUTES.find(([token]) => token.equals(outputToken))?.[1];
-  if (route === undefined) {
-    throw new Error(`The stablecoin withdrawal executor pays only DAI, USDC or USDT, not ${outputToken}`);
-  }
-  if ((outputToken !== undefined || daiForGas > 0n) && !args.executor.asset.equals(MAINNET_DAI)) {
-    throw new Error(
-      `Only an executor that pays mainnet DAI swaps to an output token or to ETH, not one that pays ${args.executor.asset}`,
-    );
-  }
+  const route = stablecoinWithdrawalRoute(args.executor, outputToken, daiForGas);
   if (route === StablecoinWithdrawalRoute.DAI) {
     if (minOut !== 0n) {
       throw new Error('The executor pays DAI as is and does not read minOut, so a DAI payout takes no minOut');
@@ -167,7 +190,10 @@ export function buildStablecoinWithdrawal(args: StablecoinWithdrawalArgs): Stabl
     userPayload,
     amount: args.amount,
     proverTip: args.proverTip,
-    finalizationRequestBroadcastParams: args.finalizationRequestBroadcastParams,
+    finalizationRequestBroadcastParams: args.finalizationRequestBroadcastParams && {
+      ...args.finalizationRequestBroadcastParams,
+      target: args.executor.subsidy,
+    },
     recoveryMemo: args.recoveryMemo,
     authwitNonce: args.authwitNonce,
   };

@@ -63,3 +63,9 @@ test('the coordinated workflow supports optional bridge channels and requires on
   assert.doesNotMatch(compose, /oxide-relayed|DEPLOYMENT_MIN_RELAYER_BALANCE_WEI/);
   assert.equal(inputs.vars.DEPLOYMENT_MIN_RELAYER_BALANCE_WEI, undefined);
 });
+
+test('the root drift check plans through root_drift.sh, applies nothing and keeps no plan file', () => {
+  const drift = readFileSync(path.join(workflowDirectory, 'root-drift.yml'), 'utf8');
+  assert.match(drift, /infra\/root\/scripts\/root_drift\.sh "\$TARGET_ENVIRONMENT"/);
+  assert.doesNotMatch(drift, /(^|run:)\s*terraform\s|root_terraform\.sh\s+\S+\s+(?!init\b)|-out[= ]|upload-artifact/m);
+});

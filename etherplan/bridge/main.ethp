@@ -137,9 +137,9 @@ resource "check" "firstProverProofSubmitterState" {
 # runtimes before it signs, because receipt-block replay cannot prove a constructor that creates a contract.
 
 resource "contract" "plainWithdrawalExecutor" {
-  artifact = "../../dist/l1_contracts/artifacts/StablecoinWithdrawalExecutor.sol/StablecoinWithdrawalExecutor.json"
-  source = "src/periphery/StablecoinWithdrawalExecutor.sol"
-  name = "StablecoinWithdrawalExecutor"
+  artifact = "../../dist/l1_contracts/artifacts/PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json"
+  source = "src/periphery/PlainWithdrawalExecutor.sol"
+  name = "PlainWithdrawalExecutor"
   salt = derive
   code_hash = var.withdrawalExecutorCodeHash
   creation_proof_mode = "pinned_runtime"
@@ -156,6 +156,32 @@ resource "check" "plainWithdrawalExecutorState" {
 
 resource "check" "plainWithdrawalExecutorFee" {
   target = contracts.plainWithdrawalExecutor
+  FEE = var.plainWithdrawalExecutorFee
+  BENEFICIARY = contracts.fpcFunder.address
+}
+
+# Stablecoin withdrawal executor: a second executor of the Portal, with the same fee and beneficiary. It reads the
+# packed stablecoin payload. The plain withdrawal executor is the Portal's default, for clients that encode the plain
+# payload. Its withdrawal subsidy is a contract of this project (subsidies.ethp).
+
+resource "contract" "stablecoinWithdrawalExecutor" {
+  artifact = "../../dist/l1_contracts/artifacts/StablecoinWithdrawalExecutor.sol/StablecoinWithdrawalExecutor.json"
+  source = "src/periphery/StablecoinWithdrawalExecutor.sol"
+  name = "StablecoinWithdrawalExecutor"
+  salt = derive
+  args = [externals.oxidePortal.address, var.plainWithdrawalExecutorFee, contracts.fpcFunder.address, externals.withdrawalPriceFeed.address]
+  after = [externals.oxidePortal, externals.withdrawalPriceFeed, contracts.fpcFunder]
+}
+
+resource "check" "stablecoinWithdrawalExecutorState" {
+  target = contracts.stablecoinWithdrawalExecutor
+  PORTAL = externals.oxidePortal.address
+  ASSET = externals.underlying.address
+  PRICE_FEED = externals.withdrawalPriceFeed.address
+}
+
+resource "check" "stablecoinWithdrawalExecutorFee" {
+  target = contracts.stablecoinWithdrawalExecutor
   FEE = var.plainWithdrawalExecutorFee
   BENEFICIARY = contracts.fpcFunder.address
 }

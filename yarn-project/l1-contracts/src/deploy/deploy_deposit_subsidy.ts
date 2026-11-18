@@ -31,7 +31,7 @@ export async function deployDepositSubsidy(
 
 /** The starting sweep gas ceiling of each subsidized intent. */
 const INITIAL_SWEEP_GAS_CEILINGS = [
-  { intent: SipaIntent.Deposit, gas: 290_000n },
-  { intent: SipaIntent.Registration, gas: 810_000n },
+  { intent: SipaIntent.Deposit, gas: 278_000n },
+  { intent: SipaIntent.Registration, gas: 855_000n },
   { intent: SipaIntent.AddPasskey, gas: 820_000n },
 ] as const;

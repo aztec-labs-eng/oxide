@@ -14,6 +14,12 @@ library Errors {
   error AddPasskeySIPA__RecordNotSet();
   error OperationExecutor__InsufficientPayout(uint256 payout, uint256 minPayout);
 
+  error PlainWithdrawalExecutor__InvalidUserPayload();
+  error PlainWithdrawalExecutor__InvalidRelayerPayload();
+  error PlainWithdrawalExecutor__ZeroRecipient();
+  error PlainWithdrawalExecutor__ZeroTipRecipient();
+  error PlainWithdrawalExecutor__RelayerTipExceedsAmount();
+
   error StablecoinWithdrawalExecutor__InvalidUserPayload();
   error StablecoinWithdrawalExecutor__InvalidRelayerPayload();
   error StablecoinWithdrawalExecutor__ZeroRecipient();
@@ -167,6 +173,12 @@ library Errors {
   error PlainWithdrawalSubsidy__FeedWithoutCode();
   error PlainWithdrawalSubsidy__UnexpectedFeedDecimals(uint8 decimals);
   error PlainWithdrawalSubsidy__ZeroExecutor();
+
+  error StablecoinWithdrawalSubsidy__FeedWithoutCode();
+  error StablecoinWithdrawalSubsidy__UnexpectedFeedDecimals(uint8 decimals);
+  error StablecoinWithdrawalSubsidy__ZeroExecutor();
+  error StablecoinWithdrawalSubsidy__NotOperationExecutor(address caller);
+  error StablecoinWithdrawalSubsidy__UnexpectedExecutor(address executor);
 
   error MigrationExecutor__PortalWithoutCode(address portal);
   error MigrationExecutor__SamePortal();

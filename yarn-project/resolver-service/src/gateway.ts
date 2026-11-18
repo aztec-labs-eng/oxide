@@ -99,6 +99,12 @@ export class UndepositablePortalError extends GatewayError {
   }
 }
 
+export class UnknownNameError extends GatewayError {
+  constructor(reason: string) {
+    super(404, reason);
+  }
+}
+
 /** Wraps proof or store failures so {@link classifyResolveError} can map them to a metric outcome. */
 export class ResolveStageError extends Error {
   constructor(
@@ -124,14 +130,14 @@ export function classifyResolveError(err: unknown): ResolveOutcome {
     if (err.message === 'rate limiter unavailable') {
       return 'limiter_unavailable';
     }
+    if (err instanceof UnknownNameError) {
+      return 'unknown_name';
+    }
     if (err.status < 500) {
       return 'invalid_request';
     }
   }
   const message = err instanceof Error ? err.message : String(err);
-  if (message.startsWith('name not registered')) {
-    return 'unknown_name';
-  }
   if (message.startsWith('nonce space exhausted') || message.includes('nonce out of range')) {
     return 'nonce_exhausted';
   }
@@ -158,10 +164,12 @@ export function redactInfuraKeys(message: string): string {
 
 /** Recovers the queried `nameHash` from a CCIP `resolve(name, addr(node))` calldata blob. */
 export function decodeNameHash(callData: Hex): Hex {
-  const { args } = decodeFunctionData({ abi: RESOLVE_ABI, data: callData });
-  const inner = args[1] as Hex;
-  const decoded = decodeFunctionData({ abi: ADDR_RESOLVER_ABI, data: inner });
-  return decoded.args[0] as Hex;
+  try {
+    const { args } = decodeFunctionData({ abi: RESOLVE_ABI, data: callData });
+    return decodeFunctionData({ abi: ADDR_RESOLVER_ABI, data: args[1] }).args[0];
+  } catch {
+    throw new GatewayError(400, 'expected {data} to be resolve(bytes,bytes) calldata that wraps addr(bytes32)');
+  }
 }
 
 /**
@@ -193,10 +201,14 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
 
   // TODO(OX-988): Cache both reads with short TTLs so resolves don't hit the L1 RPC per request. See
   // https://linear.app/aztec-labs/issue/OX-988
-  const [{ userAddress, user, resolverOperator }, block] = await Promise.all([
+  const [registration, block] = await Promise.all([
     readRegistration(publicClient, config.nameRegistryAddress.toString(), nameHash),
     publicClient.getBlock(),
   ]);
+  if (typeof registration === 'string') {
+    throw new UnknownNameError(registration);
+  }
+  const { userAddress, user, resolverOperator } = registration;
 
   // Checked before the nonce allocation, so a refused name spends no nonce.
   const undepositable = await undepositableReason(
@@ -326,8 +338,13 @@ export async function parseRequest(req: IncomingMessage): Promise<{ sender: Hex;
     for await (const chunk of req) {
       chunks.push(chunk as Buffer);
     }
-    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if (typeof body.sender !== 'string' || typeof body.data !== 'string') {
+    let body: { sender?: unknown; data?: unknown } | null;
+    try {
+      body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    } catch {
+      body = null;
+    }
+    if (typeof body?.sender !== 'string' || typeof body.data !== 'string') {
       throw new GatewayError(400, 'expected JSON {sender, data}');
     }
     return { sender: body.sender as Hex, data: body.data as Hex };
@@ -410,9 +427,8 @@ export async function startGateway(
   store: ResolverStore,
   rateLimiter: RateLimiter,
   publicClient: PublicClient,
-  overrides: Partial<Pick<GatewayDeps, 'resolve' | 'telemetry' | 'flushAfterEachRequest'>> = {},
+  overrides: Partial<Pick<GatewayDeps, 'resolve' | 'telemetry' | 'flushAfterEachRequest' | 'log'>> = {},
 ): Promise<RunningGateway> {
-  const log = createLogger('oxide:resolver:gateway');
   // Assert the `resolve` selector exists in the bound ABI so a stale build fails loudly here, not per-request.
   getAbiItem({ abi: RESOLVE_ABI, name: 'resolve' });
   const deps: GatewayDeps = {
@@ -420,7 +436,7 @@ export async function startGateway(
     store,
     publicClient,
     rateLimiter,
-    log,
+    log: createLogger('oxide:resolver:gateway'),
     resolve: computeResolveResponse,
     // True only for Lambda. Local mode exports on a timer and must not wait on a flush per request.
     flushAfterEachRequest: config.mode === 'gateway',
@@ -429,7 +445,7 @@ export async function startGateway(
 
   const server = createServer((req, res) => {
     void handle(deps, req, res).catch(err => {
-      log.error(`gateway error: ${(err as Error).message}`);
+      deps.log.error(`gateway error: ${(err as Error).message}`);
       try {
         sendJson(res, 500, {
           message: redactInfuraKeys((err as Error).message),
@@ -449,7 +465,7 @@ export async function startGateway(
   });
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : config.httpPort;
-  log.info(`gateway listening on http://${config.httpHost}:${port}`);
+  deps.log.info(`gateway listening on http://${config.httpHost}:${port}`);
 
   return {
     server,

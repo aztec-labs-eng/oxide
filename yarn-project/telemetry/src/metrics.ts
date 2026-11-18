@@ -313,6 +313,16 @@ export const L1_OBSERVER_WITHDRAWAL_SUBSIDY_BALANCE = defineMetric({
   optionalAttributes: [],
 });
 
+export const L1_OBSERVER_STABLECOIN_WITHDRAWAL_SUBSIDY_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.stablecoin_withdrawal_subsidy.balance',
+  description: 'Total token balance available from current stablecoin withdrawal subsidy contracts.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL] as const,
+  optionalAttributes: [],
+});
+
 export const L1_OBSERVER_PROVER_SUBSIDY_BALANCE = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.prover_subsidy.balance',
@@ -377,7 +387,19 @@ export const L1_OBSERVER_LABEL_DEPOSIT_SUBSIDY_BALANCE = defineMetric({
 export const L1_OBSERVER_LABEL_WITHDRAWAL_SUBSIDY_BALANCE = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.label.withdrawal_subsidy.balance',
-  description: 'Token balance of the withdrawal subsidy contracts of one manifest label.',
+  description:
+    'Token balance of the withdrawal subsidy contracts of one manifest label. A subsidy whose caps are all zero is left out.',
+  unit: '{token}',
+  valueType: 'double',
+  requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL] as const,
+  optionalAttributes: [],
+});
+
+export const L1_OBSERVER_LABEL_STABLECOIN_WITHDRAWAL_SUBSIDY_BALANCE = defineMetric({
+  kind: 'gauge',
+  name: 'oxide.l1_observer.label.stablecoin_withdrawal_subsidy.balance',
+  description:
+    'Token balance of the stablecoin withdrawal subsidy contracts of one manifest label. A subsidy whose caps are all zero is left out.',
   unit: '{token}',
   valueType: 'double',
   requiredAttributes: [L1_OBSERVER_TOKEN_SYMBOL, L1_OBSERVER_DEPLOYMENT_LABEL] as const,
@@ -901,6 +923,7 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_PORTAL_FROZEN,
   L1_OBSERVER_DEPOSIT_SUBSIDY_BALANCE,
   L1_OBSERVER_WITHDRAWAL_SUBSIDY_BALANCE,
+  L1_OBSERVER_STABLECOIN_WITHDRAWAL_SUBSIDY_BALANCE,
   L1_OBSERVER_PROVER_SUBSIDY_BALANCE,
   L1_OBSERVER_FPC_FUNDER_BALANCE,
   L1_OBSERVER_FPC_FUNDER_BOUNTY,
@@ -908,6 +931,7 @@ export const METRIC_DEFINITIONS = [
   L1_OBSERVER_PORTAL_ESCROW_UNEXPLAINED,
   L1_OBSERVER_LABEL_DEPOSIT_SUBSIDY_BALANCE,
   L1_OBSERVER_LABEL_WITHDRAWAL_SUBSIDY_BALANCE,
+  L1_OBSERVER_LABEL_STABLECOIN_WITHDRAWAL_SUBSIDY_BALANCE,
   L1_OBSERVER_LABEL_PROVER_SUBSIDY_BALANCE,
   L1_OBSERVER_LABEL_FPC_FUNDER_BALANCE,
   L1_OBSERVER_LABEL_FPC_FUNDER_BOUNTY,

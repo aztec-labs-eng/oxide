@@ -53,6 +53,7 @@ import { prepareAccounts, publishAccounts } from './names/accounts.js';
 import { importLegacyKeys } from './names/import_legacy_keys.js';
 import {
   namesPlanInputs,
+  namesResumedPlanInputs,
   publishNamesPlan,
   reviewNamesPlan,
   verifyNamesRepeatPlan,
@@ -147,6 +148,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   fetch_bridge_receipt: fetchBridgeReceipt,
   fetch_bridge_factory: fetchBridgeFactory,
   names_plan_inputs: namesPlanInputs,
+  names_resumed_plan_inputs: namesResumedPlanInputs,
   names_smoke: namesSmoke,
   publish_tee_host_bundles: publishHostBundles,
   prepare_public_tee_artifacts: preparePublicTeeArtifacts,

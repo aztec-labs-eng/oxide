@@ -86,7 +86,7 @@ export function teeRegistryAddress(): Hex {
   return requireEnv('TEE_REGISTRY_ADDRESS') as Hex;
 }
 
-/** StablecoinWithdrawalExecutor bound to the Portal and token above; `ops:withdraw-initiate` checks the binding on chain. */
+/** PlainWithdrawalExecutor bound to the Portal and token above; `ops:withdraw-initiate` checks the binding on chain. */
 export function plainWithdrawalExecutorAddress(): Hex {
   return requireEnv('PLAIN_WITHDRAWAL_EXECUTOR_ADDRESS') as Hex;
 }

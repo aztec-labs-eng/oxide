@@ -12,10 +12,13 @@ import {
 import { describe, expect, it } from '@jest/globals';
 import type { Hex } from 'viem';
 
+import type { L1OperationBroadcaster } from '../broadcaster_calls.js';
+import { buildFinalizationRequestOperation } from '../withdrawal_finalization_request.js';
 import {
   MAX_DAI_FOR_GAS,
   type StablecoinWithdrawalArgs,
   buildStablecoinWithdrawal,
+  readStablecoinWithdrawalExecutor,
   readStablecoinWithdrawalFee,
 } from './stablecoin_withdrawal_executor.js';
 
@@ -23,7 +26,7 @@ describe('buildStablecoinWithdrawal', () => {
   async function args(overrides: Partial<StablecoinWithdrawalArgs> = {}): Promise<StablecoinWithdrawalArgs> {
     return {
       from: await AztecAddress.random(),
-      executor: { address: EthAddress.random(), fee: 1n, asset: MAINNET_DAI },
+      executor: { address: EthAddress.random(), fee: 1n, asset: MAINNET_DAI, subsidy: EthAddress.random() },
       recipient: EthAddress.random(),
       relayerTip: 7n,
       amount: 100n,
@@ -117,6 +120,36 @@ describe('buildStablecoinWithdrawal', () => {
     expect(() => buildStablecoinWithdrawal(built)).toThrow(/must not be zero/);
   });
 
+  it("targets the executor's withdrawal subsidy with the finalization request, not the portal", async () => {
+    const portal = EthAddress.random();
+    const built = await args({
+      finalizationRequestBroadcastParams: {
+        broadcaster: {} as L1OperationBroadcaster,
+        portal,
+        target: EthAddress.random(),
+        payoutToken: MAINNET_DAI,
+      },
+    });
+    const { operation } = buildStablecoinWithdrawal(built);
+
+    const params = operation.finalizationRequestBroadcastParams!;
+    expect(params.portal.equals(portal)).toBe(true);
+    const request = buildFinalizationRequestOperation(params, {
+      executor: built.executor.address,
+      amount: built.amount,
+      proverTip: built.proverTip,
+      randomness: Fr.random(),
+      withdrawalSignature: { sLo: Fr.ONE, sHi: Fr.ONE, rLo: Fr.ONE, rHi: Fr.ONE },
+      userPayload: operation.userPayload,
+    });
+    expect(request.target.equals(built.executor.subsidy)).toBe(true);
+  });
+
+  it('broadcasts no finalization request without its parameters', async () => {
+    const { operation } = buildStablecoinWithdrawal(await args());
+    expect(operation.finalizationRequestBroadcastParams).toBeUndefined();
+  });
+
   it('rejects a zero recovery account', async () => {
     const built = await args({ recoveryAccount: EthAddress.ZERO });
     expect(() => buildStablecoinWithdrawal(built)).toThrow(/zero recoveryAccount/);
@@ -124,7 +157,7 @@ describe('buildStablecoinWithdrawal', () => {
 
   it('accepts a relayer tip equal to the amount after the fee, and rejects one more', async () => {
     const built = await args({
-      executor: { address: EthAddress.random(), fee: 5n, asset: MAINNET_DAI },
+      executor: { address: EthAddress.random(), fee: 5n, asset: MAINNET_DAI, subsidy: EthAddress.random() },
       amount: 100n,
       proverTip: 10n,
     });
@@ -154,7 +187,9 @@ describe('buildStablecoinWithdrawal', () => {
   });
 
   it("pays any portal's asset as is", async () => {
-    const built = await args({ executor: { address: EthAddress.random(), fee: 1n, asset: EthAddress.random() } });
+    const built = await args({
+      executor: { address: EthAddress.random(), fee: 1n, asset: EthAddress.random(), subsidy: EthAddress.random() },
+    });
     const { operation, recoverySalt } = buildStablecoinWithdrawal(built);
 
     expect(operation.userPayload).toEqual(
@@ -171,7 +206,7 @@ describe('buildStablecoinWithdrawal', () => {
     'rejects %s from an executor that does not pay mainnet DAI, because the executor cannot pay it',
     async (_, fields) => {
       const built = await args({
-        executor: { address: EthAddress.random(), fee: 1n, asset: EthAddress.random() },
+        executor: { address: EthAddress.random(), fee: 1n, asset: EthAddress.random(), subsidy: EthAddress.random() },
         ...fields,
       });
       expect(() => buildStablecoinWithdrawal(built)).toThrow(/pays mainnet DAI/);
@@ -199,6 +234,26 @@ describe('buildStablecoinWithdrawal', () => {
   ])('rejects a minOut for %s, which the executor does not read', async (_, outputToken) => {
     const built = await args({ outputToken, minOut: 1n });
     expect(() => buildStablecoinWithdrawal(built)).toThrow(/does not read minOut/);
+  });
+});
+
+describe('readStablecoinWithdrawalExecutor', () => {
+  it("reads the executor's fee and asset, and keeps the given withdrawal subsidy", async () => {
+    const executor = EthAddress.random();
+    const asset = EthAddress.random();
+    const subsidy = EthAddress.random();
+    const values: Record<string, unknown> = { FEE: 5n, ASSET: asset.toString() };
+    const client = {
+      readContract: ({ address, functionName }: { address: string; functionName: string }) => {
+        expect(address).toBe(executor.toString());
+        return Promise.resolve(values[functionName]);
+      },
+    };
+    const read = await readStablecoinWithdrawalExecutor(client as never, executor, subsidy);
+    expect(read.address.equals(executor)).toBe(true);
+    expect(read.fee).toBe(5n);
+    expect(read.asset.equals(asset)).toBe(true);
+    expect(read.subsidy.equals(subsidy)).toBe(true);
   });
 });
 
