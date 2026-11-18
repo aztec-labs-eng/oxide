@@ -21,20 +21,22 @@ When a deployment gets a new record, the published manifest keeps the addresses 
 | Bridge pricing policy | - | None; values change on chain | - |
 | Bridge periphery contract | - | Bridge, deployment | Smoke test |
 | ClaimFPC of a bridge | - | Bridge, deployment. An app: also forwarding table, name-core, operator | Deploy the ClaimFPC, smoke test |
-| Name-core fees or contracts | - | Name-core, operator, deployment | Smoke test |
+| Name-core fees or contracts | - | Name-core, operator, deployment | Smoke test. A new deposit SIPA, Resolver or resolver verifier: ENS cutover |
 | A new SIPA type for a row | - | Name-core, operator, deployment | Smoke test |
-| Fees of a listed SIPA type | Forwarding table | Name-core, operator, deployment | New deposit addresses, smoke test |
+| Fees of a listed SIPA type | Forwarding table | Name-core, operator, deployment | New deposit addresses, smoke test, ENS cutover |
 | Deposit policy | - | Name-core, operator, deployment | Smoke test |
 | Registrar or router code | - | Fleet, deployment | - |
 | A new token | The token's bridge | Name-core, operator, deployment | Smoke test |
-| A fixed bridge value of a token | The token's bridge, forwarding table, deployment | Name-core, operator | New deposit addresses, smoke test |
-| Enclave code, Portal code or token code | Bridge factory, every bridge, fleet, forwarding table, deployment | Name-core, operator | Approve the PCR0, new deposit addresses, smoke test |
-| Forwarding-table code | Forwarding table | Name-core, operator, deployment | New deposit addresses, smoke test |
-| New L2 | Bridge factory, every bridge, fleet, channel, forwarding table, deployment | Name-core, operator | Approve the PCR0, a relayer for the L2 |
+| A fixed bridge value of a token | The token's bridge, forwarding table, deployment | Name-core, operator | New deposit addresses, smoke test, ENS cutover |
+| Enclave code, Portal code or token code | Bridge factory, every bridge, fleet, forwarding table, deployment | Name-core, operator | Approve the PCR0, new deposit addresses, smoke test, ENS cutover |
+| Forwarding-table code | Forwarding table | Name-core, operator, deployment | New deposit addresses, smoke test, ENS cutover |
+| New L2 | Bridge factory, every bridge, fleet, channel, forwarding table, deployment | Name-core, operator | Approve the PCR0, a relayer for the L2, ENS cutover |
 | Add a channel to a bridge | Channel | Deployment | - |
 | Feature contract or variable | - | Feature, deployment | - |
 | OperationExecutor code of a migration feature | - | Feature, deployment | Move the subsidy funds, users prove again |
 | Add a feature to a deployment | Feature | Deployment | - |
+
+ENS cutover: the change deploys a new Resolver, because the Resolver pins the deposit SIPA factory, and that factory pins its SIPA code and the forwarding table. ENS resolution fails from the operator job until you move the ENS record. Do [step 7 of the runbook](runbook-deploy-oxide.md#7-move-the-ens-record-when-the-resolver-moves) immediately after the run.
 
 ## Relayer code, pin or policy
 
@@ -136,7 +138,7 @@ unchanged: [bridges, fleet, channel, accounts, forwarding table]
 
 Rerun Deploy Oxide with the same tag. Name-core deploys the changed contract and points the registry at it, then adds the fee token's FPC funder on the new contracts.
 
-A change to a SIPA implementation is a new factory of its SIPA type, so the new deposit addresses of that type change. The new factory pins the same table, and name-core adds it to the rows of the table with the seed's fees. The earlier factory stays on the rows, so its SIPAs still sweep. A new registration factory joins the whitelist of the same controller, and the earlier one stays on it; see [Registration factory whitelist](deployment-model.md#registration-factory-whitelist).
+A change to a SIPA implementation is a new factory of its SIPA type, so the new deposit addresses of that type change. The new factory pins the same table, and name-core adds it to the rows of the table with the seed's fees. The earlier factory stays on the rows, so its SIPAs still sweep. A new deposit factory is also a new Resolver, as are new Resolver code and a new resolver verifier: do the ENS cutover after the run. A new registration factory joins the whitelist of the same controller, and the earlier one stays on it; see [Registration factory whitelist](deployment-model.md#registration-factory-whitelist).
 
 To remove a registration factory from the whitelist, add it to `droppedRegistrationFactories` in the name-core seed and rerun. Do this only when none of its SIPAs is pending.
 

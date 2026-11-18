@@ -207,6 +207,13 @@ export function prepareOperator(args: string[]): void {
     'the forwarding table moved; run the operator stage',
   );
   requireAnchor(operatorUnit, current, { operator } as OperatorBody, resolved.requires);
+  // The gateway refuses lookups from the earlier Resolver, which the ENS record still names until ens_cutover.
+  const previousResolver = current && readNameCore(store, current.record.requires.nameCore!.ref).contracts.resolver;
+  if (previousResolver && previousResolver !== nameCore.contracts.resolver)
+    console.log(
+      `::warning::The gateway moves from Resolver ${previousResolver} to ${nameCore.contracts.resolver}. ENS ` +
+        'resolution fails until you publish the deployment manifest and run ens_cutover.',
+    );
   const region = stringField(process.env.AWS_REGION, 'AWS_REGION');
   const bridges = Object.values(nameCoreBridges(store, nameCore));
   // A new watcher database starts scanning where the first deposits on a row's Portal can begin. An existing database

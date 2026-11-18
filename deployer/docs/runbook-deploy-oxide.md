@@ -185,6 +185,34 @@ If the relayer has not seen the Portal yet, the smoke waits one five-minute
 refresh first. The deployment gets a new record without the warning; its
 manifest label stays the same.
 
+## 7. Move the ENS record when the Resolver moves
+
+Skip this when the run kept the Resolver. The ENS record names one Resolver, and the gateway answers only for the Resolver of its name-core. When a run deploys a new Resolver, ENS resolution stops when the operator job applies the new gateway runtime, and it stays down until you move the ENS record. The operator job prints a warning in its log and in the run summary when the Resolver moves. [Changing a deployment](changing-a-deployment.md#at-a-glance) lists the changes that move it.
+
+Do this step immediately after step 4. The command refuses until the public manifest names the deployment and the `NameRegistry` names the new Resolver.
+
+```jsonc
+// ens-cutover.json
+{
+  "signer": "<owner of the ENS name>",
+  "deploymentId": "dep-<tag>",
+  "majorVersion": "<major>",
+  "expectedLabel": "v<major>.<minor>.<patch>",   // the label of the deployment in apps/current.json
+  "domain": "<ENS name>",
+  "registry": "<ENS registry>",
+  "registryVersion": 1,
+  "expectedResolver": "<Resolver that the ENS record names now>"
+}
+```
+
+```sh
+export TARGET_ENVIRONMENT=<environment> ETH_RPC_URL=<L1 RPC URL> RELEASE_BUCKET=<release bucket>
+corepack yarn deploy ens_cutover ens-cutover.json <ignored output dir>                  # dry run
+corepack yarn deploy ens_cutover ens-cutover.json <ignored output dir> --write --key-secret <secret ID>
+```
+
+The command sets the ENS record to the deployment's Resolver, and writes the ENS name to the catalog entry and the public manifests.
+
 ## If a run fails
 
 Fix the cause and dispatch the same inputs again. Units that finished are

@@ -105,8 +105,7 @@ export function readDomainOwner(publicClient: PublicClient, nameRegistry: Addres
   return read<Address>(publicClient, nameRegistry, 'domainOwner', []);
 }
 
-/// The resolution module the registry points at. An earlier generation's SIPA implementations read this to admit a
-/// sweep, so on a registry that outlives a generation the pointer stays where those implementations need it.
+/// The resolution module the registry points at. Each deploy of a new module moves it.
 export function readResolver(publicClient: PublicClient, nameRegistry: Address): Promise<Address> {
   return read<Address>(publicClient, nameRegistry, 'resolver', []);
 }
