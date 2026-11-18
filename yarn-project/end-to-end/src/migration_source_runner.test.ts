@@ -1,13 +1,17 @@
+import { getSchnorrAccountContractAddress } from '@aztec/accounts/schnorr';
 // Runs the source runner of this checkout over its protocol, the way a later release drives it in the inter-rollup
 // migration tests. Each recovery that the runner builds goes to L1, and the test checks the token movements.
 import { AztecAddress, EthAddress } from '@aztec/aztec.js/addresses';
+import { Fq, Fr } from '@aztec/aztec.js/fields';
 import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { EthCheatCodes, startAnvil } from '@aztec/ethereum/test';
 import { TestDateProvider } from '@aztec/foundation/timer';
+import { EmbeddedWallet } from '@aztec/wallets/embedded';
 
 import { MockV3AggregatorAbi, MockV3AggregatorBytecode, TestERC20Abi, TestERC20Bytecode } from '@oxide/l1-contracts';
 import { RECOVERY_KINDS } from '@oxide/migration-lib/protocol.js';
 import { RunnerClient } from '@oxide/migration-lib/runner_client.js';
+import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 import { priceFeedForChainId } from '@oxide/oxide-client/eth_usd_price_feed.js';
 import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
@@ -36,7 +40,7 @@ const FEED_ABI = parseAbi([
   'function latestRoundData() view returns (uint80, int256 answer, uint256, uint256, uint80)',
 ]);
 
-describe('migration_source_runner', () => {
+describe.each(['live-node', 'snapshot'] as const)('migration_source_runner (%s)', readFrom => {
   let anvil: Awaited<ReturnType<typeof startAnvil>>;
   let homeDir: string;
   let runner: RunnerClient;
@@ -51,6 +55,7 @@ describe('migration_source_runner', () => {
       // The staged artifact's environment, with the toolchain, solc and CRS of this machine in place of the bundled ones.
       env: {
         PATH: process.env.PATH!,
+        FORGE_BIN: process.env.FORGE_BIN ?? join(process.env.HOME!, '.aztec/versions/5.2.0/internal-bin/forge'),
         HOME: process.env.HOME!,
         TMPDIR: homeDir,
         LANG: 'C.UTF-8',
@@ -157,7 +162,12 @@ describe('migration_source_runner', () => {
 
       const withdrawalRecipient = EthAddress.random().toString();
       // An owner that the runner holds no keys for, as a wallet that seeds its own user names it.
-      const outsideOwner = (await AztecAddress.random()).toString();
+      const outsideSecret = Fr.random();
+      const outsideSalt = Fr.random();
+      const outsideSigningKey = Fq.random();
+      const outsideOwner = (
+        await getSchnorrAccountContractAddress(outsideSigningKey, outsideSalt, outsideSecret)
+      ).toString();
       const seed = await runner.call(
         'seed',
         {
@@ -209,9 +219,34 @@ describe('migration_source_runner', () => {
       await cheat.stopImpersonating(EthAddress.fromString(owner));
 
       await runner.call('freeze', { portal: 'usdc' }, CALL_TIMEOUT);
-      const capture = await runner.call('capture', { readFrom: 'live-node' }, CALL_TIMEOUT);
+      const capture = await runner.call('capture', { readFrom }, CALL_TIMEOUT);
       expect(capture.discovered).toEqual([{ id: 'frozen-notes', noteCount: 2, amount: String(AMOUNT) }]);
-      expect(capture.frozenChain.url).toBe(start.nodeUrl);
+      if (readFrom === 'live-node') {
+        expect(capture.frozenChain.url).toBe(start.nodeUrl);
+      } else {
+        expect(capture.frozenChain.url).not.toBe(start.nodeUrl);
+        await expect(fetch(start.nodeUrl!, { signal: AbortSignal.timeout(5_000) })).rejects.toThrow();
+        const freshWallet = await EmbeddedWallet.create(capture.frozenChain.url!, {
+          ephemeral: true,
+          pxe: { proverEnabled: false },
+        });
+        try {
+          const account = await freshWallet.createSchnorrAccount(outsideSecret, outsideSalt, outsideSigningKey);
+          expect(account.address.toString()).toBe(outsideOwner);
+          const sender = seed.scenarios.find(scenario => scenario.id === 'outside-owner')!.sender!;
+          await freshWallet.registerSender(AztecAddress.fromStringUnsafe(sender), 'source');
+          const tokenAddress = AztecAddress.fromStringUnsafe(start.portals[0].l2Token);
+          const instance = await createAztecNodeClient(capture.frozenChain.url!).getContract(tokenAddress);
+          expect(instance).toBeDefined();
+          await freshWallet.registerContract(instance!, OxideTokenContract.artifact);
+          const token = OxideTokenContract.at(tokenAddress, freshWallet);
+          expect((await token.methods.balance_of(account.address).simulate({ from: account.address })).result).toBe(
+            AMOUNT,
+          );
+        } finally {
+          await freshWallet.stop();
+        }
+      }
       const outsideRecovery = { id: 'outside-owner', recipient: withdrawalRecipient, relayerTip: '0' };
       await expect(
         runner.call('buildRecovery', { ...outsideRecovery, tipRecipient: withdrawalRecipient }, CALL_TIMEOUT),

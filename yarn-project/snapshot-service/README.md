@@ -32,6 +32,14 @@ import { createSnapshotClient } from '@oxide/snapshot-service/snapshot_service.j
 const node = createSnapshotClient('http://snapshot.example:8080');
 ```
 
+## Use a snapshot with a v5 wallet
+
+The service supports the read API that a v5 PXE needs to recover private state. It serves chain tips, contract classes and instances, public storage, tagged logs, and membership witnesses. It does not execute simulations or accept transactions.
+
+Capture with the wallet-compatible release before you stop the source node. A capture indexes contract publication and upgrade logs through the archiver. Existing captures without contract indexes still serve their original recovery reads. For wallet recovery, capture into an empty directory while the archival node remains available.
+
+Point the retired deployment's node URL at the snapshot server. Keep the retired resolver's L2 sender in deployment configuration when the shared L1 operator record changes. The snapshot contains L2 history, not a historical copy of the L1 operator registry. The wallet supplies its own keys, finds tagged logs, and decodes SIPA events.
+
 ## Share or download a snapshot
 
 A snapshot directory is self-contained: tar it, host it, copy it anywhere. Before you serve one that somebody else captured, check it:
@@ -83,3 +91,5 @@ Treat a snapshot service like any RPC provider: a convenience, not an authority.
 ## From code
 
 Everything the CLI does is exported per module: `captureSnapshot` (`capture.ts`), `SnapshotReader.open` (`snapshot_reader.ts`), `startSnapshotServer` (`snapshot_server.ts`) and `verifySnapshot` (`verify.ts`). All of those are node-only. The one browser-safe module is `snapshot_service.ts`, which holds the `SnapshotService` type and `createSnapshotClient(url)`.
+
+`getCurrentMinFees` returns the pinned block’s fees for local wallet simulation. A snapshot cannot accept transactions.

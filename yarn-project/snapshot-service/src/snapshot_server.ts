@@ -13,6 +13,15 @@ import type { SnapshotService } from './snapshot_service.js';
  */
 export const SnapshotServiceApiSchema: ApiSchemaFor<SnapshotService> = {
   getNodeInfo: AztecNodeApiSchema.getNodeInfo,
+  getL1ContractAddresses: AztecNodeApiSchema.getL1ContractAddresses,
+  getChainTips: AztecNodeApiSchema.getChainTips,
+  getCurrentMinFees: AztecNodeApiSchema.getCurrentMinFees,
+  getContract: AztecNodeApiSchema.getContract,
+  getContractClass: AztecNodeApiSchema.getContractClass,
+  getPublicStorageAt: AztecNodeApiSchema.getPublicStorageAt,
+  getNullifierMembershipWitness: AztecNodeApiSchema.getNullifierMembershipWitness,
+  getPublicLogsByTags: AztecNodeApiSchema.getPublicLogsByTags,
+
   getBlock: AztecNodeApiSchema.getBlock,
   getBlocks: AztecNodeApiSchema.getBlocks,
   getBlockData: AztecNodeApiSchema.getBlockData,

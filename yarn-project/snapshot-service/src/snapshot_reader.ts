@@ -1,8 +1,10 @@
 import type { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT, NOTE_HASH_TREE_HEIGHT } from '@aztec/constants';
+import type { L1ContractAddresses } from '@aztec/ethereum/l1-contract-addresses';
 import { BlockNumber, CheckpointNumber, type EpochNumber } from '@aztec/foundation/branded-types';
 import type { Fr } from '@aztec/foundation/curves/bn254';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import type { MembershipWitness, SiblingPath } from '@aztec/foundation/trees';
+import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 import type {
   BlockData,
   BlockHash,
@@ -14,15 +16,16 @@ import type {
   L2Tips,
 } from '@aztec/stdlib/block';
 import type { CheckpointData } from '@aztec/stdlib/checkpoint';
-import type { NodeInfo } from '@aztec/stdlib/contract';
+import type { ContractClassPublic, ContractInstanceWithAddress, NodeInfo } from '@aztec/stdlib/contract';
 import { getEpochAtSlot } from '@aztec/stdlib/epoch-helpers';
+import type { GasFees } from '@aztec/stdlib/gas';
 import {
   type BlockIncludeOptions,
   type BlockResponse,
   type BlocksIncludeOptions,
   l1PublishInfoFromL1PublishedData,
 } from '@aztec/stdlib/interfaces/client';
-import type { LogResult, PrivateLogsQuery } from '@aztec/stdlib/logs';
+import type { LogResult, PrivateLogsQuery, PublicLogsQuery } from '@aztec/stdlib/logs';
 import type { L2ToL1MembershipWitness } from '@aztec/stdlib/messaging';
 import type { MerkleTreeId, NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import {
@@ -139,6 +142,50 @@ export class SnapshotReader implements SnapshotService {
    */
   getNodeInfo(): Promise<NodeInfo> {
     return Promise.resolve({ ...this.meta.nodeInfo, enr: undefined });
+  }
+
+  getL1ContractAddresses(): Promise<L1ContractAddresses> {
+    return Promise.resolve(this.meta.nodeInfo.l1ContractAddresses);
+  }
+
+  /** Frozen fee defaults for local wallet simulation. A snapshot cannot accept transactions. */
+  async getCurrentMinFees(): Promise<GasFees> {
+    const block = await this.getBlockData(this.meta.pinnedBlockNumber);
+    return block!.header.globalVariables.gasFees;
+  }
+
+  getChainTips(): Promise<L2Tips> {
+    return this.tips();
+  }
+
+  getContractClass(id: Fr): Promise<ContractClassPublic | undefined> {
+    this.requireContractData();
+    return this.database.stores.contractClasses.getContractClass(id);
+  }
+
+  async getContract(
+    address: AztecAddress,
+    referenceBlock: BlockParameter = 'latest',
+  ): Promise<ContractInstanceWithAddress | undefined> {
+    this.requireContractData();
+    await this.queries.getWorldState(referenceBlock);
+    const block = await this.getBlockData(referenceBlock);
+    return this.database.stores.contractInstances.getContractInstance(address, block!.header.globalVariables.timestamp);
+  }
+
+  getPublicStorageAt(referenceBlock: BlockParameter, contract: AztecAddress, slot: Fr): Promise<Fr> {
+    return this.queries.getPublicStorageAt(referenceBlock, contract, slot);
+  }
+
+  getNullifierMembershipWitness(
+    referenceBlock: BlockParameter,
+    nullifier: Fr,
+  ): Promise<NullifierMembershipWitness | undefined> {
+    return this.queries.getNullifierMembershipWitness(referenceBlock, nullifier);
+  }
+
+  getPublicLogsByTags(query: PublicLogsQuery): Promise<LogResult[][]> {
+    return this.dataSource.getPublicLogsByTags(query);
   }
 
   async getBlockNumber(tip?: L2BlockTag): Promise<BlockNumber> {
@@ -283,6 +330,12 @@ export class SnapshotReader implements SnapshotService {
   }
 
   // ---------------------------------------------------------------- internals
+
+  private requireContractData(): void {
+    if (!this.meta.contractDataCaptured) {
+      throw new Error('This snapshot lacks contract indexes. Capture into an empty directory for wallet recovery.');
+    }
+  }
 
   /**
    * Projects a block into the response shape the node's API returns, filling in the optional fields the caller

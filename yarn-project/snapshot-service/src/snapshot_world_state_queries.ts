@@ -6,8 +6,9 @@
  */
 import { ARCHIVE_HEIGHT, type L1_TO_L2_MSG_TREE_HEIGHT, type NOTE_HASH_TREE_HEIGHT } from '@aztec/constants';
 import { BlockNumber, type CheckpointNumber } from '@aztec/foundation/branded-types';
-import type { Fr } from '@aztec/foundation/curves/bn254';
+import { Fr } from '@aztec/foundation/curves/bn254';
 import { MembershipWitness, type SiblingPath } from '@aztec/foundation/trees';
+import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 import {
   type BlockHash,
   type BlockParameter,
@@ -15,6 +16,7 @@ import {
   type L2BlockSource,
   inspectBlockParameter,
 } from '@aztec/stdlib/block';
+import { computePublicDataTreeLeafSlot } from '@aztec/stdlib/hash';
 import type { MerkleTreeReadOperations } from '@aztec/stdlib/interfaces/server';
 import { InboxLeaf, type L1ToL2MessageSource } from '@aztec/stdlib/messaging';
 import {
@@ -150,6 +152,25 @@ export class SnapshotWorldStateQueries {
   public async getL1ToL2MessageCheckpoint(l1ToL2Message: Fr): Promise<CheckpointNumber | undefined> {
     const messageIndex = await this.l1ToL2MessageSource.getL1ToL2MessageIndex(l1ToL2Message);
     return messageIndex !== undefined ? InboxLeaf.checkpointNumberFromIndex(messageIndex) : undefined;
+  }
+
+  async getNullifierMembershipWitness(
+    referenceBlock: BlockParameter,
+    nullifier: Fr,
+  ): Promise<NullifierMembershipWitness | undefined> {
+    const state = await this.getWorldState(referenceBlock);
+    const [match] = await state.findSiblingPaths(MerkleTreeId.NULLIFIER_TREE, [nullifier.toBuffer()]);
+    if (!match) {
+      return undefined;
+    }
+    const leaf = await state.getLeafPreimage(MerkleTreeId.NULLIFIER_TREE, match.index);
+    return leaf && new NullifierMembershipWitness(match.index, leaf as NullifierLeafPreimage, match.path);
+  }
+
+  async getPublicStorageAt(referenceBlock: BlockParameter, contract: AztecAddress, slot: Fr): Promise<Fr> {
+    const leafSlot = await computePublicDataTreeLeafSlot(contract, slot);
+    const witness = await this.getPublicDataWitness(referenceBlock, leafSlot);
+    return witness?.leafPreimage.leaf.slot.equals(leafSlot) ? witness.leafPreimage.leaf.value : Fr.ZERO;
   }
 
   public async getLowNullifierMembershipWitness(

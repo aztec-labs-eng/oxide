@@ -49,6 +49,8 @@ export interface SnapshotMeta {
   aztecVersion: string;
   /** As the source node reported it. Carries the L1 contract addresses the recovery flows need. */
   nodeInfo: NodeInfo;
+  /** Contract publication and upgrade indexes accompany the captured blocks. */
+  contractDataCaptured?: boolean;
   /** Reads above this block are rejected. Recovery pins it to the frozen tip. */
   pinnedBlockNumber: BlockNumber;
   /** Checkpoint the pinned block ends. A capture always stops on a checkpoint boundary. */
@@ -68,6 +70,7 @@ const SnapshotMetaSchema = z.object({
   worldStateDbVersion: z.number(),
   aztecVersion: z.string(),
   nodeInfo: NodeInfoSchema,
+  contractDataCaptured: z.boolean().optional(),
   pinnedBlockNumber: BlockNumberSchema,
   pinnedCheckpointNumber: CheckpointNumberSchema,
   l1Constants: L1RollupConstantsSchema,

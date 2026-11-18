@@ -1,4 +1,9 @@
-import { ARCHIVER_DB_VERSION, type ArchiverDataStores, type MessageStore } from '@aztec/archiver';
+import {
+  ARCHIVER_DB_VERSION,
+  ArchiverDataStoreUpdater,
+  type ArchiverDataStores,
+  type MessageStore,
+} from '@aztec/archiver';
 import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec/constants';
 import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
@@ -122,6 +127,9 @@ export async function captureSnapshot(sources: CaptureSources, options: CaptureO
     const genesis =
       options.genesis ?? (await discoverGenesisState(node, genesisBlockData.header.globalVariables.timestamp, logger));
     const existing = await database.meta.get();
+    if (existing && !existing.contractDataCaptured) {
+      throw new Error('This capture lacks contract indexes. Capture into an empty directory for wallet recovery.');
+    }
     // An artifact that already stands at this pin stays servable for the whole rerun. Only a pin that moves up puts
     // the meta ahead of the stores, and only then may `complete` go back down: after a freeze the source node may be
     // gone, and a rerun that added nothing must not be what takes the last good snapshot out of service.
@@ -135,6 +143,7 @@ export async function captureSnapshot(sources: CaptureSources, options: CaptureO
       worldStateDbVersion: WORLD_STATE_DB_VERSION,
       aztecVersion: AZTEC_VERSION,
       nodeInfo,
+      contractDataCaptured: true,
       pinnedBlockNumber: pinnedBlock,
       pinnedCheckpointNumber,
       l1Constants,
@@ -294,7 +303,9 @@ async function ingestCheckpoints(
     // share, so a run that stops mid-page leaves the page whole or leaves nothing of it. Without that, a crash between
     // the two writes would store blocks whose private logs are missing.
     await database.db.transactionAsync(async () => {
-      await stores.blocks.addCheckpoints(page.map(checkpoint => publishedCheckpoint(checkpoint, blocks)));
+      await new ArchiverDataStoreUpdater(stores).addCheckpoints(
+        page.map(checkpoint => publishedCheckpoint(checkpoint, blocks)),
+      );
       await stores.logs.addLogs(blocks);
       await metaStore.setLogsCheckpointNumber(lastInPage);
     });
