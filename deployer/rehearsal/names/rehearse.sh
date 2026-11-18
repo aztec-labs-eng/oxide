@@ -40,6 +40,17 @@ usdc=$(deploy MockToken); portalUsdc=$(deploy MockPortal "$usdc" 7)
 usdt=$(deploy MockToken); portalUsdt=$(deploy MockPortal "$usdt" 7)
 fpcDai1=0x000000000000000000000000000000000000f0a1; fpcDai2=0x000000000000000000000000000000000000f0a2
 
+schedule_project() {
+  local project=$1; shift
+  local owner_args=()
+  if jq -e '.pipeline.owner != null' "etherplan/$project/.etherplan/$W/plan.json" > /dev/null; then
+    owner_args=(--owner "$ETHERPLAN_OWNER")
+  fi
+  (cd "etherplan/$project" && node "$ROOT/node_modules/etherplan/dist/cli.js" schedule \
+    --workspace "$W" --plan ".etherplan/$W/plan.json" \
+    --deployers "$ETHERPLAN_DEPLOYERS" "${owner_args[@]}" "$@") > /dev/null
+}
+
 say accounts: first deployment
 node -e "import('$ROOT/deployer/dist/resolver/account_factory_pins.js').then(async m => console.log(JSON.stringify(await m.computeAccountFactoryPins(31337, 'oxide/rehearsal/acc-r1'))))" > "$OUT/pins.json"
 cat > "$OUT/accounts.ethpvars" <<VARS
@@ -49,9 +60,10 @@ domainOwner = "$A0"
 accountFactoryCodeHash = "$(jq -r .accountFactoryCodeHash "$OUT/pins.json")"
 accountImplementationCodeHash = "$(jq -r .accountImplementationCodeHash "$OUT/pins.json")"
 VARS
-avars=(--var-file "$OUT/accounts.ethpvars" --var mixer=oxide/rehearsal/acc-r1)
+avars=(--pipeline --var-file "$OUT/accounts.ethpvars" --var mixer=oxide/rehearsal/acc-r1)
 node deployer/dist/cli.js run_etherplan plan etherplan/accounts $W "${avars[@]}" > /dev/null
 node deployer/dist/cli.js review_names_plan accounts etherplan/accounts/.etherplan/$W/plan.json "$OUT/pins.json" | jq -c .changes
+schedule_project accounts "${avars[@]}"
 node deployer/dist/cli.js run_etherplan apply etherplan/accounts $W "${avars[@]}" > /dev/null
 node deployer/dist/cli.js run_etherplan plan etherplan/accounts $W "${avars[@]}" > /dev/null
 node deployer/dist/cli.js verify_names_repeat_plan accounts etherplan/accounts/.etherplan/$W/plan.json
@@ -73,10 +85,11 @@ apply_project() { # project mixer vars calls; mirrors deployer/bash/names/apply_
     node deployer/dist/cli.js names_plan_inputs $project $plan "$calls" "$OUT/previous.ethpvars" | jq -c .
     [[ $(cat "$OUT/previous.ethpvars") != "$settled" ]] || break
   done
-  node deployer/dist/cli.js run_etherplan plan etherplan/$project $W "${pvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null
+  node deployer/dist/cli.js run_etherplan plan etherplan/$project $W --pipeline "${pvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null
   node deployer/dist/cli.js review_names_plan $project $plan | jq -c '.changes | map("\(.action) \(.id)")'
-  node deployer/dist/cli.js run_etherplan apply etherplan/$project $W "${pvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null
-  node deployer/dist/cli.js run_etherplan plan etherplan/$project $W "${pvars[@]}" > /dev/null
+  schedule_project "$project" --pipeline "${pvars[@]}" --var-file "$OUT/previous.ethpvars"
+  node deployer/dist/cli.js run_etherplan apply etherplan/$project $W --pipeline "${pvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null
+  node deployer/dist/cli.js run_etherplan plan etherplan/$project $W --pipeline "${pvars[@]}" > /dev/null
   node deployer/dist/cli.js verify_names_repeat_plan $project $plan
 }
 

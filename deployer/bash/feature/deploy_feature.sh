@@ -64,14 +64,14 @@ export ETHERPLAN_OWNER
 # before it signs. feature_pins computes them on a fork of the L1 from the built artifacts.
 corepack yarn deploy build_feature_l1_contracts "$inputs"
 corepack yarn deploy feature_pins "$inputs" "$out" > /dev/null
-var_args=(--var-file "$(jq -er .varFile "$inputs")" --var-file "$repo_root/$out/pins.ethpvars")
+var_args=(--pipeline --var-file "$(jq -er .varFile "$inputs")" --var-file "$repo_root/$out/pins.ethpvars")
 
 plan="$project_dir/.etherplan/$workspace/plan.json"
 corepack yarn deploy run_etherplan plan "$project_dir" "$workspace" "${var_args[@]}"
 corepack yarn deploy check_feature_plan "$plan" "$out/pins.json"
 cp "$plan" "$out/deployment-plan.json"
 # Etherplan schedules owner calls with the owner signer before it applies them.
-if jq -e '.signers.owner != null' "$plan" > /dev/null; then
+if jq -e '.pipeline.owner != null' "$plan" > /dev/null; then
   (cd "$project_dir" && node "$repo_root/node_modules/etherplan/dist/cli.js" schedule \
     --workspace "$workspace" --plan ".etherplan/$workspace/plan.json" \
     --deployers "$ETHERPLAN_DEPLOYERS" --owner "$ETHERPLAN_OWNER" "${var_args[@]}")
