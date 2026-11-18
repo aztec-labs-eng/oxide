@@ -177,6 +177,9 @@ jobs:
       bridge_pairs: ${{ steps.request.outputs.bridge_pairs }}
       feature_bridges: ${{ steps.request.outputs.feature_bridges }}
       features: ${{ steps.request.outputs.features }}
+      early_features: ${{ steps.request.outputs.early_features }}
+      bound_features: ${{ steps.request.outputs.bound_features }}
+      request: ${{ steps.request.outputs.request }}
       major_version: ${{ steps.request.outputs.major_version }}
       rollup_version: ${{ steps.request.outputs.rollup_version }}
     steps:
@@ -298,6 +301,8 @@ jobs:
           # Each feature's seed binds bridge keys; the run gives the bridge of each key, so a feature binds only bridges of
           # this deployment.
           feature_ids=()
+          early_feature_ids=()
+          bound_feature_ids=()
           IFS=',' read -ra feature_entries <<< "$FEATURES"
           for entry in "${feature_entries[@]}"; do
             [[ -n $entry ]] || continue
@@ -312,11 +317,30 @@ jobs:
                 exit 1
               }
             done
+            if [[ $(jq -r '.bridges | length' "$feature_seed") == 0 ]]; then
+              early_feature_ids+=("$id")
+            else
+              bound_feature_ids+=("$id")
+            fi
             feature_ids+=("$id")
             unit_ids+=("$id")
           done
           echo "features=$(printf '%s\n' "${feature_ids[@]}" | jq -Rsc 'split("\n")[:-1] | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
           echo "feature_bridges=$(IFS=,; echo "${bridge_pairs[*]}")" >> "$GITHUB_OUTPUT"
+          early_features=$(printf '%s\n' "${early_feature_ids[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))')
+          bound_features=$(printf '%s\n' "${bound_feature_ids[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))')
+          echo "early_features=$early_features" >> "$GITHUB_OUTPUT"
+          echo "bound_features=$bound_features" >> "$GITHUB_OUTPUT"
+          bridge_map=$(printf '%s\n' "${bridge_pairs[@]}" | jq -Rsc 'split("\n") | map(select(length > 0) | split("=") | {(.[0]):.[1]}) | add // {}')
+          if [[ $bridge_map == '{}' ]]; then bridge_map=$(jq -cn --arg id "$BRIDGE_ID" '{bridge:$id}'); fi
+          request=$(jq -cn --arg bridgeFactoryId "$BRIDGE_FACTORY_ID" --argjson bridges "$bridge_map" \
+            --argjson features "$(printf '%s\n' "${feature_ids[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))')" \
+            --arg type "$DEPLOYMENT_TYPE" --arg channel "$CHANNEL_REQUESTED" --arg channelId "$CHANNEL_ID" \
+            --arg accountsId "$ACCOUNTS_ID" --arg forwardingTableId "$FORWARDING_TABLE_ID" --arg nameCoreId "$NAME_CORE_ID" '
+            {bridgeFactoryId:$bridgeFactoryId,bridges:$bridges,features:$features} +
+            (if $type == "oxide-app" then {accountsId:$accountsId,forwardingTableId:$forwardingTableId,nameCoreId:$nameCoreId} else {} end) +
+            (if $type == "oxide-app" or $channel == "true" then {channelId:$channelId} else {} end)')
+          echo "request=$request" >> "$GITHUB_OUTPUT"
           declare -A seen_unit_ids=()
           for id in "${unit_ids[@]}"; do
             [[ -z ${seen_unit_ids[$id]+x} ]] || { echo "Duplicate unit ID: $id" >&2; exit 1; }
@@ -444,20 +468,30 @@ jobs:
           bash deployer/bash/shared/write_ref_output.sh "$directory/current-bridge-factory-ref.json" ref
           echo "$BRIDGE_FACTORY_ID already accepts the host release PCR0; the run reuses it." >> "$GITHUB_STEP_SUMMARY"
 
-  bridge_factory:
-    name: Deploy bridge factory
-    if: needs.bridge_factory_status.outputs.deploy == 'true'
-    needs: [host_release, bridge_factory_status]
-    uses: ./.github/workflows/bridge-factory-deploy.yml
+  phase_a:
+    name: Send independent L1 units
+    needs: [preflight, host_release]
+    uses: ./.github/workflows/deployment-phase.yml
     with:
       environment: ${{ inputs.environment }}
-      bridge_factory_id: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
-      # A new bridge factory accepts the PCR0 of the host release that this run built.
+      phase: A
+      request: ${{ needs.preflight.outputs.request }}
+      rollup_version: ${{ needs.preflight.outputs.rollup_version }}
       host_release_reference: ${{ needs.host_release.outputs.ref }}
 
-  # The token starts from prepared CREATE2 bindings; L1 sends wait for the verified factory.
-  bridge:
-    name: Deploy bridge ${{ matrix.bridge_id }}
+  broadcaster:
+    name: Prepare the L2 broadcaster
+    if: inputs.deployment_type == 'oxide-app' || inputs.channel
+    needs: preflight
+    uses: ./.github/workflows/ensure-channel.yml
+    with:
+      environment: ${{ inputs.environment }}
+      channel_id: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_tag) }}
+      rollup_version: ${{ needs.preflight.outputs.rollup_version }}
+      broadcaster_only: true
+
+  bridge_tokens:
+    name: Prepare locked token ${{ matrix.bridge_id }}
     needs: [preflight, bridge_factory_status]
     strategy:
       fail-fast: true
@@ -468,6 +502,51 @@ jobs:
       environment: ${{ inputs.environment }}
       bridge_id: ${{ matrix.bridge_id }}
       factory_prediction: ${{ needs.bridge_factory_status.outputs.prediction }}
+      bridge_factory_id: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
+      token_only: true
+
+  phase_b:
+    name: Send Portals and dependent L1 units
+    if: >-
+      ${{ !cancelled() && needs.phase_a.result == 'success' && needs.bridge_tokens.result == 'success' &&
+          (needs.bridge_factory.result == 'success' || needs.bridge_factory.result == 'skipped') &&
+          (needs.accounts.result == 'success' || needs.accounts.result == 'skipped') &&
+          (needs.channel.result == 'success' || needs.channel.result == 'skipped') }}
+    needs: [preflight, phase_a, bridge_tokens, bridge_factory, accounts, channel]
+    uses: ./.github/workflows/deployment-phase.yml
+    with:
+      environment: ${{ inputs.environment }}
+      phase: B
+      request: ${{ needs.preflight.outputs.request }}
+      rollup_version: ${{ needs.preflight.outputs.rollup_version }}
+
+  bridge_factory:
+    name: Deploy bridge factory
+    if: needs.bridge_factory_status.outputs.deploy == 'true'
+    needs: [host_release, bridge_factory_status, phase_a]
+    uses: ./.github/workflows/bridge-factory-deploy.yml
+    with:
+      verify_only: true
+      workspace_plan_hash: ${{ needs.phase_a.outputs.plan_hash }}
+      environment: ${{ inputs.environment }}
+      bridge_factory_id: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
+      # A new bridge factory accepts the PCR0 of the host release that this run built.
+      host_release_reference: ${{ needs.host_release.outputs.ref }}
+
+  # The token starts from prepared CREATE2 bindings; L1 sends wait for the verified factory.
+  bridge:
+    name: Deploy bridge ${{ matrix.bridge_id }}
+    needs: [preflight, phase_b]
+    strategy:
+      fail-fast: true
+      matrix:
+        bridge_id: ${{ fromJSON(needs.preflight.outputs.bridges) }}
+    uses: ./.github/workflows/bridge-deploy.yml
+    with:
+      verify_only: true
+      workspace_plan_hash: ${{ needs.phase_b.outputs.plan_hash }}
+      environment: ${{ inputs.environment }}
+      bridge_id: ${{ matrix.bridge_id }}
       bridge_factory_id: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
 
   # A matrix job has no reliable outputs, so the run reads each bridge's current revision back from the catalog.
@@ -530,16 +609,35 @@ jobs:
           fi
 
   # Each feature waits only for the verified revisions of the bridge keys in its seed.
-  feature:
+  feature_early:
     name: Deploy feature ${{ matrix.feature_id }}
-    if: needs.preflight.outputs.features != '[]'
-    needs: preflight
+    if: needs.preflight.outputs.early_features != '[]'
+    needs: [preflight, phase_a]
     strategy:
       fail-fast: true
       matrix:
-        feature_id: ${{ fromJSON(needs.preflight.outputs.features) }}
+        feature_id: ${{ fromJSON(needs.preflight.outputs.early_features) }}
     uses: ./.github/workflows/feature-deploy.yml
     with:
+      verify_only: true
+      workspace_plan_hash: ${{ needs.phase_a.outputs.plan_hash }}
+      environment: ${{ inputs.environment }}
+      feature_id: ${{ matrix.feature_id }}
+      bridges: ${{ needs.preflight.outputs.feature_bridges }}
+      wait_for_bridges: false
+
+  feature:
+    name: Deploy feature ${{ matrix.feature_id }}
+    if: needs.preflight.outputs.bound_features != '[]'
+    needs: [preflight, phase_b]
+    strategy:
+      fail-fast: true
+      matrix:
+        feature_id: ${{ fromJSON(needs.preflight.outputs.bound_features) }}
+    uses: ./.github/workflows/feature-deploy.yml
+    with:
+      verify_only: true
+      workspace_plan_hash: ${{ needs.phase_b.outputs.plan_hash }}
       environment: ${{ inputs.environment }}
       feature_id: ${{ matrix.feature_id }}
       bridges: ${{ needs.preflight.outputs.feature_bridges }}
@@ -548,8 +646,8 @@ jobs:
   # A matrix job has no reliable outputs, so the run reads each feature's current revision back from the catalog.
   feature_refs:
     name: Read the feature references
-    if: ${{ !cancelled() && needs.feature.result == 'success' }}
-    needs: [preflight, feature]
+    if: ${{ !cancelled() && (needs.feature.result == 'success' || needs.feature.result == 'skipped') && (needs.feature_early.result == 'success' || needs.feature_early.result == 'skipped') && needs.preflight.outputs.features != '[]' }}
+    needs: [preflight, feature, feature_early]
     runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
     timeout-minutes: 15
@@ -634,9 +732,11 @@ jobs:
   channel:
     name: Set up L1 executor and L2 broadcaster
     if: inputs.deployment_type == 'oxide-app' || inputs.channel
-    needs: preflight
+    needs: [preflight, phase_a, broadcaster]
     uses: ./.github/workflows/ensure-channel.yml
     with:
+      verify_only: true
+      workspace_plan_hash: ${{ needs.phase_a.outputs.plan_hash }}
       environment: ${{ inputs.environment }}
       channel_id: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_tag) }}
       rollup_version: ${{ needs.preflight.outputs.rollup_version }}
@@ -644,9 +744,11 @@ jobs:
   accounts:
     name: Deploy accounts
     if: inputs.deployment_type == 'oxide-app'
-    needs: preflight
+    needs: [preflight, phase_a]
     uses: ./.github/workflows/names-deploy.yml
     with:
+      verify_only: true
+      workspace_plan_hash: ${{ needs.phase_a.outputs.plan_hash }}
       environment: ${{ inputs.environment }}
       stage: accounts
       unit_id: ${{ inputs.accounts_id || format('acc-{0}', inputs.unit_tag) }}
@@ -655,9 +757,11 @@ jobs:
   forwarding_table:
     name: Deploy forwarding table
     if: ${{ !cancelled() && inputs.deployment_type == 'oxide-app' && needs.bridge_refs.result == 'success' }}
-    needs: [bridge_refs]
+    needs: [bridge_refs, phase_b]
     uses: ./.github/workflows/names-deploy.yml
     with:
+      verify_only: true
+      workspace_plan_hash: ${{ needs.phase_b.outputs.plan_hash }}
       environment: ${{ inputs.environment }}
       stage: forwarding-table
       unit_id: ${{ inputs.forwarding_table_id || format('ftb-{0}', inputs.unit_tag) }}
@@ -669,9 +773,11 @@ jobs:
     if: >-
       ${{ !cancelled() && needs.accounts.result == 'success' && needs.forwarding_table.result == 'success' &&
           needs.channel.result == 'success' }}
-    needs: [accounts, forwarding_table, channel]
+    needs: [accounts, forwarding_table, channel, phase_b]
     uses: ./.github/workflows/names-deploy.yml
     with:
+      verify_only: true
+      workspace_plan_hash: ${{ needs.phase_b.outputs.plan_hash }}
       environment: ${{ inputs.environment }}
       stage: name-core
       unit_id: ${{ inputs.name_core_id || format('nc-{0}', inputs.unit_tag) }}
@@ -798,7 +904,7 @@ jobs:
   report:
     name: Save deployment run report
     if: always()
-    needs: [preflight, host_release, bridge_factory_status, bridge_factory, bridge, bridge_refs, feature, feature_refs, channel, registrar_image, router_image, fleet_provision, fleet_verify, accounts, name_core, forwarding_table, resolver_foundation, resolver_image, operator, compose_plan, entry_review, compose_publish, manifest_publish]
+    needs: [preflight, host_release, phase_a, phase_b, broadcaster, bridge_tokens, bridge_factory_status, bridge_factory, bridge, bridge_refs, feature_early, feature, feature_refs, channel, registrar_image, router_image, fleet_provision, fleet_verify, accounts, name_core, forwarding_table, resolver_foundation, resolver_image, operator, compose_plan, entry_review, compose_publish, manifest_publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:

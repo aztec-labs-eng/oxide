@@ -28,9 +28,13 @@ Etherplan configures both withdrawal subsidies and the migration subsidy. A call
 
 ## Deployment plan
 
-Today, each unit has its own project, workspace, saved plan and journal. The workflow uses data dependencies. Preflight selects the L2 for the channel and resolver foundation. Each feature waits only for verified bridge revisions that its seed binds. Unit work overlaps; backend signer leases serialize sends that share keys. Portal creation is a checked owner call. Its postcondition reads the locked token at the predicted Portal address; its publication proof still requires the factory creation event and matching runtime. Each apply writes a local receipt-wait report. Collection of these records in the workflow report is a separate step.
+The composed workflow uses one shared plan and apply for each of two phases. Phase A deploys the bridge factory, accounts, channel executor and features that bind no bridge. L2 tokens and the channel broadcaster deploy in parallel. Phase B starts after the tokens are locked and the verified Phase A records are available. It deploys the Portals, bridge periphery, bound features, forwarding table and name-core. The resolver foundation runs from preflight on its separate funding lane.
 
-The planned combined apply will schedule several project and workspace pairs as one graph. Each pair must keep its mixer, state scope and journal scope. L2 token and broadcaster deployment are gates: work that needs neither can run first; Portal deployment follows the locked L2 token. These gates must not be replaced by assumed L2 completion.
+Each project and workspace pair keeps its mixer, CREATE2 salts, local resource IDs, state scope and journal scope. The shared graph names resources by unit. One scheduler reserves nonces and enforces the approved spend ceiling across units. All unit writer locks and distinct signer locks stay held until finality and state writes finish. Durable journal entries keep local IDs; a shared sequence restores the combined order after interruption. Each remote journal keeps its own hash chain, encryption context and real lease fence. A later standalone plan can verify a constructor-created child from that unit's journal.
+
+Prepared bindings are addresses, runtime hashes and source inputs. They are not unit records. A future external must have a runtime pin and an explicit producer. Its address must match the producer contract or the checked address of a creator call. Etherplan verifies that external after the producer completes and before dependents sign. Exact input links also order constructors and calls that read literal addresses from another unit. A verification action consumes no nonce or receipt wait.
+
+Phase B checks the actual token instance and locked class-update delay at the checkpointed L2 tip. The phase gate and saved plan must use the same unit sources. A changed source, scope, backend or foreign state stops before signatures. After the shared apply succeeds, each unit runs read-only verification and publishes its existing record format. That verification requires the completed shared plan hash and reuse of every resource at the planned address. A partial state write can resume the same saved plan; publication waits for the whole apply to succeed. Standalone unit workflows retain their existing deployment mode.
 
 ## Predicted addresses
 
@@ -46,4 +50,4 @@ A deployment rehearsal uses a fresh local chain and local Etherplan state. It mu
 
 ## Local Etherplan development
 
-The local work uses a packed Etherplan build from the isolated worktree. The committed dependency pin stays at its released version until the Etherplan work is released. The local package and tests stay in .context. A fresh checkout needs that package before it can use the new role and call-target features.
+The local work uses a packed Etherplan build from the isolated worktree. The committed dependency pin stays at its released version until the Etherplan work is released. The local package and tests stay in .context. A fresh checkout needs that package before it can use the new role, call-target and shared-plan features.

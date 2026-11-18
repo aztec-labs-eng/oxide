@@ -163,6 +163,11 @@ jq -e --arg portal "$portal" --arg teeRegistry "$tee_registry" --arg cap "$tx_am
   exit 1
 }
 
+if [[ ${BRIDGE_TOKEN_ONLY:-0} == 1 ]]; then
+  cat "$token_result_file"
+  exit 0
+fi
+
 # L2 deployment used predicted addresses. Confirm the published factory before any L1 send.
 "${deploy_cli[@]}" await_bridge_factory "$bridge_inputs" "$BRIDGE_RELEASE_BUCKET"
 portal_factory_block=$(input portalFactoryDeploymentBlock)

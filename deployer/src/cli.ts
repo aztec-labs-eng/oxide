@@ -35,8 +35,11 @@ import { publishDeploymentManifest } from './composer/publish_deployment_manifes
 import { checkContractConstants } from './contracts/check_contract_constants.js';
 import { generateL1Abis } from './contracts/generate_l1_abis.js';
 import { setupL1Dependencies } from './contracts/setup_l1_dependencies.js';
+import { prepareDeploymentBundle } from './etherplan/deployment_bundle.js';
+import { prepareDeploymentPhase, verifyDeploymentPhasePlan } from './etherplan/deployment_phase.js';
 import { recordReceiptWaits } from './etherplan/receipt_waits.js';
 import { withKeyLease } from './etherplan/with_key_lease.js';
+import { verifyWorkspaceUnit } from './etherplan/workspace_verification.js';
 import { buildFeatureL1Contracts, checkFeaturePlan, featurePinsCommand } from './feature/feature_pins.js';
 import { currentFeatureRefs, publishFeature } from './feature/feature_record.js';
 import { prepareFeatureInputs, waitFeatureBridges } from './feature/prepare_feature_inputs.js';
@@ -96,6 +99,10 @@ import { resolveTeeHostAmiCommand } from './tee/resolve_tee_host_ami.js';
 import { buildTeeServiceImage, publishServiceRecord, publishTeeServiceImage } from './tee/tee_service_image.js';
 
 const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> = {
+  prepare_deployment_bundle: prepareDeploymentBundle,
+  verify_workspace_unit: verifyWorkspaceUnit,
+  verify_deployment_phase_plan: verifyDeploymentPhasePlan,
+  prepare_deployment_phase: prepareDeploymentPhase,
   record_receipt_waits: recordReceiptWaits,
   freeze_portals: freezePortals,
   ens_cutover: ensCutover,
@@ -227,6 +234,7 @@ const shellCommands: Record<string, { interpreter: 'bash' | 'sh'; group: string 
   deploy_feature: { interpreter: 'bash', group: 'feature' },
   deploy_portal: { interpreter: 'sh', group: 'bridge' },
   publish_enclave: { interpreter: 'bash', group: 'tee' },
+  run_deployment_phase: { interpreter: 'bash', group: 'etherplan' },
   run_etherplan: { interpreter: 'bash', group: 'etherplan' },
   run_l1_operations: { interpreter: 'bash', group: 'etherplan' },
   start_resolver_watcher: { interpreter: 'bash', group: 'resolver' },

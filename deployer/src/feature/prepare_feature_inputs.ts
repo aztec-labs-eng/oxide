@@ -39,6 +39,44 @@ export function runFeatureSeed(store: Store, environment: string, featureId: str
   return withFeatureBridges(file, bridges);
 }
 
+export type FeatureBridgeInputs = {
+  portal: string;
+  portalCodeHash: string;
+  underlying: string;
+  plainWithdrawalExecutor: string;
+  fpcFunder: string;
+};
+
+// Actual revisions and prepared bindings use the same variable transformation.
+export function featureVariables(
+  seed: FeatureSeed,
+  chainId: number,
+  mixer: string,
+  owner: string,
+  rollup: string,
+  bindings: Record<string, FeatureBridgeInputs>,
+): Record<string, string | number | boolean> {
+  const variables: Record<string, string | number | boolean> = {
+    chainId,
+    mixer,
+    owner,
+    rollupVersion: seed.rollupVersion,
+    rollup,
+  };
+  for (const role of Object.keys(seed.bridges)) {
+    const binding = bindings[role];
+    requireValue(binding, `feature has no prepared binding for ${role}`);
+    Object.assign(variables, {
+      [`${role}Portal`]: binding.portal,
+      [`${role}PortalCodeHash`]: binding.portalCodeHash,
+      [`${role}Underlying`]: binding.underlying,
+      [`${role}PlainWithdrawalExecutor`]: binding.plainWithdrawalExecutor,
+      [`${role}FpcFunder`]: binding.fpcFunder,
+    });
+  }
+  return { ...variables, ...seed.variables };
+}
+
 // prepare_feature_inputs FEATURE_ID OUT_DIR RELEASES_BUCKET: writes the feature's Etherplan variables
 // (feature.ethpvars) and the inputs of the later steps (inputs.json). FEATURE_BRIDGES gives the bridge of each key
 // that the seed binds (runFeatureSeed). The variables are the seed's own, the chain,
@@ -67,13 +105,7 @@ export function prepareFeatureInputs(args: string[]): void {
   const owner = stringField(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
   const mixer = etherplanMixer(environment, 'feature', featureId);
 
-  const variables: [string, string | number | boolean][] = [
-    ['chainId', chain.chainId],
-    ['mixer', mixer],
-    ['owner', owner],
-    ['rollupVersion', seed.rollupVersion],
-    ['rollup', l2.rollup],
-  ];
+  const bindings: Record<string, FeatureBridgeInputs> = {};
   const bridges: Record<string, { id: string; ref: unknown; portal: string }> = {};
   const requires: Requires = {};
   for (const [role, bridgeId] of Object.entries(seed.bridges)) {
@@ -85,13 +117,13 @@ export function prepareFeatureInputs(args: string[]): void {
       `bridge ${bridgeId} serves another L2 than feature ${featureId}`,
     );
     const underlying = parseSeed(store.fetch(bridge.seed)).underlyingAddress;
-    variables.push(
-      [`${role}Portal`, bridge.portal],
-      [`${role}PortalCodeHash`, bridge.portalDeployment.codeHash],
-      [`${role}Underlying`, underlying],
-      [`${role}PlainWithdrawalExecutor`, bridge.plainWithdrawalExecutor],
-      [`${role}FpcFunder`, bridge.fpcFunder],
-    );
+    bindings[role] = {
+      portal: bridge.portal,
+      portalCodeHash: bridge.portalDeployment.codeHash,
+      underlying,
+      plainWithdrawalExecutor: bridge.plainWithdrawalExecutor,
+      fpcFunder: bridge.fpcFunder,
+    };
     bridges[role] = { id: bridgeId, ref: current.ref, portal: bridge.portal };
     requires[featureBridgeRole(role)] = dependency('identity', current.ref, bridge);
   }
@@ -112,7 +144,7 @@ export function prepareFeatureInputs(args: string[]): void {
   // The deployer writes the project's variables to Etherplan and keeps migration subsidy settings for its own step.
   const undeclared = Object.keys(seed.variables).filter(name => !declared.has(name) && !Object.hasOwn(configure, name));
   requireValue(undeclared.length === 0, `feature project ${seed.project} declares no ${undeclared.join(', ')}`);
-  const all = [...variables, ...Object.entries(seed.variables)];
+  const all = Object.entries(featureVariables(seed, chain.chainId, mixer, owner, l2.rollup, bindings));
   const written = all.filter(([name]) => declared.has(name));
 
   mkdirSync(out, { recursive: true });

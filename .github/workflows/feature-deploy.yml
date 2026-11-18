@@ -6,6 +6,16 @@ on:
       ref:
         value: ${{ jobs.deploy.outputs.ref }}
     inputs:
+      verify_only:
+        description: Verify and publish a completed shared deployment without L1 sends
+        required: false
+        type: boolean
+        default: false
+      workspace_plan_hash:
+        description: Hash returned by the successful shared send phase
+        required: false
+        type: string
+        default: ''
       environment:
         required: true
         type: string
@@ -22,6 +32,16 @@ on:
         default: ''
   workflow_dispatch:
     inputs:
+      verify_only:
+        description: Verify and publish a completed shared deployment without L1 sends
+        required: false
+        type: boolean
+        default: false
+      workspace_plan_hash:
+        description: Hash returned by the successful shared send phase
+        required: false
+        type: string
+        default: ''
       environment:
         description: GitHub deployment environment
         required: true
@@ -58,6 +78,8 @@ jobs:
     timeout-minutes: 120
     env:
       ETHERPLAN_REQUIRE_BACKEND: '1'
+      ETHERPLAN_VERIFY_ONLY: ${{ inputs.verify_only && '1' || '0' }}
+      ETHERPLAN_WORKSPACE_PLAN_HASH: ${{ inputs.workspace_plan_hash }}
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       FEATURE_ID: ${{ inputs.feature_id }}
       FEATURE_BRIDGES: ${{ inputs.bridges }}

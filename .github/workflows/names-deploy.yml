@@ -6,6 +6,16 @@ on:
       ref:
         value: ${{ jobs.deploy.outputs.ref }}
     inputs:
+      verify_only:
+        description: Verify and publish a completed shared deployment without L1 sends
+        required: false
+        type: boolean
+        default: false
+      workspace_plan_hash:
+        description: Hash returned by the successful shared send phase
+        required: false
+        type: string
+        default: ''
       environment:
         required: true
         type: string
@@ -36,6 +46,16 @@ on:
         type: string
   workflow_dispatch:
     inputs:
+      verify_only:
+        description: Verify and publish a completed shared deployment without L1 sends
+        required: false
+        type: boolean
+        default: false
+      workspace_plan_hash:
+        description: Hash returned by the successful shared send phase
+        required: false
+        type: string
+        default: ''
       environment:
         required: true
         type: environment
@@ -93,6 +113,8 @@ jobs:
       run:
         shell: bash
     env:
+      ETHERPLAN_VERIFY_ONLY: ${{ inputs.verify_only && '1' || '0' }}
+      ETHERPLAN_WORKSPACE_PLAN_HASH: ${{ inputs.workspace_plan_hash }}
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       MAJOR_VERSION: ${{ vars.OXIDE_MAJOR_VERSION || '1' }}
       STAGE: ${{ inputs.stage }}

@@ -6,6 +6,21 @@ on:
       ref:
         value: ${{ jobs.deploy.outputs.ref }}
     inputs:
+      token_only:
+        description: Prepare and lock only the deterministic L2 token
+        required: false
+        type: boolean
+        default: false
+      verify_only:
+        description: Verify and publish a completed shared deployment without L1 sends
+        required: false
+        type: boolean
+        default: false
+      workspace_plan_hash:
+        description: Hash returned by the successful shared send phase
+        required: false
+        type: string
+        default: ''
       environment:
         required: true
         type: string
@@ -21,6 +36,21 @@ on:
         default: ''
   workflow_dispatch:
     inputs:
+      token_only:
+        description: Prepare and lock only the deterministic L2 token
+        required: false
+        type: boolean
+        default: false
+      verify_only:
+        description: Verify and publish a completed shared deployment without L1 sends
+        required: false
+        type: boolean
+        default: false
+      workspace_plan_hash:
+        description: Hash returned by the successful shared send phase
+        required: false
+        type: string
+        default: ''
       environment:
         description: GitHub deployment environment
         required: true
@@ -55,6 +85,8 @@ jobs:
     timeout-minutes: 180
     env:
       ETHERPLAN_REQUIRE_BACKEND: '1'
+      ETHERPLAN_VERIFY_ONLY: ${{ inputs.verify_only && '1' || '0' }}
+      ETHERPLAN_WORKSPACE_PLAN_HASH: ${{ inputs.workspace_plan_hash }}
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       BRIDGE_ID: ${{ inputs.bridge_id }}
       UNIT_ID: ${{ inputs.bridge_id }}
@@ -133,7 +165,15 @@ jobs:
             "$BRIDGE_SEED_SHA256" \
             > "$BRIDGE_OUTPUT_DIR/seed-ref.json"
 
+      - name: Prepare the locked L2 token
+        if: ${{ inputs.token_only }}
+        run: |
+          source deployer/bash/shared/load_deploy_env.sh L1_RPC_URL AZTEC_NODE_API_KEY AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET
+          export BRIDGE_TOKEN_ONLY=1 BRIDGE_INPUTS="$BRIDGE_OUTPUT_DIR/inputs.json"
+          corepack yarn deploy deploy_bridge "$WORKSPACE" --var-file "$BRIDGE_VARS_FILE"
+
       - name: Publish token, deploy Portal and periphery
+        if: ${{ !inputs.token_only }}
         env:
           NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
         run: |
@@ -145,6 +185,7 @@ jobs:
           bash deployer/bash/bridge/deploy_bridge_contracts.sh
 
       - name: Export bridge receipt
+        if: ${{ !inputs.token_only }}
         id: receipt
         run: bash deployer/bash/shared/write_ref_output.sh "$BRIDGE_OUTPUT_DIR/bridge-ref.json" ref
 

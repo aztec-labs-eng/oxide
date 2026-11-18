@@ -129,6 +129,12 @@ run_plan() {
 }
 
 run_apply() {
+  if [[ ${ETHERPLAN_VERIFY_ONLY:-0} == 1 ]]; then
+    : "${ETHERPLAN_WORKSPACE_PLAN_HASH:?The successful shared send job must supply its plan hash}"
+    node "$repo_root/deployer/dist/cli.js" verify_workspace_unit "$project" "$workspace" \
+      "$ETHERPLAN_WORKSPACE_PLAN_HASH" "$plan"
+    return
+  fi
   [[ -f $plan ]] || { echo "Missing saved plan: $plan" >&2; exit 2; }
   ensure_backend_initialized
   signer_args=()

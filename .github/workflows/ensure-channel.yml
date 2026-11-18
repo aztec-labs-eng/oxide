@@ -6,6 +6,21 @@ on:
       ref:
         value: ${{ jobs.ensure.outputs.ref }}
     inputs:
+      broadcaster_only:
+        description: Prepare only the deterministic L2 broadcaster
+        required: false
+        type: boolean
+        default: false
+      verify_only:
+        description: Verify and publish a completed shared deployment without L1 sends
+        required: false
+        type: boolean
+        default: false
+      workspace_plan_hash:
+        description: Hash returned by the successful shared send phase
+        required: false
+        type: string
+        default: ''
       environment:
         required: true
         type: string
@@ -21,6 +36,21 @@ on:
         type: string
   workflow_dispatch:
     inputs:
+      broadcaster_only:
+        description: Prepare only the deterministic L2 broadcaster
+        required: false
+        type: boolean
+        default: false
+      verify_only:
+        description: Verify and publish a completed shared deployment without L1 sends
+        required: false
+        type: boolean
+        default: false
+      workspace_plan_hash:
+        description: Hash returned by the successful shared send phase
+        required: false
+        type: string
+        default: ''
       environment:
         required: true
         type: environment
@@ -52,6 +82,8 @@ jobs:
     environment: ${{ inputs.environment }}
     timeout-minutes: 180
     env:
+      ETHERPLAN_VERIFY_ONLY: ${{ inputs.verify_only && '1' || '0' }}
+      ETHERPLAN_WORKSPACE_PLAN_HASH: ${{ inputs.workspace_plan_hash }}
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       UNIT_ID: ${{ inputs.channel_id }}
       ETHERPLAN_REQUIRE_BACKEND: '1'
@@ -130,6 +162,7 @@ jobs:
           echo "CHANNEL_WORKSPACE=$(bash deployer/bash/etherplan/etherplan_workspace.sh '${{ inputs.environment }}' "$CHANNEL_ID")" >> "$GITHUB_ENV"
       - parallel:
           - name: Ensure L1 executor
+            if: ${{ !inputs.broadcaster_only }}
             run: |
               set -euo pipefail
               source deployer/bash/shared/load_deploy_env.sh DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY
@@ -151,8 +184,10 @@ jobs:
               source deployer/bash/shared/load_deploy_env.sh AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET
               corepack yarn deploy deploy_l2_broadcaster "$CHANNEL_ID" > dist/channel/broadcaster.json
       - name: Publish verified channel receipt
+        if: ${{ !inputs.broadcaster_only }}
         run: corepack yarn deploy publish_channel "$RELEASE_BUCKET" "$CHANNEL_ID" "$CHANNEL_WORKSPACE" dist/channel/broadcaster.json > dist/channel/channel-ref.json
       - name: Export channel receipt
+        if: ${{ !inputs.broadcaster_only }}
         id: receipt
         run: bash deployer/bash/shared/write_ref_output.sh dist/channel/channel-ref.json ref
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

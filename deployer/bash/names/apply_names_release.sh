@@ -57,12 +57,13 @@ fi
   cd "$root/etherplan/$project"
   # Pass the owner pinned by the pipeline plan when scheduling.
   owner_args=()
+  named_args=(--named-signers "$(jq -c '.pipeline.named // {}' ".etherplan/$workspace/plan.json")")
   if jq -e '.pipeline.owner != null' ".etherplan/$workspace/plan.json" > /dev/null; then
     owner_args=(--owner "$ETHERPLAN_OWNER")
   fi
   node "$root/node_modules/etherplan/dist/cli.js" schedule --workspace "$workspace" \
     --plan ".etherplan/$workspace/plan.json" \
-    --pipeline --deployers "$ETHERPLAN_DEPLOYERS" "${owner_args[@]}" \
+    --pipeline --deployers "$ETHERPLAN_DEPLOYERS" "${owner_args[@]}" "${named_args[@]}" \
     "${variables[@]}"
 )
 corepack yarn deploy run_etherplan apply "etherplan/$project" "$workspace" --pipeline "${variables[@]}"

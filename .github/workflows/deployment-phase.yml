@@ -1,0 +1,126 @@
+name: Send a shared deployment phase
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      phase:
+        required: true
+        type: string
+      request:
+        required: true
+        type: string
+      rollup_version:
+        required: true
+        type: string
+      host_release_reference:
+        required: false
+        type: string
+        default: ''
+    outputs:
+      plan_hash:
+        value: ${{ jobs.send.outputs.plan_hash }}
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  send:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 180
+    outputs:
+      plan_hash: ${{ steps.send.outputs.plan_hash }}
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      ETHERPLAN_REQUIRE_BACKEND: '1'
+      AZTEC_LOCAL: 'false'
+      DEPLOYMENT_PHASE: ${{ inputs.phase }}
+      DEPLOYMENT_REQUEST: ${{ inputs.request }}
+      HOST_RELEASE_REFERENCE: ${{ inputs.host_release_reference }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.22.1'
+      - uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1.9.1
+        with:
+          version: v1.7.1
+      - uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-node: 'false'
+      - name: Select deployment region
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
+      - uses: ./.github/actions/setup-deployment-tools
+        with:
+          install-mode: full
+      - uses: ./.github/actions/setup-l1-dependencies
+      - uses: ./.github/actions/restore-noir-build-cache
+        with:
+          save: 'false'
+      - name: Build deployment artifacts
+        run: |
+          set -euo pipefail
+          corepack yarn deploy:build
+          corepack yarn deploy build_refund_verifiers
+          corepack yarn deploy build_bridge_l1_contracts --refund-verifiers
+          corepack yarn deploy build_l1_operation_executor_contract
+          if jq -e '.accountsId != null' <<< "$DEPLOYMENT_REQUEST" > /dev/null; then
+            corepack yarn deploy build_l1_stealth_deposit_contracts
+            corepack yarn deploy build_l1_name_registration_contracts
+            corepack yarn deploy build_l1_resolver_contracts
+          fi
+          if [[ $DEPLOYMENT_PHASE == B ]]; then corepack yarn deploy build_l2_token; fi
+      - name: Select the checked L2
+        env:
+          ROLLUP_VERSION: ${{ inputs.rollup_version }}
+        run: |
+          source deployer/bash/shared/load_deploy_env.sh AZTEC_NODE_API_KEY
+          node deployer/dist/cli.js select_l2 --github-env --rollup-version "$ROLLUP_VERSION"
+      - name: Prepare and send one reviewed phase
+        id: send
+        run: |
+          set -euo pipefail
+          [[ $DEPLOYMENT_PHASE == A || $DEPLOYMENT_PHASE == B ]]
+          source deployer/bash/shared/load_deploy_env.sh RELEASE_BUCKET PORTAL_OWNER \
+            ETHERPLAN_DEPLOYERS=L1_DEPLOYERS BRIDGE_MAX_SPEND_WEI \
+            ETH_RPC_URL=L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_API_KEY \
+            DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY
+          if jq -e '.accountsId != null' <<< "$DEPLOYMENT_REQUEST" > /dev/null; then
+            source deployer/bash/shared/load_deploy_env.sh NAME_OWNER NAME_MAX_SPEND_WEI
+          else
+            export NAME_OWNER=$PORTAL_OWNER NAME_MAX_SPEND_WEI=$BRIDGE_MAX_SPEND_WEI
+          fi
+          directory="dist/deployment-phases/$TARGET_ENVIRONMENT/$DEPLOYMENT_PHASE"
+          mkdir -p "$directory"
+          printf '%s' "$DEPLOYMENT_REQUEST" > "$directory/request.json"
+          node deployer/dist/cli.js prepare_deployment_bundle "$DEPLOYMENT_PHASE" "$directory/request.json" "$directory" "$RELEASE_BUCKET"
+          ETHERPLAN_MAX_SPEND_WEI=$(node -e 'const a=BigInt(process.env.NAME_MAX_SPEND_WEI),b=BigInt(process.env.BRIDGE_MAX_SPEND_WEI);process.stdout.write(String(a<b?a:b))')
+          ETHERPLAN_NAMED_SIGNERS=$(jq -cn --arg portalOwner "$PORTAL_OWNER" --arg nameOwner "$NAME_OWNER" '{portalOwner:$portalOwner,nameOwner:$nameOwner}')
+          source deployer/bash/shared/load_deploy_env.sh OWNER_KEYSTORE_JSON=PORTAL_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=PORTAL_OWNER_KEYSTORE_PASSWORD
+          PORTAL_SIGNING_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)
+          echo "::add-mask::$PORTAL_SIGNING_KEY"
+          if jq -e '.accountsId != null' <<< "$DEPLOYMENT_REQUEST" > /dev/null; then
+            source deployer/bash/shared/load_deploy_env.sh OWNER_KEYSTORE_JSON=NAME_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=NAME_OWNER_KEYSTORE_PASSWORD
+            NAME_SIGNING_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)
+          else
+            NAME_SIGNING_KEY=$PORTAL_SIGNING_KEY
+          fi
+          echo "::add-mask::$NAME_SIGNING_KEY"
+          export PORTAL_SIGNING_KEY NAME_SIGNING_KEY
+          ETHERPLAN_ROLE_PRIVATE_KEYS=$(node -e 'process.stdout.write(JSON.stringify({portalOwner:process.env.PORTAL_SIGNING_KEY,nameOwner:process.env.NAME_SIGNING_KEY}))')
+          export ETHERPLAN_MAX_SPEND_WEI ETHERPLAN_NAMED_SIGNERS ETHERPLAN_ROLE_PRIVATE_KEYS
+          node deployer/dist/cli.js run_deployment_phase all "$directory/phase.json" "$directory"
+          echo "plan_hash=$(jq -er .planHash "$directory/apply-report.json")" >> "$GITHUB_OUTPUT"

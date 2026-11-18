@@ -4,13 +4,13 @@ import { withAnvilFork } from '../lib/anvil_fork.js';
 import { address, bytes32, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
 import { l1Rpc } from '../lib/l2.js';
 
-export async function computePortalPins(
+export async function simulatePortal(
   inputs: Record<string, unknown>,
   token: string,
   forkUrl: string,
   prepare?: (rpc: string) => Promise<void>,
   forkBlockNumber?: number,
-): Promise<{ portal: string; codeHash: string }> {
+): Promise<{ portal: string; codeHash: string; runtime: string }> {
   stringField(token, 'Locked L2 token', bytes32);
   const portal = stringField(inputs.portal, 'Portal', address);
   const factory = stringField(inputs.portalFactory, 'PortalFactory', address);
@@ -41,10 +41,25 @@ export async function computePortalPins(
         cast(['call', portal, 'L2_TOKEN()(bytes32)']).toLowerCase() === token.toLowerCase(),
         'Simulated Portal binds another L2 token',
       );
-      return { portal, codeHash: stringField(cast(['codehash', portal]), 'Portal runtime hash', bytes32) };
+      return {
+        portal,
+        codeHash: stringField(cast(['codehash', portal]), 'Portal runtime hash', bytes32),
+        runtime: stringField(cast(['code', portal]), 'Portal runtime', /^0x([0-9a-fA-F]{2})+$/),
+      };
     },
     forkBlockNumber,
   );
+}
+
+export async function computePortalPins(
+  inputs: Record<string, unknown>,
+  token: string,
+  forkUrl: string,
+  prepare?: (rpc: string) => Promise<void>,
+  forkBlockNumber?: number,
+): Promise<{ portal: string; codeHash: string }> {
+  const { portal, codeHash } = await simulatePortal(inputs, token, forkUrl, prepare, forkBlockNumber);
+  return { portal, codeHash };
 }
 
 export async function portalPins(args: string[]): Promise<void> {

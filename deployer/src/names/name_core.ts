@@ -9,6 +9,7 @@ import {
   readSeedDocument,
 } from '../bridge/parse_bridge_seed.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
+import { completedWorkspaceContracts, workspaceUnitState } from '../etherplan/workspace_verification.js';
 import {
   type ForwardingTableReceipt,
   type IntentName,
@@ -576,7 +577,7 @@ export function handoverFrom(store: Store, accounts: AccountsReceipt, controller
 }
 
 // prepare_name_core ACCOUNTS_REF FORWARDING_TABLE_REF CHANNEL_REF BUCKET ENVIRONMENT NAME_CORE_ID OUTPUT_DIR
-export function prepareNameCore(args: string[]): void {
+export async function prepareNameCore(args: string[]): Promise<void> {
   const [accountsFile, tableFile, channelFile, bucket, environment, id, directory, ...extra] = args;
   requireValue(
     accountsFile && tableFile && channelFile && bucket && environment && id && directory && extra.length === 0,
@@ -636,7 +637,20 @@ export function prepareNameCore(args: string[]): void {
   );
   writeFileSync(rowsFile, rowsEthp(resolved.rows, resolved.channel.executor, seed.seed.sweepGasCeilings));
   // The values the repoint calls left at the last publish; a repoint must start from them.
-  writeJson(path.join(directory, 'name-core-calls.json'), current?.record.calls ?? handoverCalls(store, accounts, rpc));
+  let calls = current?.record.calls;
+  if (!calls && process.env.ETHERPLAN_WORKSPACE_PLAN_HASH) {
+    const expectedHash = process.env.ETHERPLAN_WORKSPACE_PLAN_HASH;
+    const { plan, state } = await workspaceUnitState('name-core', `${environment}__${id}`, expectedHash);
+    const completed = completedWorkspaceContracts(plan, state, 'name-core', `${environment}__${id}`, expectedHash);
+    const controller = cast(rpc, accounts.contracts.nameRegistry, 'registrationController()(address)').toLowerCase();
+    const resolver = cast(rpc, accounts.contracts.nameRegistry, 'resolver()(address)').toLowerCase();
+    requireValue(
+      controller === completed.registrationController?.toLowerCase() && resolver === completed.resolver?.toLowerCase(),
+      'NameRegistry differs from the completed workspace plan',
+    );
+    calls = { setRegistrationController: controller, setResolver: resolver };
+  }
+  writeJson(path.join(directory, 'name-core-calls.json'), calls ?? handoverCalls(store, accounts, rpc));
   writeJson(path.join(directory, 'name-core-selection.json'), {
     accounts: resolved.accountsRef,
     forwardingTable: resolved.tableRef,

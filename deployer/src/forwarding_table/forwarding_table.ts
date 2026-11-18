@@ -322,6 +322,40 @@ export function requireLive(actual: unknown, expected: unknown, name: string): v
 
 // prepare_forwarding_table BRIDGE_REFS_JSON BUCKET ENVIRONMENT FORWARDING_TABLE_ID OUTPUT_DIR
 // BRIDGE_REFS_JSON maps each row key to the bridge reference of that row.
+export function forwardingTableVariables(
+  chainId: number,
+  owner: string,
+  rollupVersion: string,
+  initialBeneficiary: string,
+  beneficiary: string,
+  seed: ForwardingTableSeed,
+  bindings: Record<string, { token: string; portal: string }>,
+) {
+  return {
+    chainId,
+    owner,
+    rollupVersion,
+    initialBeneficiary,
+    beneficiary,
+    initialRows: Object.keys(seed.rows)
+      .sort()
+      .map(key => {
+        const binding = bindings[key];
+        requireValue(binding, `table row ${key} has no bridge binding`);
+        return [
+          binding.token,
+          binding.portal,
+          intentNames
+            .filter(name => seed.rows[key]!.intents[name])
+            .map(name => {
+              const fees = seed.rows[key]!.intents[name]!;
+              return [intentNumbers[name], fees.beneficiaryFee, fees.sweepTip];
+            }),
+        ];
+      }),
+  };
+}
+
 export function prepareForwardingTable(args: string[]): void {
   const [bridgesFile, bucket, environment, id, directory, ...extra] = args;
   requireValue(
@@ -372,23 +406,19 @@ export function prepareForwardingTable(args: string[]): void {
   }
   writeFileSync(
     path.join(directory, 'forwarding-table.ethpvars'),
-    ethpvars({
-      chainId: resolved.l1ChainId,
-      owner,
-      rollupVersion,
-      initialBeneficiary,
-      beneficiary,
-      initialRows: keys.map(key => [
-        bridges[key]!.token,
-        bridges[key]!.bridge.portal,
-        intentNames
-          .filter(name => seed.rows[key]!.intents[name])
-          .map(name => {
-            const fees = seed.rows[key]!.intents[name]!;
-            return [intentNumbers[name], fees.beneficiaryFee, fees.sweepTip];
-          }),
-      ]),
-    }),
+    ethpvars(
+      forwardingTableVariables(
+        resolved.l1ChainId,
+        owner,
+        rollupVersion,
+        initialBeneficiary,
+        beneficiary,
+        seed,
+        Object.fromEntries(
+          Object.entries(bridges).map(([key, item]) => [key, { token: item.token, portal: item.bridge.portal }]),
+        ),
+      ),
+    ),
     { mode: 0o600 },
   );
   // The values the repoint calls left at the last publish; a repoint must start from them.
@@ -406,7 +436,10 @@ export function prepareForwardingTable(args: string[]): void {
   });
   console.log(
     JSON.stringify(
-      { workspace: `${environment}__${id}`, rows: Object.fromEntries(keys.map(key => [key, bridges[key]!.bridge.id])) },
+      {
+        workspace: `${environment}__${id}`,
+        rows: Object.fromEntries(keys.map(key => [key, bridges[key]!.bridge.id])),
+      },
       null,
       2,
     ),
