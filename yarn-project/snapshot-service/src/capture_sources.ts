@@ -1,6 +1,7 @@
 import { getPublicClient } from '@aztec/ethereum/client';
 import { InboxContract, OutboxContract } from '@aztec/ethereum/contracts';
 import { createLogger } from '@aztec/foundation/log';
+import { makeBackoff, retry } from '@aztec/foundation/retry';
 
 import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
@@ -8,6 +9,18 @@ import type { CaptureSources, InboxMessage, InboxMessageSource } from './capture
 
 /** L1 blocks per `MessageSent` query. Public RPCs cap the range of a log query, so the scan is paged. */
 const L1_LOG_PAGE = 10_000n;
+
+/** Seconds to wait before each retry of an L1 read. Public RPCs rate-limit a long run of reads. */
+const L1_RETRY_WAITS_S = [1, 2, 4, 8, 16, 32];
+
+type Backoff = () => Generator<number, void, unknown>;
+
+const l1Backoff: Backoff = () => makeBackoff(L1_RETRY_WAITS_S);
+
+/** Retries an L1 read. It logs no error, because an RPC error can hold the URL and its key. */
+function retryL1<T>(read: () => Promise<T>, name: string, backoff: ReturnType<Backoff>): Promise<T> {
+  return retry(read, name, backoff, logger, true);
+}
 
 const logger = createLogger('snapshot-service:capture-sources');
 
@@ -25,8 +38,7 @@ export async function createCaptureSources(
   const rpcChainId = await l1Client.getChainId();
   if (rpcChainId !== l1ChainId) {
     throw new Error(
-      `L1 RPC at ${l1RpcUrl} reports chain id ${rpcChainId}, but the node reports ${l1ChainId}. They are not the ` +
-        `same chain.`,
+      `L1 RPC reports chain id ${rpcChainId}, but the node reports ${l1ChainId}. They are not the same chain.`,
     );
   }
 
@@ -41,20 +53,27 @@ export async function createCaptureSources(
   return {
     node,
     inbox: new InboxMessageScanner(new InboxContract(l1Client, l1ContractAddresses.inboxAddress)),
-    outbox: { getRoots: epoch => outbox.getRoots(epoch, { blockNumber: l1BlockNumber }) },
+    outbox: {
+      getRoots: epoch =>
+        retryL1(() => outbox.getRoots(epoch, { blockNumber: l1BlockNumber }), 'Outbox roots read', l1Backoff()),
+    },
     l1BlockNumber,
   };
 }
 
 /** Reads the L1 Inbox's `MessageSent` events, which carry every field the archiver's message store needs. */
 export class InboxMessageScanner implements InboxMessageSource {
-  constructor(private readonly inbox: InboxContract) {}
+  constructor(
+    private readonly inbox: Pick<InboxContract, 'getMessageSentEvents'>,
+    private readonly backoff: Backoff = l1Backoff,
+  ) {}
 
   async getMessages(fromL1Block: bigint, toL1Block: bigint): Promise<InboxMessage[]> {
     const messages: InboxMessage[] = [];
     for (let from = fromL1Block; from <= toL1Block; from += L1_LOG_PAGE) {
       const to = from + L1_LOG_PAGE - 1n > toL1Block ? toL1Block : from + L1_LOG_PAGE - 1n;
-      for (const log of await this.inbox.getMessageSentEvents(from, to)) {
+      const logs = await retryL1(() => this.inbox.getMessageSentEvents(from, to), 'Inbox log read', this.backoff());
+      for (const log of logs) {
         messages.push({
           index: log.args.index,
           leaf: log.args.leaf,
