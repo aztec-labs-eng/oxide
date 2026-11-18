@@ -22,7 +22,10 @@ export function createCliProgram(): Command {
 
   program
     .command('capture')
-    .description('read an archival node and an L1 RPC, and write a snapshot to a data directory')
+    .description(
+      'read an archival node and an L1 RPC, and write a snapshot to a data directory. A node gateway key is read ' +
+        'from $AZTEC_NODE_API_KEY',
+    )
     .requiredOption('--node-url <url>', 'archival aztec node to read from ($AZTEC_NODE_URL)', env('AZTEC_NODE_URL'))
     .requiredOption('--l1-rpc <url>', 'L1 RPC to read the Inbox and Outbox from ($L1_RPC_URL)', env('L1_RPC_URL'))
     .requiredOption(
@@ -46,7 +49,8 @@ export function createCliProgram(): Command {
       if (options.prefundedAccount && !options.genesisFromConfig) {
         throw new InvalidArgumentError('--prefunded-account needs --genesis-from-config');
       }
-      const sources = await createCaptureSources(options.nodeUrl, options.l1Rpc);
+      // The key comes only from the environment, so it never reaches argv.
+      const sources = await createCaptureSources(options.nodeUrl, options.l1Rpc, env('AZTEC_NODE_API_KEY'));
       let genesis;
       if (options.genesisFromConfig) {
         const genesisBlock = await sources.node.getBlockData(BlockNumber.ZERO);

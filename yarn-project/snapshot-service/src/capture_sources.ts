@@ -1,7 +1,8 @@
-import { createAztecNodeClient } from '@aztec/aztec.js/node';
 import { getPublicClient } from '@aztec/ethereum/client';
 import { InboxContract, OutboxContract } from '@aztec/ethereum/contracts';
 import { createLogger } from '@aztec/foundation/log';
+
+import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
 
 import type { CaptureSources, InboxMessage, InboxMessageSource } from './capture.js';
 
@@ -11,10 +12,14 @@ const L1_LOG_PAGE = 10_000n;
 const logger = createLogger('snapshot-service:capture-sources');
 
 /**
- * Wires a capture to a live archival node and an L1 RPC.
+ * Wires a capture to a live archival node and an L1 RPC. The node gets `nodeApiKey` as an `x-api-key` header.
  */
-export async function createCaptureSources(nodeUrl: string, l1RpcUrl: string): Promise<CaptureSources> {
-  const node = createAztecNodeClient(nodeUrl);
+export async function createCaptureSources(
+  nodeUrl: string,
+  l1RpcUrl: string,
+  nodeApiKey?: string,
+): Promise<CaptureSources> {
+  const node = createNodeClient({ url: nodeUrl, apiKey: nodeApiKey });
   const { l1ChainId, l1ContractAddresses } = await node.getNodeInfo();
   const l1Client = getPublicClient({ l1RpcUrls: [l1RpcUrl], l1ChainId });
   const rpcChainId = await l1Client.getChainId();
