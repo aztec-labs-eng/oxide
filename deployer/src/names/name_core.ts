@@ -901,7 +901,8 @@ export async function publishNameCore(args: string[]): Promise<void> {
   linked(cast(rpc, contracts.addPasskeySIPA, 'NAME_REGISTRY()(address)'), registry, 'AddPasskeySIPA registry');
   linked(cast(rpc, contracts.addPasskeySIPA, 'NAME_PORTAL()(address)'), contracts.namePortal, 'AddPasskeySIPA NamePortal');
   linked(cast(rpc, controller, 'FEE_TOKEN()(address)'), seed.seed.feeTokenAddress, 'controller fee token');
-  linked(cast(rpc, controller, 'owner()(address)'), String(selection.owner), 'controller owner');
+  linked(cast(rpc, controller, 'NAME_REGISTRY()(address)'), registry, 'controller registry');
+  linked(cast(rpc, registry, 'owner()(address)'), String(selection.owner), 'NameRegistry owner');
   linked(cast(rpc, contracts.resolver, 'NAME_REGISTRY()(address)'), registry, 'Resolver registry');
   linked(cast(rpc, contracts.resolver, 'DEPOSIT_SIPA_FACTORY()(address)'), contracts.depositSIPAFactory, 'Resolver factory');
   linked(cast(rpc, contracts.resolver, 'VERIFIER()(address)'), contracts.resolverVerifier, 'Resolver verifier');
