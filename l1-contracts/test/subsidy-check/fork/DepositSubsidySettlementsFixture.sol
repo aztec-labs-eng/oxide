@@ -80,21 +80,27 @@ abstract contract DepositSubsidySettlementsFixture is DepositSubsidyGasRowsFixtu
   }
 
   function _assertTheFeesAreTheSeedFees() internal view {
-    string memory json = _seed("forwarding-tables/ftb-v6a.json");
-    assertEq(DAI_DEPOSIT_SWEEP_TIP, vm.parseJsonUint(json, ".rows.dai.factories.deposit.sweepTip"), "DAI deposit tip");
+    string memory json = _seed("name-cores/nc-v6.json");
+    assertEq(
+      DAI_DEPOSIT_SWEEP_TIP, vm.parseJsonUint(json, ".deployment.sweepFees.deposit.dai.sweepTip"), "DAI deposit tip"
+    );
     assertEq(
       DAI_DEPOSIT_BENEFICIARY_FEE,
-      vm.parseJsonUint(json, ".rows.dai.factories.deposit.beneficiaryFee"),
+      vm.parseJsonUint(json, ".deployment.sweepFees.deposit.dai.beneficiaryFee"),
       "DAI deposit beneficiary fee"
     );
     assertEq(
       DAI_REGISTRATION_SWEEP_TIP,
-      vm.parseJsonUint(json, ".rows.dai.factories.registration.sweepTip"),
+      vm.parseJsonUint(json, ".deployment.sweepFees.registration.dai.sweepTip"),
       "registration tip"
     );
-    assertEq(SUSDS_DEPOSIT_SWEEP_TIP, vm.parseJsonUint(json, ".rows.susds.factories.deposit.sweepTip"), "sUSDS tip");
     assertEq(
-      STEAKUSDC_DEPOSIT_SWEEP_TIP, vm.parseJsonUint(json, ".rows.steakusdc.factories.deposit.sweepTip"), "steakUSDC tip"
+      SUSDS_DEPOSIT_SWEEP_TIP, vm.parseJsonUint(json, ".deployment.sweepFees.deposit.susds.sweepTip"), "sUSDS tip"
+    );
+    assertEq(
+      STEAKUSDC_DEPOSIT_SWEEP_TIP,
+      vm.parseJsonUint(json, ".deployment.sweepFees.deposit.steakusdc.sweepTip"),
+      "steakUSDC tip"
     );
   }
 
