@@ -6,13 +6,11 @@ import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {SupportsInterface} from "./SupportsInterface.sol";
 import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
-import {IForwardingTable} from "./interfaces/IForwardingTable.sol";
 import {ISIPAFactory} from "./interfaces/ISIPAFactory.sol";
-import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {RecoveryCommitmentLib} from "./RecoveryCommitmentLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-contract Resolver is IExtendedResolver, SupportsInterface, Ownable {
+contract Resolver is IExtendedResolver, SupportsInterface {
   error OffchainLookup(address sender, string[] urls, bytes callData, bytes4 callbackFunction, bytes extraData);
 
   // solhint-disable-next-line oxide/no-comments
@@ -37,29 +35,10 @@ contract Resolver is IExtendedResolver, SupportsInterface, Ownable {
   ISIPAFactory public immutable DEPOSIT_SIPA_FACTORY;
   IVerifier public immutable VERIFIER;
 
-  mapping(address table => bool approved) public approvedTable;
-
-  event TableApproved(address indexed table);
-
-  event TableRevoked(address indexed table);
-
-  constructor(INameRegistry _nameRegistry, ISIPAFactory _depositSIPAFactory, IVerifier _verifier, address _owner)
-    Ownable(_owner)
-  {
+  constructor(INameRegistry _nameRegistry, ISIPAFactory _depositSIPAFactory, IVerifier _verifier) {
     NAME_REGISTRY = _nameRegistry;
     DEPOSIT_SIPA_FACTORY = _depositSIPAFactory;
     VERIFIER = _verifier;
-  }
-
-  function approveTable(IForwardingTable table) external onlyOwner {
-    require(address(table) != address(0), Errors.Resolver__ZeroTable());
-    approvedTable[address(table)] = true;
-    emit TableApproved(address(table));
-  }
-
-  function revokeTable(IForwardingTable table) external onlyOwner {
-    approvedTable[address(table)] = false;
-    emit TableRevoked(address(table));
   }
 
   function supportsInterface(bytes4 interfaceID) public pure override returns (bool) {
@@ -82,9 +61,9 @@ contract Resolver is IExtendedResolver, SupportsInterface, Ownable {
     user = registry.getUserRecord(userAddress);
     resolverOperator = registry.getResolverOperator(user.resolverOperator);
 
-    uint256 resolverOperatorVersion = IForwardingTable(resolverOperator.oxidePortal).ROLLUP_VERSION();
-    if (resolverOperatorVersion != user.rollupVersion) {
-      revert Errors.Resolver__RollupVersionMismatch(resolverOperatorVersion, user.rollupVersion);
+    uint256 tableVersion = DEPOSIT_SIPA_FACTORY.FORWARDING_TABLE().ROLLUP_VERSION();
+    if (tableVersion != user.rollupVersion) {
+      revert Errors.Resolver__RollupVersionMismatch(tableVersion, user.rollupVersion);
     }
   }
 
@@ -149,8 +128,7 @@ contract Resolver is IExtendedResolver, SupportsInterface, Ownable {
       revert Errors.Resolver__ResolverOperatorRecordMismatch();
     }
 
-    address sipa =
-      _predictSIPA(resolution, userAddress, user.rollupVersion, IForwardingTable(resolverOperator.oxidePortal));
+    address sipa = _predictSIPA(resolution, userAddress);
 
     if (sipa != expectedSIPA) revert Errors.Resolver__SIPAMismatch(expectedSIPA, sipa);
 
@@ -158,21 +136,11 @@ contract Resolver is IExtendedResolver, SupportsInterface, Ownable {
     return abi.encode(sipa);
   }
 
-  function _predictSIPA(
-    ResolutionPublicInputs memory resolution,
-    address userAddress,
-    uint256 rollupVersion,
-    IForwardingTable table
-  ) internal view returns (address) {
-    if (!approvedTable[address(table)]) {
-      revert Errors.Resolver__TableNotApproved(address(table));
-    }
+  function _predictSIPA(ResolutionPublicInputs memory resolution, address userAddress) internal view returns (address) {
     return DEPOSIT_SIPA_FACTORY.predictSIPA(
       keccak256(abi.encode(resolution.recipientCommitment)),
       RecoveryCommitmentLib.deriveRecoveryCommitment(resolution.sharedSecretSalt, userAddress),
-      rollupVersion,
-      true,
-      table
+      true
     );
   }
 

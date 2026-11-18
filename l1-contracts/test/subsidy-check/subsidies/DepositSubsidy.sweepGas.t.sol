@@ -109,18 +109,13 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
   }
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
-    return DepositSIPA(
-      depositSIPAFactory.deploySIPA(
-        keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable
-      )
-    );
+    return DepositSIPA(depositSIPAFactory.deploySIPA(keccak256(_intent), _recoveryCommitment("recovery"), true));
   }
 
   function _deployCd(bytes memory _intentData) internal view returns (bytes memory) {
     return abi.encodeCall(
       DepositSubsidy.deployAndSweepForSubsidy,
       (
-        forwardingTable,
         depositSIPAFactory,
         _recoveryCommitment("recovery"),
         true,

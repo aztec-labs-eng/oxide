@@ -143,7 +143,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
     await rollupSetup?.teardown();
   });
 
-  const prepareSipa = () => prepareSipaFor(l1PublicClient, l1, { recipient, recoveryCommitment, rollupVersion });
+  const prepareSipa = () => prepareSipaFor(l1PublicClient, l1, { recipient, recoveryCommitment });
 
   /** Fund a SIPA the way a sender does, with the basefee pinned back up to the regime the subsidy is priced in. */
   const fundSipa = async (sipa: Address) => {
@@ -164,11 +164,7 @@ describe('e2e_deposit_l1_operation_relayer', () => {
       await expectNoContractCode(l1Client, sipa);
       await fundSipa(sipa);
 
-      const operation = buildDepositSweepOperation(
-        l1,
-        { sipa, intentHash, intentData },
-        { recoveryCommitment, rollupVersion },
-      );
+      const operation = buildDepositSweepOperation(l1, { sipa, intentHash, intentData }, { recoveryCommitment });
       await broadcastL1Operation(broadcaster, operation).send({ from: recipient });
 
       const discovered = await relayer.waitForOperation(computeL1OperationId(operation));

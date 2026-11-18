@@ -631,7 +631,6 @@ describe.each(SOURCES)('migration from $id', source => {
         token: destination.underlying,
         destination: destination.portal,
         recipient: user,
-        implementations: destination.implementations,
         executor: EthAddress.fromString(operationExecutor),
         passkey: true,
       }),

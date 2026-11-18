@@ -56,8 +56,6 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
     return;
   }
 
-  const rollupVersion = BigInt(env.requireEnv('ROLLUP_VERSION'));
-
   // Free-tier RPCs cap `eth_getLogs` ranges, so scan each SIPA's Sweep over only the last N blocks.
   const head = await publicClient.getBlockNumber();
   const lookback = env.logLookbackBlocks();
@@ -65,8 +63,7 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
 
   // A received deposit's intent is the recipient commitment alone; the SIPA address commits to its keccak. The factory
   // is the deposit factory of the environment. A resolution through an earlier deposit factory derived another address,
-  // so this does not find its SIPA. The table is the operator's forwarding table.
-  const { oxidePortal: forwardingTable } = resolverOperator;
+  // so this does not find its SIPA.
   let recorded = 0;
   for (const event of events) {
     const recipientCommitment = await computeRecipientCommitment(event.sharedSecretSalt, recipient);
@@ -76,9 +73,7 @@ export async function syncDeposits(ctx: ScriptContext, alias: string): Promise<v
     const sipa = await predictSIPA(publicClient, sipaFactory, {
       intentHash,
       recoveryCommitment: recoveryCommitment.toString() as Hex,
-      rollupVersion,
       resweepable: event.resweepable,
-      forwardingTable,
     });
 
     const sweeps = await getSipaSweeps(publicClient, sipa, sweepFromBlock);

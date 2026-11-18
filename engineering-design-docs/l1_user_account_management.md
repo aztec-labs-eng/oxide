@@ -46,7 +46,7 @@ Contract that stores, keyed by user address, everything we know about a user tha
 - `publicKey`, the key used for SIPA derivation. A SIPA commits to the key it was resolved under, so a later update of this field does not rebind earlier SIPAs. The recipient must therefore be able to re-derive every key it has ever recorded: the current one for new SIPAs, and the earlier ones to find older deposits. The record and its update events tell the recipient which keys those are.
 - `resolverOperator`, the gateway operator that serves this user.
 
-It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL and forwarding table), keyed by operator address and written by the operators themselves. A name resolves to the user's SIPA on the forwarding table of the user's operator entry. To move users to a new table, the operator writes its entry again with the new table. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users. The operator L2 address must be the account that sends the SIPA notifications. The operator tags them with a secret from its own and the recipient address keys, so no log names the recipient. A recipient finds them only after it registers this address as a sender.
+It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL and forwarding table), keyed by operator address and written by the operators themselves. The forwarding table of the entry is the table of the deposit SIPA factory that the operator serves. The resolver does not read it: a name resolves to a SIPA of the resolver's deposit SIPA factory. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users. The operator L2 address must be the account that sends the SIPA notifications. The operator tags them with a secret from its own and the recipient address keys, so no log names the recipient. A recipient finds them only after it registers this address as a sender.
 
 This contract is replaceable, in the case that we need to change what metadata is stored about a user, for example, when changing how SIPA resolution works. In those cases, users can still realize the fact by reading `NameRegistry` state (they are registered, there is an `AccountMetadataRegistry`, and they're not set up there) and they can rewrite their metadata there. The contract is built pointing to the `NameRegistry` immutably.
 
@@ -71,7 +71,7 @@ The resolver answers only the Ethereum address record. `addr(node)` and `addr(no
 
 The resolver doesn't hold state: it holds the `NameRegistry` address as an immutable to go from `nameHash -> user`, and reads the current `AccountMetadataRegistry` pointer from the `NameRegistry` at call time to go from `user -> record` and `user -> resolver operator entry`.
 
-The resolver reads the forwarding table from the operator entry. It reverts when the table's `ROLLUP_VERSION` is not the rollup version of the user record. It reverts when its owner did not approve the table; a revoke stops new resolutions and does not change an existing SIPA. It predicts the deposit SIPA with its deposit SIPA factory, and with the table in the clone arguments.
+The resolver has no owner. It predicts the deposit SIPA with its deposit SIPA factory, and that factory pins one forwarding table. It reverts when the table's `ROLLUP_VERSION` is not the rollup version of the user record. A new table needs a new deposit SIPA factory, and thus a new resolver.
 
 The gateway refuses a name when the table's rollup version differs from the user record. It also refuses a name when no deposit token has a table row whose portal is open on the canonical rollup. An account that did not migrate to the new rollup does not resolve.
 
@@ -124,7 +124,7 @@ An `AddPasskey` SIPA runs one fixed user operation: it adds one passkey to the a
 
 Each SIPA type has its own factory: `DepositSIPAFactory`, `RegistrationSIPAFactory` and `AddPasskeySIPAFactory`. A factory has no owner and deploys its one implementation in its constructor, so a new implementation needs a new factory. The forwarding table, the deposit subsidy, the resolver and the registration controller identify a SIPA by its factory.
 
-The factory deploys each SIPA as a clone of its implementation. The clone arguments are the intent hash, the recovery commitment, the rollup version, the resweepable flag and the forwarding table. The implementations have no portal and no fee. A clone reads its portal and its tip from its table.
+Each factory pins one forwarding table, and gives it to its implementation. The factory deploys each SIPA as a clone of its implementation. The clone arguments are the intent hash, the recovery commitment and the resweepable flag. The implementations have no portal and no fee. A clone reads its portal and its tip from the table of its factory. Thus a contract that trusts a factory also trusts the table of that factory. A new token needs only a new row on the table. A new table needs new factories, and thus new SIPA addresses.
 
 `isSIPA` admits a clone only when all these conditions are true:
 
@@ -132,9 +132,7 @@ The factory deploys each SIPA as a clone of its implementation. The clone argume
 2. The clone arguments have the correct length.
 3. This factory deployed the clone at its address with these arguments.
 
-A factory does not check the table; the resolver does.
-
-`DepositSubsidy.deployAndSweepForSubsidy` takes the table and the factory as arguments, because a SIPA keeps the table that it was created with. The subsidy accepts only a factory that its owner listed, and reverts when the factory does not admit the SIPA. A sweep through the subsidy requires that the SIPA's row for the subsidy's token names the subsidy's portal. The subsidy reads the portal and the fee from the SIPA's `route` for that token. It does not check the table: its fee cap makes sure that a farmer who relays the sweep of their own SIPA gains nothing.
+`DepositSubsidy.deployAndSweepForSubsidy` takes the factory as an argument, because the SIPA has no code before the deploy. The subsidy accepts only a factory that its owner listed, and reverts when the factory does not admit the SIPA. A sweep through the subsidy requires that the SIPA's row for the subsidy's token names the subsidy's portal. The subsidy reads the portal and the fee from the SIPA's `route` for that token. The table of a listed factory is fixed, and the fee cap of the subsidy makes sure that a farmer who relays the sweep of their own SIPA gains nothing.
 
 ## ForwardingTable
 
@@ -142,7 +140,7 @@ The `ForwardingTable` routes the funds at a SIPA to the portal of each token. Th
 
 A sweep reads the fees of the SIPA's factory in the row of the swept token. It pays the `beneficiaryFee` to the beneficiary and the `sweepTip` to the relayer, and it deposits the remainder in the row's portal. When the intent data of the SIPA names a fee, the SIPA pays the fee minus the `sweepTip` to the fee recipient that the intent data names. On mainnet, every SIPA swaps a USDC or USDT funding into DAI, and then reads the DAI row.
 
-The table is pinned to one rollup version, because a SIPA commits to a rollup version. A new rollup version needs a new table.
+The table is pinned to one rollup version, so the SIPAs of a factory serve one rollup version. A new rollup version needs a new table and new factories.
 
 One sweep moves one token. A client that broadcasts a sweep before the funds arrive broadcasts one sweep for each token that it accepts. The resolver broadcasts one sweep for each token that it sees in a SIPA, and each sweep goes through the deposit subsidy of that token's portal. The relayer settles each sweep as it is broadcast, and it does not change the token of a sweep.
 

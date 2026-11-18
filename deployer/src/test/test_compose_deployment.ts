@@ -40,6 +40,7 @@ import {
   seed,
   sipaContracts,
   sipaFactories,
+  tableRowsOf,
   testBridgeFactory,
 } from './fixtures.js';
 
@@ -114,16 +115,29 @@ function fixture(seedValue?: Json) {
       accountImplementation: hex('0', 39) + 'c',
     },
   });
-  const nameCoreCandidate = (values: Json = {}, bridges: Record<string, Ref> = { dai: bridgeRef }) => ({
+  // The table deploys before name-core, whose SIPA factories pin it.
+  const tableCandidate = (beneficiary: { key: string; ref: Ref } = { key: 'dai', ref: bridgeRef }, values: Json = {}) =>
+    forwardingTableCandidate(store, beneficiary, values);
+  const tableRef = store.addRecord(forwardingTableUnit, 'ftb-v7', tableCandidate());
+  type Rows = Parameters<typeof tableRowsOf>[0];
+  const daiRow: Rows = { dai: { id: 'brg-dai-v7' } };
+  const nameCoreCandidate = (
+    values: Json = {},
+    bridges: Record<string, Ref> = { dai: bridgeRef },
+    table: Ref = tableRef,
+    rows: Rows = daiRow,
+  ) => ({
     stage: 'deployed',
     requires: {
       accounts: dependsOn(store, 'identity', accountsRef),
+      forwardingTable: dependsOn(store, 'identity', table),
       ...Object.fromEntries(Object.entries(bridges).map(([key, ref]) => [`bridge:${key}`, dependsOn(store, 'identity', ref)])),
     },
     owner,
     initialBeneficiary: owner,
     feeTokenFunder: hex('f', 40),
     depositSubsidies: { dai: hex('0', 39) + 'a' },
+    tableRows: tableRowsOf(rows),
     seed: fees,
     contracts: {
       ...sipaContracts,
@@ -138,11 +152,6 @@ function fixture(seedValue?: Json) {
     ...values,
   });
   const nameCoreRef = store.addRecord(nameCoreUnit, 'nc-v7', nameCoreCandidate());
-  type Rows = Parameters<typeof forwardingTableCandidate>[1];
-  const daiRow = { dai: { ref: bridgeRef, id: 'brg-dai-v7' } };
-  const tableCandidate = (rows: Rows = daiRow, values: Json = {}, nameCore: Ref = nameCoreRef) =>
-    forwardingTableCandidate(store, rows, nameCore, values);
-  const tableRef = store.addRecord(forwardingTableUnit, 'ftb-v7', tableCandidate());
   const operatorCandidate = (forwardingTable: Ref, entryTable = tableAddress, channel = channelRef, nameCore: Ref = nameCoreRef) => ({
     stage: 'deployed',
     requires: {
@@ -238,7 +247,7 @@ test('the request must name a deployment ID and exactly the receipts its type re
     ['dai', 'susds'],
   );
   assert.throws(() => parse('oxide-app', { ...app, forwardingTable: undefined }), /oxide-app takes the row bridges/);
-  assert.throws(() => parse('oxide-app', { ...app, bridges: { DAI: bridge } }), /invalid forwarding-table row key/);
+  assert.throws(() => parse('oxide-app', { ...app, bridges: { DAI: bridge } }), /invalid row key/);
   assert.throws(() => parse('oxide-bridge', { bridge, fleet: channel }), /wrong component/);
   assert.throws(() => parse('oxide-bridge', { bridge, fleet: ref('fleet', 'flt-v7/plans') }), /not a fleet revision/);
   assert.throws(() => parse('oxide-relayed', { bridge, fleet }), /unknown deployment type/);
@@ -349,15 +358,16 @@ test('an app entry has the ordered public field list, with a list of bridges', (
   assert.equal(entry.resolverOperator, owner);
 });
 
-test('an app entry names the SIPA factory of each type, and the table follows the exact name-core revision', () => {
+test("an app entry names the SIPA factory of each type, and the table that name-core's factories pin", () => {
   const f = fixture();
   const entry = buildEntry(resolveRecords(f.request, f.store), live, meta) as Json;
   assert.equal(entry.depositSIPAFactory, sipaFactories.deposit);
   assert.equal(entry.registrationSIPAFactory, sipaFactories.registration);
   assert.equal(entry.addPasskeySIPAFactory, sipaFactories.add_passkey);
   assert.equal(entry.depositSIPAImplementation, sipaContracts.depositSIPA);
-  // A table that follows another name-core revision does not compose with this one.
-  const other = f.store.addRecord(nameCoreUnit, 'nc-v7', f.nameCoreCandidate({ depositSubsidies: {} }), {
+  // A name-core whose factories pin another table does not compose with this one.
+  const otherTable = f.store.addRecord(forwardingTableUnit, 'ftb-v9', f.tableCandidate(undefined, { table: hex('7', 39) + 'b' }));
+  const other = f.store.addRecord(nameCoreUnit, 'nc-v7', f.nameCoreCandidate({}, undefined, otherTable), {
     previous: f.nameCoreRef,
   });
   const operator = f.store.addRecord(operatorUnit, 'rop-v7', f.operatorCandidate(f.tableRef, undefined, undefined, other), {
@@ -365,7 +375,7 @@ test('an app entry names the SIPA factory of each type, and the table follows th
   });
   assert.throws(
     () => resolveRecords({ ...f.request, nameCore: other, operator }, f.store),
-    /keys its fees by the factories of another name-core revision/,
+    /the SIPA factories of name-core pin another forwarding table/,
   );
 });
 
@@ -449,14 +459,8 @@ test('catalog checks reject records that do not form one deployment', () => {
     movedCore.nameCoreCandidate({ seed: { ...fees, registrationFee: '30' } }),
     { previous: movedCore.nameCoreRef },
   );
-  const revisedTable = movedCore.store.addRecord(
-    forwardingTableUnit,
-    'ftb-v7',
-    movedCore.tableCandidate(undefined, {}, revisedCore),
-    { previous: movedCore.tableRef },
-  );
   assert.throws(
-    () => resolveRecords({ ...movedCore.request, nameCore: revisedCore, forwardingTable: revisedTable }, movedCore.store),
+    () => resolveRecords({ ...movedCore.request, nameCore: revisedCore }, movedCore.store),
     /operator serves another name-core revision/,
   );
 
@@ -472,12 +476,12 @@ test('catalog checks reject records that do not form one deployment', () => {
     /operator entry points at another table/,
   );
 
-  // The deployment's bridges are the table's rows.
+  // The deployment's bridges are the rows that name-core wrote on the table.
   const extra = fixture();
   const susds = otherBridge(extra.store, 'brg-susds-v7', susdsPortal, susdsToken);
   assert.throws(
     () => resolveRecords({ ...extra.request, bridges: [...extra.request.bridges, { key: 'susds', ref: susds.ref }] }, extra.store),
-    /are not the forwarding-table rows/,
+    /are not the forwarding-table rows of name-core/,
   );
 });
 
@@ -488,29 +492,29 @@ test('a second token joins an app deployment as a revision under the same ID', (
   publishEntry(store, planEntry(store, first, buildEntry(first, live, meta)));
   const susds = otherBridge(store, 'brg-susds-v7', susdsPortal, susdsToken);
   const rows = {
-    dai: { ref: f.bridgeRef, id: 'brg-dai-v7' },
-    susds: { ref: susds.ref, id: 'brg-susds-v7', portal: susdsPortal, token: susdsToken },
+    dai: { id: 'brg-dai-v7' },
+    susds: { id: 'brg-susds-v7', portal: susdsPortal, token: susdsToken },
   };
-  // Name-core binds the new row's bridge and deploys its subsidy, the table follows name-core, and the operator follows
-  // both.
+  // Name-core binds the new row's bridge, writes its row on the same table and deploys its subsidy, and the operator
+  // follows name-core.
   const core = store.addRecord(
     nameCoreUnit,
     'nc-v7',
     f.nameCoreCandidate(
       { depositSubsidies: { dai: hex('0', 39) + 'a', susds: hex('0', 39) + 'b' } },
       { dai: f.bridgeRef, susds: susds.ref },
+      f.tableRef,
+      rows,
     ),
     { previous: f.nameCoreRef },
   );
-  const grownTable = store.addRecord(forwardingTableUnit, 'ftb-v7', f.tableCandidate(rows, {}, core), { previous: f.tableRef });
-  const operator = store.addRecord(operatorUnit, 'rop-v7', f.operatorCandidate(grownTable, tableAddress, f.channelRef, core), {
+  const operator = store.addRecord(operatorUnit, 'rop-v7', f.operatorCandidate(f.tableRef, tableAddress, f.channelRef, core), {
     previous: f.operatorRef,
   });
   const request = {
     ...f.request,
     bridges: [...f.request.bridges, { key: 'susds', ref: susds.ref }],
     nameCore: core,
-    forwardingTable: grownTable,
     operator,
   };
   const records = resolveRecords(request, store);
@@ -541,23 +545,26 @@ test('a new bridge for a row needs a new table, which moves name-core and the op
   const next = otherBridge(store, 'brg-dai-v8', otherPortal);
   const nextHost = store.add('deployments/host/enc-008-abc', hostRelease('enc-008-abc'));
   const nextFleet = store.addRecord(fleetUnit, 'flt-v8', { ...f.fleetCandidate('https://flt-v8.example'), host: nextHost });
-  // Until the table lists the new bridge, the old revisions do not compose with it.
+  // Until name-core binds the new bridge, the old revisions do not compose with it.
   const moved = { ...f.request, deploymentId: 'dep-v8', bridges: [{ key: 'dai', ref: next.ref }], fleet: nextFleet };
-  assert.throws(() => resolveRecords(moved, store), /row dai serves another bridge than brg-dai-v8/);
-  // The table is append-only, so the row cannot move; the new bridge needs a name-core revision that binds it, and a
-  // new table that follows that revision.
+  assert.throws(() => resolveRecords(moved, store), /name-core binds another bridge than brg-dai-v8 for row dai/);
+  // The table is append-only, so the row cannot move; the new bridge needs a new table, and a name-core revision whose
+  // factories pin that table and that binds the bridge.
   const otherTable = hex('7', 39) + 'b';
-  const core = store.addRecord(nameCoreUnit, 'nc-v7', f.nameCoreCandidate({}, { dai: next.ref }), {
-    previous: f.nameCoreRef,
-  });
   const movedTable = store.addRecord(
     forwardingTableUnit,
     'ftb-v8',
-    f.tableCandidate({ dai: { ref: next.ref, id: 'brg-dai-v8', portal: otherPortal } }, { table: otherTable }, core),
+    f.tableCandidate({ key: 'dai', ref: next.ref }, { table: otherTable }),
+  );
+  const core = store.addRecord(
+    nameCoreUnit,
+    'nc-v7',
+    f.nameCoreCandidate({}, { dai: next.ref }, movedTable, { dai: { id: 'brg-dai-v8', portal: otherPortal } }),
+    { previous: f.nameCoreRef },
   );
   assert.throws(
     () => resolveRecords({ ...moved, nameCore: core }, store),
-    /keys its fees by the factories of another name-core revision/,
+    /the SIPA factories of name-core pin another forwarding table/,
   );
   assert.throws(
     () => resolveRecords({ ...moved, nameCore: core, forwardingTable: movedTable }, store),
@@ -755,7 +762,7 @@ test('a bridge periphery revision composes with the same fleet, host, channel an
   });
   assert.throws(
     () => resolveRecords({ ...request, bridges: [{ key: 'dai', ref: moved }] }, store),
-    /row dai serves another bridge than brg-dai-v7/,
+    /name-core binds another bridge than brg-dai-v7 for row dai/,
   );
 });
 
@@ -953,19 +960,15 @@ test('a bridge deployment ID stays on its bridge, and several IDs can share one 
   );
 });
 
-// The request of an app whose Portals stay, on a new forwarding table and a new channel, with the name-core and
-// operator revisions that follow them.
+// The request of an app whose Portals stay, on a new forwarding table and a new channel, with the name-core revision
+// whose factories pin the table, and the operator revision that follows them.
 function movedTableRequest(f: ReturnType<typeof fixture>): ComposeRequest {
   const { store } = f;
   const otherTable = hex('7', 39) + 'b';
-  const nameCore = store.addRecord(nameCoreUnit, 'nc-v7', f.nameCoreCandidate({ depositSubsidies: {} }), {
+  const table = store.addRecord(forwardingTableUnit, 'ftb-v8', f.tableCandidate(undefined, { table: otherTable }));
+  const nameCore = store.addRecord(nameCoreUnit, 'nc-v7', f.nameCoreCandidate({ depositSubsidies: {} }, undefined, table), {
     previous: f.nameCoreRef,
   });
-  const table = store.addRecord(
-    forwardingTableUnit,
-    'ftb-v8',
-    f.tableCandidate({ dai: { ref: f.bridgeRef, id: 'brg-dai-v7' } }, { table: otherTable }, nameCore),
-  );
   const channel = addChannel(store, 'chn-v2');
   const operator = store.addRecord(operatorUnit, 'rop-v7', f.operatorCandidate(table, otherTable, channel, nameCore), {
     previous: f.operatorRef,

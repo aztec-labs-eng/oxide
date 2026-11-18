@@ -88,10 +88,14 @@ const SUBSIDY = {
 const SUBSIDY_POT = 10_000n * TOKEN;
 
 type SeedFactoryFees = Record<'sweepTip' | 'beneficiaryFee', string>;
-/** The fees of the DAI row of the v6-prod forwarding table seed, for each SIPA type that the suite sweeps. */
-const PRODUCTION_DAI_ROW: Record<'deposit' | 'registration', SeedFactoryFees> = readRootJson(
-  'environments/deployments/seeds/v6-prod/forwarding-tables/ftb-v6a.json',
-).rows.dai.factories;
+/** The DAI fees of each SIPA type that the suite sweeps, from the v6-prod name-core seed. */
+const PRODUCTION_SWEEP_FEES: Record<'deposit' | 'registration', { dai: SeedFactoryFees }> = readRootJson(
+  'environments/deployments/seeds/v6-prod/name-cores/nc-v6.json',
+).deployment.sweepFees;
+const PRODUCTION_DAI_ROW: Record<'deposit' | 'registration', SeedFactoryFees> = {
+  deposit: PRODUCTION_SWEEP_FEES.deposit.dai,
+  registration: PRODUCTION_SWEEP_FEES.registration.dai,
+};
 const productionFees = (sipaFactory: Address, fees: SeedFactoryFees): ForwardingTableFactoryFees => ({
   sipaFactory,
   sweepTip: BigInt(fees.sweepTip),
@@ -202,19 +206,8 @@ describe('e2e_deposit_subsidy/sweeps', () => {
 
   /** A new deposit SIPA for `recipient`, and the arguments that deploy it. */
   const newDepositSipa = async () => {
-    const { sipa, intentHash, intentData } = await prepareSipa(l1PublicClient, l1, {
-      recipient,
-      recoveryCommitment,
-      rollupVersion,
-    });
-    const deployArgs = {
-      implementation: l1.depositSIPAImplementation,
-      intentHash,
-      recoveryCommitment: recoveryCommitment.toString() as Hex,
-      rollupVersion,
-      resweepable: true,
-      forwardingTable: l1.forwardingTable,
-    };
+    const { sipa, intentHash, intentData } = await prepareSipa(l1PublicClient, l1, { recipient, recoveryCommitment });
+    const deployArgs = { intentHash, recoveryCommitment: recoveryCommitment.toString() as Hex, resweepable: true };
     return { sipa, intentData, deployArgs };
   };
 
@@ -287,8 +280,6 @@ describe('e2e_deposit_subsidy/sweeps', () => {
           contracts: identityContracts,
           domainOwner,
           nonce: domainNonces.take(),
-          implementation: l1.registrationSIPAImplementation,
-          forwardingTable: l1.forwardingTable,
           resolverOperator: l1.resolverOperator,
           depositSubsidy: l1.depositSubsidy,
           operationExecutor: l1.operationExecutor,

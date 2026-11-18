@@ -31,15 +31,15 @@ on:
         required: false
         type: string
       bridge_key:
-        description: oxide-bridge only. The key of the bridge for features, for example dai; an app uses the forwarding-table row keys
+        description: oxide-bridge only. The key of the bridge for features, for example dai; an app uses the row keys of its name-core seed
         required: false
         type: string
       bridge_ids:
-        description: oxide-app only. Optional row bridge overrides as key=bridge-id, separated by commas; each forwarding-table row defaults to brg-<key>-<unit_tag>
+        description: oxide-app only. Optional row bridge overrides as key=bridge-id, separated by commas; each row of the name-core seed defaults to brg-<key>-<unit_tag>
         required: false
         type: string
       forwarding_table_id:
-        description: Optional forwarding-table ID override; defaults to ftb-<unit_tag>. Its seed lists the rows.
+        description: Optional forwarding-table ID override; defaults to ftb-<unit_tag>. Its seed names the beneficiary row.
         required: false
         type: string
       fleet_id:
@@ -59,7 +59,7 @@ on:
         required: false
         type: string
       name_core_id:
-        description: Optional name-core ID override; defaults to nc-<unit_tag>
+        description: Optional name-core ID override; defaults to nc-<unit_tag>. Its seed lists the rows and their fees.
         required: false
         type: string
       operator_id:
@@ -110,15 +110,15 @@ on:
         required: false
         type: string
       bridge_key:
-        description: oxide-bridge only. The key of the bridge for features, for example dai; an app uses the forwarding-table row keys
+        description: oxide-bridge only. The key of the bridge for features, for example dai; an app uses the row keys of its name-core seed
         required: false
         type: string
       bridge_ids:
-        description: oxide-app only. Optional row bridge overrides as key=bridge-id, separated by commas; each forwarding-table row defaults to brg-<key>-<unit_tag>
+        description: oxide-app only. Optional row bridge overrides as key=bridge-id, separated by commas; each row of the name-core seed defaults to brg-<key>-<unit_tag>
         required: false
         type: string
       forwarding_table_id:
-        description: Optional forwarding-table ID override; defaults to ftb-<unit_tag>. Its seed lists the rows.
+        description: Optional forwarding-table ID override; defaults to ftb-<unit_tag>. Its seed names the beneficiary row.
         required: false
         type: string
       fleet_id:
@@ -138,7 +138,7 @@ on:
         required: false
         type: string
       name_core_id:
-        description: Optional name-core ID override; defaults to nc-<unit_tag>
+        description: Optional name-core ID override; defaults to nc-<unit_tag>. Its seed lists the rows and their fees.
         required: false
         type: string
       operator_id:
@@ -230,13 +230,24 @@ jobs:
           shared_seeds=$(jq -r '.sharedSeeds // false' "environments/profiles/$TARGET_ENVIRONMENT.json")
           seed_of() { if [[ $shared_seeds == true ]]; then printf '%s' "${1%-*}"; else printf '%s' "$1"; fi; }
           [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/bridge-factories/$(seed_of "$BRIDGE_FACTORY_ID").json" ]]
-          # An app deploys the bridge of each forwarding-table row; a bridge deployment deploys one bridge.
+          if [[ $DEPLOYMENT_TYPE == oxide-app ]]; then
+            [[ $ACCOUNTS_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $NAME_CORE_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $OPERATOR_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
+            [[ $FORWARDING_TABLE_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#FORWARDING_TABLE_ID} -le 32 ]]
+            [[ ${#ACCOUNTS_ID} -le 32 && ${#NAME_CORE_ID} -le 32 && ${#OPERATOR_ID} -le 32 ]]
+            core_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/name-cores/$(seed_of "$NAME_CORE_ID").json"
+            [[ -f $core_seed ]] || { echo "missing name-core seed $core_seed" >&2; exit 1; }
+            table_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/forwarding-tables/$(seed_of "$FORWARDING_TABLE_ID").json"
+            [[ -f $table_seed ]] || { echo "missing forwarding-table seed $table_seed" >&2; exit 1; }
+            unit_ids+=("$ACCOUNTS_ID" "$NAME_CORE_ID" "$FORWARDING_TABLE_ID" "$OPERATOR_ID")
+          else
+            [[ -z $NAME_ID_OVERRIDES ]]
+          fi
+          # An app deploys the bridge of each row that its name-core seed lists sweep fees for; a bridge deployment
+          # deploys one bridge.
           bridge_ids=()
           bridge_pairs=()
           if [[ $DEPLOYMENT_TYPE == oxide-app ]]; then
             [[ -z $BRIDGE_ID_OVERRIDE ]] || { echo 'oxide-app takes bridge_ids, not bridge_id' >&2; exit 1; }
-            table_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/forwarding-tables/$(seed_of "$FORWARDING_TABLE_ID").json"
-            [[ -f $table_seed ]] || { echo "missing forwarding-table seed $table_seed" >&2; exit 1; }
             declare -A overrides=()
             IFS=',' read -ra pairs <<< "$BRIDGE_ID_OVERRIDES"
             for pair in "${pairs[@]}"; do
@@ -247,13 +258,14 @@ jobs:
               }
               overrides[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
             done
-            for key in $(jq -er '.rows | keys[]' "$table_seed"); do
+            rows=$(jq -er '[.deployment.sweepFees[] | keys[]] | unique[]' "$core_seed")
+            for key in $rows; do
               id=${overrides[$key]:-brg-$key-$UNIT_TAG}
               unset "overrides[$key]"
               bridge_ids+=("$id")
               bridge_pairs+=("$key=$id")
             done
-            [[ ${#overrides[@]} -eq 0 ]] || { echo "bridge_ids names rows that $table_seed does not list: ${!overrides[*]}" >&2; exit 1; }
+            [[ ${#overrides[@]} -eq 0 ]] || { echo "bridge_ids names rows that $core_seed does not list: ${!overrides[*]}" >&2; exit 1; }
           else
             [[ -z $BRIDGE_ID_OVERRIDES ]] || { echo 'bridge_ids is for oxide-app' >&2; exit 1; }
             bridge_ids=("$BRIDGE_ID")
@@ -277,15 +289,6 @@ jobs:
             unit_ids+=("$CHANNEL_ID")
           else
             [[ -z $CHANNEL_ID_OVERRIDE ]]
-          fi
-          if [[ $DEPLOYMENT_TYPE == oxide-app ]]; then
-            [[ $ACCOUNTS_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $NAME_CORE_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $OPERATOR_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
-            [[ $FORWARDING_TABLE_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#FORWARDING_TABLE_ID} -le 32 ]]
-            [[ ${#ACCOUNTS_ID} -le 32 && ${#NAME_CORE_ID} -le 32 && ${#OPERATOR_ID} -le 32 ]]
-            [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/name-cores/$(seed_of "$NAME_CORE_ID").json" ]]
-            unit_ids+=("$ACCOUNTS_ID" "$NAME_CORE_ID" "$FORWARDING_TABLE_ID" "$OPERATOR_ID")
-          else
-            [[ -z $NAME_ID_OVERRIDES ]]
           fi
           # Each feature's seed binds bridge keys; the run gives the bridge of each key, so a feature binds only bridges of
           # this deployment.
@@ -637,37 +640,37 @@ jobs:
       stage: accounts
       unit_id: ${{ inputs.accounts_id || format('acc-{0}', inputs.unit_tag) }}
 
-  # Name-core deploys the SIPA factories and the deposit subsidy of each row, bound to the channel's executor. The
-  # bridge factory job can be skipped, so the jobs after the bridges check the results they need.
-  name_core:
-    name: Deploy name-core
-    if: >-
-      ${{ !cancelled() && needs.accounts.result == 'success' && needs.bridge_refs.result == 'success' &&
-          needs.channel.result == 'success' }}
-    needs: [accounts, bridge_refs, channel]
-    uses: ./.github/workflows/names-deploy.yml
-    with:
-      environment: ${{ inputs.environment }}
-      stage: name-core
-      unit_id: ${{ inputs.name_core_id || format('nc-{0}', inputs.unit_tag) }}
-      accounts_reference: ${{ needs.accounts.outputs.ref }}
-      bridge_references: ${{ needs.bridge_refs.outputs.refs }}
-      channel_reference: ${{ needs.channel.outputs.ref }}
-
-  # The table keys its fees by name-core's SIPA factories, and approves itself on name-core's Resolver.
+  # Each SIPA factory pins the forwarding table, so the table deploys before name-core. Its beneficiary is the FPC
+  # funder of the bridge of its beneficiary row. The bridge factory job can be skipped, so the jobs after the bridges
+  # check the results they need.
   forwarding_table:
     name: Deploy forwarding table
-    if: >-
-      ${{ !cancelled() && inputs.deployment_type == 'oxide-app' && needs.bridge_refs.result == 'success' &&
-          needs.name_core.result == 'success' }}
-    needs: [bridge_refs, name_core]
+    if: ${{ !cancelled() && inputs.deployment_type == 'oxide-app' && needs.bridge_refs.result == 'success' }}
+    needs: [bridge_refs]
     uses: ./.github/workflows/names-deploy.yml
     with:
       environment: ${{ inputs.environment }}
       stage: forwarding-table
       unit_id: ${{ inputs.forwarding_table_id || format('ftb-{0}', inputs.unit_tag) }}
       bridge_references: ${{ needs.bridge_refs.outputs.refs }}
-      name_core_reference: ${{ needs.name_core.outputs.ref }}
+
+  # Name-core deploys the SIPA factories pinned to the table, writes the row of each token on the table with the fees
+  # of its factories, and deploys the deposit subsidy of each row, bound to the channel's executor.
+  name_core:
+    name: Deploy name-core
+    if: >-
+      ${{ !cancelled() && needs.accounts.result == 'success' && needs.bridge_refs.result == 'success' &&
+          needs.channel.result == 'success' && needs.forwarding_table.result == 'success' }}
+    needs: [accounts, bridge_refs, channel, forwarding_table]
+    uses: ./.github/workflows/names-deploy.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: name-core
+      unit_id: ${{ inputs.name_core_id || format('nc-{0}', inputs.unit_tag) }}
+      accounts_reference: ${{ needs.accounts.outputs.ref }}
+      forwarding_table_reference: ${{ needs.forwarding_table.outputs.ref }}
+      bridge_references: ${{ needs.bridge_refs.outputs.refs }}
+      channel_reference: ${{ needs.channel.outputs.ref }}
 
   # The operator's data stores, edge and image need no name unit, so they provision alongside name-core.
   # The foundation funds the watcher on the bridge factory's L2, so it does not wait for the bridge.

@@ -66,7 +66,7 @@
 - The forwarding-table owner cannot change the terms of a token and SIPA type that the table already lists. A deposit address keeps its table, so these terms stay fixed for every deposit to it
 - The forwarding-table owner is trusted to choose the values for rows it lists later. Funds that wait at a SIPA address for an unlisted token or SIPA type get the terms that the owner lists later.
 - A resolver predicts every deposit address with one fixed SIPA factory, and a SIPA factory has one implementation and no owner. Thus no owner action changes the code behind the deposit addresses that a resolver gives.
-- The resolver owner is trusted to approve only forwarding tables with honest rows. The resolver gives new deposit addresses only on an approved table.
+- A SIPA factory pins one forwarding table, so a party that trusts a factory also trusts its table. The deposit-subsidy owner and the name-registry owner are trusted to list only factories whose table has honest rows. The deployer of a resolver is trusted to give it a deposit factory whose table has honest rows.
 - The name-registry owner is trusted to remove a registration SIPA factory from the controller's whitelist only when none of its SIPAs waits for a sweep.
 
 ## Privacy, supply chain, and economics

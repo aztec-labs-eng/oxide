@@ -183,13 +183,12 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   if (typeof registration === 'string') {
     throw new UnknownNameError(registration);
   }
-  const { userAddress, user, resolverOperator } = registration;
+  const { userAddress, user } = registration;
 
   // Checked before the nonce allocation, so a refused name spends no nonce.
   const undepositable = await undepositableReason(
     publicClient,
-    resolverOperator.oxidePortal,
-    config.depositSIPAFactoryAddress.toString(),
+    config.depositSIPAFactoryAddress.toString() as Address,
     user.rollupVersion,
     config.depositTokens.map(token => token.toString() as Address),
   );
@@ -240,9 +239,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
     predictSIPA(publicClient, config.depositSIPAFactoryAddress.toString(), {
       intentHash,
       recoveryCommitment: recoveryCommitment.toString(),
-      rollupVersion: user.rollupVersion,
       resweepable: true, // CCIP resolutions always produce resweepable SIPAs.
-      forwardingTable: resolverOperator.oxidePortal,
     }),
   ]);
 
@@ -253,7 +250,6 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
       recoveryCommitment: recoveryCommitment.toString(),
       recipientL2Address: user.l2Address,
       rollupVersion: user.rollupVersion,
-      forwardingTable: EthAddress.fromString(resolverOperator.oxidePortal),
       sipa: EthAddress.fromString(sipa),
       day,
       nonce,

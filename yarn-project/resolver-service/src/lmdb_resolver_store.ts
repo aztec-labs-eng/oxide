@@ -16,30 +16,27 @@ import {
   grownDepositTokens,
 } from './resolver_store.js';
 
-/** A record written before the forwarding table has `portal` and no `forwardingTable`. `fundedAt` is in epoch ms. */
-type StoredResolutionRecord = Omit<ResolutionRecord, 'sipa' | 'forwardingTable' | 'fundedAt'> & {
+/** A record of an early SIPA generation has a `portal`, which nothing reads. `fundedAt` is in epoch ms. */
+type StoredResolutionRecord = Omit<ResolutionRecord, 'sipa' | 'fundedAt'> & {
   sipa: string;
-  forwardingTable?: string;
   portal?: string;
   fundedAt?: number;
 };
 
 function resolutionFromStored(stored: StoredResolutionRecord): ResolutionRecord {
-  const { portal: _portal, forwardingTable, fundedAt, ...rest } = stored;
+  const { portal: _portal, fundedAt, ...rest } = stored;
   return {
     ...rest,
     sipa: EthAddress.fromString(stored.sipa),
-    ...(forwardingTable === undefined ? {} : { forwardingTable: EthAddress.fromString(forwardingTable) }),
     ...(fundedAt === undefined ? {} : { fundedAt: new Date(fundedAt) }),
   };
 }
 
 function resolutionToStored(record: ResolutionRecord): StoredResolutionRecord {
-  const { forwardingTable, fundedAt, ...rest } = record;
+  const { fundedAt, ...rest } = record;
   return {
     ...rest,
     sipa: record.sipa.toString(),
-    ...(forwardingTable === undefined ? {} : { forwardingTable: forwardingTable.toString() }),
     ...(fundedAt === undefined ? {} : { fundedAt: fundedAt.getTime() }),
   };
 }

@@ -9,9 +9,7 @@ import { entryUnit } from '../composer/compose_deployment.js';
 import { publicReleasePrefix, readPublic } from '../composer/publish_deployment_manifest.js';
 import { type FeatureSeedFile, parseFeatureSeedFile } from '../feature/feature_seed.js';
 import {
-  type ForwardingTableReceipt,
   type ForwardingTableSeed,
-  type TypeFees,
   forwardingTableUnit,
   parseForwardingTableSeedDocument,
   rowKeyPattern,
@@ -23,10 +21,13 @@ import { sha256 } from '../lib/s3_catalog_store.js';
 import { maxUnitIdLength, parseUnitId, unitIdPattern } from '../lib/unit_id.js';
 import { canonicalSha256, readCurrent, readRecord, s3Store } from '../lib/unit_record.js';
 import { domainOwner, nameOwner, resolverOperator } from '../names/common.js';
+import { type NameCoreSeed, nameCoreTableRows, nameCoreUnit, parseNameCoreSeedDocument } from '../names/name_core.js';
+import { type TableRow, type TypeFees, rowTypeFees, sweepFeeRows } from '../names/table_rows.js';
 
 // The nightly deployment of an environment is an app, from the `nightly` object of its profile: the branch that the
-// schedule deploys it from and the features it lists. The environment sets sharedSeeds (seed_name.ts), and its seeds have names without a label: bfc, brg-<row> for
-// each row of ftb, fea-<key>, nc, and acc when the accounts adopt existing contracts.
+// schedule deploys it from and the features it lists. The environment sets sharedSeeds (seed_name.ts), and its seeds
+// have names without a label: bfc, brg-<row> for each row of nc, ftb, fea-<key>, nc, and acc when the accounts adopt
+// existing contracts.
 export type NightlyConfig = {
   // The branch that the schedule deploys the app from.
   branch: string;
@@ -68,7 +69,9 @@ export type PreviousForwardingTable = {
   id: string;
   owner: string;
   rollupVersion: string;
-  // The fees of each SIPA type. A row whose factories of one type charge different fees has none.
+  beneficiaryRow: string;
+  // The rows that the current name-core wrote on the table, with the fees of each SIPA type. A row whose factories of
+  // one type charge different fees has none.
   rows: Record<string, { bridge: string; fees: TypeFees | undefined }>;
   // Whether the live table runs the code of this build.
   codeMatches: boolean;
@@ -79,6 +82,8 @@ export type NightlySeeds = {
   // By row key.
   bridges: Record<string, BridgeSeedFile>;
   forwardingTable: ForwardingTableSeed;
+  // Its sweep fees list the rows of the app, and the fees that name-core writes on the table.
+  nameCore: NameCoreSeed;
   features: Record<string, FeatureSeedFile>;
   settings: Settings;
 };
@@ -131,8 +136,9 @@ function sameFees(a: TypeFees, b: TypeFees | undefined): boolean {
 // - The fleet, from its bridge factory.
 // - The channel, from its L2 and the code of its executor and broadcaster.
 // - Each feature, from its project, its L2 and its bridges.
-// - The forwarding table, from its code, its owner, its L2, and the bridge and fees of each row. The current table
-//   stays while the run only adds rows or SIPA types to it, as the table is append-only.
+// - The forwarding table, from its code, its owner, its L2, its beneficiary row, and the bridge and the name-core fees
+//   of each row. The current table stays while the run only adds rows or SIPA types to it, as the table is
+//   append-only.
 // - The accounts, from their owner, their domain owner and the contracts that their seed adopts.
 // - The name-core, from its accounts and its initial beneficiary, the name owner.
 // - The resolver operator, from its accounts and the operator address.
@@ -159,8 +165,9 @@ export function planNightlyIds(
   const rollupVersion = factorySeed.deployment.rollupVersion;
 
   const table = seeds.forwardingTable;
-  const rowKeys = Object.keys(table.rows).sort();
-  requireValue(rowKeys.length > 0, 'the nightly forwarding table has no row');
+  const sweepFees = seeds.nameCore.sweepFees;
+  const rowKeys = sweepFeeRows(sweepFees);
+  requireValue(rowKeys.length > 0, 'the nightly name-core has no row');
   const bridgeDigests: Record<string, string> = {};
   const bridgeIds: Record<string, string> = {};
   for (const key of rowKeys) {
@@ -191,7 +198,7 @@ export function planNightlyIds(
     requireValue(feature.rollupVersion === rollupVersion, `feature seed ${seed} is on another L2 than bfc`);
     const bridges = Object.fromEntries(
       Object.entries(feature.bridges).map(([role, rowKey]) => {
-        requireValue(bridgeDigests[rowKey], `feature seed ${seed} binds row ${rowKey}, which the nightly table lacks`);
+        requireValue(bridgeDigests[rowKey], `feature seed ${seed} binds row ${rowKey}, which the nightly name-core lacks`);
         return [role, bridgeDigests[rowKey]];
       }),
     );
@@ -201,7 +208,7 @@ export function planNightlyIds(
   }
 
   const rows = Object.fromEntries(
-    rowKeys.map(key => [key, { bridge: bridgeDigests[key], factories: table.rows[key]!.factories }]),
+    rowKeys.map(key => [key, { bridge: bridgeDigests[key], factories: rowTypeFees(sweepFees, key) }]),
   );
   const owner = settings.nameOwner.toLowerCase();
   const current = previous?.forwardingTable;
@@ -210,17 +217,25 @@ export function planNightlyIds(
     current.codeMatches &&
     current.owner.toLowerCase() === owner &&
     current.rollupVersion === rollupVersion &&
+    current.beneficiaryRow === table.beneficiaryRow &&
     Object.entries(current.rows).every(
       ([key, row]) =>
         bridgeIds[key] === row.bridge &&
         row.fees !== undefined &&
         Object.entries(row.fees).every(([type, fees]) =>
-          sameFees({ [type]: fees }, { [type]: table.rows[key]!.factories[type as keyof TypeFees] }),
+          sameFees({ [type]: fees }, { [type]: rowTypeFees(sweepFees, key)[type as keyof TypeFees] }),
         ),
     );
   const forwardingTableId = appendsToCurrent
     ? current.id
-    : hashedId('ftb', { code: digests.forwardingTable, owner, rollupVersion, rows, replaces: current?.id ?? null });
+    : hashedId('ftb', {
+        code: digests.forwardingTable,
+        owner,
+        rollupVersion,
+        beneficiaryRow: table.beneficiaryRow,
+        rows,
+        replaces: current?.id ?? null,
+      });
 
   const accountsInputs = {
     owner,
@@ -327,7 +342,10 @@ function readPrevious(bucket: string, environment: string, majorVersion: string)
   const entry = readCurrent(store, entryUnit, id);
   requireValue(entry, `the current deployment ${id} has no record`);
   const { requires } = entry.record;
-  requireValue(requires.accounts && requires.forwardingTable, `the current deployment ${id} is not an app`);
+  requireValue(
+    requires.accounts && requires.nameCore && requires.forwardingTable,
+    `the current deployment ${id} is not an app`,
+  );
   const bridges = Object.fromEntries(
     Object.entries(requires)
       .filter(([role]) => role.startsWith('bridge:'))
@@ -337,6 +355,7 @@ function readPrevious(bucket: string, environment: string, majorVersion: string)
     .filter(role => role.startsWith('feature:'))
     .map(role => requires[role]!.id);
   const table = readRecord(store, forwardingTableUnit, requires.forwardingTable.ref);
+  const nameCore = readRecord(store, nameCoreUnit, requires.nameCore.ref);
   const liveCode = run('cast', ['code', table.table, '--rpc-url', l1Rpc()]).stdout.trim();
   return {
     id,
@@ -347,8 +366,9 @@ function readPrevious(bucket: string, environment: string, majorVersion: string)
       id: table.id,
       owner: table.owner,
       rollupVersion: table.rollupVersion,
+      beneficiaryRow: table.beneficiaryRow,
       rows: Object.fromEntries(
-        Object.entries(table.rows).map(([key, row]) => [key, { bridge: row.bridge, fees: rowTypeFees(table, key) }]),
+        Object.entries(nameCoreTableRows(nameCore)).map(([key, row]) => [key, { bridge: row.bridge, fees: listedTypeFees(row) }]),
       ),
       codeMatches: runsArtifactCode(liveCode, path.join(root, forwardingTableArtifact)),
     },
@@ -356,8 +376,7 @@ function readPrevious(bucket: string, environment: string, majorVersion: string)
 }
 
 // The fees of each SIPA type in a row, when every factory of a type charges the same.
-function rowTypeFees(table: ForwardingTableReceipt, key: string): TypeFees | undefined {
-  const row = table.rows[key]!;
+function listedTypeFees(row: TableRow): TypeFees | undefined {
   const fees: TypeFees = {};
   for (const { sipaType, sweepTip, beneficiaryFee } of Object.values(row.factories)) {
     const known = fees[sipaType];
@@ -393,15 +412,14 @@ export async function planNightlyIdsCommand(args: string[]): Promise<void> {
   const seed = (kind: string, name: string) => path.join(seedsDirectory(), environment, kind, `${name}.json`);
 
   const forwardingTable = parseForwardingTableSeedDocument(readJson(seed('forwarding-tables', 'ftb'), 'table seed'));
+  const nameCore = parseNameCoreSeedDocument(readJson(seed('name-cores', 'nc'), 'name-core seed'));
   const seeds: NightlySeeds = {
     bridgeFactory: readJson(seed('bridge-factories', 'bfc'), 'bridge factory seed'),
     bridges: Object.fromEntries(
-      Object.keys(forwardingTable.rows).map(key => [
-        key,
-        parseSeedFile(readJson(seed('bridges', `brg-${key}`), 'bridge seed')),
-      ]),
+      sweepFeeRows(nameCore.sweepFees).map(key => [key, parseSeedFile(readJson(seed('bridges', `brg-${key}`), 'bridge seed'))]),
     ),
     forwardingTable,
+    nameCore,
     features: Object.fromEntries(
       config.features.map(key => [key, parseFeatureSeedFile(readJson(seed('features', `fea-${key}`), 'feature seed'))]),
     ),

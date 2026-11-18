@@ -655,12 +655,9 @@ function sipaDeploy(token: EthAddress) {
     ...sipaSweep(token),
     sipaFactory: EthAddress.random().toString() as Address,
     deployArgs: {
-      implementation: EthAddress.random().toString() as Address,
       intentHash: keccak256('0x1234'),
       recoveryCommitment: `0x${'77'.repeat(32)}` as Hex,
-      rollupVersion: 1n,
       resweepable: true,
-      forwardingTable: EthAddress.random().toString() as Address,
     },
   };
 }

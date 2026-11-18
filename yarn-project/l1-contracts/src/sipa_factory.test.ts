@@ -10,25 +10,21 @@ describe('computeSIPAAddress', () => {
   it.each([
     {
       args: {
-        implementation: '0x1111111111111111111111111111111111111111',
+        implementation: '0xCafac3dD18aC6c6e92c921884f9E4176737C052c',
         intentHash: '0x2222222222222222222222222222222222222222222222222222222222222222',
         recoveryCommitment: '0x0033333333333333333333333333333333333333333333333333333333333333',
-        rollupVersion: 679261766n,
         resweepable: true,
-        forwardingTable: '0x4444444444444444444444444444444444444444',
       },
-      expected: '0xBA531Aade969cE7417b054Ef3ca3F4d2d6c06031',
+      expected: '0xAFA6aD7563a21702F6D5924871Ee1474FB3a8F33',
     },
     {
       args: {
-        implementation: '0x5555555555555555555555555555555555555555',
+        implementation: '0xCafac3dD18aC6c6e92c921884f9E4176737C052c',
         intentHash: '0x0000000000000000000000000000000000000000000000000000000000000001',
         recoveryCommitment: '0x0000000000000000000000000000000000000000000000000000000000000002',
-        rollupVersion: 1n,
         resweepable: false,
-        forwardingTable: '0x6666666666666666666666666666666666666666',
       },
-      expected: '0xbE15065cBeF73907C9eb96a9bdE1641dC9A126DC',
+      expected: '0xC16dFD972fa79618Bfd7048d71A7C16f06675113',
     },
   ] as const)('returns the address that the factory predicts', ({ args, expected }) => {
     expect(computeSIPAAddress(factory, args)).toBe(getAddress(expected));

@@ -23,7 +23,6 @@ contract SIPACrossChainRecoveryForkTest is Test {
   address internal constant OWNER = address(0x8c5EE3f90cA6D24eD2e2c1817f0caEE89e521601);
   address internal constant MAINNET_FORWARDING_TABLE = address(0xF7AB);
   address internal constant MAINNET_NAME_REGISTRY = address(0x4A3E);
-  uint256 internal constant ROLLUP_VERSION = 4_248_422_647;
 
   bytes32 internal constant SHARED_SECRET_SALT = keccak256("shared-secret");
   bytes32 internal constant INTENT_HASH = keccak256("deposit-intent");
@@ -73,20 +72,22 @@ contract SIPACrossChainRecoveryForkTest is Test {
   }
 
   function _deploy() internal returns (address account, address sipa) {
-    DepositSIPAFactory depositSIPAFactory =
-      DepositSIPAFactory(_create2(DEPOSIT_SIPA_FACTORY_SALT, type(DepositSIPAFactory).creationCode));
+    IForwardingTable table = IForwardingTable(MAINNET_FORWARDING_TABLE);
+    DepositSIPAFactory depositSIPAFactory = DepositSIPAFactory(
+      _create2(DEPOSIT_SIPA_FACTORY_SALT, abi.encodePacked(type(DepositSIPAFactory).creationCode, abi.encode(table)))
+    );
     _create2(
       REGISTRATION_SIPA_FACTORY_SALT,
-      abi.encodePacked(type(RegistrationSIPAFactory).creationCode, abi.encode(INameRegistry(MAINNET_NAME_REGISTRY)))
+      abi.encodePacked(
+        type(RegistrationSIPAFactory).creationCode, abi.encode(INameRegistry(MAINNET_NAME_REGISTRY), table)
+      )
     );
     OxideAccountFactory accountFactory =
       OxideAccountFactory(_create2(DEPLOYMENT_SALT, type(OxideAccountFactory).creationCode));
 
     account = accountFactory.deploy(vm.addr(BOOTSTRAP_KEY));
     bytes32 recoveryCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(SHARED_SECRET_SALT, account);
-    sipa = depositSIPAFactory.deploySIPA(
-      INTENT_HASH, recoveryCommitment, ROLLUP_VERSION, false, IForwardingTable(MAINNET_FORWARDING_TABLE)
-    );
+    sipa = depositSIPAFactory.deploySIPA(INTENT_HASH, recoveryCommitment, false);
   }
 
   function _selectChain(uint256 chainId, string memory rpcEnv) internal {

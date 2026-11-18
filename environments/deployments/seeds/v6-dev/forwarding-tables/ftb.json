@@ -1,29 +1,3 @@
 {
-  "beneficiaryRow": "dai",
-  "rows": {
-    "dai": {
-      "factories": {
-        "deposit": {
-          "sweepTip": "250000000000000000",
-          "beneficiaryFee": "0"
-        },
-        "registration": {
-          "sweepTip": "500000000000000000",
-          "beneficiaryFee": "0"
-        },
-        "add_passkey": {
-          "sweepTip": "350000000000000000",
-          "beneficiaryFee": "0"
-        }
-      }
-    },
-    "susds": {
-      "factories": {
-        "deposit": {
-          "sweepTip": "250000000000000000",
-          "beneficiaryFee": "0"
-        }
-      }
-    }
-  }
+  "beneficiaryRow": "dai"
 }

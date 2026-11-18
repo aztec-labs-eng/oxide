@@ -7,6 +7,7 @@ import {AddPasskeySIPAFactory} from "@periphery/AddPasskeySIPAFactory.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
+import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 
 struct SIPAFactories {
   DepositSIPAFactory deposit;
@@ -15,12 +16,14 @@ struct SIPAFactories {
 }
 
 library SIPAFactoriesLib {
-  function deploy(INameRegistry nameRegistry, IOxideAccountFactory accountFactory, INamePortal namePortal)
-    internal
-    returns (SIPAFactories memory factories)
-  {
-    factories.deposit = new DepositSIPAFactory();
-    factories.registration = new RegistrationSIPAFactory(nameRegistry);
-    factories.addPasskey = new AddPasskeySIPAFactory(accountFactory, nameRegistry, namePortal);
+  function deploy(
+    INameRegistry nameRegistry,
+    IOxideAccountFactory accountFactory,
+    INamePortal namePortal,
+    IForwardingTable table
+  ) internal returns (SIPAFactories memory factories) {
+    factories.deposit = new DepositSIPAFactory(table);
+    factories.registration = new RegistrationSIPAFactory(nameRegistry, table);
+    factories.addPasskey = new AddPasskeySIPAFactory(accountFactory, nameRegistry, namePortal, table);
   }
 }

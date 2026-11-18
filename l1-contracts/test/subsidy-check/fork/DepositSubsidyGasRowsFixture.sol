@@ -86,12 +86,9 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     RelayerTransaction.requireIsolation();
     susdsPortal = IOxidePortal(address(_buildPortal(address(SUSDS))));
     steakusdcPortal = IOxidePortal(address(_buildPortal(address(STEAKUSDC))));
-    forwardingTable =
-      ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY, _daiRowFees());
     vm.startPrank(OWNER);
     forwardingTable.addRow(address(SUSDS), susdsPortal, _depositRowFees(SUSDS_DEPOSIT_SWEEP_TIP));
     forwardingTable.addRow(address(STEAKUSDC), steakusdcPortal, _depositRowFees(STEAKUSDC_DEPOSIT_SWEEP_TIP));
-    resolver.approveTable(forwardingTable);
     vm.stopPrank();
 
     registrationController = new RegistrationController(
@@ -353,16 +350,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     }
     return abi.encodeCall(
       DepositSubsidy.deployAndSweepForSubsidy,
-      (
-        forwardingTable,
-        _sipaFactory,
-        _recovery,
-        true,
-        address(_input),
-        address(operationExecutor),
-        _intentData,
-        _proofs
-      )
+      (_sipaFactory, _recovery, true, address(_input), address(operationExecutor), _intentData, _proofs)
     );
   }
 
@@ -397,7 +385,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     vm.stopPrank();
   }
 
-  function _daiRowFees() internal view returns (IForwardingTable.FactoryFees[] memory fees) {
+  function _daiRowFees() internal view override returns (IForwardingTable.FactoryFees[] memory fees) {
     fees = new IForwardingTable.FactoryFees[](2);
     fees[0] = IForwardingTable.FactoryFees({
       sipaFactory: address(depositSIPAFactory),
@@ -501,17 +489,11 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
   }
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
-    return DepositSIPA(
-      depositSIPAFactory.deploySIPA(
-        keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable
-      )
-    );
+    return DepositSIPA(depositSIPAFactory.deploySIPA(keccak256(_intent), _recoveryCommitment("recovery"), true));
   }
 
   function _predictDepositSIPA(bytes memory _intent) internal view returns (address) {
-    return depositSIPAFactory.predictSIPA(
-      keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable
-    );
+    return depositSIPAFactory.predictSIPA(keccak256(_intent), _recoveryCommitment("recovery"), true);
   }
 
   function _warmInbox(uint256 _n) internal {

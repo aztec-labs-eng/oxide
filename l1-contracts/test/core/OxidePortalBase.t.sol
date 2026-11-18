@@ -180,13 +180,15 @@ abstract contract OxidePortalBase is Test {
     nameRegistry = new NameRegistry(OWNER, OWNER);
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
     namePortal = new NamePortal(INameRegistry(address(nameRegistry)), IRegistry(address(registry)), accountFactory);
-    sipaFactories = SIPAFactoriesLib.deploy(INameRegistry(address(nameRegistry)), accountFactory, namePortal);
+    forwardingTable = ForwardingTableFixture.deployWithoutRows(ROLLUP_VERSION, TABLE_BENEFICIARY);
+    sipaFactories =
+      SIPAFactoriesLib.deploy(INameRegistry(address(nameRegistry)), accountFactory, namePortal, forwardingTable);
     depositSIPAFactory = sipaFactories.deposit;
     registrationSIPAFactory = sipaFactories.registration;
     addPasskeySIPAFactory = sipaFactories.addPasskey;
     depositSIPAImplementation = DepositSIPA(depositSIPAFactory.IMPLEMENTATION());
     registrationSIPAImplementation = RegistrationSIPA(registrationSIPAFactory.IMPLEMENTATION());
-    resolver = new Resolver(nameRegistry, depositSIPAFactory, mockResolverVerifier, OWNER);
+    resolver = new Resolver(nameRegistry, depositSIPAFactory, mockResolverVerifier);
     registrationController = new RegistrationController(
       INameRegistry(address(nameRegistry)),
       accountFactory,
@@ -212,10 +214,9 @@ abstract contract OxidePortalBase is Test {
       TEE_REGISTRY_L2_RECIPIENT
     );
     portal = _buildPortal(address(underlying));
-    forwardingTable =
-      ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY, sipaFactories);
-    vm.prank(OWNER);
-    resolver.approveTable(forwardingTable);
+    ForwardingTableFixture.listAndHandOver(
+      forwardingTable, IOxidePortal(address(portal)), ForwardingTableFixture.standardFees(sipaFactories), OWNER
+    );
     ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
     plainWithdrawalExecutor = new PlainWithdrawalExecutor(
       address(portal),

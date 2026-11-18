@@ -92,17 +92,22 @@ abstract contract RegistriesTestBase is Test {
     mockUnderlying = IERC20(makeAddr("mockUnderlying"));
     mockPortal = new MockPortal(mockUnderlying, ROLLUP_VERSION);
     nameRegistry = new NameRegistry(registryOwner, domainOwner);
+    forwardingTable = ForwardingTableFixture.deployWithoutRows(ROLLUP_VERSION, makeAddr("tableBeneficiary"));
     sipaFactories = SIPAFactoriesLib.deploy(
       INameRegistry(address(nameRegistry)),
       IOxideAccountFactory(makeAddr("accountFactory")),
-      INamePortal(makeAddr("namePortal"))
+      INamePortal(makeAddr("namePortal")),
+      forwardingTable
     );
     depositSIPAFactory = sipaFactories.deposit;
     registrationSIPAFactory = sipaFactories.registration;
     metadataRegistry = new AccountMetadataRegistry(nameRegistry);
-    resolver = new Resolver(nameRegistry, depositSIPAFactory, verifier, registryOwner);
-    forwardingTable = ForwardingTableFixture.deploy(
-      registryOwner, IOxidePortal(address(mockPortal)), makeAddr("tableBeneficiary"), sipaFactories
+    resolver = new Resolver(nameRegistry, depositSIPAFactory, verifier);
+    ForwardingTableFixture.listAndHandOver(
+      forwardingTable,
+      IOxidePortal(address(mockPortal)),
+      ForwardingTableFixture.standardFees(sipaFactories),
+      registryOwner
     );
     depositSIPAImplementation = DepositSIPA(depositSIPAFactory.IMPLEMENTATION());
     registrationSIPAImplementation = RegistrationSIPA(registrationSIPAFactory.IMPLEMENTATION());
@@ -111,7 +116,6 @@ abstract contract RegistriesTestBase is Test {
     nameRegistry.updateAccountMetadataRegistry(address(metadataRegistry));
     nameRegistry.updateResolver(address(resolver));
     nameRegistry.updateRegistrationController(registrationControllerAddr);
-    resolver.approveTable(forwardingTable);
     vm.stopPrank();
   }
 

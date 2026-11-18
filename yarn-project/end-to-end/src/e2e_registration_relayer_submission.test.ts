@@ -104,8 +104,6 @@ describe('e2e_registration_relayer_submission', () => {
   let nameRegistry: Address;
   let accountMetadataRegistry: Address;
   let registrationSIPAFactory: Address;
-  let registrationImplementation: EthAddress;
-  let forwardingTable: EthAddress;
   let depositSubsidy: EthAddress;
   let operationExecutor: EthAddress;
   let resolverOperator: EthAddress;
@@ -137,18 +135,17 @@ describe('e2e_registration_relayer_submission', () => {
     registrationSIPAFactory = rollupSetup.registrationSIPAFactory.toString() as Address;
     accountMetadataRegistry = await readAccountMetadataRegistry(publicClient, nameRegistry);
 
-    // A table that lists this suite's portal for the registration factory. A SIPA of the factory sweeps through it.
+    // The factories' table lists this suite's portal for the registration factory. A SIPA of the factory sweeps
+    // through it.
     const periphery = await deployDepositPeriphery(l1Client, {
       nameRegistry: rollupSetup.nameRegistry,
       depositSIPAFactory: rollupSetup.depositSIPAFactory,
       registrationSIPAFactory: rollupSetup.registrationSIPAFactory,
+      forwardingTable: rollupSetup.forwardingTable,
       portal: portal.portal.address,
       token: portal.token.address,
-      rollupVersion,
       resolverUrl: RESOLVER_URL,
     });
-    registrationImplementation = periphery.registrationSIPAImplementation;
-    forwardingTable = periphery.forwardingTable;
     resolverOperator = periphery.resolverOperator;
 
     // The registration policy: the portal underlying is the fee token, so a registration deposit flows through the
@@ -226,8 +223,6 @@ describe('e2e_registration_relayer_submission', () => {
       contracts: { nameRegistry, accountMetadataRegistry, registrationSIPAFactory, accountFactory },
       domainOwner,
       nonce: domainNonces.take(),
-      implementation: registrationImplementation.toString() as Address,
-      forwardingTable: forwardingTable.toString() as Address,
       resolverOperator: resolverOperator.toString() as Address,
       depositSubsidy: depositSubsidy.toString() as Address,
       operationExecutor: operationExecutor.toString() as Address,
@@ -386,13 +381,7 @@ describe('e2e_registration_relayer_submission', () => {
           address: registrationSIPAFactory,
           abi: ISIPAFactoryAbi,
           functionName: 'deploySIPA',
-          args: [
-            fixture.intentHash,
-            recoveryCommitment.toString() as Hex,
-            rollupVersion,
-            false,
-            forwardingTable.toString() as Address,
-          ],
+          args: [fixture.intentHash, recoveryCommitment.toString() as Hex, false],
         }),
       );
       await expect(

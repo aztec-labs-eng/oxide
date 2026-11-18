@@ -36,7 +36,7 @@ const GAS_ESTIMATE = 300_000n;
 // The intrinsic gas of the account call of `buildFixedAddition`.
 const INTRINSIC_GAS = 27_644n;
 // The SIPA and the user operation hash of `buildFixedAddition`.
-const SIPA: Address = '0x817ca47c3c8Cc7E803c9F5bE4fE9A84b3660c7e6';
+const SIPA: Address = '0x4Eef6E31429980701ebcB5DB124A1431f21FB17A';
 const USER_OP_HASH: Hex = '0x5b42c103c2db842b59a118afd6f3c9e9c8a9952086fc84b743e85c6f9220e21d';
 
 const AUTH_KEYS: AuthKeyEntry[] = [
@@ -81,7 +81,6 @@ describe('findPasskey', () => {
 describe('buildAddPasskeySipa', () => {
   const args = {
     addPasskeySIPAFactory: OWNER,
-    forwardingTable: OWNER,
     metadataRegistry: OWNER,
     namePortal: OWNER,
     rollupVersion: 1n,
@@ -216,21 +215,13 @@ function factoryClient(
 
 /** A factory that predicts the SIPA of its arguments from its implementation, as the deployed factory does. */
 function predictFromArgs({ address, args }: ContractRead): Promise<Address> {
-  const [intentHash, recoveryCommitment, rollupVersion, resweepable, forwardingTable] = args as [
-    Hex,
-    Hex,
-    bigint,
-    boolean,
-    Address,
-  ];
+  const [intentHash, recoveryCommitment, resweepable] = args as [Hex, Hex, boolean];
   return Promise.resolve(
     computeSIPAAddress(address, {
       implementation: IMPLEMENTATION,
       intentHash,
       recoveryCommitment,
-      rollupVersion,
       resweepable,
-      forwardingTable,
     }),
   );
 }
@@ -244,7 +235,6 @@ async function buildFixedAddition(
   try {
     return await buildAddPasskeySipa(publicClient, {
       addPasskeySIPAFactory: SIPA_FACTORY,
-      forwardingTable: '0x00000000000000000000000000000000000000f3',
       metadataRegistry: METADATA_REGISTRY,
       namePortal: NAME_PORTAL,
       rollupVersion: 1n,

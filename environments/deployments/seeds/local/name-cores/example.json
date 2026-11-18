@@ -8,6 +8,26 @@
       "deposit": "278000",
       "registration": "855000",
       "add_passkey": "820000"
+    },
+    "sweepFees": {
+      "deposit": {
+        "dai": {
+          "sweepTip": "250000",
+          "beneficiaryFee": "0"
+        }
+      },
+      "registration": {
+        "dai": {
+          "sweepTip": "500000",
+          "beneficiaryFee": "0"
+        }
+      },
+      "add_passkey": {
+        "dai": {
+          "sweepTip": "350000",
+          "beneficiaryFee": "0"
+        }
+      }
     }
   }
 }

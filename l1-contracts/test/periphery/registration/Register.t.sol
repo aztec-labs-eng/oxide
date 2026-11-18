@@ -4,7 +4,7 @@ import {RegistrationTestBase} from "./RegistrationTestBase.sol";
 import {NameRegistry} from "@periphery/NameRegistry.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
-import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
+import {DomainAuth, INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {SignedTerms, R1Install} from "@periphery/interfaces/IRegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
@@ -14,6 +14,7 @@ import {Errors} from "@periphery/Errors.sol";
 import {ForwardingTableFixture, REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {RegistrationSIPAFactory} from "@periphery/RegistrationSIPAFactory.sol";
 
 contract RegisterTest is RegistrationTestBase {
   uint256 internal constant DEPOSIT = 100 ether;
@@ -24,13 +25,15 @@ contract RegisterTest is RegistrationTestBase {
   }
 
   function _switchToNewTableWithRegistrationBeneficiaryFee(uint128 beneficiaryFee) internal {
-    IForwardingTable.FactoryFees[] memory fees = ForwardingTableFixture.standardFees(sipaFactories);
-    fees[1].beneficiaryFee = beneficiaryFee;
-    _switchToNewTable(fees);
-  }
-
-  function _switchToNewTable(IForwardingTable.FactoryFees[] memory _fees) internal {
-    forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY, _fees);
+    forwardingTable = ForwardingTableFixture.deployWithoutRows(ROLLUP_VERSION, TABLE_BENEFICIARY);
+    registrationSIPAFactory = new RegistrationSIPAFactory(INameRegistry(address(nameRegistry)), forwardingTable);
+    IForwardingTable.FactoryFees[] memory fees = new IForwardingTable.FactoryFees[](1);
+    fees[0] = IForwardingTable.FactoryFees({
+      sipaFactory: address(registrationSIPAFactory), beneficiaryFee: beneficiaryFee, sweepTip: REGISTRATION_SWEEP_TIP
+    });
+    ForwardingTableFixture.listAndHandOver(forwardingTable, IOxidePortal(address(portal)), fees, OWNER);
+    vm.prank(OWNER);
+    registrationController.setRegistrationFactory(address(registrationSIPAFactory), true);
   }
 
   function _sweepDefault() internal returns (SIPABase sipa, bytes memory registrationData) {

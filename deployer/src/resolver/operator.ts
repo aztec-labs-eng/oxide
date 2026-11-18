@@ -14,7 +14,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import {
   type ForwardingTableReceipt,
-  forwardingTableBridges,
+  forwardingTableBridge,
   readForwardingTable,
 } from '../forwarding_table/forwarding_table.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
@@ -51,7 +51,14 @@ import {
 } from '../lib/unit_record.js';
 import { type AccountsReceipt, readAccounts } from '../names/accounts.js';
 import { readJson, resolverOperator, writeJson } from '../names/common.js';
-import { type NameCoreReceipt, nameCoreSipaFactories, readNameCore, resolverPins } from '../names/name_core.js';
+import {
+  type NameCoreReceipt,
+  nameCoreBridges,
+  nameCoreSipaFactories,
+  nameCoreTableRows,
+  readNameCore,
+  resolverPins,
+} from '../names/name_core.js';
 import { checkOperatorRuntime } from './check_operator_runtime.js';
 import { waitForReceipt } from '../lib/l1_receipt.js';
 
@@ -117,8 +124,8 @@ type Resolved = {
   requires: Requires;
 };
 
-// The forwarding table an operator serves keys its fees by its name-core's factories. The channel must be on the
-// table's L2.
+// The operator serves the forwarding table that its name-core's SIPA factories pin. The channel must be on the table's
+// L2.
 export function resolveOperator(
   store: Store,
   accountsRef: CatalogRef,
@@ -131,14 +138,13 @@ export function resolveOperator(
   requireSatisfied(nameCore.requires.accounts, accountsRef, accounts, 'name-core is bound to other accounts');
   const forwardingTable = readForwardingTable(store, forwardingTableRef);
   requireSatisfied(
-    forwardingTable.requires.nameCore,
-    nameCoreRef,
-    nameCore,
-    'the forwarding table keys its fees by the factories of another name-core revision',
+    nameCore.requires.forwardingTable,
+    forwardingTableRef,
+    forwardingTable,
+    'the SIPA factories of name-core pin another forwarding table',
   );
   const channel = readRecord(store, channelUnit, channelRef) as ChannelReceipt;
-  const bridge = Object.values(forwardingTableBridges(store, forwardingTable))[0]!;
-  requireSameL2(channel, bridge, 'channel is on another L2 than the forwarding table');
+  requireSameL2(channel, forwardingTableBridge(store, forwardingTable), 'channel is on another L2 than the forwarding table');
   // The name-core's deposit subsidies pay only the sweeps its channel's executor relays.
   if (nameCore.requires.channel)
     requireSatisfied(nameCore.requires.channel, channelRef, channel, 'name-core is bound to another channel');
@@ -151,7 +157,7 @@ export function resolveOperator(
       accounts: dependency('identity', accountsRef, accounts),
       nameCore: dependency('exact', nameCoreRef, nameCore),
       // The entry names the table, which is fixed for its ID. The operator follows the exact name-core revision, and
-      // the table revision of that name-core.
+      // the table that its factories pin.
       forwardingTable: dependency('identity', forwardingTableRef, forwardingTable),
       channel: dependency('identity', channelRef, channel),
     },
@@ -202,12 +208,13 @@ export function prepareOperator(args: string[]): void {
   );
   requireAnchor(operatorUnit, current, { operator } as OperatorBody, resolved.requires);
   const region = stringField(process.env.AWS_REGION, 'AWS_REGION');
-  const bridges = Object.values(forwardingTableBridges(store, forwardingTable));
+  const bridges = Object.values(nameCoreBridges(store, nameCore));
   // A new watcher database starts scanning where the first deposits on a row's Portal can begin. An existing database
   // never rewinds its cursor, so a later bridge does not move it.
   const scanFloor = Math.min(...bridges.map(bridge => Number(bridge.portalDeployment.blockNumber)));
   requireValue(Number.isSafeInteger(scanFloor), 'invalid watcher scan floor');
-  const rows = Object.values(forwardingTable.rows);
+  const tableRows = nameCoreTableRows(nameCore);
+  const rows = Object.values(tableRows);
   const capacity = resolverGatewayCapacity(environment);
   const majorVersion = stringField(process.env.MAJOR_VERSION, 'MAJOR_VERSION');
   requireValue(/^[1-9][0-9]*$/.test(majorVersion), 'MAJOR_VERSION must be a positive integer');
@@ -218,7 +225,7 @@ export function prepareOperator(args: string[]): void {
     alarm_topic_arn: stringField(process.env.RESOLVER_ALARM_TOPIC_ARN, 'RESOLVER_ALARM_TOPIC_ARN'),
     deposit_token_addresses: rows.map(row => row.token),
     deposit_subsidies: Object.fromEntries(
-      Object.entries(nameCore.depositSubsidies).map(([key, subsidy]) => [forwardingTable.rows[key]!.token, subsidy]),
+      Object.entries(nameCore.depositSubsidies).map(([key, subsidy]) => [tableRows[key]!.token, subsidy]),
     ),
     watcher_scan_floor_block: scanFloor,
     // The watcher reads the SIPA contracts of earlier generations from the environment manifest, so it can sweep the

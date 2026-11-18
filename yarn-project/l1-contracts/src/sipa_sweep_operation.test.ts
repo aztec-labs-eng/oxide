@@ -24,19 +24,11 @@ const DEPOSIT_SUBSIDY = '0x3333333333333333333333333333333333333333' as Address;
 const EXECUTOR = '0x4444444444444444444444444444444444444444' as Address;
 const TOKEN = '0x5555555555555555555555555555555555555555' as Address;
 const IMPLEMENTATION = '0x6666666666666666666666666666666666666666' as Address;
-const FORWARDING_TABLE = '0x8888888888888888888888888888888888888888' as Address;
 const RECOVERY = `0x00${'77'.repeat(31)}` as Hex;
 const INTENT_DATA = encodeDepositIntentData(`0x${'ab'.repeat(32)}`);
 const INTENT_HASH = `0x${'cd'.repeat(32)}` as Hex;
 
-const DEPLOY_ARGS = {
-  implementation: IMPLEMENTATION,
-  intentHash: INTENT_HASH,
-  recoveryCommitment: RECOVERY,
-  rollupVersion: 4n,
-  resweepable: true,
-  forwardingTable: getAddress(FORWARDING_TABLE),
-};
+const DEPLOY_ARGS = { intentHash: INTENT_HASH, recoveryCommitment: RECOVERY, resweepable: true };
 const SWEEP_ARGS = { token: TOKEN, relayer: EXECUTOR, intentData: INTENT_DATA, proofs: '0x' as Hex };
 
 const BASE = {
@@ -63,7 +55,7 @@ describe('buildSipaDeployAndSweepOperation', () => {
     expect(operation.payoutToken.toString().toLowerCase()).toBe(TOKEN);
     expect(decodeFunctionData({ abi: DepositSubsidyAbi, data: `0x${operation.calldata.toString('hex')}` })).toEqual({
       functionName: 'deployAndSweepForSubsidy',
-      args: [getAddress(FORWARDING_TABLE), SIPA_FACTORY, RECOVERY, true, TOKEN, EXECUTOR, INTENT_DATA, '0x'],
+      args: [SIPA_FACTORY, RECOVERY, true, TOKEN, EXECUTOR, INTENT_DATA, '0x'],
     });
   });
 
@@ -107,7 +99,7 @@ describe('buildSipaDeployAndSweepOperation', () => {
     expect(deploy.allowFailure).toBe(true);
     expect(decodeFunctionData({ abi: ISIPAFactoryAbi, data: deploy.callData })).toEqual({
       functionName: 'deploySIPA',
-      args: [INTENT_HASH, RECOVERY, 4n, true, getAddress(FORWARDING_TABLE)],
+      args: [INTENT_HASH, RECOVERY, true],
     });
     expect(sweep.target).toBe(SIPA);
     expect(decodeFunctionData({ abi: SIPAAbi, data: sweep.callData })).toEqual({
@@ -182,11 +174,10 @@ describe('decodeSipaSweepOperation', () => {
   });
 
   test('reads the sweep and the deploy call inside a deploy-and-sweep batch', () => {
-    const { implementation: _, ...args } = DEPLOY_ARGS;
     expect(decodeSipaSweepOperation(buildSipaDeployAndSweepOperation(DEPLOY_BASE))).toEqual({
       sipa: SIPA,
       token: TOKEN,
-      deploy: { factory: SIPA_FACTORY, args },
+      deploy: { factory: SIPA_FACTORY, args: DEPLOY_ARGS },
     });
   });
 
@@ -195,7 +186,6 @@ describe('decodeSipaSweepOperation', () => {
     expect(decodeSipaSweepOperation(operation)).toBeUndefined();
     expect(decodeSubsidizedDeployAndSweep(operation)).toEqual({
       depositSubsidy: getAddress(DEPOSIT_SUBSIDY),
-      forwardingTable: getAddress(FORWARDING_TABLE),
       sipaFactory: SIPA_FACTORY,
       token: TOKEN,
       intentHash: keccak256(INTENT_DATA),

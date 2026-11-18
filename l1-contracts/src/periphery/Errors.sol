@@ -67,6 +67,7 @@ library Errors {
   error RegistrationSIPA__BalanceBelowBeneficiaryFee(uint256 balance, uint256 beneficiaryFee);
 
   error SIPAFactoryBase__RecoveryCommitmentTooLarge(bytes32 recoveryCommitment);
+  error SIPAFactoryBase__ZeroForwardingTable();
 
   error ForwardingTable__ZeroPortal();
   error ForwardingTable__NoFactories();
@@ -81,15 +82,13 @@ library Errors {
   error ForwardingTable__RollupVersionMismatch(uint256 portalVersion, uint256 tableVersion);
 
   error Resolver__UnsupportedResolverFunction(bytes4 selector);
-  error Resolver__TableNotApproved(address table);
   error Resolver__MalformedResolveData();
-  error Resolver__RollupVersionMismatch(uint256 resolverOperatorVersion, uint256 userVersion);
+  error Resolver__RollupVersionMismatch(uint256 tableVersion, uint256 userVersion);
   error Resolver__InvalidProof();
   error Resolver__StaleProof(uint32 proofDay, uint32 currentDay);
   error Resolver__UserRecordMismatch();
   error Resolver__ResolverOperatorRecordMismatch();
   error Resolver__SIPAMismatch(address expected, address actual);
-  error Resolver__ZeroTable();
   error Resolver__UserNotFound();
 
   error NameRegistry__EmptyNameHash();

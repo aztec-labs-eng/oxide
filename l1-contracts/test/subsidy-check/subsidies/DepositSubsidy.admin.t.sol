@@ -34,7 +34,6 @@ contract DepositSubsidyAdminTest is OxidePortalBase {
     assertEq(sm.PORTAL(), address(portal));
     assertEq(address(sm.EXECUTOR()), address(operationExecutor));
     assertEq(address(sm.TOKEN()), address(underlying));
-    assertEq(sm.ROLLUP_VERSION(), portal.ROLLUP_VERSION());
   }
 
   function test_GivenConstructed_ThenPriceFeedStored() external {

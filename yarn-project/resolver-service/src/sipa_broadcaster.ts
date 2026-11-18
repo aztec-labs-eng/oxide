@@ -19,6 +19,7 @@ import {
   encodeDepositIntentData,
   isContractDeployed,
   readForwardingTableRow,
+  readSIPAFactoryTable,
 } from '@oxide/l1-contracts';
 import type { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
@@ -91,6 +92,8 @@ export class SipaBroadcaster {
   /** Whether a subsidy lists a factory, keyed by subsidy and factory. A listing is add-only. */
   private readonly listedFactories = new Map<string, boolean>();
   private readonly generations = new Map<string, SipaGeneration>();
+  /** The forwarding table of each deposit factory. A factory pins its table. */
+  private readonly factoryTables = new Map<string, Promise<Address>>();
   private readonly l2Tokens = new Map<string, OxideTokenContract>();
 
   constructor(
@@ -140,15 +143,11 @@ export class SipaBroadcaster {
    * its payout token. The recipient gets one event on the L2 token of each portal that a sweep reaches.
    */
   async broadcast(record: ResolutionRecord, tokens: EthAddress[]): Promise<TxHash> {
-    const forwardingTable = record.forwardingTable;
-    if (!forwardingTable) {
-      throw new Error(`sipa ${record.sipa} has no forwarding table; it predates the table and needs a recovery`);
-    }
     const chainId = BigInt(await this.deps.publicClient.getChainId());
     const intentData = encodeDepositIntentData(record.recipientCommitment);
     const intentHash = keccak256(intentData);
-    const generation = await this.#generationOf(record, forwardingTable, intentHash, chainId);
-    const routed = await this.#route(record.sipa, generation, forwardingTable, tokens, chainId);
+    const generation = await this.#generationOf(record, intentHash, chainId);
+    const { routed, forwardingTable } = await this.#route(record.sipa, generation, tokens, chainId);
     if (routed.length === 0) {
       throw new Error(`sipa ${record.sipa} has no funded token that forwarding table ${forwardingTable} lists`);
     }
@@ -186,9 +185,7 @@ export class SipaBroadcaster {
               implementation: generation.depositImplementation.toString() as Address,
               intentHash,
               recoveryCommitment: record.recoveryCommitment,
-              rollupVersion: record.rollupVersion,
               resweepable: true,
-              forwardingTable: forwardingTable.toString() as Address,
             },
           });
     };
@@ -216,12 +213,7 @@ export class SipaBroadcaster {
    * it deploys it. Never falls back to the current generation: a sweep with the wrong generation deploys another address
    * or reverts.
    */
-  async #generationOf(
-    record: ResolutionRecord,
-    forwardingTable: EthAddress,
-    intentHash: Hex,
-    chainId: bigint,
-  ): Promise<SipaGeneration> {
+  async #generationOf(record: ResolutionRecord, intentHash: Hex, chainId: bigint): Promise<SipaGeneration> {
     const current = await this.#currentGeneration();
     const all = async (refresh: boolean) =>
       mergeGenerations(
@@ -235,13 +227,7 @@ export class SipaBroadcaster {
       const generations = known.depositSIPAFactory.equals(this.deps.depositSIPAFactory) ? current : await all(false);
       return generations.find(generation => sameGeneration(generation, known)) ?? known;
     }
-    const args = {
-      intentHash,
-      recoveryCommitment: record.recoveryCommitment,
-      rollupVersion: record.rollupVersion,
-      resweepable: true,
-      forwardingTable: forwardingTable.toString() as Address,
-    };
+    const args = { intentHash, recoveryCommitment: record.recoveryCommitment, resweepable: true };
     const find = (generations: SipaGeneration[]) =>
       generations.find(generation =>
         EthAddress.fromString(
@@ -399,19 +385,18 @@ export class SipaBroadcaster {
   }
 
   /**
-   * The portal of each token for a deposit. The SIPA swaps some tokens before it reads the table, so the table row is
-   * the row of the payout token, for the deposit factory of `generation`. A token whose payout token the table does not
-   * list is left out: its sweep reverts.
+   * The portal of each token for a deposit, from the forwarding table of the deposit factory of `generation`. The SIPA
+   * swaps some tokens before it reads the table, so the table row is the row of the payout token. A token whose payout
+   * token the table does not list is left out: its sweep reverts.
    */
   async #route(
     sipa: EthAddress,
     generation: SipaGeneration,
-    forwardingTable: EthAddress,
     tokens: EthAddress[],
     chainId: bigint,
-  ): Promise<RoutedToken[]> {
+  ): Promise<{ routed: RoutedToken[]; forwardingTable: Address }> {
     const payoutTokens = tokens.map(token => depositPayoutTokenFor(chainId, token));
-    const table = forwardingTable.toString() as Address;
+    const table = await this.#tableOf(generation.depositSIPAFactory);
     const rows = await Promise.all(
       payoutTokens.map(payoutToken =>
         readForwardingTableRow(
@@ -429,12 +414,22 @@ export class SipaBroadcaster {
       if (row) {
         routed.push({ token, payoutToken, portal: EthAddress.fromString(row.portal) });
       } else {
-        this.log.warn(
-          `forwarding table ${forwardingTable} lists no deposit of ${payoutToken}; sipa ${sipa} keeps ${token}`,
-        );
+        this.log.warn(`forwarding table ${table} lists no deposit of ${payoutToken}; sipa ${sipa} keeps ${token}`);
       }
     });
-    return routed;
+    return { routed, forwardingTable: table };
+  }
+
+  /** Read the forwarding table of `factory` once, then reuse it. A failed read is not kept. */
+  #tableOf(factory: EthAddress): Promise<Address> {
+    const key = addressKey(factory);
+    let table = this.factoryTables.get(key);
+    if (!table) {
+      table = readSIPAFactoryTable(this.deps.publicClient, factory.toString() as Address);
+      this.factoryTables.set(key, table);
+      table.catch(() => this.factoryTables.delete(key));
+    }
+    return table;
   }
 
   /** Read and register each portal's L2 token on first use, then reuse it. */

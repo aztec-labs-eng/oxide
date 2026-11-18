@@ -11,7 +11,6 @@ import {Math} from "@oz/utils/math/Math.sol";
 import {ISIPA} from "./interfaces/ISIPA.sol";
 import {IOperationExecutor} from "./interfaces/IOperationExecutor.sol";
 import {ISIPAFactory} from "./interfaces/ISIPAFactory.sol";
-import {IForwardingTable} from "./interfaces/IForwardingTable.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {USDC, USDT} from "./ThreePoolLib.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
@@ -67,7 +66,6 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   address public immutable PORTAL;
   IERC20 public immutable TOKEN;
   uint8 public immutable TOKEN_DECIMALS;
-  uint256 public immutable ROLLUP_VERSION;
 
   IOperationExecutor public immutable EXECUTOR;
 
@@ -80,7 +78,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   uint256 public constant SWEEP_GAS_SWAP_USDC_HOP = 132_000;
   uint256 public constant SWEEP_GAS_SWAP_USDT_HOP = 136_000;
 
-  uint256 public constant SWEEP_GAS_DEPLOY_ALLOWANCE = 82_000;
+  uint256 public constant SWEEP_GAS_DEPLOY_ALLOWANCE = 60_000;
 
   // solhint-disable oxide/no-comments
   // Gas of a relayer transaction that no meter reads.
@@ -128,7 +126,6 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     IERC20 token = IOxidePortal(_portal).UNDERLYING();
     TOKEN = token;
     TOKEN_DECIMALS = IERC20Metadata(address(token)).decimals();
-    ROLLUP_VERSION = IOxidePortal(_portal).ROLLUP_VERSION();
     PRICE_FEED = _priceFeed;
     for (uint256 i = 0; i < _initialCeilings.length; i++) {
       _setSweepGasCeiling(_initialCeilings[i].sipaFactory, _initialCeilings[i].gas);
@@ -152,7 +149,6 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   }
 
   function deployAndSweepForSubsidy(
-    IForwardingTable _table,
     ISIPAFactory _sipaFactory,
     bytes32 _recoveryCommitment,
     bool _resweepable,
@@ -164,7 +160,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     Meter memory meter = _openMeter(gasleft(), _relayer);
     address sipa;
     (sipa, meter.deployed) =
-      _deploySIPAIfAbsent(_table, _sipaFactory, keccak256(_intentData), _recoveryCommitment, _resweepable);
+      _deploySIPAIfAbsent(_sipaFactory, keccak256(_intentData), _recoveryCommitment, _resweepable);
     subsidy = _sweepForSubsidy(_sipaFactory, ISIPA(sipa), _token, _relayer, _intentData, _proofs, meter);
   }
 
@@ -235,7 +231,6 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   }
 
   function _deploySIPAIfAbsent(
-    IForwardingTable _table,
     ISIPAFactory _sipaFactory,
     bytes32 _intentHash,
     bytes32 _recoveryCommitment,
@@ -243,11 +238,11 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
   ) internal returns (address sipa, bool deployed) {
     require($sweepGasCeilings[_sipaFactory].listed, Errors.DepositSubsidy__FactoryNotListed(address(_sipaFactory)));
 
-    sipa = _sipaFactory.predictSIPA(_intentHash, _recoveryCommitment, ROLLUP_VERSION, _resweepable, _table);
+    sipa = _sipaFactory.predictSIPA(_intentHash, _recoveryCommitment, _resweepable);
 
     deployed = sipa.code.length == 0;
     if (deployed) {
-      _sipaFactory.deploySIPA(_intentHash, _recoveryCommitment, ROLLUP_VERSION, _resweepable, _table);
+      _sipaFactory.deploySIPA(_intentHash, _recoveryCommitment, _resweepable);
     }
   }
 

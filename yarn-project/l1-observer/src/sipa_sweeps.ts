@@ -65,7 +65,6 @@ interface EntryRef {
   label: string;
   sipaFactories: Address[];
   depositSubsidy: Address;
-  rollupVersion: bigint;
   chainId: bigint;
 }
 
@@ -135,7 +134,6 @@ function entryRefOf(deployment: Deployment): EntryRef | undefined {
     label: deployment.label,
     sipaFactories,
     depositSubsidy: deployment.depositSubsidy,
-    rollupVersion: BigInt(deployment.rollupVersion),
     chainId: BigInt(deployment.chainId),
   };
 }
@@ -204,9 +202,7 @@ async function subsidizedSweep(scan: Scan, operation: BroadcastL1Operation): Pro
   const args = {
     intentHash: call.intentHash,
     recoveryCommitment: call.recoveryCommitment,
-    rollupVersion: entry.rollupVersion,
     resweepable: call.resweepable,
-    forwardingTable: call.forwardingTable,
   };
   const [listed] = await scan.client.readContract({
     address: call.depositSubsidy,
@@ -296,10 +292,17 @@ async function sweepRouting(
 ): Promise<{ table: Address; sipaFactory: Address } | undefined> {
   const { deploy } = sweep;
   try {
+    if (deploy !== undefined) {
+      const table = await client.readContract({
+        address: deploy.factory,
+        abi: ISIPAFactoryAbi,
+        functionName: 'FORWARDING_TABLE',
+      });
+      return { table, sipaFactory: deploy.factory };
+    }
     const [table, sipaFactory] = await Promise.all([
-      deploy?.args.forwardingTable ??
-        client.readContract({ address: sweep.sipa, abi: SIPAAbi, functionName: 'forwardingTable' }),
-      deploy?.factory ?? client.readContract({ address: sweep.sipa, abi: SIPAAbi, functionName: 'SIPA_FACTORY' }),
+      client.readContract({ address: sweep.sipa, abi: SIPAAbi, functionName: 'FORWARDING_TABLE' }),
+      client.readContract({ address: sweep.sipa, abi: SIPAAbi, functionName: 'SIPA_FACTORY' }),
     ]);
     return { table, sipaFactory };
   } catch (error) {

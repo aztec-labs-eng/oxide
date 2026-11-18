@@ -9,6 +9,7 @@ import {SIPABase} from "@periphery/SIPABase.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
+import {Clones} from "@oz/proxy/Clones.sol";
 
 import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
 import {MockPortal} from "@test/mocks/MockPortal.sol";
@@ -38,18 +39,16 @@ contract RoguePortal {
 contract SIPAPlumbingBindingTest is RegistrationTestBase {
   address internal attacker = makeAddr("attacker");
 
-  function test_GivenTheCloneArgs_ThenTheyNameOnlyTheTable() external {
+  function test_GivenTheCloneArgs_ThenTheTableIsTheFactorys() external {
     bytes memory intent = _depositIntent("shape");
     DepositSIPA sipa = _depositSIPA(intent);
 
     assertEq(
-      abi.encode(
-        SIPABase.Args(keccak256(intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable)
-      )
-      .length,
-      5 * 32
+      Clones.fetchCloneArgs(address(sipa)),
+      abi.encode(SIPABase.Args(keccak256(intent), _recoveryCommitment("recovery"), true))
     );
-    assertEq(address(sipa.forwardingTable()), address(forwardingTable));
+    assertEq(address(sipa.FORWARDING_TABLE()), address(depositSIPAFactory.FORWARDING_TABLE()));
+    assertEq(address(sipa.FORWARDING_TABLE()), address(forwardingTable));
     (IOxidePortal portal_, uint256 sweepTip,) = sipa.route(address(underlying));
     assertEq(address(portal_), address(portal));
     assertEq(sweepTip, DEPOSIT_SWEEP_TIP);
@@ -96,9 +95,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     uint256 stake = REGISTRATION_MIN + REGISTRATION_FEE;
     underlying.mint(attacker, stake);
     SIPABase front = SIPABase(
-      registrationSIPAFactory.deploySIPA(
-        keccak256(registrationData), _recoveryCommitment("attackerRecovery"), ROLLUP_VERSION, true, forwardingTable
-      )
+      registrationSIPAFactory.deploySIPA(keccak256(registrationData), _recoveryCommitment("attackerRecovery"), true)
     );
     assertNotEq(address(front), address(victim));
     assertTrue(registrationSIPAFactory.isSIPA(address(front)), "provenance alone still admits it");
@@ -119,9 +116,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   }
 
   function test_GivenAFactoryClone_ThenItsImplementationIsReadBackExactly() external {
-    address clone = depositSIPAFactory.deploySIPA(
-      keccak256("offset"), _recoveryCommitment("r"), ROLLUP_VERSION, true, forwardingTable
-    );
+    address clone = depositSIPAFactory.deploySIPA(keccak256("offset"), _recoveryCommitment("r"), true);
     assertEq(
       depositSIPAFactory.cloneImplementation(clone),
       depositSIPAFactory.IMPLEMENTATION(),
@@ -134,11 +129,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   }
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
-    return DepositSIPA(
-      depositSIPAFactory.deploySIPA(
-        keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable
-      )
-    );
+    return DepositSIPA(depositSIPAFactory.deploySIPA(keccak256(_intent), _recoveryCommitment("recovery"), true));
   }
 
   function _sweepRegistrationAsAttacker(SIPABase _sipa, bytes memory _registrationData) internal {

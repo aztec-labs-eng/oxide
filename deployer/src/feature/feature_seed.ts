@@ -168,7 +168,7 @@ export function readFeatureSeedFile(environment: unknown, featureId: unknown): F
   return parseFeatureSeedFile(parseJson(readFileSync(featureSeedPath(environment, featureId)), 'feature seed'));
 }
 
-// A feature seed file. A role names a bridge key, such as a forwarding-table row, not a bridge ID.
+// A feature seed file. A role names a bridge key, such as a row of an app, not a bridge ID.
 export function parseFeatureSeedFile(value: unknown): FeatureSeedFile {
   const file = record(value, 'feature seed');
   const keys = record(file.bridges, 'feature bridges');

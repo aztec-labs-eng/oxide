@@ -2,9 +2,6 @@
 pragma solidity >=0.8.27;
 import {RegistrationTestBase} from "@test/periphery/registration/RegistrationTestBase.sol";
 import {RegistrationRouter} from "@periphery/RegistrationRouter.sol";
-import {RegistrationSIPAFactory} from "@periphery/RegistrationSIPAFactory.sol";
-import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
-import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
@@ -29,7 +26,6 @@ contract RegistrationRouterTest is RegistrationTestBase {
   {
     p.sipaFactory = registrationSIPAFactory;
     p.recoveryCommitment = _recoveryCommitment("recovery");
-    p.forwardingTable = forwardingTable;
     p.resweepable = true;
     p.token = address(underlying);
     p.amount = amount;
@@ -96,6 +92,5 @@ contract RegistrationRouterTest is RegistrationTestBase {
     address sipa = router.register(p);
 
     assertEq(SIPABase(sipa).intentHash(), keccak256(registrationData));
-    assertEq(address(SIPABase(sipa).forwardingTable()), address(forwardingTable));
   }
 }

@@ -57,6 +57,8 @@ contract MockDepositPortal {
 }
 
 contract FeeRoutingSIPA is SIPABase {
+  constructor(IForwardingTable table) SIPABase(table) {}
+
   function _execute(address token, bytes calldata intentData, bytes calldata)
     internal
     pure
@@ -74,7 +76,8 @@ contract DepositSIPATest is Test {
     return SIPAFactoriesLib.deploy(
       INameRegistry(makeAddr("nameRegistry")),
       IOxideAccountFactory(makeAddr("accountFactory")),
-      INamePortal(makeAddr("namePortal"))
+      INamePortal(makeAddr("namePortal")),
+      table
     );
   }
 
@@ -110,15 +113,9 @@ contract DepositSIPATest is Test {
   function setUp() public {
     token = new TestERC20("Test", "TST", address(this));
     portal = new MockDepositPortal(IERC20(address(token)), ROLLUP_VERSION);
+    table = ForwardingTableFixture.deployWithoutRows(ROLLUP_VERSION, makeAddr("tableBeneficiary"));
     sipaFactories = _deploySIPAFactories();
-    table = new ForwardingTable(
-      ForwardingTableFixture.args(
-        address(this),
-        ROLLUP_VERSION,
-        makeAddr("tableBeneficiary"),
-        ForwardingTableFixture.standardRows(IOxidePortal(address(portal)), sipaFactories)
-      )
-    );
+    table.addRow(address(token), IOxidePortal(address(portal)), ForwardingTableFixture.standardFees(sipaFactories));
     IForwardingTable.FactoryFees[] memory selfFees = new IForwardingTable.FactoryFees[](1);
     selfFees[0] =
       IForwardingTable.FactoryFees({sipaFactory: address(this), beneficiaryFee: 0, sweepTip: DEPOSIT_SWEEP_TIP});
@@ -191,26 +188,19 @@ contract DepositSIPATest is Test {
   }
 
   function _deploy(bytes32 recoveryCommitment) internal returns (DepositSIPA) {
-    return _deployWithArgs(recoveryCommitment, ROLLUP_VERSION, true);
+    return _deployWithArgs(recoveryCommitment, true);
   }
 
   function _deployForAccount() internal returns (DepositSIPA) {
-    return _deployWithArgs(
-      RecoveryCommitmentLib.deriveRecoveryCommitment(SHARED_SECRET_SALT, address(account)), ROLLUP_VERSION, true
-    );
+    return _deployWithArgs(RecoveryCommitmentLib.deriveRecoveryCommitment(SHARED_SECRET_SALT, address(account)), true);
   }
 
-  function _deployWithArgs(bytes32 recoveryCommitment, uint256 rollupVersion, bool resweepable)
-    internal
-    returns (DepositSIPA)
-  {
+  function _deployWithArgs(bytes32 recoveryCommitment, bool resweepable) internal returns (DepositSIPA) {
     bytes memory args = abi.encode(
       SIPABase.Args({
         intentHash: keccak256(_intentData(RECIPIENT_HASH)),
         recoveryCommitment: recoveryCommitment,
-        rollupVersion: rollupVersion,
-        resweepable: resweepable,
-        table: table
+        resweepable: resweepable
       })
     );
     return DepositSIPA(Clones.cloneWithImmutableArgs(address(implementation), args));
@@ -263,7 +253,7 @@ contract DepositSIPATest is Test {
   }
 
   function test_nonResweepableSecondSweepReverts() public {
-    DepositSIPA deposit = _deployWithArgs(keccak256("recovery"), ROLLUP_VERSION, false);
+    DepositSIPA deposit = _deployWithArgs(keccak256("recovery"), false);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
     _sweep(deposit);
     assertTrue(deposit.swept());
@@ -274,9 +264,8 @@ contract DepositSIPATest is Test {
   }
 
   function test_nonResweepableRecoverAfterSweep() public {
-    DepositSIPA deposit = _deployWithArgs(
-      RecoveryCommitmentLib.deriveRecoveryCommitment(SHARED_SECRET_SALT, address(account)), ROLLUP_VERSION, false
-    );
+    DepositSIPA deposit =
+      _deployWithArgs(RecoveryCommitmentLib.deriveRecoveryCommitment(SHARED_SECRET_SALT, address(account)), false);
     token.mint(address(deposit), DEPOSIT_AMOUNT);
     _sweep(deposit);
 
@@ -291,17 +280,9 @@ contract DepositSIPATest is Test {
     assertEq(token.balanceOf(target), DEPOSIT_AMOUNT);
   }
 
-  function test_sweepRevertsOnRollupVersionMismatch() public {
-    DepositSIPA deposit = _deployWithArgs(keccak256("recovery"), ROLLUP_VERSION + 1, true);
-    token.mint(address(deposit), DEPOSIT_AMOUNT);
-
-    vm.expectRevert(Errors.SIPA__RollupVersionMismatch.selector);
-    _sweep(deposit);
-  }
-
   function test_theCloneReadsItsPlumbingFromItsTable() public {
     DepositSIPA deposit = _deploy(keccak256("recovery"));
-    assertEq(address(deposit.forwardingTable()), address(table));
+    assertEq(address(deposit.FORWARDING_TABLE()), address(table));
     (IOxidePortal portal_, uint256 sweepTip, uint256 beneficiaryFee) = deposit.route(address(token));
     assertEq(address(portal_), address(portal));
     assertEq(sweepTip, fee);
@@ -334,14 +315,10 @@ contract DepositSIPATest is Test {
   function _feeRoutingSIPA(bytes memory intentData) internal returns (SIPABase) {
     return SIPABase(
       Clones.cloneWithImmutableArgs(
-        address(new FeeRoutingSIPA()),
+        address(new FeeRoutingSIPA(table)),
         abi.encode(
           SIPABase.Args({
-            intentHash: keccak256(intentData),
-            recoveryCommitment: keccak256("recovery"),
-            rollupVersion: ROLLUP_VERSION,
-            resweepable: true,
-            table: table
+            intentHash: keccak256(intentData), recoveryCommitment: keccak256("recovery"), resweepable: true
           })
         )
       )
@@ -544,7 +521,8 @@ contract DepositSIPAStableSettleTest is Test {
     return SIPAFactoriesLib.deploy(
       INameRegistry(makeAddr("nameRegistry")),
       IOxideAccountFactory(makeAddr("accountFactory")),
-      INamePortal(makeAddr("namePortal"))
+      INamePortal(makeAddr("namePortal")),
+      table
     );
   }
 
@@ -570,15 +548,9 @@ contract DepositSIPAStableSettleTest is Test {
     MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000e18);
 
     daiPortal = new MockDepositPortal(DAI, ROLLUP_VERSION);
+    table = ForwardingTableFixture.deployWithoutRows(ROLLUP_VERSION, makeAddr("tableBeneficiary"));
     sipaFactories = _deploySIPAFactories();
-    table = new ForwardingTable(
-      ForwardingTableFixture.args(
-        address(this),
-        ROLLUP_VERSION,
-        makeAddr("tableBeneficiary"),
-        ForwardingTableFixture.standardRows(IOxidePortal(address(daiPortal)), sipaFactories)
-      )
-    );
+    table.addRow(address(DAI), IOxidePortal(address(daiPortal)), ForwardingTableFixture.standardFees(sipaFactories));
     implementation = DepositSIPA(sipaFactories.deposit.IMPLEMENTATION());
   }
 
@@ -704,13 +676,7 @@ contract DepositSIPAStableSettleTest is Test {
 
   function _sipa() internal returns (DepositSIPA) {
     bytes memory args = abi.encode(
-      SIPABase.Args({
-        intentHash: keccak256(_intent()),
-        recoveryCommitment: keccak256("recovery"),
-        rollupVersion: ROLLUP_VERSION,
-        resweepable: true,
-        table: table
-      })
+      SIPABase.Args({intentHash: keccak256(_intent()), recoveryCommitment: keccak256("recovery"), resweepable: true})
     );
     return DepositSIPA(Clones.cloneWithImmutableArgs(address(implementation), args));
   }

@@ -20,8 +20,7 @@ import {Errors} from "@periphery/Errors.sol";
  * funded and is waiting to be swept. A new portal or a change in fees for a listed row would need a new table, and
  * therefore new SIPA addresses would be generated.
  * NOTE: The owner fully controls the beneficiary address and fee terms for new tokens that don't yet have a row
- * on the table. Anyone can deploy a table. The Resolver gives out deposit addresses only on a table that its owner
- * approves.
+ * on the table. Anyone can deploy a table.
  */
 // solhint-enable oxide/no-comments
 

@@ -23,7 +23,9 @@ import {
   parseNameCoreSeedDocument,
   planRegistrationFactories,
   registrationResources,
+  requireSeedRows,
   rowResources,
+  targetTableRows,
 } from '../names/name_core.js';
 import {
   type ForwardingTableBody,
@@ -31,7 +33,6 @@ import {
   forwardingTableUnit,
   parseForwardingTableSeedDocument,
   resolveForwardingTable,
-  targetRow,
 } from '../forwarding_table/forwarding_table.js';
 import { operatorUnit, resolveOperator } from '../resolver/operator.js';
 import { channelUnit } from '../channel/channel_record.js';
@@ -47,6 +48,7 @@ import {
   portal,
   sipaContracts,
   sipaFactories,
+  tableRowsOf,
 } from './fixtures.js';
 
 type Json = Record<string, unknown>;
@@ -58,6 +60,8 @@ const fees = {
   registrationFee: '20',
 };
 const sweepGasCeilings = { deposit: '290000', registration: '810000', add_passkey: '820000' };
+const tip = (sweepTip: string, beneficiaryFee = '0') => ({ sweepTip, beneficiaryFee });
+const sweepFees = { deposit: { dai: tip('1') }, registration: { dai: tip('2') } };
 
 // A bridge at `bridgePortal`, with its L2 token bound to that Portal.
 function bridgeAt(store: ReturnType<typeof memoryStore>, id: string, bridgePortal: string) {
@@ -90,10 +94,23 @@ function units() {
   const bridge = addBridge(store, 'brg-dai-v1');
   const channelRef = addChannel(store, 'chn-v1');
   type BridgeRefs = Record<string, typeof bridge.ref>;
-  const nameCoreCandidate = (accounts = accountsRef, values: Json = {}, bridges: BridgeRefs = { dai: bridge.ref }) => ({
+  // The table deploys before name-core, whose SIPA factories pin it.
+  const tableCandidate = (values: Json = {}) =>
+    forwardingTableCandidate(store, { key: 'dai', ref: bridge.ref }, values) as never as ForwardingTableBody & {
+      stage: string;
+      requires: Requires;
+    };
+  const tableRef = store.addRecord(forwardingTableUnit, 'ftb-v1', tableCandidate());
+  const nameCoreCandidate = (
+    accounts = accountsRef,
+    values: Json = {},
+    bridges: BridgeRefs = { dai: bridge.ref },
+    table = tableRef,
+  ) => ({
     stage: 'deployed',
     requires: {
       accounts: dependsOn(store, 'identity', accounts),
+      forwardingTable: dependsOn(store, 'identity', table),
       ...Object.fromEntries(
         Object.entries(bridges).map(([key, ref]) => [`bridge:${key}`, dependsOn(store, 'identity', ref)]),
       ),
@@ -103,7 +120,8 @@ function units() {
     initialBeneficiary: owner,
     feeTokenFunder: hex('f', 40),
     depositSubsidies: {},
-    seed: { ...fees, sweepGasCeilings },
+    tableRows: tableRowsOf(Object.fromEntries(Object.keys(bridges).map(key => [key, { id: `brg-${key}-v1` }]))),
+    seed: { ...fees, sweepGasCeilings, sweepFees },
     registrationFactories: [sipaFactories.registration],
     contracts: {
       ...sipaContracts,
@@ -118,15 +136,6 @@ function units() {
     ...values,
   });
   const nameCoreRef = store.addRecord(nameCoreUnit, 'nc-v1', nameCoreCandidate());
-  type Rows = Parameters<typeof forwardingTableCandidate>[1];
-  const daiRow = { dai: { ref: bridge.ref, id: 'brg-dai-v1' } };
-  const tableCandidate = (rows: Rows = daiRow, values: Json = {}, nameCore = nameCoreRef) =>
-    forwardingTableCandidate(store, rows, nameCore, values) as never as ForwardingTableBody & {
-      stage: string;
-      requires: Requires;
-      rows: Record<string, Json>;
-    };
-  const tableRef = store.addRecord(forwardingTableUnit, 'ftb-v1', tableCandidate());
   return {
     store,
     accountsCandidate,
@@ -135,50 +144,64 @@ function units() {
     channelRef,
     nameCoreCandidate,
     nameCoreRef,
-    daiRow,
     tableCandidate,
     tableRef,
   };
 }
 
-test('the name-core seed holds the fee token, the registration terms and the sweep gas ceilings', () => {
-  const seed = { ...fees, sweepGasCeilings };
+test('the name-core seed holds the fee token, the registration terms, the sweep gas ceilings and the sweep fees', () => {
+  const terms = { ...fees, sweepFees };
+  const seed = { ...terms, sweepGasCeilings };
   const lists = { droppedRegistrationFactories: [] };
   assert.deepEqual(parseNameCoreSeedDocument({ deployment: seed }), { ...seed, ...lists });
   assert.throws(() => parseNameCoreSeedDocument({ deployment: fees }), /missing or unexpected/);
-  // A revision recorded before the seed held the ceilings still parses.
+  // A revision recorded before the seed held the ceilings and the sweep fees still parses.
   assert.deepEqual(parseNameCoreSeedDocument({ deployment: fees }, { recorded: true }), {
     ...fees,
     sweepGasCeilings: {},
+    sweepFees: {},
     ...lists,
   });
   assert.throws(
-    () => parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: { ...sweepGasCeilings, userOp: '1' } } }),
+    () => parseNameCoreSeedDocument({ deployment: { ...terms, sweepGasCeilings: { ...sweepGasCeilings, userOp: '1' } } }),
     /unknown SIPA type: userOp/,
   );
   // Every deposit subsidy lists each SIPA factory, so the seed sets the ceiling of each type.
   const { add_passkey: _, ...withoutAddPasskey } = sweepGasCeilings;
   assert.throws(
-    () => parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: withoutAddPasskey } }),
+    () => parseNameCoreSeedDocument({ deployment: { ...terms, sweepGasCeilings: withoutAddPasskey } }),
     /sweep gas ceilings must list add_passkey/,
   );
   // A ceiling of 0 stops the add-passkey subsidy. Deposits and registrations keep theirs.
   const unsubsidized = { ...sweepGasCeilings, add_passkey: '0' };
-  assert.deepEqual(parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: unsubsidized } }), {
-    ...fees,
+  assert.deepEqual(parseNameCoreSeedDocument({ deployment: { ...terms, sweepGasCeilings: unsubsidized } }), {
+    ...terms,
     sweepGasCeilings: unsubsidized,
     ...lists,
   });
   assert.throws(
-    () => parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: { ...sweepGasCeilings, deposit: '0' } } }),
+    () => parseNameCoreSeedDocument({ deployment: { ...terms, sweepGasCeilings: { ...sweepGasCeilings, deposit: '0' } } }),
     /deposit sweep gas ceiling must be positive/,
   );
   assert.throws(
     () =>
-      parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: { ...sweepGasCeilings, registration: '0' } } }),
+      parseNameCoreSeedDocument({ deployment: { ...terms, sweepGasCeilings: { ...sweepGasCeilings, registration: '0' } } }),
     /registration sweep gas ceiling must be positive/,
   );
-  assert.throws(() => parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings: {} } }), /must list a SIPA type/);
+  assert.throws(() => parseNameCoreSeedDocument({ deployment: { ...terms, sweepGasCeilings: {} } }), /must list a SIPA type/);
+  // The sweep fees list each SIPA type by row.
+  assert.throws(
+    () => parseNameCoreSeedDocument({ deployment: { ...seed, sweepFees: { ...sweepFees, updateMetadata: { dai: tip('1') } } } }),
+    /sweep fees list an unknown SIPA type: updateMetadata/,
+  );
+  assert.throws(
+    () => parseNameCoreSeedDocument({ deployment: { ...seed, sweepFees: { deposit: { DAI: tip('1') } } } }),
+    /deposit sweep fees name an invalid row key: DAI/,
+  );
+  assert.throws(
+    () => parseNameCoreSeedDocument({ deployment: { ...seed, sweepFees: { deposit: { dai: tip('0') } } } }),
+    /sweepTip must be positive/,
+  );
   // The dropped registration factories are a list of distinct addresses.
   const dropped = hex('1', 40).toLowerCase();
   assert.deepEqual(
@@ -190,7 +213,7 @@ test('the name-core seed holds the fee token, the registration terms and the swe
     () => parseNameCoreSeedDocument({ deployment: { ...seed, droppedRegistrationFactories: [dropped, dropped] } }),
     /lists an address twice/,
   );
-  // Sweep fees are per token, so the forwarding table holds them.
+  // Sweep fees are per token and SIPA type, so the seed lists them under sweepFees.
   assert.throws(
     () => parseNameCoreSeedDocument({ deployment: { ...seed, depositFee: '1' } }),
     /missing or unexpected/,
@@ -275,8 +298,10 @@ test('name-core stays on its accounts and initial beneficiary, and binds the bri
     f.nameCoreCandidate(f.accountsRef, { contracts: { ...f.nameCoreCandidate().contracts, depositSIPA: hex('3', 40) } }),
   );
   assert.equal(moved.published, true);
-  assert.deepEqual(Object.keys(moved.record.requires), ['accounts', 'bridge:dai', 'channel']);
+  assert.deepEqual(Object.keys(moved.record.requires), ['accounts', 'forwardingTable', 'bridge:dai', 'channel']);
   assert.equal(moved.record.requires['bridge:dai']?.pin, 'identity');
+  // Its SIPA factories pin the table, which is fixed for its ID, so any revision of the table serves.
+  assert.equal(moved.record.requires.forwardingTable?.pin, 'identity');
   // A new row, for example a new token, is a new name-core revision under the same ID.
   const susds = bridgeAt(f.store, 'brg-susds-v1', hex('3', 40));
   assert.equal(
@@ -300,60 +325,29 @@ test('name-core stays on its accounts and initial beneficiary, and binds the bri
   );
 });
 
-test('a forwarding-table seed row lists its fees by SIPA type', () => {
-  const fees = { sweepTip: '1', beneficiaryFee: '0' };
-  const seed = (factories: Json) => ({ beneficiaryRow: 'susds', rows: { susds: { factories } } });
-  assert.throws(
-    () => parseForwardingTableSeedDocument(seed({ deposit: fees, updateMetadata: fees })),
-    /unknown SIPA type: updateMetadata/,
-  );
-  assert.deepEqual(parseForwardingTableSeedDocument(seed({ deposit: fees })).rows.susds, { factories: { deposit: fees } });
-});
-
-test("the forwarding-table beneficiary is the FPC funder of the beneficiary row's bridge", () => {
-  const free = { deposit: { sweepTip: '1', beneficiaryFee: '0' } };
-  const charged = { deposit: { sweepTip: '1', beneficiaryFee: '5' } };
-  const seed = parseForwardingTableSeedDocument({
-    beneficiaryRow: 'dai',
-    rows: { dai: { factories: charged }, susds: { factories: free } },
-  });
+test("the forwarding-table seed names the beneficiary row, whose bridge's FPC funder is the beneficiary", () => {
+  assert.deepEqual(parseForwardingTableSeedDocument({ beneficiaryRow: 'dai' }), { beneficiaryRow: 'dai' });
   const funder = hex('f', 40);
-  assert.equal(
-    forwardingTableBeneficiary(seed, { dai: { bridge: { fpcFunder: funder } as BridgeReceipt } }),
-    funder.toLowerCase(),
-  );
-  // The FPC funder converts only its bridge's token, so another row cannot charge a beneficiary fee.
+  assert.equal(forwardingTableBeneficiary({ fpcFunder: funder } as BridgeReceipt), funder.toLowerCase());
+  // Name-core holds the rows and their fees; the seed names a row, not an address.
   assert.throws(
-    () =>
-      parseForwardingTableSeedDocument({
-        beneficiaryRow: 'dai',
-        rows: { dai: { factories: free }, susds: { factories: charged } },
-      }),
-    /row susds charges a beneficiary fee, but only the beneficiary row dai can/,
+    () => parseForwardingTableSeedDocument({ beneficiaryRow: 'dai', rows: { dai: { factories: {} } } }),
+    /must contain only beneficiaryRow/,
   );
+  assert.throws(() => parseForwardingTableSeedDocument({ beneficiary: hex('b', 40) }), /must contain only beneficiaryRow/);
+  // The table reads only the bridge of its beneficiary row.
+  const f = units();
+  const resolved = resolveForwardingTable(f.store, { beneficiaryRow: 'dai' }, { dai: f.bridge.ref });
+  assert.deepEqual(Object.keys(resolved.requires), ['bridge:dai']);
   assert.throws(
-    () => parseForwardingTableSeedDocument({ beneficiaryRow: 'usdc', rows: { dai: { factories: free } } }),
-    /beneficiaryRow usdc is not a row of the seed/,
-  );
-  // The seed names a row, not an address.
-  assert.throws(
-    () => parseForwardingTableSeedDocument({ beneficiary: hex('b', 40), rows: { dai: { factories: free } } }),
-    /must contain only beneficiaryRow and rows/,
+    () => resolveForwardingTable(f.store, { beneficiaryRow: 'dai' }, { usdc: f.bridge.ref }),
+    /the bridges of the run have no beneficiary row dai/,
   );
 });
 
-test('a forwarding table keeps its address and gains rows as revisions', () => {
+test('a forwarding table keeps its address and beneficiary row, and only its beneficiary moves', () => {
   const f = units();
-  // A second token joins the same table.
-  const susds = bridgeAt(f.store, 'brg-susds-v1', hex('3', 40));
-  const rows = {
-    dai: { ref: f.bridge.ref, id: 'brg-dai-v1' },
-    susds: { ref: susds.ref, id: 'brg-susds-v1', portal: hex('3', 40), token: hex('4', 40) },
-  };
-  const grown = publishRevision(f.store, forwardingTableUnit, 'ftb-v1', f.tableCandidate(rows));
-  assert.equal(grown.published, true);
-  assert.equal(grown.record.requires['bridge:susds']?.id, 'brg-susds-v1');
-  // The constructor inputs and the table address are fixed for the ID.
+  // The constructor inputs, the table address and the beneficiary row are fixed for the ID.
   for (const [field, value] of [
     ['owner', hex('2', 40)],
     ['rollupVersion', '7'],
@@ -361,25 +355,32 @@ test('a forwarding table keeps its address and gains rows as revisions', () => {
     ['table', hex('9', 40)],
   ] as const) {
     assert.throws(
-      () => publishRevision(f.store, forwardingTableUnit, 'ftb-v1', f.tableCandidate(rows, { [field]: value })),
+      () => publishRevision(f.store, forwardingTableUnit, 'ftb-v1', f.tableCandidate({ [field]: value })),
       new RegExp(`${field} is fixed for ftb-v1; a new value needs a new forwarding table ID`),
     );
   }
-  // The beneficiary can move.
-  assert.equal(
-    publishRevision(f.store, forwardingTableUnit, 'ftb-v1', f.tableCandidate(rows, { beneficiary: hex('c', 40) })).published,
-    true,
-  );
-  // Each row names its bridge, and the table requires nothing else.
+  const susds = bridgeAt(f.store, 'brg-susds-v1', hex('3', 40));
   assert.throws(
     () =>
-      publishRevision(
-        f.store,
-        forwardingTableUnit,
-        'ftb-v1',
-        f.tableCandidate(rows, { rows: { dai: { ...f.tableCandidate().rows.dai, bridge: 'brg-other' } } }),
-      ),
-    /a forwarding table requires only the bridges of its rows|is not the bridge of row dai/,
+      publishRevision(f.store, forwardingTableUnit, 'ftb-v1', {
+        ...f.tableCandidate({ beneficiaryRow: 'susds' }),
+        requires: { 'bridge:susds': dependsOn(f.store, 'identity', susds.ref) },
+      }),
+    /beneficiaryRow is fixed for ftb-v1/,
+  );
+  // The beneficiary can move.
+  assert.equal(
+    publishRevision(f.store, forwardingTableUnit, 'ftb-v1', f.tableCandidate({ beneficiary: hex('c', 40) })).published,
+    true,
+  );
+  // The table requires only the bridge of its beneficiary row.
+  assert.throws(
+    () =>
+      publishRevision(f.store, forwardingTableUnit, 'ftb-v1', {
+        ...f.tableCandidate(),
+        requires: { ...f.tableCandidate().requires, 'bridge:susds': dependsOn(f.store, 'identity', susds.ref) },
+      }),
+    /a forwarding table requires only the bridge of its beneficiary row/,
   );
 });
 
@@ -401,20 +402,23 @@ test('an operator stays on its accounts and operator address, and follows name-c
     ...values,
   });
   publishRevision(f.store, operatorUnit, 'rop-v1', candidate(resolved.requires));
-  // A new name-core revision needs the table revision that follows it; the operator follows both.
+  // A name-core revision whose factories pin a new table moves the operator to that table.
+  const table = f.store.addRecord(forwardingTableUnit, 'ftb-v2', f.tableCandidate({ table: hex('7', 39) + 'b' }));
   const core = f.store.addRecord(
     nameCoreUnit,
     'nc-v1',
-    f.nameCoreCandidate(f.accountsRef, { contracts: { ...f.nameCoreCandidate().contracts, depositSIPAFactory: hex('9', 40) } }),
+    f.nameCoreCandidate(
+      f.accountsRef,
+      { contracts: { ...f.nameCoreCandidate().contracts, depositSIPAFactory: hex('9', 40) } },
+      undefined,
+      table,
+    ),
     { previous: f.nameCoreRef },
   );
   assert.throws(
     () => resolveOperator(f.store, f.accountsRef, core, f.tableRef, f.channelRef),
-    /keys its fees by the factories of another name-core revision/,
+    /the SIPA factories of name-core pin another forwarding table/,
   );
-  const table = f.store.addRecord(forwardingTableUnit, 'ftb-v1', f.tableCandidate(f.daiRow, {}, core), {
-    previous: f.tableRef,
-  });
   const moved = resolveOperator(f.store, f.accountsRef, core, table, f.channelRef);
   assert.equal(publishRevision(f.store, operatorUnit, 'rop-v1', candidate(moved.requires)).published, true);
   assert.throws(
@@ -660,7 +664,7 @@ test('a forwarding-table plan deploys the table once and never moves it', () => 
   requirePermanentContracts('forwarding-table', [planned('reuse', hex('1', 40))]);
   assert.throws(
     () => requirePermanentContracts('forwarding-table', [planned('deploy', hex('1', 40))]),
-    /contract:forwardingTable would move from 0x1{40} to 0x2{40}; every SIPA address commits to the table/,
+    /contract:forwardingTable would move from 0x1{40} to 0x2{40}; every SIPA factory pins the table/,
   );
 });
 
@@ -678,47 +682,49 @@ test('name-core has a SIPA factory and implementation of each type', () => {
   assert.equal(moved.published, true);
 });
 
-test('a forwarding table keys its fees by the SIPA factories of the exact name-core revision that it follows', () => {
-  const f = units();
-  const table = f.store.read(f.tableRef.path) as { requires: Requires; rows: Record<string, Json> };
-  assert.equal(table.requires.nameCore?.pin, 'exact');
-  assert.deepEqual(Object.keys(table.rows.dai!.factories as Json), [sipaFactories.deposit, sipaFactories.registration]);
-  const resolved = resolveForwardingTable(f.store, f.nameCoreRef, { dai: f.bridge.ref });
-  assert.equal(resolved.requires.nameCore?.pin, 'exact');
-  assert.deepEqual(resolved.sipaFactories, sipaFactories);
-  // The table rows are name-core's rows: name-core holds the deposit subsidy of each.
-  const other = bridgeAt(f.store, 'brg-dai-v2', hex('3', 40));
-  assert.throws(
-    () => resolveForwardingTable(f.store, f.nameCoreRef, { dai: other.ref }),
-    /name-core nc-v1 binds another bridge for row dai than brg-dai-v2/,
-  );
-  assert.throws(() => resolveForwardingTable(f.store, f.nameCoreRef, { usdc: other.ref }), /differ from the rows of name-core nc-v1/);
-  // A table names its name-core.
-  const { nameCore: _, ...bridgesOnly } = f.tableCandidate().requires as Json;
-  assert.throws(
-    () => publishRevision(f.store, forwardingTableUnit, 'ftb-v1', { ...f.tableCandidate(), requires: bridgesOnly } as never),
-    /requires\.nameCore must be an exact dependency/,
-  );
+test("name-core lists its factory of each SIPA type on each row, with the seed's fees", () => {
+  const rows = {
+    dai: { bridge: 'brg-dai-v1', token: hex('5', 40), portal },
+    susds: { bridge: 'brg-susds-v1', token: hex('4', 40), portal: hex('3', 40) },
+  };
+  const fees = { ...sweepFees, deposit: { ...sweepFees.deposit, susds: tip('3') } };
+  assert.deepEqual(targetTableRows(rows, fees, sipaFactories), {
+    dai: {
+      ...rows.dai,
+      factories: {
+        [sipaFactories.deposit]: { sipaType: 'deposit', ...tip('1') },
+        [sipaFactories.registration]: { sipaType: 'registration', ...tip('2') },
+      },
+    },
+    // A row lists only the SIPA types that the seed lists fees for.
+    susds: { ...rows.susds, factories: { [sipaFactories.deposit]: { sipaType: 'deposit', ...tip('3') } } },
+  });
 });
 
-test("a table run lists name-core's factory of each type, and keeps every listed factory with its fees", () => {
-  const seed = { deposit: { sweepTip: '1', beneficiaryFee: '0' }, registration: { sweepTip: '2', beneficiaryFee: '0' } };
-  const first = targetRow('dai', {}, seed, sipaFactories);
-  assert.deepEqual(first, {
-    [sipaFactories.deposit]: { sipaType: 'deposit', ...seed.deposit },
-    [sipaFactories.registration]: { sipaType: 'registration', ...seed.registration },
-  });
-  // A rerun lists the same factories again.
-  assert.deepEqual(targetRow('dai', first, seed, sipaFactories), first);
-  // A new deposit implementation is a new factory: the row adds it with the seed's fees and keeps the earlier one, so
-  // the SIPAs of the earlier factory still sweep at their fees.
-  const next = { ...sipaFactories, deposit: hex('9', 40).toLowerCase() };
-  const fee = { ...seed, deposit: { sweepTip: '3', beneficiaryFee: '0' } };
-  const grown = targetRow('dai', first, fee, next);
-  assert.deepEqual(grown[sipaFactories.deposit], { sipaType: 'deposit', ...seed.deposit });
-  assert.deepEqual(grown[next.deposit], { sipaType: 'deposit', ...fee.deposit });
-  // A listed factory keeps its fees, so a new fee for it needs a new table ID.
-  assert.throws(() => targetRow('dai', first, fee, sipaFactories), /a listed factory keeps its fees/);
+test("the name-core seed rows are the bridges of the run, and only the table's beneficiary row charges a fee", () => {
+  const seed = parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings, sweepFees } });
+  const dai = { token: fees.feeTokenAddress };
+  requireSeedRows(seed, { dai }, 'dai');
+  assert.throws(
+    () => requireSeedRows(seed, { dai, susds: { token: hex('4', 40) } }, 'dai'),
+    /the name-core seed rows \(dai\) differ from the bridges of the run \(dai, susds\)/,
+  );
+  // Registrations settle in the fee token, and the registration fee pays the registration sweep tip of its row.
+  assert.throws(
+    () => requireSeedRows({ ...seed, sweepFees: { deposit: sweepFees.deposit } }, { dai }, 'dai'),
+    /row dai has the fee token, so the seed must list its registration fees/,
+  );
+  assert.throws(
+    () => requireSeedRows({ ...seed, sweepFees: { ...sweepFees, registration: { dai: tip('21') } } }, { dai }, 'dai'),
+    /registration fee is below the registration sweep tip of row dai/,
+  );
+  // The FPC funder converts only its bridge's token, so another row cannot charge a beneficiary fee.
+  const charged = { ...sweepFees, deposit: { dai: tip('1', '5') } };
+  requireSeedRows({ ...seed, sweepFees: charged }, { dai }, 'dai');
+  assert.throws(
+    () => requireSeedRows({ ...seed, sweepFees: charged }, { dai }, 'susds'),
+    /row dai charges a deposit beneficiary fee, but only the beneficiary row susds of the forwarding table can/,
+  );
 });
 
 test('the controller whitelist keeps the registration factories of pending registrations', () => {

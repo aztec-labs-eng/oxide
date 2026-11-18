@@ -38,8 +38,8 @@ contract RegistrationControllerTest is RegistrationTestBase {
   function test_registerRejectsASIPAOfAFactoryThatIsNotWhitelisted() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     bytes memory proofs = _proofs(registrationData);
-    RegistrationSIPAFactory other = new RegistrationSIPAFactory(INameRegistry(address(nameRegistry)));
-    address sipa = other.deploySIPA(keccak256(registrationData), regRecovery, ROLLUP_VERSION, true, forwardingTable);
+    RegistrationSIPAFactory other = new RegistrationSIPAFactory(INameRegistry(address(nameRegistry)), forwardingTable);
+    address sipa = other.deploySIPA(keccak256(registrationData), regRecovery, true);
 
     vm.prank(sipa);
     vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__CallerNotSIPA.selector, sipa));
@@ -50,13 +50,7 @@ contract RegistrationControllerTest is RegistrationTestBase {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     bytes memory proofs = _proofs(registrationData);
     bytes memory args = abi.encode(
-      SIPABase.Args({
-        intentHash: keccak256(registrationData),
-        recoveryCommitment: regRecovery,
-        rollupVersion: ROLLUP_VERSION,
-        resweepable: true,
-        table: forwardingTable
-      })
+      SIPABase.Args({intentHash: keccak256(registrationData), recoveryCommitment: regRecovery, resweepable: true})
     );
     address clone = Clones.cloneWithImmutableArgs(registrationSIPAFactory.IMPLEMENTATION(), args);
 

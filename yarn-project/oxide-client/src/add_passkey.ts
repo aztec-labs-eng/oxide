@@ -92,7 +92,6 @@ export async function buildAddPasskeySipa(
   args: {
     /** The add-passkey SIPA factory. Its implementation fixes what the SIPA writes and notifies. */
     addPasskeySIPAFactory: Address;
-    forwardingTable: Address;
     metadataRegistry: Address;
     namePortal: Address;
     rollupVersion: bigint;
@@ -141,18 +140,14 @@ export async function buildAddPasskeySipa(
     implementation,
     intentHash: keccak256(encodeAddPasskeyIntentData(intent)),
     recoveryCommitment: recoveryCommitment.toString() as Hex,
-    rollupVersion,
     resweepable: false,
-    forwardingTable: args.forwardingTable,
   };
   const sipa = computeSIPAAddress({
     sipaFactory: EthAddress.fromString(args.addPasskeySIPAFactory),
     implementation: EthAddress.fromString(deployArgs.implementation),
     intentHash: Buffer.from(hexToBytes(deployArgs.intentHash)),
     recoveryCommitment,
-    rollupVersion,
     resweepable: deployArgs.resweepable,
-    forwardingTable: EthAddress.fromString(deployArgs.forwardingTable),
   }).toChecksumString();
   let predicted: Address;
   try {

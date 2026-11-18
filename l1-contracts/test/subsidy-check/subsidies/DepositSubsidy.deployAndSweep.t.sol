@@ -30,17 +30,21 @@ contract BurningSIPAFactory is ISIPAFactory {
     return address(this);
   }
 
+  function FORWARDING_TABLE() external pure returns (IForwardingTable) {
+    return IForwardingTable(address(0));
+  }
+
   function isSIPA(address) external pure returns (bool) {
     return true;
   }
 
-  function predictSIPA(bytes32, bytes32, uint256, bool, IForwardingTable) public view returns (address) {
+  function predictSIPA(bytes32, bytes32, bool) public view returns (address) {
     bytes32 initCodeHash =
       keccak256(abi.encodePacked(type(GasBurningSIPA).creationCode, abi.encode(address(this), PORTAL, FEE, BURN)));
     return address(uint160(uint256(keccak256(abi.encodePacked(bytes1(0xff), address(this), bytes32(0), initCodeHash)))));
   }
 
-  function deploySIPA(bytes32, bytes32, uint256, bool, IForwardingTable) public virtual returns (address) {
+  function deploySIPA(bytes32, bytes32, bool) public virtual returns (address) {
     return address(new GasBurningSIPA{salt: bytes32(0)}(address(this), PORTAL, FEE, BURN));
   }
 }
@@ -63,7 +67,7 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
 
   function test_GivenACeilingBoundSIPAAlreadyDeployed_WhenDeployAndSweep_ThenItGetsNoDeployAllowance() external {
     (DepositSubsidy burner, BurningSIPAFactory factory) = _burningSubsidy();
-    factory.deploySIPA(bytes32(0), bytes32(0), 0, true, IForwardingTable(address(0)));
+    factory.deploySIPA(bytes32(0), bytes32(0), true);
 
     uint256 subsidy = _deployAndSweepOn(burner, factory, address(underlying));
 
@@ -76,7 +80,7 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
 
   function test_GivenAnUnknownToken_WhenDeployAndSweepDeploys_ThenNothingIsPriced() external {
     (DepositSubsidy burner, BurningSIPAFactory factory) = _burningSubsidy();
-    address sipa = factory.predictSIPA(bytes32(0), bytes32(0), 0, true, IForwardingTable(address(0)));
+    address sipa = factory.predictSIPA(bytes32(0), bytes32(0), true);
 
     uint256 subsidy = _deployAndSweepOn(burner, factory, makeAddr("unknownToken"));
 
@@ -112,7 +116,7 @@ contract DepositSubsidyDeployAndSweepTest is SweepGasFixture {
       _subsidy,
       abi.encodeCall(
         DepositSubsidy.deployAndSweepForSubsidy,
-        (forwardingTable, _factory, bytes32(0), true, _token, address(operationExecutor), "", "")
+        (_factory, bytes32(0), true, _token, address(operationExecutor), "", "")
       )
     );
   }

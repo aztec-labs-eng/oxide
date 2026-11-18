@@ -26,7 +26,7 @@ contract ControllerRotationTest is RegistrationTestBase {
     returns (RegistrationController next)
   {
     address oldFactory = address(registrationSIPAFactory);
-    registrationSIPAFactory = new RegistrationSIPAFactory(INameRegistry(address(nameRegistry)));
+    registrationSIPAFactory = new RegistrationSIPAFactory(INameRegistry(address(nameRegistry)), forwardingTable);
     registrationSIPAImplementation = RegistrationSIPA(registrationSIPAFactory.IMPLEMENTATION());
     next = _deployController(registrationMin, registrationFee, beneficiary);
     IForwardingTable.FactoryFees[] memory fees = new IForwardingTable.FactoryFees[](1);

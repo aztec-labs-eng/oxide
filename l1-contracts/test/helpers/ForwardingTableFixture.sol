@@ -49,11 +49,18 @@ library ForwardingTableFixture {
     });
   }
 
-  function deploy(address owner, IOxidePortal portal, address beneficiary, SIPAFactories memory factories)
-    internal
-    returns (ForwardingTable)
-  {
-    return new ForwardingTable(args(owner, portal.ROLLUP_VERSION(), beneficiary, standardRows(portal, factories)));
+  function deployWithoutRows(uint256 rollupVersion, address beneficiary) internal returns (ForwardingTable) {
+    return new ForwardingTable(args(address(this), rollupVersion, beneficiary, new IForwardingTable.InitialRow[](0)));
+  }
+
+  function listAndHandOver(
+    ForwardingTable table,
+    IOxidePortal portal,
+    IForwardingTable.FactoryFees[] memory fees,
+    address owner
+  ) internal {
+    table.addRow(address(portal.UNDERLYING()), portal, fees);
+    table.transferOwnership(owner);
   }
 
   function deploy(address owner, IOxidePortal portal, address beneficiary, IForwardingTable.FactoryFees[] memory fees)

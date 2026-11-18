@@ -8,6 +8,30 @@
       "deposit": "278000",
       "registration": "855000",
       "add_passkey": "0"
+    },
+    "sweepFees": {
+      "deposit": {
+        "tst": {
+          "sweepTip": "250000000000000000",
+          "beneficiaryFee": "0"
+        },
+        "susds": {
+          "sweepTip": "250000000000000000",
+          "beneficiaryFee": "0"
+        }
+      },
+      "registration": {
+        "tst": {
+          "sweepTip": "500000000000000000",
+          "beneficiaryFee": "0"
+        }
+      },
+      "add_passkey": {
+        "tst": {
+          "sweepTip": "350000000000000000",
+          "beneficiaryFee": "0"
+        }
+      }
     }
   }
 }

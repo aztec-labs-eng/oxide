@@ -57,11 +57,7 @@ contract DepositSubsidyFactoryPricingTest is SweepGasFixture {
   }
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
-    return DepositSIPA(
-      depositSIPAFactory.deploySIPA(
-        keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable
-      )
-    );
+    return DepositSIPA(depositSIPAFactory.deploySIPA(keccak256(_intent), _recoveryCommitment("recovery"), true));
   }
 
   function _sweep(address _sipa, bytes memory _intentData, bytes memory _proofs) internal returns (uint256 subsidy) {
@@ -113,12 +109,9 @@ contract DepositSubsidyFactoryPricingTest is SweepGasFixture {
   }
 
   function test_GivenAnUnlistedFactory_WhenSweeping_ThenReverts() external {
-    DepositSIPAFactory unlisted = new DepositSIPAFactory();
-    DepositSIPA sipa = DepositSIPA(
-      unlisted.deploySIPA(
-        keccak256(_depositIntent("unlisted")), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable
-      )
-    );
+    DepositSIPAFactory unlisted = new DepositSIPAFactory(forwardingTable);
+    DepositSIPA sipa =
+      DepositSIPA(unlisted.deploySIPA(keccak256(_depositIntent("unlisted")), _recoveryCommitment("recovery"), true));
     underlying.mint(address(sipa), DEPOSIT);
     assertTrue(unlisted.isSIPA(address(sipa)), "the SIPA is a real SIPA of the unlisted factory");
 
@@ -132,11 +125,7 @@ contract DepositSubsidyFactoryPricingTest is SweepGasFixture {
       depositSIPAFactory.IMPLEMENTATION(),
       abi.encode(
         SIPABase.Args({
-          intentHash: keccak256(intent),
-          recoveryCommitment: _recoveryCommitment("recovery"),
-          rollupVersion: ROLLUP_VERSION,
-          resweepable: true,
-          table: forwardingTable
+          intentHash: keccak256(intent), recoveryCommitment: _recoveryCommitment("recovery"), resweepable: true
         })
       )
     );
@@ -150,18 +139,11 @@ contract DepositSubsidyFactoryPricingTest is SweepGasFixture {
   }
 
   function test_GivenAnUnlistedFactory_WhenDeployingAndSweeping_ThenReverts() external {
-    DepositSIPAFactory unlisted = new DepositSIPAFactory();
+    DepositSIPAFactory unlisted = new DepositSIPAFactory(forwardingTable);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.DepositSubsidy__FactoryNotListed.selector, address(unlisted)));
     sm.deployAndSweepForSubsidy(
-      forwardingTable,
-      unlisted,
-      _recoveryCommitment("recovery"),
-      true,
-      address(underlying),
-      relayer,
-      _depositIntent("unlisted"),
-      ""
+      unlisted, _recoveryCommitment("recovery"), true, address(underlying), relayer, _depositIntent("unlisted"), ""
     );
   }
 }

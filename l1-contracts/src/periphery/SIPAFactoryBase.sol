@@ -11,12 +11,15 @@ import {Errors} from "@periphery/Errors.sol";
 abstract contract SIPAFactoryBase is ISIPAFactory {
   uint256 private constant CLONE_IMPLEMENTATION_OFFSET = 10;
   uint256 private constant CLONE_RUNTIME_PREFIX = 45;
-  uint256 private constant ARGS_LENGTH = 5 * 32;
+  uint256 private constant ARGS_LENGTH = 3 * 32;
 
   address public immutable IMPLEMENTATION;
+  IForwardingTable public immutable FORWARDING_TABLE;
 
-  constructor(address implementation) {
+  constructor(address implementation, IForwardingTable table) {
+    require(address(table) != address(0), Errors.SIPAFactoryBase__ZeroForwardingTable());
     IMPLEMENTATION = implementation;
+    FORWARDING_TABLE = table;
   }
 
   function isSIPA(address caller) external view returns (bool) {
@@ -39,49 +42,29 @@ abstract contract SIPAFactoryBase is ISIPAFactory {
     return address(bytes20(word));
   }
 
-  function predictSIPA(
-    bytes32 intentHash,
-    bytes32 recoveryCommitment,
-    uint256 rollupVersion,
-    bool resweepable,
-    IForwardingTable table
-  ) external view returns (address) {
+  function predictSIPA(bytes32 intentHash, bytes32 recoveryCommitment, bool resweepable)
+    external
+    view
+    returns (address)
+  {
     return Clones.predictDeterministicAddressWithImmutableArgs(
-      IMPLEMENTATION, _args(intentHash, recoveryCommitment, rollupVersion, resweepable, table), bytes32(0)
+      IMPLEMENTATION, _args(intentHash, recoveryCommitment, resweepable), bytes32(0)
     );
   }
 
-  function deploySIPA(
-    bytes32 intentHash,
-    bytes32 recoveryCommitment,
-    uint256 rollupVersion,
-    bool resweepable,
-    IForwardingTable table
-  ) external returns (address) {
+  function deploySIPA(bytes32 intentHash, bytes32 recoveryCommitment, bool resweepable) external returns (address) {
     return Clones.cloneDeterministicWithImmutableArgs(
-      IMPLEMENTATION, _args(intentHash, recoveryCommitment, rollupVersion, resweepable, table), bytes32(0)
+      IMPLEMENTATION, _args(intentHash, recoveryCommitment, resweepable), bytes32(0)
     );
   }
 
-  function _args(
-    bytes32 intentHash,
-    bytes32 recoveryCommitment,
-    uint256 rollupVersion,
-    bool resweepable,
-    IForwardingTable table
-  ) private pure returns (bytes memory) {
+  function _args(bytes32 intentHash, bytes32 recoveryCommitment, bool resweepable) private pure returns (bytes memory) {
     require(
       RecoveryCommitmentLib.fitsL2Field(recoveryCommitment),
       Errors.SIPAFactoryBase__RecoveryCommitmentTooLarge(recoveryCommitment)
     );
     return abi.encode(
-      SIPABase.Args({
-        intentHash: intentHash,
-        recoveryCommitment: recoveryCommitment,
-        rollupVersion: rollupVersion,
-        resweepable: resweepable,
-        table: table
-      })
+      SIPABase.Args({intentHash: intentHash, recoveryCommitment: recoveryCommitment, resweepable: resweepable})
     );
   }
 }

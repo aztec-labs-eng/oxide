@@ -474,7 +474,6 @@ describe('computeResolveResponse', () => {
       ownerOf: '0x00000000000000000000000000000000000000d1',
       hasUserRecord: true,
       getUserRecord: { l2Address: `0x${'11'.repeat(32)}`, rollupVersion: 5n, publicKey: point },
-      resolverOperators: [point, `0x${'22'.repeat(32)}`, 'https://gateway', table],
       ROLLUP_VERSION: 6n,
     };
     let nonces = 0;

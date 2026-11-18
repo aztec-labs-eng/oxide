@@ -51,10 +51,10 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     RegistrationTestBase.setUp();
 
     daiPortal = _buildPortal(address(DAI));
-    forwardingTable =
-      ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(daiPortal)), TABLE_BENEFICIARY, sipaFactories);
     vm.prank(OWNER);
-    resolver.approveTable(forwardingTable);
+    forwardingTable.addRow(
+      address(DAI), IOxidePortal(address(daiPortal)), ForwardingTableFixture.standardFees(sipaFactories)
+    );
 
     registrationController = new RegistrationController(
       INameRegistry(address(nameRegistry)),
@@ -331,11 +331,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
   function _sipa() internal returns (DepositSIPA) {
     return DepositSIPA(
       depositSIPAFactory.deploySIPA(
-        keccak256(_depositIntent()),
-        _recoveryCommitment(string.concat("recovery", vm.toString(sipaNonce++))),
-        ROLLUP_VERSION,
-        true,
-        forwardingTable
+        keccak256(_depositIntent()), _recoveryCommitment(string.concat("recovery", vm.toString(sipaNonce++))), true
       )
     );
   }

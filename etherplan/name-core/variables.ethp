@@ -26,6 +26,15 @@ variable "accountFactoryCodeHash" {
   type = bytes32
 }
 
+variable "forwardingTableAddress" {
+  type = address
+  description = "The forwarding table that every SIPA factory pins. It deploys before name-core."
+}
+
+variable "forwardingTableCodeHash" {
+  type = bytes32
+}
+
 
 
 variable "feeTokenAddress" {
@@ -83,7 +92,7 @@ variable "registrationFee" {
 
 variable "initialBeneficiary" {
   type = address
-  description = "Fixed at the first deployment: the owner. The forwarding table adds the fee token's FPC funder."
+  description = "Fixed at the first deployment: the owner. Name-core adds the fee token's FPC funder."
 }
 
 

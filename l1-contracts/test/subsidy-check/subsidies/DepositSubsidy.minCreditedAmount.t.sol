@@ -68,13 +68,15 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
     MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000e18);
 
     daiPortal = new EscrowPortal(DAI, ROLLUP_VERSION);
+    table = ForwardingTableFixture.deployWithoutRows(ROLLUP_VERSION, makeAddr("tableBeneficiary"));
     sipaFactories = SIPAFactoriesLib.deploy(
       INameRegistry(makeAddr("nameRegistry")),
       IOxideAccountFactory(makeAddr("accountFactory")),
-      INamePortal(makeAddr("namePortal"))
+      INamePortal(makeAddr("namePortal")),
+      table
     );
-    table = ForwardingTableFixture.deploy(
-      owner, IOxidePortal(address(daiPortal)), makeAddr("tableBeneficiary"), sipaFactories
+    ForwardingTableFixture.listAndHandOver(
+      table, IOxidePortal(address(daiPortal)), ForwardingTableFixture.standardFees(sipaFactories), owner
     );
 
     vm.fee(4e9);
@@ -112,14 +114,14 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
 
   function _deployAndSweepUsdc() internal returns (uint256) {
     bytes memory intent = abi.encode(bytes32(uint256(2)));
-    address sipa = sipaFactories.deposit.predictSIPA(keccak256(intent), RECOVERY, ROLLUP_VERSION, true, table);
+    address sipa = sipaFactories.deposit.predictSIPA(keccak256(intent), RECOVERY, true);
     MintableToken(address(USDC)).mint(sipa, AMOUNT_6DEC);
     (uint256 subsidy,) = RelayerTransaction.send(
       relayer,
       sm,
       abi.encodeCall(
         DepositSubsidy.deployAndSweepForSubsidy,
-        (table, sipaFactories.deposit, RECOVERY, true, address(USDC), address(sm.EXECUTOR()), intent, "")
+        (sipaFactories.deposit, RECOVERY, true, address(USDC), address(sm.EXECUTOR()), intent, "")
       )
     );
     return subsidy;

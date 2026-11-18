@@ -91,7 +91,6 @@ export function buildSipaDeployAndSweepOperation(params: BuildSipaDeployAndSweep
   if (params.depositSubsidy && !('recoveryAddress' in params.deployArgs)) {
     const callData = encodeDeployAndSweepForSubsidy(
       {
-        forwardingTable: params.deployArgs.forwardingTable,
         sipaFactory: params.sipaFactory,
         recoveryCommitment: params.deployArgs.recoveryCommitment,
         resweepable: params.deployArgs.resweepable,
@@ -159,7 +158,6 @@ export function decodeSipaSweepOperation(operation: BroadcastL1Operation): SipaS
 /** A `deployAndSweepForSubsidy` operation. The call carries no SIPA address, so a reader derives it on chain. */
 export interface SubsidizedDeployAndSweep {
   depositSubsidy: Address;
-  forwardingTable: Address;
   /** The factory that the subsidy deploys the SIPA through. */
   sipaFactory: Address;
   token: Address;
@@ -175,10 +173,9 @@ export function decodeSubsidizedDeployAndSweep(operation: BroadcastL1Operation):
   try {
     const decoded = decodeFunctionData({ abi: DepositSubsidyAbi, data });
     if (decoded.functionName === 'deployAndSweepForSubsidy') {
-      const [forwardingTable, sipaFactory, recoveryCommitment, resweepable, token, , intentData] = decoded.args;
+      const [sipaFactory, recoveryCommitment, resweepable, token, , intentData] = decoded.args;
       return {
         depositSubsidy,
-        forwardingTable: getAddress(forwardingTable),
         sipaFactory: getAddress(sipaFactory),
         token: getAddress(token),
         intentHash: keccak256(intentData),
@@ -196,17 +193,8 @@ function decodeDeployCall(factory: Address, data: Hex): SipaDeployCall | undefin
   try {
     const decoded = decodeFunctionData({ abi: ISIPAFactoryAbi, data });
     if (decoded.functionName === 'deploySIPA') {
-      const [intentHash, recoveryCommitment, rollupVersion, resweepable, forwardingTable] = decoded.args;
-      return {
-        factory,
-        args: {
-          intentHash,
-          recoveryCommitment,
-          rollupVersion,
-          resweepable,
-          forwardingTable: getAddress(forwardingTable),
-        },
-      };
+      const [intentHash, recoveryCommitment, resweepable] = decoded.args;
+      return { factory, args: { intentHash, recoveryCommitment, resweepable } };
     }
   } catch {
     /* not a deploy call */

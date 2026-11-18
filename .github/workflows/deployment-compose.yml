@@ -80,7 +80,7 @@ on:
         required: false
         type: string
       bridge_references:
-        description: JSON object of bridge receipt references by forwarding-table row (oxide-app)
+        description: JSON object of bridge receipt references by row (oxide-app)
         required: false
         type: string
       fleet_reference:
@@ -204,7 +204,7 @@ jobs:
           if [[ $DEPLOYMENT_TYPE == oxide-app ]]; then
             [[ -n $CHANNEL_REFERENCE ]] || { echo 'CHANNEL_REFERENCE is required for oxide-app' >&2; exit 1; }
             [[ -n $BRIDGE_REFERENCES && -z $BRIDGE_REFERENCE ]] || {
-              echo 'oxide-app takes BRIDGE_REFERENCES, one bridge for each forwarding-table row' >&2
+              echo 'oxide-app takes BRIDGE_REFERENCES, one bridge for each row' >&2
               exit 1
             }
             printf '%s' "$BRIDGE_REFERENCES" | jq -e 'map_values({path, sha256})' > "$refs_dir/bridges.json"

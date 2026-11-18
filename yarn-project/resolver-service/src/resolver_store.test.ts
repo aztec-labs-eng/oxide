@@ -363,8 +363,8 @@ const PG_URL = process.env.OXIDE_TEST_PG_URL;
     },
   });
 
-  it('keeps a resolution written before the forwarding table, and writes new ones with the table', async () => {
-    const schema = 'oxide_forwarding_table_migration';
+  it('keeps a resolution written with a portal, and writes new ones without one', async () => {
+    const schema = 'oxide_portal_migration';
     await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
     await pool.query(`CREATE SCHEMA ${schema}`);
     await pool.query(`
@@ -388,13 +388,11 @@ const PG_URL = process.env.OXIDE_TEST_PG_URL;
 
     const store = await PgResolverStore.open(PG_URL!, { poolMax: 2, schema });
     try {
-      expect((await store.getResolution(SIPA_A))?.forwardingTable).toBeUndefined();
       // The funded row is backfilled with the migration time.
       expect((await store.getResolution(SIPA_A))?.fundedAt).toBeInstanceOf(Date);
       expect(await store.getOldestFundedAt()).toEqual((await store.getResolution(SIPA_A))?.fundedAt);
-      const table = EthAddress.random();
-      await store.putResolution(record(SIPA_B, { forwardingTable: table }));
-      expect((await store.getResolution(SIPA_B))?.forwardingTable).toEqual(table);
+      await store.putResolution(record(SIPA_B));
+      expect((await store.getResolution(SIPA_B))?.sipa).toEqual(SIPA_B);
     } finally {
       await store.close();
       await pool.query(`DROP SCHEMA ${schema} CASCADE`);

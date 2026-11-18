@@ -6,21 +6,11 @@ import {IForwardingTable} from "./IForwardingTable.sol";
 interface ISIPAFactory {
   function IMPLEMENTATION() external view returns (address);
 
+  function FORWARDING_TABLE() external view returns (IForwardingTable);
+
   function isSIPA(address caller) external view returns (bool);
 
-  function predictSIPA(
-    bytes32 intentHash,
-    bytes32 recoveryCommitment,
-    uint256 rollupVersion,
-    bool resweepable,
-    IForwardingTable table
-  ) external view returns (address);
+  function predictSIPA(bytes32 intentHash, bytes32 recoveryCommitment, bool resweepable) external view returns (address);
 
-  function deploySIPA(
-    bytes32 intentHash,
-    bytes32 recoveryCommitment,
-    uint256 rollupVersion,
-    bool resweepable,
-    IForwardingTable table
-  ) external returns (address);
+  function deploySIPA(bytes32 intentHash, bytes32 recoveryCommitment, bool resweepable) external returns (address);
 }

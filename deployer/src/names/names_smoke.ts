@@ -33,12 +33,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { namehash, packetToBytes } from 'viem/ens';
 
 import { parseSeed } from '../bridge/parse_bridge_seed.js';
-import {
-  feeTokenRow,
-  forwardingTableBridges,
-  readForwardingTable,
-  rowFees,
-} from '../forwarding_table/forwarding_table.js';
+import { readForwardingTable } from '../forwarding_table/forwarding_table.js';
 import { channelUnit } from '../channel/channel_record.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import { address, bytes32, parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
@@ -47,7 +42,8 @@ import { parseRevisionRef, readRecord, readRequired, s3Store, sameIdentity, same
 import { relayerUnit } from '../relayer/relayer_record.js';
 import { readOperator } from '../resolver/operator.js';
 import { readAccounts } from './accounts.js';
-import { nameCoreSeed, nameCoreSipaFactories, readNameCore } from './name_core.js';
+import { nameCoreBridges, nameCoreSeed, nameCoreSipaFactories, nameCoreTableRows, readNameCore } from './name_core.js';
+import { feeTokenRow, rowFees } from './table_rows.js';
 import { waitForReceipt } from '../lib/l1_receipt.js';
 
 // The end-to-end smoke flow of a deployment entry. It produces the evidence the composer checks: a registered test
@@ -244,7 +240,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
   const table = readForwardingTable(store, refs.forwardingTable);
   const operatorRecord = readOperator(store, refs.operator);
   requireValue(sameIdentity(nameCore.requires.accounts, accounts), 'name-core is bound to other accounts');
-  requireValue(sameRef(table.requires.nameCore?.ref, refs.nameCore), 'the forwarding table follows another name-core revision');
+  requireValue(sameIdentity(nameCore.requires.forwardingTable, table), 'the SIPA factories of name-core pin another forwarding table');
   requireValue(
     sameRef(operatorRecord.requires.nameCore!.ref, refs.nameCore) &&
       sameIdentity(operatorRecord.requires.accounts, accounts) &&
@@ -252,9 +248,10 @@ export async function namesSmoke(args: string[]): Promise<void> {
     'the operator serves another name-core, other accounts or another forwarding table',
   );
   // Registration settles in the fee token, so the smoke registers and deposits through the fee token's row.
-  const feeKey = feeTokenRow(table, nameCoreSeed(nameCore).feeTokenAddress);
-  const feeRow = table.rows[feeKey]!;
-  const bridge = forwardingTableBridges(store, table)[feeKey]!;
+  const tableRows = nameCoreTableRows(nameCore);
+  const feeKey = feeTokenRow(tableRows, nameCoreSeed(nameCore).feeTokenAddress);
+  const feeRow = tableRows[feeKey]!;
+  const bridge = nameCoreBridges(store, nameCore)[feeKey]!;
   const seed = parseSeed(store.fetch(bridge.seed));
   const channel = readRequired(store, channelUnit, operatorRecord.requires, 'channel');
   if (relayerRef) {
@@ -438,7 +435,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
       [recordData, BigInt(choices.registrationFee), choices.initialBeneficiary as Address, recoveryCommitment, watcherL2],
     );
     const intentHash = keccak256(registrationData);
-    const sipaArgs = [intentHash, recoveryCommitment, rollupVersion, true, table.table];
+    const sipaArgs = [intentHash, recoveryCommitment, true];
     const sipa = await read<Address>(a.factory, abis.factory, 'predictSIPA', sipaArgs);
     const code = await publicClient.getCode({ address: sipa });
     if (!code || code === '0x') await send(owner, a.factory, abis.factory, 'deploySIPA', sipaArgs);

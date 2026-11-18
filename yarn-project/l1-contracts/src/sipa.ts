@@ -35,10 +35,9 @@ export function encodeSweepForSubsidy(sipa: Address, args: SweepArgs): Hex {
   });
 }
 
-/** The SIPA that `deployAndSweepForSubsidy` deploys. The deposit subsidy gets the implementation from `sipaFactory`,
- *  the rollup version from its portal, and the intent hash from the sweep's `intentData`. */
+/** The SIPA that `deployAndSweepForSubsidy` deploys. The deposit subsidy gets the implementation from `sipaFactory`
+ *  and the intent hash from the sweep's `intentData`. */
 export interface SubsidizedDeployArgs {
-  forwardingTable: Address;
   sipaFactory: Address;
   recoveryCommitment: Hex;
   resweepable: boolean;
@@ -50,7 +49,6 @@ export function encodeDeployAndSweepForSubsidy(deploy: SubsidizedDeployArgs, arg
     abi: DepositSubsidyAbi,
     functionName: 'deployAndSweepForSubsidy',
     args: [
-      deploy.forwardingTable,
       deploy.sipaFactory,
       deploy.recoveryCommitment,
       deploy.resweepable,

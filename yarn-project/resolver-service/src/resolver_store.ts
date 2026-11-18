@@ -23,9 +23,6 @@ export type ResolutionRecord = {
   recoveryCommitment: Hex;
   recipientL2Address: Hex;
   rollupVersion: bigint;
-  /** The forwarding table the SIPA address commits to. Undefined on a record written before the table, which named
-   *  one portal. */
-  forwardingTable?: EthAddress;
   sipa: EthAddress;
   day: number;
   nonce: number;

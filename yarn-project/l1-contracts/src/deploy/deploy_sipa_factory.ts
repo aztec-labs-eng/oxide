@@ -23,9 +23,16 @@ export function sipaFactoryList(sipaFactories: SIPAFactories): Address[] {
   return [sipaFactories.depositSIPAFactory, sipaFactories.registrationSIPAFactory, sipaFactories.addPasskeySIPAFactory];
 }
 
-/** The deposit SIPA factory. It deploys its implementation in its constructor and has no owner. */
-export function deployDepositSIPAFactory(walletClient: WalletClient, publicClient: PublicClient): Promise<Address> {
-  return deployContract(walletClient, publicClient, DepositSIPAFactoryAbi, DepositSIPAFactoryBytecode, []);
+/** The deposit SIPA factory. It deploys its implementation in its constructor, has no owner, and pins
+ *  `forwardingTable`. */
+export function deployDepositSIPAFactory(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  forwardingTable: Address,
+): Promise<Address> {
+  return deployContract(walletClient, publicClient, DepositSIPAFactoryAbi, DepositSIPAFactoryBytecode, [
+    forwardingTable,
+  ]);
 }
 
 /** The registration SIPA factory. Its implementation reads the registration controller from `nameRegistry`. */
@@ -33,9 +40,11 @@ export function deployRegistrationSIPAFactory(
   walletClient: WalletClient,
   publicClient: PublicClient,
   nameRegistry: Address,
+  forwardingTable: Address,
 ): Promise<Address> {
   return deployContract(walletClient, publicClient, RegistrationSIPAFactoryAbi, RegistrationSIPAFactoryBytecode, [
     nameRegistry,
+    forwardingTable,
   ]);
 }
 
@@ -43,12 +52,13 @@ export function deployRegistrationSIPAFactory(
 export function deployAddPasskeySIPAFactory(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  args: { accountFactory: Address; nameRegistry: Address; namePortal: Address },
+  args: { accountFactory: Address; nameRegistry: Address; namePortal: Address; forwardingTable: Address },
 ): Promise<Address> {
   return deployContract(walletClient, publicClient, AddPasskeySIPAFactoryAbi, AddPasskeySIPAFactoryBytecode, [
     args.accountFactory,
     args.nameRegistry,
     args.namePortal,
+    args.forwardingTable,
   ]);
 }
 

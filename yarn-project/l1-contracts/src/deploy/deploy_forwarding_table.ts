@@ -43,8 +43,9 @@ export function defaultForwardingTableFees(sipaFactories: Partial<SIPAFactories>
 }
 
 /**
- * Deploy a forwarding table for one rollup version. The constructor lists `rows`, so the table can route sweeps
- * without a later `addRow`. Each row's portal must hold the row's token and have the table's rollup version.
+ * Deploy a forwarding table for one rollup version. Each SIPA factory pins its table, so deploy the table before the
+ * factories with no `rows`, then list each token with `addForwardingTableRow`. Each row's portal must hold the row's
+ * token and have the table's rollup version.
  */
 export function deployForwardingTable(
   walletClient: WalletClient,
@@ -52,6 +53,28 @@ export function deployForwardingTable(
   args: { owner: Address; rollupVersion: bigint; beneficiary: Address; rows: ForwardingTableInitialRow[] },
 ): Promise<Address> {
   return deployContract(walletClient, publicClient, ForwardingTableAbi, ForwardingTableBytecode, [args]);
+}
+
+/**
+ * List `token` in `forwardingTable` with `portal` and the `fees` of each factory. The table is append-only, so a token
+ * that the table lists already reverts. `walletClient` must sign as the table's owner.
+ */
+export async function addForwardingTableRow(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  forwardingTable: Address,
+  row: ForwardingTableInitialRow,
+): Promise<void> {
+  const hash = await walletClient.writeContract({
+    address: forwardingTable,
+    abi: ForwardingTableAbi,
+    functionName: 'addRow',
+    args: [row.token, row.portal, row.factories],
+  } as never);
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== 'success') {
+    throw new Error(`ForwardingTable.addRow(${row.token}) reverted in tx ${hash}`);
+  }
 }
 
 /**

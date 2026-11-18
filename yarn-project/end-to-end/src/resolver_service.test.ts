@@ -75,7 +75,6 @@ import {
   DOMAIN_OWNER_PRIVATE_KEY,
   NAME,
   NAME_HASH,
-  ROLLUP_VERSION,
   USER_PRIVATE_KEY,
   deployResolverStack,
   registerResolverOperatorAndUser,
@@ -375,16 +374,8 @@ describe('resolver service e2e', () => {
     expect(deploy.target.toLowerCase()).toBe(depositSIPAFactoryAddress.toLowerCase());
     const deployArgs = decodeFunctionData({ abi: ISIPAFactoryAbi, data: deploy.callData });
     expect(deployArgs.functionName).toBe('deploySIPA');
-    const [intentHash, recoveryCommitment, rollupVersion, resweepable, forwardingTable] = deployArgs.args as readonly [
-      Hex,
-      Hex,
-      bigint,
-      boolean,
-      Address,
-    ];
-    expect(rollupVersion).toBe(ROLLUP_VERSION);
+    const [intentHash, recoveryCommitment, resweepable] = deployArgs.args as readonly [Hex, Hex, boolean];
     expect(resweepable).toBe(true);
-    expect(forwardingTable.toLowerCase()).toBe(forwardingTableAddress.toLowerCase());
     const sweepArgs = decodeFunctionData({ abi: SIPAAbi, data: sweep.callData });
     expect(sweepArgs.functionName).toBe('sweep');
     const [token, relayer] = sweepArgs.args as readonly [Address, Address, Hex, Hex];
@@ -394,9 +385,7 @@ describe('resolver service e2e', () => {
     const predicted = await predictSIPA(publicClient, depositSIPAFactoryAddress, {
       intentHash,
       recoveryCommitment,
-      rollupVersion,
       resweepable,
-      forwardingTable,
     });
     expect(sweep.target.toLowerCase()).toBe(predicted.toLowerCase());
     return predicted.toLowerCase();

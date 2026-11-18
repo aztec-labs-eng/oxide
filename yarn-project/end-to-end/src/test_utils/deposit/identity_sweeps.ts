@@ -91,10 +91,6 @@ export async function prepareRegistrationSipa(
     contracts: IdentityContracts;
     domainOwner: PrivateKeyAccount;
     nonce: bigint;
-    /** The implementation of the registration factory. */
-    implementation: Address;
-    /** The table that lists `token` for the registration factory. */
-    forwardingTable: Address;
     resolverOperator: Address;
     depositSubsidy: Address;
     operationExecutor: Address;
@@ -142,9 +138,7 @@ export async function prepareRegistrationSipa(
   const sipa = await predictSIPA(publicClient, contracts.registrationSIPAFactory, {
     intentHash,
     recoveryCommitment: args.recoveryCommitment.toString() as Hex,
-    rollupVersion,
     resweepable: false,
-    forwardingTable: args.forwardingTable,
   });
 
   // Consent covers the record slice, bound to this chain, this metadata registry, and the settling address. One
@@ -196,14 +190,7 @@ export async function prepareRegistrationSipa(
   const operation = buildSipaDeployAndSweepOperation({
     sipa,
     sipaFactory: contracts.registrationSIPAFactory,
-    deployArgs: {
-      implementation: args.implementation,
-      intentHash,
-      recoveryCommitment: args.recoveryCommitment.toString() as Hex,
-      rollupVersion,
-      resweepable: false,
-      forwardingTable: args.forwardingTable,
-    },
+    deployArgs: { intentHash, recoveryCommitment: args.recoveryCommitment.toString() as Hex, resweepable: false },
     sweepArgs: { token: args.token, relayer: args.operationExecutor, intentData, proofs },
     depositSubsidy: args.depositSubsidy,
     payoutToken: args.token,

@@ -332,17 +332,11 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   }
 
   function _deployRegistrationSIPA(bytes memory registrationData) internal returns (SIPABase) {
-    return SIPABase(
-      registrationSIPAFactory.deploySIPA(
-        keccak256(registrationData), regRecovery, ROLLUP_VERSION, true, forwardingTable
-      )
-    );
+    return SIPABase(registrationSIPAFactory.deploySIPA(keccak256(registrationData), regRecovery, true));
   }
 
   function _predictRegistrationSIPA(bytes memory registrationData) internal view returns (address) {
-    return registrationSIPAFactory.predictSIPA(
-      keccak256(registrationData), regRecovery, ROLLUP_VERSION, true, forwardingTable
-    );
+    return registrationSIPAFactory.predictSIPA(keccak256(registrationData), regRecovery, true);
   }
 
   function _listInTable(address token) internal {

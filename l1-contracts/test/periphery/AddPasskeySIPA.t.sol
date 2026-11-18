@@ -128,9 +128,7 @@ abstract contract AddPasskeySIPAFixture is SweepGasFixture {
     internal
     returns (AddPasskeySIPA sipa)
   {
-    sipa = AddPasskeySIPA(
-      addPasskeySIPAFactory.deploySIPA(keccak256(data), regRecovery, ROLLUP_VERSION, resweepable, forwardingTable)
-    );
+    sipa = AddPasskeySIPA(addPasskeySIPAFactory.deploySIPA(keccak256(data), regRecovery, resweepable));
     MintableToken(token).mint(address(sipa), amount);
   }
 
@@ -168,21 +166,30 @@ contract AddPasskeySIPATest is AddPasskeySIPAFixture {
   function test_aZeroAccountFactoryReverts() public {
     vm.expectRevert(Errors.AddPasskeySIPA__ZeroAccountFactory.selector);
     new AddPasskeySIPA(
-      IOxideAccountFactory(address(0)), INameRegistry(address(nameRegistry)), INamePortal(address(namePortal))
+      IOxideAccountFactory(address(0)),
+      INameRegistry(address(nameRegistry)),
+      INamePortal(address(namePortal)),
+      forwardingTable
     );
   }
 
   function test_aZeroNameRegistryReverts() public {
     vm.expectRevert(Errors.AddPasskeySIPA__ZeroNameRegistry.selector);
     new AddPasskeySIPA(
-      IOxideAccountFactory(address(accountFactory)), INameRegistry(address(0)), INamePortal(address(namePortal))
+      IOxideAccountFactory(address(accountFactory)),
+      INameRegistry(address(0)),
+      INamePortal(address(namePortal)),
+      forwardingTable
     );
   }
 
   function test_aZeroNamePortalReverts() public {
     vm.expectRevert(Errors.AddPasskeySIPA__ZeroNamePortal.selector);
     new AddPasskeySIPA(
-      IOxideAccountFactory(address(accountFactory)), INameRegistry(address(nameRegistry)), INamePortal(address(0))
+      IOxideAccountFactory(address(accountFactory)),
+      INameRegistry(address(nameRegistry)),
+      INamePortal(address(0)),
+      forwardingTable
     );
   }
 
@@ -343,8 +350,10 @@ contract AddPasskeySIPAStableSettleTest is AddPasskeySIPAFixture {
     MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000 ether);
 
     daiPortal = _buildPortal(address(DAI));
-    forwardingTable =
-      ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(daiPortal)), TABLE_BENEFICIARY, sipaFactories);
+    vm.prank(OWNER);
+    forwardingTable.addRow(
+      address(DAI), IOxidePortal(address(daiPortal)), ForwardingTableFixture.standardFees(sipaFactories)
+    );
   }
 
   function test_aUsdcSweepRunsTheAddAndDepositsDai() public {

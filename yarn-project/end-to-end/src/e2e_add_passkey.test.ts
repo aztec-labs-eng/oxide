@@ -51,7 +51,7 @@ import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { type Address, type Hex, type PublicClient, bytesToHex, createPublicClient, getContract, http } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
-import { deployTestForwardingTable } from './test_utils/deposit/forwarding_table.js';
+import { addTestForwardingTableRows } from './test_utils/deposit/forwarding_table.js';
 import { ENCRYPTED_WALLET_KEY, deployNamedAccount } from './test_utils/deposit/identity_sweeps.js';
 import { deployCanonicalEntryPoint } from './test_utils/l1/entry_point.js';
 import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice } from './test_utils/l1/gas.js';
@@ -89,7 +89,6 @@ describe('e2e_add_passkey', () => {
   let accountMetadataRegistry: Address;
   let namePortal: Address;
   let accountFactory: Address;
-  let forwardingTable: Address;
   let addPasskeySIPAFactory: Address;
   let executor: EthAddress;
   let record: UserRecordArg;
@@ -102,7 +101,7 @@ describe('e2e_add_passkey', () => {
     passkeyB = { signer: accountAB.signers[0], credentialId: bytesToHex(new Uint8Array(20).fill(0xb1)) };
 
     setup = await RollupSetup.create({ accounts: { passkey: [accountA, accountAB] } });
-    const { l1Client, rollupVersion, l1ContractAddresses } = setup.context.deployL1ContractsValues;
+    const { l1Client, l1ContractAddresses } = setup.context.deployL1ContractsValues;
     const { wallet, accounts } = setup.context;
     publicClient = createPublicClient({
       chain: l1Client.chain,
@@ -115,7 +114,7 @@ describe('e2e_add_passkey', () => {
     portal = await portalFactory.deployPortal({ mintAmount: AMOUNT });
     broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
 
-    logger.info('Deploying the AddPasskey SIPA factory and the forwarding table');
+    logger.info('Deploying the AddPasskey SIPA factory and listing it in the forwarding table');
     await deployCanonicalEntryPoint(l1Client, publicClient);
     executor = await deployOperationExecutor(l1Client);
     accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
@@ -126,13 +125,14 @@ describe('e2e_add_passkey', () => {
       l1ContractAddresses.registryAddress.toString() as Address,
       accountFactory,
     );
+    const forwardingTable = setup.forwardingTable.toString() as Address;
     addPasskeySIPAFactory = await deployAddPasskeySIPAFactory(l1Client, publicClient, {
       accountFactory,
       nameRegistry,
       namePortal,
+      forwardingTable,
     });
-    forwardingTable = await deployTestForwardingTable(l1Client, publicClient, {
-      rollupVersion: BigInt(rollupVersion),
+    await addTestForwardingTableRows(l1Client, publicClient, forwardingTable, {
       rows: [{ token: portal.token.address, portal: portal.portal.address.toString() as Address }],
       fees: defaultForwardingTableFees({ addPasskeySIPAFactory }),
     });
@@ -225,7 +225,6 @@ describe('e2e_add_passkey', () => {
   function buildSipa(to: PasskeyTestAccountData, add: AddedPasskey): Promise<AddPasskeySipa> {
     return buildAddPasskeySipa(publicClient, {
       addPasskeySIPAFactory,
-      forwardingTable,
       metadataRegistry: accountMetadataRegistry,
       namePortal,
       rollupVersion: BigInt(setup.context.deployL1ContractsValues.rollupVersion),

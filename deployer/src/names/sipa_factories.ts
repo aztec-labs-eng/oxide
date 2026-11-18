@@ -14,7 +14,7 @@ import {
 
 // The SIPA types by their seed names, and the name-core contract that is the factory of each. A factory deploys one
 // implementation in its constructor, so a new implementation is a new factory. Every SIPA address commits to its
-// factory, and a forwarding table keys the fees of a row by factory.
+// factory. Each factory pins its forwarding table, and the table keys the fees of a row by factory.
 export const sipaFactoryContracts = {
   deposit: 'depositSIPAFactory',
   registration: 'registrationSIPAFactory',
@@ -58,13 +58,14 @@ export function predictNamePortal(mixer: string, nameRegistry: string, aztecRegi
   return derivedAddress(mixer, initcode(namePortalArtifact, [nameRegistry, aztecRegistry, accountFactory]));
 }
 
-export type SipaFactoryInputs = { nameRegistry: string; accountFactory: string; namePortal: string };
+export type SipaFactoryInputs = { nameRegistry: string; accountFactory: string; namePortal: string; forwardingTable: string };
 
 function factoryInitcodes(inputs: SipaFactoryInputs): Record<SipaType, Hex> {
+  const table = inputs.forwardingTable;
   return {
-    deposit: initcode(factoryArtifacts.deposit, []),
-    registration: initcode(factoryArtifacts.registration, [inputs.nameRegistry]),
-    add_passkey: initcode(factoryArtifacts.add_passkey, [inputs.accountFactory, inputs.nameRegistry, inputs.namePortal]),
+    deposit: initcode(factoryArtifacts.deposit, [table]),
+    registration: initcode(factoryArtifacts.registration, [inputs.nameRegistry, table]),
+    add_passkey: initcode(factoryArtifacts.add_passkey, [inputs.accountFactory, inputs.nameRegistry, inputs.namePortal, table]),
   };
 }
 
@@ -77,7 +78,8 @@ export type SipaFactoryPin = {
 export type SipaFactoryPins = Record<SipaType, SipaFactoryPin>;
 
 // Each factory creates its implementation in its constructor, so Etherplan pins both runtimes before signing.
-// Deploying the built initcode through the same CREATE2 factory and salt on a local chain yields them.
+// Deploying the built initcode through the same CREATE2 factory and salt on a local chain yields them. The
+// constructors do not call the forwarding table, so the local chain needs no table.
 export async function computeSipaFactoryPins(
   chainId: number,
   mixer: string,
@@ -104,6 +106,12 @@ export async function computeSipaFactoryPins(
           cast(['call', implementation, 'SIPA_FACTORY()(address)', '--rpc-url', rpc]).toLowerCase() === factory,
           `the ${type} SIPA implementation names another factory`,
         );
+        for (const at of [factory, implementation])
+          requireValue(
+            cast(['call', at, 'FORWARDING_TABLE()(address)', '--rpc-url', rpc]).toLowerCase() ===
+              inputs.forwardingTable.toLowerCase(),
+            `the ${type} SIPA factory or implementation pins another forwarding table`,
+          );
         const codeHash = (at: string) => stringField(cast(['codehash', at, '--rpc-url', rpc]), `${at} code hash`, bytes32);
         return [
           type,

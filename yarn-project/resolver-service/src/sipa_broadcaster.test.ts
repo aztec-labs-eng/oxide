@@ -65,7 +65,7 @@ const ROWS = new Map([
   [depositTokenB.toString(), portalB],
   [MAINNET_DAI.toString(), portalA],
 ]);
-/** The deposit factories that the table lists. */
+/** The deposit factories that pin the table and that the table lists. */
 const ROW_KEYS = new Set([depositSIPAFactory.toString(), oldFactory.toString()]);
 
 /** The payout token and portal of each deposit subsidy, and the factories that it lists. */
@@ -84,9 +84,7 @@ function predict(factory: EthAddress, impl: EthAddress, recoveryCommitment: Hex)
       implementation: impl.toString() as Address,
       intentHash: keccak256(encodeDepositIntentData(Fr.ONE.toString())),
       recoveryCommitment,
-      rollupVersion: 1n,
       resweepable: true,
-      forwardingTable: forwardingTable.toString() as Address,
     }),
   );
 }
@@ -143,7 +141,6 @@ function createBroadcaster(
 function resolution(factory = depositSIPAFactory, impl = implementation) {
   const recoveryCommitment = Fr.random().toString();
   return record(predict(factory, impl, recoveryCommitment), {
-    forwardingTable,
     recipientCommitment: Fr.ONE.toString(),
     sharedSecretSalt: Fr.ONE.toString(),
     recoveryCommitment,
@@ -179,7 +176,7 @@ function subsidizedSweeps() {
 
 /** The swept token of a subsidy call: its place depends on the function. */
 function sweptToken(sweep: ReturnType<typeof subsidizedSweeps>[number]): EthAddress {
-  return EthAddress.fromString(sweep.args![sweep.functionName === 'deployAndSweepForSubsidy' ? 4 : 1] as Address);
+  return EthAddress.fromString(sweep.args![sweep.functionName === 'deployAndSweepForSubsidy' ? 3 : 1] as Address);
 }
 
 /** The L2 tokens that each sent transaction notifies the recipient through. */
@@ -202,6 +199,9 @@ beforeEach(() => {
   readContract.mockReset().mockImplementation(({ address, functionName, args }) => {
     const target = EthAddress.fromString(address).toString();
     const reverted = () => Promise.reject(new ContractFunctionRevertedError({ abi: ForwardingTableAbi, functionName }));
+    if (functionName === 'FORWARDING_TABLE' && ROW_KEYS.has(target)) {
+      return Promise.resolve(forwardingTable.toString());
+    }
     if (functionName === 'rowFor' && forwardingTable.toString() === target) {
       const [token, factory] = args as [Address, Address];
       const portal = ROWS.get(EthAddress.fromString(token).toString());
@@ -293,13 +293,6 @@ describe('SipaBroadcaster portal tokens', () => {
     await expect(broadcaster.broadcast(resolution(), [unlistedToken])).rejects.toThrow('has no funded token');
     expect(sendTx).toHaveBeenCalledTimes(1);
   });
-
-  it('rejects a record that predates the forwarding table', async () => {
-    const broadcaster = createBroadcaster();
-    const legacy = { ...resolution(), forwardingTable: undefined };
-    await expect(broadcaster.broadcast(legacy, [depositTokenA])).rejects.toThrow('has no forwarding table');
-    expect(sendTx).not.toHaveBeenCalled();
-  });
 });
 
 describe('SipaBroadcaster deposit subsidies', () => {
@@ -369,14 +362,13 @@ describe('SipaBroadcaster tagging', () => {
 });
 
 describe('SipaBroadcaster sweep operations', () => {
-  it('deploys and sweeps an undeployed SIPA in one deposit subsidy call with the forwarding table', async () => {
+  it('deploys and sweeps an undeployed SIPA in one deposit subsidy call', async () => {
     const broadcaster = createBroadcaster([[depositTokenA, subsidyA]], '0x');
     await broadcaster.broadcast(resolution(), [depositTokenA]);
     const [sweep] = subsidizedSweeps();
     expect(sweep.target).toEqual(subsidyA);
     expect(sweep.functionName).toBe('deployAndSweepForSubsidy');
-    expect(EthAddress.fromString(sweep.args?.[0] as Address)).toEqual(forwardingTable);
-    expect(EthAddress.fromString(sweep.args?.[1] as Address)).toEqual(depositSIPAFactory);
+    expect(EthAddress.fromString(sweep.args?.[0] as Address)).toEqual(depositSIPAFactory);
   });
 
   it.each([
@@ -417,7 +409,7 @@ describe('SipaBroadcaster SIPA generations', () => {
     const [sweep] = subsidizedSweeps();
     expect(sweep.target).toEqual(oldSubsidyA);
     expect(sweep.functionName).toBe('deployAndSweepForSubsidy');
-    expect(EthAddress.fromString(sweep.args![1] as Address)).toEqual(oldFactory);
+    expect(EthAddress.fromString(sweep.args![0] as Address)).toEqual(oldFactory);
     expect(manifestGenerations).toHaveBeenCalledWith(31337n, false);
   });
 

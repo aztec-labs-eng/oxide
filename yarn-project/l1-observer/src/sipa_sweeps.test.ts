@@ -588,13 +588,7 @@ function deployAndSweepOf(sipa: Address, factory: Address, intentHash: Hex): Bro
   return buildSipaDeployAndSweepOperation({
     ...sweepParams(sipa),
     sipaFactory: factory,
-    deployArgs: {
-      intentHash,
-      recoveryCommitment: RECOVERY,
-      rollupVersion: 3n,
-      resweepable: true,
-      forwardingTable: FORWARDING_TABLE,
-    },
+    deployArgs: { intentHash, recoveryCommitment: RECOVERY, resweepable: true },
   });
 }
 
@@ -613,13 +607,7 @@ function subsidizedDeployAndSweepOf(
     condition,
     depositSubsidy,
     sipaFactory,
-    deployArgs: {
-      intentHash: keccak256('0x'),
-      recoveryCommitment: RECOVERY,
-      rollupVersion: 3n,
-      resweepable: true,
-      forwardingTable: FORWARDING_TABLE,
-    },
+    deployArgs: { intentHash: keccak256('0x'), recoveryCommitment: RECOVERY, resweepable: true },
   });
 }
 
@@ -730,7 +718,7 @@ function fakeClient(args: {
           const balance = args.balances?.[`${sipa}:${call.address}`] ?? args.balances?.[sipa] ?? 0n;
           return balance instanceof Error ? Promise.reject(balance) : Promise.resolve(balance);
         }
-        case 'forwardingTable':
+        case 'FORWARDING_TABLE':
           return Promise.resolve(FORWARDING_TABLE);
         case 'rowFor':
           feeReads.push(call.address);

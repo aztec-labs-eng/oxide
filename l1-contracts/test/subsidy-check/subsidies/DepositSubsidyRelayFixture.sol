@@ -108,7 +108,6 @@ abstract contract DepositSubsidyRelayFixture is SweepGasFixture {
     return abi.encodeCall(
       DepositSubsidy.deployAndSweepForSubsidy,
       (
-        forwardingTable,
         depositSIPAFactory,
         _recoveryCommitment("recovery"),
         true,
@@ -125,17 +124,11 @@ abstract contract DepositSubsidyRelayFixture is SweepGasFixture {
   }
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
-    return DepositSIPA(
-      depositSIPAFactory.deploySIPA(
-        keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable
-      )
-    );
+    return DepositSIPA(depositSIPAFactory.deploySIPA(keccak256(_intent), _recoveryCommitment("recovery"), true));
   }
 
   function _predictDepositSIPA(bytes memory _intent) internal view returns (address) {
-    return depositSIPAFactory.predictSIPA(
-      keccak256(_intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable
-    );
+    return depositSIPAFactory.predictSIPA(keccak256(_intent), _recoveryCommitment("recovery"), true);
   }
 
   function _warmInbox(uint256 _n) internal {

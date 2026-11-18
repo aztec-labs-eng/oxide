@@ -46,6 +46,7 @@ export {
 } from './deploy_sipa_factory.js';
 export {
   addForwardingTableFactories,
+  addForwardingTableRow,
   defaultForwardingTableFees,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
@@ -54,7 +55,7 @@ export {
   type ForwardingTableFactoryFees,
   deployForwardingTable,
 } from './deploy_forwarding_table.js';
-export { approveForwardingTable, deploySIPAResolver } from './deploy_sipa_resolver.js';
+export { deploySIPAResolver } from './deploy_sipa_resolver.js';
 export { deployOperationExecutor } from './deploy_operation_executor.js';
 export { deployOxidePaymaster } from './deploy_oxide_paymaster.js';
 export { deployZKTranscriptLib } from './deploy_zk_transcript_lib.js';

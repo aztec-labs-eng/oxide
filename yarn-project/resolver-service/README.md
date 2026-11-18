@@ -43,7 +43,7 @@ rather than admitted unchecked. Gateway instances also refuse to resolve unless 
 heartbeat from the last ten poll intervals. The watcher writes that heartbeat once an L1 scan completes. Watcher-mode
 `/health` enforces the same condition.
 
-The gateway refuses a name with 409 (outcome `undepositable_portal`) when the operator entry's forwarding table serves a rollup version other than the user record's, or when no deposit token has a table row whose portal is open on the canonical rollup. This stops payers from funding a SIPA on an old rollup.
+The gateway refuses a name with 409 (outcome `undepositable_portal`) when the forwarding table of the deposit SIPA factory serves a rollup version other than the user record's, or when no deposit token has a table row whose portal is open on the canonical rollup. This stops payers from funding a SIPA on an old rollup.
 
 The gateway answers 400 (outcome `invalid_request`) to a request whose `{data}` is not `resolve(bytes,bytes)` calldata that wraps `addr(bytes32)`, or whose POST body is not JSON `{sender, data}`. It does not log this answer at error level, so a scanner does not look like a gateway fault.
 
