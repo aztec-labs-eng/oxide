@@ -27,20 +27,37 @@ import { prepareBridgeFactoryInputs } from './bridge_factory/prepare_bridge_fact
 import { buildL1OperationExecutorContract } from './channel/build_l1_operation_executor_contract.js';
 import { buildL2Broadcaster } from './channel/build_l2_broadcaster.js';
 import { publishChannel } from './channel/publish_channel.js';
-import { buildFeatureL1Contracts, checkFeaturePlan, featurePinsCommand } from './feature/feature_pins.js';
-import { currentFeatureRefs, publishFeature } from './feature/feature_record.js';
-import { prepareFeatureInputs } from './feature/prepare_feature_inputs.js';
+import { backfillLegacyRelease } from './composer/backfill_legacy_release.js';
 import { composeDeployment } from './composer/compose_deployment.js';
 import { publishDeploymentManifest } from './composer/publish_deployment_manifest.js';
-import { backfillLegacyRelease } from './composer/backfill_legacy_release.js';
 import { checkContractConstants } from './contracts/check_contract_constants.js';
 import { generateL1Abis } from './contracts/generate_l1_abis.js';
 import { setupL1Dependencies } from './contracts/setup_l1_dependencies.js';
+import { recordReceiptWaits } from './etherplan/receipt_waits.js';
+import { buildFeatureL1Contracts, checkFeaturePlan, featurePinsCommand } from './feature/feature_pins.js';
+import { currentFeatureRefs, publishFeature } from './feature/feature_record.js';
+import { prepareFeatureInputs } from './feature/prepare_feature_inputs.js';
+import {
+  currentBridgeRefs,
+  prepareForwardingTable,
+  publishForwardingTable,
+  setForwardingRows,
+} from './forwarding_table/forwarding_table.js';
 import { root } from './lib/commands.js';
 import { selectL2 } from './lib/l2.js';
+import { fundL1Key, fundL2Account } from './lib/operations_funder.js';
 import { fetchCatalogObject, publishCatalogArtifact } from './lib/s3_catalog_store.js';
 import { unitIdCommand } from './lib/unit_id.js';
 import { loadAwsParams } from './load_aws_params.js';
+import { prepareAccounts, publishAccounts } from './names/accounts.js';
+import { namesPlanInputs, publishNamesPlan, reviewNamesPlan, verifyNamesRepeatPlan } from './names/common.js';
+import { importLegacyKeys } from './names/import_legacy_keys.js';
+import { prepareNameCore, publishNameCore } from './names/name_core.js';
+import { namesSmoke } from './names/names_smoke.js';
+import { ensCutover } from './operations/ens_cutover.js';
+import { freezePortals } from './operations/freeze_portals.js';
+import { fundMigrationSubsidies } from './operations/fund_migration_subsidies.js';
+import { verifyEtherscan } from './operations/verify_etherscan.js';
 import { checkRelayerInputs, prepareRelayer } from './relayer/prepare_relayer.js';
 import { publishVerifiedRelayer } from './relayer/publish_relayer.js';
 import { publishRelayerImage } from './relayer/publish_relayer_image.js';
@@ -48,24 +65,8 @@ import { checkRelayer, checkRelayerSecrets, startRelayer } from './relayer/relay
 import { buildL1NameRegistrationContracts } from './resolver/build_l1_name_registration_contracts.js';
 import { buildL1ResolverContracts } from './resolver/build_l1_resolver_contracts.js';
 import { buildL1StealthDepositContracts } from './resolver/build_l1_stealth_deposit_contracts.js';
-import { checkResolverBootstrap } from './resolver/check_resolver_bootstrap.js';
-import { prepareAccounts, publishAccounts } from './names/accounts.js';
-import { importLegacyKeys } from './names/import_legacy_keys.js';
-import {
-  namesPlanInputs,
-  publishNamesPlan,
-  reviewNamesPlan,
-  verifyNamesRepeatPlan,
-} from './names/common.js';
-import { prepareNameCore, publishNameCore } from './names/name_core.js';
-import {
-  currentBridgeRefs,
-  prepareForwardingTable,
-  publishForwardingTable,
-  setForwardingRows,
-} from './forwarding_table/forwarding_table.js';
-import { namesSmoke } from './names/names_smoke.js';
 import { checkOperatorRuntimeCommand } from './resolver/check_operator_runtime.js';
+import { checkResolverBootstrap } from './resolver/check_resolver_bootstrap.js';
 import { checkResolverWatcherAccount } from './resolver/check_resolver_watcher_account.js';
 import {
   prepareFoundation,
@@ -90,13 +91,9 @@ import { publishHostBundles } from './tee/publish_tee_host_bundles.js';
 import { fundRegistrar } from './tee/registrar_funding.js';
 import { resolveTeeHostAmiCommand } from './tee/resolve_tee_host_ami.js';
 import { buildTeeServiceImage, publishServiceRecord, publishTeeServiceImage } from './tee/tee_service_image.js';
-import { fundL1Key, fundL2Account } from './lib/operations_funder.js';
-import { ensCutover } from './operations/ens_cutover.js';
-import { freezePortals } from './operations/freeze_portals.js';
-import { fundMigrationSubsidies } from './operations/fund_migration_subsidies.js';
-import { verifyEtherscan } from './operations/verify_etherscan.js';
 
 const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> = {
+  record_receipt_waits: recordReceiptWaits,
   freeze_portals: freezePortals,
   ens_cutover: ensCutover,
   fund_migration_subsidies: fundMigrationSubsidies,

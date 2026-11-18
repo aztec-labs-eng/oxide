@@ -129,7 +129,7 @@ resource "call" "blessRegistrationSIPA" {
   method = "blessImplementation"
   args = [contracts.registrationSIPA.address]
   owner_only = true
-  after = [contracts.registrationSIPA, calls.blessDepositSIPA]
+  after = [contracts.registrationSIPA]
 }
 
 resource "check" "blessRegistrationSIPAResult" {
@@ -145,7 +145,7 @@ resource "call" "blessAddPasskeySIPA" {
   method = "blessImplementation"
   args = [contracts.addPasskeySIPA.address]
   owner_only = true
-  after = [contracts.addPasskeySIPA, calls.blessRegistrationSIPA]
+  after = [contracts.addPasskeySIPA]
 }
 
 resource "check" "blessAddPasskeySIPAResult" {
@@ -250,7 +250,13 @@ resource "call" "setRegistrationController" {
   method = "updateRegistrationController"
   args = [contracts.registrationController.address]
   owner_only = true
-  after = [contracts.registrationController, calls.blessAddPasskeySIPA]
+  after = [
+    contracts.registrationController,
+    calls.blessDepositSIPA,
+    calls.blessRegistrationSIPA,
+    calls.blessAddPasskeySIPA,
+    calls.blessTable,
+  ]
 }
 
 resource "check" "setRegistrationControllerResult" {
@@ -313,7 +319,13 @@ resource "call" "setResolver" {
   method = "updateResolver"
   args = [contracts.resolver.address]
   owner_only = true
-  after = [contracts.resolver, calls.setRegistrationController]
+  after = [
+    contracts.resolver,
+    calls.blessDepositSIPA,
+    calls.blessRegistrationSIPA,
+    calls.blessAddPasskeySIPA,
+    calls.blessTable,
+  ]
 }
 
 resource "check" "setResolverResult" {

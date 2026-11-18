@@ -14,6 +14,11 @@ variable "initialBeneficiary" {
   type = address
   description = "Fixed at the first deployment: the first beneficiary of the seed."
 }
+variable "initialRows" {
+  type = list(any)
+  default = []
+  description = "Initial token, Portal and intent-fee tuples of a fresh table."
+}
 variable "beneficiary" {
   type = address
 }

@@ -69,10 +69,14 @@ password_args=()
 if [[ -n ${OWNER_KEYSTORE_PASSWORD_FILE:-} ]]; then
   password_args=(--password-file "$OWNER_KEYSTORE_PASSWORD_FILE")
 fi
+send_started=$SECONDS
 cast send "$subsidy" 'setConfig(uint128,uint128,uint128)' "${desired_config[@]}" \
   --rpc-url "$L1_RPC_URL" --keystore "$OWNER_KEYSTORE" "${password_args[@]}" \
   --confirmations "${L1_CONFIRMATIONS:-1}" --json > "$output_dir/migration-config.json"
 status=$(jq -er '.status' "$output_dir/migration-config.json")
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)
+node "$root/deployer/dist/cli.js" record_receipt_waits script features/migration \
+  "$(jq -er .workspace "$inputs")" "$output_dir/migration-config.json" "$((SECONDS - send_started))"
 [[ $status == 0x1 || $status == 1 ]] || { echo "setConfig of $subsidy failed with status $status" >&2; exit 1; }
 [[ $(config_of) == "$desired" ]] || { echo "The config of the migration subsidy $subsidy differs after setConfig" >&2; exit 1; }
 echo "Set the config of the migration subsidy $subsidy"

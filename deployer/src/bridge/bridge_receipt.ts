@@ -271,7 +271,8 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
     ),
   };
   requireValue(
-    Object.values(stablecoin).every(value => value === null) || Object.values(stablecoin).every(value => value !== null),
+    Object.values(stablecoin).every(value => value === null) ||
+      Object.values(stablecoin).every(value => value !== null),
     'stablecoin withdrawal executor fields and deployment proofs must be paired',
   );
   const workspace = stringField(r.workspace, 'workspace', /^[a-z0-9_-]+$/);
@@ -369,7 +370,11 @@ export const bridgeUnit: UnitSpec<BridgeBody & { retiredExecutors: RetiredExecut
   },
   facts: body => pick(body, peripheryFields),
   parseBody: (r, { id, environment, previous, requires }) => {
-    requireL1Chain(environmentChain(environment), r, 'bridge receipt was deployed on another chain than its environment');
+    requireL1Chain(
+      environmentChain(environment),
+      r,
+      'bridge receipt was deployed on another chain than its environment',
+    );
     requireDependency(requires, 'bridgeFactory', 'bridgeFactory', 'identity');
     const body = parseBridgeBody(r, environment, id);
     requireValue(Array.isArray(r.retiredExecutors), 'retiredExecutors must be a list');
@@ -430,7 +435,10 @@ export function requireBridgeFactory(bridge: BridgeBody, factory: BridgeFactoryB
     'frozenDepositsRefundVkSha256',
     'unprocessedDepositRefundVkSha256',
   ] as const) {
-    requireValue(bridge[field].toLowerCase() === factory[field].toLowerCase(), `bridge ${field} differs from its bridge factory`);
+    requireValue(
+      bridge[field].toLowerCase() === factory[field].toLowerCase(),
+      `bridge ${field} differs from its bridge factory`,
+    );
   }
 }
 
@@ -558,6 +566,7 @@ const peripheryResources = [
   'contract:proverSubsidy',
   'external:withdrawalPriceFeed',
   'call:setProverSubsidy',
+  'call:setStablecoinWithdrawalPricing',
 ];
 
 // Run between plan and apply once a bridge has a bridge revision: the Portal and the contracts it is bound to are

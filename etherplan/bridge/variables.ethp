@@ -137,3 +137,7 @@ variable "subsidyPerProverClaim" {
   type = string
   default = "0"
 }
+variable "stablecoinWithdrawalPricing" {
+  type = list(string)
+  default = ["0", "0"]
+}

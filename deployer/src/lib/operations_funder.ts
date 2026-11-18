@@ -23,11 +23,21 @@ import path from 'node:path';
 import { type Hex, createPublicClient, createWalletClient, formatEther, http, parseAbi } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
+import { saveReceiptWaits } from '../etherplan/receipt_waits.js';
 import { deploymentAztecNode } from './aztec_node.js';
 import { bytes32, parseJson, record, requireValue, run, stringField } from './commands.js';
 import { deployEnvironment } from './environment.js';
-import { catalogPath } from './s3_catalog_store.js';
 import { waitForReceipt } from './l1_receipt.js';
+import { catalogPath } from './s3_catalog_store.js';
+
+function recordFundingWaits(waits: number, started: number): void {
+  const environment = process.env.TARGET_ENVIRONMENT;
+  const id = process.env.UNIT_ID ?? process.env.TEE_FLEET_ID;
+  if (!environment || !id) return;
+  const project = id.startsWith('flt-') ? 'fleet-funding' : id.startsWith('rop-') ? 'resolver-foundation' : undefined;
+  if (!project) return;
+  saveReceiptWaits(project, `${environment}__${id}`, 'script', waits, Date.now() - started);
+}
 
 const decimal = /^(0|[1-9][0-9]*)$/;
 
@@ -92,6 +102,7 @@ export async function fundL1Key(args: string[]): Promise<void> {
     nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
     rpcUrls: { default: { http: [l1Rpc()] } },
   };
+  const started = Date.now();
   const hash = await createWalletClient({ account: funder, chain, transport }).sendTransaction({
     to: recipient,
     value: amount,
@@ -100,6 +111,7 @@ export async function fundL1Key(args: string[]): Promise<void> {
   });
   const receipt = await waitForReceipt(client, hash);
   requireValue(receipt.status === 'success', `top-up ${hash} to ${recipient} failed`);
+  recordFundingWaits(1, started);
   console.log(JSON.stringify({ recipient, balance: formatEther(balance), funded: formatEther(amount), tx: hash }));
 }
 
@@ -117,7 +129,10 @@ function claimStore(bucket: string, environment: string, recipient: string) {
         const file = path.join(directory, 'claim.json');
         const result = run('aws', ['s3', 'cp', `s3://${bucket}/${key}`, file, '--no-progress'], { allowFailure: true });
         if (result.status !== 0) {
-          requireValue(/404|NoSuchKey|Not Found|does not exist/.test(result.stderr), `cannot read claim: ${result.stderr}`);
+          requireValue(
+            /404|NoSuchKey|Not Found|does not exist/.test(result.stderr),
+            `cannot read claim: ${result.stderr}`,
+          );
           return undefined;
         }
         return record(parseJson(readFileSync(file), 'pending claim'), 'pending claim') as PendingClaim;
@@ -176,11 +191,7 @@ export async function fundL2Account(args: string[]): Promise<void> {
   const check = args.includes('--check');
   const [secretId, kind, minimumText, amountText, ...extra] = args.filter(arg => arg !== '--check');
   requireValue(
-    secretId &&
-      l2AccountKinds.includes(kind as L2AccountKind) &&
-      minimumText &&
-      amountText &&
-      extra.length === 0,
+    secretId && l2AccountKinds.includes(kind as L2AccountKind) && minimumText && amountText && extra.length === 0,
     `usage: fund_l2_account SECRET_ID {${l2AccountKinds.join('|')}} MINIMUM AMOUNT [--check]`,
   );
   const minimum = BigInt(stringField(minimumText, 'minimum', decimal));
@@ -193,14 +204,13 @@ export async function fundL2Account(args: string[]): Promise<void> {
   const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: true } });
   try {
     // The same derivations the registrar, the resolver watcher and the bridge deployments use for their accounts.
-    const account: AccountManager =
-      initializerless
-        ? await wallet.createSchnorrInitializerlessAccount(secret, salt, deriveMasterMessageSigningSecretKey(secret))
-        : await wallet.createSchnorrAccount(
-            secret,
-            salt,
-            sha512ToGrumpkinScalar([secret, sha256(Buffer.from('schnorr_signing_key')).readUInt32BE(0)]),
-          );
+    const account: AccountManager = initializerless
+      ? await wallet.createSchnorrInitializerlessAccount(secret, salt, deriveMasterMessageSigningSecretKey(secret))
+      : await wallet.createSchnorrAccount(
+          secret,
+          salt,
+          sha512ToGrumpkinScalar([secret, sha256(Buffer.from('schnorr_signing_key')).readUInt32BE(0)]),
+        );
     const recipient = account.address;
     const deployed =
       !(await account.hasInitializer()) ||
@@ -232,7 +242,8 @@ export async function fundL2Account(args: string[]): Promise<void> {
         'L1 RPC serves another chain than the environment',
       );
       const held = await fundersFeeAsset();
-      const bridge = held >= amount ? `bridge ${amount}` : `bridge ${amount}, but the funder holds too little fee asset`;
+      const bridge =
+        held >= amount ? `bridge ${amount}` : `bridge ${amount}, but the funder holds too little fee asset`;
       console.log(
         JSON.stringify({
           recipient: recipient.toString(),
@@ -254,6 +265,7 @@ export async function fundL2Account(args: string[]): Promise<void> {
         `operations funder ${l1.account.address} holds ${held} of the fee asset ${feeAsset}, not the ${amount} to bridge`,
       );
       const portal = await L1FeeJuicePortalManager.new(node, l1, createLogger('operations-funder'));
+      const started = Date.now();
       const claim = await portal.bridgeTokensPublic(recipient, amount, false);
       pending = {
         claimAmount: claim.claimAmount.toString(),
@@ -262,6 +274,9 @@ export async function fundL2Account(args: string[]): Promise<void> {
         messageLeafIndex: claim.messageLeafIndex.toString(),
       };
       claims.set(pending);
+      // Save the claim before metrics: a local report failure must not lose the bridged funds.
+      // The pinned SDK waits for an approval receipt, then the deposit receipt before it returns the claim.
+      recordFundingWaits(2, started);
     }
     await waitForL1ToL2MessageReady(node, Fr.fromHexString(pending.messageHash), { timeoutSeconds: 30 * 60 });
     const payment = new FeeJuicePaymentMethodWithClaim(recipient, {

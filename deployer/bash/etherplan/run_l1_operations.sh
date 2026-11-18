@@ -20,6 +20,10 @@ workspace=$(bash "$root/deployer/bash/etherplan/etherplan_workspace.sh" "$enviro
 export TARGET_ENVIRONMENT=$environment
 export ETHERPLAN_REQUIRE_BACKEND=1
 mixer=$(cd "$root" && corepack yarn deploy unit_id channel "$channel_id" --mixer)
+pipeline_args=()
+case "$phase" in
+  plan|apply|all) pipeline_args=(--pipeline) ;;
+esac
 exec bash "$root/deployer/bash/etherplan/run_etherplan.sh" \
-  "$phase" "$root/etherplan/channel" "$workspace" "$@" \
+  "$phase" "$root/etherplan/channel" "$workspace" "${pipeline_args[@]}" "$@" \
   --var "mixer=$mixer"

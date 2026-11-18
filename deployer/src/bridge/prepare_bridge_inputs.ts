@@ -2,14 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
-import {
-  address,
-  output,
-  requireIgnoredOutput,
-  requireValue,
-  run,
-  stringField,
-} from '../lib/commands.js';
+import { address, output, requireIgnoredOutput, requireValue, run, stringField } from '../lib/commands.js';
 import { environmentChain, environmentName } from '../lib/environment.js';
 import { l1Rpc, registryL2 } from '../lib/l2.js';
 import { bucketPattern } from '../lib/release_schema.js';
@@ -57,7 +50,7 @@ export function runBridgeFactory(store: Store, bridgeId: string, requested: stri
 
 export type SubsidyPricing = { startPriceWei: string; maxSubsidy: string };
 
-// The pricing that deploy_bridge sets on each withdrawal subsidy of a bridge, from the pricing policy of its seed. The
+// The withdrawal subsidy pricing from a bridge seed. Etherplan sets stablecoin pricing; deploy_bridge sets plain flows. The
 // plain withdrawal executor's subsidy has a pricing for each flow, in IExecutor.Flow order: the withdrawal, then the
 // three refunds. The stablecoin withdrawal executor's subsidy pays only withdrawals, and it has its own withdrawal
 // pricing in the seed. A seed without the withdrawal subsidy keeps zero pricing, so the subsidies pay nothing.
@@ -67,7 +60,9 @@ export function withdrawalSubsidyPricing(document: BridgeSeedDocument): {
 } {
   const { pricing } = document.policies;
   const priced = (startPriceWei: string, maxSubsidy: string): SubsidyPricing =>
-    document.deployment.withdrawalSubsidyEnabled ? { startPriceWei, maxSubsidy } : { startPriceWei: '0', maxSubsidy: '0' };
+    document.deployment.withdrawalSubsidyEnabled
+      ? { startPriceWei, maxSubsidy }
+      : { startPriceWei: '0', maxSubsidy: '0' };
   const withdrawal = priced(pricing.withdrawalSubsidyStartPriceWei, pricing.maxSubsidyPerWithdrawal);
   const refund = priced(pricing.refundSubsidyStartPriceWei, pricing.maxSubsidyPerRefund);
   return {
@@ -120,6 +115,7 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
   const { claimFpc } = document;
   const fpcBeneficiary = await deriveClaimFpcAddress(claimFpc);
 
+  const stablecoinPricing = withdrawalSubsidyPricing(document).stablecoinWithdrawalPricing;
   const fields: [string, unknown][] = [
     ['mixer', mixer],
     ['chainId', chain.chainId],
@@ -149,6 +145,7 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
     ['plainWithdrawalExecutorFee', seed.withdrawalFee],
     ['subsidyPolicyEnabled', true],
     ['subsidyPerProverClaim', document.policies.pricing.subsidyPerProverClaim],
+    ['stablecoinWithdrawalPricing', [stablecoinPricing.startPriceWei, stablecoinPricing.maxSubsidy]],
   ];
 
   // The executor pays out the Portal underlying, and the subsidy it creates reads the token's decimals.

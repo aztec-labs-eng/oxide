@@ -128,14 +128,14 @@ run_apply() {
   # Etherplan takes one writer lock per signer before it signs anything and fails at once when another apply
   # holds it. Wait for that apply to finish, then apply the same plan: its nonces are read under the lock.
   local wait=${ETHERPLAN_LOCK_WAIT_SECONDS:-3600} started=$SECONDS errors status
+  local report="$spec_dir/.etherplan/$workspace/apply-report.json"
   [[ $wait =~ ^[0-9]+$ ]] || { echo 'ETHERPLAN_LOCK_WAIT_SECONDS must be an unsigned integer' >&2; exit 2; }
   errors=$(mktemp)
   while :; do
     status=0
-    node "$etherplan" apply --workspace "$workspace" --plan "$plan" \
+    node "$etherplan" apply --json --workspace "$workspace" --plan "$plan" \
       "${parallel_args[@]}" "${pipeline_args[@]}" \
-      "${backend_args[@]}" "${signer_args[@]}" "${variable_args[@]}" 2> "$errors" || status=$?
-    cat "$errors" >&2
+      "${backend_args[@]}" "${signer_args[@]}" "${variable_args[@]}" 2>&1 > "$report" | tee "$errors" >&2 || status=${PIPESTATUS[0]}
     [[ $status -ne 0 ]] && grep -q 'Writer lock is held by ' "$errors" || break
     if (( SECONDS - started >= wait )); then
       echo "Gave up after waiting ${wait}s for the Etherplan writer lock" >&2
@@ -145,6 +145,9 @@ run_apply() {
     sleep 30
   done
   rm -f "$errors"
+  if [[ $status -eq 0 ]]; then
+    node "$repo_root/deployer/dist/cli.js" record_receipt_waits apply "$project" "$workspace" "$report" "$((SECONDS - started))"
+  fi
   return "$status"
 }
 

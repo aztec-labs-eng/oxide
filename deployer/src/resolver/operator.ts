@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
+  type Address,
   BaseError,
   ContractFunctionRevertedError,
-  type Address,
   type Hex,
   createPublicClient,
   createWalletClient,
@@ -12,15 +12,16 @@ import {
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
+import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import {
   type ForwardingTableReceipt,
   forwardingTableBridges,
   readForwardingTable,
 } from '../forwarding_table/forwarding_table.js';
-import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { parameterPath, resolve } from '../lib/aws_param_helpers.js';
 import { address, bytes32, cleanCommit, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
 import { deployEnvironment, requireSameL2, resolverGatewayCapacity } from '../lib/environment.js';
+import { waitForReceipt } from '../lib/l1_receipt.js';
 import { aztecNodeUrlParameter } from '../lib/l2.js';
 import {
   type CatalogRef,
@@ -53,11 +54,15 @@ import { type AccountsReceipt, readAccounts } from '../names/accounts.js';
 import { readJson, resolverOperator, writeJson } from '../names/common.js';
 import { type NameCoreReceipt, readNameCore, resolverPins } from '../names/name_core.js';
 import { checkOperatorRuntime } from './check_operator_runtime.js';
-import { waitForReceipt } from '../lib/l1_receipt.js';
 
 type Json = Record<string, unknown>;
 
-export type OperatorEntry = { publicKey: { x: string; y: string }; l2Address: string; url: string; forwardingTable: string };
+export type OperatorEntry = {
+  publicKey: { x: string; y: string };
+  l2Address: string;
+  url: string;
+  forwardingTable: string;
+};
 export type OperatorBody = Json & { operator: string; entry: OperatorEntry };
 export type OperatorReceipt = UnitRecord<OperatorBody>;
 
@@ -72,7 +77,11 @@ function parseEntry(value: unknown): OperatorEntry {
     l2Address: stringField(e.l2Address, 'operator L2 address', bytes32).toLowerCase(),
     url: stringField(e.url, 'operator gateway URL', /^https:\/\/[^@]+$/),
     // Revisions from before the forwarding table name the Portal in the same entry slot.
-    forwardingTable: stringField(e.forwardingTable ?? e.oxidePortal, 'operator forwarding table', address).toLowerCase(),
+    forwardingTable: stringField(
+      e.forwardingTable ?? e.oxidePortal,
+      'operator forwarding table',
+      address,
+    ).toLowerCase(),
   };
 }
 
@@ -157,7 +166,11 @@ export function resolveOperator(
   };
 }
 
-function refFile(file: string, environment: string, kind: 'accounts' | 'nameCore' | 'forwardingTable' | 'channel'): CatalogRef {
+function refFile(
+  file: string,
+  environment: string,
+  kind: 'accounts' | 'nameCore' | 'forwardingTable' | 'channel',
+): CatalogRef {
   return parseRevisionRef(parseJson(readFileSync(file), file), environment, kind).ref;
 }
 
@@ -251,7 +264,10 @@ export function prepareOperator(args: string[]): void {
 // prepare_foundation ENVIRONMENT OPERATOR_ID OUTPUT_DIR
 export function prepareFoundation(args: string[]): void {
   const [environment, id, directory, ...extra] = args;
-  requireValue(environment && id && directory && extra.length === 0, 'usage: prepare_foundation ENVIRONMENT OPERATOR_ID OUTPUT_DIR');
+  requireValue(
+    environment && id && directory && extra.length === 0,
+    'usage: prepare_foundation ENVIRONMENT OPERATOR_ID OUTPUT_DIR',
+  );
   parseUnitId('operator', id);
   const profile = deployEnvironment(environment);
   const capacity = resolverGatewayCapacity(environment);
@@ -280,7 +296,11 @@ export function readOperatorImage(args: string[]): void {
     'usage: read_operator_image IMAGE_REF_JSON BUCKET ENVIRONMENT OPERATOR_ID OUTPUT_DIR',
   );
   parseUnitId('operator', id);
-  const ref = parseCatalogRef(readJson(refFile, 'resolver image reference'), environment, `${unitDirectory('operator', id)}/image/`);
+  const ref = parseCatalogRef(
+    readJson(refFile, 'resolver image reference'),
+    environment,
+    `${unitDirectory('operator', id)}/image/`,
+  );
   const imageRecord = record(fetchCatalogJson(bucket, ref), 'resolver image record');
   requireValue(
     imageRecord.environment === environment &&
@@ -313,7 +333,8 @@ const emptyEntry: OperatorEntry = {
 };
 
 function isMissingOperator(error: unknown, operator: Address): boolean {
-  const revert = error instanceof BaseError ? error.walk(cause => cause instanceof ContractFunctionRevertedError) : null;
+  const revert =
+    error instanceof BaseError ? error.walk(cause => cause instanceof ContractFunctionRevertedError) : null;
   const missingOperator = revert instanceof ContractFunctionRevertedError ? revert.data?.args?.[0] : undefined;
   return (
     revert instanceof ContractFunctionRevertedError &&
@@ -416,7 +437,14 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
       url: target.url,
       oxidePortal: target.forwardingTable as Address,
     };
-    await client.simulateContract({ account, address: metadata, abi: metadataAbi, functionName: 'setResolverOperator', args: [entry] });
+    await client.simulateContract({
+      account,
+      address: metadata,
+      abi: metadataAbi,
+      functionName: 'setResolverOperator',
+      args: [entry],
+    });
+    const started = Date.now();
     const hash = await createWalletClient({ account, chain, transport: http(rpc) }).writeContract({
       address: metadata,
       abi: metadataAbi,
@@ -427,6 +455,8 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
     });
     const receipt = await waitForReceipt(client, hash);
     requireValue(receipt.status === 'success', `setResolverOperator failed: ${hash}`);
+    const { saveReceiptWaits } = await import('../etherplan/receipt_waits.js');
+    saveReceiptWaits('operator', `${environment}__${id}`, 'script', 1, Date.now() - started);
     txHash = hash;
     requireValue(sameEntry(await read(), target), 'the operator entry did not update');
   }
@@ -618,7 +648,13 @@ export function publishOperatorBootstrap(args: string[]): void {
         .filter(([, ref]) => ref !== undefined),
     ),
   };
-  console.log(JSON.stringify(publishCatalogJson(bucket, environment, `${unitDirectory('operator', id)}/bootstrap`, value), null, 2));
+  console.log(
+    JSON.stringify(
+      publishCatalogJson(bucket, environment, `${unitDirectory('operator', id)}/bootstrap`, value),
+      null,
+      2,
+    ),
+  );
 }
 
 const imageDigestPattern = /^sha256:[a-f0-9]{64}$/;
@@ -671,7 +707,13 @@ export function publishOperatorImage(args: string[]): void {
 }
 
 // The push note that proves this checkout built the digest a record names.
-function findImagePush(bucket: string, environment: string, id: string, digest: string, sourceCommit: string): CatalogRef {
+function findImagePush(
+  bucket: string,
+  environment: string,
+  id: string,
+  digest: string,
+  sourceCommit: string,
+): CatalogRef {
   const store = s3Store(bucket, environment);
   const prefix = `${imagePushDirectory(id)}/`;
   for (const key of store.list(prefix)) {
@@ -719,7 +761,8 @@ export async function publishOperator(args: string[]): Promise<void> {
     parseRevisionRef(selection.channel, environment, 'channel').ref,
   );
   const current = readCurrent(store, operatorUnit, id);
-  const expected = selection.previous === null ? null : parseRevisionRef(selection.previous, environment, 'operator').ref;
+  const expected =
+    selection.previous === null ? null : parseRevisionRef(selection.previous, environment, 'operator').ref;
   requireValue(sameRef(current?.ref, expected), 'operator current receipt changed since preparation');
   // A runtime update keeps the entry and foundation plan its deployed revision recorded.
   const kept = selection.runtimeOnly === true ? current?.record : undefined;
@@ -791,7 +834,11 @@ export async function publishOperator(args: string[]): Promise<void> {
     ...(kept
       ? record(kept.plans, 'current plans')
       : {
-          foundation: parseCatalogRef(foundationPlan, environment, `${unitDirectory('operator', id)}/plans/foundation-`),
+          foundation: parseCatalogRef(
+            foundationPlan,
+            environment,
+            `${unitDirectory('operator', id)}/plans/foundation-`,
+          ),
           foundationBootstrap: parseCatalogRef(
             foundationPlans.bootstrap,
             environment,
