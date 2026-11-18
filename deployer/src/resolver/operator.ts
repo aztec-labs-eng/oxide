@@ -54,7 +54,6 @@ import { readJson, resolverOperator, writeJson } from '../names/common.js';
 import {
   type NameCoreReceipt,
   nameCoreBridges,
-  nameCoreSipaFactories,
   nameCoreTableRows,
   readNameCore,
   resolverPins,
@@ -247,7 +246,6 @@ export function prepareOperator(args: string[]): void {
   writeJson(path.join(directory, 'contracts.json'), {
     nameRegistryAddress: accounts.contracts.nameRegistry,
     resolverAddress: nameCore.contracts.resolver,
-    depositSIPAFactoryAddress: nameCoreSipaFactories(nameCore).deposit,
   });
   writeJson(path.join(directory, 'channel.json'), channel);
   writeJson(path.join(directory, 'operator-selection.json'), {

@@ -30,7 +30,7 @@ resource "terraform_data" "input_guardrails" {
     }
     precondition {
       condition = alltrue([
-        for address in concat([var.name_registry_address, var.resolver_address, var.deposit_sipa_factory_address, var.operation_executor_address], keys(var.deposit_subsidies), values(var.deposit_subsidies)) :
+        for address in concat([var.name_registry_address, var.resolver_address, var.operation_executor_address], keys(var.deposit_subsidies), values(var.deposit_subsidies)) :
         can(regex("^0x[0-9a-fA-F]{40}$", address))
       ]) && can(regex("^0x[0-9a-fA-F]{64}$", var.broadcaster_address))
       error_message = "L1 addresses must be 20-byte hex and the Broadcaster address must be 32-byte hex."

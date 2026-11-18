@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rehearses the accounts, forwarding-table and name-core Etherplan projects on Anvil against mock bridge contracts:
 # a table before name-core, whose SIPA factories pin it, a first deployment with one token, a second token on the same
-# table, a refused new bridge for a listed token, a deposit-config and a beneficiary change, a factory that joins the
+# table, a new bridge for a listed token that is refused before the name-core apply, a deposit-config and a beneficiary change, a factory that joins the
 # controller whitelist while the controller stays, a registration fee change that replaces and repoints the controller
 # with the whitelist, a dropped factory, a new SIPA factory for a listed token, and state that moved outside the
 # deployer. It needs Foundry, the built deployer
@@ -114,7 +114,7 @@ fees='{"deposit":{"sweepTip":"250000","beneficiaryFee":"0"},"registration":{"swe
 by_factory() { # fees by SIPA type -> fees by name-core's factory of each type
   jq -c --slurpfile pins "$OUT/sipa-pins.json" 'with_entries(.key = $pins[0].pins[.key].factory)' <<< "$1"
 }
-write_rows() { # key=token:portal... ; the code that set_name_core_rows runs after the name-core apply
+write_rows() { # key=token:portal... ; the code that set_name_core_rows runs before the name-core apply
   node --input-type=module -e "
     import { createPublicClient, createWalletClient, http } from 'viem';
     import { privateKeyToAccount } from 'viem/accounts';
@@ -234,8 +234,8 @@ apply_core() { # registrationFee feeTokenFunder rows... (key:portal:token:maxSub
     specs+=("$key=$portal:$(code "$portal"):$token:$max"); keys+=("$key"); rows+=("$key=$token:$portal")
   done
   rows_ethp "${specs[@]}"
-  apply_project name-core $core_mixer "$OUT/name-core.ethpvars" "$OUT/core-calls.json"
   write_rows "${rows[@]}"
+  apply_project name-core $core_mixer "$OUT/name-core.ethpvars" "$OUT/core-calls.json"
   record_registration
   record_core_calls "${keys[@]}"
 }
@@ -279,13 +279,15 @@ check "$(outputs name-core depositSIPAFactory)" "$(pin deposit factory)" 'deposi
 check "$(row_portal "$susds")" "$portalSusds" 'sUSDS row routes to the sUSDS Portal'
 check "$(row_portal "$dai")" "$portalDai1" 'DAI row kept'
 
-say forwarding table: a new DAI bridge on the same table is refused
+say forwarding table: a new DAI bridge on the same table is refused before the name-core apply
 status=0
-write_rows "dai=$dai:$portalDai2" "susds=$susds:$portalSusds" > "$OUT/replace.log" 2>&1 || status=$?
+apply_core 500000 "$fpcDai1" "dai:$portalDai2:$dai:100" "susds:$portalSusds:$susds:100" > "$OUT/replace.log" 2>&1 &
+wait $! || status=$?
 [[ $status -ne 0 ]] || { echo 'FAIL: a row replacement was not refused'; exit 1; }
 grep -q 'a new bridge needs a new forwarding table ID' "$OUT/replace.log" || { echo 'FAIL: the row replacement failed for another reason'; exit 1; }
 echo 'ok: row replacement refused'
 check "$(row_portal "$dai")" "$portalDai1" 'DAI row kept'
+check "$(call "$(outputs name-core depositSubsidy_dai)" 'PORTAL()(address)')" "$portalDai1" 'the name-core apply did not run'
 status=0
 cast send "$table" 'addRow(address,address,(address,uint128,uint128)[])' "$dai" "$portalDai2" "[($(pin deposit factory),0,1)]" --private-key $K0 --rpc-url "$ETH_RPC_URL" > "$OUT/move.log" 2>&1 || status=$?
 [[ $status -ne 0 ]] || { echo 'FAIL: the table moved a listed row'; exit 1; }

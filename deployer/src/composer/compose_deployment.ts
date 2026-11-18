@@ -74,7 +74,7 @@ import {
   nameCoreTableRows,
   nameCoreUnit,
 } from '../names/name_core.js';
-import { feeTokenRow, liveShape, readLiveRow, sameRow } from '../names/table_rows.js';
+import { feeTokenRow } from '../names/table_rows.js';
 import { type OperatorReceipt, operatorGatewayUrl, operatorUnit } from '../resolver/operator.js';
 import { type FleetReceipt, fleetUnit } from '../tee/fleet_record.js';
 import { type HostRelease, parseHostRelease } from '../tee/host_release.js';
@@ -1153,7 +1153,7 @@ export async function verifySmokeEvidence(records: Records, evidence: Json, rpc:
 // and the gateway still serves a proof the Resolver accepts. A smoke whose deposit step was skipped leaves the
 // entry with a warning until a later smoke passes it.
 async function liveFull(records: Records, rpc: string, smoke: Json | undefined, warnings: string[]): Promise<void> {
-  const { accounts, nameCore, forwardingTable, operator } = records;
+  const { accounts, nameCore, operator } = records;
   const registry = accounts!.contracts.nameRegistry;
   requireEqual(call(rpc, registry, 'resolver()(address)'), nameCore!.contracts.resolver, 'NameRegistry resolver');
   requireEqual(
@@ -1175,19 +1175,6 @@ async function liveFull(records: Records, rpc: string, smoke: Json | undefined, 
       live.publicKey.y.toString() === operator!.entry.publicKey.y,
     'the live operator entry differs from the operator receipt',
   );
-  // The deposit SIPA factory pins the table, and the table still routes each row to the Portal and fees that
-  // name-core recorded.
-  const table = forwardingTable!;
-  requireEqual(
-    call(rpc, nameCoreSipaFactories(nameCore!).deposit, 'FORWARDING_TABLE()(address)'),
-    table.table,
-    'deposit SIPA factory forwarding table',
-  );
-  const client = createPublicClient({ transport: http(rpc) });
-  for (const [key, row] of Object.entries(nameCoreTableRows(nameCore!))) {
-    const liveRow = await readLiveRow(client, table.table as Address, row.token as Address, Object.keys(row.factories));
-    requireValue(sameRow(liveRow, liveShape(row.portal, row.factories)), `forwarding-table row ${key} moved on chain`);
-  }
   if (!smoke) return;
   warnings.push(...smokeWarnings(smoke));
   // A skipped names smoke has no CCIP request to send again.

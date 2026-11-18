@@ -38,6 +38,8 @@ const RESOLVE_ABI = parseAbi(['function resolve(bytes name, bytes data) view ret
 
 export type GatewayDeps = {
   config: ResolverConfig;
+  /** The deposit SIPA factory of the Resolver. SIPA create2 address prediction targets it. */
+  depositSIPAFactory: Address;
   store: ResolverStore;
   publicClient: PublicClient;
   rateLimiter: RateLimiter;
@@ -169,7 +171,7 @@ export function decodeNameHash(callData: Hex): Hex {
  * address.
  */
 export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): Promise<Hex> {
-  const { config, store, publicClient } = deps;
+  const { config, store, publicClient, depositSIPAFactory } = deps;
   if (!config.resolverPrivateKey || !config.resolverPublicKey) {
     throw new Error('gateway mode requires a circuit private key');
   }
@@ -188,7 +190,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   // Checked before the nonce allocation, so a refused name spends no nonce.
   const undepositable = await undepositableReason(
     publicClient,
-    config.depositSIPAFactoryAddress.toString() as Address,
+    depositSIPAFactory,
     user.rollupVersion,
     config.depositTokens.map(token => token.toString() as Address),
   );
@@ -236,7 +238,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   );
   const [{ proof, publicInputs }, sipa] = await Promise.all([
     proofPromise,
-    predictSIPA(publicClient, config.depositSIPAFactoryAddress.toString(), {
+    predictSIPA(publicClient, depositSIPAFactory, {
       intentHash,
       recoveryCommitment: recoveryCommitment.toString(),
       resweepable: true, // CCIP resolutions always produce resweepable SIPAs.
@@ -417,12 +419,14 @@ export async function startGateway(
   store: ResolverStore,
   rateLimiter: RateLimiter,
   publicClient: PublicClient,
+  depositSIPAFactory: Address,
   overrides: Partial<Pick<GatewayDeps, 'resolve' | 'now' | 'telemetry' | 'flushAfterEachRequest' | 'log'>> = {},
 ): Promise<RunningGateway> {
   // Assert the `resolve` selector exists in the bound ABI so a stale build fails loudly here, not per-request.
   getAbiItem({ abi: RESOLVE_ABI, name: 'resolve' });
   const deps: GatewayDeps = {
     config,
+    depositSIPAFactory,
     store,
     publicClient,
     rateLimiter,

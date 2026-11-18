@@ -40,6 +40,13 @@ export async function readRegistration(
 
 const FORWARDING_TABLE_ABI = parseAbi(['function ROLLUP_VERSION() view returns (uint256)']);
 
+const RESOLVER_ABI = parseAbi(['function DEPOSIT_SIPA_FACTORY() view returns (address)']);
+
+/** The deposit SIPA factory that `resolver` predicts SIPAs on. It is immutable, so one read at startup serves. */
+export function readDepositSIPAFactory(publicClient: PublicClient, resolver: Address): Promise<Address> {
+  return publicClient.readContract({ address: resolver, abi: RESOLVER_ABI, functionName: 'DEPOSIT_SIPA_FACTORY' });
+}
+
 const PORTAL_ABI = parseAbi([
   'function $frozen() view returns (bool)',
   'function ROLLUP() view returns (address)',

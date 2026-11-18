@@ -6,5 +6,5 @@ import {DepositSIPA} from "./DepositSIPA.sol";
 import {IForwardingTable} from "./interfaces/IForwardingTable.sol";
 
 contract DepositSIPAFactory is SIPAFactoryBase {
-  constructor(IForwardingTable table) SIPAFactoryBase(address(new DepositSIPA(table)), table) {}
+  constructor(IForwardingTable table) SIPAFactoryBase(address(new DepositSIPA(table))) {}
 }

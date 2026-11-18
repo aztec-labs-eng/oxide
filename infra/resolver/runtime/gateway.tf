@@ -14,24 +14,23 @@ resource "aws_lambda_function" "gateway" {
   }
   environment {
     variables = {
-      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT         = local.foundation.otel_metrics_endpoint_url
-      OTEL_RESOURCE_ATTRIBUTES                    = "service.version=${local.service_version}"
-      LOG_JSON                                    = "1"
-      OXIDE_RESOLVER_MODE                         = "gateway"
-      OXIDE_RESOLVER_OPERATOR_ID                  = var.operator_id
-      OXIDE_RESOLVER_HTTP_HOST                    = "0.0.0.0"
-      OXIDE_RESOLVER_PROXY_KIND                   = "cloudfront"
-      OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS        = var.name_registry_address
-      OXIDE_RESOLVER_ADDRESS                      = var.resolver_address
-      OXIDE_RESOLVER_DEPOSIT_SIPA_FACTORY_ADDRESS = var.deposit_sipa_factory_address
-      OXIDE_RESOLVER_DEPOSIT_TOKENS               = join(",", var.deposit_token_addresses)
-      OXIDE_RESOLVER_DB_SCHEMA                    = var.db_schema
-      OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR       = tostring(var.requests_per_hour)
-      OXIDE_RESOLVER_PROVER_THREADS               = tostring(var.gateway_prover_threads)
-      OXIDE_RESOLVER_PRIVATE_KEY_SECRET_ID        = local.foundation.secret_arns["circuit-key"]
-      OXIDE_RESOLVER_DB_URL_SECRET_ID             = local.foundation.secret_arns["db-url"]
-      OXIDE_RESOLVER_REDIS_URL_SECRET_ID          = local.foundation.secret_arns["valkey-url"]
-      OXIDE_RESOLVER_L1_RPC_URL_SECRET_ID         = local.foundation.secret_arns["l1-rpc-url"]
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT   = local.foundation.otel_metrics_endpoint_url
+      OTEL_RESOURCE_ATTRIBUTES              = "service.version=${local.service_version}"
+      LOG_JSON                              = "1"
+      OXIDE_RESOLVER_MODE                   = "gateway"
+      OXIDE_RESOLVER_OPERATOR_ID            = var.operator_id
+      OXIDE_RESOLVER_HTTP_HOST              = "0.0.0.0"
+      OXIDE_RESOLVER_PROXY_KIND             = "cloudfront"
+      OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS  = var.name_registry_address
+      OXIDE_RESOLVER_ADDRESS                = var.resolver_address
+      OXIDE_RESOLVER_DEPOSIT_TOKENS         = join(",", var.deposit_token_addresses)
+      OXIDE_RESOLVER_DB_SCHEMA              = var.db_schema
+      OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR = tostring(var.requests_per_hour)
+      OXIDE_RESOLVER_PROVER_THREADS         = tostring(var.gateway_prover_threads)
+      OXIDE_RESOLVER_PRIVATE_KEY_SECRET_ID  = local.foundation.secret_arns["circuit-key"]
+      OXIDE_RESOLVER_DB_URL_SECRET_ID       = local.foundation.secret_arns["db-url"]
+      OXIDE_RESOLVER_REDIS_URL_SECRET_ID    = local.foundation.secret_arns["valkey-url"]
+      OXIDE_RESOLVER_L1_RPC_URL_SECRET_ID   = local.foundation.secret_arns["l1-rpc-url"]
     }
   }
 }

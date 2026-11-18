@@ -8,6 +8,6 @@ import {IForwardingTable} from "./interfaces/IForwardingTable.sol";
 
 contract RegistrationSIPAFactory is SIPAFactoryBase {
   constructor(INameRegistry nameRegistry, IForwardingTable table)
-    SIPAFactoryBase(address(new RegistrationSIPA(nameRegistry, table)), table)
+    SIPAFactoryBase(address(new RegistrationSIPA(nameRegistry, table)))
   {}
 }

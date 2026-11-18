@@ -68,11 +68,13 @@ import {
   liveShape,
   parseSweepFees,
   parseTableRows,
+  planRowWrites,
   readLiveRow,
   requireBeneficiaryFees,
   rowTypeFees,
   sameRow,
   sweepFeeRows,
+  tableRowWrites,
   writeRows,
 } from './table_rows.js';
 
@@ -839,6 +841,8 @@ export async function prepareNameCore(args: string[]): Promise<void> {
     forwardingTable: table.table,
   });
   const tableRows = targetTableRows(resolved.rows, seed.seed.sweepFees, pinnedFactories(pins));
+  // The table is append-only, so a changed fee or Portal of a listed row stops the run before anything deploys.
+  await planRowWrites(createPublicClient({ transport: http(rpc) }), table.table as Address, tableRowWrites(tableRows));
   // A revision starts from its ID's last record; a new ID starts from the name-core it takes over from.
   const earlier: Handover = current === undefined ? readHandover(store, accounts, rpc) : current.record;
   const registration = planRegistrationFactories({
@@ -936,8 +940,8 @@ function deployedFactories(release: ReturnType<typeof releaseAddresses>, pins: S
   ) as SipaFactories;
 }
 
-// set_name_core_rows OUTPUT_DIR BUCKET ENVIRONMENT NAME_CORE_ID: after apply, adds each row or SIPA factory of
-// name-core that the forwarding table lacks. The owner key of the table signs.
+// set_name_core_rows OUTPUT_DIR BUCKET ENVIRONMENT NAME_CORE_ID: before apply, adds each row or pinned SIPA factory
+// of name-core that the forwarding table lacks. The owner key of the table signs.
 export async function setNameCoreRows(args: string[]): Promise<void> {
   const [directory, bucket, environment, id, ...extra] = args;
   requireValue(
@@ -951,10 +955,6 @@ export async function setNameCoreRows(args: string[]): Promise<void> {
   requireValue(sameRef(current?.ref, expected), 'name-core current receipt changed since preparation');
   const table = readForwardingTable(store, parseRevisionRef(selection.forwardingTable, environment, 'forwardingTable').ref);
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
-  const release = releaseAddresses('name-core', `${environment}__${id}`, rpc);
-  const factories = deployedFactories(release, record(selection.sipaFactoryPins, 'SIPA factory pins') as unknown as SipaFactoryPins);
-  for (const type of sipaTypes)
-    requireEqual(cast(rpc, factories[type], 'FORWARDING_TABLE()(address)'), table.table, `${type} SIPA factory table`);
   const rows = parseTableRows(selection.tableRows, 'selected forwarding-table rows');
   const account = privateKeyToAccount(stringField(process.env.OWNER_PRIVATE_KEY, 'OWNER_PRIVATE_KEY', bytes32) as Hex);
   requireValue(account.address.toLowerCase() === table.owner.toLowerCase(), 'OWNER_PRIVATE_KEY is not the forwarding-table owner');
@@ -970,12 +970,7 @@ export async function setNameCoreRows(args: string[]): Promise<void> {
     },
     transport: http(rpc),
   });
-  const txHashes = await writeRows(
-    client,
-    wallet,
-    table.table as Address,
-    Object.entries(rows).map(([key, row]) => ({ key, token: row.token, target: liveShape(row.portal, row.factories) })),
-  );
+  const txHashes = await writeRows(client, wallet, table.table as Address, tableRowWrites(rows));
   writeJson(path.join(directory, 'name-core-rows.json'), { txHashes });
   console.log(JSON.stringify({ table: table.table, txHashes }, null, 2));
 }

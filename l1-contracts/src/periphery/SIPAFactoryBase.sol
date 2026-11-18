@@ -16,10 +16,10 @@ abstract contract SIPAFactoryBase is ISIPAFactory {
   address public immutable IMPLEMENTATION;
   IForwardingTable public immutable FORWARDING_TABLE;
 
-  constructor(address implementation, IForwardingTable table) {
-    require(address(table) != address(0), Errors.SIPAFactoryBase__ZeroForwardingTable());
+  constructor(address implementation) {
     IMPLEMENTATION = implementation;
-    FORWARDING_TABLE = table;
+    FORWARDING_TABLE = SIPABase(implementation).FORWARDING_TABLE();
+    require(address(FORWARDING_TABLE) != address(0), Errors.SIPAFactoryBase__ZeroForwardingTable());
   }
 
   function isSIPA(address caller) external view returns (bool) {

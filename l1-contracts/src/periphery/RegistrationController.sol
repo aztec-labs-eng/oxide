@@ -2,7 +2,6 @@
 pragma solidity >=0.8.27;
 
 import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
-import {SIPABase} from "./SIPABase.sol";
 import {ISIPA} from "./interfaces/ISIPA.sol";
 import {ISIPAFactory} from "./interfaces/ISIPAFactory.sol";
 import {IOxideAccountFactory} from "./interfaces/IOxideAccountFactory.sol";
@@ -11,7 +10,6 @@ import {INamePortal} from "./interfaces/INamePortal.sol";
 import {IRegistrationController, SignedTerms, R1Install} from "./interfaces/IRegistrationController.sol";
 import {IAccountMetadataController} from "./interfaces/IAccountMetadataController.sol";
 import {OxideAccount} from "./OxideAccount.sol";
-import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
 import {IEntryPoint, PackedUserOperation} from "@openzeppelin/contracts/interfaces/draft-IERC4337.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -111,7 +109,7 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
 
     (bytes memory recordData, uint256 fee, address beneficiary,, bytes32 namePortalRecipient) =
       abi.decode(registrationData, (bytes, uint256, address, bytes32, bytes32));
-    (, uint256 relayerFee,) = SIPABase(msg.sender).route(token);
+    (, uint256 relayerFee,) = ISIPA(msg.sender).route(token);
 
     _register(
       RegisterArgs({
@@ -230,8 +228,10 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
       Errors.RegistrationController__CallerNotSIPA(caller)
     );
 
-    SIPABase.Args memory args = abi.decode(Clones.fetchCloneArgs(caller), (SIPABase.Args));
-    require(args.intentHash == keccak256(registrationData), Errors.RegistrationController__RegistrationDataMismatch());
+    require(
+      ISIPA(caller).intentHash() == keccak256(registrationData),
+      Errors.RegistrationController__RegistrationDataMismatch()
+    );
   }
 
   function _consumeSignedTermsIfPresent(bytes32 nameHash, address owner, SignedTerms memory terms)

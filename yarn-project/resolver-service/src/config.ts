@@ -22,7 +22,7 @@ export type SipaBroadcasterConfig = {
   depositSubsidies: Map<string, EthAddress>;
   /** The environment deployment manifest (`releases.json`). Its deployments and their `revisions` list the SIPA
    *  factories, deposit implementations and deposit subsidies of earlier generations, so the broadcaster can sweep an
-   *  address that an earlier generation issued. Absent → only addresses of the configured factory are swept. */
+   *  address that an earlier generation issued. Absent → only addresses of the Resolver's deposit factory are swept. */
   deploymentManifestUrl?: string;
 };
 
@@ -53,11 +53,9 @@ export type ResolverConfig = {
   nameRegistryAddress: EthAddress;
   /** The Resolver module this gateway answers for, and the only `sender` an EIP-3668 callback may name. Configured
    *  rather than read off `NameRegistry.resolver`, because a deployment env that preserves its registry across
-   *  generations keeps that pointer on the module an earlier Pool needs. */
+   *  generations keeps that pointer on the module an earlier Pool needs. The service predicts SIPAs on its
+   *  `DEPOSIT_SIPA_FACTORY`. */
   resolverAddress: EthAddress;
-  /** The deposit SIPA factory — SIPA create2 address prediction targets it. It must be the factory of the on-chain
-   *  resolver, `Resolver.DEPOSIT_SIPA_FACTORY`. */
-  depositSIPAFactoryAddress: EthAddress;
   l1RpcUrl: string;
   /** ERC20s a SIPA may be funded with; the watcher scans Transfer events to SIPAs across all of them. */
   depositTokens: EthAddress[];
@@ -246,7 +244,6 @@ export function loadConfig(): ResolverConfig {
     resolverPublicKey,
     nameRegistryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS')),
     resolverAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_ADDRESS')),
-    depositSIPAFactoryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_DEPOSIT_SIPA_FACTORY_ADDRESS')),
     l1RpcUrl: requireEnv('OXIDE_RESOLVER_L1_RPC_URL'),
     depositTokens,
     logScanWindow: BigInt(optionalEnv('OXIDE_RESOLVER_LOG_SCAN_WINDOW') ?? '1000'),

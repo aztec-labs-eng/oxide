@@ -14,5 +14,5 @@ contract AddPasskeySIPAFactory is SIPAFactoryBase {
     INameRegistry nameRegistry,
     INamePortal namePortal,
     IForwardingTable table
-  ) SIPAFactoryBase(address(new AddPasskeySIPA(accountFactory, nameRegistry, namePortal, table)), table) {}
+  ) SIPAFactoryBase(address(new AddPasskeySIPA(accountFactory, nameRegistry, namePortal, table))) {}
 }

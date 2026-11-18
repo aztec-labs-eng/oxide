@@ -23,6 +23,7 @@ import { type RunningGateway, startGateway } from './gateway.js';
 import { type RunningHealthServer, startHealthServer } from './health_server.js';
 import { type MemoryRateLimiter, createRateLimiter } from './memory_rate_limiter.js';
 import type { RedisRateLimiter } from './redis_rate_limiter.js';
+import { readDepositSIPAFactory } from './registry_reads.js';
 import { requireIndexedFunders } from './require_indexed_funders.js';
 import { type ResolverStore, isWatcherReady } from './resolver_store.js';
 import type { ResolverTelemetry } from './resolver_telemetry.js';
@@ -53,8 +54,9 @@ export class ResolverService {
     if (!sipaBroadcaster || !dataDir) {
       throw new Error(`${config.mode} mode requires the SIPA broadcaster config and a data dir`);
     }
-    const sdn = await OfacSdnList.start(config.sdnUrl);
     const publicClient = createPublicClient({ transport: redactedHttp(config.l1RpcUrl) });
+    const depositSIPAFactory = await readDepositSIPAFactory(publicClient, config.resolverAddress.toString() as Address);
+    const sdn = await OfacSdnList.start(config.sdnUrl);
     const store = await createStore(config);
     const transferStore = await SqliteTransferEventStore.open(path.join(dataDir, 'transfers.sqlite3'));
     const manifest = sipaBroadcaster.deploymentManifestUrl
@@ -62,9 +64,8 @@ export class ResolverService {
       : undefined;
     const broadcaster = new SipaBroadcaster(sipaBroadcaster, {
       publicClient,
-      depositSIPAFactory: config.depositSIPAFactoryAddress,
-      depositSIPAImplementationFor: () =>
-        depositImplementation(publicClient, config.depositSIPAFactoryAddress.toString()),
+      depositSIPAFactory: EthAddress.fromString(depositSIPAFactory),
+      depositSIPAImplementationFor: () => depositImplementation(publicClient, depositSIPAFactory),
       manifestGenerations: manifest && ((chainId, refresh) => manifest.get(chainId, refresh)),
     });
     const node = createNodeClient({ url: sipaBroadcaster.aztecNodeUrl, apiKey: sipaBroadcaster.aztecNodeApiKey });
@@ -127,7 +128,7 @@ export class ResolverService {
         throw new Error('the CCIP gateway requires a shared rate-limiter store');
       }
       const rateLimiter = await createRateLimiter(config.requestsPerHour, config.redisUrl, config.dbSchema);
-      const gateway = await startGateway(config, store, rateLimiter, publicClient, { telemetry });
+      const gateway = await startGateway(config, store, rateLimiter, publicClient, depositSIPAFactory, { telemetry });
       return new ResolverService(store, transferStore, gateway, watcher, sdn, rateLimiter);
     } catch (err) {
       sdn.stop();

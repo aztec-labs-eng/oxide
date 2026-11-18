@@ -21,7 +21,6 @@ project="$root/infra/resolver/runtime"
 
 registry=$(jq -er '.nameRegistryAddress' "$contracts_file")
 resolver=$(jq -er '.resolverAddress' "$contracts_file")
-factory=$(jq -er '.depositSIPAFactoryAddress' "$contracts_file")
 digest=$(jq -er '.digest' "$image_file")
 executor=$(jq -er '.executor.address | select(test("^0x[0-9A-Fa-f]{40}$"))' "$channel_file")
 broadcaster=$(jq -er '.broadcaster.address | select(test("^0x[0-9A-Fa-f]{64}$"))' "$channel_file")
@@ -41,7 +40,6 @@ terraform -chdir="$project" plan -input=false -var-file="$var_file" \
   -var="foundation_state_bucket=$RESOLVER_STATE_BUCKET" \
   -var="name_registry_address=$registry" \
   -var="resolver_address=$resolver" \
-  -var="deposit_sipa_factory_address=$factory" \
   -var="operation_executor_address=$executor" \
   -var="broadcaster_address=$broadcaster" \
   -var="image_digest=$digest" \

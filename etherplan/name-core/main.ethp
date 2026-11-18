@@ -6,8 +6,8 @@
 # on chain, so its SIPAs still sweep. The controller does not take a factory, so a new registration factory keeps the
 # controller: the owner allows each factory of the whitelist before the NameRegistry points at the controller. This
 # project adds the FPC funder of the fee token's bridge as a registration beneficiary and deploys the deposit subsidy of
-# each row, bound to the channel's executor. After apply, set_name_core_rows writes the row of each token on the table,
-# with the fees of these factories. Etherplan has no loops, so prepare_name_core writes the executor and the resources
+# each row, bound to the channel's executor. Before apply, set_name_core_rows writes the row of each token on the
+# table, with the fees of these factories at their pinned addresses. Etherplan has no loops, so prepare_name_core writes the executor and the resources
 # of each row to rows.ethp, and the whitelist calls and the controller repoint to registration.ethp.
 
 chain_id = var.chainId
@@ -51,7 +51,7 @@ resource "external" "aztecRegistry" {
   code_hash = var.aztecRegistryCodeHash
 }
 
-# The forwarding table that every SIPA factory pins. Its owner writes the rows of these factories after apply.
+# The forwarding table that every SIPA factory pins. Its owner writes the rows of these factories before apply.
 
 resource "contract" "forwardingTable" {
   artifact = "../../dist/l1_stealth_deposit/artifacts/ForwardingTable.sol/ForwardingTable.json"

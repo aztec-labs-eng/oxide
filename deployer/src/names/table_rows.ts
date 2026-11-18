@@ -16,7 +16,8 @@ import { rowKeyPattern } from './row_bridges.js';
 import { type SipaFactories, type SipaType, sipaTypes } from './sipa_factories.js';
 
 // The rows that name-core writes on its forwarding table. Each SIPA factory pins its table, and the table keys the
-// fees of a row by SIPA factory, so name-core lists its own factories on the table after it deploys them.
+// fees of a row by SIPA factory, so name-core lists its own factories on the table at their pinned addresses before
+// it deploys them.
 
 const decimal = /^(0|[1-9][0-9]*)$/;
 
@@ -220,18 +221,23 @@ export function liveShape(portal: string, factories: ListedFactories): LiveRow {
 
 export type RowWrite = { key: string; token: string; target: LiveRow };
 
-// Adds each row or factory that the target has and the table does not. The table is append-only: a listed row keeps
-// its Portal and a listed factory keeps its fees, so a target that differs from either needs a new forwarding table.
-// Returns the transaction of each written row.
-export async function writeRows(
-  client: PublicClient,
-  wallet: WalletClient,
-  table: Address,
-  rows: RowWrite[],
-): Promise<Record<string, string>> {
-  const account = wallet.account!;
-  const txHashes: Record<string, string> = {};
-  for (const { key, token, target } of rows) {
+// The write of each row that name-core lists on its table.
+export function tableRowWrites(rows: Record<string, TableRow>): RowWrite[] {
+  return Object.entries(rows).map(([key, row]) => ({ key, token: row.token, target: liveShape(row.portal, row.factories) }));
+}
+
+// A write that a row needs: a new row for an unlisted token, or the factories that a listed row lacks.
+export type PlannedRowWrite = RowWrite & {
+  listed: boolean;
+  added: { sipaFactory: Address; beneficiaryFee: bigint; sweepTip: bigint }[];
+};
+
+// The writes that bring the table to `rows`. The table is append-only: a listed row keeps its Portal and a listed
+// factory keeps its fees, so a target that differs from either needs a new forwarding table.
+export async function planRowWrites(client: PublicClient, table: Address, rows: RowWrite[]): Promise<PlannedRowWrite[]> {
+  const writes: PlannedRowWrite[] = [];
+  for (const row of rows) {
+    const { key, token, target } = row;
     const factories = Object.keys(target.factories);
     const live = await readLiveRow(client, table, token as Address, factories);
     if (sameRow(live, target)) continue;
@@ -246,15 +252,32 @@ export async function writeRows(
         `row ${key} lists SIPA factory ${factory} with ${JSON.stringify(fees)}, not ${JSON.stringify(target.factories[factory])}; ` +
           'a listed factory keeps its fees, so a new fee needs a new forwarding table ID',
       );
-    const added = factories
-      .filter(factory => !(factory in live.factories))
-      .map(factory => ({
-        sipaFactory: factory as Address,
-        beneficiaryFee: BigInt(target.factories[factory]!.beneficiaryFee),
-        sweepTip: BigInt(target.factories[factory]!.sweepTip),
-      }));
+    writes.push({
+      ...row,
+      listed: live.portal !== zeroAddress,
+      added: factories
+        .filter(factory => !(factory in live.factories))
+        .map(factory => ({
+          sipaFactory: factory as Address,
+          beneficiaryFee: BigInt(target.factories[factory]!.beneficiaryFee),
+          sweepTip: BigInt(target.factories[factory]!.sweepTip),
+        })),
+    });
+  }
+  return writes;
+}
+
+// Adds each row or factory that the target has and the table does not. Returns the transaction of each written row.
+export async function writeRows(
+  client: PublicClient,
+  wallet: WalletClient,
+  table: Address,
+  rows: RowWrite[],
+): Promise<Record<string, string>> {
+  const account = wallet.account!;
+  const txHashes: Record<string, string> = {};
+  for (const { key, token, target, listed, added } of await planRowWrites(client, table, rows)) {
     // A new token gets its row; a listed token gets only the factories it lacks.
-    const listed = live.portal !== zeroAddress;
     let hash: Hex;
     if (listed) {
       const request = {
@@ -277,10 +300,6 @@ export async function writeRows(
     }
     const receipt = await waitForReceipt(client, hash);
     requireValue(receipt.status === 'success', `${listed ? 'addFactories' : 'addRow'} for row ${key} failed: ${hash}`);
-    requireValue(
-      sameRow(await readLiveRow(client, table, token as Address, factories), target),
-      `row ${key} did not update`,
-    );
     txHashes[key] = hash;
     console.error(`Row ${key}: ${token} -> ${target.portal} (${hash})`);
   }

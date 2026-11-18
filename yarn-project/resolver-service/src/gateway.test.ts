@@ -26,6 +26,7 @@ import type { ResolverStore } from './resolver_store.js';
 const SIPA_RESOLVER = '0x00000000000000000000000000000000000000aa';
 const OLD_SIPA_RESOLVER = '0x00000000000000000000000000000000000000ab';
 const REGISTRY_ADDRESS = '0x00000000000000000000000000000000000000cc';
+const DEPOSIT_SIPA_FACTORY = '0x00000000000000000000000000000000000000d5';
 const NAME_HASH = '0x00000000000000000000000000000000000000000000000000000000deadbeef' as Hex;
 const RESOLVE_RESPONSE = '0x1234' as Hex;
 
@@ -178,7 +179,7 @@ async function startStubbedGateway(opts: {
 
   const outcomes: string[] = [];
   const errorLogs: string[] = [];
-  const gateway = await startGateway(config, store, rateLimiter, publicClient, {
+  const gateway = await startGateway(config, store, rateLimiter, publicClient, DEPOSIT_SIPA_FACTORY, {
     resolve: opts.resolve ?? (() => Promise.resolve(RESOLVE_RESPONSE)),
     now: opts.now ?? (() => HEARTBEAT),
     telemetry: {
@@ -478,9 +479,9 @@ describe('computeResolveResponse', () => {
     };
     let nonces = 0;
     const deps = {
+      depositSIPAFactory: DEPOSIT_SIPA_FACTORY,
       config: {
         nameRegistryAddress: EthAddress.fromString(REGISTRY_ADDRESS),
-        depositSIPAFactoryAddress: EthAddress.fromString('0x00000000000000000000000000000000000000d5'),
         resolverPrivateKey: {},
         resolverPublicKey: {},
         depositTokens: [],

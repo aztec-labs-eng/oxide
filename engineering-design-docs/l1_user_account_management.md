@@ -71,7 +71,7 @@ The resolver answers only the Ethereum address record. `addr(node)` and `addr(no
 
 The resolver doesn't hold state: it holds the `NameRegistry` address as an immutable to go from `nameHash -> user`, and reads the current `AccountMetadataRegistry` pointer from the `NameRegistry` at call time to go from `user -> record` and `user -> resolver operator entry`.
 
-The resolver has no owner. It predicts the deposit SIPA with its deposit SIPA factory, and that factory pins one forwarding table. It reverts when the table's `ROLLUP_VERSION` is not the rollup version of the user record. A new table needs a new deposit SIPA factory, and thus a new resolver.
+The resolver has no owner. It predicts the deposit SIPA with its deposit SIPA factory, and that factory pins one forwarding table. It reverts when the table's `ROLLUP_VERSION` is not the rollup version of the user record. Thus one resolver serves the users of one rollup version. A new table needs a new deposit SIPA factory, and thus a new resolver.
 
 The gateway refuses a name when the table's rollup version differs from the user record. It also refuses a name when no deposit token has a table row whose portal is open on the canonical rollup. An account that did not migrate to the new rollup does not resolve.
 
@@ -104,6 +104,8 @@ After the `AccountMetadataRegistry` is replaced, the account keeps its name in `
 ### Migration
 
 A migration from a frozen deployment to a new rollup moves the record and the funds in two independent steps. Neither step charges the account a fee or needs a deposit.
+
+The migration moves all users to the new rollup at the same time. When the `NameRegistry` points at the resolver of the new rollup, a name resolves only after its account has done the record update of step 1. Until then, the resolver reverts for that name.
 
 1. The record update. The account writes its own record: the `AccountMetadataRegistry` accepts a write from the account itself. The passkey of the account signs one ERC-4337 user operation that has zero fees and no paymaster. The operation writes the complete record to the current `AccountMetadataRegistry`, in the format of that registry, and then calls the `NamePortal`. The `NamePortal` sends the name notification to the ClaimFPC of the destination rollup. The wallet broadcasts the operation on the destination L2 as an L1 operation with no payout. A relayer submits it through the EntryPoint. This broadcast uses the one sponsored transaction that the ClaimFPC gives an account before its name notification. The notification opens the registered rail of the ClaimFPC, which then pays for the broadcasts of step 2.
 2. The funds. Each refund of the frozen deployment names the `MigrationExecutor` of the destination, which deposits the funds into the new portal in the same L1 transaction. The migration subsidy pays the relayer. An account that has no funds does only step 1.

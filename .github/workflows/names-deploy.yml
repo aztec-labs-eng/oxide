@@ -227,10 +227,10 @@ jobs:
           OWNER_PRIVATE_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)
           echo "::add-mask::$OWNER_PRIVATE_KEY"
           export OWNER_PRIVATE_KEY
-          corepack yarn deploy apply_names_release name-core "$UNIT_ID" \
-            "$RUNNER_TEMP/names/name-core.ethpvars" "$RUNNER_TEMP/names/name-core-calls.json"
           corepack yarn deploy set_name_core_rows "$RUNNER_TEMP/names" "$NAMES_RELEASE_BUCKET" \
             "$TARGET_ENVIRONMENT" "$UNIT_ID"
+          corepack yarn deploy apply_names_release name-core "$UNIT_ID" \
+            "$RUNNER_TEMP/names/name-core.ethpvars" "$RUNNER_TEMP/names/name-core-calls.json"
           corepack yarn deploy publish_name_core "$RUNNER_TEMP/names" "$NAMES_RELEASE_BUCKET" \
             "$TARGET_ENVIRONMENT" "$UNIT_ID" > "$RUNNER_TEMP/names/unit-ref.json"
       - name: Deploy forwarding table
