@@ -10,7 +10,7 @@ data "aws_subnet" "service" {
   id = local.foundation.service_subnet_ids[var.host_az_index]
 }
 
-# The host reads this on each service start. Restart the service after a change; see infra/snapshot/README.md.
+# The host reads this on each service start. deployer/bash/snapshot/start_snapshot.sh restarts the service.
 resource "aws_ssm_parameter" "release" {
   name = "/${local.name}/release"
   type = "String"

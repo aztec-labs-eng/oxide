@@ -88,6 +88,9 @@ test('every literal copy of the ID and environment grammars matches the module',
     'infra/relayer/runtime/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'infra/resolver/foundation/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'infra/resolver/runtime/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
+    'deployer/bash/lib/snapshot_common.sh': { grammars: [environment] },
+    'infra/snapshot/foundation/variables.tf': { grammars: [`"${environment}"`] },
+    'infra/snapshot/runtime/variables.tf': { grammars: [`"${environment}"`] },
   };
   for (const [file, expected] of Object.entries(copies)) {
     const text = readFileSync(path.join(root, file), 'utf8');
