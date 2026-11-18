@@ -1,2 +1,2 @@
-bucket = "REPLACE_WITH_RESTRICTED_VERSIONED_STATE_BUCKET"
+bucket = "oxide-tfstate-v6-prod-432342420910"
 region = "us-east-1"
