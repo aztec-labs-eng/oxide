@@ -1,8 +1,12 @@
 import { BlockNumber } from '@aztec/foundation/branded-types';
+import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
+import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+
 import { Command, InvalidArgumentError } from 'commander';
+import { createPublicClient, http } from 'viem';
 
 import { captureSnapshot, genesisFromConfig } from './capture.js';
 import { createCaptureSources } from './capture_sources.js';
@@ -111,15 +115,29 @@ export function createCliProgram(): Command {
 
   program
     .command('verify')
-    .description('check a downloaded snapshot: replay every block into fresh trees against its own header')
+    .description(
+      'check a downloaded snapshot: replay every block into fresh trees against its own header, and check each ' +
+        "--portal's freeze against L1",
+    )
     .requiredOption('--data-dir <dir>', 'directory holding the snapshot ($SNAPSHOT_DATA_DIR)', env('SNAPSHOT_DATA_DIR'))
     .option('--scratch-dir <dir>', 'where to build the scratch trees, defaulting to beside the data directory')
     .option('--map-size-kb <number>', 'LMDB map size per store, in KB', integer)
+    .option('--l1-rpc <url>', 'L1 RPC to read the portals from, with --portal ($L1_RPC_URL)', env('L1_RPC_URL'))
+    .option(
+      '--portal <address...>',
+      'source portal whose freeze the snapshot must hold, checked against its archive root on L1',
+      (value: string, previous: EthAddress[] = []) => [...previous, ethAddress(value)],
+    )
     .action(async options => {
+      if (options.portal && !options.l1Rpc) {
+        throw new InvalidArgumentError('--portal needs --l1-rpc');
+      }
+      const l1Client = options.portal ? createPublicClient({ transport: http(options.l1Rpc) }) : undefined;
       const verified = await verifySnapshot({
         dataDir: options.dataDir,
         scratchDir: options.scratchDir,
         mapSizeKb: options.mapSizeKb,
+        portals: options.portal?.map((address: EthAddress) => new OxidePortalContract(l1Client!, address)),
         logger,
       });
       if (!verified) {
@@ -156,6 +174,13 @@ function env(name: string): string | undefined {
 function portFromEnv(): number | undefined {
   const value = env('SNAPSHOT_PORT');
   return value === undefined ? undefined : integer(value);
+}
+
+function ethAddress(value: string): EthAddress {
+  if (!EthAddress.isAddress(value)) {
+    throw new InvalidArgumentError(`${value} is not an L1 address`);
+  }
+  return EthAddress.fromString(value);
 }
 
 function integer(value: string): number {
