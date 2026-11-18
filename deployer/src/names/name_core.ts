@@ -464,6 +464,7 @@ export function rowResources(
     '}',
     '',
     `resource "call" "setDepositConfig_${key}" {`,
+    '  signer_role = "nameOwner"',
     `  target = contracts.depositSubsidy_${key}`,
     '  method = "setDepositConfig"',
     `  args = ${config}`,

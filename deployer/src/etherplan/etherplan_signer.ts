@@ -16,7 +16,30 @@ if (ownerKey) {
   accounts.set('owner', privateKeyToAccount(ownerKey as `0x${string}`));
 }
 
+const named: Record<string, string> = {};
+let roleKeys: unknown;
+try {
+  roleKeys = JSON.parse(process.env.ETHERPLAN_ROLE_PRIVATE_KEYS ?? '{}');
+} catch {
+  throw new Error('ETHERPLAN_ROLE_PRIVATE_KEYS must be a JSON object.');
+}
+if (!roleKeys || typeof roleKeys !== 'object' || Array.isArray(roleKeys)) throw new Error('Invalid named signer keys.');
+const ownRole = process.env.ETHERPLAN_OWNER_ROLE;
+const supplied = { ...roleKeys, ...(ownRole && ownerKey ? { [ownRole]: ownerKey } : {}) };
+for (const [role, key] of Object.entries(supplied)) {
+  if (
+    !/^[a-z][a-zA-Z0-9_-]*$/.test(role) ||
+    ['owner', 'deployer'].includes(role) ||
+    typeof key !== 'string' ||
+    !/^0x[0-9a-fA-F]{64}$/.test(key)
+  )
+    throw new Error('Invalid named signer keys.');
+  accounts.set(role, privateKeyToAccount(key as `0x${string}`));
+  named[role] = role;
+}
+
 export const signerRoles = {
+  ...(Object.keys(named).length ? { named } : {}),
   deployer: keys.map((_, index) => `deployer-${index}`),
   ...(ownerKey ? { owner: 'owner' } : {}),
 };

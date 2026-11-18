@@ -90,7 +90,7 @@ jq -e 'all(.resources[]; .action == "reuse")' "$out/verified-plan.json" > /dev/n
 }
 # Configure the migration subsidy before the record, so a failed call publishes nothing and a rerun tries again.
 if [[ $project == migration ]]; then
-  bash deployer/bash/feature/configure_migration_subsidy.sh "$inputs" "$out/pins.json" "$out"
+  bash deployer/bash/feature/verify_migration_subsidy.sh "$inputs" "$out/pins.json" "$out"
 fi
 corepack yarn deploy publish_feature "$FEATURE_RELEASE_BUCKET" "$FEATURE_ID" "$inputs" > "$out/feature-ref.json"
 if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then {

@@ -109,6 +109,7 @@ resource "check" "addPasskeySIPAState" {
 }
 
 resource "call" "blessDepositSIPA" {
+  signer_role = "nameOwner"
   target = contracts.sipaFactory
   method = "blessImplementation"
   args = [contracts.depositSIPA.address]
@@ -125,6 +126,7 @@ resource "check" "blessDepositSIPAResult" {
 }
 
 resource "call" "blessRegistrationSIPA" {
+  signer_role = "nameOwner"
   target = contracts.sipaFactory
   method = "blessImplementation"
   args = [contracts.registrationSIPA.address]
@@ -141,6 +143,7 @@ resource "check" "blessRegistrationSIPAResult" {
 }
 
 resource "call" "blessAddPasskeySIPA" {
+  signer_role = "nameOwner"
   target = contracts.sipaFactory
   method = "blessImplementation"
   args = [contracts.addPasskeySIPA.address]
@@ -159,6 +162,7 @@ resource "check" "blessAddPasskeySIPAResult" {
 # The forwarding table. Approval is add-only, so a SIPA on an earlier table stays recognised.
 
 resource "call" "blessTable" {
+  signer_role = "nameOwner"
   target = contracts.sipaFactory
   method = "blessTable"
   args = [var.forwardingTableAddress]
@@ -230,6 +234,7 @@ resource "check" "registrationControllerState" {
 # Registration fees settle in the fee token, so the FPC funder of the fee token's bridge receives them. The allowlist
 # is add-only: a funder of an earlier bridge stays on it.
 resource "call" "addFeeTokenBeneficiary" {
+  signer_role = "nameOwner"
   target = contracts.registrationController
   method = "addBeneficiary"
   args = [var.feeTokenFunder]
@@ -246,6 +251,7 @@ resource "check" "addFeeTokenBeneficiaryResult" {
 }
 
 resource "call" "setRegistrationController" {
+  signer_role = "nameOwner"
   target = contracts.nameRegistry
   method = "updateRegistrationController"
   args = [contracts.registrationController.address]
@@ -315,6 +321,7 @@ resource "check" "resolverState" {
 }
 
 resource "call" "setResolver" {
+  signer_role = "nameOwner"
   target = contracts.nameRegistry
   method = "updateResolver"
   args = [contracts.resolver.address]

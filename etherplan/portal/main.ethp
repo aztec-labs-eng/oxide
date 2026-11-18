@@ -1,0 +1,28 @@
+chain_id = var.chainId
+
+resource "external" "portalFactory" {
+  address = var.portalFactoryAddress
+  code_hash = var.portalFactoryCodeHash
+  abi = [
+    { type = "function", name = "deployPortal", stateMutability = "nonpayable", inputs = [
+      { name = "underlying", type = "address" }, { name = "l2Token", type = "bytes32" },
+      { name = "caps", type = "tuple", components = [{ name = "txAmountCap", type = "uint128" }, { name = "rate", type = "uint256" }, { name = "globalLimit", type = "uint256" }] },
+    ], outputs = [{ name = "portal", type = "address" }] },
+    { type = "function", name = "L2_TOKEN", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "bytes32" }] },
+  ]
+}
+
+resource "call" "deployPortal" {
+  target = externals.portalFactory
+  method = "deployPortal"
+  signer_role = "portalOwner"
+  args = [var.underlyingAddress, var.l2Token, [var.txAmountCap, var.rate, var.globalLimit]]
+}
+
+resource "check" "portalCreated" {
+  target = calls.deployPortal
+  address = var.portal
+  getter = "L2_TOKEN"
+  before_absent = true
+  equals = var.l2Token
+}

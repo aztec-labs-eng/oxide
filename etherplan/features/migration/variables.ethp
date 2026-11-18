@@ -68,3 +68,18 @@ variable "migrationExecutorSubsidyCodeHash" {
   type = bytes32
   default = "0x0000000000000000000000000000000000000000000000000000000000000000"
 }
+
+variable "targetRelayerProfit" {
+  type = string
+  default = "0"
+}
+
+variable "maxSubsidyPerOperation" {
+  type = string
+  default = "0"
+}
+
+variable "minMigratedAmount" {
+  type = string
+  default = "0"
+}

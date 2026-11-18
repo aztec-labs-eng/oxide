@@ -73,6 +73,12 @@ project=$(basename "$spec_dir")
 if [[ $spec_dir == "$repo_root/etherplan/features/"* ]]; then
   project=${spec_dir#"$repo_root/etherplan/"}
 fi
+if [[ -z ${ETHERPLAN_OWNER_ROLE:-} ]]; then
+  case "$project" in
+    bridge|portal|features/migration) export ETHERPLAN_OWNER_ROLE=portalOwner ;;
+    accounts|name-core|forwarding-table) export ETHERPLAN_OWNER_ROLE=nameOwner ;;
+  esac
+fi
 backend=$(bash "$repo_root/deployer/bash/etherplan/etherplan_backend_config.sh" "$project" "$workspace")
 if [[ -n $backend ]]; then
   backend_args=(--backend "$backend")
@@ -103,7 +109,13 @@ run_plan() {
   : "${ETHERPLAN_MAX_SPEND_WEI:?ETHERPLAN_MAX_SPEND_WEI is required for plan}"
   [[ $ETHERPLAN_MAX_SPEND_WEI =~ ^[0-9]+$ ]] || { echo 'ETHERPLAN_MAX_SPEND_WEI must be an unsigned integer' >&2; exit 2; }
   owner_args=()
-  if [[ -n ${ETHERPLAN_OWNER:-} ]]; then
+  named_args=()
+  if [[ -n ${ETHERPLAN_NAMED_SIGNERS:-} ]]; then
+    named_args=(--named-signers "$ETHERPLAN_NAMED_SIGNERS")
+  elif [[ -n ${ETHERPLAN_OWNER_ROLE:-} && -n ${ETHERPLAN_OWNER:-} ]]; then
+    named_args=(--named-signers "$(jq -cn --arg role "$ETHERPLAN_OWNER_ROLE" --arg address "$ETHERPLAN_OWNER" '{($role):$address}')")
+  fi
+  if [[ -n ${ETHERPLAN_OWNER:-} && -z ${ETHERPLAN_OWNER_ROLE:-} ]]; then
     owner_args=(--owner "$ETHERPLAN_OWNER")
   fi
   mkdir -p "$(dirname "$plan")"
@@ -112,7 +124,7 @@ run_plan() {
   ensure_backend_initialized
   node "$etherplan" plan --workspace "$workspace" --deployers "$ETHERPLAN_DEPLOYERS" \
     "${parallel_args[@]}" "${pipeline_args[@]}" \
-    "${owner_args[@]}" --max-spend-wei "$ETHERPLAN_MAX_SPEND_WEI" --out "$plan" \
+    "${owner_args[@]}" "${named_args[@]}" --max-spend-wei "$ETHERPLAN_MAX_SPEND_WEI" --out "$plan" \
     "${backend_args[@]}" "${variable_args[@]}"
 }
 
@@ -120,7 +132,7 @@ run_apply() {
   [[ -f $plan ]] || { echo "Missing saved plan: $plan" >&2; exit 2; }
   ensure_backend_initialized
   signer_args=()
-  if [[ -n $backend ]]; then
+  if [[ -n $backend || -n ${ETHERPLAN_OWNER_ROLE:-} || -n ${ETHERPLAN_ROLE_PRIVATE_KEYS:-} ]]; then
     signer_module=${ETHERPLAN_SIGNER_MODULE:-$repo_root/deployer/dist/etherplan/etherplan_signer.js}
     [[ -f $signer_module ]] || { echo "Missing Etherplan signer module: $signer_module" >&2; exit 2; }
     signer_args=(--signer-module "$(realpath "$signer_module")")

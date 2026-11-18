@@ -176,6 +176,10 @@ export async function prepareBridgeInputs(args: string[]): Promise<void> {
     ['subsidyPolicyEnabled', true],
     ['subsidyPerProverClaim', document.policies.pricing.subsidyPerProverClaim],
     ['stablecoinWithdrawalPricing', [stablecoinPricing.startPriceWei, stablecoinPricing.maxSubsidy]],
+    ...withdrawalSubsidyPricing(document).withdrawalFlowPricing.map((pricing, flow): [string, unknown] => [
+      `plainFlowPricing${flow}`,
+      [pricing.startPriceWei, pricing.maxSubsidy],
+    ]),
   ];
 
   // The executor pays out the Portal underlying, and the subsidy it creates reads the token's decimals.

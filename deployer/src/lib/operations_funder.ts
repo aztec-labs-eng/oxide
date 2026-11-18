@@ -24,6 +24,7 @@ import { type Hex, createPublicClient, createWalletClient, formatEther, http, pa
 import { privateKeyToAccount } from 'viem/accounts';
 
 import { saveReceiptWaits } from '../etherplan/receipt_waits.js';
+import { withSignerLease } from '../etherplan/with_key_lease.js';
 import { deploymentAztecNode } from './aztec_node.js';
 import { bytes32, parseJson, record, requireValue, run, stringField } from './commands.js';
 import { deployEnvironment } from './environment.js';
@@ -90,29 +91,49 @@ export async function fundL1Key(args: string[]): Promise<void> {
     return;
   }
   const funder = privateKeyToAccount(funderKey());
-  const available = await client.getBalance({ address: funder.address });
-  requireValue(
-    available > amount,
-    `operations funder ${funder.address} holds ${formatEther(available)} ETH, ` +
-      `not the ${formatEther(amount)} ETH ${recipient} needs`,
+  await withSignerLease(
+    'operations-funder',
+    `${process.env.TARGET_ENVIRONMENT}__operations-funder`,
+    funder.address,
+    async lease => {
+      const balance = await client.getBalance({ address: recipient });
+      const amount = topUpAmount(balance, minimum, target);
+      if (amount === 0n) {
+        console.log(JSON.stringify({ recipient, balance: formatEther(balance), funded: '0' }));
+        return;
+      }
+      const available = await client.getBalance({ address: funder.address });
+      requireValue(
+        available > amount,
+        `operations funder ${funder.address} holds ${formatEther(available)} ETH, ` +
+          `not the ${formatEther(amount)} ETH ${recipient} needs`,
+      );
+      const chain = {
+        id: chainId,
+        name: `chain-${chainId}`,
+        nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+        rpcUrls: { default: { http: [l1Rpc()] } },
+      };
+      const started = Date.now();
+      const guarded = {
+        ...funder,
+        async signTransaction(request: Parameters<typeof funder.signTransaction>[0]) {
+          await lease.assertHeld();
+          return funder.signTransaction(request);
+        },
+      };
+      const hash = await createWalletClient({ account: guarded, chain, transport }).sendTransaction({
+        to: recipient,
+        value: amount,
+        chain,
+        account: guarded,
+      });
+      const receipt = await waitForReceipt(client, hash);
+      requireValue(receipt.status === 'success', `top-up ${hash} to ${recipient} failed`);
+      recordFundingWaits(1, started);
+      console.log(JSON.stringify({ recipient, balance: formatEther(balance), funded: formatEther(amount), tx: hash }));
+    },
   );
-  const chain = {
-    id: chainId,
-    name: `chain-${chainId}`,
-    nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-    rpcUrls: { default: { http: [l1Rpc()] } },
-  };
-  const started = Date.now();
-  const hash = await createWalletClient({ account: funder, chain, transport }).sendTransaction({
-    to: recipient,
-    value: amount,
-    chain,
-    account: funder,
-  });
-  const receipt = await waitForReceipt(client, hash);
-  requireValue(receipt.status === 'success', `top-up ${hash} to ${recipient} failed`);
-  recordFundingWaits(1, started);
-  console.log(JSON.stringify({ recipient, balance: formatEther(balance), funded: formatEther(amount), tx: hash }));
 }
 
 type PendingClaim = { claimAmount: string; claimSecret: string; messageHash: string; messageLeafIndex: string };
@@ -258,26 +279,58 @@ export async function fundL2Account(args: string[]): Promise<void> {
       );
       return;
     }
-    if (!pending) {
-      const held = await fundersFeeAsset();
-      requireValue(
-        held >= amount,
-        `operations funder ${l1.account.address} holds ${held} of the fee asset ${feeAsset}, not the ${amount} to bridge`,
+    let settledElsewhere = false;
+    if (!pending)
+      await withSignerLease(
+        'operations-funder',
+        `${environment.name}__operations-funder`,
+        l1.account.address,
+        async lease => {
+          pending = claims.get();
+          if (pending) return;
+          if (deployed && (await getFeeJuiceBalance(recipient, node)) >= minimum) {
+            settledElsewhere = true;
+            return;
+          }
+          const account = privateKeyToAccount(funderKey());
+          const guarded = {
+            ...account,
+            async signTransaction(request: Parameters<typeof account.signTransaction>[0]) {
+              await lease.assertHeld();
+              return account.signTransaction(request);
+            },
+          };
+          const writer = createExtendedL1Client(
+            [l1Rpc()],
+            guarded,
+            createEthereumChain([l1Rpc()], environment.chain.chainId).chainInfo,
+          );
+          const held = await fundersFeeAsset();
+          requireValue(
+            held >= amount,
+            `operations funder ${l1.account.address} holds ${held} of the fee asset ${feeAsset}, not the ${amount} to bridge`,
+          );
+          const portal = await L1FeeJuicePortalManager.new(node, writer, createLogger('operations-funder'));
+          const started = Date.now();
+          const claim = await portal.bridgeTokensPublic(recipient, amount, false);
+          pending = {
+            claimAmount: claim.claimAmount.toString(),
+            claimSecret: claim.claimSecret.toString(),
+            messageHash: claim.messageHash,
+            messageLeafIndex: claim.messageLeafIndex.toString(),
+          };
+          claims.set(pending);
+          // Save the claim before metrics: a local report failure must not lose the bridged funds.
+          // The pinned SDK waits for an approval receipt, then the deposit receipt before it returns the claim.
+          recordFundingWaits(2, started);
+        },
       );
-      const portal = await L1FeeJuicePortalManager.new(node, l1, createLogger('operations-funder'));
-      const started = Date.now();
-      const claim = await portal.bridgeTokensPublic(recipient, amount, false);
-      pending = {
-        claimAmount: claim.claimAmount.toString(),
-        claimSecret: claim.claimSecret.toString(),
-        messageHash: claim.messageHash,
-        messageLeafIndex: claim.messageLeafIndex.toString(),
-      };
-      claims.set(pending);
-      // Save the claim before metrics: a local report failure must not lose the bridged funds.
-      // The pinned SDK waits for an approval receipt, then the deposit receipt before it returns the claim.
-      recordFundingWaits(2, started);
+    if (settledElsewhere) {
+      console.log(JSON.stringify({ recipient: recipient.toString(), funded: '0' }));
+      return;
     }
+    requireValue(pending, 'Fee-juice claim is missing after the funder lease');
+
     await waitForL1ToL2MessageReady(node, Fr.fromHexString(pending.messageHash), { timeoutSeconds: 30 * 60 });
     const payment = new FeeJuicePaymentMethodWithClaim(recipient, {
       claimAmount: BigInt(pending.claimAmount),

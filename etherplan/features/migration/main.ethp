@@ -1,6 +1,6 @@
 # Migration feature: the MigrationExecutor that takes the withdrawals and refunds of an old Portal (source) and
 # deposits them into the bound bridge's Portal (destination), with the MigrationSubsidy that its constructor creates.
-# One feature serves one old Portal. The deployer sets the subsidy config after apply.
+# One feature serves one old Portal. Etherplan sets and checks the subsidy config in the Portal owner lane.
 
 chain_id = var.chainId
 mixer = var.mixer
@@ -61,4 +61,22 @@ resource "check" "migrationExecutorState" {
   DESTINATION_PORTAL = externals.destinationPortal.address
   ASSET = var.destinationUnderlying
   PAYOUT_TOKEN = externals.payoutToken.address
+}
+
+resource "call" "setMigrationConfig" {
+  target = contracts.migrationExecutor.created.SUBSIDY
+  signer_role = "portalOwner"
+  method = "setConfig"
+  args = [var.targetRelayerProfit, var.maxSubsidyPerOperation, var.minMigratedAmount]
+  abi = [
+    { type = "function", name = "setConfig", stateMutability = "nonpayable", inputs = [{ name = "targetRelayerProfit", type = "uint128" }, { name = "maxSubsidyPerOperation", type = "uint128" }, { name = "minMigratedAmount", type = "uint128" }], outputs = [] },
+    { type = "function", name = "$config", stateMutability = "view", inputs = [], outputs = [{ name = "targetRelayerProfit", type = "uint128" }, { name = "maxSubsidyPerOperation", type = "uint128" }, { name = "minMigratedAmount", type = "uint128" }] },
+  ]
+}
+
+resource "check" "migrationConfig" {
+  target = calls.setMigrationConfig
+  getter = "$config"
+  before = ["0", "0", "0"]
+  equals = [var.targetRelayerProfit, var.maxSubsidyPerOperation, var.minMigratedAmount]
 }

@@ -23,6 +23,7 @@ resource "check" "proverSubsidyState" {
 }
 
 resource "call" "setProverSubsidy" {
+  signer_role = "portalOwner"
   enabled = var.subsidyPolicyEnabled
   target = contracts.proverSubsidy
   method = "setSubsidy"
@@ -68,6 +69,7 @@ resource "check" "stablecoinWithdrawalSubsidyState" {
 }
 
 resource "call" "setStablecoinWithdrawalPricing" {
+  signer_role = "portalOwner"
   target = contracts.stablecoinWithdrawalSubsidy
   method = "setPricing"
   args = [var.stablecoinWithdrawalPricing]
@@ -80,4 +82,80 @@ resource "check" "setStablecoinWithdrawalPricingResult" {
   getter = "$pricing"
   before = ["0", "0"]
   equals = var.stablecoinWithdrawalPricing
+}
+
+resource "call" "setPlainFlowPricing0" {
+  target = contracts.plainWithdrawalExecutor.created.SUBSIDY
+  signer_role = "portalOwner"
+  method = "setFlowPricing"
+  args = [0, var.plainFlowPricing0]
+  abi = [
+    { type = "function", name = "setFlowPricing", stateMutability = "nonpayable", inputs = [{ name = "flow", type = "uint8" }, { name = "pricing", type = "tuple", components = [{ name = "startPriceWei", type = "uint256" }, { name = "maxSubsidy", type = "uint256" }] }], outputs = [] },
+    { type = "function", name = "$flowPricing", stateMutability = "view", inputs = [{ name = "flow", type = "uint8" }], outputs = [{ name = "startPriceWei", type = "uint256" }, { name = "maxSubsidy", type = "uint256" }] },
+  ]
+}
+
+resource "check" "plainFlowPricing0" {
+  target = calls.setPlainFlowPricing0
+  getter = "$flowPricing"
+  args = [0]
+  before = ["0", "0"]
+  equals = var.plainFlowPricing0
+}
+
+resource "call" "setPlainFlowPricing1" {
+  target = contracts.plainWithdrawalExecutor.created.SUBSIDY
+  signer_role = "portalOwner"
+  method = "setFlowPricing"
+  args = [1, var.plainFlowPricing1]
+  abi = [
+    { type = "function", name = "setFlowPricing", stateMutability = "nonpayable", inputs = [{ name = "flow", type = "uint8" }, { name = "pricing", type = "tuple", components = [{ name = "startPriceWei", type = "uint256" }, { name = "maxSubsidy", type = "uint256" }] }], outputs = [] },
+    { type = "function", name = "$flowPricing", stateMutability = "view", inputs = [{ name = "flow", type = "uint8" }], outputs = [{ name = "startPriceWei", type = "uint256" }, { name = "maxSubsidy", type = "uint256" }] },
+  ]
+}
+
+resource "check" "plainFlowPricing1" {
+  target = calls.setPlainFlowPricing1
+  getter = "$flowPricing"
+  args = [1]
+  before = ["0", "0"]
+  equals = var.plainFlowPricing1
+}
+
+resource "call" "setPlainFlowPricing2" {
+  target = contracts.plainWithdrawalExecutor.created.SUBSIDY
+  signer_role = "portalOwner"
+  method = "setFlowPricing"
+  args = [2, var.plainFlowPricing2]
+  abi = [
+    { type = "function", name = "setFlowPricing", stateMutability = "nonpayable", inputs = [{ name = "flow", type = "uint8" }, { name = "pricing", type = "tuple", components = [{ name = "startPriceWei", type = "uint256" }, { name = "maxSubsidy", type = "uint256" }] }], outputs = [] },
+    { type = "function", name = "$flowPricing", stateMutability = "view", inputs = [{ name = "flow", type = "uint8" }], outputs = [{ name = "startPriceWei", type = "uint256" }, { name = "maxSubsidy", type = "uint256" }] },
+  ]
+}
+
+resource "check" "plainFlowPricing2" {
+  target = calls.setPlainFlowPricing2
+  getter = "$flowPricing"
+  args = [2]
+  before = ["0", "0"]
+  equals = var.plainFlowPricing2
+}
+
+resource "call" "setPlainFlowPricing3" {
+  target = contracts.plainWithdrawalExecutor.created.SUBSIDY
+  signer_role = "portalOwner"
+  method = "setFlowPricing"
+  args = [3, var.plainFlowPricing3]
+  abi = [
+    { type = "function", name = "setFlowPricing", stateMutability = "nonpayable", inputs = [{ name = "flow", type = "uint8" }, { name = "pricing", type = "tuple", components = [{ name = "startPriceWei", type = "uint256" }, { name = "maxSubsidy", type = "uint256" }] }], outputs = [] },
+    { type = "function", name = "$flowPricing", stateMutability = "view", inputs = [{ name = "flow", type = "uint8" }], outputs = [{ name = "startPriceWei", type = "uint256" }, { name = "maxSubsidy", type = "uint256" }] },
+  ]
+}
+
+resource "check" "plainFlowPricing3" {
+  target = calls.setPlainFlowPricing3
+  getter = "$flowPricing"
+  args = [3]
+  before = ["0", "0"]
+  equals = var.plainFlowPricing3
 }

@@ -20,6 +20,7 @@ resource "check" "forwardingTableState" {
 }
 
 resource "call" "setBeneficiary" {
+  signer_role = "nameOwner"
   target = contracts.forwardingTable
   method = "setBeneficiary"
   args = [var.beneficiary]

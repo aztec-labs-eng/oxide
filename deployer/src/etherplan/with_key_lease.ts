@@ -9,13 +9,15 @@ import type { Address } from 'viem';
 import { address, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
 
-// External L1 senders use the same signer lease as Etherplan until their calls move into its journal.
-export async function withKeyLease(args: string[]): Promise<void> {
-  const [project, workspace, signerArg, command, ...parameters] = args;
-  requireValue(
-    project && workspace && signerArg && command,
-    'usage: with_key_lease PROJECT WORKSPACE SIGNER COMMAND [ARG...]',
-  );
+export type SignerLease = { assertHeld(): Promise<void> };
+
+// The shared signer lease also protects the explicitly permitted operations funder.
+export async function withSignerLease<T>(
+  project: string,
+  workspace: string,
+  signerArg: string,
+  work: (lease: SignerLease) => Promise<T>,
+): Promise<T> {
   const signer = stringField(signerArg, 'signer', address) as Address;
   const backendFile = run('bash', [
     'deployer/bash/etherplan/etherplan_backend_config.sh',
@@ -63,6 +65,21 @@ export async function withKeyLease(args: string[]): Promise<void> {
   }
   try {
     await lease.assertHeld();
+    const result = await work(lease);
+    await lease.assertHeld();
+    return result;
+  } finally {
+    await lease.release();
+  }
+}
+
+export async function withKeyLease(args: string[]): Promise<void> {
+  const [project, workspace, signer, command, ...parameters] = args;
+  requireValue(
+    project && workspace && signer && command,
+    'usage: with_key_lease PROJECT WORKSPACE SIGNER COMMAND [ARG...]',
+  );
+  await withSignerLease(project, workspace, signer, async lease => {
     await new Promise<void>((resolve, reject) => {
       const child = spawn(command, parameters, { stdio: 'inherit' });
       let failed = false;
@@ -82,8 +99,5 @@ export async function withKeyLease(args: string[]): Promise<void> {
         else reject(new Error(failed ? 'External L1 sender lost its lease' : 'External L1 command failed'));
       });
     });
-    await lease.assertHeld();
-  } finally {
-    await lease.release();
-  }
+  });
 }

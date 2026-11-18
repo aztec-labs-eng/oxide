@@ -567,6 +567,7 @@ const peripheryResources = [
   'external:withdrawalPriceFeed',
   'call:setProverSubsidy',
   'call:setStablecoinWithdrawalPricing',
+  ...Array.from({ length: 4 }, (_, flow) => `call:setPlainFlowPricing${flow}`),
 ];
 
 // Run between plan and apply once a bridge has a bridge revision: the Portal and the contracts it is bound to are

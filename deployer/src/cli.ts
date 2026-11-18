@@ -11,6 +11,7 @@ import { buildBridgeL1Contracts } from './bridge/build_bridge_l1_contracts.js';
 import { buildL2Token } from './bridge/build_l2_token.js';
 import { buildRefundVerifiers } from './bridge/build_refund_verifiers.js';
 import { checkCheckpointedL2Token } from './bridge/check_checkpointed_l2_token.js';
+import { portalPins } from './bridge/portal_pins.js';
 import { awaitBridgeFactory, prepareBridgeInputs } from './bridge/prepare_bridge_inputs.js';
 import { publishL2TokenArtifact } from './bridge/publish_l2_token_artifact.js';
 import { publishSeed } from './bridge/publish_seed.js';
@@ -201,6 +202,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   relayer_start: startRelayer,
   relayer_check: checkRelayer,
   select_l2: selectL2,
+  portal_pins: portalPins,
   await_bridge_factory: awaitBridgeFactory,
   predict_bridge_factory: predictBridgeFactory,
   wait_feature_bridges: waitFeatureBridges,

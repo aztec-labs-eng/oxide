@@ -1,9 +1,8 @@
-import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import { getContractAddress } from 'viem';
 
+import { withAnvilFork } from '../lib/anvil_fork.js';
 import {
   address,
   buildRun,
@@ -33,17 +32,6 @@ export type FeaturePin = {
 };
 export type FeaturePins = Record<string, FeaturePin>;
 
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const port = (server.address() as net.AddressInfo).port;
-      server.close(() => resolve(port));
-    });
-  });
-}
-
 const same = (a: unknown, b: unknown) => String(a).toLowerCase() === String(b).toLowerCase();
 
 // Computes the pins by deploying the project's contracts on a local chain: a fork of `forkUrl`, or an empty chain
@@ -59,80 +47,56 @@ export async function computeFeaturePins(
 ): Promise<FeaturePins> {
   if (!spec.contracts.some(contract => contract.creationProofMode === 'pinned-runtime')) return {};
   const resolver = new SpecResolver(spec);
-  const port = await freePort();
-  const rpc = `http://127.0.0.1:${port}`;
-  const anvil = spawn(
-    'anvil',
-    [
-      '--port',
-      String(port),
-      '--silent',
-      ...(forkUrl
-        ? [
-            '--fork-url',
-            forkUrl,
-            ...(forkBlockNumber === undefined ? [] : ['--fork-block-number', String(forkBlockNumber)]),
-          ]
-        : []),
-    ],
-    {
-      stdio: 'ignore',
+  return withAnvilFork(
+    forkUrl,
+    async rpc => {
+      const cast = (args: string[]) => run('cast', [...args, '--rpc-url', rpc]).stdout.trim();
+      await prepare?.(rpc);
+      requireValue(cast(['code', spec.factory]) !== '0x', 'the local chain has no Etherplan CREATE2 factory');
+      for (const id of resolver.deploymentOrder()) {
+        const target = resolver.address(id);
+        if (cast(['code', target]) !== '0x') continue;
+        cast([
+          'send',
+          spec.factory,
+          resolver.contract(id).salt + resolver.initcode(id).slice(2),
+          '--private-key',
+          anvilKey,
+        ]);
+        requireValue(cast(['code', target]) !== '0x', `contract:${id} did not deploy at ${target} on the local chain`);
+      }
+      const pins: FeaturePins = {};
+      for (const contract of spec.contracts) {
+        if (contract.creationProofMode !== 'pinned-runtime') continue;
+        const parent = resolver.address(contract.id);
+        pins[contract.id] = {
+          address: parent,
+          salt: contract.salt,
+          initcodeHash: resolver.initcodeHash(contract.id),
+          codeHash: stringField(cast(['codehash', parent]), `contract:${contract.id} code hash`, bytes32),
+          created: contract.createdCode.map(({ getter, createNonce }) => {
+            const child = stringField(
+              cast(['call', parent, `${getter}()(address)`]),
+              `${contract.id}.${getter}()`,
+              address,
+            );
+            requireValue(
+              same(child, getContractAddress({ from: parent as `0x${string}`, nonce: BigInt(createNonce) })),
+              `${contract.id}.${getter}() is not the contract its constructor created with nonce ${createNonce}`,
+            );
+            return {
+              getter,
+              createNonce,
+              address: child.toLowerCase(),
+              codeHash: stringField(cast(['codehash', child]), `${contract.id}.${getter}() code hash`, bytes32),
+            };
+          }),
+        };
+      }
+      return pins;
     },
+    forkBlockNumber,
   );
-  const cast = (args: string[]) => run('cast', [...args, '--rpc-url', rpc]).stdout.trim();
-  try {
-    let ready = false;
-    for (let attempt = 0; attempt < 300 && !ready; attempt++) {
-      ready = run('cast', ['chain-id', '--rpc-url', rpc], { allowFailure: true }).status === 0;
-      if (!ready) await new Promise(resolve => setTimeout(resolve, 100));
-    }
-    requireValue(ready, 'local Anvil chain did not start');
-    await prepare?.(rpc);
-    requireValue(cast(['code', spec.factory]) !== '0x', 'the local chain has no Etherplan CREATE2 factory');
-    for (const id of resolver.deploymentOrder()) {
-      const target = resolver.address(id);
-      if (cast(['code', target]) !== '0x') continue;
-      cast([
-        'send',
-        spec.factory,
-        resolver.contract(id).salt + resolver.initcode(id).slice(2),
-        '--private-key',
-        anvilKey,
-      ]);
-      requireValue(cast(['code', target]) !== '0x', `contract:${id} did not deploy at ${target} on the local chain`);
-    }
-    const pins: FeaturePins = {};
-    for (const contract of spec.contracts) {
-      if (contract.creationProofMode !== 'pinned-runtime') continue;
-      const parent = resolver.address(contract.id);
-      pins[contract.id] = {
-        address: parent,
-        salt: contract.salt,
-        initcodeHash: resolver.initcodeHash(contract.id),
-        codeHash: stringField(cast(['codehash', parent]), `contract:${contract.id} code hash`, bytes32),
-        created: contract.createdCode.map(({ getter, createNonce }) => {
-          const child = stringField(
-            cast(['call', parent, `${getter}()(address)`]),
-            `${contract.id}.${getter}()`,
-            address,
-          );
-          requireValue(
-            same(child, getContractAddress({ from: parent as `0x${string}`, nonce: BigInt(createNonce) })),
-            `${contract.id}.${getter}() is not the contract its constructor created with nonce ${createNonce}`,
-          );
-          return {
-            getter,
-            createNonce,
-            address: child.toLowerCase(),
-            codeHash: stringField(cast(['codehash', child]), `${contract.id}.${getter}() code hash`, bytes32),
-          };
-        }),
-      };
-    }
-    return pins;
-  } finally {
-    anvil.kill('SIGKILL');
-  }
 }
 
 // The Etherplan variables that carry the pins into the feature project.

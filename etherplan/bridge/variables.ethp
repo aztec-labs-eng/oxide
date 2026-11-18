@@ -141,3 +141,23 @@ variable "stablecoinWithdrawalPricing" {
   type = list(string)
   default = ["0", "0"]
 }
+
+variable "plainFlowPricing0" {
+  type = list(string)
+  default = ["0", "0"]
+}
+
+variable "plainFlowPricing1" {
+  type = list(string)
+  default = ["0", "0"]
+}
+
+variable "plainFlowPricing2" {
+  type = list(string)
+  default = ["0", "0"]
+}
+
+variable "plainFlowPricing3" {
+  type = list(string)
+  default = ["0", "0"]
+}

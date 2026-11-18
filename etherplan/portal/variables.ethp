@@ -1,0 +1,35 @@
+variable "chainId" {
+  type = number
+}
+
+variable "portalFactoryAddress" {
+  type = address
+}
+
+variable "portalFactoryCodeHash" {
+  type = bytes32
+}
+
+variable "underlyingAddress" {
+  type = address
+}
+
+variable "portal" {
+  type = address
+}
+
+variable "l2Token" {
+  type = bytes32
+}
+
+variable "txAmountCap" {
+  type = string
+}
+
+variable "rate" {
+  type = string
+}
+
+variable "globalLimit" {
+  type = string
+}

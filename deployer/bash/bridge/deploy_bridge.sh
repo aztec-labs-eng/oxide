@@ -5,9 +5,9 @@
 #   1. Predict the Portal address from the factory, the underlying token and the caps.
 #   2. Publish the L2 token for that Portal and lock its class-update delay. When BRIDGE_CURRENT_RECORD names the
 #      bridge's current revision, only verify the token that the revision recorded.
-#   3. Deploy the Portal through the factory from the owner key, if it has no code yet.
+#   3. Apply the journaled PortalFactory owner call.
 #   4. Plan and apply the bridge's Etherplan project, which verifies the Portal and deploys the periphery.
-#   5. Set the plain withdrawal subsidy's flow pricing from the owner key.
+#   5. Verify the journaled plain withdrawal subsidy pricing.
 # The last stdout line is the bridge result JSON.
 set -euo pipefail
 
@@ -116,7 +116,7 @@ if [[ -n $backend ]]; then
   backend_args=(--backend "$backend")
   AWS_REGION=$(jq -er '.region' "$backend")
   export AWS_REGION
-  # deploy_portal waits for the same confirmations as Etherplan.
+  # Script verification uses the backend confirmation policy.
   L1_CONFIRMATIONS=$(jq -er '.confirmations' "$backend")
   export L1_CONFIRMATIONS
 fi
@@ -199,36 +199,30 @@ portal_deployment() {
   }
 }
 
-portal_tx=
-if [[ $(cast code "$portal" --rpc-url "$L1_RPC_URL") == 0x ]]; then
-  : "${OWNER_KEYSTORE:?OWNER_KEYSTORE is required to deploy the Portal}"
-  [[ -f $OWNER_KEYSTORE ]] || { echo "Owner keystore does not exist: $OWNER_KEYSTORE" >&2; exit 2; }
-  deploy_receipt_file="$deployment_output_dir/deploy-portal.json"
-  send_started=$SECONDS
-  PORTAL_FACTORY_ADDRESS="$portal_factory" UNDERLYING_ADDRESS="$underlying" L2_TOKEN_ADDRESS="$token" \
-    TX_AMOUNT_CAP="$tx_amount_cap" RATE="$rate" GLOBAL_LIMIT="$global_limit" \
-    "${deploy_cli[@]}" with_key_lease bridge "$workspace" "$(input owner)" \
-    node "$repo_root/deployer/dist/cli.js" deploy_portal > "$deploy_receipt_file"
-  deploy_status=$(jq -er '.status' "$deploy_receipt_file")
-  "${deploy_cli[@]}" record_receipt_waits script bridge "$workspace" "$deploy_receipt_file" "$((SECONDS - send_started))"
-  [[ $deploy_status == 0x1 || $deploy_status == 1 ]] || {
-    echo "Portal deployment failed with receipt status $deploy_status" >&2
-    exit 1
-  }
-  portal_tx=$(jq -er '.transactionHash' "$deploy_receipt_file")
-elif [[ ${BRIDGE_CURRENT_PORTAL_DEPLOYMENT_TX:-} =~ ^0x[[:xdigit:]]{64}$ ]]; then
+# The predicted runtime includes the locked L2 token. The owner call is journaled before any broadcast.
+"${deploy_cli[@]}" portal_pins "$bridge_inputs" "$token" > "$deployment_output_dir/portal-pins.json"
+expected_portal_code_hash=$(jq -er .codeHash "$deployment_output_dir/portal-pins.json")
+portal_vars="$deployment_output_dir/portal.ethpvars"
+jq -r --argjson chainId "$chain_id" --arg token "$token" '
+  {chainId: $chainId, portalFactoryAddress: .portalFactory,
+   portalFactoryCodeHash: .factoryBindings.portalFactoryCodeHash, underlyingAddress: .underlying,
+   portal, l2Token: $token, txAmountCap, rate, globalLimit} |
+  to_entries[] | "\(.key) = \(.value | tojson)"
+' "$bridge_inputs" > "$portal_vars"
+"${deploy_cli[@]}" run_etherplan plan etherplan/portal "$workspace" --pipeline --var-file "$portal_vars"
+"${deploy_cli[@]}" run_etherplan apply etherplan/portal "$workspace" --pipeline --var-file "$portal_vars"
+if [[ ${BRIDGE_CURRENT_PORTAL_DEPLOYMENT_TX:-} =~ ^0x[[:xdigit:]]{64}$ ]]; then
   portal_tx=$BRIDGE_CURRENT_PORTAL_DEPLOYMENT_TX
 else
-  # An earlier run deployed the Portal but published no bridge revision. Its PortalDeployed log names the transaction.
   portal_tx=$(cast logs --json --from-block "$portal_factory_block" --to-block latest \
     --address "$portal_factory" "$portal_topic0" "$portal_topic" --rpc-url "$L1_RPC_URL" |
     jq -er 'select(length == 1) | .[0].transactionHash') || {
-    echo "The Portal $portal has code, but the PortalFactory has no single PortalDeployed log for it" >&2
-    exit 1
+    echo 'The Portal has no single factory creation event' >&2; exit 1;
   }
 fi
 portal_proof=$(portal_deployment "$portal_tx")
 portal_code_hash=$(cast codehash "$portal" --rpc-url "$L1_RPC_URL")
+[[ $portal_code_hash == "$expected_portal_code_hash" ]] || { echo 'Portal runtime differs from the fork prediction' >&2; exit 1; }
 [[ $portal_code_hash =~ ^0x[[:xdigit:]]{64}$ && ! $portal_code_hash =~ ^0x(0{64}|c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470)$ ]] || {
   echo "The Portal $portal has no code" >&2
   exit 1
@@ -278,9 +272,7 @@ etherplan_chain_id=$(jq -er '.chain.id' "$etherplan_output_file")
   exit 1
 }
 
-# 5. The owner sets the plain withdrawal subsidy's flow pricing here. Its subsidy is its
-# SUBSIDY(). Etherplan verified its pinned runtime; it is not a resource of the project. It has a pricing for each
-# flow. Etherplan configures the stablecoin subsidy's pricing in its owner lane.
+# 5. Verify the pinned child and the flow pricing that Etherplan applied in the Portal owner lane.
 withdrawal_subsidy=$(cast call "$plain_withdrawal_executor" 'SUBSIDY()(address)' --rpc-url "$L1_RPC_URL")
 subsidy_owner=$(cast call "$withdrawal_subsidy" 'owner()(address)' --rpc-url "$L1_RPC_URL")
 [[ ${plain_withdrawal_executor,,} == "$(pin executor | tr '[:upper:]' '[:lower:]')" &&
@@ -290,40 +282,10 @@ subsidy_owner=$(cast call "$withdrawal_subsidy" 'owner()(address)' --rpc-url "$L
   echo "The withdrawal executor $plain_withdrawal_executor and its subsidy differ from the computed pins or owner" >&2
   exit 1
 }
-# set_subsidy_pricing LABEL SUBSIDY GETTER SETTER DESIRED [KEY]: when GETTER of KEY does not print DESIRED, the owner
-# sends SETTER with KEY and DESIRED. DESIRED is the start price and the largest subsidy, one decimal per line.
-set_subsidy_pricing() {
-  local label=$1 subsidy=$2 getter=$3 setter=$4 desired=$5 key=("${@:6}") pricing status
-  # cast appends a scientific form to a large number, so keep only the first word of each line.
-  current_pricing() {
-    cast call "$subsidy" "$getter" "${key[@]}" --rpc-url "$L1_RPC_URL" | cut -d' ' -f1
-  }
-  [[ $(current_pricing) == "$desired" ]] && return 0
-  : "${OWNER_KEYSTORE:?OWNER_KEYSTORE is required to set the withdrawal subsidy pricing}"
-  [[ -f $OWNER_KEYSTORE ]] || { echo "Owner keystore does not exist: $OWNER_KEYSTORE" >&2; exit 2; }
-  password_args=()
-  if [[ -n ${OWNER_KEYSTORE_PASSWORD_FILE:-} ]]; then
-    password_args=(--password-file "$OWNER_KEYSTORE_PASSWORD_FILE")
-  fi
-  pricing="($(head -n 1 <<<"$desired"),$(tail -n 1 <<<"$desired"))"
-  local send_started=$SECONDS
-  "${deploy_cli[@]}" with_key_lease bridge "$workspace" "$(input owner)" \
-    cast send "$subsidy" "$setter" "${key[@]}" "$pricing" \
-    --rpc-url "$L1_RPC_URL" --keystore "$OWNER_KEYSTORE" "${password_args[@]}" \
-    --confirmations "${L1_CONFIRMATIONS:-1}" --json > "$deployment_output_dir/$label.json"
-  status=$(jq -er '.status' "$deployment_output_dir/$label.json")
-  "${deploy_cli[@]}" record_receipt_waits script bridge "$workspace" "$deployment_output_dir/$label.json" "$((SECONDS - send_started))"
-  [[ $status == 0x1 || $status == 1 ]] || { echo "$label failed with status $status" >&2; exit 1; }
-  [[ $(current_pricing) == "$desired" ]] || {
-    echo "The withdrawal subsidy pricing of $label differs after $setter" >&2
-    exit 1
-  }
-}
 for flow in 0 1 2 3; do
-  desired=$(jq -er --argjson flow "$flow" \
-    '.withdrawalFlowPricing[$flow] | "\(.startPriceWei)\n\(.maxSubsidy)"' "$bridge_inputs")
-  set_subsidy_pricing "plainWithdrawalExecutor-flow-pricing-$flow" "$withdrawal_subsidy" \
-    '$flowPricing(uint8)(uint256,uint256)' 'setFlowPricing(uint8,(uint256,uint256))' "$desired" "$flow"
+  desired=$(jq -er --argjson flow "$flow" '.withdrawalFlowPricing[$flow] | "\(.startPriceWei)\n\(.maxSubsidy)"' "$bridge_inputs")
+  actual=$(cast call "$withdrawal_subsidy" '$flowPricing(uint8)(uint256,uint256)' "$flow" --rpc-url "$L1_RPC_URL" | cut -d' ' -f1)
+  [[ $actual == "$desired" ]] || { echo 'Etherplan did not apply the desired plain flow pricing' >&2; exit 1; }
 done
 
 # The refund verifiers and their keys are the bridge factory's; the Etherplan checks read them from the Portal.

@@ -239,8 +239,6 @@ jobs:
           export OWNER_PRIVATE_KEY
           corepack yarn deploy apply_names_release forwarding-table "$UNIT_ID" \
             "$RUNNER_TEMP/names/forwarding-table.ethpvars" "$RUNNER_TEMP/names/forwarding-table-calls.json"
-          corepack yarn deploy set_forwarding_rows "$RUNNER_TEMP/names" "$NAMES_RELEASE_BUCKET" \
-            "$TARGET_ENVIRONMENT" "$UNIT_ID"
           corepack yarn deploy publish_forwarding_table "$RUNNER_TEMP/names" "$NAMES_RELEASE_BUCKET" \
             "$TARGET_ENVIRONMENT" "$UNIT_ID" > "$RUNNER_TEMP/names/unit-ref.json"
       - name: Prepare resolver operator inputs
