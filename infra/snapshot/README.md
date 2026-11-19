@@ -38,7 +38,7 @@ Upload the archive before the first run for a rollup, and before each run with a
    sha256sum <name>.tar.zst > <name>.tar.zst.sha256
    ```
 
-3. Upload both files to the foundation's `archive_bucket` output. In a new account, apply the foundation first with `terraform apply` in `foundation/`.
+3. Upload both files to the foundation's `archive_bucket` output. In a new account, run the workflow once first. It applies the foundation and stops at the archive check.
 
    ```sh
    aws s3 cp <name>.tar.zst s3://<archive_bucket>/v5/<rollup_version>/<name>.tar.zst
