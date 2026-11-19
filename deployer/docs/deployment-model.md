@@ -144,7 +144,7 @@ A record names the records it was built on. Those are its links.
 | Fleet | Its bridge factory | Bridge factory: any revision, fixed |
 | Accounts | Owner and domain owner | None |
 | Forwarding table | Owner, L2 rollup version, first beneficiary, table address, beneficiary row | The bridge of the beneficiary row: any revision |
-| Name-core | Its accounts, the name owner of its first revision (`initialBeneficiary`) | Accounts: any revision, fixed. Forwarding table: any revision. The bridge of each row: any revision. Channel: any revision |
+| Name-core | Its accounts, its owner | Accounts: any revision, fixed. Forwarding table: any revision. The bridge of each row: any revision. Channel: any revision |
 | Resolver operator | Its accounts, operator address | Accounts: any revision, fixed. Name-core: exact. Forwarding table and channel: any revision |
 | Relayer | L1 chain, L2 rollup version | None |
 | Feature | Etherplan project, L1 chain, L2 rollup version | The bridge of each role: any revision, fixed |

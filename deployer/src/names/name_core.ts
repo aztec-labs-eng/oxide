@@ -223,8 +223,6 @@ const sipaContracts = [
 
 export type NameCoreBody = Json & {
   owner: string;
-  // The controller does not take it. It stays in the anchor, so that an earlier ID keeps its anchor.
-  initialBeneficiary: string;
   // The deposit subsidy of each row whose bridge enables subsidies. Each pays only the sweeps that the channel's
   // OperationExecutor relays.
   depositSubsidies: Record<string, string>;
@@ -269,7 +267,8 @@ export const nameCoreUnit: UnitSpec<NameCoreBody> = {
   kind: 'nameCore',
   stages: ['deployed'],
   anchoredBy: ['accounts'],
-  fixed: body => ({ initialBeneficiary: body.initialBeneficiary }),
+  // The key is the earlier field's, whose value was the owner, so an earlier ID keeps its anchor.
+  fixed: body => ({ initialBeneficiary: body.owner }),
   facts: ({ sourceCommit: _commit, plans: _plans, observed: _observed, rowTxHashes: _txs, ...facts }) => facts,
   parseBody: (r, { requires }) => {
     requireDependency(requires, 'accounts', 'accounts', 'identity');
@@ -284,7 +283,6 @@ export const nameCoreUnit: UnitSpec<NameCoreBody> = {
     return {
       ...r,
       owner: stringField(r.owner, 'name-core owner', address),
-      initialBeneficiary: stringField(r.initialBeneficiary, 'initial beneficiary', address),
       depositSubsidies: Object.fromEntries(
         Object.entries(subsidies).map(([key, at]) => [key, stringField(at, `row ${key} deposit subsidy`, address).toLowerCase()]),
       ),
@@ -385,11 +383,11 @@ export function requireSeedRows(seed: NameCoreSeed, rows: Record<string, { token
     BigInt(seed.registrationFee) >= BigInt(registration.sweepTip),
     `registration fee is below the registration sweep tip of row ${feeKey}`,
   );
-  requireBeneficiaryFees(seed.sweepFees, beneficiaryRow);
   requireValue(
     beneficiaryRow === feeKey,
     `the forwarding table pays row ${beneficiaryRow}'s FPC funder, but registration fees are in row ${feeKey}'s token`,
   );
+  requireBeneficiaryFees(seed.sweepFees, beneficiaryRow);
 }
 
 // The rows that a run writes on the table: the bridge, token and Portal of each row, and name-core's factory of each
@@ -814,8 +812,7 @@ export async function prepareNameCore(args: string[]): Promise<void> {
   // The owner key writes the rows of name-core's factories on the table.
   requireValue(owner.toLowerCase() === table.owner.toLowerCase(), 'NAME_OWNER is not the forwarding-table owner');
   const current = readCurrent(store, nameCoreUnit, id);
-  const initialBeneficiary = current?.record.initialBeneficiary ?? owner;
-  requireAnchor(nameCoreUnit, current, { initialBeneficiary } as NameCoreBody, resolved.requires);
+  requireAnchor(nameCoreUnit, current, { owner } as NameCoreBody, resolved.requires);
   const observed = preflight(accounts, seed.seed, environment);
   const chain = environmentChain(environment);
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
@@ -886,7 +883,6 @@ export async function prepareNameCore(args: string[]): Promise<void> {
     channel: resolved.channelRef,
     requires: resolved.requires,
     owner,
-    initialBeneficiary,
     seed: seed.seed,
     seedSha256: seed.sha256,
     rowsSha256: sha256(readFileSync(rowsFile)),
@@ -1165,7 +1161,6 @@ export async function publishNameCore(args: string[]): Promise<void> {
     requires: resolved.requires,
     sourceCommit,
     owner: stringField(selection.owner, 'owner', address),
-    initialBeneficiary: stringField(selection.initialBeneficiary, 'initial beneficiary', address),
     depositSubsidies,
     tableRows,
     rowTxHashes: existsSync(rowsOutput) ? record(readJson(rowsOutput, 'row transactions').txHashes, 'row transactions') : {},

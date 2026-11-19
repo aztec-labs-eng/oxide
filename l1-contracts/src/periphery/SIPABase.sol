@@ -21,7 +21,6 @@ abstract contract SIPABase {
 
   struct Routing {
     address token;
-    address feeRecipient;
     uint256 fee;
     bytes32 remainderRecipient;
   }
@@ -83,21 +82,18 @@ abstract contract SIPABase {
     uint256 balance = token.balanceOf(address(this));
     require(balance > 0, Errors.SIPA__EmptyBalance());
 
+    uint256 beneficiaryCut = beneficiaryFee;
     if (routing.fee > 0) {
       require(routing.fee >= tip, Errors.SIPA__FeeBelowSweepTip(routing.fee, tip));
-      uint256 feeRecipientCut = routing.fee - tip;
-      if (feeRecipientCut > 0) {
-        token.safeTransfer(routing.feeRecipient, feeRecipientCut);
-        balance -= feeRecipientCut;
-      }
+      beneficiaryCut += routing.fee - tip;
     }
 
-    uint256 charges = tip + beneficiaryFee;
+    uint256 charges = tip + beneficiaryCut;
     require(balance > charges, Errors.SIPA__SweepBelowCharges(balance, charges));
     uint256 bridged = balance - charges;
 
-    if (beneficiaryFee > 0) {
-      token.safeTransfer(beneficiary, beneficiaryFee);
+    if (beneficiaryCut > 0) {
+      token.safeTransfer(beneficiary, beneficiaryCut);
     }
     token.safeTransfer(relayer, tip);
     token.forceApprove(address(portal_), bridged);

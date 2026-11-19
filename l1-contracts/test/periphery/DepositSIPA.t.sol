@@ -65,9 +65,8 @@ contract FeeRoutingSIPA is SIPABase {
     override
     returns (Routing memory)
   {
-    (bytes32 recipientCommitment, address feeRecipient, uint256 fee) =
-      abi.decode(intentData, (bytes32, address, uint256));
-    return Routing({token: token, feeRecipient: feeRecipient, fee: fee, remainderRecipient: recipientCommitment});
+    (bytes32 recipientCommitment, uint256 fee) = abi.decode(intentData, (bytes32, uint256));
+    return Routing({token: token, fee: fee, remainderRecipient: recipientCommitment});
   }
 }
 
@@ -289,22 +288,21 @@ contract DepositSIPATest is Test {
     assertEq(beneficiaryFee, 0);
   }
 
-  function test_aRoutedFeePaysTheTipToTheRelayerAndTheRestToTheFeeRecipient() public {
-    address funder = makeAddr("funder");
+  function test_aRoutedFeePaysTheTipToTheRelayerAndTheRestToTheTableBeneficiary() public {
     uint256 routedFee = fee + 3 ether;
-    bytes memory intentData = abi.encode(RECIPIENT_HASH, funder, routedFee);
+    bytes memory intentData = abi.encode(RECIPIENT_HASH, routedFee);
     SIPABase sipa = _feeRoutingSIPA(intentData);
     token.mint(address(sipa), DEPOSIT_AMOUNT);
 
     sipa.sweep(address(token), relayer, intentData, "");
 
-    assertEq(token.balanceOf(funder), routedFee - fee, "the fee recipient gets the fee minus the tip");
+    assertEq(token.balanceOf(table.$beneficiary()), routedFee - fee, "the table beneficiary gets the fee minus the tip");
     assertEq(token.balanceOf(relayer), fee, "the relayer gets the tip");
     assertEq(portal.escrowed(), DEPOSIT_AMOUNT - routedFee);
   }
 
   function test_sweepRevertsWhenTheRoutedFeeCannotCoverTheTip() public {
-    bytes memory intentData = abi.encode(RECIPIENT_HASH, makeAddr("funder"), fee - 1);
+    bytes memory intentData = abi.encode(RECIPIENT_HASH, fee - 1);
     SIPABase sipa = _feeRoutingSIPA(intentData);
     token.mint(address(sipa), DEPOSIT_AMOUNT);
 

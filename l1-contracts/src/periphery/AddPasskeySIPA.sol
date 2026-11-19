@@ -117,7 +117,7 @@ contract AddPasskeySIPA is SIPABase {
     }
     require(_isRecordSet(registry, intent), Errors.AddPasskeySIPA__RecordNotSet());
 
-    return Routing(settledToken, address(0), 0, intent.recipientCommitment);
+    return Routing(settledToken, 0, intent.recipientCommitment);
   }
 
   function _handleOp(AccountMetadataRegistry registry, AddPasskeyIntent memory intent, bytes memory signature)

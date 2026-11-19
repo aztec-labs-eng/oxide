@@ -46,7 +46,7 @@ export type NightlyConfig = {
 export type Settings = {
   // The owner of the bridge factory.
   portalOwner: string;
-  // The owner of the accounts and the forwarding table, and the initial beneficiary of the name-core.
+  // The owner of the accounts, the forwarding table and the name-core.
   nameOwner: string;
   domainOwner: string;
   operator: string;
@@ -151,7 +151,7 @@ function sameFees(a: TypeFees, b: TypeFees | undefined): boolean {
 //   of each row. The current table stays while the run only adds rows or SIPA types to it, as the table is
 //   append-only.
 // - The accounts, from their owner, their domain owner and the contracts that their seed adopts.
-// - The name-core, from its accounts and its initial beneficiary, the name owner.
+// - The name-core, from its accounts and its owner.
 // - The resolver operator, from its accounts and the operator address.
 // - The deployment, from its accounts, bridges and features. The current deployment stays while the run only adds
 //   bridges or features to it.

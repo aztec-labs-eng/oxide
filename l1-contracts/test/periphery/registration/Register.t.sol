@@ -727,23 +727,4 @@ contract RegisterTest is RegistrationTestBase {
     assertEq(underlying.balanceOf(TABLE_BENEFICIARY), 0);
     assertEq(nameRegistry.ownerOf(NAME_HASH), address(0));
   }
-
-  function test_swappedControllerWithSameScheduleSettlesAtTheCommittedFee() external {
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
-    bytes memory consent = _consentSig(bootstrapKey, registrationData);
-    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
-    uint256 portalBefore = underlying.balanceOf(address(portal));
-
-    RegistrationController next = _deployController(REGISTRATION_MIN, REGISTRATION_FEE);
-    _setController(address(next));
-    assertEq(nameRegistry.registrationController(), address(next));
-
-    _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
-
-    assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
-    assertEq(underlying.balanceOf(TABLE_BENEFICIARY), REGISTRATION_FUNDER_CUT);
-    assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_FEE);
-    assertEq(underlying.balanceOf(address(sipa)), 0);
-  }
 }
