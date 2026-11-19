@@ -2,11 +2,13 @@ import { CheckpointNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
+import { AppendOnlyTreeSnapshot } from '@aztec/stdlib/trees';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { HttpRequestError } from 'viem';
 
 import type { PortalFreezeReader } from './portal_freeze.js';
+import { openSnapshotDatabase } from './snapshot_database.js';
 import { type TestSnapshot, makeTestSnapshot } from './test/test_snapshot.js';
 import { verifySnapshot } from './verify.js';
 
@@ -59,6 +61,30 @@ describe('verify with portals', () => {
     const { verified, errors } = await verifyAgainst([portal({ checkpoint: 1, archive: archiveAt(1) }), forged]);
     expect(verified).toBeUndefined();
     expect(errors).toHaveBeenCalledWith(expect.stringContaining(`Portal ${forged.address} froze at checkpoint 2`));
+  });
+
+  it('fails a portal whose freeze archive only the checkpoint record holds', async () => {
+    const tampered = await makeTestSnapshot({ checkpointCount: CHECKPOINT_COUNT });
+    try {
+      const trusted = Fr.random();
+      const database = await openSnapshotDatabase({
+        dataDir: tampered.dataDir,
+        genesisBlockHash: tampered.meta.genesisBlockHash,
+      });
+      const record = tampered.checkpoints[1];
+      record.checkpoint.archive = new AppendOnlyTreeSnapshot(trusted, record.checkpoint.archive.nextAvailableLeafIndex);
+      await database.stores.blocks.addCheckpoints([record], { force: true });
+      await database.close();
+
+      const logger = createLogger('snapshot-service:test');
+      const errors = jest.spyOn(logger, 'error');
+      const forged = portal({ checkpoint: 2, archive: trusted });
+      const verified = await verifySnapshot({ dataDir: tampered.dataDir, portals: [forged], logger });
+      expect(verified).toBeUndefined();
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining(`Portal ${forged.address} froze at checkpoint 2`));
+    } finally {
+      await tampered.cleanup();
+    }
   });
 
   it('fails a portal that froze after the pin', async () => {

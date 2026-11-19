@@ -1,8 +1,8 @@
-import type { CheckpointNumber } from '@aztec/foundation/branded-types';
+import type { BlockNumber, CheckpointNumber } from '@aztec/foundation/branded-types';
 import type { Fr } from '@aztec/foundation/curves/bn254';
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
-import type { CheckpointData } from '@aztec/stdlib/checkpoint';
+import type { BlockData } from '@aztec/stdlib/block';
 
 /** The freeze state of a source portal on L1. `OxidePortalContract` satisfies it. */
 export interface PortalFreezeReader {
@@ -13,15 +13,17 @@ export interface PortalFreezeReader {
 }
 
 /**
- * Checks that the snapshot holds every portal's freeze. Refunds from a portal prove against the archive root the
- * portal froze at, so the snapshot must reach that checkpoint and agree with L1 on its root. Portals freeze at
- * different checkpoints, so the pin must be at or after the latest freeze.
+ * Checks that the snapshot holds every portal's freeze. Refunds from a portal read the trees at the block whose
+ * archive is the portal's freeze archive, so the snapshot must hold that block at or below its pin. The match is on
+ * the block's archive, which the replay checks, not on the checkpoint record, which nothing checks. Portals freeze
+ * at different checkpoints, so the pin must be at or after the latest freeze.
  */
 export async function assertPortalFreezes(
   portals: PortalFreezeReader[],
   snapshot: {
+    pinnedBlockNumber: BlockNumber;
     pinnedCheckpointNumber: CheckpointNumber;
-    getCheckpointData(query: { number: CheckpointNumber }): Promise<CheckpointData | undefined>;
+    getBlockData(query: { archive: Fr }): Promise<BlockData | undefined>;
   },
   logger: Logger,
 ): Promise<void> {
@@ -39,11 +41,15 @@ export async function assertPortalFreezes(
           `${snapshot.pinnedCheckpointNumber}. Recapture with a pin at or after the latest portal freeze.`,
       );
     }
-    const checkpoint = await snapshot.getCheckpointData({ number: checkpointNumber });
-    if (!checkpoint?.archive.root.equals(archive)) {
+    const block = await snapshot.getBlockData({ archive });
+    if (
+      !block?.archive.root.equals(archive) ||
+      block.header.globalVariables.blockNumber > snapshot.pinnedBlockNumber ||
+      block.checkpointNumber !== checkpointNumber
+    ) {
       throw new Error(
-        `Portal ${portal.address} froze at checkpoint ${checkpointNumber} with archive ${archive}, but the ` +
-          `snapshot's archive at that checkpoint is ${checkpoint?.archive.root ?? 'missing'}.`,
+        `Portal ${portal.address} froze at checkpoint ${checkpointNumber} with archive ${archive}, but the snapshot ` +
+          `holds no block of that checkpoint with that archive.`,
       );
     }
     logger.info(`Portal ${portal.address} froze at checkpoint ${checkpointNumber} with archive ${archive}: matches`);

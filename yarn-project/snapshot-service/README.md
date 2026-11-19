@@ -74,7 +74,7 @@ A snapshot that verifies is self-consistent, not necessarily the real chain: a f
 snapshot-service verify --data-dir ./snapshot --l1-rpc https://eth.example --portal 0xPortalA --portal 0xPortalB
 ```
 
-For each portal, `verify` checks that the portal is frozen, that its `$freezeCheckpointNumber` is at or below the snapshot's pinned checkpoint, and that the snapshot's archive root at that checkpoint equals the portal's `$freezeArchive`. It logs each portal's checkpoint and root, and fails on the first portal that does not match.
+For each portal, `verify` checks that the portal is frozen, that its `$freezeCheckpointNumber` is at or below the snapshot's pinned checkpoint, and that the snapshot holds a block of that checkpoint whose archive root is the portal's `$freezeArchive`. The replay checks that block's archive, so a forged checkpoint record cannot pass. It logs each portal's checkpoint and root, and fails on the first portal that does not match.
 
 ## Options and environment
 
@@ -104,7 +104,7 @@ One exception is handled automatically: when only the world-state format moved b
 | `Snapshot at <dir> did NOT verify: ...` | The data does not reproduce its own headers or logs: the artifact is corrupt or tampered with. | Download it again, or recapture. Do not serve it. |
 | `Portal <address> is not frozen ...` | The portal has no freeze to check against. | Wait for the freeze, then verify again. |
 | `Portal <address> froze at checkpoint <n>, after the snapshot's pinned checkpoint <m>.` | The snapshot was pinned before this portal froze, so it cannot serve this portal's refunds. | Recapture with a pin at or after the latest portal freeze. |
-| `Portal <address> froze at checkpoint <n> with archive <x>, but the snapshot's archive at that checkpoint is <y>.` | The snapshot is not the chain this portal froze. | Do not serve it. Capture your own from an archival node. |
+| `Portal <address> froze at checkpoint <n> with archive <x>, but the snapshot holds no block of that checkpoint with that archive.` | The snapshot is not the chain this portal froze. | Do not serve it. Capture your own from an archival node. |
 | `verify` runs out of disk space. | The scratch trees are as large as the snapshot's own, and they default to a sibling of the data directory. | Point `--scratch-dir` at a larger disk. |
 
 ## Trust model

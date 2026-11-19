@@ -58,8 +58,9 @@ export async function verifySnapshot(options: VerifySnapshotOptions): Promise<Sn
       await assertPortalFreezes(
         options.portals ?? [],
         {
+          pinnedBlockNumber: meta.pinnedBlockNumber,
           pinnedCheckpointNumber: meta.pinnedCheckpointNumber,
-          getCheckpointData: query => dataSource.getCheckpointData(query),
+          getBlockData: query => dataSource.getBlockData(query),
         },
         logger,
       );
