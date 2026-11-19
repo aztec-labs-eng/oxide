@@ -57,7 +57,7 @@ contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
   }
 
   function _v6prod_daiRegistrationFirstSweep() internal pure returns (Flow memory) {
-    return _flow(5e17, 1e17, 12e18, 925_000, 2400, 3.1 gwei, 3900e8);
+    return _flow(5e17, 1e17, 12e18, 925_500, 2400, 3.1 gwei, 3900e8);
   }
 
   function test_Flow_v6prod_daiRegistrationFirstSweepUsdc_IsLiveAtItsTarget() external {
@@ -65,7 +65,7 @@ contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
   }
 
   function _v6prod_daiRegistrationFirstSweepUsdc() internal pure returns (Flow memory) {
-    return _flow(5e17, 1e17, 12e18, 1_030_000, 2600, 3.1 gwei, 3900e8);
+    return _flow(5e17, 1e17, 12e18, 1_031_500, 2600, 3.1 gwei, 3900e8);
   }
 
   function test_Flow_v6prod_daiRegistrationFirstSweepUsdt_IsLiveAtItsTarget() external {
@@ -73,7 +73,7 @@ contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
   }
 
   function _v6prod_daiRegistrationFirstSweepUsdt() internal pure returns (Flow memory) {
-    return _flow(5e17, 1e17, 12e18, 1_032_000, 2600, 3.1 gwei, 3900e8);
+    return _flow(5e17, 1e17, 12e18, 1_033_500, 2600, 3.1 gwei, 3900e8);
   }
 
   function test_Flow_v6prod_daiRegistrationSweep_IsLiveAtItsTarget() external {
@@ -81,7 +81,7 @@ contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
   }
 
   function _v6prod_daiRegistrationSweep() internal pure returns (Flow memory) {
-    return _flow(5e17, 1e17, 12e18, 840_000, 1800, 3.1 gwei, 3900e8);
+    return _flow(5e17, 1e17, 12e18, 840_500, 1800, 3.1 gwei, 3900e8);
   }
 
   function test_Flow_v6prod_daiRegistrationSweepUsdc_IsLiveAtItsTarget() external {
@@ -89,7 +89,7 @@ contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
   }
 
   function _v6prod_daiRegistrationSweepUsdc() internal pure returns (Flow memory) {
-    return _flow(5e17, 1e17, 12e18, 945_000, 2000, 3.1 gwei, 3900e8);
+    return _flow(5e17, 1e17, 12e18, 946_500, 2000, 3.1 gwei, 3900e8);
   }
 
   function test_Flow_v6prod_daiRegistrationSweepUsdt_IsLiveAtItsTarget() external {
@@ -97,7 +97,7 @@ contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
   }
 
   function _v6prod_daiRegistrationSweepUsdt() internal pure returns (Flow memory) {
-    return _flow(5e17, 1e17, 12e18, 947_000, 2000, 3.1 gwei, 3900e8);
+    return _flow(5e17, 1e17, 12e18, 948_500, 2000, 3.1 gwei, 3900e8);
   }
 
   function test_Flow_v6prod_susdsDepositFirstSweep_IsLiveAtItsTarget() external {
