@@ -39,7 +39,7 @@ You need bash, `tar`, `zstd`, `curl`, `sha256sum` or `shasum`, Docker, and about
    ./recover.sh --dir ~/zkmoney-v5-snapshot
    ```
 
-The script checks `SHA256SUMS`, loads the image and checks its ID against the manifest, and unpacks the chain data into `--dir`. Then it runs `verify` against your RPC and each portal. The replay takes about two hours on a fast machine. If `verify` fails, the script stops and does not serve.
+The script checks `SHA256SUMS`, loads the image and checks its ID against the manifest, and unpacks the chain data into `--dir`. Then it runs `verify` against your RPC and each portal. The replay of mainnet v5 took 2 h 43 min on a 16-thread machine. If `verify` fails, the script stops and does not serve.
 
 When `verify` passes, the script serves the snapshot on `http://127.0.0.1:8080` and prints that URL. In the zk.money wallet, open Settings, then Endpoints, and paste the URL into "Old network node URL". Keep the script running while you recover. Press Ctrl-C to stop it. Use `--port` to serve on another port.
 
