@@ -20,10 +20,10 @@ export interface PortalFreeze {
 }
 
 /**
- * Checks that the snapshot holds every portal's freeze, and returns the freezes. Refunds from a portal read the trees at the block whose
- * archive is the portal's freeze archive, so the snapshot must hold that block at or below its pin. The match is on
- * the block's archive, which the replay checks, not on the checkpoint record, which nothing checks. Portals freeze
- * at different checkpoints, so the pin must be at or after the latest freeze.
+ * Checks that the snapshot holds every portal's freeze, and returns the freezes. Refunds from a portal read the trees
+ * at the block whose archive is the portal's freeze archive, so the snapshot must hold that block at or below its pin.
+ * The match is on the block's archive, which the replay checks, not on the checkpoint record, which nothing checks.
+ * Portals freeze at different checkpoints, so the pin must be at or after the latest freeze.
  */
 export async function assertPortalFreezes(
   portals: PortalFreezeReader[],
