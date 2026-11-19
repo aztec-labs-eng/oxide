@@ -78,7 +78,7 @@ For each portal, `verify` checks that the portal is frozen, that its `$freezeChe
 
 ## Publish a snapshot for outside recovery
 
-The oxide repository is private, so a snapshot for people outside Aztec must carry the service too. `bundle/bundle.sh` writes one directory that holds the chain data, the service source and image, and a `recover.sh` that verifies and serves it. Add that directory to IPFS as one CID.
+The oxide repository is private, so a snapshot for people outside Aztec must carry the service too. `bundle/bundle.sh` writes one directory that holds the chain data, the service source and image, and a `recover.sh` that verifies and serves it. Publish the whole directory.
 
 Run it from a clean, bootstrapped checkout of the `v5-pinned` commit to publish, with Docker:
 

@@ -10,7 +10,7 @@ Each v5 portal contract on Ethereum stores the archive root of the block at whic
 
 `recover.sh` reads the portal addresses from `manifest.json`. Confirm that each one is a real zk.money v5 portal from a source you trust, or pass the addresses yourself with `--portal`.
 
-`verify` runs inside the service, so its result is only as good as the service build. `SHA256SUMS` and the image ID in `manifest.json` catch a damaged download, not a changed bundle: whoever changes the image can change both. Get the bundle's CID from a source you trust, or build the service from the bundled source as [below](#recover-without-the-bundled-image).
+`verify` runs inside the service, so its result is only as good as the service build. `SHA256SUMS` and the image ID in `manifest.json` catch a damaged download, not a changed bundle: whoever changes the image can change both. Get the bundle from a location that a source you trust names, or build the service from the bundled source as [below](#recover-without-the-bundled-image).
 
 ## Contents
 
@@ -28,17 +28,18 @@ Each v5 portal contract on Ethereum stores the archive root of the block at whic
 
 You need bash, `tar`, `zstd`, `curl`, `sha256sum` or `shasum`, Docker, and about 10 GB of free disk space. You do not need `world_state.tar.zst`.
 
-1. Get an Ethereum mainnet RPC URL that you trust, such as your own node or an account with an RPC provider.
-2. Put the URL in `$L1_RPC_URL`. The script reads it only from the environment, so it does not go into your shell history as an argument:
+1. Download every file of the bundle into one directory. `SHA256SUMS` lists every file except itself. Run the steps below in that directory.
+2. Get an Ethereum mainnet RPC URL that you trust, such as your own node or an account with an RPC provider.
+3. Put the URL in `$L1_RPC_URL`. The script reads it only from the environment, so it does not go into your shell history as an argument:
 
    ```sh
    read -rs L1_RPC_URL && export L1_RPC_URL
    ```
 
-3. Run the script:
+4. Run the script:
 
    ```sh
-   ./recover.sh --dir ~/zkmoney-v5-snapshot
+   bash recover.sh --dir ~/zkmoney-v5-snapshot
    ```
 
 The script checks `SHA256SUMS`, loads the image and checks its ID against the manifest, and unpacks the chain data into `--dir`. Then it runs `verify` against your RPC and each portal. The replay of mainnet v5 took 2 h 43 min on a 16-thread machine. If `verify` fails, the script stops and does not serve.
@@ -71,10 +72,10 @@ Then do one of these:
   yarn workspace @oxide/snapshot-service build
   ```
 
-  Then run `recover.sh` with that build: `./recover.sh --dir ~/zkmoney-v5-snapshot --node <src>/oxide-<commit>/yarn-project/snapshot-service/dest/bin/snapshot-service.js`.
+  Then run `recover.sh` with that build: `bash recover.sh --dir ~/zkmoney-v5-snapshot --node <src>/oxide-<commit>/yarn-project/snapshot-service/dest/bin/snapshot-service.js`.
 
 The source holds generated L1 contract ABIs and circuit files. To regenerate them yourself, check out the commit in `manifest.json` from a copy of the oxide repository and run `./bootstrap.sh`.
 
 ## Publish a copy
 
-Add the whole directory to IPFS as one CID: `ipfs add -r --cid-version 1 <dir>`. The CID covers every file, `recover.sh` included. Share the CID, not single files.
+Publish the whole directory, `recover.sh` included, at one location. Share that location, not single files.

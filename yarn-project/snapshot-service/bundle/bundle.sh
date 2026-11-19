@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Writes a snapshot bundle: one directory, to add to IPFS as one CID, that lets anyone check a snapshot against L1
-# and serve it without access to this repo. bundle/README.md is the recipient's guide.
+# Writes a snapshot bundle: one directory that lets anyone check a snapshot against L1 and serve it without access
+# to this repo. bundle/README.md is the recipient's guide.
 #
 # Run it from a clean, bootstrapped checkout of the commit to publish. The L1 RPC is read from $L1_RPC_URL only, so
 # it stays out of argv and shell history.
@@ -117,4 +117,3 @@ chmod +x "$out/recover.sh"
 
 echo "bundle: wrote $out"
 (cd "$out" && du -h -- *)
-echo "bundle: publish it with: ipfs add -r --cid-version 1 $out"
