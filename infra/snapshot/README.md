@@ -30,7 +30,7 @@ gh workflow run snapshot-deploy.yml -f environment=<env> -f rollup_version=<roll
 
 Upload the archive before the first run for a rollup, and before each run with a new archive.
 
-1. Run `verify` on the snapshot directory, with `--scratch-dir` on the same filesystem. Compare the pinned archive root that it logs with the portal's frozen archive on L1.
+1. Run `verify` on the snapshot directory, with `--scratch-dir` on the same filesystem. Pass an L1 RPC and every frozen source portal of the rollup, as `--l1-rpc <url> --portal <address> --portal <address>`. `verify` checks that the snapshot holds the block at which each portal froze. The pin is at or after the latest freeze, so its archive root is not the portals' frozen archive.
 2. Stop every `serve` of the directory. Archive the contents of the directory:
 
    ```sh
