@@ -58,7 +58,8 @@ resource "aws_cloudwatch_metric_alarm" "disk_free" {
   evaluation_periods  = 3
   threshold           = var.disk_free_alarm_gb * 1024 * 1024 * 1024
   comparison_operator = "LessThanThreshold"
-  treat_missing_data  = "breaching"
+  treat_missing_data  = "notBreaching"
+  alarm_description   = "Free space on the state volume is below the threshold. The probe sends no value while the volume is unmounted, which service-unhealthy reports."
   alarm_actions       = local.alarm_actions
   ok_actions          = local.alarm_actions
 }

@@ -64,8 +64,8 @@ export async function probe({
   const metrics = [
     { MetricName: 'ServiceHealthy', Dimensions: dimensions, Value: Number(active && mounted && status), Unit: 'Count' },
     { MetricName: 'EndpointHealthy', Dimensions: dimensions, Value: Number(endpoint), Unit: 'Count' },
-    { MetricName: 'DiskFreeBytes', Dimensions: dimensions, Value: stat ? stat.bavail * stat.bsize : 0, Unit: 'Bytes' },
   ];
+  if (stat) metrics.push({ MetricName: 'DiskFreeBytes', Dimensions: dimensions, Value: stat.bavail * stat.bsize, Unit: 'Bytes' });
   run('aws', ['cloudwatch', 'put-metric-data', '--region', bootstrap.region, '--namespace', 'Oxide/Snapshot', '--metric-data', JSON.stringify(metrics)]);
 }
 
