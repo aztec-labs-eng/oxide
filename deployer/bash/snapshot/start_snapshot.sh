@@ -50,7 +50,7 @@ serving=false
 for _ in $(seq 1 90); do
   if ssm_run 'systemctl is-active --quiet oxide-snapshot.service' \
     "test \"\$(cat /run/oxide-snapshot/image-uri)\" = '$image_uri'" \
-    "test -f /var/lib/oxide-snapshot/restored-$sha256" \
+    "test -f /var/lib/oxide-snapshot/data/.restored-$sha256" \
     'curl -fsS -o /dev/null http://127.0.0.1:8080/status'; then
     serving=true
     break

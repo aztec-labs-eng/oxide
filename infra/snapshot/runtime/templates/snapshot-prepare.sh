@@ -19,7 +19,8 @@ mountpoint -q "$state" || die 'Snapshot state volume is not mounted'
 # Picks up a larger volume_size_gb.
 xfs_growfs "$state" >/dev/null
 
-# Restores into data.new and swaps it in only when complete. If the restore fails, the host keeps
+# Restores into data.new and swaps it in only when complete. The checksum marker sits inside the data
+# directory, so it always names the snapshot it moves with. If the restore fails, the host keeps
 # serving the snapshot it has, and the deploy's marker check fails.
 # A stopped download leaves the CLI's archive.<random> part file, so cleanup matches archive*.
 cleanup() {
@@ -34,16 +35,15 @@ restore() {
   mkdir "$state/data.new"
   tar --extract --file "$state/archive" --directory "$state/data.new" --no-same-owner || return 1
   rm "$state/archive"
+  touch "$state/data.new/.restored-$sha256"
   if [[ -d $state/data ]]; then mv "$state/data" "$state/data.old" || return 1; fi
   mv "$state/data.new" "$state/data" || return 1
-  rm -f "$state"/restored-*
-  touch "$state/restored-$sha256"
   rm -rf "$state/data.old"
 }
-if [[ ! -f $state/restored-$sha256 ]] && ! restore; then
+if [[ ! -f $state/data/.restored-$sha256 ]] && ! restore; then
   [[ -d $state/data || ! -d $state/data.old ]] || mv "$state/data.old" "$state/data"
   cleanup
-  compgen -G "$state/restored-*" >/dev/null || die 'Archive restore failed and no earlier snapshot is on the volume'
+  compgen -G "$state/data/.restored-*" >/dev/null || die 'Archive restore failed and no earlier snapshot is on the volume'
   echo 'Archive restore failed; serving the earlier snapshot' >&2
 fi
 printf '%s\n' "$image_uri" > /run/oxide-snapshot/image-uri
