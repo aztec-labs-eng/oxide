@@ -8,7 +8,7 @@ import {RegistrationSIPAFactory} from "@periphery/RegistrationSIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {INameRegistry, DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
-import {R1Install} from "@periphery/RegistrationSIPA.sol";
+import {R1Install} from "@periphery/RegistrationSIPATypes.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";

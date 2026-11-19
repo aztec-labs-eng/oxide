@@ -17,7 +17,7 @@ struct Registration {
   bytes32 nameHash;
   AccountMetadataRegistry.UserRecord record;
   address token;
-  uint256 balance;
+  uint256 balanceAfterBeneficiaryFee;
   uint256 fee;
   uint256 sweepTip;
 }

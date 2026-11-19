@@ -91,7 +91,8 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
     require(registration.fee == expectedFee, Errors.RegistrationController__FeeMismatch(registration.fee, expectedFee));
     uint256 floor = minDeposit + registration.fee;
     require(
-      registration.balance >= floor, Errors.RegistrationController__BalanceBelowFloor(registration.balance, floor)
+      registration.balanceAfterBeneficiaryFee >= floor,
+      Errors.RegistrationController__BalanceBelowFloor(registration.balanceAfterBeneficiaryFee, floor)
     );
   }
 

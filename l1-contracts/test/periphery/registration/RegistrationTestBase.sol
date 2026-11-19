@@ -9,7 +9,7 @@ import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
-import {R1Install} from "@periphery/RegistrationSIPA.sol";
+import {R1Install} from "@periphery/RegistrationSIPATypes.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";

@@ -7,7 +7,7 @@ import {ISIPAFactory} from "./interfaces/ISIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
 import {DomainAuth} from "./interfaces/INameRegistry.sol";
 import {SignedTerms} from "./interfaces/IRegistrationController.sol";
-import {R1Install} from "./RegistrationSIPA.sol";
+import {R1Install} from "./RegistrationSIPATypes.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract RegistrationRouter {

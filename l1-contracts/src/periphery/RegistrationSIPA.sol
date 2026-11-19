@@ -15,13 +15,7 @@ import {IEntryPoint, PackedUserOperation} from "@openzeppelin/contracts/interfac
 import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
-
-struct R1Install {
-  bytes32 qx;
-  bytes32 qy;
-  bytes metadata;
-  bytes signature;
-}
+import {R1Install} from "./RegistrationSIPATypes.sol";
 
 contract RegistrationSIPA is SIPABase {
   IEntryPoint public constant ENTRY_POINT = ERC4337Utils.ENTRYPOINT_V08;
@@ -57,10 +51,10 @@ contract RegistrationSIPA is SIPABase {
     bytes32 namePortalRecipient;
     (recordData, routing.fee, routing.remainderRecipient, namePortalRecipient) =
       abi.decode(intentData, (bytes, uint256, bytes32, bytes32));
-    _register(_registration(routing, recordData), recordData, namePortalRecipient, proofs);
+    _register(_buildRegistration(routing, recordData), recordData, namePortalRecipient, proofs);
   }
 
-  function _registration(Routing memory routing, bytes memory recordData)
+  function _buildRegistration(Routing memory routing, bytes memory recordData)
     internal
     view
     returns (Registration memory registration)
@@ -71,7 +65,7 @@ contract RegistrationSIPA is SIPABase {
     uint256 balance = IERC20(routing.token).balanceOf(address(this));
     require(balance >= beneficiaryFee, Errors.RegistrationSIPA__BalanceBelowBeneficiaryFee(balance, beneficiaryFee));
     registration.token = routing.token;
-    registration.balance = balance - beneficiaryFee;
+    registration.balanceAfterBeneficiaryFee = balance - beneficiaryFee;
     registration.fee = routing.fee;
     registration.sweepTip = sweepTip;
   }

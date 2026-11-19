@@ -103,7 +103,7 @@ export interface SignedTermsArg {
   signature: Hex;
 }
 
-/** Mirrors `RegistrationSIPA.R1Install`: the P-256 key the sweep installs on the owner's account, and the
+/** Mirrors `R1Install` in `RegistrationSIPATypes.sol`: the P-256 key the sweep installs on the owner's account, and the
  *  bootstrap-key signature over the install UserOp (see `buildR1InstallUserOp`). */
 export interface R1InstallArg {
   qx: Hex;
