@@ -65,7 +65,7 @@ export async function withdraw(
   const archiveRoot = args.archiveRoot ?? (await resolveWithdrawalArchive(ctx.portal, ctx.chain, resolved.txHash));
   const archive = await resolveArchive(ctx.chain, archiveRoot);
   const finalization = await signWithdrawalFinalization(
-    { ...ctx, l1ToL2Messages: ctx.l1ToL2Messages ?? portalInboxMessageLog(ctx.portal) },
+    { ...ctx, l1ToL2Messages: portalInboxMessageLog(ctx.portal) },
     {
       txHash: resolved.txHash,
       anchorBlockHash: resolved.anchorBlockHash,
