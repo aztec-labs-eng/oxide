@@ -62,23 +62,6 @@ export function checkpointContainsBlock(
 }
 
 /**
- * Resolve the archive root of the checkpoint that contains tx `txHash`. A withdrawal finalization anchors to the
- * checkpoint of its initiation tx by default.
- */
-export async function resolveTxCheckpointArchive(chain: ChainDataSource, txHash: TxHash): Promise<Fr> {
-  const { slotNumber, blockNumber } = await chain.getTxReceipt(txHash);
-  if (slotNumber === undefined || blockNumber === undefined) {
-    throw new Error(`Tx ${txHash} is not yet in a checkpoint; cannot resolve its archive.`);
-  }
-  // The containing checkpoint is anchored at or before the tx's slot, so scan backwards from it.
-  const [checkpoint] = await chain.getCheckpointsData({ fromSlot: slotNumber, limit: 1, reverse: true });
-  if (!checkpoint || !checkpointContainsBlock(checkpoint, blockNumber)) {
-    throw new Error(`No checkpoint containing block ${blockNumber} for tx ${txHash}.`);
-  }
-  return checkpoint.archive.root;
-}
-
-/**
  * Resolve the archive root that a withdrawal finalization anchors to. `OxidePortal.withdraw` accepts the archive of any
  * proven checkpoint that covers the initiation tx, and on a frozen portal only a checkpoint at or before the freeze. A
  * frozen portal anchors at the freeze archive. A live portal anchors at the latest proven checkpoint, because a node
