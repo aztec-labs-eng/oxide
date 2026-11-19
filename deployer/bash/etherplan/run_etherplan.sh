@@ -63,6 +63,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 plan="$spec_dir/.etherplan/$workspace/plan.json"
+# The plan phase writes this file when it gives an unfinished saved plan again in place of a new plan.
+resumed="$spec_dir/.etherplan/$workspace/resumed-plan"
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)
 etherplan="$repo_root/node_modules/etherplan/dist/cli.js"
 [[ -f $etherplan ]] || { echo 'Install root Yarn dependencies before running Etherplan' >&2; exit 2; }
@@ -127,6 +129,23 @@ check_root_inputs() {
   fi
 }
 
+# With a backend, Etherplan applies no other plan while a saved plan has an unfinished transaction. A new plan also
+# cannot verify the contracts that the interrupted apply deployed. Thus the plan phase gives the unfinished saved
+# plan again, and the apply phase continues it. Apply refuses the saved plan when the spec or an artifact of this run
+# differs from the inputs of the plan; then run the commit and the inputs of the interrupted run again.
+resume_unfinished_plan() {
+  local hash
+  hash=$(node "$etherplan" unfinished "${backend_args[@]}" --out "$plan" | jq -er '.planHash // ""') || exit $?
+  [[ -n $hash ]] || return 1
+  printf '%s\n' "$hash" > "$resumed"
+  local notice="Etherplan plan $hash of $project ($workspace) has an unfinished transaction."
+  notice+=" This run makes no new plan and continues that plan."
+  if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+    echo "::warning::$notice"
+  fi
+  echo "$notice" >&2
+}
+
 run_plan() {
   check_root_inputs
   : "${ETHERPLAN_DEPLOYERS:?ETHERPLAN_DEPLOYERS is required for plan}"
@@ -144,12 +163,16 @@ run_plan() {
   fi
   mkdir -p "$(dirname "$plan")"
   ensure_backend_initialized
+  rm -f "$resumed"
   if [[ $project == deployment ]]; then
     pending=$(node "$repo_root/deployer/dist/cli.js" recover_deployment_root "$spec_dir" "$workspace" "${backend:--}" "$plan")
     [[ $pending != true ]] || return 0
   fi
   rm -f "$plan"
   node "$etherplan" validate --workspace "$workspace" "${variable_args[@]}"
+  if [[ $project != deployment && -n $backend ]] && resume_unfinished_plan; then
+    return
+  fi
   node "$etherplan" plan --workspace "$workspace" --deployers "$ETHERPLAN_DEPLOYERS" \
     "${parallel_args[@]}" "${pipeline_args[@]}" \
     "${owner_args[@]}" "${named_args[@]}" --max-spend-wei "$ETHERPLAN_MAX_SPEND_WEI" --out "$plan" \
@@ -172,6 +195,13 @@ run_apply() {
     [[ -f $signer_module ]] || { echo "Missing Etherplan signer module: $signer_module" >&2; exit 2; }
     signer_args=(--signer-module "$(realpath "$signer_module")")
   fi
+  # Apply takes its spend cap from the plan. The cap of this run can only lower it, also for a saved plan that an
+  # earlier run made.
+  spend_args=()
+  if [[ -n ${ETHERPLAN_MAX_SPEND_WEI:-} ]]; then
+    [[ $ETHERPLAN_MAX_SPEND_WEI =~ ^[0-9]+$ ]] || { echo 'ETHERPLAN_MAX_SPEND_WEI must be an unsigned integer' >&2; exit 2; }
+    spend_args=(--max-spend-wei "$ETHERPLAN_MAX_SPEND_WEI")
+  fi
   # Etherplan takes one writer lock per signer before it signs anything and fails at once when another apply
   # holds it. Wait for that apply to finish, then apply the same plan: its nonces are read under the lock.
   local wait=${ETHERPLAN_LOCK_WAIT_SECONDS:-3600} started=$SECONDS errors status
@@ -181,7 +211,7 @@ run_apply() {
   while :; do
     status=0
     node "$etherplan" apply --json --workspace "$workspace" --plan "$plan" \
-      "${parallel_args[@]}" "${pipeline_args[@]}" \
+      "${parallel_args[@]}" "${pipeline_args[@]}" "${spend_args[@]}" \
       "${backend_args[@]}" "${signer_args[@]}" "${variable_args[@]}" 2>&1 > "$report" | tee "$errors" >&2 || status=${PIPESTATUS[0]}
     [[ $status -ne 0 ]] && grep -q 'Writer lock is held by ' "$errors" || break
     if (( SECONDS - started >= wait )); then

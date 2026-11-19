@@ -276,6 +276,29 @@ export function repointVariable(project: NameProject, id: string): string | unde
   return row ? `previous${row[1]!.slice('set'.length)}` : undefined;
 }
 
+// names_resumed_plan_inputs PROJECT PLAN_JSON OUTPUT_VARS: the plan phase gave an unfinished saved plan again
+// (run_etherplan). A new plan cannot give the inputs of that plan, because the calls that the interrupted apply sent
+// conflict no more. The saved plan has, for each repoint call, the value that the call expects before it. Apply
+// refuses the saved plan when these values do not give the spec of the plan.
+export function namesResumedPlanInputs(args: string[]): void {
+  const [project, file, out, ...extra] = args;
+  requireValue(
+    project && file && out && extra.length === 0 && (nameProjects as readonly string[]).includes(project),
+    'usage: names_resumed_plan_inputs {accounts|name-core|forwarding-table} PLAN_JSON OUTPUT_VARS',
+  );
+  const values: Json = {};
+  for (const resource of planResources(file)) {
+    const variable = repointVariable(project as NameProject, String(resource.id));
+    if (!variable) continue;
+    const before = record(resource.before ?? {}, `${String(resource.id)} value before the call`);
+    requireValue('expected' in before, `${String(resource.id)} has no value before the call in the saved plan`);
+    values[variable] = before.expected;
+  }
+  writeFileSync(out, ethpvars(values), { mode: 0o600 });
+  writeFileSync(`${out}.json`, `${JSON.stringify(values, null, 2)}\n`, { mode: 0o600 });
+  console.log(JSON.stringify(values, null, 2));
+}
+
 function lower(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(lower);
   return typeof value === 'string' ? value.toLowerCase() : value;

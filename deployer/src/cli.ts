@@ -58,7 +58,7 @@ import { fetchCatalogObject, publishCatalogArtifact } from './lib/s3_catalog_sto
 import { unitIdCommand } from './lib/unit_id.js';
 import { loadAwsParams } from './load_aws_params.js';
 import { prepareAccounts, publishAccounts } from './names/accounts.js';
-import { namesPlanInputs, publishNamesPlan, reviewNamesPlan, verifyNamesRepeatPlan } from './names/common.js';
+import { namesPlanInputs, namesResumedPlanInputs, publishNamesPlan, reviewNamesPlan, verifyNamesRepeatPlan } from './names/common.js';
 import { importLegacyKeys } from './names/import_legacy_keys.js';
 import { prepareNameCore, publishNameCore } from './names/name_core.js';
 import { namesSmoke } from './names/names_smoke.js';
@@ -158,6 +158,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   fetch_bridge_receipt: fetchBridgeReceipt,
   fetch_bridge_factory: fetchBridgeFactory,
   names_plan_inputs: namesPlanInputs,
+  names_resumed_plan_inputs: namesResumedPlanInputs,
   names_smoke: namesSmoke,
   publish_tee_host_bundles: publishHostBundles,
   prepare_public_tee_artifacts: preparePublicTeeArtifacts,
