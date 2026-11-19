@@ -66,7 +66,6 @@ contract NamePortalTest is RegistrationTestBase {
       resolverOperatorAddr,
       otherVersion,
       REGISTRATION_FEE,
-      FEE_BENEFICIARY,
       NAME_PORTAL_RECIPIENT
     );
 
@@ -84,7 +83,6 @@ contract NamePortalTest is RegistrationTestBase {
       resolverOperatorAddr,
       ROLLUP_VERSION,
       REGISTRATION_FEE,
-      FEE_BENEFICIARY,
       bytes32(0)
     );
 
@@ -103,7 +101,6 @@ contract NamePortalTest is RegistrationTestBase {
       resolverOperatorAddr,
       ROLLUP_VERSION + 99,
       REGISTRATION_FEE,
-      FEE_BENEFICIARY,
       NAME_PORTAL_RECIPIENT
     );
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);
@@ -128,7 +125,6 @@ contract NamePortalTest is RegistrationTestBase {
       resolverOperatorAddr,
       ROLLUP_VERSION,
       REGISTRATION_FEE,
-      FEE_BENEFICIARY,
       keccak256("attacker-recipient")
     );
     bytes memory consent = _consentSig(bootstrapKey, registrationData);

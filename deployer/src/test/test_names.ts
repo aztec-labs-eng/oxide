@@ -118,7 +118,6 @@ function units() {
     },
     owner,
     initialBeneficiary: owner,
-    feeTokenFunder: hex('f', 40),
     depositSubsidies: {},
     tableRows: tableRowsOf(Object.fromEntries(Object.keys(bridges).map(key => [key, { id: `brg-${key}-v1` }]))),
     seed: { ...fees, sweepGasCeilings, sweepFees },
@@ -660,7 +659,7 @@ test("name-core lists its factory of each SIPA type on each row, with the seed's
   });
 });
 
-test("the name-core seed rows are the bridges of the run, and only the table's beneficiary row charges a fee", () => {
+test("the name-core seed rows are the bridges of the run, and the table's beneficiary row is the fee token's row", () => {
   const seed = parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings, sweepFees } });
   const dai = { token: fees.feeTokenAddress };
   requireSeedRows(seed, { dai }, 'dai');
@@ -683,6 +682,11 @@ test("the name-core seed rows are the bridges of the run, and only the table's b
   assert.throws(
     () => requireSeedRows({ ...seed, sweepFees: charged }, { dai }, 'susds'),
     /row dai charges a deposit beneficiary fee, but only the beneficiary row susds of the forwarding table can/,
+  );
+  // The table's beneficiary takes the registration fees, which are in the fee token.
+  assert.throws(
+    () => requireSeedRows(seed, { dai }, 'susds'),
+    /the forwarding table pays row susds's FPC funder, but registration fees are in row dai's token/,
   );
 });
 

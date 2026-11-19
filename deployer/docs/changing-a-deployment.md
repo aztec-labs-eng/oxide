@@ -117,7 +117,7 @@ new record for an app: [name-core, forwarding table, operator]
 unchanged: [fleet, channel, accounts]
 ```
 
-Rerun Deploy Oxide with the same tag. The bridge stage deploys a new FPC funder for the new ClaimFPC address, and a new withdrawal executor that pays it. The Portal stays. In an app, the forwarding table follows the new bridge revision and, for the beneficiary row, sets its beneficiary to the new funder. Name-core adds the new funder of the fee token's bridge as a registration beneficiary. The earlier funder stays a registration beneficiary, and it keeps the tokens that it holds.
+Rerun Deploy Oxide with the same tag. The bridge stage deploys a new FPC funder for the new ClaimFPC address, and a new withdrawal executor that pays it. The Portal stays. In an app, the forwarding table follows the new bridge revision and, for the beneficiary row, sets its beneficiary to the new funder. Registration fees go to the table's beneficiary, so they follow the new funder, also for a registration SIPA that is not swept yet. The earlier funder keeps the tokens that it holds.
 
 Give the address from `derive_claim_fpc_address` to the wallet team, so that they deploy the ClaimFPC there.
 
@@ -136,7 +136,7 @@ new record: [name-core, operator, deployment]   # the operator follows name-core
 unchanged: [bridges, fleet, channel, accounts, forwarding table]
 ```
 
-Rerun Deploy Oxide with the same tag. Name-core deploys the changed contract and points the registry at it, then adds the fee token's FPC funder on the new contracts.
+Rerun Deploy Oxide with the same tag. Name-core deploys the changed contract and points the registry at it.
 
 A change to a SIPA implementation is a new factory of its SIPA type, so the new deposit addresses of that type change. The new factory pins the same table, and name-core adds it to the rows of the table with the seed's fees. The earlier factory stays on the rows, so its SIPAs still sweep. A new deposit factory is also a new Resolver, as are new Resolver code and a new resolver verifier: do the ENS cutover after the run. A new registration factory joins the whitelist of the same controller, and the earlier one stays on it; see [Registration factory whitelist](deployment-model.md#registration-factory-whitelist).
 

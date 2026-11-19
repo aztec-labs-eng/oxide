@@ -62,8 +62,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
       namePortal,
       IERC20OZ(address(DAI)),
       REGISTRATION_MIN,
-      REGISTRATION_FEE,
-      FEE_BENEFICIARY
+      REGISTRATION_FEE
     );
     _allowRegistrationFactory(registrationController);
     _setController(address(registrationController));
@@ -209,7 +208,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     (bytes32 nameHash, address owner) = _register(DAI, REGISTRATION_QUOTE_18DEC, "quote.dai", address(0));
 
     assertEq(nameRegistry.ownerOf(nameHash), owner);
-    assertEq(DAI.balanceOf(FEE_BENEFICIARY), REGISTRATION_FEE - REGISTRATION_SWEEP_TIP);
+    assertEq(DAI.balanceOf(TABLE_BENEFICIARY), REGISTRATION_FEE - REGISTRATION_SWEEP_TIP);
     assertEq(DAI.balanceOf(relayer), REGISTRATION_SWEEP_TIP);
     assertEq(DAI.balanceOf(address(daiPortal)), REGISTRATION_QUOTE_18DEC - REGISTRATION_FEE);
   }
@@ -253,13 +252,13 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     (bytes32 nameHash, address owner) = _register(_token, _amount, _salt, address(0));
 
     assertEq(nameRegistry.ownerOf(nameHash), owner);
-    assertEq(DAI.balanceOf(FEE_BENEFICIARY), REGISTRATION_FEE - REGISTRATION_SWEEP_TIP, "the funder is paid in DAI");
+    assertEq(DAI.balanceOf(TABLE_BENEFICIARY), REGISTRATION_FEE - REGISTRATION_SWEEP_TIP, "the funder is paid in DAI");
     assertEq(DAI.balanceOf(relayer), REGISTRATION_SWEEP_TIP, "the relayer is paid in DAI");
     uint256 bridged = DAI.balanceOf(address(daiPortal));
     assertGe(bridged, (REGISTRATION_QUOTE_18DEC * 9900) / 10_000 - REGISTRATION_FEE, "the min-out bounds the loss");
     assertLe(bridged, REGISTRATION_QUOTE_18DEC - REGISTRATION_FEE, "the swap cannot mint DAI");
     assertGe(bridged, REGISTRATION_MIN, "the bridged remainder never drops under the schedule minimum");
-    assertEq(_token.balanceOf(FEE_BENEFICIARY), 0);
+    assertEq(_token.balanceOf(TABLE_BENEFICIARY), 0);
     assertEq(_token.balanceOf(relayer), 0);
   }
 

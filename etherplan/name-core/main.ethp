@@ -141,7 +141,6 @@ resource "contract" "registrationController" {
     externals.feeToken.address,
     var.registrationMin,
     var.registrationFee,
-    var.initialBeneficiary,
   ]
   after = [
     contracts.nameRegistry,
@@ -159,24 +158,6 @@ resource "check" "registrationControllerState" {
   FEE_TOKEN = externals.feeToken.address
   REGISTRATION_MIN = var.registrationMin
   REGISTRATION_FEE = var.registrationFee
-}
-
-# Registration fees settle in the fee token, so the FPC funder of the fee token's bridge receives them. The allowlist
-# is add-only: a funder of an earlier bridge stays on it.
-resource "call" "addFeeTokenBeneficiary" {
-  target = contracts.registrationController
-  method = "addBeneficiary"
-  args = [var.feeTokenFunder]
-  owner_only = true
-  after = [contracts.registrationController]
-}
-
-resource "check" "addFeeTokenBeneficiaryResult" {
-  target = calls.addFeeTokenBeneficiary
-  getter = "isBeneficiary"
-  args = [var.feeTokenFunder]
-  before = false
-  equals = true
 }
 
 # Resolver

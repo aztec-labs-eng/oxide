@@ -36,15 +36,10 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
   uint256 public immutable REGISTRATION_MIN;
   uint256 public immutable REGISTRATION_FEE;
 
-  mapping(uint256 => address) public beneficiaries;
-  uint256 public nextBeneficiaryId;
-  mapping(address => bool) public isBeneficiary;
-
   mapping(uint256 => bool) public usedTermsNonces;
 
   mapping(address sipaFactory => bool allowed) public isRegistrationFactory;
 
-  event BeneficiaryAdded(uint256 indexed beneficiaryId, address indexed beneficiary);
   event RegistrationFactorySet(address indexed sipaFactory, bool allowed);
   event TermsApplied(
     address indexed owner, bytes32 indexed nameHash, uint256 fee, uint256 minDeposit, uint256 nonce, uint256 deadline
@@ -56,8 +51,7 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
     INamePortal namePortal,
     IERC20 feeToken,
     uint256 registrationMin,
-    uint256 registrationFee,
-    address initialBeneficiary
+    uint256 registrationFee
   ) EIP712("Oxide RegistrationController", "1") {
     require(address(nameRegistry) != address(0), Errors.RegistrationController__ZeroNameRegistry());
     require(address(accountFactory) != address(0), Errors.RegistrationController__ZeroAccountFactory());
@@ -69,16 +63,11 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
     FEE_TOKEN = feeToken;
     REGISTRATION_MIN = registrationMin;
     REGISTRATION_FEE = registrationFee;
-    _addBeneficiary(initialBeneficiary);
   }
 
   modifier onlyRegistryOwner() {
     require(msg.sender == Ownable(address(NAME_REGISTRY)).owner(), Errors.RegistrationController__NotRegistryOwner());
     _;
-  }
-
-  function addBeneficiary(address beneficiary) external onlyRegistryOwner returns (uint256 beneficiaryId) {
-    beneficiaryId = _addBeneficiary(beneficiary);
   }
 
   function setRegistrationFactory(address sipaFactory, bool allowed) external onlyRegistryOwner {
@@ -91,14 +80,6 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
     return registry.hasUserRecord(owner) ? keccak256(abi.encode(registry.getUserRecord(owner))) : bytes32(0);
   }
 
-  function _addBeneficiary(address beneficiary) internal returns (uint256 beneficiaryId) {
-    require(beneficiary != address(0), Errors.RegistrationController__ZeroBeneficiary());
-    beneficiaryId = nextBeneficiaryId++;
-    beneficiaries[beneficiaryId] = beneficiary;
-    isBeneficiary[beneficiary] = true;
-    emit BeneficiaryAdded(beneficiaryId, beneficiary);
-  }
-
   function register(address token, uint256 balance, bytes calldata registrationData, bytes calldata proofs)
     external
     override
@@ -107,15 +88,14 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
 
     require(token == address(FEE_TOKEN), Errors.RegistrationController__FeeTokenMismatch(token, address(FEE_TOKEN)));
 
-    (bytes memory recordData, uint256 fee, address beneficiary,, bytes32 namePortalRecipient) =
-      abi.decode(registrationData, (bytes, uint256, address, bytes32, bytes32));
+    (bytes memory recordData, uint256 fee,, bytes32 namePortalRecipient) =
+      abi.decode(registrationData, (bytes, uint256, bytes32, bytes32));
     (, uint256 relayerFee,) = ISIPA(msg.sender).route(token);
 
     _register(
       RegisterArgs({
         recordData: recordData,
         fee: fee,
-        beneficiary: beneficiary,
         namePortalRecipient: namePortalRecipient,
         balance: balance,
         relayerFee: relayerFee
@@ -127,7 +107,6 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
   struct RegisterArgs {
     bytes recordData;
     uint256 fee;
-    address beneficiary;
     bytes32 namePortalRecipient;
     uint256 balance;
     uint256 relayerFee;
@@ -212,9 +191,6 @@ contract RegistrationController is IRegistrationController, IAccountMetadataCont
     require(a.fee == expectedFee, Errors.RegistrationController__FeeMismatch(a.fee, expectedFee));
     uint256 floor = minDeposit + a.fee;
     require(a.balance >= floor, Errors.RegistrationController__BalanceBelowFloor(a.balance, floor));
-    if (a.fee > 0) {
-      require(isBeneficiary[a.beneficiary], Errors.RegistrationController__BeneficiaryNotAllowlisted(a.beneficiary));
-    }
   }
 
   function _consentDigest(bytes memory recordData, address sipa) internal view returns (bytes32) {

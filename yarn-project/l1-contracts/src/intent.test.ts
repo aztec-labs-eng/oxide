@@ -36,7 +36,7 @@ const RECIPIENT_COMMITMENT = `0x${'ab'.repeat(32)}` as Hex;
 const NAME_PORTAL_RECIPIENT = `0x${'ac'.repeat(32)}` as Hex;
 
 const OWNER = '0x1111111111111111111111111111111111111111' as const;
-const BENEFICIARY = '0x3333333333333333333333333333333333333333' as const;
+const CONTRACT = '0x3333333333333333333333333333333333333333' as const;
 const NAME_HASH = `0x${'11'.repeat(32)}` as Hex;
 const RECOVERY_COMMITMENT = `0x00${'77'.repeat(31)}` as Hex;
 const RECORD: UserRecordArg = {
@@ -51,7 +51,6 @@ const INTENT: RegistrationIntent = {
   nameHash: NAME_HASH,
   record: RECORD,
   fee: 1n,
-  beneficiary: BENEFICIARY,
   recipientCommitment: RECIPIENT_COMMITMENT,
   namePortalRecipient: NAME_PORTAL_RECIPIENT,
 };
@@ -79,10 +78,10 @@ const SIGNED_TERMS_PROOFS: RegistrationProofs = {
 function sweepBundle(intentData: Hex, proofs: Hex): Buffer {
   const operation = buildSipaDeployAndSweepOperation({
     sipa: OWNER,
-    sipaFactory: BENEFICIARY,
+    sipaFactory: CONTRACT,
     deployArgs: { intentHash: NAME_HASH, recoveryCommitment: RECOVERY_COMMITMENT, resweepable: false },
     sweepArgs: { token: OWNER, relayer: OWNER, intentData, proofs },
-    depositSubsidy: BENEFICIARY,
+    depositSubsidy: CONTRACT,
     payoutToken: OWNER,
     condition: L1OperationCondition.immediate(),
   });
@@ -103,20 +102,6 @@ describe('intent codec', () => {
   test('registration intent round-trips', () => {
     const intentData = encodeRegistrationIntentData(INTENT);
     expect(decodeRegistrationIntentData(intentData)).toEqual(INTENT);
-  });
-
-  // The payment is committed next to the record: the SIPA base pays exactly these values, so a different fee or a
-  // different funder is a different SIPA address the payer never funded, and no controller can re-price the one
-  // they did.
-  test('the fee and the beneficiary change the intent bytes the SIPA address commits to', () => {
-    const base = encodeRegistrationIntentData(INTENT);
-    expect(encodeRegistrationIntentData({ ...INTENT, fee: 2n })).not.toBe(base);
-    const other = '0x4444444444444444444444444444444444444444' as const;
-    expect(encodeRegistrationIntentData({ ...INTENT, beneficiary: other })).not.toBe(base);
-    expect(decodeRegistrationIntentData(encodeRegistrationIntentData({ ...INTENT, beneficiary: other }))).toEqual({
-      ...INTENT,
-      beneficiary: other,
-    });
   });
 
   test('registration proofs round-trip', () => {
@@ -140,13 +125,13 @@ describe('intent codec', () => {
   });
 
   // Pinned so a codec change that inflates the bundle shows up here rather than as a costlier broadcast.
-  test('the largest registration bundle measures 1796 bytes, 58 of the 2k tier 67 fields', () => {
+  test('the largest registration bundle measures 1764 bytes, 57 of the 2k tier 67 fields', () => {
     const registration = sweepBundle(
       encodeRegistrationIntentData(INTENT),
       encodeRegistrationProofs(SIGNED_TERMS_PROOFS),
     );
-    expect(registration.length).toBe(1796);
-    expect(Math.ceil(registration.length / 31)).toBe(58);
+    expect(registration.length).toBe(1764);
+    expect(Math.ceil(registration.length / 31)).toBe(57);
     expect(TIER_2K.fields).toBe(67);
   });
 

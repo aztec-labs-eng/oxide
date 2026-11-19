@@ -710,15 +710,7 @@ export class MetadataMigrationHarness {
     sourceRegistry: Address,
   ): Promise<{ destinationRegistry: Address; controller: Address }> {
     const { l1Client } = this.setup.context.deployL1ContractsValues;
-    const controllerArgs = [
-      this.nameRegistry,
-      this.accountFactory,
-      namePortal,
-      token,
-      0n,
-      0n,
-      DOMAIN_OWNER.address,
-    ] as const;
+    const controllerArgs = [this.nameRegistry, this.accountFactory, namePortal, token, 0n, 0n] as const;
     // The current schema keeps the registry in place, so the migration overwrites the source record.
     let destinationRegistry = sourceRegistry;
     let controller: Address;

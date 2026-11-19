@@ -23,9 +23,8 @@ contract RegistrationSIPA is SIPABase {
     returns (Routing memory)
   {
     address settledToken = ThreePoolLib.swapToDai(token);
-    (, uint256 fee, address beneficiary, bytes32 recipientCommitment,) =
-      abi.decode(intentData, (bytes, uint256, address, bytes32, bytes32));
-    (,, uint128 beneficiaryFee,) = FORWARDING_TABLE.rowFor(settledToken, SIPA_FACTORY);
+    (, uint256 fee, bytes32 recipientCommitment,) = abi.decode(intentData, (bytes, uint256, bytes32, bytes32));
+    (, address beneficiary, uint128 beneficiaryFee,) = FORWARDING_TABLE.rowFor(settledToken, SIPA_FACTORY);
     uint256 balance = IERC20(settledToken).balanceOf(address(this));
     require(balance >= beneficiaryFee, Errors.RegistrationSIPA__BalanceBelowBeneficiaryFee(balance, beneficiaryFee));
     IRegistrationController controller = IRegistrationController(NAME_REGISTRY.registrationController());

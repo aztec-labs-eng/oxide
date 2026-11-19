@@ -8,9 +8,9 @@ Fees collect in an `FPCFunder` contract, which anyone can call to swap the colle
 
 The portal does not fund the FPC. It takes no fee from deposits or withdrawals, and it does not know the `FPCFunder`. This keeps one portal design for all tokens, and lets the fee policy change without a new portal.
 
-A funder accepts its input token from any sender. The registration controller pays the registration fee to an allowlisted beneficiary, which is the funder of the fee token's bridge (see [l1_user_account_management.md](./l1_user_account_management.md)). Other periphery contracts can pay a funder in the same way.
+A funder accepts its input token from any sender. A registration SIPA pays the registration fee to the `ForwardingTable` beneficiary, which is the funder of the fee token's bridge (see [l1_user_account_management.md](./l1_user_account_management.md)). Other periphery contracts can pay a funder in the same way.
 
-The `ForwardingTable` names the beneficiary of the deposit fees (see [l1_user_account_management.md](./l1_user_account_management.md)). Today the beneficiary is the funder of the fee token's bridge. One beneficiary receives the fees of all rows, and each fee is in the token of its row. On each sweep, the SIPA pays the `beneficiaryFee` of the row to the beneficiary.
+The `ForwardingTable` names the beneficiary of the deposit and registration fees (see [l1_user_account_management.md](./l1_user_account_management.md)). Today the beneficiary is the funder of the fee token's bridge. One beneficiary receives the fees of all rows, and each fee is in the token of its row. On each sweep, the SIPA pays the `beneficiaryFee` of the row to the beneficiary.
 
 ### Withdrawal fee
 

@@ -135,7 +135,6 @@ function fixture(seedValue?: Json) {
     },
     owner,
     initialBeneficiary: owner,
-    feeTokenFunder: hex('f', 40),
     depositSubsidies: { dai: hex('0', 39) + 'a' },
     tableRows: tableRowsOf(rows),
     seed: fees,

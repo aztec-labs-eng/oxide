@@ -119,12 +119,11 @@ const productionCeilings = (factories: [keyof typeof SEED_CEILINGS, Address][]) 
   factories.map(([kind, sipaFactory]) => ({ sipaFactory, gas: BigInt(SEED_CEILINGS[kind]) }));
 /**
  * The registration terms of every deployment env: of the 5-token fee, the registration SIPA's sweep fee of 0.5 goes to
- * the relayer and the rest to the allowlisted beneficiary.
+ * the relayer and the rest to the forwarding table's beneficiary.
  */
 const REGISTRATION_TERMS = {
   min: 95n * 10n ** 17n,
   fee: 5n * TOKEN,
-  beneficiary: '0x00000000000000000000000000000000000d8190' as Address,
 };
 /** A registration deposit: the controller's minimum and fee, and a credit that reaches the subsidy's minimum. */
 const REGISTRATION_DEPOSIT = REGISTRATION_TERMS.min + REGISTRATION_TERMS.fee + TOKEN;
@@ -289,7 +288,6 @@ describe('e2e_deposit_subsidy/sweeps', () => {
           recipient,
           name: `ladder-registration-${registrations++}.oxide.eth`,
           fee: REGISTRATION_TERMS.fee,
-          beneficiary: REGISTRATION_TERMS.beneficiary,
         });
         await waitForL1(l1Client, await token.write.transfer([registration.sipa, REGISTRATION_DEPOSIT]));
         return { sipa: registration.sipa, operation: registration.operation };

@@ -102,7 +102,6 @@ export async function prepareRegistrationSipa(
     name: string;
     /** The whole fee the controller charges. */
     fee: bigint;
-    beneficiary: Address;
     /** The L2 recipient of the name relay, or none. */
     namePortalRecipient?: Hex;
   },
@@ -128,7 +127,6 @@ export async function prepareRegistrationSipa(
     nameHash,
     record,
     fee: args.fee,
-    beneficiary: args.beneficiary,
     recipientCommitment,
     namePortalRecipient: args.namePortalRecipient ?? zeroHash,
   });

@@ -40,7 +40,6 @@ executor=$(deploy MockExecutor)
 portalDai1=$(deploy MockPortal "$dai" 7); portalDai2=$(deploy MockPortal "$dai" 7); portalSusds=$(deploy MockPortal "$susds" 7)
 usdc=$(deploy MockToken); portalUsdc=$(deploy MockPortal "$usdc" 7)
 usdt=$(deploy MockToken); portalUsdt=$(deploy MockPortal "$usdt" 7)
-fpcDai1=0x000000000000000000000000000000000000f0a1; fpcDai2=0x000000000000000000000000000000000000f0a2
 # A registration factory that a previous revision recorded on the whitelist, which a later run drops.
 earlierFactory=0x000000000000000000000000000000000000fac1
 
@@ -167,7 +166,7 @@ record_registration() { # what publish_name_core checks and records for the next
   jq '{registrationFactories: .whitelist}' "$OUT/registration.json" > "$OUT/registration-recorded.json"
 }
 
-core_vars() { # registrationFee feeTokenFunder
+core_vars() { # registrationFee
   cat > "$OUT/name-core.ethpvars" <<VARS
 chainId = 31337
 owner = "$A0"
@@ -189,9 +188,7 @@ addPasskeySIPAFactoryCodeHash = "$(pin add_passkey factoryCodeHash)"
 addPasskeySIPACodeHash = "$(pin add_passkey implementationCodeHash)"
 registrationMin = "750000"
 registrationFee = "$1"
-initialBeneficiary = "$A0"
 rollupVersion = "7"
-feeTokenFunder = "$2"
 VARS
 }
 rows_ethp() { # key=portal:token:maxSubsidy..., the subsidies of the rows; the code that prepare_name_core runs
@@ -225,10 +222,10 @@ record_core_calls() { # keys...
     --argjson subsidies "$subsidies" \
     '{setRegistrationController: $controller, setResolver: $resolver} + $subsidies' > "$OUT/core-calls.json"
 }
-apply_core() { # registrationFee feeTokenFunder rows... (key:portal:token:maxSubsidy)
-  local specs=() keys=() rows=() fee=$1 funder=$2; shift 2
+apply_core() { # registrationFee rows... (key:portal:token:maxSubsidy)
+  local specs=() keys=() rows=() fee=$1; shift
   registration_ethp
-  core_vars "$fee" "$funder"
+  core_vars "$fee"
   for row in "$@"; do
     IFS=: read -r key portal token max <<< "$row"
     specs+=("$key=$portal:$(code "$portal"):$token:$max"); keys+=("$key"); rows+=("$key=$token:$portal")
@@ -250,7 +247,7 @@ check "$(call "$table" '$beneficiary()(address)')" "$A0" 'the table has its firs
 
 say name-core: first deployment, with the DAI row of its factories on the table
 sipa_pins
-apply_core 500000 "$fpcDai1" "dai:$portalDai1:$dai:100"
+apply_core 500000 "dai:$portalDai1:$dai:100"
 controller1=$(outputs name-core registrationController); resolver=$(outputs name-core resolver)
 check "$(call "$nameRegistry" 'registrationController()(address)')" "$controller1" 'registry points at the controller'
 check "$(call "$nameRegistry" 'resolver()(address)')" "$resolver" 'registry points at the Resolver'
@@ -264,7 +261,6 @@ done
 check "$(outputs name-core registrationSIPAFactory)" "$(pin registration factory)" 'the registration factory is where the pins put it'
 check "$(call "$resolver" 'DEPOSIT_SIPA_FACTORY()(address)')" "$(pin deposit factory)" 'Resolver predicts on the deposit factory'
 check "$(allowed "$controller1" "$(pin registration factory)")" true 'the controller allows the registration factory'
-check "$(call "$controller1" 'isBeneficiary(address)(bool)' "$fpcDai1")" true 'DAI FPC funder is a registration beneficiary'
 check "$(call "$(outputs name-core depositSubsidy_dai)" 'PORTAL()(address)')" "$portalDai1" 'DAI subsidy serves the DAI Portal'
 check "$(call "$(outputs name-core depositSubsidy_dai)" '$sweepGasCeilings(address)(bool,uint248)' "$(pin add_passkey factory)" | paste -sd' ' - | awk '{print $1, $2}')" 'true 0' 'the add-passkey factory is listed with no subsidy'
 
@@ -272,7 +268,7 @@ check "$(row_portal "$dai")" "$portalDai1" 'DAI row routes to the first DAI Port
 check "$(row_tip "$dai" "$(pin deposit factory)")" 250000 'DAI deposit tip set for the deposit factory'
 
 say a second token joins the same table
-apply_core 500000 "$fpcDai1" "dai:$portalDai1:$dai:100" "susds:$portalSusds:$susds:100"
+apply_core 500000 "dai:$portalDai1:$dai:100" "susds:$portalSusds:$susds:100"
 check "$(outputs name-core registrationController)" "$controller1" 'controller kept'
 check "$(call "$(outputs name-core depositSubsidy_susds)" 'PORTAL()(address)')" "$portalSusds" 'sUSDS subsidy serves the sUSDS Portal'
 check "$(outputs name-core depositSIPAFactory)" "$(pin deposit factory)" 'deposit factory kept'
@@ -281,7 +277,7 @@ check "$(row_portal "$dai")" "$portalDai1" 'DAI row kept'
 
 say forwarding table: a new DAI bridge on the same table is refused before the name-core apply
 status=0
-apply_core 500000 "$fpcDai1" "dai:$portalDai2:$dai:100" "susds:$portalSusds:$susds:100" > "$OUT/replace.log" 2>&1 &
+apply_core 500000 "dai:$portalDai2:$dai:100" "susds:$portalSusds:$susds:100" > "$OUT/replace.log" 2>&1 &
 wait $! || status=$?
 [[ $status -ne 0 ]] || { echo 'FAIL: a row replacement was not refused'; exit 1; }
 grep -q 'a new bridge needs a new forwarding table ID' "$OUT/replace.log" || { echo 'FAIL: the row replacement failed for another reason'; exit 1; }
@@ -294,10 +290,8 @@ cast send "$table" 'addRow(address,address,(address,uint128,uint128)[])' "$dai" 
 grep -qi "$(cast sig 'ForwardingTable__TokenAlreadyListed(address)')" "$OUT/move.log" || { echo 'FAIL: the table did not refuse the move as TokenAlreadyListed'; exit 1; }
 check "$(row_portal "$dai")" "$portalDai1" 'the table keeps the DAI row'
 
-say deposit config, funder and beneficiary change in place
-apply_core 500000 "$fpcDai2" "dai:$portalDai1:$dai:200" "susds:$portalSusds:$susds:100"
-check "$(call "$controller1" 'isBeneficiary(address)(bool)' "$fpcDai2")" true 'new DAI FPC funder added'
-check "$(call "$controller1" 'isBeneficiary(address)(bool)' "$fpcDai1")" true 'earlier DAI FPC funder stays'
+say deposit config and beneficiary change in place
+apply_core 500000 "dai:$portalDai1:$dai:200" "susds:$portalSusds:$susds:100"
 check "$(call "$(outputs name-core depositSubsidy_dai)" '$depositConfig()(uint128,uint128,uint128)' | sed -n 2p | awk '{print $1}')" 200 'DAI deposit config updated in place'
 apply_table "$A1"
 check "$(outputs forwarding-table forwardingTable)" "$table" 'table kept'
@@ -306,22 +300,21 @@ check "$(call "$table" '$beneficiary()(address)')" "$A1" 'beneficiary repointed'
 say name-core: a factory joins the whitelist of the controller before the NameRegistry repoint
 jq --arg factory "$earlierFactory" '.registrationFactories += [$factory]' "$OUT/registration-recorded.json" > "$OUT/registration-next.json"
 mv "$OUT/registration-next.json" "$OUT/registration-recorded.json"
-apply_core 500000 "$fpcDai2" "dai:$portalDai1:$dai:200" "susds:$portalSusds:$susds:100"
+apply_core 500000 "dai:$portalDai1:$dai:200" "susds:$portalSusds:$susds:100"
 check "$(outputs name-core registrationController)" "$controller1" 'controller kept'
 check "$(allowed "$controller1" "$earlierFactory")" true 'the owner allowed the joining factory on the controller'
 
 say name-core: registration fee change replaces the controller, which gets the whitelist before the repoint
-apply_core 600000 "$fpcDai2" "dai:$portalDai1:$dai:200" "susds:$portalSusds:$susds:100"
+apply_core 600000 "dai:$portalDai1:$dai:200" "susds:$portalSusds:$susds:100"
 controller2=$(outputs name-core registrationController)
 [[ ${controller2,,} != "${controller1,,}" ]] && echo 'ok: controller replaced'
 check "$(call "$nameRegistry" 'registrationController()(address)')" "$controller2" 'registry repointed to the new controller'
 check "$(outputs name-core registrationSIPAFactory)" "$(pin registration factory)" 'registration factory kept'
 check "$(allowed "$controller2" "$earlierFactory")" true 'the new controller allows the whitelisted factory'
 check "$(allowed "$controller2" "$(pin registration factory)")" true 'the new controller allows the registration factory'
-check "$(call "$controller2" 'isBeneficiary(address)(bool)' "$fpcDai2")" true 'the new controller has the DAI funder'
 
 say name-core: the seed drops a factory that has no pending SIPA
-dropped="[\"$earlierFactory\"]" apply_core 600000 "$fpcDai2" "dai:$portalDai1:$dai:200" "susds:$portalSusds:$susds:100"
+dropped="[\"$earlierFactory\"]" apply_core 600000 "dai:$portalDai1:$dai:200" "susds:$portalSusds:$susds:100"
 check "$(outputs name-core registrationController)" "$controller2" 'controller kept'
 check "$(allowed "$controller2" "$earlierFactory")" false 'the dropped factory left the whitelist'
 
@@ -344,7 +337,7 @@ grep -o 'a listed factory keeps its fees' "$OUT/row-drift.log" | head -1 && echo
 say name-core: a resolver change made outside the deployer stops the plan
 cast send "$nameRegistry" 'updateResolver(address)' 0x000000000000000000000000000000000000dEaD --private-key $K0 --rpc-url "$ETH_RPC_URL" > /dev/null
 status=0
-dropped="[\"$earlierFactory\"]" apply_core 650000 "$fpcDai2" "dai:$portalDai1:$dai:200" "susds:$portalSusds:$susds:100" > "$OUT/drift.log" 2>&1 &
+dropped="[\"$earlierFactory\"]" apply_core 650000 "dai:$portalDai1:$dai:200" "susds:$portalSusds:$susds:100" > "$OUT/drift.log" 2>&1 &
 wait $! || status=$?
 [[ $status -ne 0 ]] || { echo 'FAIL: drift was not detected'; exit 1; }
 grep -o 'changed outside the deployer' "$OUT/drift.log" | head -1 && echo 'ok: drift detected'

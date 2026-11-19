@@ -97,8 +97,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
       namePortal,
       IERC20OZ(address(DAI)),
       REGISTRATION_MIN,
-      REGISTRATION_FEE,
-      FEE_BENEFICIARY
+      REGISTRATION_FEE
     );
     _allowRegistrationFactory(registrationController);
     _setController(address(registrationController));
@@ -506,7 +505,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
   }
 
   function _coolAll(address _sipa) internal {
-    address[37] memory a = [
+    address[36] memory a = [
       _sipa,
       address(depositSIPAFactory),
       address(registrationSIPAFactory),
@@ -541,7 +540,6 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
       accountImplementation,
       address(entryPoint),
       TABLE_BENEFICIARY,
-      FEE_BENEFICIARY,
       gasRelayer,
       holderRelayer
     ];

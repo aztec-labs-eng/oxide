@@ -223,6 +223,7 @@ const sipaContracts = [
 
 export type NameCoreBody = Json & {
   owner: string;
+  // The controller does not take it. It stays in the anchor, so that an earlier ID keeps its anchor.
   initialBeneficiary: string;
   // The deposit subsidy of each row whose bridge enables subsidies. Each pays only the sweeps that the channel's
   // OperationExecutor relays.
@@ -263,8 +264,7 @@ function optionalList(value: unknown, name: string): string[] | undefined {
 // subsidies take the channel's OperationExecutor as a constructor input, so it binds a channel on the bridges' L2: a
 // new channel is a new set of subsidies. Each SIPA factory pins the forwarding table, so name-core follows the table,
 // and writes a row on it for each token, with the fees of its own factories. The table address is fixed for the
-// table's ID, so any revision of that table serves. A move to another table is a new set of factories. The
-// controller's initial beneficiary is a constructor input, so it is fixed for the ID.
+// table's ID, so any revision of that table serves. A move to another table is a new set of factories.
 export const nameCoreUnit: UnitSpec<NameCoreBody> = {
   kind: 'nameCore',
   stages: ['deployed'],
@@ -366,12 +366,12 @@ type Resolved = {
   rows: Record<string, RowBridge>;
   rollupVersion: string;
   feeKey: string;
-  feeTokenFunder: string;
   requires: Requires;
 };
 
 // The seed's rows are the bridges of the run. Registrations settle in the fee token, so its row lists registration
-// fees, and the registration fee pays their sweep tip. Only the table's beneficiary row charges a beneficiary fee.
+// fees, and the registration fee pays their sweep tip. Only the table's beneficiary row charges a beneficiary fee, and
+// it is the fee token's row, because the table's beneficiary also takes the registration fees.
 export function requireSeedRows(seed: NameCoreSeed, rows: Record<string, { token: string }>, beneficiaryRow: string): void {
   const keys = Object.keys(rows).sort();
   requireValue(
@@ -386,6 +386,10 @@ export function requireSeedRows(seed: NameCoreSeed, rows: Record<string, { token
     `registration fee is below the registration sweep tip of row ${feeKey}`,
   );
   requireBeneficiaryFees(seed.sweepFees, beneficiaryRow);
+  requireValue(
+    beneficiaryRow === feeKey,
+    `the forwarding table pays row ${beneficiaryRow}'s FPC funder, but registration fees are in row ${feeKey}'s token`,
+  );
 }
 
 // The rows that a run writes on the table: the bridge, token and Portal of each row, and name-core's factory of each
@@ -407,8 +411,8 @@ export function targetTableRows(
 
 // The accounts, the forwarding table, the bridge of each row and the channel a name-core run serves, with the bridge
 // seed of each row. One bridge must hold the fee token and take a registration's minimum. The table must be on the
-// bridges' L2 and route the beneficiary fees to the FPC funder of a row's bridge. The channel must be on the bridges'
-// L2, because the deposit subsidies pay only its executor's relays.
+// bridges' L2 and route the beneficiary and registration fees to the FPC funder of the fee token's bridge. The channel
+// must be on the bridges' L2, because the deposit subsidies pay only its executor's relays.
 export function resolveNameCore(
   store: Store,
   environment: string,
@@ -473,7 +477,6 @@ export function resolveNameCore(
     rows,
     rollupVersion: resolved.rollupVersion,
     feeKey,
-    feeTokenFunder: feeBridge.fpcFunder.toLowerCase(),
     requires: {
       accounts: dependency('identity', accountsRef, accounts),
       forwardingTable: dependency('identity', tableRef, table),
@@ -717,7 +720,7 @@ export function registrationResources(plan: RegistrationFactoriesPlan): string {
     '  method = "updateRegistrationController"',
     '  args = [contracts.registrationController.address]',
     '  owner_only = true',
-    `  after = [${['contracts.registrationController', 'calls.addFeeTokenBeneficiary', ...calls.map(call => `calls.${call.id}`)].join(', ')}]`,
+    `  after = [${['contracts.registrationController', ...calls.map(call => `calls.${call.id}`)].join(', ')}]`,
     '}',
     '',
     'resource "check" "setRegistrationControllerResult" {',
@@ -811,17 +814,16 @@ export async function prepareNameCore(args: string[]): Promise<void> {
   // The owner key writes the rows of name-core's factories on the table.
   requireValue(owner.toLowerCase() === table.owner.toLowerCase(), 'NAME_OWNER is not the forwarding-table owner');
   const current = readCurrent(store, nameCoreUnit, id);
-  // The owner is the first registration beneficiary; the fee token's FPC funder is added for the bridges.
   const initialBeneficiary = current?.record.initialBeneficiary ?? owner;
   requireAnchor(nameCoreUnit, current, { initialBeneficiary } as NameCoreBody, resolved.requires);
   const observed = preflight(accounts, seed.seed, environment);
   const chain = environmentChain(environment);
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
-  // Registration fees are paid in the fee token; a funder that converts another token would strand them.
+  // Registration fees go to the table's beneficiary, in the fee token; a funder of another token would strand them.
   requireEqual(
-    cast(rpc, resolved.feeTokenFunder, 'inputToken()(address)'),
+    cast(rpc, cast(rpc, table.table, '$beneficiary()(address)'), 'inputToken()(address)'),
     seed.seed.feeTokenAddress,
-    'fee token FPC funder input',
+    'forwarding-table beneficiary input',
   );
   const mixer = etherplanMixer(environment, 'nameCore', id);
   const namePortal = predictNamePortal(
@@ -869,9 +871,7 @@ export async function prepareNameCore(args: string[]): Promise<void> {
       addPasskeySIPACodeHash: pins.add_passkey.implementationCodeHash,
       registrationMin: seed.seed.registrationMin,
       registrationFee: seed.seed.registrationFee,
-      initialBeneficiary,
       rollupVersion: resolved.rollupVersion,
-      feeTokenFunder: resolved.feeTokenFunder,
     }),
     { mode: 0o600 },
   );
@@ -887,7 +887,6 @@ export async function prepareNameCore(args: string[]): Promise<void> {
     requires: resolved.requires,
     owner,
     initialBeneficiary,
-    feeTokenFunder: resolved.feeTokenFunder,
     seed: seed.seed,
     seedSha256: seed.sha256,
     rowsSha256: sha256(readFileSync(rowsFile)),
@@ -1071,11 +1070,6 @@ export async function publishNameCore(args: string[]): Promise<void> {
   linked(cast(rpc, contracts.resolver, 'NAME_REGISTRY()(address)'), registry, 'Resolver registry');
   linked(cast(rpc, contracts.resolver, 'DEPOSIT_SIPA_FACTORY()(address)'), contracts.depositSIPAFactory, 'Resolver factory');
   linked(cast(rpc, contracts.resolver, 'VERIFIER()(address)'), contracts.resolverVerifier, 'Resolver verifier');
-  linked(
-    cast(rpc, controller, 'isBeneficiary(address)(bool)', [resolved.feeTokenFunder]),
-    'true',
-    'fee token FPC funder registration beneficiary',
-  );
   // The controller allows each factory of the whitelist, the current registration factory among them, and no dropped one.
   const registration = parseRegistrationPlan(selection.registrationFactories);
   for (const factory of registration.whitelist)
@@ -1172,7 +1166,6 @@ export async function publishNameCore(args: string[]): Promise<void> {
     sourceCommit,
     owner: stringField(selection.owner, 'owner', address),
     initialBeneficiary: stringField(selection.initialBeneficiary, 'initial beneficiary', address),
-    feeTokenFunder: resolved.feeTokenFunder,
     depositSubsidies,
     tableRows,
     rowTxHashes: existsSync(rowsOutput) ? record(readJson(rowsOutput, 'row transactions').txHashes, 'row transactions') : {},

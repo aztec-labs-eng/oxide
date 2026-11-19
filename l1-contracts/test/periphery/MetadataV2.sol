@@ -29,13 +29,8 @@ contract MetadataV2Controller is RegistrationController {
     INamePortal namePortal,
     IERC20 feeToken,
     uint256 registrationMin,
-    uint256 registrationFee,
-    address initialBeneficiary
-  )
-    RegistrationController(
-      nameRegistry, accountFactory, namePortal, feeToken, registrationMin, registrationFee, initialBeneficiary
-    )
-  {}
+    uint256 registrationFee
+  ) RegistrationController(nameRegistry, accountFactory, namePortal, feeToken, registrationMin, registrationFee) {}
 
   function metadataStateHash(address owner) public view override returns (bytes32) {
     MetadataV2Registry registry = MetadataV2Registry(NAME_REGISTRY.accountMetadataRegistry());
