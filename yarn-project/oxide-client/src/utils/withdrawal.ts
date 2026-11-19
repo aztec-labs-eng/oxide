@@ -27,7 +27,7 @@ export type ResolvedWithdrawal = WithdrawalInTx & {
 
 /** What {@link resolveWithdrawal} reads from its context. A client can give the portal identity it knows without an
  *  L1 client. */
-export type WithdrawalPortalContext = Pick<L1SubmitContext, 'chain' | 'signer' | 'l2Token'> & {
+export type WithdrawalPortalContext = Pick<L1SubmitContext, 'chain' | 'signer' | 'l2Token' | 'l1ToL2Messages'> & {
   portal: Pick<L1SubmitContext['portal'], 'address' | 'getRollupVersion' | 'getChainId'>;
 };
 
@@ -170,7 +170,7 @@ export async function computeProverClaimWitness(args: {
  * attest.
  */
 export async function signWithdrawalFinalization(
-  { chain, signer, l2Token }: Pick<L1SubmitContext, 'chain' | 'signer' | 'l2Token'>,
+  { chain, signer, l2Token, l1ToL2Messages }: Pick<L1SubmitContext, 'chain' | 'signer' | 'l2Token' | 'l1ToL2Messages'>,
   args: {
     /** Hash of the L2 initiation tx; used to look up ancestry-effects hints. */
     txHash: TxHash;
@@ -205,6 +205,7 @@ export async function signWithdrawalFinalization(
     signer.teeRegistry,
     creationMetadata,
     hints.txEffectsHints.txBlockHeader,
+    l1ToL2Messages,
   );
 
   return await signer.signWithdrawalFinalization({

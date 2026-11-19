@@ -13,10 +13,11 @@ import type { MigrationSignature, RefundOwner } from '@oxide/oxide-lib/migration
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
-import { resolveArchive, resolveTxCheckpointArchive } from './archive_ref.js';
+import { resolveArchive, resolveWithdrawalArchive } from './archive_ref.js';
 import { PermanentError } from './errors.js';
 import { type FrozenDepositToRefund, buildFrozenDepositsRefundProof } from './frozen_deposits.js';
 import { buildFrozenNotesRefundProof } from './frozen_notes.js';
+import { portalInboxMessageLog } from './l1_to_l2_history.js';
 import type { NullificationEffectData, SpendMetadataResolver } from './token_operations_collector.js';
 import type { L1SubmitContext } from './types.js';
 import { buildUnprocessedDepositRefundProof } from './unprocessed_deposit.js';
@@ -52,24 +53,27 @@ export async function withdraw(
   ctx: L1SubmitContext,
   args: {
     withdrawal: WithdrawalInTx;
-    /** Archive the signature anchors. Defaults to the initiation's own checkpoint archive. Pass an explicit root only
-     *  to anchor elsewhere — any proven checkpoint whose archive contains the initiation works, and for a frozen portal
-     *  the anchor must be at or before the freeze. */
+    /** Archive the signature anchors. Defaults to the latest proven checkpoint archive, or to the freeze archive on a
+     *  frozen portal. Pass an explicit root only to anchor elsewhere — any proven checkpoint whose archive contains the
+     *  initiation works, and for a frozen portal the anchor must be at or before the freeze. */
     archiveRoot?: Fr;
     relayerPayload: Buffer;
   },
   options: WriteOptions = {},
 ): Promise<ContractWriteResult> {
   const resolved = await resolveWithdrawal(ctx, args.withdrawal);
-  const archiveRoot = args.archiveRoot ?? (await resolveTxCheckpointArchive(ctx.chain, resolved.txHash));
+  const archiveRoot = args.archiveRoot ?? (await resolveWithdrawalArchive(ctx.portal, ctx.chain, resolved.txHash));
   const archive = await resolveArchive(ctx.chain, archiveRoot);
-  const finalization = await signWithdrawalFinalization(ctx, {
-    txHash: resolved.txHash,
-    anchorBlockHash: resolved.anchorBlockHash,
-    withdrawalSignature: resolved.finalizationData.withdrawalSignature,
-    archive,
-    messageHash: resolved.messageHash,
-  });
+  const finalization = await signWithdrawalFinalization(
+    { ...ctx, l1ToL2Messages: ctx.l1ToL2Messages ?? portalInboxMessageLog(ctx.portal) },
+    {
+      txHash: resolved.txHash,
+      anchorBlockHash: resolved.anchorBlockHash,
+      withdrawalSignature: resolved.finalizationData.withdrawalSignature,
+      archive,
+      messageHash: resolved.messageHash,
+    },
+  );
   if (await ctx.portal.isWithdrawalSpent(finalization.withdrawalId)) {
     throw new PermanentError(`Withdrawal ${resolved.messageHash} is already finalized`);
   }
