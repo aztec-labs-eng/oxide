@@ -145,7 +145,7 @@ VPC, subnets, NAT, endpoints        one network per environment
 state buckets                       relayer, resolver and TEE Terraform state
 Etherplan bucket, table, KMS key    contract deployment state
 releases bucket and KMS key         the catalog and the manifests
-ECR repositories                    relayer, resolver, registrar, router, build cache
+ECR repositories                    relayer, resolver, snapshot, registrar, router, build cache
 CloudFront, certificate, DNS        serves the manifests at https://<domain>/
 TEE wildcard certificate            for fleet hostnames <fleet-id>.<domain>
 TEE host AMI                        baked by Image Builder on the first apply
