@@ -79,23 +79,23 @@ apply_project() { # project mixer vars calls; mirrors deployer/bash/names/apply_
   rm -f "$OUT/previous.ethpvars.json"; printf '\n' > "$OUT/previous.ethpvars"
   for _ in 1 2 3; do
     status=0
-    node deployer/dist/cli.js run_etherplan plan etherplan/$project $W "${pvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null || status=$?
+    node deployer/dist/cli.js run_etherplan plan etherplan/"$project" $W "${pvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null || status=$?
     [[ $status -le 1 ]] || return $status
     settled=$(cat "$OUT/previous.ethpvars")
-    node deployer/dist/cli.js names_plan_inputs $project $plan "$calls" "$OUT/previous.ethpvars" | jq -c .
+    node deployer/dist/cli.js names_plan_inputs "$project" "$plan" "$calls" "$OUT/previous.ethpvars" | jq -c .
     [[ $(cat "$OUT/previous.ethpvars") != "$settled" ]] || break
   done
-  node deployer/dist/cli.js run_etherplan plan etherplan/$project $W --pipeline "${pvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null
-  node deployer/dist/cli.js review_names_plan $project $plan | jq -c '.changes | map("\(.action) \(.id)")'
+  node deployer/dist/cli.js run_etherplan plan etherplan/"$project" $W --pipeline "${pvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null
+  node deployer/dist/cli.js review_names_plan "$project" "$plan" | jq -c '.changes | map("\(.action) \(.id)")'
   # A rerun continues an unfinished saved plan with the inputs that the plan holds; they must give the same spec.
-  local spec; spec=$(jq -r .specHash $plan)
-  node deployer/dist/cli.js names_resumed_plan_inputs $project $plan "$OUT/resumed.ethpvars" > /dev/null
-  node deployer/dist/cli.js run_etherplan plan etherplan/$project $W --pipeline "${pvars[@]}" --var-file "$OUT/resumed.ethpvars" > /dev/null
-  check "$(jq -r .specHash $plan)" "$spec" "$project: the saved plan holds the inputs of its spec"
+  local spec; spec=$(jq -r .specHash "$plan")
+  node deployer/dist/cli.js names_resumed_plan_inputs "$project" "$plan" "$OUT/resumed.ethpvars" > /dev/null
+  node deployer/dist/cli.js run_etherplan plan etherplan/"$project" $W --pipeline "${pvars[@]}" --var-file "$OUT/resumed.ethpvars" > /dev/null
+  check "$(jq -r .specHash "$plan")" "$spec" "$project: the saved plan holds the inputs of its spec"
   schedule_project "$project" --pipeline "${pvars[@]}" --var-file "$OUT/previous.ethpvars"
-  node deployer/dist/cli.js run_etherplan apply etherplan/$project $W --pipeline "${pvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null
-  node deployer/dist/cli.js run_etherplan plan etherplan/$project $W --pipeline "${pvars[@]}" > /dev/null
-  node deployer/dist/cli.js verify_names_repeat_plan $project $plan
+  node deployer/dist/cli.js run_etherplan apply etherplan/"$project" $W --pipeline "${pvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null
+  node deployer/dist/cli.js run_etherplan plan etherplan/"$project" $W --pipeline "${pvars[@]}" > /dev/null
+  node deployer/dist/cli.js verify_names_repeat_plan "$project" "$plan"
 }
 
 table_vars() { # beneficiary
@@ -185,11 +185,11 @@ record_core_calls() { # keys...
   local subsidies='{}'
   for key in "$@"; do
     subsidies=$(jq -c --arg key "setDepositConfig_$key" \
-      --argjson config "$(call "$(outputs name-core depositSubsidy_$key)" '$depositConfig()(uint128,uint128,uint128)' | awk '{print $1}' | jq -R . | jq -sc .)" \
+      --argjson config "$(call "$(outputs name-core depositSubsidy_"$key")" '$depositConfig()(uint128,uint128,uint128)' | awk '{print $1}' | jq -R . | jq -sc .)" \
       '. + {($key): $config}' <<< "$subsidies")
     for intent in deposit:1 registration:2 add_passkey:4; do
       subsidies=$(jq -c --arg key "setSweepGasCeiling_${key}_${intent%%:*}" \
-        --arg gas "$(call "$(outputs name-core depositSubsidy_$key)" '$sweepGasCeilings(uint8)(uint256)' "${intent##*:}" | awk '{print $1}')" \
+        --arg gas "$(call "$(outputs name-core depositSubsidy_"$key")" '$sweepGasCeilings(uint8)(uint256)' "${intent##*:}" | awk '{print $1}')" \
         '. + {($key): $gas}' <<< "$subsidies")
     done
   done
@@ -229,7 +229,7 @@ check "$(call "$nameRegistry" 'resolver()(address)')" "$resolver" 'registry poin
 check "$(call "$controller1" 'FEE_TOKEN()(address)')" "$dai" 'controller settles registrations in the fee token'
 for intent in 1 2 4; do
   name=$(case $intent in 1) echo depositSIPA ;; 2) echo registrationSIPA ;; 4) echo addPasskeySIPA ;; esac)
-  check "$(call "$factory" 'implementationFor(uint8)(address)' $intent)" "$(outputs name-core $name)" "intent $intent blessed"
+  check "$(call "$factory" 'implementationFor(uint8)(address)' $intent)" "$(outputs name-core "$name")" "intent $intent blessed"
 done
 check "$(call "$factory" 'approvedTable(address)(bool)' "$table")" true 'factory approves the table'
 check "$(call "$controller1" 'isBeneficiary(address)(bool)' "$fpcDai1")" true 'DAI FPC funder is a registration beneficiary'
