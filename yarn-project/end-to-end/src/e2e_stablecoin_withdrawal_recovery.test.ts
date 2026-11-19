@@ -5,6 +5,7 @@ import {
   encodeStablecoinWithdrawalRecover,
   stablecoinWithdrawalRecoveryDigest,
 } from '@oxide/l1-contracts/stablecoin_withdrawal/recovery.js';
+import { resolveWithdrawalArchive } from '@oxide/oxide-client/archive_ref.js';
 import { buildWithdrawArgs } from '@oxide/oxide-client/atlatl/withdrawal_finalization.js';
 import { buildStablecoinWithdrawal } from '@oxide/oxide-client/executors/stablecoin_withdrawal_executor.js';
 import { encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
@@ -35,7 +36,9 @@ describe('e2e_stablecoin_withdrawal_recovery', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create();
+    rollupSetup = await RollupSetup.create({
+      setupOptions: { worldStateHistoryRetention: { type: 'rolling', checkpoints: 1 } },
+    });
     [alice] = rollupSetup.context.accounts;
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: AMOUNT });
   }, TIMEOUT);
@@ -43,7 +46,7 @@ describe('e2e_stablecoin_withdrawal_recovery', () => {
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'recovers a withdrawal instead of paying it out, to the recipient the recovery account signs for',
+    'recovers a withdrawal after the node prunes its initiation block, to the recipient the recovery account signs for',
     async () => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
       const executor = portal.stablecoinWithdrawalExecutor;
@@ -62,11 +65,16 @@ describe('e2e_stablecoin_withdrawal_recovery', () => {
       });
       const initiation = await portal.prebuiltOps(operation).submit(alice);
       await rollupSetup.waitForReceiptProven(initiation.receipt);
+      await rollupSetup.pruneWorldStateHistoryPast(initiation.receipt.blockNumber!);
 
       // The portal's withdraw arguments, as a finalization would send them. `recover` takes the same.
       const args = await buildWithdrawArgs(portal.l1Context(), {
         withdrawal: initiation.withdrawals[0],
-        archiveRoot: await rollupSetup.getArchiveRootForReceipt(initiation.receipt),
+        archiveRoot: await resolveWithdrawalArchive(
+          portal.portal,
+          rollupSetup.context.aztecNode,
+          initiation.receipt.txHash,
+        ),
         relayerPayload: encodeExecutorRelayerPayload({ tipRecipient: EthAddress.ZERO }),
       });
 
