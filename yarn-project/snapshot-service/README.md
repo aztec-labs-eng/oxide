@@ -6,13 +6,15 @@ You need one when the portal is frozen, or headed there: recovery reads block da
 
 ## Capture
 
-Run this while an archival node is still reachable. The best moment is right after the freeze:
+Run this while an archival node is still reachable, after every source portal has frozen:
 
 ```sh
 snapshot-service capture --node-url https://node.example --l1-rpc https://eth.example --data-dir ./snapshot
 ```
 
-The capture pins itself at the node's proven tip, which after a freeze is the frozen block. Pass `--pinned-block <n>` to pin at another block.
+The capture pins itself at the node's proven tip. Pass `--pinned-block <n>` to pin at another block.
+
+Pin at or after the latest portal freeze. Portals freeze at different checkpoints, and a refund from a portal reads every tree at that portal's own freeze checkpoint, so one snapshot serves all portals only when it holds each freeze checkpoint. The rollup can keep proving after a freeze, so the proven tip can be past every freeze. A later pin is sound.
 
 If the node is behind a gateway that needs an API key, set `$AZTEC_NODE_API_KEY`. The capture takes no command-line option for the key, so it never shows in argv or shell history. The capture sends the key as an `x-api-key` header, and only over https or to a loopback node.
 
@@ -66,7 +68,13 @@ snapshot-service verify --data-dir ./snapshot
 
 `verify` replays every block into scratch trees and checks each against its own header, then reads every block's private logs back. It exits 1 when the snapshot does not verify, and leaves the snapshot as it was. When the snapshot verifies, `verify` installs the trees it built as the snapshot's `world_state`, so `serve` starts at once on trees that you built yourself. If `--scratch-dir` is on another filesystem, `verify` cannot move the trees, and `serve` builds them again. Do not run `verify` on a directory that a running `serve` uses.
 
-A snapshot that verifies is self-consistent, not necessarily the real chain: a fabricated chain verifies too. `verify` logs the pinned archive root; check it against a source of truth — after a freeze, the portal's frozen archive on L1 — before relying on the snapshot.
+A snapshot that verifies is self-consistent, not necessarily the real chain: a fabricated chain verifies too. To check it against L1, pass every source portal:
+
+```sh
+snapshot-service verify --data-dir ./snapshot --l1-rpc https://eth.example --portal 0xPortalA --portal 0xPortalB
+```
+
+For each portal, `verify` checks that the portal is frozen, that its `$freezeCheckpointNumber` is at or below the snapshot's pinned checkpoint, and that the snapshot holds a block of that checkpoint whose archive root is the portal's `$freezeArchive`. The replay checks that block's archive, so a forged checkpoint record cannot pass. It logs each portal's checkpoint and root, and fails on the first portal that does not match.
 
 ## Options and environment
 
@@ -94,17 +102,20 @@ One exception is handled automatically: when only the world-state format moved b
 | `capture` warns: `The L1 Outbox holds no root covering checkpoint <n>, the last of epoch <e> ...` | The freeze landed part way through an epoch, so L1 never proved its tail. L2-to-L1 withdrawal witnesses for those last checkpoints cannot be built — the L1 Outbox would not accept them either. | Nothing; the rest of the snapshot is sound. Recover the affected funds through the frozen-notes path instead. |
 | `These trees were built from a different capture.` | The `world_state/` directory belongs to another snapshot. | Delete `world_state/` inside the data directory; `serve` rebuilds it from the captured blocks. |
 | `Snapshot at <dir> did NOT verify: ...` | The data does not reproduce its own headers or logs: the artifact is corrupt or tampered with. | Download it again, or recapture. Do not serve it. |
+| `Portal <address> is not frozen ...` | The portal has no freeze to check against. | Wait for the freeze, then verify again. |
+| `Portal <address> froze at checkpoint <n>, after the snapshot's pinned checkpoint <m>.` | The snapshot was pinned before this portal froze, so it cannot serve this portal's refunds. | Recapture with a pin at or after the latest portal freeze. |
+| `Portal <address> froze at checkpoint <n> with archive <x>, but the snapshot holds no block of that checkpoint with that archive.` | The snapshot is not the chain this portal froze. | Do not serve it. Capture your own from an archival node. |
 | `verify` runs out of disk space. | The scratch trees are as large as the snapshot's own, and they default to a sibling of the data directory. | Point `--scratch-dir` at a larger disk. |
 
 ## Trust model
 
 Treat a snapshot service like any RPC provider: a convenience, not an authority.
 
-**What a snapshot cannot do: forge data that gets checked against L1.** The portal stores the frozen archive root, and the Outbox stores the per-epoch message roots. The recovery flows prove every witness against one of those two roots, so a snapshot that serves a wrong witness is caught and the refund fails safely.
+**What a snapshot cannot do: forge data that gets checked against L1.** Each portal stores its frozen archive root, and the Outbox stores the per-epoch message roots. The recovery flows prove every witness against one of those two roots, so a snapshot that serves a wrong witness is caught and the refund fails safely.
 
 **What a snapshot can do: hide things, and lie about things nothing anchors.** It can leave out a private log or a tx, and you cannot tell that silence from a chain where those never happened. It can serve an invented chain whose blocks, trees and logs all agree with each other. And it reports a tx mined after its pin as DROPPED, as if the tx never existed.
 
-**What to do about it.** When it matters, do not take a snapshot url on faith: capture your own from an archival node, or take the snapshot directory itself, run `verify` on it, and check the pinned archive root it logs against the portal's frozen archive on L1.
+**What to do about it.** When it matters, do not take a snapshot url on faith: capture your own from an archival node, or take the snapshot directory itself, and run `verify` on it with `--l1-rpc` and every source portal.
 
 ## From code
 
