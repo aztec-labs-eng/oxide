@@ -19,7 +19,15 @@ import { deployEnvironment, environmentName, sharedSeeds } from '../lib/environm
 import { l1Rpc } from '../lib/l2.js';
 import { sha256 } from '../lib/s3_catalog_store.js';
 import { maxUnitIdLength, parseUnitId, unitIdPattern } from '../lib/unit_id.js';
-import { canonicalSha256, readCurrent, readRecord, s3Store } from '../lib/unit_record.js';
+import {
+  type Dependency,
+  type Store,
+  canonicalSha256,
+  parseRevisionRef,
+  readCurrent,
+  readRecord,
+  s3Store,
+} from '../lib/unit_record.js';
 import { domainOwner, nameOwner, resolverOperator } from '../names/common.js';
 import { type NameCoreSeed, nameCoreTableRows, nameCoreUnit, parseNameCoreSeedDocument } from '../names/name_core.js';
 import { type TableRow, type TypeFees, rowTypeFees, sweepFeeRows } from '../names/table_rows.js';
@@ -65,17 +73,20 @@ export type PreviousDeployment = {
   forwardingTable: PreviousForwardingTable;
 };
 
-export type PreviousForwardingTable = {
-  id: string;
-  owner: string;
-  rollupVersion: string;
-  beneficiaryRow: string;
-  // The rows that the current name-core wrote on the table, with the fees of each SIPA type. A row whose factories of
-  // one type charge different fees has none.
-  rows: Record<string, { bridge: string; fees: TypeFees | undefined }>;
-  // Whether the live table runs the code of this build.
-  codeMatches: boolean;
-};
+// A table that does not run the code of this build gets a new ID, so only its ID counts.
+export type PreviousForwardingTable =
+  | { id: string; codeMatches: false }
+  | {
+      id: string;
+      owner: string;
+      rollupVersion: string;
+      beneficiaryRow: string;
+      // The rows that the current name-core wrote on the table, with the fees of each SIPA type. A row whose factories
+      // of one type charge different fees has none.
+      rows: Record<string, { bridge: string; fees: TypeFees | undefined }>;
+      // Whether the live table runs the code of this build.
+      codeMatches: true;
+    };
 
 export type NightlySeeds = {
   bridgeFactory: unknown;
@@ -354,24 +365,42 @@ function readPrevious(bucket: string, environment: string, majorVersion: string)
   const features = Object.keys(requires)
     .filter(role => role.startsWith('feature:'))
     .map(role => requires[role]!.id);
-  const table = readRecord(store, forwardingTableUnit, requires.forwardingTable.ref);
-  const nameCore = readRecord(store, nameCoreUnit, requires.nameCore.ref);
-  const liveCode = run('cast', ['code', table.table, '--rpc-url', l1Rpc()]).stdout.trim();
+  const runsBuildCode = (table: string) => {
+    const liveCode = run('cast', ['code', table, '--rpc-url', l1Rpc()]).stdout.trim();
+    return runsArtifactCode(liveCode, path.join(root, forwardingTableArtifact));
+  };
   return {
     id,
     accounts: requires.accounts.id,
     bridges,
     features,
-    forwardingTable: {
-      id: table.id,
-      owner: table.owner,
-      rollupVersion: table.rollupVersion,
-      beneficiaryRow: table.beneficiaryRow,
-      rows: Object.fromEntries(
-        Object.entries(nameCoreTableRows(nameCore)).map(([key, row]) => [key, { bridge: row.bridge, fees: listedTypeFees(row) }]),
-      ),
-      codeMatches: runsArtifactCode(liveCode, path.join(root, forwardingTableArtifact)),
-    },
+    forwardingTable: previousForwardingTable(store, requires.forwardingTable, requires.nameCore, runsBuildCode),
+  };
+}
+
+// The forwarding table of the current app, and the rows that its name-core wrote on it. `runsBuildCode` tells if the
+// table at an address runs the code of this build. If it does not, the run reads only the table address: the table
+// gets a new ID, and the records of a table from an older build can have fields that this build does not parse.
+export function previousForwardingTable(
+  store: Store,
+  forwardingTable: Dependency,
+  nameCore: Dependency,
+  runsBuildCode: (table: string) => boolean,
+): PreviousForwardingTable {
+  const { ref, id } = parseRevisionRef(forwardingTable.ref, store.environment, 'forwardingTable');
+  const table = stringField(record(store.fetch(ref), 'forwarding-table record').table, 'forwarding table', address);
+  if (!runsBuildCode(table)) return { id, codeMatches: false };
+  const receipt = readRecord(store, forwardingTableUnit, forwardingTable.ref);
+  const rows = nameCoreTableRows(readRecord(store, nameCoreUnit, nameCore.ref));
+  return {
+    id: receipt.id,
+    owner: receipt.owner,
+    rollupVersion: receipt.rollupVersion,
+    beneficiaryRow: receipt.beneficiaryRow,
+    rows: Object.fromEntries(
+      Object.entries(rows).map(([key, row]) => [key, { bridge: row.bridge, fees: listedTypeFees(row) }]),
+    ),
+    codeMatches: true,
   };
 }
 

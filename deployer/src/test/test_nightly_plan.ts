@@ -7,10 +7,15 @@ import { test } from 'node:test';
 import { parseSeedFile, readSeedDocument, readSeedFile } from '../bridge/parse_bridge_seed.js';
 import { bridgeFactorySeedFile } from '../bridge_factory/parse_bridge_factory_seed.js';
 import { parseFeatureSeedFile, readFeatureSeedFile } from '../feature/feature_seed.js';
-import { forwardingTableSeedFile, parseForwardingTableSeedDocument } from '../forwarding_table/forwarding_table.js';
+import {
+  forwardingTableSeedFile,
+  forwardingTableUnit,
+  parseForwardingTableSeedDocument,
+} from '../forwarding_table/forwarding_table.js';
 import { root } from '../lib/commands.js';
 import { sharedSeeds } from '../lib/environment.js';
 import { seedName } from '../lib/seed_name.js';
+import { dependency, readRecord, unitDirectory } from '../lib/unit_record.js';
 import { parseNameCoreSeedDocument, readNameCoreSeed } from '../names/name_core.js';
 import { rowTypeFees, sweepFeeRows } from '../names/table_rows.js';
 import {
@@ -21,8 +26,10 @@ import {
   type PreviousDeployment,
   parseNightlyConfig,
   planNightlyIds,
+  previousForwardingTable,
   runsArtifactCode,
 } from '../nightly/plan_nightly_ids.js';
+import { memoryStore } from './fixtures.js';
 
 const seedsDirectory = path.join(root, 'environments/deployments/seeds/v6-dev');
 const read = (file: string) => JSON.parse(readFileSync(path.join(seedsDirectory, file), 'utf8'));
@@ -243,6 +250,51 @@ test('a new fee for a listed SIPA type or new table code replaces the table, not
   });
   assert.notEqual(code.forwardingTableId, first.forwardingTableId);
   assert.equal(code.deploymentId, first.deploymentId);
+});
+
+test('a live table that runs older code is replaced from its address alone, and the other units stay', () => {
+  const store = memoryStore();
+  const table = `0x${'7'.repeat(40)}`;
+  // Records from before the beneficiary row and the name-core rows, which this build does not parse.
+  const tableRef = store.add(unitDirectory('forwardingTable', 'ftb-old'), {
+    kind: 'forwardingTable',
+    id: 'ftb-old',
+    environment: 'dev',
+    stage: 'deployed',
+    anchorSha256: 'e'.repeat(64),
+    previous: null,
+    requires: {},
+    owner: settings.nameOwner,
+    rollupVersion: '679261766',
+    table,
+    initialBeneficiary: table,
+    beneficiary: table,
+    rows: {},
+    calls: {},
+  });
+  const nameCoreRef = store.add(unitDirectory('nameCore', 'nc-old'), { kind: 'nameCore', id: 'nc-old' });
+  assert.throws(() => readRecord(store, forwardingTableUnit, tableRef), /invalid forwarding-table beneficiary row/);
+
+  const read: string[] = [];
+  const current = previousForwardingTable(
+    store,
+    dependency('identity', tableRef, { kind: 'forwardingTable', id: 'ftb-old', anchorSha256: 'e'.repeat(64) }),
+    dependency('identity', nameCoreRef, { kind: 'nameCore', id: 'nc-old', anchorSha256: 'f'.repeat(64) }),
+    address => {
+      read.push(address);
+      return false;
+    },
+  );
+  assert.deepEqual(current, { id: 'ftb-old', codeMatches: false });
+  assert.deepEqual(read, [table]);
+
+  const first = planNightlyIds(config, seeds(), digests, null);
+  const next = planNightlyIds(config, seeds(), digests, { ...published(first, seeds()), forwardingTable: current });
+  assert.notEqual(next.forwardingTableId, current.id);
+  assert.match(next.forwardingTableId, /^ftb-[0-9a-f]{8}$/);
+  for (const key of ['accountsId', 'nameCoreId', 'operatorId', 'deploymentId'] as const) {
+    assert.equal(next[key], first[key], key);
+  }
 });
 
 test('a nightly feature binds only rows of the nightly name-core', () => {
