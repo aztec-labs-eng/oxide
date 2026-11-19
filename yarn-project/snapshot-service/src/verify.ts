@@ -8,6 +8,7 @@ import { mkdtemp, rename, rm } from 'fs/promises';
 import { dirname, join, resolve } from 'path';
 
 import { type PortalFreezeReader, assertPortalFreezes } from './portal_freeze.js';
+import { redactUrls } from './redact_urls.js';
 import { SnapshotDataSource } from './snapshot_data_source.js';
 import { openSnapshotDatabase } from './snapshot_database.js';
 import type { SnapshotMeta } from './snapshot_meta.js';
@@ -83,7 +84,9 @@ export async function verifySnapshot(options: VerifySnapshotOptions): Promise<Sn
       }
       verified = meta;
     } catch (err) {
-      logger.error(`Snapshot at ${options.dataDir} did NOT verify: ${err instanceof Error ? err.message : err}`);
+      logger.error(
+        `Snapshot at ${options.dataDir} did NOT verify: ${redactUrls(err instanceof Error ? err.message : String(err))}`,
+      );
     } finally {
       await worldState.close();
     }

@@ -4,6 +4,7 @@ import { EthAddress } from '@aztec/foundation/eth-address';
 import { createLogger } from '@aztec/foundation/log';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
+import { HttpRequestError } from 'viem';
 
 import type { PortalFreezeReader } from './portal_freeze.js';
 import { type TestSnapshot, makeTestSnapshot } from './test/test_snapshot.js';
@@ -72,5 +73,16 @@ describe('verify with portals', () => {
     const { verified, errors } = await verifyAgainst([live]);
     expect(verified).toBeUndefined();
     expect(errors).toHaveBeenCalledWith(expect.stringContaining(`Portal ${live.address} is not frozen`));
+  });
+
+  it('logs an L1 read failure with no key from the RPC URL', async () => {
+    const unreachable = {
+      ...portal('unfrozen'),
+      isFrozen: () => Promise.reject(new HttpRequestError({ url: 'https://rpc.test/v3/rpc-secret', status: 429 })),
+    };
+    const { verified, errors } = await verifyAgainst([unreachable]);
+    expect(verified).toBeUndefined();
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining('https://rpc.test'));
+    expect(errors).not.toHaveBeenCalledWith(expect.stringContaining('rpc-secret'));
   });
 });
