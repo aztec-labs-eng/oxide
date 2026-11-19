@@ -344,14 +344,17 @@ export class MetadataMigrationHarness {
       beneficiary: l1Client.account.address,
       rows: [],
     });
+    const nameRegistry = sourceSetup.nameRegistry.toString() as Address;
+    // No case sweeps a registration SIPA, so the factory's NamePortal is not the one that a destination notifies.
+    const namePortal = await deployNamePortal(l1Client, publicClient, nameRegistry, aztecRegistry, accountFactory);
     const sipaFactories = {
       depositSIPAFactory: await deployDepositSIPAFactory(l1Client, publicClient, forwardingTable),
-      registrationSIPAFactory: await deployRegistrationSIPAFactory(
-        l1Client,
-        publicClient,
-        sourceSetup.nameRegistry.toString() as Address,
+      registrationSIPAFactory: await deployRegistrationSIPAFactory(l1Client, publicClient, {
+        accountFactory,
+        nameRegistry,
+        namePortal,
         forwardingTable,
-      ),
+      }),
     };
     // A passkey install and a record update run through the canonical EntryPoint. The rollups share one Anvil.
     const entryPointCode = await publicClient.getCode({ address: CANONICAL_ENTRY_POINT_V08 });
@@ -364,7 +367,7 @@ export class MetadataMigrationHarness {
       publicClient,
       BigInt(deployL1ContractsValues.l1Client.chain.id),
       BigInt(deployL1ContractsValues.rollupVersion),
-      sourceSetup.nameRegistry.toString() as Address,
+      nameRegistry,
       sipaFactories,
       forwardingTable,
       accountFactory,
@@ -681,12 +684,7 @@ export class MetadataMigrationHarness {
       this.aztecRegistry,
       this.accountFactory,
     );
-    const { destinationRegistry, controller } = await this.deployMetadataController(
-      schema,
-      namePortal,
-      token,
-      sourceRegistry,
-    );
+    const { destinationRegistry, controller } = await this.deployMetadataController(schema, token, sourceRegistry);
     const operator: ResolverOperatorArg = {
       ...sourceOperator,
       l2Address: accounts[0].toString() as Hex,
@@ -705,12 +703,11 @@ export class MetadataMigrationHarness {
   /** Deploys and blesses the destination controller. The v2 schema also moves the NameRegistry to a new registry. */
   private async deployMetadataController(
     schema: MigrationScenario['schema'],
-    namePortal: Address,
     token: Address,
     sourceRegistry: Address,
   ): Promise<{ destinationRegistry: Address; controller: Address }> {
     const { l1Client } = this.setup.context.deployL1ContractsValues;
-    const controllerArgs = [this.nameRegistry, this.accountFactory, namePortal, token, 0n, 0n] as const;
+    const controllerArgs = [this.nameRegistry, token, 0n, 0n] as const;
     // The current schema keeps the registry in place, so the migration overwrites the source record.
     let destinationRegistry = sourceRegistry;
     let controller: Address;

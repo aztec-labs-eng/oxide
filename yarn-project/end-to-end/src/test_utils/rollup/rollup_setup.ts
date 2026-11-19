@@ -46,6 +46,7 @@ import {
   deployFirstProverProofSubmitter,
   deployForwardingTable,
   deployNameRegistryStack,
+  deployOxideAccountFactory,
 } from '@oxide/l1-contracts';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
@@ -158,6 +159,10 @@ export class RollupSetup {
     public readonly depositSIPAFactory: EthAddress,
     /** The registration SIPA factory that the suite's deposit subsidies list. */
     public readonly registrationSIPAFactory: EthAddress,
+    /** The account factory whose accounts the registration factory registers. */
+    public readonly accountFactory: EthAddress,
+    /** The NamePortal that the registration factory notifies L2 through. */
+    public readonly namePortal: EthAddress,
     /** The forwarding table that both factories pin. It has no rows; a suite lists its portals with `addRow`. */
     public readonly forwardingTable: EthAddress,
     /** The chain's ETH/USD feed */
@@ -260,7 +265,7 @@ export class RollupSetup {
       180,
       5,
     );
-    const { nameRegistry, depositSIPAFactory, registrationSIPAFactory, forwardingTable } =
+    const { nameRegistry, depositSIPAFactory, registrationSIPAFactory, accountFactory, namePortal, forwardingTable } =
       await RollupSetup.deployNameRegistryStackFor(ctx, l1PollingIntervalMS);
     const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client, {
       keepExisting: opts.keepPriceFeed,
@@ -272,6 +277,8 @@ export class RollupSetup {
       nameRegistry,
       depositSIPAFactory,
       registrationSIPAFactory,
+      accountFactory,
+      namePortal,
       forwardingTable,
       priceFeed,
       mode === 'prover',
@@ -287,6 +294,8 @@ export class RollupSetup {
     nameRegistry: EthAddress;
     depositSIPAFactory: EthAddress;
     registrationSIPAFactory: EthAddress;
+    accountFactory: EthAddress;
+    namePortal: EthAddress;
     forwardingTable: EthAddress;
   }> {
     const l1Client = ctx.deployL1ContractsValues.l1Client;
@@ -303,19 +312,24 @@ export class RollupSetup {
       beneficiary: l1Client.account.address,
       rows: [],
     });
+    const accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
     // These e2e paths exercise resolution/deposit, not registration-by-deposit, so no RegistrationController is
     // deployed or blessed.
-    const { nameRegistry, depositSIPAFactory, registrationSIPAFactory } = await deployNameRegistryStack(
+    const { nameRegistry, namePortal, depositSIPAFactory, registrationSIPAFactory } = await deployNameRegistryStack(
       l1Client,
       publicClient,
       verifier,
       l1Client.account.address,
       forwardingTable,
+      accountFactory,
+      ctx.deployL1ContractsValues.l1ContractAddresses.registryAddress.toString() as Address,
     );
     return {
       nameRegistry: EthAddress.fromString(nameRegistry),
       depositSIPAFactory: EthAddress.fromString(depositSIPAFactory),
       registrationSIPAFactory: EthAddress.fromString(registrationSIPAFactory),
+      accountFactory: EthAddress.fromString(accountFactory),
+      namePortal: EthAddress.fromString(namePortal),
       forwardingTable: EthAddress.fromString(forwardingTable),
     };
   }

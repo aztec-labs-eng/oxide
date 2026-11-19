@@ -87,8 +87,13 @@ resource "contract" "registrationSIPAFactory" {
   source = "src/periphery/RegistrationSIPAFactory.sol"
   name = "RegistrationSIPAFactory"
   salt = derive
-  args = [contracts.nameRegistry.address, contracts.forwardingTable.address]
-  after = [contracts.nameRegistry, contracts.forwardingTable]
+  args = [
+    contracts.accountFactory.address,
+    contracts.nameRegistry.address,
+    contracts.namePortal.address,
+    contracts.forwardingTable.address,
+  ]
+  after = [contracts.accountFactory, contracts.nameRegistry, contracts.namePortal, contracts.forwardingTable]
   creation_proof_mode = "pinned_runtime"
   code_hash = var.registrationSIPAFactoryCodeHash
   created_code = [{ getter = "IMPLEMENTATION", create_nonce = 1, code_hash = var.registrationSIPACodeHash }]
@@ -136,25 +141,16 @@ resource "contract" "registrationController" {
   salt = derive
   args = [
     contracts.nameRegistry.address,
-    contracts.accountFactory.address,
-    contracts.namePortal.address,
     externals.feeToken.address,
     var.registrationMin,
     var.registrationFee,
   ]
-  after = [
-    contracts.nameRegistry,
-    contracts.accountFactory,
-    contracts.namePortal,
-    externals.feeToken,
-  ]
+  after = [contracts.nameRegistry, externals.feeToken]
 }
 
 resource "check" "registrationControllerState" {
   target = contracts.registrationController
   NAME_REGISTRY = contracts.nameRegistry.address
-  ACCOUNT_FACTORY = contracts.accountFactory.address
-  NAME_PORTAL = contracts.namePortal.address
   FEE_TOKEN = externals.feeToken.address
   REGISTRATION_MIN = var.registrationMin
   REGISTRATION_FEE = var.registrationFee

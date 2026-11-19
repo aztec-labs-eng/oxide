@@ -19,7 +19,6 @@ import {
   defaultSweepGasCeilings,
   deployAddPasskeySIPAFactory,
   deployDepositSubsidy,
-  deployNamePortal,
   deployNameRegistryStack,
   deployOperationExecutor,
   deployOxideAccountFactory,
@@ -68,6 +67,10 @@ export interface DeployedDepositL1 {
   verifier: Address;
   nameRegistry: Address;
   accountMetadataRegistry: Address;
+  /** The account factory whose accounts the registration factory registers. */
+  accountFactory: Address;
+  /** The NamePortal that the registration factory notifies L2 through. */
+  namePortal: Address;
   depositSIPAFactory: Address;
   registrationSIPAFactory: Address;
   depositSIPAImplementation: Address;
@@ -163,8 +166,23 @@ export async function deployDepositL1(
   // The factories pin the table, so it comes first. Its rows key the fees by factory, so they come after.
   const forwardingTable = await deployTestForwardingTable(l1Client, publicClient, args.aztec.rollupVersion);
   // A suite that sweeps registrations or passkey additions adds a RegistrationController with `deployIdentityL1`.
-  const { nameRegistry, accountMetadataRegistry, depositSIPAFactory, registrationSIPAFactory, sipaResolver } =
-    await deployNameRegistryStack(l1Client, publicClient, verifier, l1Client.account.address, forwardingTable);
+  const accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
+  const {
+    nameRegistry,
+    namePortal,
+    accountMetadataRegistry,
+    depositSIPAFactory,
+    registrationSIPAFactory,
+    sipaResolver,
+  } = await deployNameRegistryStack(
+    l1Client,
+    publicClient,
+    verifier,
+    l1Client.account.address,
+    forwardingTable,
+    accountFactory,
+    args.aztec.registry,
+  );
   const owner = EthAddress.fromString(l1Client.account.address);
   const teeRegistry = await deployLocalTeeRegistry(l1Client, {
     registry: EthAddress.fromString(args.aztec.registry),
@@ -240,6 +258,8 @@ export async function deployDepositL1(
     verifier,
     nameRegistry,
     accountMetadataRegistry,
+    accountFactory,
+    namePortal,
     depositSIPAFactory,
     registrationSIPAFactory,
     depositSIPAImplementation,
@@ -275,8 +295,8 @@ export interface DeployedIdentityL1 {
 
 /**
  * Deploys what registrations and passkey additions need on top of a deposit path: the canonical EntryPoint that a
- * registration installs the owner's key through, an account factory, a name portal that notifies L2, a
- * RegistrationController with `terms`, and the AddPasskey SIPA factory. The table lists the AddPasskey factory with its
+ * registration installs the owner's key through, a RegistrationController with `terms`, and the AddPasskey SIPA
+ * factory on the deposit path's account factory and name portal. The table lists the AddPasskey factory with its
  * default fees, and the deposit subsidy lists it with a zero ceiling. The caller makes the controller active with
  * `updateRegistrationController`, so that it can first claim names as the domain owner.
  */
@@ -284,17 +304,14 @@ export async function deployIdentityL1(
   l1Client: ExtendedViemWalletClient,
   publicClient: PublicClient,
   l1: DeployedDepositL1,
-  { aztecRegistry, terms }: { aztecRegistry: Address; terms: RegistrationTerms },
+  { terms }: { terms: RegistrationTerms },
 ): Promise<DeployedIdentityL1> {
   await deployCanonicalEntryPoint(l1Client, publicClient);
-  const accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
-  const namePortal = await deployNamePortal(l1Client, publicClient, l1.nameRegistry, aztecRegistry, accountFactory);
+  const { accountFactory, namePortal } = l1;
   const registrationController = await deployRegistrationController(
     l1Client,
     publicClient,
     l1.nameRegistry,
-    accountFactory,
-    namePortal,
     l1.token,
     terms.min,
     terms.fee,

@@ -10,6 +10,7 @@ import {
   deployForwardingTable,
   deployMockPortal,
   deployNameRegistryStack,
+  deployOxideAccountFactory,
   deployResolverVerifierAndZkTranscriptLib,
   readSIPAImplementation,
   setResolverOperator,
@@ -103,6 +104,8 @@ export async function deployResolverStack(params: {
     beneficiary: deployer.address,
     rows: [],
   });
+  const accountFactory = await deployOxideAccountFactory(deployerWallet, publicClient);
+  // No name notification runs here, so the deployer stands in for the Aztec registry of the NamePortal.
   const { nameRegistry, accountMetadataRegistry, depositSIPAFactory, registrationSIPAFactory, sipaResolver } =
     await deployNameRegistryStack(
       deployerWallet,
@@ -110,6 +113,8 @@ export async function deployResolverStack(params: {
       verifierAddress,
       domainOwner.address,
       forwardingTableAddress,
+      accountFactory,
+      deployer.address,
     );
   await addForwardingTableRow(deployerWallet, publicClient, forwardingTableAddress, {
     token: underlying,

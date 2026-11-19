@@ -19,7 +19,7 @@ contract R1InstallGasTest is RegistrationTestBase {
 
   function test_verificationGasCoversTheValidationPhaseWithBoundedHeadroom() external {
     uint256 measured = _minGas(true, "");
-    uint256 pinned = registrationController.R1_INSTALL_VERIFICATION_GAS();
+    uint256 pinned = registrationSIPAImplementation.R1_INSTALL_VERIFICATION_GAS();
     console2.log("r1 install, verification phase measured", measured, "pinned", pinned);
     assertGe(pinned, measured, "R1_INSTALL_VERIFICATION_GAS sits under the validation phase: every install fails AA26");
     assertLe(
@@ -33,8 +33,8 @@ contract R1InstallGasTest is RegistrationTestBase {
     uint256 base = _minGas(false, "");
     uint256 withMetadata = _minGas(false, _metadata(METADATA_WORDS * 32));
     uint256 perWord = (withMetadata - base + METADATA_WORDS - 1) / METADATA_WORDS;
-    uint256 pinnedBase = registrationController.R1_INSTALL_CALL_GAS_BASE();
-    uint256 pinnedPerWord = registrationController.R1_INSTALL_CALL_GAS_PER_WORD();
+    uint256 pinnedBase = registrationSIPAImplementation.R1_INSTALL_CALL_GAS_BASE();
+    uint256 pinnedPerWord = registrationSIPAImplementation.R1_INSTALL_CALL_GAS_PER_WORD();
     console2.log("r1 install, addAuthKey measured base", base, "pinned", pinnedBase);
     console2.log("r1 install, addAuthKey measured per word", perWord, "pinned", pinnedPerWord);
     assertGe(pinnedBase, base, "R1_INSTALL_CALL_GAS_BASE sits under addAuthKey: every install runs out of gas");

@@ -5,7 +5,8 @@ import {NameRegistry} from "@periphery/NameRegistry.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {DomainAuth, INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
-import {SignedTerms, R1Install} from "@periphery/interfaces/IRegistrationController.sol";
+import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
+import {R1Install} from "@periphery/RegistrationSIPA.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {IEntryPoint} from "@account-abstraction/contracts/interfaces/IEntryPoint.sol";
@@ -26,7 +27,8 @@ contract RegisterTest is RegistrationTestBase {
 
   function _switchToNewTableWithRegistrationBeneficiaryFee(uint128 beneficiaryFee) internal {
     forwardingTable = ForwardingTableFixture.deployWithoutRows(ROLLUP_VERSION, TABLE_BENEFICIARY);
-    registrationSIPAFactory = new RegistrationSIPAFactory(INameRegistry(address(nameRegistry)), forwardingTable);
+    registrationSIPAFactory =
+      new RegistrationSIPAFactory(accountFactory, INameRegistry(address(nameRegistry)), namePortal, forwardingTable);
     IForwardingTable.FactoryFees[] memory fees = new IForwardingTable.FactoryFees[](1);
     fees[0] = IForwardingTable.FactoryFees({
       sipaFactory: address(registrationSIPAFactory), beneficiaryFee: beneficiaryFee, sweepTip: REGISTRATION_SWEEP_TIP
@@ -130,7 +132,7 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
     assertEq(nameRegistry.ownerOf(NAME_HASH), address(0));
   }
@@ -142,7 +144,7 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory consent = _r1ConsentSig(0, uint256(keccak256("uninstalled")) % P256_N, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
@@ -152,7 +154,7 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory consent = _bareConsentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
@@ -164,7 +166,7 @@ contract RegisterTest is RegistrationTestBase {
     OxideAccount.R1Key memory offCurve = OxideAccount.R1Key({qx: bytes32(uint256(1)), qy: bytes32(uint256(1))});
     R1Install memory r1 = _r1InstallWith(bootstrapKey, defaultOwner, offCurve, "");
 
-    vm.expectRevert(Errors.RegistrationController__R1KeyNotInstalled.selector);
+    vm.expectRevert(Errors.RegistrationSIPA__R1KeyNotInstalled.selector);
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms(), r1);
   }
 
@@ -282,7 +284,7 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory forged = _consentSig(attackerKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     _sweepRegistration(sipa, registrationData, forged, auth, _noTerms());
   }
 
@@ -294,7 +296,7 @@ contract RegisterTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
     bytes memory proofs = _regProofs(otherBootstrap, consent, auth, _noTerms(), defaultR1Install);
 
-    vm.expectPartialRevert(Errors.RegistrationController__AccountMismatch.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__AccountMismatch.selector);
     sipa.sweep(address(underlying), relayer, registrationData, proofs);
   }
 
@@ -305,7 +307,7 @@ contract RegisterTest is RegistrationTestBase {
       _consentSigFor(bootstrapKey, registrationData, makeAddr("otherMetadataRegistry"), address(sipa));
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
@@ -462,7 +464,7 @@ contract RegisterTest is RegistrationTestBase {
     SignedTerms memory terms = _signedTerms(NAME_HASH, defaultOwner, waived, REGISTRATION_MIN, nextNonce++, _deadline());
 
     vm.expectRevert(
-      abi.encodeWithSelector(Errors.RegistrationController__FeeBelowRelayerFee.selector, waived, REGISTRATION_SWEEP_TIP)
+      abi.encodeWithSelector(Errors.RegistrationController__FeeBelowSweepTip.selector, waived, REGISTRATION_SWEEP_TIP)
     );
     _sweepRegistration(sipa, registrationData, consent, auth, terms);
   }
@@ -477,7 +479,7 @@ contract RegisterTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     vm.expectRevert(
-      abi.encodeWithSelector(Errors.RegistrationController__FeeBelowRelayerFee.selector, tooLow, REGISTRATION_SWEEP_TIP)
+      abi.encodeWithSelector(Errors.RegistrationController__FeeBelowSweepTip.selector, tooLow, REGISTRATION_SWEEP_TIP)
     );
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }

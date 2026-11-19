@@ -52,7 +52,7 @@ function initcode(artifact: string, addresses: string[]): Hex {
   ]);
 }
 
-// The NamePortal that name-core deploys. AddPasskeySIPAFactory takes it as a constructor input.
+// The NamePortal that name-core deploys. RegistrationSIPAFactory and AddPasskeySIPAFactory take it as a constructor input.
 export function predictNamePortal(mixer: string, nameRegistry: string, aztecRegistry: string, accountFactory: string): string {
   return derivedAddress(mixer, initcode(namePortalArtifact, [nameRegistry, aztecRegistry, accountFactory]));
 }
@@ -63,7 +63,7 @@ function factoryInitcodes(inputs: SipaFactoryInputs): Record<SipaType, Hex> {
   const table = inputs.forwardingTable;
   return {
     deposit: initcode(factoryArtifacts.deposit, [table]),
-    registration: initcode(factoryArtifacts.registration, [inputs.nameRegistry, table]),
+    registration: initcode(factoryArtifacts.registration, [inputs.accountFactory, inputs.nameRegistry, inputs.namePortal, table]),
     add_passkey: initcode(factoryArtifacts.add_passkey, [inputs.accountFactory, inputs.nameRegistry, inputs.namePortal, table]),
   };
 }

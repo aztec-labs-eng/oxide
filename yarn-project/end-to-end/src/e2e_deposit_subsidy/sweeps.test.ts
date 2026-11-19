@@ -405,10 +405,7 @@ describe('e2e_deposit_subsidy/sweeps', () => {
     // A live portal holds other users' funds, so a sweep does not write a new portal balance. The sweep gas ceilings do
     // not cover that write.
     await waitForL1(l1Client, await token.write.mint([l1.portal, DEPOSIT_AMOUNT]));
-    const identity = await deployIdentityL1(l1Client, l1PublicClient, l1, {
-      aztecRegistry: deployL1ContractsValues.l1ContractAddresses.registryAddress.toString() as Address,
-      terms: REGISTRATION_TERMS,
-    });
+    const identity = await deployIdentityL1(l1Client, l1PublicClient, l1, { terms: REGISTRATION_TERMS });
     // The subsidy lists every factory with its production ceiling.
     for (const ceiling of productionCeilings([
       ['deposit', l1.depositSIPAFactory],

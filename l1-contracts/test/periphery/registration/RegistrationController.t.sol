@@ -2,13 +2,11 @@
 pragma solidity >=0.8.27;
 import {RegistrationTestBase} from "./RegistrationTestBase.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
-import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {RegistrationSIPAFactory} from "@periphery/RegistrationSIPAFactory.sol";
 import {Clones} from "@oz/proxy/Clones.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
-import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
+import {Registration} from "@periphery/interfaces/IRegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -30,26 +28,31 @@ contract RegistrationControllerTest is RegistrationTestBase {
 
   function test_registerRejectsASIPAOfAFactoryThatIsNotWhitelisted() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    bytes memory proofs = _proofs(registrationData);
-    RegistrationSIPAFactory other = new RegistrationSIPAFactory(INameRegistry(address(nameRegistry)), forwardingTable);
+    RegistrationSIPAFactory other =
+      new RegistrationSIPAFactory(accountFactory, INameRegistry(address(nameRegistry)), namePortal, forwardingTable);
     address sipa = other.deploySIPA(keccak256(registrationData), regRecovery, true);
+    Registration memory registration;
 
     vm.prank(sipa);
     vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__CallerNotSIPA.selector, sipa));
-    registrationController.register(address(underlying), DEPOSIT, registrationData, proofs);
+    registrationController.register(
+      registration, _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline()), _noTerms()
+    );
   }
 
   function test_registerRejectsACloneThatTheWhitelistedFactoryDidNotDeploy() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    bytes memory proofs = _proofs(registrationData);
     bytes memory args = abi.encode(
       SIPABase.Args({intentHash: keccak256(registrationData), recoveryCommitment: regRecovery, resweepable: true})
     );
     address clone = Clones.cloneWithImmutableArgs(registrationSIPAFactory.IMPLEMENTATION(), args);
+    Registration memory registration;
 
     vm.prank(clone);
     vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationController__CallerNotSIPA.selector, clone));
-    registrationController.register(address(underlying), DEPOSIT, registrationData, proofs);
+    registrationController.register(
+      registration, _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline()), _noTerms()
+    );
   }
 
   function test_setRegistrationFactoryFollowsTheRegistryOwner() external {
@@ -113,17 +116,5 @@ contract RegistrationControllerTest is RegistrationTestBase {
       )
     );
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
-  }
-
-  function test_constructorRejectsZeroNamePortal() external {
-    vm.expectRevert(Errors.RegistrationController__ZeroNamePortal.selector);
-    new RegistrationController(
-      INameRegistry(address(nameRegistry)),
-      accountFactory,
-      INamePortal(address(0)),
-      IERC20(address(underlying)),
-      REGISTRATION_MIN,
-      REGISTRATION_FEE
-    );
   }
 }

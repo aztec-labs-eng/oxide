@@ -1030,8 +1030,8 @@ export async function publishNameCore(args: string[]): Promise<void> {
     addPasskeySIPA: implementation('add_passkey'),
     namePortal: contractAddress(release, 'namePortal'),
     registrationController: controller,
-    // A compile-time constant of RegistrationController, not a deployment output.
-    entryPoint: stringField(cast(rpc, controller, 'ENTRY_POINT()(address)'), 'EntryPoint', address),
+    // A compile-time constant of RegistrationSIPA, not a deployment output.
+    entryPoint: stringField(cast(rpc, implementation('registration'), 'ENTRY_POINT()(address)'), 'EntryPoint', address),
     resolver: contractAddress(release, 'resolver'),
     resolverVerifier: contractAddress(release, 'resolverVerifier'),
     resolverTranscript: contractAddress(release, 'resolverTranscript'),
@@ -1045,13 +1045,22 @@ export async function publishNameCore(args: string[]): Promise<void> {
   linked(contracts.namePortal, String(selection.namePortal), 'predicted NamePortal');
   linked(cast(rpc, registry, 'registrationController()(address)'), controller, 'NameRegistry controller');
   linked(cast(rpc, registry, 'resolver()(address)'), contracts.resolver, 'NameRegistry resolver');
-  linked(cast(rpc, controller, 'NAME_PORTAL()(address)'), contracts.namePortal, 'NamePortal');
   linked(
     cast(rpc, contracts.namePortal, 'ACCOUNT_FACTORY()(address)'),
     accounts.contracts.accountFactory,
     'NamePortal account factory',
   );
   linked(cast(rpc, contracts.registrationSIPA, 'NAME_REGISTRY()(address)'), registry, 'RegistrationSIPA registry');
+  linked(
+    cast(rpc, contracts.registrationSIPA, 'ACCOUNT_FACTORY()(address)'),
+    accounts.contracts.accountFactory,
+    'RegistrationSIPA account factory',
+  );
+  linked(
+    cast(rpc, contracts.registrationSIPA, 'NAME_PORTAL()(address)'),
+    contracts.namePortal,
+    'RegistrationSIPA NamePortal',
+  );
   linked(cast(rpc, contracts.addPasskeySIPA, 'ENTRY_POINT()(address)'), contracts.entryPoint, 'AddPasskeySIPA EntryPoint');
   linked(
     cast(rpc, contracts.addPasskeySIPA, 'ACCOUNT_FACTORY()(address)'),

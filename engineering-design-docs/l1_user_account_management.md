@@ -79,7 +79,9 @@ The gateway refuses a name when the table's rollup version differs from the user
 
 The registration controller is where all the registration policy lives, and it's the contract we expect to change most often. Today it does the registration SIPA dance, but in the future we might have different requirements for registration.
 
-The registration controller is permissioned in both the `NameRegistry` and the `AccountMetadataRegistry`, so it needs to check that the changes it's making have user consent via signatures, and prevent replayability if necessary.
+The registration controller is permissioned in both the `NameRegistry` and the `AccountMetadataRegistry`. It accepts a registration only from a registration SIPA of a factory that the `NameRegistry` owner allows. The controller trusts that SIPA to verify the owner's consent: the SIPA deploys the owner's account from the bootstrap key and checks the consent signature of the account before it calls the controller. Thus the `NameRegistry` owner must allow only a factory whose SIPA verifies consent. The same owner can replace the controller, so an allowed factory adds no trusted party.
+
+The controller holds the registration policy that the `NameRegistry` owner can change: the fee schedule, the operator-signed terms and their nonces, and the factory allowlist. The registration SIPA holds the steps that the user's signatures commit to: the consent check, the account deploy, the name notification and the passkey install. A new controller checks its policy again for a pending SIPA, but it cannot change these steps.
 
 The registration controller checks the payment but never sets it. A registration SIPA commits the exact fee and the L2 recipient in its intent; the SIPA base pays exactly those values, and the controller only verifies the fee against its schedule or the operator-signed terms. The `NameRegistry` owner can swap the controller at any time, and a swapped controller can refuse a funded registration, but it cannot re-price it or redirect its remainder.
 
@@ -87,13 +89,13 @@ On mainnet a registration SIPA accepts DAI, USDC and USDT. The deposit and regis
 
 The registration fee goes to the beneficiary of the `ForwardingTable` (see [ForwardingTable](#forwardingtable)), which is the `FPCFunder` of the fee token's bridge. The intent does not name a fee recipient, so a payer cannot pay the fee back to themselves. The SIPA reads the beneficiary when it sweeps, so a registration that is not swept yet pays the funder that the table names at that time, also after a new funder or a new controller. The table owner can change the beneficiary, and so can send the fee of a funded registration to another address. The payer pays the same fee in all cases.
 
-The registration controller also holds the address of the current `NamePortal` as an immutable. When a registration names an L2 recipient, the controller notifies that recipient about the name claim.
+The registration SIPA holds the address of the `NamePortal` and of the account factory as immutables. When a registration names an L2 recipient, the SIPA notifies that recipient about the name claim after the controller claims the name. The SIPA then installs the owner's passkey through the EntryPoint. The bootstrap key signs the install user operation, and that operation contains gas limits that the SIPA implementation sets. Thus a new controller cannot make a signed passkey install fail.
 
 ## NamePortal
 
 The name portal tells an L2 recipient which name a user holds. `notify(user, l2Recipient, rollupVersion)` sends `sha256ToField(abi.encodePacked(bootstrap, nameHash))` with the constant public secret. `bootstrap` is the bootstrap address of the user's account, so the recipient can prove ownership with the bootstrap key alone. Anyone can call `notify`.
 
-A new Aztec Registry or inbox format needs a new portal and a new registration controller.
+A new Aztec Registry or inbox format needs a new portal, and new registration and AddPasskey SIPA factories.
 
 ## Metadata updates
 

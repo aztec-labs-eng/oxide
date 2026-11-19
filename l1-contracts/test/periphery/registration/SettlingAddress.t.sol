@@ -34,7 +34,7 @@ contract SettlingAddressTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nonce, _deadline());
 
     vm.prank(attacker);
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     parallel.sweep(address(underlying), attacker, registrationData, _regProofs(consent, auth, _noTerms()));
 
     assertEq(nameRegistry.ownerOf(NAME_HASH), address(0));
@@ -56,7 +56,7 @@ contract SettlingAddressTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     vm.prank(attacker);
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     parallel.sweep(address(underlying), attacker, registrationData, _regProofs(consent, auth, _noTerms()));
   }
 
@@ -78,7 +78,7 @@ contract SettlingAddressTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     vm.prank(attacker);
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     reRoutedSipa.sweep(address(underlying), attacker, reRouted, _regProofs(consent, auth, _noTerms()));
   }
 
@@ -95,7 +95,7 @@ contract SettlingAddressTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     vm.prank(attacker);
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     reRoutedSipa.sweep(address(underlying), attacker, reRouted, _regProofs(consent, auth, _noTerms()));
   }
 
@@ -108,7 +108,7 @@ contract SettlingAddressTest is RegistrationTestBase {
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(bootstrapKey, unbound);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     _sweepRegistration(sipa, registrationData, abi.encodePacked(r, s, v), auth, _noTerms());
   }
 
@@ -120,7 +120,7 @@ contract SettlingAddressTest is RegistrationTestBase {
 
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
     bytes memory forFirst = _consentSig(bootstrapKey, registrationData);
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     _sweepRegistration(second, registrationData, forFirst, auth, _noTerms());
 
     bytes memory forSecond = _consentSigAt(bootstrapKey, registrationData, address(second));

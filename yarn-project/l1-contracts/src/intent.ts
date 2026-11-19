@@ -16,7 +16,7 @@ export function encodeDepositIntentData(recipientCommitment: Hex): Hex {
 }
 
 /** The `recordData` codec: `abi.encode(address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord record)` — the
- *  slice the controller decodes to claim the name and write the record, and the record half of the owner's consent
+ *  slice the SIPA decodes to claim the name and write the record, and the record half of the owner's consent
  *  digest, `keccak256(recordData, chainId, accountMetadataRegistry, sipa)`. `sipa` is the registration SIPA the
  *  payer funds: the digest authorizes one settling address, because a permissionless factory puts an unbounded
  *  family of clones behind a single intent hash. */
@@ -103,7 +103,7 @@ export interface SignedTermsArg {
   signature: Hex;
 }
 
-/** Mirrors `IRegistrationController.R1Install`: the P-256 key the sweep installs on the owner's account, and the
+/** Mirrors `RegistrationSIPA.R1Install`: the P-256 key the sweep installs on the owner's account, and the
  *  bootstrap-key signature over the install UserOp (see `buildR1InstallUserOp`). */
 export interface R1InstallArg {
   qx: Hex;

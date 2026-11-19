@@ -8,7 +8,8 @@ import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
-import {SignedTerms, R1Install} from "@periphery/interfaces/IRegistrationController.sol";
+import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
+import {R1Install} from "@periphery/RegistrationSIPA.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
@@ -99,7 +100,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     op.sender = owner;
     op.nonce = entryPoint.getNonce(owner, 0);
     op.callData = abi.encodeCall(OxideAccount.addAuthKey, (key, metadata));
-    op.accountGasLimits = bytes32((registrationController.R1_INSTALL_VERIFICATION_GAS() << 128) | callGas);
+    op.accountGasLimits = bytes32((registrationSIPAImplementation.R1_INSTALL_VERIFICATION_GAS() << 128) | callGas);
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(_bootstrapKey, entryPoint.getUserOpHash(op));
     r1.signature = abi.encodePacked(r, s, v);
   }
@@ -109,8 +110,8 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     if (metadataLength >= 32) {
       words += 1;
     }
-    return
-      registrationController.R1_INSTALL_CALL_GAS_BASE() + registrationController.R1_INSTALL_CALL_GAS_PER_WORD() * words;
+    return registrationSIPAImplementation.R1_INSTALL_CALL_GAS_BASE()
+      + registrationSIPAImplementation.R1_INSTALL_CALL_GAS_PER_WORD() * words;
   }
 
   function _deployAccountFactory() internal virtual override returns (IOxideAccountFactory) {
@@ -303,12 +304,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     returns (RegistrationController)
   {
     RegistrationController controller = new RegistrationController(
-      INameRegistry(address(nameRegistry)),
-      accountFactory,
-      namePortal,
-      IERC20(address(underlying)),
-      registrationMin,
-      registrationFee
+      INameRegistry(address(nameRegistry)), IERC20(address(underlying)), registrationMin, registrationFee
     );
     _allowRegistrationFactory(controller);
     return controller;

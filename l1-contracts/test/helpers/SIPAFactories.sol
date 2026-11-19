@@ -23,7 +23,7 @@ library SIPAFactoriesLib {
     IForwardingTable table
   ) internal returns (SIPAFactories memory factories) {
     factories.deposit = new DepositSIPAFactory(table);
-    factories.registration = new RegistrationSIPAFactory(nameRegistry, table);
+    factories.registration = new RegistrationSIPAFactory(accountFactory, nameRegistry, namePortal, table);
     factories.addPasskey = new AddPasskeySIPAFactory(accountFactory, nameRegistry, namePortal, table);
   }
 }

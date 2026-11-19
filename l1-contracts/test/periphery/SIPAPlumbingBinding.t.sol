@@ -90,7 +90,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
     bytes memory proofs = _regProofs(consent, auth, _noTerms());
     vm.prank(attacker);
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     front.sweep(address(underlying), attacker, registrationData, proofs);
 
     assertEq(nameRegistry.ownerOf(NAME_HASH), address(0));

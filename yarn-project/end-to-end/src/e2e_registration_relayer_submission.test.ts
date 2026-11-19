@@ -14,14 +14,11 @@ import {
   R1_INSTALL_CALL_GAS_PER_WORD,
   R1_INSTALL_VERIFICATION_GAS,
   REGISTRATION_SWEEP_FEE,
-  RegistrationControllerAbi,
   SIPAAbi,
   buildSipaSweepOperation,
   defaultSweepGasCeilings,
   deployDepositSubsidy,
-  deployNamePortal,
   deployOperationExecutor,
-  deployOxideAccountFactory,
   deployRegistrationController,
   getAuthKeys,
   getBootstrapOwner,
@@ -29,6 +26,8 @@ import {
   getUserRecord,
   readAccountMetadataRegistry,
   readNameOf,
+  readR1InstallGas,
+  readSIPAImplementation,
   readUserAddress,
   setRegistrationFactory,
   updateRegistrationController,
@@ -100,7 +99,6 @@ describe('e2e_registration_relayer_submission', () => {
   let relayer: RelayerHarness;
   let accountFactory: Address;
   let registrationController: Address;
-  let namePortal: Address;
   let nameRegistry: Address;
   let accountMetadataRegistry: Address;
   let registrationSIPAFactory: Address;
@@ -157,24 +155,14 @@ describe('e2e_registration_relayer_submission', () => {
       }),
     );
 
+    // The registration factory registers accounts of the stack's account factory.
+    accountFactory = rollupSetup.accountFactory.toString() as Address;
     // The registration policy: the portal underlying is the fee token, so a registration deposit flows through the
     // same portal a plain deposit does.
-    accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
-    // The controller binds a name portal immutably, so one exists even though no registration here asks to be
-    // relayed to L2.
-    namePortal = await deployNamePortal(
-      l1Client,
-      publicClient,
-      nameRegistry,
-      deployL1ContractsValues.l1ContractAddresses.registryAddress.toString() as Address,
-      accountFactory,
-    );
     registrationController = await deployRegistrationController(
       l1Client,
       publicClient,
       nameRegistry,
-      accountFactory,
-      namePortal,
       portal.token.address,
       REGISTRATION_MIN,
       REGISTRATION_FEE,
@@ -266,16 +254,13 @@ describe('e2e_registration_relayer_submission', () => {
     return await broadcast(fixture);
   };
 
-  it('mirrors the controller r1 install gas constants', async () => {
-    const read = (functionName: string) =>
-      publicClient.readContract({
-        address: registrationController,
-        abi: RegistrationControllerAbi,
-        functionName,
-      } as any);
-    expect(await read('R1_INSTALL_VERIFICATION_GAS')).toBe(R1_INSTALL_VERIFICATION_GAS);
-    expect(await read('R1_INSTALL_CALL_GAS_BASE')).toBe(R1_INSTALL_CALL_GAS_BASE);
-    expect(await read('R1_INSTALL_CALL_GAS_PER_WORD')).toBe(R1_INSTALL_CALL_GAS_PER_WORD);
+  it('mirrors the registration SIPA r1 install gas constants', async () => {
+    const implementation = await readSIPAImplementation(publicClient, registrationSIPAFactory);
+    expect(await readR1InstallGas(publicClient, implementation)).toEqual({
+      verification: R1_INSTALL_VERIFICATION_GAS,
+      callBase: R1_INSTALL_CALL_GAS_BASE,
+      callPerWord: R1_INSTALL_CALL_GAS_PER_WORD,
+    });
   });
 
   it(
@@ -365,8 +350,6 @@ describe('e2e_registration_relayer_submission', () => {
           l1Client,
           publicClient,
           nameRegistry,
-          accountFactory,
-          namePortal,
           portal.token.address,
           REGISTRATION_MIN,
           registrationFee,

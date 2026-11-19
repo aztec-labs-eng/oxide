@@ -180,7 +180,6 @@ export type {
 } from './deploy/index.js';
 export {
   readMetadataStateHash,
-  readR1InstallGas,
   readRegistrationFee,
   readRegistrationMin,
   setRegistrationFactory,
@@ -339,6 +338,7 @@ export {
   R1_INSTALL_VERIFICATION_GAS,
   buildR1InstallUserOp,
   r1InstallCallGas,
+  readR1InstallGas,
 } from './r1_install.js';
 export type { R1InstallGas } from './r1_install.js';
 export {

@@ -4,8 +4,6 @@ pragma solidity >=0.8.27;
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
-import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
-import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 contract MetadataV2Registry is AccountMetadataRegistry {
@@ -23,14 +21,9 @@ contract MetadataV2Registry is AccountMetadataRegistry {
 }
 
 contract MetadataV2Controller is RegistrationController {
-  constructor(
-    INameRegistry nameRegistry,
-    IOxideAccountFactory accountFactory,
-    INamePortal namePortal,
-    IERC20 feeToken,
-    uint256 registrationMin,
-    uint256 registrationFee
-  ) RegistrationController(nameRegistry, accountFactory, namePortal, feeToken, registrationMin, registrationFee) {}
+  constructor(INameRegistry nameRegistry, IERC20 feeToken, uint256 registrationMin, uint256 registrationFee)
+    RegistrationController(nameRegistry, feeToken, registrationMin, registrationFee)
+  {}
 
   function metadataStateHash(address owner) public view override returns (bytes32) {
     MetadataV2Registry registry = MetadataV2Registry(NAME_REGISTRY.accountMetadataRegistry());
