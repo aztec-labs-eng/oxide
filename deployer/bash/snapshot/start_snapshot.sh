@@ -45,7 +45,7 @@ done
 
 # The host reads its release only on service start. A first start restores the archive, which takes minutes.
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-ssm_run 'cloud-init status --wait' 'systemctl restart --no-block oxide-snapshot.service'
+ssm_run 'cloud-init status --wait || test $? -eq 2' 'systemctl restart --no-block oxide-snapshot.service'
 serving=false
 for _ in $(seq 1 90); do
   if ssm_run 'systemctl is-active --quiet oxide-snapshot.service' \
