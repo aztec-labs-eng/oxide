@@ -22,7 +22,7 @@ jest.unstable_mockModule('@oxide/oxide-client/atlatl/withdrawal_finalization.js'
   buildWithdrawalFinalizationCalldata,
 }));
 jest.unstable_mockModule('@oxide/oxide-client/archive_ref.js', () => ({
-  resolveTxCheckpointArchive: () => Promise.resolve(Fr.random()),
+  resolveWithdrawalArchive: () => Promise.resolve(Fr.random()),
 }));
 const { WithdrawalCompletion } = await import('./withdrawal_completion.js');
 
