@@ -182,6 +182,83 @@ contract RegisterTest is RegistrationTestBase {
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms(), r1);
   }
 
+  function _fundedRegistration(R1Install memory r1)
+    internal
+    returns (SIPABase sipa, bytes memory registrationData, bytes memory proofs)
+  {
+    registrationData = _registrationData(NAME_HASH, defaultOwner);
+    sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    proofs = _regProofs(consent, auth, _noTerms(), r1);
+  }
+
+  function test_registerInstallsEveryKey() external {
+    OxideAccount.AuthKeyEntry[] memory signed = _twoKeys(hex"aa", hex"0102");
+    (SIPABase sipa, bytes memory registrationData, bytes memory proofs) =
+      _fundedRegistration(_r1InstallOf(bootstrapKey, defaultOwner, signed));
+    sipa.sweep(address(underlying), relayer, registrationData, proofs);
+
+    OxideAccount.AuthKeyEntry[] memory keys = OxideAccount(payable(defaultOwner)).getAuthKeys();
+    assertEq(keys.length, signed.length);
+    for (uint256 i = 0; i < signed.length; i++) {
+      assertTrue(_holds(keys, signed[i]), "a signed key is not on the account");
+    }
+    assertEq(entryPoint.getNonce(defaultOwner, 0), 1);
+  }
+
+  function _holds(OxideAccount.AuthKeyEntry[] memory keys, OxideAccount.AuthKeyEntry memory entry)
+    internal
+    pure
+    returns (bool)
+  {
+    for (uint256 i = 0; i < keys.length; i++) {
+      if (
+        keys[i].key.qx == entry.key.qx && keys[i].key.qy == entry.key.qy
+          && keccak256(keys[i].metadata) == keccak256(entry.metadata)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function test_registerWithMoreKeysThanTheMaxReverts() external {
+    uint256 max = registrationSIPAImplementation.R1_INSTALL_MAX_KEYS();
+    (SIPABase sipa, bytes memory registrationData, bytes memory proofs) =
+      _fundedRegistration(_r1InstallOf(bootstrapKey, defaultOwner, _keys(max + 1, "")));
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationSIPA__TooManyR1Keys.selector, max + 1, max));
+    sipa.sweep(address(underlying), relayer, registrationData, proofs);
+  }
+
+  function test_registerWithNoKeyReverts() external {
+    (SIPABase sipa, bytes memory registrationData, bytes memory proofs) =
+      _fundedRegistration(_r1InstallOf(bootstrapKey, defaultOwner, new OxideAccount.AuthKeyEntry[](0)));
+
+    vm.expectRevert(Errors.RegistrationSIPA__R1KeyNotInstalled.selector);
+    sipa.sweep(address(underlying), relayer, registrationData, proofs);
+  }
+
+  function test_registerWithAnInvalidSecondKeyInstallsNoKeyAndReverts() external {
+    OxideAccount.AuthKeyEntry[] memory keys = _twoKeys("", "");
+    keys[1].key = OxideAccount.R1Key({qx: bytes32(uint256(1)), qy: bytes32(uint256(1))});
+    (SIPABase sipa, bytes memory registrationData, bytes memory proofs) =
+      _fundedRegistration(_r1InstallOf(bootstrapKey, defaultOwner, keys));
+
+    vm.expectRevert(Errors.RegistrationSIPA__R1KeyNotInstalled.selector);
+    sipa.sweep(address(underlying), relayer, registrationData, proofs);
+  }
+
+  function test_aKeyAddedToASignedInstallReverts() external {
+    R1Install memory r1 = defaultR1Install;
+    r1.keys = _twoKeys("", "");
+    (SIPABase sipa, bytes memory registrationData, bytes memory proofs) = _fundedRegistration(r1);
+
+    vm.expectPartialRevert(IEntryPoint.FailedOp.selector);
+    sipa.sweep(address(underlying), relayer, registrationData, proofs);
+  }
+
   function test_bridgesRemainderToRecipientCommitment() external {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(registrationData, DEPOSIT);

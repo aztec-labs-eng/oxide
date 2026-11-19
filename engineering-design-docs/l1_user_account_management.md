@@ -34,7 +34,7 @@ The requirement of the signature by the domain owner can be disabled by the owne
 
 The owner of a name is an `OxideAccount`, an ERC-4337 smart account that holds the user's passkeys. `OxideAccountFactory` deploys one clone for each user. Its address follows from the user's bootstrap key, which follows from the user's master secret (MSK) - this allows for recovery just from the MSK.
 
-Registration installs the first passkey. After that, only the passkeys control the account and the lower-security bootstrap key is deprecated.
+Registration installs the first passkeys: one or two, in one operation that the bootstrap key signs. Thus an account can start with a second passkey on another device. After that, only the passkeys control the account and the lower-security bootstrap key is deprecated.
 
 The account is a convenience. The contracts could use a hash of the passkey as the owner, move the name when the passkeys change, and emit an event at registration that links the bootstrap key to the owner. The account gives this in one place: the wallet computes its address from the MSK, the address does not change across rollups or passkey changes, and contracts can check its consent with ERC-1271.
 
@@ -77,7 +77,7 @@ The gateway refuses a name when the table's rollup version differs from the user
 
 ## RegistrationController
 
-The registration controller is where all the registration policy lives, and it's the contract we expect to change most often. The registration SIPA does the steps that the user signs: it deploys the account, checks the consent, calls the controller, notifies L2 and installs the passkey.
+The registration controller is where all the registration policy lives, and it's the contract we expect to change most often. The registration SIPA does the steps that the user signs: it deploys the account, checks the consent, calls the controller, notifies L2 and installs the passkeys.
 
 The registration controller is permissioned in both the `NameRegistry` and the `AccountMetadataRegistry`. It accepts a registration only from a SIPA of an allowed factory, and it trusts that SIPA to check the owner's consent.
 

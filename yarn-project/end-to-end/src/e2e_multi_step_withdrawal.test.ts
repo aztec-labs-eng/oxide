@@ -289,7 +289,7 @@ describe('e2e_multi_step_withdrawal', () => {
       nonce: 0n,
       name: 'multistep.oxide.eth',
     });
-    const install = buildR1InstallUserOp(account, 0n, privateR1KeyToPublicKey(PASSKEY_A), '0x');
+    const install = buildR1InstallUserOp(account, 0n, [{ key: privateR1KeyToPublicKey(PASSKEY_A), metadata: '0x' }]);
     const installHash = await getUserOpHash(publicClient, CANONICAL_ENTRY_POINT_V08, install);
     install.signature = await signK1UserOpHash(bootstrap, installHash);
     await handleOps(l1Client, publicClient, CANONICAL_ENTRY_POINT_V08, [install], l1Client.account.address, {

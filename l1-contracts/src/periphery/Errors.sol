@@ -69,6 +69,7 @@ library Errors {
   error RegistrationSIPA__InvalidConsent(address owner);
   error RegistrationSIPA__AccountMismatch(address account, address owner);
   error RegistrationSIPA__R1KeyNotInstalled();
+  error RegistrationSIPA__TooManyR1Keys(uint256 count, uint256 max);
   error RegistrationSIPA__BalanceBelowBeneficiaryFee(uint256 balance, uint256 beneficiaryFee);
 
   error SIPAFactoryBase__RecoveryCommitmentTooLarge(bytes32 recoveryCommitment);

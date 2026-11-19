@@ -17,6 +17,14 @@ import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.s
 import {EntryPoint} from "@account-abstraction/contracts/core/EntryPoint.sol";
 import {PackedUserOperation} from "@account-abstraction/contracts/interfaces/PackedUserOperation.sol";
 import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
+import {
+  ERC7579Utils,
+  Mode,
+  ModeSelector,
+  ModePayload
+} from "@openzeppelin/contracts/account/utils/draft-ERC7579Utils.sol";
+import {ERC7821} from "@openzeppelin/contracts/account/extensions/draft-ERC7821.sol";
+import {Execution} from "@openzeppelin/contracts/interfaces/draft-IERC7579.sol";
 import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 import {ForwardingTableFixture} from "@test/helpers/ForwardingTableFixture.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -74,7 +82,9 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     vm.etch(address(entryPoint), address(new EntryPoint()).code);
     r1PrivateKey = uint256(keccak256("r1")) % P256_N;
     r1Key = _r1KeyOf(r1PrivateKey);
-    defaultR1Install = _r1Install(bootstrapKey, defaultOwner);
+    R1Install memory install = _r1Install(bootstrapKey, defaultOwner);
+    defaultR1Install.keys.push(install.keys[0]);
+    defaultR1Install.signature = install.signature;
   }
 
   function _r1KeyOf(uint256 _privateKey) internal pure returns (OxideAccount.R1Key memory key) {
@@ -90,19 +100,68 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   function _r1InstallWith(uint256 _bootstrapKey, address owner, OxideAccount.R1Key memory key, bytes memory metadata)
     internal
     view
+    returns (R1Install memory)
+  {
+    OxideAccount.AuthKeyEntry[] memory keys = new OxideAccount.AuthKeyEntry[](1);
+    keys[0] = OxideAccount.AuthKeyEntry({key: key, metadata: metadata});
+    return _r1InstallOf(_bootstrapKey, owner, keys);
+  }
+
+  function _r1InstallOf(uint256 _bootstrapKey, address owner, OxideAccount.AuthKeyEntry[] memory keys)
+    internal
+    view
     returns (R1Install memory r1)
   {
-    r1.qx = key.qx;
-    r1.qy = key.qy;
-    r1.metadata = metadata;
-    uint256 callGas = _r1InstallCallGas(metadata.length);
+    r1.keys = keys;
     PackedUserOperation memory op;
     op.sender = owner;
     op.nonce = entryPoint.getNonce(owner, 0);
-    op.callData = abi.encodeCall(OxideAccount.addAuthKey, (key, metadata));
-    op.accountGasLimits = bytes32((registrationSIPAImplementation.R1_INSTALL_VERIFICATION_GAS() << 128) | callGas);
+    op.callData = _r1InstallCallData(owner, keys);
+    op.accountGasLimits =
+      bytes32((registrationSIPAImplementation.R1_INSTALL_VERIFICATION_GAS() << 128) | _r1InstallCallGas(keys));
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(_bootstrapKey, entryPoint.getUserOpHash(op));
     r1.signature = abi.encodePacked(r, s, v);
+  }
+
+  function _r1InstallCallData(address owner, OxideAccount.AuthKeyEntry[] memory keys)
+    internal
+    pure
+    returns (bytes memory)
+  {
+    Execution[] memory batch = new Execution[](keys.length);
+    for (uint256 i = 0; i < keys.length; i++) {
+      batch[i] = Execution(owner, 0, abi.encodeCall(OxideAccount.addAuthKey, (keys[i].key, keys[i].metadata)));
+    }
+    Mode mode = ERC7579Utils.encodeMode(
+      ERC7579Utils.CALLTYPE_BATCH, ERC7579Utils.EXECTYPE_DEFAULT, ModeSelector.wrap(0x00000000), ModePayload.wrap(0x00)
+    );
+    return abi.encodeCall(ERC7821.execute, (Mode.unwrap(mode), abi.encode(batch)));
+  }
+
+  function _r1InstallCallGas(OxideAccount.AuthKeyEntry[] memory keys) internal view returns (uint256 gas) {
+    gas = registrationSIPAImplementation.R1_INSTALL_BATCH_CALL_GAS();
+    for (uint256 i = 0; i < keys.length; i++) {
+      gas += _r1InstallCallGas(keys[i].metadata.length);
+    }
+  }
+
+  function _keys(uint256 count, bytes memory metadata) internal view returns (OxideAccount.AuthKeyEntry[] memory keys) {
+    keys = new OxideAccount.AuthKeyEntry[](count);
+    for (uint256 i = 0; i < count; i++) {
+      OxideAccount.R1Key memory key = i == 0 ? r1Key : _r1KeyOf(uint256(keccak256(abi.encode("r1", i))) % P256_N);
+      keys[i] = OxideAccount.AuthKeyEntry({key: key, metadata: metadata});
+    }
+  }
+
+  function _twoKeys(bytes memory firstMetadata, bytes memory secondMetadata)
+    internal
+    view
+    returns (OxideAccount.AuthKeyEntry[] memory keys)
+  {
+    keys = new OxideAccount.AuthKeyEntry[](2);
+    keys[0] = OxideAccount.AuthKeyEntry({key: r1Key, metadata: firstMetadata});
+    keys[1] =
+      OxideAccount.AuthKeyEntry({key: _r1KeyOf(uint256(keccak256("second r1")) % P256_N), metadata: secondMetadata});
   }
 
   function _r1InstallCallGas(uint256 metadataLength) internal view returns (uint256) {

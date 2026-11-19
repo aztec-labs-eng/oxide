@@ -60,6 +60,62 @@ contract R1InstallGasTest is RegistrationTestBase {
     }
   }
 
+  function test_batchCallDataMatchesTheTypeScriptGoldenValue() external pure {
+    uint256 ones = type(uint256).max / 0xff;
+    OxideAccount.AuthKeyEntry[] memory keys = new OxideAccount.AuthKeyEntry[](2);
+    keys[0] = OxideAccount.AuthKeyEntry({
+      key: OxideAccount.R1Key({qx: bytes32(0x11 * ones), qy: bytes32(0x22 * ones)}), metadata: ""
+    });
+    keys[1] = OxideAccount.AuthKeyEntry({
+      key: OxideAccount.R1Key({qx: bytes32(0x33 * ones), qy: bytes32(0x44 * ones)}), metadata: hex"0102"
+    });
+    assertEq(
+      keccak256(_r1InstallCallData(address(1), keys)),
+      0x909dcc1bc05a41d954ef03d28d13fefbf78f9350338c8daf11d1fd02ecc08e29
+    );
+  }
+
+  function test_batchCallGasCoversTheBatchWithBoundedHeadroom() external {
+    OxideAccount.AuthKeyEntry[] memory keys = new OxideAccount.AuthKeyEntry[](1);
+    keys[0] = OxideAccount.AuthKeyEntry({key: r1Key, metadata: ""});
+    uint256 measured = _minCallGas(_r1InstallCallData(defaultOwner, keys), 1) - _minGas(false, "");
+    uint256 pinned = registrationSIPAImplementation.R1_INSTALL_BATCH_CALL_GAS();
+    console2.log("r1 install, batch measured", measured, "pinned", pinned);
+    assertGe(pinned, measured, "R1_INSTALL_BATCH_CALL_GAS sits under the batch: every install runs out of gas");
+    assertLe(pinned, (measured * HEADROOM_PERCENT) / 100, "R1_INSTALL_BATCH_CALL_GAS has drifted well above the batch");
+  }
+
+  function test_installCallGasCoversEveryKeyCountAndMetadataLayout() external {
+    uint256 maxKeys = registrationSIPAImplementation.R1_INSTALL_MAX_KEYS();
+    uint256[4] memory lengths = [uint256(0), 32, 64, 256];
+    for (uint256 i = 0; i < lengths.length; i++) {
+      for (uint256 count = 1; count <= maxKeys; count++) {
+        _assertCallGasCovers(_keys(count, _metadata(lengths[i])), lengths[i]);
+      }
+    }
+  }
+
+  function _assertCallGasCovers(OxideAccount.AuthKeyEntry[] memory keys, uint256 metadataLength) internal {
+    uint256 measured = _minCallGas(_r1InstallCallData(defaultOwner, keys), keys.length);
+    uint256 allotted = _r1InstallCallGas(keys);
+    console2.log("r1 install, keys", keys.length, "metadata bytes", metadataLength);
+    console2.log("  measured", measured, "allotted", allotted);
+    assertGe(allotted, measured, "the install call gas sits under this install: the install runs out of gas");
+  }
+
+  function _minCallGas(bytes memory callData, uint256 keys) internal returns (uint256 lo) {
+    uint256 hi = GENEROUS_GAS;
+    require(_installsCall(GENEROUS_GAS, hi, callData, keys), "generous gas must install");
+    while (lo < hi) {
+      uint256 mid = (lo + hi) / 2;
+      if (_installsCall(GENEROUS_GAS, mid, callData, keys)) {
+        hi = mid;
+      } else {
+        lo = mid + 1;
+      }
+    }
+  }
+
   function _metadata(uint256 length) internal pure returns (bytes memory metadata) {
     metadata = new bytes(length);
     for (uint256 i = 0; i < length; i++) {
@@ -84,17 +140,24 @@ contract R1InstallGasTest is RegistrationTestBase {
     }
   }
 
-  function _installs(uint256 verificationGas, uint256 callGas, bytes memory metadata) internal returns (bool ok) {
+  function _installs(uint256 verificationGas, uint256 callGas, bytes memory metadata) internal returns (bool) {
+    return _installsCall(verificationGas, callGas, abi.encodeCall(OxideAccount.addAuthKey, (r1Key, metadata)), 1);
+  }
+
+  function _installsCall(uint256 verificationGas, uint256 callGas, bytes memory callData, uint256 keys)
+    internal
+    returns (bool ok)
+  {
     uint256 snapshot = vm.snapshotState();
     PackedUserOperation[] memory ops = new PackedUserOperation[](1);
     ops[0].sender = defaultOwner;
     ops[0].nonce = entryPoint.getNonce(defaultOwner, 0);
-    ops[0].callData = abi.encodeCall(OxideAccount.addAuthKey, (r1Key, metadata));
+    ops[0].callData = callData;
     ops[0].accountGasLimits = bytes32((verificationGas << 128) | callGas);
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(bootstrapKey, entryPoint.getUserOpHash(ops[0]));
     ops[0].signature = abi.encodePacked(r, s, v);
     try entryPoint.handleOps(ops, payable(defaultOwner)) {
-      ok = OxideAccount(payable(defaultOwner)).authKeyCount() == 1;
+      ok = OxideAccount(payable(defaultOwner)).authKeyCount() == keys;
     } catch {
       ok = false;
     }

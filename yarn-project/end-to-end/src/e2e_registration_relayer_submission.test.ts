@@ -10,9 +10,7 @@ import {
   ErrorsAbi,
   ForwardingTableAbi,
   ISIPAFactoryAbi,
-  R1_INSTALL_CALL_GAS_BASE,
-  R1_INSTALL_CALL_GAS_PER_WORD,
-  R1_INSTALL_VERIFICATION_GAS,
+  R1_INSTALL_GAS,
   REGISTRATION_SWEEP_FEE,
   SIPAAbi,
   buildSipaSweepOperation,
@@ -256,11 +254,7 @@ describe('e2e_registration_relayer_submission', () => {
 
   it('mirrors the registration SIPA r1 install gas constants', async () => {
     const implementation = await readSIPAImplementation(publicClient, registrationSIPAFactory);
-    expect(await readR1InstallGas(publicClient, implementation)).toEqual({
-      verification: R1_INSTALL_VERIFICATION_GAS,
-      callBase: R1_INSTALL_CALL_GAS_BASE,
-      callPerWord: R1_INSTALL_CALL_GAS_PER_WORD,
-    });
+    expect(await readR1InstallGas(publicClient, implementation)).toEqual(R1_INSTALL_GAS);
   });
 
   it(

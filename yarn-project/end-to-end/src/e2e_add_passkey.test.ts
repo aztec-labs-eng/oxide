@@ -186,12 +186,9 @@ describe('e2e_add_passkey', () => {
     });
     owner = named.owner;
     const nonce = await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner);
-    const install = buildR1InstallUserOp(
-      owner,
-      nonce,
-      privateR1KeyToPublicKey(passkeyA.privateScalar),
-      '0x', // metadata
-    );
+    const install = buildR1InstallUserOp(owner, nonce, [
+      { key: privateR1KeyToPublicKey(passkeyA.privateScalar), metadata: '0x' },
+    ]);
     const installHash = await getUserOpHash(publicClient, CANONICAL_ENTRY_POINT_V08, install);
     install.signature = await signK1UserOpHash(named.bootstrap, installHash);
     await handleOps(l1Client, publicClient, CANONICAL_ENTRY_POINT_V08, [install], l1Client.account.address, {

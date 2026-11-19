@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {OxideAccount} from "./OxideAccount.sol";
+
 struct R1Install {
-  bytes32 qx;
-  bytes32 qy;
-  bytes metadata;
+  OxideAccount.AuthKeyEntry[] keys;
   bytes signature;
 }

@@ -450,7 +450,7 @@ export class MetadataMigrationHarness {
     const { l1Client } = this.setup.context.deployL1ContractsValues;
     const passkey = hashToScalar(`passkey:${nameHash}`, P256_N);
     const nonce = await getAccountNonce(this.publicClient, CANONICAL_ENTRY_POINT_V08, owner);
-    const install = buildR1InstallUserOp(owner, nonce, privateR1KeyToPublicKey(passkey), '0x');
+    const install = buildR1InstallUserOp(owner, nonce, [{ key: privateR1KeyToPublicKey(passkey), metadata: '0x' }]);
     install.signature = await signK1UserOpHash(
       bootstrap,
       await getUserOpHash(this.publicClient, CANONICAL_ENTRY_POINT_V08, install),
