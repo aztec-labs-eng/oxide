@@ -2,7 +2,7 @@
 
 These two Terraform roots host `yarn-project/snapshot-service` from the `v5-pinned` branch. One host serves one frozen v5 rollup over the Aztec node JSON-RPC protocol. The zk.money wallet reads it as its v5 node URL, with no API key.
 
-- `foundation/` has one state for each account. It holds the `oxide-snapshot-<env>` ECR repository, the archive bucket and its KMS key, the host security group and the log group.
+- `foundation/` has one state for each account. It holds the archive bucket and its KMS key, the host security group and the log group. It reads the `oxide-snapshot-<env>` ECR repository, which `infra/root` creates with the other service repositories.
 - `runtime/` has one state for each rollup. It holds the release parameter, the EC2 host and its EBS volume, the public endpoint (CloudFront, WAF and ALB) and the alarms.
 
 | Account | `environment` | `rollup_version` | `dns_parameter_prefix` | Public URL |
@@ -18,7 +18,7 @@ The WAF blocks a body over 64 KiB, a request that the AWS common rule set matche
 
 ## Deploy
 
-`snapshot-deploy.yml` builds the image at a `v5-pinned` commit, applies both roots, restarts the service and checks that the public URL returns `pinned_block`.
+`snapshot-deploy.yml` builds the image at a `v5-pinned` commit, applies both roots, restarts the service and checks that the public URL returns `pinned_block`. Before the first run in an environment, apply `infra/root` at or after the commit that adds the snapshot ECR repository, because the foundation reads it.
 
 ```sh
 gh workflow run snapshot-deploy.yml -f environment=<env> -f rollup_version=<rollup_version> \
