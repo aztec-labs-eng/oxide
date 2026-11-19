@@ -6,6 +6,7 @@ import { getContractInstanceFromInstantiationParams } from '@aztec-labs/stdlib/c
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { unitOutput } from '../etherplan/unit_output.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import {
   address,
@@ -51,21 +52,8 @@ export async function publishChannel(args: string[]): Promise<void> {
         chain.genesisHash.toLowerCase(),
     'L1 network differs from the environment chain',
   );
-  const backend = run('bash', [
-    path.join(root, 'deployer/bash/etherplan/etherplan_backend_config.sh'),
-    'channel',
-    workspace,
-  ]).stdout.trim();
-  const etherplan = path.join(root, 'node_modules/etherplan/dist/cli.js');
   const project = path.join(root, 'etherplan/channel');
-  const output = record(
-    parseJson(
-      run(process.execPath, [etherplan, 'output', '--workspace', workspace, '--backend', backend], { cwd: project })
-        .stdout,
-      'channel output',
-    ),
-    'channel output',
-  );
+  const output = unitOutput('channel', workspace);
   const state = record(output.chain, 'channel chain');
   requireValue(
     Number(state.id) === chain.chainId && String(state.genesisHash).toLowerCase() === chain.genesisHash.toLowerCase(),

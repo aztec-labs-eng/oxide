@@ -110,10 +110,11 @@ fi
 "${deploy_cli[@]}" build_bridge_l1_contracts
 "${deploy_cli[@]}" build_l2_token
 
-backend_args=()
-backend=$(bash "$repo_root/deployer/bash/etherplan/etherplan_backend_config.sh" bridge "$workspace")
+backend_project=bridge
+backend_workspace=$workspace
+if [[ -n ${ETHERPLAN_ROOT_WORKSPACE:-} ]]; then backend_project=deployment; backend_workspace=$ETHERPLAN_ROOT_WORKSPACE; fi
+backend=$(bash "$repo_root/deployer/bash/etherplan/etherplan_backend_config.sh" "$backend_project" "$backend_workspace")
 if [[ -n $backend ]]; then
-  backend_args=(--backend "$backend")
   AWS_REGION=$(jq -er '.region' "$backend")
   export AWS_REGION
   # Script verification uses the backend confirmation policy.
@@ -249,7 +250,7 @@ plan_file="etherplan/bridge/.etherplan/$workspace/plan.json"
 if [[ -n ${BRIDGE_CURRENT_PORTAL:-} ]]; then
   "${deploy_cli[@]}" check_bridge_plan "$plan_file" "$BRIDGE_CURRENT_PORTAL"
 fi
-if jq -e '.signers.owner != null' "$plan_file" >/dev/null; then
+if [[ -z ${ETHERPLAN_ROOT_WORKSPACE:-} ]] && jq -e '.signers.owner != null' "$plan_file" >/dev/null; then
   : "${ETHERPLAN_OWNER:?ETHERPLAN_OWNER is required for subsidy policy calls}"
   (cd etherplan/bridge && node "$repo_root/node_modules/etherplan/dist/cli.js" schedule \
     --workspace "$workspace" --plan ".etherplan/$workspace/plan.json" \
@@ -257,8 +258,7 @@ if jq -e '.signers.owner != null' "$plan_file" >/dev/null; then
 fi
 "${deploy_cli[@]}" run_etherplan apply etherplan/bridge "$workspace" --pipeline "${variable_args[@]}"
 etherplan_output_file="$deployment_output_dir/etherplan.json"
-(cd etherplan/bridge && node "$repo_root/node_modules/etherplan/dist/cli.js" output \
-  --workspace "$workspace" "${backend_args[@]}") > "$etherplan_output_file"
+"${deploy_cli[@]}" run_etherplan output etherplan/bridge "$workspace" > "$etherplan_output_file"
 etherplan_portal=$(jq -er '.addresses["external:oxidePortal"]' "$etherplan_output_file")
 prover_subsidy=$(jq -er '.addresses["contract:proverSubsidy"]' "$etherplan_output_file")
 plain_withdrawal_executor=$(jq -er '.addresses["contract:plainWithdrawalExecutor"]' "$etherplan_output_file")

@@ -92,15 +92,7 @@ cp "$plan" "$output_dir/deployment-plan.json"
   > "$output_dir/post-apply-plan.log"
 cp "$plan" "$output_dir/verified-plan.json"
 
-backend_args=()
-backend=$(bash deployer/bash/etherplan/etherplan_backend_config.sh bridge-factory "$WORKSPACE")
-if [[ -n $backend ]]; then
-  backend_args=(--backend "$backend")
-  AWS_REGION=$(jq -er '.region' "$backend")
-  export AWS_REGION
-fi
-(cd etherplan/bridge-factory && node "$repo_root/node_modules/etherplan/dist/cli.js" output \
-  --workspace "$WORKSPACE" "${backend_args[@]}") > "$output_dir/etherplan-output.json"
+"${deploy_cli[@]}" run_etherplan output etherplan/bridge-factory "$WORKSPACE" > "$output_dir/etherplan-output.json"
 
 # build_refund_verifiers wrote these keys above and matched their verifiers to the checked-in ones.
 vk_sha256() { sha256sum "dist/refund_verifiers/keys/$1/vk" | cut -d' ' -f1; }

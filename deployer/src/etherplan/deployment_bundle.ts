@@ -1,8 +1,16 @@
 import { type NoirCompiledContract, loadContractArtifact } from '@aztec-labs/aztec.js/abi';
 import { getContractClassFromArtifact } from '@aztec-labs/stdlib/contract';
 
-import { type PreparedResource, type WorkspaceLink, graph, loadArtifacts, loadSpec, prepareResources } from 'etherplan';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  type PreparedResource,
+  compileProjectFile,
+  graph,
+  loadArtifacts,
+  loadProject,
+  prepareResources,
+  transactionFor,
+} from 'etherplan';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createPublicClient, createTestClient, http, keccak256 } from 'viem';
 
@@ -16,7 +24,6 @@ import {
   parseBridgeWithdrawalExecutorInputs,
   parseFpcFunderInputs,
 } from '../bridge/withdrawal_executor_pins.js';
-import { channelUnit } from '../channel/channel_record.js';
 import { compileSpec } from '../feature/etherplan_spec.js';
 import { computeFeaturePins, pinVariables } from '../feature/feature_pins.js';
 import { declaredVariables, readFeatureSeedFile } from '../feature/feature_seed.js';
@@ -41,13 +48,14 @@ import {
 import { deployEnvironment } from '../lib/environment.js';
 import { registryL2 } from '../lib/l2.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
-import { readCurrent, s3Store } from '../lib/unit_record.js';
-import { accountsUnit } from '../names/accounts.js';
-import { ethpvars, liveCodeHash, nameOwner } from '../names/common.js';
+import { ethpvars, nameOwner } from '../names/common.js';
 import { nameCoreRows, readNameCoreSeed } from '../names/name_core.js';
+import { connectRootUnits, rootUnitKey } from './root_connections.js';
+import { type RootUnit, writeRootProject } from './root_project.js';
+import { checkUnitOwnership } from './unit_writer.js';
 
 type Json = Record<string, unknown>;
-type Unit = {
+type Unit = RootUnit & {
   key: string;
   project: string;
   id: string;
@@ -55,7 +63,6 @@ type Unit = {
   varFiles: string[];
   vars: string[];
   resources: PreparedResource[];
-  backendFile?: string;
 };
 type BridgeBinding = FeatureBridgeInputs & {
   id: string;
@@ -68,52 +75,12 @@ const save = (file: string, value: unknown) =>
 const cli = (...args: string[]) => run(process.execPath, [path.join(root, 'deployer/dist/cli.js'), ...args]).stdout;
 const same = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
 
-// Links describe real prepared addresses. They do not create catalog references or deployment evidence.
-export function preparedLinks(units: Pick<Unit, 'key' | 'resources'>[]): WorkspaceLink[] {
-  const producers = new Map<string, WorkspaceLink['producer']>();
-  for (const unit of units)
-    for (const resource of unit.resources) {
-      const at =
-        resource.kind === 'contract' && resource.initcode
-          ? resource.address
-          : resource.kind === 'call' && resource.before.absent
-            ? resource.after.address
-            : undefined;
-      if (at) producers.set(at.toLowerCase(), { unit: unit.key, resource: resource.id });
-    }
-  const links: WorkspaceLink[] = [];
-  for (const unit of units)
-    for (const resource of unit.resources) {
-      if (resource.kind === 'external') {
-        const producer = producers.get(resource.address.toLowerCase());
-        if (producer && producer.unit !== unit.key)
-          links.push({ consumer: { unit: unit.key, resource: resource.id }, producer });
-        continue;
-      }
-      const visit = (value: unknown, location: string): void => {
-        if (Array.isArray(value)) value.forEach((item, index) => visit(item, `${location}.${index}`));
-        else if (value && typeof value === 'object')
-          for (const [key, item] of Object.entries(value)) visit(item, `${location}.${key}`);
-        else if (typeof value === 'string') {
-          const producer = producers.get(value.toLowerCase());
-          if (producer && producer.unit !== unit.key)
-            links.push({ consumer: { unit: unit.key, resource: resource.id, location }, producer });
-        }
-      };
-      visit(
-        resource.kind === 'contract' ? resource.inputs : resource.args,
-        resource.kind === 'contract' ? 'inputs' : 'args',
-      );
-    }
-  return links;
-}
-
-// The caller prepares actual L2 tokens in parallel with phase A. Phase B rediscovers and verifies them read-only.
+// Verify the off-chain inputs, then assemble every selected L1 module into one root.
 export async function prepareDeploymentBundle(args: string[]): Promise<void> {
-  const [phase, requestFile, outputDirectory, bucket, ...extra] = args;
+  const [requestFile, outputDirectory, bucket, ...extra] = args;
   requireValue(
-    (phase === 'A' || phase === 'B') && requestFile && outputDirectory && bucket && extra.length === 0,
-    'usage: prepare_deployment_bundle {A|B} REQUEST_JSON OUTPUT_DIR RELEASE_BUCKET',
+    requestFile && outputDirectory && bucket && extra.length === 0,
+    'usage: prepare_deployment_bundle REQUEST_JSON OUTPUT_DIR RELEASE_BUCKET',
   );
   const request = json(requestFile);
   const { name: environment, chain } = deployEnvironment();
@@ -130,7 +97,6 @@ export async function prepareDeploymentBundle(args: string[]): Promise<void> {
   requireValue(Array.isArray(featureIds) && featureIds.every(id => typeof id === 'string'), 'invalid feature IDs');
   const units: Unit[] = [];
   const gates: Json = {};
-  const store = s3Store(bucket, environment);
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const l1 = createPublicClient({ transport: http(rpc) });
   requireValue(
@@ -148,6 +114,7 @@ export async function prepareDeploymentBundle(args: string[]): Promise<void> {
     values: Json,
     vars: string[] = [],
     extraFiles: string[] = [],
+    extraSource?: string,
   ): Promise<Unit> {
     const projectDirectory = path.join(root, 'etherplan', project);
     const file = output(`${project.replaceAll('/', '-')}-${id}`, 'variables.ethpvars');
@@ -155,46 +122,51 @@ export async function prepareDeploymentBundle(args: string[]): Promise<void> {
     writeFileSync(file, ethpvars(Object.fromEntries(Object.entries(values).filter(([name]) => declared.has(name)))), {
       mode: 0o600,
     });
-    return addFile(project, id, file, vars, extraFiles);
+    return addFile(project, id, file, vars, extraFiles, extraSource);
   }
 
-  async function addFile(project: string, id: string, file: string, vars: string[] = [], extraFiles: string[] = []) {
+  async function addFile(
+    project: string,
+    id: string,
+    file: string,
+    vars: string[] = [],
+    extraFiles: string[] = [],
+    extraSource?: string,
+  ) {
     const projectDirectory = path.join(root, 'etherplan', project);
-    const complete = await loadSpec(path.join(projectDirectory, 'main.ethp'), {
+    let source = projectDirectory;
+    if (extraSource) {
+      source = path.dirname(output(`${project.replaceAll('/', '-')}-${id}`, 'source/main.ethp'));
+      for (const name of readdirSync(projectDirectory).filter(name => name.endsWith('.ethp') && name !== 'rows.ethp'))
+        writeFileSync(path.join(source, name), readFileSync(path.join(projectDirectory, name)));
+      writeFileSync(path.join(source, 'rows.ethp'), extraSource);
+    }
+    const variableInputs = {
       workspace: `${environment}__${id}`,
       varFiles: [file, ...extraFiles],
       vars,
-    });
-    // Compile has already substituted project variables. Keep the original file to preserve every salt derivation.
-    const backendFile = run('bash', [
-      'deployer/bash/etherplan/etherplan_backend_config.sh',
-      project,
-      `${environment}__${id}`,
-    ]).stdout.trim();
-    if (backendFile && !readMarker(projectDirectory, `${environment}__${id}`))
-      cli(
-        'run_etherplan',
-        'init',
-        projectDirectory,
-        `${environment}__${id}`,
-        '--var-file',
-        file,
-        ...extraFiles.flatMap(file => ['--var-file', file]),
-        ...vars.flatMap(value => ['--var', value]),
-      );
+    };
+    const loaded = extraSource
+      ? await compileProjectFile(path.join(source, 'main.ethp'), variableInputs)
+      : await loadProject(path.join(source, 'main.ethp'), variableInputs);
+    const complete = loaded.spec;
     const unit: Unit = {
-      key: `unit_${project.replaceAll('/', '_').replaceAll('-', '_')}_${id.replaceAll('-', '_')}`,
+      key: rootUnitKey(project, id),
+      directory: projectDirectory,
+      values: Object.fromEntries(loaded.variables.map(variable => [variable.name, variable.value])),
       project,
       id,
       workspace: `${environment}__${id}`,
       varFiles: [file, ...extraFiles],
       vars,
-      resources: prepareResources(
-        complete,
-        graph(complete),
-        await loadArtifacts(complete, path.join(projectDirectory, 'main.ethp')),
-      ).resources,
-      ...(backendFile ? { backendFile } : {}),
+      resources: extraSource
+        ? []
+        : prepareResources(
+            complete,
+            graph(complete as Parameters<typeof graph>[0]),
+            await loadArtifacts(complete as Parameters<typeof graph>[0], path.join(projectDirectory, 'main.ethp')),
+          ).resources,
+      ...(extraSource ? { extraSource } : {}),
     };
     units.push(unit);
     return unit;
@@ -204,9 +176,16 @@ export async function prepareDeploymentBundle(args: string[]): Promise<void> {
     requireValue(found, `missing ${unit.id}/${id}`);
     return found.address;
   };
-  if (phase === 'A') {
+  {
     const file = output(factoryId, 'factory.ethpvars');
-    cli('prepare_bridge_factory_inputs', factoryId, environment, file, bucket);
+    const factoryInputs = cli('prepare_bridge_factory_inputs', factoryId, environment, file, bucket);
+    const factoryInputFile = output(factoryId, 'inputs.json');
+    writeFileSync(factoryInputFile, factoryInputs);
+    process.env.BRIDGE_FACTORY_PREDICTION = cli(
+      'predict_bridge_factory',
+      factoryInputFile,
+      output(factoryId, 'prediction.json'),
+    );
     await addFile('bridge-factory', factoryId, file);
     if (request.accountsId) {
       const id = parseUnitId('accounts', request.accountsId),
@@ -248,7 +227,8 @@ export async function prepareDeploymentBundle(args: string[]): Promise<void> {
       cli('build_feature_l1_contracts', path.join(featureDirectory, 'inputs.json'));
       await addFile(`features/${seed.project}`, id, file);
     }
-  } else {
+  }
+  {
     const bindings: Record<string, BridgeBinding> = {};
     for (const [key, value] of Object.entries(bridgeIds)) {
       const id = parseUnitId('bridge', value);
@@ -281,7 +261,23 @@ export async function prepareDeploymentBundle(args: string[]): Promise<void> {
       });
       const tokenFile = output(id, 'token.json');
       save(tokenFile, { address: token, classId, immutables, locked: true, verifiedAt: 'checkpointed' });
-      const portal = await simulatePortal(inputs, token, rpc);
+      const factoryUnit = units.find(unit => unit.project === 'bridge-factory')!;
+      const portal = await simulatePortal(inputs, token, rpc, async localRpc => {
+        for (const resource of factoryUnit.resources) {
+          if (resource.kind !== 'contract' || !resource.initcode) continue;
+          if (run('cast', ['code', resource.address, '--rpc-url', localRpc]).stdout.trim() !== '0x') continue;
+          const tx = transactionFor(resource);
+          run('cast', [
+            'send',
+            tx.to,
+            tx.data,
+            '--rpc-url',
+            localRpc,
+            '--private-key',
+            '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80',
+          ]);
+        }
+      });
       const factory = record(inputs.factoryBindings, 'factory bindings');
       const creator = await add('portal', id, {
         chainId: chain.chainId,
@@ -294,6 +290,8 @@ export async function prepareDeploymentBundle(args: string[]): Promise<void> {
         rate: inputs.rate,
         globalLimit: inputs.globalLimit,
       });
+      creator.values.portalCodeHash = portal.codeHash;
+      creator.extraSource = `variable "portalCodeHash" {\n type = bytes32\n}\nresource "contract" "portal" {\n artifact = "../../dist/l1_contracts/artifacts/OxidePortal.sol/OxidePortal.json"\n address = var.portal\n code_hash = var.portalCodeHash\n created_by = calls.deployPortal\n}\n`;
       gates[creator.key] = { reportFile: tokenFile, chainId: String(chain.chainId), rollup: inputs.rollup };
       const executorInputs = parseBridgeWithdrawalExecutorInputs(inputs.withdrawalExecutor);
       const funderInputs = parseFpcFunderInputs(inputs.fpcFunder);
@@ -404,13 +402,13 @@ export async function prepareDeploymentBundle(args: string[]): Promise<void> {
         const coreId = parseUnitId('nameCore', request.nameCoreId);
         const accountsId = parseUnitId('accounts', request.accountsId),
           channelId = parseUnitId('channel', request.channelId);
-        const accounts = readCurrent(store, accountsUnit, accountsId),
-          channel = readCurrent(store, channelUnit, channelId);
-        requireValue(accounts && channel, 'phase B requires verified accounts and channel revisions');
+        const accounts = units.find(unit => unit.project === 'accounts' && unit.id === accountsId),
+          channel = units.find(unit => unit.project === 'channel' && unit.id === channelId);
+        requireValue(accounts && channel, 'complete root requires accounts and channel');
         const core = readNameCoreSeed(environment, coreId).seed;
         const fee = Object.values(bindings).find(binding => same(binding.underlying, core.feeTokenAddress));
         requireValue(fee, 'name-core fee token has no prepared bridge');
-        requireValue(same(name, accounts.record.owner), 'name owner differs from accounts');
+        requireValue(same(name, String(accounts.values.owner)), 'name owner differs from accounts');
         const rows = Object.fromEntries(
           Object.entries(bindings).map(([key, binding]) => [
             key,
@@ -422,56 +420,64 @@ export async function prepareDeploymentBundle(args: string[]): Promise<void> {
             },
           ]),
         );
-        writeFileSync(
-          path.join(root, 'etherplan/name-core/rows.ethp'),
-          nameCoreRows(rows, channel.record.executor, core.sweepGasCeilings),
-          { mode: 0o600 },
+        const accountSpec = compileSpec(
+          accounts.directory,
+          accounts.workspace,
+          accounts.varFiles
+            .flatMap(file => ['--var-file', file])
+            .concat(accounts.vars.flatMap(value => ['--var', value])),
         );
-        await add('name-core', coreId, {
-          ...core,
-          chainId: chain.chainId,
-          owner: name,
-          mixer: etherplanMixer(environment, 'nameCore', coreId),
-          nameRegistryAddress: accounts.record.contracts.nameRegistry,
-          nameRegistryCodeHash: liveCodeHash(accounts.record.contracts.nameRegistry, rpc),
-          accountFactoryAddress: accounts.record.contracts.accountFactory,
-          accountFactoryCodeHash: liveCodeHash(accounts.record.contracts.accountFactory, rpc),
-          aztecRegistryAddress: chain.registryAddress,
-          aztecRegistryCodeHash: chain.registryCodeHash,
-          initialBeneficiary: name,
-          rollupVersion,
-          forwardingTableAddress: resourceAddress(table, 'forwardingTable'),
-          feeTokenFunder: fee.fpcFunder,
-        });
+        for (const contract of accountSpec.contracts) contract.creationProofMode = 'pinned-runtime';
+        const accountPins = await computeFeaturePins(accountSpec, rpc);
+        await add(
+          'name-core',
+          coreId,
+          {
+            ...core,
+            chainId: chain.chainId,
+            owner: name,
+            mixer: etherplanMixer(environment, 'nameCore', coreId),
+            nameRegistryAddress: resourceAddress(accounts, 'nameRegistry'),
+            nameRegistryCodeHash: accountPins.nameRegistry!.codeHash,
+            accountFactoryAddress: resourceAddress(accounts, 'accountFactory'),
+            accountFactoryCodeHash: accountPins.accountFactory!.codeHash,
+            aztecRegistryAddress: chain.registryAddress,
+            aztecRegistryCodeHash: chain.registryCodeHash,
+            initialBeneficiary: name,
+            rollupVersion,
+            forwardingTableAddress: resourceAddress(table, 'forwardingTable'),
+            feeTokenFunder: fee.fpcFunder,
+          },
+          [],
+          [],
+          nameCoreRows(
+            rows,
+            { address: resourceAddress(channel, 'operationExecutor'), codeHash: operationCodeHash() },
+            core.sweepGasCeilings,
+          ),
+        );
       }
     }
   }
-  const descriptor = {
-    phase,
-    units: units.map(unit => ({
-      key: unit.key,
-      projectDirectory: `etherplan/${unit.project}`,
-      workspace: unit.workspace,
-      varFiles: unit.varFiles,
-      vars: unit.vars,
-      ...(unit.backendFile ? { backendFile: unit.backendFile } : {}),
-    })),
-    links: preparedLinks(units),
-    lockedTokens: gates,
-  };
-  save(path.join(directory, 'phase.json'), descriptor);
-  console.log(path.join(directory, 'phase.json'));
+  const deploymentId = stringField(request.deploymentId, 'deploymentId', /^[a-z0-9][a-z0-9-]*$/);
+  const workspace = `${environment}__${deploymentId}`;
+  for (const unit of units) checkUnitOwnership(unit.project, unit.id, bucket, environment, workspace);
+  const rootDirectory = path.join(root, 'etherplan/deployment/.etherplan', workspace, 'source');
+  let beneficiaryRow: string | undefined, feeRow: string | undefined;
+  if (request.forwardingTableId)
+    beneficiaryRow = readForwardingTableSeed(environment, String(request.forwardingTableId)).seed.beneficiaryRow;
+  if (request.nameCoreId) {
+    const feeToken = readNameCoreSeed(environment, String(request.nameCoreId)).seed.feeTokenAddress;
+    feeRow = Object.keys(bridgeIds).find(key =>
+      same(readSeedDocument(environment, String(bridgeIds[key]), factoryId).deployment.underlyingAddress, feeToken),
+    );
+  }
+  await connectRootUnits(units, environment, bridgeIds as Record<string, string>, beneficiaryRow, feeRow);
+  await writeRootProject(rootDirectory, chain.chainId, units);
+  save(path.join(directory, 'root.json'), { projectDirectory: rootDirectory, workspace, lockedTokens: gates });
+  console.log(path.join(directory, 'root.json'));
 }
 
-function readMarker(project: string, workspace: string): boolean {
-  try {
-    readFileSync(path.join(project, '.etherplan', workspace, 'backend-init.json'));
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
-    throw error;
-  }
-}
 function operationCodeHash(): string {
   const artifact = json(path.join(root, 'dist/l1_contracts/artifacts/OperationExecutor.sol/OperationExecutor.json'));
   const runtime = stringField(

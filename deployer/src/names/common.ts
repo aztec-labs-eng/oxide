@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { unitOutput } from '../etherplan/unit_output.js';
 import { resolve } from '../lib/aws_param_helpers.js';
 import { address, bytes32, output, parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
 import { catalogPath, publishCatalogFile } from '../lib/s3_catalog_store.js';
@@ -70,20 +71,7 @@ export type ReleaseOutput = { chainId: number; genesisHash: string; addresses: R
 export function releaseAddresses(project: string, workspace: string, rpcUrl: string): ReleaseOutput {
   requireValue(/^[a-z][a-z0-9-]*$/.test(project), 'invalid Etherplan project');
   requireValue(/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(workspace), 'invalid Etherplan workspace');
-  const directory = path.join(root, 'etherplan', project);
-  const etherplan = path.join(root, 'node_modules/etherplan/dist/cli.js');
-  const backend = output('bash', [
-    path.join(root, 'deployer/bash/etherplan/etherplan_backend_config.sh'),
-    project,
-    workspace,
-  ]);
-  if (backend) process.env.AWS_REGION = output('jq', ['-er', '.region', backend]);
-  const raw = output(
-    process.execPath,
-    [etherplan, 'output', '--workspace', workspace, ...(backend ? ['--backend', backend] : [])],
-    directory,
-  );
-  const result = record(parseJson(raw, `${project} output`), `${project} output`);
+  const result = unitOutput(project, workspace);
   const chain = record(result.chain, `${project} chain`);
   const chainId = Number(chain.id);
   const genesisHash = stringField(chain.genesisHash, `${project} genesis hash`, bytes32);
@@ -121,7 +109,9 @@ export function replacedContracts(previous: Json | undefined, next: Record<strin
   if (!previous) return {};
   return Object.fromEntries(
     Object.entries(next)
-      .filter(([name, at]) => typeof previous[name] === 'string' && String(previous[name]).toLowerCase() !== at.toLowerCase())
+      .filter(
+        ([name, at]) => typeof previous[name] === 'string' && String(previous[name]).toLowerCase() !== at.toLowerCase(),
+      )
       .map(([name, at]) => [name, { from: previous[name], to: at }]),
   );
 }
@@ -165,7 +155,8 @@ function planResources(file: string): Json[] {
 const permanentContracts: Partial<Record<NameProject, { ids: string[]; reason: string }>> = {
   accounts: {
     ids: ['contract:nameRegistry', 'contract:accountFactory'],
-    reason: 'the NameRegistry and account factory are fixed for this accounts ID, so changing them needs a new accounts ID',
+    reason:
+      'the NameRegistry and account factory are fixed for this accounts ID, so changing them needs a new accounts ID',
   },
   'forwarding-table': {
     ids: ['contract:forwardingTable'],
@@ -199,7 +190,10 @@ export function requirePermanentAccountsContracts(resources: Json[]): void {
 export function reviewNamesPlan(args: string[]): void {
   const [project, file, pinsFile, ...extra] = args;
   requireValue(
-    project && file && extra.length === 0 && (nameProjects as readonly string[]).includes(project) &&
+    project &&
+      file &&
+      extra.length === 0 &&
+      (nameProjects as readonly string[]).includes(project) &&
       (project === 'accounts') === Boolean(pinsFile),
     'usage: review_names_plan {accounts|name-core|forwarding-table} PLAN_JSON [ACCOUNT_FACTORY_PINS_JSON]',
   );
@@ -223,7 +217,9 @@ export function reviewNamesPlan(args: string[]): void {
       .join(', ')}`,
   );
   const contracts = resources.filter(value => String(value.id).startsWith('contract:'));
-  const addresses = contracts.map(value => stringField(value.address, `${String(value.id)} address`, address).toLowerCase());
+  const addresses = contracts.map(value =>
+    stringField(value.address, `${String(value.id)} address`, address).toLowerCase(),
+  );
   requireValue(new Set(addresses).size === addresses.length, `${project} plan has duplicate contract addresses`);
   console.log(
     JSON.stringify(
@@ -292,7 +288,12 @@ function lower(value: unknown): unknown {
 export function namesPlanInputs(args: string[]): void {
   const [project, file, recordedFile, out, ...extra] = args;
   requireValue(
-    project && file && recordedFile && out && extra.length === 0 && (nameProjects as readonly string[]).includes(project),
+    project &&
+      file &&
+      recordedFile &&
+      out &&
+      extra.length === 0 &&
+      (nameProjects as readonly string[]).includes(project),
     'usage: names_plan_inputs {accounts|name-core|forwarding-table} PLAN_JSON RECORDED_CALLS_JSON OUTPUT_VARS',
   );
   const recorded = readJson(recordedFile, 'recorded call values');

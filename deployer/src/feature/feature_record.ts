@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { type DeploymentProof, bridgeUnit } from '../bridge/bridge_receipt.js';
+import { unitOutput } from '../etherplan/unit_output.js';
 import {
   address,
   bytes32,
@@ -27,13 +28,13 @@ import {
   parseRevisionRef,
   publishRevision,
   readCurrent,
-  requireAnchor,
   readRecord,
+  requireAnchor,
   requireDependency,
   s3Store,
 } from '../lib/unit_record.js';
-import { type FeatureSeed, parseFeatureSeed, readFeatureSeedFile, withFeatureBridges } from './feature_seed.js';
 import { readFeatureInputs } from './feature_pins.js';
+import { type FeatureSeed, parseFeatureSeed, readFeatureSeedFile, withFeatureBridges } from './feature_seed.js';
 
 // A contract the feature deployed: its address, runtime hash and creation transaction, and the contracts that its
 // constructor created, by getter.
@@ -241,25 +242,7 @@ export function publishFeature(args: string[]): void {
   const seed = withFeatureBridges(file, prepared as Record<string, string>);
   requireValue(seed.project === inputs.project, 'feature project differs from its seed file');
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
-  const backend = run('bash', [
-    path.join(root, 'deployer/bash/etherplan/etherplan_backend_config.sh'),
-    `features/${inputs.project}`,
-    inputs.workspace,
-  ]).stdout.trim();
-  const etherplan = path.join(root, 'node_modules/etherplan/dist/cli.js');
-  const output = record(
-    parseJson(
-      run(
-        process.execPath,
-        [etherplan, 'output', '--workspace', inputs.workspace, ...(backend ? ['--backend', backend] : [])],
-        {
-          cwd: inputs.directory,
-        },
-      ).stdout,
-      'feature output',
-    ),
-    'feature output',
-  );
+  const output = unitOutput(`features/${inputs.project}`, inputs.workspace);
   const state = record(output.chain, 'feature chain');
   requireValue(
     Number(state.id) === chain.chainId && String(state.genesisHash).toLowerCase() === chain.genesisHash.toLowerCase(),

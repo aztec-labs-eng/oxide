@@ -1,3 +1,4 @@
+import { requireRootOwnership } from '../etherplan/root_ownership.js';
 import { hex64, record, requireValue, stringField } from './commands.js';
 import { deployEnvironment } from './environment.js';
 import {
@@ -35,6 +36,7 @@ export type Envelope = {
   anchorSha256: string;
   previous: CatalogRef | null;
   requires: Requires;
+  etherplanRoot?: { workspace: string };
 };
 const envelopeFields: readonly string[] = [
   'kind',
@@ -44,6 +46,7 @@ const envelopeFields: readonly string[] = [
   'anchorSha256',
   'previous',
   'requires',
+  'etherplanRoot',
 ];
 
 export type UnitRecord<B> = Envelope & B & Json;
@@ -279,6 +282,16 @@ export function parseRecord<B>(
     requireValue(parsed.id === id, `${id} previous names another unit`);
     previous = parsed.ref;
   }
+  const rootOwner =
+    r.etherplanRoot === undefined
+      ? undefined
+      : {
+          workspace: stringField(
+            record(r.etherplanRoot, 'root ownership').workspace,
+            'root ownership workspace',
+            /^[A-Za-z0-9][A-Za-z0-9_-]*$/,
+          ),
+        };
   const requires = parseRequires(r.requires, environment);
   const parsed = spec.parseBody(r, { kind: spec.kind, id, environment, stage, previous, requires });
   const anchor = stringField(r.anchorSha256, `${id} anchorSha256`, hex64);
@@ -289,6 +302,7 @@ export function parseRecord<B>(
     environment,
     stage,
     anchorSha256: anchor,
+    ...(rootOwner ? { etherplanRoot: rootOwner } : {}),
     previous,
     requires,
     ...body(r),
@@ -371,6 +385,11 @@ export function buildRecord<B>(
     anchorSha256: anchorSha256(spec, candidate, candidate.requires),
     previous,
     requires: candidate.requires,
+    ...(['bridgeFactory', 'bridge', 'channel', 'accounts', 'nameCore', 'forwardingTable', 'feature'].includes(
+      spec.kind,
+    ) && process.env.ETHERPLAN_ROOT_WORKSPACE
+      ? { etherplanRoot: { workspace: process.env.ETHERPLAN_ROOT_WORKSPACE } }
+      : {}),
     ...body(candidate),
   };
   parseRecord(spec, value, environment);
@@ -393,6 +412,8 @@ export function planRevision<B>(
   options: RevisionOptions<B> = {},
 ): { current?: Current<B>; value?: Json } {
   const current = readCurrent(store, spec, id);
+  if (['bridgeFactory', 'bridge', 'channel', 'accounts', 'nameCore', 'forwardingTable', 'feature'].includes(spec.kind))
+    requireRootOwnership(current?.record, process.env.ETHERPLAN_ROOT_WORKSPACE);
   if (options.expected !== undefined) {
     requireValue(sameRef(current?.ref, options.expected), `${id} moved since preparation`);
   }

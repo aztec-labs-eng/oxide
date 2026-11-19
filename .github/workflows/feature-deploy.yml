@@ -7,12 +7,17 @@ on:
         value: ${{ jobs.deploy.outputs.ref }}
     inputs:
       verify_only:
-        description: Verify and publish a completed shared deployment without L1 sends
+        description: Verify and publish a completed root without L1 sends
         required: false
         type: boolean
         default: false
+      root_workspace:
+        description: Workspace of the complete Etherplan deployment root
+        required: false
+        type: string
+        default: ''
       workspace_plan_hash:
-        description: Hash returned by the successful shared send phase
+        description: Hash returned by the successful complete root send
         required: false
         type: string
         default: ''
@@ -33,12 +38,17 @@ on:
   workflow_dispatch:
     inputs:
       verify_only:
-        description: Verify and publish a completed shared deployment without L1 sends
+        description: Verify and publish a completed root without L1 sends
         required: false
         type: boolean
         default: false
+      root_workspace:
+        description: Workspace of the complete deployment root
+        required: false
+        type: string
+        default: ''
       workspace_plan_hash:
-        description: Hash returned by the successful shared send phase
+        description: Hash returned by the successful complete root send
         required: false
         type: string
         default: ''
@@ -79,6 +89,7 @@ jobs:
     env:
       ETHERPLAN_REQUIRE_BACKEND: '1'
       ETHERPLAN_VERIFY_ONLY: ${{ inputs.verify_only && '1' || '0' }}
+      ETHERPLAN_ROOT_WORKSPACE: ${{ inputs.root_workspace }}
       ETHERPLAN_WORKSPACE_PLAN_HASH: ${{ inputs.workspace_plan_hash }}
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       FEATURE_ID: ${{ inputs.feature_id }}
@@ -121,7 +132,7 @@ jobs:
           - name: Restore Aztec toolchain
             uses: ./.github/actions/setup-aztec-toolchain
             with:
-              install-node: "false"
+              install-node: 'false'
           - name: Set up L1 dependencies
             uses: ./.github/actions/setup-l1-dependencies
 

@@ -31,17 +31,18 @@ gh workflow run deploy-oxide.yml --ref main \
 The inputs:
 
 ```yaml
-environment: <environment>          # the GitHub environment
-deployment_type: oxide-app          # oxide-bridge: bridge factory, bridge and fleet only
-channel: false                      # oxide-bridge only: also add a channel; always on for oxide-app
-unit_tag: <tag>                     # every unit gets <prefix>-<tag> unless overridden
-bridge_ids: dai=brg-dai-v4          # oxide-app only: keep an existing bridge for a row; a row defaults to brg-<row>-<tag>
-bridge_key: dai                     # oxide-bridge only: the key that feature seeds use for the bridge
-features: sky                       # optional: deploy and list features; a key defaults to fea-<key>-<tag>
-publication: manifest|plan|entry    # plan:     deploy and check the units, save nothing
-                                    # entry:    also save the deployment record
-                                    # manifest: also publish the manifests
-version_bump: patch                 # minor: start a new minor version label
+environment: <environment> # the GitHub environment
+deployment_type: oxide-app # oxide-bridge: bridge factory, bridge and fleet only
+channel: false # oxide-bridge only: also add a channel; always on for oxide-app
+unit_tag: <tag> # every unit gets <prefix>-<tag> unless overridden
+bridge_ids: dai=brg-dai-v4 # oxide-app only: keep an existing bridge for a row; a row defaults to brg-<row>-<tag>
+bridge_key: dai # oxide-bridge only: the key that feature seeds use for the bridge
+features: sky # optional: deploy and list features; a key defaults to fea-<key>-<tag>
+publication:
+  manifest|plan|entry # plan:     deploy and check the units, save nothing
+  # entry:    also save the deployment record
+  # manifest: also publish the manifests
+version_bump: patch # minor: start a new minor version label
 ```
 
 `plan` is not a dry run. It deploys every unit; only the deployment record and
@@ -60,41 +61,32 @@ Each arrow points from a job to one that waits for it.
 
 ```mermaid
 flowchart LR
-  pre[Preflight] --> host[Enclave build]
-  pre --> img[Registrar and router images]
-  pre --> acc[Accounts]
-  pre --> rimg[Resolver image]
-  host --> bfc[Bridge factory]
-  bfc --> brg[Bridges, one at a time]
-  bfc --> chn[Channel]
-  bfc --> flt[Fleet]
-  host --> flt
-  img --> flt
-  brg --> ftb[Forwarding table]
-  acc --> nc[Name-core]
-  ftb --> nc
-  bfc --> rf[Resolver foundation]
-  nc --> rop[Resolver operator]
-  ftb --> rop
-  chn --> rop
-  rf --> rop
-  rimg --> rop
-  brg --> fea[Features, one at a time]
-  fea --> cmp
-  brg --> cmp[Compose and check]
-  flt --> cmp
-  chn --> cmp
-  rop --> cmp
-  cmp --> rev{{Approve deployment}}
-  rev --> save[Save to catalog]
-  save --> pub[Publish manifests]
+  pre[Preflight] --> host[Enclave and host release]
+  pre --> images[Images and resolver preparation]
+  host --> predict[Factory prediction]
+  predict --> tokens[Locked L2 tokens]
+  pre --> broadcaster[L2 broadcaster]
+  tokens --> root[Complete L1 root plan and apply]
+  broadcaster --> root
+  host --> root
+  root --> views[Verify and publish unit views]
+  views --> fleet[Fleet registration and verification]
+  images --> fleet
+  views --> operator[Resolver operator]
+  images --> operator
+  fleet --> compose[Compose and check]
+  operator --> compose
+  views --> compose
+  compose --> approve{Approve deployment}
+  approve --> entry[Save entry]
+  entry --> manifests[Publish manifests]
 ```
 
-An app deploys the bridge of each forwarding-table row, then the forwarding table writes the rows. Name-core then approves the table on its SIPA factory, adds the fee token's FPC funder as a registration beneficiary and deploys the deposit subsidy of each row. The bridge factory step deploys the factory that the bridge seeds name. It is skipped when that factory already has a record with the PCR0 of the run's enclave build; a record with another PCR0 stops the run. A new factory deploys its TeeRegistry with the PCR0 of the host release that the run built.
+The complete root includes the selected factory, accounts, channel executor, Portals, bridge periphery, features, forwarding table and name-core. It uses one state and journal. Constructor rows initialize a fresh forwarding table. Name-core's approvals precede activation. `oxide-bridge` omits the name units and resolver; its channel is optional.
 
-An `oxide-bridge` run deploys one bridge and skips accounts, name-core, the forwarding table and the resolver.
+Tokens bind predicted addresses before the L1 contracts exist. The root checks their locked instances at the checkpointed L2 tip before planning and before apply. Unit jobs then verify the successful root result and publish records. They send no independent L1 deployment transactions. Independent images, funding and resolver preparation can run earlier.
 
-A feature binds the current revisions of its bridges, so the features deploy after the bridges. A run without `features` skips them.
+Use fresh dev unit IDs and a fresh deployment root workspace for the first run. Existing per-unit state is not imported automatically. The owning root workspace is recorded on each unit. Later standalone unit writers must use the complete root.
 
 ## 3. Approve the gates
 
@@ -158,9 +150,9 @@ gh workflow run relayer-deploy.yml --ref main \
 ```
 
 ```yaml
-relayer_id: rly-<name>        # stable; it names the relayer's host, signer and state
-major_version: <major>        # which v<major>/<environment>/releases.json to read
-portal: <portal-address>      # the Portal to pin; must be in that releases.json
+relayer_id: rly-<name> # stable; it names the relayer's host, signer and state
+major_version: <major> # which v<major>/<environment>/releases.json to read
+portal: <portal-address> # the Portal to pin; must be in that releases.json
 ```
 
 The relayer serves every listed Portal on the pinned Portal's L2. To narrow
@@ -185,8 +177,7 @@ manifest label stays the same.
 
 ## If a run fails
 
-Fix the cause and dispatch the same inputs again. Units that finished are
-reused; the run picks up where it stopped.
+Fix the cause and dispatch the same complete root inputs again. The root recovers an unfinished saved plan before creating a fresh plan. Changed compiled inputs stop recovery until the original reviewed source is restored. Keep the original plan and journal. After success, unchanged resources are verified and send no new transactions. Unit publication requires the complete successful root hash.
 
 ## Next
 

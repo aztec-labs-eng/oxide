@@ -2,14 +2,14 @@
 set -euo pipefail
 
 usage() {
-  echo 'usage: run_etherplan {init|plan|apply|verify|all|status} SPEC_DIRECTORY [WORKSPACE] [--reconfigure] [--parallel] [--pipeline] [--var name=value] [--var-file path.ethpvars]...' >&2
+  echo 'usage: run_etherplan {init|plan|apply|verify|all|status|output} SPEC_DIRECTORY [WORKSPACE] [--reconfigure] [--parallel] [--pipeline] [--var name=value] [--var-file path.ethpvars]...' >&2
   exit 2
 }
 
 [[ $# -ge 2 ]] || usage
 phase=$1
 case "$phase" in
-  init|plan|apply|verify|all|status) ;;
+  init|plan|apply|verify|all|status|output) ;;
   *) usage ;;
 esac
 
@@ -69,7 +69,7 @@ etherplan="$repo_root/node_modules/etherplan/dist/cli.js"
 : "${ETH_RPC_URL:?ETH_RPC_URL is required}"
 backend_args=()
 # The project is the spec directory below etherplan/, such as bridge or features/sky.
-project=$(basename "$spec_dir")
+project=${ETHERPLAN_PROJECT:-$(basename "$spec_dir")}
 if [[ $spec_dir == "$repo_root/etherplan/features/"* ]]; then
   project=${spec_dir#"$repo_root/etherplan/"}
 fi
@@ -78,6 +78,25 @@ if [[ -z ${ETHERPLAN_OWNER_ROLE:-} ]]; then
     bridge|portal|features/migration) export ETHERPLAN_OWNER_ROLE=portalOwner ;;
     accounts|name-core|forwarding-table) export ETHERPLAN_OWNER_ROLE=nameOwner ;;
   esac
+fi
+if [[ ${ETHERPLAN_VERIFY_ONLY:-0} == 1 && -z ${ETHERPLAN_ROOT_WORKSPACE:-} ]]; then
+  echo 'Verify-only publication requires the complete root workspace' >&2; exit 2;
+fi
+if [[ -n ${ETHERPLAN_ROOT_WORKSPACE:-} && $project != deployment ]]; then
+  [[ ${ETHERPLAN_VERIFY_ONLY:-0} == 1 && $phase != init ]] || {
+    echo 'Root-owned modules require the complete deployment root for writes' >&2; exit 2;
+  }
+  : "${ETHERPLAN_WORKSPACE_PLAN_HASH:?The successful root send must supply its plan hash}"
+  if [[ $phase == output ]]; then
+    node "$repo_root/deployer/dist/cli.js" unit_output "$project" "$workspace"
+    exit 0
+  fi
+  node "$repo_root/deployer/dist/cli.js" verify_root_unit "$project" "$workspace" \
+    "$ETHERPLAN_WORKSPACE_PLAN_HASH" "${variable_args[@]}"
+  exit 0
+fi
+if [[ $project != deployment && ( $phase == all || $phase == apply ) ]]; then
+  node "$repo_root/deployer/dist/cli.js" require_unit_writer "$project" "$workspace"
 fi
 backend=$(bash "$repo_root/deployer/bash/etherplan/etherplan_backend_config.sh" "$project" "$workspace")
 if [[ -n $backend ]]; then
@@ -101,10 +120,15 @@ ensure_backend_initialized() {
   fi
 }
 
-# TODO: resume an interrupted apply instead of planning afresh. After a reorg or a crash mid-apply, a new plan
-# reports the already-sent CREATE2 deployments as unverified and blocks; Etherplan expects the interrupted saved
-# plan (plans/<planHash>.json in the backend) to be applied again so it can check its journal against the chain.
+check_root_inputs() {
+  if [[ $project == deployment ]]; then
+    : "${ETHERPLAN_ROOT_DESCRIPTOR:?The complete root descriptor is required}"
+    node "$repo_root/deployer/dist/cli.js" verify_deployment_root "$ETHERPLAN_ROOT_DESCRIPTOR"
+  fi
+}
+
 run_plan() {
+  check_root_inputs
   : "${ETHERPLAN_DEPLOYERS:?ETHERPLAN_DEPLOYERS is required for plan}"
   : "${ETHERPLAN_MAX_SPEND_WEI:?ETHERPLAN_MAX_SPEND_WEI is required for plan}"
   [[ $ETHERPLAN_MAX_SPEND_WEI =~ ^[0-9]+$ ]] || { echo 'ETHERPLAN_MAX_SPEND_WEI must be an unsigned integer' >&2; exit 2; }
@@ -119,9 +143,13 @@ run_plan() {
     owner_args=(--owner "$ETHERPLAN_OWNER")
   fi
   mkdir -p "$(dirname "$plan")"
+  ensure_backend_initialized
+  if [[ $project == deployment ]]; then
+    pending=$(node "$repo_root/deployer/dist/cli.js" recover_deployment_root "$spec_dir" "$workspace" "${backend:--}" "$plan")
+    [[ $pending != true ]] || return 0
+  fi
   rm -f "$plan"
   node "$etherplan" validate --workspace "$workspace" "${variable_args[@]}"
-  ensure_backend_initialized
   node "$etherplan" plan --workspace "$workspace" --deployers "$ETHERPLAN_DEPLOYERS" \
     "${parallel_args[@]}" "${pipeline_args[@]}" \
     "${owner_args[@]}" "${named_args[@]}" --max-spend-wei "$ETHERPLAN_MAX_SPEND_WEI" --out "$plan" \
@@ -129,13 +157,14 @@ run_plan() {
 }
 
 run_apply() {
-  if [[ ${ETHERPLAN_VERIFY_ONLY:-0} == 1 ]]; then
-    : "${ETHERPLAN_WORKSPACE_PLAN_HASH:?The successful shared send job must supply its plan hash}"
-    node "$repo_root/deployer/dist/cli.js" verify_workspace_unit "$project" "$workspace" \
-      "$ETHERPLAN_WORKSPACE_PLAN_HASH" "$plan"
-    return
-  fi
+  check_root_inputs
   [[ -f $plan ]] || { echo "Missing saved plan: $plan" >&2; exit 2; }
+  if [[ $project == deployment ]]; then
+    root_hash=$(jq -er '.planHash | select(test("^0x[0-9a-fA-F]{64}$"))' "$plan")
+    mkdir -p "$spec_dir/.etherplan/$workspace/plans"
+    cp "$plan" "$spec_dir/.etherplan/$workspace/plans/$root_hash.json"
+    chmod 600 "$spec_dir/.etherplan/$workspace/plans/$root_hash.json"
+  fi
   ensure_backend_initialized
   signer_args=()
   if [[ -n $backend || -n ${ETHERPLAN_OWNER_ROLE:-} || -n ${ETHERPLAN_ROLE_PRIVATE_KEYS:-} ]]; then
@@ -179,6 +208,7 @@ case "$phase" in
   plan) run_plan ;;
   apply) run_apply ;;
   verify) run_verify ;;
+  output) node "$etherplan" output --workspace "$workspace" "${backend_args[@]}" ;;
   status) node "$etherplan" status --plan "$plan" "${backend_args[@]}" ;;
   all) run_plan; run_apply ;;
 esac

@@ -1,12 +1,9 @@
-name: Send a shared deployment phase
+name: Send the complete L1 deployment root
 
 on:
   workflow_call:
     inputs:
       environment:
-        required: true
-        type: string
-      phase:
         required: true
         type: string
       request:
@@ -20,6 +17,8 @@ on:
         type: string
         default: ''
     outputs:
+      workspace:
+        value: ${{ jobs.send.outputs.workspace }}
       plan_hash:
         value: ${{ jobs.send.outputs.plan_hash }}
 
@@ -33,12 +32,12 @@ jobs:
     environment: ${{ inputs.environment }}
     timeout-minutes: 180
     outputs:
+      workspace: ${{ steps.send.outputs.workspace }}
       plan_hash: ${{ steps.send.outputs.plan_hash }}
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       ETHERPLAN_REQUIRE_BACKEND: '1'
       AZTEC_LOCAL: 'false'
-      DEPLOYMENT_PHASE: ${{ inputs.phase }}
       DEPLOYMENT_REQUEST: ${{ inputs.request }}
       HOST_RELEASE_REFERENCE: ${{ inputs.host_release_reference }}
     steps:
@@ -82,18 +81,17 @@ jobs:
             corepack yarn deploy build_l1_name_registration_contracts
             corepack yarn deploy build_l1_resolver_contracts
           fi
-          if [[ $DEPLOYMENT_PHASE == B ]]; then corepack yarn deploy build_l2_token; fi
+          corepack yarn deploy build_l2_token
       - name: Select the checked L2
         env:
           ROLLUP_VERSION: ${{ inputs.rollup_version }}
         run: |
           source deployer/bash/shared/load_deploy_env.sh AZTEC_NODE_API_KEY
           node deployer/dist/cli.js select_l2 --github-env --rollup-version "$ROLLUP_VERSION"
-      - name: Prepare and send one reviewed phase
+      - name: Prepare and send the complete root
         id: send
         run: |
           set -euo pipefail
-          [[ $DEPLOYMENT_PHASE == A || $DEPLOYMENT_PHASE == B ]]
           source deployer/bash/shared/load_deploy_env.sh RELEASE_BUCKET PORTAL_OWNER \
             ETHERPLAN_DEPLOYERS=L1_DEPLOYERS BRIDGE_MAX_SPEND_WEI \
             ETH_RPC_URL=L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_API_KEY \
@@ -103,10 +101,10 @@ jobs:
           else
             export NAME_OWNER=$PORTAL_OWNER NAME_MAX_SPEND_WEI=$BRIDGE_MAX_SPEND_WEI
           fi
-          directory="dist/deployment-phases/$TARGET_ENVIRONMENT/$DEPLOYMENT_PHASE"
+          directory="dist/deployment-root/$TARGET_ENVIRONMENT"
           mkdir -p "$directory"
           printf '%s' "$DEPLOYMENT_REQUEST" > "$directory/request.json"
-          node deployer/dist/cli.js prepare_deployment_bundle "$DEPLOYMENT_PHASE" "$directory/request.json" "$directory" "$RELEASE_BUCKET"
+          node deployer/dist/cli.js prepare_deployment_bundle "$directory/request.json" "$directory" "$RELEASE_BUCKET"
           ETHERPLAN_MAX_SPEND_WEI=$(node -e 'const a=BigInt(process.env.NAME_MAX_SPEND_WEI),b=BigInt(process.env.BRIDGE_MAX_SPEND_WEI);process.stdout.write(String(a<b?a:b))')
           ETHERPLAN_NAMED_SIGNERS=$(jq -cn --arg portalOwner "$PORTAL_OWNER" --arg nameOwner "$NAME_OWNER" '{portalOwner:$portalOwner,nameOwner:$nameOwner}')
           source deployer/bash/shared/load_deploy_env.sh OWNER_KEYSTORE_JSON=PORTAL_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=PORTAL_OWNER_KEYSTORE_PASSWORD
@@ -122,5 +120,10 @@ jobs:
           export PORTAL_SIGNING_KEY NAME_SIGNING_KEY
           ETHERPLAN_ROLE_PRIVATE_KEYS=$(node -e 'process.stdout.write(JSON.stringify({portalOwner:process.env.PORTAL_SIGNING_KEY,nameOwner:process.env.NAME_SIGNING_KEY}))')
           export ETHERPLAN_MAX_SPEND_WEI ETHERPLAN_NAMED_SIGNERS ETHERPLAN_ROLE_PRIVATE_KEYS
-          node deployer/dist/cli.js run_deployment_phase all "$directory/phase.json" "$directory"
-          echo "plan_hash=$(jq -er .planHash "$directory/apply-report.json")" >> "$GITHUB_OUTPUT"
+          root_directory=$(jq -er .projectDirectory "$directory/root.json")
+          workspace=$(jq -er .workspace "$directory/root.json")
+          export ETHERPLAN_PROJECT=deployment
+          export ETHERPLAN_ROOT_DESCRIPTOR="$PWD/$directory/root.json"
+          node deployer/dist/cli.js run_etherplan all "$root_directory" "$workspace" --pipeline
+          echo "plan_hash=$(jq -er .planHash "$root_directory/.etherplan/$workspace/apply-report.json")" >> "$GITHUB_OUTPUT"
+          echo "workspace=$workspace" >> "$GITHUB_OUTPUT"

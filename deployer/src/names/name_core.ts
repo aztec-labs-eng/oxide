@@ -9,7 +9,7 @@ import {
   readSeedDocument,
 } from '../bridge/parse_bridge_seed.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
-import { completedWorkspaceContracts, workspaceUnitState } from '../etherplan/workspace_verification.js';
+import { completedRootContracts, rootDeploymentState } from '../etherplan/root_verification.js';
 import {
   type ForwardingTableReceipt,
   type IntentName,
@@ -767,8 +767,8 @@ export async function prepareNameCore(args: string[]): Promise<void> {
   let calls = current?.record.calls;
   if (!calls && process.env.ETHERPLAN_WORKSPACE_PLAN_HASH) {
     const expectedHash = process.env.ETHERPLAN_WORKSPACE_PLAN_HASH;
-    const { plan, state } = await workspaceUnitState('name-core', `${environment}__${id}`, expectedHash);
-    const completed = completedWorkspaceContracts(plan, state, 'name-core', `${environment}__${id}`, expectedHash);
+    const { plan, state } = await rootDeploymentState('name-core', `${environment}__${id}`, expectedHash);
+    const completed = completedRootContracts(plan, state, 'name-core', `${environment}__${id}`, expectedHash);
     const controller = cast(rpc, accounts.contracts.nameRegistry, 'registrationController()(address)').toLowerCase();
     const resolver = cast(rpc, accounts.contracts.nameRegistry, 'resolver()(address)').toLowerCase();
     requireValue(

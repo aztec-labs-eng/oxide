@@ -12,12 +12,17 @@ on:
         type: boolean
         default: false
       verify_only:
-        description: Verify and publish a completed shared deployment without L1 sends
+        description: Verify and publish a completed root without L1 sends
         required: false
         type: boolean
         default: false
+      root_workspace:
+        description: Workspace of the complete Etherplan deployment root
+        required: false
+        type: string
+        default: ''
       workspace_plan_hash:
-        description: Hash returned by the successful shared send phase
+        description: Hash returned by the successful complete root send
         required: false
         type: string
         default: ''
@@ -42,12 +47,17 @@ on:
         type: boolean
         default: false
       verify_only:
-        description: Verify and publish a completed shared deployment without L1 sends
+        description: Verify and publish a completed root without L1 sends
         required: false
         type: boolean
         default: false
+      root_workspace:
+        description: Workspace of the complete deployment root
+        required: false
+        type: string
+        default: ''
       workspace_plan_hash:
-        description: Hash returned by the successful shared send phase
+        description: Hash returned by the successful complete root send
         required: false
         type: string
         default: ''
@@ -83,6 +93,7 @@ jobs:
     timeout-minutes: 180
     env:
       ETHERPLAN_VERIFY_ONLY: ${{ inputs.verify_only && '1' || '0' }}
+      ETHERPLAN_ROOT_WORKSPACE: ${{ inputs.root_workspace }}
       ETHERPLAN_WORKSPACE_PLAN_HASH: ${{ inputs.workspace_plan_hash }}
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
       UNIT_ID: ${{ inputs.channel_id }}
@@ -138,14 +149,14 @@ jobs:
           - name: Restore Aztec toolchain
             uses: ./.github/actions/setup-aztec-toolchain
             with:
-              install-node: "false"
+              install-node: 'false'
           - name: Set up L1 dependencies
             uses: ./.github/actions/setup-l1-dependencies
       - name: Restore compiled Noir artifacts
         id: noir-build-cache
         uses: ./.github/actions/restore-noir-build-cache
         with:
-          save: "false"
+          save: 'false'
       - name: Build L1 executor and L2 broadcaster artifacts
         env:
           NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}

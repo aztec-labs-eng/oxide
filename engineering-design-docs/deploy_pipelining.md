@@ -16,7 +16,7 @@ The name contracts are configured before they are activated. All implementation 
 
 Execution assumptions name the exact constructor argument, call argument or library link and its source line. They suppress a warning only for that reviewed use. They do not add an execution edge. Conditional assumptions are omitted when the plan selects a pinned external. Runtime reads keep their execution edges, including TEE validation, Portal access, price feeds and implementation approval. The graph must contain no unreviewed references.
 
-With fresh local deployments, the reviewed standalone schedules need three waves for the bridge factory, two for bridge periphery, two for accounts and three for name-core. Shared phases can overlap these waves across projects. Removing a store-only edge changes neither a creation input nor a CREATE2 salt.
+With fresh local deployments, the reviewed standalone schedules need three waves for the bridge factory, two for bridge periphery, two for accounts and three for name-core. One complete root can overlap independent work across module instances. Removing a store-only edge changes neither a creation input nor a CREATE2 salt.
 
 ## Confirmation policy
 
@@ -32,21 +32,25 @@ Etherplan configures both withdrawal subsidies and the migration subsidy. A call
 
 ## Deployment plan
 
-The composed workflow uses one shared plan and apply for each of two phases. Phase A deploys the bridge factory, accounts, channel executor and features that bind no bridge. L2 tokens and the channel broadcaster deploy in parallel. Phase B starts after the tokens are locked and the verified Phase A records are available. It deploys the Portals, bridge periphery, bound features, forwarding table and name-core. The resolver foundation runs from preflight on its separate funding lane.
+The composed workflow uses one complete Etherplan root for the bridge factory, accounts, channel executor, Portals, bridge periphery, selected features, forwarding table and name-core. Each selected unit is a module instance. Required L2 tokens and the channel broadcaster finish before the complete L1 plan. Image builds, predictions and resolver preparation can run earlier.
 
-Each project and workspace pair keeps its mixer, CREATE2 salts, local resource IDs, state scope and journal scope. The shared graph names resources by unit. One scheduler reserves nonces and enforces the approved spend ceiling across units. All unit writer locks and distinct signer locks stay held until finality and state writes finish. Durable journal entries keep local IDs; a shared sequence restores the combined order after interruption. Each remote journal keeps its own hash chain, encryption context and real lease fence. A later standalone plan can verify a constructor-created child from that unit's journal.
+The root workspace belongs to the deployment ID. It owns one resource graph, backend scope, state, journal, saved-plan store and writer lock. Roles that share a key share a nonce lane and spend limit. Module call paths qualify logical resource IDs. Explicit mixers, salts and constructor inputs retain physical addresses. Unit records are publication views of the root result.
 
-Prepared bindings are addresses, runtime hashes and source inputs. They are not unit records. A future external must have a runtime pin and an explicit producer. Its address must match the producer contract or the checked address of a creator call. Etherplan verifies that external after the producer completes and before dependents sign. Exact input links also order constructors and calls that read literal addresses from another unit. A verification action consumes no nonce or receipt wait.
+The Oxide adapter makes isolated module source snapshots from the reusable project definitions and generated rows. It passes declared inputs between instances. It removes observations of contracts owned by another instance and replaces them with symbolic bindings to public outputs. It does not discover producers by matching predicted contract addresses. Real chain externals remain observations. The generated root sources remain available for review.
 
-Phase B checks the actual token instance and locked class-update delay at the checkpointed L2 tip. The phase gate and saved plan must use the same unit sources. A changed source, scope, backend or foreign state stops before signatures. After the shared apply succeeds, each unit runs read-only verification and publishes its existing record format. That verification requires the completed shared plan hash and reuse of every resource at the planned address. A partial state write can resume the same saved plan; publication waits for the whole apply to succeed. Standalone unit workflows retain their existing deployment mode.
+A Portal creator has a checked postcondition at its predicted Portal address. An owned Portal resource also pins its artifact and runtime. It is verified after creation and before consumers sign. A verification step sends no transaction. Accounts and table outputs carry the initialization calls required by their consumers. Other output dependencies remain specific to their declared producer.
+
+The complete root checks the actual token instance and locked class-update delay at the checkpointed L2 tip before planning and before applying a saved plan. Changed compiled module inputs, outputs or readiness stop saved-plan apply before signing. Once the root owns a contract, omitting it blocks future planning, including a source that removes its final module call. A new plan also checks declared consumers of a changed output. This does not prove undeclared contract compatibility.
+
+Publication requires the completed root hash, successful root state and live verification at the same addresses. A unit view has no apply operation or separate state writer. Unit records retain their existing fields and add the owning root workspace. Standalone workflows reject writes to root-owned units. The first root deployment needs fresh unit IDs; existing per-unit state needs a separate migration design. A failed root cannot publish a successful subset. State records the journal boundary of its successful root commit. Newer journal work blocks publication through an older root hash until the complete root commits again.
 
 ## Predicted addresses
 
 A fresh bridge factory has no published record during preparation. The deployer computes its CREATE2 addresses and simulates its constructors on a disposable L1 fork to obtain runtime hashes. These values are predictions, not deployment proofs. The L2 token can bind the predicted Portal and TeeRegistry before L1 sends complete.
 
-Before a bridge sends to L1, it waits for the verified factory revision and checks every predicted binding against that revision. It also compares the offline Portal prediction with the factory getter. A mismatch stops deployment. Only verified revisions provide publication references and receipt evidence.
+The complete root owns the predicted factory and the Portal creation call. After success, the bridge publisher checks the verified factory revision and compares the offline Portal prediction with the factory getter. A mismatch stops deployment. Only verified revisions provide publication references and receipt evidence.
 
-The channel deploys its L1 executor and L2 broadcaster in parallel. It publishes only after both finish.
+The channel broadcaster is checked before the complete L1 root. Channel publication checks both the broadcaster and the root-owned executor.
 
 ## Rehearsal
 
@@ -54,4 +58,4 @@ A deployment rehearsal uses a fresh local chain and local Etherplan state. It mu
 
 ## Local Etherplan development
 
-The local work uses a packed Etherplan build from the isolated worktree. The committed dependency pin stays at its released version until the Etherplan work is released. The local package and tests stay in .context. A fresh checkout needs that package before it can use the new role, call-target and shared-plan features.
+The local work uses a packed Etherplan build from the isolated worktree. The committed dependency pin stays at its released version until the Etherplan work is released. The local package and tests stay in .context. A fresh checkout needs that package before it can use the new role, call-target and module features.
