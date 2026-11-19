@@ -43,4 +43,9 @@ contract ChainlinkLibTest is Test {
     feed.setAnswer(-1);
     assertEq(ChainlinkLib.freshPrice(AggregatorV3Interface(address(feed)), HEARTBEAT), ChainlinkLib.NO_PRICE);
   }
+
+  function test_freshPrice_rejectsAReadThatReverts() public {
+    vm.mockCallRevert(address(feed), abi.encodeCall(AggregatorV3Interface.latestRoundData, ()), "No access");
+    assertEq(ChainlinkLib.freshPrice(AggregatorV3Interface(address(feed)), HEARTBEAT), ChainlinkLib.NO_PRICE);
+  }
 }

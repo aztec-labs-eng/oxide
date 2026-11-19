@@ -10,12 +10,15 @@ library ChainlinkLib {
   uint256 internal constant HEARTBEAT_GRACE = 5 minutes;
 
   // solhint-disable-next-line oxide/no-comments
-  /// @notice The feed's answer in its own decimals, or `NO_PRICE` when the answer is invalid.
+  /// @notice The feed's answer in its own decimals, or `NO_PRICE` when the read reverts or the answer is invalid.
   function freshPrice(AggregatorV3Interface _feed, uint256 _heartbeat) internal view returns (uint256 price) {
-    (, int256 answer,, uint256 updatedAt,) = _feed.latestRoundData();
-    if (answer <= 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > _heartbeat + HEARTBEAT_GRACE) {
+    try _feed.latestRoundData() returns (uint80, int256 answer, uint256, uint256 updatedAt, uint80) {
+      if (answer <= 0 || updatedAt > block.timestamp || block.timestamp - updatedAt > _heartbeat + HEARTBEAT_GRACE) {
+        return NO_PRICE;
+      }
+      price = uint256(answer);
+    } catch {
       return NO_PRICE;
     }
-    price = uint256(answer);
   }
 }

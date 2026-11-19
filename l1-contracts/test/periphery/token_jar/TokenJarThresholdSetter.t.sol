@@ -185,6 +185,12 @@ contract TokenJarThresholdSetterTest is Test {
     assertEq(releaser.threshold(), CLOSED);
   }
 
+  function test_update_closesTheJarWhenTheFeedReverts() public {
+    vm.mockCallRevert(address(feed), abi.encodeCall(AggregatorV3Interface.latestRoundData, ()), "No access");
+    setter.update(IExchangeReleaser(address(releaser)));
+    assertEq(releaser.threshold(), CLOSED);
+  }
+
   function test_update_revertsWhileTheJarStaysClosed() public {
     feed.setAnswer(0);
     setter.update(IExchangeReleaser(address(releaser)));
