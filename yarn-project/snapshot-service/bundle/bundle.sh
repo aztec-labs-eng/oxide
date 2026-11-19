@@ -57,6 +57,12 @@ generated=(
 for path in "${generated[@]}"; do
   [ -e "$repo/$path" ] || die "$path is missing; run ./bootstrap.sh first"
 done
+# The repo is private, so only the Dockerfile's build inputs are published.
+dockerfile=yarn-project/snapshot-service/Dockerfile
+mapfile -t sources < <(
+  awk '/^COPY / && !/--from/ { for (i = 2; i < NF; i++) print $i }' "$repo/$dockerfile" |
+    grep -vxF -f <(printf '%s\n' "${generated[@]}") | sort -u
+)
 
 [ -f "$data_dir/archiver/data.mdb" ] || die "$data_dir holds no snapshot"
 data_dir=$(cd "$data_dir" && pwd)
@@ -70,7 +76,8 @@ trap 'rm -rf "$build"' EXIT
 tar_opts=(--sort=name --owner=0 --group=0 --numeric-owner --mtime="@$commit_time")
 
 echo "bundle: source of $commit"
-git -C "$repo" archive --format=tar --prefix="oxide-$commit/" -o "$build/source.tar" HEAD
+git -C "$repo" archive --format=tar --prefix="oxide-$commit/" -o "$build/source.tar" HEAD -- \
+  .dockerignore "$dockerfile" "${sources[@]}"
 tar -C "$repo" -rf "$build/source.tar" "${tar_opts[@]}" --transform "s,^,oxide-$commit/," "${generated[@]}"
 zstd -q -T0 -19 "$build/source.tar" -o "$out/snapshot-service-source.tar.zst"
 

@@ -10,6 +10,8 @@ Each v5 portal contract on Ethereum stores the archive root of the block at whic
 
 `recover.sh` reads the portal addresses from `manifest.json`. Confirm that each one is a real zk.money v5 portal from a source you trust, or pass the addresses yourself with `--portal`.
 
+`verify` runs inside the service, so its result is only as good as the service build. `SHA256SUMS` and the image ID in `manifest.json` catch a damaged download, not a changed bundle: whoever changes the image can change both. Get the bundle's CID from a source you trust, or build the service from the bundled source as [below](#recover-without-the-bundled-image).
+
 ## Contents
 
 | File | What it holds |
@@ -19,7 +21,7 @@ Each v5 portal contract on Ethereum stores the archive root of the block at whic
 | `manifest.json` | The L1 chain id, the rollup version, the pinned block and checkpoint, each portal with its freeze checkpoint and archive root, and the service commit and image ID. |
 | `SHA256SUMS` | The SHA-256 hash of every other file. |
 | `recover.sh` | Checks, verifies and serves the snapshot. |
-| `snapshot-service-source.tar.zst` | The source of the snapshot service, at the commit in `manifest.json`, with the generated files that its Dockerfile needs. |
+| `snapshot-service-source.tar.zst` | The source of the snapshot service and the workspace packages it builds from, at the commit in `manifest.json`, with the generated files that its Dockerfile needs. |
 | `snapshot-service-image.tar.zst` | The built service image (`docker save`). Its image ID is in `manifest.json`. |
 
 ## Recover with Docker

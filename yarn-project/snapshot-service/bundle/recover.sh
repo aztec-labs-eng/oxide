@@ -81,6 +81,7 @@ rollup_version=$(field 'm.rollupVersion')
 if [ "${#portals[@]}" -eq 0 ]; then
   read -r -a portals <<<"$(field 'm.portals.map(p => p.address).join(" ")')"
 fi
+[ "${#portals[@]}" -gt 0 ] || die 'no portal to check the snapshot against; pass --portal'
 echo "recover: snapshot of rollup $rollup_version pinned at block $pinned_block"
 echo "recover: checking it against these portals. Confirm each is a real zk.money v5 portal from a source you trust:"
 printf '  %s\n' "${portals[@]}"
@@ -96,11 +97,12 @@ for portal in "${portals[@]}"; do
 done
 # verify builds the trees itself and keeps them, so world_state.tar.zst is never unpacked here.
 echo "recover: verifying. This replays every block and can take hours."
+failed='verify failed; do not serve. If the error above is from the L1 RPC, fix the RPC and run again with a new --dir'
 if [ -n "$node_bin" ]; then
-  service verify --data-dir "$dir/data" --scratch-dir "$dir" "${portal_args[@]}" || die 'the snapshot did NOT verify; do not serve it'
+  service verify --data-dir "$dir/data" --scratch-dir "$dir" "${portal_args[@]}" || die "$failed"
 else
   docker run --rm --user "$(id -u):$(id -g)" -e L1_RPC_URL -v "$dir:/work" "$image" \
-    verify --data-dir /work/data --scratch-dir /work "${portal_args[@]}" || die 'the snapshot did NOT verify; do not serve it'
+    verify --data-dir /work/data --scratch-dir /work "${portal_args[@]}" || die "$failed"
 fi
 
 url="http://127.0.0.1:$port"
