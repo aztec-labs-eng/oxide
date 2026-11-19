@@ -45,7 +45,7 @@ Upload the archive before the first run for a rollup, and before each run with a
    aws s3 cp <name>.tar.zst.sha256 s3://<archive_bucket>/v5/<rollup_version>/<name>.tar.zst.sha256
    ```
 
-Set `archive_public_read` in the foundation to serve the bucket to anyone through CloudFront.
+To serve the bucket to anyone through CloudFront, set the `archive_public_read` default to `true` in `foundation/variables.tf`. The workflow passes only the environment and region, so it resets any value set outside the repository.
 
 ## Recovery
 
