@@ -118,6 +118,10 @@ export function createCliProgram(): Command {
       'source portal whose freeze the snapshot must hold, checked against its archive root on L1',
       (value: string, previous: EthAddress[] = []) => [...previous, ethAddress(value)],
     )
+    .option(
+      '--use-snapshot-trees',
+      "check the snapshot's own trees against the pinned block's header instead of replaying every block",
+    )
     .action(async options => {
       if (options.portal && !options.l1Rpc) {
         throw new InvalidArgumentError('--portal needs --l1-rpc');
@@ -128,6 +132,7 @@ export function createCliProgram(): Command {
         scratchDir: options.scratchDir,
         mapSizeKb: options.mapSizeKb,
         portals: options.portal?.map((address: EthAddress) => new OxidePortalContract(l1Client!, address)),
+        useSnapshotTrees: options.useSnapshotTrees,
         logger,
       });
       if (!verified) {
