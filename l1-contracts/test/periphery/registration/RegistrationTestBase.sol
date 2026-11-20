@@ -153,17 +153,6 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     }
   }
 
-  function _twoKeys(bytes memory firstMetadata, bytes memory secondMetadata)
-    internal
-    view
-    returns (OxideAccount.AuthKeyEntry[] memory keys)
-  {
-    keys = new OxideAccount.AuthKeyEntry[](2);
-    keys[0] = OxideAccount.AuthKeyEntry({key: r1Key, metadata: firstMetadata});
-    keys[1] =
-      OxideAccount.AuthKeyEntry({key: _r1KeyOf(uint256(keccak256("second r1")) % P256_N), metadata: secondMetadata});
-  }
-
   function _r1InstallCallGas(uint256 metadataLength) internal view returns (uint256) {
     uint256 words = (metadataLength + 31) / 32;
     if (metadataLength >= 32) {

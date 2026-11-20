@@ -18,7 +18,7 @@ contract R1InstallGasTest is RegistrationTestBase {
   }
 
   function test_verificationGasCoversTheValidationPhaseWithBoundedHeadroom() external {
-    uint256 measured = _minGas(true, "");
+    uint256 measured = _minGas(true, _addAuthKeyCallData(""), 1);
     uint256 pinned = registrationSIPAImplementation.R1_INSTALL_VERIFICATION_GAS();
     console2.log("r1 install, verification phase measured", measured, "pinned", pinned);
     assertGe(pinned, measured, "R1_INSTALL_VERIFICATION_GAS sits under the validation phase: every install fails AA26");
@@ -30,8 +30,8 @@ contract R1InstallGasTest is RegistrationTestBase {
   }
 
   function test_callGasCoversAddAuthKeyWithBoundedHeadroom() external {
-    uint256 base = _minGas(false, "");
-    uint256 withMetadata = _minGas(false, _metadata(METADATA_WORDS * 32));
+    uint256 base = _minGas(false, _addAuthKeyCallData(""), 1);
+    uint256 withMetadata = _minGas(false, _addAuthKeyCallData(_metadata(METADATA_WORDS * 32)), 1);
     uint256 perWord = (withMetadata - base + METADATA_WORDS - 1) / METADATA_WORDS;
     uint256 pinnedBase = registrationSIPAImplementation.R1_INSTALL_CALL_GAS_BASE();
     uint256 pinnedPerWord = registrationSIPAImplementation.R1_INSTALL_CALL_GAS_PER_WORD();
@@ -47,17 +47,6 @@ contract R1InstallGasTest is RegistrationTestBase {
       (perWord * HEADROOM_PERCENT) / 100,
       "R1_INSTALL_CALL_GAS_PER_WORD has drifted well above a metadata word"
     );
-  }
-
-  function test_callGasCoversEveryMetadataLayout() external {
-    uint256[4] memory lengths = [uint256(31), 32, 64, 256];
-    for (uint256 i = 0; i < lengths.length; i++) {
-      uint256 measured = _minGas(false, _metadata(lengths[i]));
-      uint256 allotted = _r1InstallCallGas(lengths[i]);
-      console2.log("r1 install, addAuthKey metadata bytes", lengths[i], "measured", measured);
-      console2.log("r1 install, addAuthKey metadata bytes", lengths[i], "allotted", allotted);
-      assertGe(allotted, measured, "the install call gas sits under this metadata length: the install runs out of gas");
-    }
   }
 
   function test_batchCallDataMatchesTheTypeScriptGoldenValue() external pure {
@@ -76,9 +65,8 @@ contract R1InstallGasTest is RegistrationTestBase {
   }
 
   function test_batchCallGasCoversTheBatchWithBoundedHeadroom() external {
-    OxideAccount.AuthKeyEntry[] memory keys = new OxideAccount.AuthKeyEntry[](1);
-    keys[0] = OxideAccount.AuthKeyEntry({key: r1Key, metadata: ""});
-    uint256 measured = _minCallGas(_r1InstallCallData(defaultOwner, keys), 1) - _minGas(false, "");
+    uint256 measured =
+      _minGas(false, _r1InstallCallData(defaultOwner, _keys(1, "")), 1) - _minGas(false, _addAuthKeyCallData(""), 1);
     uint256 pinned = registrationSIPAImplementation.R1_INSTALL_BATCH_CALL_GAS();
     console2.log("r1 install, batch measured", measured, "pinned", pinned);
     assertGe(pinned, measured, "R1_INSTALL_BATCH_CALL_GAS sits under the batch: every install runs out of gas");
@@ -87,7 +75,7 @@ contract R1InstallGasTest is RegistrationTestBase {
 
   function test_installCallGasCoversEveryKeyCountAndMetadataLayout() external {
     uint256 maxKeys = registrationSIPAImplementation.R1_INSTALL_MAX_KEYS();
-    uint256[4] memory lengths = [uint256(0), 32, 64, 256];
+    uint256[5] memory lengths = [uint256(0), 31, 32, 64, 256];
     for (uint256 i = 0; i < lengths.length; i++) {
       for (uint256 count = 1; count <= maxKeys; count++) {
         _assertCallGasCovers(_keys(count, _metadata(lengths[i])), lengths[i]);
@@ -96,24 +84,11 @@ contract R1InstallGasTest is RegistrationTestBase {
   }
 
   function _assertCallGasCovers(OxideAccount.AuthKeyEntry[] memory keys, uint256 metadataLength) internal {
-    uint256 measured = _minCallGas(_r1InstallCallData(defaultOwner, keys), keys.length);
+    uint256 measured = _minGas(false, _r1InstallCallData(defaultOwner, keys), keys.length);
     uint256 allotted = _r1InstallCallGas(keys);
     console2.log("r1 install, keys", keys.length, "metadata bytes", metadataLength);
     console2.log("  measured", measured, "allotted", allotted);
     assertGe(allotted, measured, "the install call gas sits under this install: the install runs out of gas");
-  }
-
-  function _minCallGas(bytes memory callData, uint256 keys) internal returns (uint256 lo) {
-    uint256 hi = GENEROUS_GAS;
-    require(_installsCall(GENEROUS_GAS, hi, callData, keys), "generous gas must install");
-    while (lo < hi) {
-      uint256 mid = (lo + hi) / 2;
-      if (_installsCall(GENEROUS_GAS, mid, callData, keys)) {
-        hi = mid;
-      } else {
-        lo = mid + 1;
-      }
-    }
   }
 
   function _metadata(uint256 length) internal pure returns (bytes memory metadata) {
@@ -123,15 +98,17 @@ contract R1InstallGasTest is RegistrationTestBase {
     }
   }
 
-  function _minGas(bool verification, bytes memory metadata) internal returns (uint256 lo) {
+  function _addAuthKeyCallData(bytes memory metadata) internal view returns (bytes memory) {
+    return abi.encodeCall(OxideAccount.addAuthKey, (r1Key, metadata));
+  }
+
+  function _minGas(bool verification, bytes memory callData, uint256 keys) internal returns (uint256 lo) {
     uint256 hi = GENEROUS_GAS;
-    require(
-      _installs(verification ? hi : GENEROUS_GAS, verification ? GENEROUS_GAS : hi, metadata),
-      "generous gas must install"
-    );
+    require(_installs(GENEROUS_GAS, GENEROUS_GAS, callData, keys), "generous gas must install");
     while (lo < hi) {
       uint256 mid = (lo + hi) / 2;
-      bool ok = verification ? _installs(mid, GENEROUS_GAS, metadata) : _installs(GENEROUS_GAS, mid, metadata);
+      bool ok =
+        verification ? _installs(mid, GENEROUS_GAS, callData, keys) : _installs(GENEROUS_GAS, mid, callData, keys);
       if (ok) {
         hi = mid;
       } else {
@@ -140,11 +117,7 @@ contract R1InstallGasTest is RegistrationTestBase {
     }
   }
 
-  function _installs(uint256 verificationGas, uint256 callGas, bytes memory metadata) internal returns (bool) {
-    return _installsCall(verificationGas, callGas, abi.encodeCall(OxideAccount.addAuthKey, (r1Key, metadata)), 1);
-  }
-
-  function _installsCall(uint256 verificationGas, uint256 callGas, bytes memory callData, uint256 keys)
+  function _installs(uint256 verificationGas, uint256 callGas, bytes memory callData, uint256 keys)
     internal
     returns (bool ok)
   {

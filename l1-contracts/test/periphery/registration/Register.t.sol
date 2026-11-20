@@ -194,7 +194,8 @@ contract RegisterTest is RegistrationTestBase {
   }
 
   function test_registerInstallsEveryKey() external {
-    OxideAccount.AuthKeyEntry[] memory signed = _twoKeys(hex"aa", hex"0102");
+    OxideAccount.AuthKeyEntry[] memory signed = _keys(2, hex"aa");
+    signed[1].metadata = hex"0102";
     (SIPABase sipa, bytes memory registrationData, bytes memory proofs) =
       _fundedRegistration(_r1InstallOf(bootstrapKey, defaultOwner, signed));
     sipa.sweep(address(underlying), relayer, registrationData, proofs);
@@ -241,7 +242,7 @@ contract RegisterTest is RegistrationTestBase {
   }
 
   function test_registerWithAnInvalidSecondKeyInstallsNoKeyAndReverts() external {
-    OxideAccount.AuthKeyEntry[] memory keys = _twoKeys("", "");
+    OxideAccount.AuthKeyEntry[] memory keys = _keys(2, "");
     keys[1].key = OxideAccount.R1Key({qx: bytes32(uint256(1)), qy: bytes32(uint256(1))});
     (SIPABase sipa, bytes memory registrationData, bytes memory proofs) =
       _fundedRegistration(_r1InstallOf(bootstrapKey, defaultOwner, keys));
@@ -252,7 +253,7 @@ contract RegisterTest is RegistrationTestBase {
 
   function test_aKeyAddedToASignedInstallReverts() external {
     R1Install memory r1 = defaultR1Install;
-    r1.keys = _twoKeys("", "");
+    r1.keys = _keys(2, "");
     (SIPABase sipa, bytes memory registrationData, bytes memory proofs) = _fundedRegistration(r1);
 
     vm.expectPartialRevert(IEntryPoint.FailedOp.selector);

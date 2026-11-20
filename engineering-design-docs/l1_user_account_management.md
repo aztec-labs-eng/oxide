@@ -87,7 +87,7 @@ On mainnet a registration SIPA accepts DAI, USDC and USDT. The deposit and regis
 
 The registration fee goes to the beneficiary of the `ForwardingTable` (see [ForwardingTable](#forwardingtable)), which is the `FPCFunder` of the fee token's bridge. The intent does not name a fee recipient, so a payer cannot pay the fee back to themselves. The SIPA reads the beneficiary when it sweeps, so a registration that is not swept yet pays the funder that the table names at that time, also after a new funder or a new controller. The table owner can change the beneficiary, and so can send the fee of a funded registration to another address. The payer pays the same fee in all cases.
 
-The registration SIPA fixes the `NamePortal`, the account factory and the passkey install gas limits, so a new controller cannot break a signed registration.
+The registration SIPA fixes the `NamePortal`, the account factory and the passkey install gas limits, so a new controller cannot change the steps that the user signed.
 
 ## NamePortal
 

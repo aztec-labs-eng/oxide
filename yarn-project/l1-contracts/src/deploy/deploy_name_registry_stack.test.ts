@@ -18,7 +18,13 @@ const DEPLOYED = [
   '0xffffffffffffffffffffffffffffffffffffffff',
 ];
 const deployStack = (wallet: WalletClient, publicClient: PublicClient) =>
-  deployNameRegistryStack(wallet, publicClient, VERIFIER, DOMAIN_OWNER, TABLE, ACCOUNT_FACTORY, AZTEC_REGISTRY);
+  deployNameRegistryStack(wallet, publicClient, {
+    verifier: VERIFIER,
+    domainOwner: DOMAIN_OWNER,
+    forwardingTable: TABLE,
+    accountFactory: ACCOUNT_FACTORY,
+    aztecRegistry: AZTEC_REGISTRY,
+  });
 
 function fakeClients(account: { address: string } | null = { address: DEPLOYER }) {
   const contractAddresses = [...DEPLOYED];

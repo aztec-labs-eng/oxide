@@ -174,15 +174,13 @@ export async function deployDepositL1(
     depositSIPAFactory,
     registrationSIPAFactory,
     sipaResolver,
-  } = await deployNameRegistryStack(
-    l1Client,
-    publicClient,
+  } = await deployNameRegistryStack(l1Client, publicClient, {
     verifier,
-    l1Client.account.address,
+    domainOwner: l1Client.account.address,
     forwardingTable,
     accountFactory,
-    args.aztec.registry,
-  );
+    aztecRegistry: args.aztec.registry,
+  });
   const owner = EthAddress.fromString(l1Client.account.address);
   const teeRegistry = await deployLocalTeeRegistry(l1Client, {
     registry: EthAddress.fromString(args.aztec.registry),

@@ -21,11 +21,13 @@ import { deploySIPAResolver } from './deploy_sipa_resolver.js';
 export async function deployNameRegistryStack(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  verifier: Address,
-  domainOwner: Address,
-  forwardingTable: Address,
-  accountFactory: Address,
-  aztecRegistry: Address,
+  args: {
+    verifier: Address;
+    domainOwner: Address;
+    forwardingTable: Address;
+    accountFactory: Address;
+    aztecRegistry: Address;
+  },
 ): Promise<{
   nameRegistry: Address;
   namePortal: Address;
@@ -34,6 +36,7 @@ export async function deployNameRegistryStack(
   registrationSIPAFactory: Address;
   sipaResolver: Address;
 }> {
+  const { verifier, domainOwner, forwardingTable, accountFactory, aztecRegistry } = args;
   const deployer = walletClient.account?.address;
   if (!deployer) {
     throw new Error('walletClient has no account to deploy the NameRegistry stack from');

@@ -318,11 +318,13 @@ export class RollupSetup {
     const { nameRegistry, namePortal, depositSIPAFactory, registrationSIPAFactory } = await deployNameRegistryStack(
       l1Client,
       publicClient,
-      verifier,
-      l1Client.account.address,
-      forwardingTable,
-      accountFactory,
-      ctx.deployL1ContractsValues.l1ContractAddresses.registryAddress.toString() as Address,
+      {
+        verifier,
+        domainOwner: l1Client.account.address,
+        forwardingTable,
+        accountFactory,
+        aztecRegistry: ctx.deployL1ContractsValues.l1ContractAddresses.registryAddress.toString() as Address,
+      },
     );
     return {
       nameRegistry: EthAddress.fromString(nameRegistry),
