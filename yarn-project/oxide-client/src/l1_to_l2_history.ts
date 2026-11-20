@@ -193,16 +193,25 @@ export function portalInboxMessageLog(portal: Pick<OxidePortalContract, 'client'
   };
 }
 
-/** Binary search for the last L1 block with a timestamp at or before `timestamp`. */
+/**
+ * The last L1 block with a timestamp at or before `timestamp`. The search steps back from the latest block in doubling
+ * steps, then bisects the last step, so it reads only blocks near the answer. Many L1 RPCs no longer serve the blocks
+ * before the merge.
+ */
 async function lastL1BlockAtOrBefore(
   client: Pick<PublicClient, 'getBlock' | 'getBlockNumber'>,
   timestamp: bigint,
 ): Promise<bigint> {
-  let low = 0n;
+  const isAtOrBefore = async (blockNumber: bigint) => (await client.getBlock({ blockNumber })).timestamp <= timestamp;
   let high = await client.getBlockNumber();
+  let low = high;
+  for (let step = 1n; low > 0n && !(await isAtOrBefore(low)); step *= 2n) {
+    high = low - 1n;
+    low = low > step ? low - step : 0n;
+  }
   while (low < high) {
     const middle = (low + high + 1n) / 2n;
-    if ((await client.getBlock({ blockNumber: middle })).timestamp <= timestamp) {
+    if (await isAtOrBefore(middle)) {
       low = middle;
     } else {
       high = middle - 1n;
