@@ -131,9 +131,11 @@ cat <<EOF
 
 recover: serving the verified snapshot at block $served on $url
 
-In the zk.money wallet, open Settings, then Endpoints, and paste this into "Old network node URL":
+In the zk.money desktop app, open Settings, then Endpoints, and paste this into "Old network node URL":
 
   $url
+
+A browser blocks this URL until you turn off its local network access check.
 
 Keep this running while you recover. Press Ctrl-C to stop it.
 EOF
