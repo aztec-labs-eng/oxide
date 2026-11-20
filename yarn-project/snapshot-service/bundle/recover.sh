@@ -113,7 +113,7 @@ done
 failed='verify failed; do not serve. If the error above is from the L1 RPC, fix the RPC and run again with a new --dir'
 if [ "$use_trees" = true ]; then
   echo "recover: verifying the bundled trees against the pinned block. Pass --replay to replay every block too."
-  failed="$failed. If the trees failed, run again with --replay to build them from the blocks"
+  failed="$failed. If the trees failed, run again with --replay and a new --dir to build them from the blocks"
 else
   # verify builds the trees itself and keeps them for serve.
   echo "recover: verifying. This replays every block and can take hours."

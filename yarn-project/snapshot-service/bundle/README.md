@@ -22,7 +22,7 @@ Do not trust a check that ran on an RPC, a machine or a portal list that somebod
 
 | File | What it holds |
 | --- | --- |
-| `archiver.tar.zst` | The chain data. This is the part that `verify` checks. |
+| `archiver.tar.zst` | The chain data. `verify` checks it against L1. |
 | `world_state.tar.zst` | The state trees at the pinned block. `recover.sh` serves them. If this file is missing, or with `--replay`, `verify` builds the trees from the chain data. |
 | `manifest.json` | The L1 chain id, the rollup version, the pinned block and checkpoint, each portal with its freeze checkpoint and archive root, and the service commit and image ID. |
 | `SHA256SUMS` | The SHA-256 hash of every other file. |
