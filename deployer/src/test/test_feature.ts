@@ -35,6 +35,7 @@ import {
 import { runFeatureSeed } from '../feature/prepare_feature_inputs.js';
 import { root, run } from '../lib/commands.js';
 import { dependency, planRevision, readCurrent, requireAnchor } from '../lib/unit_record.js';
+import type { UnitResult } from '../lib/unit_result.js';
 import { fleetUnit } from '../tee/fleet_record.js';
 import {
   addBridge,
@@ -287,40 +288,29 @@ test('preparation refuses a change to a fixed feature value before anything depl
   requireFeatureAnchor(store, 'fea-sky-v2', anchor, binding(other.ref));
 });
 
-test('a verified feature plan reuses every resource and proves every contract', () => {
+test('a feature record takes each contract of the root result with its creation proof', () => {
   const proof = {
     address: hex('5', 40),
     blockNumber: '3',
     transactionHash: hex('1', 64),
     blockHash: hex('2', 64),
     codeHash: hex('3', 64),
+    createdCode: [{ getter: 'SUBSIDY', address: hex('6', 40), codeHash: hex('4', 64) }],
   };
-  const plan = (action: string) => ({
-    resources: [
-      { id: 'external:skyDai', action: 'reuse' },
-      {
-        id: 'contract:skyWithdrawalExecutor',
-        action,
-        address: hex('5', 40),
-        observation: {
-          status: 'verified',
-          creationProof: {
-            ...proof,
-            createdCode: [{ getter: 'SUBSIDY', address: hex('6', 40), codeHash: hex('4', 64) }],
-          },
-        },
-      },
-    ],
-  });
-  const addresses = { 'contract:skyWithdrawalExecutor': hex('5', 40) };
-  const contracts = verifiedContracts(plan('reuse'), addresses);
+  const unit = (executor: object) =>
+    ({
+      external: { skyDai: { address: hex('8', 40), transactions: [] } },
+      contract: { skyWithdrawalExecutor: { transactions: [], ...executor } },
+      call: {},
+    }) as unknown as UnitResult;
+  const contracts = verifiedContracts(unit({ address: hex('5', 40), creationProof: proof }));
   assert.equal(contracts.skyWithdrawalExecutor!.codeHash, hex('3', 64));
   assert.deepEqual(contracts.skyWithdrawalExecutor!.created, [
     { getter: 'SUBSIDY', address: hex('6', 40), codeHash: hex('4', 64) },
   ]);
-  assert.throws(() => verifiedContracts(plan('deploy'), addresses), /was not reused/);
+  assert.throws(() => verifiedContracts(unit({ address: hex('5', 40) })), /creation proof/);
   assert.throws(
-    () => verifiedContracts(plan('reuse'), { 'contract:skyWithdrawalExecutor': hex('7', 40) }),
+    () => verifiedContracts(unit({ address: hex('7', 40), creationProof: proof })),
     /differs from its recorded address/,
   );
 });

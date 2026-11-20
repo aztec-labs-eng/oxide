@@ -2494,9 +2494,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"etherplan@github:aztec-labs-eng/etherplan#v0.3.2-beta":
-  version: 0.3.2-beta
-  resolution: "etherplan@https://github.com/aztec-labs-eng/etherplan.git#commit=3ec7bf0c8946adb08c3bb09695b644fa874baccd"
+"etherplan@github:aztec-labs-eng/etherplan#v0.4.0-rc.2":
+  version: 0.4.0-rc.2
+  resolution: "etherplan@https://github.com/aztec-labs-eng/etherplan.git#commit=6238a47c3c6c1823eaefc1c395fa95df0fa330ae"
   dependencies:
     "@aws-sdk/client-dynamodb": "npm:^3.1140.0"
     "@aws-sdk/client-kms": "npm:^3.1140.0"
@@ -2505,7 +2505,7 @@ __metadata:
     viem: "npm:2.56.8"
   bin:
     etherplan: dist/cli.js
-  checksum: 10c0/07a6204cb644ed956b6140895887c43d3c0ab77ca127b7ab04c5d41a996ef27ee7f0555092f751d0414bd1f7a336ab67c46a3da1ece0a31bdcd8f3d83b04cbcb
+  checksum: 10c0/6b9451e61294e7278c8bbba7e13766e1b2ae50b6bdd2472a1adccdd017e1193948c682a9329c0693eab9d9a99fee50a8e2e439865d9c9eb431e0436a10dd5c91
   languageName: node
   linkType: hard
 
@@ -3621,7 +3621,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "oxide-poc@workspace:."
   dependencies:
-    etherplan: "github:aztec-labs-eng/etherplan#v0.3.2-beta"
+    etherplan: "github:aztec-labs-eng/etherplan#v0.4.0-rc.2"
   languageName: unknown
   linkType: soft
 

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Sets the config of the MigrationSubsidy that the migration executor created, from the owner key. deploy_feature runs
-# this migration step after Etherplan apply and before it publishes the feature record.
+# Set the MigrationSubsidy config after the deployment root applies and before publication.
 #   INPUTS_JSON   the prepare_feature_inputs output; its `configure` object has the variables below
 #   PINS_JSON     the feature_pins output
 #   OUTPUT_DIR    where the setConfig receipt goes

@@ -1,24 +1,22 @@
-import { type NoirCompiledContract, loadContractArtifact } from '@aztec-labs/aztec.js/abi';
 import { BatchCall, Contract, getContractInstanceFromInstantiationParams } from '@aztec-labs/aztec.js/contracts';
 import { SponsoredFeePaymentMethod } from '@aztec-labs/aztec.js/fee';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { TxStatus } from '@aztec-labs/aztec.js/tx';
 import { SPONSORED_FPC_SALT } from '@aztec-labs/constants';
 import { SponsoredFPCContract } from '@aztec-labs/noir-contracts.js/SponsoredFPC';
-import { getContractClassFromArtifact } from '@aztec-labs/stdlib/contract';
 import { deriveMasterMessageSigningSecretKey } from '@aztec-labs/stdlib/keys';
 import { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
 import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
 import { deploymentAztecNode } from '../lib/aztec_node.js';
-import { address, bytes32, noArgs, parseJson, requireValue, root } from '../lib/commands.js';
-import { isTokenLocked, recordedL2Token } from './check_checkpointed_l2_token.js';
+import { address, bytes32, noArgs, parseJson, requireValue } from '../lib/commands.js';
+import { isTokenLocked, localNetwork, recordedL2Token } from './check_checkpointed_l2_token.js';
 import {
   type TokenImmutables,
+  builtTokenArtifact,
   computeTokenImmutablesHash,
   instanceRecord,
   parseTokenImmutables,
@@ -29,12 +27,6 @@ function requiredEnv(name: string): string {
   const value = process.env[name];
   requireValue(value, `${name} is required`);
   return value;
-}
-
-function localNetwork(): boolean {
-  const value = process.env.AZTEC_LOCAL ?? 'false';
-  requireValue(['true', 'false', '1', '0'].includes(value), 'AZTEC_LOCAL must be true or false');
-  return value === 'true' || value === '1';
 }
 
 // The token's immutables from the environment: the Portal the factory predicted, the factory's TeeRegistry, the
@@ -63,18 +55,7 @@ export async function deployL2Token(args: string[]): Promise<void> {
   const immutables = tokenImmutablesFromEnv();
   const local = localNetwork();
 
-  const artifactFile = path.resolve(
-    process.env.L2_TOKEN_ARTIFACT ?? path.join(root, 'dist/l2_token/artifacts/OxideToken.json'),
-  );
-  let compiled: NoirCompiledContract;
-  try {
-    compiled = JSON.parse(readFileSync(artifactFile, 'utf8')) as NoirCompiledContract;
-  } catch (error) {
-    throw new Error(`Cannot read ${artifactFile}; run build_l2_token first`, { cause: error });
-  }
-  const artifact = loadContractArtifact(compiled);
-  requireValue(artifact.name === 'OxideToken', `Expected OxideToken artifact, found ${artifact.name}`);
-  const classId = (await getContractClassFromArtifact(artifact)).id.toString();
+  const { artifact, classId } = await builtTokenArtifact();
   const immutablesHash = await computeTokenImmutablesHash(immutables);
   const predicted = await predictTokenInstance(classId, immutables);
   const currentRecordFile = process.env.BRIDGE_CURRENT_RECORD;

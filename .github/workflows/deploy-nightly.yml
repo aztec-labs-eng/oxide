@@ -172,8 +172,6 @@ jobs:
     uses: ./.github/workflows/deploy-oxide.yml
     with:
       environment: ${{ inputs.environment }}
-      deployment_type: oxide-app
-      channel: true
       # Every unit ID is set below, so the unit tag names no unit.
       unit_tag: nightly
       bridge_factory_id: ${{ needs.plan.outputs.bridge_factory_id }}

@@ -1,0 +1,51 @@
+# Forwarding-table module: one ForwardingTable for one rollup version. The table's constructor takes only values
+# fixed for the ID: it lists no rows, and its beneficiary is the first one. So a new row, a new intent or a beneficiary
+# change never moves the table. set_forwarding_rows adds the rows and intents after apply. The table is append-only, so
+# a new Portal or a new fee for a listed row needs a new table ID. Name-core approves the table and holds the deposit
+# subsidy of each row.
+
+mixer = var.mixer
+
+resource "contract" "forwardingTable" {
+  artifact = "../../../dist/l1_stealth_deposit/artifacts/ForwardingTable.sol/ForwardingTable.json"
+  source = "src/periphery/ForwardingTable.sol"
+  name = "ForwardingTable"
+  salt = derive("forwarding-table")
+  args = [[var.owner, var.rollupVersion, var.initialBeneficiary, []]]
+}
+
+resource "check" "forwardingTableState" {
+  target = contracts.forwardingTable
+  owner = var.owner
+  ROLLUP_VERSION = var.rollupVersion
+}
+
+resource "call" "setBeneficiary" {
+  signer_role = "nameOwner"
+  target = contracts.forwardingTable
+  method = "setBeneficiary"
+  args = [var.beneficiary]
+  owner_only = true
+}
+
+resource "check" "setBeneficiaryResult" {
+  target = calls.setBeneficiary
+  getter = "$beneficiary"
+  before = var.previousBeneficiary
+  equals = var.beneficiary
+}
+
+# Outputs
+
+output "forwardingTable" {
+  value = contracts.forwardingTable.address
+}
+
+execution_assumptions = [
+  {
+    consumer = calls.setBeneficiary
+    location = "args[0]"
+    reference = var.beneficiary
+    reason = "ForwardingTable.sol: setBeneficiary stores the address. A token that the table sends to this address before the funder has code stays at the address."
+  },
+]

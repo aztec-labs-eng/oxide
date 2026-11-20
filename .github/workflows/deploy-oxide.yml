@@ -1,5 +1,5 @@
 name: Deploy Oxide
-run-name: Deploy Oxide / ${{ inputs.environment }} / ${{ inputs.deployment_type }} / ${{ inputs.unit_tag }}
+run-name: Deploy Oxide / ${{ inputs.environment }} / ${{ inputs.unit_tag }}
 
 on:
   workflow_dispatch:
@@ -8,16 +8,6 @@ on:
         description: GitHub deployment environment
         required: true
         type: environment
-      deployment_type:
-        description: Composition to deploy
-        required: true
-        type: choice
-        options: [oxide-bridge, oxide-app]
-      channel:
-        description: Add an L1-operation channel to an oxide-bridge deployment (always on for oxide-app)
-        required: false
-        default: false
-        type: boolean
       unit_tag:
         description: Shared tag for default unit IDs (1-15 lowercase DNS characters), for example sky-v3
         required: true
@@ -26,16 +16,8 @@ on:
         description: Optional bridge factory ID override; defaults to bfc-<unit_tag>. The run deploys its bridges from it.
         required: false
         type: string
-      bridge_id:
-        description: oxide-bridge only. Optional bridge ID override; defaults to brg-<unit_tag>
-        required: false
-        type: string
-      bridge_key:
-        description: oxide-bridge only. The key of the bridge for features, for example dai; an app uses the forwarding-table row keys
-        required: false
-        type: string
       bridge_ids:
-        description: oxide-app only. Optional row bridge overrides as key=bridge-id, separated by commas; each forwarding-table row defaults to brg-<key>-<unit_tag>
+        description: Optional row bridge overrides as key=bridge-id, separated by commas; each forwarding-table row defaults to brg-<key>-<unit_tag>
         required: false
         type: string
       forwarding_table_id:
@@ -88,15 +70,6 @@ on:
         description: GitHub deployment environment
         required: true
         type: string
-      deployment_type:
-        description: Composition to deploy
-        required: true
-        type: string
-      channel:
-        description: Add an L1-operation channel to an oxide-bridge deployment (always on for oxide-app)
-        required: false
-        default: false
-        type: boolean
       unit_tag:
         description: Shared tag for default unit IDs (1-15 lowercase DNS characters), for example sky-v3
         required: true
@@ -105,16 +78,8 @@ on:
         description: Optional bridge factory ID override; defaults to bfc-<unit_tag>. The run deploys its bridges from it.
         required: false
         type: string
-      bridge_id:
-        description: oxide-bridge only. Optional bridge ID override; defaults to brg-<unit_tag>
-        required: false
-        type: string
-      bridge_key:
-        description: oxide-bridge only. The key of the bridge for features, for example dai; an app uses the forwarding-table row keys
-        required: false
-        type: string
       bridge_ids:
-        description: oxide-app only. Optional row bridge overrides as key=bridge-id, separated by commas; each forwarding-table row defaults to brg-<key>-<unit_tag>
+        description: Optional row bridge overrides as key=bridge-id, separated by commas; each forwarding-table row defaults to brg-<key>-<unit_tag>
         required: false
         type: string
       forwarding_table_id:
@@ -175,7 +140,8 @@ jobs:
     outputs:
       bridges: ${{ steps.request.outputs.bridges }}
       bridge_pairs: ${{ steps.request.outputs.bridge_pairs }}
-      feature_bridges: ${{ steps.request.outputs.feature_bridges }}
+      selection: ${{ steps.request.outputs.selection }}
+      rollup_version: ${{ steps.request.outputs.rollup_version }}
       features: ${{ steps.request.outputs.features }}
       major_version: ${{ steps.request.outputs.major_version }}
     steps:
@@ -186,14 +152,9 @@ jobs:
         id: request
         env:
           TARGET_ENVIRONMENT: ${{ inputs.environment }}
-          DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
-          CHANNEL_REQUESTED: ${{ inputs.channel }}
           UNIT_TAG: ${{ inputs.unit_tag }}
           BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
-          BRIDGE_ID: ${{ inputs.bridge_id || format('brg-{0}', inputs.unit_tag) }}
-          BRIDGE_ID_OVERRIDE: ${{ inputs.bridge_id }}
           BRIDGE_ID_OVERRIDES: ${{ inputs.bridge_ids }}
-          BRIDGE_KEY: ${{ inputs.bridge_key }}
           FLEET_ID: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
           DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
           CHANNEL_ID: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_tag) }}
@@ -202,8 +163,6 @@ jobs:
           FORWARDING_TABLE_ID: ${{ inputs.forwarding_table_id || format('ftb-{0}', inputs.unit_tag) }}
           OPERATOR_ID: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
           FEATURES: ${{ inputs.features }}
-          CHANNEL_ID_OVERRIDE: ${{ inputs.channel_id }}
-          NAME_ID_OVERRIDES: ${{ inputs.accounts_id }}${{ inputs.name_core_id }}${{ inputs.forwarding_table_id }}${{ inputs.operator_id }}
           PUBLICATION: ${{ inputs.publication }}
           MAJOR_VERSION: ${{ vars.OXIDE_MAJOR_VERSION || '1' }}
           VERSION_BUMP: ${{ inputs.version_bump }}
@@ -211,122 +170,90 @@ jobs:
           DEPLOY_AWS_REGION: ${{ vars.AWS_REGION }}
         run: |
           set -euo pipefail
-          [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]] || exit 1
+          [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]]
           [[ $UNIT_TAG =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#UNIT_TAG} -le 15 ]]
           [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
-          environment_file="environments/profiles/$TARGET_ENVIRONMENT.json"
-          account_id=$(jq -er .accountId "$environment_file")
-          region=$(jq -er .region "$environment_file")
-          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$account_id":role/?* ]]
-          [[ $DEPLOY_ROLE_ARN != *REPLACE_WITH* ]]
-          [[ $DEPLOY_AWS_REGION == "$region" ]]
-          [[ $FLEET_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $DEPLOYMENT_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
-          [[ ${#FLEET_ID} -le 32 && ${#DEPLOYMENT_ID} -le 32 ]]
-          [[ $DEPLOYMENT_TYPE == oxide-bridge || $DEPLOYMENT_TYPE == oxide-app ]]
-          [[ $CHANNEL_REQUESTED == true || $CHANNEL_REQUESTED == false ]]
-          [[ $BRIDGE_FACTORY_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#BRIDGE_FACTORY_ID} -le 32 ]]
-          unit_ids=("$BRIDGE_FACTORY_ID" "$FLEET_ID" "$DEPLOYMENT_ID")
-          # With sharedSeeds, a unit ID is <seed name>-<label> and the unit reads the seed of its seed name.
-          shared_seeds=$(jq -r '.sharedSeeds // false' "environments/profiles/$TARGET_ENVIRONMENT.json")
+          profile="environments/profiles/$TARGET_ENVIRONMENT.json"
+          account_id=$(jq -er .accountId "$profile")
+          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$account_id":role/?* && $DEPLOY_ROLE_ARN != *REPLACE_WITH* ]]
+          [[ $DEPLOY_AWS_REGION == "$(jq -er .region "$profile")" ]]
+          shared_seeds=$(jq -r '.sharedSeeds // false' "$profile")
           seed_of() { if [[ $shared_seeds == true ]]; then printf '%s' "${1%-*}"; else printf '%s' "$1"; fi; }
-          [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/bridge-factories/$(seed_of "$BRIDGE_FACTORY_ID").json" ]]
-          # An app deploys the bridge of each forwarding-table row; a bridge deployment deploys one bridge.
+          factory_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/bridge-factories/$(seed_of "$BRIDGE_FACTORY_ID").json"
+          table_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/forwarding-tables/$(seed_of "$FORWARDING_TABLE_ID").json"
+          [[ -f $factory_seed && -f $table_seed ]]
+          [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/name-cores/$(seed_of "$NAME_CORE_ID").json" ]]
+          unit_ids=("$BRIDGE_FACTORY_ID" "$FLEET_ID" "$DEPLOYMENT_ID" "$CHANNEL_ID" "$ACCOUNTS_ID" "$NAME_CORE_ID" "$FORWARDING_TABLE_ID" "$OPERATOR_ID")
+          declare -A overrides=()
+          IFS=',' read -ra pairs <<< "$BRIDGE_ID_OVERRIDES"
+          for pair in "${pairs[@]}"; do
+            [[ -n $pair ]] || continue
+            [[ $pair =~ ^([a-z][a-z0-9]{0,11})=([a-z0-9]([a-z0-9-]*[a-z0-9])?)$ ]] || {
+              echo "bridge_ids entry $pair is not key=bridge-id" >&2; exit 1;
+            }
+            key=${BASH_REMATCH[1]}
+            [[ -z ${overrides[$key]+x} ]] || { echo "Duplicate bridge key: $key" >&2; exit 1; }
+            overrides[$key]=${BASH_REMATCH[2]}
+          done
           bridge_ids=()
           bridge_pairs=()
-          if [[ $DEPLOYMENT_TYPE == oxide-app ]]; then
-            [[ -z $BRIDGE_ID_OVERRIDE ]] || { echo 'oxide-app takes bridge_ids, not bridge_id' >&2; exit 1; }
-            table_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/forwarding-tables/$(seed_of "$FORWARDING_TABLE_ID").json"
-            [[ -f $table_seed ]] || { echo "missing forwarding-table seed $table_seed" >&2; exit 1; }
-            declare -A overrides=()
-            IFS=',' read -ra pairs <<< "$BRIDGE_ID_OVERRIDES"
-            for pair in "${pairs[@]}"; do
-              [[ -n $pair ]] || continue
-              [[ $pair =~ ^([a-z][a-z0-9]{0,11})=([a-z0-9]([a-z0-9-]*[a-z0-9])?)$ ]] || {
-                echo "bridge_ids entry $pair is not key=bridge-id" >&2
-                exit 1
-              }
-              overrides[${BASH_REMATCH[1]}]=${BASH_REMATCH[2]}
-            done
-            for key in $(jq -er '.rows | keys[]' "$table_seed"); do
-              id=${overrides[$key]:-brg-$key-$UNIT_TAG}
-              unset "overrides[$key]"
-              bridge_ids+=("$id")
-              bridge_pairs+=("$key=$id")
-            done
-            [[ ${#overrides[@]} -eq 0 ]] || { echo "bridge_ids names rows that $table_seed does not list: ${!overrides[*]}" >&2; exit 1; }
-          else
-            [[ -z $BRIDGE_ID_OVERRIDES ]] || { echo 'bridge_ids is for oxide-app' >&2; exit 1; }
-            bridge_ids=("$BRIDGE_ID")
-            if [[ -n $BRIDGE_KEY ]]; then
-              [[ $BRIDGE_KEY =~ ^[a-z][a-z0-9]{0,11}$ ]] || { echo "invalid bridge_key $BRIDGE_KEY" >&2; exit 1; }
-              bridge_pairs=("$BRIDGE_KEY=$BRIDGE_ID")
-            fi
-          fi
-          [[ $DEPLOYMENT_TYPE == oxide-bridge || -z $BRIDGE_KEY ]] || { echo 'bridge_key is for oxide-bridge' >&2; exit 1; }
-          for id in "${bridge_ids[@]}"; do
-            [[ $id =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#id} -le 32 ]] || { echo "invalid bridge ID $id" >&2; exit 1; }
-            bridge_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/bridges/$(seed_of "$id").json"
-            [[ -f $bridge_seed ]] || { echo "missing bridge seed $bridge_seed" >&2; exit 1; }
+          row_keys=$(jq -er '.rows | keys[]' "$table_seed")
+          for key in $row_keys; do
+            id=${overrides[$key]:-brg-$key-$UNIT_TAG}
+            unset "overrides[$key]"
+            [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/bridges/$(seed_of "$id").json" ]]
+            bridge_ids+=("$id")
+            bridge_pairs+=("$key=$id")
             unit_ids+=("$id")
           done
-          echo "bridges=$(printf '%s\n' "${bridge_ids[@]}" | jq -Rsc 'split("\n")[:-1]')" >> "$GITHUB_OUTPUT"
-          echo "bridge_pairs=${bridge_pairs[*]}" >> "$GITHUB_OUTPUT"
-          if [[ $DEPLOYMENT_TYPE == oxide-app || $CHANNEL_REQUESTED == true ]]; then
-            [[ $CHANNEL_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
-            [[ ${#CHANNEL_ID} -le 32 ]]
-            unit_ids+=("$CHANNEL_ID")
-          else
-            [[ -z $CHANNEL_ID_OVERRIDE ]]
-          fi
-          if [[ $DEPLOYMENT_TYPE == oxide-app ]]; then
-            [[ $ACCOUNTS_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $NAME_CORE_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && $OPERATOR_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]
-            [[ $FORWARDING_TABLE_ID =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#FORWARDING_TABLE_ID} -le 32 ]]
-            [[ ${#ACCOUNTS_ID} -le 32 && ${#NAME_CORE_ID} -le 32 && ${#OPERATOR_ID} -le 32 ]]
-            [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/name-cores/$(seed_of "$NAME_CORE_ID").json" ]]
-            unit_ids+=("$ACCOUNTS_ID" "$NAME_CORE_ID" "$FORWARDING_TABLE_ID" "$OPERATOR_ID")
-          else
-            [[ -z $NAME_ID_OVERRIDES ]]
-          fi
-          # Each feature's seed binds bridge keys; the run gives the bridge of each key, so a feature binds only bridges of
-          # this deployment.
+          [[ ${#overrides[@]} -eq 0 ]] || { echo "bridge_ids names unlisted rows: ${!overrides[*]}" >&2; exit 1; }
           feature_ids=()
-          IFS=',' read -ra feature_entries <<< "$FEATURES"
-          for entry in "${feature_entries[@]}"; do
+          feature_pairs=()
+          declare -A feature_keys=()
+          IFS=',' read -ra entries <<< "$FEATURES"
+          for entry in "${entries[@]}"; do
             [[ -n $entry ]] || continue
-            [[ $entry =~ ^([a-z][a-z0-9]{0,11})(=(.+))?$ ]] || { echo "features entry $entry is not key or key=feature-id" >&2; exit 1; }
+            [[ $entry =~ ^([a-z][a-z0-9]{0,11})(=(.+))?$ ]] || { echo "Invalid feature: $entry" >&2; exit 1; }
+            key=${BASH_REMATCH[1]}
             id=${BASH_REMATCH[3]:-fea-${BASH_REMATCH[1]}-$UNIT_TAG}
-            [[ $id =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#id} -le 32 ]] || { echo "invalid feature ID $id" >&2; exit 1; }
+            [[ -z ${feature_keys[$key]+x} ]] || { echo "Duplicate feature key: $key" >&2; exit 1; }
+            feature_keys[$key]=1
             feature_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/features/$(seed_of "$id").json"
-            [[ -f $feature_seed ]] || { echo "missing feature seed $feature_seed" >&2; exit 1; }
-            for key in $(jq -r '.bridges[]' "$feature_seed"); do
-              printf '%s\n' "${bridge_pairs[@]%%=*}" | grep -qx -- "$key" || {
-                echo "$id binds bridge key $key, which this deployment does not have; an oxide-bridge needs bridge_key" >&2
-                exit 1
+            [[ -f $feature_seed ]]
+            feature_bridge_keys=$(jq -r '.bridges[]' "$feature_seed")
+            for bridge_key in $feature_bridge_keys; do
+              printf '%s\n' "${bridge_pairs[@]%%=*}" | grep -qx -- "$bridge_key" || {
+                echo "$id binds bridge key $bridge_key, which this deployment does not have" >&2; exit 1;
               }
             done
             feature_ids+=("$id")
+            feature_pairs+=("$key=$id")
             unit_ids+=("$id")
           done
-          echo "features=$(printf '%s\n' "${feature_ids[@]}" | jq -Rsc 'split("\n")[:-1] | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
-          echo "feature_bridges=$(IFS=,; echo "${bridge_pairs[*]}")" >> "$GITHUB_OUTPUT"
           declare -A seen_unit_ids=()
           for id in "${unit_ids[@]}"; do
+            [[ $id =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#id} -le 32 ]] || { echo "Invalid unit ID: $id" >&2; exit 1; }
             [[ -z ${seen_unit_ids[$id]+x} ]] || { echo "Duplicate unit ID: $id" >&2; exit 1; }
             seen_unit_ids[$id]=1
           done
           [[ $PUBLICATION == plan || $PUBLICATION == entry || $PUBLICATION == manifest ]]
-          [[ $MAJOR_VERSION =~ ^[1-9][0-9]*$ ]]
-          [[ $VERSION_BUMP == patch || $VERSION_BUMP == minor ]]
-          echo "major_version=$MAJOR_VERSION" >> "$GITHUB_OUTPUT"
+          [[ $MAJOR_VERSION =~ ^[1-9][0-9]*$ && ($VERSION_BUMP == patch || $VERSION_BUMP == minor) ]]
+          pairs_json() { printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0) | split("=") | {key: .[0], value: .[1]}) | from_entries'; }
+          selection=$(jq -cn --arg environment "$TARGET_ENVIRONMENT" --arg factory "$BRIDGE_FACTORY_ID" \
+            --arg channel "$CHANNEL_ID" --arg accounts "$ACCOUNTS_ID" --arg table "$FORWARDING_TABLE_ID" \
+            --arg core "$NAME_CORE_ID" --argjson bridges "$(pairs_json "${bridge_pairs[@]}")" \
+            --argjson features "$(pairs_json "${feature_pairs[@]}")" \
+            '{environment: $environment, bridgeFactory: $factory, bridges: $bridges, channel: $channel,
+              accounts: $accounts, forwardingTables: {main: $table}, nameCore: {id: $core, forwardingTable: "main"}, features: $features}')
           {
-            echo "Source: $GITHUB_SHA"
-            echo "Deployment: $DEPLOYMENT_ID ($DEPLOYMENT_TYPE); shared tag: $UNIT_TAG"
-            echo "Bridge factory: $BRIDGE_FACTORY_ID"
-            echo "Bridges: ${bridge_ids[*]}"
-            echo "Channel: $([[ $DEPLOYMENT_TYPE == oxide-app || $CHANNEL_REQUESTED == true ]] && echo enabled || echo disabled)"
-            echo "Features: ${feature_ids[*]:-none}"
-            echo "Major version: $MAJOR_VERSION"
-          } >> "$GITHUB_STEP_SUMMARY"
+            echo "selection=$selection"
+            echo "rollup_version=$(jq -er .deployment.rollupVersion "$factory_seed")"
+            echo "bridges=$(printf '%s\n' "${bridge_ids[@]}" | jq -Rsc 'split("\n")[:-1]')"
+            echo "bridge_pairs=${bridge_pairs[*]}"
+            echo "features=$(printf '%s\n' "${feature_ids[@]}" | jq -Rsc 'split("\n")[:-1] | map(select(length > 0))')"
+            echo "major_version=$MAJOR_VERSION"
+          } >> "$GITHUB_OUTPUT"
+          echo "Deployment: $DEPLOYMENT_ID; source: $GITHUB_SHA; selection: $selection" >> "$GITHUB_STEP_SUMMARY"
 
   registrar_image:
     name: Build and publish registrar image
@@ -351,248 +278,213 @@ jobs:
     with:
       environment: ${{ inputs.environment }}
 
-  # A bridge factory is fixed for the life of its ID. When it already has a revision with the host release PCR0, the
-  # run reuses it; another PCR0 needs a new bridge factory ID. When it has no revision, bridge_factory deploys it with
-  # the host release of this run.
-  bridge_factory_status:
-    name: Find the current bridge factory
-    needs: host_release
+  root:
+    name: Deploy the L1 root
+    # The references of the records that this run published from the completed root.
+    outputs:
+      bridge_factory_ref: ${{ steps.records.outputs.bridge_factory_ref }}
+      bridge_refs: ${{ steps.records.outputs.bridge_refs }}
+      feature_refs: ${{ steps.records.outputs.feature_refs }}
+      channel_ref: ${{ steps.records.outputs.channel_ref }}
+      accounts_ref: ${{ steps.records.outputs.accounts_ref }}
+      name_core_ref: ${{ steps.records.outputs.name_core_ref }}
+      forwarding_table_ref: ${{ steps.records.outputs.forwarding_table_ref }}
+    needs: [preflight, host_release]
     runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
-    timeout-minutes: 15
-    outputs:
-      ref: ${{ steps.current.outputs.ref }}
-      deploy: ${{ steps.current.outputs.deploy }}
+    timeout-minutes: 360
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
-      BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
-      UNIT_ID: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
-      HOST_PCR0: ${{ needs.host_release.outputs.pcr0 }}
+      DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
+      ROOT_OUTPUT_DIR: dist/deployment/${{ inputs.environment }}/${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
+      ROOT_SELECTION: ${{ needs.preflight.outputs.selection }}
+      ROLLUP_VERSION: ${{ needs.preflight.outputs.rollup_version }}
+      HOST_RELEASE_REFERENCE: ${{ needs.host_release.outputs.ref }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
-
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24.22.1'
-
+      - uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1.9.1
+        with:
+          version: v1.7.1
       - name: Select the AWS region of the environment
         run: |
           [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
           echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
-
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
-
-      - name: Install Yarn dependencies
+          role-duration-seconds: 21600
+      - name: Install deployment tools
         uses: ./.github/actions/setup-deployment-tools
         with:
           install-mode: full
-
       - name: Build deployment tools
         run: corepack yarn deploy:build
-
-      - name: Compare the current bridge factory PCR0 with the host release
-        id: current
+      - name: Load deployment settings
+        run: |
+          node deployer/dist/cli.js load_aws_params --github-env RELEASE_BUCKET PORTAL_OWNER \
+            ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_MAX_SPEND_WEI=DEPLOYMENT_MAX_SPEND_WEI \
+            L1_RPC_URL ETH_RPC_URL=L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_API_KEY
+      - name: Select the factory's L2
+        run: node deployer/dist/cli.js select_l2 --github-env --rollup-version "$ROLLUP_VERSION"
+      - name: Restore Aztec toolchain
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-node: "false"
+      - name: Set up L1 dependencies
+        uses: ./.github/actions/setup-l1-dependencies
+      - name: Restore compiled Noir artifacts
+        id: noir-build-cache
+        uses: ./.github/actions/restore-noir-build-cache
+        with:
+          save: "false"
+      - name: Build selected contracts
+        env:
+          NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
-          [[ $HOST_PCR0 =~ ^[0-9A-Fa-f]{96}$ ]]
-          source deployer/bash/shared/load_deploy_env.sh BRIDGE_FACTORY_RELEASE_BUCKET=RELEASE_BUCKET
-          directory="dist/bridge-factory-status/$TARGET_ENVIRONMENT/$BRIDGE_FACTORY_ID"
-          mkdir -p "$directory"
-          node deployer/dist/cli.js bridge_factory_current "$BRIDGE_FACTORY_RELEASE_BUCKET" "$BRIDGE_FACTORY_ID" \
-            "$directory"
-          if [[ ! -f "$directory/current-bridge-factory.json" ]]; then
-            echo 'deploy=true' >> "$GITHUB_OUTPUT"
-            echo "$BRIDGE_FACTORY_ID has no revision; the run deploys it." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+          mkdir -p "$ROOT_OUTPUT_DIR"
+          jq -e . <<< "$ROOT_SELECTION" > "$ROOT_OUTPUT_DIR/selection.json"
+          corepack yarn deploy build_refund_verifiers
+          corepack yarn deploy build_bridge_l1_contracts --refund-verifiers
+          corepack yarn deploy build_l2_token
+          corepack yarn deploy build_l1_operation_executor_contract
+          corepack yarn deploy build_l2_broadcaster
+          corepack yarn deploy build_l1_stealth_deposit_contracts
+          corepack yarn deploy build_l1_name_registration_contracts
+          corepack yarn deploy build_l1_resolver_contracts
+          mapfile -t features < <(jq -r '.features[]' "$ROOT_OUTPUT_DIR/selection.json")
+          if [[ ${#features[@]} -gt 0 ]]; then
+            corepack yarn deploy build_feature_l1_contracts "$TARGET_ENVIRONMENT" "${features[@]}"
           fi
-          factory_pcr0=$(jq -er .pcr0 "$directory/current-bridge-factory.json")
-          [[ ${factory_pcr0,,} == "${HOST_PCR0,,}" ]] || {
-            echo "$BRIDGE_FACTORY_ID accepts PCR0 $factory_pcr0, not the host release PCR0 $HOST_PCR0." >&2
-            echo 'A bridge factory is fixed to one PCR0; use a new bridge factory ID for a new enclave.' >&2
-            exit 1
-          }
-          echo 'deploy=false' >> "$GITHUB_OUTPUT"
-          bash deployer/bash/shared/write_ref_output.sh "$directory/current-bridge-factory-ref.json" ref
-          echo "$BRIDGE_FACTORY_ID already accepts the host release PCR0; the run reuses it." >> "$GITHUB_STEP_SUMMARY"
-
-  bridge_factory:
-    name: Deploy bridge factory
-    if: needs.bridge_factory_status.outputs.deploy == 'true'
-    needs: [host_release, bridge_factory_status]
-    uses: ./.github/workflows/bridge-factory-deploy.yml
-    with:
-      environment: ${{ inputs.environment }}
-      bridge_factory_id: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
-      # A new bridge factory accepts the PCR0 of the host release that this run built.
-      host_release_reference: ${{ needs.host_release.outputs.ref }}
-
-  # One bridge at a time: the bridges share the L1 deployer and Portal owner keys.
-  bridge:
-    name: Deploy bridge ${{ matrix.bridge_id }}
-    # A reused bridge factory skips bridge_factory; that skip must not suppress the bridge.
-    if: >-
-      ${{ !cancelled() &&
-          needs.bridge_factory_status.result == 'success' &&
-          (needs.bridge_factory_status.outputs.deploy == 'false' || needs.bridge_factory.result == 'success') }}
-    needs: [preflight, bridge_factory_status, bridge_factory]
-    strategy:
-      max-parallel: 1
-      fail-fast: true
-      matrix:
-        bridge_id: ${{ fromJSON(needs.preflight.outputs.bridges) }}
-    uses: ./.github/workflows/bridge-deploy.yml
-    with:
-      environment: ${{ inputs.environment }}
-      bridge_id: ${{ matrix.bridge_id }}
-      bridge_factory_id: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
-
-  # A matrix job has no reliable outputs, so the run reads each bridge's current revision back from the catalog.
-  bridge_refs:
-    name: Read the bridge references
-    if: ${{ !cancelled() && needs.bridge.result == 'success' }}
-    needs: [preflight, bridge]
-    runs-on: ubuntu-24.04
-    environment: ${{ inputs.environment }}
-    timeout-minutes: 15
-    outputs:
-      ref: ${{ steps.refs.outputs.ref }}
-      refs: ${{ steps.refs.outputs.refs }}
-    env:
-      TARGET_ENVIRONMENT: ${{ inputs.environment }}
-      DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
-      BRIDGES: ${{ needs.preflight.outputs.bridges }}
-      BRIDGE_PAIRS: ${{ needs.preflight.outputs.bridge_pairs }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: ${{ github.sha }}
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: '24.22.1'
-
-      - name: Select the AWS region of the environment
-        run: |
-          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
-          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
-
-      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
-        with:
-          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Install Yarn dependencies
-        uses: ./.github/actions/setup-deployment-tools
-
-      - name: Build deployment tools
-        run: corepack yarn deploy:build
-
-      - name: Read the current bridge revisions
-        id: refs
+      - name: Predict bindings and publish locked L2 tokens
         run: |
           set -euo pipefail
-          source deployer/bash/shared/load_deploy_env.sh RELEASE_BUCKET
-          directory="dist/bridge-refs/$TARGET_ENVIRONMENT"
-          mkdir -p "$directory"
-          if [[ $DEPLOYMENT_TYPE == oxide-app ]]; then
-            read -ra pairs <<< "$BRIDGE_PAIRS"
-            node deployer/dist/cli.js current_bridge_refs "$RELEASE_BUCKET" "$TARGET_ENVIRONMENT" \
-              "$directory/refs.json" "${pairs[@]}"
-            echo "refs=$(jq -c . "$directory/refs.json")" >> "$GITHUB_OUTPUT"
-          else
-            node deployer/dist/cli.js current_bridge_refs "$RELEASE_BUCKET" "$TARGET_ENVIRONMENT" \
-              "$directory/refs.json" "bridge=$(jq -er '.[0]' <<< "$BRIDGES")"
-            echo "ref=$(jq -c .bridge "$directory/refs.json")" >> "$GITHUB_OUTPUT"
-          fi
-
-  # A feature binds the current revisions of its bridges, so it waits for them. One at a time: features share the L1
-  # deployer and Portal owner keys with the bridges.
-  feature:
-    name: Deploy feature ${{ matrix.feature_id }}
-    if: ${{ !cancelled() && needs.preflight.outputs.features != '[]' && needs.bridge_refs.result == 'success' }}
-    needs: [preflight, bridge_refs]
-    strategy:
-      max-parallel: 1
-      fail-fast: true
-      matrix:
-        feature_id: ${{ fromJSON(needs.preflight.outputs.features) }}
-    uses: ./.github/workflows/feature-deploy.yml
-    with:
-      environment: ${{ inputs.environment }}
-      feature_id: ${{ matrix.feature_id }}
-      bridges: ${{ needs.preflight.outputs.feature_bridges }}
-
-  # A matrix job has no reliable outputs, so the run reads each feature's current revision back from the catalog.
-  feature_refs:
-    name: Read the feature references
-    if: ${{ !cancelled() && needs.feature.result == 'success' }}
-    needs: [preflight, feature]
-    runs-on: ubuntu-24.04
-    environment: ${{ inputs.environment }}
-    timeout-minutes: 15
-    outputs:
-      refs: ${{ steps.refs.outputs.refs }}
-    env:
-      TARGET_ENVIRONMENT: ${{ inputs.environment }}
-      FEATURES: ${{ needs.preflight.outputs.features }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: ${{ github.sha }}
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: '24.22.1'
-
-      - name: Select the AWS region of the environment
-        run: |
-          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
-          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
-
-      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
-        with:
-          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Install Yarn dependencies
-        uses: ./.github/actions/setup-deployment-tools
-
-      - name: Build deployment tools
-        run: corepack yarn deploy:build
-
-      - name: Read the current feature revisions
-        id: refs
+          source deployer/bash/shared/load_deploy_env.sh AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET
+          corepack yarn deploy predict_root_bindings "$ROOT_OUTPUT_DIR/selection.json" "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
+          printf '{}\n' > "$ROOT_OUTPUT_DIR/l2-results.json"
+          while read -r key; do
+            token_dir="$ROOT_OUTPUT_DIR/tokens/$key"
+            mkdir -p "$token_dir"
+            id=$(jq -er --arg key "$key" '.bridges[$key].id' "$ROOT_OUTPUT_DIR/predictions.json")
+            corepack yarn deploy bridge_current "$RELEASE_BUCKET" "$id" "$token_dir"
+            current=
+            [[ ! -f "$token_dir/current-bridge.json" ]] || current="$token_dir/current-bridge.json"
+            immutable() { jq -er --arg key "$key" --arg field "$1" '.bridges[$key].l2Deployment.immutables[$field]' "$ROOT_OUTPUT_DIR/predictions.json"; }
+            BRIDGE_CURRENT_RECORD="$current" \
+              AZTEC_EXPECTED_L1_CHAIN_ID="$(jq -er .chainId "$ROOT_OUTPUT_DIR/predictions.json")" \
+              AZTEC_EXPECTED_ROLLUP_ADDRESS="$(jq -er .rollup "$ROOT_OUTPUT_DIR/predictions.json")" \
+              L1_PORTAL_ADDRESS="$(immutable portal)" TEE_REGISTRY_ADDRESS="$(immutable teeRegistry)" \
+              L2_TOKEN_NAME="$(immutable name)" L2_TOKEN_SYMBOL="$(immutable symbol)" \
+              L2_TOKEN_DECIMALS="$(immutable decimals)" L2_TOKEN_MAX_NOTE_AMOUNT="$(immutable maxNoteAmount)" \
+              node deployer/dist/cli.js deploy_l2_token > "$token_dir/token.json"
+            jq --arg key "$key" --slurpfile token "$token_dir/token.json" '. + {($key): $token[0]}' \
+              "$ROOT_OUTPUT_DIR/l2-results.json" > "$ROOT_OUTPUT_DIR/l2-results.next.json"
+            mv "$ROOT_OUTPUT_DIR/l2-results.next.json" "$ROOT_OUTPUT_DIR/l2-results.json"
+          done < <(jq -r '.bridges | keys[]' "$ROOT_OUTPUT_DIR/predictions.json")
+          corepack yarn deploy deploy_l2_broadcaster "$(jq -er .channel "$ROOT_OUTPUT_DIR/selection.json")" \
+            > "$ROOT_OUTPUT_DIR/broadcaster.json"
+      - name: Prepare bindings and root inputs
         run: |
           set -euo pipefail
-          source deployer/bash/shared/load_deploy_env.sh RELEASE_BUCKET
-          directory="dist/feature-refs/$TARGET_ENVIRONMENT"
-          mkdir -p "$directory"
-          mapfile -t ids < <(jq -er '.[]' <<< "$FEATURES")
-          node deployer/dist/cli.js current_feature_refs "$RELEASE_BUCKET" "$TARGET_ENVIRONMENT" \
-            "$directory/refs.json" "${ids[@]}"
-          echo "refs=$(jq -c . "$directory/refs.json")" >> "$GITHUB_OUTPUT"
+          corepack yarn deploy prepare_root_bindings "$ROOT_OUTPUT_DIR/selection.json" "$ROOT_OUTPUT_DIR/l2-results.json" \
+            "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
+          corepack yarn deploy prepare_root_inputs "$ROOT_OUTPUT_DIR/selection.json" "$ROOT_OUTPUT_DIR/bindings.json" \
+            "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
+      - name: Plan, recheck L2 evidence and apply the root
+        run: |
+          set -euo pipefail
+          workspace=$(bash deployer/bash/etherplan/etherplan_workspace.sh "$TARGET_ENVIRONMENT" "$DEPLOYMENT_ID")
+          corepack yarn deploy run_deployment_root plan "$TARGET_ENVIRONMENT" "$DEPLOYMENT_ID" "$ROOT_OUTPUT_DIR/inputs.json"
+          cp "etherplan/deployment/.etherplan/$workspace/plan.json" "$ROOT_OUTPUT_DIR/deployment-plan.json"
+          # A saved plan can outlive an L2 checkpoint. Recheck the live token instances and locks before signing it.
+          corepack yarn deploy prepare_root_inputs "$ROOT_OUTPUT_DIR/selection.json" "$ROOT_OUTPUT_DIR/bindings.json" \
+            "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
+          source deployer/bash/shared/load_deploy_env.sh DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY \
+            PORTAL_OWNER_KEYSTORE_JSON PORTAL_OWNER_KEYSTORE_PASSWORD NAME_OWNER_KEYSTORE_JSON NAME_OWNER_KEYSTORE_PASSWORD
+          corepack yarn deploy run_deployment_root apply "$TARGET_ENVIRONMENT" "$DEPLOYMENT_ID" "$ROOT_OUTPUT_DIR/inputs.json"
+      - name: Configure withdrawal and migration subsidies
+        run: |
+          set -euo pipefail
+          source deployer/bash/shared/load_deploy_env.sh OWNER_KEYSTORE_JSON=PORTAL_OWNER_KEYSTORE_JSON \
+            OWNER_KEYSTORE_PASSWORD=PORTAL_OWNER_KEYSTORE_PASSWORD
+          umask 077
+          key_dir=$(mktemp -d)
+          trap 'rm -rf -- "$key_dir"' EXIT
+          printf '%s' "$OWNER_KEYSTORE_JSON" > "$key_dir/owner.json"
+          printf '%s' "$OWNER_KEYSTORE_PASSWORD" > "$key_dir/password"
+          export OWNER_KEYSTORE="$key_dir/owner.json" OWNER_KEYSTORE_PASSWORD_FILE="$key_dir/password"
+          workspace=$(bash deployer/bash/etherplan/etherplan_workspace.sh "$TARGET_ENVIRONMENT" "$DEPLOYMENT_ID")
+          backend=$(bash deployer/bash/etherplan/etherplan_backend_config.sh deployment "$workspace")
+          L1_CONFIRMATIONS=$(jq -er .confirmations "$backend")
+          export L1_CONFIRMATIONS
+          bridge_keys=$(jq -r '.bridges | keys[]' "$ROOT_OUTPUT_DIR/inputs.json")
+          for key in $bridge_keys; do
+            directory="$ROOT_OUTPUT_DIR/bridges/$key"
+            mkdir -p "$directory"
+            jq --arg key "$key" '.bridges[$key] | . + {owner: .withdrawalExecutor.owner}' \
+              "$ROOT_OUTPUT_DIR/inputs.json" > "$directory/inputs.json"
+            jq .pins "$directory/inputs.json" > "$directory/pins.json"
+            stablecoin_subsidy=$(jq -er --arg key "$key" '
+              .resources as $resources | .modules.instances[] | select(.path == ["bridge", {key: $key}]) |
+              .resources.contract.stablecoinWithdrawalSubsidy as $id |
+              $resources[] | select(.id == $id) | .address' "$ROOT_OUTPUT_DIR/deployment-plan.json")
+            bash deployer/bash/bridge/configure_withdrawal_subsidies.sh \
+              "$directory/inputs.json" "$directory/pins.json" "$stablecoin_subsidy" "$directory"
+          done
+          migration_keys=$(jq -r '.features | to_entries[] | select(.value.seed.project == "migration") | .key' "$ROOT_OUTPUT_DIR/inputs.json")
+          for key in $migration_keys; do
+            directory="$ROOT_OUTPUT_DIR/features/$key"
+            mkdir -p "$directory"
+            jq --arg key "$key" '.features[$key]' "$ROOT_OUTPUT_DIR/inputs.json" > "$directory/inputs.json"
+            jq .pins "$directory/inputs.json" > "$directory/pins.json"
+            bash deployer/bash/feature/configure_migration_subsidy.sh "$directory/inputs.json" "$directory/pins.json" "$directory"
+          done
+      - name: Set forwarding rows
+        run: |
+          set -euo pipefail
+          source deployer/bash/shared/load_deploy_env.sh OWNER_KEYSTORE_JSON=NAME_OWNER_KEYSTORE_JSON \
+            OWNER_KEYSTORE_PASSWORD=NAME_OWNER_KEYSTORE_PASSWORD
+          OWNER_PRIVATE_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)
+          echo "::add-mask::$OWNER_PRIVATE_KEY"
+          export OWNER_PRIVATE_KEY
+          corepack yarn deploy set_forwarding_rows "$ROOT_OUTPUT_DIR/inputs.json" "$ROOT_OUTPUT_DIR/deployment-plan.json" \
+            "$ROOT_OUTPUT_DIR/forwarding-tables" "$RELEASE_BUCKET"
+      # Publication comes after the configuration, so a failed configuration publishes no record.
+      - name: Publish the records of the root
+        id: records
+        run: |
+          set -euo pipefail
+          corepack yarn deploy publish_root_records "$DEPLOYMENT_ID" "$ROOT_OUTPUT_DIR/inputs.json" \
+            "$ROOT_OUTPUT_DIR/deployment-plan.json" "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
+          jq -r 'to_entries[] | "\(.key)=\(.value | tojson)"' "$ROOT_OUTPUT_DIR/record-refs.json" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: deployment-root-${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}-${{ github.run_id }}
+          path: |
+            ${{ env.ROOT_OUTPUT_DIR }}
+            etherplan/deployment/.etherplan/${{ inputs.environment }}__${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}/plan.json
+          include-hidden-files: true
+          if-no-files-found: ignore
 
-  # A fleet serves every Portal of its bridge factory, so it does not wait for the bridge.
+  # Each consumer below requires the references of the records that the root job published.
   fleet_provision:
     name: Provision TEE fleet
     if: >-
-      ${{ !cancelled() &&
-          needs.bridge_factory_status.result == 'success' &&
-          (needs.bridge_factory_status.outputs.deploy == 'false' || needs.bridge_factory.result == 'success') &&
-          needs.host_release.result == 'success' &&
-          needs.registrar_image.result == 'success' &&
-          needs.router_image.result == 'success' }}
-    needs: [bridge_factory_status, bridge_factory, host_release, registrar_image, router_image]
+      ${{ !cancelled() && needs.root.result == 'success' && needs.root.outputs.bridge_factory_ref != '' &&
+          needs.host_release.result == 'success' && needs.registrar_image.result == 'success' && needs.router_image.result == 'success' }}
+    needs: [root, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
       fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
-      bridge_factory_reference: ${{ needs.bridge_factory.outputs.ref || needs.bridge_factory_status.outputs.ref }}
+      bridge_factory_reference: ${{ needs.root.outputs.bridge_factory_ref }}
       host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
       router_reference: ${{ needs.router_image.outputs.router_ref }}
@@ -601,79 +493,21 @@ jobs:
   fleet_verify:
     name: Verify and publish TEE fleet
     if: ${{ !cancelled() && needs.fleet_provision.result == 'success' }}
-    needs: [fleet_provision, bridge_factory_status, bridge_factory, host_release, registrar_image, router_image]
+    needs: [root, fleet_provision, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
       fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
-      bridge_factory_reference: ${{ needs.bridge_factory.outputs.ref || needs.bridge_factory_status.outputs.ref }}
+      bridge_factory_reference: ${{ needs.root.outputs.bridge_factory_ref }}
       host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
       router_reference: ${{ needs.router_image.outputs.router_ref }}
       stage: verify-publish
 
-  # The channel takes its L2 from the bridge factory, so it does not wait for the bridge.
-  channel:
-    name: Set up L1 executor and L2 broadcaster
-    if: >-
-      ${{ !cancelled() &&
-          needs.bridge_factory_status.result == 'success' &&
-          (needs.bridge_factory_status.outputs.deploy == 'false' || needs.bridge_factory.result == 'success') &&
-          (inputs.deployment_type == 'oxide-app' || inputs.channel) }}
-    needs: [bridge_factory_status, bridge_factory]
-    uses: ./.github/workflows/ensure-channel.yml
-    with:
-      environment: ${{ inputs.environment }}
-      channel_id: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_tag) }}
-      l2_reference: ${{ needs.bridge_factory.outputs.ref || needs.bridge_factory_status.outputs.ref }}
-
-  accounts:
-    name: Deploy accounts
-    if: inputs.deployment_type == 'oxide-app'
-    needs: preflight
-    uses: ./.github/workflows/names-deploy.yml
-    with:
-      environment: ${{ inputs.environment }}
-      stage: accounts
-      unit_id: ${{ inputs.accounts_id || format('acc-{0}', inputs.unit_tag) }}
-
-  # The bridge factory job can be skipped, so the jobs after the bridges check the results they need.
-  forwarding_table:
-    name: Deploy forwarding table
-    if: ${{ !cancelled() && inputs.deployment_type == 'oxide-app' && needs.bridge_refs.result == 'success' }}
-    needs: [bridge_refs]
-    uses: ./.github/workflows/names-deploy.yml
-    with:
-      environment: ${{ inputs.environment }}
-      stage: forwarding-table
-      unit_id: ${{ inputs.forwarding_table_id || format('ftb-{0}', inputs.unit_tag) }}
-      bridge_references: ${{ needs.bridge_refs.outputs.refs }}
-
-  # Name-core approves the table and deploys the deposit subsidy of each row, bound to the channel's executor.
-  name_core:
-    name: Deploy name-core
-    if: >-
-      ${{ !cancelled() && needs.accounts.result == 'success' && needs.forwarding_table.result == 'success' &&
-          needs.channel.result == 'success' }}
-    needs: [accounts, forwarding_table, channel]
-    uses: ./.github/workflows/names-deploy.yml
-    with:
-      environment: ${{ inputs.environment }}
-      stage: name-core
-      unit_id: ${{ inputs.name_core_id || format('nc-{0}', inputs.unit_tag) }}
-      accounts_reference: ${{ needs.accounts.outputs.ref }}
-      forwarding_table_reference: ${{ needs.forwarding_table.outputs.ref }}
-      channel_reference: ${{ needs.channel.outputs.ref }}
-
-  # The operator's data stores, edge and image need no name unit, so they provision alongside name-core.
-  # The foundation funds the watcher on the bridge factory's L2, so it does not wait for the bridge.
   resolver_foundation:
     name: Provision resolver foundation
-    if: >-
-      ${{ !cancelled() && inputs.deployment_type == 'oxide-app' &&
-          needs.bridge_factory_status.result == 'success' &&
-          (needs.bridge_factory_status.outputs.deploy == 'false' || needs.bridge_factory.result == 'success') }}
-    needs: [preflight, bridge_factory_status, bridge_factory]
+    if: ${{ !cancelled() && needs.root.result == 'success' && needs.root.outputs.bridge_factory_ref != '' }}
+    needs: [preflight, root]
     uses: ./.github/workflows/resolver-provision.yml
     with:
       environment: ${{ inputs.environment }}
@@ -682,7 +516,6 @@ jobs:
 
   resolver_image:
     name: Build and publish resolver image
-    if: inputs.deployment_type == 'oxide-app'
     needs: preflight
     uses: ./.github/workflows/resolver-provision.yml
     with:
@@ -693,44 +526,42 @@ jobs:
   operator:
     name: Deploy resolver operator
     if: >-
-      ${{ !cancelled() &&
-          needs.accounts.result == 'success' &&
-          needs.name_core.result == 'success' &&
-          needs.forwarding_table.result == 'success' &&
-          needs.channel.result == 'success' &&
-          needs.resolver_foundation.result == 'success' &&
-          needs.resolver_image.result == 'success' }}
-    needs: [accounts, name_core, forwarding_table, channel, resolver_foundation, resolver_image]
+      ${{ !cancelled() && needs.root.result == 'success' && needs.root.outputs.accounts_ref != '' &&
+          needs.root.outputs.name_core_ref != '' && needs.root.outputs.forwarding_table_ref != '' &&
+          needs.root.outputs.channel_ref != '' && needs.resolver_foundation.result == 'success' && needs.resolver_image.result == 'success' }}
+    needs: [root, resolver_foundation, resolver_image]
     uses: ./.github/workflows/names-deploy.yml
     with:
       environment: ${{ inputs.environment }}
       stage: operator
       unit_id: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
-      accounts_reference: ${{ needs.accounts.outputs.ref }}
-      name_core_reference: ${{ needs.name_core.outputs.ref }}
-      forwarding_table_reference: ${{ needs.forwarding_table.outputs.ref }}
-      channel_reference: ${{ needs.channel.outputs.ref }}
+      accounts_reference: ${{ needs.root.outputs.accounts_ref }}
+      name_core_reference: ${{ needs.root.outputs.name_core_ref }}
+      forwarding_table_reference: ${{ needs.root.outputs.forwarding_table_ref }}
+      channel_reference: ${{ needs.root.outputs.channel_ref }}
       image_reference: ${{ needs.resolver_image.outputs.ref }}
 
   compose_plan:
     name: Preview deployment entry
-    if: ${{ !cancelled() && needs.bridge_refs.result == 'success' && needs.fleet_verify.result == 'success' && (needs.channel.result == 'success' || (needs.channel.result == 'skipped' && inputs.deployment_type == 'oxide-bridge' && !inputs.channel)) && (inputs.deployment_type != 'oxide-app' || needs.operator.result == 'success') && (needs.preflight.outputs.features == '[]' || needs.feature_refs.result == 'success') }}
-    needs: [preflight, bridge_refs, fleet_verify, channel, accounts, name_core, forwarding_table, operator, feature_refs]
+    if: >-
+      ${{ !cancelled() && needs.root.result == 'success' && needs.root.outputs.bridge_refs != '' &&
+          needs.root.outputs.channel_ref != '' && needs.fleet_verify.result == 'success' && needs.operator.result == 'success' &&
+          (needs.preflight.outputs.features == '[]' || needs.root.outputs.feature_refs != '') }}
+    needs: [preflight, root, fleet_verify, operator]
     uses: ./.github/workflows/deployment-compose.yml
     with:
       environment: ${{ inputs.environment }}
       mode: plan
       deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
-      deployment_type: ${{ inputs.deployment_type }}
-      bridge_reference: ${{ needs.bridge_refs.outputs.ref }}
-      bridge_references: ${{ needs.bridge_refs.outputs.refs }}
+      deployment_type: oxide-app
+      bridge_references: ${{ needs.root.outputs.bridge_refs }}
       fleet_reference: ${{ needs.fleet_verify.outputs.ref }}
-      channel_reference: ${{ needs.channel.outputs.ref }}
-      accounts_reference: ${{ needs.accounts.outputs.ref }}
-      name_core_reference: ${{ needs.name_core.outputs.ref }}
-      forwarding_table_reference: ${{ needs.forwarding_table.outputs.ref }}
+      channel_reference: ${{ needs.root.outputs.channel_ref }}
+      accounts_reference: ${{ needs.root.outputs.accounts_ref }}
+      name_core_reference: ${{ needs.root.outputs.name_core_ref }}
+      forwarding_table_reference: ${{ needs.root.outputs.forwarding_table_ref }}
       operator_reference: ${{ needs.operator.outputs.ref }}
-      feature_references: ${{ needs.feature_refs.outputs.refs }}
+      feature_references: ${{ needs.root.outputs.feature_refs }}
 
   entry_review:
     name: Review deployment entry plan / ${{ inputs.environment }}
@@ -754,22 +585,21 @@ jobs:
   compose_publish:
     name: Publish deployment entry
     if: ${{ !cancelled() && inputs.publication != 'plan' && needs.compose_plan.result == 'success' && needs.entry_review.result == 'success' }}
-    needs: [compose_plan, entry_review, bridge_refs, fleet_verify, channel, accounts, name_core, forwarding_table, operator, feature_refs]
+    needs: [compose_plan, entry_review, root, fleet_verify, operator]
     uses: ./.github/workflows/deployment-compose.yml
     with:
       environment: ${{ inputs.environment }}
       mode: publish
       deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
-      deployment_type: ${{ inputs.deployment_type }}
-      bridge_reference: ${{ needs.bridge_refs.outputs.ref }}
-      bridge_references: ${{ needs.bridge_refs.outputs.refs }}
+      deployment_type: oxide-app
+      bridge_references: ${{ needs.root.outputs.bridge_refs }}
       fleet_reference: ${{ needs.fleet_verify.outputs.ref }}
-      channel_reference: ${{ needs.channel.outputs.ref }}
-      accounts_reference: ${{ needs.accounts.outputs.ref }}
-      name_core_reference: ${{ needs.name_core.outputs.ref }}
-      forwarding_table_reference: ${{ needs.forwarding_table.outputs.ref }}
+      channel_reference: ${{ needs.root.outputs.channel_ref }}
+      accounts_reference: ${{ needs.root.outputs.accounts_ref }}
+      name_core_reference: ${{ needs.root.outputs.name_core_ref }}
+      forwarding_table_reference: ${{ needs.root.outputs.forwarding_table_ref }}
       operator_reference: ${{ needs.operator.outputs.ref }}
-      feature_references: ${{ needs.feature_refs.outputs.refs }}
+      feature_references: ${{ needs.root.outputs.feature_refs }}
       expected_plan_sha256: ${{ needs.compose_plan.outputs.plan_sha256 }}
       smoke_evidence: ${{ needs.compose_plan.outputs.smoke }}
 
@@ -787,140 +617,29 @@ jobs:
   report:
     name: Save deployment run report
     if: always()
-    needs: [preflight, host_release, bridge_factory_status, bridge_factory, bridge, bridge_refs, feature, feature_refs, channel, registrar_image, router_image, fleet_provision, fleet_verify, accounts, name_core, forwarding_table, resolver_foundation, resolver_image, operator, compose_plan, entry_review, compose_publish, manifest_publish]
+    needs: [preflight, root, host_release, registrar_image, router_image, fleet_provision, fleet_verify, resolver_foundation, resolver_image, operator, compose_plan, entry_review, compose_publish, manifest_publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
       TARGET_ENVIRONMENT: ${{ inputs.environment }}
-      DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
-      CHANNEL_ENABLED: ${{ inputs.channel || inputs.deployment_type == 'oxide-app' }}
       UNIT_TAG: ${{ inputs.unit_tag }}
-      BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
-      BRIDGE_IDS: ${{ needs.preflight.outputs.bridges }}
-      FEATURE_IDS: ${{ needs.preflight.outputs.features }}
-      FLEET_ID: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
       DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
-      CHANNEL_ID: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_tag) }}
-      ACCOUNTS_ID: ${{ inputs.accounts_id || format('acc-{0}', inputs.unit_tag) }}
-      NAME_CORE_ID: ${{ inputs.name_core_id || format('nc-{0}', inputs.unit_tag) }}
-      FORWARDING_TABLE_ID: ${{ inputs.forwarding_table_id || format('ftb-{0}', inputs.unit_tag) }}
-      OPERATOR_ID: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
-      PUBLICATION: ${{ inputs.publication }}
-      BRIDGE_FACTORY_REF: ${{ needs.bridge_factory.outputs.ref || needs.bridge_factory_status.outputs.ref }}
-      BRIDGE_REF: ${{ needs.bridge_refs.outputs.ref }}
-      BRIDGE_REFS: ${{ needs.bridge_refs.outputs.refs }}
-      FEATURE_REFS: ${{ needs.feature_refs.outputs.refs }}
-      CHANNEL_REF: ${{ needs.channel.outputs.ref }}
-      HOST_REF: ${{ needs.host_release.outputs.ref }}
-      REGISTRAR_REF: ${{ needs.registrar_image.outputs.registrar_ref }}
-      ROUTER_REF: ${{ needs.router_image.outputs.router_ref }}
-      FLEET_REF: ${{ needs.fleet_verify.outputs.ref }}
-      ACCOUNTS_REF: ${{ needs.accounts.outputs.ref }}
-      NAME_CORE_REF: ${{ needs.name_core.outputs.ref }}
-      FORWARDING_TABLE_REF: ${{ needs.forwarding_table.outputs.ref }}
-      OPERATOR_REF: ${{ needs.operator.outputs.ref }}
-      ENTRY_REF: ${{ needs.compose_publish.outputs.ref }}
-      ENTRY_PLAN_SHA256: ${{ needs.compose_plan.outputs.plan_sha256 }}
-      PREFLIGHT_RESULT: ${{ needs.preflight.result }}
-      BRIDGE_FACTORY_STATUS_RESULT: ${{ needs.bridge_factory_status.result }}
-      BRIDGE_FACTORY_RESULT: ${{ needs.bridge_factory.result }}
-      BRIDGE_RESULT: ${{ needs.bridge.result }}
-      BRIDGE_REFS_RESULT: ${{ needs.bridge_refs.result }}
-      FEATURE_RESULT: ${{ needs.feature.result }}
-      FEATURE_REFS_RESULT: ${{ needs.feature_refs.result }}
-      CHANNEL_RESULT: ${{ needs.channel.result }}
-      REGISTRAR_IMAGE_RESULT: ${{ needs.registrar_image.result }}
-      ROUTER_IMAGE_RESULT: ${{ needs.router_image.result }}
-      HOST_RELEASE_RESULT: ${{ needs.host_release.result }}
-      FLEET_PROVISION_RESULT: ${{ needs.fleet_provision.result }}
-      FLEET_RESULT: ${{ needs.fleet_verify.result }}
-      ACCOUNTS_RESULT: ${{ needs.accounts.result }}
-      NAME_CORE_RESULT: ${{ needs.name_core.result }}
-      FORWARDING_TABLE_RESULT: ${{ needs.forwarding_table.result }}
-      OPERATOR_RESULT: ${{ needs.operator.result }}
-      COMPOSE_PLAN_RESULT: ${{ needs.compose_plan.result }}
-      ENTRY_REVIEW_RESULT: ${{ needs.entry_review.result }}
-      COMPOSE_PUBLISH_RESULT: ${{ needs.compose_publish.result }}
-      MANIFEST_RESULT: ${{ needs.manifest_publish.result }}
+      ROOT_SELECTION: ${{ needs.preflight.outputs.selection }}
+      JOB_RESULTS: ${{ toJSON(needs) }}
     steps:
       - name: Save public run report
         run: |
           set -euo pipefail
           mkdir -p dist/deploy-oxide
-          jq -n \
-            --arg runUrl "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            --arg sourceCommit "$GITHUB_SHA" \
-            --arg environment "$TARGET_ENVIRONMENT" \
-            --arg deploymentType "$DEPLOYMENT_TYPE" \
-            --arg channelEnabled "$CHANNEL_ENABLED" \
-            --arg unitTag "$UNIT_TAG" \
-            --arg bridgeFactoryId "$BRIDGE_FACTORY_ID" --arg bridgeIds "$BRIDGE_IDS" --arg fleetId "$FLEET_ID" \
-            --arg featureIds "$FEATURE_IDS" --arg features "$FEATURE_REFS" \
-            --arg featureResult "$FEATURE_RESULT" --arg featureRefsResult "$FEATURE_REFS_RESULT" \
-            --arg deploymentId "$DEPLOYMENT_ID" \
-            --arg channelId "$CHANNEL_ID" \
-            --arg accountsId "$ACCOUNTS_ID" --arg nameCoreId "$NAME_CORE_ID" --arg operatorId "$OPERATOR_ID" \
-            --arg forwardingTableId "$FORWARDING_TABLE_ID" \
-            --arg publication "$PUBLICATION" \
-            --arg bridgeFactory "$BRIDGE_FACTORY_REF" --arg bridge "$BRIDGE_REF" --arg bridges "$BRIDGE_REFS" \
-            --arg channel "$CHANNEL_REF" --arg host "$HOST_REF" \
-            --arg registrar "$REGISTRAR_REF" --arg router "$ROUTER_REF" --arg fleet "$FLEET_REF" \
-            --arg accounts "$ACCOUNTS_REF" --arg nameCore "$NAME_CORE_REF" --arg operator "$OPERATOR_REF" \
-            --arg forwardingTable "$FORWARDING_TABLE_REF" \
-            --arg entry "$ENTRY_REF" \
-            --arg entryPlanSha256 "$ENTRY_PLAN_SHA256" \
-            --arg preflightResult "$PREFLIGHT_RESULT" --arg bridgeResult "$BRIDGE_RESULT" \
-            --arg bridgeRefsResult "$BRIDGE_REFS_RESULT" --arg forwardingTableResult "$FORWARDING_TABLE_RESULT" \
-            --arg bridgeFactoryStatusResult "$BRIDGE_FACTORY_STATUS_RESULT" \
-            --arg bridgeFactoryResult "$BRIDGE_FACTORY_RESULT" \
-            --arg channelResult "$CHANNEL_RESULT" --arg registrarImageResult "$REGISTRAR_IMAGE_RESULT" \
-            --arg routerImageResult "$ROUTER_IMAGE_RESULT" \
-            --arg hostReleaseResult "$HOST_RELEASE_RESULT" \
-            --arg fleetProvisionResult "$FLEET_PROVISION_RESULT" \
-            --arg fleetResult "$FLEET_RESULT" \
-            --arg accountsResult "$ACCOUNTS_RESULT" --arg nameCoreResult "$NAME_CORE_RESULT" \
-            --arg operatorResult "$OPERATOR_RESULT" \
-            --arg composePlanResult "$COMPOSE_PLAN_RESULT" --arg entryReviewResult "$ENTRY_REVIEW_RESULT" \
-            --arg composePublishResult "$COMPOSE_PUBLISH_RESULT" \
-            --arg manifestResult "$MANIFEST_RESULT" '
-              def ref($s): if $s == "" then null else ($s | fromjson) end;
-              {runUrl: $runUrl, sourceCommit: $sourceCommit, environment: $environment,
-               unitTag: $unitTag, channelEnabled: ($channelEnabled == "true"),
-               deploymentType: $deploymentType, deploymentId: $deploymentId, publication: $publication,
-               ids: {bridgeFactory: $bridgeFactoryId, bridges: ref($bridgeIds), features: ref($featureIds),
-                 fleet: $fleetId, entry: $deploymentId,
-                 channel: (if $channelEnabled == "true" then $channelId else null end),
-                 accounts: (if $deploymentType == "oxide-app" then $accountsId else null end),
-                 nameCore: (if $deploymentType == "oxide-app" then $nameCoreId else null end),
-                 forwardingTable: (if $deploymentType == "oxide-app" then $forwardingTableId else null end),
-                 operator: (if $deploymentType == "oxide-app" then $operatorId else null end)},
-               entryPlanSha256: $entryPlanSha256,
-               references: {bridgeFactory: ref($bridgeFactory), bridge: ref($bridge), bridges: ref($bridges),
-                 features: ref($features),
-                 channel: ref($channel), host: ref($host),
-                 registrar: ref($registrar), router: ref($router), fleet: ref($fleet),
-                 accounts: ref($accounts), nameCore: ref($nameCore), forwardingTable: ref($forwardingTable),
-                 operator: ref($operator),
-                 entry: ref($entry)},
-               results: {preflight: $preflightResult, bridgeFactoryStatus: $bridgeFactoryStatusResult,
-                 bridgeFactory: $bridgeFactoryResult, bridge: $bridgeResult, bridgeRefs: $bridgeRefsResult,
-                 feature: $featureResult, featureRefs: $featureRefsResult,
-                 channel: $channelResult, forwardingTable: $forwardingTableResult,
-                 registrarImage: $registrarImageResult, routerImage: $routerImageResult,
-                 hostRelease: $hostReleaseResult,
-                 fleetProvision: $fleetProvisionResult, fleetVerify: $fleetResult,
-                 accounts: $accountsResult, nameCore: $nameCoreResult,
-                 operator: $operatorResult,
-                 composePlan: $composePlanResult,
-                 entryReview: $entryReviewResult,
-                 composePublish: $composePublishResult, manifestPublish: $manifestResult}}
-            ' > dist/deploy-oxide/run-report.json
-          {
-            echo '### Deployment run report'
-            echo '```json'
-            cat dist/deploy-oxide/run-report.json
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          jq -n --arg runUrl "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --arg sourceCommit "$GITHUB_SHA" --arg environment "$TARGET_ENVIRONMENT" \
+            --arg unitTag "$UNIT_TAG" --arg deploymentId "$DEPLOYMENT_ID" \
+            --arg selection "$ROOT_SELECTION" --argjson jobs "$JOB_RESULTS" \
+            '{runUrl: $runUrl, sourceCommit: $sourceCommit, environment: $environment,
+              unitTag: $unitTag, deploymentType: "oxide-app", deploymentId: $deploymentId,
+              selection: (if $selection == "" then null else ($selection | fromjson) end), jobs: $jobs}' \
+            > dist/deploy-oxide/run-report.json
+          cat dist/deploy-oxide/run-report.json >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: deploy-oxide-report-${{ github.run_id }}

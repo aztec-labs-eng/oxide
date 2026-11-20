@@ -34,6 +34,13 @@ import {
   requireDependency,
   s3Store,
 } from '../lib/unit_record.js';
+import {
+  type DeploymentProof,
+  type UnitResult,
+  deploymentProof,
+  liveDeploymentProof,
+  unitResource,
+} from '../lib/unit_result.js';
 import { deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
 import { deploymentSeedBytes, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
 import { type TokenImmutables, parseTokenImmutables } from './token_immutables.js';
@@ -41,8 +48,6 @@ import { type TokenImmutables, parseTokenImmutables } from './token_immutables.j
 const address = /^0x[a-fA-F0-9]{40}$/;
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;
 const decimal = /^(0|[1-9][0-9]*)$/;
-
-export type DeploymentProof = { blockNumber: string; transactionHash: string; blockHash: string; codeHash: string };
 
 // A withdrawal executor an earlier revision used. Withdrawals initiated on L2 name their executor, so the relayer keeps
 // finalizing for it with the withdrawal subsidy that was bound to it.
@@ -122,7 +127,7 @@ export type BridgeBody = {
   };
 };
 
-// The facts file one bridge run writes (deploy_bridge_contracts.sh): the body, its bridge ID and environment.
+// The verified bridge facts consumed by the publisher: the body, its bridge ID and environment.
 export type BridgeFacts = BridgeBody & { stage: 'verified'; environment: string; bridgeId: string };
 
 type ClaimFpc = { beneficiary: string; classId: string; salt: string };
@@ -190,16 +195,6 @@ const pick = (body: BridgeBody, fields: readonly (keyof BridgeBody)[]) =>
 // A field that a revision from before the field existed does not have. Such a revision reads as null.
 const nullable = <T>(value: unknown, parse: (value: unknown) => T): T | null =>
   value === undefined || value === null ? null : parse(value);
-
-function deploymentProof(value: unknown, name: string): DeploymentProof {
-  const proof = record(value, name);
-  return {
-    blockNumber: stringField(proof.blockNumber, `${name}.blockNumber`, /^[1-9][0-9]*$/),
-    transactionHash: stringField(proof.transactionHash, `${name}.transactionHash`, bytes32),
-    blockHash: stringField(proof.blockHash, `${name}.blockHash`, bytes32),
-    codeHash: stringField(proof.codeHash, `${name}.codeHash`, bytes32),
-  };
-}
 
 // The body fields of a bridge `id` in `environment`.
 function parseBridgeBody(value: unknown, environment: string, bridgeId: string): BridgeBody {
@@ -434,16 +429,89 @@ export function requireBridgeFactory(bridge: BridgeBody, factory: BridgeFactoryB
   }
 }
 
+// The facts of a bridge that the completed root deployed. `factory` has the facts of its bridge factory, `evidence`
+// is the bridge evidence of prepare_root_inputs, `binding` is its Portal binding, and `unit` is the result of its
+// bridge module. The constructor of the plain withdrawal executor creates its subsidy, so the subsidy has the
+// creation transaction of the executor and the runtime that Etherplan pinned for the child.
+export function bridgeFacts(input: {
+  factory: Record<string, unknown>;
+  evidence: Record<string, unknown>;
+  binding: Record<string, unknown>;
+  txAmountCap: string;
+  unit: UnitResult;
+  portalDeployment: DeploymentProof;
+  seed: CatalogRef;
+  l2Artifact: CatalogRef & { classId: string };
+  rpc: string;
+}): Record<string, unknown> {
+  const { factory, evidence, unit, rpc } = input;
+  const contract = (name: string) => unitResource(unit, 'contract', name);
+  const proof = (name: string) => liveDeploymentProof(rpc, contract(name), name);
+  const executor = contract('plainWithdrawalExecutor');
+  const executorProof = proof('plainWithdrawalExecutor');
+  const created = executor.creationProof!;
+  const subsidy = 'createdCode' in created ? created.createdCode : [];
+  requireValue(
+    subsidy.length === 1 && subsidy[0]!.getter === 'SUBSIDY' && subsidy[0]!.createNonce === 1,
+    'the plain withdrawal executor has no single pinned SUBSIDY child of its constructor',
+  );
+  const bridgeId = parseUnitId('bridge', evidence.id, 'bridgeId');
+  return {
+    stage: 'verified',
+    environment: factory.environment,
+    bridgeId,
+    workspace: `${String(factory.environment)}__${bridgeId}`,
+    sourceCommit: factory.sourceCommit,
+    seed: input.seed,
+    l1ChainId: factory.l1ChainId,
+    l1GenesisHash: factory.l1GenesisHash,
+    rollupVersion: factory.rollupVersion,
+    rollup: factory.rollup,
+    portal: input.binding.portal,
+    token: input.binding.l2Token,
+    txAmountCap: input.txAmountCap,
+    teeRegistry: factory.teeRegistry,
+    portalFactory: factory.portalFactory,
+    proverSubsidy: contract('proverSubsidy').address,
+    withdrawalSubsidy: subsidy[0]!.address,
+    withdrawalPriceFeed: unitResource(unit, 'external', 'withdrawalPriceFeed').address,
+    plainWithdrawalExecutor: executor.address,
+    stablecoinWithdrawalExecutor: contract('stablecoinWithdrawalExecutor').address,
+    stablecoinWithdrawalSubsidy: contract('stablecoinWithdrawalSubsidy').address,
+    firstProverProofSubmitter: contract('firstProverProofSubmitter').address,
+    fpcFunder: contract('fpcFunder').address,
+    frozenNotesRefundVerifier: factory.frozenNotesRefundVerifier,
+    frozenDepositsRefundVerifier: factory.frozenDepositsRefundVerifier,
+    unprocessedDepositRefundVerifier: factory.unprocessedDepositRefundVerifier,
+    frozenNotesRefundVkSha256: factory.frozenNotesRefundVkSha256,
+    frozenDepositsRefundVkSha256: factory.frozenDepositsRefundVkSha256,
+    unprocessedDepositRefundVkSha256: factory.unprocessedDepositRefundVkSha256,
+    claimFpc: {
+      beneficiary: record(evidence.fpcFunder, 'FPC funder evidence').l2Beneficiary,
+      ...record(evidence.claimFpc, 'ClaimFPC evidence'),
+    },
+    portalDeployment: input.portalDeployment,
+    l2Artifact: input.l2Artifact,
+    l2Deployment: evidence.l2Deployment,
+    peripheryDeployment: {
+      plainWithdrawalExecutor: executorProof,
+      firstProverProofSubmitter: proof('firstProverProofSubmitter'),
+      proverSubsidy: proof('proverSubsidy'),
+      withdrawalSubsidy: { ...executorProof, codeHash: subsidy[0]!.codeHash },
+      stablecoinWithdrawalExecutor: proof('stablecoinWithdrawalExecutor'),
+      stablecoinWithdrawalSubsidy: proof('stablecoinWithdrawalSubsidy'),
+      fpcFunder: proof('fpcFunder'),
+    },
+  };
+}
+
 // Publishes the bridge's first bridge revision, or a new one when only the periphery changed. A rerun that verifies
-// the current facts again publishes nothing and prints the current reference.
-export async function publishBridgeReceipt(args: string[]): Promise<void> {
-  const [file, bucket, ...extra] = args;
-  requireValue(file && bucket && extra.length === 0, 'usage: publish_bridge_receipt BRIDGE_JSON RELEASES_BUCKET');
+// the current facts again publishes nothing and returns the current reference.
+export async function publishBridgeFacts(raw: Record<string, unknown>, bucket: string): Promise<CatalogRef> {
   requireValue(bucketPattern.test(bucket), 'invalid releases bucket');
   const env = deployEnvironment();
   const environment = env.name;
   const sourceCommit = cleanCommit();
-  const raw = record(parseJson(readFileSync(requireIgnoredOutput(file)), 'bridge receipt'), 'bridge receipt');
   const facts = parseBridgeFacts(raw);
   requireValue(facts.environment === environment, 'bridge receipt environment differs from TARGET_ENVIRONMENT');
   requireValue(facts.sourceCommit === sourceCommit, 'bridge receipt source commit differs from clean HEAD');
@@ -516,7 +584,15 @@ export async function publishBridgeReceipt(args: string[]): Promise<void> {
       },
     },
   );
-  console.log(JSON.stringify(ref, null, 2));
+  return ref;
+}
+
+// publish_bridge_receipt BRIDGE_JSON RELEASES_BUCKET
+export async function publishBridgeReceipt(args: string[]): Promise<void> {
+  const [file, bucket, ...extra] = args;
+  requireValue(file && bucket && extra.length === 0, 'usage: publish_bridge_receipt BRIDGE_JSON RELEASES_BUCKET');
+  const raw = record(parseJson(readFileSync(requireIgnoredOutput(file)), 'bridge receipt'), 'bridge receipt');
+  console.log(JSON.stringify(await publishBridgeFacts(raw, bucket), null, 2));
 }
 
 // Writes the bridge's current revision as current-bridge-ref.json and current-bridge.json, or neither before its first.

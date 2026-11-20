@@ -7,15 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { root } from '../lib/commands.js';
 import { environmentName } from '../lib/environment.js';
-import {
-  etherplanMixer,
-  maxUnitIdLength,
-  parseUnitId,
-  unitIdPattern,
-  unitKinds,
-  unitPrefix,
-  unitScope,
-} from '../lib/unit_id.js';
+import { etherplanMixer, maxUnitIdLength, parseUnitId, unitIdPattern, unitPrefix, unitScope } from '../lib/unit_id.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 
@@ -77,7 +69,6 @@ test('every literal copy of the ID and environment grammars matches the module',
     'deployer/bash/etherplan/etherplan_workspace.sh': { grammars: [anyUnit, environment], length: true },
     'deployer/bash/lib/resolver_common.sh': { grammars: [anyUnit, environment], length: true },
     'deployer/bash/lib/relayer_common.sh': { grammars: [anyUnit], length: true },
-    'deployer/bash/bridge/prepare_bridge_deployment.sh': { grammars: [environment] },
     'infra/tee/platform/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'infra/tee/services/variables.tf': {
       grammars: [`"${anyUnit}"`, `"${environment}"`, 'deployments/bridge-factory/', bridgeSuffix],
@@ -106,13 +97,6 @@ test('every literal copy of the ID and environment grammars matches the module',
   }
 });
 
-test('the coordinator checks every selected unit ID and rejects collisions', () => {
-  const workflow = readFileSync(path.join(root, '.github/workflows/deploy-oxide.yml'), 'utf8');
-  // Relayer IDs are checked by their own dispatch workflow; the coordinator no longer deploys them.
-  assert.equal(workflow.split(`=~ ${unitIdPattern.source}`).length - 1, unitKinds.length);
-  assert.ok(workflow.includes('Duplicate unit ID: $id'));
-});
-
 test('the coordinator derives default IDs from a short DNS tag', () => {
   const workflow = readFileSync(path.join(root, '.github/workflows/deploy-oxide.yml'), 'utf8');
   assert.match(workflow, /unit_tag:\n\s+description:/);
@@ -127,7 +111,9 @@ test('the coordinator derives default IDs from a short DNS tag', () => {
   }
   // A feature ID defaults to fea-<key>-<tag>, from the key that selects it.
   assert.ok(workflow.includes('fea-${BASH_REMATCH[1]}-$UNIT_TAG'));
-  for (const prefix of Object.values(unitPrefix).filter(prefix => prefix !== 'rly' && prefix !== 'fea')) {
+  for (const prefix of Object.values(unitPrefix).filter(
+    prefix => prefix !== 'rly' && prefix !== 'fea' && prefix !== 'brg',
+  )) {
     assert.ok(workflow.includes(`format('${prefix}-{0}', inputs.unit_tag)`), `${prefix} does not use unit_tag`);
   }
   assert.ok(workflow.includes('unitTag: $unitTag'));

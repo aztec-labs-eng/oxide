@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import {
@@ -13,13 +13,14 @@ import {
   stringField,
 } from '../lib/commands.js';
 import { accountsAdoptionAllowed, environmentChain, environmentName } from '../lib/environment.js';
-import { type CatalogRef, fetchCatalogBytes, parseCatalogRef, sha256 } from '../lib/s3_catalog_store.js';
+import { type CatalogRef, sha256 } from '../lib/s3_catalog_store.js';
 import { seedName } from '../lib/seed_name.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import {
   type Store,
   type UnitRecord,
   type UnitSpec,
+  anchorSha256,
   parseRevisionRef,
   publishRevision,
   readCurrent,
@@ -27,20 +28,16 @@ import {
   requireAnchor,
   s3Store,
   sameRef,
-  unitDirectory,
 } from '../lib/unit_record.js';
+import { type UnitResult, unitResource } from '../lib/unit_result.js';
 import { type AdoptedAccountFactory, computeAccountFactoryPins } from '../resolver/account_factory_pins.js';
 import {
-  contractAddress,
   domainOwner as domainOwnerSetting,
-  ethpvars,
   liveCall,
   liveCodeHash,
   nameOwner,
-  readJson,
-  releaseAddresses,
   replacedContracts,
-  writeJson,
+  zeroAddress,
 } from './common.js';
 
 type Json = Record<string, unknown>;
@@ -194,20 +191,14 @@ export function readAccounts(store: Store, ref: unknown): AccountsReceipt {
   return readRecord(store, accountsUnit, ref);
 }
 
-// prepare_accounts BUCKET ENVIRONMENT ACCOUNTS_ID OUTPUT_DIR
-export async function prepareAccounts(args: string[]): Promise<void> {
-  const [bucket, environment, id, directory, ...extra] = args;
-  requireValue(
-    bucket && environment && id && directory && extra.length === 0,
-    'usage: prepare_accounts BUCKET ENVIRONMENT ACCOUNTS_ID OUTPUT_DIR',
-  );
+// The root values, pins and evidence for one accounts instance. The caller writes the files.
+export async function accountsInputs(bucket: string, environment: string, id: string) {
   parseUnitId('accounts', id);
   const store = s3Store(bucket, environment);
   const owner = nameOwner(environment);
   const seed = readAccountsSeed(environment, id);
   const adoption = seed?.adoption;
-  // The domain owner signs name claims and registration terms with the DOMAIN_OWNER keystore. Adopted contracts keep
-  // the domain owner that the earlier pipeline set, so the environment must hold that key.
+  // Adopted contracts keep their domain owner, so the environment must hold that key.
   const domainOwner = domainOwnerSetting(environment);
   requireValue(
     !adoption || adoption.domainOwner === domainOwner.toLowerCase(),
@@ -215,7 +206,15 @@ export async function prepareAccounts(args: string[]): Promise<void> {
   );
   const current = readCurrent(store, accountsUnit, id);
   requireAnchor(accountsUnit, current, { owner, domainOwner } as AccountsBody, {});
-  const chainId = environmentChain(environment).chainId;
+  const chain = environmentChain(environment);
+  const chainId = chain.chainId;
+  if (current)
+    requireValue(
+      current.record.l1ChainId === chainId &&
+        String(current.record.l1GenesisHash).toLowerCase() === chain.genesisHash.toLowerCase(),
+      `L1 chain is fixed for accounts ${id}`,
+    );
+  const mixer = etherplanMixer(environment, 'accounts', id);
   const pins = adoption
     ? ({
         chainId,
@@ -224,65 +223,73 @@ export async function prepareAccounts(args: string[]): Promise<void> {
         accountFactoryCodeHash: adoption.accountFactory.codeHash,
         accountImplementationCodeHash: adoption.accountImplementationCodeHash,
       } satisfies AdoptedAccountFactory)
-    : await computeAccountFactoryPins(chainId, etherplanMixer(environment, 'accounts', id));
-  writeJson(path.join(directory, 'account-factory-pins.json'), pins);
-  writeJson(path.join(directory, 'accounts-selection.json'), {
-    owner,
-    domainOwner,
-    adoption: seed ? { seedSha256: seed.sha256 } : null,
-    sourceCommit: cleanCommit(),
-    previous: current?.ref ?? null,
-  });
-  // The registry the NameRegistry points at now; a new registry repoints it from there.
-  writeJson(
-    path.join(directory, 'accounts-calls.json'),
-    current ? { setAccountMetadataRegistry: current.record.contracts.accountMetadataRegistry.toLowerCase() } : {},
-  );
-  writeFileSync(
-    path.join(directory, 'accounts.ethpvars'),
-    ethpvars({
-      chainId,
+    : await computeAccountFactoryPins(chainId, mixer);
+  const previousRegistry = current?.record.contracts.accountMetadataRegistry.toLowerCase();
+  return {
+    variables: {
+      accounts: {
+        main: {
+          mixer,
+          owner,
+          domainOwner,
+          accountFactoryCodeHash: pins.accountFactoryCodeHash,
+          accountImplementationCodeHash: pins.accountImplementationCodeHash,
+          previousAccountMetadataRegistry: previousRegistry ?? zeroAddress,
+          existing: adoption
+            ? {
+                nameRegistry: adoption.nameRegistry.address,
+                nameRegistryCodeHash: adoption.nameRegistry.codeHash,
+                accountMetadataRegistry: adoption.accountMetadataRegistry.address,
+                accountMetadataRegistryCodeHash: adoption.accountMetadataRegistry.codeHash,
+                accountFactory: adoption.accountFactory.address,
+              }
+            : null,
+        },
+      },
+    },
+    pins,
+    adoption,
+    identity: {
+      kind: 'accounts' as const,
+      id,
+      anchorSha256: anchorSha256(accountsUnit, { owner, domainOwner } as AccountsBody, {}),
+    },
+    selection: {
       owner,
       domainOwner,
-      accountFactoryCodeHash: pins.accountFactoryCodeHash,
-      accountImplementationCodeHash: pins.accountImplementationCodeHash,
-      ...(adoption && {
-        existingNameRegistry: adoption.nameRegistry.address,
-        existingNameRegistryCodeHash: adoption.nameRegistry.codeHash,
-        existingAccountMetadataRegistry: adoption.accountMetadataRegistry.address,
-        existingAccountMetadataRegistryCodeHash: adoption.accountMetadataRegistry.codeHash,
-        existingAccountFactory: adoption.accountFactory.address,
-      }),
-    }),
-    { mode: 0o600 },
-  );
-  console.log(JSON.stringify({ workspace: `${environment}__${id}`, owner, adopted: Boolean(adoption) }, null, 2));
+      adoption: seed ? { seedSha256: seed.sha256 } : null,
+      sourceCommit: cleanCommit(),
+      previous: current?.ref ?? null,
+    },
+    calls: previousRegistry ? { setAccountMetadataRegistry: previousRegistry } : {},
+  };
 }
 
-// publish_accounts OUTPUT_DIR BUCKET ENVIRONMENT ACCOUNTS_ID
-export function publishAccounts(args: string[]): void {
-  const [directory, bucket, environment, id, ...extra] = args;
-  requireValue(
-    directory && bucket && environment && id && extra.length === 0,
-    'usage: publish_accounts OUTPUT_DIR BUCKET ENVIRONMENT ACCOUNTS_ID',
-  );
-  const selection = readJson(path.join(directory, 'accounts-selection.json'), 'accounts selection');
+// Publishes the accounts of the completed root. `evidence` is the accounts evidence of prepare_root_inputs, and
+// `unit` is the result of the accounts module.
+export function publishAccounts(
+  bucket: string,
+  environment: string,
+  id: string,
+  evidence: Json,
+  unit: UnitResult,
+): CatalogRef {
+  const selection = record(evidence.selection, 'accounts selection');
   const sourceCommit = stringField(selection.sourceCommit, 'source commit', /^[a-f0-9]{40}$/);
   requireValue(cleanCommit() === sourceCommit, 'published source revision differs from prepared checkout');
   const store = s3Store(bucket, environment);
   const current = readCurrent(store, accountsUnit, id);
-  const expected = selection.previous === null ? null : parseRevisionRef(selection.previous, environment, 'accounts').ref;
+  const expected =
+    selection.previous === null ? null : parseRevisionRef(selection.previous, environment, 'accounts').ref;
   requireValue(sameRef(current?.ref, expected), 'accounts current receipt changed since preparation');
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
-  const release = releaseAddresses('accounts', `${environment}__${id}`, rpc);
   const chain = environmentChain(environment);
-  requireValue(release.chainId === chain.chainId, 'accounts state is on another chain than the environment');
-  const pins = readJson(path.join(directory, 'account-factory-pins.json'), 'account factory pins');
+  const pins = record(evidence.pins, 'account factory pins');
   const adoption = adoptionAtPublish(selection, environment, id);
-  const accountFactory = contractAddress(release, 'accountFactory');
+  const accountFactory = unitResource(unit, 'contract', 'accountFactory').address;
   const contracts: AccountsContracts = {
-    nameRegistry: contractAddress(release, 'nameRegistry'),
-    accountMetadataRegistry: contractAddress(release, 'accountMetadataRegistry'),
+    nameRegistry: unitResource(unit, 'contract', 'nameRegistry').address,
+    accountMetadataRegistry: unitResource(unit, 'contract', 'accountMetadataRegistry').address,
     accountFactory,
     accountImplementation: adoption
       ? adoptedImplementation(rpc, accountFactory)
@@ -292,7 +299,7 @@ export function publishAccounts(args: string[]): void {
     for (const name of ['nameRegistry', 'accountMetadataRegistry', 'accountFactory'] as const)
       requireValue(
         contracts[name].toLowerCase() === adoption.adoption[name].address,
-        `Etherplan state holds another ${name} than the accounts seed adopts`,
+        `the root result holds another ${name} than the accounts seed adopts`,
       );
   }
   const owner = stringField(selection.owner, 'owner', address);
@@ -311,19 +318,17 @@ export function publishAccounts(args: string[]): void {
     String(pins.accountImplementationCodeHash),
     'account implementation code',
   );
-  const plans = { accounts: planRef(directory, bucket, environment, id) };
   const receipt = {
     stage: 'deployed',
     requires: {},
     sourceCommit,
     owner,
     domainOwner: stringField(selection.domainOwner, 'domain owner', address),
-    l1ChainId: release.chainId,
-    l1GenesisHash: release.genesisHash,
+    l1ChainId: chain.chainId,
+    l1GenesisHash: chain.genesisHash,
     contracts,
     accountFactoryPins: adoption ? { ...pins, implementation: contracts.accountImplementation } : pins,
     replaced: replacedContracts(current?.record.contracts, contracts),
-    plans,
     ...(adoption && {
       adopted: {
         source: adoption.adoption.source,
@@ -332,9 +337,7 @@ export function publishAccounts(args: string[]): void {
       } satisfies AccountsAdopted,
     }),
   };
-  const { ref, record: published } = publishRevision(store, accountsUnit, id, receipt, { expected });
-  writeJson(path.join(directory, 'accounts-output.json'), published);
-  console.log(JSON.stringify(ref, null, 2));
+  return publishRevision(store, accountsUnit, id, receipt, { expected }).ref;
 }
 
 // The seed that prepare adopted, unchanged since then, or undefined when prepare deployed the contracts.
@@ -365,11 +368,4 @@ function adoptedImplementation(rpc: string, factory: string): string {
     'adopted account implementation is not the first contract its factory created',
   );
   return implementation;
-}
-
-function planRef(directory: string, bucket: string, environment: string, id: string): CatalogRef {
-  const value = readJson(path.join(directory, 'plans', 'accounts-plan-ref.json'), 'accounts plan reference');
-  const ref = parseCatalogRef(value, environment, `${unitDirectory('accounts', id)}/plans/accounts/`);
-  fetchCatalogBytes(bucket, ref);
-  return ref;
 }

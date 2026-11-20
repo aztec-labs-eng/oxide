@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import type { Plan } from 'etherplan';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   type Address,
@@ -14,14 +15,15 @@ import {
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
+import type { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { type BridgeReceipt, bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
-import { parseSeed } from '../bridge/parse_bridge_seed.js';
-import { address, bytes32, cleanCommit, parseJson, record, requireValue, root, run, stringField } from '../lib/commands.js';
+import { parseSeed, readSeedDocument } from '../bridge/parse_bridge_seed.js';
+import { address, bytes32, parseJson, record, requireValue, root, run, stringField } from '../lib/commands.js';
 import { environmentName, rollupVersionPattern } from '../lib/environment.js';
 import { waitForReceipt } from '../lib/l1_receipt.js';
-import { type CatalogRef, fetchCatalogBytes, parseCatalogRef, sha256 } from '../lib/s3_catalog_store.js';
+import { type CatalogRef, sha256 } from '../lib/s3_catalog_store.js';
 import { seedName } from '../lib/seed_name.js';
-import { parseUnitId } from '../lib/unit_id.js';
+import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import {
   type Requires,
   type Store,
@@ -37,19 +39,9 @@ import {
   requireDependency,
   s3Store,
   sameRef,
-  unitDirectory,
 } from '../lib/unit_record.js';
-import {
-  contractAddress,
-  ethpvars,
-  liveCall,
-  liveCodeHash,
-  nameOwner,
-  readJson,
-  releaseAddresses,
-  writeJson,
-  zeroAddress,
-} from '../names/common.js';
+import { type UnitResult, unitResource } from '../lib/unit_result.js';
+import { liveCall, readJson, writeJson, zeroAddress } from '../names/common.js';
 
 type Json = Record<string, unknown>;
 const decimal = /^(0|[1-9][0-9]*)$/;
@@ -132,16 +124,24 @@ export function forwardingTableBeneficiary(
 export function forwardingTableSeedFile(environment: string, id: string): string {
   stringField(environment, 'environment', environmentName);
   parseUnitId('forwardingTable', id);
-  return path.join(root, 'environments/deployments/seeds', environment, 'forwarding-tables', `${seedName(environment, id)}.json`);
+  return path.join(
+    root,
+    'environments/deployments/seeds',
+    environment,
+    'forwarding-tables',
+    `${seedName(environment, id)}.json`,
+  );
 }
 
-export function readForwardingTableSeed(environment: string, id: string): { seed: ForwardingTableSeed; sha256: string } {
+export function readForwardingTableSeed(
+  environment: string,
+  id: string,
+): { seed: ForwardingTableSeed; sha256: string } {
   const file = forwardingTableSeedFile(environment, id);
   requireValue(existsSync(file), `missing checked-in forwarding-table seed: ${file}`);
   const bytes = readFileSync(file);
   return { seed: parseForwardingTableSeedDocument(parseJson(bytes, 'forwarding-table seed')), sha256: sha256(bytes) };
 }
-
 
 export type ForwardingRow = { bridge: string; token: string; portal: string; intents: RowIntents };
 
@@ -262,7 +262,13 @@ export function resolveForwardingTable(store: Store, bridgeRefs: Record<string, 
   for (const [key, ref] of Object.entries(bridgeRefs)) {
     requireValue(rowKeyPattern.test(key), `invalid forwarding-table row key: ${key}`);
     const bridge = readBridge(store, ref);
-    requireCurrentRevision(store, bridgeUnit, bridge.id, ref, `bridge ${bridge.id} reference is not its current revision`);
+    requireCurrentRevision(
+      store,
+      bridgeUnit,
+      bridge.id,
+      ref,
+      `bridge ${bridge.id} reference is not its current revision`,
+    );
     const token = parseSeed(store.fetch(bridge.seed)).underlyingAddress.toLowerCase();
     bridges[key] = { ref, bridge, token };
   }
@@ -285,89 +291,70 @@ export function resolveForwardingTable(store: Store, bridgeRefs: Record<string, 
   };
 }
 
-function bridgeRefsFile(file: string, environment: string): Record<string, CatalogRef> {
-  const value = record(parseJson(readFileSync(file), file), 'bridge references');
-  return Object.fromEntries(
-    Object.entries(value).map(([key, ref]) => [key, parseRevisionRef(ref, environment, 'bridge').ref]),
-  );
-}
-
 export function requireLive(actual: unknown, expected: unknown, name: string): void {
   requireValue(String(actual).toLowerCase() === String(expected).toLowerCase(), `${name} differs: ${String(actual)}`);
 }
 
-// prepare_forwarding_table BRIDGE_REFS_JSON BUCKET ENVIRONMENT FORWARDING_TABLE_ID OUTPUT_DIR
-// BRIDGE_REFS_JSON maps each row key to the bridge reference of that row.
-export function prepareForwardingTable(args: string[]): void {
-  const [bridgesFile, bucket, environment, id, directory, ...extra] = args;
-  requireValue(
-    bridgesFile && bucket && environment && id && directory && extra.length === 0,
-    'usage: prepare_forwarding_table BRIDGE_REFS_JSON BUCKET ENVIRONMENT FORWARDING_TABLE_ID OUTPUT_DIR',
-  );
+// A table uses the selected bridges directly. Their Portals are verified by their owning modules.
+export function forwardingTableInputs(
+  environment: string,
+  id: string,
+  owner: string,
+  rollupVersion: string,
+  bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>>,
+  store: Store,
+) {
   parseUnitId('forwardingTable', id);
-  const store = s3Store(bucket, environment);
-  const resolved = resolveForwardingTable(store, bridgeRefsFile(bridgesFile, environment));
-  const { bridges, rollupVersion } = resolved;
   const { seed, sha256: seedSha256 } = readForwardingTableSeed(environment, id);
-  const keys = Object.keys(seed.rows).sort();
-  requireValue(
-    JSON.stringify(keys) === JSON.stringify(Object.keys(bridges).sort()),
-    `the forwarding-table seed rows (${keys.join(', ')}) differ from the bridges of the run ` +
-      `(${Object.keys(bridges).sort().join(', ')})`,
+  const rows = Object.fromEntries(
+    Object.keys(seed.rows)
+      .sort()
+      .map(key => {
+        const bridge = bridges[key];
+        requireValue(bridge, `forwarding-table row ${key} has no selected bridge`);
+        requireValue(bridge.document.deployment.rollupVersion === rollupVersion, `row ${key} serves another L2`);
+        return [
+          key,
+          {
+            bridge: bridge.id,
+            token: bridge.variables.underlyingAddress,
+            portal: bridge.variables.portal,
+            intents: seed.rows[key]!.intents,
+          },
+        ];
+      }),
   );
-  // The name owner owns the table, as it owns the name contracts that approve it.
-  const owner = nameOwner(environment);
+  requireValue(
+    new Set(Object.values(rows).map(row => row.token.toLowerCase())).size === Object.keys(rows).length,
+    'two rows of a forwarding table have the same token',
+  );
+  requireValue(
+    new Set(Object.values(rows).map(row => row.bridge)).size === Object.keys(rows).length,
+    'two rows of a forwarding table name the same bridge',
+  );
   const current = readCurrent(store, forwardingTableUnit, id);
-  const beneficiary = forwardingTableBeneficiary(seed, bridges);
+  const beneficiary = bridges[seed.beneficiaryRow]!.fpcFunder;
   const initialBeneficiary = current?.record.initialBeneficiary ?? beneficiary;
   requireAnchor(
     forwardingTableUnit,
     current,
     { owner, rollupVersion, initialBeneficiary, table: current?.record.table ?? zeroAddress } as ForwardingTableBody,
-    resolved.requires,
+    {},
   );
-  requireAppendOnly(
-    current?.record.rows ?? {},
-    Object.fromEntries(
-      Object.entries(seed.rows).map(([key, row]) => [key, { portal: bridges[key]!.bridge.portal, intents: row.intents }]),
-    ),
-  );
-  const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
-  requireLive(run('cast', ['chain-id', '--rpc-url', rpc]).stdout.trim(), resolved.l1ChainId, 'L1 chain ID');
-  for (const [key, { bridge, token }] of Object.entries(bridges)) {
-    requireLive(liveCodeHash(bridge.portal, rpc), bridge.portalDeployment.codeHash, `row ${key} Portal code hash`);
-    requireLive(liveCall(rpc, bridge.portal, 'UNDERLYING()(address)'), token, `row ${key} Portal underlying`);
-    requireLive(
-      liveCall(rpc, bridge.portal, 'ROLLUP_VERSION()(uint256)').split(' ')[0],
-      rollupVersion,
-      `row ${key} Portal rollup version`,
-    );
-  }
-  writeFileSync(
-    path.join(directory, 'forwarding-table.ethpvars'),
-    ethpvars({ chainId: resolved.l1ChainId, owner, rollupVersion, initialBeneficiary, beneficiary }),
-    { mode: 0o600 },
-  );
-  // The values the repoint calls left at the last publish; a repoint must start from them.
-  writeJson(path.join(directory, 'forwarding-table-calls.json'), current?.record.calls ?? {});
-  writeJson(path.join(directory, 'forwarding-table-selection.json'), {
-    bridges: Object.fromEntries(Object.entries(bridges).map(([key, item]) => [key, item.ref])),
-    requires: resolved.requires,
-    owner,
-    rollupVersion,
-    initialBeneficiary,
+  requireAppendOnly(current?.record.rows ?? {}, rows);
+  return {
+    id,
     seed,
-    seedSha256,
-    sourceCommit: cleanCommit(),
-    previous: current?.ref ?? null,
-  });
-  console.log(
-    JSON.stringify(
-      { workspace: `${environment}__${id}`, rows: Object.fromEntries(keys.map(key => [key, bridges[key]!.bridge.id])) },
-      null,
-      2,
-    ),
-  );
+    rows,
+    variables: {
+      mixer: etherplanMixer(environment, 'forwardingTable', id),
+      owner,
+      initialBeneficiary,
+      previousBeneficiary: current?.record.calls.setBeneficiary ?? zeroAddress,
+      beneficiaryBridge: seed.beneficiaryRow,
+    },
+    evidence: { id, seed, seedSha256, previous: current?.ref ?? null, initialBeneficiary, beneficiary },
+  };
 }
 
 const tableAbi = parseAbi([
@@ -411,7 +398,9 @@ function canonicalIntents(intents: RowIntents): string {
 }
 
 export function sameRow(a: LiveRow, b: LiveRow): boolean {
-  return a.portal.toLowerCase() === b.portal.toLowerCase() && canonicalIntents(a.intents) === canonicalIntents(b.intents);
+  return (
+    a.portal.toLowerCase() === b.portal.toLowerCase() && canonicalIntents(a.intents) === canonicalIntents(b.intents)
+  );
 }
 
 const emptyRow: LiveRow = { portal: zeroAddress, intents: {} };
@@ -487,7 +476,12 @@ export async function writeRows(
     const listed = live.portal.toLowerCase() !== zeroAddress;
     let hash: Hex;
     if (listed) {
-      const request = { address: table, abi: tableAbi, functionName: 'addIntents', args: [token as Address, intents] } as const;
+      const request = {
+        address: table,
+        abi: tableAbi,
+        functionName: 'addIntents',
+        args: [token as Address, intents],
+      } as const;
       await client.simulateContract({ ...request, account });
       hash = await wallet.writeContract({ ...request, chain: wallet.chain, account });
     } else {
@@ -509,33 +503,38 @@ export async function writeRows(
   return txHashes;
 }
 
-
-// set_forwarding_rows OUTPUT_DIR BUCKET ENVIRONMENT FORWARDING_TABLE_ID: adds each row or intent of the seed that the
-// table lacks.
+// set_forwarding_rows ROOT_INPUTS_JSON ROOT_PLAN_JSON OUTPUT_DIR BUCKET: add the selected rows after root apply.
 export async function setForwardingRows(args: string[]): Promise<void> {
-  const [directory, bucket, environment, id, ...extra] = args;
+  const [inputsFile, planFile, directory, bucket, ...extra] = args;
   requireValue(
-    directory && bucket && environment && id && extra.length === 0,
-    'usage: set_forwarding_rows OUTPUT_DIR BUCKET ENVIRONMENT FORWARDING_TABLE_ID',
+    inputsFile && planFile && directory && bucket && extra.length === 0,
+    'usage: set_forwarding_rows ROOT_INPUTS_JSON ROOT_PLAN_JSON OUTPUT_DIR BUCKET',
   );
-  const selection = readJson(path.join(directory, 'forwarding-table-selection.json'), 'forwarding-table selection');
-  const store = s3Store(bucket, environment);
-  const current = readCurrent(store, forwardingTableUnit, id);
-  const expected =
-    selection.previous === null ? null : parseRevisionRef(selection.previous, environment, 'forwardingTable').ref;
-  requireValue(sameRef(current?.ref, expected), 'forwarding-table current receipt changed since preparation');
+  const inputs = readJson(inputsFile, 'root inputs');
+  const plan = readJson(planFile, 'root plan') as unknown as Plan;
+  const environment = stringField(inputs.environment, 'environment', environmentName);
+  const selection = record(inputs.selection, 'root selection');
+  const bridgeIds = record(selection.bridges, 'selected bridges');
+  const bindings = record(record(inputs.externalBindings, 'bindings').bridges, 'Portal bindings');
+  const owner = stringField(
+    record(record(inputs.accounts, 'accounts').selection, 'accounts selection').owner,
+    'owner',
+    address,
+  );
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
-  const release = releaseAddresses('forwarding-table', `${environment}__${id}`, rpc);
-  const table = contractAddress(release, 'forwardingTable') as Address;
-  const seed = parseForwardingTableSeedDocument(selection.seed);
-  const bridges = record(selection.bridges, 'selected bridges');
+  const store = s3Store(bucket, environment);
   const client = createPublicClient({ transport: http(rpc) });
   const account = privateKeyToAccount(stringField(process.env.OWNER_PRIVATE_KEY, 'OWNER_PRIVATE_KEY', bytes32) as Hex);
   requireValue(
-    account.address.toLowerCase() === stringField(selection.owner, 'owner', address).toLowerCase(),
+    account.address.toLowerCase() === owner.toLowerCase(),
     'OWNER_PRIVATE_KEY is not the forwarding-table owner',
   );
   const chainId = await client.getChainId();
+  const genesis = await client.getBlock({ blockNumber: 0n });
+  requireValue(
+    chainId === plan.chain.id && genesis.hash?.toLowerCase() === plan.chain.genesisHash.toLowerCase(),
+    'root plan belongs to another L1 chain',
+  );
   const wallet = createWalletClient({
     account,
     chain: {
@@ -546,62 +545,90 @@ export async function setForwardingRows(args: string[]): Promise<void> {
     },
     transport: http(rpc),
   });
-  const rows = Object.keys(seed.rows)
-    .sort()
-    .map(key => {
-      const bridge = readBridge(store, parseRevisionRef(bridges[key], environment, 'bridge').ref);
-      const token = parseSeed(store.fetch(bridge.seed)).underlyingAddress.toLowerCase();
-      const recordedRow = current?.record.rows[key];
-      return {
-        key,
-        token,
-        target: { portal: bridge.portal.toLowerCase(), intents: seed.rows[key]!.intents },
-        recorded: recordedRow ? { portal: recordedRow.portal, intents: recordedRow.intents } : undefined,
-      };
-    });
-  const txHashes = await writeRows(client, wallet, table, rows);
-  writeJson(path.join(directory, 'forwarding-table-rows.json'), { txHashes });
-  console.log(JSON.stringify({ table, txHashes }, null, 2));
+  for (const [key, value] of Object.entries(record(inputs.forwardingTables, 'forwarding tables'))) {
+    const prepared = record(value, `forwarding table ${key}`);
+    const id = parseUnitId('forwardingTable', prepared.id);
+    const current = readCurrent(store, forwardingTableUnit, id);
+    const expected =
+      prepared.previous === null ? null : parseRevisionRef(prepared.previous, environment, 'forwardingTable').ref;
+    requireValue(sameRef(current?.ref, expected), 'forwarding-table current receipt changed since preparation');
+    const instance = plan.modules?.instances.find(
+      item =>
+        item.path.length === 2 &&
+        item.path[0] === 'forwardingTable' &&
+        typeof item.path[1] === 'object' &&
+        item.path[1].key === key,
+    );
+    const resource = plan.resources.find(item => item.id === instance?.resources.contract?.forwardingTable);
+    const table = stringField(resource?.address, `forwarding table ${key} address`, address) as Address;
+    const seed = parseForwardingTableSeedDocument(prepared.seed);
+    const rows = Object.keys(seed.rows)
+      .sort()
+      .map(rowKey => {
+        const bridgeId = parseUnitId('bridge', bridgeIds[rowKey]);
+        const document = readSeedDocument(environment, bridgeId, parseUnitId('bridgeFactory', selection.bridgeFactory));
+        const portal = stringField(record(bindings[rowKey], `Portal ${rowKey}`).portal, 'Portal', address);
+        const recordedRow = current?.record.rows[rowKey];
+        return {
+          key: rowKey,
+          token: document.deployment.underlyingAddress.toLowerCase(),
+          target: { portal: portal.toLowerCase(), intents: seed.rows[rowKey]!.intents },
+          recorded: recordedRow ? { portal: recordedRow.portal, intents: recordedRow.intents } : undefined,
+        };
+      });
+    const txHashes = await writeRows(client, wallet, table, rows);
+    writeJson(path.join(directory, key, 'forwarding-table-rows.json'), { txHashes });
+    console.log(JSON.stringify({ table, txHashes }, null, 2));
+  }
 }
 
-// publish_forwarding_table OUTPUT_DIR BUCKET ENVIRONMENT FORWARDING_TABLE_ID
-export async function publishForwardingTable(args: string[]): Promise<void> {
-  const [directory, bucket, environment, id, ...extra] = args;
-  requireValue(
-    directory && bucket && environment && id && extra.length === 0,
-    'usage: publish_forwarding_table OUTPUT_DIR BUCKET ENVIRONMENT FORWARDING_TABLE_ID',
-  );
-  const selection = readJson(path.join(directory, 'forwarding-table-selection.json'), 'forwarding-table selection');
-  const sourceCommit = stringField(selection.sourceCommit, 'source commit', /^[a-f0-9]{40}$/);
-  requireValue(cleanCommit() === sourceCommit, 'published source revision differs from prepared checkout');
+// Publishes one forwarding table of the completed root. `evidence` is the table's evidence of prepare_root_inputs,
+// `bridges` has the bridge revisions that this run published, by row key, and `unit` is the result of the table's
+// module. `rowTxHashes` has the transactions of set_forwarding_rows.
+export async function publishForwardingTable(input: {
+  bucket: string;
+  environment: string;
+  sourceCommit: string;
+  evidence: Json;
+  owner: string;
+  bridges: Record<string, CatalogRef>;
+  unit: UnitResult;
+  rowTxHashes: Json;
+}): Promise<CatalogRef> {
+  const { bucket, environment, evidence } = input;
+  const id = parseUnitId('forwardingTable', evidence.id);
   const store = s3Store(bucket, environment);
+  const { seed, sha256: seedSha256 } = readForwardingTableSeed(environment, id);
+  requireValue(seedSha256 === evidence.seedSha256, 'forwarding-table seed changed since preparation');
   const resolved = resolveForwardingTable(
     store,
     Object.fromEntries(
-      Object.entries(record(selection.bridges, 'selected bridges')).map(([key, ref]) => [
-        key,
-        parseRevisionRef(ref, environment, 'bridge').ref,
-      ]),
+      Object.keys(seed.rows).map(key => {
+        const ref = input.bridges[key];
+        requireValue(ref, `forwarding-table row ${key} has no published bridge`);
+        return [key, ref];
+      }),
     ),
   );
-  const { seed, sha256: seedSha256 } = readForwardingTableSeed(environment, id);
-  requireValue(seedSha256 === selection.seedSha256, 'forwarding-table seed changed since preparation');
   const current = readCurrent(store, forwardingTableUnit, id);
   const expected =
-    selection.previous === null ? null : parseRevisionRef(selection.previous, environment, 'forwardingTable').ref;
+    evidence.previous === null ? null : parseRevisionRef(evidence.previous, environment, 'forwardingTable').ref;
   requireValue(sameRef(current?.ref, expected), 'forwarding-table current receipt changed since preparation');
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
-  const release = releaseAddresses('forwarding-table', `${environment}__${id}`, rpc);
-  const table = contractAddress(release, 'forwardingTable').toLowerCase();
+  const table = unitResource(input.unit, 'contract', 'forwardingTable').address.toLowerCase();
   requireValue(
     !current || current.record.table === table,
     `the forwarding table moved from ${current?.record.table} to ${table}; it is fixed for ${id}`,
   );
-  const owner = stringField(selection.owner, 'owner', address);
+  const owner = stringField(input.owner, 'owner', address);
   const beneficiary = forwardingTableBeneficiary(seed, resolved.bridges);
   const client = createPublicClient({ transport: http(rpc) });
   requireLive(liveCall(rpc, table, 'owner()(address)'), owner, 'forwarding-table owner');
-  requireLive(liveCall(rpc, table, 'ROLLUP_VERSION()(uint256)').split(' ')[0], resolved.rollupVersion, 'table rollup version');
+  requireLive(
+    liveCall(rpc, table, 'ROLLUP_VERSION()(uint256)').split(' ')[0],
+    resolved.rollupVersion,
+    'table rollup version',
+  );
   requireLive(liveCall(rpc, table, '$beneficiary()(address)'), beneficiary, 'table beneficiary');
   const rows: Record<string, ForwardingRow> = {};
   for (const [key, { bridge, token }] of Object.entries(resolved.bridges)) {
@@ -612,58 +639,21 @@ export async function publishForwardingTable(args: string[]): Promise<void> {
     );
     rows[key] = { bridge: bridge.id, token, portal: bridge.portal.toLowerCase(), intents: seed.rows[key]!.intents };
   }
-  const plans = Object.fromEntries(
-    ['forwarding-table'].map(stage => {
-      const ref = parseCatalogRef(
-        readJson(path.join(directory, 'plans', `${stage}-plan-ref.json`), `${stage} plan reference`),
-        environment,
-        `${unitDirectory('forwardingTable', id)}/plans/${stage}/`,
-      );
-      fetchCatalogBytes(bucket, ref);
-      return [stage, ref];
-    }),
-  );
-  const rowsOutput = path.join(directory, 'forwarding-table-rows.json');
   const receipt = {
     stage: 'deployed',
     requires: resolved.requires,
-    sourceCommit,
+    sourceCommit: input.sourceCommit,
     owner,
     rollupVersion: resolved.rollupVersion,
     table,
-    initialBeneficiary: stringField(selection.initialBeneficiary, 'initial beneficiary', address).toLowerCase(),
+    initialBeneficiary: stringField(evidence.initialBeneficiary, 'initial beneficiary', address).toLowerCase(),
     beneficiary,
     seed,
     seedSha256,
     rows,
     calls: { setBeneficiary: beneficiary },
-    rowTxHashes: existsSync(rowsOutput) ? record(readJson(rowsOutput, 'row transactions').txHashes, 'row transactions') : {},
-    plans,
+    rowTxHashes: input.rowTxHashes,
     observed: { block: run('cast', ['block-number', '--rpc-url', rpc]).stdout.trim() },
   };
-  const { ref, record: published } = publishRevision(store, forwardingTableUnit, id, receipt, { expected });
-  writeJson(path.join(directory, 'forwarding-table-output.json'), published);
-  console.log(JSON.stringify(ref, null, 2));
-}
-
-// current_bridge_refs BUCKET ENVIRONMENT OUTPUT_JSON KEY=BRIDGE_ID...: writes the current revision of each row's
-// bridge, keyed by row. A run deploys the bridges one at a time, so it reads the references back from the catalog.
-export function currentBridgeRefs(args: string[]): void {
-  const [bucket, environment, out, ...pairs] = args;
-  requireValue(
-    bucket && environment && out && pairs.length > 0,
-    'usage: current_bridge_refs BUCKET ENVIRONMENT OUTPUT_JSON KEY=BRIDGE_ID...',
-  );
-  const store = s3Store(bucket, environment);
-  const refs: Record<string, CatalogRef> = {};
-  for (const pair of pairs) {
-    const [key, id, ...rest] = pair.split('=');
-    requireValue(key && id && rest.length === 0 && rowKeyPattern.test(key), `invalid row bridge: ${pair}`);
-    requireValue(!(key in refs), `row ${key} is named twice`);
-    const current = readCurrent(store, bridgeUnit, parseUnitId('bridge', id));
-    requireValue(current, `bridge ${id} has no revision`);
-    refs[key] = current.ref;
-  }
-  writeJson(out, refs);
-  console.log(JSON.stringify(refs, null, 2));
+  return publishRevision(store, forwardingTableUnit, id, receipt, { expected }).ref;
 }
