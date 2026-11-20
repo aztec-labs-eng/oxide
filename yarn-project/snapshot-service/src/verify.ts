@@ -29,7 +29,8 @@ export interface VerifySnapshotOptions {
   portals?: PortalFreezeReader[];
   /**
    * Checks the trees the snapshot already holds against the pinned block's header instead of replaying every block. It
-   * takes minutes instead of hours, but trusts that whoever built the trees built them from these blocks.
+   * takes minutes instead of hours, but trusts that whoever built the snapshot built its trees and block records from
+   * the real chain.
    */
   useSnapshotTrees?: boolean;
   logger?: Logger;

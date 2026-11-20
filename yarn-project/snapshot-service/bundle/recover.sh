@@ -12,7 +12,7 @@ Usage: L1_RPC_URL=<your own L1 RPC> $0 [--dir <dir>] [--port <port>] [--node <sn
   --port    local port to serve on (default: 8080)
   --node    run this snapshot-service build with Node instead of the bundled Docker image
   --portal  check this portal instead of the manifest's portals; repeat for each portal
-  --replay  build the trees by replaying every block, even when world_state.tar.zst is here
+  --replay  also replay every block to build the trees yourself (optional, takes hours)
 EOF
   exit 2
 }
@@ -67,7 +67,7 @@ if [ "$replay" = false ] && grep -q '  world_state.tar.zst$' SHA256SUMS; then
   if [ -f world_state.tar.zst ]; then
     use_trees=true
   else
-    echo "recover: world_state.tar.zst is not here, so verify builds the trees by replaying every block"
+    echo "recover: world_state.tar.zst is not here, so verify builds the trees by replaying every block. This can take hours."
   fi
 fi
 
@@ -112,7 +112,7 @@ for portal in "${portals[@]}"; do
 done
 failed='verify failed; do not serve. If the error above is from the L1 RPC, fix the RPC and run again with a new --dir'
 if [ "$use_trees" = true ]; then
-  echo "recover: verifying the bundled trees against the pinned block. This takes minutes."
+  echo "recover: verifying the bundled trees against the pinned block. Pass --replay to replay every block too."
   failed="$failed. If the trees failed, run again with --replay to build them from the blocks"
 else
   # verify builds the trees itself and keeps them for serve.
