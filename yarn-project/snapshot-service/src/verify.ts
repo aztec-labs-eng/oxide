@@ -12,7 +12,7 @@ import { redactUrls } from './redact_urls.js';
 import { SnapshotDataSource } from './snapshot_data_source.js';
 import { openSnapshotDatabase } from './snapshot_database.js';
 import type { SnapshotMeta } from './snapshot_meta.js';
-import { buildWorldState, openWorldStateTrees } from './snapshot_world_state.js';
+import { assertWorldStateAtPinnedBlock, buildWorldState, openWorldStateTrees } from './snapshot_world_state.js';
 
 /** Blocks read from the store per round of the log cross-check. */
 const BLOCK_PAGE = 50;
@@ -27,6 +27,11 @@ export interface VerifySnapshotOptions {
   mapSizeKb?: number;
   /** Source portals whose freeze the snapshot must hold. */
   portals?: PortalFreezeReader[];
+  /**
+   * Checks the trees the snapshot already holds against the pinned block's header instead of replaying every block. It
+   * takes minutes instead of hours, but trusts that whoever built the trees built them from these blocks.
+   */
+  useSnapshotTrees?: boolean;
   logger?: Logger;
 }
 
@@ -34,6 +39,9 @@ export interface VerifySnapshotOptions {
  * Checks that a downloaded snapshot arrives with its trees is faithful to itself: every block is replayed into fresh
  * trees and checked against its own header, and a private log of every block that emits one is read back through the
  * log store. With `portals`, it also checks that the snapshot holds each portal's freeze.
+ *
+ * With `useSnapshotTrees`, the snapshot's own trees are checked against the pinned block's header and nothing is
+ * replayed.
  *
  * Returns the `SnapshotMeta` when the snapshot verifies, and undefined when it does not, with the first divergence
  * logged as an error. A snapshot that verifies keeps the trees the replay built, so `serve` does not build them again.
@@ -48,9 +56,12 @@ export async function verifySnapshot(options: VerifySnapshotOptions): Promise<Sn
   let scratchDir: string | undefined;
   try {
     const meta = await database.meta.require();
-    const scratchParent = options.scratchDir ?? dirname(resolve(options.dataDir));
-    scratchDir = await mkdtemp(join(scratchParent, 'snapshot-service-verify-'));
-    const worldState = await openWorldStateTrees({ dataDir: scratchDir, meta, mapSizeKb: options.mapSizeKb });
+    if (!options.useSnapshotTrees) {
+      const scratchParent = options.scratchDir ?? dirname(resolve(options.dataDir));
+      scratchDir = await mkdtemp(join(scratchParent, 'snapshot-service-verify-'));
+    }
+    const treesDir = scratchDir ?? options.dataDir;
+    const worldState = await openWorldStateTrees({ dataDir: treesDir, meta, mapSizeKb: options.mapSizeKb });
     let verified: SnapshotMeta | undefined;
     try {
       const dataSource = new SnapshotDataSource(database.stores, meta, database.meta, worldState.getInitialHeader());
@@ -64,16 +75,29 @@ export async function verifySnapshot(options: VerifySnapshotOptions): Promise<Sn
         },
         logger,
       );
-      await buildWorldState(worldState, dataSource, meta, logger);
+      if (options.useSnapshotTrees) {
+        // serve deletes trees stamped with another schema version and builds them again.
+        if (meta.worldStateDbVersion !== WORLD_STATE_DB_VERSION) {
+          throw new Error(
+            `Snapshot trees were written under world-state schema version ${meta.worldStateDbVersion}, and this ` +
+              `build reads ${WORLD_STATE_DB_VERSION}. Replay the blocks to build the trees.`,
+          );
+        }
+        await assertWorldStateAtPinnedBlock(worldState, dataSource, meta);
+      } else {
+        await buildWorldState(worldState, dataSource, meta, logger);
+      }
 
       // The logs are indexed beside the trees rather than proved by them, so without this check nothing would notice
       // a block whose logs went missing.
       const logCount = await assertPrivateLogsAreServed(dataSource, meta, logger);
 
       const pinnedBlock = (await dataSource.getBlockData({ number: meta.pinnedBlockNumber }))!;
+      const trees = options.useSnapshotTrees
+        ? `its trees match the header of block ${meta.pinnedBlockNumber}`
+        : `rebuilds cleanly: blocks 1 to ${meta.pinnedBlockNumber}, checkpoints 1 to ${meta.pinnedCheckpointNumber}`;
       logger.info(
-        `Snapshot at ${options.dataDir} rebuilds cleanly: blocks 1 to ${meta.pinnedBlockNumber}, checkpoints 1 to ` +
-          `${meta.pinnedCheckpointNumber}, ${logCount} private logs served, captured against aztec ` +
+        `Snapshot at ${options.dataDir} ${trees}, ${logCount} private logs served, captured against aztec ` +
           `${meta.aztecVersion}`,
       );
       if (!options.portals?.length) {
@@ -91,7 +115,7 @@ export async function verifySnapshot(options: VerifySnapshotOptions): Promise<Sn
     } finally {
       await worldState.close();
     }
-    if (verified && (await installWorldStateTrees(scratchDir, options.dataDir, logger))) {
+    if (verified && scratchDir !== undefined && (await installWorldStateTrees(scratchDir, options.dataDir, logger))) {
       // serve deletes trees stamped with another schema version.
       if (meta.worldStateDbVersion !== WORLD_STATE_DB_VERSION) {
         await database.meta.set({ ...meta, worldStateDbVersion: WORLD_STATE_DB_VERSION });

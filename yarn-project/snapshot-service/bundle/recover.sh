@@ -6,12 +6,13 @@ set -euo pipefail
 usage() {
   cat >&2 <<EOF
 Usage: L1_RPC_URL=<your own L1 RPC> $0 [--dir <dir>] [--port <port>] [--node <snapshot-service.js>]
-                                     [--portal <address>...]
+                                     [--portal <address>...] [--replay]
 
   --dir     where to unpack and serve the snapshot (default: ./zkmoney-v5-snapshot)
   --port    local port to serve on (default: 8080)
   --node    run this snapshot-service build with Node instead of the bundled Docker image
   --portal  check this portal instead of the manifest's portals; repeat for each portal
+  --replay  build the trees by replaying every block, even when world_state.tar.zst is here
 EOF
   exit 2
 }
@@ -25,12 +26,14 @@ dir=./zkmoney-v5-snapshot
 port=8080
 node_bin=
 portals=()
+replay=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --dir) dir="${2:?}"; shift 2 ;;
     --port) port="${2:?}"; shift 2 ;;
     --node) node_bin="${2:?}"; shift 2 ;;
     --portal) portals+=("${2:?}"); shift 2 ;;
+    --replay) replay=true; shift ;;
     *) usage ;;
   esac
 done
@@ -59,6 +62,14 @@ for file in "${required[@]}"; do
   grep -q "  $file\$" SHA256SUMS || die "SHA256SUMS does not list $file"
 done
 "${sha256[@]}" -c --ignore-missing --quiet SHA256SUMS || die 'a file does not match SHA256SUMS; download it again'
+use_trees=false
+if [ "$replay" = false ] && grep -q '  world_state.tar.zst$' SHA256SUMS; then
+  if [ -f world_state.tar.zst ]; then
+    use_trees=true
+  else
+    echo "recover: world_state.tar.zst is not here, so verify builds the trees by replaying every block"
+  fi
+fi
 
 if [ -n "$node_bin" ]; then
   command -v node >/dev/null || die 'needs node'
@@ -90,19 +101,28 @@ printf '  %s\n' "${portals[@]}"
 echo "recover: unpacking into $dir/data"
 mkdir "$dir/data"
 zstd -dc archiver.tar.zst | tar -C "$dir/data" -xf -
+verify_args=()
+if [ "$use_trees" = true ]; then
+  zstd -dc world_state.tar.zst | tar -C "$dir/data" -xf -
+  verify_args+=(--use-snapshot-trees)
+fi
 
-portal_args=()
 for portal in "${portals[@]}"; do
-  portal_args+=(--portal "$portal")
+  verify_args+=(--portal "$portal")
 done
-# verify builds the trees itself and keeps them, so world_state.tar.zst is never unpacked here.
-echo "recover: verifying. This replays every block and can take hours."
 failed='verify failed; do not serve. If the error above is from the L1 RPC, fix the RPC and run again with a new --dir'
+if [ "$use_trees" = true ]; then
+  echo "recover: verifying the bundled trees against the pinned block. This takes minutes."
+  failed="$failed. If the trees failed, run again with --replay to build them from the blocks"
+else
+  # verify builds the trees itself and keeps them for serve.
+  echo "recover: verifying. This replays every block and can take hours."
+fi
 if [ -n "$node_bin" ]; then
-  service verify --data-dir "$dir/data" --scratch-dir "$dir" "${portal_args[@]}" || die "$failed"
+  service verify --data-dir "$dir/data" --scratch-dir "$dir" "${verify_args[@]}" || die "$failed"
 else
   docker run --rm --user "$(id -u):$(id -g)" -e L1_RPC_URL -v "$dir:/work" "$image" \
-    verify --data-dir /work/data --scratch-dir /work "${portal_args[@]}" || die "$failed"
+    verify --data-dir /work/data --scratch-dir /work "${verify_args[@]}" || die "$failed"
 fi
 
 url="http://127.0.0.1:$port"
