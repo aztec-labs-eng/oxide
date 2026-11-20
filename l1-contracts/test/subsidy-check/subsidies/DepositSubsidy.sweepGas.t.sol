@@ -86,12 +86,12 @@ contract DepositSubsidySweepGasTest is SweepGasFixture {
 
   function test_GivenTheCheapestRegistration_ThenTheMeterBindsRatherThanTheCeiling() external {
     _warmInbox(8);
-    _submit(_cd(address(regWarmupSipa), rdWarmup, _proofsFor(kWarmup, rdWarmup, keccak256("gas.warmup"))));
+    _submit(_cd(address(regWarmupSipa), rdWarmup, _proofsFor(kWarmup, rdWarmup, keccak256("gas.warmup"), 1)));
 
     bytes memory cd = _cd(
       address(regCheapestSipa),
       rdCheapest,
-      _proofsWithConsent(_r1ConsentSig(0, r1PrivateKey, rdCheapest), kCheapest, rdCheapest, keccak256("gas.cheapest"))
+      _proofsWithConsent(_r1ConsentSig(0, r1PrivateKey, rdCheapest), kCheapest, keccak256("gas.cheapest"), 1)
     );
     uint256 fee = REGISTRATION_SWEEP_TIP;
     uint256 priced = _pricedGas(_submit(cd), fee);

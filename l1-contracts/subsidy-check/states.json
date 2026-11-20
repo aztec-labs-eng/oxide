@@ -21,7 +21,8 @@
       "axes": {
         "input": ["dai", "usdc", "usdt"],
         "deployed": [true, false],
-        "idleDai": [false, true]
+        "idleDai": [false, true],
+        "passkeys": [1, 2]
       },
       "exclude": [
         {

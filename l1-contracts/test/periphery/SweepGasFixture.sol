@@ -68,11 +68,14 @@ abstract contract SweepGasFixture is RegistrationTestBase {
     return abi.encode(recordData, REGISTRATION_FEE, _field(RECIPIENT_COMMITMENT), _field(_portalRecipient));
   }
 
-  function _proofsFor(uint256 _key, bytes memory _rd, bytes32 _nameHash) internal returns (bytes memory) {
-    return _proofsWithConsent(_consentSig(_key, _rd), _key, _rd, _nameHash);
+  function _proofsFor(uint256 _key, bytes memory _rd, bytes32 _nameHash, uint256 _passkeys)
+    internal
+    returns (bytes memory)
+  {
+    return _proofsWithConsent(_consentSig(_key, _rd), _key, _nameHash, _passkeys);
   }
 
-  function _proofsWithConsent(bytes memory _consent, uint256 _key, bytes memory _rd, bytes32 _nameHash)
+  function _proofsWithConsent(bytes memory _consent, uint256 _key, bytes32 _nameHash, uint256 _passkeys)
     internal
     returns (bytes memory)
   {
@@ -81,7 +84,7 @@ abstract contract SweepGasFixture is RegistrationTestBase {
       _consent,
       _domainAuth(_nameHash, _ownerOf(_key), nextNonce++, block.timestamp + 1 days),
       _noTerms(),
-      _r1InstallWith(_key, _ownerOf(_key), r1Key, _credentialId())
+      _r1InstallOf(_key, _ownerOf(_key), _keys(_passkeys, _credentialId()))
     );
   }
 

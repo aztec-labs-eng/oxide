@@ -22,6 +22,12 @@ contract DepositSubsidyGasRowsForkTest is DepositSubsidyGasRowsFixture {
     _stageRow("daiRegistrationSweepUsdc");
     _stageRow("daiRegistrationFirstSweepUsdt");
     _stageRow("daiRegistrationSweepUsdt");
+    _stageRow("daiRegistrationFirstSweepTwoPasskeys");
+    _stageRow("daiRegistrationSweepTwoPasskeys");
+    _stageRow("daiRegistrationFirstSweepUsdcTwoPasskeys");
+    _stageRow("daiRegistrationSweepUsdcTwoPasskeys");
+    _stageRow("daiRegistrationFirstSweepUsdtTwoPasskeys");
+    _stageRow("daiRegistrationSweepUsdtTwoPasskeys");
   }
 
   function test_GasRow_daiDepositFirstSweep_BoundsTheRelay() external {
@@ -70,6 +76,30 @@ contract DepositSubsidyGasRowsForkTest is DepositSubsidyGasRowsFixture {
 
   function test_GasRow_daiRegistrationSweepUsdt_BoundsTheRelay() external {
     _checkRow("daiRegistrationSweepUsdt");
+  }
+
+  function test_GasRow_daiRegistrationFirstSweepTwoPasskeys_BoundsTheRelay() external {
+    _checkRow("daiRegistrationFirstSweepTwoPasskeys");
+  }
+
+  function test_GasRow_daiRegistrationSweepTwoPasskeys_BoundsTheRelay() external {
+    _checkRow("daiRegistrationSweepTwoPasskeys");
+  }
+
+  function test_GasRow_daiRegistrationFirstSweepUsdcTwoPasskeys_BoundsTheRelay() external {
+    _checkRow("daiRegistrationFirstSweepUsdcTwoPasskeys");
+  }
+
+  function test_GasRow_daiRegistrationSweepUsdcTwoPasskeys_BoundsTheRelay() external {
+    _checkRow("daiRegistrationSweepUsdcTwoPasskeys");
+  }
+
+  function test_GasRow_daiRegistrationFirstSweepUsdtTwoPasskeys_BoundsTheRelay() external {
+    _checkRow("daiRegistrationFirstSweepUsdtTwoPasskeys");
+  }
+
+  function test_GasRow_daiRegistrationSweepUsdtTwoPasskeys_BoundsTheRelay() external {
+    _checkRow("daiRegistrationSweepUsdtTwoPasskeys");
   }
 
   function test_GasRow_susdsDepositFirstSweep_BoundsTheRelay() external {
@@ -134,6 +164,30 @@ contract DepositSubsidyGasRowsForkTest is DepositSubsidyGasRowsFixture {
 
   function test_Ceiling_daiRegistrationSweepUsdt_BoundsTheHonestSweep() external {
     _checkCeiling("daiRegistrationSweepUsdt");
+  }
+
+  function test_Gap_OX2566_daiRegistrationFirstSweepTwoPasskeys_CeilingIsOutsideItsBound() external {
+    _checkCeilingGap("daiRegistrationFirstSweepTwoPasskeys");
+  }
+
+  function test_Gap_OX2566_daiRegistrationSweepTwoPasskeys_CeilingIsOutsideItsBound() external {
+    _checkCeilingGap("daiRegistrationSweepTwoPasskeys");
+  }
+
+  function test_Gap_OX2566_daiRegistrationFirstSweepUsdcTwoPasskeys_CeilingIsOutsideItsBound() external {
+    _checkCeilingGap("daiRegistrationFirstSweepUsdcTwoPasskeys");
+  }
+
+  function test_Gap_OX2566_daiRegistrationSweepUsdcTwoPasskeys_CeilingIsOutsideItsBound() external {
+    _checkCeilingGap("daiRegistrationSweepUsdcTwoPasskeys");
+  }
+
+  function test_Gap_OX2566_daiRegistrationFirstSweepUsdtTwoPasskeys_CeilingIsOutsideItsBound() external {
+    _checkCeilingGap("daiRegistrationFirstSweepUsdtTwoPasskeys");
+  }
+
+  function test_Gap_OX2566_daiRegistrationSweepUsdtTwoPasskeys_CeilingIsOutsideItsBound() external {
+    _checkCeilingGap("daiRegistrationSweepUsdtTwoPasskeys");
   }
 
   function test_Ceiling_susdsDepositFirstSweep_BoundsTheHonestSweep() external {

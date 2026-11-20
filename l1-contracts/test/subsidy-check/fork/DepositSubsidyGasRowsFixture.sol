@@ -138,8 +138,10 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
       DepositSubsidy subsidy = _subsidyNamed(vm.parseJsonString(json, string.concat(key, ".row")));
       _stageDeposit(_row, salt, subsidy, token, amount, !deployed, false);
     } else if (keccak256(bytes(operation)) == keccak256("registration")) {
-      string memory salt = string.concat("gasRows.reg.", input, deployed ? ".first" : "");
-      _stageRegistration(_row, salt, token, amount, !deployed);
+      uint256 passkeys = vm.parseJsonUint(json, string.concat(key, ".passkeys"));
+      string memory salt =
+        string.concat("gasRows.reg.", input, deployed ? ".first" : "", ".passkeys", vm.toString(passkeys));
+      _stageRegistration(_row, salt, token, amount, !deployed, passkeys);
     } else {
       revert("the fixture has no staging for this operation");
     }
@@ -432,17 +434,15 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     string memory _salt,
     IERC20 _input,
     uint256 _amount,
-    bool _predeployed
+    bool _predeployed,
+    uint256 _passkeys
   ) internal {
-    (,, bytes memory rd) = _registration(_salt);
+    (uint256 key, bytes32 nameHash, bytes memory rd) = _registration(_salt);
     address sipa = _predeployed ? address(_deployRegistrationSIPA(rd)) : _predictRegistrationSIPA(rd);
     deal(address(_input), sipa, _amount);
-    _stageRelay(_row, daiSubsidy, _input, sipa, registrationSIPAFactory, _registrationCd(sipa, _input, _salt));
-  }
-
-  function _registrationCd(address _sipa, IERC20 _input, string memory _salt) internal returns (bytes memory) {
-    (uint256 key, bytes32 nameHash, bytes memory rd) = _registration(_salt);
-    return _subsidyCd(_sipa, registrationSIPAFactory, regRecovery, _input, rd, _proofsFor(key, rd, nameHash));
+    bytes memory proofs = _proofsFor(key, rd, nameHash, _passkeys);
+    bytes memory inner = _subsidyCd(sipa, registrationSIPAFactory, regRecovery, _input, rd, proofs);
+    _stageRelay(_row, daiSubsidy, _input, sipa, registrationSIPAFactory, inner);
   }
 
   function _stageRelay(
@@ -469,7 +469,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     (uint256 key, bytes32 nameHash, bytes memory rd) = _registration("gasRows.reg.warmup");
     SIPABase sipa = _deployRegistrationSIPA(rd);
     deal(address(DAI), address(sipa), DEPOSIT);
-    sipa.sweep(address(DAI), payer, rd, _proofsFor(key, rd, nameHash));
+    sipa.sweep(address(DAI), payer, rd, _proofsFor(key, rd, nameHash, 1));
   }
 
   function _registration(string memory _salt) internal returns (uint256 key, bytes32 nameHash, bytes memory rd) {

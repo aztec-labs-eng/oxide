@@ -60,12 +60,28 @@ contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
     return _flow(5e17, 1e17, 12e18, 925_000, 2400, 3.1 gwei, 3900e8);
   }
 
+  function test_Gap_OX2566_v6prod_daiRegistrationFirstSweepTwoPasskeys_IsShortAtItsTarget() external {
+    _assertShortAtTheTarget(_v6prod_daiRegistrationFirstSweepTwoPasskeys());
+  }
+
+  function _v6prod_daiRegistrationFirstSweepTwoPasskeys() internal pure returns (Flow memory) {
+    return _flow(5e17, 1e17, 12e18, 1_050_000, 94_000, 3.1 gwei, 3900e8);
+  }
+
   function test_Flow_v6prod_daiRegistrationFirstSweepUsdc_IsLiveAtItsTarget() external {
     _assertLiveAtTheTarget(_v6prod_daiRegistrationFirstSweepUsdc());
   }
 
   function _v6prod_daiRegistrationFirstSweepUsdc() internal pure returns (Flow memory) {
     return _flow(5e17, 1e17, 12e18, 1_030_000, 2600, 3.1 gwei, 3900e8);
+  }
+
+  function test_Gap_OX2566_v6prod_daiRegistrationFirstSweepUsdcTwoPasskeys_IsShortAtItsTarget() external {
+    _assertShortAtTheTarget(_v6prod_daiRegistrationFirstSweepUsdcTwoPasskeys());
+  }
+
+  function _v6prod_daiRegistrationFirstSweepUsdcTwoPasskeys() internal pure returns (Flow memory) {
+    return _flow(5e17, 1e17, 12e18, 1_155_000, 67_700, 3.1 gwei, 3900e8);
   }
 
   function test_Flow_v6prod_daiRegistrationFirstSweepUsdt_IsLiveAtItsTarget() external {
@@ -76,12 +92,28 @@ contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
     return _flow(5e17, 1e17, 12e18, 1_032_000, 2600, 3.1 gwei, 3900e8);
   }
 
+  function test_Gap_OX2566_v6prod_daiRegistrationFirstSweepUsdtTwoPasskeys_IsShortAtItsTarget() external {
+    _assertShortAtTheTarget(_v6prod_daiRegistrationFirstSweepUsdtTwoPasskeys());
+  }
+
+  function _v6prod_daiRegistrationFirstSweepUsdtTwoPasskeys() internal pure returns (Flow memory) {
+    return _flow(5e17, 1e17, 12e18, 1_157_000, 65_700, 3.1 gwei, 3900e8);
+  }
+
   function test_Flow_v6prod_daiRegistrationSweep_IsLiveAtItsTarget() external {
     _assertLiveAtTheTarget(_v6prod_daiRegistrationSweep());
   }
 
   function _v6prod_daiRegistrationSweep() internal pure returns (Flow memory) {
     return _flow(5e17, 1e17, 12e18, 840_000, 1800, 3.1 gwei, 3900e8);
+  }
+
+  function test_Gap_OX2566_v6prod_daiRegistrationSweepTwoPasskeys_IsShortAtItsTarget() external {
+    _assertShortAtTheTarget(_v6prod_daiRegistrationSweepTwoPasskeys());
+  }
+
+  function _v6prod_daiRegistrationSweepTwoPasskeys() internal pure returns (Flow memory) {
+    return _flow(5e17, 1e17, 12e18, 965_000, 88_500, 3.1 gwei, 3900e8);
   }
 
   function test_Flow_v6prod_daiRegistrationSweepUsdc_IsLiveAtItsTarget() external {
@@ -92,12 +124,28 @@ contract DepositSubsidyFlowCornersTest is DepositSubsidyFlowCorners {
     return _flow(5e17, 1e17, 12e18, 945_000, 2000, 3.1 gwei, 3900e8);
   }
 
+  function test_Gap_OX2566_v6prod_daiRegistrationSweepUsdcTwoPasskeys_IsShortAtItsTarget() external {
+    _assertShortAtTheTarget(_v6prod_daiRegistrationSweepUsdcTwoPasskeys());
+  }
+
+  function _v6prod_daiRegistrationSweepUsdcTwoPasskeys() internal pure returns (Flow memory) {
+    return _flow(5e17, 1e17, 12e18, 1_070_000, 62_200, 3.1 gwei, 3900e8);
+  }
+
   function test_Flow_v6prod_daiRegistrationSweepUsdt_IsLiveAtItsTarget() external {
     _assertLiveAtTheTarget(_v6prod_daiRegistrationSweepUsdt());
   }
 
   function _v6prod_daiRegistrationSweepUsdt() internal pure returns (Flow memory) {
     return _flow(5e17, 1e17, 12e18, 947_000, 2000, 3.1 gwei, 3900e8);
+  }
+
+  function test_Gap_OX2566_v6prod_daiRegistrationSweepUsdtTwoPasskeys_IsShortAtItsTarget() external {
+    _assertShortAtTheTarget(_v6prod_daiRegistrationSweepUsdtTwoPasskeys());
+  }
+
+  function _v6prod_daiRegistrationSweepUsdtTwoPasskeys() internal pure returns (Flow memory) {
+    return _flow(5e17, 1e17, 12e18, 1_072_000, 60_200, 3.1 gwei, 3900e8);
   }
 
   function test_Flow_v6prod_susdsDepositFirstSweep_IsLiveAtItsTarget() external {
