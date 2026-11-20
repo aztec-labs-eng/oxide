@@ -76,6 +76,19 @@ snapshot-service verify --data-dir ./snapshot --l1-rpc https://eth.example --por
 
 For each portal, `verify` checks that the portal is frozen, that its `$freezeCheckpointNumber` is at or below the snapshot's pinned checkpoint, and that the snapshot holds a block of that checkpoint whose archive root is the portal's `$freezeArchive`. The replay checks that block's archive, so a forged checkpoint record cannot pass. It logs each portal's checkpoint and root, and fails on the first portal that does not match.
 
+## Publish a snapshot for outside recovery
+
+The oxide repository is private, so a snapshot for people outside Aztec must carry the service too. `bundle/bundle.sh` writes one directory that holds the chain data, the service source and image, and a `recover.sh` that verifies and serves it. Publish the whole directory.
+
+Run it from a clean, bootstrapped checkout of the `v5-pinned` commit to publish, with Docker:
+
+```sh
+L1_RPC_URL=https://eth.example yarn-project/snapshot-service/bundle/bundle.sh --data-dir ./snapshot --out ./bundle \
+  --portal 0xPortalA --portal 0xPortalB
+```
+
+The script builds the image from the source tarball it writes. Then the image runs `manifest`, which checks every portal's freeze against the snapshot as `verify --portal` does, and writes `manifest.json`. If the L1 RPC is another chain or a portal does not match, the script stops. `--no-world-state` leaves out the trees, which recipients do not need: `verify` builds its own. [bundle/README.md](bundle/README.md) is the recipient's guide, and the script copies it into the bundle.
+
 ## Options and environment
 
 `--node-url`, `--l1-rpc`, `--data-dir`, `--host` and `--port` also read `$AZTEC_NODE_URL`, `$L1_RPC_URL`, `$SNAPSHOT_DATA_DIR`, `$SNAPSHOT_HOST` and `$SNAPSHOT_PORT`. Run `snapshot-service --help` for the rest.
