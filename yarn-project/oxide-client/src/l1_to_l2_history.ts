@@ -152,7 +152,7 @@ export const INBOX_MESSAGE_SENT_EVENT = parseAbiItem(
  * goes back `windowBlocks` blocks at a time, for at most `maxBlocks` blocks.
  */
 export function inboxMessageLog(
-  client: Pick<PublicClient, 'getBlock' | 'getBlockNumber' | 'getLogs'>,
+  client: Pick<PublicClient, 'getBlock' | 'getLogs'>,
   inbox: Hex,
   { windowBlocks = 1_000n, maxBlocks = 1_000_000n }: { windowBlocks?: bigint; maxBlocks?: bigint } = {},
 ): L1ToL2MessageLog {
@@ -193,16 +193,32 @@ export function portalInboxMessageLog(portal: Pick<OxidePortalContract, 'client'
   };
 }
 
-/** Binary search for the last L1 block with a timestamp at or before `timestamp`. */
-async function lastL1BlockAtOrBefore(
-  client: Pick<PublicClient, 'getBlock' | 'getBlockNumber'>,
-  timestamp: bigint,
-): Promise<bigint> {
-  let low = 0n;
-  let high = await client.getBlockNumber();
+/** The length of an L1 slot. L1 makes at most one block per slot. */
+const L1_SLOT_SECONDS = 12n;
+
+/**
+ * The last L1 block with a timestamp at or before `timestamp`. Because L1 makes at most one block per slot, the answer
+ * is no more blocks behind the latest block than there are slots between their timestamps. The search reads the block
+ * that many blocks back and bisects from it up to the latest block. On a chain that makes blocks faster than one per
+ * slot, it first steps back from that block in doubling steps. Many L1 RPCs no longer serve old blocks or the blocks
+ * before the merge.
+ */
+async function lastL1BlockAtOrBefore(client: Pick<PublicClient, 'getBlock'>, timestamp: bigint): Promise<bigint> {
+  const isAtOrBefore = async (blockNumber: bigint) => (await client.getBlock({ blockNumber })).timestamp <= timestamp;
+  const latest = await client.getBlock();
+  if (latest.timestamp <= timestamp) {
+    return latest.number;
+  }
+  const slots = (latest.timestamp - timestamp + L1_SLOT_SECONDS - 1n) / L1_SLOT_SECONDS;
+  let high = latest.number - 1n;
+  let low = latest.number > slots ? latest.number - slots : 0n;
+  for (let step = 1n; low > 0n && !(await isAtOrBefore(low)); step *= 2n) {
+    high = low - 1n;
+    low = low > step ? low - step : 0n;
+  }
   while (low < high) {
     const middle = (low + high + 1n) / 2n;
-    if ((await client.getBlock({ blockNumber: middle })).timestamp <= timestamp) {
+    if (await isAtOrBefore(middle)) {
       low = middle;
     } else {
       high = middle - 1n;
