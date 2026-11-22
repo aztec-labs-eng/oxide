@@ -264,7 +264,8 @@ contract DepositSIPASweepTest is OxidePortalBase {
   }
 
   function _sipa() internal returns (DepositSIPA) {
-    return
-      DepositSIPA(depositSIPAFactory.deploySIPA(keccak256(_depositIntent()), _recoveryCommitment("recovery"), true));
+    return DepositSIPA(
+      payable(depositSIPAFactory.deploySIPA(keccak256(_depositIntent()), _recoveryCommitment("recovery"), true))
+    );
   }
 }

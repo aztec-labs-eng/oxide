@@ -8,6 +8,8 @@ import {IForwardingTable} from "./interfaces/IForwardingTable.sol";
 contract DepositSIPA is SIPABase {
   constructor(IForwardingTable table) SIPABase(table) {}
 
+  receive() external payable {}
+
   function _execute(address token, bytes calldata intentData, bytes calldata)
     internal
     override

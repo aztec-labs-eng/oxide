@@ -113,7 +113,8 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   }
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
-    return DepositSIPA(depositSIPAFactory.deploySIPA(keccak256(_intent), _recoveryCommitment("recovery"), true));
+    return
+      DepositSIPA(payable(depositSIPAFactory.deploySIPA(keccak256(_intent), _recoveryCommitment("recovery"), true)));
   }
 
   function _sweepRegistrationAsAttacker(SIPABase _sipa, bytes memory _registrationData) internal {

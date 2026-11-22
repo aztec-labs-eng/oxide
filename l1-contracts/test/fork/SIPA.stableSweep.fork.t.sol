@@ -325,9 +325,9 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
 
   function _sipa() internal returns (DepositSIPA) {
     return DepositSIPA(
-      depositSIPAFactory.deploySIPA(
-        keccak256(_depositIntent()), _recoveryCommitment(string.concat("recovery", vm.toString(sipaNonce++))), true
-      )
+      payable(depositSIPAFactory.deploySIPA(
+          keccak256(_depositIntent()), _recoveryCommitment(string.concat("recovery", vm.toString(sipaNonce++))), true
+        ))
     );
   }
 

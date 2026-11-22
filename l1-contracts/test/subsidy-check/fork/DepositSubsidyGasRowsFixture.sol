@@ -414,7 +414,7 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
     if (_swept) {
       _depositSIPA(intentData);
       deal(address(_subsidy.TOKEN()), sipa, DEPOSIT);
-      DepositSIPA(sipa).sweep(address(_subsidy.TOKEN()), payer, intentData, "");
+      DepositSIPA(payable(sipa)).sweep(address(_subsidy.TOKEN()), payer, intentData, "");
     }
     deal(address(_input), sipa, _amount);
     if (_idleDai) {
@@ -484,7 +484,8 @@ abstract contract DepositSubsidyGasRowsFixture is DaiRelayForkFixture {
   }
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
-    return DepositSIPA(depositSIPAFactory.deploySIPA(keccak256(_intent), _recoveryCommitment("recovery"), true));
+    return
+      DepositSIPA(payable(depositSIPAFactory.deploySIPA(keccak256(_intent), _recoveryCommitment("recovery"), true)));
   }
 
   function _predictDepositSIPA(bytes memory _intent) internal view returns (address) {
