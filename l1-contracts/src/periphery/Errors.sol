@@ -150,6 +150,8 @@ library Errors {
   error SIPA__FeeBelowSweepTip(uint256 fee, uint256 sweepTip);
   error SIPA__SweepBelowCharges(uint256 balance, uint256 charges);
 
+  error SwapOnDepositLib__InsufficientOutput(uint256 amountOut, uint256 minAmountOut);
+
   error DepositSubsidy__NotASIPA(address sipaFactory, address sipa);
   error DepositSubsidy__SIPABoundToAnotherPortal(address sipa);
   error DepositSubsidy__FeedWithoutCode();

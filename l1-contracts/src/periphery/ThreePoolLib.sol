@@ -5,8 +5,6 @@ pragma solidity >=0.8.27;
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {ICurve3Pool} from "./interfaces/ICurve3Pool.sol";
-import {DAI, USDC, USDT} from "./MainnetAddresses.sol";
-import {Errors} from "@periphery/Errors.sol";
 
 ICurve3Pool constant THREE_POOL = ICurve3Pool(0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7);
 
@@ -22,25 +20,6 @@ library ThreePoolLib {
   uint256 internal constant BPS_DENOMINATOR = 10_000;
   uint256 internal constant SWAP_MAX_SLIPPAGE_BPS = 100;
   uint256 internal constant STABLE_TO_DAI_DECIMAL_SCALE = 1e12;
-
-  function isSwapInput(address _token) internal pure returns (bool) {
-    return _token == address(USDC) || _token == address(USDT);
-  }
-
-  function swapToDai(address _token) internal returns (address settledToken) {
-    if (block.chainid != MAINNET_CHAIN_ID || !isSwapInput(_token)) {
-      return _token;
-    }
-
-    uint256 sent = IERC20(_token).balanceOf(address(this));
-    require(sent > 0, Errors.SIPA__EmptyBalance());
-
-    int128 idxIn = _token == address(USDC) ? POOL3_USDC_IDX : POOL3_USDT_IDX;
-    uint256 minDy = (sent * STABLE_TO_DAI_DECIMAL_SCALE * (BPS_DENOMINATOR - SWAP_MAX_SLIPPAGE_BPS)) / BPS_DENOMINATOR;
-    IERC20(_token).forceApprove(address(THREE_POOL), sent);
-    THREE_POOL.exchange(idxIn, POOL3_DAI_IDX, sent, minDy);
-    return address(DAI);
-  }
 
   function swapDaiTo(
     ICurve3Pool _pool,

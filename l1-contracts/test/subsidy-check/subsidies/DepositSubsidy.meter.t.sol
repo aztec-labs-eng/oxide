@@ -52,7 +52,8 @@ contract DepositSubsidyMeterTest is DepositSubsidySetup {
     if (_r.input == address(token)) {
       refund = CLEARED_SLOT + RESTORED_ZERO_SLOT;
     } else {
-      refund = RESTORED_ZERO_SLOT + RESTORED_ZERO_SLOT + CLEARED_SLOT + RESTORED_ZERO_SLOT + RESTORED_ZERO_SLOT;
+      refund = RESTORED_ZERO_SLOT + RESTORED_ZERO_SLOT + CLEARED_SLOT + RESTORED_ZERO_SLOT;
+      if (_r.input == address(USDT)) refund += RESTORED_ZERO_SLOT;
     }
     refund += _r.startedEmpty ? RESTORED_ZERO_SLOT : RESTORED_SLOT;
   }

@@ -10,13 +10,11 @@ import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {ForwardingTable} from "@periphery/ForwardingTable.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
-import {DAI, USDC} from "@periphery/MainnetAddresses.sol";
-import {THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC, LITE_PSM_USDC} from "@periphery/MainnetAddresses.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 
 import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
-import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {ForwardingTableFixture, DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
@@ -63,10 +61,8 @@ contract DepositSubsidyMinCreditedAmountUsdcTest is Test {
 
   function setUp() public {
     vm.chainId(1);
-    MockCurve3Pool threePool = StablecoinMocks.install();
-    vm.etch(address(DAI), address(new MintableToken("Dai Stablecoin", "DAI", 18)).code);
-    threePool.setRate(address(DAI), 1e30);
-    MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000e18);
+    StablecoinMocks.install();
+    MintableToken(address(DAI)).mint(address(LITE_PSM_USDC), 1_000_000e18);
 
     daiPortal = new EscrowPortal(DAI, ROLLUP_VERSION);
     table = ForwardingTableFixture.deployWithoutRows(ROLLUP_VERSION, makeAddr("tableBeneficiary"));

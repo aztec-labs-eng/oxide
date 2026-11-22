@@ -75,7 +75,7 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
 
   uint8 public constant FEED_DECIMALS = 8;
 
-  uint256 public constant SWEEP_GAS_SWAP_USDC_HOP = 132_000;
+  uint256 public constant SWEEP_GAS_SWAP_USDC_HOP = 68_000;
   uint256 public constant SWEEP_GAS_SWAP_USDT_HOP = 136_000;
 
   uint256 public constant SWEEP_GAS_DEPLOY_ALLOWANCE = 60_000;
@@ -287,8 +287,13 @@ contract DepositSubsidy is Ownable, ReentrancyGuardTransient {
     refund = (_token == address(TOKEN) ? CLEARED_SLOT_REFUND : RESTORED_ZERO_SLOT_REFUND) + RESTORED_ZERO_SLOT_REFUND;
     if (_token != address(TOKEN)) {
       // solhint-disable-next-line oxide/no-comments
-      // The SIPA's balance of the swapped token is cleared, and the 3pool spends the SIPA's allowance in full.
-      refund += CLEARED_SLOT_REFUND + RESTORED_ZERO_SLOT_REFUND + RESTORED_ZERO_SLOT_REFUND;
+      // The SIPA's balance of the swapped token is cleared, and the swap spends the SIPA's allowance in full.
+      refund += CLEARED_SLOT_REFUND + RESTORED_ZERO_SLOT_REFUND;
+      if (_token == address(USDT)) {
+        // solhint-disable-next-line oxide/no-comments
+        // The 3pool sets its reentrancy lock and restores it to zero.
+        refund += RESTORED_ZERO_SLOT_REFUND;
+      }
     }
   }
 
