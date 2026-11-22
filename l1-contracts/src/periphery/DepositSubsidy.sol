@@ -12,7 +12,7 @@ import {ISIPA} from "./interfaces/ISIPA.sol";
 import {IOperationExecutor} from "./interfaces/IOperationExecutor.sol";
 import {ISIPAFactory} from "./interfaces/ISIPAFactory.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {USDC, USDT} from "./ThreePoolLib.sol";
+import {USDC, USDT} from "./MainnetAddresses.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {EthUsdMinOutLib} from "./EthUsdMinOutLib.sol";
 import {Errors} from "@periphery/Errors.sol";

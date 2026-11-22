@@ -8,7 +8,8 @@ import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/I
 import {IWETH9} from "@uniswap/v4-periphery/src/interfaces/external/IWETH9.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {DAI, USDC, USDT, THREE_POOL, POOL3_DAI_IDX, POOL3_USDT_IDX} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC, USDT} from "@periphery/MainnetAddresses.sol";
+import {THREE_POOL, POOL3_DAI_IDX, POOL3_USDT_IDX} from "@periphery/ThreePoolLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {ITokenMessengerV2} from "@periphery/interfaces/ITokenMessengerV2.sol";
 import {IAcrossSpokePool} from "@periphery/interfaces/IAcrossSpokePool.sol";

@@ -10,7 +10,8 @@ import {
   DAI_WETH_PAIR
 } from "@periphery/StablecoinWithdrawalExecutor.sol";
 import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsidy.sol";
-import {USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {USDC, USDT} from "@periphery/MainnetAddresses.sol";
+import {THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";

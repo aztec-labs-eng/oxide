@@ -3,7 +3,8 @@ pragma solidity >=0.8.27;
 
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
-import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC, USDT} from "@periphery/MainnetAddresses.sol";
+import {THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";

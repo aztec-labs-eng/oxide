@@ -13,7 +13,8 @@ import {ActionConstants} from "@uniswap/v4-periphery/src/libraries/ActionConstan
 import {UniversalRouterLib} from "./UniversalRouterLib.sol";
 import {IFPCFunder} from "../interfaces/IFPCFunder.sol";
 import {AggregatorV3Interface} from "../interfaces/AggregatorV3Interface.sol";
-import {DAI, USDC, THREE_POOL, POOL3_DAI_IDX, POOL3_USDC_IDX} from "../ThreePoolLib.sol";
+import {DAI, USDC} from "../MainnetAddresses.sol";
+import {THREE_POOL, POOL3_DAI_IDX, POOL3_USDC_IDX} from "../ThreePoolLib.sol";
 import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@periphery/Errors.sol";

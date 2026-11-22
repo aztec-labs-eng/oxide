@@ -6,7 +6,8 @@ import {Vm} from "forge-std/Vm.sol";
 import {CCTPBridgeEscrow} from "@periphery/bridge_on_withdraw_feature/CCTPBridgeEscrow.sol";
 import {CCTPBridgeEscrowFactory} from "@periphery/bridge_on_withdraw_feature/CCTPBridgeEscrowFactory.sol";
 import {ITokenMessengerV2} from "@periphery/interfaces/ITokenMessengerV2.sol";
-import {DAI, USDC, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC} from "@periphery/MainnetAddresses.sol";
+import {THREE_POOL} from "@periphery/ThreePoolLib.sol";
 
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 

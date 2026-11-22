@@ -10,7 +10,8 @@ import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {ForwardingTable} from "@periphery/ForwardingTable.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
-import {DAI, USDC, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC} from "@periphery/MainnetAddresses.sol";
+import {THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 
 import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";

@@ -10,7 +10,7 @@ import {OxidePortal} from "@core/OxidePortal.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {StablecoinWithdrawalExecutor, WETH} from "@periphery/StablecoinWithdrawalExecutor.sol";
 import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsidy.sol";
-import {USDT} from "@periphery/ThreePoolLib.sol";
+import {USDT} from "@periphery/MainnetAddresses.sol";
 
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {CeilingRule} from "@test/subsidy-check/fork/CeilingRule.sol";
