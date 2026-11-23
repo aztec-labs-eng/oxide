@@ -2,7 +2,7 @@ import type { RateLimiter } from './rate_limiter.js';
 
 const MS_PER_HOUR = 3_600_000;
 
-/** The `OXIDE_RESOLVER_REDIS_URL` that selects {@link MemoryRateLimiter}; `all` mode only. */
+/** The `OXIDE_RESOLVER_REDIS_URL` that selects {@link MemoryRateLimiter}; local mode only. */
 export const MEMORY_RATE_LIMITER_URL = 'memory:';
 
 /**

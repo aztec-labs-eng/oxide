@@ -13,7 +13,7 @@ Oxide is deployed as ten separate units. Every deploy leaves an immutable record
 | Accounts | `acc-` | The permanent name contracts: name registry, account metadata registry, account factory | `names-deploy.yml` |
 | Forwarding table | `ftb-` | The table that routes each token of a SIPA to its bridge's Portal | `names-deploy.yml` |
 | Name-core | `nc-` | The replaceable name contracts, the deposit address (SIPA) implementations, and the deposit subsidy of each forwarding-table row | `names-deploy.yml` |
-| Resolver operator | `rop-` | The resolver gateway and watcher, and their AWS stack | `resolver-provision.yml`, `names-deploy.yml` |
+| Resolver operator | `rop-` | The resolver gateway and its AWS stack | `resolver-provision.yml`, `names-deploy.yml` |
 | Relayer | `rly-` | Processes L1 operations and FPC funding for the Portals it serves | `relayer-deploy.yml` |
 | Feature | `fea-` | Contracts that serve bridges, or every Portal of the L2, and that are not part of a bridge, such as another withdrawal executor or an escrow factory | `feature-deploy.yml` |
 

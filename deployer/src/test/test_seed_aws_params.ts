@@ -71,7 +71,6 @@ test('greenfield seeder writes public vars only to SSM and a unit JSON credentia
       PORTAL_OWNER: '0x2222222222222222222222222222222222222222',
       BRIDGE_MAX_SPEND_WEI: '100',
       NAME_MAX_SPEND_WEI: '200',
-      RESOLVER_SDN_URL: 'https://sdn.invalid',
     };
     const vars = spawnSync('node', [script, 'seed_aws_params', 'dev', '--vars-only'], { encoding: 'utf8', env });
     assert.equal(vars.status, 0, vars.stderr);

@@ -67,7 +67,7 @@ import {
 } from './forwarding_table/forwarding_table.js';
 import { namesSmoke } from './names/names_smoke.js';
 import { checkOperatorRuntimeCommand } from './resolver/check_operator_runtime.js';
-import { checkResolverWatcherAccount } from './resolver/check_resolver_watcher_account.js';
+import { readResolverOperatorAccount } from './resolver/read_resolver_operator_account.js';
 import {
   prepareFoundation,
   prepareOperator,
@@ -155,7 +155,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   publish_public_tee_artifacts: publishPublicTeeArtifacts,
   publish_l2_token_artifact: publishL2TokenArtifact,
   publish_seed: publishSeed,
-  check_resolver_watcher_account: checkResolverWatcherAccount,
+  read_resolver_operator_account: readResolverOperatorAccount,
   review_names_plan: reviewNamesPlan,
   verify_names_repeat_plan: verifyNamesRepeatPlan,
   publish_names_plan: publishNamesPlan,
@@ -215,6 +215,7 @@ const shellCommands: Record<string, { interpreter: 'bash' | 'sh'; group: string 
   read_resolver_foundation: { interpreter: 'bash', group: 'resolver' },
   ensure_resolver_foundation: { interpreter: 'bash', group: 'resolver' },
   apply_resolver_runtime: { interpreter: 'bash', group: 'resolver' },
+  delete_retired_resolver_watcher: { interpreter: 'bash', group: 'resolver' },
   configure_resolver_db_url: { interpreter: 'bash', group: 'resolver' },
   build_enclave: { interpreter: 'bash', group: 'tee' },
   build_resolver_image: { interpreter: 'bash', group: 'resolver' },
@@ -226,7 +227,6 @@ const shellCommands: Record<string, { interpreter: 'bash' | 'sh'; group: string 
   publish_enclave: { interpreter: 'bash', group: 'tee' },
   run_etherplan: { interpreter: 'bash', group: 'etherplan' },
   run_l1_operations: { interpreter: 'bash', group: 'etherplan' },
-  start_resolver_watcher: { interpreter: 'bash', group: 'resolver' },
 };
 
 const available = [...Object.keys(commands), ...Object.keys(shellCommands)].sort().join(', ');
