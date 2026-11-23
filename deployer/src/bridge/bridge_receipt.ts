@@ -36,9 +36,12 @@ import {
 } from '../lib/unit_record.js';
 import {
   type DeploymentProof,
+  type OwnerCalls,
   type UnitResult,
   deploymentProof,
   liveDeploymentProof,
+  parseOwnerCalls,
+  settledOwnerCalls,
   unitResource,
 } from '../lib/unit_result.js';
 import { deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
@@ -72,6 +75,7 @@ export type L2Deployment = {
 
 // A bridge's own fields: what one bridge run verifies, without the record envelope.
 export type BridgeBody = {
+  ownerCalls?: OwnerCalls;
   workspace: string;
   sourceCommit: string;
   seed: CatalogRef;
@@ -266,14 +270,19 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
     ),
   };
   requireValue(
-    Object.values(stablecoin).every(value => value === null) || Object.values(stablecoin).every(value => value !== null),
+    Object.values(stablecoin).every(value => value === null) ||
+      Object.values(stablecoin).every(value => value !== null),
     'stablecoin withdrawal executor fields and deployment proofs must be paired',
   );
   const workspace = stringField(r.workspace, 'workspace', /^[a-z0-9_-]+$/);
-  requireValue(workspace === `${environment}__${bridgeId}`, 'bridge workspace differs from bridge identity');
+  requireValue(
+    workspace === environment || workspace === `${environment}__${bridgeId}`,
+    'bridge workspace differs from bridge identity',
+  );
   return {
     workspace,
     sourceCommit: stringField(r.sourceCommit, 'sourceCommit', hex40),
+    ...(r.ownerCalls === undefined ? {} : { ownerCalls: parseOwnerCalls(r.ownerCalls) }),
     seed,
     l1ChainId: r.l1ChainId as number,
     l1GenesisHash: stringField(r.l1GenesisHash, 'l1GenesisHash', bytes32),
@@ -364,7 +373,11 @@ export const bridgeUnit: UnitSpec<BridgeBody & { retiredExecutors: RetiredExecut
   },
   facts: body => pick(body, peripheryFields),
   parseBody: (r, { id, environment, previous, requires }) => {
-    requireL1Chain(environmentChain(environment), r, 'bridge receipt was deployed on another chain than its environment');
+    requireL1Chain(
+      environmentChain(environment),
+      r,
+      'bridge receipt was deployed on another chain than its environment',
+    );
     requireDependency(requires, 'bridgeFactory', 'bridgeFactory', 'identity');
     const body = parseBridgeBody(r, environment, id);
     requireValue(Array.isArray(r.retiredExecutors), 'retiredExecutors must be a list');
@@ -425,7 +438,10 @@ export function requireBridgeFactory(bridge: BridgeBody, factory: BridgeFactoryB
     'frozenDepositsRefundVkSha256',
     'unprocessedDepositRefundVkSha256',
   ] as const) {
-    requireValue(bridge[field].toLowerCase() === factory[field].toLowerCase(), `bridge ${field} differs from its bridge factory`);
+    requireValue(
+      bridge[field].toLowerCase() === factory[field].toLowerCase(),
+      `bridge ${field} differs from its bridge factory`,
+    );
   }
 }
 
@@ -460,8 +476,9 @@ export function bridgeFacts(input: {
     stage: 'verified',
     environment: factory.environment,
     bridgeId,
-    workspace: `${String(factory.environment)}__${bridgeId}`,
+    workspace: String(factory.environment),
     sourceCommit: factory.sourceCommit,
+    ownerCalls: settledOwnerCalls(unit, rpc, String(factory.owner)),
     seed: input.seed,
     l1ChainId: factory.l1ChainId,
     l1GenesisHash: factory.l1GenesisHash,

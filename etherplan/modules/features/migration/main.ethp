@@ -1,6 +1,6 @@
 # Migration feature: the MigrationExecutor that takes the withdrawals and refunds of an old Portal (source) and
 # deposits them into the bound bridge's Portal (destination), with the MigrationSubsidy that its constructor creates.
-# One feature serves one old Portal. The deployer sets the subsidy config after apply. The portal module owns the
+# One feature serves one old Portal. A checked owner call sets its subsidy config. The portal module owns the
 # destination Portal.
 
 mixer = var.mixer
@@ -55,4 +55,23 @@ resource "check" "migrationExecutorState" {
   DESTINATION_PORTAL = var.destinationPortal
   ASSET = var.destinationUnderlying
   PAYOUT_TOKEN = externals.payoutToken.address
+}
+
+resource "call" "setConfig" {
+  signer_role = "portalOwner"
+  target = contracts.migrationExecutor.created.SUBSIDY
+  abi = [
+    { type = "function", name = "owner", stateMutability = "view", inputs = [], outputs = [{ type = "address" }] },
+    { type = "function", name = "$config", stateMutability = "view", inputs = [], outputs = [{ type = "uint128" }, { type = "uint128" }, { type = "uint128" }] },
+    { type = "function", name = "setConfig", stateMutability = "nonpayable", inputs = [{ type = "uint128" }, { type = "uint128" }, { type = "uint128" }], outputs = [] },
+  ]
+  method = "setConfig"
+  args = var.subsidyConfig
+  owner_only = true
+}
+resource "check" "setConfigResult" {
+  target = calls.setConfig
+  getter = "$config"
+  before = var.previousConfig
+  equals = var.subsidyConfig
 }

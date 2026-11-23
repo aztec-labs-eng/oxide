@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Plan or apply the Etherplan root of one deployment (etherplan/deployment). The environment and the deployment ID
-# give the workspace and the backend scope, so one deployment has one state, one journal and one writer lock.
+# Plan or apply the Etherplan root of an environment (etherplan/deployment). The environment gives the workspace
+# and backend scope, so its current units share one state, one journal and one writer lock.
 # INPUTS_JSON is the evidence file of prepare_root_inputs: it names the variable file of the root and the owners.
 # The deployer deploys each contract. The Portal owner signs the calls of the role portalOwner, and the name owner
 # signs the calls of the role nameOwner. Etherplan pins the address of each role in the plan, and it signs nothing
@@ -8,18 +8,21 @@
 set -euo pipefail
 
 usage() {
-  echo 'usage: run_deployment_root {plan|apply} ENVIRONMENT DEPLOYMENT_ID INPUTS_JSON' >&2
+  echo 'usage: run_deployment_root {plan|apply} ENVIRONMENT INPUTS_JSON' >&2
   exit 2
 }
 
-[[ $# -eq 4 ]] || usage
+[[ $# -eq 3 ]] || usage
 phase=$1
 environment=$2
-deployment_id=$3
-[[ -f $4 ]] || { echo "Missing root inputs: $4" >&2; exit 2; }
-inputs=$(realpath "$4")
+[[ $environment =~ ^[a-z][a-z0-9-]{0,14}[a-z0-9]$ ]] || {
+  echo 'Environment must be a 2-16 character lowercase DNS label' >&2
+  exit 2
+}
+[[ -f $3 ]] || { echo "Missing root inputs: $3" >&2; exit 2; }
+inputs=$(realpath "$3")
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
-workspace=$(bash deployer/bash/etherplan/etherplan_workspace.sh "$environment" "$deployment_id")
+workspace=$environment
 
 [[ -z ${TARGET_ENVIRONMENT:-} || $TARGET_ENVIRONMENT == "$environment" ]] || {
   echo "TARGET_ENVIRONMENT $TARGET_ENVIRONMENT differs from $environment" >&2

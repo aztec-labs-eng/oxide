@@ -119,7 +119,10 @@ export function parseBridgeFactoryBody(value: unknown, environment: string, id: 
   const r = record(value, 'bridge factory receipt');
   requireValue(Number.isSafeInteger(r.l1ChainId) && (r.l1ChainId as number) > 0, 'invalid L1 chain ID');
   const workspace = stringField(r.workspace, 'workspace', /^[a-z0-9_-]+$/);
-  requireValue(workspace === `${environment}__${id}`, 'bridge factory workspace differs from its identity');
+  requireValue(
+    workspace === environment || workspace === `${environment}__${id}`,
+    'bridge factory workspace differs from its identity',
+  );
   const seed = parseCatalogRef(r.seed, environment, bridgeFactorySeedDirectory(id));
   requireValue(
     seed.path === catalogPath(environment, `${bridgeFactorySeedDirectory(id)}${seed.sha256}.json`),
@@ -186,7 +189,11 @@ export function readCurrentBridgeFactory(store: Store, id: string) {
 }
 
 // The verified bridge factory facts consumed by the publisher: the body, its ID and environment.
-export type BridgeFactoryFacts = BridgeFactoryBody & { stage: 'verified'; environment: string; bridgeFactoryId: string };
+export type BridgeFactoryFacts = BridgeFactoryBody & {
+  stage: 'verified';
+  environment: string;
+  bridgeFactoryId: string;
+};
 
 export function parseBridgeFactoryFacts(value: unknown): BridgeFactoryFacts {
   const r = record(value, 'bridge factory receipt');
@@ -242,7 +249,7 @@ export function bridgeFactoryFacts(input: {
     stage: 'verified',
     environment,
     bridgeFactoryId,
-    workspace: `${environment}__${bridgeFactoryId}`,
+    workspace: environment,
     sourceCommit: input.sourceCommit,
     seed: input.seed,
     l1ChainId: input.chainId,
@@ -288,7 +295,10 @@ export function publishBridgeFactoryFacts(raw: Record<string, unknown>, bucket: 
     'remote deployment seed differs from checked-in deployment',
   );
   const seed = parseBridgeFactorySeed(parseJson(remoteSeed, 'bridge factory seed'));
-  requireValue(facts.rollupVersion === seed.rollupVersion, 'bridge factory receipt rollup version differs from its seed');
+  requireValue(
+    facts.rollupVersion === seed.rollupVersion,
+    'bridge factory receipt rollup version differs from its seed',
+  );
   // The TeeRegistry accepts the PCR0 of the host release that the receipt names.
   const host = hostMeasurement(bucket, environment, facts.hostRelease);
   requireValue(facts.pcr0.toLowerCase() === host.pcr0, 'bridge factory PCR0 differs from its host release');
@@ -323,7 +333,10 @@ export function writeBridgeFactoryCurrent(args: string[]): void {
   );
   const environment = deployEnvironment().name;
   parseUnitId('bridgeFactory', id);
-  const refFile = requireIgnoredOutput(path.join(directory, 'current-bridge-factory-ref.json'), 'bridge factory output');
+  const refFile = requireIgnoredOutput(
+    path.join(directory, 'current-bridge-factory-ref.json'),
+    'bridge factory output',
+  );
   const recordFile = requireIgnoredOutput(path.join(directory, 'current-bridge-factory.json'), 'bridge factory output');
   rmSync(refFile, { force: true });
   rmSync(recordFile, { force: true });

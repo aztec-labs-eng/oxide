@@ -66,7 +66,7 @@ test('every literal copy of the ID and environment grammars matches the module',
   const environment = environmentName.source;
   const copies: Record<string, { grammars: string[]; length?: boolean }> = {
     '.github/workflows/deploy-oxide.yml': { grammars: [anyUnit], length: true },
-    'deployer/bash/etherplan/etherplan_workspace.sh': { grammars: [anyUnit, environment], length: true },
+    'deployer/bash/etherplan/run_deployment_root.sh': { grammars: [environment] },
     'deployer/bash/lib/resolver_common.sh': { grammars: [anyUnit, environment], length: true },
     'deployer/bash/lib/relayer_common.sh': { grammars: [anyUnit], length: true },
     'infra/tee/platform/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },

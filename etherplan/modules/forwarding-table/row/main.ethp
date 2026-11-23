@@ -1,0 +1,19 @@
+variable "table" { type = address }
+variable "portal" { type = address }
+variable "config" { type = any }
+
+resource "call" "configure" {
+  signer_role = "nameOwner"
+  target = var.table
+  method = var.config.create ? "addRow" : "addIntents"
+  args = var.config.create ? [var.config.token, var.portal, var.config.intents] : [var.config.token, var.config.intents]
+  after = [var.portal]
+  owner_only = true
+}
+resource "check" "configured" {
+  target = calls.configure
+  getter = "rowState"
+  args = [var.config.token, var.config.intentNumbers]
+  before = var.config.before
+  equals = [var.portal, var.config.beneficiaryFees, var.config.sweepTips]
+}

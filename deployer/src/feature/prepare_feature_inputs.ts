@@ -120,6 +120,12 @@ export function featureInputs(
   if (seed.project === 'migration') {
     requireValue(Object.keys(file.bridges).join(',') === 'destination', 'migration must bind the destination bridge');
     variables.destinationBridge = file.bridges.destination;
+    variables.subsidyConfig = [
+      configure.targetRelayerProfit,
+      configure.maxSubsidyPerOperation,
+      configure.minMigratedAmount,
+    ];
+    variables.previousConfig = ['0', '0', '0'];
   } else if (seed.project === 'sky') {
     requireValue(
       file.bridges.sUsds && Object.keys(file.bridges).every(role => role === 'sUsds' || role === 'dai'),

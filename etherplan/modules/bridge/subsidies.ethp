@@ -1,5 +1,5 @@
 # The plain withdrawal executor's subsidy is not a resource of this module: the executor creates it (main.ethp).
-# deploy_bridge sets the pricing of both withdrawal subsidies from the owner key.
+# The Portal owner sets withdrawal pricing through checked calls in this module.
 
 resource "external" "withdrawalPriceFeed" {
   address = var.withdrawalPriceFeedAddress
@@ -63,4 +63,90 @@ resource "check" "stablecoinWithdrawalSubsidyState" {
   OPERATION_EXECUTOR_CODEHASH = var.operationExecutorCodeHash
   TOKEN = externals.underlying.address
   PRICE_FEED = externals.withdrawalPriceFeed.address
+}
+
+locals {
+  plainSubsidyAbi = [
+    { type = "function", name = "owner", stateMutability = "view", inputs = [], outputs = [{ type = "address" }] },
+    { type = "function", name = "$flowPricing", stateMutability = "view", inputs = [{ type = "uint8" }], outputs = [{ type = "uint256" }, { type = "uint256" }] },
+    { type = "function", name = "setFlowPricing", stateMutability = "nonpayable", inputs = [{ type = "uint8" }, { type = "tuple", components = [{ name = "startPriceWei", type = "uint256" }, { name = "maxSubsidy", type = "uint256" }] }], outputs = [] },
+  ]
+}
+
+resource "call" "setFlowPricing0" {
+  signer_role = "portalOwner"
+  target = contracts.plainWithdrawalExecutor.created.SUBSIDY
+  abi = local.plainSubsidyAbi
+  method = "setFlowPricing"
+  args = [0, var.flowPricing.flow0.pricing]
+  owner_only = true
+}
+resource "check" "setFlowPricing0Result" {
+  target = calls.setFlowPricing0
+  getter = "$flowPricing"
+  args = [0]
+  before = var.flowPricing.flow0.previous
+  equals = var.flowPricing.flow0.pricing
+}
+
+resource "call" "setFlowPricing1" {
+  signer_role = "portalOwner"
+  target = contracts.plainWithdrawalExecutor.created.SUBSIDY
+  abi = local.plainSubsidyAbi
+  method = "setFlowPricing"
+  args = [1, var.flowPricing.flow1.pricing]
+  owner_only = true
+}
+resource "check" "setFlowPricing1Result" {
+  target = calls.setFlowPricing1
+  getter = "$flowPricing"
+  args = [1]
+  before = var.flowPricing.flow1.previous
+  equals = var.flowPricing.flow1.pricing
+}
+
+resource "call" "setFlowPricing2" {
+  signer_role = "portalOwner"
+  target = contracts.plainWithdrawalExecutor.created.SUBSIDY
+  abi = local.plainSubsidyAbi
+  method = "setFlowPricing"
+  args = [2, var.flowPricing.flow2.pricing]
+  owner_only = true
+}
+resource "check" "setFlowPricing2Result" {
+  target = calls.setFlowPricing2
+  getter = "$flowPricing"
+  args = [2]
+  before = var.flowPricing.flow2.previous
+  equals = var.flowPricing.flow2.pricing
+}
+
+resource "call" "setFlowPricing3" {
+  signer_role = "portalOwner"
+  target = contracts.plainWithdrawalExecutor.created.SUBSIDY
+  abi = local.plainSubsidyAbi
+  method = "setFlowPricing"
+  args = [3, var.flowPricing.flow3.pricing]
+  owner_only = true
+}
+resource "check" "setFlowPricing3Result" {
+  target = calls.setFlowPricing3
+  getter = "$flowPricing"
+  args = [3]
+  before = var.flowPricing.flow3.previous
+  equals = var.flowPricing.flow3.pricing
+}
+
+resource "call" "setStablecoinPricing" {
+  signer_role = "portalOwner"
+  target = contracts.stablecoinWithdrawalSubsidy
+  method = "setPricing"
+  args = [var.stablecoinPricing]
+  owner_only = true
+}
+resource "check" "setStablecoinPricingResult" {
+  target = calls.setStablecoinPricing
+  getter = "$pricing"
+  before = var.previousStablecoinPricing
+  equals = var.stablecoinPricing
 }

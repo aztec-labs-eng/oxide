@@ -212,7 +212,10 @@ test('a feature seed file binds bridge keys, and the run gives the bridge of eac
   assert.deepEqual(parseBridgeKeys('constructor=brg-dai-v6'), { constructor: 'brg-dai-v6' });
   const inherited = { ...file, bridges: { dai: 'constructor' } };
   assert.deepEqual(withFeatureBridges(inherited, { constructor: 'brg-dai-v6' }).bridges, { dai: 'brg-dai-v6' });
-  assert.throws(() => withFeatureBridges(inherited, {}), /binds bridge key constructor as dai, and the run gives no bridge/);
+  assert.throws(
+    () => withFeatureBridges(inherited, {}),
+    /binds bridge key constructor as dai, and the run gives no bridge/,
+  );
 });
 
 test('a feature run without bridges keeps the bridges of its current revision', () => {
@@ -264,6 +267,30 @@ test('a feature ID stays on its project, its L2 and the bridges it binds', () =>
     () => store.addRecord(featureUnit, 'fea-sky-v2', featureCandidate(store, 'fea-sky-v2', bridges, { requires: {} })),
     /exactly the bridges its seed binds/,
   );
+});
+
+test('feature receipts accept environment workspaces and preserve legacy evidence without a new revision', () => {
+  const store = memoryStore();
+  const bridge = addBridge(store, 'brg-susds-v1');
+  const bridges = { sUsds: { id: 'brg-susds-v1', ref: bridge.ref } };
+  const legacy = addFeature(store, 'fea-sky-v1', bridges);
+  const candidate = featureCandidate(store, 'fea-sky-v1', bridges, { workspace: 'dev' });
+  assert.equal(planRevision(store, featureUnit, 'fea-sky-v1', candidate as never).value, undefined);
+  assert.equal(readCurrent(store, featureUnit, 'fea-sky-v1')!.ref.sha256, legacy.sha256);
+  const ownerCalls = { setConfig: { address: hex('7', 40), transactions: [hex('8', 64)] } };
+  store.addRecord(
+    featureUnit,
+    'fea-sky-v2',
+    featureCandidate(store, 'fea-sky-v2', bridges, { workspace: 'dev', ownerCalls }),
+  );
+  assert.equal(readCurrent(store, featureUnit, 'fea-sky-v2')!.record.workspace, 'dev');
+  assert.deepEqual(readCurrent(store, featureUnit, 'fea-sky-v2')!.record.ownerCalls, ownerCalls);
+  for (const workspace of ['devnext', 'dev__fea-other']) {
+    assert.throws(
+      () => store.addRecord(featureUnit, 'fea-sky-v3', featureCandidate(store, 'fea-sky-v3', bridges, { workspace })),
+      /workspace differs from feature identity/,
+    );
+  }
 });
 
 test('preparation refuses a change to a fixed feature value before anything deploys', () => {

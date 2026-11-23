@@ -33,7 +33,6 @@ import { prepareRootInputs } from './deployment/prepare_root_inputs.js';
 import { publishRootRecords } from './deployment/publish_root_records.js';
 import { buildFeatureL1Contracts, checkFeaturePlan, featurePinsCommand } from './feature/feature_pins.js';
 import { prepareFeatureInputs } from './feature/prepare_feature_inputs.js';
-import { setForwardingRows } from './forwarding_table/forwarding_table.js';
 import { root } from './lib/commands.js';
 import { selectL2 } from './lib/l2.js';
 import { fundL1Key, fundL2Account } from './lib/operations_funder.js';
@@ -153,7 +152,6 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   import_legacy_keys: importLegacyKeys,
   feature_pins: featurePinsCommand,
   prepare_feature_inputs: prepareFeatureInputs,
-  set_forwarding_rows: setForwardingRows,
   prepare_operator: prepareOperator,
   prepare_foundation: prepareFoundation,
   read_operator_image: readOperatorImage,

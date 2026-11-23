@@ -90,3 +90,21 @@ variable "fpcInputToken" {
   default = null
   description = "The registration fee token, when name-core uses this bridge as its fee-token row."
 }
+
+variable "flowPricing" {
+  type = any
+  default = {
+    flow0 = { pricing = ["0", "0"], previous = ["0", "0"] }
+    flow1 = { pricing = ["0", "0"], previous = ["0", "0"] }
+    flow2 = { pricing = ["0", "0"], previous = ["0", "0"] }
+    flow3 = { pricing = ["0", "0"], previous = ["0", "0"] }
+  }
+}
+variable "stablecoinPricing" {
+  type = any
+  default = ["0", "0"]
+}
+variable "previousStablecoinPricing" {
+  type = any
+  default = ["0", "0"]
+}

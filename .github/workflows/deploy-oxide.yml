@@ -399,68 +399,21 @@ jobs:
       - name: Plan, recheck L2 evidence and apply the root
         run: |
           set -euo pipefail
-          workspace=$(bash deployer/bash/etherplan/etherplan_workspace.sh "$TARGET_ENVIRONMENT" "$DEPLOYMENT_ID")
-          corepack yarn deploy run_deployment_root plan "$TARGET_ENVIRONMENT" "$DEPLOYMENT_ID" "$ROOT_OUTPUT_DIR/inputs.json"
+          workspace=$TARGET_ENVIRONMENT
+          corepack yarn deploy run_deployment_root plan "$TARGET_ENVIRONMENT" "$ROOT_OUTPUT_DIR/inputs.json"
           cp "etherplan/deployment/.etherplan/$workspace/plan.json" "$ROOT_OUTPUT_DIR/deployment-plan.json"
           # A saved plan can outlive an L2 checkpoint. Recheck the live token instances and locks before signing it.
           corepack yarn deploy prepare_root_inputs "$ROOT_OUTPUT_DIR/selection.json" "$ROOT_OUTPUT_DIR/bindings.json" \
             "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
           source deployer/bash/shared/load_deploy_env.sh DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY \
             PORTAL_OWNER_KEYSTORE_JSON PORTAL_OWNER_KEYSTORE_PASSWORD NAME_OWNER_KEYSTORE_JSON NAME_OWNER_KEYSTORE_PASSWORD
-          corepack yarn deploy run_deployment_root apply "$TARGET_ENVIRONMENT" "$DEPLOYMENT_ID" "$ROOT_OUTPUT_DIR/inputs.json"
-      - name: Configure withdrawal and migration subsidies
-        run: |
-          set -euo pipefail
-          source deployer/bash/shared/load_deploy_env.sh OWNER_KEYSTORE_JSON=PORTAL_OWNER_KEYSTORE_JSON \
-            OWNER_KEYSTORE_PASSWORD=PORTAL_OWNER_KEYSTORE_PASSWORD
-          umask 077
-          key_dir=$(mktemp -d)
-          trap 'rm -rf -- "$key_dir"' EXIT
-          printf '%s' "$OWNER_KEYSTORE_JSON" > "$key_dir/owner.json"
-          printf '%s' "$OWNER_KEYSTORE_PASSWORD" > "$key_dir/password"
-          export OWNER_KEYSTORE="$key_dir/owner.json" OWNER_KEYSTORE_PASSWORD_FILE="$key_dir/password"
-          workspace=$(bash deployer/bash/etherplan/etherplan_workspace.sh "$TARGET_ENVIRONMENT" "$DEPLOYMENT_ID")
-          backend=$(bash deployer/bash/etherplan/etherplan_backend_config.sh deployment "$workspace")
-          L1_CONFIRMATIONS=$(jq -er .confirmations "$backend")
-          export L1_CONFIRMATIONS
-          bridge_keys=$(jq -r '.bridges | keys[]' "$ROOT_OUTPUT_DIR/inputs.json")
-          for key in $bridge_keys; do
-            directory="$ROOT_OUTPUT_DIR/bridges/$key"
-            mkdir -p "$directory"
-            jq --arg key "$key" '.bridges[$key] | . + {owner: .withdrawalExecutor.owner}' \
-              "$ROOT_OUTPUT_DIR/inputs.json" > "$directory/inputs.json"
-            jq .pins "$directory/inputs.json" > "$directory/pins.json"
-            stablecoin_subsidy=$(jq -er --arg key "$key" '
-              .resources as $resources | .modules.instances[] | select(.path == ["bridge", {key: $key}]) |
-              .resources.contract.stablecoinWithdrawalSubsidy as $id |
-              $resources[] | select(.id == $id) | .address' "$ROOT_OUTPUT_DIR/deployment-plan.json")
-            bash deployer/bash/bridge/configure_withdrawal_subsidies.sh \
-              "$directory/inputs.json" "$directory/pins.json" "$stablecoin_subsidy" "$directory"
-          done
-          migration_keys=$(jq -r '.features | to_entries[] | select(.value.seed.project == "migration") | .key' "$ROOT_OUTPUT_DIR/inputs.json")
-          for key in $migration_keys; do
-            directory="$ROOT_OUTPUT_DIR/features/$key"
-            mkdir -p "$directory"
-            jq --arg key "$key" '.features[$key]' "$ROOT_OUTPUT_DIR/inputs.json" > "$directory/inputs.json"
-            jq .pins "$directory/inputs.json" > "$directory/pins.json"
-            bash deployer/bash/feature/configure_migration_subsidy.sh "$directory/inputs.json" "$directory/pins.json" "$directory"
-          done
-      - name: Set forwarding rows
-        run: |
-          set -euo pipefail
-          source deployer/bash/shared/load_deploy_env.sh OWNER_KEYSTORE_JSON=NAME_OWNER_KEYSTORE_JSON \
-            OWNER_KEYSTORE_PASSWORD=NAME_OWNER_KEYSTORE_PASSWORD
-          OWNER_PRIVATE_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)
-          echo "::add-mask::$OWNER_PRIVATE_KEY"
-          export OWNER_PRIVATE_KEY
-          corepack yarn deploy set_forwarding_rows "$ROOT_OUTPUT_DIR/inputs.json" "$ROOT_OUTPUT_DIR/deployment-plan.json" \
-            "$ROOT_OUTPUT_DIR/forwarding-tables" "$RELEASE_BUCKET"
-      # Publication comes after the configuration, so a failed configuration publishes no record.
+          corepack yarn deploy run_deployment_root apply "$TARGET_ENVIRONMENT" "$ROOT_OUTPUT_DIR/inputs.json"
+      # Publication reads the settled owner-call results from the same root state.
       - name: Publish the records of the root
         id: records
         run: |
           set -euo pipefail
-          corepack yarn deploy publish_root_records "$DEPLOYMENT_ID" "$ROOT_OUTPUT_DIR/inputs.json" \
+          corepack yarn deploy publish_root_records "$ROOT_OUTPUT_DIR/inputs.json" \
             "$ROOT_OUTPUT_DIR/deployment-plan.json" "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
           jq -r 'to_entries[] | "\(.key)=\(.value | tojson)"' "$ROOT_OUTPUT_DIR/record-refs.json" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -469,17 +422,25 @@ jobs:
           name: deployment-root-${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}-${{ github.run_id }}
           path: |
             ${{ env.ROOT_OUTPUT_DIR }}
-            etherplan/deployment/.etherplan/${{ inputs.environment }}__${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}/plan.json
+            etherplan/deployment/.etherplan/${{ inputs.environment }}/plan.json
           include-hidden-files: true
           if-no-files-found: ignore
 
-  # Each consumer below requires the references of the records that the root job published.
+  fleet_platform:
+    name: Provision TEE platform
+    needs: preflight
+    uses: ./.github/workflows/tee-infra.yml
+    with:
+      environment: ${{ inputs.environment }}
+      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
+      stage: platform
+
   fleet_provision:
     name: Provision TEE fleet
     if: >-
-      ${{ !cancelled() && needs.root.result == 'success' && needs.root.outputs.bridge_factory_ref != '' &&
+      ${{ !cancelled() && needs.fleet_platform.result == 'success' && needs.root.result == 'success' && needs.root.outputs.bridge_factory_ref != '' &&
           needs.host_release.result == 'success' && needs.registrar_image.result == 'success' && needs.router_image.result == 'success' }}
-    needs: [root, host_release, registrar_image, router_image]
+    needs: [fleet_platform, root, host_release, registrar_image, router_image]
     uses: ./.github/workflows/tee-infra.yml
     with:
       environment: ${{ inputs.environment }}
@@ -488,7 +449,7 @@ jobs:
       host_reference: ${{ needs.host_release.outputs.ref }}
       registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
       router_reference: ${{ needs.router_image.outputs.router_ref }}
-      stage: provision
+      stage: activate
 
   fleet_verify:
     name: Verify and publish TEE fleet
@@ -506,8 +467,7 @@ jobs:
 
   resolver_foundation:
     name: Provision resolver foundation
-    if: ${{ !cancelled() && needs.root.result == 'success' && needs.root.outputs.bridge_factory_ref != '' }}
-    needs: [preflight, root]
+    needs: preflight
     uses: ./.github/workflows/resolver-provision.yml
     with:
       environment: ${{ inputs.environment }}
@@ -617,7 +577,7 @@ jobs:
   report:
     name: Save deployment run report
     if: always()
-    needs: [preflight, root, host_release, registrar_image, router_image, fleet_provision, fleet_verify, resolver_foundation, resolver_image, operator, compose_plan, entry_review, compose_publish, manifest_publish]
+    needs: [preflight, root, host_release, registrar_image, router_image, fleet_platform, fleet_provision, fleet_verify, resolver_foundation, resolver_image, operator, compose_plan, entry_review, compose_publish, manifest_publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:

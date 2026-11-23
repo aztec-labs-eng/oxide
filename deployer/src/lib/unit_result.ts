@@ -1,6 +1,6 @@
 import type { StateResource } from 'etherplan';
 
-import { bytes32, record, requireValue, run, stringField } from './commands.js';
+import { address, bytes32, record, requireValue, run, stringField } from './commands.js';
 
 // What the completed deployment root holds for one unit: each resource of the unit's module instance, by its kind
 // and by its name in the module, with the record that Etherplan wrote when the apply of the root completed.
@@ -46,4 +46,42 @@ export function liveDeploymentProof(rpc: string, contract: StateResource, name: 
     `${name} code differs from its creation proof`,
   );
   return proof;
+}
+
+export type OwnerCalls = Record<string, { address: string; transactions: string[] }>;
+
+export function parseOwnerCalls(value: unknown): OwnerCalls {
+  return Object.fromEntries(
+    Object.entries(record(value, 'owner calls')).map(([name, value]) => {
+      const call = record(value, `owner call ${name}`);
+      requireValue(Array.isArray(call.transactions), `owner call ${name} needs transaction hashes`);
+      return [
+        name,
+        {
+          address: stringField(call.address, `owner call ${name} address`, address),
+          transactions: call.transactions.map(hash => stringField(hash, `owner call ${name} transaction`, bytes32)),
+        },
+      ];
+    }),
+  );
+}
+
+// Call records are available only from a settled root. Recheck ownership before publishing their receipts.
+export function settledOwnerCalls(unit: UnitResult, rpc: string, owner: string): OwnerCalls {
+  const checked = new Set<string>();
+  for (const call of Object.values(unit.call ?? {})) {
+    const target = call.address.toLowerCase();
+    if (checked.has(target)) continue;
+    const observed = run('cast', ['call', target, 'owner()(address)', '--rpc-url', rpc]).stdout.trim();
+    requireValue(observed.toLowerCase() === owner.toLowerCase(), `owner call target ${target} owner differs`);
+    checked.add(target);
+  }
+  return parseOwnerCalls(
+    Object.fromEntries(
+      Object.entries(unit.call ?? {}).map(([name, value]) => [
+        name,
+        { address: value.address, transactions: value.transactions },
+      ]),
+    ),
+  );
 }

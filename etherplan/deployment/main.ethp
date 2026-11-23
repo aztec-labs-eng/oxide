@@ -71,6 +71,9 @@ module "bridge" {
   fpcInputToken = each.value.fpcInputToken
   subsidyPolicyEnabled = each.value.subsidyPolicyEnabled
   subsidyPerProverClaim = each.value.subsidyPerProverClaim
+  flowPricing = each.value.flowPricing
+  stablecoinPricing = each.value.stablecoinPricing
+  previousStablecoinPricing = each.value.previousStablecoinPricing
 }
 
 # Channel. A deployment without names can have none.
@@ -106,6 +109,14 @@ module "forwardingTable" {
   initialBeneficiary = each.value.initialBeneficiary
   beneficiary = module.bridge[each.value.beneficiaryBridge].fpcFunder
   previousBeneficiary = each.value.previousBeneficiary
+}
+
+module "forwardingRow" {
+  source = "../modules/forwarding-table/row"
+  for_each = var.forwardingRows
+  table = module.forwardingTable[each.value.table].forwardingTable
+  portal = module.portal[each.value.bridge].portal
+  config = each.value
 }
 
 module "nameCore" {
@@ -227,6 +238,8 @@ module "migration" {
   operationExecutorCodeHash = var.operationExecutorCodeHash
   migrationExecutorCodeHash = each.value.migrationExecutorCodeHash
   migrationExecutorSubsidyCodeHash = each.value.migrationExecutorSubsidyCodeHash
+  subsidyConfig = each.value.subsidyConfig
+  previousConfig = each.value.previousConfig
 }
 
 module "multistep" {

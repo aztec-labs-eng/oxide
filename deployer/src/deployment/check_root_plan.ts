@@ -31,8 +31,8 @@ function requireReused(resources: Json[], reason: string): void {
 
 // The checks between the plan and the apply of the deployment root. `inputs` is the evidence of prepare_root_inputs.
 // A unit that has a revision keeps the contracts that are fixed for its ID. A contract with a pinned runtime deploys
-// only where, and as, its computed pins expect. A permanent name contract does not move. The preparation checks the
-// pins of the features, and Etherplan makes no pipeline plan that has a conflict or an unverified resource.
+// only where, and as, its computed pins expect. Permanent name contracts stay fixed within their unit IDs. The
+// preparation checks feature pins; Etherplan refuses pipeline plans with conflicts or unverified resources.
 export function requireRootPlan(plan: Plan, inputs: Json): void {
   const factory = record(inputs.bridgeFactory, 'evidence of the bridge factory');
   const bridges = record(inputs.bridges, 'evidence of the bridges');
@@ -50,11 +50,14 @@ export function requireRootPlan(plan: Plan, inputs: Json): void {
         const pins = record(bridges[key], `evidence of bridge ${key}`).pins;
         requireBridgePlanMatchesPins({ resources }, parseWithdrawalExecutorPins(pins));
       } else if (module === 'accounts') {
-        const pins = record(record(inputs.accounts, 'evidence of the accounts').pins, 'account factory pins');
+        const accounts = record(inputs.accounts, 'evidence of the accounts');
+        const pins = record(accounts.pins, 'account factory pins');
         requirePlanMatchesPins({ resources }, pins as AccountFactoryPins | AdoptedAccountFactory);
-        requirePermanentContracts('accounts', resources);
+        if (record(accounts.selection, 'accounts selection').previous !== null)
+          requirePermanentContracts('accounts', resources);
       } else if (module === 'forwardingTable') {
-        requirePermanentContracts('forwarding-table', resources);
+        const table = record(record(inputs.forwardingTables, 'forwarding tables')[key], `evidence of table ${key}`);
+        if (table.previous !== null) requirePermanentContracts('forwarding-table', resources);
       }
     } catch (error) {
       throw new Error(`${String(module)}${key && `[${key}]`}: ${(error as Error).message}`);

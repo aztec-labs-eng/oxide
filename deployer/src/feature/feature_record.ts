@@ -1,5 +1,7 @@
+import { appendFileSync } from 'node:fs';
+
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
-import { address, bytes32, record, requireValue, stringField } from '../lib/commands.js';
+import { address, bytes32, record, requireValue, run, stringField } from '../lib/commands.js';
 import { environmentChain, requireL1Chain } from '../lib/environment.js';
 import { type CatalogRef } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
@@ -12,12 +14,21 @@ import {
   dependency,
   publishRevision,
   readCurrent,
-  requireAnchor,
   readRecord,
+  requireAnchor,
   requireDependency,
   s3Store,
 } from '../lib/unit_record.js';
-import { type DeploymentProof, type UnitResult, deploymentProof, liveDeploymentProof } from '../lib/unit_result.js';
+import {
+  type DeploymentProof,
+  type OwnerCalls,
+  type UnitResult,
+  deploymentProof,
+  liveDeploymentProof,
+  parseOwnerCalls,
+  settledOwnerCalls,
+  unitResource,
+} from '../lib/unit_result.js';
 import { type FeatureSeed, parseFeatureSeed, readFeatureSeedFile, withFeatureBridges } from './feature_seed.js';
 
 // A contract the feature deployed: its address, runtime hash and creation transaction, and the contracts that its
@@ -30,6 +41,7 @@ export type FeatureContract = {
 };
 
 export type FeatureBody = {
+  ownerCalls?: OwnerCalls;
   workspace: string;
   sourceCommit: string;
   project: string;
@@ -118,10 +130,14 @@ export const featureUnit: UnitSpec<FeatureBody> = {
       requireValue(upstream.id === bridgeId, `feature binds ${upstream.id} as ${role}, not the seed's ${bridgeId}`);
     }
     const workspace = stringField(r.workspace, 'feature workspace', /^[a-z0-9_-]+$/);
-    requireValue(workspace === `${environment}__${id}`, 'feature workspace differs from feature identity');
+    requireValue(
+      workspace === environment || workspace === `${environment}__${id}`,
+      'feature workspace differs from feature identity',
+    );
     return {
       workspace,
       sourceCommit: stringField(r.sourceCommit, 'feature source commit', /^[0-9a-f]{40}$/),
+      ...(r.ownerCalls === undefined ? {} : { ownerCalls: parseOwnerCalls(r.ownerCalls) }),
       project,
       l1ChainId: r.l1ChainId as number,
       l1GenesisHash: stringField(r.l1GenesisHash, 'feature L1 genesis hash', bytes32),
@@ -211,11 +227,28 @@ export function publishFeature(input: {
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   for (const [name, resource] of Object.entries(unit.contract ?? {}))
     liveDeploymentProof(rpc, resource, `contract:${name}`);
+  if (seed.project === 'migration') {
+    const subsidy = unitResource(unit, 'call', 'setConfig').address;
+    const token = run('cast', ['call', subsidy, 'TOKEN()(address)', '--rpc-url', rpc]).stdout.trim();
+    const balance = run('cast', ['call', token, 'balanceOf(address)(uint256)', subsidy, '--rpc-url', rpc])
+      .stdout.trim()
+      .split(/\s+/)[0];
+    if (balance === '0') {
+      const warning = `WARNING: migration subsidy ${subsidy} holds no payout token ${token}. Fund it manually.`;
+      console.warn(warning);
+      if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `> ${warning}\n`);
+    }
+  }
   const { ref } = publishRevision(store, featureUnit, featureId, {
     stage: 'verified',
     requires,
-    workspace: `${environment}__${featureId}`,
+    workspace: environment,
     sourceCommit: input.sourceCommit,
+    ownerCalls: settledOwnerCalls(
+      unit,
+      rpc,
+      seed.project === 'migration' ? String(record(evidence.configure, 'migration configuration').owner) : '',
+    ),
     project: seed.project,
     l1ChainId: chain.chainId,
     l1GenesisHash: chain.genesisHash,

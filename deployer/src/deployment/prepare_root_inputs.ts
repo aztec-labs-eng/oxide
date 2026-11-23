@@ -1,7 +1,7 @@
 import { type ParsedSpec, type PreparedResource, loadArtifacts, loadProject, prepareResources } from 'etherplan';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { type Hex, keccak256 } from 'viem';
+import { type Hex, createPublicClient, http, keccak256 } from 'viem';
 
 import { portalBinding } from '../bridge/portal_binding.js';
 import { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
@@ -24,11 +24,14 @@ import {
 import { environmentName } from '../lib/environment.js';
 import { l1Rpc } from '../lib/l2.js';
 import { bucketPattern } from '../lib/release_schema.js';
+import { sha256 } from '../lib/s3_catalog_store.js';
 import { type UnitKind, etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
 import { accountsInputs } from '../names/accounts.js';
 import { ethpvars, liveCodeHash, writeJson } from '../names/common.js';
 import { nameCoreInputs } from '../names/name_core.js';
+import { prepareOwnerCallInputs } from './owner_call_inputs.js';
+import { readRootUnfinishedPlan } from './root_result.js';
 
 function selectedIds(value: unknown, kind: UnitKind): Record<string, string> {
   return Object.fromEntries(
@@ -262,6 +265,14 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     channels: channelId ? { main: { mixer: etherplanMixer(environment, 'channel', channelId) } } : {},
     accounts: accounts?.variables.accounts ?? {},
     forwardingTables: Object.fromEntries(Object.entries(tables).map(([key, table]) => [key, table.variables])),
+    forwardingRows: Object.fromEntries(
+      Object.entries(tables).flatMap(([table, input]) =>
+        Object.entries(input.rowPlans).map(([bridge, config]) => [
+          sha256(Buffer.from(`${table}/${bridge}`)).slice(0, 12),
+          { table, bridge, ...config },
+        ]),
+      ),
+    ),
     nameCores: names ? { main: names.variables } : {},
     nameRows: names?.nameRows ?? {},
     acrossFeatures: {},
@@ -296,6 +307,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
       channel: channelId ? { id: channelId, previous: previousChannel?.ref ?? null } : null,
       accounts: accounts ? { selection: accounts.selection, pins: accounts.pins, calls: accounts.calls } : null,
       forwardingTables: Object.fromEntries(Object.entries(tables).map(([key, table]) => [key, table.evidence])),
+      forwardingRows: variables.forwardingRows,
       nameCore: names?.evidence ?? null,
       features: Object.fromEntries(Object.entries(features).map(([key, feature]) => [key, feature.evidence])),
     },
@@ -318,11 +330,25 @@ export async function prepareRootInputs(args: string[]): Promise<void> {
   );
   mkdirSync(out, { recursive: true });
   const temporary = mkdtempSync(path.join(out, '.prepare-'));
-  const contents = ethpvars(prepared.variables);
+  let contents = ethpvars(prepared.variables);
   try {
     const vars = path.join(temporary, 'root.ethpvars');
     writeFileSync(vars, contents, { mode: 0o600 });
-    const { spec, resources } = await rootResources(vars);
+    let { spec, resources } = await rootResources(vars);
+    const unfinished = await readRootUnfinishedPlan(String(prepared.evidence.environment), {
+      id: prepared.common.chainId,
+      genesisHash: prepared.evidence.bridgeFactory.genesisHash as Hex,
+    });
+    await prepareOwnerCallInputs(
+      prepared.variables,
+      spec,
+      resources,
+      createPublicClient({ transport: http(l1Rpc()) }),
+      unfinished,
+    );
+    contents = ethpvars(prepared.variables);
+    writeFileSync(vars, contents, { mode: 0o600 });
+    ({ spec, resources } = await rootResources(vars));
     requireRootPredictions(
       spec,
       resources,

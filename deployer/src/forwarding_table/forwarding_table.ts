@@ -1,26 +1,20 @@
-import type { Plan } from 'etherplan';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   type Address,
   BaseError,
   ContractFunctionRevertedError,
-  type Hex,
   type PublicClient,
-  type WalletClient,
   createPublicClient,
-  createWalletClient,
   http,
   parseAbi,
 } from 'viem';
-import { privateKeyToAccount } from 'viem/accounts';
 
-import type { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { type BridgeReceipt, bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
 import { parseSeed, readSeedDocument } from '../bridge/parse_bridge_seed.js';
-import { address, bytes32, parseJson, record, requireValue, root, run, stringField } from '../lib/commands.js';
+import type { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
+import { address, parseJson, record, requireValue, root, run, stringField } from '../lib/commands.js';
 import { environmentName, rollupVersionPattern } from '../lib/environment.js';
-import { waitForReceipt } from '../lib/l1_receipt.js';
 import { type CatalogRef, sha256 } from '../lib/s3_catalog_store.js';
 import { seedName } from '../lib/seed_name.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
@@ -41,7 +35,7 @@ import {
   sameRef,
 } from '../lib/unit_record.js';
 import { type UnitResult, unitResource } from '../lib/unit_result.js';
-import { liveCall, readJson, writeJson, zeroAddress } from '../names/common.js';
+import { liveCall, zeroAddress } from '../names/common.js';
 
 type Json = Record<string, unknown>;
 const decimal = /^(0|[1-9][0-9]*)$/;
@@ -347,6 +341,7 @@ export function forwardingTableInputs(
     id,
     seed,
     rows,
+    rowPlans: planForwardingRows(rows, current?.record.rows ?? {}),
     variables: {
       mixer: etherplanMixer(environment, 'forwardingTable', id),
       owner,
@@ -358,12 +353,40 @@ export function forwardingTableInputs(
   };
 }
 
+export function planForwardingRows(
+  rows: Record<string, { token: string; portal: string; intents: RowIntents }>,
+  current: Record<string, LiveRow>,
+) {
+  requireAppendOnly(current, rows);
+  return Object.fromEntries(
+    Object.entries(rows).map(([key, row]) => {
+      const before = current[key] ?? emptyRow;
+      const added = addedIntents(key, before, row);
+      const values = (intents: RowIntents, field: keyof IntentFees) =>
+        intentNames.map(name => intents[name]?.[field] ?? '0');
+      return [
+        key,
+        {
+          token: row.token,
+          create: before.portal.toLowerCase() === zeroAddress,
+          write: Object.keys(added).length > 0,
+          intents: intentNames
+            .filter(name => added[name])
+            .map(name => [intentNumbers[name], added[name]!.beneficiaryFee, added[name]!.sweepTip]),
+          intentNumbers: intentNames.map(name => intentNumbers[name]),
+          beneficiaryFees: values(row.intents, 'beneficiaryFee'),
+          sweepTips: values(row.intents, 'sweepTip'),
+          before: [before.portal, values(before.intents, 'beneficiaryFee'), values(before.intents, 'sweepTip')],
+        },
+      ];
+    }),
+  );
+}
+
 const tableAbi = parseAbi([
   'struct IntentFees { uint8 intent; uint128 beneficiaryFee; uint128 sweepTip; }',
   'function $rows(address token) view returns (address portal)',
   'function rowFor(address token, uint8 intent) view returns (address portal, address beneficiary, uint128 beneficiaryFee, uint128 sweepTip)',
-  'function addRow(address token, address portal, IntentFees[] intents)',
-  'function addIntents(address token, IntentFees[] intents)',
 ]);
 
 type LiveRow = { portal: string; intents: RowIntents };
@@ -443,149 +466,9 @@ function requireRowKept(key: string, from: LiveRow, to: LiveRow): void {
   }
 }
 
-export type RowWrite = { key: string; token: string; target: LiveRow; recorded: LiveRow | undefined };
-
-// Adds each row or intent that the target has and the table does not. A row must still hold what the current receipt
-// recorded (or nothing, for a new row); anything else changed outside the deployer. Returns the transaction of each
-// written row.
-export async function writeRows(
-  client: PublicClient,
-  wallet: WalletClient,
-  table: Address,
-  rows: RowWrite[],
-): Promise<Record<string, string>> {
-  const account = wallet.account!;
-  const txHashes: Record<string, string> = {};
-  for (const { key, token, target, recorded } of rows) {
-    const live = await readLiveRow(client, table, token as Address);
-    if (sameRow(live, target)) continue;
-    const expected = recorded ?? emptyRow;
-    requireValue(
-      sameRow(live, expected),
-      `row ${key} holds ${JSON.stringify(live)}, not the ${JSON.stringify(expected)} the current receipt recorded; ` +
-        'it changed outside the deployer',
-    );
-    const added = addedIntents(key, live, target);
-    const intents = intentNames
-      .filter(name => added[name])
-      .map(name => ({
-        intent: intentNumbers[name],
-        beneficiaryFee: BigInt(added[name]!.beneficiaryFee),
-        sweepTip: BigInt(added[name]!.sweepTip),
-      }));
-    // A new token gets its row; a listed token gets only the intents it lacks.
-    const listed = live.portal.toLowerCase() !== zeroAddress;
-    let hash: Hex;
-    if (listed) {
-      const request = {
-        address: table,
-        abi: tableAbi,
-        functionName: 'addIntents',
-        args: [token as Address, intents],
-      } as const;
-      await client.simulateContract({ ...request, account });
-      hash = await wallet.writeContract({ ...request, chain: wallet.chain, account });
-    } else {
-      const request = {
-        address: table,
-        abi: tableAbi,
-        functionName: 'addRow',
-        args: [token as Address, target.portal as Address, intents],
-      } as const;
-      await client.simulateContract({ ...request, account });
-      hash = await wallet.writeContract({ ...request, chain: wallet.chain, account });
-    }
-    const receipt = await waitForReceipt(client, hash);
-    requireValue(receipt.status === 'success', `${listed ? 'addIntents' : 'addRow'} for row ${key} failed: ${hash}`);
-    requireValue(sameRow(await readLiveRow(client, table, token as Address), target), `row ${key} did not update`);
-    txHashes[key] = hash;
-    console.error(`Row ${key}: ${token} -> ${target.portal} (${hash})`);
-  }
-  return txHashes;
-}
-
-// set_forwarding_rows ROOT_INPUTS_JSON ROOT_PLAN_JSON OUTPUT_DIR BUCKET: add the selected rows after root apply.
-export async function setForwardingRows(args: string[]): Promise<void> {
-  const [inputsFile, planFile, directory, bucket, ...extra] = args;
-  requireValue(
-    inputsFile && planFile && directory && bucket && extra.length === 0,
-    'usage: set_forwarding_rows ROOT_INPUTS_JSON ROOT_PLAN_JSON OUTPUT_DIR BUCKET',
-  );
-  const inputs = readJson(inputsFile, 'root inputs');
-  const plan = readJson(planFile, 'root plan') as unknown as Plan;
-  const environment = stringField(inputs.environment, 'environment', environmentName);
-  const selection = record(inputs.selection, 'root selection');
-  const bridgeIds = record(selection.bridges, 'selected bridges');
-  const bindings = record(record(inputs.externalBindings, 'bindings').bridges, 'Portal bindings');
-  const owner = stringField(
-    record(record(inputs.accounts, 'accounts').selection, 'accounts selection').owner,
-    'owner',
-    address,
-  );
-  const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
-  const store = s3Store(bucket, environment);
-  const client = createPublicClient({ transport: http(rpc) });
-  const account = privateKeyToAccount(stringField(process.env.OWNER_PRIVATE_KEY, 'OWNER_PRIVATE_KEY', bytes32) as Hex);
-  requireValue(
-    account.address.toLowerCase() === owner.toLowerCase(),
-    'OWNER_PRIVATE_KEY is not the forwarding-table owner',
-  );
-  const chainId = await client.getChainId();
-  const genesis = await client.getBlock({ blockNumber: 0n });
-  requireValue(
-    chainId === plan.chain.id && genesis.hash?.toLowerCase() === plan.chain.genesisHash.toLowerCase(),
-    'root plan belongs to another L1 chain',
-  );
-  const wallet = createWalletClient({
-    account,
-    chain: {
-      id: chainId,
-      name: `chain-${chainId}`,
-      nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-      rpcUrls: { default: { http: [rpc] } },
-    },
-    transport: http(rpc),
-  });
-  for (const [key, value] of Object.entries(record(inputs.forwardingTables, 'forwarding tables'))) {
-    const prepared = record(value, `forwarding table ${key}`);
-    const id = parseUnitId('forwardingTable', prepared.id);
-    const current = readCurrent(store, forwardingTableUnit, id);
-    const expected =
-      prepared.previous === null ? null : parseRevisionRef(prepared.previous, environment, 'forwardingTable').ref;
-    requireValue(sameRef(current?.ref, expected), 'forwarding-table current receipt changed since preparation');
-    const instance = plan.modules?.instances.find(
-      item =>
-        item.path.length === 2 &&
-        item.path[0] === 'forwardingTable' &&
-        typeof item.path[1] === 'object' &&
-        item.path[1].key === key,
-    );
-    const resource = plan.resources.find(item => item.id === instance?.resources.contract?.forwardingTable);
-    const table = stringField(resource?.address, `forwarding table ${key} address`, address) as Address;
-    const seed = parseForwardingTableSeedDocument(prepared.seed);
-    const rows = Object.keys(seed.rows)
-      .sort()
-      .map(rowKey => {
-        const bridgeId = parseUnitId('bridge', bridgeIds[rowKey]);
-        const document = readSeedDocument(environment, bridgeId, parseUnitId('bridgeFactory', selection.bridgeFactory));
-        const portal = stringField(record(bindings[rowKey], `Portal ${rowKey}`).portal, 'Portal', address);
-        const recordedRow = current?.record.rows[rowKey];
-        return {
-          key: rowKey,
-          token: document.deployment.underlyingAddress.toLowerCase(),
-          target: { portal: portal.toLowerCase(), intents: seed.rows[rowKey]!.intents },
-          recorded: recordedRow ? { portal: recordedRow.portal, intents: recordedRow.intents } : undefined,
-        };
-      });
-    const txHashes = await writeRows(client, wallet, table, rows);
-    writeJson(path.join(directory, key, 'forwarding-table-rows.json'), { txHashes });
-    console.log(JSON.stringify({ table, txHashes }, null, 2));
-  }
-}
-
 // Publishes one forwarding table of the completed root. `evidence` is the table's evidence of prepare_root_inputs,
 // `bridges` has the bridge revisions that this run published, by row key, and `unit` is the result of the table's
-// module. `rowTxHashes` has the transactions of set_forwarding_rows.
+// module. `rowTxHashes` has the settled root transactions of its row calls.
 export async function publishForwardingTable(input: {
   bucket: string;
   environment: string;
@@ -653,7 +536,7 @@ export async function publishForwardingTable(input: {
     seedSha256,
     rows,
     calls: { setBeneficiary: beneficiary },
-    rowTxHashes: input.rowTxHashes,
+    rowTxHashes: { ...record(current?.record.rowTxHashes ?? {}, 'row transaction hashes'), ...input.rowTxHashes },
     observed: { block: run('cast', ['block-number', '--rpc-url', rpc]).stdout.trim() },
   };
   return publishRevision(store, forwardingTableUnit, id, receipt, { expected }).ref;

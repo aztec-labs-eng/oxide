@@ -9,8 +9,5 @@
     "deploy:build": "yarn workspace @oxide/deployer build",
     "deploy:test": "yarn workspace @oxide/deployer test",
     "deploy": "node deployer/dist/cli.js"
-  },
-  "devDependencies": {
-    "etherplan": "github:aztec-labs-eng/etherplan#v0.4.0-rc.3"
   }
 }

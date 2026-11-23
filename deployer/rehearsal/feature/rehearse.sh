@@ -9,7 +9,7 @@ S=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$S/../../.." && pwd)
 W=rehearsal
 P=etherplan/features/migration
-CONFIGURE=deployer/bash/feature/configure_migration_subsidy.sh
+CONFIGURE=deployer/rehearsal/feature/configure_migration_subsidy.sh
 cd "$ROOT"
 rm -rf "$P/.etherplan/$W"
 OUT=$ROOT/dist/feature-rehearsal

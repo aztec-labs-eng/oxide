@@ -107,3 +107,9 @@ variable "skyFeatures" {
   type = any
   description = "Zero or one field, with the variables of the sky module, sUsdsBridge and daiBridge. daiBridge is the key of the DAI bridge. When it is null, daiPortal and daiPortalCodeHash give the DAI Portal of another deployment."
 }
+
+variable "forwardingRows" {
+  type = any
+  default = {}
+  description = "Checked row additions by stable table/row role, with table and bridge keys, desired fees and recorded-before snapshots."
+}

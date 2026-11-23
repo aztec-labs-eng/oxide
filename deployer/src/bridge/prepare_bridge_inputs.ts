@@ -96,6 +96,7 @@ export async function bridgeInputs(
   const portal = stringField(portalInputs.portal, `${id} Portal`, address);
   const portalCodeHash = stringField(portalInputs.portalCodeHash, `${id} Portal code hash`, bytes32);
   const l2Token = stringField(portalInputs.l2Token, `${id} L2 token`, bytes32);
+  const pricing = withdrawalSubsidyPricing(document);
   const { classId } = await builtTokenArtifact();
   const immutables = parseTokenImmutables({ portal, teeRegistry, ...document.token, maxNoteAmount: seed.txAmountCap });
   const l2Deployment = record(portalInputs.l2Deployment, `${id} L2 deployment`);
@@ -171,6 +172,17 @@ export async function bridgeInputs(
       plainWithdrawalExecutorFee: seed.withdrawalFee,
       fpcBeneficiary,
       fpcInputToken: null as string | null,
+      flowPricing: Object.fromEntries(
+        pricing.withdrawalFlowPricing.map((value, index) => [
+          `flow${index}`,
+          { pricing: [value.startPriceWei, value.maxSubsidy], previous: ['0', '0'] },
+        ]),
+      ),
+      stablecoinPricing: [
+        pricing.stablecoinWithdrawalPricing.startPriceWei,
+        pricing.stablecoinWithdrawalPricing.maxSubsidy,
+      ],
+      previousStablecoinPricing: ['0', '0'],
       subsidyPolicyEnabled: true,
       subsidyPerProverClaim: document.policies.pricing.subsidyPerProverClaim,
       withdrawalExecutorCodeHash: pins.executorCodeHash,
@@ -187,7 +199,7 @@ export async function bridgeInputs(
       withdrawalExecutor,
       fpcFunder: funder,
       pins,
-      ...withdrawalSubsidyPricing(document),
+      ...pricing,
     },
   };
 }

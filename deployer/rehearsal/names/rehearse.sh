@@ -95,14 +95,14 @@ beneficiary = "$1"
 VARS
 }
 fees='{"deposit":{"sweepTip":"250000","beneficiaryFee":"0"},"registration":{"sweepTip":"500000","beneficiaryFee":"0"}}'
-write_rows() { # recorded.json key=token:portal... ; the code that set_forwarding_rows runs
+write_rows() { # recorded.json key=token:portal... ; the legacy rehearsal writer; production rows are checked root calls
   local recorded=$1; shift
   node --input-type=module -e "
     import { readFileSync } from 'node:fs';
     import { createPublicClient, createWalletClient, http } from 'viem';
     import { privateKeyToAccount } from 'viem/accounts';
     import { foundry } from 'viem/chains';
-    import { writeRows } from '$ROOT/deployer/dist/forwarding_table/forwarding_table.js';
+    import { writeRows } from '$ROOT/deployer/rehearsal/names/row_writer.mjs';
     const recorded = JSON.parse(readFileSync(process.argv[1], 'utf8'));
     const intents = JSON.parse(process.argv[2]);
     const transport = http('$ETH_RPC_URL');

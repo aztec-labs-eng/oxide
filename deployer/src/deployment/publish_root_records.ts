@@ -1,5 +1,4 @@
 import type { Plan } from 'etherplan';
-import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 import { bridgeFacts, publishBridgeFacts, readBridge } from '../bridge/bridge_receipt.js';
@@ -36,18 +35,18 @@ import { publishNameCore } from '../names/name_core.js';
 import { rootSelection } from './prepare_root_inputs.js';
 import { readRootState, requireRootResult, unitResult } from './root_result.js';
 
-// publish_root_records DEPLOYMENT_ID ROOT_INPUTS_JSON ROOT_PLAN_JSON OUTPUT_DIR RELEASES_BUCKET: publishes the record
+// publish_root_records ROOT_INPUTS_JSON ROOT_PLAN_JSON OUTPUT_DIR RELEASES_BUCKET: publishes the record
 // of each unit of a deployment from the completed result of its root, and writes the references to
 // OUTPUT_DIR/record-refs.json. ROOT_INPUTS_JSON is the evidence of prepare_root_inputs, and ROOT_PLAN_JSON is the
-// plan that the run applied. OUTPUT_DIR has broadcaster.json of deploy_l2_broadcaster and the row transactions of
-// set_forwarding_rows. Each unit takes its upstream references from the records that this run published, in this
+// plan that the run applied. OUTPUT_DIR has broadcaster.json of deploy_l2_broadcaster. Owner-call receipts come
+// from the completed root state. Each unit takes upstream references from the records this run published, in this
 // order: bridge factory, bridges, channel, accounts, forwarding tables, name-core, features. A rerun publishes no
 // revision for a unit whose facts did not change.
 export async function publishRootRecords(args: string[]): Promise<void> {
-  const [deploymentId, inputsFile, planFile, directory, bucket, ...extra] = args;
+  const [inputsFile, planFile, directory, bucket, ...extra] = args;
   requireValue(
-    deploymentId && inputsFile && planFile && directory && bucket && extra.length === 0,
-    'usage: publish_root_records DEPLOYMENT_ID ROOT_INPUTS_JSON ROOT_PLAN_JSON OUTPUT_DIR RELEASES_BUCKET',
+    inputsFile && planFile && directory && bucket && extra.length === 0,
+    'usage: publish_root_records ROOT_INPUTS_JSON ROOT_PLAN_JSON OUTPUT_DIR RELEASES_BUCKET',
   );
   const out = requireIgnoredOutput(directory, 'root output directory');
   const inputs = readJson(inputsFile, 'root inputs');
@@ -60,7 +59,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
     plan.chain.id === chain.chainId && plan.chain.genesisHash.toLowerCase() === chain.genesisHash.toLowerCase(),
     'the root plan belongs to another chain than the environment',
   );
-  const state = requireRootResult(plan, await readRootState(environment, deploymentId, plan));
+  const state = requireRootResult(plan, await readRootState(environment, plan));
   const unit = (module: string, key?: string) => unitResult(plan, state, module, key);
   const evidence = (name: string, key?: string) => {
     const all = record(inputs[name], `${name} evidence`);
@@ -150,7 +149,13 @@ export async function publishRootRecords(args: string[]): Promise<void> {
 
   const tableRefs: Record<string, CatalogRef> = {};
   for (const key of Object.keys(selection.tableIds)) {
-    const rows = path.join(out, 'forwarding-tables', key, 'forwarding-table-rows.json');
+    const rowTxHashes: Record<string, string> = {};
+    for (const [rowKey, value] of Object.entries(record(inputs.forwardingRows, 'forwarding rows'))) {
+      const row = record(value, `forwarding row ${rowKey}`);
+      if (row.table !== key) continue;
+      const hash = unit('forwardingRow', rowKey).call?.configure?.transactions.at(-1);
+      if (hash) rowTxHashes[stringField(row.bridge, 'row bridge')] = hash;
+    }
     tableRefs[key] = await publishForwardingTable({
       bucket,
       environment,
@@ -159,7 +164,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       owner: stringField(record(evidence('accounts').selection, 'accounts selection').owner, 'name owner', address),
       bridges: bridgeRefs,
       unit: unit('forwardingTable', key),
-      rowTxHashes: existsSync(rows) ? record(readJson(rows, 'row transactions').txHashes, 'row transactions') : {},
+      rowTxHashes,
     });
   }
 

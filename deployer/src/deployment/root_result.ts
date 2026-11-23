@@ -1,4 +1,11 @@
-import { type Plan, type StateFile, createAwsBackend, deploymentScope, validateState } from 'etherplan';
+import {
+  type Plan,
+  type StateFile,
+  createAwsBackend,
+  deploymentScope,
+  readUnfinishedPlan,
+  validateState,
+} from 'etherplan';
 import path from 'node:path';
 
 import { output, requireValue, root, stringField } from '../lib/commands.js';
@@ -6,11 +13,11 @@ import type { UnitResult } from '../lib/unit_result.js';
 import { readJson } from '../names/common.js';
 
 // The state of the deployment root in its backend: the scope that run_deployment_root gives to Etherplan.
-export async function readRootState(environment: string, deploymentId: string, plan: Plan): Promise<StateFile | null> {
+function rootBackend(environment: string, chain: Plan['chain']) {
   const backendFile = output('bash', [
     path.join(root, 'deployer/bash/etherplan/etherplan_backend_config.sh'),
     'deployment',
-    `${environment}__${deploymentId}`,
+    environment,
   ]);
   requireValue(backendFile, 'the deployment root needs an Etherplan backend');
   const config = readJson(backendFile, 'Etherplan backend config');
@@ -20,8 +27,22 @@ export async function readRootState(environment: string, deploymentId: string, p
     kmsKeyId: stringField(config.kmsKeyId, 'backend key'),
     bucket: stringField(config.bucket, 'backend bucket'),
   });
-  const stored = await backend.stateStore.read(deploymentScope(config.scope, plan.chain));
+  return { backend, scope: deploymentScope(config.scope, chain) };
+}
+
+export async function readRootState(environment: string, plan: Plan): Promise<StateFile | null> {
+  const { backend, scope } = rootBackend(environment, plan.chain);
+  const stored = await backend.stateStore.read(scope);
   return stored ? validateState(stored.value) : null;
+}
+
+export async function readRootUnfinishedPlan(environment: string, chain: Plan['chain']): Promise<Plan | null> {
+  const { backend, scope } = rootBackend(environment, chain);
+  requireValue(backend.planStore, 'the root backend needs a plan store');
+  return (
+    (await readUnfinishedPlan({ scope, journalStore: backend.journalStore, planStore: backend.planStore }))?.plan ??
+    null
+  );
 }
 
 // Etherplan writes the state only after each action of a plan has settled and all its desired conditions pass
