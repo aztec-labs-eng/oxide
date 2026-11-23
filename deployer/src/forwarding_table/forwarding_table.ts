@@ -333,7 +333,8 @@ export function forwardingTableInputs(
     'two rows of a forwarding table name the same bridge',
   );
   const current = readCurrent(store, forwardingTableUnit, id);
-  const beneficiary = bridges[seed.beneficiaryRow]!.fpcFunder;
+  // Lowercase, as the record gives it. Etherplan hashes the text of an input, so each run must give the same text.
+  const beneficiary = bridges[seed.beneficiaryRow]!.fpcFunder.toLowerCase();
   const initialBeneficiary = current?.record.initialBeneficiary ?? beneficiary;
   requireAnchor(
     forwardingTableUnit,
