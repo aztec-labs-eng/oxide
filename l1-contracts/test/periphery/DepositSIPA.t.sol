@@ -120,7 +120,7 @@ contract DepositSIPATest is Test {
     selfFees[0] =
       IForwardingTable.FactoryFees({sipaFactory: address(this), beneficiaryFee: 0, sweepTip: DEPOSIT_SWEEP_TIP});
     table.addFactories(address(token), selfFees);
-    implementation = DepositSIPA(sipaFactories.deposit.IMPLEMENTATION());
+    implementation = DepositSIPA(payable(sipaFactories.deposit.IMPLEMENTATION()));
 
     accountFactory = new OxideAccountFactory();
     (bootstrap, bootstrapKey) = makeAddrAndKey("bootstrap");
@@ -203,7 +203,7 @@ contract DepositSIPATest is Test {
         resweepable: resweepable
       })
     );
-    return DepositSIPA(Clones.cloneWithImmutableArgs(address(implementation), args));
+    return DepositSIPA(payable(Clones.cloneWithImmutableArgs(address(implementation), args)));
   }
 
   function _sweep(DepositSIPA deposit) internal {
@@ -550,7 +550,7 @@ contract DepositSIPAStableSettleTest is Test {
     table = ForwardingTableFixture.deployWithoutRows(ROLLUP_VERSION, makeAddr("tableBeneficiary"));
     sipaFactories = _deploySIPAFactories();
     table.addRow(address(DAI), IOxidePortal(address(daiPortal)), ForwardingTableFixture.standardFees(sipaFactories));
-    implementation = DepositSIPA(sipaFactories.deposit.IMPLEMENTATION());
+    implementation = DepositSIPA(payable(sipaFactories.deposit.IMPLEMENTATION()));
   }
 
   function test_usdcSweepSwapsIntoDaiBeforeTheDeposit() public {
@@ -677,6 +677,6 @@ contract DepositSIPAStableSettleTest is Test {
     bytes memory args = abi.encode(
       SIPABase.Args({intentHash: keccak256(_intent()), recoveryCommitment: keccak256("recovery"), resweepable: true})
     );
-    return DepositSIPA(Clones.cloneWithImmutableArgs(address(implementation), args));
+    return DepositSIPA(payable(Clones.cloneWithImmutableArgs(address(implementation), args)));
   }
 }

@@ -25,8 +25,9 @@ contract DepositSIPASweepGasTest is OxidePortalBase {
   function setUp() public override {
     super.setUp();
 
-    sipa =
-      DepositSIPA(depositSIPAFactory.deploySIPA(keccak256(_depositIntent()), _recoveryCommitment("recovery"), true));
+    sipa = DepositSIPA(
+      payable(depositSIPAFactory.deploySIPA(keccak256(_depositIntent()), _recoveryCommitment("recovery"), true))
+    );
     underlying.mint(address(sipa), SWEEP_AMOUNT);
   }
 

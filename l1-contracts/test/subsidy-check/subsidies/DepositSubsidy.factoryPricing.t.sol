@@ -57,7 +57,8 @@ contract DepositSubsidyFactoryPricingTest is SweepGasFixture {
   }
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
-    return DepositSIPA(depositSIPAFactory.deploySIPA(keccak256(_intent), _recoveryCommitment("recovery"), true));
+    return
+      DepositSIPA(payable(depositSIPAFactory.deploySIPA(keccak256(_intent), _recoveryCommitment("recovery"), true)));
   }
 
   function _sweep(address _sipa, bytes memory _intentData, bytes memory _proofs) internal returns (uint256 subsidy) {

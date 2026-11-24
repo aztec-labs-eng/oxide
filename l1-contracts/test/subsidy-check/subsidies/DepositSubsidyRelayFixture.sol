@@ -124,7 +124,8 @@ abstract contract DepositSubsidyRelayFixture is SweepGasFixture {
   }
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
-    return DepositSIPA(depositSIPAFactory.deploySIPA(keccak256(_intent), _recoveryCommitment("recovery"), true));
+    return
+      DepositSIPA(payable(depositSIPAFactory.deploySIPA(keccak256(_intent), _recoveryCommitment("recovery"), true)));
   }
 
   function _predictDepositSIPA(bytes memory _intent) internal view returns (address) {
