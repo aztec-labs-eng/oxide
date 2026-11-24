@@ -197,6 +197,10 @@ library Errors {
   error FPCFunder__AlreadyFundedThisBlock();
   error FPCFunder__NothingToDeposit();
   error FPCFunder__FeedWithoutCode();
+  error FPCFunder__ZeroMinimumBalance();
+  error FPCFunder__FeePoolTokenNotFeeAsset(address feePoolToken, address feeAsset);
+  error FPCFunder__RollupNotCanonical();
+  error FPCFunder__RollupStillCanonical();
 
   error FeePool__TokenWithoutCode();
   error FeePool__ZeroSpender();
