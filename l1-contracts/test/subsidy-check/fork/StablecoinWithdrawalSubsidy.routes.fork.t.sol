@@ -3,7 +3,8 @@ pragma solidity >=0.8.27;
 import {console2} from "forge-std/console2.sol";
 
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
-import {USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {USDT} from "@periphery/MainnetAddresses.sol";
+import {THREE_POOL} from "@periphery/ThreePoolLib.sol";
 
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {

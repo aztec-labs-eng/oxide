@@ -15,7 +15,7 @@ import {SkyEscrowFactory} from "@periphery/experiments/sky/SkyEscrowFactory.sol"
 import {SkyRoute} from "@periphery/experiments/sky/SkyTypes.sol";
 import {IDaiUsds} from "@periphery/interfaces/IDaiUsds.sol";
 import {ISUsds} from "@periphery/experiments/sky/interfaces/ISUsds.sol";
-import {DAI} from "@periphery/ThreePoolLib.sol";
+import {DAI} from "@periphery/MainnetAddresses.sol";
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {SkyHelpers} from "@test/periphery/experiments/sky/SkyTestBase.sol";

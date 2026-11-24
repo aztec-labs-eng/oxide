@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 import {Math} from "@oz/utils/math/Math.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {ISIPAFactory} from "@periphery/interfaces/ISIPAFactory.sol";
-import {USDC, USDT} from "@periphery/ThreePoolLib.sol";
+import {USDC, USDT} from "@periphery/MainnetAddresses.sol";
 import {DepositSubsidySetup, SubsidyMath} from "@test/subsidy-check/subsidies/SubsidySetup.sol";
 import {DepositSubsidyHarness} from "@test/subsidy-check/subsidies/SubsidyHarnesses.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";

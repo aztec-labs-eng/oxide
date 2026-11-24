@@ -6,7 +6,7 @@ import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IERC20 as OzIERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 
-import {DAI} from "@periphery/ThreePoolLib.sol";
+import {DAI} from "@periphery/MainnetAddresses.sol";
 import {FPCFunderDAI} from "@periphery/fpc_funder/FPCFunderDAI.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {IFPCFunder} from "@periphery/interfaces/IFPCFunder.sol";

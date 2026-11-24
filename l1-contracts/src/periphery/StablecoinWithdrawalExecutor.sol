@@ -7,28 +7,18 @@ import {Math} from "@oz/utils/math/Math.sol";
 import {TransientSlot} from "@oz/utils/TransientSlot.sol";
 import {UniswapV2Library} from "@uniswap/universal-router/contracts/modules/uniswap/v2/UniswapV2Library.sol";
 import {IUniswapV2Pair} from "@uniswap/v2-core/contracts/interfaces/IUniswapV2Pair.sol";
-import {IWETH9} from "@uniswap/v4-periphery/src/interfaces/external/IWETH9.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {EthUsdMinOutLib} from "@periphery/EthUsdMinOutLib.sol";
 import {FeeChargingExecutorBase} from "@periphery/FeeChargingExecutorBase.sol";
 import {RecoveryAuthLib} from "@periphery/RecoveryAuthLib.sol";
 import {StablecoinWithdrawalPayloadLib} from "@periphery/StablecoinWithdrawalPayloadLib.sol";
-import {
-  ThreePoolLib,
-  USDT,
-  THREE_POOL,
-  POOL3_DAI_IDX,
-  POOL3_USDT_IDX,
-  MAINNET_CHAIN_ID
-} from "@periphery/ThreePoolLib.sol";
+import {ThreePoolLib, THREE_POOL, POOL3_DAI_IDX, POOL3_USDT_IDX, MAINNET_CHAIN_ID} from "@periphery/ThreePoolLib.sol";
+import {USDT, LITE_PSM_USDC, WETH} from "@periphery/MainnetAddresses.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
-import {IMakerPsm} from "@periphery/interfaces/IMakerPsm.sol";
 import {Errors} from "@periphery/Errors.sol";
 
-IMakerPsm constant LITE_PSM_USDC = IMakerPsm(0xf6e72Db5454dd049d0788e411b06CfAF16853042);
 address constant LITE_PSM_USDC_POCKET = 0x37305B1cD40574E4C5Ce33f8e8306Be057fD7341;
-IWETH9 constant WETH = IWETH9(0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2);
 IUniswapV2Pair constant DAI_WETH_PAIR = IUniswapV2Pair(0xA478c2975Ab1Ea89e8196811F51A7B7Ade33eB11);
 
 // solhint-disable-next-line oxide/no-comments

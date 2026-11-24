@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {DAI, USDC} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC} from "@periphery/MainnetAddresses.sol";
 import {LifiIntentAdapter} from "@periphery/adapters/LifiIntentAdapter.sol";
 import {ILifiInputSettlerEscrow, MandateOutput, StandardOrder} from "@periphery/interfaces/ILifiInputSettlerEscrow.sol";
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";

@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {DAI, USDC} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC} from "@periphery/MainnetAddresses.sol";
 import {DepositSubsidySettlementsFixture} from "@test/subsidy-check/fork/DepositSubsidySettlementsFixture.sol";
 import {SettlementRules} from "@test/subsidy-check/fork/SettlementRules.sol";
 

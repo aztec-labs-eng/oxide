@@ -21,7 +21,8 @@ import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.s
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {DAI, USDC, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC} from "@periphery/MainnetAddresses.sol";
+import {THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";

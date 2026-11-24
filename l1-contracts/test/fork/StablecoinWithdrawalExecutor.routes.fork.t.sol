@@ -12,7 +12,8 @@ import {
   WETH,
   DAI_WETH_PAIR
 } from "@periphery/StablecoinWithdrawalExecutor.sol";
-import {DAI, USDC, USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC, USDT} from "@periphery/MainnetAddresses.sol";
+import {THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";

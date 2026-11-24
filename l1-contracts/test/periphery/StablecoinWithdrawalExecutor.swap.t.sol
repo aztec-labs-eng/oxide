@@ -16,7 +16,8 @@ import {
 } from "@periphery/StablecoinWithdrawalExecutor.sol";
 import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsidy.sol";
 import {RecoveryAuthLib} from "@periphery/RecoveryAuthLib.sol";
-import {USDC, USDT, THREE_POOL, MAINNET_CHAIN_ID} from "@periphery/ThreePoolLib.sol";
+import {USDC, USDT} from "@periphery/MainnetAddresses.sol";
+import {THREE_POOL, MAINNET_CHAIN_ID} from "@periphery/ThreePoolLib.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
 import {MockBlocklistToken} from "@test/mocks/MockBlocklistToken.sol";
 import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
