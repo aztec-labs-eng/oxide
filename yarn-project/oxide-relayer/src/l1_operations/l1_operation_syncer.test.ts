@@ -125,12 +125,12 @@ function fakeNode(
   } as unknown as AztecNode;
 }
 
-/** A client whose `balanceOf` answers `balance` for every recipient, and whose transfer scan finds nothing. */
+/** A client whose balance reads answer `balance` for every recipient. */
 function fakePublicClient(balance = 0n) {
   return {
-    readContract: jest.fn(() => Promise.resolve(balance)),
-    getBlock: jest.fn(() => Promise.resolve({ number: L1_TIP, hash: `0x${'cd'.repeat(32)}` })),
-    getLogs: jest.fn(() => Promise.resolve([])),
+    multicall: jest.fn((args: { contracts: unknown[] }) =>
+      Promise.resolve(args.contracts.map(() => ({ status: 'success', result: balance }))),
+    ),
     getBlockNumber: jest.fn(() => Promise.resolve(L1_TIP)),
   } as unknown as PublicClient;
 }
@@ -163,8 +163,6 @@ function buildSyncer(
     balanceWatcher: new BalanceWatcher({
       publicClient: fakePublicClient(opts.balance ?? 0n),
       store,
-      tokens: () => opts.watchedTokens ?? [WATCHED_TOKEN],
-      logWindow: 1_000n,
       maxAgeMs: 48 * 60 * 60_000,
     }),
     outboxWatcher: new OutboxWatcher({ completion: fakeCompletion(opts.outboxStatus ?? { status: 'waiting' }), store }),
@@ -206,8 +204,6 @@ describe('L1OperationSyncer', () => {
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
       const [waiting] = await store.listWaitingL1Operations(L1OperationConditionKind.Balance);
       expect(waiting).toMatchObject({ status: 'waiting', condition: BALANCE_CONDITION });
-      // The balance watcher ran on the same poll and recorded its first check.
-      expect(waiting.lastBalanceCheckAt).toBeInstanceOf(Date);
     });
   });
 
@@ -308,7 +304,7 @@ describe('L1OperationSyncer', () => {
       await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1, markedPending: 0 });
 
       const [waiting] = await store.listWaitingL1Operations(L1OperationConditionKind.Balance);
-      expect(waiting).toMatchObject({ status: 'waiting', lastBalanceCheckAt: undefined });
+      expect(waiting).toMatchObject({ status: 'waiting' });
     });
   });
 
@@ -593,8 +589,6 @@ describe('L1OperationSyncer', () => {
         balanceWatcher: new BalanceWatcher({
           publicClient: fakePublicClient(1_000n),
           store,
-          tokens: () => registry.watchedTokens(),
-          logWindow: 1_000n,
           maxAgeMs: 48 * 60 * 60_000,
         }),
       });

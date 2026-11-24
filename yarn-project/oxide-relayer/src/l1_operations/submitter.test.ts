@@ -195,7 +195,7 @@ function buildSubmitter(
     held?: boolean;
     allowUnprofitable?: boolean;
     dateProvider?: DateProvider;
-    /** The `balanceOf` read of a `Balance` condition; a nonzero balance when omitted. */
+    /** The balance read of a `Balance` condition; a nonzero balance when omitted. */
     balance?: () => Promise<bigint>;
     telemetry?: RelayerTelemetry;
     withdrawalCompletion?: WithdrawalCompletion;
@@ -217,8 +217,10 @@ function buildSubmitter(
   const simulateBlocks = jest.fn(async (args: unknown) => [
     { calls: [{ gasUsed: SIMULATED_GAS_USED, ...(await quote(args)) }] },
   ]);
-  const readContract = jest.fn((_request: unknown) => (overrides.balance ?? (() => Promise.resolve(1n)))());
-  Object.assign(l1.client, { simulateBlocks, readContract });
+  const multicall = jest.fn(async (_request: unknown) => [
+    { status: 'success', result: await (overrides.balance ?? (() => Promise.resolve(1n)))() },
+  ]);
+  Object.assign(l1.client, { simulateBlocks, multicall });
   const listed = overrides.listed ?? [];
   const screener = new L1OperationScreener(
     { isListed: address => listed.some(entry => entry.equals(address)) },
@@ -246,7 +248,7 @@ function buildSubmitter(
     dateProvider: overrides.dateProvider,
     telemetry: overrides.telemetry,
   });
-  return { submitter, ...l1, simulateBlocks, readContract };
+  return { submitter, ...l1, simulateBlocks, multicall };
 }
 
 describe('L1OperationSubmitter', () => {
@@ -695,14 +697,14 @@ describe('L1OperationSubmitter', () => {
 
     it('retries an Immediate sweep from an older resolver without a balance read', async () => {
       await withStore(async store => {
-        const { submitter, readContract } = buildSubmitter(store, {
+        const { submitter, multicall } = buildSubmitter(store, {
           quote: REVERT,
           balance: () => Promise.resolve(0n),
         });
 
         await expect(submitter.runOnce()).resolves.toMatchObject({ deferred: 1, dropped: 0 });
         await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'pending' });
-        expect(readContract).not.toHaveBeenCalled();
+        expect(multicall).not.toHaveBeenCalled();
       });
     });
   });
@@ -717,18 +719,22 @@ describe('L1OperationSubmitter', () => {
 
     it('drops the operation when the recipient no longer holds the token', async () => {
       await withStore(async store => {
-        const { submitter, readContract } = buildSubmitter(store, {
+        const { submitter, multicall } = buildSubmitter(store, {
           quote: REVERT,
           balance: () => Promise.resolve(0n),
         });
 
         await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 1, deferred: 0 });
         await expect(store.getPendingL1Operation(OPERATION_ID)).resolves.toMatchObject({ status: 'dropped' });
-        expect(readContract).toHaveBeenCalledWith(
+        expect(multicall).toHaveBeenCalledWith(
           expect.objectContaining({
-            address: BALANCE_TOKEN.toString(),
-            functionName: 'balanceOf',
-            args: [SIPA.toString()],
+            contracts: [
+              expect.objectContaining({
+                address: BALANCE_TOKEN.toString(),
+                functionName: 'balanceOf',
+                args: [SIPA.toString()],
+              }),
+            ],
           }),
         );
       }, BALANCE_OPERATION);

@@ -8,7 +8,6 @@ import type { Hex } from 'viem';
 /** Stable `LogCursor.source` keys for each watched log stream. */
 export const LogCursorSources = {
   l1OperationBroadcaster: 'l1OperationBroadcaster',
-  l1OperationTransferDiscovery: 'l1OperationTransferDiscovery',
 } as const;
 export type LogCursorSource = (typeof LogCursorSources)[keyof typeof LogCursorSources];
 
@@ -57,8 +56,6 @@ export interface PendingL1Operation {
   attempts: number;
   lastCheckedAt?: Date;
   nextCheckAt?: Date;
-  /** When a waiting Balance operation's one-time `balanceOf` read ran; a set value stops it being read again. */
-  lastBalanceCheckAt?: Date;
   lastReason?: PendingL1OperationReason;
   createdAt: Date;
   updatedAt?: Date;
@@ -98,7 +95,6 @@ export interface RelayerDeployment {
 export interface StateStore {
   upsertL1Cursor(cursor: L1LogCursor): Promise<void>;
   getL1Cursor(key: Pick<L1LogCursor, 'source' | 'address'>): Promise<L1LogCursor | undefined>;
-  deleteL1Cursor(key: Pick<L1LogCursor, 'source' | 'address'>): Promise<void>;
   upsertL2Cursor(cursor: L2LogCursor): Promise<void>;
   getL2Cursor(key: Pick<L2LogCursor, 'source' | 'address'>): Promise<L2LogCursor | undefined>;
   upsertPendingL1Operation(...operations: PendingL1Operation[]): Promise<void>;
@@ -111,11 +107,6 @@ export interface StateStore {
   listPendingL1Operations(filter?: PendingL1OperationFilter): Promise<PendingL1Operation[]>;
   /** Waiting operations of one condition kind, oldest first. */
   listWaitingL1Operations(kind: L1OperationConditionKind, limit?: number): Promise<PendingL1Operation[]>;
-  /** Waiting Balance operations whose condition names `token` and one of `recipients`; one indexed lookup. */
-  findWaitingBalanceOperations(token: EthAddress, recipients: EthAddress[]): Promise<WaitingBalanceOperation[]>;
-  /** Waiting Balance operations whose one-time `balanceOf` read has not run yet, oldest first. */
-  listUncheckedBalanceOperations(limit: number): Promise<WaitingBalanceOperation[]>;
-  markL1OperationBalanceChecked(operationId: Hex): Promise<void>;
   /** `waiting` → `dropped` for each operation of one condition kind recorded before `createdBefore`. Returns them. */
   dropWaitingL1Operations(kind: L1OperationConditionKind, createdBefore: Date): Promise<PendingL1Operation[]>;
   /** `waiting` → `pending`, due immediately. False when the operation is not waiting. */

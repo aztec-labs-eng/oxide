@@ -7,10 +7,7 @@ import { type Command, InvalidArgumentError, Option } from 'commander';
 
 import { DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS } from '../fpc_funding/fpc_funder_caller.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '../l1/flashbots_protect.js';
-import {
-  DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS,
-  DEFAULT_LOG_SCAN_WINDOW,
-} from '../l1_operations/l1_operation_relayer.js';
+import { DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS } from '../l1_operations/l1_operation_relayer.js';
 import { PROVER_ENV_VARS, PROVER_RUN_OPTIONS } from '../prover/cli.js';
 import { SIGNER_BACKENDS, urlOrigin } from './config.js';
 
@@ -41,7 +38,6 @@ export const RELAYER_ENV_VARS = [
   'OXIDE_RELAYER_STATE_BACKEND',
   'OXIDE_RELAYER_STATE_PATH',
   'OXIDE_RELAYER_SDN_URL',
-  'OXIDE_RELAYER_LOG_SCAN_WINDOW',
   'DISABLE_SUBMISSION',
   'OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS',
   'OXIDE_RELAYER_FPC_FUNDING_POLL_INTERVAL_MS',
@@ -161,13 +157,6 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
     description: 'OFAC SDN list (SDN.XML) that L1 operations screen addresses against',
     env: 'OXIDE_RELAYER_SDN_URL',
     defaultValue: OFAC_SDN_LIST_URL,
-  },
-  {
-    flags: '--log-scan-window <blocks>',
-    description: "blocks per L1 eth_getLogs call of the balance watcher's transfer scan",
-    env: 'OXIDE_RELAYER_LOG_SCAN_WINDOW',
-    defaultValue: Number(DEFAULT_LOG_SCAN_WINDOW),
-    parseVal: value => parsePositiveInteger(value, 'log scan window'),
   },
   {
     flags: '--disable-submission [value]',

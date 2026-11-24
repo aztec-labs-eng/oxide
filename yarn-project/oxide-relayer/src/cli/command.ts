@@ -105,7 +105,6 @@ function runOptionsToConfig(opts: CommanderRunOptions): RunConfig {
       sqlitePath: opts.state!,
     },
     sdnUrl: opts.sdnUrl,
-    logScanWindow: BigInt(opts.logScanWindow!),
     disableSubmission,
     allowUnprofitable: opts.allowUnprofitable!,
     l1OperationsPollIntervalMs: opts.l1OperationsPollIntervalMs!,

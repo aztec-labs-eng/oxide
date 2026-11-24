@@ -24,9 +24,6 @@ import type { WithdrawalCompletion } from './withdrawal_completion.js';
 
 export const DEFAULT_L1_OPERATIONS_POLL_INTERVAL_MS = 10_000;
 
-/** Blocks per `eth_getLogs` call of the balance watcher's transfer scan. */
-export const DEFAULT_LOG_SCAN_WINDOW = 1_000n;
-
 export interface L1OperationRelayerConfig {
   node: AztecNode;
   publicClient: PublicClient;
@@ -36,7 +33,6 @@ export interface L1OperationRelayerConfig {
   payoutTokens: PayoutTokenFilter;
   /** The tokens of the `Balance` operations that the worker keeps and watches. It reads them on each poll. */
   watchedTokens: () => readonly EthAddress[];
-  logScanWindow?: bigint;
   l1OperationsSubmission: L1OperationsSubmissionConfig;
   allowUnprofitable?: boolean;
   /** OperationExecutor that operations submit through; the env registry's published executor for the version. */
@@ -86,8 +82,6 @@ export class L1OperationRelayer {
       balanceWatcher: new BalanceWatcher({
         publicClient: config.publicClient,
         store: config.store,
-        tokens: config.watchedTokens,
-        logWindow: config.logScanWindow ?? DEFAULT_LOG_SCAN_WINDOW,
         maxAgeMs: config.l1OperationsSubmission.maxPendingAgeMs,
         telemetry: config.telemetry,
         logger: log.createChild('l1-operation-balance-watcher'),
