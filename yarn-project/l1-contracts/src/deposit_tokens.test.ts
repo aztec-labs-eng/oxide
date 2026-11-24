@@ -13,9 +13,11 @@ import {
   NATIVE_ETH,
   depositPayoutPerSentFor,
   depositPayoutTokenFor,
+  depositTokenBalanceRead,
   depositTokensFor,
   sweepTokensFor,
 } from './deposit_tokens.js';
+import { MULTICALL3_ADDRESS } from './sipa_sweep_operation.js';
 
 const SEPOLIA = 11_155_111n;
 const TEST_TOKEN = EthAddress.fromString('0x1111111111111111111111111111111111111111');
@@ -92,5 +94,25 @@ describe('sweepTokensFor', () => {
 
   test('on other chains, a relayer watches each accepted token', () => {
     expect(sweepTokensFor(SEPOLIA, [TEST_TOKEN, OTHER_TOKEN])).toEqual([TEST_TOKEN, OTHER_TOKEN]);
+  });
+});
+
+describe('depositTokenBalanceRead', () => {
+  const holder = EthAddress.fromString('0x4444444444444444444444444444444444444444');
+
+  test('reads an ERC20 balance from the token', () => {
+    expect(depositTokenBalanceRead(TEST_TOKEN, holder)).toMatchObject({
+      address: TEST_TOKEN.toString(),
+      functionName: 'balanceOf',
+      args: [holder.toString()],
+    });
+  });
+
+  test('reads an ETH balance from Multicall3', () => {
+    expect(depositTokenBalanceRead(NATIVE_ETH, holder)).toMatchObject({
+      address: MULTICALL3_ADDRESS,
+      functionName: 'getEthBalance',
+      args: [holder.toString()],
+    });
   });
 });

@@ -9,11 +9,11 @@ import {
   NATIVE_ETH,
   depositPayoutPerSentFor,
   depositPayoutTokenFor,
+  depositTokenBalanceRead,
 } from '@oxide/l1-contracts/deposit_tokens.js';
 import { readForwardingTableRow } from '@oxide/l1-contracts/forwarding_table.js';
 import { predictSIPA } from '@oxide/l1-contracts/sipa_factory.js';
 import {
-  MULTICALL3_ADDRESS,
   type SipaDeployCall,
   type SipaSweepTarget,
   decodeSipaSweepOperation,
@@ -26,14 +26,11 @@ import {
   AbiDecodingZeroDataError,
   type Address,
   BaseError,
-  type ContractFunctionParameters,
   ContractFunctionRevertedError,
   ContractFunctionZeroDataError,
   ExecutionRevertedError,
   type PublicClient,
-  erc20Abi,
   getAddress,
-  multicall3Abi,
 } from 'viem';
 
 import type { NodesByLabel } from './aztec_node.js';
@@ -375,7 +372,10 @@ async function settleRows(args: {
   nowSeconds: number;
 }): Promise<LabelFailure[]> {
   const { client, state } = args;
-  const balances = await multicallInChunks<bigint>(client, state.rows.map(balanceRead));
+  const balances = await multicallInChunks<bigint>(
+    client,
+    state.rows.map(row => depositTokenBalanceRead(EthAddress.fromString(row.token), EthAddress.fromString(row.sipa))),
+  );
   const candidates = state.rows.filter((row, index) => row.status !== 'stranded' && aboveFee(row, balances[index]));
   const context: SettleContext = {
     config: args.config,
@@ -385,13 +385,6 @@ async function settleRows(args: {
   };
   state.rows = state.rows.filter((row, index) => keepRow(row, balances[index], context));
   return context.failures;
-}
-
-function balanceRead(row: SipaSweepRow): ContractFunctionParameters {
-  if (isNativeEth(row.token)) {
-    return { address: MULTICALL3_ADDRESS, abi: multicall3Abi, functionName: 'getEthBalance', args: [row.sipa] };
-  }
-  return { address: row.token, abi: erc20Abi, functionName: 'balanceOf', args: [row.sipa] };
 }
 
 function isNativeEth(token: string): boolean {
