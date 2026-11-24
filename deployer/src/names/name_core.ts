@@ -592,17 +592,20 @@ export function nameCoreInputs(
   );
   const observed = { chainId: chain.chainId, genesisHash: chain.genesisHash };
   let calls: Json = current?.record.calls ?? {};
-  if (!current && accounts.adoption) {
-    const registry = account.existing!.nameRegistry;
+  if (!current && (accounts.adoption || accounts.selection.previous)) {
+    const registry =
+      account.existing?.nameRegistry ?? readAccounts(store, accounts.selection.previous).contracts.nameRegistry;
     calls = handoverFrom(
       store,
       {
         ...accounts.identity,
-        adopted: {
-          source: accounts.adoption.source,
-          seedSha256: accounts.selection.adoption!.seedSha256,
-          legacyNameCore: accounts.adoption.legacyNameCore,
-        },
+        ...(accounts.adoption && {
+          adopted: {
+            source: accounts.adoption.source,
+            seedSha256: accounts.selection.adoption!.seedSha256,
+            legacyNameCore: accounts.adoption.legacyNameCore,
+          },
+        }),
       },
       cast(rpc, registry, 'registrationController()(address)').toLowerCase(),
       cast(rpc, registry, 'resolver()(address)').toLowerCase(),
