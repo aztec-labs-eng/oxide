@@ -14,6 +14,7 @@ export const DEPOSIT_SUBSIDY = '0x0000000000000000000000000000000000000106' as A
 export const WITHDRAWAL_SUBSIDY = '0x0000000000000000000000000000000000000107' as Address;
 export const PROVER_SUBSIDY = '0x0000000000000000000000000000000000000108' as Address;
 export const FPC_FUNDER = '0x0000000000000000000000000000000000000109' as Address;
+export const STABLECOIN_WITHDRAWAL_SUBSIDY = '0x000000000000000000000000000000000000010A' as Address;
 
 export function entry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -41,6 +42,7 @@ const BRIDGE_FIELDS = new Set([
   'depositSubsidyManager',
   'withdrawalSubsidy',
   'withdrawalSubsidyManager',
+  'stablecoinWithdrawalSubsidy',
   'proverSubsidy',
   'fpcFunder',
   'l2Token',

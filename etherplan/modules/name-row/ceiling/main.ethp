@@ -1,0 +1,33 @@
+# The sweep gas ceiling of one intent on the deposit subsidy of a row.
+
+variable "depositSubsidy" {
+  type = address
+}
+
+variable "intent" {
+  type = number
+}
+
+variable "gas" {
+  type = string
+}
+
+variable "previous" {
+  type = string
+}
+
+resource "call" "setSweepGasCeiling" {
+  signer_role = "nameOwner"
+  target = var.depositSubsidy
+  method = "setSweepGasCeiling"
+  args = [var.intent, var.gas]
+  owner_only = true
+}
+
+resource "check" "setSweepGasCeilingResult" {
+  target = calls.setSweepGasCeiling
+  getter = "$sweepGasCeilings"
+  args = [var.intent]
+  before = var.previous
+  equals = var.gas
+}

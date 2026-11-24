@@ -1,0 +1,4 @@
+aws_region          = "us-east-1"
+environment         = "v6-prod"
+log_retention_days  = 30
+archive_public_read = false

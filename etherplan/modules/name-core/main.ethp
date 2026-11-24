@@ -1,0 +1,425 @@
+# Name-core module: the replaceable name contracts and the SIPA implementations. A contract whose code or constructor
+# inputs change gets a new address, and the NameRegistry calls below repoint the registry to it. The root supplies
+# each call's prior value. A bless repoints its intent to a new implementation; the SIPAFactory keeps blessing the
+# earlier one, so the SIPAs of that implementation still sweep. The SIPAs route through a forwarding table: this
+# module approves it on the factory and adds the FPC funder of its fee token row as a registration beneficiary. The
+# accounts module owns the NameRegistry and the account factory. The name-row module owns the deposit subsidy of each
+# row.
+
+mixer = var.mixer
+
+# Fee token and L2 registry
+
+resource "external" "feeToken" {
+  address = var.feeTokenAddress
+  code_hash = var.feeTokenCodeHash
+}
+
+resource "external" "aztecRegistry" {
+  address = var.aztecRegistryAddress
+  code_hash = var.aztecRegistryCodeHash
+}
+
+# SIPA factory and the SIPA implementations
+
+resource "contract" "sipaFactory" {
+  artifact = "../../../dist/l1_stealth_deposit/artifacts/SIPAFactory.sol/SIPAFactory.json"
+  source = "src/periphery/SIPAFactory.sol"
+  name = "SIPAFactory"
+  salt = derive("sipa-factory")
+  generation = var.sipaFactoryGeneration
+  args = [var.owner]
+}
+
+resource "check" "sipaFactoryState" {
+  target = contracts.sipaFactory
+  owner = var.owner
+}
+
+resource "contract" "depositSIPA" {
+  artifact = "../../../dist/l1_stealth_deposit/artifacts/DepositSIPA.sol/DepositSIPA.json"
+  source = "src/periphery/DepositSIPA.sol"
+  name = "DepositSIPA"
+  salt = derive
+  args = []
+}
+
+resource "check" "depositSIPAState" {
+  target = contracts.depositSIPA
+  INTENT = 1
+}
+
+resource "contract" "registrationSIPA" {
+  artifact = "../../../dist/l1_name_registration/artifacts/RegistrationSIPA.sol/RegistrationSIPA.json"
+  source = "src/periphery/RegistrationSIPA.sol"
+  name = "RegistrationSIPA"
+  salt = derive
+  args = [var.nameRegistry]
+}
+
+resource "check" "registrationSIPAState" {
+  target = contracts.registrationSIPA
+  NAME_REGISTRY = var.nameRegistry
+  INTENT = 2
+}
+
+resource "contract" "addPasskeySIPA" {
+  artifact = "../../../dist/l1_name_registration/artifacts/AddPasskeySIPA.sol/AddPasskeySIPA.json"
+  source = "src/periphery/AddPasskeySIPA.sol"
+  name = "AddPasskeySIPA"
+  salt = derive
+  args = [var.accountFactory, var.nameRegistry, contracts.namePortal.address]
+}
+
+resource "check" "addPasskeySIPAState" {
+  target = contracts.addPasskeySIPA
+  ACCOUNT_FACTORY = var.accountFactory
+  NAME_REGISTRY = var.nameRegistry
+  NAME_PORTAL = contracts.namePortal.address
+  INTENT = 4
+}
+
+resource "call" "blessDepositSIPA" {
+  signer_role = "nameOwner"
+  target = contracts.sipaFactory
+  method = "blessImplementation"
+  args = [contracts.depositSIPA.address]
+  owner_only = true
+  # blessImplementation calls INTENT() on the implementation.
+  after = [contracts.depositSIPA]
+}
+
+resource "check" "blessDepositSIPAResult" {
+  target = calls.blessDepositSIPA
+  getter = "implementationFor"
+  args = [1]
+  before = var.previousDepositSIPA
+  equals = contracts.depositSIPA.address
+}
+
+resource "call" "blessRegistrationSIPA" {
+  signer_role = "nameOwner"
+  target = contracts.sipaFactory
+  method = "blessImplementation"
+  args = [contracts.registrationSIPA.address]
+  owner_only = true
+  after = [contracts.registrationSIPA]
+}
+
+resource "check" "blessRegistrationSIPAResult" {
+  target = calls.blessRegistrationSIPA
+  getter = "implementationFor"
+  args = [2]
+  before = var.previousRegistrationSIPA
+  equals = contracts.registrationSIPA.address
+}
+
+resource "call" "blessAddPasskeySIPA" {
+  signer_role = "nameOwner"
+  target = contracts.sipaFactory
+  method = "blessImplementation"
+  args = [contracts.addPasskeySIPA.address]
+  owner_only = true
+  after = [contracts.addPasskeySIPA]
+}
+
+resource "check" "blessAddPasskeySIPAResult" {
+  target = calls.blessAddPasskeySIPA
+  getter = "implementationFor"
+  args = [4]
+  before = var.previousAddPasskeySIPA
+  equals = contracts.addPasskeySIPA.address
+}
+
+# The forwarding table. Approval is add-only, so a SIPA on an earlier table stays recognised.
+
+resource "call" "blessTable" {
+  signer_role = "nameOwner"
+  target = contracts.sipaFactory
+  method = "blessTable"
+  args = [var.forwardingTable]
+  owner_only = true
+}
+
+resource "check" "blessTableResult" {
+  target = calls.blessTable
+  getter = "approvedTable"
+  args = [var.forwardingTable]
+  before = false
+  equals = true
+}
+
+# Registration
+
+resource "contract" "namePortal" {
+  artifact = "../../../dist/l1_name_registration/artifacts/NamePortal.sol/NamePortal.json"
+  source = "src/periphery/NamePortal.sol"
+  name = "NamePortal"
+  salt = derive
+  args = [var.nameRegistry, externals.aztecRegistry.address, var.accountFactory]
+}
+
+resource "check" "namePortalState" {
+  target = contracts.namePortal
+  NAME_REGISTRY = var.nameRegistry
+  AZTEC_REGISTRY = externals.aztecRegistry.address
+  ACCOUNT_FACTORY = var.accountFactory
+}
+
+resource "contract" "registrationController" {
+  artifact = "../../../dist/l1_name_registration/artifacts/RegistrationController.sol/RegistrationController.json"
+  source = "src/periphery/RegistrationController.sol"
+  name = "RegistrationController"
+  salt = derive
+  args = [
+    var.nameRegistry,
+    contracts.sipaFactory.address,
+    var.accountFactory,
+    contracts.namePortal.address,
+    externals.feeToken.address,
+    var.registrationMin,
+    var.registrationFee,
+    var.initialBeneficiary,
+  ]
+}
+
+resource "check" "registrationControllerState" {
+  target = contracts.registrationController
+  NAME_REGISTRY = var.nameRegistry
+  SIPA_FACTORY = contracts.sipaFactory.address
+  ACCOUNT_FACTORY = var.accountFactory
+  NAME_PORTAL = contracts.namePortal.address
+  FEE_TOKEN = externals.feeToken.address
+  REGISTRATION_MIN = var.registrationMin
+  REGISTRATION_FEE = var.registrationFee
+}
+
+# Registration fees settle in the fee token, so the FPC funder of the fee token's bridge receives them. The allowlist
+# is add-only: a funder of an earlier bridge stays on it.
+resource "call" "addFeeTokenBeneficiary" {
+  signer_role = "nameOwner"
+  target = contracts.registrationController
+  method = "addBeneficiary"
+  args = [var.feeTokenFunder]
+  owner_only = true
+  # addBeneficiary calls owner() on the NameRegistry.
+  after = [var.nameRegistry]
+}
+
+resource "check" "addFeeTokenBeneficiaryResult" {
+  target = calls.addFeeTokenBeneficiary
+  getter = "isBeneficiary"
+  args = [var.feeTokenFunder]
+  before = false
+  equals = true
+}
+
+resource "call" "setRegistrationController" {
+  signer_role = "nameOwner"
+  target = var.nameRegistry
+  method = "updateRegistrationController"
+  args = [contracts.registrationController.address]
+  owner_only = true
+  # The call makes the controller active. It waits for the controller and for the state that the controller reads:
+  # the NamePortal, the approval of the RegistrationSIPA and of the table, and the metadata pointer of the registry.
+  after = [
+    contracts.registrationController,
+    contracts.namePortal,
+    calls.blessRegistrationSIPA,
+    calls.blessTable,
+    var.nameRegistryWithMetadata,
+  ]
+}
+
+resource "check" "setRegistrationControllerResult" {
+  target = calls.setRegistrationController
+  getter = "registrationController"
+  before = var.previousRegistrationController
+  equals = contracts.registrationController.address
+}
+
+# Resolver
+
+resource "contract" "resolverRelations" {
+  artifact = "../../../dist/l1_resolver/artifacts/PinnedResolverVerifier.sol/RelationsLib.json"
+  source = "src/pinned/PinnedResolverVerifier.sol"
+  name = "RelationsLib"
+  salt = derive
+  args = []
+}
+
+resource "contract" "resolverTranscript" {
+  artifact = "../../../dist/l1_resolver/artifacts/PinnedResolverVerifier.sol/ZKTranscriptLib.json"
+  source = "src/pinned/PinnedResolverVerifier.sol"
+  name = "ZKTranscriptLib"
+  salt = derive
+  args = []
+}
+
+resource "contract" "resolverVerifier" {
+  artifact = "../../../dist/l1_resolver/artifacts/PinnedResolverVerifier.sol/HonkVerifier.json"
+  source = "src/pinned/PinnedResolverVerifier.sol"
+  name = "HonkVerifier"
+  salt = derive
+  args = []
+  libraries = { "src/pinned/PinnedResolverVerifier.sol:RelationsLib" = contracts.resolverRelations.address, "src/pinned/PinnedResolverVerifier.sol:ZKTranscriptLib" = contracts.resolverTranscript.address }
+}
+
+resource "contract" "resolver" {
+  artifact = "../../../dist/l1_resolver/artifacts/Resolver.sol/Resolver.json"
+  source = "src/periphery/Resolver.sol"
+  name = "Resolver"
+  salt = derive
+  args = [
+    var.nameRegistry,
+    contracts.sipaFactory.address,
+    contracts.resolverVerifier.address,
+  ]
+}
+
+resource "check" "resolverState" {
+  target = contracts.resolver
+  NAME_REGISTRY = var.nameRegistry
+  SIPA_FACTORY = contracts.sipaFactory.address
+  VERIFIER = contracts.resolverVerifier.address
+}
+
+resource "call" "setResolver" {
+  signer_role = "nameOwner"
+  target = var.nameRegistry
+  method = "updateResolver"
+  args = [contracts.resolver.address]
+  owner_only = true
+  # The call makes the resolver active. It waits for the resolver and for the state that the resolver reads: the
+  # verifier with its libraries, the approval of the DepositSIPA and of the table, and the metadata pointer of the
+  # registry.
+  after = [
+    contracts.resolver,
+    contracts.resolverVerifier,
+    contracts.resolverRelations,
+    contracts.resolverTranscript,
+    calls.blessDepositSIPA,
+    calls.blessTable,
+    var.nameRegistryWithMetadata,
+  ]
+}
+
+resource "check" "setResolverResult" {
+  target = calls.setResolver
+  getter = "resolver"
+  before = var.previousResolver
+  equals = contracts.resolver.address
+}
+
+# Outputs
+
+output "sipaFactory" {
+  value = contracts.sipaFactory.address
+}
+
+# Each constructor or method below stores the address and does not call it.
+
+execution_assumptions = [
+  {
+    consumer = contracts.registrationSIPA
+    location = "args[0]"
+    reference = var.nameRegistry
+    reason = "RegistrationSIPA.sol: the constructor stores NAME_REGISTRY."
+  },
+  {
+    consumer = contracts.addPasskeySIPA
+    location = "args[0]"
+    reference = var.accountFactory
+    reason = "AddPasskeySIPA.sol: the constructor stores ACCOUNT_FACTORY."
+  },
+  {
+    consumer = contracts.addPasskeySIPA
+    location = "args[1]"
+    reference = var.nameRegistry
+    reason = "AddPasskeySIPA.sol: the constructor stores NAME_REGISTRY."
+  },
+  {
+    consumer = contracts.addPasskeySIPA
+    location = "args[2]"
+    reference = contracts.namePortal.address
+    reason = "AddPasskeySIPA.sol: the constructor stores NAME_PORTAL."
+  },
+  {
+    consumer = contracts.namePortal
+    location = "args[0]"
+    reference = var.nameRegistry
+    reason = "NamePortal.sol: the constructor stores NAME_REGISTRY."
+  },
+  {
+    consumer = contracts.namePortal
+    location = "args[2]"
+    reference = var.accountFactory
+    reason = "NamePortal.sol: the constructor stores ACCOUNT_FACTORY."
+  },
+  {
+    consumer = contracts.registrationController
+    location = "args[0]"
+    reference = var.nameRegistry
+    reason = "RegistrationController.sol: the constructor stores NAME_REGISTRY."
+  },
+  {
+    consumer = contracts.registrationController
+    location = "args[1]"
+    reference = contracts.sipaFactory.address
+    reason = "RegistrationController.sol: the constructor stores SIPA_FACTORY."
+  },
+  {
+    consumer = contracts.registrationController
+    location = "args[2]"
+    reference = var.accountFactory
+    reason = "RegistrationController.sol: the constructor stores ACCOUNT_FACTORY."
+  },
+  {
+    consumer = contracts.registrationController
+    location = "args[3]"
+    reference = contracts.namePortal.address
+    reason = "RegistrationController.sol: the constructor stores NAME_PORTAL."
+  },
+  {
+    consumer = contracts.resolverVerifier
+    location = "libraries.src/pinned/PinnedResolverVerifier.sol:RelationsLib"
+    reference = contracts.resolverRelations.address
+    reason = "PinnedResolverVerifier.sol: the constructor sets numbers only. RelationsLib runs during verification."
+  },
+  {
+    consumer = contracts.resolverVerifier
+    location = "libraries.src/pinned/PinnedResolverVerifier.sol:ZKTranscriptLib"
+    reference = contracts.resolverTranscript.address
+    reason = "PinnedResolverVerifier.sol: the constructor sets numbers only. ZKTranscriptLib runs during verification."
+  },
+  {
+    consumer = contracts.resolver
+    location = "args[0]"
+    reference = var.nameRegistry
+    reason = "Resolver.sol: the constructor stores NAME_REGISTRY."
+  },
+  {
+    consumer = contracts.resolver
+    location = "args[1]"
+    reference = contracts.sipaFactory.address
+    reason = "Resolver.sol: the constructor stores SIPA_FACTORY."
+  },
+  {
+    consumer = contracts.resolver
+    location = "args[2]"
+    reference = contracts.resolverVerifier.address
+    reason = "Resolver.sol: the constructor stores VERIFIER."
+  },
+  {
+    consumer = calls.blessTable
+    location = "args[0]"
+    reference = var.forwardingTable
+    reason = "SIPAFactory.sol: blessTable stores the approval and does not call the table."
+  },
+  {
+    consumer = calls.addFeeTokenBeneficiary
+    location = "args[0]"
+    reference = var.feeTokenFunder
+    reason = "RegistrationController.sol: addBeneficiary stores the address."
+  },
+]

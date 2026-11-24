@@ -65,17 +65,3 @@ resource "aws_iam_role_policy" "db_proxy_secret" {
     { Effect = "Allow", Action = ["kms:Decrypt"], Resource = aws_kms_key.secrets.arn }
   ] })
 }
-
-resource "aws_iam_role" "watcher" {
-  name               = "${local.short}-watcher"
-  assume_role_policy = data.aws_iam_policy_document.ec2_assume.json
-}
-resource "aws_iam_role_policy_attachment" "watcher_ssm" {
-  role       = aws_iam_role.watcher.name
-  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
-}
-# The watcher's inline policy names its L2 parameters, which the runtime selects; the runtime attaches it.
-resource "aws_iam_instance_profile" "watcher" {
-  name = "${local.name}-watcher"
-  role = aws_iam_role.watcher.name
-}

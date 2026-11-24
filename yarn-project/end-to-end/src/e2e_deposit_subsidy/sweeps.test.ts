@@ -28,7 +28,6 @@ import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@oxide/oxide-relayer';
 import { deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
-import { readFileSync } from 'node:fs';
 import { type Address, type Hex, type PublicClient, bytesToHex, createPublicClient, http, parseGwei } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 
@@ -46,7 +45,9 @@ import {
   prepareRegistrationSipa,
 } from '../test_utils/deposit/identity_sweeps.js';
 import {
-  GAS_LADDER,
+  CORNER_RUNG,
+  FIVE_GWEI_RUNG,
+  GAS_ROWS,
   type GasRung,
   type LadderFlow,
   type LadderRelayer,
@@ -55,6 +56,7 @@ import {
   executeAfterRefill,
   executeAtRung,
   expectExecutedOnTheSubsidy,
+  readRootJson,
   rungEthUsd,
 } from '../test_utils/gas_ladder.js';
 import { PINNED_BASE_FEE_TX_FEES } from '../test_utils/l1/gas.js';
@@ -70,11 +72,6 @@ const TOKEN = 10n ** 18n;
  * subsidy's minimum.
  */
 const DEPOSIT_AMOUNT = 2n * TOKEN;
-
-/** Reads the JSON file at `path`, relative to the repository root. */
-function readRootJson(path: string) {
-  return JSON.parse(readFileSync(new URL(`../../../../${path}`, import.meta.url), 'utf8'));
-}
 
 /** The deposit policy of the v6-prod DAI bridge seed. */
 const PRODUCTION_POLICY: Record<'targetRelayerProfit' | 'maxSubsidyPerOperation' | 'minCreditedAmount', string> =
@@ -107,21 +104,8 @@ const TABLE_INTENTS: ForwardingTableIntentFees[] = [
 ];
 const sweepTipOf = (intent: SipaIntent): bigint => TABLE_INTENTS.find(fees => fees.intent === intent)!.sweepTip;
 
-/**
- * The target corner of the subsidy check (`l1-contracts/subsidy-check/flows.py`): a 5 gwei base fee and ETH at $5,000.
- * The check tests each flow there with a 1 token-wei margin, at the gas bounds of its gas row. A written argument and
- * the sampled quote property tests extend that to every lower gas price and ETH price.
- */
-const CORNER_RUNG: GasRung = {
-  name: 'the target corner (5 gwei, ETH $5,000)',
-  baseFeeWei: parseGwei('5'),
-  step: 'hold',
-  ethUsd: 5_000n,
-};
-/** The ladder's 5 gwei rung, at the ladder's ETH price. */
-const FIVE_GWEI_RUNG = GAS_LADDER.find(({ name }) => name === '5 gwei')!;
-/** The ladder's 2 gwei rung, at the ladder's ETH price. */
-const TWO_GWEI_RUNG = GAS_LADDER.find(({ name }) => name === '2 gwei')!;
+/** A rung at 2 gwei, at `LADDER_ETH_USD`, below the corner. */
+const TWO_GWEI_RUNG: GasRung = { name: '2 gwei', baseFeeWei: parseGwei('2') };
 /** The v6-prod sweep gas ceilings, from its seed, so that the suite's subsidy prices a sweep as production does. */
 const SEED_CEILINGS: Record<'deposit' | 'registration' | 'add_passkey', string> = readRootJson(
   'environments/deployments/seeds/v6-prod/name-cores/nc-v6.json',
@@ -131,14 +115,6 @@ const PRODUCTION_CEILINGS: { intent: SipaIntent; gas: bigint }[] = [
   { intent: SipaIntent.Registration, gas: BigInt(SEED_CEILINGS.registration) },
   { intent: SipaIntent.AddPasskey, gas: BigInt(SEED_CEILINGS.add_passkey) },
 ];
-/** A gas row of the subsidy check (`l1-contracts/subsidy-check/gas.json`), for one execution variant. */
-interface GasRow {
-  /** An upper bound on the `gasToCover` that the relayer sends. */
-  coverGas: number;
-  /** An upper bound on `gasToCover` less the gas that the subsidy prices. */
-  unpricedGas: number;
-}
-const GAS_ROWS: Record<string, GasRow> = readRootJson('l1-contracts/subsidy-check/gas.json').rows;
 /**
  * The registration terms of every deployment env: of the 5-token fee, the registration SIPA's sweep fee of 0.5 goes to
  * the relayer and the rest to the allowlisted beneficiary.
@@ -531,8 +507,7 @@ describe('e2e_deposit_subsidy/sweeps', () => {
     TIMEOUT,
   );
 
-  // It empties the pot, so it runs after the cases. The withdrawal ladder's recovery case is red until the withdrawal
-  // subsidy meters the withdrawal, so this is the case that shows the relayer recovers once a pot is funded again.
+  // It empties the pot, so it runs after the cases.
   it(
     `deposit, first sweep at ${FIVE_GWEI_RUNG.name}: the relayer defers on an empty pot and executes once the pot is funded`,
     async () => {

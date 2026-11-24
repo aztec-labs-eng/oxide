@@ -1,0 +1,52 @@
+# CCTP bridge-on-withdraw feature: the escrow factory that swaps a DAI withdrawal to USDC and burns it through CCTP V2
+# for its recipient on another chain. A withdrawal of the DAI Portal pays the escrow address through the Portal's
+# plain withdrawal executor.
+
+mixer = var.mixer
+
+# Tokens, pool and CCTP
+
+resource "external" "dai" {
+  address = var.daiUnderlying
+  code_hash = var.daiCodeHash
+}
+
+resource "external" "usdc" {
+  address = var.usdcAddress
+  code_hash = var.usdcCodeHash
+}
+
+resource "external" "curveThreePool" {
+  address = var.curveThreePoolAddress
+  code_hash = var.curveThreePoolCodeHash
+}
+
+resource "external" "cctpTokenMessenger" {
+  address = var.cctpTokenMessengerAddress
+  code_hash = var.cctpTokenMessengerCodeHash
+}
+
+# Escrow factory: its constructor creates the CCTPBridgeEscrow implementation with its first CREATE. The HyperEVM
+# CCTP forwarder is an address on HyperEVM, so it has no code on this chain.
+
+resource "contract" "cctpBridgeEscrowFactory" {
+  artifact = "../../../../dist/l1_contracts/artifacts/CCTPBridgeEscrowFactory.sol/CCTPBridgeEscrowFactory.json"
+  source = "src/periphery/bridge_on_withdraw_feature/CCTPBridgeEscrowFactory.sol"
+  name = "CCTPBridgeEscrowFactory"
+  salt = derive
+  code_hash = var.cctpBridgeEscrowFactoryCodeHash
+  creation_proof_mode = "pinned_runtime"
+  created_code = [{ getter = "IMPLEMENTATION", create_nonce = 1, code_hash = var.cctpBridgeEscrowFactoryImplementationCodeHash }]
+  args = [
+    externals.dai.address,
+    externals.usdc.address,
+    externals.curveThreePool.address,
+    externals.cctpTokenMessenger.address,
+    var.hyperEvmCctpForwarderAddress,
+  ]
+}
+
+resource "check" "cctpBridgeEscrowFactoryState" {
+  target = contracts.cctpBridgeEscrowFactory
+  DAI = externals.dai.address
+}

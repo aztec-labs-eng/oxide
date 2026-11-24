@@ -4,8 +4,8 @@ A deposit flow is one execution variant (a row of gas.json) of one intent of one
 whose profile is on chain 1. Its fee is the row's sweep tip, and its config is the deposit policy of the row's bridge.
 
 A withdrawal flow is one execution variant of the withdrawals of one bridge with a withdrawal subsidy, in an environment
-whose profile is on chain 1. Its config is the withdrawal pricing of the bridge, and its tip is the relayer tip that a
-wallet puts in each withdrawal (`WITHDRAWAL_TIP`).
+whose profile is on chain 1. Its config is the stablecoin withdrawal pricing of the bridge, and its tip is the relayer
+tip that a wallet puts in each withdrawal (`WITHDRAWAL_TIP`).
 
 The gas row of a flow gives two upper bounds that forge pins: `coverGas`, on the gas that the relayer submits to cover,
 and `unpricedGas`, on that gas less the gas that the subsidy prices.
@@ -37,9 +37,9 @@ GWEI = 10**9
 MAX_PRIORITY_FEE_WEI = oxide_constant("MAX_PRIORITY_FEE_WEI")
 # The highest ETH/USD feed answer (8 decimals) that each flow must be live at. A flow live there is live at every
 # lower ETH price (the lower-price argument of README.md, which the lower-price tests sample).
-ETH_USD_MAX = 5_000 * 10**8
+ETH_USD_MAX = 3_900 * 10**8
 # The transaction gas price that each flow must be live at: a base fee plus the priority fee that the subsidies pay.
-TARGET_WEI = 5 * GWEI + MAX_PRIORITY_FEE_WEI
+TARGET_WEI = 3 * GWEI + MAX_PRIORITY_FEE_WEI
 # The intents that the deposit subsidy model covers. A user operation can make the relayer raise its gas limit, which
 # the liveness argument does not cover, so a routed intent outside this list must have a sweep gas ceiling of 0.
 INTENTS = ("deposit", "registration")
@@ -54,55 +54,25 @@ WITHDRAWAL_ROWS = {
     "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd": "susds",
     "0xbeef088055857739c12cd3765f20b7679def0f51": "steakusdc",
 }
-# The withdrawal flows that the v6-prod withdrawal pricing does not pay at their target. The wallet's tip and the cap
-# (0.25) give the relayer at most 0.35 of the token, and a withdrawal costs 7.68 to 13.29 at the target. At the fork's
-# prices, the simulated payout does not clear the relayer's quoted cost either, so the relayer defers each of them.
-WITHDRAWAL_PRICING_ISSUE = "OX-2447"
-WITHDRAWAL_PRICING_GAPS = (
-    "v6-prod/dai/withdrawal/daiWithdrawalDai",
-    "v6-prod/dai/withdrawal/daiWithdrawalDaiDonated",
-    "v6-prod/dai/withdrawal/daiWithdrawalDaiGasShare",
-    "v6-prod/dai/withdrawal/daiWithdrawalDaiGasShareDonated",
-    "v6-prod/dai/withdrawal/daiWithdrawalDaiSkippedGasShare",
-    "v6-prod/dai/withdrawal/daiWithdrawalDaiSkippedGasShareDonated",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdc",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdcDonated",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdcGasShare",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdcGasShareDonated",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdcSkippedGasShare",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdcSkippedGasShareDonated",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdt",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdtDonated",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdtGasShare",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdtGasShareDonated",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdtSkippedGasShare",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdtSkippedGasShareDonated",
-    "v6-prod/susds/withdrawal/susdsWithdrawalSusds",
-    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsDonated",
-    "v6-prod/dai/withdrawal/daiWithdrawalDaiSkippedGasShareAllButWeth",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdcSkippedGasShareAllButWeth",
-    "v6-prod/dai/withdrawal/daiWithdrawalUsdtSkippedGasShareAllButWeth",
-    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsSkippedGasShare",
-    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsSkippedGasShareDonated",
-    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsSkippedGasShareAllButWeth",
-    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdc",
-    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcDonated",
-    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcSkippedGasShare",
-    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcSkippedGasShareDonated",
-    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcSkippedGasShareAllButWeth",
-)
+# The sUSDS and steakUSDC withdrawal flows, which the v6-prod withdrawal pricing of their bridges does not pay at their
+# target, each with the Linear issue that fixes it. The wallet's tip and the cap (0.25) give the relayer at most 0.35 of
+# the token, and a withdrawal costs 7.84 to 8.40 at the target. At the fork's prices, the simulated payout does not clear
+# the relayer's quoted cost either, so the relayer defers each of them. The sUSDS pricing waits for the value of an sUSDS
+# share. The steakUSDC flows leave more gas unpriced than the tip pays for, so no pricing makes them live.
+WITHDRAWAL_PRICING_GAPS: dict[str, str] = {
+    "v6-prod/susds/withdrawal/susdsWithdrawalSusds": "OX-2495",
+    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsDonated": "OX-2495",
+    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsSkippedGasShare": "OX-2495",
+    "v6-prod/susds/withdrawal/susdsWithdrawalSusdsSkippedGasShareDonated": "OX-2495",
+    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdc": "OX-2496",
+    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcDonated": "OX-2496",
+    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcSkippedGasShare": "OX-2496",
+    "v6-prod/steakusdc/withdrawal/steakusdcWithdrawalSteakusdcSkippedGasShareDonated": "OX-2496",
+}
 # Flows that are not live at their target, each with the Linear issue that fixes it. Its corner test asserts the
 # shortfall, so a fix makes the check fail until its entry goes.
 GAP_FLOWS: dict[str, str] = {
-    # The v6-prod DAI deposit config (a 0.1 DAI profit and a 12 DAI cap) does not pay these flows at their target: the
-    # profit is less than the cost of their unpriced gas, or the cap is less than the cost of their gas.
-    "v6-prod/dai/registration/daiRegistrationFirstSweep": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationSweep": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdc": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationSweepUsdc": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationFirstSweepUsdt": "OX-2405",
-    "v6-prod/dai/registration/daiRegistrationSweepUsdt": "OX-2405",
-    **dict.fromkeys(WITHDRAWAL_PRICING_GAPS, WITHDRAWAL_PRICING_ISSUE),
+    **WITHDRAWAL_PRICING_GAPS,
 }
 
 # Flows whose measured settlement (test/subsidy-check/fork/DepositSubsidy.settlements.fork.t.sol) is not live at
@@ -119,7 +89,7 @@ SETTLEMENT_GAP_FLOWS: dict[str, str] = {
     "v6-prod/dai/registration/daiRegistrationSweepUsdc": "OX-2325",
     "v6-prod/dai/registration/daiRegistrationFirstSweepUsdt": "OX-2325",
     "v6-prod/dai/registration/daiRegistrationSweepUsdt": "OX-2325",
-    **dict.fromkeys(WITHDRAWAL_PRICING_GAPS, WITHDRAWAL_PRICING_ISSUE),
+    **WITHDRAWAL_PRICING_GAPS,
 }
 # The issue of the settlement gaps where the relayer's first gas limit does not confirm, so the relayer raises it.
 GAS_LIMIT_ESCALATION_ISSUE = "OX-2325"
@@ -302,8 +272,8 @@ def withdrawal_flows() -> tuple[list[WithdrawalFlow], list[str], list[str]]:
                 notes.append(f"{where}: no withdrawal subsidy")
                 continue
             pricing = seed.get("policies", {}).get("pricing", {})
-            start = pricing.get("withdrawalSubsidyStartPriceWei")
-            cap = pricing.get("maxSubsidyPerWithdrawal")
+            start = pricing.get("stablecoinWithdrawalSubsidyStartPriceWei")
+            cap = pricing.get("maxSubsidyPerStablecoinWithdrawal")
             if _pending(start) or _pending(cap) or _pending(deployment.get("withdrawalFee")):
                 notes.append(f"{where}: no withdrawal flows (the withdrawal fee or pricing is pending)")
                 continue
@@ -312,8 +282,8 @@ def withdrawal_flows() -> tuple[list[WithdrawalFlow], list[str], list[str]]:
             if key is None:
                 problems.append(f"{where}: no withdrawal gas rows for the token {underlying}. Add them, with pins")
                 continue
-            start = _number(start, f"{bridge.name} withdrawalSubsidyStartPriceWei", problems)
-            cap = _number(cap, f"{bridge.name} maxSubsidyPerWithdrawal", problems)
+            start = _number(start, f"{bridge.name} stablecoinWithdrawalSubsidyStartPriceWei", problems)
+            cap = _number(cap, f"{bridge.name} maxSubsidyPerStablecoinWithdrawal", problems)
             variants = {v: g for v, g in gas.items() if g["row"] == key}
             if not variants:
                 problems.append(f"{where}: no withdrawal gas row in gas.json. Add one, with its forge pin")

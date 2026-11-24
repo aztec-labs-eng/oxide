@@ -278,7 +278,7 @@ describe('e2e_portal_version_relayer', () => {
     'finalizes a withdrawal from portal %i and pays the relayer its tip plus that portal withdrawal subsidy',
     async index => {
       const entry = portals[index];
-      // The withdrawal flow runs at the stub price, as `e2e_withdrawal_subsidy` does.
+      // The withdrawal flow runs at the stub price.
       await setEthUsdPrice(rollupSetup, FEED_ANSWER);
       const { portal } = entry;
       await depositToAlice(rollupSetup, portal, WITHDRAWAL_AMOUNT);
@@ -347,7 +347,7 @@ describe('e2e_portal_version_relayer', () => {
         })),
       );
 
-      // The payer sends both tokens to the one SIPA. The resolver broadcasts one sweep for each funded token, each
+      // The payer sends both tokens to the one SIPA. The wallet broadcasts one sweep for each funded token, each
       // through the deposit subsidy of that token's portal, and each portal's worker executes the sweep it pays out in.
       await setNextL1BaseFee(rollupSetup, GWEI);
       for (const { portal } of portals) {

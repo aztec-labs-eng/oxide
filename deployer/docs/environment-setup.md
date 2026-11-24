@@ -145,7 +145,7 @@ VPC, subnets, NAT, endpoints        one network per environment
 state buckets                       relayer, resolver and TEE Terraform state
 Etherplan bucket, table, KMS key    contract deployment state
 releases bucket and KMS key         the catalog and the manifests
-ECR repositories                    relayer, resolver, registrar, router, build cache
+ECR repositories                    relayer, resolver, snapshot, registrar, router, build cache
 CloudFront, certificate, DNS        serves the manifests at https://<domain>/
 TEE wildcard certificate            for fleet hostnames <fleet-id>.<domain>
 TEE host AMI                        baked by Image Builder on the first apply
@@ -204,7 +204,6 @@ export L1_DEPLOYERS=<l1-deployer-address>
 export PORTAL_OWNER=<portal-owner-address>     # the PortalFactory owner of every bridge factory
 export BRIDGE_MAX_SPEND_WEI=<wei>              # spend cap for one bridge deployment
 export NAME_MAX_SPEND_WEI=<wei>                # spend cap for one name deployment
-export RESOLVER_SDN_URL=<url>                  # sanctions list the resolver checks
 
 corepack yarn deploy seed_aws_params <environment> --vars-only
 ```
@@ -263,7 +262,6 @@ The operations funder tops these up during runs, so keep it funded:
 ```text
 Fleet registrar L1 key          up to 0.5 ETH; pays enclave registrations on the TeeRegistry
 Relayer L1 key                  up to 0.1 ETH
-Resolver watcher L2 account     up to 100 fee asset, bridged
 ```
 
 ## 7. Add the Etherplan backend

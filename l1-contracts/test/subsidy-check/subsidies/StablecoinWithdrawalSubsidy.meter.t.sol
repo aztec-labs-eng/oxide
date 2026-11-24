@@ -4,8 +4,8 @@ pragma solidity >=0.8.27;
 import {Math} from "@oz/utils/math/Math.sol";
 import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsidy.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {USDT} from "@periphery/ThreePoolLib.sol";
-import {WETH} from "@periphery/StablecoinWithdrawalExecutor.sol";
+import {USDT, THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {WETH, LITE_PSM_USDC_POCKET} from "@periphery/StablecoinWithdrawalExecutor.sol";
 import {StablecoinWithdrawalSubsidySetup, SubsidyMath} from "@test/subsidy-check/subsidies/SubsidySetup.sol";
 import {StablecoinWithdrawalSubsidyHarness} from "@test/subsidy-check/subsidies/SubsidyHarnesses.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
@@ -20,6 +20,10 @@ contract StablecoinWithdrawalSubsidyMeterTest is StablecoinWithdrawalSubsidySetu
   uint8 internal constant ROUTE_USDC = 0;
   uint8 internal constant ROUTE_USDT = 1;
   uint8 internal constant ROUTE_DAI = 2;
+  uint256 internal constant ROUTES = 3;
+  uint256 internal constant RECIPIENTS = 5;
+  address internal constant RELAYER = address(0x9E1A);
+  address internal constant RECIPIENT = address(0xBEEF);
 
   struct Relay {
     uint256 frameGas;
@@ -195,6 +199,37 @@ contract StablecoinWithdrawalSubsidyMeterTest is StablecoinWithdrawalSubsidySetu
     assertGt(meter.calldataGas, 0, "the meter prices no calldata");
   }
 
+  function test_GivenEachRouteRecipientGasShareAndCode_ThenTheMeterRefusesOnlyARecipientThatChangesTheGasAfterIt()
+    external
+  {
+    _mockTheRouteBalances();
+    address[RECIPIENTS] memory recipients =
+      [RECIPIENT, RELAYER, address(subsidy), LITE_PSM_USDC_POCKET, address(THREE_POOL)];
+    for (uint256 code = 0; code < 2; code++) {
+      for (uint256 i = 0; i < RECIPIENTS; i++) {
+        address recipient = recipients[i];
+        if (code == 1 && recipient.code.length == 0) {
+          vm.etch(recipient, hex"00");
+        }
+        for (uint8 route = 0; route < ROUTES; route++) {
+          bool aliasesASlot = route == ROUTE_USDC
+            ? recipient == LITE_PSM_USDC_POCKET
+            : route == ROUTE_USDT
+              ? recipient == address(THREE_POOL)
+              : recipient == RELAYER || recipient == address(subsidy);
+          for (uint256 daiForGas = 0; daiForGas < 2; daiForGas++) {
+            bool runsCode = daiForGas > 0 && recipient.code.length > 0;
+            assertEq(
+              _opens(route, recipient, daiForGas),
+              !aliasesASlot && !runsCode,
+              "the meter prices a recipient that changes the gas after it, or refuses one that does not"
+            );
+          }
+        }
+      }
+    }
+  }
+
   function testFuzz_GivenAnyCalldata_ThenTheMeterPricesItAtTheEvmCost(
     bytes memory _suffix,
     uint256 _zeros,
@@ -264,34 +299,61 @@ contract StablecoinWithdrawalSubsidyMeterTest is StablecoinWithdrawalSubsidySetu
     subsidy.exposedRouteGasCeiling(new bytes(length));
   }
 
-  function testFuzz_GivenEachRouteGasShareAndBalance_ThenTheRouteRefundIsTheSlotsThatTheRouteRestores(
+  function testFuzz_GivenEachRouteAndBalance_ThenTheRouteRefundIsTheSlotsThatTheRouteRestores(
     uint128 _daiForGas,
-    uint256 _usdtBalance,
-    uint256 _wethBalance
+    uint256 _usdtBalance
   ) external {
     uint256 usdtBalance = bound(_usdtBalance, 0, 1);
-    uint256 wethBalance = bound(_wethBalance, 0, 1);
     _mockExitExecutorBalance(address(USDT), usdtBalance);
-    _mockExitExecutorBalance(address(WETH), wethBalance);
     uint256 usdtSlot = usdtBalance == 0 ? RESTORED_ZERO_SLOT : RESTORED_SLOT;
-    uint256 share = _daiForGas > 0 ? (wethBalance == 0 ? RESTORED_ZERO_SLOT : RESTORED_SLOT) + RESTORED_SLOT : 0;
 
-    assertEq(subsidy.exposedRouteRefund(_payload(ROUTE_DAI, _daiForGas)), share, "the DAI route restores a slot");
+    assertEq(subsidy.exposedRouteRefund(_payload(ROUTE_DAI, _daiForGas)), 0, "the DAI route restores a slot");
     assertEq(
       subsidy.exposedRouteRefund(_payload(ROUTE_USDC, _daiForGas)),
-      RESTORED_ZERO_SLOT + share,
+      RESTORED_ZERO_SLOT,
       "the USDC route does not restore the PSM allowance"
     );
     assertEq(
       subsidy.exposedRouteRefund(_payload(ROUTE_USDT, _daiForGas)),
-      2 * RESTORED_ZERO_SLOT + usdtSlot + share,
+      2 * RESTORED_ZERO_SLOT + usdtSlot,
       "the USDT route does not restore the 3pool allowance, the 3pool lock and the executor's USDT balance"
     );
   }
 
-  function test_GivenAGasShareToAnExecutorWithNoWeth_ThenTheRouteRefundIsTheWethBalanceAndThePairLock() external {
-    _mockExitExecutorBalance(address(WETH), 0);
-    assertEq(subsidy.exposedRouteRefund(_payload(ROUTE_DAI, 15 ether)), 22_700, "the gas share refunds 22,700");
+  function testFuzz_GivenAnyGasShare_ThenTheGasShareRefundFollowsThePaymentOfTheShare(
+    uint256 _balanceBefore,
+    uint256 _paid,
+    uint256 _wethBalance
+  ) external {
+    uint256 balanceBefore = bound(_balanceBefore, 0, type(uint128).max);
+    uint256 paid = bound(_paid, 1, type(uint128).max);
+    uint256 wethBalance = bound(_wethBalance, 0, 1);
+    _mockExitExecutorBalance(address(WETH), wethBalance);
+
+    vm.deal(RECIPIENT, balanceBefore);
+    assertEq(
+      subsidy.exposedGasShareRefund(_gasShareMeter(true, balanceBefore)), 0, "a skipped gas share subtracts a refund"
+    );
+
+    vm.deal(RECIPIENT, balanceBefore + paid);
+    assertEq(
+      subsidy.exposedGasShareRefund(_gasShareMeter(true, balanceBefore)),
+      (wethBalance == 0 ? RESTORED_ZERO_SLOT : RESTORED_SLOT) + RESTORED_SLOT,
+      "a paid gas share does not subtract the WETH balance and the pair lock"
+    );
+    assertEq(
+      subsidy.exposedGasShareRefund(_gasShareMeter(false, balanceBefore)),
+      0,
+      "a withdrawal with no gas share subtracts a gas-share refund"
+    );
+  }
+
+  function test_GivenAGasShare_ThenTheMeterRecordsTheRecipientAndItsEthBalance() external {
+    vm.deal(RECIPIENT, 7);
+    StablecoinWithdrawalSubsidy.Meter memory meter = _opened(_payload(ROUTE_DAI, 1));
+    assertTrue(meter.gasShare, "the meter does not mark the gas share");
+    assertEq(meter.gasShareRecipient, RECIPIENT, "the meter loses the recipient of the gas share");
+    assertEq(meter.gasShareRecipientBalance, 7, "the meter loses the ETH balance of the recipient");
   }
 
   function testFuzz_GivenARouteRefund_ThenThePricedGasSubtractsItWithTheProtocolRefunds(
@@ -321,6 +383,30 @@ contract StablecoinWithdrawalSubsidyMeterTest is StablecoinWithdrawalSubsidySetu
     }
   }
 
+  function _mockTheRouteBalances() internal {
+    _mockExitExecutorBalance(address(USDT), 0);
+  }
+
+  function _opens(uint8 _route, address _recipient, uint256 _daiForGas) internal returns (bool) {
+    return _opened(_payloadTo(_route, _recipient, _daiForGas)).relayerTransaction;
+  }
+
+  function _opened(bytes memory _userPayload) internal returns (StablecoinWithdrawalSubsidy.Meter memory) {
+    executor.set(true, false, address(token), 0);
+    vm.prank(address(executor), RELAYER);
+    return subsidy.exposedOpenMeter(0, _userPayload);
+  }
+
+  function _gasShareMeter(bool _gasShare, uint256 _balanceBefore)
+    internal
+    pure
+    returns (StablecoinWithdrawalSubsidy.Meter memory meter)
+  {
+    meter.gasShare = _gasShare;
+    meter.gasShareRecipient = RECIPIENT;
+    meter.gasShareRecipientBalance = _balanceBefore;
+  }
+
   function _mockExitExecutorBalance(address _token, uint256 _balance) internal {
     vm.etch(_token, hex"00");
     vm.mockCall(_token, abi.encodeWithSelector(USDT.balanceOf.selector, EXIT_EXECUTOR), abi.encode(_balance));
@@ -348,8 +434,11 @@ contract StablecoinWithdrawalSubsidyMeterTest is StablecoinWithdrawalSubsidySetu
   }
 
   function _payload(uint8 _route, uint256 _daiForGas) internal pure returns (bytes memory) {
-    return abi.encodePacked(
-      _route, address(0xBEEF), uint128(_daiForGas), uint128(1), keccak256("recovery"), uint128(0.1 ether)
-    );
+    return _payloadTo(_route, RECIPIENT, _daiForGas);
+  }
+
+  function _payloadTo(uint8 _route, address _recipient, uint256 _daiForGas) internal pure returns (bytes memory) {
+    return
+      abi.encodePacked(_route, _recipient, uint128(_daiForGas), uint128(1), keccak256("recovery"), uint128(0.1 ether));
   }
 }

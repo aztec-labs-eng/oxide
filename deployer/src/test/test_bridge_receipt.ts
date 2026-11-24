@@ -1,15 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import {
-  copyFileSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -161,6 +152,7 @@ function fixture(t: { after(fn: () => void): void }) {
   const rerun = {
     ...receipt,
     sourceCommit: 'd'.repeat(40),
+    workspace: 'dev',
     l2Deployment: { ...receipt.l2Deployment, action: 'reused', txHash: undefined },
   };
   return { catalog, output, objects, stored, invoke, publish, receipt, rerun, factory };
@@ -196,6 +188,11 @@ test('a bridge publishes its first bridge revision once and reruns reuse it', t 
   assert.equal(again.status, 0, again.stderr);
   assert.deepEqual(JSON.parse(again.stdout), ref);
   assert.equal(objects().length, count, 'a rerun publishes nothing');
+  for (const workspace of ['devnext', 'dev__brg-other']) {
+    const invalid = publish({ ...rerun, workspace }, rerun.sourceCommit);
+    assert.notEqual(invalid.status, 0);
+    assert.match(invalid.stderr, /workspace differs from bridge identity/);
+  }
 
   // A rebuilt token artifact with the same class keeps the first artifact pinned.
   const rebuilt = {
@@ -241,10 +238,16 @@ test('a bridge publishes its first bridge revision once and reruns reuse it', t 
   assert.match(missingSeed.stderr, /NoSuchKey|get-object/);
   // The Portal, its verifiers and the token come from the seed's bridge factory and the checked-in token metadata.
   for (const [value, message] of [
-    [{ ...rerun, frozenNotesRefundVkSha256: '7'.repeat(64) }, /bridge frozenNotesRefundVkSha256 differs from its bridge factory/],
+    [
+      { ...rerun, frozenNotesRefundVkSha256: '7'.repeat(64) },
+      /bridge frozenNotesRefundVkSha256 differs from its bridge factory/,
+    ],
     [{ ...rerun, portalFactory: `0x${'9'.repeat(40)}` }, /bridge portalFactory differs from its bridge factory/],
     [
-      { ...rerun, l2Deployment: { ...rerun.l2Deployment, immutables: { ...rerun.l2Deployment.immutables, symbol: 'X' } } },
+      {
+        ...rerun,
+        l2Deployment: { ...rerun.l2Deployment, immutables: { ...rerun.l2Deployment.immutables, symbol: 'X' } },
+      },
       /L2 token metadata differs from the checked-in seed/,
     ],
     [
@@ -280,10 +283,14 @@ test('a periphery change publishes a revision that keeps the fixed facts and ret
   assert.equal(none.status, 0, none.stderr);
   assert.equal(existsSync(path.join(output, 'current-bridge-ref.json')), false);
 
-  const first = JSON.parse(publish(receipt, receipt.sourceCommit).stdout);
+  const ownerCalls = { setFlowPricing0: { address: receipt.withdrawalSubsidy, transactions: [`0x${'1'.repeat(64)}`] } };
+  const first = JSON.parse(publish({ ...receipt, ownerCalls }, receipt.sourceCommit).stdout);
   const executor = `0x${'5'.repeat(40)}`;
   const revised = {
     ...rerun,
+    ownerCalls: {
+      setFlowPricing0: { address: createdWithdrawalSubsidy(executor), transactions: [`0x${'2'.repeat(64)}`] },
+    },
     plainWithdrawalExecutor: executor,
     withdrawalSubsidy: createdWithdrawalSubsidy(executor),
     peripheryDeployment: {
@@ -300,6 +307,7 @@ test('a periphery change publishes a revision that keeps the fixed facts and ret
   const revision = stored(ref.path);
   const original = stored(first.path);
   assert.equal(revision.plainWithdrawalExecutor, executor);
+  assert.deepEqual(revision.ownerCalls, revised.ownerCalls);
   assert.equal(revision.sourceCommit, rerun.sourceCommit);
   assert.deepEqual(revision.previous, first);
   assert.deepEqual(revision.retiredExecutors, [
@@ -312,6 +320,19 @@ test('a periphery change publishes a revision that keeps the fixed facts and ret
   assert.equal(revision.anchorSha256, original.anchorSha256);
   assert.deepEqual(revision.l2Deployment, original.l2Deployment, 'the first run stays the token evidence');
   assert.deepEqual(revision.requires, original.requires);
+
+  const repriced = {
+    ...revised,
+    ownerCalls: { setFlowPricing0: { ...revised.ownerCalls.setFlowPricing0, transactions: [`0x${'3'.repeat(64)}`] } },
+  };
+  const configured = publish(repriced, rerun.sourceCommit);
+  assert.equal(configured.status, 0, configured.stderr);
+  const configuredRef = JSON.parse(configured.stdout);
+  assert.notDeepEqual(configuredRef, ref);
+  assert.deepEqual(stored(configuredRef.path).ownerCalls, repriced.ownerCalls);
+  const repeated = publish(repriced, rerun.sourceCommit);
+  assert.equal(repeated.status, 0, repeated.stderr);
+  assert.deepEqual(JSON.parse(repeated.stdout), configuredRef);
 
   // The Portal does not bind the FPC funder, so a new funder is a periphery revision.
   const funder = `0x${'7'.repeat(40)}`;
@@ -450,7 +471,10 @@ test('a bridge plan for a deployed bridge may redeploy only periphery contracts'
     resource('contract:stablecoinWithdrawalSubsidy', 'deploy'),
   ]);
   assert.equal(stablecoin.status, 0, stablecoin.stderr);
-  assert.match(stablecoin.stdout, /deploying contract:stablecoinWithdrawalExecutor, contract:stablecoinWithdrawalSubsidy$/m);
+  assert.match(
+    stablecoin.stdout,
+    /deploying contract:stablecoinWithdrawalExecutor, contract:stablecoinWithdrawalSubsidy$/m,
+  );
   // The plain withdrawal executor creates its withdrawal subsidy, so the project has no resource for it.
   const subsidy = check([...reuse, resource('contract:withdrawalSubsidy', 'deploy')]);
   assert.notEqual(subsidy.status, 0);
@@ -474,7 +498,6 @@ test('a bridge plan for a deployed bridge may redeploy only periphery contracts'
   const otherPortal = check(reuse, `0x${'9'.repeat(40)}`);
   assert.notEqual(otherPortal.status, 0);
   assert.match(otherPortal.stderr, /another Portal/);
-
 });
 
 test('a new ClaimFPC is a periphery revision with a new FPC funder', async t => {
@@ -488,7 +511,10 @@ test('a new ClaimFPC is a periphery revision with a new FPC funder', async t => 
   const stale = publish(rerun, rerun.sourceCommit);
   assert.notEqual(stale.status, 0);
   assert.match(stale.stderr, /bridge receipt ClaimFPC differs from the checked-in seed/);
-  const forged = publish({ ...rerun, claimFpc: { ...claimFpc, beneficiary: `0x${'7'.repeat(64)}` } }, rerun.sourceCommit);
+  const forged = publish(
+    { ...rerun, claimFpc: { ...claimFpc, beneficiary: `0x${'7'.repeat(64)}` } },
+    rerun.sourceCommit,
+  );
   assert.notEqual(forged.status, 0);
   assert.match(forged.stderr, /bridge receipt ClaimFPC differs from the checked-in seed/);
 
@@ -515,7 +541,11 @@ test('a new ClaimFPC is a periphery revision with a new FPC funder', async t => 
 test('a bridge published while the ClaimFPC was fixed keeps its first ClaimFPC in its anchor', async t => {
   const { catalog, stored, publish, receipt, rerun, factory } = fixture(t);
   const factoryRef = factory().ref;
-  const legacyClaimFpc = { beneficiary: `0x${'7'.repeat(64)}`, classId: `0x${'8'.repeat(64)}`, salt: `0x${'9'.repeat(64)}` };
+  const legacyClaimFpc = {
+    beneficiary: `0x${'7'.repeat(64)}`,
+    classId: `0x${'8'.repeat(64)}`,
+    salt: `0x${'9'.repeat(64)}`,
+  };
   const { stage: _stage, environment: _environment, bridgeId: _bridgeId, ...body } = receipt;
   // A record as the earlier code wrote it: no password hash, no legacyClaimFpc.
   const first = catalog.addRecord(bridgeUnit, 'brg-v1', {

@@ -18,7 +18,7 @@ This README uses the terms of [subsidy.md](../../engineering-design-docs/subsidy
 - **Live**: the payout is at least the required payout. The subsidy rounds down and the executor rounds up, so the tests keep a margin of 1 token-wei. Without it, the payout can be 1 token-wei short.
 - **Flow**: one SIPA sweep that a relayer sends on mainnet. It is one operation (a deposit or a registration) from one token, in one state of the SIPA (for example, a first sweep or a resweep), with the fee and the config of one forwarding-table row. A withdrawal flow is one withdrawal of a bridge on mainnet: one output token, with or without a gas share, in one state of the executor, with the wallet tip and the withdrawal pricing of the bridge.
 - **Wallet tip**: the relayer tip that a wallet puts in each plain withdrawal, from the user's funds: 0.10 of the bridge's token (`flows.WITHDRAWAL_TIP`). The wallets do not change it with the gas price. Each withdrawal flow pays this tip.
-- **Target**: the prices at which each flow must be live: a 5 gwei base fee, a 0.1 gwei priority fee, and ETH at $5,000.
+- **Target**: the prices at which each flow must be live: a 3 gwei base fee, a 0.1 gwei priority fee, and ETH at $3,900.
 - **Known gap**: a property that a subsidy does not meet today. It has a Linear issue, and a test with `Gap_OX<issue>_` in its name that passes while the gap is there. A fix makes this test fail, so the fix must also remove the gap test and the gap's entry.
 
 ## Pricing tests
@@ -49,11 +49,13 @@ The deposit subsidy measures the gas of its own call, and calculates the rest of
 
 `SubsidyFarmSafety.sol` sends each caller shape through the real contracts. Only a [relayer transaction](../../engineering-design-docs/subsidy.md#relayer-transaction) may draw from the pot. Every other shape must leave the pot unchanged. A shape whose operation still runs must run it, and a shape that the subsidy refuses must revert. Each shape changes one thing from the relayer transaction, so a subsidy that drops that check pays it, unless another contract makes the same check.
 
-To give a subsidy the property, inherit `SubsidyFarmSafety` in its test contract and implement the hooks (see `DepositSubsidy.farmSafety.t.sol`). A shape that only this subsidy has is a hook value. Then name the two tests of the property in the subsidy's entry.
+`SubsidyFarmSafety.sol` also tests the payment: with a cap below the quote, a relayer transaction draws exactly the cap. A change to the transfer does not change the quote, so only this test finds it.
+
+To give a subsidy the property, inherit `SubsidyFarmSafety` in its test contract and implement the hooks (see `DepositSubsidy.farmSafety.t.sol`). A shape that only this subsidy has is a hook value. Then name the two tests of the property and the payment test (`registry.EXACT_PAYMENT`) in the subsidy's entry.
 
 ## Withdrawal meter
 
-The withdrawal subsidy measures the gas of its own call, which forwards the withdrawal to the portal, and calculates the rest of the relayer transaction. The user payload of a withdrawal selects a payout route: DAI, USDC or USDT, with or without an ETH gas share. The meter takes the ceiling of the route and subtracts the refunds of the slots that the route restores. `StablecoinWithdrawalSubsidy.meter.t.sol` shows that the priced gas is at most the gas that the transaction is charged, that the ceiling of the route limits it, that each route subtracts its refunds, and that the meter prices calldata at the EVM cost. `StablecoinWithdrawalSubsidy.farmSafety.t.sol` gives it the farm-safety property. The withdrawal flows have gas rows, corner tests and settlements, as the deposit flows do. `StablecoinWithdrawalSubsidy.routes.fork.t.sol` relays the states that have no gas row. A recipient that makes refunds or that is the relayer makes the subsidy price more gas than the transaction is charged, which is a known gap.
+The withdrawal subsidy measures the gas of its own call, which forwards the withdrawal to the portal, and calculates the rest of the relayer transaction. The user payload of a withdrawal selects a payout route: DAI, USDC or USDT, with or without an ETH gas share. The meter takes the ceiling of the route and subtracts the refunds of the slots that the route restores. It subtracts the refunds of a gas share only when the executor paid the share. `StablecoinWithdrawalSubsidy.meter.t.sol` shows that the priced gas is at most the gas that the transaction is charged, that the ceiling of the route limits it, that each route subtracts its refunds, and that the meter prices calldata at the EVM cost. `StablecoinWithdrawalSubsidy.farmSafety.t.sol` gives it the farm-safety property. The withdrawal flows have gas rows, corner tests and settlements, as the deposit flows do. `StablecoinWithdrawalSubsidy.routes.fork.t.sol` relays the states that have no gas row. The subsidy does not pay a withdrawal whose recipient changes the refunds or the payment after the meter. [Gas refunds](../src/periphery/README.md#gas-refunds) lists these recipients.
 
 ## Write a property test
 
@@ -71,7 +73,7 @@ The same argument holds for the migration subsidy, with no fee, and for the with
 
 ## Gas rows
 
-`gas.json` has one row for each execution variant of a deposit sweep: its token, and a first sweep or a resweep. It also has one row for each execution variant of a withdrawal: its bridge, its output token, a gas share that the executor pays or skips, and an executor that holds a donation of the bridge token, USDT and WETH, or of all but WETH with a skipped share. Each row has two upper bounds: `coverGas` on `gasToCover`, and `unpricedGas` on `profitCoveredGas`. `test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol` and `StablecoinWithdrawalSubsidy.gasRows.fork.t.sol` measure each row on a pinned mainnet fork, and fails when a bound is below the measurement or too far above it. `states.json` lists the variants, so a new variant with no row fails the check.
+`gas.json` has one row for each execution variant of a deposit sweep: its token, and a first sweep or a resweep. It also has one row for each execution variant of a withdrawal: its bridge, its output token, a gas share that the executor pays or skips, and an executor that holds a donation of the bridge token, USDT and WETH. Each row has two upper bounds: `coverGas` on `gasToCover`, and `unpricedGas` on `profitCoveredGas`. `test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol` and `StablecoinWithdrawalSubsidy.gasRows.fork.t.sol` measure each row on a pinned mainnet fork, and fails when a bound is below the measurement or too far above it. `states.json` lists the variants, so a new variant with no row fails the check.
 
 About the measurements:
 
@@ -79,7 +81,7 @@ About the measurements:
 - Each fork suite runs with `forge-config: default.isolate = true`, so forge runs each call as its own transaction: it charges the base gas, the calldata gas and the cold accounts as the chain does, and the transaction gas is the gas used less the capped refund. Without isolation, an account that the test touched before the relay stays warm, because `vm.cool` makes only the storage cold. `setUp` fails when the suite does not run isolated.
 - The chain cover of a row is the transaction gas plus `relayerCalldataPadding`.
 - The bounds assume that the relayer's first gas limit, 3/2 of the gas used, succeeds ([Evaluation sequence](../../engineering-design-docs/relayer.md#evaluation-sequence)). The settlements check this.
-- The withdrawal executor can hold the bridge token, USDT and WETH when a withdrawal runs, because anyone can send tokens to it. These variants have their own rows (`donated`). With a skipped gas share, the subsidy still subtracts the refund of the executor's WETH balance, so an executor that holds all but WETH has its own rows.
+- The withdrawal executor can hold the bridge token, USDT and WETH when a withdrawal runs, because anyone can send tokens to it. These variants have their own rows (`donated`).
 - A withdrawal with a zero tip and a USDC withdrawal that leaves PSM dust are not variants. A withdrawal pays the wallet tip, which is more than zero. The dust changes only the amount of the tip transfer.
 - A USDC or USDT sweep of a SIPA that already holds DAI is not a variant (`idleDai`). It occurs only when someone sends DAI to the SIPA outside the intended deposit flow, and it is safe: the subsidy prices less gas than the sweep uses, so the pot pays less and no relayer gains.
 

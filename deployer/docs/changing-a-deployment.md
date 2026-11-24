@@ -2,6 +2,8 @@
 
 Most changes start in git: a seed value or some code. Merge the change to `main`, then rerun Deploy Oxide with the same tag. Units that did not change are reused. Units that did change get a new record, and the deployment gets a new record that points at them.
 
+The contract root uses the environment workspace even when the public deployment ID changes. Retained units keep their creation evidence. New unit IDs can replace stable module roles; retained accounts and forwarding-table IDs keep their permanent addresses. Migrate an existing deployment-scoped state separately before the first run with this root.
+
 A change that touches a value fixed for the life of an ID needs a new ID instead. The [deployment model](deployment-model.md#links) lists those values.
 
 ```text
@@ -73,7 +75,7 @@ Oxide later to record it.
 ```jsonc
 // environments/deployments/seeds/<environment>/bridges/brg-dai001.json
 "policies": {
-  "pricing": { … }      // withdrawal, refund and prover subsidies
+  "pricing": { … }      // plain withdrawal, stablecoin withdrawal, refund and prover subsidies
 }
 ```
 
@@ -318,7 +320,7 @@ new record: [feature, deployment]
 unchanged: everything else
 ```
 
-Rerun Deploy Oxide with the same tag and the same `features`, or use the route in [Add a feature to a deployment](#add-a-feature-to-a-deployment) that does not rebuild the other units. The feature deploys the changed contracts and keeps the others. A migration subsidy setting changes no contract: the deployer configuration script sends the new values. Another Etherplan project, another L2 or another bridge for a role needs a new feature ID.
+Rerun Deploy Oxide with the same tag and the same `features`, or use the route in [Add a feature to a deployment](#add-a-feature-to-a-deployment) that does not rebuild the other units. The feature deploys the changed contracts and keeps the others. A migration subsidy setting changes no contract: a checked owner call in the deployment root sends the new values. Another Etherplan project, another L2 or another bridge for a role needs a new feature ID.
 
 ## OperationExecutor code of a migration feature
 

@@ -75,6 +75,11 @@ apply_project() { # project mixer vars calls; mirrors deployer/bash/names/apply_
   done
   node deployer/dist/cli.js run_etherplan plan etherplan/$project $W "${pvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null
   node deployer/dist/cli.js review_names_plan $project $plan | jq -c '.changes | map("\(.action) \(.id)")'
+  # A rerun continues an unfinished saved plan with the inputs that the plan holds; they must give the same spec.
+  local spec; spec=$(jq -r .specHash $plan)
+  node deployer/dist/cli.js names_resumed_plan_inputs $project $plan "$OUT/resumed.ethpvars" > /dev/null
+  node deployer/dist/cli.js run_etherplan plan etherplan/$project $W "${pvars[@]}" --var-file "$OUT/resumed.ethpvars" > /dev/null
+  check "$(jq -r .specHash $plan)" "$spec" "$project: the saved plan holds the inputs of its spec"
   node deployer/dist/cli.js run_etherplan apply etherplan/$project $W "${pvars[@]}" --var-file "$OUT/previous.ethpvars" > /dev/null
   node deployer/dist/cli.js run_etherplan plan etherplan/$project $W "${pvars[@]}" > /dev/null
   node deployer/dist/cli.js verify_names_repeat_plan $project $plan
@@ -90,14 +95,14 @@ beneficiary = "$1"
 VARS
 }
 fees='{"deposit":{"sweepTip":"250000","beneficiaryFee":"0"},"registration":{"sweepTip":"500000","beneficiaryFee":"0"}}'
-write_rows() { # recorded.json key=token:portal... ; the code that set_forwarding_rows runs
+write_rows() { # recorded.json key=token:portal... ; the legacy rehearsal writer; production rows are checked root calls
   local recorded=$1; shift
   node --input-type=module -e "
     import { readFileSync } from 'node:fs';
     import { createPublicClient, createWalletClient, http } from 'viem';
     import { privateKeyToAccount } from 'viem/accounts';
     import { foundry } from 'viem/chains';
-    import { writeRows } from '$ROOT/deployer/dist/forwarding_table/forwarding_table.js';
+    import { writeRows } from '$ROOT/deployer/rehearsal/names/row_writer.mjs';
     const recorded = JSON.parse(readFileSync(process.argv[1], 'utf8'));
     const intents = JSON.parse(process.argv[2]);
     const transport = http('$ETH_RPC_URL');

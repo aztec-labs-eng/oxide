@@ -142,6 +142,9 @@ FARM_SAFETY = (
     "testFuzz_GivenAnyCaller_ThenOnlyARelayerTransactionDrawsFromThePot",
     "test_GivenEachCaller_ThenOnlyARelayerTransactionDrawsFromThePot",
 )
+# The exact payment: with a cap below the quote, a relayer transaction draws exactly the cap. Each test contract that
+# inherits SubsidyFarmSafety has it.
+EXACT_PAYMENT = "testFuzz_GivenACapBelowTheQuote_ThenARelayerTransactionDrawsExactlyTheCap"
 NO_FARM_SAFETY = {
     "MigrationSubsidy": "It pays a profit to the relayer on purpose, so a relayer gains from its own migration. Its "
     "eligibility tests are in MigrationSubsidy.farmSafety.t.sol until OX-2438 gives it the property.",
@@ -291,6 +294,7 @@ SUBSIDIES = {
                 DEPOSIT_FARM_SAFETY,
                 "DepositSubsidyFarmSafetyTest",
                 *FARM_SAFETY,
+                EXACT_PAYMENT,
                 "test_GivenACreditAtTheMinimum_ThenTheRelayIsPaidAsWithNoMinimumAndOneTokenWeiBelowIsNot",
             ),
             *suite(
@@ -438,14 +442,16 @@ SUBSIDIES = {
                 "test_GivenAnUnpricedRefund_ThenThePricedGasIsAboveTheChargedGas",
                 "testFuzz_GivenACeiling_ThenThePricedGasIsAtMostTheCeilingPlusTheFreshBalanceGas",
                 "testFuzz_GivenARelayerTransaction_ThenTheMeterKeepsTheExecutorContext",
+                "test_GivenEachRouteRecipientGasShareAndCode_ThenTheMeterRefusesOnlyARecipientThatChangesTheGasAfterIt",
                 "testFuzz_GivenAnyCalldata_ThenTheMeterPricesItAtTheEvmCost",
                 "test_GivenEachLengthOfAPartialWord_ThenTheMeterPricesTheCalldataAtTheEvmCost",
                 "test_GivenZeroPaddedCalldata_ThenTheMeterPricesEachZeroByteAtTheEvmCost",
                 "test_GivenEachRouteAndGasShare_ThenTheMeterTakesTheCeilingOfTheRoute",
                 "testFuzz_GivenAnyPayload_ThenTheCeilingFollowsItsRouteAndGasShare",
                 "testFuzz_GivenAPayloadOfAnotherLength_ThenTheMeterReverts",
-                "testFuzz_GivenEachRouteGasShareAndBalance_ThenTheRouteRefundIsTheSlotsThatTheRouteRestores",
-                "test_GivenAGasShareToAnExecutorWithNoWeth_ThenTheRouteRefundIsTheWethBalanceAndThePairLock",
+                "testFuzz_GivenEachRouteAndBalance_ThenTheRouteRefundIsTheSlotsThatTheRouteRestores",
+                "testFuzz_GivenAnyGasShare_ThenTheGasShareRefundFollowsThePaymentOfTheShare",
+                "test_GivenAGasShare_ThenTheMeterRecordsTheRecipientAndItsEthBalance",
                 "testFuzz_GivenARouteRefund_ThenThePricedGasSubtractsItWithTheProtocolRefunds",
             ),
             *suite(
@@ -471,12 +477,23 @@ SUBSIDIES = {
                 "StablecoinWithdrawalSubsidyOperationExecutorHoldsTokenTest",
                 "test_GivenAnOperationExecutorThatHoldsTheToken_ThenTheSubsidyPaysItsGas",
             ),
-            *suite(WITHDRAWAL_FARM_SAFETY, "StablecoinWithdrawalSubsidyFarmSafetyTest", *FARM_SAFETY),
+            *suite(WITHDRAWAL_FARM_SAFETY, "StablecoinWithdrawalSubsidyFarmSafetyTest", *FARM_SAFETY, EXACT_PAYMENT),
             *suite(
                 WITHDRAWAL_ROUTES_FORK,
                 "StablecoinWithdrawalSubsidyRoutesForkTest",
                 "test_GivenTheUsdcRouteWithPsmDust_ThenTheSubsidyPaysItsGas",
                 "test_GivenAZeroTip_ThenTheSubsidyUnderpaysOnlyTheSlotThatTheTipWrites",
+            ),
+            *suite(
+                WITHDRAWAL_ROUTES_FORK,
+                "StablecoinWithdrawalSubsidyRouteRecipientForkTest",
+                "test_GivenAGasShareToARecipientThatMakesARefund_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction",
+                "test_GivenAGasShareToADelegatedEoa_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction",
+                "test_GivenARecipientWithCodeAndNoGasShare_ThenTheSubsidyPaysItsGas",
+                "test_GivenTheRelayerAsTheRecipientOfUsdc_ThenTheSubsidyPaysItsGas",
+                "test_GivenThePotAsTheRecipient_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction",
+                "test_GivenThePsmPocketAsTheRecipientOfUsdc_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction",
+                "test_GivenThe3poolAsTheRecipientOfUsdtAndDonations_ThenTheSubsidyPricesAtMostTheGasOfTheTransaction",
             ),
             *WITHDRAWAL_GAS_ROW_PINS,
             *LIVE_WITHDRAWAL_FLOW_TESTS,
@@ -485,16 +502,6 @@ SUBSIDIES = {
         gaps=(
             *GAP_WITHDRAWAL_FLOW_TESTS,
             *WITHDRAWAL_SETTLEMENT_GAP_TESTS,
-            Gap(
-                "OX-2413",
-                f"{WITHDRAWAL_ROUTES_FORK}:StablecoinWithdrawalSubsidyRouteRecipientGapForkTest."
-                "test_Gap_OX2413_GivenAGasShareToARecipientThatMakesARefund_ThenTheSubsidyPricesThatRefund",
-            ),
-            Gap(
-                "OX-2413",
-                f"{WITHDRAWAL_ROUTES_FORK}:StablecoinWithdrawalSubsidyRouteRecipientGapForkTest."
-                "test_Gap_OX2413_GivenTheRelayerAsTheRecipient_ThenTheSubsidyPricesTheTailThatTheWithdrawalWarms",
-            ),
         ),
     ),
     "PlainWithdrawalSubsidy": Exempt(

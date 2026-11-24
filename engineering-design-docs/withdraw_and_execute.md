@@ -126,8 +126,11 @@ The user payload picks the output token: the portal's asset, or USDC or USDT on 
 The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee), then pays `relayerTip` in the portal's asset to the relayer-named recipient, and pays the remainder to `recipient`. All of this occurs in one L1 transaction.
 A relayer sends the withdrawal to the withdrawal subsidy that the executor created. The subsidy forwards it to the portal and pays the relayer's gas, with the gas of the swap and of the gas share, up to a gas ceiling for each output token.
 Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly, which the withdrawal subsidy does not pay.
+The subsidy also does not pay a withdrawal whose recipient can change the gas that the subsidy calculates: a gas share to a recipient with code, and a recipient that is the relayer, the subsidy, or the pool that the output token comes from. Such a withdrawal still runs, and the relayer gets only `relayerTip`.
 
 On mainnet, the payload can also ask for a gas share of at most 50 DAI, so that a new L1 address can pay for its first transactions. The executor swaps the gas share to ETH on a fixed Uniswap pool and sends the ETH to `recipient` in the same transaction. The swap must give at least the ETH/USD feed value less 2%. If it gives less, the executor does not swap and pays that DAI with the remainder. If the feed price is not valid or not recent, the withdrawal reverts and stays pending until the feed price is valid again or the recovery account redirects it.
+
+A wallet sets `minOut` from a quote, which simulates the executor's `execute` as the portal calls it. The quote prices a gas share that the executor does not swap now as swapped, so that `minOut` stays valid if the swap gives enough ETH at finalization.
 
 If the payout fails, for example because the swap fails or `recipient` does not accept ETH, the withdrawal stays pending. The account that the payload commits to can sign a recovery of a pending withdrawal that names a new recipient, and anyone can send it. The recovery does not need a failed payout first. The executor then pays the portal's asset to that recipient, with no tip and no subsidy.
 

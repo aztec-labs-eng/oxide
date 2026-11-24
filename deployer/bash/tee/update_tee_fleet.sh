@@ -6,7 +6,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../../.." && pwd -P)
 fleet_id=$1
 output_dir=$2
-bash "$root/deployer/bash/tee/prepare_tee_tfvars.sh" platform "$fleet_id" "$output_dir"
+bash "$root/deployer/bash/tee/prepare_tee_tfvars.sh" services "$fleet_id" "$output_dir"
 changes="$output_dir/changes.json"
 [[ $(jq -r .first "$changes") == false ]] || { echo 'Update needs an existing current.json' >&2; exit 1; }
 host_changed=$(jq -r .host "$changes")

@@ -7,6 +7,7 @@ import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
+import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsidy.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {RelayedExit} from "@test/periphery/RelayedExit.sol";
 import {SubsidyFarmSafety} from "@test/subsidy-check/subsidies/SubsidyFarmSafety.sol";
@@ -18,7 +19,8 @@ contract PassThroughExecutor is IExecutor {
 contract StablecoinWithdrawalSubsidyFarmSafetyTest is RelayedExit, SubsidyFarmSafety {
   uint256 internal constant TIP_RECIPIENT_IS_NOT_THE_EXECUTOR = 0;
   uint256 internal constant EXIT_OF_ANOTHER_EXECUTOR = 1;
-  uint256 internal constant OWN_SHAPES = 2;
+  uint256 internal constant RECIPIENT_IS_THE_RELAYER = 2;
+  uint256 internal constant OWN_SHAPES = 3;
 
   WithdrawParams[2] internal leaves;
   bytes32[2] internal leafHashes;
@@ -51,6 +53,14 @@ contract StablecoinWithdrawalSubsidyFarmSafetyTest is RelayedExit, SubsidyFarmSa
 
   function _relayFee() internal pure override returns (uint256) {
     return RELAYED_WITHDRAWAL_TIP;
+  }
+
+  function _capEachPayment(uint256 _cap) internal override {
+    (uint256 startPriceWei,) = stablecoinWithdrawalSubsidy.$pricing();
+    vm.prank(OWNER);
+    stablecoinWithdrawalSubsidy.setPricing(
+      StablecoinWithdrawalSubsidy.Pricing({startPriceWei: startPriceWei, maxSubsidy: _cap})
+    );
   }
 
   function _stage(uint256 _seed) internal override {
@@ -135,7 +145,30 @@ contract StablecoinWithdrawalSubsidyFarmSafetyTest is RelayedExit, SubsidyFarmSa
     if (_shape == TIP_RECIPIENT_IS_NOT_THE_EXECUTOR) {
       return _send(_caller, address(operationExecutor), _outer(_relayCall(_caller, 0), _payoutToken()));
     }
+    if (_shape == RECIPIENT_IS_THE_RELAYER) {
+      return _sendExitToTheRelayer(_caller);
+    }
     return _sendExitOfAnotherExecutor(_caller);
+  }
+
+  function _sendExitToTheRelayer(address _caller) internal returns (bool ok) {
+    WithdrawParams memory p =
+      _relayedWithdrawalParams(_caller, 0, keccak256(abi.encode("relayerRecipientWithdrawal", seed)));
+    (bytes32[] memory path, bytes32 root) = _pathAndRoot(_messageHash(p), 0, RELAYED_WITHDRAWAL_PATH_DEPTH);
+    _insertRelayedWithdrawalRoot(root);
+    IOxidePortal.WithdrawArgs memory args = _relayedWithdrawArgs(p, path, address(operationExecutor));
+    uint256 callerBefore = underlying.balanceOf(_caller);
+
+    ok =
+      _send(_caller, address(operationExecutor), _outer(abi.encodeCall(IOxidePortal.withdraw, (args)), _payoutToken()));
+
+    assertTrue(ok, "a withdrawal to the relayer did not run");
+    assertTrue(portal.$isWithdrawalSpent(p.withdrawalId), "a withdrawal to the relayer did not land");
+    assertEq(
+      underlying.balanceOf(_caller) - callerBefore,
+      p.amount - p.proverTip - stablecoinWithdrawalFee,
+      "the relayer did not get the withdrawal and its tip, and nothing more"
+    );
   }
 
   function _sendExitOfAnotherExecutor(address _caller) internal returns (bool) {

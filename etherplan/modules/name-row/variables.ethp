@@ -1,0 +1,59 @@
+variable "mixer" {
+  type = string
+  description = "The mixer of the name-core that the row belongs to."
+}
+
+variable "owner" {
+  type = address
+}
+
+# The Portal of the row: an output of its portal module.
+variable "portal" {
+  type = address
+}
+
+variable "constructorPortal" {
+  type = address
+}
+
+# The channel's OperationExecutor: an output of the channel module.
+variable "operationExecutor" {
+  type = address
+}
+
+# The SIPAFactory of the name-core: an output of its module.
+variable "sipaFactory" {
+  type = address
+}
+
+variable "token" {
+  type = address
+  description = "The underlying token of the row's Portal."
+}
+
+variable "rollupVersion" {
+  type = string
+  description = "The forwarding table's rollup version; the row's Portal is on it."
+}
+
+variable "priceFeedAddress" {
+  type = address
+}
+
+variable "priceFeedCodeHash" {
+  type = bytes32
+}
+
+variable "depositConfig" {
+  type = list(string)
+  description = "The target relayer profit, the maximum subsidy for each operation and the minimum credited amount."
+}
+
+variable "previousDepositConfig" {
+  type = list(string)
+}
+
+variable "sweepGasCeilings" {
+  type = any
+  description = "One field for each intent with a ceiling. Each field holds the intent number, the gas and the previous gas."
+}

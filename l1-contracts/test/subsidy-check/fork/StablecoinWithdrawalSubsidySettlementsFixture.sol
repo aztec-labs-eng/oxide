@@ -20,9 +20,9 @@ interface IShares {
 }
 
 abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWithdrawalSubsidyGasRowsFixture {
-  uint256 internal constant BASE_FEE = 5 gwei;
+  uint256 internal constant BASE_FEE = 3 gwei;
   uint256 internal constant TIP = OxideConstants.MAX_PRIORITY_FEE_WEI;
-  uint256 internal constant CORNER_USD_PER_ETH = 5000e8;
+  uint256 internal constant CORNER_USD_PER_ETH = 3900e8;
   uint256 internal constant FEED_TO_TOKEN_WEI = 1e10;
   uint256 internal constant PRICED_GAS_PRICE_STEP = 0.01 gwei;
 
@@ -78,8 +78,8 @@ abstract contract StablecoinWithdrawalSubsidySettlementsFixture is StablecoinWit
   function _seedPricing(string memory _bridge) internal view returns (StablecoinWithdrawalSubsidy.Pricing memory) {
     string memory json = _bridgeSeed(_bridge);
     return StablecoinWithdrawalSubsidy.Pricing({
-      startPriceWei: vm.parseJsonUint(json, ".policies.pricing.withdrawalSubsidyStartPriceWei"),
-      maxSubsidy: vm.parseJsonUint(json, ".policies.pricing.maxSubsidyPerWithdrawal")
+      startPriceWei: vm.parseJsonUint(json, ".policies.pricing.stablecoinWithdrawalSubsidyStartPriceWei"),
+      maxSubsidy: vm.parseJsonUint(json, ".policies.pricing.maxSubsidyPerStablecoinWithdrawal")
     });
   }
 

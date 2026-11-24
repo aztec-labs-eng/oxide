@@ -13,8 +13,8 @@ import {IOperationExecutor} from "./interfaces/IOperationExecutor.sol";
 import {AggregatorV3Interface} from "./interfaces/AggregatorV3Interface.sol";
 import {EthUsdMinOutLib} from "./EthUsdMinOutLib.sol";
 import {StablecoinWithdrawalPayloadLib} from "./StablecoinWithdrawalPayloadLib.sol";
-import {USDT} from "./ThreePoolLib.sol";
-import {WETH} from "./StablecoinWithdrawalExecutor.sol";
+import {USDT, THREE_POOL} from "./ThreePoolLib.sol";
+import {WETH, LITE_PSM_USDC_POCKET} from "./StablecoinWithdrawalExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
@@ -42,6 +42,9 @@ contract StablecoinWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     uint256 calldataGas;
     uint256 ceiling;
     uint256 routeRefund;
+    bool gasShare;
+    address gasShareRecipient;
+    uint256 gasShareRecipientBalance;
   }
 
   address public immutable PORTAL;
@@ -62,7 +65,7 @@ contract StablecoinWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
   // This doesn't open a farm vector because we measure the gas precisely and we reimburse only that precise value.
   // This just caps the damage a relayer is able to inflict on the subsidy by padding calldata.
   // solhint-enable oxide/no-comments
-  uint256 public constant WITHDRAWAL_GAS_CEILING = 295_000;
+  uint256 public constant WITHDRAWAL_GAS_CEILING = 296_000;
   uint256 public constant USDC_ROUTE_GAS_CEILING = 345_000;
   uint256 public constant USDT_ROUTE_GAS_CEILING = 410_000;
   uint256 public constant GAS_SHARE_GAS_CEILING = 115_000;
@@ -136,6 +139,7 @@ contract StablecoinWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
       return 0;
     }
     uint256 tokenWeiPerEth = _tokenWeiPerEth();
+    meter.routeRefund += _gasShareRefund(meter);
     meter.frameGas = meter.startGas - gasleft();
 
     subsidy = _quoteSubsidy(_pricedGas(meter), tokenWeiPerEth);
@@ -161,14 +165,36 @@ contract StablecoinWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
     if (!context.direct || address(context.payoutToken) != address(TOKEN)) {
       return meter;
     }
+    StablecoinWithdrawalPayloadLib.UserPayload memory payload = StablecoinWithdrawalPayloadLib.decode(_userPayload);
+    if (_refusesRecipient(payload)) {
+      return meter;
+    }
     meter.relayerTransaction = true;
     meter.executorStartedEmpty = context.startedEmpty;
     meter.executorHeadGas = context.headGas;
     meter.calldataGas = _calldataGas();
     meter.exitExecutorStartedEmpty = TOKEN.balanceOf(EXECUTOR) == 0;
-    StablecoinWithdrawalPayloadLib.UserPayload memory payload = StablecoinWithdrawalPayloadLib.decode(_userPayload);
     meter.ceiling = _routeGasCeiling(payload);
     meter.routeRefund = _routeRefund(payload);
+    if (payload.daiForGas > 0) {
+      meter.gasShare = true;
+      meter.gasShareRecipient = payload.recipient;
+      meter.gasShareRecipientBalance = payload.recipient.balance;
+    }
+  }
+
+  function _refusesRecipient(StablecoinWithdrawalPayloadLib.UserPayload memory _payload) internal view returns (bool) {
+    address recipient = _payload.recipient;
+    if (_payload.daiForGas > 0 && recipient.code.length > 0) {
+      return true;
+    }
+    if (_payload.route == StablecoinWithdrawalPayloadLib.ROUTE_USDC) {
+      return recipient == LITE_PSM_USDC_POCKET;
+    }
+    if (_payload.route == StablecoinWithdrawalPayloadLib.ROUTE_USDT) {
+      return recipient == address(THREE_POOL);
+    }
+    return recipient == tx.origin || recipient == address(this);
   }
 
   function _routeRefund(StablecoinWithdrawalPayloadLib.UserPayload memory _payload)
@@ -182,10 +208,13 @@ contract StablecoinWithdrawalSubsidy is Ownable, ReentrancyGuardTransient {
       refund = 2 * RESTORED_ZERO_SLOT_REFUND
         + (USDT.balanceOf(EXECUTOR) == 0 ? RESTORED_ZERO_SLOT_REFUND : RESTORED_SLOT_REFUND);
     }
-    if (_payload.daiForGas > 0) {
-      refund += (WETH.balanceOf(EXECUTOR) == 0 ? RESTORED_ZERO_SLOT_REFUND : RESTORED_SLOT_REFUND)
-        + RESTORED_SLOT_REFUND;
+  }
+
+  function _gasShareRefund(Meter memory _meter) internal view returns (uint256) {
+    if (!_meter.gasShare || _meter.gasShareRecipient.balance <= _meter.gasShareRecipientBalance) {
+      return 0;
     }
+    return (WETH.balanceOf(EXECUTOR) == 0 ? RESTORED_ZERO_SLOT_REFUND : RESTORED_SLOT_REFUND) + RESTORED_SLOT_REFUND;
   }
 
   function _routeGasCeiling(StablecoinWithdrawalPayloadLib.UserPayload memory _payload)

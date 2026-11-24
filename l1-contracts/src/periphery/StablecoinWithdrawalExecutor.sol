@@ -27,6 +27,7 @@ import {IMakerPsm} from "@periphery/interfaces/IMakerPsm.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 IMakerPsm constant LITE_PSM_USDC = IMakerPsm(0xf6e72Db5454dd049d0788e411b06CfAF16853042);
+address constant LITE_PSM_USDC_POCKET = 0x37305B1cD40574E4C5Ce33f8e8306Be057fD7341;
 IWETH9 constant WETH = IWETH9(0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2);
 IUniswapV2Pair constant DAI_WETH_PAIR = IUniswapV2Pair(0xA478c2975Ab1Ea89e8196811F51A7B7Ade33eB11);
 

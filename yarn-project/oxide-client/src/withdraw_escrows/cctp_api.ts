@@ -2,55 +2,25 @@ import { CctpBridgeRoute } from '@oxide/l1-contracts/cctp_bridge_on_withdraw.js'
 
 import type { Hex } from 'viem';
 
+import {
+  CCTP_ETHEREUM_DOMAIN,
+  type CctpApiOptions,
+  type CctpFee,
+  cctpGet,
+  fetchCctpFees as fetchFees,
+} from '../quotes/providers/cctp_api.js';
 import type { CctpBridgeDestination } from './cctp_bridge.js';
 
-/** Circle's CCTP API (Iris) on mainnet. */
-export const CCTP_API_URL = 'https://iris-api.circle.com';
-// Every bridge escrow burns on Ethereum. Sepolia has the same domain.
-const CCTP_ETHEREUM_DOMAIN = 0;
+export { CCTP_API_URL, type CctpApiOptions, type CctpFee } from '../quotes/providers/cctp_api.js';
 
-const CCTP_API_TIMEOUT_MS = 10_000;
-
-export type CctpApiOptions = {
-  /** Default `CCTP_API_URL`. */
-  baseUrl?: string;
-};
-
-/** An entry of `GET /v2/burn/USDC/fees`. */
-export type CctpFee = {
-  finalityThreshold: number;
-  /** Basis points of the burn amount. Can be fractional. */
-  minimumFee: number;
-  /** Forwarding Service fee in USDC units (6 decimals), by gas price tier. Absent where Circle does not forward. */
-  forwardFee?: { low: bigint; med: bigint; high: bigint };
-};
-
-export async function fetchCctpFees(
+export function fetchCctpFees(
   destination: Pick<CctpBridgeDestination, 'domain' | 'route'>,
   options: CctpApiOptions = {},
 ): Promise<CctpFee[]> {
-  const hyperCoreDeposit = destination.route === CctpBridgeRoute.HyperCoreSpot ? '&hyperCoreDeposit=true' : '';
-  const response = await cctpGet(
-    `/v2/burn/USDC/fees/${CCTP_ETHEREUM_DOMAIN}/${destination.domain}?forward=true${hyperCoreDeposit}`,
+  return fetchFees(
+    { domain: destination.domain, hyperCoreDeposit: destination.route === CctpBridgeRoute.HyperCoreSpot },
     options,
   );
-  if (!response.ok) {
-    throw new Error(`CCTP fees returned ${response.status}`);
-  }
-  const body = (await response.json()) as {
-    finalityThreshold: number;
-    minimumFee: number;
-    forwardFee?: { low: number; med: number; high: number };
-  }[];
-  return body.map(({ finalityThreshold, minimumFee, forwardFee }) => ({
-    finalityThreshold,
-    minimumFee,
-    forwardFee: forwardFee && {
-      low: BigInt(forwardFee.low),
-      med: BigInt(forwardFee.med),
-      high: BigInt(forwardFee.high),
-    },
-  }));
 }
 
 /** The fields of a `GET /v2/messages` entry that track a forwarded burn. */
@@ -80,8 +50,4 @@ export async function fetchCctpMessages(txHash: Hex, options: CctpApiOptions = {
     forwardErrorCode: message.forwardErrorCode ?? null,
     delayReason: message.delayReason ?? null,
   }));
-}
-
-function cctpGet(path: string, options: CctpApiOptions): Promise<Response> {
-  return fetch(`${options.baseUrl ?? CCTP_API_URL}${path}`, { signal: AbortSignal.timeout(CCTP_API_TIMEOUT_MS) });
 }

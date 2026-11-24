@@ -2,7 +2,7 @@ import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { OperationExecutorAbi, TestERC20Abi } from '@oxide/l1-contracts';
-import { MAX_FEE_HEADROOM_PERCENT, gasCostInToken } from '@oxide/oxide-client/l1_operation_quote.js';
+import { gasCostInToken } from '@oxide/oxide-client/l1_operation_quote.js';
 
 import { expect } from '@jest/globals';
 import {
@@ -15,9 +15,6 @@ import {
 } from 'viem';
 
 import { FEED_DECIMALS } from './price_feed_stub.js';
-
-/** The relayer's fee ceiling is the base fee plus this headroom, in basis points, plus the tip. */
-export const MAX_FEE_HEADROOM_BPS = MAX_FEE_HEADROOM_PERCENT * 100n;
 
 /** The gas of any L1 transaction, before its calldata and execution. */
 export const INTRINSIC_TX_GAS = 21_000n;

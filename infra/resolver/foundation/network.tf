@@ -26,10 +26,6 @@ resource "aws_security_group" "gateway" {
   name   = "${local.name}-gateway"
   vpc_id = local.network.vpc_id
 }
-resource "aws_security_group" "watcher" {
-  name   = "${local.name}-watcher"
-  vpc_id = local.network.vpc_id
-}
 resource "aws_security_group" "proxy" {
   name   = "${local.name}-proxy"
   vpc_id = local.network.vpc_id
@@ -48,7 +44,7 @@ resource "aws_security_group" "bootstrap" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "https" {
-  for_each          = { gateway = aws_security_group.gateway.id, watcher = aws_security_group.watcher.id, bootstrap = aws_security_group.bootstrap.id }
+  for_each          = { gateway = aws_security_group.gateway.id, bootstrap = aws_security_group.bootstrap.id }
   security_group_id = each.value
   ip_protocol       = "tcp"
   from_port         = 443
@@ -56,7 +52,7 @@ resource "aws_vpc_security_group_egress_rule" "https" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 resource "aws_vpc_security_group_egress_rule" "app_proxy" {
-  for_each                     = { gateway = aws_security_group.gateway.id, watcher = aws_security_group.watcher.id }
+  for_each                     = { gateway = aws_security_group.gateway.id }
   security_group_id            = each.value
   ip_protocol                  = "tcp"
   from_port                    = 5432
@@ -64,7 +60,7 @@ resource "aws_vpc_security_group_egress_rule" "app_proxy" {
   referenced_security_group_id = aws_security_group.proxy.id
 }
 resource "aws_vpc_security_group_ingress_rule" "proxy_app" {
-  for_each                     = { gateway = aws_security_group.gateway.id, watcher = aws_security_group.watcher.id }
+  for_each                     = { gateway = aws_security_group.gateway.id }
   security_group_id            = aws_security_group.proxy.id
   ip_protocol                  = "tcp"
   from_port                    = 5432
@@ -135,7 +131,7 @@ locals {
 }
 
 resource "aws_vpc_security_group_egress_rule" "otel_collector" {
-  for_each                     = { gateway = aws_security_group.gateway.id, watcher = aws_security_group.watcher.id }
+  for_each                     = { gateway = aws_security_group.gateway.id }
   security_group_id            = each.value
   referenced_security_group_id = data.aws_ssm_parameter.otel_collector_security_group_id.insecure_value
   ip_protocol                  = "tcp"

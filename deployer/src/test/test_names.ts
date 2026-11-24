@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
 import type { BridgeReceipt } from '../bridge/bridge_receipt.js';
+import { readSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { root } from '../lib/commands.js';
 import { type Requires, publishRevision, requireAnchor } from '../lib/unit_record.js';
-import { type AccountsBody, accountsUnit } from '../names/accounts.js';
+import { type AccountsBody, accountsUnit, readAccounts } from '../names/accounts.js';
 import {
   namesPlanInputs,
   requirePermanentAccountsContracts,
@@ -16,6 +18,7 @@ import {
 } from '../names/common.js';
 import {
   executorResource,
+  nameCoreInputs,
   nameCoreSeed,
   nameCoreUnit,
   parseNameCoreSeedDocument,
@@ -131,6 +134,86 @@ function units() {
     tableRef,
   };
 }
+
+test('a new name-core on retained pipeline accounts uses the recorded services as its before values', t => {
+  const f = units();
+  const accounts = readAccounts(f.store, f.accountsRef);
+  const seed = { ...fees, sweepGasCeilings };
+  const seedFile = path.join(root, 'environments/deployments/seeds/dev/name-cores/nc-next.json');
+  const originalExists = fs.existsSync;
+  const originalRead = fs.readFileSync;
+  t.mock.method(
+    fs,
+    'existsSync',
+    (file: Parameters<typeof existsSync>[0]) => file === seedFile || originalExists(file),
+  );
+  t.mock.method(fs, 'readFileSync', ((...args: Parameters<typeof readFileSync>) =>
+    args[0] === seedFile
+      ? Buffer.from(JSON.stringify({ deployment: seed }))
+      : originalRead(...args)) as typeof readFileSync);
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  const document = readSeedDocument('dev', 'example', 'bfc-v1');
+  const previous = f.nameCoreCandidate().contracts;
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-name-core-handover-'));
+  const environment = { PATH: process.env.PATH, ETH_RPC_URL: process.env.ETH_RPC_URL };
+  t.after(() => {
+    for (const [key, value] of Object.entries(environment)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const responses = {
+    [`codehash ${seed.feeTokenAddress}`]: seed.feeTokenCodeHash,
+    [`call ${accounts.contracts.nameRegistry} registrationController()(address)`]: previous.registrationController,
+    [`call ${accounts.contracts.nameRegistry} resolver()(address)`]: previous.resolver,
+  };
+  writeFileSync(
+    path.join(directory, 'cast'),
+    `#!/usr/bin/env node
+const responses = ${JSON.stringify(responses)};
+const key = process.argv.slice(2, process.argv[2] === 'call' ? 5 : 4).join(' ');
+if (!(key in responses)) process.exit(2);
+console.log(responses[key]);
+`,
+    { mode: 0o755 },
+  );
+  Object.assign(process.env, {
+    PATH: `${directory}${path.delimiter}${environment.PATH ?? ''}`,
+    ETH_RPC_URL: 'http://127.0.0.1:1',
+  });
+  const prepared = nameCoreInputs(
+    'dev',
+    'nc-next',
+    'main',
+    {
+      variables: { accounts: { main: { owner, existing: null } } },
+      identity: { kind: accounts.kind, id: accounts.id, anchorSha256: accounts.anchorSha256 },
+      selection: { previous: f.accountsRef },
+    } as Parameters<typeof nameCoreInputs>[3],
+    {
+      id: 'ftb-v1',
+      variables: { owner },
+      rows: {
+        dai: { token: seed.feeTokenAddress, portal, intents: { registration: { sweepTip: '1', beneficiaryFee: '0' } } },
+      },
+    } as unknown as Parameters<typeof nameCoreInputs>[4],
+    {
+      dai: {
+        document,
+        variables: { portalCodeHash: hex('1', 64), txAmountCap: document.deployment.txAmountCap },
+        fpcFunder: hex('a', 40),
+      },
+    } as unknown as Parameters<typeof nameCoreInputs>[5],
+    f.store,
+  );
+  assert.equal(prepared.variables.previousRegistrationController, previous.registrationController.toLowerCase());
+  assert.equal(prepared.variables.previousResolver, previous.resolver.toLowerCase());
+});
 
 test('the name-core seed holds the fee token, the registration terms and the sweep gas ceilings', () => {
   const seed = { ...fees, sweepGasCeilings };

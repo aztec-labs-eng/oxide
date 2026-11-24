@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { resolve } from '../lib/aws_param_helpers.js';
-import { address, bytes32, output, parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
+import { address, bytes32, output, parseJson, record, requireValue, stringField } from '../lib/commands.js';
 import { catalogPath, publishCatalogFile } from '../lib/s3_catalog_store.js';
 import { type UnitKind, parseUnitId } from '../lib/unit_id.js';
 import { unitDirectory } from '../lib/unit_record.js';
@@ -62,50 +62,6 @@ export function domainOwner(environment: string): string {
     'DOMAIN_OWNER',
     address,
   );
-}
-
-export type ReleaseOutput = { chainId: number; genesisHash: string; addresses: Record<string, string> };
-
-// The addresses an Etherplan project's state records, checked against the live chain.
-export function releaseAddresses(project: string, workspace: string, rpcUrl: string): ReleaseOutput {
-  requireValue(/^[a-z][a-z0-9-]*$/.test(project), 'invalid Etherplan project');
-  requireValue(/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(workspace), 'invalid Etherplan workspace');
-  const directory = path.join(root, 'etherplan', project);
-  const etherplan = path.join(root, 'node_modules/etherplan/dist/cli.js');
-  const backend = output('bash', [
-    path.join(root, 'deployer/bash/etherplan/etherplan_backend_config.sh'),
-    project,
-    workspace,
-  ]);
-  if (backend) process.env.AWS_REGION = output('jq', ['-er', '.region', backend]);
-  const raw = output(
-    process.execPath,
-    [etherplan, 'output', '--workspace', workspace, ...(backend ? ['--backend', backend] : [])],
-    directory,
-  );
-  const result = record(parseJson(raw, `${project} output`), `${project} output`);
-  const chain = record(result.chain, `${project} chain`);
-  const chainId = Number(chain.id);
-  const genesisHash = stringField(chain.genesisHash, `${project} genesis hash`, bytes32);
-  const addresses = Object.fromEntries(
-    Object.entries(record(result.addresses, `${project} addresses`)).map(([id, value]) => [
-      id,
-      stringField(value, `${project} ${id}`, address),
-    ]),
-  );
-  requireValue(
-    Number.isInteger(chainId) && chainId === Number(output('cast', ['chain-id', '--rpc-url', rpcUrl])),
-    `${project} state belongs to another L1 chain`,
-  );
-  requireValue(
-    genesisHash.toLowerCase() === output('cast', ['block', '0', '--field', 'hash', '--rpc-url', rpcUrl]).toLowerCase(),
-    `${project} state belongs to another L1 genesis block`,
-  );
-  return { chainId, genesisHash, addresses };
-}
-
-export function contractAddress(release: ReleaseOutput, id: string): string {
-  return stringField(release.addresses[`contract:${id}`], `contract:${id}`, address);
 }
 
 export function liveCodeHash(at: string, rpcUrl: string): string {
@@ -278,6 +234,29 @@ export function repointVariable(project: NameProject, id: string): string | unde
   if (project !== 'name-core') return undefined;
   const row = /^call:(setDepositConfig_[a-z][a-z0-9]*|setSweepGasCeiling_[a-z][a-z0-9]*_[a-z_]+)$/.exec(id);
   return row ? `previous${row[1]!.slice('set'.length)}` : undefined;
+}
+
+// names_resumed_plan_inputs PROJECT PLAN_JSON OUTPUT_VARS: the plan phase gave an unfinished saved plan again
+// (run_etherplan). A new plan cannot give the inputs of that plan, because the calls that the interrupted apply sent
+// conflict no more. The saved plan has, for each repoint call, the value that the call expects before it. Apply
+// refuses the saved plan when these values do not give the spec of the plan.
+export function namesResumedPlanInputs(args: string[]): void {
+  const [project, file, out, ...extra] = args;
+  requireValue(
+    project && file && out && extra.length === 0 && (nameProjects as readonly string[]).includes(project),
+    'usage: names_resumed_plan_inputs {accounts|name-core|forwarding-table} PLAN_JSON OUTPUT_VARS',
+  );
+  const values: Json = {};
+  for (const resource of planResources(file)) {
+    const variable = repointVariable(project as NameProject, String(resource.id));
+    if (!variable) continue;
+    const before = record(resource.before ?? {}, `${String(resource.id)} value before the call`);
+    requireValue('expected' in before, `${String(resource.id)} has no value before the call in the saved plan`);
+    values[variable] = before.expected;
+  }
+  writeFileSync(out, ethpvars(values), { mode: 0o600 });
+  writeFileSync(`${out}.json`, `${JSON.stringify(values, null, 2)}\n`, { mode: 0o600 });
+  console.log(JSON.stringify(values, null, 2));
 }
 
 function lower(value: unknown): unknown {

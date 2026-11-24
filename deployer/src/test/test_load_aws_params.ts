@@ -48,7 +48,7 @@ writeFileSync(
     [`${prefix}/RELEASE_BUCKET`]: { Value: 'releases-bucket', Type: 'String' },
     [`${prefix}/PORTAL_OWNER`]: { Value: '0x1111111111111111111111111111111111111111', Type: 'String' },
     [`${prefix}/L2_DEPLOYER_SECRET`]: { Value: 'wrong-store', Type: 'SecureString' },
-    [`${prefix}/RESOLVER_SDN_URL`]: { Value: 'REPLACE_ME', Type: 'String' },
+    [`${prefix}/L1_DEPLOYERS`]: { Value: 'REPLACE_ME', Type: 'String' },
   }),
 );
 writeFileSync(
@@ -177,8 +177,8 @@ test('Terraform vars use SSM; secrets use Secrets Manager and are masked in GitH
 });
 
 test('missing, placeholder, and unknown inputs fail; optional vars stay unset', () => {
-  assert.match(load(['BRIDGE_MAX_SPEND_WEI']).stderr, /Missing deployment input: BRIDGE_MAX_SPEND_WEI/);
-  assert.match(load(['RESOLVER_SDN_URL']).stderr, /empty or placeholder/);
+  assert.match(load(['DEPLOYMENT_MAX_SPEND_WEI']).stderr, /Missing deployment input: DEPLOYMENT_MAX_SPEND_WEI/);
+  assert.match(load(['L1_DEPLOYERS']).stderr, /empty or placeholder/);
   assert.match(load(['NOT_IN_CATALOG']).stderr, /Unknown deployment input/);
   assert.match(load(['L1_RPC_URL'], { FAKE_ACCOUNT: '111111111111' }).stderr, /expected 537528034684/);
   const optional = load(['RELAYER_ALLOW_UNPROFITABLE'], { UNIT_ID: 'rly-v1' });
@@ -190,11 +190,20 @@ test('relayer policy lists load from unit SSM parameters', () => {
   const before = readFileSync(ssm, 'utf8');
   try {
     const values = JSON.parse(before);
-    values[`${prefix}/rly-v1/RELAYER_PAYOUT_TOKENS`] = { Value: '0x1111111111111111111111111111111111111111', Type: 'String' };
-    values[`${prefix}/rly-v1/RELAYER_EXCLUDE_PORTALS`] = { Value: '0x2222222222222222222222222222222222222222', Type: 'String' };
+    values[`${prefix}/rly-v1/RELAYER_PAYOUT_TOKENS`] = {
+      Value: '0x1111111111111111111111111111111111111111',
+      Type: 'String',
+    };
+    values[`${prefix}/rly-v1/RELAYER_EXCLUDE_PORTALS`] = {
+      Value: '0x2222222222222222222222222222222222222222',
+      Type: 'String',
+    };
     writeFileSync(ssm, JSON.stringify(values));
-    const result = source(['RELAYER_PAYOUT_TOKENS', 'RELAYER_EXCLUDE_PORTALS'],
-      ['RELAYER_PAYOUT_TOKENS', 'RELAYER_EXCLUDE_PORTALS'], { UNIT_ID: 'rly-v1' });
+    const result = source(
+      ['RELAYER_PAYOUT_TOKENS', 'RELAYER_EXCLUDE_PORTALS'],
+      ['RELAYER_PAYOUT_TOKENS', 'RELAYER_EXCLUDE_PORTALS'],
+      { UNIT_ID: 'rly-v1' },
+    );
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout), {
       RELAYER_PAYOUT_TOKENS: '0x1111111111111111111111111111111111111111',

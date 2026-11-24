@@ -1,15 +1,12 @@
 import type { Hex } from 'viem';
 
+import { type AcrossApiOptions, acrossFetch } from '../quotes/providers/across_api.js';
 import type { AcrossBridgeQuoteArgs } from './across_bridge.js';
 import { swappedAtPeg } from './escrow_withdrawal.js';
 
-export const ACROSS_API_URL = 'https://app.across.to/api';
-const ACROSS_ORIGIN_CHAIN_ID = 1;
+export { ACROSS_API_URL, type AcrossApiOptions } from '../quotes/providers/across_api.js';
 
-export type AcrossApiOptions = {
-  /** Default `ACROSS_API_URL`. */
-  baseUrl?: string;
-};
+const ACROSS_ORIGIN_CHAIN_ID = 1;
 
 /** Amounts are in Across input token units. */
 export type AcrossFees = {
@@ -89,12 +86,6 @@ function requiredTxHash(status: string, txHash: Hex | null | undefined): Hex {
     throw new Error(`Across deposit status is ${status} but has no transaction hash`);
   }
   return txHash;
-}
-
-const ACROSS_API_TIMEOUT_MS = 10_000;
-
-function acrossFetch(path: string, options: AcrossApiOptions): Promise<Response> {
-  return fetch(`${options.baseUrl ?? ACROSS_API_URL}${path}`, { signal: AbortSignal.timeout(ACROSS_API_TIMEOUT_MS) });
 }
 
 async function checkedJson(name: string, response: Response): Promise<unknown> {

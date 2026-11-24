@@ -114,4 +114,15 @@ describe('lifi', () => {
     expect(() => lifi.open({ ...open, refundTo: zeroAddress })).toThrow(/refundTo must not be zero/);
     expect(() => lifi.open({ ...open, expiryWindow: open.fillWindow })).toThrow(/must be longer than fillWindow/);
   });
+
+  test('a 32-byte output token and recipient go into the order as they are', () => {
+    const solanaMint = `0x${'ab'.repeat(32)}` as const;
+    const solanaWallet = `0x${'cd'.repeat(32)}` as const;
+    const data = lifi
+      .open({ ...open, outputToken: solanaMint, recipient: solanaWallet })
+      .encode({ amount: 7n, recipient: zeroAddress });
+    expect(decodeFunctionData({ abi: LifiIntentAdapterAbi, data })).toMatchObject({
+      args: [{ outputToken: solanaMint, recipient: solanaWallet }],
+    });
+  });
 });

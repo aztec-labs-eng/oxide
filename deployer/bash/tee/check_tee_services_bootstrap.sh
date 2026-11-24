@@ -12,6 +12,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../../.." && pwd -P)
 fleet_id=$1
 output_dir=$2
+bash "$root/deployer/bash/tee/prepare_tee_tfvars.sh" services "$fleet_id" "$output_dir"
 first=$(jq -r '.first' "$output_dir/changes.json")
 [[ $first == true || $first == false ]] || {
   echo 'Fleet selection is missing first-rollout status' >&2

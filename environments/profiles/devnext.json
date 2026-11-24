@@ -17,7 +17,6 @@
   "ciAllowedRefs": ["refs/heads/next"],
   "allowUnprofitableRelayer": true,
   "sharedSeeds": true,
-  "nightly": { "branch": "next", "features": [] },
   "globalOtelEndpoint": "https://otel.aztec-labs.com",
   "resolverGateway": {
     "reservedConcurrency": 60,
