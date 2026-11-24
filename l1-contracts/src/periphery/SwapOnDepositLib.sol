@@ -16,7 +16,7 @@ library SwapOnDepositLib {
   uint24 internal constant CBBTC_WBTC_POOL_FEE = 100;
   uint256 internal constant USDC_TO_DAI_MAX_SLIPPAGE_BPS = 100;
   uint256 internal constant USDT_TO_DAI_MAX_SLIPPAGE_BPS = 100;
-  uint256 internal constant CBBTC_TO_WBTC_MAX_SLIPPAGE_BPS = 25;
+  uint256 internal constant CBBTC_TO_WBTC_MAX_SLIPPAGE_BPS = 50;
 
   function settle(address _token) internal returns (address settledToken) {
     if (block.chainid != MAINNET_CHAIN_ID) {

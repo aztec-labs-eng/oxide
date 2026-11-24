@@ -664,7 +664,7 @@ contract DepositSIPAStableSettleTest is Test {
       abi.decode(router.inputAt(0), (address, uint256, uint256, bytes, bool));
     assertEq(recipient, address(sipa));
     assertEq(amountIn, AMOUNT_8DEC);
-    assertEq(minOut, (AMOUNT_8DEC * 9975) / 10_000);
+    assertEq(minOut, (AMOUNT_8DEC * 9950) / 10_000);
     assertEq(path, abi.encodePacked(CBBTC, SwapOnDepositLib.CBBTC_WBTC_POOL_FEE, WBTC));
     assertEq(CBBTC.balanceOf(address(sipa)), 0);
   }

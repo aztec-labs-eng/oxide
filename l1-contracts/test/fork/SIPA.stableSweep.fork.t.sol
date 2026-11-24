@@ -108,7 +108,7 @@ contract SIPAStableSweepForkTest is MainnetForkFixture, RegistrationTestBase {
     _sweep(_sipa(), CBBTC, AMOUNT_8DEC);
 
     uint256 credited = WBTC.balanceOf(address(wbtcPortal)) + WBTC_SWEEP_TIP;
-    assertGe(credited, (AMOUNT_8DEC * 9975) / 10_000);
+    assertGe(credited, (AMOUNT_8DEC * 9950) / 10_000);
     assertLe(credited, AMOUNT_8DEC);
     assertEq(CBBTC.balanceOf(address(wbtcPortal)), 0);
   }
