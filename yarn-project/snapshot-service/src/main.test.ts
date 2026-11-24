@@ -1,7 +1,8 @@
 import { expect, it } from '@jest/globals';
 import { HttpRequestError } from 'viem';
 
-import { createCliProgram, redactUrls } from './main.js';
+import { createCliProgram } from './main.js';
+import { redactUrls } from './redact_urls.js';
 
 it('prints an RPC error with no key from the URL path, query or user info', () => {
   const urls = [

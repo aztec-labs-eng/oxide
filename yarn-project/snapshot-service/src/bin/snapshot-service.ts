@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { createCliProgram, redactUrls } from '../main.js';
+import { createCliProgram } from '../main.js';
+import { redactUrls } from '../redact_urls.js';
 
 createCliProgram()
   .parseAsync()
