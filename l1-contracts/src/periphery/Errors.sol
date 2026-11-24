@@ -221,6 +221,11 @@ library Errors {
   error FeePool__SpenderAlreadyListed(address spender);
   error FeePool__SpenderNotReleasable(address spender);
 
+  error TokenJarThresholdSetter__FeedWithoutCode();
+  error TokenJarThresholdSetter__ZeroTargetUsd();
+  error TokenJarThresholdSetter__ZeroRecipient();
+  error TokenJarThresholdSetter__ChangeTooSmall(uint256 current, uint256 next);
+
   error EthUsdMinOut__InvalidPrice(int256 answer);
   error EthUsdMinOut__StalePrice(uint256 updatedAt);
 }
