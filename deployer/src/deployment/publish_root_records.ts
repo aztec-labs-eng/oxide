@@ -1,11 +1,11 @@
 import type { Plan } from 'etherplan';
 import path from 'node:path';
 
-import { bridgeFacts, publishBridgeFacts, readBridge } from '../bridge/bridge_receipt.js';
+import { bridgeFacts, publishBridgeFacts, readBridge, unchangedBridge } from '../bridge/bridge_receipt.js';
 import { readSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { verifyPortalCreation } from '../bridge/portal_binding.js';
-import { publishL2TokenArtifact } from '../bridge/publish_l2_token_artifact.js';
-import { publishBridgeSeed } from '../bridge/publish_seed.js';
+import { l2TokenArtifactRef, publishL2TokenArtifact } from '../bridge/publish_l2_token_artifact.js';
+import { bridgeSeedRef, publishBridgeSeed } from '../bridge/publish_seed.js';
 import {
   bridgeFactoryFacts,
   publishBridgeFactoryFacts,
@@ -28,7 +28,7 @@ import { deployEnvironment } from '../lib/environment.js';
 import { l1Rpc } from '../lib/l2.js';
 import { type CatalogRef, fileSha256 } from '../lib/s3_catalog_store.js';
 import { s3Store } from '../lib/unit_record.js';
-import { unitResource } from '../lib/unit_result.js';
+import { liveDeploymentProof, recordedDeploymentProof, unitResource } from '../lib/unit_result.js';
 import { publishAccounts } from '../names/accounts.js';
 import { readJson, writeJson } from '../names/common.js';
 import { publishNameCore } from '../names/name_core.js';
@@ -59,7 +59,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
     plan.chain.id === chain.chainId && plan.chain.genesisHash.toLowerCase() === chain.genesisHash.toLowerCase(),
     'the root plan belongs to another chain than the environment',
   );
-  const state = requireRootResult(plan, await readRootState(environment, plan));
+  const state = requireRootResult(plan, await readRootState(environment, plan.chain));
   const unit = (module: string, key?: string) => unitResult(plan, state, module, key);
   const evidence = (name: string, key?: string) => {
     const all = record(inputs[name], `${name} evidence`);
@@ -96,12 +96,45 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       unitResource(unit('portal', key), 'contract', 'portal').address.toLowerCase() === portal.toLowerCase(),
       `the root result has another Portal for ${key} than its binding`,
     );
+    const stored = bridge.previous === null ? undefined : readBridge(store, bridge.previous);
+    const seedHash = stringField(bridge.seedSha256, 'seed hash');
+    const artifact = path.join(root, 'dist/l2_token/artifacts/OxideToken.json');
+    const classId = stringField(
+      record(bridge.l2Deployment, `L2 deployment of ${key}`).classId,
+      'L2 token class ID',
+      bytes32,
+    );
+    const inputs = {
+      factory,
+      evidence: bridge,
+      binding,
+      txAmountCap: seed.txAmountCap,
+      unit: unit('bridge', key),
+      rpc,
+    };
+    // A bridge with a revision is compared with it first. Its facts then come from the root result, with no proof
+    // read again on the chain and no upload. The run verifies and publishes only a bridge that differs.
+    const unchanged =
+      stored &&
+      (await unchangedBridge(
+        bridgeFacts({
+          ...inputs,
+          portalDeployment: stored.portalDeployment,
+          seed: bridgeSeedRef(id, selection.factoryId, seedHash),
+          l2Artifact: await l2TokenArtifactRef(artifact, classId),
+          proofOf: recordedDeploymentProof,
+        }),
+        bucket,
+      ));
+    if (unchanged) {
+      bridgeRefs[key] = unchanged;
+      continue;
+    }
     // A bridge with a revision keeps the creation transaction that the revision recorded. The creator call of the
     // root made a fresh Portal, and the root result has the transaction of that call.
-    const creator =
-      bridge.previous === null
-        ? unitResource(unit('portal', key), 'call', 'deployPortal').transactions.at(-1)
-        : readBridge(store, bridge.previous).portalDeployment.transactionHash;
+    const creator = stored
+      ? stored.portalDeployment.transactionHash
+      : unitResource(unit('portal', key), 'call', 'deployPortal').transactions.at(-1);
     requireValue(creator, `the root result has no creator transaction for the Portal of ${id}`);
     const portalDeployment = verifyPortalCreation(
       rpc,
@@ -118,19 +151,11 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       stringField(binding.portalCodeHash, `Portal code hash of ${key}`, bytes32),
     );
     const facts = bridgeFacts({
-      factory,
-      evidence: bridge,
-      binding,
-      txAmountCap: seed.txAmountCap,
-      unit: unit('bridge', key),
+      ...inputs,
       portalDeployment,
-      seed: publishBridgeSeed(id, selection.factoryId, bucket, stringField(bridge.seedSha256, 'seed hash')),
-      l2Artifact: await publishL2TokenArtifact(
-        path.join(root, 'dist/l2_token/artifacts/OxideToken.json'),
-        bucket,
-        stringField(record(bridge.l2Deployment, `L2 deployment of ${key}`).classId, 'L2 token class ID', bytes32),
-      ),
-      rpc,
+      seed: publishBridgeSeed(id, selection.factoryId, bucket, seedHash),
+      l2Artifact: await publishL2TokenArtifact(artifact, bucket, classId),
+      proofOf: (contract, name) => liveDeploymentProof(rpc, contract, name),
     });
     bridgeRefs[key] = await publishBridgeFacts(facts, bucket);
   }

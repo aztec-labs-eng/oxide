@@ -2,13 +2,14 @@ import {
   type Client,
   type ParsedSpec,
   type PreparedResource,
+  type StateFile,
   executionWaves,
   transactionFor,
   verifyResource,
 } from 'etherplan';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { createPublicClient, http } from 'viem';
+import { type Hex, createPublicClient, getContractAddress, http } from 'viem';
 
 import { type L2Deployment, bridgeUnit } from '../bridge/bridge_receipt.js';
 import { recordedL2Token } from '../bridge/check_checkpointed_l2_token.js';
@@ -31,12 +32,14 @@ import { l1Rpc } from '../lib/l2.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
 import { ethpvars, liveCodeHash, writeJson } from '../names/common.js';
 import {
+  prepareRootInputs,
   requireRootPredictions,
   rootFactoryInputs,
   rootInputs,
   rootResources,
   rootSelection,
 } from './prepare_root_inputs.js';
+import { readRootState } from './root_result.js';
 
 const zeroHash = `0x${'00'.repeat(32)}`;
 const anvilKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
@@ -186,9 +189,12 @@ export async function predictRootBindings(selectionValue: unknown, bucket: strin
   return { selection: selected.selection, bridgeFactory, bridges, chainId: common.chainId, rollup: common.rollup };
 }
 
-// Execute only the prerequisites of Portals and pinned feature parents, on the throwaway chain. Etherplan supplies
-// resource resolution and execution order. It also verifies existing code before any measured hash becomes a pin.
-export async function measureRootPins(spec: ParsedSpec, resources: PreparedResource[], owner: string, rpc: string) {
+type RootPins = { bridges: Record<string, { portalCodeHash: string }>; features: Record<string, FeaturePins> };
+
+const same = (a: unknown, b: unknown) => String(a ?? null).toLowerCase() === String(b ?? null).toLowerCase();
+
+// The pin targets of the root: its Portals and its feature contracts with a pinned runtime.
+function pinTargets(spec: ParsedSpec, resources: PreparedResource[]) {
   const instances = spec.modules!.instances;
   const portals = instances.filter(item => item.path[0] === 'portal');
   const features = instances.filter(item => featureModules.includes(String(item.path[0])));
@@ -197,6 +203,90 @@ export async function measureRootPins(spec: ParsedSpec, resources: PreparedResou
     .filter(id =>
       resources.some(item => item.id === id && item.kind === 'contract' && item.creationProofMode === 'pinned-runtime'),
     );
+  return { portals, features, pinnedIds };
+}
+
+// The pins of a root whose pin targets are all retained. A target is retained when the completed root state has it
+// at the same address, with the same salt and initcode. A pinned parent must also have the same factory and the same
+// children of its constructor. Etherplan proved these code hashes when the apply completed, and its plan compares
+// the live code with them again. If one target is not retained, this gives no pins and the fork measures all.
+export function retainedRootPins(
+  spec: ParsedSpec,
+  resources: PreparedResource[],
+  state: StateFile | null,
+  chain: StateFile['chain'],
+): RootPins | undefined {
+  if (!state || state.chain.id !== chain.id || !same(state.chain.genesisHash, chain.genesisHash)) return undefined;
+  const { portals, features, pinnedIds } = pinTargets(spec, resources);
+  const saved = state.resources as Record<string, StateFile['resources'][keyof StateFile['resources']] | undefined>;
+  const retained = (id: string) => {
+    const resource = resources.find(item => item.id === id);
+    const record = saved[id];
+    return resource?.kind === 'contract' &&
+      record?.codeHash &&
+      same(record.address, resource.address) &&
+      same(record.salt, resource.salt) &&
+      same(record.initcodeHash, resource.initcodeHash)
+      ? { resource, proof: record.creationProof, codeHash: record.codeHash.toLowerCase() }
+      : undefined;
+  };
+  const pins: RootPins = { bridges: {}, features: {} };
+  for (const portal of portals) {
+    const found = retained(portal.resources.contract!.portal!);
+    if (!found) return undefined;
+    pins.bridges[(portal.path[1] as { key: string }).key] = { portalCodeHash: found.codeHash };
+  }
+  for (const instance of features) {
+    const feature = (pins.features[(instance.path[1] as { key: string }).key] ??= {});
+    for (const [name, id] of Object.entries(instance.resources.contract ?? {})) {
+      if (!pinnedIds.includes(id)) continue;
+      const found = retained(id);
+      if (!found) return undefined;
+      const { resource, proof } = found;
+      const { salt, initcodeHash } = resource;
+      const declared = resource.createdCode ?? [];
+      if (
+        !salt ||
+        !initcodeHash ||
+        proof?.kind !== 'create2' ||
+        proof.method !== 'pinned-runtime' ||
+        !same(proof.factory.address, resource.factory?.address) ||
+        !same(proof.factory.codeHash, resource.factory?.codeHash) ||
+        proof.createdCode.length !== declared.length ||
+        !proof.createdCode.every(
+          (child, index) =>
+            child.getter === declared[index]!.getter &&
+            child.createNonce === declared[index]!.createNonce &&
+            same(child.address, getContractAddress({ from: resource.address, nonce: BigInt(child.createNonce) })),
+        )
+      )
+        return undefined;
+      feature[name] = {
+        address: resource.address,
+        salt,
+        initcodeHash,
+        codeHash: found.codeHash,
+        created: proof.createdCode.map(({ getter, createNonce, address, codeHash }) => ({
+          getter,
+          createNonce,
+          address: address.toLowerCase(),
+          codeHash: codeHash.toLowerCase(),
+        })),
+      };
+    }
+  }
+  return pins;
+}
+
+// Execute only the prerequisites of Portals and pinned feature parents, on the throwaway chain. Etherplan supplies
+// resource resolution and execution order. It also verifies existing code before any measured hash becomes a pin.
+export async function measureRootPins(
+  spec: ParsedSpec,
+  resources: PreparedResource[],
+  owner: string,
+  rpc: string,
+): Promise<RootPins> {
+  const { portals, features, pinnedIds } = pinTargets(spec, resources);
   const targets = [...portals.map(item => item.resources.contract!.portal!), ...pinnedIds];
   const required = new Set<string>();
   const include = (id: string) => {
@@ -374,9 +464,15 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
     const vars = path.join(temporary, 'root.ethpvars');
     writeFileSync(vars, ethpvars(prepared.variables), { mode: 0o600 });
     const { spec, resources } = await rootResources(vars);
-    const measured = await withPinFork(l1Rpc(), rpc =>
-      measureRootPins(spec, resources, String(prepared.variables.portalOwner), rpc),
-    );
+    const chain = { id: prepared.common.chainId, genesisHash: prepared.evidence.bridgeFactory.genesisHash as Hex };
+    const state = await readRootState(prepared.evidence.environment, chain);
+    const retained = retainedRootPins(spec, resources, state, chain);
+    console.error(retained ? 'Root pins come from the completed root state' : 'Root pins are measured on a fork');
+    const measured =
+      retained ??
+      (await withPinFork(l1Rpc(), rpc =>
+        measureRootPins(spec, resources, String(prepared.variables.portalOwner), rpc),
+      ));
     for (const [key, pin] of Object.entries(measured.bridges))
       Object.assign(bridges[key]!, pin, { checkpoint: prepared.evidence.bridges[key]!.checkpoint });
     bindings.features = measured.features;
@@ -387,4 +483,17 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
     rmSync(temporary, { recursive: true, force: true });
   }
   console.log(JSON.stringify({ bindingsFile: path.join(out, 'bindings.json') }));
+}
+
+// prepare_root SELECTION_JSON L2_RESULTS_JSON OUTPUT_DIR RELEASES_BUCKET: prepare_root_bindings, then
+// prepare_root_inputs with the bindings that it wrote. One process does both, so it makes one time each calculation
+// that the two need.
+export async function prepareRoot(args: string[]): Promise<void> {
+  const [selectionFile, resultsFile, directory, bucket, ...extra] = args;
+  requireValue(
+    selectionFile && resultsFile && directory && bucket && extra.length === 0,
+    'usage: prepare_root SELECTION_JSON L2_RESULTS_JSON OUTPUT_DIR RELEASES_BUCKET',
+  );
+  await prepareRootBindings([selectionFile, resultsFile, directory, bucket]);
+  await prepareRootInputs([selectionFile, path.join(directory, 'bindings.json'), directory, bucket]);
 }

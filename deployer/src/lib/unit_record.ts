@@ -410,6 +410,19 @@ export function planRevision<B>(
   return { current, value: buildRecord(spec, store.environment, id, next, current.ref) };
 }
 
+// The current revision when a candidate would publish nothing. A caller that builds its candidate with no chain read
+// asks this first, and verifies and publishes only without it.
+export function unchangedRevision<B>(
+  store: Store,
+  spec: UnitSpec<B>,
+  id: string,
+  candidate: Candidate<B>,
+  options: RevisionOptions<B> = {},
+): CatalogRef | undefined {
+  const { current, value } = planRevision(store, spec, id, candidate, options);
+  return value ? undefined : current!.ref;
+}
+
 // Publishes a candidate as the unit's next revision and moves its `current.json`, or publishes nothing when it
 // would only repeat the current revision.
 export function publishRevision<B>(

@@ -30,8 +30,8 @@ function rootBackend(environment: string, chain: Plan['chain']) {
   return { backend, scope: deploymentScope(config.scope, chain) };
 }
 
-export async function readRootState(environment: string, plan: Plan): Promise<StateFile | null> {
-  const { backend, scope } = rootBackend(environment, plan.chain);
+export async function readRootState(environment: string, chain: Plan['chain']): Promise<StateFile | null> {
+  const { backend, scope } = rootBackend(environment, chain);
   const stored = await backend.stateStore.read(scope);
   return stored ? validateState(stored.value) : null;
 }

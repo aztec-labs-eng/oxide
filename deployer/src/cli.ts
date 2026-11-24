@@ -28,12 +28,12 @@ import { checkContractConstants } from './contracts/check_contract_constants.js'
 import { generateL1Abis } from './contracts/generate_l1_abis.js';
 import { setupL1Dependencies } from './contracts/setup_l1_dependencies.js';
 import { checkRootPlan } from './deployment/check_root_plan.js';
-import { predictRootBindingsCommand, prepareRootBindings } from './deployment/prepare_root_bindings.js';
+import { predictRootBindingsCommand, prepareRoot, prepareRootBindings } from './deployment/prepare_root_bindings.js';
 import { prepareRootInputs } from './deployment/prepare_root_inputs.js';
 import { publishRootRecords } from './deployment/publish_root_records.js';
 import { buildFeatureL1Contracts, checkFeaturePlan, featurePinsCommand } from './feature/feature_pins.js';
 import { prepareFeatureInputs } from './feature/prepare_feature_inputs.js';
-import { root } from './lib/commands.js';
+import { root, subprocesses } from './lib/commands.js';
 import { selectL2 } from './lib/l2.js';
 import { fundL1Key, fundL2Account } from './lib/operations_funder.js';
 import { fetchCatalogObject, publishCatalogArtifact } from './lib/s3_catalog_store.js';
@@ -97,6 +97,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   prepare_root_inputs: prepareRootInputs,
   predict_root_bindings: predictRootBindingsCommand,
   prepare_root_bindings: prepareRootBindings,
+  prepare_root: prepareRoot,
   publish_root_records: publishRootRecords,
   resolve_tee_host_ami: resolveTeeHostAmiCommand,
   build_bridge_l1_contracts: buildBridgeL1Contracts,
@@ -217,10 +218,14 @@ if (command === 'help' && args.length === 0) {
   if (result.error) console.error(`${command}: ${result.error.message}`);
   process.exitCode = result.status ?? 1;
 } else {
+  const started = Date.now();
   try {
     await commands[command]!(args);
   } catch (error) {
     console.error(`${command}: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
+  } finally {
+    // Where the time of the command went. It goes to stderr, because callers read stdout as data.
+    console.error(`timing ${JSON.stringify({ command, ms: Date.now() - started, subprocesses })}`);
   }
 }

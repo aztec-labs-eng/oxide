@@ -25,14 +25,20 @@ export function deploymentProof(value: unknown, name: string): DeploymentProof {
   };
 }
 
-// The creation proof of a contract of the root result. Etherplan verified the proof before it wrote the result. The
-// proof enters a record only while its block is canonical and the contract has the proven code.
-export function liveDeploymentProof(rpc: string, contract: StateResource, name: string): DeploymentProof {
+// The creation proof of a contract of the root result. Etherplan verified the proof before it wrote the result.
+export function recordedDeploymentProof(contract: StateResource, name: string): DeploymentProof {
   const proof = deploymentProof(contract.creationProof, `${name} creation proof`);
   requireValue(
     contract.creationProof!.address.toLowerCase() === contract.address.toLowerCase(),
     `${name} creation proof names another address`,
   );
+  return proof;
+}
+
+// The recorded creation proof, read again on the chain. A proof enters a new record only while its block is
+// canonical and the contract has the proven code.
+export function liveDeploymentProof(rpc: string, contract: StateResource, name: string): DeploymentProof {
+  const proof = recordedDeploymentProof(contract, name);
   const cast = (args: string[]) =>
     run('cast', [...args, '--rpc-url', rpc])
       .stdout.trim()

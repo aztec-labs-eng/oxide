@@ -16,6 +16,7 @@ import {
   readRecord,
   readRequired,
   requireSatisfied,
+  unchangedRevision,
   unitDirectory,
 } from '../lib/unit_record.js';
 import { type TestCatalog, addBridge, memoryStore, portal } from './fixtures.js';
@@ -85,6 +86,18 @@ test('a first revision publishes once, and a rerun that changes only evidence pu
   const verified = publishRevision(store, testUnit, 'rly-v1', candidate({ value: 2, stage: 'verified' }));
   assert.equal(verified.published, true);
   assert.deepEqual(readCurrent(store, testUnit, 'rly-v1')?.record.stage, 'verified');
+});
+
+test('the unchanged check gives the current revision only when a publication would write nothing', () => {
+  const { store, candidate } = fixture();
+  assert.equal(unchangedRevision(store, testUnit, 'rly-v1', candidate()), undefined, 'a unit without a revision');
+  const first = publishRevision(store, testUnit, 'rly-v1', candidate());
+  const keys = store.keys();
+  assert.deepEqual(unchangedRevision(store, testUnit, 'rly-v1', candidate({ checkedAt: 'later' })), first.ref);
+  assert.equal(unchangedRevision(store, testUnit, 'rly-v1', candidate({ value: 2 })), undefined, 'a changed fact');
+  assert.equal(unchangedRevision(store, testUnit, 'rly-v1', candidate({ stage: 'verified' })), undefined, 'a stage');
+  assert.throws(() => unchangedRevision(store, testUnit, 'rly-v1', candidate({ name: 'two' })), /name is fixed/);
+  assert.deepEqual(store.keys(), keys, 'the check writes nothing');
 });
 
 test('catalog listing returns environment-relative keys under the requested prefix', () => {

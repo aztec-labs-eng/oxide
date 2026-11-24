@@ -392,9 +392,7 @@ jobs:
       - name: Prepare bindings and root inputs
         run: |
           set -euo pipefail
-          corepack yarn deploy prepare_root_bindings "$ROOT_OUTPUT_DIR/selection.json" "$ROOT_OUTPUT_DIR/l2-results.json" \
-            "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
-          corepack yarn deploy prepare_root_inputs "$ROOT_OUTPUT_DIR/selection.json" "$ROOT_OUTPUT_DIR/bindings.json" \
+          corepack yarn deploy prepare_root "$ROOT_OUTPUT_DIR/selection.json" "$ROOT_OUTPUT_DIR/l2-results.json" \
             "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
       - name: Plan, recheck L2 evidence and apply the root
         run: |

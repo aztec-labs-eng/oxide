@@ -1,3 +1,4 @@
+import type { StateResource } from 'etherplan';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -23,6 +24,8 @@ import {
 } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import {
+  type Candidate,
+  type RevisionOptions,
   type Store,
   type UnitRecord,
   type UnitSpec,
@@ -33,13 +36,13 @@ import {
   readRecord,
   requireDependency,
   s3Store,
+  unchangedRevision,
 } from '../lib/unit_record.js';
 import {
   type DeploymentProof,
   type OwnerCalls,
   type UnitResult,
   deploymentProof,
-  liveDeploymentProof,
   parseOwnerCalls,
   settledOwnerCalls,
   unitResource,
@@ -136,7 +139,9 @@ export type BridgeFacts = BridgeBody & { stage: 'verified'; environment: string;
 
 type ClaimFpc = { beneficiary: string; classId: string; salt: string };
 
-export type BridgeReceipt = UnitRecord<BridgeBody & { retiredExecutors: RetiredExecutor[] }>;
+type BridgeRevision = BridgeBody & { retiredExecutors: RetiredExecutor[] };
+type BridgeCandidate = Candidate<BridgeRevision>;
+export type BridgeReceipt = UnitRecord<BridgeRevision>;
 
 // A bridge's fixed values: its seed and chain, the Portal, everything constructed into it, and the token. Every
 // revision of a bridge has the same values, so they hash to the same anchorSha256. The bridge factory is fixed
@@ -448,7 +453,9 @@ export function requireBridgeFactory(bridge: BridgeBody, factory: BridgeFactoryB
 // The facts of a bridge that the completed root deployed. `factory` has the facts of its bridge factory, `evidence`
 // is the bridge evidence of prepare_root_inputs, `binding` is its Portal binding, and `unit` is the result of its
 // bridge module. The constructor of the plain withdrawal executor creates its subsidy, so the subsidy has the
-// creation transaction of the executor and the runtime that Etherplan pinned for the child.
+// creation transaction of the executor and the runtime that Etherplan pinned for the child. `proofOf` gives the
+// creation proof of a contract: the recorded proof for a comparison with the current revision, and the proof read
+// again on the chain for a record that the run writes.
 export function bridgeFacts(input: {
   factory: Record<string, unknown>;
   evidence: Record<string, unknown>;
@@ -459,10 +466,11 @@ export function bridgeFacts(input: {
   seed: CatalogRef;
   l2Artifact: CatalogRef & { classId: string };
   rpc: string;
+  proofOf: (contract: StateResource, name: string) => DeploymentProof;
 }): Record<string, unknown> {
   const { factory, evidence, unit, rpc } = input;
   const contract = (name: string) => unitResource(unit, 'contract', name);
-  const proof = (name: string) => liveDeploymentProof(rpc, contract(name), name);
+  const proof = (name: string) => input.proofOf(contract(name), name);
   const executor = contract('plainWithdrawalExecutor');
   const executorProof = proof('plainWithdrawalExecutor');
   const created = executor.creationProof!;
@@ -525,6 +533,19 @@ export function bridgeFacts(input: {
 // Publishes the bridge's first bridge revision, or a new one when only the periphery changed. A rerun that verifies
 // the current facts again publishes nothing and returns the current reference.
 export async function publishBridgeFacts(raw: Record<string, unknown>, bucket: string): Promise<CatalogRef> {
+  const { store, bridgeId, candidate, options } = await bridgeRevision(raw, bucket);
+  return publishRevision(store, bridgeUnit, bridgeId, candidate, options).ref;
+}
+
+// The current revision of the bridge when these facts would publish nothing.
+export async function unchangedBridge(raw: Record<string, unknown>, bucket: string): Promise<CatalogRef | undefined> {
+  const { store, bridgeId, candidate, options } = await bridgeRevision(raw, bucket);
+  return unchangedRevision(store, bridgeUnit, bridgeId, candidate, options);
+}
+
+// The revision that these facts give, checked against the checked-in seed and the bridge factory: the candidate and
+// what a later revision keeps from the current one.
+async function bridgeRevision(raw: Record<string, unknown>, bucket: string) {
   requireValue(bucketPattern.test(bucket), 'invalid releases bucket');
   const env = deployEnvironment();
   const environment = env.name;
@@ -570,38 +591,40 @@ export async function publishBridgeFacts(raw: Record<string, unknown>, bucket: s
   // The facts file's other fields pass through. The record envelope takes the stage, environment and bridge ID.
   const { stage: _stage, environment: _environment, bridgeId: _bridgeId, ...evidence } = raw;
   const { stage: _kind, environment: _scope, bridgeId, ...body } = facts;
-  const { ref } = publishRevision(
-    store,
-    bridgeUnit,
-    bridgeId,
-    { ...evidence, ...body, legacyClaimFpc, stage: 'verified', requires, retiredExecutors: [] },
-    {
-      // A later revision keeps the first run's fixed values and token evidence, and takes only the new periphery.
-      carry: (current, next) => {
-        const stored = current.record;
-        const executor = (value: { plainWithdrawalExecutor: string }) => value.plainWithdrawalExecutor.toLowerCase();
-        const retired =
-          executor(next) === executor(stored)
-            ? []
-            : [
-                {
-                  plainWithdrawalExecutor: stored.plainWithdrawalExecutor,
-                  withdrawalSubsidy: stored.withdrawalSubsidy,
-                  revision: current.ref,
-                },
-              ];
-        return {
-          ...stored,
-          ...pick(next, peripheryFields),
-          sourceCommit,
-          stage: 'verified',
-          requires: next.requires,
-          retiredExecutors: [...stored.retiredExecutors, ...retired].filter(item => executor(item) !== executor(next)),
-        };
-      },
+  const candidate: BridgeCandidate = {
+    ...evidence,
+    ...body,
+    legacyClaimFpc,
+    stage: 'verified',
+    requires,
+    retiredExecutors: [],
+  };
+  const options: RevisionOptions<BridgeRevision> = {
+    // A later revision keeps the first run's fixed values and token evidence, and takes only the new periphery.
+    carry: (current, next) => {
+      const stored = current.record;
+      const executor = (value: { plainWithdrawalExecutor: string }) => value.plainWithdrawalExecutor.toLowerCase();
+      const retired =
+        executor(next) === executor(stored)
+          ? []
+          : [
+              {
+                plainWithdrawalExecutor: stored.plainWithdrawalExecutor,
+                withdrawalSubsidy: stored.withdrawalSubsidy,
+                revision: current.ref,
+              },
+            ];
+      return {
+        ...stored,
+        ...pick(next, peripheryFields),
+        sourceCommit,
+        stage: 'verified',
+        requires: next.requires,
+        retiredExecutors: [...stored.retiredExecutors, ...retired].filter(item => executor(item) !== executor(next)),
+      };
     },
-  );
-  return ref;
+  };
+  return { store, bridgeId, candidate, options };
 }
 
 // publish_bridge_receipt BRIDGE_JSON RELEASES_BUCKET
