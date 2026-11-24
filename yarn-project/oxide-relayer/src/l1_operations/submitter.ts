@@ -580,7 +580,7 @@ export class L1OperationSubmitter {
       return false;
     }
     try {
-      const [balance] = await readRecipientBalances(this.deps.client, [operation.condition], undefined);
+      const [{ balance }] = await readRecipientBalances(this.deps.client, [operation.condition]);
       return balance === 0n;
     } catch (err) {
       // A failed read returns false, so the operation keeps its revert backoff.

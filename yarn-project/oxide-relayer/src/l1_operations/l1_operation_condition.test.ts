@@ -57,14 +57,18 @@ interface ClientOpts {
 
 function fakePublicClient(opts: ClientOpts = {}) {
   return {
-    multicall: jest.fn((args: { contracts: { address: string }[] }) =>
-      Promise.resolve(args.contracts.map(read => balanceReadResult(read, opts))),
+    multicall: jest.fn((args: { contracts: ReadCall[] }) =>
+      Promise.resolve(args.contracts.map(read => readResult(read, opts))),
     ),
-    getBlockNumber: jest.fn(() => Promise.resolve(opts.tip ?? CHAIN_TIP)),
   } as unknown as PublicClient;
 }
 
-function balanceReadResult(read: { address: string }, opts: ClientOpts) {
+type ReadCall = { address: string; functionName: string };
+
+function readResult(read: ReadCall, opts: ClientOpts) {
+  if (read.functionName === 'getBlockNumber') {
+    return { status: 'success', result: opts.tip ?? CHAIN_TIP };
+  }
   if (opts.failingToken?.equals(EthAddress.fromString(read.address))) {
     return { status: 'failure', error: new Error('balanceOf reverted') };
   }
@@ -77,6 +81,12 @@ function balanceWatcher(store: StateStore, client: PublicClient = fakePublicClie
 
 const multicalls = (client: PublicClient) => (client.multicall as unknown as jest.Mock).mock.calls;
 
+/** The balance reads of each Multicall3 call, without its block number read. */
+const balanceReadsOf = (client: PublicClient) =>
+  multicalls(client).map(([args]) =>
+    (args as { contracts: ReadCall[] }).contracts.filter(read => read.functionName === 'balanceOf'),
+  );
+
 describe('BalanceWatcher', () => {
   it('reads nothing from L1 while no operation waits on a balance', async () => {
     await withStore(async store => {
@@ -85,7 +95,6 @@ describe('BalanceWatcher', () => {
       await expect(balanceWatcher(store, client).runOnce()).resolves.toBe(0);
 
       expect(multicalls(client)).toHaveLength(0);
-      expect(client.getBlockNumber).not.toHaveBeenCalled();
     });
   });
 
@@ -138,9 +147,11 @@ describe('BalanceWatcher', () => {
 
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
       expect(multicalls(client)[0][0]).toMatchObject({
-        contracts: [{ address: TOKEN.toString(), functionName: 'balanceOf', args: [SIPA.toString()] }],
+        contracts: [
+          { address: MULTICALL3_ADDRESS, functionName: 'getBlockNumber' },
+          { address: TOKEN.toString(), functionName: 'balanceOf', args: [SIPA.toString()] },
+        ],
         multicallAddress: MULTICALL3_ADDRESS,
-        blockNumber: CHAIN_TIP,
       });
     });
   });
@@ -216,16 +227,14 @@ describe('readRecipientBalances', () => {
     }));
     const client = fakePublicClient({ balance: 5n });
 
-    await expect(readRecipientBalances(client, holdings, CHAIN_TIP)).resolves.toEqual(holdings.map(() => 5n));
+    await expect(readRecipientBalances(client, holdings)).resolves.toEqual(
+      holdings.map(() => ({ balance: 5n, block: CHAIN_TIP })),
+    );
 
-    expect(multicalls(client).map(([args]) => (args as { contracts: unknown[] }).contracts.length)).toEqual([
-      BALANCE_READS_PER_CALL,
-      1,
+    expect(balanceReadsOf(client).map(reads => reads.length)).toEqual([BALANCE_READS_PER_CALL, 1]);
+    expect(balanceReadsOf(client)[1]).toMatchObject([
+      { args: [holdings[BALANCE_READS_PER_CALL].recipient.toString()] },
     ]);
-    expect(multicalls(client)[1][0]).toMatchObject({
-      contracts: [{ args: [holdings[BALANCE_READS_PER_CALL].recipient.toString()] }],
-      blockNumber: CHAIN_TIP,
-    });
   });
 });
 

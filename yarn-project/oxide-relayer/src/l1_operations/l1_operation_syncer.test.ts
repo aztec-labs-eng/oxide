@@ -128,10 +128,14 @@ function fakeNode(
 /** A client whose balance reads answer `balance` for every recipient. */
 function fakePublicClient(balance = 0n) {
   return {
-    multicall: jest.fn((args: { contracts: unknown[] }) =>
-      Promise.resolve(args.contracts.map(() => ({ status: 'success', result: balance }))),
+    multicall: jest.fn((args: { contracts: { functionName: string }[] }) =>
+      Promise.resolve(
+        args.contracts.map(read => ({
+          status: 'success',
+          result: read.functionName === 'getBlockNumber' ? L1_TIP : balance,
+        })),
+      ),
     ),
-    getBlockNumber: jest.fn(() => Promise.resolve(L1_TIP)),
   } as unknown as PublicClient;
 }
 

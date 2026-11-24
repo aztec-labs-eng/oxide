@@ -218,6 +218,7 @@ function buildSubmitter(
     { calls: [{ gasUsed: SIMULATED_GAS_USED, ...(await quote(args)) }] },
   ]);
   const multicall = jest.fn(async (_request: unknown) => [
+    { status: 'success', result: 10n },
     { status: 'success', result: await (overrides.balance ?? (() => Promise.resolve(1n)))() },
   ]);
   Object.assign(l1.client, { simulateBlocks, multicall });
@@ -729,6 +730,7 @@ describe('L1OperationSubmitter', () => {
         expect(multicall).toHaveBeenCalledWith(
           expect.objectContaining({
             contracts: [
+              expect.objectContaining({ functionName: 'getBlockNumber' }),
               expect.objectContaining({
                 address: BALANCE_TOKEN.toString(),
                 functionName: 'balanceOf',

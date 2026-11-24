@@ -5,7 +5,7 @@ import { classifyL1Operation } from '@oxide/l1-contracts';
 import { MULTICALL3_ADDRESS } from '@oxide/l1-contracts/sipa_sweep_operation.js';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { type ContractFunctionParameters, type PublicClient, erc20Abi } from 'viem';
+import { type ContractFunctionParameters, type PublicClient, erc20Abi, parseAbi } from 'viem';
 
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, StateStore, WaitingBalanceOperation } from '../state/types.js';
@@ -28,28 +28,26 @@ export class BalanceWatcher {
     this.log = deps.logger ?? createLogger('oxide-relayer:l1-operation-balance-watcher');
   }
 
-  /** Reads every waiting balance at the chain tip. Returns how many operations this poll woke. */
+  /** Reads every waiting balance. Returns how many operations this poll woke. */
   async runOnce(): Promise<number> {
     await this.#dropExpired();
     const waiting = await this.#waitingBalanceOperations();
     if (waiting.length === 0) {
       return 0;
     }
-    const chainTip = await this.deps.publicClient.getBlockNumber();
-    const balances = await readRecipientBalances(this.deps.publicClient, waiting, chainTip);
-    const failedReads = balances.filter(balance => balance === undefined).length;
+    const reads = await readRecipientBalances(this.deps.publicClient, waiting);
+    const failedReads = reads.filter(read => read.balance === undefined).length;
     if (failedReads > 0) {
       this.log.warn('Balance reads failed; their operations keep waiting', {
         event: 'l1_operation_condition_read_failed',
         count: failedReads,
-        l1Block: Number(chainTip),
       });
     }
     let markedPending = 0;
     for (const [index, operation] of waiting.entries()) {
-      const balance = balances[index];
+      const { balance, block } = reads[index];
       if (balance !== undefined && balance > 0n) {
-        markedPending += await this.#markPending(operation, chainTip);
+        markedPending += await this.#markPending(operation, block);
       }
     }
     return markedPending;
@@ -155,25 +153,43 @@ export class OutboxWatcher {
 /** The most balance reads in one Multicall3 call, so each request stays small. */
 export const BALANCE_READS_PER_CALL = 500;
 
-/** Reads ERC20 balances with Multicall3. A failed read is `undefined`, so it does not block the others. */
+/** Reads ERC20 balances with Multicall3. A failed read has no balance, so it does not block the others. */
 export async function readRecipientBalances(
   client: Pick<PublicClient, 'multicall'>,
   holdings: RecipientBalance[],
-  blockNumber: bigint | undefined,
-): Promise<(bigint | undefined)[]> {
+): Promise<BalanceRead[]> {
   const reads = await Promise.all(
-    chunk(holdings, BALANCE_READS_PER_CALL).map(holdingsInCall =>
-      client.multicall({
-        contracts: holdingsInCall.map(balanceRead),
-        allowFailure: true,
-        batchSize: 0,
-        multicallAddress: MULTICALL3_ADDRESS,
-        blockNumber,
-      }),
-    ),
+    chunk(holdings, BALANCE_READS_PER_CALL).map(holdingsInCall => readInOneCall(client, holdingsInCall)),
   );
-  return reads.flat().map(read => (read.status === 'success' ? (read.result as bigint) : undefined));
+  return reads.flat();
 }
+
+/** One Multicall3 call, which also reads the block number so each balance names its block. */
+async function readInOneCall(
+  client: Pick<PublicClient, 'multicall'>,
+  holdings: RecipientBalance[],
+): Promise<BalanceRead[]> {
+  const [blockRead, ...balanceReads] = await client.multicall({
+    contracts: [BLOCK_NUMBER_READ, ...holdings.map(balanceRead)],
+    allowFailure: true,
+    batchSize: 0,
+    multicallAddress: MULTICALL3_ADDRESS,
+  });
+  if (blockRead.status === 'failure') {
+    throw blockRead.error;
+  }
+  const block = blockRead.result as bigint;
+  return balanceReads.map(read => ({
+    balance: read.status === 'success' ? (read.result as bigint) : undefined,
+    block,
+  }));
+}
+
+const BLOCK_NUMBER_READ: ContractFunctionParameters = {
+  address: MULTICALL3_ADDRESS,
+  abi: parseAbi(['function getBlockNumber() view returns (uint256)']),
+  functionName: 'getBlockNumber',
+};
 
 function balanceRead(holding: RecipientBalance): ContractFunctionParameters {
   const recipient = holding.recipient.toString();
@@ -181,3 +197,6 @@ function balanceRead(holding: RecipientBalance): ContractFunctionParameters {
 }
 
 type RecipientBalance = Pick<WaitingBalanceOperation, 'token' | 'recipient'>;
+
+/** A recipient's balance, and the block it was read at. A failed read has no balance. */
+type BalanceRead = { balance: bigint | undefined; block: bigint };
