@@ -25,7 +25,6 @@ secret    oxide/<environment>/shared/<secret-name>
 | `RESOLVER_OPERATOR` | setting | you, optional | Resolver operator address that users' records name; defaults to the names owner |
 | `BRIDGE_MAX_SPEND_WEI` | setting | you | Spend cap for a bridge run, a bridge factory run or a feature run |
 | `NAME_MAX_SPEND_WEI` | setting | you | Spend cap for a name run |
-| `RESOLVER_SDN_URL` | setting | you | Sanctions list for the resolver |
 | `RELAYER_ALLOW_UNPROFITABLE` | setting | you, optional | Test environments only |
 | `L1_RPC_URL` | secret | you | L1 RPC |
 | `L1_VERIFICATION_RPC_URL` | secret | you | Second L1 RPC for verification |
@@ -53,7 +52,7 @@ Each unit's workflow creates these and funds its keys.
 | Resolver operator | `RESOLVER_DB_URL` | secret | Database URL |
 | Resolver operator | `RESOLVER_VALKEY_URL` | secret | Cache URL |
 | Resolver operator | `RESOLVER_PRIVATE_KEY` | secret | Resolver circuit key |
-| Resolver operator | `RESOLVER_L2_ACCOUNT` | secret | Watcher L2 account |
+| Resolver operator | `RESOLVER_L2_ACCOUNT` | secret | Operator L2 account that the operator entry names. Nothing sends from it |
 | Relayer | `RELAYER_L1_PRIVATE_KEY` | secret | Relayer L1 signer |
 | Relayer | `RELAYER_PAYOUT_TOKENS` | setting, optional | Payout tokens to accept |
 | Relayer | `RELAYER_EXCLUDE_PORTALS` | setting, optional | Portals to skip |

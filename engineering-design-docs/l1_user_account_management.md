@@ -48,6 +48,8 @@ Contract that stores, keyed by user address, everything we know about a user tha
 
 It also stores the `ResolverOperator` entries (operator public key, L2 address, gateway URL and forwarding table), keyed by operator address and written by the operators themselves. The forwarding table of the entry is the table of the deposit SIPA factory that the operator serves. The resolver does not read it: a name resolves to a SIPA of the resolver's deposit SIPA factory. They live in this contract as the format for the Resolver operator entries is tightly coupled with user metadata entries, as their role is to create SIPAs for users. The operator L2 address must be the account that sends the SIPA notifications. The operator tags them with a secret from its own and the recipient address keys, so no log names the recipient. A recipient finds them only after it registers this address as a sender.
 
+A recipient finds its SIPAs without the operator. The SIPA salt is an ECDH secret of the recipient key and the operator key, tweaked by the day and a nonce. The gateway gives out the nonces of each user and day in sequence from 0. Thus the wallet derives the salt with its own private key and the operator public key, computes the SIPA of each nonce of a day, and checks which of them hold funds. Then it broadcasts the sweep of each funded SIPA.
+
 This contract is replaceable, in the case that we need to change what metadata is stored about a user, for example, when changing how SIPA resolution works. In those cases, users can still realize the fact by reading `NameRegistry` state (they are registered, there is an `AccountMetadataRegistry`, and they're not set up there) and they can rewrite their metadata there. The contract is built pointing to the `NameRegistry` immutably.
 
 Write methods for users:
@@ -144,7 +146,7 @@ A sweep reads the fees of the SIPA's factory in the row of the swept token. It p
 
 The table is pinned to one rollup version, so the SIPAs of a factory serve one rollup version. A new rollup version needs a new table and new factories.
 
-One sweep moves one token. A client that broadcasts a sweep before the funds arrive broadcasts one sweep for each token that it accepts. The resolver broadcasts one sweep for each token that it sees in a SIPA, and each sweep goes through the deposit subsidy of that token's portal. The relayer settles each sweep as it is broadcast, and it does not change the token of a sweep.
+One sweep moves one token. A client that broadcasts a sweep before the funds arrive broadcasts one sweep for each token that it accepts. The wallet broadcasts one sweep for each token that it finds in a SIPA, and each sweep can go through the deposit subsidy of that token's portal. The relayer settles each sweep as it is broadcast, and it does not change the token of a sweep.
 
 ## Other contracts
 

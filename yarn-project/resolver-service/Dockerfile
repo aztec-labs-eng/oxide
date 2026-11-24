@@ -36,29 +36,17 @@ RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 COPY yarn-project /repo/yarn-project
 COPY noir-projects /repo/noir-projects
 
-# These generated bindings come from the host's pinned contract builds. Fail
-# early if the preparation step was skipped; codegen cannot safely use an
-# unpinned contract artifact from a registry.
-RUN test -f yarn-project/noir-contracts.js/src/Broadcaster.ts && \
-    test -f yarn-project/noir-contracts.js/src/OxideToken.ts && \
-    test -f yarn-project/l1-contracts/src/abis/NameRegistry.ts && \
-    test -f noir-projects/frozen_deposits_refund/target/frozen_deposits_refund.json && \
-    test -f noir-projects/frozen_notes_refund/target/frozen_notes_refund.json && \
-    test -f noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json && \
+# The L1 ABIs and the pinned resolver circuit come from the host. Fail early if the preparation step was skipped.
+RUN test -f yarn-project/l1-contracts/src/abis/NameRegistry.ts && \
     test -f noir-projects/resolver_circuit/pinned/resolver_circuit.json
 
-# Install, then build the dependency chain. noir-contracts.js codegen (`yarn generate` → aztec:builder
-# → bb) needs a full CRS and is a host/bootstrap concern, so we don't regenerate it here: its prebuilt
-# `src/` + `artifacts/` are copied in (only `dest/` is .dockerignored), and we just `tsc`-compile them.
+# Install, then build the dependency chain.
 RUN cd yarn-project && \
     yarn install --immutable && \
     yarn workspace @oxide/telemetry build && \
     yarn workspace @oxide/oxide-lib-tee build && \
     yarn workspace @oxide/oxide-lib build && \
     yarn workspace @oxide/l1-contracts build:release && \
-    yarn workspace @oxide/refund-proof build && \
-    (cd noir-contracts.js && ../node_modules/.bin/tsc -p tsconfig.json) && \
-    yarn workspace @oxide/oxide-client build && \
     yarn workspace @oxide/resolver-lib build && \
     yarn workspace @oxide/resolver-proof build && \
     yarn workspace @oxide/watcher-lib build && \

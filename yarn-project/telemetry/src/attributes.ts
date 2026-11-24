@@ -131,7 +131,6 @@ export const RESOLVER_OUTCOME = defineAttribute({
     'unexpected_sender',
     'rate_limited',
     'limiter_unavailable',
-    'watcher_unavailable',
     'unknown_name',
     'undepositable_portal',
     'nonce_exhausted',
@@ -140,23 +139,6 @@ export const RESOLVER_OUTCOME = defineAttribute({
     'internal_error',
   ] as const,
   privacy: 'A fixed operational enum; names, addresses, IPs, and error messages are excluded.',
-});
-
-export const RESOLVER_BROADCAST_OUTCOME = defineAttribute({
-  name: 'oxide.resolver.broadcast_outcome',
-  description:
-    'Outcome of one attempt to process a funded SIPA: a broadcast on L2, a sanctions block, or a screen that cannot complete.',
-  valueType: 'string',
-  allowedValues: ['sent', 'failed', 'dropped', 'blocked', 'unscreenable'] as const,
-  privacy: 'A fixed operational enum; SIPA addresses and tx hashes are excluded.',
-});
-
-export const RESOLVER_SIPA_STATE = defineAttribute({
-  name: 'oxide.resolver.sipa_state',
-  description: 'Lifecycle state of a resolution in the resolver store.',
-  valueType: 'string',
-  allowedValues: ['unfunded', 'funded', 'broadcasted', 'blocked'] as const,
-  privacy: 'A fixed state enum; resolution identifiers are excluded.',
 });
 
 export const L1_OBSERVER_TOKEN_SYMBOL = defineAttribute({
@@ -243,8 +225,6 @@ export const ATTRIBUTE_DEFINITIONS = [
   RELAYER_SKIP_REASON,
   RELAYER_OPERATION_KIND,
   RESOLVER_OUTCOME,
-  RESOLVER_BROADCAST_OUTCOME,
-  RESOLVER_SIPA_STATE,
   L1_OBSERVER_TOKEN_SYMBOL,
   L1_OBSERVER_DEPLOYMENT_LABEL,
   L1_OBSERVER_PORTAL,

@@ -28,7 +28,7 @@ test('every workflow installs one pinned Foundry release', () => {
   assert.equal(versions.size, 1, `workflows pin Foundry releases [${[...versions].join(', ')}], not one`);
 });
 
-test('plan and publish hand off the channel, while smoke receives the selected serving relayer', () => {
+test('plan and publish hand off the channel, and the smoke takes no relayer', () => {
   const compose = readFileSync(path.join(workflowDirectory, 'deployment-compose.yml'), 'utf8');
   const pipeline = readFileSync(path.join(workflowDirectory, 'deploy-oxide.yml'), 'utf8');
   for (const job of ['compose_plan', 'compose_publish']) {
@@ -40,8 +40,7 @@ test('plan and publish hand off the channel, while smoke receives the selected s
   assert.match(compose, /flags\+=\(--channel "\$refs_dir\/channel\.json"\)/);
   assert.match(compose, /flags\+=\(--bridges "\$refs_dir\/bridges\.json"\)/);
   assert.match(compose, /CHANNEL_REFERENCE is required for oxide-app/);
-  assert.match(compose, /serving-relayer\.json/);
-  assert.match(compose, /"\$RUNNER_TEMP\/compose\/smoke" "\$\{relayer\[@\]\}"/);
+  assert.match(compose, /"\$RUNNER_TEMP\/compose\/smoke"\n/);
   assert.doesNotMatch(compose, /relayer_reference|RELAYER_REFERENCE|refs\/relayer\.json/);
 });
 

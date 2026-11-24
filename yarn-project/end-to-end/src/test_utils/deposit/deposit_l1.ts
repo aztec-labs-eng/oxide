@@ -316,7 +316,7 @@ export async function deployIdentityL1(
 
 /**
  * Derives the L1 address a SIPA will have from the parameters it will be broadcast with, so a test can fund it
- * first, the way a real sender does: the resolver only broadcasts a SIPA once it holds a deposit. A received
+ * first, the way a real sender does: a wallet broadcasts the sweep of a SIPA once it holds a deposit. A received
  * deposit's intent is the recipient commitment alone, with no proofs; the SIPA address commits to its keccak.
  */
 export async function prepareSipa(
