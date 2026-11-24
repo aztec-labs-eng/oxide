@@ -17,9 +17,10 @@ resource "contract" "depositSubsidy" {
   source = "src/periphery/DepositSubsidy.sol"
   name = "DepositSubsidy"
   salt = derive
+  after = [var.portal]
   args = [
     var.owner,
-    var.portal,
+    var.constructorPortal,
     var.operationExecutor,
     externals.priceFeed.address,
     var.sipaFactory,

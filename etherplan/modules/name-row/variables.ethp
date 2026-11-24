@@ -12,6 +12,10 @@ variable "portal" {
   type = address
 }
 
+variable "constructorPortal" {
+  type = address
+}
+
 # The channel's OperationExecutor: an output of the channel module.
 variable "operationExecutor" {
   type = address

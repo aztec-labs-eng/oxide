@@ -637,6 +637,7 @@ export function nameCoreInputs(
           nameCore: 'main',
           channel: 'main',
           bridge: key,
+          constructorPortal: row.portal.toLowerCase(),
           mixer,
           owner,
           token: row.token,

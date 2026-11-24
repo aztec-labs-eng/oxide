@@ -151,6 +151,7 @@ module "nameRow" {
   mixer = each.value.mixer
   owner = each.value.owner
   portal = module.portal[each.value.bridge].portal
+  constructorPortal = each.value.constructorPortal
   operationExecutor = module.channel[each.value.channel].operationExecutor
   sipaFactory = module.nameCore[each.value.nameCore].sipaFactory
   token = each.value.token
