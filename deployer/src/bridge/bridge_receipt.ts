@@ -167,8 +167,9 @@ const fixedFields = [
   'portalDeployment',
 ] as const satisfies readonly (keyof BridgeBody)[];
 
-// The contracts that the Portal does not bind. A new revision may redeploy them.
+// The contracts that the Portal does not bind, and their configuration evidence.
 const peripheryFields = [
+  'ownerCalls',
   'plainWithdrawalExecutor',
   'stablecoinWithdrawalExecutor',
   'stablecoinWithdrawalSubsidy',

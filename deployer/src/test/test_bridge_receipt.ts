@@ -283,10 +283,14 @@ test('a periphery change publishes a revision that keeps the fixed facts and ret
   assert.equal(none.status, 0, none.stderr);
   assert.equal(existsSync(path.join(output, 'current-bridge-ref.json')), false);
 
-  const first = JSON.parse(publish(receipt, receipt.sourceCommit).stdout);
+  const ownerCalls = { setFlowPricing0: { address: receipt.withdrawalSubsidy, transactions: [`0x${'1'.repeat(64)}`] } };
+  const first = JSON.parse(publish({ ...receipt, ownerCalls }, receipt.sourceCommit).stdout);
   const executor = `0x${'5'.repeat(40)}`;
   const revised = {
     ...rerun,
+    ownerCalls: {
+      setFlowPricing0: { address: createdWithdrawalSubsidy(executor), transactions: [`0x${'2'.repeat(64)}`] },
+    },
     plainWithdrawalExecutor: executor,
     withdrawalSubsidy: createdWithdrawalSubsidy(executor),
     peripheryDeployment: {
@@ -303,6 +307,7 @@ test('a periphery change publishes a revision that keeps the fixed facts and ret
   const revision = stored(ref.path);
   const original = stored(first.path);
   assert.equal(revision.plainWithdrawalExecutor, executor);
+  assert.deepEqual(revision.ownerCalls, revised.ownerCalls);
   assert.equal(revision.sourceCommit, rerun.sourceCommit);
   assert.deepEqual(revision.previous, first);
   assert.deepEqual(revision.retiredExecutors, [
@@ -315,6 +320,19 @@ test('a periphery change publishes a revision that keeps the fixed facts and ret
   assert.equal(revision.anchorSha256, original.anchorSha256);
   assert.deepEqual(revision.l2Deployment, original.l2Deployment, 'the first run stays the token evidence');
   assert.deepEqual(revision.requires, original.requires);
+
+  const repriced = {
+    ...revised,
+    ownerCalls: { setFlowPricing0: { ...revised.ownerCalls.setFlowPricing0, transactions: [`0x${'3'.repeat(64)}`] } },
+  };
+  const configured = publish(repriced, rerun.sourceCommit);
+  assert.equal(configured.status, 0, configured.stderr);
+  const configuredRef = JSON.parse(configured.stdout);
+  assert.notDeepEqual(configuredRef, ref);
+  assert.deepEqual(stored(configuredRef.path).ownerCalls, repriced.ownerCalls);
+  const repeated = publish(repriced, rerun.sourceCommit);
+  assert.equal(repeated.status, 0, repeated.stderr);
+  assert.deepEqual(JSON.parse(repeated.stdout), configuredRef);
 
   // The Portal does not bind the FPC funder, so a new funder is a periphery revision.
   const funder = `0x${'7'.repeat(40)}`;
