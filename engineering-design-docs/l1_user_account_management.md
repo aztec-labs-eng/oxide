@@ -34,7 +34,7 @@ The requirement of the signature by the domain owner can be disabled by the owne
 
 The owner of a name is an `OxideAccount`, an ERC-4337 smart account that holds the user's passkeys. `OxideAccountFactory` deploys one clone for each user. Its address follows from the user's bootstrap key, which follows from the user's master secret (MSK) - this allows for recovery just from the MSK.
 
-Registration installs the first passkey. After that, only the passkeys control the account and the lower-security bootstrap key is deprecated.
+Registration installs the first passkeys: one or two, in one operation that the bootstrap key signs. Thus an account can start with a second passkey on another device. After that, only the passkeys control the account and the lower-security bootstrap key is deprecated.
 
 The account is a convenience. The contracts could use a hash of the passkey as the owner, move the name when the passkeys change, and emit an event at registration that links the bootstrap key to the owner. The account gives this in one place: the wallet computes its address from the MSK, the address does not change across rollups or passkey changes, and contracts can check its consent with ERC-1271.
 
@@ -79,9 +79,9 @@ The gateway refuses a name when the table's rollup version differs from the user
 
 ## RegistrationController
 
-The registration controller is where all the registration policy lives, and it's the contract we expect to change most often. Today it does the registration SIPA dance, but in the future we might have different requirements for registration.
+The registration controller is where all the registration policy lives, and it's the contract we expect to change most often. The registration SIPA does the steps that the user signs: it deploys the account, checks the consent, calls the controller, notifies L2 and installs the passkeys.
 
-The registration controller is permissioned in both the `NameRegistry` and the `AccountMetadataRegistry`, so it needs to check that the changes it's making have user consent via signatures, and prevent replayability if necessary.
+The registration controller is permissioned in both the `NameRegistry` and the `AccountMetadataRegistry`. It accepts a registration only from a SIPA of an allowed factory, and it trusts that SIPA to check the owner's consent.
 
 The registration controller checks the payment but never sets it. A registration SIPA commits the exact fee and the L2 recipient in its intent; the SIPA base pays exactly those values, and the controller only verifies the fee against its schedule or the operator-signed terms. The `NameRegistry` owner can swap the controller at any time, and a swapped controller can refuse a funded registration, but it cannot re-price it or redirect its remainder.
 
@@ -89,13 +89,13 @@ On mainnet a registration SIPA accepts DAI, USDC and USDT. The deposit and regis
 
 The registration fee goes to the beneficiary of the `ForwardingTable` (see [ForwardingTable](#forwardingtable)), which is the `FPCFunder` of the fee token's bridge. The intent does not name a fee recipient, so a payer cannot pay the fee back to themselves. The SIPA reads the beneficiary when it sweeps, so a registration that is not swept yet pays the funder that the table names at that time, also after a new funder or a new controller. The table owner can change the beneficiary, and so can send the fee of a funded registration to another address. The payer pays the same fee in all cases.
 
-The registration controller also holds the address of the current `NamePortal` as an immutable. When a registration names an L2 recipient, the controller notifies that recipient about the name claim.
+The registration SIPA fixes the `NamePortal`, the account factory and the passkey install gas limits, so a new controller cannot change the steps that the user signed.
 
 ## NamePortal
 
 The name portal tells an L2 recipient which name a user holds. `notify(user, l2Recipient, rollupVersion)` sends `sha256ToField(abi.encodePacked(bootstrap, nameHash))` with the constant public secret. `bootstrap` is the bootstrap address of the user's account, so the recipient can prove ownership with the bootstrap key alone. Anyone can call `notify`.
 
-A new Aztec Registry or inbox format needs a new portal and a new registration controller.
+A new Aztec Registry or inbox format needs a new portal, and new registration and AddPasskey SIPA factories.
 
 ## Metadata updates
 

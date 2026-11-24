@@ -146,7 +146,6 @@ export async function namesSmoke(args: string[]): Promise<void> {
     metadata: accounts.contracts.accountMetadataRegistry as Address,
     resolver: contracts.resolver as Address,
     entryPoint: contracts.entryPoint as Address,
-    registrationController: contracts.registrationController as Address,
     accountFactory: accounts.contracts.accountFactory as Address,
   };
   // The operator's L2 account is both the operator entry's L2 address and the test name's L2 recipient.
@@ -202,10 +201,6 @@ export async function namesSmoke(args: string[]): Promise<void> {
     sipa: artifactAbi('l1_name_registration', 'RegistrationSIPA'),
     factory: artifactAbi('l1_name_registration', 'RegistrationSIPAFactory'),
     resolver: artifactAbi('l1_resolver', 'Resolver'),
-    controller: parseAbi([
-      'function R1_INSTALL_VERIFICATION_GAS() view returns (uint256)',
-      'function R1_INSTALL_CALL_GAS_BASE() view returns (uint256)',
-    ]),
     token: parseAbi([
       'function transfer(address,uint256) returns (bool)',
       'function balanceOf(address) view returns (uint256)',
@@ -218,6 +213,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
     account: parseAbi([
       'struct AuthKey { bytes32 qx; bytes32 qy; }',
       'function addAuthKey(AuthKey key, bytes metadata)',
+      'function execute(bytes32 mode, bytes executionData) payable',
     ]),
   };
   const read = <T>(at: Address, abi: Abi, functionName: string, args: unknown[] = []) =>
@@ -349,19 +345,32 @@ export async function namesSmoke(args: string[]): Promise<void> {
       ),
     );
     const consentSignature = await bootstrap.sign({ hash: keccak256(concatHex(['0x1901', accountDomain, personal])) });
-    // Empty metadata takes no extra words, so the call gets the base limit.
-    const verificationGas = await read<bigint>(a.registrationController, abis.controller, 'R1_INSTALL_VERIFICATION_GAS');
-    const callGas = await read<bigint>(a.registrationController, abis.controller, 'R1_INSTALL_CALL_GAS_BASE');
+    // Empty metadata takes no extra words, so the key gets the base limit, and the batch adds its own.
+    const implementation = await read<Address>(a.factory, abis.factory, 'IMPLEMENTATION');
+    const verificationGas = await read<bigint>(implementation, abis.sipa, 'R1_INSTALL_VERIFICATION_GAS');
+    const callGas =
+      (await read<bigint>(implementation, abis.sipa, 'R1_INSTALL_CALL_GAS_BASE')) +
+      (await read<bigint>(implementation, abis.sipa, 'R1_INSTALL_BATCH_CALL_GAS'));
+    const addAuthKey = encodeFunctionData({
+      abi: abis.account,
+      functionName: 'addAuthKey',
+      args: [{ qx: keys.r1.qx, qy: keys.r1.qy }, '0x'],
+    });
     const op = {
       sender: accountAddress,
       nonce: await read<bigint>(a.entryPoint, abis.entry, 'getNonce', [accountAddress, 0n]),
       initCode: '0x' as Hex,
       callData: encodeFunctionData({
         abi: abis.account,
-        functionName: 'addAuthKey',
-        args: [{ qx: keys.r1.qx, qy: keys.r1.qy }, '0x'],
+        functionName: 'execute',
+        args: [
+          padHex('0x01', { size: 32, dir: 'right' }),
+          encodeAbiParameters(parseAbiParameters('(address target,uint256 value,bytes data)[]'), [
+            [{ target: accountAddress, value: 0n, data: addAuthKey }],
+          ]),
+        ],
       }),
-      // The controller rebuilds this UserOp with its own limits, so the signed hash must use the same ones.
+      // The SIPA rebuilds this UserOp with its own limits, so the signed hash must use the same ones.
       accountGasLimits: padHex(toHex((verificationGas << 128n) | callGas), { size: 32 }),
       preVerificationGas: 0n,
       gasFees: padHex('0x00', { size: 32 }),
@@ -396,9 +405,21 @@ export async function namesSmoke(args: string[]): Promise<void> {
         {
           type: 'tuple',
           components: [
-            { name: 'qx', type: 'bytes32' },
-            { name: 'qy', type: 'bytes32' },
-            { name: 'metadata', type: 'bytes' },
+            {
+              name: 'keys',
+              type: 'tuple[]',
+              components: [
+                {
+                  name: 'key',
+                  type: 'tuple',
+                  components: [
+                    { name: 'qx', type: 'bytes32' },
+                    { name: 'qy', type: 'bytes32' },
+                  ],
+                },
+                { name: 'metadata', type: 'bytes' },
+              ],
+            },
             { name: 'signature', type: 'bytes' },
           ],
         },
@@ -408,7 +429,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
         bootstrap.address,
         { nonce, deadline, signature: domainSignature },
         { fee: 0n, minDeposit: 0n, nonce: 0n, deadline: 0n, signature: '0x' },
-        { qx: keys.r1.qx, qy: keys.r1.qy, metadata: '0x', signature: r1Signature },
+        { keys: [{ key: { qx: keys.r1.qx, qy: keys.r1.qy }, metadata: '0x' }], signature: r1Signature },
       ],
     );
     const sweepArgs = [a.token, owner.address, registrationData, proofs];

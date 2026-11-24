@@ -161,17 +161,16 @@ export async function prepareRegistrationSipa(
     deadline,
   });
 
-  // The r1 install: the controller rebuilds this exact UserOp at sweep time, so the bootstrap key signs its hash.
+  // The r1 install: the SIPA rebuilds this exact UserOp at sweep time, so the bootstrap key signs its hash.
   const r1Key = privateR1KeyToPublicKey(hashToScalar(`r1:${args.name}`, P256_N));
+  const keys = [{ key: r1Key, metadata: '0x' as Hex }];
   const installOp = buildR1InstallUserOp(
     owner,
     await getAccountNonce(publicClient, CANONICAL_ENTRY_POINT_V08, owner),
-    r1Key,
-    '0x',
+    keys,
   );
   const r1Install = {
-    ...r1Key,
-    metadata: '0x' as Hex,
+    keys,
     signature: await bootstrap.sign({
       hash: await getUserOpHash(publicClient, CANONICAL_ENTRY_POINT_V08, installOp),
     }),

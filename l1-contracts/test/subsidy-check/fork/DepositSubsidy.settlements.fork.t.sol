@@ -22,6 +22,12 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
     _stageRow("daiRegistrationSweepUsdc");
     _stageRow("daiRegistrationFirstSweepUsdt");
     _stageRow("daiRegistrationSweepUsdt");
+    _stageRow("daiRegistrationFirstSweepTwoPasskeys");
+    _stageRow("daiRegistrationSweepTwoPasskeys");
+    _stageRow("daiRegistrationFirstSweepUsdcTwoPasskeys");
+    _stageRow("daiRegistrationSweepUsdcTwoPasskeys");
+    _stageRow("daiRegistrationFirstSweepUsdtTwoPasskeys");
+    _stageRow("daiRegistrationSweepUsdtTwoPasskeys");
   }
 
   function test_Settle_v6prod_daiDepositFirstSweep_IsLiveAtTheCorner() external {
@@ -80,12 +86,28 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
     _assertGainsNothing("daiRegistrationFirstSweep");
   }
 
+  function test_Gap_OX2325_v6prod_daiRegistrationFirstSweepTwoPasskeys_IsDeferredAndShortAtTheCorner() external {
+    _assertShortAtTheCorner("daiRegistrationFirstSweepTwoPasskeys", true, false);
+  }
+
+  function test_Farm_v6prod_daiRegistrationFirstSweepTwoPasskeys_GainsNothing() external {
+    _assertGainsNothing("daiRegistrationFirstSweepTwoPasskeys");
+  }
+
   function test_Gap_OX2325_v6prod_daiRegistrationFirstSweepUsdc_IsDeferredAndShortAtTheCorner() external {
     _assertShortAtTheCorner("daiRegistrationFirstSweepUsdc", true, false);
   }
 
   function test_Farm_v6prod_daiRegistrationFirstSweepUsdc_GainsNothing() external {
     _assertGainsNothing("daiRegistrationFirstSweepUsdc");
+  }
+
+  function test_Gap_OX2325_v6prod_daiRegistrationFirstSweepUsdcTwoPasskeys_IsDeferredAndShortAtTheCorner() external {
+    _assertShortAtTheCorner("daiRegistrationFirstSweepUsdcTwoPasskeys", true, false);
+  }
+
+  function test_Farm_v6prod_daiRegistrationFirstSweepUsdcTwoPasskeys_GainsNothing() external {
+    _assertGainsNothing("daiRegistrationFirstSweepUsdcTwoPasskeys");
   }
 
   function test_Gap_OX2325_v6prod_daiRegistrationFirstSweepUsdt_IsDeferredAndShortAtTheCorner() external {
@@ -96,12 +118,28 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
     _assertGainsNothing("daiRegistrationFirstSweepUsdt");
   }
 
+  function test_Gap_OX2325_v6prod_daiRegistrationFirstSweepUsdtTwoPasskeys_IsDeferredAndShortAtTheCorner() external {
+    _assertShortAtTheCorner("daiRegistrationFirstSweepUsdtTwoPasskeys", true, false);
+  }
+
+  function test_Farm_v6prod_daiRegistrationFirstSweepUsdtTwoPasskeys_GainsNothing() external {
+    _assertGainsNothing("daiRegistrationFirstSweepUsdtTwoPasskeys");
+  }
+
   function test_Gap_OX2325_v6prod_daiRegistrationSweep_IsDeferredAndShortAtTheCorner() external {
     _assertShortAtTheCorner("daiRegistrationSweep", true, false);
   }
 
   function test_Farm_v6prod_daiRegistrationSweep_GainsNothing() external {
     _assertGainsNothing("daiRegistrationSweep");
+  }
+
+  function test_Gap_OX2325_v6prod_daiRegistrationSweepTwoPasskeys_IsDeferredAndShortAtTheCorner() external {
+    _assertShortAtTheCorner("daiRegistrationSweepTwoPasskeys", true, false);
+  }
+
+  function test_Farm_v6prod_daiRegistrationSweepTwoPasskeys_GainsNothing() external {
+    _assertGainsNothing("daiRegistrationSweepTwoPasskeys");
   }
 
   function test_Gap_OX2325_v6prod_daiRegistrationSweepUsdc_IsDeferredAndShortAtTheCorner() external {
@@ -112,12 +150,28 @@ contract DepositSubsidySettlementsForkTest is DepositSubsidySettlementsFixture {
     _assertGainsNothing("daiRegistrationSweepUsdc");
   }
 
+  function test_Gap_OX2325_v6prod_daiRegistrationSweepUsdcTwoPasskeys_IsDeferredAndShortAtTheCorner() external {
+    _assertShortAtTheCorner("daiRegistrationSweepUsdcTwoPasskeys", true, false);
+  }
+
+  function test_Farm_v6prod_daiRegistrationSweepUsdcTwoPasskeys_GainsNothing() external {
+    _assertGainsNothing("daiRegistrationSweepUsdcTwoPasskeys");
+  }
+
   function test_Gap_OX2325_v6prod_daiRegistrationSweepUsdt_IsDeferredAndShortAtTheCorner() external {
     _assertShortAtTheCorner("daiRegistrationSweepUsdt", true, false);
   }
 
   function test_Farm_v6prod_daiRegistrationSweepUsdt_GainsNothing() external {
     _assertGainsNothing("daiRegistrationSweepUsdt");
+  }
+
+  function test_Gap_OX2325_v6prod_daiRegistrationSweepUsdtTwoPasskeys_IsDeferredAndShortAtTheCorner() external {
+    _assertShortAtTheCorner("daiRegistrationSweepUsdtTwoPasskeys", true, false);
+  }
+
+  function test_Farm_v6prod_daiRegistrationSweepUsdtTwoPasskeys_GainsNothing() external {
+    _assertGainsNothing("daiRegistrationSweepUsdtTwoPasskeys");
   }
 
   function test_Settle_v6prod_susdsDepositFirstSweep_IsLiveAtTheCorner() external {

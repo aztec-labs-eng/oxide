@@ -7,7 +7,8 @@ import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {RegistrationSIPAFactory} from "@periphery/RegistrationSIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {INameRegistry, DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
-import {R1Install, SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
+import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
+import {R1Install} from "@periphery/RegistrationSIPATypes.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
@@ -26,7 +27,8 @@ contract ControllerRotationTest is RegistrationTestBase {
     returns (RegistrationController next)
   {
     address oldFactory = address(registrationSIPAFactory);
-    registrationSIPAFactory = new RegistrationSIPAFactory(INameRegistry(address(nameRegistry)), forwardingTable);
+    registrationSIPAFactory =
+      new RegistrationSIPAFactory(accountFactory, INameRegistry(address(nameRegistry)), namePortal, forwardingTable);
     registrationSIPAImplementation = RegistrationSIPA(registrationSIPAFactory.IMPLEMENTATION());
     next = _deployController(registrationMin, registrationFee);
     IForwardingTable.FactoryFees[] memory fees = new IForwardingTable.FactoryFees[](1);

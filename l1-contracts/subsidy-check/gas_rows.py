@@ -24,7 +24,16 @@ WITHDRAWAL_PIN_SUITE = "StablecoinWithdrawalSubsidyGasRowsForkTest"
 # The operation of a withdrawal row. The withdrawal fixture pins these rows, and the deposit fixture pins the others.
 WITHDRAWAL_OPERATION = "withdrawal"
 # The deposit gas rows whose ceiling is outside its bound (README.md#ceilings), with the Linear issue of each.
-CEILING_GAP_ROWS: dict[str, str] = {}
+CEILING_GAP_ROWS: dict[str, str] = {
+    # The registration ceiling is sized for one passkey. A second passkey adds about 125,000 gas, which is more than the
+    # 10% that the ceiling can be above the most expensive one-passkey sweep.
+    "daiRegistrationFirstSweepTwoPasskeys": "OX-2566",
+    "daiRegistrationSweepTwoPasskeys": "OX-2566",
+    "daiRegistrationFirstSweepUsdcTwoPasskeys": "OX-2566",
+    "daiRegistrationSweepUsdcTwoPasskeys": "OX-2566",
+    "daiRegistrationFirstSweepUsdtTwoPasskeys": "OX-2566",
+    "daiRegistrationSweepUsdtTwoPasskeys": "OX-2566",
+}
 
 
 def gas() -> dict:

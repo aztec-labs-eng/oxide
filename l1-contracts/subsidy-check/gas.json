@@ -61,6 +61,7 @@
       "deployed": true,
       "input": "dai",
       "idleDai": false,
+      "passkeys": 1,
       "coverGas": 925000,
       "unpricedGas": 2400
     },
@@ -70,6 +71,7 @@
       "deployed": false,
       "input": "dai",
       "idleDai": false,
+      "passkeys": 1,
       "coverGas": 840000,
       "unpricedGas": 1800
     },
@@ -79,6 +81,7 @@
       "deployed": true,
       "input": "usdc",
       "idleDai": false,
+      "passkeys": 1,
       "coverGas": 1030000,
       "unpricedGas": 2600
     },
@@ -88,6 +91,7 @@
       "deployed": false,
       "input": "usdc",
       "idleDai": false,
+      "passkeys": 1,
       "coverGas": 945000,
       "unpricedGas": 2000
     },
@@ -97,6 +101,7 @@
       "deployed": true,
       "input": "usdt",
       "idleDai": false,
+      "passkeys": 1,
       "coverGas": 1032000,
       "unpricedGas": 2600
     },
@@ -106,8 +111,69 @@
       "deployed": false,
       "input": "usdt",
       "idleDai": false,
+      "passkeys": 1,
       "coverGas": 947000,
       "unpricedGas": 2000
+    },
+    "daiRegistrationFirstSweepTwoPasskeys": {
+      "row": "dai",
+      "operation": "registration",
+      "deployed": true,
+      "input": "dai",
+      "idleDai": false,
+      "passkeys": 2,
+      "coverGas": 1050000,
+      "unpricedGas": 94000
+    },
+    "daiRegistrationSweepTwoPasskeys": {
+      "row": "dai",
+      "operation": "registration",
+      "deployed": false,
+      "input": "dai",
+      "idleDai": false,
+      "passkeys": 2,
+      "coverGas": 965000,
+      "unpricedGas": 88500
+    },
+    "daiRegistrationFirstSweepUsdcTwoPasskeys": {
+      "row": "dai",
+      "operation": "registration",
+      "deployed": true,
+      "input": "usdc",
+      "idleDai": false,
+      "passkeys": 2,
+      "coverGas": 1155000,
+      "unpricedGas": 67700
+    },
+    "daiRegistrationSweepUsdcTwoPasskeys": {
+      "row": "dai",
+      "operation": "registration",
+      "deployed": false,
+      "input": "usdc",
+      "idleDai": false,
+      "passkeys": 2,
+      "coverGas": 1070000,
+      "unpricedGas": 62200
+    },
+    "daiRegistrationFirstSweepUsdtTwoPasskeys": {
+      "row": "dai",
+      "operation": "registration",
+      "deployed": true,
+      "input": "usdt",
+      "idleDai": false,
+      "passkeys": 2,
+      "coverGas": 1157000,
+      "unpricedGas": 65700
+    },
+    "daiRegistrationSweepUsdtTwoPasskeys": {
+      "row": "dai",
+      "operation": "registration",
+      "deployed": false,
+      "input": "usdt",
+      "idleDai": false,
+      "passkeys": 2,
+      "coverGas": 1072000,
+      "unpricedGas": 60200
     },
     "susdsDepositFirstSweep": {
       "row": "susds",

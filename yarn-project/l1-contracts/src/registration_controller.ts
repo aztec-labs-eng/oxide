@@ -1,7 +1,6 @@
 import type { Address, Hex, PublicClient, WalletClient } from 'viem';
 
 import { AccountMetadataControllerAbi, RegistrationControllerAbi } from './artifacts.js';
-import type { R1InstallGas } from './r1_install.js';
 import { maybeWaitForReceipt } from './write_receipt.js';
 
 /** A controller's immutable registration fee: the whole fee a registration charges when no signed terms apply. */
@@ -33,20 +32,6 @@ export async function readMetadataStateHash(
     functionName: 'metadataStateHash',
     args: [owner],
   });
-}
-
-/** The gas limits a deployed controller puts in the R1 install UserOp it sweeps. */
-export async function readR1InstallGas(publicClient: PublicClient, controller: Address): Promise<R1InstallGas> {
-  const read = async (
-    functionName: 'R1_INSTALL_VERIFICATION_GAS' | 'R1_INSTALL_CALL_GAS_BASE' | 'R1_INSTALL_CALL_GAS_PER_WORD',
-  ) =>
-    (await publicClient.readContract({ address: controller, abi: RegistrationControllerAbi, functionName })) as bigint;
-  const [verification, callBase, callPerWord] = await Promise.all([
-    read('R1_INSTALL_VERIFICATION_GAS'),
-    read('R1_INSTALL_CALL_GAS_BASE'),
-    read('R1_INSTALL_CALL_GAS_PER_WORD'),
-  ]);
-  return { verification, callBase, callPerWord };
 }
 
 /** Allows or removes a registration SIPA factory on the controller's whitelist (name registry owner gated). */

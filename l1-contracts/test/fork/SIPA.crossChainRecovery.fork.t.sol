@@ -10,6 +10,7 @@ import {SIPABase} from "@periphery/SIPABase.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
+import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
 import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 
@@ -23,6 +24,7 @@ contract SIPACrossChainRecoveryForkTest is Test {
   address internal constant OWNER = address(0x8c5EE3f90cA6D24eD2e2c1817f0caEE89e521601);
   address internal constant MAINNET_FORWARDING_TABLE = address(0xF7AB);
   address internal constant MAINNET_NAME_REGISTRY = address(0x4A3E);
+  address internal constant MAINNET_NAME_PORTAL = address(0x9A7E);
 
   bytes32 internal constant SHARED_SECRET_SALT = keccak256("shared-secret");
   bytes32 internal constant INTENT_HASH = keccak256("deposit-intent");
@@ -76,14 +78,15 @@ contract SIPACrossChainRecoveryForkTest is Test {
     DepositSIPAFactory depositSIPAFactory = DepositSIPAFactory(
       _create2(DEPOSIT_SIPA_FACTORY_SALT, abi.encodePacked(type(DepositSIPAFactory).creationCode, abi.encode(table)))
     );
+    OxideAccountFactory accountFactory =
+      OxideAccountFactory(_create2(DEPLOYMENT_SALT, type(OxideAccountFactory).creationCode));
     _create2(
       REGISTRATION_SIPA_FACTORY_SALT,
       abi.encodePacked(
-        type(RegistrationSIPAFactory).creationCode, abi.encode(INameRegistry(MAINNET_NAME_REGISTRY), table)
+        type(RegistrationSIPAFactory).creationCode,
+        abi.encode(accountFactory, INameRegistry(MAINNET_NAME_REGISTRY), INamePortal(MAINNET_NAME_PORTAL), table)
       )
     );
-    OxideAccountFactory accountFactory =
-      OxideAccountFactory(_create2(DEPLOYMENT_SALT, type(OxideAccountFactory).creationCode));
 
     account = accountFactory.deploy(vm.addr(BOOTSTRAP_KEY));
     bytes32 recoveryCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(SHARED_SECRET_SALT, account);

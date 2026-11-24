@@ -12,6 +12,7 @@ import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
+import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 
@@ -224,7 +225,12 @@ contract DepositSIPASweepTest is OxidePortalBase {
 
   function test_aRegistrationImplementationRefusesAZeroNameRegistry() external {
     vm.expectRevert(Errors.RegistrationSIPA__ZeroNameRegistry.selector);
-    new RegistrationSIPA(INameRegistry(address(0)), forwardingTable);
+    new RegistrationSIPA(accountFactory, INameRegistry(address(0)), namePortal, forwardingTable);
+  }
+
+  function test_aRegistrationImplementationRefusesAZeroNamePortal() external {
+    vm.expectRevert(Errors.RegistrationSIPA__ZeroNamePortal.selector);
+    new RegistrationSIPA(accountFactory, INameRegistry(address(nameRegistry)), INamePortal(address(0)), forwardingTable);
   }
 
   function _addDepositRow(address _token, IOxidePortal _portal, uint128 _beneficiaryFee) internal {

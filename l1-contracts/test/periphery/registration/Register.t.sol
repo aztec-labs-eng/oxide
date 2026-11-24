@@ -5,7 +5,8 @@ import {NameRegistry} from "@periphery/NameRegistry.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {DomainAuth, INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
-import {SignedTerms, R1Install} from "@periphery/interfaces/IRegistrationController.sol";
+import {SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
+import {R1Install} from "@periphery/RegistrationSIPATypes.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {IEntryPoint} from "@account-abstraction/contracts/interfaces/IEntryPoint.sol";
@@ -26,7 +27,8 @@ contract RegisterTest is RegistrationTestBase {
 
   function _switchToNewTableWithRegistrationBeneficiaryFee(uint128 beneficiaryFee) internal {
     forwardingTable = ForwardingTableFixture.deployWithoutRows(ROLLUP_VERSION, TABLE_BENEFICIARY);
-    registrationSIPAFactory = new RegistrationSIPAFactory(INameRegistry(address(nameRegistry)), forwardingTable);
+    registrationSIPAFactory =
+      new RegistrationSIPAFactory(accountFactory, INameRegistry(address(nameRegistry)), namePortal, forwardingTable);
     IForwardingTable.FactoryFees[] memory fees = new IForwardingTable.FactoryFees[](1);
     fees[0] = IForwardingTable.FactoryFees({
       sipaFactory: address(registrationSIPAFactory), beneficiaryFee: beneficiaryFee, sweepTip: REGISTRATION_SWEEP_TIP
@@ -130,7 +132,7 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
     assertEq(nameRegistry.ownerOf(NAME_HASH), address(0));
   }
@@ -142,7 +144,7 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory consent = _r1ConsentSig(0, uint256(keccak256("uninstalled")) % P256_N, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
@@ -152,7 +154,7 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory consent = _bareConsentSig(bootstrapKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
@@ -164,7 +166,7 @@ contract RegisterTest is RegistrationTestBase {
     OxideAccount.R1Key memory offCurve = OxideAccount.R1Key({qx: bytes32(uint256(1)), qy: bytes32(uint256(1))});
     R1Install memory r1 = _r1InstallWith(bootstrapKey, defaultOwner, offCurve, "");
 
-    vm.expectRevert(Errors.RegistrationController__R1KeyNotInstalled.selector);
+    vm.expectRevert(Errors.RegistrationSIPA__R1KeyNotInstalled.selector);
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms(), r1);
   }
 
@@ -178,6 +180,84 @@ contract RegisterTest is RegistrationTestBase {
 
     vm.expectPartialRevert(IEntryPoint.FailedOp.selector);
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms(), r1);
+  }
+
+  function _fundedRegistration(R1Install memory r1)
+    internal
+    returns (SIPABase sipa, bytes memory registrationData, bytes memory proofs)
+  {
+    registrationData = _registrationData(NAME_HASH, defaultOwner);
+    sipa = _deployAndFund(registrationData, DEPOSIT);
+    bytes memory consent = _consentSig(bootstrapKey, registrationData);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
+    proofs = _regProofs(consent, auth, _noTerms(), r1);
+  }
+
+  function test_registerInstallsEveryKey() external {
+    OxideAccount.AuthKeyEntry[] memory signed = _keys(2, hex"aa");
+    signed[1].metadata = hex"0102";
+    (SIPABase sipa, bytes memory registrationData, bytes memory proofs) =
+      _fundedRegistration(_r1InstallOf(bootstrapKey, defaultOwner, signed));
+    sipa.sweep(address(underlying), relayer, registrationData, proofs);
+
+    OxideAccount.AuthKeyEntry[] memory keys = OxideAccount(payable(defaultOwner)).getAuthKeys();
+    assertEq(keys.length, signed.length);
+    for (uint256 i = 0; i < signed.length; i++) {
+      assertTrue(_holds(keys, signed[i]), "a signed key is not on the account");
+    }
+    assertEq(entryPoint.getNonce(defaultOwner, 0), 1);
+  }
+
+  function _holds(OxideAccount.AuthKeyEntry[] memory keys, OxideAccount.AuthKeyEntry memory entry)
+    internal
+    pure
+    returns (bool)
+  {
+    for (uint256 i = 0; i < keys.length; i++) {
+      if (
+        keys[i].key.qx == entry.key.qx && keys[i].key.qy == entry.key.qy
+          && keccak256(keys[i].metadata) == keccak256(entry.metadata)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function test_registerWithMoreKeysThanTheMaxReverts() external {
+    uint256 max = registrationSIPAImplementation.R1_INSTALL_MAX_KEYS();
+    (SIPABase sipa, bytes memory registrationData, bytes memory proofs) =
+      _fundedRegistration(_r1InstallOf(bootstrapKey, defaultOwner, _keys(max + 1, "")));
+
+    vm.expectRevert(abi.encodeWithSelector(Errors.RegistrationSIPA__TooManyR1Keys.selector, max + 1, max));
+    sipa.sweep(address(underlying), relayer, registrationData, proofs);
+  }
+
+  function test_registerWithNoKeyReverts() external {
+    (SIPABase sipa, bytes memory registrationData, bytes memory proofs) =
+      _fundedRegistration(_r1InstallOf(bootstrapKey, defaultOwner, new OxideAccount.AuthKeyEntry[](0)));
+
+    vm.expectRevert(Errors.RegistrationSIPA__R1KeyNotInstalled.selector);
+    sipa.sweep(address(underlying), relayer, registrationData, proofs);
+  }
+
+  function test_registerWithAnInvalidSecondKeyInstallsNoKeyAndReverts() external {
+    OxideAccount.AuthKeyEntry[] memory keys = _keys(2, "");
+    keys[1].key = OxideAccount.R1Key({qx: bytes32(uint256(1)), qy: bytes32(uint256(1))});
+    (SIPABase sipa, bytes memory registrationData, bytes memory proofs) =
+      _fundedRegistration(_r1InstallOf(bootstrapKey, defaultOwner, keys));
+
+    vm.expectRevert(Errors.RegistrationSIPA__R1KeyNotInstalled.selector);
+    sipa.sweep(address(underlying), relayer, registrationData, proofs);
+  }
+
+  function test_aKeyAddedToASignedInstallReverts() external {
+    R1Install memory r1 = defaultR1Install;
+    r1.keys = _keys(2, "");
+    (SIPABase sipa, bytes memory registrationData, bytes memory proofs) = _fundedRegistration(r1);
+
+    vm.expectPartialRevert(IEntryPoint.FailedOp.selector);
+    sipa.sweep(address(underlying), relayer, registrationData, proofs);
   }
 
   function test_bridgesRemainderToRecipientCommitment() external {
@@ -282,7 +362,7 @@ contract RegisterTest is RegistrationTestBase {
     bytes memory forged = _consentSig(attackerKey, registrationData);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     _sweepRegistration(sipa, registrationData, forged, auth, _noTerms());
   }
 
@@ -294,7 +374,7 @@ contract RegisterTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
     bytes memory proofs = _regProofs(otherBootstrap, consent, auth, _noTerms(), defaultR1Install);
 
-    vm.expectPartialRevert(Errors.RegistrationController__AccountMismatch.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__AccountMismatch.selector);
     sipa.sweep(address(underlying), relayer, registrationData, proofs);
   }
 
@@ -305,7 +385,7 @@ contract RegisterTest is RegistrationTestBase {
       _consentSigFor(bootstrapKey, registrationData, makeAddr("otherMetadataRegistry"), address(sipa));
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }
 
@@ -462,7 +542,7 @@ contract RegisterTest is RegistrationTestBase {
     SignedTerms memory terms = _signedTerms(NAME_HASH, defaultOwner, waived, REGISTRATION_MIN, nextNonce++, _deadline());
 
     vm.expectRevert(
-      abi.encodeWithSelector(Errors.RegistrationController__FeeBelowRelayerFee.selector, waived, REGISTRATION_SWEEP_TIP)
+      abi.encodeWithSelector(Errors.RegistrationController__FeeBelowSweepTip.selector, waived, REGISTRATION_SWEEP_TIP)
     );
     _sweepRegistration(sipa, registrationData, consent, auth, terms);
   }
@@ -477,7 +557,7 @@ contract RegisterTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     vm.expectRevert(
-      abi.encodeWithSelector(Errors.RegistrationController__FeeBelowRelayerFee.selector, tooLow, REGISTRATION_SWEEP_TIP)
+      abi.encodeWithSelector(Errors.RegistrationController__FeeBelowSweepTip.selector, tooLow, REGISTRATION_SWEEP_TIP)
     );
     _sweepRegistration(sipa, registrationData, consent, auth, _noTerms());
   }

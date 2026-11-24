@@ -6,7 +6,8 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {ISIPAFactory} from "./interfaces/ISIPAFactory.sol";
 import {SIPABase} from "./SIPABase.sol";
 import {DomainAuth} from "./interfaces/INameRegistry.sol";
-import {SignedTerms, R1Install} from "./interfaces/IRegistrationController.sol";
+import {SignedTerms} from "./interfaces/IRegistrationController.sol";
+import {R1Install} from "./RegistrationSIPATypes.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 contract RegistrationRouter {

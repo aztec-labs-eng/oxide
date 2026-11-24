@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
+import {AccountMetadataRegistry} from "../AccountMetadataRegistry.sol";
+import {DomainAuth} from "./INameRegistry.sol";
+
 struct SignedTerms {
   uint256 fee;
   uint256 minDeposit;
@@ -9,13 +12,17 @@ struct SignedTerms {
   bytes signature;
 }
 
-struct R1Install {
-  bytes32 qx;
-  bytes32 qy;
-  bytes metadata;
-  bytes signature;
+struct Registration {
+  address owner;
+  bytes32 nameHash;
+  AccountMetadataRegistry.UserRecord record;
+  address token;
+  uint256 balanceAfterBeneficiaryFee;
+  uint256 fee;
+  uint256 sweepTip;
 }
 
 interface IRegistrationController {
-  function register(address token, uint256 balance, bytes calldata registrationData, bytes calldata proofs) external;
+  function register(Registration calldata registration, DomainAuth calldata domainAuth, SignedTerms calldata terms)
+    external;
 }

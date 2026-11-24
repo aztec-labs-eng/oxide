@@ -63,7 +63,13 @@ library Errors {
   error OxideAccountFactory__InvalidBootstrapOwner();
 
   error RegistrationRouter__ZeroAmount();
+  error RegistrationSIPA__ZeroAccountFactory();
   error RegistrationSIPA__ZeroNameRegistry();
+  error RegistrationSIPA__ZeroNamePortal();
+  error RegistrationSIPA__InvalidConsent(address owner);
+  error RegistrationSIPA__AccountMismatch(address account, address owner);
+  error RegistrationSIPA__R1KeyNotInstalled();
+  error RegistrationSIPA__TooManyR1Keys(uint256 count, uint256 max);
   error RegistrationSIPA__BalanceBelowBeneficiaryFee(uint256 balance, uint256 beneficiaryFee);
 
   error SIPAFactoryBase__RecoveryCommitmentTooLarge(bytes32 recoveryCommitment);
@@ -114,22 +120,16 @@ library Errors {
   error AccountMetadataRegistry__EmptyResolverOperatorL2Address();
 
   error RegistrationController__ZeroNameRegistry();
-  error RegistrationController__ZeroAccountFactory();
   error RegistrationController__ZeroFeeToken();
-  error RegistrationController__ZeroNamePortal();
-  error RegistrationController__InvalidConsent(address owner);
-  error RegistrationController__AccountMismatch(address account, address owner);
   error RegistrationController__NotRegistryOwner();
   error RegistrationController__CallerNotSIPA(address caller);
-  error RegistrationController__RegistrationDataMismatch();
   error RegistrationController__FeeTokenMismatch(address token, address feeToken);
   error RegistrationController__BalanceBelowFloor(uint256 balance, uint256 required);
   error RegistrationController__FeeMismatch(uint256 fee, uint256 expected);
-  error RegistrationController__FeeBelowRelayerFee(uint256 fee, uint256 relayerFee);
+  error RegistrationController__FeeBelowSweepTip(uint256 fee, uint256 sweepTip);
   error RegistrationController__TermsExpired();
   error RegistrationController__TermsNonceAlreadyUsed();
   error RegistrationController__InvalidTermsSignature();
-  error RegistrationController__R1KeyNotInstalled();
 
   error NamePortal__ZeroNameRegistry();
   error NamePortal__ZeroAztecRegistry();

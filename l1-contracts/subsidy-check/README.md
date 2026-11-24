@@ -73,7 +73,7 @@ The same argument holds for the migration subsidy, with no fee, and for the with
 
 ## Gas rows
 
-`gas.json` has one row for each execution variant of a deposit sweep: its token, and a first sweep or a resweep. It also has one row for each execution variant of a withdrawal: its bridge, its output token, a gas share that the executor pays or skips, and an executor that holds a donation of the bridge token, USDT and WETH. Each row has two upper bounds: `coverGas` on `gasToCover`, and `unpricedGas` on `profitCoveredGas`. `test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol` and `StablecoinWithdrawalSubsidy.gasRows.fork.t.sol` measure each row on a pinned mainnet fork, and fails when a bound is below the measurement or too far above it. `states.json` lists the variants, so a new variant with no row fails the check.
+`gas.json` has one row for each execution variant of a deposit sweep: its token, a first sweep or a resweep, and for a registration, the number of passkeys that it installs (one or two). It also has one row for each execution variant of a withdrawal: its bridge, its output token, a gas share that the executor pays or skips, and an executor that holds a donation of the bridge token, USDT and WETH. Each row has two upper bounds: `coverGas` on `gasToCover`, and `unpricedGas` on `profitCoveredGas`. `test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol` and `StablecoinWithdrawalSubsidy.gasRows.fork.t.sol` measure each row on a pinned mainnet fork, and fails when a bound is below the measurement or too far above it. `states.json` lists the variants, so a new variant with no row fails the check.
 
 About the measurements:
 

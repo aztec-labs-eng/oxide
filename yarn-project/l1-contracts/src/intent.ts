@@ -1,5 +1,6 @@
 import { type Address, type Hex, decodeAbiParameters, encodeAbiParameters } from 'viem';
 
+import type { AuthKeyEntry } from './account.js';
 import type { UserRecordArg } from './account_metadata_registry.js';
 import type { DomainAuthArg } from './name_registry.js';
 
@@ -16,7 +17,7 @@ export function encodeDepositIntentData(recipientCommitment: Hex): Hex {
 }
 
 /** The `recordData` codec: `abi.encode(address owner, bytes32 nameHash, AccountMetadataRegistry.UserRecord record)` — the
- *  slice the controller decodes to claim the name and write the record, and the record half of the owner's consent
+ *  slice the SIPA decodes to claim the name and write the record, and the record half of the owner's consent
  *  digest, `keccak256(recordData, chainId, accountMetadataRegistry, sipa)`. `sipa` is the registration SIPA the
  *  payer funds: the digest authorizes one settling address, because a permissionless factory puts an unbounded
  *  family of clones behind a single intent hash. */
@@ -103,9 +104,15 @@ export interface SignedTermsArg {
   signature: Hex;
 }
 
-/** Mirrors `IRegistrationController.R1Install`: the P-256 key the sweep installs on the owner's account, and the
- *  bootstrap-key signature over the install UserOp (see `buildR1InstallUserOp`). */
+/** Mirrors `R1Install` in `RegistrationSIPATypes.sol`: the P-256 keys the sweep installs on the owner's account, and
+ *  the bootstrap-key signature over the install UserOp (see `buildR1InstallUserOp`). */
 export interface R1InstallArg {
+  keys: readonly AuthKeyEntry[];
+  signature: Hex;
+}
+
+/** The single-key r1 install of the registration controllers that predate the registration SIPA's install. */
+export interface LegacyR1InstallArg {
   qx: Hex;
   qy: Hex;
   metadata: Hex;
@@ -159,6 +166,28 @@ const SIGNED_TERMS_TUPLE = {
 const R1_INSTALL_TUPLE = {
   type: 'tuple',
   components: [
+    {
+      name: 'keys',
+      type: 'tuple[]',
+      components: [
+        {
+          name: 'key',
+          type: 'tuple',
+          components: [
+            { name: 'qx', type: 'bytes32' },
+            { name: 'qy', type: 'bytes32' },
+          ],
+        },
+        { name: 'metadata', type: 'bytes' },
+      ],
+    },
+    { name: 'signature', type: 'bytes' },
+  ],
+} as const;
+
+const LEGACY_R1_INSTALL_TUPLE = {
+  type: 'tuple',
+  components: [
     { name: 'qx', type: 'bytes32' },
     { name: 'qy', type: 'bytes32' },
     { name: 'metadata', type: 'bytes' },
@@ -184,9 +213,11 @@ export function encodeRegistrationProofs(proofs: RegistrationProofs): Hex {
   ]);
 }
 
-export function encodeLegacyRegistrationProofs(proofs: Omit<RegistrationProofs, 'bootstrap'>): Hex {
+export function encodeLegacyRegistrationProofs(
+  proofs: Omit<RegistrationProofs, 'bootstrap' | 'r1Install'> & { r1Install: LegacyR1InstallArg },
+): Hex {
   return encodeAbiParameters(
-    [{ type: 'bytes' }, SWEEP_SIG_TUPLE, SIGNED_TERMS_TUPLE, R1_INSTALL_TUPLE],
+    [{ type: 'bytes' }, SWEEP_SIG_TUPLE, SIGNED_TERMS_TUPLE, LEGACY_R1_INSTALL_TUPLE],
     [proofs.consentSig, proofs.domainAuth, proofs.signedTerms ?? EMPTY_SIGNED_TERMS, proofs.r1Install],
   );
 }

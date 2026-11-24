@@ -35,16 +35,18 @@ export function deployDepositSIPAFactory(
   ]);
 }
 
-/** The registration SIPA factory. Its implementation reads the registration controller from `nameRegistry`. */
+/** The registration SIPA factory. Its implementation registers an account of `accountFactory`, reads the registration
+ *  controller from `nameRegistry`, and notifies L2 through `namePortal`. */
 export function deployRegistrationSIPAFactory(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  nameRegistry: Address,
-  forwardingTable: Address,
+  args: { accountFactory: Address; nameRegistry: Address; namePortal: Address; forwardingTable: Address },
 ): Promise<Address> {
   return deployContract(walletClient, publicClient, RegistrationSIPAFactoryAbi, RegistrationSIPAFactoryBytecode, [
-    nameRegistry,
-    forwardingTable,
+    args.accountFactory,
+    args.nameRegistry,
+    args.namePortal,
+    args.forwardingTable,
   ]);
 }
 
