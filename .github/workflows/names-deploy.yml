@@ -283,16 +283,8 @@ jobs:
         uses: ./.github/actions/setup-yarn-project-dependencies
         with:
           cache-scope: gantry-oxide-builder-6.0.0
-      - name: Restore compiled Noir artifacts
-        id: noir-build-cache
-        if: ${{ startsWith(inputs.stage, 'operator') && inputs.image_reference == '' }}
-        uses: ./.github/actions/restore-noir-build-cache
-        with:
-          save: "false"
       - name: Prepare pinned image and circuit inputs
         if: ${{ startsWith(inputs.stage, 'operator') && inputs.image_reference == '' }}
-        env:
-          NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
         run: bash deployer/bash/resolver/prepare-resolver-image.sh --dependencies-ready
       - name: Build and smoke test resolver image
         if: ${{ startsWith(inputs.stage, 'operator') && inputs.image_reference == '' }}
@@ -307,12 +299,12 @@ jobs:
             "$repository" "$tag" "$RUNNER_TEMP/names/resolver-image.json"
           corepack yarn deploy publish_operator_image "$RUNNER_TEMP/names/resolver-image.json" \
             "$NAMES_RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$UNIT_ID" "$RUNNER_TEMP/names/image-ref.json"
-      - name: Check the watcher account
+      - name: Read the operator L2 account
         if: ${{ startsWith(inputs.stage, 'operator') }}
         run: |
-          corepack yarn deploy check_resolver_watcher_account \
+          corepack yarn deploy read_resolver_operator_account \
             "$RUNNER_TEMP/names/resolver-foundation.json" \
-            > "$RUNNER_TEMP/names/watcher-account.json"
+            > "$RUNNER_TEMP/names/operator-account.json"
       - name: Apply resolver runtime
         if: ${{ startsWith(inputs.stage, 'operator') }}
         run: |
@@ -320,13 +312,8 @@ jobs:
           corepack yarn deploy apply_resolver_runtime \
             "$RUNNER_TEMP/names/runtime.tfvars.json" "$RUNNER_TEMP/names/resolver-backend.hcl" \
             "$RUNNER_TEMP/names/contracts.json" "$RUNNER_TEMP/names/resolver-image.json" \
-            "$RUNNER_TEMP/names/channel.json" "$RUNNER_TEMP/names/resolver-runtime.json"
+            "$RUNNER_TEMP/names/resolver-runtime.json"
           corepack yarn deploy check_operator_runtime "$RUNNER_TEMP/names/resolver-runtime.json" static
-      - name: Start the watcher
-        if: ${{ startsWith(inputs.stage, 'operator') }}
-        run: |
-          corepack yarn deploy start_resolver_watcher \
-            "$RUNNER_TEMP/names/resolver-foundation.json" "$RUNNER_TEMP/names/resolver-runtime.json"
       - name: Point the operator entry
         if: ${{ inputs.stage == 'operator' }}
         run: |

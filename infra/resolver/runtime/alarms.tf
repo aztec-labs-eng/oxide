@@ -43,18 +43,3 @@ resource "aws_cloudwatch_metric_alarm" "gateway_throttles" {
   alarm_actions       = local.alarm_actions
   ok_actions          = local.alarm_actions
 }
-resource "aws_cloudwatch_metric_alarm" "watcher_instance" {
-  alarm_name          = "${local.name}-watcher-instance"
-  namespace           = "AWS/EC2"
-  metric_name         = "StatusCheckFailed"
-  statistic           = "Maximum"
-  period              = 60
-  evaluation_periods  = 2
-  threshold           = 0
-  comparison_operator = "GreaterThanThreshold"
-  treat_missing_data  = "notBreaching"
-  alarm_description   = "An EC2 status check of the watcher instance failed. No data is not a breach, because a new instance sends no data for about 6 minutes. The watcher-health alarm detects a stopped watcher instance."
-  dimensions          = { InstanceId = aws_instance.watcher.id }
-  alarm_actions       = local.alarm_actions
-  ok_actions          = local.alarm_actions
-}

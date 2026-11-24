@@ -1,5 +1,3 @@
-import { EthAddress } from '@aztec-labs/foundation/eth-address';
-
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
@@ -7,14 +5,11 @@ import type { Hex } from 'viem';
 
 import { PgResolverStore } from './pg_resolver_store.js';
 import { RedisRateLimiter } from './redis_rate_limiter.js';
-import { record } from './test_helpers.js';
 
 const baseUrl = process.env.OXIDE_TEST_PG_URL;
 let databaseUrl: string;
 const redisUrl = process.env.OXIDE_TEST_REDIS_URL;
 const user = `0x${'12'.repeat(32)}` as Hex;
-const token = EthAddress.fromString('0x0000000000000000000000000000000000000001');
-const otherToken = EthAddress.fromString('0x0000000000000000000000000000000000000002');
 
 (baseUrl ? describe : describe.skip)('resolver generation store', () => {
   // Split-mode stores require their schema to be bootstrapped before they open.
@@ -31,7 +26,7 @@ const otherToken = EthAddress.fromString('0x000000000000000000000000000000000000
     await control.query(`DROP DATABASE "${database}"`);
     await control.end();
   });
-  it('keeps legacy and generation state separate, including reconnects and a URL with another search path', async () => {
+  it('keeps legacy and generation nonces separate, including reconnects and a URL with another search path', async () => {
     const suffix = randomBytes(6).toString('hex');
     const schemas = [`oxide_a_${suffix}`, `oxide_b_${suffix}`];
     const admin = new pg.Pool({ connectionString: databaseUrl! });
@@ -47,30 +42,12 @@ const otherToken = EthAddress.fromString('0x000000000000000000000000000000000000
     const day = Number.parseInt(suffix.slice(0, 6), 16);
     try {
       expect(await legacy.nextNonce(user, day)).toBe(0);
-      await legacy.setLastScannedBlock(10n, user);
-      await legacy.pinDepositTokens([token]);
-      for (const store of [first, second]) {
-        expect(await store.nextNonce(user, day)).toBe(0);
-        expect(await store.getLastScannedBlock()).toBeUndefined();
-        await store.pinDepositTokens([otherToken]);
-      }
-      await first.setLastScannedBlock(20n, user);
-      const heartbeat = new Date('2026-09-16T10:00:00.000Z');
-      await first.setWatcherHeartbeat(heartbeat);
-      expect(await second.getWatcherHeartbeat()).toBeUndefined();
-      expect(await legacy.getWatcherHeartbeat()).toBeUndefined();
-      await first.putResolution(record(token));
-      expect(await second.getResolution(token)).toBeUndefined();
-      expect(await legacy.getResolution(token)).toBeUndefined();
-      expect(await second.getLastScannedBlock()).toBeUndefined();
-      expect((await legacy.getLastScannedBlock())?.block).toBe(10n);
-      await expect(legacy.pinDepositTokens([otherToken])).rejects.toThrow(/were removed/);
+      expect(await first.nextNonce(user, day)).toBe(0);
+      expect(await first.nextNonce(user, day)).toBe(1);
+      expect(await second.nextNonce(user, day)).toBe(0);
       await first.close();
       reopened = await PgResolverStore.open(databaseUrl!, { poolMax: 2, schema: schemas[0] });
-      expect(await reopened.nextNonce(user, day)).toBe(1);
-      expect(await reopened.getWatcherHeartbeat()).toEqual(heartbeat);
-      expect(await reopened.getResolution(token)).toEqual(record(token));
-      expect((await reopened.getLastScannedBlock())?.block).toBe(20n);
+      expect(await reopened.nextNonce(user, day)).toBe(2);
       expect(await legacy.nextNonce(user, day)).toBe(1);
       await expect(PgResolverStore.open(databaseUrl!, { poolMax: 1, schema: 'public,other' })).rejects.toThrow(
         'identifier',

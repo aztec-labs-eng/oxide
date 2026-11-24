@@ -247,7 +247,7 @@ jobs:
           [[ ! -f $RUNNER_TEMP/compose/smoke.json ]] || smoke=(--smoke "$RUNNER_TEMP/compose/smoke.json")
           corepack yarn deploy compose_deployment "$MODE" "$DEPLOYMENT_ID" "$DEPLOYMENT_TYPE" "$RUNNER_TEMP/compose/out" \
             "$RELEASE_BUCKET" "${flags[@]}" "${smoke[@]}"
-      # An app entry needs fresh smoke when the deposit path moves or a relayer begins serving a skipped Portal.
+      # An app entry needs fresh smoke when the deposit path moves, or a relayer begins serving a Portal that a smoke skipped.
       - name: Restore Aztec toolchain for the smoke
         if: inputs.mode == 'plan' && inputs.deployment_type == 'oxide-app'
         uses: ./.github/actions/setup-aztec-toolchain
@@ -279,16 +279,9 @@ jobs:
           echo "::add-mask::$DOMAIN_OWNER_PRIVATE_KEY"
           export DOMAIN_OWNER_PRIVATE_KEY
           refs="$RUNNER_TEMP/compose/refs"
-          relayer=()
-          if jq -e '.ref' "$RUNNER_TEMP/compose/out/serving-relayer.json" > "$refs/serving-relayer.json"; then
-            relayer=(--relayer "$refs/serving-relayer.json")
-            if [[ $(jq -r '.inSnapshot' "$RUNNER_TEMP/compose/out/serving-relayer.json") != true ]]; then
-              relayer+=(--wait-for-discovery)
-            fi
-          fi
           corepack yarn deploy names_smoke "$RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$refs/accounts.json" \
             "$refs/name-core.json" "$refs/forwarding-table.json" "$refs/operator.json" \
-            "$RUNNER_TEMP/compose/smoke" "${relayer[@]}"
+            "$RUNNER_TEMP/compose/smoke"
           cp "$RUNNER_TEMP/compose/smoke/smoke-evidence.json" "$RUNNER_TEMP/compose/smoke.json"
           mapfile -t flags < "$RUNNER_TEMP/compose/ref-flags"
           corepack yarn deploy compose_deployment plan "$DEPLOYMENT_ID" "$DEPLOYMENT_TYPE" "$RUNNER_TEMP/compose/out" \

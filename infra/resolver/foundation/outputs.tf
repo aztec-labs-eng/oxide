@@ -6,7 +6,6 @@ output "public_subnet_ids" { value = local.network.public_subnet_ids }
 output "service_subnet_ids" { value = local.network.service_subnet_ids }
 output "data_subnet_ids" { value = local.network.data_subnet_ids }
 output "gateway_security_group_id" { value = aws_security_group.gateway.id }
-output "watcher_security_group_id" { value = aws_security_group.watcher.id }
 output "otel_metrics_endpoint_url" { value = data.aws_ssm_parameter.otel_collector_endpoint.insecure_value }
 output "proxy_security_group_id" { value = aws_security_group.proxy.id }
 output "repository_url" { value = data.aws_ecr_repository.resolver.repository_url }
@@ -30,13 +29,12 @@ output "secret_arns" { value = local.secret_arns }
 output "secrets_kms_key_arn" { value = aws_kms_key.secrets.arn }
 output "shared_secrets_kms_key_arn" { value = data.aws_kms_key.shared_secrets.arn }
 output "log_groups" {
-  value = { gateway = aws_cloudwatch_log_group.gateway.name, authorizer = aws_cloudwatch_log_group.authorizer.name, watcher = aws_cloudwatch_log_group.watcher.name, bootstrap = aws_cloudwatch_log_group.bootstrap.name, api = aws_cloudwatch_log_group.api.name }
+  value = { gateway = aws_cloudwatch_log_group.gateway.name, authorizer = aws_cloudwatch_log_group.authorizer.name, bootstrap = aws_cloudwatch_log_group.bootstrap.name, api = aws_cloudwatch_log_group.api.name }
 }
 output "log_group_arns" {
   value = {
     gateway    = aws_cloudwatch_log_group.gateway.arn
     authorizer = aws_cloudwatch_log_group.authorizer.arn
-    watcher    = aws_cloudwatch_log_group.watcher.arn
     bootstrap  = aws_cloudwatch_log_group.bootstrap.arn
     api        = aws_cloudwatch_log_group.api.arn
   }
@@ -55,10 +53,6 @@ output "public_domain" { value = var.public_domain }
 output "origin_domain" { value = var.origin_domain }
 output "public_url" { value = "https://${var.public_domain}" }
 output "gateway_role_arn" { value = aws_iam_role.gateway.arn }
-output "watcher_role_id" { value = aws_iam_role.watcher.id }
-output "watcher_instance_profile_name" { value = aws_iam_instance_profile.watcher.name }
-output "watcher_subnet_id" { value = data.aws_subnet.watcher.id }
-output "watcher_volume_id" { value = aws_ebs_volume.watcher_index.id }
 output "foundation_alarm_names" {
   value = [
     aws_cloudwatch_metric_alarm.api_5xx.alarm_name,
@@ -66,11 +60,6 @@ output "foundation_alarm_names" {
     aws_cloudwatch_metric_alarm.valkey_evictions.alarm_name,
     aws_cloudwatch_metric_alarm.valkey_cpu.alarm_name,
     aws_cloudwatch_metric_alarm.db_storage.alarm_name,
-    aws_cloudwatch_metric_alarm.db_connections.alarm_name,
-    aws_cloudwatch_metric_alarm.watcher_health.alarm_name,
-    aws_cloudwatch_metric_alarm.watcher_age.alarm_name,
-    aws_cloudwatch_metric_alarm.watcher_scan_lag.alarm_name,
-    aws_cloudwatch_metric_alarm.broadcast_failures.alarm_name,
-    aws_cloudwatch_metric_alarm.broadcast_unscreenable.alarm_name
+    aws_cloudwatch_metric_alarm.db_connections.alarm_name
   ]
 }

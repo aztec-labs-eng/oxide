@@ -686,7 +686,6 @@ jobs:
       environment: ${{ inputs.environment }}
       stage: foundation
       unit_id: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
-      l2_reference: ${{ needs.bridge_factory.outputs.ref || needs.bridge_factory_status.outputs.ref }}
 
   resolver_image:
     name: Build and publish resolver image
