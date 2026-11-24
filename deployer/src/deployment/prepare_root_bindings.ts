@@ -12,11 +12,13 @@ import path from 'node:path';
 import { type Hex, createPublicClient, getContractAddress, http } from 'viem';
 
 import { type L2Deployment, bridgeUnit } from '../bridge/bridge_receipt.js';
+import { publishLockedL2Token } from '../bridge/deploy_l2_token.js';
 import { recordedL2Token } from '../bridge/check_checkpointed_l2_token.js';
 import { deploymentSeedSha256, readSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { portalBinding, requirePortalCreation, verifyPortalCreation } from '../bridge/portal_binding.js';
 import { runBridgeFactory } from '../bridge/prepare_bridge_inputs.js';
 import { builtTokenArtifact, parseTokenImmutables, predictTokenInstance } from '../bridge/token_immutables.js';
+import { publishL2Broadcaster } from '../channel/deploy_l2_broadcaster.js';
 import { type FeaturePins, readFeaturePin, withPinFork } from '../feature/feature_pins.js';
 import {
   bytes32,
@@ -396,6 +398,12 @@ export async function predictRootBindingsCommand(args: string[]): Promise<void> 
     selectionFile && directory && bucket && extra.length === 0,
     'usage: predict_root_bindings SELECTION_JSON OUTPUT_DIR RELEASES_BUCKET',
   );
+  const { out } = await writeRootPredictions(selectionFile, directory, bucket);
+  console.log(JSON.stringify({ predictionsFile: path.join(out, 'predictions.json') }));
+}
+
+// Writes the predictions of the root to predictions.json in the output directory, and gives them.
+async function writeRootPredictions(selectionFile: string, directory: string, bucket: string) {
   const sourceCommit = cleanCommit();
   const out = requireIgnoredOutput(directory, 'root binding directory');
   mkdirSync(out, { recursive: true });
@@ -407,10 +415,39 @@ export async function predictRootBindingsCommand(args: string[]): Promise<void> 
       temporary,
     );
     writeJson(path.join(out, 'predictions.json'), { ...predicted, sourceCommit });
+    return { out, predicted };
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
-  console.log(JSON.stringify({ predictionsFile: path.join(out, 'predictions.json') }));
+}
+
+// publish_root_l2 SELECTION_JSON OUTPUT_DIR RELEASES_BUCKET: predict_root_bindings, then the locked L2 token of each
+// bridge and the Broadcaster of the channel, in one process. It writes predictions.json, l2-results.json with the
+// token of each bridge key, and broadcaster.json. A bridge that has a revision keeps the token of that revision.
+export async function publishRootL2(args: string[]): Promise<void> {
+  const [selectionFile, directory, bucket, ...extra] = args;
+  requireValue(
+    selectionFile && directory && bucket && extra.length === 0,
+    'usage: publish_root_l2 SELECTION_JSON OUTPUT_DIR RELEASES_BUCKET',
+  );
+  const { out, predicted } = await writeRootPredictions(selectionFile, directory, bucket);
+  const store = s3Store(bucket, stringField(predicted.selection.environment, 'environment'));
+  const results: Record<string, unknown> = {};
+  for (const [key, bridge] of Object.entries(predicted.bridges)) {
+    const current = readCurrent(store, bridgeUnit, bridge.id);
+    results[key] = await publishLockedL2Token({
+      immutables: bridge.l2Deployment.immutables,
+      currentRecord: current && store.fetch(current.ref),
+      expectedChainId: String(predicted.chainId),
+      expectedRollup: predicted.rollup,
+    });
+  }
+  writeJson(path.join(out, 'l2-results.json'), results);
+  const channel = predicted.selection.channel;
+  if (channel != null) {
+    writeJson(path.join(out, 'broadcaster.json'), await publishL2Broadcaster(stringField(channel, 'channel ID')));
+  }
+  console.log(JSON.stringify({ l2ResultsFile: path.join(out, 'l2-results.json') }));
 }
 
 // prepare_root_bindings SELECTION_JSON L2_RESULTS_JSON OUTPUT_DIR RELEASES_BUCKET. L2 results are keyed by bridge

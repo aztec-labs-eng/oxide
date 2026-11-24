@@ -28,7 +28,12 @@ import { checkContractConstants } from './contracts/check_contract_constants.js'
 import { generateL1Abis } from './contracts/generate_l1_abis.js';
 import { setupL1Dependencies } from './contracts/setup_l1_dependencies.js';
 import { checkRootPlan } from './deployment/check_root_plan.js';
-import { predictRootBindingsCommand, prepareRoot, prepareRootBindings } from './deployment/prepare_root_bindings.js';
+import {
+  predictRootBindingsCommand,
+  prepareRoot,
+  prepareRootBindings,
+  publishRootL2,
+} from './deployment/prepare_root_bindings.js';
 import { prepareRootInputs } from './deployment/prepare_root_inputs.js';
 import { publishRootRecords } from './deployment/publish_root_records.js';
 import { buildFeatureL1Contracts, checkFeaturePlan, featurePinsCommand } from './feature/feature_pins.js';
@@ -97,6 +102,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   run_cmd_with_bridge_params: runCmdWithBridgeParams,
   prepare_root_inputs: prepareRootInputs,
   predict_root_bindings: predictRootBindingsCommand,
+  publish_root_l2: publishRootL2,
   prepare_root_bindings: prepareRootBindings,
   prepare_root: prepareRoot,
   publish_root_records: publishRootRecords,

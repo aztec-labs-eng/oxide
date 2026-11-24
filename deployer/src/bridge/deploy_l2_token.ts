@@ -44,24 +44,44 @@ function tokenImmutablesFromEnv(): TokenImmutables {
   });
 }
 
-// Publishes the bridge's OxideToken and locks its class-update delay, the port of publishAndLockOxideToken in
-// yarn-project/oxide-client/src/token.ts. The token's address commits to its immutables, so a rerun finds the same
-// token and only completes what an earlier run left out. It prints the token evidence once the published instance
-// and the locked delay are checkpointed. When BRIDGE_CURRENT_RECORD names the bridge's current revision, the token is
-// the one that revision recorded: the run only verifies it and sends no L2 transaction.
+// What a run knows about the token of a bridge: its immutables, the current revision of the bridge when it has one,
+// and the L1 chain and the Rollup that the Aztec node must serve.
+export type L2TokenRequest = {
+  immutables: TokenImmutables;
+  currentRecord?: unknown;
+  expectedChainId?: string;
+  expectedRollup?: string;
+};
+
+// deploy_l2_token: publishLockedL2Token with the request of the environment, which names the current revision of
+// the bridge as BRIDGE_CURRENT_RECORD. It prints the token evidence.
 export async function deployL2Token(args: string[]): Promise<void> {
   noArgs(args, 'deploy_l2_token');
+  const file = process.env.BRIDGE_CURRENT_RECORD;
+  const evidence = await publishLockedL2Token({
+    immutables: tokenImmutablesFromEnv(),
+    currentRecord: file ? parseJson(readFileSync(file), 'current bridge record') : undefined,
+    expectedChainId: process.env.AZTEC_EXPECTED_L1_CHAIN_ID,
+    expectedRollup: process.env.AZTEC_EXPECTED_ROLLUP_ADDRESS,
+  });
+  console.log(JSON.stringify(evidence));
+}
+
+// Publishes the bridge's OxideToken and locks its class-update delay, the port of publishAndLockOxideToken in
+// yarn-project/oxide-client/src/token.ts. The token's address commits to its immutables, so a rerun finds the same
+// token and only completes what an earlier run left out. It gives the token evidence once the published instance
+// and the locked delay are checkpointed. When the request has the bridge's current revision, the token is the one
+// that revision recorded: the run only verifies it and sends no L2 transaction.
+export async function publishLockedL2Token(request: L2TokenRequest): Promise<Record<string, unknown>> {
   const nodeUrl = requiredEnv('AZTEC_NODE_URL');
-  const immutables = tokenImmutablesFromEnv();
+  const { immutables, expectedChainId, expectedRollup } = request;
   const local = localNetwork();
 
   const { artifact, classId } = await builtTokenArtifact();
   const immutablesHash = await computeTokenImmutablesHash(immutables);
   const predicted = await predictTokenInstance(classId, immutables);
-  const currentRecordFile = process.env.BRIDGE_CURRENT_RECORD;
-  const recorded = currentRecordFile
-    ? recordedL2Token(parseJson(readFileSync(currentRecordFile), 'current bridge record'), classId, immutables)
-    : undefined;
+  const recorded =
+    request.currentRecord === undefined ? undefined : recordedL2Token(request.currentRecord, classId, immutables);
   if (recorded) {
     requireValue(
       predicted.address.toString().toLowerCase() === recorded.address.toLowerCase(),
@@ -80,14 +100,12 @@ export async function deployL2Token(args: string[]): Promise<void> {
     !local || !nodeInfo.realProofs,
     'AZTEC_LOCAL cannot be used with an Aztec node that requires real proofs',
   );
-  const expectedChainId = process.env.AZTEC_EXPECTED_L1_CHAIN_ID;
   if (expectedChainId !== undefined) {
     requireValue(
       /^\d+$/.test(expectedChainId) && Number(expectedChainId) === nodeInfo.l1ChainId,
       `Aztec node L1 chain ID ${nodeInfo.l1ChainId} differs from ${expectedChainId}`,
     );
   }
-  const expectedRollup = process.env.AZTEC_EXPECTED_ROLLUP_ADDRESS;
   if (expectedRollup !== undefined) {
     requireValue(address.test(expectedRollup), 'AZTEC_EXPECTED_ROLLUP_ADDRESS must be a 20-byte hex address');
     requireValue(
@@ -116,18 +134,15 @@ export async function deployL2Token(args: string[]): Promise<void> {
       `the recorded L2 token ${recorded.address} is not published and locked at the checkpointed tip; ` +
         'this run sends no L2 transaction for a bridge that has a revision',
     );
-    console.log(
-      JSON.stringify({
-        action: 'reused',
-        address: predicted.address.toString(),
-        classId,
-        immutables,
-        immutablesHash: immutablesHash.toString(),
-        locked: true,
-        verifiedAt: requiredStatus,
-      }),
-    );
-    return;
+    return {
+      action: 'reused',
+      address: predicted.address.toString(),
+      classId,
+      immutables,
+      immutablesHash: immutablesHash.toString(),
+      locked: true,
+      verifiedAt: requiredStatus,
+    };
   }
 
   const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: !local } });
@@ -190,18 +205,16 @@ export async function deployL2Token(args: string[]): Promise<void> {
       requireValue(Date.now() < deadline, `OxideToken at ${instance.address} is not locked at ${requiredStatus}`);
       await sleep(12_000);
     }
-    console.log(
-      JSON.stringify({
-        action,
-        address: instance.address.toString(),
-        classId,
-        immutables,
-        immutablesHash: immutablesHash.toString(),
-        locked: true,
-        verifiedAt: requiredStatus,
-        ...(txHash === undefined ? {} : { txHash }),
-      }),
-    );
+    return {
+      action,
+      address: instance.address.toString(),
+      classId,
+      immutables,
+      immutablesHash: immutablesHash.toString(),
+      locked: true,
+      verifiedAt: requiredStatus,
+      ...(txHash === undefined ? {} : { txHash }),
+    };
   } finally {
     await wallet.stop();
   }

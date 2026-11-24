@@ -29,12 +29,17 @@ function localNetwork(): boolean {
   return value === 'true' || value === '1';
 }
 
-// deploy_l2_broadcaster CHANNEL_ID: deploys the channel's Broadcaster at the address its ID derives in the target
-// environment, or reports it as reused when it is already published there.
+// deploy_l2_broadcaster CHANNEL_ID: publishL2Broadcaster for the channel. It prints the result.
 export async function deployL2Broadcaster(args: string[]): Promise<void> {
   const [idArg, ...extra] = args;
   requireValue(idArg && extra.length === 0, 'usage: deploy_l2_broadcaster CHANNEL_ID');
-  const id = parseUnitId('channel', idArg);
+  console.log(JSON.stringify(await publishL2Broadcaster(idArg)));
+}
+
+// Deploys the channel's Broadcaster at the address its ID derives in the target environment, or gives it as reused
+// when it is already published there.
+export async function publishL2Broadcaster(channelId: string): Promise<Record<string, unknown>> {
+  const id = parseUnitId('channel', channelId);
   const salt = broadcasterSalt(deployEnvironment().name, id);
   const nodeUrl = requiredEnv('AZTEC_NODE_URL');
   const local = localNetwork();
@@ -65,8 +70,7 @@ export async function deployL2Broadcaster(args: string[]): Promise<void> {
     const existing = await wallet.getContractMetadata(instance.address);
     requireValue(!existing.isContractUpdated, `Contract at ${instance.address} has been updated`);
     if (existing.isContractPublished) {
-      console.log(JSON.stringify({ action: 'reused', address: instance.address.toString(), salt }));
-      return;
+      return { action: 'reused', address: instance.address.toString(), salt };
     }
 
     console.error(`Broadcaster is absent at ${instance.address}; preparing deployment`);
@@ -98,15 +102,13 @@ export async function deployL2Broadcaster(args: string[]): Promise<void> {
       published.isContractPublished && !published.isContractUpdated,
       `Deployment ${receipt.txHash} has not confirmed the expected contract at ${instance.address}`,
     );
-    console.log(
-      JSON.stringify({
-        action: 'deployed',
-        address: instance.address.toString(),
-        salt,
-        txHash: receipt.txHash.toString(),
-        txStatus: receipt.status,
-      }),
-    );
+    return {
+      action: 'deployed',
+      address: instance.address.toString(),
+      salt,
+      txHash: receipt.txHash.toString(),
+      txStatus: receipt.status,
+    };
   } finally {
     await wallet.stop();
   }

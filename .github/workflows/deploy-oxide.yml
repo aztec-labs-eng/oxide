@@ -366,29 +366,7 @@ jobs:
         run: |
           set -euo pipefail
           source deployer/bash/shared/load_deploy_env.sh AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET
-          corepack yarn deploy predict_root_bindings "$ROOT_OUTPUT_DIR/selection.json" "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
-          printf '{}\n' > "$ROOT_OUTPUT_DIR/l2-results.json"
-          while read -r key; do
-            token_dir="$ROOT_OUTPUT_DIR/tokens/$key"
-            mkdir -p "$token_dir"
-            id=$(jq -er --arg key "$key" '.bridges[$key].id' "$ROOT_OUTPUT_DIR/predictions.json")
-            corepack yarn deploy bridge_current "$RELEASE_BUCKET" "$id" "$token_dir"
-            current=
-            [[ ! -f "$token_dir/current-bridge.json" ]] || current="$token_dir/current-bridge.json"
-            immutable() { jq -er --arg key "$key" --arg field "$1" '.bridges[$key].l2Deployment.immutables[$field]' "$ROOT_OUTPUT_DIR/predictions.json"; }
-            BRIDGE_CURRENT_RECORD="$current" \
-              AZTEC_EXPECTED_L1_CHAIN_ID="$(jq -er .chainId "$ROOT_OUTPUT_DIR/predictions.json")" \
-              AZTEC_EXPECTED_ROLLUP_ADDRESS="$(jq -er .rollup "$ROOT_OUTPUT_DIR/predictions.json")" \
-              L1_PORTAL_ADDRESS="$(immutable portal)" TEE_REGISTRY_ADDRESS="$(immutable teeRegistry)" \
-              L2_TOKEN_NAME="$(immutable name)" L2_TOKEN_SYMBOL="$(immutable symbol)" \
-              L2_TOKEN_DECIMALS="$(immutable decimals)" L2_TOKEN_MAX_NOTE_AMOUNT="$(immutable maxNoteAmount)" \
-              node deployer/dist/cli.js deploy_l2_token > "$token_dir/token.json"
-            jq --arg key "$key" --slurpfile token "$token_dir/token.json" '. + {($key): $token[0]}' \
-              "$ROOT_OUTPUT_DIR/l2-results.json" > "$ROOT_OUTPUT_DIR/l2-results.next.json"
-            mv "$ROOT_OUTPUT_DIR/l2-results.next.json" "$ROOT_OUTPUT_DIR/l2-results.json"
-          done < <(jq -r '.bridges | keys[]' "$ROOT_OUTPUT_DIR/predictions.json")
-          corepack yarn deploy deploy_l2_broadcaster "$(jq -er .channel "$ROOT_OUTPUT_DIR/selection.json")" \
-            > "$ROOT_OUTPUT_DIR/broadcaster.json"
+          corepack yarn deploy publish_root_l2 "$ROOT_OUTPUT_DIR/selection.json" "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
       - name: Prepare bindings and root inputs
         run: |
           set -euo pipefail
