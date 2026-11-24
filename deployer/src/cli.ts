@@ -1,24 +1,13 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
-import {
-  checkBridgePlan,
-  fetchBridgeReceipt,
-  publishBridgeReceipt,
-  writeBridgeCurrent,
-} from './bridge/bridge_receipt.js';
+import { fetchBridgeReceipt } from './bridge/bridge_receipt.js';
 import { buildBridgeL1Contracts } from './bridge/build_bridge_l1_contracts.js';
 import { buildL2Token } from './bridge/build_l2_token.js';
 import { buildRefundVerifiers } from './bridge/build_refund_verifiers.js';
 import { checkCheckpointedL2Token } from './bridge/check_checkpointed_l2_token.js';
 import { runCmdWithBridgeParams } from './bridge/run_cmd_with_bridge_params.js';
-import { checkWithdrawalExecutorPlan, withdrawalExecutorPinsCommand } from './bridge/withdrawal_executor_pins.js';
-import {
-  checkBridgeFactoryPlan,
-  fetchBridgeFactory,
-  publishBridgeFactory,
-  writeBridgeFactoryCurrent,
-} from './bridge_factory/bridge_factory_receipt.js';
+import { fetchBridgeFactory } from './bridge_factory/bridge_factory_receipt.js';
 import { buildL1OperationExecutorContract } from './channel/build_l1_operation_executor_contract.js';
 import { buildL2Broadcaster } from './channel/build_l2_broadcaster.js';
 import { backfillLegacyRelease } from './composer/backfill_legacy_release.js';
@@ -36,22 +25,15 @@ import {
 } from './deployment/prepare_root_bindings.js';
 import { prepareRootInputs } from './deployment/prepare_root_inputs.js';
 import { publishRootRecords } from './deployment/publish_root_records.js';
-import { buildFeatureL1Contracts, checkFeaturePlan, featurePinsCommand } from './feature/feature_pins.js';
-import { prepareFeatureInputs } from './feature/prepare_feature_inputs.js';
+import { buildFeatureL1Contracts } from './feature/feature_pins.js';
 import { root, subprocesses } from './lib/commands.js';
-import { rememberPointers } from './lib/unit_record.js';
 import { selectL2 } from './lib/l2.js';
 import { fundL1Key, fundL2Account } from './lib/operations_funder.js';
 import { fetchCatalogObject, publishCatalogArtifact } from './lib/s3_catalog_store.js';
 import { unitIdCommand } from './lib/unit_id.js';
+import { rememberPointers } from './lib/unit_record.js';
 import { loadAwsParams } from './load_aws_params.js';
-import {
-  namesPlanInputs,
-  namesResumedPlanInputs,
-  publishNamesPlan,
-  reviewNamesPlan,
-  verifyNamesRepeatPlan,
-} from './names/common.js';
+import { publishNamesPlan } from './names/common.js';
 import { importLegacyKeys } from './names/import_legacy_keys.js';
 import { namesSmoke } from './names/names_smoke.js';
 import { ensCutover } from './operations/ens_cutover.js';
@@ -124,19 +106,13 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   build_tee_proxy_bundle: buildProxyBundle,
   build_tee_service_image: buildTeeServiceImage,
   check_contract_constants: checkContractConstants,
-  check_bridge_plan: checkBridgePlan,
-  check_feature_plan: checkFeaturePlan,
   check_root_plan: checkRootPlan,
-  check_bridge_factory_plan: checkBridgeFactoryPlan,
-  check_withdrawal_executor_plan: checkWithdrawalExecutorPlan,
   check_checkpointed_l2_token: checkCheckpointedL2Token,
   check_resolver_bootstrap: checkResolverBootstrap,
   check_operator_runtime: checkOperatorRuntimeCommand,
   compose_deployment: composeDeployment,
   publish_deployment_manifest: publishDeploymentManifest,
   backfill_legacy_release: backfillLegacyRelease,
-  bridge_current: writeBridgeCurrent,
-  bridge_factory_current: writeBridgeFactoryCurrent,
   write_resolver_db_url: writeResolverDbUrl,
   deploy_l2_token: async args => (await import('./bridge/deploy_l2_token.js')).deployL2Token(args),
   plan_nightly_ids: async args => (await import('./nightly/plan_nightly_ids.js')).planNightlyIdsCommand(args),
@@ -147,19 +123,13 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
     (await import('./bridge/derive_claim_fpc_address.js')).claimFpcPasswordHashCommand(args),
   fetch_bridge_receipt: fetchBridgeReceipt,
   fetch_bridge_factory: fetchBridgeFactory,
-  names_plan_inputs: namesPlanInputs,
-  names_resumed_plan_inputs: namesResumedPlanInputs,
   names_smoke: namesSmoke,
   publish_tee_host_bundles: publishHostBundles,
   prepare_public_tee_artifacts: preparePublicTeeArtifacts,
   publish_public_tee_artifacts: publishPublicTeeArtifacts,
   read_resolver_operator_account: readResolverOperatorAccount,
-  review_names_plan: reviewNamesPlan,
-  verify_names_repeat_plan: verifyNamesRepeatPlan,
   publish_names_plan: publishNamesPlan,
   import_legacy_keys: importLegacyKeys,
-  feature_pins: featurePinsCommand,
-  prepare_feature_inputs: prepareFeatureInputs,
   prepare_operator: prepareOperator,
   prepare_foundation: prepareFoundation,
   read_operator_image: readOperatorImage,
@@ -179,8 +149,6 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   publish_fleet: publishFleet,
   publish_tee_service_image: publishTeeServiceImage,
   publish_service_record: publishServiceRecord,
-  publish_bridge_receipt: publishBridgeReceipt,
-  publish_bridge_factory: publishBridgeFactory,
   publish_resolver_image: publishResolverImage,
   relayer_prepare: prepareRelayer,
   relayer_check_inputs: checkRelayerInputs,
@@ -192,7 +160,6 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   select_l2: selectL2,
   setup_l1_dependencies: setupL1Dependencies,
   unit_id: unitIdCommand,
-  withdrawal_executor_pins: withdrawalExecutorPinsCommand,
 };
 
 const shellCommands: Record<string, { interpreter: 'bash' | 'sh'; group: string }> = {

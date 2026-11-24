@@ -94,11 +94,11 @@ The L2 token contract must enforce a maximum note size at or below every withdra
 
 ## Experiments
 
-An experiment is a feature that can be removed by deleting its folders. Its Solidity lives in `l1-contracts/src/periphery/experiments/<name>/` with tests in `l1-contracts/test/periphery/experiments/<name>/`, its TypeScript lives in `yarn-project/experiments/src/<name>/`, one folder per experiment in the `@oxide/experiments` package, and its Etherplan project lives in `etherplan/features/<name>/`.
+An experiment is a feature that can be removed by deleting its folders. Its Solidity lives in `l1-contracts/src/periphery/experiments/<name>/` with tests in `l1-contracts/test/periphery/experiments/<name>/`, its TypeScript lives in `yarn-project/experiments/src/<name>/`, one folder per experiment in the `@oxide/experiments` package, and its Etherplan module lives in `etherplan/modules/features/<name>/`.
 
 - An experiment touches shared code only through one-line hooks: ABI generator targets and the package index line.
 - An experiment must not change core contracts, the enclave, the Noir circuits, or the generic deploy pipeline.
-- It deploys its own contracts as a feature unit (`deployer/docs/deployment-model.md#features`), which binds the bridges it serves. The pipeline deploys and composes everything else as it does for any other deployment.
+- The environment root deploys its contracts as a feature unit (`deployer/docs/deployment-model.md#features`), which binds the bridges it serves. The pipeline deploys and composes everything else as it does for any other deployment.
 - A change that an experiment needs in shared code must be general and correct on its own for the existing system. If it only makes sense for the experiment, it belongs in the experiment.
 
 ## Documentation style
