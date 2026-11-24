@@ -7,6 +7,7 @@ import {
   buildEntry,
   depositStatus,
   entryPlanSha256,
+  entryUnit,
   isApp,
   namesSkipped,
   parseRequest,
@@ -22,7 +23,7 @@ import {
   verifySmokeEvidence,
 } from '../composer/compose_deployment.js';
 import { forwardingTableUnit } from '../forwarding_table/forwarding_table.js';
-import { unitDirectory } from '../lib/unit_record.js';
+import { readCurrent, unitDirectory } from '../lib/unit_record.js';
 import { accountsUnit } from '../names/accounts.js';
 import { nameCoreUnit } from '../names/name_core.js';
 import { operatorUnit } from '../resolver/operator.js';
@@ -854,6 +855,25 @@ test('an entry revision is published only when a field other than provenance cha
     /a Portal is frozen/,
   );
   assert.ok(planEntry(store, records, buildEntry(records, { ...live, warnings: ['portal-frozen:brg-dai-v7'] }, later)).changed);
+});
+
+test('a prepared entry cannot overwrite a newer catalog revision', () => {
+  const { store, request } = fixture();
+  const records = resolveRecords(request, store);
+  const entry = buildEntry(records, live, meta);
+  const first = planEntry(store, records, entry);
+  publishEntry(store, first);
+  assert.throws(() => publishEntry(store, first), /moved since preparation/);
+
+  const prepared = planEntry(store, records, { ...entry, warnings: ['rollup-not-canonical'] });
+  const newer = publishEntry(
+    store,
+    planEntry(store, records, { ...entry, updatedAt: later.updatedAt, warnings: ['newer'] }),
+  );
+  const keys = store.keys();
+  assert.throws(() => publishEntry(store, prepared), /moved since preparation/);
+  assert.deepEqual(readCurrent(store, entryUnit, request.deploymentId)?.ref, newer.ref);
+  assert.deepEqual(store.keys(), keys);
 });
 
 test('recomposition keeps ENS metadata added after deployment', () => {

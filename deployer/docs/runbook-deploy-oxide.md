@@ -81,13 +81,10 @@ flowchart LR
   rimg --> rop
   brg --> fea[Features, one at a time]
   fea --> cmp
-  brg --> cmp[Compose and check]
+  brg --> cmp[Check, smoke and publish]
   flt --> cmp
   chn --> cmp
   rop --> cmp
-  cmp --> rev{{Approve deployment}}
-  rev --> save[Save to catalog]
-  save --> pub[Publish manifests]
 ```
 
 An app deploys the bridge of each forwarding-table row, then the forwarding table writes the rows. Name-core then approves the table on its SIPA factory, adds the fee token's FPC funder as a registration beneficiary and deploys the deposit subsidy of each row. The bridge factory step deploys the factory that the bridge seeds name. It is skipped when that factory already has a record with the PCR0 of the run's enclave build; a record with another PCR0 stops the run. A new factory deploys its TeeRegistry with the PCR0 of the host release that the run built.
@@ -96,22 +93,7 @@ An `oxide-bridge` run deploys one bridge and skips accounts, name-core, the forw
 
 A feature binds the current revisions of its bridges, so the features deploy after the bridges. A run without `features` skips them.
 
-## 3. Approve the gates
-
-```text
-Approve deployment    Appears after "Preview deployment entry", in the operator-review
-                      environment. Read the entry JSON in that job's summary: unit IDs, Portal,
-                      token and warnings. Approving saves the record and, with
-                      publication=manifest, publishes it.
-```
-
-Approve in the run's page on GitHub ("Review deployments"), or:
-
-```sh
-gh api "repos/{owner}/{repo}/actions/runs/<run-id>/pending_deployments"    # find the environment ID
-gh api -X POST "repos/{owner}/{repo}/actions/runs/<run-id>/pending_deployments" \
-  -F "environment_ids[]=<environment-id>" -f state=approved -f comment="<what you checked>"
-```
+The composition job sets up its tools once, checks the unit records and live chains, and runs a fresh smoke test when necessary. It checks the smoke evidence before it saves the entry. The `publication` input controls the writes in this job: `plan` saves only preview artifacts, `entry` also saves the catalog record, and `manifest` also publishes the public manifests. There is no separate approval job.
 
 To deploy only a bridge factory, for example before the bridges that use it:
 
@@ -120,7 +102,7 @@ gh workflow run bridge-factory-deploy.yml --ref main \
   -f environment=<environment> -f bridge_factory_id=bfc-<name>
 ```
 
-## 4. Check the manifests
+## 3. Check the manifests
 
 ```sh
 base=https://<domain>/v<major>/<environment>
@@ -140,11 +122,11 @@ Expect the new deployment ID in `current.json` with a new `v<major>.<minor>.<pat
 label, and in the environment `releases.json` under its deployment ID.
 
 An app published before any relayer serves its Portal carries the warning
-`funded-deposit-smoke-skipped` in its catalog record. Steps 5 and 6 clear it.
+`funded-deposit-smoke-skipped` in its catalog record. Steps 4 and 5 clear it.
 
 An app whose environment holds no key of the accounts' domain owner, for example a domain owner in KMS, carries the warning `names-smoke-skipped` instead. The smoke could not register its test name, so it checked no registration, CCIP proof or funded deposit. A relayer does not clear it; the smoke runs again when a deposit-path unit moves.
 
-## 5. Deploy a relayer
+## 4. Deploy a relayer
 
 Skip this when a relayer already serves the deployment's L2. Relayers re-read
 the environment `releases.json` every five minutes and pick up new Portals.
@@ -175,7 +157,7 @@ corepack yarn deploy seed_aws_params <environment> --unit rly-<name> --kind rela
 Measured runs take 11 to 14 minutes. The run ends by publishing a verified
 relayer record that lists the Portals it serves.
 
-## 6. Rerun the app for the funded deposit smoke
+## 5. Rerun the app for the funded deposit smoke
 
 Dispatch the same `oxide-app` run again, with the same tag. Every unit is
 reused. The smoke test now funds a deposit and checks the relayer sweeps it.

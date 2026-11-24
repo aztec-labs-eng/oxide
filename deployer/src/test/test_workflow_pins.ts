@@ -28,14 +28,12 @@ test('every workflow installs one pinned Foundry release', () => {
   assert.equal(versions.size, 1, `workflows pin Foundry releases [${[...versions].join(', ')}], not one`);
 });
 
-test('plan and publish hand off the channel, and the smoke takes no relayer', () => {
+test('composition receives the channel, and the smoke takes no relayer', () => {
   const compose = readFileSync(path.join(workflowDirectory, 'deployment-compose.yml'), 'utf8');
   const pipeline = readFileSync(path.join(workflowDirectory, 'deploy-oxide.yml'), 'utf8');
-  for (const job of ['compose_plan', 'compose_publish']) {
-    const block = pipeline.split(`  ${job}:\n`)[1]?.split(/\n  [a-z_]+:\n/)[0];
-    assert.match(block ?? '', /needs: \[[^\]]*channel/);
-    assert.match(block ?? '', /channel_reference: \$\{\{ needs\.channel\.outputs\.ref \}\}/);
-  }
+  const block = pipeline.split('  compose:\n')[1]?.split(/\n  [a-z_]+:\n/)[0];
+  assert.match(block ?? '', /needs: \[[^\]]*channel/);
+  assert.match(block ?? '', /channel_reference: \$\{\{ needs\.channel\.outputs\.ref \}\}/);
   assert.match(compose, /flags=\(--fleet "\$refs_dir\/fleet\.json"\)/);
   assert.match(compose, /flags\+=\(--channel "\$refs_dir\/channel\.json"\)/);
   assert.match(compose, /flags\+=\(--bridges "\$refs_dir\/bridges\.json"\)/);
