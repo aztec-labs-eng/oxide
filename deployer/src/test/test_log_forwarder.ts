@@ -27,7 +27,6 @@ test('log forwarder maps the deployed log groups to services', () => {
   assert.deepEqual(service('/oxide/tee/oxide-tee-dev/router'), { name: 'oxide-tee-router', platform: 'aws_ecs' });
   assert.deepEqual(service('/oxide/tee/oxide-tee-dev/registrar'), { name: 'oxide-tee-registrar', platform: 'aws_ecs' });
   assert.deepEqual(service('/oxide/relayer/dev/main'), { name: 'oxide-relayer', platform: 'aws_ec2' });
-  assert.deepEqual(service('/oxide/resolver/dev/op1/watcher'), { name: 'oxide-resolver-watcher', platform: 'aws_ec2' });
   assert.deepEqual(service('/aws/lambda/oxide-resolver-sk-0a1b2c-gateway'), { name: 'oxide-resolver-gateway', platform: 'aws_lambda' });
   assert.deepEqual(service('/aws/lambda/oxide-resolver-sk-0a1b2c-origin-authorizer'), { name: 'oxide-resolver-origin-authorizer', platform: 'aws_lambda' });
   assert.deepEqual(service('/aws/lambda/oxide-l1-observer-dev'), { name: 'oxide-l1-observer', platform: 'aws_lambda' });

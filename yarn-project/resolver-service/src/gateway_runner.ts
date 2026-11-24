@@ -9,10 +9,7 @@ import { createRateLimiter } from './memory_rate_limiter.js';
 import { readDepositSIPAFactory } from './registry_reads.js';
 import type { ResolverTelemetry } from './resolver_telemetry.js';
 
-/**
- * Gateway-mode entry: the stateless CCIP gateway on the shared SQL store + Redis limiter, and nothing else. Its own
- * dynamically-imported module so gateway cold starts never load the watcher/broadcaster/L2-client stack.
- */
+/** The CCIP gateway with its nonce store and rate limiter. */
 export type RunningGatewayService = {
   gateway: RunningGateway;
   stop: () => Promise<void>;
@@ -22,21 +19,28 @@ export async function runGateway(
   config: ResolverConfig,
   telemetry?: ResolverTelemetry,
 ): Promise<RunningGatewayService> {
-  if (!config.redisUrl) {
-    throw new Error('gateway mode requires a shared rate-limiter store');
-  }
   const store = await createStore(config);
-  const rateLimiter = await createRateLimiter(config.requestsPerHour, config.redisUrl, config.dbSchema);
-  const publicClient = createPublicClient({ transport: redactedHttp(config.l1RpcUrl) });
-
-  const depositSIPAFactory = await readDepositSIPAFactory(publicClient, config.resolverAddress.toString() as Address);
-  const gateway = await startGateway(config, store, rateLimiter, publicClient, depositSIPAFactory, { telemetry });
-  return {
-    gateway,
-    stop: async () => {
-      await gateway.close();
-      rateLimiter.close();
-      await store.close();
-    },
-  };
+  try {
+    const rateLimiter = await createRateLimiter(config.requestsPerHour, config.redisUrl, config.dbSchema);
+    const publicClient = createPublicClient({ transport: redactedHttp(config.l1RpcUrl) });
+    const gateway = await readDepositSIPAFactory(publicClient, config.resolverAddress.toString() as Address)
+      .then(depositSIPAFactory =>
+        startGateway(config, store, rateLimiter, publicClient, depositSIPAFactory, { telemetry }),
+      )
+      .catch(err => {
+        rateLimiter.close();
+        throw err;
+      });
+    return {
+      gateway,
+      stop: async () => {
+        await gateway.close();
+        rateLimiter.close();
+        await store.close();
+      },
+    };
+  } catch (err) {
+    await store.close();
+    throw err;
+  }
 }
