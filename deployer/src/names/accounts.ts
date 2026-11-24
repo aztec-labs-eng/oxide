@@ -28,6 +28,7 @@ import {
   requireAnchor,
   s3Store,
   sameRef,
+  unchangedRevision,
 } from '../lib/unit_record.js';
 import { type UnitResult, unitResource } from '../lib/unit_result.js';
 import { type AdoptedAccountFactory, computeAccountFactoryPins } from '../resolver/account_factory_pins.js';
@@ -292,7 +293,7 @@ export function publishAccounts(
     accountMetadataRegistry: unitResource(unit, 'contract', 'accountMetadataRegistry').address,
     accountFactory,
     accountImplementation: adoption
-      ? adoptedImplementation(rpc, accountFactory)
+      ? adoptedImplementation(rpc, accountFactory, String(pins.accountImplementationCodeHash))
       : stringField(pins.implementation, 'account implementation', address),
   };
   if (adoption) {
@@ -305,19 +306,7 @@ export function publishAccounts(
   const owner = stringField(selection.owner, 'owner', address);
   const same = (actual: string, expectedValue: string, what: string) =>
     requireValue(actual.toLowerCase() === expectedValue.toLowerCase(), `${what} differs from the deployed contracts`);
-  same(liveCall(rpc, contracts.nameRegistry, 'owner()(address)'), owner, 'NameRegistry owner');
-  same(
-    liveCall(rpc, contracts.nameRegistry, 'accountMetadataRegistry()(address)'),
-    contracts.accountMetadataRegistry,
-    'NameRegistry metadata registry',
-  );
   same(contracts.accountFactory, String(pins.factory), 'account factory');
-  same(liveCodeHash(contracts.accountFactory, rpc), String(pins.accountFactoryCodeHash), 'account factory code');
-  same(
-    liveCodeHash(contracts.accountImplementation, rpc),
-    String(pins.accountImplementationCodeHash),
-    'account implementation code',
-  );
   const receipt = {
     stage: 'deployed',
     requires: {},
@@ -337,6 +326,22 @@ export function publishAccounts(
       } satisfies AccountsAdopted,
     }),
   };
+  // Accounts that would publish nothing keep their current revision. The contracts of a new revision are read on the
+  // chain first.
+  const unchanged = unchangedRevision(store, accountsUnit, id, receipt, { expected });
+  if (unchanged) return unchanged;
+  same(liveCall(rpc, contracts.nameRegistry, 'owner()(address)'), owner, 'NameRegistry owner');
+  same(
+    liveCall(rpc, contracts.nameRegistry, 'accountMetadataRegistry()(address)'),
+    contracts.accountMetadataRegistry,
+    'NameRegistry metadata registry',
+  );
+  same(liveCodeHash(contracts.accountFactory, rpc), String(pins.accountFactoryCodeHash), 'account factory code');
+  same(
+    liveCodeHash(contracts.accountImplementation, rpc),
+    String(pins.accountImplementationCodeHash),
+    'account implementation code',
+  );
   return publishRevision(store, accountsUnit, id, receipt, { expected }).ref;
 }
 
@@ -355,8 +360,9 @@ function adoptionAtPublish(
   return seed;
 }
 
-// The adopted factory's implementation, which its constructor created as its first contract.
-function adoptedImplementation(rpc: string, factory: string): string {
+// The adopted factory's implementation, which its constructor created as its first contract. The root has no pin for
+// it, so its code is compared with the pin of the seed here, where it is read.
+function adoptedImplementation(rpc: string, factory: string, codeHash: string): string {
   const implementation = stringField(
     liveCall(rpc, factory, 'implementation()(address)'),
     'account implementation',
@@ -366,6 +372,10 @@ function adoptedImplementation(rpc: string, factory: string): string {
   requireValue(
     implementation.toLowerCase() === first.toLowerCase(),
     'adopted account implementation is not the first contract its factory created',
+  );
+  requireValue(
+    liveCodeHash(implementation, rpc).toLowerCase() === codeHash.toLowerCase(),
+    'adopted account implementation code differs from the accounts seed',
   );
   return implementation;
 }

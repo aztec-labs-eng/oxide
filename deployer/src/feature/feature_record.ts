@@ -6,6 +6,7 @@ import { environmentChain, requireL1Chain } from '../lib/environment.js';
 import { type CatalogRef } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import {
+  type Candidate,
   type Requires,
   type Store,
   type UnitRecord,
@@ -18,6 +19,7 @@ import {
   requireAnchor,
   requireDependency,
   s3Store,
+  unchangedRevision,
 } from '../lib/unit_record.js';
 import {
   type DeploymentProof,
@@ -225,8 +227,6 @@ export function publishFeature(input: {
     'feature seed changed since preparation',
   );
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
-  for (const [name, resource] of Object.entries(unit.contract ?? {}))
-    liveDeploymentProof(rpc, resource, `contract:${name}`);
   if (seed.project === 'migration') {
     const subsidy = unitResource(unit, 'call', 'setConfig').address;
     const token = run('cast', ['call', subsidy, 'TOKEN()(address)', '--rpc-url', rpc]).stdout.trim();
@@ -239,7 +239,7 @@ export function publishFeature(input: {
       if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `> ${warning}\n`);
     }
   }
-  const { ref } = publishRevision(store, featureUnit, featureId, {
+  const candidate: Candidate<FeatureBody> = {
     stage: 'verified',
     requires,
     workspace: environment,
@@ -256,6 +256,12 @@ export function publishFeature(input: {
     rollup: stringField(input.rollup, 'feature rollup', address),
     seed,
     contracts: verifiedContracts(unit),
-  });
-  return ref;
+  };
+  // A feature that would publish nothing keeps the proofs of its current revision. The proofs of a new revision are
+  // read again on the chain first.
+  const unchanged = unchangedRevision(store, featureUnit, featureId, candidate);
+  if (unchanged) return unchanged;
+  for (const [name, resource] of Object.entries(unit.contract ?? {}))
+    liveDeploymentProof(rpc, resource, `contract:${name}`);
+  return publishRevision(store, featureUnit, featureId, candidate).ref;
 }

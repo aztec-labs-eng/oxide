@@ -1,3 +1,4 @@
+import type { StateResource } from 'etherplan';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -16,6 +17,7 @@ import { deployEnvironment, environmentChain, environmentName, requireL1Chain } 
 import { bucketPattern, pcr0Hash } from '../lib/release_schema.js';
 import {
   type CatalogRef,
+  catalogBytesRef,
   catalogPath,
   fetchCatalogBytes,
   fetchCatalogJson,
@@ -24,6 +26,7 @@ import {
 } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import {
+  type Candidate,
   type Store,
   type UnitRecord,
   type UnitSpec,
@@ -32,14 +35,9 @@ import {
   readCurrent,
   readRecord,
   s3Store,
+  unchangedRevision,
 } from '../lib/unit_record.js';
-import {
-  type DeploymentProof,
-  type UnitResult,
-  deploymentProof,
-  liveDeploymentProof,
-  unitResource,
-} from '../lib/unit_result.js';
+import { type DeploymentProof, type UnitResult, deploymentProof, unitResource } from '../lib/unit_result.js';
 import {
   bridgeFactorySeedBytes,
   bridgeFactorySeedFile,
@@ -211,6 +209,19 @@ export function parseBridgeFactoryFacts(value: unknown): BridgeFactoryFacts {
 // Publishes the deployment inputs of the checked-in seed, which must be the seed that the root inputs were made from.
 export function publishBridgeFactorySeed(id: string, bucket: string, expectedHash: string): CatalogRef {
   requireValue(bucketPattern.test(bucket), 'invalid releases bucket');
+  const { prefix, bytes } = bridgeFactorySeedObject(id, expectedHash);
+  return publishCatalogBytes(bucket, prefix, bytes, seedName);
+}
+
+// The reference that publishBridgeFactorySeed gives. This makes no request.
+export function bridgeFactorySeedRef(id: string, expectedHash: string): CatalogRef {
+  const { prefix, bytes } = bridgeFactorySeedObject(id, expectedHash);
+  return catalogBytesRef(prefix, bytes, seedName);
+}
+
+const seedName = (digest: string) => `${digest}.json`;
+
+function bridgeFactorySeedObject(id: string, expectedHash: string) {
   const environment = deployEnvironment().name;
   const document = parseBridgeFactorySeedDocument(
     parseJson(readFileSync(bridgeFactorySeedFile(environment, id)), 'bridge factory seed'),
@@ -219,12 +230,10 @@ export function publishBridgeFactorySeed(id: string, bucket: string, expectedHas
     bridgeFactorySeedSha256(document) === expectedHash,
     'deployment seed changed since bridge factory preparation',
   );
-  return publishCatalogBytes(
-    bucket,
-    catalogPath(environment, bridgeFactorySeedDirectory(id).replace(/\/$/, '')),
-    bridgeFactorySeedBytes(document),
-    digest => `${digest}.json`,
-  );
+  return {
+    prefix: catalogPath(environment, bridgeFactorySeedDirectory(id).replace(/\/$/, '')),
+    bytes: bridgeFactorySeedBytes(document),
+  };
 }
 
 // The facts of a bridge factory that the completed root deployed. `evidence` is the bridge factory evidence of
@@ -238,9 +247,9 @@ export function bridgeFactoryFacts(input: {
   chainId: number;
   vks: { frozenNotes: string; frozenDeposits: string; unprocessedDeposit: string };
   sourceCommit: string;
-  rpc: string;
+  proofOf: (contract: StateResource, name: string) => DeploymentProof;
 }): Record<string, unknown> {
-  const { evidence, unit, vks, rpc } = input;
+  const { evidence, unit, vks, proofOf } = input;
   const contract = (name: string) => unitResource(unit, 'contract', name);
   const tee = (pinned: string, deployed: string) => (unit.external?.[pinned] ?? contract(deployed)).address;
   const environment = stringField(evidence.environment, 'environment', environmentName);
@@ -270,14 +279,26 @@ export function bridgeFactoryFacts(input: {
     frozenNotesRefundVkSha256: vks.frozenNotes,
     frozenDepositsRefundVkSha256: vks.frozenDeposits,
     unprocessedDepositRefundVkSha256: vks.unprocessedDeposit,
-    teeRegistryDeployment: liveDeploymentProof(rpc, contract('teeRegistry'), 'TeeRegistry'),
-    portalFactoryDeployment: liveDeploymentProof(rpc, contract('portalFactory'), 'PortalFactory'),
+    teeRegistryDeployment: proofOf(contract('teeRegistry'), 'TeeRegistry'),
+    portalFactoryDeployment: proofOf(contract('portalFactory'), 'PortalFactory'),
   };
 }
 
 // Publishes the bridge factory's only revision. Every value of a bridge factory is fixed, so a rerun that verifies
 // the same contracts publishes nothing and returns the current reference.
 export function publishBridgeFactoryFacts(raw: Record<string, unknown>, bucket: string): CatalogRef {
+  const { store, bridgeFactoryId, candidate } = bridgeFactoryRevision(raw, bucket);
+  return publishRevision(store, bridgeFactoryUnit, bridgeFactoryId, candidate).ref;
+}
+
+// The current revision of the bridge factory when these facts would publish nothing.
+export function unchangedBridgeFactory(raw: Record<string, unknown>, bucket: string): CatalogRef | undefined {
+  const { store, bridgeFactoryId, candidate } = bridgeFactoryRevision(raw, bucket);
+  return unchangedRevision(store, bridgeFactoryUnit, bridgeFactoryId, candidate);
+}
+
+// The revision that these facts give, checked against the checked-in seed and the host release.
+function bridgeFactoryRevision(raw: Record<string, unknown>, bucket: string) {
   requireValue(bucketPattern.test(bucket), 'invalid releases bucket');
   const env = deployEnvironment();
   const environment = env.name;
@@ -304,12 +325,8 @@ export function publishBridgeFactoryFacts(raw: Record<string, unknown>, bucket: 
   requireValue(facts.pcr0.toLowerCase() === host.pcr0, 'bridge factory PCR0 differs from its host release');
   requireValue(facts.pcr0Hash.toLowerCase() === pcr0Hash(facts.pcr0), 'bridge factory PCR0 hash differs from its PCR0');
   const { stage: _stage, environment: _environment, bridgeFactoryId, ...body } = facts;
-  const { ref } = publishRevision(s3Store(bucket, environment), bridgeFactoryUnit, bridgeFactoryId, {
-    ...body,
-    stage: 'verified',
-    requires: {},
-  });
-  return ref;
+  const candidate: Candidate<BridgeFactoryBody> = { ...body, stage: 'verified', requires: {} };
+  return { store: s3Store(bucket, environment), bridgeFactoryId, candidate };
 }
 
 // publish_bridge_factory FACTS_JSON RELEASES_BUCKET

@@ -8,8 +8,10 @@ import { l2TokenArtifactRef, publishL2TokenArtifact } from '../bridge/publish_l2
 import { bridgeSeedRef, publishBridgeSeed } from '../bridge/publish_seed.js';
 import {
   bridgeFactoryFacts,
+  bridgeFactorySeedRef,
   publishBridgeFactoryFacts,
   publishBridgeFactorySeed,
+  unchangedBridgeFactory,
 } from '../bridge_factory/bridge_factory_receipt.js';
 import { publishChannel } from '../channel/publish_channel.js';
 import { publishFeature } from '../feature/feature_record.js';
@@ -71,10 +73,10 @@ export async function publishRootRecords(args: string[]): Promise<void> {
 
   const factoryEvidence = evidence('bridgeFactory');
   const vk = (circuit: string) => fileSha256(path.join(root, 'dist/refund_verifiers/keys', circuit, 'vk'));
-  const factory = bridgeFactoryFacts({
+  const factorySeedHash = stringField(factoryEvidence.seedSha256, 'seed hash');
+  const factoryInputs = {
     evidence: factoryEvidence,
     unit: unit('bridgeFactory'),
-    seed: publishBridgeFactorySeed(selection.factoryId, bucket, stringField(factoryEvidence.seedSha256, 'seed hash')),
     chainId: chain.chainId,
     vks: {
       frozenNotes: vk('frozen_notes_refund'),
@@ -82,9 +84,24 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       unprocessedDeposit: vk('unprocessed_deposit_refund'),
     },
     sourceCommit,
-    rpc,
+  };
+  // The facts of the factory come from the root result. A factory with a revision is compared with it first, with no
+  // proof read again on the chain and no upload. The run verifies and publishes only a factory that differs.
+  const factory = bridgeFactoryFacts({
+    ...factoryInputs,
+    seed: bridgeFactorySeedRef(selection.factoryId, factorySeedHash),
+    proofOf: recordedDeploymentProof,
   });
-  const factoryRef = publishBridgeFactoryFacts(factory, bucket);
+  const factoryRef =
+    (factoryEvidence.previous === null ? undefined : unchangedBridgeFactory(factory, bucket)) ??
+    publishBridgeFactoryFacts(
+      bridgeFactoryFacts({
+        ...factoryInputs,
+        seed: publishBridgeFactorySeed(selection.factoryId, bucket, factorySeedHash),
+        proofOf: (contract, name) => liveDeploymentProof(rpc, contract, name),
+      }),
+      bucket,
+    );
 
   const bridgeRefs: Record<string, CatalogRef> = {};
   for (const [key, id] of Object.entries(selection.bridgeIds)) {

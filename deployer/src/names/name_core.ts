@@ -40,6 +40,7 @@ import {
   s3Store,
   sameIdentity,
   sameRef,
+  unchangedRevision,
 } from '../lib/unit_record.js';
 import { type UnitResult, unitResource } from '../lib/unit_result.js';
 import { accountsUnit, readAccounts, type AccountsReceipt, type accountsInputs } from './accounts.js';
@@ -728,85 +729,17 @@ export async function publishNameCore(input: {
   };
   const linked = (actual: string, expectedValue: string, what: string) =>
     requireValue(actual.toLowerCase() === expectedValue.toLowerCase(), `${what} does not match the deployed contracts`);
-  linked(cast(rpc, registry, 'registrationController()(address)'), controller, 'NameRegistry controller');
-  linked(cast(rpc, registry, 'resolver()(address)'), contracts.resolver, 'NameRegistry resolver');
-  linked(cast(rpc, controller, 'NAME_PORTAL()(address)'), contracts.namePortal, 'NamePortal');
-  linked(
-    cast(rpc, contracts.namePortal, 'ACCOUNT_FACTORY()(address)'),
-    resolved.accounts.contracts.accountFactory,
-    'NamePortal account factory',
+  // The deposit subsidy of each row that has one, with the settings that its bridge seed and the name-core seed give.
+  const subsidized = Object.entries(resolved.rows).filter(
+    ([, row]) => row.document.deployment.withdrawalSubsidyEnabled,
   );
-  linked(cast(rpc, controller, 'SIPA_FACTORY()(address)'), contracts.sipaFactory, 'controller factory');
-  linked(
-    cast(rpc, contracts.addPasskeySIPA, 'ENTRY_POINT()(address)'),
-    contracts.entryPoint,
-    'AddPasskeySIPA EntryPoint',
-  );
-  linked(
-    cast(rpc, contracts.addPasskeySIPA, 'ACCOUNT_FACTORY()(address)'),
-    resolved.accounts.contracts.accountFactory,
-    'AddPasskeySIPA account factory',
-  );
-  linked(cast(rpc, contracts.addPasskeySIPA, 'NAME_REGISTRY()(address)'), registry, 'AddPasskeySIPA registry');
-  linked(
-    cast(rpc, contracts.addPasskeySIPA, 'NAME_PORTAL()(address)'),
-    contracts.namePortal,
-    'AddPasskeySIPA NamePortal',
-  );
-  linked(cast(rpc, controller, 'FEE_TOKEN()(address)'), seed.seed.feeTokenAddress, 'controller fee token');
-  for (const name of implementations)
-    linked(
-      cast(rpc, contracts.sipaFactory, 'implementationFor(uint8)(address)', [String(implementationIntents[name])]),
-      contracts[name],
-      `intent ${implementationIntents[name]} blessing`,
-    );
-  linked(cast(rpc, contracts.resolver, 'NAME_REGISTRY()(address)'), registry, 'Resolver registry');
-  linked(cast(rpc, contracts.resolver, 'SIPA_FACTORY()(address)'), contracts.sipaFactory, 'Resolver factory');
-  linked(cast(rpc, contracts.resolver, 'VERIFIER()(address)'), contracts.resolverVerifier, 'Resolver verifier');
-  linked(
-    cast(rpc, contracts.sipaFactory, 'approvedTable(address)(bool)', [table.table]),
-    'true',
-    'forwarding-table approval',
-  );
-  linked(
-    cast(rpc, controller, 'isBeneficiary(address)(bool)', [resolved.feeTokenFunder]),
-    'true',
-    'fee token FPC funder registration beneficiary',
-  );
-  const client = createPublicClient({ transport: http(rpc) });
   const depositSubsidies: Record<string, string> = {};
   const subsidyCalls: Json = {};
-  for (const [key, row] of Object.entries(resolved.rows)) {
-    if (!row.document.deployment.withdrawalSubsidyEnabled) continue;
-    const subsidy = unitResource(input.row(key), 'contract', 'depositSubsidy').address.toLowerCase();
-    linked(cast(rpc, subsidy, 'PORTAL()(address)'), row.portal, `row ${key} deposit subsidy Portal`);
-    linked(cast(rpc, subsidy, 'SIPA_FACTORY()(address)'), contracts.sipaFactory, `row ${key} deposit subsidy factory`);
-    linked(
-      cast(rpc, subsidy, 'EXECUTOR()(address)'),
-      resolved.channel.executor.address,
-      `row ${key} deposit subsidy executor`,
-    );
-    const config = await client.readContract({
-      address: subsidy as Address,
-      abi: depositSubsidyAbi,
-      functionName: '$depositConfig',
-    });
-    requireValue(
-      JSON.stringify(config.map(value => value.toString())) === JSON.stringify(depositConfig(row.document)),
-      `row ${key} deposit config differs from its bridge seed`,
-    );
-    depositSubsidies[key] = subsidy;
-    subsidyCalls[`setDepositConfig_${key}`] = config.map(value => value.toString());
-    for (const [name, gas] of Object.entries(seed.seed.sweepGasCeilings)) {
-      const ceiling = await client.readContract({
-        address: subsidy as Address,
-        abi: depositSubsidyAbi,
-        functionName: '$sweepGasCeilings',
-        args: [intentNumbers[name as IntentName]],
-      });
-      requireValue(ceiling.toString() === gas, `row ${key} ${name} sweep gas ceiling differs from the name-core seed`);
+  for (const [key, row] of subsidized) {
+    depositSubsidies[key] = unitResource(input.row(key), 'contract', 'depositSubsidy').address.toLowerCase();
+    subsidyCalls[`setDepositConfig_${key}`] = depositConfig(row.document);
+    for (const [name, gas] of Object.entries(seed.seed.sweepGasCeilings))
       subsidyCalls[`setSweepGasCeiling_${key}_${name}`] = gas;
-    }
   }
   const calls: Json = {
     ...subsidyCalls,
@@ -870,6 +803,84 @@ export async function publishNameCore(input: {
     ),
     observed: record(evidence.observed, 'preflight observations'),
   };
+  // A name-core that would publish nothing keeps its current revision. The links and the subsidy settings of a new
+  // revision are read on the chain first.
+  const unchanged = unchangedRevision(store, nameCoreUnit, id, receipt, { expected });
+  if (unchanged) return unchanged;
+  linked(cast(rpc, registry, 'registrationController()(address)'), controller, 'NameRegistry controller');
+  linked(cast(rpc, registry, 'resolver()(address)'), contracts.resolver, 'NameRegistry resolver');
+  linked(cast(rpc, controller, 'NAME_PORTAL()(address)'), contracts.namePortal, 'NamePortal');
+  linked(
+    cast(rpc, contracts.namePortal, 'ACCOUNT_FACTORY()(address)'),
+    resolved.accounts.contracts.accountFactory,
+    'NamePortal account factory',
+  );
+  linked(cast(rpc, controller, 'SIPA_FACTORY()(address)'), contracts.sipaFactory, 'controller factory');
+  linked(
+    cast(rpc, contracts.addPasskeySIPA, 'ENTRY_POINT()(address)'),
+    contracts.entryPoint,
+    'AddPasskeySIPA EntryPoint',
+  );
+  linked(
+    cast(rpc, contracts.addPasskeySIPA, 'ACCOUNT_FACTORY()(address)'),
+    resolved.accounts.contracts.accountFactory,
+    'AddPasskeySIPA account factory',
+  );
+  linked(cast(rpc, contracts.addPasskeySIPA, 'NAME_REGISTRY()(address)'), registry, 'AddPasskeySIPA registry');
+  linked(
+    cast(rpc, contracts.addPasskeySIPA, 'NAME_PORTAL()(address)'),
+    contracts.namePortal,
+    'AddPasskeySIPA NamePortal',
+  );
+  linked(cast(rpc, controller, 'FEE_TOKEN()(address)'), seed.seed.feeTokenAddress, 'controller fee token');
+  for (const name of implementations)
+    linked(
+      cast(rpc, contracts.sipaFactory, 'implementationFor(uint8)(address)', [String(implementationIntents[name])]),
+      contracts[name],
+      `intent ${implementationIntents[name]} blessing`,
+    );
+  linked(cast(rpc, contracts.resolver, 'NAME_REGISTRY()(address)'), registry, 'Resolver registry');
+  linked(cast(rpc, contracts.resolver, 'SIPA_FACTORY()(address)'), contracts.sipaFactory, 'Resolver factory');
+  linked(cast(rpc, contracts.resolver, 'VERIFIER()(address)'), contracts.resolverVerifier, 'Resolver verifier');
+  linked(
+    cast(rpc, contracts.sipaFactory, 'approvedTable(address)(bool)', [table.table]),
+    'true',
+    'forwarding-table approval',
+  );
+  linked(
+    cast(rpc, controller, 'isBeneficiary(address)(bool)', [resolved.feeTokenFunder]),
+    'true',
+    'fee token FPC funder registration beneficiary',
+  );
+  const client = createPublicClient({ transport: http(rpc) });
+  for (const [key, row] of subsidized) {
+    const subsidy = depositSubsidies[key]!;
+    linked(cast(rpc, subsidy, 'PORTAL()(address)'), row.portal, `row ${key} deposit subsidy Portal`);
+    linked(cast(rpc, subsidy, 'SIPA_FACTORY()(address)'), contracts.sipaFactory, `row ${key} deposit subsidy factory`);
+    linked(
+      cast(rpc, subsidy, 'EXECUTOR()(address)'),
+      resolved.channel.executor.address,
+      `row ${key} deposit subsidy executor`,
+    );
+    const config = await client.readContract({
+      address: subsidy as Address,
+      abi: depositSubsidyAbi,
+      functionName: '$depositConfig',
+    });
+    requireValue(
+      JSON.stringify(config.map(value => value.toString())) === JSON.stringify(depositConfig(row.document)),
+      `row ${key} deposit config differs from its bridge seed`,
+    );
+    for (const [name, gas] of Object.entries(seed.seed.sweepGasCeilings)) {
+      const ceiling = await client.readContract({
+        address: subsidy as Address,
+        abi: depositSubsidyAbi,
+        functionName: '$sweepGasCeilings',
+        args: [intentNumbers[name as IntentName]],
+      });
+      requireValue(ceiling.toString() === gas, `row ${key} ${name} sweep gas ceiling differs from the name-core seed`);
+    }
+  }
   return publishRevision(store, nameCoreUnit, id, receipt, { expected }).ref;
 }
 

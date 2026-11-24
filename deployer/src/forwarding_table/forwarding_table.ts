@@ -33,6 +33,7 @@ import {
   requireDependency,
   s3Store,
   sameRef,
+  unchangedRevision,
 } from '../lib/unit_record.js';
 import { type UnitResult, unitResource } from '../lib/unit_result.js';
 import { liveCall, zeroAddress } from '../names/common.js';
@@ -506,23 +507,12 @@ export async function publishForwardingTable(input: {
   );
   const owner = stringField(input.owner, 'owner', address);
   const beneficiary = forwardingTableBeneficiary(seed, resolved.bridges);
-  const client = createPublicClient({ transport: http(rpc) });
-  requireLive(liveCall(rpc, table, 'owner()(address)'), owner, 'forwarding-table owner');
-  requireLive(
-    liveCall(rpc, table, 'ROLLUP_VERSION()(uint256)').split(' ')[0],
-    resolved.rollupVersion,
-    'table rollup version',
+  const rows: Record<string, ForwardingRow> = Object.fromEntries(
+    Object.entries(resolved.bridges).map(([key, { bridge, token }]) => [
+      key,
+      { bridge: bridge.id, token, portal: bridge.portal.toLowerCase(), intents: seed.rows[key]!.intents },
+    ]),
   );
-  requireLive(liveCall(rpc, table, '$beneficiary()(address)'), beneficiary, 'table beneficiary');
-  const rows: Record<string, ForwardingRow> = {};
-  for (const [key, { bridge, token }] of Object.entries(resolved.bridges)) {
-    const live = await readLiveRow(client, table as Address, token as Address);
-    requireValue(
-      sameRow(live, { portal: bridge.portal, intents: seed.rows[key]!.intents }),
-      `row ${key} on chain differs from the seed`,
-    );
-    rows[key] = { bridge: bridge.id, token, portal: bridge.portal.toLowerCase(), intents: seed.rows[key]!.intents };
-  }
   const receipt = {
     stage: 'deployed',
     requires: resolved.requires,
@@ -537,7 +527,26 @@ export async function publishForwardingTable(input: {
     rows,
     calls: { setBeneficiary: beneficiary },
     rowTxHashes: { ...record(current?.record.rowTxHashes ?? {}, 'row transaction hashes'), ...input.rowTxHashes },
-    observed: { block: run('cast', ['block-number', '--rpc-url', rpc]).stdout.trim() },
   };
-  return publishRevision(store, forwardingTableUnit, id, receipt, { expected }).ref;
+  // A table that would publish nothing keeps its current revision. The table of a new revision is read on the chain
+  // first, and the record names the block of that read.
+  const unchanged = unchangedRevision(store, forwardingTableUnit, id, receipt, { expected });
+  if (unchanged) return unchanged;
+  const client = createPublicClient({ transport: http(rpc) });
+  requireLive(liveCall(rpc, table, 'owner()(address)'), owner, 'forwarding-table owner');
+  requireLive(
+    liveCall(rpc, table, 'ROLLUP_VERSION()(uint256)').split(' ')[0],
+    resolved.rollupVersion,
+    'table rollup version',
+  );
+  requireLive(liveCall(rpc, table, '$beneficiary()(address)'), beneficiary, 'table beneficiary');
+  for (const [key, row] of Object.entries(rows)) {
+    const live = await readLiveRow(client, table as Address, row.token as Address);
+    requireValue(
+      sameRow(live, { portal: row.portal, intents: row.intents }),
+      `row ${key} on chain differs from the seed`,
+    );
+  }
+  const observed = { block: run('cast', ['block-number', '--rpc-url', rpc]).stdout.trim() };
+  return publishRevision(store, forwardingTableUnit, id, { ...receipt, observed }, { expected }).ref;
 }

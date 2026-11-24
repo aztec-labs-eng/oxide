@@ -10,11 +10,16 @@ import { deploymentAztecNode } from '../lib/aztec_node.js';
 import { bytes32, cleanCommit, requireValue, root, run, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
 import { registryL2 } from '../lib/l2.js';
-import { type CatalogRef, catalogPath, publishCatalogFile } from '../lib/s3_catalog_store.js';
+import { type CatalogRef, catalogBytesRef, catalogPath, publishCatalogFile } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
-import { publishRevision, s3Store } from '../lib/unit_record.js';
-import { type UnitResult, liveDeploymentProof, unitResource } from '../lib/unit_result.js';
-import { channelUnit } from './channel_record.js';
+import { type Candidate, publishRevision, s3Store, unchangedRevision } from '../lib/unit_record.js';
+import {
+  type UnitResult,
+  liveDeploymentProof,
+  recordedDeploymentProof,
+  unitResource,
+} from '../lib/unit_result.js';
+import { type ChannelBody, channelUnit } from './channel_record.js';
 import { broadcasterSalt } from './derive_broadcaster_salt.js';
 
 // deploy_l2_broadcaster returns once its deployment is checkpointed; proving can lag well behind that.
@@ -36,14 +41,8 @@ export async function publishChannel(
   const salt = broadcasterSalt(environment, id);
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const aztecUrl = stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL');
-  requireValue(
-    Number(run('cast', ['chain-id', '--rpc-url', rpc]).stdout.trim()) === chain.chainId &&
-      run('cast', ['block', '0', '--field', 'hash', '--rpc-url', rpc]).stdout.trim().toLowerCase() ===
-        chain.genesisHash.toLowerCase(),
-    'L1 network differs from the environment chain',
-  );
   const executor = unitResource(unit, 'contract', 'operationExecutor');
-  const { codeHash } = liveDeploymentProof(rpc, executor, 'OperationExecutor');
+  const { codeHash } = recordedDeploymentProof(executor, 'OperationExecutor');
   const broadcasterAddress = stringField(result.address, 'Broadcaster address', bytes32);
   requireValue(result.action === 'reused' || result.action === 'deployed', 'invalid Broadcaster deployment');
   if (result.action === 'deployed') {
@@ -91,21 +90,18 @@ export async function publishChannel(
       instance!.currentContractClassId.toString().toLowerCase(),
     'Broadcaster artifact differs from checkpointed contract class',
   );
-  const artifact = publishCatalogFile(
-    bucket,
-    catalogPath(environment, 'artifacts/contracts/l2-broadcaster'),
-    artifactFile,
-    digest => `${digest}/Broadcaster.json`,
-  );
-  // A different contract under the same ID is refused; a rerun that reuses both publishes nothing.
-  const { ref } = publishRevision(s3Store(bucket, environment), channelUnit, id, {
+  const store = s3Store(bucket, environment);
+  const prefix = catalogPath(environment, 'artifacts/contracts/l2-broadcaster');
+  const artifactName = (digest: string) => `${digest}/Broadcaster.json`;
+  const sourceCommit = cleanCommit();
+  const candidate = (artifact: CatalogRef): Candidate<ChannelBody> => ({
     stage: 'verified',
     requires: {},
     l1ChainId: chain.chainId,
     l1GenesisHash: chain.genesisHash,
     rollupVersion: l2.rollupVersion,
     rollup: l2.rollup,
-    sourceCommit: cleanCommit(),
+    sourceCommit,
     executor: { address: executor.address, codeHash, deployment: executor.creationProof },
     broadcaster: {
       address: broadcasterAddress,
@@ -116,5 +112,23 @@ export async function publishChannel(
       deployment: result,
     },
   });
-  return ref;
+  // A channel that would publish nothing keeps its current revision. For a new revision, the L1 chain and the proof
+  // of the executor are read again first, and the artifact is uploaded. A different contract under the same ID is
+  // refused.
+  const unchanged = unchangedRevision(
+    store,
+    channelUnit,
+    id,
+    candidate(catalogBytesRef(prefix, readFileSync(artifactFile), artifactName)),
+  );
+  if (unchanged) return unchanged;
+  requireValue(
+    Number(run('cast', ['chain-id', '--rpc-url', rpc]).stdout.trim()) === chain.chainId &&
+      run('cast', ['block', '0', '--field', 'hash', '--rpc-url', rpc]).stdout.trim().toLowerCase() ===
+        chain.genesisHash.toLowerCase(),
+    'L1 network differs from the environment chain',
+  );
+  liveDeploymentProof(rpc, executor, 'OperationExecutor');
+  const artifact = publishCatalogFile(bucket, prefix, artifactFile, artifactName);
+  return publishRevision(store, channelUnit, id, candidate(artifact)).ref;
 }
