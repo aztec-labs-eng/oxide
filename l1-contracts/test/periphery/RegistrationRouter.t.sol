@@ -48,7 +48,7 @@ contract RegistrationRouterTest is RegistrationTestBase {
     address sipa = router.register(p);
 
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
-    assertEq(underlying.balanceOf(FEE_BENEFICIARY), REGISTRATION_FUNDER_CUT);
+    assertEq(underlying.balanceOf(TABLE_BENEFICIARY), REGISTRATION_FUNDER_CUT);
     assertEq(underlying.balanceOf(caller), callerBefore - DEPOSIT + REGISTRATION_SWEEP_TIP);
     assertEq(underlying.balanceOf(address(portal)) - portalBefore, DEPOSIT - REGISTRATION_FEE);
     assertEq(underlying.balanceOf(sipa), 0);

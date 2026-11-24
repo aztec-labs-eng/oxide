@@ -49,34 +49,6 @@ export async function readR1InstallGas(publicClient: PublicClient, controller: A
   return { verification, callBase, callPerWord };
 }
 
-export async function readIsBeneficiary(
-  publicClient: PublicClient,
-  controller: Address,
-  beneficiary: Address,
-): Promise<boolean> {
-  return (await publicClient.readContract({
-    address: controller,
-    abi: RegistrationControllerAbi,
-    functionName: 'isBeneficiary',
-    args: [beneficiary],
-  })) as boolean;
-}
-
-export async function addBeneficiary(
-  walletClient: WalletClient,
-  publicClient: PublicClient,
-  controller: Address,
-  beneficiary: Address,
-): Promise<void> {
-  const hash = await walletClient.writeContract({
-    address: controller,
-    abi: RegistrationControllerAbi,
-    functionName: 'addBeneficiary',
-    args: [beneficiary],
-  } as any);
-  await maybeWaitForReceipt(publicClient, hash, { waitForReceipt: true });
-}
-
 /** Allows or removes a registration SIPA factory on the controller's whitelist (name registry owner gated). */
 export async function setRegistrationFactory(
   walletClient: WalletClient,

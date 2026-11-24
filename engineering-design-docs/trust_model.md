@@ -65,6 +65,7 @@
 - TEE proxies can deny service but cannot forge signatures.
 - The forwarding-table owner cannot change a token and fees that the table already lists.
 - The forwarding-table owner is trusted to choose the values for stuff it lists later. Funds that wait at a SIPA address for an unlisted token or intent get the terms that the owner lists later.
+- The forwarding-table owner can change the fee recipient at any time, also for a SIPA that is funded but not swept yet.
 
 ## Privacy, supply chain, and economics
 

@@ -257,10 +257,9 @@ export async function deployDepositL1(
 export interface RegistrationTerms {
   /** What a registration deposit must hold on top of the fee. */
   min: bigint;
-  /** The whole fee that a registration is charged. The SIPA's sweep fee of it goes to the relayer. */
+  /** The whole fee that a registration is charged. The SIPA's sweep fee of it goes to the relayer, and the rest to the
+   *  forwarding table's beneficiary. */
   fee: bigint;
-  /** The allowlisted beneficiary of the rest of the fee. */
-  beneficiary: Address;
 }
 
 /** The contracts that registrations and passkey additions settle through, on top of {@link deployDepositL1}. */
@@ -299,7 +298,6 @@ export async function deployIdentityL1(
     l1.token,
     terms.min,
     terms.fee,
-    terms.beneficiary,
   );
   await setRegistrationFactory(l1Client, publicClient, registrationController, l1.registrationSIPAFactory, true);
   const addPasskeySIPAFactory = await deployAddPasskeySIPAFactory(l1Client, publicClient, {

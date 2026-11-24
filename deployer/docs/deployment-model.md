@@ -27,7 +27,7 @@ A bridge is one Portal for one token, so an app with several tokens has several 
 
 The table deploys before name-core, because each SIPA factory takes the table address as a constructor input. The table unit deploys the table with no rows and sets its beneficiary. The beneficiary is the FPC funder of the bridge of one row, the beneficiary row, which the table seed names. Only that row can charge a beneficiary fee, because the FPC funder converts only its own token. When that bridge gets a new FPC funder, the table beneficiary follows it. The beneficiary row is fixed for the table ID, because the rows keep their fees for life.
 
-Name-core deploys one SIPA factory for each SIPA type, pinned to the table. Before the apply, name-core writes the row of each token on the table, with the fees of its own factories at the addresses that the factory pins give. So the table lists a factory before the NameRegistry points at a contract that trusts it. The fees come from the name-core seed, and the bridge of each row comes from the bridge records of the run. Name-core also adds the FPC funder of the fee token's row as a registration beneficiary, and deploys the deposit subsidy of each row. Each deposit subsidy pays only the sweeps that the channel's executor relays, and takes that executor as a constructor input. Thus name-core binds the channel on the table's L2.
+Name-core deploys one SIPA factory for each SIPA type, pinned to the table. Before the apply, name-core writes the row of each token on the table, with the fees of its own factories at the addresses that the factory pins give. So the table lists a factory before the NameRegistry points at a contract that trusts it. The fees come from the name-core seed, and the bridge of each row comes from the bridge records of the run. Registration fees go to the table's beneficiary, so the table's beneficiary row must be the fee token's row. Name-core also deploys the deposit subsidy of each row. Each deposit subsidy pays only the sweeps that the channel's executor relays, and takes that executor as a constructor input. Thus name-core binds the channel on the table's L2.
 
 The table is append-only:
 - A name-core revision can add a row for a new token, or add its new factories to a listed row. The table, the SIPA factories and the deposit addresses stay the same when only rows join.
@@ -40,6 +40,7 @@ The registration controller accepts the registration SIPAs of the factories on i
 
 - The whitelist is the previous whitelist, plus the current registration factory, minus the factories in `droppedRegistrationFactories` of the name-core seed. The previous whitelist is the whitelist of the last record of the name-core ID. A new name-core ID on existing accounts takes the whitelist of the name-core that it takes the NameRegistry over from. A previous record without a whitelist adds nothing.
 - The NameRegistry owner manages the whitelist; the controller has no owner of its own. Its constructor does not take a registration factory, so a new registration factory does not redeploy the controller. The owner allows each factory of the whitelist, and removes the dropped ones, in the same apply and before the NameRegistry points at the controller. Thus a pending SIPA of an earlier factory never meets a controller whose whitelist rejects it.
+- The whitelist does not need a fee recipient. A pending SIPA pays its fee to the table's beneficiary when it sweeps.
 - The whitelist does not keep the registration terms. A pending SIPA commits to its fee, and a new controller checks that fee against its own terms. After a change to `registrationFee`, a pending SIPA with the earlier fee settles only with terms at that fee that the domain owner signs. A higher `registrationMin` can also refuse a pending SIPA.
 - Drop a factory only when none of its SIPAs is pending.
 - The name-core record holds the whitelist.
@@ -143,7 +144,7 @@ A record names the records it was built on. Those are its links.
 | Fleet | Its bridge factory | Bridge factory: any revision, fixed |
 | Accounts | Owner and domain owner | None |
 | Forwarding table | Owner, L2 rollup version, first beneficiary, table address, beneficiary row | The bridge of the beneficiary row: any revision |
-| Name-core | Its accounts, first registration beneficiary | Accounts: any revision, fixed. Forwarding table: any revision. The bridge of each row: any revision. Channel: any revision |
+| Name-core | Its accounts, its owner | Accounts: any revision, fixed. Forwarding table: any revision. The bridge of each row: any revision. Channel: any revision |
 | Resolver operator | Its accounts, operator address | Accounts: any revision, fixed. Name-core: exact. Forwarding table and channel: any revision |
 | Relayer | L1 chain, L2 rollup version | None |
 | Feature | Etherplan project, L1 chain, L2 rollup version | The bridge of each role: any revision, fixed |

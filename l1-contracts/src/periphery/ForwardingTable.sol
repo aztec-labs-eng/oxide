@@ -16,9 +16,11 @@ import {Errors} from "@periphery/Errors.sol";
  * SIPA to be recovered.
  *
  * @notice The table owner can list a new token, a SIPA factory for a listed token, and change the fee beneficiary. The
- * table is append-only, meaning the values of a row that already exists cannot change after a SIPA has already been
- * funded and is waiting to be swept. A new portal or a change in fees for a listed row would need a new table, and
- * therefore new SIPA addresses would be generated.
+ * beneficiary also gets the registration fee of each registration SIPA, minus the sweep tip. So a change of the
+ * beneficiary also changes who gets the fee of a funded registration SIPA that is waiting to be swept. The table is
+ * append-only, meaning the values of a row that already exists cannot change after a SIPA has already been funded and
+ * is waiting to be swept. A new portal or a change in fees for a listed row would need a new table, and therefore new
+ * SIPA addresses would be generated.
  * NOTE: The owner fully controls the beneficiary address and fee terms for new tokens that don't yet have a row
  * on the table. Anyone can deploy a table.
  */

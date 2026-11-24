@@ -103,7 +103,6 @@ abstract contract OxidePortalBase is Test {
   address internal constant USER = address(0xA11CE);
   address internal constant PROCESSOR = address(0x9120);
 
-  address internal constant FEE_BENEFICIARY = address(0xD819);
   address internal constant TABLE_BENEFICIARY = address(0x7AB1E);
   address internal constant WITHDRAWAL_FEE_BENEFICIARY = address(0xFEEB);
   uint256 internal constant REGISTRATION_MIN = 9.5 ether;
@@ -195,8 +194,7 @@ abstract contract OxidePortalBase is Test {
       namePortal,
       IERC20OZ(address(underlying)),
       REGISTRATION_MIN,
-      REGISTRATION_FEE,
-      FEE_BENEFICIARY
+      REGISTRATION_FEE
     );
     vm.startPrank(OWNER);
     registrationController.setRegistrationFactory(address(registrationSIPAFactory), true);

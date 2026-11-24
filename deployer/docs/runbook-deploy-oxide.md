@@ -92,7 +92,7 @@ flowchart LR
   save --> pub[Publish manifests]
 ```
 
-An app deploys the bridge of each row of its name-core seed. Then the forwarding table deploys and sets its beneficiary. Name-core then writes the row of each token on the table for the SIPA factories that it pins, deploys those factories, adds the fee token's FPC funder as a registration beneficiary and deploys the deposit subsidy of each row. The bridge factory step deploys the factory that the bridge seeds name. It is skipped when that factory already has a record with the PCR0 of the run's enclave build; a record with another PCR0 stops the run. A new factory deploys its TeeRegistry with the PCR0 of the host release that the run built.
+An app deploys the bridge of each row of its name-core seed. Then the forwarding table deploys and sets its beneficiary. Name-core then writes the row of each token on the table for the SIPA factories that it pins, deploys those factories and deploys the deposit subsidy of each row. The bridge factory step deploys the factory that the bridge seeds name. It is skipped when that factory already has a record with the PCR0 of the run's enclave build; a record with another PCR0 stops the run. A new factory deploys its TeeRegistry with the PCR0 of the host release that the run built.
 
 An `oxide-bridge` run deploys one bridge and skips accounts, name-core, the forwarding table and the resolver.
 

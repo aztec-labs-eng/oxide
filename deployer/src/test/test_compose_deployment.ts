@@ -135,8 +135,6 @@ function fixture(seedValue?: Json) {
       ...Object.fromEntries(Object.entries(bridges).map(([key, ref]) => [`bridge:${key}`, dependsOn(store, 'identity', ref)])),
     },
     owner,
-    initialBeneficiary: owner,
-    feeTokenFunder: hex('f', 40),
     depositSubsidies: { dai: hex('0', 39) + 'a' },
     tableRows: tableRowsOf(rows),
     seed: fees,

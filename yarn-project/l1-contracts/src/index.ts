@@ -179,8 +179,6 @@ export type {
   SweepGasCeilingArg,
 } from './deploy/index.js';
 export {
-  addBeneficiary,
-  readIsBeneficiary,
   readMetadataStateHash,
   readR1InstallGas,
   readRegistrationFee,

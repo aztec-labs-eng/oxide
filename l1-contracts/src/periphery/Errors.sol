@@ -119,7 +119,6 @@ library Errors {
   error RegistrationController__ZeroNamePortal();
   error RegistrationController__InvalidConsent(address owner);
   error RegistrationController__AccountMismatch(address account, address owner);
-  error RegistrationController__ZeroBeneficiary();
   error RegistrationController__NotRegistryOwner();
   error RegistrationController__CallerNotSIPA(address caller);
   error RegistrationController__RegistrationDataMismatch();
@@ -127,7 +126,6 @@ library Errors {
   error RegistrationController__BalanceBelowFloor(uint256 balance, uint256 required);
   error RegistrationController__FeeMismatch(uint256 fee, uint256 expected);
   error RegistrationController__FeeBelowRelayerFee(uint256 fee, uint256 relayerFee);
-  error RegistrationController__BeneficiaryNotAllowlisted(address beneficiary);
   error RegistrationController__TermsExpired();
   error RegistrationController__TermsNonceAlreadyUsed();
   error RegistrationController__InvalidTermsSignature();

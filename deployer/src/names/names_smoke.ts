@@ -137,7 +137,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
   const seed = parseSeed(store.fetch(bridge.seed));
   const contracts = nameCore.contracts;
   const sipaFactories = nameCoreSipaFactories(nameCore);
-  const choices = { ...nameCoreSeed(nameCore), initialBeneficiary: nameCore.initialBeneficiary };
+  const choices = nameCoreSeed(nameCore);
   const a = {
     token: seed.underlyingAddress as Address,
     portal: bridge.portal as Address,
@@ -297,8 +297,8 @@ export async function namesSmoke(args: string[]): Promise<void> {
       [accountAddress, nameHash, userRecord],
     );
     const registrationData = encode(
-      ['bytes', 'uint256', 'address', 'bytes32', 'bytes32'],
-      [recordData, BigInt(choices.registrationFee), choices.initialBeneficiary as Address, recoveryCommitment, operatorL2],
+      ['bytes', 'uint256', 'bytes32', 'bytes32'],
+      [recordData, BigInt(choices.registrationFee), recoveryCommitment, operatorL2],
     );
     const intentHash = keccak256(registrationData);
     const sipaArgs = [intentHash, recoveryCommitment, true];

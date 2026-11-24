@@ -8,6 +8,7 @@ import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
   ErrorsAbi,
+  ForwardingTableAbi,
   ISIPAFactoryAbi,
   R1_INSTALL_CALL_GAS_BASE,
   R1_INSTALL_CALL_GAS_PER_WORD,
@@ -76,8 +77,7 @@ const REGISTRATION_MIN = 95n * 10n ** 17n;
 /// implementation's `REGISTRATION_SWEEP_FEE` (0.5) to the relayer, the remaining 4.5 to the funder.
 const REGISTRATION_FEE = 5n * 10n ** 18n;
 const REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_FEE;
-/// The controller's allowlisted funder (seeded as id 0), and the beneficiary every intent here commits; a plain EOA
-/// stands in for the FPC funder.
+/// The forwarding table's beneficiary, which takes every registration fee; a plain EOA stands in for the FPC funder.
 const FEE_BENEFICIARY = '0x00000000000000000000000000000000000d8190' as Address;
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_REGISTRATION_RELAYER_PRIVATE_KEY';
 const RESOLVER_URL = 'http://resolver.local.invalid';
@@ -147,6 +147,15 @@ describe('e2e_registration_relayer_submission', () => {
       resolverUrl: RESOLVER_URL,
     });
     resolverOperator = periphery.resolverOperator;
+    await waitForL1(
+      l1Client,
+      await l1Client.writeContract({
+        address: rollupSetup.forwardingTable.toString() as Address,
+        abi: ForwardingTableAbi,
+        functionName: 'setBeneficiary',
+        args: [FEE_BENEFICIARY],
+      }),
+    );
 
     // The registration policy: the portal underlying is the fee token, so a registration deposit flows through the
     // same portal a plain deposit does.
@@ -169,7 +178,6 @@ describe('e2e_registration_relayer_submission', () => {
       portal.token.address,
       REGISTRATION_MIN,
       REGISTRATION_FEE,
-      FEE_BENEFICIARY,
     );
     await setRegistrationFactory(l1Client, publicClient, registrationController, registrationSIPAFactory, true);
     await updateRegistrationController(l1Client, publicClient, nameRegistry, registrationController);
@@ -232,7 +240,6 @@ describe('e2e_registration_relayer_submission', () => {
       recipient: rollupSetup.context.accounts[1],
       name: args.name,
       fee: REGISTRATION_FEE,
-      beneficiary: FEE_BENEFICIARY,
     });
 
   const broadcast = async (fixture: RegistrationFixture): Promise<PendingL1Operation> => {
@@ -339,7 +346,7 @@ describe('e2e_registration_relayer_submission', () => {
       expect(authKeys[0].key).toEqual(fixture.r1Key);
 
       // (d) the funds moved as the committed routing said. One fee: the relayer's cut came out of it, the
-      // allowlisted beneficiary took the rest, and the whole remainder bridged.
+      // table's beneficiary took the rest, and the whole remainder bridged.
       expect(await portal.token.read.balanceOf([FEE_BENEFICIARY])).toBe(REGISTRATION_FUNDER_CUT);
       expect(await portal.token.read.balanceOf([fixture.sipa])).toBe(0n);
       expect(sweep.amount).toBe(REGISTRATION_DEPOSIT - REGISTRATION_FEE);
@@ -363,7 +370,6 @@ describe('e2e_registration_relayer_submission', () => {
           portal.token.address,
           REGISTRATION_MIN,
           registrationFee,
-          FEE_BENEFICIARY,
         );
         await setRegistrationFactory(l1Client, publicClient, controller, registrationSIPAFactory, true);
         await updateRegistrationController(l1Client, publicClient, nameRegistry, controller);

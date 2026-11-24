@@ -141,26 +141,21 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   }
 
   function _registrationData(bytes32 nameHash, address owner) internal view returns (bytes memory) {
-    return _registrationDataFor(REGISTRATION_FEE, FEE_BENEFICIARY, nameHash, owner);
+    return _registrationDataFor(REGISTRATION_FEE, nameHash, owner);
   }
 
-  function _registrationDataFor(uint256 fee, address beneficiary, bytes32 nameHash, address owner)
-    internal
-    view
-    returns (bytes memory)
-  {
-    return abi.encode(_recordData(nameHash, owner), fee, beneficiary, RECIPIENT_COMMITMENT, NAME_PORTAL_RECIPIENT);
+  function _registrationDataFor(uint256 fee, bytes32 nameHash, address owner) internal view returns (bytes memory) {
+    return abi.encode(_recordData(nameHash, owner), fee, RECIPIENT_COMMITMENT, NAME_PORTAL_RECIPIENT);
   }
 
   function _registrationDataRouted(
     bytes32 nameHash,
     address owner,
     uint256 fee,
-    address beneficiary,
     bytes32 recipientCommitment,
     bytes32 namePortalRecipient
   ) internal view returns (bytes memory) {
-    return abi.encode(_recordData(nameHash, owner), fee, beneficiary, recipientCommitment, namePortalRecipient);
+    return abi.encode(_recordData(nameHash, owner), fee, recipientCommitment, namePortalRecipient);
   }
 
   function _registrationDataFull(
@@ -171,13 +166,12 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     address resolverOperator,
     uint256 rollupVersion,
     uint256 fee,
-    address beneficiary,
     bytes32 namePortalRecipient
   ) internal pure returns (bytes memory) {
     bytes memory recordData = abi.encode(
       owner, nameHash, _record(publicKey, l2Address, resolverOperator, rollupVersion)
     );
-    return abi.encode(recordData, fee, beneficiary, RECIPIENT_COMMITMENT, namePortalRecipient);
+    return abi.encode(recordData, fee, RECIPIENT_COMMITMENT, namePortalRecipient);
   }
 
   function _consentSig(uint256 _bootstrapKey, bytes memory registrationData) internal view returns (bytes memory) {
@@ -304,7 +298,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     t.signature = "";
   }
 
-  function _deployController(uint256 registrationMin, uint256 registrationFee, address initialBeneficiary)
+  function _deployController(uint256 registrationMin, uint256 registrationFee)
     internal
     returns (RegistrationController)
   {
@@ -314,8 +308,7 @@ abstract contract RegistrationTestBase is OxidePortalBase {
       namePortal,
       IERC20(address(underlying)),
       registrationMin,
-      registrationFee,
-      initialBeneficiary
+      registrationFee
     );
     _allowRegistrationFactory(controller);
     return controller;

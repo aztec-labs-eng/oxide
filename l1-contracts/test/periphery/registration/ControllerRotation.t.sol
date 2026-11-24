@@ -15,20 +15,20 @@ import {REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 contract ControllerRotationTest is RegistrationTestBase {
   uint256 internal constant NEXT_MIN = 200 ether;
   uint256 internal constant NEXT_FEE = 20 ether;
-  address internal nextBeneficiary = makeAddr("nextBeneficiary");
+  address internal nextFunder = makeAddr("nextFunder");
 
   function _rotate() internal returns (RegistrationController next) {
-    return _rotate(NEXT_MIN, NEXT_FEE, nextBeneficiary, false);
+    return _rotate(NEXT_MIN, NEXT_FEE, false);
   }
 
-  function _rotate(uint256 registrationMin, uint256 registrationFee, address beneficiary, bool keepTheOldFactory)
+  function _rotate(uint256 registrationMin, uint256 registrationFee, bool keepTheOldFactory)
     internal
     returns (RegistrationController next)
   {
     address oldFactory = address(registrationSIPAFactory);
     registrationSIPAFactory = new RegistrationSIPAFactory(INameRegistry(address(nameRegistry)), forwardingTable);
     registrationSIPAImplementation = RegistrationSIPA(registrationSIPAFactory.IMPLEMENTATION());
-    next = _deployController(registrationMin, registrationFee, beneficiary);
+    next = _deployController(registrationMin, registrationFee);
     IForwardingTable.FactoryFees[] memory fees = new IForwardingTable.FactoryFees[](1);
     fees[0] = IForwardingTable.FactoryFees({
       sipaFactory: address(registrationSIPAFactory), beneficiaryFee: 0, sweepTip: REGISTRATION_SWEEP_TIP
@@ -72,7 +72,7 @@ contract ControllerRotationTest is RegistrationTestBase {
 
     uint256 otherKey = 12_345;
     address otherOwner = _ownerOf(otherKey);
-    bytes memory otherData = _registrationDataFor(NEXT_FEE, nextBeneficiary, NAME_HASH, otherOwner);
+    bytes memory otherData = _registrationDataFor(NEXT_FEE, NAME_HASH, otherOwner);
     SIPABase otherSipa = _deployAndFund(otherData, NEXT_MIN + NEXT_FEE);
     bytes memory otherConsent = _consentSig(otherKey, otherData);
     DomainAuth memory otherAuth = _domainAuth(NAME_HASH, otherOwner, nextNonce++, block.timestamp + 1 days);
@@ -85,15 +85,19 @@ contract ControllerRotationTest is RegistrationTestBase {
     assertEq(underlying.balanceOf(address(otherSipa)), NEXT_MIN + NEXT_FEE);
   }
 
-  function test_aNewControllerWithTheSameTermsRegistersAPendingSIPAOfAnAllowedOldFactory() public {
+  function test_aPendingSIPAOfAnAllowedOldFactoryPaysTheNewFunderAfterTheRotation() public {
     bytes memory data = _registrationData(NAME_HASH, defaultOwner);
     SIPABase sipa = _deployAndFund(data, REGISTRATION_MIN + REGISTRATION_FEE);
     bytes memory consent = _consentSig(bootstrapKey, data);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
-    _rotate(REGISTRATION_MIN, REGISTRATION_FEE, FEE_BENEFICIARY, true);
+    _rotate(REGISTRATION_MIN, REGISTRATION_FEE, true);
+    vm.prank(OWNER);
+    forwardingTable.setBeneficiary(nextFunder);
 
     _sweepRegistration(sipa, data, consent, auth, _noTerms());
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
+    assertEq(underlying.balanceOf(nextFunder), REGISTRATION_FUNDER_CUT);
+    assertEq(underlying.balanceOf(TABLE_BENEFICIARY), 0);
     assertEq(underlying.balanceOf(address(sipa)), 0);
   }
 
@@ -102,7 +106,7 @@ contract ControllerRotationTest is RegistrationTestBase {
     SIPABase sipa = _deployAndFund(data, REGISTRATION_MIN + REGISTRATION_FEE);
     bytes memory consent = _consentSig(bootstrapKey, data);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
-    registrationController = _rotate(REGISTRATION_MIN, NEXT_FEE, FEE_BENEFICIARY, true);
+    registrationController = _rotate(REGISTRATION_MIN, NEXT_FEE, true);
 
     vm.expectRevert(
       abi.encodeWithSelector(Errors.RegistrationController__FeeMismatch.selector, REGISTRATION_FEE, NEXT_FEE)

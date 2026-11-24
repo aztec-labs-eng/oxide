@@ -41,7 +41,7 @@ Each unit gets the ID `<seed name>-<digest>`. The digest is the first 8 hexadeci
 | Feature | Its project, its rollup version, and its bridges |
 | Forwarding table | The creation code of the table, the rollup version, the beneficiary row, and the bridge of each row and its fees in the name-core seed |
 | Accounts | The name owner, the domain owner, and the accounts seed when the accounts adopt existing contracts |
-| Name-core | Its accounts and its initial beneficiary, the name owner |
+| Name-core | Its accounts and its owner |
 | Resolver operator | Its accounts and the operator address |
 | Deployment | Its accounts, its bridges and its features |
 

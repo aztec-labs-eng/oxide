@@ -117,8 +117,6 @@ function units() {
       channel: dependsOn(store, 'identity', channelRef),
     },
     owner,
-    initialBeneficiary: owner,
-    feeTokenFunder: hex('f', 40),
     depositSubsidies: {},
     tableRows: tableRowsOf(Object.fromEntries(Object.keys(bridges).map(key => [key, { id: `brg-${key}-v1` }]))),
     seed: { ...fees, sweepGasCeilings, sweepFees },
@@ -243,6 +241,26 @@ test('every checked-in name-core seed has the sweep gas ceilings that the forge 
       if (gas !== '0') assert.equal(gas, ceiling(name), `${path.relative(seeds, file)} ${name}`);
 });
 
+// A wrong beneficiary row fails name-core only after its table deploys, and the row is fixed for the table ID.
+test("every checked-in forwarding table pays the fee token's row of each name-core seed in its environment", () => {
+  const seeds = path.join(root, 'environments/deployments/seeds');
+  const read = (environment: string, kind: string) => {
+    const directory = path.join(seeds, environment, kind);
+    if (!existsSync(directory)) return [];
+    return readdirSync(directory).map(file => ({ file, json: JSON.parse(readFileSync(path.join(directory, file), 'utf8')) }));
+  };
+  let pairs = 0;
+  for (const environment of readdirSync(seeds))
+    for (const table of read(environment, 'forwarding-tables'))
+      for (const nameCore of read(environment, 'name-cores')) {
+        const { beneficiaryRow } = parseForwardingTableSeedDocument(table.json);
+        const { sweepFees } = parseNameCoreSeedDocument(nameCore.json);
+        assert.ok(sweepFees.registration?.[beneficiaryRow], `${environment}: ${table.file} with ${nameCore.file}`);
+        pairs++;
+      }
+  assert.ok(pairs > 0);
+});
+
 test('accounts keep their owner for life', () => {
   const f = units();
   const current = { ref: f.accountsRef, etag: '', record: f.store.read(f.accountsRef.path) } as never;
@@ -283,7 +301,7 @@ test('a name-core run reads only the fields it needs from its previous revision'
   assert.throws(() => nameCoreSipaFactories(record as never), /records no SIPA factory and implementation of each type/);
 });
 
-test('name-core stays on its accounts and initial beneficiary, and binds the bridge of each row', () => {
+test('name-core stays on its accounts and owner, and binds the bridge of each row', () => {
   const f = units();
   const moved = publishRevision(
     f.store,
@@ -314,7 +332,7 @@ test('name-core stays on its accounts and initial beneficiary, and binds the bri
     /accounts is fixed for nc-v1; a new value needs a new name core ID/,
   );
   assert.throws(
-    () => publishRevision(f.store, nameCoreUnit, 'nc-v1', f.nameCoreCandidate(f.accountsRef, { initialBeneficiary: hex('c', 40) })),
+    () => publishRevision(f.store, nameCoreUnit, 'nc-v1', f.nameCoreCandidate(f.accountsRef, { owner: hex('c', 40) })),
     /initialBeneficiary is fixed for nc-v1/,
   );
 });
@@ -660,7 +678,7 @@ test("name-core lists its factory of each SIPA type on each row, with the seed's
   });
 });
 
-test("the name-core seed rows are the bridges of the run, and only the table's beneficiary row charges a fee", () => {
+test("the name-core seed rows are the bridges of the run, and the table's beneficiary row is the fee token's row", () => {
   const seed = parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings, sweepFees } });
   const dai = { token: fees.feeTokenAddress };
   requireSeedRows(seed, { dai }, 'dai');
@@ -678,11 +696,16 @@ test("the name-core seed rows are the bridges of the run, and only the table's b
     /registration fee is below the registration sweep tip of row dai/,
   );
   // The FPC funder converts only its bridge's token, so another row cannot charge a beneficiary fee.
-  const charged = { ...sweepFees, deposit: { dai: tip('1', '5') } };
-  requireSeedRows({ ...seed, sweepFees: charged }, { dai }, 'dai');
+  requireSeedRows({ ...seed, sweepFees: { ...sweepFees, deposit: { dai: tip('1', '5') } } }, { dai }, 'dai');
+  const charged = { ...sweepFees, deposit: { dai: tip('1'), susds: tip('1', '5') } };
   assert.throws(
-    () => requireSeedRows({ ...seed, sweepFees: charged }, { dai }, 'susds'),
-    /row dai charges a deposit beneficiary fee, but only the beneficiary row susds of the forwarding table can/,
+    () => requireSeedRows({ ...seed, sweepFees: charged }, { dai, susds: { token: hex('4', 40) } }, 'dai'),
+    /row susds charges a deposit beneficiary fee, but only the beneficiary row dai of the forwarding table can/,
+  );
+  // The table's beneficiary takes the registration fees, which are in the fee token.
+  assert.throws(
+    () => requireSeedRows(seed, { dai }, 'susds'),
+    /the forwarding table pays row susds's FPC funder, but registration fees are in row dai's token/,
   );
 });
 
