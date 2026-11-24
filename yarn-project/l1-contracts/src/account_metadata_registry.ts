@@ -23,7 +23,7 @@ export type ResolverOperatorArg = {
   publicKey: K1PointArg;
   l2Address: Hex;
   url: string;
-  /** The forwarding table that the operator's resolutions predict SIPAs against. */
+  /** The operator's forwarding table. The resolver reads the table of its deposit factory, not this one. */
   oxidePortal: Address;
 };
 

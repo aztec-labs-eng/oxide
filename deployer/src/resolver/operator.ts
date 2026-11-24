@@ -14,7 +14,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import {
   type ForwardingTableReceipt,
-  forwardingTableBridges,
+  forwardingTableBridge,
   readForwardingTable,
 } from '../forwarding_table/forwarding_table.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
@@ -50,7 +50,13 @@ import {
 } from '../lib/unit_record.js';
 import { type AccountsReceipt, readAccounts } from '../names/accounts.js';
 import { readJson, resolverOperator, writeJson } from '../names/common.js';
-import { type NameCoreReceipt, readNameCore, resolverPins } from '../names/name_core.js';
+import {
+  type NameCoreReceipt,
+  nameCoreBridges,
+  nameCoreTableRows,
+  readNameCore,
+  resolverPins,
+} from '../names/name_core.js';
 import { checkOperatorRuntime } from './check_operator_runtime.js';
 import { waitForReceipt } from '../lib/l1_receipt.js';
 
@@ -116,7 +122,8 @@ type Resolved = {
   requires: Requires;
 };
 
-// The forwarding table an operator serves is on its name-core; the channel must be on the table's L2.
+// The operator serves the forwarding table that its name-core's SIPA factories pin. The channel must be on the table's
+// L2.
 export function resolveOperator(
   store: Store,
   accountsRef: CatalogRef,
@@ -132,11 +139,10 @@ export function resolveOperator(
     nameCore.requires.forwardingTable,
     forwardingTableRef,
     forwardingTable,
-    'name-core serves another forwarding-table revision',
+    'the SIPA factories of name-core pin another forwarding table',
   );
   const channel = readRecord(store, channelUnit, channelRef) as ChannelReceipt;
-  const bridge = Object.values(forwardingTableBridges(store, forwardingTable))[0]!;
-  requireSameL2(channel, bridge, 'channel is on another L2 than the forwarding table');
+  requireSameL2(channel, forwardingTableBridge(store, forwardingTable), 'channel is on another L2 than the forwarding table');
   // The name-core's deposit subsidies pay only the sweeps its channel's executor relays.
   if (nameCore.requires.channel)
     requireSatisfied(nameCore.requires.channel, channelRef, channel, 'name-core is bound to another channel');
@@ -148,8 +154,8 @@ export function resolveOperator(
     requires: {
       accounts: dependency('identity', accountsRef, accounts),
       nameCore: dependency('exact', nameCoreRef, nameCore),
-      // The entry names the table, which is fixed for its ID. The operator follows each table revision through the
-      // exact name-core revision, which pins the table exactly.
+      // The entry names the table, which is fixed for its ID. The operator follows the exact name-core revision, and
+      // the table that its factories pin.
       forwardingTable: dependency('identity', forwardingTableRef, forwardingTable),
       channel: dependency('identity', channelRef, channel),
     },
@@ -199,8 +205,16 @@ export function prepareOperator(args: string[]): void {
     'the forwarding table moved; run the operator stage',
   );
   requireAnchor(operatorUnit, current, { operator } as OperatorBody, resolved.requires);
+  // The gateway refuses lookups from the earlier Resolver, which the ENS record still names until ens_cutover.
+  const previousResolver = current && readNameCore(store, current.record.requires.nameCore!.ref).contracts.resolver;
+  if (previousResolver && previousResolver !== nameCore.contracts.resolver)
+    console.log(
+      `::warning::The gateway moves from Resolver ${previousResolver} to ${nameCore.contracts.resolver}. ENS ` +
+        'resolution fails until you publish the deployment manifest and run ens_cutover.',
+    );
   const region = stringField(process.env.AWS_REGION, 'AWS_REGION');
-  const rows = Object.values(forwardingTable.rows);
+  const tableRows = nameCoreTableRows(nameCore);
+  const rows = Object.values(tableRows);
   const capacity = resolverGatewayCapacity(environment);
   writeJson(path.join(directory, 'runtime.tfvars.json'), {
     aws_region: region,
@@ -215,7 +229,6 @@ export function prepareOperator(args: string[]): void {
   writeJson(path.join(directory, 'contracts.json'), {
     nameRegistryAddress: accounts.contracts.nameRegistry,
     resolverAddress: nameCore.contracts.resolver,
-    sipaFactoryAddress: nameCore.contracts.sipaFactory,
   });
   writeJson(path.join(directory, 'operator-selection.json'), {
     ...refs,

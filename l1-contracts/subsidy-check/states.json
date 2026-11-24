@@ -2,7 +2,7 @@
   "families": {
     "dai deposit": {
       "row": "dai",
-      "intent": "deposit",
+      "operation": "deposit",
       "axes": {
         "input": ["dai", "usdc", "usdt"],
         "deployed": [true, false],
@@ -17,7 +17,7 @@
     },
     "dai registration": {
       "row": "dai",
-      "intent": "registration",
+      "operation": "registration",
       "axes": {
         "input": ["dai", "usdc", "usdt"],
         "deployed": [true, false],
@@ -32,7 +32,7 @@
     },
     "susds deposit": {
       "row": "susds",
-      "intent": "deposit",
+      "operation": "deposit",
       "axes": {
         "input": ["susds"],
         "deployed": [true, false],
@@ -42,7 +42,7 @@
     },
     "steakusdc deposit": {
       "row": "steakusdc",
-      "intent": "deposit",
+      "operation": "deposit",
       "axes": {
         "input": ["steakusdc"],
         "deployed": [true, false],
@@ -52,7 +52,7 @@
     },
     "dai withdrawal": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "axes": {
         "output": ["dai", "usdc", "usdt"],
         "gasShare": ["none", "paid", "skipped"],
@@ -62,7 +62,7 @@
     },
     "susds withdrawal": {
       "row": "susds",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "axes": {
         "output": ["susds", "usdc", "usdt"],
         "gasShare": ["none", "paid", "skipped"],
@@ -85,7 +85,7 @@
     },
     "steakusdc withdrawal": {
       "row": "steakusdc",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "axes": {
         "output": ["steakusdc", "usdc", "usdt"],
         "gasShare": ["none", "paid", "skipped"],

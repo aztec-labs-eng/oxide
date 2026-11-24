@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
-import { SipaIntent, encodeDepositIntentData, predictSIPA, readSIPAImplementation } from '@oxide/l1-contracts';
+import { encodeDepositIntentData, predictSIPA } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@oxide/resolver-lib/secp256k1_point.js';
@@ -38,6 +38,8 @@ const RESOLVE_ABI = parseAbi(['function resolve(bytes name, bytes data) view ret
 
 export type GatewayDeps = {
   config: ResolverConfig;
+  /** The deposit SIPA factory of the Resolver. SIPA create2 address prediction targets it. */
+  depositSIPAFactory: Address;
   store: ResolverStore;
   publicClient: PublicClient;
   rateLimiter: RateLimiter;
@@ -53,21 +55,6 @@ export type GatewayDeps = {
   /** The last day for which this gateway pruned the nonce counters. */
   prunedDay?: number;
 };
-
-/** The deposit implementation that the on-chain resolver uses now. Read on each resolution, because the factory owner
- *  can point the deposit intent to a new implementation. Zero means that the factory has no deposit implementation:
- *  an address predicted from it would get no sweep. */
-async function depositImplementation(deps: GatewayDeps): Promise<Address> {
-  const implementation = await readSIPAImplementation(
-    deps.publicClient,
-    deps.config.sipaFactoryAddress.toString(),
-    SipaIntent.Deposit,
-  );
-  if (/^0x0{40}$/i.test(implementation)) {
-    throw new Error('SIPAFactory has no deposit implementation blessed');
-  }
-  return implementation;
-}
 
 export class GatewayError extends Error {
   constructor(
@@ -197,7 +184,7 @@ export function pruneNoncesOncePerDay(deps: GatewayDeps, day: number): void {
  * does not derive.
  */
 export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): Promise<Hex> {
-  const { config, store, publicClient } = deps;
+  const { config, store, publicClient, depositSIPAFactory } = deps;
 
   // TODO(OX-988): Cache both reads with short TTLs so resolves don't hit the L1 RPC per request. See
   // https://linear.app/aztec-labs/issue/OX-988
@@ -208,12 +195,12 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   if (typeof registration === 'string') {
     throw new UnknownNameError(registration);
   }
-  const { userAddress, user, resolverOperator } = registration;
+  const { userAddress, user } = registration;
 
   // Checked before the nonce allocation, so a refused name spends no nonce.
   const undepositable = await undepositableReason(
     publicClient,
-    resolverOperator.oxidePortal,
+    depositSIPAFactory,
     user.rollupVersion,
     config.depositTokens.map(token => token.toString() as Address),
   );
@@ -262,18 +249,11 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   );
   const [{ proof, publicInputs }, sipa] = await Promise.all([
     proofPromise,
-    depositImplementation(deps).then(implementation =>
-      predictSIPA(
-        publicClient,
-        config.sipaFactoryAddress.toString(),
-        implementation,
-        intentHash,
-        recoveryCommitment.toString(),
-        user.rollupVersion,
-        true, // CCIP resolutions always produce resweepable SIPAs.
-        resolverOperator.oxidePortal,
-      ),
-    ),
+    predictSIPA(publicClient, depositSIPAFactory, {
+      intentHash,
+      recoveryCommitment: recoveryCommitment.toString(),
+      resweepable: true, // CCIP resolutions always produce resweepable SIPAs.
+    }),
   ]);
 
   deps.log.info(`resolved sipa ${sipa} (day ${day}, nonce ${nonce})`);
@@ -427,12 +407,14 @@ export async function startGateway(
   store: ResolverStore,
   rateLimiter: RateLimiter,
   publicClient: PublicClient,
+  depositSIPAFactory: Address,
   overrides: Partial<Pick<GatewayDeps, 'resolve' | 'telemetry' | 'flushAfterEachRequest' | 'log'>> = {},
 ): Promise<RunningGateway> {
   // Assert the `resolve` selector exists in the bound ABI so a stale build fails loudly here, not per-request.
   getAbiItem({ abi: RESOLVE_ABI, name: 'resolve' });
   const deps: GatewayDeps = {
     config,
+    depositSIPAFactory,
     store,
     publicClient,
     rateLimiter,

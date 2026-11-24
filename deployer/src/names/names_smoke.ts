@@ -27,13 +27,14 @@ import { namehash, packetToBytes } from 'viem/ens';
 
 import { parseSeed } from '../bridge/parse_bridge_seed.js';
 import { noSipaBroadcasterReason } from '../composer/compose_deployment.js';
-import { feeTokenRow, forwardingTableBridges, readForwardingTable } from '../forwarding_table/forwarding_table.js';
+import { readForwardingTable } from '../forwarding_table/forwarding_table.js';
 import { address, bytes32, parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
 import { type CatalogRef } from '../lib/s3_catalog_store.js';
 import { parseRevisionRef, s3Store, sameIdentity, sameRef } from '../lib/unit_record.js';
 import { readOperator } from '../resolver/operator.js';
 import { readAccounts } from './accounts.js';
-import { nameCoreSeed, readNameCore } from './name_core.js';
+import { nameCoreBridges, nameCoreSeed, nameCoreSipaFactories, nameCoreTableRows, readNameCore } from './name_core.js';
+import { feeTokenRow, rowFees } from './table_rows.js';
 import { waitForReceipt } from '../lib/l1_receipt.js';
 
 // The end-to-end smoke flow of a deployment entry. It produces the evidence the composer checks: a registered test
@@ -121,7 +122,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
   const table = readForwardingTable(store, refs.forwardingTable);
   const operatorRecord = readOperator(store, refs.operator);
   requireValue(sameIdentity(nameCore.requires.accounts, accounts), 'name-core is bound to other accounts');
-  requireValue(sameRef(nameCore.requires.forwardingTable?.ref, refs.forwardingTable), 'name-core serves another forwarding table');
+  requireValue(sameIdentity(nameCore.requires.forwardingTable, table), 'the SIPA factories of name-core pin another forwarding table');
   requireValue(
     sameRef(operatorRecord.requires.nameCore!.ref, refs.nameCore) &&
       sameIdentity(operatorRecord.requires.accounts, accounts) &&
@@ -129,19 +130,20 @@ export async function namesSmoke(args: string[]): Promise<void> {
     'the operator serves another name-core, other accounts or another forwarding table',
   );
   // Registration settles in the fee token, so the smoke registers and deposits through the fee token's row.
-  const feeKey = feeTokenRow(table, nameCoreSeed(nameCore).feeTokenAddress);
-  const feeRow = table.rows[feeKey]!;
-  const bridge = forwardingTableBridges(store, table)[feeKey]!;
+  const tableRows = nameCoreTableRows(nameCore);
+  const feeKey = feeTokenRow(tableRows, nameCoreSeed(nameCore).feeTokenAddress);
+  const feeRow = tableRows[feeKey]!;
+  const bridge = nameCoreBridges(store, nameCore)[feeKey]!;
   const seed = parseSeed(store.fetch(bridge.seed));
   const contracts = nameCore.contracts;
+  const sipaFactories = nameCoreSipaFactories(nameCore);
   const choices = { ...nameCoreSeed(nameCore), initialBeneficiary: nameCore.initialBeneficiary };
   const a = {
     token: seed.underlyingAddress as Address,
     portal: bridge.portal as Address,
-    factory: contracts.sipaFactory as Address,
+    factory: sipaFactories.registration as Address,
     nameRegistry: accounts.contracts.nameRegistry as Address,
     metadata: accounts.contracts.accountMetadataRegistry as Address,
-    registrationSipa: contracts.registrationSIPA as Address,
     resolver: contracts.resolver as Address,
     entryPoint: contracts.entryPoint as Address,
     registrationController: contracts.registrationController as Address,
@@ -160,10 +162,10 @@ export async function namesSmoke(args: string[]): Promise<void> {
   );
   const rollupVersion = BigInt(bridge.rollupVersion);
   // The registration SIPA keeps the row's beneficiary fee before the controller checks the balance floor.
+  const registrationFees = rowFees(feeRow, sipaFactories.registration);
+  requireValue(registrationFees, `row ${feeKey} lists no registration SIPA factory of ${nameCore.id}`);
   const registrationFunding =
-    BigInt(choices.registrationMin) +
-    BigInt(choices.registrationFee) +
-    BigInt(feeRow.intents.registration!.beneficiaryFee);
+    BigInt(choices.registrationMin) + BigInt(choices.registrationFee) + BigInt(registrationFees.beneficiaryFee);
 
   const rpc = env('ETH_RPC_URL');
   const chain = defineChain({
@@ -198,7 +200,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
     metadata: artifactAbi('l1_name_registration', 'AccountMetadataRegistry'),
     accountFactory: artifactAbi('l1_name_registration', 'OxideAccountFactory'),
     sipa: artifactAbi('l1_name_registration', 'RegistrationSIPA'),
-    factory: artifactAbi('l1_stealth_deposit', 'SIPAFactory'),
+    factory: artifactAbi('l1_name_registration', 'RegistrationSIPAFactory'),
     resolver: artifactAbi('l1_resolver', 'Resolver'),
     controller: parseAbi([
       'function R1_INSTALL_VERIFICATION_GAS() view returns (uint256)',
@@ -299,7 +301,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
       [recordData, BigInt(choices.registrationFee), choices.initialBeneficiary as Address, recoveryCommitment, operatorL2],
     );
     const intentHash = keccak256(registrationData);
-    const sipaArgs = [a.registrationSipa, intentHash, recoveryCommitment, rollupVersion, true, table.table];
+    const sipaArgs = [intentHash, recoveryCommitment, true];
     const sipa = await read<Address>(a.factory, abis.factory, 'predictSIPA', sipaArgs);
     const code = await publicClient.getCode({ address: sipa });
     if (!code || code === '0x') await send(owner, a.factory, abis.factory, 'deploySIPA', sipaArgs);

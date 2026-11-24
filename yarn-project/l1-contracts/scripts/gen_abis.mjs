@@ -96,11 +96,10 @@ const TARGETS = {
   RegistrationController: { root: FOUNDRY_OUT, rel: 'RegistrationController.sol/RegistrationController.json' },
   // Permissionless L1 -> L2 relay of a registered name; the controller notifies through it at registration.
   NamePortal: { root: FOUNDRY_OUT, rel: 'NamePortal.sol/NamePortal.json' },
-  // The shared custody base every intent clones; its ABI carries `sweep`/`swept`/`Sweep` the relayer drives on a
-  // clone. Each intent is a separate `SIPABase` implementation selected by address at deploy time.
+  // The shared custody base every SIPA clones; its ABI carries `sweep`/`swept`/`Sweep` the relayer drives on a
+  // clone. Each SIPA type is a separate `SIPABase` implementation that its own factory deploys.
   SIPA: { root: FOUNDRY_OUT, rel: 'SIPABase.sol/SIPABase.json' },
-  // The intent implementations. One set per rollup version, deployed against that version's Portal and then
-  // blessed on the permanent factory, so the deploy needs bytecode, not just ABI.
+  // The SIPA implementations. Each factory deploys its implementation; clients read it through `IMPLEMENTATION()`.
   DepositSIPA: { root: FOUNDRY_OUT, rel: 'DepositSIPA.sol/DepositSIPA.json' },
   RegistrationSIPA: { root: FOUNDRY_OUT, rel: 'RegistrationSIPA.sol/RegistrationSIPA.json' },
   AddPasskeySIPA: { root: FOUNDRY_OUT, rel: 'AddPasskeySIPA.sol/AddPasskeySIPA.json' },
@@ -108,7 +107,12 @@ const TARGETS = {
     root: FOUNDRY_OUT,
     rel: 'IAccountMetadataController.sol/IAccountMetadataController.json',
   },
-  SIPAFactory: { root: FOUNDRY_OUT, rel: 'SIPAFactory.sol/SIPAFactory.json' },
+  // The API every SIPA factory shares. One factory per SIPA type, no owner.
+  ISIPAFactory: { root: FOUNDRY_OUT, rel: 'ISIPAFactory.sol/ISIPAFactory.json' },
+  // The factories; each deploys its implementation in its constructor, so the deploy needs bytecode.
+  DepositSIPAFactory: { root: FOUNDRY_OUT, rel: 'DepositSIPAFactory.sol/DepositSIPAFactory.json' },
+  RegistrationSIPAFactory: { root: FOUNDRY_OUT, rel: 'RegistrationSIPAFactory.sol/RegistrationSIPAFactory.json' },
+  AddPasskeySIPAFactory: { root: FOUNDRY_OUT, rel: 'AddPasskeySIPAFactory.sol/AddPasskeySIPAFactory.json' },
   ForwardingTable: { root: FOUNDRY_OUT, rel: 'ForwardingTable.sol/ForwardingTable.json' },
   SIPAResolver: { root: FOUNDRY_OUT, rel: 'Resolver.sol/Resolver.json' },
   OperationExecutor: { root: FOUNDRY_OUT, rel: 'OperationExecutor.sol/OperationExecutor.json' },

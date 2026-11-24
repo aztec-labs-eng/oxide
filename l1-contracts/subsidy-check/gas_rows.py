@@ -1,6 +1,6 @@
 """The gas rows of gas.json and the state matrix of states.json.
 
-A gas row is one execution variant of one forwarding-table row and intent. It gives two upper bounds that a fork test
+A gas row is one execution variant of one forwarding-table row and operation. It gives two upper bounds that a fork test
 pins: `coverGas`, on the gas that the relayer submits to cover, and `unpricedGas`, on that gas less the gas that the
 subsidy prices.
 
@@ -21,8 +21,8 @@ PINS = "test/subsidy-check/fork/DepositSubsidy.gasRows.fork.t.sol"
 PIN_SUITE = "DepositSubsidyGasRowsForkTest"
 WITHDRAWAL_PINS = "test/subsidy-check/fork/StablecoinWithdrawalSubsidy.gasRows.fork.t.sol"
 WITHDRAWAL_PIN_SUITE = "StablecoinWithdrawalSubsidyGasRowsForkTest"
-# The intent of a withdrawal row. The withdrawal fixture pins these rows, and the deposit fixture pins the others.
-WITHDRAWAL_INTENT = "withdrawal"
+# The operation of a withdrawal row. The withdrawal fixture pins these rows, and the deposit fixture pins the others.
+WITHDRAWAL_OPERATION = "withdrawal"
 # The deposit gas rows whose ceiling is outside its bound (README.md#ceilings), with the Linear issue of each.
 CEILING_GAP_ROWS: dict[str, str] = {}
 
@@ -37,12 +37,12 @@ def rows() -> dict[str, dict]:
 
 def deposit_rows(gas_rows: dict[str, dict] | None = None) -> dict[str, dict]:
     gas_rows = rows() if gas_rows is None else gas_rows
-    return {name: g for name, g in gas_rows.items() if g["intent"] != WITHDRAWAL_INTENT}
+    return {name: g for name, g in gas_rows.items() if g["operation"] != WITHDRAWAL_OPERATION}
 
 
 def withdrawal_rows(gas_rows: dict[str, dict] | None = None) -> dict[str, dict]:
     gas_rows = rows() if gas_rows is None else gas_rows
-    return {name: g for name, g in gas_rows.items() if g["intent"] == WITHDRAWAL_INTENT}
+    return {name: g for name, g in gas_rows.items() if g["operation"] == WITHDRAWAL_OPERATION}
 
 
 def _combinations(family: dict) -> list[dict]:
@@ -68,7 +68,7 @@ def state_problems(gas_rows: dict[str, dict] | None = None, states: dict | None 
         for rule in family.get("exclude", []):
             if not rule.get("reason"):
                 found.append(f"states.json: {name} excludes {rule['when']} with no reason")
-        members = {r: g for r, g in gas_rows.items() if g["row"] == family["row"] and g["intent"] == family["intent"]}
+        members = {r: g for r, g in gas_rows.items() if g["row"] == family["row"] and g["operation"] == family["operation"]}
         for row_name, g in sorted(members.items()):
             for axis, values in family["axes"].items():
                 if g.get(axis) not in values:
@@ -93,7 +93,7 @@ def pin_test(row: str) -> str:
 
 def ceiling_rows(gas_rows: dict[str, dict] | None = None) -> dict[str, dict]:
     """The deposit gas rows: each one is the most expensive honest sweep of its ceiling, and bounds the ceiling of its
-    intent, SIPA deployment and token."""
+    SIPA factory, SIPA deployment and token."""
     return deposit_rows(gas_rows)
 
 

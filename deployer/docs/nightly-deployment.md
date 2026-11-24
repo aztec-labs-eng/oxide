@@ -16,7 +16,7 @@ A unit keeps its ID while its fixed values stay the same (see [Deployment model]
    }
    ```
 
-2. Write the seeds without a tag, with the same contents as for a manual deployment (see [Deployment setup](deployment-setup.md)): `bfc`, `ftb`, `brg-<row>` for each row of `ftb`, `fea-<key>`, `nc`, and `acc` if the accounts adopt existing contracts. A feature seed binds forwarding-table rows, as for a manual deployment.
+2. Write the seeds without a tag, with the same contents as for a manual deployment (see [Deployment setup](deployment-setup.md)): `bfc`, `ftb`, `brg-<row>` for each row of `nc`, `fea-<key>`, `nc`, and `acc` if the accounts adopt existing contracts. A feature seed binds the rows of `nc`, as for a manual deployment.
 3. Let CI deploy from the branch: add `refs/heads/<branch>` to `ciAllowedRefs` in the profile and apply the root Terraform (see [Environment setup](environment-setup.md)). Also allow the branch in the deployment branches of the GitHub environment.
 4. Merge the profile and the seeds to the branch, and the profile to `main`. A schedule runs only on `main`: at 02:00 UTC the workflow reads the profiles on `main` and starts one run for each environment with a `nightly` object, on its branch. That run reads the profile and the seeds of the branch.
 
@@ -39,7 +39,7 @@ Each unit gets the ID `<seed name>-<digest>`. The digest is the first 8 hexadeci
 | Fleet | Its bridge factory |
 | Channel | The rollup version, the creation code of the L1 executor, and the class ID of the L2 broadcaster |
 | Feature | Its project, its rollup version, and its bridges |
-| Forwarding table | The creation code of the table, the rollup version, and the bridge and the fees of each row |
+| Forwarding table | The creation code of the table, the rollup version, the beneficiary row, and the bridge of each row and its fees in the name-core seed |
 | Accounts | The name owner, the domain owner, and the accounts seed when the accounts adopt existing contracts |
 | Name-core | Its accounts and its initial beneficiary, the name owner |
 | Resolver operator | Its accounts and the operator address |
@@ -47,14 +47,14 @@ Each unit gets the ID `<seed name>-<digest>`. The digest is the first 8 hexadeci
 
 The forwarding table and the deployment can grow:
 
-- The current table stays when the live table runs the code of the build, and the run only adds rows or intents to it.
+- The current table stays when the live table runs the code of the build, and the run only adds rows or SIPA types to it.
 - The current deployment stays when the run only adds bridges or features to it.
 
 The plan reads the current deployment from the `current.json` manifest of the apps.
 
 New accounts are new name contracts, so the names registered on the earlier accounts stay there. Rotate the name owner, the domain owner or the operator only when the environment can start with new names.
 
-The policies of a bridge, the variables of a feature, and the beneficiary row of the table are not fixed. A change to one of them gives a new revision under the same ID.
+The policies of a bridge and the variables of a feature are not fixed. A change to one of them gives a new revision under the same ID. The beneficiary row of the table is fixed, because the rows keep their beneficiary fees for life: a new beneficiary row gives a new table.
 
 ## Shared seeds
 

@@ -4,7 +4,14 @@ export { deployUnprocessedDepositRefundVerifier } from './deploy_unprocessed_dep
 export { deployNitroValidator } from './deploy_nitro_validator.js';
 export { type DeployTeeRegistryArgs, deployTeeRegistry } from './deploy_tee_registry.js';
 export { deployFirstProverProofSubmitter } from './deploy_first_prover_proof_submitter.js';
-export { deployDepositSubsidy } from './deploy_deposit_subsidy.js';
+export {
+  DEPOSIT_SWEEP_GAS_CEILING,
+  REGISTRATION_SWEEP_GAS_CEILING,
+  type SweepGasCeilingArg,
+  defaultSweepGasCeilings,
+  deployDepositSubsidy,
+  setSweepGasCeiling,
+} from './deploy_deposit_subsidy.js';
 export { deployProverSubsidy } from './deploy_prover_subsidy.js';
 export { deployPlainWithdrawalExecutor } from './deploy_plain_withdrawal_executor.js';
 export { deployStablecoinWithdrawalExecutor } from './deploy_stablecoin_withdrawal_executor.js';
@@ -28,25 +35,26 @@ export { deployNameRegistryStack } from './deploy_name_registry_stack.js';
 export { deployRegistrationController } from './deploy_registration_controller.js';
 export { deployNamePortal } from './deploy_name_portal.js';
 export { deployResolverVerifierAndZkTranscriptLib } from './deploy_resolver_verifier.js';
-export { deploySIPAFactory } from './deploy_sipa_factory.js';
 export {
-  DEFAULT_FORWARDING_TABLE_INTENTS,
+  type SIPAFactories,
+  type SIPAImplementations,
+  deployAddPasskeySIPAFactory,
+  deployDepositSIPAFactory,
+  deployRegistrationSIPAFactory,
+  readSIPAImplementations,
+  sipaFactoryList,
+} from './deploy_sipa_factory.js';
+export {
+  addForwardingTableFactories,
+  addForwardingTableRow,
+  defaultForwardingTableFees,
   DEPOSIT_SWEEP_FEE,
   REGISTRATION_SWEEP_FEE,
   ADD_PASSKEY_SWEEP_FEE,
   type ForwardingTableInitialRow,
-  type ForwardingTableIntentFees,
+  type ForwardingTableFactoryFees,
   deployForwardingTable,
 } from './deploy_forwarding_table.js';
-export {
-  type SIPAImplementations,
-  blessForwardingTable,
-  blessSIPAImplementation,
-  deployDepositSIPA,
-  deployRegistrationSIPA,
-  deployAddPasskeySIPA,
-  deploySIPAImplementations,
-} from './deploy_sipa_implementations.js';
 export { deploySIPAResolver } from './deploy_sipa_resolver.js';
 export { deployOperationExecutor } from './deploy_operation_executor.js';
 export { deployOxidePaymaster } from './deploy_oxide_paymaster.js';

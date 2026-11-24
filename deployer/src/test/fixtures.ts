@@ -9,6 +9,7 @@ import { channelUnit } from '../channel/channel_record.js';
 import { featureUnit } from '../feature/feature_record.js';
 import { root } from '../lib/commands.js';
 import type { CatalogRef } from '../lib/s3_catalog_store.js';
+import type { TableRow } from '../names/table_rows.js';
 import {
   type Candidate,
   type Requires,
@@ -402,35 +403,58 @@ export function createdWithdrawalSubsidy(executor: string): string {
   return getContractAddress({ opcode: 'CREATE', from: executor as `0x${string}`, nonce: 1n });
 }
 
-// A forwarding-table revision whose rows are `bridges`, each keyed by its row.
+// The SIPA factories of a name-core revision in the fixtures, by SIPA type.
+export const sipaFactories = {
+  deposit: hex('0', 38) + 'f1',
+  registration: hex('0', 38) + 'f2',
+  add_passkey: hex('0', 38) + 'f3',
+};
+
+// The SIPA factories and implementations of a name-core revision in the fixtures.
+export const sipaContracts = {
+  depositSIPAFactory: sipaFactories.deposit,
+  registrationSIPAFactory: sipaFactories.registration,
+  addPasskeySIPAFactory: sipaFactories.add_passkey,
+  depositSIPA: hex('0', 39) + '3',
+  registrationSIPA: hex('0', 39) + '4',
+  addPasskeySIPA: hex('0', 38) + '1e',
+};
+
+// A forwarding-table revision whose beneficiary row is `key`, with the bridge `ref` of that row.
 export function forwardingTableCandidate(
   catalog: TestCatalog,
-  bridges: Record<string, { ref: CatalogRef; id: string; portal?: string; token?: string }>,
+  beneficiary: { key: string; ref: CatalogRef },
   overrides: Json = {},
 ): TestCandidate {
-  const intents = {
-    deposit: { sweepTip: '1', beneficiaryFee: '0' },
-    registration: { sweepTip: '2', beneficiaryFee: '0' },
-  };
   return {
     stage: 'deployed',
-    requires: Object.fromEntries(
-      Object.entries(bridges).map(([key, item]) => [`bridge:${key}`, dependsOn(catalog, 'identity', item.ref)]),
-    ),
+    requires: { [`bridge:${beneficiary.key}`]: dependsOn(catalog, 'identity', beneficiary.ref) },
     owner: hex('0', 39) + 'b',
     rollupVersion: l2.rollupVersion,
     table: hex('7', 39) + 'a',
     initialBeneficiary: hex('b', 40),
     beneficiary: hex('b', 40),
-    rows: Object.fromEntries(
-      Object.entries(bridges).map(([key, item]) => [
-        key,
-        { bridge: item.id, token: item.token ?? seed.underlyingAddress, portal: item.portal ?? portal, intents },
-      ]),
-    ),
+    beneficiaryRow: beneficiary.key,
     calls: {},
     ...overrides,
   };
+}
+
+// The rows that a name-core revision of the fixtures wrote on its table, one for each of `bridges`, keyed by row. Each
+// lists the deposit and registration factories of the fixtures.
+export function tableRowsOf(
+  bridges: Record<string, { id: string; portal?: string; token?: string }>,
+): Record<string, TableRow> {
+  const factories = {
+    [sipaFactories.deposit]: { sipaType: 'deposit' as const, sweepTip: '1', beneficiaryFee: '0' },
+    [sipaFactories.registration]: { sipaType: 'registration' as const, sweepTip: '2', beneficiaryFee: '0' },
+  };
+  return Object.fromEntries(
+    Object.entries(bridges).map(([key, item]) => [
+      key,
+      { bridge: item.id, token: item.token ?? seed.underlyingAddress, portal: item.portal ?? portal, factories },
+    ]),
+  );
 }
 
 // The seed of a Sky feature that binds the bridges of `bridges` by role.

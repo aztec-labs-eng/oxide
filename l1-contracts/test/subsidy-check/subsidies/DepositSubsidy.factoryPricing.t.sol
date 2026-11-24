@@ -5,18 +5,21 @@ import {SweepGasCeilings} from "@test/helpers/SweepGasCeilings.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
-import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {ISIPAFactory} from "@periphery/interfaces/ISIPAFactory.sol";
+import {DepositSIPAFactory} from "@periphery/DepositSIPAFactory.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
+import {SIPABase} from "@periphery/SIPABase.sol";
+import {Clones} from "@oz/proxy/Clones.sol";
 
 import {GasBurningSIPA} from "@test/subsidy-check/subsidies/GasBurningSIPA.sol";
 import {SweepGasFixture} from "@test/periphery/SweepGasFixture.sol";
 import {RelayerTransaction} from "@test/periphery/RelayerTransaction.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
 import {DEPOSIT_SWEEP_TIP, ADD_PASSKEY_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
-import {Intents} from "@periphery/Intent.sol";
+import {Errors} from "@periphery/Errors.sol";
 
-contract DepositSubsidyIntentPricingTest is SweepGasFixture {
+contract DepositSubsidyFactoryPricingTest is SweepGasFixture {
   uint256 internal constant DEPOSIT = 100 ether;
 
   DepositSubsidy internal sm;
@@ -31,8 +34,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
       address(portal),
       IOperationExecutor(address(operationExecutor)),
       AggregatorV3Interface(address(feed)),
-      sipaFactory,
-      SweepGasCeilings.initial()
+      SweepGasCeilings.initial(sipaFactories)
     );
     underlying.mint(address(sm), 1_000_000 ether);
     underlying.mint(relayer, 1);
@@ -41,11 +43,12 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
     sm.setDepositConfig(PRICED_MIN_PROFIT, type(uint128).max, 0);
     vm.fee(PRICED_BASEFEE);
     vm.txGasPrice(PRICED_BASEFEE);
-    addPasskeyGasBurner = new GasBurningSIPA(address(portal), ADD_PASSKEY_SWEEP_TIP, 1_000_000);
+    addPasskeyGasBurner =
+      new GasBurningSIPA(address(addPasskeySIPAFactory), address(portal), ADD_PASSKEY_SWEEP_TIP, 1_000_000);
     vm.mockCall(
-      address(sipaFactory),
-      abi.encodeCall(SIPAFactory.sipaIntentOf, (address(addPasskeyGasBurner))),
-      abi.encode(Intents.ADD_PASSKEY)
+      address(addPasskeySIPAFactory),
+      abi.encodeCall(ISIPAFactory.isSIPA, (address(addPasskeyGasBurner))),
+      abi.encode(true)
     );
   }
 
@@ -54,16 +57,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
   }
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
-    return DepositSIPA(
-      sipaFactory.deploySIPA(
-        address(depositSIPAImplementation),
-        keccak256(_intent),
-        _recoveryCommitment("recovery"),
-        ROLLUP_VERSION,
-        true,
-        forwardingTable
-      )
-    );
+    return DepositSIPA(depositSIPAFactory.deploySIPA(keccak256(_intent), _recoveryCommitment("recovery"), true));
   }
 
   function _sweep(address _sipa, bytes memory _intentData, bytes memory _proofs) internal returns (uint256 subsidy) {
@@ -102,7 +96,7 @@ contract DepositSubsidyIntentPricingTest is SweepGasFixture {
 
   function test_GivenAnAddPasskeyCeilingOfZero_ThenAnAddPasskeySweepDrawsNothingWhileADepositSweepIsPaid() external {
     vm.prank(OWNER);
-    sm.setSweepGasCeiling(Intents.ADD_PASSKEY, 0);
+    sm.setSweepGasCeiling(addPasskeySIPAFactory, 0);
     (uint256 addPasskey,) =
       RelayerTransaction.send(relayer, sm, _sweepCd(address(addPasskeyGasBurner), address(underlying), "", ""));
     assertEq(addPasskey, 0, "an add-passkey sweep drew from the pot with a ceiling of 0");

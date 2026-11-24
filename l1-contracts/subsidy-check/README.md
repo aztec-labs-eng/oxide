@@ -98,13 +98,13 @@ The check fails when a generated file is not what `gen.py` writes. A new operati
 A ceiling limits the gas that one relay can draw from the pot. The gas row of the most expensive honest relay of each ceiling bounds it: the ceiling is at or above the chain cost of that relay, for a relayer that holds the token, and at most 10% above it. A ceiling under that cost makes the honest relay go over the ceiling constant. A ceiling far above it lets a relayer that burns gas draw more for each operation. `test/subsidy-check/fork/CeilingRule.sol` holds the rule.
 
 - A withdrawal route ceiling, with the gas-share ceiling for a share, is bounded by its row with nothing donated and a share that is not skipped.
-- A deposit ceiling is the seed's ceiling of the intent, with the deploy allowance for a first sweep and the swap allowance of the token. It is bounded by each row of the intent. `gen.py` writes a test for each of these rows.
+- A deposit ceiling is the seed's ceiling for a SIPA type, with the deploy allowance for a first sweep and the swap allowance of the token. It is bounded by each row of the type. `gen.py` writes a test for each of these rows.
 
 ## Flows at the target
 
 `gen.py` writes a corner test for each flow in `test/subsidy-check/subsidies/DepositSubsidy.flowCorners.t.sol`, from the seeds and `gas.json`. A corner test runs the production quote with the flow's config, at the target and at the flow's gas bounds: the highest prices and the most gas. The flow must be live there. By [Lower prices](#lower-prices), it is then live at every lower price and for every transaction inside its bounds. A flow that is not live is a known gap in `flows.GAP_FLOWS`.
 
-Each intent that a seed routes with a gas ceiling above 0 must have rows in `gas.json`. An intent with a ceiling of 0 gets no subsidy, so the check skips it.
+Each SIPA type that a seed routes with a gas ceiling above 0 must have rows in `gas.json`. The `operation` of a deposit row names its SIPA type. A type with a ceiling of 0 gets no subsidy, so the check skips it.
 
 A withdrawal flow is each withdrawal row of a bridge whose seed turns on the withdrawal subsidy, in a mainnet environment. A bridge whose withdrawal fee or pricing is pending has no flows. `gen.py` writes their corner tests in `test/subsidy-check/subsidies/StablecoinWithdrawalSubsidy.flowCorners.t.sol`. A corner test pays the wallet tip and the production quote of the flow's priced gas at the target, and the payout must be at least the required payout of its cover gas, with a margin of 1 token-wei. The payout is at most the wallet tip plus the cap, so the pricing of the seed decides if a withdrawal flow is live.
 

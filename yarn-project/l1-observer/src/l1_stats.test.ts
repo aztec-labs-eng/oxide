@@ -334,7 +334,7 @@ describe('readL1Stats', () => {
     const manifest = manifestOf([
       entry(),
       entry({ portal: PORTAL_B, label: 'v2' }),
-      entry({ portal: PORTAL_C, label: 'v3', sipaFactory: SIPA_FACTORY_B, accountFactory: ACCOUNT_FACTORY_B }),
+      entry({ portal: PORTAL_C, label: 'v3', depositSIPAFactory: SIPA_FACTORY_B, accountFactory: ACCOUNT_FACTORY_B }),
     ]);
 
     await expect(readL1Stats(client as unknown as PublicClient, manifest)).resolves.toMatchObject({
@@ -348,7 +348,7 @@ describe('readL1Stats', () => {
     const client = new FakeL1Client();
     const manifest = manifestOf([
       entry(),
-      entry({ portal: PORTAL_B, label: 'v2', sipaFactory: undefined, accountFactory: undefined }),
+      entry({ portal: PORTAL_B, label: 'v2', depositSIPAFactory: undefined, accountFactory: undefined }),
     ]);
 
     await expect(readL1Stats(client as unknown as PublicClient, manifest)).resolves.toMatchObject({
@@ -575,7 +575,7 @@ function twoEntryManifest(): DeploymentManifest {
       portal: PORTAL_B,
       label: 'v2',
       nameRegistry: NAME_REGISTRY_B,
-      sipaFactory: SIPA_FACTORY_B,
+      depositSIPAFactory: SIPA_FACTORY_B,
       accountFactory: ACCOUNT_FACTORY_B,
       depositSubsidy: DEPOSIT_SUBSIDY_B,
       withdrawalSubsidy: WITHDRAWAL_SUBSIDY_B,

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-import {Intents} from "@periphery/Intent.sol";
 import {
   SweepGasCeilings,
   SWEEP_GAS_DEPOSIT_CEILING,
@@ -33,8 +32,6 @@ contract DepositSubsidyAdminTest is OxidePortalBase {
     assertEq(sm.PORTAL(), address(portal));
     assertEq(address(sm.EXECUTOR()), address(operationExecutor));
     assertEq(address(sm.TOKEN()), address(underlying));
-    assertEq(address(sm.SIPA_FACTORY()), address(sipaFactory));
-    assertEq(sm.ROLLUP_VERSION(), portal.ROLLUP_VERSION());
   }
 
   function test_GivenConstructed_ThenPriceFeedStored() external {
@@ -53,8 +50,7 @@ contract DepositSubsidyAdminTest is OxidePortalBase {
       address(portal),
       IOperationExecutor(address(operationExecutor)),
       AggregatorV3Interface(address(feed)),
-      sipaFactory,
-      SweepGasCeilings.initial()
+      SweepGasCeilings.initial(sipaFactories)
     );
   }
 
@@ -72,10 +68,10 @@ contract DepositSubsidyAdminTest is OxidePortalBase {
     _newSm(address(feed18));
   }
 
-  function test_GivenInitialCeilings_WhenConstructed_ThenEachIntentHasItsCeiling() external view {
-    assertEq(sm.$sweepGasCeilings(Intents.DEPOSIT), SWEEP_GAS_DEPOSIT_CEILING);
-    assertEq(sm.$sweepGasCeilings(Intents.REGISTRATION), SWEEP_GAS_REGISTRATION_CEILING);
-    assertEq(sm.$sweepGasCeilings(Intents.ADD_PASSKEY), SWEEP_GAS_ADD_PASSKEY_CEILING);
+  function test_GivenInitialCeilings_WhenConstructed_ThenEachFactoryHasItsCeiling() external view {
+    assertEq(SweepGasCeilings.gasOf(sm, depositSIPAFactory), SWEEP_GAS_DEPOSIT_CEILING);
+    assertEq(SweepGasCeilings.gasOf(sm, registrationSIPAFactory), SWEEP_GAS_REGISTRATION_CEILING);
+    assertEq(SweepGasCeilings.gasOf(sm, addPasskeySIPAFactory), SWEEP_GAS_ADD_PASSKEY_CEILING);
   }
 
   function test_GivenOwner_WhenSetDepositConfig_ThenStoresAndAnnounces() external {
@@ -97,16 +93,16 @@ contract DepositSubsidyAdminTest is OxidePortalBase {
 
   function test_GivenOwner_WhenSetSweepGasCeiling_ThenStoresAndEmits() external {
     vm.expectEmit(true, true, true, true, address(sm));
-    emit DepositSubsidy.SweepGasCeilingSet(Intents.ADD_PASSKEY, 900_000);
+    emit DepositSubsidy.SweepGasCeilingSet(addPasskeySIPAFactory, 900_000);
     vm.prank(OWNER);
-    sm.setSweepGasCeiling(Intents.ADD_PASSKEY, 900_000);
+    sm.setSweepGasCeiling(addPasskeySIPAFactory, 900_000);
 
-    assertEq(sm.$sweepGasCeilings(Intents.ADD_PASSKEY), 900_000);
+    assertEq(SweepGasCeilings.gasOf(sm, addPasskeySIPAFactory), 900_000);
   }
 
   function test_GivenNonOwner_WhenSetSweepGasCeiling_ThenReverts() external {
     vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    sm.setSweepGasCeiling(Intents.ADD_PASSKEY, 900_000);
+    sm.setSweepGasCeiling(addPasskeySIPAFactory, 900_000);
   }
 
   function test_GivenOwner_WhenDefundCalled_ThenTransfersFullBalanceToOwner() external {
@@ -132,8 +128,7 @@ contract DepositSubsidyAdminTest is OxidePortalBase {
       address(portal),
       IOperationExecutor(address(operationExecutor)),
       AggregatorV3Interface(_feed),
-      sipaFactory,
-      SweepGasCeilings.initial()
+      SweepGasCeilings.initial(sipaFactories)
     );
   }
 }

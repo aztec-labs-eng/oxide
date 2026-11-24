@@ -1,7 +1,6 @@
 import { type Address, type Hex, type PublicClient, encodeFunctionData } from 'viem';
 
 import { DepositSubsidyAbi, SIPAAbi } from './artifacts.js';
-import type { SipaIntent } from './sipa_factory.js';
 
 /** Inputs for `SIPA.sweep(token, relayer, intentData, proofs)`. */
 export interface SweepArgs {
@@ -36,11 +35,10 @@ export function encodeSweepForSubsidy(sipa: Address, args: SweepArgs): Hex {
   });
 }
 
-/** The SIPA that `deployAndSweepForSubsidy` deploys. The deposit subsidy gets the implementation from the table, the
- *  rollup version from its portal, and the intent hash from the sweep's `intentData`. */
+/** The SIPA that `deployAndSweepForSubsidy` deploys. The deposit subsidy gets the implementation from `sipaFactory`
+ *  and the intent hash from the sweep's `intentData`. */
 export interface SubsidizedDeployArgs {
-  forwardingTable: Address;
-  intent: SipaIntent;
+  sipaFactory: Address;
   recoveryCommitment: Hex;
   resweepable: boolean;
 }
@@ -51,8 +49,7 @@ export function encodeDeployAndSweepForSubsidy(deploy: SubsidizedDeployArgs, arg
     abi: DepositSubsidyAbi,
     functionName: 'deployAndSweepForSubsidy',
     args: [
-      deploy.forwardingTable,
-      deploy.intent,
+      deploy.sipaFactory,
       deploy.recoveryCommitment,
       deploy.resweepable,
       args.token,

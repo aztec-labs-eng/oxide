@@ -43,7 +43,7 @@ WITHDRAWAL_CORNER_SUITE = "StablecoinWithdrawalSubsidyFlowCornersTest"
 WITHDRAWAL_PIN_SUITE = gas_rows.WITHDRAWAL_PIN_SUITE
 WITHDRAWAL_SETTLEMENT_SUITE = "StablecoinWithdrawalSubsidySettlementsForkTest"
 SETTLEMENT_ENV = "v6-prod"
-STAGED_INTENTS = ("deposit", "registration")
+STAGED_OPERATIONS = ("deposit", "registration")
 HEADER = "// SPDX-License-Identifier: Apache-2.0\npragma solidity >=0.8.27;\n"
 # The fork suites measure each relay as its own transaction, as the chain charges it.
 ISOLATE = "/// forge-config: default.isolate = true"
@@ -149,7 +149,7 @@ def withdrawal_corners_source(found: list[flows.WithdrawalFlow]) -> str:
 
 def staged_rows(rows: dict[str, dict]) -> list[str]:
     """The gas rows in staging order: the deposit rows, then the registration rows, each in gas.json order."""
-    return [name for intent in STAGED_INTENTS for name, g in rows.items() if g["intent"] == intent]
+    return [name for operation in STAGED_OPERATIONS for name, g in rows.items() if g["operation"] == operation]
 
 
 def _import(name: str, folder: str) -> list[str]:
@@ -233,8 +233,8 @@ def problems(found: list[Flow], flow_problems: list[str], rows: dict[str, dict])
     out = list(flow_problems)
     ids = [f.id for f in found]
     for twice in sorted({i for i in ids if ids.count(i) > 1}):
-        env, row, intent = twice.split("/")[:3]
-        if intent == flows.WITHDRAWAL_INTENT:
+        env, row, operation = twice.split("/")[:3]
+        if operation == flows.WITHDRAWAL_OPERATION:
             out.append(
                 f"two bridge seeds of {env} have the token of the row {row}, so the flow {twice} has two tests with "
                 "one name. Give each token one bridge in the env"
@@ -256,8 +256,8 @@ def problems(found: list[Flow], flow_problems: list[str], rows: dict[str, dict])
         if f.env != SETTLEMENT_ENV:
             out.append(f"{f.id}: the settlement fixture stages the {SETTLEMENT_ENV} contracts, not {f.env}'s")
     for name, g in rows.items():
-        if g["intent"] not in (*STAGED_INTENTS, flows.WITHDRAWAL_INTENT):
-            out.append(f"gas.json: {name} has the intent {g['intent']}, which the fork fixture cannot stage")
+        if g["operation"] not in (*STAGED_OPERATIONS, flows.WITHDRAWAL_OPERATION):
+            out.append(f"gas.json: {name} has the operation {g['operation']}, which the fork fixture cannot stage")
     return out + gas_rows.state_problems(rows)
 
 

@@ -10,134 +10,98 @@ import {
   zeroHash,
 } from 'viem';
 
-import { SIPAFactoryAbi } from './artifacts.js';
+import { DepositSIPAFactoryAbi, ISIPAFactoryAbi, SIPAAbi } from './artifacts.js';
 
-/** Creation args that fix a SIPA's deterministic create2 address. The clone commits to `(implementation, intentHash)`
- *  plus the recovery commitment, the rollup version, the single-sweep flag and the forwarding table; `implementation`
- *  is the intent type (deposit, registration, ...). The table gives the portal and the sweep tip for each token that
- *  the SIPA receives. */
-export interface SipaDeployArgs {
-  implementation: Address;
+/** The shared factory ABI with the errors that every factory reverts with, so a read names its revert. */
+const SIPA_FACTORY_ABI = [...ISIPAFactoryAbi, ...DepositSIPAFactoryAbi.filter(item => item.type === 'error')];
+
+/** The args that a SIPA factory takes: the clone commits to them, and the factory's address and implementation fix
+ *  the rest of the SIPA's create2 address. The factory's forwarding table gives the portal and the sweep tip for each
+ *  token that the SIPA receives. */
+export interface SipaCloneArgs {
   /** `keccak256(intentData)` — the single word the clone commits to. */
   intentHash: Hex;
   recoveryCommitment: Hex;
-  rollupVersion: bigint;
   resweepable: boolean;
-  forwardingTable: Address;
 }
 
-/** The Solidity `Intent` (`Intent.sol`) — the family an implementation declares and the factory records against it. */
-export enum SipaIntent {
-  None = 0,
-  Deposit = 1,
-  Registration = 2,
-  // 3 was UserOp, now deprecated. Do not reuse it: a factory that blessed UserOpSIPA keeps it as intent 3.
-  AddPasskey = 4,
+/** The clone args plus the implementation of the factory, so the SIPA address can be computed without a call. Each
+ *  factory deploys one implementation and never changes it, so a factory address alone fixes the implementation. */
+export interface SipaDeployArgs extends SipaCloneArgs {
+  implementation: Address;
 }
 
-export function encodeDeploySIPA(args: SipaDeployArgs): Hex {
+/** `ISIPAFactory.deploySIPA(...)` calldata. The factory deploys a clone of its own implementation. */
+export function encodeDeploySIPA(args: SipaCloneArgs): Hex {
   return encodeFunctionData({
-    abi: SIPAFactoryAbi,
+    abi: ISIPAFactoryAbi,
     functionName: 'deploySIPA',
-    args: [
-      args.implementation,
-      args.intentHash,
-      args.recoveryCommitment,
-      args.rollupVersion,
-      args.resweepable,
-      args.forwardingTable,
-    ],
+    args: [args.intentHash, args.recoveryCommitment, args.resweepable],
   });
 }
 
-/** The implementation that new SIPAs use for `intent`, on every approved table. Zero when the factory has no
- *  implementation for that intent. The owner can point the intent to a new implementation, and this changes the address
- *  of every new SIPA. Thus do not keep the answer for longer than one resolution. */
-export async function readSIPAImplementation(
-  publicClient: PublicClient,
-  sipaFactory: Address,
-  intent: SipaIntent,
-): Promise<Address> {
+/** The implementation that the factory deployed in its constructor. Each SIPA of the factory is a clone of it. */
+export async function readSIPAImplementation(publicClient: PublicClient, sipaFactory: Address): Promise<Address> {
   return (await publicClient.readContract({
     address: sipaFactory,
-    abi: SIPAFactoryAbi,
-    functionName: 'implementationFor',
-    args: [intent],
+    abi: ISIPAFactoryAbi,
+    functionName: 'IMPLEMENTATION',
   } as any)) as Address;
 }
 
-/** True when the factory approved `forwardingTable`. The factory recognizes a SIPA only when its table is approved.
- *  Approval is add-only. */
-export async function readApprovedTable(
-  publicClient: PublicClient,
-  sipaFactory: Address,
-  forwardingTable: Address,
-): Promise<boolean> {
+/** The factory that a SIPA, or a SIPA implementation, is bound to. The factory is the SIPA's type. */
+export async function readSIPAFactoryOf(publicClient: PublicClient, sipa: Address): Promise<Address> {
+  return (await publicClient.readContract({
+    address: sipa,
+    abi: SIPAAbi,
+    functionName: 'SIPA_FACTORY',
+  } as any)) as Address;
+}
+
+/** The forwarding table that `sipaFactory` pins. Every SIPA of the factory sweeps by its rows. */
+export async function readSIPAFactoryTable(publicClient: PublicClient, sipaFactory: Address): Promise<Address> {
   return (await publicClient.readContract({
     address: sipaFactory,
-    abi: SIPAFactoryAbi,
-    functionName: 'approvedTable',
-    args: [forwardingTable],
+    abi: ISIPAFactoryAbi,
+    functionName: 'FORWARDING_TABLE',
+  } as any)) as Address;
+}
+
+/** True when `sipa` is a clone that `sipaFactory` deployed, or will deploy, from its implementation. */
+export async function readIsSIPA(publicClient: PublicClient, sipaFactory: Address, sipa: Address): Promise<boolean> {
+  return (await publicClient.readContract({
+    address: sipaFactory,
+    abi: ISIPAFactoryAbi,
+    functionName: 'isSIPA',
+    args: [sipa],
   } as any)) as boolean;
 }
 
-/** The family `implementation` is blessed as, or {@link SipaIntent.None} when it is not blessed at all. Blessing is
- *  add-only, so this stays true for an implementation after a new implementation takes its intent. */
-export async function readBlessedIntent(
-  publicClient: PublicClient,
-  sipaFactory: Address,
-  implementation: Address,
-): Promise<SipaIntent> {
-  const intent = (await publicClient.readContract({
-    address: sipaFactory,
-    abi: SIPAFactoryAbi,
-    functionName: 'intentOf',
-    args: [implementation],
-  } as any)) as number;
-  return intent as SipaIntent;
-}
-
+/** The address that `sipaFactory` gives the SIPA of `args`, read on chain. */
 export async function predictSIPA(
   publicClient: PublicClient,
   sipaFactory: Address,
-  implementation: Address,
-  intentHash: Hex,
-  recoveryCommitment: Hex,
-  rollupVersion: bigint,
-  resweepable: boolean,
-  forwardingTable: Address,
+  args: SipaCloneArgs,
 ): Promise<Address> {
   return (await publicClient.readContract({
     address: sipaFactory,
-    abi: SIPAFactoryAbi,
+    abi: SIPA_FACTORY_ABI,
     functionName: 'predictSIPA',
-    args: [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable, forwardingTable],
+    args: [args.intentHash, args.recoveryCommitment, args.resweepable],
   } as any)) as Address;
 }
 
-/** The SIPA args that `SIPAFactory._args` encodes: `abi.encode(SIPABase.Args)`. */
-const SIPA_ARGS = [
-  { type: 'bytes32' },
-  { type: 'bytes32' },
-  { type: 'uint256' },
-  { type: 'bool' },
-  { type: 'address' },
-] as const;
+/** The SIPA args that `SIPAFactoryBase._args` encodes: `abi.encode(SIPABase.Args)`. */
+const SIPA_ARGS = [{ type: 'bytes32' }, { type: 'bytes32' }, { type: 'bool' }] as const;
 
 /**
- * The address that `sipaFactory.predictSIPA(args)` returns, computed without a call. The factory deploys each SIPA as an
- * OpenZeppelin clone with immutable args and a zero salt, so the address is the create2 address of the clone code. Use
- * it to test many candidate factories and implementations against an address. It does not check that the recovery
- * commitment fits the L2 field, which `predictSIPA` requires.
+ * The address that `sipaFactory.predictSIPA(args)` returns, computed without a call. `args.implementation` must be the
+ * factory's implementation. The factory deploys each SIPA as an OpenZeppelin clone with immutable args and a zero salt,
+ * so the address is the create2 address of the clone code. Use it to test many candidate factories against an address.
+ * It does not check that the recovery commitment fits the L2 field, which `predictSIPA` requires.
  */
 export function computeSIPAAddress(sipaFactory: Address, args: SipaDeployArgs): Address {
-  const encoded = encodeAbiParameters(SIPA_ARGS, [
-    args.intentHash,
-    args.recoveryCommitment,
-    args.rollupVersion,
-    args.resweepable,
-    args.forwardingTable,
-  ]);
+  const encoded = encodeAbiParameters(SIPA_ARGS, [args.intentHash, args.recoveryCommitment, args.resweepable]);
   const argsLength = (encoded.length - 2) / 2;
   const bytecode = concatHex([
     '0x61',

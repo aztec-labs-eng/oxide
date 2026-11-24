@@ -1,7 +1,8 @@
 """The mainnet flows that the subsidy check covers, read from the seeds and from gas.json.
 
-A deposit flow is one execution variant (a row of gas.json) of one intent of one forwarding-table row, in an environment
-whose profile is on chain 1. Its fee is the row's sweep tip, and its config is the deposit policy of the row's bridge.
+A deposit flow is one execution variant (a row of gas.json) of one SIPA type of one forwarding-table row, in an environment
+whose profile is on chain 1. Its fee is the sweep tip that the name-core seed gives the type on the row, and its config is
+the deposit policy of the row's bridge.
 
 A withdrawal flow is one execution variant of the withdrawals of one bridge with a withdrawal subsidy, in an environment
 whose profile is on chain 1. Its config is the stablecoin withdrawal pricing of the bridge, and its tip is the relayer
@@ -40,11 +41,11 @@ MAX_PRIORITY_FEE_WEI = oxide_constant("MAX_PRIORITY_FEE_WEI")
 ETH_USD_MAX = 3_900 * 10**8
 # The transaction gas price that each flow must be live at: a base fee plus the priority fee that the subsidies pay.
 TARGET_WEI = 3 * GWEI + MAX_PRIORITY_FEE_WEI
-# The intents that the deposit subsidy model covers. A user operation can make the relayer raise its gas limit, which
-# the liveness argument does not cover, so a routed intent outside this list must have a sweep gas ceiling of 0.
-INTENTS = ("deposit", "registration")
-# The intent of the withdrawal rows of gas.json.
-WITHDRAWAL_INTENT = gas_rows.WITHDRAWAL_INTENT
+# The SIPA types that the deposit subsidy model covers. A user operation can make the relayer raise its gas limit, which
+# the liveness argument does not cover, so a routed type outside this list must have a sweep gas ceiling of 0.
+SIPA_TYPES = ("deposit", "registration")
+# The operation of the withdrawal rows of gas.json.
+WITHDRAWAL_OPERATION = gas_rows.WITHDRAWAL_OPERATION
 # The relayer tip that a wallet puts in each plain withdrawal, in token-wei: 0.10 of the bridge's token. The wallets do
 # not change it with the gas price.
 WITHDRAWAL_TIP = 10**17
@@ -121,7 +122,7 @@ FARMING_GAP_FLOWS: dict[str, str] = {
 class Flow:
     env: str
     row: str
-    intent: str
+    operation: str
     variant: str
     fee: int
     profit: int
@@ -132,7 +133,7 @@ class Flow:
 
     @property
     def id(self) -> str:
-        return f"{self.env}/{self.row}/{self.intent}/{self.variant}"
+        return f"{self.env}/{self.row}/{self.operation}/{self.variant}"
 
     @property
     def priced(self) -> int:
@@ -150,11 +151,11 @@ class WithdrawalFlow:
     cover: int
     unpriced: int
     target: int
-    intent: str = WITHDRAWAL_INTENT
+    operation: str = WITHDRAWAL_OPERATION
 
     @property
     def id(self) -> str:
-        return f"{self.env}/{self.row}/{self.intent}/{self.variant}"
+        return f"{self.env}/{self.row}/{self.operation}/{self.variant}"
 
     @property
     def priced(self) -> int:
@@ -191,67 +192,63 @@ def _bridge(env: str, key: str, tag: str) -> pathlib.Path | None:
     return found[0] if len(found) == 1 else None
 
 
-def sweep_gas_ceilings(env: str) -> dict[str, int] | None:
-    """The sweep gas ceiling of each intent in the env's name-core seed, or None without exactly one name core."""
-    cores = sorted((SEEDS / env / "name-cores").glob("*.json"))
-    if len(cores) != 1:
-        return None
-    ceilings = json.loads(cores[0].read_text())["deployment"]["sweepGasCeilings"]
-    return {intent: int(gas) for intent, gas in ceilings.items()}
-
-
 def flows() -> tuple[list[Flow], list[str], list[str]]:
     """Each mainnet flow, the problems that leave a flow unchecked, and notes for the log."""
     gas = gas_rows.rows()
     found, problems, notes = [], [], []
     for env in mainnet_envs():
-        tables = sorted((SEEDS / env / "forwarding-tables").glob("ftb-*.json"))
-        if not tables:
-            notes.append(f"{env}: no routes (no forwarding table)")
+        cores = sorted((SEEDS / env / "name-cores").glob("*.json"))
+        if not cores:
+            notes.append(f"{env}: no routes (no name core)")
             continue
-        ceilings = sweep_gas_ceilings(env)
-        if ceilings is None:
-            problems.append(f"{env}: no single name-core seed gives the sweep gas ceilings")
+        if len(cores) != 1:
+            problems.append(f"{env}: more than one name-core seed gives the sweep fees and the sweep gas ceilings")
             continue
-        for table in tables:
-            tag = table.stem.removeprefix("ftb-")
-            for key, row in json.loads(table.read_text())["rows"].items():
-                for intent, fees in row["intents"].items():
-                    where = f"{env} {table.name} row {key} {intent}"
-                    if ceilings.get(intent, 0) == 0:
-                        notes.append(f"{where}: no subsidy (sweep gas ceiling 0)")
-                        continue
-                    if intent not in INTENTS:
-                        problems.append(f"{where}: the liveness model covers only {', '.join(INTENTS)}")
-                        continue
-                    bridge = _bridge(env, key, tag)
-                    if bridge is None:
-                        problems.append(f"{where}: no bridge seed brg-{key}-{tag}.json")
-                        continue
-                    policy = json.loads(bridge.read_text())["policies"]["deposits"]
-                    fee = _number(fees["sweepTip"], f"{where} sweepTip", problems)
-                    profit = _number(policy["targetRelayerProfit"], f"{bridge.name} targetRelayerProfit", problems)
-                    cap = _number(policy["maxSubsidyPerOperation"], f"{bridge.name} maxSubsidyPerOperation", problems)
-                    variants = {v: g for v, g in gas.items() if g["row"] == key and g["intent"] == intent}
-                    if not variants:
-                        problems.append(f"{where}: no gas row in gas.json. Add one, with its forge pin")
-                    if None in (fee, profit, cap):
-                        continue
-                    for variant, g in sorted(variants.items()):
-                        found.append(
-                            Flow(
-                                env,
-                                key,
-                                intent,
-                                variant,
-                                fee,
-                                profit,
-                                cap,
-                                int(g["coverGas"]),
-                                int(g["unpricedGas"]),
-                                TARGET_WEI,
-                            )
+        core = cores[0]
+        tag = core.stem.removeprefix("nc-")
+        deployment = json.loads(core.read_text())["deployment"]
+        ceilings = {sipa_type: int(gas) for sipa_type, gas in deployment["sweepGasCeilings"].items()}
+        fees_by_type = deployment["sweepFees"]
+        for key in dict.fromkeys(key for rows in fees_by_type.values() for key in rows):
+            for sipa_type, rows in fees_by_type.items():
+                if key not in rows:
+                    continue
+                fees = rows[key]
+                where = f"{env} {core.name} row {key} {sipa_type}"
+                if ceilings.get(sipa_type, 0) == 0:
+                    notes.append(f"{where}: no subsidy (sweep gas ceiling 0)")
+                    continue
+                if sipa_type not in SIPA_TYPES:
+                    problems.append(f"{where}: the liveness model covers only {', '.join(SIPA_TYPES)}")
+                    continue
+                bridge = _bridge(env, key, tag)
+                if bridge is None:
+                    problems.append(f"{where}: no bridge seed brg-{key}-{tag}.json")
+                    continue
+                policy = json.loads(bridge.read_text())["policies"]["deposits"]
+                fee = _number(fees["sweepTip"], f"{where} sweepTip", problems)
+                profit = _number(policy["targetRelayerProfit"], f"{bridge.name} targetRelayerProfit", problems)
+                cap = _number(policy["maxSubsidyPerOperation"], f"{bridge.name} maxSubsidyPerOperation", problems)
+                variants = {v: g for v, g in gas.items() if g["row"] == key and g["operation"] == sipa_type}
+                if not variants:
+                    problems.append(f"{where}: no gas row in gas.json. Add one, with its forge pin")
+                if None in (fee, profit, cap):
+                    continue
+                for variant, g in sorted(variants.items()):
+                    found.append(
+                        Flow(
+                            env,
+                            key,
+                            sipa_type,
+                            variant,
+                            fee,
+                            profit,
+                            cap,
+                            int(g["coverGas"]),
+                            int(g["unpricedGas"]),
+                            TARGET_WEI,
                         )
+                    )
     return found, problems, notes
 
 

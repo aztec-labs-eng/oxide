@@ -4,7 +4,13 @@ import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { PortalFactoryAbi, SIPAAbi, deployOperationExecutor, deploySIPAImplementations } from '@oxide/l1-contracts';
+import {
+  PortalFactoryAbi,
+  SIPAAbi,
+  defaultForwardingTableFees,
+  deployOperationExecutor,
+  readSIPAImplementation,
+} from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
 import { broadcastL1Operation } from '@oxide/oxide-client/broadcaster.js';
 import { computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
@@ -22,7 +28,7 @@ import {
   prepareSipa,
   setDepositSubsidyConfig,
 } from './test_utils/deposit/deposit_l1.js';
-import { deployTestForwardingTable } from './test_utils/deposit/forwarding_table.js';
+import { addTestForwardingTableRows } from './test_utils/deposit/forwarding_table.js';
 import { FLOOR_CLEARING_ETH_USD, setEthUsdPrice, setNextL1BaseFee } from './test_utils/l1/gas.js';
 import { getL1PrivateKey, getL1RpcUrl, waitForL1 } from './test_utils/l1/l1.js';
 import { FEED_ANSWER } from './test_utils/l1/price_feed_stub.js';
@@ -88,11 +94,9 @@ describe('e2e_portal_version_relayer', () => {
   let rollupSetup: RollupSetup;
   let l1Client: ExtendedViemWalletClient;
   let publicClient: PublicClient;
-  let rollupVersion: bigint;
   let broadcaster: BroadcasterContract;
   let executor: EthAddress;
   let relayer: RelayerHarness;
-  let forwardingTable: Address;
   let depositSIPAImplementation: Address;
   const portals: VersionPortal[] = [];
 
@@ -102,7 +106,6 @@ describe('e2e_portal_version_relayer', () => {
     rollupSetup = await RollupSetup.create();
     const { accounts, wallet, deployL1ContractsValues } = rollupSetup.context;
     l1Client = deployL1ContractsValues.l1Client;
-    rollupVersion = BigInt(deployL1ContractsValues.rollupVersion);
     publicClient = createPublicClient({ chain: foundry, transport: http(getL1RpcUrl(rollupSetup)), ccipRead: false });
 
     // The deposit subsidies pay only the relays of the executor they are built with, so it comes first.
@@ -120,20 +123,19 @@ describe('e2e_portal_version_relayer', () => {
 
     ({ contract: broadcaster } = await BroadcasterContract.deploy(wallet).send({ from: accounts[0] }));
 
-    // A deposit SIPA reaches the portal of each token through its forwarding table, so one table lists both portals
-    // and one implementation serves both tokens.
-    forwardingTable = await deployTestForwardingTable(l1Client, publicClient, {
-      rollupVersion,
+    // A deposit SIPA reaches the portal of each token through its factory's forwarding table, so one table lists both
+    // portals and one implementation serves both tokens.
+    await addTestForwardingTableRows(l1Client, publicClient, rollupSetup.forwardingTable.toString() as Address, {
       rows: [first, second].map(portal => ({
         token: portal.token.address as Address,
         portal: portal.portal.address.toString() as Address,
       })),
+      fees: defaultForwardingTableFees(rollupSetup.sipaFactories),
     });
-    ({ depositSIPAImplementation } = await deploySIPAImplementations(l1Client, publicClient, {
-      sipaFactory: rollupSetup.sipaFactory.toString() as Address,
-      forwardingTable,
-      nameRegistry: rollupSetup.nameRegistry.toString() as Address,
-    }));
+    depositSIPAImplementation = await readSIPAImplementation(
+      publicClient,
+      rollupSetup.sipaFactories.depositSIPAFactory,
+    );
     for (const portal of [first, second]) {
       await setDepositSubsidyConfig(l1Client, portal.depositSubsidyAddress.toString() as Address, DEPOSIT_SUBSIDY);
       await waitForL1(
@@ -201,9 +203,8 @@ describe('e2e_portal_version_relayer', () => {
   /** The deposit path of `portal`: its token, its subsidy, and the table and implementation that every SIPA shares. */
   const depositL1 = (portal: Portal) => ({
     token: portal.token.address as Address,
-    sipaFactory: rollupSetup.sipaFactory.toString() as Address,
+    depositSIPAFactory: rollupSetup.depositSIPAFactory.toString() as Address,
     depositSIPAImplementation,
-    forwardingTable,
     depositSubsidy: portal.depositSubsidyAddress.toString() as Address,
     operationExecutor: executor.toString() as Address,
   });
@@ -213,11 +214,7 @@ describe('e2e_portal_version_relayer', () => {
     const [, recipient] = rollupSetup.context.accounts;
     const recoveryCommitment = deriveRecoveryCommitment(Fr.random(), EthAddress.fromString(l1Client.account.address));
     // Every portal's deposit path has the same table and implementation, so they predict the same SIPA.
-    const prepared = await prepareSipa(publicClient, depositL1(portals[0].portal), {
-      recipient,
-      recoveryCommitment,
-      rollupVersion,
-    });
+    const prepared = await prepareSipa(publicClient, depositL1(portals[0].portal), { recipient, recoveryCommitment });
     return { recipient, recoveryCommitment, prepared };
   };
 
@@ -231,7 +228,7 @@ describe('e2e_portal_version_relayer', () => {
     // The subsidy prices the sweep's gas at the base fee it is written for.
     await setNextL1BaseFee(rollupSetup, GWEI);
     await waitForL1(l1Client, await portal.token.write.transfer([prepared.sipa, SIPA_DEPOSIT]));
-    const operation = buildDepositSweepOperation(depositL1(portal), prepared, { recoveryCommitment, rollupVersion });
+    const operation = buildDepositSweepOperation(depositL1(portal), prepared, { recoveryCommitment });
     await broadcastL1Operation(broadcaster, operation).send({ from: recipient });
 
     const operationId = computeL1OperationId(operation);
@@ -354,7 +351,7 @@ describe('e2e_portal_version_relayer', () => {
         await waitForL1(l1Client, await portal.token.write.transfer([prepared.sipa, SIPA_DEPOSIT]));
       }
       const operations = portals.map(({ portal }) =>
-        buildDepositSweepOperation(depositL1(portal), prepared, { recoveryCommitment, rollupVersion }),
+        buildDepositSweepOperation(depositL1(portal), prepared, { recoveryCommitment }),
       );
       await new BatchCall(
         rollupSetup.context.wallet,

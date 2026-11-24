@@ -18,17 +18,8 @@ contract SettlingAddressTest is RegistrationTestBase {
     internal
     returns (SIPABase sipa)
   {
-    sipa = SIPABase(
-      sipaFactory.deploySIPA(
-        address(registrationSIPAImplementation),
-        keccak256(registrationData),
-        recovery,
-        ROLLUP_VERSION,
-        resweepable,
-        forwardingTable
-      )
-    );
-    assertTrue(sipaFactory.isBlessed(address(sipa)), "provenance admits it; only the consent does not");
+    sipa = SIPABase(registrationSIPAFactory.deploySIPA(keccak256(registrationData), recovery, resweepable));
+    assertTrue(registrationSIPAFactory.isSIPA(address(sipa)), "provenance admits it; only the consent does not");
     underlying.mint(address(sipa), REGISTRATION_MIN + REGISTRATION_FEE);
   }
 
@@ -99,16 +90,8 @@ contract SettlingAddressTest is RegistrationTestBase {
       NAME_HASH, defaultOwner, REGISTRATION_FEE, FEE_BENEFICIARY, keccak256("attacker-l2-recipient"), bytes32(0)
     );
 
-    SIPABase reRoutedSipa = SIPABase(
-      sipaFactory.deploySIPA(
-        address(registrationSIPAImplementation),
-        keccak256(reRouted),
-        _recoveryCommitment("attackerRecovery"),
-        ROLLUP_VERSION,
-        true,
-        forwardingTable
-      )
-    );
+    SIPABase reRoutedSipa =
+      SIPABase(registrationSIPAFactory.deploySIPA(keccak256(reRouted), _recoveryCommitment("attackerRecovery"), true));
     underlying.mint(address(reRoutedSipa), DEPOSIT);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 

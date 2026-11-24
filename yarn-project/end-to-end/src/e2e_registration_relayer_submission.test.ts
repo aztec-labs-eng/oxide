@@ -8,14 +8,15 @@ import { retryUntil } from '@aztec-labs/foundation/retry';
 
 import {
   ErrorsAbi,
+  ISIPAFactoryAbi,
   R1_INSTALL_CALL_GAS_BASE,
   R1_INSTALL_CALL_GAS_PER_WORD,
   R1_INSTALL_VERIFICATION_GAS,
   REGISTRATION_SWEEP_FEE,
   RegistrationControllerAbi,
   SIPAAbi,
-  SIPAFactoryAbi,
   buildSipaSweepOperation,
+  defaultSweepGasCeilings,
   deployDepositSubsidy,
   deployNamePortal,
   deployOperationExecutor,
@@ -28,6 +29,7 @@ import {
   readAccountMetadataRegistry,
   readNameOf,
   readUserAddress,
+  setRegistrationFactory,
   updateRegistrationController,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
@@ -101,9 +103,7 @@ describe('e2e_registration_relayer_submission', () => {
   let namePortal: Address;
   let nameRegistry: Address;
   let accountMetadataRegistry: Address;
-  let sipaFactory: Address;
-  let registrationImplementation: EthAddress;
-  let forwardingTable: EthAddress;
+  let registrationSIPAFactory: Address;
   let depositSubsidy: EthAddress;
   let operationExecutor: EthAddress;
   let resolverOperator: EthAddress;
@@ -132,21 +132,20 @@ describe('e2e_registration_relayer_submission', () => {
     broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
 
     nameRegistry = rollupSetup.nameRegistry.toString() as Address;
-    sipaFactory = rollupSetup.sipaFactory.toString() as Address;
+    registrationSIPAFactory = rollupSetup.registrationSIPAFactory.toString() as Address;
     accountMetadataRegistry = await readAccountMetadataRegistry(publicClient, nameRegistry);
 
-    // The registration implementation is blessed on the factory here, and the factory approves a table that lists this
-    // suite's portal. A SIPA of it only sweeps after both.
+    // The factories' table lists this suite's portal for the registration factory. A SIPA of the factory sweeps
+    // through it.
     const periphery = await deployDepositPeriphery(l1Client, {
       nameRegistry: rollupSetup.nameRegistry,
-      sipaFactory: rollupSetup.sipaFactory,
+      depositSIPAFactory: rollupSetup.depositSIPAFactory,
+      registrationSIPAFactory: rollupSetup.registrationSIPAFactory,
+      forwardingTable: rollupSetup.forwardingTable,
       portal: portal.portal.address,
       token: portal.token.address,
-      rollupVersion,
       resolverUrl: RESOLVER_URL,
     });
-    registrationImplementation = periphery.registrationSIPAImplementation;
-    forwardingTable = periphery.forwardingTable;
     resolverOperator = periphery.resolverOperator;
 
     // The registration policy: the portal underlying is the fee token, so a registration deposit flows through the
@@ -165,7 +164,6 @@ describe('e2e_registration_relayer_submission', () => {
       l1Client,
       publicClient,
       nameRegistry,
-      sipaFactory,
       accountFactory,
       namePortal,
       portal.token.address,
@@ -173,6 +171,7 @@ describe('e2e_registration_relayer_submission', () => {
       REGISTRATION_FEE,
       FEE_BENEFICIARY,
     );
+    await setRegistrationFactory(l1Client, publicClient, registrationController, registrationSIPAFactory, true);
     await updateRegistrationController(l1Client, publicClient, nameRegistry, registrationController);
 
     operationExecutor = await deployOperationExecutor(l1Client);
@@ -182,7 +181,7 @@ describe('e2e_registration_relayer_submission', () => {
       portal.portal.address,
       operationExecutor,
       rollupSetup.priceFeed,
-      rollupSetup.sipaFactory,
+      defaultSweepGasCeilings(rollupSetup.sipaFactories),
     );
 
     // The relayer's cut of the production registration fee clears its floor at this price.
@@ -221,11 +220,9 @@ describe('e2e_registration_relayer_submission', () => {
   const prepareRegistration = (args: { name: string }): Promise<RegistrationFixture> =>
     prepareRegistrationSipa(publicClient, {
       chainId: rollupSetup.context.deployL1ContractsValues.l1Client.chain.id,
-      contracts: { nameRegistry, accountMetadataRegistry, sipaFactory, accountFactory },
+      contracts: { nameRegistry, accountMetadataRegistry, registrationSIPAFactory, accountFactory },
       domainOwner,
       nonce: domainNonces.take(),
-      implementation: registrationImplementation.toString() as Address,
-      forwardingTable: forwardingTable.toString() as Address,
       resolverOperator: resolverOperator.toString() as Address,
       depositSubsidy: depositSubsidy.toString() as Address,
       operationExecutor: operationExecutor.toString() as Address,
@@ -361,7 +358,6 @@ describe('e2e_registration_relayer_submission', () => {
           l1Client,
           publicClient,
           nameRegistry,
-          sipaFactory,
           accountFactory,
           namePortal,
           portal.token.address,
@@ -369,6 +365,7 @@ describe('e2e_registration_relayer_submission', () => {
           registrationFee,
           FEE_BENEFICIARY,
         );
+        await setRegistrationFactory(l1Client, publicClient, controller, registrationSIPAFactory, true);
         await updateRegistrationController(l1Client, publicClient, nameRegistry, controller);
         return getAddress(controller);
       };
@@ -381,17 +378,10 @@ describe('e2e_registration_relayer_submission', () => {
       await waitForL1(
         l1Client,
         await l1Client.writeContract({
-          address: sipaFactory,
-          abi: SIPAFactoryAbi,
+          address: registrationSIPAFactory,
+          abi: ISIPAFactoryAbi,
           functionName: 'deploySIPA',
-          args: [
-            registrationImplementation.toString() as Address,
-            fixture.intentHash,
-            recoveryCommitment.toString() as Hex,
-            rollupVersion,
-            false,
-            forwardingTable.toString() as Address,
-          ],
+          args: [fixture.intentHash, recoveryCommitment.toString() as Hex, false],
         }),
       );
       await expect(

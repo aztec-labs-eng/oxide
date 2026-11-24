@@ -76,3 +76,20 @@ export async function addBeneficiary(
   } as any);
   await maybeWaitForReceipt(publicClient, hash, { waitForReceipt: true });
 }
+
+/** Allows or removes a registration SIPA factory on the controller's whitelist (name registry owner gated). */
+export async function setRegistrationFactory(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  controller: Address,
+  sipaFactory: Address,
+  allowed: boolean,
+): Promise<void> {
+  const hash = await walletClient.writeContract({
+    address: controller,
+    abi: RegistrationControllerAbi,
+    functionName: 'setRegistrationFactory',
+    args: [sipaFactory, allowed],
+  } as any);
+  await maybeWaitForReceipt(publicClient, hash, { waitForReceipt: true });
+}

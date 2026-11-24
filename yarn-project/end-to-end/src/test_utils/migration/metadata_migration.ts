@@ -13,19 +13,19 @@ import {
   CANONICAL_ENTRY_POINT_V08,
   NamePortalAbi,
   type ResolverOperatorArg,
-  type SIPAImplementations,
   type UserRecordArg,
-  blessForwardingTable,
   buildR1InstallUserOp,
   claimName,
   deployAccount,
   deployAccountMetadataRegistry,
+  deployDepositSIPAFactory,
+  deployForwardingTable,
   deployNamePortal,
   deployOperationExecutor,
   deployOxideAccountFactory,
   deployRegistrationController,
+  deployRegistrationSIPAFactory,
   deployResolverVerifierAndZkTranscriptLib,
-  deploySIPAImplementations,
   deploySIPAResolver,
   encodeDepositIntentData,
   encodeSetUserRecord,
@@ -40,6 +40,7 @@ import {
   readMetadataStateHash,
   readResolverOperator,
   readUserAddress,
+  setRegistrationFactory,
   setResolverOperator,
   setUserRecord,
   signDomainAuth,
@@ -89,7 +90,6 @@ import {
 import { type PrivateKeyAccount, generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 
 import { P256_N, hashToScalar, privateR1KeyToPublicKey, webAuthnSign } from '../../utils.js';
-import { deployTestForwardingTable } from '../deposit/forwarding_table.js';
 import { deployCanonicalEntryPoint } from '../l1/entry_point.js';
 import { deploy, getL1PrivateKey, getL1RpcUrl } from '../l1/l1.js';
 import type { Portal } from '../portal/portal.js';
@@ -137,9 +137,6 @@ export interface NameRecord {
   destinationRegistry: Address;
   namePortal: Address;
   controller: Address;
-  /** The destination table that lists the destination portal. The factory approves it. */
-  forwardingTable: Address;
-  implementations: SIPAImplementations;
   record: UserRecordArg;
   tag: Hex;
   metadata: Hex;
@@ -168,10 +165,7 @@ type SourceLayout = Pick<
   'bootstrap' | 'owner' | 'nameHash' | 'sourceRecipient' | 'sourceRegistry' | 'sourceRecord' | 'sourceOperator'
 >;
 
-type DestinationStack = Pick<
-  NameRecord,
-  'namePortal' | 'destinationRegistry' | 'controller' | 'forwardingTable' | 'implementations'
->;
+type DestinationStack = Pick<NameRecord, 'namePortal' | 'destinationRegistry' | 'controller'>;
 
 function encodeDestinationMetadata(schema: MigrationScenario['schema'], record: UserRecordArg, tag: Hex): Hex {
   return schema === 'v2'
@@ -251,8 +245,8 @@ async function stopSetups(setup: RollupSetup | undefined, sourceSetup: RollupSet
 
 /**
  * Two rollups on one Anvil in the production registry layout: a source rollup that the Aztec Registry no longer
- * points at, and a canonical destination rollup. The NameRegistry and the SIPAFactory come from the source setup.
- * A same-rollup scenario deploys its source on the destination rollup.
+ * points at, and a canonical destination rollup. The NameRegistry comes from the source setup. A same-rollup scenario
+ * deploys its source on the destination rollup.
  */
 export class MetadataMigrationHarness {
   private resolver?: Promise<Address>;
@@ -264,7 +258,9 @@ export class MetadataMigrationHarness {
     readonly chainId: bigint,
     readonly rollupVersion: bigint,
     readonly nameRegistry: Address,
-    readonly sipaFactory: Address,
+    readonly sipaFactories: { depositSIPAFactory: Address; registrationSIPAFactory: Address },
+    /** The destination table that both factories pin. It has no rows. */
+    readonly forwardingTable: Address,
     readonly accountFactory: Address,
     readonly broadcaster: BroadcasterContract,
     readonly notification: NameNotificationTestContract,
@@ -328,7 +324,7 @@ export class MetadataMigrationHarness {
     });
   }
 
-  /** Deploys the L2 broadcaster, the name notification contract and the account factory on the destination. */
+  /** Deploys the L2 broadcaster, the name notification contract, the account factory and the SIPA factories. */
   private static async deploy(
     sourceSetup: RollupSetup,
     setup: RollupSetup,
@@ -338,7 +334,25 @@ export class MetadataMigrationHarness {
     const publicClient = MetadataMigrationHarness.publicClientOf(setup);
     const broadcaster = (await BroadcasterContract.deploy(wallet).send({ from: accounts[0] })).contract;
     const notification = (await NameNotificationTestContract.deploy(wallet).send({ from: accounts[0] })).contract;
-    const accountFactory = await deployOxideAccountFactory(deployL1ContractsValues.l1Client, publicClient);
+    const { l1Client } = deployL1ContractsValues;
+    const accountFactory = await deployOxideAccountFactory(l1Client, publicClient);
+    // The destination resolver predicts SIPAs of these factories on the destination rollup. No case sweeps one, so
+    // their table lists no token.
+    const forwardingTable = await deployForwardingTable(l1Client, publicClient, {
+      owner: l1Client.account.address,
+      rollupVersion: BigInt(deployL1ContractsValues.rollupVersion),
+      beneficiary: l1Client.account.address,
+      rows: [],
+    });
+    const sipaFactories = {
+      depositSIPAFactory: await deployDepositSIPAFactory(l1Client, publicClient, forwardingTable),
+      registrationSIPAFactory: await deployRegistrationSIPAFactory(
+        l1Client,
+        publicClient,
+        sourceSetup.nameRegistry.toString() as Address,
+        forwardingTable,
+      ),
+    };
     // A passkey install and a record update run through the canonical EntryPoint. The rollups share one Anvil.
     const entryPointCode = await publicClient.getCode({ address: CANONICAL_ENTRY_POINT_V08 });
     if (!entryPointCode || entryPointCode === '0x') {
@@ -351,7 +365,8 @@ export class MetadataMigrationHarness {
       BigInt(deployL1ContractsValues.l1Client.chain.id),
       BigInt(deployL1ContractsValues.rollupVersion),
       sourceSetup.nameRegistry.toString() as Address,
-      sourceSetup.sipaFactory.toString() as Address,
+      sipaFactories,
+      forwardingTable,
       accountFactory,
       broadcaster,
       notification,
@@ -403,8 +418,8 @@ export class MetadataMigrationHarness {
   async prepareNameRecord(args: NameRecordArgs & { passkey?: boolean }): Promise<NameRecord> {
     const { schema, accountIndex, source, token, destination, recipient } = args;
     const { l1Client } = this.setup.context.deployL1ContractsValues;
-    const sourceLayout = await this.deploySourceLayout({ schema, accountIndex }, source, token);
-    const stack = await this.deployDestinationStack(schema, sourceLayout, token, destination, args.implementations);
+    const sourceLayout = await this.deploySourceLayout({ schema, accountIndex }, source);
+    const stack = await this.deployDestinationStack(schema, sourceLayout, token);
 
     const record: UserRecordArg = {
       ...sourceLayout.sourceRecord,
@@ -520,10 +535,10 @@ export class MetadataMigrationHarness {
       tempDirPrefix: 'oxide-metadata-migration-',
       relayerPrivateKey: RELAYER_KEY,
       teeSigner: source.signer,
-      // The NameRegistry and the SIPAFactory come from the source setup, not from the destination setup.
+      // The NameRegistry comes from the source setup, not from the destination setup.
       deployment: relayerDeploymentFor(destination, this.setup, {
         nameRegistry: this.nameRegistry,
-        sipaFactory: this.sipaFactory,
+        depositSIPAFactory: this.sipaFactories.depositSIPAFactory,
         accountMetadataRegistry: destinationRegistry,
         broadcaster: this.broadcaster.address.toString(),
         depositSubsidy: destination.depositSubsidyAddress.toString(),
@@ -557,7 +572,7 @@ export class MetadataMigrationHarness {
     return this.resolver;
   }
 
-  /** Deploys the SIPA resolver with its verifier and makes it the NameRegistry resolver. */
+  /** Deploys the SIPA resolver with its verifier, and makes it the NameRegistry resolver. */
   private async deployDestinationResolver(): Promise<Address> {
     const { l1Client } = this.setup.context.deployL1ContractsValues;
     const { verifier } = await deployResolverVerifierAndZkTranscriptLib(l1Client, this.publicClient);
@@ -565,7 +580,7 @@ export class MetadataMigrationHarness {
       l1Client,
       this.publicClient,
       this.nameRegistry,
-      this.sipaFactory,
+      this.sipaFactories.depositSIPAFactory,
       verifier,
     );
     await updateResolver(l1Client, this.publicClient, this.nameRegistry, resolver);
@@ -573,24 +588,16 @@ export class MetadataMigrationHarness {
   }
 
   /** The recipient commitment and the deposit SIPA that today's resolution for `nonce` must return. */
-  async expectedResolution(
-    fixture: Pick<NameRecord, 'recipient' | 'owner' | 'implementations' | 'forwardingTable'>,
-    nonce: number,
-  ) {
-    const { recipient, owner, implementations, forwardingTable } = fixture;
+  async expectedResolution(fixture: Pick<NameRecord, 'recipient' | 'owner'>, nonce: number) {
+    const { recipient, owner } = fixture;
     const day = Number((await this.publicClient.getBlock()).timestamp / SECONDS_PER_DAY);
     const salt = computeSharedSecretSalt(USER_PUBLIC_KEY, CIRCUIT_RESOLVER_PRIVATE_KEY, day, nonce);
     const commitment = bytesToHex((await computeRecipientCommitment(salt, recipient)).toBuffer());
-    const predicted = await predictSIPA(
-      this.publicClient,
-      this.sipaFactory,
-      implementations.depositSIPAImplementation,
-      keccak256(encodeDepositIntentData(commitment)),
-      deriveRecoveryCommitment(salt, EthAddress.fromString(owner)).toString() as Hex,
-      this.rollupVersion,
-      true,
-      forwardingTable,
-    );
+    const predicted = await predictSIPA(this.publicClient, this.sipaFactories.depositSIPAFactory, {
+      intentHash: keccak256(encodeDepositIntentData(commitment)),
+      recoveryCommitment: deriveRecoveryCommitment(salt, EthAddress.fromString(owner)).toString() as Hex,
+      resweepable: true,
+    });
     return { day, commitment, predicted };
   }
 
@@ -598,7 +605,6 @@ export class MetadataMigrationHarness {
   private async deploySourceLayout(
     scenario: Pick<MigrationScenario, 'schema' | 'accountIndex'>,
     source: NameSource,
-    token: Address,
   ): Promise<SourceLayout> {
     const { schema, accountIndex } = scenario;
     const { l1Client } = this.setup.context.deployL1ContractsValues;
@@ -627,15 +633,12 @@ export class MetadataMigrationHarness {
       resolverOperator: DOMAIN_OWNER.address,
     };
     await setUserRecord(l1Client, this.publicClient, sourceRegistry, owner, sourceRecord);
-    const sourceTable = await deployTestForwardingTable(l1Client, this.publicClient, {
-      rollupVersion: sourceRecord.rollupVersion,
-      rows: [{ token, portal: source.portal }],
-    });
     const sourceOperator: ResolverOperatorArg = {
       publicKey: RESOLVER_OPERATOR_PUBLIC_KEY.toCoordinates(),
       l2Address: source.operatorL2Address.toString() as Hex,
       url: RESOLVER_URL,
-      oxidePortal: getAddress(sourceTable),
+      // The resolver does not read this field, but the registry needs a nonzero value.
+      oxidePortal: getAddress(source.portal),
     };
     await setResolverOperator(l1Client, this.publicClient, sourceRegistry, sourceOperator);
     expect(await getUserRecord(this.publicClient, sourceRegistry, owner)).toEqual(sourceRecord);
@@ -662,13 +665,11 @@ export class MetadataMigrationHarness {
     await claimName(l1Client, this.publicClient, this.nameRegistry, nameHash, owner, domainAuth);
   }
 
-  /** The controller, SIPA implementations, and resolver operator that the destination rollup settles through. */
+  /** The controller and the resolver operator that the destination rollup settles through. */
   private async deployDestinationStack(
     schema: MigrationScenario['schema'],
     sourceLayout: SourceLayout,
     token: Address,
-    destination: Portal,
-    existingImplementations?: SIPAImplementations,
   ): Promise<DestinationStack> {
     const { accounts, deployL1ContractsValues } = this.setup.context;
     const { l1Client } = deployL1ContractsValues;
@@ -686,24 +687,10 @@ export class MetadataMigrationHarness {
       token,
       sourceRegistry,
     );
-    const forwardingTable = await deployTestForwardingTable(l1Client, this.publicClient, {
-      rollupVersion: this.rollupVersion,
-      rows: [{ token: destination.token.address, portal: destination.portal.address.toString() as Address }],
-    });
-    let implementations = existingImplementations;
-    if (implementations) {
-      await blessForwardingTable(l1Client, this.publicClient, this.sipaFactory, forwardingTable);
-    } else {
-      implementations = await deploySIPAImplementations(l1Client, this.publicClient, {
-        sipaFactory: this.sipaFactory,
-        forwardingTable,
-        nameRegistry: this.nameRegistry,
-      });
-    }
     const operator: ResolverOperatorArg = {
       ...sourceOperator,
       l2Address: accounts[0].toString() as Hex,
-      oxidePortal: getAddress(forwardingTable),
+      oxidePortal: getAddress(this.forwardingTable),
     };
     await setResolverOperator(l1Client, this.publicClient, destinationRegistry, operator);
     expect(await readResolverOperator(this.publicClient, destinationRegistry, sourceRecord.resolverOperator)).toEqual(
@@ -712,7 +699,7 @@ export class MetadataMigrationHarness {
     expect(await readResolverOperator(this.publicClient, sourceRegistry, sourceRecord.resolverOperator)).toEqual(
       schema === 'v2' ? sourceOperator : operator,
     );
-    return { namePortal, destinationRegistry, controller, forwardingTable, implementations };
+    return { namePortal, destinationRegistry, controller };
   }
 
   /** Deploys and blesses the destination controller. The v2 schema also moves the NameRegistry to a new registry. */
@@ -725,7 +712,6 @@ export class MetadataMigrationHarness {
     const { l1Client } = this.setup.context.deployL1ContractsValues;
     const controllerArgs = [
       this.nameRegistry,
-      this.sipaFactory,
       this.accountFactory,
       namePortal,
       token,
@@ -745,6 +731,13 @@ export class MetadataMigrationHarness {
     } else {
       controller = await deployRegistrationController(l1Client, this.publicClient, ...controllerArgs);
     }
+    await setRegistrationFactory(
+      l1Client,
+      this.publicClient,
+      controller,
+      this.sipaFactories.registrationSIPAFactory,
+      true,
+    );
     await updateRegistrationController(l1Client, this.publicClient, this.nameRegistry, controller);
     return { destinationRegistry, controller };
   }
@@ -758,7 +751,6 @@ interface NameRecordArgs {
   token: Address;
   destination: Portal;
   recipient: AztecAddress;
-  implementations?: SIPAImplementations;
   executor?: EthAddress;
 }
 

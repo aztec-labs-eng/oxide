@@ -1,10 +1,14 @@
-# name-core deployment: the replaceable name contracts and the SIPA implementations. A contract whose code or
-# constructor inputs change gets a new address, and the NameRegistry calls below repoint the registry to it. The
-# deployer supplies each call's prior value from the current receipt. A bless repoints its intent to a new
-# implementation; the SIPAFactory keeps blessing the earlier one, so the SIPAs of that implementation still sweep.
-# The SIPAs route through a forwarding table: this project approves it on the factory, adds the FPC funder of its fee
-# token row as a registration beneficiary, and deploys the deposit subsidy of each row, bound to the channel's executor.
-# prepare_name_core writes the executor and the resources of each row to rows.ethp, because Etherplan has no loops.
+# name-core deployment: the replaceable name contracts and the SIPA factories. A contract whose code or constructor
+# inputs change gets a new address, and the NameRegistry calls below repoint the registry to it. The deployer supplies
+# each call's prior value from the current receipt. Each SIPA type has its own factory, which creates its
+# implementation in its constructor: a new implementation is a new factory and new SIPA addresses. Each factory pins
+# the forwarding table, which deploys before name-core, so a new table is also a new factory. An earlier factory stays
+# on chain, so its SIPAs still sweep. The controller does not take a factory, so a new registration factory keeps the
+# controller: the owner allows each factory of the whitelist before the NameRegistry points at the controller. This
+# project adds the FPC funder of the fee token's bridge as a registration beneficiary and deploys the deposit subsidy of
+# each row, bound to the channel's executor. Before apply, set_name_core_rows writes the row of each token on the
+# table, with the fees of these factories at their pinned addresses. Etherplan has no loops, so prepare_name_core writes the executor and the resources
+# of each row to rows.ethp, and the whitelist calls and the controller repoint to registration.ethp.
 
 chain_id = var.chainId
 mixer = var.mixer
@@ -47,131 +51,64 @@ resource "external" "aztecRegistry" {
   code_hash = var.aztecRegistryCodeHash
 }
 
-# SIPA factory and the SIPA implementations
+# The forwarding table that every SIPA factory pins. Its owner writes the rows of these factories before apply.
 
-resource "contract" "sipaFactory" {
-  artifact = "../../dist/l1_stealth_deposit/artifacts/SIPAFactory.sol/SIPAFactory.json"
-  source = "src/periphery/SIPAFactory.sol"
-  name = "SIPAFactory"
-  salt = derive("sipa-factory")
-  generation = var.sipaFactoryGeneration
-  args = [var.owner]
+resource "contract" "forwardingTable" {
+  artifact = "../../dist/l1_stealth_deposit/artifacts/ForwardingTable.sol/ForwardingTable.json"
+  source = "src/periphery/ForwardingTable.sol"
+  name = "ForwardingTable"
+  address = var.forwardingTableAddress
+  code_hash = var.forwardingTableCodeHash
+  ignore_metadata = true
 }
 
-resource "check" "sipaFactoryState" {
-  target = contracts.sipaFactory
+resource "check" "forwardingTableState" {
+  target = contracts.forwardingTable
   owner = var.owner
+  ROLLUP_VERSION = var.rollupVersion
 }
 
-resource "contract" "depositSIPA" {
-  artifact = "../../dist/l1_stealth_deposit/artifacts/DepositSIPA.sol/DepositSIPA.json"
-  source = "src/periphery/DepositSIPA.sol"
-  name = "DepositSIPA"
+# SIPA factories. Each constructor creates the implementation, so the deployer pins both runtimes before signing.
+
+resource "contract" "depositSIPAFactory" {
+  artifact = "../../dist/l1_stealth_deposit/artifacts/DepositSIPAFactory.sol/DepositSIPAFactory.json"
+  source = "src/periphery/DepositSIPAFactory.sol"
+  name = "DepositSIPAFactory"
   salt = derive
-  args = []
+  args = [contracts.forwardingTable.address]
+  after = [contracts.forwardingTable]
+  creation_proof_mode = "pinned_runtime"
+  code_hash = var.depositSIPAFactoryCodeHash
+  created_code = [{ getter = "IMPLEMENTATION", create_nonce = 1, code_hash = var.depositSIPACodeHash }]
 }
 
-resource "check" "depositSIPAState" {
-  target = contracts.depositSIPA
-  INTENT = 1
-}
-
-resource "contract" "registrationSIPA" {
-  artifact = "../../dist/l1_name_registration/artifacts/RegistrationSIPA.sol/RegistrationSIPA.json"
-  source = "src/periphery/RegistrationSIPA.sol"
-  name = "RegistrationSIPA"
+resource "contract" "registrationSIPAFactory" {
+  artifact = "../../dist/l1_name_registration/artifacts/RegistrationSIPAFactory.sol/RegistrationSIPAFactory.json"
+  source = "src/periphery/RegistrationSIPAFactory.sol"
+  name = "RegistrationSIPAFactory"
   salt = derive
-  args = [contracts.nameRegistry.address]
-  after = [contracts.nameRegistry]
+  args = [contracts.nameRegistry.address, contracts.forwardingTable.address]
+  after = [contracts.nameRegistry, contracts.forwardingTable]
+  creation_proof_mode = "pinned_runtime"
+  code_hash = var.registrationSIPAFactoryCodeHash
+  created_code = [{ getter = "IMPLEMENTATION", create_nonce = 1, code_hash = var.registrationSIPACodeHash }]
 }
 
-resource "check" "registrationSIPAState" {
-  target = contracts.registrationSIPA
-  NAME_REGISTRY = contracts.nameRegistry.address
-  INTENT = 2
-}
-
-resource "contract" "addPasskeySIPA" {
-  artifact = "../../dist/l1_name_registration/artifacts/AddPasskeySIPA.sol/AddPasskeySIPA.json"
-  source = "src/periphery/AddPasskeySIPA.sol"
-  name = "AddPasskeySIPA"
+resource "contract" "addPasskeySIPAFactory" {
+  artifact = "../../dist/l1_name_registration/artifacts/AddPasskeySIPAFactory.sol/AddPasskeySIPAFactory.json"
+  source = "src/periphery/AddPasskeySIPAFactory.sol"
+  name = "AddPasskeySIPAFactory"
   salt = derive
-  args = [contracts.accountFactory.address, contracts.nameRegistry.address, contracts.namePortal.address]
-  after = [contracts.accountFactory, contracts.nameRegistry, contracts.namePortal]
-}
-
-resource "check" "addPasskeySIPAState" {
-  target = contracts.addPasskeySIPA
-  ACCOUNT_FACTORY = contracts.accountFactory.address
-  NAME_REGISTRY = contracts.nameRegistry.address
-  NAME_PORTAL = contracts.namePortal.address
-  INTENT = 4
-}
-
-resource "call" "blessDepositSIPA" {
-  target = contracts.sipaFactory
-  method = "blessImplementation"
-  args = [contracts.depositSIPA.address]
-  owner_only = true
-  after = [contracts.depositSIPA]
-}
-
-resource "check" "blessDepositSIPAResult" {
-  target = calls.blessDepositSIPA
-  getter = "implementationFor"
-  args = [1]
-  before = var.previousDepositSIPA
-  equals = contracts.depositSIPA.address
-}
-
-resource "call" "blessRegistrationSIPA" {
-  target = contracts.sipaFactory
-  method = "blessImplementation"
-  args = [contracts.registrationSIPA.address]
-  owner_only = true
-  after = [contracts.registrationSIPA, calls.blessDepositSIPA]
-}
-
-resource "check" "blessRegistrationSIPAResult" {
-  target = calls.blessRegistrationSIPA
-  getter = "implementationFor"
-  args = [2]
-  before = var.previousRegistrationSIPA
-  equals = contracts.registrationSIPA.address
-}
-
-resource "call" "blessAddPasskeySIPA" {
-  target = contracts.sipaFactory
-  method = "blessImplementation"
-  args = [contracts.addPasskeySIPA.address]
-  owner_only = true
-  after = [contracts.addPasskeySIPA, calls.blessRegistrationSIPA]
-}
-
-resource "check" "blessAddPasskeySIPAResult" {
-  target = calls.blessAddPasskeySIPA
-  getter = "implementationFor"
-  args = [4]
-  before = var.previousAddPasskeySIPA
-  equals = contracts.addPasskeySIPA.address
-}
-
-# The forwarding table. Approval is add-only, so a SIPA on an earlier table stays recognised.
-
-resource "call" "blessTable" {
-  target = contracts.sipaFactory
-  method = "blessTable"
-  args = [var.forwardingTableAddress]
-  owner_only = true
-  after = [contracts.sipaFactory]
-}
-
-resource "check" "blessTableResult" {
-  target = calls.blessTable
-  getter = "approvedTable"
-  args = [var.forwardingTableAddress]
-  before = false
-  equals = true
+  args = [
+    contracts.accountFactory.address,
+    contracts.nameRegistry.address,
+    contracts.namePortal.address,
+    contracts.forwardingTable.address,
+  ]
+  after = [contracts.accountFactory, contracts.nameRegistry, contracts.namePortal, contracts.forwardingTable]
+  creation_proof_mode = "pinned_runtime"
+  code_hash = var.addPasskeySIPAFactoryCodeHash
+  created_code = [{ getter = "IMPLEMENTATION", create_nonce = 1, code_hash = var.addPasskeySIPACodeHash }]
 }
 
 # Registration
@@ -199,7 +136,6 @@ resource "contract" "registrationController" {
   salt = derive
   args = [
     contracts.nameRegistry.address,
-    contracts.sipaFactory.address,
     contracts.accountFactory.address,
     contracts.namePortal.address,
     externals.feeToken.address,
@@ -209,7 +145,6 @@ resource "contract" "registrationController" {
   ]
   after = [
     contracts.nameRegistry,
-    contracts.sipaFactory,
     contracts.accountFactory,
     contracts.namePortal,
     externals.feeToken,
@@ -219,7 +154,6 @@ resource "contract" "registrationController" {
 resource "check" "registrationControllerState" {
   target = contracts.registrationController
   NAME_REGISTRY = contracts.nameRegistry.address
-  SIPA_FACTORY = contracts.sipaFactory.address
   ACCOUNT_FACTORY = contracts.accountFactory.address
   NAME_PORTAL = contracts.namePortal.address
   FEE_TOKEN = externals.feeToken.address
@@ -243,21 +177,6 @@ resource "check" "addFeeTokenBeneficiaryResult" {
   args = [var.feeTokenFunder]
   before = false
   equals = true
-}
-
-resource "call" "setRegistrationController" {
-  target = contracts.nameRegistry
-  method = "updateRegistrationController"
-  args = [contracts.registrationController.address]
-  owner_only = true
-  after = [contracts.registrationController, calls.blessAddPasskeySIPA]
-}
-
-resource "check" "setRegistrationControllerResult" {
-  target = calls.setRegistrationController
-  getter = "registrationController"
-  before = var.previousRegistrationController
-  equals = contracts.registrationController.address
 }
 
 # Resolver
@@ -295,16 +214,16 @@ resource "contract" "resolver" {
   salt = derive
   args = [
     contracts.nameRegistry.address,
-    contracts.sipaFactory.address,
+    contracts.depositSIPAFactory.address,
     contracts.resolverVerifier.address,
   ]
-  after = [contracts.nameRegistry, contracts.sipaFactory, contracts.resolverVerifier]
+  after = [contracts.nameRegistry, contracts.depositSIPAFactory, contracts.resolverVerifier]
 }
 
 resource "check" "resolverState" {
   target = contracts.resolver
   NAME_REGISTRY = contracts.nameRegistry.address
-  SIPA_FACTORY = contracts.sipaFactory.address
+  DEPOSIT_SIPA_FACTORY = contracts.depositSIPAFactory.address
   VERIFIER = contracts.resolverVerifier.address
 }
 

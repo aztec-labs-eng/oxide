@@ -4,26 +4,39 @@ pragma solidity >=0.8.27;
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {ForwardingTable} from "@periphery/ForwardingTable.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
-import {Intents} from "@periphery/Intent.sol";
+import {SIPAFactories} from "@test/helpers/SIPAFactories.sol";
 
 uint128 constant DEPOSIT_SWEEP_TIP = 25e16;
 uint128 constant REGISTRATION_SWEEP_TIP = 5e17;
 uint128 constant ADD_PASSKEY_SWEEP_TIP = 35e16;
 
 library ForwardingTableFixture {
-  function standardIntents() internal pure returns (IForwardingTable.IntentFees[] memory intents) {
-    intents = new IForwardingTable.IntentFees[](3);
-    intents[0] = IForwardingTable.IntentFees({intent: Intents.DEPOSIT, beneficiaryFee: 0, sweepTip: DEPOSIT_SWEEP_TIP});
-    intents[1] =
-      IForwardingTable.IntentFees({intent: Intents.REGISTRATION, beneficiaryFee: 0, sweepTip: REGISTRATION_SWEEP_TIP});
-    intents[2] =
-      IForwardingTable.IntentFees({intent: Intents.ADD_PASSKEY, beneficiaryFee: 0, sweepTip: ADD_PASSKEY_SWEEP_TIP});
+  function standardFees(SIPAFactories memory factories)
+    internal
+    pure
+    returns (IForwardingTable.FactoryFees[] memory fees)
+  {
+    fees = new IForwardingTable.FactoryFees[](3);
+    fees[0] = IForwardingTable.FactoryFees({
+      sipaFactory: address(factories.deposit), beneficiaryFee: 0, sweepTip: DEPOSIT_SWEEP_TIP
+    });
+    fees[1] = IForwardingTable.FactoryFees({
+      sipaFactory: address(factories.registration), beneficiaryFee: 0, sweepTip: REGISTRATION_SWEEP_TIP
+    });
+    fees[2] = IForwardingTable.FactoryFees({
+      sipaFactory: address(factories.addPasskey), beneficiaryFee: 0, sweepTip: ADD_PASSKEY_SWEEP_TIP
+    });
   }
 
-  function standardRows(IOxidePortal portal) internal view returns (IForwardingTable.InitialRow[] memory rows) {
+  function standardRows(IOxidePortal portal, SIPAFactories memory factories)
+    internal
+    view
+    returns (IForwardingTable.InitialRow[] memory rows)
+  {
     rows = new IForwardingTable.InitialRow[](1);
-    rows[0] =
-      IForwardingTable.InitialRow({token: address(portal.UNDERLYING()), portal: portal, intents: standardIntents()});
+    rows[0] = IForwardingTable.InitialRow({
+      token: address(portal.UNDERLYING()), portal: portal, factories: standardFees(factories)
+    });
   }
 
   function args(address owner, uint256 rollupVersion, address beneficiary, IForwardingTable.InitialRow[] memory rows)
@@ -36,16 +49,26 @@ library ForwardingTableFixture {
     });
   }
 
-  function deploy(address owner, IOxidePortal portal, address beneficiary) internal returns (ForwardingTable) {
-    return new ForwardingTable(args(owner, portal.ROLLUP_VERSION(), beneficiary, standardRows(portal)));
+  function deployWithoutRows(uint256 rollupVersion, address beneficiary) internal returns (ForwardingTable) {
+    return new ForwardingTable(args(address(this), rollupVersion, beneficiary, new IForwardingTable.InitialRow[](0)));
   }
 
-  function deploy(address owner, IOxidePortal portal, address beneficiary, IForwardingTable.IntentFees[] memory intents)
+  function listAndHandOver(
+    ForwardingTable table,
+    IOxidePortal portal,
+    IForwardingTable.FactoryFees[] memory fees,
+    address owner
+  ) internal {
+    table.addRow(address(portal.UNDERLYING()), portal, fees);
+    table.transferOwnership(owner);
+  }
+
+  function deploy(address owner, IOxidePortal portal, address beneficiary, IForwardingTable.FactoryFees[] memory fees)
     internal
     returns (ForwardingTable)
   {
     IForwardingTable.InitialRow[] memory rows = new IForwardingTable.InitialRow[](1);
-    rows[0] = IForwardingTable.InitialRow({token: address(portal.UNDERLYING()), portal: portal, intents: intents});
+    rows[0] = IForwardingTable.InitialRow({token: address(portal.UNDERLYING()), portal: portal, factories: fees});
     return new ForwardingTable(args(owner, portal.ROLLUP_VERSION(), beneficiary, rows));
   }
 }

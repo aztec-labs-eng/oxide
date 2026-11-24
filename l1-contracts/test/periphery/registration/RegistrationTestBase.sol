@@ -308,9 +308,8 @@ abstract contract RegistrationTestBase is OxidePortalBase {
     internal
     returns (RegistrationController)
   {
-    return new RegistrationController(
+    RegistrationController controller = new RegistrationController(
       INameRegistry(address(nameRegistry)),
-      sipaFactory,
       accountFactory,
       namePortal,
       IERC20(address(underlying)),
@@ -318,6 +317,13 @@ abstract contract RegistrationTestBase is OxidePortalBase {
       registrationFee,
       initialBeneficiary
     );
+    _allowRegistrationFactory(controller);
+    return controller;
+  }
+
+  function _allowRegistrationFactory(RegistrationController controller) internal {
+    vm.prank(OWNER);
+    controller.setRegistrationFactory(address(registrationSIPAFactory), true);
   }
 
   function _setController(address controller) internal {
@@ -326,33 +332,17 @@ abstract contract RegistrationTestBase is OxidePortalBase {
   }
 
   function _deployRegistrationSIPA(bytes memory registrationData) internal returns (SIPABase) {
-    return SIPABase(
-      sipaFactory.deploySIPA(
-        address(registrationSIPAImplementation),
-        keccak256(registrationData),
-        regRecovery,
-        ROLLUP_VERSION,
-        true,
-        forwardingTable
-      )
-    );
+    return SIPABase(registrationSIPAFactory.deploySIPA(keccak256(registrationData), regRecovery, true));
   }
 
   function _predictRegistrationSIPA(bytes memory registrationData) internal view returns (address) {
-    return sipaFactory.predictSIPA(
-      address(registrationSIPAImplementation),
-      keccak256(registrationData),
-      regRecovery,
-      ROLLUP_VERSION,
-      true,
-      forwardingTable
-    );
+    return registrationSIPAFactory.predictSIPA(keccak256(registrationData), regRecovery, true);
   }
 
   function _listInTable(address token) internal {
     IOxidePortal tokenPortal = IOxidePortal(address(_buildPortal(token)));
     vm.prank(OWNER);
-    forwardingTable.addRow(token, tokenPortal, ForwardingTableFixture.standardIntents());
+    forwardingTable.addRow(token, tokenPortal, ForwardingTableFixture.standardFees(sipaFactories));
   }
 
   function _deployAndFund(bytes memory registrationData, uint256 amount) internal returns (SIPABase sipa) {

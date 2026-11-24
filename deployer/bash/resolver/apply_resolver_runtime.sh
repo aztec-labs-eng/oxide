@@ -20,7 +20,6 @@ project="$root/infra/resolver/runtime"
 
 registry=$(jq -er '.nameRegistryAddress' "$contracts_file")
 resolver=$(jq -er '.resolverAddress' "$contracts_file")
-factory=$(jq -er '.sipaFactoryAddress' "$contracts_file")
 digest=$(jq -er '.digest' "$image_file")
 
 umask 077
@@ -38,7 +37,6 @@ terraform -chdir="$project" plan -input=false -var-file="$var_file" \
   -var="foundation_state_bucket=$RESOLVER_STATE_BUCKET" \
   -var="name_registry_address=$registry" \
   -var="resolver_address=$resolver" \
-  -var="sipa_factory_address=$factory" \
   -var="image_digest=$digest" \
   -out="$plan"
 if [[ -n ${NAMES_PLAN_DIR:-} && -n ${NAMES_RELEASE_BUCKET:-} ]]; then

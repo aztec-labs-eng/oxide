@@ -4,9 +4,8 @@ pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 
-import {DepositSIPA} from "@periphery/DepositSIPA.sol";
-import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
-import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {DepositSIPAFactory} from "@periphery/DepositSIPAFactory.sol";
+import {RegistrationSIPAFactory} from "@periphery/RegistrationSIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
@@ -19,10 +18,11 @@ contract SIPACrossChainRecoveryForkTest is Test {
     hex"7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe03601600081602082378035828234f58015156039578182fd5b8082525050506014600cf3";
 
   bytes32 internal constant DEPLOYMENT_SALT = keccak256("oxide/prod/nc-v1");
+  bytes32 internal constant DEPOSIT_SIPA_FACTORY_SALT = keccak256("oxide/prod/acc-v1/deposit-sipa-factory");
+  bytes32 internal constant REGISTRATION_SIPA_FACTORY_SALT = keccak256("oxide/prod/acc-v1/registration-sipa-factory");
   address internal constant OWNER = address(0x8c5EE3f90cA6D24eD2e2c1817f0caEE89e521601);
   address internal constant MAINNET_FORWARDING_TABLE = address(0xF7AB);
   address internal constant MAINNET_NAME_REGISTRY = address(0x4A3E);
-  uint256 internal constant ROLLUP_VERSION = 4_248_422_647;
 
   bytes32 internal constant SHARED_SECRET_SALT = keccak256("shared-secret");
   bytes32 internal constant INTENT_HASH = keccak256("deposit-intent");
@@ -72,21 +72,22 @@ contract SIPACrossChainRecoveryForkTest is Test {
   }
 
   function _deploy() internal returns (address account, address sipa) {
-    SIPAFactory sipaFactory = SIPAFactory(_create2(abi.encodePacked(type(SIPAFactory).creationCode, abi.encode(OWNER))));
-    OxideAccountFactory accountFactory = OxideAccountFactory(_create2(type(OxideAccountFactory).creationCode));
-    address depositImplementation = _create2(type(DepositSIPA).creationCode);
-    _create2(abi.encodePacked(type(RegistrationSIPA).creationCode, abi.encode(INameRegistry(MAINNET_NAME_REGISTRY))));
+    IForwardingTable table = IForwardingTable(MAINNET_FORWARDING_TABLE);
+    DepositSIPAFactory depositSIPAFactory = DepositSIPAFactory(
+      _create2(DEPOSIT_SIPA_FACTORY_SALT, abi.encodePacked(type(DepositSIPAFactory).creationCode, abi.encode(table)))
+    );
+    _create2(
+      REGISTRATION_SIPA_FACTORY_SALT,
+      abi.encodePacked(
+        type(RegistrationSIPAFactory).creationCode, abi.encode(INameRegistry(MAINNET_NAME_REGISTRY), table)
+      )
+    );
+    OxideAccountFactory accountFactory =
+      OxideAccountFactory(_create2(DEPLOYMENT_SALT, type(OxideAccountFactory).creationCode));
 
     account = accountFactory.deploy(vm.addr(BOOTSTRAP_KEY));
     bytes32 recoveryCommitment = RecoveryCommitmentLib.deriveRecoveryCommitment(SHARED_SECRET_SALT, account);
-    sipa = sipaFactory.deploySIPA(
-      depositImplementation,
-      INTENT_HASH,
-      recoveryCommitment,
-      ROLLUP_VERSION,
-      false,
-      IForwardingTable(MAINNET_FORWARDING_TABLE)
-    );
+    sipa = depositSIPAFactory.deploySIPA(INTENT_HASH, recoveryCommitment, false);
   }
 
   function _selectChain(uint256 chainId, string memory rpcEnv) internal {
@@ -103,10 +104,10 @@ contract SIPACrossChainRecoveryForkTest is Test {
     }
   }
 
-  function _create2(bytes memory initcode) internal returns (address deployed) {
-    (bool ok, bytes memory ret) = CREATE2_FACTORY.call(abi.encodePacked(DEPLOYMENT_SALT, initcode));
+  function _create2(bytes32 salt, bytes memory initcode) internal returns (address deployed) {
+    (bool ok, bytes memory ret) = CREATE2_FACTORY.call(abi.encodePacked(salt, initcode));
     assertTrue(ok, "the CREATE2 proxy deploy reverted");
     deployed = address(bytes20(ret));
-    assertEq(deployed, vm.computeCreate2Address(DEPLOYMENT_SALT, keccak256(initcode), CREATE2_FACTORY));
+    assertEq(deployed, vm.computeCreate2Address(salt, keccak256(initcode), CREATE2_FACTORY));
   }
 }

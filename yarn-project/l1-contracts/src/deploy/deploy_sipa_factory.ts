@@ -1,19 +1,81 @@
 import type { Address, PublicClient, WalletClient } from 'viem';
 
-import { SIPAFactoryAbi, SIPAFactoryBytecode } from '../artifacts.js';
+import {
+  AddPasskeySIPAFactoryAbi,
+  AddPasskeySIPAFactoryBytecode,
+  DepositSIPAFactoryAbi,
+  DepositSIPAFactoryBytecode,
+  RegistrationSIPAFactoryAbi,
+  RegistrationSIPAFactoryBytecode,
+} from '../artifacts.js';
+import { readSIPAImplementation } from '../sipa_factory.js';
 import { deployContract } from './deploy_contract.js';
 
-/**
- * The permanent, environment-level CREATE2 deployer every SIPA address commits to. It constructs no implementation
- * of its own, so it depends on nothing and is deployed once, before any rollup version exists.
- *
- * `owner` gates `bless`: the deploy key that owns the `NameRegistry` pointers also owns the blessed set, and each
- * version's deploy adds that version's implementations to it.
- */
-export function deploySIPAFactory(
+/** The factory of each SIPA type. The factory address is the SIPA's type and version. */
+export interface SIPAFactories {
+  depositSIPAFactory: Address;
+  registrationSIPAFactory: Address;
+  addPasskeySIPAFactory: Address;
+}
+
+/** The factories of `sipaFactories`, in the order deposit, registration, add-passkey. */
+export function sipaFactoryList(sipaFactories: SIPAFactories): Address[] {
+  return [sipaFactories.depositSIPAFactory, sipaFactories.registrationSIPAFactory, sipaFactories.addPasskeySIPAFactory];
+}
+
+/** The deposit SIPA factory. It deploys its implementation in its constructor, has no owner, and pins
+ *  `forwardingTable`. */
+export function deployDepositSIPAFactory(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  owner: Address,
+  forwardingTable: Address,
 ): Promise<Address> {
-  return deployContract(walletClient, publicClient, SIPAFactoryAbi, SIPAFactoryBytecode, [owner]);
+  return deployContract(walletClient, publicClient, DepositSIPAFactoryAbi, DepositSIPAFactoryBytecode, [
+    forwardingTable,
+  ]);
+}
+
+/** The registration SIPA factory. Its implementation reads the registration controller from `nameRegistry`. */
+export function deployRegistrationSIPAFactory(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  nameRegistry: Address,
+  forwardingTable: Address,
+): Promise<Address> {
+  return deployContract(walletClient, publicClient, RegistrationSIPAFactoryAbi, RegistrationSIPAFactoryBytecode, [
+    nameRegistry,
+    forwardingTable,
+  ]);
+}
+
+/** The add-passkey SIPA factory. Its implementation adds a passkey to an account of `accountFactory`. */
+export function deployAddPasskeySIPAFactory(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  args: { accountFactory: Address; nameRegistry: Address; namePortal: Address; forwardingTable: Address },
+): Promise<Address> {
+  return deployContract(walletClient, publicClient, AddPasskeySIPAFactoryAbi, AddPasskeySIPAFactoryBytecode, [
+    args.accountFactory,
+    args.nameRegistry,
+    args.namePortal,
+    args.forwardingTable,
+  ]);
+}
+
+/** The implementation of the deposit and the registration factory. */
+export interface SIPAImplementations {
+  depositSIPAImplementation: Address;
+  registrationSIPAImplementation: Address;
+}
+
+/** Read the implementation that each of the deposit and the registration factory deployed. */
+export async function readSIPAImplementations(
+  publicClient: PublicClient,
+  sipaFactories: Pick<SIPAFactories, 'depositSIPAFactory' | 'registrationSIPAFactory'>,
+): Promise<SIPAImplementations> {
+  const [depositSIPAImplementation, registrationSIPAImplementation] = await Promise.all([
+    readSIPAImplementation(publicClient, sipaFactories.depositSIPAFactory),
+    readSIPAImplementation(publicClient, sipaFactories.registrationSIPAFactory),
+  ]);
+  return { depositSIPAImplementation, registrationSIPAImplementation };
 }

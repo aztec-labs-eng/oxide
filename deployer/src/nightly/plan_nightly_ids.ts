@@ -10,7 +10,6 @@ import { publicReleasePrefix, readPublic } from '../composer/publish_deployment_
 import { type FeatureSeedFile, parseFeatureSeedFile } from '../feature/feature_seed.js';
 import {
   type ForwardingTableSeed,
-  type RowIntents,
   forwardingTableUnit,
   parseForwardingTableSeedDocument,
   rowKeyPattern,
@@ -20,12 +19,23 @@ import { deployEnvironment, environmentName, sharedSeeds } from '../lib/environm
 import { l1Rpc } from '../lib/l2.js';
 import { sha256 } from '../lib/s3_catalog_store.js';
 import { maxUnitIdLength, parseUnitId, unitIdPattern } from '../lib/unit_id.js';
-import { canonicalSha256, readCurrent, readRecord, s3Store } from '../lib/unit_record.js';
+import {
+  type Dependency,
+  type Store,
+  canonicalSha256,
+  parseRevisionRef,
+  readCurrent,
+  readRecord,
+  s3Store,
+} from '../lib/unit_record.js';
 import { domainOwner, nameOwner, resolverOperator } from '../names/common.js';
+import { type NameCoreSeed, nameCoreTableRows, nameCoreUnit, parseNameCoreSeedDocument } from '../names/name_core.js';
+import { type TableRow, type TypeFees, rowTypeFees, sweepFeeRows } from '../names/table_rows.js';
 
 // The nightly deployment of an environment is an app, from the `nightly` object of its profile: the branch that the
-// schedule deploys it from and the features it lists. The environment sets sharedSeeds (seed_name.ts), and its seeds have names without a label: bfc, brg-<row> for
-// each row of ftb, fea-<key>, nc, and acc when the accounts adopt existing contracts.
+// schedule deploys it from and the features it lists. The environment sets sharedSeeds (seed_name.ts), and its seeds
+// have names without a label: bfc, brg-<row> for each row of nc, ftb, fea-<key>, nc, and acc when the accounts adopt
+// existing contracts.
 export type NightlyConfig = {
   // The branch that the schedule deploys the app from.
   branch: string;
@@ -63,20 +73,28 @@ export type PreviousDeployment = {
   forwardingTable: PreviousForwardingTable;
 };
 
-export type PreviousForwardingTable = {
-  id: string;
-  owner: string;
-  rollupVersion: string;
-  rows: Record<string, { bridge: string; intents: RowIntents }>;
-  // Whether the live table runs the code of this build.
-  codeMatches: boolean;
-};
+// A table that does not run the code of this build gets a new ID, so only its ID counts.
+export type PreviousForwardingTable =
+  | { id: string; codeMatches: false }
+  | {
+      id: string;
+      owner: string;
+      rollupVersion: string;
+      beneficiaryRow: string;
+      // The rows that the current name-core wrote on the table, with the fees of each SIPA type. A row whose factories
+      // of one type charge different fees has none.
+      rows: Record<string, { bridge: string; fees: TypeFees | undefined }>;
+      // Whether the live table runs the code of this build.
+      codeMatches: true;
+    };
 
 export type NightlySeeds = {
   bridgeFactory: unknown;
   // By row key.
   bridges: Record<string, BridgeSeedFile>;
   forwardingTable: ForwardingTableSeed;
+  // Its sweep fees list the rows of the app, and the fees that name-core writes on the table.
+  nameCore: NameCoreSeed;
   features: Record<string, FeatureSeedFile>;
   settings: Settings;
 };
@@ -118,7 +136,7 @@ function hashedId(seed: string, inputs: unknown): string {
   return id;
 }
 
-function sameIntents(a: RowIntents, b: RowIntents | undefined): boolean {
+function sameFees(a: TypeFees, b: TypeFees | undefined): boolean {
   return canonicalSha256(a) === canonicalSha256(b ?? null);
 }
 
@@ -129,8 +147,9 @@ function sameIntents(a: RowIntents, b: RowIntents | undefined): boolean {
 // - The fleet, from its bridge factory.
 // - The channel, from its L2 and the code of its executor and broadcaster.
 // - Each feature, from its project, its L2 and its bridges.
-// - The forwarding table, from its code, its owner, its L2, and the bridge and fees of each row. The current table
-//   stays while the run only adds rows or intents to it, as the table is append-only.
+// - The forwarding table, from its code, its owner, its L2, its beneficiary row, and the bridge and the name-core fees
+//   of each row. The current table stays while the run only adds rows or SIPA types to it, as the table is
+//   append-only.
 // - The accounts, from their owner, their domain owner and the contracts that their seed adopts.
 // - The name-core, from its accounts and its initial beneficiary, the name owner.
 // - The resolver operator, from its accounts and the operator address.
@@ -157,8 +176,9 @@ export function planNightlyIds(
   const rollupVersion = factorySeed.deployment.rollupVersion;
 
   const table = seeds.forwardingTable;
-  const rowKeys = Object.keys(table.rows).sort();
-  requireValue(rowKeys.length > 0, 'the nightly forwarding table has no row');
+  const sweepFees = seeds.nameCore.sweepFees;
+  const rowKeys = sweepFeeRows(sweepFees);
+  requireValue(rowKeys.length > 0, 'the nightly name-core has no row');
   const bridgeDigests: Record<string, string> = {};
   const bridgeIds: Record<string, string> = {};
   for (const key of rowKeys) {
@@ -189,7 +209,7 @@ export function planNightlyIds(
     requireValue(feature.rollupVersion === rollupVersion, `feature seed ${seed} is on another L2 than bfc`);
     const bridges = Object.fromEntries(
       Object.entries(feature.bridges).map(([role, rowKey]) => {
-        requireValue(bridgeDigests[rowKey], `feature seed ${seed} binds row ${rowKey}, which the nightly table lacks`);
+        requireValue(bridgeDigests[rowKey], `feature seed ${seed} binds row ${rowKey}, which the nightly name-core lacks`);
         return [role, bridgeDigests[rowKey]];
       }),
     );
@@ -199,7 +219,7 @@ export function planNightlyIds(
   }
 
   const rows = Object.fromEntries(
-    rowKeys.map(key => [key, { bridge: bridgeDigests[key], intents: table.rows[key]!.intents }]),
+    rowKeys.map(key => [key, { bridge: bridgeDigests[key], factories: rowTypeFees(sweepFees, key) }]),
   );
   const owner = settings.nameOwner.toLowerCase();
   const current = previous?.forwardingTable;
@@ -208,16 +228,25 @@ export function planNightlyIds(
     current.codeMatches &&
     current.owner.toLowerCase() === owner &&
     current.rollupVersion === rollupVersion &&
+    current.beneficiaryRow === table.beneficiaryRow &&
     Object.entries(current.rows).every(
       ([key, row]) =>
         bridgeIds[key] === row.bridge &&
-        Object.entries(row.intents).every(([intent, fees]) =>
-          sameIntents({ [intent]: fees }, { [intent]: table.rows[key]!.intents[intent as keyof RowIntents] }),
+        row.fees !== undefined &&
+        Object.entries(row.fees).every(([type, fees]) =>
+          sameFees({ [type]: fees }, { [type]: rowTypeFees(sweepFees, key)[type as keyof TypeFees] }),
         ),
     );
   const forwardingTableId = appendsToCurrent
     ? current.id
-    : hashedId('ftb', { code: digests.forwardingTable, owner, rollupVersion, rows, replaces: current?.id ?? null });
+    : hashedId('ftb', {
+        code: digests.forwardingTable,
+        owner,
+        rollupVersion,
+        beneficiaryRow: table.beneficiaryRow,
+        rows,
+        replaces: current?.id ?? null,
+      });
 
   const accountsInputs = {
     owner,
@@ -324,7 +353,10 @@ function readPrevious(bucket: string, environment: string, majorVersion: string)
   const entry = readCurrent(store, entryUnit, id);
   requireValue(entry, `the current deployment ${id} has no record`);
   const { requires } = entry.record;
-  requireValue(requires.accounts && requires.forwardingTable, `the current deployment ${id} is not an app`);
+  requireValue(
+    requires.accounts && requires.nameCore && requires.forwardingTable,
+    `the current deployment ${id} is not an app`,
+  );
   const bridges = Object.fromEntries(
     Object.entries(requires)
       .filter(([role]) => role.startsWith('bridge:'))
@@ -333,23 +365,54 @@ function readPrevious(bucket: string, environment: string, majorVersion: string)
   const features = Object.keys(requires)
     .filter(role => role.startsWith('feature:'))
     .map(role => requires[role]!.id);
-  const table = readRecord(store, forwardingTableUnit, requires.forwardingTable.ref);
-  const liveCode = run('cast', ['code', table.table, '--rpc-url', l1Rpc()]).stdout.trim();
+  const runsBuildCode = (table: string) => {
+    const liveCode = run('cast', ['code', table, '--rpc-url', l1Rpc()]).stdout.trim();
+    return runsArtifactCode(liveCode, path.join(root, forwardingTableArtifact));
+  };
   return {
     id,
     accounts: requires.accounts.id,
     bridges,
     features,
-    forwardingTable: {
-      id: table.id,
-      owner: table.owner,
-      rollupVersion: table.rollupVersion,
-      rows: Object.fromEntries(
-        Object.entries(table.rows).map(([key, row]) => [key, { bridge: row.bridge, intents: row.intents }]),
-      ),
-      codeMatches: runsArtifactCode(liveCode, path.join(root, forwardingTableArtifact)),
-    },
+    forwardingTable: previousForwardingTable(store, requires.forwardingTable, requires.nameCore, runsBuildCode),
   };
+}
+
+// The forwarding table of the current app, and the rows that its name-core wrote on it. `runsBuildCode` tells if the
+// table at an address runs the code of this build. If it does not, the run reads only the table address: the table
+// gets a new ID, and the records of a table from an older build can have fields that this build does not parse.
+export function previousForwardingTable(
+  store: Store,
+  forwardingTable: Dependency,
+  nameCore: Dependency,
+  runsBuildCode: (table: string) => boolean,
+): PreviousForwardingTable {
+  const { ref, id } = parseRevisionRef(forwardingTable.ref, store.environment, 'forwardingTable');
+  const table = stringField(record(store.fetch(ref), 'forwarding-table record').table, 'forwarding table', address);
+  if (!runsBuildCode(table)) return { id, codeMatches: false };
+  const receipt = readRecord(store, forwardingTableUnit, forwardingTable.ref);
+  const rows = nameCoreTableRows(readRecord(store, nameCoreUnit, nameCore.ref));
+  return {
+    id: receipt.id,
+    owner: receipt.owner,
+    rollupVersion: receipt.rollupVersion,
+    beneficiaryRow: receipt.beneficiaryRow,
+    rows: Object.fromEntries(
+      Object.entries(rows).map(([key, row]) => [key, { bridge: row.bridge, fees: listedTypeFees(row) }]),
+    ),
+    codeMatches: true,
+  };
+}
+
+// The fees of each SIPA type in a row, when every factory of a type charges the same.
+function listedTypeFees(row: TableRow): TypeFees | undefined {
+  const fees: TypeFees = {};
+  for (const { sipaType, sweepTip, beneficiaryFee } of Object.values(row.factories)) {
+    const known = fees[sipaType];
+    if (known && (known.sweepTip !== sweepTip || known.beneficiaryFee !== beneficiaryFee)) return undefined;
+    fees[sipaType] = { sweepTip, beneficiaryFee };
+  }
+  return fees;
 }
 
 const forwardingTableArtifact = 'dist/l1_stealth_deposit/artifacts/ForwardingTable.sol/ForwardingTable.json';
@@ -378,15 +441,14 @@ export async function planNightlyIdsCommand(args: string[]): Promise<void> {
   const seed = (kind: string, name: string) => path.join(seedsDirectory(), environment, kind, `${name}.json`);
 
   const forwardingTable = parseForwardingTableSeedDocument(readJson(seed('forwarding-tables', 'ftb'), 'table seed'));
+  const nameCore = parseNameCoreSeedDocument(readJson(seed('name-cores', 'nc'), 'name-core seed'));
   const seeds: NightlySeeds = {
     bridgeFactory: readJson(seed('bridge-factories', 'bfc'), 'bridge factory seed'),
     bridges: Object.fromEntries(
-      Object.keys(forwardingTable.rows).map(key => [
-        key,
-        parseSeedFile(readJson(seed('bridges', `brg-${key}`), 'bridge seed')),
-      ]),
+      sweepFeeRows(nameCore.sweepFees).map(key => [key, parseSeedFile(readJson(seed('bridges', `brg-${key}`), 'bridge seed'))]),
     ),
     forwardingTable,
+    nameCore,
     features: Object.fromEntries(
       config.features.map(key => [key, parseFeatureSeedFile(readJson(seed('features', `fea-${key}`), 'feature seed'))]),
     ),

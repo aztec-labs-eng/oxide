@@ -1,11 +1,16 @@
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { AccountMetadataRegistryAbi, NameRegistryAbi, deploySIPAImplementations } from '@oxide/l1-contracts';
+import {
+  AccountMetadataRegistryAbi,
+  NameRegistryAbi,
+  defaultForwardingTableFees,
+  readSIPAImplementations,
+} from '@oxide/l1-contracts';
 
 import type { Address, PublicClient } from 'viem';
 
-import { deployTestForwardingTable } from './deposit/forwarding_table.js';
+import { addTestForwardingTableRows } from './deposit/forwarding_table.js';
 import { waitForL1 } from './l1/l1.js';
 
 // The registry only accepts on-curve public keys. Callers of this module never resolve a name, so the operator
@@ -18,7 +23,7 @@ const SECP256K1_G = {
 export interface DepositPeriphery {
   resolverOperator: EthAddress;
   accountMetadataRegistry: EthAddress;
-  /** The table that lists `token` at `portal`. The factory approves it. */
+  /** The table that both factories pin. It lists `token` at `portal` for the deposit and the registration factory. */
   forwardingTable: EthAddress;
   depositSIPAImplementation: EthAddress;
   registrationSIPAImplementation: EthAddress;
@@ -28,28 +33,29 @@ export async function deployDepositPeriphery(
   l1Client: ExtendedViemWalletClient,
   args: {
     nameRegistry: EthAddress;
-    sipaFactory: EthAddress;
+    depositSIPAFactory: EthAddress;
+    registrationSIPAFactory: EthAddress;
+    /** The table that both factories pin. The deployer must own it. */
+    forwardingTable: EthAddress;
     portal: EthAddress;
     token: Address;
-    rollupVersion: bigint;
     resolverUrl: string;
   },
 ): Promise<DepositPeriphery> {
-  // A SIPA reaches the portal through the forwarding table in its args. It only sweeps after the factory blesses its
-  // implementation and approves that table.
+  // A SIPA reaches the portal through its factory's forwarding table, so the table lists the token for each factory.
   const publicClient = l1Client as unknown as PublicClient;
-  const forwardingTable = await deployTestForwardingTable(l1Client, publicClient, {
-    rollupVersion: args.rollupVersion,
+  const factories = {
+    depositSIPAFactory: args.depositSIPAFactory.toString() as Address,
+    registrationSIPAFactory: args.registrationSIPAFactory.toString() as Address,
+  };
+  const forwardingTable = args.forwardingTable.toString() as Address;
+  await addTestForwardingTableRows(l1Client, publicClient, forwardingTable, {
     rows: [{ token: args.token, portal: args.portal.toString() as Address }],
+    fees: defaultForwardingTableFees(factories),
   });
-  const { depositSIPAImplementation, registrationSIPAImplementation } = await deploySIPAImplementations(
-    l1Client,
+  const { depositSIPAImplementation, registrationSIPAImplementation } = await readSIPAImplementations(
     publicClient,
-    {
-      sipaFactory: args.sipaFactory.toString() as Address,
-      forwardingTable,
-      nameRegistry: args.nameRegistry.toString() as Address,
-    },
+    factories,
   );
   const resolverOperator = EthAddress.fromString(l1Client.account.address);
 

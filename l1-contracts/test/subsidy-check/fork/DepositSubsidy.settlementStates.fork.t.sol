@@ -2,7 +2,6 @@
 pragma solidity >=0.8.27;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {Intents} from "@periphery/Intent.sol";
 import {DAI, USDC} from "@periphery/ThreePoolLib.sol";
 import {DepositSubsidySettlementsFixture} from "@test/subsidy-check/fork/DepositSubsidySettlementsFixture.sol";
 import {SettlementRules} from "@test/subsidy-check/fork/SettlementRules.sol";
@@ -42,11 +41,11 @@ contract DepositSubsidySettlementStatesForkTest is DepositSubsidySettlementsFixt
     assertFalse(s.sent, "the relayer sends a sweep that the fee does not pay for");
   }
 
-  function test_GivenAnIntentWithACeilingOfZero_ThenTheSubsidyPaysNothingAndTheRelayerDefers() external {
+  function test_GivenAFactoryWithACeilingOfZero_ThenTheSubsidyPaysNothingAndTheRelayerDefers() external {
     vm.prank(OWNER);
-    daiSubsidy.setSweepGasCeiling(Intents.DEPOSIT, 0);
+    daiSubsidy.setSweepGasCeiling(depositSIPAFactory, 0);
     (, Settlement memory s) = _settle(DAI_FIRST_SWEEP, gasRelayer);
-    assertEq(s.simulatedPayout, s.fee, "an intent with a ceiling of 0 got a subsidy");
+    assertEq(s.simulatedPayout, s.fee, "a factory with a ceiling of 0 got a subsidy");
     assertFalse(s.sent, "the relayer sends a sweep that the fee does not pay for");
   }
 
@@ -107,7 +106,7 @@ contract DepositSubsidySettlementStatesForkTest is DepositSubsidySettlementsFixt
     uint256 priced = _readBackPricedGas(s);
     assertLt(
       priced,
-      _ceiling(r.subsidy, r.intent, r.input, r.deployed) - r.subsidy.FRESH_BALANCE_GAS(),
+      _ceiling(r.subsidy, r.sipaFactory, r.input, r.deployed) - r.subsidy.FRESH_BALANCE_GAS(),
       "the ceiling prices the sweep, so the refund estimate is not the cause of the unpriced gas"
     );
     uint256 unpricedRefund = daiSubsidy.RESTORED_ZERO_SLOT_REFUND() - daiSubsidy.CLEARED_SLOT_REFUND();

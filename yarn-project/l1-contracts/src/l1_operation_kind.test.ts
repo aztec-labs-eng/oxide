@@ -3,14 +3,13 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { type BroadcastL1Operation, L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
 import { describe, expect, test } from '@jest/globals';
-import { type Address, type Hex, encodeFunctionData, getAddress } from 'viem';
+import { type Address, type Hex, encodeFunctionData } from 'viem';
 
 import { encodeAcrossBridgeEscrowDeploy } from './across_bridge_on_withdraw.js';
 import { OxidePortalAbi } from './artifacts.js';
 import { CctpBridgeRoute, encodeCctpBridgeEscrowDeploy } from './cctp_bridge_on_withdraw.js';
 import { encodeDepositIntentData } from './intent.js';
 import { LegacyFrozenDepositRefundAbi, classifyL1Operation } from './l1_operation_kind.js';
-import { SipaIntent } from './sipa_factory.js';
 import { buildSipaDeployAndSweepOperation, buildSipaSweepOperation } from './sipa_sweep_operation.js';
 import { SwapRoute, encodeLegacySwapEscrowDeploy, encodeSwapEscrowDeploy } from './swap_on_withdraw.js';
 
@@ -26,14 +25,7 @@ const SWEEP = {
   payoutToken: TOKEN,
   condition: BALANCE,
 };
-const DEPLOY_ARGS = {
-  implementation: ADDRESS,
-  intentHash: BYTES32,
-  recoveryCommitment: RECOVERY,
-  rollupVersion: 4n,
-  resweepable: true,
-  forwardingTable: getAddress(ADDRESS),
-};
+const DEPLOY_ARGS = { intentHash: BYTES32, recoveryCommitment: RECOVERY, resweepable: true };
 const DEPLOY_SWEEP = { ...SWEEP, sipaFactory: ADDRESS, deployArgs: DEPLOY_ARGS };
 const EXECUTOR_CALL = { executor: ADDRESS, userPayload: '0x' as Hex, relayerPayload: '0x' as Hex, amount: 1n };
 
@@ -104,13 +96,9 @@ describe('classifyL1Operation', () => {
     [
       'a subsidized deposit deploy-and-sweep',
       'sweep',
-      buildSipaDeployAndSweepOperation({ ...DEPLOY_SWEEP, intent: SipaIntent.Deposit, depositSubsidy: ADDRESS }),
+      buildSipaDeployAndSweepOperation({ ...DEPLOY_SWEEP, depositSubsidy: ADDRESS }),
     ],
-    [
-      'a Multicall3 deposit deploy-and-sweep',
-      'sweep',
-      buildSipaDeployAndSweepOperation({ ...DEPLOY_SWEEP, intent: SipaIntent.Deposit }),
-    ],
+    ['a Multicall3 deposit deploy-and-sweep', 'sweep', buildSipaDeployAndSweepOperation(DEPLOY_SWEEP)],
     ['a direct sweep', 'sweep', buildSipaSweepOperation(SWEEP)],
     ['a subsidized sweep', 'sweep', buildSipaSweepOperation({ ...SWEEP, depositSubsidy: ADDRESS })],
     [

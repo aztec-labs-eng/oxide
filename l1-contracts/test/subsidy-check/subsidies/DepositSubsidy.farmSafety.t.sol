@@ -4,26 +4,31 @@ pragma solidity >=0.8.27;
 import {Vm} from "forge-std/Vm.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Address} from "@openzeppelin/contracts/utils/Address.sol";
+import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
+import {SIPABase} from "@periphery/SIPABase.sol";
 import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {ForwardingTable} from "@periphery/ForwardingTable.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
-import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {DepositSIPAFactory} from "@periphery/DepositSIPAFactory.sol";
+import {ISIPAFactory} from "@periphery/interfaces/ISIPAFactory.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {ISIPA} from "@periphery/interfaces/ISIPA.sol";
-import {Intent, Intents} from "@periphery/Intent.sol";
 import {ForwardingTableFixture, DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
+import {SweepGasCeilings} from "@test/helpers/SweepGasCeilings.sol";
 import {DepositSubsidyRelayFixture} from "@test/subsidy-check/subsidies/DepositSubsidyRelayFixture.sol";
 import {SubsidyFarmSafety} from "@test/subsidy-check/subsidies/SubsidyFarmSafety.sol";
 
 contract ReenteringSIPA {
+  address public immutable SIPA_FACTORY;
   address internal immutable SUBSIDY;
   address internal immutable PORTAL;
   bytes internal reentry;
   bool internal entered;
 
-  constructor(address _subsidy, address _portal) {
+  constructor(address _sipaFactory, address _subsidy, address _portal) {
+    SIPA_FACTORY = _sipaFactory;
     SUBSIDY = _subsidy;
     PORTAL = _portal;
   }
@@ -49,13 +54,14 @@ contract DepositSubsidyFarmSafetyTest is DepositSubsidyRelayFixture, SubsidyFarm
   uint256 internal constant RESWEEP = 0;
   uint256 internal constant FIRST_SWEEP = 1;
   uint256 internal constant FRONT_RUN_FIRST_SWEEP = 2;
-  uint256 internal constant ENTRIES = 3;
+  uint256 internal constant FIRST_SWEEP_OF_A_FACTORY_ON_ANOTHER_TABLE = 3;
+  uint256 internal constant ENTRIES = 4;
 
   uint256 internal constant RELAYER_ARGUMENT_IS_NOT_THE_EXECUTOR = 0;
   uint256 internal constant SIPA_OF_ANOTHER_FACTORY = 1;
-  uint256 internal constant SIPA_OF_ANOTHER_PORTAL = 2;
-  uint256 internal constant TABLE_NOT_APPROVED = 3;
-  uint256 internal constant INTENT_WITHOUT_AN_IMPLEMENTATION = 4;
+  uint256 internal constant CLONE_THAT_ITS_LISTED_FACTORY_DID_NOT_DEPLOY = 2;
+  uint256 internal constant SIPA_OF_ANOTHER_PORTAL = 3;
+  uint256 internal constant FACTORY_NOT_LISTED = 4;
   uint256 internal constant SWEEP_THAT_REENTERS_THE_SWEEP_ENTRY = 5;
   uint256 internal constant SWEEP_THAT_REENTERS_THE_DEPLOY_ENTRY = 6;
   uint256 internal constant DEPLOY_ENTRY_SWEEP_THAT_REENTERS = 7;
@@ -63,9 +69,16 @@ contract DepositSubsidyFarmSafetyTest is DepositSubsidyRelayFixture, SubsidyFarm
   uint256 internal constant CREDIT_BELOW_THE_MINIMUM = 9;
   uint256 internal constant OWN_SHAPES = 10;
 
+  uint256 internal constant OTHER_TABLE_TIP_MAX = 0.5 ether;
+  uint256 internal constant OTHER_TABLE_BENEFICIARY_FEE_MAX = 0.25 ether;
+
   uint256 internal entry;
   uint256 internal amount;
   bytes32 internal salt;
+  uint256 internal relayFee;
+  uint256 internal stagedBeneficiaryFee;
+  ISIPAFactory internal stagedFactory;
+  address internal otherBeneficiary = makeAddr("otherBeneficiary");
   address[] internal staged;
   address[] internal stagedRelayers;
 
@@ -85,8 +98,8 @@ contract DepositSubsidyFarmSafetyTest is DepositSubsidyRelayFixture, SubsidyFarm
     return underlying.balanceOf(address(sm));
   }
 
-  function _relayFee() internal pure override returns (uint256) {
-    return DEPOSIT_SWEEP_TIP;
+  function _relayFee() internal view override returns (uint256) {
+    return relayFee;
   }
 
   function _capEachPayment(uint256 _cap) internal override {
@@ -99,6 +112,15 @@ contract DepositSubsidyFarmSafetyTest is DepositSubsidyRelayFixture, SubsidyFarm
     entry = _seed % ENTRIES;
     amount = bound(uint256(keccak256(abi.encode(_seed, "amount"))), 1 ether, DEPOSIT);
     salt = keccak256(abi.encode(_seed, "salt"));
+    relayFee = DEPOSIT_SWEEP_TIP;
+    stagedBeneficiaryFee = 0;
+    stagedFactory = depositSIPAFactory;
+    if (entry == FIRST_SWEEP_OF_A_FACTORY_ON_ANOTHER_TABLE) {
+      relayFee = bound(uint256(keccak256(abi.encode(_seed, "otherTip"))), 1, OTHER_TABLE_TIP_MAX);
+      stagedBeneficiaryFee =
+        bound(uint256(keccak256(abi.encode(_seed, "otherBeneficiaryFee"))), 0, OTHER_TABLE_BENEFICIARY_FEE_MAX);
+      stagedFactory = _listedFactoryOnAnotherTable(IOxidePortal(address(portal)), relayFee, stagedBeneficiaryFee);
+    }
     delete staged;
     delete stagedRelayers;
     vm.getRecordedLogs();
@@ -122,11 +144,11 @@ contract DepositSubsidyFarmSafetyTest is DepositSubsidyRelayFixture, SubsidyFarm
     if (entry == FRONT_RUN_FIRST_SWEEP) {
       _depositSIPA(intent);
     }
-    address predicted = _predictDepositSIPA(intent);
+    address predicted = stagedFactory.predictSIPA(keccak256(intent), _recoveryCommitment("recovery"), true);
     underlying.mint(predicted, amount);
     staged.push(predicted);
     stagedRelayers.push(_relayer);
-    return _deployCall(forwardingTable, Intents.DEPOSIT, intent, _relayer);
+    return _deployCall(stagedFactory, intent, _relayer);
   }
 
   function _assertTheOperationsRan() internal override {
@@ -147,7 +169,7 @@ contract DepositSubsidyFarmSafetyTest is DepositSubsidyRelayFixture, SubsidyFarm
         log.emitter == address(underlying) && log.topics.length == 3
           && log.topics[0] == keccak256("Transfer(address,address,uint256)")
           && log.topics[1] == bytes32(uint256(uint160(_sipa))) && log.topics[2] == bytes32(uint256(uint160(_relayer)))
-          && abi.decode(log.data, (uint256)) == DEPOSIT_SWEEP_TIP
+          && abi.decode(log.data, (uint256)) == relayFee
       ) {
         return true;
       }
@@ -163,6 +185,15 @@ contract DepositSubsidyFarmSafetyTest is DepositSubsidyRelayFixture, SubsidyFarm
     return _shape != NESTED_EXECUTE && _shape != REPLAY;
   }
 
+  function _reverts(uint256 _shape) internal pure override returns (bool) {
+    if (_shape < SHARED_SHAPES) {
+      return false;
+    }
+    uint256 own = _shape - SHARED_SHAPES;
+    return own == SIPA_OF_ANOTHER_FACTORY || own == CLONE_THAT_ITS_LISTED_FACTORY_DID_NOT_DEPLOY
+      || own == SIPA_OF_ANOTHER_PORTAL || own == FACTORY_NOT_LISTED;
+  }
+
   function _ownShapes() internal pure override returns (uint256) {
     return OWN_SHAPES;
   }
@@ -172,41 +203,36 @@ contract DepositSubsidyFarmSafetyTest is DepositSubsidyRelayFixture, SubsidyFarm
       return _relay(_caller, _relayCall(_caller, 0));
     }
     if (_shape == SIPA_OF_ANOTHER_FACTORY) {
-      uint256 ceiling = sm.$sweepGasCeilings(Intents.DEPOSIT);
-      vm.prank(OWNER);
-      sm.setSweepGasCeiling(Intents.NONE, ceiling);
       return _relay(_caller, _sweepOfAnotherFactory());
+    }
+    if (_shape == CLONE_THAT_ITS_LISTED_FACTORY_DID_NOT_DEPLOY) {
+      return _relay(_caller, _sweepOfACloneOutsideTheFactory());
     }
     if (_shape == SIPA_OF_ANOTHER_PORTAL) {
       return _relay(_caller, _sweepOfAnotherPortal());
     }
-    if (_shape == TABLE_NOT_APPROVED) {
-      IForwardingTable table = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY);
-      return _relay(_caller, _fundedDeployCall(table, Intents.DEPOSIT));
-    }
-    if (_shape == INTENT_WITHOUT_AN_IMPLEMENTATION) {
-      uint8 intent = uint8(bound(_seed, 2, 255));
-      return _relay(_caller, _fundedDeployCall(forwardingTable, Intent.wrap(intent == 2 ? 0 : intent)));
+    if (_shape == FACTORY_NOT_LISTED) {
+      return _relay(_caller, _fundedDeployCall(new DepositSIPAFactory(forwardingTable)));
     }
     if (_shape == SWEEP_THAT_REENTERS_THE_SWEEP_ENTRY) {
-      ReenteringSIPA sipa = _reenteringSIPA(address(new ReenteringSIPA(address(sm), address(portal))));
+      ReenteringSIPA sipa = _reenteringSIPA(address(_newReenteringSIPA()));
       sipa.setReentry(_sweepOf(address(sipa), address(operationExecutor)));
       return _relay(_caller, _sweepOf(address(sipa), address(operationExecutor)));
     }
     if (_shape == SWEEP_THAT_REENTERS_THE_DEPLOY_ENTRY) {
-      ReenteringSIPA sipa = _reenteringSIPA(address(new ReenteringSIPA(address(sm), address(portal))));
-      sipa.setReentry(_fundedDeployCall(forwardingTable, Intents.DEPOSIT));
+      ReenteringSIPA sipa = _reenteringSIPA(address(_newReenteringSIPA()));
+      sipa.setReentry(_fundedDeployCall(depositSIPAFactory));
       return _relay(_caller, _sweepOf(address(sipa), address(operationExecutor)));
     }
     if (_shape == DEPLOY_ENTRY_SWEEP_THAT_REENTERS) {
       bytes memory intent = _depositIntent(keccak256(abi.encode(salt, "reentering")));
       address predicted = _predictDepositSIPA(intent);
-      vm.etch(predicted, address(new ReenteringSIPA(address(sm), address(portal))).code);
+      vm.etch(predicted, address(_newReenteringSIPA()).code);
       _reenteringSIPA(predicted).setReentry(_sweepOf(predicted, address(operationExecutor)));
-      return _relay(_caller, _deployCall(forwardingTable, Intents.DEPOSIT, intent, address(operationExecutor)));
+      return _relay(_caller, _deployCall(depositSIPAFactory, intent, address(operationExecutor)));
     }
     if (_shape == FAILING_SWEEP) {
-      amount = bound(_seed, 1, DEPOSIT_SWEEP_TIP);
+      amount = bound(_seed, 1, relayFee + stagedBeneficiaryFee);
       return _relay(_caller, _relayCall(address(operationExecutor), 0));
     }
     bytes memory relay = _relayCall(address(operationExecutor), 0);
@@ -262,74 +288,83 @@ contract DepositSubsidyFarmSafetyTest is DepositSubsidyRelayFixture, SubsidyFarm
     return abi.encodeCall(DepositSubsidy.sweepForSubsidy, (ISIPA(_sipa), address(underlying), _relayer, "", ""));
   }
 
-  function _deployCall(IForwardingTable _table, Intent _intent, bytes memory _intentData, address _relayer)
+  function _deployCall(ISIPAFactory _sipaFactory, bytes memory _intentData, address _relayer)
     internal
     view
     returns (bytes memory)
   {
     return abi.encodeCall(
       DepositSubsidy.deployAndSweepForSubsidy,
-      (_table, _intent, _recoveryCommitment("recovery"), true, address(underlying), _relayer, _intentData, "")
+      (_sipaFactory, _recoveryCommitment("recovery"), true, address(underlying), _relayer, _intentData, "")
     );
   }
 
-  function _fundedDeployCall(IForwardingTable _table, Intent _intent) internal returns (bytes memory) {
+  function _fundedDeployCall(ISIPAFactory _sipaFactory) internal returns (bytes memory) {
     bytes memory intent = _depositIntent(keccak256(abi.encode(salt, "deploy")));
-    address predicted = sipaFactory.predictSIPA(
-      sipaFactory.implementationFor(_intent),
-      keccak256(intent),
-      _recoveryCommitment("recovery"),
-      ROLLUP_VERSION,
-      true,
-      _table
-    );
+    address predicted = _sipaFactory.predictSIPA(keccak256(intent), _recoveryCommitment("recovery"), true);
     underlying.mint(predicted, amount);
-    return _deployCall(_table, _intent, intent, address(operationExecutor));
+    return _deployCall(_sipaFactory, intent, address(operationExecutor));
   }
 
   function _sweepOfAnotherFactory() internal returns (bytes memory) {
-    SIPAFactory other = new SIPAFactory(OWNER);
-    vm.startPrank(OWNER);
-    other.blessImplementation(address(depositSIPAImplementation));
-    other.blessTable(forwardingTable);
-    vm.stopPrank();
+    DepositSIPAFactory other = new DepositSIPAFactory(forwardingTable);
     bytes memory intent = _depositIntent(keccak256(abi.encode(salt, "otherFactory")));
-    address sipa = other.deploySIPA(
-      address(depositSIPAImplementation),
-      keccak256(intent),
-      _recoveryCommitment("recovery"),
-      ROLLUP_VERSION,
-      true,
-      forwardingTable
-    );
+    address sipa = other.deploySIPA(keccak256(intent), _recoveryCommitment("recovery"), true);
     underlying.mint(sipa, amount);
     return abi.encodeCall(
       DepositSubsidy.sweepForSubsidy, (ISIPA(sipa), address(underlying), address(operationExecutor), intent, "")
+    );
+  }
+
+  function _sweepOfACloneOutsideTheFactory() internal returns (bytes memory) {
+    bytes memory intent = _depositIntent(keccak256(abi.encode(salt, "cloneOutsideTheFactory")));
+    address clone = Clones.cloneWithImmutableArgs(
+      depositSIPAFactory.IMPLEMENTATION(),
+      abi.encode(
+        SIPABase.Args({
+          intentHash: keccak256(intent), recoveryCommitment: _recoveryCommitment("recovery"), resweepable: true
+        })
+      )
+    );
+    underlying.mint(clone, amount);
+    return abi.encodeCall(
+      DepositSubsidy.sweepForSubsidy, (ISIPA(clone), address(underlying), address(operationExecutor), intent, "")
     );
   }
 
   function _sweepOfAnotherPortal() internal returns (bytes memory) {
-    ForwardingTable table =
-      ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(_buildPortal(address(underlying)))), TABLE_BENEFICIARY);
-    vm.prank(OWNER);
-    sipaFactory.blessTable(table);
+    ISIPAFactory factory =
+      _listedFactoryOnAnotherTable(IOxidePortal(address(_buildPortal(address(underlying)))), DEPOSIT_SWEEP_TIP, 0);
     bytes memory intent = _depositIntent(keccak256(abi.encode(salt, "otherPortal")));
-    address sipa = sipaFactory.deploySIPA(
-      address(depositSIPAImplementation),
-      keccak256(intent),
-      _recoveryCommitment("recovery"),
-      ROLLUP_VERSION,
-      true,
-      table
-    );
+    address sipa = factory.deploySIPA(keccak256(intent), _recoveryCommitment("recovery"), true);
     underlying.mint(sipa, amount);
     return abi.encodeCall(
       DepositSubsidy.sweepForSubsidy, (ISIPA(sipa), address(underlying), address(operationExecutor), intent, "")
     );
   }
 
+  function _listedFactoryOnAnotherTable(IOxidePortal _portal, uint256 _sweepTip, uint256 _beneficiaryFee)
+    internal
+    returns (ISIPAFactory factory)
+  {
+    ForwardingTable table = ForwardingTableFixture.deployWithoutRows(ROLLUP_VERSION, otherBeneficiary);
+    factory = new DepositSIPAFactory(table);
+    IForwardingTable.FactoryFees[] memory fees = new IForwardingTable.FactoryFees[](1);
+    fees[0] = IForwardingTable.FactoryFees({
+      sipaFactory: address(factory), beneficiaryFee: uint128(_beneficiaryFee), sweepTip: uint128(_sweepTip)
+    });
+    table.addRow(address(underlying), _portal, fees);
+    uint256 ceiling = SweepGasCeilings.gasOf(sm, depositSIPAFactory);
+    vm.prank(OWNER);
+    sm.setSweepGasCeiling(factory, ceiling);
+  }
+
+  function _newReenteringSIPA() internal returns (ReenteringSIPA) {
+    return new ReenteringSIPA(address(depositSIPAFactory), address(sm), address(portal));
+  }
+
   function _reenteringSIPA(address _sipa) internal returns (ReenteringSIPA) {
-    vm.mockCall(address(sipaFactory), abi.encodeCall(SIPAFactory.sipaIntentOf, (_sipa)), abi.encode(Intents.DEPOSIT));
+    vm.mockCall(address(depositSIPAFactory), abi.encodeCall(ISIPAFactory.isSIPA, (_sipa)), abi.encode(true));
     return ReenteringSIPA(_sipa);
   }
 }

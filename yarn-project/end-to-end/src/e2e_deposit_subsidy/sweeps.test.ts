@@ -8,10 +8,10 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
   DepositSubsidyAbi,
-  type ForwardingTableIntentFees,
-  SipaIntent,
+  type ForwardingTableFactoryFees,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
+  setSweepGasCeiling,
   updateRegistrationController,
 } from '@oxide/l1-contracts';
 import { BroadcasterContract } from '@oxide/noir-contracts.js/Broadcaster';
@@ -87,22 +87,26 @@ const SUBSIDY = {
 };
 const SUBSIDY_POT = 10_000n * TOKEN;
 
-type SeedIntentFees = Record<'sweepTip' | 'beneficiaryFee', string>;
-/** The fees of the DAI row of the v6-prod forwarding table seed, for each intent that the suite sweeps. */
-const PRODUCTION_DAI_ROW: Record<'deposit' | 'registration', SeedIntentFees> = readRootJson(
-  'environments/deployments/seeds/v6-prod/forwarding-tables/ftb-v6a.json',
-).rows.dai.intents;
-const productionFees = (intent: SipaIntent, fees: SeedIntentFees): ForwardingTableIntentFees => ({
-  intent,
+type SeedFactoryFees = Record<'sweepTip' | 'beneficiaryFee', string>;
+/** The DAI fees of each SIPA type that the suite sweeps, from the v6-prod name-core seed. */
+const PRODUCTION_SWEEP_FEES: Record<'deposit' | 'registration', { dai: SeedFactoryFees }> = readRootJson(
+  'environments/deployments/seeds/v6-prod/name-cores/nc-v6.json',
+).deployment.sweepFees;
+const PRODUCTION_DAI_ROW: Record<'deposit' | 'registration', SeedFactoryFees> = {
+  deposit: PRODUCTION_SWEEP_FEES.deposit.dai,
+  registration: PRODUCTION_SWEEP_FEES.registration.dai,
+};
+const productionFees = (sipaFactory: Address, fees: SeedFactoryFees): ForwardingTableFactoryFees => ({
+  sipaFactory,
   sweepTip: BigInt(fees.sweepTip),
   beneficiaryFee: BigInt(fees.beneficiaryFee),
 });
-/** The fees of the suite's forwarding table: those of the production DAI row. */
-const TABLE_INTENTS: ForwardingTableIntentFees[] = [
-  productionFees(SipaIntent.Deposit, PRODUCTION_DAI_ROW.deposit),
-  productionFees(SipaIntent.Registration, PRODUCTION_DAI_ROW.registration),
+/** The fees of the suite's forwarding table: those of the production DAI row, for the suite's factories. */
+const tableFees = (factories: { depositSIPAFactory: Address; registrationSIPAFactory: Address }) => [
+  productionFees(factories.depositSIPAFactory, PRODUCTION_DAI_ROW.deposit),
+  productionFees(factories.registrationSIPAFactory, PRODUCTION_DAI_ROW.registration),
 ];
-const sweepTipOf = (intent: SipaIntent): bigint => TABLE_INTENTS.find(fees => fees.intent === intent)!.sweepTip;
+const sweepTipOf = (kind: 'deposit' | 'registration'): bigint => BigInt(PRODUCTION_DAI_ROW[kind].sweepTip);
 
 /** A rung at 2 gwei, at `LADDER_ETH_USD`, below the corner. */
 const TWO_GWEI_RUNG: GasRung = { name: '2 gwei', baseFeeWei: parseGwei('2') };
@@ -110,11 +114,9 @@ const TWO_GWEI_RUNG: GasRung = { name: '2 gwei', baseFeeWei: parseGwei('2') };
 const SEED_CEILINGS: Record<'deposit' | 'registration' | 'add_passkey', string> = readRootJson(
   'environments/deployments/seeds/v6-prod/name-cores/nc-v6.json',
 ).deployment.sweepGasCeilings;
-const PRODUCTION_CEILINGS: { intent: SipaIntent; gas: bigint }[] = [
-  { intent: SipaIntent.Deposit, gas: BigInt(SEED_CEILINGS.deposit) },
-  { intent: SipaIntent.Registration, gas: BigInt(SEED_CEILINGS.registration) },
-  { intent: SipaIntent.AddPasskey, gas: BigInt(SEED_CEILINGS.add_passkey) },
-];
+/** The production ceiling of each SIPA type of `factories`, for the factory of that type. */
+const productionCeilings = (factories: [keyof typeof SEED_CEILINGS, Address][]) =>
+  factories.map(([kind, sipaFactory]) => ({ sipaFactory, gas: BigInt(SEED_CEILINGS[kind]) }));
 /**
  * The registration terms of every deployment env: of the 5-token fee, the registration SIPA's sweep fee of 0.5 goes to
  * the relayer and the rest to the allowlisted beneficiary.
@@ -132,9 +134,9 @@ const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
 type SweepFlow = 'deposit, first sweep' | 'deposit, resweep' | 'registration';
 /** What the user pays the relayer in a sweep of each flow: the sweep tip of its intent. */
 const SHARES: Record<SweepFlow, bigint> = {
-  'deposit, first sweep': sweepTipOf(SipaIntent.Deposit),
-  'deposit, resweep': sweepTipOf(SipaIntent.Deposit),
-  registration: sweepTipOf(SipaIntent.Registration),
+  'deposit, first sweep': sweepTipOf('deposit'),
+  'deposit, resweep': sweepTipOf('deposit'),
+  registration: sweepTipOf('registration'),
 };
 /** The profit that the subsidy adds to the priced gas in a sweep of `flow`: its target profit, at most the fee. */
 function profitOf(flow: SweepFlow): bigint {
@@ -204,19 +206,8 @@ describe('e2e_deposit_subsidy/sweeps', () => {
 
   /** A new deposit SIPA for `recipient`, and the arguments that deploy it. */
   const newDepositSipa = async () => {
-    const { sipa, intentHash, intentData } = await prepareSipa(l1PublicClient, l1, {
-      recipient,
-      recoveryCommitment,
-      rollupVersion,
-    });
-    const deployArgs = {
-      implementation: l1.depositSIPAImplementation,
-      intentHash,
-      recoveryCommitment: recoveryCommitment.toString() as Hex,
-      rollupVersion,
-      resweepable: true,
-      forwardingTable: l1.forwardingTable,
-    };
+    const { sipa, intentHash, intentData } = await prepareSipa(l1PublicClient, l1, { recipient, recoveryCommitment });
+    const deployArgs = { intentHash, recoveryCommitment: recoveryCommitment.toString() as Hex, resweepable: true };
     return { sipa, intentData, deployArgs };
   };
 
@@ -237,8 +228,7 @@ describe('e2e_deposit_subsidy/sweeps', () => {
     await waitForL1(l1Client, await token.write.transfer([sipa, DEPOSIT_AMOUNT]));
     const firstSweep = buildSipaDeployAndSweepOperation({
       sipa,
-      sipaFactory: l1.sipaFactory,
-      intent: SipaIntent.Deposit,
+      sipaFactory: l1.depositSIPAFactory,
       deployArgs,
       sweepArgs: sweepArgsFor(intentData, l1Client.account.address),
       depositSubsidy: l1.depositSubsidy,
@@ -267,8 +257,7 @@ describe('e2e_deposit_subsidy/sweeps', () => {
         await waitForL1(l1Client, await token.write.transfer([sipa, DEPOSIT_AMOUNT]));
         const operation = buildSipaDeployAndSweepOperation({
           sipa,
-          sipaFactory: l1.sipaFactory,
-          intent: SipaIntent.Deposit,
+          sipaFactory: l1.depositSIPAFactory,
           deployArgs,
           sweepArgs: sweepArgsFor(intentData, l1.operationExecutor),
           ...subsidyAndPayout,
@@ -291,8 +280,6 @@ describe('e2e_deposit_subsidy/sweeps', () => {
           contracts: identityContracts,
           domainOwner,
           nonce: domainNonces.take(),
-          implementation: l1.registrationSIPAImplementation,
-          forwardingTable: l1.forwardingTable,
           resolverOperator: l1.resolverOperator,
           depositSubsidy: l1.depositSubsidy,
           operationExecutor: l1.operationExecutor,
@@ -414,19 +401,8 @@ describe('e2e_deposit_subsidy/sweeps', () => {
       mintAmount,
       subsidy: SUBSIDY,
       subsidyBudget: SUBSIDY_POT,
-      forwardingTableIntents: TABLE_INTENTS,
+      forwardingTableFees: tableFees,
     });
-    for (const { intent, gas } of PRODUCTION_CEILINGS) {
-      await waitForL1(
-        l1Client,
-        await l1Client.writeContract({
-          address: l1.depositSubsidy,
-          abi: DepositSubsidyAbi,
-          functionName: 'setSweepGasCeiling',
-          args: [intent, gas],
-        }),
-      );
-    }
     token = depositToken(l1Client, l1.token);
     // A live portal holds other users' funds, so a sweep does not write a new portal balance. The sweep gas ceilings do
     // not cover that write.
@@ -435,10 +411,18 @@ describe('e2e_deposit_subsidy/sweeps', () => {
       aztecRegistry: deployL1ContractsValues.l1ContractAddresses.registryAddress.toString() as Address,
       terms: REGISTRATION_TERMS,
     });
+    // The subsidy lists every factory with its production ceiling.
+    for (const ceiling of productionCeilings([
+      ['deposit', l1.depositSIPAFactory],
+      ['registration', l1.registrationSIPAFactory],
+      ['add_passkey', identity.addPasskeySIPAFactory],
+    ])) {
+      await setSweepGasCeiling(l1Client, l1PublicClient, l1.depositSubsidy, ceiling);
+    }
     identityContracts = {
       nameRegistry: l1.nameRegistry,
       accountMetadataRegistry: l1.accountMetadataRegistry,
-      sipaFactory: l1.sipaFactory,
+      registrationSIPAFactory: l1.registrationSIPAFactory,
       accountFactory: identity.accountFactory,
     };
 
@@ -459,7 +443,7 @@ describe('e2e_deposit_subsidy/sweeps', () => {
         token: l1.token,
         nameRegistry: l1.nameRegistry,
         accountMetadataRegistry: l1.accountMetadataRegistry,
-        sipaFactory: l1.sipaFactory,
+        depositSIPAFactory: l1.depositSIPAFactory,
         broadcaster: broadcaster.address.toString(),
         depositSubsidy: l1.depositSubsidy,
         operationExecutor: l1.operationExecutor,

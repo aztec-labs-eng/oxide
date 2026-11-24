@@ -2,9 +2,8 @@ import { createLogger } from '@aztec-labs/foundation/log';
 
 import { DepositSubsidyAbi } from '@oxide/l1-contracts/abis/DepositSubsidy.js';
 import { PlainWithdrawalSubsidyAbi } from '@oxide/l1-contracts/abis/PlainWithdrawalSubsidy.js';
-import { readForwardingTableRow } from '@oxide/l1-contracts/forwarding_table.js';
+import { type ForwardingTableRow, readForwardingTableRow } from '@oxide/l1-contracts/forwarding_table.js';
 import { readOperationExecutorVersion } from '@oxide/l1-contracts/legacy_operation_executor.js';
-import { SipaIntent } from '@oxide/l1-contracts/sipa_factory.js';
 import { depositBreakEvenBaseFee, withdrawalMinTip } from '@oxide/oxide-lib/relayer_break_even.js';
 
 import {
@@ -38,15 +37,15 @@ const WITHDRAWAL_FLOWS = [
   ['frozen_deposits_refund', 2],
   ['unprocessed_deposit_refund', 3],
 ] as const;
-const SWEEP_INTENTS = [
-  ['deposit', SipaIntent.Deposit],
-  ['registration', SipaIntent.Registration],
-  ['add_passkey', SipaIntent.AddPasskey],
+const SWEEP_KINDS = [
+  ['deposit', 'depositSIPAFactory'],
+  ['registration', 'registrationSIPAFactory'],
+  ['add_passkey', 'addPasskeySIPAFactory'],
 ] as const;
 
 export type WithdrawalKind = (typeof WITHDRAWAL_FLOWS)[number][0];
 
-export type SweepKind = (typeof SWEEP_INTENTS)[number][0];
+export type SweepKind = (typeof SWEEP_KINDS)[number][0];
 
 export type RelayerPrice =
   | { measure: 'minTip'; kind: WithdrawalKind; tokenSymbol: string; tokenDecimals: number; value: bigint }
@@ -195,20 +194,19 @@ async function readSweepKinds(context: Context, deployment: Deployment): Promise
   ]);
   const [targetRelayerProfit, maxSubsidy] = config;
   const kinds = await Promise.all(
-    SWEEP_INTENTS.map(([kind, intent]) =>
-      skipKindOnRevert(context, kind, async (): Promise<RelayerPrice[]> => {
-        const [ceiling, row] = await Promise.all([
-          client.readContract({
-            address: subsidy,
-            abi: DepositSubsidyAbi,
-            functionName: '$sweepGasCeilings',
-            args: [intent],
-          }),
-          readForwardingTableRow(client, forwardingTable, pot.token, intent),
-        ]);
-        if (row === undefined || ceiling === 0n) {
+    SWEEP_KINDS.map(sweepKind =>
+      skipKindOnRevert(context, sweepKind[0], async (): Promise<RelayerPrice[]> => {
+        const kind = sweepKind[0];
+        const priced = await readSweepPricing(client, deployment, {
+          subsidy,
+          forwardingTable,
+          token: pot.token,
+          sweepKind,
+        });
+        if (priced === undefined) {
           return [];
         }
+        const { ceiling, row } = priced;
         const sweepGas = ceiling + deployAllowance;
         const input = { ...pot, sweepGas, targetRelayerProfit, maxSubsidy };
         const value = depositBreakEvenBaseFee({ ...input, sweepTip: row.sweepTip });
@@ -217,6 +215,32 @@ async function readSweepKinds(context: Context, deployment: Deployment): Promise
     ),
   );
   return kinds.flat();
+}
+
+async function readSweepPricing(
+  client: PublicClient,
+  deployment: Deployment,
+  {
+    subsidy,
+    forwardingTable,
+    token,
+    sweepKind: [, factoryField],
+  }: { subsidy: Address; forwardingTable: Address; token: Address; sweepKind: (typeof SWEEP_KINDS)[number] },
+): Promise<{ ceiling: bigint; row: ForwardingTableRow } | undefined> {
+  const factory = deployment[factoryField];
+  if (factory === undefined) {
+    return undefined;
+  }
+  const [[listed, ceiling], row] = await Promise.all([
+    client.readContract({
+      address: subsidy,
+      abi: DepositSubsidyAbi,
+      functionName: '$sweepGasCeilings',
+      args: [factory],
+    }),
+    readForwardingTableRow(client, forwardingTable, token, factory),
+  ]);
+  return row === undefined || !listed || ceiling === 0n ? undefined : { ceiling, row };
 }
 
 async function readPot(context: Context, subsidy: Address) {

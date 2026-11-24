@@ -60,9 +60,9 @@ export function sipaResolverAddress(): Hex {
   return requireEnv('SIPA_RESOLVER_ADDRESS') as Hex;
 }
 
-/** L1 SIPAFactory — the deployment-env-shared `shared.sipaFactory` SIPA create2 deployer. */
-export function sipaFactoryAddress(): Hex {
-  return requireEnv('SIPA_FACTORY_ADDRESS') as Hex;
+/** L1 deposit SIPA factory — the create2 deployer of the deposit SIPAs that the resolver predicts. */
+export function depositSIPAFactoryAddress(): Hex {
+  return requireEnv('DEPOSIT_SIPA_FACTORY_ADDRESS') as Hex;
 }
 
 /** OxideAccountFactory — deterministically deploys an account's ERC-4337 smart account from its bootstrap key. */

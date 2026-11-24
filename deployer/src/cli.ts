@@ -58,13 +58,9 @@ import {
   reviewNamesPlan,
   verifyNamesRepeatPlan,
 } from './names/common.js';
-import { prepareNameCore, publishNameCore } from './names/name_core.js';
-import {
-  currentBridgeRefs,
-  prepareForwardingTable,
-  publishForwardingTable,
-  setForwardingRows,
-} from './forwarding_table/forwarding_table.js';
+import { prepareNameCore, publishNameCore, setNameCoreRows } from './names/name_core.js';
+import { currentBridgeRefs } from './names/row_bridges.js';
+import { prepareForwardingTable, publishForwardingTable } from './forwarding_table/forwarding_table.js';
 import { namesSmoke } from './names/names_smoke.js';
 import { checkOperatorRuntimeCommand } from './resolver/check_operator_runtime.js';
 import { readResolverOperatorAccount } from './resolver/read_resolver_operator_account.js';
@@ -163,6 +159,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   publish_accounts: publishAccounts,
   import_legacy_keys: importLegacyKeys,
   prepare_name_core: prepareNameCore,
+  set_name_core_rows: setNameCoreRows,
   publish_name_core: publishNameCore,
   current_bridge_refs: currentBridgeRefs,
   current_feature_refs: currentFeatureRefs,
@@ -170,7 +167,6 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   prepare_feature_inputs: prepareFeatureInputs,
   publish_feature: publishFeature,
   prepare_forwarding_table: prepareForwardingTable,
-  set_forwarding_rows: setForwardingRows,
   publish_forwarding_table: publishForwardingTable,
   prepare_operator: prepareOperator,
   prepare_foundation: prepareFoundation,

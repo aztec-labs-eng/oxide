@@ -7,11 +7,17 @@ import { test } from 'node:test';
 import { parseSeedFile, readSeedDocument, readSeedFile } from '../bridge/parse_bridge_seed.js';
 import { bridgeFactorySeedFile } from '../bridge_factory/parse_bridge_factory_seed.js';
 import { parseFeatureSeedFile, readFeatureSeedFile } from '../feature/feature_seed.js';
-import { forwardingTableSeedFile, parseForwardingTableSeedDocument } from '../forwarding_table/forwarding_table.js';
+import {
+  forwardingTableSeedFile,
+  forwardingTableUnit,
+  parseForwardingTableSeedDocument,
+} from '../forwarding_table/forwarding_table.js';
 import { root } from '../lib/commands.js';
 import { sharedSeeds } from '../lib/environment.js';
 import { seedName } from '../lib/seed_name.js';
-import { readNameCoreSeed } from '../names/name_core.js';
+import { dependency, readRecord, unitDirectory } from '../lib/unit_record.js';
+import { parseNameCoreSeedDocument, readNameCoreSeed } from '../names/name_core.js';
+import { rowTypeFees, sweepFeeRows } from '../names/table_rows.js';
 import {
   type CodeDigests,
   type Settings,
@@ -20,8 +26,10 @@ import {
   type PreviousDeployment,
   parseNightlyConfig,
   planNightlyIds,
+  previousForwardingTable,
   runsArtifactCode,
 } from '../nightly/plan_nightly_ids.js';
+import { memoryStore } from './fixtures.js';
 
 const seedsDirectory = path.join(root, 'environments/deployments/seeds/v6-dev');
 const read = (file: string) => JSON.parse(readFileSync(path.join(seedsDirectory, file), 'utf8'));
@@ -41,6 +49,7 @@ function seeds(): NightlySeeds {
     bridgeFactory: read('bridge-factories/bfc.json'),
     bridges: { dai: parseSeedFile(read('bridges/brg-dai.json')), susds: parseSeedFile(read('bridges/brg-susds.json')) },
     forwardingTable: parseForwardingTableSeedDocument(read('forwarding-tables/ftb.json')),
+    nameCore: parseNameCoreSeedDocument(read('name-cores/nc.json')),
     features: { sky: parseFeatureSeedFile(read('features/fea-sky.json')) },
     settings: { ...settings },
   };
@@ -66,10 +75,11 @@ function published(plan: ReturnType<typeof planNightlyIds>, base: NightlySeeds):
       id: plan.forwardingTableId,
       owner: settings.nameOwner,
       rollupVersion: '679261766',
+      beneficiaryRow: base.forwardingTable.beneficiaryRow,
       rows: Object.fromEntries(
-        Object.entries(base.forwardingTable.rows).map(([key, row]) => [
+        sweepFeeRows(base.nameCore.sweepFees).map(key => [
           key,
-          { bridge: plan.bridgeIds[key]!, intents: row.intents },
+          { bridge: plan.bridgeIds[key]!, fees: rowTypeFees(base.nameCore.sweepFees, key) },
         ]),
       ),
       codeMatches: true,
@@ -185,7 +195,7 @@ test('a new name owner replaces the accounts, the table and the units fixed to t
   assert.deepEqual({ ...moved, operatorId: first.operatorId }, first);
 });
 
-test('a policy, a feature variable or a beneficiary change replaces no unit', () => {
+test('a policy or a feature variable change replaces no unit, and a new beneficiary row replaces only the table', () => {
   const first = planNightlyIds(config, seeds(), digests, null);
   const changed = seeds();
   const dai = changed.bridges.dai!;
@@ -195,8 +205,12 @@ test('a policy, a feature variable or a beneficiary change replaces no unit', ()
   };
   const sky = changed.features.sky!;
   changed.features.sky = { ...sky, variables: { ...sky.variables, skyDaiAddress: `0x${'1'.repeat(40)}` } };
-  changed.forwardingTable = { ...changed.forwardingTable, beneficiaryRow: 'susds' };
   assert.deepEqual(planNightlyIds(config, changed, digests, published(first, seeds())), first);
+  // The rows keep their beneficiary fees for life, so the beneficiary row is fixed for the table.
+  changed.forwardingTable = { ...changed.forwardingTable, beneficiaryRow: 'susds' };
+  const moved = planNightlyIds(config, changed, digests, published(first, seeds()));
+  assert.notEqual(moved.forwardingTableId, first.forwardingTableId);
+  assert.deepEqual({ ...moved, forwardingTableId: first.forwardingTableId }, first);
 });
 
 test('a fixed bridge value replaces that bridge, its features, the table and the deployment', () => {
@@ -212,19 +226,19 @@ test('a fixed bridge value replaces that bridge, its features, the table and the
   assert.equal(next.bridgeFactoryId, first.bridgeFactoryId);
 });
 
-test('the table and the deployment stay when a run only adds an intent', () => {
+test('the table and the deployment stay when a run only adds a SIPA type', () => {
   const first = planNightlyIds(config, seeds(), digests, null);
   const changed = seeds();
-  changed.forwardingTable.rows.susds!.intents.registration = { sweepTip: '1', beneficiaryFee: '0' };
+  changed.nameCore.sweepFees.registration!.susds = { sweepTip: '1', beneficiaryFee: '0' };
   const next = planNightlyIds(config, changed, digests, published(first, seeds()));
   assert.equal(next.forwardingTableId, first.forwardingTableId);
   assert.equal(next.deploymentId, first.deploymentId);
 });
 
-test('a new fee for a listed intent or new table code replaces the table, not the deployment', () => {
+test('a new fee for a listed SIPA type or new table code replaces the table, not the deployment', () => {
   const first = planNightlyIds(config, seeds(), digests, null);
   const changed = seeds();
-  changed.forwardingTable.rows.dai!.intents.deposit = { sweepTip: '1', beneficiaryFee: '0' };
+  changed.nameCore.sweepFees.deposit!.dai = { sweepTip: '1', beneficiaryFee: '0' };
   const fee = planNightlyIds(config, changed, digests, published(first, seeds()));
   assert.notEqual(fee.forwardingTableId, first.forwardingTableId);
   assert.equal(fee.deploymentId, first.deploymentId);
@@ -238,10 +252,55 @@ test('a new fee for a listed intent or new table code replaces the table, not th
   assert.equal(code.deploymentId, first.deploymentId);
 });
 
-test('a nightly feature binds only rows of the nightly forwarding table', () => {
+test('a live table that runs older code is replaced from its address alone, and the other units stay', () => {
+  const store = memoryStore();
+  const table = `0x${'7'.repeat(40)}`;
+  // Records from before the beneficiary row and the name-core rows, which this build does not parse.
+  const tableRef = store.add(unitDirectory('forwardingTable', 'ftb-old'), {
+    kind: 'forwardingTable',
+    id: 'ftb-old',
+    environment: 'dev',
+    stage: 'deployed',
+    anchorSha256: 'e'.repeat(64),
+    previous: null,
+    requires: {},
+    owner: settings.nameOwner,
+    rollupVersion: '679261766',
+    table,
+    initialBeneficiary: table,
+    beneficiary: table,
+    rows: {},
+    calls: {},
+  });
+  const nameCoreRef = store.add(unitDirectory('nameCore', 'nc-old'), { kind: 'nameCore', id: 'nc-old' });
+  assert.throws(() => readRecord(store, forwardingTableUnit, tableRef), /invalid forwarding-table beneficiary row/);
+
+  const read: string[] = [];
+  const current = previousForwardingTable(
+    store,
+    dependency('identity', tableRef, { kind: 'forwardingTable', id: 'ftb-old', anchorSha256: 'e'.repeat(64) }),
+    dependency('identity', nameCoreRef, { kind: 'nameCore', id: 'nc-old', anchorSha256: 'f'.repeat(64) }),
+    address => {
+      read.push(address);
+      return false;
+    },
+  );
+  assert.deepEqual(current, { id: 'ftb-old', codeMatches: false });
+  assert.deepEqual(read, [table]);
+
+  const first = planNightlyIds(config, seeds(), digests, null);
+  const next = planNightlyIds(config, seeds(), digests, { ...published(first, seeds()), forwardingTable: current });
+  assert.notEqual(next.forwardingTableId, current.id);
+  assert.match(next.forwardingTableId, /^ftb-[0-9a-f]{8}$/);
+  for (const key of ['accountsId', 'nameCoreId', 'operatorId', 'deploymentId'] as const) {
+    assert.equal(next[key], first[key], key);
+  }
+});
+
+test('a nightly feature binds only rows of the nightly name-core', () => {
   const changed = seeds();
   changed.features.sky = { ...changed.features.sky!, bridges: { dai: 'dai', usdc: 'usdc' } };
-  assert.throws(() => planNightlyIds(config, changed, digests, null), /binds row usdc, which the nightly table lacks/);
+  assert.throws(() => planNightlyIds(config, changed, digests, null), /binds row usdc, which the nightly name-core lacks/);
 });
 
 test('a new Portal owner replaces the bridge factory and every unit fixed to it', () => {
@@ -257,9 +316,9 @@ test('a new Portal owner replaces the bridge factory and every unit fixed to it'
 });
 
 test('a revert after growth gets a new ID, not the ID that grew', () => {
-  // The table grows from one intent to two, then the second intent goes again.
+  // The table grows from one SIPA type to two, then the second type goes again.
   const base = seeds();
-  delete base.forwardingTable.rows.dai!.intents.registration;
+  delete base.nameCore.sweepFees.registration;
   const first = planNightlyIds(config, base, digests, null);
   const grown = planNightlyIds(config, seeds(), digests, published(first, base));
   assert.equal(grown.forwardingTableId, first.forwardingTableId);
@@ -301,15 +360,16 @@ test('every nightly profile sets sharedSeeds and names seeds that exist', () => 
     const nightly = parseNightlyConfig(profile.nightly, `${environment} nightly`);
     const directory = path.join(root, 'environments/deployments/seeds', environment);
     const json = (name: string) => JSON.parse(readFileSync(path.join(directory, name), 'utf8'));
-    const table = parseForwardingTableSeedDocument(json('forwarding-tables/ftb.json'));
+    const nameCore = parseNameCoreSeedDocument(json('name-cores/nc.json'));
     const plan = planNightlyIds(
       nightly,
       {
         bridgeFactory: json('bridge-factories/bfc.json'),
         bridges: Object.fromEntries(
-          Object.keys(table.rows).map(key => [key, parseSeedFile(json(`bridges/brg-${key}.json`))]),
+          sweepFeeRows(nameCore.sweepFees).map(key => [key, parseSeedFile(json(`bridges/brg-${key}.json`))]),
         ),
-        forwardingTable: table,
+        forwardingTable: parseForwardingTableSeedDocument(json('forwarding-tables/ftb.json')),
+        nameCore,
         features: Object.fromEntries(
           nightly.features.map(key => [key, parseFeatureSeedFile(json(`features/fea-${key}.json`))]),
         ),

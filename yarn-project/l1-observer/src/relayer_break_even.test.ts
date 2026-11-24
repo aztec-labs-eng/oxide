@@ -1,6 +1,5 @@
 import { OperationExecutorAbi } from '@oxide/l1-contracts/abis/OperationExecutor.js';
 import { LegacyOperationExecutorAbi } from '@oxide/l1-contracts/legacy_operation_executor.js';
-import { SipaIntent } from '@oxide/l1-contracts/sipa_factory.js';
 
 import { describe, expect, it } from '@jest/globals';
 import {
@@ -37,7 +36,16 @@ const SUSDS = '0x0000000000000000000000000000000000000204' as Address;
 const SUSDS_PORTAL = '0x0000000000000000000000000000000000000205' as Address;
 const SUSDS_WITHDRAWAL_SUBSIDY = '0x0000000000000000000000000000000000000206' as Address;
 const SUSDS_DEPOSIT_SUBSIDY = '0x0000000000000000000000000000000000000207' as Address;
-const WITH_SWEEPS = { forwardingTable: FORWARDING_TABLE, operationExecutor: OPERATION_EXECUTOR };
+const DEPOSIT_FACTORY = '0x0000000000000000000000000000000000000208' as Address;
+const REGISTRATION_FACTORY = '0x0000000000000000000000000000000000000209' as Address;
+const ADD_PASSKEY_FACTORY = '0x000000000000000000000000000000000000020a' as Address;
+const WITH_SWEEPS = {
+  forwardingTable: FORWARDING_TABLE,
+  operationExecutor: OPERATION_EXECUTOR,
+  depositSIPAFactory: DEPOSIT_FACTORY,
+  registrationSIPAFactory: REGISTRATION_FACTORY,
+  addPasskeySIPAFactory: ADD_PASSKEY_FACTORY,
+};
 
 const minTip = (kind: string, value: bigint, tokenSymbol = 'USDC') => ({
   measure: 'minTip',
@@ -169,11 +177,11 @@ describe('readRelayerPrices', () => {
         }
         return MODELED_GAS[flow as number];
       },
-      $sweepGasCeilings: ([intent]) => {
-        if (intent === SipaIntent.Deposit) {
+      $sweepGasCeilings: ([key]) => {
+        if (kindOf(key) === 'deposit') {
           throw new ContractFunctionZeroDataError({ functionName: '$sweepGasCeilings' });
         }
-        return SWEEP_GAS_CEILINGS[intent as number];
+        return sweepGasCeiling(key);
       },
     });
 
@@ -191,7 +199,7 @@ describe('readRelayerPrices', () => {
   it('skips a sweep intent that the deposit subsidy does not subsidize', async () => {
     const manifest = manifestOf([entry({ ...WITH_SWEEPS, withdrawalSubsidy: ZERO_ADDRESS })]);
     const client = fakeClient(NOW - 60n, OperationExecutorAbi, {
-      $sweepGasCeilings: ([intent]) => (intent === SipaIntent.AddPasskey ? 0n : SWEEP_GAS_CEILINGS[intent as number]),
+      $sweepGasCeilings: ([key]) => (kindOf(key) === 'add_passkey' ? [true, 0n] : sweepGasCeiling(key)),
     });
 
     const { value, failures } = await readRelayerPrices({ client, manifest });
@@ -217,12 +225,20 @@ describe('readRelayerPrices', () => {
 
 const MODELED_GAS = [125_000n, 1_015_000n, 1_005_000n, 980_000n];
 const SWEEP_GAS_DEPLOY_ALLOWANCE = 84_000n;
-const SWEEP_GAS_CEILINGS: Record<number, bigint> = {
-  [SipaIntent.Deposit]: 270_000n,
-  [SipaIntent.Registration]: 810_000n,
-  [SipaIntent.AddPasskey]: 740_000n,
+const ADD_PASSKEY = 'add_passkey';
+const SWEEP_GAS_CEILINGS: Record<string, bigint> = {
+  deposit: 270_000n,
+  registration: 810_000n,
+  [ADD_PASSKEY]: 740_000n,
 };
-const SWEEP_TIPS: Record<number, bigint> = { [SipaIntent.Deposit]: E18 / 5n, [SipaIntent.AddPasskey]: 0n };
+const SWEEP_TIPS: Record<string, bigint> = { deposit: E18 / 5n, [ADD_PASSKEY]: 0n };
+const KINDS = new Map<unknown, string>([
+  [DEPOSIT_FACTORY, 'deposit'],
+  [REGISTRATION_FACTORY, 'registration'],
+  [ADD_PASSKEY_FACTORY, 'add_passkey'],
+]);
+const kindOf = (key: unknown) => KINDS.get(typeof key === 'string' ? key.toLowerCase() : key);
+const sweepGasCeiling = (factory: unknown) => [true, SWEEP_GAS_CEILINGS[kindOf(factory)!]];
 const BALANCES: Record<Address, bigint> = {
   [WITHDRAWAL_SUBSIDY]: 5n * E18,
   [DEPOSIT_SUBSIDY]: 10n * E18,
@@ -253,12 +269,13 @@ function fakeClient(
     modeledTxGas: ([flow]) => MODELED_GAS[flow as number],
     $depositConfig: () => [E18 / 20n, E18, E18 / 10n],
     SWEEP_GAS_DEPLOY_ALLOWANCE: () => SWEEP_GAS_DEPLOY_ALLOWANCE,
-    $sweepGasCeilings: ([intent]) => SWEEP_GAS_CEILINGS[intent as number],
-    rowFor: ([token, intent]) => {
-      if (SWEEP_TIPS[intent as number] === undefined) {
+    $sweepGasCeilings: ([key]) => sweepGasCeiling(key),
+    rowFor: ([token, key]) => {
+      const tip = SWEEP_TIPS[kindOf(key) ?? ''];
+      if (tip === undefined) {
         throw new ContractFunctionRevertedError({ abi: [], functionName: 'rowFor' });
       }
-      return [token, token, 0n, SWEEP_TIPS[intent as number]];
+      return [token, token, 0n, tip];
     },
     ...overrides,
   };

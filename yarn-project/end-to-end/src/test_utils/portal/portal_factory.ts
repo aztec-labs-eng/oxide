@@ -9,10 +9,12 @@ import {
   PlainWithdrawalSubsidyAbi,
   type PortalFactoryContract,
   ProverSubsidyAbi,
+  type SIPAFactories,
   StablecoinWithdrawalSubsidyAbi,
   type TeeRegistryContract,
   TestERC20Abi,
   TestERC20Bytecode,
+  defaultSweepGasCeilings,
   deployDepositSubsidy,
   deployFrozenDepositsRefundVerifier,
   deployFrozenNotesRefundVerifier,
@@ -284,7 +286,7 @@ export class PortalFactory {
     version: versionPortal,
     subsidyPricing,
     subsidyBudget = 0n,
-    sipaFactory,
+    sipaFactories,
     priceFeed,
     operationExecutor = EthAddress.ZERO,
     registry,
@@ -323,11 +325,11 @@ export class PortalFactory {
     /** Underlying tokens minted to each withdrawal subsidy so it can pay out. */
     subsidyBudget?: bigint;
     /**
-     * SIPAFactory the portal's DepositSubsidy accepts sweeps from. Defaults to the rollup setup's factory.
-     * A suite that blesses its implementations on a second factory must name that factory here, or the
-     * subsidy pays out for no sweep.
+     * The SIPA factories that the portal's DepositSubsidy lists, so it sweeps their SIPAs. Defaults to the rollup
+     * setup's deposit and registration factories. A suite that deploys SIPAs through other factories must name them
+     * here, or list them later with `setSweepGasCeiling`.
      */
-    sipaFactory?: EthAddress;
+    sipaFactories?: Partial<SIPAFactories>;
     /** ETH/USD feed the portal's subsidies price gas against. Defaults to the rollup setup's feed. */
     priceFeed?: EthAddress;
     /**
@@ -412,7 +414,7 @@ export class PortalFactory {
       portal.address,
       operationExecutor,
       subsidyPriceFeed,
-      sipaFactory ?? this.rollupSetup.sipaFactory,
+      defaultSweepGasCeilings(sipaFactories ?? this.rollupSetup.sipaFactories),
     );
     const { executor: plainWithdrawalExecutorAddress, withdrawalSubsidy: withdrawalSubsidyAddress } =
       await deployPlainWithdrawalExecutor(

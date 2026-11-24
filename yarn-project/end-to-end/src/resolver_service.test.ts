@@ -2,13 +2,11 @@ import { toBufferBE } from '@aztec-labs/foundation/bigint-buffer';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
-  SipaIntent,
   TestERC20Abi,
   TestERC20Bytecode,
   deployContract,
   encodeDepositIntentData,
   predictSIPA,
-  readSIPAImplementation,
 } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { secp256k1 } from '@oxide/resolver-lib/libsecp256k1.js';
@@ -48,7 +46,6 @@ import {
   NAME,
   NAME_HASH,
   RESOLVER_OPERATOR_PUBLIC_KEY,
-  ROLLUP_VERSION,
   SECONDS_PER_DAY,
   USER_L2_ADDRESS,
   USER_PRIVATE_KEY,
@@ -73,7 +70,7 @@ describe('resolver service e2e', () => {
   let chain: L1Chain;
   // ccipRead is on: the OffchainLookup revert is followed to the gateway, then to resolveWithProof.
   let publicClient: PublicClient;
-  let sipaFactoryAddress: Address;
+  let depositSIPAFactoryAddress: Address;
   let sipaResolverAddress: Address;
   let forwardingTableAddress: Address;
   let service: RunningGatewayService;
@@ -97,13 +94,12 @@ describe('resolver service e2e', () => {
       forwardingTableAddress,
       nameRegistryAddress,
       accountMetadataRegistryAddress,
-      sipaFactoryAddress,
+      depositSIPAFactoryAddress,
       sipaResolverAddress,
     } = await deployResolverStack({ deployerWallet, publicClient, deployer, domainOwner, underlying: depositToken }));
 
     process.env.OXIDE_RESOLVER_PRIVATE_KEY = bytesToHex(CIRCUIT_RESOLVER_PRIVATE_KEY);
     process.env.OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS = nameRegistryAddress;
-    process.env.OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS = sipaFactoryAddress;
     process.env.OXIDE_RESOLVER_ADDRESS = sipaResolverAddress;
     process.env.OXIDE_RESOLVER_L1_RPC_URL = chain.rpcUrl;
     process.env.OXIDE_RESOLVER_DATA_DIR = await mkdtemp(join(tmpdir(), 'resolver-service-'));
@@ -173,18 +169,12 @@ describe('resolver service e2e', () => {
       (await computeRecipientCommitment(sharedSecretSalt, USER_L2_ADDRESS)).toBuffer(),
     );
     const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(user.address));
-    const implementation = await readSIPAImplementation(publicClient, sipaFactoryAddress, SipaIntent.Deposit);
     return getAddress(
-      await predictSIPA(
-        publicClient,
-        sipaFactoryAddress,
-        implementation,
-        keccak256(encodeDepositIntentData(recipientCommitment)),
-        recoveryCommitment.toString(),
-        ROLLUP_VERSION,
-        true,
-        forwardingTableAddress,
-      ),
+      await predictSIPA(publicClient, depositSIPAFactoryAddress, {
+        intentHash: keccak256(encodeDepositIntentData(recipientCommitment)),
+        recoveryCommitment: recoveryCommitment.toString(),
+        resweepable: true,
+      }),
     );
   };
 

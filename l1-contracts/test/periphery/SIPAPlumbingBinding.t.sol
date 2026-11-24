@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-import {console2} from "forge-std/console2.sol";
 
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
-import {Ownable} from "@oz/access/Ownable.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {ForwardingTable} from "@periphery/ForwardingTable.sol";
-import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
-import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
 import {Errors} from "@periphery/Errors.sol";
@@ -21,7 +17,6 @@ import {
   DEPOSIT_SWEEP_TIP,
   REGISTRATION_SWEEP_TIP
 } from "@test/helpers/ForwardingTableFixture.sol";
-import {Intents} from "@periphery/Intent.sol";
 
 contract RoguePortal {
   IERC20 public immutable UNDERLYING;
@@ -42,23 +37,6 @@ contract RoguePortal {
 
 contract SIPAPlumbingBindingTest is RegistrationTestBase {
   address internal attacker = makeAddr("attacker");
-
-  function test_GivenTheCloneArgs_ThenTheyNameOnlyTheTable() external {
-    bytes memory intent = _depositIntent("shape");
-    DepositSIPA sipa = _depositSIPA(intent);
-
-    assertEq(
-      abi.encode(
-        SIPABase.Args(keccak256(intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable)
-      )
-      .length,
-      5 * 32
-    );
-    assertEq(address(sipa.forwardingTable()), address(forwardingTable));
-    (IOxidePortal portal_, uint256 sweepTip,) = sipa.route(address(underlying));
-    assertEq(address(portal_), address(portal));
-    assertEq(sweepTip, DEPOSIT_SWEEP_TIP);
-  }
 
   function test_GivenARoguePortal_ThenNoSIPACanSettleAgainstIt() external {
     RoguePortal rogue = new RoguePortal(IERC20(address(underlying)), ROLLUP_VERSION, attacker);
@@ -101,17 +79,10 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     uint256 stake = REGISTRATION_MIN + REGISTRATION_FEE;
     underlying.mint(attacker, stake);
     SIPABase front = SIPABase(
-      sipaFactory.deploySIPA(
-        address(registrationSIPAImplementation),
-        keccak256(registrationData),
-        _recoveryCommitment("attackerRecovery"),
-        ROLLUP_VERSION,
-        true,
-        forwardingTable
-      )
+      registrationSIPAFactory.deploySIPA(keccak256(registrationData), _recoveryCommitment("attackerRecovery"), true)
     );
     assertNotEq(address(front), address(victim));
-    assertTrue(sipaFactory.isBlessed(address(front)), "provenance alone still admits it");
+    assertTrue(registrationSIPAFactory.isSIPA(address(front)), "provenance alone still admits it");
     vm.prank(attacker);
     underlying.transfer(address(front), stake);
 
@@ -128,151 +99,13 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
     assertEq(underlying.balanceOf(address(victim)), 0, "the victim's deposit is not stranded");
   }
 
-  function test_GivenAGrowingBlessedSet_ThenTheGateCostDoesNotGrow() external {
-    bytes memory intent = _depositIntent("gate");
-    DepositSIPA sipa = _depositSIPA(intent);
-    underlying.mint(address(sipa), 100 ether);
-    vm.prank(relayer);
-    sipa.sweep(address(underlying), relayer, intent, "");
-
-    uint256[3] memory costs;
-    uint256[3] memory sizes = [uint256(1), 4, 8];
-    for (uint256 i = 0; i < sizes.length; i++) {
-      _growBlessedSetTo(sizes[i]);
-      uint256 before = gasleft();
-      sipaFactory.isBlessed(address(sipa));
-      costs[i] = before - gasleft();
-      console2.log("blessed implementations", sizes[i], "isSIPA gas", costs[i]);
-    }
-
-    assertEq(costs[2], costs[1], "the gate must not get dearer as the set grows");
-  }
-
-  function test_GivenAVersionRoll_ThenTheOlderTableStaysBlessed() external {
-    bytes memory intent = _depositIntent("roll");
-    DepositSIPA sipa = _depositSIPA(intent);
-    underlying.mint(address(sipa), 100 ether);
-
-    MockPortal nextPortal = new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION + 1);
-    _blessTable(_tableFor(address(nextPortal)));
-
-    assertTrue(sipaFactory.isBlessed(address(sipa)), "the older table must stay blessed");
-    vm.prank(relayer);
-    sipa.sweep(address(underlying), relayer, intent, "");
-    assertEq(underlying.balanceOf(address(sipa)), 0, "a SIPA funded before the roll must still sweep");
-  }
-
-  function test_GivenANewTable_ThenTheIntentPointersDoNotChange() external {
-    ForwardingTable nextTable = _tableFor(address(new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION)));
-    _blessTable(nextTable);
-
-    assertTrue(sipaFactory.approvedTable(address(nextTable)));
-    assertTrue(sipaFactory.approvedTable(address(forwardingTable)), "the earlier table stays approved");
-    assertEq(sipaFactory.implementationFor(Intents.DEPOSIT), address(depositSIPAImplementation));
-    assertEq(sipaFactory.implementationFor(Intents.REGISTRATION), address(registrationSIPAImplementation));
-  }
-
-  function test_GivenANewImplementation_ThenItsIntentIsPointedAgainAndOlderSIPAsStillSweep() external {
-    bytes memory intent = _depositIntent("repoint");
-    DepositSIPA older = _depositSIPA(intent);
-    underlying.mint(address(older), 100 ether);
-    address nextDeposit = address(new DepositSIPA());
-
-    vm.prank(OWNER);
-    sipaFactory.blessImplementation(nextDeposit);
-
-    assertEq(sipaFactory.implementationFor(Intents.DEPOSIT), nextDeposit);
-    assertEq(
-      sipaFactory.implementationFor(Intents.REGISTRATION),
-      address(registrationSIPAImplementation),
-      "the other intents keep their pointers"
-    );
-    assertTrue(sipaFactory.intentOf(address(depositSIPAImplementation)) == Intents.DEPOSIT);
-    address newer = sipaFactory.deploySIPA(
-      nextDeposit, keccak256(intent), _recoveryCommitment("recovery"), ROLLUP_VERSION, true, forwardingTable
-    );
-    assertNotEq(newer, address(older));
-    assertTrue(sipaFactory.isBlessed(newer));
-
-    assertTrue(sipaFactory.isBlessed(address(older)), "a SIPA of the earlier implementation stays blessed");
-    vm.prank(relayer);
-    older.sweep(address(underlying), relayer, intent, "");
-    assertEq(underlying.balanceOf(address(older)), 0, "a SIPA funded before the new pointing must still sweep");
-  }
-
-  function test_GivenADepositImplementation_ThenItDoesNotAuthenticateARegistration() external {
-    assertTrue(sipaFactory.intentOf(address(depositSIPAImplementation)) == Intents.DEPOSIT);
-    assertTrue(sipaFactory.intentOf(address(registrationSIPAImplementation)) == Intents.REGISTRATION);
-    assertTrue(sipaFactory.intentOf(makeAddr("neither")) == Intents.NONE);
-  }
-
-  function test_GivenANonOwner_WhenBlessing_ThenReverts() external {
-    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    sipaFactory.blessImplementation(address(depositSIPAImplementation));
-    vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this)));
-    sipaFactory.blessTable(forwardingTable);
-  }
-
-  function test_GivenAZeroImplementation_WhenBlessing_ThenReverts() external {
-    vm.prank(OWNER);
-    vm.expectRevert(Errors.SIPAFactory__ZeroImplementation.selector);
-    sipaFactory.blessImplementation(address(0));
-  }
-
-  function test_GivenAnImplementationOfNoIntent_WhenBlessing_ThenReverts() external {
-    address noIntent = makeAddr("noIntent");
-    vm.mockCall(noIntent, abi.encodeCall(SIPABase.INTENT, ()), abi.encode(Intents.NONE));
-    vm.prank(OWNER);
-    vm.expectRevert(Errors.SIPAFactory__ZeroImplementation.selector);
-    sipaFactory.blessImplementation(noIntent);
-  }
-
-  function test_GivenAZeroTable_WhenBlessing_ThenReverts() external {
-    vm.prank(OWNER);
-    vm.expectRevert(Errors.SIPAFactory__ZeroTable.selector);
-    sipaFactory.blessTable(IForwardingTable(address(0)));
-  }
-
   function test_GivenAFactoryClone_ThenItsImplementationIsReadBackExactly() external {
-    address clone = sipaFactory.deploySIPA(
-      address(depositSIPAImplementation),
-      keccak256("offset"),
-      _recoveryCommitment("r"),
-      ROLLUP_VERSION,
-      true,
-      forwardingTable
-    );
+    address clone = depositSIPAFactory.deploySIPA(keccak256("offset"), _recoveryCommitment("r"), true);
     assertEq(
-      sipaFactory.cloneImplementation(clone),
-      address(depositSIPAImplementation),
+      depositSIPAFactory.cloneImplementation(clone),
+      depositSIPAFactory.IMPLEMENTATION(),
       "the ERC-1167 implementation offset has moved; the gate would read the wrong address"
     );
-  }
-
-  function _growBlessedSetTo(uint256 target) internal {
-    while (blessedCount < target) {
-      address portalFor = address(new MockPortal(IERC20(address(underlying)), ROLLUP_VERSION + 100 + blessedCount));
-      address deposit = address(new DepositSIPA());
-      address registration = address(new RegistrationSIPA(INameRegistry(address(nameRegistry))));
-      ForwardingTable table = _tableFor(portalFor);
-      vm.startPrank(OWNER);
-      sipaFactory.blessImplementation(deposit);
-      sipaFactory.blessImplementation(registration);
-      sipaFactory.blessTable(table);
-      vm.stopPrank();
-      blessedCount++;
-    }
-  }
-
-  uint256 internal blessedCount = 1;
-
-  function _tableFor(address _portal) internal returns (ForwardingTable) {
-    return ForwardingTableFixture.deploy(OWNER, IOxidePortal(_portal), TABLE_BENEFICIARY);
-  }
-
-  function _blessTable(ForwardingTable _table) internal {
-    vm.prank(OWNER);
-    sipaFactory.blessTable(_table);
   }
 
   function _depositIntent(bytes32 _salt) internal pure returns (bytes memory) {
@@ -280,16 +113,7 @@ contract SIPAPlumbingBindingTest is RegistrationTestBase {
   }
 
   function _depositSIPA(bytes memory _intent) internal returns (DepositSIPA) {
-    return DepositSIPA(
-      sipaFactory.deploySIPA(
-        address(depositSIPAImplementation),
-        keccak256(_intent),
-        _recoveryCommitment("recovery"),
-        ROLLUP_VERSION,
-        true,
-        forwardingTable
-      )
-    );
+    return DepositSIPA(depositSIPAFactory.deploySIPA(keccak256(_intent), _recoveryCommitment("recovery"), true));
   }
 
   function _sweepRegistrationAsAttacker(SIPABase _sipa, bytes memory _registrationData) internal {

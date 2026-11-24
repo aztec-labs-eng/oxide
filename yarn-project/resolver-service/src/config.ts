@@ -33,10 +33,9 @@ export type ResolverConfig = {
   nameRegistryAddress: EthAddress;
   /** The Resolver module this gateway answers for, and the only `sender` an EIP-3668 callback may name. Configured
    *  rather than read off `NameRegistry.resolver`, because a deployment env that preserves its registry across
-   *  generations keeps that pointer on the module an earlier Pool needs. */
+   *  generations keeps that pointer on the module an earlier Pool needs. The service predicts SIPAs on its
+   *  `DEPOSIT_SIPA_FACTORY`. */
   resolverAddress: EthAddress;
-  /** SIPAFactory — SIPA create2 address prediction targets it. */
-  sipaFactoryAddress: EthAddress;
   l1RpcUrl: string;
   /** ERC20s a SIPA may be funded with. The gateway refuses a name when no portal of these tokens is open. */
   depositTokens: EthAddress[];
@@ -159,7 +158,6 @@ export function loadConfig(): ResolverConfig {
     resolverPublicKey,
     nameRegistryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS')),
     resolverAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_ADDRESS')),
-    sipaFactoryAddress: EthAddress.fromString(requireEnv('OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS')),
     l1RpcUrl: requireEnv('OXIDE_RESOLVER_L1_RPC_URL'),
     depositTokens,
     httpHost: optionalEnv('OXIDE_RESOLVER_HTTP_HOST') ?? '127.0.0.1',

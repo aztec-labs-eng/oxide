@@ -5,10 +5,9 @@ import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js'
 import { describe, expect, test } from '@jest/globals';
 import { type Address, type Hex, decodeFunctionData, getAddress, keccak256, multicall3Abi } from 'viem';
 
-import { DepositSubsidyAbi, SIPAAbi, SIPAFactoryAbi } from './artifacts.js';
+import { DepositSubsidyAbi, ISIPAFactoryAbi, SIPAAbi } from './artifacts.js';
 import { encodeDepositIntentData } from './intent.js';
 import { encodeLegacySipaDeploy } from './legacy_sipa.js';
-import { SipaIntent } from './sipa_factory.js';
 import {
   MULTICALL3_ADDRESS,
   buildSipaDeployAndSweepOperation,
@@ -25,19 +24,11 @@ const DEPOSIT_SUBSIDY = '0x3333333333333333333333333333333333333333' as Address;
 const EXECUTOR = '0x4444444444444444444444444444444444444444' as Address;
 const TOKEN = '0x5555555555555555555555555555555555555555' as Address;
 const IMPLEMENTATION = '0x6666666666666666666666666666666666666666' as Address;
-const FORWARDING_TABLE = '0x8888888888888888888888888888888888888888' as Address;
 const RECOVERY = `0x00${'77'.repeat(31)}` as Hex;
 const INTENT_DATA = encodeDepositIntentData(`0x${'ab'.repeat(32)}`);
 const INTENT_HASH = `0x${'cd'.repeat(32)}` as Hex;
 
-const DEPLOY_ARGS = {
-  implementation: IMPLEMENTATION,
-  intentHash: INTENT_HASH,
-  recoveryCommitment: RECOVERY,
-  rollupVersion: 4n,
-  resweepable: true,
-  forwardingTable: getAddress(FORWARDING_TABLE),
-};
+const DEPLOY_ARGS = { intentHash: INTENT_HASH, recoveryCommitment: RECOVERY, resweepable: true };
 const SWEEP_ARGS = { token: TOKEN, relayer: EXECUTOR, intentData: INTENT_DATA, proofs: '0x' as Hex };
 
 const BASE = {
@@ -47,7 +38,7 @@ const BASE = {
   condition: L1OperationCondition.immediate(),
 };
 
-const DEPLOY_BASE = { ...BASE, sipaFactory: SIPA_FACTORY, intent: SipaIntent.Deposit, deployArgs: DEPLOY_ARGS };
+const DEPLOY_BASE = { ...BASE, sipaFactory: SIPA_FACTORY, deployArgs: DEPLOY_ARGS };
 
 function decodeAggregate3(calldata: Buffer) {
   const decoded = decodeFunctionData({ abi: multicall3Abi, data: `0x${calldata.toString('hex')}` });
@@ -64,7 +55,7 @@ describe('buildSipaDeployAndSweepOperation', () => {
     expect(operation.payoutToken.toString().toLowerCase()).toBe(TOKEN);
     expect(decodeFunctionData({ abi: DepositSubsidyAbi, data: `0x${operation.calldata.toString('hex')}` })).toEqual({
       functionName: 'deployAndSweepForSubsidy',
-      args: [getAddress(FORWARDING_TABLE), SipaIntent.Deposit, RECOVERY, true, TOKEN, EXECUTOR, INTENT_DATA, '0x'],
+      args: [SIPA_FACTORY, RECOVERY, true, TOKEN, EXECUTOR, INTENT_DATA, '0x'],
     });
   });
 
@@ -106,9 +97,9 @@ describe('buildSipaDeployAndSweepOperation', () => {
     const [deploy, sweep] = decodeAggregate3(operation.calldata);
     expect(deploy.target).toBe(SIPA_FACTORY);
     expect(deploy.allowFailure).toBe(true);
-    expect(decodeFunctionData({ abi: SIPAFactoryAbi, data: deploy.callData })).toEqual({
+    expect(decodeFunctionData({ abi: ISIPAFactoryAbi, data: deploy.callData })).toEqual({
       functionName: 'deploySIPA',
-      args: [IMPLEMENTATION, INTENT_HASH, RECOVERY, 4n, true, getAddress(FORWARDING_TABLE)],
+      args: [INTENT_HASH, RECOVERY, true],
     });
     expect(sweep.target).toBe(SIPA);
     expect(decodeFunctionData({ abi: SIPAAbi, data: sweep.callData })).toEqual({
@@ -183,11 +174,10 @@ describe('decodeSipaSweepOperation', () => {
   });
 
   test('reads the sweep and the deploy call inside a deploy-and-sweep batch', () => {
-    const deploy = { factory: SIPA_FACTORY, args: DEPLOY_ARGS };
     expect(decodeSipaSweepOperation(buildSipaDeployAndSweepOperation(DEPLOY_BASE))).toEqual({
       sipa: SIPA,
       token: TOKEN,
-      deploy,
+      deploy: { factory: SIPA_FACTORY, args: DEPLOY_ARGS },
     });
   });
 
@@ -196,9 +186,8 @@ describe('decodeSipaSweepOperation', () => {
     expect(decodeSipaSweepOperation(operation)).toBeUndefined();
     expect(decodeSubsidizedDeployAndSweep(operation)).toEqual({
       depositSubsidy: getAddress(DEPOSIT_SUBSIDY),
-      forwardingTable: getAddress(FORWARDING_TABLE),
+      sipaFactory: SIPA_FACTORY,
       token: TOKEN,
-      intent: SipaIntent.Deposit,
       intentHash: keccak256(INTENT_DATA),
       recoveryCommitment: DEPLOY_ARGS.recoveryCommitment,
       resweepable: DEPLOY_ARGS.resweepable,

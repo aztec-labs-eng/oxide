@@ -3,14 +3,15 @@ import { toBufferBE } from '@aztec-labs/foundation/bigint-buffer';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import {
-  DEFAULT_FORWARDING_TABLE_INTENTS,
   type UserRecordArg,
+  addForwardingTableRow,
   claimName,
+  defaultForwardingTableFees,
   deployForwardingTable,
   deployMockPortal,
   deployNameRegistryStack,
   deployResolverVerifierAndZkTranscriptLib,
-  deploySIPAImplementations,
+  readSIPAImplementation,
   setResolverOperator,
   setUserRecord,
   signDomainAuth,
@@ -64,14 +65,14 @@ export const ADDR_RESOLVER_ABI = parseAbi(['function addr(bytes32 node) view ret
 export type ResolverStack = {
   verifierAddress: Address;
   portalAddress: Address;
-  /** The table that lists the portal's underlying at the portal. The factory approves it. */
+  /** The table that the SIPA factories pin. It lists the portal's underlying at the portal. */
   forwardingTableAddress: Address;
   nameRegistryAddress: Address;
   accountMetadataRegistryAddress: Address;
-  sipaFactoryAddress: Address;
+  /** The deposit SIPA factory that the resolver predicts SIPAs on. */
+  depositSIPAFactoryAddress: Address;
   sipaResolverAddress: Address;
-  /** The deposit-intent implementation serving {@link ROLLUP_VERSION}, blessed on the factory. Resolutions are
-   *  predicted against it. */
+  /** The implementation of the deposit factory. Resolutions are predicted against it. */
   depositSIPAImplementation: Address;
 };
 
@@ -79,9 +80,9 @@ export type ResolverStack = {
  *  deployed for it; the forwarding table only compares the address with the portal's underlying. */
 export const MOCK_PORTAL_UNDERLYING = `0x${'ee'.repeat(20)}` as Address;
 
-/** Deploys the resolver verifier, a mock portal of `underlying`, the name-resolution stack
- * (SIPAFactory + NameRegistry + AccountMetadataRegistry + wired SIPAResolver), a forwarding table that lists the
- * portal, and the intent implementations. The factory blesses the implementations and approves the table. */
+/** Deploys the resolver verifier, a mock portal of `underlying`, a forwarding table, the name-resolution stack (the
+ * SIPA factories on that table, NameRegistry, AccountMetadataRegistry and the wired SIPAResolver), and the table row
+ * that lists the portal. */
 export async function deployResolverStack(params: {
   deployerWallet: WalletClient;
   publicClient: PublicClient;
@@ -96,30 +97,33 @@ export async function deployResolverStack(params: {
   const portalAddress = await deployMockPortal(deployerWallet, publicClient, underlying, ROLLUP_VERSION);
   // Resolution-only e2e: registration-by-deposit is not exercised, so no real RegistrationController is deployed —
   // `registerResolverOperatorAndUser` blesses the deployer EOA as a stand-in controller instead.
-  const { nameRegistry, accountMetadataRegistry, sipaFactory, sipaResolver } = await deployNameRegistryStack(
-    deployerWallet,
-    publicClient,
-    verifierAddress,
-    domainOwner.address,
-  );
   const forwardingTableAddress = await deployForwardingTable(deployerWallet, publicClient, {
     owner: deployer.address,
     rollupVersion: ROLLUP_VERSION,
     beneficiary: deployer.address,
-    rows: [{ token: underlying, portal: portalAddress, intents: DEFAULT_FORWARDING_TABLE_INTENTS }],
+    rows: [],
   });
-  const { depositSIPAImplementation } = await deploySIPAImplementations(deployerWallet, publicClient, {
-    sipaFactory,
-    forwardingTable: forwardingTableAddress,
-    nameRegistry,
+  const { nameRegistry, accountMetadataRegistry, depositSIPAFactory, registrationSIPAFactory, sipaResolver } =
+    await deployNameRegistryStack(
+      deployerWallet,
+      publicClient,
+      verifierAddress,
+      domainOwner.address,
+      forwardingTableAddress,
+    );
+  await addForwardingTableRow(deployerWallet, publicClient, forwardingTableAddress, {
+    token: underlying,
+    portal: portalAddress,
+    factories: defaultForwardingTableFees({ depositSIPAFactory, registrationSIPAFactory }),
   });
+  const depositSIPAImplementation = await readSIPAImplementation(publicClient, depositSIPAFactory);
   return {
     verifierAddress,
     portalAddress,
     forwardingTableAddress,
     nameRegistryAddress: nameRegistry,
     accountMetadataRegistryAddress: accountMetadataRegistry,
-    sipaFactoryAddress: sipaFactory,
+    depositSIPAFactoryAddress: depositSIPAFactory,
     sipaResolverAddress: sipaResolver,
     depositSIPAImplementation,
   };

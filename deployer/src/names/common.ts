@@ -161,7 +161,8 @@ function planResources(file: string): Json[] {
 }
 
 // The contracts a plan may deploy once. After that a new address would orphan what lives in them: every name and
-// account in the accounts contracts, and every SIPA address in the forwarding table. A change to them needs a new ID.
+// account in the accounts contracts, and every SIPA factory that pins the forwarding table. A change to them needs a
+// new ID.
 const permanentContracts: Partial<Record<NameProject, { ids: string[]; reason: string }>> = {
   accounts: {
     ids: ['contract:nameRegistry', 'contract:accountFactory'],
@@ -169,7 +170,7 @@ const permanentContracts: Partial<Record<NameProject, { ids: string[]; reason: s
   },
   'forwarding-table': {
     ids: ['contract:forwardingTable'],
-    reason: 'every SIPA address commits to the table, so a new table needs a new forwarding-table ID',
+    reason: 'every SIPA factory pins the table, so a new table needs a new forwarding-table ID',
   },
 };
 
@@ -253,25 +254,21 @@ export function verifyNamesRepeatPlan(args: string[]): void {
   console.log(`${project} repeat plan reuses every contract and call`);
 }
 
-// The calls that repoint an existing binding, and the variable holding the value they expect before the call. A
-// bless repoints its intent to a new implementation; the factory keeps blessing the earlier one.
+// The calls that repoint an existing binding, and the variable holding the value they expect before the call.
 export const repointableCalls: Record<NameProject, Record<string, string>> = {
   // A new AccountMetadataRegistry code repoints the NameRegistry to it. The records in the earlier registry stay there.
   accounts: { 'call:setAccountMetadataRegistry': 'previousAccountMetadataRegistry' },
   'name-core': {
     'call:setRegistrationController': 'previousRegistrationController',
     'call:setResolver': 'previousResolver',
-    'call:blessDepositSIPA': 'previousDepositSIPA',
-    'call:blessRegistrationSIPA': 'previousRegistrationSIPA',
-    'call:blessAddPasskeySIPA': 'previousAddPasskeySIPA',
   },
   'forwarding-table': {
     'call:setBeneficiary': 'previousBeneficiary',
   },
 };
 
-// The variable a repoint call expects its previous value in. Name-core has one deposit-config call for each
-// forwarding-table row, named after the row, and one sweep-gas-ceiling call for each row and intent.
+// The variable a repoint call expects its previous value in. Name-core has one deposit-config call for each row,
+// named after the row, and one sweep-gas-ceiling call for each row and SIPA type.
 export function repointVariable(project: NameProject, id: string): string | undefined {
   const fixed = repointableCalls[project][id];
   if (fixed) return fixed;

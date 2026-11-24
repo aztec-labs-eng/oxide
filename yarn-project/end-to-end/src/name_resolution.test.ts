@@ -1,18 +1,6 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import {
-  DEFAULT_FORWARDING_TABLE_INTENTS,
-  SipaIntent,
-  blessForwardingTable,
-  deployForwardingTable,
-  encodeDepositIntentData,
-  encodeResolve,
-  predictSIPA,
-  readResolverOperator,
-  readSIPAImplementation,
-  resolveWithProof,
-  setResolverOperator,
-} from '@oxide/l1-contracts';
+import { encodeDepositIntentData, encodeResolve, predictSIPA, resolveWithProof } from '@oxide/l1-contracts';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@oxide/resolver-lib/resolution.js';
 import { generateResolutionProof } from '@oxide/resolver-proof';
@@ -36,11 +24,9 @@ import {
   CIRCUIT_RESOLVER_PRIVATE_KEY,
   DEPLOYER_PRIVATE_KEY,
   DOMAIN_OWNER_PRIVATE_KEY,
-  MOCK_PORTAL_UNDERLYING,
   NAME,
   NAME_HASH,
   RESOLVER_OPERATOR_PUBLIC_KEY,
-  ROLLUP_VERSION,
   SECONDS_PER_DAY,
   USER_L2_ADDRESS,
   USER_PRIVATE_KEY,
@@ -79,11 +65,10 @@ describe('name resolution', () => {
     const deployerWallet = chain.walletFor(deployer);
 
     const {
-      portalAddress,
       forwardingTableAddress,
       nameRegistryAddress,
       accountMetadataRegistryAddress,
-      sipaFactoryAddress,
+      depositSIPAFactoryAddress,
       sipaResolverAddress,
     } = await deployResolverStack({
       deployerWallet,
@@ -138,18 +123,12 @@ describe('name resolution', () => {
     expect(generated.publicInputs[11]).toBe(bytes32(BigInt(day)));
 
     // The deposit intent is the recipient commitment alone; the SIPA address commits to its keccak.
-    const implementation = await readSIPAImplementation(publicClient, sipaFactoryAddress, SipaIntent.Deposit);
     const intentHash = keccak256(encodeDepositIntentData(recipientCommitment));
-    const predictedSipa = await predictSIPA(
-      publicClient,
-      sipaFactoryAddress,
-      implementation,
+    const predictedSipa = await predictSIPA(publicClient, depositSIPAFactoryAddress, {
       intentHash,
       recoveryCommitment,
-      ROLLUP_VERSION,
-      true,
-      forwardingTableAddress,
-    );
+      resweepable: true,
+    });
     const response = encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [
       bytesToHex(generated.proof),
       generated.publicInputs,
@@ -159,27 +138,5 @@ describe('name resolution', () => {
     const [sipa] = decodeAbiParameters(parseAbiParameters('address'), resolved);
 
     expect(sipa.toLowerCase()).toBe(predictedSipa.toLowerCase());
-
-    // Registry drift after the resolver predicted the SIPA: redemption must revert instead of returning an
-    // address that differs from the one the gateway derived.
-    //
-    // The operator moves to a new table that lists the same portal. The factory approves the table, so the resolver
-    // derives a SIPA for it and finds it differs. Rotating to a table that the factory did not approve reverts one gate
-    // earlier, on admission, and never reaches the comparison this is here to cover.
-    const rotatedTable = await deployForwardingTable(deployerWallet, publicClient, {
-      owner: deployer.address,
-      rollupVersion: ROLLUP_VERSION,
-      beneficiary: deployer.address,
-      rows: [{ token: MOCK_PORTAL_UNDERLYING, portal: portalAddress, intents: DEFAULT_FORWARDING_TABLE_INTENTS }],
-    });
-    await blessForwardingTable(deployerWallet, publicClient, sipaFactoryAddress, rotatedTable);
-    const operatorRecord = await readResolverOperator(publicClient, accountMetadataRegistryAddress, deployer.address);
-    await setResolverOperator(deployerWallet, publicClient, accountMetadataRegistryAddress, {
-      ...operatorRecord,
-      oxidePortal: rotatedTable,
-    });
-    await expect(
-      resolveWithProof(publicClient, sipaResolverAddress, response, offchainLookup.extraData),
-    ).rejects.toThrow('Resolver__SIPAMismatch');
   });
 });

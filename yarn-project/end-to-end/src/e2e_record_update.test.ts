@@ -360,10 +360,7 @@ async function expectRecordUpdated(
 /** The destination resolver resolves the account's name to the deposit SIPA of today's resolution. */
 async function expectDestinationResolves(
   harness: MetadataMigrationHarness,
-  fixture: Pick<
-    RecordMigrationFixture,
-    'recipient' | 'owner' | 'implementations' | 'forwardingTable' | 'record' | 'nameHash'
-  >,
+  fixture: Pick<RecordMigrationFixture, 'recipient' | 'owner' | 'record' | 'nameHash'>,
   accountIndex: number,
 ): Promise<void> {
   const { publicClient } = harness;

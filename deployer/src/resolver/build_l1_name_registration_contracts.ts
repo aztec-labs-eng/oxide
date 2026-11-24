@@ -29,6 +29,8 @@ export function buildL1NameRegistrationContracts(args: string[]): void {
       'src/periphery/RegistrationController.sol',
       'src/periphery/RegistrationSIPA.sol',
       'src/periphery/AddPasskeySIPA.sol',
+      'src/periphery/RegistrationSIPAFactory.sol',
+      'src/periphery/AddPasskeySIPAFactory.sol',
     ],
     l1,
   );

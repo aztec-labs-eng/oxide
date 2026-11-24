@@ -8,7 +8,7 @@ Do this once for each new deployment, in an environment that is already set up. 
 oxide-bridge:          # a Portal and its enclaves; no names
   seeds: [bridge factory, bridge]
 oxide-app:             # one bridge for each token, plus the name system
-  seeds: [bridge factory, one bridge for each token, name-core, forwarding table]
+  seeds: [bridge factory, one bridge for each token, forwarding table, name-core]
 ```
 
 ## 2. Choose a tag
@@ -23,15 +23,15 @@ brg-<row>-v5      the bridge of each row   oxide-app only, for example brg-dai-v
 flt-v5            fleet
 chn-v5            channel
 acc-v5            accounts                 oxide-app only
-nc-v5             name-core                oxide-app only
-ftb-v5            forwarding table         oxide-app only; its seed lists the rows
+nc-v5             name-core                oxide-app only; its seed lists the rows and their fees
+ftb-v5            forwarding table         oxide-app only; its seed names the beneficiary row
 rop-v5            resolver operator        oxide-app only
 fea-<key>-v5      a feature                optional; selected with features, for example fea-sky-v5
 fea-mig-<row>-v5  a migration feature      optional; one for each old Portal, for example fea-mig-dai-v5
 dep-v5            deployment
 ```
 
-An app's rows come from its forwarding-table seed. Override the bridge of a row with `bridge_ids`, for example `bridge_ids=susds=brg-susds-v4` to keep an existing sUSDS bridge.
+An app's rows come from the sweep fees of its name-core seed. Override the bridge of a row with `bridge_ids`, for example `bridge_ids=susds=brg-susds-v4` to keep an existing sUSDS bridge.
 
 Any ID can be overridden when you dispatch the run, for example to reuse the environment's existing accounts, or the fleet of the bridge factory. List the IDs already in use:
 
@@ -69,7 +69,7 @@ The owner of the PortalFactory is the environment's Portal owner (`PORTAL_OWNER`
 
 ## 4. Write the bridge seed
 
-Copy the example to the bridge's ID. An app has one bridge seed for each forwarding-table row:
+Copy the example to the bridge's ID. An app has one bridge seed for each row of its name-core seed:
 
 ```sh
 cd environments/deployments/seeds/<environment>/bridges
@@ -152,27 +152,42 @@ cp example.json nc-<tag>.json
 ```jsonc
 {
   "deployment": {
-    "feeTokenAddress": "0x…",        // the token registrations settle in; the forwarding table must list it
+    "feeTokenAddress": "0x…",        // the token registrations settle in; one row must hold it
     "feeTokenCodeHash": "0x…",
     "registrationMin": "…",          // the least a name registration must deposit
     "registrationFee": "…",          // charged for a name registration
-    "sweepGasCeilings": {            // the most gas that a deposit subsidy pays for one sweep, by intent
+    "sweepGasCeilings": {            // the most gas that a deposit subsidy pays for one sweep, by SIPA type
       "deposit": "…",
       "registration": "…",
       "add_passkey": "…"
-    }
+    },
+    "sweepFees": {                   // the fees of each SIPA type by row, in the row token's base units
+      "deposit": {
+        "dai": { "sweepTip": "…", "beneficiaryFee": "0" }  // the row key: 1 to 12 lowercase letters and digits
+      },
+      "registration": {
+        "dai": { "sweepTip": "…", "beneficiaryFee": "0" }
+      }
+    },
+    "droppedRegistrationFactories": [] // optional: registration factories that leave the controller whitelist; only when none of their SIPAs is pending
   }
 }
-// Amounts are in the fee token's base units.
-// Each intent that a forwarding-table row lists must have a sweep gas ceiling.
+// The registration amounts are in the fee token's base units.
+// Each SIPA type must have a sweep gas ceiling.
 // An add_passkey ceiling of 0 stops the add-passkey subsidy. The deposit and registration ceilings must be positive.
 // Changing a fee value later redeploys the registration controller under the same name-core ID.
 // Changing a sweep gas ceiling later sets it on each deposit subsidy; the subsidies stay.
+// The rows of sweepFees are the rows of the app. Each row gets a bridge from the run, and a bridge seed for each row must exist (step 4).
+// The relayer gets the sweep tip of each sweep. The fee token's row must list registration.
+// Only the beneficiary row of the forwarding table can charge a beneficiary fee.
+// Name-core writes the row of each token on the forwarding table, with the fees of its own SIPA factories.
+// A listed row keeps its Portal, and a listed factory keeps its fees. A change to them needs a new forwarding-table ID.
+// A new token, or a new SIPA factory of a listed token, joins the same table.
 ```
 
 ## 6. Write the forwarding-table seed (oxide-app only)
 
-The table lists one row for each token. Each row gets a bridge from the run, and a bridge seed for each row must exist (step 4).
+The table deploys before name-core, because each SIPA factory pins it. Its seed names the beneficiary row. Name-core writes the rows.
 
 ```sh
 cd environments/deployments/seeds/<environment>/forwarding-tables
@@ -181,21 +196,10 @@ cp example.json ftb-<tag>.json
 
 ```jsonc
 {
-  "beneficiaryRow": "dai",          // the beneficiary is the FPC funder of this row's bridge; only this row can charge a beneficiary fee
-  "rows": {
-    "dai": {                          // the row key: 1 to 12 lowercase letters and digits
-      "intents": {                    // the intents the row serves, and their fees in the row token's base units
-        "deposit": { "sweepTip": "…", "beneficiaryFee": "0" },
-        "registration": { "sweepTip": "…", "beneficiaryFee": "0" }
-      }
-    }
-  }
+  "beneficiaryRow": "dai"           // the beneficiary is the FPC funder of this row's bridge; only this row can charge a beneficiary fee
 }
-// The relayer gets the sweep tip of each sweep.
-// The fee token's row must list registration.
-// Under the same forwarding-table ID, you can add a row, add an intent to a row, or change the beneficiary row.
+// The beneficiary row is fixed for the forwarding-table ID, because the rows keep their fees for life.
 // When the FPC funder of the beneficiary row changes, the table follows it.
-// A listed row keeps its Portal and the fees of its listed intents. A change to them needs a new forwarding-table ID.
 ```
 
 Accounts and the resolver operator need no seed. The accounts owner is the environment's name owner. The resolver operator is `RESOLVER_OPERATOR`, which defaults to the name owner.

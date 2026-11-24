@@ -128,11 +128,11 @@ test('a first name-core takes the NameRegistry over from the name contracts that
   const deployed = readRecord(store, accountsUnit, store.addRecord(accountsUnit, 'acc-v2', accountsCandidate()));
   const { registrationController, resolver } = legacyNameCore;
 
+  // The earlier pipeline's controller is intent-keyed, so it hands over no whitelist.
   assert.deepEqual(handoverFrom(store, adopted, registrationController, resolver), {
-    setRegistrationController: registrationController,
-    setResolver: resolver,
+    calls: { setRegistrationController: registrationController, setResolver: resolver },
   });
-  assert.deepEqual(handoverFrom(store, adopted, hex('0', 40), hex('0', 40)), {});
+  assert.deepEqual(handoverFrom(store, adopted, hex('0', 40), hex('0', 40)), { calls: {} });
   // Only the pair the seed names: a moved controller or resolver changed outside the deployer.
   assert.throws(
     () => handoverFrom(store, adopted, registrationController, hex('9', 40)),

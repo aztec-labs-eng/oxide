@@ -9,7 +9,7 @@ import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
 import {INamePortal} from "./interfaces/INamePortal.sol";
 import {INameRegistry} from "./interfaces/INameRegistry.sol";
 import {IOxideAccountFactory} from "./interfaces/IOxideAccountFactory.sol";
-import {Intent, Intents} from "./Intent.sol";
+import {IForwardingTable} from "./interfaces/IForwardingTable.sol";
 import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
 import {IEntryPoint, PackedUserOperation} from "@openzeppelin/contracts/interfaces/draft-IERC4337.sol";
 import {ERC7821} from "@openzeppelin/contracts/account/extensions/draft-ERC7821.sol";
@@ -40,17 +40,18 @@ contract AddPasskeySIPA is SIPABase {
   INameRegistry public immutable NAME_REGISTRY;
   INamePortal public immutable NAME_PORTAL;
 
-  constructor(IOxideAccountFactory accountFactory, INameRegistry nameRegistry, INamePortal namePortal) {
+  constructor(
+    IOxideAccountFactory accountFactory,
+    INameRegistry nameRegistry,
+    INamePortal namePortal,
+    IForwardingTable table
+  ) SIPABase(table) {
     require(address(accountFactory) != address(0), Errors.AddPasskeySIPA__ZeroAccountFactory());
     require(address(nameRegistry) != address(0), Errors.AddPasskeySIPA__ZeroNameRegistry());
     require(address(namePortal) != address(0), Errors.AddPasskeySIPA__ZeroNamePortal());
     ACCOUNT_FACTORY = accountFactory;
     NAME_REGISTRY = nameRegistry;
     NAME_PORTAL = namePortal;
-  }
-
-  function INTENT() public pure override returns (Intent) {
-    return Intents.ADD_PASSKEY;
   }
 
   function _buildCallData(AccountMetadataRegistry registry, AddPasskeyIntent memory intent)
@@ -105,11 +106,10 @@ contract AddPasskeySIPA is SIPABase {
     override
     returns (Routing memory)
   {
-    Args memory args = _args();
-    require(!args.resweepable, Errors.AddPasskeySIPA__Resweepable());
+    require(!_args().resweepable, Errors.AddPasskeySIPA__Resweepable());
     address settledToken = ThreePoolLib.swapToDai(token);
     AddPasskeyIntent memory intent = abi.decode(intentData, (AddPasskeyIntent));
-    _checkIntent(intent, args.rollupVersion);
+    _checkIntent(intent, FORWARDING_TABLE.ROLLUP_VERSION());
 
     AccountMetadataRegistry registry = AccountMetadataRegistry(NAME_REGISTRY.accountMetadataRegistry());
     if (_isUserOpPending(intent)) {

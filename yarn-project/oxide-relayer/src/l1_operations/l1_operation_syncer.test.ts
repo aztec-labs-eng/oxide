@@ -9,7 +9,6 @@ import { TxHash } from '@aztec-labs/stdlib/tx';
 import {
   MAINNET_CHAIN_ID,
   MAINNET_DAI,
-  SipaIntent,
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
 } from '@oxide/l1-contracts';
@@ -655,14 +654,10 @@ function sipaDeploy(token: EthAddress) {
   return {
     ...sipaSweep(token),
     sipaFactory: EthAddress.random().toString() as Address,
-    intent: SipaIntent.Deposit,
     deployArgs: {
-      implementation: EthAddress.random().toString() as Address,
       intentHash: keccak256('0x1234'),
       recoveryCommitment: `0x${'77'.repeat(32)}` as Hex,
-      rollupVersion: 1n,
       resweepable: true,
-      forwardingTable: EthAddress.random().toString() as Address,
     },
   };
 }

@@ -3,7 +3,7 @@
   "rows": {
     "daiDepositFirstSweep": {
       "row": "dai",
-      "intent": "deposit",
+      "operation": "deposit",
       "deployed": true,
       "input": "dai",
       "idleDai": false,
@@ -12,7 +12,7 @@
     },
     "daiDepositResweep": {
       "row": "dai",
-      "intent": "deposit",
+      "operation": "deposit",
       "deployed": false,
       "input": "dai",
       "idleDai": false,
@@ -21,7 +21,7 @@
     },
     "daiDepositFirstSweepUsdc": {
       "row": "dai",
-      "intent": "deposit",
+      "operation": "deposit",
       "deployed": true,
       "input": "usdc",
       "idleDai": false,
@@ -30,7 +30,7 @@
     },
     "daiDepositResweepUsdc": {
       "row": "dai",
-      "intent": "deposit",
+      "operation": "deposit",
       "deployed": false,
       "input": "usdc",
       "idleDai": false,
@@ -39,7 +39,7 @@
     },
     "daiDepositFirstSweepUsdt": {
       "row": "dai",
-      "intent": "deposit",
+      "operation": "deposit",
       "deployed": true,
       "input": "usdt",
       "idleDai": false,
@@ -48,7 +48,7 @@
     },
     "daiDepositResweepUsdt": {
       "row": "dai",
-      "intent": "deposit",
+      "operation": "deposit",
       "deployed": false,
       "input": "usdt",
       "idleDai": false,
@@ -57,7 +57,7 @@
     },
     "daiRegistrationFirstSweep": {
       "row": "dai",
-      "intent": "registration",
+      "operation": "registration",
       "deployed": true,
       "input": "dai",
       "idleDai": false,
@@ -66,7 +66,7 @@
     },
     "daiRegistrationSweep": {
       "row": "dai",
-      "intent": "registration",
+      "operation": "registration",
       "deployed": false,
       "input": "dai",
       "idleDai": false,
@@ -75,7 +75,7 @@
     },
     "daiRegistrationFirstSweepUsdc": {
       "row": "dai",
-      "intent": "registration",
+      "operation": "registration",
       "deployed": true,
       "input": "usdc",
       "idleDai": false,
@@ -84,7 +84,7 @@
     },
     "daiRegistrationSweepUsdc": {
       "row": "dai",
-      "intent": "registration",
+      "operation": "registration",
       "deployed": false,
       "input": "usdc",
       "idleDai": false,
@@ -93,7 +93,7 @@
     },
     "daiRegistrationFirstSweepUsdt": {
       "row": "dai",
-      "intent": "registration",
+      "operation": "registration",
       "deployed": true,
       "input": "usdt",
       "idleDai": false,
@@ -102,7 +102,7 @@
     },
     "daiRegistrationSweepUsdt": {
       "row": "dai",
-      "intent": "registration",
+      "operation": "registration",
       "deployed": false,
       "input": "usdt",
       "idleDai": false,
@@ -111,7 +111,7 @@
     },
     "susdsDepositFirstSweep": {
       "row": "susds",
-      "intent": "deposit",
+      "operation": "deposit",
       "deployed": true,
       "input": "susds",
       "idleDai": false,
@@ -120,7 +120,7 @@
     },
     "susdsDepositResweep": {
       "row": "susds",
-      "intent": "deposit",
+      "operation": "deposit",
       "deployed": false,
       "input": "susds",
       "idleDai": false,
@@ -129,7 +129,7 @@
     },
     "steakusdcDepositFirstSweep": {
       "row": "steakusdc",
-      "intent": "deposit",
+      "operation": "deposit",
       "deployed": true,
       "input": "steakusdc",
       "idleDai": false,
@@ -138,7 +138,7 @@
     },
     "steakusdcDepositResweep": {
       "row": "steakusdc",
-      "intent": "deposit",
+      "operation": "deposit",
       "deployed": false,
       "input": "steakusdc",
       "idleDai": false,
@@ -147,7 +147,7 @@
     },
     "daiWithdrawalDai": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "dai",
       "gasShare": "none",
       "donated": "none",
@@ -156,7 +156,7 @@
     },
     "daiWithdrawalDaiDonated": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "dai",
       "gasShare": "none",
       "donated": "all",
@@ -165,7 +165,7 @@
     },
     "daiWithdrawalDaiGasShare": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "dai",
       "gasShare": "paid",
       "donated": "none",
@@ -174,7 +174,7 @@
     },
     "daiWithdrawalDaiGasShareDonated": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "dai",
       "gasShare": "paid",
       "donated": "all",
@@ -183,7 +183,7 @@
     },
     "daiWithdrawalDaiSkippedGasShare": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "dai",
       "gasShare": "skipped",
       "donated": "none",
@@ -192,7 +192,7 @@
     },
     "daiWithdrawalDaiSkippedGasShareDonated": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "dai",
       "gasShare": "skipped",
       "donated": "all",
@@ -201,7 +201,7 @@
     },
     "daiWithdrawalUsdc": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "usdc",
       "gasShare": "none",
       "donated": "none",
@@ -210,7 +210,7 @@
     },
     "daiWithdrawalUsdcDonated": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "usdc",
       "gasShare": "none",
       "donated": "all",
@@ -219,7 +219,7 @@
     },
     "daiWithdrawalUsdcGasShare": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "usdc",
       "gasShare": "paid",
       "donated": "none",
@@ -228,7 +228,7 @@
     },
     "daiWithdrawalUsdcGasShareDonated": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "usdc",
       "gasShare": "paid",
       "donated": "all",
@@ -237,7 +237,7 @@
     },
     "daiWithdrawalUsdcSkippedGasShare": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "usdc",
       "gasShare": "skipped",
       "donated": "none",
@@ -246,7 +246,7 @@
     },
     "daiWithdrawalUsdcSkippedGasShareDonated": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "usdc",
       "gasShare": "skipped",
       "donated": "all",
@@ -255,7 +255,7 @@
     },
     "daiWithdrawalUsdt": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "usdt",
       "gasShare": "none",
       "donated": "none",
@@ -264,7 +264,7 @@
     },
     "daiWithdrawalUsdtDonated": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "usdt",
       "gasShare": "none",
       "donated": "all",
@@ -273,7 +273,7 @@
     },
     "daiWithdrawalUsdtGasShare": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "usdt",
       "gasShare": "paid",
       "donated": "none",
@@ -282,7 +282,7 @@
     },
     "daiWithdrawalUsdtGasShareDonated": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "usdt",
       "gasShare": "paid",
       "donated": "all",
@@ -291,7 +291,7 @@
     },
     "daiWithdrawalUsdtSkippedGasShare": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "usdt",
       "gasShare": "skipped",
       "donated": "none",
@@ -300,7 +300,7 @@
     },
     "daiWithdrawalUsdtSkippedGasShareDonated": {
       "row": "dai",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "usdt",
       "gasShare": "skipped",
       "donated": "all",
@@ -309,7 +309,7 @@
     },
     "susdsWithdrawalSusds": {
       "row": "susds",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "susds",
       "gasShare": "none",
       "donated": "none",
@@ -318,7 +318,7 @@
     },
     "susdsWithdrawalSusdsDonated": {
       "row": "susds",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "susds",
       "gasShare": "none",
       "donated": "all",
@@ -327,7 +327,7 @@
     },
     "susdsWithdrawalSusdsSkippedGasShare": {
       "row": "susds",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "susds",
       "gasShare": "skipped",
       "donated": "none",
@@ -336,7 +336,7 @@
     },
     "susdsWithdrawalSusdsSkippedGasShareDonated": {
       "row": "susds",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "susds",
       "gasShare": "skipped",
       "donated": "all",
@@ -345,7 +345,7 @@
     },
     "steakusdcWithdrawalSteakusdc": {
       "row": "steakusdc",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "steakusdc",
       "gasShare": "none",
       "donated": "none",
@@ -354,7 +354,7 @@
     },
     "steakusdcWithdrawalSteakusdcDonated": {
       "row": "steakusdc",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "steakusdc",
       "gasShare": "none",
       "donated": "all",
@@ -363,7 +363,7 @@
     },
     "steakusdcWithdrawalSteakusdcSkippedGasShare": {
       "row": "steakusdc",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "steakusdc",
       "gasShare": "skipped",
       "donated": "none",
@@ -372,7 +372,7 @@
     },
     "steakusdcWithdrawalSteakusdcSkippedGasShareDonated": {
       "row": "steakusdc",
-      "intent": "withdrawal",
+      "operation": "withdrawal",
       "output": "steakusdc",
       "gasShare": "skipped",
       "donated": "all",

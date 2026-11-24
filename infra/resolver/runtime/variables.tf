@@ -25,7 +25,6 @@ variable "image_digest" {
 }
 variable "name_registry_address" { type = string }
 variable "resolver_address" { type = string }
-variable "sipa_factory_address" { type = string }
 variable "deposit_token_addresses" {
   type = list(string)
   validation {

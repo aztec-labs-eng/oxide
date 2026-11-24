@@ -3,7 +3,6 @@ pragma solidity >=0.8.27;
 
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
-import {SIPAFactory} from "@periphery/SIPAFactory.sol";
 import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {INamePortal} from "@periphery/interfaces/INamePortal.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
@@ -26,7 +25,6 @@ contract MetadataV2Registry is AccountMetadataRegistry {
 contract MetadataV2Controller is RegistrationController {
   constructor(
     INameRegistry nameRegistry,
-    SIPAFactory sipaFactory,
     IOxideAccountFactory accountFactory,
     INamePortal namePortal,
     IERC20 feeToken,
@@ -35,14 +33,7 @@ contract MetadataV2Controller is RegistrationController {
     address initialBeneficiary
   )
     RegistrationController(
-      nameRegistry,
-      sipaFactory,
-      accountFactory,
-      namePortal,
-      feeToken,
-      registrationMin,
-      registrationFee,
-      initialBeneficiary
+      nameRegistry, accountFactory, namePortal, feeToken, registrationMin, registrationFee, initialBeneficiary
     )
   {}
 

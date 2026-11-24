@@ -23,7 +23,6 @@ resource "aws_lambda_function" "gateway" {
       OXIDE_RESOLVER_PROXY_KIND             = "cloudfront"
       OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS  = var.name_registry_address
       OXIDE_RESOLVER_ADDRESS                = var.resolver_address
-      OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS   = var.sipa_factory_address
       OXIDE_RESOLVER_DEPOSIT_TOKENS         = join(",", var.deposit_token_addresses)
       OXIDE_RESOLVER_DB_SCHEMA              = var.db_schema
       OXIDE_RESOLVER_RATE_REQUESTS_PER_HOUR = tostring(var.requests_per_hour)

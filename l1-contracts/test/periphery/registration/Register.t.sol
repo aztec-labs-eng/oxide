@@ -4,7 +4,7 @@ import {RegistrationTestBase} from "./RegistrationTestBase.sol";
 import {NameRegistry} from "@periphery/NameRegistry.sol";
 import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
-import {DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
+import {DomainAuth, INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
 import {SignedTerms, R1Install} from "@periphery/interfaces/IRegistrationController.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {OxideAccount} from "@periphery/OxideAccount.sol";
@@ -14,6 +14,7 @@ import {Errors} from "@periphery/Errors.sol";
 import {ForwardingTableFixture, REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {RegistrationSIPAFactory} from "@periphery/RegistrationSIPAFactory.sol";
 
 contract RegisterTest is RegistrationTestBase {
   uint256 internal constant DEPOSIT = 100 ether;
@@ -24,15 +25,15 @@ contract RegisterTest is RegistrationTestBase {
   }
 
   function _switchToNewTableWithRegistrationBeneficiaryFee(uint128 beneficiaryFee) internal {
-    IForwardingTable.IntentFees[] memory intents = ForwardingTableFixture.standardIntents();
-    intents[1].beneficiaryFee = beneficiaryFee;
-    _switchToNewTable(intents);
-  }
-
-  function _switchToNewTable(IForwardingTable.IntentFees[] memory _intents) internal {
-    forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY, _intents);
+    forwardingTable = ForwardingTableFixture.deployWithoutRows(ROLLUP_VERSION, TABLE_BENEFICIARY);
+    registrationSIPAFactory = new RegistrationSIPAFactory(INameRegistry(address(nameRegistry)), forwardingTable);
+    IForwardingTable.FactoryFees[] memory fees = new IForwardingTable.FactoryFees[](1);
+    fees[0] = IForwardingTable.FactoryFees({
+      sipaFactory: address(registrationSIPAFactory), beneficiaryFee: beneficiaryFee, sweepTip: REGISTRATION_SWEEP_TIP
+    });
+    ForwardingTableFixture.listAndHandOver(forwardingTable, IOxidePortal(address(portal)), fees, OWNER);
     vm.prank(OWNER);
-    sipaFactory.blessTable(forwardingTable);
+    registrationController.setRegistrationFactory(address(registrationSIPAFactory), true);
   }
 
   function _sweepDefault() internal returns (SIPABase sipa, bytes memory registrationData) {
@@ -228,25 +229,6 @@ contract RegisterTest is RegistrationTestBase {
     DomainAuth memory realAuth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
     _sweepRegistration(sipa, registrationData, consent, realAuth, _noTerms());
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
-  }
-
-  function test_depositIntentDoesNotRegister() external {
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    SIPABase deposit = SIPABase(
-      sipaFactory.deploySIPA(
-        address(depositSIPAImplementation),
-        keccak256(registrationData),
-        _recoveryCommitment("recovery"),
-        ROLLUP_VERSION,
-        true,
-        forwardingTable
-      )
-    );
-    underlying.mint(address(deposit), DEPOSIT);
-
-    deposit.sweep(address(underlying), relayer, registrationData, "");
-    assertEq(nameRegistry.ownerOf(NAME_HASH), address(0));
-    assertFalse(metadataRegistry.hasUserRecord(defaultOwner));
   }
 
   function test_swappedRoutingKeysOnFundedSIPARevert() external {

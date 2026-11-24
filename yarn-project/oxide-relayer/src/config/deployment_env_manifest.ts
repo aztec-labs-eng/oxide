@@ -16,8 +16,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 /** The deployment-env-manifest fields the relayer uses for one deployment. */
 export interface DeploymentEnvManifestPublicConfig {
-  /** This deployment's Portal; SIPAs settle straight into it, and it is the key their implementations are
-   *  blessed under. */
+  /** This deployment's Portal; the forwarding table routes the SIPA sweeps of its token into it. */
   portal: EthAddress;
   l2Token: AztecAddress;
   token: EthAddress;

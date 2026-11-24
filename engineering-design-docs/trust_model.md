@@ -63,8 +63,8 @@
 - Sender RPC nodes can link SIPAs to recipients.
 - The party that chooses an Aztec node or a snapshot trusts it to serve honestly, and not to leak information about the queries made (e.g. what IP, timing of individual requests etc.),
 - TEE proxies can deny service but cannot forge signatures.
-- The forwarding-table owner cannot change a token and intent that the table already lists. A deposit address keeps its table, so these terms stay fixed for every deposit to it
-- The forwarding-table owner is trusted to choose the values for rows it lists later. Funds that wait at a SIPA address for an unlisted token or intent get the terms that the owner lists later.
+- The forwarding-table owner cannot change a token and fees that the table already lists.
+- The forwarding-table owner is trusted to choose the values for stuff it lists later. Funds that wait at a SIPA address for an unlisted token or intent get the terms that the owner lists later.
 
 ## Privacy, supply chain, and economics
 

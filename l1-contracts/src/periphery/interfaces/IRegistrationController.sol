@@ -17,7 +17,5 @@ struct R1Install {
 }
 
 interface IRegistrationController {
-  function SIPA_FACTORY() external view returns (address);
-
   function register(address token, uint256 balance, bytes calldata registrationData, bytes calldata proofs) external;
 }

@@ -9,6 +9,7 @@ import {DAI} from "@periphery/ThreePoolLib.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {MainnetForkFixture} from "@test/fork/MainnetForkFixture.sol";
@@ -32,12 +33,15 @@ abstract contract DaiRelayForkFixture is MainnetForkFixture, SweepGasFixture {
     super.setUp();
 
     portal = _buildPortal(address(DAI));
-    forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY);
     vm.prank(OWNER);
-    sipaFactory.blessTable(forwardingTable);
+    forwardingTable.addRow(address(DAI), IOxidePortal(address(portal)), _daiRowFees());
 
     ethUsdFeed = CHAINLINK_ETH_USD;
     chainlinkAggregator = IChainlinkProxy(address(CHAINLINK_ETH_USD)).aggregator();
+  }
+
+  function _daiRowFees() internal view virtual returns (IForwardingTable.FactoryFees[] memory) {
+    return ForwardingTableFixture.standardFees(sipaFactories);
   }
 
   function _setupInbox() internal virtual override(OxidePortalBase, SweepGasFixture) {

@@ -13,7 +13,7 @@ The resolver does not watch, broadcast or announce SIPAs. The recipient wallet d
 
 The per-`(IP, name)` rate limiter is enforced strictly: while its store is unreachable every resolve is refused (503) rather than admitted unchecked.
 
-The gateway refuses a name with 409 (outcome `undepositable_portal`) when the operator entry's forwarding table serves a rollup version other than the user record's, or when no deposit token has a table row whose portal is open on the canonical rollup. This stops payers from funding a SIPA on an old rollup.
+The gateway refuses a name with 409 (outcome `undepositable_portal`) when the forwarding table of the deposit SIPA factory serves a rollup version other than the user record's, or when no deposit token has a table row whose portal is open on the canonical rollup. This stops payers from funding a SIPA on an old rollup.
 
 The gateway answers 400 (outcome `invalid_request`) to a request whose `{data}` is not `resolve(bytes,bytes)` calldata that wraps `addr(bytes32)`, or whose POST body is not JSON `{sender, data}`. It does not log this answer at error level, so a scanner does not look like a gateway fault.
 
@@ -28,8 +28,7 @@ Which address the limiter buckets by depends on `OXIDE_RESOLVER_PROXY_KIND`, and
 | `OXIDE_RESOLVER_MODE` | no | `local` (default) / `gateway` |
 | `OXIDE_RESOLVER_PRIVATE_KEY`                            | yes               | circuit `resolverPrivateKey` (32-byte hex); its public key must be the one registered on-chain                                                                                                  |
 | `OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS`                  | yes               | NameRegistry contract address — record reads go through it                                                                                                                                      |
-| `OXIDE_RESOLVER_ADDRESS`                                | yes               | Resolver module this service answers for, and the only EIP-3668 sender the gateway accepts                                                                                                      |
-| `OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS`                   | yes               | SIPAFactory contract address (SIPA create2 prediction)                                                                                                                                          |
+| `OXIDE_RESOLVER_ADDRESS`                                | yes               | Resolver module this service answers for, and the only EIP-3668 sender the gateway accepts. The service predicts SIPAs on its `DEPOSIT_SIPA_FACTORY`                                                                                                                                                                                                                                                                                                                                                                    |
 | `OXIDE_RESOLVER_L1_RPC_URL`                             | yes               | L1 RPC                                                                                                                                                                                          |
 | `OXIDE_RESOLVER_DATA_DIR` | without `_DB_URL` | data directory of the LMDB store |
 | `OXIDE_RESOLVER_DEPOSIT_TOKENS` | yes | comma-separated ERC20s a SIPA may be funded with. The gateway refuses a name when no portal of these tokens is open |

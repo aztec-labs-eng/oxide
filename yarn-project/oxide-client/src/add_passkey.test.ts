@@ -36,7 +36,7 @@ const GAS_ESTIMATE = 300_000n;
 // The intrinsic gas of the account call of `buildFixedAddition`.
 const INTRINSIC_GAS = 27_644n;
 // The SIPA and the user operation hash of `buildFixedAddition`.
-const SIPA: Address = '0x817ca47c3c8Cc7E803c9F5bE4fE9A84b3660c7e6';
+const SIPA: Address = '0x4Eef6E31429980701ebcB5DB124A1431f21FB17A';
 const USER_OP_HASH: Hex = '0x5b42c103c2db842b59a118afd6f3c9e9c8a9952086fc84b743e85c6f9220e21d';
 
 const AUTH_KEYS: AuthKeyEntry[] = [
@@ -80,9 +80,7 @@ describe('findPasskey', () => {
 
 describe('buildAddPasskeySipa', () => {
   const args = {
-    sipaFactory: OWNER,
-    implementation: OWNER,
-    forwardingTable: OWNER,
+    addPasskeySIPAFactory: OWNER,
     metadataRegistry: OWNER,
     namePortal: OWNER,
     rollupVersion: 1n,
@@ -202,6 +200,7 @@ function factoryClient(
 ): PublicClient {
   const reads: Record<string, (read: ContractRead) => Promise<unknown>> = {
     getNonce: () => Promise.resolve(3n),
+    IMPLEMENTATION: () => Promise.resolve(IMPLEMENTATION),
     NAME_REGISTRY: () => Promise.resolve('0x00000000000000000000000000000000000000f4'),
     NAME_PORTAL: () => Promise.resolve(NAME_PORTAL),
     accountMetadataRegistry: () => Promise.resolve(METADATA_REGISTRY),
@@ -214,24 +213,15 @@ function factoryClient(
   } as unknown as PublicClient;
 }
 
-/** A factory that predicts the SIPA of its arguments, as the deployed factory does. */
+/** A factory that predicts the SIPA of its arguments from its implementation, as the deployed factory does. */
 function predictFromArgs({ address, args }: ContractRead): Promise<Address> {
-  const [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable, forwardingTable] = args as [
-    Address,
-    Hex,
-    Hex,
-    bigint,
-    boolean,
-    Address,
-  ];
+  const [intentHash, recoveryCommitment, resweepable] = args as [Hex, Hex, boolean];
   return Promise.resolve(
     computeSIPAAddress(address, {
-      implementation,
+      implementation: IMPLEMENTATION,
       intentHash,
       recoveryCommitment,
-      rollupVersion,
       resweepable,
-      forwardingTable,
     }),
   );
 }
@@ -244,9 +234,7 @@ async function buildFixedAddition(
   jest.spyOn(Fr, 'random').mockReturnValue(new Fr(5n));
   try {
     return await buildAddPasskeySipa(publicClient, {
-      sipaFactory: SIPA_FACTORY,
-      implementation: IMPLEMENTATION,
-      forwardingTable: '0x00000000000000000000000000000000000000f3',
+      addPasskeySIPAFactory: SIPA_FACTORY,
       metadataRegistry: METADATA_REGISTRY,
       namePortal: NAME_PORTAL,
       rollupVersion: 1n,

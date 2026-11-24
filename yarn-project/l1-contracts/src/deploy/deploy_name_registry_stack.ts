@@ -3,12 +3,14 @@ import type { Address, PublicClient, WalletClient } from 'viem';
 import { updateAccountMetadataRegistry, updateResolver } from '../name_registry.js';
 import { deployAccountMetadataRegistry } from './deploy_account_metadata_registry.js';
 import { deployNameRegistry } from './deploy_name_registry.js';
-import { deploySIPAFactory } from './deploy_sipa_factory.js';
+import { deployDepositSIPAFactory, deployRegistrationSIPAFactory } from './deploy_sipa_factory.js';
 import { deploySIPAResolver } from './deploy_sipa_resolver.js';
 
 /**
- * A fresh name-resolution stack: a new `NameRegistry` and a new `SIPAFactory`, the `AccountMetadataRegistry` and the
- * `SIPAResolver` module bound to `verifier`, with the new registry pointed at the last two.
+ * A fresh name-resolution stack: a new `NameRegistry`, the deposit and the registration SIPA factories on
+ * `forwardingTable`, the `AccountMetadataRegistry`, and the `SIPAResolver` module bound to `verifier` and to the deposit
+ * factory, with the new registry pointed at the metadata registry and the resolver. The table's owner lists the
+ * factories in its rows after this returns.
  *
  * Each pointer write goes to the registry this function deploys, and it goes unconditionally. A caller that must keep
  * a registry which an earlier generation still reads cannot come through here, because it decides each pointer
@@ -19,19 +21,32 @@ export async function deployNameRegistryStack(
   publicClient: PublicClient,
   verifier: Address,
   domainOwner: Address,
-): Promise<{ nameRegistry: Address; accountMetadataRegistry: Address; sipaFactory: Address; sipaResolver: Address }> {
+  forwardingTable: Address,
+): Promise<{
+  nameRegistry: Address;
+  accountMetadataRegistry: Address;
+  depositSIPAFactory: Address;
+  registrationSIPAFactory: Address;
+  sipaResolver: Address;
+}> {
   const deployer = walletClient.account?.address;
   if (!deployer) {
     throw new Error('walletClient has no account to deploy the NameRegistry stack from');
   }
 
   const nameRegistry = await deployNameRegistry(walletClient, publicClient, deployer, domainOwner);
-  const sipaFactory = await deploySIPAFactory(walletClient, publicClient, deployer);
+  const depositSIPAFactory = await deployDepositSIPAFactory(walletClient, publicClient, forwardingTable);
+  const registrationSIPAFactory = await deployRegistrationSIPAFactory(
+    walletClient,
+    publicClient,
+    nameRegistry,
+    forwardingTable,
+  );
   const accountMetadataRegistry = await deployAccountMetadataRegistry(walletClient, publicClient, nameRegistry);
-  const sipaResolver = await deploySIPAResolver(walletClient, publicClient, nameRegistry, sipaFactory, verifier);
+  const sipaResolver = await deploySIPAResolver(walletClient, publicClient, nameRegistry, depositSIPAFactory, verifier);
 
   await updateAccountMetadataRegistry(walletClient, publicClient, nameRegistry, accountMetadataRegistry);
   await updateResolver(walletClient, publicClient, nameRegistry, sipaResolver);
 
-  return { nameRegistry, accountMetadataRegistry, sipaFactory, sipaResolver };
+  return { nameRegistry, accountMetadataRegistry, depositSIPAFactory, registrationSIPAFactory, sipaResolver };
 }

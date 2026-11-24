@@ -12,28 +12,37 @@ Oxide is deployed as ten separate units. Every deploy leaves an immutable record
 | Channel | `chn-` | An L1 operation executor and an L2 broadcaster, on one L2 | `ensure-channel.yml` |
 | Accounts | `acc-` | The permanent name contracts: name registry, account metadata registry, account factory | `names-deploy.yml` |
 | Forwarding table | `ftb-` | The table that routes each token of a SIPA to its bridge's Portal | `names-deploy.yml` |
-| Name-core | `nc-` | The replaceable name contracts, the deposit address (SIPA) implementations, and the deposit subsidy of each forwarding-table row | `names-deploy.yml` |
+| Name-core | `nc-` | The replaceable name contracts, the deposit address (SIPA) factories, the rows of the forwarding table, and the deposit subsidy of each row | `names-deploy.yml` |
 | Resolver operator | `rop-` | The resolver gateway and its AWS stack | `resolver-provision.yml`, `names-deploy.yml` |
 | Relayer | `rly-` | Processes L1 operations and FPC funding for the Portals it serves | `relayer-deploy.yml` |
 | Feature | `fea-` | Contracts that serve bridges, or every Portal of the L2, and that are not part of a bridge, such as another withdrawal executor or an escrow factory | `feature-deploy.yml` |
 
 An eleventh kind, the **deployment** (`dep-`), ties the others together.
 
-Every unit has an ID: a prefix for its kind, then a tag, such as `brg-<tag>`. An ID is a lowercase DNS label of at most 32 characters. A deployment run takes one tag of 1 to 15 characters and gives every unit the default ID `<prefix>-<tag>`; each ID can be overridden. Many bridges share one bridge factory. The run gives the bridge factory to each bridge, and a bridge keeps its bridge factory for the life of its ID. A seed file does not name another unit: the run gives the unit IDs, and the published seed names them. An app deploys one bridge for each row of its forwarding table, with the default ID `brg-<row>-<tag>`. Relayers get their own IDs.
+Every unit has an ID: a prefix for its kind, then a tag, such as `brg-<tag>`. An ID is a lowercase DNS label of at most 32 characters. A deployment run takes one tag of 1 to 15 characters and gives every unit the default ID `<prefix>-<tag>`; each ID can be overridden. Many bridges share one bridge factory. The run gives the bridge factory to each bridge, and a bridge keeps its bridge factory for the life of its ID. A seed file does not name another unit: the run gives the unit IDs, and the published seed names them. An app deploys one bridge for each row of its name-core seed, with the default ID `brg-<row>-<tag>`. Relayers get their own IDs.
 
 ## Bridges and the forwarding table
 
-A bridge is one Portal for one token, so an app with several tokens has several bridges. A user's deposit address (SIPA) commits to a forwarding table, not to a Portal. The table has one row for each token: the bridge that receives the token, and the fees of each intent. A SIPA reads the row when it sweeps.
+A bridge is one Portal for one token, so an app with several tokens has several bridges. A user's deposit address (SIPA) commits to its SIPA factory, and each SIPA factory pins one forwarding table, not a Portal. The table has one row for each token: the bridge that receives the token, and the fees of each SIPA factory. A SIPA reads the row with its own factory when it sweeps. A contract that trusts a SIPA factory thus also trusts the table of that factory.
+
+The table deploys before name-core, because each SIPA factory takes the table address as a constructor input. The table unit deploys the table with no rows and sets its beneficiary. The beneficiary is the FPC funder of the bridge of one row, the beneficiary row, which the table seed names. Only that row can charge a beneficiary fee, because the FPC funder converts only its own token. When that bridge gets a new FPC funder, the table beneficiary follows it. The beneficiary row is fixed for the table ID, because the rows keep their fees for life.
+
+Name-core deploys one SIPA factory for each SIPA type, pinned to the table. Before the apply, name-core writes the row of each token on the table, with the fees of its own factories at the addresses that the factory pins give. So the table lists a factory before the NameRegistry points at a contract that trusts it. The fees come from the name-core seed, and the bridge of each row comes from the bridge records of the run. Name-core also adds the FPC funder of the fee token's row as a registration beneficiary, and deploys the deposit subsidy of each row. Each deposit subsidy pays only the sweeps that the channel's executor relays, and takes that executor as a constructor input. Thus name-core binds the channel on the table's L2.
 
 The table is append-only:
-- A revision can add a row, add an intent to a row, or change the beneficiary. The table and every deposit address stay the same.
-- The beneficiary is the FPC funder of the bridge of one row, the beneficiary row. Only that row can charge a beneficiary fee, because the FPC funder converts only its own token. When that bridge gets a new FPC funder, the table beneficiary follows it.
-- A listed row keeps its Portal and the fees of its listed intents. The deployer stops a run that would change them.
-- A new bridge for a listed token (for example after a new PCR0), a new fee for a listed intent, new table code, or a new L2 needs a new table. Users then get new deposit addresses. The old table stays approved, so its SIPAs still sweep to the old Portals.
+- A name-core revision can add a row for a new token, or add its new factories to a listed row. The table, the SIPA factories and the deposit addresses stay the same when only rows join.
+- A listed row keeps its Portal, and a listed factory keeps its fees. The deployer stops a run that would change them before it deploys anything.
+- A new bridge for a listed token (for example after a new PCR0), a new fee for a listed factory, new table code, or a new L2 needs a new table, and so new SIPA factories in a name-core revision. Users then get new deposit addresses. The SIPAs of the old factories still sweep through the old table to the old Portals.
 
-The rows come from the table seed, which holds the fees, and from the bridge records of the run, which name the bridge of each row.
+### Registration factory whitelist
 
-Name-core serves the table. It approves the table on its SIPA factory, adds the FPC funder of the fee token's row as a registration beneficiary, and deploys the deposit subsidy of each row. These calls write to name-core's own contracts, so name-core follows each table revision. Each deposit subsidy pays only the sweeps that the channel's executor relays, and takes that executor as a constructor input. Thus name-core binds the channel on the table's L2.
+The registration controller accepts the registration SIPAs of the factories on its whitelist. A registration SIPA calls the controller that the NameRegistry points at when it sweeps, so the whitelist keeps the factories of the registrations that are not swept yet.
+
+- The whitelist is the previous whitelist, plus the current registration factory, minus the factories in `droppedRegistrationFactories` of the name-core seed. The previous whitelist is the whitelist of the last record of the name-core ID. A new name-core ID on existing accounts takes the whitelist of the name-core that it takes the NameRegistry over from. A previous record without a whitelist adds nothing.
+- The NameRegistry owner manages the whitelist; the controller has no owner of its own. Its constructor does not take a registration factory, so a new registration factory does not redeploy the controller. The owner allows each factory of the whitelist, and removes the dropped ones, in the same apply and before the NameRegistry points at the controller. Thus a pending SIPA of an earlier factory never meets a controller whose whitelist rejects it.
+- The whitelist does not keep the registration terms. A pending SIPA commits to its fee, and a new controller checks that fee against its own terms. After a change to `registrationFee`, a pending SIPA with the earlier fee settles only with terms at that fee that the domain owner signs. A higher `registrationMin` can also refuse a pending SIPA.
+- Drop a factory only when none of its SIPAs is pending.
+- The name-core record holds the whitelist.
 
 A **host release** (`enc-`) is one enclave build: its image, its host bundle and its PCR0. It is not a unit and it has no links. A new bridge factory takes the host release of its Deploy Oxide run, and its TeeRegistry accepts only that PCR0. A fleet can run any host release that has the same PCR0.
 
@@ -41,7 +50,7 @@ A **host release** (`enc-`) is one enclave build: its image, its host bundle and
 
 A bridge always deploys one `PlainWithdrawalExecutor` and one `StablecoinWithdrawalExecutor`, with the same withdrawal fee. Each executor has its own withdrawal subsidy, and the bridge seed has a withdrawal pricing for each of the two subsidies. The plain withdrawal executor creates its subsidy, which also gets the refund pricing. The stablecoin withdrawal executor's subsidy is a contract of the bridge's Etherplan project. It pays the withdrawals that a contract with the code of the `OperationExecutor` relays. Thus a bridge needs no channel, and the compose step checks that this subsidy trusts the channel's executor. The plain withdrawal executor is the default executor of the Portal: withdrawals with the plain payload, the refund flows and the escrow withdrawals use it. A wallet that sends the stablecoin payload names the stablecoin withdrawal executor. The manifest names it in `stablecoinWithdrawalExecutor`, and its subsidy in `stablecoinWithdrawalSubsidy`, of each bridge whose revision deployed them. The Portal does not bind an executor, so other executors can serve the same Portal. A feature deploys those contracts, and other contracts that serve bridges, such as escrow factories. A contract that serves more than one Portal, such as an escrow factory that moves funds from one Portal to another, or an executor that any Portal can name, is a feature.
 
-A feature seed names an Etherplan project under `etherplan/features/<project>/`, the L2, the bridges that the contracts bind, and the other variables of the project. The seed binds each role to a bridge key, not to a bridge ID. In an app, a key is a forwarding-table row. In an oxide-bridge deployment, the input `bridge_key` gives the key of its bridge. The run gives the bridge ID of each key, so one seed serves the bridges of each deployment:
+A feature seed names an Etherplan project under `etherplan/features/<project>/`, the L2, the bridges that the contracts bind, and the other variables of the project. The seed binds each role to a bridge key, not to a bridge ID. In an app, a key is a row of the name-core seed. In an oxide-bridge deployment, the input `bridge_key` gives the key of its bridge. The run gives the bridge ID of each key, so one seed serves the bridges of each deployment:
 
 ```jsonc
 // environments/deployments/seeds/<environment>/features/fea-<key>-<tag>.json
@@ -133,8 +142,8 @@ A record names the records it was built on. Those are its links.
 | Channel | L2 rollup version, L1 executor, L2 broadcaster | None |
 | Fleet | Its bridge factory | Bridge factory: any revision, fixed |
 | Accounts | Owner and domain owner | None |
-| Forwarding table | Owner, L2 rollup version, first beneficiary, table address, the Portal and listed fees of each row | The bridge of each row: any revision |
-| Name-core | Its accounts, first registration beneficiary | Accounts: any revision, fixed. Forwarding table: exact. Channel: any revision |
+| Forwarding table | Owner, L2 rollup version, first beneficiary, table address, beneficiary row | The bridge of the beneficiary row: any revision |
+| Name-core | Its accounts, first registration beneficiary | Accounts: any revision, fixed. Forwarding table: any revision. The bridge of each row: any revision. Channel: any revision |
 | Resolver operator | Its accounts, operator address | Accounts: any revision, fixed. Name-core: exact. Forwarding table and channel: any revision |
 | Relayer | L1 chain, L2 rollup version | None |
 | Feature | Etherplan project, L1 chain, L2 rollup version | The bridge of each role: any revision, fixed |
@@ -160,7 +169,7 @@ oxide-bridge:          # published to bridges/
   - channel            # optional; with one, also listed in releases.json
   - features           # optional; each binds only bridges of the deployment
 oxide-app:             # published to apps/ and releases.json
-  - bridges            # one for each forwarding-table row, all on one bridge factory
+  - bridges            # one for each row of the name-core seed, all on one bridge factory
   - fleet
   - channel
   - accounts
@@ -192,11 +201,12 @@ https://<domain>/v<major>/<environment>/
 ```
 
 - Schema 5: each deployment lists its bridges, one for each Portal. The bridge holds the Portal's fields; the deployment holds the fields its bridges share.
+- An app names the SIPA factory of each type in `depositSIPAFactory`, `registrationSIPAFactory` and `addPasskeySIPAFactory`, and the implementation of each in `depositSIPAImplementation`, `registrationSIPAImplementation` and `addPasskeySIPAImplementation`.
 - Each bridge in a newly composed deployment includes `l2TokenImmutables` from its receipt's `l2Deployment.immutables`: `portal`, `teeRegistry`, `name`, `symbol`, `decimals`, and `maxNoteAmount`. Addresses are hex strings, `decimals` is a number, and `maxNoteAmount` is a decimal string. Earlier entries can omit this field; compose and publish the deployment again to add it.
 - A bridge that stays in a later deployment is listed under each of them. Readers serve each Portal once.
 - A deployment can gain a channel or move to another channel, but never lose its channel. A bridge deployment's bridge never changes.
 - A deployment can gain features but never lose one: withdrawals and escrows name their contracts. A deployment with features lists them under `features`.
-- An app can gain bridges, one for each new forwarding-table row, but never lose one or change one. A new bridge for a row is a new deployment. Wallets use the latest deployment for deposits; the earlier ones stay listed for withdrawals and refunds.
+- An app can gain bridges, one for each new row, but never lose one or change one. A new bridge for a row is a new deployment. Wallets use the latest deployment for deposits; the earlier ones stay listed for withdrawals and refunds.
 - So a deployment ID changes only when a Portal would move or leave, because that needs a migration. A new forwarding table or a new channel is a revision of the same deployment.
 - A new revision of a deployment replaces its object in each public file. The object keeps the earlier values in `revisions`, oldest first. Each revision holds the `updatedAt` and `gitSha` of the replaced object and the values that the new revision overwrote or removed, in the shape of the entry. A changed bridge holds its `bridgeId`, and its `key` when it has one. Added values are not recorded, so a revision that only adds values does not add an item. The publisher compares each new object with the stored public object, so a catalog revision that was not published is merged into the next one.
 - Apps are meant to read `apps/current.json`; that is not wired up yet.
@@ -209,7 +219,7 @@ https://<domain>/v<major>/<environment>/
 The jobs and their order are in [Runbook: deploy Oxide](runbook-deploy-oxide.md#2-what-runs).
 
 - **Enclave build:** the run builds the enclave and publishes a host release. No bridge is necessary for it.
-- **Bridges:** an app deploys the bridge of each forwarding-table row, one at a time. Then the forwarding table writes the rows, and name-core approves the table and deploys the subsidies.
+- **Bridges:** an app deploys the bridge of each row, one at a time. Then the forwarding table deploys, and name-core deploys the SIPA factories pinned to it, writes the rows on the table and deploys the subsidies.
 - **Features:** the run deploys each feature that the `features` input selects, one at a time, after the bridges.
 - **Bridge factory:** the run deploys the bridge factory that the bridge seeds name. It skips this step when that factory already has a record.
 - **Bridge factory:** a new bridge factory deploys the TeeRegistry with the PCR0 of the run's host release, with no approval step. The TeeRegistry accepts that PCR0 for the life of the factory, and enclave registration on it needs no approval. A PCR0 that no enclave gives shows at once: no enclave of the fleet can register.

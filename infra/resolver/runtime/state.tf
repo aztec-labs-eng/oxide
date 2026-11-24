@@ -30,7 +30,7 @@ resource "terraform_data" "input_guardrails" {
     }
     precondition {
       condition = alltrue([
-        for address in [var.name_registry_address, var.resolver_address, var.sipa_factory_address] :
+        for address in [var.name_registry_address, var.resolver_address] :
         can(regex("^0x[0-9a-fA-F]{40}$", address))
       ])
       error_message = "L1 addresses must be 20-byte hex."

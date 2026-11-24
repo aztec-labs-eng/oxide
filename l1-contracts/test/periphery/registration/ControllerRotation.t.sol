@@ -4,11 +4,13 @@ pragma solidity >=0.8.27;
 import {RegistrationTestBase} from "./RegistrationTestBase.sol";
 import {RegistrationController} from "@periphery/RegistrationController.sol";
 import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
-import {SIPAFactory} from "@periphery/SIPAFactory.sol";
+import {RegistrationSIPAFactory} from "@periphery/RegistrationSIPAFactory.sol";
 import {SIPABase} from "@periphery/SIPABase.sol";
 import {INameRegistry, DomainAuth} from "@periphery/interfaces/INameRegistry.sol";
-import {R1Install} from "@periphery/interfaces/IRegistrationController.sol";
+import {R1Install, SignedTerms} from "@periphery/interfaces/IRegistrationController.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
+import {REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 
 contract ControllerRotationTest is RegistrationTestBase {
   uint256 internal constant NEXT_MIN = 200 ether;
@@ -16,12 +18,26 @@ contract ControllerRotationTest is RegistrationTestBase {
   address internal nextBeneficiary = makeAddr("nextBeneficiary");
 
   function _rotate() internal returns (RegistrationController next) {
-    sipaFactory = new SIPAFactory(OWNER);
-    registrationSIPAImplementation = new RegistrationSIPA(INameRegistry(address(nameRegistry)));
-    next = _deployController(NEXT_MIN, NEXT_FEE, nextBeneficiary);
+    return _rotate(NEXT_MIN, NEXT_FEE, nextBeneficiary, false);
+  }
+
+  function _rotate(uint256 registrationMin, uint256 registrationFee, address beneficiary, bool keepTheOldFactory)
+    internal
+    returns (RegistrationController next)
+  {
+    address oldFactory = address(registrationSIPAFactory);
+    registrationSIPAFactory = new RegistrationSIPAFactory(INameRegistry(address(nameRegistry)), forwardingTable);
+    registrationSIPAImplementation = RegistrationSIPA(registrationSIPAFactory.IMPLEMENTATION());
+    next = _deployController(registrationMin, registrationFee, beneficiary);
+    IForwardingTable.FactoryFees[] memory fees = new IForwardingTable.FactoryFees[](1);
+    fees[0] = IForwardingTable.FactoryFees({
+      sipaFactory: address(registrationSIPAFactory), beneficiaryFee: 0, sweepTip: REGISTRATION_SWEEP_TIP
+    });
     vm.startPrank(OWNER);
-    sipaFactory.blessImplementation(address(registrationSIPAImplementation));
-    sipaFactory.blessTable(forwardingTable);
+    if (keepTheOldFactory) {
+      next.setRegistrationFactory(oldFactory, true);
+    }
+    forwardingTable.addFactories(address(underlying), fees);
     nameRegistry.updateRegistrationController(address(next));
     vm.stopPrank();
   }
@@ -67,5 +83,37 @@ contract ControllerRotationTest is RegistrationTestBase {
     otherSipa.sweep(address(underlying), relayer, otherData, proofs);
     assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
     assertEq(underlying.balanceOf(address(otherSipa)), NEXT_MIN + NEXT_FEE);
+  }
+
+  function test_aNewControllerWithTheSameTermsRegistersAPendingSIPAOfAnAllowedOldFactory() public {
+    bytes memory data = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(data, REGISTRATION_MIN + REGISTRATION_FEE);
+    bytes memory consent = _consentSig(bootstrapKey, data);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
+    _rotate(REGISTRATION_MIN, REGISTRATION_FEE, FEE_BENEFICIARY, true);
+
+    _sweepRegistration(sipa, data, consent, auth, _noTerms());
+    assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
+    assertEq(underlying.balanceOf(address(sipa)), 0);
+  }
+
+  function test_aNewFeeRejectsAPendingSIPAOfAnAllowedOldFactoryUntilTheDomainOwnerSignsItsFee() public {
+    bytes memory data = _registrationData(NAME_HASH, defaultOwner);
+    SIPABase sipa = _deployAndFund(data, REGISTRATION_MIN + REGISTRATION_FEE);
+    bytes memory consent = _consentSig(bootstrapKey, data);
+    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, block.timestamp + 1 days);
+    registrationController = _rotate(REGISTRATION_MIN, NEXT_FEE, FEE_BENEFICIARY, true);
+
+    vm.expectRevert(
+      abi.encodeWithSelector(Errors.RegistrationController__FeeMismatch.selector, REGISTRATION_FEE, NEXT_FEE)
+    );
+    _sweepRegistration(sipa, data, consent, auth, _noTerms());
+    assertEq(underlying.balanceOf(address(sipa)), REGISTRATION_MIN + REGISTRATION_FEE);
+
+    SignedTerms memory terms =
+      _signedTerms(NAME_HASH, defaultOwner, REGISTRATION_FEE, REGISTRATION_MIN, nextNonce++, block.timestamp + 1 days);
+    _sweepRegistration(sipa, data, consent, auth, terms);
+    assertEq(nameRegistry.ownerOf(NAME_HASH), defaultOwner);
+    assertEq(underlying.balanceOf(address(sipa)), 0);
   }
 }
