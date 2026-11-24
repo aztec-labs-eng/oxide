@@ -94,6 +94,8 @@ export const skippedDepositWarning = 'funded-deposit-smoke-skipped';
 // The warning an app entry carries while its names smoke did not run, because the environment holds no key of the
 // accounts' domain owner, so the smoke could not register its test name.
 export const skippedNamesWarning = 'names-smoke-skipped';
+// The reason a smoke gives for a deposit step that it skipped because nothing broadcasts the funded SIPA on L2.
+export const noSipaBroadcasterReason = 'no-sipa-broadcaster';
 
 // The fields of one bridge of a deployment: its Portal, its token and the periphery bound to that Portal.
 export type BridgeFields = {
@@ -997,8 +999,9 @@ async function liveChannel(records: Records, rpc: string, node: ReturnType<typeo
 // row moves name-core, and a new bridge for a listed row moves the forwarding table, so they stand for the bridges.
 const smokeRoles = ['accounts', 'nameCore', 'forwardingTable', 'operator'] as const;
 
-// The funded-deposit step of a smoke: `passed` carries the sweep evidence; `skipped` means no relayer served the
-// Portal when the smoke ran, so the step has not been exercised yet.
+// The funded-deposit step of a smoke: `passed` carries the sweep evidence; `skipped` means the step has not been
+// exercised yet. Its reason says why: `no-serving-relayer` when no relayer served the Portal, `no-sipa-broadcaster`
+// when nothing broadcasts the funded SIPA on L2.
 export type DepositStatus = 'passed' | 'skipped';
 
 export function depositStatus(smoke: Json): DepositStatus {
@@ -1018,6 +1021,11 @@ export function namesSkipped(smoke: Json): boolean {
   return true;
 }
 
+// Whether a serving relayer can let the deposit step pass. It cannot when nothing broadcasts the funded SIPA on L2.
+function skippedForRelayer(smoke: Json): boolean {
+  return record(smoke.fundedDeposit, 'funded-deposit exercise').reason !== noSipaBroadcasterReason;
+}
+
 // The warnings an entry carries for its smoke evidence.
 export function smokeWarnings(smoke: Json | undefined): string[] {
   if (!smoke) return [];
@@ -1026,15 +1034,15 @@ export function smokeWarnings(smoke: Json | undefined): string[] {
 }
 
 // Whether an app entry needs fresh smoke evidence: it has none yet, a deposit-path unit moved since it ran, or its
-// deposit step was skipped and a relayer serves the Portal now. A repeat skip changes nothing in the entry,
-// so it publishes no revision; a pass clears the warning and does.
+// deposit step was skipped for want of a relayer and a relayer serves the Portal now. A repeat skip changes nothing
+// in the entry, so it publishes no revision; a pass clears the warning and does.
 export function smokeRequired(store: Store, records: Records, serving: ServingRelayer | null = null): boolean {
   if (!records.nameCore) return false;
   const current = readCurrent(store, entryUnit, records.request.deploymentId);
   if (!current?.record.smoke) return true;
   const smoke = record(current.record.smoke, 'entry smoke');
   // A relayer cannot help a skipped names smoke; it runs again when a deposit-path unit moves.
-  if (depositStatus(smoke) === 'skipped' && serving && !namesSkipped(smoke)) return true;
+  if (depositStatus(smoke) === 'skipped' && serving && !namesSkipped(smoke) && skippedForRelayer(smoke)) return true;
   return smokeRoles.some(role => {
     const ref = records.request[role];
     return !ref || !sameRef(smoke[role] as CatalogRef | undefined, ref);
@@ -1059,7 +1067,7 @@ function l1Receipt(rpc: string, hash: string, to: string): Json {
 }
 
 // Checks smoke evidence against the entry's units and the chain: the test name, the CCIP proof through the
-// operator's gateway and, when the deposit step ran, the watcher's L2 broadcast and the L1 sweep through this
+// operator's gateway and, when the deposit step ran, the L2 broadcast of the sweep and the L1 sweep through this
 // entry's channel executor into the fee token's Portal. Whichever relayer swept it is a note in the evidence, not a
 // check.
 export async function verifySmokeEvidence(records: Records, evidence: Json, rpc: string): Promise<void> {
@@ -1145,7 +1153,7 @@ export async function verifySmokeEvidence(records: Records, evidence: Json, rpc:
   requireValue(
     [TxStatus.CHECKPOINTED, TxStatus.PROVEN, TxStatus.FINALIZED].includes(l2Receipt.status as TxStatus) &&
       l2Receipt.executionResult === TxExecutionResult.SUCCESS,
-    'the watcher broadcast is not a checkpointed, successful L2 transaction',
+    'the L2 broadcast of the sweep is not a checkpointed, successful L2 transaction',
   );
 }
 
