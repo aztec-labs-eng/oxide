@@ -1,3 +1,3 @@
 export * from './config.js';
-export { SIPAState, type ResolutionRecord, type ResolverStore } from './resolver_store.js';
-export * from './resolver_service.js';
+export type { ResolverStore } from './resolver_store.js';
+export { type RunningGatewayService, runGateway } from './gateway_runner.js';

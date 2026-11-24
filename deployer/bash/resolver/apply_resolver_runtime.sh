@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -ne 6 ]]; then
-  echo 'usage: apply_resolver_runtime VAR_FILE BACKEND_FILE CONTRACTS_JSON IMAGE_JSON CHANNEL_JSON OUTPUT_JSON' >&2
+if [[ $# -ne 5 ]]; then
+  echo 'usage: apply_resolver_runtime VAR_FILE BACKEND_FILE CONTRACTS_JSON IMAGE_JSON OUTPUT_JSON' >&2
   exit 2
 fi
 
@@ -15,15 +15,12 @@ var_file=$(realpath "$1")
 backend_file=$(realpath "$2")
 contracts_file=$(realpath "$3")
 image_file=$(realpath "$4")
-channel_file=$(realpath "$5")
-output_file=$6
+output_file=$5
 project="$root/infra/resolver/runtime"
 
 registry=$(jq -er '.nameRegistryAddress' "$contracts_file")
 resolver=$(jq -er '.resolverAddress' "$contracts_file")
 digest=$(jq -er '.digest' "$image_file")
-executor=$(jq -er '.executor.address | select(test("^0x[0-9A-Fa-f]{40}$"))' "$channel_file")
-broadcaster=$(jq -er '.broadcaster.address | select(test("^0x[0-9A-Fa-f]{64}$"))' "$channel_file")
 
 umask 077
 plan=$(mktemp)
@@ -40,8 +37,6 @@ terraform -chdir="$project" plan -input=false -var-file="$var_file" \
   -var="foundation_state_bucket=$RESOLVER_STATE_BUCKET" \
   -var="name_registry_address=$registry" \
   -var="resolver_address=$resolver" \
-  -var="operation_executor_address=$executor" \
-  -var="broadcaster_address=$broadcaster" \
   -var="image_digest=$digest" \
   -out="$plan"
 if [[ -n ${NAMES_PLAN_DIR:-} && -n ${NAMES_RELEASE_BUCKET:-} ]]; then
