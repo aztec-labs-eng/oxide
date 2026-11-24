@@ -34,6 +34,7 @@ import { publishRootRecords } from './deployment/publish_root_records.js';
 import { buildFeatureL1Contracts, checkFeaturePlan, featurePinsCommand } from './feature/feature_pins.js';
 import { prepareFeatureInputs } from './feature/prepare_feature_inputs.js';
 import { root, subprocesses } from './lib/commands.js';
+import { rememberPointers } from './lib/unit_record.js';
 import { selectL2 } from './lib/l2.js';
 import { fundL1Key, fundL2Account } from './lib/operations_funder.js';
 import { fetchCatalogObject, publishCatalogArtifact } from './lib/s3_catalog_store.js';
@@ -219,6 +220,7 @@ if (command === 'help' && args.length === 0) {
   process.exitCode = result.status ?? 1;
 } else {
   const started = Date.now();
+  rememberPointers();
   try {
     await commands[command]!(args);
   } catch (error) {
