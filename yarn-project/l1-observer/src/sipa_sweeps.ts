@@ -4,7 +4,7 @@ import { createLogger } from '@aztec-labs/foundation/log';
 import { DepositSubsidyAbi } from '@oxide/l1-contracts/abis/DepositSubsidy.js';
 import { ISIPAFactoryAbi } from '@oxide/l1-contracts/abis/ISIPAFactory.js';
 import { SIPAAbi } from '@oxide/l1-contracts/abis/SIPA.js';
-import { depositPayoutTokenFor } from '@oxide/l1-contracts/deposit_tokens.js';
+import { depositPayoutPerSentFor, depositPayoutTokenFor } from '@oxide/l1-contracts/deposit_tokens.js';
 import { readForwardingTableRow } from '@oxide/l1-contracts/forwarding_table.js';
 import { predictSIPA } from '@oxide/l1-contracts/sipa_factory.js';
 import {
@@ -283,7 +283,7 @@ async function readSweepCharges(client: PublicClient, sweep: SipaSweepTarget, ch
     return 0n;
   }
   const charges = row.sweepTip + row.beneficiaryFee;
-  return payout.equals(sent) ? charges : charges / 10n ** 12n;
+  return charges / depositPayoutPerSentFor(chainId, sent);
 }
 
 async function sweepRouting(

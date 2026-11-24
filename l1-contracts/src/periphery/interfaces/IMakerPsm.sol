@@ -20,4 +20,8 @@ interface IMakerPsm {
   // solhint-disable-next-line oxide/no-comments
   // Buys `_gemAmt` gem for `_usr` with stablecoin pulled from the caller, at 1:1 plus the tout fee.
   function buyGem(address _usr, uint256 _gemAmt) external returns (uint256);
+
+  // solhint-disable-next-line oxide/no-comments
+  // Sells `_gemAmt` gem from the caller for stablecoin paid to `_usr`, at 1:1 less the tin fee.
+  function sellGem(address _usr, uint256 _gemAmt) external returns (uint256);
 }

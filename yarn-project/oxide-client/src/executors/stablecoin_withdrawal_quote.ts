@@ -2,6 +2,7 @@
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { StablecoinWithdrawalExecutorAbi } from '@oxide/l1-contracts/artifacts.js';
+import { MAINNET_WETH } from '@oxide/l1-contracts/deposit_tokens.js';
 import { encodeExecutorRelayerPayload, withdrawalExecutionAmount } from '@oxide/oxide-lib/executor.js';
 import {
   StablecoinWithdrawalRoute,
@@ -26,8 +27,7 @@ import {
 
 import { type StablecoinWithdrawalExecutor, stablecoinWithdrawalRoute } from './stablecoin_withdrawal_executor.js';
 
-/** Mirror of `StablecoinWithdrawalExecutor.sol`'s `WETH`. The executor unwraps the ETH of a gas share from it. */
-export const MAINNET_WETH = EthAddress.fromString('0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2');
+export { MAINNET_WETH };
 
 const WETH_WITHDRAWAL_ABI = parseAbi(['event Withdrawal(address indexed src, uint256 wad)']);
 

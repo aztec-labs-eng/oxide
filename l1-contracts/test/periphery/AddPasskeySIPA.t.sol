@@ -21,12 +21,10 @@ import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.s
 import {OxideAccount} from "@periphery/OxideAccount.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {DAI, USDC} from "@periphery/MainnetAddresses.sol";
-import {THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {DAI, USDC, LITE_PSM_USDC} from "@periphery/MainnetAddresses.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {Errors} from "@periphery/Errors.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
-import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
 import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";
 import {AccountSignatures} from "@test/helpers/AccountSignatures.sol";
 import {ForwardingTableFixture, ADD_PASSKEY_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
@@ -346,9 +344,8 @@ contract AddPasskeySIPAStableSettleTest is AddPasskeySIPAFixture {
   function setUp() public override {
     vm.chainId(1);
     super.setUp();
-    MockCurve3Pool threePool = StablecoinMocks.install();
-    threePool.setRate(address(DAI), STABLE_TO_DAI_DECIMAL_SCALE * 1e18);
-    MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000 ether);
+    StablecoinMocks.install();
+    MintableToken(address(DAI)).mint(address(LITE_PSM_USDC), 1_000_000 ether);
 
     daiPortal = _buildPortal(address(DAI));
     vm.prank(OWNER);

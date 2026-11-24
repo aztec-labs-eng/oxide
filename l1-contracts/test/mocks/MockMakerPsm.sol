@@ -14,6 +14,7 @@ contract MockMakerPsm is IMakerPsm {
   uint256 internal immutable TO_18_CONVERSION_FACTOR;
 
   uint256 public tout;
+  uint256 public tin;
 
   constructor(address _dai, address _gem, uint8 _gemDecimals) {
     DAI = IERC20(_dai);
@@ -23,6 +24,10 @@ contract MockMakerPsm is IMakerPsm {
 
   function setTout(uint256 _tout) external {
     tout = _tout;
+  }
+
+  function setTin(uint256 _tin) external {
+    tin = _tin;
   }
 
   function dai() external view returns (address) {
@@ -38,5 +43,12 @@ contract MockMakerPsm is IMakerPsm {
     daiInWad += (daiInWad * tout) / WAD;
     DAI.safeTransferFrom(msg.sender, address(this), daiInWad);
     GEM.safeTransfer(_usr, _gemAmt);
+  }
+
+  function sellGem(address _usr, uint256 _gemAmt) external returns (uint256 daiOutWad) {
+    daiOutWad = _gemAmt * TO_18_CONVERSION_FACTOR;
+    daiOutWad -= (daiOutWad * tin) / WAD;
+    GEM.safeTransferFrom(msg.sender, address(this), _gemAmt);
+    DAI.safeTransfer(_usr, daiOutWad);
   }
 }

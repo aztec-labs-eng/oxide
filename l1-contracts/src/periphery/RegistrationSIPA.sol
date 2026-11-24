@@ -8,7 +8,7 @@ import {INameRegistry, DomainAuth} from "./interfaces/INameRegistry.sol";
 import {INamePortal} from "./interfaces/INamePortal.sol";
 import {IOxideAccountFactory} from "./interfaces/IOxideAccountFactory.sol";
 import {IRegistrationController, Registration, SignedTerms} from "./interfaces/IRegistrationController.sol";
-import {ThreePoolLib} from "./ThreePoolLib.sol";
+import {SwapOnDepositLib} from "./SwapOnDepositLib.sol";
 import {IForwardingTable} from "./interfaces/IForwardingTable.sol";
 import {ERC4337Utils} from "@openzeppelin/contracts/account/utils/draft-ERC4337Utils.sol";
 import {
@@ -56,7 +56,7 @@ contract RegistrationSIPA is SIPABase {
     override
     returns (Routing memory routing)
   {
-    routing.token = ThreePoolLib.swapToDai(token);
+    routing.token = SwapOnDepositLib.settle(token);
     bytes memory recordData;
     bytes32 namePortalRecipient;
     (recordData, routing.fee, routing.remainderRecipient, namePortalRecipient) =

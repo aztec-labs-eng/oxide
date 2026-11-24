@@ -15,12 +15,26 @@ import {OxideAccountFactory} from "@periphery/OxideAccountFactory.sol";
 import {DepositSIPA} from "@periphery/DepositSIPA.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {Errors} from "@periphery/Errors.sol";
-import {DAI, USDC, USDT} from "@periphery/MainnetAddresses.sol";
+import {
+  DAI,
+  USDC,
+  USDT,
+  LITE_PSM_USDC,
+  NATIVE_ETH,
+  WETH,
+  WBTC,
+  CBBTC,
+  UNIVERSAL_ROUTER
+} from "@periphery/MainnetAddresses.sol";
 import {THREE_POOL} from "@periphery/ThreePoolLib.sol";
+import {SwapOnDepositLib} from "@periphery/SwapOnDepositLib.sol";
 import {ForwardingTable} from "@periphery/ForwardingTable.sol";
 import {IForwardingTable} from "@periphery/interfaces/IForwardingTable.sol";
 import {StablecoinMocks} from "@test/helpers/StablecoinMocks.sol";
 import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
+import {MockMakerPsm} from "@test/mocks/MockMakerPsm.sol";
+import {MockUniversalRouter} from "@test/mocks/MockUniversalRouter.sol";
+import {MockWETH9} from "@test/mocks/MockWETH9.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
 import {ForwardingTableFixture, DEPOSIT_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
 import {SIPAFactories, SIPAFactoriesLib} from "@test/helpers/SIPAFactories.sol";
@@ -531,8 +545,13 @@ contract DepositSIPAStableSettleTest is Test {
   uint256 internal constant STABLE_TO_DAI_DECIMAL_SCALE = 1e12;
   uint256 internal constant PAR_RATE = STABLE_TO_DAI_DECIMAL_SCALE * 1e18;
   uint128 internal constant USDC_SWEEP_TIP = 25e4;
+  uint128 internal constant WETH_SWEEP_TIP = 1e14;
+  uint128 internal constant WBTC_SWEEP_TIP = 1e3;
+  uint256 internal constant AMOUNT_8DEC = 2e8;
 
   MockCurve3Pool internal threePool;
+  MockMakerPsm internal psm = MockMakerPsm(address(LITE_PSM_USDC));
+  MockUniversalRouter internal router = MockUniversalRouter(payable(address(UNIVERSAL_ROUTER)));
   MockDepositPortal internal daiPortal;
   SIPAFactories internal sipaFactories;
   ForwardingTable internal table;
@@ -545,6 +564,13 @@ contract DepositSIPAStableSettleTest is Test {
     threePool = StablecoinMocks.install();
     threePool.setRate(address(DAI), PAR_RATE);
     MintableToken(address(DAI)).mint(address(THREE_POOL), 1_000_000e18);
+    MintableToken(address(DAI)).mint(address(LITE_PSM_USDC), 1_000_000e18);
+    vm.etch(address(WETH), address(new MockWETH9()).code);
+    vm.etch(address(WBTC), address(new MintableToken("Wrapped BTC", "WBTC", 8)).code);
+    vm.etch(address(CBBTC), address(new MintableToken("Coinbase Wrapped BTC", "cbBTC", 8)).code);
+    vm.etch(address(UNIVERSAL_ROUTER), address(new MockUniversalRouter()).code);
+    router.setRate(address(WBTC), 1e18);
+    MintableToken(address(WBTC)).mint(address(UNIVERSAL_ROUTER), 100e8);
 
     daiPortal = new MockDepositPortal(DAI, ROLLUP_VERSION);
     table = ForwardingTableFixture.deployWithoutRows(ROLLUP_VERSION, makeAddr("tableBeneficiary"));
@@ -563,10 +589,8 @@ contract DepositSIPAStableSettleTest is Test {
 
     assertEq(DAI.balanceOf(relayer), DEPOSIT_SWEEP_TIP, "the relayer must be paid in DAI");
     assertEq(daiPortal.escrowed(), AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE - DEPOSIT_SWEEP_TIP);
-    assertEq(threePool.lastI(), 1);
-    assertEq(threePool.lastJ(), 0);
-    assertEq(threePool.lastDx(), AMOUNT_6DEC);
-    assertEq(threePool.lastMinDy(), (AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE * 9900) / 10_000);
+    assertEq(USDC.balanceOf(address(LITE_PSM_USDC)), AMOUNT_6DEC, "the PSM, not the 3pool, takes the USDC");
+    assertEq(threePool.callCount(), 0);
     assertEq(USDC.balanceOf(address(sipa)), 0);
     assertEq(DAI.balanceOf(address(sipa)), 0);
   }
@@ -579,6 +603,8 @@ contract DepositSIPAStableSettleTest is Test {
 
     assertEq(daiPortal.escrowed(), AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE - DEPOSIT_SWEEP_TIP);
     assertEq(threePool.lastI(), 2);
+    assertEq(threePool.lastJ(), 0);
+    assertEq(threePool.lastMinDy(), (AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE * 9900) / 10_000);
     assertEq(USDT.balanceOf(address(sipa)), 0);
   }
 
@@ -594,13 +620,53 @@ contract DepositSIPAStableSettleTest is Test {
     assertEq(DAI.balanceOf(address(sipa)), 0, "the sweep settles the whole balance in the settled token");
   }
 
-  function test_swapBelowTheMinOutReverts() public {
-    threePool.setRate(address(DAI), (PAR_RATE * 9899) / 10_000);
+  function test_usdcSaleBelowTheMinAmountOutReverts() public {
+    psm.setTin(0.0101e18);
     DepositSIPA sipa = _sipa();
     MintableToken(address(USDC)).mint(address(sipa), AMOUNT_6DEC);
 
-    vm.expectRevert("Exchange resulted in fewer coins than expected");
+    vm.expectRevert(abi.encodeWithSelector(Errors.SwapOnDepositLib__InsufficientOutput.selector, 989.9e18, 990e18));
     sipa.sweep(address(USDC), relayer, _intent(), "");
+  }
+
+  function test_ethSentToADeployedSipaIsWrappedIntoWeth() public {
+    MockDepositPortal wethPortal = _listRow(IERC20(address(WETH)), WETH_SWEEP_TIP);
+    DepositSIPA sipa = _sipa();
+    vm.deal(address(this), 1 ether);
+    (bool sent,) = address(sipa).call{value: 1 ether}("");
+    assertTrue(sent, "a deployed deposit SIPA accepts ETH");
+
+    sipa.sweep(NATIVE_ETH, relayer, _intent(), "");
+
+    assertEq(wethPortal.escrowed(), 1 ether - WETH_SWEEP_TIP);
+    assertEq(IERC20(address(WETH)).balanceOf(relayer), WETH_SWEEP_TIP, "the relayer is paid in WETH");
+    assertEq(address(sipa).balance, 0);
+  }
+
+  function test_ethSweepOfASipaWithoutEthReverts() public {
+    _listRow(IERC20(address(WETH)), WETH_SWEEP_TIP);
+    DepositSIPA sipa = _sipa();
+
+    vm.expectRevert(Errors.SIPA__EmptyBalance.selector);
+    sipa.sweep(NATIVE_ETH, relayer, _intent(), "");
+  }
+
+  function test_cbBtcSweepSwapsIntoWbtcThroughTheWbtcPool() public {
+    MockDepositPortal wbtcPortal = _listRow(WBTC, WBTC_SWEEP_TIP);
+    DepositSIPA sipa = _sipa();
+    MintableToken(address(CBBTC)).mint(address(sipa), AMOUNT_8DEC);
+
+    sipa.sweep(address(CBBTC), relayer, _intent(), "");
+
+    assertEq(wbtcPortal.escrowed(), AMOUNT_8DEC - WBTC_SWEEP_TIP);
+    assertEq(WBTC.balanceOf(relayer), WBTC_SWEEP_TIP, "the relayer is paid in WBTC");
+    (address recipient, uint256 amountIn, uint256 minOut, bytes memory path,) =
+      abi.decode(router.inputAt(0), (address, uint256, uint256, bytes, bool));
+    assertEq(recipient, address(sipa));
+    assertEq(amountIn, AMOUNT_8DEC);
+    assertEq(minOut, (AMOUNT_8DEC * 9950) / 10_000);
+    assertEq(path, abi.encodePacked(CBBTC, SwapOnDepositLib.CBBTC_WBTC_POOL_FEE, WBTC));
+    assertEq(CBBTC.balanceOf(address(sipa)), 0);
   }
 
   function test_emptyStableBalanceReverts() public {
@@ -632,7 +698,7 @@ contract DepositSIPAStableSettleTest is Test {
 
     assertEq(daiPortal.escrowed(), AMOUNT_6DEC * STABLE_TO_DAI_DECIMAL_SCALE - DEPOSIT_SWEEP_TIP);
     assertEq(usdcPortal.escrowed(), 0);
-    assertEq(threePool.callCount(), 1);
+    assertEq(USDC.balanceOf(address(LITE_PSM_USDC)), AMOUNT_6DEC);
   }
 
   function test_offMainnetUsdcWithoutARowIsNotSwapped() public {
@@ -661,12 +727,16 @@ contract DepositSIPAStableSettleTest is Test {
   }
 
   function _listUsdc() internal returns (MockDepositPortal usdcPortal) {
-    usdcPortal = new MockDepositPortal(USDC, ROLLUP_VERSION);
+    usdcPortal = _listRow(USDC, USDC_SWEEP_TIP);
+  }
+
+  function _listRow(IERC20 _token, uint128 _sweepTip) internal returns (MockDepositPortal portal) {
+    portal = new MockDepositPortal(_token, ROLLUP_VERSION);
     IForwardingTable.FactoryFees[] memory fees = new IForwardingTable.FactoryFees[](1);
     fees[0] = IForwardingTable.FactoryFees({
-      sipaFactory: address(sipaFactories.deposit), beneficiaryFee: 0, sweepTip: USDC_SWEEP_TIP
+      sipaFactory: address(sipaFactories.deposit), beneficiaryFee: 0, sweepTip: _sweepTip
     });
-    table.addRow(address(USDC), IOxidePortal(address(usdcPortal)), fees);
+    table.addRow(address(_token), IOxidePortal(address(portal)), fees);
   }
 
   function _intent() internal pure returns (bytes memory) {

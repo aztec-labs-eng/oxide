@@ -25,7 +25,7 @@
       "deployed": true,
       "input": "usdc",
       "idleDai": false,
-      "coverGas": 477000,
+      "coverGas": 398000,
       "unpricedGas": 2600
     },
     "daiDepositResweepUsdc": {
@@ -34,7 +34,7 @@
       "deployed": false,
       "input": "usdc",
       "idleDai": false,
-      "coverGas": 397000,
+      "coverGas": 334000,
       "unpricedGas": 1800
     },
     "daiDepositFirstSweepUsdt": {
@@ -82,7 +82,7 @@
       "input": "usdc",
       "idleDai": false,
       "passkeys": 1,
-      "coverGas": 1030000,
+      "coverGas": 953000,
       "unpricedGas": 2600
     },
     "daiRegistrationSweepUsdc": {
@@ -92,7 +92,7 @@
       "input": "usdc",
       "idleDai": false,
       "passkeys": 1,
-      "coverGas": 945000,
+      "coverGas": 888000,
       "unpricedGas": 2000
     },
     "daiRegistrationFirstSweepUsdt": {
@@ -142,8 +142,8 @@
       "input": "usdc",
       "idleDai": false,
       "passkeys": 2,
-      "coverGas": 1155000,
-      "unpricedGas": 67700
+      "coverGas": 1078000,
+      "unpricedGas": 77400
     },
     "daiRegistrationSweepUsdcTwoPasskeys": {
       "row": "dai",
@@ -152,8 +152,8 @@
       "input": "usdc",
       "idleDai": false,
       "passkeys": 2,
-      "coverGas": 1070000,
-      "unpricedGas": 62200
+      "coverGas": 1012000,
+      "unpricedGas": 71900
     },
     "daiRegistrationFirstSweepUsdtTwoPasskeys": {
       "row": "dai",

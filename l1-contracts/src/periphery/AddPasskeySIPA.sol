@@ -2,7 +2,7 @@
 pragma solidity >=0.8.27;
 
 import {SIPABase} from "./SIPABase.sol";
-import {ThreePoolLib} from "./ThreePoolLib.sol";
+import {SwapOnDepositLib} from "./SwapOnDepositLib.sol";
 import {Errors} from "./Errors.sol";
 import {OxideAccount} from "./OxideAccount.sol";
 import {AccountMetadataRegistry} from "./AccountMetadataRegistry.sol";
@@ -107,7 +107,7 @@ contract AddPasskeySIPA is SIPABase {
     returns (Routing memory)
   {
     require(!_args().resweepable, Errors.AddPasskeySIPA__Resweepable());
-    address settledToken = ThreePoolLib.swapToDai(token);
+    address settledToken = SwapOnDepositLib.settle(token);
     AddPasskeyIntent memory intent = abi.decode(intentData, (AddPasskeyIntent));
     _checkIntent(intent, FORWARDING_TABLE.ROLLUP_VERSION());
 

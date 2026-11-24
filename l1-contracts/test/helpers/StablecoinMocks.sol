@@ -2,9 +2,10 @@
 pragma solidity >=0.8.27;
 
 import {Vm} from "forge-std/Vm.sol";
-import {DAI, USDC, USDT} from "@periphery/MainnetAddresses.sol";
+import {DAI, USDC, USDT, LITE_PSM_USDC} from "@periphery/MainnetAddresses.sol";
 import {THREE_POOL} from "@periphery/ThreePoolLib.sol";
 import {MockCurve3Pool} from "@test/mocks/MockCurve3Pool.sol";
+import {MockMakerPsm} from "@test/mocks/MockMakerPsm.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
 
 library StablecoinMocks {
@@ -17,5 +18,6 @@ library StablecoinMocks {
     VM.etch(address(THREE_POOL), address(new MockCurve3Pool()).code);
     threePool = MockCurve3Pool(address(THREE_POOL));
     threePool.setCoins(address(DAI), address(USDC), address(USDT));
+    VM.etch(address(LITE_PSM_USDC), address(new MockMakerPsm(address(DAI), address(USDC), 6)).code);
   }
 }
