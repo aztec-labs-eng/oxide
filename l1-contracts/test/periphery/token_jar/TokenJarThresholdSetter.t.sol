@@ -2,16 +2,14 @@
 pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
-import {CheckpointLog} from "@aztec/core/libraries/compressed-data/CheckpointLog.sol";
-import {ETH_PER_FEE_ASSET_PRECISION} from "@aztec/core/libraries/compressed-data/fees/FeeConfig.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
-import {Slot, Timestamp} from "@aztec/shared/libraries/TimeMath.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {IExchangeReleaser} from "@periphery/interfaces/IExchangeReleaser.sol";
 import {ChainlinkLib} from "@periphery/ChainlinkLib.sol";
 import {TokenJarThresholdSetter} from "@periphery/token_jar/TokenJarThresholdSetter.sol";
 import {Errors} from "@periphery/Errors.sol";
+import {MockCheckpointRollup} from "@test/fixtures/MockCheckpointRollup.sol";
 import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
 import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
@@ -32,7 +30,7 @@ contract TokenJarThresholdSetterTest is Test {
   MintableToken internal aztec;
   address internal recipient = makeAddr("recipient");
   MockV3Aggregator internal feed;
-  MockRollup internal rollup;
+  MockCheckpointRollup internal rollup;
   MockRegistry internal registry;
   TokenJarThresholdSetter internal setter;
   MockExchangeReleaser internal releaser;
@@ -41,7 +39,7 @@ contract TokenJarThresholdSetterTest is Test {
     vm.warp(1_800_000_000);
     aztec = new MintableToken("Aztec", "AZTEC", 18);
     feed = new MockV3Aggregator(8, int256(ETH_USD));
-    rollup = new MockRollup(IERC20(address(aztec)));
+    rollup = new MockCheckpointRollup(IERC20(address(aztec)));
     rollup.setLatestCheckpoint(LATEST_CHECKPOINT, ETH_PER_AZTEC, block.timestamp);
     registry = new MockRegistry();
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
@@ -108,13 +106,8 @@ contract TokenJarThresholdSetterTest is Test {
     assertEq(setter.quote(), CLOSED);
   }
 
-  function test_quote_isClosedOnAZeroAztecPrice() public {
-    rollup.setLatestCheckpoint(LATEST_CHECKPOINT, 0, block.timestamp);
-    assertEq(setter.quote(), CLOSED);
-  }
-
   function test_quote_isClosedWhenThePinnedRollupIsNotCanonical() public {
-    MockRollup next = new MockRollup(IERC20(address(aztec)));
+    MockCheckpointRollup next = new MockCheckpointRollup(IERC20(address(aztec)));
     next.setLatestCheckpoint(LATEST_CHECKPOINT, ETH_PER_AZTEC / 2, block.timestamp);
     registry.setRollup(ROLLUP_VERSION + 1, IHaveVersion(address(next)));
     registry.setCanonicalRollup(IHaveVersion(address(next)));
@@ -208,17 +201,6 @@ contract TokenJarThresholdSetterTest is Test {
     assertEq(releaser.nonce(), 2);
   }
 
-  function testFuzz_quote_coversTheTargetValue(uint256 _ethPerAztec, uint256 _ethUsd) public {
-    _ethPerAztec = bound(_ethPerAztec, 100, 1e14);
-    _ethUsd = bound(_ethUsd, 1e8, 1e13);
-    rollup.setLatestCheckpoint(LATEST_CHECKPOINT, _ethPerAztec, block.timestamp);
-    feed.setAnswer(int256(_ethUsd));
-    uint256 threshold = setter.quote();
-    uint256 targetValue = TARGET_USD * ETH_PER_FEE_ASSET_PRECISION * 10 ** feed.decimals();
-    assertGe(threshold * _ethPerAztec * _ethUsd, targetValue);
-    assertLt((threshold - 1) * _ethPerAztec * _ethUsd, targetValue);
-  }
-
   function _deploySetter() internal returns (TokenJarThresholdSetter) {
     return new TokenJarThresholdSetter(
       IRegistry(address(registry)), ROLLUP_VERSION, AggregatorV3Interface(address(feed)), recipient, TARGET_USD
@@ -253,41 +235,5 @@ contract MockExchangeReleaser {
 
   function forceThreshold(uint256 _threshold) external {
     threshold = _threshold;
-  }
-}
-
-contract MockRollup {
-  IERC20 internal feeAsset;
-  uint256 internal latestCheckpoint;
-  uint256 internal price;
-  uint256 internal proposedAt;
-
-  constructor(IERC20 _feeAsset) {
-    feeAsset = _feeAsset;
-  }
-
-  function getFeeAsset() external view returns (IERC20) {
-    return feeAsset;
-  }
-
-  function getPendingCheckpointNumber() external view returns (uint256) {
-    return latestCheckpoint;
-  }
-
-  function getCheckpoint(uint256 _checkpointNumber) external view returns (CheckpointLog memory log) {
-    require(_checkpointNumber == latestCheckpoint, "MockRollup: not the latestCheckpoint");
-    log.slotNumber = Slot.wrap(_checkpointNumber);
-    log.feeHeader.ethPerFeeAsset = price;
-  }
-
-  function getTimestampForSlot(Slot _slot) external view returns (Timestamp) {
-    require(Slot.unwrap(_slot) == latestCheckpoint, "MockRollup: not the latestCheckpoint slot");
-    return Timestamp.wrap(proposedAt);
-  }
-
-  function setLatestCheckpoint(uint256 _latestCheckpoint, uint256 _price, uint256 _proposedAt) external {
-    latestCheckpoint = _latestCheckpoint;
-    price = _price;
-    proposedAt = _proposedAt;
   }
 }

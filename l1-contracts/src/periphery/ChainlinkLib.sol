@@ -4,7 +4,7 @@ pragma solidity >=0.8.27;
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 
 library ChainlinkLib {
-  uint256 internal constant NO_PRICE = 0;
+  uint256 internal constant NO_PRICE = type(uint256).max;
   // solhint-disable-next-line oxide/no-comments
   /// @dev The update lands on chain some time after the heartbeat, so a valid answer can be older than the heartbeat.
   uint256 internal constant HEARTBEAT_GRACE = 5 minutes;

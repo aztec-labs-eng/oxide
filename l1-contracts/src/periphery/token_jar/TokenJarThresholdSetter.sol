@@ -2,16 +2,12 @@
 pragma solidity >=0.8.27;
 
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
-import {IValidatorSelection} from "@aztec/core/interfaces/IValidatorSelection.sol";
-import {CheckpointLog} from "@aztec/core/libraries/compressed-data/CheckpointLog.sol";
-import {ETH_PER_FEE_ASSET_PRECISION} from "@aztec/core/libraries/compressed-data/fees/FeeConfig.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
-import {Timestamp} from "@aztec/shared/libraries/TimeMath.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Math} from "@oz/utils/math/Math.sol";
 import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
 import {IExchangeReleaser} from "@periphery/interfaces/IExchangeReleaser.sol";
-import {ChainlinkLib} from "@periphery/ChainlinkLib.sol";
+import {AztecPriceLib} from "@periphery/AztecPriceLib.sol";
 import {Errors} from "@periphery/Errors.sol";
 
 // solhint-disable-next-line oxide/no-comments
@@ -27,7 +23,6 @@ contract TokenJarThresholdSetter {
   // solhint-disable oxide/no-comments
   /// @dev No one can pay this threshold, so the jar is closed.
   uint256 internal constant CLOSED = type(uint256).max;
-  uint256 internal constant NO_PRICE = ChainlinkLib.NO_PRICE;
 
   uint256 internal constant MAX_CHECKPOINT_AGE = 15 minutes;
   uint256 internal constant ETH_USD_HEARTBEAT = 1 hours;
@@ -81,20 +76,17 @@ contract TokenJarThresholdSetter {
       return CLOSED;
     }
 
-    uint256 aztecPriceInEth = _aztecPriceInEth();
-    if (aztecPriceInEth == NO_PRICE) {
+    AztecPriceLib.Config memory config = AztecPriceLib.Config({
+      rollup: ROLLUP,
+      maxCheckpointAge: MAX_CHECKPOINT_AGE,
+      ethUsdFeed: ETH_USD_FEED,
+      ethUsdHeartbeat: ETH_USD_HEARTBEAT,
+      ethPriceInUsdPrecision: ETH_PRICE_IN_USD_PRECISION
+    });
+    threshold = AztecPriceLib.usdToAztec(config, TARGET_USD, Math.Rounding.Ceil);
+    if (threshold == AztecPriceLib.NO_PRICE) {
       return CLOSED;
     }
-    uint256 ethPriceInUsd = ChainlinkLib.freshPrice(ETH_USD_FEED, ETH_USD_HEARTBEAT);
-    if (ethPriceInUsd == NO_PRICE) {
-      return CLOSED;
-    }
-    threshold = Math.mulDiv(
-      TARGET_USD,
-      ETH_PER_FEE_ASSET_PRECISION * ETH_PRICE_IN_USD_PRECISION,
-      aztecPriceInEth * ethPriceInUsd,
-      Math.Rounding.Ceil
-    );
   }
 
   // solhint-disable-next-line oxide/no-comments
@@ -122,17 +114,5 @@ contract TokenJarThresholdSetter {
     }
     uint256 change = _current > _next ? _current - _next : _next - _current;
     return change >= Math.mulDiv(_current, MIN_THRESHOLD_CHANGE_BPS, BPS_DENOMINATOR, Math.Rounding.Ceil);
-  }
-
-  function _aztecPriceInEth() internal view returns (uint256 aztecPriceInEth) {
-    CheckpointLog memory latest = ROLLUP.getCheckpoint(ROLLUP.getPendingCheckpointNumber());
-    if (block.timestamp > _proposedAt(latest) + MAX_CHECKPOINT_AGE) {
-      return NO_PRICE;
-    }
-    aztecPriceInEth = latest.feeHeader.ethPerFeeAsset;
-  }
-
-  function _proposedAt(CheckpointLog memory _checkpoint) internal view returns (uint256 proposedAt) {
-    proposedAt = Timestamp.unwrap(IValidatorSelection(address(ROLLUP)).getTimestampForSlot(_checkpoint.slotNumber));
   }
 }
