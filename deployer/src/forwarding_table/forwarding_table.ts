@@ -363,21 +363,32 @@ export function planForwardingRows(
     Object.entries(rows).map(([key, row]) => {
       const before = current[key] ?? emptyRow;
       const added = addedIntents(key, before, row);
-      const values = (intents: RowIntents, field: keyof IntentFees) =>
-        intentNames.map(name => intents[name]?.[field] ?? '0');
+      const create = before.portal.toLowerCase() === zeroAddress;
       return [
         key,
         {
           token: row.token,
-          create: before.portal.toLowerCase() === zeroAddress,
+          create,
           write: Object.keys(added).length > 0,
           intents: intentNames
             .filter(name => added[name])
             .map(name => [intentNumbers[name], added[name]!.beneficiaryFee, added[name]!.sweepTip]),
-          intentNumbers: intentNames.map(name => intentNumbers[name]),
-          beneficiaryFees: values(row.intents, 'beneficiaryFee'),
-          sweepTips: values(row.intents, 'sweepTip'),
-          before: [before.portal, values(before.intents, 'beneficiaryFee'), values(before.intents, 'sweepTip')],
+          beforePortal: before.portal,
+          checks: Object.fromEntries(
+            intentNames.map(name => [
+              name,
+              {
+                read: !before.intents[name],
+                listed: row.intents[name] !== undefined,
+                beneficiaryFee: row.intents[name]?.beneficiaryFee ?? '0',
+                sweepTip: row.intents[name]?.sweepTip ?? '0',
+                before: {
+                  error: create ? 'ForwardingTable__TokenNotListed' : 'ForwardingTable__IntentNotListed',
+                  args: create ? [row.token] : [row.token, intentNumbers[name]],
+                },
+              },
+            ]),
+          ),
         },
       ];
     }),

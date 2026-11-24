@@ -1575,7 +1575,7 @@ __metadata:
     "@aztec-labs/stdlib": "npm:6.0.0"
     "@aztec-labs/wallets": "npm:6.0.0"
     "@types/node": "npm:^24.0.0"
-    etherplan: "github:aztec-labs-eng/etherplan#v0.4.0-rc.6"
+    etherplan: "github:aztec-labs-eng/etherplan#v0.4.0-rc.7"
     tar: "npm:7.5.22"
     typescript: "npm:^5.9.0"
     viem: "npm:2.57.1"
@@ -2495,9 +2495,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"etherplan@github:aztec-labs-eng/etherplan#v0.4.0-rc.6":
-  version: 0.4.0-rc.6
-  resolution: "etherplan@https://github.com/aztec-labs-eng/etherplan.git#commit=229273c0223bff88bc1c8e7431d31d30f44d9d5d"
+"etherplan@github:aztec-labs-eng/etherplan#v0.4.0-rc.7":
+  version: 0.4.0-rc.7
+  resolution: "etherplan@https://github.com/aztec-labs-eng/etherplan.git#commit=d8d0d4089ef1e7475f6b08eb8669a5fa1c051041"
   dependencies:
     "@aws-sdk/client-dynamodb": "npm:^3.1140.0"
     "@aws-sdk/client-kms": "npm:^3.1140.0"
@@ -2506,7 +2506,7 @@ __metadata:
     viem: "npm:2.56.8"
   bin:
     etherplan: dist/cli.js
-  checksum: 10c0/b14c9d16aacd25ca58eff9dbca2451504a77fc12ca8da148ec4b89e9001ae4ba5b76358c323c8b36344bf75e786c2863e9e77abdf87a94d1024decc1e2f6ab66
+  checksum: 10c0/652f27029e4bc683c948190b7934b0399de6cbc631200dcc5c27770ac7dcefad4abf532c50876f5a88e03f6120c42e04d743aa179cedc165a248eaab3744c470
   languageName: node
   linkType: hard
 

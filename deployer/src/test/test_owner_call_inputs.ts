@@ -14,16 +14,13 @@ test('forwarding owner calls distinguish new rows, appended intents and unchange
   const fresh = planForwardingRows(rows, {}).dai!;
   assert.equal(fresh.create, true);
   assert.equal(fresh.write, true);
-  assert.deepEqual(fresh.before, [zero, ['0', '0', '0'], ['0', '0', '0']]);
   assert.deepEqual(fresh.intents, [
     [1, '10', '2'],
     [2, '0', '3'],
   ]);
-  assert.deepEqual(fresh.intentNumbers, [1, 2, 4]);
   const appended = planForwardingRows(rows, { dai: { portal, intents: { deposit } } }).dai!;
   assert.equal(appended.create, false);
   assert.deepEqual(appended.intents, [[2, '0', '3']]);
-  assert.deepEqual(appended.before, [portal, ['10', '0', '0'], ['2', '0', '0']]);
   assert.equal(planForwardingRows(rows, rows).dai!.write, false);
 });
 

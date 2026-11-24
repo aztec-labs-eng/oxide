@@ -115,6 +115,7 @@ module "forwardingRow" {
   source = "../modules/forwarding-table/row"
   for_each = var.forwardingRows
   table = module.forwardingTable[each.value.table].forwardingTable
+  beneficiary = module.forwardingTable[each.value.table].beneficiary
   portal = module.portal[each.value.bridge].portal
   config = each.value
 }

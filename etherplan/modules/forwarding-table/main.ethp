@@ -41,6 +41,10 @@ output "forwardingTable" {
   value = contracts.forwardingTable.address
 }
 
+output "beneficiary" {
+  value = var.beneficiary
+}
+
 execution_assumptions = [
   {
     consumer = calls.setBeneficiary

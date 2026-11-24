@@ -62,22 +62,6 @@ contract ForwardingTable is IForwardingTable, Ownable {
     return (portal, $beneficiary, fees.beneficiaryFee, fees.sweepTip);
   }
 
-  function rowState(address _token, Intent[] calldata _intents)
-    external
-    view
-    returns (IOxidePortal portal, uint128[] memory beneficiaryFees, uint128[] memory sweepTips)
-  {
-    Row storage row = $rows[_token];
-    portal = row.portal;
-    beneficiaryFees = new uint128[](_intents.length);
-    sweepTips = new uint128[](_intents.length);
-    for (uint256 i = 0; i < _intents.length; i++) {
-      Fees storage fees = row.intents[_intents[i]];
-      beneficiaryFees[i] = fees.beneficiaryFee;
-      sweepTips[i] = fees.sweepTip;
-    }
-  }
-
   function addRow(address _token, IOxidePortal _portal, IntentFees[] calldata _intents) external onlyOwner {
     _addRow(_token, _portal, _intents);
   }

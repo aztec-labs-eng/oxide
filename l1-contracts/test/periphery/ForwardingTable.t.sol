@@ -35,33 +35,6 @@ contract ForwardingTableTest is Test {
     usdcPortal = _portal(usdc, ROLLUP_VERSION);
   }
 
-  function test_rowStateChecksBeforeAndAfterAddingAnIntent() public {
-    Intent[] memory intents = new Intent[](2);
-    intents[0] = DEPOSIT;
-    intents[1] = REGISTRATION;
-    (IOxidePortal portal, uint128[] memory fees, uint128[] memory tips) = table.rowState(dai, intents);
-    assertEq(address(portal), address(0));
-    assertEq(fees[0], 0);
-    assertEq(tips[1], 0);
-
-    vm.prank(owner);
-    table.addRow(dai, daiPortal, _one(DEPOSIT, BENEFICIARY_FEE, SWEEP_TIP));
-    (portal, fees, tips) = table.rowState(dai, intents);
-    assertEq(address(portal), address(daiPortal));
-    assertEq(fees[0], BENEFICIARY_FEE);
-    assertEq(tips[0], SWEEP_TIP);
-    assertEq(fees[1], 0);
-    assertEq(tips[1], 0);
-
-    vm.prank(owner);
-    table.addIntents(dai, _one(REGISTRATION, 0, 2 * SWEEP_TIP));
-    (portal, fees, tips) = table.rowState(dai, intents);
-    assertEq(address(portal), address(daiPortal));
-    assertEq(fees[0], BENEFICIARY_FEE);
-    assertEq(tips[0], SWEEP_TIP);
-    assertEq(tips[1], 2 * SWEEP_TIP);
-  }
-
   function test_constructorListsTheInitialRows() public {
     IForwardingTable.IntentFees[] memory daiIntents = new IForwardingTable.IntentFees[](2);
     daiIntents[0] = IForwardingTable.IntentFees({intent: DEPOSIT, beneficiaryFee: BENEFICIARY_FEE, sweepTip: SWEEP_TIP});
