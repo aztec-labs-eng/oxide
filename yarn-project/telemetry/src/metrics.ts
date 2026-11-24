@@ -14,9 +14,7 @@ import {
   RELAYER_SKIP_REASON,
   RELAYER_STREAM,
   RELAYER_SUBSYSTEM,
-  RESOLVER_BROADCAST_OUTCOME,
   RESOLVER_OUTCOME,
-  RESOLVER_SIPA_STATE,
   TEE_ROUTER_DISCOVERY_FAILURE_KIND,
   TEE_ROUTER_OUTCOME,
   TEE_ROUTER_UPSTREAM_FAILURE_KIND,
@@ -220,9 +218,7 @@ export const RELAYER_SDN_LIST_AGE = defineMetric({
 });
 
 // ── Resolver ──────────────────────────────────────────────────────────────────
-// Two processes share the oxide.resolver.* prefix and split on service.name: the CCIP gateway
-// (oxide-resolver-gateway, a Lambda that flushes per invocation) and the singleton deposit watcher
-// (oxide-resolver-watcher, a long-running service).
+// The CCIP gateway (oxide-resolver-gateway, a Lambda that flushes per invocation) emits the oxide.resolver.* metrics.
 
 export const RESOLVER_RESOLVE_COUNT = defineMetric({
   kind: 'counter',
@@ -255,96 +251,6 @@ export const RESOLVER_PROOF_DURATION = defineMetric({
   requiredAttributes: [],
   optionalAttributes: [],
   histogramBoundaries: [0.5, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30],
-});
-
-export const RESOLVER_WATCHER_AGE = defineMetric({
-  kind: 'observable-gauge',
-  name: 'oxide.resolver.watcher.age',
-  description: 'Age of the most recent successful deposit-watcher poll.',
-  unit: 's',
-  valueType: 'double',
-  requiredAttributes: [],
-  optionalAttributes: [],
-});
-
-export const RESOLVER_SCAN_LAG = defineMetric({
-  kind: 'observable-gauge',
-  name: 'oxide.resolver.scan.lag',
-  description: 'L1 blocks between the chain tip and the scan cursor at the start of the latest poll.',
-  unit: '{block}',
-  valueType: 'int',
-  requiredAttributes: [],
-  optionalAttributes: [],
-});
-
-export const RESOLVER_SIPA_FUNDED = defineMetric({
-  kind: 'counter',
-  name: 'oxide.resolver.sipa.funded',
-  description: 'Resolved SIPAs observed to receive a deposit.',
-  unit: '{sipa}',
-  valueType: 'int',
-  requiredAttributes: [],
-  optionalAttributes: [],
-});
-
-export const RESOLVER_BROADCAST_COUNT = defineMetric({
-  kind: 'counter',
-  name: 'oxide.resolver.broadcast.count',
-  description: 'SIPA broadcast attempts on L2, by outcome.',
-  unit: '{broadcast}',
-  valueType: 'int',
-  requiredAttributes: [RESOLVER_BROADCAST_OUTCOME] as const,
-  optionalAttributes: [],
-});
-
-export const RESOLVER_RESOLUTIONS = defineMetric({
-  kind: 'observable-gauge',
-  name: 'oxide.resolver.resolutions',
-  description: 'Resolutions in the store, by lifecycle state. funded = the unbroadcast backlog.',
-  unit: '{resolution}',
-  valueType: 'int',
-  requiredAttributes: [RESOLVER_SIPA_STATE] as const,
-  optionalAttributes: [],
-});
-
-export const RESOLVER_SIPA_FUNDED_OLDEST_AGE = defineMetric({
-  kind: 'observable-gauge',
-  name: 'oxide.resolver.sipa.funded_oldest_age',
-  description: 'Time since the oldest funded resolution that is not broadcast was funded. 0 when there is none.',
-  unit: 's',
-  valueType: 'double',
-  requiredAttributes: [],
-  optionalAttributes: [],
-});
-
-export const RESOLVER_SIPA_EXPIRED = defineMetric({
-  kind: 'counter',
-  name: 'oxide.resolver.sipa.expired',
-  description: 'Resolutions pruned because they were never funded inside the watch window.',
-  unit: '{sipa}',
-  valueType: 'int',
-  requiredAttributes: [],
-  optionalAttributes: [],
-});
-
-export const RESOLVER_FEE_JUICE_BALANCE = defineMetric({
-  kind: 'observable-gauge',
-  name: 'oxide.resolver.fee_juice_balance',
-  description: "Fee-juice balance of the resolver's L2 account, in whole units. Pays SIPA broadcasts.",
-  unit: '{fee_juice}',
-  valueType: 'double',
-  requiredAttributes: [],
-  optionalAttributes: [],
-});
-
-export const RESOLVER_SDN_LIST_AGE = defineMetric({
-  kind: 'observable-gauge',
-  name: 'oxide.resolver.sdn_list.age',
-  description: 'Age of the OFAC SDN list the watcher screens SIPA funders against, since its last successful download.',
-  unit: 's',
-  valueType: 'double',
-  requiredAttributes: [],
-  optionalAttributes: [],
 });
 
 export const L1_OBSERVER_PORTAL_ESCROW_BALANCE = defineMetric({
@@ -1011,15 +917,6 @@ export const METRIC_DEFINITIONS = [
   RESOLVER_RESOLVE_COUNT,
   RESOLVER_RESOLVE_DURATION,
   RESOLVER_PROOF_DURATION,
-  RESOLVER_WATCHER_AGE,
-  RESOLVER_SCAN_LAG,
-  RESOLVER_SIPA_FUNDED,
-  RESOLVER_BROADCAST_COUNT,
-  RESOLVER_RESOLUTIONS,
-  RESOLVER_SIPA_FUNDED_OLDEST_AGE,
-  RESOLVER_SIPA_EXPIRED,
-  RESOLVER_FEE_JUICE_BALANCE,
-  RESOLVER_SDN_LIST_AGE,
   L1_OBSERVER_PORTAL_ESCROW_BALANCE,
   L1_OBSERVER_SIPA_DEPLOYED,
   L1_OBSERVER_ACCOUNT_DEPLOYED,

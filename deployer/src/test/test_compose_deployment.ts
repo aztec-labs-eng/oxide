@@ -15,6 +15,7 @@ import {
   resolveRecords,
   skippedDepositWarning,
   skippedNamesWarning,
+  noSipaBroadcasterReason,
   smokeRequired,
   smokeWarnings,
   upgradeEntry,
@@ -650,6 +651,17 @@ test('a skipped deposit is reused until a relayer serves it, then a pass publish
   assert.deepEqual(second.record.entry.warnings, []);
   assert.deepEqual(second.record.smoke, passed);
   assert.equal(smokeRequired(f.store, records), false);
+});
+
+test('a deposit skipped for want of a SIPA broadcaster is not rerun when a relayer serves the Portal', () => {
+  const f = fixture();
+  const records = resolveRecords(f.request, f.store);
+  const skipped = { ...smokeEvidence(f, 'skipped'), fundedDeposit: { status: 'skipped', reason: noSipaBroadcasterReason } };
+  assert.deepEqual(smokeWarnings(skipped), [skippedDepositWarning]);
+  const warned = { ...live, warnings: [skippedDepositWarning] };
+  publishEntry(f.store, planEntry(f.store, records, buildEntry(records, warned, meta), skipped));
+  assert.equal(smokeRequired(f.store, records), false);
+  assert.equal(smokeRequired(f.store, records, { ref: f.bridgeRef, inSnapshot: false }), false);
 });
 
 test('a names smoke skipped without the domain owner key warns until a deposit-path unit moves', async () => {

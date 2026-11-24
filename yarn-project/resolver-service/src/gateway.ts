@@ -1,4 +1,4 @@
-// CCIP http service that is exposed by the ResolverService
+// The CCIP HTTP service of the resolver.
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
@@ -28,7 +28,7 @@ import type { ProxyKind, ResolverConfig } from './config.js';
 import { dayFromTimestamp } from './day.js';
 import type { RateLimiter } from './rate_limiter.js';
 import { readRegistration, undepositableReason } from './registry_reads.js';
-import { type ResolverStore, isWatcherReady } from './resolver_store.js';
+import type { ResolverStore } from './resolver_store.js';
 import type { ResolveOutcome, ResolverTelemetry } from './resolver_telemetry.js';
 import { sendJson } from './send_json.js';
 
@@ -46,13 +46,14 @@ export type GatewayDeps = {
   log: ReturnType<typeof createLogger>;
   /** Resolution core; injectable so gateway tests can stub the proving path. */
   resolve: (deps: GatewayDeps, nameHash: Hex) => Promise<Hex>;
-  now: () => Date;
   telemetry?: ResolverTelemetry;
   /**
    * When true, flush metrics before the HTTP response (Lambda gateway mode). AWS may freeze the process as soon as
-   * the response is sent, so a later flush may not run. Leave false for long-lived `all` mode, which exports on a timer.
+   * the response is sent, so a later flush may not run. Leave false for long-lived local mode, which exports on a timer.
    */
   flushAfterEachRequest: boolean;
+  /** The last day for which this gateway pruned the nonce counters. */
+  prunedDay?: number;
 };
 
 export class GatewayError extends Error {
@@ -116,9 +117,6 @@ export function classifyResolveError(err: unknown): ResolveOutcome {
     if (err.message === 'rate limiter unavailable') {
       return 'limiter_unavailable';
     }
-    if (err.message === 'watcher unavailable') {
-      return 'watcher_unavailable';
-    }
     if (err instanceof UnknownNameError) {
       return 'unknown_name';
     }
@@ -162,19 +160,31 @@ export function decodeNameHash(callData: Hex): Hex {
 }
 
 /**
- * Core CCIP work: name → fresh nonce → resolution proof, persisted as a {@link ResolutionRecord}.
+ * Drops the nonce counters of past days, at most once a day for each process. A failure is only logged: a stale
+ * counter costs storage, not correctness, because the day is part of the key and never moves back.
+ */
+export function pruneNoncesOncePerDay(deps: GatewayDeps, day: number): void {
+  if (deps.prunedDay !== undefined && deps.prunedDay >= day) {
+    return;
+  }
+  deps.prunedDay = day;
+  void deps.store.pruneNonces(day).then(
+    dropped => dropped > 0 && deps.log.info(`pruned ${dropped} nonce counters`),
+    err => deps.log.warn(`failed to prune nonce counters: ${(err as Error).message}`),
+  );
+}
+
+/**
+ * Core CCIP work: name → fresh nonce → resolution proof.
  * Returns the ABI-encoded `(bytes proof, bytes32[] publicInputs, address expectedSIPA)` the SIPAResolver's
  * `resolveWithProof` consumes.
  *
- * @dev `expectedSIPA` is the address persisted for the deposit watcher; the SIPAResolver reverts if its own
- * derivation disagrees, so registry updates between resolution and redemption cannot send funds to an unwatched
- * address.
+ * @dev `expectedSIPA` is the address that the gateway derived; the SIPAResolver reverts if its own derivation
+ * disagrees, so registry updates between resolution and redemption cannot send funds to an address that the recipient
+ * does not derive.
  */
 export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): Promise<Hex> {
   const { config, store, publicClient, depositSIPAFactory } = deps;
-  if (!config.resolverPrivateKey || !config.resolverPublicKey) {
-    throw new Error('gateway mode requires a circuit private key');
-  }
 
   // TODO(OX-988): Cache both reads with short TTLs so resolves don't hit the L1 RPC per request. See
   // https://linear.app/aztec-labs/issue/OX-988
@@ -202,6 +212,7 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
   const nonce = await store.nextNonce(userAddress, day).catch(err => {
     throw new ResolveStageError('store', err);
   });
+  pruneNoncesOncePerDay(deps, day);
 
   const userPublicKey = new Secp256k1Point(user.publicKey.x, user.publicKey.y);
   const userL2Address = AztecAddress.fromStringUnsafe(user.l2Address);
@@ -244,21 +255,6 @@ export async function computeResolveResponse(deps: GatewayDeps, nameHash: Hex): 
       resweepable: true, // CCIP resolutions always produce resweepable SIPAs.
     }),
   ]);
-
-  await store
-    .putResolution({
-      recipientCommitment,
-      sharedSecretSalt: bytesToHex(sharedSecretSalt.toBuffer()),
-      recoveryCommitment: recoveryCommitment.toString(),
-      recipientL2Address: user.l2Address,
-      rollupVersion: user.rollupVersion,
-      sipa: EthAddress.fromString(sipa),
-      day,
-      nonce,
-    })
-    .catch(err => {
-      throw new ResolveStageError('store', err);
-    });
 
   deps.log.info(`resolved sipa ${sipa} (day ${day}, nonce ${nonce})`);
   return encodeAbiParameters(parseAbiParameters('bytes,bytes32[],address'), [bytesToHex(proof), publicInputs, sipa]);
@@ -360,13 +356,6 @@ function checkSender(deps: GatewayDeps, sender: Hex): void {
   }
 }
 
-async function checkWatcherReady(deps: GatewayDeps): Promise<void> {
-  const heartbeat = await deps.store.getWatcherHeartbeat();
-  if (!isWatcherReady(heartbeat, deps.config.pollIntervalMs, deps.now())) {
-    throw new GatewayError(503, 'watcher unavailable');
-  }
-}
-
 async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method === 'GET' && req.url === '/health') {
     return sendJson(res, 200, { status: 'ok' });
@@ -382,7 +371,6 @@ async function handle(deps: GatewayDeps, req: IncomingMessage, res: ServerRespon
     // sender check so the check's cache-miss RPC read is rate-limited too.
     await checkRateLimit(deps, clientIp(req, deps.config.proxyKind), nameHash);
     checkSender(deps, sender);
-    await checkWatcherReady(deps);
     const response = await deps.resolve(deps, nameHash);
     status = 200;
     body = { data: response };
@@ -420,7 +408,7 @@ export async function startGateway(
   rateLimiter: RateLimiter,
   publicClient: PublicClient,
   depositSIPAFactory: Address,
-  overrides: Partial<Pick<GatewayDeps, 'resolve' | 'now' | 'telemetry' | 'flushAfterEachRequest' | 'log'>> = {},
+  overrides: Partial<Pick<GatewayDeps, 'resolve' | 'telemetry' | 'flushAfterEachRequest' | 'log'>> = {},
 ): Promise<RunningGateway> {
   // Assert the `resolve` selector exists in the bound ABI so a stale build fails loudly here, not per-request.
   getAbiItem({ abi: RESOLVE_ABI, name: 'resolve' });
@@ -432,8 +420,7 @@ export async function startGateway(
     rateLimiter,
     log: createLogger('oxide:resolver:gateway'),
     resolve: computeResolveResponse,
-    now: () => new Date(),
-    // True only for Lambda. `all` mode exports on a timer and must not wait on a flush per request.
+    // True only for Lambda. Local mode exports on a timer and must not wait on a flush per request.
     flushAfterEachRequest: config.mode === 'gateway',
     ...overrides,
   };
