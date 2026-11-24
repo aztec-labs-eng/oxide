@@ -2,10 +2,11 @@ import { chunk } from '@aztec-labs/foundation/collection';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 
 import { classifyL1Operation } from '@oxide/l1-contracts';
+import { NATIVE_ETH } from '@oxide/l1-contracts/deposit_tokens.js';
 import { MULTICALL3_ADDRESS } from '@oxide/l1-contracts/sipa_sweep_operation.js';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { type ContractFunctionParameters, type PublicClient, erc20Abi, parseAbi } from 'viem';
+import { type ContractFunctionParameters, type PublicClient, erc20Abi, multicall3Abi, parseAbi } from 'viem';
 
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, StateStore, WaitingBalanceOperation } from '../state/types.js';
@@ -153,7 +154,7 @@ export class OutboxWatcher {
 /** The most balance reads in one Multicall3 call, so each request stays small. */
 export const BALANCE_READS_PER_CALL = 500;
 
-/** Reads ERC20 balances with Multicall3. A failed read has no balance, so it does not block the others. */
+/** Reads ERC20 and ETH balances with Multicall3. A failed read has no balance, so it does not block the others. */
 export async function readRecipientBalances(
   client: Pick<PublicClient, 'multicall'>,
   holdings: RecipientBalance[],
@@ -193,6 +194,9 @@ const BLOCK_NUMBER_READ: ContractFunctionParameters = {
 
 function balanceRead(holding: RecipientBalance): ContractFunctionParameters {
   const recipient = holding.recipient.toString();
+  if (holding.token.equals(NATIVE_ETH)) {
+    return { address: MULTICALL3_ADDRESS, abi: multicall3Abi, functionName: 'getEthBalance', args: [recipient] };
+  }
   return { address: holding.token.toString(), abi: erc20Abi, functionName: 'balanceOf', args: [recipient] };
 }
 

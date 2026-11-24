@@ -1,6 +1,7 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
+import { NATIVE_ETH } from '@oxide/l1-contracts/deposit_tokens.js';
 import { MULTICALL3_ADDRESS } from '@oxide/l1-contracts/sipa_sweep_operation.js';
 import { L1OperationCondition } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
@@ -29,6 +30,7 @@ const L2_TX = TxHash.random();
 const CHAIN_TIP = 4_321n;
 
 const BALANCE_CONDITION: L1OperationCondition = L1OperationCondition.balance(TOKEN, SIPA);
+const ETH_CONDITION: L1OperationCondition = L1OperationCondition.balance(NATIVE_ETH, SIPA);
 const MAX_AGE_MS = 48 * 60 * 60_000;
 
 function operation(condition: L1OperationCondition, overrides: Partial<PendingL1Operation> = {}): PendingL1Operation {
@@ -50,6 +52,7 @@ function operation(condition: L1OperationCondition, overrides: Partial<PendingL1
 
 interface ClientOpts {
   balance?: bigint;
+  ethBalance?: bigint;
   /** A token whose reads fail. */
   failingToken?: EthAddress;
   tip?: bigint;
@@ -72,7 +75,8 @@ function readResult(read: ReadCall, opts: ClientOpts) {
   if (opts.failingToken?.equals(EthAddress.fromString(read.address))) {
     return { status: 'failure', error: new Error('balanceOf reverted') };
   }
-  return { status: 'success', result: opts.balance ?? 0n };
+  const result = read.functionName === 'getEthBalance' ? (opts.ethBalance ?? 0n) : (opts.balance ?? 0n);
+  return { status: 'success', result };
 }
 
 function balanceWatcher(store: StateStore, client: PublicClient = fakePublicClient()) {
@@ -170,6 +174,31 @@ describe('BalanceWatcher', () => {
       const funded = fakePublicClient({ tip: CHAIN_TIP + 1n, balance: 7n });
       await expect(balanceWatcher(store, funded).runOnce()).resolves.toBe(1);
       await expect(store.getPendingL1Operation(waiting.operationId)).resolves.toMatchObject({ status: 'pending' });
+    });
+  });
+
+  it('reads a token balance and an ETH balance in the same call', async () => {
+    await withStore(async store => {
+      const token = operation(BALANCE_CONDITION);
+      const eth = operation(ETH_CONDITION, { operationId: `0x${'ee'.repeat(32)}` });
+      await store.upsertPendingL1Operation(token, eth);
+      const client = fakePublicClient({ ethBalance: 7n });
+
+      await expect(balanceWatcher(store, client).runOnce()).resolves.toBe(1);
+
+      expect(multicalls(client)).toHaveLength(1);
+      expect(multicalls(client)[0][0]).toMatchObject({
+        contracts: expect.arrayContaining([
+          expect.objectContaining({ address: TOKEN.toString(), functionName: 'balanceOf' }),
+          expect.objectContaining({
+            address: MULTICALL3_ADDRESS,
+            functionName: 'getEthBalance',
+            args: [SIPA.toString()],
+          }),
+        ]),
+      });
+      await expect(store.getPendingL1Operation(eth.operationId)).resolves.toMatchObject({ status: 'pending' });
+      await expect(store.getPendingL1Operation(token.operationId)).resolves.toMatchObject({ status: 'waiting' });
     });
   });
 

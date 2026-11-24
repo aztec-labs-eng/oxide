@@ -13,8 +13,8 @@ export const MAINNET_CBBTC = EthAddress.fromString('0xcbB7C0000aB88B473b1f5aFd9e
 /** The token that a sweep names for the SIPA's ETH balance. The SIPA wraps it into WETH. */
 export const NATIVE_ETH = EthAddress.fromString('0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE');
 
-/** The ERC20 tokens that a mainnet SIPA accepts. */
-export const MAINNET_DEPOSIT_TOKENS = [MAINNET_DAI, MAINNET_USDC, MAINNET_USDT, MAINNET_CBBTC];
+/** The tokens that a mainnet SIPA accepts. */
+export const MAINNET_DEPOSIT_TOKENS = [MAINNET_DAI, MAINNET_USDC, MAINNET_USDT, MAINNET_CBBTC, NATIVE_ETH];
 
 /** The largest loss a 3pool swap accepts, in basis points. Mirrors `ThreePoolLib.sol`. */
 export const THREE_POOL_SWAP_MAX_SLIPPAGE_BPS = 100n;
@@ -33,9 +33,9 @@ export function depositTokensFor(chainId: bigint, portalToken: EthAddress): EthA
 }
 
 /**
- * The tokens whose sweeps pay out in one of `payoutTokens`, so a relayer that accepts these payout tokens watches
- * them. This is the inverse of `depositPayoutTokenFor`: on mainnet, USDC and USDT are on the list only when DAI is a
- * payout token, cbBTC only when WBTC is, and every other token only when it is a payout token itself.
+ * The tokens whose sweeps pay out in one of `payoutTokens`, so a relayer that accepts these payout tokens watches them.
+ * This is the inverse of `depositPayoutTokenFor`: on mainnet, USDC and USDT are on the list only when DAI is a payout
+ * token, cbBTC only when WBTC is, ETH only when WETH is, and every other token only when it is a payout token itself.
  */
 export function sweepTokensFor(chainId: bigint, payoutTokens: readonly EthAddress[]): EthAddress[] {
   const candidates = chainId === MAINNET_CHAIN_ID ? [...payoutTokens, ...MAINNET_DEPOSIT_TOKENS] : [...payoutTokens];

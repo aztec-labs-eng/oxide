@@ -4,6 +4,8 @@ import { TimeoutError } from '@aztec-labs/foundation/error';
 import { type DateProvider, TestDateProvider } from '@aztec-labs/foundation/timer';
 
 import { OperationExecutorAbi, buildSipaSweepOperation } from '@oxide/l1-contracts';
+import { NATIVE_ETH } from '@oxide/l1-contracts/deposit_tokens.js';
+import { MULTICALL3_ADDRESS } from '@oxide/l1-contracts/sipa_sweep_operation.js';
 import {
   LEGACY_OPERATION_EXECUTOR_ABI,
   MAX_TRANSACTION_GAS,
@@ -740,6 +742,32 @@ describe('L1OperationSubmitter', () => {
           }),
         );
       }, BALANCE_OPERATION);
+    });
+
+    it('drops an ETH operation when the recipient no longer holds ETH', async () => {
+      await withStore(
+        async store => {
+          const { submitter, multicall } = buildSubmitter(store, {
+            quote: REVERT,
+            balance: () => Promise.resolve(0n),
+          });
+
+          await expect(submitter.runOnce()).resolves.toMatchObject({ dropped: 1, deferred: 0 });
+          expect(multicall).toHaveBeenCalledWith(
+            expect.objectContaining({
+              contracts: [
+                expect.objectContaining({ functionName: 'getBlockNumber' }),
+                expect.objectContaining({
+                  address: MULTICALL3_ADDRESS,
+                  functionName: 'getEthBalance',
+                  args: [SIPA.toString()],
+                }),
+              ],
+            }),
+          );
+        },
+        { ...OPERATION, condition: L1OperationCondition.balance(NATIVE_ETH, SIPA) },
+      );
     });
 
     it('keeps the revert backoff when the recipient still holds the token', async () => {

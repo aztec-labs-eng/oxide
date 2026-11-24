@@ -3,7 +3,7 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { SIPAAbi } from '@oxide/l1-contracts/abis/SIPA.js';
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from '@oxide/l1-contracts/deposit_tokens.js';
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT, NATIVE_ETH } from '@oxide/l1-contracts/deposit_tokens.js';
 import {
   MULTICALL3_ADDRESS,
   buildSipaDeployAndSweepOperation,
@@ -51,6 +51,7 @@ const INTENT_D = `0x${'dd'.repeat(32)}` as Hex;
 const PORTAL_B = '0x00000000000000000000000000000000000000bb' as Address;
 const PORTAL_C = '0x00000000000000000000000000000000000000cc' as Address;
 const FORWARDING_TABLE = getAddress('0x000000000000000000000000000000000000f0f0');
+const ETH = getAddress(NATIVE_ETH.toString());
 
 let broadcasterA: AztecAddress;
 
@@ -357,6 +358,35 @@ describe('updateSipaSweeps', () => {
     await run({ node: fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } }), store, balances: {} });
 
     expect(store.state.rows.map(r => [r.sipa, r.token])).toEqual([[SIPA_A, TOKEN]]);
+  });
+
+  it('opens a row for a mainnet ETH sweep, which names a token without code, and settles it on the ETH balance', async () => {
+    const tx = broadcast(105, NOW - 60, [sweepOf(SIPA_B, ETH)]);
+    const store = memoryStore();
+
+    const result = await run({
+      node: fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } }),
+      store,
+      balances: { [`${SIPA_B}:${ETH}`]: 5n },
+      label: 'v6',
+      entryOverrides: { chainId: '1' },
+    });
+
+    expect(store.state.rows).toMatchObject([{ sipa: SIPA_B, token: ETH, status: 'sweepable' }]);
+    expect(result.value.get('v6')).toEqual(sweepStats({ open: 1 }));
+  });
+
+  it('ignores an ETH sweep off mainnet, where the SIPA does not swap ETH', async () => {
+    const tx = broadcast(105, NOW - 60, [sweepOf(SIPA_B, ETH)]);
+    const store = memoryStore();
+
+    await run({
+      node: fakeNode({ logs: [tx.log], txs: { [tx.hash]: tx.tx } }),
+      store,
+      balances: { [`${SIPA_B}:${ETH}`]: 5n },
+    });
+
+    expect(store.state.rows).toEqual([]);
   });
 
   describe('sweeps of mainnet USDC and USDT', () => {
@@ -718,6 +748,9 @@ function fakeClient(args: {
           const balance = args.balances?.[`${sipa}:${call.address}`] ?? args.balances?.[sipa] ?? 0n;
           return balance instanceof Error ? Promise.reject(balance) : Promise.resolve(balance);
         }
+        case 'getEthBalance':
+          expect(call.address).toBe(MULTICALL3_ADDRESS);
+          return Promise.resolve(args.balances?.[`${call.args![0] as Address}:${ETH}`] ?? 0n);
         case 'FORWARDING_TABLE':
           return Promise.resolve(FORWARDING_TABLE);
         case 'rowFor':
