@@ -48,7 +48,6 @@
     "@oxide/noir-contracts.js": "workspace:^",
     "@oxide/oxide-client": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",
-    "@oxide/resolver-lib": "workspace:^",
     "@oxide/telemetry": "workspace:^",
     "dotenv": "^17.4.2",
     "viem": "2.57.1"
