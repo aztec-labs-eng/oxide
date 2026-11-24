@@ -1,0 +1,16 @@
+{
+  "id": 41678370486,
+  "name": "CI - E2E",
+  "run_attempt": 2,
+  "event": "pull_request",
+  "head_branch": "nchamo/drop-withdrawal-portal-table",
+  "head_sha": "5116791f2fd63d51b97d53ea091e9ab62c48b287",
+  "status": "completed",
+  "conclusion": "success",
+  "run_started_at": "2026-11-03T17:15:09Z",
+  "updated_at": "2026-11-03T17:27:47Z",
+  "pull_requests": [],
+  "actor": {
+    "login": "nchamo"
+  }
+}

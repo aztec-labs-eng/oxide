@@ -1,0 +1,43 @@
+{
+  "jobs": [
+    {
+      "id": 126079212832,
+      "name": "e2e build (bootstrap)",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-03T17:15:13Z",
+      "started_at": "2026-11-03T16:51:08Z",
+      "completed_at": "2026-11-03T16:57:21Z",
+      "runner_id": 1000527274,
+      "labels": [
+        "ubuntu-latest"
+      ]
+    },
+    {
+      "id": 126079213392,
+      "name": "inter-rollup migration: oxide-v1-aztec-v5",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-03T17:15:13Z",
+      "started_at": "2026-11-03T16:57:24Z",
+      "completed_at": "2026-11-03T17:09:29Z",
+      "runner_id": 1000527325,
+      "labels": [
+        "ubuntu-latest"
+      ]
+    },
+    {
+      "id": 126079220235,
+      "name": "e2e: e2e_epoch_proofs_relayer",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-11-03T17:15:14Z",
+      "started_at": "2026-11-03T17:15:16Z",
+      "completed_at": "2026-11-03T17:27:46Z",
+      "runner_id": 1000527532,
+      "labels": [
+        "ubuntu-latest"
+      ]
+    }
+  ]
+}
