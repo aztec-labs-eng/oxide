@@ -42,7 +42,7 @@ describe('Regular withdrawal', () => {
     bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
 
     logger.info(`Alice initiates a withdraw of ${DEPOSIT_AMOUNT} with proverTip=${PROVER_TIP}`);
-    initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROVER_TIP);
+    initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, { proverTip: PROVER_TIP });
     const effect = await rollupSetup.context.aztecNode.getTxEffect(initiation.receipt.txHash);
     const messageHash = computeWithdrawMessageHash(portal.portalDomain, initiation.tokenOperation.withdrawals[0]);
     expect(effect?.data.l2ToL1Msgs.map(message => message.toString())).toContain(messageHash.toString());

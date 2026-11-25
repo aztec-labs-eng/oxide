@@ -29,7 +29,7 @@ A domain fixture takes a `RollupSetup` and gives handles. It does not extend `Ro
 
 ## Executors
 
-The Portal pays a withdrawal or a refund to an executor contract and then calls it. Executors are not part of the bridges, so the suites use none. The L1 recipient of a withdrawal or a refund is its own executor: `self_executor.ts` puts a STOP at the recipient's address, so the Portal pays the recipient and its call to the recipient succeeds. A test that reads the recipient's balance reads what the Portal paid.
+The Portal pays a withdrawal or a refund to an executor contract and then calls it. Executors are not part of the bridges, so the suites use none. The L1 recipient of a withdrawal or a refund is its own executor: `self_executor.ts` puts a STOP at the recipient's address, so the Portal pays the recipient and its call to the recipient succeeds. A test that reads the recipient's balance reads what the Portal paid. A caller with its own executor passes the executor call to the withdrawal or the refund, and the relayer payload to the finalization.
 
 ## Rules
 

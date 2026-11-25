@@ -51,6 +51,17 @@ import { type TeeAttestationChain, registerTeeSigner } from '../tee/register_tee
 import type { DeployedPortalL1Contracts } from './portal_factory.js';
 import { installSelfExecutor, selfExecutorCall } from './self_executor.js';
 
+/** How {@link Portal.withdrawOps} pays a withdrawal on L1. */
+export interface WithdrawOptions {
+  /** What the withdrawal tips the first prover of its epoch. Defaults to 0. */
+  proverTip?: bigint;
+  /**
+   * The executor that the withdrawal pays, and its user payload. Omitted, the withdrawal pays `l1Recipient`, which is
+   * its own executor (see `self_executor.ts`).
+   */
+  executorCall?: Pick<ExecutorCall, 'executor' | 'userPayload'>;
+}
+
 /**
  * Build the `(nullified) => SpendMetadata` callback the portal ops + helpers expect. Looks the
  * note's owner up in `accounts` and builds the passkey test account's spend metadata with the
@@ -183,9 +194,9 @@ export class Portal {
     from: AztecAddress,
     l1Recipient: EthAddress,
     amount: bigint,
-    proverTip: bigint = 0n,
+    opts: WithdrawOptions = {},
   ): Promise<l2Ops.SubmitResult> {
-    return await this.withdrawOps(from, l1Recipient, amount, proverTip).submit(from);
+    return await this.withdrawOps(from, l1Recipient, amount, opts).submit(from);
   }
 
   // ---------- batch builder: stage ops, then flush with `submit` ----------
@@ -202,12 +213,14 @@ export class Portal {
     return this;
   }
 
-  /**
-   * Stage an L2 -> L1 withdraw initiation onto the pending-ops buffer. Send with {@link submit}. The withdrawal pays
-   * `l1Recipient`, which is its own executor (see `self_executor.ts`).
-   */
-  withdrawOps(from: AztecAddress, l1Recipient: EthAddress, amount: bigint, proverTip: bigint = 0n): this {
-    const { executor, userPayload } = selfExecutorCall(l1Recipient);
+  /** Stage an L2 -> L1 withdraw initiation onto the pending-ops buffer. Send with {@link submit}. */
+  withdrawOps(
+    from: AztecAddress,
+    l1Recipient: EthAddress,
+    amount: bigint,
+    { proverTip = 0n, executorCall }: WithdrawOptions = {},
+  ): this {
+    const { executor, userPayload } = executorCall ?? selfExecutorCall(l1Recipient);
     this.pendingOperations.push({ kind: 'withdraw', from, executor, userPayload, amount, proverTip });
     return this;
   }
@@ -251,11 +264,13 @@ export class Portal {
    * `signer` defaults to the portal's own signer; pass a {@link registerPeerSigner} result to finalize with a
    * different approved enclave than the one that signed the withdrawal initiation. `archiveRoot` defaults to the
    * archive of the initiation's checkpoint; pass the freeze archive to finalize against it after a freeze.
+   * `relayerPayload` finalizes through the withdrawal's executor with that relayer payload. Omitted, the executor is
+   * the withdrawal's recipient (see `self_executor.ts`).
    */
   async finalizeWithdrawal(
     initiation: l2Ops.SubmitResult,
     withdrawalIndex: number,
-    opts: { signer?: LocalEnclave; archiveRoot?: Fr } = {},
+    opts: { signer?: LocalEnclave; archiveRoot?: Fr; relayerPayload?: Buffer } = {},
   ): Promise<void> {
     await this.finalize(initiation.withdrawals[withdrawalIndex], opts);
   }
@@ -301,7 +316,7 @@ export class Portal {
 
   private async finalize(
     withdrawal: WithdrawalInTx,
-    opts: { signer?: LocalEnclave; archiveRoot?: Fr } = {},
+    opts: { signer?: LocalEnclave; archiveRoot?: Fr; relayerPayload?: Buffer } = {},
   ): Promise<void> {
     this.assertProverNodeForOutbox();
     const archiveRoot =
@@ -309,10 +324,12 @@ export class Portal {
       (await this.rollupSetup.getArchiveRootForReceipt(
         await this.rollupSetup.context.aztecNode.getTxReceipt(withdrawal.txHash),
       ));
-    await installSelfExecutor(this.rollupSetup.context.cheatCodes.eth, withdrawal.finalizationData.executor);
+    if (opts.relayerPayload === undefined) {
+      await installSelfExecutor(this.rollupSetup.context.cheatCodes.eth, withdrawal.finalizationData.executor);
+    }
     await l1Ops.withdraw(
       this.l1Context(opts.signer ?? this.signer),
-      { withdrawal, archiveRoot, relayerPayload: Buffer.alloc(0) },
+      { withdrawal, archiveRoot, relayerPayload: opts.relayerPayload ?? Buffer.alloc(0) },
       { waitForReceipt: true },
     );
   }
@@ -396,14 +413,18 @@ export class Portal {
     );
   }
 
-  /** Frozen-notes refund of `owner`'s notes, authorized with the passkey of the funded account at `owner`. */
+  /**
+   * Frozen-notes refund of `owner`'s notes, authorized with the passkey of the funded account at `owner`. Each refund
+   * pays through its `executorCall`, or, omitted, through {@link executorCallTo} its `l1Recipient`.
+   */
   async refundFrozenNotes(args: {
     owner: AztecAddress;
     l1Recipient: EthAddress;
     notesToRefund: NullificationEffectData[];
+    executorCall?: ExecutorCall;
   }): Promise<void> {
     const owner = this.rollupSetup.passkeyAccount(args.owner);
-    const executorCall = await this.executorCallTo(args.l1Recipient);
+    const executorCall = args.executorCall ?? (await this.executorCallTo(args.l1Recipient));
     await l1Ops.refundFrozenNotes(
       this.l1Context(),
       {
@@ -437,9 +458,10 @@ export class Portal {
     l1Recipient: EthAddress;
     l2Recipient: AztecAddress;
     deposits: Pick<DepositHandle, 'amount' | 'sharedSecretSalt' | 'messageKey' | 'messageLeafIndex'>[];
+    executorCall?: ExecutorCall;
   }): Promise<void> {
     const recipient = await this.rollupSetup.refundRecipient(args.l2Recipient);
-    const executorCall = await this.executorCallTo(args.l1Recipient);
+    const executorCall = args.executorCall ?? (await this.executorCallTo(args.l1Recipient));
     await l1Ops.refundFrozenDeposits(
       this.l1Context(),
       {
@@ -465,9 +487,10 @@ export class Portal {
     messageLeafIndex: bigint;
     /** Refund handle to authorize with. Defaults to the passkey handle of the funded account at `l2Recipient`. */
     recipient?: RefundRecipientArgs;
+    executorCall?: ExecutorCall;
   }): Promise<void> {
     const recipient = args.recipient ?? (await this.rollupSetup.refundRecipient(args.l2Recipient));
-    const executorCall = await this.executorCallTo(args.l1Recipient);
+    const executorCall = args.executorCall ?? (await this.executorCallTo(args.l1Recipient));
     await l1Ops.refundUnprocessedDeposit(
       this.l1Context(),
       {

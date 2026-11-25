@@ -41,7 +41,7 @@ describe('Refund withdrawal', () => {
     bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
 
     logger.info(`Alice initiates a withdraw of ${DEPOSIT_AMOUNT} with proverTip=${PROVER_TIP}`);
-    initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROVER_TIP);
+    initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, { proverTip: PROVER_TIP });
     await rollupSetup.waitForReceiptProven(initiation.receipt);
 
     logger.info('Freezing the Portal — this epoch now finalises against the freeze archive');

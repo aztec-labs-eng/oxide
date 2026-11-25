@@ -44,7 +44,7 @@ describe('Refund prover claim', () => {
       logger.info('Alice deposits and withdraws');
       await portal.depositAndStore(alice, DEPOSIT_AMOUNT);
 
-      const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROVER_TIP);
+      const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, { proverTip: PROVER_TIP });
       const receipt = initiation.receipt;
       const initiationBlock = await rollupSetup.context.aztecNode.getBlock(receipt.blockNumber!);
       const initiationCheckpoint = initiationBlock!.checkpointNumber;

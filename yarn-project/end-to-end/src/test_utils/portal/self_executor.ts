@@ -13,7 +13,14 @@ export function selfExecutorCall(recipient: EthAddress): ExecutorCall {
   return { executor: recipient, userPayload: recipient.toBuffer(), relayerPayload: Buffer.alloc(0) };
 }
 
-/** Put a STOP at `recipient`, so that the Portal can pay it and call it as the executor. */
+/**
+ * Put a STOP at `recipient`, so that the Portal can pay it and call it as the executor. Refuses a `recipient` that holds
+ * other code, such as a real executor, which a STOP would replace.
+ */
 export async function installSelfExecutor(cheatCodes: EthCheatCodes, recipient: EthAddress): Promise<void> {
+  const code = await cheatCodes.publicClient.getCode({ address: recipient.toString() });
+  if (code !== undefined && code !== '0x' && code !== STOP) {
+    throw new Error(`${recipient} holds code, so it cannot be its own executor. Pass the executor call instead.`);
+  }
   await cheatCodes.etch(recipient, STOP);
 }

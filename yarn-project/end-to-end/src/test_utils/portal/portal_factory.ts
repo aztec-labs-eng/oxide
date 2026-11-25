@@ -93,7 +93,7 @@ export interface DeployedPortalL1Contracts {
 /** Every test portal's transaction amount cap, and its token's `maxNoteAmount`. */
 export const TX_AMOUNT_CAP = 2583n * 10n ** 18n;
 
-/** What a portal's version holds: one TeeRegistry, one PortalFactory and one TEE signer. */
+/** What every portal of one version shares: one TeeRegistry, one PortalFactory and one registered TEE signer. */
 interface PortalVersion {
   l1: Pick<
     DeployedPortalL1Contracts,
@@ -106,8 +106,10 @@ interface PortalVersion {
   >;
   factory: PortalFactoryContract;
   attestation: TeeAttestationChain;
-  /** The version's TEE key. The portal links it to its own domain. */
+  /** The version's TEE key. Each portal links it to its own domain. */
   signer: LocalTeeSigner;
+  /** Where the TeeRegistry recorded `signer`. Unset until the version's first portal registers it. */
+  registrationLeafIndex?: bigint;
 }
 
 /**
@@ -124,6 +126,7 @@ interface PortalVersion {
  */
 export class PortalFactory {
   private readonly _portals: Portal[] = [];
+  private readonly versions = new Map<Portal, PortalVersion>();
 
   constructor(
     public readonly rollupSetup: RollupSetup,
@@ -157,6 +160,8 @@ export class PortalFactory {
     mintAmount = 0n,
     token: existingToken,
     signer: existingSigner,
+    version: versionPortal,
+    registry,
   }: {
     /** Index in the upstream `accounts[]` of the L2 account that deploys the portal contract. Defaults to 0. */
     deployerIndex?: number;
@@ -177,7 +182,28 @@ export class PortalFactory {
      * from `UnregisteredTEE` rejection in cross-portal replay scenarios.
      */
     signer?: LocalEnclave;
+    /**
+     * Deploy the portal into the version of a portal that this factory deployed before: through its PortalFactory,
+     * with its TeeRegistry and its registered TEE signer. The signer is not registered again. Omitted, the portal
+     * starts a new version.
+     */
+    version?: Portal;
+    /**
+     * The Aztec Registry that the portal and its TeeRegistry bind to. Defaults to the rollup setup's registry. A
+     * migration suite names the Registry that an older rollup shares with this one.
+     */
+    registry?: EthAddress;
   } = {}): Promise<Portal> {
+    if (versionPortal && existingSigner) {
+      throw new Error(
+        'A portal deployed into an existing version uses the signer of that version, so it takes no signer.',
+      );
+    }
+    if (versionPortal && registry) {
+      throw new Error(
+        'A portal deployed into an existing version uses the Registry of that version, so it takes no Registry.',
+      );
+    }
     const { context } = this.rollupSetup;
     const { logger } = context;
     const { l1Client, rollupVersion } = context.deployL1ContractsValues;
@@ -196,7 +222,12 @@ export class PortalFactory {
       token = await deployTestToken(l1Client, { mintAmount, logger });
     }
 
-    const version = await this.deployVersion(existingSigner);
+    const version = versionPortal
+      ? this.versions.get(versionPortal)
+      : await this.deployVersion(existingSigner, registry);
+    if (!version) {
+      throw new Error('The version portal was not deployed by this PortalFactory.');
+    }
     const { teeRegistry } = version.l1;
     const portalFactory = version.factory;
     const owner = EthAddress.fromString(l1Client.account.address);
@@ -236,13 +267,16 @@ export class PortalFactory {
     };
     const linkedSigner = version.signer.withPortalLink(portalDomain);
 
-    const registrationLeafIndex = await registerTeeSigner({
-      teeRegistry,
-      rollupSetup: this.rollupSetup,
-      attestation: version.attestation,
-      signer: linkedSigner,
-      logger,
-    });
+    // The TeeRegistry records the key once, so every later portal of the version reuses its first registration.
+    const registrationLeafIndex =
+      version.registrationLeafIndex ??
+      (await registerTeeSigner({
+        teeRegistry,
+        rollupSetup: this.rollupSetup,
+        attestation: version.attestation,
+        signer: linkedSigner,
+        logger,
+      }));
     const signer = new LocalEnclave(linkedSigner, registrationLeafIndex);
 
     await this.rollupSetup.startProverForPortal();
@@ -271,15 +305,16 @@ export class PortalFactory {
       version.attestation,
     );
     this._portals.push(portalInstance);
+    this.versions.set(portalInstance, { ...version, registrationLeafIndex });
     return portalInstance;
   }
 
-  /** Deploys the version of a new portal, and keeps its TEE key unregistered. */
-  private async deployVersion(existingSigner?: LocalEnclave): Promise<PortalVersion> {
+  /** Deploys what every portal of a new version shares, and keeps the TEE key unregistered for its first portal. */
+  private async deployVersion(existingSigner?: LocalEnclave, registry?: EthAddress): Promise<PortalVersion> {
     const { context } = this.rollupSetup;
     const { logger } = context;
     const { l1Client, rollupVersion } = context.deployL1ContractsValues;
-    const registryAddress = context.deployL1ContractsValues.l1ContractAddresses.registryAddress;
+    const registryAddress = registry ?? context.deployL1ContractsValues.l1ContractAddresses.registryAddress;
 
     // Build a draft signer first — we only need its keys to mint a fixture pinned to them; the
     // real portal domain isn't known until the portal + L2 contract exist. `withPortalLink`
