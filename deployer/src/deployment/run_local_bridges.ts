@@ -97,8 +97,9 @@ function deploy(rpc: string, name: string, args: unknown[]): string {
 
 // run_local_bridges [--prebuilt] OUTPUT_DIR KEY...: deploys the Etherplan root on the L1 of a local Aztec network, with
 // one bridge for each key. A mock CertManager and a mock NitroValidator take the place of the TEE attestation contracts, and a
-// MintableToken with 18 decimals is the underlying token of each bridge. The first Anvil account deploys the
-// contracts and is the Portal owner. ETH_RPC_URL and AZTEC_NODE_URL default to the ports of
+// MintableToken with 18 decimals, named `Local <KEY>`, is the underlying token of each bridge, whose L2 token takes its
+// name, symbol and decimals. The first Anvil account deploys the contracts and is the Portal owner. ETH_RPC_URL and
+// AZTEC_NODE_URL default to the ports of
 // `aztec start --local-network`. LOCAL_PCR0 sets the PCR0 that the TeeRegistry accepts; the default is the PCR0 of the
 // end-to-end tests. Each run deploys a new set of contracts. It writes local-bridges.json, with the addresses, to
 // OUTPUT_DIR. It builds the refund verifiers, the L1 contracts, the mocks and the L2 token first. With --prebuilt it
@@ -179,7 +180,8 @@ export async function runLocalBridges(args: string[]): Promise<void> {
     const { addresses } = await predictBridgeFactory(common, temporary);
     for (const key of keys) {
       const symbol = key.toUpperCase();
-      const underlying = deploy(rpc, 'MintableToken', [`Local ${symbol}`, symbol, 18]);
+      const name = `Local ${symbol}`;
+      const underlying = deploy(rpc, 'MintableToken', [name, symbol, 18]);
       const document: BridgeSeedDocument = {
         deployment: {
           underlyingAddress: underlying,
@@ -189,7 +191,9 @@ export async function runLocalBridges(args: string[]): Promise<void> {
           ...caps,
         },
         policies: { pricing: { subsidyPerProverClaim: '0' } },
-        token: { name: symbol, symbol, decimals: 18 },
+        // The L2 token takes the underlying's name, symbol and decimals: a wallet reads them off the Portal to find it
+        // (oxide-client's readOxideTokenImmutables).
+        token: { name, symbol, decimals: 18 },
       };
       const { portal } = portalBinding(addresses, document.deployment);
       const token = await publishLockedL2Token({
