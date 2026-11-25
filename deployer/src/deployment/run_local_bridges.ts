@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Abi, type Hex, encodeDeployData } from 'viem';
 import { privateKeyToAddress } from 'viem/accounts';
@@ -11,7 +11,7 @@ import { publishLockedL2Token } from '../bridge/deploy_l2_token.js';
 import type { BridgeSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { portalBinding } from '../bridge/portal_binding.js';
 import { bridgeVariables } from '../bridge/prepare_bridge_inputs.js';
-import { parseTokenImmutables } from '../bridge/token_immutables.js';
+import { builtTokenArtifactFile, parseTokenImmutables } from '../bridge/token_immutables.js';
 import { bridgeFactoryVariables } from '../bridge_factory/prepare_bridge_factory_inputs.js';
 import { withLocalAnvil } from '../lib/anvil.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
@@ -49,6 +49,33 @@ const mocks = [
   'test/fixtures/MockNitroValidator.sol',
   'test/mocks/MintableToken.sol',
 ];
+// What a run reads from dist/l1_contracts/artifacts: the contracts of the root, the refund verifiers, and the mocks.
+const l1Artifacts = [
+  ...[
+    'OxidePortal',
+    'PortalFactory',
+    'TeeRegistry',
+    'CertManager',
+    'NitroValidator',
+    'FirstProverProofSubmitter',
+    'ProverSubsidy',
+    'MockCertManager',
+    'MockNitroValidator',
+    'MintableToken',
+  ].map(name => `${name}.sol/${name}.json`),
+  ...['FrozenNotesRefundVerifier', 'FrozenDepositsRefundVerifier', 'UnprocessedDepositRefundVerifier'].map(
+    name => `${name}.sol/HonkVerifier.json`,
+  ),
+];
+
+// The inputs that a --prebuilt run reads and does not build, which are missing under `base`: the L1 artifacts and
+// the compiled L2 token (builtTokenArtifactFile).
+export function missingPrebuiltArtifacts(base = root): string[] {
+  return [
+    ...l1Artifacts.map(file => path.join(base, 'dist/l1_contracts/artifacts', file)),
+    builtTokenArtifactFile(),
+  ].filter(file => !existsSync(file));
+}
 
 function deploy(rpc: string, name: string, args: unknown[]): string {
   const file = path.join(root, 'dist/l1_contracts/artifacts', `${name}.sol`, `${name}.json`);
@@ -68,21 +95,24 @@ function deploy(rpc: string, name: string, args: unknown[]): string {
   return stringField(receipt.contractAddress, `${name} address`, address);
 }
 
-// run_local_bridges OUTPUT_DIR KEY...: deploys the Etherplan root on the L1 of a local Aztec network, with one bridge
-// for each key. A mock CertManager and a mock NitroValidator take the place of the TEE attestation contracts, and a
+// run_local_bridges [--prebuilt] OUTPUT_DIR KEY...: deploys the Etherplan root on the L1 of a local Aztec network, with
+// one bridge for each key. A mock CertManager and a mock NitroValidator take the place of the TEE attestation contracts, and a
 // MintableToken with 18 decimals is the underlying token of each bridge. The first Anvil account deploys the
 // contracts and is the Portal owner. ETH_RPC_URL and AZTEC_NODE_URL default to the ports of
 // `aztec start --local-network`. LOCAL_PCR0 sets the PCR0 that the TeeRegistry accepts; the default is the PCR0 of the
 // end-to-end tests. Each run deploys a new set of contracts. It writes local-bridges.json, with the addresses, to
-// OUTPUT_DIR.
+// OUTPUT_DIR. It builds the refund verifiers, the L1 contracts, the mocks and the L2 token first. With --prebuilt it
+// builds nothing and reads them where a build left them (missingPrebuiltArtifacts), so a checkout with pinned
+// artifacts runs it without a Noir compile.
 export async function runLocalBridges(args: string[]): Promise<void> {
-  const [directory, ...keys] = args;
+  const prebuilt = args[0] === '--prebuilt';
+  const [directory, ...keys] = prebuilt ? args.slice(1) : args;
   requireValue(
     directory &&
       keys.length > 0 &&
       keys.every(key => /^[a-z0-9]{1,12}$/.test(key)) &&
       new Set(keys).size === keys.length,
-    'usage: run_local_bridges OUTPUT_DIR KEY...',
+    'usage: run_local_bridges [--prebuilt] OUTPUT_DIR KEY...',
   );
   const out = requireIgnoredOutput(directory, 'local bridges directory');
   mkdirSync(out, { recursive: true });
@@ -97,10 +127,15 @@ export async function runLocalBridges(args: string[]): Promise<void> {
     'ETH_RPC_URL is not the L1 of the Aztec node',
   );
 
-  buildRefundVerifiers([]);
-  buildBridgeL1Contracts(['--refund-verifiers']);
-  buildRun('aztec-forge', ['build', ...mocks], path.join(root, 'l1-contracts'));
-  buildL2Token([]);
+  if (prebuilt) {
+    const missing = missingPrebuiltArtifacts();
+    requireValue(missing.length === 0, `--prebuilt needs ${missing.join(', ')}`);
+  } else {
+    buildRefundVerifiers([]);
+    buildBridgeL1Contracts(['--refund-verifiers']);
+    buildRun('aztec-forge', ['build', ...mocks], path.join(root, 'l1-contracts'));
+    buildL2Token([]);
+  }
 
   const owner = privateKeyToAddress(anvilKey);
   const pin = (at: string) => ({ address: at, codeHash: liveCodeHash(at, rpc) });
