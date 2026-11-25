@@ -38,11 +38,6 @@ generate() {
   # Current deployment tooling reproduces the committed refund verifiers under
   # dist/refund_verifiers and checks their bytes without changing tracked sources.
   (cd "$ROOT" && corepack yarn deploy:build && corepack yarn deploy build_refund_verifiers)
-
-  # This build-local verifier is separate from the deployed pinned resolver verifier.
-  local vk="$ROOT/noir-projects/resolver_circuit/target/keys/vk"
-  [ -f "$vk" ] || { echo "Missing resolver vk; run noir-projects/bootstrap.sh first" >&2; return 1; }
-  aztec-bb write_solidity_verifier -k "$vk" -o src/generated/ResolverVerifier.sol -t evm
 }
 
 format() {
@@ -69,7 +64,6 @@ test_cmd() {
 # Only remove ignored build artifacts; src/generated contains committed files.
 clean_lite() {
   rm -rf .cache "$ROOT/dist/l1_contracts/artifacts" "$ROOT/dist/refund_verifiers"
-  rm -f src/generated/ResolverVerifier.sol
 }
 
 cmd="${1:-all}"

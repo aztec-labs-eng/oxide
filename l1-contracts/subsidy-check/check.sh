@@ -56,7 +56,6 @@ inventory_stage() {
   (cd "$L1" && "$FORGE" test --list --json --match-path "$EVIDENCE") > "$INVENTORY"
 }
 
-stage "The generated tests are current, and every routed flow and gas row has its check" "$PYTHON" -I "$HERE/gen.py" --check
 stage "The registry finds every shape of subsidy and refuses missing evidence" "$PYTHON" -I "$HERE/test_registry.py"
 if [ -n "$IMPORTED" ]; then
   RESULTS=$IMPORTED

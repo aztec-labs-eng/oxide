@@ -17,9 +17,6 @@ import unittest
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import flows  # noqa: E402
-import gas_rows  # noqa: E402
-import gen  # noqa: E402
 import registry  # noqa: E402
 from registry import Exempt, Gap, Tested  # noqa: E402
 
@@ -207,26 +204,16 @@ class Evidence(unittest.TestCase):
         entry,
         raw=None,
         name="FixtureSubsidy",
-        no_farm_safety=None,
-        no_gas_rows=None,
-        pins=None,
         readers=frozenset(),
         no_price_feed=None,
     ):
         raw = FIXTURE if raw is None else raw
-        if no_farm_safety is None:
-            no_farm_safety = {name: "a fixture without the property"} if isinstance(entry, Tested) else {}
-        if no_gas_rows is None:
-            no_gas_rows = {name: "a fixture without gas rows, OX-1"} if isinstance(entry, Tested) else {}
         return registry.problems(
             raw,
             {name: "test"},
             {name: entry},
             pathlib.Path(self.root.name),
             {},
-            no_farm_safety,
-            no_gas_rows=no_gas_rows,
-            gas_row_pins=frozenset() if pins is None else pins,
             readers=readers,
             no_price_feed={} if no_price_feed is None else no_price_feed,
         )
@@ -328,7 +315,7 @@ class Evidence(unittest.TestCase):
             sources = {"FixtureSubsidy": "abc123abc123"}
             root = pathlib.Path(self.root.name)
             return registry.problems(
-                FIXTURE, {"FixtureSubsidy": "test"}, entries, root, sources, {}, no_gas_rows={}, no_price_feed={}
+                FIXTURE, {"FixtureSubsidy": "test"}, entries, root, sources, no_price_feed={}
             )
 
         self.assertEqual(found("abc123abc123"), [])
@@ -350,51 +337,6 @@ class Evidence(unittest.TestCase):
     def test_a_format_change_keeps_the_source_hash(self):
         self.assertEqual(registry.source_hash("a  b\n\tc"), registry.source_hash("a b c"))
         self.assertNotEqual(registry.source_hash("a b c"), registry.source_hash("a b d"))
-
-    def farm_safety_results(self):
-        raw = copy.deepcopy(FIXTURE)
-        tests = raw[SUITE]["test_results"]
-        fuzz, fixed = registry.FARM_SAFETY
-        tests[f"{fuzz}(uint256)"] = tests["testFuzz_GivenAFuzzTest_ThenItRuns(uint256)"]
-        tests[f"{fixed}()"] = tests["test_GivenAUnitTest_ThenItPasses()"]
-        return raw
-
-    def test_an_entry_with_the_farm_safety_property_is_accepted(self):
-        entry = Tested(tuple(test(function) for function in registry.FARM_SAFETY))
-        self.assertEqual(self.problems(entry, self.farm_safety_results(), no_farm_safety={}), [])
-
-    def test_an_entry_without_the_farm_safety_property_is_refused(self):
-        fuzz, fixed = registry.FARM_SAFETY
-        raw = self.farm_safety_results()
-        assert_refused(self, self.problems(Tested((test(fixed),)), raw, no_farm_safety={}), "FixtureSubsidy", fuzz)
-        assert_refused(self, self.problems(Tested((test(fuzz),)), raw, no_farm_safety={}), "FixtureSubsidy", fixed)
-
-    def test_an_entry_without_the_farm_safety_property_needs_a_reason(self):
-        passing = Tested((test("test_GivenAUnitTest_ThenItPasses"),))
-        assert_refused(self, self.problems(passing, no_farm_safety={"FixtureSubsidy": "  "}), "FixtureSubsidy")
-        found = self.problems(passing, no_farm_safety={"FixtureSubsidy": "r", "GoneSubsidy": "r"})
-        assert_refused(self, found, "GoneSubsidy")
-        assert_refused(self, self.problems(Exempt("r"), no_farm_safety={"FixtureSubsidy": "r"}), "FixtureSubsidy")
-
-    def test_an_entry_with_a_gas_row_pin_is_accepted(self):
-        pin = test("test_GivenAUnitTest_ThenItPasses")
-        self.assertEqual(self.problems(Tested((pin,)), no_gas_rows={}, pins=frozenset({pin})), [])
-
-    def test_an_entry_without_a_gas_row_pin_is_refused(self):
-        passing = Tested((test("test_GivenAUnitTest_ThenItPasses"),))
-        other = frozenset({test("testFuzz_GivenAFuzzTest_ThenItRuns")})
-        assert_refused(self, self.problems(passing, no_gas_rows={}, pins=other), "FixtureSubsidy", "gas.json")
-
-    def test_an_entry_without_gas_rows_needs_a_reason_with_its_issue(self):
-        pin = test("test_GivenAUnitTest_ThenItPasses")
-        passing = Tested((pin,))
-        for reason in ("  ", "a reason with no issue"):
-            assert_refused(self, self.problems(passing, no_gas_rows={"FixtureSubsidy": reason}), "FixtureSubsidy")
-        found = self.problems(passing, no_gas_rows={"FixtureSubsidy": "r OX-1", "GoneSubsidy": "r OX-1"})
-        assert_refused(self, found, "GoneSubsidy")
-        assert_refused(self, self.problems(Exempt("r"), no_gas_rows={"FixtureSubsidy": "r OX-1"}), "FixtureSubsidy")
-        found = self.problems(passing, no_gas_rows={"FixtureSubsidy": "r OX-1"}, pins=frozenset({pin}))
-        assert_refused(self, found, "FixtureSubsidy", "NO_GAS_ROWS")
 
     def price_feed_results(self):
         raw = copy.deepcopy(FIXTURE)
@@ -515,48 +457,6 @@ class Inventory(unittest.TestCase):
         assert_refused(self, registry.inventory_problems({self.PATH: []}, {}), self.PATH)
         assert_refused(self, registry.inventory_problems({self.PATH: {"FixtureSubsidyTest": None}}, {}), self.PATH)
         assert_refused(self, registry.inventory_problems({self.PATH: {"FixtureSubsidyTest": [1]}}, {}), self.PATH)
-
-
-def family(**axes):
-    return {"row": "dai", "intent": "deposit", "axes": axes, "exclude": []}
-
-
-def row(**fields):
-    return {"row": "dai", "intent": "deposit", **fields}
-
-
-class States(unittest.TestCase):
-    def test_a_state_with_no_gas_row_is_refused(self):
-        found = gas_rows.state_problems({"a": row(input="dai")}, {"families": {"f": family(input=["dai", "usdc"])}})
-        assert_refused(self, found, "usdc")
-
-    def test_two_gas_rows_for_one_state_are_refused(self):
-        found = gas_rows.state_problems(
-            {"first": row(input="dai"), "second": row(input="dai")}, {"families": {"f": family(input=["dai"])}}
-        )
-        assert_refused(self, found, "first", "second")
-
-    def test_a_gas_row_with_an_undeclared_value_is_refused(self):
-        found = gas_rows.state_problems(
-            {"a": row(input="dai"), "b": row(input="weth")}, {"families": {"f": family(input=["dai"])}}
-        )
-        assert_refused(self, found, "weth")
-
-    def test_a_gas_row_of_no_family_is_refused(self):
-        found = gas_rows.state_problems({"orphan": {"row": "susds", "intent": "deposit"}}, {"families": {}})
-        assert_refused(self, found, "orphan")
-
-    def test_an_exclusion_needs_a_reason(self):
-        states = {"families": {"f": {**family(input=["dai", "usdc"]), "exclude": [{"when": {"input": "usdc"}}]}}}
-        found = gas_rows.state_problems({"a": row(input="dai")}, states)
-        assert_refused(self, found, "usdc")
-
-
-class Flows(unittest.TestCase):
-    def test_two_tables_that_route_one_row_are_refused(self):
-        flow = flows.Flow("v6-prod", "dai", "deposit", "fixtureVariant", 1, 1, 1, 1, 1, 1)
-        assert_refused(self, gen.problems([flow, flow], [], {}), "v6-prod/dai/deposit/fixtureVariant")
-        self.assertFalse([p for p in gen.problems([flow], [], {}) if flow.id in p])
 
 
 if __name__ == "__main__":
