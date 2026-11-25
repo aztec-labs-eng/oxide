@@ -17,7 +17,7 @@ import {
   resolveRecords,
   upgradeEntry,
 } from '../composer/compose_deployment.js';
-import { readCurrent } from '../lib/unit_record.js';
+import { anchorSha256, readCurrent, unitDirectory } from '../lib/unit_record.js';
 import { fleetUnit } from '../tee/fleet_record.js';
 import {
   addBridge,
@@ -388,38 +388,59 @@ test('a deployment ID stays on its bridges: a bridge can join it, but not leave 
   assert.equal(publishEntry(store, planEntry(store, shared, buildEntry(shared, live, meta))).published, true);
 });
 
-test('a bridge deployment cannot take the ID of an app deployment or of a deployment with a channel', () => {
+test('the next composition of an app deployment from before the split is a bridge revision of it', () => {
   const { store, request } = fixture();
   const records = resolveRecords(request, store);
-  const entry = buildEntry(records, live, meta);
-  const requires = { 'bridge:dai': dependsOn(store, 'exact', request.bridges[0]!.ref) };
-  // The catalog holds the entries that Oxide composed before the split. A record that this code cannot write is
-  // stored as the earlier code wrote it.
-  const stored = (id: string, values: Json) =>
-    store.add(`deployments/entry/${id}`, {
-      kind: 'entry',
-      id,
-      environment: 'dev',
-      stage: 'composed',
-      anchorSha256: 'a'.repeat(64),
-      previous: null,
-      requires,
-      entry: { ...entry, deploymentId: id, ...values },
-    });
-  store.setCurrent('deployments/entry/dep-app', stored('dep-app', { deploymentType: 'oxide-app' }));
-  const app = { ...records, request: { ...records.request, deploymentId: 'dep-app' } };
+  // The catalog holds the app entries that Oxide composed before the split, anchored on their accounts. A record that
+  // this code cannot write is stored as the earlier code wrote it.
+  const accounts = {
+    kind: 'accounts',
+    id: 'acc-v6',
+    anchorSha256: 'b'.repeat(64),
+    pin: 'exact',
+    ref: store.add(unitDirectory('accounts', 'acc-v6'), { kind: 'accounts', id: 'acc-v6' }),
+  };
+  const appRequires = {
+    'bridge:dai': dependsOn(store, 'exact', request.bridges[0]!.ref),
+    'bridge:susds': dependsOn(store, 'exact', request.bridges[1]!.ref),
+    fleet: dependsOn(store, 'exact', request.fleet),
+    accounts,
+  };
+  const appRecord = {
+    kind: 'entry',
+    id: 'dep-v6',
+    environment: 'dev',
+    stage: 'composed',
+    anchorSha256: anchorSha256(entryUnit, {} as never, appRequires as never),
+    previous: null,
+    requires: appRequires,
+    entry: {
+      ...buildEntry(records, live, meta),
+      deploymentId: 'dep-v6',
+      deploymentType: 'oxide-app',
+      withdrawalProtocol: 'l1-operation',
+      operationExecutor: hex('e', 40),
+    },
+  };
+  const appRef = store.add(unitDirectory('entry', 'dep-v6'), appRecord);
+  store.setCurrent(unitDirectory('entry', 'dep-v6'), appRef);
+
+  // A redeploy with the same ID and bridges revises the entry, as the app deploy did, and keeps its anchor.
+  const app = { ...records, request: { ...records.request, deploymentId: 'dep-v6' } };
+  const revision = publishEntry(store, planEntry(store, app, buildEntry(app, live, later)));
+  assert.deepEqual(revision.record.previous, appRef);
+  assert.equal(revision.record.anchorSha256, appRecord.anchorSha256);
+  assert.deepEqual(Object.keys(revision.record.requires), ['bridge:dai', 'bridge:susds', 'fleet', 'accounts']);
+  assert.equal(revision.record.entry.deploymentType, 'oxide-bridge');
+  assert.equal((revision.record.entry as unknown as Json).withdrawalProtocol, undefined);
+  assert.equal(revision.record.entry.deployedAt, meta.deployedAt);
+  // A redeploy that changes nothing publishes nothing.
+  assert.equal(planEntry(store, app, buildEntry(app, live, later)).changed, false);
+  // Its bridges stay fixed under their keys.
+  const one = resolveRecords({ ...request, deploymentId: 'dep-v6', bridges: [request.bridges[0]!] }, store);
   assert.throws(
-    () => planEntry(store, app, buildEntry(app, live, later)),
-    /dep-app is a oxide-app deployment; Oxide composes only oxide-bridge deployments/,
-  );
-  const channel = { ...records, request: { ...records.request, deploymentId: 'dep-chn' } };
-  const first = publishEntry(store, planEntry(store, channel, buildEntry(channel, live, meta)));
-  const withChannel = { ...first.record, entry: { ...first.record.entry, withdrawalProtocol: 'l1-operation' } };
-  const { kind: _kind, id: _id, environment: _environment, anchorSha256: _anchor, ...candidate } = withChannel;
-  store.addRecord(entryUnit, 'dep-chn', candidate as never, { previous: first.ref });
-  assert.throws(
-    () => planEntry(store, channel, buildEntry(channel, live, later)),
-    /dep-chn has a channel; a deployment without one needs another ID/,
+    () => planEntry(store, one, buildEntry(one, live, later)),
+    /brg-susds-v7 is fixed for dep-v6 as bridge:susds; a new bridge for it needs a new deployment ID/,
   );
 });
 

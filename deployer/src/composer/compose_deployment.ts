@@ -321,15 +321,12 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
 
 // The fields the composer relies on; the rest of a stored entry is compared as written. An entry stored before
 // schema 5 is read in the schema 5 shape. The catalog also holds the app deployments that Oxide composed before the
-// split, and a bridge deployment cannot take their IDs.
+// split; the next composition of one of their IDs is a bridge revision of it.
 function parseStoredEntry(value: unknown, id: string): Entry {
   const entry = upgradeEntry(record(value, 'entry'));
   requireValue(
-    entry.deploymentType === 'oxide-bridge',
-    `${id} is a ${String(entry.deploymentType)} deployment; Oxide composes only oxide-bridge deployments`,
-  );
-  requireValue(
-    entry.deploymentId === id &&
+    (entry.deploymentType === 'oxide-bridge' || entry.deploymentType === 'oxide-app') &&
+      entry.deploymentId === id &&
       typeof entry.deployedAt === 'string' &&
       Array.isArray(entry.warnings) &&
       Array.isArray(entry.bridges) &&
@@ -356,10 +353,11 @@ function bridgeRoles(requires: Requires): string[] {
 // deployment of keyed bridges but never leave it, so a Portal that moves needs a new deployment ID. Everything else,
 // such as a new fleet, is a revision. A deployment of one unkeyed bridge is anchored on it; a deployment of keyed
 // bridges is anchored on none of them, so that a bridge can join it, and planEntry keeps each bridge that it listed.
+// An app deployment from before the split is anchored on its accounts, and its bridge revisions keep that anchor.
 export const entryUnit: UnitSpec<EntryBody> = {
   kind: 'entry',
   stages: ['composed'],
-  anchoredBy: requires => (requires.bridge ? ['bridge'] : []),
+  anchoredBy: requires => (requires.accounts ? ['accounts'] : requires.bridge ? ['bridge'] : []),
   fixed: () => ({}),
   // Provenance and timestamps alone publish nothing.
   facts: ({ entry: { gitSha: _gitSha, deployedAt: _deployedAt, updatedAt: _updatedAt, ...facts } }) => facts,
@@ -383,11 +381,10 @@ export function planEntry(store: Store, records: Records, entry: Entry): EntryPl
   const current = readCurrent(store, entryUnit, id);
   const requires = entryRequires(records);
   if (current) {
-    // A bridge deployment with a channel was listed for relayers, and zk.money composes it now.
-    requireValue(
-      (current.record.entry as unknown as Json).withdrawalProtocol === undefined,
-      `${id} has a channel; a deployment without one needs another ID`,
-    );
+    // The bridge revision of an app deployment from before the split keeps the accounts that anchor its ID. zk.money
+    // composes the app half of that deployment now.
+    const { accounts } = current.record.requires;
+    if (accounts) requires.accounts = accounts;
     // Users hold notes of every bridge a deployment listed, so a bridge cannot leave it or move under its key. A
     // new bridge for a key is a new deployment.
     for (const role of bridgeRoles(current.record.requires)) {

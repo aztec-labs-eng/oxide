@@ -156,7 +156,7 @@ const bridgeEntry = (deploymentId: string, portal: string) =>
     bridges: [{ key: 'dai', bridgeId: 'brg-dai-v7', portal }],
   }) as unknown as Entry;
 
-test('a bridge deployment joins a bridges file of app views with the next label, and the app views stay', () => {
+test('a bridge deployment joins a bridges file of app views, and a redeploy of an app ID is its bridge revision', () => {
   assert.deepEqual(
     prodBridges.deployments.map(item => [item.deploymentId, item.deploymentType, item.label]),
     [
@@ -182,11 +182,38 @@ test('a bridge deployment joins a bridges file of app views with the next label,
       ['dep-v8', 'v6.0.2'],
     ],
   );
-  // A bridge deployment cannot take the ID of an app view or of the backfilled history.
-  assert.throws(
-    () => upsertRelease(prodBridges, bridgeEntry('dep-v6', hex('1', 40)), '6'),
-    /dep-v6 is listed as an oxide-app deployment; give the deployment another ID/,
+  // A redeploy of an app deployment from before the split is its bridge revision: it keeps the ID and the label, and
+  // its revisions record the app values it no longer lists, such as each bridge's gadgets.
+  const gadgets = ['fpcFunder', 'stablecoinWithdrawalExecutor', 'stablecoinWithdrawalSubsidy', 'depositSubsidy'];
+  const { label: _label, revisions: appRevisions, ...appView } = prodBridges.deployments[1] as unknown as Json;
+  const revisioned = {
+    ...appView,
+    deploymentType: 'oxide-bridge',
+    updatedAt: 'later',
+    bridges: (appView.bridges as Json[]).map(item =>
+      Object.fromEntries(Object.entries(item).filter(([name]) => !gadgets.includes(name))),
+    ),
+  } as unknown as Entry;
+  const replaced = upsertRelease(prodBridges, revisioned, '6');
+  assert.deepEqual(
+    replaced.releases.deployments.map(item => [item.deploymentId, item.deploymentType, item.label]),
+    [
+      ['dep-legacy', 'oxide-app', 'dep-legacy'],
+      ['dep-v6', 'oxide-bridge', 'v6.0.0'],
+    ],
   );
+  assert.equal(replaced.release.revisions!.length, (appRevisions as Json[]).length + 1);
+  const recorded = replaced.release.revisions!.at(-1) as unknown as Json & { bridges: Json[] };
+  assert.equal(recorded.deploymentType, 'oxide-app');
+  assert.deepEqual(
+    recorded.bridges.map(item => [item.bridgeId, ...gadgets.map(name => name in item)]),
+    [
+      ['brg-dai-v6', true, true, true, true],
+      ['brg-steakusdc-v6', true, true, true, true],
+      ['brg-susds-v6', true, true, true, true],
+    ],
+  );
+  // A bridge deployment cannot take the ID of the backfilled history.
   assert.throws(
     () => upsertRelease(prodBridges, bridgeEntry('dep-legacy', hex('1', 40)), '6'),
     /dep-legacy is a backfilled earlier release; give the deployment another ID/,

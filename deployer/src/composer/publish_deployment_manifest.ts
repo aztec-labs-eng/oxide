@@ -118,15 +118,12 @@ export function upsertRelease(
     return { ...withoutWarnings(stored), label };
   });
   const index = releases.findIndex(release => release.deploymentId === entry.deploymentId);
-  // A backfilled release lists an earlier pipeline's Portals, and the view of an app deployment lists the Portals of
-  // that app; a deployment with its ID would replace them.
+  // A backfilled release lists an earlier pipeline's Portals; a deployment with its ID would replace them. The view of
+  // an app deployment from before the split is replaced by its bridge revision, which keeps its label and records the
+  // app's values in its revisions.
   requireValue(
     index === -1 || releases[index]!.legacySource === undefined,
     `${entry.deploymentId} is a backfilled earlier release; give the deployment another ID`,
-  );
-  requireValue(
-    index === -1 || releases[index]!.deploymentType === entry.deploymentType,
-    `${entry.deploymentId} is listed as an ${String(releases[index]?.deploymentType)} deployment; give the deployment another ID`,
   );
   let label: string;
   if (index !== -1) label = releases[index]!.label;
