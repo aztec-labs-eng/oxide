@@ -31,7 +31,7 @@ case "$1 $2" in
   'secretsmanager describe-secret') echo '{"Name":"container"}' ;;
   'secretsmanager get-secret-value')
     case "$*" in
-      *'/db-app '*|*'/name-owner-keystore '*|*'/bridge-claim-fpc-password '*)
+      *'/registrar/l1-private-key '*|*'/name-owner-keystore '*|*'/bridge-claim-fpc-password '*)
         echo ResourceNotFoundException >&2; exit 254 ;;
       *) echo '{"SecretString":"existing"}' ;;
     esac ;;
@@ -51,7 +51,7 @@ case "$1 $2" in
 esac
 `;
 
-test('greenfield seeder writes public vars only to SSM and a unit JSON credential only to Secrets Manager', () => {
+test('greenfield seeder writes public vars only to SSM and a unit secret only to Secrets Manager', () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'seed-env-v2-'));
   try {
     writeFileSync(path.join(directory, 'aws'), fakeAws);
@@ -83,51 +83,15 @@ test('greenfield seeder writes public vars only to SSM and a unit JSON credentia
     assert.ok(!writes.some(write => String(write.name).includes('L1_RPC_URL')));
     assert.ok(!writes.some(write => String(write.name).includes('L1_VERIFICATION_RPC_URL')));
 
-    const secrets = spawnSync(
-      'node',
-      [script, 'seed_aws_params', 'dev', '--unit', 'rop-v1', '--kind', 'operator', '--secrets-only'],
-      { encoding: 'utf8', env },
-    );
+    const key = `0x${'3'.repeat(64)}`;
+    const secrets = spawnSync('node', [script, 'seed_aws_params', 'dev', '--unit', 'flt-v1', '--secrets-only'], {
+      encoding: 'utf8',
+      env: { ...env, REGISTRAR_L1_PRIVATE_KEY: key },
+    });
     assert.equal(secrets.status, 0, secrets.stderr);
-    assert.match(readFileSync(log, 'utf8'), /oxide-resolver-dev-rop-v1\/db-app/);
-    const credential = JSON.parse(readFileSync(written, 'utf8'));
-    assert.equal(credential.username, 'resolver_app');
-    assert.ok(credential.password.length >= 32);
-    assert.ok(!secrets.stdout.includes(credential.password));
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test('relayer policy inputs are seeded per relayer ID', () => {
-  const directory = mkdtempSync(path.join(os.tmpdir(), 'seed-relayer-policy-'));
-  try {
-    writeFileSync(path.join(directory, 'aws'), fakeAws);
-    chmodSync(path.join(directory, 'aws'), 0o755);
-    const log = path.join(directory, 'writes');
-    const env = {
-      PATH: `${directory}:${process.env.PATH}`,
-      FAKE_LOG: log,
-      FAKE_ACCOUNT: '537528034684',
-      AWS_ACCESS_KEY_ID: 'test-access-key',
-      AWS_SECRET_ACCESS_KEY: 'fakefakefakefakefakefakefakefakefakefake',
-      RELAYER_PAYOUT_TOKENS: '0x1111111111111111111111111111111111111111',
-      RELAYER_EXCLUDE_PORTALS: '0x2222222222222222222222222222222222222222',
-    };
-    const result = spawnSync(
-      'node',
-      [script, 'seed_aws_params', 'dev', '--unit', 'rly-v1', '--kind', 'relayer', '--vars-only'],
-      { encoding: 'utf8', env },
-    );
-    assert.equal(result.status, 0, result.stderr);
-    const writes = readFileSync(log, 'utf8')
-      .trim()
-      .split('\n')
-      .map(line => JSON.parse(line));
-    assert.deepEqual(writes.map(write => write.name).sort(), [
-      '/oxide/dev/deploy/rly-v1/RELAYER_EXCLUDE_PORTALS',
-      '/oxide/dev/deploy/rly-v1/RELAYER_PAYOUT_TOKENS',
-    ]);
+    assert.match(readFileSync(log, 'utf8'), /oxide-tee-dev-flt-v1\/registrar\/l1-private-key/);
+    assert.equal(readFileSync(written, 'utf8'), key);
+    assert.ok(!secrets.stdout.includes(key));
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

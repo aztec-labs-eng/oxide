@@ -1,8 +1,8 @@
 # Changing a deployment
 
-Most changes start in git: a seed value or some code. Merge the change to `main`, then rerun Deploy Oxide with the same tag. Units that did not change are reused. Units that did change get a new record, and the deployment gets a new record that points at them.
+Most changes start in git: a seed value or some code. Merge the change to `main`, then rerun Deploy Oxide with the same tag and the same bridge keys. Units that did not change are reused. Units that did change get a new record, and the deployment gets a new record that points at them.
 
-The contract root uses the environment workspace even when the public deployment ID changes. Retained units keep their creation evidence. New unit IDs can replace stable module roles; retained accounts and forwarding-table IDs keep their permanent addresses. Migrate an existing deployment-scoped state separately before the first run with this root.
+The contract root uses the environment workspace even when the public deployment ID changes. Retained units keep their creation evidence. New unit IDs can replace stable module roles.
 
 A change that touches a value fixed for the life of an ID needs a new ID instead. The [deployment model](deployment-model.md#links) lists those values.
 
@@ -18,64 +18,20 @@ When a deployment gets a new record, the published manifest keeps the addresses 
 
 | Change | New ID | New record | Also |
 | --- | --- | --- | --- |
-| Relayer code, pin or policy | - | Relayer | - |
-| Resolver code | - | Operator, deployment | Smoke test |
-| Bridge pricing policy | - | None; values change on chain | - |
-| Bridge periphery contract | - | Bridge, deployment | Smoke test |
-| ClaimFPC of a bridge | - | Bridge, deployment. An app: also forwarding table, name-core, operator | Deploy the ClaimFPC, smoke test |
-| Name-core fees or contracts | - | Name-core, operator, deployment | Smoke test |
-| Beneficiary or a new intent | - | Forwarding table, name-core, operator, deployment | Smoke test |
-| Fees of a listed intent | Forwarding table | Name-core, operator, deployment | New deposit addresses, smoke test |
-| Deposit policy | - | Name-core, operator, deployment | Smoke test |
+| Prover subsidy policy | - | None; the value changes on chain | - |
+| Bridge periphery contract | - | Bridge, deployment | - |
 | Registrar or router code | - | Fleet, deployment | - |
-| A new token | The token's bridge | Forwarding table, name-core, operator, deployment | Smoke test |
-| A fixed bridge value of a token | The token's bridge, forwarding table, deployment | Name-core, operator | New deposit addresses, smoke test |
-| Enclave code, Portal code or token code | Bridge factory, every bridge, fleet, forwarding table, deployment | Name-core, operator | Approve the PCR0, new deposit addresses, smoke test |
-| Forwarding-table code | Forwarding table | Name-core, operator, deployment | New deposit addresses, smoke test |
-| New L2 | Bridge factory, every bridge, fleet, channel, forwarding table, deployment | Name-core, operator | Approve the PCR0, a relayer for the L2 |
-| Add a channel to a bridge | Channel | Deployment | - |
-| Feature contract or variable | - | Feature, deployment | - |
-| OperationExecutor code of a migration feature | - | Feature, deployment | Move the subsidy funds, users prove again |
-| Add a feature to a deployment | Feature | Deployment | - |
+| A new token | The token's bridge | Deployment | - |
+| A fixed bridge value of a token | The token's bridge, deployment | - | - |
+| Enclave code, Portal code or token code | Bridge factory, every bridge, fleet, deployment | - | A migration of the funds on the old Portals |
+| New L2 | Bridge factory, every bridge, fleet, deployment | - | An Aztec node for the L2 |
 
-## Relayer code, pin or policy
-
-```yaml
-new record: [relayer]
-unchanged: everything else
-```
-
-Rerun the relayer with the same ID. A new pin must be on the same L2; a
-relayer on another L2 needs a new ID.
-
-```sh
-gh workflow run relayer-deploy.yml --ref main \
-  -f environment=<environment> -f relayer_id=rly-dai \
-  -f major_version=<major> -f portal=<portal-address>
-```
-
-## Resolver code
-
-```yaml
-new record: [operator, deployment]
-unchanged: [bridge, fleet, channel, accounts, name-core]
-```
-
-Rerun Deploy Oxide with the same tag. The run rebuilds the resolver image,
-applies the operator's runtime and recomposes the deployment. An image whose
-bytes did not change publishes the same image record, so the operator keeps
-its revision and nothing restarts.
-
-To update only the running operator, run the `operator-runtime` stage of
-Deploy name units. It does not touch the deployment record, so rerun Deploy
-Oxide later to record it.
-
-## Bridge pricing policy
+## Prover subsidy policy
 
 ```jsonc
-// environments/deployments/seeds/<environment>/bridges/brg-dai001.json
+// environments/deployments/seeds/<environment>/bridges/brg-dai-v5.json
 "policies": {
-  "pricing": { … }      // plain withdrawal, stablecoin withdrawal, refund and prover subsidies
+  "pricing": { "subsidyPerProverClaim": "…" }
 }
 ```
 
@@ -84,92 +40,18 @@ new record: none
 unchanged: everything
 ```
 
-Rerun Deploy Oxide with the same tag. The bridge stage sends the owner calls
-that set the new values on chain.
+Rerun Deploy Oxide with the same tag. The root sends the owner call that sets the new value on chain.
 
 ## Bridge periphery contract
 
-A new withdrawal executor, subsidy, FPC funder or proof submitter build.
+A new ProverSubsidy or FirstProverProofSubmitter build.
 
 ```yaml
 new record: [bridge, deployment]
-unchanged: [fleet, channel, accounts, name-core, operator]
+unchanged: [fleet]
 ```
 
-Rerun Deploy Oxide with the same tag. The bridge stage deploys the new contract and keeps the Portal. A plan that would replace the Portal or any contract that the Portal binds is refused; that change needs a new bridge, or a new bridge factory for new Portal code.
-
-## ClaimFPC of a bridge
-
-A new ClaimFPC class, salt or password for the FPC funder of a bridge.
-
-```jsonc
-// environments/deployments/seeds/<environment>/bridges/brg-<tag>.json
-"claimFpc": {
-  "classId": "0x…",
-  "salt": "0x…",        // a new salt gives a new ClaimFPC address
-  "passwordHash": "0x…"
-}
-```
-
-```yaml
-new record: [bridge, deployment]
-new record for an app: [forwarding table, name-core, operator]
-unchanged: [fleet, channel, accounts]
-```
-
-Rerun Deploy Oxide with the same tag. The bridge stage deploys a new FPC funder for the new ClaimFPC address, and a new withdrawal executor that pays it. The Portal stays. In an app, the forwarding table follows the new bridge revision and, for the beneficiary row, sets its beneficiary to the new funder. Name-core adds the new funder of the fee token's bridge as a registration beneficiary. The earlier funder stays a registration beneficiary, and it keeps the tokens that it holds.
-
-Give the address from `derive_claim_fpc_address` to the wallet team, so that they deploy the ClaimFPC there.
-
-## Name-core fees or contracts
-
-```jsonc
-// environments/deployments/seeds/<environment>/name-cores/nc-zkmon.json
-"deployment": {
-  "registrationFee": "…",   // a change redeploys the registration controller
-  …
-}
-```
-
-```yaml
-new record: [name-core, operator, deployment]   # the operator pins name-core exactly
-unchanged: [bridges, fleet, channel, accounts, forwarding table]
-```
-
-Rerun Deploy Oxide with the same tag. Name-core deploys the changed contract and points the registry at it, then approves the table and adds the fee token's FPC funder on the new contracts.
-
-A change to a deposit address implementation repoints its intent to the new implementation. Every new deposit address changes; the factory keeps recognising the addresses of the earlier implementation.
-
-## Beneficiary or a new intent
-
-```jsonc
-// environments/deployments/seeds/<environment>/forwarding-tables/ftb-zkmon.json
-"beneficiaryRow": "dai",
-"rows": { "dai": { "intents": { "deposit": { "sweepTip": "…", "beneficiaryFee": "…" } } } }
-```
-
-```yaml
-new record: [forwarding table, name-core, operator, deployment]   # name-core pins the table exactly; the operator pins name-core
-unchanged: [bridges, fleet, channel, accounts]
-```
-
-Rerun Deploy Oxide with the same tag. The table adds the new intents and sets the beneficiary to the FPC funder of the beneficiary row's bridge. The table address and the deposit addresses stay.
-
-## Deposit policy
-
-```jsonc
-// environments/deployments/seeds/<environment>/bridges/brg-dai-zkmon.json
-"policies": {
-  "deposits": { … }     // the deposit subsidy of the bridge's row, set on name-core's contract
-}
-```
-
-```yaml
-new record: [name-core, operator, deployment]
-unchanged: [bridges, fleet, channel, accounts, forwarding table]
-```
-
-Rerun Deploy Oxide with the same tag.
+Rerun Deploy Oxide with the same tag. The root deploys the new contract and keeps the Portal. A plan that would replace the Portal or any contract that the Portal binds is refused; that change needs a new bridge, or a new bridge factory for new Portal code.
 
 ## Registrar or router code
 
@@ -183,42 +65,36 @@ unchanged build reuses its image, so only a real change rolls out.
 
 ## A new token
 
-Add a row to the forwarding-table seed and a bridge seed for it. The new bridge uses the existing bridge factory, and the fleet of that factory serves it too.
+Add a bridge seed for the token, and add its key to `bridges`. The new bridge uses the existing bridge factory, and the fleet of that factory serves it too.
 
 ```yaml
-new ID: [brg-usdc-zkmon]                 # new seed file; the run gives it bfc-v1
-new record: [ftb-zkmon, nc-zkmon, rop-zkmon, dep-zkmon]   # the row joins the table; name-core adds its subsidy
-unchanged: [bfc-v1, flt-zkmon, chn-zkmon, acc-zkmon, the other bridges]
+new ID: [brg-usdc-v5]                    # new seed file; the run gives it bfc-v1
+new record: [dep-v5]                     # the bridge joins the deployment under its key
+unchanged: [bfc-v1, flt-v5, the other bridges]
 ```
 
-Rerun Deploy Oxide with the same tag. The table address and every deposit address stay: an existing SIPA accepts the new token from its next sweep.
-
-The operator's resolver adds the new token to its deposit tokens and indexes its transfers from its scan cursor on. A deposit of the new token into a SIPA before the row exists cannot be swept, and the resolver does not see it.
+Rerun Deploy Oxide with the same tag and `bridges=dai,susds,usdc`.
 
 ## A fixed bridge value of a token
 
-A bridge is one Portal from its bridge factory. A new value in a bridge seed's `deployment` or `token` section, such as a higher deposit limit, needs a new bridge for that row. A bridge cannot leave a deployment, so this is a new deployment too.
+A bridge is one Portal from its bridge factory. A new value in a bridge seed's `deployment` or `token` section, such as a higher deposit limit, needs a new bridge for that key. A bridge cannot leave a deployment, so this is a new deployment too.
 
 ```yaml
 new ID:
-  brg-dai-zkmon: brg-dai-zkmon2        # new seed file; the run gives it bfc-v1
-  ftb-zkmon: ftb-zkmon2                # a copy of the table seed; a listed row cannot move
-  dep-zkmon: dep-zkmon2
-new record: [nc-zkmon, rop-zkmon]      # name-core approves the new table and deploys its new subsidy
-unchanged: [bfc-v1, flt-zkmon, chn-zkmon, acc-zkmon, the other bridges]
-refused: moving dep-zkmon onto brg-dai-zkmon2
+  brg-dai-v5: brg-dai-v6               # new seed file; the run gives it bfc-v1
+  dep-v5: dep-v6
+unchanged: [bfc-v1, flt-v5, the other bridges]
+refused: moving dep-v5 onto brg-dai-v6
 ```
 
 ```sh
 gh workflow run deploy-oxide.yml --ref main \
-  -f environment=<environment> -f deployment_type=oxide-app \
-  -f unit_tag=zkmon2 -f bridge_ids=dai=brg-dai-zkmon2,susds=brg-susds-zkmon \
-  -f fleet_id=flt-zkmon -f channel_id=chn-zkmon -f accounts_id=acc-zkmon -f name_core_id=nc-zkmon \
-  -f forwarding_table_id=ftb-zkmon2 -f operator_id=rop-zkmon \
+  -f environment=<environment> -f unit_tag=v6 -f bridge_factory_id=bfc-v1 \
+  -f bridges=dai,susds=brg-susds-v5 -f fleet_id=flt-v5 \
   -f publication=manifest -f version_bump=patch
 ```
 
-Users get new deposit addresses. The old table stays approved, so a SIPA on it sweeps to the old Portal at any time. Keep the old bridge live for as long as users can still send funds to old deposit addresses. `dep-zkmon` stays in `releases.json` for withdrawals and refunds on the old Portal; `current.json` moves to `dep-zkmon2`.
+`dep-v5` stays in `bridges/releases.json` for withdrawals and refunds on the old Portal; `current.json` moves to `dep-v6`.
 
 A bridge factory deploys one Portal for each underlying token and set of caps (`txAmountCap`, `rate`, `globalLimit`). The Portal address does not depend on the other seed values. Thus, under one bridge factory:
 
@@ -232,140 +108,36 @@ A bridge factory's TeeRegistry accepts one PCR0 for its full life. Its PortalFac
 ```yaml
 new ID:
   bfc-v1: bfc-v2                       # new seed file; it takes the enclave build of its first run
-  brg-dai-v5: brg-dai-v6               # one new seed file for each row; the run gives it bfc-v2
+  brg-dai-v5: brg-dai-v6               # one new seed file for each key; the run gives it bfc-v2
   brg-susds-v5: brg-susds-v6
   flt-v5: flt-v6
-  ftb-v5: ftb-v6                       # a copy of the table seed; a listed row cannot move
   dep-v5: dep-v6
-new feature ID:
-  fea-mig-dai-v6                       # one migration feature seed for each old Portal
-  fea-mig-susds-v6
 new build: enclave                     # a new host release; the new TeeRegistry accepts its PCR0
-new record: [nc-v5, rop-v5]            # name-core approves the new table and deploys the new subsidies
-unchanged: [chn-v5, acc-v5, rly-dai]
 refused: moving flt-v5 or dep-v5 onto bfc-v2
 ```
 
-1. Write `environments/deployments/seeds/<environment>/bridge-factories/bfc-v2.json`, a bridge seed for each row, and the seed of the new forwarding table. Merge them to `main` with the new enclave code.
-2. For each old Portal, write a migration feature seed `environments/deployments/seeds/<environment>/features/fea-mig-<row>-<tag>.json` from `environments/deployments/seeds/dev/features/migration-example.json`. Bind the row of the same token as `destination`, for example `"destination": "dai"`, and set the old Portal, the payout token, the price feed, the subsidy config, and the code hash of the channel's executor (`operationExecutorCodeHash`). Get the hash from `executor.codeHash` in the channel record. If the channel does not exist yet, get it from the built `OperationExecutor`. The contract has no constructor and no immutables, so its code hash is the keccak256 of its built runtime code:
+1. Write `environments/deployments/seeds/<environment>/bridge-factories/bfc-v2.json` and a bridge seed for each key. Merge them to `main` with the new enclave code.
+2. Run Deploy Oxide with the new tag. The run builds the new enclave, deploys `bfc-v2` with its PCR0, and deploys the new bridges.
 
-   ```sh
-   corepack yarn deploy build_l1_operation_executor_contract
-   cast keccak "$(jq -r .deployedBytecode.object dist/l1_operation_executor/artifacts/OperationExecutor.sol/OperationExecutor.json)"
-   ```
-
-   See [Features](deployment-model.md#features). Merge the seeds with the others.
-3. Run Deploy Oxide with the new tag, and the existing name-core, accounts, operator and channel. The run builds the new enclave, deploys `bfc-v2` with its PCR0, deploys the bridges one at a time, and deploys the new table with a row for each new bridge. Select the migration features with `features`, for example `migdai=fea-mig-dai-v6,migsusds=fea-mig-susds-v6`. The feature stage runs after the bridges. It deploys each migration executor, and sets the config of the subsidy that the executor created. Compose stops if the code hash of a feature is not the code hash of the channel's executor.
-4. Send payout tokens to each migration subsidy, `features.<feature ID>.contracts.migrationExecutorSubsidy` in the deployment manifest. The deployer does not fund the subsidies. The feature step prints a warning in its log and in the run summary when a subsidy holds no payout token. The owner can take the tokens back with `defund(token)`. Do not send tokens to a migration executor: it holds no tokens between calls, and it has no function that takes tokens back.
-
-Users get new deposit addresses, and new deposits go to the new Portals. Users move the funds they hold on L2 from the old bridges to the new ones: a withdrawal or a refund of an old Portal that names its migration executor deposits the funds into the new Portal. The old table stays approved, so a SIPA on it sweeps to the old Portals at any time. The old bridge factory, its bridges and its fleet stay live until you remove them from the manifests. Keep them for as long as users can still send funds to old deposit addresses.
+New deposits go to the new Portals. The old bridge factory, its bridges and its fleet stay live, and their deployment stays listed for withdrawals and refunds. The contracts that move the funds of users from the old Portals to the new ones, such as migration executors, belong to zk.money.
 
 A rebuild that does not change the enclave code keeps the same PCR0. A fleet runs such a host release without a new bridge factory.
 
-## Forwarding-table code
-
-Every SIPA address commits to its table, and the table's code fixes its address. New table code is a new forwarding-table ID. The deployment keeps its ID, because its Portals stay. The same applies to a new fee for a listed intent.
-
-```yaml
-new ID: [ftb-zkmon2]
-new record: [nc-zkmon, rop-zkmon, dep-zkmon]   # name-core approves the new table; the operator entry points at it
-unchanged: [bridges, fleet, channel, accounts]
-```
-
-Rerun Deploy Oxide with the same tag and `-f forwarding_table_id=ftb-zkmon2`. Every user gets new deposit addresses under the same deployment label. The old table stays approved on the factory, so the SIPAs on it still sweep through its rows, at the old fees.
-
 ## New L2
 
-A bridge factory's L2, a channel's L2 and a forwarding table's L2 are fixed, so a new L2 needs a new bridge factory, bridges, fleet, channel, forwarding table and deployment.
+A bridge factory's L2 is fixed, so a new L2 needs a new bridge factory, bridges, fleet and deployment.
 
 ```yaml
-new ID: [bridge factory, every bridge, fleet, channel, forwarding table, deployment]
-new record: [name-core, operator]      # name-core approves the new table; the operator entry points at it
-unchanged: [accounts]
+new ID: [bridge factory, every bridge, fleet, deployment]
 also:
-  - a bridge factory seed, bridge seeds and a forwarding-table seed with the new rollupVersion
+  - a bridge factory seed and bridge seeds with the new rollupVersion
   - an Aztec node for the L2, if the default node serves another one
-  - a relayer for the L2
 ```
 
 ```sh
 aws ssm put-parameter --type String \
   --name <ssmRoot>/<environment>/deploy/l2/<rollup-version>/L2_AZTEC_NODE_URL \
   --value <url>
-```
-
-The name contracts serve any L2. A user's record names one L2, and the operator serves the L2 of its table: users who stay on the old L2 stop resolving until they move to the new one. An earlier table stays approved, so its SIPAs still sweep.
-
-## Add a channel to a bridge
-
-A deployment can grow but never shrink. Rerun with the same tag and a channel:
-
-```yaml
-oxide-bridge → oxide-bridge + channel:   channel=true          # then listed for relayers
-```
-
-```yaml
-new record: [deployment]
-new ID: [channel]
-```
-
-An app is a deployment of its own: a bridge deployment does not become an app.
-
-## Feature contract or variable
-
-A new build of a feature contract, or a new value of a variable in its seed.
-
-```yaml
-new record: [feature, deployment]
-unchanged: everything else
-```
-
-Rerun Deploy Oxide with the same tag and the same `features`, or use the route in [Add a feature to a deployment](#add-a-feature-to-a-deployment) that does not rebuild the other units. The feature deploys the changed contracts and keeps the others. A migration subsidy setting changes no contract: a checked owner call in the deployment root sends the new values. Another Etherplan project, another L2 or another bridge for a role needs a new feature ID.
-
-## OperationExecutor code of a migration feature
-
-A migration subsidy pays only the OperationExecutor code hash that it got at deployment, and it cannot accept another hash. New OperationExecutor code gives the channel's executor a new code hash. Compose then stops, because the hash of the migration feature is not the hash of the channel's executor.
-
-```yaml
-new record: [fea-mig-dai-v6, fea-mig-susds-v6, deployment]   # a new executor and subsidy under the same feature ID
-unchanged: everything else
-```
-
-1. In each migration feature seed, set `operationExecutorCodeHash` to the new hash: `executor.codeHash` in the new channel record, or the keccak256 of the built runtime code of `OperationExecutor` (see [Enclave code, Portal code or token code](#enclave-code-portal-code-or-token-code)). Merge the seeds.
-2. Deploy each migration feature again, with Deploy Oxide or with the route in [Add a feature to a deployment](#add-a-feature-to-a-deployment). The hash is a constructor input, so the deploy makes a new `MigrationExecutor` and a new `MigrationSubsidy` at new addresses. The deployment entry and the manifest point at the new executor.
-3. Move the funds of each old subsidy: the owner calls `defund(token)` on the old subsidy, then transfers the tokens to the new subsidy, `features.<feature ID>.contracts.migrationExecutorSubsidy` in the new manifest.
-
-A withdrawal or a refund that names the old executor still deposits into the new Portal, but the old subsidy does not pay the relayer for it. Users whose proofs name the old executor prove again with the new executor.
-
-## Add a feature to a deployment
-
-```yaml
-new record: [deployment]
-new ID: [feature]
-```
-
-The feature must bind only bridges of the deployment. Write the feature seed and merge it to `main`. Then use one of these two routes.
-
-### Deploy only the feature
-
-This route deploys the feature and composes a new entry from the units that the deployment has now. It does not rebuild the enclave, the images or the bridges. Use it on a live deployment, for example when the enclave code on `main` changed after the deployment: a Deploy Oxide run then stops, because its enclave build has another PCR0 than the bridge factory.
-
-1. Run **Deploy feature contracts** (`feature-deploy.yml`) with `environment`, `feature_id`, for example `fea-mig-dai-v6`, and `bridges`, the bridge of each key that the seed binds, or nothing for a seed that binds no bridge. Do this once for each feature. The run prints the feature reference in its summary. A feature that has a revision keeps its bridges when `bridges` is empty.
-
-   ```sh
-   gh workflow run feature-deploy.yml --ref main -f environment=<environment> -f feature_id=fea-mig-dai-v6 \
-     -f bridges=dai=brg-dai-v6
-   ```
-
-2. Run **Compose and publish deployment** (`deployment-compose.yml`) with `publication=manifest`, the same `environment`, `deployment_id` and `deployment_type`, and the references of the units that the current entry `requires`: `bridge_reference` or `bridge_references`, `fleet_reference`, `channel_reference`, and for an app `accounts_reference`, `name_core_reference`, `forwarding_table_reference` and `operator_reference`. Set `feature_references` to a JSON object of feature ID to feature reference. Include the features that the entry lists now, because a deployment cannot drop a feature. Set `major_version` and `version_bump` for the public manifest path and release label. The job checks the entry, runs a fresh smoke test when necessary, saves the catalog record and publishes the manifests.
-3. Read the entry in the run summary. For a preview without entry or manifest publication, use `publication=plan`. Use `publication=entry` to save only the catalog record. Each run sets up its tools and checks the entry once.
-
-### Rerun Deploy Oxide
-
-Rerun Deploy Oxide with the same tag and the feature. This route also deploys the other units again and reuses the units that did not change.
-
-```yaml
-features: sky                              # fea-sky-<tag>; or sky=fea-sky-v4 to name the ID
 ```
 
 ## Next

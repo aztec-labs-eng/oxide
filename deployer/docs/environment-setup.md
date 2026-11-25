@@ -51,8 +51,6 @@ environment's facts from this file.
     "registryCodeHash": "0x…"
   },
   "ciAllowedRefs": ["refs/heads/main"],           // optional: refs CI may deploy from
-  "allowUnprofitableRelayer": false,              // optional: test environments only
-  "allowAccountsAdoption": false,                 // optional: an accounts seed may adopt existing contracts
   "sharedSeeds": false,                           // optional: an ID <seed name>-<label> reads <seed name>.json (see Nightly deployment)
   "nightly": { "branch": "main", "features": [] }, // optional: the nightly app, its branch and features (see Nightly deployment)
   "teeFleet": {                                   // optional: the fleets' host shape
@@ -61,12 +59,6 @@ environment's facts from this file.
     "maxHosts": 2,                                // default hosts + 1
     "enclaveCpuCount": 2,                         // default 2
     "enclaveMemoryMiB": 12288                     // default 12288
-  },
-  "resolverGateway": {                            // required to run a resolver operator
-    "reservedConcurrency": 60,                    // required: resolves that the gateway runs at the same time
-    "provisionedConcurrency": 0,                  // default 0: warm gateway executions
-    "apiRateLimit": 5,                            // default 25: API requests per second
-    "apiBurstLimit": 10                           // default 50: API requests in one burst
   }
 }
 ```
@@ -196,14 +188,15 @@ corepack yarn deploy seed_aws_params <environment> --secrets-only
 #   RESOLVER_OPERATOR_KEYSTORE      uses the names owner keystore unless supplied
 ```
 
+The root Terraform still declares the settings and the secrets of the app, such as the names owner, the resolver operator and the ClaimFPC password, until zk.money takes them over. The seeder fills them, and the deployer does not read them.
+
 Then the settings, using the addresses printed above:
 
 ```sh
 export AZTEC_NODE_URL=<url>                    # the default Aztec node
 export L1_DEPLOYERS=<l1-deployer-address>
 export PORTAL_OWNER=<portal-owner-address>     # the PortalFactory owner of every bridge factory
-export BRIDGE_MAX_SPEND_WEI=<wei>              # spend cap for one bridge deployment
-export NAME_MAX_SPEND_WEI=<wei>                # spend cap for one name deployment
+export DEPLOYMENT_MAX_SPEND_WEI=<wei>          # spend cap for one run of the deployment root
 
 corepack yarn deploy seed_aws_params <environment> --vars-only
 ```
@@ -211,18 +204,6 @@ corepack yarn deploy seed_aws_params <environment> --vars-only
 Optional settings:
 
 ```sh
-# A separate names owner (defaults to the Portal owner):
-corepack yarn deploy seed_aws_params <environment> --secrets-only --rotate NAME_OWNER_KEYSTORE
-NAME_OWNER=<printed-address> corepack yarn deploy seed_aws_params <environment> --vars-only
-
-# A separate domain owner, which signs name claims and registration terms (defaults to the names owner):
-corepack yarn deploy seed_aws_params <environment> --secrets-only --rotate DOMAIN_OWNER_KEYSTORE
-DOMAIN_OWNER=<printed-address> corepack yarn deploy seed_aws_params <environment> --vars-only
-
-# A separate resolver operator, which writes the entry that users' records name (defaults to the names owner):
-corepack yarn deploy seed_aws_params <environment> --secrets-only --rotate RESOLVER_OPERATOR_KEYSTORE
-RESOLVER_OPERATOR=<printed-address> corepack yarn deploy seed_aws_params <environment> --vars-only
-
 # A different Aztec node for one L2 (defaults to AZTEC_NODE_URL):
 aws ssm put-parameter --type String \
   --name <ssmRoot>/<environment>/deploy/l2/<rollup-version>/L2_AZTEC_NODE_URL \
@@ -235,10 +216,8 @@ aws ssm put-parameter --type String \
 Key                  Needs                    Used for
 L1 deployer          ETH                      every contract deployment
 Portal owner         ETH                      Portal deployments and bridge owner calls
-Name owner           ETH and underlying       app smoke tests; the Portal owner unless set separately
-Resolver operator    ETH                      the operator entry; the name owner unless set separately
 Operations funder    ETH and L1 fee asset     tops up unit keys during runs
-L2 deployer          fee juice on each L2     L2 token and broadcaster deployments
+L2 deployer          fee juice on each L2     L2 token deployments
 ```
 
 Fund the L2 deployer by hand on each L2 it deploys to. The operations funder
@@ -261,7 +240,6 @@ The operations funder tops these up during runs, so keep it funded:
 
 ```text
 Fleet registrar L1 key          up to 0.5 ETH; pays enclave registrations on the TeeRegistry
-Relayer L1 key                  up to 0.1 ETH
 ```
 
 ## 7. Add the Etherplan backend

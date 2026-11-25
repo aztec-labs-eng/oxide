@@ -1,14 +1,7 @@
 import type { ModuleInstance, Plan } from 'etherplan';
 import { readFileSync } from 'node:fs';
 
-import { parseWithdrawalExecutorPins, requireBridgePlanMatchesPins } from '../bridge/withdrawal_executor_pins.js';
 import { parseJson, record, requireValue } from '../lib/commands.js';
-import { requirePermanentContracts } from '../names/common.js';
-import {
-  type AccountFactoryPins,
-  type AdoptedAccountFactory,
-  requirePlanMatchesPins,
-} from '../resolver/account_factory_pins.js';
 
 type Json = Record<string, unknown>;
 
@@ -30,9 +23,8 @@ function requireReused(resources: Json[], reason: string): void {
 }
 
 // The checks between the plan and the apply of the deployment root. `inputs` is the evidence of prepare_root_inputs.
-// A unit that has a revision keeps the contracts that are fixed for its ID. A contract with a pinned runtime deploys
-// only where, and as, its computed pins expect. Permanent name contracts stay fixed within their unit IDs. The
-// preparation checks feature pins; Etherplan refuses pipeline plans with conflicts or unverified resources.
+// A unit that has a revision keeps the contracts that are fixed for its ID. Etherplan refuses pipeline plans with
+// conflicts or unverified resources.
 export function requireRootPlan(plan: Plan, inputs: Json): void {
   const factory = record(inputs.bridgeFactory, 'evidence of the bridge factory');
   const bridges = record(inputs.bridges, 'evidence of the bridges');
@@ -46,18 +38,6 @@ export function requireRootPlan(plan: Plan, inputs: Json): void {
         requireReused(resources, 'every bridge factory value is fixed, so a change needs a new bridge factory ID');
       } else if (module === 'portal' && record(bridges[key], `evidence of bridge ${key}`).previous) {
         requireReused(resources, 'the Portal is fixed for this bridge, so a change needs a new bridge ID');
-      } else if (module === 'bridge') {
-        const pins = record(bridges[key], `evidence of bridge ${key}`).pins;
-        requireBridgePlanMatchesPins({ resources }, parseWithdrawalExecutorPins(pins));
-      } else if (module === 'accounts') {
-        const accounts = record(inputs.accounts, 'evidence of the accounts');
-        const pins = record(accounts.pins, 'account factory pins');
-        requirePlanMatchesPins({ resources }, pins as AccountFactoryPins | AdoptedAccountFactory);
-        if (record(accounts.selection, 'accounts selection').previous !== null)
-          requirePermanentContracts('accounts', resources);
-      } else if (module === 'forwardingTable') {
-        const table = record(record(inputs.forwardingTables, 'forwarding tables')[key], `evidence of table ${key}`);
-        if (table.previous !== null) requirePermanentContracts('forwarding-table', resources);
       }
     } catch (error) {
       throw new Error(`${String(module)}${key && `[${key}]`}: ${(error as Error).message}`);

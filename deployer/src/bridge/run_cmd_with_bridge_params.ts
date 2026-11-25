@@ -21,7 +21,6 @@ export function runCmdWithBridgeParams(argv: string[]): void {
     'AZTEC_NODE_API_KEY',
     'L1_DEPLOYER_PRIVATE_KEY',
     'L2_DEPLOYER_SECRET',
-    'BRIDGE_CLAIM_FPC_PASSWORD',
     'PORTAL_OWNER_KEYSTORE_JSON',
     'PORTAL_OWNER_KEYSTORE_PASSWORD',
   ];
