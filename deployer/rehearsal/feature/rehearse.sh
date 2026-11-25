@@ -9,7 +9,7 @@ S=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$S/../../.." && pwd)
 W=rehearsal
 P=etherplan/features/migration
-CONFIGURE=deployer/bash/feature/configure_migration_subsidy.sh
+CONFIGURE=deployer/rehearsal/feature/configure_migration_subsidy.sh
 cd "$ROOT"
 rm -rf "$P/.etherplan/$W"
 OUT=$ROOT/dist/feature-rehearsal
@@ -88,13 +88,16 @@ echo 'ok: subsidy configuration warns that the subsidy holds no payout token'
 
 executor=$(jq -er .migrationExecutor.address "$OUT/pins.json")
 subsidy=$(jq -er '.migrationExecutor.created[0].address' "$OUT/pins.json")
-(cd $P && node "$ROOT/node_modules/etherplan/dist/cli.js" output --workspace $W) > "$OUT/output.json"
+# The record takes its contracts from the Etherplan state of the completed apply. This project has no modules, so
+# its contracts are the unit.
 node --input-type=module -e "
   import { readFileSync } from 'node:fs';
   import { verifiedContracts } from '$ROOT/deployer/dist/feature/feature_record.js';
-  const plan = JSON.parse(readFileSync('$plan', 'utf8'));
-  const output = JSON.parse(readFileSync('$OUT/output.json', 'utf8'));
-  console.log(JSON.stringify(verifiedContracts(plan, output.addresses)));
+  const state = JSON.parse(readFileSync('$P/.etherplan/$W/state.json', 'utf8'));
+  const contract = Object.fromEntries(
+    Object.entries(state.resources).flatMap(([id, value]) => (id.startsWith('contract:') ? [[id.slice(9), value]] : [])),
+  );
+  console.log(JSON.stringify(verifiedContracts({ contract })));
 " > "$OUT/contracts.json"
 check "$(jq -er .migrationExecutor.address "$OUT/contracts.json")" "$executor" 'the record has the executor'
 check "$(jq -er '.migrationExecutor.created[0].address' "$OUT/contracts.json")" "$subsidy" 'the record has the subsidy'

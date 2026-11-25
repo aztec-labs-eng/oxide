@@ -69,8 +69,7 @@ test('greenfield seeder writes public vars only to SSM and a unit JSON credentia
       L1_DEPLOYERS: '0x1111111111111111111111111111111111111111',
       AZTEC_NODE_URL: 'https://node.invalid',
       PORTAL_OWNER: '0x2222222222222222222222222222222222222222',
-      BRIDGE_MAX_SPEND_WEI: '100',
-      NAME_MAX_SPEND_WEI: '200',
+      DEPLOYMENT_MAX_SPEND_WEI: '300',
     };
     const vars = spawnSync('node', [script, 'seed_aws_params', 'dev', '--vars-only'], { encoding: 'utf8', env });
     assert.equal(vars.status, 0, vars.stderr);
@@ -115,11 +114,16 @@ test('relayer policy inputs are seeded per relayer ID', () => {
       RELAYER_PAYOUT_TOKENS: '0x1111111111111111111111111111111111111111',
       RELAYER_EXCLUDE_PORTALS: '0x2222222222222222222222222222222222222222',
     };
-    const result = spawnSync('node',
+    const result = spawnSync(
+      'node',
       [script, 'seed_aws_params', 'dev', '--unit', 'rly-v1', '--kind', 'relayer', '--vars-only'],
-      { encoding: 'utf8', env });
+      { encoding: 'utf8', env },
+    );
     assert.equal(result.status, 0, result.stderr);
-    const writes = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    const writes = readFileSync(log, 'utf8')
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line));
     assert.deepEqual(writes.map(write => write.name).sort(), [
       '/oxide/dev/deploy/rly-v1/RELAYER_EXCLUDE_PORTALS',
       '/oxide/dev/deploy/rly-v1/RELAYER_PAYOUT_TOKENS',

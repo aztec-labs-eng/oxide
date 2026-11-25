@@ -35,6 +35,7 @@ import {
 import { runFeatureSeed } from '../feature/prepare_feature_inputs.js';
 import { root, run } from '../lib/commands.js';
 import { dependency, planRevision, readCurrent, requireAnchor } from '../lib/unit_record.js';
+import type { UnitResult } from '../lib/unit_result.js';
 import { fleetUnit } from '../tee/fleet_record.js';
 import {
   addBridge,
@@ -211,7 +212,10 @@ test('a feature seed file binds bridge keys, and the run gives the bridge of eac
   assert.deepEqual(parseBridgeKeys('constructor=brg-dai-v6'), { constructor: 'brg-dai-v6' });
   const inherited = { ...file, bridges: { dai: 'constructor' } };
   assert.deepEqual(withFeatureBridges(inherited, { constructor: 'brg-dai-v6' }).bridges, { dai: 'brg-dai-v6' });
-  assert.throws(() => withFeatureBridges(inherited, {}), /binds bridge key constructor as dai, and the run gives no bridge/);
+  assert.throws(
+    () => withFeatureBridges(inherited, {}),
+    /binds bridge key constructor as dai, and the run gives no bridge/,
+  );
 });
 
 test('a feature run without bridges keeps the bridges of its current revision', () => {
@@ -265,6 +269,30 @@ test('a feature ID stays on its project, its L2 and the bridges it binds', () =>
   );
 });
 
+test('feature receipts accept environment workspaces and preserve legacy evidence without a new revision', () => {
+  const store = memoryStore();
+  const bridge = addBridge(store, 'brg-susds-v1');
+  const bridges = { sUsds: { id: 'brg-susds-v1', ref: bridge.ref } };
+  const legacy = addFeature(store, 'fea-sky-v1', bridges);
+  const candidate = featureCandidate(store, 'fea-sky-v1', bridges, { workspace: 'dev' });
+  assert.equal(planRevision(store, featureUnit, 'fea-sky-v1', candidate as never).value, undefined);
+  assert.equal(readCurrent(store, featureUnit, 'fea-sky-v1')!.ref.sha256, legacy.sha256);
+  const ownerCalls = { setConfig: { address: hex('7', 40), transactions: [hex('8', 64)] } };
+  store.addRecord(
+    featureUnit,
+    'fea-sky-v2',
+    featureCandidate(store, 'fea-sky-v2', bridges, { workspace: 'dev', ownerCalls }),
+  );
+  assert.equal(readCurrent(store, featureUnit, 'fea-sky-v2')!.record.workspace, 'dev');
+  assert.deepEqual(readCurrent(store, featureUnit, 'fea-sky-v2')!.record.ownerCalls, ownerCalls);
+  for (const workspace of ['devnext', 'dev__fea-other']) {
+    assert.throws(
+      () => store.addRecord(featureUnit, 'fea-sky-v3', featureCandidate(store, 'fea-sky-v3', bridges, { workspace })),
+      /workspace differs from feature identity/,
+    );
+  }
+});
+
 test('preparation refuses a change to a fixed feature value before anything deploys', () => {
   const store = memoryStore();
   const susds = addBridge(store, 'brg-susds-v1');
@@ -287,40 +315,29 @@ test('preparation refuses a change to a fixed feature value before anything depl
   requireFeatureAnchor(store, 'fea-sky-v2', anchor, binding(other.ref));
 });
 
-test('a verified feature plan reuses every resource and proves every contract', () => {
+test('a feature record takes each contract of the root result with its creation proof', () => {
   const proof = {
     address: hex('5', 40),
     blockNumber: '3',
     transactionHash: hex('1', 64),
     blockHash: hex('2', 64),
     codeHash: hex('3', 64),
+    createdCode: [{ getter: 'SUBSIDY', address: hex('6', 40), codeHash: hex('4', 64) }],
   };
-  const plan = (action: string) => ({
-    resources: [
-      { id: 'external:skyDai', action: 'reuse' },
-      {
-        id: 'contract:skyWithdrawalExecutor',
-        action,
-        address: hex('5', 40),
-        observation: {
-          status: 'verified',
-          creationProof: {
-            ...proof,
-            createdCode: [{ getter: 'SUBSIDY', address: hex('6', 40), codeHash: hex('4', 64) }],
-          },
-        },
-      },
-    ],
-  });
-  const addresses = { 'contract:skyWithdrawalExecutor': hex('5', 40) };
-  const contracts = verifiedContracts(plan('reuse'), addresses);
+  const unit = (executor: object) =>
+    ({
+      external: { skyDai: { address: hex('8', 40), transactions: [] } },
+      contract: { skyWithdrawalExecutor: { transactions: [], ...executor } },
+      call: {},
+    }) as unknown as UnitResult;
+  const contracts = verifiedContracts(unit({ address: hex('5', 40), creationProof: proof }));
   assert.equal(contracts.skyWithdrawalExecutor!.codeHash, hex('3', 64));
   assert.deepEqual(contracts.skyWithdrawalExecutor!.created, [
     { getter: 'SUBSIDY', address: hex('6', 40), codeHash: hex('4', 64) },
   ]);
-  assert.throws(() => verifiedContracts(plan('deploy'), addresses), /was not reused/);
+  assert.throws(() => verifiedContracts(unit({ address: hex('5', 40) })), /creation proof/);
   assert.throws(
-    () => verifiedContracts(plan('reuse'), { 'contract:skyWithdrawalExecutor': hex('7', 40) }),
+    () => verifiedContracts(unit({ address: hex('7', 40), creationProof: proof })),
     /differs from its recorded address/,
   );
 });

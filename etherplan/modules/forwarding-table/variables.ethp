@@ -1,0 +1,21 @@
+variable "mixer" {
+  type = string
+}
+variable "owner" {
+  type = address
+}
+variable "rollupVersion" {
+  type = string
+}
+variable "initialBeneficiary" {
+  type = address
+  description = "Fixed at the first deployment: the first beneficiary of the seed."
+}
+variable "beneficiary" {
+  type = address
+  description = "The FPC funder of the beneficiary row: an output of its bridge."
+}
+variable "previousBeneficiary" {
+  type = address
+  default = "0x0000000000000000000000000000000000000000"
+}

@@ -26,6 +26,8 @@ A unit keeps its ID while its fixed values stay the same (see [Deployment model]
 2. **Plan:** the workflow builds the contracts of every unit and runs `plan_nightly_ids`. The command chooses each unit ID (see below), and writes the Deploy Oxide inputs to the step summary.
 3. **Deploy:** the workflow calls Deploy Oxide with those IDs, and publishes the manifests. Deploy Oxide builds the host release again. The build is reproducible, so it has the PCR0 of the plan; if it has another, the run stops before it deploys.
 
+The L1 root always uses project `deployment` and the environment workspace. A new nightly deployment ID does not open another state. Retained units keep their proofs; new unit mixers replace their stable roles in the same state. Existing deployment-scoped states require a separate operator migration.
+
 A failed night changes no ID by itself. The next night plans the same IDs from the same code and seeds, and the deployer continues from the records that the failed night wrote.
 
 ## How the plan chooses the IDs

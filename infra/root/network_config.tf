@@ -23,6 +23,13 @@ locals {
         "eu-west-2b",
       ]
     }
+    global-dev = {
+      vpc_cidr = "10.91.0.0/16"
+      availability_zones = [
+        "eu-west-2a",
+        "eu-west-2b",
+      ]
+    }
     v6-prod = {
       vpc_cidr = "10.88.0.0/16"
       availability_zones = [

@@ -1,0 +1,17 @@
+{
+  "project": "multistep",
+  "rollupVersion": "679261766",
+  "bridges": {},
+  "variables": {
+    "uniswapUniversalRouterAddress": "0x3a9d48ab9751398bbfa63ad67599bb04e4bdf98b",
+    "uniswapUniversalRouterCodeHash": "0x14f7c9253a5406bafa90cb512f4a2db2a10513886603e7a9b4a2e72329e944f4",
+    "wethAddress": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "wethCodeHash": "0xc864e10689f2da18833652a3b075d43106e87f0f90d95ee64f6f0b33bc026083",
+    "acrossSpokePoolAddress": "0x5ef6c01e11889d86803e0b23e3cb3f9e9d97b662",
+    "acrossSpokePoolCodeHash": "0x932cddc50793da935ccf915651ad67f6b746e9936fcc5614f0ff492563782c75",
+    "cctpTokenMessengerAddress": "0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa",
+    "cctpTokenMessengerCodeHash": "0xd2c8d48075d832fb7d07f6db5545a1bee37fdf886325c441a8dd1cef4c9dae99",
+    "usdcAddress": "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238",
+    "usdcCodeHash": "0xcd3f29e2ea9c61dadd48bfeaf8b2884b6de9dfee7bf45329452c4c33d0868ceb"
+  }
+}

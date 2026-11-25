@@ -1,0 +1,55 @@
+variable "mixer" {
+  type = string
+}
+
+# The seed's external contracts, each with its code hash.
+variable "uniswapUniversalRouterAddress" {
+  type = address
+}
+
+variable "uniswapUniversalRouterCodeHash" {
+  type = bytes32
+}
+
+variable "wethAddress" {
+  type = address
+}
+
+variable "wethCodeHash" {
+  type = bytes32
+}
+
+variable "acrossSpokePoolAddress" {
+  type = address
+}
+
+variable "acrossSpokePoolCodeHash" {
+  type = bytes32
+}
+
+variable "cctpTokenMessengerAddress" {
+  type = address
+}
+
+variable "cctpTokenMessengerCodeHash" {
+  type = bytes32
+}
+
+variable "usdcAddress" {
+  type = address
+}
+
+variable "usdcCodeHash" {
+  type = bytes32
+}
+
+# The Sky converter. A seed of a chain without one leaves it unset.
+variable "skyDaiUsdsAddress" {
+  type = address
+  default = null
+}
+
+variable "skyDaiUsdsCodeHash" {
+  type = bytes32
+  default = null
+}

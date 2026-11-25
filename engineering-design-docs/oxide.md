@@ -227,6 +227,8 @@ Consumers pin one entry by portal and derive the rest: the wallet pins `oxide.po
 
 The current pipeline publishes schema 5 app history at `v<major>/<environment>/apps/releases.json`. Each deployment lists its bridges. An operator can import selected entries from an earlier schema 4 manifest as a historical deployment, before or after an app is published. The import preserves existing releases and their version labels. It does not select the current app or add the earlier Portals to the relayer manifest. Repeating an unchanged import keeps the original source URL and hash, even if other source entries have changed. A changed import under the same ID, an ID used by a deployed app, or a Portal already imported under another historical ID is rejected.
 
+The contract deployment root has one persistent state for each environment. A new public deployment ID does not change that state. Retained units keep their deployment evidence, while new unit IDs can replace the contracts of their roles. Each environment has one current managed set of units. Earlier public releases remain available for withdrawals and refunds. Owner configuration writes belong to the same reviewed contract plan. The plan checks their allowed previous values and desired results, and recovery continues their recorded transactions.
+
 ## Deposit
 
 To deposit, a user first computes a `recipientCommitment` offchain as:

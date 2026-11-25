@@ -79,10 +79,7 @@ test('no bridge seed file names a bridge factory: the run gives it', () => {
 
 test('the PCR0 hash is keccak256 of the PCR0 bytes and refuses a debug enclave', () => {
   // The value of `cast keccak` on the same 48 bytes.
-  assert.equal(
-    pcr0Hash(`${'00'.repeat(47)}01`),
-    '0xce642b5e4d90d72039fd903b7a226462dfeac5f90d00a549582546217e4d4d93',
-  );
+  assert.equal(pcr0Hash(`${'00'.repeat(47)}01`), '0xce642b5e4d90d72039fd903b7a226462dfeac5f90d00a549582546217e4d4d93');
   assert.match(pcr0Hash(hostPcr0), /^0x[0-9a-f]{64}$/);
   assert.equal(pcr0Hash(hostPcr0), pcr0Hash(hostPcr0.toLowerCase()));
   assert.throws(() => pcr0Hash('0'.repeat(96)), /debug mode/);
@@ -168,7 +165,7 @@ test('a bridge factory publishes one revision, and every value of it is fixed', 
   assert.equal(readCurrentBridgeFactory(catalog, 'bfc-test')?.record.portalFactory, facts.portalFactory);
 
   const count = catalog.keys().length;
-  const rerun = { ...facts, sourceCommit: 'b'.repeat(40) };
+  const rerun = { ...facts, workspace: 'dev', sourceCommit: 'b'.repeat(40) };
   const again = publish(rerun, rerun.sourceCommit);
   assert.equal(again.status, 0, again.stderr);
   assert.deepEqual(JSON.parse(again.stdout), ref);
@@ -190,6 +187,7 @@ test('a bridge factory publishes one revision, and every value of it is fixed', 
     [{ ...rerun, rollupVersion: '1' }, /rollup version differs from its seed/],
     [{ ...rerun, l1ChainId: 1 }, /chain differs from the environment chain/],
     [{ ...rerun, workspace: 'dev__bfc-other' }, /workspace differs from its identity/],
+    [{ ...rerun, workspace: 'devnext' }, /workspace differs from its identity/],
     [{ ...rerun, sourceCommit: 'c'.repeat(40) }, /source commit differs from clean HEAD/],
   ] as const) {
     const result = publish(value, rerun.sourceCommit);
@@ -258,7 +256,9 @@ test('a bridge factory plan for a deployed factory must reuse everything', t => 
   assert.notEqual(missing.status, 0);
   assert.match(missing.stderr, /bridge factory plan has no contract:teeRegistry/);
   const moved = check(
-    resources.map(id => (id === 'contract:teeRegistry' ? { ...resource(id), address: `0x${'9'.repeat(40)}` } : resource(id))),
+    resources.map(id =>
+      id === 'contract:teeRegistry' ? { ...resource(id), address: `0x${'9'.repeat(40)}` } : resource(id),
+    ),
   );
   assert.notEqual(moved.status, 0);
   assert.match(moved.stderr, /reuses another teeRegistry/);

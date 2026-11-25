@@ -1,0 +1,87 @@
+variable "mixer" {
+  type = string
+}
+
+variable "owner" {
+  type = address
+}
+
+# The accounts contracts: outputs of the accounts module. nameRegistryWithMetadata is the NameRegistry after it
+# points at the AccountMetadataRegistry.
+variable "nameRegistry" {
+  type = address
+}
+
+variable "nameRegistryWithMetadata" {
+  type = address
+}
+
+variable "accountFactory" {
+  type = address
+}
+
+# The forwarding table that this module approves: an output of its module.
+variable "forwardingTable" {
+  type = address
+}
+
+# The FPC funder of the fee token's bridge: an output of its bridge module.
+variable "feeTokenFunder" {
+  type = address
+}
+
+variable "feeTokenAddress" {
+  type = address
+}
+variable "feeTokenCodeHash" {
+  type = bytes32
+}
+variable "aztecRegistryAddress" {
+  type = address
+}
+
+variable "aztecRegistryCodeHash" {
+  type = bytes32
+}
+
+variable "sipaFactoryGeneration" {
+  type = number
+  default = 0
+  description = "Raising it deploys a new SIPAFactory, for a change to the factory's own code."
+}
+
+variable "registrationMin" {
+  type = string
+}
+
+variable "registrationFee" {
+  type = string
+}
+
+variable "initialBeneficiary" {
+  type = address
+  description = "Fixed at the first deployment: the owner. The forwarding table adds the fee token's FPC funder."
+}
+
+variable "previousRegistrationController" {
+  type = address
+  default = "0x0000000000000000000000000000000000000000"
+}
+
+variable "previousResolver" {
+  type = address
+  default = "0x0000000000000000000000000000000000000000"
+}
+
+variable "previousDepositSIPA" {
+  type = address
+  default = "0x0000000000000000000000000000000000000000"
+}
+variable "previousRegistrationSIPA" {
+  type = address
+  default = "0x0000000000000000000000000000000000000000"
+}
+variable "previousAddPasskeySIPA" {
+  type = address
+  default = "0x0000000000000000000000000000000000000000"
+}
