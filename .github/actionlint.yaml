@@ -2,9 +2,3 @@ self-hosted-runner:
   labels: [gantry-oxide-builder-6.0.0, enclave-builder, nitro-builder, nitro-builder-staging, nitro-builder-prod]
 
 config-variables: null
-
-# actionlint 1.7.12 does not parse `parallel:` step groups yet; GitHub runs them.
-paths:
-  .github/workflows/{bridge-deploy,bridge-factory-deploy,deploy-nightly,ensure-channel,feature-deploy}.yml:
-    ignore:
-      - 'step must run script with "run" section or run action with "uses" section'

@@ -51,8 +51,7 @@ environment's facts from this file.
     "registryCodeHash": "0x…"
   },
   "ciAllowedRefs": ["refs/heads/main"],           // optional: refs CI may deploy from
-  "sharedSeeds": false,                           // optional: an ID <seed name>-<label> reads <seed name>.json (see Nightly deployment)
-  "nightly": { "branch": "main", "features": [] }, // optional: the nightly app, its branch and features (see Nightly deployment)
+  "sharedSeeds": false,                           // optional: an ID <seed name>-<label> reads <seed name>.json (see below)
   "teeFleet": {                                   // optional: the fleets' host shape
     "instanceType": "m6i.xlarge",                 // default m6i.xlarge
     "hosts": 1,                                   // default 1
@@ -64,6 +63,8 @@ environment's facts from this file.
 ```
 
 `rootResourcePrefix` defaults to `oxide`. It controls the names of the root's state and release buckets, Etherplan table, state/Etherplan/release KMS aliases, CI role, TEE registrar and router repositories, TEE image-builder resources and alerts topic. Set it to `oxidepoc` for an existing environment that uses those names, such as `dev`. Keep the value after deployment: changing it can replace resources that hold deployment data or state. Relayer and resolver repositories, the build-cache repository and deployment secrets use their existing naming conventions. `ssmRoot`, `catalogPrefix` and the root-state backend remain separate settings.
+
+In an environment whose profile sets `sharedSeeds`, a unit ID is its seed name and a label, `<seed name>-<label>`, and the unit reads the seed of its seed name. For example, `bfc-test` reads `bridge-factories/bfc.json`, and `brg-dai-test` reads `bridges/brg-dai.json`. Every ID of one seed reads the same file, so a new ID needs no new seed. The label must not contain `-`. In an environment without `sharedSeeds`, every ID reads the seed of its own ID.
 
 With `globalOtelEndpoint`, create the global collector token before step 4 ([modules/otel-collector](../../infra/modules/otel-collector/README.md)).
 
