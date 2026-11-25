@@ -5,7 +5,7 @@ import { MAX_PRIORITY_FEE_WEI } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { type Address, type Hex, type PublicClient, getAbiItem, toFunctionSelector } from 'viem';
 
-import { priceFeedForChainId } from './eth_usd_price_feed.js';
+import { ETH_USD_FEED_DECIMALS, priceFeedForChainId } from './eth_usd_price_feed.js';
 import {
   LEGACY_OPERATION_EXECUTOR_ABI,
   SIMULATED_SENDER_BALANCE,
@@ -39,9 +39,11 @@ function fakeClient(call: Record<string, unknown>, priorityFee = PRIORITY_FEE) {
     Promise.resolve({ number: 100n, gasLimit: 30_000_000n, baseFeePerGas: BASE_FEE, timestamp: L1_TIMESTAMP }),
   );
   const estimateMaxPriorityFeePerGas = jest.fn(() => Promise.resolve(priorityFee));
-  const readContract = jest.fn((_args: unknown) => Promise.resolve([1n, USD_PER_ETH, 0n, L1_TIMESTAMP, 1n] as const));
-  const client = { simulateBlocks, getBlock, estimateMaxPriorityFeePerGas, readContract } as unknown as PublicClient;
-  return { client, simulateBlocks, getBlock, readContract };
+  const multicall = jest.fn((_args: unknown) =>
+    Promise.resolve([[1n, USD_PER_ETH, 0n, L1_TIMESTAMP, 1n], Number(ETH_USD_FEED_DECIMALS), L1_TIMESTAMP] as const),
+  );
+  const client = { simulateBlocks, getBlock, estimateMaxPriorityFeePerGas, multicall } as unknown as PublicClient;
+  return { client, simulateBlocks, getBlock, multicall };
 }
 
 describe('estimateL1OperationFeeValues', () => {
@@ -193,7 +195,7 @@ describe('quoteL1Operation', () => {
   };
 
   it('requires the payout in the simulation and prices its gas at the base fee plus the tip', async () => {
-    const { client, simulateBlocks, readContract } = fakeClient({
+    const { client, simulateBlocks, multicall } = fakeClient({
       status: 'success',
       result: 9n,
       gasUsed: 120_000n,
@@ -203,7 +205,11 @@ describe('quoteL1Operation', () => {
 
     const [request] = simulateBlocks.mock.calls[0] as [Record<string, any>];
     expect(request.blocks[0].calls[0].args[3]).toBe(9n);
-    expect(readContract).toHaveBeenCalledWith(expect.objectContaining({ address: args.ethUsdFeed }));
+    expect(multicall).toHaveBeenCalledWith(
+      expect.objectContaining({
+        contracts: expect.arrayContaining([expect.objectContaining({ address: args.ethUsdFeed })]),
+      }),
+    );
     // 120,768 gas to cover at 1.6 gwei and 3,000 USD/ETH; the 3.1 gwei fee ceiling does not price it.
     expect(quote).toEqual({
       maxFeePerGas: 3_100_000_000n,

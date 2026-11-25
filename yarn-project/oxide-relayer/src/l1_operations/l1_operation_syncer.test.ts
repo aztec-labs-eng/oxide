@@ -561,7 +561,7 @@ describe('L1OperationSyncer', () => {
 
     /** Routes and registers every deployment, as at startup before any worker starts. */
     async function startup(chainId: bigint, deployments: RoutedDeployment[]) {
-      const registry = await PayoutTokenRegistry.create({ addToken: () => Promise.resolve() }, undefined, {
+      const registry = await PayoutTokenRegistry.create({ supports: () => Promise.resolve(true) }, undefined, {
         chainId,
         log: quietLog,
       });

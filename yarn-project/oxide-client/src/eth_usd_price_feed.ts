@@ -1,4 +1,7 @@
+import { MULTI_CALL_3_ADDRESS } from '@aztec-labs/ethereum/contracts';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
+
+import { type PublicClient, multicall3Abi } from 'viem';
 
 /** The read surface of a Chainlink AggregatorV3Interface feed. */
 export const AGGREGATOR_V3_READ_ABI = [
@@ -13,6 +16,13 @@ export const AGGREGATOR_V3_READ_ABI = [
       { name: 'updatedAt', type: 'uint256' },
       { name: 'answeredInRound', type: 'uint80' },
     ],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    name: 'decimals',
+    inputs: [],
+    outputs: [{ name: '', type: 'uint8' }],
     stateMutability: 'view',
   },
 ] as const;
@@ -33,18 +43,11 @@ export const ETH_USD_FEED_BY_CHAIN_ID: Readonly<Record<string, `0x${string}`>> =
   '11155111': '0x694AA1769357215DE4FAC081bf1f309aDC325306',
 };
 
-/** Every ETH/USD feed in {@link ETH_USD_FEED_BY_CHAIN_ID} answers with 8 decimals, so the scale is not read on-chain. */
+/** The decimals of every ETH/USD feed in {@link ETH_USD_FEED_BY_CHAIN_ID}. */
 export const ETH_USD_FEED_DECIMALS = 8n;
 
 /** The L1 client reads the feed needs. A viem public client satisfies it. */
-export interface EthUsdPriceFeedClient {
-  readContract(args: {
-    address: `0x${string}`;
-    abi: typeof AGGREGATOR_V3_READ_ABI;
-    functionName: 'latestRoundData';
-  }): Promise<readonly [bigint, bigint, bigint, bigint, bigint]>;
-  getBlock(args: { blockTag: 'latest'; includeTransactions: false }): Promise<{ timestamp: bigint }>;
-}
+export type ChainlinkFeedClient = Pick<PublicClient, 'multicall'>;
 
 /** A chain without its own feed — a local devnet — prices with the mainnet address, where its tests put a stub. */
 export function priceFeedForChainId(chainId: bigint): EthAddress {
@@ -58,24 +61,41 @@ export function weiToUSD(wei: bigint, usdPerEth: bigint): bigint {
   return (wei * usdPerEth + denominator - 1n) / denominator;
 }
 
+/** The latest ETH/USD answer of `feed`, scaled by `10**ETH_USD_FEED_DECIMALS`. */
+export async function readUsdPerEth(client: ChainlinkFeedClient, feed: EthAddress): Promise<bigint> {
+  const { answer, decimals } = await readUsdFeedAnswer(client, feed, ETH_USD_MAX_PRICE_AGE_SECONDS);
+  if (decimals !== ETH_USD_FEED_DECIMALS) {
+    throw new Error(`price feed ${feed} answers with ${decimals} decimals, not ${ETH_USD_FEED_DECIMALS}`);
+  }
+  return answer;
+}
+
 /**
- * The latest ETH/USD answer of `feed`, scaled by `10**ETH_USD_FEED_DECIMALS`. The answer is aged against the latest
- * L1 block timestamp. Throws on a non-positive or stale answer.
+ * The latest answer of `feed` and its decimals. The answer is aged against the timestamp of the block it is read in.
+ * Throws on a non-positive answer, or one older than `maxAgeSeconds`.
  */
-export async function readUsdPerEth(client: EthUsdPriceFeedClient, feed: EthAddress): Promise<bigint> {
-  const [[, answer, , updatedAt], { timestamp: l1Timestamp }] = await Promise.all([
-    client.readContract({ address: feed.toString(), abi: AGGREGATOR_V3_READ_ABI, functionName: 'latestRoundData' }),
-    client.getBlock({ blockTag: 'latest', includeTransactions: false }),
-  ]);
+export async function readUsdFeedAnswer(
+  client: ChainlinkFeedClient,
+  feed: EthAddress,
+  maxAgeSeconds: bigint,
+): Promise<{ answer: bigint; decimals: bigint }> {
+  const address = feed.toString();
+  const [[, answer, , updatedAt], decimals, l1Timestamp] = await client.multicall({
+    contracts: [
+      { address, abi: AGGREGATOR_V3_READ_ABI, functionName: 'latestRoundData' },
+      { address, abi: AGGREGATOR_V3_READ_ABI, functionName: 'decimals' },
+      { address: MULTI_CALL_3_ADDRESS, abi: multicall3Abi, functionName: 'getCurrentBlockTimestamp' },
+    ],
+    allowFailure: false,
+    multicallAddress: MULTI_CALL_3_ADDRESS,
+  });
   if (answer <= 0n) {
     throw new Error(`price feed ${feed} answered ${answer}; refusing to price with it`);
   }
 
   const ageSeconds = l1Timestamp - updatedAt;
-  if (ageSeconds > ETH_USD_MAX_PRICE_AGE_SECONDS) {
-    throw new Error(
-      `price feed ${feed} is stale: answer is ${ageSeconds}s old, max age is ${ETH_USD_MAX_PRICE_AGE_SECONDS}s`,
-    );
+  if (ageSeconds > maxAgeSeconds) {
+    throw new Error(`price feed ${feed} is stale: answer is ${ageSeconds}s old, max age is ${maxAgeSeconds}s`);
   }
-  return answer;
+  return { answer, decimals: BigInt(decimals) };
 }

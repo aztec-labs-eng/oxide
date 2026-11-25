@@ -73,7 +73,7 @@ On a match, the relayer drops the operation.
 
 ## Payout and profit
 
-All amounts are in `payoutToken`, converted from ETH with the Chainlink ETH/USD price and the USD value of `payoutToken`. The relayer reads no market price for a token: a USD token is worth one USD, and an ERC-4626 share of a USD token, for example sUSDS, is worth the assets that the vault converts it to.
+All amounts are in `payoutToken`, converted from ETH with the Chainlink ETH/USD price and the USD value of `payoutToken`. On mainnet, the relayer prices only a fixed list of tokens, each at a market price or at its peg, and refuses all other tokens. On other chains, each token is worth one USD.
 
 The `OperationExecutor` sends the full payout of an operation to the relayer. It reverts when:
 - `payout < max(minPayout, gasToCover × tx.gasprice)`
