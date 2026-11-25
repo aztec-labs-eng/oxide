@@ -12,16 +12,12 @@ on:
         description: Shared tag for default unit IDs (1-15 lowercase DNS characters), for example sky-v3
         required: true
         type: string
+      bridges:
+        description: The bridge keys of the root as key or key=bridge-id, separated by commas; each bridge defaults to brg-<key>-<unit_tag>
+        required: true
+        type: string
       bridge_factory_id:
         description: Optional bridge factory ID override; defaults to bfc-<unit_tag>. The run deploys its bridges from it.
-        required: false
-        type: string
-      bridge_ids:
-        description: Optional row bridge overrides as key=bridge-id, separated by commas; each forwarding-table row defaults to brg-<key>-<unit_tag>
-        required: false
-        type: string
-      forwarding_table_id:
-        description: Optional forwarding-table ID override; defaults to ftb-<unit_tag>. Its seed lists the rows.
         required: false
         type: string
       fleet_id:
@@ -30,26 +26,6 @@ on:
         type: string
       deployment_id:
         description: Optional entry ID override; defaults to dep-<unit_tag>
-        required: false
-        type: string
-      channel_id:
-        description: Optional channel ID override; defaults to chn-<unit_tag>
-        required: false
-        type: string
-      accounts_id:
-        description: Optional accounts ID override; defaults to acc-<unit_tag>
-        required: false
-        type: string
-      name_core_id:
-        description: Optional name-core ID override; defaults to nc-<unit_tag>
-        required: false
-        type: string
-      operator_id:
-        description: Optional resolver operator ID override; defaults to rop-<unit_tag>
-        required: false
-        type: string
-      features:
-        description: Optional features as key or key=feature-id, separated by commas; each defaults to fea-<key>-<unit_tag>. A feature binds only bridges of this deployment.
         required: false
         type: string
       publication:
@@ -74,16 +50,12 @@ on:
         description: Shared tag for default unit IDs (1-15 lowercase DNS characters), for example sky-v3
         required: true
         type: string
+      bridges:
+        description: The bridge keys of the root as key or key=bridge-id, separated by commas; each bridge defaults to brg-<key>-<unit_tag>
+        required: true
+        type: string
       bridge_factory_id:
         description: Optional bridge factory ID override; defaults to bfc-<unit_tag>. The run deploys its bridges from it.
-        required: false
-        type: string
-      bridge_ids:
-        description: Optional row bridge overrides as key=bridge-id, separated by commas; each forwarding-table row defaults to brg-<key>-<unit_tag>
-        required: false
-        type: string
-      forwarding_table_id:
-        description: Optional forwarding-table ID override; defaults to ftb-<unit_tag>. Its seed lists the rows.
         required: false
         type: string
       fleet_id:
@@ -92,26 +64,6 @@ on:
         type: string
       deployment_id:
         description: Optional entry ID override; defaults to dep-<unit_tag>
-        required: false
-        type: string
-      channel_id:
-        description: Optional channel ID override; defaults to chn-<unit_tag>
-        required: false
-        type: string
-      accounts_id:
-        description: Optional accounts ID override; defaults to acc-<unit_tag>
-        required: false
-        type: string
-      name_core_id:
-        description: Optional name-core ID override; defaults to nc-<unit_tag>
-        required: false
-        type: string
-      operator_id:
-        description: Optional resolver operator ID override; defaults to rop-<unit_tag>
-        required: false
-        type: string
-      features:
-        description: Optional features as key or key=feature-id, separated by commas; each defaults to fea-<key>-<unit_tag>. A feature binds only bridges of this deployment.
         required: false
         type: string
       publication:
@@ -138,11 +90,8 @@ jobs:
     environment: ${{ inputs.environment }}
     timeout-minutes: 5
     outputs:
-      bridges: ${{ steps.request.outputs.bridges }}
-      bridge_pairs: ${{ steps.request.outputs.bridge_pairs }}
       selection: ${{ steps.request.outputs.selection }}
       rollup_version: ${{ steps.request.outputs.rollup_version }}
-      features: ${{ steps.request.outputs.features }}
       major_version: ${{ steps.request.outputs.major_version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -153,16 +102,10 @@ jobs:
         env:
           TARGET_ENVIRONMENT: ${{ inputs.environment }}
           UNIT_TAG: ${{ inputs.unit_tag }}
+          BRIDGES: ${{ inputs.bridges }}
           BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
-          BRIDGE_ID_OVERRIDES: ${{ inputs.bridge_ids }}
           FLEET_ID: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
           DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
-          CHANNEL_ID: ${{ inputs.channel_id || format('chn-{0}', inputs.unit_tag) }}
-          ACCOUNTS_ID: ${{ inputs.accounts_id || format('acc-{0}', inputs.unit_tag) }}
-          NAME_CORE_ID: ${{ inputs.name_core_id || format('nc-{0}', inputs.unit_tag) }}
-          FORWARDING_TABLE_ID: ${{ inputs.forwarding_table_id || format('ftb-{0}', inputs.unit_tag) }}
-          OPERATOR_ID: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
-          FEATURES: ${{ inputs.features }}
           PUBLICATION: ${{ inputs.publication }}
           MAJOR_VERSION: ${{ vars.OXIDE_MAJOR_VERSION || '1' }}
           VERSION_BUMP: ${{ inputs.version_bump }}
@@ -180,56 +123,23 @@ jobs:
           shared_seeds=$(jq -r '.sharedSeeds // false' "$profile")
           seed_of() { if [[ $shared_seeds == true ]]; then printf '%s' "${1%-*}"; else printf '%s' "$1"; fi; }
           factory_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/bridge-factories/$(seed_of "$BRIDGE_FACTORY_ID").json"
-          table_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/forwarding-tables/$(seed_of "$FORWARDING_TABLE_ID").json"
-          [[ -f $factory_seed && -f $table_seed ]]
-          [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/name-cores/$(seed_of "$NAME_CORE_ID").json" ]]
-          unit_ids=("$BRIDGE_FACTORY_ID" "$FLEET_ID" "$DEPLOYMENT_ID" "$CHANNEL_ID" "$ACCOUNTS_ID" "$NAME_CORE_ID" "$FORWARDING_TABLE_ID" "$OPERATOR_ID")
-          declare -A overrides=()
-          IFS=',' read -ra pairs <<< "$BRIDGE_ID_OVERRIDES"
-          for pair in "${pairs[@]}"; do
-            [[ -n $pair ]] || continue
-            [[ $pair =~ ^([a-z][a-z0-9]{0,11})=([a-z0-9]([a-z0-9-]*[a-z0-9])?)$ ]] || {
-              echo "bridge_ids entry $pair is not key=bridge-id" >&2; exit 1;
-            }
-            key=${BASH_REMATCH[1]}
-            [[ -z ${overrides[$key]+x} ]] || { echo "Duplicate bridge key: $key" >&2; exit 1; }
-            overrides[$key]=${BASH_REMATCH[2]}
-          done
-          bridge_ids=()
+          [[ -f $factory_seed ]]
+          unit_ids=("$BRIDGE_FACTORY_ID" "$FLEET_ID" "$DEPLOYMENT_ID")
           bridge_pairs=()
-          row_keys=$(jq -er '.rows | keys[]' "$table_seed")
-          for key in $row_keys; do
-            id=${overrides[$key]:-brg-$key-$UNIT_TAG}
-            unset "overrides[$key]"
+          declare -A bridge_keys=()
+          IFS=',' read -ra entries <<< "$BRIDGES"
+          for entry in "${entries[@]}"; do
+            [[ -n $entry ]] || continue
+            [[ $entry =~ ^([a-z0-9]{1,12})(=(.+))?$ ]] || { echo "Invalid bridge: $entry" >&2; exit 1; }
+            key=${BASH_REMATCH[1]}
+            id=${BASH_REMATCH[3]:-brg-${BASH_REMATCH[1]}-$UNIT_TAG}
+            [[ -z ${bridge_keys[$key]+x} ]] || { echo "Duplicate bridge key: $key" >&2; exit 1; }
+            bridge_keys[$key]=1
             [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/bridges/$(seed_of "$id").json" ]]
-            bridge_ids+=("$id")
             bridge_pairs+=("$key=$id")
             unit_ids+=("$id")
           done
-          [[ ${#overrides[@]} -eq 0 ]] || { echo "bridge_ids names unlisted rows: ${!overrides[*]}" >&2; exit 1; }
-          feature_ids=()
-          feature_pairs=()
-          declare -A feature_keys=()
-          IFS=',' read -ra entries <<< "$FEATURES"
-          for entry in "${entries[@]}"; do
-            [[ -n $entry ]] || continue
-            [[ $entry =~ ^([a-z][a-z0-9]{0,11})(=(.+))?$ ]] || { echo "Invalid feature: $entry" >&2; exit 1; }
-            key=${BASH_REMATCH[1]}
-            id=${BASH_REMATCH[3]:-fea-${BASH_REMATCH[1]}-$UNIT_TAG}
-            [[ -z ${feature_keys[$key]+x} ]] || { echo "Duplicate feature key: $key" >&2; exit 1; }
-            feature_keys[$key]=1
-            feature_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/features/$(seed_of "$id").json"
-            [[ -f $feature_seed ]]
-            feature_bridge_keys=$(jq -r '.bridges[]' "$feature_seed")
-            for bridge_key in $feature_bridge_keys; do
-              printf '%s\n' "${bridge_pairs[@]%%=*}" | grep -qx -- "$bridge_key" || {
-                echo "$id binds bridge key $bridge_key, which this deployment does not have" >&2; exit 1;
-              }
-            done
-            feature_ids+=("$id")
-            feature_pairs+=("$key=$id")
-            unit_ids+=("$id")
-          done
+          [[ ${#bridge_pairs[@]} -gt 0 ]] || { echo 'The root needs a bridge' >&2; exit 1; }
           declare -A seen_unit_ids=()
           for id in "${unit_ids[@]}"; do
             [[ $id =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#id} -le 32 ]] || { echo "Invalid unit ID: $id" >&2; exit 1; }
@@ -240,17 +150,11 @@ jobs:
           [[ $MAJOR_VERSION =~ ^[1-9][0-9]*$ && ($VERSION_BUMP == patch || $VERSION_BUMP == minor) ]]
           pairs_json() { printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0) | split("=") | {key: .[0], value: .[1]}) | from_entries'; }
           selection=$(jq -cn --arg environment "$TARGET_ENVIRONMENT" --arg factory "$BRIDGE_FACTORY_ID" \
-            --arg channel "$CHANNEL_ID" --arg accounts "$ACCOUNTS_ID" --arg table "$FORWARDING_TABLE_ID" \
-            --arg core "$NAME_CORE_ID" --argjson bridges "$(pairs_json "${bridge_pairs[@]}")" \
-            --argjson features "$(pairs_json "${feature_pairs[@]}")" \
-            '{environment: $environment, bridgeFactory: $factory, bridges: $bridges, channel: $channel,
-              accounts: $accounts, forwardingTables: {main: $table}, nameCore: {id: $core, forwardingTable: "main"}, features: $features}')
+            --argjson bridges "$(pairs_json "${bridge_pairs[@]}")" \
+            '{environment: $environment, bridgeFactory: $factory, bridges: $bridges}')
           {
             echo "selection=$selection"
             echo "rollup_version=$(jq -er .deployment.rollupVersion "$factory_seed")"
-            echo "bridges=$(printf '%s\n' "${bridge_ids[@]}" | jq -Rsc 'split("\n")[:-1]')"
-            echo "bridge_pairs=${bridge_pairs[*]}"
-            echo "features=$(printf '%s\n' "${feature_ids[@]}" | jq -Rsc 'split("\n")[:-1] | map(select(length > 0))')"
             echo "major_version=$MAJOR_VERSION"
           } >> "$GITHUB_OUTPUT"
           echo "Deployment: $DEPLOYMENT_ID; source: $GITHUB_SHA; selection: $selection" >> "$GITHUB_STEP_SUMMARY"
@@ -284,11 +188,6 @@ jobs:
     outputs:
       bridge_factory_ref: ${{ steps.records.outputs.bridge_factory_ref }}
       bridge_refs: ${{ steps.records.outputs.bridge_refs }}
-      feature_refs: ${{ steps.records.outputs.feature_refs }}
-      channel_ref: ${{ steps.records.outputs.channel_ref }}
-      accounts_ref: ${{ steps.records.outputs.accounts_ref }}
-      name_core_ref: ${{ steps.records.outputs.name_core_ref }}
-      forwarding_table_ref: ${{ steps.records.outputs.forwarding_table_ref }}
     needs: [preflight, host_release]
     runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
@@ -353,15 +252,6 @@ jobs:
           corepack yarn deploy build_refund_verifiers
           corepack yarn deploy build_bridge_l1_contracts --refund-verifiers
           corepack yarn deploy build_l2_token
-          corepack yarn deploy build_l1_operation_executor_contract
-          corepack yarn deploy build_l2_broadcaster
-          corepack yarn deploy build_l1_stealth_deposit_contracts
-          corepack yarn deploy build_l1_name_registration_contracts
-          corepack yarn deploy build_l1_resolver_contracts
-          mapfile -t features < <(jq -r '.features[]' "$ROOT_OUTPUT_DIR/selection.json")
-          if [[ ${#features[@]} -gt 0 ]]; then
-            corepack yarn deploy build_feature_l1_contracts "$TARGET_ENVIRONMENT" "${features[@]}"
-          fi
       - name: Predict bindings and publish locked L2 tokens
         run: |
           set -euo pipefail
@@ -382,7 +272,7 @@ jobs:
           corepack yarn deploy prepare_root_inputs "$ROOT_OUTPUT_DIR/selection.json" "$ROOT_OUTPUT_DIR/bindings.json" \
             "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
           source deployer/bash/shared/load_deploy_env.sh DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY \
-            PORTAL_OWNER_KEYSTORE_JSON PORTAL_OWNER_KEYSTORE_PASSWORD NAME_OWNER_KEYSTORE_JSON NAME_OWNER_KEYSTORE_PASSWORD
+            PORTAL_OWNER_KEYSTORE_JSON PORTAL_OWNER_KEYSTORE_PASSWORD
           corepack yarn deploy run_deployment_root apply "$TARGET_ENVIRONMENT" "$ROOT_OUTPUT_DIR/inputs.json"
       # Publication reads the settled owner-call results from the same root state.
       - name: Publish the records of the root
@@ -441,71 +331,27 @@ jobs:
       router_reference: ${{ needs.router_image.outputs.router_ref }}
       stage: verify-publish
 
-  resolver_foundation:
-    name: Provision resolver foundation
-    needs: preflight
-    uses: ./.github/workflows/resolver-provision.yml
-    with:
-      environment: ${{ inputs.environment }}
-      stage: foundation
-      unit_id: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
-
-  resolver_image:
-    name: Build and publish resolver image
-    needs: preflight
-    uses: ./.github/workflows/resolver-provision.yml
-    with:
-      environment: ${{ inputs.environment }}
-      stage: image
-      unit_id: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
-
-  operator:
-    name: Deploy resolver operator
-    if: >-
-      ${{ !cancelled() && needs.root.result == 'success' && needs.root.outputs.accounts_ref != '' &&
-          needs.root.outputs.name_core_ref != '' && needs.root.outputs.forwarding_table_ref != '' &&
-          needs.root.outputs.channel_ref != '' && needs.resolver_foundation.result == 'success' && needs.resolver_image.result == 'success' }}
-    needs: [root, resolver_foundation, resolver_image]
-    uses: ./.github/workflows/names-deploy.yml
-    with:
-      environment: ${{ inputs.environment }}
-      stage: operator
-      unit_id: ${{ inputs.operator_id || format('rop-{0}', inputs.unit_tag) }}
-      accounts_reference: ${{ needs.root.outputs.accounts_ref }}
-      name_core_reference: ${{ needs.root.outputs.name_core_ref }}
-      forwarding_table_reference: ${{ needs.root.outputs.forwarding_table_ref }}
-      channel_reference: ${{ needs.root.outputs.channel_ref }}
-      image_reference: ${{ needs.resolver_image.outputs.ref }}
-
   compose:
     name: Compose and publish deployment
     if: >-
       ${{ !cancelled() && needs.root.result == 'success' && needs.root.outputs.bridge_refs != '' &&
-          needs.root.outputs.channel_ref != '' && needs.fleet_verify.result == 'success' && needs.operator.result == 'success' &&
-          (needs.preflight.outputs.features == '[]' || needs.root.outputs.feature_refs != '') }}
-    needs: [preflight, root, fleet_verify, operator]
+          needs.fleet_verify.result == 'success' }}
+    needs: [preflight, root, fleet_verify]
     uses: ./.github/workflows/deployment-compose.yml
     with:
       environment: ${{ inputs.environment }}
       publication: ${{ inputs.publication }}
       deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
-      deployment_type: oxide-app
+      deployment_type: oxide-bridge
       bridge_references: ${{ needs.root.outputs.bridge_refs }}
       fleet_reference: ${{ needs.fleet_verify.outputs.ref }}
-      channel_reference: ${{ needs.root.outputs.channel_ref }}
-      accounts_reference: ${{ needs.root.outputs.accounts_ref }}
-      name_core_reference: ${{ needs.root.outputs.name_core_ref }}
-      forwarding_table_reference: ${{ needs.root.outputs.forwarding_table_ref }}
-      operator_reference: ${{ needs.operator.outputs.ref }}
-      feature_references: ${{ needs.root.outputs.feature_refs }}
-
       major_version: ${{ needs.preflight.outputs.major_version }}
       version_bump: ${{ inputs.version_bump }}
 
   report:
     name: Save deployment run report
     if: always()
-    needs: [preflight, root, host_release, registrar_image, router_image, fleet_platform, fleet_provision, fleet_verify, resolver_foundation, resolver_image, operator, compose]
+    needs: [preflight, root, host_release, registrar_image, router_image, fleet_platform, fleet_provision, fleet_verify, compose]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
@@ -524,7 +370,7 @@ jobs:
             --arg unitTag "$UNIT_TAG" --arg deploymentId "$DEPLOYMENT_ID" \
             --arg selection "$ROOT_SELECTION" --argjson jobs "$JOB_RESULTS" \
             '{runUrl: $runUrl, sourceCommit: $sourceCommit, environment: $environment,
-              unitTag: $unitTag, deploymentType: "oxide-app", deploymentId: $deploymentId,
+              unitTag: $unitTag, deploymentType: "oxide-bridge", deploymentId: $deploymentId,
               selection: (if $selection == "" then null else ($selection | fromjson) end), jobs: $jobs}' \
             > dist/deploy-oxide/run-report.json
           cat dist/deploy-oxide/run-report.json >> "$GITHUB_STEP_SUMMARY"

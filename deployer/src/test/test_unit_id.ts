@@ -103,11 +103,9 @@ test('the coordinator derives default IDs from a short DNS tag', () => {
   for (const tag of ['', '-a', 'a-', 'A', 'a_b', 'a'.repeat(16)]) {
     assert.notEqual(spawnSync('bash', ['-c', tagCheck], { env: { UNIT_TAG: tag } }).status, 0, tag);
   }
-  // A feature ID defaults to fea-<key>-<tag>, from the key that selects it.
-  assert.ok(workflow.includes('fea-${BASH_REMATCH[1]}-$UNIT_TAG'));
-  for (const prefix of Object.values(unitPrefix).filter(
-    prefix => prefix !== 'rly' && prefix !== 'fea' && prefix !== 'brg',
-  )) {
+  // A bridge ID defaults to brg-<key>-<tag>, from the key that selects it.
+  assert.ok(workflow.includes('brg-${BASH_REMATCH[1]}-$UNIT_TAG'));
+  for (const prefix of [unitPrefix.bridgeFactory, unitPrefix.fleet, unitPrefix.entry]) {
     assert.ok(workflow.includes(`format('${prefix}-{0}', inputs.unit_tag)`), `${prefix} does not use unit_tag`);
   }
   assert.ok(workflow.includes('unitTag: $unitTag'));
