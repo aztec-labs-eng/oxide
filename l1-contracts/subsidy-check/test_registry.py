@@ -6,13 +6,17 @@ that the registry reads. A refusal test asserts that the registry refuses, and t
 Run: python3 -I test_registry.py (check.sh runs it).
 """
 
+import contextlib
 import copy
+import io
 import json
+import os
 import pathlib
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -458,6 +462,168 @@ class Inventory(unittest.TestCase):
         assert_refused(self, registry.inventory_problems({self.PATH: {"FixtureSubsidyTest": None}}, {}), self.PATH)
         assert_refused(self, registry.inventory_problems({self.PATH: {"FixtureSubsidyTest": [1]}}, {}), self.PATH)
 
+
+
+
+OUTSIDE_SUITE = "test/subsidy-check/OutsideSubsidy.t.sol:OutsideSubsidyTest"
+OUTSIDE_FUZZ = f"{OUTSIDE_SUITE}.testFuzz_GivenAFuzzTest_ThenItRuns"
+ALLOWED_SUITE = "test/periphery/OutsideSubsidy.t.sol:OutsideSubsidyAllowedTest"
+ALLOWED_TEST = f"{ALLOWED_SUITE}.test_GivenAnAllowedFile_ThenItPasses"
+
+
+class OutsideProject(unittest.TestCase):
+    """A check outside l1-contracts runs the registry on its own forge project, with its own entries, allowed files
+    and rules."""
+
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.path = pathlib.Path(self.root.name)
+        self.write("foundry.toml", '[profile.default]\nremappings = ["@helpers/=test/helpers/"]\n')
+        self.write(
+            "src/OutsideSubsidy.sol",
+            "contract OutsideSubsidy { function p() internal view returns (uint256) { return tx.gasprice; } }",
+        )
+        self.write(
+            "test/subsidy-check/OutsideSubsidy.t.sol",
+            'import {Helpers} from "@helpers/Helpers.sol";\ncontract OutsideSubsidyTest is Helpers {\n'
+            "  function testFuzz_GivenAFuzzTest_ThenItRuns(uint256 _x) external pure { _small(_x); }\n}\n",
+        )
+        self.helpers("")
+
+    def tearDown(self):
+        self.root.cleanup()
+
+    def write(self, path, code):
+        (self.path / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.path / path).write_text(code)
+
+    def helpers(self, statement):
+        self.write(
+            "test/helpers/Helpers.sol",
+            "contract Helpers {\n  function _small(uint256 _x) internal pure returns (uint256) { "
+            + statement
+            + " return _x; }\n}\n",
+        )
+
+    def results(self):
+        tests = FIXTURE[SUITE]["test_results"]
+        return {
+            OUTSIDE_SUITE: {
+                "test_results": {
+                    "testFuzz_GivenAFuzzTest_ThenItRuns(uint256)": tests["testFuzz_GivenAFuzzTest_ThenItRuns(uint256)"]
+                }
+            },
+            ALLOWED_SUITE: {
+                "test_results": {"test_GivenAnAllowedFile_ThenItPasses()": tests["test_GivenAUnitTest_ThenItPasses()"]}
+            },
+        }
+
+    def problems(self, entries=None, allowed_outside=None, rules=()):
+        return registry.problems(
+            self.results(),
+            entries={"OutsideSubsidy": Tested((OUTSIDE_FUZZ,))} if entries is None else entries,
+            root=self.path,
+            no_price_feed={},
+            allowed_outside={} if allowed_outside is None else allowed_outside,
+            rules=rules,
+        )
+
+    def test_a_project_resolves_its_imports_with_the_remappings_of_its_own_foundry_toml(self):
+        importer = self.path / "test/subsidy-check/OutsideSubsidy.t.sol"
+        self.assertEqual(
+            registry.resolve("@helpers/Helpers.sol", importer, self.path), self.path / "test/helpers/Helpers.sol"
+        )
+        self.assertEqual(self.problems(), [])
+        self.helpers("vm.assume(_x > 1);")
+        assert_refused(self, self.problems(), OUTSIDE_FUZZ, "vm.assume")
+
+    def test_a_project_without_a_foundry_toml_takes_the_remappings_of_l1_contracts(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.assertEqual(registry.remappings(pathlib.Path(root)), registry.remappings())
+
+    def test_the_entries_of_the_caller_name_the_subsidies_of_its_project(self):
+        assert_refused(self, self.problems(entries={}), "OutsideSubsidy")
+        assert_refused(self, self.problems(entries=registry.SUBSIDIES), "ProverSubsidy", "OutsideSubsidy")
+
+    def test_a_file_that_the_caller_allows_outside_the_subsidy_tests_is_a_subsidy_test(self):
+        self.write(
+            "test/periphery/OutsideSubsidy.t.sol",
+            "contract OutsideSubsidyAllowedTest { function test_GivenAnAllowedFile_ThenItPasses() external {} }",
+        )
+        entries = {"OutsideSubsidy": Tested((OUTSIDE_FUZZ, ALLOWED_TEST))}
+        assert_refused(self, self.problems(entries), "test/periphery/OutsideSubsidy.t.sol", ALLOWED_TEST)
+        self.assertEqual(self.problems(entries, {"test/periphery/OutsideSubsidy.t.sol": "a reason"}), [])
+
+    def test_a_rule_of_the_caller_gets_the_entries_and_adds_its_problems(self):
+        seen = []
+
+        def rule(entries):
+            seen.append(entries)
+            return ["OutsideSubsidy: breaks a rule of the caller"]
+
+        entries = {"OutsideSubsidy": Tested((OUTSIDE_FUZZ,))}
+        self.assertEqual(self.problems(entries, rules=(rule,)), ["OutsideSubsidy: breaks a rule of the caller"])
+        self.assertEqual(seen, [entries])
+
+    def test_forge_match_names_the_subsidy_tests_and_each_allowed_file(self):
+        found = registry.forge_match({"test/b/BSubsidy.t.sol": "r", "test/a/ASubsidy.t.sol": "r"})
+        self.assertEqual(found, "{test/subsidy-check/**,test/a/ASubsidy.t.sol,test/b/BSubsidy.t.sol}")
+        self.assertEqual(registry.FORGE_MATCH, registry.forge_match(registry.ALLOWED_OUTSIDE))
+
+    def main(self, *rules):
+        results = self.path / "results.json"
+        results.write_text(json.dumps(self.results()))
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(sys, "argv", ["registry.py", str(results)]):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as end:
+                registry.main(
+                    entries={"OutsideSubsidy": Tested((OUTSIDE_FUZZ,))},
+                    root=self.path,
+                    allowed_outside={},
+                    no_price_feed={},
+                    rules=rules,
+                )
+        return end.exception.code, out.getvalue(), err.getvalue()
+
+    def test_main_checks_the_project_with_the_registry_of_the_caller(self):
+        code, out, err = self.main()
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("registry: 1 tested (OutsideSubsidy), 0 exempt", out)
+        code, _, err = self.main(lambda entries: ["a rule of the caller"])
+        self.assertEqual(code, 1)
+        self.assertIn("registry: a rule of the caller", err)
+
+    def test_check_sh_runs_the_forge_project_registry_and_tests_that_the_caller_names(self):
+        log = self.path / "log"
+        forge = self.path / "forge"
+        forge.write_text('#!/usr/bin/env bash\necho "$PWD $*" >> "$FORGE_LOG"\necho "{}"\n')
+        forge.chmod(0o755)
+        script = self.path / "registry.py"
+        script.write_text(
+            'import os, sys\nFORGE_MATCH = "{test/subsidy-check/**}"\nif __name__ == "__main__":\n'
+            '    open(os.environ["FORGE_LOG"], "a").write(" ".join(["registry", *sys.argv[2:3]]) + "\\n")\n'
+        )
+        tests = self.path / "tests.py"
+        tests.write_text('import os\nopen(os.environ["FORGE_LOG"], "a").write("tests\\n")\n')
+        env = {
+            **os.environ,
+            "FORGE": str(forge),
+            "FORGE_LOG": str(log),
+            "SUBSIDY_CHECK_ROOT": str(self.path),
+            "SUBSIDY_CHECK_REGISTRY": str(script),
+            "SUBSIDY_CHECK_TESTS": str(tests),
+        }
+        run = subprocess.run([str(HERE / "check.sh")], env=env, capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(
+            log.read_text().splitlines(),
+            [
+                "tests",
+                f"{self.path} test --json --match-path {{test/subsidy-check/**}}",
+                f"{self.path} test --list --json --match-path {{test/subsidy-check/**}}",
+                "registry --inventory",
+            ],
+        )
 
 if __name__ == "__main__":
     unittest.main()

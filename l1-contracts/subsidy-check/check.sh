@@ -3,14 +3,18 @@
 # Needs aztec-forge and python3. PYTHON and FORGE override the commands. Arguments after the options go to forge test.
 #   --results FILE        keep the forge results in FILE
 #   --forge-results FILE  do not run the tests: read the results of a `forge test --json-file FILE` run
+# A check outside l1-contracts sets SUBSIDY_CHECK_ROOT to its forge project, SUBSIDY_CHECK_REGISTRY to its registry
+# script (which defines FORGE_MATCH and runs registry.main) and SUBSIDY_CHECK_TESTS to that script's tests.
 # Each stage runs even when an earlier one fails, so one run shows every failure. The check fails at the end.
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-L1=$(cd "$HERE/.." && pwd)
+L1=$(cd "${SUBSIDY_CHECK_ROOT:-$HERE/..}" && pwd)
+REGISTRY=${SUBSIDY_CHECK_REGISTRY:-$HERE/registry.py}
+REGISTRY_TESTS=${SUBSIDY_CHECK_TESTS:-$HERE/test_registry.py}
 PYTHON=${PYTHON:-python3}
 FORGE=${FORGE:-aztec-forge}
-EVIDENCE=$("$PYTHON" -I -c "import sys; sys.path.insert(0, '$HERE'); import registry; print(registry.FORGE_MATCH)")
+EVIDENCE=$("$PYTHON" -I -c "import runpy, sys; print(runpy.run_path(sys.argv[1])['FORGE_MATCH'])" "$REGISTRY")
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -56,7 +60,7 @@ inventory_stage() {
   (cd "$L1" && "$FORGE" test --list --json --match-path "$EVIDENCE") > "$INVENTORY"
 }
 
-stage "The registry finds every shape of subsidy and refuses missing evidence" "$PYTHON" -I "$HERE/test_registry.py"
+stage "The registry finds every shape of subsidy and refuses missing evidence" "$PYTHON" -I "$REGISTRY_TESTS"
 if [ -n "$IMPORTED" ]; then
   RESULTS=$IMPORTED
 else
@@ -64,7 +68,7 @@ else
 fi
 stage "forge: list every subsidy test" inventory_stage
 stage "Every subsidy has passing forge evidence or an exemption, and every subsidy test is in the registry" \
-  "$PYTHON" -I "$HERE/registry.py" "$RESULTS" --inventory "$INVENTORY"
+  "$PYTHON" -I "$REGISTRY" "$RESULTS" --inventory "$INVENTORY"
 
 if [ ${#FAILED[@]} -gt 0 ]; then
   echo "check.sh: ${#FAILED[@]} stage(s) failed:" >&2

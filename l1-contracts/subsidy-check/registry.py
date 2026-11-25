@@ -33,6 +33,10 @@ fails when:
 The discovery reads source, so it cannot see a free function that reads the gas price, a price that a caller passes in
 as a parameter, or pricing that another contract does through an external call. A reviewer asks for those.
 
+A check outside l1-contracts runs this registry on its own forge project: it passes its `root`, its entries, the files
+it allows outside the subsidy tests and its own `rules` to `problems` or `main`, and takes its `--match-path` from
+`forge_match`.
+
 Run: python3 -I registry.py <forge test --json results> [--inventory <forge test --list --json output>]
 """
 
@@ -55,8 +59,14 @@ ALLOWED_OUTSIDE = {
     "test/periphery/ProverSubsidy.t.sol": "ProverSubsidy is exempt: it pays a flat amount and prices no gas. OX-2404 "
     "removes it.",
 }
-# The --match-path of the forge run of check.sh: the subsidy tests.
-FORGE_MATCH = "{" + ",".join((EVIDENCE_DIR + "**", *sorted(ALLOWED_OUTSIDE))) + "}"
+
+
+def forge_match(allowed_outside: dict) -> str:
+    """The --match-path of the forge run of check.sh: the subsidy tests."""
+    return "{" + ",".join((EVIDENCE_DIR + "**", *sorted(allowed_outside))) + "}"
+
+
+FORGE_MATCH = forge_match(ALLOWED_OUTSIDE)
 
 
 def in_evidence(path: str, allowed_outside: dict = ALLOWED_OUTSIDE) -> bool:
@@ -144,9 +154,11 @@ def _strip_comments(code: str) -> str:
 
 
 @functools.cache
-def remappings() -> tuple[tuple[str, str], ...]:
-    """The remappings of foundry.toml that have no context, longest prefix first."""
-    profile = tomllib.loads((L1 / "foundry.toml").read_text())["profile"]["default"]
+def remappings(root: pathlib.Path = L1) -> tuple[tuple[str, str], ...]:
+    """The remappings of the foundry.toml at `root` that have no context, longest prefix first. A project without one,
+    such as a test's, takes l1-contracts' remappings."""
+    toml = root / "foundry.toml"
+    profile = tomllib.loads((toml if toml.is_file() else L1 / "foundry.toml").read_text())["profile"]["default"]
     found = [entry.partition("=")[::2] for entry in profile.get("remappings", [])]
     return tuple(sorted(((p, t) for p, t in found if ":" not in p), key=lambda m: -len(m[0])))
 
@@ -155,7 +167,7 @@ def resolve(imported: str, importer: pathlib.Path, root: pathlib.Path) -> pathli
     """The file that an import path names, as forge resolves it in the project at `root`."""
     if imported.startswith("."):
         return pathlib.Path(os.path.normpath(importer.parent / imported))
-    for prefix, target in remappings():
+    for prefix, target in remappings(root):
         if imported.startswith(prefix):
             return pathlib.Path(os.path.normpath(root / target / imported[len(prefix) :]))
     return pathlib.Path(os.path.normpath(root / imported))
@@ -392,13 +404,15 @@ class Results:
         return self.tests.get((suite_id, name), [])
 
 
-def _test_problems(owner: str, test_id: str, results: Results, root: pathlib.Path) -> list[str]:
+def _test_problems(
+    owner: str, test_id: str, results: Results, root: pathlib.Path, allowed_outside: dict = ALLOWED_OUTSIDE
+) -> list[str]:
     m = TEST_ID.match(test_id)
     if m is None:
         return [f"{owner}: {test_id} is not a test name of the form path:Contract.function"]
     path, contract, function = m.group("path"), m.group("contract"), m.group("function")
     found = []
-    if not in_evidence(path):
+    if not in_evidence(path, allowed_outside):
         found.append(f"{owner}: {test_id} is outside the subsidy tests ({EVIDENCE_DIR}), so check.sh does not run it")
     if not contract.startswith(owner):
         found.append(f"{owner}: {test_id} is in a test contract that is not named after {owner}")
@@ -496,17 +510,20 @@ def problems(
     inventory=None,
     readers: frozenset | None = None,
     no_price_feed: dict = NO_PRICE_FEED_TESTS,
+    allowed_outside: dict = ALLOWED_OUTSIDE,
+    rules: tuple = (),
 ) -> list[str]:
-    """The problems of the registry. With no `contracts`, it reads l1-contracts/src for them, for `sources` and for the
-    price-feed `readers`, and l1-contracts/test for the location of the subsidy tests. With an `inventory`, each
-    subsidy test in it must be named."""
+    """The problems of the registry. With no `contracts`, it reads `root`/src for them, for `sources` and for the
+    price-feed `readers`, and `root`/test for the location of the subsidy tests. With an `inventory`, each subsidy
+    test in it must be named. Each of `rules` takes the entries and returns its own problems."""
     found = []
     if contracts is None:
-        contracts = subsidy_contracts()
-        sources = source_hashes() if sources is None else sources
-        readers = feed_readers() if readers is None else readers
-        found += name_clashes(contracts)
-        found += location_problems(root)
+        src = root / "src"
+        contracts = subsidy_contracts(src)
+        sources = source_hashes(src) if sources is None else sources
+        readers = feed_readers(src) if readers is None else readers
+        found += name_clashes(contracts, src)
+        found += location_problems(root, allowed_outside)
     if inventory is not None:
         found += inventory_problems(inventory, entries, root)
     sources = sources or {}
@@ -514,6 +531,8 @@ def problems(
         found.append(f"{name} is a subsidy ({contracts[name]}) with no entry in the registry: test or exempt it")
     for name in sorted(entries.keys() - contracts.keys()):
         found.append(f"the registry names {name}, which is not a subsidy under l1-contracts/src")
+    for rule in rules:
+        found += rule(entries)
     readers = readers or frozenset()
     for name, reason in sorted(no_price_feed.items()):
         entry = entries.get(name)
@@ -551,7 +570,7 @@ def problems(
                 found.append(f"{name}: {test_id} is named twice (also by {named[test_id]})")
                 continue
             named[test_id] = name
-            found += _test_problems(name, test_id, results, root)
+            found += _test_problems(name, test_id, results, root, allowed_outside)
         for gap in entry.gaps:
             if not ISSUE.fullmatch(gap.issue):
                 found.append(f"{name}: the gap {gap.test} has no Linear issue")
@@ -583,7 +602,13 @@ def _read(path: str, what: str):
         sys.exit(1)
 
 
-def main() -> None:
+def main(
+    entries: dict = SUBSIDIES,
+    root: pathlib.Path = L1,
+    allowed_outside: dict = ALLOWED_OUTSIDE,
+    no_price_feed: dict = NO_PRICE_FEED_TESTS,
+    rules: tuple = (),
+) -> None:
     args = sys.argv[1:]
     inventory = None
     if len(args) == 3 and args[1] == "--inventory":
@@ -594,11 +619,19 @@ def main() -> None:
     raw = _read(args[0], "forge results")
     for line in failures(raw):
         print(line, file=sys.stderr)
-    found = problems(raw, inventory=inventory)
+    found = problems(
+        raw,
+        entries=entries,
+        root=root,
+        inventory=inventory,
+        no_price_feed=no_price_feed,
+        allowed_outside=allowed_outside,
+        rules=rules,
+    )
     for problem in found:
         print(f"registry: {problem}", file=sys.stderr)
-    tested = [name for name, entry in SUBSIDIES.items() if isinstance(entry, Tested)]
-    print(f"registry: {len(tested)} tested ({', '.join(tested)}), {len(SUBSIDIES) - len(tested)} exempt")
+    tested = [name for name, entry in entries.items() if isinstance(entry, Tested)]
+    print(f"registry: {len(tested)} tested ({', '.join(tested)}), {len(entries) - len(tested)} exempt")
     sys.exit(1 if found else 0)
 
 
