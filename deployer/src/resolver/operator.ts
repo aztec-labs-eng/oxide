@@ -357,7 +357,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const client = createPublicClient({ transport: http(rpc) });
   const operator = stringField(selection.operator, 'operator', address).toLowerCase() as Address;
-  const read = async (): Promise<OperatorEntry> => {
+  const read = async (blockNumber?: bigint): Promise<OperatorEntry> => {
     let live;
     try {
       live = await client.readContract({
@@ -365,6 +365,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
         abi: metadataAbi,
         functionName: 'getResolverOperator',
         args: [operator],
+        ...(blockNumber === undefined ? {} : { blockNumber }),
       });
     } catch (error) {
       if (isMissingOperator(error, operator)) return emptyEntry;
@@ -410,7 +411,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
     const receipt = await waitForReceipt(client, hash);
     requireValue(receipt.status === 'success', `setResolverOperator failed: ${hash}`);
     txHash = hash;
-    requireValue(sameEntry(await read(), target), 'the operator entry did not update');
+    requireValue(sameEntry(await read(receipt.blockNumber), target), 'the operator entry did not update');
   }
   writeJson(path.join(directory, 'operator-entry.json'), { entry: target, txHash, previous: live });
   console.log(JSON.stringify({ entry: target, txHash }, null, 2));

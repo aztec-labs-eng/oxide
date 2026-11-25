@@ -167,7 +167,12 @@ export function planNightlyIds(
     requireValue(document, `the nightly deployment has no bridge seed ${seed}`);
     const { deployment } = document;
     requireValue(deployment.rollupVersion === rollupVersion, `bridge seed ${seed} is on another L2 than bfc`);
-    const inputs = { bridgeFactory: factoryDigest, deployment, token: document.token, tokenClassId: digests.tokenClassId };
+    const inputs = {
+      bridgeFactory: factoryDigest,
+      deployment,
+      token: document.token,
+      tokenClassId: digests.tokenClassId,
+    };
     bridgeDigests[key] = canonicalSha256(inputs);
     bridgeIds[key] = hashedId(seed, inputs);
   }
@@ -255,9 +260,11 @@ export function planNightlyIds(
   };
 }
 
-// The digest of the code that an Etherplan project deploys: the creation code of every artifact that it names.
+// The creation code of each artifact a module deploys. Keep the earlier artifact keys so moving a spec does not
+// rotate nightly IDs when its bytecode is unchanged.
 export function etherplanCodeDigest(project: string): string {
-  const directory = path.join(root, 'etherplan', project);
+  const legacyDirectory = path.join(root, 'etherplan', project);
+  const directory = path.join(root, 'etherplan/modules', project);
   const artifacts = new Set<string>();
   for (const file of readdirSync(directory).filter(name => name.endsWith('.ethp'))) {
     for (const line of readFileSync(path.join(directory, file), 'utf8').split('\n')) {
@@ -265,14 +272,17 @@ export function etherplanCodeDigest(project: string): string {
       for (const match of line.matchAll(/"([^"]+\.json)"/g)) artifacts.add(match[1]!);
     }
   }
-  requireValue(artifacts.size > 0, `etherplan/${project} names no artifact`);
+  requireValue(artifacts.size > 0, `etherplan/modules/${project} names no artifact`);
   return canonicalSha256(
     Object.fromEntries(
       [...artifacts].sort().map(artifact => {
         const file = path.resolve(directory, artifact);
         const compiled = record(parseJson(readFileSync(file), artifact), artifact);
         const bytecode = record(compiled.bytecode, `${artifact} bytecode`);
-        return [artifact, stringField(bytecode.object, `${artifact} bytecode`, /^0x[0-9a-fA-F]+$/)];
+        return [
+          path.relative(legacyDirectory, file),
+          stringField(bytecode.object, `${artifact} bytecode`, /^0x[0-9a-fA-F]+$/),
+        ];
       }),
     ),
   );
@@ -370,7 +380,10 @@ export async function planNightlyIdsCommand(args: string[]): Promise<void> {
     'usage: plan_nightly_ids ENVIRONMENT RELEASES_BUCKET MAJOR_VERSION OUTPUT_FILE',
   );
   stringField(environment, 'environment', environmentName);
-  const profile = record(readJson(path.join(root, 'environments/profiles', `${environment}.json`), 'profile'), 'profile');
+  const profile = record(
+    readJson(path.join(root, 'environments/profiles', `${environment}.json`), 'profile'),
+    'profile',
+  );
   requireValue(profile.nightly !== undefined, `the ${environment} profile has no nightly deployment`);
   requireValue(sharedSeeds(environment), `the ${environment} profile must set sharedSeeds for a nightly deployment`);
   const config = parseNightlyConfig(profile.nightly, `${environment} nightly`);
@@ -409,7 +422,10 @@ export async function planNightlyIdsCommand(args: string[]): Promise<void> {
     bridgeFactory: etherplanCodeDigest('bridge-factory'),
     tokenClassId: await l2ClassId(path.join(root, 'dist/l2_token/artifacts/OxideToken.json'), 'OxideToken'),
     channel: etherplanCodeDigest('channel'),
-    broadcasterClassId: await l2ClassId(path.join(root, 'dist/l2_broadcaster/artifacts/Broadcaster.json'), 'Broadcaster'),
+    broadcasterClassId: await l2ClassId(
+      path.join(root, 'dist/l2_broadcaster/artifacts/Broadcaster.json'),
+      'Broadcaster',
+    ),
     forwardingTable: etherplanCodeDigest('forwarding-table'),
   };
   const previous = readPrevious(bucket, environment, majorVersion);

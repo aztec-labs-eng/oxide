@@ -1,0 +1,110 @@
+variable "mixer" {
+  type = string
+}
+
+# The chain selects the FPC funder: the mainnet funder converts DAI, and the testnet funder takes the underlying token.
+variable "chainId" {
+  type = number
+}
+
+variable "registryAddress" {
+  type = address
+}
+
+variable "registryCodeHash" {
+  type = bytes32
+}
+
+variable "underlyingAddress" {
+  type = address
+}
+
+variable "underlyingCodeHash" {
+  type = bytes32
+}
+
+# The ETH/USD feed of the withdrawal subsidy that the withdrawal executor creates. The mainnet DAI FPC funder also
+# uses it.
+variable "withdrawalPriceFeedAddress" {
+  type = address
+}
+
+variable "withdrawalPriceFeedCodeHash" {
+  type = bytes32
+}
+
+# The runtime hashes of the withdrawal executor and of the PlainWithdrawalSubsidy that its constructor creates.
+# Root preparation computes them from the built artifacts and the constructor inputs.
+variable "withdrawalExecutorCodeHash" {
+  type = bytes32
+}
+
+variable "withdrawalSubsidyCodeHash" {
+  type = bytes32
+}
+
+# The runtime hash of the OperationExecutor. deploy_bridge reads it from the built artifact, which has no immutables.
+variable "operationExecutorCodeHash" {
+  type = bytes32
+}
+
+# The environment's Portal owner, which also owns the subsidy contracts.
+variable "owner" {
+  type = address
+}
+
+# The Portal of the bridge: an output of its portal module.
+variable "portal" {
+  type = address
+}
+
+variable "rollupVersion" {
+  type = string
+}
+
+variable "rollup" {
+  type = address
+}
+
+variable "plainWithdrawalExecutorFee" {
+  type = string
+  default = null
+}
+
+variable "fpcBeneficiary" {
+  type = bytes32
+}
+
+variable "subsidyPolicyEnabled" {
+  type = bool
+  default = false
+}
+
+variable "subsidyPerProverClaim" {
+  type = string
+  default = "0"
+}
+
+variable "fpcInputToken" {
+  type = address
+  default = null
+  description = "The registration fee token, when name-core uses this bridge as its fee-token row."
+}
+
+variable "flowPricing" {
+  type = any
+  default = {
+    flow0 = { pricing = ["0", "0"], previous = ["0", "0"] }
+    flow1 = { pricing = ["0", "0"], previous = ["0", "0"] }
+    flow2 = { pricing = ["0", "0"], previous = ["0", "0"] }
+    flow3 = { pricing = ["0", "0"], previous = ["0", "0"] }
+  }
+}
+variable "stablecoinPricing" {
+  type = any
+  default = ["0", "0"]
+}
+variable "previousStablecoinPricing" {
+  type = any
+  default = ["0", "0"]
+}

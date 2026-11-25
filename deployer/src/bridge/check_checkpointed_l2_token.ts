@@ -21,6 +21,12 @@ import {
 type Node = ReturnType<typeof deploymentAztecNode>;
 type BlockTag = 'latest' | 'checkpointed';
 
+export function localNetwork(): boolean {
+  const value = process.env.AZTEC_LOCAL ?? 'false';
+  requireValue(['true', 'false', '1', '0'].includes(value), 'AZTEC_LOCAL must be true or false');
+  return value === 'true' || value === '1';
+}
+
 // What a bridge recorded about its L2 token: the address, the class it was published with, and the immutables its
 // address commits to.
 export type ExpectedL2Token = {
@@ -48,7 +54,7 @@ export async function isTokenLocked(
 }
 
 // Checkpointed, not proven: the token is safe to use once its publication and its locked update delay are on L1.
-export async function verifyCheckpointedL2Token(node: Node, expected: ExpectedL2Token) {
+export async function verifyCheckpointedL2Token(node: Node, expected: ExpectedL2Token, local = false) {
   requireValue(bytes32.test(expected.token), 'invalid L2 token address');
   requireValue(bytes32.test(expected.classId), 'invalid L2 token class ID');
   requireValue(/^[1-9][0-9]*$/.test(expected.chainId), 'invalid L1 chain ID');
@@ -56,7 +62,12 @@ export async function verifyCheckpointedL2Token(node: Node, expected: ExpectedL2
   const immutables = parseTokenImmutables(expected.immutables);
 
   const info = await node.getNodeInfo();
-  requireValue(info.realProofs, 'Aztec node is not configured for real proofs');
+  requireValue(
+    local ? !info.realProofs : info.realProofs,
+    local
+      ? 'AZTEC_LOCAL cannot be used with an Aztec node that requires real proofs'
+      : 'Aztec node is not configured for real proofs',
+  );
   requireValue(info.l1ChainId === Number(expected.chainId), 'Aztec node L1 chain differs from manifest');
   requireValue(
     info.l1ContractAddresses.rollupAddress.toString().toLowerCase() === expected.rollup.toLowerCase(),

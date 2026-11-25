@@ -218,8 +218,8 @@ export async function namesSmoke(args: string[]): Promise<void> {
       'function addAuthKey(AuthKey key, bytes metadata)',
     ]),
   };
-  const read = <T>(at: Address, abi: Abi, functionName: string, args: unknown[] = []) =>
-    publicClient.readContract({ address: at, abi, functionName, args }) as Promise<T>;
+  const read = <T>(at: Address, abi: Abi, functionName: string, args: unknown[] = [], blockNumber?: bigint) =>
+    publicClient.readContract({ address: at, abi, functionName, args, ...(blockNumber === undefined ? {} : { blockNumber }) }) as Promise<T>;
   const send = async (account: Account, at: Address, abi: Abi, functionName: string, args: unknown[], gas?: bigint) => {
     const wallet = createWalletClient({ account, chain, transport });
     const hash = await wallet.writeContract({
@@ -419,7 +419,7 @@ export async function namesSmoke(args: string[]): Promise<void> {
     });
     const sweep = await send(owner, sipa, abis.sipa, 'sweep', sweepArgs, 8_000_000n);
     requireValue(
-      (await read<Address>(a.nameRegistry, abis.name, 'ownerOf', [nameHash])).toLowerCase() ===
+      (await read<Address>(a.nameRegistry, abis.name, 'ownerOf', [nameHash], sweep.blockNumber)).toLowerCase() ===
         accountAddress.toLowerCase(),
       'test name is owned by another account',
     );

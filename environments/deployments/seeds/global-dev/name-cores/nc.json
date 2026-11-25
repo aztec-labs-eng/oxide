@@ -1,0 +1,13 @@
+{
+  "deployment": {
+    "feeTokenAddress": "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
+    "feeTokenCodeHash": "0x148066df4bd41cb10a776ef1bd0917e34485b2321fc71acc61dcdd59be74d4fa",
+    "registrationMin": "9500000000000000000",
+    "registrationFee": "5000000000000000000",
+    "sweepGasCeilings": {
+      "deposit": "278000",
+      "registration": "855000",
+      "add_passkey": "820000"
+    }
+  }
+}

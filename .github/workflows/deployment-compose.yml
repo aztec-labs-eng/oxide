@@ -73,7 +73,7 @@ on:
         description: Deployment type; it decides which receipt references are required
         required: true
         type: choice
-        options: [oxide-bridge, oxide-app]
+        options: [oxide-app]
       bridge_reference:
         description: Bridge receipt reference JSON (oxide-bridge)
         required: false

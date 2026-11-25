@@ -8,13 +8,7 @@ import path from 'node:path';
 import { type Address, createPublicClient, http, keccak256, parseAbi, stringToHex } from 'viem';
 import { namehash } from 'viem/ens';
 
-import {
-  type BridgeReceipt,
-  type DeploymentProof,
-  bridgeUnit,
-  readBridge,
-  requireBridgeFactory,
-} from '../bridge/bridge_receipt.js';
+import { type BridgeReceipt, bridgeUnit, readBridge, requireBridgeFactory } from '../bridge/bridge_receipt.js';
 import { expectedL2Token, verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
 import { type BridgeSeed, parseSeed } from '../bridge/parse_bridge_seed.js';
 import { predictPortalAddress } from '../bridge/prepare_bridge_inputs.js';
@@ -69,6 +63,7 @@ import {
   sameIdentity,
   sameRef,
 } from '../lib/unit_record.js';
+import type { DeploymentProof } from '../lib/unit_result.js';
 import { type AccountsReceipt, accountsUnit } from '../names/accounts.js';
 import { type NameCoreReceipt, nameCoreSeed, nameCoreUnit } from '../names/name_core.js';
 import { type OperatorReceipt, operatorGatewayUrl, operatorUnit } from '../resolver/operator.js';

@@ -1,0 +1,93 @@
+variable "mixer" {
+  type = string
+}
+
+# The owner of the withdrawal subsidy that the Sky withdrawal executor creates.
+variable "owner" {
+  type = address
+}
+
+variable "rollupVersion" {
+  type = string
+}
+
+# The sUSDS bridge, bound as role sUsds: its Portal, which is an output of its portal module, and its underlying
+# token.
+variable "sUsdsPortal" {
+  type = address
+}
+
+variable "sUsdsUnderlying" {
+  type = address
+}
+
+# The DAI Portal that an unstake deposits into. For a DAI bridge of the same root, daiPortal is an output of its
+# portal module and daiPortalCodeHash is null. For a DAI Portal of another deployment, both are values of the seed.
+variable "daiPortal" {
+  type = address
+}
+
+variable "daiPortalCodeHash" {
+  type = bytes32
+  default = null
+}
+
+# The seed's Sky contracts. The sUSDS address is the sUSDS bridge's underlying.
+variable "skyDaiAddress" {
+  type = address
+}
+
+variable "skyDaiCodeHash" {
+  type = bytes32
+}
+
+variable "skyUsdsAddress" {
+  type = address
+}
+
+variable "skyUsdsCodeHash" {
+  type = bytes32
+}
+
+variable "skySUsdsCodeHash" {
+  type = bytes32
+}
+
+variable "skyDaiUsdsAddress" {
+  type = address
+}
+
+variable "skyDaiUsdsCodeHash" {
+  type = bytes32
+}
+
+# The ETH/USD feed of the withdrawal subsidy that the Sky withdrawal executor creates.
+variable "withdrawalPriceFeedAddress" {
+  type = address
+}
+
+variable "withdrawalPriceFeedCodeHash" {
+  type = bytes32
+}
+
+# The root measures these runtime pins on a temporary L1 fork or retains them from completed state.
+# Final preparation rejects an unmatched default pin.
+variable "skyWithdrawalExecutorCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}
+
+variable "skyWithdrawalExecutorSubsidyCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}
+
+variable "skyEscrowFactoryCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}
+
+variable "skyEscrowFactoryImplementationCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}

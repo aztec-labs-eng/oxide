@@ -70,11 +70,7 @@ etherplan="$repo_root/node_modules/etherplan/dist/cli.js"
 [[ -f $etherplan ]] || { echo 'Install root Yarn dependencies before running Etherplan' >&2; exit 2; }
 : "${ETH_RPC_URL:?ETH_RPC_URL is required}"
 backend_args=()
-# The project is the spec directory below etherplan/, such as bridge or features/sky.
 project=$(basename "$spec_dir")
-if [[ $spec_dir == "$repo_root/etherplan/features/"* ]]; then
-  project=${spec_dir#"$repo_root/etherplan/"}
-fi
 backend=$(bash "$repo_root/deployer/bash/etherplan/etherplan_backend_config.sh" "$project" "$workspace")
 if [[ -n $backend ]]; then
   backend_args=(--backend "$backend")
@@ -122,6 +118,11 @@ run_plan() {
   if [[ -n ${ETHERPLAN_OWNER:-} ]]; then
     owner_args=(--owner "$ETHERPLAN_OWNER")
   fi
+  # A project with named signer roles gives the address of each role as a JSON object.
+  named_args=()
+  if [[ -n ${ETHERPLAN_NAMED_SIGNERS:-} ]]; then
+    named_args=(--named-signers "$ETHERPLAN_NAMED_SIGNERS")
+  fi
   mkdir -p "$(dirname "$plan")"
   rm -f "$plan" "$resumed"
   node "$etherplan" validate --workspace "$workspace" "${variable_args[@]}"
@@ -131,7 +132,7 @@ run_plan() {
   fi
   node "$etherplan" plan --workspace "$workspace" --deployers "$ETHERPLAN_DEPLOYERS" \
     "${parallel_args[@]}" "${pipeline_args[@]}" \
-    "${owner_args[@]}" --max-spend-wei "$ETHERPLAN_MAX_SPEND_WEI" --out "$plan" \
+    "${owner_args[@]}" "${named_args[@]}" --max-spend-wei "$ETHERPLAN_MAX_SPEND_WEI" --out "$plan" \
     "${backend_args[@]}" "${variable_args[@]}"
 }
 
