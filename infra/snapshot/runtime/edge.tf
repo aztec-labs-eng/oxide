@@ -10,12 +10,10 @@ locals {
   public_domain = "${var.host_label}.${local.domain}"
   origin_domain = "${var.host_label}-origin.${local.domain}"
 
-  # The origin answers every origin (`Access-Control-Allow-Origin: *`), so the edge blocks do the same. Without these
-  # headers a browser hides the status of a block, and Safari reports `TypeError: Load failed`.
+  # The origin answers every origin (`Access-Control-Allow-Origin: *`), so the edge blocks do the same. Without this
+  # header a browser hides the status of a block, and Safari reports `TypeError: Load failed`.
   waf_cors_headers = {
-    "access-control-allow-origin"  = "*"
-    "access-control-allow-methods" = "GET, POST, OPTIONS"
-    "access-control-allow-headers" = "content-type"
+    "access-control-allow-origin" = "*"
   }
   # Every rule of AWSManagedRulesCommonRuleSet that blocks. A managed group takes no custom response as a whole, so each
   # rule needs its own override. The two rules that the group overrides to count are not in this list.
