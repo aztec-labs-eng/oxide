@@ -144,10 +144,10 @@ variable "waf_common_alarm_count" {
   type        = number
   default     = 25
 }
-variable "cloudfront_5xx_alarm_count" {
-  description = "CloudFront 5xx responses in 5 minutes, in 2 of 3 periods, before the alarm fires. One user whose reads time out gives about 5."
+variable "cloudfront_5xx_alarm_minutes" {
+  description = "Minutes with a CloudFront 5xx response, out of the last 15, before the alarm fires. One user whose reads time out gives about one each minute. A deploy restart gives one or two."
   type        = number
-  default     = 2
+  default     = 3
 }
 variable "elb_5xx_alarm_count" {
   description = "5xx responses that the ALB generates in 5 minutes, in 2 periods in a row, before the alarm fires."

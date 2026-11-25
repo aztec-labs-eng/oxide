@@ -20,5 +20,5 @@ disk_free_alarm_gb      = 5
 target_5xx_alarm_count  = 10
 waf_ip_rate_alarm_count      = 100
 waf_common_alarm_count       = 25
-cloudfront_5xx_alarm_count   = 2
+cloudfront_5xx_alarm_minutes = 3
 elb_5xx_alarm_count          = 5

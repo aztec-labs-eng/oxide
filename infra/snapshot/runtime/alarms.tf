@@ -103,16 +103,16 @@ resource "aws_cloudwatch_metric_alarm" "waf_blocked" {
   alarm_actions       = local.alarm_actions
   ok_actions          = local.alarm_actions
 }
-# A count, not the rate: the Route 53 checks dilute the rate, so one user whose reads time out stays under any useful
-# percentage.
+# Minutes with a 5xx, not the rate over 5 minutes: the Route 53 checks dilute the rate, so one user whose reads time
+# out stays under any useful percentage. The product of the two 1-minute values is that minute's error count.
 resource "aws_cloudwatch_metric_alarm" "cloudfront_5xx" {
   alarm_name          = "${local.name}-cloudfront-errors"
-  evaluation_periods  = 3
-  datapoints_to_alarm = 2
-  threshold           = var.cloudfront_5xx_alarm_count
+  evaluation_periods  = 15
+  datapoints_to_alarm = var.cloudfront_5xx_alarm_minutes
+  threshold           = 0.5
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_description   = "CloudFront returned 5xx responses. A 504 means the origin did not answer within the 60 s read timeout. Check the service-unhealthy alarm and the ALB."
+  alarm_description   = "CloudFront returned 5xx responses in several of the last 15 minutes. A 504 means the origin did not answer within the 60 s read timeout. Check the service-unhealthy alarm and the ALB."
   alarm_actions       = local.alarm_actions
   ok_actions          = local.alarm_actions
   metric_query {
@@ -128,7 +128,7 @@ resource "aws_cloudwatch_metric_alarm" "cloudfront_5xx" {
       metric_name = "Requests"
       dimensions  = { DistributionId = aws_cloudfront_distribution.snapshot.id, Region = "Global" }
       stat        = "Sum"
-      period      = 300
+      period      = 60
     }
   }
   metric_query {
@@ -138,7 +138,7 @@ resource "aws_cloudwatch_metric_alarm" "cloudfront_5xx" {
       metric_name = "5xxErrorRate"
       dimensions  = { DistributionId = aws_cloudfront_distribution.snapshot.id, Region = "Global" }
       stat        = "Average"
-      period      = 300
+      period      = 60
     }
   }
 }
