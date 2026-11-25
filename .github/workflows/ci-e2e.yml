@@ -298,6 +298,7 @@ jobs:
           - e2e_tipped_withdrawal/refund_prover_claim
           - e2e_tipped_withdrawal/refunds
           - e2e_proof_validation/refund_proofs
+          - e2e_harness_seams
     steps:
       - name: Check out the composite action
         # The bootstrapped tree arrives via the tarball below, but the local
