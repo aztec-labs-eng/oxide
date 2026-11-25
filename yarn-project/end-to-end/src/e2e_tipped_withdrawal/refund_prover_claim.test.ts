@@ -11,7 +11,6 @@ import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 const TIMEOUT = 600_000;
 
 const DEPOSIT_AMOUNT = 1_000n;
-const PROCESSOR_TIP = 30n;
 const PROVER_TIP = 70n;
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
@@ -45,7 +44,7 @@ describe('Refund prover claim', () => {
       logger.info('Alice deposits and withdraws');
       await portal.depositAndStore(alice, DEPOSIT_AMOUNT);
 
-      const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROCESSOR_TIP, PROVER_TIP);
+      const initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROVER_TIP);
       const receipt = initiation.receipt;
       const initiationBlock = await rollupSetup.context.aztecNode.getBlock(receipt.blockNumber!);
       const initiationCheckpoint = initiationBlock!.checkpointNumber;

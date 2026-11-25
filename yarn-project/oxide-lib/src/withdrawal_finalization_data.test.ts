@@ -3,7 +3,6 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { encodePlainWithdrawalPayload } from './plain_withdrawal_executor.js';
 import {
   type WithdrawalFinalizationData,
   decodeFinalizationData,
@@ -17,7 +16,7 @@ function finalizationData(): WithdrawalFinalizationData {
     proverTip: 100n,
     randomness: Fr.random(),
     withdrawalSignature: { sLo: new Fr((1n << 128n) - 1n), sHi: Fr.ONE, rLo: Fr.ZERO, rHi: new Fr(7) },
-    userPayload: encodePlainWithdrawalPayload({ recipient: EthAddress.fromNumber(2), relayerTip: 3n }),
+    userPayload: Buffer.alloc(64, 0xa5),
   };
 }
 

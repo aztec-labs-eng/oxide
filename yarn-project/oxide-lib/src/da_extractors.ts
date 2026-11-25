@@ -1,4 +1,4 @@
-// The withdrawal message hash log helpers that the relayer and the L1 observer use. The rest of this module is in `@oxide/oxide-lib-tee/da_extractors.js`, which this module re-exports.
+// The withdrawal message hash log helpers that clients use. The rest of this module is in `@oxide/oxide-lib-tee/da_extractors.js`, which this module re-exports.
 // The enclave does not use this code, so a change here does not change the enclave PCR0.
 import type { Fr } from '@aztec-labs/aztec.js/fields';
 import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';

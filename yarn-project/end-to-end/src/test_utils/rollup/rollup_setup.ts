@@ -38,37 +38,21 @@ import {
   buildPasskeyTestSpendMetadata,
   getPasskeyTestAccountData,
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
-import {
-  MockVerifierAbi,
-  MockVerifierBytecode,
-  OxidePortalContract,
-  deployContract,
-  deployFirstProverProofSubmitter,
-  deployNameRegistryStack,
-} from '@oxide/l1-contracts';
+import { OxidePortalContract, deployFirstProverProofSubmitter } from '@oxide/l1-contracts';
 import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
 import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
 import type { RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 
 import path from 'node:path';
-import {
-  type Chain,
-  type Hex,
-  createPublicClient,
-  createWalletClient,
-  custom,
-  parseAbiItem,
-  publicActions,
-} from 'viem';
+import { type Chain, type Hex, createWalletClient, custom, parseAbiItem, publicActions } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { estimateFeesPerGas } from 'viem/actions';
 
-import { installPriceFeedStub } from '../l1/price_feed_stub.js';
 import { createFundedPasskeyTestAccounts, findPasskeyTestAccount, toGenesisFundedAccount } from './passkey_accounts.js';
 
 /**
  * Anvil's `eth_fillTransaction` estimates the gas at gas price 0 unless the request names the fees. A call that uses
- * more gas at a real gas price, such as one that pays the withdrawal subsidy, then runs out of gas. viem calls
+ * more gas at a real gas price then runs out of gas. viem calls
  * `eth_fillTransaction` first, so put the fees in the request before it does.
  */
 function withFeesBeforeFill(chain: Chain): Chain {
@@ -122,13 +106,6 @@ export interface RollupSetupCreateOptions {
   setupOptions?: SetupOptions;
   /** Defaults to `'automine'`. */
   mode?: SequencerMode;
-  /**
-   * The prover id `mode: 'prover'` proves under, so the Portal records it as the first prover. Defaults to the prover
-   * node's publisher. A relayer that collects the prover tips must be this address, since the Portal pays only it.
-   */
-  proverId?: EthAddress;
-  /** Keeps an ETH/USD feed that is already at the feed address, for an L1 that another rollup shares. */
-  keepPriceFeed?: boolean;
 }
 
 export class RollupSetup {
@@ -150,14 +127,7 @@ export class RollupSetup {
      * contracts, say - whose refunds go through the fallback-key mode. Not in `context.accounts`.
      */
     public readonly schnorrAccount: InitialAccountData,
-    /** The NameRegistry the suite's portals and record reads pin. */
-    public readonly nameRegistry: EthAddress,
-    /** The SIPAFactory the suite's intent implementations are blessed on. */
-    public readonly sipaFactory: EthAddress,
-    /** The chain's ETH/USD feed */
-    public readonly priceFeed: EthAddress,
     private readonly proverMode: boolean,
-    private readonly proverId?: EthAddress,
   ) {
     const { l1Client, l1ContractAddresses } = context.deployL1ContractsValues;
     this.rollup = new RollupContract(l1Client, l1ContractAddresses.rollupAddress.toString());
@@ -165,8 +135,8 @@ export class RollupSetup {
 
   /**
    * Boots anvil, the Aztec node + L1 rollup contracts + funded accounts and prepares them for test use:
-   * marks pre-test blocks as proven, so the real prover only has to handle the test's own blocks, and
-   * stubs the chain's ETH/USD feed so anything that prices gas finds an answer. Run this once per test suite.
+   * marks pre-test blocks as proven, so the real prover only has to handle the test's own blocks. Run this once per
+   * test suite.
    *
    * The accounts are passkey test accounts, generated here or given by the caller, rather than Schnorr accounts from
    * upstream `setup`: the refund flows need the passkey their address commits to, and `EndToEndContext` does not expose
@@ -254,43 +224,7 @@ export class RollupSetup {
       180,
       5,
     );
-    const { nameRegistry, sipaFactory } = await RollupSetup.deployNameRegistryStackFor(ctx, l1PollingIntervalMS);
-    const priceFeed = await installPriceFeedStub(ctx.deployL1ContractsValues.l1Client, {
-      keepExisting: opts.keepPriceFeed,
-    });
-    const rollupSetup = new RollupSetup(
-      ctx,
-      fundedAccounts,
-      schnorrAccount,
-      nameRegistry,
-      sipaFactory,
-      priceFeed,
-      mode === 'prover',
-      opts.proverId,
-    );
-    return rollupSetup;
-  }
-
-  private static async deployNameRegistryStackFor(
-    ctx: EndToEndContext,
-    pollingInterval: number | undefined,
-  ): Promise<{ nameRegistry: EthAddress; sipaFactory: EthAddress }> {
-    const l1Client = ctx.deployL1ContractsValues.l1Client;
-    const publicClient = createPublicClient({
-      chain: l1Client.chain,
-      transport: custom(l1Client.transport),
-      pollingInterval,
-    });
-    const verifier = await deployContract(l1Client, publicClient, MockVerifierAbi, MockVerifierBytecode);
-    // These e2e paths exercise resolution/deposit, not registration-by-deposit, so no RegistrationController is
-    // deployed or blessed.
-    const { nameRegistry, sipaFactory } = await deployNameRegistryStack(
-      l1Client,
-      publicClient,
-      verifier,
-      l1Client.account.address,
-    );
-    return { nameRegistry: EthAddress.fromString(nameRegistry), sipaFactory: EthAddress.fromString(sipaFactory) };
+    return new RollupSetup(ctx, fundedAccounts, schnorrAccount, mode === 'prover');
   }
 
   /** The funded passkey test account at `address`, or throw. */
@@ -634,7 +568,6 @@ export class RollupSetup {
     const configOverrides = {
       dataDirectory: path.join(directoryToCleanup, 'prover-node'),
       proofSubmissionTargetAddress: submitter,
-      ...(this.proverId ? { proverId: this.proverId } : {}),
     };
     ({ proverNode: this.proverNode } = await createAndSyncProverNode(
       `0x${proverNodePrivateKey.toString('hex')}`,

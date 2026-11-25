@@ -14,9 +14,8 @@ import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 const TIMEOUT = 600_000;
 
 const DEPOSIT_AMOUNT = 1_000n;
-const RELAYER_TIP = 30n;
 const PROVER_TIP = 70n;
-const NET_AMOUNT = DEPOSIT_AMOUNT - RELAYER_TIP - PROVER_TIP;
+const NET_AMOUNT = DEPOSIT_AMOUNT - PROVER_TIP;
 
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
@@ -24,11 +23,9 @@ describe('Refund withdrawal', () => {
   let rollupSetup: RollupSetup;
   let portal: Portal;
   let alice: AztecAddress;
-  let relayerAddress: EthAddress;
   let initiation: SubmitResult;
   let freezeArchiveRoot: Fr;
   let bobBalanceBefore: bigint;
-  let relayerBalanceBefore: bigint;
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
@@ -37,19 +34,14 @@ describe('Refund withdrawal', () => {
     rollupSetup = await RollupSetup.create({ mode: 'prover' });
     [alice] = rollupSetup.context.accounts;
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
-    // The L1 account that finalizes the withdrawal receives the relayer tip.
-    relayerAddress = portal.l1Account();
 
     logger.info('Alice deposits');
     await portal.depositAndStore(alice, DEPOSIT_AMOUNT);
 
     bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
-    relayerBalanceBefore = await portal.getPublicTokenBalance(relayerAddress);
 
-    logger.info(
-      `Alice initiates a withdraw of ${DEPOSIT_AMOUNT} with relayerTip=${RELAYER_TIP}, proverTip=${PROVER_TIP}`,
-    );
-    initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, RELAYER_TIP, PROVER_TIP);
+    logger.info(`Alice initiates a withdraw of ${DEPOSIT_AMOUNT} with proverTip=${PROVER_TIP}`);
+    initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, PROVER_TIP);
     await rollupSetup.waitForReceiptProven(initiation.receipt);
 
     logger.info('Freezing the Portal — this epoch now finalises against the freeze archive');
@@ -59,13 +51,12 @@ describe('Refund withdrawal', () => {
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'pays the L1 recipient and the relayer tip recipient',
+    'pays the L1 recipient the amount less the prover tip',
     async () => {
       logger.info('Finalising on L1 through OxidePortal.withdraw against the freeze archive');
       await portal.finalizeWithdrawal(initiation, 0, { archiveRoot: freezeArchiveRoot });
 
       expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NET_AMOUNT);
-      expect((await portal.getPublicTokenBalance(relayerAddress)) - relayerBalanceBefore).toBe(RELAYER_TIP);
       expect(await portal.getPortalBalance()).toBe(PROVER_TIP);
     },
     TIMEOUT,

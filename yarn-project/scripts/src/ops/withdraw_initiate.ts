@@ -1,79 +1,47 @@
-import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { setupContext } from '@oxide/deploy-lib/setup.js';
-import {
-  buildPlainWithdrawal,
-  readPlainWithdrawalFee,
-} from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
 import * as ops from '@oxide/oxide-client/l2_operations.js';
 
 import { writeFile } from 'node:fs/promises';
 
 import { exportFinalizationRequest } from '../lib/finalization_request_file.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
-import { getFundedSponsoredFeePaymentMethod } from './sponsored_fpc.js';
-import {
-  assertPlainWithdrawalExecutorBinding,
-  assertPortalTakesNoFundingCut,
-  loadWithdrawalDeployment,
-} from './withdrawal_deployment.js';
+import { parseExecutorCall } from './executor_call.js';
+import { sponsoredFeePaymentMethod } from './sponsored_fpc.js';
 
 /**
- * Initiate a plain withdrawal of `amount` from an alias on L2 to `l1-recipient`. The Portal, token, L2 token
- * and plain withdrawal executor come from `scripts/.env` (see `.env.example`); the executor's on-chain binding is
- * checked against that Portal and token before anything is sent.
+ * Initiate a withdrawal of `amount` from an alias on L2 through an executor. The Portal and L2 token come from
+ * `scripts/.env` (see `.env.example`). The executor deployment decides the format of `--user-payload`.
  *
- *   ops:withdraw-initiate <from-alias> <l1-recipient> <amount>
+ *   ops:withdraw-initiate <from-alias> <amount> --executor <address> --user-payload <hex>
  */
 async function main() {
   const fromAlias = process.argv[2];
-  const l1RecipientStr = process.argv[3];
-  const amountStr = process.argv[4];
-  if (!fromAlias || !l1RecipientStr || !amountStr) {
+  const amountStr = process.argv[3];
+  if (!fromAlias || !amountStr) {
     throw new Error(
-      'Usage: yarn workspace @oxide/scripts ops:withdraw-initiate <from-alias> <l1-recipient> <amount> ' +
-        '(the tx broadcasts no finalization request, so only the owner or a holder of the request file can finalize)',
+      'Usage: yarn workspace @oxide/scripts ops:withdraw-initiate <from-alias> <amount> --executor <address> ' +
+        '--user-payload <hex> (the tx broadcasts no finalization request, so only the owner or a holder of the ' +
+        'request file can finalize)',
     );
   }
-  const l1Recipient = EthAddress.fromString(l1RecipientStr);
-  const deployment = loadWithdrawalDeployment();
+  const { executor, userPayload } = parseExecutorCall(process.argv);
   const amount = BigInt(amountStr);
 
-  const ctx = await setupContext({
-    aliases: [fromAlias],
-    tee: true,
-    portal: true,
-    l2Token: true,
-    portalAddress: deployment.portal,
-    l2TokenAddress: deployment.l2Token,
-  });
+  const ctx = await setupContext({ aliases: [fromAlias], tee: true, portal: true, l2Token: true });
   const { accounts, wallet, node, teeSigner, l2Token } = ctx;
-  const [, , withdrawalFee] = await Promise.all([
-    assertPlainWithdrawalExecutorBinding(ctx.l1Client, deployment),
-    assertPortalTakesNoFundingCut(ctx.l1Client, deployment),
-    readPlainWithdrawalFee(ctx.l1Client, deployment.executor),
-  ]);
   const from = accounts[fromAlias];
 
-  console.log(`Initiating withdraw of ${amount} from ${fromAlias} → L1 ${l1Recipient.toString()}`);
+  console.log(`Initiating withdraw of ${amount} from ${fromAlias} through executor ${executor.toString()}`);
 
-  const paymentMethod = await getFundedSponsoredFeePaymentMethod(node, wallet, from.address);
+  const paymentMethod = await sponsoredFeePaymentMethod(node, wallet);
   const { receipt, withdrawals } = await ops.submit({ wallet, chain: node, paymentMethod }, from.address, {
     contract: l2Token,
     signer: teeSigner,
     // The tx broadcasts no finalization request, so no relayer or prover finds the withdrawal, and nobody can collect
-    // a tip.
-    operations: [
-      buildPlainWithdrawal({
-        from: from.address,
-        executor: { address: deployment.executor, fee: withdrawalFee },
-        recipient: l1Recipient,
-        relayerTip: 0n,
-        amount,
-        proverTip: 0n,
-      }),
-    ],
+    // a prover tip.
+    operations: [{ kind: 'withdraw', from: from.address, executor, userPayload, amount, proverTip: 0n }],
     resolveSpendMetadata: nullified => buildSpendMetadataFor(fromAlias, nullified.creationTxHash),
     resolveDepositSpendMetadata: () => buildSpendMetadataFor(fromAlias, TxHash.zero()),
   });

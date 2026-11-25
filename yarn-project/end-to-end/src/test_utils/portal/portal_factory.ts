@@ -6,28 +6,18 @@ import type { Logger } from '@aztec-labs/foundation/log';
 
 import {
   OxidePortalContract,
-  PlainWithdrawalSubsidyAbi,
   type PortalFactoryContract,
-  ProverSubsidyAbi,
-  StablecoinWithdrawalSubsidyAbi,
   type TeeRegistryContract,
   TestERC20Abi,
   TestERC20Bytecode,
-  deployDepositSubsidy,
   deployFrozenDepositsRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
-  deployOperationExecutor,
-  deployPlainWithdrawalExecutor,
   deployPortalFactory,
   deployProverSubsidy,
-  deployStablecoinWithdrawalExecutor,
-  deployStablecoinWithdrawalSubsidy,
   deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
 } from '@oxide/l1-contracts';
-import type { WithdrawalExecutor } from '@oxide/oxide-client/executors/plain_withdrawal_executor.js';
-import type { StablecoinWithdrawalExecutor } from '@oxide/oxide-client/executors/stablecoin_withdrawal_executor.js';
 import { publishAndLockOxideToken } from '@oxide/oxide-client/token.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
@@ -87,110 +77,6 @@ async function deployTestToken(
   return token;
 }
 
-export interface SubsidyPricing {
-  withdrawalSubsidyStartPriceWei?: bigint;
-  refundSubsidyStartPriceWei?: bigint;
-  maxSubsidyPerWithdrawal?: bigint;
-  maxSubsidyPerRefund?: bigint;
-  subsidyPerProverClaim?: bigint;
-}
-
-/** Mirrors `IExecutor.Flow`. */
-const FLOW_WITHDRAWAL = 0;
-const REFUND_FLOWS = [1, 2, 3];
-
-async function configureWithdrawalSubsidy(
-  l1Client: ExtendedViemWalletClient,
-  withdrawalSubsidyAddress: EthAddress,
-  token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>,
-  pricing: SubsidyPricing,
-  budget: bigint,
-  logger?: Logger,
-): Promise<void> {
-  const plainWithdrawalSubsidy = getContract({
-    address: withdrawalSubsidyAddress.toString() as Hex,
-    abi: PlainWithdrawalSubsidyAbi,
-    client: l1Client,
-  });
-  const send = async (hash: Promise<Hex>): Promise<void> => {
-    await l1Client.waitForTransactionReceipt({ hash: await hash });
-  };
-
-  await send(
-    plainWithdrawalSubsidy.write.setFlowPricing([
-      FLOW_WITHDRAWAL,
-      {
-        startPriceWei: pricing.withdrawalSubsidyStartPriceWei ?? 0n,
-        maxSubsidy: pricing.maxSubsidyPerWithdrawal ?? 0n,
-      },
-    ]),
-  );
-  for (const flow of REFUND_FLOWS) {
-    await send(
-      plainWithdrawalSubsidy.write.setFlowPricing([
-        flow,
-        {
-          startPriceWei: pricing.refundSubsidyStartPriceWei ?? 0n,
-          maxSubsidy: pricing.maxSubsidyPerRefund ?? 0n,
-        },
-      ]),
-    );
-  }
-  logger?.info(`Funding withdrawal subsidy ${withdrawalSubsidyAddress} with ${budget}`);
-  await send(token.write.mint([withdrawalSubsidyAddress.toString(), budget]));
-}
-
-/** The stablecoin withdrawal executor's subsidy pays only withdrawals, so it gets the withdrawal pricing. */
-async function configureStablecoinWithdrawalSubsidy(
-  l1Client: ExtendedViemWalletClient,
-  subsidyAddress: EthAddress,
-  token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>,
-  pricing: SubsidyPricing,
-  budget: bigint,
-  logger?: Logger,
-): Promise<void> {
-  const subsidy = getContract({
-    address: subsidyAddress.toString() as Hex,
-    abi: StablecoinWithdrawalSubsidyAbi,
-    client: l1Client,
-  });
-  const send = async (hash: Promise<Hex>): Promise<void> => {
-    await l1Client.waitForTransactionReceipt({ hash: await hash });
-  };
-  await send(
-    subsidy.write.setPricing([
-      {
-        startPriceWei: pricing.withdrawalSubsidyStartPriceWei ?? 0n,
-        maxSubsidy: pricing.maxSubsidyPerWithdrawal ?? 0n,
-      },
-    ]),
-  );
-  logger?.info(`Funding stablecoin withdrawal subsidy ${subsidyAddress} with ${budget}`);
-  await send(token.write.mint([subsidyAddress.toString(), budget]));
-}
-
-async function configureProverSubsidy(
-  l1Client: ExtendedViemWalletClient,
-  proverSubsidyAddress: EthAddress,
-  token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>,
-  pricing: SubsidyPricing,
-  budget: bigint,
-  logger?: Logger,
-): Promise<void> {
-  const proverSubsidy = getContract({
-    address: proverSubsidyAddress.toString() as Hex,
-    abi: ProverSubsidyAbi,
-    client: l1Client,
-  });
-  const send = async (hash: Promise<Hex>): Promise<void> => {
-    await l1Client.waitForTransactionReceipt({ hash: await hash });
-  };
-
-  await send(proverSubsidy.write.setSubsidy([pricing.subsidyPerProverClaim ?? 0n]));
-  logger?.info(`Funding prover subsidy ${proverSubsidyAddress} with ${budget}`);
-  await send(token.write.mint([proverSubsidyAddress.toString(), budget]));
-}
-
 export interface DeployedPortalL1Contracts {
   certManagerAddress: EthAddress;
   nitroValidatorAddress: EthAddress;
@@ -200,21 +86,14 @@ export interface DeployedPortalL1Contracts {
   /** High-level wrapper around the deployed `OxidePortal`. */
   portal: OxidePortalContract;
   teeRegistry: TeeRegistryContract;
-  depositSubsidyAddress: EthAddress;
-  withdrawalSubsidyAddress: EthAddress;
   proverSubsidyAddress: EthAddress;
-  plainWithdrawalExecutor: WithdrawalExecutor;
-  /** Deployed next to `plainWithdrawalExecutor`, with the same fee and its own withdrawal subsidy, as each bridge deploys it. */
-  stablecoinWithdrawalExecutor: StablecoinWithdrawalExecutor;
-  /** The executor a relayer sends withdrawals through. */
-  operationExecutorAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
 }
 
 /** Every test portal's transaction amount cap, and its token's `maxNoteAmount`. */
 export const TX_AMOUNT_CAP = 2583n * 10n ** 18n;
 
-/** What every portal of one version shares: one TeeRegistry, one PortalFactory and one registered TEE signer. */
+/** What a portal's version holds: one TeeRegistry, one PortalFactory and one TEE signer. */
 interface PortalVersion {
   l1: Pick<
     DeployedPortalL1Contracts,
@@ -227,10 +106,8 @@ interface PortalVersion {
   >;
   factory: PortalFactoryContract;
   attestation: TeeAttestationChain;
-  /** The version's TEE key. Each portal links it to its own domain. */
+  /** The version's TEE key. The portal links it to its own domain. */
   signer: LocalTeeSigner;
-  /** Where the TeeRegistry recorded `signer`. Unset until the version's first portal registers it. */
-  registrationLeafIndex?: bigint;
 }
 
 /**
@@ -247,7 +124,6 @@ interface PortalVersion {
  */
 export class PortalFactory {
   private readonly _portals: Portal[] = [];
-  private readonly versions = new Map<Portal, PortalVersion>();
 
   constructor(
     public readonly rollupSetup: RollupSetup,
@@ -281,14 +157,6 @@ export class PortalFactory {
     mintAmount = 0n,
     token: existingToken,
     signer: existingSigner,
-    version: versionPortal,
-    subsidyPricing,
-    subsidyBudget = 0n,
-    sipaFactory,
-    priceFeed,
-    operationExecutor = EthAddress.ZERO,
-    registry,
-    plainWithdrawalExecutorFee = { fee: 0n, beneficiary: EthAddress.ZERO },
   }: {
     /** Index in the upstream `accounts[]` of the L2 account that deploys the portal contract. Defaults to 0. */
     deployerIndex?: number;
@@ -309,51 +177,7 @@ export class PortalFactory {
      * from `UnregisteredTEE` rejection in cross-portal replay scenarios.
      */
     signer?: LocalEnclave;
-    /**
-     * Deploy the portal into the version of a portal that this factory deployed before: through its PortalFactory,
-     * with its TeeRegistry and its registered TEE signer. The signer is not registered again. Omitted, the portal
-     * starts a new version.
-     */
-    version?: Portal;
-    /**
-     * Pricing to write onto both withdrawal subsidies. Omitted, the withdrawal subsidies are deployed but left
-     * unconfigured and unfunded, so they quote no subsidy and a batch has to live off its tips.
-     */
-    subsidyPricing?: SubsidyPricing;
-    /** Underlying tokens minted to each withdrawal subsidy so it can pay out. */
-    subsidyBudget?: bigint;
-    /**
-     * SIPAFactory the portal's DepositSubsidy accepts sweeps from. Defaults to the rollup setup's factory.
-     * A suite that blesses its implementations on a second factory must name that factory here, or the
-     * subsidy pays out for no sweep.
-     */
-    sipaFactory?: EthAddress;
-    /** ETH/USD feed the portal's subsidies price gas against. Defaults to the rollup setup's feed. */
-    priceFeed?: EthAddress;
-    /**
-     * The OperationExecutor whose relays the portal's DepositSubsidy pays. Defaults to none, so the subsidy pays
-     * nothing and a sweep through it lives off its fee. The portal's relayer sends its withdrawals through it, or
-     * through a new OperationExecutor when it is unset.
-     */
-    operationExecutor?: EthAddress;
-    /**
-     * The Aztec Registry that the portal and its TeeRegistry bind to. Defaults to the rollup setup's registry. A
-     * migration suite names the Registry that an older rollup shares with this one.
-     */
-    registry?: EthAddress;
-    /** The fee that the portal's plain withdrawal executor takes from each withdrawal. Defaults to no fee. */
-    plainWithdrawalExecutorFee?: { fee: bigint; beneficiary: EthAddress };
   } = {}): Promise<Portal> {
-    if (versionPortal && existingSigner) {
-      throw new Error(
-        'A portal deployed into an existing version uses the signer of that version, so it takes no signer.',
-      );
-    }
-    if (versionPortal && registry) {
-      throw new Error(
-        'A portal deployed into an existing version uses the Registry of that version, so it takes no Registry.',
-      );
-    }
     const { context } = this.rollupSetup;
     const { logger } = context;
     const { l1Client, rollupVersion } = context.deployL1ContractsValues;
@@ -372,12 +196,7 @@ export class PortalFactory {
       token = await deployTestToken(l1Client, { mintAmount, logger });
     }
 
-    const version = versionPortal
-      ? this.versions.get(versionPortal)
-      : await this.deployVersion(existingSigner, registry);
-    if (!version) {
-      throw new Error('The version portal was not deployed by this PortalFactory.');
-    }
+    const version = await this.deployVersion(existingSigner);
     const { teeRegistry } = version.l1;
     const portalFactory = version.factory;
     const owner = EthAddress.fromString(l1Client.account.address);
@@ -405,62 +224,7 @@ export class PortalFactory {
     });
     logger.info(`Deployed portal: ${portal.address}`);
 
-    const subsidyPriceFeed = priceFeed ?? this.rollupSetup.priceFeed;
-    const depositSubsidyAddress = await deployDepositSubsidy(
-      l1Client,
-      owner,
-      portal.address,
-      operationExecutor,
-      subsidyPriceFeed,
-      sipaFactory ?? this.rollupSetup.sipaFactory,
-    );
-    const { executor: plainWithdrawalExecutorAddress, withdrawalSubsidy: withdrawalSubsidyAddress } =
-      await deployPlainWithdrawalExecutor(
-        l1Client,
-        portal.address,
-        plainWithdrawalExecutorFee.fee,
-        plainWithdrawalExecutorFee.beneficiary,
-        owner,
-        subsidyPriceFeed,
-      );
-    const stablecoinWithdrawalExecutorAddress = await deployStablecoinWithdrawalExecutor(
-      l1Client,
-      portal.address,
-      plainWithdrawalExecutorFee.fee,
-      plainWithdrawalExecutorFee.beneficiary,
-      subsidyPriceFeed,
-    );
-    const operationExecutorAddress = operationExecutor.isZero()
-      ? await deployOperationExecutor(l1Client)
-      : operationExecutor;
-    const stablecoinWithdrawalSubsidyAddress = await deployStablecoinWithdrawalSubsidy(
-      l1Client,
-      owner,
-      stablecoinWithdrawalExecutorAddress,
-      operationExecutorAddress,
-      subsidyPriceFeed,
-    );
     const proverSubsidyAddress = await deployProverSubsidy(l1Client, owner, portal.address);
-
-    if (subsidyPricing) {
-      await configureWithdrawalSubsidy(
-        l1Client,
-        withdrawalSubsidyAddress,
-        token,
-        subsidyPricing,
-        subsidyBudget,
-        logger,
-      );
-      await configureStablecoinWithdrawalSubsidy(
-        l1Client,
-        stablecoinWithdrawalSubsidyAddress,
-        token,
-        subsidyPricing,
-        subsidyBudget,
-        logger,
-      );
-      await configureProverSubsidy(l1Client, proverSubsidyAddress, token, subsidyPricing, subsidyBudget, logger);
-    }
 
     // Reify the signer with the real portal domain now that we know the portal + l2Token.
     const portalDomain: PortalDomain = {
@@ -472,16 +236,13 @@ export class PortalFactory {
     };
     const linkedSigner = version.signer.withPortalLink(portalDomain);
 
-    // The TeeRegistry records the key once, so every later portal of the version reuses its first registration.
-    const registrationLeafIndex =
-      version.registrationLeafIndex ??
-      (await registerTeeSigner({
-        teeRegistry,
-        rollupSetup: this.rollupSetup,
-        attestation: version.attestation,
-        signer: linkedSigner,
-        logger,
-      }));
+    const registrationLeafIndex = await registerTeeSigner({
+      teeRegistry,
+      rollupSetup: this.rollupSetup,
+      attestation: version.attestation,
+      signer: linkedSigner,
+      logger,
+    });
     const signer = new LocalEnclave(linkedSigner, registrationLeafIndex);
 
     await this.rollupSetup.startProverForPortal();
@@ -496,17 +257,7 @@ export class PortalFactory {
     const l1Contracts: DeployedPortalL1Contracts = {
       ...version.l1,
       portal,
-      depositSubsidyAddress,
-      withdrawalSubsidyAddress,
       proverSubsidyAddress,
-      plainWithdrawalExecutor: { address: plainWithdrawalExecutorAddress, fee: plainWithdrawalExecutorFee.fee },
-      stablecoinWithdrawalExecutor: {
-        address: stablecoinWithdrawalExecutorAddress,
-        fee: plainWithdrawalExecutorFee.fee,
-        asset: EthAddress.fromString(token.address),
-        subsidy: stablecoinWithdrawalSubsidyAddress,
-      },
-      operationExecutorAddress,
       token,
     };
     const portalInstance = new Portal(
@@ -520,16 +271,15 @@ export class PortalFactory {
       version.attestation,
     );
     this._portals.push(portalInstance);
-    this.versions.set(portalInstance, { ...version, registrationLeafIndex });
     return portalInstance;
   }
 
-  /** Deploys what every portal of a new version shares, and keeps the TEE key unregistered for its first portal. */
-  private async deployVersion(existingSigner?: LocalEnclave, registry?: EthAddress): Promise<PortalVersion> {
+  /** Deploys the version of a new portal, and keeps its TEE key unregistered. */
+  private async deployVersion(existingSigner?: LocalEnclave): Promise<PortalVersion> {
     const { context } = this.rollupSetup;
     const { logger } = context;
     const { l1Client, rollupVersion } = context.deployL1ContractsValues;
-    const registryAddress = registry ?? context.deployL1ContractsValues.l1ContractAddresses.registryAddress;
+    const registryAddress = context.deployL1ContractsValues.l1ContractAddresses.registryAddress;
 
     // Build a draft signer first — we only need its keys to mint a fixture pinned to them; the
     // real portal domain isn't known until the portal + L2 contract exist. `withPortalLink`

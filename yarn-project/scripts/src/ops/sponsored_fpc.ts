@@ -1,5 +1,4 @@
 import { NO_FROM } from '@aztec-labs/aztec.js/account';
-import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { SponsoredFeePaymentMethod } from '@aztec-labs/aztec.js/fee';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import type { AztecNode } from '@aztec-labs/aztec.js/node';
@@ -12,11 +11,9 @@ import {
 } from '@aztec-labs/stdlib/contract';
 import type { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
-import { claimFPCDeposits } from '../lib/fpc_claims.js';
-
 /**
  * Canonical SponsoredFPC fee payment for the ops scripts. Ops txs are sponsored — no fee juice bridging,
- * no L1 key; the deploy's own accounts (operator, resolver) keep paying from their bridged fee juice.
+ * no L1 key; the deploy's own accounts keep paying from their bridged fee juice.
  */
 
 /** The canonical SponsoredFPC instance (protocol salt, no constructor args). */
@@ -37,20 +34,6 @@ export async function sponsoredFeePaymentMethod(
   }
   await wallet.registerContract(instance, SponsoredFPCContract.artifact);
   return new SponsoredFeePaymentMethod(instance.address);
-}
-
-/**
- * Sponsored payment for an operating script: sweeps the funder's claimable `Funded` deposits first (paid with
- * the same sponsored fee, sent by `from`), so normal usage tops the sponsor up before drawing from it.
- */
-export async function getFundedSponsoredFeePaymentMethod(
-  node: AztecNode,
-  wallet: EmbeddedWallet,
-  from: AztecAddress,
-): Promise<SponsoredFeePaymentMethod> {
-  const paymentMethod = await sponsoredFeePaymentMethod(node, wallet);
-  await claimFPCDeposits(node, wallet, from, { paymentMethod });
-  return paymentMethod;
 }
 
 /**

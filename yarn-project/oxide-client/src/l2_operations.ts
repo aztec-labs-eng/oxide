@@ -13,7 +13,6 @@ import type { ContractArtifact } from '@aztec-labs/stdlib/abi';
 import type { SimulationStats, TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
-import { type BroadcastL1Operation, computeL1OperationId } from '@oxide/oxide-lib/l1_operation_calldata.js';
 import type { TokenOperation } from '@oxide/oxide-lib/types.js';
 import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
@@ -38,11 +37,6 @@ import {
   hydrateTokenOperation,
 } from './token_operations_collector.js';
 import type { RegisteredSignTokenOperationOutput, RegisteredTeeSigner } from './types.js';
-import {
-  type FinalizationRequestBroadcastParams,
-  buildFinalizationRequestCall,
-  buildFinalizationRequestOperation,
-} from './withdrawal_finalization_request.js';
 import type { WithdrawalInTx } from './withdrawal_in_tx.js';
 
 /**
@@ -67,7 +61,7 @@ export interface TransferOperation {
   authwitNonce?: Fr;
 }
 
-/** A withdrawal through `executor`. Executor helpers, such as `buildPlainWithdrawal`, build the payload. */
+/** A withdrawal through `executor`. The client encodes `userPayload` in the format of the executor. */
 export interface WithdrawOperation {
   kind: 'withdraw';
   from: AztecAddress;
@@ -76,10 +70,12 @@ export interface WithdrawOperation {
   amount: bigint;
   proverTip: bigint;
   /**
-   * With these params, the initiation tx broadcasts the finalization request, so that any relayer can finalize the
-   * withdrawal. Without them, only the owner can finalize, from the recovery data.
+   * Builds the call that broadcasts the finalization request of the withdrawal, so that any relayer can finalize it.
+   * {@link submit} puts the call in the initiation tx and calls this function two times: for the simulation, with
+   * finalization data of the final size that has zero randomness and a zero signature, and then with the signed data.
+   * Without it, only the owner can finalize the withdrawal, from the recovery data.
    */
-  finalizationRequestBroadcastParams?: FinalizationRequestBroadcastParams;
+  buildFinalizationRequestCall?: (finalizationData: WithdrawalFinalizationData) => ContractFunctionInteraction;
   /** The memo of the withdrawal's recovery data (see `WithdrawalRecoveryData`). Empty if omitted. */
   recoveryMemo?: Buffer;
   authwitNonce?: Fr;
@@ -98,12 +94,10 @@ export type Operation = TransferOperation | WithdrawOperation;
  */
 export type SubmitPhase = 'simulate' | 'hydrate' | 'prove-and-send';
 
-/** A withdrawal of a {@link submit} tx, with the finalization request that the tx broadcast for it. */
+/** A withdrawal of a {@link submit} tx. */
 export interface SubmitResultWithdrawal extends WithdrawalInTx {
   /** Position of the withdrawal among the withdrawals of its tx. */
   withdrawalIndex: number;
-  /** The broadcast L1 operation and its id. Undefined when the withdrawal does not broadcast its request. */
-  finalizationRequest?: { operation: BroadcastL1Operation; operationId: `0x${string}` };
 }
 
 export interface SubmitResult {
@@ -190,8 +184,8 @@ export async function submit(
     resolveDepositSpendMetadata?: DepositSpendMetadataResolver;
     /**
      * Extra calls appended after the `Operation` calls in both the simulation and the real batch. Not covered by
-     * the TEE signature (effects collection filters by the token contract address). Main use case: broadcasting
-     * an L1 operation to relayers alongside a withdrawal (see `buildSwapOnWithdraw`).
+     * the TEE signature (effects collection filters by the token contract address). Main use case: a broadcast to
+     * relayers alongside a withdrawal.
      */
     teeUnsignedInteractions?: ContractFunctionInteraction[];
     /** Observability hook fired as the pipeline enters each {@link SubmitPhase}. */
@@ -234,9 +228,7 @@ export async function submit(
     ...operationCalls,
     ...teeUnsignedInteractions,
     ...withdrawOps.flatMap((op, k) =>
-      op.finalizationRequestBroadcastParams
-        ? [buildFinalizationRequestCall(op.finalizationRequestBroadcastParams, finalizationData[k])]
-        : [],
+      op.buildFinalizationRequestCall ? [op.buildFinalizationRequestCall(finalizationData[k])] : [],
     ),
   ];
 
@@ -302,16 +294,11 @@ export async function submit(
     receipt,
     tokenOperation,
     signOutput,
-    withdrawals: signedFinalizationData.map((finalizationData, k) => {
-      const params = withdrawOps[k].finalizationRequestBroadcastParams;
-      const operation = params && buildFinalizationRequestOperation(params, finalizationData);
-      return {
-        txHash: receipt.txHash,
-        withdrawalIndex: k,
-        finalizationData,
-        finalizationRequest: operation && { operation, operationId: computeL1OperationId(operation, receipt.txHash) },
-      };
-    }),
+    withdrawals: signedFinalizationData.map((finalizationData, k) => ({
+      txHash: receipt.txHash,
+      withdrawalIndex: k,
+      finalizationData,
+    })),
     simulationStats: simResult.stats,
   };
 }
