@@ -34,7 +34,7 @@ variable "withdrawalPriceFeedCodeHash" {
 }
 
 # The runtime hashes of the withdrawal executor and of the PlainWithdrawalSubsidy that its constructor creates.
-# deploy_bridge computes them offline from the built artifacts and the constructor inputs (withdrawal_executor_pins).
+# Root preparation computes them from the built artifacts and the constructor inputs.
 variable "withdrawalExecutorCodeHash" {
   type = bytes32
 }

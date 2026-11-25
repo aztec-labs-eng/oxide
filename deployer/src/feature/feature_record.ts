@@ -14,9 +14,7 @@ import {
   canonicalSha256,
   dependency,
   publishRevision,
-  readCurrent,
   readRecord,
-  requireAnchor,
   requireDependency,
   s3Store,
   unchangedRevision,
@@ -150,15 +148,6 @@ export const featureUnit: UnitSpec<FeatureBody> = {
     };
   },
 };
-
-// The values that a feature ID keeps for life, with the bridges it binds.
-export type FeatureAnchor = Pick<FeatureBody, 'project' | 'l1ChainId' | 'l1GenesisHash' | 'rollupVersion' | 'rollup'>;
-
-// Fails unless a revision with these fixed values and bridges can follow the current revision of `featureId`.
-// prepare_feature_inputs checks this before anything deploys; publishRevision checks it again.
-export function requireFeatureAnchor(store: Store, featureId: string, anchor: FeatureAnchor, requires: Requires): void {
-  requireAnchor(featureUnit, readCurrent(store, featureUnit, featureId), anchor as FeatureBody, requires);
-}
 
 export function readFeature(store: Store, ref: unknown): FeatureRecord {
   return readRecord(store, featureUnit, ref);

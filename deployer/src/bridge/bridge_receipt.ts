@@ -1,5 +1,5 @@
 import type { StateResource } from 'etherplan';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { type BridgeFactoryBody, readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
@@ -15,13 +15,7 @@ import {
 } from '../lib/commands.js';
 import { deployEnvironment, environmentChain, environmentName, requireL1Chain } from '../lib/environment.js';
 import { bucketPattern } from '../lib/release_schema.js';
-import {
-  type CatalogRef,
-  catalogPath,
-  fetchCatalogBytes,
-  fetchCatalogJson,
-  parseCatalogRef,
-} from '../lib/s3_catalog_store.js';
+import { type CatalogRef, catalogPath, fetchCatalogBytes, parseCatalogRef } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import {
   type Candidate,
@@ -626,95 +620,6 @@ async function bridgeRevision(raw: Record<string, unknown>, bucket: string) {
     },
   };
   return { store, bridgeId, candidate, options };
-}
-
-// publish_bridge_receipt BRIDGE_JSON RELEASES_BUCKET
-export async function publishBridgeReceipt(args: string[]): Promise<void> {
-  const [file, bucket, ...extra] = args;
-  requireValue(file && bucket && extra.length === 0, 'usage: publish_bridge_receipt BRIDGE_JSON RELEASES_BUCKET');
-  const raw = record(parseJson(readFileSync(requireIgnoredOutput(file)), 'bridge receipt'), 'bridge receipt');
-  console.log(JSON.stringify(await publishBridgeFacts(raw, bucket), null, 2));
-}
-
-// Writes the bridge's current revision as current-bridge-ref.json and current-bridge.json, or neither before its first.
-export function writeBridgeCurrent(args: string[]): void {
-  const [bucket, bridgeId, directory, ...extra] = args;
-  requireValue(bucket && bridgeId && directory && extra.length === 0, 'usage: bridge_current BUCKET BRIDGE_ID OUT_DIR');
-  const environment = deployEnvironment().name;
-  parseUnitId('bridge', bridgeId);
-  const refFile = requireIgnoredOutput(path.join(directory, 'current-bridge-ref.json'));
-  const receiptFile = requireIgnoredOutput(path.join(directory, 'current-bridge.json'));
-  rmSync(refFile, { force: true });
-  rmSync(receiptFile, { force: true });
-  const current = readCurrent(s3Store(bucket, environment), bridgeUnit, bridgeId);
-  if (!current) {
-    console.log(`${bridgeId} has no bridge revision yet`);
-    return;
-  }
-  mkdirSync(path.dirname(refFile), { recursive: true });
-  writeFileSync(refFile, `${JSON.stringify(current.ref, null, 2)}\n`, { mode: 0o600 });
-  writeFileSync(receiptFile, `${JSON.stringify(fetchCatalogJson(bucket, current.ref), null, 2)}\n`, { mode: 0o600 });
-  console.log(JSON.stringify(current.ref, null, 2));
-}
-
-// The Portal and the contracts it is bound to. The PortalFactory deploys the Portal outside Etherplan, so the bridge
-// project only verifies all of them.
-const portalResources = [
-  'external:registry',
-  'external:underlying',
-  'external:teeRegistry',
-  'external:portalFactory',
-  'external:oxidePortal',
-];
-const peripheryResources = [
-  'contract:fpcFunder',
-  'contract:plainWithdrawalExecutor',
-  'contract:stablecoinWithdrawalExecutor',
-  'contract:stablecoinWithdrawalSubsidy',
-  'contract:firstProverProofSubmitter',
-  'contract:proverSubsidy',
-  'external:withdrawalPriceFeed',
-  'call:setProverSubsidy',
-];
-
-// Run between plan and apply once a bridge has a bridge revision: the Portal and the contracts it is bound to are
-// reused, and only periphery contracts may deploy.
-export function checkBridgePlan(args: string[]): void {
-  const [planFile, portal, ...extra] = args;
-  requireValue(planFile && portal && extra.length === 0, 'usage: check_bridge_plan PLAN_JSON CURRENT_PORTAL');
-  stringField(portal, 'current Portal', address);
-  const plan = record(parseJson(readFileSync(planFile), 'bridge plan'), 'bridge plan');
-  requireValue(Array.isArray(plan.resources), 'bridge plan has no resources');
-  const resources = new Map(
-    plan.resources.map(value => {
-      const resource = record(value, 'bridge plan resource');
-      return [stringField(resource.id, 'bridge plan resource ID'), resource];
-    }),
-  );
-  for (const [id, resource] of resources) {
-    if (portalResources.includes(id)) {
-      requireValue(
-        resource.action === 'reuse',
-        `${id} would ${String(resource.action)}; the Portal and the contracts it is bound to ` +
-          'are fixed for this bridge, so changing them needs a new bridge ID',
-      );
-    } else {
-      requireValue(peripheryResources.includes(id), `unknown bridge resource ${id}`);
-      requireValue(
-        resource.action === 'reuse' ||
-          resource.action === 'deploy' ||
-          (id.startsWith('call:') && resource.action === 'call'),
-        `${id} would ${String(resource.action)}`,
-      );
-    }
-  }
-  for (const id of portalResources) requireValue(resources.has(id), `bridge plan has no ${id}`);
-  requireValue(
-    String(resources.get('external:oxidePortal')!.address).toLowerCase() === portal.toLowerCase(),
-    'bridge plan reuses another Portal than the current bridge revision',
-  );
-  const deploying = [...resources].filter(([, resource]) => resource.action === 'deploy').map(([id]) => id);
-  console.log(`Bridge plan keeps ${portal}; deploying ${deploying.join(', ') || 'nothing'}`);
 }
 
 export async function fetchBridgeReceipt(args: string[]): Promise<void> {

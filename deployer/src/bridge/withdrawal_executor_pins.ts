@@ -1,15 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import {
-  type Abi,
-  type Hex,
-  encodeDeployData,
-  getContractAddress,
-  keccak256,
-  pad,
-  stringToHex,
-  toHex,
-} from 'viem';
+import { type Abi, type Hex, encodeDeployData, getContractAddress, keccak256, pad, stringToHex, toHex } from 'viem';
 
 import { address, bytes32, parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
 
@@ -99,7 +90,10 @@ function runtimeCodeHash(artifact: Artifact, names: readonly string[], values: R
     requireValue(word.length === 32, `${name} is not one word`);
     for (const { start, length } of artifact.references[id]!) {
       requireValue(length === 32 && start + 32 <= code.length, `invalid immutable reference of ${name}`);
-      requireValue(code.subarray(start, start + 32).every(byte => byte === 0), `${name} placeholder is not empty`);
+      requireValue(
+        code.subarray(start, start + 32).every(byte => byte === 0),
+        `${name} placeholder is not empty`,
+      );
       word.copy(code, start);
     }
   });
@@ -185,40 +179,6 @@ export function computeWithdrawalExecutorPins(inputs: WithdrawalExecutorInputs):
   };
 }
 
-export function parseBridgeWithdrawalExecutorInputs(value: unknown): BridgeWithdrawalExecutorInputs {
-  const inputs = record(value, 'withdrawal executor inputs');
-  const fields = ['mixer', 'portal', 'owner', 'priceFeed', 'asset', 'assetDecimals', 'fee'];
-  requireValue(
-    Object.keys(inputs).length === fields.length && fields.every(field => field in inputs),
-    'withdrawal executor inputs have missing or unexpected fields',
-  );
-  return {
-    mixer: stringField(inputs.mixer, 'mixer'),
-    portal: stringField(inputs.portal, 'portal', address),
-    owner: stringField(inputs.owner, 'owner', address),
-    priceFeed: stringField(inputs.priceFeed, 'price feed', address),
-    asset: stringField(inputs.asset, 'asset', address),
-    assetDecimals: inputs.assetDecimals as number,
-    fee: stringField(inputs.fee, 'withdrawal fee', decimal),
-  };
-}
-
-export function parseFpcFunderInputs(value: unknown): FpcFunderInputs {
-  const funder = record(value, 'FPC funder inputs');
-  const fields = ['chainId', 'registry', 'rollupVersion', 'l2Beneficiary'];
-  requireValue(
-    Object.keys(funder).length === fields.length && fields.every(field => field in funder),
-    'FPC funder inputs have missing or unexpected fields',
-  );
-  requireValue(Number.isSafeInteger(funder.chainId) && (funder.chainId as number) > 0, 'invalid FPC funder chain ID');
-  return {
-    chainId: funder.chainId as number,
-    registry: stringField(funder.registry, 'FPC funder registry', address),
-    rollupVersion: stringField(funder.rollupVersion, 'FPC funder rollup version', decimal),
-    l2Beneficiary: stringField(funder.l2Beneficiary, 'FPC funder L2 beneficiary', bytes32),
-  };
-}
-
 export function parseWithdrawalExecutorPins(value: unknown): WithdrawalExecutorPins {
   const pins = record(value, 'withdrawal executor pins');
   return {
@@ -229,20 +189,6 @@ export function parseWithdrawalExecutorPins(value: unknown): WithdrawalExecutorP
     subsidy: stringField(pins.subsidy, 'subsidy address', address),
     subsidyCodeHash: stringField(pins.subsidyCodeHash, 'subsidy code hash', bytes32),
   };
-}
-
-// withdrawal_executor_pins INPUTS_JSON: prints the pins for the `withdrawalExecutor` inputs that
-// prepare_bridge_inputs wrote. Build the bridge L1 contracts first.
-export function withdrawalExecutorPinsCommand(args: string[]): void {
-  const [file, ...extra] = args;
-  requireValue(file && extra.length === 0, 'usage: withdrawal_executor_pins INPUTS_JSON');
-  const inputs = record(parseJson(readFileSync(file), 'bridge inputs'), 'bridge inputs');
-  const prepared = parseBridgeWithdrawalExecutorInputs(inputs.withdrawalExecutor);
-  const executor = resolveWithdrawalExecutorInputs(
-    prepared,
-    fpcFunderAddress(prepared, parseFpcFunderInputs(inputs.fpcFunder)),
-  );
-  console.log(JSON.stringify(computeWithdrawalExecutorPins(executor)));
 }
 
 // Requires the saved bridge plan to deploy the withdrawal executor exactly where, and as, the pins expect.
@@ -270,14 +216,4 @@ export function requireBridgePlanMatchesPins(plan: Record<string, unknown>, pins
       same(created[0]!.codeHash, pins.subsidyCodeHash),
     'bridge plan differs from the computed withdrawal executor pins',
   );
-}
-
-// check_withdrawal_executor_plan PLAN_JSON PINS_JSON
-export function checkWithdrawalExecutorPlan(args: string[]): void {
-  const [planFile, pinsFile, ...extra] = args;
-  requireValue(planFile && pinsFile && extra.length === 0, 'usage: check_withdrawal_executor_plan PLAN_JSON PINS_JSON');
-  const plan = record(parseJson(readFileSync(planFile), 'bridge plan'), 'bridge plan');
-  const pins = parseWithdrawalExecutorPins(parseJson(readFileSync(pinsFile), 'withdrawal executor pins'));
-  requireBridgePlanMatchesPins(plan, pins);
-  console.log(`Bridge plan places the withdrawal executor at ${pins.executor} and its subsidy at ${pins.subsidy}`);
 }

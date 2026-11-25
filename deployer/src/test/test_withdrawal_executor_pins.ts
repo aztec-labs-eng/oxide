@@ -1,22 +1,19 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { root, run } from '../lib/commands.js';
 import {
-  type BridgeWithdrawalExecutorInputs,
   type WithdrawalExecutorInputs,
   type WithdrawalExecutorPins,
   computeWithdrawalExecutorPins,
   create2Factory,
-  fpcFunderAddress,
   requireBridgePlanMatchesPins,
-  resolveWithdrawalExecutorInputs,
   withdrawalExecutorInitcode,
 } from '../bridge/withdrawal_executor_pins.js';
+import { root, run } from '../lib/commands.js';
 
 const artifacts = ['PlainWithdrawalExecutor', 'PlainWithdrawalSubsidy', 'FPCFunderTestnet'].map(name =>
   path.join(root, `dist/l1_contracts/artifacts/${name}.sol/${name}.json`),
@@ -26,34 +23,6 @@ const built = () => artifacts.every(file => existsSync(file));
 const anvilKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
 const owner = '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266';
 const a = (digit: string) => `0x${digit.repeat(40)}`;
-
-test('computed withdrawal executor pins reproduce the local overlay pins', t => {
-  if (!built()) {
-    t.skip('needs the bridge L1 build');
-    return;
-  }
-  const overlay = readFileSync(path.join(root, 'etherplan/bridge/main.local.ethpvars'), 'utf8');
-  const value = (name: string) => new RegExp(`^${name} = "(0x[0-9a-f]+)"$`, 'm').exec(overlay)![1]!;
-  const prepared: BridgeWithdrawalExecutorInputs = {
-    mixer: /^mixer = "(.+)"$/m.exec(overlay)![1]!,
-    portal: value('portal'),
-    owner: value('owner'),
-    priceFeed: value('withdrawalPriceFeedAddress'),
-    asset: value('underlyingAddress'),
-    assetDecimals: 18,
-    fee: /^plainWithdrawalExecutorFee = "([0-9]+)"$/m.exec(overlay)![1]!,
-  };
-  const fpcFunder = fpcFunderAddress(prepared, {
-    chainId: Number(/^chainId = ([0-9]+)$/m.exec(overlay)![1]!),
-    registry: value('registryAddress'),
-    rollupVersion: /^rollupVersion = "([0-9]+)"$/m.exec(overlay)![1]!,
-    l2Beneficiary: value('fpcBeneficiary'),
-  });
-  const inputs = resolveWithdrawalExecutorInputs(prepared, fpcFunder);
-  const pins = computeWithdrawalExecutorPins(inputs);
-  assert.equal(pins.executorCodeHash, value('withdrawalExecutorCodeHash'));
-  assert.equal(pins.subsidyCodeHash, value('withdrawalSubsidyCodeHash'));
-});
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {

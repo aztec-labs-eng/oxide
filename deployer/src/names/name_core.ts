@@ -2,24 +2,24 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Address, createPublicClient, http, parseAbi } from 'viem';
 
-import type { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import {
   type BridgeSeedDocument,
   deploymentSeedSha256,
   parseSeed,
   readSeedDocument,
 } from '../bridge/parse_bridge_seed.js';
+import type { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
+import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import {
   type ForwardingTableReceipt,
-  type RowIntents,
-  type forwardingTableInputs,
   type IntentName,
+  type RowIntents,
   feeTokenRow,
   forwardingTableBridges,
+  type forwardingTableInputs,
   intentNumbers,
   readForwardingTable,
 } from '../forwarding_table/forwarding_table.js';
-import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { address, bytes32, parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
 import { environmentChain, environmentName, requireSameL2 } from '../lib/environment.js';
 import { type CatalogRef, sha256 } from '../lib/s3_catalog_store.js';
@@ -43,7 +43,7 @@ import {
   unchangedRevision,
 } from '../lib/unit_record.js';
 import { type UnitResult, unitResource } from '../lib/unit_result.js';
-import { accountsUnit, readAccounts, type AccountsReceipt, type accountsInputs } from './accounts.js';
+import { type AccountsReceipt, type accountsInputs, accountsUnit, readAccounts } from './accounts.js';
 import { liveCall, liveCodeHash, replacedContracts, zeroAddress } from './common.js';
 
 type Json = Record<string, unknown>;
@@ -358,143 +358,6 @@ export function resolveNameCore(
       channel: dependency('identity', channelRef, channel),
     },
   };
-}
-
-function hclString(value: string): string {
-  return JSON.stringify(value);
-}
-
-// The ceiling calls of one row's deposit subsidy. The subsidy starts with no ceilings, so it pays nothing until they
-// run.
-function sweepGasCeilingResources(key: string, ceilings: SweepGasCeilings): string[] {
-  return Object.entries(ceilings).flatMap(([name, gas]) => {
-    const call = `setSweepGasCeiling_${key}_${name}`;
-    const intent = intentNumbers[name as IntentName];
-    return [
-      '',
-      `variable "previousSweepGasCeiling_${key}_${name}" {`,
-      '  type = string',
-      '  default = "0"',
-      '}',
-      '',
-      `resource "call" "${call}" {`,
-      `  target = contracts.depositSubsidy_${key}`,
-      '  method = "setSweepGasCeiling"',
-      `  args = [${intent}, ${hclString(gas!)}]`,
-      '  owner_only = true',
-      `  after = [contracts.depositSubsidy_${key}]`,
-      '}',
-      '',
-      `resource "check" "${call}Result" {`,
-      `  target = calls.${call}`,
-      '  getter = "$sweepGasCeilings"',
-      `  args = [${intent}]`,
-      `  before = var.previousSweepGasCeiling_${key}_${name}`,
-      `  equals = ${hclString(gas!)}`,
-      '}',
-    ];
-  });
-}
-
-// The deposit subsidy of one row, its Portal and price feed, and the subsidy's config and sweep gas ceilings. The
-// deployer writes them, because Etherplan has no loops.
-export function rowResources(
-  key: string,
-  row: {
-    portal: string;
-    portalCodeHash: string;
-    token: string;
-    priceFeed: string;
-    priceFeedCodeHash: string;
-    config: string[];
-    sweepGasCeilings: SweepGasCeilings;
-  },
-): string {
-  const config = `[${row.config.map(hclString).join(', ')}]`;
-  return `${[
-    `# Row ${key}. prepare_name_core writes this file.`,
-    '',
-    `resource "external" "portal_${key}" {`,
-    `  address = ${hclString(row.portal)}`,
-    `  code_hash = ${hclString(row.portalCodeHash)}`,
-    '  abi = [',
-    '    { type = "function", name = "UNDERLYING", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "address" }] },',
-    '    { type = "function", name = "ROLLUP_VERSION", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "uint256" }] },',
-    '  ]',
-    '}',
-    '',
-    `resource "check" "portal_${key}State" {`,
-    `  target = externals.portal_${key}`,
-    `  UNDERLYING = ${hclString(row.token)}`,
-    '  ROLLUP_VERSION = var.rollupVersion',
-    '}',
-    '',
-    `resource "external" "priceFeed_${key}" {`,
-    `  address = ${hclString(row.priceFeed)}`,
-    `  code_hash = ${hclString(row.priceFeedCodeHash)}`,
-    '}',
-    '',
-    `resource "contract" "depositSubsidy_${key}" {`,
-    '  artifact = "../../dist/l1_stealth_deposit/artifacts/DepositSubsidy.sol/DepositSubsidy.json"',
-    '  source = "src/periphery/DepositSubsidy.sol"',
-    '  name = "DepositSubsidy"',
-    '  salt = derive',
-    '  args = [',
-    '    var.owner,',
-    `    externals.portal_${key}.address,`,
-    '    externals.operationExecutor.address,',
-    `    externals.priceFeed_${key}.address,`,
-    '    contracts.sipaFactory.address,',
-    '    [],',
-    '  ]',
-    `  after = [externals.portal_${key}, externals.operationExecutor, externals.priceFeed_${key}, contracts.sipaFactory]`,
-    '}',
-    '',
-    `resource "check" "depositSubsidy_${key}State" {`,
-    `  target = contracts.depositSubsidy_${key}`,
-    '  owner = var.owner',
-    `  PORTAL = externals.portal_${key}.address`,
-    `  TOKEN = ${hclString(row.token)}`,
-    '  ROLLUP_VERSION = var.rollupVersion',
-    '  EXECUTOR = externals.operationExecutor.address',
-    '  SIPA_FACTORY = contracts.sipaFactory.address',
-    `  PRICE_FEED = externals.priceFeed_${key}.address`,
-    '}',
-    '',
-    `variable "previousDepositConfig_${key}" {`,
-    '  type = list(string)',
-    '  default = ["0", "0", "0"]',
-    '}',
-    '',
-    `resource "call" "setDepositConfig_${key}" {`,
-    `  target = contracts.depositSubsidy_${key}`,
-    '  method = "setDepositConfig"',
-    `  args = ${config}`,
-    '  owner_only = true',
-    `  after = [contracts.depositSubsidy_${key}]`,
-    '}',
-    '',
-    `resource "check" "setDepositConfig_${key}Result" {`,
-    `  target = calls.setDepositConfig_${key}`,
-    '  getter = "$depositConfig"',
-    `  before = var.previousDepositConfig_${key}`,
-    `  equals = ${config}`,
-    '}',
-    ...sweepGasCeilingResources(key, row.sweepGasCeilings),
-  ].join('\n')}\n`;
-}
-
-// The channel's OperationExecutor, which every row's deposit subsidy takes as a constructor input. The deployer writes
-// it to the rows file, so a run with no subsidy needs no executor.
-export function executorResource(executor: { address: string; codeHash: string }): string {
-  return `${[
-    "# The channel's OperationExecutor. Each deposit subsidy pays only the sweeps that it relays.",
-    '',
-    'resource "external" "operationExecutor" {',
-    `  address = ${hclString(executor.address)}`,
-    `  code_hash = ${hclString(executor.codeHash)}`,
-    '}',
-  ].join('\n')}\n`;
 }
 
 function depositConfig(document: BridgeSeedDocument): string[] {

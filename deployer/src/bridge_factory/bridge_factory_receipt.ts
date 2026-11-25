@@ -1,5 +1,5 @@
 import type { StateResource } from 'etherplan';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import {
@@ -20,7 +20,6 @@ import {
   catalogBytesRef,
   catalogPath,
   fetchCatalogBytes,
-  fetchCatalogJson,
   parseCatalogRef,
   publishCatalogBytes,
 } from '../lib/s3_catalog_store.js';
@@ -329,45 +328,6 @@ function bridgeFactoryRevision(raw: Record<string, unknown>, bucket: string) {
   return { store: s3Store(bucket, environment), bridgeFactoryId, candidate };
 }
 
-// publish_bridge_factory FACTS_JSON RELEASES_BUCKET
-export function publishBridgeFactory(args: string[]): void {
-  const [file, bucket, ...extra] = args;
-  requireValue(file && bucket && extra.length === 0, 'usage: publish_bridge_factory FACTS_JSON RELEASES_BUCKET');
-  const raw = record(
-    parseJson(readFileSync(requireIgnoredOutput(file, 'bridge factory receipt output')), 'bridge factory receipt'),
-    'bridge factory receipt',
-  );
-  console.log(JSON.stringify(publishBridgeFactoryFacts(raw, bucket), null, 2));
-}
-
-// bridge_factory_current BUCKET BRIDGE_FACTORY_ID OUT_DIR: writes the factory's current revision as
-// current-bridge-factory-ref.json and current-bridge-factory.json, or neither before its first.
-export function writeBridgeFactoryCurrent(args: string[]): void {
-  const [bucket, id, directory, ...extra] = args;
-  requireValue(
-    bucket && id && directory && extra.length === 0,
-    'usage: bridge_factory_current BUCKET BRIDGE_FACTORY_ID OUT_DIR',
-  );
-  const environment = deployEnvironment().name;
-  parseUnitId('bridgeFactory', id);
-  const refFile = requireIgnoredOutput(
-    path.join(directory, 'current-bridge-factory-ref.json'),
-    'bridge factory output',
-  );
-  const recordFile = requireIgnoredOutput(path.join(directory, 'current-bridge-factory.json'), 'bridge factory output');
-  rmSync(refFile, { force: true });
-  rmSync(recordFile, { force: true });
-  const current = readCurrentBridgeFactory(s3Store(bucket, environment), id);
-  if (!current) {
-    console.log(`${id} has no bridge factory revision yet`);
-    return;
-  }
-  mkdirSync(path.dirname(refFile), { recursive: true });
-  writeFileSync(refFile, `${JSON.stringify(current.ref, null, 2)}\n`, { mode: 0o600 });
-  writeFileSync(recordFile, `${JSON.stringify(fetchCatalogJson(bucket, current.ref), null, 2)}\n`, { mode: 0o600 });
-  console.log(JSON.stringify(current.ref, null, 2));
-}
-
 // fetch_bridge_factory REF_JSON OUTPUT_JSON RELEASES_BUCKET: downloads one checked bridge factory revision.
 export function fetchBridgeFactory(args: string[]): void {
   const [referenceFile, outputFile, bucket, ...extra] = args;
@@ -385,54 +345,4 @@ export function fetchBridgeFactory(args: string[]): void {
   const destination = requireIgnoredOutput(outputFile, 'bridge factory output');
   mkdirSync(path.dirname(destination), { recursive: true });
   writeFileSync(destination, fetchCatalogBytes(bucket, ref), { flag: 'wx', mode: 0o600 });
-}
-
-const verifierResources = [
-  'contract:frozenNotesVerifier',
-  'contract:frozenDepositsVerifier',
-  'contract:unprocessedDepositVerifier',
-];
-const factoryResources = ['external:registry', 'contract:teeRegistry', 'contract:portalFactory', ...verifierResources];
-// A seed can pin an existing CertManager and NitroValidator in place of the factory's own.
-const deployedTeeResources = ['contract:certManager', 'contract:nitroValidator'];
-const pinnedTeeResources = ['external:teeCertManager', 'external:teeNitroValidator'];
-
-// check_bridge_factory_plan PLAN_JSON CURRENT_RECORD_JSON: run between plan and apply once a bridge factory has a
-// revision. Every value of a factory is fixed, so the plan must reuse every resource at the recorded addresses.
-export function checkBridgeFactoryPlan(args: string[]): void {
-  const [planFile, recordFile, ...extra] = args;
-  requireValue(
-    planFile && recordFile && extra.length === 0,
-    'usage: check_bridge_factory_plan PLAN_JSON CURRENT_RECORD_JSON',
-  );
-  const current = record(parseJson(readFileSync(recordFile), 'bridge factory record'), 'bridge factory record');
-  const plan = record(parseJson(readFileSync(planFile), 'bridge factory plan'), 'bridge factory plan');
-  requireValue(Array.isArray(plan.resources), 'bridge factory plan has no resources');
-  const resources = new Map(
-    plan.resources.map(value => {
-      const resource = record(value, 'bridge factory plan resource');
-      return [stringField(resource.id, 'bridge factory plan resource ID'), resource];
-    }),
-  );
-  const pinnedTee = pinnedTeeResources.some(id => resources.has(id));
-  const fixedResources = [...factoryResources, ...(pinnedTee ? pinnedTeeResources : deployedTeeResources)];
-  for (const [id, resource] of resources) {
-    requireValue(fixedResources.includes(id), `unknown bridge factory resource ${id}`);
-    requireValue(
-      resource.action === 'reuse',
-      `${id} would ${String(resource.action)}; every bridge factory value is fixed, so a change needs a new ` +
-        'bridge factory ID',
-    );
-  }
-  for (const id of fixedResources) requireValue(resources.has(id), `bridge factory plan has no ${id}`);
-  for (const [id, field] of [
-    ['contract:teeRegistry', 'teeRegistry'],
-    ['contract:portalFactory', 'portalFactory'],
-  ] as const) {
-    requireValue(
-      String(resources.get(id)!.address).toLowerCase() === String(current[field]).toLowerCase(),
-      `bridge factory plan reuses another ${field} than the current revision`,
-    );
-  }
-  console.log(`Bridge factory plan keeps ${String(current.portalFactory)}`);
 }

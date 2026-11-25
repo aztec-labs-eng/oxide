@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -13,6 +13,13 @@ import { root } from '../lib/commands.js';
 import { addBridgeFactory, createdWithdrawalSubsidy, dependsOn, fakeAws, hostRelease, l2 } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
+const publishScript = `
+import { readFileSync } from 'node:fs';
+import { publishBridgeFacts } from ${JSON.stringify(new URL('../bridge/bridge_receipt.js', import.meta.url).href)};
+console.log(JSON.stringify(await publishBridgeFacts(JSON.parse(readFileSync(process.argv[1], 'utf8')), process.argv[2])));
+process.exit(0);
+`;
+
 const chain = JSON.parse(readFileSync(path.join(root, 'environments/profiles/dev.json'), 'utf8')).chain;
 const bucket = 'oxide-releases-dev-test';
 const bridgePrefix = 'oxide-poc/dev/deployments/bridge/brg-v1/';
@@ -71,22 +78,26 @@ function fixture(t: { after(fn: () => void): void }) {
   const objects = () => catalog.keys();
   const stored = (key: string): Record<string, unknown> => catalog.read(key);
   const invoke = (command: string, args: string[], commit: string, dirty = false) =>
-    spawnSync(process.execPath, [cli, command, ...args], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        ...catalog.env,
-        FAKE_COMMIT: commit,
-        FAKE_DIRTY: dirty ? '1' : '0',
-        TARGET_ENVIRONMENT: 'dev',
-        AWS_REGION: 'eu-west-2',
-        OXIDE_SEEDS_DIR: fixtureSeeds,
+    spawnSync(
+      process.execPath,
+      command === 'publish' ? ['--input-type=module', '-e', publishScript, ...args] : [cli, command, ...args],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          ...catalog.env,
+          FAKE_COMMIT: commit,
+          FAKE_DIRTY: dirty ? '1' : '0',
+          TARGET_ENVIRONMENT: 'dev',
+          AWS_REGION: 'eu-west-2',
+          OXIDE_SEEDS_DIR: fixtureSeeds,
+        },
       },
-    });
+    );
   const candidate = path.join(output, 'bridge.json');
   const publish = (value: unknown, commit: string, dirty = false) => {
     writeFileSync(candidate, JSON.stringify(value));
-    return invoke('publish_bridge_receipt', [candidate, bucket], commit, dirty);
+    return invoke('publish', [candidate, bucket], commit, dirty);
   };
   const receipt = {
     stage: 'verified',
@@ -277,12 +288,8 @@ test('a bridge publishes its first bridge revision once and reruns reuse it', t 
 });
 
 test('a periphery change publishes a revision that keeps the fixed facts and retires the old executor', t => {
-  const { output, stored, invoke, publish, receipt, rerun, factory } = fixture(t);
+  const { stored, publish, receipt, rerun, factory } = fixture(t);
   factory();
-  const none = invoke('bridge_current', [bucket, 'brg-v1', output], receipt.sourceCommit);
-  assert.equal(none.status, 0, none.stderr);
-  assert.equal(existsSync(path.join(output, 'current-bridge-ref.json')), false);
-
   const ownerCalls = { setFlowPricing0: { address: receipt.withdrawalSubsidy, transactions: [`0x${'1'.repeat(64)}`] } };
   const first = JSON.parse(publish({ ...receipt, ownerCalls }, receipt.sourceCommit).stdout);
   const executor = `0x${'5'.repeat(40)}`;
@@ -355,14 +362,6 @@ test('a periphery change publishes a revision that keeps the fixed facts and ret
   const repeat = publish(revised, rerun.sourceCommit);
   assert.equal(repeat.status, 0, repeat.stderr);
   assert.deepEqual(JSON.parse(repeat.stdout), latest);
-  const current = invoke('bridge_current', [bucket, 'brg-v1', output], rerun.sourceCommit);
-  assert.equal(current.status, 0, current.stderr);
-  assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'current-bridge-ref.json'), 'utf8')), latest);
-  assert.deepEqual(
-    JSON.parse(readFileSync(path.join(output, 'current-bridge.json'), 'utf8')).plainWithdrawalExecutor,
-    revision.plainWithdrawalExecutor,
-  );
-
   // Returning to the retired executor takes it off the retired list.
   const reverted = publish(rerun, rerun.sourceCommit);
   assert.equal(reverted.status, 0, reverted.stderr);
@@ -430,74 +429,6 @@ test('a revision without the stablecoin withdrawal executor reads it as null, an
   const refused = publish(unpaired, rerun.sourceCommit);
   assert.notEqual(refused.status, 0);
   assert.match(refused.stderr, /stablecoin withdrawal executor fields and deployment proofs must be paired/);
-});
-
-test('a bridge plan for a deployed bridge may redeploy only periphery contracts', t => {
-  const { output, invoke } = fixture(t);
-  const portal = `0x${'2'.repeat(40)}`;
-  const fixed = [
-    'external:registry',
-    'external:underlying',
-    'external:teeRegistry',
-    'external:portalFactory',
-    'external:oxidePortal',
-  ];
-  const resource = (id: string, action = 'reuse') => ({
-    id,
-    action,
-    address: id === 'external:oxidePortal' ? portal : `0x${'1'.repeat(40)}`,
-  });
-  const check = (resources: unknown[], current = portal) => {
-    const file = path.join(output, 'plan.json');
-    writeFileSync(file, JSON.stringify({ resources }));
-    return invoke('check_bridge_plan', [file, current], 'a'.repeat(40));
-  };
-  const reuse = fixed.map(id => resource(id));
-  const kept = check([...reuse, resource('contract:plainWithdrawalExecutor'), resource('contract:proverSubsidy')]);
-  assert.equal(kept.status, 0, kept.stderr);
-  assert.match(kept.stdout, /deploying nothing/);
-  const periphery = check([
-    ...reuse,
-    resource('contract:fpcFunder', 'deploy'),
-    resource('contract:plainWithdrawalExecutor', 'deploy'),
-    resource('external:withdrawalPriceFeed'),
-  ]);
-  assert.equal(periphery.status, 0, periphery.stderr);
-  assert.match(periphery.stdout, /deploying contract:fpcFunder, contract:plainWithdrawalExecutor$/m);
-  // The stablecoin withdrawal subsidy is a contract of the project.
-  const stablecoin = check([
-    ...reuse,
-    resource('contract:stablecoinWithdrawalExecutor', 'deploy'),
-    resource('contract:stablecoinWithdrawalSubsidy', 'deploy'),
-  ]);
-  assert.equal(stablecoin.status, 0, stablecoin.stderr);
-  assert.match(
-    stablecoin.stdout,
-    /deploying contract:stablecoinWithdrawalExecutor, contract:stablecoinWithdrawalSubsidy$/m,
-  );
-  // The plain withdrawal executor creates its withdrawal subsidy, so the project has no resource for it.
-  const subsidy = check([...reuse, resource('contract:withdrawalSubsidy', 'deploy')]);
-  assert.notEqual(subsidy.status, 0);
-  assert.match(subsidy.stderr, /unknown bridge resource contract:withdrawalSubsidy/);
-
-  const conflict = check(fixed.map(id => resource(id, id === 'external:oxidePortal' ? 'conflict' : 'reuse')));
-  assert.notEqual(conflict.status, 0);
-  assert.match(conflict.stderr, /external:oxidePortal would conflict; .*new bridge ID/);
-  const peripheryConflict = check([...reuse, resource('contract:proverSubsidy', 'conflict')]);
-  assert.notEqual(peripheryConflict.status, 0);
-  assert.match(peripheryConflict.stderr, /contract:proverSubsidy would conflict/);
-  // The Portal and the bridge factory's contracts are not this project's to deploy.
-  for (const id of ['contract:oxidePortal', 'contract:certManager', 'contract:frozenNotesVerifier']) {
-    const unknown = check([...reuse, resource(id, 'deploy')]);
-    assert.notEqual(unknown.status, 0);
-    assert.match(unknown.stderr, new RegExp(`unknown bridge resource ${id}`));
-  }
-  const missing = check(reuse.filter(item => item.id !== 'external:portalFactory'));
-  assert.notEqual(missing.status, 0);
-  assert.match(missing.stderr, /bridge plan has no external:portalFactory/);
-  const otherPortal = check(reuse, `0x${'9'.repeat(40)}`);
-  assert.notEqual(otherPortal.status, 0);
-  assert.match(otherPortal.stderr, /another Portal/);
 });
 
 test('a new ClaimFPC is a periphery revision with a new FPC funder', async t => {
