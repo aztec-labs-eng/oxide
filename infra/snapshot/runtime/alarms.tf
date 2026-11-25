@@ -92,7 +92,7 @@ resource "aws_cloudwatch_metric_alarm" "waf_blocked" {
   alarm_name          = "${local.name}-waf-blocked-${each.key}"
   namespace           = "AWS/WAFV2"
   metric_name         = "BlockedRequests"
-  dimensions          = { WebACL = aws_wafv2_web_acl.edge.name, Rule = each.value.rule, Region = "Global" }
+  dimensions          = { WebACL = aws_wafv2_web_acl.edge.name, Rule = each.value.rule }
   statistic           = "Sum"
   period              = 300
   evaluation_periods  = 1
