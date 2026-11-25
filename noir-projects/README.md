@@ -9,9 +9,7 @@ obsidion-wallet does not compile the Noir packages it uses from this directory. 
 | Package | Kind | What a moved class id or vk breaks |
 |---|---|---|
 | `oxide_token_contract` | core | the live network, until users migrate to the new core and portals |
-| `broadcaster_contract` | periphery | the live network, until the new contract is deployed |
-| `passkey_test_account_contract` | test | nothing: only the wallet's sandbox uses it |
-| `name_notification_test_contract` | test | nothing: only the wallet's sandbox uses it |
+| `passkey_test_account_contract` | test | nothing: only tests and the wallet's sandbox use it |
 | `frozen_notes_refund` | refund | the next migration: deployed portals keep their verifiers |
 | `frozen_deposits_refund` | refund | the next migration: deployed portals keep their verifiers |
 | `unprocessed_deposit_refund` | refund | the next migration: deployed portals keep their verifiers |
@@ -22,8 +20,6 @@ Two files hold the pin:
 - `pinned-noir-artifacts.json` records the sha256 of each file in the archive, the class id of each contract, and the kind of each package.
 
 The pin holds no local paths and has fixed archive metadata, so re-pinning unchanged output gives the same bytes on any machine.
-
-`resolver_circuit` has its own pin, in `resolver_circuit/pinned/`, made by `resolver_circuit/repin.sh`.
 
 ## Re-pin
 
@@ -44,7 +40,7 @@ On a draft PR, both run only with the `ci-draft` label.
 
 The wallet takes a new pin when it bumps its `vendor/oxide` submodule.
 
-- **Token or broadcaster with a new class id.** The wallet's build fails ("Oxide re-pinned it") until a wallet developer records the new pin. A new periphery class then needs a deployment, and a new core class needs a migration. Agree on it with the wallet team before you merge.
+- **Token with a new class id.** The wallet's build fails ("Oxide re-pinned it") until a wallet developer records the new pin. A new core class then needs a migration. Agree on it with the wallet team before you merge.
 - **Refund circuit with a new verification key.** The wallet takes the new circuit with no check. A deployed portal keeps its refund verifiers, so refunds against it need the old circuit. Tell the wallet team before you merge.
 - **Test contract.** No action is needed.
 
