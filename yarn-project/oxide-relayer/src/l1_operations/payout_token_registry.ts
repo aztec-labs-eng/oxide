@@ -18,6 +18,8 @@ export class PayoutTokenRegistry implements PayoutTokenFilter {
   private readonly tokens = new Map<string, EthAddress>();
   /** True when the tokens are a configured list: `addDeployment` then adds no deployment tokens. */
   private ignoresDeploymentTokens = false;
+  /** The tokens that {@link addDeployment} skipped, by `addressKey`, so that each is warned about once. */
+  private readonly skippedTokens = new Set<string>();
 
   private constructor(
     private readonly pricer: PayoutTokenPricer,
@@ -48,23 +50,31 @@ export class PayoutTokenRegistry implements PayoutTokenFilter {
   }
 
   /**
-   * Registers a deployment's token and the tokens that its deposit sweeps pay out in. Throws when the pricer refuses a
-   * new token. Does nothing when a configured list is given.
+   * Registers a deployment's token and the tokens that its deposit sweeps pay out in. An unpriced token fails the pinned
+   * deployment, and is skipped for any other. Does nothing when a configured list is given.
    */
-  async addDeployment(deployment: { label: string; token: EthAddress }): Promise<void> {
+  async addDeployment(deployment: { label: string; token: EthAddress; pinned: boolean }): Promise<void> {
     if (this.ignoresDeploymentTokens) {
       return;
     }
 
-    const added = this.tokensOf(deployment.token).filter(token => !this.accepts(token));
-    await Promise.all(
-      added.map(token =>
-        assertTokenPriced(this.pricer, token).catch((error: unknown) => {
-          throw new Error(`deployment ${deployment.label}: ${error instanceof Error ? error.message : String(error)}`);
-        }),
-      ),
+    const candidates = this.tokensOf(deployment.token).filter(token => !this.accepts(token));
+    const supported = await Promise.all(candidates.map(token => this.pricer.supports(token))).catch(
+      (error: unknown) => {
+        throw new Error(`deployment ${deployment.label}: ${error instanceof Error ? error.message : String(error)}`);
+      },
     );
-    for (const token of added) {
+    const unpriced = candidates.filter((_, index) => !supported[index]);
+    if (deployment.pinned && unpriced.length > 0) {
+      throw new Error(`deployment ${deployment.label}: token ${unpriced[0].toString()} has no price source`);
+    }
+    for (const token of unpriced.filter(token => !this.skippedTokens.has(addressKey(token)))) {
+      this.skippedTokens.add(addressKey(token));
+      this.log.warn(
+        `skipping ${token.toString()} as a payout token from deployment ${deployment.label}: it has no price source`,
+      );
+    }
+    for (const token of candidates.filter((_, index) => supported[index])) {
       this.tokens.set(addressKey(token), token);
       this.log.info(
         `accepting ${token.toString()} as a payout token for every worker, from deployment ${deployment.label}`,

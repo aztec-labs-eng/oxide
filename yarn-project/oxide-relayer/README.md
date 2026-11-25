@@ -96,7 +96,7 @@ Set `--l1-max-fee-per-gas-gwei` (`OXIDE_RELAYER_L1_MAX_FEE_PER_GAS_GWEI`) to lim
 
 ## Economic model
 
-The relayer pays for gas in ETH and gets paid in tokens, for example DAI or sUSDS. It converts gas to a token with the Chainlink ETH/USD price and the USD value of the token. On mainnet, the relayer prices only a fixed list of tokens, each at a market price or at its peg. It refuses any other payout token, at startup or when a later manifest entry names one. On other chains, each token is worth one USD.
+The relayer pays for gas in ETH and gets paid in tokens, for example DAI or sUSDS. It converts gas to a token with the Chainlink ETH/USD price and the USD value of the token. On mainnet, the relayer prices only a fixed list of tokens, each at a market price or at its peg. It refuses to start when it does not price a configured payout token or a token of the pinned entry. It skips such a token from any other manifest entry with a warning, and keeps serving the other tokens. On other chains, each token is worth one USD.
 
 ### L1 Operations
 

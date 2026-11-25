@@ -570,7 +570,7 @@ describe('L1OperationSyncer', () => {
       });
       for (const routed of deployments) {
         router.addWorker(routed);
-        await registry.addDeployment({ label: routed.label, token: routed.publicConfig.token });
+        await registry.addDeployment({ label: routed.label, token: routed.publicConfig.token, pinned: false });
       }
       return { registry, router };
     }

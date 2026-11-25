@@ -204,7 +204,11 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       const startupDeployments = [...(pinnedSkip ? [] : [manifest.current]), ...historical];
       for (const deployment of startupDeployments) {
         router.addWorker(deployment);
-        await payoutTokenRegistry.addDeployment({ label: deployment.label, token: deployment.publicConfig.token });
+        await payoutTokenRegistry.addDeployment({
+          label: deployment.label,
+          token: deployment.publicConfig.token,
+          pinned: deployment === manifest.current,
+        });
       }
       log.info(`L1 operations accept payout in ${payoutTokenRegistry.list().join(', ')}`);
       for (const line of priceOracle.describe()) {
@@ -213,7 +217,11 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       const start = async (deployment: ResolvedManifestDeployment, store: SqliteStateStore) => {
         const { publicConfig, label } = deployment;
         const portal = new OxidePortalContract(publicClient, publicConfig.portal);
-        await payoutTokenRegistry.addDeployment({ label, token: publicConfig.token });
+        await payoutTokenRegistry.addDeployment({
+          label,
+          token: publicConfig.token,
+          pinned: deployment === manifest.current,
+        });
         const teeSigner = opts.teeSignerFor?.(publicConfig.portal) ?? opts.teeSigner;
         if (!teeSigner && !publicConfig.enclaveUrl) {
           throw new Error(`no enclave is published for deployment ${label}:${publicConfig.portal}`);

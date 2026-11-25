@@ -40,11 +40,14 @@ describe('PayoutTokenRegistry', () => {
   const dai = EthAddress.random();
   const sUsds = EthAddress.random();
 
-  /** A default registry with each of `tokens` registered as a deployment, as `runRelayer` does at startup. */
+  /**
+   * A default registry with each of `tokens` registered as a deployment, as `runRelayer` does at startup: the first one
+   * is the pinned deployment.
+   */
   async function registered(chainId: bigint, tokens: EthAddress[], pricer = fakePricer(), log = quiet) {
     const registry = await PayoutTokenRegistry.create(pricer, undefined, { chainId, log });
     for (const [index, token] of tokens.entries()) {
-      await registry.addDeployment({ label: `v${index + 1}`, token });
+      await registry.addDeployment({ label: `v${index + 1}`, token, pinned: index === 0 });
     }
     return registry;
   }
@@ -70,7 +73,7 @@ describe('PayoutTokenRegistry', () => {
     const filter = registry;
     expect(filter.accepts(sUsds)).toBe(false);
 
-    await registry.addDeployment({ label: 'v2', token: sUsds });
+    await registry.addDeployment({ label: 'v2', token: sUsds, pinned: false });
     expect(filter.accepts(sUsds)).toBe(true);
     expect(info).toEqual([
       `accepting ${dai.toString()} as a payout token for every worker, from deployment v1`,
@@ -83,24 +86,45 @@ describe('PayoutTokenRegistry', () => {
     const registry = await registered(TESTNET, [dai, sUsds], fakePricer(checked));
     expect(checked).toEqual([dai, sUsds]);
     checked.length = 0;
-    await registry.addDeployment({ label: 'v3', token: dai });
+    await registry.addDeployment({ label: 'v3', token: dai, pinned: false });
     expect(checked).toEqual([]);
   });
 
-  it('fails a deployment with a token that the pricer refuses and adds nothing', async () => {
+  it('skips a token that the pricer refuses, from a deployment that is not pinned, and warns once', async () => {
     const odd = EthAddress.random();
-    const registry = await registered(TESTNET, [dai], fakePricer([], [odd]));
-    await expect(registry.addDeployment({ label: 'v3', token: odd })).rejects.toThrow(
-      `deployment v3: token ${odd.toString()} has no price source`,
-    );
+    const { warn, log } = recordingLog();
+    const registry = await registered(TESTNET, [dai], fakePricer([], [odd]), log);
+    await registry.addDeployment({ label: 'v3', token: odd, pinned: false });
+    await registry.addDeployment({ label: 'v3', token: odd, pinned: false });
     expect(registry.list()).toEqual(keys(dai));
+    expect(warn).toEqual([`skipping ${odd.toString()} as a payout token from deployment v3: it has no price source`]);
+  });
+
+  it('fails the pinned deployment with a token that the pricer refuses and adds nothing', async () => {
+    const odd = EthAddress.random();
+    const registry = await PayoutTokenRegistry.create(fakePricer([], [odd]), undefined, {
+      chainId: TESTNET,
+      log: quiet,
+    });
+    await expect(registry.addDeployment({ label: 'v1', token: odd, pinned: true })).rejects.toThrow(
+      `deployment v1: token ${odd.toString()} has no price source`,
+    );
+    expect(registry.list()).toEqual([]);
+  });
+
+  it('names the deployment when the pricer fails', async () => {
+    const pricer = { supports: () => Promise.reject(new Error('not a token')) };
+    const registry = await PayoutTokenRegistry.create(pricer, undefined, { chainId: TESTNET, log: quiet });
+    await expect(registry.addDeployment({ label: 'v2', token: sUsds, pinned: false })).rejects.toThrow(
+      'deployment v2: not a token',
+    );
   });
 
   it('keeps a configured list fixed, after it asks the pricer about each token', async () => {
     const checked: EthAddress[] = [];
     const registry = await PayoutTokenRegistry.create(fakePricer(checked), [dai, sUsds], { chainId: 1n, log: quiet });
     expect(checked).toEqual([dai, sUsds]);
-    await registry.addDeployment({ label: 'v4', token: EthAddress.random() });
+    await registry.addDeployment({ label: 'v4', token: EthAddress.random(), pinned: false });
     expect(registry.list()).toEqual(keys(dai, sUsds));
   });
 
@@ -125,7 +149,7 @@ describe('PayoutTokenRegistry', () => {
     it('a configured list sets the watched tokens, and a later deployment does not change them', async () => {
       const registry = await PayoutTokenRegistry.create(fakePricer(), [sUsds], { chainId: 1n, log: quiet });
       expect(registry.watchedTokens()).toEqual([sUsds]);
-      await registry.addDeployment({ label: 'v2', token: MAINNET_DAI });
+      await registry.addDeployment({ label: 'v2', token: MAINNET_DAI, pinned: false });
       expect(registry.watchedTokens()).toEqual([sUsds]);
     });
 
@@ -135,7 +159,7 @@ describe('PayoutTokenRegistry', () => {
       const watched = () => registry.watchedTokens();
       expect(watched()).toEqual([dai]);
 
-      await registry.addDeployment({ label: 'v2', token: sUsds });
+      await registry.addDeployment({ label: 'v2', token: sUsds, pinned: false });
       expect(watched()).toEqual([dai, sUsds]);
     });
   });
