@@ -103,21 +103,44 @@ resource "aws_cloudwatch_metric_alarm" "waf_blocked" {
   alarm_actions       = local.alarm_actions
   ok_actions          = local.alarm_actions
 }
+# A count, not the rate: the Route 53 checks dilute the rate, so one user whose reads time out stays under any useful
+# percentage.
 resource "aws_cloudwatch_metric_alarm" "cloudfront_5xx" {
   alarm_name          = "${local.name}-cloudfront-errors"
-  namespace           = "AWS/CloudFront"
-  metric_name         = "5xxErrorRate"
-  dimensions          = { DistributionId = aws_cloudfront_distribution.snapshot.id, Region = "Global" }
-  statistic           = "Average"
-  period              = 300
   evaluation_periods  = 3
   datapoints_to_alarm = 2
-  threshold           = var.cloudfront_5xx_alarm_percent
+  threshold           = var.cloudfront_5xx_alarm_count
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
   alarm_description   = "CloudFront returned 5xx responses. A 504 means the origin did not answer within the 60 s read timeout. Check the service-unhealthy alarm and the ALB."
   alarm_actions       = local.alarm_actions
   ok_actions          = local.alarm_actions
+  metric_query {
+    id          = "errors"
+    expression  = "requests * rate / 100"
+    label       = "5xx responses"
+    return_data = true
+  }
+  metric_query {
+    id = "requests"
+    metric {
+      namespace   = "AWS/CloudFront"
+      metric_name = "Requests"
+      dimensions  = { DistributionId = aws_cloudfront_distribution.snapshot.id, Region = "Global" }
+      stat        = "Sum"
+      period      = 300
+    }
+  }
+  metric_query {
+    id = "rate"
+    metric {
+      namespace   = "AWS/CloudFront"
+      metric_name = "5xxErrorRate"
+      dimensions  = { DistributionId = aws_cloudfront_distribution.snapshot.id, Region = "Global" }
+      stat        = "Average"
+      period      = 300
+    }
+  }
 }
 resource "aws_cloudwatch_metric_alarm" "elb_5xx" {
   alarm_name          = "${local.name}-alb-errors"
@@ -126,11 +149,11 @@ resource "aws_cloudwatch_metric_alarm" "elb_5xx" {
   dimensions          = { LoadBalancer = aws_lb.origin.arn_suffix }
   statistic           = "Sum"
   period              = 300
-  evaluation_periods  = 1
+  evaluation_periods  = 2
   threshold           = var.elb_5xx_alarm_count
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_description   = "The ALB generated 5xx responses, for example 502 or 504, because the host did not answer. The server-errors alarm counts errors from the service."
+  alarm_description   = "The ALB generated 5xx responses in two periods in a row, for example 502 or 503, because the host refused or dropped connections. A restart on deploy gives one period of them. The server-errors alarm counts errors from the service."
   alarm_actions       = local.alarm_actions
   ok_actions          = local.alarm_actions
 }
