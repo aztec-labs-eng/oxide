@@ -225,7 +225,7 @@ The desired-state deploy is the only writer. Its publish phase composes each man
 
 Consumers pin one entry by portal and derive the rest: the wallet pins `oxide.portal` and lists migration sources as the other entries with the same `rollupVersion`; the relayer pins `--portal` and watches L1 operations on the other same-rollup entries that declare `withdrawalProtocol: "l1-operation"`; the L1 observer reads every entry.
 
-The current pipeline publishes schema 5 app history at `v<major>/<environment>/apps/releases.json`. Each deployment lists its bridges. An operator can import selected entries from an earlier schema 4 manifest as a historical deployment, before or after an app is published. The import preserves existing releases and their version labels. It does not select the current app or add the earlier Portals to the relayer manifest. Repeating an unchanged import keeps the original source URL and hash, even if other source entries have changed. A changed import under the same ID, an ID used by a deployed app, or a Portal already imported under another historical ID is rejected.
+The current pipeline publishes schema 5 bridge history at `v<major>/<environment>/bridges/releases.json`. Each deployment lists its bridges. The file also keeps, as history, the bridge views of the app deployments from before the repository split. A new bridge deployment gets the next version label after them. zk.money publishes the app history (`apps/releases.json`) and the environment's `releases.json`. Oxide does not change these files.
 
 The contract deployment root has one persistent state for each environment. A new public deployment ID does not change that state. Retained units keep their deployment evidence, while new unit IDs can replace the contracts of their roles. Each environment has one current managed set of units. Earlier public releases remain available for withdrawals and refunds. Owner configuration writes belong to the same reviewed contract plan. The plan checks their allowed previous values and desired results, and recovery continues their recorded transactions.
 
@@ -426,7 +426,7 @@ Every refund requires the owner's **migration signature** on top of the proof of
 
 > **Note:** The signature is not bound to one refund. Any refund circuit accepts it for any funds of the owner.
 
-The record update of the migration is a separate signature (see [Migration](./l1_user_account_management.md#migration)).
+The record update of the migration is a separate signature, which zk.money's account contracts check.
 
 The owner's L2 account address selects the signing mode:
 
