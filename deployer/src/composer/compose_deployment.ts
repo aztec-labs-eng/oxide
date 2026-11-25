@@ -1178,6 +1178,11 @@ async function liveFull(records: Records, rpc: string, smoke: Json | undefined, 
     const liveRow = await readLiveRow(client, table.table as Address, row.token as Address);
     requireValue(sameRow(liveRow, { portal: row.portal, intents: row.intents }), `forwarding-table row ${key} moved on chain`);
   }
+  await liveSmoke(records, rpc, smoke, warnings);
+}
+
+async function liveSmoke(records: Records, rpc: string, smoke: Json | undefined, warnings: string[]): Promise<void> {
+  const { nameCore } = records;
   if (!smoke) return;
   warnings.push(...smokeWarnings(smoke));
   // A skipped names smoke has no CCIP request to send again.
@@ -1236,20 +1241,25 @@ const composeUsage =
   'usage: compose_deployment plan|publish DEPLOYMENT_ID TYPE OUT_DIR BUCKET --fleet FLEET_REF ' +
   '{--bridge BRIDGE_REF | --bridges BRIDGE_REFS_JSON} [--channel CHANNEL_REF] [--accounts ACCOUNTS_REF ' +
   '--name-core NAME_CORE_REF --forwarding-table FORWARDING_TABLE_REF --operator OPERATOR_REF] ' +
-  '[--features FEATURE_REFS_JSON] [--smoke SMOKE_EVIDENCE_JSON]';
+  '[--features FEATURE_REFS_JSON] [--smoke SMOKE_EVIDENCE_JSON | --run-smoke SMOKE_OUT_DIR]';
 
 export async function composeDeployment(args: string[]): Promise<void> {
   const [mode, deploymentId, type, directory, bucket, ...flags] = args;
   requireValue((mode === 'plan' || mode === 'publish') && deploymentId && type && directory && bucket, composeUsage);
-  const files: Partial<Record<(typeof refFlags)[keyof typeof refFlags] | 'smoke', string>> = {};
+  const files: Partial<Record<(typeof refFlags)[keyof typeof refFlags] | 'smoke' | 'run-smoke', string>> = {};
   for (let index = 0; index < flags.length; index += 2) {
     const flag = flags[index]!;
     const file = flags[index + 1];
-    const name = flag === '--smoke' ? 'smoke' : refFlags[flag as keyof typeof refFlags];
+    const name =
+      flag === '--smoke' || flag === '--run-smoke'
+        ? (flag.slice(2) as 'smoke' | 'run-smoke')
+        : refFlags[flag as keyof typeof refFlags];
     requireValue(name && file && !(name in files), composeUsage);
     files[name] = file;
   }
+  requireValue(!(files.smoke && files['run-smoke']), 'give either --smoke or --run-smoke');
   const smokeFile = files.smoke;
+  const smokeDirectory = files['run-smoke'];
   const read = (file: string | undefined) => (file === undefined ? undefined : parseJson(readFileSync(file), file));
   const environment = deployEnvironment().name;
   requireValue(files.fleet, composeUsage);
@@ -1280,12 +1290,33 @@ export async function composeDeployment(args: string[]): Promise<void> {
     token: served.seed.underlyingAddress,
   });
   const needsSmoke = smokeRequired(store, records, serving);
-  const smoke = smokeFile ? record(parseJson(readFileSync(smokeFile), smokeFile), 'smoke evidence') : undefined;
+  let smoke = smokeFile ? record(parseJson(readFileSync(smokeFile), smokeFile), 'smoke evidence') : undefined;
   requireValue(
-    mode === 'plan' || !needsSmoke || smoke,
-    'the entry needs fresh smoke evidence; run names_smoke and pass its evidence with --smoke',
+    mode === 'plan' || !needsSmoke || smoke || smokeDirectory,
+    'the entry needs fresh smoke evidence; give --run-smoke or pass evidence with --smoke',
   );
   const live = await liveChecks(records, store, smoke, needsSmoke);
+  if (needsSmoke && !smoke && smokeDirectory) {
+    run(
+      'bash',
+      [
+        path.join(root, 'deployer/bash/composer/run_smoke.sh'),
+        bucket,
+        environment,
+        files.accounts!,
+        files.nameCore!,
+        files.forwardingTable!,
+        files.operator!,
+        smokeDirectory,
+      ],
+      { inherit: true },
+    );
+    const evidenceFile = path.join(smokeDirectory, 'smoke-evidence.json');
+    smoke = record(parseJson(readFileSync(evidenceFile), evidenceFile), 'smoke evidence');
+    const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
+    await verifySmokeEvidence(records, smoke, rpc);
+    await liveSmoke(records, rpc, smoke, live.warnings);
+  }
   const now = new Date().toISOString();
   const entry = buildEntry(records, live, { gitSha, deployedAt: now, updatedAt: now });
   const plan = planEntry(store, records, entry, smoke);

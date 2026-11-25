@@ -30,6 +30,10 @@ test('every workflow installs one pinned Foundry release', () => {
 
 test('composition receives the channel, and the smoke takes no relayer', () => {
   const compose = readFileSync(path.join(workflowDirectory, 'deployment-compose.yml'), 'utf8');
+  const pipeline = readFileSync(path.join(workflowDirectory, 'deploy-oxide.yml'), 'utf8');
+  const block = pipeline.split('  compose:\n')[1]?.split(/\n  [a-z_]+:\n/)[0];
+  assert.match(block ?? '', /needs: \[[^\]]*root/);
+  assert.match(block ?? '', /channel_reference: \$\{\{ needs\.root\.outputs\.channel_ref \}\}/);
   assert.match(compose, /flags=\(--fleet "\$refs_dir\/fleet\.json"\)/);
   assert.match(compose, /flags\+=\(--channel "\$refs_dir\/channel\.json"\)/);
   assert.match(compose, /flags\+=\(--bridges "\$refs_dir\/bridges\.json"\)/);

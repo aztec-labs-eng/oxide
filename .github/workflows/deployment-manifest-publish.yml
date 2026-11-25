@@ -43,7 +43,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: deployment-manifest-${{ inputs.environment }}-${{ inputs.major_version }}
+  group: deployment-publication-${{ inputs.environment }}
   cancel-in-progress: false
 
 jobs:

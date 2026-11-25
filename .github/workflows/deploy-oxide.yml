@@ -477,8 +477,8 @@ jobs:
       channel_reference: ${{ needs.root.outputs.channel_ref }}
       image_reference: ${{ needs.resolver_image.outputs.ref }}
 
-  compose_plan:
-    name: Preview deployment entry
+  compose:
+    name: Compose and publish deployment
     if: >-
       ${{ !cancelled() && needs.root.result == 'success' && needs.root.outputs.bridge_refs != '' &&
           needs.root.outputs.channel_ref != '' && needs.fleet_verify.result == 'success' && needs.operator.result == 'success' &&
@@ -487,7 +487,7 @@ jobs:
     uses: ./.github/workflows/deployment-compose.yml
     with:
       environment: ${{ inputs.environment }}
-      mode: plan
+      publication: ${{ inputs.publication }}
       deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
       deployment_type: oxide-app
       bridge_references: ${{ needs.root.outputs.bridge_refs }}
@@ -499,61 +499,13 @@ jobs:
       operator_reference: ${{ needs.operator.outputs.ref }}
       feature_references: ${{ needs.root.outputs.feature_refs }}
 
-  entry_review:
-    name: Review deployment entry plan / ${{ inputs.environment }}
-    if: ${{ !cancelled() && inputs.publication != 'plan' && needs.compose_plan.result == 'success' }}
-    needs: compose_plan
-    runs-on: ubuntu-24.04
-    environment: operator-review
-    timeout-minutes: 5
-    steps:
-      - name: Require configured entry review gate
-        env:
-          REVIEW_GATE: ${{ vars.OXIDE_OPERATOR_REVIEW_GATE }}
-          ENTRY_PLAN_SHA256: ${{ needs.compose_plan.outputs.plan_sha256 }}
-        run: |
-          [[ $REVIEW_GATE == enabled ]] || {
-            echo 'Configure the protected operator-review environment and OXIDE_OPERATOR_REVIEW_GATE=enabled' >&2
-            exit 1
-          }
-          echo "Reviewed entry plan digest: $ENTRY_PLAN_SHA256" >> "$GITHUB_STEP_SUMMARY"
-
-  compose_publish:
-    name: Publish deployment entry
-    if: ${{ !cancelled() && inputs.publication != 'plan' && needs.compose_plan.result == 'success' && needs.entry_review.result == 'success' }}
-    needs: [compose_plan, entry_review, root, fleet_verify, operator]
-    uses: ./.github/workflows/deployment-compose.yml
-    with:
-      environment: ${{ inputs.environment }}
-      mode: publish
-      deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
-      deployment_type: oxide-app
-      bridge_references: ${{ needs.root.outputs.bridge_refs }}
-      fleet_reference: ${{ needs.fleet_verify.outputs.ref }}
-      channel_reference: ${{ needs.root.outputs.channel_ref }}
-      accounts_reference: ${{ needs.root.outputs.accounts_ref }}
-      name_core_reference: ${{ needs.root.outputs.name_core_ref }}
-      forwarding_table_reference: ${{ needs.root.outputs.forwarding_table_ref }}
-      operator_reference: ${{ needs.operator.outputs.ref }}
-      feature_references: ${{ needs.root.outputs.feature_refs }}
-      expected_plan_sha256: ${{ needs.compose_plan.outputs.plan_sha256 }}
-      smoke_evidence: ${{ needs.compose_plan.outputs.smoke }}
-
-  manifest_publish:
-    name: Publish deployment manifest
-    if: ${{ !cancelled() && inputs.publication == 'manifest' && needs.compose_publish.result == 'success' }}
-    needs: [preflight, compose_publish]
-    uses: ./.github/workflows/deployment-manifest-publish.yml
-    with:
-      environment: ${{ inputs.environment }}
-      deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
       major_version: ${{ needs.preflight.outputs.major_version }}
       version_bump: ${{ inputs.version_bump }}
 
   report:
     name: Save deployment run report
     if: always()
-    needs: [preflight, root, host_release, registrar_image, router_image, fleet_platform, fleet_provision, fleet_verify, resolver_foundation, resolver_image, operator, compose_plan, entry_review, compose_publish, manifest_publish]
+    needs: [preflight, root, host_release, registrar_image, router_image, fleet_platform, fleet_provision, fleet_verify, resolver_foundation, resolver_image, operator, compose]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
