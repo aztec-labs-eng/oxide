@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
-import { bridgeDeployments } from '../composer/bridge_deployments.js';
 import {
   type ComposeRequest,
   buildEntry,
@@ -382,39 +381,6 @@ test('a bridge entry stops at its bridges, and a channel adds only the channel f
   assert.equal(Object.keys(withChannel).at(-1), 'withdrawalProtocol');
   assert.equal(withChannel.operationExecutor, hex('B', 40));
   assert.equal(withChannel.nameRegistry, undefined);
-});
-
-test('the bridges of an app deployment become bridge deployments with no channel', () => {
-  const { store, request, bridgeRef, fleetRef } = fixture();
-  const records = resolveRecords(request, store);
-  publishEntry(store, planEntry(store, records, buildEntry(records, live, meta)));
-  const [deployment, ...others] = bridgeDeployments(store, 'dep-v7');
-  assert.equal(others.length, 0);
-  assert.deepEqual(deployment, {
-    deploymentId: 'dep-brg-dai-v7',
-    bridgeId: 'brg-dai-v7',
-    bridgeReference: JSON.stringify(bridgeRef),
-    fleetReference: JSON.stringify(fleetRef),
-  });
-  // The request composes an oxide-bridge entry of that bridge, without the channel of the app.
-  const bridgeOnly = parseRequest(
-    deployment!.deploymentId,
-    'oxide-bridge',
-    { bridge: JSON.parse(deployment!.bridgeReference), fleet: JSON.parse(deployment!.fleetReference) } as never,
-    'dev',
-  );
-  const entry = buildEntry(resolveRecords(bridgeOnly, store), live, meta) as Json;
-  assert.equal(entry.deploymentType, 'oxide-bridge');
-  assert.equal(entry.withdrawalProtocol, undefined);
-  assert.equal(((entry.bridges as Json[])[0] as Json).portal, records.bridges[0]!.bridge.portal);
-  assert.throws(() => bridgeDeployments(store, 'dep-v8'), /dep-v8 has no composed entry/);
-});
-
-test('only an app deployment has bridges to publish as bridge deployments', () => {
-  const { store, request } = fixture();
-  const records = resolveRecords(bridgeRequest(request), store);
-  publishEntry(store, planEntry(store, records, buildEntry(records, live, meta)));
-  assert.throws(() => bridgeDeployments(store, 'dep-v7'), /dep-v7 is not an app deployment/);
 });
 
 test('a schema 4 entry reads as one bridge', () => {

@@ -160,12 +160,12 @@ A deployment names one exact record of each unit it needs. Before saving it, the
 Which units each deployment type groups, and where it is published:
 
 ```yaml
-oxide-bridge:          # published to bridges/
+oxide-bridge:          # published to bridges/, when bridges/ does not mirror apps/
   - bridge             # and, through it, its bridge factory
   - fleet
   - channel            # optional; with one, also listed in releases.json
   - features           # optional; each binds only bridges of the deployment
-oxide-app:             # published to apps/ and releases.json
+oxide-app:             # published to apps/, to bridges/ as its bridge view, and to releases.json
   - bridges            # one for each forwarding-table row, all on one bridge factory
   - fleet
   - channel
@@ -185,8 +185,9 @@ Where the manifests live:
 ```text
 https://<domain>/v<major>/<environment>/
 ├── bridges/
-│   ├── releases.json   # every oxide-bridge deployment, labelled by version
-│   └── current.json    # the bridge deployment to use now
+│   ├── releases.json   # the bridge view of every oxide-app deployment, under its ID and label;
+│   │                   # or, with no apps, every oxide-bridge deployment, labelled by version
+│   └── current.json    # the bridge view of apps/current.json, or the bridge deployment to use now
 ├── apps/
 │   ├── releases.json   # every oxide-app deployment, labelled by version
 │   └── current.json    # the app deployment to use now
@@ -206,8 +207,9 @@ https://<domain>/v<major>/<environment>/
 - So a deployment ID changes only when a Portal would move or leave, because that needs a migration. A new forwarding table or a new channel is a revision of the same deployment.
 - A new revision of a deployment replaces its object in each public file. The object keeps the earlier values in `revisions`, oldest first. Each revision holds the `updatedAt` and `gitSha` of the replaced object and the values that the new revision overwrote or removed, in the shape of the entry. A changed bridge holds its `bridgeId`, and its `key` when it has one. Added values are not recorded, so a revision that only adds values does not add an item. The publisher compares each new object with the stored public object, so a catalog revision that was not published is merged into the next one.
 - Apps are meant to read `apps/current.json`; that is not wired up yet.
-- Each deployment names `portalOwner`, the owner of its PortalFactory. Each bridge names `portalCodeHash`, the runtime code hash of its Portal, and `underlyingCodeHash`. A root in another repository that reuses a Portal reads these values from `bridges/releases.json`.
-- To list the bridges of an app deployment in `bridges/`, run `bridges-file-publish.yml` with the app deployment ID. For each bridge, the run composes one oxide-bridge deployment, `dep-<bridge ID>`, with the fleet that the app pins and no channel, and publishes it. It does not change `releases.json`, and it deploys nothing.
+- Each deployment names `portalOwner`, the owner of its PortalFactory. Each bridge names `portalCodeHash`, the runtime code hash of its Portal, and `underlyingCodeHash`, the runtime code hash of its underlying token. A root in another repository that reuses a Portal reads these values from `bridges/releases.json`.
+- The bridges files mirror the app files. When the publisher writes an app deployment to `apps/`, it also writes the deployment's bridge view to `bridges/`, under the same deployment ID and label. The view keeps the bridges with their keys and the deployment fields they share. It leaves out the fields of the channel, the accounts, the names and the features. An environment's `bridges/` lists either bridge views or oxide-bridge deployments, and the publisher refuses to mix them.
+- To mirror the app deployments published before the bridges files did, run `backfill_bridges_file <major> <bucket> <environment>` once to see the files, then again with `--write` to publish them. It reads the Portal owner and the code hashes that an earlier release lacks from L1, through `ETH_RPC_URL`. It deploys nothing and does not change `apps/` or `releases.json`.
 - Backfilled history in `apps/releases.json` has a `legacySource` and uses its deployment ID as its label. It preserves earlier Portals for migration and does not consume a release version. The first new app in a major path is `v<major>.0.0`.
 
 ## One run

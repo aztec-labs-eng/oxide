@@ -186,9 +186,20 @@ test('the backfill command only writes app history and publication selects the f
       .keys()
       .filter(key => key.startsWith('manifest/'))
       .sort(),
-    [`${prefix}apps/current.json`, `${prefix}apps/releases.json`, `${prefix}releases.json`],
+    [
+      `${prefix}apps/current.json`,
+      `${prefix}apps/releases.json`,
+      `${prefix}bridges/current.json`,
+      `${prefix}bridges/releases.json`,
+      `${prefix}releases.json`,
+    ],
   );
   assert.equal(catalog.read(`${prefix}apps/current.json`).label, 'v6.0.0');
+  // The publisher mirrors only the deployment it publishes; backfill_bridges_file mirrors the history.
+  assert.deepEqual(
+    (catalog.read(`${prefix}bridges/releases.json`).deployments as Json[]).map(item => item.label),
+    ['v6.0.0'],
+  );
   assert.deepEqual(
     (catalog.read(`${prefix}apps/releases.json`).deployments as Json[]).find(item => item.legacySource),
     history[0],

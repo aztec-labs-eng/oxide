@@ -7,11 +7,12 @@ import { parseJson, record, requireValue, run, stringField } from '../lib/comman
 import { deployEnvironment } from '../lib/environment.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
-import { type DeploymentType, type Entry, entryUnit, hasChannel, upgradeEntry } from './compose_deployment.js';
+import { type DeploymentType, type Entry, entryUnit, hasChannel, isApp, upgradeEntry } from './compose_deployment.js';
 import { deletedEntryValues } from './entry_diff.js';
 
 // Every public file is written here, and nothing else writes one. Category files label new deployments by version
-// and backfilled history by deployment ID. The environment file lists every deployment that has a channel by its
+// and backfilled history by deployment ID. The bridges files mirror the app files: they list the bridge view of each
+// app deployment under its ID and label. The environment file lists every deployment that has a channel by its
 // deployment ID, for relayers. Nothing writes the environment's `current.json`. Schema 5 lists each deployment's
 // bridges; a schema 4 file is rewritten in the schema 5 shape, one bridge for each deployment. A republished
 // deployment keeps, in `revisions`, the values that each republication overwrote or removed.
@@ -117,6 +118,82 @@ export function upsertEnvironmentRelease(
   if (index === -1) releases.push(release);
   else releases[index] = release;
   return { releases: { schemaVersion: '5', deployments: releases.sort(byDeploymentId) }, release };
+}
+
+// The fields of a channel or an app that are not about its bridges. A bridge view leaves them out.
+const appOnlyFields = new Set([
+  'features',
+  'operationExecutor',
+  'l2Broadcaster',
+  'withdrawalProtocol',
+  'nameRegistry',
+  'accountMetadataRegistry',
+  'registrationController',
+  'namePortal',
+  'sipaFactory',
+  'sipaRecoveryProtocol',
+  'depositSIPAImplementation',
+  'registrationSIPAImplementation',
+  'addPasskeySIPAImplementation',
+  'userOpSIPAImplementation',
+  'forwardingTable',
+  'feeToken',
+  'sipaResolver',
+  'resolverProofVerifier',
+  'zkTranscriptLib',
+  'accountFactory',
+  'entryPoint',
+  'paymaster',
+  'resolverGatewayUrl',
+  'resolverOperator',
+  'ensDomain',
+  'ensNode',
+  'accountServiceUrl',
+  'swapEscrowFactory',
+  'swapEscrowFactoryV2',
+  'skyEscrowFactory',
+]);
+
+// The bridge view of a published app deployment: its ID, label and bridges, and the fields its bridges share, without
+// the channel, the accounts, the names and the features. Each bridge keeps its forwarding-table row `key`. A reader of
+// the bridges alone, such as a root in another repository that reuses the Portals, finds each deployment under the
+// same ID and label as in apps/.
+export function bridgeView(release: PublicRelease): PublicRelease {
+  const keep = (value: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(value).filter(([name]) => !appOnlyFields.has(name)));
+  return Object.fromEntries(
+    Object.entries(withoutWarnings(release)).flatMap(([name, value]) =>
+      appOnlyFields.has(name) || name === 'revisions'
+        ? []
+        : [[name, name === 'bridges' ? (value as Record<string, unknown>[]).map(keep) : value]],
+    ),
+  ) as unknown as PublicRelease;
+}
+
+// Adds or replaces the bridge view of one app deployment in the bridges file. The view keeps the label of its app
+// release. Its revisions keep the values that each republication overwrote or removed. A bridges file that lists bridge
+// deployments cannot also mirror the app list, because the two number their labels apart.
+export function upsertBridgeView(value: unknown, view: PublicRelease): PublicReleases {
+  const document = record(value, 'bridge releases');
+  storedSchema(document, 'bridge releases');
+  const deployments = document.deployments;
+  requireValue(Array.isArray(deployments), 'bridge releases.deployments must be an array');
+  const views = deployments.map(
+    (item, index) => upgradeEntry(record(item, `bridge releases.deployments[${index}]`)) as unknown as PublicRelease,
+  );
+  requireValue(
+    views.every(stored => stored.deploymentType === 'oxide-app'),
+    'the bridges file lists bridge deployments, so it cannot mirror the app list',
+  );
+  requireValue(
+    !views.some(stored => stored.deploymentId !== view.deploymentId && stored.label === view.label),
+    `the bridges file already lists label ${view.label} for another deployment`,
+  );
+  const index = views.findIndex(stored => stored.deploymentId === view.deploymentId);
+  const next = nextRelease(index === -1 ? undefined : views[index], view as unknown as Entry, view.label);
+  if (index === -1) views.push(next);
+  else views[index] = next;
+  return { schemaVersion: '5', deployments: views.sort(byDeploymentId) };
 }
 
 export function upsertRelease(
@@ -273,6 +350,24 @@ export function publishDeploymentManifest(args: string[]): void {
       return result.releases;
     });
     plan(`${prefix}/current.json`, 'current', () => release);
+    // The bridges files mirror the app files: the bridge view of each app deployment, under the same ID and label.
+    const bridgesPrefix = publicReleasePrefix(majorVersion, environment, 'oxide-bridge');
+    if (isApp(entry)) {
+      let view: PublicRelease | undefined;
+      plan(`${bridgesPrefix}/releases.json`, 'bridge releases', before => {
+        const views = upsertBridgeView(before ?? { schemaVersion: '5', deployments: [] }, bridgeView(release!));
+        view = views.deployments.find(item => item.deploymentId === entry.deploymentId);
+        return views;
+      });
+      plan(`${bridgesPrefix}/current.json`, 'bridge current', () => view);
+    } else {
+      const stored = files[0]!.before?.value as { deployments?: unknown } | unknown[] | undefined;
+      const listed = Array.isArray(stored) ? stored : Array.isArray(stored?.deployments) ? stored.deployments : [];
+      requireValue(
+        !listed.some(item => (item as { deploymentType?: unknown }).deploymentType === 'oxide-app'),
+        'the bridges file mirrors the app list, so it cannot list bridge deployments',
+      );
+    }
     // The environment file: every deployment with a channel, for relayers. It has no current marker.
     if (hasChannel(entry)) {
       plan(

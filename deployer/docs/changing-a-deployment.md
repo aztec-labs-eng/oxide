@@ -358,7 +358,7 @@ This route deploys the feature and composes a new entry from the units that the 
    ```
 
 2. Run **Compose deployment entry** (`deployment-compose.yml`) with `mode=plan`, the same `environment`, `deployment_id` and `deployment_type`, and the references of the units that the current entry `requires`: `bridge_reference` or `bridge_references`, `fleet_reference`, `channel_reference`, and for an app `accounts_reference`, `name_core_reference`, `forwarding_table_reference` and `operator_reference`. Set `feature_references` to a JSON object of feature ID to feature reference. Include the features that the entry lists now, because a deployment cannot drop a feature.
-3. Read the entry in the run summary. The run artifact `deployment-compose-plan-<deployment ID>-<run ID>` has the plan digest `entry-plan.sha256` and, for an app, `smoke.json`. Then run the same workflow again with `mode=publish`, the same inputs, `expected_plan_sha256` set to the plan digest, and `smoke_evidence` set to the content of `smoke.json` when the plan gives it.
+3. Read the entry in the run summary. The run artifact `deployment-compose-plan-<run ID>` has the plan digest `entry-plan.sha256` and, for an app, `smoke.json`. Then run the same workflow again with `mode=publish`, the same inputs, `expected_plan_sha256` set to the plan digest, and `smoke_evidence` set to the content of `smoke.json` when the plan gives it.
 4. Run **Publish deployment manifest** (`deployment-manifest-publish.yml`) with `environment`, `deployment_id`, `major_version` and `version_bump`.
 
 ### Rerun Deploy Oxide

@@ -10,8 +10,8 @@ import { runCmdWithBridgeParams } from './bridge/run_cmd_with_bridge_params.js';
 import { fetchBridgeFactory } from './bridge_factory/bridge_factory_receipt.js';
 import { buildL1OperationExecutorContract } from './channel/build_l1_operation_executor_contract.js';
 import { buildL2Broadcaster } from './channel/build_l2_broadcaster.js';
+import { backfillBridgesFile } from './composer/backfill_bridges_file.js';
 import { backfillLegacyRelease } from './composer/backfill_legacy_release.js';
-import { bridgeDeploymentsCommand } from './composer/bridge_deployments.js';
 import { composeDeployment } from './composer/compose_deployment.js';
 import { publishDeploymentManifest } from './composer/publish_deployment_manifest.js';
 import { checkContractConstants } from './contracts/check_contract_constants.js';
@@ -113,8 +113,8 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   check_operator_runtime: checkOperatorRuntimeCommand,
   compose_deployment: composeDeployment,
   publish_deployment_manifest: publishDeploymentManifest,
-  bridge_deployments: bridgeDeploymentsCommand,
   backfill_legacy_release: backfillLegacyRelease,
+  backfill_bridges_file: backfillBridgesFile,
   write_resolver_db_url: writeResolverDbUrl,
   deploy_l2_token: async args => (await import('./bridge/deploy_l2_token.js')).deployL2Token(args),
   plan_nightly_ids: async args => (await import('./nightly/plan_nightly_ids.js')).planNightlyIdsCommand(args),

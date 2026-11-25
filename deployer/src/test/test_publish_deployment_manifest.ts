@@ -9,8 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { type DeploymentType, type Entry, entryUnit } from '../composer/compose_deployment.js';
 import {
   type PublicRelease,
+  bridgeView,
   publicEnvironmentPrefix,
   publicReleasePrefix,
+  upsertBridgeView,
   upsertEnvironmentRelease,
   upsertRelease,
 } from '../composer/publish_deployment_manifest.js';
@@ -216,7 +218,7 @@ test('the environment list must be a schema 5 envelope with deployment-ID labels
 });
 
 // The command against a fake S3: which public files each kind of deployment writes, and which it never touches.
-test('publishing writes the category files for every deployment and the environment list for those with a channel', t => {
+test('publishing a bridge deployment writes the bridges files, and the environment list when it has a channel', t => {
   const fake = mkdtempSync(path.join(os.tmpdir(), 'oxide-manifest-test-'));
   t.after(() => rmSync(fake, { recursive: true, force: true }));
   const catalog = fakeAws(fake);
@@ -249,7 +251,6 @@ test('publishing writes the category files for every deployment and the environm
   const read = (key: string) => catalog.read(key);
   const labels = (key: string) => (read(key).deployments as Json[]).map(item => item.label);
   const bridges = ['manifest/v1/dev/bridges/current.json', 'manifest/v1/dev/bridges/releases.json'];
-  const apps = ['manifest/v1/dev/apps/current.json', 'manifest/v1/dev/apps/releases.json'];
   const environment = 'manifest/v1/dev/releases.json';
 
   // A bridge without a channel: the bridges files only.
@@ -274,22 +275,22 @@ test('publishing writes the category files for every deployment and the environm
   assert.ok((read(environment).deployments as Json[]).every(item => !Object.hasOwn(item, 'warnings')));
   assert.match(result.stdout, /Published: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/releases\.json/);
 
-  // An app deployment: the apps files and the environment list; nothing at the environment's current.json.
+  // An app deployment cannot join: its bridge view would mirror the app list into bridges files that list bridge
+  // deployments, which number their labels apart. Nothing changes.
   compose('dep-v9', 'oxide-app', hex('3', 40), true);
+  const listedBefore = publicKeys().map(key => [key, JSON.stringify(read(key))]);
   result = publish('dep-v9');
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(publicKeys(), [...apps, ...bridges, environment]);
-  assert.equal(read(apps[0]!).label, 'v1.0.0');
-  assert.ok(!Object.hasOwn(read(apps[0]!), 'warnings'));
-  assert.ok((read(apps[1]!).deployments as Json[]).every(item => !Object.hasOwn(item, 'warnings')));
-  assert.deepEqual(labels(environment), ['dep-v8', 'dep-v9']);
-  assert.ok((read(environment).deployments as Json[]).every(item => !Object.hasOwn(item, 'warnings')));
-  assert.equal((read(environment).deployments as Json[])[1]!.deploymentType, 'oxide-app');
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /the bridges file lists bridge deployments, so it cannot mirror the app list/);
+  assert.deepEqual(
+    publicKeys().map(key => [key, JSON.stringify(read(key))]),
+    listedBefore,
+  );
 
   // Republishing an unchanged entry leaves every file as it is.
-  result = publish('dep-v9');
+  result = publish('dep-v8');
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Unchanged: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/apps\/releases\.json/);
+  assert.match(result.stdout, /Unchanged: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/bridges\/releases\.json/);
   assert.match(result.stdout, /Unchanged: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/releases\.json/);
   assert.doesNotMatch(result.stdout, /Published/);
 
@@ -297,7 +298,7 @@ test('publishing writes the category files for every deployment and the environm
   compose('dep-v10', 'oxide-bridge', hex('2', 40), true);
   result = publish('dep-v10');
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(labels(environment), ['dep-v8', 'dep-v9', 'dep-v10']);
+  assert.deepEqual(labels(environment), ['dep-v8', 'dep-v10']);
 
   // A deployment that drops a Portal it listed is rejected before any file changes.
   compose('dep-v8', 'oxide-bridge', hex('4', 40), true);
@@ -305,6 +306,168 @@ test('publishing writes the category files for every deployment and the environm
   result = publish('dep-v8');
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /dep-v8 is already listed for Portals/);
+  assert.deepEqual(
+    publicKeys().map(key => [key, JSON.stringify(read(key))]),
+    before,
+  );
+});
+
+// An app release as the publisher stores it, with app fields at both levels.
+const appRelease = (deploymentId: string, label: string, values: Json = {}) =>
+  ({
+    deploymentId,
+    deploymentType: 'oxide-app',
+    gitSha: 'a'.repeat(40),
+    deployedAt: 'first',
+    updatedAt: 'first',
+    portalFactory: hex('6', 40),
+    portalOwner: hex('4', 40),
+    bridges: [{ key: 'dai', bridgeId: 'brg-v7', portal: hex('3', 40), depositSIPAImplementation: hex('9', 40) }],
+    operationExecutor: hex('b', 40),
+    withdrawalProtocol: 'l1-operation',
+    nameRegistry: hex('d', 40),
+    features: { 'fea-sky': { project: 'sky' } },
+    label,
+    revisions: [{ updatedAt: 'zero', gitSha: 'sha-0', nameRegistry: hex('e', 40) }],
+    ...values,
+  }) as unknown as PublicRelease;
+
+test('a bridge view keeps the ID, the label, the shared bridge fields and the keyed bridges, and drops the app fields', () => {
+  assert.deepEqual(bridgeView(appRelease('dep-v9', 'v1.0.0')), {
+    deploymentId: 'dep-v9',
+    deploymentType: 'oxide-app',
+    gitSha: 'a'.repeat(40),
+    deployedAt: 'first',
+    updatedAt: 'first',
+    portalFactory: hex('6', 40),
+    portalOwner: hex('4', 40),
+    bridges: [{ key: 'dai', bridgeId: 'brg-v7', portal: hex('3', 40) }],
+    label: 'v1.0.0',
+  });
+});
+
+test('the bridges file keeps the label of each app release, and records what a republication overwrote', () => {
+  const first = upsertBridgeView(empty, bridgeView(appRelease('dep-v9', 'v1.0.0')));
+  const second = upsertBridgeView(first, bridgeView(appRelease('dep-v10', 'v1.0.1')));
+  assert.deepEqual(
+    second.deployments.map(item => [item.deploymentId, item.label]),
+    [
+      ['dep-v9', 'v1.0.0'],
+      ['dep-v10', 'v1.0.1'],
+    ],
+  );
+  const moved = upsertBridgeView(
+    second,
+    bridgeView(
+      appRelease('dep-v9', 'v1.0.0', { updatedAt: 'later', gitSha: 'b'.repeat(40), portalOwner: hex('5', 40) }),
+    ),
+  );
+  assert.deepEqual(moved.deployments[0]!.revisions, [
+    { updatedAt: 'first', gitSha: 'a'.repeat(40), portalOwner: hex('4', 40) },
+  ]);
+  assert.throws(
+    () => upsertBridgeView(second, bridgeView(appRelease('dep-v11', 'v1.0.1'))),
+    /already lists label v1.0.1 for another deployment/,
+  );
+  assert.throws(
+    () =>
+      upsertBridgeView(
+        { schemaVersion: '5', deployments: [release('dep-v7', 'v1.0.0')] },
+        bridgeView(appRelease('dep-v9', 'v1.0.0')),
+      ),
+    /lists bridge deployments, so it cannot mirror the app list/,
+  );
+});
+
+// The command against a fake S3: an app deployment mirrors its bridge view to the bridges files.
+test('publishing an app deployment writes the apps files, their bridge view and the environment list', t => {
+  const fake = mkdtempSync(path.join(os.tmpdir(), 'oxide-manifest-test-'));
+  t.after(() => rmSync(fake, { recursive: true, force: true }));
+  const catalog = fakeAws(fake);
+  const { ref: bridgeRef } = addBridge(catalog, 'brg-v7');
+  const compose = (deploymentId: string, deploymentType: DeploymentType, values: Json = {}) =>
+    catalog.addRecord(entryUnit, deploymentId, {
+      stage: 'composed',
+      requires: { bridge: dependsOn(catalog, 'exact', bridgeRef) },
+      entry: {
+        deploymentId,
+        deploymentType,
+        warnings: [],
+        gitSha: 'a'.repeat(40),
+        deployedAt: 'first',
+        updatedAt: 'first',
+        portalFactory: hex('6', 40),
+        portalOwner: hex('4', 40),
+        bridges: [{ key: 'dai', bridgeId: 'brg-v7', portal: hex('3', 40), portalCodeHash: hex('a', 64) }],
+        withdrawalProtocol: 'l1-operation',
+        operationExecutor: hex('b', 40),
+        nameRegistry: hex('d', 40),
+        ...values,
+      },
+    });
+  const publish = (deploymentId: string) =>
+    spawnSync(process.execPath, [cli, 'publish_deployment_manifest', deploymentId, '1', bucket, 'dev'], {
+      encoding: 'utf8',
+      env: { ...process.env, ...catalog.env, TARGET_ENVIRONMENT: 'dev', AWS_REGION: 'eu-west-2' },
+    });
+  const read = (key: string) => catalog.read(key);
+  const publicKeys = () =>
+    catalog
+      .keys()
+      .filter(key => key.startsWith('manifest/'))
+      .sort();
+  const bridgesReleases = 'manifest/v1/dev/bridges/releases.json';
+  const bridgesCurrent = 'manifest/v1/dev/bridges/current.json';
+
+  compose('dep-v9', 'oxide-app');
+  let result = publish('dep-v9');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(publicKeys(), [
+    'manifest/v1/dev/apps/current.json',
+    'manifest/v1/dev/apps/releases.json',
+    bridgesCurrent,
+    bridgesReleases,
+    'manifest/v1/dev/releases.json',
+  ]);
+  const view = {
+    deploymentId: 'dep-v9',
+    deploymentType: 'oxide-app',
+    gitSha: 'a'.repeat(40),
+    deployedAt: 'first',
+    updatedAt: 'first',
+    portalFactory: hex('6', 40),
+    portalOwner: hex('4', 40),
+    bridges: [{ key: 'dai', bridgeId: 'brg-v7', portal: hex('3', 40), portalCodeHash: hex('a', 64) }],
+    label: 'v1.0.0',
+    revisions: [],
+  };
+  assert.equal(read('manifest/v1/dev/apps/current.json').label, 'v1.0.0');
+  assert.deepEqual(read(bridgesReleases), { schemaVersion: '5', deployments: [view] });
+  assert.deepEqual(read(bridgesCurrent), view);
+  assert.match(result.stdout, /Published: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/bridges\/releases\.json/);
+
+  // Republishing an unchanged entry leaves the bridges files as they are.
+  result = publish('dep-v9');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Unchanged: https:\/\/oxide\.dev\.zk\.money\/v1\/dev\/bridges\/releases\.json/);
+  assert.doesNotMatch(result.stdout, /Published/);
+
+  // A later app deployment gets the next label in both lists, and becomes current in both.
+  compose('dep-v10', 'oxide-app');
+  result = publish('dep-v10');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(
+    (read(bridgesReleases).deployments as Json[]).map(item => item.label),
+    ['v1.0.0', 'v1.0.1'],
+  );
+  assert.equal(read(bridgesCurrent).deploymentId, 'dep-v10');
+
+  // A bridge deployment cannot join bridges files that mirror the app list. Nothing changes.
+  compose('dep-v11', 'oxide-bridge', { withdrawalProtocol: undefined });
+  const before = publicKeys().map(key => [key, JSON.stringify(read(key))]);
+  result = publish('dep-v11');
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /the bridges file mirrors the app list, so it cannot list bridge deployments/);
   assert.deepEqual(
     publicKeys().map(key => [key, JSON.stringify(read(key))]),
     before,
