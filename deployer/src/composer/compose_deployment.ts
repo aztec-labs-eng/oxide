@@ -96,7 +96,11 @@ export type BridgeFields = {
   deployedAtBlock: string;
   token: string;
   underlying: string;
+  // The runtime code hash of the underlying token, from the bridge seed.
+  underlyingCodeHash: string;
   portal: string;
+  // The runtime code hash of the Portal, from its creation proof.
+  portalCodeHash: string;
   l2Token: string;
   l2TokenImmutables: TokenImmutables;
   fpcFunder: string;
@@ -143,6 +147,9 @@ export type BridgeEntry = {
   rollupVersion: string;
   teeRegistry: string;
   portalFactory: string;
+  // The PortalFactory owner: the `portalOwner` of the deployment root, which deploys each Portal and owns the
+  // periphery of each bridge.
+  portalOwner: string;
   certManager: string;
   nitroValidator: string;
   pcr0: string;
@@ -512,7 +519,9 @@ function bridgeFields(records: Records, item: BridgeRecords): BridgeFields {
     deployedAtBlock: bridge.portalDeployment.blockNumber,
     token: seed.underlyingAddress,
     underlying: seed.underlyingAddress,
+    underlyingCodeHash: seed.underlyingCodeHash,
     portal: bridge.portal,
+    portalCodeHash: bridge.portalDeployment.codeHash,
     l2Token: bridge.token,
     l2TokenImmutables: bridge.l2Deployment.immutables,
     fpcFunder: bridge.fpcFunder,
@@ -570,6 +579,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     rollupVersion: first.rollupVersion,
     teeRegistry: bridgeFactory.teeRegistry,
     portalFactory: bridgeFactory.portalFactory,
+    portalOwner: bridgeFactory.owner,
     certManager: bridgeFactory.certManager,
     nitroValidator: bridgeFactory.nitroValidator,
     pcr0: host.measurements.PCR0.toLowerCase(),
