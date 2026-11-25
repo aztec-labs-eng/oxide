@@ -273,7 +273,7 @@ export function relayerGasCost(
  * Returns `minPayout` in 18-decimal USD, gas used after refunds, the fees, and the ETH/USD feed answer with 8 decimals.
  */
 export async function quoteL1Operation(
-  client: Pick<PublicClient, 'getBlock' | 'estimateMaxPriorityFeePerGas' | 'simulateBlocks' | 'readContract'>,
+  client: Pick<PublicClient, 'getBlock' | 'estimateMaxPriorityFeePerGas' | 'simulateBlocks' | 'multicall'>,
   args: Omit<SimulateL1OperationArgs, 'feeValues' | 'minPayout' | 'quoteBlock'> & {
     payout: bigint;
     ethUsdFeed: Address;

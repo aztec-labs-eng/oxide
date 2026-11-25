@@ -16,7 +16,12 @@ import { type Hex, type PublicClient, encodeFunctionData } from 'viem';
 
 import { CauseTransitions } from '../cause_transitions.js';
 import { type L1TxQueue, type SendL1Tx, type SentL1Tx, isAboveMaxFeePerGas } from '../l1/l1_tx_queue.js';
-import { type ExtensiblePriceOracle, readTokenUnitsPerEth } from '../price_oracle/price_oracle.js';
+import {
+  type PriceOracle,
+  type TokenPriceSource,
+  assertTokenPriced,
+  readTokenUnitsPerEth,
+} from '../price_oracle/price_oracle.js';
 
 export const DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS = 60_000;
 
@@ -28,7 +33,7 @@ export interface FpcFunderCallerConfig {
   executorVersion: OperationExecutorVersion;
   client: PublicClient;
   l1TxQueue: Pick<L1TxQueue, 'enqueue' | 'address' | 'maxFeePerGasCap'>;
-  priceOracle: ExtensiblePriceOracle;
+  priceOracle: PriceOracle & Pick<TokenPriceSource, 'supports'>;
   /** Call whenever the quote is nonzero, skipping the break-even check. */
   allowUnprofitable: boolean;
   pollIntervalMs?: number;
@@ -232,7 +237,7 @@ export class FpcFunderCaller {
         functionName: 'inputToken',
       });
       const inputToken = EthAddress.fromString(raw);
-      await this.config.priceOracle.addToken(inputToken);
+      await assertTokenPriced(this.config.priceOracle, inputToken);
       this.inputToken = inputToken;
     }
     return this.inputToken;

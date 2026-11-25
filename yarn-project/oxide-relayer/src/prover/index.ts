@@ -9,8 +9,8 @@ import type { PublicClient } from 'viem';
 import type { RunConfig } from '../cli/config.js';
 import type { ResolvedDeploymentEnvManifest } from '../config/deployment_env_manifest.js';
 import type { L1TxQueue } from '../l1/l1_tx_queue.js';
-import type { PriceOracle } from '../price_oracle/price_oracle.js';
-import { UsdPeggedPriceOracle } from '../price_oracle/usd_pegged_price_oracle.js';
+import { type PriceOracle, assertTokenPriced } from '../price_oracle/price_oracle.js';
+import { RoutedPriceOracle } from '../price_oracle/routed_price_oracle.js';
 import { selectProverPortals } from './portal_selection.js';
 import { startEarlyProofStarter } from './start_early_proof_starter.js';
 import { startProverClaimCollector } from './start_prover_claim_collector.js';
@@ -71,10 +71,9 @@ export async function startEpochProofs(
 
 async function createPriceOracle(client: PublicClient, tokens: EthAddress[]): Promise<PriceOracle> {
   const unique = tokens.filter((token, i) => tokens.findIndex(other => other.equals(token)) === i);
-  const oracle = await UsdPeggedPriceOracle.create(client, {
-    chainId: BigInt(await client.getChainId()),
-    tokens: unique,
-  });
+  const chainId = BigInt(await client.getChainId());
+  const oracle = new RoutedPriceOracle(client, chainId);
+  await Promise.all(unique.map(token => assertTokenPriced(oracle, token)));
   for (const line of oracle.describe()) {
     console.log(`prover reward pricing: ${line}`);
   }

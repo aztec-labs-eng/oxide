@@ -3,8 +3,9 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { beforeEach, describe, expect, it } from '@jest/globals';
 
 import {
+  type ChainlinkFeedClient,
+  ETH_USD_FEED_DECIMALS,
   ETH_USD_MAX_PRICE_AGE_SECONDS,
-  type EthUsdPriceFeedClient,
   priceFeedForChainId,
   readUsdPerEth,
   weiToUSD,
@@ -31,25 +32,33 @@ describe('weiToUSD', () => {
 describe('readUsdPerEth', () => {
   let answer: bigint;
   let updatedAt: bigint;
+  let decimals: number;
   let readAddresses: string[];
-  let client: EthUsdPriceFeedClient;
+  let client: ChainlinkFeedClient;
 
   beforeEach(() => {
     answer = USD_PER_ETH;
     updatedAt = L1_TIMESTAMP;
+    decimals = Number(ETH_USD_FEED_DECIMALS);
     readAddresses = [];
     client = {
-      readContract: ({ address }) => {
-        readAddresses.push(address);
-        return Promise.resolve([1n, answer, 0n, updatedAt, 1n] as const);
-      },
-      getBlock: () => Promise.resolve({ timestamp: L1_TIMESTAMP }),
+      multicall: (({ contracts: [round] }: { contracts: { address: string }[] }) => {
+        readAddresses.push(round.address);
+        return Promise.resolve([[1n, answer, 0n, updatedAt, 1n], decimals, L1_TIMESTAMP]);
+      }) as ChainlinkFeedClient['multicall'],
     };
   });
 
   it('returns the answer of the given feed', async () => {
     await expect(readUsdPerEth(client, FEED)).resolves.toBe(USD_PER_ETH);
     expect(readAddresses).toEqual([FEED.toString()]);
+  });
+
+  it('throws when the feed does not answer with the ETH/USD feed decimals', async () => {
+    decimals = 18;
+    await expect(readUsdPerEth(client, FEED)).rejects.toThrow(
+      `price feed ${FEED} answers with 18 decimals, not ${ETH_USD_FEED_DECIMALS}`,
+    );
   });
 
   it('throws on a non-positive answer', async () => {

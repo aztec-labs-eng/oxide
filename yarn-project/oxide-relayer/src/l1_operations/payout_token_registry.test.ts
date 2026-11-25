@@ -10,14 +10,12 @@ import { PayoutTokenRegistry } from './payout_token_registry.js';
 
 const TESTNET = 11155111n;
 
-/** Records each token that it is asked to add, and refuses each token in `refused`. */
-function fakePricer(added: EthAddress[] = [], refused: EthAddress[] = []) {
+/** Records each token that it is asked about, and supports each token not in `refused`. */
+function fakePricer(checked: EthAddress[] = [], refused: EthAddress[] = []) {
   return {
-    addToken: (token: EthAddress) => {
-      added.push(token);
-      return refused.some(other => other.equals(token))
-        ? Promise.reject(new Error(`cannot price token ${token.toString()}`))
-        : Promise.resolve();
+    supports: (token: EthAddress) => {
+      checked.push(token);
+      return Promise.resolve(!refused.some(other => other.equals(token)));
     },
   };
 }
@@ -80,28 +78,28 @@ describe('PayoutTokenRegistry', () => {
     ]);
   });
 
-  it('adds a token to the pricer only when it is new', async () => {
-    const added: EthAddress[] = [];
-    const registry = await registered(TESTNET, [dai, sUsds], fakePricer(added));
-    expect(added).toEqual([dai, sUsds]);
-    added.length = 0;
+  it('asks the pricer about a token only when it is new', async () => {
+    const checked: EthAddress[] = [];
+    const registry = await registered(TESTNET, [dai, sUsds], fakePricer(checked));
+    expect(checked).toEqual([dai, sUsds]);
+    checked.length = 0;
     await registry.addDeployment({ label: 'v3', token: dai });
-    expect(added).toEqual([]);
+    expect(checked).toEqual([]);
   });
 
   it('fails a deployment with a token that the pricer refuses and adds nothing', async () => {
     const odd = EthAddress.random();
     const registry = await registered(TESTNET, [dai], fakePricer([], [odd]));
     await expect(registry.addDeployment({ label: 'v3', token: odd })).rejects.toThrow(
-      `deployment v3: cannot price token ${odd.toString()}`,
+      `deployment v3: token ${odd.toString()} has no price source`,
     );
     expect(registry.list()).toEqual(keys(dai));
   });
 
-  it('keeps a configured list fixed, after it adds each token to the pricer', async () => {
-    const added: EthAddress[] = [];
-    const registry = await PayoutTokenRegistry.create(fakePricer(added), [dai, sUsds], { chainId: 1n, log: quiet });
-    expect(added).toEqual([dai, sUsds]);
+  it('keeps a configured list fixed, after it asks the pricer about each token', async () => {
+    const checked: EthAddress[] = [];
+    const registry = await PayoutTokenRegistry.create(fakePricer(checked), [dai, sUsds], { chainId: 1n, log: quiet });
+    expect(checked).toEqual([dai, sUsds]);
     await registry.addDeployment({ label: 'v4', token: EthAddress.random() });
     expect(registry.list()).toEqual(keys(dai, sUsds));
   });
@@ -115,7 +113,7 @@ describe('PayoutTokenRegistry', () => {
   it('fails startup when the pricer refuses one configured token', async () => {
     await expect(
       PayoutTokenRegistry.create(fakePricer([], [sUsds]), [dai, sUsds], { chainId: TESTNET, log: quiet }),
-    ).rejects.toThrow(`cannot price token ${sUsds.toString()}`);
+    ).rejects.toThrow(`token ${sUsds.toString()} has no price source`);
   });
 
   describe('watched tokens', () => {

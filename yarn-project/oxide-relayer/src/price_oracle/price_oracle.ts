@@ -7,21 +7,29 @@ const USD_SCALE = 10n ** BigInt(USD_DECIMALS);
 
 /** The price of one token, and the decimals that turn a token amount into whole tokens. */
 export interface TokenPrice {
-  /** USD per whole token, scaled to 18 decimals. */
+  /** USD per whole token, scaled to {@link USD_DECIMALS}. */
   usdPerToken: bigint;
   /** Decimals of the token itself. */
   decimals: number;
 }
 
-/** Prices ETH and tokens in USD, scaled to 18 decimals. */
+/** Prices ETH and tokens in USD, scaled to {@link USD_DECIMALS}. */
 export interface PriceOracle {
   getEthPrice(): Promise<bigint>;
   getTokenPrice(token: EthAddress): Promise<TokenPrice>;
 }
 
-/** A price oracle that can add tokens to the tokens it prices while it runs. */
-export interface ExtensiblePriceOracle extends PriceOracle {
-  addToken(token: EthAddress): Promise<void>;
+/** Prices the tokens that it supports. */
+export interface TokenPriceSource {
+  supports(token: EthAddress): Promise<boolean>;
+  getTokenPrice(token: EthAddress): Promise<TokenPrice>;
+}
+
+export async function assertTokenPriced(source: Pick<TokenPriceSource, 'supports'>, token: EthAddress): Promise<void> {
+  const supported = await source.supports(token);
+  if (!supported) {
+    throw new Error(`token ${token} has no price source`);
+  }
 }
 
 /** The USD value of `wei` at `ethPrice`, USD per ETH scaled to 18 decimals. Rounds up, as a cost must. */

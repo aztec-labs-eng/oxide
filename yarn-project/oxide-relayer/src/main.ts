@@ -30,7 +30,7 @@ import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { L1OperationRouter } from './l1_operations/l1_operation_router.js';
 import { PayoutTokenRegistry } from './l1_operations/payout_token_registry.js';
 import { WithdrawalCompletion } from './l1_operations/withdrawal_completion.js';
-import { UsdPeggedPriceOracle } from './price_oracle/usd_pegged_price_oracle.js';
+import { RoutedPriceOracle } from './price_oracle/routed_price_oracle.js';
 import { startEpochProofs } from './prover/index.js';
 import { RelayerTelemetry } from './relayer_telemetry.js';
 import { createEphemeralSigner, hasSignerKey, loadSigner } from './signers/index.js';
@@ -138,7 +138,7 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
   const currentServices: Array<{ stop(): Promise<void> }> = [];
   try {
     state = await openSqliteStateStore(currentStatePath, identity(manifest.current));
-    const priceOracle = await UsdPeggedPriceOracle.create(publicClient, { chainId, tokens: [] });
+    const priceOracle = new RoutedPriceOracle(publicClient, chainId);
     console.log(
       [
         `oxide-relayer starting label=${manifest.current.label}`,
