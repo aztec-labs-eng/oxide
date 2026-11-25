@@ -328,12 +328,31 @@ const appRelease = (deploymentId: string, label: string, values: Json = {}) =>
     nameRegistry: hex('d', 40),
     features: { 'fea-sky': { project: 'sky' } },
     label,
-    revisions: [{ updatedAt: 'zero', gitSha: 'sha-0', nameRegistry: hex('e', 40) }],
+    revisions: [],
     ...values,
   }) as unknown as PublicRelease;
 
 test('a bridge view keeps the ID, the label, the shared bridge fields and the keyed bridges, and drops the app fields', () => {
-  assert.deepEqual(bridgeView(appRelease('dep-v9', 'v1.0.0')), {
+  const revisions = [
+    { updatedAt: 'zero', gitSha: 'sha-0', nameRegistry: hex('e', 40) },
+    {
+      updatedAt: 'one',
+      gitSha: 'sha-1',
+      operationExecutor: hex('c', 40),
+      bridges: [{ bridgeId: 'brg-v7', key: 'dai', depositSIPAImplementation: hex('8', 40) }],
+    },
+    {
+      updatedAt: 'two',
+      gitSha: 'sha-2',
+      nameRegistry: hex('f', 40),
+      portalOwner: hex('5', 40),
+      bridges: [
+        { bridgeId: 'brg-v7', key: 'dai', stablecoinWithdrawalExecutor: hex('2', 40) },
+        { bridgeId: 'brg-v8', key: 'susds', depositSIPAImplementation: hex('7', 40) },
+      ],
+    },
+  ];
+  assert.deepEqual(bridgeView(appRelease('dep-v9', 'v1.0.0', { revisions })), {
     deploymentId: 'dep-v9',
     deploymentType: 'oxide-app',
     gitSha: 'a'.repeat(40),
@@ -343,12 +362,21 @@ test('a bridge view keeps the ID, the label, the shared bridge fields and the ke
     portalOwner: hex('4', 40),
     bridges: [{ key: 'dai', bridgeId: 'brg-v7', portal: hex('3', 40) }],
     label: 'v1.0.0',
+    // A revision that changed only app fields is left out, and so is a bridge that changed only app fields.
+    revisions: [
+      {
+        updatedAt: 'two',
+        gitSha: 'sha-2',
+        portalOwner: hex('5', 40),
+        bridges: [{ bridgeId: 'brg-v7', key: 'dai', stablecoinWithdrawalExecutor: hex('2', 40) }],
+      },
+    ],
   });
 });
 
-test('the bridges file keeps the label of each app release, and records what a republication overwrote', () => {
-  const first = upsertBridgeView(empty, bridgeView(appRelease('dep-v9', 'v1.0.0')));
-  const second = upsertBridgeView(first, bridgeView(appRelease('dep-v10', 'v1.0.1')));
+test('the bridges file keeps the label of each app release, and a republication replaces its view', () => {
+  const first = upsertBridgeView(empty, bridgeView(appRelease('dep-v9', 'v1.0.0'))).releases;
+  const second = upsertBridgeView(first, bridgeView(appRelease('dep-v10', 'v1.0.1'))).releases;
   assert.deepEqual(
     second.deployments.map(item => [item.deploymentId, item.label]),
     [
@@ -356,15 +384,11 @@ test('the bridges file keeps the label of each app release, and records what a r
       ['dep-v10', 'v1.0.1'],
     ],
   );
-  const moved = upsertBridgeView(
-    second,
-    bridgeView(
-      appRelease('dep-v9', 'v1.0.0', { updatedAt: 'later', gitSha: 'b'.repeat(40), portalOwner: hex('5', 40) }),
-    ),
-  );
-  assert.deepEqual(moved.deployments[0]!.revisions, [
-    { updatedAt: 'first', gitSha: 'a'.repeat(40), portalOwner: hex('4', 40) },
-  ]);
+  const later = bridgeView(appRelease('dep-v9', 'v1.0.0', { updatedAt: 'later', portalOwner: hex('5', 40) }));
+  assert.deepEqual(upsertBridgeView(second, later), {
+    releases: { schemaVersion: '5', deployments: [later, second.deployments[1]] },
+    view: later,
+  });
   assert.throws(
     () => upsertBridgeView(second, bridgeView(appRelease('dep-v11', 'v1.0.1'))),
     /already lists label v1.0.1 for another deployment/,
@@ -377,6 +401,42 @@ test('the bridges file keeps the label of each app release, and records what a r
       ),
     /lists bridge deployments, so it cannot mirror the app list/,
   );
+});
+
+test('republishing an entry composed before the backfilled fields keeps the stored values in their places', () => {
+  const bridge = {
+    key: 'dai',
+    bridgeId: 'brg-v7',
+    underlying: hex('5', 40),
+    portal: hex('3', 40),
+    l2Token: hex('2', 64),
+  };
+  // As the backfill stores it: each value after the field it describes.
+  const backfilledBridge = {
+    key: 'dai',
+    bridgeId: 'brg-v7',
+    underlying: hex('5', 40),
+    underlyingCodeHash: hex('c', 64),
+    portal: hex('3', 40),
+    portalCodeHash: hex('a', 64),
+    l2Token: hex('2', 64),
+  };
+  const backfilled = bridgeView(appRelease('dep-v9', 'v1.0.0', { bridges: [backfilledBridge] }));
+  const { portalOwner: _owner, ...older } = appRelease('dep-v9', 'v1.0.0', { updatedAt: 'later', bridges: [bridge] });
+  const stored = upsertBridgeView(empty, backfilled).releases;
+  const republished = upsertBridgeView(stored, bridgeView(older as unknown as PublicRelease)).view;
+  assert.equal(JSON.stringify(republished), JSON.stringify({ ...backfilled, updatedAt: 'later' }));
+  // A newly composed entry names its own values.
+  const composed = bridgeView(
+    appRelease('dep-v9', 'v1.0.0', {
+      portalOwner: hex('5', 40),
+      bridges: [{ ...bridge, portalCodeHash: hex('b', 64) }],
+    }),
+  ) as unknown as { portalOwner: string; bridges: Json[] };
+  const { view } = upsertBridgeView(stored, composed as unknown as PublicRelease);
+  assert.equal(view.portalOwner, hex('5', 40));
+  assert.equal((view.bridges[0] as unknown as Json).portalCodeHash, hex('b', 64));
+  assert.equal((view.bridges[0] as unknown as Json).underlyingCodeHash, hex('c', 64));
 });
 
 // The command against a fake S3: an app deployment mirrors its bridge view to the bridges files.

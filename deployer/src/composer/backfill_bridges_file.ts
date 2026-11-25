@@ -3,13 +3,14 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { output, record, requireValue, stringField } from '../lib/commands.js';
-import { deployEnvironment } from '../lib/environment.js';
+import { type ChainIdentity, deployEnvironment } from '../lib/environment.js';
 import { l1Rpc } from '../lib/l2.js';
 import { upgradeEntry } from './compose_deployment.js';
 import {
   type PublicRelease,
   type PublicReleases,
   bridgeView,
+  insertAfter,
   publicReleasePrefix,
   readPublic,
   upsertBridgeView,
@@ -23,14 +24,6 @@ export type ChainReader = { codeHash(address: string): string; owner(contract: s
 
 const address = /^0x[0-9a-fA-F]{40}$/;
 const emptyCodeHash = '0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470';
-
-// Inserts `name` after `anchor`, or at the end when `anchor` is absent.
-function insertAfter(value: Json, anchor: string, name: string, field: unknown): Json {
-  if (!(anchor in value)) return { ...value, [name]: field };
-  return Object.fromEntries(
-    Object.entries(value).flatMap(entry => (entry[0] === anchor ? [entry, [name, field]] : [entry])),
-  );
-}
 
 // The bridge view of every deployment in an app release list. A release that the publisher wrote before the bridges
 // file existed lacks the Portal owner and the two code hashes, so the backfill reads them from the chain. A
@@ -64,7 +57,15 @@ export function backfillBridgeViews(apps: unknown, read: ChainReader): PublicRel
   });
 }
 
-export function castReader(rpc: string): ChainReader {
+// Reads the environment's L1 through `cast`. It fails unless the RPC serves that chain, so a wrong RPC cannot fill a
+// release with another chain's values.
+export function castReader(rpc: string, chain: ChainIdentity): ChainReader {
+  requireValue(
+    output('cast', ['chain-id', '--rpc-url', rpc]) === String(chain.chainId) &&
+      output('cast', ['block', '0', '--field', 'hash', '--rpc-url', rpc]).toLowerCase() ===
+        chain.genesisHash.toLowerCase(),
+    'L1 network differs from the environment chain',
+  );
   return {
     codeHash: at => {
       const hash = output('cast', ['codehash', stringField(at, 'address', address), '--rpc-url', rpc]).toLowerCase();
@@ -100,13 +101,13 @@ export async function backfillBridgesFile(args: string[]): Promise<void> {
     const appReleases = readPublic(bucket, `${apps}/releases.json`, site.region, file('apps'));
     requireValue(appReleases, `${apps}/releases.json does not exist`);
     const appCurrent = readPublic(bucket, `${apps}/current.json`, site.region, file('apps-current'));
-    const views = backfillBridgeViews(appReleases.value, castReader(l1Rpc()));
+    const views = backfillBridgeViews(appReleases.value, castReader(l1Rpc(), site.chain));
     const releasesKey = `${bridges}/releases.json`;
     const currentKey = `${bridges}/current.json`;
     const beforeReleases = readPublic(bucket, releasesKey, site.region, file('bridges'));
     const beforeCurrent = readPublic(bucket, currentKey, site.region, file('bridges-current'));
     const releases: PublicReleases = views.reduce<PublicReleases>(
-      (document, view) => upsertBridgeView(document, view),
+      (document, view) => upsertBridgeView(document, view).releases,
       (beforeReleases?.value as PublicReleases | undefined) ?? { schemaVersion: '5', deployments: [] },
     );
     const currentId = appCurrent

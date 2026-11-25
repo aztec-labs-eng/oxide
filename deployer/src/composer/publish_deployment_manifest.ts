@@ -154,26 +154,78 @@ const appOnlyFields = new Set([
   'skyEscrowFactory',
 ]);
 
+// The fields that backfill_bridges_file reads from L1 when a release lacks them, each placed after the field it
+// describes.
+export const backfilledFields: Record<string, string> = {
+  portalOwner: 'portalFactory',
+  underlyingCodeHash: 'underlying',
+  portalCodeHash: 'portal',
+};
+
+// Puts `name` after `anchor`, or at the end when `anchor` is absent.
+export function insertAfter(
+  value: Record<string, unknown>,
+  anchor: string,
+  name: string,
+  field: unknown,
+): Record<string, unknown> {
+  if (!(anchor in value)) return { ...value, [name]: field };
+  return Object.fromEntries(
+    Object.entries(value).flatMap(entry => (entry[0] === anchor ? [entry, [name, field]] : [entry])),
+  );
+}
+
+// The view to store when a deployment's view is republished. The publisher publishes a stored catalog entry without
+// composing it again, so an entry composed before the backfilled fields existed lacks them. The view keeps each
+// backfilled value that the stored view has and the new view lacks, in its place.
+function withBackfilledFields(view: PublicRelease, stored: PublicRelease): PublicRelease {
+  type Json = Record<string, unknown>;
+  const keep = (next: Json, before: Json | undefined) =>
+    Object.entries(backfilledFields).reduce(
+      (value, [name, anchor]) =>
+        before && name in before && !(name in value) ? insertAfter(value, anchor, name, before[name]) : value,
+      next,
+    );
+  const storedBridges = stored.bridges as unknown as Json[];
+  const bridges = (view.bridges as unknown as Json[]).map((bridge, index) =>
+    keep(
+      bridge,
+      bridge.bridgeId === undefined
+        ? storedBridges[index]
+        : storedBridges.find(item => item.bridgeId === bridge.bridgeId),
+    ),
+  );
+  return { ...keep(view as unknown as Json, stored as unknown as Json), bridges } as unknown as PublicRelease;
+}
+
 // The bridge view of a published app deployment: its ID, label and bridges, and the fields its bridges share, without
 // the channel, the accounts, the names and the features. Each bridge keeps its forwarding-table row `key`. A reader of
 // the bridges alone, such as a root in another repository that reuses the Portals, finds each deployment under the
-// same ID and label as in apps/.
+// same ID and label as in apps/. Its revisions are those of the app release without those fields; a revision that
+// changed only them is left out.
 export function bridgeView(release: PublicRelease): PublicRelease {
-  const keep = (value: Record<string, unknown>) =>
-    Object.fromEntries(Object.entries(value).filter(([name]) => !appOnlyFields.has(name)));
-  return Object.fromEntries(
-    Object.entries(withoutWarnings(release)).flatMap(([name, value]) =>
-      appOnlyFields.has(name) || name === 'revisions'
-        ? []
-        : [[name, name === 'bridges' ? (value as Record<string, unknown>[]).map(keep) : value]],
-    ),
-  ) as unknown as PublicRelease;
+  type Json = Record<string, unknown>;
+  const keep = (value: Json) => Object.fromEntries(Object.entries(value).filter(([name]) => !appOnlyFields.has(name)));
+  const changes = (value: Json, labels: string[]) => Object.keys(value).some(name => !labels.includes(name));
+  const { revisions = [], ...current } = withoutWarnings(release) as unknown as Json & { revisions?: Json[] };
+  const view = keep(current);
+  view.bridges = (view.bridges as Json[]).map(keep);
+  view.revisions = revisions.flatMap(revision => {
+    const { bridges = [], ...fields } = keep(revision) as Json & { bridges?: Json[] };
+    const changed = bridges.map(keep).filter(bridge => changes(bridge, ['bridgeId', 'key']));
+    const kept = changed.length ? { ...fields, bridges: changed } : fields;
+    return changes(kept, ['updatedAt', 'gitSha']) ? [kept] : [];
+  });
+  return view as unknown as PublicRelease;
 }
 
-// Adds or replaces the bridge view of one app deployment in the bridges file. The view keeps the label of its app
-// release. Its revisions keep the values that each republication overwrote or removed. A bridges file that lists bridge
-// deployments cannot also mirror the app list, because the two number their labels apart.
-export function upsertBridgeView(value: unknown, view: PublicRelease): PublicReleases {
+// Adds or replaces the bridge view of one app deployment in the bridges file, and returns the view it stored. The view
+// keeps the label of its app release. A bridges file that lists bridge deployments cannot also mirror the app list,
+// because the two number their labels apart.
+export function upsertBridgeView(
+  value: unknown,
+  view: PublicRelease,
+): { releases: PublicReleases; view: PublicRelease } {
   const document = record(value, 'bridge releases');
   storedSchema(document, 'bridge releases');
   const deployments = document.deployments;
@@ -190,10 +242,10 @@ export function upsertBridgeView(value: unknown, view: PublicRelease): PublicRel
     `the bridges file already lists label ${view.label} for another deployment`,
   );
   const index = views.findIndex(stored => stored.deploymentId === view.deploymentId);
-  const next = nextRelease(index === -1 ? undefined : views[index], view as unknown as Entry, view.label);
+  const next = index === -1 ? view : withBackfilledFields(view, views[index]!);
   if (index === -1) views.push(next);
   else views[index] = next;
-  return { schemaVersion: '5', deployments: views.sort(byDeploymentId) };
+  return { releases: { schemaVersion: '5', deployments: views.sort(byDeploymentId) }, view: next };
 }
 
 export function upsertRelease(
@@ -355,9 +407,9 @@ export function publishDeploymentManifest(args: string[]): void {
     if (isApp(entry)) {
       let view: PublicRelease | undefined;
       plan(`${bridgesPrefix}/releases.json`, 'bridge releases', before => {
-        const views = upsertBridgeView(before ?? { schemaVersion: '5', deployments: [] }, bridgeView(release!));
-        view = views.deployments.find(item => item.deploymentId === entry.deploymentId);
-        return views;
+        const result = upsertBridgeView(before ?? { schemaVersion: '5', deployments: [] }, bridgeView(release!));
+        view = result.view;
+        return result.releases;
       });
       plan(`${bridgesPrefix}/current.json`, 'bridge current', () => view);
     } else {
