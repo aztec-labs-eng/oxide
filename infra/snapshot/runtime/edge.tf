@@ -9,6 +9,38 @@ locals {
   zone_id       = data.aws_ssm_parameter.zone_id.insecure_value
   public_domain = "${var.host_label}.${local.domain}"
   origin_domain = "${var.host_label}-origin.${local.domain}"
+
+  # The origin answers every origin (`Access-Control-Allow-Origin: *`), so the edge blocks do the same. Without these
+  # headers a browser hides the status of a block, and Safari reports `TypeError: Load failed`.
+  waf_cors_headers = {
+    "access-control-allow-origin"  = "*"
+    "access-control-allow-methods" = "GET, POST, OPTIONS"
+    "access-control-allow-headers" = "content-type"
+  }
+  # Every rule of AWSManagedRulesCommonRuleSet that blocks. A managed group takes no custom response as a whole, so each
+  # rule needs its own override. The two rules that the group overrides to count are not in this list.
+  waf_common_blocking_rules = [
+    "UserAgent_BadBots_HEADER",
+    "SizeRestrictions_QUERYSTRING",
+    "SizeRestrictions_Cookie_HEADER",
+    "SizeRestrictions_URIPATH",
+    "EC2MetaDataSSRF_BODY",
+    "EC2MetaDataSSRF_COOKIE",
+    "EC2MetaDataSSRF_URIPATH",
+    "EC2MetaDataSSRF_QUERYARGUMENTS",
+    "GenericLFI_QUERYARGUMENTS",
+    "GenericLFI_URIPATH",
+    "GenericLFI_BODY",
+    "RestrictedExtensions_URIPATH",
+    "RestrictedExtensions_QUERYARGUMENTS",
+    "GenericRFI_QUERYARGUMENTS",
+    "GenericRFI_BODY",
+    "GenericRFI_URIPATH",
+    "CrossSiteScripting_COOKIE",
+    "CrossSiteScripting_QUERYARGUMENTS",
+    "CrossSiteScripting_BODY",
+    "CrossSiteScripting_URIPATH",
+  ]
 }
 
 # Any CloudFront distribution can reach the ALB, so the ALB forwards only requests with this distribution's secret header.
@@ -126,11 +158,28 @@ resource "aws_wafv2_web_acl" "edge" {
       }
     }
   }
+  custom_response_body {
+    key          = "blocked"
+    content_type = "APPLICATION_JSON"
+    content      = jsonencode({ jsonrpc = "2.0", id = null, error = { code = -32000, message = "Blocked by the edge firewall" } })
+  }
   rule {
     name     = "body-size"
     priority = 0
     action {
-      block {}
+      block {
+        custom_response {
+          response_code            = 413
+          custom_response_body_key = "blocked"
+          dynamic "response_header" {
+            for_each = local.waf_cors_headers
+            content {
+              name  = response_header.key
+              value = response_header.value
+            }
+          }
+        }
+      }
     }
     statement {
       size_constraint_statement {
@@ -157,12 +206,42 @@ resource "aws_wafv2_web_acl" "edge" {
     name     = "ip-rate"
     priority = 1
     action {
-      block {}
+      block {
+        custom_response {
+          response_code            = 429
+          custom_response_body_key = "blocked"
+          dynamic "response_header" {
+            for_each = local.waf_cors_headers
+            content {
+              name  = response_header.key
+              value = response_header.value
+            }
+          }
+        }
+      }
     }
     statement {
       rate_based_statement {
         aggregate_key_type = "IP"
         limit              = var.waf_ip_rate_limit
+        # A preflight precedes each browser request, so the limit would count each call twice.
+        scope_down_statement {
+          not_statement {
+            statement {
+              byte_match_statement {
+                search_string         = "OPTIONS"
+                positional_constraint = "EXACTLY"
+                field_to_match {
+                  method {}
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+              }
+            }
+          }
+        }
       }
     }
     visibility_config {
@@ -194,6 +273,27 @@ resource "aws_wafv2_web_acl" "edge" {
           name = "NoUserAgent_HEADER"
           action_to_use {
             count {}
+          }
+        }
+        dynamic "rule_action_override" {
+          for_each = local.waf_common_blocking_rules
+          content {
+            name = rule_action_override.value
+            action_to_use {
+              block {
+                custom_response {
+                  response_code            = 403
+                  custom_response_body_key = "blocked"
+                  dynamic "response_header" {
+                    for_each = local.waf_cors_headers
+                    content {
+                      name  = response_header.key
+                      value = response_header.value
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
