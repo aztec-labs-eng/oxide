@@ -1248,7 +1248,9 @@ const composeUsage =
   '--name-core NAME_CORE_REF --forwarding-table FORWARDING_TABLE_REF --operator OPERATOR_REF] ' +
   '[--features FEATURE_REFS_JSON] [--smoke SMOKE_EVIDENCE_JSON | --run-smoke SMOKE_OUT_DIR]';
 
-export async function composeDeployment(args: string[]): Promise<void> {
+const composeOperations = { s3Store, cleanCommit, liveChecks, run, verifySmokeEvidence, liveSmoke };
+
+export async function composeDeployment(args: string[], operations = composeOperations): Promise<void> {
   const [mode, deploymentId, type, directory, bucket, ...flags] = args;
   requireValue((mode === 'plan' || mode === 'publish') && deploymentId && type && directory && bucket, composeUsage);
   const files: Partial<Record<(typeof refFlags)[keyof typeof refFlags] | 'smoke' | 'run-smoke', string>> = {};
@@ -1284,8 +1286,8 @@ export async function composeDeployment(args: string[]): Promise<void> {
     },
     environment,
   );
-  const gitSha = mode === 'publish' ? cleanCommit() : output('git', ['rev-parse', 'HEAD']);
-  const store = s3Store(bucket, environment);
+  const gitSha = mode === 'publish' ? operations.cleanCommit() : output('git', ['rev-parse', 'HEAD']);
+  const store = operations.s3Store(bucket, environment);
   const records = resolveRecords(request, store);
   const served = smokeBridge(records);
   const serving = await servingRelayer(store, {
@@ -1300,9 +1302,9 @@ export async function composeDeployment(args: string[]): Promise<void> {
     mode === 'plan' || !needsSmoke || smoke || smokeDirectory,
     'the entry needs fresh smoke evidence; give --run-smoke or pass evidence with --smoke',
   );
-  const live = await liveChecks(records, store, smoke, needsSmoke);
+  const live = await operations.liveChecks(records, store, smoke, needsSmoke);
   if (needsSmoke && !smoke && smokeDirectory) {
-    run(
+    operations.run(
       'bash',
       [
         path.join(root, 'deployer/bash/composer/run_smoke.sh'),
@@ -1319,8 +1321,8 @@ export async function composeDeployment(args: string[]): Promise<void> {
     const evidenceFile = path.join(smokeDirectory, 'smoke-evidence.json');
     smoke = record(parseJson(readFileSync(evidenceFile), evidenceFile), 'smoke evidence');
     const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
-    await verifySmokeEvidence(records, smoke, rpc);
-    await liveSmoke(records, rpc, smoke, live.warnings);
+    await operations.verifySmokeEvidence(records, smoke, rpc);
+    await operations.liveSmoke(records, rpc, smoke, live.warnings);
   }
   const now = new Date().toISOString();
   const entry = buildEntry(records, live, { gitSha, deployedAt: now, updatedAt: now });
