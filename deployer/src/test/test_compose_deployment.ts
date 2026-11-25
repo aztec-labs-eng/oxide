@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
+import { bridgeDeployments } from '../composer/bridge_deployments.js';
 import {
   type ComposeRequest,
   buildEntry,
@@ -262,6 +263,7 @@ test('an app entry has the ordered public field list, with a list of bridges', (
     'rollupVersion',
     'teeRegistry',
     'portalFactory',
+    'portalOwner',
     'certManager',
     'nitroValidator',
     'pcr0',
@@ -300,7 +302,9 @@ test('an app entry has the ordered public field list, with a list of bridges', (
     'deployedAtBlock',
     'token',
     'underlying',
+    'underlyingCodeHash',
     'portal',
+    'portalCodeHash',
     'l2Token',
     'l2TokenImmutables',
     'fpcFunder',
@@ -326,6 +330,10 @@ test('an app entry has the ordered public field list, with a list of bridges', (
   assert.equal(bridge!.token, hex('5', 40));
   assert.equal(bridge!.underlying, hex('5', 40));
   assert.equal(bridge!.withdrawalSubsidy, records.bridges[0]!.bridge.withdrawalSubsidy);
+  // The inputs that a root which reuses this Portal needs: its code hash, the underlying's code hash and the owner.
+  assert.equal(bridge!.portalCodeHash, records.bridges[0]!.bridge.portalDeployment.codeHash);
+  assert.equal(bridge!.underlyingCodeHash, seed.underlyingCodeHash);
+  assert.equal(entry.portalOwner, records.bridgeFactory.owner);
   assert.equal(entry.sipaRecoveryProtocol, 'account');
   assert.equal(entry.forwardingTable, tableAddress);
   assert.equal(entry.feeToken, seed.underlyingAddress);
@@ -360,15 +368,53 @@ test('an app entry names the zero address for a name-core revision without an ad
 
 test('a bridge entry stops at its bridges, and a channel adds only the channel fields', () => {
   const { store, request } = fixture();
-  const bridge = buildEntry(resolveRecords(bridgeRequest(request), store), live, meta) as Json;
+  const records = resolveRecords(bridgeRequest(request), store);
+  const bridge = buildEntry(records, live, meta) as Json;
   assert.equal(bridge.deploymentType, 'oxide-bridge');
   assert.equal(Object.keys(bridge).at(-1), 'bridges');
   assert.equal(((bridge.bridges as Json[])[0] as Json).key, undefined);
+  // A bridge entry carries what a root that reuses its Portal needs.
+  assert.equal(((bridge.bridges as Json[])[0] as Json).portalCodeHash, records.bridges[0]!.bridge.portalDeployment.codeHash);
+  assert.equal(((bridge.bridges as Json[])[0] as Json).underlyingCodeHash, seed.underlyingCodeHash);
+  assert.equal(bridge.portalOwner, records.bridgeFactory.owner);
   assert.equal(bridge.operationExecutor, undefined);
   const withChannel = buildEntry(resolveRecords(bridgeRequest(request, request.channel), store), live, meta) as Json;
   assert.equal(Object.keys(withChannel).at(-1), 'withdrawalProtocol');
   assert.equal(withChannel.operationExecutor, hex('B', 40));
   assert.equal(withChannel.nameRegistry, undefined);
+});
+
+test('the bridges of an app deployment become bridge deployments with no channel', () => {
+  const { store, request, bridgeRef, fleetRef } = fixture();
+  const records = resolveRecords(request, store);
+  publishEntry(store, planEntry(store, records, buildEntry(records, live, meta)));
+  const [deployment, ...others] = bridgeDeployments(store, 'dep-v7');
+  assert.equal(others.length, 0);
+  assert.deepEqual(deployment, {
+    deploymentId: 'dep-brg-dai-v7',
+    bridgeId: 'brg-dai-v7',
+    bridgeReference: JSON.stringify(bridgeRef),
+    fleetReference: JSON.stringify(fleetRef),
+  });
+  // The request composes an oxide-bridge entry of that bridge, without the channel of the app.
+  const bridgeOnly = parseRequest(
+    deployment!.deploymentId,
+    'oxide-bridge',
+    { bridge: JSON.parse(deployment!.bridgeReference), fleet: JSON.parse(deployment!.fleetReference) } as never,
+    'dev',
+  );
+  const entry = buildEntry(resolveRecords(bridgeOnly, store), live, meta) as Json;
+  assert.equal(entry.deploymentType, 'oxide-bridge');
+  assert.equal(entry.withdrawalProtocol, undefined);
+  assert.equal(((entry.bridges as Json[])[0] as Json).portal, records.bridges[0]!.bridge.portal);
+  assert.throws(() => bridgeDeployments(store, 'dep-v8'), /dep-v8 has no composed entry/);
+});
+
+test('only an app deployment has bridges to publish as bridge deployments', () => {
+  const { store, request } = fixture();
+  const records = resolveRecords(bridgeRequest(request), store);
+  publishEntry(store, planEntry(store, records, buildEntry(records, live, meta)));
+  assert.throws(() => bridgeDeployments(store, 'dep-v7'), /dep-v7 is not an app deployment/);
 });
 
 test('a schema 4 entry reads as one bridge', () => {

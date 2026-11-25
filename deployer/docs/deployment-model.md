@@ -206,6 +206,8 @@ https://<domain>/v<major>/<environment>/
 - So a deployment ID changes only when a Portal would move or leave, because that needs a migration. A new forwarding table or a new channel is a revision of the same deployment.
 - A new revision of a deployment replaces its object in each public file. The object keeps the earlier values in `revisions`, oldest first. Each revision holds the `updatedAt` and `gitSha` of the replaced object and the values that the new revision overwrote or removed, in the shape of the entry. A changed bridge holds its `bridgeId`, and its `key` when it has one. Added values are not recorded, so a revision that only adds values does not add an item. The publisher compares each new object with the stored public object, so a catalog revision that was not published is merged into the next one.
 - Apps are meant to read `apps/current.json`; that is not wired up yet.
+- Each deployment names `portalOwner`, the owner of its PortalFactory. Each bridge names `portalCodeHash`, the runtime code hash of its Portal, and `underlyingCodeHash`. A root in another repository that reuses a Portal reads these values from `bridges/releases.json`.
+- To list the bridges of an app deployment in `bridges/`, run `bridges-file-publish.yml` with the app deployment ID. For each bridge, the run composes one oxide-bridge deployment, `dep-<bridge ID>`, with the fleet that the app pins and no channel, and publishes it. It does not change `releases.json`, and it deploys nothing.
 - Backfilled history in `apps/releases.json` has a `legacySource` and uses its deployment ID as its label. It preserves earlier Portals for migration and does not consume a release version. The first new app in a major path is `v<major>.0.0`.
 
 ## One run
