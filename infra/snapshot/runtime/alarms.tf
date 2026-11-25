@@ -81,10 +81,12 @@ resource "aws_cloudwatch_metric_alarm" "target_5xx" {
 # CloudFront and CLOUDFRONT-scope WAF metrics exist only in us-east-1, the region of this stack (see var.aws_region).
 # The wallet caps a request body at 60,000 bytes, below the body-size rule, so any block of that rule is a signal.
 locals {
+  # Indexed by rule name, so a renamed or removed rule fails the plan.
+  waf_rule_metrics = { for r in aws_wafv2_web_acl.edge.rule : r.name => r.visibility_config[0].metric_name }
   waf_blocked_rules = {
-    body-size = { threshold = 0, rule = "${local.name}-body-size", description = "The body-size rule blocked a request. The wallet caps bodies below the limit, so find the client that sends an oversize body." }
-    ip-rate   = { threshold = var.waf_ip_rate_alarm_count, rule = "${local.name}-ip-rate", description = "The ip-rate rule blocked many requests. Check the sampled requests of the web ACL for a client over the rate limit." }
-    common    = { threshold = var.waf_common_alarm_count, rule = "${local.name}-common", description = "The aws-common managed rule group blocked many requests. Check the sampled requests of the web ACL for a legitimate call that a rule rejects." }
+    body-size = { threshold = 0, rule = local.waf_rule_metrics["body-size"], description = "The body-size rule blocked a request. The wallet caps bodies below the limit, so find the client that sends an oversize body." }
+    ip-rate   = { threshold = var.waf_ip_rate_alarm_count, rule = local.waf_rule_metrics["ip-rate"], description = "The ip-rate rule blocked many requests. Check the sampled requests of the web ACL for a client over the rate limit." }
+    common    = { threshold = var.waf_common_alarm_count, rule = local.waf_rule_metrics["aws-common"], description = "The aws-common managed rule group blocked many requests. Check the sampled requests of the web ACL for a legitimate call that a rule rejects." }
   }
 }
 resource "aws_cloudwatch_metric_alarm" "waf_blocked" {
