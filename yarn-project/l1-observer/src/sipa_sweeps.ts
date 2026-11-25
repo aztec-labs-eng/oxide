@@ -4,7 +4,13 @@ import { createLogger } from '@aztec-labs/foundation/log';
 import { DepositSubsidyAbi } from '@oxide/l1-contracts/abis/DepositSubsidy.js';
 import { ISIPAFactoryAbi } from '@oxide/l1-contracts/abis/ISIPAFactory.js';
 import { SIPAAbi } from '@oxide/l1-contracts/abis/SIPA.js';
-import { depositPayoutPerSentFor, depositPayoutTokenFor } from '@oxide/l1-contracts/deposit_tokens.js';
+import {
+  MAINNET_CHAIN_ID,
+  NATIVE_ETH,
+  depositPayoutPerSentFor,
+  depositPayoutTokenFor,
+  depositTokenBalanceRead,
+} from '@oxide/l1-contracts/deposit_tokens.js';
 import { readForwardingTableRow } from '@oxide/l1-contracts/forwarding_table.js';
 import { predictSIPA } from '@oxide/l1-contracts/sipa_factory.js';
 import {
@@ -24,7 +30,6 @@ import {
   ContractFunctionZeroDataError,
   ExecutionRevertedError,
   type PublicClient,
-  erc20Abi,
   getAddress,
 } from 'viem';
 
@@ -176,7 +181,8 @@ async function recordOperation(
     ignoreSweep(broadcast, sweep, { event: 'sipa_sweep_foreign', why: 'is not for a SIPA of a manifest entry' });
     return;
   }
-  if (!(await hasCode(client, sweep.token))) {
+  const sweepsMainnetEth = entry.chainId === MAINNET_CHAIN_ID && isNativeEth(sweep.token);
+  if (!sweepsMainnetEth && !(await hasCode(client, sweep.token))) {
     ignoreSweep(broadcast, sweep, { event: 'sipa_sweep_token_without_code', why: 'names a token without code' });
     return;
   }
@@ -368,7 +374,7 @@ async function settleRows(args: {
   const { client, state } = args;
   const balances = await multicallInChunks<bigint>(
     client,
-    state.rows.map(row => ({ address: row.token, abi: erc20Abi, functionName: 'balanceOf', args: [row.sipa] })),
+    state.rows.map(row => depositTokenBalanceRead(EthAddress.fromString(row.token), EthAddress.fromString(row.sipa))),
   );
   const candidates = state.rows.filter((row, index) => row.status !== 'stranded' && aboveFee(row, balances[index]));
   const context: SettleContext = {
@@ -379,6 +385,10 @@ async function settleRows(args: {
   };
   state.rows = state.rows.filter((row, index) => keepRow(row, balances[index], context));
   return context.failures;
+}
+
+function isNativeEth(token: string): boolean {
+  return sameAddress(token, NATIVE_ETH.toString());
 }
 
 function aboveFee(row: SipaSweepRow, balance: ReadResult<bigint>): boolean {
