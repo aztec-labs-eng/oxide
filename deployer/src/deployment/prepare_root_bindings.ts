@@ -45,14 +45,15 @@ import {
 import { readRootState } from './root_result.js';
 
 const zeroHash = `0x${'00'.repeat(32)}`;
-const anvilKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
+// The first account of the default Anvil mnemonic. A local Anvil chain funds it.
+export const anvilKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
 
 // Compile the checked-in root with empty instance sets. This predicts only the factory, with the exact same
 // declarations, salts and inputs that the complete root uses. It is never planned or applied independently.
-export async function predictRootBindings(selectionValue: unknown, bucket: string, directory: string) {
-  const selected = rootSelection(selectionValue);
-  const factory = rootFactoryInputs(selected, bucket);
-  const common = factory.variables;
+export async function predictBridgeFactory(
+  common: ReturnType<typeof rootFactoryInputs>['variables'],
+  directory: string,
+) {
   const vars = path.join(directory, 'factory.ethpvars');
   writeFileSync(
     vars,
@@ -79,6 +80,14 @@ export async function predictRootBindings(selectionValue: unknown, bucket: strin
     frozenDepositsVerifier: bridgeFactory.frozenDepositsVerifier!.address,
     unprocessedDepositVerifier: bridgeFactory.unprocessedDepositVerifier!.address,
   };
+  return { bridgeFactory, addresses };
+}
+
+export async function predictRootBindings(selectionValue: unknown, bucket: string, directory: string) {
+  const selected = rootSelection(selectionValue);
+  const factory = rootFactoryInputs(selected, bucket);
+  const common = factory.variables;
+  const { bridgeFactory, addresses } = await predictBridgeFactory(common, directory);
   if (factory.previous) {
     const fixed = {
       portalFactory: addresses.portalFactory,

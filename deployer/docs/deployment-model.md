@@ -119,3 +119,4 @@ https://<domain>/v<major>/<environment>/
 - [Changing a deployment](changing-a-deployment.md): what a change to one unit
   does to the others.
 - [Catalog](reference/catalog.md): where records live.
+- [Local bridges](local-bridges.md): the same root on a local Aztec network.
