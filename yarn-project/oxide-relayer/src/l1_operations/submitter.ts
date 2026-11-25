@@ -21,7 +21,7 @@ import {
 } from '@oxide/oxide-client/l1_operation_quote.js';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
 
-import { type FeeValuesEIP1559, type Hex, type PublicClient, type TransactionReceipt, erc20Abi } from 'viem';
+import type { FeeValuesEIP1559, Hex, PublicClient, TransactionReceipt } from 'viem';
 
 import { CauseTransitions } from '../cause_transitions.js';
 import type { L1OperationsSubmissionConfig } from '../cli/config.js';
@@ -35,6 +35,7 @@ import {
 import { type PriceOracle, readTokenUnitsPerEth } from '../price_oracle/price_oracle.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
+import { readRecipientBalances } from './l1_operation_condition.js';
 import type { L1OperationOwnership } from './l1_operation_router.js';
 import type { L1OperationScreener } from './l1_operation_screener.js';
 import type { WithdrawalCompletion } from './withdrawal_completion.js';
@@ -579,12 +580,7 @@ export class L1OperationSubmitter {
       return false;
     }
     try {
-      const balance = await this.deps.client.readContract({
-        address: operation.condition.token.toString(),
-        abi: erc20Abi,
-        functionName: 'balanceOf',
-        args: [operation.condition.recipient.toString()],
-      });
+      const [{ balance }] = await readRecipientBalances(this.deps.client, [operation.condition]);
       return balance === 0n;
     } catch (err) {
       // A failed read returns false, so the operation keeps its revert backoff.

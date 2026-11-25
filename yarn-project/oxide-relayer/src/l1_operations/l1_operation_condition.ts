@@ -1,35 +1,19 @@
-import { EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { chunk } from '@aztec-labs/foundation/collection';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 
-import { TestERC20Abi, classifyL1Operation } from '@oxide/l1-contracts';
+import { classifyL1Operation } from '@oxide/l1-contracts';
+import { MULTICALL3_ADDRESS } from '@oxide/l1-contracts/sipa_sweep_operation.js';
 import { L1OperationConditionKind } from '@oxide/oxide-lib/l1_operation_calldata.js';
-import { addressKey } from '@oxide/watcher-lib/address-key';
-import type { CursorStore } from '@oxide/watcher-lib/cursor';
-import { type TransferEvent, TransferIngester } from '@oxide/watcher-lib/ingester';
 
-import type { PublicClient } from 'viem';
+import { type ContractFunctionParameters, type PublicClient, erc20Abi, parseAbi } from 'viem';
 
 import type { RelayerTelemetry } from '../relayer_telemetry.js';
-import {
-  type L1LogCursor,
-  LogCursorSources,
-  type PendingL1Operation,
-  type StateStore,
-  type WaitingBalanceOperation,
-} from '../state/types.js';
+import type { PendingL1Operation, StateStore, WaitingBalanceOperation } from '../state/types.js';
 import type { WithdrawalCompletion } from './withdrawal_completion.js';
 
 export interface BalanceWatcherDeps {
   publicClient: PublicClient;
   store: StateStore;
-  /**
-   * Tokens whose `Transfer` logs are ingested, read on each poll. The syncer only stores Balance operations naming one
-   * of them.
-   */
-  tokens: () => readonly EthAddress[];
-  /** Max blocks per `eth_getLogs` call. */
-  logWindow: bigint;
-  maxReorgDepth?: bigint;
   /** Age from `created_at` after which a waiting operation is dropped. */
   maxAgeMs: number;
   telemetry?: RelayerTelemetry;
@@ -44,42 +28,29 @@ export class BalanceWatcher {
     this.log = deps.logger ?? createLogger('oxide-relayer:l1-operation-balance-watcher');
   }
 
-  /** Returns how many waiting operations this poll woke. */
+  /** Reads every waiting balance. Returns how many operations this poll woke. */
   async runOnce(): Promise<number> {
     await this.#dropExpired();
-    const waiting = await this.deps.store.listWaitingL1Operations(L1OperationConditionKind.Balance, 1);
+    const waiting = await this.#waitingBalanceOperations();
     if (waiting.length === 0) {
-      await this.deps.store.deleteL1Cursor(this.#cursorKey());
       return 0;
     }
-
-    const { number: chainTip, hash: chainTipHash } = await this.deps.publicClient.getBlock({ blockTag: 'latest' });
-    const cursorStore = this.#cursorStore();
-    const hasCursor = (await cursorStore.get()) !== undefined;
-    // Without a cursor, no earlier transfer was ingested, so a balance read is necessary for every waiting operation.
-    const toCheck = hasCursor
-      ? await this.deps.store.listUncheckedBalanceOperations(50)
-      : await this.#waitingBalanceOperations();
-    const markedByBalance = await this.#readBalances(toCheck, chainTip);
-    if (!hasCursor) {
-      await cursorStore.set({ block: chainTip, hash: chainTipHash });
+    const reads = await readRecipientBalances(this.deps.publicClient, waiting);
+    const failedReads = reads.filter(read => read.balance === undefined).length;
+    if (failedReads > 0) {
+      this.log.warn('Balance reads failed; their operations keep waiting', {
+        event: 'l1_operation_condition_read_failed',
+        count: failedReads,
+      });
     }
-
-    let markedByTransfer = 0;
-    const ingester = new TransferIngester({
-      publicClient: this.deps.publicClient,
-      cursorStore,
-      tokens: [...this.deps.tokens()],
-      window: this.deps.logWindow,
-      maxReorgDepth: this.deps.maxReorgDepth,
-      log: this.log,
-      onEvents: async events => {
-        markedByTransfer += await this.#recordMatches(events);
-      },
-    });
-    await ingester.ingestUpTo(chainTip, chainTipHash);
-
-    return markedByBalance + markedByTransfer;
+    let markedPending = 0;
+    for (const [index, operation] of waiting.entries()) {
+      const { balance, block } = reads[index];
+      if (balance !== undefined && balance > 0n) {
+        markedPending += await this.#markPending(operation, block);
+      }
+    }
+    return markedPending;
   }
 
   async #dropExpired(): Promise<void> {
@@ -99,49 +70,6 @@ export class BalanceWatcher {
     });
   }
 
-  /** Matches a window's transfer recipients against the waiting Balance rows, one indexed lookup per token. */
-  async #recordMatches(events: TransferEvent[]): Promise<number> {
-    let markedPending = 0;
-    for (const [token, forToken] of groupByToken(events)) {
-      // A zero-value transfer funds nothing, so it marks nothing pending; anyone can forge one to any address.
-      const funding = forToken.filter(event => event.value > 0n);
-      const matched = await this.deps.store.findWaitingBalanceOperations(
-        token,
-        dedupeAddresses(funding.map(e => e.recipient)),
-      );
-      if (matched.length === 0) {
-        continue;
-      }
-      // Several operations can wait on one token and recipient, so every match for a recipient is kept.
-      const byRecipient = groupByRecipient(matched);
-      for (const event of funding) {
-        const key = addressKey(event.recipient);
-        const operations = byRecipient.get(key);
-        if (!operations) {
-          continue;
-        }
-        byRecipient.delete(key);
-        for (const operation of operations) {
-          markedPending += await this.#markPending(operation, 'transfer', event.block);
-        }
-      }
-    }
-    return markedPending;
-  }
-
-  async #readBalances(operations: WaitingBalanceOperation[], blockNumber: bigint): Promise<number> {
-    let markedPending = 0;
-    for (const operation of operations) {
-      const balance = await this.#readBalance(operation.token, operation.recipient, blockNumber);
-      await this.deps.store.markL1OperationBalanceChecked(operation.operationId);
-      if (balance === 0n) {
-        continue;
-      }
-      markedPending += await this.#markPending(operation, 'balance', blockNumber);
-    }
-    return markedPending;
-  }
-
   async #waitingBalanceOperations(): Promise<WaitingBalanceOperation[]> {
     const waiting = await this.deps.store.listWaitingL1Operations(L1OperationConditionKind.Balance);
     return waiting.map(({ operationId, condition }) => ({
@@ -151,60 +79,19 @@ export class BalanceWatcher {
     }));
   }
 
-  async #markPending(
-    operation: WaitingBalanceOperation,
-    source: 'balance' | 'transfer',
-    block?: bigint,
-  ): Promise<number> {
+  async #markPending(operation: WaitingBalanceOperation, block: bigint): Promise<number> {
     if (!(await this.deps.store.markL1OperationPending(operation.operationId))) {
       return 0;
     }
     this.log.info('L1 operation condition fired; queueing for execution', {
       event: 'l1_operation_ready',
       condition: 'balance',
-      source,
       operationId: operation.operationId,
       token: operation.token.toString().toLowerCase(),
       recipient: operation.recipient.toString().toLowerCase(),
-      ...(block === undefined ? {} : { l1Block: Number(block) }),
+      l1Block: Number(block),
     });
     return 1;
-  }
-
-  #readBalance(token: EthAddress, recipient: EthAddress, blockNumber: bigint): Promise<bigint> {
-    return this.deps.publicClient.readContract({
-      address: token.toString(),
-      abi: TestERC20Abi,
-      functionName: 'balanceOf',
-      args: [recipient.toString()],
-      blockNumber,
-    }) as Promise<bigint>;
-  }
-
-  #cursorStore(): CursorStore {
-    const key = this.#cursorKey();
-    return {
-      get: async () => {
-        const cursor = await this.deps.store.getL1Cursor(key);
-        return cursor?.blockHash ? { block: cursor.blockNumber, hash: cursor.blockHash } : undefined;
-      },
-      set: async ref => {
-        await this.deps.store.upsertL1Cursor({
-          ...key,
-          blockNumber: ref.block,
-          blockHash: ref.hash,
-          lastPolledAt: new Date(),
-        });
-      },
-    };
-  }
-
-  #cursorKey(): Pick<L1LogCursor, 'source' | 'address'> {
-    return {
-      source: LogCursorSources.l1OperationTransferDiscovery,
-      // One cursor spans every watched token, so it is keyed by the zero address rather than a token.
-      address: EthAddress.ZERO,
-    };
   }
 }
 
@@ -263,44 +150,53 @@ export class OutboxWatcher {
   }
 }
 
-/** Groups a window's events by token so each token needs one indexed lookup. */
-function groupByToken(events: TransferEvent[]): Array<[EthAddress, TransferEvent[]]> {
-  const byKey = new Map<string, { token: EthAddress; events: TransferEvent[] }>();
-  for (const event of events) {
-    const key = addressKey(event.token);
-    const entry = byKey.get(key) ?? { token: event.token, events: [] };
-    entry.events.push(event);
-    byKey.set(key, entry);
-  }
-  return [...byKey.values()].map(({ token, events: forToken }) => [token, forToken]);
+/** The most balance reads in one Multicall3 call, so each request stays small. */
+export const BALANCE_READS_PER_CALL = 500;
+
+/** Reads ERC20 balances with Multicall3. A failed read has no balance, so it does not block the others. */
+export async function readRecipientBalances(
+  client: Pick<PublicClient, 'multicall'>,
+  holdings: RecipientBalance[],
+): Promise<BalanceRead[]> {
+  const reads = await Promise.all(
+    chunk(holdings, BALANCE_READS_PER_CALL).map(holdingsInCall => readInOneCall(client, holdingsInCall)),
+  );
+  return reads.flat();
 }
 
-/**
- * Groups the waiting operations by recipient, because nothing prevents one recipient to have multiple operations
- * conditioned by it.
- */
-function groupByRecipient(operations: WaitingBalanceOperation[]): Map<string, WaitingBalanceOperation[]> {
-  const byKey = new Map<string, WaitingBalanceOperation[]>();
-  for (const operation of operations) {
-    const key = addressKey(operation.recipient);
-    const bucket = byKey.get(key);
-    if (bucket) {
-      bucket.push(operation);
-    } else {
-      byKey.set(key, [operation]);
-    }
+/** One Multicall3 call, which also reads the block number so each balance names its block. */
+async function readInOneCall(
+  client: Pick<PublicClient, 'multicall'>,
+  holdings: RecipientBalance[],
+): Promise<BalanceRead[]> {
+  const [blockRead, ...balanceReads] = await client.multicall({
+    contracts: [BLOCK_NUMBER_READ, ...holdings.map(balanceRead)],
+    allowFailure: true,
+    batchSize: 0,
+    multicallAddress: MULTICALL3_ADDRESS,
+  });
+  if (blockRead.status === 'failure') {
+    throw blockRead.error;
   }
-  return byKey;
+  const block = blockRead.result as bigint;
+  return balanceReads.map(read => ({
+    balance: read.status === 'success' ? (read.result as bigint) : undefined,
+    block,
+  }));
 }
 
-/** Dedupes by lowercased address string, keeping the first-seen `EthAddress` instance for each. */
-function dedupeAddresses(addresses: EthAddress[]): EthAddress[] {
-  const byKey = new Map<string, EthAddress>();
-  for (const address of addresses) {
-    const key = addressKey(address);
-    if (!byKey.has(key)) {
-      byKey.set(key, address);
-    }
-  }
-  return [...byKey.values()];
+const BLOCK_NUMBER_READ: ContractFunctionParameters = {
+  address: MULTICALL3_ADDRESS,
+  abi: parseAbi(['function getBlockNumber() view returns (uint256)']),
+  functionName: 'getBlockNumber',
+};
+
+function balanceRead(holding: RecipientBalance): ContractFunctionParameters {
+  const recipient = holding.recipient.toString();
+  return { address: holding.token.toString(), abi: erc20Abi, functionName: 'balanceOf', args: [recipient] };
 }
+
+type RecipientBalance = Pick<WaitingBalanceOperation, 'token' | 'recipient'>;
+
+/** A recipient's balance, and the block it was read at. A failed read has no balance. */
+type BalanceRead = { balance: bigint | undefined; block: bigint };

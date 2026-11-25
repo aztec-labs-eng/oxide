@@ -19,7 +19,6 @@ import { LogCursorSources } from './types.js';
 const BROADCASTER = AztecAddress.fromStringUnsafe(`0x${'22'.repeat(32)}`);
 const PORTAL_ADDRESS = '0x0000000000000000000000000000000000000001';
 const TOKEN = EthAddress.fromString('0x000000000000000000000000000000000000000a');
-const TOKEN_ALT = EthAddress.fromString('0x000000000000000000000000000000000000000b');
 const SIPA = EthAddress.fromString('0x0000000000000000000000000000000000000009');
 
 const CONDITION_BY_ID: Array<[Hex, L1OperationCondition]> = [
@@ -130,18 +129,6 @@ describe('SqliteStateStore', () => {
       expect(afterAdvance?.blockNumber).toBe(101n);
       expect(afterAdvance?.updatedAt).toEqual(advancePoll);
       expect(afterAdvance?.lastPolledAt).toEqual(advancePoll);
-    });
-  });
-
-  it('deletes an L1 cursor, and deleting an absent one is a no-op', async () => {
-    await withStore(async store => {
-      const key = { source: LogCursorSources.l1OperationTransferDiscovery, address: EthAddress.ZERO };
-      await store.upsertL1Cursor({ ...key, blockNumber: 42n, blockHash: `0x${'ab'.repeat(32)}` });
-
-      await store.deleteL1Cursor(key);
-      await expect(store.getL1Cursor(key)).resolves.toBeUndefined();
-
-      await expect(store.deleteL1Cursor(key)).resolves.toBeUndefined();
     });
   });
 
@@ -290,51 +277,6 @@ describe('SqliteStateStore L1 operations', () => {
       }
       await expect(store.listWaitingL1Operations(L1OperationConditionKind.Balance)).resolves.toHaveLength(1);
       await expect(store.listWaitingL1Operations(L1OperationConditionKind.MessageInOutbox)).resolves.toHaveLength(1);
-    });
-  });
-
-  it('finds a waiting Balance operation by its (token, recipient) pair only', async () => {
-    await withStore(async store => {
-      await store.upsertPendingL1Operation(WAITING_BALANCE_OPERATION);
-
-      await expect(store.findWaitingBalanceOperations(TOKEN, [SIPA])).resolves.toEqual([
-        { operationId: WAITING_BALANCE_OPERATION.operationId, token: TOKEN, recipient: SIPA },
-      ]);
-      await expect(store.findWaitingBalanceOperations(TOKEN_ALT, [SIPA])).resolves.toHaveLength(0);
-      await expect(store.findWaitingBalanceOperations(TOKEN, [EthAddress.random()])).resolves.toHaveLength(0);
-      await expect(store.findWaitingBalanceOperations(TOKEN, [])).resolves.toHaveLength(0);
-
-      // A pending operation is no longer a match: it is already queued.
-      await store.markL1OperationPending(WAITING_BALANCE_OPERATION.operationId);
-      await expect(store.findWaitingBalanceOperations(TOKEN, [SIPA])).resolves.toHaveLength(0);
-    });
-  });
-
-  it('lists a waiting Balance operation as unchecked until its one read is recorded', async () => {
-    await withStore(async store => {
-      await store.upsertPendingL1Operation(WAITING_BALANCE_OPERATION);
-
-      await expect(store.listUncheckedBalanceOperations(10)).resolves.toHaveLength(1);
-      await expect(store.listUncheckedBalanceOperations(0)).resolves.toHaveLength(0);
-
-      await store.markL1OperationBalanceChecked(WAITING_BALANCE_OPERATION.operationId);
-      await expect(store.listUncheckedBalanceOperations(10)).resolves.toHaveLength(0);
-    });
-  });
-
-  it('lists unchecked Balance operations oldest first under the per-poll limit', async () => {
-    await withStore(async store => {
-      const older = WAITING_BALANCE_OPERATION;
-      const newer = {
-        ...WAITING_BALANCE_OPERATION,
-        operationId: `0x${'00'.repeat(32)}` as const,
-        createdAt: new Date(Date.now() + 60_000),
-      };
-      await store.upsertPendingL1Operation(older);
-      await store.upsertPendingL1Operation(newer);
-
-      const [first] = await store.listUncheckedBalanceOperations(1);
-      expect(first.operationId).toBe(older.operationId);
     });
   });
 

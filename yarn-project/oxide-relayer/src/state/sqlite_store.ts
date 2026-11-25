@@ -21,12 +21,9 @@ import type {
   PendingL1OperationRetry,
   RelayerDeployment,
   StateStore,
-  WaitingBalanceOperation,
 } from './types.js';
 
 type SqliteDatabase = Database<Sqlite3Database, Sqlite3Statement>;
-
-const MAX_SIPA_CANDIDATES_PER_QUERY = 500;
 
 export const SCHEMA_VERSION = 4;
 
@@ -87,10 +84,6 @@ export class SqliteStateStore implements StateStore {
   async getL1Cursor(key: Pick<L1LogCursor, 'source' | 'address'>): Promise<L1LogCursor | undefined> {
     const row = await this.getCursorRow(key.source, key.address.toString());
     return row ? l1CursorFromRow(row) : undefined;
-  }
-
-  async deleteL1Cursor(key: Pick<L1LogCursor, 'source' | 'address'>): Promise<void> {
-    await this.db.run('DELETE FROM log_cursors WHERE source = ? AND address = ?', key.source, key.address.toString());
   }
 
   async upsertL2Cursor(cursor: L2LogCursor): Promise<void> {
@@ -193,9 +186,9 @@ export class SqliteStateStore implements StateStore {
           (
             operation_id, broadcaster, l2_tx_hash, l2_block_number, l2_block_hash, target, payout_token,
             calldata, condition_kind, condition_token, condition_recipient, status, attempts, last_checked_at,
-            next_check_at, last_balance_check_at, last_reason, created_at, updated_at
+            next_check_at, last_reason, created_at, updated_at
           )
-        VALUES ${operations.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}
+        VALUES ${operations.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}
         ON CONFLICT(operation_id) DO UPDATE SET
           l2_tx_hash = excluded.l2_tx_hash,
           l2_block_number = excluded.l2_block_number,
@@ -207,7 +200,6 @@ export class SqliteStateStore implements StateStore {
           attempts = 0,
           last_checked_at = NULL,
           next_check_at = NULL,
-          last_balance_check_at = NULL,
           last_reason = NULL,
           created_at = excluded.created_at,
           updated_at = excluded.updated_at
@@ -230,7 +222,6 @@ export class SqliteStateStore implements StateStore {
         operation.attempts,
         iso(operation.lastCheckedAt),
         iso(operation.nextCheckAt),
-        iso(operation.lastBalanceCheckAt),
         operation.lastReason ?? null,
         iso(operation.createdAt),
         iso(operation.updatedAt ?? new Date()),
@@ -290,61 +281,6 @@ export class SqliteStateStore implements StateStore {
       ...[kind, ...(limit === undefined ? [] : [limit])],
     );
     return rows.map(pendingL1OperationFromRow);
-  }
-
-  async findWaitingBalanceOperations(token: EthAddress, recipients: EthAddress[]): Promise<WaitingBalanceOperation[]> {
-    if (recipients.length === 0) {
-      return [];
-    }
-    const matched: WaitingBalanceOperation[] = [];
-    for (let i = 0; i < recipients.length; i += MAX_SIPA_CANDIDATES_PER_QUERY) {
-      const chunk = recipients.slice(i, i + MAX_SIPA_CANDIDATES_PER_QUERY);
-      const placeholders = chunk.map(() => '?').join(', ');
-      const rows = await this.db.all<Row[]>(
-        `
-          SELECT operation_id, condition_token, condition_recipient
-          FROM pending_l1_operations
-          WHERE status = 'waiting'
-            AND condition_kind = ?
-            AND condition_token = ?
-            AND condition_recipient IN (${placeholders})
-        `,
-        L1OperationConditionKind.Balance,
-        normalizeAddress(token),
-        ...chunk.map(a => normalizeAddress(a)!),
-      );
-      matched.push(...rows.map(waitingBalanceOperationFromRow));
-    }
-    return matched;
-  }
-
-  async listUncheckedBalanceOperations(limit: number): Promise<WaitingBalanceOperation[]> {
-    if (limit <= 0) {
-      return [];
-    }
-    const rows = await this.db.all<Row[]>(
-      `
-        SELECT operation_id, condition_token, condition_recipient
-        FROM pending_l1_operations
-        WHERE status = 'waiting'
-          AND condition_kind = ?
-          AND last_balance_check_at IS NULL
-        ORDER BY created_at ASC, operation_id ASC
-        LIMIT ?
-      `,
-      L1OperationConditionKind.Balance,
-      limit,
-    );
-    return rows.map(waitingBalanceOperationFromRow);
-  }
-
-  async markL1OperationBalanceChecked(operationId: Hex): Promise<void> {
-    await this.db.run(
-      'UPDATE pending_l1_operations SET last_balance_check_at = ?, updated_at = ? WHERE operation_id = ?',
-      iso(new Date()),
-      iso(new Date()),
-      operationId.toLowerCase(),
-    );
   }
 
   async dropWaitingL1Operations(kind: L1OperationConditionKind, createdBefore: Date): Promise<PendingL1Operation[]> {
@@ -470,7 +406,6 @@ export class SqliteStateStore implements StateStore {
         attempts INTEGER NOT NULL DEFAULT 0,
         last_checked_at TEXT,
         next_check_at TEXT,
-        last_balance_check_at TEXT,
         last_reason TEXT CHECK (last_reason IS NULL OR last_reason IN (${pendingL1OperationReasonSql()})),
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
@@ -546,7 +481,6 @@ function pendingL1OperationFromRow(row: Row): PendingL1Operation {
     attempts: numberField(row, 'attempts'),
     lastCheckedAt: dateField(row, 'last_checked_at', { optional: true }),
     nextCheckAt: dateField(row, 'next_check_at', { optional: true }),
-    lastBalanceCheckAt: dateField(row, 'last_balance_check_at', { optional: true }),
     lastReason: stringField(row, 'last_reason', { optional: true }) as PendingL1Operation['lastReason'],
     createdAt: dateField(row, 'created_at'),
     updatedAt: dateField(row, 'updated_at'),
@@ -561,22 +495,10 @@ function conditionFromRow(row: Row): L1OperationCondition {
   );
 }
 
-function waitingBalanceOperationFromRow(row: Row): WaitingBalanceOperation {
-  return {
-    operationId: stringField(row, 'operation_id') as Hex,
-    token: addressField(row, 'condition_token'),
-    recipient: addressField(row, 'condition_recipient'),
-  };
-}
-
 /** A condition field the kind does not use is stored NULL; every kind reads back its unused fields as zero. */
 function optionalAddressField(row: Row, column: string): EthAddress | undefined {
   const value = stringField(row, column, { optional: true });
   return value === undefined ? undefined : EthAddress.fromString(value);
-}
-
-function addressField(row: Row, column: string): EthAddress {
-  return EthAddress.fromString(stringField(row, column));
 }
 
 function pendingL1OperationReasonSql(): string {

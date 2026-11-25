@@ -52,8 +52,6 @@ export interface RunConfig extends ProverRunConfig {
   signer: SignerConfig;
   state: StateConfig;
   sdnUrl?: string;
-  /** Blocks per L1 `eth_getLogs` call of the balance watcher's transfer scan. */
-  logScanWindow?: bigint;
   /**
    * Run every check up to the L1 send, then skip the send: nothing is signed or broadcast. The flows continue as if
    * the tx was mined, so metrics show what a real relayer would do. With no signer key configured, the signer is an
@@ -139,7 +137,6 @@ export interface CommanderRunOptions extends ProverCommanderOptions {
   stateBackend?: string;
   state?: string;
   sdnUrl?: string;
-  logScanWindow?: number;
   disableSubmission?: boolean;
   l1OperationsPollIntervalMs?: number;
   fpcFundingPollIntervalMs?: number;

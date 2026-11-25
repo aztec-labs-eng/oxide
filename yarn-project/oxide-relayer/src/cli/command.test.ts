@@ -4,7 +4,6 @@ import { OFAC_SDN_LIST_URL } from '@oxide/watcher-lib/sanctions';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { DEFAULT_LOG_SCAN_WINDOW } from '../l1_operations/l1_operation_relayer.js';
 import { createCliProgram } from './command.js';
 import { redactRunConfig } from './config.js';
 import { REQUIRED_ARGS, parseRunConfig, runHelpText } from './test_run_config.js';
@@ -147,7 +146,6 @@ describe('createCliProgram', () => {
     expect(redacted.deploymentEnvManifestUrl).toBe('https://manifest.example');
     expect(redacted.sdnUrl).toBe('https://sanctionslistservice.ofac.treas.gov');
     expect(redacted.portal).toBe('0x0000000000000000000000000000000000000001');
-    expect(redacted.logScanWindow).toBe(DEFAULT_LOG_SCAN_WINDOW.toString());
   });
 
   it('uses the state flag before its environment default', async () => {
@@ -450,14 +448,6 @@ describe('createCliProgram', () => {
 
     const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_SDN_URL: 'http://sdn.env/SDN.XML' });
     expect(fromEnv.sdnUrl).toBe('http://sdn.env/SDN.XML');
-  });
-
-  it('defaults the log scan window and accepts CLI/env overrides', async () => {
-    const defaults = await parseRunConfig([...REQUIRED_ARGS], {});
-    expect(defaults.logScanWindow).toBe(DEFAULT_LOG_SCAN_WINDOW);
-
-    const fromEnv = await parseRunConfig([...REQUIRED_ARGS], { OXIDE_RELAYER_LOG_SCAN_WINDOW: '500' });
-    expect(fromEnv.logScanWindow).toBe(500n);
   });
 });
 

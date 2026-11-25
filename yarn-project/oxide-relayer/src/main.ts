@@ -246,7 +246,6 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
             publicConfig.operationExecutor,
           ),
           predicate: config.predicate,
-          logScanWindow: config.logScanWindow,
           priceOracle,
           telemetry,
           pollIntervalMs: config.l1OperationsPollIntervalMs,
