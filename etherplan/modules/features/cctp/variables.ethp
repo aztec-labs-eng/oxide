@@ -41,8 +41,8 @@ variable "hyperEvmCctpForwarderAddress" {
   type = address
 }
 
-# The pinned runtimes of the contracts whose constructors create a contract. feature_pins computes them on a fork of
-# the L1 and passes them to every plan; check_feature_plan rejects a plan that uses these defaults.
+# The root measures these runtime pins on a temporary L1 fork or retains them from completed state.
+# Final preparation rejects an unmatched default pin.
 variable "cctpBridgeEscrowFactoryCodeHash" {
   type = bytes32
   default = "0x0000000000000000000000000000000000000000000000000000000000000000"

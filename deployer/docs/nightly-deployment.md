@@ -36,7 +36,7 @@ Each unit gets the ID `<seed name>-<digest>`. The digest is the first 8 hexadeci
 
 | Unit | Fixed inputs |
 | --- | --- |
-| Bridge factory | The PCR0, the creation code of each contract that `etherplan/bridge-factory` deploys (this includes the Portal code), and the `deployment` section of the seed |
+| Bridge factory | The PCR0, the creation code of each contract that `etherplan/modules/bridge-factory` deploys (this includes the Portal code), and the `deployment` section of the seed |
 | Bridge | Its bridge factory, the `deployment` and `token` sections of its seed, and the class ID of the L2 token |
 | Fleet | Its bridge factory |
 | Channel | The rollup version, the creation code of the L1 executor, and the class ID of the L2 broadcaster |
@@ -51,6 +51,8 @@ The forwarding table and the deployment can grow:
 
 - The current table stays when the live table runs the code of the build, and the run only adds rows or intents to it.
 - The current deployment stays when the run only adds bridges or features to it.
+
+Code digests keep the earlier artifact keys when sources move into modules. A source move with unchanged creation code does not change a unit ID.
 
 The plan reads the current deployment from the `current.json` manifest of the apps.
 
