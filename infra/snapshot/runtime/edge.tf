@@ -224,7 +224,8 @@ resource "aws_wafv2_web_acl" "edge" {
       rate_based_statement {
         aggregate_key_type = "IP"
         limit              = var.waf_ip_rate_limit
-        # A preflight precedes each browser request, so the limit would count each call twice.
+        # A preflight precedes each browser request, so this rule would count each call twice. A preflight must also
+        # get a 2xx answer, so a 429 here would stay opaque. The ip-rate-preflight rule limits OPTIONS instead.
         scope_down_statement {
           not_statement {
             statement {
@@ -251,8 +252,39 @@ resource "aws_wafv2_web_acl" "edge" {
     }
   }
   rule {
-    name     = "aws-common"
+    name     = "ip-rate-preflight"
     priority = 2
+    action {
+      block {}
+    }
+    statement {
+      rate_based_statement {
+        aggregate_key_type = "IP"
+        limit              = var.waf_ip_rate_limit
+        scope_down_statement {
+          byte_match_statement {
+            search_string         = "OPTIONS"
+            positional_constraint = "EXACTLY"
+            field_to_match {
+              method {}
+            }
+            text_transformation {
+              priority = 0
+              type     = "NONE"
+            }
+          }
+        }
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${local.name}-ip-rate-preflight"
+      sampled_requests_enabled   = true
+    }
+  }
+  rule {
+    name     = "aws-common"
+    priority = 3
     override_action {
       none {}
     }

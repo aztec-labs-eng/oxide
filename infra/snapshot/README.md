@@ -14,7 +14,7 @@ The runtime does not deploy to `v6-dev`: that account publishes no zone or wildc
 
 On each service start, the host reads its release parameter. If the volume does not hold the release's archive, the host downloads it, checks its SHA-256 and unpacks it. Then it runs `serve` in the release image.
 
-The WAF blocks a body over 64 KiB, a request that the AWS common rule set matches, and an IP address that sends more than `waf_ip_rate_limit` (10,000) requests in 5 minutes. One upgrade of an account with many v5 deposits sends up to about 3,000 requests in 5 minutes.
+The WAF blocks a body over 64 KiB with a 413, a request that the AWS common rule set matches with a 403, and an IP address that sends more than `waf_ip_rate_limit` (10,000) requests in 5 minutes with a 429. These blocks carry `Access-Control-Allow-Origin: *`, so a browser can read the status. The limit counts OPTIONS preflights separately, and a blocked preflight gets a plain 403. One upgrade of an account with many v5 deposits sends up to about 3,000 requests in 5 minutes.
 
 ## Deploy
 

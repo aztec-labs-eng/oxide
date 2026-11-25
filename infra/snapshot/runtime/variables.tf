@@ -71,7 +71,7 @@ variable "host_label" {
   }
 }
 variable "waf_ip_rate_limit" {
-  description = "Requests from one IP address in 5 minutes before the edge blocks it."
+  description = "Requests from one IP address in 5 minutes before the edge blocks it. OPTIONS preflights count separately."
   type        = number
   default     = 10000
   validation {
