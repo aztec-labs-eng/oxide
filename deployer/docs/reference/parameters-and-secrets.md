@@ -63,8 +63,7 @@ A bridge factory has no unit settings or secrets. It uses the environment's L1 d
 
 | Name | Used by | Purpose |
 | --- | --- | --- |
-| `<environment>` | every workflow | AWS role and region of the environment |
-| `operator-review` | `deploy-oxide.yml` | Required reviewers approve a deployment before it is saved |
+| `<environment>` | every workflow | AWS role, region, and any required reviewers for the environment |
 
 ## Seed and load
 

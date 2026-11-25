@@ -295,11 +295,7 @@ gh variable set AWS_DEPLOYMENT_ROLE_ARN --env <environment> \
 gh variable set AWS_REGION --env <environment> --body <region>
 ```
 
-Every deployment also waits on the shared `operator-review` environment. It already exists. Check it has required reviewers and the gate is on:
-
-```sh
-gh variable list --env operator-review    # expect OXIDE_OPERATOR_REVIEW_GATE=enabled
-```
+Set any required reviewers on this GitHub environment. Deployment jobs use its protection rules. The `publication` input selects `plan` (check only), `entry` (save the entry), or `manifest` (also publish the public manifests). There is no separate approval step between composition and publication.
 
 ## 10. Send alerts to Grafana OnCall
 

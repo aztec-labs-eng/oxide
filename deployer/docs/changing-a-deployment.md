@@ -357,9 +357,8 @@ This route deploys the feature and composes a new entry from the units that the 
      -f bridges=dai=brg-dai-v6
    ```
 
-2. Run **Compose deployment entry** (`deployment-compose.yml`) with `mode=plan`, the same `environment`, `deployment_id` and `deployment_type`, and the references of the units that the current entry `requires`: `bridge_reference` or `bridge_references`, `fleet_reference`, `channel_reference`, and for an app `accounts_reference`, `name_core_reference`, `forwarding_table_reference` and `operator_reference`. Set `feature_references` to a JSON object of feature ID to feature reference. Include the features that the entry lists now, because a deployment cannot drop a feature.
-3. Read the entry in the run summary. The run artifact `deployment-compose-plan-<run ID>` has the plan digest `entry-plan.sha256` and, for an app, `smoke.json`. Then run the same workflow again with `mode=publish`, the same inputs, `expected_plan_sha256` set to the plan digest, and `smoke_evidence` set to the content of `smoke.json` when the plan gives it.
-4. Run **Publish deployment manifest** (`deployment-manifest-publish.yml`) with `environment`, `deployment_id`, `major_version` and `version_bump`.
+2. Run **Compose and publish deployment** (`deployment-compose.yml`) with `publication=manifest`, the same `environment`, `deployment_id` and `deployment_type`, and the references of the units that the current entry `requires`: `bridge_reference` or `bridge_references`, `fleet_reference`, `channel_reference`, and for an app `accounts_reference`, `name_core_reference`, `forwarding_table_reference` and `operator_reference`. Set `feature_references` to a JSON object of feature ID to feature reference. Include the features that the entry lists now, because a deployment cannot drop a feature. Set `major_version` and `version_bump` for the public manifest path and release label. The job checks the entry, runs a fresh smoke test when necessary, saves the catalog record and publishes the manifests.
+3. Read the entry in the run summary. For a preview without entry or manifest publication, use `publication=plan`. Use `publication=entry` to save only the catalog record. Each run sets up its tools and checks the entry once.
 
 ### Rerun Deploy Oxide
 

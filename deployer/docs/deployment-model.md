@@ -222,7 +222,7 @@ The jobs and their order are in [Runbook: deploy Oxide](runbook-deploy-oxide.md#
 - **Bridges and names:** the forwarding-table rows select the bridges. The root prepares the locked L2 tokens, then applies one L1 graph for the factory, bridges, channel, accounts, forwarding tables and name-core. Owner configuration and row writes are calls of that plan.
 - **Features:** the root includes each selected feature. Its dependencies determine when its transactions can run.
 - **Bridge factory:** a new bridge factory deploys the TeeRegistry with the PCR0 of the run's host release, with no approval step. The TeeRegistry accepts that PCR0 for the life of the factory, and enclave registration on it needs no approval. A PCR0 that no enclave gives shows at once: no enclave of the fleet can register.
-- **Approve deployment:** a person approves the deployment before it is saved.
+- **Composition:** one job checks the records and live chains, runs a fresh smoke test when necessary, and checks its evidence. It then saves the entry and publishes manifests as selected by `publication`. There is no separate approval job.
 - **Publication** stops the run early. `plan` deploys the units and checks the deployment but saves nothing. `entry` saves the deployment record without writing manifests. `manifest` does both. `plan` is not a dry run: units are deployed.
 - One run per environment at a time.
 
