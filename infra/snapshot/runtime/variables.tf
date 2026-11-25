@@ -134,3 +134,23 @@ variable "target_5xx_alarm_count" {
   type        = number
   default     = 10
 }
+variable "waf_ip_rate_alarm_count" {
+  description = "Requests blocked by the ip-rate rule in 5 minutes before the alarm fires. One abusive client can trip the rule, so the default is above a single burst."
+  type        = number
+  default     = 100
+}
+variable "waf_common_alarm_count" {
+  description = "Requests blocked by the aws-common rule group in 5 minutes before the alarm fires. Internet scanners cause a steady low count."
+  type        = number
+  default     = 25
+}
+variable "cloudfront_5xx_alarm_percent" {
+  description = "Percent of CloudFront responses with a 5xx status, over 2 of 3 periods of 5 minutes, before the alarm fires."
+  type        = number
+  default     = 5
+}
+variable "elb_5xx_alarm_count" {
+  description = "5xx responses that the ALB generates in 5 minutes before the alarm fires."
+  type        = number
+  default     = 5
+}
