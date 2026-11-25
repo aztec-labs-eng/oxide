@@ -12,7 +12,6 @@ import { writeFile } from 'node:fs/promises';
 
 import { exportFinalizationRequest } from '../lib/finalization_request_file.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
-import { syncDeposits } from '../lib/sync_deposits.js';
 import { getFundedSponsoredFeePaymentMethod } from './sponsored_fpc.js';
 import {
   assertPlainWithdrawalExecutorBinding,
@@ -49,7 +48,6 @@ async function main() {
     portalAddress: deployment.portal,
     l2TokenAddress: deployment.l2Token,
   });
-  await syncDeposits(ctx, fromAlias);
   const { accounts, wallet, node, teeSigner, l2Token } = ctx;
   const [, , withdrawalFee] = await Promise.all([
     assertPlainWithdrawalExecutorBinding(ctx.l1Client, deployment),
