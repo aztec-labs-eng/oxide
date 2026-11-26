@@ -1567,6 +1567,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/deployer@workspace:deployer"
   dependencies:
+    "@aztec-labs/accounts": "npm:6.0.0"
     "@aztec-labs/aztec.js": "npm:6.0.0"
     "@aztec-labs/constants": "npm:6.0.0"
     "@aztec-labs/ethereum": "npm:6.0.0"

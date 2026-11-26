@@ -14,8 +14,6 @@
     "refs/heads/main",
     "refs/heads/next"
   ],
-  "allowAccountsAdoption": true,
-  "allowUnprofitableRelayer": true,
   "chain": {
     "chainId": 11155111,
     "genesisHash": "0x25a5cc106eea7138acab33231d7160d69cb777ee0c2c553fcddf5138993e6dd9",
@@ -26,10 +24,5 @@
     "instanceType": "c6i.xlarge",
     "enclaveCpuCount": 2,
     "enclaveMemoryMiB": 4096
-  },
-  "resolverGateway": {
-    "reservedConcurrency": 60,
-    "apiRateLimit": 5,
-    "apiBurstLimit": 10
   }
 }

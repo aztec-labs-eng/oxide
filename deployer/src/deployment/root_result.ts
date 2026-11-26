@@ -1,16 +1,8 @@
-import {
-  type Plan,
-  type StateFile,
-  createAwsBackend,
-  deploymentScope,
-  readUnfinishedPlan,
-  validateState,
-} from 'etherplan';
+import { type Plan, type StateFile, createAwsBackend, deploymentScope, validateState } from 'etherplan';
 import path from 'node:path';
 
-import { output, requireValue, root, stringField } from '../lib/commands.js';
+import { output, readJson, requireValue, root, stringField } from '../lib/commands.js';
 import type { UnitResult } from '../lib/unit_result.js';
-import { readJson } from '../names/common.js';
 
 // The state of the deployment root in its backend: the scope that run_deployment_root gives to Etherplan.
 function rootBackend(environment: string, chain: Plan['chain']) {
@@ -34,15 +26,6 @@ export async function readRootState(environment: string, chain: Plan['chain']): 
   const { backend, scope } = rootBackend(environment, chain);
   const stored = await backend.stateStore.read(scope);
   return stored ? validateState(stored.value) : null;
-}
-
-export async function readRootUnfinishedPlan(environment: string, chain: Plan['chain']): Promise<Plan | null> {
-  const { backend, scope } = rootBackend(environment, chain);
-  requireValue(backend.planStore, 'the root backend needs a plan store');
-  return (
-    (await readUnfinishedPlan({ scope, journalStore: backend.journalStore, planStore: backend.planStore }))?.plan ??
-    null
-  );
 }
 
 // Etherplan writes the state only after each action of a plan has settled and all its desired conditions pass

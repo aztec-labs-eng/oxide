@@ -7,10 +7,9 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
-import { deriveClaimFpcAddress } from '../bridge/derive_claim_fpc_address.js';
-import { type BridgeClaimFpc, deploymentSeedBytes, readSeedDocument } from '../bridge/parse_bridge_seed.js';
+import { deploymentSeedBytes, readSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { root } from '../lib/commands.js';
-import { addBridgeFactory, createdWithdrawalSubsidy, dependsOn, fakeAws, hostRelease, l2 } from './fixtures.js';
+import { addBridgeFactory, dependsOn, fakeAws, gadgetBridgeFields, hostRelease, l2 } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 const publishScript = `
@@ -29,21 +28,6 @@ const fixtureSeeds = mkdtempSync(path.join(os.tmpdir(), 'oxide-bridge-receipt-se
 cpSync(path.join(root, 'environments/deployments/seeds'), fixtureSeeds, { recursive: true });
 copyFileSync(path.join(seedDirectory, 'example.json'), path.join(fixtureSeeds, 'dev/bridges/brg-v1.json'));
 after(() => rmSync(fixtureSeeds, { recursive: true, force: true }));
-const fixtureSeed = path.join(fixtureSeeds, 'dev/bridges/brg-v1.json');
-const exampleSeed = JSON.parse(readFileSync(fixtureSeed, 'utf8'));
-// The ClaimFPC that a bridge run records for a seed.
-const recordedClaimFpc = async (claimFpc: BridgeClaimFpc) => ({
-  ...claimFpc,
-  beneficiary: await deriveClaimFpcAddress(claimFpc),
-});
-const exampleClaimFpc = await recordedClaimFpc(exampleSeed.claimFpc);
-// Names another ClaimFPC in the checked-in seed until the test ends.
-async function moveClaimFpc(t: { after(fn: () => void): void }, salt: string) {
-  const claimFpc = { ...exampleSeed.claimFpc, salt };
-  writeFileSync(fixtureSeed, JSON.stringify({ ...exampleSeed, claimFpc }));
-  t.after(() => writeFileSync(fixtureSeed, JSON.stringify(exampleSeed)));
-  return recordedClaimFpc(claimFpc);
-}
 const fakeGit = `#!/usr/bin/env node
 const command = process.argv[2];
 if (command === 'rev-parse') console.log(process.env.FAKE_COMMIT);
@@ -56,8 +40,6 @@ const proof = (digit: string) => ({
   blockHash: `0x${'c'.repeat(64)}`,
   codeHash: `0x${digit.repeat(64)}`,
 });
-// The withdrawal subsidy has no transaction of its own: its executor's creation transaction created it.
-const subsidyProof = (executorDigit: string) => ({ ...proof(executorDigit), codeHash: `0x${'d'.repeat(64)}` });
 
 function fixture(t: { after(fn: () => void): void }) {
   mkdirSync(path.join(root, 'dist'), { recursive: true });
@@ -116,11 +98,7 @@ function fixture(t: { after(fn: () => void): void }) {
     teeRegistry: `0x${'7'.repeat(40)}`,
     portalFactory: `0x${'6'.repeat(40)}`,
     proverSubsidy: `0x${'4'.repeat(40)}`,
-    withdrawalSubsidy: createdWithdrawalSubsidy(`0x${'e'.repeat(40)}`),
-    withdrawalPriceFeed: `0x${'d'.repeat(40)}`,
-    plainWithdrawalExecutor: `0x${'e'.repeat(40)}`,
     firstProverProofSubmitter: `0x${'8'.repeat(40)}`,
-    fpcFunder: `0x${'f'.repeat(40)}`,
     // The refund verifiers and keys of the bridge factory fixture.
     frozenNotesRefundVerifier: `0x${'e'.repeat(40)}`,
     frozenDepositsRefundVerifier: `0x${'f'.repeat(40)}`,
@@ -146,19 +124,16 @@ function fixture(t: { after(fn: () => void): void }) {
       verifiedAt: 'checkpointed',
     },
     portalDeployment: proof('b'),
+    ownerCalls: { setProverSubsidy: { address: `0x${'4'.repeat(40)}`, transactions: [`0x${'1'.repeat(64)}`] } },
     peripheryDeployment: {
-      plainWithdrawalExecutor: proof('e'),
       firstProverProofSubmitter: proof('8'),
       proverSubsidy: proof('4'),
-      withdrawalSubsidy: subsidyProof('e'),
-      fpcFunder: proof('f'),
     },
     l2Artifact: {
       path: `oxide-poc/dev/artifacts/contracts/l2-token/${'e'.repeat(64)}/OxideToken.json`,
       sha256: 'e'.repeat(64),
       classId: `0x${'a'.repeat(64)}`,
     },
-    claimFpc: exampleClaimFpc,
   };
   const rerun = {
     ...receipt,
@@ -191,7 +166,7 @@ test('a bridge publishes its first bridge revision once and reruns reuse it', t 
   assert.deepEqual(requires.bridgeFactory!.ref, factoryRef);
   assert.equal('initialization' in published, false);
   assert.equal(published.previous, null);
-  assert.deepEqual(published.retiredExecutors, []);
+  assert.equal(published.legacyClaimFpc, null);
   assert.match(String(published.anchorSha256), /^[a-f0-9]{64}$/);
 
   const count = objects().length;
@@ -219,7 +194,7 @@ test('a bridge publishes its first bridge revision once and reruns reuse it', t 
   assert.deepEqual(JSON.parse(sameClass.stdout), ref);
 
   for (const field of [
-    'plainWithdrawalExecutor',
+    'proverSubsidy',
     'firstProverProofSubmitter',
     'teeRegistry',
     'txAmountCap',
@@ -287,24 +262,16 @@ test('a bridge publishes its first bridge revision once and reruns reuse it', t 
   assert.match(tampered.stderr, /content addressed|SHA256/);
 });
 
-test('a periphery change publishes a revision that keeps the fixed facts and retires the old executor', t => {
+test('a periphery change publishes a revision that keeps the fixed facts', t => {
   const { stored, publish, receipt, rerun, factory } = fixture(t);
   factory();
-  const ownerCalls = { setFlowPricing0: { address: receipt.withdrawalSubsidy, transactions: [`0x${'1'.repeat(64)}`] } };
-  const first = JSON.parse(publish({ ...receipt, ownerCalls }, receipt.sourceCommit).stdout);
-  const executor = `0x${'5'.repeat(40)}`;
+  const first = JSON.parse(publish(receipt, receipt.sourceCommit).stdout);
+  const subsidy = `0x${'5'.repeat(40)}`;
   const revised = {
     ...rerun,
-    ownerCalls: {
-      setFlowPricing0: { address: createdWithdrawalSubsidy(executor), transactions: [`0x${'2'.repeat(64)}`] },
-    },
-    plainWithdrawalExecutor: executor,
-    withdrawalSubsidy: createdWithdrawalSubsidy(executor),
-    peripheryDeployment: {
-      ...rerun.peripheryDeployment,
-      plainWithdrawalExecutor: proof('5'),
-      withdrawalSubsidy: subsidyProof('5'),
-    },
+    proverSubsidy: subsidy,
+    ownerCalls: { setProverSubsidy: { address: subsidy, transactions: [`0x${'2'.repeat(64)}`] } },
+    peripheryDeployment: { ...rerun.peripheryDeployment, proverSubsidy: proof('5') },
   };
   const second = publish(revised, rerun.sourceCommit);
   assert.equal(second.status, 0, second.stderr);
@@ -313,61 +280,17 @@ test('a periphery change publishes a revision that keeps the fixed facts and ret
   assert.deepEqual(stored(`${bridgePrefix}current.json`), ref);
   const revision = stored(ref.path);
   const original = stored(first.path);
-  assert.equal(revision.plainWithdrawalExecutor, executor);
+  assert.equal(revision.proverSubsidy, subsidy);
   assert.deepEqual(revision.ownerCalls, revised.ownerCalls);
   assert.equal(revision.sourceCommit, rerun.sourceCommit);
   assert.deepEqual(revision.previous, first);
-  assert.deepEqual(revision.retiredExecutors, [
-    {
-      plainWithdrawalExecutor: receipt.plainWithdrawalExecutor,
-      withdrawalSubsidy: receipt.withdrawalSubsidy,
-      revision: first,
-    },
-  ]);
   assert.equal(revision.anchorSha256, original.anchorSha256);
   assert.deepEqual(revision.l2Deployment, original.l2Deployment, 'the first run stays the token evidence');
+  assert.equal(revision.workspace, original.workspace);
   assert.deepEqual(revision.requires, original.requires);
-
-  const repriced = {
-    ...revised,
-    ownerCalls: { setFlowPricing0: { ...revised.ownerCalls.setFlowPricing0, transactions: [`0x${'3'.repeat(64)}`] } },
-  };
-  const configured = publish(repriced, rerun.sourceCommit);
-  assert.equal(configured.status, 0, configured.stderr);
-  const configuredRef = JSON.parse(configured.stdout);
-  assert.notDeepEqual(configuredRef, ref);
-  assert.deepEqual(stored(configuredRef.path).ownerCalls, repriced.ownerCalls);
-  const repeated = publish(repriced, rerun.sourceCommit);
+  const repeated = publish(revised, rerun.sourceCommit);
   assert.equal(repeated.status, 0, repeated.stderr);
-  assert.deepEqual(JSON.parse(repeated.stdout), configuredRef);
-
-  // The Portal does not bind the FPC funder, so a new funder is a periphery revision.
-  const funder = `0x${'7'.repeat(40)}`;
-  const refunded = publish(
-    {
-      ...revised,
-      fpcFunder: funder,
-      peripheryDeployment: { ...revised.peripheryDeployment, fpcFunder: proof('7') },
-    },
-    rerun.sourceCommit,
-  );
-  assert.equal(refunded.status, 0, refunded.stderr);
-  const funded = stored(JSON.parse(refunded.stdout).path);
-  assert.equal(funded.fpcFunder, funder);
-  assert.equal(funded.anchorSha256, original.anchorSha256);
-  const restored = publish(revised, rerun.sourceCommit);
-  assert.equal(restored.status, 0, restored.stderr);
-
-  const latest = JSON.parse(restored.stdout);
-  const repeat = publish(revised, rerun.sourceCommit);
-  assert.equal(repeat.status, 0, repeat.stderr);
-  assert.deepEqual(JSON.parse(repeat.stdout), latest);
-  // Returning to the retired executor takes it off the retired list.
-  const reverted = publish(rerun, rerun.sourceCommit);
-  assert.equal(reverted.status, 0, reverted.stderr);
-  assert.deepEqual(stored(JSON.parse(reverted.stdout).path).retiredExecutors, [
-    { plainWithdrawalExecutor: executor, withdrawalSubsidy: revised.withdrawalSubsidy, revision: latest },
-  ]);
+  assert.deepEqual(JSON.parse(repeated.stdout), ref);
 
   const otherPortal = `0x${'9'.repeat(40)}`;
   const moved = publish(
@@ -395,81 +318,61 @@ test('a periphery change publishes a revision that keeps the fixed facts and ret
   assert.match(newClass.stderr, /l2Artifact is fixed/);
 });
 
-test('a revision without the stablecoin withdrawal executor reads it as null, and a periphery revision adds it', t => {
-  const { stored, publish, receipt, rerun, factory } = fixture(t);
-  factory();
-  const first = JSON.parse(publish(receipt, receipt.sourceCommit).stdout);
+test('a revision with the gadgets still parses, stays current while its kept contracts stay, and a change drops them', t => {
+  const { catalog, stored, publish, receipt, rerun, factory } = fixture(t);
+  const factoryRef = factory().ref;
+  const { stage: _stage, environment: _environment, bridgeId: _bridgeId, ...body } = receipt;
+  // A record as the code before the split wrote it: the gadgets, their ClaimFPC and the pricing calls.
+  const first = catalog.addRecord(bridgeUnit, 'brg-v1', {
+    ...gadgetBridgeFields({ ...body, legacyClaimFpc: null }),
+    stage: 'verified',
+    requires: { bridgeFactory: dependsOn(catalog, 'identity', factoryRef) },
+  });
   const original = stored(first.path);
-  assert.equal(original.stablecoinWithdrawalExecutor, null);
-  assert.equal(original.stablecoinWithdrawalSubsidy, null);
+  assert.equal(original.fpcFunder, `0x${'b'.repeat(40)}`);
+  assert.equal('legacyClaimFpc' in original, false);
 
-  const executor = `0x${'9'.repeat(40)}`;
-  const subsidy = `0x${'8'.repeat(40)}`;
-  const withStablecoin = {
-    ...rerun,
-    stablecoinWithdrawalExecutor: executor,
-    stablecoinWithdrawalSubsidy: subsidy,
-    peripheryDeployment: {
-      ...rerun.peripheryDeployment,
-      stablecoinWithdrawalExecutor: proof('9'),
-      stablecoinWithdrawalSubsidy: proof('8'),
-    },
-  };
-  const second = publish(withStablecoin, rerun.sourceCommit);
-  assert.equal(second.status, 0, second.stderr);
-  const revision = stored(JSON.parse(second.stdout).path);
-  assert.deepEqual(revision.previous, first);
-  assert.equal(revision.anchorSha256, original.anchorSha256);
-  assert.equal(revision.plainWithdrawalExecutor, receipt.plainWithdrawalExecutor);
-  assert.equal(revision.stablecoinWithdrawalExecutor, executor);
-  assert.equal(revision.stablecoinWithdrawalSubsidy, subsidy);
-  assert.deepEqual(revision.retiredExecutors, [], 'the plain withdrawal executor stays the default');
+  // The slim root keeps the ProverSubsidy, the FirstProverProofSubmitter and the setProverSubsidy call, so the
+  // current revision stays.
+  const kept = publish(rerun, rerun.sourceCommit);
+  assert.equal(kept.status, 0, kept.stderr);
+  assert.deepEqual(JSON.parse(kept.stdout), first);
+  assert.deepEqual(stored(`${bridgePrefix}current.json`), first);
 
-  const { stablecoinWithdrawalSubsidy: _subsidy, ...unpaired } = withStablecoin;
-  const refused = publish(unpaired, rerun.sourceCommit);
-  assert.notEqual(refused.status, 0);
-  assert.match(refused.stderr, /stablecoin withdrawal executor fields and deployment proofs must be paired/);
-});
-
-test('a new ClaimFPC is a periphery revision with a new FPC funder', async t => {
-  const { stored, publish, receipt, rerun, factory } = fixture(t);
-  factory();
-  const first = JSON.parse(publish(receipt, receipt.sourceCommit).stdout);
-  const original = stored(first.path);
-  assert.equal(original.legacyClaimFpc, null);
-
-  const claimFpc = await moveClaimFpc(t, `0x${'1'.repeat(64)}`);
-  const stale = publish(rerun, rerun.sourceCommit);
-  assert.notEqual(stale.status, 0);
-  assert.match(stale.stderr, /bridge receipt ClaimFPC differs from the checked-in seed/);
-  const forged = publish(
-    { ...rerun, claimFpc: { ...claimFpc, beneficiary: `0x${'7'.repeat(64)}` } },
-    rerun.sourceCommit,
-  );
-  assert.notEqual(forged.status, 0);
-  assert.match(forged.stderr, /bridge receipt ClaimFPC differs from the checked-in seed/);
-
-  const funder = `0x${'7'.repeat(40)}`;
-  const moved = publish(
+  // A change of a kept contract publishes a revision without the gadgets, with the anchor of the bridge.
+  const subsidy = `0x${'5'.repeat(40)}`;
+  const changed = publish(
     {
       ...rerun,
-      claimFpc,
-      fpcFunder: funder,
-      peripheryDeployment: { ...rerun.peripheryDeployment, fpcFunder: proof('7') },
+      proverSubsidy: subsidy,
+      peripheryDeployment: { ...rerun.peripheryDeployment, proverSubsidy: proof('5') },
     },
     rerun.sourceCommit,
   );
-  assert.equal(moved.status, 0, moved.stderr);
-  const ref = JSON.parse(moved.stdout);
-  const revision = stored(ref.path);
+  assert.equal(changed.status, 0, changed.stderr);
+  const revision = stored(JSON.parse(changed.stdout).path);
   assert.deepEqual(revision.previous, first);
-  assert.deepEqual(revision.claimFpc, claimFpc);
-  assert.equal(revision.fpcFunder, funder);
-  assert.equal(revision.legacyClaimFpc, null);
   assert.equal(revision.anchorSha256, original.anchorSha256);
+  assert.equal(revision.proverSubsidy, subsidy);
+  for (const field of [
+    'fpcFunder',
+    'claimFpc',
+    'plainWithdrawalExecutor',
+    'withdrawalSubsidy',
+    'withdrawalPriceFeed',
+    'stablecoinWithdrawalExecutor',
+    'stablecoinWithdrawalSubsidy',
+    'retiredExecutors',
+  ])
+    assert.equal(field in revision, false, `a new revision drops ${field}`);
+  assert.deepEqual(Object.keys(revision.peripheryDeployment as object).sort(), [
+    'firstProverProofSubmitter',
+    'proverSubsidy',
+  ]);
+  assert.deepEqual(Object.keys(revision.ownerCalls as object), ['setProverSubsidy']);
 });
 
-test('a bridge published while the ClaimFPC was fixed keeps its first ClaimFPC in its anchor', async t => {
+test('a bridge published while the ClaimFPC was fixed keeps its first ClaimFPC in its anchor', t => {
   const { catalog, stored, publish, receipt, rerun, factory } = fixture(t);
   const factoryRef = factory().ref;
   const legacyClaimFpc = {
@@ -480,29 +383,28 @@ test('a bridge published while the ClaimFPC was fixed keeps its first ClaimFPC i
   const { stage: _stage, environment: _environment, bridgeId: _bridgeId, ...body } = receipt;
   // A record as the earlier code wrote it: no password hash, no legacyClaimFpc.
   const first = catalog.addRecord(bridgeUnit, 'brg-v1', {
-    ...body,
+    ...gadgetBridgeFields({ ...body, legacyClaimFpc: null }),
     claimFpc: legacyClaimFpc,
     stage: 'verified',
     requires: { bridgeFactory: dependsOn(catalog, 'identity', factoryRef) },
-    retiredExecutors: [],
   });
   const original = stored(first.path);
   assert.equal('legacyClaimFpc' in original, false);
   assert.deepEqual((bridgeUnit.fixed(original as never) as { claimFpc: unknown }).claimFpc, legacyClaimFpc);
 
-  const result = publish(rerun, rerun.sourceCommit);
+  const subsidy = `0x${'5'.repeat(40)}`;
+  const result = publish(
+    {
+      ...rerun,
+      proverSubsidy: subsidy,
+      peripheryDeployment: { ...rerun.peripheryDeployment, proverSubsidy: proof('5') },
+    },
+    rerun.sourceCommit,
+  );
   assert.equal(result.status, 0, result.stderr);
   const revision = stored(JSON.parse(result.stdout).path);
   assert.deepEqual(revision.previous, first);
-  assert.deepEqual(revision.claimFpc, exampleClaimFpc);
+  assert.equal('claimFpc' in revision, false);
   assert.deepEqual(revision.legacyClaimFpc, legacyClaimFpc);
   assert.equal(revision.anchorSha256, original.anchorSha256);
-
-  const claimFpc = await moveClaimFpc(t, `0x${'1'.repeat(64)}`);
-  const again = publish({ ...rerun, claimFpc }, rerun.sourceCommit);
-  assert.equal(again.status, 0, again.stderr);
-  const latest = stored(JSON.parse(again.stdout).path);
-  assert.deepEqual(latest.claimFpc, claimFpc);
-  assert.deepEqual(latest.legacyClaimFpc, legacyClaimFpc);
-  assert.equal(latest.anchorSha256, original.anchorSha256);
 });

@@ -1,12 +1,11 @@
 import { waitForProven } from '@aztec-labs/aztec.js/contracts';
 import { RollupContract } from '@aztec-labs/ethereum/contracts/rollup';
-import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
-import { encodeExecutorRelayerPayload } from '@oxide/oxide-lib/executor.js';
 
 import { loadSelectedWithdrawal, parseWithdrawalSelection } from '../lib/withdrawal_selection.js';
+import { parseHexFlag } from './executor_call.js';
 
 async function main() {
   const selection = parseWithdrawalSelection(process.argv.slice(2));
@@ -18,9 +17,8 @@ async function main() {
   });
   const withdrawal = await loadSelectedWithdrawal(selection, { chain: node, portal, wallet, accounts });
   const initiationTxHash = withdrawal.txHash;
-  const relayerPayload = encodeExecutorRelayerPayload({
-    tipRecipient: EthAddress.fromString(l1Client.account.address),
-  });
+  // The executor of the withdrawal decides the format of `--relayer-payload <hex>`. It is empty if omitted.
+  const relayerPayload = parseHexFlag(process.argv, 'relayer-payload') ?? Buffer.alloc(0);
 
   const initiationReceipt = await node.getTxReceipt(initiationTxHash);
   if (initiationReceipt.blockNumber === undefined) {

@@ -17,8 +17,11 @@ releases bucket (setting `RELEASE_BUCKET`) under the profile's
 
 <catalogPrefix>artifacts/  enclave images, host bundles, L2 token artifacts
 
-<kind>  bridge-factory, bridge, fleet, channel, accounts, name-core, forwarding-table, resolver-operator, relayer, feature, entry
+<kind>  bridge-factory, bridge, fleet, entry
 ```
+
+The catalog also holds the records of the app units from before the split: channel, accounts, name-core,
+forwarding-table, resolver-operator, relayer and feature. They stay as history, and the deployer does not write them.
 
 A bridge factory record names its host release and PCR0, and the addresses and deployment proofs of its TeeRegistry and PortalFactory. A bridge record and a fleet record name their bridge factory.
 

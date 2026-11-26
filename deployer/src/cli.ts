@@ -8,10 +8,6 @@ import { buildRefundVerifiers } from './bridge/build_refund_verifiers.js';
 import { checkCheckpointedL2Token } from './bridge/check_checkpointed_l2_token.js';
 import { runCmdWithBridgeParams } from './bridge/run_cmd_with_bridge_params.js';
 import { fetchBridgeFactory } from './bridge_factory/bridge_factory_receipt.js';
-import { buildL1OperationExecutorContract } from './channel/build_l1_operation_executor_contract.js';
-import { buildL2Broadcaster } from './channel/build_l2_broadcaster.js';
-import { backfillBridgesFile } from './composer/backfill_bridges_file.js';
-import { backfillLegacyRelease } from './composer/backfill_legacy_release.js';
 import { composeDeployment } from './composer/compose_deployment.js';
 import { publishDeploymentManifest } from './composer/publish_deployment_manifest.js';
 import { checkContractConstants } from './contracts/check_contract_constants.js';
@@ -26,7 +22,7 @@ import {
 } from './deployment/prepare_root_bindings.js';
 import { prepareRootInputs } from './deployment/prepare_root_inputs.js';
 import { publishRootRecords } from './deployment/publish_root_records.js';
-import { buildFeatureL1Contracts } from './feature/feature_pins.js';
+import { runLocalBridges } from './deployment/run_local_bridges.js';
 import { root, subprocesses } from './lib/commands.js';
 import { selectL2 } from './lib/l2.js';
 import { fundL1Key, fundL2Account } from './lib/operations_funder.js';
@@ -34,35 +30,6 @@ import { fetchCatalogObject, publishCatalogArtifact } from './lib/s3_catalog_sto
 import { unitIdCommand } from './lib/unit_id.js';
 import { rememberPointers } from './lib/unit_record.js';
 import { loadAwsParams } from './load_aws_params.js';
-import { publishNamesPlan } from './names/common.js';
-import { importLegacyKeys } from './names/import_legacy_keys.js';
-import { namesSmoke } from './names/names_smoke.js';
-import { ensCutover } from './operations/ens_cutover.js';
-import { freezePortals } from './operations/freeze_portals.js';
-import { fundMigrationSubsidies } from './operations/fund_migration_subsidies.js';
-import { verifyEtherscan } from './operations/verify_etherscan.js';
-import { checkRelayerInputs, prepareRelayer } from './relayer/prepare_relayer.js';
-import { publishVerifiedRelayer } from './relayer/publish_relayer.js';
-import { publishRelayerImage } from './relayer/publish_relayer_image.js';
-import { checkRelayer, checkRelayerSecrets, startRelayer } from './relayer/relayer_runtime.js';
-import { buildL1NameRegistrationContracts } from './resolver/build_l1_name_registration_contracts.js';
-import { buildL1ResolverContracts } from './resolver/build_l1_resolver_contracts.js';
-import { buildL1StealthDepositContracts } from './resolver/build_l1_stealth_deposit_contracts.js';
-import { checkOperatorRuntimeCommand } from './resolver/check_operator_runtime.js';
-import { checkResolverBootstrap } from './resolver/check_resolver_bootstrap.js';
-import {
-  prepareFoundation,
-  prepareOperator,
-  publishOperator,
-  publishOperatorBootstrap,
-  publishOperatorImage,
-  readOperatorImage,
-  setOperatorEntry,
-  verifyOperatorBootstrap,
-} from './resolver/operator.js';
-import { publishResolverImage } from './resolver/publish_resolver_image.js';
-import { readResolverOperatorAccount } from './resolver/read_resolver_operator_account.js';
-import { writeResolverDbUrl } from './resolver/write_resolver_db_url.js';
 import { seedAwsParams } from './seed_aws_params.js';
 import { buildHostBundle } from './tee/build_tee_host_bundle.js';
 import { buildProxyBundle } from './tee/build_tee_proxy_bundle.js';
@@ -76,10 +43,6 @@ import { resolveTeeHostAmiCommand } from './tee/resolve_tee_host_ami.js';
 import { buildTeeServiceImage, publishServiceRecord, publishTeeServiceImage } from './tee/tee_service_image.js';
 
 const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> = {
-  freeze_portals: freezePortals,
-  ens_cutover: ensCutover,
-  fund_migration_subsidies: fundMigrationSubsidies,
-  verify_etherscan: verifyEtherscan,
   load_aws_params: loadAwsParams,
   seed_aws_params: seedAwsParams,
   run_cmd_with_bridge_params: runCmdWithBridgeParams,
@@ -89,19 +52,13 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   prepare_root_bindings: prepareRootBindings,
   prepare_root: prepareRoot,
   publish_root_records: publishRootRecords,
+  run_local_bridges: runLocalBridges,
   resolve_tee_host_ami: resolveTeeHostAmiCommand,
   build_bridge_l1_contracts: buildBridgeL1Contracts,
-  build_feature_l1_contracts: buildFeatureL1Contracts,
   build_l1_contracts: buildBridgeL1Contracts,
-  build_l1_name_registration_contracts: buildL1NameRegistrationContracts,
-  build_l1_operation_executor_contract: buildL1OperationExecutorContract,
-  build_l1_resolver_contracts: buildL1ResolverContracts,
-  build_l1_stealth_deposit_contracts: buildL1StealthDepositContracts,
   generate_l1_abis: generateL1Abis,
-  build_resolver_l1_abis: generateL1Abis,
   build_l2_token: buildL2Token,
   build_l2_contracts: buildL2Token,
-  build_l2_broadcaster: buildL2Broadcaster,
   build_refund_verifiers: buildRefundVerifiers,
   build_tee_host_bundle: buildHostBundle,
   build_tee_proxy_bundle: buildProxyBundle,
@@ -109,37 +66,14 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   check_contract_constants: checkContractConstants,
   check_root_plan: checkRootPlan,
   check_checkpointed_l2_token: checkCheckpointedL2Token,
-  check_resolver_bootstrap: checkResolverBootstrap,
-  check_operator_runtime: checkOperatorRuntimeCommand,
   compose_deployment: composeDeployment,
   publish_deployment_manifest: publishDeploymentManifest,
-  backfill_legacy_release: backfillLegacyRelease,
-  backfill_bridges_file: backfillBridgesFile,
-  write_resolver_db_url: writeResolverDbUrl,
   deploy_l2_token: async args => (await import('./bridge/deploy_l2_token.js')).deployL2Token(args),
-  plan_nightly_ids: async args => (await import('./nightly/plan_nightly_ids.js')).planNightlyIdsCommand(args),
-  deploy_l2_broadcaster: async args => (await import('./channel/deploy_l2_broadcaster.js')).deployL2Broadcaster(args),
-  derive_claim_fpc_address: async args =>
-    (await import('./bridge/derive_claim_fpc_address.js')).deriveClaimFpcAddressCommand(args),
-  claim_fpc_password_hash: async args =>
-    (await import('./bridge/derive_claim_fpc_address.js')).claimFpcPasswordHashCommand(args),
   fetch_bridge_receipt: fetchBridgeReceipt,
   fetch_bridge_factory: fetchBridgeFactory,
-  names_smoke: namesSmoke,
   publish_tee_host_bundles: publishHostBundles,
   prepare_public_tee_artifacts: preparePublicTeeArtifacts,
   publish_public_tee_artifacts: publishPublicTeeArtifacts,
-  read_resolver_operator_account: readResolverOperatorAccount,
-  publish_names_plan: publishNamesPlan,
-  import_legacy_keys: importLegacyKeys,
-  prepare_operator: prepareOperator,
-  prepare_foundation: prepareFoundation,
-  read_operator_image: readOperatorImage,
-  set_operator_entry: setOperatorEntry,
-  publish_operator: publishOperator,
-  publish_operator_image: publishOperatorImage,
-  publish_operator_bootstrap: publishOperatorBootstrap,
-  verify_operator_bootstrap: verifyOperatorBootstrap,
   fetch_catalog_object: fetchCatalogObject,
   publish_catalog_artifact: publishCatalogArtifact,
   publish_host_release: publishHostRelease,
@@ -151,28 +85,13 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   publish_fleet: publishFleet,
   publish_tee_service_image: publishTeeServiceImage,
   publish_service_record: publishServiceRecord,
-  publish_resolver_image: publishResolverImage,
-  relayer_prepare: prepareRelayer,
-  relayer_check_inputs: checkRelayerInputs,
-  relayer_check_secrets: checkRelayerSecrets,
-  relayer_publish_image: publishRelayerImage,
-  relayer_publish_verified: publishVerifiedRelayer,
-  relayer_start: startRelayer,
-  relayer_check: checkRelayer,
   select_l2: selectL2,
   setup_l1_dependencies: setupL1Dependencies,
   unit_id: unitIdCommand,
 };
 
 const shellCommands: Record<string, { interpreter: 'bash' | 'sh'; group: string }> = {
-  bootstrap_resolver_foundation: { interpreter: 'bash', group: 'resolver' },
-  read_resolver_foundation: { interpreter: 'bash', group: 'resolver' },
-  ensure_resolver_foundation: { interpreter: 'bash', group: 'resolver' },
-  apply_resolver_runtime: { interpreter: 'bash', group: 'resolver' },
-  delete_retired_resolver_watcher: { interpreter: 'bash', group: 'resolver' },
-  configure_resolver_db_url: { interpreter: 'bash', group: 'resolver' },
   build_enclave: { interpreter: 'bash', group: 'tee' },
-  build_resolver_image: { interpreter: 'bash', group: 'resolver' },
   check_tee_eif: { interpreter: 'bash', group: 'tee' },
   publish_enclave: { interpreter: 'bash', group: 'tee' },
   run_deployment_root: { interpreter: 'bash', group: 'etherplan' },

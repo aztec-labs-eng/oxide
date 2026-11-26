@@ -38,8 +38,9 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { startAztecNodeRpcServer, stopAztecNodeRpcServer } from './test_utils/aztec_node_rpc.js';
-import { type Portal, plainExecutorCall } from './test_utils/portal/portal.js';
+import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory, TX_AMOUNT_CAP } from './test_utils/portal/portal_factory.js';
+import { selfExecutorCall } from './test_utils/portal/self_executor.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 // The suite beforeAll deploys three fully-registered portals; under the 4s interval-mined L1 that
@@ -136,7 +137,7 @@ describe('e2e_frozen_notes_refund', () => {
     if (opts.expectedAmount !== undefined && opts.expectedAmount !== amount) {
       throw new Error(`Expected refund amount ${opts.expectedAmount}, but spent notes sum to ${amount}`);
     }
-    const executorCall = plainExecutorCall(portal, l1Recipient);
+    const executorCall = selfExecutorCall(l1Recipient);
     const ownerAccount = opts.ownerAccount ?? rollupSetup.passkeyAccount(owner);
     return buildFrozenNotesRefundProof(portal.portal, {
       chain: snapshot,
@@ -163,7 +164,7 @@ describe('e2e_frozen_notes_refund', () => {
     proof: Buffer,
   ): Promise<void> {
     const { receipt } = await portal.portal.refundFrozenNotes(
-      plainExecutorCall(portal, l1Recipient),
+      await portal.executorCallTo(l1Recipient),
       amount,
       finalization.nullifiers,
       proof,

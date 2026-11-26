@@ -18,7 +18,7 @@ type Entry = {
 };
 type Manifest = { schemaVersion: number; vars: Record<string, Entry>; secrets: Record<string, Entry> };
 const manifests = Object.fromEntries(
-  ['root', 'relayer', 'resolver', 'tee'].map(unit => [unit, JSON.parse(read(`infra/${unit}/env.json`)) as Manifest]),
+  ['root', 'tee'].map(unit => [unit, JSON.parse(read(`infra/${unit}/env.json`)) as Manifest]),
 ) as Record<string, Manifest>;
 const names = new Map<string, { unit: string; section: 'vars' | 'secrets'; entry: Entry }>();
 for (const [unit, manifest] of Object.entries(manifests)) {
@@ -43,9 +43,6 @@ test('all infra manifests use one schema and references preserve value type', ()
     'ethereum-keystore',
     'aztec-key',
     'claim-fpc-password',
-    'aztec-initializerless-account',
-    'aztec-schnorr-account',
-    'db-credential',
   ]);
   for (const [unit, manifest] of Object.entries(manifests)) {
     assert.deepEqual(Object.keys(manifest), ['schemaVersion', 'vars', 'secrets'], unit);
@@ -83,25 +80,14 @@ test('Terraform owned deployment vars are declared and no secret is an SSM param
 });
 
 test('runtime shared connections are references and unit identities have no environment fallback', () => {
-  assert.equal(manifests.relayer!.vars.RELAYER_DEPLOYMENT_ENV_MANIFEST_URL, undefined);
-  for (const name of ['RELAYER_PAYOUT_TOKENS', 'RELAYER_EXCLUDE_PORTALS']) {
-    assert.equal(manifests.relayer!.vars[name]?.scope, 'unit');
-    assert.equal(manifests.relayer!.vars[name]?.kind, 'input');
-  }
-  for (const unit of ['relayer', 'resolver', 'tee']) {
+  for (const unit of ['tee']) {
     const manifest = manifests[unit]!;
     const rpc = Object.values(manifest.secrets).find(entry => entry.ref === 'L1_RPC_URL');
     assert.ok(rpc && !rpc.secretName, `${unit} needs shared RPC reference`);
     const node = Object.values(manifest.vars).find(entry => entry.ref === 'AZTEC_NODE_URL');
     assert.ok(node, `${unit} needs shared node reference`);
   }
-  for (const name of [
-    'RELAYER_L1_PRIVATE_KEY',
-    'RESOLVER_PRIVATE_KEY',
-    'RESOLVER_L2_ACCOUNT',
-    'RESOLVER_DB_APP',
-    'REGISTRAR_L1_PRIVATE_KEY',
-  ]) {
+  for (const name of ['REGISTRAR_L1_PRIVATE_KEY']) {
     const entry = names.get(name)?.entry;
     assert.equal(entry?.scope, 'unit', name);
     assert.equal(entry?.default, undefined, name);

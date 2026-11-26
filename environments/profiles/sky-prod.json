@@ -8,7 +8,6 @@
   "domain": "skyportal.zk.money",
   "ssmRoot": "/sky",
   "catalogPrefix": "skyportal/prod/",
-  "allowAccountsAdoption": true,
   "globalOtelEndpoint": "https://otel.aztec-labs.com",
   "chain": {
     "chainId": 1,

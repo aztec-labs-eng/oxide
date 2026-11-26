@@ -51,20 +51,11 @@
 
 ## Services and operations
 
-- Resolver operators are trusted only for the liveness of name resolution. They do not broadcast or announce funded SIPAs. The recipient wallet finds its SIPAs with its own key and broadcasts their sweeps.
-- A depositor accepts the resolver-selected SIPA configuration of an otherwise valid resolution by funding the address. The address commits to the pool, the pinned fee, and the routing. Proof, identity, recovery-key, and address-binding checks in the resolver are not part of that acceptance.
-- Resolver deposits retain a recovery path.
 - Oxide deploys its L1 contracts only on Ethereum mainnet and Sepolia.
-- A deposit sent to a SIPA address on another EVM chain stays recoverable with the account bootstrap key.
-- Current CCIP deposit addresses are resweepable.
-- Owners are trusted to set subsidy fees and gas ceilings safely.
-- Operators must set safe log-scan windows.
-- Relayers are untrusted and protect their own profit.
-- Sender RPC nodes can link SIPAs to recipients.
+- The owner is trusted to set the prover subsidy safely.
+- Relayers are untrusted.
 - The party that chooses an Aztec node or a snapshot trusts it to serve honestly, and not to leak information about the queries made (e.g. what IP, timing of individual requests etc.),
 - TEE proxies can deny service but cannot forge signatures.
-- The forwarding-table owner cannot change a token and intent that the table already lists. A deposit address keeps its table, so these terms stay fixed for every deposit to it
-- The forwarding-table owner is trusted to choose the values for rows it lists later. Funds that wait at a SIPA address for an unlisted token or intent get the terms that the owner lists later.
 
 ## Privacy, supply chain, and economics
 

@@ -3,7 +3,7 @@ name: CI - Draft PR
 # Opt a draft PR into validation. The CI workflows do not listen to label events themselves: a job
 # skipped on an unrelated label toggle records a `skipped` check run over the real result on the same
 # SHA. Adding `ci-draft` dispatches them on the PR branch; removing it cancels their active runs.
-# `gitleaks.yml` and `ci-deployment-env-guard.yml` listen to `labeled` themselves.
+# `gitleaks.yml` listens to `labeled` itself.
 
 on:
   pull_request:

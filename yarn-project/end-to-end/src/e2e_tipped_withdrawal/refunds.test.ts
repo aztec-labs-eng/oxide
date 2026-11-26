@@ -9,9 +9,8 @@ import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 const TIMEOUT = 600_000;
 
 const DEPOSIT_AMOUNT = 1_000n;
-const PROCESSOR_TIP = 30n;
 
-/** One tipped refund of one frozen-portal item, paid to its own L1 recipient. */
+/** One refund of one frozen-portal item, paid to its own L1 recipient. */
 interface RefundRow {
   kind: string;
   l1Recipient: EthAddress;
@@ -29,7 +28,6 @@ const ROWS: RefundRow[] = [
         owner: fixture.noteOwner,
         l1Recipient,
         notesToRefund: await fixture.portal.refundableFrozenNotes(fixture.noteOwner),
-        processorTip: PROCESSOR_TIP,
       }),
   },
   {
@@ -40,7 +38,6 @@ const ROWS: RefundRow[] = [
       await fixture.portal.refundFrozenDeposits({
         l1Recipient,
         l2Recipient: fixture.frozenDeposit.recipient,
-        processorTip: PROCESSOR_TIP,
         deposits: [fixture.frozenDeposit],
       });
     },
@@ -54,7 +51,6 @@ const ROWS: RefundRow[] = [
       await fixture.portal.refundUnprocessedDeposit({
         l1Recipient,
         amount,
-        processorTip: PROCESSOR_TIP,
         sharedSecretSalt,
         l2Recipient: recipient,
         messageLeafIndex,
@@ -63,11 +59,10 @@ const ROWS: RefundRow[] = [
   },
 ];
 
-// Each refund kind with a processor tip, on one frozen portal that holds one item of each kind.
-describe('tipped refunds', () => {
+// Each refund kind, on one frozen portal that holds one item of each kind.
+describe('refunds', () => {
   let rollupSetup: RollupSetup;
   let fixture: FrozenPortalFixture;
-  let processorAddress: EthAddress;
   const logger = getLogger();
 
   jest.setTimeout(TIMEOUT);
@@ -77,27 +72,21 @@ describe('tipped refunds', () => {
     fixture = await FrozenPortalFixture.create(rollupSetup, {
       amounts: { frozenNote: DEPOSIT_AMOUNT, frozenDeposit: DEPOSIT_AMOUNT, unprocessedDeposit: DEPOSIT_AMOUNT },
     });
-    // The L1 account that submits the refund receives the processor tip.
-    processorAddress = fixture.portal.l1Account();
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());
 
   it.each(ROWS)(
-    '$kind refund with processor tip: recipient nets amount minus tip, processor receives the tip',
+    '$kind refund: the recipient receives the amount',
     async ({ kind, l1Recipient, amount, refund }) => {
       const { portal } = fixture;
       const recipientBalanceBefore = await portal.getPublicTokenBalance(l1Recipient);
-      const processorBalanceBefore = await portal.getPublicTokenBalance(processorAddress);
       const portalBalanceBefore = await portal.getPortalBalance();
 
-      logger.info(`Refunding the ${kind} item via the Portal with processorTip=${PROCESSOR_TIP}`);
+      logger.info(`Refunding the ${kind} item via the Portal`);
       await refund(fixture, l1Recipient);
 
-      expect((await portal.getPublicTokenBalance(l1Recipient)) - recipientBalanceBefore).toBe(
-        amount(fixture) - PROCESSOR_TIP,
-      );
-      expect((await portal.getPublicTokenBalance(processorAddress)) - processorBalanceBefore).toBe(PROCESSOR_TIP);
+      expect((await portal.getPublicTokenBalance(l1Recipient)) - recipientBalanceBefore).toBe(amount(fixture));
       expect(portalBalanceBefore - (await portal.getPortalBalance())).toBe(amount(fixture));
     },
     TIMEOUT,

@@ -7,8 +7,7 @@
 # A snapshot directory defaults to /data; mount a host directory there to keep it.
 
 # ---------- Stage 1: builder ----------
-# Debian trixie base (same digest as oxide-relayer/Dockerfile): the @aztec native modules the world state uses need a
-# newer libstdc++ than bookworm ships.
+# Debian trixie base: the @aztec native modules the world state uses need a newer libstdc++ than bookworm ships.
 FROM node:24.22.1-trixie-slim@sha256:43b9ba1142b8dcf33fa8f922ca1be85714adc444e0586c7cf7726daaeabc1bea AS builder
 WORKDIR /repo
 
@@ -30,27 +29,19 @@ RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
 COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
 COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
-COPY yarn-project/migration-lib/package.json /repo/yarn-project/migration-lib/package.json
-COPY yarn-project/experiments/package.json /repo/yarn-project/experiments/package.json
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
-COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
 COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
 COPY yarn-project/oxide-lib-tee/package.json /repo/yarn-project/oxide-lib-tee/package.json
 COPY yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
-COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
 COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
-COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/package.json
-COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json
-COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-service/package.json
 COPY yarn-project/snapshot-service/package.json /repo/yarn-project/snapshot-service/package.json
 COPY yarn-project/tee-enclave/package.json /repo/yarn-project/tee-enclave/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
 COPY yarn-project/tee-registrar/package.json /repo/yarn-project/tee-registrar/package.json
 COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.json
 COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
-COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
 
 # Full source for the snapshot service's build graph only. The service itself runs on @aztec packages alone;
 # @oxide/oxide-lib and @oxide/oxide-client are devDependencies its tests use, so tsc needs them and

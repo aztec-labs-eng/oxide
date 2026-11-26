@@ -24,8 +24,6 @@ Apply after `infra/root`. If units already exist, run the script with each TEE f
 |---|---|
 | `infra/tee/services` | `apply_tee.sh services <fleet> <dir> plan 1`, then `apply-plan 1` (count 0 stops the registrar) |
 | `infra/tee/releases` | `apply_tee.sh releases <fleet> <dir> plan`, then `apply-plan` (do not replace the host pool) |
-| `infra/resolver/foundation` | `resolver-provision.yml`, stage `foundation` |
-| `infra/relayer/foundation` | `relayer-deploy.yml` |
 
 ## Check
 

@@ -7,16 +7,18 @@ import { parseJson, record, requireValue, run, stringField } from '../lib/comman
 import { deployEnvironment } from '../lib/environment.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
-import { type DeploymentType, type Entry, entryUnit, hasChannel, isApp, upgradeEntry } from './compose_deployment.js';
+import { type DeploymentType, type Entry, entryUnit, upgradeEntry } from './compose_deployment.js';
 import { deletedEntryValues } from './entry_diff.js';
 
-// Every public file is written here, and nothing else writes one. Category files label new deployments by version
-// and backfilled history by deployment ID. The bridges files mirror the app files: they list the bridge view of each
-// app deployment under its ID and label. The environment file lists every deployment that has a channel by its
-// deployment ID, for relayers. Nothing writes the environment's `current.json`. Schema 5 lists each deployment's
-// bridges; a schema 4 file is rewritten in the schema 5 shape, one bridge for each deployment. A republished
-// deployment keeps, in `revisions`, the values that each republication overwrote or removed.
-export type PublicRelease = Omit<Entry, 'warnings'> & {
+// Every public file that Oxide writes is written here: the bridges files, which label new deployments by version and
+// backfilled history by deployment ID. Before the split, the bridges files mirrored the app files: they list the
+// bridge view of each app deployment under its ID and label, and these views stay as history. Oxide writes neither
+// the app files nor the environment file, which lists the deployments that have a channel, for relayers. Schema 5
+// lists each deployment's bridges; a schema 4 file is rewritten in the schema 5 shape, one bridge for each deployment.
+// A republished deployment keeps, in `revisions`, the values that each republication overwrote or removed.
+export type PublicRelease = Omit<Entry, 'warnings' | 'deploymentType'> & {
+  // A file can list the bridge views of app deployments from before the split.
+  deploymentType: DeploymentType | 'oxide-app';
   label: string;
   legacySource?: { url: string; sha256: string };
   revisions?: PublicRevision[];
@@ -30,10 +32,7 @@ type PublicObject = { value: unknown; etag: string };
 
 const majorVersionPattern = /^[1-9][0-9]*$/;
 const releaseLabelPattern = /^v([1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
-const categoryByType: Record<DeploymentType, string> = {
-  'oxide-bridge': 'bridges',
-  'oxide-app': 'apps',
-};
+const categoryByType: Record<DeploymentType, string> = { 'oxide-bridge': 'bridges' };
 
 // The environment's public path for a major version; the category files live one level below it.
 export function publicEnvironmentPrefix(majorVersion: string, environment: string): string {
@@ -74,178 +73,11 @@ function nextRelease(stored: PublicRelease | undefined, entry: Entry, label: str
   return { ...release, revisions };
 }
 
-function portalsOf(release: { bridges: { portal: string }[] }): string[] {
-  return release.bridges.map(bridge => bridge.portal.toLowerCase());
-}
-
 function storedSchema(document: Record<string, unknown>, what: string): void {
   requireValue(
     document.schemaVersion === undefined || document.schemaVersion === '4' || document.schemaVersion === '5',
     `${what} has unsupported schemaVersion`,
   );
-}
-
-// The environment file lists each deployment with its Portals, labelled by deployment ID. A bridge that stays in a
-// later deployment is listed under both. A deployment that drops a Portal it listed has moved, and is rejected.
-// Republishing a deployment replaces its entry and keeps its revisions.
-export function upsertEnvironmentRelease(
-  value: unknown,
-  entry: Entry,
-): { releases: PublicReleases; release: PublicRelease } {
-  requireValue(
-    hasChannel(entry),
-    `${entry.deploymentId} has no channel; only deployments with one are listed for relayers`,
-  );
-  const document = record(value, 'environment releases');
-  storedSchema(document, 'environment releases');
-  const deployments = document.deployments;
-  requireValue(Array.isArray(deployments), 'environment releases.deployments must be an array');
-  const releases = deployments.map((item, index) => {
-    const stored = upgradeEntry(record(item, `environment releases.deployments[${index}]`)) as unknown as PublicRelease;
-    const id = parseUnitId('entry', stored.deploymentId);
-    requireValue(
-      stored.label === id,
-      `environment releases.deployments[${index}] is not labelled by its deployment ID`,
-    );
-    for (const portal of portalsOf(stored)) stringField(portal, `environment releases.deployments[${index}] Portal`);
-    return withoutWarnings(stored);
-  });
-  const sameLabel = releases.find(stored => stored.deploymentId === entry.deploymentId);
-  const dropped = sameLabel ? portalsOf(sameLabel).filter(portal => !portalsOf(entry).includes(portal)) : [];
-  requireValue(dropped.length === 0, `${entry.deploymentId} is already listed for Portals ${dropped.join(', ')}`);
-  const release = nextRelease(sameLabel, entry, entry.deploymentId);
-  const index = releases.findIndex(stored => stored.deploymentId === entry.deploymentId);
-  if (index === -1) releases.push(release);
-  else releases[index] = release;
-  return { releases: { schemaVersion: '5', deployments: releases.sort(byDeploymentId) }, release };
-}
-
-// The fields of a channel or an app that are not about its bridges. A bridge view leaves them out.
-const appOnlyFields = new Set([
-  'features',
-  'operationExecutor',
-  'l2Broadcaster',
-  'withdrawalProtocol',
-  'nameRegistry',
-  'accountMetadataRegistry',
-  'registrationController',
-  'namePortal',
-  'sipaFactory',
-  'sipaRecoveryProtocol',
-  'depositSIPAImplementation',
-  'registrationSIPAImplementation',
-  'addPasskeySIPAImplementation',
-  'userOpSIPAImplementation',
-  'forwardingTable',
-  'feeToken',
-  'sipaResolver',
-  'resolverProofVerifier',
-  'zkTranscriptLib',
-  'accountFactory',
-  'entryPoint',
-  'paymaster',
-  'resolverGatewayUrl',
-  'resolverOperator',
-  'ensDomain',
-  'ensNode',
-  'accountServiceUrl',
-  'swapEscrowFactory',
-  'swapEscrowFactoryV2',
-  'skyEscrowFactory',
-]);
-
-// The fields that backfill_bridges_file reads from L1 when a release lacks them, each placed after the field it
-// describes.
-export const backfilledFields: Record<string, string> = {
-  portalOwner: 'portalFactory',
-  underlyingCodeHash: 'underlying',
-  portalCodeHash: 'portal',
-};
-
-// Puts `name` after `anchor`, or at the end when `anchor` is absent.
-export function insertAfter(
-  value: Record<string, unknown>,
-  anchor: string,
-  name: string,
-  field: unknown,
-): Record<string, unknown> {
-  if (!(anchor in value)) return { ...value, [name]: field };
-  return Object.fromEntries(
-    Object.entries(value).flatMap(entry => (entry[0] === anchor ? [entry, [name, field]] : [entry])),
-  );
-}
-
-// The view to store when a deployment's view is republished. The publisher publishes a stored catalog entry without
-// composing it again, so an entry composed before the backfilled fields existed lacks them. The view keeps each
-// backfilled value that the stored view has and the new view lacks, in its place.
-function withBackfilledFields(view: PublicRelease, stored: PublicRelease): PublicRelease {
-  type Json = Record<string, unknown>;
-  const keep = (next: Json, before: Json | undefined) =>
-    Object.entries(backfilledFields).reduce(
-      (value, [name, anchor]) =>
-        before && name in before && !(name in value) ? insertAfter(value, anchor, name, before[name]) : value,
-      next,
-    );
-  const storedBridges = stored.bridges as unknown as Json[];
-  const bridges = (view.bridges as unknown as Json[]).map((bridge, index) =>
-    keep(
-      bridge,
-      bridge.bridgeId === undefined
-        ? storedBridges[index]
-        : storedBridges.find(item => item.bridgeId === bridge.bridgeId),
-    ),
-  );
-  return { ...keep(view as unknown as Json, stored as unknown as Json), bridges } as unknown as PublicRelease;
-}
-
-// The bridge view of a published app deployment: its ID, label and bridges, and the fields its bridges share, without
-// the channel, the accounts, the names and the features. Each bridge keeps its forwarding-table row `key`. A reader of
-// the bridges alone, such as a root in another repository that reuses the Portals, finds each deployment under the
-// same ID and label as in apps/. Its revisions are those of the app release without those fields; a revision that
-// changed only them is left out.
-export function bridgeView(release: PublicRelease): PublicRelease {
-  type Json = Record<string, unknown>;
-  const keep = (value: Json) => Object.fromEntries(Object.entries(value).filter(([name]) => !appOnlyFields.has(name)));
-  const changes = (value: Json, labels: string[]) => Object.keys(value).some(name => !labels.includes(name));
-  const { revisions = [], ...current } = withoutWarnings(release) as unknown as Json & { revisions?: Json[] };
-  const view = keep(current);
-  view.bridges = (view.bridges as Json[]).map(keep);
-  view.revisions = revisions.flatMap(revision => {
-    const { bridges = [], ...fields } = keep(revision) as Json & { bridges?: Json[] };
-    const changed = bridges.map(keep).filter(bridge => changes(bridge, ['bridgeId', 'key']));
-    const kept = changed.length ? { ...fields, bridges: changed } : fields;
-    return changes(kept, ['updatedAt', 'gitSha']) ? [kept] : [];
-  });
-  return view as unknown as PublicRelease;
-}
-
-// Adds or replaces the bridge view of one app deployment in the bridges file, and returns the view it stored. The view
-// keeps the label of its app release. A bridges file that lists bridge deployments cannot also mirror the app list,
-// because the two number their labels apart.
-export function upsertBridgeView(
-  value: unknown,
-  view: PublicRelease,
-): { releases: PublicReleases; view: PublicRelease } {
-  const document = record(value, 'bridge releases');
-  storedSchema(document, 'bridge releases');
-  const deployments = document.deployments;
-  requireValue(Array.isArray(deployments), 'bridge releases.deployments must be an array');
-  const views = deployments.map(
-    (item, index) => upgradeEntry(record(item, `bridge releases.deployments[${index}]`)) as unknown as PublicRelease,
-  );
-  requireValue(
-    views.every(stored => stored.deploymentType === 'oxide-app'),
-    'the bridges file lists bridge deployments, so it cannot mirror the app list',
-  );
-  requireValue(
-    !views.some(stored => stored.deploymentId !== view.deploymentId && stored.label === view.label),
-    `the bridges file already lists label ${view.label} for another deployment`,
-  );
-  const index = views.findIndex(stored => stored.deploymentId === view.deploymentId);
-  const next = index === -1 ? view : withBackfilledFields(view, views[index]!);
-  if (index === -1) views.push(next);
-  else views[index] = next;
-  return { releases: { schemaVersion: '5', deployments: views.sort(byDeploymentId) }, view: next };
 }
 
 export function upsertRelease(
@@ -286,7 +118,9 @@ export function upsertRelease(
     return { ...withoutWarnings(stored), label };
   });
   const index = releases.findIndex(release => release.deploymentId === entry.deploymentId);
-  // A backfilled release lists an earlier pipeline's Portals; a deployment with its ID would replace them.
+  // A backfilled release lists an earlier pipeline's Portals; a deployment with its ID would replace them. The view of
+  // an app deployment from before the split is replaced by its bridge revision, which keeps its label and records the
+  // app's values in its revisions.
   requireValue(
     index === -1 || releases[index]!.legacySource === undefined,
     `${entry.deploymentId} is a backfilled earlier release; give the deployment another ID`,
@@ -394,7 +228,8 @@ export function publishDeploymentManifest(args: string[]): void {
       const before = readPublic(bucket, key, site.region, path.join(temporary, `${name}-before`));
       files.push({ key, name, before, value: next(before?.value) });
     };
-    // The category files: the release list its clients choose from, and the current selection marker.
+    // The bridges files: the release list its clients choose from, and the current selection marker. The
+    // environment's releases.json lists only deployments with a channel, so a bridge deployment leaves it alone.
     let release: PublicRelease | undefined;
     plan(`${prefix}/releases.json`, 'releases', before => {
       const result = upsertRelease(before ?? [], entry, majorVersion, bump);
@@ -402,32 +237,6 @@ export function publishDeploymentManifest(args: string[]): void {
       return result.releases;
     });
     plan(`${prefix}/current.json`, 'current', () => release);
-    // The bridges files mirror the app files: the bridge view of each app deployment, under the same ID and label.
-    const bridgesPrefix = publicReleasePrefix(majorVersion, environment, 'oxide-bridge');
-    if (isApp(entry)) {
-      let view: PublicRelease | undefined;
-      plan(`${bridgesPrefix}/releases.json`, 'bridge releases', before => {
-        const result = upsertBridgeView(before ?? { schemaVersion: '5', deployments: [] }, bridgeView(release!));
-        view = result.view;
-        return result.releases;
-      });
-      plan(`${bridgesPrefix}/current.json`, 'bridge current', () => view);
-    } else {
-      const stored = files[0]!.before?.value as { deployments?: unknown } | unknown[] | undefined;
-      const listed = Array.isArray(stored) ? stored : Array.isArray(stored?.deployments) ? stored.deployments : [];
-      requireValue(
-        !listed.some(item => (item as { deploymentType?: unknown }).deploymentType === 'oxide-app'),
-        'the bridges file mirrors the app list, so it cannot list bridge deployments',
-      );
-    }
-    // The environment file: every deployment with a channel, for relayers. It has no current marker.
-    if (hasChannel(entry)) {
-      plan(
-        `${publicEnvironmentPrefix(majorVersion, environment)}/releases.json`,
-        'environment releases',
-        before => upsertEnvironmentRelease(before ?? { schemaVersion: '5', deployments: [] }, entry).releases,
-      );
-    }
     for (const { key, name, before, value } of files) {
       const url = `https://${site.domain}/${key.slice('manifest/'.length)}`;
       if (same(before?.value, value)) {

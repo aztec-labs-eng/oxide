@@ -36,6 +36,8 @@ paths = [
 regexes = [
   # Aztec contract addresses under an `l2Token` key in deployment manifests and snapshots.
   '''l2Token["']?\s*:\s*["']0x[0-9a-fA-F]{64}''',
+  # Public L1 token addresses under a `token` key in the published bridges files and their test fixtures.
+  '''\btoken["']?\s*:\s*["']0x[0-9a-fA-F]{40}\b''',
 
   # The public registration fee token and its code hash in name-core seeds and Etherplan variables.
   # generic-api-key reads `feeToken...` as a key name and flags the address or hash beside it.

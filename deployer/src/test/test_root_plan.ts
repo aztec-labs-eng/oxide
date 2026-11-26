@@ -5,60 +5,41 @@ import { test } from 'node:test';
 import { requireRootPlan } from '../deployment/check_root_plan.js';
 
 const address = (digit: string) => `0x${digit.repeat(40)}`;
-const hash = `0x${'1'.repeat(64)}`;
-const pins = {
-  factory: address('1'),
-  implementation: address('2'),
-  salt: hash,
-  initcodeHash: hash,
-  accountFactoryCodeHash: hash,
-  accountImplementationCodeHash: hash,
-};
 
-function fixture(module: string, previous: unknown, action = 'deploy') {
-  const name = module === 'accounts' ? 'accountFactory' : 'forwardingTable';
-  const id = `contract:${module}[main].${name}`;
+// A plan of one module instance with one contract, and the root inputs in which the unit has a revision or not.
+function fixture(module: 'bridgeFactory' | 'portal' | 'bridge', previous: unknown, action = 'deploy') {
+  const key = module === 'bridgeFactory' ? undefined : 'dai';
+  const name = { bridgeFactory: 'teeRegistry', portal: 'portal', bridge: 'proverSubsidy' }[module];
+  const id = `contract:${module}${key ? `[${key}]` : ''}.${name}`;
   const plan = {
-    resources: [
-      {
-        id,
-        kind: 'contract',
-        address: pins.factory,
-        action,
-        observation: { stateComparison: { previousAddress: address('3') } },
-        creationProofMode: 'pinned-runtime',
-        salt: hash,
-        initcodeHash: hash,
-        expectedCodeHash: hash,
-        createdCode: [{ getter: 'implementation', createNonce: 1, address: pins.implementation, codeHash: hash }],
-      },
-    ],
-    modules: { instances: [{ path: [module, { key: 'main' }], resources: { contract: { [name]: id } } }] },
+    resources: [{ id, kind: 'contract', address: address('1'), action }],
+    modules: { instances: [{ path: key ? [module, { key }] : [module], resources: { contract: { [name]: id } } }] },
   } as unknown as Plan;
-  const inputs = {
-    bridgeFactory: {},
-    bridges: {},
-    accounts: { pins, selection: { previous } },
-    forwardingTables: { main: { previous } },
-  };
+  const inputs = { bridgeFactory: { previous: module === 'bridgeFactory' ? previous : null }, bridges: { dai: { previous } } };
   return { plan, inputs };
 }
 
-for (const module of ['accounts', 'forwardingTable']) {
-  test(`${module} can replace a role under a new unit ID and keeps permanent contracts within an existing ID`, () => {
+test('a bridge factory and a Portal with a revision keep their contracts, and new ones can deploy', () => {
+  for (const [module, message] of [
+    ['bridgeFactory', /contract:teeRegistry would deploy; every bridge factory value is fixed/],
+    ['portal', /portal\[dai\]: contract:portal would deploy; the Portal is fixed for this bridge/],
+  ] as const) {
     const fresh = fixture(module, null);
     assert.doesNotThrow(() => requireRootPlan(fresh.plan, fresh.inputs));
-    for (const previous of [{ sha256: 'published' }, undefined]) {
-      const retained = fixture(module, previous);
-      assert.throws(() => requireRootPlan(retained.plan, retained.inputs), /would move/);
-      const reused = fixture(module, previous, 'reuse');
-      assert.doesNotThrow(() => requireRootPlan(reused.plan, reused.inputs));
-    }
-  });
-}
+    const retained = fixture(module, { sha256: 'published' });
+    assert.throws(() => requireRootPlan(retained.plan, retained.inputs), message);
+    const reused = fixture(module, { sha256: 'published' }, 'reuse');
+    assert.doesNotThrow(() => requireRootPlan(reused.plan, reused.inputs));
+  }
+});
 
-test('a new accounts ID still requires its computed account factory address', () => {
-  const { plan, inputs } = fixture('accounts', null);
-  inputs.accounts.pins = { ...pins, factory: address('4') };
-  assert.throws(() => requireRootPlan(plan, inputs), /places the account factory elsewhere/);
+test('the periphery of a bridge with a revision can change', () => {
+  const { plan, inputs } = fixture('bridge', { sha256: 'published' });
+  assert.doesNotThrow(() => requireRootPlan(plan, inputs));
+});
+
+test('a plan with two contracts at one address is refused', () => {
+  const { plan, inputs } = fixture('bridge', null);
+  plan.resources.push({ ...plan.resources[0]!, id: 'contract:other' } as Plan['resources'][number]);
+  assert.throws(() => requireRootPlan(plan, inputs), /the plan has duplicate contract addresses/);
 });
