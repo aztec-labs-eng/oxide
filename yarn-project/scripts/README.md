@@ -47,8 +47,11 @@ yarn workspace @oxide/scripts deploy:create-l2-account bob
 `ops:deposit-only` mints TST on Sepolia, deposits it into the Portal for an alias, and writes the deposit to a JSON
 file. The script does not store the deposit on L2. The refund ops below read the file.
 
+`ops:store-deposit` stores the deposit on L2, so that the alias can spend it. It waits until the deposit's L1 → L2 message reaches L2, which can take a few minutes. `store_deposit` runs in the PXE and sends no transaction, so it needs no fee. Each script starts with a new PXE, so the script also records the deposit in the alias's file under `yarn-project/.accounts/`. `ops:balance-of`, `ops:transfer` and `ops:withdraw-initiate` store the recorded deposits again before they read or spend the balance, and drop a deposit once it is spent.
+
 ```bash
 yarn workspace @oxide/scripts ops:deposit-only alice 1000 alice-deposit.json
+yarn workspace @oxide/scripts ops:store-deposit alice alice-deposit.json
 yarn workspace @oxide/scripts ops:balance-of alice
 ```
 
@@ -87,5 +90,5 @@ When the Portal is frozen, `ops:withdraw-frozen-notes`, `ops:refund-frozen-depos
 ## Layout
 
 - `src/deploy/` — one-shot setup scripts (account creation, env-key generation).
-- `src/ops/` — the ops above (`deposit-only`, `transfer`, `balance-of`, `withdraw-initiate`, `withdraw-finalize`,
+- `src/ops/` — the ops above (`deposit-only`, `store-deposit`, `transfer`, `balance-of`, `withdraw-initiate`, `withdraw-finalize`,
   `fund-l2-account`, `freeze` and the refunds).

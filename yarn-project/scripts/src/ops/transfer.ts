@@ -6,6 +6,7 @@ import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as ops from '@oxide/oxide-client/l2_operations.js';
 
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
+import { storeRecordedDeposits } from '../lib/stored_deposits.js';
 import { sponsoredFeePaymentMethod } from './sponsored_fpc.js';
 
 function parseMetaHex(hex: string, metaLen: number): Fr[] {
@@ -35,6 +36,7 @@ async function main() {
     tee: true,
     l2Token: true,
   });
+  await storeRecordedDeposits(ctx, fromAlias);
   const { accounts, wallet, node, teeSigner, l2Token } = ctx;
   const from = accounts[fromAlias];
   const to = accounts[toAlias];
