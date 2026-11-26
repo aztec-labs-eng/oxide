@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
 import { seedsDirectory } from '../bridge/parse_bridge_seed.js';
@@ -10,7 +10,7 @@ import { parseUnitId } from '../lib/unit_id.js';
 
 // A feature is a set of contracts that serve one or more bridges, or every Portal of the L2, such as a withdrawal
 // executor or an escrow factory.
-// Its Etherplan project is etherplan/features/<project>. The seed names that project, the L2, the bridges the
+// Its Etherplan module is etherplan/modules/features/<project>. The seed names that project, the L2, the bridges the
 // contracts bind (role -> bridge ID), and the other variables of the project.
 export type FeatureSeed = {
   project: string;
@@ -26,7 +26,7 @@ export const featureProjectPattern = /^[a-z][a-z0-9-]*$/;
 export const bridgeRolePattern = /^[a-z][a-zA-Z0-9]{0,31}$/;
 const variablePattern = /^[a-z][a-zA-Z0-9]*$/;
 
-// The variables that prepare_feature_inputs writes for each bound bridge, after the role name.
+// Reserved bridge binding names in a published feature seed.
 export const bridgeVariableSuffixes = [
   'Portal',
   'PortalCodeHash',
@@ -35,11 +35,11 @@ export const bridgeVariableSuffixes = [
   'FpcFunder',
 ] as const;
 
-// The variables that prepare_feature_inputs writes for every feature. A seed must not set them.
+// The root supplies these shared inputs. A seed must not set them.
 export const reservedVariables = ['chainId', 'mixer', 'owner', 'rollupVersion', 'rollup'] as const;
 
-export function featureProjectDirectory(project: string): string {
-  return path.join(root, 'etherplan/features', project);
+export function featureModuleDirectory(project: string): string {
+  return path.join(root, 'etherplan/modules/features', project);
 }
 
 // The name of a contract that the constructor of `contract` created, after its getter: `<id><Getter>`. A getter in
@@ -120,8 +120,7 @@ function featureSeedPath(environment: unknown, featureId: unknown): string {
   );
 }
 
-// The variables that a project declares in its root-level .ethp files. Etherplan rejects a variable that a project
-// declares but never reads, and one that it does not declare, so prepare_feature_inputs writes only these.
+// The inputs declared by a module's .ethp files. Root preparation rejects undeclared seed variables.
 export function declaredVariables(directory: string): Set<string> {
   const names = new Set<string>();
   for (const file of readdirSync(directory).filter(name => name.endsWith('.ethp'))) {
@@ -138,7 +137,7 @@ export const migrationSubsidyConfigVariables = [
   'minMigratedAmount',
 ] as const;
 
-// Validate the migration subsidy settings before apply. The deployer configures the subsidy after apply.
+// Validate the migration subsidy settings before the root plans its owner-signed configuration calls.
 export function parseMigrationSubsidyConfig(variables: FeatureSeed['variables']): Record<string, string> {
   return Object.fromEntries(
     migrationSubsidyConfigVariables.map(name => {
@@ -151,16 +150,6 @@ export function parseMigrationSubsidyConfig(variables: FeatureSeed['variables'])
       return [name, value];
     }),
   );
-}
-
-// Fails unless the seed's project is a feature project in this checkout.
-export function requireFeatureProject(seed: FeatureSeed): string {
-  const directory = featureProjectDirectory(seed.project);
-  requireValue(
-    existsSync(path.join(directory, 'main.ethp')),
-    `feature project etherplan/features/${seed.project} is missing`,
-  );
-  return directory;
 }
 
 // The seed file of one feature.
@@ -182,18 +171,6 @@ export function parseFeatureSeedFile(value: unknown): FeatureSeedFile {
   const stands = Object.fromEntries(Object.entries(keys).map(([role, key]) => [role, `brg-${key as string}`]));
   const seed = parseFeatureSeed({ ...file, bridges: stands });
   return { ...seed, bridges: Object.fromEntries(Object.keys(seed.bridges).map(role => [role, keys[role] as string])) };
-}
-
-// The bridge of each key, from `KEY=BRIDGE_ID` pairs separated by commas.
-export function parseBridgeKeys(value: string): Record<string, string> {
-  const bridges: Record<string, string> = {};
-  for (const pair of value.split(',').filter(Boolean)) {
-    const [key, id, ...rest] = pair.split('=');
-    requireValue(key && id && rest.length === 0 && rowKeyPattern.test(key), `invalid bridge key pair: ${pair}`);
-    requireValue(!Object.hasOwn(bridges, key), `bridge key ${key} is named twice`);
-    bridges[key] = parseUnitId('bridge', id, `bridge of key ${key}`);
-  }
-  return bridges;
 }
 
 // The seed that a feature deploys: its seed file with the bridge of each key.

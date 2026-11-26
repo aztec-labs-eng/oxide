@@ -51,6 +51,10 @@ function lastWord(text: string): string {
   return text.split(/\s+/).at(-1)!;
 }
 
+// The pins that this process calculated, by chain ID, mixer and initcode. The preparation phases of a root need the
+// same pins, and each calculation starts a local chain.
+const calculated = new Map<string, Promise<AccountFactoryPins>>();
+
 // The factory's constructor creates its OxideAccount implementation, whose immutables hold its own address and
 // chain ID. Deploying the built initcode through the same CREATE2 factory and salt on a local chain with the target
 // chain ID yields the exact parent and child runtimes that Etherplan pins before signing.
@@ -66,6 +70,13 @@ export async function computeAccountFactoryPins(chainId: number, mixer: string):
     'account factory initcode',
     /^0x([0-9a-fA-F]{2})+$/,
   );
+  const key = `${chainId} ${mixer} ${initcode}`;
+  let pins = calculated.get(key);
+  if (!pins) calculated.set(key, (pins = deployLocally(chainId, mixer, initcode)));
+  return pins;
+}
+
+async function deployLocally(chainId: number, mixer: string, initcode: string): Promise<AccountFactoryPins> {
   const port = await freePort();
   const rpc = `http://127.0.0.1:${port}`;
   const anvil = spawn('anvil', ['--chain-id', String(chainId), '--port', String(port), '--silent'], {

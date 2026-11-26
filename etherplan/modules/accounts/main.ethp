@@ -1,0 +1,154 @@
+# Accounts module: the permanent name contracts. Registered names live in the NameRegistry, so it and the account
+# factory are never replaced; replaceable name contracts belong to name-core. A new AccountMetadataRegistry code
+# deploys a new registry and repoints the NameRegistry to it; the user records of the earlier registry stay there.
+# An accounts seed can adopt the three contracts that an earlier pipeline deployed: the root then sets the
+# existing* variables, and each contract is verified at its address, without its build's metadata, in place of a
+# deployment.
+
+mixer = var.mixer
+
+resource "contract" "nameRegistry" {
+  artifact = "../../../dist/l1_name_registration/artifacts/NameRegistry.sol/NameRegistry.json"
+  source = "src/periphery/NameRegistry.sol"
+  name = "NameRegistry"
+  address = var.existingNameRegistry
+  salt = var.existingNameRegistry == null ? derive : null
+  code_hash = var.existingNameRegistryCodeHash
+  ignore_metadata = var.existingNameRegistry == null ? null : true
+  args = [var.owner, var.domainOwner]
+}
+
+resource "check" "nameRegistryState" {
+  target = contracts.nameRegistry
+  owner = var.owner
+  domainOwner = var.domainOwner
+}
+
+resource "contract" "accountMetadataRegistry" {
+  artifact = "../../../dist/l1_name_registration/artifacts/AccountMetadataRegistry.sol/AccountMetadataRegistry.json"
+  source = "src/periphery/AccountMetadataRegistry.sol"
+  name = "AccountMetadataRegistry"
+  address = var.existingAccountMetadataRegistry
+  salt = var.existingAccountMetadataRegistry == null ? derive : null
+  code_hash = var.existingAccountMetadataRegistryCodeHash
+  ignore_metadata = var.existingAccountMetadataRegistry == null ? null : true
+  args = [contracts.nameRegistry.address]
+}
+
+resource "check" "accountMetadataRegistryState" {
+  target = contracts.accountMetadataRegistry
+  NAME_REGISTRY = contracts.nameRegistry.address
+}
+
+resource "contract" "accountFactory" {
+  artifact = "../../../dist/l1_name_registration/artifacts/OxideAccountFactory.sol/OxideAccountFactory.json"
+  source = "src/periphery/OxideAccountFactory.sol"
+  name = "OxideAccountFactory"
+  address = var.existingAccountFactory
+  salt = var.existingAccountFactory == null ? derive : null
+  code_hash = var.accountFactoryCodeHash
+  ignore_metadata = var.existingAccountFactory == null ? null : true
+  creation_proof_mode = var.existingAccountFactory == null ? "pinned_runtime" : null
+  created_code = var.existingAccountFactory == null ? [{ getter = "implementation", create_nonce = 1, code_hash = var.accountImplementationCodeHash }] : null
+  args = []
+}
+
+resource "call" "setAccountMetadataRegistry" {
+  signer_role = "nameOwner"
+  target = contracts.nameRegistry
+  method = "updateAccountMetadataRegistry"
+  args = [contracts.accountMetadataRegistry.address]
+  owner_only = true
+  # The call makes the registry active: the name contracts call the address that the NameRegistry gives.
+  after = [contracts.accountMetadataRegistry]
+}
+
+resource "check" "setAccountMetadataRegistryResult" {
+  target = calls.setAccountMetadataRegistry
+  getter = "accountMetadataRegistry"
+  before = var.previousAccountMetadataRegistry
+  equals = contracts.accountMetadataRegistry.address
+}
+
+# Inputs
+
+variable "mixer" {
+  type = string
+}
+
+variable "owner" {
+  type = address
+}
+
+variable "domainOwner" {
+  type = address
+}
+
+variable "accountFactoryCodeHash" {
+  type = bytes32
+}
+
+variable "accountImplementationCodeHash" {
+  type = bytes32
+}
+variable "previousAccountMetadataRegistry" {
+  type = address
+  default = "0x0000000000000000000000000000000000000000"
+  description = "The registry the NameRegistry points at before a new registry code repoints it."
+}
+
+variable "existingNameRegistry" {
+  type = address
+  default = null
+  description = "A NameRegistry an accounts seed adopts in place of deploying one."
+}
+
+variable "existingNameRegistryCodeHash" {
+  type = bytes32
+  default = null
+  description = "The runtime code hash of the adopted NameRegistry."
+}
+
+variable "existingAccountMetadataRegistry" {
+  type = address
+  default = null
+  description = "An AccountMetadataRegistry an accounts seed adopts in place of deploying one."
+}
+
+variable "existingAccountMetadataRegistryCodeHash" {
+  type = bytes32
+  default = null
+  description = "The runtime code hash of the adopted AccountMetadataRegistry."
+}
+
+variable "existingAccountFactory" {
+  type = address
+  default = null
+  description = "An account factory an accounts seed adopts in place of deploying one; accountFactoryCodeHash pins its code."
+}
+
+# Outputs
+
+output "nameRegistry" {
+  value = contracts.nameRegistry.address
+}
+
+output "accountFactory" {
+  value = contracts.accountFactory.address
+}
+
+# The NameRegistry after it points at the AccountMetadataRegistry. Only a call that makes a reader of that pointer
+# active waits for this output.
+output "nameRegistryWithMetadata" {
+  value = contracts.nameRegistry.address
+  after = [calls.setAccountMetadataRegistry]
+}
+
+execution_assumptions = [
+  {
+    consumer = contracts.accountMetadataRegistry
+    location = "args[0]"
+    reference = contracts.nameRegistry.address
+    reason = "AccountMetadataRegistry.sol: the constructor stores NAME_REGISTRY."
+  },
+]

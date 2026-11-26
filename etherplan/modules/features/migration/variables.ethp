@@ -1,0 +1,70 @@
+variable "mixer" {
+  type = string
+}
+
+# The owner of the MigrationSubsidy.
+variable "owner" {
+  type = address
+}
+
+# The new bridge, bound as role destination: its Portal, which is an output of its portal module, and its
+# underlying token.
+variable "destinationPortal" {
+  type = address
+}
+
+variable "destinationUnderlying" {
+  type = address
+}
+
+# The old Portal of the same underlying token, for example the Portal of the previous rollup version.
+variable "sourcePortal" {
+  type = address
+}
+
+variable "sourcePortalCodeHash" {
+  type = bytes32
+}
+
+# The token that the subsidy pays relayers in, such as DAI, and the ETH/USD feed that prices the gas.
+variable "payoutToken" {
+  type = address
+}
+
+variable "payoutTokenCodeHash" {
+  type = bytes32
+}
+
+variable "priceFeed" {
+  type = address
+}
+
+variable "priceFeedCodeHash" {
+  type = bytes32
+}
+
+# The runtime hash of the channel's OperationExecutor. The subsidy pays only callers that run this code.
+variable "operationExecutorCodeHash" {
+  type = bytes32
+}
+
+# The root measures the executor and subsidy runtime pins on a temporary L1 fork or retains them from completed
+# state. Final preparation rejects an unmatched default pin.
+variable "migrationExecutorCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}
+
+variable "migrationExecutorSubsidyCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}
+
+variable "subsidyConfig" {
+  type = any
+  default = ["0", "0", "0"]
+}
+variable "previousConfig" {
+  type = any
+  default = ["0", "0", "0"]
+}

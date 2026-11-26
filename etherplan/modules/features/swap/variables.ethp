@@ -1,0 +1,81 @@
+variable "mixer" {
+  type = string
+}
+
+# The underlying token of the DAI bridge. The escrows take the withdrawals of its Portal.
+variable "daiUnderlying" {
+  type = address
+}
+
+# The seed's tokens, pools and price feed. The DAI address is the DAI bridge's underlying.
+variable "daiCodeHash" {
+  type = bytes32
+}
+
+variable "usdcAddress" {
+  type = address
+}
+
+variable "usdcCodeHash" {
+  type = bytes32
+}
+
+variable "usdtAddress" {
+  type = address
+}
+
+variable "usdtCodeHash" {
+  type = bytes32
+}
+
+variable "wethAddress" {
+  type = address
+}
+
+variable "wethCodeHash" {
+  type = bytes32
+}
+
+variable "uniswapUniversalRouterAddress" {
+  type = address
+}
+
+variable "uniswapUniversalRouterCodeHash" {
+  type = bytes32
+}
+
+variable "curveThreePoolAddress" {
+  type = address
+}
+
+variable "curveThreePoolCodeHash" {
+  type = bytes32
+}
+
+variable "ethUsdFeedAddress" {
+  type = address
+}
+
+variable "ethUsdFeedCodeHash" {
+  type = bytes32
+}
+
+variable "uniswapV2DaiWethPairAddress" {
+  type = address
+}
+
+variable "uniswapV2DaiWethPairCodeHash" {
+  type = bytes32
+}
+
+# The root measures these runtime pins on a temporary L1 fork or retains them from completed state.
+# Final preparation rejects an unmatched default pin.
+variable "swapEscrowFactoryCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}
+
+variable "swapEscrowFactoryImplementationCodeHash" {
+  type = bytes32
+  default = "0x0000000000000000000000000000000000000000000000000000000000000000"
+}

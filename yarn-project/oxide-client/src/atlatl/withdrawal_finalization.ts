@@ -8,7 +8,7 @@ import { type Hex, encodeFunctionData } from 'viem';
 
 import { resolveArchive } from '../archive_ref.js';
 import {
-  type WithdrawalPortalContext,
+  type WithdrawalFinalizationContext,
   computeWithdrawalWitness,
   resolveWithdrawal,
   signWithdrawalFinalization,
@@ -20,7 +20,7 @@ import type { WithdrawalInTx } from '../withdrawal_in_tx.js';
  *  wallet self-finalizes with it. `archiveRoot` names the archive the TEE signature anchors: any proven checkpoint
  *  whose archive covers the initiation, or the freeze archive for a freeze-epoch withdrawal on a frozen portal. */
 export async function buildWithdrawalFinalizationCalldata(
-  ctx: WithdrawalPortalContext,
+  ctx: WithdrawalFinalizationContext,
   args: {
     withdrawal: WithdrawalInTx;
     archiveRoot: Fr;
@@ -33,7 +33,7 @@ export async function buildWithdrawalFinalizationCalldata(
 
 /** The portal's `withdraw` arguments of one withdrawal, verified against its initiation tx and signed by the TEE. */
 export async function buildWithdrawArgs(
-  ctx: WithdrawalPortalContext,
+  ctx: WithdrawalFinalizationContext,
   args: {
     withdrawal: WithdrawalInTx;
     archiveRoot: Fr;

@@ -29,10 +29,12 @@ import {
 } from '@oxide/oxide-client/executors/stablecoin_withdrawal_executor.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
+import { portalInboxMessageLog } from '@oxide/oxide-client/l1_to_l2_history.js';
 import * as l2Ops from '@oxide/oxide-client/l2_operations.js';
 import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
 import { registerOxideToken } from '@oxide/oxide-client/token.js';
 import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxide-client/token_operations_collector.js';
+import type { WithdrawalFinalizationContext } from '@oxide/oxide-client/utils/withdrawal.js';
 import type { WithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
 import { type RecoveredWithdrawal, recoverWithdrawals } from '@oxide/oxide-client/withdrawal_recovery.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
@@ -592,13 +594,19 @@ export class Portal {
     return { wallet, chain: aztecNode };
   }
 
-  /** L1SubmitContext shape oxide-client `l1Ops.*` expects. Defaults to the portal's own signer. */
-  l1Context(signer: LocalEnclave = this.signer): l1Ops.L1SubmitContext {
+  /**
+   * L1SubmitContext shape oxide-client `l1Ops.*` expects, with the Inbox messages a withdrawal finalization reads.
+   * Defaults to the portal's own signer.
+   */
+  l1Context(
+    signer: LocalEnclave = this.signer,
+  ): l1Ops.L1SubmitContext & Pick<WithdrawalFinalizationContext, 'l1ToL2Messages'> {
     return {
       portal: this.portal,
       chain: this.rollupSetup.context.aztecNode,
       signer,
       l2Token: this.contract.address,
+      l1ToL2Messages: portalInboxMessageLog(this.portal),
     };
   }
 }

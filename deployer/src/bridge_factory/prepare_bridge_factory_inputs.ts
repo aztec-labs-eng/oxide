@@ -1,15 +1,6 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
+import { readFileSync } from 'node:fs';
 
-import {
-  address,
-  output,
-  parseJson,
-  record,
-  requireIgnoredOutput,
-  requireValue,
-  stringField,
-} from '../lib/commands.js';
+import { address, parseJson, record, requireValue, stringField } from '../lib/commands.js';
 import { environmentChain, environmentName } from '../lib/environment.js';
 import { registryL2 } from '../lib/l2.js';
 import { oxideConstant } from '../lib/oxide_constants.js';
@@ -38,24 +29,10 @@ export function hostMeasurement(bucket: string, environment: string, value: unkn
   return { ref, pcr0, pcr0Hash: pcr0Hash(pcr0) };
 }
 
-// prepare_bridge_factory_inputs BRIDGE_FACTORY_ID ENVIRONMENT OUTPUT_FILE RELEASES_BUCKET: writes the Etherplan
-// variables of one bridge factory and prints its deploy inputs. The inputs are the environment's L1 and Registry
-// from environments/profiles/<environment>.json, the factory's seed, the rollup the Registry knows for the seed's
-// rollup version, and the PCR0 of the host release in HOST_RELEASE_REFERENCE: the release that the deploy run built.
-export function prepareBridgeFactoryInputs(args: string[]): void {
-  const [idArg, environment, outputFile, bucket, ...extra] = args;
-  requireValue(
-    idArg && environment && outputFile && bucket && extra.length === 0,
-    'usage: prepare_bridge_factory_inputs BRIDGE_FACTORY_ID ENVIRONMENT OUTPUT_FILE RELEASES_BUCKET',
-  );
+// The root values and evidence for one bridge factory. The caller writes the files.
+export function bridgeFactoryInputs(idArg: string, environment: string, bucket: string) {
   requireValue(environmentName.test(environment), 'Invalid environment');
   requireValue(bucketPattern.test(bucket), 'invalid releases bucket');
-  requireValue(
-    !output('git', ['status', '--porcelain', '--untracked-files=all']),
-    'Bridge factory deployment requires a clean, committed source tree',
-  );
-  const destination = requireIgnoredOutput(outputFile, 'Generated bridge factory variables');
-
   const id = parseUnitId('bridgeFactory', idArg);
   const mixer = etherplanMixer(environment, 'bridgeFactory', id);
   const seedFile = bridgeFactorySeedFile(environment, id);
@@ -66,33 +43,30 @@ export function prepareBridgeFactoryInputs(args: string[]): void {
   const chain = environmentChain(environment);
   const l2 = registryL2(chain.registryAddress, seed.rollupVersion);
   const owner = stringField(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
-  const l2Recipient = `0x${oxideConstant('TEE_REGISTRY_L2_RECIPIENT').toString(16).padStart(64, '0')}`;
+  const tee = seed.teeAttestation;
 
-  const fields: [string, unknown][] = [
-    ['mixer', mixer],
-    ['chainId', chain.chainId],
-    ['registryAddress', chain.registryAddress],
-    ['registryCodeHash', chain.registryCodeHash],
-    ['owner', owner],
-    ['rollupVersion', seed.rollupVersion],
-    ['inbox', l2.inbox],
-    ['pcr0Hash', host.pcr0Hash],
-    ['teeRegistryL2Recipient', l2Recipient],
-  ];
-  if (seed.teeAttestation) {
-    fields.push(
-      ['teeAttestationPinned', true],
-      ['teeCertManagerAddress', seed.teeAttestation.certManager.address],
-      ['teeCertManagerCodeHash', seed.teeAttestation.certManager.codeHash],
-      ['teeNitroValidatorAddress', seed.teeAttestation.nitroValidator.address],
-      ['teeNitroValidatorCodeHash', seed.teeAttestation.nitroValidator.codeHash],
-    );
-  }
-  const contents = fields.map(([name, value]) => `${name} = ${JSON.stringify(value)}`).join('\n') + '\n';
-  mkdirSync(path.dirname(destination), { recursive: true });
-  writeFileSync(destination, contents, { mode: 0o600 });
-  console.log(
-    JSON.stringify({
+  return {
+    variables: {
+      chainId: chain.chainId,
+      registryAddress: chain.registryAddress,
+      registryCodeHash: chain.registryCodeHash,
+      portalOwner: owner,
+      ...l2,
+      bridgeFactory: {
+        mixer,
+        pcr0Hash: host.pcr0Hash,
+        teeRegistryL2Recipient: `0x${oxideConstant('TEE_REGISTRY_L2_RECIPIENT').toString(16).padStart(64, '0')}`,
+        teeAttestation: tee
+          ? {
+              certManagerAddress: tee.certManager.address,
+              certManagerCodeHash: tee.certManager.codeHash,
+              nitroValidatorAddress: tee.nitroValidator.address,
+              nitroValidatorCodeHash: tee.nitroValidator.codeHash,
+            }
+          : null,
+      },
+    },
+    evidence: {
       environment,
       bridgeFactoryId: id,
       mixer,
@@ -102,10 +76,9 @@ export function prepareBridgeFactoryInputs(args: string[]): void {
       rollupVersion: seed.rollupVersion,
       rollup: l2.rollup,
       seedSha256: bridgeFactorySeedSha256(document),
-      varFile: destination,
       hostRelease: host.ref,
       pcr0: host.pcr0,
       pcr0Hash: host.pcr0Hash,
-    }),
-  );
+    },
+  };
 }

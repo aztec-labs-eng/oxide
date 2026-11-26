@@ -78,15 +78,37 @@ export type Store = {
   movePointer(directory: string, ref: CatalogRef, from: CatalogPointer | undefined): void;
 };
 
+// The pointers that one command read, by bucket, environment and directory. A command reads the pointer of a unit
+// one time. It forgets a pointer that it moves, so the next read is from the catalog. A move carries the ETag of the
+// read, so the catalog refuses it when another writer moved the pointer after that read. Without a command, each
+// read is from the catalog.
+let pointers: Map<string, CatalogPointer | undefined> | undefined;
+
+// Starts the pointer memory of one command, and gives the function that ends it. The CLI starts it for its command.
+export function rememberPointers(): () => void {
+  pointers = new Map();
+  return () => {
+    pointers = undefined;
+  };
+}
+
 export function s3Store(bucket: string, environment: string): Store {
+  const key = (directory: string) => `${bucket} ${environment} ${directory}`;
   return {
     environment,
     fetch: ref => fetchCatalogJson(bucket, ref),
     list: prefix => listCatalogObjects(bucket, environment, prefix),
     publish: (directory, value) => publishCatalogJson(bucket, environment, directory, value),
-    pointer: directory => readCatalogPointer(bucket, environment, `${directory}/current.json`, `${directory}/`),
-    movePointer: (directory, ref, from) =>
-      writeCatalogPointer(bucket, environment, `${directory}/current.json`, ref, from),
+    pointer: directory => {
+      const read = () => readCatalogPointer(bucket, environment, `${directory}/current.json`, `${directory}/`);
+      if (!pointers) return read();
+      if (!pointers.has(key(directory))) pointers.set(key(directory), read());
+      return pointers.get(key(directory));
+    },
+    movePointer: (directory, ref, from) => {
+      pointers?.delete(key(directory));
+      writeCatalogPointer(bucket, environment, `${directory}/current.json`, ref, from);
+    },
   };
 }
 
@@ -408,6 +430,19 @@ export function planRevision<B>(
     return { current };
   }
   return { current, value: buildRecord(spec, store.environment, id, next, current.ref) };
+}
+
+// The current revision when a candidate would publish nothing. A caller that builds its candidate with no chain read
+// asks this first, and verifies and publishes only without it.
+export function unchangedRevision<B>(
+  store: Store,
+  spec: UnitSpec<B>,
+  id: string,
+  candidate: Candidate<B>,
+  options: RevisionOptions<B> = {},
+): CatalogRef | undefined {
+  const { current, value } = planRevision(store, spec, id, candidate, options);
+  return value ? undefined : current!.ref;
 }
 
 // Publishes a candidate as the unit's next revision and moves its `current.json`, or publishes nothing when it

@@ -62,18 +62,29 @@ export function checkpointContainsBlock(
 }
 
 /**
- * Resolve the archive root of the checkpoint that contains tx `txHash`. A withdrawal finalization anchors to the
- * checkpoint of its initiation tx by default.
+ * Resolve the archive root that a withdrawal finalization anchors to. `OxidePortal.withdraw` accepts the archive of any
+ * proven checkpoint that covers the initiation tx, and on a frozen portal only a checkpoint at or before the freeze. A
+ * frozen portal anchors at the freeze archive. A live portal anchors at the latest proven checkpoint, because a node
+ * keeps the world state of recent checkpoints only and the archive witnesses are read from that world state.
  */
-export async function resolveTxCheckpointArchive(chain: ChainDataSource, txHash: TxHash): Promise<Fr> {
-  const { slotNumber, blockNumber } = await chain.getTxReceipt(txHash);
-  if (slotNumber === undefined || blockNumber === undefined) {
-    throw new Error(`Tx ${txHash} is not yet in a checkpoint; cannot resolve its archive.`);
+export async function resolveWithdrawalArchive(
+  portal: { isFrozen(): Promise<boolean>; getFreezeArchive(): Promise<Fr> },
+  chain: Pick<ChainDataSource, 'getTxReceipt' | 'getBlockData' | 'getCheckpointsData'>,
+  txHash: TxHash,
+): Promise<Fr> {
+  if (await portal.isFrozen()) {
+    return await portal.getFreezeArchive();
   }
-  // The containing checkpoint is anchored at or before the tx's slot, so scan backwards from it.
-  const [checkpoint] = await chain.getCheckpointsData({ fromSlot: slotNumber, limit: 1, reverse: true });
-  if (!checkpoint || !checkpointContainsBlock(checkpoint, blockNumber)) {
-    throw new Error(`No checkpoint containing block ${blockNumber} for tx ${txHash}.`);
+  const [{ blockNumber }, proven] = await Promise.all([chain.getTxReceipt(txHash), chain.getBlockData('proven')]);
+  if (blockNumber === undefined) {
+    throw new Error(`Tx ${txHash} is not yet in a block; cannot resolve its archive.`);
+  }
+  if (!proven || proven.header.getBlockNumber() < blockNumber) {
+    throw new Error(`Block ${blockNumber} of tx ${txHash} is not proven yet; cannot resolve its archive.`);
+  }
+  const [checkpoint] = await chain.getCheckpointsData({ from: proven.checkpointNumber, limit: 1 });
+  if (!checkpoint) {
+    throw new Error(`No data for proven checkpoint ${proven.checkpointNumber}.`);
   }
   return checkpoint.archive.root;
 }

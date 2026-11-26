@@ -7,91 +7,42 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { deploymentAztecNode } from '../lib/aztec_node.js';
-import {
-  address,
-  bytes32,
-  cleanCommit,
-  parseJson,
-  record,
-  requireValue,
-  root,
-  run,
-  stringField,
-} from '../lib/commands.js';
+import { bytes32, cleanCommit, requireValue, root, run, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
 import { registryL2 } from '../lib/l2.js';
-import { catalogPath, publishCatalogFile } from '../lib/s3_catalog_store.js';
+import { type CatalogRef, catalogBytesRef, catalogPath, publishCatalogFile } from '../lib/s3_catalog_store.js';
 import { parseUnitId } from '../lib/unit_id.js';
-import { publishRevision, s3Store } from '../lib/unit_record.js';
-import { channelUnit } from './channel_record.js';
+import { type Candidate, publishRevision, s3Store, unchangedRevision } from '../lib/unit_record.js';
+import {
+  type UnitResult,
+  liveDeploymentProof,
+  recordedDeploymentProof,
+  unitResource,
+} from '../lib/unit_result.js';
+import { type ChannelBody, channelUnit } from './channel_record.js';
 import { broadcasterSalt } from './derive_broadcaster_salt.js';
 
 // deploy_l2_broadcaster returns once its deployment is checkpointed; proving can lag well behind that.
 const checkpointedWaitMs = 10 * 60_000;
 const checkpointedPollMs = 30_000;
 
-export async function publishChannel(args: string[]): Promise<void> {
-  const [bucket, id, workspace, resultFile, ...extra] = args;
-  requireValue(
-    bucket && id && workspace && resultFile && extra.length === 0,
-    'usage: publish_channel BUCKET CHANNEL_ID WORKSPACE BROADCASTER_RESULT',
-  );
+// Publishes the channel of the completed root: the OperationExecutor of its channel module and the Broadcaster that
+// deploy_l2_broadcaster gave as `result`.
+export async function publishChannel(
+  bucket: string,
+  id: string,
+  unit: UnitResult,
+  result: Record<string, unknown>,
+): Promise<CatalogRef> {
   parseUnitId('channel', id);
   const { name: environment, chain } = deployEnvironment();
-  // The workflow selects the L2 (select_l2) from the bridge the channel is for.
+  // The workflow selects the L2 (select_l2) from the bridge factory of the deployment.
   const l2 = registryL2(chain.registryAddress, stringField(process.env.ROLLUP_VERSION, 'ROLLUP_VERSION'));
   const salt = broadcasterSalt(environment, id);
-  requireValue(workspace === `${environment}__${id}`, 'channel workspace differs from environment and ID');
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const aztecUrl = stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL');
-  requireValue(rpc.length > 0 && aztecUrl.length > 0, 'L1 and Aztec RPCs are required');
-  requireValue(
-    Number(run('cast', ['chain-id', '--rpc-url', rpc]).stdout.trim()) === chain.chainId &&
-      run('cast', ['block', '0', '--field', 'hash', '--rpc-url', rpc]).stdout.trim().toLowerCase() ===
-        chain.genesisHash.toLowerCase(),
-    'L1 network differs from the environment chain',
-  );
-  const backend = run('bash', [
-    path.join(root, 'deployer/bash/etherplan/etherplan_backend_config.sh'),
-    'channel',
-    workspace,
-  ]).stdout.trim();
-  const etherplan = path.join(root, 'node_modules/etherplan/dist/cli.js');
-  const project = path.join(root, 'etherplan/channel');
-  const output = record(
-    parseJson(
-      run(process.execPath, [etherplan, 'output', '--workspace', workspace, '--backend', backend], { cwd: project })
-        .stdout,
-      'channel output',
-    ),
-    'channel output',
-  );
-  const state = record(output.chain, 'channel chain');
-  requireValue(
-    Number(state.id) === chain.chainId && String(state.genesisHash).toLowerCase() === chain.genesisHash.toLowerCase(),
-    'channel Etherplan state belongs to another chain',
-  );
-  const addresses = record(output.addresses, 'channel addresses');
-  const executorAddress = stringField(addresses['contract:operationExecutor'], 'executor address', address);
-  const codeHash = stringField(
-    run('cast', ['codehash', executorAddress, '--rpc-url', rpc]).stdout.trim(),
-    'executor code hash',
-    bytes32,
-  );
-  const plan = record(
-    parseJson(readFileSync(path.join(project, `.etherplan/${workspace}/plan.json`)), 'verified channel plan'),
-    'verified channel plan',
-  );
-  requireValue(Array.isArray(plan.resources), 'channel plan has no resources');
-  const resource = plan.resources.map(r => record(r, 'resource')).find(r => r.id === 'contract:operationExecutor');
-  requireValue(resource?.action === 'reuse', 'executor was not verified by repeat plan');
-  const proof = record(record(resource.observation, 'executor observation').creationProof, 'executor creation proof');
-  requireValue(
-    String(proof.address).toLowerCase() === executorAddress.toLowerCase() &&
-      String(proof.codeHash).toLowerCase() === codeHash.toLowerCase(),
-    'executor creation proof differs from live contract',
-  );
-  const result = record(parseJson(readFileSync(resultFile), 'Broadcaster deployment'), 'Broadcaster deployment');
+  const executor = unitResource(unit, 'contract', 'operationExecutor');
+  const { codeHash } = recordedDeploymentProof(executor, 'OperationExecutor');
   const broadcasterAddress = stringField(result.address, 'Broadcaster address', bytes32);
   requireValue(result.action === 'reused' || result.action === 'deployed', 'invalid Broadcaster deployment');
   if (result.action === 'deployed') {
@@ -139,22 +90,19 @@ export async function publishChannel(args: string[]): Promise<void> {
       instance!.currentContractClassId.toString().toLowerCase(),
     'Broadcaster artifact differs from checkpointed contract class',
   );
-  const artifact = publishCatalogFile(
-    bucket,
-    catalogPath(environment, 'artifacts/contracts/l2-broadcaster'),
-    artifactFile,
-    digest => `${digest}/Broadcaster.json`,
-  );
-  // A different contract under the same ID is refused; a rerun that reuses both publishes nothing.
-  const { ref } = publishRevision(s3Store(bucket, environment), channelUnit, id, {
+  const store = s3Store(bucket, environment);
+  const prefix = catalogPath(environment, 'artifacts/contracts/l2-broadcaster');
+  const artifactName = (digest: string) => `${digest}/Broadcaster.json`;
+  const sourceCommit = cleanCommit();
+  const candidate = (artifact: CatalogRef): Candidate<ChannelBody> => ({
     stage: 'verified',
     requires: {},
     l1ChainId: chain.chainId,
     l1GenesisHash: chain.genesisHash,
     rollupVersion: l2.rollupVersion,
     rollup: l2.rollup,
-    sourceCommit: cleanCommit(),
-    executor: { address: executorAddress, codeHash, deployment: proof },
+    sourceCommit,
+    executor: { address: executor.address, codeHash, deployment: executor.creationProof },
     broadcaster: {
       address: broadcasterAddress,
       classId: instance!.currentContractClassId.toString(),
@@ -164,5 +112,23 @@ export async function publishChannel(args: string[]): Promise<void> {
       deployment: result,
     },
   });
-  console.log(JSON.stringify(ref, null, 2));
+  // A channel that would publish nothing keeps its current revision. For a new revision, the L1 chain and the proof
+  // of the executor are read again first, and the artifact is uploaded. A different contract under the same ID is
+  // refused.
+  const unchanged = unchangedRevision(
+    store,
+    channelUnit,
+    id,
+    candidate(catalogBytesRef(prefix, readFileSync(artifactFile), artifactName)),
+  );
+  if (unchanged) return unchanged;
+  requireValue(
+    Number(run('cast', ['chain-id', '--rpc-url', rpc]).stdout.trim()) === chain.chainId &&
+      run('cast', ['block', '0', '--field', 'hash', '--rpc-url', rpc]).stdout.trim().toLowerCase() ===
+        chain.genesisHash.toLowerCase(),
+    'L1 network differs from the environment chain',
+  );
+  liveDeploymentProof(rpc, executor, 'OperationExecutor');
+  const artifact = publishCatalogFile(bucket, prefix, artifactFile, artifactName);
+  return publishRevision(store, channelUnit, id, candidate(artifact)).ref;
 }

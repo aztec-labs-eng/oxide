@@ -2,6 +2,8 @@
 
 Most changes start in git: a seed value or some code. Merge the change to `main`, then rerun Deploy Oxide with the same tag. Units that did not change are reused. Units that did change get a new record, and the deployment gets a new record that points at them.
 
+The contract root uses the environment workspace even when the public deployment ID changes. Retained units keep their creation evidence. New unit IDs can replace stable module roles; retained accounts and forwarding-table IDs keep their permanent addresses. Migrate an existing deployment-scoped state separately before the first run with this root.
+
 A change that touches a value fixed for the life of an ID needs a new ID instead. The [deployment model](deployment-model.md#links) lists those values.
 
 ```text
@@ -318,7 +320,7 @@ new record: [feature, deployment]
 unchanged: everything else
 ```
 
-Rerun Deploy Oxide with the same tag and the same `features`, or use the route in [Add a feature to a deployment](#add-a-feature-to-a-deployment) that does not rebuild the other units. The feature deploys the changed contracts and keeps the others. A migration subsidy setting changes no contract: the deployer configuration script sends the new values. Another Etherplan project, another L2 or another bridge for a role needs a new feature ID.
+Rerun Deploy Oxide with the same tag and the same `features`, or use the route in [Add a feature to a deployment](#add-a-feature-to-a-deployment) that does not rebuild the other units. The feature deploys the changed contracts and keeps the others. A migration subsidy setting changes no contract: a checked owner call in the deployment root sends the new values. Another Etherplan project, another L2 or another bridge for a role needs a new feature ID.
 
 ## OperationExecutor code of a migration feature
 
@@ -355,9 +357,8 @@ This route deploys the feature and composes a new entry from the units that the 
      -f bridges=dai=brg-dai-v6
    ```
 
-2. Run **Compose deployment entry** (`deployment-compose.yml`) with `mode=plan`, the same `environment`, `deployment_id` and `deployment_type`, and the references of the units that the current entry `requires`: `bridge_reference` or `bridge_references`, `fleet_reference`, `channel_reference`, and for an app `accounts_reference`, `name_core_reference`, `forwarding_table_reference` and `operator_reference`. Set `feature_references` to a JSON object of feature ID to feature reference. Include the features that the entry lists now, because a deployment cannot drop a feature.
-3. Read the entry in the run summary. The run artifact `deployment-compose-plan-<run ID>` has the plan digest `entry-plan.sha256` and, for an app, `smoke.json`. Then run the same workflow again with `mode=publish`, the same inputs, `expected_plan_sha256` set to the plan digest, and `smoke_evidence` set to the content of `smoke.json` when the plan gives it.
-4. Run **Publish deployment manifest** (`deployment-manifest-publish.yml`) with `environment`, `deployment_id`, `major_version` and `version_bump`.
+2. Run **Compose and publish deployment** (`deployment-compose.yml`) with `publication=manifest`, the same `environment`, `deployment_id` and `deployment_type`, and the references of the units that the current entry `requires`: `bridge_reference` or `bridge_references`, `fleet_reference`, `channel_reference`, and for an app `accounts_reference`, `name_core_reference`, `forwarding_table_reference` and `operator_reference`. Set `feature_references` to a JSON object of feature ID to feature reference. Include the features that the entry lists now, because a deployment cannot drop a feature. Set `major_version` and `version_bump` for the public manifest path and release label. The job checks the entry, runs a fresh smoke test when necessary, saves the catalog record and publishes the manifests.
+3. Read the entry in the run summary. For a preview without entry or manifest publication, use `publication=plan`. Use `publication=entry` to save only the catalog record. Each run sets up its tools and checks the entry once.
 
 ### Rerun Deploy Oxide
 

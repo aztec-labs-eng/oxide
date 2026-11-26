@@ -161,7 +161,7 @@ describe('name resolution', () => {
     expect(sipa.toLowerCase()).toBe(predictedSipa.toLowerCase());
 
     // Registry drift after the resolver predicted the SIPA: redemption must revert instead of returning an
-    // address the resolver's deposit watcher never scans.
+    // address that differs from the one the gateway derived.
     //
     // The operator moves to a new table that lists the same portal. The factory approves the table, so the resolver
     // derives a SIPA for it and finds it differs. Rotating to a table that the factory did not approve reverts one gate

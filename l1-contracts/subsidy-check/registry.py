@@ -144,6 +144,9 @@ FARM_SAFETY = (
     "testFuzz_GivenAnyCaller_ThenOnlyARelayerTransactionDrawsFromThePot",
     "test_GivenEachCaller_ThenOnlyARelayerTransactionDrawsFromThePot",
 )
+# The exact payment: with a cap below the quote, a relayer transaction draws exactly the cap. Each test contract that
+# inherits SubsidyFarmSafety has it.
+EXACT_PAYMENT = "testFuzz_GivenACapBelowTheQuote_ThenARelayerTransactionDrawsExactlyTheCap"
 NO_FARM_SAFETY = {
     "MigrationSubsidy": "It pays a profit to the relayer on purpose, so a relayer gains from its own migration. Its "
     "eligibility tests are in MigrationSubsidy.farmSafety.t.sol until OX-2438 gives it the property.",
@@ -293,6 +296,7 @@ SUBSIDIES = {
                 DEPOSIT_FARM_SAFETY,
                 "DepositSubsidyFarmSafetyTest",
                 *FARM_SAFETY,
+                EXACT_PAYMENT,
                 "test_GivenACreditAtTheMinimum_ThenTheRelayIsPaidAsWithNoMinimumAndOneTokenWeiBelowIsNot",
             ),
             *suite(
@@ -475,7 +479,7 @@ SUBSIDIES = {
                 "StablecoinWithdrawalSubsidyOperationExecutorHoldsTokenTest",
                 "test_GivenAnOperationExecutorThatHoldsTheToken_ThenTheSubsidyPaysItsGas",
             ),
-            *suite(WITHDRAWAL_FARM_SAFETY, "StablecoinWithdrawalSubsidyFarmSafetyTest", *FARM_SAFETY),
+            *suite(WITHDRAWAL_FARM_SAFETY, "StablecoinWithdrawalSubsidyFarmSafetyTest", *FARM_SAFETY, EXACT_PAYMENT),
             *suite(
                 WITHDRAWAL_ROUTES_FORK,
                 "StablecoinWithdrawalSubsidyRoutesForkTest",

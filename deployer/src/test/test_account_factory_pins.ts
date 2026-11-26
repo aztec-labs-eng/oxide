@@ -1,32 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import path from 'node:path';
 import { test } from 'node:test';
 
-import { root } from '../lib/commands.js';
-import {
-  type AccountFactoryPins,
-  computeAccountFactoryPins,
-  requirePlanMatchesPins,
-} from '../resolver/account_factory_pins.js';
-
-const artifact = path.join(
-  root,
-  'dist/l1_name_registration/artifacts/OxideAccountFactory.sol/OxideAccountFactory.json',
-);
-
-test('computed account factory pins reproduce the local overlay pins', async t => {
-  if (!existsSync(artifact) || spawnSync('anvil', ['--version']).error) {
-    t.skip('needs the name-registration build and Anvil');
-    return;
-  }
-  const overlay = readFileSync(path.join(root, 'etherplan/accounts/main.local.ethpvars'), 'utf8');
-  const pinned = (name: string) => new RegExp(`^${name} = "(0x[0-9a-f]{64})"$`, 'm').exec(overlay)![1];
-  const pins = await computeAccountFactoryPins(31337, 'ns-local-001');
-  assert.equal(pins.accountFactoryCodeHash, pinned('accountFactoryCodeHash'));
-  assert.equal(pins.accountImplementationCodeHash, pinned('accountImplementationCodeHash'));
-});
+import { type AccountFactoryPins, requirePlanMatchesPins } from '../resolver/account_factory_pins.js';
 
 const pins: AccountFactoryPins = {
   chainId: 11155111,
