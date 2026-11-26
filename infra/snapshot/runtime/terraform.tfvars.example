@@ -18,3 +18,4 @@ root_volume_size_gb     = 30
 alarm_topic_arn         = null
 disk_free_alarm_gb      = 5
 target_5xx_alarm_count  = 10
+cloudfront_5xx_alarm_minutes = 3

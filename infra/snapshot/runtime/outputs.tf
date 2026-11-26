@@ -13,6 +13,8 @@ output "alarm_names" {
     aws_cloudwatch_metric_alarm.endpoint.alarm_name,
     aws_cloudwatch_metric_alarm.disk_free.alarm_name,
     aws_cloudwatch_metric_alarm.target_5xx.alarm_name,
+    aws_cloudwatch_metric_alarm.cloudfront_5xx.alarm_name,
+    aws_cloudwatch_metric_alarm.waf_body_size.alarm_name,
     aws_cloudwatch_metric_alarm.public.alarm_name,
   ]
 }
