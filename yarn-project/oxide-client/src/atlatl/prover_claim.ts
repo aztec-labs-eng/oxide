@@ -6,6 +6,7 @@ import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_dat
 import type { Hex } from 'viem';
 
 import { resolveArchive } from '../archive_ref.js';
+import { portalInboxMessageLog } from '../l1_to_l2_history.js';
 import type { L1SubmitContext } from '../types.js';
 import { computeProverClaimWitness, resolveWithdrawal, signWithdrawalFinalization } from '../utils/withdrawal.js';
 import type { WithdrawalInTx } from '../withdrawal_in_tx.js';
@@ -23,13 +24,16 @@ export async function buildProverClaim(
 ): Promise<ProverClaim> {
   const resolved = await resolveWithdrawal(ctx, args.withdrawal);
   const archive = await resolveArchive(ctx.chain, args.archiveRoot);
-  const finalization = await signWithdrawalFinalization(ctx, {
-    txHash: resolved.txHash,
-    anchorBlockHash: resolved.anchorBlockHash,
-    withdrawalSignature: resolved.finalizationData.withdrawalSignature,
-    archive,
-    messageHash: resolved.messageHash,
-  });
+  const finalization = await signWithdrawalFinalization(
+    { ...ctx, l1ToL2Messages: portalInboxMessageLog(ctx.portal) },
+    {
+      txHash: resolved.txHash,
+      anchorBlockHash: resolved.anchorBlockHash,
+      withdrawalSignature: resolved.finalizationData.withdrawalSignature,
+      archive,
+      messageHash: resolved.messageHash,
+    },
+  );
 
   const witness = await computeProverClaimWitness({
     chain: ctx.chain,

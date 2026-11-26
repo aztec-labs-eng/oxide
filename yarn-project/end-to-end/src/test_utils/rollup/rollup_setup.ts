@@ -483,6 +483,28 @@ export class RollupSetup {
   }
 
   /**
+   * Prove new checkpoints and mine L1 blocks until the node's world state no longer keeps `blockNumber`. The node prunes
+   * its world state history as its finalized checkpoint moves, and the archiver reads that checkpoint as the proven one
+   * at L1's finalized block, so both have to move. Needs a short `worldStateHistoryRetention` in the setup options.
+   */
+  async pruneWorldStateHistoryPast(blockNumber: number): Promise<void> {
+    const { aztecNode, cheatCodes } = this.context;
+    await retryUntil(
+      async () => {
+        if ((await aztecNode.getWorldStateSyncStatus()).oldestHistoricBlockNumber > blockNumber) {
+          return true;
+        }
+        await this.advanceAndProveEpoch();
+        await cheatCodes.eth.mine(4);
+        return false;
+      },
+      'world state history pruned past the block',
+      300,
+      1,
+    );
+  }
+
+  /**
    * Resolve the archive root that contains `receipt`'s block. Asserts the receipt is proven, then
    * reads the archive at the receipt's checkpoint off the rollup. Returns a root that downstream L1
    * withdraw / refund helpers can pass to `resolveArchive` and the outbox witness lookup.

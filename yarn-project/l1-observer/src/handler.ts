@@ -324,6 +324,7 @@ const TOKEN_BALANCE_METRICS = {
   portalBalance: Metrics.L1_OBSERVER_PORTAL_ESCROW_BALANCE,
   depositSubsidyBalance: Metrics.L1_OBSERVER_DEPOSIT_SUBSIDY_BALANCE,
   withdrawalSubsidyBalance: Metrics.L1_OBSERVER_WITHDRAWAL_SUBSIDY_BALANCE,
+  stablecoinWithdrawalSubsidyBalance: Metrics.L1_OBSERVER_STABLECOIN_WITHDRAWAL_SUBSIDY_BALANCE,
   fpcFunderBalance: Metrics.L1_OBSERVER_FPC_FUNDER_BALANCE,
   fpcFunderBounty: Metrics.L1_OBSERVER_FPC_FUNDER_BOUNTY,
 };
@@ -332,6 +333,7 @@ const LABEL_BALANCE_METRICS = {
   portalBalance: Metrics.L1_OBSERVER_LABEL_PORTAL_ESCROW_BALANCE,
   depositSubsidyBalance: Metrics.L1_OBSERVER_LABEL_DEPOSIT_SUBSIDY_BALANCE,
   withdrawalSubsidyBalance: Metrics.L1_OBSERVER_LABEL_WITHDRAWAL_SUBSIDY_BALANCE,
+  stablecoinWithdrawalSubsidyBalance: Metrics.L1_OBSERVER_LABEL_STABLECOIN_WITHDRAWAL_SUBSIDY_BALANCE,
   fpcFunderBalance: Metrics.L1_OBSERVER_LABEL_FPC_FUNDER_BALANCE,
   fpcFunderBounty: Metrics.L1_OBSERVER_LABEL_FPC_FUNDER_BOUNTY,
 };

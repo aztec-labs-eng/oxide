@@ -24,6 +24,7 @@ import {
 } from '@oxide/oxide-client/atlatl/index.js';
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import { getRefundableFrozenNotes } from '@oxide/oxide-client/frozen_notes.js';
+import { portalInboxMessageLog } from '@oxide/oxide-client/l1_to_l2_history.js';
 import { signMigrationOf } from '@oxide/oxide-client/sign_migration.js';
 import type { NullificationEffectData } from '@oxide/oxide-client/token_operations_collector.js';
 import { type VerifiedWithdrawalInTx, verifyWithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
@@ -516,6 +517,7 @@ export class SourceRunner {
       chain: this.chain,
       signer: portal.signer,
       l2Token: portal.contract.address,
+      l1ToL2Messages: portalInboxMessageLog(portal.portal),
     };
     const operation = (calldata: Hex) => ({
       target: lower(portal.portal.address.toString()),

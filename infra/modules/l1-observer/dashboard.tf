@@ -15,6 +15,7 @@ locals {
     frozen_portals     = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.portal.frozen\" ${local.l1_observer_filter}', 'Maximum', 300)"
     deposit_subsidy    = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.deposit_subsidy.balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
     withdrawal_subsidy = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.withdrawal_subsidy.balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
+    stablecoin_subsidy = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.stablecoin_withdrawal_subsidy.balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
     fpc_balance        = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.fpc_funder.balance\" ${local.l1_observer_filter}', 'Maximum', 300)"
     fpc_bounty         = "SEARCH('{Oxide,${local.l1_observer_balance_dimensions}} MetricName=\"oxide.l1_observer.fpc_funder.bounty\" ${local.l1_observer_filter}', 'Maximum', 300)"
     deposit_count      = "SEARCH('{Oxide,${local.l1_observer_dimensions}} MetricName=\"oxide.l1_observer.portal.deposit.count\" ${local.l1_observer_filter}', 'Maximum', 300)"
@@ -137,6 +138,7 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
           metrics = [
             [{ expression = local.l1_observer_search.deposit_subsidy, id = "deposit_subsidy", label = "Deposit subsidy ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
             [{ expression = local.l1_observer_search.withdrawal_subsidy, id = "withdrawal_subsidy", label = "Withdrawal subsidy ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
+            [{ expression = local.l1_observer_search.stablecoin_subsidy, id = "stablecoin_subsidy", label = "Stablecoin withdrawal subsidy ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
             [{ expression = local.l1_observer_search.fpc_balance, id = "fpc_balance", label = "FPC funder balance ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
             [{ expression = local.l1_observer_search.fpc_bounty, id = "fpc_bounty", label = "FPC caller bounty ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
           ]
@@ -223,6 +225,7 @@ resource "aws_cloudwatch_dashboard" "l1_observer" {
           metrics = [
             [{ expression = local.l1_observer_search.deposit_subsidy, id = "deposit_subsidy_history", label = "Deposit subsidy ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
             [{ expression = local.l1_observer_search.withdrawal_subsidy, id = "withdrawal_subsidy_history", label = "Withdrawal subsidy ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
+            [{ expression = local.l1_observer_search.stablecoin_subsidy, id = "stablecoin_subsidy_history", label = "Stablecoin withdrawal subsidy ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
             [{ expression = local.l1_observer_search.fpc_balance, id = "fpc_balance_history", label = "FPC funder ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
             [{ expression = local.l1_observer_search.fpc_bounty, id = "fpc_bounty_history", label = "FPC bounty ($${PROP('Dim.oxide.l1_observer.token_symbol')})" }],
           ]

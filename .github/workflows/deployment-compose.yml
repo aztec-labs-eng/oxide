@@ -1,19 +1,15 @@
-name: Compose deployment entry
+name: Compose and publish deployment
 
 on:
   workflow_call:
     outputs:
       ref:
         value: ${{ jobs.compose.outputs.ref }}
-      plan_sha256:
-        value: ${{ jobs.compose.outputs.plan_sha256 }}
-      smoke:
-        value: ${{ jobs.compose.outputs.smoke }}
     inputs:
       environment:
         required: true
         type: string
-      mode:
+      publication:
         required: true
         type: string
       deployment_id:
@@ -49,23 +45,26 @@ on:
       feature_references:
         required: false
         type: string
-      expected_plan_sha256:
+      major_version:
         required: false
         type: string
-      smoke_evidence:
+        default: '1'
+      version_bump:
         required: false
         type: string
+        default: patch
   workflow_dispatch:
     inputs:
       environment:
         description: GitHub environment with the deployment AWS role and chain secrets
         required: true
         type: environment
-      mode:
-        description: plan runs every check and writes the entry; publish also moves the entry's current pointer
+      publication:
+        description: plan checks the entry; entry saves it; manifest also publishes the public manifests
         required: true
+        default: plan
         type: choice
-        options: [plan, publish]
+        options: [plan, entry, manifest]
       deployment_id:
         description: Deployment ID (lowercase DNS label, at most 32 characters); several entries can share a bridge
         required: true
@@ -74,7 +73,7 @@ on:
         description: Deployment type; it decides which receipt references are required
         required: true
         type: choice
-        options: [oxide-bridge, oxide-app]
+        options: [oxide-app]
       bridge_reference:
         description: Bridge receipt reference JSON (oxide-bridge)
         required: false
@@ -111,29 +110,30 @@ on:
         description: JSON object of feature receipt references by feature ID; each feature binds only bridges of this deployment
         required: false
         type: string
-      expected_plan_sha256:
-        description: Digest emitted by the plan job; publish stops if entry facts changed
-        required: false
+      major_version:
+        description: Positive major version selecting the public vX path
+        required: true
+        default: '1'
         type: string
-      smoke_evidence:
-        description: Smoke evidence JSON emitted by the plan job when an app entry needs a fresh smoke
-        required: false
-        type: string
+      version_bump:
+        description: Version increment for a new deployment ID
+        required: true
+        default: patch
+        type: choice
+        options: [patch, minor]
 
 permissions:
   contents: read
   id-token: write
 
 concurrency:
-  group: deployment-compose-${{ inputs.environment }}-${{ inputs.deployment_id }}
+  group: deployment-publication-${{ inputs.environment }}
   cancel-in-progress: false
 
 jobs:
   compose:
     outputs:
       ref: ${{ steps.receipt.outputs.ref }}
-      plan_sha256: ${{ steps.plan.outputs.sha256 }}
-      smoke: ${{ steps.smoke.outputs.evidence }}
     runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
     timeout-minutes: 120
@@ -142,7 +142,9 @@ jobs:
       UNIT_ID: ${{ inputs.deployment_id }}
       DEPLOYMENT_ID: ${{ inputs.deployment_id }}
       DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
-      MODE: ${{ inputs.mode }}
+      PUBLICATION: ${{ inputs.publication }}
+      MAJOR_VERSION: ${{ inputs.major_version }}
+      VERSION_BUMP: ${{ inputs.version_bump }}
       BRIDGE_REFERENCE: ${{ inputs.bridge_reference }}
       BRIDGE_REFERENCES: ${{ inputs.bridge_references }}
       FLEET_REFERENCE: ${{ inputs.fleet_reference }}
@@ -152,8 +154,6 @@ jobs:
       FORWARDING_TABLE_REFERENCE: ${{ inputs.forwarding_table_reference }}
       OPERATOR_REFERENCE: ${{ inputs.operator_reference }}
       FEATURE_REFERENCES: ${{ inputs.feature_references }}
-      EXPECTED_ENTRY_PLAN_SHA256: ${{ inputs.expected_plan_sha256 }}
-      SMOKE_EVIDENCE: ${{ inputs.smoke_evidence }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -166,7 +166,13 @@ jobs:
           version: v1.7.1
       - name: Select the AWS region of the environment
         run: |
+          set -euo pipefail
           [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          [[ $PUBLICATION == plan || $PUBLICATION == entry || $PUBLICATION == manifest ]]
+          if [[ $PUBLICATION == manifest ]]; then
+            [[ $MAJOR_VERSION =~ ^[1-9][0-9]*$ ]]
+            [[ $VERSION_BUMP == patch || $VERSION_BUMP == minor ]]
+          fi
           echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
 
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
@@ -230,92 +236,54 @@ jobs:
             printf '%s' "$FEATURE_REFERENCES" | jq -e 'map_values({path, sha256})' > "$refs_dir/features.json"
             flags+=(--features "$refs_dir/features.json")
           fi
-          if [[ -n $SMOKE_EVIDENCE ]]; then
-            printf '%s' "$SMOKE_EVIDENCE" | jq -e . > "$RUNNER_TEMP/compose/smoke.json"
-          fi
           printf '%s\n' "${flags[@]}" > "$RUNNER_TEMP/compose/ref-flags"
       - name: Select the bridge's L2
         run: |
           source deployer/bash/shared/load_deploy_env.sh AZTEC_NODE_API_KEY
           node deployer/dist/cli.js select_l2 --github-env "$RELEASE_BUCKET" "$RUNNER_TEMP/compose/refs/bridge.json"
+      - name: Restore Aztec toolchain for the smoke
+        if: inputs.deployment_type == 'oxide-app'
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-node: "false"
+      - name: Set up name contract ABIs for the smoke
+        if: inputs.deployment_type == 'oxide-app'
+        uses: ./.github/actions/setup-l1-dependencies
       - name: Compose entry
         run: |
           set -euo pipefail
           source deployer/bash/shared/load_deploy_env.sh ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_API_KEY
           mapfile -t flags < "$RUNNER_TEMP/compose/ref-flags"
-          smoke=()
-          [[ ! -f $RUNNER_TEMP/compose/smoke.json ]] || smoke=(--smoke "$RUNNER_TEMP/compose/smoke.json")
-          corepack yarn deploy compose_deployment "$MODE" "$DEPLOYMENT_ID" "$DEPLOYMENT_TYPE" "$RUNNER_TEMP/compose/out" \
-            "$RELEASE_BUCKET" "${flags[@]}" "${smoke[@]}"
-      # An app entry needs fresh smoke when the deposit path moves or a relayer begins serving a skipped Portal.
-      - name: Restore Aztec toolchain for the smoke
-        if: inputs.mode == 'plan' && inputs.deployment_type == 'oxide-app'
-        uses: ./.github/actions/setup-aztec-toolchain
-        with:
-          install-node: "false"
-      - name: Set up name contract ABIs for the smoke
-        if: inputs.mode == 'plan' && inputs.deployment_type == 'oxide-app'
-        uses: ./.github/actions/setup-l1-dependencies
-      - name: Run the end-to-end smoke when needed
-        id: smoke
-        if: inputs.mode == 'plan' && inputs.deployment_type == 'oxide-app'
-        run: |
-          set -euo pipefail
-          if [[ $(cat "$RUNNER_TEMP/compose/out/smoke-required") != true ]]; then
-            echo 'The entry keeps its last smoke evidence.'
-            exit 0
+          mode=plan
+          if [[ $PUBLICATION != plan ]]; then
+            mode=publish
           fi
-          corepack yarn deploy build_l1_stealth_deposit_contracts
-          corepack yarn deploy build_l1_name_registration_contracts
-          corepack yarn deploy build_l1_resolver_contracts
-          source deployer/bash/shared/load_deploy_env.sh ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_API_KEY \
-            OWNER_KEYSTORE_JSON=NAME_OWNER_KEYSTORE_JSON OWNER_KEYSTORE_PASSWORD=NAME_OWNER_KEYSTORE_PASSWORD \
-            DOMAIN_OWNER_KEYSTORE_JSON DOMAIN_OWNER_KEYSTORE_PASSWORD
-          OWNER_PRIVATE_KEY=$(bash deployer/bash/shared/decrypt_keystore.sh)
-          echo "::add-mask::$OWNER_PRIVATE_KEY"
-          export OWNER_PRIVATE_KEY
-          DOMAIN_OWNER_PRIVATE_KEY=$(OWNER_KEYSTORE_JSON=$DOMAIN_OWNER_KEYSTORE_JSON \
-            OWNER_KEYSTORE_PASSWORD=$DOMAIN_OWNER_KEYSTORE_PASSWORD bash deployer/bash/shared/decrypt_keystore.sh)
-          echo "::add-mask::$DOMAIN_OWNER_PRIVATE_KEY"
-          export DOMAIN_OWNER_PRIVATE_KEY
-          refs="$RUNNER_TEMP/compose/refs"
-          relayer=()
-          if jq -e '.ref' "$RUNNER_TEMP/compose/out/serving-relayer.json" > "$refs/serving-relayer.json"; then
-            relayer=(--relayer "$refs/serving-relayer.json")
-            if [[ $(jq -r '.inSnapshot' "$RUNNER_TEMP/compose/out/serving-relayer.json") != true ]]; then
-              relayer+=(--wait-for-discovery)
-            fi
-          fi
-          corepack yarn deploy names_smoke "$RELEASE_BUCKET" "$TARGET_ENVIRONMENT" "$refs/accounts.json" \
-            "$refs/name-core.json" "$refs/forwarding-table.json" "$refs/operator.json" \
-            "$RUNNER_TEMP/compose/smoke" "${relayer[@]}"
-          cp "$RUNNER_TEMP/compose/smoke/smoke-evidence.json" "$RUNNER_TEMP/compose/smoke.json"
-          mapfile -t flags < "$RUNNER_TEMP/compose/ref-flags"
-          corepack yarn deploy compose_deployment plan "$DEPLOYMENT_ID" "$DEPLOYMENT_TYPE" "$RUNNER_TEMP/compose/out" \
-            "$RELEASE_BUCKET" "${flags[@]}" --smoke "$RUNNER_TEMP/compose/smoke.json"
-          echo "evidence=$(jq -c . "$RUNNER_TEMP/compose/smoke.json")" >> "$GITHUB_OUTPUT"
+          corepack yarn deploy compose_deployment "$mode" "$DEPLOYMENT_ID" "$DEPLOYMENT_TYPE" "$RUNNER_TEMP/compose/out" \
+            "$RELEASE_BUCKET" "${flags[@]}" --run-smoke "$RUNNER_TEMP/compose/smoke"
       - name: Summarize entry
         run: |
           if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then {
-            echo "### Deployment $DEPLOYMENT_ID ($MODE)"
+            echo "### Deployment $DEPLOYMENT_ID ($PUBLICATION)"
             echo '```json'
             cat "$RUNNER_TEMP/compose/out/entry.json"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Export published entry receipt
         id: receipt
-        if: inputs.mode == 'publish'
+        if: inputs.publication != 'plan'
         run: bash deployer/bash/shared/write_ref_output.sh "$RUNNER_TEMP/compose/out/entry-ref.json" ref
-      - name: Export entry plan digest
-        id: plan
-        if: inputs.mode == 'plan'
-        run: echo "sha256=$(cat "$RUNNER_TEMP/compose/out/entry-plan.sha256")" >> "$GITHUB_OUTPUT"
+      - name: Publish deployment manifest
+        if: inputs.publication == 'manifest'
+        run: |
+          set -euo pipefail
+          corepack yarn deploy publish_deployment_manifest "$DEPLOYMENT_ID" "$MAJOR_VERSION" \
+            "$RELEASE_BUCKET" "$TARGET_ENVIRONMENT" --bump "$VERSION_BUMP" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: deployment-compose-${{ inputs.mode }}-${{ github.run_id }}
+          name: deployment-compose-${{ inputs.publication }}-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/compose/out/*.json
             ${{ runner.temp }}/compose/out/entry-plan.sha256
-            ${{ runner.temp }}/compose/smoke.json
+            ${{ runner.temp }}/compose/smoke/smoke-evidence.json
           if-no-files-found: ignore

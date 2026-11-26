@@ -9,6 +9,7 @@ import type { K1NoteSignature, WithdrawalFinalizationOutput } from '@oxide/oxide
 import { type ArchiveRef, checkpointContainsBlock } from '../archive_ref.js';
 import type { ChainDataSource } from '../chain_data_source.js';
 import { PermanentError } from '../errors.js';
+import type { L1ToL2MessageLog } from '../l1_to_l2_history.js';
 import { produceArchivedTxEffectsHints } from '../produce_tx_effects_hints.js';
 import { fetchSignerRegistrationWitness } from '../signer_registration.js';
 import type { L1SubmitContext } from '../types.js';
@@ -29,6 +30,16 @@ export type ResolvedWithdrawal = WithdrawalInTx & {
  *  L1 client. */
 export type WithdrawalPortalContext = Pick<L1SubmitContext, 'chain' | 'signer' | 'l2Token'> & {
   portal: Pick<L1SubmitContext['portal'], 'address' | 'getRollupVersion' | 'getChainId'>;
+};
+
+/** What a withdrawal finalization reads from its context. */
+export type WithdrawalFinalizationContext = WithdrawalPortalContext & {
+  /**
+   * Source of L1->L2 messages by leaf index. A node keeps the world state of recent checkpoints only, so when it no
+   * longer keeps that of the initiation block, the finalization rebuilds the signer registration witness at that block
+   * from the current tree and these messages.
+   */
+  l1ToL2Messages: L1ToL2MessageLog;
 };
 
 /**
@@ -170,7 +181,12 @@ export async function computeProverClaimWitness(args: {
  * attest.
  */
 export async function signWithdrawalFinalization(
-  { chain, signer, l2Token }: Pick<L1SubmitContext, 'chain' | 'signer' | 'l2Token'>,
+  {
+    chain,
+    signer,
+    l2Token,
+    l1ToL2Messages,
+  }: Pick<WithdrawalFinalizationContext, 'chain' | 'signer' | 'l2Token' | 'l1ToL2Messages'>,
   args: {
     /** Hash of the L2 initiation tx; used to look up ancestry-effects hints. */
     txHash: TxHash;
@@ -205,6 +221,7 @@ export async function signWithdrawalFinalization(
     signer.teeRegistry,
     creationMetadata,
     hints.txEffectsHints.txBlockHeader,
+    l1ToL2Messages,
   );
 
   return await signer.signWithdrawalFinalization({

@@ -12,7 +12,7 @@
 
 ## Component Description
 
-The off-chain half of deposit-to-name. A gateway service answers CCIP-read resolutions by deriving a fresh SIPA for the recipient and proving the derivation with the resolver circuit, a watcher observes deposits landing at resolved SIPAs and broadcasts them on L2 so recipients can discover their funds. Includes the account registry resolver record and its keys, and the shared store of in-flight resolutions. The resolver circuit itself and its verifier are not considered here, they belong to the periphery scorecard.
+The off-chain half of deposit-to-name. A gateway service answers CCIP-read resolutions by deriving a fresh SIPA for the recipient and proving the derivation with the resolver circuit. The recipient wallet discovers its funded SIPAs itself, so the resolver does not watch or broadcast them. Includes the account registry resolver record and its keys, and the shared store of nonce counters. The resolver circuit itself and its verifier are not considered here, they belong to the periphery scorecard.
 
 ## Interfaces
 
@@ -21,12 +21,10 @@ Anything a user or developer can interact with, directly or indirectly.
 1. **Direct:**
    - CCIP-read gateway HTTP endpoint (behind API Gateway), rate limited fleet-wide and throttled at the edge
    - The resolver record in `AccountRegistry` managed with the record-owner key
-   - Broadcast L2 transactions sent from the resolver's L2 account: the recipient's note on the L2 token plus the sweep as an L1 operation for relayers
 
 2. **Indirect:**
    - Resolution proofs verified on L1 by `resolveWithProof` against the pinned verifier
-   - SIPA broadcasts recipients sync to discover deposits
-   - Per-day nonce and shared-secret derivation baked into every resolved deposit
+   - Per-day nonce and shared-secret derivation baked into every resolved deposit, which the recipient wallet repeats to discover its SIPAs
 
 ## Relevant User Journeys
 
@@ -128,9 +126,8 @@ Anything a user or developer can interact with, directly or indirectly.
 
 Every component or component group this one depends on. Both external and internal dependencies.
 
-1. Ethereum L1 RPC - external - when it fails: the gateway can't read the registry and the watcher can't see deposits; resolutions and broadcasts stall
-2. Aztec L2 RPC - external - when it fails: SIPA broadcasts can't land; recipients can't discover funded deposits without recovery
-3. Oxide Periphery (`AccountRegistry` + resolver record) - internal - when the record is wrong or repointed: resolutions fail on-chain proof verification or route deposits to the wrong pool
-4. AWS (Lambda + API Gateway + RDS + ElastiCache + EC2) - external - when it fails: full service outage; only runs on AWS. Lambda + API Gateway serve the gateway fleet, RDS holds the shared resolution store, ElastiCache the fleet-wide rate-limit buckets (unreachable ⇒ resolves refused, by design), EC2 the singleton watcher.
+1. Ethereum L1 RPC - external - when it fails: the gateway can't read the registry; resolutions stall
+2. Oxide Periphery (`AccountRegistry` + resolver record) - internal - when the record is wrong or repointed: resolutions fail on-chain proof verification or route deposits to the wrong pool
+3. AWS (Lambda + API Gateway + RDS + ElastiCache) - external - when it fails: full service outage; only runs on AWS. Lambda + API Gateway serve the gateway fleet, RDS holds the shared nonce store, ElastiCache the fleet-wide rate-limit buckets (unreachable ⇒ resolves refused, by design).
 
 [← All scorecards](README.md#component-groupings)

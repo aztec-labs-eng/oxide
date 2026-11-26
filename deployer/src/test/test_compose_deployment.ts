@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { type TestContext, test } from 'node:test';
 
 import { bridgeUnit, readBridge } from '../bridge/bridge_receipt.js';
 import {
   type ComposeRequest,
   buildEntry,
+  composeDeployment,
   depositStatus,
   entryPlanSha256,
+  entryUnit,
   isApp,
   namesSkipped,
   parseRequest,
@@ -15,13 +20,15 @@ import {
   resolveRecords,
   skippedDepositWarning,
   skippedNamesWarning,
+  noSipaBroadcasterReason,
   smokeRequired,
   smokeWarnings,
   upgradeEntry,
   verifySmokeEvidence,
 } from '../composer/compose_deployment.js';
 import { forwardingTableUnit } from '../forwarding_table/forwarding_table.js';
-import { unitDirectory } from '../lib/unit_record.js';
+import { root } from '../lib/commands.js';
+import { readCurrent, unitDirectory } from '../lib/unit_record.js';
 import { accountsUnit } from '../names/accounts.js';
 import { nameCoreUnit } from '../names/name_core.js';
 import { operatorUnit } from '../resolver/operator.js';
@@ -261,6 +268,7 @@ test('an app entry has the ordered public field list, with a list of bridges', (
     'rollupVersion',
     'teeRegistry',
     'portalFactory',
+    'portalOwner',
     'certManager',
     'nitroValidator',
     'pcr0',
@@ -299,7 +307,9 @@ test('an app entry has the ordered public field list, with a list of bridges', (
     'deployedAtBlock',
     'token',
     'underlying',
+    'underlyingCodeHash',
     'portal',
+    'portalCodeHash',
     'l2Token',
     'l2TokenImmutables',
     'fpcFunder',
@@ -324,6 +334,10 @@ test('an app entry has the ordered public field list, with a list of bridges', (
   assert.equal(bridge!.token, hex('5', 40));
   assert.equal(bridge!.underlying, hex('5', 40));
   assert.equal(bridge!.withdrawalSubsidy, records.bridges[0]!.bridge.withdrawalSubsidy);
+  // The inputs that a root which reuses this Portal needs: its code hash, the underlying's code hash and the owner.
+  assert.equal(bridge!.portalCodeHash, records.bridges[0]!.bridge.portalDeployment.codeHash);
+  assert.equal(bridge!.underlyingCodeHash, seed.underlyingCodeHash);
+  assert.equal(entry.portalOwner, records.bridgeFactory.owner);
   assert.equal(entry.sipaRecoveryProtocol, 'account');
   assert.equal(entry.forwardingTable, tableAddress);
   assert.equal(entry.feeToken, seed.underlyingAddress);
@@ -358,10 +372,15 @@ test('an app entry names the zero address for a name-core revision without an ad
 
 test('a bridge entry stops at its bridges, and a channel adds only the channel fields', () => {
   const { store, request } = fixture();
-  const bridge = buildEntry(resolveRecords(bridgeRequest(request), store), live, meta) as Json;
+  const records = resolveRecords(bridgeRequest(request), store);
+  const bridge = buildEntry(records, live, meta) as Json;
   assert.equal(bridge.deploymentType, 'oxide-bridge');
   assert.equal(Object.keys(bridge).at(-1), 'bridges');
   assert.equal(((bridge.bridges as Json[])[0] as Json).key, undefined);
+  // A bridge entry carries what a root that reuses its Portal needs.
+  assert.equal(((bridge.bridges as Json[])[0] as Json).portalCodeHash, records.bridges[0]!.bridge.portalDeployment.codeHash);
+  assert.equal(((bridge.bridges as Json[])[0] as Json).underlyingCodeHash, seed.underlyingCodeHash);
+  assert.equal(bridge.portalOwner, records.bridgeFactory.owner);
   assert.equal(bridge.operationExecutor, undefined);
   const withChannel = buildEntry(resolveRecords(bridgeRequest(request, request.channel), store), live, meta) as Json;
   assert.equal(Object.keys(withChannel).at(-1), 'withdrawalProtocol');
@@ -623,6 +642,17 @@ test('a skipped deposit is reused until a relayer serves it, then a pass publish
   assert.equal(smokeRequired(f.store, records), false);
 });
 
+test('a deposit skipped for want of a SIPA broadcaster is not rerun when a relayer serves the Portal', () => {
+  const f = fixture();
+  const records = resolveRecords(f.request, f.store);
+  const skipped = { ...smokeEvidence(f, 'skipped'), fundedDeposit: { status: 'skipped', reason: noSipaBroadcasterReason } };
+  assert.deepEqual(smokeWarnings(skipped), [skippedDepositWarning]);
+  const warned = { ...live, warnings: [skippedDepositWarning] };
+  publishEntry(f.store, planEntry(f.store, records, buildEntry(records, warned, meta), skipped));
+  assert.equal(smokeRequired(f.store, records), false);
+  assert.equal(smokeRequired(f.store, records, { ref: f.bridgeRef, inSnapshot: false }), false);
+});
+
 test('a names smoke skipped without the domain owner key warns until a deposit-path unit moves', async () => {
   const f = fixture();
   const records = resolveRecords(f.request, f.store);
@@ -843,6 +873,25 @@ test('an entry revision is published only when a field other than provenance cha
   assert.ok(planEntry(store, records, buildEntry(records, { ...live, warnings: ['portal-frozen:brg-dai-v7'] }, later)).changed);
 });
 
+test('a prepared entry cannot overwrite a newer catalog revision', () => {
+  const { store, request } = fixture();
+  const records = resolveRecords(request, store);
+  const entry = buildEntry(records, live, meta);
+  const first = planEntry(store, records, entry);
+  publishEntry(store, first);
+  assert.throws(() => publishEntry(store, first), /moved since preparation/);
+
+  const prepared = planEntry(store, records, { ...entry, warnings: ['rollup-not-canonical'] });
+  const newer = publishEntry(
+    store,
+    planEntry(store, records, { ...entry, updatedAt: later.updatedAt, warnings: ['newer'] }),
+  );
+  const keys = store.keys();
+  assert.throws(() => publishEntry(store, prepared), /moved since preparation/);
+  assert.deepEqual(readCurrent(store, entryUnit, request.deploymentId)?.ref, newer.ref);
+  assert.deepEqual(store.keys(), keys);
+});
+
 test('recomposition keeps ENS metadata added after deployment', () => {
   const { store, request } = fixture();
   const records = resolveRecords(request, store);
@@ -967,4 +1016,138 @@ test('an app deployment ID stays on its accounts, so a new forwarding table or c
     moved.record.entry.bridges.map(item => item.portal),
     published.record.entry.bridges.map(item => item.portal),
   );
+});
+
+function composition(t: TestContext, failAt?: string) {
+  const f = fixture();
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-compose-'));
+  const variables = ['ETH_RPC_URL', 'EXPECTED_ENTRY_PLAN_SHA256'] as const;
+  const previous = variables.map(name => process.env[name]);
+  t.after(() => {
+    variables.forEach((name, index) => {
+      if (previous[index] === undefined) delete process.env[name];
+      else process.env[name] = previous[index];
+    });
+    rmSync(directory, { recursive: true, force: true });
+  });
+  process.env.ETH_RPC_URL = 'http://unused.invalid';
+  delete process.env.EXPECTED_ENTRY_PLAN_SHA256;
+  const json = (name: string, value: unknown) => {
+    const file = path.join(directory, `${name}.json`);
+    writeFileSync(file, JSON.stringify(value));
+    return file;
+  };
+  const args = ['publish', f.request.deploymentId, 'oxide-app', path.join(directory, 'out'), 'test-bucket'];
+  for (const [flag, value] of Object.entries({
+    bridges: { dai: f.bridgeRef },
+    fleet: f.fleetRef,
+    channel: f.channelRef,
+    accounts: f.accountsRef,
+    'name-core': f.nameCoreRef,
+    'forwarding-table': f.tableRef,
+    operator: f.operatorRef,
+  }))
+    args.push(`--${flag}`, json(flag, value));
+  const evidence = smokeEvidence(f, 'passed');
+  const events: string[] = [];
+  const checks: { smoke: Json | undefined; needsSmoke: boolean }[] = [];
+  let initial: Ref | undefined;
+  const checkpoint = (name: string) => {
+    events.push(name);
+    assert.deepEqual(readCurrent(f.store, entryUnit, f.request.deploymentId)?.ref, initial);
+    if (failAt === name) throw new Error(`${name} failed`);
+  };
+  const operations: NonNullable<Parameters<typeof composeDeployment>[1]> = {
+    cleanCommit: () => meta.gitSha,
+    s3Store: () => f.store,
+    liveChecks: async (_records, store, smoke, needsSmoke = false) => {
+      assert.equal(store, f.store);
+      checks.push({ smoke, needsSmoke });
+      checkpoint('live');
+      return { warnings: [] };
+    },
+    run: (command, commandArgs, options) => {
+      checkpoint('smoke');
+      assert.equal(command, 'bash');
+      assert.equal(commandArgs[0], path.join(root, 'deployer/bash/composer/run_smoke.sh'));
+      assert.deepEqual(commandArgs.slice(1, 3), ['test-bucket', 'dev']);
+      assert.equal(commandArgs.at(-1), directory);
+      assert.equal(options?.inherit, true);
+      json('smoke-evidence', evidence);
+      return { pid: 0, output: [], stdout: '', stderr: '', status: 0, signal: null };
+    },
+    verifySmokeEvidence: async (_records, smoke, rpc) => {
+      checkpoint('verify');
+      assert.deepEqual(smoke, evidence);
+      assert.equal(rpc, process.env.ETH_RPC_URL);
+    },
+    liveSmoke: async (_records, rpc, smoke) => {
+      checkpoint('replay');
+      assert.deepEqual(smoke, evidence);
+      assert.equal(rpc, process.env.ETH_RPC_URL);
+    },
+  };
+  return {
+    ...f,
+    directory,
+    args,
+    evidence,
+    events,
+    checks,
+    fresh: () => ['--run-smoke', directory],
+    supplied: () => ['--smoke', json('supplied-evidence', evidence)],
+    compose: (flags: string[]) => composeDeployment([...args, ...flags], operations),
+    current: () => readCurrent(f.store, entryUnit, f.request.deploymentId),
+    cache: () => {
+      const records = resolveRecords(f.request, f.store);
+      initial = publishEntry(f.store, planEntry(f.store, records, buildEntry(records, live, meta), evidence)).ref;
+      return initial;
+    },
+  };
+}
+
+test('composition runs fresh smoke and verifies its evidence before publishing, with one live pass', async t => {
+  const c = composition(t);
+  await c.compose(c.fresh());
+  assert.deepEqual(c.events, ['live', 'smoke', 'verify', 'replay']);
+  assert.deepEqual(c.checks, [{ smoke: undefined, needsSmoke: true }]);
+  assert.deepEqual(c.current()!.record.smoke, c.evidence);
+  const published = JSON.parse(readFileSync(path.join(c.directory, 'out/entry-ref.json'), 'utf8'));
+  assert.deepEqual(published, c.current()!.ref);
+});
+
+for (const stage of ['live', 'smoke', 'verify', 'replay']) {
+  test(`composition does not publish when ${stage} fails`, async t => {
+    const c = composition(t, stage);
+    await assert.rejects(c.compose(c.fresh()), new RegExp(`${stage} failed`));
+    assert.equal(c.current(), undefined);
+    const stages = ['live', 'smoke', 'verify', 'replay'];
+    assert.deepEqual(c.events, stages.slice(0, stages.indexOf(stage) + 1));
+    assert.deepEqual(c.store.list('deployments/entry/'), []);
+  });
+}
+
+test('composition passes supplied evidence through live checks without running fresh smoke', async t => {
+  const c = composition(t);
+  await c.compose(c.supplied());
+  assert.deepEqual(c.events, ['live']);
+  assert.deepEqual(c.checks, [{ smoke: c.evidence, needsSmoke: true }]);
+  assert.deepEqual(c.current()!.record.smoke, c.evidence);
+});
+
+test('composition cannot publish supplied evidence rejected by live checks', async t => {
+  const c = composition(t, 'live');
+  await assert.rejects(c.compose(c.supplied()), /live failed/);
+  assert.equal(c.current(), undefined);
+  assert.deepEqual(c.events, ['live']);
+});
+
+test('composition reuses cached evidence without rerunning smoke or moving the entry', async t => {
+  const c = composition(t);
+  const previous = c.cache();
+  await c.compose(c.fresh());
+  assert.deepEqual(c.events, ['live']);
+  assert.deepEqual(c.checks, [{ smoke: undefined, needsSmoke: false }]);
+  assert.deepEqual(c.current()!.ref, previous);
+  assert.deepEqual(c.current()!.record.smoke, c.evidence);
 });

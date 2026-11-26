@@ -18,10 +18,9 @@ import {
   readForwardingTable,
 } from '../forwarding_table/forwarding_table.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
-import { parameterPath, resolve } from '../lib/aws_param_helpers.js';
+import { resolve } from '../lib/aws_param_helpers.js';
 import { address, bytes32, cleanCommit, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
 import { deployEnvironment, requireSameL2, resolverGatewayCapacity } from '../lib/environment.js';
-import { aztecNodeUrlParameter } from '../lib/l2.js';
 import {
   type CatalogRef,
   catalogPath,
@@ -76,10 +75,10 @@ function parseEntry(value: unknown): OperatorEntry {
   };
 }
 
-// A resolver operator: its keys, its entry in the accounts' AccountMetadataRegistry, and the gateway and watcher
-// that serve it. Users' records name the operator address, so the operator and its accounts fix the ID. Everything it
-// serves (name-core, forwarding table, channel) can move under the same ID: each move repoints the entry or the
-// watcher. Revisions from before the forwarding table require a bridge in its place; they still parse.
+// A resolver operator: its keys, its entry in the accounts' AccountMetadataRegistry, and the gateway that serves it.
+// Users' records name the operator address, so the operator and its accounts fix the ID. Everything it serves
+// (name-core, forwarding table, channel) can move under the same ID: each move repoints the entry or the gateway.
+// Revisions from before the forwarding table require a bridge in its place; they still parse.
 export const operatorUnit: UnitSpec<OperatorBody> = {
   kind: 'operator',
   stages: ['deployed'],
@@ -189,7 +188,7 @@ export function prepareOperator(args: string[]): void {
     channel: refFile(channelFile, environment, 'channel'),
   };
   const resolved = resolveOperator(store, refs.accounts, refs.nameCore, refs.forwardingTable, refs.channel);
-  const { forwardingTable, nameCore, accounts, channel } = resolved;
+  const { forwardingTable, nameCore, accounts } = resolved;
   const operator = resolverOperator(environment);
   const current = readCurrent(store, operatorUnit, id);
   // A runtime update changes the image or runtime of a deployed operator; its entry stays.
@@ -201,28 +200,12 @@ export function prepareOperator(args: string[]): void {
   );
   requireAnchor(operatorUnit, current, { operator } as OperatorBody, resolved.requires);
   const region = stringField(process.env.AWS_REGION, 'AWS_REGION');
-  const bridges = Object.values(forwardingTableBridges(store, forwardingTable));
-  // A new watcher database starts scanning where the first deposits on a row's Portal can begin. An existing database
-  // never rewinds its cursor, so a later bridge does not move it.
-  const scanFloor = Math.min(...bridges.map(bridge => Number(bridge.portalDeployment.blockNumber)));
-  requireValue(Number.isSafeInteger(scanFloor), 'invalid watcher scan floor');
   const rows = Object.values(forwardingTable.rows);
   const capacity = resolverGatewayCapacity(environment);
-  const majorVersion = stringField(process.env.MAJOR_VERSION, 'MAJOR_VERSION');
-  requireValue(/^[1-9][0-9]*$/.test(majorVersion), 'MAJOR_VERSION must be a positive integer');
   writeJson(path.join(directory, 'runtime.tfvars.json'), {
     aws_region: region,
-    aztec_node_url_parameter: aztecNodeUrlParameter(environment, forwardingTable.rollupVersion),
-    sdn_url_parameter: parameterPath(environment, undefined, 'RESOLVER_SDN_URL'),
     alarm_topic_arn: stringField(process.env.RESOLVER_ALARM_TOPIC_ARN, 'RESOLVER_ALARM_TOPIC_ARN'),
     deposit_token_addresses: rows.map(row => row.token),
-    deposit_subsidies: Object.fromEntries(
-      Object.entries(nameCore.depositSubsidies).map(([key, subsidy]) => [forwardingTable.rows[key]!.token, subsidy]),
-    ),
-    watcher_scan_floor_block: scanFloor,
-    // The watcher reads the SIPA contracts of earlier generations from the environment manifest, so it can sweep the
-    // addresses that they issued.
-    deployment_manifest_url: `https://${deployEnvironment(environment).domain}/v${majorVersion}/${environment}/releases.json`,
     // bootstrap_resolver_db.sh creates this schema; keep it equal to the runtime root's default.
     db_schema: 'resolver',
     // A provisioned concurrency that the profile leaves out keeps the runtime root's default.
@@ -234,7 +217,6 @@ export function prepareOperator(args: string[]): void {
     resolverAddress: nameCore.contracts.resolver,
     sipaFactoryAddress: nameCore.contracts.sipaFactory,
   });
-  writeJson(path.join(directory, 'channel.json'), channel);
   writeJson(path.join(directory, 'operator-selection.json'), {
     ...refs,
     requires: resolved.requires,
@@ -345,7 +327,7 @@ function circuitPublicKey(): { x: string; y: string } {
 }
 
 // set_operator_entry OUTPUT_DIR BUCKET ENVIRONMENT OPERATOR_ID: points the operator's entry at the gateway, the
-// watcher's L2 account and the forwarding table. Only the operator key can write the entry, and the users' records
+// operator's L2 account and the forwarding table. Only the operator key can write the entry, and the users' records
 // name the operator, so the run writes its entry whatever the entry holds, also an entry that an earlier pipeline
 // wrote. It keeps the entry it replaced as `previous` in operator-entry.json.
 export async function setOperatorEntry(args: string[]): Promise<void> {
@@ -364,10 +346,10 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
     parseRevisionRef(selection.channel, environment, 'channel').ref,
   );
   const runtime = terraformOutputs(path.join(directory, 'resolver-runtime.json'));
-  const watcher = readJson(path.join(directory, 'watcher-account.json'), 'watcher account');
+  const account = readJson(path.join(directory, 'operator-account.json'), 'operator L2 account');
   const target: OperatorEntry = {
     publicKey: circuitPublicKey(),
-    l2Address: stringField(watcher.account, 'watcher L2 account', bytes32).toLowerCase(),
+    l2Address: stringField(account.account, 'operator L2 account', bytes32).toLowerCase(),
     url: operatorGatewayUrl(stringField(runtime.public_url, 'public gateway URL', /^https:\/\/[^@]+$/)),
     forwardingTable: resolved.forwardingTable.table.toLowerCase(),
   };
@@ -375,7 +357,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const client = createPublicClient({ transport: http(rpc) });
   const operator = stringField(selection.operator, 'operator', address).toLowerCase() as Address;
-  const read = async (): Promise<OperatorEntry> => {
+  const read = async (blockNumber?: bigint): Promise<OperatorEntry> => {
     let live;
     try {
       live = await client.readContract({
@@ -383,6 +365,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
         abi: metadataAbi,
         functionName: 'getResolverOperator',
         args: [operator],
+        ...(blockNumber === undefined ? {} : { blockNumber }),
       });
     } catch (error) {
       if (isMissingOperator(error, operator)) return emptyEntry;
@@ -428,7 +411,7 @@ export async function setOperatorEntry(args: string[]): Promise<void> {
     const receipt = await waitForReceipt(client, hash);
     requireValue(receipt.status === 'success', `setResolverOperator failed: ${hash}`);
     txHash = hash;
-    requireValue(sameEntry(await read(), target), 'the operator entry did not update');
+    requireValue(sameEntry(await read(receipt.blockNumber), target), 'the operator entry did not update');
   }
   writeJson(path.join(directory, 'operator-entry.json'), { entry: target, txHash, previous: live });
   console.log(JSON.stringify({ entry: target, txHash }, null, 2));
@@ -765,11 +748,11 @@ export async function publishOperator(args: string[]): Promise<void> {
     'running gateway image differs from pinned digest',
   );
   const observed = await checkOperatorRuntime(runtime, 'live');
-  const watcherAccount = readJson(path.join(directory, 'watcher-account.json'), 'funded watcher account');
-  requireValue(BigInt(String(watcherAccount.feeJuiceBalance)) > 0n, 'watcher account funding observation is absent');
+  // The record keeps the operator L2 account under its earlier name, `watcherAccount`, so earlier revisions parse.
+  const watcherAccount = readJson(path.join(directory, 'operator-account.json'), 'operator L2 account');
   requireValue(
-    !kept || watcherAccount.account === record(kept.watcherAccount, 'current watcher account').account,
-    'watcher account differs from the deployed revision',
+    !kept || watcherAccount.account === record(kept.watcherAccount, 'current operator L2 account').account,
+    'operator L2 account differs from the deployed revision',
   );
   const entry = kept ? { entry: kept.entry } : readJson(path.join(directory, 'operator-entry.json'), 'operator entry');
   const planRef = (stage: 'runtime'): CatalogRef => {

@@ -1,18 +1,4 @@
 variable "aws_region" { type = string }
-variable "aztec_node_url_parameter" {
-  type = string
-  validation {
-    condition     = can(regex("^/[A-Za-z0-9/._-]+$", var.aztec_node_url_parameter)) && !strcontains(var.aztec_node_url_parameter, "..")
-    error_message = "aztec_node_url_parameter must be an absolute SSM parameter name."
-  }
-}
-variable "sdn_url_parameter" {
-  type = string
-  validation {
-    condition     = can(regex("^/[A-Za-z0-9/._-]+$", var.sdn_url_parameter)) && !strcontains(var.sdn_url_parameter, "..")
-    error_message = "sdn_url_parameter must be an absolute SSM parameter name."
-  }
-}
 variable "environment" {
   type = string
   validation {
@@ -40,22 +26,6 @@ variable "image_digest" {
 variable "name_registry_address" { type = string }
 variable "resolver_address" { type = string }
 variable "sipa_factory_address" { type = string }
-variable "operation_executor_address" { type = string }
-variable "broadcaster_address" { type = string }
-variable "deposit_subsidies" {
-  description = "The deposit subsidy of each payout token that has one, by token address. A payout token is the token that the SIPA routes, which is the forwarding-table row token."
-  type        = map(string)
-  default     = {}
-}
-variable "deployment_manifest_url" {
-  description = "The environment deployment manifest. The watcher reads the SIPA contracts of earlier generations from it. Empty: the watcher sweeps only addresses of sipa_factory_address."
-  type        = string
-  default     = ""
-  validation {
-    condition     = var.deployment_manifest_url == "" || can(regex("^https://[^@/]+/", var.deployment_manifest_url))
-    error_message = "deployment_manifest_url must be empty or a credential-free HTTPS URL."
-  }
-}
 variable "deposit_token_addresses" {
   type = list(string)
   validation {
@@ -116,23 +86,4 @@ variable "api_integration_timeout_ms" {
 variable "requests_per_hour" {
   type    = number
   default = 100
-}
-variable "watcher_instance_type" {
-  type    = string
-  default = "t3.small"
-}
-variable "watcher_log_scan_window" {
-  type    = number
-  default = 1000
-}
-variable "watcher_scan_floor_block" {
-  type = number
-  validation {
-    condition     = var.watcher_scan_floor_block >= 0 && var.watcher_scan_floor_block == floor(var.watcher_scan_floor_block)
-    error_message = "watcher_scan_floor_block must be a nonnegative integer."
-  }
-}
-variable "watcher_poll_interval_ms" {
-  type    = number
-  default = 10000
 }

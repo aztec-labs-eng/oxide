@@ -1,0 +1,69 @@
+variable "table" { type = address }
+variable "portal" { type = address }
+variable "beneficiary" { type = address }
+variable "config" { type = any }
+
+resource "call" "configure" {
+  signer_role = "nameOwner"
+  target = var.table
+  method = var.config.create ? "addRow" : "addIntents"
+  args = var.config.create ? [var.config.token, var.portal, var.config.intents] : [var.config.token, var.config.intents]
+  after = [var.portal]
+  owner_only = true
+}
+resource "check" "configured" {
+  target = calls.configure
+  getter = "$rows"
+  args = [var.config.token]
+  before = var.config.beforePortal
+  equals = var.portal
+}
+
+resource "check" "deposit" {
+  enabled = var.config.checks.deposit.read && var.config.checks.deposit.listed
+  target = calls.configure
+  getter = "rowFor"
+  args = [var.config.token, 1]
+  before_revert = var.config.checks.deposit.before
+  equals = [var.portal, var.beneficiary, var.config.checks.deposit.beneficiaryFee, var.config.checks.deposit.sweepTip]
+}
+resource "check" "depositAbsent" {
+  enabled = !var.config.checks.deposit.listed
+  target = calls.configure
+  getter = "rowFor"
+  args = [var.config.token, 1]
+  before_revert = var.config.checks.deposit.before
+  after_revert = { error = "ForwardingTable__IntentNotListed", args = [var.config.token, 1] }
+}
+resource "check" "registration" {
+  enabled = var.config.checks.registration.read && var.config.checks.registration.listed
+  target = calls.configure
+  getter = "rowFor"
+  args = [var.config.token, 2]
+  before_revert = var.config.checks.registration.before
+  equals = [var.portal, var.beneficiary, var.config.checks.registration.beneficiaryFee, var.config.checks.registration.sweepTip]
+}
+resource "check" "registrationAbsent" {
+  enabled = !var.config.checks.registration.listed
+  target = calls.configure
+  getter = "rowFor"
+  args = [var.config.token, 2]
+  before_revert = var.config.checks.registration.before
+  after_revert = { error = "ForwardingTable__IntentNotListed", args = [var.config.token, 2] }
+}
+resource "check" "addPasskey" {
+  enabled = var.config.checks.add_passkey.read && var.config.checks.add_passkey.listed
+  target = calls.configure
+  getter = "rowFor"
+  args = [var.config.token, 4]
+  before_revert = var.config.checks.add_passkey.before
+  equals = [var.portal, var.beneficiary, var.config.checks.add_passkey.beneficiaryFee, var.config.checks.add_passkey.sweepTip]
+}
+resource "check" "addPasskeyAbsent" {
+  enabled = !var.config.checks.add_passkey.listed
+  target = calls.configure
+  getter = "rowFor"
+  args = [var.config.token, 4]
+  before_revert = var.config.checks.add_passkey.before
+  after_revert = { error = "ForwardingTable__IntentNotListed", args = [var.config.token, 4] }
+}

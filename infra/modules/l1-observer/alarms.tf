@@ -40,6 +40,7 @@ locals {
     for symbol, where in local.observer_token_where : symbol => {
       deposit_subsidy    = "SELECT MIN(\"oxide.l1_observer.label.deposit_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_balance}) ${where}"
       withdrawal_subsidy = "SELECT MIN(\"oxide.l1_observer.label.withdrawal_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_balance}) ${where}"
+      stablecoin_subsidy = "SELECT MIN(\"oxide.l1_observer.label.stablecoin_withdrawal_subsidy.balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_balance}) ${where}"
       fpc_funder_bounty  = "SELECT MIN(\"oxide.l1_observer.fpc_funder.bounty\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_token}) ${where}"
       migration_subsidy  = "SELECT MIN(\"oxide.l1_observer.migration.subsidy_balance\") FROM SCHEMA(\"Oxide\", ${local.observer_dims_balance}) ${where}"
     }
@@ -50,10 +51,10 @@ resource "aws_cloudwatch_metric_alarm" "deposit_subsidy_low" {
   for_each = local.observer_token_alarm_mi
 
   alarm_name        = "oxide-l1-observer-deposit-subsidy-low-${var.deployment_env_name}${local.observer_token_suffix[each.key]}"
-  alarm_description = "The deposit subsidy of a label holds less than ${var.deposit_subsidy_low_tokens} tokens. Relayers lose the deposit sweep subsidy when it runs out. Labels with all portals frozen are left out. Find the label in oxide.l1_observer.label.deposit_subsidy.balance and fund its deposit subsidy contract."
+  alarm_description = "The deposit subsidy of a label holds less than ${var.subsidy_low_tokens} tokens. Relayers lose the deposit sweep subsidy when it runs out. Labels with all portals frozen are left out. Find the label in oxide.l1_observer.label.deposit_subsidy.balance and fund its deposit subsidy contract."
 
   comparison_operator = "LessThanThreshold"
-  threshold           = var.deposit_subsidy_low_tokens
+  threshold           = var.subsidy_low_tokens
   evaluation_periods  = 1
   treat_missing_data  = "ignore"
 
@@ -73,16 +74,39 @@ resource "aws_cloudwatch_metric_alarm" "withdrawal_subsidy_low" {
   for_each = local.observer_token_alarm_mi
 
   alarm_name        = "oxide-l1-observer-withdrawal-subsidy-low-${var.deployment_env_name}${local.observer_token_suffix[each.key]}"
-  alarm_description = "The withdrawal subsidy of a label holds less than ${var.withdrawal_subsidy_low_tokens} tokens. Relayers lose the withdrawal and refund subsidy when it runs out. Find the label in oxide.l1_observer.label.withdrawal_subsidy.balance and fund its withdrawal subsidy contract."
+  alarm_description = "The withdrawal subsidy of a label holds less than ${var.subsidy_low_tokens} tokens. Relayers lose the withdrawal and refund subsidy of the plain withdrawal executor when it runs out. A subsidy whose caps are all zero is left out. Find the label in oxide.l1_observer.label.withdrawal_subsidy.balance and fund its withdrawal subsidy contract."
 
   comparison_operator = "LessThanThreshold"
-  threshold           = var.withdrawal_subsidy_low_tokens
+  threshold           = var.subsidy_low_tokens
   evaluation_periods  = 1
   treat_missing_data  = "ignore"
 
   metric_query {
     id          = "balance"
     expression  = each.value.withdrawal_subsidy
+    period      = 300
+    return_data = true
+  }
+
+  alarm_actions = local.observer_alarm_actions
+  ok_actions    = local.observer_alarm_actions
+  tags          = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "stablecoin_withdrawal_subsidy_low" {
+  for_each = local.observer_token_alarm_mi
+
+  alarm_name        = "oxide-l1-observer-stablecoin-withdrawal-subsidy-low-${var.deployment_env_name}${local.observer_token_suffix[each.key]}"
+  alarm_description = "The stablecoin withdrawal subsidy of a label holds less than ${var.subsidy_low_tokens} tokens. Relayers lose the subsidy of the withdrawals that pay out in DAI, USDC or USDT when it runs out, and with the floor on these withdrawals then wait for a lower gas price. A subsidy whose cap is zero is left out. Find the label in oxide.l1_observer.label.stablecoin_withdrawal_subsidy.balance and fund the StablecoinWithdrawalSubsidy of its bridge."
+
+  comparison_operator = "LessThanThreshold"
+  threshold           = var.subsidy_low_tokens
+  evaluation_periods  = 1
+  treat_missing_data  = "ignore"
+
+  metric_query {
+    id          = "balance"
+    expression  = each.value.stablecoin_subsidy
     period      = 300
     return_data = true
   }
@@ -367,10 +391,10 @@ resource "aws_cloudwatch_metric_alarm" "migration_subsidy_low" {
   for_each = local.observer_token_alarm_mi
 
   alarm_name        = "oxide-l1-observer-migration-subsidy-low-${var.deployment_env_name}${local.observer_token_suffix[each.key]}"
-  alarm_description = "The migration subsidies of a label hold less than ${var.migration_subsidy_low_tokens} tokens. Relayers lose the migration subsidy when it runs out, and a migration then needs a tip that pays the relayer. Find the label in oxide.l1_observer.migration.subsidy_balance and fund the MigrationSubsidy of its migration feature. Ignore this alarm after the migration ends and the owner defunds the subsidy."
+  alarm_description = "The migration subsidies of a label hold less than ${var.subsidy_low_tokens} tokens. Relayers lose the migration subsidy when it runs out, and a migration then needs a tip that pays the relayer. Find the label in oxide.l1_observer.migration.subsidy_balance and fund the MigrationSubsidy of its migration feature. Ignore this alarm after the migration ends and the owner defunds the subsidy."
 
   comparison_operator = "LessThanThreshold"
-  threshold           = var.migration_subsidy_low_tokens
+  threshold           = var.subsidy_low_tokens
   evaluation_periods  = 1
   treat_missing_data  = "ignore"
 

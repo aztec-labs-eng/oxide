@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -11,13 +12,15 @@ import { forwardingTableSeedFile, parseForwardingTableSeedDocument } from '../fo
 import { root } from '../lib/commands.js';
 import { sharedSeeds } from '../lib/environment.js';
 import { seedName } from '../lib/seed_name.js';
+import { canonicalSha256 } from '../lib/unit_record.js';
 import { readNameCoreSeed } from '../names/name_core.js';
 import {
   type CodeDigests,
-  type Settings,
   type NightlyConfig,
   type NightlySeeds,
   type PreviousDeployment,
+  type Settings,
+  etherplanCodeDigest,
   parseNightlyConfig,
   planNightlyIds,
   runsArtifactCode,
@@ -92,7 +95,10 @@ test('with sharedSeeds, a unit ID is its seed name and a label, and reads the se
   assert.deepEqual(readSeedFile('v6-dev', 'brg-dai-test'), parseSeedFile(read('bridges/brg-dai.json')));
   assert.deepEqual(readFeatureSeedFile('v6-dev', 'fea-sky-00000003').bridges, { dai: 'dai', sUsds: 'susds' });
   assert.equal(bridgeFactorySeedFile('v6-dev', 'bfc-00000001'), path.join(seedsDirectory, 'bridge-factories/bfc.json'));
-  assert.equal(forwardingTableSeedFile('v6-dev', 'ftb-00000004'), path.join(seedsDirectory, 'forwarding-tables/ftb.json'));
+  assert.equal(
+    forwardingTableSeedFile('v6-dev', 'ftb-00000004'),
+    path.join(seedsDirectory, 'forwarding-tables/ftb.json'),
+  );
   assert.deepEqual(readNameCoreSeed('v6-dev', 'nc-00000005'), readNameCoreSeed('v6-dev', 'nc-test'));
 });
 
@@ -152,7 +158,12 @@ test('a new PCR0 replaces the bridge factory and every unit fixed to it, but not
 
 test('new token code replaces the bridges, and new executor code replaces only the channel', () => {
   const first = planNightlyIds(config, seeds(), digests, null);
-  const token = planNightlyIds(config, seeds(), { ...digests, tokenClassId: `0x${'9'.repeat(64)}` }, published(first, seeds()));
+  const token = planNightlyIds(
+    config,
+    seeds(),
+    { ...digests, tokenClassId: `0x${'9'.repeat(64)}` },
+    published(first, seeds()),
+  );
   assert.equal(token.bridgeFactoryId, first.bridgeFactoryId);
   assert.equal(token.fleetId, first.fleetId);
   assert.notEqual(token.bridgeIds.susds, first.bridgeIds.susds);
@@ -202,7 +213,10 @@ test('a policy, a feature variable or a beneficiary change replaces no unit', ()
 test('a fixed bridge value replaces that bridge, its features, the table and the deployment', () => {
   const first = planNightlyIds(config, seeds(), digests, null);
   const changed = seeds();
-  changed.bridges.susds = { ...changed.bridges.susds!, deployment: { ...changed.bridges.susds!.deployment, rate: '1' } };
+  changed.bridges.susds = {
+    ...changed.bridges.susds!,
+    deployment: { ...changed.bridges.susds!.deployment, rate: '1' },
+  };
   const next = planNightlyIds(config, changed, digests, published(first, seeds()));
   assert.equal(next.bridgeIds.dai, first.bridgeIds.dai);
   assert.notEqual(next.bridgeIds.susds, first.bridgeIds.susds);
@@ -230,10 +244,15 @@ test('a new fee for a listed intent or new table code replaces the table, not th
   assert.equal(fee.deploymentId, first.deploymentId);
 
   const previous = published(first, seeds());
-  const code = planNightlyIds(config, seeds(), { ...digests, forwardingTable: '9'.repeat(64) }, {
-    ...previous,
-    forwardingTable: { ...previous.forwardingTable, codeMatches: false },
-  });
+  const code = planNightlyIds(
+    config,
+    seeds(),
+    { ...digests, forwardingTable: '9'.repeat(64) },
+    {
+      ...previous,
+      forwardingTable: { ...previous.forwardingTable, codeMatches: false },
+    },
+  );
   assert.notEqual(code.forwardingTableId, first.forwardingTableId);
   assert.equal(code.deploymentId, first.deploymentId);
 });
@@ -281,7 +300,9 @@ test('a live contract runs an artifact when its code matches outside the immutab
     const file = path.join(directory, 'artifact.json');
     writeFileSync(
       file,
-      JSON.stringify({ deployedBytecode: { object: '0x6000000000ff', immutableReferences: { 7: [{ start: 1, length: 4 }] } } }),
+      JSON.stringify({
+        deployedBytecode: { object: '0x6000000000ff', immutableReferences: { 7: [{ start: 1, length: 4 }] } },
+      }),
     );
     assert.equal(runsArtifactCode('0x60deadbeefff', file), true);
     assert.equal(runsArtifactCode('0x61deadbeefff', file), false);
@@ -319,5 +340,31 @@ test('every nightly profile sets sharedSeeds and names seeds that exist', () => 
       null,
     );
     assert.ok(readNameCoreSeed(environment, plan.nameCoreId), `${environment} name-core seed`);
+  }
+});
+
+test('moving deployment code into modules preserves nightly IDs while bytecode changes still rotate them', t => {
+  const module = path.join(root, 'etherplan/modules/channel');
+  const artifact = path.join(root, 'dist/nightly-digest-fixture.json');
+  const originalRead = fs.readFileSync;
+  const originalList = fs.readdirSync;
+  let bytecode = '0x6000';
+  t.mock.method(fs, 'readdirSync', ((directory: fs.PathLike) =>
+    String(directory) === module ? ['main.ethp'] : originalList(directory)) as typeof fs.readdirSync);
+  t.mock.method(fs, 'readFileSync', ((file: fs.PathOrFileDescriptor, options: BufferEncoding) => {
+    if (String(file) === path.join(module, 'main.ethp'))
+      return 'artifact = "../../../dist/nightly-digest-fixture.json"';
+    if (String(file) === artifact) return JSON.stringify({ bytecode: { object: bytecode } });
+    return originalRead(file, options);
+  }) as typeof fs.readFileSync);
+  syncBuiltinESMExports();
+  try {
+    const previous = canonicalSha256({ '../../dist/nightly-digest-fixture.json': bytecode });
+    assert.equal(etherplanCodeDigest('channel'), previous);
+    bytecode = '0x6001';
+    assert.notEqual(etherplanCodeDigest('channel'), previous);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
   }
 });

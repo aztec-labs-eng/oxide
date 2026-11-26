@@ -347,7 +347,7 @@ describe('e2e_portal_version_relayer', () => {
         })),
       );
 
-      // The payer sends both tokens to the one SIPA. The resolver broadcasts one sweep for each funded token, each
+      // The payer sends both tokens to the one SIPA. The wallet broadcasts one sweep for each funded token, each
       // through the deposit subsidy of that token's portal, and each portal's worker executes the sweep it pays out in.
       await setNextL1BaseFee(rollupSetup, GWEI);
       for (const { portal } of portals) {

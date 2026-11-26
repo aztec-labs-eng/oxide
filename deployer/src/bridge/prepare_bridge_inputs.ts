@@ -1,24 +1,20 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
-
-import { readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
-import {
-  address,
-  output,
-  requireIgnoredOutput,
-  requireValue,
-  run,
-  stringField,
-} from '../lib/commands.js';
-import { environmentChain, environmentName } from '../lib/environment.js';
-import { l1Rpc, registryL2 } from '../lib/l2.js';
-import { bucketPattern } from '../lib/release_schema.js';
+import type { bridgeFactoryInputs } from '../bridge_factory/prepare_bridge_factory_inputs.js';
+import { deploymentAztecNode } from '../lib/aztec_node.js';
+import { address, bytes32, record, requireValue, run, stringField } from '../lib/commands.js';
+import { l1Rpc } from '../lib/l2.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
-import { type Store, readCurrent, s3Store } from '../lib/unit_record.js';
+import { type Store, readCurrent } from '../lib/unit_record.js';
 import { bridgeUnit } from './bridge_receipt.js';
+import { localNetwork, recordedL2Token, verifyCheckpointedL2Token } from './check_checkpointed_l2_token.js';
 import { deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
 import { type BridgeSeedDocument, deploymentSeedSha256, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
-import type { BridgeWithdrawalExecutorInputs, FpcFunderInputs } from './withdrawal_executor_pins.js';
+import { builtTokenArtifact, parseTokenImmutables, predictTokenInstance } from './token_immutables.js';
+import {
+  type BridgeWithdrawalExecutorInputs,
+  computeWithdrawalExecutorPins,
+  fpcFunderAddress,
+  resolveWithdrawalExecutorInputs,
+} from './withdrawal_executor_pins.js';
 
 // The address PortalFactory.predictPortalAddress gives for an underlying token and the Portal caps. It does not
 // depend on the L2 token, so the token can commit to it before the Portal exists.
@@ -57,7 +53,7 @@ export function runBridgeFactory(store: Store, bridgeId: string, requested: stri
 
 export type SubsidyPricing = { startPriceWei: string; maxSubsidy: string };
 
-// The pricing that deploy_bridge sets on each withdrawal subsidy of a bridge, from the pricing policy of its seed. The
+// The pricing set after root apply on each withdrawal subsidy of a bridge, from the pricing policy of its seed. The
 // plain withdrawal executor's subsidy has a pricing for each flow, in IExecutor.Flow order: the withdrawal, then the
 // three refunds. The stablecoin withdrawal executor's subsidy pays only withdrawals, and it has its own withdrawal
 // pricing in the seed. A seed without the withdrawal subsidy keeps zero pricing, so the subsidies pay nothing.
@@ -67,7 +63,9 @@ export function withdrawalSubsidyPricing(document: BridgeSeedDocument): {
 } {
   const { pricing } = document.policies;
   const priced = (startPriceWei: string, maxSubsidy: string): SubsidyPricing =>
-    document.deployment.withdrawalSubsidyEnabled ? { startPriceWei, maxSubsidy } : { startPriceWei: '0', maxSubsidy: '0' };
+    document.deployment.withdrawalSubsidyEnabled
+      ? { startPriceWei, maxSubsidy }
+      : { startPriceWei: '0', maxSubsidy: '0' };
   const withdrawal = priced(pricing.withdrawalSubsidyStartPriceWei, pricing.maxSubsidyPerWithdrawal);
   const refund = priced(pricing.refundSubsidyStartPriceWei, pricing.maxSubsidyPerRefund);
   return {
@@ -79,137 +77,127 @@ export function withdrawalSubsidyPricing(document: BridgeSeedDocument): {
   };
 }
 
-// Bridge Etherplan inputs: the environment's L1 and Registry from environments/profiles/<environment>.json, the bridge's
-// seed, the rollup the Registry knows for the seed's rollup version, the bridge factory of the run, and the Portal
-// address that factory predicts for the seed's underlying token and caps.
-export async function prepareBridgeInputs(args: string[]): Promise<void> {
-  const [bridgeIdArg, environment, outputFile, bucket, factoryArg, ...extra] = args;
-  requireValue(
-    bridgeIdArg && environment && outputFile && bucket && extra.length === 0,
-    'usage: prepare_bridge_inputs BRIDGE_ID ENVIRONMENT OUTPUT_FILE RELEASES_BUCKET [BRIDGE_FACTORY_ID]',
-  );
-  requireValue(
-    !output('git', ['status', '--porcelain', '--untracked-files=all']),
-    'Bridge deployment requires a clean, committed source tree',
-  );
-  const destination = requireIgnoredOutput(outputFile, 'Generated bridge variables');
-  requireValue(environmentName.test(environment), 'Invalid environment');
-  requireValue(bucketPattern.test(bucket), 'Invalid releases bucket');
-
-  const bridgeId = parseUnitId('bridge', bridgeIdArg);
-  const mixer = etherplanMixer(environment, 'bridge', bridgeId);
-  const store = s3Store(bucket, environment);
-  const document = readSeedDocument(environment, bridgeId, runBridgeFactory(store, bridgeId, factoryArg));
-  const seedSha256 = deploymentSeedSha256(document);
+// The root writer checks factory/Portal predictions against its prepared resources. The token must match the
+// built class and seed immutables, and remain published and locked at the checkpointed tip of the intended L2.
+export async function bridgeInputs(
+  environment: string,
+  id: string,
+  factoryId: string,
+  common: ReturnType<typeof bridgeFactoryInputs>['variables'],
+  binding: unknown,
+  store: Store,
+  teeRegistry: string,
+) {
+  runBridgeFactory(store, id, factoryId);
+  const document = readSeedDocument(environment, id, factoryId);
   const seed = document.deployment;
-  const chain = environmentChain(environment);
-  const l2 = registryL2(chain.registryAddress, seed.rollupVersion);
-  const factoryRevision = readCurrentBridgeFactory(store, seed.bridgeFactory);
-  requireValue(factoryRevision, `Bridge factory ${seed.bridgeFactory} has no revision; deploy it first`);
-  const factory = factoryRevision.record;
+  requireValue(seed.rollupVersion === common.rollupVersion, `bridge ${id} serves another L2 than its factory`);
+  const portalInputs = record(binding, `Portal bindings of ${id}`);
+  const portal = stringField(portalInputs.portal, `${id} Portal`, address);
+  const portalCodeHash = stringField(portalInputs.portalCodeHash, `${id} Portal code hash`, bytes32);
+  const l2Token = stringField(portalInputs.l2Token, `${id} L2 token`, bytes32);
+  const pricing = withdrawalSubsidyPricing(document);
+  const { classId } = await builtTokenArtifact();
+  const immutables = parseTokenImmutables({ portal, teeRegistry, ...document.token, maxNoteAmount: seed.txAmountCap });
+  const l2Deployment = record(portalInputs.l2Deployment, `${id} L2 deployment`);
+  const token = recordedL2Token({ l2Deployment }, classId, immutables);
+  const predicted = await predictTokenInstance(classId, immutables);
   requireValue(
-    factory.rollupVersion === seed.rollupVersion,
-    'Bridge seed rollup version differs from its bridge factory',
+    token.address.toLowerCase() === l2Token.toLowerCase() &&
+      predicted.address.toString().toLowerCase() === l2Token.toLowerCase() &&
+      token.immutablesHash.toLowerCase() === predicted.immutablesHash.toString().toLowerCase(),
+    `L2 token of ${id} differs from its class and immutables`,
   );
   requireValue(
-    factory.rollup.toLowerCase() === l2.rollup.toLowerCase(),
-    'Bridge factory Rollup differs from the Registry',
+    l2Deployment.locked === true && l2Deployment.verifiedAt === 'checkpointed',
+    `L2 token of ${id} is not locked and checkpointed`,
   );
-  const portal = predictPortalAddress(factory.portalFactory, seed.underlyingAddress, seed);
-  const owner = stringField(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
-  const { claimFpc } = document;
-  const fpcBeneficiary = await deriveClaimFpcAddress(claimFpc);
-
-  const fields: [string, unknown][] = [
-    ['mixer', mixer],
-    ['chainId', chain.chainId],
-    ['registryAddress', chain.registryAddress],
-    ['registryCodeHash', chain.registryCodeHash],
-    ['underlyingAddress', seed.underlyingAddress],
-    ['underlyingCodeHash', seed.underlyingCodeHash],
-    ['owner', owner],
-    ['rollupVersion', seed.rollupVersion],
-    ['rollup', l2.rollup],
-    ['inbox', l2.inbox],
-    ['outbox', l2.outbox],
-    ['teeRegistryAddress', factory.teeRegistry],
-    ['teeRegistryCodeHash', factory.teeRegistryDeployment.codeHash],
-    ['portalFactoryAddress', factory.portalFactory],
-    ['portalFactoryCodeHash', factory.portalFactoryDeployment.codeHash],
-    ['frozenNotesRefundVerifier', factory.frozenNotesRefundVerifier],
-    ['frozenDepositsRefundVerifier', factory.frozenDepositsRefundVerifier],
-    ['unprocessedDepositRefundVerifier', factory.unprocessedDepositRefundVerifier],
-    ['portal', portal],
-    ['txAmountCap', seed.txAmountCap],
-    ['rate', seed.rate],
-    ['globalLimit', seed.globalLimit],
-    ['fpcBeneficiary', fpcBeneficiary],
-    ['withdrawalPriceFeedAddress', seed.withdrawalPriceFeedAddress],
-    ['withdrawalPriceFeedCodeHash', seed.withdrawalPriceFeedCodeHash],
-    ['plainWithdrawalExecutorFee', seed.withdrawalFee],
-  ];
-
-  // The executor pays out the Portal underlying, and the subsidy it creates reads the token's decimals.
-  const asset = seed.underlyingAddress;
+  const checkpoint = await verifyCheckpointedL2Token(
+    deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL')),
+    { token: l2Token, classId, immutables, chainId: String(common.chainId), rollup: common.rollup },
+    localNetwork(),
+  );
+  const seedSha256 = deploymentSeedSha256(document);
+  const current = readCurrent(store, bridgeUnit, id);
+  if (current) {
+    recordedL2Token(current.record, classId, immutables);
+    requireValue(current.record.seed.sha256 === seedSha256, `deployment seed is fixed for bridge ${id}`);
+    requireValue(current.record.portal.toLowerCase() === portal.toLowerCase(), `Portal is fixed for bridge ${id}`);
+    requireValue(current.record.token.toLowerCase() === l2Token.toLowerCase(), `L2 token is fixed for bridge ${id}`);
+    requireValue(
+      current.record.rollup.toLowerCase() === common.rollup.toLowerCase(),
+      `Rollup is fixed for bridge ${id}`,
+    );
+  }
+  const mixer = etherplanMixer(environment, 'bridge', id);
+  const fpcBeneficiary = await deriveClaimFpcAddress(document.claimFpc);
   const assetDecimals = Number(
-    run('cast', ['call', asset, 'decimals()(uint8)', '--rpc-url', l1Rpc()]).stdout.trim().split(' ')[0],
+    run('cast', ['call', seed.underlyingAddress, 'decimals()(uint8)', '--rpc-url', l1Rpc()])
+      .stdout.trim()
+      .split(' ')[0],
   );
   const withdrawalExecutor: BridgeWithdrawalExecutorInputs = {
     mixer,
     portal,
-    owner,
+    owner: common.portalOwner,
     priceFeed: seed.withdrawalPriceFeedAddress,
-    asset,
+    asset: seed.underlyingAddress,
     assetDecimals,
     fee: seed.withdrawalFee,
   };
-  const fpcFunder: FpcFunderInputs = {
-    chainId: chain.chainId,
-    registry: chain.registryAddress,
-    rollupVersion: seed.rollupVersion,
+  const funder = {
+    chainId: common.chainId,
+    registry: common.registryAddress,
+    rollupVersion: common.rollupVersion,
     l2Beneficiary: fpcBeneficiary,
   };
-  const contents = fields.map(([name, value]) => `${name} = ${JSON.stringify(value)}`).join('\n') + '\n';
-  mkdirSync(path.dirname(destination), { recursive: true });
-  writeFileSync(destination, contents, { mode: 0o600 });
-  console.log(
-    JSON.stringify({
-      environment,
-      bridgeId,
+  const fpcFunder = fpcFunderAddress(withdrawalExecutor, funder);
+  const pins = computeWithdrawalExecutorPins(resolveWithdrawalExecutorInputs(withdrawalExecutor, fpcFunder));
+  return {
+    id,
+    document,
+    fpcFunder,
+    variables: {
       mixer,
-      workspace: `${environment}__${bridgeId}`,
-      owner,
-      genesisHash: chain.genesisHash,
-      rollupVersion: seed.rollupVersion,
-      rollup: l2.rollup,
-      bridgeFactoryId: seed.bridgeFactory,
-      bridgeFactoryRef: factoryRevision.ref,
-      portalFactory: factory.portalFactory,
-      portalFactoryDeploymentBlock: factory.portalFactoryDeployment.blockNumber,
-      teeRegistry: factory.teeRegistry,
-      frozenNotesRefundVerifier: factory.frozenNotesRefundVerifier,
-      frozenDepositsRefundVerifier: factory.frozenDepositsRefundVerifier,
-      unprocessedDepositRefundVerifier: factory.unprocessedDepositRefundVerifier,
-      frozenNotesRefundVkSha256: factory.frozenNotesRefundVkSha256,
-      frozenDepositsRefundVkSha256: factory.frozenDepositsRefundVkSha256,
-      unprocessedDepositRefundVkSha256: factory.unprocessedDepositRefundVkSha256,
+      underlyingAddress: seed.underlyingAddress,
+      underlyingCodeHash: seed.underlyingCodeHash,
+      withdrawalPriceFeedAddress: seed.withdrawalPriceFeedAddress,
+      withdrawalPriceFeedCodeHash: seed.withdrawalPriceFeedCodeHash,
       portal,
-      underlying: seed.underlyingAddress,
+      portalCodeHash,
+      l2Token,
       txAmountCap: seed.txAmountCap,
       rate: seed.rate,
       globalLimit: seed.globalLimit,
-      seedSha256,
-      varFile: destination,
+      plainWithdrawalExecutorFee: seed.withdrawalFee,
       fpcBeneficiary,
-      claimFpcClassId: claimFpc.classId,
-      claimFpcSalt: claimFpc.salt,
-      claimFpcPasswordHash: claimFpc.passwordHash,
-      tokenName: document.token.name,
-      tokenSymbol: document.token.symbol,
-      tokenDecimals: document.token.decimals,
+      fpcInputToken: null as string | null,
+      flowPricing: Object.fromEntries(
+        pricing.withdrawalFlowPricing.map((value, index) => [
+          `flow${index}`,
+          { pricing: [value.startPriceWei, value.maxSubsidy], previous: ['0', '0'] },
+        ]),
+      ),
+      stablecoinPricing: [
+        pricing.stablecoinWithdrawalPricing.startPriceWei,
+        pricing.stablecoinWithdrawalPricing.maxSubsidy,
+      ],
+      previousStablecoinPricing: ['0', '0'],
+      withdrawalExecutorCodeHash: pins.executorCodeHash,
+      withdrawalSubsidyCodeHash: pins.subsidyCodeHash,
+    },
+    evidence: {
+      id,
+      seedSha256,
+      previous: current?.ref ?? null,
+      token: document.token,
+      claimFpc: document.claimFpc,
+      l2Deployment,
+      checkpoint,
       withdrawalExecutor,
-      fpcFunder,
-      ...withdrawalSubsidyPricing(document),
-    }),
-  );
+      fpcFunder: funder,
+      pins,
+      ...pricing,
+    },
+  };
 }

@@ -1,0 +1,115 @@
+# The values of the environment. Each instance on the L2 uses them.
+
+variable "chainId" {
+  type = number
+}
+
+variable "registryAddress" {
+  type = address
+  description = "The Aztec registry."
+}
+
+variable "registryCodeHash" {
+  type = bytes32
+}
+
+variable "rollupVersion" {
+  type = string
+}
+
+variable "rollup" {
+  type = address
+}
+
+variable "inbox" {
+  type = address
+}
+
+variable "outbox" {
+  type = address
+}
+
+variable "portalOwner" {
+  type = address
+  description = "The owner of the PortalFactory and of the subsidy contracts of the bridges and the features. The role portalOwner signs its calls."
+}
+
+variable "operationExecutorCodeHash" {
+  type = bytes32
+  description = "The runtime hash of the OperationExecutor, from the built artifact. A subsidy pays only a caller that runs this code."
+}
+
+# The instances. A record has one field for each instance, and the name of the field is the key of the instance. A key
+# has 1 to 12 lowercase letters or digits. A field of a record that has no value must be null: a field that the root
+# reads and that the record does not have is a compile error.
+
+variable "bridgeFactory" {
+  type = any
+  description = "mixer, pcr0Hash, teeRegistryL2Recipient and teeAttestation. teeAttestation is null, or it pins the deployed attestation contracts: certManagerAddress, certManagerCodeHash, nitroValidatorAddress, nitroValidatorCodeHash."
+}
+
+variable "bridges" {
+  type = any
+  description = "One field for each bridge key, with the variables of the portal and bridge modules: mixer, the underlying token, the withdrawal price feed, the pinned runtimes, the predicted Portal address with its runtime hash, l2Token, the caps, plainWithdrawalExecutorFee, fpcBeneficiary and nullable fpcInputToken."
+}
+
+variable "channels" {
+  type = any
+  description = "Zero or one field, with mixer."
+}
+
+variable "accounts" {
+  type = any
+  description = "Zero or one field, with mixer, owner, domainOwner, accountFactoryCodeHash, accountImplementationCodeHash, previousAccountMetadataRegistry and existing. existing is null, or it gives the contracts that the accounts adopt: nameRegistry, nameRegistryCodeHash, accountMetadataRegistry, accountMetadataRegistryCodeHash, accountFactory."
+}
+
+variable "forwardingTables" {
+  type = any
+  description = "One field for each table, with mixer, owner, initialBeneficiary, previousBeneficiary and beneficiaryBridge. beneficiaryBridge is the key of the bridge whose FPC funder is the beneficiary. initialBeneficiary is fixed at the first deployment of the table."
+}
+
+variable "nameCores" {
+  type = any
+  description = "Zero or one field, with the variables of the name-core module and the keys of its connections: accounts, forwardingTable and feeTokenBridge."
+}
+
+variable "nameRows" {
+  type = any
+  description = "One field for each subsidised row of the name-core's table, with the variables of the name-row module and the keys of its connections: nameCore, channel and bridge. mixer and owner are those of the name-core."
+}
+
+variable "acrossFeatures" {
+  type = any
+  description = "Zero or one field, with the variables of the across module."
+}
+
+variable "cctpFeatures" {
+  type = any
+  description = "Zero or one field, with the variables of the cctp module."
+}
+
+variable "swapFeatures" {
+  type = any
+  description = "Zero or one field, with the variables of the swap module."
+}
+
+variable "migrationFeatures" {
+  type = any
+  description = "One field for each old Portal, with the variables of the migration module and destinationBridge, the key of the bridge that takes the migrated funds."
+}
+
+variable "multistepFeatures" {
+  type = any
+  description = "Zero or one field, with the variables of the multistep module and skyDaiUsds. skyDaiUsds is null, or it gives the address and codeHash of the Sky converter."
+}
+
+variable "skyFeatures" {
+  type = any
+  description = "Zero or one field, with the variables of the sky module, sUsdsBridge and daiBridge. daiBridge is the key of the DAI bridge. When it is null, daiPortal and daiPortalCodeHash give the DAI Portal of another deployment."
+}
+
+variable "forwardingRows" {
+  type = any
+  default = {}
+  description = "Checked row additions by stable table/row role, with table and bridge keys, desired fees and recorded-before snapshots."
+}

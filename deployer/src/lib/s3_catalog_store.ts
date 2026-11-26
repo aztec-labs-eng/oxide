@@ -108,8 +108,16 @@ export function fetchCatalogBytes(bucket: string, ref: CatalogRef): Buffer {
   }
 }
 
+// The JSON objects that this process read, by bucket, path and SHA-256. Bytes are here only after they had that
+// SHA-256, so a later read of the same reference needs no request. Each read parses the bytes again, so two
+// callers do not share one value.
+const fetchedJson = new Map<string, Buffer>();
+
 export function fetchCatalogJson(bucket: string, ref: CatalogRef): unknown {
-  return parseJson(fetchCatalogBytes(bucket, ref), ref.path);
+  const key = `${bucket} ${ref.path} ${ref.sha256}`;
+  let bytes = fetchedJson.get(key);
+  if (!bytes) fetchedJson.set(key, (bytes = fetchCatalogBytes(bucket, ref)));
+  return parseJson(bytes, ref.path);
 }
 
 export function publishCatalogBytes(
@@ -128,6 +136,16 @@ export function publishCatalogBytes(
   }
 }
 
+// The reference of the object below `keyPrefix` that has this SHA-256.
+function objectRef(keyPrefix: string, digest: string, filename: (digest: string) => string): CatalogRef {
+  return parseCatalogRef({ path: `${keyPrefix}/${filename(digest)}`, sha256: digest }, deployEnvironment().name);
+}
+
+// The reference that publishCatalogBytes gives for these bytes. This makes no request.
+export function catalogBytesRef(keyPrefix: string, bytes: Buffer, filename: (digest: string) => string): CatalogRef {
+  return objectRef(keyPrefix, sha256(bytes), filename);
+}
+
 export function publishCatalogFile(
   bucket: string,
   keyPrefix: string,
@@ -135,8 +153,7 @@ export function publishCatalogFile(
   filename: (digest: string) => string,
 ): CatalogRef {
   const digest = fileDigest(file);
-  const ref = { path: `${keyPrefix}/${filename(digest.hex)}`, sha256: digest.hex };
-  parseCatalogRef(ref, deployEnvironment().name);
+  const ref = objectRef(keyPrefix, digest.hex, filename);
   const temporary = mkdtempSync(path.join(os.tmpdir(), 'oxide-catalog-'));
   try {
     const contentType = ref.path.endsWith('.json') ? ['--content-type', 'application/json'] : [];

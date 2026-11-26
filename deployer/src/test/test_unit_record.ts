@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
@@ -15,10 +18,13 @@ import {
   readCurrent,
   readRecord,
   readRequired,
+  rememberPointers,
   requireSatisfied,
+  s3Store,
+  unchangedRevision,
   unitDirectory,
 } from '../lib/unit_record.js';
-import { type TestCatalog, addBridge, memoryStore, portal } from './fixtures.js';
+import { type TestCatalog, addBridge, fakeAws, memoryStore, portal } from './fixtures.js';
 
 type Json = Record<string, unknown>;
 
@@ -85,6 +91,44 @@ test('a first revision publishes once, and a rerun that changes only evidence pu
   const verified = publishRevision(store, testUnit, 'rly-v1', candidate({ value: 2, stage: 'verified' }));
   assert.equal(verified.published, true);
   assert.deepEqual(readCurrent(store, testUnit, 'rly-v1')?.record.stage, 'verified');
+});
+
+test('the unchanged check gives the current revision only when a publication would write nothing', () => {
+  const { store, candidate } = fixture();
+  assert.equal(unchangedRevision(store, testUnit, 'rly-v1', candidate()), undefined, 'a unit without a revision');
+  const first = publishRevision(store, testUnit, 'rly-v1', candidate());
+  const keys = store.keys();
+  assert.deepEqual(unchangedRevision(store, testUnit, 'rly-v1', candidate({ checkedAt: 'later' })), first.ref);
+  assert.equal(unchangedRevision(store, testUnit, 'rly-v1', candidate({ value: 2 })), undefined, 'a changed fact');
+  assert.equal(unchangedRevision(store, testUnit, 'rly-v1', candidate({ stage: 'verified' })), undefined, 'a stage');
+  assert.throws(() => unchangedRevision(store, testUnit, 'rly-v1', candidate({ name: 'two' })), /name is fixed/);
+  assert.deepEqual(store.keys(), keys, 'the check writes nothing');
+});
+
+test('a command sees its own pointer move, and cannot overwrite the move of another writer', t => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-pointer-test-'));
+  const environment = { ...process.env };
+  const forget = rememberPointers();
+  t.after(() => {
+    forget();
+    process.env = environment;
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const catalog = fakeAws(directory);
+  Object.assign(process.env, catalog.env);
+  const store = s3Store('oxide-releases-dev-test', 'dev');
+  const unit = unitDirectory('relayer', 'rly-v1');
+  const [first, second, third] = [1, 2, 3].map(revision => catalog.add(unit, { revision }));
+  catalog.setCurrent(unit, first!);
+  const read = store.pointer(unit)!;
+  assert.deepEqual(read.ref, first);
+  store.movePointer(unit, second!, read);
+  const moved = store.pointer(unit)!;
+  assert.deepEqual(moved.ref, second, 'the read after a move of this command');
+  catalog.setCurrent(unit, third!);
+  assert.throws(() => store.movePointer(unit, first!, moved), /PreconditionFailed/);
+  assert.deepEqual(catalog.pointer(unit)?.ref, third, 'the move of the other writer stays');
+  assert.deepEqual(store.pointer(unit)?.ref, third, 'the read after a refused move');
 });
 
 test('catalog listing returns environment-relative keys under the requested prefix', () => {

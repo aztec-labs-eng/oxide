@@ -8,13 +8,7 @@ import path from 'node:path';
 import { type Address, createPublicClient, http, keccak256, parseAbi, stringToHex } from 'viem';
 import { namehash } from 'viem/ens';
 
-import {
-  type BridgeReceipt,
-  type DeploymentProof,
-  bridgeUnit,
-  readBridge,
-  requireBridgeFactory,
-} from '../bridge/bridge_receipt.js';
+import { type BridgeReceipt, bridgeUnit, readBridge, requireBridgeFactory } from '../bridge/bridge_receipt.js';
 import { expectedL2Token, verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
 import { type BridgeSeed, parseSeed } from '../bridge/parse_bridge_seed.js';
 import { predictPortalAddress } from '../bridge/prepare_bridge_inputs.js';
@@ -69,6 +63,7 @@ import {
   sameIdentity,
   sameRef,
 } from '../lib/unit_record.js';
+import type { DeploymentProof } from '../lib/unit_result.js';
 import { type AccountsReceipt, accountsUnit } from '../names/accounts.js';
 import { type NameCoreReceipt, nameCoreSeed, nameCoreUnit } from '../names/name_core.js';
 import { type OperatorReceipt, operatorGatewayUrl, operatorUnit } from '../resolver/operator.js';
@@ -90,6 +85,8 @@ export const skippedDepositWarning = 'funded-deposit-smoke-skipped';
 // The warning an app entry carries while its names smoke did not run, because the environment holds no key of the
 // accounts' domain owner, so the smoke could not register its test name.
 export const skippedNamesWarning = 'names-smoke-skipped';
+// The reason a smoke gives for a deposit step that it skipped because nothing broadcasts the funded SIPA on L2.
+export const noSipaBroadcasterReason = 'no-sipa-broadcaster';
 
 // The fields of one bridge of a deployment: its Portal, its token and the periphery bound to that Portal.
 export type BridgeFields = {
@@ -99,7 +96,11 @@ export type BridgeFields = {
   deployedAtBlock: string;
   token: string;
   underlying: string;
+  // The runtime code hash of the underlying token, from the bridge seed.
+  underlyingCodeHash: string;
   portal: string;
+  // The runtime code hash of the Portal, from its creation proof.
+  portalCodeHash: string;
   l2Token: string;
   l2TokenImmutables: TokenImmutables;
   fpcFunder: string;
@@ -145,6 +146,9 @@ export type BridgeEntry = {
   rollupVersion: string;
   teeRegistry: string;
   portalFactory: string;
+  // The PortalFactory owner: the `portalOwner` of the deployment root, which deploys each Portal and owns the
+  // periphery of each bridge.
+  portalOwner: string;
   certManager: string;
   nitroValidator: string;
   pcr0: string;
@@ -514,7 +518,9 @@ function bridgeFields(records: Records, item: BridgeRecords): BridgeFields {
     deployedAtBlock: bridge.portalDeployment.blockNumber,
     token: seed.underlyingAddress,
     underlying: seed.underlyingAddress,
+    underlyingCodeHash: seed.underlyingCodeHash,
     portal: bridge.portal,
+    portalCodeHash: bridge.portalDeployment.codeHash,
     l2Token: bridge.token,
     l2TokenImmutables: bridge.l2Deployment.immutables,
     fpcFunder: bridge.fpcFunder,
@@ -571,6 +577,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     rollupVersion: first.rollupVersion,
     teeRegistry: bridgeFactory.teeRegistry,
     portalFactory: bridgeFactory.portalFactory,
+    portalOwner: bridgeFactory.owner,
     certManager: bridgeFactory.certManager,
     nitroValidator: bridgeFactory.nitroValidator,
     pcr0: host.measurements.PCR0.toLowerCase(),
@@ -982,8 +989,9 @@ async function liveChannel(records: Records, rpc: string, node: ReturnType<typeo
 // bridge moves the forwarding table, so the table stands for the bridges.
 const smokeRoles = ['accounts', 'nameCore', 'forwardingTable', 'operator'] as const;
 
-// The funded-deposit step of a smoke: `passed` carries the sweep evidence; `skipped` means no relayer served the
-// Portal when the smoke ran, so the step has not been exercised yet.
+// The funded-deposit step of a smoke: `passed` carries the sweep evidence; `skipped` means the step has not been
+// exercised yet. Its reason says why: `no-serving-relayer` when no relayer served the Portal, `no-sipa-broadcaster`
+// when nothing broadcasts the funded SIPA on L2.
 export type DepositStatus = 'passed' | 'skipped';
 
 export function depositStatus(smoke: Json): DepositStatus {
@@ -1003,6 +1011,11 @@ export function namesSkipped(smoke: Json): boolean {
   return true;
 }
 
+// Whether a serving relayer can let the deposit step pass. It cannot when nothing broadcasts the funded SIPA on L2.
+function skippedForRelayer(smoke: Json): boolean {
+  return record(smoke.fundedDeposit, 'funded-deposit exercise').reason !== noSipaBroadcasterReason;
+}
+
 // The warnings an entry carries for its smoke evidence.
 export function smokeWarnings(smoke: Json | undefined): string[] {
   if (!smoke) return [];
@@ -1011,15 +1024,15 @@ export function smokeWarnings(smoke: Json | undefined): string[] {
 }
 
 // Whether an app entry needs fresh smoke evidence: it has none yet, a deposit-path unit moved since it ran, or its
-// deposit step was skipped and a relayer serves the Portal now. A repeat skip changes nothing in the entry,
-// so it publishes no revision; a pass clears the warning and does.
+// deposit step was skipped for want of a relayer and a relayer serves the Portal now. A repeat skip changes nothing
+// in the entry, so it publishes no revision; a pass clears the warning and does.
 export function smokeRequired(store: Store, records: Records, serving: ServingRelayer | null = null): boolean {
   if (!records.nameCore) return false;
   const current = readCurrent(store, entryUnit, records.request.deploymentId);
   if (!current?.record.smoke) return true;
   const smoke = record(current.record.smoke, 'entry smoke');
   // A relayer cannot help a skipped names smoke; it runs again when a deposit-path unit moves.
-  if (depositStatus(smoke) === 'skipped' && serving && !namesSkipped(smoke)) return true;
+  if (depositStatus(smoke) === 'skipped' && serving && !namesSkipped(smoke) && skippedForRelayer(smoke)) return true;
   return smokeRoles.some(role => {
     const ref = records.request[role];
     return !ref || !sameRef(smoke[role] as CatalogRef | undefined, ref);
@@ -1044,7 +1057,7 @@ function l1Receipt(rpc: string, hash: string, to: string): Json {
 }
 
 // Checks smoke evidence against the entry's units and the chain: the test name, the CCIP proof through the
-// operator's gateway and, when the deposit step ran, the watcher's L2 broadcast and the L1 sweep through this
+// operator's gateway and, when the deposit step ran, the L2 broadcast of the sweep and the L1 sweep through this
 // entry's channel executor into the fee token's Portal. Whichever relayer swept it is a note in the evidence, not a
 // check.
 export async function verifySmokeEvidence(records: Records, evidence: Json, rpc: string): Promise<void> {
@@ -1130,7 +1143,7 @@ export async function verifySmokeEvidence(records: Records, evidence: Json, rpc:
   requireValue(
     [TxStatus.CHECKPOINTED, TxStatus.PROVEN, TxStatus.FINALIZED].includes(l2Receipt.status as TxStatus) &&
       l2Receipt.executionResult === TxExecutionResult.SUCCESS,
-    'the watcher broadcast is not a checkpointed, successful L2 transaction',
+    'the L2 broadcast of the sweep is not a checkpointed, successful L2 transaction',
   );
 }
 
@@ -1172,6 +1185,11 @@ async function liveFull(records: Records, rpc: string, smoke: Json | undefined, 
     const liveRow = await readLiveRow(client, table.table as Address, row.token as Address);
     requireValue(sameRow(liveRow, { portal: row.portal, intents: row.intents }), `forwarding-table row ${key} moved on chain`);
   }
+  await liveSmoke(records, rpc, smoke, warnings);
+}
+
+async function liveSmoke(records: Records, rpc: string, smoke: Json | undefined, warnings: string[]): Promise<void> {
+  const { nameCore } = records;
   if (!smoke) return;
   warnings.push(...smokeWarnings(smoke));
   // A skipped names smoke has no CCIP request to send again.
@@ -1230,20 +1248,27 @@ const composeUsage =
   'usage: compose_deployment plan|publish DEPLOYMENT_ID TYPE OUT_DIR BUCKET --fleet FLEET_REF ' +
   '{--bridge BRIDGE_REF | --bridges BRIDGE_REFS_JSON} [--channel CHANNEL_REF] [--accounts ACCOUNTS_REF ' +
   '--name-core NAME_CORE_REF --forwarding-table FORWARDING_TABLE_REF --operator OPERATOR_REF] ' +
-  '[--features FEATURE_REFS_JSON] [--smoke SMOKE_EVIDENCE_JSON]';
+  '[--features FEATURE_REFS_JSON] [--smoke SMOKE_EVIDENCE_JSON | --run-smoke SMOKE_OUT_DIR]';
 
-export async function composeDeployment(args: string[]): Promise<void> {
+const composeOperations = { s3Store, cleanCommit, liveChecks, run, verifySmokeEvidence, liveSmoke };
+
+export async function composeDeployment(args: string[], operations = composeOperations): Promise<void> {
   const [mode, deploymentId, type, directory, bucket, ...flags] = args;
   requireValue((mode === 'plan' || mode === 'publish') && deploymentId && type && directory && bucket, composeUsage);
-  const files: Partial<Record<(typeof refFlags)[keyof typeof refFlags] | 'smoke', string>> = {};
+  const files: Partial<Record<(typeof refFlags)[keyof typeof refFlags] | 'smoke' | 'run-smoke', string>> = {};
   for (let index = 0; index < flags.length; index += 2) {
     const flag = flags[index]!;
     const file = flags[index + 1];
-    const name = flag === '--smoke' ? 'smoke' : refFlags[flag as keyof typeof refFlags];
+    const name =
+      flag === '--smoke' || flag === '--run-smoke'
+        ? (flag.slice(2) as 'smoke' | 'run-smoke')
+        : refFlags[flag as keyof typeof refFlags];
     requireValue(name && file && !(name in files), composeUsage);
     files[name] = file;
   }
+  requireValue(!(files.smoke && files['run-smoke']), 'give either --smoke or --run-smoke');
   const smokeFile = files.smoke;
+  const smokeDirectory = files['run-smoke'];
   const read = (file: string | undefined) => (file === undefined ? undefined : parseJson(readFileSync(file), file));
   const environment = deployEnvironment().name;
   requireValue(files.fleet, composeUsage);
@@ -1263,8 +1288,8 @@ export async function composeDeployment(args: string[]): Promise<void> {
     },
     environment,
   );
-  const gitSha = mode === 'publish' ? cleanCommit() : output('git', ['rev-parse', 'HEAD']);
-  const store = s3Store(bucket, environment);
+  const gitSha = mode === 'publish' ? operations.cleanCommit() : output('git', ['rev-parse', 'HEAD']);
+  const store = operations.s3Store(bucket, environment);
   const records = resolveRecords(request, store);
   const served = smokeBridge(records);
   const serving = await servingRelayer(store, {
@@ -1274,12 +1299,33 @@ export async function composeDeployment(args: string[]): Promise<void> {
     token: served.seed.underlyingAddress,
   });
   const needsSmoke = smokeRequired(store, records, serving);
-  const smoke = smokeFile ? record(parseJson(readFileSync(smokeFile), smokeFile), 'smoke evidence') : undefined;
+  let smoke = smokeFile ? record(parseJson(readFileSync(smokeFile), smokeFile), 'smoke evidence') : undefined;
   requireValue(
-    mode === 'plan' || !needsSmoke || smoke,
-    'the entry needs fresh smoke evidence; run names_smoke and pass its evidence with --smoke',
+    mode === 'plan' || !needsSmoke || smoke || smokeDirectory,
+    'the entry needs fresh smoke evidence; give --run-smoke or pass evidence with --smoke',
   );
-  const live = await liveChecks(records, store, smoke, needsSmoke);
+  const live = await operations.liveChecks(records, store, smoke, needsSmoke);
+  if (needsSmoke && !smoke && smokeDirectory) {
+    operations.run(
+      'bash',
+      [
+        path.join(root, 'deployer/bash/composer/run_smoke.sh'),
+        bucket,
+        environment,
+        files.accounts!,
+        files.nameCore!,
+        files.forwardingTable!,
+        files.operator!,
+        smokeDirectory,
+      ],
+      { inherit: true },
+    );
+    const evidenceFile = path.join(smokeDirectory, 'smoke-evidence.json');
+    smoke = record(parseJson(readFileSync(evidenceFile), evidenceFile), 'smoke evidence');
+    const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
+    await operations.verifySmokeEvidence(records, smoke, rpc);
+    await operations.liveSmoke(records, rpc, smoke, live.warnings);
+  }
   const now = new Date().toISOString();
   const entry = buildEntry(records, live, { gitSha, deployedAt: now, updatedAt: now });
   const plan = planEntry(store, records, entry, smoke);

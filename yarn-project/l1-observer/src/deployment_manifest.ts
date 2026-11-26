@@ -32,6 +32,7 @@ export interface Deployment {
   acrossBridgeEscrowFactory?: Address;
   depositSubsidy: Address;
   withdrawalSubsidy: Address;
+  stablecoinWithdrawalSubsidy?: Address;
   fpcFunder: Address;
   l2Token: string;
   rollupVersion: string;
@@ -255,6 +256,7 @@ function parseDeployment(value: unknown, where: string): Deployment {
       featureContractOf(entry, { project: 'across', contract: 'acrossBridgeEscrowFactory' }, where),
     depositSubsidy: blankAddress(entry.depositSubsidy) ? ZERO_ADDRESS : addressField(entry, 'depositSubsidy', where),
     withdrawalSubsidy: addressField(entry, 'withdrawalSubsidy', where),
+    stablecoinWithdrawalSubsidy: optionalContractField(entry, 'stablecoinWithdrawalSubsidy', where),
     fpcFunder: addressField(entry, 'fpcFunder', where),
     l2Token: aztecAddressField(entry, 'l2Token', where),
     rollupVersion: rollupVersionField(entry, where),
