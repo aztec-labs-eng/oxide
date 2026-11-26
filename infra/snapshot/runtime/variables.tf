@@ -134,3 +134,8 @@ variable "target_5xx_alarm_count" {
   type        = number
   default     = 10
 }
+variable "cloudfront_5xx_alarm_minutes" {
+  description = "Minutes with a CloudFront 5xx response, out of the last 15, before the alarm fires. One user whose reads time out gives about one each minute. A deploy restart gives one or two."
+  type        = number
+  default     = 3
+}
