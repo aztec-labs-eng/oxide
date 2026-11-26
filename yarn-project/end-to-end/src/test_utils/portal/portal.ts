@@ -16,6 +16,7 @@ import {
   buildPasskeyTestSpendMetadata,
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import {
+  type ContractWriteResult,
   type ExecutorCall,
   type OxidePortalContract,
   type TeeRegistryContract,
@@ -41,7 +42,7 @@ import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { GetContractReturnType } from 'viem';
+import type { GetContractReturnType, TransactionReceipt } from 'viem';
 
 import { makeRollupNonCanonical } from '../rollup/make_rollup_non_canonical.js';
 import { createFundedPasskeyTestAccounts, findPasskeyTestAccount } from '../rollup/passkey_accounts.js';
@@ -60,6 +61,14 @@ export interface WithdrawOptions {
    * its own executor (see `self_executor.ts`).
    */
   executorCall?: Pick<ExecutorCall, 'executor' | 'userPayload'>;
+}
+
+/** The receipt of an L1 write that waited for its receipt. */
+function landed({ txHash, receipt }: ContractWriteResult): TransactionReceipt {
+  if (!receipt) {
+    throw new Error(`L1 tx ${txHash} has no receipt`);
+  }
+  return receipt;
 }
 
 /**
@@ -265,14 +274,14 @@ export class Portal {
    * different approved enclave than the one that signed the withdrawal initiation. `archiveRoot` defaults to the
    * archive of the initiation's checkpoint; pass the freeze archive to finalize against it after a freeze.
    * `relayerPayload` finalizes through the withdrawal's executor with that relayer payload. Omitted, the executor is
-   * the withdrawal's recipient (see `self_executor.ts`).
+   * the withdrawal's recipient (see `self_executor.ts`). Returns the receipt of the L1 finalization.
    */
   async finalizeWithdrawal(
     initiation: l2Ops.SubmitResult,
     withdrawalIndex: number,
     opts: { signer?: LocalEnclave; archiveRoot?: Fr; relayerPayload?: Buffer } = {},
-  ): Promise<void> {
-    await this.finalize(initiation.withdrawals[withdrawalIndex], opts);
+  ): Promise<TransactionReceipt> {
+    return await this.finalize(initiation.withdrawals[withdrawalIndex], opts);
   }
 
   /**
@@ -317,7 +326,7 @@ export class Portal {
   private async finalize(
     withdrawal: WithdrawalInTx,
     opts: { signer?: LocalEnclave; archiveRoot?: Fr; relayerPayload?: Buffer } = {},
-  ): Promise<void> {
+  ): Promise<TransactionReceipt> {
     this.assertProverNodeForOutbox();
     const archiveRoot =
       opts.archiveRoot ??
@@ -327,10 +336,12 @@ export class Portal {
     if (opts.relayerPayload === undefined) {
       await installSelfExecutor(this.rollupSetup.context.cheatCodes.eth, withdrawal.finalizationData.executor);
     }
-    await l1Ops.withdraw(
-      this.l1Context(opts.signer ?? this.signer),
-      { withdrawal, archiveRoot, relayerPayload: opts.relayerPayload ?? Buffer.alloc(0) },
-      { waitForReceipt: true },
+    return landed(
+      await l1Ops.withdraw(
+        this.l1Context(opts.signer ?? this.signer),
+        { withdrawal, archiveRoot, relayerPayload: opts.relayerPayload ?? Buffer.alloc(0) },
+        { waitForReceipt: true },
+      ),
     );
   }
 
@@ -415,26 +426,29 @@ export class Portal {
 
   /**
    * Frozen-notes refund of `owner`'s notes, authorized with the passkey of the funded account at `owner`. Each refund
-   * pays through its `executorCall`, or, omitted, through {@link executorCallTo} its `l1Recipient`.
+   * pays through its `executorCall`, or, omitted, through {@link executorCallTo} its `l1Recipient`. Returns the receipt of
+   * the L1 refund.
    */
   async refundFrozenNotes(args: {
     owner: AztecAddress;
     l1Recipient: EthAddress;
     notesToRefund: NullificationEffectData[];
     executorCall?: ExecutorCall;
-  }): Promise<void> {
+  }): Promise<TransactionReceipt> {
     const owner = this.rollupSetup.passkeyAccount(args.owner);
     const executorCall = args.executorCall ?? (await this.executorCallTo(args.l1Recipient));
-    await l1Ops.refundFrozenNotes(
-      this.l1Context(),
-      {
-        ...args,
-        owner,
-        executorCall,
-        resolveSpendMetadata: this.resolveSpendMetadata,
-        migrationSignature: await signMigrationOf(owner, executorCall),
-      },
-      { waitForReceipt: true },
+    return landed(
+      await l1Ops.refundFrozenNotes(
+        this.l1Context(),
+        {
+          ...args,
+          owner,
+          executorCall,
+          resolveSpendMetadata: this.resolveSpendMetadata,
+          migrationSignature: await signMigrationOf(owner, executorCall),
+        },
+        { waitForReceipt: true },
+      ),
     );
   }
 
@@ -452,30 +466,32 @@ export class Portal {
    * to one `l2Recipient` that never landed on L2 before freeze. Builds the TEE-signed finalisation + Noir proof and
    * submits `OxidePortal.refundFrozenDeposits` in one L1 transaction, which pays the sum of the deposit amounts to
    * `l1Recipient`. Resolves the `l2Recipient`'s passkey handle + master nullifier hiding key from the funded accounts;
-   * the passkey signs the WebAuthn assertion the circuit verifies.
+   * the passkey signs the WebAuthn assertion the circuit verifies. Returns the receipt of the L1 refund.
    */
   async refundFrozenDeposits(args: {
     l1Recipient: EthAddress;
     l2Recipient: AztecAddress;
     deposits: Pick<DepositHandle, 'amount' | 'sharedSecretSalt' | 'messageKey' | 'messageLeafIndex'>[];
     executorCall?: ExecutorCall;
-  }): Promise<void> {
+  }): Promise<TransactionReceipt> {
     const recipient = await this.rollupSetup.refundRecipient(args.l2Recipient);
     const executorCall = args.executorCall ?? (await this.executorCallTo(args.l1Recipient));
-    await l1Ops.refundFrozenDeposits(
-      this.l1Context(),
-      {
-        ...recipient,
-        executorCall,
-        deposits: args.deposits.map(({ amount, sharedSecretSalt, messageKey, messageLeafIndex }) => ({
-          amount,
-          sharedSecretSalt,
-          messageKey,
-          messageLeafIndex,
-        })),
-        migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
-      },
-      { waitForReceipt: true },
+    return landed(
+      await l1Ops.refundFrozenDeposits(
+        this.l1Context(),
+        {
+          ...recipient,
+          executorCall,
+          deposits: args.deposits.map(({ amount, sharedSecretSalt, messageKey, messageLeafIndex }) => ({
+            amount,
+            sharedSecretSalt,
+            messageKey,
+            messageLeafIndex,
+          })),
+          migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
+        },
+        { waitForReceipt: true },
+      ),
     );
   }
 
@@ -488,18 +504,20 @@ export class Portal {
     /** Refund handle to authorize with. Defaults to the passkey handle of the funded account at `l2Recipient`. */
     recipient?: RefundRecipientArgs;
     executorCall?: ExecutorCall;
-  }): Promise<void> {
+  }): Promise<TransactionReceipt> {
     const recipient = args.recipient ?? (await this.rollupSetup.refundRecipient(args.l2Recipient));
     const executorCall = args.executorCall ?? (await this.executorCallTo(args.l1Recipient));
-    await l1Ops.refundUnprocessedDeposit(
-      this.l1Context(),
-      {
-        ...args,
-        ...recipient,
-        executorCall,
-        migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
-      },
-      { waitForReceipt: true },
+    return landed(
+      await l1Ops.refundUnprocessedDeposit(
+        this.l1Context(),
+        {
+          ...args,
+          ...recipient,
+          executorCall,
+          migrationSignature: await signMigrationOf(recipient.l2Recipient, executorCall),
+        },
+        { waitForReceipt: true },
+      ),
     );
   }
 

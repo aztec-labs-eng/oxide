@@ -7,7 +7,12 @@ import { jest } from '@jest/globals';
 import { FrozenPortalFixture } from './test_utils/portal/frozen_portal.js';
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
-import { installSelfExecutor, selfExecutorCall } from './test_utils/portal/self_executor.js';
+import {
+  ExecutorFlow,
+  executeCalldata,
+  installSelfExecutor,
+  loggedCalldata,
+} from './test_utils/portal/self_executor.js';
 import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
 
 const TIMEOUT = 1_200_000;
@@ -44,15 +49,20 @@ describe('e2e_harness_seams', () => {
   });
 
   it('withdraws through an executor call and finalizes with a relayer payload', async () => {
-    const executor = EthAddress.random();
-    await installSelfExecutor(setup.context.cheatCodes.eth, executor);
-    const initiation = await portal.withdraw(alice, EthAddress.random(), 300n, {
-      executorCall: selfExecutorCall(executor),
-    });
-    expect(initiation.withdrawals[0].finalizationData.executor.equals(executor)).toBe(true);
+    const executorCall = {
+      executor: EthAddress.random(),
+      userPayload: Buffer.from('withdrawal user payload'),
+      relayerPayload: Buffer.from('withdrawal relayer payload'),
+    };
+    await installSelfExecutor(setup.context.cheatCodes.eth, executorCall.executor, { logCalldata: true });
+    const initiation = await portal.withdraw(alice, EthAddress.random(), 300n, { executorCall });
+    expect(initiation.withdrawals[0].finalizationData.executor.equals(executorCall.executor)).toBe(true);
     await setup.waitForReceiptProven(initiation.receipt);
-    await portal.finalizeWithdrawal(initiation, 0, { relayerPayload: Buffer.alloc(0) });
-    expect(await portal.getPublicTokenBalance(executor)).toBe(300n);
+    const receipt = await portal.finalizeWithdrawal(initiation, 0, { relayerPayload: executorCall.relayerPayload });
+    expect(loggedCalldata(receipt, executorCall.executor)).toEqual([
+      executeCalldata(ExecutorFlow.Withdrawal, 300n, executorCall),
+    ]);
+    expect(await portal.getPublicTokenBalance(executorCall.executor)).toBe(300n);
   });
 
   it('refuses to make an address with code its own executor', async () => {
@@ -65,33 +75,49 @@ describe('e2e_harness_seams', () => {
     const fixture = await FrozenPortalFixture.create(setup, {
       amounts: { frozenNote: AMOUNT, frozenDeposit: AMOUNT, unprocessedDeposit: AMOUNT },
     });
-    const executors = [EthAddress.random(), EthAddress.random(), EthAddress.random()];
-    for (const executor of executors) {
-      await installSelfExecutor(setup.context.cheatCodes.eth, executor);
+    const [notesCall, depositsCall, unprocessedCall] = ['frozen notes', 'frozen deposits', 'unprocessed deposit'].map(
+      refund => ({
+        executor: EthAddress.random(),
+        userPayload: Buffer.from(`${refund} refund user payload`),
+        relayerPayload: Buffer.from(`${refund} refund relayer payload`),
+      }),
+    );
+    const executorCalls = [notesCall, depositsCall, unprocessedCall];
+    for (const { executor } of executorCalls) {
+      await installSelfExecutor(setup.context.cheatCodes.eth, executor, { logCalldata: true });
     }
     const unused = EthAddress.random();
-    await fixture.portal.refundFrozenNotes({
+    const notesReceipt = await fixture.portal.refundFrozenNotes({
       owner: fixture.noteOwner,
       l1Recipient: unused,
       notesToRefund: await fixture.portal.refundableFrozenNotes(fixture.noteOwner),
-      executorCall: selfExecutorCall(executors[0]),
+      executorCall: notesCall,
     });
-    await fixture.portal.refundFrozenDeposits({
+    expect(loggedCalldata(notesReceipt, notesCall.executor)).toEqual([
+      executeCalldata(ExecutorFlow.FrozenNotesRefund, AMOUNT, notesCall),
+    ]);
+    const depositsReceipt = await fixture.portal.refundFrozenDeposits({
       l1Recipient: unused,
       l2Recipient: fixture.frozenDeposit.recipient,
       deposits: [fixture.frozenDeposit],
-      executorCall: selfExecutorCall(executors[1]),
+      executorCall: depositsCall,
     });
+    expect(loggedCalldata(depositsReceipt, depositsCall.executor)).toEqual([
+      executeCalldata(ExecutorFlow.FrozenDepositsRefund, AMOUNT, depositsCall),
+    ]);
     const { amount, sharedSecretSalt, recipient, messageLeafIndex } = fixture.unprocessedDeposit;
-    await fixture.portal.refundUnprocessedDeposit({
+    const unprocessedReceipt = await fixture.portal.refundUnprocessedDeposit({
       l1Recipient: unused,
       amount,
       sharedSecretSalt,
       l2Recipient: recipient,
       messageLeafIndex,
-      executorCall: selfExecutorCall(executors[2]),
+      executorCall: unprocessedCall,
     });
-    for (const executor of executors) {
+    expect(loggedCalldata(unprocessedReceipt, unprocessedCall.executor)).toEqual([
+      executeCalldata(ExecutorFlow.UnprocessedDepositRefund, AMOUNT, unprocessedCall),
+    ]);
+    for (const { executor } of executorCalls) {
       expect(await fixture.portal.getPublicTokenBalance(executor)).toBe(AMOUNT);
     }
     expect(await fixture.portal.getPublicTokenBalance(unused)).toBe(0n);
