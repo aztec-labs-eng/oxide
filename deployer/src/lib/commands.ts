@@ -88,6 +88,12 @@ export function liveCodeHash(at: string, rpcUrl: string): string {
   return stringField(output('cast', ['codehash', at, '--rpc-url', rpcUrl]), `code hash for ${at}`, bytes32);
 }
 
+export function liveDecimals(at: string, rpcUrl: string): number {
+  return Number(
+    stringField(output('cast', ['call', at, 'decimals()(uint8)', '--rpc-url', rpcUrl]), `decimals of ${at}`, /^\d+$/),
+  );
+}
+
 export function parseJson(bytes: Buffer | string, name: string): unknown {
   try {
     return JSON.parse(bytes.toString()) as unknown;
