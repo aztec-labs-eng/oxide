@@ -89,6 +89,29 @@ L1_RPC_URL=https://eth.example yarn-project/snapshot-service/bundle/bundle.sh --
 
 The script builds the image from the source tarball it writes. Then the image runs `manifest`, which checks every portal's freeze against the snapshot as `verify --portal` does, and writes `manifest.json`. If the L1 RPC is another chain or a portal does not match, the script stops. `recover.sh` serves the bundled trees after `verify --use-snapshot-trees` checks them, so recipients start in about a minute. `--no-world-state` leaves out the trees. Then `recover.sh` replays every block, which takes hours. [bundle/README.md](bundle/README.md) is the recipient's guide, and the script copies it into the bundle.
 
+### Published copy
+
+The v5 bundle is stored permanently on Arweave. Aztec cannot remove it.
+
+- **Path manifest:** `JQytSdGc_AuFG79DJtA80tJIkLkQHbNJPJW-3apTQfE`
+- **Built from:** oxide `0d7a82466` on `v5-pinned`, with the state trees
+- **Size:** 8 files, 2.7 GB
+
+Any Arweave gateway serves each file at `https://<gateway>/JQytSdGc_AuFG79DJtA80tJIkLkQHbNJPJW-3apTQfE/<file>`. For example, `https://arweave.ar.io/JQytSdGc_AuFG79DJtA80tJIkLkQHbNJPJW-3apTQfE/README.md` serves the recipient's guide. Gateways index and cache unevenly. On 2026-11-30, arweave.net returned 404 for the four large files. If a gateway returns 404, try another gateway, or fetch the file by its own ID:
+
+| File | Arweave ID |
+| --- | --- |
+| `README.md` | `uTHH1Ks9dL7rlkHY2YH2MiXg001m4TsYq479EYnScqQ` |
+| `SHA256SUMS` | `FCk1bCrVsEc5d-Pjwix9F5IkX0s38GRHlKLLhw2Kcy8` |
+| `manifest.json` | `WIKWGbnzOCvWet5i6fES6BhpeuNHGx2N8sCnu-N8fGw` |
+| `recover.sh` | `27vZU3wPmIDevVhjcsKFX1tKr4iyPbihe-_qXLkAnj8` |
+| `archiver.tar.zst` | `OVaMx48Zs6yDyI6pWHlvJsHapy1AagQ4pWeACEGbvSQ` |
+| `world_state.tar.zst` | `iOEAQRGzyI7XNHBeUdX7T-fjpJq-dq0rsKUZMHpkaso` |
+| `snapshot-service-image.tar.zst` | `h-C3XJOB5BlnOGwT4yPOKj2oSF-hknnKq_yWvminKNo` |
+| `snapshot-service-source.tar.zst` | `6-UHjr1QzDRAKgiRq03FjnnWGYjSI8w--dB23k_F0f8` |
+
+Download every file into one directory and run `sha256sum -c SHA256SUMS` before `recover.sh`. Every line must print `OK`.
+
 ## Options and environment
 
 `--node-url`, `--l1-rpc`, `--data-dir`, `--host` and `--port` also read `$AZTEC_NODE_URL`, `$L1_RPC_URL`, `$SNAPSHOT_DATA_DIR`, `$SNAPSHOT_HOST` and `$SNAPSHOT_PORT`. Run `snapshot-service --help` for the rest.
