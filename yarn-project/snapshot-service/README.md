@@ -64,7 +64,7 @@ A snapshot directory is self-contained: tar it, host it, copy it anywhere. Befor
 snapshot-service verify --data-dir ./snapshot
 ```
 
-`verify` replays every block into scratch trees and checks each against its own header, then reads one private log per block back. It exits 1 when the snapshot does not verify. It never modifies the snapshot.
+`verify` replays every block into scratch trees and checks each against its own header, then reads one private log per block back. It exits 1 when the snapshot does not verify, and leaves the snapshot as it was. When the snapshot verifies, `verify` installs the trees it built as the snapshot's `world_state`, so `serve` starts at once on trees that you built yourself. If `--scratch-dir` is on another filesystem, `verify` cannot move the trees, and `serve` builds them again. Do not run `verify` on a directory that a running `serve` uses.
 
 A snapshot that verifies is self-consistent, not necessarily the real chain: a fabricated chain verifies too. `verify` logs the pinned archive root; check it against a source of truth — after a freeze, the portal's frozen archive on L1 — before relying on the snapshot.
 
