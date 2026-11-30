@@ -1,7 +1,6 @@
 import { BlockNumber } from '@aztec-labs/foundation/branded-types';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 import type { L2Block } from '@aztec-labs/stdlib/block';
-import { MAX_RPC_LEN } from '@aztec-labs/stdlib/interfaces/client';
 import { SiloedTag } from '@aztec-labs/stdlib/logs';
 
 import { mkdtemp, rm } from 'fs/promises';
@@ -99,18 +98,20 @@ async function assertPrivateLogsAreServed(
     const blocks = await dataSource.getBlocks({ from: BlockNumber(from), limit });
     const expected = blocks.map(block => ({ blockNumber: block.number, tag: firstPrivateLogTag(block) }));
     const tagged = expected.filter((entry): entry is { blockNumber: BlockNumber; tag: SiloedTag } => !!entry.tag);
-    for (let start = 0; start < tagged.length; start += MAX_RPC_LEN) {
-      const batch = tagged.slice(start, start + MAX_RPC_LEN);
-      const results = await dataSource.getPrivateLogsByTags({ tags: batch.map(entry => entry.tag) });
-      batch.forEach((entry, index) => {
-        if (!results[index]?.some(log => log.blockNumber === entry.blockNumber)) {
-          throw new Error(
-            `Snapshot holds block ${entry.blockNumber} but serves no private log for its tag ${entry.tag}. The log ` +
-              `store did not index this block. Recapture into this directory to repair it.`,
-          );
-        }
+    for (const entry of tagged) {
+      // The query is bound to the block. A tag returns one page of logs, oldest first, and many blocks can reuse a tag.
+      const [logs] = await dataSource.getPrivateLogsByTags({
+        tags: [entry.tag],
+        fromBlock: entry.blockNumber,
+        toBlock: BlockNumber(entry.blockNumber + 1),
       });
-      checked += batch.length;
+      if (!logs?.some(log => log.blockNumber === entry.blockNumber)) {
+        throw new Error(
+          `Snapshot holds block ${entry.blockNumber} but serves no private log for its tag ${entry.tag}. The log ` +
+            `store did not index this block. Recapture into this directory to repair it.`,
+        );
+      }
+      checked++;
     }
   }
   logger.verbose(`Read back a private log of each of the ${checked} captured blocks that emit one`);
