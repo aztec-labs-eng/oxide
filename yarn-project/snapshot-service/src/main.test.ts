@@ -30,3 +30,17 @@ it('accepts no command-line option for the node API key, so it cannot reach argv
     /unknown option '--node-api-key'/,
   );
 });
+
+it('prints help with no L1 RPC URL from $L1_RPC_URL', () => {
+  process.env.L1_RPC_URL = 'https://rpc.test/v3/env-secret';
+  try {
+    const program = createCliProgram();
+    for (const command of program.commands.filter(command => command.options.some(o => o.long === '--l1-rpc'))) {
+      const help = command.helpInformation();
+      expect(help).toContain('$L1_RPC_URL');
+      expect(help).not.toMatch(/env-secret/);
+    }
+  } finally {
+    delete process.env.L1_RPC_URL;
+  }
+});

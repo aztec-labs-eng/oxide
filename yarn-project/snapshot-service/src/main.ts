@@ -5,7 +5,7 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 
-import { Command, InvalidArgumentError } from 'commander';
+import { Command, InvalidArgumentError, Option } from 'commander';
 import { createPublicClient, http } from 'viem';
 
 import { captureSnapshot, genesisFromConfig } from './capture.js';
@@ -31,7 +31,7 @@ export function createCliProgram(): Command {
         'from $AZTEC_NODE_API_KEY',
     )
     .requiredOption('--node-url <url>', 'archival aztec node to read from ($AZTEC_NODE_URL)', env('AZTEC_NODE_URL'))
-    .requiredOption('--l1-rpc <url>', 'L1 RPC to read the Inbox and Outbox from ($L1_RPC_URL)', env('L1_RPC_URL'))
+    .addOption(l1RpcOption('L1 RPC to read the Inbox and Outbox from').makeOptionMandatory())
     .requiredOption(
       '--data-dir <dir>',
       'directory to write the snapshot to ($SNAPSHOT_DATA_DIR)',
@@ -111,7 +111,7 @@ export function createCliProgram(): Command {
     .requiredOption('--data-dir <dir>', 'directory holding the snapshot ($SNAPSHOT_DATA_DIR)', env('SNAPSHOT_DATA_DIR'))
     .option('--scratch-dir <dir>', 'where to build the scratch trees, defaulting to beside the data directory')
     .option('--map-size-kb <number>', 'LMDB map size per store, in KB', integer)
-    .option('--l1-rpc <url>', 'L1 RPC to read the portals from, with --portal ($L1_RPC_URL)', env('L1_RPC_URL'))
+    .addOption(l1RpcOption('L1 RPC to read the portals from, with --portal'))
     .option(
       '--portal <address...>',
       'source portal whose freeze the snapshot must hold, checked against its archive root on L1',
@@ -153,6 +153,11 @@ function runUntilSignalled(stop: () => Promise<void>): Promise<void> {
     process.once('SIGINT', () => void shutdown('SIGINT'));
     process.once('SIGTERM', () => void shutdown('SIGTERM'));
   });
+}
+
+/** `--l1-rpc` from $L1_RPC_URL. Help names the variable, not the URL, which can hold an API key. */
+function l1RpcOption(description: string): Option {
+  return new Option('--l1-rpc <url>', description).default(env('L1_RPC_URL'), '$L1_RPC_URL');
 }
 
 function env(name: string): string | undefined {
