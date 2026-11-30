@@ -10,6 +10,7 @@ import { ARCHIVE_HEIGHT, type L1_TO_L2_MSG_TREE_HEIGHT, type NOTE_HASH_TREE_HEIG
 import { BlockNumber } from '@aztec-labs/foundation/branded-types';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { MembershipWitness, type SiblingPath } from '@aztec-labs/foundation/trees';
+import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import {
   type AnchoredBlockParameter,
   type ArchiveBlockParameter,
@@ -21,6 +22,7 @@ import {
   type NormalizedBlockParameter,
   inspectBlockParameter,
 } from '@aztec-labs/stdlib/block';
+import { computePublicDataTreeLeafSlot } from '@aztec-labs/stdlib/hash';
 import type { MerkleTreeReadOperations } from '@aztec-labs/stdlib/interfaces/server';
 import type { L1ToL2MessageSource } from '@aztec-labs/stdlib/messaging';
 import {
@@ -193,6 +195,25 @@ export class SnapshotWorldStateQueries {
 
   public getL1ToL2MessageIndex(l1ToL2Message: Fr): Promise<bigint | undefined> {
     return this.l1ToL2MessageSource.getL1ToL2MessageIndex(l1ToL2Message);
+  }
+
+  async getNullifierMembershipWitness(
+    referenceBlock: BlockParameter,
+    nullifier: Fr,
+  ): Promise<NullifierMembershipWitness | undefined> {
+    const state = await this.getWorldState(referenceBlock);
+    const [match] = await state.findSiblingPaths(MerkleTreeId.NULLIFIER_TREE, [nullifier.toBuffer()]);
+    if (!match) {
+      return undefined;
+    }
+    const leaf = await state.getLeafPreimage(MerkleTreeId.NULLIFIER_TREE, match.index);
+    return leaf && new NullifierMembershipWitness(match.index, leaf as NullifierLeafPreimage, match.path);
+  }
+
+  async getPublicStorageAt(referenceBlock: BlockParameter, contract: AztecAddress, slot: Fr): Promise<Fr> {
+    const leafSlot = await computePublicDataTreeLeafSlot(contract, slot);
+    const witness = await this.getPublicDataWitness(referenceBlock, leafSlot);
+    return witness?.leafPreimage.leaf.slot.equals(leafSlot) ? witness.leafPreimage.leaf.value : Fr.ZERO;
   }
 
   public async getLowNullifierMembershipWitness(

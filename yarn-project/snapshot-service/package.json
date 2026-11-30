@@ -27,6 +27,8 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@aztec-labs/protocol-contracts": "6.0.0",
+    "@aztec-labs/pxe": "6.0.0",
     "@jest/globals": "^30.0.0",
     "@oxide/oxide-client": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",

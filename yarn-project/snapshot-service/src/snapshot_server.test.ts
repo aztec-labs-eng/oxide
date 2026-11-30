@@ -1,5 +1,6 @@
 import { BlockNumber, CheckpointNumber, EpochNumber, SlotNumber } from '@aztec-labs/foundation/branded-types';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { SiloedTag } from '@aztec-labs/stdlib/logs';
 import { MerkleTreeId } from '@aztec-labs/stdlib/trees';
 import { TxHash, TxStatus } from '@aztec-labs/stdlib/tx';
@@ -57,6 +58,7 @@ describe('startSnapshotServer', () => {
     expect((await client.getBlock(block.number, { includeTransactions: true }))!.body.txEffects).toHaveLength(
       block.body.txEffects.length,
     );
+    expect(await client.getCurrentMinFees()).toEqual(fixture.blocks.at(-1)!.header.globalVariables.gasFees);
     expect((await client.getNodeInfo()).l1ChainId).toEqual(fixture.meta.nodeInfo.l1ChainId);
   });
 
@@ -192,6 +194,26 @@ async function makeWireCases(fixture: TestSnapshot): Promise<WireCase[]> {
 
   return [
     { method: 'getNodeInfo', name: 'node info', args: [] },
+    { method: 'getL1ContractAddresses', name: 'L1 contract addresses', args: [] },
+    { method: 'getChainTips', name: 'chain tips', args: [] },
+    { method: 'getCurrentMinFees', name: 'frozen fee defaults', args: [] },
+    { method: 'getContract', name: 'absent contract instance', args: [await AztecAddress.random(), block.number] },
+    { method: 'getContractClass', name: 'absent contract class', args: [Fr.random()] },
+    {
+      method: 'getPublicStorageAt',
+      name: 'unwritten public storage',
+      args: [block.number, await AztecAddress.random(), Fr.ONE],
+    },
+    {
+      method: 'getNullifierMembershipWitness',
+      name: 'nullifier membership',
+      args: [block.number, txEffect.nullifiers[0]],
+    },
+    {
+      method: 'getPublicLogsByTags',
+      name: 'absent public logs',
+      args: [{ contractAddress: await AztecAddress.random(), tags: [tag] }],
+    },
     { method: 'getBlockNumber', name: 'proposed block number', args: [] },
     { method: 'getBlockNumber', name: 'checkpointed block number', args: ['checkpointed'] },
     { method: 'getBlock', name: 'block metadata', args: [block.number] },
