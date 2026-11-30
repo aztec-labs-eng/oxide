@@ -18,6 +18,9 @@ import type { SnapshotMeta, SnapshotMetaStore } from './snapshot_meta.js';
  * the stores.
  */
 export class SnapshotDataSource extends ArchiverDataSourceBase {
+  /** The messages of each epoch that holds a checkpoint. A snapshot does not change, so an entry stays correct. */
+  private readonly l2ToL1MessagesByEpoch = new Map<EpochNumber, Promise<Fr[][][][]>>();
+
   constructor(
     stores: ArchiverDataStores,
     private readonly meta: SnapshotMeta,
@@ -104,8 +107,22 @@ export class SnapshotDataSource extends ArchiverDataSourceBase {
 
   /**
    * The L2-to-L1 messages of an epoch as checkpoints, blocks, txs, messages: the shape the outbox tree is built from.
+   *
+   * The block bodies of an epoch are read once, and every later or concurrent request for the epoch shares the result.
    */
-  async getL2ToL1Messages(epoch: EpochNumber): Promise<Fr[][][][]> {
+  getL2ToL1Messages(epoch: EpochNumber): Promise<Fr[][][][]> {
+    let messages = this.l2ToL1MessagesByEpoch.get(epoch);
+    if (!messages) {
+      messages = this.readL2ToL1Messages(epoch);
+      this.l2ToL1MessagesByEpoch.set(epoch, messages);
+      // A caller can name any epoch number, so only an epoch that holds a checkpoint keeps its entry.
+      const forget = () => this.l2ToL1MessagesByEpoch.delete(epoch);
+      void messages.then(loaded => loaded.length === 0 && forget(), forget);
+    }
+    return messages;
+  }
+
+  private async readL2ToL1Messages(epoch: EpochNumber): Promise<Fr[][][][]> {
     const checkpoints = await this.getCheckpointsData({ epoch });
     const messages: Fr[][][][] = [];
     for (const checkpoint of checkpoints) {
