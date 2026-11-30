@@ -91,7 +91,7 @@ The script builds the image from the source tarball it writes. Then the image ru
 
 ### Published copy
 
-The v5 bundle is stored permanently on Arweave. Aztec cannot remove it.
+The v5 bundle is stored permanently and immutably on Arweave.
 
 - **Path manifest:** `JQytSdGc_AuFG79DJtA80tJIkLkQHbNJPJW-3apTQfE`
 - **Built from:** oxide `0d7a82466` on `v5-pinned`, with the state trees
