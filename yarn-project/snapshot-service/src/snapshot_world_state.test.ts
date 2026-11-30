@@ -399,5 +399,38 @@ describe('snapshot world state', () => {
         await fixture.cleanup();
       }
     });
+
+    it("checks the snapshot's own trees against the pinned header instead of replaying", async () => {
+      const fixture = await makeTestSnapshot({ checkpointCount: 2 });
+      try {
+        await expect(verifySnapshot({ dataDir: fixture.dataDir })).resolves.toBeDefined();
+
+        const logger = createLogger('snapshot-service:test');
+        const reported = jest.spyOn(logger, 'info');
+        await expect(
+          verifySnapshot({ dataDir: fixture.dataDir, useSnapshotTrees: true, logger }),
+        ).resolves.toBeDefined();
+        expect(reported).toHaveBeenCalledWith(expect.stringContaining('its trees match the header of block'));
+        expect(reported).not.toHaveBeenCalledWith(expect.stringContaining('Building snapshot world state'));
+      } finally {
+        await fixture.cleanup();
+      }
+    });
+
+    it('refuses snapshot trees that are missing or were built from another capture', async () => {
+      const mine = await makeTestSnapshot({ checkpointCount: 2 });
+      const other = await makeTestSnapshot({ checkpointCount: 2 });
+      try {
+        await expect(verifySnapshot({ dataDir: mine.dataDir, useSnapshotTrees: true })).resolves.toBeUndefined();
+
+        await expect(verifySnapshot({ dataDir: other.dataDir })).resolves.toBeDefined();
+        await rm(join(mine.dataDir, WORLD_STATE_DIR), { recursive: true, force: true });
+        await cp(join(other.dataDir, WORLD_STATE_DIR), join(mine.dataDir, WORLD_STATE_DIR), { recursive: true });
+        await expect(verifySnapshot({ dataDir: mine.dataDir, useSnapshotTrees: true })).resolves.toBeUndefined();
+      } finally {
+        await other.cleanup();
+        await mine.cleanup();
+      }
+    });
   });
 });

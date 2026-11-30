@@ -74,7 +74,7 @@ A snapshot that verifies is self-consistent, not necessarily the real chain: a f
 snapshot-service verify --data-dir ./snapshot --l1-rpc https://eth.example --portal 0xPortalA --portal 0xPortalB
 ```
 
-For each portal, `verify` checks that the portal is frozen, that its `$freezeCheckpointNumber` is at or below the snapshot's pinned checkpoint, and that the snapshot holds a block of that checkpoint whose archive root is the portal's `$freezeArchive`. The replay checks that block's archive, so a forged checkpoint record cannot pass. It logs each portal's checkpoint and root, and fails on the first portal that does not match.
+For each portal, `verify` checks that the portal is frozen, that its `$freezeCheckpointNumber` is at or below the snapshot's pinned checkpoint, and that the snapshot holds a block of that checkpoint whose archive root is the portal's `$freezeArchive`. The replay checks that block's archive, so a forged checkpoint record cannot pass. `--use-snapshot-trees` checks the snapshot's own trees against the pinned block's header and does not replay. It trusts the block records and the trees that the snapshot holds, so it does not catch a forged block record. It logs each portal's checkpoint and root, and fails on the first portal that does not match.
 
 ## Publish a snapshot for outside recovery
 
@@ -87,7 +87,7 @@ L1_RPC_URL=https://eth.example yarn-project/snapshot-service/bundle/bundle.sh --
   --portal 0xPortalA --portal 0xPortalB
 ```
 
-The script builds the image from the source tarball it writes. Then the image runs `manifest`, which checks every portal's freeze against the snapshot as `verify --portal` does, and writes `manifest.json`. If the L1 RPC is another chain or a portal does not match, the script stops. `--no-world-state` leaves out the trees, which recipients do not need: `verify` builds its own. [bundle/README.md](bundle/README.md) is the recipient's guide, and the script copies it into the bundle.
+The script builds the image from the source tarball it writes. Then the image runs `manifest`, which checks every portal's freeze against the snapshot as `verify --portal` does, and writes `manifest.json`. If the L1 RPC is another chain or a portal does not match, the script stops. `recover.sh` serves the bundled trees after `verify --use-snapshot-trees` checks them, so recipients start in about a minute. `--no-world-state` leaves out the trees. Then `recover.sh` replays every block, which takes hours. [bundle/README.md](bundle/README.md) is the recipient's guide, and the script copies it into the bundle.
 
 ## Options and environment
 
