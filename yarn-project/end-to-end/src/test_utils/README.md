@@ -4,7 +4,9 @@ This directory holds the harness that the e2e suites use. It has one topology ro
 
 ## Topology root
 
-`RollupSetup` (`rollup/rollup_setup.ts`) is the only topology root. It starts anvil, deploys the L1 contracts, starts the Aztec node, and funds the test accounts. It also controls the chain: it adds L2 blocks, makes Inbox messages consumable, and proves epochs.
+`RollupSetup` (`rollup/rollup_setup.ts`) is the topology root of the suites here. It starts anvil, deploys the L1 contracts, starts the Aztec node, and funds the test accounts. It also controls the chain: it adds L2 blocks, makes Inbox messages consumable, and proves epochs.
+
+`RollupRoot` (`rollup/rollup_setup.ts`) is the part of a root that the portal, TEE, L1 and RPC fixtures read. `RollupSetup` implements it. A client of this harness can give a root on another node, for example the in-process light node of zk.money. The passkey account helpers (`rollup/passkey_accounts.ts`) and `getArchiveRootForReceipt` work on any `RollupRoot`.
 
 A suite selects a mode first:
 
@@ -16,7 +18,7 @@ A suite selects a mode first:
 
 ## Domain fixtures
 
-A domain fixture takes a `RollupSetup` and gives handles. It does not extend `RollupSetup`, so one test can use a portal and a frozen portal together. A fixture that starts a process or a server has a `stop()` or `teardown()` method.
+A domain fixture takes a root and gives handles: a `RollupRoot`, or a `RollupSetup` when it needs the upstream node. It does not extend `RollupSetup`, so one test can use a portal and a frozen portal together. A fixture that starts a process or a server has a `stop()` or `teardown()` method.
 
 | Folder    | Modules                                                                                                                                                                                                                                                                           |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -34,7 +36,7 @@ The Portal pays a withdrawal or a refund to an executor contract and then calls 
 ## Rules
 
 1. **Select the mode first.** Use the mode that the behavior under test needs, and not a slower one.
-2. **Build fixtures on the root.** Put a fixture in the folder of its domain. It takes a `RollupSetup` and gives handles.
+2. **Build fixtures on the root.** Put a fixture in the folder of its domain. It takes a `RollupRoot` when that is enough, and gives handles.
 3. **Keep knobs standalone.** A knob, for example an L1 gas setting, is a function in one module for its concern. A new scenario adds a row. It does not change a fixture.
 4. **Add a helper only with a caller.** This applies to helpers, options and parameters. A specialized call stays in the test, for example a snapshot read.
 5. **Add scenarios as rows.** Use `it.each` rows on one fixture. The rows run in order, and each row measures its own balance changes.

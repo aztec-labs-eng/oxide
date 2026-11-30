@@ -9,6 +9,7 @@ import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { waitForProven } from '@aztec-labs/aztec.js/contracts';
 import { Fr, type GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 import { isL1ToL2MessageReady } from '@aztec-labs/aztec.js/messaging';
+import type { AztecNode } from '@aztec-labs/aztec.js/node';
 import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec-labs/constants';
 import {
   AUTOMINE_E2E_OPTS,
@@ -35,7 +36,6 @@ import { ExecutionPayload, type TxHash, type TxReceipt } from '@aztec-labs/stdli
 import {
   type PasskeyTestAccountData,
   StubPasskeySigner,
-  buildPasskeyTestSpendMetadata,
   getPasskeyTestAccountData,
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import { OxidePortalContract, deployFirstProverProofSubmitter } from '@oxide/l1-contracts';
@@ -48,7 +48,13 @@ import { type Chain, type Hex, createWalletClient, custom, parseAbiItem, publicA
 import { privateKeyToAccount } from 'viem/accounts';
 import { estimateFeesPerGas } from 'viem/actions';
 
-import { createFundedPasskeyTestAccounts, findPasskeyTestAccount, toGenesisFundedAccount } from './passkey_accounts.js';
+import {
+  createFundedPasskeyTestAccounts,
+  findPasskeyTestAccount,
+  passkeyRefundRecipient,
+  passkeySpendMetadata,
+  toGenesisFundedAccount,
+} from './passkey_accounts.js';
 
 /**
  * Anvil's `eth_fillTransaction` estimates the gas at gas price 0 unless the request names the fees. A call that uses
@@ -108,7 +114,73 @@ export interface RollupSetupCreateOptions {
   mode?: SequencerMode;
 }
 
-export class RollupSetup {
+/**
+ * The part of upstream's `EndToEndContext` that the portal, TEE, L1 and RPC fixtures read. A root without a prover
+ * node leaves `proverNode` out.
+ */
+export type RollupRootContext = Pick<EndToEndContext, 'wallet' | 'accounts' | 'logger'> &
+  Partial<Pick<EndToEndContext, 'proverNode'>> & {
+    aztecNode: AztecNode;
+    deployL1ContractsValues: Pick<
+      EndToEndContext['deployL1ContractsValues'],
+      'l1Client' | 'l1ContractAddresses' | 'rollupVersion'
+    >;
+    cheatCodes: Pick<EndToEndContext['cheatCodes'], 'eth'>;
+    config: Pick<EndToEndContext['config'], 'l1RpcUrls'>;
+  };
+
+/**
+ * What the portal, TEE and L1 fixtures read of a topology root. `RollupSetup` is the root on upstream's e2e node. A
+ * client of this harness can give a root on another node, for example an in-process light node.
+ */
+export interface RollupRoot {
+  readonly context: RollupRootContext;
+  readonly rollup: RollupContract;
+  /** Genesis-funded passkey test accounts with their secrets. Every entry is also in `context.accounts`. */
+  readonly fundedAccounts: PasskeyTestAccountData[];
+  /** Returns once a block at the latest tip has inserted each message into the L1-to-L2 message tree. */
+  makeInboxMessageConsumable(...messageKeys: Fr[]): Promise<void>;
+  /** Returns once the rollup's proven tip is past `receipt`'s block, so its L2-to-L1 messages are on the Outbox. */
+  waitForReceiptProven(receipt: TxReceipt): Promise<void>;
+  /** Called after each portal deploy, for a root that proves only once a portal exists. */
+  startProverForPortal(): Promise<void>;
+  /** Throws if nothing puts Outbox roots on L1, so that no withdrawal can finalize. */
+  assertSettlesOutbox(): void;
+}
+
+/**
+ * Resolve the archive root that contains `receipt`'s block. Asserts the receipt is proven, then reads the archive at
+ * the receipt's checkpoint off the rollup. Returns a root that downstream L1 withdraw / refund helpers can pass to
+ * `resolveArchive` and the outbox witness lookup.
+ */
+export async function getArchiveRootForReceipt(root: RollupRoot, receipt: TxReceipt): Promise<Fr> {
+  await assertReceiptProven(root, receipt);
+  const block = await root.context.aztecNode.getBlock(receipt.blockNumber!);
+  if (!block) {
+    throw new Error(`Could not fetch block ${receipt.blockNumber}`);
+  }
+  return await root.rollup.archiveAt(block.checkpointNumber);
+}
+
+/**
+ * Assert (no waiting) that `receipt`'s block sits in an already-proven checkpoint. Throws a helpful error if not:
+ * pointer to `waitForReceiptProven`. Use this from L1-side helpers to fail fast when their precondition isn't met.
+ */
+export async function assertReceiptProven(root: RollupRoot, receipt: TxReceipt): Promise<void> {
+  const block = await root.context.aztecNode.getBlock(receipt.blockNumber!);
+  if (!block) {
+    throw new Error(`Could not fetch block ${receipt.blockNumber}`);
+  }
+  const provenCheckpoint = await root.rollup.getProvenCheckpointNumber();
+  if (block.checkpointNumber > provenCheckpoint) {
+    throw new Error(
+      `Receipt block ${receipt.blockNumber} is in checkpoint ${block.checkpointNumber} but only checkpoint ` +
+        `${provenCheckpoint} is proven. Call rollupSetup.waitForReceiptProven(receipt) first.`,
+    );
+  }
+}
+
+export class RollupSetup implements RollupRoot {
   /** Pre-built handle to the rollup contract on L1. Tests use it for epoch / archive lookups. */
   readonly rollup: RollupContract;
 
@@ -291,17 +363,15 @@ export class RollupSetup {
    * The L2 recipient arguments of a deposit refund: the passkey handle of the funded account at `l2Recipient` and
    * its master nullifier hiding key. Spread into the `refundFrozenDeposits` / `refundUnprocessedDeposit` args.
    */
-  async refundRecipient(
+  refundRecipient(
     l2Recipient: AztecAddress,
   ): Promise<{ l2Recipient: RefundOwner; l2RecipientMasterNullifierHidingKey: GrumpkinScalar }> {
-    const entry = this.fundedAccount(l2Recipient);
-    const { masterNullifierHidingSecretKey } = await deriveKeys(entry.secret);
-    return { l2Recipient: entry.account, l2RecipientMasterNullifierHidingKey: masterNullifierHidingSecretKey };
+    return passkeyRefundRecipient(this.fundedAccounts, l2Recipient);
   }
 
   /** Spend metadata of a note or deposit that the funded account at `owner` holds. */
   spendMetadataFor(owner: AztecAddress, creationTxHash: TxHash): Promise<SpendMetadata> {
-    return buildPasskeyTestSpendMetadata(this.fundedAccount(owner), creationTxHash);
+    return passkeySpendMetadata(this.fundedAccounts, owner, creationTxHash);
   }
 
   /**
@@ -438,36 +508,25 @@ export class RollupSetup {
     );
   }
 
-  /**
-   * Resolve the archive root that contains `receipt`'s block. Asserts the receipt is proven, then
-   * reads the archive at the receipt's checkpoint off the rollup. Returns a root that downstream L1
-   * withdraw / refund helpers can pass to `resolveArchive` and the outbox witness lookup.
-   */
-  async getArchiveRootForReceipt(receipt: TxReceipt): Promise<Fr> {
-    await this.assertReceiptProven(receipt);
-    const block = await this.context.aztecNode.getBlock(receipt.blockNumber!);
-    if (!block) {
-      throw new Error(`Could not fetch block ${receipt.blockNumber}`);
-    }
-    return await this.rollup.archiveAt(block.checkpointNumber);
+  /** See {@link getArchiveRootForReceipt}. */
+  getArchiveRootForReceipt(receipt: TxReceipt): Promise<Fr> {
+    return getArchiveRootForReceipt(this, receipt);
+  }
+
+  /** See {@link assertReceiptProven}. */
+  assertReceiptProven(receipt: TxReceipt): Promise<void> {
+    return assertReceiptProven(this, receipt);
   }
 
   /**
-   * Assert (synchronously, no waiting) that `receipt`'s block sits in an already-proven
-   * checkpoint. Throws a helpful error if not — pointer to {@link waitForReceiptProven}.
-   * Use this from L1-side helpers to fail fast when their precondition isn't met.
+   * Outbox roots land on L1 via a real epoch proof or the AutomineSequencer's synthetic settle. Fails fast when the
+   * suite has neither (pipelined sequencer with no prover node).
    */
-  async assertReceiptProven(receipt: TxReceipt): Promise<void> {
-    const { aztecNode } = this.context;
-    const block = await aztecNode.getBlock(receipt.blockNumber!);
-    if (!block) {
-      throw new Error(`Could not fetch block ${receipt.blockNumber}`);
-    }
-    const provenCheckpoint = await this.rollup.getProvenCheckpointNumber();
-    if (block.checkpointNumber > provenCheckpoint) {
+  assertSettlesOutbox(): void {
+    if (!this.context.proverNode && !this.context.aztecNodeService.getAutomineSequencer()) {
       throw new Error(
-        `Receipt block ${receipt.blockNumber} is in checkpoint ${block.checkpointNumber} but only checkpoint ` +
-          `${provenCheckpoint} is proven. Call rollupSetup.waitForReceiptProven(receipt) first.`,
+        'Finalizing a withdrawal consumes an L1 outbox message, but this setup runs no prover node and no ' +
+          'AutomineSequencer, so nothing ever inserts outbox roots.',
       );
     }
   }

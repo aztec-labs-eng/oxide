@@ -6,8 +6,11 @@ import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js'
 import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
 import type { EnclaveIdentity } from '@oxide/oxide-lib/types.js';
 
-import type { RollupSetup } from '../rollup/rollup_setup.js';
+import type { RollupRoot } from '../rollup/rollup_setup.js';
 import { type TestCertChain, signCoseAttestation } from './gen_test_attestation.js';
+
+/** EIP-7825: the most gas that an L1 transaction can declare. */
+const MAX_L1_TX_GAS = 2n ** 24n;
 
 /** The cert chain + PCR0 + attestation timestamp a `TeeRegistry` was deployed against. */
 export interface TeeAttestationChain {
@@ -22,7 +25,7 @@ export interface TeeAttestationChain {
  */
 export async function registerTeeSigner(params: {
   teeRegistry: TeeRegistryContract;
-  rollupSetup: RollupSetup;
+  rollupSetup: RollupRoot;
   attestation: TeeAttestationChain;
   signer: EnclaveIdentity;
   logger?: Logger;
@@ -46,13 +49,16 @@ export async function registerTeeSigner(params: {
   logger?.info('Registering the TEE on the TeeRegistry against the real Nitro pipeline');
   const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attestationCose);
 
+  // Each staging step declares the EIP-7825 per-tx gas cap instead of an estimate. The client cert check uses about 13M
+  // gas, and the estimate of a check can exceed the cap, which a chain that enforces EIP-7825 refuses.
+  const staged = { waitForReceipt: true, gas: MAX_L1_TX_GAS };
   const { ca, client, leafCertHash } = getCertStagingEntries(attestationCose);
   for (const { cert, parentCertHash } of ca) {
-    await teeRegistry.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true });
+    await teeRegistry.verifyTeeCACert(cert, parentCertHash, staged);
   }
-  await teeRegistry.verifyTeeClientCert(client.cert, client.parentCertHash, { waitForReceipt: true });
-  await teeRegistry.verifyTeeAttestationHash(attestationTbs, { waitForReceipt: true });
-  await teeRegistry.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, { waitForReceipt: true });
+  await teeRegistry.verifyTeeClientCert(client.cert, client.parentCertHash, staged);
+  await teeRegistry.verifyTeeAttestationHash(attestationTbs, staged);
+  await teeRegistry.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, staged);
 
   await teeRegistry.registerTee(
     attestationTbs,

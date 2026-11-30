@@ -44,8 +44,13 @@ import path from 'node:path';
 import type { GetContractReturnType } from 'viem';
 
 import { makeRollupNonCanonical } from '../rollup/make_rollup_non_canonical.js';
-import { createFundedPasskeyTestAccounts, findPasskeyTestAccount } from '../rollup/passkey_accounts.js';
-import type { RollupSetup } from '../rollup/rollup_setup.js';
+import {
+  createFundedPasskeyTestAccounts,
+  findPasskeyTestAccount,
+  passkeyRefundRecipient,
+  passkeySpendMetadata,
+} from '../rollup/passkey_accounts.js';
+import { type RollupRoot, getArchiveRootForReceipt } from '../rollup/rollup_setup.js';
 import { LocalEnclave } from '../tee/local_enclave.js';
 import { type TeeAttestationChain, registerTeeSigner } from '../tee/register_tee_signer.js';
 import type { DeployedPortalL1Contracts } from './portal_factory.js';
@@ -74,7 +79,7 @@ export function makeSpendMetadataResolver(accounts: PasskeyTestAccountData[]): S
 }
 
 /** The L2 recipient arguments of a deposit refund: the owner handle and its master nullifier hiding key. */
-type RefundRecipientArgs = Awaited<ReturnType<RollupSetup['refundRecipient']>>;
+type RefundRecipientArgs = Awaited<ReturnType<typeof passkeyRefundRecipient>>;
 
 /** An L1 deposit into a portal, with the values that a later store or refund of it needs. */
 export interface DepositHandle {
@@ -116,7 +121,7 @@ export class Portal {
   private pendingOperations: l2Ops.Operation[] = [];
 
   constructor(
-    private readonly rollupSetup: RollupSetup,
+    private readonly rollupSetup: RollupRoot,
     l1Contracts: DeployedPortalL1Contracts,
     /** Deployed L2 token contract bound to the L1 portal. */
     public readonly contract: OxideTokenContract,
@@ -248,7 +253,8 @@ export class Portal {
       teeUnsignedInteractions,
       resolveSpendMetadata: this.resolveSpendMetadata,
       resolveDepositSpendMetadata: async recipient => {
-        const { ownerAddressPreimage, masterNullifierHidingKey } = await this.rollupSetup.spendMetadataFor(
+        const { ownerAddressPreimage, masterNullifierHidingKey } = await passkeySpendMetadata(
+          this.rollupSetup.fundedAccounts,
           recipient,
           TxHash.zero(),
         );
@@ -295,7 +301,7 @@ export class Portal {
       dataDirectory: path.join(tmpdir(), `oxide-recovery-${randomBytes(8).toString('hex')}`),
     });
     try {
-      await createFundedPasskeyTestAccounts(wallet, [this.rollupSetup.fundedAccount(owner)]);
+      await createFundedPasskeyTestAccounts(wallet, [findPasskeyTestAccount(this.rollupSetup.fundedAccounts, owner)]);
       await registerOxideToken(wallet, this.tokenImmutables, this.contract.address);
       const { withdrawals, failures } = await recoverWithdrawals({
         wallet,
@@ -318,10 +324,11 @@ export class Portal {
     withdrawal: WithdrawalInTx,
     opts: { signer?: LocalEnclave; archiveRoot?: Fr; relayerPayload?: Buffer } = {},
   ): Promise<void> {
-    this.assertProverNodeForOutbox();
+    this.rollupSetup.assertSettlesOutbox();
     const archiveRoot =
       opts.archiveRoot ??
-      (await this.rollupSetup.getArchiveRootForReceipt(
+      (await getArchiveRootForReceipt(
+        this.rollupSetup,
         await this.rollupSetup.context.aztecNode.getTxReceipt(withdrawal.txHash),
       ));
     if (opts.relayerPayload === undefined) {
@@ -356,20 +363,6 @@ export class Portal {
         ethAddress: ethAddressFromSecpPublicKey(signer.publicKey),
       },
     });
-  }
-
-  /**
-   * Outbox roots land on L1 via a real epoch proof or the AutomineSequencer's synthetic settle; fail
-   * fast when the suite has neither (pipelined sequencer with no prover node).
-   */
-  private assertProverNodeForOutbox(): void {
-    const ctx = this.rollupSetup.context;
-    if (!ctx.proverNode && !ctx.aztecNodeService.getAutomineSequencer()) {
-      throw new Error(
-        'Finalizing a withdrawal consumes an L1 outbox message, but this setup runs no prover node and no ' +
-          'AutomineSequencer, so nothing ever inserts outbox roots.',
-      );
-    }
   }
 
   /**
@@ -423,7 +416,7 @@ export class Portal {
     notesToRefund: NullificationEffectData[];
     executorCall?: ExecutorCall;
   }): Promise<void> {
-    const owner = this.rollupSetup.passkeyAccount(args.owner);
+    const owner = findPasskeyTestAccount(this.rollupSetup.fundedAccounts, args.owner).account;
     const executorCall = args.executorCall ?? (await this.executorCallTo(args.l1Recipient));
     await l1Ops.refundFrozenNotes(
       this.l1Context(),
@@ -460,7 +453,7 @@ export class Portal {
     deposits: Pick<DepositHandle, 'amount' | 'sharedSecretSalt' | 'messageKey' | 'messageLeafIndex'>[];
     executorCall?: ExecutorCall;
   }): Promise<void> {
-    const recipient = await this.rollupSetup.refundRecipient(args.l2Recipient);
+    const recipient = await passkeyRefundRecipient(this.rollupSetup.fundedAccounts, args.l2Recipient);
     const executorCall = args.executorCall ?? (await this.executorCallTo(args.l1Recipient));
     await l1Ops.refundFrozenDeposits(
       this.l1Context(),
@@ -489,7 +482,8 @@ export class Portal {
     recipient?: RefundRecipientArgs;
     executorCall?: ExecutorCall;
   }): Promise<void> {
-    const recipient = args.recipient ?? (await this.rollupSetup.refundRecipient(args.l2Recipient));
+    const recipient =
+      args.recipient ?? (await passkeyRefundRecipient(this.rollupSetup.fundedAccounts, args.l2Recipient));
     const executorCall = args.executorCall ?? (await this.executorCallTo(args.l1Recipient));
     await l1Ops.refundUnprocessedDeposit(
       this.l1Context(),
