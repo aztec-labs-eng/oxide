@@ -8,6 +8,7 @@ import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { Command, InvalidArgumentError, Option } from 'commander';
 import { createPublicClient, http } from 'viem';
 
+import { writeBundleManifest } from './bundle_manifest.js';
 import { captureSnapshot, genesisFromConfig } from './capture.js';
 import { createCaptureSources } from './capture_sources.js';
 import { SnapshotReader } from './snapshot_reader.js';
@@ -132,6 +133,43 @@ export function createCliProgram(): Command {
       if (!verified) {
         process.exitCode = 1;
       }
+    });
+
+  program
+    .command('manifest')
+    .description(
+      "check each --portal's freeze against the snapshot, as verify does, and write the manifest of a bundle. " +
+        'bundle/bundle.sh runs it',
+    )
+    .requiredOption('--data-dir <dir>', 'directory holding the snapshot ($SNAPSHOT_DATA_DIR)', env('SNAPSHOT_DATA_DIR'))
+    .requiredOption('--out <file>', 'manifest file to write')
+    .addOption(l1RpcOption('L1 RPC to read the portals from').makeOptionMandatory())
+    .requiredOption(
+      '--portal <address...>',
+      'source portal whose freeze the snapshot must hold',
+      (value: string, previous: EthAddress[] = []) => [...previous, ethAddress(value)],
+    )
+    .requiredOption('--service-commit <sha>', 'oxide commit the service image was built from')
+    .requiredOption('--service-image-id <id>', 'docker image id of the service')
+    .requiredOption('--service-image-tag <tag>', 'docker tag of the service image')
+    .option('--scratch-dir <dir>', 'where to open the empty genesis trees, defaulting to beside the data directory')
+    .option('--map-size-kb <number>', 'LMDB map size per store, in KB', integer)
+    .action(async options => {
+      const l1Client = createPublicClient({ transport: http(options.l1Rpc) });
+      await writeBundleManifest({
+        dataDir: options.dataDir,
+        out: options.out,
+        l1ChainId: await l1Client.getChainId(),
+        portals: options.portal.map((address: EthAddress) => new OxidePortalContract(l1Client, address)),
+        service: {
+          commit: options.serviceCommit,
+          imageId: options.serviceImageId,
+          imageTag: options.serviceImageTag,
+        },
+        scratchDir: options.scratchDir,
+        mapSizeKb: options.mapSizeKb,
+        logger,
+      });
     });
 
   return program;

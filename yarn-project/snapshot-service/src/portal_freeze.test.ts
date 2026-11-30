@@ -1,6 +1,4 @@
-import { CheckpointNumber } from '@aztec-labs/foundation/branded-types';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
-import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { createLogger } from '@aztec-labs/foundation/log';
 import { AppendOnlyTreeSnapshot } from '@aztec-labs/stdlib/trees';
 
@@ -9,20 +7,11 @@ import { HttpRequestError } from 'viem';
 
 import type { PortalFreezeReader } from './portal_freeze.js';
 import { openSnapshotDatabase } from './snapshot_database.js';
+import { testPortal as portal } from './test/test_portal.js';
 import { type TestSnapshot, makeTestSnapshot } from './test/test_snapshot.js';
 import { verifySnapshot } from './verify.js';
 
 const CHECKPOINT_COUNT = 3;
-
-function portal(freeze: { checkpoint: number; archive: Fr } | 'unfrozen'): PortalFreezeReader {
-  const frozen = freeze !== 'unfrozen';
-  return {
-    address: EthAddress.random(),
-    isFrozen: () => Promise.resolve(frozen),
-    getFreezeCheckpointNumber: () => Promise.resolve(CheckpointNumber(frozen ? freeze.checkpoint : 0)),
-    getFreezeArchive: () => Promise.resolve(frozen ? freeze.archive : Fr.ZERO),
-  };
-}
 
 describe('verify with portals', () => {
   let fixture: TestSnapshot;
