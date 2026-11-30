@@ -1,7 +1,8 @@
 import { expect, it } from '@jest/globals';
 import { HttpRequestError } from 'viem';
 
-import { createCliProgram, redactUrls } from './main.js';
+import { createCliProgram } from './main.js';
+import { redactUrls } from './redact_urls.js';
 
 it('prints an RPC error with no key from the URL path, query or user info', () => {
   const urls = [
@@ -28,4 +29,18 @@ it('accepts no command-line option for the node API key, so it cannot reach argv
   await expect(program.parseAsync([...args, '--node-api-key', 'leaked-value'], { from: 'user' })).rejects.toThrow(
     /unknown option '--node-api-key'/,
   );
+});
+
+it('prints help with no L1 RPC URL from $L1_RPC_URL', () => {
+  process.env.L1_RPC_URL = 'https://rpc.test/v3/env-secret';
+  try {
+    const program = createCliProgram();
+    for (const command of program.commands.filter(command => command.options.some(o => o.long === '--l1-rpc'))) {
+      const help = command.helpInformation();
+      expect(help).toContain('$L1_RPC_URL');
+      expect(help).not.toMatch(/env-secret/);
+    }
+  } finally {
+    delete process.env.L1_RPC_URL;
+  }
 });

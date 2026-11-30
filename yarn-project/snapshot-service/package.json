@@ -22,6 +22,7 @@
     "@aztec-labs/kv-store": "6.0.0",
     "@aztec-labs/stdlib": "6.0.0",
     "@aztec-labs/world-state": "6.0.0",
+    "@oxide/l1-contracts": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",
     "commander": "^15.0.0",
     "viem": "2.57.1",

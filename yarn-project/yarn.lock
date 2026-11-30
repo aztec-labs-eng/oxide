@@ -5989,6 +5989,7 @@ __metadata:
     "@aztec-labs/stdlib": "npm:6.0.0"
     "@aztec-labs/world-state": "npm:6.0.0"
     "@jest/globals": "npm:^30.0.0"
+    "@oxide/l1-contracts": "workspace:^"
     "@oxide/oxide-client": "workspace:^"
     "@oxide/oxide-lib": "workspace:^"
     "@swc/core": "npm:^1.10.12"
