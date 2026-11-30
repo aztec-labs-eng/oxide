@@ -8,10 +8,10 @@ import { MockRollupAbi, MockRollupBytecode } from '@oxide/l1-contracts/artifacts
 import { createWalletClient, http } from 'viem';
 
 import { getL1RpcUrl } from '../l1/l1.js';
-import type { RollupSetup } from './rollup_setup.js';
+import type { RollupRoot } from './rollup_setup.js';
 
 /** Adds `rollup` to the setup's Aztec registry as its governance, which makes `rollup` canonical. */
-export async function addRollupAsGovernance(setup: RollupSetup, rollup: EthAddress): Promise<void> {
+export async function addRollupAsGovernance(setup: RollupRoot, rollup: EthAddress): Promise<void> {
   const { l1Client, l1ContractAddresses } = setup.context.deployL1ContractsValues;
   const registry = new RegistryContract(l1Client, l1ContractAddresses.registryAddress);
   const governance = (await registry.getOwner()).toString();
@@ -37,7 +37,7 @@ export async function addRollupAsGovernance(setup: RollupSetup, rollup: EthAddre
  * Makes the setup's rollup non-canonical: the Aztec registry's governance adds a stand-in rollup. Does nothing if the
  * rollup is already non-canonical.
  */
-export async function makeRollupNonCanonical(setup: RollupSetup): Promise<void> {
+export async function makeRollupNonCanonical(setup: RollupRoot): Promise<void> {
   const { l1Client, l1ContractAddresses } = setup.context.deployL1ContractsValues;
   const registry = new RegistryContract(l1Client, l1ContractAddresses.registryAddress);
   if (!(await registry.getCanonicalAddress()).equals(EthAddress.fromString(setup.rollup.address))) {
