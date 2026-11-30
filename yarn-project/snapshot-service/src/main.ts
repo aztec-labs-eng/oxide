@@ -143,7 +143,7 @@ export function createCliProgram(): Command {
     )
     .requiredOption('--data-dir <dir>', 'directory holding the snapshot ($SNAPSHOT_DATA_DIR)', env('SNAPSHOT_DATA_DIR'))
     .requiredOption('--out <file>', 'manifest file to write')
-    .requiredOption('--l1-rpc <url>', 'L1 RPC to read the portals from ($L1_RPC_URL)', env('L1_RPC_URL'))
+    .addOption(l1RpcOption('L1 RPC to read the portals from').makeOptionMandatory())
     .requiredOption(
       '--portal <address...>',
       'source portal whose freeze the snapshot must hold',
