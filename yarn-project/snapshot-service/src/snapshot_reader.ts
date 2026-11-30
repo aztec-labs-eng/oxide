@@ -1,8 +1,10 @@
 import type { ARCHIVE_HEIGHT, L1_TO_L2_MSG_TREE_HEIGHT, NOTE_HASH_TREE_HEIGHT } from '@aztec-labs/constants';
+import type { L1ContractAddresses } from '@aztec-labs/ethereum/l1-contract-addresses';
 import { BlockNumber, CheckpointNumber, type EpochNumber } from '@aztec-labs/foundation/branded-types';
 import type { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
 import type { MembershipWitness, SiblingPath } from '@aztec-labs/foundation/trees';
+import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import {
   type ArchiveBlockParameter,
   type BlockData,
@@ -16,15 +18,16 @@ import {
   inspectBlockParameter,
 } from '@aztec-labs/stdlib/block';
 import type { CheckpointData } from '@aztec-labs/stdlib/checkpoint';
-import type { NodeInfo } from '@aztec-labs/stdlib/contract';
+import type { ContractClassPublic, ContractInstanceWithAddress, NodeInfo } from '@aztec-labs/stdlib/contract';
 import { getEpochAtSlot } from '@aztec-labs/stdlib/epoch-helpers';
+import type { GasFees } from '@aztec-labs/stdlib/gas';
 import {
   type BlockIncludeOptions,
   type BlockResponse,
   type BlocksIncludeOptions,
   l1PublishInfoFromL1PublishedData,
 } from '@aztec-labs/stdlib/interfaces/client';
-import type { LogResult, PrivateLogsQuery } from '@aztec-labs/stdlib/logs';
+import type { LogResult, PrivateLogsQuery, PublicLogsQuery } from '@aztec-labs/stdlib/logs';
 import type { L2ToL1MembershipWitness } from '@aztec-labs/stdlib/messaging';
 import type { MerkleTreeId, NullifierMembershipWitness, PublicDataWitness } from '@aztec-labs/stdlib/trees';
 import {
@@ -143,6 +146,50 @@ export class SnapshotReader implements SnapshotService {
     return Promise.resolve({ ...this.meta.nodeInfo, enr: undefined });
   }
 
+  getL1ContractAddresses(): Promise<L1ContractAddresses> {
+    return Promise.resolve(this.meta.nodeInfo.l1ContractAddresses);
+  }
+
+  /** Frozen fee defaults for local wallet simulation. A snapshot cannot accept transactions. */
+  async getCurrentMinFees(): Promise<GasFees> {
+    const block = await this.getBlockData(this.meta.pinnedBlockNumber);
+    return block!.header.globalVariables.gasFees;
+  }
+
+  getChainTips(): Promise<L2Tips> {
+    return this.tips();
+  }
+
+  getContractClass(id: Fr): Promise<ContractClassPublic | undefined> {
+    this.requireContractData();
+    return this.database.stores.contractClasses.getContractClass(id);
+  }
+
+  async getContract(
+    address: AztecAddress,
+    referenceBlock: BlockParameter = 'latest',
+  ): Promise<ContractInstanceWithAddress | undefined> {
+    this.requireContractData();
+    await this.queries.getWorldState(referenceBlock);
+    const block = await this.getBlockData(referenceBlock);
+    return this.database.stores.contractInstances.getContractInstance(address, block!.header.globalVariables.timestamp);
+  }
+
+  getPublicStorageAt(referenceBlock: BlockParameter, contract: AztecAddress, slot: Fr): Promise<Fr> {
+    return this.queries.getPublicStorageAt(referenceBlock, contract, slot);
+  }
+
+  getNullifierMembershipWitness(
+    referenceBlock: BlockParameter,
+    nullifier: Fr,
+  ): Promise<NullifierMembershipWitness | undefined> {
+    return this.queries.getNullifierMembershipWitness(referenceBlock, nullifier);
+  }
+
+  async getPublicLogsByTags(query: PublicLogsQuery): Promise<LogResult[][]> {
+    return await this.dataSource.getPublicLogsByTags(await this.resolveReferenceBlock(query));
+  }
+
   async getBlockNumber(tip?: L2BlockTag): Promise<BlockNumber> {
     if (tip === undefined || tip === 'proposed') {
       return this.dataSource.getBlockNumber();
@@ -220,17 +267,8 @@ export class SnapshotReader implements SnapshotService {
     ) as TxReceipt<Opts>;
   }
 
-  /** Reduces the query's anchor to the bare block hash the logs source checks against, as a node does. */
   async getPrivateLogsByTags(query: PrivateLogsQuery): Promise<LogResult[][]> {
-    const { referenceBlock, ...rest } = query;
-    if (referenceBlock === undefined || BlockHash.isBlockHash(referenceBlock)) {
-      return await this.dataSource.getPrivateLogsByTags({ ...rest, referenceBlock });
-    }
-    const anchor = await this.dataSource.getBlockData({ hash: referenceBlock.hash });
-    if (anchor === undefined || anchor.header.getBlockNumber() !== referenceBlock.number) {
-      throw new Error(`Reference block ${inspectBlockParameter(referenceBlock)} is not in the snapshot`);
-    }
-    return await this.dataSource.getPrivateLogsByTags({ ...rest, referenceBlock: anchor.blockHash });
+    return await this.dataSource.getPrivateLogsByTags(await this.resolveReferenceBlock(query));
   }
 
   // ---------------------------------------------------------------- world state
@@ -301,6 +339,27 @@ export class SnapshotReader implements SnapshotService {
   }
 
   // ---------------------------------------------------------------- internals
+
+  /** Reduces the query's anchor to the bare block hash the logs source checks against, as a node does. */
+  private async resolveReferenceBlock<Q extends { referenceBlock?: PrivateLogsQuery['referenceBlock'] }>(
+    query: Q,
+  ): Promise<Omit<Q, 'referenceBlock'> & { referenceBlock?: BlockHash }> {
+    const { referenceBlock, ...rest } = query;
+    if (referenceBlock === undefined || BlockHash.isBlockHash(referenceBlock)) {
+      return { ...rest, referenceBlock };
+    }
+    const anchor = await this.dataSource.getBlockData({ hash: referenceBlock.hash });
+    if (anchor === undefined || anchor.header.getBlockNumber() !== referenceBlock.number) {
+      throw new Error(`Reference block ${inspectBlockParameter(referenceBlock)} is not in the snapshot`);
+    }
+    return { ...rest, referenceBlock: anchor.blockHash };
+  }
+
+  private requireContractData(): void {
+    if (!this.meta.contractDataCaptured) {
+      throw new Error('This snapshot lacks contract indexes. Capture into an empty directory for wallet recovery.');
+    }
+  }
 
   /**
    * Projects a block into the response shape the node's API returns, filling in the optional fields the caller

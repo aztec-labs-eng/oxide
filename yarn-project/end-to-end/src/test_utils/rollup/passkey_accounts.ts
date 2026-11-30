@@ -5,12 +5,17 @@ import type { InitialAccountData } from '@aztec-labs/accounts/testing';
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 import type { EndToEndContext } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { deriveKeys } from '@aztec-labs/stdlib/keys';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import {
   PasskeyTestAccountContract,
   type PasskeyTestAccountData,
+  buildPasskeyTestSpendMetadata,
   storePasskeyInPxe,
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
+import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
+import type { RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 
 /**
  * The shape upstream `setup()` takes in `additionallyFundedAccounts`. Upstream reads only `address` from these
@@ -61,4 +66,26 @@ export function findPasskeyTestAccount(
     throw new Error(`No passkey test account for ${address}`);
   }
   return entry;
+}
+
+/**
+ * The L2 recipient arguments of a deposit refund to the funded account at `address`: its passkey handle and its master
+ * nullifier hiding key. Spread into the `refundFrozenDeposits` / `refundUnprocessedDeposit` args.
+ */
+export async function passkeyRefundRecipient(
+  accounts: PasskeyTestAccountData[],
+  address: AztecAddress,
+): Promise<{ l2Recipient: RefundOwner; l2RecipientMasterNullifierHidingKey: GrumpkinScalar }> {
+  const entry = findPasskeyTestAccount(accounts, address);
+  const { masterNullifierHidingSecretKey } = await deriveKeys(entry.secret);
+  return { l2Recipient: entry.account, l2RecipientMasterNullifierHidingKey: masterNullifierHidingSecretKey };
+}
+
+/** Spend metadata of a note or deposit that the funded account at `owner` holds. */
+export function passkeySpendMetadata(
+  accounts: PasskeyTestAccountData[],
+  owner: AztecAddress,
+  creationTxHash: TxHash,
+): Promise<SpendMetadata> {
+  return buildPasskeyTestSpendMetadata(findPasskeyTestAccount(accounts, owner), creationTxHash);
 }

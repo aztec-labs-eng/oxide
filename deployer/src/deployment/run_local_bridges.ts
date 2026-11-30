@@ -38,7 +38,7 @@ import { rootResources } from './prepare_root_inputs.js';
 const environment = 'local';
 const factoryId = 'bfc-local';
 const zeroHash = `0x${'00'.repeat(32)}`;
-// The caps of the v6-prod bridges, for an underlying token with 18 decimals.
+// The caps of the v6-prod DAI bridge, for an underlying token with 18 decimals.
 const caps = {
   txAmountCap: '5166000000000000000000',
   rate: '1157407407407407407',

@@ -43,8 +43,8 @@ COPY yarn-project/tee-registrar/package.json /repo/yarn-project/tee-registrar/pa
 COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.json
 COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
 
-# Full source for the snapshot service's build graph only. The service itself runs on @aztec packages alone;
-# @oxide/oxide-lib and @oxide/oxide-client are devDependencies its tests use, so tsc needs them and
+# Full source for the snapshot service's build graph only. The service runs on @aztec-labs packages,
+# @oxide/oxide-lib and @oxide/l1-contracts. @oxide/oxide-client is a devDependency its tests use, so tsc needs it and
 # @oxide/oxide-lib-tee (which @oxide/oxide-lib re-exports) built.
 COPY yarn-project/oxide-lib-tee /repo/yarn-project/oxide-lib-tee
 COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
@@ -81,9 +81,14 @@ ENV LANG=C.UTF-8 \
     TZ=UTC \
     NODE_ENV=production
 
-# The pruned dep tree, then the compiled service. Nothing else is needed to capture, serve or verify: the build
-# graph above only exists to compile the workspace, and the service depends on @aztec packages alone.
+# The pruned dep tree, then the compiled service, @oxide/oxide-lib, which the capture builds its node client from,
+# and @oxide/l1-contracts, which verify reads the portals with. Nothing else is needed to capture, serve or verify:
+# the rest of the build graph above only exists to compile the workspace.
 COPY --from=builder /repo/yarn-project/node_modules /repo/yarn-project/node_modules
+COPY --from=builder /repo/yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
+COPY --from=builder /repo/yarn-project/oxide-lib/dest /repo/yarn-project/oxide-lib/dest
+COPY --from=builder /repo/yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
+COPY --from=builder /repo/yarn-project/l1-contracts/dest /repo/yarn-project/l1-contracts/dest
 COPY --from=builder /repo/yarn-project/snapshot-service/package.json /repo/yarn-project/snapshot-service/package.json
 COPY --from=builder /repo/yarn-project/snapshot-service/dest /repo/yarn-project/snapshot-service/dest
 

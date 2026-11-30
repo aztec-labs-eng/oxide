@@ -14,7 +14,7 @@ import {
   verifyPublicDataMembership,
 } from '@oxide/oxide-lib/membership.js';
 
-import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
+import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 
 import { AZTEC_VERSION } from './snapshot_meta.js';
 import { SnapshotReader } from './snapshot_reader.js';
@@ -491,6 +491,30 @@ describe('SnapshotReader', () => {
 
     it('has no witness for a tx the snapshot never saw', async () => {
       expect(await snapshot.getL2ToL1MembershipWitness(TxHash.random(), Fr.random())).toBeUndefined();
+    });
+
+    it('reads the block bodies of an epoch once for repeated requests', async () => {
+      const repeated = await makeTestSnapshot({ checkpointCount: 2 });
+      const reader = await SnapshotReader.open({ dataDir: repeated.dataDir });
+      const { blocks } = (
+        reader as unknown as { dataSource: { stores: { blocks: { getBlocksForCheckpoint(): Promise<unknown> } } } }
+      ).dataSource.stores;
+      const bodyReads = jest.spyOn(blocks, 'getBlocksForCheckpoint');
+      try {
+        const txEffect = repeated.blocks[0].body.txEffects[0];
+        const [first, second] = await Promise.all([
+          reader.getL2ToL1Messages(EpochNumber(0)),
+          reader.getL2ToL1Messages(EpochNumber(0)),
+        ]);
+        expect(second).toEqual(first);
+        for (let request = 0; request < 3; request++) {
+          expect(await reader.getL2ToL1MembershipWitness(txEffect.txHash, txEffect.l2ToL1Msgs[0])).toBeDefined();
+        }
+        expect(bodyReads).toHaveBeenCalledTimes(2);
+      } finally {
+        await reader.close();
+        await repeated.cleanup();
+      }
     });
 
     it('keeps a checkpoint that sent no messages in the epoch, so the indexes stay aligned', async () => {

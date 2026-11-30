@@ -9,7 +9,7 @@ import { type ProverNodeApi, ProverNodeApiSchema } from '@aztec-labs/stdlib/inte
 
 import http from 'http';
 
-import type { RollupSetup } from './rollup/rollup_setup.js';
+import type { RollupRoot } from './rollup/rollup_setup.js';
 
 export interface AztecNodeRpcServer {
   url: string;
@@ -17,7 +17,7 @@ export interface AztecNodeRpcServer {
 }
 
 /** Expose the in-process e2e Aztec node through the same namespaced JSON-RPC API used by node clients. */
-export async function startAztecNodeRpcServer(rollupSetup: RollupSetup): Promise<AztecNodeRpcServer> {
+export async function startAztecNodeRpcServer(rollupSetup: RollupRoot): Promise<AztecNodeRpcServer> {
   const rpcServer = createNamespacedSafeJsonRpcServer(
     {
       // `createAztecNodeClient` namespaces its methods under `aztec`.
@@ -34,7 +34,7 @@ export async function startAztecNodeRpcServer(rollupSetup: RollupSetup): Promise
  * of `aztec start`, it refuses a request that does not send `apiKey`.
  */
 export async function startProverNodeAdminRpcServer(
-  rollupSetup: RollupSetup,
+  rollupSetup: RollupRoot,
   apiKey: string,
 ): Promise<AztecNodeRpcServer> {
   const proverNode = rollupSetup.context.proverNode?.getProverNode();

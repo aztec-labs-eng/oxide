@@ -119,6 +119,30 @@ async function l1ToL2LeafCountBefore(dataSource: SnapshotDataSource, blockNumber
   return BigInt(parent.header.state.l1ToL2MessageTree.nextAvailableLeafIndex);
 }
 
+/**
+ * Checks trees that already stand at the pinned block against the pinned block's header, without replaying the blocks
+ * before it. A bundle ships such trees so that recovery can skip the replay.
+ */
+export async function assertWorldStateAtPinnedBlock(
+  worldState: NativeWorldStateService,
+  dataSource: SnapshotDataSource,
+  meta: SnapshotMeta,
+): Promise<void> {
+  await assertGenesisMatchesCapture(worldState, dataSource, meta);
+  const { unfinalizedBlockNumber: synced } = await worldState.getStatusSummary();
+  if (synced !== meta.pinnedBlockNumber) {
+    throw new Error(
+      `Snapshot world state stands at block ${synced}, not at the pinned block ${meta.pinnedBlockNumber}. Replay ` +
+        `the blocks to build the trees.`,
+    );
+  }
+  const [pinnedBlock] = await dataSource.getBlocks({ from: meta.pinnedBlockNumber, limit: 1 });
+  if (!pinnedBlock) {
+    throw new Error(`Snapshot holds no block ${meta.pinnedBlockNumber}, which its meta pins it at.`);
+  }
+  await assertBlockMatchesTrees(worldState, pinnedBlock);
+}
+
 /** Checks that trees which already stand at the pinned block are the trees of this capture. */
 async function assertTreesBelongToCapture(
   worldState: NativeWorldStateService,

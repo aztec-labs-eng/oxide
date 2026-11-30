@@ -25,7 +25,7 @@ import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
-import type { RollupSetup } from '../rollup/rollup_setup.js';
+import type { RollupRoot } from '../rollup/rollup_setup.js';
 import { deployTestCertManager } from '../tee/deploy_test_cert_manager.js';
 import { LOCAL_DEV_PCR0, generateTestCertChain } from '../tee/gen_test_attestation.js';
 import { LocalEnclave } from '../tee/local_enclave.js';
@@ -129,7 +129,7 @@ export class PortalFactory {
   private readonly versions = new Map<Portal, PortalVersion>();
 
   constructor(
-    public readonly rollupSetup: RollupSetup,
+    public readonly rollupSetup: RollupRoot,
     private readonly defaultPortalOpts = {
       rate: 0n,
       globalLimit: 10n ** 27n,

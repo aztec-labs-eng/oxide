@@ -23,6 +23,7 @@ import {
   cleanCommit,
   ethpvars,
   liveCodeHash,
+  liveDecimals,
   parseJson,
   record,
   requireIgnoredOutput,
@@ -126,6 +127,10 @@ export async function predictRootBindings(selectionValue: unknown, bucket: strin
     requireValue(
       liveCodeHash(seed.underlyingAddress, l1Rpc()).toLowerCase() === seed.underlyingCodeHash.toLowerCase(),
       `external ${seed.underlyingAddress} differs from bridge ${id}'s seed`,
+    );
+    requireValue(
+      liveDecimals(seed.underlyingAddress, l1Rpc()) === document.token.decimals,
+      `bridge ${id}'s L2 token decimals differ from its underlying ${seed.underlyingAddress}`,
     );
     const predicted = portalBinding(addresses, seed);
     const immutables = parseTokenImmutables({
