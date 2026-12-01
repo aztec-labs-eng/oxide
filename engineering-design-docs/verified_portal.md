@@ -46,6 +46,8 @@ An authorization is one L2 to L1 message from `DepositAuth` to one verified port
 - The portal is the recipient of the message. The leaf also holds the L1 chain ID and the rollup version. Thus an authorization is valid for one portal on one network.
 - The message has no nonce and the portal does not consume it. A depositor can use one authorization for many deposits until the deadline.
 - The cap applies to each deposit. There is no limit on the total.
+- L1 sees the recipient commitment of each deposit. Thus L1 can link all deposits that have the same recipient commitment, whether they use one authorization or many. To prevent a link between deposits, the wallet uses a new salt for each deposit. A new salt gives a new recipient commitment, so each deposit needs a new authorization. For example, each new SIPA has a new salt and needs its own authorization.
+- The message names the depositor, so no other L1 address can use the authorization. Thus a user gets no deposit through the verified portal from an L1 address that the user did not select.
 
 ## How a user gets an authorization
 
