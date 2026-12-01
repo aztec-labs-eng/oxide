@@ -27,6 +27,23 @@ function isGenerateTestDataEnabled(): boolean {
   return process.env['OXIDE_GENERATE_TEST_DATA'] === '1';
 }
 
+/** Reads a file that more than one test suite uses as test data. */
+export function readTestData(targetFileFromRepoRoot: string): string {
+  return readFileSync(join(findRepoRoot(), targetFileFromRepoRoot), 'utf8');
+}
+
+/**
+ * Replaces the contents of the target file, only if test data generation is enabled.
+ *
+ * @remarks Requires `OXIDE_GENERATE_TEST_DATA=1` to be set.
+ */
+export function writeTestData(targetFileFromRepoRoot: string, contents: string): void {
+  if (!isGenerateTestDataEnabled()) {
+    return;
+  }
+  writeFileSync(join(findRepoRoot(), targetFileFromRepoRoot), contents);
+}
+
 /**
  * Looks for a variable assignment in the target file and updates the value, only if test data
  * generation is enabled. Matches both `let X = ...;` (Noir locals, TS) and `pub global X: T = ...;`
