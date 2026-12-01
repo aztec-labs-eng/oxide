@@ -48,7 +48,7 @@ The wallet documents its side in `docs/conventions/pinned-contracts.md` in obsid
 
 ## The zkPassport dependency
 
-`zkpassport_credentials_contract` builds on zkpassport-packages through nargo git dependencies. Its `Nargo.toml` names the ref. `bootstrap.sh` copies the compiled zkPassport registry for the TXE tests from nargo's checkout of that ref into the package's `target/`. The package is not pinned.
+`zkpassport_credentials_contract` builds on zkpassport-packages through nargo git dependencies. Its `Nargo.toml` names the ref. `bootstrap.sh` copies the compiled zkPassport registry and the proof fixture from nargo's checkout of that ref into the package's `target/`. The TXE tests deploy the registry. The e2e suite `e2e_zkpassport_credentials` reads the two files. The package is not pinned.
 
 Nargo clones a ref name once and does not update the clone. After the ref moves, remove `~/nargo/github.com/zkpassport/zkpassport-packages/<ref>` before a local build.
 
