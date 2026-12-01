@@ -32,7 +32,7 @@ contract VerifiedOxidePortal is ReentrancyGuardTransient, IVerifiedOxidePortal {
   uint128 public immutable TX_AMOUNT_CAP;
   bytes32 public immutable DEPOSIT_AUTH;
   uint256 public constant MAX_PARTS = 16;
-  bytes32 private constant PRESENTED_CAP_SLOT = keccak256("VerifiedOxidePortal.presentedCap");
+  bytes32 private constant AUTHORIZED_CAP_SLOT = keccak256("VerifiedOxidePortal.authorizedCap");
 
   IERC20 public immutable UNDERLYING;
 
@@ -111,7 +111,7 @@ contract VerifiedOxidePortal is ReentrancyGuardTransient, IVerifiedOxidePortal {
     L2_TOKEN = IPortalFactory(msg.sender).pendingL2Token();
   }
 
-  function presentAuthorization(
+  function authorizeDeposit(
     bytes32 _recipientCommitment,
     uint256 _maxAmount,
     uint256 _deadline,
@@ -122,7 +122,7 @@ contract VerifiedOxidePortal is ReentrancyGuardTransient, IVerifiedOxidePortal {
       DEPOSIT_AUTH, ROLLUP_VERSION, address(this), msg.sender, _recipientCommitment, _maxAmount, _deadline
     );
     MessageRootLib.verify(ROLLUP, OUTBOX, leaf, _witness);
-    _presentedCap(msg.sender, _recipientCommitment).tstore(_maxAmount);
+    _authorizedCap(msg.sender, _recipientCommitment).tstore(_maxAmount);
   }
 
   function deposit(bytes32 _recipientCommitment, uint256 _amount)
@@ -136,7 +136,8 @@ contract VerifiedOxidePortal is ReentrancyGuardTransient, IVerifiedOxidePortal {
     require(_amount <= MAX_PARTS * uint256(TX_AMOUNT_CAP), Errors.OxidePortal__AmountTooLarge());
     creditedAmount = _amount;
     require(
-      creditedAmount <= _presentedCap(msg.sender, _recipientCommitment).tload(), Errors.VerifiedPortal__AmountAboveCap()
+      creditedAmount <= _authorizedCap(msg.sender, _recipientCommitment).tload(),
+      Errors.VerifiedPortal__AmountAboveCap()
     );
 
     UNDERLYING.safeTransferFrom(msg.sender, address(this), _amount);
@@ -152,12 +153,12 @@ contract VerifiedOxidePortal is ReentrancyGuardTransient, IVerifiedOxidePortal {
     }
   }
 
-  function _presentedCap(address _depositor, bytes32 _recipientCommitment)
+  function _authorizedCap(address _depositor, bytes32 _recipientCommitment)
     internal
     pure
     returns (TransientSlot.Uint256Slot)
   {
-    return keccak256(abi.encode(PRESENTED_CAP_SLOT, _depositor, _recipientCommitment)).asUint256();
+    return keccak256(abi.encode(AUTHORIZED_CAP_SLOT, _depositor, _recipientCommitment)).asUint256();
   }
 
   function _sendDepositMessage(bytes32 _recipientCommitment, uint256 _amount)

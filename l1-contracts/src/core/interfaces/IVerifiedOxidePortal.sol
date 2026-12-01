@@ -4,7 +4,7 @@ import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {MessageRootLib} from "@core/lib/MessageRootLib.sol";
 
 interface IVerifiedOxidePortal is IOxidePortal {
-  function presentAuthorization(
+  function authorizeDeposit(
     bytes32 _recipientCommitment,
     uint256 _maxAmount,
     uint256 _deadline,

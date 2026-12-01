@@ -8,7 +8,7 @@ A verified portal is an Oxide portal that takes a deposit only from a depositor 
 - [Parts](#parts)
 - [Authorization message](#authorization-message)
 - [How a user gets an authorization](#how-a-user-gets-an-authorization)
-- [How a depositor presents an authorization](#how-a-depositor-presents-an-authorization)
+- [How a depositor authorizes a deposit](#how-a-depositor-authorizes-a-deposit)
 - [Which root proves the message](#which-root-proves-the-message)
 - [Deposit](#deposit)
 - [Trust](#trust)
@@ -24,7 +24,7 @@ The base portal limits each deposit and the total of deposits, for every deposit
 | ----------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | Credentials contract    | Aztec                           | Gives private credentials to accounts, and tells another contract if an account holds one through a given time           |
 | `DepositAuth`           | Aztec                           | Holds the public tiers and their limits for each portal, and sends an authorization for a credential holder              |
-| `VerifiedOxidePortal`   | L1                              | Checks a presented authorization, takes the deposit, and has the exits of `OxidePortal`                                  |
+| `VerifiedOxidePortal`   | L1                              | Checks an authorization, takes the deposit, and has the exits of `OxidePortal`                                           |
 | `VerifiedPortalFactory` | L1                              | Deploys a verified portal at an address that commits to its `DepositAuth`                                                |
 | `MessageRootLib`        | L1 library                      | Finds the root for an L2 to L1 message and checks that the message is in it. It does not consume the message             |
 | `AuthorizationLib`      | L1 library, mirrored in TS/Noir | Encodes the authorization message                                                                                        |
@@ -57,14 +57,14 @@ An authorization is one L2 to L1 message from `DepositAuth` to one verified port
 
 The tier in the call selects an amount. It can be any tier whose limit at the portal is not more than the limit of the tier that the user holds. A wallet selects the lowest tier that covers the deposit, so that the cap on L1 shows no more than the amount shows.
 
-## How a depositor presents an authorization
+## How a depositor authorizes a deposit
 
 The depositor makes two calls in one L1 transaction:
 
-1. It presents the authorization with a witness. The portal builds the expected message from its caller, the recipient commitment, the cap and the deadline, and checks that the message is in a root. Then it keeps the cap for that caller and recipient until the transaction ends.
+1. It calls `authorizeDeposit` with the authorization and a witness. The portal builds the expected message from its caller, the recipient commitment, the cap and the deadline, and checks that the message is in a root. Then it keeps the cap for that caller and recipient until the transaction ends.
 2. It deposits. The portal accepts an amount up to the kept cap.
 
-- A deposit with nothing presented in the same transaction fails. Thus a depositor is a contract, or an account that sends both calls as one batch.
+- A deposit that has no authorization from the same transaction fails. Thus a depositor is a contract, or an account that sends both calls as one batch.
 - An authorization for a different depositor or a different recipient gives a different message, and the check fails. The portal needs no other check of the depositor or the recipient.
 - The portal writes nothing to storage for an authorization.
 

@@ -28,55 +28,55 @@ contract VerifiedOxidePortalDepositTest is VerifiedOxidePortalBase {
     underlying.approve(address(portal), type(uint256).max);
   }
 
-  function test_GivenAuthorizationOfAnotherCallerRecipientAmountOrDeadline_WhenPresentAuthorizationIsCalled() external {
+  function test_GivenAuthorizationOfAnotherCallerRecipientAmountOrDeadline_WhenAuthorizeDepositIsCalled() external {
     uint256 deadline = vm.getBlockTimestamp() + 1 hours;
     MessageRootLib.Witness memory witness = _authorize(USER, RECIPIENT, MAX_AMOUNT, deadline);
 
     vm.expectPartialRevert(AztecErrors.MerkleLib__InvalidRoot.selector);
     vm.prank(OTHER_USER);
-    _verifiedPortal().presentAuthorization(RECIPIENT, MAX_AMOUNT, deadline, witness);
+    _verifiedPortal().authorizeDeposit(RECIPIENT, MAX_AMOUNT, deadline, witness);
 
     vm.expectPartialRevert(AztecErrors.MerkleLib__InvalidRoot.selector);
     vm.prank(USER);
-    _verifiedPortal().presentAuthorization(OTHER_RECIPIENT, MAX_AMOUNT, deadline, witness);
+    _verifiedPortal().authorizeDeposit(OTHER_RECIPIENT, MAX_AMOUNT, deadline, witness);
 
     vm.expectPartialRevert(AztecErrors.MerkleLib__InvalidRoot.selector);
     vm.prank(USER);
-    _verifiedPortal().presentAuthorization(RECIPIENT, MAX_AMOUNT + 1, deadline, witness);
+    _verifiedPortal().authorizeDeposit(RECIPIENT, MAX_AMOUNT + 1, deadline, witness);
 
     vm.expectPartialRevert(AztecErrors.MerkleLib__InvalidRoot.selector);
     vm.prank(USER);
-    _verifiedPortal().presentAuthorization(RECIPIENT, MAX_AMOUNT, deadline + 1, witness);
+    _verifiedPortal().authorizeDeposit(RECIPIENT, MAX_AMOUNT, deadline + 1, witness);
 
     vm.prank(USER);
-    _verifiedPortal().presentAuthorization(RECIPIENT, MAX_AMOUNT, deadline, witness);
+    _verifiedPortal().authorizeDeposit(RECIPIENT, MAX_AMOUNT, deadline, witness);
   }
 
-  function test_GivenDeadlineHasPassed_WhenPresentAuthorizationIsCalled() external {
+  function test_GivenDeadlineHasPassed_WhenAuthorizeDepositIsCalled() external {
     uint256 deadline = vm.getBlockTimestamp() + 1 hours;
     MessageRootLib.Witness memory witness = _authorize(USER, RECIPIENT, MAX_AMOUNT, deadline);
 
     vm.warp(deadline);
     vm.prank(USER);
-    _verifiedPortal().presentAuthorization(RECIPIENT, MAX_AMOUNT, deadline, witness);
+    _verifiedPortal().authorizeDeposit(RECIPIENT, MAX_AMOUNT, deadline, witness);
 
     vm.warp(deadline + 1);
     vm.expectRevert(Errors.VerifiedPortal__AuthorizationExpired.selector);
     vm.prank(USER);
-    _verifiedPortal().presentAuthorization(RECIPIENT, MAX_AMOUNT, deadline, witness);
+    _verifiedPortal().authorizeDeposit(RECIPIENT, MAX_AMOUNT, deadline, witness);
   }
 
   function test_GivenNoCapForTheCallerAndRecipient_WhenDepositIsCalled() external {
     _expectAmountAboveCap(USER, RECIPIENT, 1);
 
-    _presentAuthorization(USER, RECIPIENT, MAX_AMOUNT);
+    _authorizeDeposit(USER, RECIPIENT, MAX_AMOUNT);
     _expectAmountAboveCap(OTHER_USER, RECIPIENT, 1);
     _expectAmountAboveCap(USER, OTHER_RECIPIENT, 1);
     _expectAmountAboveCap(USER, RECIPIENT, MAX_AMOUNT + 1);
   }
 
-  function test_GivenOnePresentation_WhenDepositIsCalledTwice() external {
-    _presentAuthorization(USER, RECIPIENT, MAX_AMOUNT);
+  function test_GivenOneAuthorization_WhenDepositIsCalledTwice() external {
+    _authorizeDeposit(USER, RECIPIENT, MAX_AMOUNT);
 
     vm.prank(USER);
     portal.deposit(RECIPIENT, MAX_AMOUNT);
@@ -86,9 +86,9 @@ contract VerifiedOxidePortalDepositTest is VerifiedOxidePortalBase {
     assertEq(underlying.balanceOf(address(portal)), 2 * MAX_AMOUNT);
   }
 
-  function test_GivenSecondPresentationWithLowerCap_WhenDepositIsCalled() external {
-    _presentAuthorization(USER, RECIPIENT, MAX_AMOUNT);
-    _presentAuthorization(USER, RECIPIENT, MAX_AMOUNT - 1);
+  function test_GivenSecondAuthorizationWithLowerCap_WhenDepositIsCalled() external {
+    _authorizeDeposit(USER, RECIPIENT, MAX_AMOUNT);
+    _authorizeDeposit(USER, RECIPIENT, MAX_AMOUNT - 1);
 
     _expectAmountAboveCap(USER, RECIPIENT, MAX_AMOUNT);
     vm.prank(USER);
@@ -96,7 +96,7 @@ contract VerifiedOxidePortalDepositTest is VerifiedOxidePortalBase {
   }
 
   function test_GivenPortalIsFrozen_WhenDepositIsCalled() external {
-    _presentAuthorization(USER, RECIPIENT, MAX_AMOUNT);
+    _authorizeDeposit(USER, RECIPIENT, MAX_AMOUNT);
     _freeze();
 
     vm.expectRevert(Errors.OxidePortal__FrozenPortal.selector);
@@ -105,7 +105,7 @@ contract VerifiedOxidePortalDepositTest is VerifiedOxidePortalBase {
   }
 
   function test_GivenZeroRecipientCommitment_WhenDepositIsCalled() external {
-    _presentAuthorization(USER, bytes32(0), MAX_AMOUNT);
+    _authorizeDeposit(USER, bytes32(0), MAX_AMOUNT);
 
     vm.expectRevert(Errors.OxidePortal__ZeroRecipientCommitment.selector);
     vm.prank(USER);
@@ -113,7 +113,7 @@ contract VerifiedOxidePortalDepositTest is VerifiedOxidePortalBase {
   }
 
   function test_GivenZeroAmount_WhenDepositIsCalled() external {
-    _presentAuthorization(USER, RECIPIENT, MAX_AMOUNT);
+    _authorizeDeposit(USER, RECIPIENT, MAX_AMOUNT);
 
     vm.expectRevert(Errors.OxidePortal__ZeroAmount.selector);
     vm.prank(USER);
@@ -140,7 +140,7 @@ contract VerifiedOxidePortalDepositTest is VerifiedOxidePortalBase {
   function test_GivenAmountAboveMaxParts_WhenDepositIsCalled() external {
     uint256 amount = _verifiedPortal().MAX_PARTS() * uint256(TX_AMOUNT_CAP) + 1;
     underlying.mint(USER, amount);
-    _presentAuthorization(USER, RECIPIENT, amount);
+    _authorizeDeposit(USER, RECIPIENT, amount);
 
     vm.expectRevert(Errors.OxidePortal__AmountTooLarge.selector);
     vm.prank(USER);
@@ -176,11 +176,11 @@ contract VerifiedOxidePortalDepositTest is VerifiedOxidePortalBase {
   }
 
   /// forge-config: default.isolate = true
-  function test_GivenPresentationInAnEarlierTransaction_WhenDepositIsCalled() external {
+  function test_GivenAuthorizationInAnEarlierTransaction_WhenDepositIsCalled() external {
     uint256 deadline = vm.getBlockTimestamp() + 1 hours;
     MessageRootLib.Witness memory witness = _authorize(USER, RECIPIENT, MAX_AMOUNT, deadline);
     vm.prank(USER);
-    _verifiedPortal().presentAuthorization(RECIPIENT, MAX_AMOUNT, deadline, witness);
+    _verifiedPortal().authorizeDeposit(RECIPIENT, MAX_AMOUNT, deadline, witness);
 
     vm.expectRevert(Errors.VerifiedPortal__AmountAboveCap.selector);
     vm.prank(USER);
@@ -189,7 +189,7 @@ contract VerifiedOxidePortalDepositTest is VerifiedOxidePortalBase {
     TestDepositor depositor = new TestDepositor();
     underlying.mint(address(depositor), MAX_AMOUNT);
     witness = _authorize(address(depositor), RECIPIENT, MAX_AMOUNT, deadline);
-    depositor.presentAndDeposit(
+    depositor.authorizeAndDeposit(
       _verifiedPortal(), IERC20(address(underlying)), RECIPIENT, MAX_AMOUNT, deadline, witness, MAX_AMOUNT
     );
     assertEq(underlying.balanceOf(address(portal)), MAX_AMOUNT);
@@ -221,7 +221,7 @@ contract VerifiedOxidePortalDepositTest is VerifiedOxidePortalBase {
       amount += _parts[i];
     }
     underlying.mint(USER, amount);
-    _presentAuthorization(USER, RECIPIENT, amount);
+    _authorizeDeposit(USER, RECIPIENT, amount);
     uint256 balanceBefore = underlying.balanceOf(address(portal));
     uint256 firstIndex = wiredInbox.getTotalMessagesInserted();
 
