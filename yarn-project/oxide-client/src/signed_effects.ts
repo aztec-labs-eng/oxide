@@ -3,12 +3,6 @@ import type { PrivateKernelTailCircuitPublicInputs } from '@aztec-labs/stdlib/ke
 
 import type { SignTokenOperationOutput } from '@oxide/oxide-lib/types.js';
 
-/** The part of a proven tx's private kernel tail output that a client compares with the lists that the enclave signed. */
-export type ProvenTxEffects = Pick<
-  PrivateKernelTailCircuitPublicInputs,
-  'forPublic' | 'getNonEmptyNullifiers' | 'getNonEmptyNoteHashes'
->;
-
 /**
  * The tx does not publish what the enclave signed for it. A recipient rejects every note of this tx, but the tx still
  * consumes its inputs.
@@ -31,7 +25,7 @@ export class SignOutputMismatchError extends Error {
  * The message names no nullifier and no note hash, because they are nullifier material.
  */
 export async function assertProvenTxCarriesSignOutput(
-  tail: ProvenTxEffects,
+  tail: PrivateKernelTailCircuitPublicInputs,
   signOutput: Pick<SignTokenOperationOutput, 'requiredNullifiers' | 'teeNotes'>,
 ): Promise<void> {
   const { requiredNullifiers, teeNotes } = signOutput;
