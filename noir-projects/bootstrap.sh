@@ -32,6 +32,15 @@ build_contract() {
   require_aztec_toolchain
   echo "==> aztec compile $name (contract)"
   (cd "$name" && aztec compile --silence-warnings --inliner-aggressiveness 0 --package "$name")
+  # The TXE tests of this package deploy zkPassport's registry, which TXE resolves in target/ as
+  # "@zkpassport_registry_contract/ZKPassportRegistry". Nargo's checkout of the ref in Nargo.toml has a compiled copy.
+  if [ "$name" = zkpassport_credentials_contract ]; then
+    local ref zkp
+    ref="$(sed -n 's|.*zkpassport/zkpassport-packages", tag = "\([^"]*\)".*|\1|p' "$name/Nargo.toml" | sort -u)"
+    zkp="$HOME/nargo/github.com/zkpassport/zkpassport-packages/$ref/packages/aztec"
+    [ "$(cat "$zkp/.aztecrc")" = "$AZTEC_TOOLCHAIN_VERSION" ] || { echo "zkpassport-packages '$ref' is not on aztec $AZTEC_TOOLCHAIN_VERSION" >&2; return 1; }
+    cp "$zkp/ts/registry/ZKPassportRegistry.json" "$name/target/zkpassport_registry_contract-ZKPassportRegistry.json"
+  fi
 }
 
 # Compiles a pure Noir circuit and writes its EVM-targeted Honk vk.

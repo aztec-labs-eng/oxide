@@ -45,3 +45,9 @@ The wallet takes a new pin when it bumps its `vendor/oxide` submodule.
 - **Test contract.** No action is needed.
 
 The wallet documents its side in `docs/conventions/pinned-contracts.md` in obsidion-wallet.
+
+## The zkPassport dependency
+
+`zkpassport_credentials_contract` builds on zkpassport-packages through nargo git dependencies. Its `Nargo.toml` names the ref. `bootstrap.sh` copies the compiled zkPassport registry for the TXE tests from nargo's checkout of that ref into the package's `target/`. The package is not pinned.
+
+Nargo clones a ref name once and does not update the clone. After the ref moves, remove `~/nargo/github.com/zkpassport/zkpassport-packages/<ref>` before a local build.

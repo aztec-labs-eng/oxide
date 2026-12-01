@@ -1,0 +1,12 @@
+[package]
+name = "zkpassport_credentials_contract"
+type = "contract"
+compiler_version = ">=1.0.0"
+
+# `aztec` comes from the source that the zkPassport library names, so the build has one `aztec` crate.
+# The three zkPassport packages must name the same ref. `../bootstrap.sh` reads the ref from this file.
+[dependencies]
+aztec = { git = "https://github.com/aztec-labs-eng/aztec-nr", tag = "v6.0.0", directory = "aztec" }
+zkpassport_aztec_verifier = { git = "https://github.com/zkpassport/zkpassport-packages", tag = "mv/aztec-nationality-exclusion-commitment", directory = "packages/aztec/noir/verifier" }
+zkpassport = { git = "https://github.com/zkpassport/zkpassport-packages", tag = "mv/aztec-nationality-exclusion-commitment", directory = "packages/aztec/noir/core" }
+zkpassport_registry_contract = { git = "https://github.com/zkpassport/zkpassport-packages", tag = "mv/aztec-nationality-exclusion-commitment", directory = "packages/aztec/noir/registry_contract" }
