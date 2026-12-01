@@ -115,18 +115,19 @@ pub contract ZkPassportCredentials {
         assert(expiry > anchor_time, "credential expired");
 
         if policy.enforce_uniqueness {
-            // A passport stays with one account for a binding period, counted in fixed windows from the Unix
-            // epoch. A binding period of 0 never ends: each issuance is in period 0.
-            let period = if policy.binding_period == 0 {
+            // A passport stays with one account until the binding period of the claim ends. Periods are fixed
+            // windows counted from the Unix epoch. A binding period of 0 never ends: each issuance has period
+            // index 0.
+            let period_index = if policy.binding_period == 0 {
                 0
             } else {
                 (issued_at / policy.binding_period) as Field
             };
-            // The length of the period is a component because a period number means a different time under each
+            // The length of the period is a component because a period index means a different time under each
             // length.
             claim_identity(
                 self.context,
-                [policy.identity_namespace, policy.binding_period as Field, period],
+                [policy.identity_namespace, policy.binding_period as Field, period_index],
                 verified.unique_identifier,
                 user,
             );

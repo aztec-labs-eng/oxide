@@ -20,7 +20,7 @@ unconstrained fn issue_pushes_nullifiers_only_for_a_new_claim() {
     create_policy(env, credentials, admin, PERIOD, 0, NAMESPACE);
     env.call_public(admin, ZkPassportCredentials::at(credentials).create_policy(PERIOD, false, 0, 0, countries([PRK])));
     let alice = env.create_light_account();
-    // Policy 3 differs from policy 0 only in the length of the binding period: the period number is the same.
+    // Policy 3 differs from policy 0 only in the length of the binding period: the period index is the same.
     assert_eq(T0 / (PERIOD - 1), T0 / PERIOD);
 
     // (time, policy id, passport, new claim)

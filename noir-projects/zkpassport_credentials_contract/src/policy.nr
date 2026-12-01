@@ -9,7 +9,7 @@ pub struct Policy {
     pub duration: u64,
     /// The rule of one account per passport. When false, `issue` pushes no nullifier.
     pub enforce_uniqueness: bool,
-    /// How long a passport stays with one account, in seconds. A period of 0 never ends.
+    /// The length in seconds of each binding period, counted from the Unix epoch. 0 is one period that never ends.
     pub binding_period: u64,
     /// Policies that share the namespace and the binding period share the rule of one account per passport.
     pub identity_namespace: Field,
