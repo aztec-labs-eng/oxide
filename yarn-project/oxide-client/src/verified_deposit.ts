@@ -1,6 +1,6 @@
 // A deposit into a verified portal. An account sends an authorization from `DepositAuth` on Aztec. The depositor that
-// the authorization names presents it to the portal on L1, with a witness from `computeAuthorizationWitness`, and
-// deposits in the same transaction. See `engineering-design-docs/verified_portal.md`.
+// the authorization names authorizes the deposit on the portal on L1, with a witness from `computeAuthorizationWitness`,
+// and deposits in the same transaction. See `engineering-design-docs/verified_portal.md`.
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import type { ContractFunctionInteraction, SendInteractionOptions } from '@aztec-labs/aztec.js/contracts';
 import type { Fr } from '@aztec-labs/aztec.js/fields';
@@ -56,7 +56,7 @@ export interface AuthorizeArgs {
 }
 
 /**
- * Sends one authorization to `portal` and returns what the depositor presents on L1.
+ * Sends one authorization to `portal` and returns what the depositor gives to the portal on L1.
  *
  * `DepositAuth` does not check the sender. The wallet that sends the transaction must hold the credential note of
  * `user`. If the sender is not `user`, add `user` to `additionalScopes`.
@@ -99,8 +99,9 @@ export function authorizationWitnessToAbi(witness: AuthorizationWitness) {
 const TEST_DEPOSITOR_ABI = [...TestDepositorAbi, ...VerifiedOxidePortalAbi.filter(item => item.type === 'error')];
 
 /**
- * Presents `authorization` and deposits `amount` in one L1 transaction, through a `TestDepositor`. The authorization
- * must name the `TestDepositor` as its depositor, and the `TestDepositor` must hold `amount` of the portal's token.
+ * Authorizes a deposit with `authorization` and deposits `amount` in one L1 transaction, through a `TestDepositor`.
+ * The authorization must name the `TestDepositor` as its depositor, and the `TestDepositor` must hold `amount` of the
+ * portal's token.
  *
  * Returns the parts of the deposit, in order. The portal sends one deposit message for each part, and the recipient
  * stores each part on L2.
@@ -126,7 +127,7 @@ export async function depositThroughTestDepositor(
     {
       address: testDepositor.toString(),
       abi: TEST_DEPOSITOR_ABI,
-      functionName: 'presentAndDeposit',
+      functionName: 'authorizeAndDeposit',
       args: [
         portal.address.toString(),
         underlying.toString(),

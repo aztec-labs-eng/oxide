@@ -1,4 +1,4 @@
-// The witness that a depositor presents to a verified portal with its authorization: the path of the authorization
+// The witness that a depositor gives to a verified portal with its authorization: the path of the authorization
 // message to a root of L2 to L1 messages that L1 holds. The root of a checkpoint that is not proven is in the checkpoint
 // log of the rollup. The root of a proven checkpoint is in the Outbox. The portal reads the root, so the witness holds
 // only where to read it and the path.
