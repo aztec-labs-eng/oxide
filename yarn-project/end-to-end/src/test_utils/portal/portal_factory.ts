@@ -94,7 +94,7 @@ export interface DeployedPortalL1Contracts {
 export const TX_AMOUNT_CAP = 2583n * 10n ** 18n;
 
 /** What every portal of one version shares: one TeeRegistry, one PortalFactory and one registered TEE signer. */
-interface PortalVersion {
+export interface PortalVersion {
   l1: Pick<
     DeployedPortalL1Contracts,
     | 'certManagerAddress'
@@ -139,6 +139,15 @@ export class PortalFactory {
   /** Every portal `deployPortal` has produced so far, in deployment order. */
   get portals(): readonly Portal[] {
     return this._portals;
+  }
+
+  /** The version of a portal that this factory deployed, for a fixture that adds a portal of another kind to it. */
+  versionOf(portal: Portal): PortalVersion {
+    const version = this.versions.get(portal);
+    if (!version) {
+      throw new Error('The portal was not deployed by this PortalFactory.');
+    }
+    return version;
   }
 
   /**
