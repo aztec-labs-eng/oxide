@@ -46,9 +46,9 @@ interface SentAuthorization {
   txHash: TxHash;
 }
 
-// The cases share one verified portal and run in declaration order. The cases before the proof present a checkpoint
-// log witness. The proof moves the proven tip, and the later cases present an Outbox witness.
-describe('authorize on Aztec -> present and deposit on L1 -> store, spend and withdraw', () => {
+// The cases share one verified portal and run in declaration order. The cases before the proof use a checkpoint log
+// witness. The proof moves the proven tip, and the later cases use an Outbox witness.
+describe('authorize on Aztec -> deposit on L1 -> store, spend and withdraw', () => {
   let rollupSetup: RollupSetup;
   let verified: VerifiedPortal;
   let alice: AztecAddress;
@@ -62,7 +62,7 @@ describe('authorize on Aztec -> present and deposit on L1 -> store, spend and wi
   const salt = Fr.random();
   // The deadline of the authorizations that do not expire in this suite.
   let deadline: bigint;
-  // Set by the first case. Later cases present this authorization again.
+  // Set by the first case. Later cases use this authorization again.
   let sent: SentAuthorization;
   let logWitness: AuthorizationWitness;
   let firstDepositParts: DepositEvent[];
@@ -106,8 +106,8 @@ describe('authorize on Aztec -> present and deposit on L1 -> store, spend and wi
     return witness;
   };
 
-  /** One L1 call that presents and deposits. The defaults are the `TestDepositor` and the authorization of the first case. */
-  const presentAndDeposit = (args: {
+  /** One L1 call that authorizes and deposits. The defaults are the `TestDepositor` and the authorization of the first case. */
+  const authorizeAndDeposit = (args: {
     witness: AuthorizationWitness;
     amount: bigint;
     authorization?: DepositAuthorization;
@@ -143,7 +143,7 @@ describe('authorize on Aztec -> present and deposit on L1 -> store, spend and wi
 
   afterAll(() => rollupSetup.teardown());
 
-  it('a depositor presents a checkpoint log witness and deposits before the epoch is proven', async () => {
+  it('a depositor authorizes with a checkpoint log witness and deposits before the epoch is proven', async () => {
     const { portal, credentials, testDepositor } = verified;
     await credentials.methods.issue(0, deadline + 30n * DAY).send({ from: alice });
 
@@ -155,7 +155,7 @@ describe('authorize on Aztec -> present and deposit on L1 -> store, spend and wi
     expect(logWitness.fromOutbox).toBe(false);
     expect(logWitness.checkpointNumber).toBeGreaterThan(await provenCheckpoint());
 
-    const { parts, receipt } = await presentAndDeposit({ witness: logWitness, amount: DEPOSIT_AMOUNT });
+    const { parts, receipt } = await authorizeAndDeposit({ witness: logWitness, amount: DEPOSIT_AMOUNT });
     const depositedAt = Date.now();
     firstDepositParts = parts;
 
@@ -170,7 +170,7 @@ describe('authorize on Aztec -> present and deposit on L1 -> store, spend and wi
     const depositBlock = await l1Client().getBlock({ blockNumber: receipt.blockNumber });
     logger.info(
       `[verified-deposit] checkpoint log witness of checkpoint ${logWitness.checkpointNumber}, with the proven tip at ` +
-        `${provenAtDeposit}: present and deposit used ${receipt.gasUsed} gas (${parts.length} parts, path of ` +
+        `${provenAtDeposit}: authorize and deposit used ${receipt.gasUsed} gas (${parts.length} parts, path of ` +
         `${logWitness.path.length})`,
     );
     logger.info(
@@ -222,15 +222,15 @@ describe('authorize on Aztec -> present and deposit on L1 -> store, spend and wi
   ])('the portal rejects the authorization from %s', async (_name, change) => {
     // The same witness passes for the depositor and the recipient of the authorization.
     const witness = await witnessOf(sent);
-    await presentAndDeposit({ witness, amount: 1n });
+    await authorizeAndDeposit({ witness, amount: 1n });
 
-    await expect(presentAndDeposit({ witness, amount: 1n, ...(await change()) })).rejects.toThrow(
+    await expect(authorizeAndDeposit({ witness, amount: 1n, ...(await change()) })).rejects.toThrow(
       /MerkleLib__InvalidRoot/,
     );
   });
 
   describe('a depositor that is an account', () => {
-    // The L1 account of the suite holds the token and approves the portal, so only the missing presentation can fail
+    // The L1 account of the suite holds the token and approves the portal, so only the missing authorization can fail
     // its deposit.
     const depositFromAccount = () =>
       l1Client().simulateContract({
@@ -249,18 +249,18 @@ describe('authorize on Aztec -> present and deposit on L1 -> store, spend and wi
       });
     });
 
-    it('the portal rejects a deposit with no presentation', async () => {
+    it('the portal rejects a deposit with no authorization', async () => {
       await expect(depositFromAccount()).rejects.toThrow(/VerifiedPortal__AmountAboveCap/);
     });
 
-    it('a presentation does not last after its transaction', async () => {
+    it('the cap that authorizeDeposit keeps does not last after its transaction', async () => {
       const own = await authorizeDepositor(l1Sender);
       const witness = await witnessOf(own);
 
       const hash = await l1Client().writeContract({
         address: verified.portal.portal.address.toString(),
         abi: VerifiedOxidePortalAbi,
-        functionName: 'presentAuthorization',
+        functionName: 'authorizeDeposit',
         args: [
           own.authorization.recipientCommitment.toString(),
           own.authorization.maxAmount,
@@ -297,7 +297,7 @@ describe('authorize on Aztec -> present and deposit on L1 -> store, spend and wi
     expect(txEffect!.data.l2ToL1Msgs).toEqual([otherLeaf, leafOf(sent.authorization)]);
 
     const witness = await witnessOf({ authorization: sent.authorization, txHash: receipt.txHash });
-    await presentAndDeposit({ witness, amount: 1n });
+    await authorizeAndDeposit({ witness, amount: 1n });
   });
 
   it('an authorization for four portals reads the credential in one call', async () => {
@@ -327,7 +327,7 @@ describe('authorize on Aztec -> present and deposit on L1 -> store, spend and wi
     await rollupSetup.waitForReceiptProven(await aztecNode.getTxReceipt(sent.txHash));
     expect(await provenCheckpoint()).toBeGreaterThanOrEqual(logWitness.checkpointNumber);
 
-    await expect(presentAndDeposit({ witness: logWitness, amount: 1n })).rejects.toThrow(/MessageRoot__UseOutbox/);
+    await expect(authorizeAndDeposit({ witness: logWitness, amount: 1n })).rejects.toThrow(/MessageRoot__UseOutbox/);
   });
 
   it('after the proof, the same authorization passes with an Outbox witness', async () => {
@@ -336,13 +336,13 @@ describe('authorize on Aztec -> present and deposit on L1 -> store, spend and wi
     expect(witness.fromOutbox).toBe(true);
     const balanceBefore = await portal.getPortalBalance();
 
-    const { parts, receipt } = await presentAndDeposit({ witness, amount: DEPOSIT_AMOUNT });
+    const { parts, receipt } = await authorizeAndDeposit({ witness, amount: DEPOSIT_AMOUNT });
     secondDepositParts = parts;
 
     expect(parts).toHaveLength(3);
     expect(await portal.getPortalBalance()).toBe(balanceBefore + DEPOSIT_AMOUNT);
     logger.info(
-      `[verified-deposit] Outbox witness: present and deposit used ${receipt.gasUsed} gas ` +
+      `[verified-deposit] Outbox witness: authorize and deposit used ${receipt.gasUsed} gas ` +
         `(${parts.length} parts, path of ${witness.path.length})`,
     );
   });
@@ -351,14 +351,14 @@ describe('authorize on Aztec -> present and deposit on L1 -> store, spend and wi
     const shortDeadline = (await l1Timestamp()) + 600n;
     const expiring = await authorizeDepositor(verified.testDepositor, shortDeadline);
     const witness = await witnessOf(expiring);
-    // The presentation passes before the deadline.
-    await presentAndDeposit({ authorization: expiring.authorization, witness, amount: 1n });
+    // The authorization passes before the deadline.
+    await authorizeAndDeposit({ authorization: expiring.authorization, witness, amount: 1n });
 
     // The automine sequencer owns L1 time, so the warp goes through it.
     await rollupSetup.context.aztecNodeService.getAutomineSequencer()!.warpTo(Number(shortDeadline) + 1);
     expect(await l1Timestamp()).toBeGreaterThan(shortDeadline);
 
-    await expect(presentAndDeposit({ authorization: expiring.authorization, witness, amount: 1n })).rejects.toThrow(
+    await expect(authorizeAndDeposit({ authorization: expiring.authorization, witness, amount: 1n })).rejects.toThrow(
       /VerifiedPortal__AuthorizationExpired/,
     );
   });

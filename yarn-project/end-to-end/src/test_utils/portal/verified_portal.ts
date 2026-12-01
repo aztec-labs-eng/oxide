@@ -42,7 +42,7 @@ export interface VerifiedPortal {
   depositAuth: DepositAuthContract;
   /** The sender, the recipient and the network of an authorization message to the verified portal. */
   authorizationDomain: DepositAuthorizationDomain;
-  /** The depositor that presents an authorization and deposits in one L1 call. It holds the minted tokens. */
+  /** The depositor that authorizes a deposit and deposits in one L1 call. It holds the minted tokens. */
   testDepositor: EthAddress;
   /** The L1 reads that `computeAuthorizationWitness` needs. */
   checkpointLog: CheckpointLogReader;
