@@ -10,6 +10,7 @@ const BINDINGS_FREE_MODULES = [
   'src/l2_operations.ts',
   'src/submitted_withdrawal.ts',
   'src/token_registration.ts',
+  'src/verified_deposit.ts',
   'src/withdrawal_recovery.ts',
   'src/withdrawal_in_tx.ts',
 ];
