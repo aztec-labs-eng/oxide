@@ -1,11 +1,14 @@
 // The deposit authorization has one test vector, in `l1-contracts/test/fixtures/authorization_vector.json`.
 // This test computes the content hash and the leaf in TS and requires them to equal the vector.
 // `l1-contracts/test/core/AuthorizationLib.t.sol` computes them in Solidity from the same file.
+// `ts_parity` in `noir-projects/deposit_auth_contract/src/content_hash.nr` computes the content hash in Noir from the
+// same inputs, and this test writes the expected content hash into it.
 //
-// Regenerate the vector after a change to the encoding:
+// Regenerate the vector and the Noir value after a change to the encoding:
 //   OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test authorization
 //
-// Then `./l1-contracts/bootstrap.sh test --match-contract AuthorizationLibTest` to check the Solidity side.
+// Then `./l1-contracts/bootstrap.sh test --match-contract AuthorizationLibTest` to check the Solidity side, and
+// `cd noir-projects/deposit_auth_contract && aztec-nargo test ts_parity` to check the Noir side.
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
@@ -18,9 +21,10 @@ import {
   authorizationContentHash,
   authorizationLeaf,
 } from './authorization.js';
-import { readTestData, writeTestData } from './testing/files.js';
+import { readTestData, updateInlineTestData, writeTestData } from './testing/files.js';
 
 const VECTOR_FILE = 'l1-contracts/test/fixtures/authorization_vector.json';
+const NOIR_TEST_FILE = 'noir-projects/deposit_auth_contract/src/content_hash.nr';
 
 const AUTHORIZATION: DepositAuthorization = {
   depositor: EthAddress.fromString('0x11223344556677889900aabbccddeeff00112233'),
@@ -53,6 +57,7 @@ describe('deposit authorization', () => {
     };
 
     writeTestData(VECTOR_FILE, `${JSON.stringify(vector, null, 2)}\n`);
+    updateInlineTestData(NOIR_TEST_FILE, 'expected_authorization_content_hash', vector.content);
 
     expect(JSON.parse(readTestData(VECTOR_FILE))).toEqual(vector);
   });
