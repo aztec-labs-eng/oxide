@@ -11,10 +11,13 @@ import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
+import {TransientSlot} from "@oz/utils/TransientSlot.sol";
 import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {IOxidePortal} from "./interfaces/IOxidePortal.sol";
 import {IVerifiedOxidePortal} from "./interfaces/IVerifiedOxidePortal.sol";
 import {IPortalFactory} from "./interfaces/IPortalFactory.sol";
+import {AuthorizationLib} from "./lib/AuthorizationLib.sol";
+import {MessageRootLib} from "./lib/MessageRootLib.sol";
 import {ProverClaimLib} from "./lib/ProverClaimLib.sol";
 import {IProverSubsidy} from "@core/interfaces/IProverSubsidy.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
@@ -24,9 +27,12 @@ import {Errors} from "@core/lib/Errors.sol";
 
 contract VerifiedOxidePortal is ReentrancyGuardTransient, IVerifiedOxidePortal {
   using SafeERC20 for IERC20;
+  using TransientSlot for *;
 
   uint128 public immutable TX_AMOUNT_CAP;
   bytes32 public immutable DEPOSIT_AUTH;
+  uint256 public constant MAX_PARTS = 16;
+  bytes32 private constant PRESENTED_CAP_SLOT = keccak256("VerifiedOxidePortal.presentedCap");
 
   IERC20 public immutable UNDERLYING;
 
@@ -105,8 +111,68 @@ contract VerifiedOxidePortal is ReentrancyGuardTransient, IVerifiedOxidePortal {
     L2_TOKEN = IPortalFactory(msg.sender).pendingL2Token();
   }
 
-  function deposit(bytes32, uint256) external override(IOxidePortal) nonReentrant returns (bytes32, uint256, uint256) {
-    revert Errors.VerifiedPortal__AmountAboveCap();
+  function presentAuthorization(
+    bytes32 _recipientCommitment,
+    uint256 _maxAmount,
+    uint256 _deadline,
+    MessageRootLib.Witness calldata _witness
+  ) external override(IVerifiedOxidePortal) {
+    require(block.timestamp <= _deadline, Errors.VerifiedPortal__AuthorizationExpired());
+    bytes32 leaf = AuthorizationLib.leaf(
+      DEPOSIT_AUTH, ROLLUP_VERSION, address(this), msg.sender, _recipientCommitment, _maxAmount, _deadline
+    );
+    MessageRootLib.verify(ROLLUP, OUTBOX, leaf, _witness);
+    _presentedCap(msg.sender, _recipientCommitment).tstore(_maxAmount);
+  }
+
+  function deposit(bytes32 _recipientCommitment, uint256 _amount)
+    external
+    override(IOxidePortal)
+    nonReentrant
+    returns (bytes32 key, uint256 index, uint256 creditedAmount)
+  {
+    require(!$frozen, Errors.OxidePortal__FrozenPortal());
+    require(_recipientCommitment != bytes32(0), Errors.OxidePortal__ZeroRecipientCommitment());
+    require(_amount > 0, Errors.OxidePortal__ZeroAmount());
+    require(_amount <= MAX_PARTS * uint256(TX_AMOUNT_CAP), Errors.OxidePortal__AmountTooLarge());
+    creditedAmount = _amount;
+    require(
+      creditedAmount <= _presentedCap(msg.sender, _recipientCommitment).tload(), Errors.VerifiedPortal__AmountAboveCap()
+    );
+
+    UNDERLYING.safeTransferFrom(msg.sender, address(this), _amount);
+
+    uint256 left = creditedAmount;
+    while (left > 0) {
+      uint256 part = left < TX_AMOUNT_CAP ? left : TX_AMOUNT_CAP;
+      (bytes32 partKey, uint256 partIndex) = _sendDepositMessage(_recipientCommitment, part);
+      if (left == creditedAmount) {
+        (key, index) = (partKey, partIndex);
+      }
+      left -= part;
+    }
+  }
+
+  function _presentedCap(address _depositor, bytes32 _recipientCommitment)
+    internal
+    pure
+    returns (TransientSlot.Uint256Slot)
+  {
+    return keccak256(abi.encode(PRESENTED_CAP_SLOT, _depositor, _recipientCommitment)).asUint256();
+  }
+
+  function _sendDepositMessage(bytes32 _recipientCommitment, uint256 _amount)
+    internal
+    returns (bytes32 key, uint256 index)
+  {
+    bytes32 contentHash = Hash.sha256ToField(abi.encodeWithSignature("deposit(uint256)", _amount));
+
+    (key, index) = INBOX.sendL2Message(
+      DataStructures.L2Actor({actor: L2_TOKEN, version: ROLLUP_VERSION}), contentHash, _recipientCommitment
+    );
+    $depositMessageIndex[key] = index + 1;
+
+    emit Deposit(_recipientCommitment, _amount, key, index);
   }
 
   function withdraw(IOxidePortal.WithdrawArgs calldata _args) external override(IOxidePortal) nonReentrant {
