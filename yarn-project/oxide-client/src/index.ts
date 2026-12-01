@@ -16,6 +16,7 @@ export * from './signer_registration.js';
 export * from './sign_migration.js';
 export * from './spend_metadata.js';
 export * from './produce_tx_effects_hints.js';
+export * from './signed_effects.js';
 export * from './withdrawal_in_tx.js';
 export * from './withdrawal_recovery.js';
 export * from './token_operations_collector.js';

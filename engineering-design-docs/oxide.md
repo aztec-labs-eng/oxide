@@ -316,6 +316,8 @@ Witness generation for the real transaction runs with strict mode on: a missing 
 
 In order for the second (real) submission to produce the same siloed note hashes as the simulation, the contract uses as a source of note randomness a per-submission seed capsule hashed together with a monotonic note index. As long as we only add operations at the **end** of the call list in the second pass, the randomness sequence is bit-identical to the simulation, and the TEE-signed siloed note hashes slot in without reconciliation.
 
+Proving executes the contract again, so it can select other inputs than the simulation, for example when the wallet records a new deposit between the two passes. The enclave signed the nullifiers and the notes of the simulation. If the proven tx does not publish each required nullifier, or does not create each signed note exactly once, the tx consumes its inputs, but the recipients reject its notes. A client that proves the tx before it sends it can compare the proven tx with the signed `requiredNullifiers` and `teeNotes` (`assertProvenTxCarriesSignOutput` in `@oxide/oxide-client`) and not send a tx that fails the check. The zk.money wallet does this. `submit` in `@oxide/oxide-client` proves and sends in one step, so it does not do this check.
+
 The user sends the tx. The recipient, on receiving the notes, runs sync code that performs the same checks the enclave would do on spend, to know that the notes are spendable and not bogus unsigned ones.
 
 ### Signature domain separation
