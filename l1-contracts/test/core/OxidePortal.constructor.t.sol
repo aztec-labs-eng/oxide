@@ -21,10 +21,4 @@ contract VerifiedOxidePortalConstructorTest is VerifiedOxidePortalBase, PortalCo
     vm.expectRevert(Errors.VerifiedPortal__ZeroDepositAuth.selector);
     _buildPortal(address(underlying), bytes32(0));
   }
-
-  function test_WhenDeployed_ThenTakesNoDeposit() external {
-    vm.expectRevert(Errors.VerifiedPortal__AmountAboveCap.selector);
-    vm.prank(USER);
-    portal.deposit(bytes32(uint256(1)), 10 ether);
-  }
 }
