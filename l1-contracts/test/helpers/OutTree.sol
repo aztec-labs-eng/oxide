@@ -63,10 +63,17 @@ library OutTree {
     index = (_upperIndex << _lower.length) | _lowerIndex;
   }
 
+  function fold(bytes32 _leaf, uint256 _index, bytes32[] memory _path) internal pure returns (bytes32 node) {
+    node = _leaf;
+    for (uint256 i = 0; i < _path.length; i++) {
+      node = ((_index >> i) & 1) == 1 ? _hash(_path[i], node) : _hash(node, _path[i]);
+    }
+  }
+
   function _parents(bytes32[] memory _level) private pure returns (bytes32[] memory parents) {
     parents = new bytes32[]((_level.length + 1) / 2);
     for (uint256 i = 0; i + 1 < _level.length; i += 2) {
-      parents[i / 2] = Hash.sha256ToField(bytes.concat(_level[i], _level[i + 1]));
+      parents[i / 2] = _hash(_level[i], _level[i + 1]);
     }
     if (_level.length % 2 == 1) {
       parents[parents.length - 1] = _level[_level.length - 1];
@@ -78,5 +85,9 @@ library OutTree {
     for (uint256 i = 0; i < _checkpointRoots.length; i++) {
       padded[i] = _checkpointRoots[i];
     }
+  }
+
+  function _hash(bytes32 _left, bytes32 _right) private pure returns (bytes32) {
+    return Hash.sha256ToField(bytes.concat(_left, _right));
   }
 }
