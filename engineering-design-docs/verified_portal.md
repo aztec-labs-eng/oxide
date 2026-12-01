@@ -16,7 +16,7 @@ A verified portal is an Oxide portal that takes a deposit only from a depositor 
 
 ## Why
 
-The base portal limits each deposit and the total of deposits, for every depositor alike. A verified portal has a second kind of limit: a user who holds a credential on Aztec can deposit more in one deposit. The credential stays private on Aztec. L1 sees an authorization that names a depositor, a recipient commitment, a cap and a deadline, and no identity.
+The base portal limits each deposit and the total of deposits, for every depositor alike. A verified portal replaces these deposit limits with a cap for each deposit, so that a user who holds a credential on Aztec can deposit more in one deposit. It has no limit on the total of deposits. The credential stays private on Aztec. L1 sees an authorization that names a depositor, a recipient commitment, a cap and a deadline, and no identity.
 
 ## Parts
 
