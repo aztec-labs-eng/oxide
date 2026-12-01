@@ -68,4 +68,7 @@ library Errors {
 
   error PortalFactory__RollupVersionMismatch();
   error PortalFactory__ZeroL2Token();
+
+  error VerifiedPortal__ZeroDepositAuth();
+  error VerifiedPortal__AmountAboveCap();
 }
