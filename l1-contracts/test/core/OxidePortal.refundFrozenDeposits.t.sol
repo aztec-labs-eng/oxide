@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
-import {OxidePortal} from "@core/OxidePortal.sol";
-import {Caps} from "@core/Caps.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
-import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
+import {OxidePortalBase, PortalHarness} from "@test/core/OxidePortalBase.t.sol";
+import {VerifiedOxidePortalBase} from "@test/core/VerifiedOxidePortalBase.t.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
-contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
+abstract contract PortalRefundFrozenDepositsSuite is PortalHarness {
   bytes32 internal constant DEFAULT_SILOED_NULLIFIER = bytes32(uint256(0xC1A1));
 
   function test_GivenPortalIsNotFrozen_WhenRefundFrozenDepositsIsCalled()
@@ -367,3 +366,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
     _refundFrozenDeposits(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
   }
 }
+
+contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase, PortalRefundFrozenDepositsSuite {}
+
+contract VerifiedOxidePortalRefundFrozenDepositsTest is VerifiedOxidePortalBase, PortalRefundFrozenDepositsSuite {}

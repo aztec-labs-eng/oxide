@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
+import {OxidePortalBase, PortalHarness} from "@test/core/OxidePortalBase.t.sol";
+import {VerifiedOxidePortalBase} from "@test/core/VerifiedOxidePortalBase.t.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
-contract OxidePortalFreezeTest is OxidePortalBase {
+abstract contract PortalFreezeSuite is PortalHarness {
   function test_GivenRollupIsCanonical_WhenFreezeIsCalled() external {
     vm.expectRevert(Errors.OxidePortal__RollupStillCanonical.selector);
     vm.prank(USER);
@@ -34,3 +35,7 @@ contract OxidePortalFreezeTest is OxidePortalBase {
     portal.freeze();
   }
 }
+
+contract OxidePortalFreezeTest is OxidePortalBase, PortalFreezeSuite {}
+
+contract VerifiedOxidePortalFreezeTest is VerifiedOxidePortalBase, PortalFreezeSuite {}

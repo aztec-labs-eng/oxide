@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-import {OxidePortal} from "@core/OxidePortal.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
-import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
+import {OxidePortalBase, PortalHarness} from "@test/core/OxidePortalBase.t.sol";
+import {VerifiedOxidePortalBase} from "@test/core/VerifiedOxidePortalBase.t.sol";
 import {Errors as CoreErrors} from "@core/lib/Errors.sol";
 
-contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
+abstract contract PortalWithdrawFrozenSuite is PortalHarness {
   function _freezeFreezeEpoch(uint256 _count) internal {
     _setCheckpoint(4);
     if (_count > 0) {
@@ -178,3 +178,7 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     _withdrawFrozen(p, 2, 0, path, sig);
   }
 }
+
+contract OxidePortalWithdrawFrozenTest is OxidePortalBase, PortalWithdrawFrozenSuite {}
+
+contract VerifiedOxidePortalWithdrawFrozenTest is VerifiedOxidePortalBase, PortalWithdrawFrozenSuite {}

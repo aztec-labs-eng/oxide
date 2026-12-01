@@ -41,7 +41,7 @@ contract OxidePortalDepositTest is OxidePortalBase {
     assertEq(recipientVersion, ROLLUP_VERSION);
     assertEq(contentHash, expectedContentHash);
     assertEq(secretHash, recipientCommitment);
-    assertEq(portal.getCurrentAvailable(), GLOBAL_LIMIT - amount);
+    assertEq(OxidePortal(address(portal)).getCurrentAvailable(), GLOBAL_LIMIT - amount);
     assertEq(portal.$depositMessageIndex(primedKey), primedIndex + 1);
   }
 
