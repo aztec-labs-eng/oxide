@@ -84,6 +84,7 @@ jobs:
               { name: 'e2e: e2e_proof_validation/refund_proofs' },
               { name: 'e2e: e2e_verified_deposit/authorized_deposit' },
               { name: 'e2e: e2e_harness_seams' },
+              { name: 'e2e: e2e_zkpassport_credentials' },
               { name: 'gitleaks scan' },
               // Red when the Noir pin moves a class id or refund circuit vk without `noir-pin-breaking`.
               { name: 'Noir pin gate', rerunsOnLabel: true },

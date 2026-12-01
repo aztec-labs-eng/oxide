@@ -300,6 +300,7 @@ jobs:
           - e2e_proof_validation/refund_proofs
           - e2e_verified_deposit/authorized_deposit
           - e2e_harness_seams
+          - e2e_zkpassport_credentials
     steps:
       - name: Check out the composite action
         # The bootstrapped tree arrives via the tarball below, but the local
