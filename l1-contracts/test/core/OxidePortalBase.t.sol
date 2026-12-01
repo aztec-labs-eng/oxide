@@ -191,6 +191,8 @@ abstract contract PortalHarness is Test {
 
   function _recordDeposit(bytes32 _messageHash, uint256 _messageLeafIndex) internal virtual;
 
+  function _allowDeposit(address _depositor, bytes32 _recipientCommitment, uint256 _amount) internal virtual;
+
   function _freeze() internal {
     _freezePortal(portal);
   }
@@ -636,4 +638,6 @@ abstract contract OxidePortalBase is PortalHarness {
     vm.prank(USER);
     portal.deposit(bytes32(uint256(0xD3905)), 10 ether);
   }
+
+  function _allowDeposit(address, bytes32, uint256) internal override {}
 }

@@ -50,6 +50,10 @@ abstract contract VerifiedOxidePortalBase is PortalHarness {
     portal.deposit(bytes32(uint256(0xD3905)), 10 ether);
   }
 
+  function _allowDeposit(address _depositor, bytes32 _recipientCommitment, uint256 _amount) internal override {
+    _presentAuthorization(_depositor, _recipientCommitment, _amount);
+  }
+
   function _presentAuthorization(address _depositor, bytes32 _recipientCommitment, uint256 _maxAmount) internal {
     uint256 deadline = vm.getBlockTimestamp();
     MessageRootLib.Witness memory witness = _authorize(_depositor, _recipientCommitment, _maxAmount, deadline);

@@ -128,7 +128,6 @@ contract VerifiedOxidePortal is ReentrancyGuardTransient, IVerifiedOxidePortal {
   function deposit(bytes32 _recipientCommitment, uint256 _amount)
     external
     override(IOxidePortal)
-    nonReentrant
     returns (bytes32 key, uint256 index, uint256 creditedAmount)
   {
     require(!$frozen, Errors.OxidePortal__FrozenPortal());
