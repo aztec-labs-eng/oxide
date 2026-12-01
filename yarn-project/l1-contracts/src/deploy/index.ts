@@ -10,3 +10,4 @@ export {
   type DeployPortalFactoryArgs,
   deployPortalFactory,
 } from './deploy_portal_factory.js';
+export { deployVerifiedPortalFactory } from './deploy_verified_portal_factory.js';

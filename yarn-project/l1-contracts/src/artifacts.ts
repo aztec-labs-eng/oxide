@@ -24,5 +24,8 @@ export { ErrorsAbi } from './abis/Errors.js';
 export { ProverSubsidyAbi, ProverSubsidyBytecode } from './abis/ProverSubsidy.js';
 export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
 export { PortalFactoryAbi, PortalFactoryBytecode } from './abis/PortalFactory.js';
+export { VerifiedOxidePortalAbi } from './abis/VerifiedOxidePortal.js';
+export { VerifiedPortalFactoryAbi, VerifiedPortalFactoryBytecode } from './abis/VerifiedPortalFactory.js';
 export { MockRollupAbi, MockRollupBytecode } from './abis/MockRollup.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';
+export { TestDepositorAbi, TestDepositorBytecode } from './abis/TestDepositor.js';
