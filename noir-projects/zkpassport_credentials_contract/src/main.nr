@@ -3,6 +3,7 @@ use aztec::macros::aztec;
 mod credential_note;
 mod identity_claim;
 mod policy;
+mod test;
 
 /// Issues private credentials against zkPassport proofs, and tells an app whether an account holds a credential for a
 /// policy through a given time.
