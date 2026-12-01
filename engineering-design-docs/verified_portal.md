@@ -83,9 +83,9 @@ Aztec puts each L2 to L1 message in a tree. L1 holds the root of that tree in tw
 
 ## Deposit
 
-- The portal checks the full amount against the kept cap. Then it sends the amount to Aztec in parts. Each part is at most the per-transaction cap of the portal, which is the maximum note size of the L2 token. A deposit has at most 16 parts.
+- The portal checks the full amount against the kept cap. Then it sends the amount to Aztec in parts. Each part is at most the note cap of the portal, which is the maximum note amount of the L2 token. A deposit has at most 16 parts.
 - Each part is one deposit message with its own `Deposit` event, and the portal records each one as the base portal does. Thus each part is one whole note for the user, and each part can be refunded after a freeze.
-- The exits keep the per-transaction cap. An authorization does not increase an exit limit.
+- The exits keep the note cap as their limit for each transaction. An authorization does not increase an exit limit.
 
 ## Trust
 
