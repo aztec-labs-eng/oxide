@@ -1,6 +1,6 @@
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
-import { SiblingPath, shaMerkleHash } from '@aztec-labs/foundation/trees';
+import { SiblingPath, computeRootFromSiblingPath, shaMerkleHash } from '@aztec-labs/foundation/trees';
 import { accumulateCheckpointOutHashes, computeCheckpointOutHash } from '@aztec-labs/stdlib/messaging';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
@@ -30,17 +30,6 @@ function messagesInEpoch(messagesInTx: Fr[]): Fr[][][][] {
 /** The root that L1 stores in the log record of checkpoint 11: the epoch tree through its second checkpoint. */
 function outHashOfCheckpoint11(messages: Fr[][][][]): Fr {
   return accumulateCheckpointOutHashes(messages.slice(0, 2).map(computeCheckpointOutHash));
-}
-
-/** The root that `MerkleLib.verifyMembership` computes on L1 from a leaf, its index and its path. */
-function rootFromPath(leaf: Fr, leafIndex: bigint, path: Fr[]): Fr {
-  let node = leaf.toBuffer();
-  let index = leafIndex;
-  for (const sibling of path) {
-    node = index & 1n ? shaMerkleHash(sibling.toBuffer(), node) : shaMerkleHash(node, sibling.toBuffer());
-    index >>= 1n;
-  }
-  return Fr.fromBuffer(node);
 }
 
 function setup(
@@ -86,7 +75,13 @@ describe('computeAuthorizationWitness', () => {
       const { path, leafIndex, ...where } = (await witness)!;
 
       expect(where).toEqual({ fromOutbox: false, checkpointNumber: 11n, epoch: 0n, numCheckpointsInEpoch: 0n });
-      expect(rootFromPath(LEAF, leafIndex, path)).toEqual(outHashOfCheckpoint11(messages));
+      // The root that `MerkleLib.verifyMembership` computes on L1 from the leaf, its index and its path.
+      expect(leafIndex).toBeLessThanOrEqual(0x7fffffffn);
+      const siblings = path.map(sibling => sibling.toBuffer());
+      const root = await computeRootFromSiblingPath(LEAF.toBuffer(), siblings, Number(leafIndex), (l, r) =>
+        Promise.resolve(shaMerkleHash(l, r)),
+      );
+      expect(Fr.fromBuffer(root)).toEqual(outHashOfCheckpoint11(messages));
     },
   );
 
