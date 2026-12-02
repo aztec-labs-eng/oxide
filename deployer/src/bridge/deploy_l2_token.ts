@@ -44,6 +44,30 @@ function tokenImmutablesFromEnv(): TokenImmutables {
   });
 }
 
+export type DeployerAccount = Awaited<ReturnType<typeof deployerAccount>>;
+
+// The L2 account of AZTEC_DEPLOYER_SECRET, which sends every L2 transaction of a bridge run, and the fee it pays with:
+// the sponsored FPC on a local network, else its own fee juice.
+export async function deployerAccount(wallet: EmbeddedWallet, local: boolean) {
+  const secretText = requiredEnv('AZTEC_DEPLOYER_SECRET');
+  requireValue(bytes32.test(secretText), 'AZTEC_DEPLOYER_SECRET must be a 32-byte hex value');
+  const secret = Fr.fromString(secretText);
+  const account = await wallet.createSchnorrInitializerlessAccount(
+    secret,
+    Fr.ZERO,
+    deriveMasterMessageSigningSecretKey(secret),
+  );
+  let fee: { paymentMethod: SponsoredFeePaymentMethod } | undefined;
+  if (local) {
+    const fpc = await getContractInstanceFromInstantiationParams(SponsoredFPCContract.artifact, {
+      salt: new Fr(SPONSORED_FPC_SALT),
+    });
+    await wallet.registerContract(fpc, SponsoredFPCContract.artifact);
+    fee = { paymentMethod: new SponsoredFeePaymentMethod(fpc.address) };
+  }
+  return { account, fee };
+}
+
 // What a run knows about the token of a bridge: its immutables, the current revision of the bridge when it has one,
 // and the L1 chain and the Rollup that the Aztec node must serve.
 export type L2TokenRequest = {
@@ -173,22 +197,7 @@ export async function publishLockedL2Token(request: L2TokenRequest): Promise<Rec
           ? `OxideToken at ${instance.address} has no locked update delay; locking it`
           : `OxideToken is absent at ${instance.address}; publishing it and locking its update delay`,
       );
-      const secretText = requiredEnv('AZTEC_DEPLOYER_SECRET');
-      requireValue(bytes32.test(secretText), 'AZTEC_DEPLOYER_SECRET must be a 32-byte hex value');
-      const secret = Fr.fromString(secretText);
-      const account = await wallet.createSchnorrInitializerlessAccount(
-        secret,
-        Fr.ZERO,
-        deriveMasterMessageSigningSecretKey(secret),
-      );
-      let fee;
-      if (local) {
-        const fpc = await getContractInstanceFromInstantiationParams(SponsoredFPCContract.artifact, {
-          salt: new Fr(SPONSORED_FPC_SALT),
-        });
-        await wallet.registerContract(fpc, SponsoredFPCContract.artifact);
-        fee = { paymentMethod: new SponsoredFeePaymentMethod(fpc.address) };
-      }
+      const { account, fee } = await deployerAccount(wallet, local);
       const lock = lockUpdateDelay();
       const { receipt } = await (published ? lock : new BatchCall(wallet, [publish, lock])).send({
         from: account.address,

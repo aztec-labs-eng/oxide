@@ -1,0 +1,125 @@
+# Verified portal module: the VerifiedPortalFactory and the Portal of one verified bridge. The factory uses the
+# TeeRegistry and the refund verifiers of the bridge factory, so the fleet of that factory serves this Portal too. The
+# Portal takes a deposit only after an authorization from its DepositAuth on the L2. The factory fixes the Portal
+# address from the underlying token, the cap and the DepositAuth. The root gives that address and the runtime hash of
+# the Portal, and Etherplan verifies both after the call and before a consumer of the Portal signs.
+
+mixer = var.mixer
+
+resource "external" "underlying" {
+  address = var.underlyingAddress
+  code_hash = var.underlyingCodeHash
+}
+
+resource "contract" "portalFactory" {
+  artifact = "../../../dist/l1_contracts/artifacts/VerifiedPortalFactory.sol/VerifiedPortalFactory.json"
+  source = "src/core/VerifiedPortalFactory.sol"
+  name = "VerifiedPortalFactory"
+  salt = derive
+  args = [
+    var.owner,
+    var.teeRegistry,
+    var.registryAddress,
+    var.rollupVersion,
+    [var.frozenNotesRefundVerifier, var.frozenDepositsRefundVerifier, var.unprocessedDepositRefundVerifier],
+  ]
+}
+
+resource "check" "portalFactoryState" {
+  target = contracts.portalFactory
+  owner = var.owner
+  TEE_REGISTRY = var.teeRegistry
+  REGISTRY = var.registryAddress
+  ROLLUP_VERSION = var.rollupVersion
+  FROZEN_NOTES_REFUND_VERIFIER = var.frozenNotesRefundVerifier
+  FROZEN_DEPOSITS_REFUND_VERIFIER = var.frozenDepositsRefundVerifier
+  UNPROCESSED_DEPOSIT_REFUND_VERIFIER = var.unprocessedDepositRefundVerifier
+}
+
+# The getter of the call's check is a function of the Portal, which the VerifiedPortalFactory ABI does not have. An
+# ABI on a call replaces the ABI of its target, so this one has the method and the getter.
+resource "call" "deployPortal" {
+  signer_role = "portalOwner"
+  target = contracts.portalFactory
+  method = "deployPortal"
+  args = [externals.underlying.address, var.l2Token, var.txAmountCap, var.depositAuth]
+  owner_only = true
+  abi = [
+    { type = "function", name = "deployPortal", stateMutability = "nonpayable", inputs = [
+      { name = "_underlying", type = "address" },
+      { name = "_l2Token", type = "bytes32" },
+      { name = "_txAmountCap", type = "uint128" },
+      { name = "_depositAuth", type = "bytes32" },
+    ], outputs = [{ name = "portal", type = "address" }] },
+    { type = "function", name = "L2_TOKEN", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "bytes32" }] },
+  ]
+}
+
+resource "check" "deployPortalResult" {
+  target = calls.deployPortal
+  address = var.portal
+  getter = "L2_TOKEN"
+  before_absent = true
+  equals = var.l2Token
+}
+
+resource "contract" "portal" {
+  artifact = "../../../dist/l1_contracts/artifacts/VerifiedOxidePortal.sol/VerifiedOxidePortal.json"
+  source = "src/core/VerifiedOxidePortal.sol"
+  name = "VerifiedOxidePortal"
+  address = var.portal
+  code_hash = var.portalCodeHash
+  created_by = calls.deployPortal
+}
+
+resource "check" "portalState" {
+  target = contracts.portal
+  UNDERLYING = externals.underlying.address
+  REGISTRY = var.registryAddress
+  ROLLUP = var.rollup
+  INBOX = var.inbox
+  OUTBOX = var.outbox
+  ROLLUP_VERSION = var.rollupVersion
+  TEE_REGISTRY = var.teeRegistry
+  FROZEN_NOTES_REFUND_VERIFIER = var.frozenNotesRefundVerifier
+  FROZEN_DEPOSITS_REFUND_VERIFIER = var.frozenDepositsRefundVerifier
+  UNPROCESSED_DEPOSIT_REFUND_VERIFIER = var.unprocessedDepositRefundVerifier
+  L2_TOKEN = var.l2Token
+  TX_AMOUNT_CAP = var.txAmountCap
+  DEPOSIT_AUTH = var.depositAuth
+}
+
+# Outputs
+
+output "portalFactory" {
+  value = contracts.portalFactory.address
+}
+
+# A reference to the Portal waits for its verification, because a call creates it.
+output "portal" {
+  value = contracts.portal.address
+}
+
+# The constructor stores each verifier and does not call it. It calls ROLLUP_VERSION() on the TeeRegistry, so the root
+# gives the TeeRegistry through an output that waits for it.
+
+execution_assumptions = [
+  {
+    consumer = contracts.portalFactory
+    location = "args[4][0]"
+    reference = var.frozenNotesRefundVerifier
+    reason = "VerifiedPortalFactory.sol: the constructor stores FROZEN_NOTES_REFUND_VERIFIER."
+  },
+  {
+    consumer = contracts.portalFactory
+    location = "args[4][1]"
+    reference = var.frozenDepositsRefundVerifier
+    reason = "VerifiedPortalFactory.sol: the constructor stores FROZEN_DEPOSITS_REFUND_VERIFIER."
+  },
+  {
+    consumer = contracts.portalFactory
+    location = "args[4][2]"
+    reference = var.unprocessedDepositRefundVerifier
+    reason = "VerifiedPortalFactory.sol: the constructor stores UNPROCESSED_DEPOSIT_REFUND_VERIFIER."
+  },
+]

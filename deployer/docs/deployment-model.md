@@ -33,6 +33,15 @@ The gadgets of a bridge, such as the FPC funder and the withdrawal executors and
 
 The Portal of a new bridge comes from the PortalFactory, so the run measures its runtime hash on a fork of the L1 before it signs. The deployment root does not use a fork when its completed state has each Portal at the same address. It then takes the hashes from that state, and Etherplan compares the live code with them.
 
+### Verified bridges
+
+A verified bridge takes a deposit only after an authorization from its DepositAuth contract on the L2 (see [verified_portal.md](../../engineering-design-docs/verified_portal.md)). Its seed has a `verification` section in place of the Portal limits `rate` and `globalLimit`: the policy of the credentials that a user needs, and the largest amount of one authorization. A verified bridge has these parts:
+
+- Its own VerifiedPortalFactory, on the TeeRegistry and the refund verifiers of the bridge factory. The fleet of the bridge factory serves it too. The verifiedPortal module of the root deploys the factory and the Portal, and the verifiedBridge module deploys the periphery of a bridge.
+- A ZkPassportCredentials contract with one policy, and a DepositAuth contract with one tier: a credential of that policy, with its limit at the Portal. The L2 deployer account owns both. The run publishes them before the L2 token, because the Portal address commits to the DepositAuth address. Nothing changes or removes a policy, a tier or a limit.
+
+A verified bridge is a bridge with another key. It does not replace the Portal of a plain bridge.
+
 ## Records
 
 Every unit deploy ends with a record: a small JSON file that says what was
@@ -66,7 +75,7 @@ A record names the records it was built on. Those are its links.
 | Unit | Fixed for the life of its ID | Links |
 | --- | --- | --- |
 | Bridge factory | Seed `deployment` values, L1 chain, L2 rollup version, owner, PCR0, TeeRegistry, PortalFactory, verifiers, CertManager and NitroValidator | None |
-| Bridge | Seed `deployment` values, L1 chain, L2 rollup version, Portal, L2 token and the contracts the Portal binds | Bridge factory: any revision, fixed |
+| Bridge | Seed `deployment` values, L1 chain, L2 rollup version, Portal, L2 token and the contracts the Portal binds; for a verified bridge, also its VerifiedPortalFactory and its L2 contracts | Bridge factory: any revision, fixed |
 | Fleet | Its bridge factory | Bridge factory: any revision, fixed |
 | Deployment | One unkeyed bridge, or each bridge of a key once added | Exact revision of every unit it groups |
 
@@ -93,6 +102,7 @@ https://<domain>/v<major>/<environment>/
 
 - Schema 5: each deployment lists its bridges, one for each Portal. The bridge holds the Portal's fields and its key; the deployment holds the fields its bridges share.
 - Each deployment names `portalOwner`, the owner of its PortalFactory. Each bridge names `portalCodeHash`, the runtime code hash of its Portal, `underlyingCodeHash`, the runtime code hash of its underlying token, and `l2TokenImmutables`, the immutables of its L2 token. A root in another repository that reuses a Portal reads these values from `bridges/releases.json`.
+- A verified bridge also names `verification`: its VerifiedPortalFactory, its DepositAuth and ZkPassportCredentials contracts, the policy and the tier of its credentials, and the limit of one authorization. A wallet reads them to ask for a credential and an authorization.
 - Before the split, the bridges file listed the bridge view of each app deployment, under the ID and the label of the app. These views stay as history, and they keep their labels. A new bridge deployment gets the next version label after the highest label in the file, so labels never collide. A bridge deployment cannot take the ID of an app view, and it cannot take the ID of backfilled history (`legacySource`), which is labelled by its ID.
 - A deployment can gain bridges but never lose one or change one under its key. A new bridge for a key is a new deployment. Clients use the latest deployment for deposits; the earlier ones stay listed for withdrawals and refunds.
 - A new revision of a deployment replaces its object in each public file. The object keeps the earlier values in `revisions`, oldest first. Each revision holds the `updatedAt` and `gitSha` of the replaced object and the values that the new revision overwrote or removed, in the shape of the entry. A changed bridge holds its `bridgeId`, and its `key` when it has one. Added values are not recorded.

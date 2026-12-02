@@ -75,6 +75,8 @@ unchanged: [bfc-v1, flt-v5, the other bridges]
 
 Rerun Deploy Oxide with the same tag and `bridges=dai,susds,usdc`.
 
+A verified bridge for a token is a new token in the same way: a seed with a `verification` section, under a new key. It can use the underlying token of a plain bridge, and the plain bridge keeps its Portal. The run also publishes the L2 contracts of the verified bridge, so it needs the L2 deployer secret, as for an L2 token.
+
 ## A fixed bridge value of a token
 
 A bridge is one Portal from its bridge factory. A new value in a bridge seed's `deployment` or `token` section, such as a higher deposit limit, needs a new bridge for that key. A bridge cannot leave a deployment, so this is a new deployment too.

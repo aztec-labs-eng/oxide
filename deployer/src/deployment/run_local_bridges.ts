@@ -195,7 +195,7 @@ export async function runLocalBridges(args: string[]): Promise<void> {
         // (oxide-client's readOxideTokenImmutables).
         token: { name, symbol, decimals: 18 },
       };
-      const { portal } = portalBinding(addresses, document.deployment);
+      const { portal } = portalBinding(addresses, { underlyingAddress: underlying, ...caps });
       const token = await publishLockedL2Token({
         immutables: parseTokenImmutables({
           portal,

@@ -2,7 +2,7 @@ import { type ParsedSpec, type PreparedResource, loadArtifacts, loadProject, pre
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { portalBinding } from '../bridge/portal_binding.js';
+import { portalBinding, verifiedPortalBinding } from '../bridge/portal_binding.js';
 import { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
 import { bridgeFactoryInputs } from '../bridge_factory/prepare_bridge_factory_inputs.js';
@@ -116,29 +116,51 @@ export function requireRootPredictions(
     );
     addresses[name] = resource.address;
   }
+  const factory = {
+    ...common,
+    portalFactory: addresses.portalFactory!,
+    teeRegistry: addresses.teeRegistry!,
+    frozenNotesVerifier: addresses.frozenNotesVerifier!,
+    frozenDepositsVerifier: addresses.frozenDepositsVerifier!,
+    unprocessedDepositVerifier: addresses.unprocessedDepositVerifier!,
+  };
   const portals = record(bindings.bridges, 'Portal predictions');
-  for (const instance of spec.modules!.instances.filter(item => item.path[0] === 'portal')) {
+  for (const instance of spec.modules!.instances.filter(item =>
+    ['portal', 'verifiedPortal'].includes(String(item.path[0])),
+  )) {
     const key = (instance.path[1] as { key: string }).key;
     const binding = record(portals[key], `Portal prediction ${key}`);
     const call = resources.find(item => item.id === instance.resources.call!.deployPortal)!;
     requireValue(call.kind === 'call', `missing Portal call ${key}`);
-    const caps = call.args[2] as string[];
-    const predicted = portalBinding(
-      {
-        ...common,
-        portalFactory: addresses.portalFactory!,
-        teeRegistry: addresses.teeRegistry!,
-        frozenNotesVerifier: addresses.frozenNotesVerifier!,
-        frozenDepositsVerifier: addresses.frozenDepositsVerifier!,
-        unprocessedDepositVerifier: addresses.unprocessedDepositVerifier!,
-      },
-      {
+    let predicted: { portal: string; initcodeHash: string };
+    if (instance.path[0] === 'portal') {
+      const caps = call.args[2] as string[];
+      predicted = portalBinding(factory, {
         underlyingAddress: String(call.args[0]),
         txAmountCap: String(caps[0]),
         rate: String(caps[1]),
         globalLimit: String(caps[2]),
-      },
-    );
+      });
+    } else {
+      // The VerifiedPortalFactory of the bridge must be the one that the bindings predicted.
+      const portalFactory = resources.find(item => item.id === instance.resources.contract!.portalFactory)!;
+      const expected = record(
+        record(binding.verification, `verification of ${key}`).portalFactory,
+        `VerifiedPortalFactory prediction of ${key}`,
+      );
+      requireValue(
+        portalFactory.kind === 'contract' &&
+          portalFactory.address.toLowerCase() === String(expected.address).toLowerCase() &&
+          portalFactory.salt?.toLowerCase() === String(expected.salt).toLowerCase() &&
+          portalFactory.initcodeHash?.toLowerCase() === String(expected.initcodeHash).toLowerCase(),
+        `VerifiedPortalFactory of ${key} differs from its prediction`,
+      );
+      predicted = verifiedPortalBinding(
+        { ...factory, portalFactory: portalFactory.address },
+        { underlyingAddress: String(call.args[0]), txAmountCap: String(call.args[2]) },
+        String(call.args[3]),
+      );
+    }
     requireValue(
       predicted.portal.toLowerCase() === String(binding.portal).toLowerCase() &&
         predicted.initcodeHash.toLowerCase() === String(binding.portalInitcodeHash).toLowerCase(),
@@ -172,11 +194,14 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     requireValue(Object.hasOwn(portals, key), `missing Portal bindings for ${key}`);
     bridges[key] = await bridgeInputs(environment, id, factoryId, common, portals[key], store, teeRegistry);
   }
+  const variables = (verified: boolean) =>
+    Object.fromEntries(
+      Object.entries(bridges)
+        .filter(([, bridge]) => bridge.verified === verified)
+        .map(([key, bridge]) => [key, bridge.variables]),
+    );
   return {
-    variables: {
-      ...common,
-      bridges: Object.fromEntries(Object.entries(bridges).map(([key, bridge]) => [key, bridge.variables])),
-    },
+    variables: { ...common, bridges: variables(false), verifiedBridges: variables(true) },
     common,
     evidence: {
       environment,

@@ -9,6 +9,8 @@ import {
   parseSeedDocument,
   parseSeedFile,
   readSeedDocument,
+  isVerifiedSeed,
+  plainSeed,
   readSeedFile,
   withBridgeFactory,
 } from '../bridge/parse_bridge_seed.js';
@@ -80,6 +82,7 @@ const publishedFields = [
   'txAmountCap',
   'rate',
   'globalLimit',
+  'verification',
   'withdrawalSubsidyEnabled',
   'withdrawalPriceFeedAddress',
   'withdrawalPriceFeedCodeHash',
@@ -196,4 +199,41 @@ test('a bridge keeps the bridge factory of its current revision, and a new bridg
   assert.equal(runBridgeFactory(store, 'brg-v2', 'bfc-v2'), 'bfc-v2');
   assert.throws(() => runBridgeFactory(store, 'brg-v2', undefined), /has no revision; give its bridge factory/);
   assert.throws(() => runBridgeFactory(store, 'brg-v2', 'BFC_V2'), /lowercase DNS label/);
+});
+
+test('a verified bridge seed has the L2 verification in place of the Portal limits', () => {
+  const source = JSON.parse(
+    readFileSync(path.join(root, 'environments/deployments/seeds/v6-staging/bridges/brg-vtst-v6b.json'), 'utf8'),
+  );
+  const parse = (deployment: Record<string, unknown>) =>
+    parseSeedDocument({ ...source, deployment: { ...deployment, bridgeFactory: 'bfc-v1' } });
+  const verified = parse(source.deployment).deployment;
+  assert.ok(isVerifiedSeed(verified));
+  assert.throws(() => plainSeed(verified), /is a verified bridge/);
+  const { verification } = source.deployment;
+  const policy = (change: Record<string, unknown>) => ({
+    ...source.deployment,
+    verification: { ...verification, policy: { ...verification.policy, ...change } },
+  });
+  for (const [deployment, error] of [
+    [{ ...source.deployment, rate: '1', globalLimit: '1' }, /must not carry: rate, globalLimit/],
+    [{ ...source.deployment, withdrawalFee: '1' }, /must not carry: withdrawalFee/],
+    [policy({ excludedCountries: [] }), /excludedCountries must be 1 to 16/],
+    [policy({ excludedCountries: ['RUS', 'PRK'] }), /excludedCountries must be 1 to 16/],
+    [policy({ excludedCountries: ['prk'] }), /excludedCountries must be 1 to 16/],
+    [
+      policy({ excludedCountries: Array.from({ length: 17 }, (_, i) => `A${String.fromCharCode(65 + i)}A`) }),
+      /1 to 16/,
+    ],
+    [policy({ duration: '0' }), /duration is out of range/],
+    [policy({ bindingPeriod: (2n ** 64n).toString() }), /bindingPeriod is out of range/],
+    [policy({ enforceUniqueness: 'true' }), /invalid verification.policy.enforceUniqueness/],
+    [policy({ extra: '1' }), /verification.policy must contain/],
+    [{ ...source.deployment, verification: { ...verification, depositLimit: '0' } }, /depositLimit is out of range/],
+    [{ ...source.deployment, verification: { policy: verification.policy } }, /must contain policy and depositLimit/],
+  ] as const)
+    assert.throws(() => parse(deployment), error, JSON.stringify(deployment));
+  // A binding period of 0 never ends.
+  const unbound = parse(policy({ bindingPeriod: '0' })).deployment;
+  assert.ok(isVerifiedSeed(unbound) && unbound.verification.policy.bindingPeriod === '0');
 });

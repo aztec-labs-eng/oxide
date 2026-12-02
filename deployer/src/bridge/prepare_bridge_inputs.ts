@@ -6,8 +6,16 @@ import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { type Store, readCurrent } from '../lib/unit_record.js';
 import { bridgeUnit } from './bridge_receipt.js';
 import { localNetwork, recordedL2Token, verifyCheckpointedL2Token } from './check_checkpointed_l2_token.js';
-import { type BridgeSeedDocument, deploymentSeedSha256, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
+import {
+  type BridgeSeedDocument,
+  deploymentSeedSha256,
+  isVerifiedSeed,
+  parseSeed,
+  plainSeed,
+  readSeedDocument,
+} from './parse_bridge_seed.js';
 import { builtTokenArtifact, parseTokenImmutables, predictTokenInstance } from './token_immutables.js';
+import { parseVerificationDeployment, verifyPublishedVerification } from './verification.js';
 
 // The address PortalFactory.predictPortalAddress gives for an underlying token and the Portal caps. It does not
 // depend on the L2 token, so the token can commit to it before the Portal exists.
@@ -27,6 +35,29 @@ export function predictPortalAddress(
     rpc,
   ]).stdout.trim();
   if (!/^0x[a-fA-F0-9]{40}$/.test(result)) throw new Error(`PortalFactory returned an invalid Portal: ${result}`);
+  return result;
+}
+
+// The address VerifiedPortalFactory.predictPortalAddress gives for an underlying token, the cap and the DepositAuth.
+export function predictVerifiedPortalAddress(
+  portalFactory: string,
+  underlying: string,
+  txAmountCap: string,
+  verification: { depositAuth: { address: string } },
+  rpc = l1Rpc(),
+): string {
+  const result = run('cast', [
+    'call',
+    portalFactory,
+    'predictPortalAddress(address,uint128,bytes32)(address)',
+    underlying,
+    txAmountCap,
+    verification.depositAuth.address,
+    '--rpc-url',
+    rpc,
+  ]).stdout.trim();
+  if (!/^0x[a-fA-F0-9]{40}$/.test(result))
+    throw new Error(`VerifiedPortalFactory returned an invalid Portal: ${result}`);
   return result;
 }
 
@@ -52,7 +83,7 @@ export function bridgeVariables(
   document: BridgeSeedDocument,
   binding: { portal: string; portalCodeHash: string; l2Token: string },
 ) {
-  const seed = document.deployment;
+  const seed = plainSeed(document.deployment, `bridge ${id}`);
   return {
     mixer: etherplanMixer(environment, 'bridge', id),
     underlyingAddress: seed.underlyingAddress,
@@ -63,6 +94,30 @@ export function bridgeVariables(
     txAmountCap: seed.txAmountCap,
     rate: seed.rate,
     globalLimit: seed.globalLimit,
+    subsidyPolicyEnabled: true,
+    subsidyPerProverClaim: document.policies.pricing.subsidyPerProverClaim,
+  };
+}
+
+// The root variables of one verified bridge: the inputs of its verifiedPortal and verifiedBridge modules. `binding`
+// also gives the DepositAuth that the Portal takes authorizations from.
+export function verifiedBridgeVariables(
+  environment: string,
+  id: string,
+  document: BridgeSeedDocument,
+  binding: { portal: string; portalCodeHash: string; l2Token: string; depositAuth: string },
+) {
+  const seed = document.deployment;
+  requireValue(isVerifiedSeed(seed), `bridge ${id} is not a verified bridge`);
+  return {
+    mixer: etherplanMixer(environment, 'bridge', id),
+    underlyingAddress: seed.underlyingAddress,
+    underlyingCodeHash: seed.underlyingCodeHash,
+    portal: binding.portal,
+    portalCodeHash: binding.portalCodeHash,
+    l2Token: binding.l2Token,
+    depositAuth: binding.depositAuth,
+    txAmountCap: seed.txAmountCap,
     subsidyPolicyEnabled: true,
     subsidyPerProverClaim: document.policies.pricing.subsidyPerProverClaim,
   };
@@ -107,6 +162,25 @@ export async function bridgeInputs(
     { token: l2Token, classId, immutables, chainId: String(common.chainId), rollup: common.rollup },
     localNetwork(),
   );
+  // A verified bridge also needs its L2 contracts published at the checkpointed tip, as the bindings recorded them, and
+  // the Portal it binds must take authorizations from that DepositAuth.
+  const { portalFactory: _factory, ...recorded } = record(portalInputs.verification ?? {}, `${id} verification`);
+  const verification = isVerifiedSeed(seed) ? parseVerificationDeployment(recorded, `${id} verification`) : undefined;
+  requireValue(
+    verification
+      ? verification.depositLimit === (isVerifiedSeed(seed) && seed.verification.depositLimit)
+      : portalInputs.verification === undefined,
+    `the L2 verification of ${id} differs from its seed`,
+  );
+  if (verification) {
+    requireValue(
+      await verifyPublishedVerification(
+        deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL')),
+        verification,
+      ),
+      `the L2 contracts of ${id} are not published at the checkpointed tip`,
+    );
+  }
   const seedSha256 = deploymentSeedSha256(document);
   const current = readCurrent(store, bridgeUnit, id);
   if (current) {
@@ -122,7 +196,15 @@ export async function bridgeInputs(
   return {
     id,
     document,
-    variables: bridgeVariables(environment, id, document, { portal, portalCodeHash, l2Token }),
+    variables: verification
+      ? verifiedBridgeVariables(environment, id, document, {
+          portal,
+          portalCodeHash,
+          l2Token,
+          depositAuth: verification.depositAuth.address,
+        })
+      : bridgeVariables(environment, id, document, { portal, portalCodeHash, l2Token }),
+    verified: verification !== undefined,
     evidence: {
       id,
       seedSha256,
@@ -130,6 +212,7 @@ export async function bridgeInputs(
       token: document.token,
       l2Deployment,
       checkpoint,
+      ...(verification ? { verification } : {}),
     },
   };
 }

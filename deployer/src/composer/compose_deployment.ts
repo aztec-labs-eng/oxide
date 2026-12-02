@@ -5,9 +5,10 @@ import path from 'node:path';
 
 import { type BridgeReceipt, bridgeUnit, readBridge, requireBridgeFactory } from '../bridge/bridge_receipt.js';
 import { expectedL2Token, verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
-import { type BridgeSeed, parseSeed } from '../bridge/parse_bridge_seed.js';
-import { predictPortalAddress } from '../bridge/prepare_bridge_inputs.js';
+import { type BridgeSeed, parseSeed, plainSeed } from '../bridge/parse_bridge_seed.js';
+import { predictPortalAddress, predictVerifiedPortalAddress } from '../bridge/prepare_bridge_inputs.js';
 import { type TokenImmutables } from '../bridge/token_immutables.js';
+import { verifyPublishedVerification } from '../bridge/verification.js';
 import { type BridgeFactoryRecord, bridgeFactoryUnit } from '../bridge_factory/bridge_factory_receipt.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import {
@@ -78,6 +79,17 @@ export type BridgeFields = {
   frozenNotesRefundVkSha256: string;
   frozenDepositsRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
+  // Only a verified bridge has it: the VerifiedPortalFactory that deployed its Portal, and the L2 contracts that
+  // authorize a deposit at the Portal. A wallet asks ZkPassportCredentials for a credential of `policyId`, and then
+  // asks DepositAuth for an authorization in `tier`, up to `depositLimit`.
+  verification?: {
+    portalFactory: string;
+    depositAuth: string;
+    credentials: string;
+    policyId: number;
+    tier: number;
+    depositLimit: string;
+  };
 };
 
 // A deployment: its bridges and the fields they share, which are the bridge factory, its L2 and the fleet that serves
@@ -290,6 +302,16 @@ function bridgeFields(item: BridgeRecords): BridgeFields {
     frozenNotesRefundVkSha256: bridge.frozenNotesRefundVkSha256,
     frozenDepositsRefundVkSha256: bridge.frozenDepositsRefundVkSha256,
     unprocessedDepositRefundVkSha256: bridge.unprocessedDepositRefundVkSha256,
+    ...(bridge.verification && {
+      verification: {
+        portalFactory: bridge.portalFactory,
+        depositAuth: bridge.verification.depositAuth.address,
+        credentials: bridge.verification.credentials.address,
+        policyId: bridge.verification.policyId,
+        tier: bridge.verification.tier,
+        depositLimit: bridge.verification.depositLimit,
+      },
+    }),
   };
 }
 
@@ -463,16 +485,56 @@ async function liveBridge(
   const l2 = registryL2(chain.registryAddress, bridge.rollupVersion, rpc);
   requireEqual(l2.rollup, bridge.rollup, 'Registry rollup for the bridge rollup version');
   // The bridge factory's contracts run the code it recorded.
-  const { teeRegistry, portalFactory } = bridgeFactory;
-  requireEqual(cast(rpc, ['codehash', teeRegistry]), bridgeFactory.teeRegistryDeployment.codeHash, 'TeeRegistry code hash');
+  const { teeRegistry } = bridgeFactory;
+  requireEqual(
+    cast(rpc, ['codehash', teeRegistry]),
+    bridgeFactory.teeRegistryDeployment.codeHash,
+    'TeeRegistry code hash',
+  );
+  const portalFactory = bridge.portalFactory;
+  const verification = bridge.verification;
   requireEqual(
     cast(rpc, ['codehash', portalFactory]),
-    bridgeFactory.portalFactoryDeployment.codeHash,
+    verification ? verification.portalFactoryDeployment.codeHash : bridgeFactory.portalFactoryDeployment.codeHash,
     'PortalFactory code hash',
   );
   // The PortalFactory creates the Portal at the address it predicts for the underlying token and the caps, so code
-  // at that address is the Portal of this factory.
-  requireEqual(predictPortalAddress(portalFactory, seed.underlyingAddress, seed, rpc), portal, 'predicted Portal');
+  // at that address is the Portal of this factory. A VerifiedPortalFactory predicts it for the underlying token, the
+  // cap and the DepositAuth, and it binds the TeeRegistry and the refund verifiers of the bridge factory.
+  let terms: [string, unknown, string][];
+  if (verification) {
+    requireEqual(
+      predictVerifiedPortalAddress(portalFactory, seed.underlyingAddress, bridge.txAmountCap, verification, rpc),
+      portal,
+      'predicted Portal',
+    );
+    for (const [signature, expected, name] of [
+      ['owner()(address)', bridgeFactory.owner, 'VerifiedPortalFactory owner'],
+      ['TEE_REGISTRY()(address)', teeRegistry, 'VerifiedPortalFactory TeeRegistry'],
+      ['REGISTRY()(address)', chain.registryAddress, 'VerifiedPortalFactory Registry'],
+      ['ROLLUP_VERSION()(uint256)', bridge.rollupVersion, 'VerifiedPortalFactory rollup version'],
+      ['FROZEN_NOTES_REFUND_VERIFIER()(address)', bridge.frozenNotesRefundVerifier, 'factory frozen-notes verifier'],
+      [
+        'FROZEN_DEPOSITS_REFUND_VERIFIER()(address)',
+        bridge.frozenDepositsRefundVerifier,
+        'factory frozen-deposit verifier',
+      ],
+      [
+        'UNPROCESSED_DEPOSIT_REFUND_VERIFIER()(address)',
+        bridge.unprocessedDepositRefundVerifier,
+        'factory unprocessed-deposit verifier',
+      ],
+    ] as [string, unknown, string][])
+      requireEqual(value(call(rpc, portalFactory, signature)), expected, name);
+    terms = [['DEPOSIT_AUTH()(bytes32)', verification.depositAuth.address, 'Portal DepositAuth']];
+  } else {
+    const caps = plainSeed(seed);
+    requireEqual(predictPortalAddress(portalFactory, seed.underlyingAddress, caps, rpc), portal, 'predicted Portal');
+    terms = [
+      ['RATE()(uint256)', caps.rate, 'Portal rate'],
+      ['GLOBAL_LIMIT()(uint256)', caps.globalLimit, 'Portal global limit'],
+    ];
+  }
   requireEqual(cast(rpc, ['codehash', portal]), bridge.portalDeployment.codeHash, 'Portal code hash');
   for (const [signature, expected, name] of [
     ['TEE_REGISTRY()(address)', teeRegistry, 'Portal TeeRegistry'],
@@ -491,8 +553,7 @@ async function liveBridge(
       'unprocessed-deposit verifier',
     ],
     ['TX_AMOUNT_CAP()(uint128)', bridge.txAmountCap, 'Portal transaction amount cap'],
-    ['RATE()(uint256)', seed.rate, 'Portal rate'],
-    ['GLOBAL_LIMIT()(uint256)', seed.globalLimit, 'Portal global limit'],
+    ...terms,
   ] as [string, unknown, string][])
     requireEqual(value(call(rpc, portal, signature)), expected, name);
   // The prover subsidy this bridge revision names runs the code it recorded and points at this Portal.
@@ -503,6 +564,12 @@ async function liveBridge(
   );
   requireEqual(call(rpc, bridge.proverSubsidy, 'PORTAL()(address)'), portal, 'ProverSubsidy PORTAL');
   await verifyCheckpointedL2Token(node, expectedL2Token(bridge));
+  // The L2 contracts of a verified bridge are published at the checkpointed tip as the bridge recorded them.
+  if (verification)
+    requireValue(
+      await verifyPublishedVerification(node, verification),
+      `the L2 contracts of verified bridge ${bridge.id} are not published at the checkpointed tip`,
+    );
 
   if (call(rpc, portal, '$frozen()(bool)') === 'true') warnings.push(`portal-frozen:${bridge.id}`);
   const canonical = call(rpc, chain.registryAddress, 'getCanonicalRollup()(address)');

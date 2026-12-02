@@ -15,7 +15,13 @@ type Factory = {
   unprocessedDepositVerifier: string;
 };
 type Caps = { txAmountCap: string; rate: string; globalLimit: string };
-export type PortalBinding = Caps & { portalFactory: string; portal: string; underlying: string; l2Token: string };
+// The terms of a Portal of a PortalFactory, with its caps, or of a Portal of a VerifiedPortalFactory, with its cap and
+// its DepositAuth.
+export type PortalTerms = { portalFactory: string; underlying: string } & (
+  | Caps
+  | { txAmountCap: string; depositAuth: string }
+);
+export type PortalBinding = PortalTerms & { portal: string; l2Token: string };
 
 const portalEvent = [
   {
@@ -39,21 +45,54 @@ const portalEvent = [
   },
 ] as const;
 
+const verifiedPortalEvent = [
+  {
+    type: 'event',
+    name: 'PortalDeployed',
+    inputs: [
+      { name: 'portal', type: 'address', indexed: true },
+      { name: 'underlying', type: 'address', indexed: true },
+      { name: 'l2Token', type: 'bytes32', indexed: false },
+      { name: 'txAmountCap', type: 'uint128', indexed: false },
+      { name: 'depositAuth', type: 'bytes32', indexed: false },
+    ],
+  },
+] as const;
+
+function initcode(name: 'OxidePortal' | 'VerifiedOxidePortal', args: unknown[]): Hex {
+  const file = path.join(root, `dist/l1_contracts/artifacts/${name}.sol/${name}.json`);
+  const artifact = record(parseJson(readFileSync(file), file), file);
+  const bytecode = record(artifact.bytecode, `${name} bytecode`);
+  requireValue(
+    Object.keys(record(bytecode.linkReferences ?? {}, `${name} links`)).length === 0,
+    `${name} needs linked libraries`,
+  );
+  requireValue(Array.isArray(artifact.abi), `${name} artifact has no ABI`);
+  return encodeDeployData({
+    abi: artifact.abi as Abi,
+    bytecode: stringField(bytecode.object, `${name} init code`, /^0x(?:[a-fA-F0-9]{2})+$/) as Hex,
+    args,
+  });
+}
+
+function create2(factory: string, code: Hex) {
+  return {
+    portal: getContractAddress({
+      opcode: 'CREATE2',
+      from: factory as Hex,
+      salt: `0x${'00'.repeat(32)}`,
+      bytecode: code,
+    }),
+    initcodeHash: keccak256(code),
+  };
+}
+
 // PortalFactory uses this init code and a zero salt. The L2 token is read during creation, so it does not change
 // the address. Etherplan owns the factory addresses; this calculation only follows PortalFactory's CREATE2.
 export function portalBinding(factory: Factory, seed: Caps & { underlyingAddress: string }) {
-  const file = path.join(root, 'dist/l1_contracts/artifacts/OxidePortal.sol/OxidePortal.json');
-  const artifact = record(parseJson(readFileSync(file), file), file);
-  const bytecode = record(artifact.bytecode, 'OxidePortal bytecode');
-  requireValue(
-    Object.keys(record(bytecode.linkReferences ?? {}, 'OxidePortal links')).length === 0,
-    'OxidePortal needs linked libraries',
-  );
-  requireValue(Array.isArray(artifact.abi), 'OxidePortal artifact has no ABI');
-  const initcode = encodeDeployData({
-    abi: artifact.abi as Abi,
-    bytecode: stringField(bytecode.object, 'OxidePortal init code', /^0x(?:[a-fA-F0-9]{2})+$/) as Hex,
-    args: [
+  return create2(
+    factory.portalFactory,
+    initcode('OxidePortal', [
       factory.teeRegistry,
       seed.underlyingAddress,
       factory.registryAddress,
@@ -62,17 +101,33 @@ export function portalBinding(factory: Factory, seed: Caps & { underlyingAddress
       BigInt(seed.txAmountCap),
       BigInt(seed.rate),
       BigInt(seed.globalLimit),
-    ],
-  });
-  return {
-    portal: getContractAddress({
-      opcode: 'CREATE2',
-      from: factory.portalFactory as Hex,
-      salt: `0x${'00'.repeat(32)}`,
-      bytecode: initcode,
-    }),
-    initcodeHash: keccak256(initcode),
-  };
+    ]),
+  );
+}
+
+// VerifiedPortalFactory uses this init code and a zero salt. The address commits to the DepositAuth, so a Portal for
+// another DepositAuth has another address. `factory.portalFactory` is the VerifiedPortalFactory of the bridge.
+export function verifiedPortalBinding(
+  factory: Factory,
+  seed: { underlyingAddress: string; txAmountCap: string },
+  depositAuth: string,
+) {
+  return create2(
+    factory.portalFactory,
+    initcode('VerifiedOxidePortal', [
+      factory.teeRegistry,
+      seed.underlyingAddress,
+      factory.registryAddress,
+      BigInt(factory.rollupVersion),
+      {
+        frozenNotes: factory.frozenNotesVerifier,
+        frozenDeposits: factory.frozenDepositsVerifier,
+        unprocessedDeposit: factory.unprocessedDepositVerifier,
+      },
+      BigInt(seed.txAmountCap),
+      stringField(depositAuth, 'DepositAuth', bytes32),
+    ]),
+  );
 }
 
 // A checked getter establishes the live binding. The factory's event additionally proves the creation provenance
@@ -81,24 +136,36 @@ export function requirePortalCreation(value: unknown, expected: PortalBinding, c
   const receipt = record(value, 'Portal creation receipt');
   requireValue(['0x1', '1', 1].includes(receipt.status as string | number), 'Portal creation transaction failed');
   requireValue(Array.isArray(receipt.logs), 'Portal creation receipt has no logs');
+  const verified = 'depositAuth' in expected;
   const events = receipt.logs.flatMap(value => {
     const log = record(value, 'Portal creation log');
     if (String(log.address).toLowerCase() !== expected.portalFactory.toLowerCase()) return [];
     try {
-      const event = decodeEventLog({ abi: portalEvent, data: log.data as Hex, topics: log.topics as [Hex, ...Hex[]] });
-      return event.args.portal.toLowerCase() === expected.portal.toLowerCase() ? [event.args] : [];
+      const { args } = decodeEventLog({
+        abi: verified ? verifiedPortalEvent : portalEvent,
+        data: log.data as Hex,
+        topics: log.topics as [Hex, ...Hex[]],
+      });
+      return args.portal.toLowerCase() === expected.portal.toLowerCase() ? [args] : [];
     } catch {
       return [];
     }
   });
   requireValue(events.length === 1, 'PortalFactory receipt has no single PortalDeployed event for the Portal');
   const event = events[0]!;
+  const sameTerms =
+    'caps' in event
+      ? !verified &&
+        event.caps.txAmountCap === BigInt(expected.txAmountCap) &&
+        event.caps.rate === BigInt(expected.rate) &&
+        event.caps.globalLimit === BigInt(expected.globalLimit)
+      : verified &&
+        event.txAmountCap === BigInt(expected.txAmountCap) &&
+        event.depositAuth.toLowerCase() === expected.depositAuth.toLowerCase();
   requireValue(
     event.underlying.toLowerCase() === expected.underlying.toLowerCase() &&
       event.l2Token.toLowerCase() === expected.l2Token.toLowerCase() &&
-      event.caps.txAmountCap === BigInt(expected.txAmountCap) &&
-      event.caps.rate === BigInt(expected.rate) &&
-      event.caps.globalLimit === BigInt(expected.globalLimit),
+      sameTerms,
     'PortalDeployed event has another underlying, token or caps',
   );
   const block = stringField(receipt.blockNumber, 'Portal creation block', /^(?:0x[0-9a-fA-F]+|[1-9][0-9]*)$/);

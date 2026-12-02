@@ -42,6 +42,8 @@ export function buildBridgeL1Contracts(args: string[]): void {
       '--sizes',
       'src/core/OxidePortal.sol',
       'src/core/PortalFactory.sol',
+      'src/core/VerifiedOxidePortal.sol',
+      'src/core/VerifiedPortalFactory.sol',
       'src/core/TeeRegistry.sol',
       'src/core/lib/CertManager.sol',
       'src/core/lib/NitroValidator.sol',
