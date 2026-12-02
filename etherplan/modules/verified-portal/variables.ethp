@@ -1,16 +1,8 @@
-# The Etherplan mixer of the bridge. The VerifiedPortalFactory derives its salt from it.
-variable "mixer" {
-  type = string
-}
-
-# The environment's Portal owner: the owner of the VerifiedPortalFactory, and the only account that deploys a Portal
-# through it.
-variable "owner" {
+# The VerifiedPortalFactory of the bridge factory is the target of the call. The bridge factory's other contracts are
+# the expected values of the Portal's immutables.
+variable "portalFactory" {
   type = address
 }
-
-# The bridge factory's contracts: outputs of its module. The VerifiedPortalFactory stores them, and the Portal reads
-# them from it.
 variable "teeRegistry" {
   type = address
 }

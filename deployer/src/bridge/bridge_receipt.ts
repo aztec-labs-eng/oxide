@@ -83,8 +83,8 @@ export type BridgeBody = {
   txAmountCap: string;
   // The bridge factory's TeeRegistry, which the Portal and the token are bound to.
   teeRegistry: string;
-  // The factory that deployed the Portal: the PortalFactory of the bridge factory, or the VerifiedPortalFactory of a
-  // verified bridge.
+  // The factory that deployed the Portal: the PortalFactory of the bridge factory, or, for a verified bridge, the
+  // VerifiedPortalFactory of the bridge factory.
   portalFactory: string;
   proverSubsidy: string;
   firstProverProofSubmitter: string;
@@ -106,8 +106,8 @@ export type BridgeBody = {
     firstProverProofSubmitter: DeploymentProof;
     proverSubsidy: DeploymentProof;
   };
-  // Only a verified bridge has it: the L2 contracts that authorize a deposit at its Portal, and the creation of its
-  // VerifiedPortalFactory.
+  // Only a verified bridge has it: the L2 contracts that authorize a deposit at its Portal, and the creation of the
+  // VerifiedPortalFactory of its bridge factory.
   verification?: VerifiedBridgeRecord;
 };
 
@@ -352,7 +352,8 @@ function requireIgnoredOutput(file: string): string {
 }
 
 // Fails unless a bridge uses the chain, L2, contracts and refund verifiers of `factory`. The Portal of a verified
-// bridge comes from its own VerifiedPortalFactory, so only a plain bridge names the PortalFactory of `factory`.
+// bridge comes from the VerifiedPortalFactory of `factory`, which the record of `factory` does not list, so only a
+// plain bridge names the PortalFactory of `factory`.
 export function requireBridgeFactory(bridge: BridgeBody, factory: BridgeFactoryBody): void {
   requireValue(
     bridge.l1ChainId === factory.l1ChainId &&

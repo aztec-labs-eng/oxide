@@ -36,7 +36,7 @@ import {
   verifiedPortalBinding,
   verifyPortalCreation,
 } from '../bridge/portal_binding.js';
-import { runBridgeFactory, verifiedBridgeVariables } from '../bridge/prepare_bridge_inputs.js';
+import { runBridgeFactory } from '../bridge/prepare_bridge_inputs.js';
 import { builtTokenArtifact, parseTokenImmutables, predictTokenInstance } from '../bridge/token_immutables.js';
 import {
   type VerificationDeployment,
@@ -71,6 +71,8 @@ import {
   rootInputs,
   rootResources,
   rootSelection,
+  verifiedPortalFactoryInstance,
+  verifiedPortalFactoryRecord,
 } from './prepare_root_inputs.js';
 import { readRootState } from './root_result.js';
 
@@ -78,17 +80,20 @@ const zeroHash = `0x${'00'.repeat(32)}`;
 // The first account of the default Anvil mnemonic. A local Anvil chain funds it.
 export const anvilKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
 
-// Compile the checked-in root with no bridge, and with placeholder Portals for the verified bridges. This predicts only
-// the factory and the VerifiedPortalFactory of each verified bridge, with the exact same declarations, salts and inputs
-// that the complete root uses: their constructors do not take a Portal value. It is never planned or applied
-// independently.
+// Compile the checked-in root with no bridge. This predicts only the contracts of the bridge factory and, when
+// `verified`, the VerifiedPortalFactory of the bridge factory, with the exact same declarations, salts and inputs that
+// the complete root uses: their constructors do not take a Portal value. It is never planned or applied independently.
 export async function predictBridgeFactory(
   common: ReturnType<typeof rootFactoryInputs>['variables'],
   directory: string,
-  verifiedBridges: Record<string, Record<string, unknown>> = {},
+  verified = false,
 ) {
   const vars = path.join(directory, 'factory.ethpvars');
-  writeFileSync(vars, ethpvars({ ...common, bridges: {}, verifiedBridges }), { mode: 0o600 });
+  writeFileSync(
+    vars,
+    ethpvars({ ...common, bridges: {}, verifiedPortalFactory: verifiedPortalFactoryRecord(verified) }),
+    { mode: 0o600 },
+  );
   const { spec, resources } = await rootResources(vars);
   const prediction = (id: string, name: string) => {
     const resource = resources.find(item => item.id === id);
@@ -102,14 +107,9 @@ export async function predictBridgeFactory(
   const bridgeFactory = Object.fromEntries(
     Object.entries(instance.resources.contract!).map(([name, id]) => [name, prediction(id, name)]),
   );
-  const verifiedPortalFactories = Object.fromEntries(
-    spec
-      .modules!.instances.filter(item => item.path[0] === 'verifiedPortal')
-      .map(item => {
-        const key = (item.path[1] as { key: string }).key;
-        return [key, prediction(item.resources.contract!.portalFactory!, `VerifiedPortalFactory of ${key}`)];
-      }),
-  );
+  const shared = verifiedPortalFactoryInstance(spec);
+  const verifiedPortalFactory =
+    shared && prediction(shared.resources.contract!.portalFactory!, 'VerifiedPortalFactory');
   const addresses = {
     ...common,
     portalFactory: bridgeFactory.portalFactory!.address,
@@ -118,13 +118,8 @@ export async function predictBridgeFactory(
     frozenDepositsVerifier: bridgeFactory.frozenDepositsVerifier!.address,
     unprocessedDepositVerifier: bridgeFactory.unprocessedDepositVerifier!.address,
   };
-  return { bridgeFactory, addresses, verifiedPortalFactories };
+  return { bridgeFactory, addresses, verifiedPortalFactory };
 }
-
-// The root variables of a verified bridge before its Portal is known. Only its VerifiedPortalFactory is predicted from
-// them, and that does not read these values.
-const placeholderAddress = `0x${'00'.repeat(19)}01`;
-const placeholderBytes32 = `0x${'00'.repeat(31)}01`;
 
 // The predictions of the root. A new verified bridge needs `owners[key]`: the L2 account that owns its L2 contracts.
 export async function predictRootBindings(
@@ -143,28 +138,8 @@ export async function predictRootBindings(
       return [key, readSeedDocument(selected.environment, id, selected.factoryId)];
     }),
   );
-  const placeholders = Object.fromEntries(
-    Object.entries(documents).flatMap(([key, document]) =>
-      isVerifiedSeed(document.deployment)
-        ? [
-            [
-              key,
-              verifiedBridgeVariables(selected.environment, selected.bridgeIds[key]!, document, {
-                portal: placeholderAddress,
-                portalCodeHash: zeroHash,
-                l2Token: placeholderBytes32,
-                depositAuth: placeholderBytes32,
-              }),
-            ],
-          ]
-        : [],
-    ),
-  );
-  const { bridgeFactory, addresses, verifiedPortalFactories } = await predictBridgeFactory(
-    common,
-    directory,
-    placeholders,
-  );
+  const verified = Object.values(documents).some(document => isVerifiedSeed(document.deployment));
+  const { bridgeFactory, addresses, verifiedPortalFactory } = await predictBridgeFactory(common, directory, verified);
   if (factory.previous) {
     const fixed = {
       portalFactory: addresses.portalFactory,
@@ -183,7 +158,7 @@ export async function predictRootBindings(
       );
   }
   const { classId } = await builtTokenArtifact();
-  const built = Object.keys(placeholders).length > 0 ? await builtVerificationArtifacts() : undefined;
+  const built = verified ? await builtVerificationArtifacts() : undefined;
   const bridges: Record<
     string,
     {
@@ -215,7 +190,7 @@ export async function predictRootBindings(
     let terms: PortalTerms;
     let verification: (typeof bridges)[string]['verification'];
     if (isVerifiedSeed(seed)) {
-      const portalFactory = verifiedPortalFactories[key]!;
+      const portalFactory = verifiedPortalFactory!;
       // A revision fixes the owner, so a run with another L2 deployer account keeps the recorded contracts.
       const owner = previous?.record.verification?.owner ?? owners[key];
       requireValue(owner, `verified bridge ${id} needs the owner of its L2 contracts`);

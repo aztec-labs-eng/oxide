@@ -31,7 +31,7 @@ import { l1Rpc } from '../lib/l2.js';
 import { type CatalogRef, fileSha256 } from '../lib/s3_catalog_store.js';
 import { s3Store } from '../lib/unit_record.js';
 import { liveDeploymentProof, recordedDeploymentProof, unitResource } from '../lib/unit_result.js';
-import { rootSelection } from './prepare_root_inputs.js';
+import { rootSelection, verifiedPortalFactoryKey } from './prepare_root_inputs.js';
 import { readRootState, requireRootResult, unitResult } from './root_result.js';
 
 // publish_root_records ROOT_INPUTS_JSON ROOT_PLAN_JSON OUTPUT_DIR RELEASES_BUCKET: publishes the record
@@ -103,8 +103,8 @@ export async function publishRootRecords(args: string[]): Promise<void> {
     const bridge = evidence('bridges', key);
     const binding = record(evidence('externalBindings', 'bridges')[key], `Portal binding of ${key}`);
     const seed = readSeedDocument(environment, id, selection.factoryId).deployment;
-    // A verified bridge has its Portal and its VerifiedPortalFactory in a verifiedPortal module, and its periphery in
-    // a verifiedBridge module.
+    // A verified bridge has its Portal in a verifiedPortal module and its periphery in a verifiedBridge module. The
+    // VerifiedPortalFactory of the bridge factory is in the one verifiedPortalFactory module.
     const verified = isVerifiedSeed(seed);
     const portalUnit = unit(verified ? 'verifiedPortal' : 'portal', key);
     const portal = stringField(binding.portal, `Portal of ${key}`, address);
@@ -127,7 +127,15 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       txAmountCap: seed.txAmountCap,
       unit: unit(verified ? 'verifiedBridge' : 'bridge', key),
       rpc,
-      ...(verified ? { verifiedPortalFactory: unitResource(portalUnit, 'contract', 'portalFactory') } : {}),
+      ...(verified
+        ? {
+            verifiedPortalFactory: unitResource(
+              unit('verifiedPortalFactory', verifiedPortalFactoryKey),
+              'contract',
+              'portalFactory',
+            ),
+          }
+        : {}),
     };
     // A bridge with a revision is compared with it first. Its facts then come from the root result, with no proof
     // read again on the chain and no upload. The run verifies and publishes only a bridge that differs.

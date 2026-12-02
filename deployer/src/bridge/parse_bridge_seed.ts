@@ -29,8 +29,8 @@ type CommonSeed = {
 // the limit refills, and the limit.
 export type PlainBridgeSeed = CommonSeed & { rate: string; globalLimit: string } & Partial<GadgetFields>;
 
-// A bridge whose Portal takes a deposit only after an authorization from its DepositAuth on the L2. The bridge has its
-// own VerifiedPortalFactory, on the TeeRegistry and the refund verifiers of its bridge factory.
+// A bridge whose Portal takes a deposit only after an authorization from its DepositAuth on the L2. Its Portal comes from
+// the VerifiedPortalFactory of its bridge factory, on the TeeRegistry and the refund verifiers of that bridge factory.
 export type VerifiedBridgeSeed = CommonSeed & { verification: VerificationSeed };
 
 export type BridgeSeed = PlainBridgeSeed | VerifiedBridgeSeed;

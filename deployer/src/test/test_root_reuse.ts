@@ -12,7 +12,11 @@ import { bridgeVariables, verifiedBridgeVariables } from '../bridge/prepare_brid
 import { bridgeFactorySeedFile, parseBridgeFactorySeedDocument } from '../bridge_factory/parse_bridge_factory_seed.js';
 import { bridgeFactoryVariables } from '../bridge_factory/prepare_bridge_factory_inputs.js';
 import { predictBridgeFactory } from '../deployment/prepare_root_bindings.js';
-import { requireRootPredictions, rootResources } from '../deployment/prepare_root_inputs.js';
+import {
+  requireRootPredictions,
+  rootResources,
+  verifiedPortalFactoryRecord,
+} from '../deployment/prepare_root_inputs.js';
 import { ethpvars, root } from '../lib/commands.js';
 import { environmentChain } from '../lib/environment.js';
 import { pcr0Hash } from '../lib/release_schema.js';
@@ -148,70 +152,92 @@ test(
 );
 
 test(
-  'a verified bridge gets its own VerifiedPortalFactory on the bridge factory, and its Portal prediction holds',
+  'the verified bridges share the VerifiedPortalFactory of the bridge factory, and their Portal predictions hold',
   {
     skip: existsSync(path.join(artifacts, 'VerifiedPortalFactory.sol/VerifiedPortalFactory.json'))
       ? false
       : 'needs dist/l1_contracts',
   },
   async () => {
-    const id = 'brg-vtst-v6b';
-    const document = readSeedDocument('v6-staging', id, factoryId);
+    const document = readSeedDocument('v6-staging', 'brg-vtst-v6b', factoryId);
     const { bridges: _plain, ...common } = prodVariables();
-    const depositAuth = `0x${'d'.repeat(64)}`;
-    const variables = (binding: { portal: string; portalCodeHash: string; depositAuth: string }) => ({
-      vtst: verifiedBridgeVariables(environment, id, document, { ...binding, l2Token: `0x${'7'.repeat(64)}` }),
-    });
     const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-verified-root-'));
     try {
-      // The VerifiedPortalFactory does not depend on the Portal, so placeholders predict it.
-      const placeholder = { portal: `0x${'0'.repeat(39)}1`, portalCodeHash: `0x${'0'.repeat(64)}`, depositAuth };
       const predicted = await predictBridgeFactory(
         common as Parameters<typeof predictBridgeFactory>[0],
         directory,
-        variables(placeholder),
+        true,
       );
-      const portalFactory = predicted.verifiedPortalFactories.vtst!;
-      const mixer = `oxide/${environment}/${id}`;
-      assert.equal(portalFactory.salt, keccak256(toHex(mixer)));
-      const binding = (auth: string) => ({
+      const portalFactory = predicted.verifiedPortalFactory!;
+      // The salt comes from the mixer of the bridge factory, as the salt of its PortalFactory does.
+      assert.equal(portalFactory.salt, keccak256(toHex(`oxide/${environment}/${factoryId}`)));
+      const binding = (depositAuth: string) => ({
         ...verifiedPortalBinding(
           { ...predicted.addresses, portalFactory: portalFactory.address },
           document.deployment,
-          auth,
+          depositAuth,
         ),
         portalCodeHash: `0x${'1'.repeat(64)}`,
+        depositAuth,
       });
-      const { portal, initcodeHash, portalCodeHash } = binding(depositAuth);
+      // Two verified bridges on one underlying token: each DepositAuth gives its own Portal.
+      const bound = {
+        vtst: { id: 'brg-vtst-v6b', ...binding(`0x${'d'.repeat(64)}`) },
+        vtwo: { id: 'brg-vtwo-v6b', ...binding(`0x${'e'.repeat(64)}`) },
+      };
       const file = path.join(directory, 'root.ethpvars');
       writeFileSync(
         file,
-        ethpvars({ ...common, bridges: {}, verifiedBridges: variables({ portal, portalCodeHash, depositAuth }) }),
+        ethpvars({
+          ...common,
+          bridges: {},
+          verifiedBridges: Object.fromEntries(
+            Object.entries(bound).map(([key, { id, ...value }]) => [
+              key,
+              verifiedBridgeVariables(environment, id, document, { ...value, l2Token: `0x${'7'.repeat(64)}` }),
+            ]),
+          ),
+          verifiedPortalFactory: verifiedPortalFactoryRecord(true),
+        }),
       );
       const { spec, resources } = await rootResources(file);
       assert.deepEqual(
         spec.modules!.instances.map(item => JSON.stringify(item.path)).sort(),
         [
-          JSON.stringify(['bridgeFactory']),
-          JSON.stringify(['verifiedBridge', { key: 'vtst' }]),
-          JSON.stringify(['verifiedPortal', { key: 'vtst' }]),
-        ].sort(),
+          ['bridgeFactory'],
+          ['verifiedBridge', { key: 'vtst' }],
+          ['verifiedBridge', { key: 'vtwo' }],
+          ['verifiedPortal', { key: 'vtst' }],
+          ['verifiedPortal', { key: 'vtwo' }],
+          ['verifiedPortalFactory', { key: 'shared' }],
+        ]
+          .map(item => JSON.stringify(item))
+          .sort(),
       );
-      const bindings = (value: ReturnType<typeof binding>) => ({
+      const bindings = (portals: Record<string, ReturnType<typeof binding>>) => ({
         bridgeFactory: predicted.bridgeFactory,
-        bridges: {
-          vtst: {
-            portal: value.portal,
-            portalInitcodeHash: value.initcodeHash,
-            portalCodeHash,
-            verification: { portalFactory },
-          },
-        },
+        bridges: Object.fromEntries(
+          Object.entries(portals).map(([key, value]) => [
+            key,
+            {
+              portal: value.portal,
+              portalInitcodeHash: value.initcodeHash,
+              portalCodeHash: value.portalCodeHash,
+              verification: { portalFactory },
+            },
+          ]),
+        ),
       });
-      requireRootPredictions(spec, resources, bindings({ portal, initcodeHash, portalCodeHash }), common as never);
+      requireRootPredictions(spec, resources, bindings(bound), common as never);
       // A Portal for another DepositAuth has another address, so the call of the root does not create it.
       assert.throws(
-        () => requireRootPredictions(spec, resources, bindings(binding(`0x${'e'.repeat(64)}`)), common as never),
+        () =>
+          requireRootPredictions(
+            spec,
+            resources,
+            bindings({ ...bound, vtst: binding(`0x${'f'.repeat(64)}`) }),
+            common as never,
+          ),
         /Portal vtst differs from its prediction/,
       );
     } finally {

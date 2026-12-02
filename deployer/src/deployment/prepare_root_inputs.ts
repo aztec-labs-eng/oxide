@@ -87,6 +87,20 @@ export function rootFactoryInputs(selection: ReturnType<typeof rootSelection>, b
   return { ...factory, previous: previousFactory };
 }
 
+// The key of the one instance of the verifiedPortalFactory module. The bridge factory has one VerifiedPortalFactory for
+// all its verified bridges.
+export const verifiedPortalFactoryKey = 'shared';
+
+// The root variable that makes the VerifiedPortalFactory: one field when the root has a verified bridge, and none when
+// it has none.
+export function verifiedPortalFactoryRecord(verified: boolean): Record<string, Record<string, never>> {
+  return verified ? { [verifiedPortalFactoryKey]: {} } : {};
+}
+
+export function verifiedPortalFactoryInstance(spec: ParsedSpec) {
+  return spec.modules!.instances.find(item => item.path[0] === 'verifiedPortalFactory');
+}
+
 export async function rootResources(varFile: string) {
   const file = path.join(root, 'etherplan/deployment/main.ethp');
   const { spec } = await loadProject(file, { workspace: 'default', varFiles: [varFile] });
@@ -142,14 +156,15 @@ export function requireRootPredictions(
         globalLimit: String(caps[2]),
       });
     } else {
-      // The VerifiedPortalFactory of the bridge must be the one that the bindings predicted.
-      const portalFactory = resources.find(item => item.id === instance.resources.contract!.portalFactory)!;
+      // The VerifiedPortalFactory of the bridge factory must be the one that the bindings predicted.
+      const shared = verifiedPortalFactoryInstance(spec);
+      const portalFactory = resources.find(item => item.id === shared?.resources.contract?.portalFactory);
       const expected = record(
         record(binding.verification, `verification of ${key}`).portalFactory,
         `VerifiedPortalFactory prediction of ${key}`,
       );
       requireValue(
-        portalFactory.kind === 'contract' &&
+        portalFactory?.kind === 'contract' &&
           portalFactory.address.toLowerCase() === String(expected.address).toLowerCase() &&
           portalFactory.salt?.toLowerCase() === String(expected.salt).toLowerCase() &&
           portalFactory.initcodeHash?.toLowerCase() === String(expected.initcodeHash).toLowerCase(),
@@ -201,7 +216,12 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
         .map(([key, bridge]) => [key, bridge.variables]),
     );
   return {
-    variables: { ...common, bridges: variables(false), verifiedBridges: variables(true) },
+    variables: {
+      ...common,
+      bridges: variables(false),
+      verifiedBridges: variables(true),
+      verifiedPortalFactory: verifiedPortalFactoryRecord(Object.values(bridges).some(bridge => bridge.verified)),
+    },
     common,
     evidence: {
       environment,

@@ -106,7 +106,7 @@ export function portalBinding(factory: Factory, seed: Caps & { underlyingAddress
 }
 
 // VerifiedPortalFactory uses this init code and a zero salt. The address commits to the DepositAuth, so a Portal for
-// another DepositAuth has another address. `factory.portalFactory` is the VerifiedPortalFactory of the bridge.
+// another DepositAuth has another address. `factory.portalFactory` is the VerifiedPortalFactory of the bridge factory.
 export function verifiedPortalBinding(
   factory: Factory,
   seed: { underlyingAddress: string; txAmountCap: string },
