@@ -20,8 +20,8 @@ import { registerInitialLocalNetworkAccountsInWallet } from '@aztec-labs/wallets
 
 import { DepositAuthContract } from '@oxide/noir-contracts.js/DepositAuth';
 import { ZkPassportCredentialsContract } from '@oxide/noir-contracts.js/ZkPassportCredentials';
+import { authorize } from '@oxide/oxide-client/verified_deposit.js';
 import { authorizationLeaf } from '@oxide/oxide-lib/authorization.js';
-import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
 import { jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
@@ -244,15 +244,17 @@ describe('e2e_zkpassport_credentials', () => {
   });
 
   it('authorizes a deposit with the credential', async () => {
-    const salt = Fr.random();
     const deadline = BigInt(fixture.nowTimestamp) + DURATION;
     expect(deadline).toBeGreaterThan(await timestamp());
 
-    const { receipt } = await depositAuth
-      .withWallet(provingWallet)
-      .methods.authorize(user, PORTAL, DEPOSITOR, salt, TIER, TIER, deadline)
-      .send({ from: user });
+    const { authorization, txHash } = await authorize(
+      depositAuth.withWallet(provingWallet),
+      { user, portal: PORTAL, depositor: DEPOSITOR, salt: Fr.random(), tier: TIER, held: TIER, deadline },
+      { from: user },
+    );
+    expect(authorization.maxAmount).toBe(TIER_LIMIT);
 
+    // The message is the authorization that the depositor gives to the portal.
     const info = await node.getNodeInfo();
     const leaf = authorizationLeaf(
       {
@@ -261,14 +263,9 @@ describe('e2e_zkpassport_credentials', () => {
         l1ChainId: BigInt(info.l1ChainId),
         rollupVersion: BigInt(info.rollupVersion),
       },
-      {
-        depositor: DEPOSITOR,
-        recipientCommitment: await computeRecipientCommitment(salt, user),
-        maxAmount: TIER_LIMIT,
-        deadline,
-      },
+      authorization,
     );
-    const effect = await node.getTxEffect(receipt.txHash);
+    const effect = await node.getTxEffect(txHash);
     expect(effect!.data.l2ToL1Msgs.map(message => message.toString())).toEqual([leaf.toString()]);
   });
 
