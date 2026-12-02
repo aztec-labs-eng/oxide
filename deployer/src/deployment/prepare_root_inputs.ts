@@ -2,7 +2,7 @@ import { type ParsedSpec, type PreparedResource, loadArtifacts, loadProject, pre
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { portalBinding, verifiedPortalBinding } from '../bridge/portal_binding.js';
+import { type PortalKind, portalKindOfModule, portalKinds, verifiedPortalKind } from '../bridge/portal_binding.js';
 import { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
 import { bridgeFactoryInputs } from '../bridge_factory/prepare_bridge_factory_inputs.js';
@@ -101,6 +101,11 @@ export function verifiedPortalFactoryInstance(spec: ParsedSpec) {
   return spec.modules!.instances.find(item => item.path[0] === 'verifiedPortalFactory');
 }
 
+// The module instances that deploy a Portal: one for each bridge, of the module of its kind.
+export function portalInstances(spec: ParsedSpec) {
+  return spec.modules!.instances.filter(item => portalKindOfModule(item.path[0]) !== undefined);
+}
+
 export async function rootResources(varFile: string) {
   const file = path.join(root, 'etherplan/deployment/main.ethp');
   const { spec } = await loadProject(file, { workspace: 'default', varFiles: [varFile] });
@@ -139,43 +144,33 @@ export function requireRootPredictions(
     unprocessedDepositVerifier: addresses.unprocessedDepositVerifier!,
   };
   const portals = record(bindings.bridges, 'Portal predictions');
-  for (const instance of spec.modules!.instances.filter(item =>
-    ['portal', 'verifiedPortal'].includes(String(item.path[0])),
-  )) {
+  // The VerifiedPortalFactory of the bridge factory must be the one that the bindings of each verified bridge predicted.
+  const shared = verifiedPortalFactoryInstance(spec);
+  const verifiedPortalFactory = resources.find(item => item.id === shared?.resources.contract?.portalFactory);
+  for (const instance of portalInstances(spec)) {
+    const kind = portalKindOfModule(instance.path[0])!;
     const key = (instance.path[1] as { key: string }).key;
     const binding = record(portals[key], `Portal prediction ${key}`);
     const call = resources.find(item => item.id === instance.resources.call!.deployPortal)!;
     requireValue(call.kind === 'call', `missing Portal call ${key}`);
-    let predicted: { portal: string; initcodeHash: string };
-    if (instance.path[0] === 'portal') {
-      const caps = call.args[2] as string[];
-      predicted = portalBinding(factory, {
-        underlyingAddress: String(call.args[0]),
-        txAmountCap: String(caps[0]),
-        rate: String(caps[1]),
-        globalLimit: String(caps[2]),
-      });
-    } else {
-      // The VerifiedPortalFactory of the bridge factory must be the one that the bindings predicted.
-      const shared = verifiedPortalFactoryInstance(spec);
-      const portalFactory = resources.find(item => item.id === shared?.resources.contract?.portalFactory);
+    if (kind === verifiedPortalKind) {
       const expected = record(
         record(binding.verification, `verification of ${key}`).portalFactory,
         `VerifiedPortalFactory prediction of ${key}`,
       );
       requireValue(
-        portalFactory?.kind === 'contract' &&
-          portalFactory.address.toLowerCase() === String(expected.address).toLowerCase() &&
-          portalFactory.salt?.toLowerCase() === String(expected.salt).toLowerCase() &&
-          portalFactory.initcodeHash?.toLowerCase() === String(expected.initcodeHash).toLowerCase(),
+        verifiedPortalFactory?.kind === 'contract' &&
+          verifiedPortalFactory.address.toLowerCase() === String(expected.address).toLowerCase() &&
+          verifiedPortalFactory.salt?.toLowerCase() === String(expected.salt).toLowerCase() &&
+          verifiedPortalFactory.initcodeHash?.toLowerCase() === String(expected.initcodeHash).toLowerCase(),
         `VerifiedPortalFactory of ${key} differs from its prediction`,
       );
-      predicted = verifiedPortalBinding(
-        { ...factory, portalFactory: portalFactory.address },
-        { underlyingAddress: String(call.args[0]), txAmountCap: String(call.args[2]) },
-        String(call.args[3]),
-      );
     }
+    const portalFactory = kind.factory({
+      portalFactory: factory.portalFactory,
+      verifiedPortalFactory: verifiedPortalFactory?.address,
+    });
+    const predicted = kind.predict(factory, kind.callTerms(portalFactory, call.args));
     requireValue(
       predicted.portal.toLowerCase() === String(binding.portal).toLowerCase() &&
         predicted.initcodeHash.toLowerCase() === String(binding.portalInitcodeHash).toLowerCase(),
@@ -209,18 +204,20 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     requireValue(Object.hasOwn(portals, key), `missing Portal bindings for ${key}`);
     bridges[key] = await bridgeInputs(environment, id, factoryId, common, portals[key], store, teeRegistry);
   }
-  const variables = (verified: boolean) =>
+  // Each kind of bridge has its own root variable, with one field for each bridge of that kind.
+  const variables = (kind: PortalKind) =>
     Object.fromEntries(
       Object.entries(bridges)
-        .filter(([, bridge]) => bridge.verified === verified)
+        .filter(([, bridge]) => bridge.kind === kind)
         .map(([key, bridge]) => [key, bridge.variables]),
     );
   return {
     variables: {
       ...common,
-      bridges: variables(false),
-      verifiedBridges: variables(true),
-      verifiedPortalFactory: verifiedPortalFactoryRecord(Object.values(bridges).some(bridge => bridge.verified)),
+      ...Object.fromEntries(portalKinds.map(kind => [kind.rootVariable, variables(kind)])),
+      verifiedPortalFactory: verifiedPortalFactoryRecord(
+        Object.values(bridges).some(bridge => bridge.kind === verifiedPortalKind),
+      ),
     },
     common,
     evidence: {

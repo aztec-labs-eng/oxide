@@ -29,11 +29,9 @@ import {
   readSeedDocument,
 } from '../bridge/parse_bridge_seed.js';
 import {
-  type PortalBinding,
-  type PortalTerms,
-  portalBinding,
+  portalKindOf,
+  portalKindOfModule,
   requirePortalCreation,
-  verifiedPortalBinding,
   verifyPortalCreation,
 } from '../bridge/portal_binding.js';
 import { runBridgeFactory } from '../bridge/prepare_bridge_inputs.js';
@@ -65,6 +63,7 @@ import {
 import { l1Rpc } from '../lib/l2.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
 import {
+  portalInstances,
   prepareRootInputs,
   requireRootPredictions,
   rootFactoryInputs,
@@ -186,11 +185,10 @@ export async function predictRootBindings(
       `bridge ${id}'s L2 token decimals differ from its underlying ${seed.underlyingAddress}`,
     );
     const previous = readCurrent(store, bridgeUnit, id);
-    let predicted: { portal: string; initcodeHash: string };
-    let terms: PortalTerms;
+    const kind = portalKindOf(seed);
+    // A verified bridge also has L2 contracts. The Portal address commits to its DepositAuth.
     let verification: (typeof bridges)[string]['verification'];
     if (isVerifiedSeed(seed)) {
-      const portalFactory = verifiedPortalFactory!;
       // A revision fixes the owner, so a run with another L2 deployer account keeps the recorded contracts.
       const owner = previous?.record.verification?.owner ?? owners[key];
       requireValue(owner, `verified bridge ${id} needs the owner of its L2 contracts`);
@@ -202,28 +200,14 @@ export async function predictRootBindings(
         owner,
         seed.verification,
       );
-      verification = { ...deployment, portalFactory };
-      predicted = verifiedPortalBinding(
-        { ...addresses, portalFactory: portalFactory.address },
-        seed,
-        deployment.depositAuth.address,
-      );
-      terms = {
-        portalFactory: portalFactory.address,
-        underlying: seed.underlyingAddress,
-        txAmountCap: seed.txAmountCap,
-        depositAuth: deployment.depositAuth.address,
-      };
-    } else {
-      predicted = portalBinding(addresses, seed);
-      terms = {
-        portalFactory: addresses.portalFactory,
-        underlying: seed.underlyingAddress,
-        txAmountCap: seed.txAmountCap,
-        rate: seed.rate,
-        globalLimit: seed.globalLimit,
-      };
+      verification = { ...deployment, portalFactory: verifiedPortalFactory! };
     }
+    const terms = kind.terms(
+      seed,
+      kind.factory({ portalFactory: addresses.portalFactory, verifiedPortalFactory: verifiedPortalFactory?.address }),
+      verification?.depositAuth.address,
+    );
+    const predicted = kind.predict(addresses, terms);
     const immutables = parseTokenImmutables({
       portal: predicted.portal,
       teeRegistry: addresses.teeRegistry,
@@ -244,7 +228,7 @@ export async function predictRootBindings(
       verifyPortalCreation(
         l1Rpc(),
         previous.record.portalDeployment.transactionHash,
-        { ...terms, portal: predicted.portal, l2Token: token.address.toString() } as PortalBinding,
+        { ...terms, portal: predicted.portal, l2Token: token.address.toString() },
         previous.record.portalDeployment.codeHash,
       );
     }
@@ -278,10 +262,6 @@ export async function predictRootBindings(
 }
 
 type RootPins = { bridges: Record<string, { portalCodeHash: string }> };
-
-// The module instances that deploy a Portal: one for each bridge and one for each verified bridge.
-const portalInstances = (spec: ParsedSpec) =>
-  spec.modules!.instances.filter(item => ['portal', 'verifiedPortal'].includes(String(item.path[0])));
 
 const same = (a: unknown, b: unknown) => String(a ?? null).toLowerCase() === String(b ?? null).toLowerCase();
 
@@ -353,23 +333,13 @@ export async function measureRootPins(
           cast(['send', tx.to, tx.data, '--from', owner, '--unlocked', '--json']),
           'local Portal receipt',
         );
-        const created = {
-          portalFactory: tx.to,
-          portal: address,
-          underlying: String(resource.args[0]),
-          l2Token: String(resource.args[1]),
-        };
-        const caps = resource.args[2];
         requirePortalCreation(
           receipt,
-          portal.path[0] === 'verifiedPortal'
-            ? { ...created, txAmountCap: String(caps), depositAuth: String(resource.args[3]) }
-            : {
-                ...created,
-                txAmountCap: String((caps as string[])[0]),
-                rate: String((caps as string[])[1]),
-                globalLimit: String((caps as string[])[2]),
-              },
+          {
+            ...portalKindOfModule(portal.path[0])!.callTerms(tx.to, resource.args),
+            portal: address,
+            l2Token: String(resource.args[1]),
+          },
           liveCodeHash(address, rpc),
         );
       }

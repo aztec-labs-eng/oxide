@@ -7,8 +7,7 @@ import { test } from 'node:test';
 import { keccak256, toHex } from 'viem';
 
 import { readSeedDocument } from '../bridge/parse_bridge_seed.js';
-import { verifiedPortalBinding } from '../bridge/portal_binding.js';
-import { bridgeVariables, verifiedBridgeVariables } from '../bridge/prepare_bridge_inputs.js';
+import { plainPortalKind, verifiedPortalKind } from '../bridge/portal_binding.js';
 import { bridgeFactorySeedFile, parseBridgeFactorySeedDocument } from '../bridge_factory/parse_bridge_factory_seed.js';
 import { bridgeFactoryVariables } from '../bridge_factory/prepare_bridge_factory_inputs.js';
 import { predictBridgeFactory } from '../deployment/prepare_root_bindings.js';
@@ -57,11 +56,16 @@ function prodVariables(): Json {
     bridges: Object.fromEntries(
       bridges.map(bridge => [
         bridge.key,
-        bridgeVariables(environment, String(bridge.bridgeId), readSeedDocument(environment, bridge.bridgeId, factoryId), {
-          portal: String(bridge.portal),
-          portalCodeHash: String(bridge.portalCodeHash),
-          l2Token: String(bridge.l2Token),
-        }),
+        plainPortalKind.variables(
+          environment,
+          String(bridge.bridgeId),
+          readSeedDocument(environment, bridge.bridgeId, factoryId),
+          {
+            portal: String(bridge.portal),
+            portalCodeHash: String(bridge.portalCodeHash),
+            l2Token: String(bridge.l2Token),
+          },
+        ),
       ]),
     ),
   };
@@ -172,10 +176,9 @@ test(
       // The salt comes from the mixer of the bridge factory, as the salt of its PortalFactory does.
       assert.equal(portalFactory.salt, keccak256(toHex(`oxide/${environment}/${factoryId}`)));
       const binding = (depositAuth: string) => ({
-        ...verifiedPortalBinding(
-          { ...predicted.addresses, portalFactory: portalFactory.address },
-          document.deployment,
-          depositAuth,
+        ...verifiedPortalKind.predict(
+          predicted.addresses,
+          verifiedPortalKind.terms(document.deployment, portalFactory.address, depositAuth),
         ),
         portalCodeHash: `0x${'1'.repeat(64)}`,
         depositAuth,
@@ -194,7 +197,7 @@ test(
           verifiedBridges: Object.fromEntries(
             Object.entries(bound).map(([key, { id, ...value }]) => [
               key,
-              verifiedBridgeVariables(environment, id, document, { ...value, l2Token: `0x${'7'.repeat(64)}` }),
+              verifiedPortalKind.variables(environment, id, document, { ...value, l2Token: `0x${'7'.repeat(64)}` }),
             ]),
           ),
           verifiedPortalFactory: verifiedPortalFactoryRecord(true),

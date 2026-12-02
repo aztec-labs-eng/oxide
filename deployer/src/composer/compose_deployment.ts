@@ -5,8 +5,8 @@ import path from 'node:path';
 
 import { type BridgeReceipt, bridgeUnit, readBridge, requireBridgeFactory } from '../bridge/bridge_receipt.js';
 import { expectedL2Token, verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
-import { type BridgeSeed, parseSeed, plainSeed } from '../bridge/parse_bridge_seed.js';
-import { predictPortalAddress, predictVerifiedPortalAddress } from '../bridge/prepare_bridge_inputs.js';
+import { type BridgeSeed, parseSeed } from '../bridge/parse_bridge_seed.js';
+import { portalKindOf } from '../bridge/portal_binding.js';
 import { type TokenImmutables } from '../bridge/token_immutables.js';
 import { verifyPublishedVerification } from '../bridge/verification.js';
 import { type BridgeFactoryRecord, bridgeFactoryUnit } from '../bridge_factory/bridge_factory_receipt.js';
@@ -498,16 +498,14 @@ async function liveBridge(
     verification ? verification.portalFactoryDeployment.codeHash : bridgeFactory.portalFactoryDeployment.codeHash,
     'PortalFactory code hash',
   );
-  // The PortalFactory creates the Portal at the address it predicts for the underlying token and the caps, so code
-  // at that address is the Portal of this factory. A VerifiedPortalFactory predicts it for the underlying token, the
-  // cap and the DepositAuth, and it binds the TeeRegistry and the refund verifiers of the bridge factory.
-  let terms: [string, unknown, string][];
+  // The factory creates the Portal at the address it predicts for the terms of the Portal, so code at that address is
+  // the Portal of this factory.
+  const kind = portalKindOf(seed);
+  const terms = kind.terms(seed, portalFactory, verification?.depositAuth.address);
+  requireEqual(kind.livePortalAddress(terms, rpc), portal, 'predicted Portal');
+  // The bridge factory record does not list the VerifiedPortalFactory, so the factory's own values must bind the
+  // TeeRegistry and the refund verifiers of the bridge factory.
   if (verification) {
-    requireEqual(
-      predictVerifiedPortalAddress(portalFactory, seed.underlyingAddress, bridge.txAmountCap, verification, rpc),
-      portal,
-      'predicted Portal',
-    );
     for (const [signature, expected, name] of [
       ['owner()(address)', bridgeFactory.owner, 'VerifiedPortalFactory owner'],
       ['TEE_REGISTRY()(address)', teeRegistry, 'VerifiedPortalFactory TeeRegistry'],
@@ -526,14 +524,6 @@ async function liveBridge(
       ],
     ] as [string, unknown, string][])
       requireEqual(value(call(rpc, portalFactory, signature)), expected, name);
-    terms = [['DEPOSIT_AUTH()(bytes32)', verification.depositAuth.address, 'Portal DepositAuth']];
-  } else {
-    const caps = plainSeed(seed);
-    requireEqual(predictPortalAddress(portalFactory, seed.underlyingAddress, caps, rpc), portal, 'predicted Portal');
-    terms = [
-      ['RATE()(uint256)', caps.rate, 'Portal rate'],
-      ['GLOBAL_LIMIT()(uint256)', caps.globalLimit, 'Portal global limit'],
-    ];
   }
   requireEqual(cast(rpc, ['codehash', portal]), bridge.portalDeployment.codeHash, 'Portal code hash');
   for (const [signature, expected, name] of [
@@ -553,7 +543,7 @@ async function liveBridge(
       'unprocessed-deposit verifier',
     ],
     ['TX_AMOUNT_CAP()(uint128)', bridge.txAmountCap, 'Portal transaction amount cap'],
-    ...terms,
+    ...kind.termGetters(terms),
   ] as [string, unknown, string][])
     requireEqual(value(call(rpc, portal, signature)), expected, name);
   // The prover subsidy this bridge revision names runs the code it recorded and points at this Portal.
