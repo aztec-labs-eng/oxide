@@ -1,6 +1,7 @@
 import type { StateResource } from 'etherplan';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { type BridgeFactoryBody, readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
 import {
@@ -111,6 +112,20 @@ export type BridgeBody = {
 };
 
 export type VerifiedBridgeRecord = VerificationDeployment & { portalFactoryDeployment: DeploymentProof };
+
+// Whether a bridge record has the L2 contracts and the VerifiedPortalFactory that a prediction gives. A plain bridge has
+// neither.
+export function recordedVerificationMatches(
+  bridge: Pick<BridgeBody, 'portalFactory' | 'verification'>,
+  predicted: (VerificationDeployment & { portalFactory: { address: string } }) | undefined,
+): boolean {
+  if (!bridge.verification || !predicted) return !bridge.verification && !predicted;
+  const { portalFactoryDeployment: _proof, ...recorded } = bridge.verification;
+  const { portalFactory, ...expected } = predicted;
+  return (
+    isDeepStrictEqual(recorded, expected) && bridge.portalFactory.toLowerCase() === portalFactory.address.toLowerCase()
+  );
+}
 
 // The verified bridge facts consumed by the publisher: the body, its bridge ID and environment.
 export type BridgeFacts = BridgeBody & { stage: 'verified'; environment: string; bridgeId: string };

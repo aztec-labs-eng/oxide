@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import { recordedVerificationMatches } from '../bridge/bridge_receipt.js';
 import { readSeedDocument } from '../bridge/parse_bridge_seed.js';
 import {
   builtVerificationArtifacts,
@@ -76,3 +77,44 @@ test(
     );
   },
 );
+
+test('a verified bridge with a revision has the L2 contracts and the factory that the run predicts', () => {
+  const contract = (digit: string) => ({
+    address: `0x${digit.repeat(64)}`,
+    classId: `0x${digit.repeat(63)}1`,
+    salt: `0x${digit.repeat(63)}2`,
+    initializationHash: `0x${digit.repeat(63)}3`,
+  });
+  const deployment = {
+    owner: `0x${'1'.repeat(64)}`,
+    credentials: contract('c'),
+    depositAuth: contract('d'),
+    policyId: 0,
+    tier: 0,
+    depositLimit: '1000',
+  };
+  const factory = '0x9999999999999999999999999999999999999999';
+  const bridge = {
+    portalFactory: factory,
+    verification: {
+      ...deployment,
+      portalFactoryDeployment: {
+        blockNumber: '1',
+        transactionHash: `0x${'a'.repeat(64)}`,
+        blockHash: `0x${'b'.repeat(64)}`,
+        codeHash: `0x${'c'.repeat(64)}`,
+      },
+    },
+  };
+  const predicted = { ...deployment, portalFactory: { address: factory.toUpperCase().replace('0X', '0x') } };
+  assert.ok(recordedVerificationMatches(bridge, predicted));
+  assert.ok(recordedVerificationMatches({ portalFactory: factory }, undefined), 'a plain bridge');
+  for (const other of [
+    { ...predicted, depositAuth: contract('e') },
+    { ...predicted, owner: `0x${'2'.repeat(64)}` },
+    { ...predicted, portalFactory: { address: `0x${'8'.repeat(40)}` } },
+    undefined,
+  ])
+    assert.equal(recordedVerificationMatches(bridge, other), false, JSON.stringify(other));
+  assert.equal(recordedVerificationMatches({ portalFactory: factory }, predicted), false);
+});

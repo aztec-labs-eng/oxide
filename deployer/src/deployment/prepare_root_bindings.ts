@@ -14,7 +14,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { type Hex, createPublicClient, http } from 'viem';
 
-import { type L2Deployment, bridgeUnit } from '../bridge/bridge_receipt.js';
+import { type L2Deployment, bridgeUnit, recordedVerificationMatches } from '../bridge/bridge_receipt.js';
 import { localNetwork, recordedL2Token } from '../bridge/check_checkpointed_l2_token.js';
 import { type DeployerAccount, deployerAccount, publishLockedL2Token } from '../bridge/deploy_l2_token.js';
 import {
@@ -257,7 +257,7 @@ export async function predictRootBindings(
         previous.record.seed.sha256 === seedSha256 &&
           previous.record.portal.toLowerCase() === predicted.portal.toLowerCase() &&
           previous.record.token.toLowerCase() === token.address.toString().toLowerCase() &&
-          isDeepStrictEqual(previous.record.verification ?? null, verification ?? null),
+          recordedVerificationMatches(previous.record, verification),
         `seed, Portal, L2 token and L2 contracts are fixed for bridge ${id}`,
       );
       recordedL2Token(previous.record, classId, immutables);
