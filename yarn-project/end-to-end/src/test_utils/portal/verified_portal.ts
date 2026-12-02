@@ -6,26 +6,18 @@ import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { deployL1Contract } from '@aztec-labs/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
-import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import {
-  TestDepositorAbi,
-  TestDepositorBytecode,
-  deployProverSubsidy,
-  deployVerifiedPortalFactory,
-} from '@oxide/l1-contracts';
+import { TestDepositorAbi, TestDepositorBytecode } from '@oxide/l1-contracts';
 import { DepositAuthContract } from '@oxide/noir-contracts.js/DepositAuth';
 import { StubCredentialsContract } from '@oxide/noir-contracts.js/StubCredentials';
 import type { CheckpointLogReader } from '@oxide/oxide-client/authorization_witness.js';
-import { publishAndLockOxideToken } from '@oxide/oxide-client/token.js';
 import type { DepositAuthorizationDomain } from '@oxide/oxide-lib/authorization.js';
-import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 
 import { getContract } from 'viem';
 
 import type { RollupRoot } from '../rollup/rollup_setup.js';
-import { LocalEnclave } from '../tee/local_enclave.js';
-import { Portal } from './portal.js';
+import type { Portal } from './portal.js';
 import { type PortalFactory, TX_AMOUNT_CAP } from './portal_factory.js';
 
 /** The tier that the fixture adds. Its policy is policy 0 of the stub credentials contract. */
@@ -81,25 +73,16 @@ export async function deployTestDepositor(
  *
  * - On Aztec: the stub credentials contract, `DepositAuth` with `owner` as its owner, and tier {@link VERIFIED_TIER}
  *   with the limit {@link VERIFIED_TIER_LIMIT} at the portal.
- * - On L1: a `VerifiedPortalFactory`, the portal for the underlying token of `base`, and a `TestDepositor` that holds
- *   `mintAmount` of that token.
- * - The verified L2 token: an Oxide token instance whose address commits to the verified portal.
+ * - On L1: the portal for the underlying token of `base`, and a `TestDepositor` that holds `mintAmount` of that token.
  */
 export async function deployVerifiedPortal(
   factory: PortalFactory,
   base: Portal,
   { owner, mintAmount }: { owner: AztecAddress; mintAmount: bigint },
 ): Promise<VerifiedPortal> {
-  const rollupSetup = factory.rollupSetup;
-  const { context } = rollupSetup;
-  const { logger, wallet } = context;
-  const { l1Client, rollupVersion, l1ContractAddresses } = context.deployL1ContractsValues;
-  const version = factory.versionOf(base);
-  if (version.registrationLeafIndex === undefined) {
-    throw new Error('The version of the base portal has no registered TEE signer.');
-  }
-  const { teeRegistry } = version.l1;
-  const token = base.token;
+  const { rollupSetup } = factory;
+  const { logger, wallet, deployL1ContractsValues } = rollupSetup.context;
+  const { l1Client, rollupVersion } = deployL1ContractsValues;
 
   logger.info('Deploying the stub credentials contract and DepositAuth');
   const { contract: credentials } = await StubCredentialsContract.deploy(wallet).send({ from: owner });
@@ -107,77 +90,21 @@ export async function deployVerifiedPortal(
   // eslint-disable-next-line camelcase
   await depositAuth.methods.add_tier({ credentials: credentials.address, policy_id: 0 }).send({ from: owner });
 
-  const portalFactory = await deployVerifiedPortalFactory(l1Client, {
-    owner: EthAddress.fromString(l1Client.account.address),
-    teeRegistry: teeRegistry.address,
-    registry: l1ContractAddresses.registryAddress,
-    rollupVersion: BigInt(rollupVersion),
-    verifiers: {
-      frozenNotes: version.l1.frozenNotesRefundVerifierAddress,
-      frozenDeposits: version.l1.frozenDepositsRefundVerifierAddress,
-      unprocessedDeposit: version.l1.unprocessedDepositRefundVerifierAddress,
-    },
-  });
-  const portalArgs = {
-    underlying: EthAddress.fromString(token.address),
-    txAmountCap: TX_AMOUNT_CAP,
-    depositAuth: depositAuth.address,
-  };
-  const predictedPortal = await portalFactory.predictPortalAddress(portalArgs);
-  await depositAuth.methods.set_limit(VERIFIED_TIER, predictedPortal, VERIFIED_TIER_LIMIT).send({ from: owner });
-
-  logger.info('Publishing the verified L2 token for the predicted verified portal');
-  const immutables = {
-    portal: predictedPortal,
-    teeRegistry: teeRegistry.address,
-    name: 'VerifiedOxideToken',
-    symbol: 'VATK',
-    decimals: 18,
-    maxNoteAmount: TX_AMOUNT_CAP,
-  };
-  const contract = await publishAndLockOxideToken(wallet, immutables, owner);
-
-  const { portal } = await portalFactory.deployPortal(portalArgs, contract.address, { waitForReceipt: true });
-  if (!portal.address.equals(predictedPortal)) {
-    throw new Error(`The verified portal is at ${portal.address}, not at the predicted ${predictedPortal}`);
-  }
-  logger.info(`Deployed verified portal: ${portal.address}`);
-
-  const l1Owner = EthAddress.fromString(l1Client.account.address);
-  const proverSubsidyAddress = await deployProverSubsidy(l1Client, l1Owner, portal.address);
-  const testDepositor = await deployTestDepositor(l1Client, token, mintAmount);
-
-  // The TeeRegistry holds the key of the version once. The key signs for this portal through its own portal link.
-  const l1ChainId = BigInt(l1Client.chain.id);
-  const portalDomain: PortalDomain = {
-    l1Portal: portal.address,
-    l1ChainId,
-    l2Token: contract.address,
-    teeRegistry: teeRegistry.address,
-    rollupVersion: BigInt(rollupVersion),
-  };
-  const signer = new LocalEnclave(version.signer.withPortalLink(portalDomain), version.registrationLeafIndex);
+  const portal = await factory.deployVerifiedPortal(base, { depositAuth: depositAuth.address, owner });
+  const l1Portal = portal.portal.address;
+  await depositAuth.methods.set_limit(VERIFIED_TIER, l1Portal, VERIFIED_TIER_LIMIT).send({ from: owner });
 
   return {
-    portal: new Portal(
-      rollupSetup,
-      { ...version.l1, portal, proverSubsidyAddress, token },
-      contract,
-      immutables,
-      portalDomain,
-      signer,
-      owner,
-      version.attestation,
-    ),
+    portal,
     credentials,
     depositAuth,
     authorizationDomain: {
       depositAuth: depositAuth.address,
-      l1Portal: portal.address,
-      l1ChainId,
+      l1Portal,
+      l1ChainId: BigInt(l1Client.chain.id),
       rollupVersion: BigInt(rollupVersion),
     },
-    testDepositor,
+    testDepositor: await deployTestDepositor(l1Client, base.token, mintAmount),
     checkpointLog: checkpointLogReader(rollupSetup),
   };
 }

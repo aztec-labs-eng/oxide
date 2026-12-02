@@ -40,6 +40,10 @@ const L1_RECIPIENT = EthAddress.fromString(`0x${'a11ce'.padStart(40, '0')}`);
 // Portal addresses that hold no contract. `DepositAuth` sends an authorization to each address that has a limit.
 const OTHER_PORTALS = [1, 2, 3].map(i => EthAddress.fromString(`0x${`a${i}`.padStart(40, '0')}`));
 
+// A second tier on the policy of `VERIFIED_TIER`. Its limit equals that of `VERIFIED_TIER` at the first other portal,
+// and is higher at the verified portal.
+const HELD_TIER = 1;
+
 /** An authorization that Alice sent, and the transaction that sent it. */
 interface SentAuthorization {
   authorization: DepositAuthorization;
@@ -133,10 +137,18 @@ describe('authorize on Aztec -> deposit on L1 -> store, spend and withdraw', () 
     verified = await deployVerifiedPortal(factory, base, { owner: alice, mintAmount: 3n * DEPOSIT_AMOUNT });
 
     // Limits at more portal addresses, for the cases that authorize several portals in one transaction.
+    const { depositAuth, credentials } = verified;
+    const { wallet } = rollupSetup.context;
     await new BatchCall(
-      rollupSetup.context.wallet,
-      OTHER_PORTALS.map(portal => verified.depositAuth.methods.set_limit(VERIFIED_TIER, portal, TX_AMOUNT_CAP)),
+      wallet,
+      OTHER_PORTALS.map(portal => depositAuth.methods.set_limit(VERIFIED_TIER, portal, TX_AMOUNT_CAP)),
     ).send({ from: alice });
+    await new BatchCall(wallet, [
+      // eslint-disable-next-line camelcase
+      depositAuth.methods.add_tier({ credentials: credentials.address, policy_id: 0 }),
+      depositAuth.methods.set_limit(HELD_TIER, OTHER_PORTALS[0], TX_AMOUNT_CAP),
+      depositAuth.methods.set_limit(HELD_TIER, verified.portal.portal.address, VERIFIED_TIER_LIMIT + 1n),
+    ]).send({ from: alice });
 
     deadline = (await l1Timestamp()) + DAY;
   }, TIMEOUT);
@@ -274,7 +286,7 @@ describe('authorize on Aztec -> deposit on L1 -> store, spend and withdraw', () 
     });
   });
 
-  it('the witness helper proves the requested leaf of a transaction with two authorizations', async () => {
+  it('each authorization has the limit of the requested tier, and the witness helper proves the second', async () => {
     const { depositAuth, testDepositor, portal } = verified;
     const { receipt } = await depositAuth.methods
       .authorize_portals(
@@ -283,12 +295,13 @@ describe('authorize on Aztec -> deposit on L1 -> store, spend and withdraw', () 
         testDepositor,
         salt,
         VERIFIED_TIER,
-        VERIFIED_TIER,
+        HELD_TIER,
         deadline,
       )
       .send({ from: alice });
 
-    // The authorization to the verified portal is the second message of the transaction.
+    // One message for each portal, in order. The held tier allows each limit, and each message has the limit of the
+    // requested tier: equal to that of the held tier at the first portal, lower at the verified portal.
     const otherLeaf = authorizationLeaf(
       { ...verified.authorizationDomain, l1Portal: OTHER_PORTALS[0] },
       { ...sent.authorization, maxAmount: TX_AMOUNT_CAP },
