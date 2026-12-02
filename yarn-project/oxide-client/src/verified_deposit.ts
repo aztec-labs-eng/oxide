@@ -7,18 +7,8 @@ import type { Fr } from '@aztec-labs/aztec.js/fields';
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 import type { TxHash } from '@aztec-labs/stdlib/tx';
 
-import {
-  type DepositEvent,
-  OxidePortalContract,
-  TestDepositorAbi,
-  VerifiedOxidePortalAbi,
-  type WriteOptions,
-} from '@oxide/l1-contracts';
-import { writeWithGasLimit } from '@oxide/l1-contracts/write_receipt.js';
 import type { DepositAuthorization } from '@oxide/oxide-lib/authorization.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
-
-import type { Hex, TransactionReceipt } from 'viem';
 
 import type { AuthorizationWitness } from './authorization_witness.js';
 
@@ -93,54 +83,4 @@ export function authorizationWitnessToAbi(witness: AuthorizationWitness) {
     leafIndex: witness.leafIndex,
     path: witness.path.map(sibling => sibling.toString()),
   };
-}
-
-// The portal's errors pass through `TestDepositor`. With them in the ABI, viem names the error of a revert.
-const TEST_DEPOSITOR_ABI = [...TestDepositorAbi, ...VerifiedOxidePortalAbi.filter(item => item.type === 'error')];
-
-/**
- * Authorizes a deposit with `authorization` and deposits `amount` in one L1 transaction, through a `TestDepositor`.
- * The authorization must name the `TestDepositor` as its depositor, and the `TestDepositor` must hold `amount` of the
- * portal's token.
- *
- * Returns the parts of the deposit, in order. The portal sends one deposit message for each part, and the recipient
- * stores each part on L2.
- */
-export async function depositThroughTestDepositor(
-  portal: OxidePortalContract,
-  args: {
-    testDepositor: EthAddress;
-    authorization: DepositAuthorization;
-    witness: AuthorizationWitness;
-    amount: bigint;
-  },
-  options: Pick<WriteOptions, 'gas'> = {},
-): Promise<{ parts: DepositEvent[]; txHash: Hex; receipt: TransactionReceipt }> {
-  const { testDepositor, authorization, witness, amount } = args;
-  const client = portal.client;
-  if (!('writeContract' in client) || !client.account) {
-    throw new Error('depositThroughTestDepositor: the portal needs a wallet client with an account');
-  }
-  const underlying = await portal.getUnderlying();
-  const result = await writeWithGasLimit(
-    client,
-    {
-      address: testDepositor.toString(),
-      abi: TEST_DEPOSITOR_ABI,
-      functionName: 'authorizeAndDeposit',
-      args: [
-        portal.address.toString(),
-        underlying.toString(),
-        authorization.recipientCommitment.toString(),
-        authorization.maxAmount,
-        authorization.deadline,
-        authorizationWitnessToAbi(witness),
-        amount,
-      ],
-    },
-    { ...options, waitForReceipt: true },
-  );
-  // The write waits for the receipt, so the result has it.
-  const receipt = result.receipt!;
-  return { parts: OxidePortalContract.parseDepositEvents(receipt, portal.address), txHash: result.txHash, receipt };
 }
