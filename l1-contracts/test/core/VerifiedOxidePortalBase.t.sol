@@ -52,11 +52,21 @@ abstract contract VerifiedOxidePortalBase is PortalHarness {
 
   function _authorize(address _depositor, bytes32 _recipientCommitment, uint256 _maxAmount, uint256 _deadline)
     internal
-    returns (MessageRootLib.Witness memory witness)
+    returns (MessageRootLib.Witness memory)
   {
+    return _authorizeFrom(DEPOSIT_AUTH, _depositor, _recipientCommitment, _maxAmount, _deadline);
+  }
+
+  function _authorizeFrom(
+    bytes32 _sender,
+    address _depositor,
+    bytes32 _recipientCommitment,
+    uint256 _maxAmount,
+    uint256 _deadline
+  ) internal returns (MessageRootLib.Witness memory witness) {
     bytes32[] memory leaves = new bytes32[](1);
     leaves[0] = AuthorizationLib.leaf(
-      DEPOSIT_AUTH, ROLLUP_VERSION, address(portal), _depositor, _recipientCommitment, _maxAmount, _deadline
+      _sender, ROLLUP_VERSION, address(portal), _depositor, _recipientCommitment, _maxAmount, _deadline
     );
     witness.fromOutbox = true;
     witness.epoch = ++authorizationEpoch;

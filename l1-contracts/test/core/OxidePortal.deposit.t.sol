@@ -128,6 +128,20 @@ contract VerifiedOxidePortalDepositTest is VerifiedOxidePortalBase, PortalDeposi
     _verifiedPortal().authorizeDeposit(RECIPIENT, MAX_AMOUNT, deadline, witness);
   }
 
+  function test_GivenMessageFromAnotherL2Sender_WhenAuthorizeDepositIsCalled() external {
+    uint256 deadline = vm.getBlockTimestamp() + 1 hours;
+    bytes32 otherSender = bytes32(uint256(DEPOSIT_AUTH) + 1);
+    MessageRootLib.Witness memory foreign = _authorizeFrom(otherSender, USER, RECIPIENT, MAX_AMOUNT, deadline);
+
+    vm.expectPartialRevert(AztecErrors.MerkleLib__InvalidRoot.selector);
+    vm.prank(USER);
+    _verifiedPortal().authorizeDeposit(RECIPIENT, MAX_AMOUNT, deadline, foreign);
+
+    MessageRootLib.Witness memory own = _authorize(USER, RECIPIENT, MAX_AMOUNT, deadline);
+    vm.prank(USER);
+    _verifiedPortal().authorizeDeposit(RECIPIENT, MAX_AMOUNT, deadline, own);
+  }
+
   function test_GivenDeadlineHasPassed_WhenAuthorizeDepositIsCalled() external {
     uint256 deadline = vm.getBlockTimestamp() + 1 hours;
     MessageRootLib.Witness memory witness = _authorize(USER, RECIPIENT, MAX_AMOUNT, deadline);
