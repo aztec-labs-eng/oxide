@@ -15,7 +15,7 @@ import {
   readSeedDocument,
 } from './parse_bridge_seed.js';
 import { builtTokenArtifact, parseTokenImmutables, predictTokenInstance } from './token_immutables.js';
-import { parseVerificationDeployment, verifyPublishedVerification } from './verification.js';
+import { boundVerification, verifyPublishedVerification } from './verification.js';
 
 // The address PortalFactory.predictPortalAddress gives for an underlying token and the Portal caps. It does not
 // depend on the L2 token, so the token can commit to it before the Portal exists.
@@ -164,14 +164,7 @@ export async function bridgeInputs(
   );
   // A verified bridge also needs its L2 contracts published at the checkpointed tip, as the bindings recorded them, and
   // the Portal it binds must take authorizations from that DepositAuth.
-  const { portalFactory: _factory, ...recorded } = record(portalInputs.verification ?? {}, `${id} verification`);
-  const verification = isVerifiedSeed(seed) ? parseVerificationDeployment(recorded, `${id} verification`) : undefined;
-  requireValue(
-    verification
-      ? verification.depositLimit === (isVerifiedSeed(seed) && seed.verification.depositLimit)
-      : portalInputs.verification === undefined,
-    `the L2 verification of ${id} differs from its seed`,
-  );
+  const verification = await boundVerification(environment, id, document, portalInputs.verification);
   if (verification) {
     requireValue(
       await verifyPublishedVerification(

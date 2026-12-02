@@ -23,7 +23,12 @@ import type { deploymentAztecNode } from '../lib/aztec_node.js';
 import { buildRun, bytes32, noArgs, record, requireValue, root, stringField } from '../lib/commands.js';
 import { etherplanMixer } from '../lib/unit_id.js';
 import type { DeployerAccount } from './deploy_l2_token.js';
-import type { VerificationSeed } from './parse_bridge_seed.js';
+import {
+  type BridgeSeedDocument,
+  type VerificationSeed,
+  deploymentSeedSha256,
+  isVerifiedSeed,
+} from './parse_bridge_seed.js';
 import { instanceRecord } from './token_immutables.js';
 
 // The L2 contracts of a verified bridge: a ZkPassportCredentials contract with one policy, and a DepositAuth contract
@@ -165,6 +170,36 @@ export function parseVerificationDeployment(value: unknown, name = 'verification
     tier: verificationTier,
     depositLimit: stringField(r.depositLimit, `${name}.depositLimit`, /^[1-9][0-9]*$/),
   };
+}
+
+// The L2 contracts of verified bridge `bridgeId` that root bindings give, or undefined for a plain bridge. They must be
+// the contracts that its current deployment seed gives.
+export async function boundVerification(
+  environment: string,
+  bridgeId: string,
+  document: BridgeSeedDocument,
+  value: unknown,
+): Promise<VerificationDeployment | undefined> {
+  const seed = document.deployment;
+  if (!isVerifiedSeed(seed)) {
+    requireValue(value === undefined, `the bindings give L2 contracts to plain bridge ${bridgeId}`);
+    return undefined;
+  }
+  const { portalFactory: _factory, ...bound } = record(value, `${bridgeId} verification`);
+  const verification = parseVerificationDeployment(bound, `${bridgeId} verification`);
+  const predicted = await predictVerification(
+    await builtVerificationArtifacts(),
+    environment,
+    bridgeId,
+    deploymentSeedSha256(document),
+    verification.owner,
+    seed.verification,
+  );
+  requireValue(
+    isDeepStrictEqual(verification, predicted),
+    `the L2 contracts of ${bridgeId} differ from the ones its seed gives`,
+  );
+  return verification;
 }
 
 // The excluded countries as `create_policy` takes them: 24-bit codes, with zeros after the last one.

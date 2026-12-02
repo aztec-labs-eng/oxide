@@ -9,8 +9,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { recordedVerificationMatches } from '../bridge/bridge_receipt.js';
-import { readSeedDocument } from '../bridge/parse_bridge_seed.js';
+import { deploymentSeedSha256, readSeedDocument } from '../bridge/parse_bridge_seed.js';
 import {
+  boundVerification,
   builtVerificationArtifacts,
   countryCodes,
   predictVerification,
@@ -118,3 +119,36 @@ test('a verified bridge with a revision has the L2 contracts and the factory tha
     assert.equal(recordedVerificationMatches(bridge, other), false, JSON.stringify(other));
   assert.equal(recordedVerificationMatches({ portalFactory: factory }, predicted), false);
 });
+
+test(
+  'root bindings give a verified bridge only the L2 contracts of its current seed',
+  {
+    skip: existsSync(path.join(root, 'dist/l2_verification/artifacts/DepositAuth.json'))
+      ? false
+      : 'needs dist/l2_verification',
+  },
+  async () => {
+    const built = await builtVerificationArtifacts();
+    const id = 'brg-vtst-v6b';
+    const document = readSeedDocument('v6-staging', id, 'bfc-v6b');
+    assert.ok('verification' in document.deployment);
+    const { verification } = document.deployment;
+    const owner = AztecAddress.fromNumberUnsafe(7).toString();
+    const contracts = (seed: typeof document) =>
+      predictVerification(built, 'v6-staging', id, deploymentSeedSha256(seed), owner, verification);
+    const bound = await contracts(document);
+    assert.deepEqual(await boundVerification('v6-staging', id, document, bound), bound);
+    // Bindings that an earlier seed gave, with another policy, are not the contracts of this seed.
+    const earlier = {
+      ...document,
+      deployment: {
+        ...document.deployment,
+        verification: { ...verification, policy: { ...verification.policy, excludedCountries: ['IRN'] } },
+      },
+    };
+    await assert.rejects(
+      boundVerification('v6-staging', id, document, await contracts(earlier)),
+      /differ from the ones its seed gives/,
+    );
+  },
+);
