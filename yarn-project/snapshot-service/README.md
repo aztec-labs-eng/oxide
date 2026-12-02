@@ -76,6 +76,17 @@ snapshot-service verify --data-dir ./snapshot --l1-rpc https://eth.example --por
 
 For each portal, `verify` checks that the portal is frozen, that its `$freezeCheckpointNumber` is at or below the snapshot's pinned checkpoint, and that the snapshot holds a block of that checkpoint whose archive root is the portal's `$freezeArchive`. The replay checks that block's archive, so a forged checkpoint record cannot pass. `--use-snapshot-trees` checks the snapshot's own trees against the pinned block's header and does not replay. It trusts the block records and the trees that the snapshot holds, so it does not catch a forged block record. It logs each portal's checkpoint and root, and fails on the first portal that does not match.
 
+## Audit the withdrawals of a frozen portal
+
+A frozen portal still pays each withdrawal that its L2 token published at or before the freeze. Its set of withdrawals cannot change, and a paid withdrawal stays paid. One audit against the snapshot therefore gives the final answer:
+
+```sh
+snapshot-service audit-withdrawals --node-url https://v5-snapshot.oxide.zk.money --l1-rpc https://eth.example \
+  --portal 0xPortalA --portal 0xPortalB
+```
+
+For each portal, `audit-withdrawals` finds the last block of the freeze checkpoint by the portal's `$freezeArchive`. Then it reads every withdrawal that the portal's L2 token published, from block 1. It checks each withdrawal at or before the freeze block with `$isWithdrawalSpent`. It logs an error for each unpaid withdrawal, and for each withdrawal published after the freeze, which the portal can never pay. It exits 1 when it finds one. `--node-url` also accepts an archival node, and the command sends `$AZTEC_NODE_API_KEY` to it.
+
 ## Publish a snapshot for outside recovery
 
 The oxide repository is private, so a snapshot for people outside Aztec must carry the service too. `bundle/bundle.sh` writes one directory that holds the chain data, the service source and image, and a `recover.sh` that verifies and serves it. Publish the whole directory.

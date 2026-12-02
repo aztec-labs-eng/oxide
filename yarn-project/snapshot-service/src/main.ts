@@ -1,9 +1,12 @@
 import { BlockNumber } from '@aztec/foundation/branded-types';
 import { EthAddress } from '@aztec/foundation/eth-address';
+import { jsonStringify } from '@aztec/foundation/json-rpc';
 import { createLogger } from '@aztec/foundation/log';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
+import { createNodeClient } from '@oxide/oxide-lib/aztec_node_client.js';
+import { redactedHttp } from '@oxide/oxide-lib/redacted_http.js';
 
 import { Command, InvalidArgumentError } from 'commander';
 import { createPublicClient, http } from 'viem';
@@ -14,6 +17,7 @@ import { createCaptureSources } from './capture_sources.js';
 import { SnapshotReader } from './snapshot_reader.js';
 import { startSnapshotServer } from './snapshot_server.js';
 import { verifySnapshot } from './verify.js';
+import { auditWithdrawals } from './withdrawal_audit.js';
 
 const logger = createLogger('snapshot-service');
 
@@ -175,6 +179,48 @@ export function createCliProgram(): Command {
         mapSizeKb: options.mapSizeKb,
         logger,
       });
+    });
+
+  program
+    .command('audit-withdrawals')
+    .description(
+      "read every withdrawal that each frozen --portal's L2 token published, and list the ones the portal has not " +
+        'paid. Exits 1 when a portal has one. A node gateway key is read from $AZTEC_NODE_API_KEY',
+    )
+    .requiredOption(
+      '--node-url <url>',
+      'snapshot service or archival aztec node to read the withdrawals from ($AZTEC_NODE_URL)',
+      env('AZTEC_NODE_URL'),
+    )
+    .requiredOption('--l1-rpc <url>', 'L1 RPC to read the portals from ($L1_RPC_URL)', env('L1_RPC_URL'))
+    .requiredOption(
+      '--portal <address...>',
+      'frozen source portal to audit',
+      (value: string, previous: EthAddress[] = []) => [...previous, ethAddress(value)],
+    )
+    .action(async options => {
+      const l1Client = createPublicClient({ transport: redactedHttp(options.l1Rpc) });
+      // The key comes only from the environment, so it never reaches argv.
+      const node = createNodeClient({ url: options.nodeUrl, apiKey: env('AZTEC_NODE_API_KEY') });
+      const audits = await auditWithdrawals(
+        node,
+        options.portal.map((address: EthAddress) => new OxidePortalContract(l1Client, address)),
+        BigInt(await l1Client.getChainId()),
+        logger,
+      );
+      for (const audit of audits) {
+        for (const withdrawal of audit.unclaimed) {
+          logger.error(`Portal ${audit.portal} has not paid a withdrawal: ${jsonStringify(withdrawal)}`);
+        }
+        for (const withdrawal of audit.afterFreeze) {
+          logger.error(
+            `Portal ${audit.portal} can never pay a withdrawal published after its freeze: ${jsonStringify(withdrawal)}`,
+          );
+        }
+      }
+      if (audits.some(audit => audit.unclaimed.length > 0 || audit.afterFreeze.length > 0)) {
+        process.exitCode = 1;
+      }
     });
 
   return program;
