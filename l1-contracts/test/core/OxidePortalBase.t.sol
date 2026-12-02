@@ -28,6 +28,16 @@ import {MockRollup} from "@test/fixtures/MockRollup.sol";
 interface IPortalUnderTest is IOxidePortal {
   function TEE_REGISTRY() external view returns (ITeeRegistry);
 
+  function REGISTRY() external view returns (IRegistry);
+
+  function TX_AMOUNT_CAP() external view returns (uint128);
+
+  function FROZEN_NOTES_REFUND_VERIFIER() external view returns (IVerifier);
+
+  function FROZEN_DEPOSITS_REFUND_VERIFIER() external view returns (IVerifier);
+
+  function UNPROCESSED_DEPOSIT_REFUND_VERIFIER() external view returns (IVerifier);
+
   function $isWithdrawalSpent(bytes32 _withdrawalId) external view returns (bool);
 
   function $isWithdrawalProverClaimSpent(bytes32 _withdrawalId) external view returns (bool);
@@ -189,7 +199,12 @@ abstract contract PortalHarness is Test {
     _;
   }
 
-  function _recordDeposit(bytes32 _messageHash, uint256 _messageLeafIndex) internal virtual;
+  function _recordDeposit(bytes32 _messageHash, uint256 _messageLeafIndex) internal {
+    inbox.primeNext(_messageHash, _messageLeafIndex);
+    _allowDeposit(USER, bytes32(uint256(0xD3905)), 10 ether);
+    vm.prank(USER);
+    portal.deposit(bytes32(uint256(0xD3905)), 10 ether);
+  }
 
   function _allowDeposit(address _depositor, bytes32 _recipientCommitment, uint256 _amount) internal virtual;
 
@@ -631,12 +646,6 @@ abstract contract OxidePortalBase is PortalHarness {
         )
       )
     );
-  }
-
-  function _recordDeposit(bytes32 _messageHash, uint256 _messageLeafIndex) internal override {
-    inbox.primeNext(_messageHash, _messageLeafIndex);
-    vm.prank(USER);
-    portal.deposit(bytes32(uint256(0xD3905)), 10 ether);
   }
 
   function _allowDeposit(address, bytes32, uint256) internal override {}

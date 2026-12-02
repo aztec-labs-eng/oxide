@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-import {Test} from "forge-std/Test.sol";
 import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
@@ -10,11 +9,11 @@ import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 import {AuthorizationLib} from "@core/lib/AuthorizationLib.sol";
 import {MessageRootLib} from "@core/lib/MessageRootLib.sol";
 import {OutTree} from "@test/helpers/OutTree.sol";
-import {RollupHarness} from "@test/helpers/RollupHarness.sol";
+import {MessageRootLibBase} from "@test/core/MessageRootLibBase.t.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
 import {TestDepositor} from "@test/mocks/TestDepositor.sol";
 
-contract VerifiedOxidePortalRealRollupTest is Test {
+contract VerifiedOxidePortalRealRollupTest is MessageRootLibBase {
   bytes32 public pendingL2Token = bytes32(uint256(0xB12D6E));
 
   bytes32 internal constant DEPOSIT_AUTH = bytes32(uint256(0xDA));
@@ -23,7 +22,6 @@ contract VerifiedOxidePortalRealRollupTest is Test {
   address internal constant DEPOSITOR = address(0xA11CE);
   uint256 internal constant EPOCH_TREE_HEIGHT = 5;
 
-  RollupHarness internal chain;
   IInbox internal inbox;
   VerifiedOxidePortal internal portal;
   MintableToken internal underlying;
@@ -31,15 +29,15 @@ contract VerifiedOxidePortalRealRollupTest is Test {
   uint256 internal maxAmount;
   uint256 internal deadline;
 
-  function setUp() public {
-    chain = new RollupHarness();
+  function setUp() public override {
+    super.setUp();
     inbox = chain.inbox();
     underlying = new MintableToken("Test", "TST", 18);
     portal = new VerifiedOxidePortal(
       ITeeRegistry(address(0)),
       IERC20(address(underlying)),
       IRegistry(address(chain.registry())),
-      chain.rollup().getVersion(),
+      rollup.getVersion(),
       VerifiedOxidePortal.RefundVerifiers({
         frozenNotes: IVerifier(address(0)),
         frozenDeposits: IVerifier(address(0)),
@@ -60,10 +58,9 @@ contract VerifiedOxidePortalRealRollupTest is Test {
     leaves[0] = bytes32(uint256(0xA));
     leaves[1] = _leaf(address(depositor), amount);
     leaves[2] = bytes32(uint256(0xB));
-    uint256 checkpointNumber = chain.propose(OutTree.root(leaves));
-    (bytes32[] memory path, uint256 index) = OutTree.path(leaves, 1);
-    MessageRootLib.Witness memory witness = chain.logWitness(checkpointNumber, checkpointNumber, path, index);
-    assertEq(chain.rollup().getProvenCheckpointNumber(), 0);
+    uint256 checkpointNumber = _propose(leaves);
+    MessageRootLib.Witness memory witness = _logWitness(leaves, 1, checkpointNumber, checkpointNumber);
+    assertEq(rollup.getProvenCheckpointNumber(), 0);
 
     (bytes32 key, uint256 messageIndex) = _authorizeAndDeposit(amount, witness, amount);
     assertEq(portal.$depositMessageIndex(key), messageIndex + 1);
@@ -140,15 +137,12 @@ contract VerifiedOxidePortalRealRollupTest is Test {
 
   function _leaf(address _depositor, uint256 _maxAmount) internal view returns (bytes32) {
     return AuthorizationLib.leaf(
-      DEPOSIT_AUTH, chain.rollup().getVersion(), address(portal), _depositor, RECIPIENT, _maxAmount, deadline
+      DEPOSIT_AUTH, rollup.getVersion(), address(portal), _depositor, RECIPIENT, _maxAmount, deadline
     );
   }
 
-  function _siblings(uint256 _depth) internal pure returns (bytes32[] memory path) {
-    path = new bytes32[](_depth - EPOCH_TREE_HEIGHT);
-    for (uint256 i = 0; i < path.length; i++) {
-      path[i] = bytes32(uint256(keccak256(abi.encode(_depth, i))) >> 8);
-    }
+  function _siblings(uint256 _depth) internal pure returns (bytes32[] memory) {
+    return _leaves(_depth, _depth - EPOCH_TREE_HEIGHT);
   }
 
   function _lastGas() internal view returns (uint256) {

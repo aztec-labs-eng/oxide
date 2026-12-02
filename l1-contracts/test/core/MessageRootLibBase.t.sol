@@ -15,7 +15,7 @@ abstract contract MessageRootLibBase is Test {
   IOutbox internal outbox;
   MessageRootHarness internal lib;
 
-  function setUp() public {
+  function setUp() public virtual {
     chain = new RollupHarness();
     rollup = chain.rollup();
     outbox = chain.outbox();

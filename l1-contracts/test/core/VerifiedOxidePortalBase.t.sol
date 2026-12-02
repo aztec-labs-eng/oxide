@@ -43,18 +43,7 @@ abstract contract VerifiedOxidePortalBase is PortalHarness {
     return IVerifiedOxidePortal(address(portal));
   }
 
-  function _recordDeposit(bytes32 _messageHash, uint256 _messageLeafIndex) internal override {
-    inbox.primeNext(_messageHash, _messageLeafIndex);
-    _authorizeDeposit(USER, bytes32(uint256(0xD3905)), 10 ether);
-    vm.prank(USER);
-    portal.deposit(bytes32(uint256(0xD3905)), 10 ether);
-  }
-
-  function _allowDeposit(address _depositor, bytes32 _recipientCommitment, uint256 _amount) internal override {
-    _authorizeDeposit(_depositor, _recipientCommitment, _amount);
-  }
-
-  function _authorizeDeposit(address _depositor, bytes32 _recipientCommitment, uint256 _maxAmount) internal {
+  function _allowDeposit(address _depositor, bytes32 _recipientCommitment, uint256 _maxAmount) internal override {
     uint256 deadline = vm.getBlockTimestamp();
     MessageRootLib.Witness memory witness = _authorize(_depositor, _recipientCommitment, _maxAmount, deadline);
     vm.prank(_depositor);
@@ -73,10 +62,6 @@ abstract contract VerifiedOxidePortalBase is PortalHarness {
     witness.epoch = ++authorizationEpoch;
     witness.numCheckpointsInEpoch = 1;
     witness.path = OutTree.epochPath(leaves, 0);
-    _insertOutboxRoot(witness.epoch, OutTree.epochRoot(leaves));
-  }
-
-  function _insertOutboxRoot(uint256 _epoch, bytes32 _root) internal virtual {
-    outbox.setRoot(_epoch, 1, _root);
+    outbox.setRoot(witness.epoch, 1, OutTree.epochRoot(leaves));
   }
 }
