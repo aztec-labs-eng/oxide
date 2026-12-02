@@ -6,11 +6,7 @@ import type { PrivateCallExecutionResult, TxHash } from '@aztec-labs/stdlib/tx';
 
 import { type DepositEvent, VerifiedOxidePortalAbi } from '@oxide/l1-contracts';
 import { type AuthorizationWitness, computeAuthorizationWitness } from '@oxide/oxide-client/authorization_witness.js';
-import {
-  authorizationWitnessToAbi,
-  authorize,
-  depositThroughTestDepositor,
-} from '@oxide/oxide-client/verified_deposit.js';
+import { authorizationWitnessToAbi, authorize } from '@oxide/oxide-client/verified_deposit.js';
 import { type DepositAuthorization, authorizationLeaf } from '@oxide/oxide-lib/authorization.js';
 import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitment.js';
 
@@ -23,6 +19,7 @@ import {
   type VerifiedPortal,
   deployTestDepositor,
   deployVerifiedPortal,
+  depositThroughTestDepositor,
 } from '../test_utils/portal/verified_portal.js';
 import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 
