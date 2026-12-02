@@ -1,5 +1,5 @@
 /**
- * Vendored from `@aztec-labs/aztec-node@6.0.0` (`src/modules/node_world_state_queries.ts`), which is
+ * Vendored from `@aztec-labs/aztec-node@6.1.0` (`src/modules/node_world_state_queries.ts`), which is
  * not in that package's exports map — and depending on `@aztec-labs/aztec-node` would pull a p2p stack and a prover
  * into a package that only reads a database. A snapshot never reorgs and never syncs, so the sync-and-retry loop and
  * the unseen-block hold-off around every query are gone; what is left is the same tree reads a node serves, bounded
@@ -8,6 +8,7 @@
  */
 import { ARCHIVE_HEIGHT, type L1_TO_L2_MSG_TREE_HEIGHT, type NOTE_HASH_TREE_HEIGHT } from '@aztec-labs/constants';
 import { BlockNumber } from '@aztec-labs/foundation/branded-types';
+import { compactArray } from '@aztec-labs/foundation/collection';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { MembershipWitness, type SiblingPath } from '@aztec-labs/foundation/trees';
 import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
@@ -68,7 +69,7 @@ export class SnapshotWorldStateQueries {
       treeId,
       leafValues.map(x => x.toBuffer()),
     );
-    const definedIndices = maybeIndices.filter(x => x !== undefined);
+    const definedIndices = compactArray(maybeIndices);
     const blockNumbers = await committedDb.getBlockNumbersForLeafIndices(treeId, definedIndices);
 
     const indexToBlockNumber = new Map<bigint, BlockNumber>();
