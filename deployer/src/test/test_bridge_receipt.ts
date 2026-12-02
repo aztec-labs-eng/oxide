@@ -39,7 +39,7 @@ const verifiedSeed = {
       ]),
     ),
     verification: JSON.parse(
-      readFileSync(path.join(root, 'environments/deployments/seeds/v6-staging/bridges/brg-vtst-v6b.json'), 'utf8'),
+      readFileSync(path.join(root, 'environments/deployments/seeds/zkpassport/bridges/brg-vtst.json'), 'utf8'),
     ).deployment.verification,
   },
   policies: { pricing: { subsidyPerProverClaim: '0' } },

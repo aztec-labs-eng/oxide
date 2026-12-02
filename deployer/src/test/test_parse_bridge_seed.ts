@@ -203,7 +203,7 @@ test('a bridge keeps the bridge factory of its current revision, and a new bridg
 
 test('a verified bridge seed has the L2 verification in place of the Portal limits', () => {
   const source = JSON.parse(
-    readFileSync(path.join(root, 'environments/deployments/seeds/v6-staging/bridges/brg-vtst-v6b.json'), 'utf8'),
+    readFileSync(path.join(root, 'environments/deployments/seeds/zkpassport/bridges/brg-vtst.json'), 'utf8'),
   );
   const parse = (deployment: Record<string, unknown>) =>
     parseSeedDocument({ ...source, deployment: { ...deployment, bridgeFactory: 'bfc-v1' } });

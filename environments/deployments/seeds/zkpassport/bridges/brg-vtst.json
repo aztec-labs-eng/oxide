@@ -21,7 +21,7 @@
     }
   },
   "token": {
-    "name": "Oxide Staging Verified TST",
+    "name": "Oxide Dev Verified TST",
     "symbol": "OXVTST",
     "decimals": 18
   }

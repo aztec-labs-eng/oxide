@@ -34,14 +34,14 @@ test(
   },
   async () => {
     const built = await builtVerificationArtifacts();
-    const seed = readSeedDocument('v6-staging', 'brg-vtst-v6b', 'bfc-v6b').deployment;
+    const seed = readSeedDocument('zkpassport', 'brg-vtst-zkp1', 'bfc-zkp1').deployment;
     assert.ok('verification' in seed);
     const owner = AztecAddress.fromNumberUnsafe(7).toString();
     const predict = (bridgeId: string, seedSha256: string) =>
-      predictVerification(built, 'v6-staging', bridgeId, seedSha256, owner, seed.verification);
-    const expected = await predict('brg-vtst-v6b', 'a'.repeat(64));
+      predictVerification(built, 'zkpassport', bridgeId, seedSha256, owner, seed.verification);
+    const expected = await predict('brg-vtst-zkp1', 'a'.repeat(64));
     // Each bridge and each seed of a bridge has its own contracts.
-    for (const other of [await predict('brg-vtst-v6c', 'a'.repeat(64)), await predict('brg-vtst-v6b', 'b'.repeat(64))])
+    for (const other of [await predict('brg-vtst-zkp2', 'a'.repeat(64)), await predict('brg-vtst-zkp1', 'b'.repeat(64))])
       for (const name of ['credentials', 'depositAuth'] as const)
         assert.notEqual(other[name].address, expected[name].address, name);
     assert.notEqual(expected.credentials.address, expected.depositAuth.address);
@@ -129,15 +129,15 @@ test(
   },
   async () => {
     const built = await builtVerificationArtifacts();
-    const id = 'brg-vtst-v6b';
-    const document = readSeedDocument('v6-staging', id, 'bfc-v6b');
+    const id = 'brg-vtst-zkp1';
+    const document = readSeedDocument('zkpassport', id, 'bfc-zkp1');
     assert.ok('verification' in document.deployment);
     const { verification } = document.deployment;
     const owner = AztecAddress.fromNumberUnsafe(7).toString();
     const contracts = (seed: typeof document) =>
-      predictVerification(built, 'v6-staging', id, deploymentSeedSha256(seed), owner, verification);
+      predictVerification(built, 'zkpassport', id, deploymentSeedSha256(seed), owner, verification);
     const bound = await contracts(document);
-    assert.deepEqual(await boundVerification('v6-staging', id, document, bound), bound);
+    assert.deepEqual(await boundVerification('zkpassport', id, document, bound), bound);
     // Bindings that an earlier seed gave, with another policy, are not the contracts of this seed.
     const earlier = {
       ...document,
@@ -147,7 +147,7 @@ test(
       },
     };
     await assert.rejects(
-      boundVerification('v6-staging', id, document, await contracts(earlier)),
+      boundVerification('zkpassport', id, document, await contracts(earlier)),
       /differ from the ones its seed gives/,
     );
   },

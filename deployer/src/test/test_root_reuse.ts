@@ -163,7 +163,7 @@ test(
       : 'needs dist/l1_contracts',
   },
   async () => {
-    const document = readSeedDocument('v6-staging', 'brg-vtst-v6b', factoryId);
+    const document = readSeedDocument('zkpassport', 'brg-vtst-zkp1', factoryId);
     const { bridges: _plain, ...common } = prodVariables();
     const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-verified-root-'));
     try {
@@ -185,8 +185,8 @@ test(
       });
       // Two verified bridges on one underlying token: each DepositAuth gives its own Portal.
       const bound = {
-        vtst: { id: 'brg-vtst-v6b', ...binding(`0x${'d'.repeat(64)}`) },
-        vtwo: { id: 'brg-vtwo-v6b', ...binding(`0x${'e'.repeat(64)}`) },
+        vtst: { id: 'brg-vtst-zkp1', ...binding(`0x${'d'.repeat(64)}`) },
+        vtwo: { id: 'brg-vtwo-zkp1', ...binding(`0x${'e'.repeat(64)}`) },
       };
       const file = path.join(directory, 'root.ethpvars');
       writeFileSync(
