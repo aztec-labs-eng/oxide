@@ -63,6 +63,7 @@ export class PinnedEnclave implements RegisteredTeeSigner, EnclaveIdentity {
     private readonly timeouts: Timeouts,
     readonly portalDomain: PortalDomain,
     readonly registrationLeafIndex: bigint,
+    private readonly fetchFn?: typeof fetch,
   ) {}
 
   get teeRegistry(): EthAddress {
@@ -129,7 +130,7 @@ export class PinnedEnclave implements RegisteredTeeSigner, EnclaveIdentity {
     return {
       enclave: this,
       send: async () => {
-        const replyJson = await postFrame(this.url, body, this.timeouts.operationMs, address);
+        const replyJson = await postFrame(this.url, body, this.timeouts.operationMs, address, this.fetchFn);
         return await this.unseal(method, openResponse, replyJson);
       },
     };

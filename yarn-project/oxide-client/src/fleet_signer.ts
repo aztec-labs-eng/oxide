@@ -26,6 +26,9 @@ export interface FleetSignerOptions {
   /** Attempts for one operation. An attempt is "obtain a usable pin, then send", so a re-pin that
    *  fails spends one — a fleet with nothing to pin cannot be spun on. */
   maxAttempts?: number;
+  /** Sends every request to the fleet. The default is the global `fetch`. A wallet that sends its traffic
+   *  through its own proxy gives its own `fetch`. */
+  fetch?: typeof fetch;
 }
 
 const DEFAULT_MAX_ATTEMPTS = 3;
@@ -44,6 +47,7 @@ export class FleetSigner implements RegisteredTeeSigner {
   private pinned: PinnedEnclave;
   private repinning?: Promise<PinnedEnclave>;
   private readonly maxAttempts: number;
+  private readonly fetchFn?: typeof fetch;
 
   private constructor(
     readonly url: string,
@@ -54,6 +58,7 @@ export class FleetSigner implements RegisteredTeeSigner {
   ) {
     this.pinned = pinned;
     this.maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+    this.fetchFn = options.fetch;
   }
 
   /** Fetch an attestation from the fleet, verify it against the portal's `TeeRegistry`, and pin that enclave. */
@@ -63,7 +68,7 @@ export class FleetSigner implements RegisteredTeeSigner {
     options: FleetSignerOptions = {},
   ): Promise<FleetSigner> {
     const timeouts = { ...DEFAULT_TIMEOUTS, ...options.timeouts };
-    return new FleetSigner(url, portal, timeouts, options, await verifyAndPin(url, portal, timeouts));
+    return new FleetSigner(url, portal, timeouts, options, await verifyAndPin(url, portal, timeouts, options.fetch));
   }
 
   /** The enclave currently serving this signer. Immutable, so it stays valid as an identity even after
@@ -149,7 +154,7 @@ export class FleetSigner implements RegisteredTeeSigner {
   /** Concurrent failures share one re-pin, so N in-flight calls cost one attestation fetch and agree
    *  on the enclave they move to. */
   private repin(): Promise<PinnedEnclave> {
-    this.repinning ??= verifyAndPin(this.url, this.portal, this.timeouts)
+    this.repinning ??= verifyAndPin(this.url, this.portal, this.timeouts, this.fetchFn)
       .then(pinned => {
         this.pinned = pinned;
         return pinned;
@@ -170,8 +175,9 @@ export async function verifyAndPin(
   url: string,
   portal: OxidePortalContract,
   timeouts: Timeouts,
+  fetchFn?: typeof fetch,
 ): Promise<PinnedEnclave> {
-  const attestation = await fetchUnverifiedAttestation(url, timeouts.attestationMs);
+  const attestation = await fetchUnverifiedAttestation(url, timeouts.attestationMs, undefined, fetchFn);
   const { publicKeyX, publicKeyY, encPubKeyX, encPubKeyY } = attestation.userData;
   const ethAddress = ethAddressFromSecpPublicKey({ x: publicKeyX, y: publicKeyY });
 
@@ -188,7 +194,7 @@ export async function verifyAndPin(
       `TEE ${ethAddress} attestation does not match the keys registered on TeeRegistry ${teeRegistry.address}`,
     );
   }
-  return new PinnedEnclave(url, attestation, timeouts, portalDomain, leafIndex);
+  return new PinnedEnclave(url, attestation, timeouts, portalDomain, leafIndex, fetchFn);
 }
 
 /**

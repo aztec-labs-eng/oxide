@@ -37,12 +37,15 @@ export const DEFAULT_TIMEOUTS: Timeouts = { attestationMs: 30_000, operationMs: 
  * (carrying the router's verdict when it set one), timeouts, connection errors, truncated bodies. A
  * reply the enclave itself refused *is* a successful round trip here — the caller decodes the
  * envelope and decides.
+ *
+ * `fetchFn` sends the request. A caller that must send its traffic through its own proxy gives its own `fetch`.
  */
 export async function postFrame(
   url: string,
   requestJson: string,
   timeoutMs: number,
   teeAddress?: string,
+  fetchFn: typeof fetch = fetch,
 ): Promise<string> {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMs);
@@ -53,7 +56,7 @@ export async function postFrame(
     const body = new ArrayBuffer(framed.byteLength);
     new Uint8Array(body).set(framed);
 
-    const resp = await fetch(url, {
+    const resp = await fetchFn(url, {
       method: 'POST',
       headers: {
         'content-type': 'application/octet-stream',
@@ -108,8 +111,9 @@ export async function fetchUnverifiedAttestation(
   url: string,
   timeoutMs = DEFAULT_TIMEOUTS.attestationMs,
   teeAddress?: string,
+  fetchFn?: typeof fetch,
 ): Promise<AttestationData> {
-  const replyJson = await postFrame(url, encodeRequest('getAttestation', undefined), timeoutMs, teeAddress);
+  const replyJson = await postFrame(url, encodeRequest('getAttestation', undefined), timeoutMs, teeAddress, fetchFn);
   return await decodeResponse('getAttestation', replyJson);
 }
 
