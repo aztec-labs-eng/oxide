@@ -10,7 +10,7 @@
 // one.
 use crate::{
     DepositAuth::{self, MAX_AUTHORIZE_PORTALS},
-    test::utils::{depositor, EXPIRY, issue, POLICY_B, portal_a, portal_b, SALT, set_limit, setup},
+    test::utils::{depositor, EXPIRY, issue, POLICY_B, portal_a, portal_b, SALT, set_limit, Setup, setup},
 };
 use aztec::{protocol::address::EthAddress, test::helpers::test_environment::CallPrivateOptions};
 
@@ -50,10 +50,7 @@ unconstrained fn authorize_fails_for_a_held_tier_whose_policy_the_user_holds_no_
     issue(s, s.user, POLICY_B, EXPIRY);
     set_limit(s, 0, portal_a(), 1000);
 
-    s.env.call_private(
-        s.user,
-        DepositAuth::at(s.deposit_auth).authorize(s.user, portal_a(), depositor(), SALT, 0, 0, EXPIRY),
-    );
+    authorize(s, 0, 0, EXPIRY);
 }
 
 // A deadline equal to the expiry passes, see `authorize_passes_for_a_call_from_another_account_without_an_authwit`.
@@ -63,10 +60,7 @@ unconstrained fn authorize_fails_for_a_deadline_after_the_expiry() {
     issue(s, s.user, POLICY_B, EXPIRY);
     set_limit(s, 1, portal_a(), 2000);
 
-    s.env.call_private(
-        s.user,
-        DepositAuth::at(s.deposit_auth).authorize(s.user, portal_a(), depositor(), SALT, 1, 1, EXPIRY + 1),
-    );
+    authorize(s, 1, 1, EXPIRY + 1);
 }
 
 #[test(should_fail_with = "Trying to read from uninitialized PublicImmutable")]
@@ -76,10 +70,7 @@ unconstrained fn authorize_fails_without_a_limit_for_the_tier_at_the_portal() {
     set_limit(s, 0, portal_b(), 1000);
     set_limit(s, 1, portal_a(), 2000);
 
-    s.env.call_private(
-        s.user,
-        DepositAuth::at(s.deposit_auth).authorize(s.user, portal_a(), depositor(), SALT, 0, 1, EXPIRY),
-    );
+    authorize(s, 0, 1, EXPIRY);
 }
 
 #[test(should_fail_with = "Trying to read from uninitialized PublicImmutable")]
@@ -89,10 +80,17 @@ unconstrained fn authorize_fails_without_a_limit_for_the_held_tier_at_the_portal
     set_limit(s, 0, portal_a(), 1000);
     set_limit(s, 1, portal_b(), 2000);
 
-    s.env.call_private(
-        s.user,
-        DepositAuth::at(s.deposit_auth).authorize(s.user, portal_a(), depositor(), SALT, 0, 1, EXPIRY),
-    );
+    authorize(s, 0, 1, EXPIRY);
+}
+
+#[test]
+unconstrained fn authorize_passes_when_the_tier_limit_equals_the_held_tier_limit() {
+    let s = setup();
+    issue(s, s.user, POLICY_B, EXPIRY);
+    set_limit(s, 0, portal_a(), 2000);
+    set_limit(s, 1, portal_a(), 2000);
+
+    authorize(s, 0, 1, EXPIRY);
 }
 
 #[test(should_fail_with = "tier limit above the held tier limit")]
@@ -102,10 +100,7 @@ unconstrained fn authorize_fails_when_the_tier_limit_is_above_the_held_tier_limi
     set_limit(s, 0, portal_a(), 2001);
     set_limit(s, 1, portal_a(), 2000);
 
-    s.env.call_private(
-        s.user,
-        DepositAuth::at(s.deposit_auth).authorize(s.user, portal_a(), depositor(), SALT, 0, 1, EXPIRY),
-    );
+    authorize(s, 0, 1, EXPIRY);
 }
 
 #[test(should_fail_with = "no credential through the deadline")]
@@ -133,5 +128,12 @@ unconstrained fn authorize_portals_fails_for_a_portal_with_no_limit() {
     s.env.call_private(
         s.user,
         DepositAuth::at(s.deposit_auth).authorize_portals(s.user, portals, depositor(), SALT, 0, 1, EXPIRY),
+    );
+}
+
+unconstrained fn authorize(s: Setup, tier: u32, held: u32, deadline: u64) {
+    s.env.call_private(
+        s.user,
+        DepositAuth::at(s.deposit_auth).authorize(s.user, portal_a(), depositor(), SALT, tier, held, deadline),
     );
 }

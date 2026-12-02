@@ -2,7 +2,7 @@
 // This test computes the content hash and the leaf in TS and requires them to equal the vector.
 // `l1-contracts/test/core/AuthorizationLib.t.sol` computes them in Solidity from the same file.
 // `ts_parity` in `noir-projects/deposit_auth_contract/src/content_hash.nr` computes the content hash in Noir from the
-// same inputs, and this test writes the expected content hash into it.
+// same inputs, and this test writes the inputs and the expected content hash into it.
 //
 // Regenerate the vector and the Noir value after a change to the encoding:
 //   OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test authorization
@@ -57,6 +57,10 @@ describe('deposit authorization', () => {
     };
 
     writeTestData(VECTOR_FILE, `${JSON.stringify(vector, null, 2)}\n`);
+    updateInlineTestData(NOIR_TEST_FILE, 'fixture_depositor', vector.depositor);
+    updateInlineTestData(NOIR_TEST_FILE, 'fixture_recipient_commitment', vector.recipientCommitment);
+    updateInlineTestData(NOIR_TEST_FILE, 'fixture_max_amount', vector.maxAmount);
+    updateInlineTestData(NOIR_TEST_FILE, 'fixture_deadline', vector.deadline);
     updateInlineTestData(NOIR_TEST_FILE, 'expected_authorization_content_hash', vector.content);
 
     expect(JSON.parse(readTestData(VECTOR_FILE))).toEqual(vector);

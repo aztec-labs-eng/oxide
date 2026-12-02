@@ -25,18 +25,17 @@ pub fn authorization_content_hash(
 }
 
 // Cross-implementation parity test. The vector is in `l1-contracts/test/fixtures/authorization_vector.json`.
-// `yarn-project/oxide-lib/src/authorization.test.ts` writes the `expected_*` value through `updateInlineTestData`.
+// `yarn-project/oxide-lib/src/authorization.test.ts` writes the `fixture_*` and `expected_*` values through
+// `updateInlineTestData`.
 // Regenerate after a change to the encoding:
 //   OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test authorization
 #[test]
 fn ts_parity() {
-    // Fixtures must match authorization.test.ts.
     let fixture_depositor: Field = 0x11223344556677889900aabbccddeeff00112233;
     let fixture_recipient_commitment: Field = 0x2edfa85ed3d7333e199dbdf8be5c2b4887fc556a9cc1ba5fb19ac8386d4a6ee8;
     let fixture_max_amount: u128 = 10332000000000000000000;
     let fixture_deadline: u64 = 1798761600;
 
-    // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test authorization`.
     let expected_authorization_content_hash: Field = 0x009cc1e115966b8c883b8bd9da96cb1a818be7820a3b008cc9d74fdda75cff1c;
 
     let content = authorization_content_hash(
