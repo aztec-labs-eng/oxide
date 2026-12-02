@@ -44,6 +44,34 @@ function tokenImmutablesFromEnv(): TokenImmutables {
   });
 }
 
+// Fails unless the Aztec node serves the L1 chain and the Rollup that the run expects. A local network cannot use a node
+// that requires real proofs.
+export async function requireAztecNode(
+  node: ReturnType<typeof deploymentAztecNode>,
+  local: boolean,
+  expectedChainId?: string,
+  expectedRollup?: string,
+): Promise<void> {
+  const nodeInfo = await node.getNodeInfo();
+  requireValue(
+    !local || !nodeInfo.realProofs,
+    'AZTEC_LOCAL cannot be used with an Aztec node that requires real proofs',
+  );
+  if (expectedChainId !== undefined) {
+    requireValue(
+      /^\d+$/.test(expectedChainId) && Number(expectedChainId) === nodeInfo.l1ChainId,
+      `Aztec node L1 chain ID ${nodeInfo.l1ChainId} differs from ${expectedChainId}`,
+    );
+  }
+  if (expectedRollup !== undefined) {
+    requireValue(address.test(expectedRollup), 'AZTEC_EXPECTED_ROLLUP_ADDRESS must be a 20-byte hex address');
+    requireValue(
+      nodeInfo.l1ContractAddresses.rollupAddress.toString().toLowerCase() === expectedRollup.toLowerCase(),
+      `Aztec node Rollup ${nodeInfo.l1ContractAddresses.rollupAddress} differs from ${expectedRollup}`,
+    );
+  }
+}
+
 export type DeployerAccount = Awaited<ReturnType<typeof deployerAccount>>;
 
 // The L2 account of AZTEC_DEPLOYER_SECRET, which sends every L2 transaction of a bridge run, and the fee it pays with:
@@ -119,24 +147,7 @@ export async function publishLockedL2Token(request: L2TokenRequest): Promise<Rec
   }
 
   const node = deploymentAztecNode(nodeUrl);
-  const nodeInfo = await node.getNodeInfo();
-  requireValue(
-    !local || !nodeInfo.realProofs,
-    'AZTEC_LOCAL cannot be used with an Aztec node that requires real proofs',
-  );
-  if (expectedChainId !== undefined) {
-    requireValue(
-      /^\d+$/.test(expectedChainId) && Number(expectedChainId) === nodeInfo.l1ChainId,
-      `Aztec node L1 chain ID ${nodeInfo.l1ChainId} differs from ${expectedChainId}`,
-    );
-  }
-  if (expectedRollup !== undefined) {
-    requireValue(address.test(expectedRollup), 'AZTEC_EXPECTED_ROLLUP_ADDRESS must be a 20-byte hex address');
-    requireValue(
-      nodeInfo.l1ContractAddresses.rollupAddress.toString().toLowerCase() === expectedRollup.toLowerCase(),
-      `Aztec node Rollup ${nodeInfo.l1ContractAddresses.rollupAddress} differs from ${expectedRollup}`,
-    );
-  }
+  await requireAztecNode(node, local, expectedChainId, expectedRollup);
   // A checkpoint confirms the publication and the delay lock on L1. Proving is not a gate for the Portal.
   const requiredStatus = TxStatus.CHECKPOINTED;
   const timeoutSeconds = 1800;

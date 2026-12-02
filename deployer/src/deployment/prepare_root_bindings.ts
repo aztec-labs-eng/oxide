@@ -16,7 +16,12 @@ import { type Hex, createPublicClient, http } from 'viem';
 
 import { type L2Deployment, bridgeUnit, recordedVerificationMatches } from '../bridge/bridge_receipt.js';
 import { localNetwork, recordedL2Token } from '../bridge/check_checkpointed_l2_token.js';
-import { type DeployerAccount, deployerAccount, publishLockedL2Token } from '../bridge/deploy_l2_token.js';
+import {
+  type DeployerAccount,
+  deployerAccount,
+  publishLockedL2Token,
+  requireAztecNode,
+} from '../bridge/deploy_l2_token.js';
 import {
   type VerifiedBridgeSeed,
   deploymentSeedSha256,
@@ -529,10 +534,12 @@ async function publishVerificationOf(
   predicted: Awaited<ReturnType<typeof predictRootBindings>>,
 ) {
   const { portalFactory: _factory, ...expected } = bridge.verification!;
+  // The node must serve the L2 of the bridge before the run reads or sends anything there.
+  const node = deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL'));
+  await requireAztecNode(node, localNetwork(), String(predicted.chainId), predicted.rollup);
   const seed = readSeedDocument(predicted.environment, bridge.id, rootSelection(predicted.selection).factoryId)
     .deployment as VerifiedBridgeSeed;
   if (hasRevision) {
-    const node = deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL'));
     requireValue(
       await verifyPublishedVerification(node, expected),
       `the recorded L2 contracts of ${bridge.id} are not published at the checkpointed tip; ` +
@@ -540,7 +547,7 @@ async function publishVerificationOf(
     );
     return expected;
   }
-  return await withL2Deployer(async ({ wallet, node, account, fee }) => {
+  return await withL2Deployer(async ({ wallet, account, fee }) => {
     const { txHashes: _hashes, ...published } = await publishVerification({
       node,
       wallet,
