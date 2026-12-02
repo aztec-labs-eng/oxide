@@ -225,7 +225,9 @@ The desired-state deploy is the only writer. Its publish phase composes each man
 
 Consumers pin one entry by portal and derive the rest: the wallet pins `oxide.portal` and lists migration sources as the other entries with the same `rollupVersion`; the relayer pins `--portal` and watches L1 operations on the other same-rollup entries that declare `withdrawalProtocol: "l1-operation"`; the L1 observer reads every entry.
 
-The current pipeline publishes schema 5 app history at `v<major>/<environment>/apps/releases.json`. Each deployment lists its bridges. An operator can import selected entries from an earlier schema 4 manifest as a historical deployment, before or after an app is published. The import preserves existing releases and their version labels. It does not select the current app or add the earlier Portals to the relayer manifest. Repeating an unchanged import keeps the original source URL and hash, even if other source entries have changed. A changed import under the same ID, an ID used by a deployed app, or a Portal already imported under another historical ID is rejected.
+The current pipeline publishes schema 5 bridge history at `v<major>/<environment>/bridges/releases.json`. Each deployment lists its bridges. The file also keeps, as history, the bridge views of the app deployments from before the repository split. A new bridge deployment gets the next version label after them. zk.money publishes the app history (`apps/releases.json`) and the environment's `releases.json`. Oxide does not change these files.
+
+The contract deployment root has one persistent state for each environment. A new public deployment ID does not change that state. Retained units keep their deployment evidence, while new unit IDs can replace the contracts of their roles. Each environment has one current managed set of units. Earlier public releases remain available for withdrawals and refunds. Owner configuration writes belong to the same reviewed contract plan. The plan checks their allowed previous values and desired results, and recovery continues their recorded transactions.
 
 ## Deposit
 
@@ -313,6 +315,8 @@ The same contract code runs in both passes, and a strict-mode flag — supplied 
 Witness generation for the real transaction runs with strict mode on: a missing signature capsule aborts execution, so a broken signing flow fails loudly instead of producing a transaction whose notes carry zeroed signatures and would only be rejected later, when a recipient syncs them or an enclave is asked to co-sign their spend.
 
 In order for the second (real) submission to produce the same siloed note hashes as the simulation, the contract uses as a source of note randomness a per-submission seed capsule hashed together with a monotonic note index. As long as we only add operations at the **end** of the call list in the second pass, the randomness sequence is bit-identical to the simulation, and the TEE-signed siloed note hashes slot in without reconciliation.
+
+Proving executes the contract again, so it can select other inputs than the simulation, for example when the wallet records a new deposit between the two passes. The enclave signed the nullifiers and the notes of the simulation. If the proven tx does not publish each required nullifier, or does not create each signed note exactly once, the tx consumes its inputs, but the recipients reject its notes. A client that proves the tx before it sends it can compare the proven tx with the signed `requiredNullifiers` and `teeNotes` (`assertProvenTxCarriesSignOutput` in `@oxide/oxide-client`) and not send a tx that fails the check. The zk.money wallet does this. `submit` in `@oxide/oxide-client` proves and sends in one step, so it does not do this check.
 
 The user sends the tx. The recipient, on receiving the notes, runs sync code that performs the same checks the enclave would do on spend, to know that the notes are spendable and not bogus unsigned ones.
 
@@ -424,7 +428,7 @@ Every refund requires the owner's **migration signature** on top of the proof of
 
 > **Note:** The signature is not bound to one refund. Any refund circuit accepts it for any funds of the owner.
 
-The record update of the migration is a separate signature (see [Migration](./l1_user_account_management.md#migration)).
+The record update of the migration is a separate signature, which zk.money's account contracts check.
 
 The owner's L2 account address selects the signing mode:
 
@@ -725,3 +729,5 @@ The two parallel chains (left: the note is in the note hash tree; right: its nul
 ### Reading the frozen chain
 
 Every recovery flow above reads the L2 chain, and a live node answers those reads. After the freeze the rollup stops, and nobody will keep an archival node of a dead rollup running for as long as users have funds to recover. The snapshot service takes that role: a user captures the chain into a directory on their own machine, from an archival node and an L1 RPC, while an archival node still exists. The user can then serve that directory for all recovery routes.
+
+A wallet uses the snapshot to synchronize its private state and obtain refund witnesses. The snapshot serves encrypted logs and contract metadata. The wallet supplies keys and decodes the events. Historical resolver sender metadata remains a deployment input when the shared L1 operator entry changes. A snapshot does not capture that L1 registry.

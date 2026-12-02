@@ -32,9 +32,9 @@ type Manifest = {
 type Profile = { accountId: string; region: string; profile?: string; ssmRoot: string };
 export type LoadedValue = { value: string; secret: boolean; path: string };
 
-export const unitKinds: Record<string, string> = { fleet: 'tee', relayer: 'relayer', operator: 'resolver' };
-const prefixes = { fleet: 'flt-', relayer: 'rly-', operator: 'rop-' };
-const units = ['root', 'relayer', 'resolver', 'tee'];
+export const unitKinds: Record<string, string> = { fleet: 'tee' };
+const prefixes = { fleet: 'flt-' };
+const units = ['root', 'tee'];
 export const manifests = Object.fromEntries(
   units.map(unit => [unit, JSON.parse(readFileSync(path.join(root, 'infra', unit, 'env.json'), 'utf8')) as Manifest]),
 ) as Record<string, Manifest>;

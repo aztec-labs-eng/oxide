@@ -4,22 +4,12 @@ import base from '../eslint.config.js';
 // AGENTS.md.
 const BINDINGS_FREE_MODULES = [
   'src/atlatl/withdrawal_finalization.ts',
-  'src/broadcaster_calls.ts',
   'src/capsules.ts',
   'src/deposit_refund_eligibility.ts',
-  'src/eth_usd_price_feed.ts',
-  'src/executors/*',
-  'src/l1_operation_quote.ts',
   'src/l2_operations.ts',
-  'src/partial_epoch_proof_profit.ts',
-  'src/add_passkey.ts',
-  'src/record_update.ts',
-  'src/sipa_event_calls.ts',
   'src/submitted_withdrawal.ts',
   'src/token_registration.ts',
-  'src/withdraw_escrows/*',
   'src/withdrawal_recovery.ts',
-  'src/withdrawal_finalization_request.ts',
   'src/withdrawal_in_tx.ts',
 ];
 
@@ -39,7 +29,7 @@ export default [
           zones: [
             {
               target: BINDINGS_FREE_MODULES,
-              from: ['../noir-contracts.js', 'src/broadcaster.ts', 'src/sipa_events.ts', 'src/index.ts'],
+              from: ['../noir-contracts.js', 'src/index.ts'],
               message: `Import a bindings-free module, and type each contract handle structurally. ${BINDINGS_FREE_REASON}`,
             },
           ],

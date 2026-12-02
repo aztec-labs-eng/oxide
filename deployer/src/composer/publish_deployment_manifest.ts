@@ -7,15 +7,18 @@ import { parseJson, record, requireValue, run, stringField } from '../lib/comman
 import { deployEnvironment } from '../lib/environment.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
-import { type DeploymentType, type Entry, entryUnit, hasChannel, upgradeEntry } from './compose_deployment.js';
+import { type DeploymentType, type Entry, entryUnit, upgradeEntry } from './compose_deployment.js';
 import { deletedEntryValues } from './entry_diff.js';
 
-// Every public file is written here, and nothing else writes one. Category files label new deployments by version
-// and backfilled history by deployment ID. The environment file lists every deployment that has a channel by its
-// deployment ID, for relayers. Nothing writes the environment's `current.json`. Schema 5 lists each deployment's
-// bridges; a schema 4 file is rewritten in the schema 5 shape, one bridge for each deployment. A republished
-// deployment keeps, in `revisions`, the values that each republication overwrote or removed.
-export type PublicRelease = Omit<Entry, 'warnings'> & {
+// Every public file that Oxide writes is written here: the bridges files, which label new deployments by version and
+// backfilled history by deployment ID. Before the split, the bridges files mirrored the app files: they list the
+// bridge view of each app deployment under its ID and label, and these views stay as history. Oxide writes neither
+// the app files nor the environment file, which lists the deployments that have a channel, for relayers. Schema 5
+// lists each deployment's bridges; a schema 4 file is rewritten in the schema 5 shape, one bridge for each deployment.
+// A republished deployment keeps, in `revisions`, the values that each republication overwrote or removed.
+export type PublicRelease = Omit<Entry, 'warnings' | 'deploymentType'> & {
+  // A file can list the bridge views of app deployments from before the split.
+  deploymentType: DeploymentType | 'oxide-app';
   label: string;
   legacySource?: { url: string; sha256: string };
   revisions?: PublicRevision[];
@@ -29,10 +32,7 @@ type PublicObject = { value: unknown; etag: string };
 
 const majorVersionPattern = /^[1-9][0-9]*$/;
 const releaseLabelPattern = /^v([1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
-const categoryByType: Record<DeploymentType, string> = {
-  'oxide-bridge': 'bridges',
-  'oxide-app': 'apps',
-};
+const categoryByType: Record<DeploymentType, string> = { 'oxide-bridge': 'bridges' };
 
 // The environment's public path for a major version; the category files live one level below it.
 export function publicEnvironmentPrefix(majorVersion: string, environment: string): string {
@@ -73,50 +73,11 @@ function nextRelease(stored: PublicRelease | undefined, entry: Entry, label: str
   return { ...release, revisions };
 }
 
-function portalsOf(release: { bridges: { portal: string }[] }): string[] {
-  return release.bridges.map(bridge => bridge.portal.toLowerCase());
-}
-
 function storedSchema(document: Record<string, unknown>, what: string): void {
   requireValue(
     document.schemaVersion === undefined || document.schemaVersion === '4' || document.schemaVersion === '5',
     `${what} has unsupported schemaVersion`,
   );
-}
-
-// The environment file lists each deployment with its Portals, labelled by deployment ID. A bridge that stays in a
-// later deployment is listed under both. A deployment that drops a Portal it listed has moved, and is rejected.
-// Republishing a deployment replaces its entry and keeps its revisions.
-export function upsertEnvironmentRelease(
-  value: unknown,
-  entry: Entry,
-): { releases: PublicReleases; release: PublicRelease } {
-  requireValue(
-    hasChannel(entry),
-    `${entry.deploymentId} has no channel; only deployments with one are listed for relayers`,
-  );
-  const document = record(value, 'environment releases');
-  storedSchema(document, 'environment releases');
-  const deployments = document.deployments;
-  requireValue(Array.isArray(deployments), 'environment releases.deployments must be an array');
-  const releases = deployments.map((item, index) => {
-    const stored = upgradeEntry(record(item, `environment releases.deployments[${index}]`)) as unknown as PublicRelease;
-    const id = parseUnitId('entry', stored.deploymentId);
-    requireValue(
-      stored.label === id,
-      `environment releases.deployments[${index}] is not labelled by its deployment ID`,
-    );
-    for (const portal of portalsOf(stored)) stringField(portal, `environment releases.deployments[${index}] Portal`);
-    return withoutWarnings(stored);
-  });
-  const sameLabel = releases.find(stored => stored.deploymentId === entry.deploymentId);
-  const dropped = sameLabel ? portalsOf(sameLabel).filter(portal => !portalsOf(entry).includes(portal)) : [];
-  requireValue(dropped.length === 0, `${entry.deploymentId} is already listed for Portals ${dropped.join(', ')}`);
-  const release = nextRelease(sameLabel, entry, entry.deploymentId);
-  const index = releases.findIndex(stored => stored.deploymentId === entry.deploymentId);
-  if (index === -1) releases.push(release);
-  else releases[index] = release;
-  return { releases: { schemaVersion: '5', deployments: releases.sort(byDeploymentId) }, release };
 }
 
 export function upsertRelease(
@@ -157,7 +118,9 @@ export function upsertRelease(
     return { ...withoutWarnings(stored), label };
   });
   const index = releases.findIndex(release => release.deploymentId === entry.deploymentId);
-  // A backfilled release lists an earlier pipeline's Portals; a deployment with its ID would replace them.
+  // A backfilled release lists an earlier pipeline's Portals; a deployment with its ID would replace them. The view of
+  // an app deployment from before the split is replaced by its bridge revision, which keeps its label and records the
+  // app's values in its revisions.
   requireValue(
     index === -1 || releases[index]!.legacySource === undefined,
     `${entry.deploymentId} is a backfilled earlier release; give the deployment another ID`,
@@ -265,7 +228,8 @@ export function publishDeploymentManifest(args: string[]): void {
       const before = readPublic(bucket, key, site.region, path.join(temporary, `${name}-before`));
       files.push({ key, name, before, value: next(before?.value) });
     };
-    // The category files: the release list its clients choose from, and the current selection marker.
+    // The bridges files: the release list its clients choose from, and the current selection marker. The
+    // environment's releases.json lists only deployments with a channel, so a bridge deployment leaves it alone.
     let release: PublicRelease | undefined;
     plan(`${prefix}/releases.json`, 'releases', before => {
       const result = upsertRelease(before ?? [], entry, majorVersion, bump);
@@ -273,14 +237,6 @@ export function publishDeploymentManifest(args: string[]): void {
       return result.releases;
     });
     plan(`${prefix}/current.json`, 'current', () => release);
-    // The environment file: every deployment with a channel, for relayers. It has no current marker.
-    if (hasChannel(entry)) {
-      plan(
-        `${publicEnvironmentPrefix(majorVersion, environment)}/releases.json`,
-        'environment releases',
-        before => upsertEnvironmentRelease(before ?? { schemaVersion: '5', deployments: [] }, entry).releases,
-      );
-    }
     for (const { key, name, before, value } of files) {
       const url = `https://${site.domain}/${key.slice('manifest/'.length)}`;
       if (same(before?.value, value)) {

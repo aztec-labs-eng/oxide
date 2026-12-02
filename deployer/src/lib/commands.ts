@@ -1,4 +1,5 @@
 import { type SpawnSyncReturns, spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -13,18 +14,26 @@ export function requireValue(condition: unknown, message: string): asserts condi
   if (!condition) throw new Error(message);
 }
 
+// The count and the total duration of the subprocesses of this process, by program and subcommand. The key has no
+// later argument, because an argument can be an RPC URL or a key.
+export const subprocesses: Record<string, { count: number; ms: number }> = {};
+
 // `toStderr` shows the child's output without mixing it into this command's stdout, which callers may capture.
 export function run(
   command: string,
   args: string[],
   options: { cwd?: string; inherit?: boolean; toStderr?: boolean; allowFailure?: boolean; maxBuffer?: number } = {},
 ): SpawnSyncReturns<string> {
+  const started = Date.now();
   const result = spawnSync(command, args, {
     cwd: options.cwd ?? root,
     encoding: 'utf8',
     stdio: options.toStderr ? ['inherit', 2, 2] : options.inherit ? 'inherit' : 'pipe',
     maxBuffer: options.maxBuffer ?? 1024 * 1024,
   });
+  const total = (subprocesses[`${command} ${args[0] ?? ''}`.trim()] ??= { count: 0, ms: 0 });
+  total.count += 1;
+  total.ms += Date.now() - started;
   if (!options.allowFailure && (result.error || result.status !== 0)) {
     throw new Error(
       `${command} ${args[0] ?? ''} failed: ${result.error?.message ?? result.stderr?.trim() ?? result.status}`,
@@ -54,6 +63,35 @@ export function cleanCommit(): string {
   const commit = output('git', ['rev-parse', 'HEAD']);
   requireValue(hex40.test(commit), 'cannot read source commit');
   return commit;
+}
+
+export function readJson(file: string, what: string): Record<string, unknown> {
+  return record(parseJson(readFileSync(file), what), what);
+}
+
+export function writeJson(file: string, value: unknown): void {
+  mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+}
+
+// Etherplan variables, one literal assignment per line. JSON literals are valid in the Etherplan HCL subset.
+export function ethpvars(values: Record<string, unknown>): string {
+  return (
+    Object.entries(values)
+      .filter(([, value]) => value !== undefined)
+      .map(([name, value]) => `${name} = ${JSON.stringify(value)}`)
+      .join('\n') + '\n'
+  );
+}
+
+export function liveCodeHash(at: string, rpcUrl: string): string {
+  return stringField(output('cast', ['codehash', at, '--rpc-url', rpcUrl]), `code hash for ${at}`, bytes32);
+}
+
+export function liveDecimals(at: string, rpcUrl: string): number {
+  return Number(
+    stringField(output('cast', ['call', at, 'decimals()(uint8)', '--rpc-url', rpcUrl]), `decimals of ${at}`, /^\d+$/),
+  );
 }
 
 export function parseJson(bytes: Buffer | string, name: string): unknown {

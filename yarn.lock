@@ -1567,6 +1567,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@oxide/deployer@workspace:deployer"
   dependencies:
+    "@aztec-labs/accounts": "npm:6.0.0"
     "@aztec-labs/aztec.js": "npm:6.0.0"
     "@aztec-labs/constants": "npm:6.0.0"
     "@aztec-labs/ethereum": "npm:6.0.0"
@@ -1575,6 +1576,7 @@ __metadata:
     "@aztec-labs/stdlib": "npm:6.0.0"
     "@aztec-labs/wallets": "npm:6.0.0"
     "@types/node": "npm:^24.0.0"
+    etherplan: "github:aztec-labs-eng/etherplan#v0.4.0-rc.7"
     tar: "npm:7.5.22"
     typescript: "npm:^5.9.0"
     viem: "npm:2.57.1"
@@ -2494,9 +2496,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"etherplan@github:aztec-labs-eng/etherplan#v0.2.3-beta":
-  version: 0.2.3-beta
-  resolution: "etherplan@https://github.com/aztec-labs-eng/etherplan.git#commit=68567b1698bfea9da957bcca0538e2f314650ff9"
+"etherplan@github:aztec-labs-eng/etherplan#v0.4.0-rc.7":
+  version: 0.4.0-rc.7
+  resolution: "etherplan@https://github.com/aztec-labs-eng/etherplan.git#commit=d8d0d4089ef1e7475f6b08eb8669a5fa1c051041"
   dependencies:
     "@aws-sdk/client-dynamodb": "npm:^3.1140.0"
     "@aws-sdk/client-kms": "npm:^3.1140.0"
@@ -2505,7 +2507,7 @@ __metadata:
     viem: "npm:2.56.8"
   bin:
     etherplan: dist/cli.js
-  checksum: 10c0/f0d60c34ffd6cb3406b0704e8d7ab0abc649846e00b8da2d24f02e08cba678e3afecfffe48622683a0b1418ad5a1bb4d79c594d695f21332dacf78c263e21610
+  checksum: 10c0/652f27029e4bc683c948190b7934b0399de6cbc631200dcc5c27770ac7dcefad4abf532c50876f5a88e03f6120c42e04d743aa179cedc165a248eaab3744c470
   languageName: node
   linkType: hard
 
@@ -3620,8 +3622,6 @@ __metadata:
 "oxide-poc@workspace:.":
   version: 0.0.0-use.local
   resolution: "oxide-poc@workspace:."
-  dependencies:
-    etherplan: "github:aztec-labs-eng/etherplan#v0.2.3-beta"
   languageName: unknown
   linkType: soft
 

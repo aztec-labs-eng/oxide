@@ -21,11 +21,10 @@ The global pipeline fills a missing `cloud.platform` from the service's deployed
 | `oxide-tee-router`       | `aws_ecs`    | `infra/tee/services/runtime.tf` (Fargate task)                        |
 | `oxide-tee-registrar`    | `aws_ecs`    | `infra/tee/services/runtime.tf` (Fargate task)                        |
 | `oxide-l1-observer`      | `aws_lambda` | Not deployed                                                          |
-| `oxide-resolver-gateway` | `aws_lambda` | `infra/resolver/runtime/gateway.tf`                                   |
-| `oxide-relayer`          | `aws_ec2`    | `infra/relayer/runtime/host.tf`                                       |
-| `oxide-resolver-watcher` | `aws_ec2`    | `infra/resolver/runtime/watcher.tf`                                   |
+| `oxide-resolver-gateway` | `aws_lambda` | Moved to zk.money                                                     |
+| `oxide-relayer`          | `aws_ec2`    | Moved to zk.money                                                     |
 
-Producer-supplied values take precedence. Unknown service names and the combined/local `oxide-resolver` mode remain unset. Update the mapping when a service moves platforms. These are deployment fallbacks, not runtime detection. The CloudWatch pipeline does not apply this transform.
+Producer-supplied values take precedence. Unknown service names and the local `oxide-resolver` mode remain unset. Update the mapping when a service moves platforms. These are deployment fallbacks, not runtime detection. The CloudWatch pipeline does not apply this transform.
 
 Before the root apply, create `<ssmRoot>/<env>/secrets/global-otel-api-key` as an SSM `SecureString` in the collector's AWS account and region. Store the raw token supplied by the observability operator, without a `Bearer ` prefix or a trailing newline. Use the AWS-managed SSM key (`alias/aws/ssm`). Customer-managed keys are not supported.
 

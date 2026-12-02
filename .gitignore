@@ -36,11 +36,6 @@ Prover.toml
 # never committed.
 lcov.info
 
-# Build-local resolver verifier, regenerated from the current toolchain's circuit build. The deployed
-# verifier is the committed l1-contracts/src/pinned/PinnedResolverVerifier.sol; repin via
-# noir-projects/resolver_circuit/repin.sh.
-l1-contracts/src/generated/ResolverVerifier.sol
-
 # Benchmark reports (yarn workspace @oxide/end-to-end run test:bench)
 bench-out/
 
@@ -56,3 +51,6 @@ test-artifacts/
 
 # The subsidy check (l1-contracts/subsidy-check): Python bytecode of its scripts.
 __pycache__/
+
+# Plaintext L2 account key stores (secret + salt), in any package folder.
+.accounts/

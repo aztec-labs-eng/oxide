@@ -1,10 +1,18 @@
+import { type NoirCompiledContract, loadContractArtifact } from '@aztec-labs/aztec.js/abi';
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { poseidon2HashWithSeparator } from '@aztec-labs/foundation/crypto/poseidon';
-import { type ContractInstanceWithAddress, computeContractAddressFromInstance } from '@aztec-labs/stdlib/contract';
+import {
+  type ContractInstanceWithAddress,
+  computeContractAddressFromInstance,
+  getContractClassFromArtifact,
+} from '@aztec-labs/stdlib/contract';
 import { PublicKeys } from '@aztec-labs/stdlib/keys';
 
-import { address, bytes32, record, requireValue, stringField } from '../lib/commands.js';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { address, bytes32, record, requireValue, root, stringField } from '../lib/commands.js';
 import { oxideNumberConstant } from '../lib/oxide_constants.js';
 
 // A port of yarn-project/oxide-lib/src/token_immutables.ts and the token address of
@@ -27,6 +35,24 @@ export type TokenImmutables = {
 
 const fieldCompressedStringMaxBytes = 31;
 const uint128 = 2n ** 128n;
+
+// The compiled OxideToken: L2_TOKEN_ARTIFACT, else what build_l2_token wrote.
+export function builtTokenArtifactFile(): string {
+  return path.resolve(process.env.L2_TOKEN_ARTIFACT ?? path.join(root, 'dist/l2_token/artifacts/OxideToken.json'));
+}
+
+export async function builtTokenArtifact() {
+  const file = builtTokenArtifactFile();
+  let compiled: NoirCompiledContract;
+  try {
+    compiled = JSON.parse(readFileSync(file, 'utf8')) as NoirCompiledContract;
+  } catch (error) {
+    throw new Error(`Cannot read ${file}; run build_l2_token first`, { cause: error });
+  }
+  const artifact = loadContractArtifact(compiled);
+  requireValue(artifact.name === 'OxideToken', `Expected OxideToken artifact, found ${artifact.name}`);
+  return { artifact, classId: (await getContractClassFromArtifact(artifact)).id.toString() };
+}
 
 export function parseTokenImmutables(value: unknown, name = 'token immutables'): TokenImmutables {
   const r = record(value, name);

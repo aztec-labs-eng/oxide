@@ -3,8 +3,6 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { encodePlainWithdrawalPayload } from './plain_withdrawal_executor.js';
-import { StablecoinWithdrawalRoute, encodeStablecoinWithdrawalPayload } from './stablecoin_withdrawal_executor.js';
 import type { WithdrawalFinalizationData } from './withdrawal_finalization_data.js';
 import {
   RECOVERY_CHUNK_BYTES,
@@ -16,6 +14,8 @@ import {
 
 const MAX_AMOUNT = (1n << 128n) - 1n;
 const NO_MEMO = Buffer.alloc(0);
+/** The size of the widest user payload that the wallets send: the stablecoin withdrawal executor's. */
+const WIDEST_USER_PAYLOAD_BYTES = 101;
 
 function finalizationData(overrides: Partial<WithdrawalFinalizationData> = {}): WithdrawalFinalizationData {
   return {
@@ -24,7 +24,7 @@ function finalizationData(overrides: Partial<WithdrawalFinalizationData> = {}): 
     proverTip: 100n,
     randomness: Fr.random(),
     withdrawalSignature: { sLo: new Fr((1n << 128n) - 1n), sHi: Fr.ONE, rLo: Fr.ZERO, rHi: new Fr(7) },
-    userPayload: encodePlainWithdrawalPayload({ recipient: EthAddress.fromNumber(2), relayerTip: 3n }),
+    userPayload: Buffer.alloc(64, 0xa5),
     ...overrides,
   };
 }
@@ -34,22 +34,15 @@ function recoveryData(overrides: Partial<WithdrawalFinalizationData> = {}, memo 
 }
 
 describe('withdrawal recovery data', () => {
-  it('fits a plain withdrawal in one chunk and preserves every field', () => {
+  it('fits a withdrawal in one chunk and preserves every field', () => {
     const input = recoveryData();
     const inputChunks = chunkRecoveryData(input);
     expect(inputChunks).toHaveLength(1);
     expect(assembleRecoveryData(inputChunks)).toEqual([input]);
   });
 
-  it('fits a stablecoin withdrawal with its widest fields and a 57-byte memo in one chunk', () => {
-    const userPayload = encodeStablecoinWithdrawalPayload({
-      recipient: EthAddress.fromNumber(2),
-      relayerTip: MAX_AMOUNT,
-      route: StablecoinWithdrawalRoute.USDC,
-      minOut: MAX_AMOUNT,
-      recoveryCommitment: `0x00${'ab'.repeat(31)}`,
-      daiForGas: MAX_AMOUNT,
-    });
+  it('fits the widest user payload and a 57-byte memo in one chunk', () => {
+    const userPayload = Buffer.alloc(WIDEST_USER_PAYLOAD_BYTES, 0xff);
     expect(chunkRecoveryData(recoveryData({ userPayload }, Buffer.alloc(57)))).toHaveLength(1);
     expect(chunkRecoveryData(recoveryData({ userPayload }, Buffer.alloc(58)))).toHaveLength(2);
   });

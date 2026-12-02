@@ -1,0 +1,49 @@
+# The values of the environment. Each instance on the L2 uses them.
+
+variable "chainId" {
+  type = number
+}
+
+variable "registryAddress" {
+  type = address
+  description = "The Aztec registry."
+}
+
+variable "registryCodeHash" {
+  type = bytes32
+}
+
+variable "rollupVersion" {
+  type = string
+}
+
+variable "rollup" {
+  type = address
+}
+
+variable "inbox" {
+  type = address
+}
+
+variable "outbox" {
+  type = address
+}
+
+variable "portalOwner" {
+  type = address
+  description = "The owner of the PortalFactory and of the prover subsidy of each bridge. The role portalOwner signs its calls."
+}
+
+# The instances. A record has one field for each instance, and the name of the field is the key of the instance. A key
+# has 1 to 12 lowercase letters or digits. A field of a record that has no value must be null: a field that the root
+# reads and that the record does not have is a compile error.
+
+variable "bridgeFactory" {
+  type = any
+  description = "mixer, pcr0Hash, teeRegistryL2Recipient and teeAttestation. teeAttestation is null, or it pins the deployed attestation contracts: certManagerAddress, certManagerCodeHash, nitroValidatorAddress, nitroValidatorCodeHash."
+}
+
+variable "bridges" {
+  type = any
+  description = "One field for each bridge key, with the variables of the portal and bridge modules: mixer, the underlying token, the predicted Portal address with its runtime hash, l2Token, the caps and the prover subsidy policy."
+}

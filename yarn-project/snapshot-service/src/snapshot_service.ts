@@ -14,6 +14,14 @@ import type { AztecNode } from '@aztec-labs/aztec.js/node';
 export type SnapshotService = Pick<
   AztecNode,
   | 'getNodeInfo'
+  | 'getL1ContractAddresses'
+  | 'getCurrentMinFees'
+  | 'getChainTips'
+  | 'getContract'
+  | 'getContractClass'
+  | 'getPublicStorageAt'
+  | 'getNullifierMembershipWitness'
+  | 'getPublicLogsByTags'
   | 'getBlock'
   | 'getBlocks'
   | 'getBlockData'

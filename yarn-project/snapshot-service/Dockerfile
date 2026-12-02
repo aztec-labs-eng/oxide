@@ -7,8 +7,7 @@
 # A snapshot directory defaults to /data; mount a host directory there to keep it.
 
 # ---------- Stage 1: builder ----------
-# Debian trixie base (same digest as oxide-relayer/Dockerfile): the @aztec native modules the world state uses need a
-# newer libstdc++ than bookworm ships.
+# Debian trixie base: the @aztec native modules the world state uses need a newer libstdc++ than bookworm ships.
 FROM node:24.22.1-trixie-slim@sha256:43b9ba1142b8dcf33fa8f922ca1be85714adc444e0586c7cf7726daaeabc1bea AS builder
 WORKDIR /repo
 
@@ -30,34 +29,26 @@ RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml /repo/yarn-project/
 COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
 COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
-COPY yarn-project/migration-lib/package.json /repo/yarn-project/migration-lib/package.json
-COPY yarn-project/experiments/package.json /repo/yarn-project/experiments/package.json
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
 COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
-COPY yarn-project/l1-observer/package.json /repo/yarn-project/l1-observer/package.json
 COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
 COPY yarn-project/oxide-lib-tee/package.json /repo/yarn-project/oxide-lib-tee/package.json
 COPY yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
-COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
 COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
-COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/package.json
-COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json
-COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-service/package.json
 COPY yarn-project/snapshot-service/package.json /repo/yarn-project/snapshot-service/package.json
 COPY yarn-project/tee-enclave/package.json /repo/yarn-project/tee-enclave/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
 COPY yarn-project/tee-registrar/package.json /repo/yarn-project/tee-registrar/package.json
 COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.json
 COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
-COPY yarn-project/watcher-lib/package.json /repo/yarn-project/watcher-lib/package.json
 
 RUN cd yarn-project && yarn install --immutable
 
 COPY yarn-project/tsconfig.base.json /repo/yarn-project/tsconfig.base.json
 
-# Full source for the snapshot service's build graph only. The service itself runs on @aztec packages alone;
-# @oxide/oxide-lib and @oxide/oxide-client are devDependencies its tests use, so tsc needs them and
+# Full source for the snapshot service's build graph only. The service runs on @aztec-labs packages,
+# @oxide/oxide-lib and @oxide/l1-contracts. @oxide/oxide-client is a devDependency its tests use, so tsc needs it and
 # @oxide/oxide-lib-tee (which @oxide/oxide-lib re-exports) built.
 COPY yarn-project/oxide-lib-tee /repo/yarn-project/oxide-lib-tee
 COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
@@ -93,9 +84,14 @@ ENV LANG=C.UTF-8 \
     TZ=UTC \
     NODE_ENV=production
 
-# The pruned dep tree, then the compiled service. Nothing else is needed to capture, serve or verify: the build
-# graph above only exists to compile the workspace, and the service depends on @aztec packages alone.
+# The pruned dep tree, then the compiled service, @oxide/oxide-lib, which the capture builds its node client from,
+# and @oxide/l1-contracts, which verify reads the portals with. Nothing else is needed to capture, serve or verify:
+# the rest of the build graph above only exists to compile the workspace.
 COPY --from=builder /repo/yarn-project/node_modules /repo/yarn-project/node_modules
+COPY --from=builder /repo/yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
+COPY --from=builder /repo/yarn-project/oxide-lib/dest /repo/yarn-project/oxide-lib/dest
+COPY --from=builder /repo/yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
+COPY --from=builder /repo/yarn-project/l1-contracts/dest /repo/yarn-project/l1-contracts/dest
 COPY --from=builder /repo/yarn-project/snapshot-service/package.json /repo/yarn-project/snapshot-service/package.json
 COPY --from=builder /repo/yarn-project/snapshot-service/dest /repo/yarn-project/snapshot-service/dest
 

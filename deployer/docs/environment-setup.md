@@ -51,27 +51,20 @@ environment's facts from this file.
     "registryCodeHash": "0x…"
   },
   "ciAllowedRefs": ["refs/heads/main"],           // optional: refs CI may deploy from
-  "allowUnprofitableRelayer": false,              // optional: test environments only
-  "allowAccountsAdoption": false,                 // optional: an accounts seed may adopt existing contracts
-  "sharedSeeds": false,                           // optional: an ID <seed name>-<label> reads <seed name>.json (see Nightly deployment)
-  "nightly": { "branch": "main", "features": [] }, // optional: the nightly app, its branch and features (see Nightly deployment)
+  "sharedSeeds": false,                           // optional: an ID <seed name>-<label> reads <seed name>.json (see below)
   "teeFleet": {                                   // optional: the fleets' host shape
     "instanceType": "m6i.xlarge",                 // default m6i.xlarge
     "hosts": 1,                                   // default 1
     "maxHosts": 2,                                // default hosts + 1
     "enclaveCpuCount": 2,                         // default 2
     "enclaveMemoryMiB": 12288                     // default 12288
-  },
-  "resolverGateway": {                            // required to run a resolver operator
-    "reservedConcurrency": 60,                    // required: resolves that the gateway runs at the same time
-    "provisionedConcurrency": 0,                  // default 0: warm gateway executions
-    "apiRateLimit": 5,                            // default 25: API requests per second
-    "apiBurstLimit": 10                           // default 50: API requests in one burst
   }
 }
 ```
 
 `rootResourcePrefix` defaults to `oxide`. It controls the names of the root's state and release buckets, Etherplan table, state/Etherplan/release KMS aliases, CI role, TEE registrar and router repositories, TEE image-builder resources and alerts topic. Set it to `oxidepoc` for an existing environment that uses those names, such as `dev`. Keep the value after deployment: changing it can replace resources that hold deployment data or state. Relayer and resolver repositories, the build-cache repository and deployment secrets use their existing naming conventions. `ssmRoot`, `catalogPrefix` and the root-state backend remain separate settings.
+
+In an environment whose profile sets `sharedSeeds`, a unit ID is its seed name and a label, `<seed name>-<label>`, and the unit reads the seed of its seed name. For example, `bfc-test` reads `bridge-factories/bfc.json`, and `brg-dai-test` reads `bridges/brg-dai.json`. Every ID of one seed reads the same file, so a new ID needs no new seed. The label must not contain `-`. In an environment without `sharedSeeds`, every ID reads the seed of its own ID.
 
 With `globalOtelEndpoint`, create the global collector token before step 4 ([modules/otel-collector](../../infra/modules/otel-collector/README.md)).
 
@@ -145,7 +138,7 @@ VPC, subnets, NAT, endpoints        one network per environment
 state buckets                       relayer, resolver and TEE Terraform state
 Etherplan bucket, table, KMS key    contract deployment state
 releases bucket and KMS key         the catalog and the manifests
-ECR repositories                    relayer, resolver, registrar, router, build cache
+ECR repositories                    relayer, resolver, snapshot, registrar, router, build cache
 CloudFront, certificate, DNS        serves the manifests at https://<domain>/
 TEE wildcard certificate            for fleet hostnames <fleet-id>.<domain>
 TEE host AMI                        baked by Image Builder on the first apply
@@ -196,15 +189,15 @@ corepack yarn deploy seed_aws_params <environment> --secrets-only
 #   RESOLVER_OPERATOR_KEYSTORE      uses the names owner keystore unless supplied
 ```
 
+The root Terraform still declares the settings and the secrets of the app, such as the names owner, the resolver operator and the ClaimFPC password, until zk.money takes them over. The seeder fills them, and the deployer does not read them.
+
 Then the settings, using the addresses printed above:
 
 ```sh
 export AZTEC_NODE_URL=<url>                    # the default Aztec node
 export L1_DEPLOYERS=<l1-deployer-address>
 export PORTAL_OWNER=<portal-owner-address>     # the PortalFactory owner of every bridge factory
-export BRIDGE_MAX_SPEND_WEI=<wei>              # spend cap for one bridge deployment
-export NAME_MAX_SPEND_WEI=<wei>                # spend cap for one name deployment
-export RESOLVER_SDN_URL=<url>                  # sanctions list the resolver checks
+export DEPLOYMENT_MAX_SPEND_WEI=<wei>          # spend cap for one run of the deployment root
 
 corepack yarn deploy seed_aws_params <environment> --vars-only
 ```
@@ -212,18 +205,6 @@ corepack yarn deploy seed_aws_params <environment> --vars-only
 Optional settings:
 
 ```sh
-# A separate names owner (defaults to the Portal owner):
-corepack yarn deploy seed_aws_params <environment> --secrets-only --rotate NAME_OWNER_KEYSTORE
-NAME_OWNER=<printed-address> corepack yarn deploy seed_aws_params <environment> --vars-only
-
-# A separate domain owner, which signs name claims and registration terms (defaults to the names owner):
-corepack yarn deploy seed_aws_params <environment> --secrets-only --rotate DOMAIN_OWNER_KEYSTORE
-DOMAIN_OWNER=<printed-address> corepack yarn deploy seed_aws_params <environment> --vars-only
-
-# A separate resolver operator, which writes the entry that users' records name (defaults to the names owner):
-corepack yarn deploy seed_aws_params <environment> --secrets-only --rotate RESOLVER_OPERATOR_KEYSTORE
-RESOLVER_OPERATOR=<printed-address> corepack yarn deploy seed_aws_params <environment> --vars-only
-
 # A different Aztec node for one L2 (defaults to AZTEC_NODE_URL):
 aws ssm put-parameter --type String \
   --name <ssmRoot>/<environment>/deploy/l2/<rollup-version>/L2_AZTEC_NODE_URL \
@@ -236,10 +217,8 @@ aws ssm put-parameter --type String \
 Key                  Needs                    Used for
 L1 deployer          ETH                      every contract deployment
 Portal owner         ETH                      Portal deployments and bridge owner calls
-Name owner           ETH and underlying       app smoke tests; the Portal owner unless set separately
-Resolver operator    ETH                      the operator entry; the name owner unless set separately
 Operations funder    ETH and L1 fee asset     tops up unit keys during runs
-L2 deployer          fee juice on each L2     L2 token and broadcaster deployments
+L2 deployer          fee juice on each L2     L2 token deployments
 ```
 
 Fund the L2 deployer by hand on each L2 it deploys to. The operations funder
@@ -262,8 +241,6 @@ The operations funder tops these up during runs, so keep it funded:
 
 ```text
 Fleet registrar L1 key          up to 0.5 ETH; pays enclave registrations on the TeeRegistry
-Relayer L1 key                  up to 0.1 ETH
-Resolver watcher L2 account     up to 100 fee asset, bridged
 ```
 
 ## 7. Add the Etherplan backend
@@ -297,11 +274,7 @@ gh variable set AWS_DEPLOYMENT_ROLE_ARN --env <environment> \
 gh variable set AWS_REGION --env <environment> --body <region>
 ```
 
-Every deployment also waits on the shared `operator-review` environment. It already exists. Check it has required reviewers and the gate is on:
-
-```sh
-gh variable list --env operator-review    # expect OXIDE_OPERATOR_REVIEW_GATE=enabled
-```
+Set any required reviewers on this GitHub environment. Deployment jobs use its protection rules. The `publication` input selects `plan` (check only), `entry` (save the entry), or `manifest` (also publish the public manifests). There is no separate approval step between composition and publication.
 
 ## 10. Send alerts to Grafana OnCall
 

@@ -1,6 +1,6 @@
 # Withdraw-and-Execute: Executor Approach
 
-> Withdraw-and-swap, row 1 of [Aztec Actions coverage](#aztec-actions-coverage), still uses a different mechanism: the user withdraws to the counterfactual address of a `SwapEscrow` clone, and then a relayer deploys that clone and calls its `execute`, which does the swap. On a route other than ETH, the escrow can also swap up to 50 DAI to ETH for the recipient's gas. See [swap_on_withdraw_feature](../l1-contracts/src/periphery/swap_on_withdraw_feature). That mechanism pays two tips, because the withdrawal and the swap are not atomic (to be re-implemented on top of this spec).
+> Withdraw-and-swap, row 1 of [Aztec Actions coverage](#aztec-actions-coverage), still uses a different mechanism: the user withdraws to the counterfactual address of a `SwapEscrow` clone, and then a relayer deploys that clone and calls its `execute`, which does the swap. On a route other than ETH, the escrow can also swap up to 50 DAI to ETH for the recipient's gas. zk.money owns that feature. That mechanism pays two tips, because the withdrawal and the swap are not atomic (to be re-implemented on top of this spec).
 
 The committed call runs through an **executor** contract the message names.
 
@@ -16,7 +16,7 @@ The executor is a neutral contract with no privileged relationship with the Port
 
 Related notes:
 
-1. The portal is not subsidy aware as any subsidy can be handled by the executor,
+1. The portal is not subsidy aware: the plain withdrawal executor pays its withdrawal subsidy, and a relayer sends a stablecoin withdrawal to the withdrawal subsidy of the stablecoin withdrawal executor, which forwards it to the portal and pays the relayer's gas,
 2. the executor should also handle recovery in case the relevant operation reverts. (Full executor design is not a concern of this spec),
 3. the relayer needs no understanding of the executor: profitability comes from simulation, payment safety from an assertion wrapper (see [Relayer compensation](#relayer-compensation)).
 
@@ -100,7 +100,7 @@ Terminology:
 - **Finalization request**: the encoded finalization data that the wallet broadcasts to the relayers as an L1 operation.
 - **Initiation tx**: the L2 transaction that initiated the withdrawal.
 
-The wallet broadcasts a finalization request as a standard L1 operation (see [relayer.md](./relayer.md)) in the same tx as `OxideToken::withdraw`, with the Portal as `target` and the `MessageInOutbox` condition. The request carries `executor`, `amount`, `proverTip`, `randomness`, `withdrawalSignature` (the TEE signature from the initiation), and `userPayload`. The relayer recomputes the withdrawal message hash from this data and drops the request if the initiation tx did not attest and send that message. When the withdrawal message is available on L1, the relayer gets the Outbox membership witness and a TEE finalization signature over that checkpoint's archive, and it calls `OxidePortal.withdraw`.
+The wallet broadcasts a finalization request as a standard L1 operation, in the format of zk.money's relayer, in the same tx as `OxideToken::withdraw`, with the `MessageInOutbox` condition. Its `target` is the Portal. For a stablecoin withdrawal, it is the withdrawal subsidy of the stablecoin withdrawal executor, which forwards the withdrawal to the Portal and pays the relayer's gas. The executor does not name its subsidy, so the wallet takes both addresses from the deployment manifest. A relayer accepts a target that is the Portal or that names the Portal in `PORTAL()`. The request carries `executor`, `amount`, `proverTip`, `randomness`, `withdrawalSignature` (the TEE signature from the initiation), and `userPayload`. The relayer recomputes the withdrawal message hash from this data and drops the request if the initiation tx did not attest and send that message. When the withdrawal message is available on L1, the relayer gets the Outbox membership witness and a TEE finalization signature over that checkpoint's archive, and it sends the `withdraw` call to the target.
 
 ### Recovery
 
@@ -114,7 +114,7 @@ The wallet then assembles these chunks in the order they were emitted within the
 ### Plain withdrawals
 
 Plain withdrawals are just `withdraw` through a canonical **payout executor**: payload is `(recipient, relayerTip)`.
-The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee), then pays `relayerTip` and its own withdrawal subsidy to the relayer-named recipient, and transfers the remainder to `recipient`.
+The executor pays the withdrawal fee, then pays `relayerTip` and its own withdrawal subsidy to the relayer-named recipient, and transfers the remainder to `recipient`.
 Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly.
 The plain withdrawal executor is the Portal's default executor: the refund flows and the escrow withdrawals use it.
 
@@ -123,9 +123,14 @@ The plain withdrawal executor is the Portal's default executor: the refund flows
 Each bridge also deploys a canonical **stablecoin withdrawal executor** next to the plain withdrawal executor, with the same withdrawal fee and its own withdrawal subsidy. A wallet picks the executor that its withdrawal names, so a wallet that encodes the plain payload keeps working while other wallets move to the stablecoin payload.
 
 The user payload picks the output token: the portal's asset, or USDC or USDT on mainnet. The executor swaps DAI through the fixed Maker LitePSM (USDC) or Curve 3pool (USDT). All output tokens use the same packed payload, so that the withdrawal and a memo of up to 57 bytes fit in one [recovery](#recovery) chunk. Every stablecoin withdrawal payload commits to a recovery account.
-The executor pays the [withdrawal fee](./fpc_funding.md#withdrawal-fee), then pays `relayerTip` and its own withdrawal subsidy in the portal's asset to the relayer-named recipient, and pays the remainder to `recipient`. All of this occurs in one L1 transaction.
+The executor pays the withdrawal fee, then pays `relayerTip` in the portal's asset to the relayer-named recipient, and pays the remainder to `recipient`. All of this occurs in one L1 transaction.
+A relayer sends the withdrawal to the withdrawal subsidy that the executor created. The subsidy forwards it to the portal and pays the relayer's gas, with the gas of the swap and of the gas share, up to a gas ceiling for each output token.
+Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly, which the withdrawal subsidy does not pay.
+The subsidy also does not pay a withdrawal whose recipient can change the gas that the subsidy calculates: a gas share to a recipient with code, and a recipient that is the relayer, the subsidy, or the pool that the output token comes from. Such a withdrawal still runs, and the relayer gets only `relayerTip`.
 
 On mainnet, the payload can also ask for a gas share of at most 50 DAI, so that a new L1 address can pay for its first transactions. The executor swaps the gas share to ETH on a fixed Uniswap pool and sends the ETH to `recipient` in the same transaction. The swap must give at least the ETH/USD feed value less 2%. If it gives less, the executor does not swap and pays that DAI with the remainder. If the feed price is not valid or not recent, the withdrawal reverts and stays pending until the feed price is valid again or the recovery account redirects it.
+
+A wallet sets `minOut` from a quote, which simulates the executor's `execute` as the portal calls it. The quote prices a gas share that the executor does not swap now as swapped, so that `minOut` stays valid if the swap gives enough ETH at finalization.
 
 If the payout fails, for example because the swap fails or `recipient` does not accept ETH, the withdrawal stays pending. The account that the payload commits to can sign a recovery of a pending withdrawal that names a new recipient, and anyone can send it. The recovery does not need a failed payout first. The executor then pays the portal's asset to that recipient, with no tip and no subsidy.
 

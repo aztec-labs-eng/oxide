@@ -218,6 +218,9 @@ resource "aws_ssm_parameter" "environment" {
   value = jsonencode(local.network)
   tags  = { Environment = var.environment }
   depends_on = [
+    aws_route.service,
+    aws_route.public,
+    aws_route_table_association.egress,
     aws_route_table_association.private,
     aws_route_table_association.public,
     aws_vpc_endpoint.s3,

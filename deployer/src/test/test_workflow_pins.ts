@@ -28,41 +28,20 @@ test('every workflow installs one pinned Foundry release', () => {
   assert.equal(versions.size, 1, `workflows pin Foundry releases [${[...versions].join(', ')}], not one`);
 });
 
-test('plan and publish hand off the channel, while smoke receives the selected serving relayer', () => {
+test('composition receives the bridges of the root and the fleet, and nothing of the app', () => {
   const compose = readFileSync(path.join(workflowDirectory, 'deployment-compose.yml'), 'utf8');
   const pipeline = readFileSync(path.join(workflowDirectory, 'deploy-oxide.yml'), 'utf8');
-  for (const job of ['compose_plan', 'compose_publish']) {
-    const block = pipeline.split(`  ${job}:\n`)[1]?.split(/\n  [a-z_]+:\n/)[0];
-    assert.match(block ?? '', /needs: \[[^\]]*channel/);
-    assert.match(block ?? '', /channel_reference: \$\{\{ needs\.channel\.outputs\.ref \}\}/);
-  }
+  const block = pipeline.split('  compose:\n')[1]?.split(/\n  [a-z_]+:\n/)[0];
+  assert.match(block ?? '', /needs: \[[^\]]*root/);
+  assert.match(block ?? '', /deployment_type: oxide-bridge/);
+  assert.match(block ?? '', /bridge_references: \$\{\{ needs\.root\.outputs\.bridge_refs \}\}/);
   assert.match(compose, /flags=\(--fleet "\$refs_dir\/fleet\.json"\)/);
-  assert.match(compose, /flags\+=\(--channel "\$refs_dir\/channel\.json"\)/);
   assert.match(compose, /flags\+=\(--bridges "\$refs_dir\/bridges\.json"\)/);
-  assert.match(compose, /CHANNEL_REFERENCE is required for oxide-app/);
-  assert.match(compose, /serving-relayer\.json/);
-  assert.match(compose, /"\$RUNNER_TEMP\/compose\/smoke" "\$\{relayer\[@\]\}"/);
-  assert.doesNotMatch(compose, /relayer_reference|RELAYER_REFERENCE|refs\/relayer\.json/);
-});
-
-test('the coordinated workflow supports optional bridge channels and requires one for app entries', () => {
-  const pipeline = readFileSync(path.join(workflowDirectory, 'deploy-oxide.yml'), 'utf8');
-  const compose = readFileSync(path.join(workflowDirectory, 'deployment-compose.yml'), 'utf8');
-  const inputs = JSON.parse(readFileSync(fileURLToPath(new URL('../../../infra/root/env.json', import.meta.url)), 'utf8'));
-  assert.match(pipeline, /options: \[oxide-bridge, oxide-app\]/);
-  assert.match(pipeline, /channel:\n\s+description: Add an L1-operation channel[\s\S]*?type: boolean/);
-  // The channel takes its L2 from the bridge factory, so it runs beside the bridge. A reused bridge factory skips
-  // its deploy job, so the channel checks the factory status and the deploy result itself.
-  assert.match(
-    pipeline,
-    /channel:\n\s+name: Set up L1 executor and L2 broadcaster\n\s+if: >-\n\s+\$\{\{ !cancelled\(\) &&\n\s+needs\.bridge_factory_status\.result == 'success' &&\n\s+\(needs\.bridge_factory_status\.outputs\.deploy == 'false' \|\| needs\.bridge_factory\.result == 'success'\) &&\n\s+\(inputs\.deployment_type == 'oxide-app' \|\| inputs\.channel\) \}\}\n\s+needs: \[bridge_factory_status, bridge_factory\]/,
-  );
-  assert.match(pipeline, /needs\.channel\.result == 'success' \|\| \(needs\.channel\.result == 'skipped'/);
-  assert.match(pipeline, /CHANNEL_ENABLED: \$\{\{ inputs\.channel \|\| inputs\.deployment_type == 'oxide-app' \}\}/);
-  assert.match(pipeline, /channel: \(if \$channelEnabled == "true" then \$channelId else null end\)/);
-  assert.doesNotMatch(pipeline, /oxide-relayed/);
-  assert.doesNotMatch(compose, /oxide-relayed|DEPLOYMENT_MIN_RELAYER_BALANCE_WEI/);
-  assert.equal(inputs.vars.DEPLOYMENT_MIN_RELAYER_BALANCE_WEI, undefined);
+  for (const text of [compose, pipeline])
+    assert.doesNotMatch(
+      text,
+      /channel|accounts|name_core|forwarding_table|operator|feature|smoke|relayer_reference|oxide-app/i,
+    );
 });
 
 test('the root drift check plans through root_drift.sh, applies nothing and keeps no plan file', () => {

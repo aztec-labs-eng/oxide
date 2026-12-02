@@ -1,12 +1,7 @@
 // Seed manifest-owned SSM Strings and Secrets Manager values. Terraform first creates secret containers.
 // Existing values are retained unless --rotate is explicit. Generated identity pairs are one JSON version.
-import {
-  getSchnorrAccountContractAddress,
-  getSchnorrInitializerlessAccountContractAddress,
-} from '@aztec-labs/accounts/schnorr';
+import { getSchnorrInitializerlessAccountContractAddress } from '@aztec-labs/accounts/schnorr';
 import { Fr } from '@aztec-labs/aztec.js/fields';
-import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
-import { sha512ToGrumpkinScalar } from '@aztec-labs/foundation/crypto/sha512';
 import { deriveMasterMessageSigningSecretKey } from '@aztec-labs/stdlib/keys';
 
 import { execFileSync } from 'node:child_process';
@@ -15,7 +10,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { claimFpcPasswordBytes } from './bridge/derive_claim_fpc_address.js';
 import {
   type Entry,
   type Section,
@@ -32,7 +26,7 @@ import {
 } from './lib/aws_param_helpers.js';
 
 const usage =
-  'usage: seed_aws_params ENVIRONMENT [--unit UNIT_ID [--kind fleet|operator|relayer]] [--vars-only|--secrets-only] ' +
+  'usage: seed_aws_params ENVIRONMENT [--unit UNIT_ID [--kind fleet]] [--vars-only|--secrets-only] ' +
   '[--only NAME[,NAME]...] [--rotate NAME]...';
 
 export async function seedAwsParams(args: string[]): Promise<void> {
@@ -78,8 +72,6 @@ export async function seedAwsParams(args: string[]): Promise<void> {
     if (!selected.includes(entry)) throw new Error(`${entry.name} cannot be rotated here`);
   }
   const scratch = mkdtempSync(join(tmpdir(), 'oxide-deploy-seed-'));
-  const schnorrSigningKey = (secret: Fr) =>
-    sha512ToGrumpkinScalar([secret, sha256(Buffer.from('schnorr_signing_key')).readUInt32BE(0)]);
 
   function supplied(entry: Entry): string | undefined {
     const direct = process.env[entry.name];
@@ -127,25 +119,6 @@ export async function seedAwsParams(args: string[]): Promise<void> {
       }
       case 'claim-fpc-password':
         return [randomBytes(24).toString('base64url').slice(0, 31), ''];
-      case 'aztec-initializerless-account': {
-        const [secret, salt] = [Fr.random(), Fr.random()];
-        const address = await getSchnorrInitializerlessAccountContractAddress(
-          deriveMasterMessageSigningSecretKey(secret),
-          salt,
-          secret,
-        );
-        return [JSON.stringify({ secret: secret.toString(), salt: salt.toString() }), `address ${address}`];
-      }
-      case 'aztec-schnorr-account': {
-        const [secret, salt] = [Fr.random(), Fr.random()];
-        const address = await getSchnorrAccountContractAddress(schnorrSigningKey(secret), salt, secret);
-        return [
-          JSON.stringify({ secret: secret.toString(), salt: salt.toString() }),
-          `address ${address} (deploy and fund it before use)`,
-        ];
-      }
-      case 'db-credential':
-        return [JSON.stringify({ username: entry.username, password: randomBytes(32).toString('base64url') }), ''];
       default:
         throw new Error(`Unsupported generator for ${entry.name}: ${entry.kind}`);
     }
@@ -205,7 +178,9 @@ export async function seedAwsParams(args: string[]): Promise<void> {
       throw new Error(`${entry.name} needs a nonempty, nonplaceholder value`);
     }
     if (entry.section === 'vars' && /[\r\n\0]/.test(value)) throw new Error(`${entry.name} must be one line`);
-    if (entry.kind === 'claim-fpc-password') claimFpcPasswordBytes(value);
+    if (entry.kind === 'claim-fpc-password' && !/^[\x20-\x7e]{1,31}$/.test(value)) {
+      throw new Error(`${entry.name} must be 1 to 31 printable ASCII characters`);
+    }
     if (entry.section === 'secrets' && entry.fields) {
       let object: Record<string, unknown>;
       try {

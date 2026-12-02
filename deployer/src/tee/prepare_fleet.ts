@@ -35,6 +35,13 @@ export function prepareFleet(args: string[]): void {
   );
   const id = fleetId(idArg);
   const { name: environment, region, accountId, hostedZoneId, domain, teeFleet } = deployEnvironment();
+  const common = { fleet_id: id, environment, aws_region: region, expected_account_id: accountId };
+  mkdirSync(output, { recursive: true });
+  if (stage === 'platform') {
+    writeJson(path.join(output, 'platform.tfvars.json'), common);
+    writeFileSync(path.join(output, 'platform.identity'), `${id}\n${sha256(Buffer.from(JSON.stringify(common)))}\n`);
+    return;
+  }
   const store = s3Store(bucket, environment);
   const current = readCurrent(store, fleetUnit, id);
   // A rollout may name the bridge factory by ID; it then runs on the factory's current revision.
@@ -48,17 +55,12 @@ export function prepareFleet(args: string[]): void {
   const stateBucket = () => stringField(process.env.TEE_STATE_BUCKET, 'TEE_STATE_BUCKET', bucketPattern);
   const kmsKeyArn = () => stringField(process.env.RELEASES_KMS_KEY_ARN, 'RELEASES_KMS_KEY_ARN', /^arn:aws:kms:/);
   const alarmTopicArn = () => stringField(process.env.ALERTS_TOPIC_ARN, 'ALERTS_TOPIC_ARN', /^arn:aws:sns:/);
-  mkdirSync(output, { recursive: true });
   if (stage === 'releases' && process.env.TEE_OUTPUTS_ONLY !== '1') selection.amiId = resolveAmi(selection);
   writeJson(path.join(output, 'selection.json'), selection);
   writeJson(path.join(output, 'changes.json'), selection.changes);
   const name = stage === 'services' ? `services-${countArg}` : stage;
-  // Every TEE root takes these; the provider refuses any other account.
-  const common = { fleet_id: id, environment, aws_region: region, expected_account_id: accountId };
   let vars: Record<string, unknown>;
-  if (stage === 'platform') {
-    vars = common;
-  } else if (stage === 'services') {
+  if (stage === 'services') {
     // Every host pool registers its enclaves on the fleet's one TeeRegistry: its bridge factory's.
     const releases = [{ id: records.host.hostReleaseId, host_release: selection.host }];
     if (selection.previousHost && records.previousHost && process.env.TEE_RETAIN_PREVIOUS_HOST !== '0') {

@@ -17,6 +17,13 @@ import { pcr0Hash } from '../lib/release_schema.js';
 import { fakeAws, hostPcr0, hostRelease, l2, memoryStore, onChain, proof } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
+const publishScript = `
+import { readFileSync } from 'node:fs';
+import { publishBridgeFactoryFacts } from ${JSON.stringify(new URL('../bridge_factory/bridge_factory_receipt.js', import.meta.url).href)};
+console.log(JSON.stringify(await publishBridgeFactoryFacts(JSON.parse(readFileSync(process.argv[1], 'utf8')), process.argv[2])));
+process.exit(0);
+`;
+
 const bucket = 'oxide-releases-dev-test';
 const factoryPrefix = 'oxide-poc/dev/deployments/bridge-factory/bfc-test/';
 const seedsRoot = path.join(root, 'environments/deployments/seeds');
@@ -79,10 +86,7 @@ test('no bridge seed file names a bridge factory: the run gives it', () => {
 
 test('the PCR0 hash is keccak256 of the PCR0 bytes and refuses a debug enclave', () => {
   // The value of `cast keccak` on the same 48 bytes.
-  assert.equal(
-    pcr0Hash(`${'00'.repeat(47)}01`),
-    '0xce642b5e4d90d72039fd903b7a226462dfeac5f90d00a549582546217e4d4d93',
-  );
+  assert.equal(pcr0Hash(`${'00'.repeat(47)}01`), '0xce642b5e4d90d72039fd903b7a226462dfeac5f90d00a549582546217e4d4d93');
   assert.match(pcr0Hash(hostPcr0), /^0x[0-9a-f]{64}$/);
   assert.equal(pcr0Hash(hostPcr0), pcr0Hash(hostPcr0.toLowerCase()));
   assert.throws(() => pcr0Hash('0'.repeat(96)), /debug mode/);
@@ -106,17 +110,21 @@ function fixture(t: { after(fn: () => void): void }) {
     bridgeFactorySeedBytes(parseBridgeFactorySeedDocument(seedDocument)),
   );
   const invoke = (command: string, args: string[], commit: string) =>
-    spawnSync(process.execPath, [cli, command, ...args], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        ...catalog.env,
-        FAKE_COMMIT: commit,
-        OXIDE_SEEDS_DIR: fixtureSeeds,
-        TARGET_ENVIRONMENT: 'dev',
-        AWS_REGION: 'eu-west-2',
+    spawnSync(
+      process.execPath,
+      command === 'publish' ? ['--input-type=module', '-e', publishScript, ...args] : [cli, command, ...args],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          ...catalog.env,
+          FAKE_COMMIT: commit,
+          OXIDE_SEEDS_DIR: fixtureSeeds,
+          TARGET_ENVIRONMENT: 'dev',
+          AWS_REGION: 'eu-west-2',
+        },
       },
-    });
+    );
   const facts = {
     stage: 'verified',
     environment: 'dev',
@@ -145,17 +153,13 @@ function fixture(t: { after(fn: () => void): void }) {
   const file = path.join(output, 'bridge-factory.json');
   const publish = (value: unknown, commit: string) => {
     writeFileSync(file, JSON.stringify(value));
-    return invoke('publish_bridge_factory', [file, bucket], commit);
+    return invoke('publish', [file, bucket], commit);
   };
   return { catalog, output, invoke, publish, facts, hostRef };
 }
 
 test('a bridge factory publishes one revision, and every value of it is fixed', t => {
   const { catalog, output, invoke, publish, facts } = fixture(t);
-  const none = invoke('bridge_factory_current', [bucket, 'bfc-test', output], facts.sourceCommit);
-  assert.equal(none.status, 0, none.stderr);
-  assert.equal(existsSync(path.join(output, 'current-bridge-factory-ref.json')), false);
-
   const first = publish(facts, facts.sourceCommit);
   assert.equal(first.status, 0, first.stderr);
   const ref = JSON.parse(first.stdout);
@@ -168,7 +172,7 @@ test('a bridge factory publishes one revision, and every value of it is fixed', 
   assert.equal(readCurrentBridgeFactory(catalog, 'bfc-test')?.record.portalFactory, facts.portalFactory);
 
   const count = catalog.keys().length;
-  const rerun = { ...facts, sourceCommit: 'b'.repeat(40) };
+  const rerun = { ...facts, workspace: 'dev', sourceCommit: 'b'.repeat(40) };
   const again = publish(rerun, rerun.sourceCommit);
   assert.equal(again.status, 0, again.stderr);
   assert.deepEqual(JSON.parse(again.stdout), ref);
@@ -190,17 +194,13 @@ test('a bridge factory publishes one revision, and every value of it is fixed', 
     [{ ...rerun, rollupVersion: '1' }, /rollup version differs from its seed/],
     [{ ...rerun, l1ChainId: 1 }, /chain differs from the environment chain/],
     [{ ...rerun, workspace: 'dev__bfc-other' }, /workspace differs from its identity/],
+    [{ ...rerun, workspace: 'devnext' }, /workspace differs from its identity/],
     [{ ...rerun, sourceCommit: 'c'.repeat(40) }, /source commit differs from clean HEAD/],
   ] as const) {
     const result = publish(value, rerun.sourceCommit);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, message);
   }
-
-  const current = invoke('bridge_factory_current', [bucket, 'bfc-test', output], rerun.sourceCommit);
-  assert.equal(current.status, 0, current.stderr);
-  assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'current-bridge-factory-ref.json'), 'utf8')), ref);
-  assert.deepEqual(JSON.parse(readFileSync(path.join(output, 'current-bridge-factory.json'), 'utf8')), published);
 
   const refFile = path.join(output, 'ref.json');
   writeFileSync(refFile, first.stdout);
@@ -217,59 +217,6 @@ test('a receipt whose PCR0 differs from its host release is refused', t => {
   const result = publish({ ...facts, hostRelease: otherHost }, facts.sourceCommit);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /bridge factory PCR0 differs from its host release/);
-});
-
-test('a bridge factory plan for a deployed factory must reuse everything', t => {
-  const { output, invoke, facts } = fixture(t);
-  const recordFile = path.join(output, 'current-bridge-factory.json');
-  writeFileSync(recordFile, JSON.stringify(facts));
-  const resources = [
-    'external:registry',
-    'contract:certManager',
-    'contract:nitroValidator',
-    'contract:teeRegistry',
-    'contract:portalFactory',
-    'contract:frozenNotesVerifier',
-    'contract:frozenDepositsVerifier',
-    'contract:unprocessedDepositVerifier',
-  ];
-  const resource = (id: string, action = 'reuse') => ({
-    id,
-    action,
-    address:
-      id === 'contract:teeRegistry'
-        ? facts.teeRegistry
-        : id === 'contract:portalFactory'
-          ? facts.portalFactory
-          : `0x${'1'.repeat(40)}`,
-  });
-  const check = (items: unknown[]) => {
-    const file = path.join(output, 'plan.json');
-    writeFileSync(file, JSON.stringify({ resources: items }));
-    return invoke('check_bridge_factory_plan', [file, recordFile], 'a'.repeat(40));
-  };
-  const kept = check(resources.map(id => resource(id)));
-  assert.equal(kept.status, 0, kept.stderr);
-  assert.match(kept.stdout, new RegExp(`keeps ${facts.portalFactory}`));
-  const redeployed = check(resources.map(id => resource(id, id === 'contract:portalFactory' ? 'deploy' : 'reuse')));
-  assert.notEqual(redeployed.status, 0);
-  assert.match(redeployed.stderr, /contract:portalFactory would deploy; .*new bridge factory ID/);
-  const missing = check(resources.filter(id => id !== 'contract:teeRegistry').map(id => resource(id)));
-  assert.notEqual(missing.status, 0);
-  assert.match(missing.stderr, /bridge factory plan has no contract:teeRegistry/);
-  const moved = check(
-    resources.map(id => (id === 'contract:teeRegistry' ? { ...resource(id), address: `0x${'9'.repeat(40)}` } : resource(id))),
-  );
-  assert.notEqual(moved.status, 0);
-  assert.match(moved.stderr, /reuses another teeRegistry/);
-  const pinned = resources
-    .filter(id => id !== 'contract:certManager' && id !== 'contract:nitroValidator')
-    .concat('external:teeCertManager', 'external:teeNitroValidator');
-  const pinnedKept = check(pinned.map(id => resource(id)));
-  assert.equal(pinnedKept.status, 0, pinnedKept.stderr);
-  const unknown = check([...resources, 'contract:oxidePortal'].map(id => resource(id)));
-  assert.notEqual(unknown.status, 0);
-  assert.match(unknown.stderr, /unknown bridge factory resource contract:oxidePortal/);
 });
 
 test('a bridge factory record pins its host release by reference and its PCR0 by value', () => {

@@ -1,4 +1,4 @@
-import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import type { AztecNode, NodeInfo } from '@aztec-labs/aztec.js/node';
 import { waitForNode } from '@aztec-labs/aztec.js/node';
@@ -41,16 +41,14 @@ export interface ScriptContext {
 export interface SetupOptions {
   /** Aliases to load from .accounts/ and register with the wallet. */
   aliases?: string[];
-  /** Build the L1 viem client. Off by default (only mint+deposit / withdraw need it). */
+  /** Build the L1 viem client. Off by default (only deposit / withdraw need it). */
   l1?: boolean;
   /** Load the TEE signer from env. */
   tee?: boolean;
   /** Build a `OxidePortalContract` handle. Implies `l1: true`. */
   portal?: boolean;
-  portalAddress?: EthAddress;
   /** Register the selected L2 oxide-token contract with the wallet and expose it as `ctx.l2Token`. */
   l2Token?: boolean;
-  l2TokenAddress?: AztecAddress;
   /** The `TeeRegistry` the L2 token trusts. Defaults to `TEE_REGISTRY_ADDRESS`. */
   teeRegistry?: EthAddress;
 }
@@ -101,7 +99,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
 
   let portal: OxidePortalContract | undefined;
   if (opts.portal || opts.tee || opts.l2Token) {
-    const portalAddr = opts.portalAddress ?? env.portalAddress();
+    const portalAddr = env.portalAddress();
     portal = new OxidePortalContract(l1Client!, portalAddr);
     console.log(`L1 portal: ${portalAddr}`);
   }
@@ -115,7 +113,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
 
   let l2Token: OxideTokenContract | undefined;
   if (opts.l2Token) {
-    const l2TokenAddress = opts.l2TokenAddress ?? env.l2TokenAddress();
+    const l2TokenAddress = env.l2TokenAddress();
     const teeRegistry = opts.teeRegistry ?? EthAddress.fromString(env.teeRegistryAddress());
     const immutables = await l2TokenImmutablesOf(l1Client!, portal!, teeRegistry);
     l2Token = await registerOxideToken(wallet, immutables, l2TokenAddress);

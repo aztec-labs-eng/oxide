@@ -37,7 +37,7 @@ Use the narrowest command that covers the changed layer. Run full `./bootstrap.s
 - Noir pins: `./bootstrap.sh` re-pins the packages that `noir-projects/pin.sh` lists. Commit `noir-projects/pinned-noir-artifacts.tar.gz` and `.json` with the change. A PR that moves a class id or a refund circuit's vk needs the `noir-pin-breaking` label. See `noir-projects/README.md`.
 - TypeScript build or test: `(cd yarn-project && yarn workspace <package-name> run build)`; replace `build` with `test`.
 - TypeScript lint: `./bootstrap.sh lint <package-dir>...`; omit package directories for full lint.
-- TypeScript e2e: `(cd yarn-project && yarn workspace @oxide/end-to-end run test:e2e <suite>)`, where `<suite>` is a test path pattern such as `account`. Each suite starts its own anvil and Aztec node.
+- TypeScript e2e: `(cd yarn-project && yarn workspace @oxide/end-to-end run test:e2e <suite>)`, where `<suite>` is a test path pattern such as `e2e_oxide_portal/withdraw_flows`. Each suite starts its own anvil and Aztec node.
 
 Do not symlink dependencies, submodules, generated files, or build outputs between worktrees.
 
@@ -66,9 +66,7 @@ Outside tests, read the environment only through `OxideScript`, so tests can fak
 Every relayer subsidy must pass the subsidy check ([l1-contracts/subsidy-check/README.md](./l1-contracts/subsidy-check/README.md)). When you add a subsidy contract, or change how a subsidy prices or pays:
 
 - A contract that reads the gas price, inherits a contract that does, or calls a library that does, is a subsidy, whatever its name. A contract that only calls a subsidy contract, such as a withdrawal executor that calls its withdrawal subsidy, is not a subsidy.
-- A new flow or execution variant is one row in `l1-contracts/subsidy-check/gas.json` with its bounds, plus the seed row that routes it. Then run `python3 -I l1-contracts/subsidy-check/gen.py`: it writes the flow's corner tests and the row's fork pin. A flow that is not live at its target is a known gap in `flows.GAP_FLOWS`, with its Linear issue. Do not write relay-pricing or ceiling-calibration tests by hand: the gas rows are those tests.
-- A new quote shape needs its property tests in `l1-contracts/test/subsidy-check/subsidies/`: no farming, liveness with a 1 token-wei margin, lower prices, the boundaries, the exact quote for all the values that the code accepts, and a token that does not have 18 decimals, each with a positive witness. A fuzz test makes its inputs inside its premise with `bound()`, and does not call `vm.assume` or return early.
-- A new subsidy needs the farm-safety property: a test contract that inherits `SubsidyFarmSafety` in `l1-contracts/test/subsidy-check/subsidies/` and implements its hooks ([Farm safety](./l1-contracts/subsidy-check/README.md#farm-safety)). A caller shape that only this subsidy has is a value of its hooks, not a separate test.
+- A new quote shape needs its property tests in `l1-contracts/test/subsidy-check/subsidies/`: no farming, liveness with a 1 token-wei margin, lower prices, the boundaries, the exact quote for all the values that the code accepts, a token that does not have 18 decimals, and, for a subsidy that reads a price feed, the price-feed tests, each with a positive witness. A fuzz test makes its inputs inside its premise with `bound()`, and does not call `vm.assume` or return early.
 - Write or update the subsidy's entry in `l1-contracts/subsidy-check/registry.py`: the tests that it needs and each known gap with its Linear issue. A subsidy that the check cannot test gets an exemption with the reason and the hash of its source, for a human to accept. Do not update the hash of an exemption without a human review.
 - Put each subsidy test in `l1-contracts/test/subsidy-check/`, in a file whose name contains `Subsidy` and a test contract whose name starts with the subsidy's name, and name it in the subsidy's registry entry. The check fails on a subsidy test outside that folder and on a test in it that the registry does not name.
 - Run `./l1-contracts/subsidy-check/check.sh`. It must pass.
@@ -91,15 +89,6 @@ Some `@oxide/oxide-client` modules do not use the generated bindings (`@oxide/no
 ## Note size
 
 The L2 token contract must enforce a maximum note size at or below every withdrawal and refund limit (per-tx, daily, or global), because a frozen portal refunds only whole notes.
-
-## Experiments
-
-An experiment is a feature that can be removed by deleting its folders. Its Solidity lives in `l1-contracts/src/periphery/experiments/<name>/` with tests in `l1-contracts/test/periphery/experiments/<name>/`, its TypeScript lives in `yarn-project/experiments/src/<name>/`, one folder per experiment in the `@oxide/experiments` package, and its Etherplan project lives in `etherplan/features/<name>/`.
-
-- An experiment touches shared code only through one-line hooks: ABI generator targets and the package index line.
-- An experiment must not change core contracts, the enclave, the Noir circuits, or the generic deploy pipeline.
-- It deploys its own contracts as a feature unit (`deployer/docs/deployment-model.md#features`), which binds the bridges it serves. The pipeline deploys and composes everything else as it does for any other deployment.
-- A change that an experiment needs in shared code must be general and correct on its own for the existing system. If it only makes sense for the experiment, it belongs in the experiment.
 
 ## Documentation style
 
