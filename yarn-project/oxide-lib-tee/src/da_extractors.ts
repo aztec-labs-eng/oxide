@@ -4,6 +4,7 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { BlockHash } from '@aztec-labs/stdlib/block';
 import { SiloedTag, Tag } from '@aztec-labs/stdlib/logs';
 
+import { BLS_PUBLIC_KEY_LIMBS } from './bls.js';
 import {
   TEE_METADATA_DA_TAG,
   TEE_NOTES_DA_TAG,
@@ -11,7 +12,6 @@ import {
   TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
 } from './oxide_constants.gen.js';
 import type { TeeTxEffect } from './tx_effect_hint.js';
-import { BLS_PUBLIC_KEY_LIMBS } from './bls.js';
 import { TEEMetadata } from './types.js';
 
 /** Layout of each private log carrying a DA component (mirrors da.nr):

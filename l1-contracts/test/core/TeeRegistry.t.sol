@@ -219,9 +219,7 @@ contract TeeRegistryTest is Test {
     (bytes32 unregisteredKey, uint256 unregisteredIndex) = registry.$registrationMessages(address(0xB12));
     assertEq(unregisteredKey, bytes32(0));
     assertEq(unregisteredIndex, 0);
-    _assertLastMessage(
-      Hash.sha256ToField(abi.encodeWithSignature("register_signer(bytes)", teePubKey))
-    );
+    _assertLastMessage(Hash.sha256ToField(abi.encodeWithSignature("register_signer(bytes)", teePubKey)));
   }
 
   function test_GivenFullyStagedAttestation_WhenRegisterTeeIsCalled_ThenTeeIsRegistered() external {

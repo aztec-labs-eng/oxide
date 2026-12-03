@@ -12,6 +12,13 @@ import { type PublicKeys, computeAddress, derivePublicKeyFromSecretKey, hashPubl
 import type { NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
 import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
+import {
+  BlsPublicKey,
+  BlsTeeSignature,
+  blsNoteSignatureFromBytes,
+  blsNoteSignatureToBytes,
+  blsVerify,
+} from '@oxide/oxide-lib-tee/bls.js';
 import { type Constrained, derive, publicInput } from '@oxide/oxide-lib-tee/constrained.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib-tee/content_hash.js';
 import {
@@ -42,12 +49,12 @@ import {
 } from '@oxide/oxide-lib-tee/oxide_constants.gen.js';
 import type { TeeTxEffect } from '@oxide/oxide-lib-tee/tx_effect_hint.js';
 import {
+  type BlsNoteSignature,
   type EnclaveIdentity,
   FrozenDepositsRefundFinalizationInput,
   FrozenDepositsRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
   FrozenNotesRefundFinalizationOutput,
-  type BlsNoteSignature,
   type OutboxWithdrawal,
   P256PublicKey,
   PortalDomain,
@@ -63,14 +70,8 @@ import {
   WithdrawalFinalizationInput,
   WithdrawalFinalizationOutput,
 } from '@oxide/oxide-lib-tee/types.js';
-import {
-  BlsPublicKey,
-  BlsTeeSignature,
-  blsNoteSignatureFromBytes,
-  blsNoteSignatureToBytes,
-  blsVerify,
-} from '@oxide/oxide-lib-tee/bls.js';
 
+import { BlsSigner, randomBlsSecretKey } from './bls_signer.js';
 import {
   buildFrozenDepositsRefundFinalDigest,
   buildFrozenNotesRefundFinalDigest,
@@ -79,7 +80,6 @@ import {
   buildWithdrawalFinalDigest,
   buildWithdrawalOperationDigest,
 } from './digest.js';
-import { BlsSigner, randomBlsSecretKey } from './bls_signer.js';
 import { SignatureBudget } from './signature_budget.js';
 import { SignerWithBudget } from './signer_with_budget.js';
 import { verifyAndDecodeArchivedTxEffects, verifyAndDecodeTxEffectsAtAnchor } from './verify_and_decode_tx_effects.js';

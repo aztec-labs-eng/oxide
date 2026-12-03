@@ -33,12 +33,7 @@ contract TeeRegistry is ITeeRegistry {
   bytes32 public immutable override(ITeeRegistry) PCR0_HASH;
 
   event TEEAdded(
-    address indexed tee,
-    bytes pubKey,
-    bytes32 encPubKeyX,
-    bytes32 encPubKeyY,
-    bytes32 messageKey,
-    uint256 index
+    address indexed tee, bytes pubKey, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index
   );
 
   mapping(address tee => TEERegistrationLib.TEEKeys keys) public $teeKeys;
@@ -130,8 +125,7 @@ contract TeeRegistry is ITeeRegistry {
     require(!isTeeRegistered(tee), Errors.TEERegistration__AlreadyRegistered());
     $teeKeys[tee] = _keys;
 
-    bytes32 contentHash =
-      Hash.sha256ToField(abi.encodeWithSignature("register_signer(bytes)", _keys.pubKey));
+    bytes32 contentHash = Hash.sha256ToField(abi.encodeWithSignature("register_signer(bytes)", _keys.pubKey));
 
     (key, index) = INBOX.sendL2Message(
       DataStructures.L2Actor({actor: L2_RECIPIENT, version: ROLLUP_VERSION}),

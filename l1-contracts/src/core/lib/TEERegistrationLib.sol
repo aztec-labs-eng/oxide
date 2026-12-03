@@ -119,11 +119,10 @@ library TEERegistrationLib {
     require(_ptrs.timestamp + _maxAge * 1000 >= block.timestamp * 1000, Errors.TEERegistration__StaleTEEAttestation());
   }
 
-  function _validateUserData(
-    bytes calldata _attestationTbs,
-    INitroValidator.Ptrs memory _ptrs,
-    TEEKeys memory _binding
-  ) private pure {
+  function _validateUserData(bytes calldata _attestationTbs, INitroValidator.Ptrs memory _ptrs, TEEKeys memory _binding)
+    private
+    pure
+  {
     if (_ptrs.userData.isNull() || _ptrs.userData.length() != 32) {
       revert Errors.TEERegistration__InvalidTEERegistrationUserData();
     }
@@ -135,9 +134,8 @@ library TEERegistrationLib {
   }
 
   function _userDataDigest(TEEKeys memory _binding) private pure returns (bytes32) {
-    return sha256(
-      abi.encodePacked(ATTESTATION_USER_DATA_DOMAIN, _binding.pubKey, _binding.encPubKeyX, _binding.encPubKeyY)
-    );
+    return
+      sha256(abi.encodePacked(ATTESTATION_USER_DATA_DOMAIN, _binding.pubKey, _binding.encPubKeyX, _binding.encPubKeyY));
   }
 
   function sliceCalldata(bytes calldata _data, uint256 _start, uint256 _length) internal pure returns (bytes memory) {

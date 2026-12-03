@@ -314,7 +314,6 @@ export const ArchivedTxEffectsHintsSchema = zodFor<ArchivedTxEffectsHints>()(
   }),
 );
 
-
 /**
  * Grumpkin-Schnorr-Poseidon2 signature `(s, e)` split into two big-endian 128-bit halves apiece, matching the
  * `(EmbeddedCurveScalar, EmbeddedCurveScalar)` pair the `noir-lang/schnorr` verifier consumes.

@@ -6,13 +6,13 @@ import { siloNoteHash, siloNullifier } from '@aztec-labs/stdlib/hash';
 import { computeAppNullifierHidingKey } from '@aztec-labs/stdlib/keys';
 import { L1Actor, L1ToL2Message, L2Actor } from '@aztec-labs/stdlib/messaging';
 
+import type { BlsPublicKey } from './bls.js';
 import { getRegisterSignerContentHash } from './content_hash.js';
 import {
   BALANCES_STORAGE_SLOT,
   PORTAL_CONSTANT_SECRET_HASH,
   TEE_REGISTRY_L2_RECIPIENT,
 } from './oxide_constants.gen.js';
-import type { BlsPublicKey } from './bls.js';
 import type { PortalDomain } from './types.js';
 
 export async function computeSiloedNoteHash(args: {

@@ -90,16 +90,20 @@ fn ts_parity() {
     assert_eq(withdraw, expected_withdraw_content_hash);
 
     // The key bytes are 0x01, 0x02, ..., 0xc0.
-    let register_signer = get_register_signer_content_hash(
-        [
-            0x0102030405060708090a0b0c0d0e0f10, 0x1112131415161718191a1b1c1d1e1f20,
-            0x2122232425262728292a2b2c2d2e2f30, 0x3132333435363738393a3b3c3d3e3f40,
-            0x4142434445464748494a4b4c4d4e4f50, 0x5152535455565758595a5b5c5d5e5f60,
-            0x6162636465666768696a6b6c6d6e6f70, 0x7172737475767778797a7b7c7d7e7f80,
-            0x8182838485868788898a8b8c8d8e8f90, 0x9192939495969798999a9b9c9d9e9fa0,
-            0xa1a2a3a4a5a6a7a8a9aaabacadaeafb0, 0xb1b2b3b4b5b6b7b8b9babbbcbdbebfc0,
-        ],
-    );
+    let register_signer = get_register_signer_content_hash([
+        0x0102030405060708090a0b0c0d0e0f10,
+        0x1112131415161718191a1b1c1d1e1f20,
+        0x2122232425262728292a2b2c2d2e2f30,
+        0x3132333435363738393a3b3c3d3e3f40,
+        0x4142434445464748494a4b4c4d4e4f50,
+        0x5152535455565758595a5b5c5d5e5f60,
+        0x6162636465666768696a6b6c6d6e6f70,
+        0x7172737475767778797a7b7c7d7e7f80,
+        0x8182838485868788898a8b8c8d8e8f90,
+        0x9192939495969798999a9b9c9d9e9fa0,
+        0xa1a2a3a4a5a6a7a8a9aaabacadaeafb0,
+        0xb1b2b3b4b5b6b7b8b9babbbcbdbebfc0,
+    ]);
     assert_eq(register_signer, expected_register_signer_content_hash);
 }
 

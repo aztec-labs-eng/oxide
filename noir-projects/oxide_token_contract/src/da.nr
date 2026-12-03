@@ -476,17 +476,13 @@ mod test {
     #[test]
     unconstrained fn metadata_reads_key_halves_at_the_16_byte_boundary() {
         let max_half = TWO_POW_128 - 1;
-        let effect = effect_with(
+        let effect = effect_with([metadata_log(
             [
-                metadata_log(
-                    [
-                        max_half, max_half, max_half, max_half, max_half, max_half, max_half, max_half, max_half,
-                        max_half, max_half, max_half, 23, 24,
-                    ],
-                    FULLY_EMITTED,
-                ),
+                max_half, max_half, max_half, max_half, max_half, max_half, max_half, max_half, max_half, max_half,
+                max_half, max_half, 23, 24,
             ],
-        );
+            FULLY_EMITTED,
+        )]);
         let metadata = extract_metadata_da_component(effect, token()).unwrap();
         assert_eq(metadata.pub_key[11], max_half);
     }

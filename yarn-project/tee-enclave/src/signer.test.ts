@@ -42,9 +42,9 @@ import {
   WEBAUTHN_FLAG_USER_VERIFIED,
 } from '@oxide/oxide-lib-tee/oxide_constants.gen.js';
 import {
+  type BlsNoteSignature,
   type FrozenDepositsRefundFinalizationInput,
   type FrozenNotesRefundFinalizationInput,
-  type BlsNoteSignature,
   type NoteData,
   type OutboxWithdrawal,
   type PortalDomain,
