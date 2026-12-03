@@ -23,7 +23,7 @@ export interface DepositAuthHandle {
       tier: number,
       held: number,
       deadline: bigint,
-    ): Pick<ContractFunctionInteraction, 'send'>;
+    ): ContractFunctionInteraction;
     get_limit(tier: number, portal: EthAddress): Pick<ContractFunctionInteraction, 'simulate'>;
   };
 }
@@ -45,32 +45,48 @@ export interface AuthorizeArgs {
   deadline: bigint;
 }
 
+/** An `authorize` call that is not sent, and the authorization that it sends. */
+export interface AuthorizeCall {
+  call: ContractFunctionInteraction;
+  /** What the depositor gives to the portal on L1. Its leaf is `authorizationLeaf` of the portal's domain. */
+  authorization: DepositAuthorization;
+}
+
 /**
- * Sends one authorization to `portal` and returns what the depositor gives to the portal on L1.
+ * Builds the call that sends one authorization to `portal`, for a wallet to send in a transaction of its choice. It
+ * reads the limit of the tier with `from`, and sends nothing.
  *
- * `DepositAuth` does not check the sender. The wallet that sends the transaction must hold the credential note of
- * `user`. If the sender is not `user`, add `user` to `additionalScopes`.
+ * `DepositAuth` does not check the sender. The wallet that sends the call must hold the credential note of `user`. If
+ * the sender is not `user`, add `user` to `additionalScopes`.
  */
-export async function authorize(
+export async function buildAuthorizeCall(
   depositAuth: DepositAuthHandle,
   args: AuthorizeArgs,
-  sendOptions: SendInteractionOptions,
-): Promise<{ authorization: DepositAuthorization; txHash: TxHash }> {
+  { from }: Pick<SendInteractionOptions, 'from'>,
+): Promise<AuthorizeCall> {
   const { user, portal, depositor, salt, tier, held, deadline } = args;
   // A limit cannot change after the owner sets it, so the value read here is the value in the message.
-  const { result: limit } = await depositAuth.methods.get_limit(tier, portal).simulate({ from: sendOptions.from });
-  const { receipt } = await depositAuth.methods
-    .authorize(user, portal, depositor, salt, tier, held, deadline)
-    .send(sendOptions);
+  const { result: limit } = await depositAuth.methods.get_limit(tier, portal).simulate({ from });
   return {
+    call: depositAuth.methods.authorize(user, portal, depositor, salt, tier, held, deadline),
     authorization: {
       depositor,
       recipientCommitment: await computeRecipientCommitment(salt, user),
       maxAmount: BigInt(limit),
       deadline,
     },
-    txHash: receipt.txHash,
   };
+}
+
+/** Sends the call of {@link buildAuthorizeCall} and returns the authorization and its transaction. */
+export async function authorize(
+  depositAuth: DepositAuthHandle,
+  args: AuthorizeArgs,
+  sendOptions: SendInteractionOptions,
+): Promise<{ authorization: DepositAuthorization; txHash: TxHash }> {
+  const { call, authorization } = await buildAuthorizeCall(depositAuth, args, sendOptions);
+  const { receipt } = await call.send(sendOptions);
+  return { authorization, txHash: receipt.txHash };
 }
 
 /** The witness as the `MessageRootLib.Witness` argument of an L1 call. */
