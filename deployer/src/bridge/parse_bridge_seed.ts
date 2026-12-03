@@ -39,6 +39,13 @@ export type BridgeSeed = PlainBridgeSeed | VerifiedBridgeSeed;
 // DepositAuth contract with one tier: a credential of that policy. The tier's limit at the Portal is the largest amount
 // of one authorization.
 export type VerificationSeed = {
+  // The proofs that the ZkPassportCredentials contract accepts.
+  service: {
+    // The hostname that the wallet's zkPassport requests come from, in lowercase, such as zk.money.
+    domain: string;
+    // Also accept proofs of zkPassport's mock documents. Only a test environment sets it.
+    devMode: boolean;
+  };
   policy: {
     // How long a credential lasts, in seconds.
     duration: string;
@@ -150,12 +157,23 @@ function boundedDecimal(value: unknown, name: string, limit: bigint, nonzero = t
   return text;
 }
 
+// A hostname in lowercase. The zkPassport SDK lowercases the hostname that it binds a proof to.
+const hostname = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
+
 function parseVerification(value: unknown): VerificationSeed {
   const verification = record(value, 'verification');
+  const verificationFields = ['service', 'policy', 'depositLimit'];
   requireValue(
-    Object.keys(verification).length === 2 && 'policy' in verification && 'depositLimit' in verification,
-    'verification must contain policy and depositLimit',
+    Object.keys(verification).length === verificationFields.length &&
+      verificationFields.every(field => field in verification),
+    `verification must contain ${verificationFields.join(', ')}`,
   );
+  const service = record(verification.service, 'verification.service');
+  requireValue(
+    Object.keys(service).length === 2 && 'domain' in service && 'devMode' in service,
+    'verification.service must contain domain and devMode',
+  );
+  requireValue(typeof service.devMode === 'boolean', 'invalid verification.service.devMode');
   const policy = record(verification.policy, 'verification.policy');
   const fields = ['duration', 'enforceUniqueness', 'bindingPeriod', 'identityNamespace', 'excludedCountries'];
   requireValue(
@@ -172,6 +190,10 @@ function parseVerification(value: unknown): VerificationSeed {
     'verification.policy.excludedCountries must be 1 to 16 ISO alpha-3 codes in ascending order',
   );
   return {
+    service: {
+      domain: stringField(service.domain, 'verification.service.domain', hostname),
+      devMode: service.devMode as boolean,
+    },
     policy: {
       duration: boundedDecimal(policy.duration, 'verification.policy.duration', u64),
       enforceUniqueness: policy.enforceUniqueness as boolean,

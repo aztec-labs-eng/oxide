@@ -215,6 +215,10 @@ test('a verified bridge seed has the L2 verification in place of the Portal limi
     ...source.deployment,
     verification: { ...verification, policy: { ...verification.policy, ...change } },
   });
+  const service = (change: Record<string, unknown>) => ({
+    ...source.deployment,
+    verification: { ...verification, service: { ...verification.service, ...change } },
+  });
   for (const [deployment, error] of [
     [{ ...source.deployment, rate: '1', globalLimit: '1' }, /must not carry: rate, globalLimit/],
     [{ ...source.deployment, withdrawalFee: '1' }, /must not carry: withdrawalFee/],
@@ -229,8 +233,13 @@ test('a verified bridge seed has the L2 verification in place of the Portal limi
     [policy({ bindingPeriod: (2n ** 64n).toString() }), /bindingPeriod is out of range/],
     [policy({ enforceUniqueness: 'true' }), /invalid verification.policy.enforceUniqueness/],
     [policy({ extra: '1' }), /verification.policy must contain/],
+    [service({ domain: 'https://zk.money' }), /invalid verification.service.domain/],
+    [service({ devMode: 'false' }), /invalid verification.service.devMode/],
     [{ ...source.deployment, verification: { ...verification, depositLimit: '0' } }, /depositLimit is out of range/],
-    [{ ...source.deployment, verification: { policy: verification.policy } }, /must contain policy and depositLimit/],
+    [
+      { ...source.deployment, verification: { policy: verification.policy } },
+      /must contain service, policy, depositLimit/,
+    ],
   ] as const)
     assert.throws(() => parse(deployment), error, JSON.stringify(deployment));
   // A binding period of 0 never ends.

@@ -84,7 +84,8 @@ export async function builtVerificationArtifacts(): Promise<BuiltVerification> {
   return built;
 }
 
-// One L2 contract of a verified bridge: a universal deploy whose constructor takes the owner.
+// One L2 contract of a verified bridge: a universal deploy whose constructor takes the owner, and for
+// ZkPassportCredentials its service.
 export type VerificationContract = { address: string; classId: string; salt: string; initializationHash: string };
 
 // What a verified bridge records about its L2 contracts.
@@ -104,9 +105,24 @@ function salt(environment: string, bridgeId: string, seedSha256: string, name: N
   return sha256ToField([Buffer.from(`${etherplanMixer(environment, 'bridge', bridgeId)}:${seedSha256}:${name}`)]);
 }
 
-async function predictInstance(built: BuiltVerification, name: Name, owner: string, value: Fr) {
+// The arguments of the constructor of each contract: the owner, and for ZkPassportCredentials the domain of the proofs
+// that it accepts, hashed as the zkPassport library's `scope_hash`, and the dev mode.
+function constructorArgs(name: Name, owner: string, seed: VerificationSeed) {
+  const ownerAddress = AztecAddress.fromStringUnsafe(owner);
+  return name === 'credentials'
+    ? [ownerAddress, sha256ToField([Buffer.from(seed.service.domain)]), seed.service.devMode]
+    : [ownerAddress];
+}
+
+async function predictInstance(
+  built: BuiltVerification,
+  name: Name,
+  owner: string,
+  seed: VerificationSeed,
+  value: Fr,
+) {
   return await getContractInstanceFromInstantiationParams(built[name].artifact, {
-    constructorArgs: [AztecAddress.fromStringUnsafe(owner)],
+    constructorArgs: constructorArgs(name, owner, seed),
     salt: value,
     deployer: AztecAddress.ZERO,
   });
@@ -131,7 +147,8 @@ export async function predictVerification(
   seed: VerificationSeed,
 ): Promise<VerificationDeployment> {
   stringField(owner, 'L2 verification owner', bytes32);
-  const instance = (name: Name) => predictInstance(built, name, owner, salt(environment, bridgeId, seedSha256, name));
+  const instance = (name: Name) =>
+    predictInstance(built, name, owner, seed, salt(environment, bridgeId, seedSha256, name));
   return {
     owner,
     credentials: contractRecord(await instance('credentials')),
@@ -239,8 +256,8 @@ async function recordedInstance(contract: VerificationContract): Promise<Contrac
 }
 
 // Whether each contract is published at `tag`. It fails when a contract at the address differs from the instance the
-// bridge recorded: the class, the bridge's salt and the owner as the constructor's argument. Neither contract can
-// change its class.
+// bridge recorded: the class, the bridge's salt and the arguments of the constructor. Neither contract can change its
+// class.
 export async function verifyPublishedVerification(
   node: Pick<Node, 'getContract'>,
   expected: VerificationDeployment,
@@ -300,9 +317,8 @@ export async function publishVerification(request: {
     from.toString().toLowerCase() === expected.owner.toLowerCase(),
     `the L2 deployer account ${from} is not the owner ${expected.owner} of the bridge's L2 contracts`,
   );
-  const owner = AztecAddress.fromStringUnsafe(expected.owner);
   const deploy = (name: Name) =>
-    Contract.deploy(wallet, built[name].artifact, [owner], undefined, {
+    Contract.deploy(wallet, built[name].artifact, constructorArgs(name, expected.owner, seed), undefined, {
       salt: Fr.fromString(expected[name].salt),
       universalDeploy: true,
     });

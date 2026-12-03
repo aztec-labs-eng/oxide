@@ -5,6 +5,10 @@
     "rollupVersion": "679261766",
     "txAmountCap": "5166000000000000000000",
     "verification": {
+      "service": {
+        "domain": "wallet.zkpass.plyg.zk.money",
+        "devMode": true
+      },
       "policy": {
         "duration": "2592000",
         "enforceUniqueness": true,

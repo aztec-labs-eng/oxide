@@ -47,6 +47,19 @@ test(
       for (const name of ['credentials', 'depositAuth'] as const)
         assert.notEqual(other[name].address, expected[name].address, name);
     assert.notEqual(expected.credentials.address, expected.depositAuth.address);
+    // ZkPassportCredentials commits to the domain and the dev mode of the seed.
+    const { service } = seed.verification;
+    for (const other of [
+      { ...service, domain: 'other.zk.money' },
+      { ...service, devMode: !service.devMode },
+    ]) {
+      const contracts = await predictVerification(built, 'zkpassport', 'brg-vtst-zkp1', 'a'.repeat(64), owner, {
+        ...seed.verification,
+        service: other,
+      });
+      assert.notEqual(contracts.credentials.address, expected.credentials.address, JSON.stringify(other));
+      assert.equal(contracts.depositAuth.address, expected.depositAuth.address);
+    }
 
     const live = new Map<string, unknown>();
     const node = {
