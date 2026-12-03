@@ -34,7 +34,7 @@
   - The circuits and the portal do not enforce the origin. This keeps them usable by any relying party.
   - A passkey under a different relying-party ID is a different key and makes a different account.
 - A deposit authorization lets funds into a verified portal. It does not let funds out: each exit needs a proven root and an enclave signature.
-- A verified portal accepts a deposit authorization from a checkpoint that is not proven. The proposer of that checkpoint is trusted not to forge an authorization. A forged authorization lets in a deposit from a depositor that has no credential, up to the limit of a tier for each deposit. See [verified_portal.md](./verified_portal.md#trust).
+- A verified portal accepts a deposit authorization from a checkpoint that is not proven. The proposer of that checkpoint is trusted not to forge an authorization. A forged authorization lets in a deposit from a depositor that has no credential. The forger sets the maximum amount, so only the limit of the portal applies to each such deposit: 16 times the note cap. See [verified_portal.md](./verified_portal.md#trust).
 
 ## Recovery
 

@@ -93,7 +93,7 @@ Aztec puts each L2 to L1 message in a tree. L1 holds the root of that tree in tw
 
 - An authorization lets funds in. It cannot move funds out. Each exit needs a proven root and the TEE signature, as in the base portal.
 - A checkpoint in the log is not proven. At propose time L1 checks only the signature of the proposer. A proposer can thus put a false authorization in a checkpoint. The network then removes that checkpoint and slashes the proposer, but a deposit that used it stays in the portal.
-- The result of such a false authorization is a deposit from a depositor that has no credential, up to the limit of a tier for each deposit. The portal has no total limit that stops many such deposits.
+- The result of such a false authorization is a deposit from a depositor that has no credential. The proposer sets the maximum amount of a false authorization, so the limit of a tier does not apply. Each such deposit is at most the limit of the portal for one deposit: 16 parts of the note cap. The portal has no total limit that stops many such deposits.
 - An escape-hatch epoch has no committee, so the portal reads its checkpoints only after they are proven.
 - The credentials contract decides who gets a credential. The portal and `DepositAuth` trust its answer.
 
