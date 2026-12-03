@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
-import {OxidePortal} from "@core/OxidePortal.sol";
-import {Caps} from "@core/Caps.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
-import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
+import {OxidePortalBase, PortalHarness} from "@test/core/OxidePortalBase.t.sol";
+import {VerifiedOxidePortalBase} from "@test/core/VerifiedOxidePortalBase.t.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
-contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
+abstract contract PortalRefundUnprocessedDepositSuite is PortalHarness {
   bytes32 internal constant DEFAULT_MESSAGE_HASH = bytes32(uint256(0xDEEDF0));
   uint256 internal constant DEFAULT_MESSAGE_LEAF_INDEX = 5000;
   bytes32 internal constant DEFAULT_SILOED_NULLIFIER = bytes32(uint256(0xBEEF01));
@@ -345,3 +344,10 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     _refundUnprocessedDeposit(p, DEFAULT_SILOED_NULLIFIER, _messageHash, _messageLeafIndex, proof, sig);
   }
 }
+
+contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase, PortalRefundUnprocessedDepositSuite {}
+
+contract VerifiedOxidePortalRefundUnprocessedDepositTest is
+  VerifiedOxidePortalBase,
+  PortalRefundUnprocessedDepositSuite
+{}

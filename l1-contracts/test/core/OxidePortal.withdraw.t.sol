@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-import {OxidePortal} from "@core/OxidePortal.sol";
-import {Caps} from "@core/Caps.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
-import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
+import {OxidePortalBase, PortalHarness} from "@test/core/OxidePortalBase.t.sol";
+import {VerifiedOxidePortalBase} from "@test/core/VerifiedOxidePortalBase.t.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
 contract RevertingWithdrawalExecutor {
@@ -15,30 +14,7 @@ contract RevertingWithdrawalExecutor {
   }
 }
 
-contract OxidePortalWithdrawTest is OxidePortalBase {
-  function testPayloadHashVectors() external pure {
-    assertEq(Hash.sha256ToField(hex"deadbeef"), 0x005f78c33274e43fa9de5659265c1d917e25c03722dcb0b8d27db8d5feaa8139);
-    bytes memory userPayload = abi.encode(address(0x11223344556677889900aABbCcdDEeFF00112233), 75_317_531);
-    assertEq(
-      userPayload,
-      hex"00000000000000000000000011223344556677889900aabbccddeeff0011223300000000000000000000000000000000000000000000000000000000047d411b"
-    );
-    assertEq(Hash.sha256ToField(userPayload), 0x00ce6a41ff263e87fd9e2bb589e3708df5b40098af39741e2a6f92cedc4610b6);
-    assertEq(
-      Hash.sha256ToField(
-        abi.encodeWithSignature(
-          "withdraw(address,bytes32,uint256,uint256,uint256)",
-          address(0x11223344556677889900aABbCcdDEeFF00112233),
-          0x005f78c33274e43fa9de5659265c1d917e25c03722dcb0b8d27db8d5feaa8139,
-          1_234_567_890,
-          75_317_531,
-          0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff
-        )
-      ),
-      0x0040e5e411ba5f4a9730607ebac66817a44df07a56cfc8df8a42d497e9bb5e9b
-    );
-  }
-
+abstract contract PortalWithdrawSuite is PortalHarness {
   function test_GivenValidWithdrawal_WhenWithdrawIsCalled() external givenTeeIsRegistered("tee-happy") {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
@@ -375,3 +351,30 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     assertEq(underlying.balanceOf(address(portal)), p.proverTip);
   }
 }
+
+contract OxidePortalWithdrawTest is OxidePortalBase, PortalWithdrawSuite {
+  function testPayloadHashVectors() external pure {
+    assertEq(Hash.sha256ToField(hex"deadbeef"), 0x005f78c33274e43fa9de5659265c1d917e25c03722dcb0b8d27db8d5feaa8139);
+    bytes memory userPayload = abi.encode(address(0x11223344556677889900aABbCcdDEeFF00112233), 75_317_531);
+    assertEq(
+      userPayload,
+      hex"00000000000000000000000011223344556677889900aabbccddeeff0011223300000000000000000000000000000000000000000000000000000000047d411b"
+    );
+    assertEq(Hash.sha256ToField(userPayload), 0x00ce6a41ff263e87fd9e2bb589e3708df5b40098af39741e2a6f92cedc4610b6);
+    assertEq(
+      Hash.sha256ToField(
+        abi.encodeWithSignature(
+          "withdraw(address,bytes32,uint256,uint256,uint256)",
+          address(0x11223344556677889900aABbCcdDEeFF00112233),
+          0x005f78c33274e43fa9de5659265c1d917e25c03722dcb0b8d27db8d5feaa8139,
+          1_234_567_890,
+          75_317_531,
+          0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff
+        )
+      ),
+      0x0040e5e411ba5f4a9730607ebac66817a44df07a56cfc8df8a42d497e9bb5e9b
+    );
+  }
+}
+
+contract VerifiedOxidePortalWithdrawTest is VerifiedOxidePortalBase, PortalWithdrawSuite {}

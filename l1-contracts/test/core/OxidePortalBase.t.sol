@@ -7,6 +7,7 @@ import {OxidePortal} from "@core/OxidePortal.sol";
 import {TeeRegistry} from "@core/TeeRegistry.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
+import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
@@ -24,10 +25,32 @@ import {MockOutbox} from "@test/fixtures/MockOutbox.sol";
 import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
 
-abstract contract OxidePortalBase is Test {
+interface IPortalUnderTest is IOxidePortal {
+  function TEE_REGISTRY() external view returns (ITeeRegistry);
+
+  function $isWithdrawalSpent(bytes32 _withdrawalId) external view returns (bool);
+
+  function $isWithdrawalProverClaimSpent(bytes32 _withdrawalId) external view returns (bool);
+
+  function $claimed(uint256 _epoch, uint256 _leafId) external view returns (bool);
+
+  function $isRefundNullifierSpent(bytes32 _nullifier) external view returns (bool);
+
+  function $depositMessageIndex(bytes32 _messageHash) external view returns (uint256);
+
+  function $freezeCheckpointNumber() external view returns (uint256);
+
+  function $freezeEpochNumber() external view returns (uint256);
+
+  function $freezeArchive() external view returns (bytes32);
+
+  function $freezeCheckpointCount() external view returns (uint256);
+}
+
+abstract contract PortalHarness is Test {
   bytes32 public pendingL2Token = L2_TOKEN;
 
-  OxidePortal internal portal;
+  IPortalUnderTest internal portal;
   ProverSubsidy internal proverSubsidy;
   MockPayoutExecutor internal payoutExecutor;
   TestERC20 internal underlying;
@@ -51,8 +74,6 @@ abstract contract OxidePortalBase is Test {
   bytes32 internal constant DEFAULT_ARCHIVE_ROOT = bytes32(uint256(0xA11CE));
 
   uint128 internal constant TX_AMOUNT_CAP = 2583 ether;
-  uint256 internal constant RATE = 1 ether;
-  uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
 
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
@@ -139,22 +160,7 @@ abstract contract OxidePortalBase is Test {
     underlying.approve(address(portal), type(uint256).max);
   }
 
-  function _buildPortal(address _underlying) internal returns (OxidePortal) {
-    return new OxidePortal(
-      teeRegistry,
-      IERC20(_underlying),
-      IRegistry(address(registry)),
-      ROLLUP_VERSION,
-      OxidePortal.RefundVerifiers({
-        frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
-        frozenDeposits: IVerifier(address(frozenDepositsRefundVerifier)),
-        unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
-      }),
-      TX_AMOUNT_CAP,
-      RATE,
-      GLOBAL_LIMIT
-    );
-  }
+  function _buildPortal(address _underlying) internal virtual returns (IPortalUnderTest);
 
   function _setupOutbox() internal virtual {
     outbox = new MockOutbox();
@@ -183,17 +189,13 @@ abstract contract OxidePortalBase is Test {
     _;
   }
 
-  function _recordDeposit(bytes32 _messageHash, uint256 _messageLeafIndex) internal {
-    inbox.primeNext(_messageHash, _messageLeafIndex);
-    vm.prank(USER);
-    portal.deposit(bytes32(uint256(0xD3905)), 10 ether);
-  }
+  function _recordDeposit(bytes32 _messageHash, uint256 _messageLeafIndex) internal virtual;
 
   function _freeze() internal {
     _freezePortal(portal);
   }
 
-  function _freezePortal(OxidePortal _portal) internal {
+  function _freezePortal(IPortalUnderTest _portal) internal {
     _makeRollupNonCanonical();
     _portal.freeze();
   }
@@ -601,5 +603,37 @@ abstract contract OxidePortalBase is Test {
 
   function _syncPayloadHash(WithdrawParams memory p) internal pure {
     p.userPayloadHash = Hash.sha256ToField(_userPayload(p));
+  }
+}
+
+abstract contract OxidePortalBase is PortalHarness {
+  uint256 internal constant RATE = 1 ether;
+  uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
+
+  function _buildPortal(address _underlying) internal override returns (IPortalUnderTest) {
+    return IPortalUnderTest(
+      address(
+        new OxidePortal(
+          teeRegistry,
+          IERC20(_underlying),
+          IRegistry(address(registry)),
+          ROLLUP_VERSION,
+          OxidePortal.RefundVerifiers({
+            frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
+            frozenDeposits: IVerifier(address(frozenDepositsRefundVerifier)),
+            unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
+          }),
+          TX_AMOUNT_CAP,
+          RATE,
+          GLOBAL_LIMIT
+        )
+      )
+    );
+  }
+
+  function _recordDeposit(bytes32 _messageHash, uint256 _messageLeafIndex) internal override {
+    inbox.primeNext(_messageHash, _messageLeafIndex);
+    vm.prank(USER);
+    portal.deposit(bytes32(uint256(0xD3905)), 10 ether);
   }
 }

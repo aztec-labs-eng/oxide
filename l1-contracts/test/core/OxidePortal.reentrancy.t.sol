@@ -6,7 +6,8 @@ import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IProverSubsidy} from "@core/interfaces/IProverSubsidy.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
-import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
+import {OxidePortalBase, PortalHarness} from "@test/core/OxidePortalBase.t.sol";
+import {VerifiedOxidePortalBase} from "@test/core/VerifiedOxidePortalBase.t.sol";
 
 contract CallbackExecutor is IExecutor {
   IERC20 private immutable asset;
@@ -36,10 +37,10 @@ contract CallbackExecutor is IExecutor {
 // that callee can call back into: every exit and state-critical entrypoint must be blocked by the re-entrancy guard,
 // and `deposit` must stay open.
 // solhint-enable oxide/no-comments
-contract OxidePortalReentrancyTest is OxidePortalBase {
-  CallbackExecutor private executor;
+abstract contract PortalReentrancySuite is PortalHarness {
+  CallbackExecutor internal executor;
 
-  function setUp() public override {
+  function setUp() public virtual override {
     super.setUp();
     executor = new CallbackExecutor(IERC20(address(underlying)));
   }
@@ -97,14 +98,7 @@ contract OxidePortalReentrancyTest is OxidePortalBase {
     _withdrawWithCallback(_defaultWithdrawParams(), abi.encodeCall(portal.freeze, ()), false);
   }
 
-  function testExecutorCanDepositDuringWithdraw() external givenTeeIsRegistered("callback-deposit") {
-    WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32 commitment = bytes32(uint256(1));
-    _withdrawWithCallback(p, abi.encodeCall(portal.deposit, (commitment, p.amount)), true);
-    assertEq(underlying.balanceOf(address(portal)), p.amount);
-  }
-
-  function _withdrawWithCallback(WithdrawParams memory p, bytes memory callback, bool approveDeposit) private {
+  function _withdrawWithCallback(WithdrawParams memory p, bytes memory callback, bool approveDeposit) internal {
     p.executor = address(executor);
     p.userPayloadHash = Hash.sha256ToField(_userPayload(p));
     executor.configure(callback, approveDeposit);
@@ -130,5 +124,31 @@ contract OxidePortalReentrancyTest is OxidePortalBase {
       withdrawalId: p.withdrawalId,
       teeSignature: signature
     });
+  }
+}
+
+contract OxidePortalReentrancyTest is OxidePortalBase, PortalReentrancySuite {
+  function setUp() public override(PortalHarness, PortalReentrancySuite) {
+    super.setUp();
+  }
+
+  function testExecutorCanDepositDuringWithdraw() external givenTeeIsRegistered("callback-deposit") {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32 commitment = bytes32(uint256(1));
+    _withdrawWithCallback(p, abi.encodeCall(portal.deposit, (commitment, p.amount)), true);
+    assertEq(underlying.balanceOf(address(portal)), p.amount);
+  }
+}
+
+contract VerifiedOxidePortalReentrancyTest is VerifiedOxidePortalBase, PortalReentrancySuite {
+  function setUp() public override(PortalHarness, PortalReentrancySuite) {
+    super.setUp();
+  }
+
+  function testExecutorCannotDepositDuringWithdraw() external givenTeeIsRegistered("callback-deposit") {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32 commitment = bytes32(uint256(1));
+    _withdrawWithCallback(p, abi.encodeCall(portal.deposit, (commitment, p.amount)), false);
+    assertEq(underlying.balanceOf(address(portal)), 0);
   }
 }
