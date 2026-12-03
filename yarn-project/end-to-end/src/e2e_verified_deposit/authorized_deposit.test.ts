@@ -362,7 +362,10 @@ describe('authorize on Aztec -> deposit on L1 -> store, spend and withdraw', () 
     const expiring = await authorizeDepositor(verified.testDepositor, shortDeadline);
     const witness = await witnessOf(expiring);
     // The authorization passes before the deadline.
-    await authorizeAndDeposit({ authorization: expiring.authorization, witness, amount: 1n });
+    const { parts } = await authorizeAndDeposit({ authorization: expiring.authorization, witness, amount: 1n });
+    // After the warp, the rollup refuses a checkpoint that does not insert these messages. The checkpoint of the warp
+    // inserts only the messages that the node has synced, so insert them before the warp.
+    await rollupSetup.makeInboxMessageConsumable(...parts.map(part => part.messageKey));
 
     // The automine sequencer owns L1 time, so the warp goes through it.
     await rollupSetup.context.aztecNodeService.getAutomineSequencer()!.warpTo(Number(shortDeadline) + 1);
