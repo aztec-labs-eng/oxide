@@ -18,7 +18,7 @@ import { BlockHash } from '@aztec-labs/stdlib/block';
 import { NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
 
 import { describe, expect, it } from '@jest/globals';
-import { createPublicKey, generateKeyPairSync, sign } from 'node:crypto';
+import { createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
 
 import {
   MAX_ACCOUNT_PASSKEYS,
@@ -28,7 +28,7 @@ import {
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
 } from './oxide_constants.gen.js';
-import { P384PublicKey, noteSignatureFromP1363, verifyNoteSignature } from './p384.js';
+import { P384PublicKey, noteSignatureFromP1363, noteSignatureToP1363 } from './p384.js';
 import { updateInlineTestData } from './testing/files.js';
 import {
   FrozenDepositsRefundFinalizationInputSchema,
@@ -386,7 +386,14 @@ describe('TeeSignedData TS ↔ Noir parity', () => {
       Buffer.concat([Buffer.from(jwk.x!, 'base64url'), Buffer.from(jwk.y!, 'base64url')]),
     );
     const signature = noteSignatureFromP1363(sign('sha384', message, { key: privateKey, dsaEncoding: 'ieee-p1363' }));
-    expect(verifyNoteSignature(signature, message, publicKey)).toBe(true);
+    expect(
+      verify(
+        'sha384',
+        message,
+        { key: createPublicKey(privateKey), dsaEncoding: 'ieee-p1363' },
+        noteSignatureToP1363(signature),
+      ),
+    ).toBe(true);
 
     const limbs = (fields: Fr[]) => `[${fields.map(f => f.toString()).join(', ')}]`;
     updateInlineTestData(

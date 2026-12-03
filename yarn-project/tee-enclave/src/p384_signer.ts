@@ -1,6 +1,11 @@
-import { type NoteSignature, P384PublicKey, noteSignatureFromP1363 } from '@oxide/oxide-lib-tee/p384.js';
+import {
+  type NoteSignature,
+  P384PublicKey,
+  noteSignatureFromP1363,
+  noteSignatureToP1363,
+} from '@oxide/oxide-lib-tee/p384.js';
 
-import { type KeyObject, createPublicKey, generateKeyPairSync, sign } from 'node:crypto';
+import { type KeyObject, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
 
 import type { SignatureBudget } from './signature_budget.js';
 
@@ -31,5 +36,18 @@ export class P384NoteSigner {
   sign(message: Buffer): NoteSignature {
     this.budget.consume();
     return noteSignatureFromP1363(sign('sha384', message, { key: this.privateKey, dsaEncoding: 'ieee-p1363' }));
+  }
+}
+
+/** Verify a note signature over `SHA-384(message)` with OpenSSL. Returns false for any invalid input. */
+export function verifyNoteSignature(signature: NoteSignature, message: Buffer, publicKey: P384PublicKey): boolean {
+  try {
+    const key = createPublicKey({
+      key: { kty: 'EC', crv: 'P-384', x: publicKey.x.toString('base64url'), y: publicKey.y.toString('base64url') },
+      format: 'jwk',
+    });
+    return verify('sha384', message, { key, dsaEncoding: 'ieee-p1363' }, noteSignatureToP1363(signature));
+  } catch {
+    return false;
   }
 }

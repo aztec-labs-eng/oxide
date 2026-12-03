@@ -40,7 +40,7 @@ import {
   MAX_FROZEN_DEPOSITS_PER_REFUND,
   MAX_FROZEN_NOTES_PER_REFUND,
 } from '@oxide/oxide-lib-tee/oxide_constants.gen.js';
-import { type NoteSignature, type P384PublicKey, verifyNoteSignature } from '@oxide/oxide-lib-tee/p384.js';
+import type { NoteSignature, P384PublicKey } from '@oxide/oxide-lib-tee/p384.js';
 import type { TeeTxEffect } from '@oxide/oxide-lib-tee/tx_effect_hint.js';
 import {
   type EnclaveIdentity,
@@ -76,7 +76,7 @@ import {
   buildWithdrawalOperationMessage,
 } from './digest.js';
 import { Secp256k1Signer, secpPublicKeyFromPrivateKey } from './libsecp256k1_signer.js';
-import { P384NoteSigner, generateNoteSigningKey } from './p384_signer.js';
+import { P384NoteSigner, generateNoteSigningKey, verifyNoteSignature } from './p384_signer.js';
 import { SignatureBudget } from './signature_budget.js';
 import { SignerWithBudget } from './signer_with_budget.js';
 import { verifyAndDecodeArchivedTxEffects, verifyAndDecodeTxEffectsAtAnchor } from './verify_and_decode_tx_effects.js';

@@ -1,9 +1,10 @@
 // ECDSA P-384 (secp384r1) note signatures. The enclave signs SHA-384 over the encoded signed data. The token contract
 // checks the signature in `noir-projects/p384_ecdsa`, and the enclave checks it again before it signs a spend.
+// Clients import this module, so it must run in a browser: it does not import `node:*`.
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { schemas, zodFor } from '@aztec-labs/foundation/schemas';
 
-import { createPublicKey, verify } from 'node:crypto';
+import { p384 } from '@noble/curves/nist';
 import { z } from 'zod';
 
 /** Bytes in one P-384 coordinate or scalar. */
@@ -30,8 +31,8 @@ export class P384PublicKey {
       Buffer.from(bytes.subarray(0, P384_ELEMENT_BYTES)),
       Buffer.from(bytes.subarray(P384_ELEMENT_BYTES)),
     );
-    // OpenSSL rejects a point that is not on the curve.
-    key.toKeyObject();
+    // Throws for a point that is not on the curve. This is a public-key check, so it needs no constant-time code.
+    p384.Point.fromBytes(Buffer.concat([Buffer.from([0x04]), key.x, key.y])).assertValidity();
     return key;
   }
 
@@ -52,13 +53,6 @@ export class P384PublicKey {
 
   equals(other: P384PublicKey): boolean {
     return this.x.equals(other.x) && this.y.equals(other.y);
-  }
-
-  toKeyObject() {
-    return createPublicKey({
-      key: { kty: 'EC', crv: 'P-384', x: this.x.toString('base64url'), y: this.y.toString('base64url') },
-      format: 'jwk',
-    });
   }
 }
 
@@ -100,20 +94,6 @@ export function noteSignatureToP1363(signature: NoteSignature): Buffer {
 /** The serialized fields of a note signature, in Noir order: `r` limbs, then `s` limbs. */
 export function noteSignatureToFields(signature: NoteSignature): Fr[] {
   return [...signature.r, ...signature.s];
-}
-
-/** Verify a note signature over `SHA-384(message)`. Returns false for any invalid input. */
-export function verifyNoteSignature(signature: NoteSignature, message: Buffer, publicKey: P384PublicKey): boolean {
-  try {
-    return verify(
-      'sha384',
-      message,
-      { key: publicKey.toKeyObject(), dsaEncoding: 'ieee-p1363' },
-      noteSignatureToP1363(signature),
-    );
-  } catch {
-    return false;
-  }
 }
 
 function toElementLimbs(bytes: Buffer): [Fr, Fr, Fr] {

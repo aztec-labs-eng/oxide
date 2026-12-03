@@ -40,7 +40,6 @@ import {
   WEBAUTHN_FLAG_USER_PRESENT,
   WEBAUTHN_FLAG_USER_VERIFIED,
 } from '@oxide/oxide-lib-tee/oxide_constants.gen.js';
-import { verifyNoteSignature } from '@oxide/oxide-lib-tee/p384.js';
 import {
   type FrozenDepositsRefundFinalizationInput,
   type FrozenNotesRefundFinalizationInput,
@@ -62,7 +61,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import { buildNoteOperationMessage, buildWithdrawalOperationMessage } from './digest.js';
 import { LocalTeeSigner } from './local_tee_signer.js';
-import { generateNoteSigningKey } from './p384_signer.js';
+import { generateNoteSigningKey, verifyNoteSignature } from './p384_signer.js';
 import { SignatureBudget } from './signature_budget.js';
 
 const portalDomain: PortalDomain = {

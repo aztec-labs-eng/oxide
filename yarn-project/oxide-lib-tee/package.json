@@ -18,6 +18,7 @@
     "@aztec-labs/foundation": "6.0.0",
     "@aztec-labs/stdlib": "6.0.0",
     "@hpke/core": "^1.9.0",
+    "@noble/curves": "^1.9.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
