@@ -1,0 +1,32 @@
+{
+  "deployment": {
+    "underlyingAddress": "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334",
+    "underlyingCodeHash": "0x148066df4bd41cb10a776ef1bd0917e34485b2321fc71acc61dcdd59be74d4fa",
+    "rollupVersion": "679261766",
+    "txAmountCap": "5166000000000000000000",
+    "verification": {
+      "service": {
+        "domain": "wallet.zkpass.plyg.zk.money",
+        "devMode": true
+      },
+      "policy": {
+        "duration": "2592000",
+        "enforceUniqueness": true,
+        "bindingPeriod": "2592000",
+        "identityNamespace": "1",
+        "excludedCountries": ["PRK"]
+      },
+      "depositLimit": "20000000000000000000000"
+    }
+  },
+  "policies": {
+    "pricing": {
+      "subsidyPerProverClaim": "50000000000000000"
+    }
+  },
+  "token": {
+    "name": "Oxide Dev Verified TST",
+    "symbol": "OXVTST",
+    "decimals": 18
+  }
+}

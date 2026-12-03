@@ -1,34 +1,14 @@
 import type { bridgeFactoryInputs } from '../bridge_factory/prepare_bridge_factory_inputs.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
-import { address, bytes32, record, requireValue, run, stringField } from '../lib/commands.js';
-import { l1Rpc } from '../lib/l2.js';
-import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
+import { address, bytes32, record, requireValue, stringField } from '../lib/commands.js';
+import { parseUnitId } from '../lib/unit_id.js';
 import { type Store, readCurrent } from '../lib/unit_record.js';
 import { bridgeUnit } from './bridge_receipt.js';
 import { localNetwork, recordedL2Token, verifyCheckpointedL2Token } from './check_checkpointed_l2_token.js';
-import { type BridgeSeedDocument, deploymentSeedSha256, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
+import { deploymentSeedSha256, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
+import { portalKindOf } from './portal_binding.js';
 import { builtTokenArtifact, parseTokenImmutables, predictTokenInstance } from './token_immutables.js';
-
-// The address PortalFactory.predictPortalAddress gives for an underlying token and the Portal caps. It does not
-// depend on the L2 token, so the token can commit to it before the Portal exists.
-export function predictPortalAddress(
-  portalFactory: string,
-  underlying: string,
-  caps: { txAmountCap: string; rate: string; globalLimit: string },
-  rpc = l1Rpc(),
-): string {
-  const result = run('cast', [
-    'call',
-    portalFactory,
-    'predictPortalAddress(address,(uint128,uint256,uint256))(address)',
-    underlying,
-    `(${caps.txAmountCap},${caps.rate},${caps.globalLimit})`,
-    '--rpc-url',
-    rpc,
-  ]).stdout.trim();
-  if (!/^0x[a-fA-F0-9]{40}$/.test(result)) throw new Error(`PortalFactory returned an invalid Portal: ${result}`);
-  return result;
-}
+import { boundVerification, verifyPublishedVerification } from './verification.js';
 
 // The bridge factory of a bridge run. A bridge keeps its factory for the life of its ID, so a bridge with a revision
 // uses the factory of that revision, and `requested`, when given, must be it. A new bridge needs `requested`.
@@ -42,30 +22,6 @@ export function runBridgeFactory(store: Store, bridgeId: string, requested: stri
     `bridge ${bridgeId} belongs to bridge factory ${bound}, not ${factory}; a new factory needs a new bridge ID`,
   );
   return factory;
-}
-
-// The root variables of one bridge: the inputs of its portal and bridge modules. `binding` gives its predicted Portal,
-// the runtime hash of the Portal and its L2 token.
-export function bridgeVariables(
-  environment: string,
-  id: string,
-  document: BridgeSeedDocument,
-  binding: { portal: string; portalCodeHash: string; l2Token: string },
-) {
-  const seed = document.deployment;
-  return {
-    mixer: etherplanMixer(environment, 'bridge', id),
-    underlyingAddress: seed.underlyingAddress,
-    underlyingCodeHash: seed.underlyingCodeHash,
-    portal: binding.portal,
-    portalCodeHash: binding.portalCodeHash,
-    l2Token: binding.l2Token,
-    txAmountCap: seed.txAmountCap,
-    rate: seed.rate,
-    globalLimit: seed.globalLimit,
-    subsidyPolicyEnabled: true,
-    subsidyPerProverClaim: document.policies.pricing.subsidyPerProverClaim,
-  };
 }
 
 // The root writer checks factory/Portal predictions against its prepared resources. The token must match the
@@ -82,6 +38,7 @@ export async function bridgeInputs(
   runBridgeFactory(store, id, factoryId);
   const document = readSeedDocument(environment, id, factoryId);
   const seed = document.deployment;
+  const kind = portalKindOf(seed);
   requireValue(seed.rollupVersion === common.rollupVersion, `bridge ${id} serves another L2 than its factory`);
   const portalInputs = record(binding, `Portal bindings of ${id}`);
   const portal = stringField(portalInputs.portal, `${id} Portal`, address);
@@ -107,6 +64,18 @@ export async function bridgeInputs(
     { token: l2Token, classId, immutables, chainId: String(common.chainId), rollup: common.rollup },
     localNetwork(),
   );
+  // A verified bridge also needs its L2 contracts published at the checkpointed tip, as the bindings recorded them, and
+  // the Portal it binds must take authorizations from that DepositAuth.
+  const verification = await boundVerification(environment, id, document, portalInputs.verification);
+  if (verification) {
+    requireValue(
+      await verifyPublishedVerification(
+        deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL')),
+        verification,
+      ),
+      `the L2 contracts of ${id} are not published at the checkpointed tip`,
+    );
+  }
   const seedSha256 = deploymentSeedSha256(document);
   const current = readCurrent(store, bridgeUnit, id);
   if (current) {
@@ -122,7 +91,13 @@ export async function bridgeInputs(
   return {
     id,
     document,
-    variables: bridgeVariables(environment, id, document, { portal, portalCodeHash, l2Token }),
+    variables: kind.variables(environment, id, document, {
+      portal,
+      portalCodeHash,
+      l2Token,
+      depositAuth: verification?.depositAuth.address,
+    }),
+    kind,
     evidence: {
       id,
       seedSha256,
@@ -130,6 +105,7 @@ export async function bridgeInputs(
       token: document.token,
       l2Deployment,
       checkpoint,
+      ...(verification ? { verification } : {}),
     },
   };
 }

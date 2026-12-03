@@ -29,7 +29,7 @@ module "portal" {
   source = "../modules/portal"
   for_each = var.bridges
   portalFactory = module.bridgeFactory.portalFactory
-  teeRegistry = module.bridgeFactory.teeRegistry
+  teeRegistry = module.bridgeFactory.teeRegistryReady
   frozenNotesRefundVerifier = module.bridgeFactory.frozenNotesVerifier
   frozenDepositsRefundVerifier = module.bridgeFactory.frozenDepositsVerifier
   unprocessedDepositRefundVerifier = module.bridgeFactory.unprocessedDepositVerifier
@@ -56,6 +56,58 @@ module "bridge" {
   underlyingCodeHash = each.value.underlyingCodeHash
   owner = var.portalOwner
   portal = module.portal[each.key].portal
+  rollup = var.rollup
+  subsidyPolicyEnabled = each.value.subsidyPolicyEnabled
+  subsidyPerProverClaim = each.value.subsidyPerProverClaim
+}
+
+# Verified bridges. The bridge factory has one VerifiedPortalFactory for all its verified bridges, on the mixer and the
+# contracts of the bridge factory, as the PortalFactory is. The record has one field when the root has a verified
+# bridge, and no field when it has none. Each verified bridge key has one Portal that takes a deposit only after an
+# authorization from its DepositAuth, and the periphery contracts of a bridge.
+module "verifiedPortalFactory" {
+  source = "../modules/verified-portal-factory"
+  for_each = var.verifiedPortalFactory
+  mixer = var.bridgeFactory.mixer
+  owner = var.portalOwner
+  teeRegistry = module.bridgeFactory.teeRegistryReady
+  frozenNotesRefundVerifier = module.bridgeFactory.frozenNotesVerifier
+  frozenDepositsRefundVerifier = module.bridgeFactory.frozenDepositsVerifier
+  unprocessedDepositRefundVerifier = module.bridgeFactory.unprocessedDepositVerifier
+  registryAddress = var.registryAddress
+  rollupVersion = var.rollupVersion
+}
+
+module "verifiedPortal" {
+  source = "../modules/verified-portal"
+  for_each = var.verifiedBridges
+  portalFactory = module.verifiedPortalFactory["shared"].portalFactory
+  teeRegistry = module.bridgeFactory.teeRegistryReady
+  frozenNotesRefundVerifier = module.bridgeFactory.frozenNotesVerifier
+  frozenDepositsRefundVerifier = module.bridgeFactory.frozenDepositsVerifier
+  unprocessedDepositRefundVerifier = module.bridgeFactory.unprocessedDepositVerifier
+  underlyingAddress = each.value.underlyingAddress
+  underlyingCodeHash = each.value.underlyingCodeHash
+  portal = each.value.portal
+  portalCodeHash = each.value.portalCodeHash
+  l2Token = each.value.l2Token
+  depositAuth = each.value.depositAuth
+  registryAddress = var.registryAddress
+  rollupVersion = var.rollupVersion
+  rollup = var.rollup
+  inbox = var.inbox
+  outbox = var.outbox
+  txAmountCap = each.value.txAmountCap
+}
+
+module "verifiedBridge" {
+  source = "../modules/bridge"
+  for_each = var.verifiedBridges
+  mixer = each.value.mixer
+  underlyingAddress = each.value.underlyingAddress
+  underlyingCodeHash = each.value.underlyingCodeHash
+  owner = var.portalOwner
+  portal = module.verifiedPortal[each.key].portal
   rollup = var.rollup
   subsidyPolicyEnabled = each.value.subsidyPolicyEnabled
   subsidyPerProverClaim = each.value.subsidyPerProverClaim

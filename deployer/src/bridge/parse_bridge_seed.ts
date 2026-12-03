@@ -11,21 +11,65 @@ const address = /^0x[a-fA-F0-9]{40}$/;
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;
 const decimal = /^(0|[1-9][0-9]*)$/;
 
-export type BridgeSeed = {
+// The fields of every bridge seed.
+type CommonSeed = {
   underlyingAddress: string;
   underlyingCodeHash: string;
-  // The bridge factory whose PortalFactory deploys this bridge's Portal, and whose TeeRegistry the token trusts. The
-  // checked-in seed does not name it: the run gives it, and the published seed contains it.
+  // The bridge factory whose TeeRegistry and refund verifiers the Portal binds, and whose TeeRegistry the token trusts.
+  // The checked-in seed does not name it: the run gives it, and the published seed contains it.
   bridgeFactory: string;
   // The L2 this bridge serves: a rollup version the environment's Aztec Registry knows. It must be the bridge
   // factory's rollup version.
   rollupVersion: string;
-  // The Portal caps: the largest amount of one deposit or withdrawal, the rate at which the limit refills, and the
-  // limit. The transaction cap is also the L2 token's largest note.
+  // The largest amount of one deposit or withdrawal. It is also the L2 token's largest note.
   txAmountCap: string;
-  rate: string;
-  globalLimit: string;
-} & Partial<GadgetFields>;
+};
+
+// A bridge whose Portal comes from the PortalFactory of its bridge factory. The Portal caps also have the rate at which
+// the limit refills, and the limit.
+export type PlainBridgeSeed = CommonSeed & { rate: string; globalLimit: string } & Partial<GadgetFields>;
+
+// A bridge whose Portal takes a deposit only after an authorization from its DepositAuth on the L2. Its Portal comes from
+// the VerifiedPortalFactory of its bridge factory, on the TeeRegistry and the refund verifiers of that bridge factory.
+export type VerifiedBridgeSeed = CommonSeed & { verification: VerificationSeed };
+
+export type BridgeSeed = PlainBridgeSeed | VerifiedBridgeSeed;
+
+// The L2 contracts of a verified bridge. The bridge run deploys a ZkPassportCredentials contract with one policy, and a
+// DepositAuth contract with one tier: a credential of that policy. The tier's limit at the Portal is the largest amount
+// of one authorization.
+export type VerificationSeed = {
+  // The proofs that the ZkPassportCredentials contract accepts.
+  service: {
+    // The hostname that the wallet's zkPassport requests come from, in lowercase, such as zk.money.
+    domain: string;
+    // Also accept proofs of zkPassport's mock documents. Only a test environment sets it.
+    devMode: boolean;
+  };
+  policy: {
+    // How long a credential lasts, in seconds.
+    duration: string;
+    // The rule of one account per passport.
+    enforceUniqueness: boolean;
+    // How long a passport stays with one account, in seconds. 0 never ends.
+    bindingPeriod: string;
+    // Policies that share the namespace and the binding period share the rule of one account per passport.
+    identityNamespace: string;
+    // ISO alpha-3 codes of the countries whose passports get no credential, in ascending order.
+    excludedCountries: string[];
+  };
+  depositLimit: string;
+};
+
+export function isVerifiedSeed(seed: BridgeSeed): seed is VerifiedBridgeSeed {
+  return 'verification' in seed;
+}
+
+// The seed of a bridge whose Portal comes from its bridge factory's PortalFactory, or an error.
+export function plainSeed(seed: BridgeSeed, what = 'bridge'): PlainBridgeSeed {
+  requireValue(!isVerifiedSeed(seed), `${what} is a verified bridge`);
+  return seed;
+}
 
 // The fields of a seed from before the split that configured the gadgets of the bridge: the withdrawal executors, their
 // subsidies and the FPC funder. zk.money deploys the gadgets now, and Oxide does not read these fields. A seed keeps
@@ -60,11 +104,12 @@ const seedFields: readonly string[] = [
   'txAmountCap',
   'rate',
   'globalLimit',
+  'verification',
   'withdrawalSubsidyEnabled',
   'withdrawalPriceFeedAddress',
   'withdrawalPriceFeedCodeHash',
   'withdrawalFee',
-] satisfies (keyof BridgeSeed)[];
+] satisfies (keyof PlainBridgeSeed | keyof VerifiedBridgeSeed)[];
 
 export type PinnedContract = { address: string; codeHash: string };
 
@@ -103,6 +148,63 @@ function gadgetFields(seed: Record<string, unknown>): Partial<GadgetFields> {
   };
 }
 
+const u64 = 2n ** 64n;
+const u128 = 2n ** 128n;
+
+function boundedDecimal(value: unknown, name: string, limit: bigint, nonzero = true): string {
+  const text = stringField(value, name, decimal);
+  requireValue(BigInt(text) < limit && (!nonzero || BigInt(text) > 0n), `${name} is out of range`);
+  return text;
+}
+
+// A hostname in lowercase. The zkPassport SDK lowercases the hostname that it binds a proof to.
+const hostname = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
+
+function parseVerification(value: unknown): VerificationSeed {
+  const verification = record(value, 'verification');
+  const verificationFields = ['service', 'policy', 'depositLimit'];
+  requireValue(
+    Object.keys(verification).length === verificationFields.length &&
+      verificationFields.every(field => field in verification),
+    `verification must contain ${verificationFields.join(', ')}`,
+  );
+  const service = record(verification.service, 'verification.service');
+  requireValue(
+    Object.keys(service).length === 2 && 'domain' in service && 'devMode' in service,
+    'verification.service must contain domain and devMode',
+  );
+  requireValue(typeof service.devMode === 'boolean', 'invalid verification.service.devMode');
+  const policy = record(verification.policy, 'verification.policy');
+  const fields = ['duration', 'enforceUniqueness', 'bindingPeriod', 'identityNamespace', 'excludedCountries'];
+  requireValue(
+    Object.keys(policy).length === fields.length && fields.every(field => field in policy),
+    `verification.policy must contain ${fields.join(', ')}`,
+  );
+  requireValue(typeof policy.enforceUniqueness === 'boolean', 'invalid verification.policy.enforceUniqueness');
+  const countries = policy.excludedCountries;
+  requireValue(
+    Array.isArray(countries) &&
+      countries.length > 0 &&
+      countries.length <= 16 &&
+      countries.every((code, index) => /^[A-Z]{3}$/.test(String(code)) && (index === 0 || countries[index - 1] < code)),
+    'verification.policy.excludedCountries must be 1 to 16 ISO alpha-3 codes in ascending order',
+  );
+  return {
+    service: {
+      domain: stringField(service.domain, 'verification.service.domain', hostname),
+      devMode: service.devMode as boolean,
+    },
+    policy: {
+      duration: boundedDecimal(policy.duration, 'verification.policy.duration', u64),
+      enforceUniqueness: policy.enforceUniqueness as boolean,
+      bindingPeriod: boundedDecimal(policy.bindingPeriod, 'verification.policy.bindingPeriod', u64, false),
+      identityNamespace: stringField(policy.identityNamespace, 'verification.policy.identityNamespace', decimal),
+      excludedCountries: countries as string[],
+    },
+    depositLimit: boundedDecimal(verification.depositLimit, 'verification.depositLimit', u128),
+  };
+}
+
 export function parseSeed(value: unknown): BridgeSeed {
   const seed = record(value, 'bridge seed');
   const unknown = Object.keys(seed).filter(key => !seedFields.includes(key));
@@ -110,13 +212,21 @@ export function parseSeed(value: unknown): BridgeSeed {
   // refund verifiers come from the bridge factory, and salts are derived.
   requireValue(unknown.length === 0, `bridge seed has fields it must not carry: ${unknown.join(', ')}`);
   const txAmountCap = stringField(seed.txAmountCap, 'txAmountCap', decimal);
-  requireValue(BigInt(txAmountCap) > 0n && BigInt(txAmountCap) < 2n ** 128n, 'txAmountCap must be a nonzero uint128');
-  return {
+  requireValue(BigInt(txAmountCap) > 0n && BigInt(txAmountCap) < u128, 'txAmountCap must be a nonzero uint128');
+  const common: CommonSeed = {
     underlyingAddress: stringField(seed.underlyingAddress, 'underlyingAddress', address),
     underlyingCodeHash: stringField(seed.underlyingCodeHash, 'underlyingCodeHash', bytes32),
     bridgeFactory: parseUnitId('bridgeFactory', seed.bridgeFactory, 'bridgeFactory'),
     rollupVersion: stringField(seed.rollupVersion, 'rollupVersion', decimal),
     txAmountCap,
+  };
+  if (seed.verification !== undefined) {
+    const plainFields = Object.keys(seed).filter(key => !['verification', ...Object.keys(common)].includes(key));
+    requireValue(plainFields.length === 0, `a verified bridge seed must not carry: ${plainFields.join(', ')}`);
+    return { ...common, verification: parseVerification(seed.verification) };
+  }
+  return {
+    ...common,
     rate: stringField(seed.rate, 'rate', decimal),
     globalLimit: stringField(seed.globalLimit, 'globalLimit', decimal),
     ...gadgetFields(seed),

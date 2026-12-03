@@ -7,10 +7,15 @@ import { test } from 'node:test';
 import { keccak256, toHex } from 'viem';
 
 import { readSeedDocument } from '../bridge/parse_bridge_seed.js';
-import { bridgeVariables } from '../bridge/prepare_bridge_inputs.js';
+import { plainPortalKind, verifiedPortalKind } from '../bridge/portal_binding.js';
 import { bridgeFactorySeedFile, parseBridgeFactorySeedDocument } from '../bridge_factory/parse_bridge_factory_seed.js';
 import { bridgeFactoryVariables } from '../bridge_factory/prepare_bridge_factory_inputs.js';
-import { rootResources } from '../deployment/prepare_root_inputs.js';
+import { predictBridgeFactory } from '../deployment/prepare_root_bindings.js';
+import {
+  requireRootPredictions,
+  rootResources,
+  verifiedPortalFactoryRecord,
+} from '../deployment/prepare_root_inputs.js';
 import { ethpvars, root } from '../lib/commands.js';
 import { environmentChain } from '../lib/environment.js';
 import { pcr0Hash } from '../lib/release_schema.js';
@@ -51,11 +56,16 @@ function prodVariables(): Json {
     bridges: Object.fromEntries(
       bridges.map(bridge => [
         bridge.key,
-        bridgeVariables(environment, String(bridge.bridgeId), readSeedDocument(environment, bridge.bridgeId, factoryId), {
-          portal: String(bridge.portal),
-          portalCodeHash: String(bridge.portalCodeHash),
-          l2Token: String(bridge.l2Token),
-        }),
+        plainPortalKind.variables(
+          environment,
+          String(bridge.bridgeId),
+          readSeedDocument(environment, bridge.bridgeId, factoryId),
+          {
+            portal: String(bridge.portal),
+            portalCodeHash: String(bridge.portalCodeHash),
+            l2Token: String(bridge.l2Token),
+          },
+        ),
       ]),
     ),
   };
@@ -142,5 +152,99 @@ test(
           assert.equal(address('bridge', key, name), String(bridge[name]).toLowerCase(), `${key} ${name}`);
       }
     });
+  },
+);
+
+test(
+  'the verified bridges share the VerifiedPortalFactory of the bridge factory, and their Portal predictions hold',
+  {
+    skip: existsSync(path.join(artifacts, 'VerifiedPortalFactory.sol/VerifiedPortalFactory.json'))
+      ? false
+      : 'needs dist/l1_contracts',
+  },
+  async () => {
+    const document = readSeedDocument('zkpassport', 'brg-vtst-zkp1', factoryId);
+    const { bridges: _plain, ...common } = prodVariables();
+    const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-verified-root-'));
+    try {
+      const predicted = await predictBridgeFactory(
+        common as Parameters<typeof predictBridgeFactory>[0],
+        directory,
+        true,
+      );
+      const portalFactory = predicted.verifiedPortalFactory!;
+      // The salt comes from the mixer of the bridge factory, as the salt of its PortalFactory does.
+      assert.equal(portalFactory.salt, keccak256(toHex(`oxide/${environment}/${factoryId}`)));
+      const binding = (depositAuth: string) => ({
+        ...verifiedPortalKind.predict(
+          predicted.addresses,
+          verifiedPortalKind.terms(document.deployment, portalFactory.address, depositAuth),
+        ),
+        portalCodeHash: `0x${'1'.repeat(64)}`,
+        depositAuth,
+      });
+      // Two verified bridges on one underlying token: each DepositAuth gives its own Portal.
+      const bound = {
+        vtst: { id: 'brg-vtst-zkp1', ...binding(`0x${'d'.repeat(64)}`) },
+        vtwo: { id: 'brg-vtwo-zkp1', ...binding(`0x${'e'.repeat(64)}`) },
+      };
+      const file = path.join(directory, 'root.ethpvars');
+      writeFileSync(
+        file,
+        ethpvars({
+          ...common,
+          bridges: {},
+          verifiedBridges: Object.fromEntries(
+            Object.entries(bound).map(([key, { id, ...value }]) => [
+              key,
+              verifiedPortalKind.variables(environment, id, document, { ...value, l2Token: `0x${'7'.repeat(64)}` }),
+            ]),
+          ),
+          verifiedPortalFactory: verifiedPortalFactoryRecord(true),
+        }),
+      );
+      const { spec, resources } = await rootResources(file);
+      assert.deepEqual(
+        spec.modules!.instances.map(item => JSON.stringify(item.path)).sort(),
+        [
+          ['bridgeFactory'],
+          ['verifiedBridge', { key: 'vtst' }],
+          ['verifiedBridge', { key: 'vtwo' }],
+          ['verifiedPortal', { key: 'vtst' }],
+          ['verifiedPortal', { key: 'vtwo' }],
+          ['verifiedPortalFactory', { key: 'shared' }],
+        ]
+          .map(item => JSON.stringify(item))
+          .sort(),
+      );
+      const bindings = (portals: Record<string, ReturnType<typeof binding>>) => ({
+        bridgeFactory: predicted.bridgeFactory,
+        bridges: Object.fromEntries(
+          Object.entries(portals).map(([key, value]) => [
+            key,
+            {
+              portal: value.portal,
+              portalInitcodeHash: value.initcodeHash,
+              portalCodeHash: value.portalCodeHash,
+              verification: { portalFactory },
+            },
+          ]),
+        ),
+      });
+      requireRootPredictions(spec, resources, bindings(bound), common as never);
+      // A Portal for another DepositAuth has another address, so the call of the root does not create it.
+      assert.throws(
+        () =>
+          requireRootPredictions(
+            spec,
+            resources,
+            bindings({ ...bound, vtst: binding(`0x${'f'.repeat(64)}`) }),
+            common as never,
+          ),
+        /Portal vtst differs from its prediction/,
+      );
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   },
 );

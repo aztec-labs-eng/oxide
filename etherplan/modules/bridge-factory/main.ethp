@@ -121,6 +121,12 @@ output "teeRegistry" {
   value = contracts.teeRegistry.address
 }
 
+# The TeeRegistry once it is deployed: a consumer whose constructor calls it waits for it.
+output "teeRegistryReady" {
+  value = contracts.teeRegistry.address
+  after = [contracts.teeRegistry]
+}
+
 output "frozenNotesVerifier" {
   value = contracts.frozenNotesVerifier.address
 }

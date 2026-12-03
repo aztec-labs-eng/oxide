@@ -1,0 +1,34 @@
+# The Etherplan mixer of the bridge factory. The VerifiedPortalFactory derives its salt from it, as the PortalFactory
+# does.
+variable "mixer" {
+  type = string
+}
+
+# The environment's Portal owner: the owner of the VerifiedPortalFactory, and the only account that deploys a Portal
+# through it.
+variable "owner" {
+  type = address
+}
+
+# The bridge factory's contracts: outputs of its module. The VerifiedPortalFactory stores them, and each Portal reads
+# them from it.
+variable "teeRegistry" {
+  type = address
+}
+variable "frozenNotesRefundVerifier" {
+  type = address
+}
+variable "frozenDepositsRefundVerifier" {
+  type = address
+}
+variable "unprocessedDepositRefundVerifier" {
+  type = address
+}
+
+variable "registryAddress" {
+  type = address
+}
+
+variable "rollupVersion" {
+  type = string
+}
