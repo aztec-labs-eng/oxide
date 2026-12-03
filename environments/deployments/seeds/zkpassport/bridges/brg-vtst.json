@@ -16,7 +16,7 @@
         "identityNamespace": "1",
         "excludedCountries": ["PRK"]
       },
-      "depositLimit": "1000000000000000000000"
+      "depositLimit": "20000000000000000000000"
     }
   },
   "policies": {

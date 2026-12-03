@@ -102,5 +102,4 @@ Aztec puts each L2 to L1 message in a tree. L1 holds the root of that tree in tw
 ## Limits of this version
 
 - `VerifiedOxidePortal` has its own copy of the exits of `OxidePortal`, because a change to the bytecode of the base portal is a new contract generation. A fix to an exit must go into the two contracts.
-- The deployment pipeline does not deploy verified portals.
 - A verified portal has no deposit subsidy.
