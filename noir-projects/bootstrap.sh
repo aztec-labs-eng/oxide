@@ -38,7 +38,7 @@ build_contract() {
     local ref zkp
     ref="$(sed -n 's|.*zkpassport/zkpassport-packages", tag = "\([^"]*\)".*|\1|p' "$name/Nargo.toml" | sort -u)"
     zkp="$HOME/nargo/github.com/zkpassport/zkpassport-packages/$ref/packages/aztec"
-    [ "$(cat "$zkp/.aztecrc")" = "$AZTEC_TOOLCHAIN_VERSION" ] || { echo "zkpassport-packages '$ref' is not on aztec $AZTEC_TOOLCHAIN_VERSION" >&2; return 1; }
+    [ "v$(cat "$zkp/.aztecrc")" = "$(sed -n 's|^aztec = .*tag = "\([^"]*\)".*|\1|p' "$name/Nargo.toml")" ] || { echo "zkpassport-packages '$ref' and $name name different aztec-nr tags" >&2; return 1; }
     cp "$zkp/ts/registry/ZKPassportRegistry.json" "$name/target/zkpassport_registry_contract-ZKPassportRegistry.json"
   fi
 }
