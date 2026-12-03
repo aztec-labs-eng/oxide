@@ -18,7 +18,7 @@ import { BlockHeader, TxEffect } from '@aztec-labs/stdlib/tx';
 import { describe, expect, it } from '@jest/globals';
 
 import { sealEncryptedRequest } from './codec.js';
-import { generateEncryptionKeypair } from './encryption.js';
+import { generateEncryptionKeypair } from './encryption_native.js';
 import { MAX_MESSAGE_SIZE, frame } from './framing.js';
 import { toTxEffectHintData } from './tx_effect_hint.js';
 import {

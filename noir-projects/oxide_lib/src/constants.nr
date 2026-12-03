@@ -69,13 +69,14 @@ pub global ENCLAVE_KEY_ROLE_L1_SIGNING: u8 = 1;
 pub global ENCLAVE_KEY_ROLE_NOTE_SIGNING: u8 = 2;
 pub global ENCLAVE_KEY_ROLE_ENCRYPTION: u8 = 3;
 pub global ENCLAVE_KEY_ROLE_COUNT: u8 = 3;
-// Algorithm IDs. Do not reuse an ID. ID 2 (HPKE P-256 + AES-128-GCM) is retired. The IDs that follow are reserved for
-// the planned changes: 4 = hybrid ML-KEM + P-384 HPKE, 6 = LMS.
+// Algorithm IDs. Do not reuse an ID. IDs 2 (HPKE P-256 + AES-128-GCM) and 3 (HPKE P-384 + AES-256-GCM) are retired.
+// ID 6 is reserved for LMS.
 // Key encoding: an ECDSA key is the affine X || Y, big-endian: 32 bytes each for secp256k1, 48 bytes each for P-384.
-// An HPKE key is the KEM's `SerializePublicKey` output (RFC 9180): for DHKEM(P-384), the 97-byte uncompressed SEC1
-// point.
+// An HPKE key is the KEM's `SerializePublicKey` output (RFC 9180): for MLKEM1024-P384, the 1568-byte ML-KEM-1024
+// encapsulation key, then the 97-byte uncompressed SEC1 P-384 point.
 pub global ENCLAVE_KEY_ALG_SECP256K1_ECDSA: u8 = 1;
-pub global ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM: u8 = 3;
+// HPKE with KEM MLKEM1024-P384 (0x0051), HKDF-SHA384 and AES-256-GCM.
+pub global ENCLAVE_KEY_ALG_HPKE_MLKEM1024_P384_SHA384_AES256GCM: u8 = 4;
 // ECDSA over P-384 with SHA-384 of the signed message (FIPS 186-5).
 pub global ENCLAVE_KEY_ALG_ECDSA_P384_SHA384: u8 = 5;
 

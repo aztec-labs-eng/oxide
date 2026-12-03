@@ -60,6 +60,7 @@
 ## Privacy, supply chain, and economics
 
 - Sealed channels hide content, not message length.
+- Sealed channels stay confidential while either ML-KEM-1024 or P-384 ECDH holds, so a future quantum computer cannot read recorded requests. Enclave signatures, Aztec proofs and keys, AWS attestation and Ethereum accounts are not post-quantum.
 - The token is not autonomously composable.
 - Lockfiles pin npm package bytes.
 - Package signers are trusted build inputs.

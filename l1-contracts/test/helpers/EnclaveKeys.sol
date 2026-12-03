@@ -23,14 +23,14 @@ library EnclaveKeys {
     });
     keys[2] = ITeeRegistry.EnclaveKey({
       role: OxideConstants.ENCLAVE_KEY_ROLE_ENCRYPTION,
-      algorithm: OxideConstants.ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM,
+      algorithm: OxideConstants.ENCLAVE_KEY_ALG_HPKE_MLKEM1024_P384_SHA384_AES256GCM,
       key: _encPubKey
     });
     keys_ = keys;
   }
 
-  function fillerP384Key(bytes32 _x, bytes32 _y) internal pure returns (bytes memory) {
-    return abi.encodePacked(uint8(0x04), fillerP384NoteKey(_x, _y));
+  function fillerEncryptionKey(bytes32 _x, bytes32 _y) internal pure returns (bytes memory) {
+    return abi.encodePacked(new bytes(1568), uint8(0x04), fillerP384NoteKey(_x, _y));
   }
 
   function fillerP384NoteKey(bytes32 _x, bytes32 _y) internal pure returns (bytes memory) {

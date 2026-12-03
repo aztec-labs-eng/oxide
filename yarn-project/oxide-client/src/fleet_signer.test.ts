@@ -17,12 +17,8 @@ import {
   encodeOkResponse,
 } from '@oxide/oxide-lib/codec.js';
 import { decodeEnclaveKeys, encodeEnclaveKeys } from '@oxide/oxide-lib/enclave_keys.js';
-import {
-  type EnclaveEncryptionKeypair,
-  type EncryptionPublicKey,
-  generateEncryptionKeypair,
-  openRequest,
-} from '@oxide/oxide-lib/encryption.js';
+import { type EnclaveEncryptionKeypair, type EncryptionPublicKey, openRequest } from '@oxide/oxide-lib/encryption.js';
+import { generateEncryptionKeypair } from '@oxide/oxide-lib/encryption_native.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 import { P384PublicKey } from '@oxide/oxide-lib/p384.js';
 import type { SignTokenOperationOutput, TokenOperation } from '@oxide/oxide-lib/types.js';

@@ -110,12 +110,12 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
     return this.ecdsaSigner.address;
   }
 
-  /** Placeholder P-384 encryption pubkey published in `user_data`. The local signer doesn't
+  /** Placeholder MLKEM1024-P384 encryption pubkey published in `user_data`. The local signer doesn't
    *  actually hold an encryption keypair — fixtures and tests just need a deterministic
-   *  non-secret point encoding to bind. The real enclave supplies a freshly-generated P-384 pubkey
+   *  non-secret key encoding to bind. The real enclave supplies a freshly-generated hybrid pubkey
    *  here. */
   get encryptionPublicKey(): EncryptionPublicKey {
-    return EncryptionPublicKey.fromBytes(Buffer.concat([Buffer.from([0x04]), Buffer.alloc(96)]));
+    return EncryptionPublicKey.fromBytes(Buffer.concat([Buffer.alloc(1568), Buffer.from([0x04]), Buffer.alloc(96)]));
   }
 
   get tokenAddress(): AztecAddress {

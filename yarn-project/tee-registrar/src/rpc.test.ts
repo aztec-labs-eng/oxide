@@ -3,7 +3,8 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { decodeRequest, encodeEncryptedResponse, encodeOkResponse } from '@oxide/oxide-lib/codec.js';
 import { encodeEnclaveKeys, sameEnclaveKeys } from '@oxide/oxide-lib/enclave_keys.js';
-import { generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
+import { openRequest } from '@oxide/oxide-lib/encryption.js';
+import { generateEncryptionKeypair } from '@oxide/oxide-lib/encryption_native.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 import { P384PublicKey } from '@oxide/oxide-lib/p384.js';
 
