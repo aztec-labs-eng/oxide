@@ -46,6 +46,7 @@ contract TeeRegistryTest is Test {
   bytes32 internal teePubKeyY;
   address internal teeEthAddress;
   bytes32 internal teeId;
+  bytes internal notePubKey;
   bytes internal encPubKey;
   bytes internal pcr0;
   bytes32 internal pcr0Hash;
@@ -59,6 +60,7 @@ contract TeeRegistryTest is Test {
     teePubKeyY = summary.readBytes32(".teePubKeyY");
     teeEthAddress = summary.readAddress(".teeEthAddress");
     teeId = bytes32(uint256(uint160(teeEthAddress)));
+    notePubKey = summary.readBytes(".notePubKey");
     encPubKey = summary.readBytes(".encPubKey");
     pcr0 = summary.readBytes(".pcr0");
     pcr0Hash = keccak256(pcr0);
@@ -229,9 +231,8 @@ contract TeeRegistryTest is Test {
       Hash.sha256ToField(
         abi.encodePacked(
           bytes4(keccak256("register_note_signer(uint8,bytes)")),
-          OxideConstants.ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
-          teePubKeyX,
-          teePubKeyY
+          OxideConstants.ENCLAVE_KEY_ALG_ECDSA_P384_SHA384,
+          notePubKey
         )
       )
     );
@@ -301,7 +302,7 @@ contract TeeRegistryTest is Test {
 
     vm.expectRevert(Errors.TEERegistration__OffCurveTEEPubKey.selector);
     registry.registerTee(
-      tbs, signature, EnclaveKeys.secp256k1AndP384(bytes32(uint256(teePubKeyX) ^ 1), teePubKeyY, encPubKey)
+      tbs, signature, EnclaveKeys.keys(bytes32(uint256(teePubKeyX) ^ 1), teePubKeyY, notePubKey, encPubKey)
     );
   }
 
@@ -313,7 +314,7 @@ contract TeeRegistryTest is Test {
     (bytes memory tbs, bytes memory signature) = _readAttestation();
 
     vm.expectRevert(Errors.TEERegistration__InvalidTEERegistrationUserData.selector);
-    registry.registerTee(tbs, signature, EnclaveKeys.secp256k1AndP384(generatorX, generatorY, encPubKey));
+    registry.registerTee(tbs, signature, EnclaveKeys.keys(generatorX, generatorY, notePubKey, encPubKey));
   }
 
   function test_GivenCorruptedLeafBinding_WhenRegisterTeeIsCalled_ThenFallsBackToTheInlineCheck() external {
@@ -388,11 +389,11 @@ contract TeeRegistryTest is Test {
     vm.expectRevert(Errors.TEERegistration__InvalidTEERegistrationUserData.selector);
     bytes memory otherEncPubKey = bytes.concat(encPubKey);
     otherEncPubKey[96] ^= 0x01;
-    registry.registerTee(tbs, signature, EnclaveKeys.secp256k1AndP384(teePubKeyX, teePubKeyY, otherEncPubKey));
+    registry.registerTee(tbs, signature, EnclaveKeys.keys(teePubKeyX, teePubKeyY, notePubKey, otherEncPubKey));
   }
 
   function _keys() internal view returns (ITeeRegistry.EnclaveKey[] memory) {
-    return EnclaveKeys.secp256k1AndP384(teePubKeyX, teePubKeyY, encPubKey);
+    return EnclaveKeys.keys(teePubKeyX, teePubKeyY, notePubKey, encPubKey);
   }
 
   function _newRegistry(ICertManager _certManager, INitroValidator _validator, bytes32 _l2Recipient)

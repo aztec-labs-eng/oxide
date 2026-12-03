@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 
 import { encodeEnclaveKeys } from '../enclave_keys.js';
 import { EncryptionPublicKey } from '../encryption.js';
+import { P384PublicKey } from '../p384.js';
 import type { UserData } from './user_data.js';
 import { verifyTeeAttestation } from './verify_tee_attestation.js';
 
@@ -20,6 +21,7 @@ interface Summary {
   teePubKeyX: string;
   teePubKeyY: string;
   teeEthAddress: string;
+  notePubKey: string;
   encPubKey: string;
   userData: string;
   rootCertHash: string;
@@ -39,7 +41,7 @@ function summaryUserData(s: Summary, l1SigningX = Buffer32.fromBuffer(fromHex(s.
   return {
     keys: encodeEnclaveKeys({
       l1Signing: { x: l1SigningX, y: Buffer32.fromBuffer(fromHex(s.teePubKeyY)) },
-      noteSigning: { x: Buffer32.fromBuffer(fromHex(s.teePubKeyX)), y: Buffer32.fromBuffer(fromHex(s.teePubKeyY)) },
+      noteSigning: P384PublicKey.fromBytes(fromHex(s.notePubKey)),
       encryption: EncryptionPublicKey.fromBytes(fromHex(s.encPubKey)),
     }),
   };

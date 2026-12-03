@@ -71,7 +71,7 @@ async function maximalSpend(txEffect: TxEffectHintData): Promise<SpendValidation
         siblingPath: Array.from({ length: MAX_TX_EFFECTS_TREE_DEPTH }, () => Fr.random()),
       },
     },
-    signature: { sLo: Fr.random(), sHi: Fr.random(), rLo: Fr.random(), rHi: Fr.random() },
+    signature: { r: [Fr.random(), Fr.random(), Fr.random()], s: [Fr.random(), Fr.random(), Fr.random()] },
     anchorBlockHashMembershipWitness: MembershipWitness.random(ARCHIVE_HEIGHT),
     signerRegistrationWitness: MembershipWitness.random(L1_TO_L2_MSG_TREE_HEIGHT),
   };

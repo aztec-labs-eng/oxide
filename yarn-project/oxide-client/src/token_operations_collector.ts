@@ -16,8 +16,8 @@ import {
   WITHDRAWAL_EFFECT_TYPE,
 } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type {
-  K1NoteSignature,
   NoteData,
+  NoteSignature,
   OutboxWithdrawal,
   SpendValidationData,
   SpentDeposit,
@@ -57,7 +57,7 @@ export interface NullificationEffectData {
   provenNoteHash: Fr;
   metadataStage: number;
   metadataMaybeNoteNonce: Fr;
-  signature: K1NoteSignature;
+  signature: NoteSignature;
   /**
    * Hash of the tx that created the note being nullified. Recorded by the recipient's
    * `note_handler` during sync (see oxide_token_contract/src/delivery.nr) and read
@@ -334,7 +334,7 @@ export async function hydrateTokenOperation(
   );
 }
 
-const NULLIFICATION_EFFECT_LEN = 14;
+const NULLIFICATION_EFFECT_LEN = 16;
 const INSERTION_EFFECT_LEN = 6;
 const WITHDRAWAL_EFFECT_LEN = 7;
 const DEPOSIT_EFFECT_LEN = 7;
@@ -353,14 +353,9 @@ function parseNullificationEffect(data: Fr[]): NullificationEffectData {
     provenNoteHash: data[6],
     metadataStage: Number(data[7].toBigInt()),
     metadataMaybeNoteNonce: data[8],
-    // Wire order matches Noir `k1_verify::Signature { s_lo, s_hi, r_lo, r_hi }`.
-    signature: {
-      sLo: data[9],
-      sHi: data[10],
-      rLo: data[11],
-      rHi: data[12],
-    },
-    creationTxHash: TxHash.fromField(data[13]),
+    // Wire order matches Noir `tee_signature::Signature { r: [u128; 3], s: [u128; 3] }`.
+    signature: { r: [data[9], data[10], data[11]], s: [data[12], data[13], data[14]] },
+    creationTxHash: TxHash.fromField(data[15]),
   };
 }
 

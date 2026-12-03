@@ -9,7 +9,6 @@ import {
   NULLIFIER_TREE_HEIGHT,
   PRIVATE_LOG_SIZE_IN_FIELDS,
 } from '@aztec-labs/constants';
-import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
 import { Point } from '@aztec-labs/foundation/curves/grumpkin';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { jsonStringify } from '@aztec-labs/foundation/json-rpc';
@@ -19,6 +18,7 @@ import { BlockHash } from '@aztec-labs/stdlib/block';
 import { NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
 
 import { describe, expect, it } from '@jest/globals';
+import { createPublicKey, generateKeyPairSync, sign } from 'node:crypto';
 
 import {
   MAX_ACCOUNT_PASSKEYS,
@@ -28,6 +28,7 @@ import {
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
 } from './oxide_constants.gen.js';
+import { P384PublicKey, noteSignatureFromP1363, verifyNoteSignature } from './p384.js';
 import { updateInlineTestData } from './testing/files.js';
 import {
   FrozenDepositsRefundFinalizationInputSchema,
@@ -360,10 +361,10 @@ describe('attacker-controlled migration signature material', () => {
   });
 });
 
-// Pins the TeeSignedData digest that the Noir note validator rebuilds. On a valid change, update the
-// snapshot and rerun with `OXIDE_GENERATE_TEST_DATA=1` to push the value into the Noir `#[test]`.
+// Signs the TeeSignedData that the Noir note validator rebuilds, with a fresh P-384 key. Rerun with
+// `OXIDE_GENERATE_TEST_DATA=1` to write the key and the signature into the Noir `#[test]`, which must accept them.
 describe('TeeSignedData TS ↔ Noir parity', () => {
-  it('pins the note digest for the Noir #[test]', async () => {
+  it('signs the note message for the Noir #[test]', () => {
     // Must match the values in the Noir #[test].
     const data = new TeeSignedData(
       TEE_SIG_DOMAIN_NOTE,
@@ -376,16 +377,27 @@ describe('TeeSignedData TS ↔ Noir parity', () => {
       [new Fr(4)],
       [new Fr(6)],
     );
-    const digest = await poseidon2Hash(data.toFields());
+    const message = data.toMessage();
+    expect(message.length).toBe(32 * data.toFields().length);
 
-    expect(digest.toString()).toMatchInlineSnapshot(
-      `"0x005e3bf1161b9788b3cbefb5df256aa5d4846903a4469a819e7274c22933f6a7"`,
+    const privateKey = generateKeyPairSync('ec', { namedCurve: 'secp384r1' }).privateKey;
+    const jwk = createPublicKey(privateKey).export({ format: 'jwk' });
+    const publicKey = P384PublicKey.fromBytes(
+      Buffer.concat([Buffer.from(jwk.x!, 'base64url'), Buffer.from(jwk.y!, 'base64url')]),
     );
+    const signature = noteSignatureFromP1363(sign('sha384', message, { key: privateKey, dsaEncoding: 'ieee-p1363' }));
+    expect(verifyNoteSignature(signature, message, publicKey)).toBe(true);
 
+    const limbs = (fields: Fr[]) => `[${fields.map(f => f.toString()).join(', ')}]`;
     updateInlineTestData(
       'noir-projects/oxide_token_contract/src/validation.nr',
-      'expected_note_digest',
-      digest.toString(),
+      'note_signing_key',
+      limbs(publicKey.toLimbs()),
+    );
+    updateInlineTestData(
+      'noir-projects/oxide_token_contract/src/validation.nr',
+      'note_signature',
+      `Signature { r: ${limbs(signature.r)}, s: ${limbs(signature.s)} }`,
     );
   });
 });

@@ -70,11 +70,14 @@ pub global ENCLAVE_KEY_ROLE_NOTE_SIGNING: u8 = 2;
 pub global ENCLAVE_KEY_ROLE_ENCRYPTION: u8 = 3;
 pub global ENCLAVE_KEY_ROLE_COUNT: u8 = 3;
 // Algorithm IDs. Do not reuse an ID. ID 2 (HPKE P-256 + AES-128-GCM) is retired. The IDs that follow are reserved for
-// the planned changes: 4 = hybrid ML-KEM-768 + P-384 HPKE, 5 = ECDSA P-384 with SHA-384, 6 = LMS.
-// Key encoding: an ECDSA secp256k1 key is the affine X || Y, 32 bytes each, big-endian. An HPKE key is the KEM's
-// `SerializePublicKey` output (RFC 9180): for DHKEM(P-384), the 97-byte uncompressed SEC1 point.
+// the planned changes: 4 = hybrid ML-KEM + P-384 HPKE, 6 = LMS.
+// Key encoding: an ECDSA key is the affine X || Y, big-endian: 32 bytes each for secp256k1, 48 bytes each for P-384.
+// An HPKE key is the KEM's `SerializePublicKey` output (RFC 9180): for DHKEM(P-384), the 97-byte uncompressed SEC1
+// point.
 pub global ENCLAVE_KEY_ALG_SECP256K1_ECDSA: u8 = 1;
 pub global ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM: u8 = 3;
+// ECDSA over P-384 with SHA-384 of the signed message (FIPS 186-5).
+pub global ENCLAVE_KEY_ALG_ECDSA_P384_SHA384: u8 = 5;
 
 // Cap on the L1 priority fee per gas, in wei. Subsidy pays for gas at no more than the base fee plus this cap, and
 // the relayer signs L1 operations with a priority fee of no more than this cap. This is done to protect the subsidy
@@ -98,9 +101,6 @@ pub global DOM_SEP__STEALTH_K: Field = sha256_to_field("OXIDE_STEALTH_RESOLUTION
 pub global MAX_NONCE: u32 = 1_000_000;
 
 // secp256k1 curve parameters, each split big-endian into two u128 limbs.
-// n (order) = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE BAAEDCE6AF48A03BBFD25E8CD0364141
-pub global K1_N_HI: u128 = 0xfffffffffffffffffffffffffffffffe;
-pub global K1_N_LO: u128 = 0xbaaedce6af48a03bbfd25e8cd0364141;
 // p (base field prime) = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
 pub global K1_P_HI: u128 = 0xffffffffffffffffffffffffffffffff;
 pub global K1_P_LO: u128 = 0xfffffffffffffffffffffffefffffc2f;

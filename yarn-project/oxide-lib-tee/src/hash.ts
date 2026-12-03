@@ -9,11 +9,12 @@ import { L1Actor, L1ToL2Message, L2Actor } from '@aztec-labs/stdlib/messaging';
 import { getRegisterNoteSignerContentHash } from './content_hash.js';
 import {
   BALANCES_STORAGE_SLOT,
-  ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
+  ENCLAVE_KEY_ALG_ECDSA_P384_SHA384,
   PORTAL_CONSTANT_SECRET_HASH,
   TEE_REGISTRY_L2_RECIPIENT,
 } from './oxide_constants.gen.js';
-import type { PortalDomain, SecpPublicKey } from './types.js';
+import type { P384PublicKey } from './p384.js';
+import type { PortalDomain } from './types.js';
 
 export async function computeSiloedNoteHash(args: {
   amount: bigint;
@@ -43,16 +44,13 @@ export async function computeNoteNullifier(
 
 export function computeSignerRegistrationMessageHash(
   portalDomain: Pick<PortalDomain, 'teeRegistry' | 'l1ChainId' | 'rollupVersion'>,
-  noteSigningKey: SecpPublicKey,
+  noteSigningKey: P384PublicKey,
   leafIndex: Fr,
 ): Fr {
   return new L1ToL2Message(
     new L1Actor(portalDomain.teeRegistry, Number(portalDomain.l1ChainId)),
     new L2Actor(AztecAddress.fromBigIntUnsafe(TEE_REGISTRY_L2_RECIPIENT), Number(portalDomain.rollupVersion)),
-    getRegisterNoteSignerContentHash({
-      algorithm: ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
-      key: Buffer.concat([noteSigningKey.x.toBuffer(), noteSigningKey.y.toBuffer()]),
-    }),
+    getRegisterNoteSignerContentHash({ algorithm: ENCLAVE_KEY_ALG_ECDSA_P384_SHA384, key: noteSigningKey.toBytes() }),
     new Fr(PORTAL_CONSTANT_SECRET_HASH),
     leafIndex,
   ).hash();

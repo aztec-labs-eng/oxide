@@ -1,7 +1,6 @@
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX } from '@aztec-labs/constants';
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
-import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
 import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
@@ -29,10 +28,11 @@ type OperationDigestInput = {
   withdrawalMessageHashes: Fr[];
 };
 
-async function buildOperationDigest(
-  domain: number,
-  input: OperationDigestInput & { signedCommitment: Fr },
-): Promise<Fr> {
+/**
+ * The message that a note or withdrawal signature covers: the encoded `TeeSignedData`. The signer hashes it with
+ * SHA-384, so the digest is 384 bits wide.
+ */
+function buildOperationMessage(domain: number, input: OperationDigestInput & { signedCommitment: Fr }): Buffer {
   if (input.requiredNullifiers.length > MAX_NULLIFIERS_PER_TX) {
     throw new Error(
       `Too many required nullifiers: got ${input.requiredNullifiers.length}, max ${MAX_NULLIFIERS_PER_TX}`,
@@ -57,23 +57,23 @@ async function buildOperationDigest(
     input.siloedNoteHashes,
     input.withdrawalMessageHashes,
   );
-  return await poseidon2Hash(data.toFields());
+  return data.toMessage();
 }
 
-export function buildNoteOperationDigest(
+export function buildNoteOperationMessage(
   input: OperationDigestInput & {
     siloedNoteHash: Fr;
   },
-): Promise<Fr> {
-  return buildOperationDigest(TEE_SIG_DOMAIN_NOTE, { ...input, signedCommitment: input.siloedNoteHash });
+): Buffer {
+  return buildOperationMessage(TEE_SIG_DOMAIN_NOTE, { ...input, signedCommitment: input.siloedNoteHash });
 }
 
-export function buildWithdrawalOperationDigest(
+export function buildWithdrawalOperationMessage(
   input: OperationDigestInput & {
     messageHash: Fr;
   },
-): Promise<Fr> {
-  return buildOperationDigest(TEE_SIG_DOMAIN_WITHDRAWAL, { ...input, signedCommitment: input.messageHash });
+): Buffer {
+  return buildOperationMessage(TEE_SIG_DOMAIN_WITHDRAWAL, { ...input, signedCommitment: input.messageHash });
 }
 
 export function buildWithdrawalFinalDigest(input: {

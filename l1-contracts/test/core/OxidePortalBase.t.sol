@@ -205,8 +205,11 @@ abstract contract OxidePortalBase is Test {
   }
 
   function _registerSigner() internal {
-    ITeeRegistry.EnclaveKey[] memory keys = EnclaveKeys.secp256k1AndP384(
-      TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, EnclaveKeys.fillerP384Key(TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y)
+    ITeeRegistry.EnclaveKey[] memory keys = EnclaveKeys.keys(
+      TEST_TEE_PUBLIC_KEY_X,
+      TEST_TEE_PUBLIC_KEY_Y,
+      EnclaveKeys.fillerP384NoteKey(TEST_ENC_PUB_KEY_Y, TEST_ENC_PUB_KEY_X),
+      EnclaveKeys.fillerP384Key(TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y)
     );
 
     bytes memory attestationTbs = bytes.concat(TEST_TEE_PCR0, abi.encodePacked(EnclaveKeys.userData(keys)));

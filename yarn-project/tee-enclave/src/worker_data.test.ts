@@ -2,6 +2,7 @@ import { sealRequest } from '@oxide/oxide-lib-tee/encryption.js';
 
 import { describe, expect, it } from '@jest/globals';
 
+import { noteSigningPublicKey } from './p384_signer.js';
 import { EnclaveSession } from './rpc.js';
 import { SignatureBudget } from './signature_budget.js';
 import { createEnclaveKeyMaterial, fromWorkerData, toWorkerData } from './worker_data.js';
@@ -18,6 +19,9 @@ describe('enclave key material worker round trip', () => {
     const { material: cloned } = fromWorkerData(structuredClone(toWorkerData(material, new SignatureBudget(10))));
 
     expect(cloned.signingKey.toString()).toBe(material.signingKey.toString());
+    expect(noteSigningPublicKey(cloned.noteSigningKey).equals(noteSigningPublicKey(material.noteSigningKey))).toBe(
+      true,
+    );
     expect(cloned.attestation.attestation.equals(material.attestation.attestation)).toBe(true);
     expect(cloned.attestation.userData).toEqual(material.attestation.userData);
     expect(cloned.encryptionKeypair.publicKey).toEqual(material.encryptionKeypair.publicKey);

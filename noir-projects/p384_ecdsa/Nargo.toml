@@ -1,0 +1,9 @@
+[package]
+name = "p384_ecdsa"
+type = "lib"
+compiler_version = ">=1.0.0"
+
+[dependencies]
+bignum = { tag = "v0.10.0", git = "https://github.com/noir-lang/noir-bignum" }
+noir_bigcurve = { tag = "v0.14.0", git = "https://github.com/noir-lang/noir_bigcurve" }
+sha512 = { tag = "v0.2.0", git = "https://github.com/zkpassport/sha512" }

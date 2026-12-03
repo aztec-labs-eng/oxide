@@ -44,8 +44,10 @@ import {
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
 } from './oxide_constants.gen.js';
+import { type NoteSignature, NoteSignatureSchema, P384PublicKey } from './p384.js';
 
 export { EncryptionPublicKey } from './encryption.js';
+export { type NoteSignature, NoteSignatureSchema, P384PublicKey } from './p384.js';
 
 // TODO(alvaro): `schemas.Buffer32` upstream is `z.string().transform(Buffer32.fromString)`. `Buffer32.fromString`
 // reads `this.SIZE`, so zod calling it unbound as `effect.transform(...)` makes `this` the effect
@@ -314,27 +316,6 @@ export const ArchivedTxEffectsHintsSchema = zodFor<ArchivedTxEffectsHints>()(
 );
 
 /**
- * Secp256k1 ECDSA signature `(r, s)` split into two big-endian 128-bit halves apiece, matching
- * `k1_verify::Signature` in `oxide_token_contract`. Each half is carried as an `Fr` whose value
- * is bounded to `[0, 2^128)`, so it serialises into one Noir `u128` field per slot.
- */
-export interface K1NoteSignature {
-  sLo: Fr;
-  sHi: Fr;
-  rLo: Fr;
-  rHi: Fr;
-}
-
-export const K1NoteSignatureSchema = zodFor<K1NoteSignature>()(
-  z.object({
-    sLo: schemas.Fr,
-    sHi: schemas.Fr,
-    rLo: schemas.Fr,
-    rHi: schemas.Fr,
-  }),
-);
-
-/**
  * Grumpkin-Schnorr-Poseidon2 signature `(s, e)` split into two big-endian 128-bit halves apiece, matching the
  * `(EmbeddedCurveScalar, EmbeddedCurveScalar)` pair the `noir-lang/schnorr` verifier consumes.
  */
@@ -393,7 +374,7 @@ export interface SpendValidationData {
   ownerAddressPreimage: CompleteAddress;
   masterNullifierHidingKey: GrumpkinScalar;
   hints: TxEffectsAtAnchorHints;
-  signature: K1NoteSignature;
+  signature: NoteSignature;
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   /** Proof that the `TeeRegistry` registration message of the note's signer is in the anchor block's L1->L2 tree. */
   signerRegistrationWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
@@ -405,7 +386,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
     ownerAddressPreimage: completeAddressSchema,
     masterNullifierHidingKey: GrumpkinScalar.schema,
     hints: TxEffectsAtAnchorHintsSchema,
-    signature: K1NoteSignatureSchema,
+    signature: NoteSignatureSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     signerRegistrationWitness: signerRegistrationWitnessSchema,
   }),
@@ -545,8 +526,8 @@ export const TokenOperationSchema = zodFor<TokenOperation>()(
  * (`requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`).
  */
 export interface SignTokenOperationOutput {
-  signatures: K1NoteSignature[];
-  withdrawalSignatures: K1NoteSignature[];
+  signatures: NoteSignature[];
+  withdrawalSignatures: NoteSignature[];
   requiredNullifiers: Fr[];
   teeNotes: Fr[];
   withdrawalMessageHashes: Fr[];
@@ -554,8 +535,8 @@ export interface SignTokenOperationOutput {
 
 export const SignTokenOperationOutputSchema = zodFor<SignTokenOperationOutput>()(
   z.object({
-    signatures: z.array(K1NoteSignatureSchema),
-    withdrawalSignatures: z.array(K1NoteSignatureSchema),
+    signatures: z.array(NoteSignatureSchema),
+    withdrawalSignatures: z.array(NoteSignatureSchema),
     requiredNullifiers: z.array(schemas.Fr),
     teeNotes: z.array(schemas.Fr),
     withdrawalMessageHashes: z.array(schemas.Fr),
@@ -565,7 +546,7 @@ export const SignTokenOperationOutputSchema = zodFor<SignTokenOperationOutput>()
 export interface WithdrawalFinalizationInput {
   archiveRoot: Fr;
   hints: ArchivedTxEffectsHints;
-  withdrawalSignature: K1NoteSignature;
+  withdrawalSignature: NoteSignature;
   /** L2->L1 message hash of the withdrawal being finalized. */
   messageHash: Fr;
   // Path to check that the tx.anchorBlockHash in metadata is a member of archive root
@@ -581,7 +562,7 @@ export const WithdrawalFinalizationInputSchema = zodFor<WithdrawalFinalizationIn
   z.object({
     archiveRoot: schemas.Fr,
     hints: ArchivedTxEffectsHintsSchema,
-    withdrawalSignature: K1NoteSignatureSchema,
+    withdrawalSignature: NoteSignatureSchema,
     messageHash: schemas.Fr,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     signerRegistrationWitness: signerRegistrationWitnessSchema,
@@ -821,6 +802,11 @@ export class TeeSignedData {
       ...boundedVecFields(this.withdrawalMessageHashes, MAX_L2_TO_L1_MSGS_PER_TX),
     ];
   }
+
+  /** The bytes the enclave signs: each field of `toFields` as 32 bytes big-endian. */
+  toMessage(): Buffer {
+    return Buffer.concat(this.toFields().map(f => f.toBuffer()));
+  }
 }
 
 export interface SecpPublicKey {
@@ -839,7 +825,7 @@ export function splitSecpCoord(coord: Buffer32): { hi: Fr; lo: Fr } {
 /** The keys of one enclave. `ethAddress` derives from the L1 signing key. */
 export interface EnclaveIdentity {
   readonly l1SigningKey: SecpPublicKey;
-  readonly noteSigningKey: SecpPublicKey;
+  readonly noteSigningKey: P384PublicKey;
   readonly ethAddress: EthAddress;
   readonly encryptionPublicKey: EncryptionPublicKey;
 }
@@ -860,44 +846,23 @@ export interface TeeSigner {
 
 export class TEEMetadata {
   constructor(
-    public readonly pubKeyXHi: Fr,
-    public readonly pubKeyXLo: Fr,
-    public readonly pubKeyYHi: Fr,
-    public readonly pubKeyYLo: Fr,
+    /** The note signing key as P-384 limbs: X then Y, three 16-byte limbs each. See `P384PublicKey.toLimbs`. */
+    public readonly pubKeyLimbs: Fr[],
     public readonly anchorBlockHash: BlockHash,
     /** Leaf index of the signer's `TeeRegistry` registration. */
     public readonly registrationLeafIndex: Fr,
   ) {}
 
-  static fromPublicKey(publicKey: SecpPublicKey, anchorBlockHash: BlockHash, registrationLeafIndex: Fr): TEEMetadata {
-    const x = splitSecpCoord(publicKey.x);
-    const y = splitSecpCoord(publicKey.y);
-    return new TEEMetadata(x.hi, x.lo, y.hi, y.lo, anchorBlockHash, registrationLeafIndex);
+  static fromPublicKey(publicKey: P384PublicKey, anchorBlockHash: BlockHash, registrationLeafIndex: Fr): TEEMetadata {
+    return new TEEMetadata(publicKey.toLimbs(), anchorBlockHash, registrationLeafIndex);
   }
 
-  /** Reassemble the enclave's k1 pubkey from the four `(hi, lo)` field halves. Inverse of
-   *  `fromPublicKey`. */
-  publicKey(): SecpPublicKey {
-    return {
-      x: joinSecpCoord(this.pubKeyXHi, this.pubKeyXLo),
-      y: joinSecpCoord(this.pubKeyYHi, this.pubKeyYLo),
-    };
+  /** Reassemble the note signing key from its limbs. Inverse of `fromPublicKey`. */
+  publicKey(): P384PublicKey {
+    return P384PublicKey.fromLimbs(this.pubKeyLimbs);
   }
 
   toFields(): Fr[] {
-    return [
-      this.pubKeyXHi,
-      this.pubKeyXLo,
-      this.pubKeyYHi,
-      this.pubKeyYLo,
-      this.anchorBlockHash.toFr(),
-      this.registrationLeafIndex,
-    ];
+    return [...this.pubKeyLimbs, this.anchorBlockHash.toFr(), this.registrationLeafIndex];
   }
-}
-
-function joinSecpCoord(hi: Fr, lo: Fr): Buffer32 {
-  const hiBuf = hi.toBuffer().subarray(16, 32);
-  const loBuf = lo.toBuffer().subarray(16, 32);
-  return Buffer32.fromBuffer(Buffer.concat([hiBuf, loBuf]));
 }

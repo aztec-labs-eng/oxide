@@ -6,7 +6,10 @@ import type { AttestationProvider } from '@oxide/oxide-lib-tee/attestation_provi
 import { decodeEnclaveKeys, encodeEnclaveKeys } from '@oxide/oxide-lib-tee/enclave_keys.js';
 import { type EnclaveEncryptionKeypair, generateEncryptionKeypair } from '@oxide/oxide-lib-tee/encryption.js';
 
+import type { KeyObject } from 'node:crypto';
+
 import { secpPublicKeyFromPrivateKey } from './libsecp256k1_signer.js';
+import { generateNoteSigningKey, noteSigningPublicKey } from './p384_signer.js';
 import { SignatureBudget, type SignatureBudgetWorkerData } from './signature_budget.js';
 
 /**
@@ -15,7 +18,10 @@ import { SignatureBudget, type SignatureBudgetWorkerData } from './signature_bud
  * enclave identity.
  */
 export interface EnclaveKeyMaterial {
+  /** secp256k1 key for the L1 finalisation signatures. */
   signingKey: Buffer32;
+  /** P-384 key for the note and withdrawal signatures on L2. */
+  noteSigningKey: KeyObject;
   encryptionKeypair: EnclaveEncryptionKeypair;
   attestation: AttestationData;
 }
@@ -24,21 +30,26 @@ export interface EnclaveKeyMaterial {
 export async function createEnclaveKeyMaterial(attestationProvider: AttestationProvider): Promise<EnclaveKeyMaterial> {
   const signingKey = Buffer32.random();
   const publicKey = secpPublicKeyFromPrivateKey(signingKey);
+  const noteSigningKey = generateNoteSigningKey();
   const encryptionKeypair = await generateEncryptionKeypair();
-  // One secp256k1 key signs for both L1 and L2. Each role is typed, so a later change can give a role its own key.
   const userData = {
-    keys: encodeEnclaveKeys({ l1Signing: publicKey, noteSigning: publicKey, encryption: encryptionKeypair.publicKey }),
+    keys: encodeEnclaveKeys({
+      l1Signing: publicKey,
+      noteSigning: noteSigningPublicKey(noteSigningKey),
+      encryption: encryptionKeypair.publicKey,
+    }),
   };
   const attestation = await attestationProvider.attest(computeAttestationUserData(userData));
-  return { signingKey, encryptionKeypair, attestation: { attestation, userData } };
+  return { signingKey, noteSigningKey, encryptionKeypair, attestation: { attestation, userData } };
 }
 
 /**
  * Structured-clone-safe form of the enclave key material passed to each worker via `workerData`: raw bytes/strings,
- * plus the P-256 private key's `CryptoKey` handle, which clones as-is.
+ * plus the HPKE private key's `CryptoKey` handle and the note signing `KeyObject`, which both clone as-is.
  */
 export interface EnclaveWorkerData {
   signingKey: Uint8Array;
+  noteSigningKey: KeyObject;
   encPrivateKey: CryptoKey;
   /** The attested keys, as `{ role, algorithm, key }` with the key as raw bytes. */
   keys: { role: number; algorithm: number; key: Uint8Array }[];
@@ -51,6 +62,7 @@ export function toWorkerData(material: EnclaveKeyMaterial, budget: SignatureBudg
   return {
     signatureBudget: budget.toWorkerData(),
     signingKey: material.signingKey.toBuffer(),
+    noteSigningKey: material.noteSigningKey,
     encPrivateKey: material.encryptionKeypair.privateKey,
     keys: userData.keys.map(({ role, algorithm, key }) => ({ role, algorithm, key: Uint8Array.from(key) })),
     attestationDoc: material.attestation.attestation,
@@ -68,6 +80,7 @@ export function fromWorkerData(
   return {
     material: {
       signingKey: Buffer32.fromBuffer(Buffer.from(data.signingKey)),
+      noteSigningKey: data.noteSigningKey,
       encryptionKeypair: {
         publicKey: decodeEnclaveKeys(userData.keys).encryption,
         privateKey: data.encPrivateKey,

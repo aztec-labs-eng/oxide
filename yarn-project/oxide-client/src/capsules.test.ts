@@ -17,7 +17,7 @@ function finalizationData(userPayload: Buffer): WithdrawalFinalizationData {
     amount: 1000n,
     proverTip: 10n,
     randomness: new Fr(7n),
-    withdrawalSignature: { rHi: new Fr(1n), rLo: new Fr(2n), sHi: new Fr(3n), sLo: new Fr(4n) },
+    withdrawalSignature: { r: [new Fr(1n), new Fr(2n), new Fr(3n)], s: [new Fr(4n), new Fr(5n), new Fr(6n)] },
     userPayload,
   };
 }

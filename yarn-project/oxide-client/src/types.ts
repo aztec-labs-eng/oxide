@@ -2,7 +2,7 @@ import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
-import type { SecpPublicKey, SignTokenOperationOutput, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
+import type { P384PublicKey, SignTokenOperationOutput, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
 
 import type { ChainDataSource } from './chain_data_source.js';
 
@@ -28,6 +28,6 @@ export interface RegisteredTeeSigner extends TeeSigner {
  */
 export type RegisteredSignTokenOperationOutput = SignTokenOperationOutput & {
   /** The key that signed the notes and withdrawals in the output. */
-  noteSigningKey: SecpPublicKey;
+  noteSigningKey: P384PublicKey;
   registrationLeafIndex: bigint;
 };

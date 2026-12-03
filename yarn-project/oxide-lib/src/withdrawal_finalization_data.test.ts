@@ -15,7 +15,7 @@ function finalizationData(): WithdrawalFinalizationData {
     amount: 1000n,
     proverTip: 100n,
     randomness: Fr.random(),
-    withdrawalSignature: { sLo: new Fr((1n << 128n) - 1n), sHi: Fr.ONE, rLo: Fr.ZERO, rHi: new Fr(7) },
+    withdrawalSignature: { r: [new Fr(7), Fr.ZERO, Fr.ONE], s: [Fr.ONE, Fr.ZERO, new Fr((1n << 128n) - 1n)] },
     userPayload: Buffer.alloc(64, 0xa5),
   };
 }

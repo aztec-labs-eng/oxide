@@ -23,7 +23,7 @@ function finalizationData(overrides: Partial<WithdrawalFinalizationData> = {}): 
     amount: MAX_AMOUNT,
     proverTip: 100n,
     randomness: Fr.random(),
-    withdrawalSignature: { sLo: new Fr((1n << 128n) - 1n), sHi: Fr.ONE, rLo: Fr.ZERO, rHi: new Fr(7) },
+    withdrawalSignature: { r: [new Fr(7), Fr.ZERO, Fr.ONE], s: [Fr.ONE, Fr.ZERO, new Fr((1n << 128n) - 1n)] },
     userPayload: Buffer.alloc(64, 0xa5),
     ...overrides,
   };
@@ -41,10 +41,11 @@ describe('withdrawal recovery data', () => {
     expect(assembleRecoveryData(inputChunks)).toEqual([input]);
   });
 
-  it('fits the widest user payload and a 57-byte memo in one chunk', () => {
+  it('fits the widest user payload and a 25-byte memo in one chunk', () => {
+    // The 96-byte P-384 withdrawal signature leaves 25 bytes for a memo next to the widest user payload.
     const userPayload = Buffer.alloc(WIDEST_USER_PAYLOAD_BYTES, 0xff);
-    expect(chunkRecoveryData(recoveryData({ userPayload }, Buffer.alloc(57)))).toHaveLength(1);
-    expect(chunkRecoveryData(recoveryData({ userPayload }, Buffer.alloc(58)))).toHaveLength(2);
+    expect(chunkRecoveryData(recoveryData({ userPayload }, Buffer.alloc(25)))).toHaveLength(1);
+    expect(chunkRecoveryData(recoveryData({ userPayload }, Buffer.alloc(26)))).toHaveLength(2);
   });
 
   it('round-trips a memo', () => {
@@ -91,7 +92,8 @@ describe('withdrawal recovery data', () => {
   it('rejects invalid amounts, tips, signatures, and oversized data', () => {
     expect(() => chunkRecoveryData(recoveryData({ amount: MAX_AMOUNT + 1n }))).toThrow(/128 bits/);
     expect(() => chunkRecoveryData(recoveryData({ proverTip: MAX_AMOUNT + 1n }))).toThrow(/tip/);
-    const withdrawalSignature = { ...finalizationData().withdrawalSignature, sLo: new Fr(1n << 128n) };
+    const { r, s } = finalizationData().withdrawalSignature;
+    const withdrawalSignature = { r, s: [s[0], s[1], new Fr(1n << 128n)] as [Fr, Fr, Fr] };
     expect(() => chunkRecoveryData(recoveryData({ withdrawalSignature }))).toThrow(/128 bits/);
     expect(() => chunkRecoveryData(recoveryData({ userPayload: Buffer.alloc(65536) }))).toThrow(
       /user payload must fit in 65535/,

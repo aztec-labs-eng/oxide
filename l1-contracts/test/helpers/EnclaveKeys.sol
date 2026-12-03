@@ -5,12 +5,12 @@ import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
 library EnclaveKeys {
-  function secp256k1AndP384(bytes32 _pubKeyX, bytes32 _pubKeyY, bytes memory _encPubKey)
+  function keys(bytes32 _pubKeyX, bytes32 _pubKeyY, bytes memory _notePubKey, bytes memory _encPubKey)
     internal
     pure
-    returns (ITeeRegistry.EnclaveKey[] memory keys)
+    returns (ITeeRegistry.EnclaveKey[] memory keys_)
   {
-    keys = new ITeeRegistry.EnclaveKey[](3);
+    ITeeRegistry.EnclaveKey[] memory keys = new ITeeRegistry.EnclaveKey[](3);
     keys[0] = ITeeRegistry.EnclaveKey({
       role: OxideConstants.ENCLAVE_KEY_ROLE_L1_SIGNING,
       algorithm: OxideConstants.ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
@@ -18,18 +18,23 @@ library EnclaveKeys {
     });
     keys[1] = ITeeRegistry.EnclaveKey({
       role: OxideConstants.ENCLAVE_KEY_ROLE_NOTE_SIGNING,
-      algorithm: OxideConstants.ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
-      key: abi.encodePacked(_pubKeyX, _pubKeyY)
+      algorithm: OxideConstants.ENCLAVE_KEY_ALG_ECDSA_P384_SHA384,
+      key: _notePubKey
     });
     keys[2] = ITeeRegistry.EnclaveKey({
       role: OxideConstants.ENCLAVE_KEY_ROLE_ENCRYPTION,
       algorithm: OxideConstants.ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM,
       key: _encPubKey
     });
+    keys_ = keys;
   }
 
   function fillerP384Key(bytes32 _x, bytes32 _y) internal pure returns (bytes memory) {
-    return abi.encodePacked(uint8(0x04), _x, bytes16(_x), _y, bytes16(_y));
+    return abi.encodePacked(uint8(0x04), fillerP384NoteKey(_x, _y));
+  }
+
+  function fillerP384NoteKey(bytes32 _x, bytes32 _y) internal pure returns (bytes memory) {
+    return abi.encodePacked(_x, bytes16(_x), _y, bytes16(_y));
   }
 
   function userData(ITeeRegistry.EnclaveKey[] memory _keys) internal pure returns (bytes32) {
