@@ -29,7 +29,7 @@ pub contract ZkPassportCredentials {
         commitments::nationality_exclusion_commitment_sorted,
         constants::{NULLIFIER_TYPE_SALTED, VERIFICATION_METHOD_ICAO_CHIP},
         query::Query,
-        verify::{scope_hash, ServiceConfig, VerifiedProof, verify_zkpassport_proof_for_user},
+        verify::{registry_or, scope_hash, ServiceConfig, VerifiedProof, verify_zkpassport_proof_with_registry},
     };
 
     /// The scope of every proof. With the domain and the salted identifier, it gives a passport one identifier in this
@@ -57,12 +57,13 @@ pub contract ZkPassportCredentials {
     }
 
     /// `domain` is the `scope_hash` of the hostname that the wallet's zkPassport requests come from. With `dev_mode`,
-    /// `issue` also accepts proofs of zkPassport's mock documents. Nothing changes them.
+    /// `issue` also accepts proofs of zkPassport's mock documents. `issue` checks proofs against `local_registry` in TXE
+    /// and on a local network, and against zkPassport's registry on the Aztec testnet and mainnet. Nothing changes them.
     #[external("public")]
     #[initializer]
-    fn constructor(admin: AztecAddress, domain: Field, dev_mode: bool) {
+    fn constructor(admin: AztecAddress, domain: Field, dev_mode: bool, local_registry: AztecAddress) {
         self.storage.admin.initialize(admin);
-        self.storage.service.initialize(Service { domain, dev_mode });
+        self.storage.service.initialize(Service { domain, dev_mode, local_registry });
     }
 
     /// Adds a policy under the next id. Nothing changes or removes a policy.
@@ -141,8 +142,8 @@ pub contract ZkPassportCredentials {
     }
 
     /// The one proof shape. Each policy has the same checks: sanctions, a strict face match, and a nationality that
-    /// is not in the excluded countries of the policy. The library adds the bind to `user` and to the network.
-    /// The capsules are read under `user`.
+    /// is not in the excluded countries of the policy. The query binds the proof to `user`, and the library adds the
+    /// bind to the network. The capsules are read under `user`.
     ///
     /// Only chip-read documents are accepted, because an Aadhaar carries no nationality to exclude.
     #[internal("private")]
@@ -155,7 +156,14 @@ pub contract ZkPassportCredentials {
         config.dev_mode = service.dev_mode;
 
         let query = Query::new().sanctions().strict_face_match().nationality_out_commitment(nationality_exclusion);
-        verify_zkpassport_proof_for_user(self.context, user, user, config, query)
+        let registry = registry_or(self.context, service.local_registry);
+        verify_zkpassport_proof_with_registry(
+            self.context,
+            registry,
+            user,
+            config,
+            query.bind_user_address(user),
+        )
     }
 
     /// Fails unless `user` holds a credential for `policy_id` that is valid through `deadline`.

@@ -175,7 +175,7 @@ pub(crate) unconstrained fn setup_service(
     let admin = env.create_light_account();
     let credentials = env.deploy("ZkPassportCredentials").with_public_initializer(
         admin,
-        ZkPassportCredentials::interface().constructor(admin, domain, dev_mode),
+        ZkPassportCredentials::interface().constructor(admin, domain, dev_mode, LOCAL_NETWORK_REGISTRY_ADDRESS),
     );
     (env, credentials, admin)
 }

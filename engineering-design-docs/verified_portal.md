@@ -97,6 +97,7 @@ Aztec puts each L2 to L1 message in a tree. L1 holds the root of that tree in tw
 - An escape-hatch epoch has no committee, so the portal reads its checkpoints only after they are proven.
 - The credentials contract decides who gets a credential. The portal and `DepositAuth` trust its answer.
 - The deployer of the credentials contract sets the domain of the proofs that it accepts, and if it accepts proofs of zkPassport's mock documents. Only a test environment accepts mock documents.
+- On the Aztec testnet and mainnet, the credentials contract checks proofs against zkPassport's registry, and the deployer cannot set a different registry. In tests and on a local network, the deployer sets the registry.
 
 ## Limits of this version
 
