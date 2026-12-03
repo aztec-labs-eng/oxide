@@ -72,13 +72,13 @@ where
         }
     }
 
-    // Multiplies by the low `nbits` bits of the little-endian 32-bit limbs `e`.
-    pub fn mul_scalar(self, e: [u64; 12], nbits: u32) -> Self {
+    // Multiplies by the low `nbits` bits of the little-endian 64-bit limbs `e`.
+    pub fn mul_scalar(self, e: [u64; 6], nbits: u32) -> Self {
         let mut acc = Jac::infinity();
         for k in 0..nbits {
             let i = nbits - 1 - k;
             acc = acc.dbl();
-            if (e[i / 32] >> ((i % 32) as u64)) & 1 == 1 {
+            if (e[i / 64] >> ((i % 64) as u64)) & 1 == 1 {
                 acc = acc.add(self);
             }
         }

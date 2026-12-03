@@ -1,8 +1,7 @@
 use crate::fq::Fq;
 use crate::hash_to_curve::hash_to_curve;
 use crate::vectors::{
-    H2C_ABC, H2C_EMPTY, H2C_LONG, MSG, NOT_IN_SUBGROUP, P_BYTES, PK_X_C0_PLUS_P, SIG, SIG_X_PLUS_P,
-    SK2_PK, SK_PK,
+    H2C_ABC, H2C_EMPTY, H2C_LONG, MSG, NOT_IN_SUBGROUP, P_BYTES, PK_X_C0_PLUS_P, SIG, SIG_X_PLUS_P, SK2_PK, SK_PK,
 };
 use crate::verify;
 

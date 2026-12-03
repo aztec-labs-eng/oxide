@@ -1,12 +1,10 @@
-use crate::consts::{
-    ISO_XDEN, ISO_XNUM, ISO_YDEN, ISO_YNUM, SSWU_A, SSWU_B, SSWU_C1, SSWU_C2, SSWU_Z,
-};
+use crate::consts::{ISO_XDEN, ISO_XNUM, ISO_YDEN, ISO_YNUM, SSWU_A, SSWU_B, SSWU_C1, SSWU_C2, SSWU_Z};
 use crate::curve::Jac;
 use crate::fq::{Fld, Fq};
 
 global BUF: u32 = 320;
 // h_eff for G1 is 1 - x = 0xd201000000010001.
-global H_EFF: [u64; 12] = [0x10001, 0xd2010000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+global H_EFF: [u64; 6] = [0xd201000000010001, 0, 0, 0, 0, 0];
 
 // Copies `src` into `buf` at `at`. Returns the new offset.
 unconstrained fn put<let N: u32>(buf: &mut [u8; BUF], at: u32, src: [u8; N]) -> u32 {

@@ -153,10 +153,7 @@ impl Fp12 {
     }
     pub fn sqr(self) -> Fp12 {
         let ab = self.c0 * self.c1;
-        Fp12 {
-            c0: (self.c1.mul_v() + self.c0) * (self.c0 + self.c1) - ab - ab.mul_v(),
-            c1: ab + ab,
-        }
+        Fp12 { c0: (self.c1.mul_v() + self.c0) * (self.c0 + self.c1) - ab - ab.mul_v(), c1: ab + ab }
     }
     pub fn inv(self) -> Fp12 {
         let t = (self.c0 * self.c0 - (self.c1 * self.c1).mul_v()).inv();

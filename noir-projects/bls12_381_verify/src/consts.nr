@@ -2,27 +2,788 @@
 use crate::fq::Fq;
 use crate::tower::Fp2;
 
-pub global P: [u64; 12] = [0xffffaaab, 0xb9feffff, 0xb153ffff, 0x1eabfffe, 0xf6b0f624, 0x6730d2a0, 0xf38512bf, 0x64774b84, 0x434bacd7, 0x4b1ba7b6, 0x397fe69a, 0x1a0111ea];
-pub global NPRIME: u64 = 0xfffcfffd;
-pub global ONE: [u64; 12] = [0x2fffd, 0x76090000, 0xc40c0002, 0xebf4000b, 0x53c758ba, 0x5f489857, 0x70525745, 0x77ce5853, 0xa256ec6d, 0x5c071a97, 0xfa80e493, 0x15f65ec3];
-pub global R2: [u64; 12] = [0x1c341746, 0xf4df1f34, 0x9d104f1, 0xa76e6a6, 0x4c95b6d5, 0x8de5476c, 0x939d83c0, 0x67eb88a9, 0xb519952d, 0x9a793e85, 0x92cae3aa, 0x11988fe5];
-pub global PM2: [u64; 12] = [0xffffaaa9, 0xb9feffff, 0xb153ffff, 0x1eabfffe, 0xf6b0f624, 0x6730d2a0, 0xf38512bf, 0x64774b84, 0x434bacd7, 0x4b1ba7b6, 0x397fe69a, 0x1a0111ea];
-pub global PP1D4: [u64; 12] = [0xffffeaab, 0xee7fbfff, 0xac54ffff, 0x7aaffff, 0x3dac3d89, 0xd9cc34a8, 0x3ce144af, 0xd91dd2e1, 0x90d2eb35, 0x92c6e9ed, 0x8e5ff9a6, 0x680447a];
-pub global R_ORDER: [u64; 12] = [0x1, 0xffffffff, 0xfffe5bfe, 0x53bda402, 0x9a1d805, 0x3339d808, 0x299d7d48, 0x73eda753, 0x0, 0x0, 0x0, 0x0];
-pub global TWO256: Fq = Fq { l: [0xc5ce820f, 0x75b3cd7, 0x1c3edb0b, 0x3ec6ba62, 0x2bff6bce, 0x168a13d8, 0xf8c449d2, 0x87663c4b, 0xddc8d830, 0x15f34c83, 0x9caa2e85, 0xf9628b4] };
-pub global FOUR: Fq = Fq { l: [0xcfff3, 0xaa270000, 0xfc34000a, 0x53cc0032, 0x6b0a807f, 0x478fe97a, 0xe6ba24d7, 0xb1d37ebe, 0xbf78ab2f, 0x8ec9733b, 0x3d83de7e, 0x9d64551] };
-pub global FOUR_XI: Fp2 = Fp2 { c0: Fq { l: [0xcfff3, 0xaa270000, 0xfc34000a, 0x53cc0032, 0x6b0a807f, 0x478fe97a, 0xe6ba24d7, 0xb1d37ebe, 0xbf78ab2f, 0x8ec9733b, 0x3d83de7e, 0x9d64551] }, c1: Fq { l: [0xcfff3, 0xaa270000, 0xfc34000a, 0x53cc0032, 0x6b0a807f, 0x478fe97a, 0xe6ba24d7, 0xb1d37ebe, 0xbf78ab2f, 0x8ec9733b, 0x3d83de7e, 0x9d64551] } };
-pub global SSWU_A: Fq = Fq { l: [0x9af5aa51, 0x2f65aa0e, 0x1e8416c3, 0x86464c2d, 0xb7bd31e2, 0xb85ce591, 0xb5f24e7c, 0x27e11c91, 0x6bfc1835, 0x28376eda, 0xe5071d85, 0x155455c3] };
-pub global SSWU_B: Fq = Fq { l: [0xfe22a1e0, 0xfb996971, 0x5b742d6f, 0x9aa93eb3, 0xde99c5c4, 0x8c476013, 0xa221e571, 0x873e27c3, 0x5a52d888, 0xca72b5e4, 0x418a386b, 0x6824061] };
-pub global SSWU_Z: Fq = Fq { l: [0x23ffdc, 0x886c0000, 0x3090001d, 0xf70008d, 0xed5828c3, 0x77672417, 0x43dc1740, 0x9dac23e9, 0x9c131521, 0x50553f1b, 0xbe0ab6e8, 0x78c712f] };
-pub global SSWU_C1: Fq = Fq { l: [0x3555a7fe, 0x52583c9, 0x30f93c82, 0x3b40d724, 0x105ec983, 0x1b75faa0, 0x63851767, 0x2527e7dc, 0x34fc181d, 0x99fffd1f, 0x770ca0d3, 0x97cab54] };
-pub global SSWU_C2: Fq = Fq { l: [0x583dc22f, 0xaefbc579, 0x8ca26edc, 0x70cca69e, 0xb113ce57, 0xaf05f2a3, 0x7860c764, 0x4ed25741, 0xd526ff96, 0xbb16a0c0, 0x3b7ec553, 0x1469e7cf] };
-pub global ISO_XNUM: [Fq; 12] = [Fq { l: [0xaf00131c, 0x4d18b6f3, 0x93fee28c, 0x19fa2197, 0x467f19ae, 0x3f2885f1, 0xf2ffb304, 0x23dcea34, 0xffc00054, 0xd15b58d2, 0xa20bef4, 0x913be20] }, Fq { l: [0x5cdbbd8b, 0x89898538, 0xc7d966aa, 0x3c79e43c, 0xf4cd233a, 0x1597e193, 0x4d6623ad, 0x8637ef1e, 0xd20d827b, 0x11b22dee, 0x998784ad, 0x7097bc5] }, Fq { l: [0x480b664b, 0xa542583a, 0x26e568c6, 0xfc7169c0, 0x4ed8b5a6, 0x5ba2ef31, 0x5102f0e7, 0x5b5491c0, 0x7d2a0079, 0xdf6e9970, 0xd7605524, 0x784151e] }, Fq { l: [0x70f72741, 0x494e2128, 0xbda43021, 0xab9be52f, 0x94e34c3d, 0x26f55779, 0x2aefbd60, 0x49dfee8, 0x28505289, 0x65dadd78, 0xea011aeb, 0xe93d431] }, Fq { l: [0xd6a74d45, 0x90ee774b, 0x41bfb185, 0x7ada1c8a, 0xb325f464, 0xf1a8953, 0x1be4805c, 0x104c2421, 0x19ea7a8f, 0x169139d3, 0x8e532bf6, 0x9f20ead] }, Fq { l: [0xf43626b7, 0x6ddd93e2, 0xa1ccd7bd, 0xa5482c9a, 0x1883f4bd, 0x14324563, 0xf77ec0db, 0x2e0a94cc, 0xe56489f, 0xb0282d48, 0xb4368929, 0x18f4bfcb] }, Fq { l: [0x53402dfd, 0x23c5f0c9, 0x58ce4fe9, 0x7a43ff69, 0x2da5df63, 0x2c390d3d, 0xe1f9d70f, 0xd0df5c98, 0xa572b297, 0xffd89869, 0x2f25e8fe, 0x1277ffc7] }, Fq { l: [0xf06a8a6, 0x79f4f049, 0x8030fd81, 0x85f894a8, 0xb18b6410, 0x12da3054, 0x5880d65, 0xe2a57f65, 0x60e400f1, 0xbba074f2, 0xf621d028, 0x8b76279] }, Fq { l: [0x78d5b00b, 0xe67245ba, 0x1f186475, 0x8456ba9a, 0xe6b33bb4, 0x7888bff6, 0xa30f86cb, 0xe21585b9, 0xef55feee, 0x5a69cdc, 0x9adfa5ac, 0x9e699dd] }, Fq { l: [0xbff57107, 0xde5c357, 0x6b1a10b2, 0xa0db4ae, 0xb3b3cd8d, 0xe256bb67, 0x4e9db24f, 0x8ad45657, 0x50fd4179, 0x443915f, 0xde8b6375, 0x98c4bf7] }, Fq { l: [0x7dd929c7, 0xe6b0617e, 0x42537375, 0xfe6e37d4, 0x137a489e, 0x1dafdeda, 0x3f767ceb, 0xe4efd1ad, 0x7f0fe1cf, 0x4a51d866, 0xbf1d821c, 0x54fdf4b] }, Fq { l: [0x658d767b, 0x72db2a50, 0xa257b3d5, 0x8abf91fa, 0x3764ab47, 0xe969d683, 0x2a1009eb, 0x46417014, 0xdb30be2f, 0xb14f01aa, 0x6f40715d, 0x18ae6a85] }];
-pub global ISO_XDEN: [Fq; 11] = [Fq { l: [0xfdb0f945, 0xb962a077, 0xefda13a0, 0xa6a9740f, 0x3ed6c544, 0xc14d568c, 0x908b133e, 0xb43fc37b, 0x29599016, 0x9c0b3ac9, 0x93ad115f, 0x165aa6c] }, Fq { l: [0xa506c1d9, 0x23279a3b, 0x9465176a, 0x92cfca0a, 0x3755f0ff, 0x3b294ab1, 0x5070ae93, 0x116dda1c, 0x4cec2045, 0xed453092, 0xed81f1ce, 0x83383d6] }, Fq { l: [0x449fecfc, 0x9885c2a6, 0xd37733f0, 0x4a2b54cc, 0x8738c142, 0x17da9ffd, 0x32b3fafd, 0xa0fba727, 0xe54b6812, 0xff364f36, 0x660523e2, 0xf29c13c] }, Fq { l: [0x8278f041, 0xe349cc11, 0x2f3204fb, 0xd487228f, 0x9ade5150, 0xc9d32584, 0x9c15c2df, 0x43a92bd6, 0xbc417be4, 0x1c2c7844, 0xf407440c, 0x12025184] }, Fq { l: [0x6acb057b, 0x587f65ae, 0x5140201f, 0x1444ef32, 0x1270da49, 0xfbf995e7, 0x72436a42, 0xccda0660, 0xf186bb2, 0x7408904f, 0xedf6c015, 0x13b93c63] }, Fq { l: [0xcd141920, 0xfb918622, 0x3ecaddb4, 0x4a4c6442, 0x27f7fb26, 0xbeb2329, 0xf83a3dc2, 0x30f94df6, 0xd780f388, 0xaeedd424, 0xd594bbeb, 0x6cc402d] }, Fq { l: [0x51b23f8f, 0xd41f7611, 0x435719b3, 0x32a92465, 0x88c62cb9, 0x64f436e8, 0xf757c6e4, 0xdf70a9a1, 0x5b594c81, 0x6933a38d, 0x37b46606, 0xc6f7f72] }, Fq { l: [0x7876c8f7, 0x693c0874, 0xf9cf80f0, 0x22c9850b, 0xb950c124, 0x8e9071da, 0x1c7baf23, 0x89bc62d6, 0xdad57c23, 0xbc6be2d8, 0xaa14a122, 0x17916987] }, Fq { l: [0x9c1316fd, 0x1be3ff43, 0x7571dfa7, 0x9965243a, 0x62f5cd81, 0xc7f7f629, 0xf394361c, 0x32c6aa9a, 0xe1c227f4, 0xbbc2ee18, 0xc531bb34, 0xc102cba] }, Fq { l: [0x7bacbf07, 0x997614c9, 0xb99192c0, 0x61f86372, 0x14353fc3, 0x5b8c95fc, 0x2a87492f, 0xca2b066c, 0xbf698711, 0x16178f5b, 0xf0f4e0e8, 0x12a6dcd7] }, Fq { l: [0x2fffd, 0x76090000, 0xc40c0002, 0xebf4000b, 0x53c758ba, 0x5f489857, 0x70525745, 0x77ce5853, 0xa256ec6d, 0x5c071a97, 0xfa80e493, 0x15f65ec3] }];
-pub global ISO_YNUM: [Fq; 16] = [Fq { l: [0xe2837267, 0x2b567ff3, 0xb958a767, 0x1d4d9e57, 0x4bd7373, 0xce028fea, 0xb6cd3df, 0xcc31a30a, 0x82692693, 0x7d7b18a6, 0xd42a0310, 0xd300744] }, Fq { l: [0xa542493f, 0x99c2555f, 0x4874f878, 0xfe7f53cc, 0x8f97608a, 0x5df0608b, 0x52b49c8, 0x14e03832, 0x957dd5a4, 0x706326a6, 0xc2414555, 0xa8dadd9] }, Fq { l: [0x2a5cf63a, 0x13d94292, 0x6e261e7d, 0x357e33e3, 0x8456088d, 0xcf05a27c, 0xe7ba50f0, 0xbd1d, 0x2f8c1fde, 0x83d0c753, 0x8bbf2905, 0x13f70bf3] }, Fq { l: [0xbfafbdbb, 0x5c57fd95, 0x5e541707, 0x28a359a6, 0xf6360b6d, 0x3983ceb4, 0xf97e6d53, 0xafe19ff6, 0x50192bf7, 0xb3468f45, 0x9d8ba257, 0xbb6cde4] }, Fq { l: [0xff8a513f, 0x590b62c7, 0x72cacefd, 0x314b4ce3, 0x94b8a800, 0x6bef32ce, 0x95713d5f, 0x6ddf84a0, 0xb0982191, 0x64eace4c, 0x651b888d, 0x386213c] }, Fq { l: [0x111bbcdd, 0xa5310a31, 0xda148982, 0xa14ac0f5, 0x5423d2e9, 0xf9ad9cc9, 0x283ee4a7, 0xaa6ec095, 0x2e1c9107, 0xcf5b1f02, 0xed881793, 0x1fddf5a] }, Fq { l: [0xd7a7d950, 0x65a572b0, 0x83473a19, 0xe25c2d81, 0xcb877dbd, 0xc2fcebe7, 0x769a89b0, 0x5b2d36c, 0xe86e9efb, 0xba12961b, 0xc1dfde1f, 0x7eb1b29] }, Fq { l: [0xf7c4cd24, 0x93e09572, 0x76795091, 0x364e9290, 0x68af51b5, 0x8569467e, 0x39f5340f, 0xa47da894, 0x82e44d64, 0xf4fa9180, 0xe6695a79, 0xad52ba3] }, Fq { l: [0x4e0d5f54, 0x91142984, 0x516bb233, 0xd03f51a3, 0x40536e66, 0x3d587e56, 0xa9a73482, 0xfa86d2a3, 0xf1ed5537, 0xa90ed5ad, 0x6a5e7393, 0x149c9c32] }, Fq { l: [0x3c12921a, 0x462bbeb0, 0xa274a17, 0xdc9af5fa, 0xe836ebed, 0x9a558ebd, 0x1a4fae46, 0x649ef8f1, 0x2b3cdc62, 0x8100e165, 0xc291dacb, 0x1862bd62] }, Fq { l: [0x89f12c26, 0x5c9b8ca, 0xa9b9ac4f, 0x194160f, 0x6879fa2c, 0x6a643d5a, 0x8846e19d, 0x14665bdd, 0xaf3ff6bf, 0xbb1d0d53, 0xb28962e5, 0x12c7e1c3] }, Fq { l: [0xb8a3e17, 0xb55ebf90, 0x1a9201c4, 0xfedc77ec, 0xea1a4df4, 0x1f07db10, 0xc41a594d, 0xdfbd15d, 0x334a5391, 0x389547f2, 0x165871a4, 0x2419f98] }, Fq { l: [0x745fc20, 0xb416af00, 0x1ea6d0f5, 0x8e563e9d, 0x763a0652, 0x7c763e17, 0x159ebbef, 0x1458ef0, 0x1f96bb13, 0x8346fe42, 0x9ce324d2, 0xd2d7b82] }, Fq { l: [0x38d64615, 0x93096bb5, 0x951d823a, 0x6f2a2619, 0x59514fa4, 0x8f66b3ea, 0x4f7092f, 0xf563e637, 0x4cf2d9fa, 0x724b136c, 0xcfd0bf49, 0x46959cf] }, Fq { l: [0x6e405346, 0xea748d4b, 0x2c02d58f, 0x91e9079c, 0x946d9b59, 0x41064965, 0xd2bbe1ee, 0xa06731f1, 0x67a33f1b, 0x7f897e2, 0x19210e5f, 0x10172909] }, Fq { l: [0x7d985097, 0x872aa6c1, 0x1264562a, 0xeecc5316, 0xfff55002, 0x7afe37a, 0xe5be6838, 0x54759078, 0xdb8acca8, 0xc4b92d15, 0xb51d13b9, 0x106d87d1] }];
-pub global ISO_YDEN: [Fq; 16] = [Fq { l: [0x47e52b1c, 0xeb6c359d, 0x10634d60, 0x18ef5f8a, 0x889d5b7e, 0xddfa71a0, 0xc5fc1323, 0x723e71dc, 0xb70d5c69, 0x52f45700, 0xe47691f1, 0xa8b981e] }, Fq { l: [0x5535b9fb, 0x616a3c4f, 0x95dbd911, 0x6f5f0373, 0xe35c65da, 0xf25f4cc5, 0xa3c62658, 0x3e50dffe, 0x23560776, 0x6a33dca5, 0x7b6bfe3e, 0xfadeff7] }, Fq { l: [0xf470059c, 0x2be9b66d, 0xa3d36742, 0x24a2c159, 0xd10c2a37, 0x115dbe7a, 0x2ee5884d, 0xb6634a65, 0xb8d81af4, 0x4fe8bb2, 0x56fe9c41, 0x1c2a7a2] }, Fq { l: [0x3b75a386, 0xf27bf8ef, 0x76c9073f, 0x898b3674, 0x8c2f4e5f, 0x24482e6b, 0xfe110806, 0xc8e0bbd6, 0x7631448a, 0x59b0c17f, 0x8b3dbfbd, 0x11037cd5] }, Fq { l: [0xa267eec6, 0x31c7912e, 0x5fcdb700, 0x1dbf6f1c, 0xba86fdb1, 0xd30d4fe3, 0xbee9a2a4, 0x3cae528f, 0x6aa9ad9a, 0xb1cce69b, 0x632d94fb, 0x44393bb] }, Fq { l: [0xeeb5c7e8, 0xc66ef6ef, 0xdd72bb55, 0x9824c289, 0xf119981d, 0x71b1a4d2, 0xfb0919cc, 0x104fc1aa, 0xd942a628, 0xe49df01, 0x773272d4, 0x96c3a09] }, Fq { l: [0x5fadeff4, 0x9abc11eb, 0x885728f0, 0x32dca50a, 0x1569734c, 0xfb1fa372, 0xea6506b3, 0xc4b76271, 0x99ce728e, 0xd466a755, 0x5f4cb6ed, 0xc81d464] }, Fq { l: [0x5b8be45b, 0x4199f10e, 0xb1e87930, 0xda64e495, 0x9b33e4ff, 0xcb353efe, 0xaa6424c6, 0x9e9efb24, 0xa237465, 0xf08d3368, 0x3e4c7406, 0xd337802] }, Fq { l: [0xec74d3a5, 0x7eb4ae92, 0x9fac3497, 0xc341b4aa, 0x9e907687, 0x5be60389, 0xa75cbdeb, 0x3bfd9cc, 0xa96bfa93, 0x564c2935, 0x71e2fdb5, 0xef3c333] }, Fq { l: [0x49f6ac2e, 0x7ee91fd4, 0xb9357a30, 0xe5d5bd5c, 0x196b1380, 0x773a8ca5, 0x174ed023, 0xd0fda172, 0xa776aead, 0x6cb95e0f, 0xcec7cff, 0xd22d5a4] }, Fq { l: [0x85fd8519, 0xf727e092, 0x3017897b, 0xdc9d55a8, 0x57894ae, 0x7549d8bd, 0x3d90d8f8, 0x17841961, 0xeb5b490a, 0xfce95ebd, 0xf23fc49e, 0x467ffae] }, Fq { l: [0x7c385f1b, 0xc1769e6a, 0xeac01c03, 0x79bc930d, 0x23ede3b5, 0x5461c75a, 0x5c230c45, 0x6e20829e, 0x772a53cd, 0x828e0f1e, 0x49127bff, 0x116aefa7] }, Fq { l: [0x2744c10a, 0x101c10bf, 0x3a6a3154, 0xbbf18d05, 0xf026f602, 0xa0ecf39e, 0x96dc5153, 0xfc009d49, 0xd5bd08d3, 0xb9000209, 0x470cd73c, 0x189e5fe4] }, Fq { l: [0xa1575ed2, 0x7ebd546c, 0x1d081b55, 0xe47d5a98, 0xb6d4ca21, 0x57b2b625, 0x228520cc, 0xb0a1ba04, 0xc2107ff3, 0x98738983, 0x799d81d6, 0x13dddbc4] }, Fq { l: [0x39834935, 0x9319f2e, 0xbdb05c21, 0x39e952c, 0xa2f76493, 0x55ba77a9, 0xc6086467, 0xfd04e3df, 0x7d78742e, 0xfb95832e, 0xccaf5e0e, 0xef9c24e] }, Fq { l: [0x2fffd, 0x76090000, 0xc40c0002, 0xebf4000b, 0x53c758ba, 0x5f489857, 0x70525745, 0x77ce5853, 0xa256ec6d, 0x5c071a97, 0xfa80e493, 0x15f65ec3] }];
-pub global G2_X: Fp2 = Fp2 { c0: Fq { l: [0x2940a10, 0xf5f28fa2, 0x87b4961a, 0xb3f5fb26, 0x3e2ae580, 0xa1a893b5, 0x1a3caee9, 0x9894999d, 0x1863366b, 0x6f67b763, 0x4350bcd7, 0x5819192] }, c1: Fq { l: [0x9e23f606, 0xa5a9c075, 0xbccd60c3, 0xaaa0c59d, 0xe2867806, 0x3bb17e18, 0x8541b367, 0x1b1ab6cc, 0xf2158547, 0xc2b6ed0e, 0x7360edf3, 0x11922a09] } };
-pub global G2_Y: Fp2 = Fp2 { c0: Fq { l: [0x60494c4a, 0x4c730af8, 0x5e369c5a, 0x597cfa1f, 0xaa0a635a, 0xe7e6856c, 0x6e0d495f, 0xbbefb5e9, 0xf0ef25a2, 0x7d3a975, 0x7e80dae5, 0x83fd8e] }, c1: Fq { l: [0xdf64b05d, 0xadc0fc92, 0x2b1461dc, 0x18aa270a, 0x3be4eba0, 0x86adac6a, 0xc93da33a, 0x79495c4e, 0xa43ccaed, 0xe7175850, 0x63de1bf2, 0xb2bc2a1] } };
-pub global FROB6_1: Fp2 = Fp2 { c0: Fq { l: [0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0] }, c1: Fq { l: [0x8671f071, 0xcd03c9e4, 0x1fcda5d2, 0x5dab2246, 0xd3851b95, 0x587042af, 0x1bacb9e, 0x8eb60ebe, 0x83d050d2, 0x3f97d6e, 0x54638741, 0x18f02065] } };
-pub global FROB6_2: Fp2 = Fp2 { c0: Fq { l: [0x867545c3, 0x890dc9e4, 0x3285a5d5, 0x2af32253, 0x309b7e2c, 0x50880866, 0x7e881024, 0xa20d1b8c, 0xe2db9068, 0x14e4f04f, 0x1564853a, 0x14e56d3f] }, c1: Fq { l: [0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0] } };
-pub global FROB12_1: Fp2 = Fp2 { c0: Fq { l: [0xb319d465, 0x7089552, 0xb50a8313, 0xc6695f92, 0xd117228f, 0x97e83ccc, 0xb2dc29ee, 0xa35baeca, 0x5daace4d, 0x1ce393ea, 0xb0fb66eb, 0x8f2220f] }, c1: Fq { l: [0x4ce5d646, 0xb2f66aad, 0xfc497cec, 0x5842a06b, 0x2599d394, 0xcf4895d4, 0x40a8e8d0, 0xc11b9cba, 0xe5a0de89, 0x2e3813cb, 0x88847faf, 0x110eefda] } };
+pub global P: [u64; 6] = [
+    0xb9feffffffffaaab,
+    0x1eabfffeb153ffff,
+    0x6730d2a0f6b0f624,
+    0x64774b84f38512bf,
+    0x4b1ba7b6434bacd7,
+    0x1a0111ea397fe69a,
+];
+pub global NPRIME: u64 = 0x89f3fffcfffcfffd;
+pub global ONE: [u64; 6] = [
+    0x760900000002fffd,
+    0xebf4000bc40c0002,
+    0x5f48985753c758ba,
+    0x77ce585370525745,
+    0x5c071a97a256ec6d,
+    0x15f65ec3fa80e493,
+];
+pub global R2: [u64; 6] = [
+    0xf4df1f341c341746,
+    0xa76e6a609d104f1,
+    0x8de5476c4c95b6d5,
+    0x67eb88a9939d83c0,
+    0x9a793e85b519952d,
+    0x11988fe592cae3aa,
+];
+pub global PM2: [u64; 6] = [
+    0xb9feffffffffaaa9,
+    0x1eabfffeb153ffff,
+    0x6730d2a0f6b0f624,
+    0x64774b84f38512bf,
+    0x4b1ba7b6434bacd7,
+    0x1a0111ea397fe69a,
+];
+pub global PP1D4: [u64; 6] = [
+    0xee7fbfffffffeaab,
+    0x7aaffffac54ffff,
+    0xd9cc34a83dac3d89,
+    0xd91dd2e13ce144af,
+    0x92c6e9ed90d2eb35,
+    0x680447a8e5ff9a6,
+];
+pub global R_ORDER: [u64; 6] =
+    [0xffffffff00000001, 0x53bda402fffe5bfe, 0x3339d80809a1d805, 0x73eda753299d7d48, 0x0, 0x0];
+pub global TWO256: Fq = Fq {
+    l: [
+        0x75b3cd7c5ce820f,
+        0x3ec6ba621c3edb0b,
+        0x168a13d82bff6bce,
+        0x87663c4bf8c449d2,
+        0x15f34c83ddc8d830,
+        0xf9628b49caa2e85,
+    ],
+};
+pub global FOUR: Fq = Fq {
+    l: [
+        0xaa270000000cfff3,
+        0x53cc0032fc34000a,
+        0x478fe97a6b0a807f,
+        0xb1d37ebee6ba24d7,
+        0x8ec9733bbf78ab2f,
+        0x9d645513d83de7e,
+    ],
+};
+pub global FOUR_XI: Fp2 = Fp2 {
+    c0: Fq {
+        l: [
+            0xaa270000000cfff3,
+            0x53cc0032fc34000a,
+            0x478fe97a6b0a807f,
+            0xb1d37ebee6ba24d7,
+            0x8ec9733bbf78ab2f,
+            0x9d645513d83de7e,
+        ],
+    },
+    c1: Fq {
+        l: [
+            0xaa270000000cfff3,
+            0x53cc0032fc34000a,
+            0x478fe97a6b0a807f,
+            0xb1d37ebee6ba24d7,
+            0x8ec9733bbf78ab2f,
+            0x9d645513d83de7e,
+        ],
+    },
+};
+pub global SSWU_A: Fq = Fq {
+    l: [
+        0x2f65aa0e9af5aa51,
+        0x86464c2d1e8416c3,
+        0xb85ce591b7bd31e2,
+        0x27e11c91b5f24e7c,
+        0x28376eda6bfc1835,
+        0x155455c3e5071d85,
+    ],
+};
+pub global SSWU_B: Fq = Fq {
+    l: [
+        0xfb996971fe22a1e0,
+        0x9aa93eb35b742d6f,
+        0x8c476013de99c5c4,
+        0x873e27c3a221e571,
+        0xca72b5e45a52d888,
+        0x6824061418a386b,
+    ],
+};
+pub global SSWU_Z: Fq = Fq {
+    l: [
+        0x886c00000023ffdc,
+        0xf70008d3090001d,
+        0x77672417ed5828c3,
+        0x9dac23e943dc1740,
+        0x50553f1b9c131521,
+        0x78c712fbe0ab6e8,
+    ],
+};
+pub global SSWU_C1: Fq = Fq {
+    l: [
+        0x52583c93555a7fe,
+        0x3b40d72430f93c82,
+        0x1b75faa0105ec983,
+        0x2527e7dc63851767,
+        0x99fffd1f34fc181d,
+        0x97cab54770ca0d3,
+    ],
+};
+pub global SSWU_C2: Fq = Fq {
+    l: [
+        0xaefbc579583dc22f,
+        0x70cca69e8ca26edc,
+        0xaf05f2a3b113ce57,
+        0x4ed257417860c764,
+        0xbb16a0c0d526ff96,
+        0x1469e7cf3b7ec553,
+    ],
+};
+pub global ISO_XNUM: [Fq; 12] = [
+    Fq {
+        l: [
+            0x4d18b6f3af00131c,
+            0x19fa219793fee28c,
+            0x3f2885f1467f19ae,
+            0x23dcea34f2ffb304,
+            0xd15b58d2ffc00054,
+            0x913be200a20bef4,
+        ],
+    },
+    Fq {
+        l: [
+            0x898985385cdbbd8b,
+            0x3c79e43cc7d966aa,
+            0x1597e193f4cd233a,
+            0x8637ef1e4d6623ad,
+            0x11b22deed20d827b,
+            0x7097bc5998784ad,
+        ],
+    },
+    Fq {
+        l: [
+            0xa542583a480b664b,
+            0xfc7169c026e568c6,
+            0x5ba2ef314ed8b5a6,
+            0x5b5491c05102f0e7,
+            0xdf6e99707d2a0079,
+            0x784151ed7605524,
+        ],
+    },
+    Fq {
+        l: [
+            0x494e212870f72741,
+            0xab9be52fbda43021,
+            0x26f5577994e34c3d,
+            0x49dfee82aefbd60,
+            0x65dadd7828505289,
+            0xe93d431ea011aeb,
+        ],
+    },
+    Fq {
+        l: [
+            0x90ee774bd6a74d45,
+            0x7ada1c8a41bfb185,
+            0xf1a8953b325f464,
+            0x104c24211be4805c,
+            0x169139d319ea7a8f,
+            0x9f20ead8e532bf6,
+        ],
+    },
+    Fq {
+        l: [
+            0x6ddd93e2f43626b7,
+            0xa5482c9aa1ccd7bd,
+            0x143245631883f4bd,
+            0x2e0a94ccf77ec0db,
+            0xb0282d480e56489f,
+            0x18f4bfcbb4368929,
+        ],
+    },
+    Fq {
+        l: [
+            0x23c5f0c953402dfd,
+            0x7a43ff6958ce4fe9,
+            0x2c390d3d2da5df63,
+            0xd0df5c98e1f9d70f,
+            0xffd89869a572b297,
+            0x1277ffc72f25e8fe,
+        ],
+    },
+    Fq {
+        l: [
+            0x79f4f0490f06a8a6,
+            0x85f894a88030fd81,
+            0x12da3054b18b6410,
+            0xe2a57f6505880d65,
+            0xbba074f260e400f1,
+            0x8b76279f621d028,
+        ],
+    },
+    Fq {
+        l: [
+            0xe67245ba78d5b00b,
+            0x8456ba9a1f186475,
+            0x7888bff6e6b33bb4,
+            0xe21585b9a30f86cb,
+            0x5a69cdcef55feee,
+            0x9e699dd9adfa5ac,
+        ],
+    },
+    Fq {
+        l: [
+            0xde5c357bff57107,
+            0xa0db4ae6b1a10b2,
+            0xe256bb67b3b3cd8d,
+            0x8ad456574e9db24f,
+            0x443915f50fd4179,
+            0x98c4bf7de8b6375,
+        ],
+    },
+    Fq {
+        l: [
+            0xe6b0617e7dd929c7,
+            0xfe6e37d442537375,
+            0x1dafdeda137a489e,
+            0xe4efd1ad3f767ceb,
+            0x4a51d8667f0fe1cf,
+            0x54fdf4bbf1d821c,
+        ],
+    },
+    Fq {
+        l: [
+            0x72db2a50658d767b,
+            0x8abf91faa257b3d5,
+            0xe969d6833764ab47,
+            0x464170142a1009eb,
+            0xb14f01aadb30be2f,
+            0x18ae6a856f40715d,
+        ],
+    },
+];
+pub global ISO_XDEN: [Fq; 11] = [
+    Fq {
+        l: [
+            0xb962a077fdb0f945,
+            0xa6a9740fefda13a0,
+            0xc14d568c3ed6c544,
+            0xb43fc37b908b133e,
+            0x9c0b3ac929599016,
+            0x165aa6c93ad115f,
+        ],
+    },
+    Fq {
+        l: [
+            0x23279a3ba506c1d9,
+            0x92cfca0a9465176a,
+            0x3b294ab13755f0ff,
+            0x116dda1c5070ae93,
+            0xed4530924cec2045,
+            0x83383d6ed81f1ce,
+        ],
+    },
+    Fq {
+        l: [
+            0x9885c2a6449fecfc,
+            0x4a2b54ccd37733f0,
+            0x17da9ffd8738c142,
+            0xa0fba72732b3fafd,
+            0xff364f36e54b6812,
+            0xf29c13c660523e2,
+        ],
+    },
+    Fq {
+        l: [
+            0xe349cc118278f041,
+            0xd487228f2f3204fb,
+            0xc9d325849ade5150,
+            0x43a92bd69c15c2df,
+            0x1c2c7844bc417be4,
+            0x12025184f407440c,
+        ],
+    },
+    Fq {
+        l: [
+            0x587f65ae6acb057b,
+            0x1444ef325140201f,
+            0xfbf995e71270da49,
+            0xccda066072436a42,
+            0x7408904f0f186bb2,
+            0x13b93c63edf6c015,
+        ],
+    },
+    Fq {
+        l: [
+            0xfb918622cd141920,
+            0x4a4c64423ecaddb4,
+            0xbeb232927f7fb26,
+            0x30f94df6f83a3dc2,
+            0xaeedd424d780f388,
+            0x6cc402dd594bbeb,
+        ],
+    },
+    Fq {
+        l: [
+            0xd41f761151b23f8f,
+            0x32a92465435719b3,
+            0x64f436e888c62cb9,
+            0xdf70a9a1f757c6e4,
+            0x6933a38d5b594c81,
+            0xc6f7f7237b46606,
+        ],
+    },
+    Fq {
+        l: [
+            0x693c08747876c8f7,
+            0x22c9850bf9cf80f0,
+            0x8e9071dab950c124,
+            0x89bc62d61c7baf23,
+            0xbc6be2d8dad57c23,
+            0x17916987aa14a122,
+        ],
+    },
+    Fq {
+        l: [
+            0x1be3ff439c1316fd,
+            0x9965243a7571dfa7,
+            0xc7f7f62962f5cd81,
+            0x32c6aa9af394361c,
+            0xbbc2ee18e1c227f4,
+            0xc102cbac531bb34,
+        ],
+    },
+    Fq {
+        l: [
+            0x997614c97bacbf07,
+            0x61f86372b99192c0,
+            0x5b8c95fc14353fc3,
+            0xca2b066c2a87492f,
+            0x16178f5bbf698711,
+            0x12a6dcd7f0f4e0e8,
+        ],
+    },
+    Fq {
+        l: [
+            0x760900000002fffd,
+            0xebf4000bc40c0002,
+            0x5f48985753c758ba,
+            0x77ce585370525745,
+            0x5c071a97a256ec6d,
+            0x15f65ec3fa80e493,
+        ],
+    },
+];
+pub global ISO_YNUM: [Fq; 16] = [
+    Fq {
+        l: [
+            0x2b567ff3e2837267,
+            0x1d4d9e57b958a767,
+            0xce028fea04bd7373,
+            0xcc31a30a0b6cd3df,
+            0x7d7b18a682692693,
+            0xd300744d42a0310,
+        ],
+    },
+    Fq {
+        l: [
+            0x99c2555fa542493f,
+            0xfe7f53cc4874f878,
+            0x5df0608b8f97608a,
+            0x14e03832052b49c8,
+            0x706326a6957dd5a4,
+            0xa8dadd9c2414555,
+        ],
+    },
+    Fq {
+        l: [
+            0x13d942922a5cf63a,
+            0x357e33e36e261e7d,
+            0xcf05a27c8456088d,
+            0xbd1de7ba50f0,
+            0x83d0c7532f8c1fde,
+            0x13f70bf38bbf2905,
+        ],
+    },
+    Fq {
+        l: [
+            0x5c57fd95bfafbdbb,
+            0x28a359a65e541707,
+            0x3983ceb4f6360b6d,
+            0xafe19ff6f97e6d53,
+            0xb3468f4550192bf7,
+            0xbb6cde49d8ba257,
+        ],
+    },
+    Fq {
+        l: [
+            0x590b62c7ff8a513f,
+            0x314b4ce372cacefd,
+            0x6bef32ce94b8a800,
+            0x6ddf84a095713d5f,
+            0x64eace4cb0982191,
+            0x386213c651b888d,
+        ],
+    },
+    Fq {
+        l: [
+            0xa5310a31111bbcdd,
+            0xa14ac0f5da148982,
+            0xf9ad9cc95423d2e9,
+            0xaa6ec095283ee4a7,
+            0xcf5b1f022e1c9107,
+            0x1fddf5aed881793,
+        ],
+    },
+    Fq {
+        l: [
+            0x65a572b0d7a7d950,
+            0xe25c2d8183473a19,
+            0xc2fcebe7cb877dbd,
+            0x5b2d36c769a89b0,
+            0xba12961be86e9efb,
+            0x7eb1b29c1dfde1f,
+        ],
+    },
+    Fq {
+        l: [
+            0x93e09572f7c4cd24,
+            0x364e929076795091,
+            0x8569467e68af51b5,
+            0xa47da89439f5340f,
+            0xf4fa918082e44d64,
+            0xad52ba3e6695a79,
+        ],
+    },
+    Fq {
+        l: [
+            0x911429844e0d5f54,
+            0xd03f51a3516bb233,
+            0x3d587e5640536e66,
+            0xfa86d2a3a9a73482,
+            0xa90ed5adf1ed5537,
+            0x149c9c326a5e7393,
+        ],
+    },
+    Fq {
+        l: [
+            0x462bbeb03c12921a,
+            0xdc9af5fa0a274a17,
+            0x9a558ebde836ebed,
+            0x649ef8f11a4fae46,
+            0x8100e1652b3cdc62,
+            0x1862bd62c291dacb,
+        ],
+    },
+    Fq {
+        l: [
+            0x5c9b8ca89f12c26,
+            0x194160fa9b9ac4f,
+            0x6a643d5a6879fa2c,
+            0x14665bdd8846e19d,
+            0xbb1d0d53af3ff6bf,
+            0x12c7e1c3b28962e5,
+        ],
+    },
+    Fq {
+        l: [
+            0xb55ebf900b8a3e17,
+            0xfedc77ec1a9201c4,
+            0x1f07db10ea1a4df4,
+            0xdfbd15dc41a594d,
+            0x389547f2334a5391,
+            0x2419f98165871a4,
+        ],
+    },
+    Fq {
+        l: [
+            0xb416af000745fc20,
+            0x8e563e9d1ea6d0f5,
+            0x7c763e17763a0652,
+            0x1458ef0159ebbef,
+            0x8346fe421f96bb13,
+            0xd2d7b829ce324d2,
+        ],
+    },
+    Fq {
+        l: [
+            0x93096bb538d64615,
+            0x6f2a2619951d823a,
+            0x8f66b3ea59514fa4,
+            0xf563e63704f7092f,
+            0x724b136c4cf2d9fa,
+            0x46959cfcfd0bf49,
+        ],
+    },
+    Fq {
+        l: [
+            0xea748d4b6e405346,
+            0x91e9079c2c02d58f,
+            0x41064965946d9b59,
+            0xa06731f1d2bbe1ee,
+            0x7f897e267a33f1b,
+            0x1017290919210e5f,
+        ],
+    },
+    Fq {
+        l: [
+            0x872aa6c17d985097,
+            0xeecc53161264562a,
+            0x7afe37afff55002,
+            0x54759078e5be6838,
+            0xc4b92d15db8acca8,
+            0x106d87d1b51d13b9,
+        ],
+    },
+];
+pub global ISO_YDEN: [Fq; 16] = [
+    Fq {
+        l: [
+            0xeb6c359d47e52b1c,
+            0x18ef5f8a10634d60,
+            0xddfa71a0889d5b7e,
+            0x723e71dcc5fc1323,
+            0x52f45700b70d5c69,
+            0xa8b981ee47691f1,
+        ],
+    },
+    Fq {
+        l: [
+            0x616a3c4f5535b9fb,
+            0x6f5f037395dbd911,
+            0xf25f4cc5e35c65da,
+            0x3e50dffea3c62658,
+            0x6a33dca523560776,
+            0xfadeff77b6bfe3e,
+        ],
+    },
+    Fq {
+        l: [
+            0x2be9b66df470059c,
+            0x24a2c159a3d36742,
+            0x115dbe7ad10c2a37,
+            0xb6634a652ee5884d,
+            0x4fe8bb2b8d81af4,
+            0x1c2a7a256fe9c41,
+        ],
+    },
+    Fq {
+        l: [
+            0xf27bf8ef3b75a386,
+            0x898b367476c9073f,
+            0x24482e6b8c2f4e5f,
+            0xc8e0bbd6fe110806,
+            0x59b0c17f7631448a,
+            0x11037cd58b3dbfbd,
+        ],
+    },
+    Fq {
+        l: [
+            0x31c7912ea267eec6,
+            0x1dbf6f1c5fcdb700,
+            0xd30d4fe3ba86fdb1,
+            0x3cae528fbee9a2a4,
+            0xb1cce69b6aa9ad9a,
+            0x44393bb632d94fb,
+        ],
+    },
+    Fq {
+        l: [
+            0xc66ef6efeeb5c7e8,
+            0x9824c289dd72bb55,
+            0x71b1a4d2f119981d,
+            0x104fc1aafb0919cc,
+            0xe49df01d942a628,
+            0x96c3a09773272d4,
+        ],
+    },
+    Fq {
+        l: [
+            0x9abc11eb5fadeff4,
+            0x32dca50a885728f0,
+            0xfb1fa3721569734c,
+            0xc4b76271ea6506b3,
+            0xd466a75599ce728e,
+            0xc81d4645f4cb6ed,
+        ],
+    },
+    Fq {
+        l: [
+            0x4199f10e5b8be45b,
+            0xda64e495b1e87930,
+            0xcb353efe9b33e4ff,
+            0x9e9efb24aa6424c6,
+            0xf08d33680a237465,
+            0xd3378023e4c7406,
+        ],
+    },
+    Fq {
+        l: [
+            0x7eb4ae92ec74d3a5,
+            0xc341b4aa9fac3497,
+            0x5be603899e907687,
+            0x3bfd9cca75cbdeb,
+            0x564c2935a96bfa93,
+            0xef3c33371e2fdb5,
+        ],
+    },
+    Fq {
+        l: [
+            0x7ee91fd449f6ac2e,
+            0xe5d5bd5cb9357a30,
+            0x773a8ca5196b1380,
+            0xd0fda172174ed023,
+            0x6cb95e0fa776aead,
+            0xd22d5a40cec7cff,
+        ],
+    },
+    Fq {
+        l: [
+            0xf727e09285fd8519,
+            0xdc9d55a83017897b,
+            0x7549d8bd057894ae,
+            0x178419613d90d8f8,
+            0xfce95ebdeb5b490a,
+            0x467ffaef23fc49e,
+        ],
+    },
+    Fq {
+        l: [
+            0xc1769e6a7c385f1b,
+            0x79bc930deac01c03,
+            0x5461c75a23ede3b5,
+            0x6e20829e5c230c45,
+            0x828e0f1e772a53cd,
+            0x116aefa749127bff,
+        ],
+    },
+    Fq {
+        l: [
+            0x101c10bf2744c10a,
+            0xbbf18d053a6a3154,
+            0xa0ecf39ef026f602,
+            0xfc009d4996dc5153,
+            0xb9000209d5bd08d3,
+            0x189e5fe4470cd73c,
+        ],
+    },
+    Fq {
+        l: [
+            0x7ebd546ca1575ed2,
+            0xe47d5a981d081b55,
+            0x57b2b625b6d4ca21,
+            0xb0a1ba04228520cc,
+            0x98738983c2107ff3,
+            0x13dddbc4799d81d6,
+        ],
+    },
+    Fq {
+        l: [
+            0x9319f2e39834935,
+            0x39e952cbdb05c21,
+            0x55ba77a9a2f76493,
+            0xfd04e3dfc6086467,
+            0xfb95832e7d78742e,
+            0xef9c24eccaf5e0e,
+        ],
+    },
+    Fq {
+        l: [
+            0x760900000002fffd,
+            0xebf4000bc40c0002,
+            0x5f48985753c758ba,
+            0x77ce585370525745,
+            0x5c071a97a256ec6d,
+            0x15f65ec3fa80e493,
+        ],
+    },
+];
+pub global G2_X: Fp2 = Fp2 {
+    c0: Fq {
+        l: [
+            0xf5f28fa202940a10,
+            0xb3f5fb2687b4961a,
+            0xa1a893b53e2ae580,
+            0x9894999d1a3caee9,
+            0x6f67b7631863366b,
+            0x58191924350bcd7,
+        ],
+    },
+    c1: Fq {
+        l: [
+            0xa5a9c0759e23f606,
+            0xaaa0c59dbccd60c3,
+            0x3bb17e18e2867806,
+            0x1b1ab6cc8541b367,
+            0xc2b6ed0ef2158547,
+            0x11922a097360edf3,
+        ],
+    },
+};
+pub global G2_Y: Fp2 = Fp2 {
+    c0: Fq {
+        l: [
+            0x4c730af860494c4a,
+            0x597cfa1f5e369c5a,
+            0xe7e6856caa0a635a,
+            0xbbefb5e96e0d495f,
+            0x7d3a975f0ef25a2,
+            0x83fd8e7e80dae5,
+        ],
+    },
+    c1: Fq {
+        l: [
+            0xadc0fc92df64b05d,
+            0x18aa270a2b1461dc,
+            0x86adac6a3be4eba0,
+            0x79495c4ec93da33a,
+            0xe7175850a43ccaed,
+            0xb2bc2a163de1bf2,
+        ],
+    },
+};
+pub global FROB6_1: Fp2 = Fp2 {
+    c0: Fq { l: [0x0, 0x0, 0x0, 0x0, 0x0, 0x0] },
+    c1: Fq {
+        l: [
+            0xcd03c9e48671f071,
+            0x5dab22461fcda5d2,
+            0x587042afd3851b95,
+            0x8eb60ebe01bacb9e,
+            0x3f97d6e83d050d2,
+            0x18f0206554638741,
+        ],
+    },
+};
+pub global FROB6_2: Fp2 = Fp2 {
+    c0: Fq {
+        l: [
+            0x890dc9e4867545c3,
+            0x2af322533285a5d5,
+            0x50880866309b7e2c,
+            0xa20d1b8c7e881024,
+            0x14e4f04fe2db9068,
+            0x14e56d3f1564853a,
+        ],
+    },
+    c1: Fq { l: [0x0, 0x0, 0x0, 0x0, 0x0, 0x0] },
+};
+pub global FROB12_1: Fp2 = Fp2 {
+    c0: Fq {
+        l: [
+            0x7089552b319d465,
+            0xc6695f92b50a8313,
+            0x97e83cccd117228f,
+            0xa35baecab2dc29ee,
+            0x1ce393ea5daace4d,
+            0x8f2220fb0fb66eb,
+        ],
+    },
+    c1: Fq {
+        l: [
+            0xb2f66aad4ce5d646,
+            0x5842a06bfc497cec,
+            0xcf4895d42599d394,
+            0xc11b9cba40a8e8d0,
+            0x2e3813cbe5a0de89,
+            0x110eefda88847faf,
+        ],
+    },
+};

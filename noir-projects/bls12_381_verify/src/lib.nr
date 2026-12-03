@@ -16,8 +16,8 @@ use tower::Fp2;
 
 // DST for min-sig BLS: "BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_NUL_".
 global DST: [u8; 43] = [
-    66, 76, 83, 95, 83, 73, 71, 95, 66, 76, 83, 49, 50, 51, 56, 49, 71, 49, 95, 88, 77, 68, 58,
-    83, 72, 65, 45, 50, 53, 54, 95, 83, 83, 87, 85, 95, 82, 79, 95, 78, 85, 76, 95,
+    66, 76, 83, 95, 83, 73, 71, 95, 66, 76, 83, 49, 50, 51, 56, 49, 71, 49, 95, 88, 77, 68, 58, 83, 72, 65, 45, 50, 53,
+    54, 95, 83, 83, 87, 85, 95, 82, 79, 95, 78, 85, 76, 95,
 ];
 
 unconstrained fn fq_at<let N: u32>(b: [u8; N], at: u32) -> (bool, Fq) {
@@ -32,8 +32,7 @@ unconstrained fn fq_at<let N: u32>(b: [u8; N], at: u32) -> (bool, Fq) {
 unconstrained fn parse_g1(b: [u8; 96]) -> (bool, Fq, Fq) {
     let (ox, x) = fq_at(b, 0);
     let (oy, y) = fq_at(b, 48);
-    let ok = ox & oy & on_curve(x, y, FOUR)
-        & Jac::from_affine(x, y).mul_scalar(R_ORDER, 255).is_infinity();
+    let ok = ox & oy & on_curve(x, y, FOUR) & Jac::from_affine(x, y).mul_scalar(R_ORDER, 255).is_infinity();
     (ok, x, y)
 }
 
@@ -45,8 +44,7 @@ unconstrained fn parse_g2(b: [u8; 192]) -> (bool, Fp2, Fp2) {
     let (e, y0) = fq_at(b, 144);
     let x = Fp2 { c0: x0, c1: x1 };
     let y = Fp2 { c0: y0, c1: y1 };
-    let ok = a & c & d & e & on_curve(x, y, FOUR_XI)
-        & Jac::from_affine(x, y).mul_scalar(R_ORDER, 255).is_infinity();
+    let ok = a & c & d & e & on_curve(x, y, FOUR_XI) & Jac::from_affine(x, y).mul_scalar(R_ORDER, 255).is_infinity();
     (ok, x, y)
 }
 

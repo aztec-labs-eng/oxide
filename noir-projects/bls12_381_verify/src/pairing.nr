@@ -69,10 +69,7 @@ fn add_step(r: G2J, qx: Fp2, qy: Fp2) -> (G2J, Line) {
 fn mul_line(f: Fp12, l: Line, px: Fq, py: Fq) -> Fp12 {
     let (a, b, c) = l;
     let z = Fp2::zero();
-    let sparse = Fp12 {
-        c0: Fp6 { c0: c, c1: b.scale(px), c2: z },
-        c1: Fp6 { c0: z, c1: a.scale(py), c2: z },
-    };
+    let sparse = Fp12 { c0: Fp6 { c0: c, c1: b.scale(px), c2: z }, c1: Fp6 { c0: z, c1: a.scale(py), c2: z } };
     f * sparse
 }
 
