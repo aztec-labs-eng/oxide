@@ -17,6 +17,7 @@ import {
   deployProverSubsidy,
   deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
+  deployVerifiedPortalFactory,
 } from '@oxide/l1-contracts';
 import { publishAndLockOxideToken } from '@oxide/oxide-client/token.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
@@ -136,7 +137,7 @@ export class PortalFactory {
     },
   ) {}
 
-  /** Every portal `deployPortal` has produced so far, in deployment order. */
+  /** Every portal that `deployPortal` and `deployVerifiedPortal` have produced so far, in deployment order. */
   get portals(): readonly Portal[] {
     return this._portals;
   }
@@ -206,7 +207,7 @@ export class PortalFactory {
     }
     const { context } = this.rollupSetup;
     const { logger } = context;
-    const { l1Client, rollupVersion } = context.deployL1ContractsValues;
+    const { l1Client } = context.deployL1ContractsValues;
     const deployer = context.accounts[deployerIndex];
 
     let token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
@@ -228,31 +229,92 @@ export class PortalFactory {
     if (!version) {
       throw new Error('The version portal was not deployed by this PortalFactory.');
     }
-    const { teeRegistry } = version.l1;
-    const portalFactory = version.factory;
-    const owner = EthAddress.fromString(l1Client.account.address);
     const portalArgs = {
       underlying: EthAddress.fromString(token.address),
       txAmountCap: TX_AMOUNT_CAP,
       rate,
       globalLimit,
     };
+    return this.deployIntoVersion(version, version.factory, portalArgs, token, mintAmount, deployer, {
+      name: 'OxideToken',
+      symbol: 'ATK',
+    });
+  }
 
-    logger.info('Publishing the L2 OxideTokenContract for the predicted L1 portal');
+  /**
+   * Deploys a verified portal into the version of `base`, through a new `VerifiedPortalFactory` of that version. The
+   * portal uses the underlying token of `base`, and accepts only the authorizations that `depositAuth` sends.
+   */
+  async deployVerifiedPortal(
+    base: Portal,
+    { depositAuth, owner }: { depositAuth: AztecAddress; owner: AztecAddress },
+  ): Promise<Portal> {
+    const version = this.versions.get(base);
+    if (!version) {
+      throw new Error('The base portal was not deployed by this PortalFactory.');
+    }
+    const { l1Client, rollupVersion, l1ContractAddresses } = this.rollupSetup.context.deployL1ContractsValues;
+    const portalFactory = await deployVerifiedPortalFactory(l1Client, {
+      owner: EthAddress.fromString(l1Client.account.address),
+      teeRegistry: version.l1.teeRegistry.address,
+      registry: l1ContractAddresses.registryAddress,
+      rollupVersion: BigInt(rollupVersion),
+      verifiers: {
+        frozenNotes: version.l1.frozenNotesRefundVerifierAddress,
+        frozenDeposits: version.l1.frozenDepositsRefundVerifierAddress,
+        unprocessedDeposit: version.l1.unprocessedDepositRefundVerifierAddress,
+      },
+    });
+    const portalArgs = {
+      underlying: EthAddress.fromString(base.token.address),
+      txAmountCap: TX_AMOUNT_CAP,
+      depositAuth,
+    };
+    return this.deployIntoVersion(version, portalFactory, portalArgs, base.token, 0n, owner, {
+      name: 'VerifiedOxideToken',
+      symbol: 'VATK',
+    });
+  }
+
+  /**
+   * Publishes the L2 token for the portal address that `portalFactory` predicts, deploys the portal into `version`,
+   * links the TEE signer of the version to the portal, and approves the portal to spend `mintAmount` of `token`.
+   */
+  private async deployIntoVersion<Args>(
+    version: PortalVersion,
+    portalFactory: {
+      predictPortalAddress(args: Args): Promise<EthAddress>;
+      deployPortal(
+        args: Args,
+        l2Token: AztecAddress,
+        options: { waitForReceipt: true },
+      ): Promise<{ portal: OxidePortalContract }>;
+    },
+    portalArgs: Args,
+    token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>,
+    mintAmount: bigint,
+    deployer: AztecAddress,
+    { name, symbol }: { name: string; symbol: string },
+  ): Promise<Portal> {
+    const { context } = this.rollupSetup;
+    const { logger } = context;
+    const { l1Client, rollupVersion } = context.deployL1ContractsValues;
+    const { teeRegistry } = version.l1;
+    const owner = EthAddress.fromString(l1Client.account.address);
+
+    logger.info(`Publishing the L2 ${name} for the predicted L1 portal`);
     const immutables = {
       portal: await portalFactory.predictPortalAddress(portalArgs),
       teeRegistry: teeRegistry.address,
-      name: 'OxideToken',
-      symbol: 'ATK',
+      name,
+      symbol,
       decimals: 18,
       maxNoteAmount: TX_AMOUNT_CAP,
     };
     const contract = await publishAndLockOxideToken(context.wallet, immutables, deployer);
-    logger.info(`OxideTokenContract published at ${contract.address}`);
+    logger.info(`${name} published at ${contract.address}`);
 
-    const { portal } = await portalFactory.deployPortal(portalArgs, contract.address, {
-      waitForReceipt: true,
-    });
+    const { portal } = await portalFactory.deployPortal(portalArgs, contract.address, { waitForReceipt: true });
     logger.info(`Deployed portal: ${portal.address}`);
 
     const proverSubsidyAddress = await deployProverSubsidy(l1Client, owner, portal.address);
