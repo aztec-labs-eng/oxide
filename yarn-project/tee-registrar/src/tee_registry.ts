@@ -3,7 +3,7 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { ethAddressFromBlsPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 
 import {
   type Address,
@@ -206,7 +206,7 @@ export class TeeRegistryAdapter implements RegistryPort {
   ): Promise<L1Registration> {
     const { attestationTbs, signature } = decodeAttestationTbs(attestation.attestation);
     const u = attestation.userData;
-    const teeAddress = ethAddressFromSecpPublicKey({ x: u.publicKeyX, y: u.publicKeyY }).toString();
+    const teeAddress = ethAddressFromBlsPublicKey({ x: u.publicKeyX, y: u.publicKeyY }).toString();
     const data = encodeFunctionData({
       abi: TeeRegistryAbi,
       functionName: 'registerTee',

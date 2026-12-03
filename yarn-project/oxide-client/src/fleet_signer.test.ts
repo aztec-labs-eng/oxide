@@ -10,7 +10,7 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import type { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import type { TEEKeys } from '@oxide/l1-contracts/tee_registry.js';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { ethAddressFromBlsPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import {
   decodeRequest,
   encodeEncryptedResponse,
@@ -123,7 +123,7 @@ let fleet: FakeFleet;
 const healthyFleet = (kind: Kind): Reply => (kind === 'attestation' ? { result: attestation } : {});
 
 const addressOf = ({ userData }: AttestationData) =>
-  ethAddressFromSecpPublicKey({ x: userData.publicKeyX, y: userData.publicKeyY });
+  ethAddressFromBlsPublicKey({ x: userData.publicKeyX, y: userData.publicKeyY });
 
 const keysOf = ({ userData }: AttestationData): TEEKeys => ({
   pubKeyX: userData.publicKeyX,

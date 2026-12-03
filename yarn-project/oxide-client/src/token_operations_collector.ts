@@ -16,7 +16,7 @@ import {
   WITHDRAWAL_EFFECT_TYPE,
 } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type {
-  K1NoteSignature,
+  BlsNoteSignature,
   NoteData,
   OutboxWithdrawal,
   SpendValidationData,
@@ -57,7 +57,7 @@ export interface NullificationEffectData {
   provenNoteHash: Fr;
   metadataStage: number;
   metadataMaybeNoteNonce: Fr;
-  signature: K1NoteSignature;
+  signature: BlsNoteSignature;
   /**
    * Hash of the tx that created the note being nullified. Recorded by the recipient's
    * `note_handler` during sync (see oxide_token_contract/src/delivery.nr) and read

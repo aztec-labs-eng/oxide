@@ -47,7 +47,7 @@ import {
   FrozenDepositsRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
   FrozenNotesRefundFinalizationOutput,
-  type K1NoteSignature,
+  type BlsNoteSignature,
   type OutboxWithdrawal,
   P256PublicKey,
   PortalDomain,
@@ -85,15 +85,15 @@ import { verifyAndDecodeArchivedTxEffects, verifyAndDecodeTxEffectsAtAnchor } fr
  * 128-bit halves (high = bytes 0..16, low = bytes 16..32, big-endian); the corresponding Noir
  * struct deserialises these four fields as `Signature { s_lo, s_hi, r_lo, r_hi }`.
  */
-export function k1SignatureToK1NoteSignature(signature: { r: Buffer32; s: Buffer32 }): K1NoteSignature {
+export function k1SignatureToBlsNoteSignature(signature: { r: Buffer32; s: Buffer32 }): BlsNoteSignature {
   const { hi: rHi, lo: rLo } = splitSecpCoord(signature.r);
   const { hi: sHi, lo: sLo } = splitSecpCoord(signature.s);
   return { rHi, rLo, sHi, sLo };
 }
 
-/** Inverse of `k1SignatureToK1NoteSignature`: reassemble the `(r, s)` 32-byte halves from the
+/** Inverse of `k1SignatureToBlsNoteSignature`: reassemble the `(r, s)` 32-byte halves from the
  *  field-pair shape (e.g. when reading a withdrawal signature back from recovery data). */
-export function k1NoteSignatureToRS(sig: K1NoteSignature): { r: Buffer32; s: Buffer32 } {
+export function k1NoteSignatureToRS(sig: BlsNoteSignature): { r: Buffer32; s: Buffer32 } {
   return { r: joinHalves(sig.rHi, sig.rLo), s: joinHalves(sig.sHi, sig.sLo) };
 }
 
@@ -106,7 +106,7 @@ function joinHalves(hi: Fr, lo: Fr): Buffer32 {
 /** Verify an ECDSA secp256k1 signature against a 32-byte digest under the given uncompressed
  *  pubkey. The equivalent constrained check happens inside Noir via
  *  `k1_verify::safe_verify_signature`. */
-function verifyK1NoteSignature(signature: K1NoteSignature, digest: Fr, publicKey: SecpPublicKey): boolean {
+function verifyBlsNoteSignature(signature: BlsNoteSignature, digest: Fr, publicKey: SecpPublicKey): boolean {
   const { r, s } = k1NoteSignatureToRS(signature);
   const rs = Buffer.concat([r.toBuffer(), s.toBuffer()]);
   const pub = Buffer.concat([Buffer.from([0x04]), publicKey.x.toBuffer(), publicKey.y.toBuffer()]);
@@ -427,7 +427,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
         withdrawalMessageHashes: creationWithdrawalMessageHashes,
       });
       const publicKey = creationMetadata.publicKey();
-      if (!verifyK1NoteSignature(spend.signature, digest, publicKey)) {
+      if (!verifyBlsNoteSignature(spend.signature, digest, publicKey)) {
         throw new Error(`Signature verification failed for note ${siloedNoteHash}`);
       }
 
@@ -539,9 +539,9 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
   }
 
   // Sign a digest. The signature will be verified on L2.
-  private signForL2(digest: Fr): K1NoteSignature {
+  private signForL2(digest: Fr): BlsNoteSignature {
     const ethSig = this.ecdsaSigner.sign(Buffer32.fromBuffer(digest.toBuffer()));
-    return k1SignatureToK1NoteSignature(ethSig);
+    return k1SignatureToBlsNoteSignature(ethSig);
   }
 
   public async signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
@@ -603,7 +603,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
    * 1. At creation the withdrawal was signed by a legitimate TEE,
    * 2. the withdrawal message was included in a tx effect that was included in the archiveRoot we anchor to.
    *
-   * TODO: Come up with unique names for the 2 kinds of TEE withdrawal signatures and rename `verifyK1NoteSignature`.
+   * TODO: Come up with unique names for the 2 kinds of TEE withdrawal signatures and rename `verifyBlsNoteSignature`.
    */
   public async signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
     const { messageHash } = input;
@@ -646,7 +646,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       messageHash,
     });
     const publicKey = creationMetadata.publicKey();
-    if (!verifyK1NoteSignature(input.withdrawalSignature, digest, publicKey)) {
+    if (!verifyBlsNoteSignature(input.withdrawalSignature, digest, publicKey)) {
       throw new Error(`Signature verification failed for withdrawal ${messageHash}`);
     }
 

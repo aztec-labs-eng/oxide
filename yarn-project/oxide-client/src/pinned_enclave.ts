@@ -2,7 +2,7 @@ import { EthAddress } from '@aztec-labs/stdlib/block';
 import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { ethAddressFromBlsPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import {
   type RpcMethod,
   type RpcParams,
@@ -75,7 +75,7 @@ export class PinnedEnclave implements RegisteredTeeSigner, EnclaveIdentity {
   }
 
   get ethAddress(): EthAddress {
-    return ethAddressFromSecpPublicKey(this.publicKey);
+    return ethAddressFromBlsPublicKey(this.publicKey);
   }
 
   get encryptionPublicKey(): P256PublicKey {

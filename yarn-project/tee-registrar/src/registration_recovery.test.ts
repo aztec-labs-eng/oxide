@@ -1,6 +1,6 @@
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { ethAddressFromBlsPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 
 import {
   ConditionalCheckFailedException,
@@ -76,7 +76,7 @@ function fleet() {
     let lapseAfterJournal = false;
     const attestationTimeMs = now - 1000;
     const userData = { publicKeyX: key(n), publicKeyY: key(n + 1), encPubKeyX: key(n + 2), encPubKeyY: key(n + 3) };
-    const teeAddress = ethAddressFromSecpPublicKey({ x: userData.publicKeyX, y: userData.publicKeyY }).toString();
+    const teeAddress = ethAddressFromBlsPublicKey({ x: userData.publicKeyX, y: userData.publicKeyY }).toString();
     const attestation = { attestation: document, userData };
     const lock = new L1SenderLock(
       db as unknown as DynamoDBClient,

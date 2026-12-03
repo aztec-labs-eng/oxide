@@ -2,7 +2,7 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { MAX_PRIVATE_LOGS_PER_TX } from '@aztec-labs/constants';
 
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
-import { type SignTokenOperationOutput, type TokenOperation, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
+import { type SignTokenOperationOutput, type TokenOperation, ZERO_BLS_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
 import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 import { type WithdrawalRecoveryData, chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
@@ -18,7 +18,7 @@ export function buildSimulationFinalizationData(op: WithdrawOperation): Withdraw
     amount: op.amount,
     proverTip: op.proverTip,
     randomness: Fr.ZERO,
-    withdrawalSignature: ZERO_K1_NOTE_SIGNATURE,
+    withdrawalSignature: ZERO_BLS_NOTE_SIGNATURE,
     userPayload: op.userPayload,
   };
 }

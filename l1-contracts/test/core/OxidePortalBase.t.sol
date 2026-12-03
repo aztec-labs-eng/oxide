@@ -23,6 +23,7 @@ import {MockNitroValidator} from "@test/fixtures/MockNitroValidator.sol";
 import {MockOutbox} from "@test/fixtures/MockOutbox.sol";
 import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
+import {BlsTestSigner} from "@test/fixtures/BlsTestSigner.sol";
 
 abstract contract OxidePortalBase is Test {
   bytes32 public pendingL2Token = L2_TOKEN;
@@ -59,14 +60,7 @@ abstract contract OxidePortalBase is Test {
   address internal constant PROCESSOR = address(0x9120);
 
   uint256 internal constant TEST_TEE_PK = 0xA11;
-  address internal constant TEST_TEE_SIGNER = 0x563Bd9e11d18b6eA60c2f159F8D3062d30E8039e;
 
-  bytes32 internal constant TEST_TEE_PUBLIC_KEY_X =
-    bytes32(0xf079ac6591f2736317e9e0ab6a723e25e29950c7a02a66bc96c4ae68044f42f5);
-  bytes32 internal constant TEST_TEE_PUBLIC_KEY_Y =
-    bytes32(0xea87d1bfc99f43744acc3ca0214a1ef7490186d03d92456224981469c432dfc5);
-  bytes internal constant TEST_TEE_PUBLIC_KEY =
-    hex"f079ac6591f2736317e9e0ab6a723e25e29950c7a02a66bc96c4ae68044f42f5ea87d1bfc99f43744acc3ca0214a1ef7490186d03d92456224981469c432dfc5";
   bytes32 internal constant TEST_ENC_PUB_KEY_X =
     bytes32(0xee9569836aa098c9a8cd87b6f27437ab7736022da38902400371a286f0a667f5);
   bytes32 internal constant TEST_ENC_PUB_KEY_Y =
@@ -177,7 +171,7 @@ abstract contract OxidePortalBase is Test {
   }
 
   modifier givenTeeIsRegistered(string memory) {
-    teeSigner = TEST_TEE_SIGNER;
+    teeSigner = BlsTestSigner.teeAddress(TEST_TEE_PK);
     teePk = TEST_TEE_PK;
     _registerSigner();
     _;
@@ -203,23 +197,21 @@ abstract contract OxidePortalBase is Test {
   }
 
   function _registerSigner() internal {
-    bytes32 userData =
-      _registrationUserData(TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y);
+    bytes memory teePubKey = BlsTestSigner.pubKey(TEST_TEE_PK);
+    bytes32 userData = _registrationUserData(teePubKey, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y);
 
     bytes memory attestationTbs = bytes.concat(TEST_TEE_PCR0, abi.encodePacked(userData));
 
     nitroValidator.setRegistrationPtrs(uint64(block.timestamp * 1000), 0, 48);
-    teeRegistry.registerTee(
-      attestationTbs, hex"1234", TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y
-    );
+    teeRegistry.registerTee(attestationTbs, hex"1234", teePubKey, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y);
   }
 
-  function _registrationUserData(bytes32 _pubKeyX, bytes32 _pubKeyY, bytes32 _encPubKeyX, bytes32 _encPubKeyY)
+  function _registrationUserData(bytes memory _pubKey, bytes32 _encPubKeyX, bytes32 _encPubKeyY)
     internal
     pure
     returns (bytes32)
   {
-    return sha256(abi.encodePacked(bytes12("oxide-tee/v1"), _pubKeyX, _pubKeyY, _encPubKeyX, _encPubKeyY));
+    return sha256(abi.encodePacked(bytes12("oxide-tee/v2"), _pubKey, _encPubKeyX, _encPubKeyY));
   }
 
   function _setCheckpoint(uint256 _epochNumber) internal {
@@ -571,9 +563,8 @@ abstract contract OxidePortalBase is Test {
     return sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND, _publicInputs));
   }
 
-  function _signTee(uint256 _pk, bytes32 _digest) internal pure returns (bytes memory) {
-    (uint8 v, bytes32 r, bytes32 s) = vm.sign(_pk, _digest);
-    return abi.encodePacked(r, s, v);
+  function _signTee(uint256 _pk, bytes32 _digest) internal view returns (bytes memory) {
+    return BlsTestSigner.sign(_pk, _digest);
   }
 
   function _dummyPath() internal pure returns (bytes32[] memory path) {

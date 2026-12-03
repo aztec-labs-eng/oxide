@@ -43,7 +43,7 @@ import {
 import {
   type FrozenDepositsRefundFinalizationInput,
   type FrozenNotesRefundFinalizationInput,
-  type K1NoteSignature,
+  type BlsNoteSignature,
   type NoteData,
   type OutboxWithdrawal,
   type PortalDomain,
@@ -1184,7 +1184,7 @@ function depositAnchorBlockHeader(
   });
 }
 
-function verifiesK1Signature(signature: K1NoteSignature, digest: Fr, publicKey: SecpPublicKey): boolean {
+function verifiesK1Signature(signature: BlsNoteSignature, digest: Fr, publicKey: SecpPublicKey): boolean {
   const { r, s } = k1NoteSignatureToRS(signature);
   const rs = Buffer.concat([r.toBuffer(), s.toBuffer()]);
   const uncompressedPublicKey = Buffer.concat([Buffer.from([0x04]), publicKey.x.toBuffer(), publicKey.y.toBuffer()]);

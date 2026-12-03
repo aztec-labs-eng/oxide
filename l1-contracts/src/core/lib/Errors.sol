@@ -47,6 +47,9 @@ library Errors {
 
   error TEERegistration__ZeroTEE();
   error TEERegistration__OffCurveTEEPubKey();
+  error BlsSignature__InvalidLength();
+  error BlsSignature__InvalidSignature();
+  error BlsSignature__PrecompileFailed();
   error TEERegistration__AlreadyRegistered();
   error TEERegistration__ZeroTEEPcr0Hash();
   error TEERegistration__DebugModeTEEPcr0Hash();

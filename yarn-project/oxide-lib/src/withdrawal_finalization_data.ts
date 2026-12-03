@@ -3,7 +3,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { BufferReader } from '@aztec-labs/foundation/serialize';
 
 import { getUserPayloadHash, getWithdrawContentHash } from './content_hash.js';
-import type { K1NoteSignature, OutboxWithdrawal } from './types.js';
+import type { BlsNoteSignature, OutboxWithdrawal } from './types.js';
 
 /**
  * The preimage of the withdrawal message and the TEE signature from the initiation. The L2 to L1 message content is
@@ -17,7 +17,7 @@ export interface WithdrawalFinalizationData {
   proverTip: bigint;
   randomness: Fr;
   /** The TEE signature of the withdrawal, from the initiation. */
-  withdrawalSignature: K1NoteSignature;
+  withdrawalSignature: BlsNoteSignature;
   userPayload: Buffer;
 }
 

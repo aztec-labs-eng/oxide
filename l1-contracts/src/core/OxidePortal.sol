@@ -11,7 +11,6 @@ import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
-import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {Caps} from "./Caps.sol";
 import {IOxidePortal} from "./interfaces/IOxidePortal.sol";
 import {IPortalFactory} from "./interfaces/IPortalFactory.sol";
@@ -19,6 +18,7 @@ import {ProverClaimLib} from "./lib/ProverClaimLib.sol";
 import {IProverSubsidy} from "@core/interfaces/IProverSubsidy.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
+import {BlsSignatureLib} from "@core/lib/BlsSignatureLib.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
@@ -238,7 +238,7 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
 
     bytes32 finalDigest =
       sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, address(TEE_REGISTRY), publicInputs));
-    address signer = ECDSA.recover(finalDigest, _args.teeSignature);
+    address signer = BlsSignatureLib.recoverSigner(finalDigest, _args.teeSignature);
     _assertTeeRegistered(signer);
 
     require(
@@ -289,7 +289,7 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
     }
 
     bytes32 finalDigest = sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_DEPOSITS_REFUND, publicInputs));
-    address signer = ECDSA.recover(finalDigest, _args.teeSignature);
+    address signer = BlsSignatureLib.recoverSigner(finalDigest, _args.teeSignature);
     _assertTeeRegistered(signer);
 
     require(
@@ -362,7 +362,7 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
   {
     bytes32 finalDigest =
       sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND, _publicInputs));
-    address signer = ECDSA.recover(finalDigest, _teeSignature);
+    address signer = BlsSignatureLib.recoverSigner(finalDigest, _teeSignature);
     _assertTeeRegistered(signer);
   }
 
@@ -466,7 +466,7 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
         _messageHash
       )
     );
-    address signer = ECDSA.recover(finalDigest, _teeSignature);
+    address signer = BlsSignatureLib.recoverSigner(finalDigest, _teeSignature);
     _assertTeeRegistered(signer);
   }
 }

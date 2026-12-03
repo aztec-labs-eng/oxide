@@ -2,7 +2,7 @@ import { EthAddress } from '@aztec-labs/stdlib/block';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { TeeRegistryContract } from '@oxide/l1-contracts/tee_registry.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { ethAddressFromBlsPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import type { RpcMethod, RpcParams, RpcResult } from '@oxide/oxide-lib/codec.js';
 import type {
   FrozenDepositsRefundFinalizationInput,
@@ -179,7 +179,7 @@ export async function verifyAndPin(
 ): Promise<PinnedEnclave> {
   const attestation = await fetchUnverifiedAttestation(url, timeouts.attestationMs, undefined, fetchFn);
   const { publicKeyX, publicKeyY, encPubKeyX, encPubKeyY } = attestation.userData;
-  const ethAddress = ethAddressFromSecpPublicKey({ x: publicKeyX, y: publicKeyY });
+  const ethAddress = ethAddressFromBlsPublicKey({ x: publicKeyX, y: publicKeyY });
 
   const portalDomain = await portal.getPortalDomain();
   const teeRegistry = new TeeRegistryContract(portal.client, portalDomain.teeRegistry);

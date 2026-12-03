@@ -12,7 +12,8 @@ import {
   PORTAL_CONSTANT_SECRET_HASH,
   TEE_REGISTRY_L2_RECIPIENT,
 } from './oxide_constants.gen.js';
-import type { PortalDomain, SecpPublicKey } from './types.js';
+import type { BlsPublicKey } from './bls.js';
+import type { PortalDomain } from './types.js';
 
 export async function computeSiloedNoteHash(args: {
   amount: bigint;
@@ -42,7 +43,7 @@ export async function computeNoteNullifier(
 
 export function computeSignerRegistrationMessageHash(
   portalDomain: Pick<PortalDomain, 'teeRegistry' | 'l1ChainId' | 'rollupVersion'>,
-  publicKey: SecpPublicKey,
+  publicKey: BlsPublicKey,
   leafIndex: Fr,
 ): Fr {
   return new L1ToL2Message(

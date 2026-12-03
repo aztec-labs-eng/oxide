@@ -7,8 +7,8 @@ import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
 import type { BlockHash } from '@aztec-labs/stdlib/block';
 import { Capsule } from '@aztec-labs/stdlib/tx';
 
-import type { K1NoteSignature } from '@oxide/oxide-lib/types.js';
-import { TEEMetadata, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
+import type { BlsNoteSignature } from '@oxide/oxide-lib/types.js';
+import { TEEMetadata, ZERO_BLS_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
 import { type WithdrawalRecoveryData, chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
 import type { RegisteredSignTokenOperationOutput } from './types.js';
@@ -31,7 +31,7 @@ export function buildSeedCapsule(contractAddress: AztecAddress): Capsule {
 export async function buildNoteSignatureCapsule(
   contractAddress: AztecAddress,
   noteRandomness: Fr,
-  signature: K1NoteSignature,
+  signature: BlsNoteSignature,
 ): Promise<Capsule> {
   const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, noteRandomness]);
   return new Capsule(contractAddress, slot, [signature.sLo, signature.sHi, signature.rLo, signature.rHi]);
@@ -44,12 +44,12 @@ export async function buildNoteSignatureCapsule(
 export function buildNoteSignatureCapsules(
   contractAddress: AztecAddress,
   notes: { createdNotes: { randomness: Fr }[]; squashedTransientNotes: { randomness: Fr }[] },
-  signatures: K1NoteSignature[],
+  signatures: BlsNoteSignature[],
 ): Promise<Capsule[]> {
   return Promise.all([
     ...notes.createdNotes.map((note, i) => buildNoteSignatureCapsule(contractAddress, note.randomness, signatures[i])),
     ...notes.squashedTransientNotes.map(note =>
-      buildNoteSignatureCapsule(contractAddress, note.randomness, ZERO_K1_NOTE_SIGNATURE),
+      buildNoteSignatureCapsule(contractAddress, note.randomness, ZERO_BLS_NOTE_SIGNATURE),
     ),
   ]);
 }
