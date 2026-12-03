@@ -84,7 +84,7 @@ export class EnclaveSession implements EnclaveDispatcher {
     }
     const params = await parseParams(method, rawParams);
     assertDisclosedDomainMatchesBlockHeader(disclosedDomain, method, params);
-    const signer = new LocalTeeSigner(this.material.signingKey, link, this.budget);
+    const signer = new LocalTeeSigner(this.material.signingKey, this.material.lmsKey, link, this.budget);
     return await signer[method](params as never);
   }
 }

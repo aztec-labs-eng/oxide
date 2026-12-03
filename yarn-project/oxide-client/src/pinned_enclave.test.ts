@@ -50,7 +50,7 @@ function makeSigner(keypair: EnclaveEncryptionKeypair): PinnedEnclave {
     attestation: Buffer.from('stub-attestation'),
     userData: {
       keys: encodeEnclaveKeys({
-        l1Signing: { x: Buffer32.ZERO, y: Buffer32.ZERO },
+        l1Signing: Buffer.concat([Buffer.from('0000000d00000007', 'hex'), Buffer.alloc(40)]),
         noteSigning: { x: Buffer32.ZERO, y: Buffer32.ZERO },
         encryption: keypair.publicKey,
       }),

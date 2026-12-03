@@ -5,6 +5,7 @@ import {CborElement, LibCborElement} from "@nitro-validator/CborDecode.sol";
 import {Errors} from "@core/lib/Errors.sol";
 import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
+import {LmsSignatureLib} from "@core/lib/LmsSignatureLib.sol";
 
 using LibCborElement for CborElement;
 
@@ -35,6 +36,8 @@ library TEERegistrationLib {
   bytes12 internal constant ATTESTATION_USER_DATA_DOMAIN = bytes12("oxide-tee/v2");
 
   bytes32 internal constant DEBUG_MODE_PCR0_HASH = 0xc980e59163ce244bb4bb6211f48c7b46f88a4f40943e84eb99bdc41e129bd293;
+
+  uint8 internal constant ENCLAVE_KEY_ALG_LMS_SHA256_M24_H20_W4 = 6;
 
   uint256 internal constant SECP256K1_KEY_LENGTH = 64;
 
@@ -108,7 +111,11 @@ library TEERegistrationLib {
   }
 
   function teeId(ITeeRegistry.EnclaveKey calldata _l1SigningKey) internal pure returns (bytes32) {
-    address tee = address(uint160(uint256(keccak256(_l1SigningKey.key))));
+    return teeIdOfKey(_l1SigningKey.key);
+  }
+
+  function teeIdOfKey(bytes memory _l1SigningKey) internal pure returns (bytes32) {
+    address tee = address(uint160(uint256(keccak256(_l1SigningKey))));
     require(tee != address(0), Errors.TEERegistration__ZeroTEE());
     return bytes32(uint256(uint160(tee)));
   }
@@ -128,6 +135,15 @@ library TEERegistrationLib {
         Errors.TEERegistration__UnsupportedKeyAlgorithm(_key.role, _key.algorithm)
       );
       require(_key.key.length == HPKE_P256_KEY_LENGTH, Errors.TEERegistration__InvalidKeyLength(_key.role));
+      return;
+    }
+    if (_key.role == OxideConstants.ENCLAVE_KEY_ROLE_L1_SIGNING) {
+      require(
+        _key.algorithm == ENCLAVE_KEY_ALG_LMS_SHA256_M24_H20_W4,
+        Errors.TEERegistration__UnsupportedKeyAlgorithm(_key.role, _key.algorithm)
+      );
+      require(_key.key.length == LmsSignatureLib.PUBLIC_KEY_LENGTH, Errors.TEERegistration__InvalidKeyLength(_key.role));
+      LmsSignatureLib.parsePublicKey(_key.key);
       return;
     }
     require(

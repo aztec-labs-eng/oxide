@@ -22,8 +22,12 @@ export class SignatureBudget {
   }
 
   /** Draws the effective limit with downward jitter so tees that boot together do not exhaust together. */
+  static drawEffectiveLimit(limit = MAX_SIGNATURES_PER_KEY): number {
+    return limit - randomInt(0, Math.floor(limit / 10) + 1);
+  }
+
   static create(limit = MAX_SIGNATURES_PER_KEY): SignatureBudget {
-    return new SignatureBudget(limit - randomInt(0, Math.floor(limit / 10) + 1));
+    return new SignatureBudget(SignatureBudget.drawEffectiveLimit(limit));
   }
 
   /**

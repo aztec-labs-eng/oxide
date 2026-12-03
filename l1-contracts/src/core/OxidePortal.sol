@@ -11,7 +11,6 @@ import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
 import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
-import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {Caps} from "./Caps.sol";
 import {IOxidePortal} from "./interfaces/IOxidePortal.sol";
 import {IPortalFactory} from "./interfaces/IPortalFactory.sol";
@@ -21,9 +20,13 @@ import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@core/lib/Errors.sol";
+import {LmsSignatureLib} from "@core/lib/LmsSignatureLib.sol";
+import {TEERegistrationLib} from "@core/lib/TEERegistrationLib.sol";
 
 contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
   using SafeERC20 for IERC20;
+
+  uint256 internal constant LMS_IDENTIFIER_LENGTH = 16;
 
   IERC20 public immutable UNDERLYING;
 
@@ -236,10 +239,10 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
       $isRefundNullifierSpent[nullifier] = true;
     }
 
-    bytes32 finalDigest =
-      sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, address(TEE_REGISTRY), publicInputs));
-    address signer = ECDSA.recover(finalDigest, _args.teeSignature);
-    _assertTeeRegistered(signer);
+    _assertTeeSignature(
+      abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, address(TEE_REGISTRY), publicInputs),
+      _args.teeSignature
+    );
 
     require(
       FROZEN_NOTES_REFUND_VERIFIER.verify(_args.proof, publicInputs),
@@ -288,9 +291,9 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
       $isRefundNullifierSpent[nullifier] = true;
     }
 
-    bytes32 finalDigest = sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_DEPOSITS_REFUND, publicInputs));
-    address signer = ECDSA.recover(finalDigest, _args.teeSignature);
-    _assertTeeRegistered(signer);
+    _assertTeeSignature(
+      abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_DEPOSITS_REFUND, publicInputs), _args.teeSignature
+    );
 
     require(
       FROZEN_DEPOSITS_REFUND_VERIFIER.verify(_args.proof, publicInputs),
@@ -360,10 +363,9 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
     internal
     view
   {
-    bytes32 finalDigest =
-      sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND, _publicInputs));
-    address signer = ECDSA.recover(finalDigest, _teeSignature);
-    _assertTeeRegistered(signer);
+    _assertTeeSignature(
+      abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND, _publicInputs), _teeSignature
+    );
   }
 
   function claimProverTips(IProverSubsidy _proverSubsidy, IOxidePortal.ProverTipClaim[] calldata _claims)
@@ -422,10 +424,19 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
     require(_amount <= TX_AMOUNT_CAP, Errors.Caps__TxLimitSurpassed());
   }
 
-  function _assertTeeRegistered(address _signer) internal view {
+  function _assertTeeSignature(bytes memory _message, bytes calldata _teeSignature) internal view {
     require(
-      TEE_REGISTRY.teeKeyAlgorithm(bytes32(uint256(uint160(_signer))), OxideConstants.ENCLAVE_KEY_ROLE_L1_SIGNING)
-        == OxideConstants.ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
+      _teeSignature.length == LMS_IDENTIFIER_LENGTH + LmsSignatureLib.SIGNATURE_LENGTH,
+      Errors.OxidePortal__InvalidTeeSignatureLength(_teeSignature.length)
+    );
+    bytes16 identifier = bytes16(_teeSignature[0:LMS_IDENTIFIER_LENGTH]);
+    bytes24 root = LmsSignatureLib.computeRoot(identifier, _message, _teeSignature[LMS_IDENTIFIER_LENGTH:]);
+    bytes memory publicKey = abi.encodePacked(LmsSignatureLib.LMS_TYPE, LmsSignatureLib.LMOTS_TYPE, identifier, root);
+    (uint8 algorithm, bytes memory registeredKey) =
+      TEE_REGISTRY.teeKey(TEERegistrationLib.teeIdOfKey(publicKey), OxideConstants.ENCLAVE_KEY_ROLE_L1_SIGNING);
+    require(
+      algorithm == TEERegistrationLib.ENCLAVE_KEY_ALG_LMS_SHA256_M24_H20_W4
+        && keccak256(registeredKey) == keccak256(publicKey),
       Errors.OxidePortal__UnregisteredTEE()
     );
   }
@@ -461,16 +472,15 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
     bytes32 _messageHash,
     bytes calldata _teeSignature
   ) internal view {
-    bytes32 finalDigest = sha256(
+    _assertTeeSignature(
       abi.encodePacked(
         OxideConstants.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED,
         address(TEE_REGISTRY),
         _archiveRoot,
         _withdrawalId,
         _messageHash
-      )
+      ),
+      _teeSignature
     );
-    address signer = ECDSA.recover(finalDigest, _teeSignature);
-    _assertTeeRegistered(signer);
   }
 }

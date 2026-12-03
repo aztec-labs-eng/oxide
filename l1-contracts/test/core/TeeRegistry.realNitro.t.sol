@@ -15,6 +15,8 @@ import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
 import {Errors} from "@core/lib/Errors.sol";
 import {EnclaveKeys} from "@test/helpers/EnclaveKeys.sol";
+import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
+import {LmsTestSigner} from "@test/helpers/LmsTestSigner.sol";
 
 using LibCborElement for CborElement;
 
@@ -87,12 +89,12 @@ contract TeeRegistryRealNitroTest is Test {
 
     (bytes memory attestationTbs, bytes memory signature) = _readAttestation();
 
-    vm.expectRevert(Errors.TEERegistration__InvalidTEERegistrationUserData.selector);
-    registry.registerTee(
-      attestationTbs,
-      signature,
-      EnclaveKeys.secp256k1AndP256(generatorX, generatorY, FIXTURE_ENC_PUB_KEY_X, FIXTURE_ENC_PUB_KEY_Y)
+    ITeeRegistry.EnclaveKey[] memory keys = EnclaveKeys.lmsSecp256k1AndP256(
+      LmsTestSigner.publicKey(1), generatorX, generatorY, FIXTURE_ENC_PUB_KEY_X, FIXTURE_ENC_PUB_KEY_Y
     );
+
+    vm.expectRevert(Errors.TEERegistration__InvalidTEERegistrationUserData.selector);
+    registry.registerTee(attestationTbs, signature, keys);
   }
 
   function _readAttestation() internal view returns (bytes memory attestationTbs, bytes memory signature) {

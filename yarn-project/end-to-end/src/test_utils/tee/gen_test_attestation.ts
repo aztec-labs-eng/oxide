@@ -23,6 +23,7 @@
 //     [--cabundleCount N]               (default: 0; produces a chain root → int_0 → … → int_{N-1} → leaf)
 //     [--pubKeyX 0x...32-byte...]       (default: X from a fresh secp256k1 keypair; mirrored to L2)
 //     [--pubKeyY 0x...32-byte...]       (default: paired Y; must be supplied together with --pubKeyX)
+//     [--l1SigningKey 0x...48-byte...]  (default: an LMS public key with a random identifier and root)
 //     [--encPubKeyX 0x...32-byte...]    (default: random 32 bytes)
 //     [--encPubKeyY 0x...32-byte...]    (default: random 32 bytes)
 //     [--pcr0 0x...96 hex chars...]     (default: SHA-384 of "oxide-test-pcr0" / 48 bytes)
@@ -32,16 +33,17 @@
 // on-chain validator (and the TS verifier) bind the exact same typed-key preimage. Portal-context
 // fields (portal, chainId, l2Token, rollupVersion) are intentionally absent — they're compiled
 // into the enclave image, so PCR0 already commits to them. `TeeRegistry`'s TEE ID is the Ethereum
-// address of the L1 signing key `(pubKeyX || pubKeyY)`, left-padded to 32 bytes.
+// address of the 48-byte LMS L1 signing key, left-padded to 32 bytes. `(pubKeyX, pubKeyY)` is the
+// secp256k1 note signing key.
 //
 // Requires: `openssl` on PATH.
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { keccak256 } from '@aztec-labs/foundation/crypto/keccak';
-import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { cborArray, cborBytes, cborText, cborUint } from '@oxide/oxide-lib/attestation/nitro_attestation/parsers.js';
 import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
-import { encodeEnclaveKeys } from '@oxide/oxide-lib/enclave_keys.js';
+import { encodeEnclaveKeys, ethAddressFromL1SigningKey } from '@oxide/oxide-lib/enclave_keys.js';
 import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
 
 import { execFileSync } from 'node:child_process';
@@ -141,6 +143,8 @@ export interface TestAttestationOptions {
   pubKeyX?: Buffer32;
   /** Secp256k1 pubkey Y (32 bytes big-endian). Default: paired with the auto-generated `pubKeyX`. */
   pubKeyY?: Buffer32;
+  /** 48-byte LMS public key for the L1 signing role. Default: LMS type codes with a random identifier and root. */
+  l1SigningKey?: Buffer;
   /** P-256 encryption pubkey X coordinate (32 bytes BE). Default `Buffer32.random()`. */
   encPubKeyX?: Buffer32;
   /** P-256 encryption pubkey Y coordinate (32 bytes BE). Default `Buffer32.random()`. */
@@ -176,8 +180,9 @@ export interface Summary {
   pcr0: Buffer;
   teePubKeyX: Buffer32;
   teePubKeyY: Buffer32;
-  /** Derived from `(teePubKeyX || teePubKeyY)` via the same keccak shape `TEERegistrationLib.sol::teeId`
-   *  uses on L1. Kept in the summary for human-readable test fixtures. */
+  /** The 48-byte LMS L1 signing key. */
+  l1SigningKey: Buffer;
+  /** Derived from `l1SigningKey` via the same keccak shape `TEERegistrationLib.sol::teeId` uses on L1. */
   teeEthAddress: EthAddress;
   encPubKeyX: Buffer32;
   encPubKeyY: Buffer32;
@@ -551,7 +556,10 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
   }
   const encPubKeyX = opts.encPubKeyX ?? Buffer32.random();
   const encPubKeyY = opts.encPubKeyY ?? Buffer32.random();
-  const ethAddress = ethAddressFromSecpPubKey(publicKeyX, publicKeyY);
+  const l1SigningKey =
+    opts.l1SigningKey ??
+    Buffer.concat([Buffer.from('0000000d00000007', 'hex'), Buffer32.random().toBuffer(), randomTail()]);
+  const ethAddress = ethAddressFromL1SigningKey(l1SigningKey);
   const pcr0 = opts.pcr0 ?? LOCAL_DEV_PCR0;
   // Default sits 2s ahead of wall-clock to dodge a subsecond race against openssl's `notBefore`,
   // which rounds up to the next whole second. Without this margin the embedded COSE timestamp can
@@ -568,12 +576,10 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
     notBeforeMillis: timestampMillis - 60 * 60 * 1000,
   });
 
-  // One secp256k1 key fills both signing roles, as in the enclave.
-  const signingKey = { x: publicKeyX, y: publicKeyY };
   const userData = computeAttestationUserData({
     keys: encodeEnclaveKeys({
-      l1Signing: signingKey,
-      noteSigning: signingKey,
+      l1Signing: l1SigningKey,
+      noteSigning: { x: publicKeyX, y: publicKeyY },
       encryption: P256PublicKey.fromCoordinates({ x: encPubKeyX, y: encPubKeyY }),
     }),
   });
@@ -591,6 +597,7 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
     pcr0,
     teePubKeyX: publicKeyX,
     teePubKeyY: publicKeyY,
+    l1SigningKey,
     teeEthAddress: ethAddress,
     encPubKeyX,
     encPubKeyY,
@@ -717,13 +724,13 @@ ${flagLines}
 exercises the \`verifyTeeCACert\` staging path. Keep in sync with whatever the test loops over
 (\`cabundleCount\` is recorded in \`summary.json\` and read back by the test).
 
-The signing pubkey (\`teePubKeyX/Y\`), P-256 encryption key (\`encPubKeyX/Y\`), and PCR0 default to
-fresh values on each run; pass \`--pubKeyX\`/\`--pubKeyY\`/\`--encPubKeyX\`/\`--encPubKeyY\`/\`--pcr0\` to
-pin them. The L1 eth address (\`teeEthAddress\`) is always derived from the signing pubkey via
-keccak.
+The LMS L1 signing key (\`l1SigningKey\`), the secp256k1 note signing pubkey (\`teePubKeyX/Y\`), the P-256
+encryption key (\`encPubKeyX/Y\`), and PCR0 default to fresh values on each run; pass
+\`--l1SigningKey\`/\`--pubKeyX\`/\`--pubKeyY\`/\`--encPubKeyX\`/\`--encPubKeyY\`/\`--pcr0\` to pin them. The L1 eth
+address (\`teeEthAddress\`) is always derived from the L1 signing key via keccak.
 
-The generated \`user_data\` only commits to the domain and the typed key list: the signing pubkey for the L1 and
-note signing roles, and the P-256 encryption key —
+The generated \`user_data\` only commits to the domain and the typed key list: the LMS L1 signing key, the
+secp256k1 note signing key, and the P-256 encryption key —
 portal-context fields (portal, chainId, l2Token, rollupVersion) are intentionally NOT bound, because the
 enclave bakes them into its image and PCR0 already commits to them. As a result the test deploys
 the portal with arbitrary portal wiring; only the PCR0 hash + signing keys need to match the
@@ -764,6 +771,7 @@ function summaryToJson(s: Summary): Record<string, unknown> {
     pcr0: '0x' + s.pcr0.toString('hex'),
     teePubKeyX: s.teePubKeyX.toString(),
     teePubKeyY: s.teePubKeyY.toString(),
+    l1SigningKey: '0x' + s.l1SigningKey.toString('hex'),
     teeEthAddress: s.teeEthAddress.toString(),
     encPubKeyX: s.encPubKeyX.toString(),
     encPubKeyY: s.encPubKeyY.toString(),
@@ -789,6 +797,7 @@ function main(): void {
     cabundleCount: args.cabundleCount ? parseInt(args.cabundleCount, 10) : undefined,
     pubKeyX: args.pubKeyX ? Buffer32.fromBuffer(parseHex(args.pubKeyX, 32, '--pubKeyX')) : undefined,
     pubKeyY: args.pubKeyY ? Buffer32.fromBuffer(parseHex(args.pubKeyY, 32, '--pubKeyY')) : undefined,
+    l1SigningKey: args.l1SigningKey ? parseHex(args.l1SigningKey, 48, '--l1SigningKey') : undefined,
     encPubKeyX: args.encPubKeyX ? new Buffer32(parseHex(args.encPubKeyX, 32, '--encPubKeyX')) : undefined,
     encPubKeyY: args.encPubKeyY ? new Buffer32(parseHex(args.encPubKeyY, 32, '--encPubKeyY')) : undefined,
     pcr0: args.pcr0 ? parseHex(args.pcr0, 48, '--pcr0') : undefined,
@@ -953,8 +962,8 @@ function freshSecpPubKey(): { x: Buffer32; y: Buffer32 } {
 
 /** Derive an L1 eth address from a secp256k1 pubkey. Mirrors `TEERegistrationLib.sol::teeAddress`'s
  *  on-chain derivation. */
-function ethAddressFromSecpPubKey(x: Buffer32, y: Buffer32): EthAddress {
-  return new EthAddress(ethAddressFromPubXY(x.toBuffer(), y.toBuffer()));
+function randomTail(): Buffer {
+  return Buffer32.random().toBuffer().subarray(0, 8);
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -1026,10 +1035,6 @@ function pemPubXYFromPriv(pemPath: string): { x: Buffer; y: Buffer } {
   const end = bs.contentOff + bs.len;
   // For secp256k1 / P-256 the curve produces 32-byte coords (64 bytes total).
   return { x: spkiDer.slice(end - 64, end - 32), y: spkiDer.slice(end - 32, end) };
-}
-
-function ethAddressFromPubXY(x: Buffer, y: Buffer): Buffer {
-  return keccak256(Buffer.concat([x, y])).slice(12);
 }
 
 // ──────────────────────────────────────────────────────────────────────────────

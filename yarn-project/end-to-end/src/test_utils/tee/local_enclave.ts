@@ -24,7 +24,7 @@ export class LocalEnclave implements RegisteredTeeSigner, EnclaveIdentity {
     readonly registrationLeafIndex: bigint,
   ) {}
 
-  get l1SigningKey(): SecpPublicKey {
+  get l1SigningKey(): Buffer {
     return this.signer.l1SigningKey;
   }
 

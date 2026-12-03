@@ -63,6 +63,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import { buildNoteOperationDigest, buildWithdrawalOperationDigest } from './digest.js';
 import { verifyEcdsa } from './libsecp256k1_signer.js';
+import { LmsPrivateKey } from './lms_signer.js';
 import { SignatureBudget } from './signature_budget.js';
 import { LocalTeeSigner, k1NoteSignatureToRS } from './signer.js';
 
@@ -978,8 +979,9 @@ describe('LocalTeeSigner signature budget', () => {
     });
 
   it('decrements one unit per signature produced', async () => {
-    const budget = new SignatureBudget(10);
-    const signer = new LocalTeeSigner(Buffer32.random(), portalLink, budget);
+    const lmsKey = LmsPrivateKey.forTesting(4);
+    const budget = lmsKey.createBudget(10);
+    const signer = new LocalTeeSigner(Buffer32.random(), lmsKey, portalLink, budget);
     const output = await signer.signTokenOperation(zeroSumOperation(2, 1));
     expect(output.signatures).toHaveLength(2);
     expect(output.withdrawalSignatures).toHaveLength(1);
@@ -988,16 +990,25 @@ describe('LocalTeeSigner signature budget', () => {
 
   it('rejects mid-operation when the budget runs out', async () => {
     const onExhausted = jest.fn();
-    const budget = new SignatureBudget(2, undefined, onExhausted);
-    const signer = new LocalTeeSigner(Buffer32.random(), portalLink, budget);
+    const lmsKey = LmsPrivateKey.forTesting(4);
+    const budget = lmsKey.createBudget(2, onExhausted);
+    const signer = new LocalTeeSigner(Buffer32.random(), lmsKey, portalLink, budget);
     await expect(signer.signTokenOperation(zeroSumOperation(3))).rejects.toThrow(/signature budget exhausted/);
     expect(onExhausted).toHaveBeenCalledTimes(1);
     expect(budget.remaining()).toBe(0);
   });
 
+  it('refuses a budget that does not count on its LMS key', () => {
+    const lmsKey = LmsPrivateKey.forTesting(4);
+    expect(() => new LocalTeeSigner(Buffer32.random(), lmsKey, portalLink, new SignatureBudget(10))).toThrow(
+      'budget over its own key counter',
+    );
+  });
+
   it('shares the budget with clones made via withPortalLink', async () => {
-    const budget = new SignatureBudget(10);
-    const signer = new LocalTeeSigner(Buffer32.random(), portalLink, budget);
+    const lmsKey = LmsPrivateKey.forTesting(4);
+    const budget = lmsKey.createBudget(10);
+    const signer = new LocalTeeSigner(Buffer32.random(), lmsKey, portalLink, budget);
     const clone = signer.withPortalLink(PortalLink.from({ ...portalLink, l1Portal: EthAddress.fromField(new Fr(2)) }));
     await clone.signTokenOperation(zeroSumOperation(1));
     expect(budget.remaining()).toBe(9);

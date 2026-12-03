@@ -7,6 +7,7 @@ import {OxidePortal} from "@core/OxidePortal.sol";
 import {TeeRegistry} from "@core/TeeRegistry.sol";
 import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 import {EnclaveKeys} from "@test/helpers/EnclaveKeys.sol";
+import {LmsTestSigner} from "@test/helpers/LmsTestSigner.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
@@ -205,8 +206,12 @@ abstract contract OxidePortalBase is Test {
   }
 
   function _registerSigner() internal {
-    ITeeRegistry.EnclaveKey[] memory keys = EnclaveKeys.secp256k1AndP256(
-      TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y
+    ITeeRegistry.EnclaveKey[] memory keys = EnclaveKeys.lmsSecp256k1AndP256(
+      LmsTestSigner.publicKey(TEST_TEE_PK),
+      TEST_TEE_PUBLIC_KEY_X,
+      TEST_TEE_PUBLIC_KEY_Y,
+      TEST_ENC_PUB_KEY_X,
+      TEST_ENC_PUB_KEY_Y
     );
 
     bytes memory attestationTbs = bytes.concat(TEST_TEE_PCR0, abi.encodePacked(EnclaveKeys.userData(keys)));
@@ -259,14 +264,14 @@ abstract contract OxidePortalBase is Test {
     return Hash.sha256ToField(message);
   }
 
-  function _finalDigest(WithdrawParams memory p) internal view returns (bytes32) {
+  function _finalDigest(WithdrawParams memory p) internal view returns (bytes memory) {
     return _teeWithdrawalFinalDigest(p.archiveRoot, p.withdrawalId, _messageHash(p));
   }
 
   function _frozenNotesRefundFinalDigest(WithdrawParams memory p, bytes32[] memory _nullifiers)
     internal
     view
-    returns (bytes32)
+    returns (bytes memory)
   {
     bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, _nullifiers);
     return _teeFrozenNotesRefundFinalDigest(publicInputs);
@@ -275,29 +280,26 @@ abstract contract OxidePortalBase is Test {
   function _teeWithdrawalFinalDigest(bytes32 _archiveRoot, bytes32 _withdrawalId, bytes32 _withdrawalHash)
     internal
     view
-    returns (bytes32)
+    returns (bytes memory)
   {
-    return sha256(
-      abi.encodePacked(
+    return (abi.encodePacked(
         OxideConstants.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED,
         address(portal.TEE_REGISTRY()),
         _archiveRoot,
         _withdrawalId,
         _withdrawalHash
-      )
-    );
+      ));
   }
 
-  function _teeFrozenNotesRefundFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
-    return sha256(
-      abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, address(portal.TEE_REGISTRY()), _publicInputs)
-    );
+  function _teeFrozenNotesRefundFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes memory) {
+    return
+      abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, address(portal.TEE_REGISTRY()), _publicInputs);
   }
 
   function _frozenDepositsRefundFinalDigest(WithdrawParams memory p, bytes32 _siloedNullifier)
     internal
     view
-    returns (bytes32)
+    returns (bytes memory)
   {
     return _frozenDepositsRefundFinalDigest(p, _oneNullifier(_siloedNullifier));
   }
@@ -305,7 +307,7 @@ abstract contract OxidePortalBase is Test {
   function _frozenDepositsRefundFinalDigest(WithdrawParams memory p, bytes32[] memory _nullifiers)
     internal
     view
-    returns (bytes32)
+    returns (bytes memory)
   {
     bytes32[] memory publicInputs =
       _frozenDepositsRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, _nullifiers);
@@ -317,8 +319,8 @@ abstract contract OxidePortalBase is Test {
     nullifiers[0] = _nullifier;
   }
 
-  function _teeFrozenDepositsRefundFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
-    return sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_DEPOSITS_REFUND, _publicInputs));
+  function _teeFrozenDepositsRefundFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes memory) {
+    return abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_DEPOSITS_REFUND, _publicInputs);
   }
 
   function _content(WithdrawParams memory p) internal pure returns (IOxidePortal.WithdrawContent memory) {
@@ -553,20 +555,23 @@ abstract contract OxidePortalBase is Test {
     bytes32 _unprocessedMsgHash,
     uint256 _messageLeafIndex,
     bytes32 _siloedNullifier
-  ) internal view returns (bytes32) {
+  ) internal view returns (bytes memory) {
     bytes32[] memory publicInputs = _unprocessedDepositRefundPublicInputs(
       p.executor, p.userPayloadHash, p.amount, _unprocessedMsgHash, _messageLeafIndex, _siloedNullifier
     );
     return _teeUnprocessedDepositRefundFinalDigest(publicInputs);
   }
 
-  function _teeUnprocessedDepositRefundFinalDigest(bytes32[] memory _publicInputs) internal view returns (bytes32) {
-    return sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND, _publicInputs));
+  function _teeUnprocessedDepositRefundFinalDigest(bytes32[] memory _publicInputs)
+    internal
+    view
+    returns (bytes memory)
+  {
+    return abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND, _publicInputs);
   }
 
-  function _signTee(uint256 _pk, bytes32 _digest) internal pure returns (bytes memory) {
-    (uint8 v, bytes32 r, bytes32 s) = vm.sign(_pk, _digest);
-    return abi.encodePacked(r, s, v);
+  function _signTee(uint256 _pk, bytes memory _message) internal pure returns (bytes memory) {
+    return LmsTestSigner.sign(_pk, _message);
   }
 
   function _dummyPath() internal pure returns (bytes32[] memory path) {

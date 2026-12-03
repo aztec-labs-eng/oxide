@@ -18,7 +18,7 @@ test('a newly sealed getAttestation proves possession of the attested encryption
     attestation: Buffer.from('test document'),
     userData: {
       keys: encodeEnclaveKeys({
-        l1Signing: { x: new Buffer32(Buffer.alloc(32, 1)), y: new Buffer32(Buffer.alloc(32, 2)) },
+        l1Signing: Buffer.concat([Buffer.from('0000000d00000007', 'hex'), Buffer.alloc(40, 1)]),
         noteSigning: { x: new Buffer32(Buffer.alloc(32, 1)), y: new Buffer32(Buffer.alloc(32, 2)) },
         encryption: keypair.publicKey,
       }),

@@ -5,9 +5,9 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { memoize } from '@aztec-labs/foundation/decorators';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
-import { Signature } from '@aztec-labs/foundation/eth-signature';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
+import type { TeeL1Signature } from '@oxide/oxide-lib/tee_l1_signature.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 
 import {
@@ -69,7 +69,7 @@ export interface ProverClaimArgs {
    *  covering the initiation; independent of the proof's own (initiation) checkpointNumber. */
   checkpointNumber: CheckpointNumber;
   withdrawalId: Buffer32;
-  teeSignature: Signature;
+  teeSignature: TeeL1Signature;
 }
 
 /** TS Wrapper around OxidePortal.sol */
@@ -257,7 +257,7 @@ export class OxidePortalContract {
     siblingPath: Fr[],
     checkpointNumber: CheckpointNumber,
     withdrawalId: Buffer32,
-    teeSignature: Signature,
+    teeSignature: TeeL1Signature,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
@@ -291,7 +291,7 @@ export class OxidePortalContract {
     amount: bigint,
     nullifiers: Fr[],
     proof: Buffer,
-    teeSignature: Signature,
+    teeSignature: TeeL1Signature,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
@@ -314,7 +314,7 @@ export class OxidePortalContract {
     amount: bigint,
     nullifiers: Fr[],
     proof: Buffer,
-    teeSignature: Signature,
+    teeSignature: TeeL1Signature,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(
@@ -339,7 +339,7 @@ export class OxidePortalContract {
     messageHash: Fr,
     messageLeafIndex: bigint,
     proof: Buffer,
-    teeSignature: Signature,
+    teeSignature: TeeL1Signature,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return await this.writeToPortal(

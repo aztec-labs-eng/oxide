@@ -167,10 +167,15 @@ function stubPortal(keyOverrides: Record<number, Buffer> = {}, enclaves = [attes
   } as unknown as OxidePortalContract;
 }
 
-/** The typed key list of an enclave whose one secp256k1 key fills both signing roles. */
+/** The typed key list of an enclave. The secp256k1 key `(x, y)` signs notes, and an LMS key built from it signs L1. */
 function keysWith(signing: { x: string; y: string }, encryption: P256PublicKey) {
   const key = { x: Buffer32.fromString(signing.x), y: Buffer32.fromString(signing.y) };
-  return encodeEnclaveKeys({ l1Signing: key, noteSigning: key, encryption });
+  const l1Signing = Buffer.concat([
+    Buffer.from('0000000d00000007', 'hex'),
+    key.x.toBuffer(),
+    key.y.toBuffer().subarray(0, 8),
+  ]);
+  return encodeEnclaveKeys({ l1Signing, noteSigning: key, encryption });
 }
 
 const connect = (portal = stubPortal(), timeouts = TIMEOUTS) => FleetSigner.connect(fleet.url, portal, { timeouts });

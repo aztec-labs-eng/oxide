@@ -7,6 +7,7 @@ import {
   type LmsKeygenJob,
   type LmsPublicKey,
   type LmsTreeSecret,
+  buildSubtree,
   buildTop,
   encodeLmsPublicKey,
   lmsSignWithLeaf,
@@ -28,6 +29,7 @@ export interface LmsKeyWorkerData {
   tree: SharedArrayBuffer;
   counter: SharedArrayBuffer;
   usedLeaves: SharedArrayBuffer;
+  usableLeaves: number;
 }
 
 export interface LmsKeygenOptions {
@@ -51,6 +53,7 @@ export class LmsPrivateKey {
   private readonly tree: SharedArrayBuffer;
   private readonly counter: SharedArrayBuffer;
   private readonly usedLeaves: SharedArrayBuffer;
+  private readonly usableLeaves: number;
 
   private constructor(
     secret: LmsTreeSecret,
@@ -58,8 +61,10 @@ export class LmsPrivateKey {
     tree: SharedArrayBuffer,
     counter: SharedArrayBuffer,
     usedLeaves: SharedArrayBuffer,
+    usableLeaves: number,
   ) {
     this.secret = secret;
+    this.usableLeaves = usableLeaves;
     this.tree = tree;
     this.counter = counter;
     this.usedLeaves = usedLeaves;
@@ -81,13 +86,36 @@ export class LmsPrivateKey {
     const entry = options.entry ?? new URL('./lms_keygen_worker.js', import.meta.url);
     await Promise.all(Array.from({ length: workers }, () => runWorker(entry, job)));
     const root = buildTop(secret, new Uint8Array(tree), subtreeHeight);
-    const leaves = 1 << secret.height;
+    return LmsPrivateKey.withFreshState(secret, root, tree, 1 << secret.height);
+  }
+
+  /**
+   * A height-20 key for tests, built on this thread in about 0.3 s. Only the first `2^populatedHeight` leaves are
+   * real. The other subtrees of that height are zero bytes, so their leaves cannot sign. The budget may not exceed
+   * the real leaves. Signatures verify against the same L1 verifier as a full key.
+   */
+  static forTesting(populatedHeight = 10, height = ENCLAVE_LMS_HEIGHT): LmsPrivateKey {
+    const secret = { height, identifier: randomBytes(16), seed: randomBytes(LMS_N) };
+    const tree = new SharedArrayBuffer(lmsTreeByteLength(height));
+    const nodes = new Uint8Array(tree);
+    buildSubtree(secret, nodes, 0, populatedHeight);
+    const root = buildTop(secret, nodes, populatedHeight);
+    return LmsPrivateKey.withFreshState(secret, root, tree, 1 << populatedHeight);
+  }
+
+  private static withFreshState(
+    secret: LmsTreeSecret,
+    root: Uint8Array,
+    tree: SharedArrayBuffer,
+    usableLeaves: number,
+  ): LmsPrivateKey {
     return new LmsPrivateKey(
       secret,
       root,
       tree,
       new SharedArrayBuffer(4),
-      new SharedArrayBuffer((leaves / LEAF_BITMAP_WORD_BITS) * 4),
+      new SharedArrayBuffer(((1 << secret.height) / LEAF_BITMAP_WORD_BITS) * 4),
+      usableLeaves,
     );
   }
 
@@ -97,10 +125,15 @@ export class LmsPrivateKey {
 
   /** The signature budget over this key's own leaf counter. The limit may not exceed the number of leaves. */
   createBudget(effectiveLimit: number, onExhausted?: () => void): SignatureBudget {
-    if (!Number.isInteger(effectiveLimit) || effectiveLimit < 1 || effectiveLimit > 1 << this.secret.height) {
-      throw new Error(`signature budget ${effectiveLimit} does not fit an LMS tree of height ${this.secret.height}`);
+    if (!Number.isInteger(effectiveLimit) || effectiveLimit < 1 || effectiveLimit > this.usableLeaves) {
+      throw new Error(`signature budget ${effectiveLimit} does not fit an LMS tree of ${this.usableLeaves} leaves`);
     }
     return new SignatureBudget(effectiveLimit, this.counter, onExhausted);
+  }
+
+  /** Whether `budget` counts on this key's leaf counter, so that its indices are this key's leaves. */
+  ownsBudget(budget: SignatureBudget): boolean {
+    return budget.toWorkerData().counter === this.counter;
   }
 
   /**
@@ -129,6 +162,7 @@ export class LmsPrivateKey {
       tree: this.tree,
       counter: this.counter,
       usedLeaves: this.usedLeaves,
+      usableLeaves: this.usableLeaves,
     };
   }
 
@@ -139,18 +173,26 @@ export class LmsPrivateKey {
       data.tree,
       data.counter,
       data.usedLeaves,
+      data.usableLeaves,
     );
   }
 }
 
-/** Signs with the next leaf of an LMS key. Each signature consumes one unit of the key's budget. */
+/**
+ * Signs with the next leaf of an LMS key. Each signature consumes one unit of the key's budget. Other signers,
+ * such as the enclave's secp256k1 note signer, may share the budget. Their signatures skip leaves, which is safe.
+ */
 export class LmsSigner {
   readonly budget: SignatureBudget;
   private readonly key: LmsPrivateKey;
 
-  constructor(key: LmsPrivateKey, effectiveLimit: number, onExhausted?: () => void) {
+  /** Takes a budget from `key.createBudget`. A budget over any other counter throws. */
+  constructor(key: LmsPrivateKey, budget: SignatureBudget) {
+    if (!key.ownsBudget(budget)) {
+      throw new Error('LMS signer needs a budget over its own key counter');
+    }
     this.key = key;
-    this.budget = key.createBudget(effectiveLimit, onExhausted);
+    this.budget = budget;
   }
 
   get publicKey(): LmsPublicKey {

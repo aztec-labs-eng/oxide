@@ -13,6 +13,7 @@ library Errors {
   error OxidePortal__ProverTipExceedsAmount();
   error OxidePortal__WithdrawalProverClaimAlreadyMade(bytes32 withdrawalId);
   error OxidePortal__UnregisteredTEE();
+  error OxidePortal__InvalidTeeSignatureLength(uint256 length);
   error OxidePortal__AmountTooLarge();
   error OxidePortal__UnknownCheckpoint();
   error OxidePortal__UnprovenCheckpoint();

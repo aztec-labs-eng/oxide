@@ -3,6 +3,8 @@
 // algorithm without a change to the others. Mirrors `TEERegistrationLib.validateKeys` in
 // `l1-contracts/src/core/lib/TEERegistrationLib.sol`.
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { keccak256 } from '@aztec-labs/foundation/crypto/keccak';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { P256PublicKey } from './encryption.js';
 import {
@@ -14,6 +16,12 @@ import {
 } from './oxide_constants.gen.js';
 import type { SecpPublicKey } from './types.js';
 
+/**
+ * LMS_SHA256_M24_H20 with LMOTS_SHA256_N24_W4 (RFC 9858). The key is the 48-byte LMS public key
+ * `u32 type || u32 otstype || I || T[1]`. Mirrors `TEERegistrationLib.ENCLAVE_KEY_ALG_LMS_SHA256_M24_H20_W4`.
+ */
+export const ENCLAVE_KEY_ALG_LMS_SHA256_M24_H20_W4 = 6;
+
 /** One enclave public key, in the encoding of its algorithm. The same shape as `ITeeRegistry.EnclaveKey`. */
 export interface EnclaveKey {
   role: number;
@@ -23,8 +31,8 @@ export interface EnclaveKey {
 
 /** The public keys of one enclave, one for each role. */
 export interface EnclaveKeys {
-  /** Signs the L1 withdrawal and refund finalisations that `OxidePortal` checks. */
-  l1Signing: SecpPublicKey;
+  /** The LMS public key that signs the L1 withdrawal and refund finalisations that `OxidePortal` checks. */
+  l1Signing: Buffer;
   /** Signs the notes and withdrawals that the token contract and the enclave check on L2. */
   noteSigning: SecpPublicKey;
   /** Opens the HPKE requests that clients seal to the enclave. */
@@ -32,6 +40,7 @@ export interface EnclaveKeys {
 }
 
 const SECP256K1_KEY_BYTES = 64;
+const LMS_KEY_BYTES = 48;
 const P256_KEY_BYTES = 64;
 
 /** Encode the keys as the list that `user_data` and `TeeRegistry.registerTee` take, in role order. */
@@ -39,8 +48,8 @@ export function encodeEnclaveKeys(keys: EnclaveKeys): EnclaveKey[] {
   return [
     {
       role: ENCLAVE_KEY_ROLE_L1_SIGNING,
-      algorithm: ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
-      key: secpKeyBytes(keys.l1Signing),
+      algorithm: ENCLAVE_KEY_ALG_LMS_SHA256_M24_H20_W4,
+      key: Buffer.from(keys.l1Signing),
     },
     {
       role: ENCLAVE_KEY_ROLE_NOTE_SIGNING,
@@ -66,10 +75,18 @@ export function decodeEnclaveKeys(list: readonly EnclaveKey[]): EnclaveKeys {
   }
   const [l1Signing, noteSigning, encryption] = list;
   return {
-    l1Signing: decodeSecpKey(l1Signing),
+    l1Signing: decodeLmsKey(l1Signing),
     noteSigning: decodeSecpKey(noteSigning),
     encryption: decodeP256Key(encryption),
   };
+}
+
+/**
+ * The enclave's L1 address: the last 20 bytes of keccak256 of its L1 signing key. `TeeRegistry` keys the enclave by
+ * this address (`TEERegistrationLib.teeId`). It is only an index: `OxidePortal` also checks the whole registered key.
+ */
+export function ethAddressFromL1SigningKey(key: Uint8Array): EthAddress {
+  return new EthAddress(keccak256(Buffer.from(key)).subarray(12));
 }
 
 /** Whether two key lists hold the same keys, in the same order. */
@@ -82,6 +99,11 @@ export function sameEnclaveKeys(a: readonly EnclaveKey[], b: readonly EnclaveKey
 
 function secpKeyBytes(key: SecpPublicKey): Buffer {
   return Buffer.concat([key.x.toBuffer(), key.y.toBuffer()]);
+}
+
+function decodeLmsKey(key: EnclaveKey): Buffer {
+  assertKey(key, ENCLAVE_KEY_ALG_LMS_SHA256_M24_H20_W4, LMS_KEY_BYTES);
+  return Buffer.from(key.key);
 }
 
 function decodeSecpKey(key: EnclaveKey): SecpPublicKey {

@@ -15,7 +15,6 @@ import {
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { padArrayEnd } from '@aztec-labs/foundation/collection';
 import { Point as GrumpkinPoint } from '@aztec-labs/foundation/curves/grumpkin';
-import { Signature } from '@aztec-labs/foundation/eth-signature';
 import { type ZodFor, schemas, zodFor } from '@aztec-labs/foundation/schemas';
 import type { Tuple } from '@aztec-labs/foundation/serialize';
 import { isHex } from '@aztec-labs/foundation/string';
@@ -44,6 +43,7 @@ import {
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
 } from './oxide_constants.gen.js';
+import { TeeL1Signature } from './tee_l1_signature.js';
 
 export { P256PublicKey } from './encryption.js';
 
@@ -595,17 +595,17 @@ export interface WithdrawalFinalizationOutput {
    * finalization independently of the outbox leaf used to prove message membership.
    */
   withdrawalId: Buffer32;
-  /** 32-byte ECDSA preimage hash `OxidePortal.withdraw` recomputes. */
-  finalDigest: Buffer32;
-  /** ECDSA signature the portal recovers. */
-  signature: Signature;
+  /** The bytes that the enclave signed, as `OxidePortal.withdraw` rebuilds them. */
+  signedMessage: Buffer;
+  /** The LMS signature that the portal checks. */
+  signature: TeeL1Signature;
 }
 
 export const WithdrawalFinalizationOutputSchema = zodFor<WithdrawalFinalizationOutput>()(
   z.object({
     withdrawalId: buffer32Schema,
-    finalDigest: buffer32Schema,
-    signature: Signature.schema,
+    signedMessage: schemas.Buffer,
+    signature: TeeL1Signature.schema,
   }),
 );
 
@@ -648,18 +648,18 @@ export interface FrozenNotesRefundFinalizationOutput {
   nullifiers: Fr[];
   /** Public inputs signed for L1 and passed to the Noir verifier. */
   publicInputs: Fr[];
-  /** 32-byte ECDSA preimage hash `OxidePortal.refundFrozenNotes` recomputes. */
-  finalDigest: Buffer32;
-  /** ECDSA signature the portal recovers. */
-  signature: Signature;
+  /** The bytes that the enclave signed, as `OxidePortal.refundFrozenNotes` rebuilds them. */
+  signedMessage: Buffer;
+  /** The LMS signature that the portal checks. */
+  signature: TeeL1Signature;
 }
 
 export const FrozenNotesRefundFinalizationOutputSchema = zodFor<FrozenNotesRefundFinalizationOutput>()(
   z.object({
     nullifiers: z.array(schemas.Fr),
     publicInputs: z.array(schemas.Fr),
-    finalDigest: buffer32Schema,
-    signature: Signature.schema,
+    signedMessage: schemas.Buffer,
+    signature: TeeL1Signature.schema,
   }),
 );
 
@@ -719,10 +719,10 @@ export interface FrozenDepositsRefundFinalizationOutput {
   amount: bigint;
   /** Public inputs the L1 verifier receives. */
   publicInputs: Fr[];
-  /** 32-byte ECDSA preimage hash `OxidePortal.refundFrozenDeposits` recomputes. */
-  finalDigest: Buffer32;
-  /** ECDSA signature the portal recovers. */
-  signature: Signature;
+  /** The bytes that the enclave signed, as `OxidePortal.refundFrozenDeposits` rebuilds them. */
+  signedMessage: Buffer;
+  /** The LMS signature that the portal checks. */
+  signature: TeeL1Signature;
 }
 
 export const FrozenDepositsRefundFinalizationOutputSchema = zodFor<FrozenDepositsRefundFinalizationOutput>()(
@@ -730,8 +730,8 @@ export const FrozenDepositsRefundFinalizationOutputSchema = zodFor<FrozenDeposit
     nullifiers: z.array(schemas.Fr),
     amount: u128Schema,
     publicInputs: z.array(schemas.Fr),
-    finalDigest: buffer32Schema,
-    signature: Signature.schema,
+    signedMessage: schemas.Buffer,
+    signature: TeeL1Signature.schema,
   }),
 );
 
@@ -773,8 +773,10 @@ export interface UnprocessedDepositRefundFinalizationOutput {
   messageHash: Fr;
   siloedNullifier: Fr;
   publicInputs: Fr[];
-  finalDigest: Buffer32;
-  signature: Signature;
+  /** The bytes that the enclave signed, as `OxidePortal.refundUnprocessedDeposit` rebuilds them. */
+  signedMessage: Buffer;
+  /** The LMS signature that the portal checks. */
+  signature: TeeL1Signature;
 }
 
 export const UnprocessedDepositRefundFinalizationOutputSchema = zodFor<UnprocessedDepositRefundFinalizationOutput>()(
@@ -782,8 +784,8 @@ export const UnprocessedDepositRefundFinalizationOutputSchema = zodFor<Unprocess
     messageHash: schemas.Fr,
     siloedNullifier: schemas.Fr,
     publicInputs: z.array(schemas.Fr),
-    finalDigest: buffer32Schema,
-    signature: Signature.schema,
+    signedMessage: schemas.Buffer,
+    signature: TeeL1Signature.schema,
   }),
 );
 
@@ -838,7 +840,8 @@ export function splitSecpCoord(coord: Buffer32): { hi: Fr; lo: Fr } {
 }
 /** The keys of one enclave. `ethAddress` derives from the L1 signing key. */
 export interface EnclaveIdentity {
-  readonly l1SigningKey: SecpPublicKey;
+  /** The 48-byte LMS public key. */
+  readonly l1SigningKey: Buffer;
   readonly noteSigningKey: SecpPublicKey;
   readonly ethAddress: EthAddress;
   readonly encryptionPublicKey: P256PublicKey;

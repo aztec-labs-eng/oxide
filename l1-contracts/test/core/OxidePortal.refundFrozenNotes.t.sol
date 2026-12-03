@@ -254,11 +254,12 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, nullifiers);
     frozenNotesRefundVerifier.setExpected(proof, publicInputs);
-    bytes32 digest =
-      sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, address(0xBEEF), publicInputs));
+    bytes memory digest =
+      abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, address(0xBEEF), publicInputs);
+    bytes memory sig = _signTee(teePk, digest);
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
-    _refundFrozenNotes(p, nullifiers, proof, _signTee(teePk, digest));
+    _refundFrozenNotes(p, nullifiers, proof, sig);
   }
 
   function test_GivenNullifierIsAlreadySpent_WhenRefundFrozenNotesIsCalled()

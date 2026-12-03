@@ -24,6 +24,7 @@ import {
   computeDepositMessageHash,
   computeSiloedDepositMessageNullifier,
 } from '@oxide/oxide-lib-tee/deposit_message_hashing.js';
+import { ethAddressFromL1SigningKey } from '@oxide/oxide-lib-tee/enclave_keys.js';
 import {
   computeNoteNullifier,
   computeSignerRegistrationMessageHash,
@@ -40,6 +41,7 @@ import {
   MAX_FROZEN_DEPOSITS_PER_REFUND,
   MAX_FROZEN_NOTES_PER_REFUND,
 } from '@oxide/oxide-lib-tee/oxide_constants.gen.js';
+import { TeeL1Signature } from '@oxide/oxide-lib-tee/tee_l1_signature.js';
 import type { TeeTxEffect } from '@oxide/oxide-lib-tee/tx_effect_hint.js';
 import {
   type EnclaveIdentity,
@@ -67,15 +69,17 @@ import {
 } from '@oxide/oxide-lib-tee/types.js';
 
 import {
-  buildFrozenDepositsRefundFinalDigest,
-  buildFrozenNotesRefundFinalDigest,
+  buildFrozenDepositsRefundSignedMessage,
+  buildFrozenNotesRefundSignedMessage,
   buildNoteOperationDigest,
-  buildUnprocessedDepositRefundFinalDigest,
-  buildWithdrawalFinalDigest,
+  buildUnprocessedDepositRefundSignedMessage,
   buildWithdrawalOperationDigest,
+  buildWithdrawalSignedMessage,
 } from './digest.js';
 import { Secp256k1Signer, secpPublicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
-import { SignatureBudget } from './signature_budget.js';
+import { encodeLmsPublicKey } from './lms.js';
+import { LmsPrivateKey, LmsSigner } from './lms_signer.js';
+import type { SignatureBudget } from './signature_budget.js';
 import { SignerWithBudget } from './signer_with_budget.js';
 import { verifyAndDecodeArchivedTxEffects, verifyAndDecodeTxEffectsAtAnchor } from './verify_and_decode_tx_effects.js';
 
@@ -114,28 +118,33 @@ function verifyK1NoteSignature(signature: K1NoteSignature, digest: Fr, publicKey
 }
 
 export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
-  /** The one secp256k1 key that signs for L1 and for L2. It fills both signing roles. */
+  /** The secp256k1 key that signs notes and withdrawals on L2. */
   private readonly publicKey: SecpPublicKey;
   private readonly ecdsaSigner: SignerWithBudget;
+  /** The LMS key that signs the L1 finalisations. It owns the budget counter that both signers share. */
+  private readonly lmsSigner: LmsSigner;
   constructor(
     private readonly privateKey: Buffer32,
+    private readonly lmsKey: LmsPrivateKey,
     private readonly portalLink: PortalLink,
     private readonly budget: SignatureBudget,
   ) {
+    this.lmsSigner = new LmsSigner(lmsKey, budget);
     this.ecdsaSigner = new SignerWithBudget(new Secp256k1Signer(privateKey), budget);
     this.publicKey = secpPublicKeyFromPrivateKey(privateKey);
   }
 
-  get l1SigningKey(): SecpPublicKey {
-    return this.publicKey;
+  get l1SigningKey(): Buffer {
+    return encodeLmsPublicKey(this.lmsKey.publicKey);
   }
 
   get noteSigningKey(): SecpPublicKey {
     return this.publicKey;
   }
 
+  /** The address of the L1 signing key: the last 20 bytes of its keccak256, which `TeeRegistry` uses as the TEE ID. */
   get ethAddress(): EthAddress {
-    return this.ecdsaSigner.address;
+    return ethAddressFromL1SigningKey(this.l1SigningKey);
   }
 
   /** Placeholder P-256 encryption pubkey published in `user_data`. The local signer doesn't
@@ -155,12 +164,13 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
   }
 
   static random(link: { l1Portal: EthAddress; l2Token: AztecAddress; teeRegistry: EthAddress }): LocalTeeSigner {
-    return new LocalTeeSigner(Buffer32.random(), PortalLink.from(link), SignatureBudget.create());
+    const lmsKey = LmsPrivateKey.forTesting();
+    return new LocalTeeSigner(Buffer32.random(), lmsKey, PortalLink.from(link), lmsKey.createBudget(1 << 10));
   }
 
   /** Returns a new `LocalTeeSigner` with the same key material bound to a different portal link. */
   withPortalLink(link: { l1Portal: EthAddress; l2Token: AztecAddress; teeRegistry: EthAddress }): LocalTeeSigner {
-    return new LocalTeeSigner(this.privateKey, PortalLink.from(link), this.budget);
+    return new LocalTeeSigner(this.privateKey, this.lmsKey, PortalLink.from(link), this.budget);
   }
 
   private async validateOwnerPreimage(owner: AztecAddress, ownerAddressPreimage: CompleteAddress): Promise<void> {
@@ -547,6 +557,11 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
     };
   }
 
+  // Sign the bytes that `OxidePortal` rebuilds, with LMS and no pre-hash. The portal checks the signature on L1.
+  private signForL1(message: Buffer): TeeL1Signature {
+    return TeeL1Signature.fromParts(this.lmsKey.publicKey.identifier, this.lmsSigner.sign(message));
+  }
+
   // Sign a digest. The signature will be verified on L2.
   private signForL2(digest: Fr): K1NoteSignature {
     const ethSig = this.ecdsaSigner.sign(Buffer32.fromBuffer(digest.toBuffer()));
@@ -664,16 +679,16 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       sha256(Buffer.concat([creationEffects.txHash, messageHash].map(f => f.toBuffer()))),
     );
 
-    const finalDigest = buildWithdrawalFinalDigest({
+    const signedMessage = buildWithdrawalSignedMessage({
       teeRegistry: this.portalLink.teeRegistry,
       archiveRoot: input.archiveRoot,
       withdrawalId,
       messageHash,
     });
 
-    const signature = this.ecdsaSigner.sign(finalDigest);
+    const signature = this.signForL1(signedMessage);
 
-    return { withdrawalId, finalDigest, signature };
+    return { withdrawalId, signedMessage, signature };
   }
 
   public async signFrozenNotesRefundFinalization(
@@ -725,7 +740,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
     );
 
     const nullifiers = requiredNullifiers.map(nullifier => nullifier);
-    const { publicInputs, finalDigest } = buildFrozenNotesRefundFinalDigest({
+    const { publicInputs, signedMessage } = buildFrozenNotesRefundSignedMessage({
       portalDomain: resolvePortalDomain(this.portalLink, frozenTip),
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount: amountSpent,
@@ -733,9 +748,9 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       userPayloadHash: input.userPayloadHash,
       nullifiers,
     });
-    const signature = this.ecdsaSigner.sign(finalDigest);
+    const signature = this.signForL1(signedMessage);
 
-    return { nullifiers, publicInputs, finalDigest, signature };
+    return { nullifiers, publicInputs, signedMessage, signature };
   }
 
   /** Validates the frozen deposits of one recipient and signs one refund of their sum. */
@@ -815,7 +830,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
     );
 
     // 5. Build public inputs in the layout `OxidePortal.refundFrozenDeposits` rebuilds, digest, sign.
-    const { publicInputs, finalDigest } = buildFrozenDepositsRefundFinalDigest({
+    const { publicInputs, signedMessage } = buildFrozenDepositsRefundSignedMessage({
       portalDomain,
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount,
@@ -823,9 +838,9 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       userPayloadHash: input.userPayloadHash,
       nullifiers,
     });
-    const signature = this.ecdsaSigner.sign(finalDigest);
+    const signature = this.signForL1(signedMessage);
 
-    return { nullifiers, amount, publicInputs, finalDigest, signature };
+    return { nullifiers, amount, publicInputs, signedMessage, signature };
   }
 
   /**
@@ -895,7 +910,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
     );
 
     // 3.2 Build public inputs in the layout `OxidePortal.refundUnprocessedDeposit` rebuilds, digest, sign.
-    const { publicInputs, finalDigest } = buildUnprocessedDepositRefundFinalDigest({
+    const { publicInputs, signedMessage } = buildUnprocessedDepositRefundSignedMessage({
       portalDomain,
       frozenArchiveRoot: input.frozenArchiveRoot,
       amount: input.amount,
@@ -906,9 +921,9 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       siloedNullifier,
     });
 
-    const signature = this.ecdsaSigner.sign(finalDigest);
+    const signature = this.signForL1(signedMessage);
 
-    return { messageHash, siloedNullifier, publicInputs, finalDigest, signature };
+    return { messageHash, siloedNullifier, publicInputs, signedMessage, signature };
   }
 }
 

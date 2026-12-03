@@ -19,7 +19,8 @@ registerHooks({
 
 const { LmsPrivateKey, LmsSigner } = await import('../lms_signer.js');
 const { key, limit, count } = workerData as { key: unknown; limit: number; count: number };
-const signer = new LmsSigner(LmsPrivateKey.fromWorkerData(key as never), limit);
+const lmsKey = LmsPrivateKey.fromWorkerData(key as never);
+const signer = new LmsSigner(lmsKey, lmsKey.createBudget(limit));
 const signatures: Uint8Array[] = [];
 for (let i = 0; i < count; i++) {
   signatures.push(signer.sign(Buffer.from(`message ${i}`)));

@@ -255,18 +255,17 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
-    bytes32 digest = sha256(
-      abi.encodePacked(
-        OxideConstants.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED,
-        address(0xBEEF),
-        p.archiveRoot,
-        p.withdrawalId,
-        _messageHash(p)
-      )
+    bytes memory digest = abi.encodePacked(
+      OxideConstants.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED,
+      address(0xBEEF),
+      p.archiveRoot,
+      p.withdrawalId,
+      _messageHash(p)
     );
+    bytes memory sig = _signTee(teePk, digest);
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
-    _withdraw(p, path, _signTee(teePk, digest));
+    _withdraw(p, path, sig);
   }
 
   function test_GivenCheckpointNumberWasTampered_WhenWithdrawIsCalled()

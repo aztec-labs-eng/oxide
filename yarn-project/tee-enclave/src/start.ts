@@ -22,7 +22,7 @@ export async function startEnclave(attestationProvider: AttestationProvider): Pr
       userData.keys.map(k => `role${k.role}=alg${k.algorithm}:0x${k.key.toString('hex')}`).join(' '),
   );
 
-  const budget = SignatureBudget.create();
+  const budget = material.lmsKey.createBudget(SignatureBudget.drawEffectiveLimit());
   console.log(`[oxide-tee enclave] signature budget: ${budget.effectiveLimit}`);
 
   const workerCount = availableParallelism();

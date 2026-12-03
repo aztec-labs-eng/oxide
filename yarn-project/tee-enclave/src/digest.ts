@@ -2,7 +2,6 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX } from '@aztec-labs/constants';
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
-import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { BlockHash } from '@aztec-labs/stdlib/block';
@@ -76,7 +75,7 @@ export function buildWithdrawalOperationDigest(
   return buildOperationDigest(TEE_SIG_DOMAIN_WITHDRAWAL, { ...input, signedCommitment: input.messageHash });
 }
 
-export function buildWithdrawalFinalDigest(input: {
+export function buildWithdrawalSignedMessage(input: {
   /**
    * `TeeRegistry` that the enclave proved the signer's registration against.
    * L1 uses the portal's `TEE_REGISTRY` here, so a digest that names another registry fails.
@@ -94,15 +93,14 @@ export function buildWithdrawalFinalDigest(input: {
   withdrawalId: Buffer32;
   /** Outbox leaf hash for this withdrawal. L1 rebuilds this from the withdraw params. */
   messageHash: Fr;
-}): Buffer32 {
-  const preimage = Buffer.concat([
+}): Buffer {
+  return Buffer.concat([
     Buffer.of(TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED),
     input.teeRegistry.toBuffer(),
     input.archiveRoot.toBuffer(),
     input.withdrawalId.toBuffer(),
     input.messageHash.toBuffer(),
   ]);
-  return new Buffer32(sha256(preimage));
 }
 
 // ---------------------------------------------------------------------------
@@ -110,9 +108,10 @@ export function buildWithdrawalFinalDigest(input: {
 //
 // The public-input arrays below are baked-in three places that must agree byte-for-byte: this
 // builder, the `OxidePortal.withdraw{FrozenNotes,FrozenDeposit}` Solidity code that rebuilds
-// publicInputs at finalization, and the Noir circuit's `pub` parameter ordering. The digest is
-// `sha256(domain_byte || publicInputs)` — same domain byte the L1 portal prepends. The
-// frozen-notes digest also hashes the `TeeRegistry` right after the domain byte.
+// publicInputs at finalization, and the Noir circuit's `pub` parameter ordering. The signed
+// message is `domain_byte || publicInputs`, with the same domain byte the L1 portal prepends. The
+// frozen-notes message also has the `TeeRegistry` right after the domain byte. The enclave signs these
+// bytes with LMS directly, with no SHA-256 pre-hash.
 // ---------------------------------------------------------------------------
 
 /** Pads `nullifiers` with zeros to `slots` entries. */
@@ -123,7 +122,7 @@ function padNullifierSlots(nullifiers: Fr[], slots: number, label: string): Fr[]
   return nullifiers.concat(Array(slots - nullifiers.length).fill(Fr.zero()));
 }
 
-export function buildFrozenNotesRefundFinalDigest(input: {
+export function buildFrozenNotesRefundSignedMessage(input: {
   portalDomain: PortalDomain;
   frozenArchiveRoot: Fr;
   amount: bigint;
@@ -132,7 +131,7 @@ export function buildFrozenNotesRefundFinalDigest(input: {
   nullifiers: Fr[];
 }): {
   publicInputs: Fr[];
-  finalDigest: Buffer32;
+  signedMessage: Buffer;
 } {
   const padded = padNullifierSlots(input.nullifiers, MAX_FROZEN_NOTES_PER_REFUND, 'Frozen-notes');
   const publicInputs = [
@@ -146,15 +145,15 @@ export function buildFrozenNotesRefundFinalDigest(input: {
     input.userPayloadHash,
     ...padded,
   ];
-  const preimage = Buffer.concat([
+  const signedMessage = Buffer.concat([
     Buffer.of(TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND),
     input.portalDomain.teeRegistry.toBuffer(),
     ...publicInputs.map(pi => pi.toBuffer()),
   ]);
-  return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };
+  return { publicInputs, signedMessage };
 }
 
-export function buildFrozenDepositsRefundFinalDigest(input: {
+export function buildFrozenDepositsRefundSignedMessage(input: {
   portalDomain: PortalDomain;
   frozenArchiveRoot: Fr;
   amount: bigint;
@@ -163,7 +162,7 @@ export function buildFrozenDepositsRefundFinalDigest(input: {
   nullifiers: Fr[];
 }): {
   publicInputs: Fr[];
-  finalDigest: Buffer32;
+  signedMessage: Buffer;
 } {
   const padded = padNullifierSlots(input.nullifiers, MAX_FROZEN_DEPOSITS_PER_REFUND, 'Frozen-deposit');
   const publicInputs = [
@@ -176,14 +175,14 @@ export function buildFrozenDepositsRefundFinalDigest(input: {
     input.userPayloadHash,
     ...padded,
   ];
-  const preimage = Buffer.concat([
+  const signedMessage = Buffer.concat([
     Buffer.of(TEE_SIG_DOMAIN_FROZEN_DEPOSITS_REFUND),
     ...publicInputs.map(pi => pi.toBuffer()),
   ]);
-  return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };
+  return { publicInputs, signedMessage };
 }
 
-export function buildUnprocessedDepositRefundFinalDigest(input: {
+export function buildUnprocessedDepositRefundSignedMessage(input: {
   portalDomain: PortalDomain;
   frozenArchiveRoot: Fr;
   amount: bigint;
@@ -194,7 +193,7 @@ export function buildUnprocessedDepositRefundFinalDigest(input: {
   siloedNullifier: Fr;
 }): {
   publicInputs: Fr[];
-  finalDigest: Buffer32;
+  signedMessage: Buffer;
 } {
   const publicInputs = [
     new Fr(input.portalDomain.l1ChainId),
@@ -208,9 +207,9 @@ export function buildUnprocessedDepositRefundFinalDigest(input: {
     input.messageLeafIndex,
     input.siloedNullifier,
   ];
-  const preimage = Buffer.concat([
+  const signedMessage = Buffer.concat([
     Buffer.of(TEE_SIG_DOMAIN_UNPROCESSED_DEPOSIT_REFUND),
     ...publicInputs.map(pi => pi.toBuffer()),
   ]);
-  return { publicInputs, finalDigest: new Buffer32(sha256(preimage)) };
+  return { publicInputs, signedMessage };
 }

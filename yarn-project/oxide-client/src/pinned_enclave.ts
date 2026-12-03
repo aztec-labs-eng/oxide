@@ -2,7 +2,6 @@ import { EthAddress } from '@aztec-labs/stdlib/block';
 import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import {
   type RpcMethod,
   type RpcParams,
@@ -11,7 +10,7 @@ import {
   parseInnerResult,
   sealEncryptedRequest,
 } from '@oxide/oxide-lib/codec.js';
-import { type EnclaveKeys, decodeEnclaveKeys } from '@oxide/oxide-lib/enclave_keys.js';
+import { type EnclaveKeys, decodeEnclaveKeys, ethAddressFromL1SigningKey } from '@oxide/oxide-lib/enclave_keys.js';
 import type { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
 import type {
   EnclaveIdentity,
@@ -75,7 +74,7 @@ export class PinnedEnclave implements RegisteredTeeSigner, EnclaveIdentity {
     return decodeEnclaveKeys(this.attestation.userData.keys);
   }
 
-  get l1SigningKey(): SecpPublicKey {
+  get l1SigningKey(): Buffer {
     return this.keys.l1Signing;
   }
 
@@ -84,7 +83,7 @@ export class PinnedEnclave implements RegisteredTeeSigner, EnclaveIdentity {
   }
 
   get ethAddress(): EthAddress {
-    return ethAddressFromSecpPublicKey(this.l1SigningKey);
+    return ethAddressFromL1SigningKey(this.l1SigningKey);
   }
 
   get encryptionPublicKey(): P256PublicKey {

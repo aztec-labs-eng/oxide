@@ -19,6 +19,7 @@ interface Summary {
   pcr0: string;
   teePubKeyX: string;
   teePubKeyY: string;
+  l1SigningKey: string;
   teeEthAddress: string;
   encPubKeyX: string;
   encPubKeyY: string;
@@ -36,10 +37,10 @@ function summary(): Summary {
 function fromHex(s: string): Buffer {
   return Buffer.from(s.startsWith('0x') ? s.slice(2) : s, 'hex');
 }
-function summaryUserData(s: Summary, l1SigningX = Buffer32.fromBuffer(fromHex(s.teePubKeyX))): UserData {
+function summaryUserData(s: Summary, l1SigningKey = fromHex(s.l1SigningKey)): UserData {
   return {
     keys: encodeEnclaveKeys({
-      l1Signing: { x: l1SigningX, y: Buffer32.fromBuffer(fromHex(s.teePubKeyY)) },
+      l1Signing: l1SigningKey,
       noteSigning: { x: Buffer32.fromBuffer(fromHex(s.teePubKeyX)), y: Buffer32.fromBuffer(fromHex(s.teePubKeyY)) },
       encryption: P256PublicKey.fromCoordinates({
         x: Buffer32.fromBuffer(fromHex(s.encPubKeyX)),
@@ -77,7 +78,7 @@ describe('verifyTeeAttestation', () => {
       verifyTeeAttestation({
         attestationDocument: fixture('attestation.cose'),
         trustedRootCertificates: [fixture('root.der')],
-        userData: summaryUserData(s, new Buffer32(Buffer.alloc(32, 0x01))),
+        userData: summaryUserData(s, Buffer.concat([fromHex(s.l1SigningKey).subarray(0, 47), Buffer.of(0x01)])),
       }),
     ).toThrow(/Nitro user_data does not match expected binding/);
   });

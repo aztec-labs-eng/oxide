@@ -3,18 +3,21 @@ pragma solidity >=0.8.27;
 
 import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
+import {TEERegistrationLib} from "@core/lib/TEERegistrationLib.sol";
 
 library EnclaveKeys {
-  function secp256k1AndP256(bytes32 _pubKeyX, bytes32 _pubKeyY, bytes32 _encPubKeyX, bytes32 _encPubKeyY)
-    internal
-    pure
-    returns (ITeeRegistry.EnclaveKey[] memory keys)
-  {
+  function lmsSecp256k1AndP256(
+    bytes memory _lmsKey,
+    bytes32 _pubKeyX,
+    bytes32 _pubKeyY,
+    bytes32 _encPubKeyX,
+    bytes32 _encPubKeyY
+  ) internal pure returns (ITeeRegistry.EnclaveKey[] memory keys) {
     keys = new ITeeRegistry.EnclaveKey[](3);
     keys[0] = ITeeRegistry.EnclaveKey({
       role: OxideConstants.ENCLAVE_KEY_ROLE_L1_SIGNING,
-      algorithm: OxideConstants.ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
-      key: abi.encodePacked(_pubKeyX, _pubKeyY)
+      algorithm: TEERegistrationLib.ENCLAVE_KEY_ALG_LMS_SHA256_M24_H20_W4,
+      key: _lmsKey
     });
     keys[1] = ITeeRegistry.EnclaveKey({
       role: OxideConstants.ENCLAVE_KEY_ROLE_NOTE_SIGNING,
@@ -36,7 +39,7 @@ library EnclaveKeys {
     return sha256(packed);
   }
 
-  function teeId(bytes32 _pubKeyX, bytes32 _pubKeyY) internal pure returns (bytes32) {
-    return bytes32(uint256(uint160(uint256(keccak256(abi.encodePacked(_pubKeyX, _pubKeyY))))));
+  function teeId(bytes memory _lmsKey) internal pure returns (bytes32) {
+    return bytes32(uint256(uint160(uint256(keccak256(_lmsKey)))));
   }
 }
