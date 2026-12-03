@@ -1,4 +1,4 @@
-use super::{k1_verify::Signature, randomness::next_randomness, strict_mode::is_strict_mode};
+use super::{tee_signature::Signature, randomness::next_randomness, strict_mode::is_strict_mode};
 use aztec::{
     context::PrivateContext,
     keys::getters::{get_nhk_app, get_public_keys, try_get_public_keys},

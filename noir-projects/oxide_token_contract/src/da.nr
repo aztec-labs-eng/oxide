@@ -177,21 +177,20 @@ unconstrained fn fill_with_tagged_da_component<let N: u32>(
 
 #[derive(Deserialize, Eq, Serialize)]
 pub struct TEEMetadata {
-    pub pub_key_x_hi: Field,
-    pub pub_key_x_lo: Field,
-    pub pub_key_y_hi: Field,
-    pub pub_key_y_lo: Field,
+    /// The signer's BLS public key as big-endian 16-byte limbs. See `tee_signature.nr`.
+    pub pub_key: [Field; crate::tee_signature::PUB_KEY_LIMBS],
     pub anchor_block_hash: Field,
     pub registration_leaf_index: Field,
 }
 
 impl TEEMetadata {
-    /// True when every public key half fits the 16 bytes it was split into
+    /// True when every public key limb fits the 16 bytes it was split into
     pub fn has_canonical_key_halves(self) -> bool {
-        fits_u128(self.pub_key_x_hi)
-            & fits_u128(self.pub_key_x_lo)
-            & fits_u128(self.pub_key_y_hi)
-            & fits_u128(self.pub_key_y_lo)
+        let mut canonical = true;
+        for i in 0..crate::tee_signature::PUB_KEY_LIMBS {
+            canonical = canonical & fits_u128(self.pub_key[i]);
+        }
+        canonical
     }
 }
 
@@ -292,7 +291,7 @@ mod test {
     };
 
     global TWO_POW_128: Field = 0x100000000000000000000000000000000;
-    global METADATA_PAYLOAD: [Field; 6] = [11, 12, 13, 14, 15, 16];
+    global METADATA_PAYLOAD: [Field; 14] = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24];
     global FULLY_EMITTED: u32 = 1 + METADATA_PAYLOAD.len();
 
     unconstrained fn token() -> AztecAddress {
@@ -310,10 +309,10 @@ mod test {
     }
 
     /// A metadata log with `emitted` committed fields; the payload sits at fields 1..=6 regardless.
-    unconstrained fn metadata_log(payload: [Field; 6], emitted: u32) -> PrivateLog {
+    unconstrained fn metadata_log(payload: [Field; 14], emitted: u32) -> PrivateLog {
         let mut fields = [0; PRIVATE_LOG_SIZE_IN_FIELDS];
         fields[0] = compute_siloed_private_log_first_field(token(), TEE_METADATA_DA_TAG);
-        for i in 0..6 {
+        for i in 0..14 {
             fields[1 + i] = payload[i];
         }
         PrivateLog::new(fields, emitted)
@@ -438,12 +437,11 @@ mod test {
     unconstrained fn metadata_reads_a_fully_emitted_log() {
         let effect = effect_with([metadata_log(METADATA_PAYLOAD, FULLY_EMITTED)]);
         let metadata = extract_metadata_da_component(effect, token()).unwrap();
-        assert_eq(metadata.pub_key_x_hi, 11);
-        assert_eq(metadata.pub_key_x_lo, 12);
-        assert_eq(metadata.pub_key_y_hi, 13);
-        assert_eq(metadata.pub_key_y_lo, 14);
-        assert_eq(metadata.anchor_block_hash, 15);
-        assert_eq(metadata.registration_leaf_index, 16);
+        for i in 0..12 {
+            assert_eq(metadata.pub_key[i], 11 + i as Field);
+        }
+        assert_eq(metadata.anchor_block_hash, 23);
+        assert_eq(metadata.registration_leaf_index, 24);
     }
 
     #[test]
@@ -481,18 +479,21 @@ mod test {
         let effect = effect_with(
             [
                 metadata_log(
-                    [max_half, max_half, max_half, max_half, 15, 16],
+                    [
+                        max_half, max_half, max_half, max_half, max_half, max_half, max_half, max_half, max_half,
+                        max_half, max_half, max_half, 23, 24,
+                    ],
                     FULLY_EMITTED,
                 ),
             ],
         );
         let metadata = extract_metadata_da_component(effect, token()).unwrap();
-        assert_eq(metadata.pub_key_y_lo, max_half);
+        assert_eq(metadata.pub_key[11], max_half);
     }
 
     #[test]
     unconstrained fn metadata_rejects_a_key_half_wider_than_16_bytes() {
-        for wide_index in 0..4 {
+        for wide_index in 0..12 {
             let mut payload = METADATA_PAYLOAD;
             payload[wide_index] += TWO_POW_128;
             let effect = effect_with([metadata_log(payload, FULLY_EMITTED)]);

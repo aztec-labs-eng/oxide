@@ -19,7 +19,7 @@ export async function startEnclave(attestationProvider: AttestationProvider): Pr
   const { userData } = material.attestation;
   console.log(
     `[oxide-tee enclave] generated keys ` +
-      `secp256k1Pub=(${userData.publicKeyX.toString()}, ${userData.publicKeyY.toString()})`,
+      `blsPub=${userData.publicKey.toString()}`,
   );
 
   const budget = SignatureBudget.create();

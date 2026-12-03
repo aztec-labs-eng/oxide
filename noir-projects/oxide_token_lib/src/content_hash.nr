@@ -1,23 +1,25 @@
 use aztec::protocol::{address::{AztecAddress, EthAddress}, hash::sha256_to_field, traits::{FromField, ToField}};
 
 // L1 -> L2 signer-registration message content hash. Must match `TeeRegistry.sol::registerTee`
-pub fn get_register_signer_content_hash(
-    pub_key_x_hi: Field,
-    pub_key_x_lo: Field,
-    pub_key_y_hi: Field,
-    pub_key_y_lo: Field,
-) -> Field {
-    // `to_be_bytes::<16>` aborts on any value >= 2^128, enforcing each half fits in 16 bytes.
-    let x_hi_bytes: [u8; 16] = pub_key_x_hi.to_be_bytes();
-    let x_lo_bytes: [u8; 16] = pub_key_x_lo.to_be_bytes();
-    let y_hi_bytes: [u8; 16] = pub_key_y_hi.to_be_bytes();
-    let y_lo_bytes: [u8; 16] = pub_key_y_lo.to_be_bytes();
-
+pub fn get_register_signer_content_hash(pub_key: [Field; 12]) -> Field {
     let selector: [u8; 4] = comptime {
-        let h: [u8; 32] = keccak256::keccak256("register_signer(bytes32,bytes32)".as_bytes(), 32);
+        let h: [u8; 32] = keccak256::keccak256("register_signer(bytes)".as_bytes(), 22);
         [h[0], h[1], h[2], h[3]]
     };
-    let hash_bytes = selector.concat(x_hi_bytes).concat(x_lo_bytes).concat(y_hi_bytes).concat(y_lo_bytes);
+    // ABI encoding of one dynamic `bytes` argument: the offset (32), the length (192), then the 192 key bytes.
+    let mut hash_bytes: [u8; 260] = [0; 260];
+    for i in 0..4 {
+        hash_bytes[i] = selector[i];
+    }
+    hash_bytes[35] = 32;
+    hash_bytes[67] = 192;
+    for i in 0..12 {
+        // `to_be_bytes::<16>` aborts on any value >= 2^128, enforcing each limb fits in 16 bytes.
+        let limb: [u8; 16] = pub_key[i].to_be_bytes();
+        for j in 0..16 {
+            hash_bytes[68 + i * 16 + j] = limb[j];
+        }
+    }
     sha256_to_field(hash_bytes)
 }
 
@@ -69,7 +71,7 @@ fn ts_parity() {
     let expected_recipient_commitment: Field = 0x2edfa85ed3d7333e199dbdf8be5c2b4887fc556a9cc1ba5fb19ac8386d4a6ee8;
     let expected_withdraw_content_hash: Field = 0x0040e5e411ba5f4a9730607ebac66817a44df07a56cfc8df8a42d497e9bb5e9b;
     let expected_register_signer_content_hash: Field =
-        0x008b33a581dcf8c37cd0271302e3abcea01ded7b659d006f1c2d411420e49f4a;
+        0x00df9ce8c173899c744a7bab08789f2a0a3bb8064c8c2f1f2567a9550e46f43f;
 
     let recipient = AztecAddress::from_field(fixture_l2_recipient);
     let executor = EthAddress::from_field(fixture_executor);
@@ -87,11 +89,16 @@ fn ts_parity() {
     );
     assert_eq(withdraw, expected_withdraw_content_hash);
 
+    // The key bytes are 0x01, 0x02, ..., 0xc0.
     let register_signer = get_register_signer_content_hash(
-        0x0102030405060708090a0b0c0d0e0f10,
-        0x1112131415161718191a1b1c1d1e1f20,
-        0x2122232425262728292a2b2c2d2e2f30,
-        0x3132333435363738393a3b3c3d3e3f40,
+        [
+            0x0102030405060708090a0b0c0d0e0f10, 0x1112131415161718191a1b1c1d1e1f20,
+            0x2122232425262728292a2b2c2d2e2f30, 0x3132333435363738393a3b3c3d3e3f40,
+            0x4142434445464748494a4b4c4d4e4f50, 0x5152535455565758595a5b5c5d5e5f60,
+            0x6162636465666768696a6b6c6d6e6f70, 0x7172737475767778797a7b7c7d7e7f80,
+            0x8182838485868788898a8b8c8d8e8f90, 0x9192939495969798999a9b9c9d9e9fa0,
+            0xa1a2a3a4a5a6a7a8a9aaabacadaeafb0, 0xb1b2b3b4b5b6b7b8b9babbbcbdbebfc0,
+        ],
     );
     assert_eq(register_signer, expected_register_signer_content_hash);
 }
