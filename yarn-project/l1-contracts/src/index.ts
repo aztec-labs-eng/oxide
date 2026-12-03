@@ -26,8 +26,13 @@ export {
   OxidePortalBytecode,
   PortalFactoryAbi,
   PortalFactoryBytecode,
+  VerifiedOxidePortalAbi,
+  VerifiedPortalFactoryAbi,
+  VerifiedPortalFactoryBytecode,
   TestCertManagerAbi,
   TestCertManagerBytecode,
+  TestDepositorAbi,
+  TestDepositorBytecode,
 } from './artifacts.js';
 export {
   type PortalRefundVerifiers,
@@ -41,6 +46,7 @@ export {
   deployFirstProverProofSubmitter,
   deployProverSubsidy,
   deployPortalFactory,
+  deployVerifiedPortalFactory,
 } from './deploy/index.js';
 export { OxidePortalEventsAbi } from './events.js';
 export {
@@ -53,6 +59,7 @@ export {
   OxidePortalContract,
 } from './oxide_portal.js';
 export { type PortalArgs, PortalFactoryContract } from './portal_factory.js';
+export { type VerifiedPortalArgs, VerifiedPortalFactoryContract } from './verified_portal_factory.js';
 export { type TEEKeys, TeeRegistryContract } from './tee_registry.js';
 export {
   type ContractWriteResult,
