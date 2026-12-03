@@ -56,9 +56,10 @@ case "$cmd" in
   format)     format "$@" ;;
   lint)       lint "$@" ;;
   test)       test_cmd "$@" ;;
+  ci|test_cmds) exec bash .github/ci3-tests.sh "$cmd" "$@" ;;
   clean|clean-lite) clean_lite ;;
   *)
-    echo "Usage: $0 [build|deps|format [--check]|lint [<package-dir>...]|test|clean|clean-lite]" >&2
+    echo "Usage: $0 [build|deps|format [--check]|lint [<package-dir>...]|test|ci [suite]|test_cmds [suite]|clean|clean-lite]" >&2
     exit 1
     ;;
 esac

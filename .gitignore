@@ -54,3 +54,7 @@ __pycache__/
 
 # Plaintext L2 account key stores (secret + salt), in any package folder.
 .accounts/
+
+# CI3 test output.
+/joblog.txt
+/.logged_test_flakes
