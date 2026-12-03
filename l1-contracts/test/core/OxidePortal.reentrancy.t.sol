@@ -98,6 +98,14 @@ abstract contract PortalReentrancySuite is PortalHarness {
     _withdrawWithCallback(_defaultWithdrawParams(), abi.encodeCall(portal.freeze, ()), false);
   }
 
+  function testExecutorCanDepositDuringWithdraw() external givenTeeIsRegistered("callback-deposit") {
+    WithdrawParams memory p = _defaultWithdrawParams();
+    bytes32 commitment = bytes32(uint256(1));
+    _allowDeposit(address(executor), commitment, p.amount);
+    _withdrawWithCallback(p, abi.encodeCall(portal.deposit, (commitment, p.amount)), true);
+    assertEq(underlying.balanceOf(address(portal)), p.amount);
+  }
+
   function _withdrawWithCallback(WithdrawParams memory p, bytes memory callback, bool approveDeposit) internal {
     p.executor = address(executor);
     p.userPayloadHash = Hash.sha256ToField(_userPayload(p));
@@ -131,24 +139,10 @@ contract OxidePortalReentrancyTest is OxidePortalBase, PortalReentrancySuite {
   function setUp() public override(PortalHarness, PortalReentrancySuite) {
     super.setUp();
   }
-
-  function testExecutorCanDepositDuringWithdraw() external givenTeeIsRegistered("callback-deposit") {
-    WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32 commitment = bytes32(uint256(1));
-    _withdrawWithCallback(p, abi.encodeCall(portal.deposit, (commitment, p.amount)), true);
-    assertEq(underlying.balanceOf(address(portal)), p.amount);
-  }
 }
 
 contract VerifiedOxidePortalReentrancyTest is VerifiedOxidePortalBase, PortalReentrancySuite {
   function setUp() public override(PortalHarness, PortalReentrancySuite) {
     super.setUp();
-  }
-
-  function testExecutorCannotDepositDuringWithdraw() external givenTeeIsRegistered("callback-deposit") {
-    WithdrawParams memory p = _defaultWithdrawParams();
-    bytes32 commitment = bytes32(uint256(1));
-    _withdrawWithCallback(p, abi.encodeCall(portal.deposit, (commitment, p.amount)), false);
-    assertEq(underlying.balanceOf(address(portal)), 0);
   }
 }

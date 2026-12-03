@@ -71,4 +71,5 @@ library Errors {
 
   error VerifiedPortal__ZeroDepositAuth();
   error VerifiedPortal__AmountAboveCap();
+  error VerifiedPortal__AuthorizationExpired();
 }
