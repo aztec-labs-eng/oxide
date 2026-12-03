@@ -410,13 +410,16 @@ resource "aws_cloudwatch_metric_alarm" "migration_subsidy_low" {
   tags          = var.tags
 }
 
+# The observer divides the cap by 1.5 times the fee, but the wallet declares the cap itself as the max fee of a
+# sponsored transaction. Sponsorship fails only when the fee is above the cap, which is a headroom below 1 / 1.5.
 resource "aws_cloudwatch_metric_alarm" "claim_fpc_fee_headroom" {
   alarm_name        = "oxide-l1-observer-claim-fpc-fee-headroom-${var.deployment_env_name}"
-  alarm_description = "Sponsored zk.money transactions will fail soon: the padded L2 or DA fee is at least 90% of the ClaimFPC cap. Tell zk.money by hand to change the cap."
+  alarm_description = "Sponsored zk.money transactions fail now: the L2 or DA min fee is above the ClaimFPC cap. zk.money shows the app as unavailable until the fee falls. If it lasts, tell zk.money by hand to change the cap."
 
-  comparison_operator = "LessThanOrEqualToThreshold"
-  threshold           = 1 / 0.9
-  evaluation_periods  = 1
+  comparison_operator = "LessThanThreshold"
+  threshold           = 1 / 1.5
+  evaluation_periods  = 3
+  datapoints_to_alarm = 2
   treat_missing_data  = "ignore"
 
   metric_query {
