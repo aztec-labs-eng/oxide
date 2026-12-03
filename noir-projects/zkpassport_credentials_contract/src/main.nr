@@ -110,8 +110,10 @@ pub contract ZkPassportCredentials {
         let policy = self.storage.policies.at(policy_id).read();
         let verified = self.internal._verify(user, policy.nationality_exclusion);
 
-        // A credential counts from the earlier of the proof's date and the anchor block's time. Thus the same proof
-        // sent again cannot extend a credential, and a proof dated ahead of the chain gains nothing.
+        // A credential counts from the earlier of the proof's date and the anchor block's time. Thus a credential
+        // never lasts past the proof's date plus the duration. The library accepts a proof dated at most one hour
+        // ahead of the anchor block. Such a proof, sent again after a later anchor block, gets a later expiry, up to
+        // that limit.
         let anchor_time = self.context.get_anchor_block_header().timestamp();
         let issued_at = std::cmp::min(verified.current_date, anchor_time);
         let expiry = issued_at + policy.duration;
