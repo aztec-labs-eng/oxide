@@ -54,7 +54,7 @@ environment's facts from this file.
   "sharedSeeds": false,                           // optional: an ID <seed name>-<label> reads <seed name>.json (see below)
   "teeFleet": {                                   // optional: the fleets' host shape
     "instanceType": "m6i.xlarge",                 // default m6i.xlarge
-    "hosts": 1,                                   // default 1
+    "hosts": 2,                                   // default 2; at least 2
     "maxHosts": 2,                                // default hosts + 1
     "enclaveCpuCount": 2,                         // default 2
     "enclaveMemoryMiB": 12288                     // default 12288

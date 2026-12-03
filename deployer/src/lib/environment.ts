@@ -120,7 +120,7 @@ export function sharedSeeds(name: unknown): boolean {
 }
 
 // Minimums match the releases root's validations; an unknown field is refused rather than silently defaulted.
-const teeFleetCounts = { hosts: 1, maxHosts: 1, enclaveCpuCount: 2, enclaveMemoryMiB: 512 } as const;
+const teeFleetCounts = { hosts: 2, maxHosts: 2, enclaveCpuCount: 2, enclaveMemoryMiB: 512 } as const;
 
 export function parseTeeFleet(value: unknown, what: string): TeeFleetShape {
   if (value === undefined) return {};
@@ -141,7 +141,7 @@ export function parseTeeFleet(value: unknown, what: string): TeeFleetShape {
     shape[name] = count as number;
   }
   requireValue(
-    shape.maxHosts === undefined || shape.maxHosts >= (shape.hosts ?? 1),
+    shape.maxHosts === undefined || shape.maxHosts >= (shape.hosts ?? 2),
     `${what} maxHosts must be at least hosts`,
   );
   return shape;

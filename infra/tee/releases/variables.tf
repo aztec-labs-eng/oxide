@@ -57,12 +57,14 @@ variable "instance_type" {
   type    = string
   default = "m6i.xlarge"
 }
+# At least 2 hosts, so that one enclave serves while another restarts. A restart regenerates the LMS key
+# before the enclave can attest, which takes about a minute on prod hosts.
 variable "desired_capacity" {
   type    = number
-  default = 1
+  default = 2
   validation {
-    condition     = var.desired_capacity >= 1 && floor(var.desired_capacity) == var.desired_capacity
-    error_message = "desired_capacity must be a positive whole number."
+    condition     = var.desired_capacity >= 2 && floor(var.desired_capacity) == var.desired_capacity
+    error_message = "desired_capacity must be a whole number of at least 2."
   }
 }
 variable "max_size" {
