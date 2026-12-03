@@ -15,6 +15,8 @@ BUILDER_CLI="$ROOT/yarn-project/node_modules/@aztec-labs/builder/dest/bin/cli.js
 CONTRACTS=(
   "oxide_token_contract:oxide_token_contract-OxideToken.json"
   "passkey_test_account_contract:passkey_test_account_contract-PasskeyTestAccount.json"
+  "deposit_auth_contract:deposit_auth_contract-DepositAuth.json"
+  "stub_credentials_contract:stub_credentials_contract-StubCredentials.json"
 )
 
 if [ ! -f "$BUILDER_CLI" ]; then
