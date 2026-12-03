@@ -1,5 +1,5 @@
 // TXE does not run the recursive proof check. These tests cover each other check of `issue`, the rule of one account
-// per passport, the policies and the reads. The e2e suite issues a credential with a real proof.
+// per passport, the policies and the reads. zkpassport-packages tests the recursive proof check.
 mod issuance;
 mod policies;
 mod reads;
