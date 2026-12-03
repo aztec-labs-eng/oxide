@@ -45,6 +45,11 @@ library Errors {
   error ProverClaim__ClaimAlreadyTracked(address portal, uint256 epochNumber, uint256 leafId);
   error ProverClaim__NotFirstProver(uint256 checkpointNumber, address firstProver);
 
+  error MessageRoot__UnprovenRoot();
+  error MessageRoot__UseOutbox();
+  error MessageRoot__PruneDue();
+  error MessageRoot__EscapeHatchUnproven();
+
   error TEERegistration__ZeroTEE();
   error TEERegistration__OffCurveTEEPubKey();
   error TEERegistration__AlreadyRegistered();
