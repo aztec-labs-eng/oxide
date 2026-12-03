@@ -14,7 +14,7 @@ library OxideConstants {
   uint8 internal constant ENCLAVE_KEY_ROLE_ENCRYPTION = 3;
   uint8 internal constant ENCLAVE_KEY_ROLE_COUNT = 3;
   uint8 internal constant ENCLAVE_KEY_ALG_SECP256K1_ECDSA = 1;
-  uint8 internal constant ENCLAVE_KEY_ALG_HPKE_P256_SHA256_AES128GCM = 2;
+  uint8 internal constant ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM = 3;
   uint32 internal constant MAX_FROZEN_NOTES_PER_REFUND = 20;
   uint32 internal constant FROZEN_NOTES_REFUND_PUBLIC_INPUT_COUNT = 28;
   uint32 internal constant MAX_FROZEN_DEPOSITS_PER_REFUND = 5;

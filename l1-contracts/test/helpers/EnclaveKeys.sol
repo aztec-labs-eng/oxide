@@ -5,7 +5,7 @@ import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
 library EnclaveKeys {
-  function secp256k1AndP256(bytes32 _pubKeyX, bytes32 _pubKeyY, bytes32 _encPubKeyX, bytes32 _encPubKeyY)
+  function secp256k1AndP384(bytes32 _pubKeyX, bytes32 _pubKeyY, bytes memory _encPubKey)
     internal
     pure
     returns (ITeeRegistry.EnclaveKey[] memory keys)
@@ -23,9 +23,13 @@ library EnclaveKeys {
     });
     keys[2] = ITeeRegistry.EnclaveKey({
       role: OxideConstants.ENCLAVE_KEY_ROLE_ENCRYPTION,
-      algorithm: OxideConstants.ENCLAVE_KEY_ALG_HPKE_P256_SHA256_AES128GCM,
-      key: abi.encodePacked(_encPubKeyX, _encPubKeyY)
+      algorithm: OxideConstants.ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM,
+      key: _encPubKey
     });
+  }
+
+  function fillerP384Key(bytes32 _x, bytes32 _y) internal pure returns (bytes memory) {
+    return abi.encodePacked(uint8(0x04), _x, bytes16(_x), _y, bytes16(_y));
   }
 
   function userData(ITeeRegistry.EnclaveKey[] memory _keys) internal pure returns (bytes32) {

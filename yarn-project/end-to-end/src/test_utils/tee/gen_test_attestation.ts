@@ -23,8 +23,7 @@
 //     [--cabundleCount N]               (default: 0; produces a chain root → int_0 → … → int_{N-1} → leaf)
 //     [--pubKeyX 0x...32-byte...]       (default: X from a fresh secp256k1 keypair; mirrored to L2)
 //     [--pubKeyY 0x...32-byte...]       (default: paired Y; must be supplied together with --pubKeyX)
-//     [--encPubKeyX 0x...32-byte...]    (default: random 32 bytes)
-//     [--encPubKeyY 0x...32-byte...]    (default: random 32 bytes)
+//     [--encPubKey 0x...97-byte...]     (default: a fresh P-384 point, uncompressed SEC1)
 //     [--pcr0 0x...96 hex chars...]     (default: SHA-384 of "oxide-test-pcr0" / 48 bytes)
 //     [--out <dir>]                     (omit → no disk writes; the CLI prints summary.json to stdout)
 //
@@ -42,10 +41,10 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { cborArray, cborBytes, cborText, cborUint } from '@oxide/oxide-lib/attestation/nitro_attestation/parsers.js';
 import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
 import { encodeEnclaveKeys } from '@oxide/oxide-lib/enclave_keys.js';
-import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
+import { EncryptionPublicKey } from '@oxide/oxide-lib/encryption.js';
 
 import { execFileSync } from 'node:child_process';
-import { createHash, createSign } from 'node:crypto';
+import { createECDH, createHash, createSign } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
@@ -141,10 +140,8 @@ export interface TestAttestationOptions {
   pubKeyX?: Buffer32;
   /** Secp256k1 pubkey Y (32 bytes big-endian). Default: paired with the auto-generated `pubKeyX`. */
   pubKeyY?: Buffer32;
-  /** P-256 encryption pubkey X coordinate (32 bytes BE). Default `Buffer32.random()`. */
-  encPubKeyX?: Buffer32;
-  /** P-256 encryption pubkey Y coordinate (32 bytes BE). Default `Buffer32.random()`. */
-  encPubKeyY?: Buffer32;
+  /** P-384 HPKE encryption pubkey, 97-byte uncompressed SEC1. Default: a fresh P-384 point. */
+  encPubKey?: Buffer;
   /** 48-byte PCR0 measurement. Default SHA-384 of `"oxide-test-pcr0"`. (Foundation has no
    *  `Buffer48`, so this stays as a raw `Buffer`.) */
   pcr0?: Buffer;
@@ -179,8 +176,8 @@ export interface Summary {
   /** Derived from `(teePubKeyX || teePubKeyY)` via the same keccak shape `TEERegistrationLib.sol::teeId`
    *  uses on L1. Kept in the summary for human-readable test fixtures. */
   teeEthAddress: EthAddress;
-  encPubKeyX: Buffer32;
-  encPubKeyY: Buffer32;
+  /** P-384 HPKE encryption pubkey, 97-byte uncompressed SEC1. */
+  encPubKey: Buffer;
   userData: Buffer32;
   rootCertNotAfter: number;
   rootCertHash: Buffer32;
@@ -549,8 +546,7 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
     publicKeyX = fresh.x;
     publicKeyY = fresh.y;
   }
-  const encPubKeyX = opts.encPubKeyX ?? Buffer32.random();
-  const encPubKeyY = opts.encPubKeyY ?? Buffer32.random();
+  const encPubKey = opts.encPubKey ?? createECDH('secp384r1').generateKeys();
   const ethAddress = ethAddressFromSecpPubKey(publicKeyX, publicKeyY);
   const pcr0 = opts.pcr0 ?? LOCAL_DEV_PCR0;
   // Default sits 2s ahead of wall-clock to dodge a subsecond race against openssl's `notBefore`,
@@ -574,7 +570,7 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
     keys: encodeEnclaveKeys({
       l1Signing: signingKey,
       noteSigning: signingKey,
-      encryption: P256PublicKey.fromCoordinates({ x: encPubKeyX, y: encPubKeyY }),
+      encryption: EncryptionPublicKey.fromBytes(encPubKey),
     }),
   });
 
@@ -592,8 +588,7 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
     teePubKeyX: publicKeyX,
     teePubKeyY: publicKeyY,
     teeEthAddress: ethAddress,
-    encPubKeyX,
-    encPubKeyY,
+    encPubKey,
     userData: Buffer32.fromBuffer(userData),
     rootCertNotAfter: chain.rootArgs.notAfter,
     rootCertHash: chain.rootArgs.certHash,
@@ -717,13 +712,13 @@ ${flagLines}
 exercises the \`verifyTeeCACert\` staging path. Keep in sync with whatever the test loops over
 (\`cabundleCount\` is recorded in \`summary.json\` and read back by the test).
 
-The signing pubkey (\`teePubKeyX/Y\`), P-256 encryption key (\`encPubKeyX/Y\`), and PCR0 default to
-fresh values on each run; pass \`--pubKeyX\`/\`--pubKeyY\`/\`--encPubKeyX\`/\`--encPubKeyY\`/\`--pcr0\` to
+The signing pubkey (\`teePubKeyX/Y\`), P-384 encryption key (\`encPubKey\`), and PCR0 default to
+fresh values on each run; pass \`--pubKeyX\`/\`--pubKeyY\`/\`--encPubKey\`/\`--pcr0\` to
 pin them. The L1 eth address (\`teeEthAddress\`) is always derived from the signing pubkey via
 keccak.
 
 The generated \`user_data\` only commits to the domain and the typed key list: the signing pubkey for the L1 and
-note signing roles, and the P-256 encryption key —
+note signing roles, and the P-384 encryption key —
 portal-context fields (portal, chainId, l2Token, rollupVersion) are intentionally NOT bound, because the
 enclave bakes them into its image and PCR0 already commits to them. As a result the test deploys
 the portal with arbitrary portal wiring; only the PCR0 hash + signing keys need to match the
@@ -765,8 +760,7 @@ function summaryToJson(s: Summary): Record<string, unknown> {
     teePubKeyX: s.teePubKeyX.toString(),
     teePubKeyY: s.teePubKeyY.toString(),
     teeEthAddress: s.teeEthAddress.toString(),
-    encPubKeyX: s.encPubKeyX.toString(),
-    encPubKeyY: s.encPubKeyY.toString(),
+    encPubKey: '0x' + s.encPubKey.toString('hex'),
     userData: s.userData.toString(),
     rootCertNotAfter: s.rootCertNotAfter,
     rootCertHash: s.rootCertHash.toString(),
@@ -789,8 +783,7 @@ function main(): void {
     cabundleCount: args.cabundleCount ? parseInt(args.cabundleCount, 10) : undefined,
     pubKeyX: args.pubKeyX ? Buffer32.fromBuffer(parseHex(args.pubKeyX, 32, '--pubKeyX')) : undefined,
     pubKeyY: args.pubKeyY ? Buffer32.fromBuffer(parseHex(args.pubKeyY, 32, '--pubKeyY')) : undefined,
-    encPubKeyX: args.encPubKeyX ? new Buffer32(parseHex(args.encPubKeyX, 32, '--encPubKeyX')) : undefined,
-    encPubKeyY: args.encPubKeyY ? new Buffer32(parseHex(args.encPubKeyY, 32, '--encPubKeyY')) : undefined,
+    encPubKey: args.encPubKey ? parseHex(args.encPubKey, 97, '--encPubKey') : undefined,
     pcr0: args.pcr0 ? parseHex(args.pcr0, 48, '--pcr0') : undefined,
   };
 

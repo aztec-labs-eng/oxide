@@ -147,9 +147,9 @@ Each signature commits to the portal it was made for. A verifier never takes thi
 Each enclave instance generates two keypairs once, at boot:
 
 - a secp256k1 ECDSA keypair the enclave signs everything with — the per-note and per-withdrawal attestations the L2 token contract verifies inside the note handler, and the final L1 withdrawal / refund signatures the L1 portal recovers via ECDSA. Per-note signing uses Poseidon2 over the signed payload as the 32-byte ECDSA digest (cheap to recompute inside Noir); L1 finalisation signing uses SHA-256 over the finalisation preimage. The Noir verifier is a panic-free wrapper around the secp256k1 ECDSA blackbox, gated by an on-curve check at registration so the wrapper's preconditions hold.
-- a P-256 keypair used as the long-lived HPKE recipient key of the sealed RPC channel (see below). The enclave runs all secret-dependent crypto through WebCrypto (OpenSSL) so timing-observable code paths stay out of the JS engine.
+- a P-384 keypair used as the long-lived HPKE recipient key of the sealed RPC channel (see below). The enclave runs all secret-dependent crypto through WebCrypto (OpenSSL) so timing-observable code paths stay out of the JS engine.
 
-The enclave publishes its public keys as a list of typed keys, one for each role: the L1 signing key, the note signing key, and the encryption key. Each entry names its role and its algorithm. Today the secp256k1 key fills both signing roles, and the P-256 key is the encryption key. The typed list lets one role change its algorithm without a change to the other roles.
+The enclave publishes its public keys as a list of typed keys, one for each role: the L1 signing key, the note signing key, and the encryption key. Each entry names its role and its algorithm. Today the secp256k1 key fills both signing roles, and the P-384 key is the encryption key. The typed list lets one role change its algorithm without a change to the other roles.
 
 The key list is committed in the Nitro `user_data` field of the attestation as a single SHA-256 hash, so registration binds every key the enclave will ever use together. The enclave's L1 eth address is derivable from the L1 signing key via keccak and is therefore not separately bound.
 
@@ -159,7 +159,7 @@ Each enclave instance signs at most a fixed number of ECDSA signatures. This bou
 
 ### Sealed RPC channel
 
-Because the enclave operator is untrusted, every client-to-enclave message is HPKE-sealed (RFC 9180 mode_base, DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-128-GCM) to the enclave's P-256 public key. The operator-side proxy is a pure passthrough; it only ever sees ciphertext. The channel is one-shot — one sealed request, one sealed response — and its message cap is sized above the largest operation the protocol admits (64 spends, each carrying the blob fields of a creation block that fills a full checkpoint), so any legal operation fits in a single request.
+Because the enclave operator is untrusted, every client-to-enclave message is HPKE-sealed (RFC 9180 mode_base, DHKEM(P-384, HKDF-SHA384), HKDF-SHA384, AES-256-GCM) to the enclave's P-384 public key. This suite gives about 192-bit classical security. It is not post-quantum. The operator-side proxy is a pure passthrough; it only ever sees ciphertext. The channel is one-shot — one sealed request, one sealed response — and its message cap is sized above the largest operation the protocol admits (64 spends, each carrying the blob fields of a creation block that fills a full checkpoint), so any legal operation fits in a single request.
 
 Encryption hides content, not size. Sizes reveal the operation's note/withdrawal counts (public on L2 anyway - part of L2 TxEffect) plus two things that are not: which block created each spent note (requests embed the blob fields of that block and of the earlier blocks in its checkpoint), and how many nullifiers are note spends vs deposit spends.
 The Aztec node used by the user upon l2 tx witness generation gets to know this info as well since user is obtaining witnesses of the notes etc.

@@ -46,8 +46,7 @@ contract TeeRegistryTest is Test {
   bytes32 internal teePubKeyY;
   address internal teeEthAddress;
   bytes32 internal teeId;
-  bytes32 internal encPubKeyX;
-  bytes32 internal encPubKeyY;
+  bytes internal encPubKey;
   bytes internal pcr0;
   bytes32 internal pcr0Hash;
   uint256 internal attestationTimestamp;
@@ -60,8 +59,7 @@ contract TeeRegistryTest is Test {
     teePubKeyY = summary.readBytes32(".teePubKeyY");
     teeEthAddress = summary.readAddress(".teeEthAddress");
     teeId = bytes32(uint256(uint160(teeEthAddress)));
-    encPubKeyX = summary.readBytes32(".encPubKeyX");
-    encPubKeyY = summary.readBytes32(".encPubKeyY");
+    encPubKey = summary.readBytes(".encPubKey");
     pcr0 = summary.readBytes(".pcr0");
     pcr0Hash = keccak256(pcr0);
     attestationTimestamp = vm.parseUint(summary.readString(".timestampMillis")) / 1000;
@@ -303,7 +301,7 @@ contract TeeRegistryTest is Test {
 
     vm.expectRevert(Errors.TEERegistration__OffCurveTEEPubKey.selector);
     registry.registerTee(
-      tbs, signature, EnclaveKeys.secp256k1AndP256(bytes32(uint256(teePubKeyX) ^ 1), teePubKeyY, encPubKeyX, encPubKeyY)
+      tbs, signature, EnclaveKeys.secp256k1AndP384(bytes32(uint256(teePubKeyX) ^ 1), teePubKeyY, encPubKey)
     );
   }
 
@@ -315,7 +313,7 @@ contract TeeRegistryTest is Test {
     (bytes memory tbs, bytes memory signature) = _readAttestation();
 
     vm.expectRevert(Errors.TEERegistration__InvalidTEERegistrationUserData.selector);
-    registry.registerTee(tbs, signature, EnclaveKeys.secp256k1AndP256(generatorX, generatorY, encPubKeyX, encPubKeyY));
+    registry.registerTee(tbs, signature, EnclaveKeys.secp256k1AndP384(generatorX, generatorY, encPubKey));
   }
 
   function test_GivenCorruptedLeafBinding_WhenRegisterTeeIsCalled_ThenFallsBackToTheInlineCheck() external {
@@ -360,7 +358,7 @@ contract TeeRegistryTest is Test {
     for (uint256 i = 0; i < 3; i++) {
       ITeeRegistry.EnclaveKey[] memory keys = _keys();
       keys[i].algorithm = keys[i].algorithm == OxideConstants.ENCLAVE_KEY_ALG_SECP256K1_ECDSA
-        ? OxideConstants.ENCLAVE_KEY_ALG_HPKE_P256_SHA256_AES128GCM
+        ? OxideConstants.ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM
         : OxideConstants.ENCLAVE_KEY_ALG_SECP256K1_ECDSA;
 
       vm.expectRevert(
@@ -388,11 +386,13 @@ contract TeeRegistryTest is Test {
     (bytes memory tbs, bytes memory signature) = _readAttestation();
 
     vm.expectRevert(Errors.TEERegistration__InvalidTEERegistrationUserData.selector);
-    registry.registerTee(tbs, signature, EnclaveKeys.secp256k1AndP256(teePubKeyX, teePubKeyY, encPubKeyY, encPubKeyX));
+    bytes memory otherEncPubKey = bytes.concat(encPubKey);
+    otherEncPubKey[96] ^= 0x01;
+    registry.registerTee(tbs, signature, EnclaveKeys.secp256k1AndP384(teePubKeyX, teePubKeyY, otherEncPubKey));
   }
 
   function _keys() internal view returns (ITeeRegistry.EnclaveKey[] memory) {
-    return EnclaveKeys.secp256k1AndP256(teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
+    return EnclaveKeys.secp256k1AndP384(teePubKeyX, teePubKeyY, encPubKey);
   }
 
   function _newRegistry(ICertManager _certManager, INitroValidator _validator, bytes32 _l2Recipient)
