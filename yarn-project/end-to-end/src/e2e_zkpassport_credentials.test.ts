@@ -61,7 +61,6 @@ const registryArtifact = loadContractArtifact(
 );
 
 // The values of `zkpassport_registry_contract::local_network_registry` and `::types` in zkpassport-packages.
-const LOCAL_NETWORK_REGISTRY_ADDRESS = '0x1f8557ce60d735f39647263557ad1a872859120ec06464b7fc4ddce854c45c60';
 const LOCAL_NETWORK_REGISTRY_SALT = sha256ToField([Buffer.from('ZKPASSPORT::AZTEC::LOCAL_NETWORK_REGISTRY')]);
 const LOCAL_NETWORK_REGISTRY_VALIDITY_WINDOW = 86_400n;
 const MODE_VALID_WITHIN_WINDOW = 3;
@@ -146,8 +145,9 @@ describe('e2e_zkpassport_credentials', () => {
       await anvil.stop();
     };
 
-    // The registry address comes from test accounts 0 and 1. The proof is bound to test account 2 and to the rollup
-    // version of this network.
+    // Test accounts 0 and 1 deploy the registry. Their addresses depend on the Aztec version, so the registry is not at
+    // zkPassport's local network address, and the credentials contract takes its address. The proof is bound to test
+    // account 2 and to the rollup version of this network.
     const [admin, operator, boundAccount] = await registerInitialLocalNetworkAccountsInWallet(wallet);
     await registerInitialLocalNetworkAccountsInWallet(provingWallet);
     user = boundAccount!;
@@ -161,7 +161,6 @@ describe('e2e_zkpassport_credentials', () => {
       undefined,
       { salt: LOCAL_NETWORK_REGISTRY_SALT, universalDeploy: true },
     ).send({ from: admin! });
-    expect(registry.address.toString()).toBe(LOCAL_NETWORK_REGISTRY_ADDRESS);
 
     // A root is valid from a time before the date of the proof.
     const validFrom = BigInt(fixture.nowTimestamp) - 100n;
@@ -185,7 +184,13 @@ describe('e2e_zkpassport_credentials', () => {
 
     // The domain of the fixture, hashed as `scope_hash` hashes it. Dev mode is off: the fixture is a real passport.
     const domain = sha256ToField([Buffer.from(fixture.serviceDomain)]);
-    const credentialsDeploy = await ZkPassportCredentialsContract.deploy(wallet, admin!, domain, false).send({
+    const credentialsDeploy = await ZkPassportCredentialsContract.deploy(
+      wallet,
+      admin!,
+      domain,
+      false,
+      registry.address,
+    ).send({
       from: admin!,
     });
     credentials = credentialsDeploy.contract;
