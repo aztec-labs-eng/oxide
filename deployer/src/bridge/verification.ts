@@ -4,6 +4,7 @@ import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { BatchCall, Contract } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { TxStatus } from '@aztec-labs/aztec.js/tx';
+import { ContractInitializationStatus } from '@aztec-labs/aztec.js/wallet';
 import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
 import {
   type ContractInstanceWithAddress,
@@ -319,8 +320,14 @@ export async function publishVerification(request: {
   }
   const credentials = await credentialsDeploy.register();
   const depositAuth = await depositAuthDeploy.register();
-  const published = async (name: Name) =>
-    (await wallet.getContractMetadata(AztecAddress.fromStringUnsafe(expected[name].address))).isContractPublished;
+  // The deploy calls of a contract whose constructor has not run, or none. Anyone can publish the instance of a
+  // universal deploy without its constructor, so the deploy publishes the instance only when it is not published.
+  const deployCalls = async (name: Name, deployMethod: typeof credentialsDeploy) => {
+    const metadata = await wallet.getContractMetadata(AztecAddress.fromStringUnsafe(expected[name].address));
+    return metadata.initializationStatus === ContractInitializationStatus.INITIALIZED
+      ? []
+      : [await deployMethod.request({ skipInstancePublication: metadata.isContractPublished })];
+  };
   const codes = countryCodes(seed.policy.excludedCountries);
   const { policy } = seed;
   const createPolicy = () =>
@@ -348,9 +355,11 @@ export async function publishVerification(request: {
 
   const reads = configurationReads(credentials, depositAuth, portal);
   const txHashes: string[] = [];
-  if (!(await published('credentials'))) txHashes.push(await send([credentialsDeploy, createPolicy()]));
+  const credentialsDeployCalls = await deployCalls('credentials', credentialsDeploy);
+  if (credentialsDeployCalls.length > 0) txHashes.push(await send([...credentialsDeployCalls, createPolicy()]));
   else if ((await reads.excluded()).every(code => code === 0)) txHashes.push(await send([createPolicy()]));
-  if (!(await published('depositAuth'))) txHashes.push(await send([depositAuthDeploy, addTier(), setLimit()]));
+  const depositAuthDeployCalls = await deployCalls('depositAuth', depositAuthDeploy);
+  if (depositAuthDeployCalls.length > 0) txHashes.push(await send([...depositAuthDeployCalls, addTier(), setLimit()]));
   else {
     const calls = [
       ...((await reads.tier()) === undefined ? [addTier()] : []),

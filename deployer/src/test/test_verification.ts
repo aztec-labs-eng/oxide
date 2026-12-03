@@ -1,5 +1,6 @@
 import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
+import { ContractInitializationStatus } from '@aztec-labs/aztec.js/wallet';
 import { computeContractAddressFromInstance } from '@aztec-labs/stdlib/contract';
 import { PublicKeys } from '@aztec-labs/stdlib/keys';
 
@@ -15,6 +16,7 @@ import {
   builtVerificationArtifacts,
   countryCodes,
   predictVerification,
+  publishVerification,
   verifyPublishedVerification,
 } from '../bridge/verification.js';
 import { root } from '../lib/commands.js';
@@ -150,5 +152,118 @@ test(
       boundVerification('zkpassport', id, document, await contracts(earlier)),
       /differ from the ones its seed gives/,
     );
+  },
+);
+
+test(
+  'the publication of the L2 contracts runs the constructor of an instance that another account published',
+  {
+    skip: existsSync(path.join(root, 'dist/l2_verification/artifacts/DepositAuth.json'))
+      ? false
+      : 'needs dist/l2_verification',
+  },
+  async () => {
+    const built = await builtVerificationArtifacts();
+    const document = readSeedDocument('zkpassport', 'brg-vtst-zkp1', 'bfc-zkp1');
+    assert.ok('verification' in document.deployment);
+    const seed = document.deployment.verification;
+    const owner = AztecAddress.fromNumberUnsafe(7);
+    const expected = await predictVerification(
+      built,
+      'zkpassport',
+      'brg-vtst-zkp1',
+      'a'.repeat(64),
+      owner.toString(),
+      seed,
+    );
+    const names = ['credentials', 'depositAuth'] as const;
+    const nameOf = (address: string) => names.find(name => expected[name].address === address)!;
+
+    // Another account published the ZkPassportCredentials instance and did not run its constructor.
+    const published = new Set<string>([expected.credentials.address]);
+    const initialized = new Set<string>();
+    const state = { excluded: Array<number>(16).fill(0), tierCount: 0, limit: 0n };
+    const sent: string[][] = [];
+    // A transaction applies all its calls or none. A second publication of an instance fails, and so do a constructor
+    // of an instance that is not published and a call to a contract whose constructor has not run.
+    const sendTx = (payload: { calls: { name: string; to: AztecAddress; args: Fr[] }[] }) => {
+      const nowPublished = new Set(published);
+      const nowInitialized = new Set(initialized);
+      for (const call of payload.calls) {
+        const target = call.to.toString();
+        if (call.name === 'publish_for_public_execution') {
+          const name = names.find(name => expected[name].salt === call.args[0]!.toString())!;
+          assert.ok(!nowPublished.has(expected[name].address), `${name} is published already`);
+          nowPublished.add(expected[name].address);
+        } else if (call.name === 'constructor') {
+          assert.ok(nowPublished.has(target) && !nowInitialized.has(target), `constructor of ${nameOf(target)}`);
+          nowInitialized.add(target);
+        } else assert.ok(nowInitialized.has(target), `${call.name} on ${nameOf(target)} before its constructor`);
+      }
+      sent.push(payload.calls.map(call => call.name));
+      for (const address of nowPublished) published.add(address);
+      for (const address of nowInitialized) initialized.add(address);
+      for (const call of payload.calls) {
+        if (call.name === 'create_policy') state.excluded = countryCodes(seed.policy.excludedCountries);
+        if (call.name === 'add_tier') state.tierCount = 1;
+        if (call.name === 'set_limit') state.limit = BigInt(expected.depositLimit);
+      }
+      return Promise.resolve({ receipt: { txHash: Fr.random() } });
+    };
+    const results: Record<string, () => Fr[]> = {
+      get_excluded_nationalities: () => state.excluded.map(code => new Fr(code)),
+      get_tier_count: () => [new Fr(state.tierCount)],
+      get_tier: () => [Fr.fromString(expected.credentials.address), new Fr(0)],
+      get_limit: () => [new Fr(state.limit)],
+    };
+    const wallet = {
+      registerContract: () => Promise.resolve(),
+      getContractClassMetadata: () => Promise.resolve({ isContractClassPubliclyRegistered: true }),
+      getContractMetadata: (address: AztecAddress) =>
+        Promise.resolve({
+          isContractPublished: published.has(address.toString()),
+          initializationStatus: initialized.has(address.toString())
+            ? ContractInitializationStatus.INITIALIZED
+            : ContractInitializationStatus.UNINITIALIZED,
+        }),
+      sendTx,
+      executeUtility: (call: { name: string }) =>
+        Promise.resolve({ result: results[call.name]!(), offchainEffects: [] }),
+    };
+    const instances = new Map<string, unknown>();
+    for (const name of names) {
+      const contract = expected[name];
+      const preimage = {
+        version: 2 as const,
+        salt: Fr.fromString(contract.salt),
+        deployer: AztecAddress.ZERO,
+        originalContractClassId: Fr.fromString(contract.classId),
+        currentContractClassId: Fr.fromString(contract.classId),
+        initializationHash: Fr.fromString(contract.initializationHash),
+        immutablesHash: Fr.ZERO,
+        publicKeys: PublicKeys.default(),
+      };
+      instances.set(contract.address, { ...preimage, address: await computeContractAddressFromInstance(preimage) });
+    }
+    const node = {
+      getContract: (address: AztecAddress) =>
+        Promise.resolve(published.has(address.toString()) ? instances.get(address.toString()) : undefined),
+    };
+
+    const result = await publishVerification({
+      node: node as never,
+      wallet: wallet as never,
+      from: owner,
+      fee: undefined,
+      built,
+      expected,
+      seed,
+      portal: `0x${'5'.repeat(40)}`,
+    });
+    assert.deepEqual(sent, [
+      ['constructor', 'create_policy'],
+      ['publish_for_public_execution', 'constructor', 'add_tier', 'set_limit'],
+    ]);
+    assert.equal(result.txHashes.length, 2);
   },
 );
