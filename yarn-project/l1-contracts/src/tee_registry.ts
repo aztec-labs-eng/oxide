@@ -21,11 +21,24 @@ import { NitroValidatorAbi } from './abis/NitroValidator.js';
 import { TeeRegistryAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, writeWithGasLimit } from './write_receipt.js';
 
-export interface TEEKeys {
-  pubKeyX: Buffer32;
-  pubKeyY: Buffer32;
-  encPubKeyX: Buffer32;
-  encPubKeyY: Buffer32;
+/** One key that `TeeRegistry` stores for a TEE. The same shape as `ITeeRegistry.EnclaveKey`. */
+export interface RegisteredEnclaveKey {
+  role: number;
+  algorithm: number;
+  key: Buffer;
+}
+
+/** The roles `TeeRegistry` stores one key for, in order. Mirrors `ENCLAVE_KEY_ROLE_*`. */
+const ENCLAVE_KEY_ROLES = [1, 2, 3] as const;
+
+/**
+ * A TEE's ID on `TeeRegistry`. For a secp256k1 L1 signing key it is the key's Ethereum address, left-padded to 32
+ * bytes.
+ */
+export type TeeId = Buffer32 | EthAddress;
+
+function teeIdHex(teeId: TeeId): Hex {
+  return (teeId instanceof EthAddress ? Buffer32.fromBuffer(teeId.toBuffer32()) : teeId).toString() as Hex;
 }
 
 export class TeeRegistryContract {
@@ -47,30 +60,26 @@ export class TeeRegistryContract {
     return Buffer32.fromString(pcr0Hash);
   }
 
-  isTeeRegistered(tee: EthAddress): Promise<boolean> {
-    return this.registry.read.isTeeRegistered([tee.toString()]);
+  isTeeRegistered(teeId: TeeId): Promise<boolean> {
+    return this.registry.read.isTeeRegistered([teeIdHex(teeId)]);
   }
 
-  async getRegistration(tee: EthAddress): Promise<{ leafIndex: bigint; keys: TEEKeys }> {
-    const [{ leafIndex }, [pubKeyX, pubKeyY, encPubKeyX, encPubKeyY]] = await Promise.all([
-      this.getRegistrationMessage(tee),
-      this.registry.read.$teeKeys([tee.toString()]),
+  /** The registration message's leaf index and the keys the registry stores, in role order. */
+  async getRegistration(teeId: TeeId): Promise<{ leafIndex: bigint; keys: RegisteredEnclaveKey[] }> {
+    const [{ leafIndex }, ...keys] = await Promise.all([
+      this.getRegistrationMessage(teeId),
+      ...ENCLAVE_KEY_ROLES.map(async role => {
+        const [algorithm, key] = await this.registry.read.teeKey([teeIdHex(teeId), role]);
+        return { role, algorithm, key: Buffer.from(key.slice(2), 'hex') };
+      }),
     ]);
-    return {
-      leafIndex,
-      keys: {
-        pubKeyX: Buffer32.fromString(pubKeyX),
-        pubKeyY: Buffer32.fromString(pubKeyY),
-        encPubKeyX: Buffer32.fromString(encPubKeyX),
-        encPubKeyY: Buffer32.fromString(encPubKeyY),
-      },
-    };
+    return { leafIndex, keys };
   }
 
-  async getRegistrationMessage(tee: EthAddress): Promise<{ messageKey: Fr; leafIndex: bigint }> {
-    const [messageKey, leafIndex] = await this.registry.read.$registrationMessages([tee.toString()]);
+  async getRegistrationMessage(teeId: TeeId): Promise<{ messageKey: Fr; leafIndex: bigint }> {
+    const [messageKey, leafIndex] = await this.registry.read.$registrationMessages([teeIdHex(teeId)]);
     if (BigInt(messageKey) === 0n) {
-      throw new Error(`TEE ${tee} is not registered on TeeRegistry ${this.address}`);
+      throw new Error(`TEE ${teeId} is not registered on TeeRegistry ${this.address}`);
     }
     return { messageKey: Fr.fromHexString(messageKey), leafIndex };
   }
@@ -124,10 +133,7 @@ export class TeeRegistryContract {
   registerTee(
     attestationTbs: Buffer,
     signature: Buffer,
-    pubKeyX: Buffer32,
-    pubKeyY: Buffer32,
-    encPubKeyX: Buffer32,
-    encPubKeyY: Buffer32,
+    keys: readonly RegisteredEnclaveKey[],
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return this.write(
@@ -135,10 +141,7 @@ export class TeeRegistryContract {
       [
         `0x${attestationTbs.toString('hex')}`,
         `0x${signature.toString('hex')}`,
-        pubKeyX.toString() as Hex,
-        pubKeyY.toString() as Hex,
-        encPubKeyX.toString() as Hex,
-        encPubKeyY.toString() as Hex,
+        keys.map(({ role, algorithm, key }) => ({ role, algorithm, key: `0x${key.toString('hex')}` as Hex })),
       ],
       options,
     );

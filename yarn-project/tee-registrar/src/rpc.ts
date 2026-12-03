@@ -5,7 +5,8 @@ import {
   encodeEncryptedRequest,
   encodeRequest,
 } from '@oxide/oxide-lib/codec.js';
-import { P256PublicKey, sealRequest } from '@oxide/oxide-lib/encryption.js';
+import { decodeEnclaveKeys, sameEnclaveKeys } from '@oxide/oxide-lib/enclave_keys.js';
+import { sealRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 
 const MAX_PROBE_BYTES = 1024 * 1024;
@@ -49,10 +50,7 @@ export async function probeSealedAttestation(
   expected: AttestationData,
   teeAddress?: string,
 ): Promise<void> {
-  const key = P256PublicKey.fromCoordinates({
-    x: expected.userData.encPubKeyX,
-    y: expected.userData.encPubKeyY,
-  });
+  const key = decodeEnclaveKeys(expected.userData.keys).encryption;
   const sealed = await sealRequest(key, Buffer.from(encodeRequest('getAttestation', undefined)));
   const outer = await decodeResponseEnvelope(
     await postFrame(url, encodeEncryptedRequest(sealed.wirePayload), teeAddress),
@@ -60,9 +58,7 @@ export async function probeSealedAttestation(
   if (outer.kind !== 'encrypted') throw new Error('host did not return an HPKE-sealed response');
   const inner = (await sealed.openResponse(outer.ciphertext)).toString('utf8');
   const current = await decodeResponse('getAttestation', inner);
-  for (const field of ['publicKeyX', 'publicKeyY', 'encPubKeyX', 'encPubKeyY'] as const) {
-    if (!current.userData[field].equals(expected.userData[field])) {
-      throw new Error(`sealed probe returned a different ${field}`);
-    }
+  if (!sameEnclaveKeys(current.userData.keys, expected.userData.keys)) {
+    throw new Error('sealed probe returned different enclave keys');
   }
 }

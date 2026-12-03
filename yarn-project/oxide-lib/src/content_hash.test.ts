@@ -14,7 +14,8 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { getRegisterSignerContentHash, getUserPayloadHash, getWithdrawContentHash } from './content_hash.js';
+import { getRegisterNoteSignerContentHash, getUserPayloadHash, getWithdrawContentHash } from './content_hash.js';
+import { ENCLAVE_KEY_ALG_SECP256K1_ECDSA } from './oxide_constants.gen.js';
 import { computeRecipientCommitment } from './recipient_commitment.js';
 import { updateInlineTestData } from './testing/files.js';
 
@@ -53,7 +54,10 @@ describe('content_hash TS ↔ Noir parity', () => {
       FIXTURE_PROVER_TIP,
       FIXTURE_RANDOMNESS,
     );
-    const registerSigner = getRegisterSignerContentHash(FIXTURE_SIGNER_PUBLIC_KEY);
+    const registerSigner = getRegisterNoteSignerContentHash({
+      algorithm: ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
+      key: Buffer.concat([FIXTURE_SIGNER_PUBLIC_KEY.x.toBuffer(), FIXTURE_SIGNER_PUBLIC_KEY.y.toBuffer()]),
+    });
 
     // If any of the hashes change for a valid reason, update the inline snapshot and rerun the test
     // with `OXIDE_GENERATE_TEST_DATA=1` to regenerate the expected values on the noir side.
@@ -64,7 +68,7 @@ describe('content_hash TS ↔ Noir parity', () => {
       `"0x0040e5e411ba5f4a9730607ebac66817a44df07a56cfc8df8a42d497e9bb5e9b"`,
     );
     expect(registerSigner.toString()).toMatchInlineSnapshot(
-      `"0x008b33a581dcf8c37cd0271302e3abcea01ded7b659d006f1c2d411420e49f4a"`,
+      `"0x008e0c52155dce941c328527340b2157e6575ade0f7e05d2ff3ae41697772cc0"`,
     );
 
     updateInlineTestData(NOIR_TEST_FILE, 'expected_recipient_commitment', recipientCommitment.toString());

@@ -27,6 +27,7 @@ export interface RegisteredTeeSigner extends TeeSigner {
  * ones, because a `FleetSigner` can switch enclaves at any time.
  */
 export type RegisteredSignTokenOperationOutput = SignTokenOperationOutput & {
-  publicKey: SecpPublicKey;
+  /** The key that signed the notes and withdrawals in the output. */
+  noteSigningKey: SecpPublicKey;
   registrationLeafIndex: bigint;
 };

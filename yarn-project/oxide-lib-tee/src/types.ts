@@ -836,9 +836,10 @@ export function splitSecpCoord(coord: Buffer32): { hi: Fr; lo: Fr } {
   buf.copy(loBuf, 16, 16, 32);
   return { hi: Fr.fromBuffer(hiBuf), lo: Fr.fromBuffer(loBuf) };
 }
-/** The keys of one enclave. */
+/** The keys of one enclave. `ethAddress` derives from the L1 signing key. */
 export interface EnclaveIdentity {
-  readonly publicKey: SecpPublicKey;
+  readonly l1SigningKey: SecpPublicKey;
+  readonly noteSigningKey: SecpPublicKey;
   readonly ethAddress: EthAddress;
   readonly encryptionPublicKey: P256PublicKey;
 }

@@ -3,11 +3,8 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import type { AttestationData } from '@oxide/oxide-lib-tee/attestation/attestation_data.js';
 import { computeAttestationUserData } from '@oxide/oxide-lib-tee/attestation/user_data.js';
 import type { AttestationProvider } from '@oxide/oxide-lib-tee/attestation_provider.js';
-import {
-  type EnclaveEncryptionKeypair,
-  P256PublicKey,
-  generateEncryptionKeypair,
-} from '@oxide/oxide-lib-tee/encryption.js';
+import { decodeEnclaveKeys, encodeEnclaveKeys } from '@oxide/oxide-lib-tee/enclave_keys.js';
+import { type EnclaveEncryptionKeypair, generateEncryptionKeypair } from '@oxide/oxide-lib-tee/encryption.js';
 
 import { secpPublicKeyFromPrivateKey } from './libsecp256k1_signer.js';
 import { SignatureBudget, type SignatureBudgetWorkerData } from './signature_budget.js';
@@ -28,11 +25,9 @@ export async function createEnclaveKeyMaterial(attestationProvider: AttestationP
   const signingKey = Buffer32.random();
   const publicKey = secpPublicKeyFromPrivateKey(signingKey);
   const encryptionKeypair = await generateEncryptionKeypair();
+  // One secp256k1 key signs for both L1 and L2. Each role is typed, so a later change can give a role its own key.
   const userData = {
-    publicKeyX: publicKey.x,
-    publicKeyY: publicKey.y,
-    encPubKeyX: encryptionKeypair.publicKey.x,
-    encPubKeyY: encryptionKeypair.publicKey.y,
+    keys: encodeEnclaveKeys({ l1Signing: publicKey, noteSigning: publicKey, encryption: encryptionKeypair.publicKey }),
   };
   const attestation = await attestationProvider.attest(computeAttestationUserData(userData));
   return { signingKey, encryptionKeypair, attestation: { attestation, userData } };
@@ -45,10 +40,8 @@ export async function createEnclaveKeyMaterial(attestationProvider: AttestationP
 export interface EnclaveWorkerData {
   signingKey: Uint8Array;
   encPrivateKey: CryptoKey;
-  encPubKeyX: Uint8Array;
-  encPubKeyY: Uint8Array;
-  signerPubKeyX: Uint8Array;
-  signerPubKeyY: Uint8Array;
+  /** The attested keys, as `{ role, algorithm, key }` with the key as raw bytes. */
+  keys: { role: number; algorithm: number; key: Uint8Array }[];
   attestationDoc: Uint8Array;
   signatureBudget: SignatureBudgetWorkerData;
 }
@@ -59,10 +52,7 @@ export function toWorkerData(material: EnclaveKeyMaterial, budget: SignatureBudg
     signatureBudget: budget.toWorkerData(),
     signingKey: material.signingKey.toBuffer(),
     encPrivateKey: material.encryptionKeypair.privateKey,
-    encPubKeyX: userData.encPubKeyX.toBuffer(),
-    encPubKeyY: userData.encPubKeyY.toBuffer(),
-    signerPubKeyX: userData.publicKeyX.toBuffer(),
-    signerPubKeyY: userData.publicKeyY.toBuffer(),
+    keys: userData.keys.map(({ role, algorithm, key }) => ({ role, algorithm, key: Uint8Array.from(key) })),
     attestationDoc: material.attestation.attestation,
   };
 }
@@ -74,17 +64,12 @@ export function fromWorkerData(
   material: EnclaveKeyMaterial;
   budget: SignatureBudget;
 } {
-  const userData = {
-    publicKeyX: Buffer32.fromBuffer(Buffer.from(data.signerPubKeyX)),
-    publicKeyY: Buffer32.fromBuffer(Buffer.from(data.signerPubKeyY)),
-    encPubKeyX: Buffer32.fromBuffer(Buffer.from(data.encPubKeyX)),
-    encPubKeyY: Buffer32.fromBuffer(Buffer.from(data.encPubKeyY)),
-  };
+  const userData = { keys: data.keys.map(({ role, algorithm, key }) => ({ role, algorithm, key: Buffer.from(key) })) };
   return {
     material: {
       signingKey: Buffer32.fromBuffer(Buffer.from(data.signingKey)),
       encryptionKeypair: {
-        publicKey: P256PublicKey.fromCoordinates({ x: userData.encPubKeyX, y: userData.encPubKeyY }),
+        publicKey: decodeEnclaveKeys(userData.keys).encryption,
         privateKey: data.encPrivateKey,
       },
       attestation: { attestation: Buffer.from(data.attestationDoc), userData },

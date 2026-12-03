@@ -2,6 +2,12 @@
 pragma solidity >=0.8.27;
 
 interface ITeeRegistry {
+  struct EnclaveKey {
+    uint8 role;
+    uint8 algorithm;
+    bytes key;
+  }
+
   function PCR0_HASH() external view returns (bytes32);
 
   function ROLLUP_VERSION() external view returns (uint256);
@@ -15,14 +21,13 @@ interface ITeeRegistry {
   function verifyTeeAttestationSig(bytes32 _attestationTbsKeccak, bytes calldata _signature, bytes32 _leafCertHash)
     external;
 
-  function registerTee(
-    bytes calldata _attestationTbs,
-    bytes calldata _signature,
-    bytes32 _teePubKeyX,
-    bytes32 _teePubKeyY,
-    bytes32 _encPubKeyX,
-    bytes32 _encPubKeyY
-  ) external returns (bytes32 key, uint256 index);
+  function registerTee(bytes calldata _attestationTbs, bytes calldata _signature, EnclaveKey[] calldata _keys)
+    external
+    returns (bytes32 teeId, bytes32 key, uint256 index);
 
-  function isTeeRegistered(address _tee) external view returns (bool);
+  function isTeeRegistered(bytes32 _teeId) external view returns (bool);
+
+  function teeKey(bytes32 _teeId, uint8 _role) external view returns (uint8 algorithm, bytes memory key);
+
+  function teeKeyAlgorithm(bytes32 _teeId, uint8 _role) external view returns (uint8 algorithm);
 }

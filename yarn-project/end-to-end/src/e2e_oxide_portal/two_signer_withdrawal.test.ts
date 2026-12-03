@@ -32,7 +32,7 @@ describe('withdrawal finalized by a peer signer', () => {
     'a second enclave finalizes a withdrawal the first one signed',
     async () => {
       const peer = await portal.registerPeerSigner();
-      expect(peer.publicKey.x.equals(portal.signer.publicKey.x)).toBe(false);
+      expect(peer.l1SigningKey.x.equals(portal.signer.l1SigningKey.x)).toBe(false);
 
       await portal.depositAndStore(bob, DEPOSIT_AMOUNT);
       const bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);

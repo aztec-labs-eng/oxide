@@ -1,33 +1,32 @@
-// TS mirror of `TEERegistrationLib._userDataDigest` in
+// TS mirror of `TEERegistrationLib.userDataDigest` in
 // `l1-contracts/src/core/lib/TEERegistrationLib.sol`.
-import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
-import { zodFor } from '@aztec-labs/foundation/schemas';
-import { isHex } from '@aztec-labs/foundation/string';
+import { schemas, zodFor } from '@aztec-labs/foundation/schemas';
 
 import { z } from 'zod';
 
-/// 12 bytes ASCII. Must match `TEERegistrationLib.ATTESTATION_USER_DATA_DOMAIN`.
-export const ATTESTATION_USER_DATA_DOMAIN = Buffer.from('oxide-tee/v1', 'ascii');
+import type { EnclaveKey } from '../enclave_keys.js';
 
+/// 12 bytes ASCII. Must match `TEERegistrationLib.ATTESTATION_USER_DATA_DOMAIN`.
+export const ATTESTATION_USER_DATA_DOMAIN = Buffer.from('oxide-tee/v2', 'ascii');
+
+/** The keys an enclave commits to in its attestation `user_data`. */
 export interface UserData {
-  /** Secp256k1 pubkey X coordinate (32 bytes BE). */
-  publicKeyX: Buffer32;
-  /** Secp256k1 pubkey Y coordinate (32 bytes BE). */
-  publicKeyY: Buffer32;
-  /** P-256 encryption pubkey X coordinate (32 bytes BE). */
-  encPubKeyX: Buffer32;
-  /** P-256 encryption pubkey Y coordinate (32 bytes BE). */
-  encPubKeyY: Buffer32;
+  /** One key for each role, in role order. See `enclave_keys.ts`. */
+  keys: EnclaveKey[];
 }
 
+/** `domain || for each key: role (1) || algorithm (1) || key length (2, big-endian) || key`. */
 export function serializeUserData(userData: UserData): Buffer {
   return Buffer.concat([
     ATTESTATION_USER_DATA_DOMAIN,
-    userData.publicKeyX.toBuffer(),
-    userData.publicKeyY.toBuffer(),
-    userData.encPubKeyX.toBuffer(),
-    userData.encPubKeyY.toBuffer(),
+    ...userData.keys.map(({ role, algorithm, key }) => {
+      const header = Buffer.alloc(4);
+      header.writeUInt8(role, 0);
+      header.writeUInt8(algorithm, 1);
+      header.writeUInt16BE(key.length, 2);
+      return Buffer.concat([header, key]);
+    }),
   ]);
 }
 
@@ -40,21 +39,14 @@ export function computeAttestationUserData(userData: UserData): Buffer {
   return sha256(serializeUserData(userData));
 }
 
-// TODO(alvaro): `schemas.Buffer32` upstream is `z.string().transform(Buffer32.fromString)`. `Buffer32.fromString`
-// reads `this.SIZE`, so zod calling it unbound as `effect.transform(...)` makes `this` the effect
-// descriptor and the length check always blows up with "Expected NaN characters long". Wrap the
-// static call in an arrow so the class context is preserved. Drop this and use `schemas.Buffer32`
-// once upstream switches to `Buffer32.SIZE` (or a bound reference).
-const buffer32Schema = z
-  .string()
-  .refine(isHex, 'Not a valid hex string')
-  .transform(s => Buffer32.fromString(s));
+const uint8Schema = z.number().int().min(0).max(0xff);
 
-export const userDataSchema = zodFor<UserData>()(
+const enclaveKeySchema = zodFor<EnclaveKey>()(
   z.object({
-    publicKeyX: buffer32Schema,
-    publicKeyY: buffer32Schema,
-    encPubKeyX: buffer32Schema,
-    encPubKeyY: buffer32Schema,
+    role: uint8Schema,
+    algorithm: uint8Schema,
+    key: schemas.Buffer.refine(b => b.length <= 0xffff, 'Key too long'),
   }),
 );
+
+export const userDataSchema = zodFor<UserData>()(z.object({ keys: z.array(enclaveKeySchema) }));

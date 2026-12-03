@@ -8,16 +8,21 @@ import { promiseWithResolvers } from '@aztec-labs/foundation/promise';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
-import type { TEEKeys } from '@oxide/l1-contracts/tee_registry.js';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { ethAddressFromUserData } from '@oxide/oxide-lib/attestation/user_data.js';
 import {
   decodeRequest,
   encodeEncryptedResponse,
   encodeErrorResponse,
   encodeOkResponse,
 } from '@oxide/oxide-lib/codec.js';
-import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
+import { decodeEnclaveKeys, encodeEnclaveKeys } from '@oxide/oxide-lib/enclave_keys.js';
+import {
+  type EnclaveEncryptionKeypair,
+  type P256PublicKey,
+  generateEncryptionKeypair,
+  openRequest,
+} from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 import type { SignTokenOperationOutput, TokenOperation } from '@oxide/oxide-lib/types.js';
 
@@ -122,39 +127,32 @@ let fleet: FakeFleet;
 /** Serves the one enclave this suite's portal stub knows about. */
 const healthyFleet = (kind: Kind): Reply => (kind === 'attestation' ? { result: attestation } : {});
 
-const addressOf = ({ userData }: AttestationData) =>
-  ethAddressFromSecpPublicKey({ x: userData.publicKeyX, y: userData.publicKeyY });
+const addressOf = ({ userData }: AttestationData) => ethAddressFromUserData(userData);
 
-const keysOf = ({ userData }: AttestationData): TEEKeys => ({
-  pubKeyX: userData.publicKeyX,
-  pubKeyY: userData.publicKeyY,
-  encPubKeyX: userData.encPubKeyX,
-  encPubKeyY: userData.encPubKeyY,
-});
+type ReadArgs = { address: string; functionName: string; args: [string, number?] };
 
-type ReadArgs = { address: string; functionName: string; args: [string] };
-
-/** `enclaves` are registered on the registry with `keyOverrides`, at leaf indices from `REGISTRATION_LEAF_INDEX` on. */
-function stubPortal(keyOverrides: Partial<TEEKeys> = {}, enclaves = [attestation]): OxidePortalContract {
-  const indexOf = (tee: EthAddress) => enclaves.findIndex(enclave => addressOf(enclave).equals(tee));
+/**
+ * `enclaves` are registered on the registry, with the key of each role in `keyOverrides` replaced, at leaf indices
+ * from `REGISTRATION_LEAF_INDEX` on.
+ */
+function stubPortal(keyOverrides: Record<number, Buffer> = {}, enclaves = [attestation]): OxidePortalContract {
+  const indexOf = (teeId: string) =>
+    enclaves.findIndex(enclave => addressOf(enclave).equals(EthAddress.fromString(`0x${teeId.slice(-40)}`)));
   const zero = `0x${'00'.repeat(32)}`;
-  // Serves `$registrationMessages` and `$teeKeys` only for the registered enclaves on the domain's registry.
+  // Serves `$registrationMessages` and `teeKey` only for the registered enclaves on the domain's registry.
   const readContract = ({ address, functionName, args }: ReadArgs) => {
-    const index = EthAddress.fromString(address).equals(TEE_REGISTRY) ? indexOf(EthAddress.fromString(args[0])) : -1;
+    const index = EthAddress.fromString(address).equals(TEE_REGISTRY) ? indexOf(args[0]) : -1;
     if (functionName === '$registrationMessages') {
       return Promise.resolve(
         index >= 0 ? [`0x${'0a'.repeat(32)}`, REGISTRATION_LEAF_INDEX + BigInt(index)] : [zero, 0n],
       );
     }
-    if (functionName !== '$teeKeys') {
+    if (functionName !== 'teeKey') {
       throw new Error(`Unexpected read: ${functionName}`);
     }
-    const keys = index >= 0 ? { ...keysOf(enclaves[index]), ...keyOverrides } : undefined;
-    return Promise.resolve(
-      keys
-        ? [keys.pubKeyX, keys.pubKeyY, keys.encPubKeyX, keys.encPubKeyY].map(k => k.toString())
-        : [zero, zero, zero, zero],
-    );
+    const role = args[1]!;
+    const key = index >= 0 ? enclaves[index].userData.keys.find(k => k.role === role) : undefined;
+    return Promise.resolve(key ? [key.algorithm, `0x${(keyOverrides[role] ?? key.key).toString('hex')}`] : [0, '0x']);
   };
   return {
     address: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
@@ -169,18 +167,19 @@ function stubPortal(keyOverrides: Partial<TEEKeys> = {}, enclaves = [attestation
   } as unknown as OxidePortalContract;
 }
 
+/** The typed key list of an enclave whose one secp256k1 key fills both signing roles. */
+function keysWith(signing: { x: string; y: string }, encryption: P256PublicKey) {
+  const key = { x: Buffer32.fromString(signing.x), y: Buffer32.fromString(signing.y) };
+  return encodeEnclaveKeys({ l1Signing: key, noteSigning: key, encryption });
+}
+
 const connect = (portal = stubPortal(), timeouts = TIMEOUTS) => FleetSigner.connect(fleet.url, portal, { timeouts });
 
 beforeAll(async () => {
   const encryption = await generateEncryptionKeypair();
   attestation = {
     attestation: Buffer.alloc(0),
-    userData: {
-      publicKeyX: Buffer32.fromString(`0x${'11'.repeat(32)}`),
-      publicKeyY: Buffer32.fromString(`0x${'22'.repeat(32)}`),
-      encPubKeyX: encryption.publicKey.x,
-      encPubKeyY: encryption.publicKey.y,
-    },
+    userData: { keys: keysWith({ x: `0x${'11'.repeat(32)}`, y: `0x${'22'.repeat(32)}` }, encryption.publicKey) },
   };
   fleet = await new FakeFleet(encryption).start();
 });
@@ -200,7 +199,7 @@ describe('FleetSigner.connect', () => {
 
   it('pins the enclave the registry registered these exact keys for', async () => {
     const signer = await connect();
-    expect(signer.enclave.encryptionPublicKey.x).toEqual(attestation.userData.encPubKeyX);
+    expect(signer.enclave.encryptionPublicKey).toEqual(decodeEnclaveKeys(attestation.userData.keys).encryption);
     expect(signer.enclave.ethAddress).toEqual(addressOf(attestation));
     expect(signer.enclave.registrationLeafIndex).toBe(REGISTRATION_LEAF_INDEX);
   });
@@ -210,9 +209,7 @@ describe('FleetSigner.connect', () => {
   });
 
   it('refuses an enclave whose attested keys differ from the registered ones', async () => {
-    await expect(connect(stubPortal({ encPubKeyX: Buffer32.fromString(`0x${'99'.repeat(32)}`) }))).rejects.toThrow(
-      /does not match/,
-    );
+    await expect(connect(stubPortal({ 3: Buffer.alloc(64, 0x99) }))).rejects.toThrow(/does not match/);
   });
 });
 
@@ -303,9 +300,10 @@ describe('FleetSigner retry policy', () => {
     const otherAttestation = {
       attestation: Buffer.alloc(0),
       userData: {
-        ...attestation.userData,
-        publicKeyX: Buffer32.fromString(`0x${'33'.repeat(32)}`),
-        publicKeyY: Buffer32.fromString(`0x${'44'.repeat(32)}`),
+        keys: keysWith(
+          { x: `0x${'33'.repeat(32)}`, y: `0x${'44'.repeat(32)}` },
+          decodeEnclaveKeys(attestation.userData.keys).encryption,
+        ),
       },
     };
     const patientSigner = await connect(stubPortal({}, [attestation, otherAttestation]), {
@@ -335,7 +333,7 @@ describe('FleetSigner retry policy', () => {
       releaseFirst.resolve();
     }
     const output = await first;
-    expect(output.publicKey).toEqual({ x: attestation.userData.publicKeyX, y: attestation.userData.publicKeyY });
+    expect(output.noteSigningKey).toEqual(decodeEnclaveKeys(attestation.userData.keys).noteSigning);
     expect(output.registrationLeafIndex).toBe(REGISTRATION_LEAF_INDEX);
   });
 });

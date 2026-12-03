@@ -1,5 +1,6 @@
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import type { UserData } from '@oxide/oxide-lib/attestation/user_data.js';
+import { sameEnclaveKeys } from '@oxide/oxide-lib/enclave_keys.js';
 
 import { type HostRelease, type VerifiedHost, assertRegistrationWindow, registrationDeadline } from './verification.js';
 
@@ -95,7 +96,7 @@ export interface RegistrarPorts {
 }
 
 function sameKeys(a: UserData, b: UserData): boolean {
-  return (['publicKeyX', 'publicKeyY', 'encPubKeyX', 'encPubKeyY'] as const).every(name => a[name].equals(b[name]));
+  return sameEnclaveKeys(a.keys, b.keys);
 }
 
 function assertBinding(binding: RegistryBinding | undefined, host: VerifiedHost): void {

@@ -54,6 +54,9 @@ library Errors {
   error TEERegistration__UnapprovedTEEPcr0(bytes32 pcr0Hash);
   error TEERegistration__StaleTEEAttestation();
   error TEERegistration__InvalidTEERegistrationUserData();
+  error TEERegistration__InvalidKeyList();
+  error TEERegistration__UnsupportedKeyAlgorithm(uint8 role, uint8 algorithm);
+  error TEERegistration__InvalidKeyLength(uint8 role);
 
   error TeeRegistry__ZeroL2Recipient();
   error TeeRegistry__ZeroCertManager();

@@ -4,6 +4,7 @@ import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { TeeRegistryContract } from '@oxide/l1-contracts/tee_registry.js';
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import type { RpcMethod, RpcParams, RpcResult } from '@oxide/oxide-lib/codec.js';
+import { decodeEnclaveKeys, sameEnclaveKeys } from '@oxide/oxide-lib/enclave_keys.js';
 import type {
   FrozenDepositsRefundFinalizationInput,
   FrozenDepositsRefundFinalizationOutput,
@@ -83,7 +84,11 @@ export class FleetSigner implements RegisteredTeeSigner {
 
   async signTokenOperation(operation: TokenOperation): Promise<RegisteredSignTokenOperationOutput> {
     const { result, enclave } = await this.callReturningEnclave('signTokenOperation', operation);
-    return { ...result, publicKey: enclave.publicKey, registrationLeafIndex: enclave.registrationLeafIndex };
+    return {
+      ...result,
+      noteSigningKey: enclave.noteSigningKey,
+      registrationLeafIndex: enclave.registrationLeafIndex,
+    };
   }
 
   signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
@@ -178,18 +183,13 @@ export async function verifyAndPin(
   fetchFn?: typeof fetch,
 ): Promise<PinnedEnclave> {
   const attestation = await fetchUnverifiedAttestation(url, timeouts.attestationMs, undefined, fetchFn);
-  const { publicKeyX, publicKeyY, encPubKeyX, encPubKeyY } = attestation.userData;
-  const ethAddress = ethAddressFromSecpPublicKey({ x: publicKeyX, y: publicKeyY });
+  const attested = attestation.userData.keys;
+  const ethAddress = ethAddressFromSecpPublicKey(decodeEnclaveKeys(attested).l1Signing);
 
   const portalDomain = await portal.getPortalDomain();
   const teeRegistry = new TeeRegistryContract(portal.client, portalDomain.teeRegistry);
   const { keys, leafIndex } = await teeRegistry.getRegistration(ethAddress);
-  if (
-    !publicKeyX.equals(keys.pubKeyX) ||
-    !publicKeyY.equals(keys.pubKeyY) ||
-    !encPubKeyX.equals(keys.encPubKeyX) ||
-    !encPubKeyY.equals(keys.encPubKeyY)
-  ) {
+  if (!sameEnclaveKeys(keys, attested)) {
     throw new Error(
       `TEE ${ethAddress} attestation does not match the keys registered on TeeRegistry ${teeRegistry.address}`,
     );

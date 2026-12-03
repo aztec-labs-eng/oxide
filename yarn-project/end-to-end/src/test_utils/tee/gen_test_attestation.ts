@@ -29,10 +29,10 @@
 //     [--out <dir>]                     (omit → no disk writes; the CLI prints summary.json to stdout)
 //
 // The user_data hash is computed via `computeAttestationUserData` so the script and the
-// on-chain validator (and the TS verifier) bind the exact same 140-byte preimage. Portal-context
+// on-chain validator (and the TS verifier) bind the exact same typed-key preimage. Portal-context
 // fields (portal, chainId, l2Token, rollupVersion) are intentionally absent — they're compiled
-// into the enclave image, so PCR0 already commits to them. The L1 eth address used as the
-// `TeeRegistry.$teeKeys` storage key is derived from `(pubKeyX || pubKeyY)` via keccak on registration.
+// into the enclave image, so PCR0 already commits to them. `TeeRegistry`'s TEE ID is the Ethereum
+// address of the L1 signing key `(pubKeyX || pubKeyY)`, left-padded to 32 bytes.
 //
 // Requires: `openssl` on PATH.
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
@@ -41,6 +41,8 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { cborArray, cborBytes, cborText, cborUint } from '@oxide/oxide-lib/attestation/nitro_attestation/parsers.js';
 import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
+import { encodeEnclaveKeys } from '@oxide/oxide-lib/enclave_keys.js';
+import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
 
 import { execFileSync } from 'node:child_process';
 import { createHash, createSign } from 'node:crypto';
@@ -174,7 +176,7 @@ export interface Summary {
   pcr0: Buffer;
   teePubKeyX: Buffer32;
   teePubKeyY: Buffer32;
-  /** Derived from `(teePubKeyX || teePubKeyY)` via the same keccak shape `TEERegistrationLib.sol::teeAddress`
+  /** Derived from `(teePubKeyX || teePubKeyY)` via the same keccak shape `TEERegistrationLib.sol::teeId`
    *  uses on L1. Kept in the summary for human-readable test fixtures. */
   teeEthAddress: EthAddress;
   encPubKeyX: Buffer32;
@@ -566,11 +568,14 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
     notBeforeMillis: timestampMillis - 60 * 60 * 1000,
   });
 
+  // One secp256k1 key fills both signing roles, as in the enclave.
+  const signingKey = { x: publicKeyX, y: publicKeyY };
   const userData = computeAttestationUserData({
-    publicKeyX,
-    publicKeyY,
-    encPubKeyX,
-    encPubKeyY,
+    keys: encodeEnclaveKeys({
+      l1Signing: signingKey,
+      noteSigning: signingKey,
+      encryption: P256PublicKey.fromCoordinates({ x: encPubKeyX, y: encPubKeyY }),
+    }),
   });
 
   const attestationCose = signCoseAttestation(chain, {
@@ -717,7 +722,8 @@ fresh values on each run; pass \`--pubKeyX\`/\`--pubKeyY\`/\`--encPubKeyX\`/\`--
 pin them. The L1 eth address (\`teeEthAddress\`) is always derived from the signing pubkey via
 keccak.
 
-The generated \`user_data\` only commits to \`(domain, pubKeyX, pubKeyY, encPubKeyX, encPubKeyY)\` —
+The generated \`user_data\` only commits to the domain and the typed key list: the signing pubkey for the L1 and
+note signing roles, and the P-256 encryption key —
 portal-context fields (portal, chainId, l2Token, rollupVersion) are intentionally NOT bound, because the
 enclave bakes them into its image and PCR0 already commits to them. As a result the test deploys
 the portal with arbitrary portal wiring; only the PCR0 hash + signing keys need to match the

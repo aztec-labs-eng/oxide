@@ -1,4 +1,4 @@
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { ethAddressFromUserData } from '@oxide/oxide-lib/attestation/user_data.js';
 
 import { fetchBootAttestation, probeSealedAttestation } from './rpc.js';
 
@@ -8,9 +8,6 @@ if (!url || process.argv.length !== 3 || new URL(url).pathname !== '/rpc') {
 }
 
 const attestation = await fetchBootAttestation(url);
-const teeAddress = ethAddressFromSecpPublicKey({
-  x: attestation.userData.publicKeyX,
-  y: attestation.userData.publicKeyY,
-}).toString();
+const teeAddress = ethAddressFromUserData(attestation.userData).toString();
 await probeSealedAttestation(url, attestation, teeAddress);
 console.log(JSON.stringify({ teeAddress, sealedResponse: true }));

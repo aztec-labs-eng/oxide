@@ -14,6 +14,7 @@ import {MockInbox} from "@test/fixtures/MockInbox.sol";
 import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
 import {Errors} from "@core/lib/Errors.sol";
+import {EnclaveKeys} from "@test/helpers/EnclaveKeys.sol";
 
 using LibCborElement for CborElement;
 
@@ -88,7 +89,9 @@ contract TeeRegistryRealNitroTest is Test {
 
     vm.expectRevert(Errors.TEERegistration__InvalidTEERegistrationUserData.selector);
     registry.registerTee(
-      attestationTbs, signature, generatorX, generatorY, FIXTURE_ENC_PUB_KEY_X, FIXTURE_ENC_PUB_KEY_Y
+      attestationTbs,
+      signature,
+      EnclaveKeys.secp256k1AndP256(generatorX, generatorY, FIXTURE_ENC_PUB_KEY_X, FIXTURE_ENC_PUB_KEY_Y)
     );
   }
 

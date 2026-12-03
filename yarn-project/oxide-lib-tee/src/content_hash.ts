@@ -4,14 +4,17 @@ import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import type { SecpPublicKey } from './types.js';
+import type { EnclaveKey } from './enclave_keys.js';
 
 const MAX_U128 = (1n << 128n) - 1n;
 
-/** L1->L2 signer-registration message content hash. Must match `TeeRegistry.sol::_recordTee`. */
-export function getRegisterSignerContentHash(publicKey: SecpPublicKey): Fr {
-  const selector = keccak256(Buffer.from('register_signer(bytes32,bytes32)')).subarray(0, 4);
-  return sha256ToField([Buffer.concat([selector, publicKey.x.toBuffer(), publicKey.y.toBuffer()])]);
+/**
+ * L1->L2 note-signer registration message content hash. Must match `TeeRegistry.sol::_recordTee`: sha256-to-field of
+ * `bytes4(keccak256("register_note_signer(uint8,bytes)")) || algorithm || key`, packed.
+ */
+export function getRegisterNoteSignerContentHash(noteSigningKey: Pick<EnclaveKey, 'algorithm' | 'key'>): Fr {
+  const selector = keccak256(Buffer.from('register_note_signer(uint8,bytes)')).subarray(0, 4);
+  return sha256ToField([Buffer.concat([selector, Buffer.from([noteSigningKey.algorithm]), noteSigningKey.key])]);
 }
 
 export function getWithdrawContentHash(

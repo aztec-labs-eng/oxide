@@ -1,13 +1,49 @@
 // TeeRegistry ABI, extracted from the TeeRegistry Forge artifact for the registrar.
 export const TeeRegistryAbi = [
   {
+    type: 'constructor',
+    inputs: [
+      {
+        name: '_pcr0Hash',
+        type: 'bytes32',
+        internalType: 'bytes32',
+      },
+      {
+        name: '_certManager',
+        type: 'address',
+        internalType: 'contract ICertManager',
+      },
+      {
+        name: '_nitroValidator',
+        type: 'address',
+        internalType: 'contract INitroValidator',
+      },
+      {
+        name: '_registry',
+        type: 'address',
+        internalType: 'contract IRegistry',
+      },
+      {
+        name: '_rollupVersion',
+        type: 'uint256',
+        internalType: 'uint256',
+      },
+      {
+        name: '_l2Recipient',
+        type: 'bytes32',
+        internalType: 'bytes32',
+      },
+    ],
+    stateMutability: 'nonpayable',
+  },
+  {
     type: 'function',
     name: '$registrationMessages',
     inputs: [
       {
-        name: 'tee',
-        type: 'address',
-        internalType: 'address',
+        name: 'teeId',
+        type: 'bytes32',
+        internalType: 'bytes32',
       },
     ],
     outputs: [
@@ -20,40 +56,6 @@ export const TeeRegistryAbi = [
         name: 'index',
         type: 'uint256',
         internalType: 'uint256',
-      },
-    ],
-    stateMutability: 'view',
-  },
-  {
-    type: 'function',
-    name: '$teeKeys',
-    inputs: [
-      {
-        name: 'tee',
-        type: 'address',
-        internalType: 'address',
-      },
-    ],
-    outputs: [
-      {
-        name: 'pubKeyX',
-        type: 'bytes32',
-        internalType: 'bytes32',
-      },
-      {
-        name: 'pubKeyY',
-        type: 'bytes32',
-        internalType: 'bytes32',
-      },
-      {
-        name: 'encPubKeyX',
-        type: 'bytes32',
-        internalType: 'bytes32',
-      },
-      {
-        name: 'encPubKeyY',
-        type: 'bytes32',
-        internalType: 'bytes32',
       },
     ],
     stateMutability: 'view',
@@ -154,9 +156,9 @@ export const TeeRegistryAbi = [
     name: 'isTeeRegistered',
     inputs: [
       {
-        name: '_tee',
-        type: 'address',
-        internalType: 'address',
+        name: '_teeId',
+        type: 'bytes32',
+        internalType: 'bytes32',
       },
     ],
     outputs: [
@@ -183,27 +185,34 @@ export const TeeRegistryAbi = [
         internalType: 'bytes',
       },
       {
-        name: '_teePubKeyX',
-        type: 'bytes32',
-        internalType: 'bytes32',
-      },
-      {
-        name: '_teePubKeyY',
-        type: 'bytes32',
-        internalType: 'bytes32',
-      },
-      {
-        name: '_encPubKeyX',
-        type: 'bytes32',
-        internalType: 'bytes32',
-      },
-      {
-        name: '_encPubKeyY',
-        type: 'bytes32',
-        internalType: 'bytes32',
+        name: '_keys',
+        type: 'tuple[]',
+        internalType: 'struct ITeeRegistry.EnclaveKey[]',
+        components: [
+          {
+            name: 'role',
+            type: 'uint8',
+            internalType: 'uint8',
+          },
+          {
+            name: 'algorithm',
+            type: 'uint8',
+            internalType: 'uint8',
+          },
+          {
+            name: 'key',
+            type: 'bytes',
+            internalType: 'bytes',
+          },
+        ],
       },
     ],
     outputs: [
+      {
+        name: 'teeId',
+        type: 'bytes32',
+        internalType: 'bytes32',
+      },
       {
         name: 'key',
         type: 'bytes32',
@@ -216,6 +225,59 @@ export const TeeRegistryAbi = [
       },
     ],
     stateMutability: 'nonpayable',
+  },
+  {
+    type: 'function',
+    name: 'teeKey',
+    inputs: [
+      {
+        name: '_teeId',
+        type: 'bytes32',
+        internalType: 'bytes32',
+      },
+      {
+        name: '_role',
+        type: 'uint8',
+        internalType: 'uint8',
+      },
+    ],
+    outputs: [
+      {
+        name: 'algorithm',
+        type: 'uint8',
+        internalType: 'uint8',
+      },
+      {
+        name: 'key',
+        type: 'bytes',
+        internalType: 'bytes',
+      },
+    ],
+    stateMutability: 'view',
+  },
+  {
+    type: 'function',
+    name: 'teeKeyAlgorithm',
+    inputs: [
+      {
+        name: '_teeId',
+        type: 'bytes32',
+        internalType: 'bytes32',
+      },
+      {
+        name: '_role',
+        type: 'uint8',
+        internalType: 'uint8',
+      },
+    ],
+    outputs: [
+      {
+        name: '',
+        type: 'uint8',
+        internalType: 'uint8',
+      },
+    ],
+    stateMutability: 'view',
   },
   {
     type: 'function',
@@ -312,34 +374,33 @@ export const TeeRegistryAbi = [
     name: 'TEEAdded',
     inputs: [
       {
-        name: 'tee',
-        type: 'address',
+        name: 'teeId',
+        type: 'bytes32',
         indexed: true,
-        internalType: 'address',
-      },
-      {
-        name: 'pubKeyX',
-        type: 'bytes32',
-        indexed: false,
         internalType: 'bytes32',
       },
       {
-        name: 'pubKeyY',
-        type: 'bytes32',
+        name: 'keys',
+        type: 'tuple[]',
         indexed: false,
-        internalType: 'bytes32',
-      },
-      {
-        name: 'encPubKeyX',
-        type: 'bytes32',
-        indexed: false,
-        internalType: 'bytes32',
-      },
-      {
-        name: 'encPubKeyY',
-        type: 'bytes32',
-        indexed: false,
-        internalType: 'bytes32',
+        internalType: 'struct ITeeRegistry.EnclaveKey[]',
+        components: [
+          {
+            name: 'role',
+            type: 'uint8',
+            internalType: 'uint8',
+          },
+          {
+            name: 'algorithm',
+            type: 'uint8',
+            internalType: 'uint8',
+          },
+          {
+            name: 'key',
+            type: 'bytes',
+            internalType: 'bytes',
+          },
+        ],
       },
       {
         name: 'messageKey',
@@ -438,6 +499,22 @@ export const TeeRegistryAbi = [
   },
   {
     type: 'error',
+    name: 'TEERegistration__InvalidKeyLength',
+    inputs: [
+      {
+        name: 'role',
+        type: 'uint8',
+        internalType: 'uint8',
+      },
+    ],
+  },
+  {
+    type: 'error',
+    name: 'TEERegistration__InvalidKeyList',
+    inputs: [],
+  },
+  {
+    type: 'error',
     name: 'TEERegistration__InvalidTEERegistrationUserData',
     inputs: [],
   },
@@ -464,6 +541,22 @@ export const TeeRegistryAbi = [
         name: 'pcr0Hash',
         type: 'bytes32',
         internalType: 'bytes32',
+      },
+    ],
+  },
+  {
+    type: 'error',
+    name: 'TEERegistration__UnsupportedKeyAlgorithm',
+    inputs: [
+      {
+        name: 'role',
+        type: 'uint8',
+        internalType: 'uint8',
+      },
+      {
+        name: 'algorithm',
+        type: 'uint8',
+        internalType: 'uint8',
       },
     ],
   },

@@ -11,6 +11,7 @@ import {
   encodeErrorResponse,
   encodeOkResponse,
 } from '@oxide/oxide-lib/codec.js';
+import { encodeEnclaveKeys } from '@oxide/oxide-lib/enclave_keys.js';
 import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 import type { PortalDomain, TokenOperation, WithdrawalFinalizationInput } from '@oxide/oxide-lib/types.js';
@@ -48,10 +49,11 @@ function makeSigner(keypair: EnclaveEncryptionKeypair): PinnedEnclave {
   const attestation: AttestationData = {
     attestation: Buffer.from('stub-attestation'),
     userData: {
-      publicKeyX: Buffer32.ZERO,
-      publicKeyY: Buffer32.ZERO,
-      encPubKeyX: keypair.publicKey.x,
-      encPubKeyY: keypair.publicKey.y,
+      keys: encodeEnclaveKeys({
+        l1Signing: { x: Buffer32.ZERO, y: Buffer32.ZERO },
+        noteSigning: { x: Buffer32.ZERO, y: Buffer32.ZERO },
+        encryption: keypair.publicKey,
+      }),
     },
   };
   return new PinnedEnclave(

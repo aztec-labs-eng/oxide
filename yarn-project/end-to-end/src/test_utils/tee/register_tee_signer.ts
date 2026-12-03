@@ -4,6 +4,7 @@ import type { TeeRegistryContract } from '@oxide/l1-contracts';
 import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
 import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
+import { encodeEnclaveKeys } from '@oxide/oxide-lib/enclave_keys.js';
 import type { EnclaveIdentity } from '@oxide/oxide-lib/types.js';
 
 import type { RollupRoot } from '../rollup/rollup_setup.js';
@@ -33,12 +34,12 @@ export async function registerTeeSigner(params: {
   const { teeRegistry, rollupSetup, attestation, signer, logger } = params;
   const { chain, pcr0, timestampMillis } = attestation;
 
-  const userData = computeAttestationUserData({
-    publicKeyX: signer.publicKey.x,
-    publicKeyY: signer.publicKey.y,
-    encPubKeyX: signer.encryptionPublicKey.x,
-    encPubKeyY: signer.encryptionPublicKey.y,
+  const keys = encodeEnclaveKeys({
+    l1Signing: signer.l1SigningKey,
+    noteSigning: signer.noteSigningKey,
+    encryption: signer.encryptionPublicKey,
   });
+  const userData = computeAttestationUserData({ keys });
   const attestationCose = signCoseAttestation(chain, {
     pcr0,
     userData,
@@ -60,15 +61,7 @@ export async function registerTeeSigner(params: {
   await teeRegistry.verifyTeeAttestationHash(attestationTbs, staged);
   await teeRegistry.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, staged);
 
-  await teeRegistry.registerTee(
-    attestationTbs,
-    signature,
-    signer.publicKey.x,
-    signer.publicKey.y,
-    signer.encryptionPublicKey.x,
-    signer.encryptionPublicKey.y,
-    { waitForReceipt: true },
-  );
+  await teeRegistry.registerTee(attestationTbs, signature, keys, { waitForReceipt: true });
 
   const registration = await teeRegistry.getRegistrationMessage(signer.ethAddress);
 

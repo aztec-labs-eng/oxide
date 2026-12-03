@@ -202,7 +202,7 @@ describe('LocalTeeSigner token operations', () => {
       withdrawalMessageHashes: output.withdrawalMessageHashes,
       siloedNoteHash: noteHash,
     });
-    expect(verifiesK1Signature(output.signatures[0]!, noteDigest, signer.publicKey)).toBe(true);
+    expect(verifiesK1Signature(output.signatures[0]!, noteDigest, signer.noteSigningKey)).toBe(true);
 
     const withdrawalDigest = await buildWithdrawalOperationDigest({
       anchorBlockHash,
@@ -214,7 +214,7 @@ describe('LocalTeeSigner token operations', () => {
       withdrawalMessageHashes: output.withdrawalMessageHashes,
       messageHash: withdrawalMessageHash,
     });
-    expect(verifiesK1Signature(output.withdrawalSignatures[0]!, withdrawalDigest, signer.publicKey)).toBe(true);
+    expect(verifiesK1Signature(output.withdrawalSignatures[0]!, withdrawalDigest, signer.noteSigningKey)).toBe(true);
 
     const otherPortalHash = computeL2ToL1MessageHash({
       l2Sender: portalDomain.l2Token,
@@ -239,7 +239,9 @@ describe('LocalTeeSigner token operations', () => {
       withdrawalMessageHashes: [otherPortalHash],
       messageHash: otherPortalHash,
     });
-    expect(verifiesK1Signature(output.withdrawalSignatures[0]!, wrongWithdrawalDigest, signer.publicKey)).toBe(false);
+    expect(verifiesK1Signature(output.withdrawalSignatures[0]!, wrongWithdrawalDigest, signer.noteSigningKey)).toBe(
+      false,
+    );
   });
 
   it('commits withdrawal hashes to the anchor header chain id and rollup version, not the signer construction', async () => {

@@ -6,9 +6,10 @@ import { siloNoteHash, siloNullifier } from '@aztec-labs/stdlib/hash';
 import { computeAppNullifierHidingKey } from '@aztec-labs/stdlib/keys';
 import { L1Actor, L1ToL2Message, L2Actor } from '@aztec-labs/stdlib/messaging';
 
-import { getRegisterSignerContentHash } from './content_hash.js';
+import { getRegisterNoteSignerContentHash } from './content_hash.js';
 import {
   BALANCES_STORAGE_SLOT,
+  ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
   PORTAL_CONSTANT_SECRET_HASH,
   TEE_REGISTRY_L2_RECIPIENT,
 } from './oxide_constants.gen.js';
@@ -42,13 +43,16 @@ export async function computeNoteNullifier(
 
 export function computeSignerRegistrationMessageHash(
   portalDomain: Pick<PortalDomain, 'teeRegistry' | 'l1ChainId' | 'rollupVersion'>,
-  publicKey: SecpPublicKey,
+  noteSigningKey: SecpPublicKey,
   leafIndex: Fr,
 ): Fr {
   return new L1ToL2Message(
     new L1Actor(portalDomain.teeRegistry, Number(portalDomain.l1ChainId)),
     new L2Actor(AztecAddress.fromBigIntUnsafe(TEE_REGISTRY_L2_RECIPIENT), Number(portalDomain.rollupVersion)),
-    getRegisterSignerContentHash(publicKey),
+    getRegisterNoteSignerContentHash({
+      algorithm: ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
+      key: Buffer.concat([noteSigningKey.x.toBuffer(), noteSigningKey.y.toBuffer()]),
+    }),
     new Fr(PORTAL_CONSTANT_SECRET_HASH),
     leafIndex,
   ).hash();

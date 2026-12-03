@@ -1,4 +1,5 @@
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
+import { serializeUserData } from '@oxide/oxide-lib/attestation/user_data.js';
 import type { Admission, LeaseIdentity, WorkerClaim } from '@oxide/tee-router/registry-writer';
 import type { TeeTarget } from '@oxide/tee-router/registry-writer';
 
@@ -215,9 +216,7 @@ export class FleetCoordinator {
   }
   private fingerprint(attestation: AttestationData): string {
     const hash = createHash('sha256');
-    for (const key of ['publicKeyX', 'publicKeyY', 'encPubKeyX', 'encPubKeyY'] as const) {
-      hash.update(attestation.userData[key].toBuffer());
-    }
+    hash.update(serializeUserData(attestation.userData));
     return hash.digest('hex');
   }
   private identity(state: FleetState): LeaseIdentity {
