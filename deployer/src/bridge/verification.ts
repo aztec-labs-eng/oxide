@@ -106,11 +106,13 @@ function salt(environment: string, bridgeId: string, seedSha256: string, name: N
 }
 
 // The arguments of the constructor of each contract: the owner, and for ZkPassportCredentials the domain of the proofs
-// that it accepts, hashed as the zkPassport library's `scope_hash`, and the dev mode.
+// that it accepts, hashed as the zkPassport library's `scope_hash`, the dev mode, and the zero address as the local
+// registry. On the Aztec testnet and mainnet, ZkPassportCredentials uses zkPassport's registry and ignores the local
+// registry.
 function constructorArgs(name: Name, owner: string, seed: VerificationSeed) {
   const ownerAddress = AztecAddress.fromStringUnsafe(owner);
   return name === 'credentials'
-    ? [ownerAddress, sha256ToField([Buffer.from(seed.service.domain)]), seed.service.devMode]
+    ? [ownerAddress, sha256ToField([Buffer.from(seed.service.domain)]), seed.service.devMode, AztecAddress.ZERO]
     : [ownerAddress];
 }
 
