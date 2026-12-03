@@ -2,6 +2,7 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
+import { BlsPublicKey } from '@oxide/oxide-lib/bls.js';
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -70,7 +71,7 @@ const account = privateKeyToAccount(`0x${'22'.repeat(32)}`);
 const key = (n: number) => new Buffer32(Buffer.alloc(32, n));
 const hostAttestation: AttestationData = {
   attestation,
-  userData: { publicKeyX: key(1), publicKeyY: key(2), encPubKeyX: key(3), encPubKeyY: key(4) },
+  userData: { publicKey: new BlsPublicKey(Buffer.alloc(192, 1)), encPubKeyX: key(3), encPubKeyY: key(4) },
 };
 const signed = await account.signTransaction({
   type: 'legacy',
@@ -85,7 +86,7 @@ const hash = keccak256(signed);
 
 function successfulReceipt(): TransactionReceipt {
   const event = parseAbiItem(
-    'event TEEAdded(address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)',
+    'event TEEAdded(address indexed tee, bytes pubKey, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)',
   );
   return {
     status: 'success',
@@ -94,15 +95,14 @@ function successfulReceipt(): TransactionReceipt {
         address,
         topics: encodeEventTopics({ abi: [event], eventName: 'TEEAdded', args: { tee: address } }),
         data: encodeAbiParameters(
+          [{ type: 'bytes' }, { type: 'bytes32' }, { type: 'bytes32' }, { type: 'bytes32' }, { type: 'uint256' }],
           [
-            { type: 'bytes32' },
-            { type: 'bytes32' },
-            { type: 'bytes32' },
-            { type: 'bytes32' },
-            { type: 'bytes32' },
-            { type: 'uint256' },
+            new BlsPublicKey(Buffer.alloc(192, 1)).toString(),
+            key(3).toString(),
+            key(4).toString(),
+            key(5).toString(),
+            7n,
           ],
-          [key(1).toString(), key(2).toString(), key(3).toString(), key(4).toString(), key(5).toString(), 7n],
         ),
       },
     ],

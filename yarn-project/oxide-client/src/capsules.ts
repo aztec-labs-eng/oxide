@@ -34,7 +34,7 @@ export async function buildNoteSignatureCapsule(
   signature: BlsNoteSignature,
 ): Promise<Capsule> {
   const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, noteRandomness]);
-  return new Capsule(contractAddress, slot, [signature.sLo, signature.sHi, signature.rLo, signature.rHi]);
+  return new Capsule(contractAddress, slot, signature.limbs);
 }
 
 /**

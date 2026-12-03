@@ -1,5 +1,7 @@
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
+import { BlsPublicKey } from '@oxide/oxide-lib/bls.js';
+
 import { describe, expect, it, jest } from '@jest/globals';
 import type { Account, Chain, PublicActions, Transport, WalletClient } from 'viem';
 
@@ -16,10 +18,11 @@ function setup() {
     writeContract,
   } as unknown as WalletClient<Transport, Chain, Account> & PublicActions;
   const registry = new TeeRegistryContract(client, ADDRESS);
-  const keys = ['11', '22', '33', '44'].map(b => `0x${b.repeat(32)}`);
-  const [pubKeyX, pubKeyY, encPubKeyX, encPubKeyY] = keys.map(k => Buffer32.fromString(k));
-  const args = [Buffer.from('aa', 'hex'), Buffer.from('bb', 'hex'), pubKeyX, pubKeyY, encPubKeyX, encPubKeyY] as const;
-  const encoded = ['0xaa', '0xbb', ...keys];
+  const pubKey = new BlsPublicKey(Buffer.alloc(192, 0x11));
+  const keys = ['33', '44'].map(b => `0x${b.repeat(32)}`);
+  const [encPubKeyX, encPubKeyY] = keys.map(k => Buffer32.fromString(k));
+  const args = [Buffer.from('aa', 'hex'), Buffer.from('bb', 'hex'), pubKey, encPubKeyX, encPubKeyY] as const;
+  const encoded = ['0xaa', '0xbb', pubKey.toString(), ...keys];
   return { registry, args, encoded, estimateContractGas, writeContract };
 }
 

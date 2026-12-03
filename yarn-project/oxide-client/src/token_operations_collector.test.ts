@@ -46,10 +46,7 @@ function nullificationData(): Fr[] {
     Fr.random(),
     new Fr(NoteStage.SETTLED),
     Fr.ZERO,
-    Fr.random(),
-    Fr.random(),
-    Fr.random(),
-    Fr.random(),
+    ...Array.from({ length: 6 }, () => Fr.random()),
     new Fr(42n),
   ]);
 }
@@ -126,7 +123,7 @@ describe('collectAccountingEffects', () => {
 
     const truncatedNullification = nullificationData().slice(0, 7);
     expect(() => collectAccountingEffects(token, [effect(token, truncatedNullification)])).toThrow(
-      /Expected 14 fields for NullificationEffect/,
+      /Expected 16 fields for NullificationEffect/,
     );
 
     const identifierOnly = [new Fr(ACCOUNTING_EFFECT_IDENTIFIER)];

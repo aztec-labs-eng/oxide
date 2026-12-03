@@ -14,6 +14,7 @@ import {MockInbox} from "@test/fixtures/MockInbox.sol";
 import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
 import {Errors} from "@core/lib/Errors.sol";
+import {BlsTestSigner} from "@test/fixtures/BlsTestSigner.sol";
 
 using LibCborElement for CborElement;
 
@@ -81,15 +82,12 @@ contract TeeRegistryRealNitroTest is Test {
   }
 
   function test_GivenRealNitroFixture_WhenRegisterTeeIsCalled_ThenUserDataMismatchReverts() external {
-    bytes32 generatorX = bytes32(0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798);
-    bytes32 generatorY = bytes32(0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8);
+    bytes memory pubKey = BlsTestSigner.pubKey(1);
 
     (bytes memory attestationTbs, bytes memory signature) = _readAttestation();
 
     vm.expectRevert(Errors.TEERegistration__InvalidTEERegistrationUserData.selector);
-    registry.registerTee(
-      attestationTbs, signature, generatorX, generatorY, FIXTURE_ENC_PUB_KEY_X, FIXTURE_ENC_PUB_KEY_Y
-    );
+    registry.registerTee(attestationTbs, signature, pubKey, FIXTURE_ENC_PUB_KEY_X, FIXTURE_ENC_PUB_KEY_Y);
   }
 
   function _readAttestation() internal view returns (bytes memory attestationTbs, bytes memory signature) {

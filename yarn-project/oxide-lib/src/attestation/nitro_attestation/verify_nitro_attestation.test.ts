@@ -3,6 +3,7 @@ import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
 
 import { readFileSync } from 'node:fs';
 
+import { BlsPublicKey } from '../../bls.js';
 import { ATTESTATION_USER_DATA_DOMAIN, computeAttestationUserData } from '../user_data.js';
 import { parseCoseSign1, parseNitroPayload } from './parsers.js';
 import { verifyNitroAttestation } from './verify_nitro_attestation.js';
@@ -83,13 +84,12 @@ describe('nitro_fixtures', () => {
     ).toThrow(/Nitro user_data does not match expected binding/);
   });
 
-  test('computeAttestationUserData reproduces the canonical 140-byte SHA-256 preimage', () => {
+  test('computeAttestationUserData reproduces the canonical 268-byte SHA-256 preimage', () => {
     // Sanity-check vector: deterministic inputs → known SHA-256 output. The preimage layout must
     // match `TEERegistrationLib._userDataDigest` byte-for-byte; if either side ever drifts, this
     // assertion catches the divergence before an enclave deployment fails on-chain.
     const keys = {
-      publicKeyX: new Buffer32(Buffer.alloc(32, 0x11)),
-      publicKeyY: new Buffer32(Buffer.alloc(32, 0x22)),
+      publicKey: new BlsPublicKey(Buffer.alloc(192, 0x11)),
       encPubKeyX: new Buffer32(Buffer.alloc(32, 0x44)),
       encPubKeyY: new Buffer32(Buffer.alloc(32, 0x55)),
     };
@@ -97,8 +97,7 @@ describe('nitro_fixtures', () => {
     const expected = sha256(
       Buffer.concat([
         ATTESTATION_USER_DATA_DOMAIN,
-        keys.publicKeyX.toBuffer(),
-        keys.publicKeyY.toBuffer(),
+        keys.publicKey.toBuffer(),
         keys.encPubKeyX.toBuffer(),
         keys.encPubKeyY.toBuffer(),
       ]),

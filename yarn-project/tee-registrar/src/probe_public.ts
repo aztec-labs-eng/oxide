@@ -8,9 +8,6 @@ if (!url || process.argv.length !== 3 || new URL(url).pathname !== '/rpc') {
 }
 
 const attestation = await fetchBootAttestation(url);
-const teeAddress = ethAddressFromBlsPublicKey({
-  x: attestation.userData.publicKeyX,
-  y: attestation.userData.publicKeyY,
-}).toString();
+const teeAddress = ethAddressFromBlsPublicKey(attestation.userData.publicKey).toString();
 await probeSealedAttestation(url, attestation, teeAddress);
 console.log(JSON.stringify({ teeAddress, sealedResponse: true }));

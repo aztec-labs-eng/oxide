@@ -137,10 +137,7 @@ export function verifyHostAttestation(
   const timestamp = Number(parsed.timestamp);
   assertAttestationTimestamp(timestamp, nowMs);
   return {
-    teeAddress: ethAddressFromBlsPublicKey({
-      x: attestation.userData.publicKeyX,
-      y: attestation.userData.publicKeyY,
-    }).toString(),
+    teeAddress: ethAddressFromBlsPublicKey(attestation.userData.publicKey).toString(),
     pcr0Hash: hashPcr0(parsed.pcr0),
     attestation,
     attestationTimeMs: timestamp,

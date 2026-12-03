@@ -38,7 +38,7 @@ function withdrawal(): WithdrawalInTx {
       amount: 1000n,
       proverTip: 10n,
       randomness: Fr.random(),
-      withdrawalSignature: { rHi: new Fr(1n), rLo: new Fr(2n), sHi: new Fr(3n), sLo: new Fr(4n) },
+      withdrawalSignature: { limbs: [1n, 2n, 3n, 4n, 5n, 6n].map(n => new Fr(n)) },
       userPayload: Buffer.alloc(64, 5),
     },
   };

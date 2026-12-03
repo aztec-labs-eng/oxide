@@ -1,6 +1,7 @@
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
+import { BlsPublicKey } from '@oxide/oxide-lib/bls.js';
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -16,7 +17,7 @@ import type { HostRelease } from './verification.js';
 
 const now = 1_800_000_000_000;
 const key = (n: number) => new Buffer32(Buffer.alloc(32, n));
-const userData = { publicKeyX: key(1), publicKeyY: key(2), encPubKeyX: key(3), encPubKeyY: key(4) };
+const userData = { publicKey: new BlsPublicKey(Buffer.alloc(192, 1)), encPubKeyX: key(3), encPubKeyY: key(4) };
 const attestation: AttestationData = { attestation: Buffer.of(1, 2, 3), userData };
 const pcr0Hash = key(5);
 const teeAddress = `0x${'ab'.repeat(20)}`;

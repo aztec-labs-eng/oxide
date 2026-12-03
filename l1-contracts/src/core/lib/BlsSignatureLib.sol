@@ -16,6 +16,8 @@ library BlsSignatureLib {
   uint256 private constant PAIRING = 0x0f;
   uint256 private constant MAP_FP_TO_G1 = 0x10;
 
+  uint256 private constant PAIRING_GAS = 102_900;
+  uint256 private constant G2MSM_GAS = 22_500;
   uint256 private constant P_HI = 0x1a0111ea397fe69a4b1ba7b6434bacd7;
   uint256 private constant P_LO = 0x64774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab;
 
@@ -53,7 +55,7 @@ library BlsSignatureLib {
     bool ok;
     uint256 result;
     assembly {
-      ok := staticcall(gas(), PAIRING, add(input, 32), 768, 0x00, 32)
+      ok := staticcall(PAIRING_GAS, PAIRING, add(input, 32), 768, 0x00, 32)
       result := mload(0x00)
     }
     return ok && result == 1;
@@ -72,7 +74,7 @@ library BlsSignatureLib {
     _writeG2(input, 0, _pubKey);
     assembly {
       mstore8(add(input, 319), 1)
-      ok := staticcall(gas(), G2MSM, add(input, 32), 288, 0, 0)
+      ok := staticcall(G2MSM_GAS, G2MSM, add(input, 32), 288, 0, 0)
     }
   }
 

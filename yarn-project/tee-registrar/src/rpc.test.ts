@@ -1,6 +1,7 @@
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
+import { BlsPublicKey } from '@oxide/oxide-lib/bls.js';
 import { decodeRequest, encodeEncryptedResponse, encodeOkResponse } from '@oxide/oxide-lib/codec.js';
 import { generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
@@ -16,8 +17,7 @@ test('a newly sealed getAttestation proves possession of the attested encryption
   const attestation: AttestationData = {
     attestation: Buffer.from('test document'),
     userData: {
-      publicKeyX: new Buffer32(Buffer.alloc(32, 1)),
-      publicKeyY: new Buffer32(Buffer.alloc(32, 2)),
+      publicKey: new BlsPublicKey(Buffer.alloc(192, 1)),
       encPubKeyX: keypair.publicKey.x,
       encPubKeyY: keypair.publicKey.y,
     },
