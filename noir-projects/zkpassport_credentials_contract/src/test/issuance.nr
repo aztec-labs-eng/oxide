@@ -1,8 +1,8 @@
 use crate::{
     test::{
-        countries, create_policy, DAY, IDENTITY, IRN, issue, issue_twice_in_one_transaction, NAMESPACE, PERIOD, PRK,
-        Proof, pushed_nullifiers, setup, setup_with_policy, store_capsules, store_face_match_capsule,
-        store_proof_capsule, store_sanctions_capsule, T0, valid_until,
+        countries, create_policy, DAY, DOMAIN, IDENTITY, IRN, issue, issue_twice_in_one_transaction, NAMESPACE, PERIOD,
+        PRK, Proof, pushed_nullifiers, setup, setup_service_with_policy, setup_with_policy, store_capsules,
+        store_face_match_capsule, store_proof_capsule, store_sanctions_capsule, T0, valid_until,
     },
     ZkPassportCredentials,
 };
@@ -12,7 +12,7 @@ use aztec::{
 };
 use zkpassport::{
     commitments::nationality_exclusion_commitment,
-    constants::{NULLIFIER_TYPE_NON_SALTED, VERIFICATION_METHOD_UIDAI_AADHAAR},
+    constants::{NULLIFIER_TYPE_NON_SALTED, NULLIFIER_TYPE_SALTED_MOCK, VERIFICATION_METHOD_UIDAI_AADHAAR},
 };
 use zkpassport_aztec_verifier::verify::scope_hash;
 
@@ -108,6 +108,37 @@ unconstrained fn issue_fails_for_a_proof_with_another_scope() {
     proof.scope = scope_hash("another-scope");
 
     issue(env, credentials, user, 0, proof);
+}
+
+#[test]
+unconstrained fn issue_accepts_a_proof_for_the_domain_of_the_deploy() {
+    let (env, credentials, user) = setup_service_with_policy(scope_hash("staging.zk.money"), false);
+    let mut proof = Proof::new(user, IDENTITY, T0);
+    proof.domain = scope_hash("staging.zk.money");
+
+    issue(env, credentials, user, 0, proof);
+
+    assert_eq(valid_until(env, credentials, user, 0), T0 + PERIOD);
+}
+
+#[test(should_fail_with = "nullifier type requires dev mode")]
+unconstrained fn issue_fails_for_a_proof_of_a_mock_document_without_dev_mode() {
+    let (env, credentials, user) = setup_with_policy();
+    let mut proof = Proof::new(user, IDENTITY, T0);
+    proof.nullifier_type = NULLIFIER_TYPE_SALTED_MOCK;
+
+    issue(env, credentials, user, 0, proof);
+}
+
+#[test]
+unconstrained fn issue_accepts_a_proof_of_a_mock_document_in_dev_mode() {
+    let (env, credentials, user) = setup_service_with_policy(scope_hash(DOMAIN), true);
+    let mut proof = Proof::new(user, IDENTITY, T0);
+    proof.nullifier_type = NULLIFIER_TYPE_SALTED_MOCK;
+
+    issue(env, credentials, user, 0, proof);
+
+    assert_eq(valid_until(env, credentials, user, 0), T0 + PERIOD);
 }
 
 #[test(should_fail_with = "wrong unique identifier type")]

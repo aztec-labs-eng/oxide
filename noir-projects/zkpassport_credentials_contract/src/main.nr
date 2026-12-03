@@ -3,6 +3,7 @@ use aztec::macros::aztec;
 mod credential_note;
 mod identity_claim;
 mod policy;
+mod service;
 mod test;
 
 /// Issues private credentials against zkPassport proofs, and tells an app whether an account holds a credential for a
@@ -11,7 +12,7 @@ mod test;
 /// The contract holds the policies, the credential notes of each account, and the rule of one account per passport.
 #[aztec]
 pub contract ZkPassportCredentials {
-    use crate::{credential_note::CredentialNote, identity_claim::claim_identity, policy::Policy};
+    use crate::{credential_note::CredentialNote, identity_claim::claim_identity, policy::Policy, service::Service};
     use aztec::{
         macros::{functions::{external, initializer, internal, view}, storage::storage},
         messages::delivery::MessageDelivery,
@@ -28,15 +29,12 @@ pub contract ZkPassportCredentials {
         commitments::nationality_exclusion_commitment_sorted,
         constants::{NULLIFIER_TYPE_SALTED, VERIFICATION_METHOD_ICAO_CHIP},
         query::Query,
-        verify::{ServiceConfig, VerifiedProof, verify_zkpassport_proof_for_user},
+        verify::{scope_hash, ServiceConfig, VerifiedProof, verify_zkpassport_proof_for_user},
     };
 
-    /// The domain, scope and identifier type of every proof, so a passport has one identifier in this contract.
-    /// Only chip-read documents are accepted, because an Aadhaar carries no nationality to exclude.
-    global SERVICE: ServiceConfig = ServiceConfig::new("zk.money")
-        .scope("verified-portal")
-        .unique_identifier_type(NULLIFIER_TYPE_SALTED)
-        .allow_method(VERIFICATION_METHOD_ICAO_CHIP);
+    /// The scope of every proof. With the domain and the salted identifier, it gives a passport one identifier in this
+    /// contract.
+    global SCOPE: Field = scope_hash("verified-portal");
 
     /// The upper limit of a policy's `duration`: 10 years, in seconds.
     pub global MAX_CREDENTIAL_DURATION: u64 = 10 * 365 * 86400;
@@ -48,6 +46,7 @@ pub contract ZkPassportCredentials {
     struct Storage<Context> {
         /// The only address that can call `create_policy`.
         admin: PublicImmutable<AztecAddress, Context>,
+        service: PublicImmutable<Service, Context>,
         /// The id of the next policy.
         policy_count: PublicMutable<u32, Context>,
         policies: Map<u32, PublicImmutable<Policy, Context>, Context>,
@@ -57,10 +56,13 @@ pub contract ZkPassportCredentials {
         excluded_nationalities: Map<u32, PublicImmutable<[u32; MAX_EXCLUDED_COUNTRIES], Context>, Context>,
     }
 
+    /// `domain` is the `scope_hash` of the hostname that the wallet's zkPassport requests come from. With `dev_mode`,
+    /// `issue` also accepts proofs of zkPassport's mock documents. Nothing changes them.
     #[external("public")]
     #[initializer]
-    fn constructor(admin: AztecAddress) {
+    fn constructor(admin: AztecAddress, domain: Field, dev_mode: bool) {
         self.storage.admin.initialize(admin);
+        self.storage.service.initialize(Service { domain, dev_mode });
     }
 
     /// Adds a policy under the next id. Nothing changes or removes a policy.
@@ -141,10 +143,19 @@ pub contract ZkPassportCredentials {
     /// The one proof shape. Each policy has the same checks: sanctions, a strict face match, and a nationality that
     /// is not in the excluded countries of the policy. The library adds the bind to `user` and to the network.
     /// The capsules are read under `user`.
+    ///
+    /// Only chip-read documents are accepted, because an Aadhaar carries no nationality to exclude.
     #[internal("private")]
     fn _verify(user: AztecAddress, nationality_exclusion: Field) -> VerifiedProof {
+        let service = self.storage.service.read();
+        let mut config = ServiceConfig::from_domain_hash(service.domain)
+            .unique_identifier_type(NULLIFIER_TYPE_SALTED)
+            .allow_method(VERIFICATION_METHOD_ICAO_CHIP);
+        config.scope = SCOPE;
+        config.dev_mode = service.dev_mode;
+
         let query = Query::new().sanctions().strict_face_match().nationality_out_commitment(nationality_exclusion);
-        verify_zkpassport_proof_for_user(self.context, user, user, SERVICE, query)
+        verify_zkpassport_proof_for_user(self.context, user, user, config, query)
     }
 
     /// Fails unless `user` holds a credential for `policy_id` that is valid through `deadline`.

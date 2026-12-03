@@ -55,6 +55,9 @@ pub(crate) global PRK: u32 = 0x50524b;
 /// The identifier of a passport in the contract.
 pub(crate) global IDENTITY: Field = 0x1d;
 
+/// The domain of the contract in these tests, unless a test sets another.
+pub(crate) global DOMAIN: str<8> = "zk.money";
+
 global SANCTIONS_ROOT: Field = 0x5a5a;
 global OPRF_PK_HASH: Field = 0x6f707266;
 
@@ -70,6 +73,7 @@ global PROOF_CAPSULE_LENGTH: u32 = PUBLIC_INPUTS_START + 14;
 /// The public inputs of a zkPassport proof that these tests set.
 pub(crate) struct Proof {
     pub(crate) date: u64,
+    pub(crate) domain: Field,
     pub(crate) scope: Field,
     pub(crate) nationality_exclusion: Field,
     pub(crate) bound_to: AztecAddress,
@@ -85,6 +89,7 @@ impl Proof {
     pub(crate) fn new(user: AztecAddress, identity: Field, date: u64) -> Self {
         Proof {
             date,
+            domain: scope_hash(DOMAIN),
             scope: scope_hash("verified-portal"),
             nationality_exclusion: nationality_exclusion_commitment(["PRK"]),
             bound_to: user,
@@ -102,7 +107,7 @@ impl Proof {
             AGE_FIXTURE_CERT_ROOT,
             AGE_FIXTURE_CIRCUIT_ROOT,
             self.date as Field,
-            scope_hash("zk.money"),
+            self.domain,
             self.scope,
             self.nationality_exclusion,
             bind_commitment(
@@ -137,9 +142,18 @@ impl Proof {
     }
 }
 
-/// The local network registry with the roots and the vk of the age fixture, a sanctions root and an OPRF key hash,
-/// then the credentials contract. Returns the contract and its admin. The time is `T0`, past the registry's delay.
+/// `setup_service` for `DOMAIN`, without dev mode.
 pub(crate) unconstrained fn setup() -> (TestEnvironment, AztecAddress, AztecAddress) {
+    setup_service(scope_hash(DOMAIN), false)
+}
+
+/// The local network registry with the roots and the vk of the age fixture, a sanctions root and an OPRF key hash,
+/// then the credentials contract for `domain` and `dev_mode`. Returns the contract and its admin. The time is `T0`,
+/// past the registry's delay.
+pub(crate) unconstrained fn setup_service(
+    domain: Field,
+    dev_mode: bool,
+) -> (TestEnvironment, AztecAddress, AztecAddress) {
     let mut env = TestEnvironment::new();
     let _ = deploy_local_network_registry(&mut env, "@zkpassport_registry_contract/ZKPassportRegistry");
     seed_local_network_registry(
@@ -161,7 +175,7 @@ pub(crate) unconstrained fn setup() -> (TestEnvironment, AztecAddress, AztecAddr
     let admin = env.create_light_account();
     let credentials = env.deploy("ZkPassportCredentials").with_public_initializer(
         admin,
-        ZkPassportCredentials::interface().constructor(admin),
+        ZkPassportCredentials::interface().constructor(admin, domain, dev_mode),
     );
     (env, credentials, admin)
 }
@@ -199,7 +213,15 @@ pub(crate) unconstrained fn create_policy(
 
 /// `setup`, then policy 0 with a duration and a binding period of `PERIOD`, and an account.
 pub(crate) unconstrained fn setup_with_policy() -> (TestEnvironment, AztecAddress, AztecAddress) {
-    let (mut env, credentials, admin) = setup();
+    setup_service_with_policy(scope_hash(DOMAIN), false)
+}
+
+/// `setup_service`, then policy 0 with a duration and a binding period of `PERIOD`, and an account.
+pub(crate) unconstrained fn setup_service_with_policy(
+    domain: Field,
+    dev_mode: bool,
+) -> (TestEnvironment, AztecAddress, AztecAddress) {
+    let (mut env, credentials, admin) = setup_service(domain, dev_mode);
     create_policy(env, credentials, admin, PERIOD, PERIOD, NAMESPACE);
     let user = env.create_light_account();
     (env, credentials, user)
