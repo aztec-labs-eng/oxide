@@ -3,11 +3,11 @@ import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import { BlsPublicKey, blsSign } from '@oxide/oxide-lib-tee/bls.js';
 
-import { bls12_381 } from '@noble/curves/bls12-381';
+import { bls12_381 as bls12381 } from '@noble/curves/bls12-381';
 
 /** Make a random BLS12-381 secret key: a scalar in `[1, r)`, as 32 big-endian bytes. */
 export function randomBlsSecretKey(): Buffer32 {
-  return Buffer32.fromBuffer(Buffer.from(bls12_381.utils.randomSecretKey()));
+  return Buffer32.fromBuffer(Buffer.from(bls12381.utils.randomSecretKey()));
 }
 
 /**

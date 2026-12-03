@@ -15,8 +15,8 @@ import { type PortalDomain, PortalLink } from '@oxide/oxide-lib-tee/types.js';
 
 import * as net from 'node:net';
 
+import { LocalTeeSigner } from './local_tee_signer.js';
 import type { SignatureBudget } from './signature_budget.js';
-import { LocalTeeSigner } from './signer.js';
 import type { EnclaveKeyMaterial } from './worker_data.js';
 
 export interface EnclaveDispatcher {

@@ -21,7 +21,7 @@ import {
 import { publishAndLockOxideToken } from '@oxide/oxide-client/token.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
-import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
+import { LocalTeeSigner } from '@oxide/tee-enclave/local_tee_signer.js';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 

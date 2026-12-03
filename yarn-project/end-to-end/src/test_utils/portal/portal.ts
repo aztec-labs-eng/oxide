@@ -36,7 +36,7 @@ import { type RecoveredWithdrawal, recoverWithdrawals } from '@oxide/oxide-clien
 import { ethAddressFromBlsPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import type { OxideTokenImmutables } from '@oxide/oxide-lib/token_immutables.js';
 import type { EnclaveIdentity, PortalDomain } from '@oxide/oxide-lib/types.js';
-import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
+import { LocalTeeSigner } from '@oxide/tee-enclave/local_tee_signer.js';
 
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';

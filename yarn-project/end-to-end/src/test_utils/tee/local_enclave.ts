@@ -15,7 +15,7 @@ import type {
   WithdrawalFinalizationInput,
   WithdrawalFinalizationOutput,
 } from '@oxide/oxide-lib/types.js';
-import type { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
+import type { LocalTeeSigner } from '@oxide/tee-enclave/local_tee_signer.js';
 
 /** An in-process enclave registered on a `TeeRegistry`: the test counterpart of `PinnedEnclave`. */
 export class LocalEnclave implements RegisteredTeeSigner, EnclaveIdentity {

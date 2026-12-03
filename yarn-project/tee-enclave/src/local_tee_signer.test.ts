@@ -1,6 +1,5 @@
 import { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 import { DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec-labs/constants';
-import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { Grumpkin } from '@aztec-labs/foundation/crypto/grumpkin';
 import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
 import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
@@ -63,8 +62,8 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import { randomBlsSecretKey } from './bls_signer.js';
 import { buildNoteOperationDigest, buildWithdrawalOperationDigest } from './digest.js';
+import { LocalTeeSigner } from './local_tee_signer.js';
 import { SignatureBudget } from './signature_budget.js';
-import { LocalTeeSigner } from './signer.js';
 
 const portalDomain: PortalDomain = {
   l1Portal: EthAddress.fromField(new Fr(0x1101)),

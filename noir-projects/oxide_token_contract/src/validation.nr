@@ -135,7 +135,7 @@ fn validate_siloed_note_hash_in_tee_notes<let N: u32>(
     count_appearances_in_bounded_vec(tee_notes, siloed_note_hash) == 1
 }
 
-// Mirrors validateWithdrawalMessageHashesInL2ToL1Msgs in yarn-project/tee-enclave/src/signer.ts.
+// Mirrors validateWithdrawalMessageHashesInL2ToL1Msgs in yarn-project/tee-enclave/src/local_tee_signer.ts.
 // We do the whole TEE dance because we can't fully trust the outbox - it inherits trust from
 // circuits that may be buggy. So independently verify that every withdrawal the TEE attested in the
 // creation preimage actually shows up as an L2->L1 message in the creation tx's effects.
@@ -263,7 +263,7 @@ fn count_appearances_in_bounded_vec<T: Eq, let N: u32>(vec: BoundedVec<T, N>, va
     count
 }
 
-// These tests are mirrored in yarn-project/tee-enclave/src/signer.test.ts: every case here has a same-named test there
+// These tests are mirrored in yarn-project/tee-enclave/src/local_tee_signer.test.ts: every case here has a same-named test there
 // with equivalent behavior. This helps ensure the enclave and the client perform equivalent validation checks.
 mod test {
     use super::{

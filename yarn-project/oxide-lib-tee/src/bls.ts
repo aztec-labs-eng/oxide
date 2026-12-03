@@ -3,7 +3,7 @@ import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { schemas, zodFor } from '@aztec-labs/foundation/schemas';
 
-import { bls12_381 } from '@noble/curves/bls12-381';
+import { bls12_381 as bls12381 } from '@noble/curves/bls12-381';
 import { z } from 'zod';
 
 /**
@@ -20,7 +20,7 @@ export const BLS_PUBLIC_KEY_LIMBS = BLS_PUBLIC_KEY_LENGTH / 16;
 /** Number of 16-byte limbs that carry a BLS signature in Noir. */
 export const BLS_SIGNATURE_LIMBS = BLS_SIGNATURE_LENGTH / 16;
 
-const sigs = bls12_381.shortSignatures;
+const sigs = bls12381.shortSignatures;
 
 function toLimbs(bytes: Buffer): Fr[] {
   const limbs: Fr[] = [];
@@ -157,7 +157,9 @@ export interface BlsNoteSignature {
 
 export const BlsNoteSignatureSchema = zodFor<BlsNoteSignature>()(
   z.object({
-    limbs: z.array(schemas.Fr).length(BLS_SIGNATURE_LIMBS),
+    limbs: z
+      .array(schemas.Fr)
+      .refine(limbs => limbs.length === BLS_SIGNATURE_LIMBS, `limbs must have ${BLS_SIGNATURE_LIMBS} entries`),
   }),
 );
 
