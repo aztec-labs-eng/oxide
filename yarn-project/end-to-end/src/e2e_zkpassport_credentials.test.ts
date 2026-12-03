@@ -35,6 +35,8 @@ interface ProofFixture {
   circuitVersionPacked: string;
   vkeyHashBB: string;
   nowTimestamp: number;
+  /** The hostname that the request of the proof came from. */
+  serviceDomain: string;
   certificateRegistryRoot: string;
   circuitRegistryRoot: string;
   sanctionsRoot: string;
@@ -181,7 +183,11 @@ describe('e2e_zkpassport_credentials', () => {
       registry.methods.set_oprf_pk_hash(Fr.fromHexString(fixture.oprfPkHash)),
     ]).send({ from: admin! });
 
-    const credentialsDeploy = await ZkPassportCredentialsContract.deploy(wallet, admin!).send({ from: admin! });
+    // The domain of the fixture, hashed as `scope_hash` hashes it. Dev mode is off: the fixture is a real passport.
+    const domain = sha256ToField([Buffer.from(fixture.serviceDomain)]);
+    const credentialsDeploy = await ZkPassportCredentialsContract.deploy(wallet, admin!, domain, false).send({
+      from: admin!,
+    });
     credentials = credentialsDeploy.contract;
     await new BatchCall(wallet, [
       credentials.methods.create_policy(DURATION, true, BINDING_PERIOD, 1n, EXCLUDED),
