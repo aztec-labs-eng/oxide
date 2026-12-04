@@ -298,7 +298,6 @@ export class PortalFactory {
     const { logger } = context;
     const { l1Client, rollupVersion } = context.deployL1ContractsValues;
     const { teeRegistry } = version.l1;
-    const owner = EthAddress.fromString(l1Client.account.address);
 
     logger.info(`Publishing the L2 ${name} for the predicted L1 portal`);
     const immutables = {
