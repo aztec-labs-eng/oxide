@@ -167,8 +167,6 @@ function commonVariables(environment: string, id: string, document: BridgeSeedDo
     portalCodeHash: binding.portalCodeHash,
     l2Token: binding.l2Token,
     txAmountCap: document.deployment.txAmountCap,
-    subsidyPolicyEnabled: true,
-    subsidyPerProverClaim: document.policies.pricing.subsidyPerProverClaim,
   };
 }
 

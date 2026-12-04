@@ -102,9 +102,5 @@ module "verifiedBridge" {
   mixer = each.value.mixer
   underlyingAddress = each.value.underlyingAddress
   underlyingCodeHash = each.value.underlyingCodeHash
-  owner = var.portalOwner
-  portal = module.verifiedPortal[each.key].portal
   rollup = var.rollup
-  subsidyPolicyEnabled = each.value.subsidyPolicyEnabled
-  subsidyPerProverClaim = each.value.subsidyPerProverClaim
 }

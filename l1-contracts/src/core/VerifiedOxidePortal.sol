@@ -19,7 +19,6 @@ import {IPortalFactory} from "./interfaces/IPortalFactory.sol";
 import {AuthorizationLib} from "./lib/AuthorizationLib.sol";
 import {MessageRootLib} from "./lib/MessageRootLib.sol";
 import {ProverClaimLib} from "./lib/ProverClaimLib.sol";
-import {IProverSubsidy} from "@core/interfaces/IProverSubsidy.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
@@ -417,12 +416,7 @@ contract VerifiedOxidePortal is ReentrancyGuardTransient, IVerifiedOxidePortal {
     _assertTeeRegistered(signer);
   }
 
-  function claimProverTips(IProverSubsidy _proverSubsidy, IOxidePortal.ProverTipClaim[] calldata _claims)
-    external
-    nonReentrant
-    returns (uint256 totalSubsidy)
-  {
-    require(address(_proverSubsidy) != address(0), Errors.OxidePortal__InvalidProver());
+  function claimProverTips(IOxidePortal.ProverTipClaim[] calldata _claims) external nonReentrant {
     uint256 totalTip;
     ProverClaimLib.ChainEnv memory chainEnv = _chainEnv();
     for (uint256 i = 0; i < _claims.length; i++) {
@@ -436,7 +430,6 @@ contract VerifiedOxidePortal is ReentrancyGuardTransient, IVerifiedOxidePortal {
       UNDERLYING.safeTransfer(msg.sender, totalTip);
       emit TipReleased(msg.sender, totalTip);
     }
-    totalSubsidy = _proverSubsidy.paySubsidy(_claims.length, msg.sender);
   }
 
   function _consumeWithdrawProverClaim(
