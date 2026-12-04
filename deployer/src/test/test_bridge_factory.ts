@@ -6,11 +6,16 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { bridgeFactoryUnit, readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
+import {
+  bridgeFactoryFacts,
+  bridgeFactoryUnit,
+  readCurrentBridgeFactory,
+} from '../bridge_factory/bridge_factory_receipt.js';
 import {
   bridgeFactorySeedBytes,
   bridgeFactorySeedSha256,
   parseBridgeFactorySeedDocument,
+  readBridgeFactorySeedDocument,
 } from '../bridge_factory/parse_bridge_factory_seed.js';
 import { root } from '../lib/commands.js';
 import { pcr0Hash } from '../lib/release_schema.js';
@@ -71,6 +76,40 @@ test('a bridge factory seed names its L2, and may pin the attestation contracts'
       }),
     /teeAttestation must contain certManager and nitroValidator/,
   );
+});
+
+test('a bridge factory seed may give the service and the policy of its L2 contracts', () => {
+  const { verification } = readBridgeFactorySeedDocument('zkpassport', 'bfc-zkp1').deployment;
+  assert.ok(verification);
+  const parse = (value: unknown) =>
+    parseBridgeFactorySeedDocument({ deployment: { ...seedDocument.deployment, verification: value } });
+  const verified = parse(verification);
+  assert.deepEqual(verified.deployment.verification, verification);
+  assert.notEqual(bridgeFactorySeedSha256(verified), bridgeFactorySeedSha256(parseBridgeFactorySeedDocument(seedDocument)));
+  const policy = (change: Record<string, unknown>) => ({ ...verification, policy: { ...verification.policy, ...change } });
+  const service = (change: Record<string, unknown>) => ({
+    ...verification,
+    service: { ...verification.service, ...change },
+  });
+  for (const [value, error] of [
+    [policy({ excludedCountries: [] }), /excludedCountries must be 1 to 16/],
+    [policy({ excludedCountries: ['RUS', 'PRK'] }), /excludedCountries must be 1 to 16/],
+    [policy({ excludedCountries: ['prk'] }), /excludedCountries must be 1 to 16/],
+    [
+      policy({ excludedCountries: Array.from({ length: 17 }, (_, i) => `A${String.fromCharCode(65 + i)}A`) }),
+      /1 to 16/,
+    ],
+    [policy({ duration: '0' }), /duration is out of range/],
+    [policy({ bindingPeriod: (2n ** 64n).toString() }), /bindingPeriod is out of range/],
+    [policy({ enforceUniqueness: 'true' }), /invalid verification.policy.enforceUniqueness/],
+    [policy({ extra: '1' }), /verification.policy must contain/],
+    [service({ domain: 'https://zk.money' }), /invalid verification.service.domain/],
+    [service({ devMode: 'false' }), /invalid verification.service.devMode/],
+    [{ ...verification, depositLimit: '1000' }, /verification must contain service and policy/],
+  ] as const)
+    assert.throws(() => parse(value), error, JSON.stringify(value));
+  // A binding period of 0 never ends.
+  assert.equal(parse(policy({ bindingPeriod: '0' })).deployment.verification?.policy.bindingPeriod, '0');
 });
 
 test('no bridge seed file names a bridge factory: the run gives it', () => {
@@ -155,7 +194,7 @@ function fixture(t: { after(fn: () => void): void }) {
     writeFileSync(file, JSON.stringify(value));
     return invoke('publish', [file, bucket], commit);
   };
-  return { catalog, output, invoke, publish, facts, hostRef };
+  return { catalog, output, invoke, publish, facts, hostRef, seedRef };
 }
 
 test('a bridge factory publishes one revision, and every value of it is fixed', t => {
@@ -208,6 +247,68 @@ test('a bridge factory publishes one revision, and every value of it is fixed', 
   const download = invoke('fetch_bridge_factory', [refFile, fetched, bucket], rerun.sourceCommit);
   assert.equal(download.status, 0, download.stderr);
   assert.deepEqual(JSON.parse(readFileSync(fetched, 'utf8')), published);
+});
+
+test('the root publishes the L2 contracts of a bridge factory in its record, and a rerun keeps them', t => {
+  const { catalog, publish, facts, hostRef, seedRef } = fixture(t);
+  const contract = (digit: string) => ({
+    address: `0x${digit.repeat(64)}`,
+    classId: `0x${'1'.repeat(64)}`,
+    salt: `0x${'2'.repeat(64)}`,
+    initializationHash: `0x${'3'.repeat(64)}`,
+  });
+  const verification = {
+    owner: `0x${'1'.repeat(64)}`,
+    credentials: contract('c'),
+    depositAuth: contract('d'),
+    policyId: 0,
+    tier: 0,
+  };
+  // The result of the bridgeFactory module of the root, and the evidence of prepare_root_inputs.
+  const unit = {
+    contract: Object.fromEntries(
+      [
+        'teeRegistry',
+        'portalFactory',
+        'certManager',
+        'nitroValidator',
+        'frozenNotesVerifier',
+        'frozenDepositsVerifier',
+        'unprocessedDepositVerifier',
+      ].map((name, index) => [name, { address: `0x${String(index + 1).repeat(40)}` }]),
+    ),
+  } as never;
+  const evidence = {
+    environment: 'dev',
+    bridgeFactoryId: 'bfc-test',
+    genesisHash: facts.l1GenesisHash,
+    rollupVersion: facts.rollupVersion,
+    rollup: facts.rollup,
+    hostRelease: hostRef,
+    pcr0: facts.pcr0,
+    pcr0Hash: facts.pcr0Hash,
+    owner: facts.owner,
+    verification,
+  };
+  const run = (sourceCommit: string) =>
+    publish(
+      bridgeFactoryFacts({
+        evidence,
+        unit,
+        seed: seedRef,
+        chainId: facts.l1ChainId,
+        vks: { frozenNotes: '1'.repeat(64), frozenDeposits: '2'.repeat(64), unprocessedDeposit: '3'.repeat(64) },
+        sourceCommit,
+        proofOf: (_contract, name) => proof(name === 'TeeRegistry' ? '7' : '6'),
+      }),
+      sourceCommit,
+    );
+  const first = run('a'.repeat(40));
+  assert.equal(first.status, 0, first.stderr);
+  const again = run('b'.repeat(40));
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(again.stdout, first.stdout, 'a rerun publishes nothing');
+  assert.deepEqual(readCurrentBridgeFactory(catalog, 'bfc-test')?.record.verification, verification);
 });
 
 test('a receipt whose PCR0 differs from its host release is refused', t => {

@@ -9,8 +9,6 @@ import {
   parseSeedDocument,
   parseSeedFile,
   readSeedDocument,
-  isVerifiedSeed,
-  plainSeed,
   readSeedFile,
   withBridgeFactory,
 } from '../bridge/parse_bridge_seed.js';
@@ -82,7 +80,7 @@ const publishedFields = [
   'txAmountCap',
   'rate',
   'globalLimit',
-  'verification',
+  'depositAuth',
   'withdrawalSubsidyEnabled',
   'withdrawalPriceFeedAddress',
   'withdrawalPriceFeedCodeHash',
@@ -201,48 +199,25 @@ test('a bridge keeps the bridge factory of its current revision, and a new bridg
   assert.throws(() => runBridgeFactory(store, 'brg-v2', 'BFC_V2'), /lowercase DNS label/);
 });
 
-test('a verified bridge seed has the L2 verification in place of the Portal limits', () => {
-  const source = JSON.parse(
-    readFileSync(path.join(root, 'environments/deployments/seeds/zkpassport/bridges/brg-vtst.json'), 'utf8'),
-  );
-  const parse = (deployment: Record<string, unknown>) =>
-    parseSeedDocument({ ...source, deployment: { ...deployment, bridgeFactory: 'bfc-v1' } });
-  const verified = parse(source.deployment).deployment;
-  assert.ok(isVerifiedSeed(verified));
-  assert.throws(() => plainSeed(verified), /is a verified bridge/);
-  const { verification } = source.deployment;
-  const policy = (change: Record<string, unknown>) => ({
-    ...source.deployment,
-    verification: { ...verification, policy: { ...verification.policy, ...change } },
-  });
-  const service = (change: Record<string, unknown>) => ({
-    ...source.deployment,
-    verification: { ...verification, service: { ...verification.service, ...change } },
-  });
-  for (const [deployment, error] of [
-    [{ ...source.deployment, rate: '1', globalLimit: '1' }, /must not carry: rate, globalLimit/],
-    [{ ...source.deployment, withdrawalFee: '1' }, /must not carry: withdrawalFee/],
-    [policy({ excludedCountries: [] }), /excludedCountries must be 1 to 16/],
-    [policy({ excludedCountries: ['RUS', 'PRK'] }), /excludedCountries must be 1 to 16/],
-    [policy({ excludedCountries: ['prk'] }), /excludedCountries must be 1 to 16/],
+test('a bridge seed can name no DepositAuth, or set the deposit limit of its Portal outside its deployment', () => {
+  const source = exampleDocument(path.join(root, 'environments/deployments/seeds/dev/bridges/example.json'));
+  const original = parseSeedDocument(source);
+  const limited = parseSeedDocument({ ...source, verification: { depositLimit: '1000' } });
+  assert.deepEqual(limited.verification, { depositLimit: '1000' });
+  // The limit is not a deployment input, so a bridge can get it after its first run and keep its Portal.
+  assert.equal(deploymentSeedSha256(limited), deploymentSeedSha256(original));
+  const none = { ...source.deployment, depositAuth: 'none' };
+  assert.equal(parseSeedDocument({ ...source, deployment: none }).deployment.depositAuth, 'none');
+  for (const [document, error] of [
+    [{ ...source, deployment: { ...source.deployment, depositAuth: 'yes' } }, /depositAuth must be "none" or absent/],
+    [{ ...source, deployment: none, verification: { depositLimit: '1000' } }, /"depositAuth": "none" has no verification/],
+    [{ ...source, verification: { depositLimit: '0' } }, /depositLimit is out of range/],
+    [{ ...source, verification: { depositLimit: (2n ** 128n).toString() } }, /depositLimit is out of range/],
+    [{ ...source, verification: { depositLimit: '1000', domain: 'zk.money' } }, /must contain only depositLimit/],
     [
-      policy({ excludedCountries: Array.from({ length: 17 }, (_, i) => `A${String.fromCharCode(65 + i)}A`) }),
-      /1 to 16/,
-    ],
-    [policy({ duration: '0' }), /duration is out of range/],
-    [policy({ bindingPeriod: (2n ** 64n).toString() }), /bindingPeriod is out of range/],
-    [policy({ enforceUniqueness: 'true' }), /invalid verification.policy.enforceUniqueness/],
-    [policy({ extra: '1' }), /verification.policy must contain/],
-    [service({ domain: 'https://zk.money' }), /invalid verification.service.domain/],
-    [service({ devMode: 'false' }), /invalid verification.service.devMode/],
-    [{ ...source.deployment, verification: { ...verification, depositLimit: '0' } }, /depositLimit is out of range/],
-    [
-      { ...source.deployment, verification: { policy: verification.policy } },
-      /must contain service, policy, depositLimit/,
+      { ...source, deployment: { ...source.deployment, verification: { depositLimit: '1000' } } },
+      /bridge seed has fields it must not carry: verification/,
     ],
   ] as const)
-    assert.throws(() => parse(deployment), error, JSON.stringify(deployment));
-  // A binding period of 0 never ends.
-  const unbound = parse(policy({ bindingPeriod: '0' })).deployment;
-  assert.ok(isVerifiedSeed(unbound) && unbound.verification.policy.bindingPeriod === '0');
+    assert.throws(() => parseSeedDocument(document), error, JSON.stringify(document));
 });

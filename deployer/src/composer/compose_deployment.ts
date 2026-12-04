@@ -6,10 +6,10 @@ import path from 'node:path';
 import { type BridgeReceipt, bridgeUnit, readBridge, requireBridgeFactory } from '../bridge/bridge_receipt.js';
 import { expectedL2Token, verifyCheckpointedL2Token } from '../bridge/check_checkpointed_l2_token.js';
 import { type BridgeSeed, parseSeed } from '../bridge/parse_bridge_seed.js';
-import { portalKindOf } from '../bridge/portal_binding.js';
+import { livePortalAddress, portalTermGetters, portalTerms } from '../bridge/portal_binding.js';
 import { type TokenImmutables } from '../bridge/token_immutables.js';
-import { verifyPublishedVerification } from '../bridge/verification.js';
 import { type BridgeFactoryRecord, bridgeFactoryUnit } from '../bridge_factory/bridge_factory_receipt.js';
+import { verifyPublishedVerification } from '../bridge_factory/verification.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import {
   address,
@@ -78,11 +78,10 @@ export type BridgeFields = {
   frozenNotesRefundVkSha256: string;
   frozenDepositsRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
-  // Only a verified bridge has it: the VerifiedPortalFactory that deployed its Portal, and the L2 contracts that
-  // authorize a deposit at the Portal. A wallet asks ZkPassportCredentials for a credential of `policyId`, and then
-  // asks DepositAuth for an authorization in `tier`, up to `depositLimit`.
+  // Only a bridge whose Portal takes authorized deposits has it: the L2 contracts of the bridge factory that authorize a
+  // deposit at the Portal. A wallet asks ZkPassportCredentials for a credential of `policyId`, and then asks
+  // DepositAuth for an authorization in `tier`, up to `depositLimit`.
   verification?: {
-    portalFactory: string;
     depositAuth: string;
     credentials: string;
     policyId: number;
@@ -235,12 +234,12 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
   // Every Portal and token is bound to the one bridge factory's TeeRegistry and PortalFactory.
   const first = bridges[0]!.bridge;
   const bridgeFactory = readRequired(store, bridgeFactoryUnit, first.requires, 'bridgeFactory');
-  for (const { bridge } of bridges) {
+  for (const { bridge, seed } of bridges) {
     requireValue(
       sameIdentity(bridge.requires.bridgeFactory, first.requires.bridgeFactory),
       `bridge ${bridge.id} is on another bridge factory than ${first.id}`,
     );
-    requireBridgeFactory(bridge, bridgeFactory);
+    requireBridgeFactory(bridge, bridgeFactory, seed);
   }
 
   const fleet = readRecord(store, fleetUnit, request.fleet);
@@ -279,8 +278,9 @@ export type LiveState = { warnings: string[] };
 
 export type EntryMeta = { gitSha: string; deployedAt: string; updatedAt: string };
 
-function bridgeFields(item: BridgeRecords): BridgeFields {
+function bridgeFields(item: BridgeRecords, bridgeFactory: BridgeFactoryRecord): BridgeFields {
   const { bridge, seed, key } = item;
+  const { verification } = bridgeFactory;
   return {
     ...(key === null ? {} : { key }),
     bridgeId: bridge.id,
@@ -299,16 +299,16 @@ function bridgeFields(item: BridgeRecords): BridgeFields {
     frozenNotesRefundVkSha256: bridge.frozenNotesRefundVkSha256,
     frozenDepositsRefundVkSha256: bridge.frozenDepositsRefundVkSha256,
     unprocessedDepositRefundVkSha256: bridge.unprocessedDepositRefundVkSha256,
-    ...(bridge.verification && {
-      verification: {
-        portalFactory: bridge.portalFactory,
-        depositAuth: bridge.verification.depositAuth.address,
-        credentials: bridge.verification.credentials.address,
-        policyId: bridge.verification.policyId,
-        tier: bridge.verification.tier,
-        depositLimit: bridge.verification.depositLimit,
-      },
-    }),
+    ...(bridge.depositLimit !== undefined &&
+      verification && {
+        verification: {
+          depositAuth: verification.depositAuth.address,
+          credentials: verification.credentials.address,
+          policyId: verification.policyId,
+          tier: verification.tier,
+          depositLimit: bridge.depositLimit,
+        },
+      }),
   };
 }
 
@@ -334,7 +334,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     pcr0: host.measurements.PCR0.toLowerCase(),
     // Clients read this URL from the public entry.
     enclaveUrl: new URL('/rpc', stringField(services.router_url, 'fleet router URL')).href,
-    bridges: bridges.map(bridgeFields),
+    bridges: bridges.map(item => bridgeFields(item, bridgeFactory)),
   };
 }
 
@@ -488,40 +488,16 @@ async function liveBridge(
     bridgeFactory.teeRegistryDeployment.codeHash,
     'TeeRegistry code hash',
   );
-  const portalFactory = bridge.portalFactory;
-  const verification = bridge.verification;
+  const { portalFactory } = bridgeFactory;
   requireEqual(
     cast(rpc, ['codehash', portalFactory]),
-    verification ? verification.portalFactoryDeployment.codeHash : bridgeFactory.portalFactoryDeployment.codeHash,
+    bridgeFactory.portalFactoryDeployment.codeHash,
     'PortalFactory code hash',
   );
   // The factory creates the Portal at the address it predicts for the terms of the Portal, so code at that address is
   // the Portal of this factory.
-  const kind = portalKindOf(seed);
-  const terms = kind.terms(seed, portalFactory, verification?.depositAuth.address);
-  requireEqual(kind.livePortalAddress(terms, rpc), portal, 'predicted Portal');
-  // The bridge factory record does not list the VerifiedPortalFactory, so the factory's own values must bind the
-  // TeeRegistry and the refund verifiers of the bridge factory.
-  if (verification) {
-    for (const [signature, expected, name] of [
-      ['owner()(address)', bridgeFactory.owner, 'VerifiedPortalFactory owner'],
-      ['TEE_REGISTRY()(address)', teeRegistry, 'VerifiedPortalFactory TeeRegistry'],
-      ['REGISTRY()(address)', chain.registryAddress, 'VerifiedPortalFactory Registry'],
-      ['ROLLUP_VERSION()(uint256)', bridge.rollupVersion, 'VerifiedPortalFactory rollup version'],
-      ['FROZEN_NOTES_REFUND_VERIFIER()(address)', bridge.frozenNotesRefundVerifier, 'factory frozen-notes verifier'],
-      [
-        'FROZEN_DEPOSITS_REFUND_VERIFIER()(address)',
-        bridge.frozenDepositsRefundVerifier,
-        'factory frozen-deposit verifier',
-      ],
-      [
-        'UNPROCESSED_DEPOSIT_REFUND_VERIFIER()(address)',
-        bridge.unprocessedDepositRefundVerifier,
-        'factory unprocessed-deposit verifier',
-      ],
-    ] as [string, unknown, string][])
-      requireEqual(value(call(rpc, portalFactory, signature)), expected, name);
-  }
+  const terms = portalTerms(seed, portalFactory, bridgeFactory.verification?.depositAuth.address);
+  requireEqual(livePortalAddress(terms, rpc), portal, 'predicted Portal');
   requireEqual(cast(rpc, ['codehash', portal]), bridge.portalDeployment.codeHash, 'Portal code hash');
   for (const [signature, expected, name] of [
     ['TEE_REGISTRY()(address)', teeRegistry, 'Portal TeeRegistry'],
@@ -539,17 +515,10 @@ async function liveBridge(
       bridge.unprocessedDepositRefundVerifier,
       'unprocessed-deposit verifier',
     ],
-    ['TX_AMOUNT_CAP()(uint128)', bridge.txAmountCap, 'Portal transaction amount cap'],
-    ...kind.termGetters(terms),
+    ...portalTermGetters(terms),
   ] as [string, unknown, string][])
     requireEqual(value(call(rpc, portal, signature)), expected, name);
   await verifyCheckpointedL2Token(node, expectedL2Token(bridge));
-  // The L2 contracts of a verified bridge are published at the checkpointed tip as the bridge recorded them.
-  if (verification)
-    requireValue(
-      await verifyPublishedVerification(node, verification),
-      `the L2 contracts of verified bridge ${bridge.id} are not published at the checkpointed tip`,
-    );
 
   if (call(rpc, portal, '$frozen()(bool)') === 'true') warnings.push(`portal-frozen:${bridge.id}`);
   const canonical = call(rpc, chain.registryAddress, 'getCanonicalRollup()(address)');
@@ -593,6 +562,13 @@ export async function liveChecks(records: Records): Promise<LiveState> {
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const node = deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL'));
   const warnings: string[] = [];
+  // The L2 contracts of the bridge factory are published at the checkpointed tip as the bridge factory recorded them.
+  const { verification } = records.bridgeFactory;
+  if (verification)
+    requireValue(
+      await verifyPublishedVerification(node, verification),
+      'the L2 contracts of the bridge factory are not published at the checkpointed tip',
+    );
   for (const item of records.bridges) await liveBridge(records, item, rpc, node, warnings);
   await liveFleet(records, rpc);
   return { warnings };

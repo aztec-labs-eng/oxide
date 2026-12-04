@@ -6,9 +6,8 @@ import { type Store, readCurrent } from '../lib/unit_record.js';
 import { bridgeUnit } from './bridge_receipt.js';
 import { localNetwork, recordedL2Token, verifyCheckpointedL2Token } from './check_checkpointed_l2_token.js';
 import { deploymentSeedSha256, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
-import { portalKindOf } from './portal_binding.js';
+import { noDepositAuth, portalParameters, portalVariables } from './portal_binding.js';
 import { builtTokenArtifact, parseTokenImmutables, predictTokenInstance } from './token_immutables.js';
-import { boundVerification, verifyPublishedVerification } from './verification.js';
 
 // The bridge factory of a bridge run. A bridge keeps its factory for the life of its ID, so a bridge with a revision
 // uses the factory of that revision, and `requested`, when given, must be it. A new bridge needs `requested`.
@@ -25,7 +24,9 @@ export function runBridgeFactory(store: Store, bridgeId: string, requested: stri
 }
 
 // The root writer checks factory/Portal predictions against its prepared resources. The token must match the
-// built class and seed immutables, and remain published and locked at the checkpointed tip of the intended L2.
+// built class and seed immutables, and remain published and locked at the checkpointed tip of the intended L2. The
+// Portal names `factoryDepositAuth`, the DepositAuth of the bridge factory, unless the seed sets "none". The deposit
+// limit of the binding is the one that the L2 step read, and it must be the limit of the seed.
 export async function bridgeInputs(
   environment: string,
   id: string,
@@ -34,11 +35,11 @@ export async function bridgeInputs(
   binding: unknown,
   store: Store,
   teeRegistry: string,
+  factoryDepositAuth?: string,
 ) {
   runBridgeFactory(store, id, factoryId);
   const document = readSeedDocument(environment, id, factoryId);
   const seed = document.deployment;
-  const kind = portalKindOf(seed);
   requireValue(seed.rollupVersion === common.rollupVersion, `bridge ${id} serves another L2 than its factory`);
   const portalInputs = record(binding, `Portal bindings of ${id}`);
   const portal = stringField(portalInputs.portal, `${id} Portal`, address);
@@ -64,18 +65,15 @@ export async function bridgeInputs(
     { token: l2Token, classId, immutables, chainId: String(common.chainId), rollup: common.rollup },
     localNetwork(),
   );
-  // A verified bridge also needs its L2 contracts published at the checkpointed tip, as the bindings recorded them, and
-  // the Portal it binds must take authorizations from that DepositAuth.
-  const verification = await boundVerification(environment, id, document, portalInputs.verification);
-  if (verification) {
-    requireValue(
-      await verifyPublishedVerification(
-        deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL')),
-        verification,
-      ),
-      `the L2 contracts of ${id} are not published at the checkpointed tip`,
-    );
-  }
+  const { depositAuth } = portalParameters(seed, factoryDepositAuth);
+  const depositLimit =
+    portalInputs.depositLimit === undefined
+      ? undefined
+      : stringField(portalInputs.depositLimit, `${id} deposit limit`, /^[1-9][0-9]*$/);
+  requireValue(
+    depositLimit === document.verification?.depositLimit,
+    `the deposit limit of ${id} on the L2 differs from its seed`,
+  );
   const seedSha256 = deploymentSeedSha256(document);
   const current = readCurrent(store, bridgeUnit, id);
   if (current) {
@@ -91,13 +89,7 @@ export async function bridgeInputs(
   return {
     id,
     document,
-    variables: kind.variables(environment, id, document, {
-      portal,
-      portalCodeHash,
-      l2Token,
-      depositAuth: verification?.depositAuth.address,
-    }),
-    kind,
+    variables: portalVariables(environment, id, document, { portal, portalCodeHash, l2Token }, factoryDepositAuth),
     evidence: {
       id,
       seedSha256,
@@ -105,7 +97,8 @@ export async function bridgeInputs(
       token: document.token,
       l2Deployment,
       checkpoint,
-      ...(verification ? { verification } : {}),
+      ...(depositAuth === noDepositAuth ? {} : { depositAuth }),
+      ...(depositLimit === undefined ? {} : { depositLimit }),
     },
   };
 }

@@ -39,12 +39,12 @@ import {
 import { type DeploymentProof, type UnitResult, deploymentProof, unitResource } from '../lib/unit_result.js';
 import {
   bridgeFactorySeedBytes,
-  bridgeFactorySeedFile,
   bridgeFactorySeedSha256,
   parseBridgeFactorySeed,
-  parseBridgeFactorySeedDocument,
+  readBridgeFactorySeedDocument,
 } from './parse_bridge_factory_seed.js';
 import { hostMeasurement } from './prepare_bridge_factory_inputs.js';
+import { type VerificationDeployment, parseVerificationDeployment } from './verification.js';
 
 const address = /^0x[a-fA-F0-9]{40}$/;
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;
@@ -78,6 +78,10 @@ export type BridgeFactoryBody = {
   unprocessedDepositRefundVkSha256: string;
   teeRegistryDeployment: DeploymentProof;
   portalFactoryDeployment: DeploymentProof;
+  // The L2 contracts of a bridge factory whose seed has `verification`: ZkPassportCredentials and DepositAuth, each
+  // with the class, the salt and the initialization hash that give its address. Each Portal of the factory names the
+  // DepositAuth, unless its bridge seed sets `"depositAuth": "none"`.
+  verification?: VerificationDeployment;
 };
 
 export type BridgeFactoryRecord = UnitRecord<BridgeFactoryBody>;
@@ -106,6 +110,7 @@ const fixedFields = [
   'unprocessedDepositRefundVkSha256',
   'teeRegistryDeployment',
   'portalFactoryDeployment',
+  'verification',
 ] as const satisfies readonly (keyof BridgeFactoryBody)[];
 
 export function bridgeFactorySeedDirectory(id: string): string {
@@ -158,6 +163,7 @@ export function parseBridgeFactoryBody(value: unknown, environment: string, id: 
     ),
     teeRegistryDeployment: deploymentProof(r.teeRegistryDeployment, 'teeRegistryDeployment'),
     portalFactoryDeployment: deploymentProof(r.portalFactoryDeployment, 'portalFactoryDeployment'),
+    ...(r.verification === undefined ? {} : { verification: parseVerificationDeployment(r.verification) }),
   };
 }
 
@@ -222,9 +228,7 @@ const seedName = (digest: string) => `${digest}.json`;
 
 function bridgeFactorySeedObject(id: string, expectedHash: string) {
   const environment = deployEnvironment().name;
-  const document = parseBridgeFactorySeedDocument(
-    parseJson(readFileSync(bridgeFactorySeedFile(environment, id)), 'bridge factory seed'),
-  );
+  const document = readBridgeFactorySeedDocument(environment, id);
   requireValue(
     bridgeFactorySeedSha256(document) === expectedHash,
     'deployment seed changed since bridge factory preparation',
@@ -236,9 +240,10 @@ function bridgeFactorySeedObject(id: string, expectedHash: string) {
 }
 
 // The facts of a bridge factory that the completed root deployed. `evidence` is the bridge factory evidence of
-// prepare_root_inputs, `unit` is the result of the bridgeFactory module, and `vks` has the SHA-256 of each refund
-// verification key that build_refund_verifiers wrote. A seed can pin an existing CertManager and NitroValidator; the
-// module then has them as externals in place of its own contracts.
+// prepare_root_inputs, with the L2 contracts of the factory when its seed has `verification`, `unit` is the result of
+// the bridgeFactory module, and `vks` has the SHA-256 of each refund verification key that build_refund_verifiers
+// wrote. A seed can pin an existing CertManager and NitroValidator; the module then has them as externals in place of
+// its own contracts.
 export function bridgeFactoryFacts(input: {
   evidence: Record<string, unknown>;
   unit: UnitResult;
@@ -280,6 +285,9 @@ export function bridgeFactoryFacts(input: {
     unprocessedDepositRefundVkSha256: vks.unprocessedDeposit,
     teeRegistryDeployment: proofOf(contract('teeRegistry'), 'TeeRegistry'),
     portalFactoryDeployment: proofOf(contract('portalFactory'), 'PortalFactory'),
+    ...(evidence.verification === undefined
+      ? {}
+      : { verification: parseVerificationDeployment(evidence.verification, 'verification evidence') }),
   };
 }
 
@@ -307,9 +315,7 @@ function bridgeFactoryRevision(raw: Record<string, unknown>, bucket: string) {
   requireValue(facts.sourceCommit === sourceCommit, 'bridge factory receipt source commit differs from clean HEAD');
   requireL1Chain(env.chain, raw, 'bridge factory receipt chain differs from the environment chain');
   const remoteSeed = fetchCatalogBytes(bucket, facts.seed);
-  const checkedIn = parseBridgeFactorySeedDocument(
-    parseJson(readFileSync(bridgeFactorySeedFile(environment, facts.bridgeFactoryId)), 'bridge factory seed'),
-  );
+  const checkedIn = readBridgeFactorySeedDocument(environment, facts.bridgeFactoryId);
   requireValue(
     remoteSeed.equals(bridgeFactorySeedBytes(checkedIn)),
     'remote deployment seed differs from checked-in deployment',
