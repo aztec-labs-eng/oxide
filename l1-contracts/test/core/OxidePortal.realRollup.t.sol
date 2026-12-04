@@ -57,7 +57,7 @@ contract OxidePortalRealRollupTest is MessageRootLibBase {
   }
 
   function test_GivenAuthorizationInUnprovenCheckpoint_WhenAuthorizedAndDepositedTwice() external {
-    uint256 amount = 100 ether;
+    uint256 amount = uint256(TX_AMOUNT_CAP) + 1;
     bytes32[] memory leaves = new bytes32[](3);
     leaves[0] = bytes32(uint256(0xA));
     leaves[1] = _leaf(address(depositor), amount);
@@ -68,11 +68,11 @@ contract OxidePortalRealRollupTest is MessageRootLibBase {
 
     (bytes32 key, uint256 messageIndex) = _authorizeAndDeposit(amount, witness, amount);
     assertEq(portal.$depositMessageIndex(key), messageIndex + 1);
-    assertEq(inbox.getTotalMessagesInserted(), 1);
+    assertEq(inbox.getTotalMessagesInserted(), 2);
     assertEq(underlying.balanceOf(address(portal)), amount);
 
     _authorizeAndDeposit(amount, witness, amount);
-    assertEq(inbox.getTotalMessagesInserted(), 2);
+    assertEq(inbox.getTotalMessagesInserted(), 4);
     assertEq(underlying.balanceOf(address(portal)), 2 * amount);
   }
 

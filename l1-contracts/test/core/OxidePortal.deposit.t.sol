@@ -131,7 +131,7 @@ contract OxidePortalAuthorizedDepositTest is OxidePortalBase {
   }
 
   function test_GivenAmountAboveMaxParts_WhenDepositIsCalled() external {
-    uint256 amount = portal.MAX_PARTS() * uint256(TX_AMOUNT_CAP) + 1;
+    uint256 amount = 16 * uint256(TX_AMOUNT_CAP) + 1;
     underlying.mint(USER, amount);
     _allowDeposit(USER, RECIPIENT, amount);
 
@@ -228,7 +228,7 @@ contract OxidePortalAuthorizedDepositTest is OxidePortalBase {
     parts[1] = 1;
     _depositInParts(parts);
 
-    parts = new uint256[](portal.MAX_PARTS());
+    parts = new uint256[](16);
     for (uint256 i = 0; i < parts.length; i++) {
       parts[i] = TX_AMOUNT_CAP;
     }

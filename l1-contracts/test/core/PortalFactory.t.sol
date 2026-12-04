@@ -16,34 +16,14 @@ contract PortalFactoryTest is OxidePortalBase {
 
   function setUp() public override {
     super.setUp();
-    factory = new PortalFactory(
-      OWNER,
-      teeRegistry,
-      IRegistry(address(registry)),
-      ROLLUP_VERSION,
-      OxidePortal.RefundVerifiers({
-        frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
-        frozenDeposits: IVerifier(address(frozenDepositsRefundVerifier)),
-        unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
-      })
-    );
+    factory = _newFactory();
   }
 
   function test_WhenTheTeeRegistryHasAnotherRollupVersion_ThenTheFactoryReverts() external {
     vm.mockCall(address(teeRegistry), abi.encodeCall(ITeeRegistry.ROLLUP_VERSION, ()), abi.encode(ROLLUP_VERSION + 1));
 
     vm.expectRevert(Errors.PortalFactory__RollupVersionMismatch.selector);
-    new PortalFactory(
-      OWNER,
-      teeRegistry,
-      IRegistry(address(registry)),
-      ROLLUP_VERSION,
-      OxidePortal.RefundVerifiers({
-        frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
-        frozenDeposits: IVerifier(address(frozenDepositsRefundVerifier)),
-        unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
-      })
-    );
+    _newFactory();
   }
 
   function test_WhenTheOwnerDeploys_ThenThePortalLandsAtThePredictedAddress() external {
@@ -137,5 +117,19 @@ contract PortalFactoryTest is OxidePortalBase {
 
   function _caps() internal pure returns (PortalFactory.PortalCaps memory) {
     return PortalFactory.PortalCaps({txAmountCap: TX_AMOUNT_CAP, rate: RATE, globalLimit: GLOBAL_LIMIT});
+  }
+
+  function _newFactory() internal returns (PortalFactory) {
+    return new PortalFactory(
+      OWNER,
+      teeRegistry,
+      IRegistry(address(registry)),
+      ROLLUP_VERSION,
+      OxidePortal.RefundVerifiers({
+        frozenNotes: IVerifier(address(frozenNotesRefundVerifier)),
+        frozenDeposits: IVerifier(address(frozenDepositsRefundVerifier)),
+        unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
+      })
+    );
   }
 }

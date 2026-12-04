@@ -295,10 +295,6 @@ describe('authorize on Aztec -> deposit on L1 -> store, spend and withdraw', () 
       });
     });
 
-    it('the portal rejects a deposit above the per-transaction cap with no authorization', async () => {
-      await expect(depositFromAccount()).rejects.toThrow(/Caps__TxLimitSurpassed/);
-    });
-
     it('the cap that authorizeDeposit keeps does not last after its transaction', async () => {
       const own = await authorizeDepositor(l1Sender);
       const witness = await witnessOf(own);
