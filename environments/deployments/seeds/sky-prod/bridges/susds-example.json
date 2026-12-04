@@ -23,18 +23,12 @@
       "refundSubsidyStartPriceWei": "PENDING_PROD_REFUND_START_PRICE_WEI",
       "maxSubsidyPerWithdrawal": "PENDING_PROD_MAX_SUBSIDY_PER_WITHDRAWAL",
       "maxSubsidyPerStablecoinWithdrawal": "PENDING_PROD_MAX_SUBSIDY_PER_WITHDRAWAL",
-      "maxSubsidyPerRefund": "PENDING_PROD_MAX_SUBSIDY_PER_REFUND",
-      "subsidyPerProverClaim": "PENDING_PROD_SUBSIDY_PER_PROVER_CLAIM"
+      "maxSubsidyPerRefund": "PENDING_PROD_MAX_SUBSIDY_PER_REFUND"
     }
   },
   "token": {
     "name": "PENDING_L2_TOKEN_NAME",
     "symbol": "PENDING_L2_TOKEN_SYMBOL",
     "decimals": null
-  },
-  "claimFpc": {
-    "classId": "PENDING_CLAIM_FPC_CLASS_ID",
-    "salt": "PENDING_CLAIM_FPC_SALT",
-    "passwordHash": "PENDING_CLAIM_FPC_PASSWORD_HASH"
   }
 }

@@ -75,13 +75,6 @@ regexes = [
   # flags it whenever it is assigned to a token-named constant.
   '''(?i)0xA27EC0006e59f245217Ff08CD52A7E8b169E62D2''',
 
-  # ClaimFPC configure-password hashes, poseidon2 over the packed password. Bridge seeds name them,
-  # because the ClaimFPC address is derived from them. Hashes, not passwords — but generic-api-key
-  # flags any high-entropy value beside a `passwordHash` key.
-  '''0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c''', # staging, reused by mainnet
-  '''0x1700e9d45337e4385641b17ae5c3e2c871100cae9e28c4ea8e7f2024978061f5''', # devnext, in its bridge seeds
-  '''0x010fd05bb054c45cef9a0ad319ce211a3db1ef778ceef356e8b845d74b84cd62''', # v6-dev, in its bridge seeds
-
   # Passkey domain separators, sha256_to_field("ALPHA_KEY") and sha256_to_field("ALPHA_KEYS"), generated from
   # noir-projects/oxide_lib/src/constants.nr into oxide_constants.gen.ts. Public hashes of fixed strings.
   '''0xd8495d95c87d89027e5766fbedd796b4e6da2d3a6f13b99b55bc182177530c''',

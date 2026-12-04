@@ -119,7 +119,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
     (IOxidePortal.ProverClaimArgs memory args, ProverClaimLib.ProverClaim memory claim) = _claim(2 ether);
     underlying.mint(address(portal), 2 ether);
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
     uint256 leafId = (1 << PATH_LENGTH) + LEAF_INDEX;
     assertEq(underlying.balanceOf(PROVER), 2 ether);
     assertTrue(portal.$claimed(CLAIM_EPOCH, leafId));
@@ -130,28 +130,12 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
     underlying.mint(address(portal), 2 ether);
     vm.prank(STRANGER);
     vm.expectRevert(abi.encodeWithSelector(Errors.ProverClaim__NotFirstProver.selector, CHECKPOINT, PROVER));
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
     assertFalse(portal.$isWithdrawalProverClaimSpent(WITHDRAWAL_ID));
 
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
     assertEq(underlying.balanceOf(PROVER), 2 ether);
-  }
-
-  function testClaimPaysTipAndSubsidyToProver() external {
-    uint256 proverTip = 2 ether;
-    uint256 subsidy = 1 ether;
-    (IOxidePortal.ProverClaimArgs memory args, ProverClaimLib.ProverClaim memory claim) = _claim(proverTip);
-    vm.prank(OWNER);
-    proverSubsidy.setSubsidy(subsidy);
-    underlying.mint(address(portal), proverTip);
-    underlying.mint(address(proverSubsidy), subsidy);
-
-    vm.prank(PROVER);
-    uint256 claimedSubsidy = portal.claimProverTips(proverSubsidy, _lists(args, claim));
-
-    assertEq(claimedSubsidy, subsidy);
-    assertEq(underlying.balanceOf(PROVER), proverTip + subsidy);
   }
 
   function testClaimRejectsProverThatWasNotFirst() external {
@@ -159,7 +143,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
     underlying.mint(address(portal), 1 ether);
     vm.expectRevert(abi.encodeWithSelector(Errors.ProverClaim__NotFirstProver.selector, CHECKPOINT, PROVER));
     vm.prank(OTHER_PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
   }
 
   function testClaimPaysProverWhoseProofEndsPastTheMessage() external {
@@ -172,10 +156,10 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
 
     vm.expectRevert(abi.encodeWithSelector(Errors.ProverClaim__NotFirstProver.selector, CHECKPOINT, PROVER));
     vm.prank(OTHER_PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
 
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
     assertEq(underlying.balanceOf(PROVER), 2 ether);
   }
 
@@ -189,10 +173,10 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
 
     vm.expectRevert(abi.encodeWithSelector(Errors.ProverClaim__NotFirstProver.selector, CHECKPOINT, PROVER));
     vm.prank(OTHER_PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
 
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
     assertEq(underlying.balanceOf(PROVER), 2 ether);
   }
 
@@ -205,7 +189,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
     underlying.mint(address(portal), 2 ether);
 
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
 
     assertEq(underlying.balanceOf(PROVER), 2 ether);
     assertEq(underlying.balanceOf(OTHER_PROVER), 0);
@@ -220,7 +204,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
 
     vm.expectRevert(Errors.OxidePortal__UnprovenCheckpoint.selector);
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
   }
 
   function testClaimRejectsProverTipAboveAmountBeforeClaimStateChanges() external {
@@ -229,7 +213,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
 
     vm.expectRevert(Errors.OxidePortal__ProverTipExceedsAmount.selector);
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
 
     assertFalse(portal.$isWithdrawalProverClaimSpent(WITHDRAWAL_ID));
   }
@@ -239,12 +223,12 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
     underlying.mint(address(portal), 2 ether);
     IOxidePortal.ProverTipClaim[] memory claims = _lists(args, claim);
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, claims);
+    portal.claimProverTips(claims);
     vm.expectRevert(
       abi.encodeWithSelector(Errors.OxidePortal__WithdrawalProverClaimAlreadyMade.selector, WITHDRAWAL_ID)
     );
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, claims);
+    portal.claimProverTips(claims);
   }
 
   function testClaimRejectsDuplicateLeaf() external {
@@ -252,7 +236,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
     underlying.mint(address(portal), 2 ether);
     IOxidePortal.ProverTipClaim[] memory claims = _lists(args, claim);
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, claims);
+    portal.claimProverTips(claims);
 
     bytes32 withdrawalId = bytes32(uint256(0xC1A2));
     bytes32 messageHash = _messageHash(args.content);
@@ -265,7 +249,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
       abi.encodeWithSelector(Errors.ProverClaim__ClaimAlreadyTracked.selector, address(portal), CLAIM_EPOCH, leafId)
     );
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, claims);
+    portal.claimProverTips(claims);
   }
 
   function testClaimBatchRevertsAtomically() external {
@@ -278,7 +262,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
       abi.encodeWithSelector(Errors.OxidePortal__WithdrawalProverClaimAlreadyMade.selector, WITHDRAWAL_ID)
     );
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, claims);
+    portal.claimProverTips(claims);
     uint256 leafId = (1 << PATH_LENGTH) + LEAF_INDEX;
     assertFalse(portal.$claimed(CLAIM_EPOCH, leafId));
     assertFalse(portal.$isWithdrawalProverClaimSpent(WITHDRAWAL_ID));
@@ -290,7 +274,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
     underlying.mint(address(portal), 1 ether);
     _freeze();
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
     assertEq(underlying.balanceOf(PROVER), 1 ether);
   }
 
@@ -299,7 +283,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
     claim.path = new bytes32[](4);
     vm.expectRevert(abi.encodeWithSelector(Errors.ProverClaim__PathTooShort.selector, 4, 5));
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
   }
 
   function testClaimRejectsLongPath() external {
@@ -307,7 +291,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
     claim.path = new bytes32[](256);
     vm.expectRevert(abi.encodeWithSelector(Errors.ProverClaim__PathTooLong.selector, 256));
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
   }
 
   function testClaimRejectsLeafIndexOutsidePath() external {
@@ -317,7 +301,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
       abi.encodeWithSelector(Errors.ProverClaim__LeafIndexOutOfBounds.selector, 1 << PATH_LENGTH, PATH_LENGTH)
     );
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
   }
 
   function testClaimRejectsMissingOutboxRoot() external {
@@ -325,7 +309,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
     outbox.setRoot(CLAIM_EPOCH, PROOF_LENGTH, bytes32(0));
     vm.expectRevert(abi.encodeWithSelector(Errors.ProverClaim__UnprovenEpoch.selector, CLAIM_EPOCH));
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
   }
 
   function testClaimRejectsInvalidOutboxMembership() external {
@@ -333,7 +317,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
     claim.path[0] = bytes32(uint256(0xBAD));
     vm.expectRevert();
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
   }
 
   function testClaimRejectsCheckpointEpochMismatch() external {
@@ -343,7 +327,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
       abi.encodeWithSelector(Errors.ProverClaim__CheckpointEpochMismatch.selector, CHECKPOINT, CLAIM_EPOCH + 1)
     );
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
   }
 
   function testClaimRejectsProofBeforeMessageCheckpoint() external {
@@ -352,7 +336,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
     claim.proofLength = 1;
     vm.expectRevert(abi.encodeWithSelector(Errors.ProverClaim__ProofLengthBelowMessageCheckpoint.selector, 1, 3));
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
   }
 
   function testClaimRejectsUnknownArchiveAndRollsBack() external {
@@ -360,7 +344,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
     rollup.setArchive(CHECKPOINT, bytes32(0));
     vm.expectRevert(Errors.OxidePortal__UnknownCheckpoint.selector);
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
     assertFalse(portal.$isWithdrawalProverClaimSpent(WITHDRAWAL_ID));
   }
 
@@ -370,7 +354,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
       _signTee(0xBADA55, _teeWithdrawalFinalDigest(DEFAULT_ARCHIVE_ROOT, WITHDRAWAL_ID, _messageHash(args.content)));
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
     assertFalse(portal.$isWithdrawalProverClaimSpent(WITHDRAWAL_ID));
   }
 
@@ -380,7 +364,7 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
     claim.proofLength = PROOF_LENGTH + 1;
     vm.expectRevert(Errors.OxidePortal__ProofDepthPastFreeze.selector);
     vm.prank(PROVER);
-    portal.claimProverTips(proverSubsidy, _lists(args, claim));
+    portal.claimProverTips(_lists(args, claim));
   }
 }
 

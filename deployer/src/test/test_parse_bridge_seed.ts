@@ -45,7 +45,7 @@ test('bridge deployment identity ignores policy revisions', () => {
   const original = parseSeedDocument(source);
   const repriced = parseSeedDocument({
     ...source,
-    policies: { ...source.policies, pricing: { ...source.policies.pricing, subsidyPerProverClaim: '1' } },
+    policies: { ...source.policies, pricing: { ...source.policies.pricing, maxSubsidyPerRefund: '1' } },
   });
   assert.equal(deploymentSeedSha256(repriced), deploymentSeedSha256(original));
 
@@ -109,11 +109,10 @@ test('every checked-in bridge seed parses and publishes the bytes it published b
     const deployment = { ...source.deployment, bridgeFactory: 'bfc-v1' };
     const before = Object.fromEntries(publishedFields.filter(field => field in deployment).map(field => [field, deployment[field]]));
     assert.equal(deploymentSeedBytes(document).toString(), `${JSON.stringify(before, null, 2)}\n`, file);
-    assert.equal(document.policies.pricing.subsidyPerProverClaim, source.policies.pricing.subsidyPerProverClaim, file);
   }
 });
 
-test('a bridge seed needs no gadget field, no ClaimFPC and no other policy', () => {
+test('a bridge seed needs no gadget field and no policy, and it has no other section', () => {
   const source = exampleDocument(path.join(root, 'environments/deployments/seeds/dev/bridges/example.json'));
   const {
     withdrawalSubsidyEnabled: _enabled,
@@ -122,22 +121,23 @@ test('a bridge seed needs no gadget field, no ClaimFPC and no other policy', () 
     withdrawalFee: _fee,
     ...bridge
   } = source.deployment;
-  const document = parseSeedDocument({
-    deployment: bridge,
-    policies: { pricing: { subsidyPerProverClaim: '7' } },
-    token: source.token,
-  });
+  const document = parseSeedDocument({ deployment: bridge, token: source.token });
   assert.deepEqual(Object.keys(document.deployment), publishedFields.slice(0, 7));
-  assert.deepEqual(document.policies, { pricing: { subsidyPerProverClaim: '7' } });
-  assert.equal('claimFpc' in document, false);
-  assert.throws(
-    () => parseSeedDocument({ deployment: bridge, policies: { pricing: {} }, token: source.token }),
-    /invalid policies.pricing.subsidyPerProverClaim/,
+  assert.deepEqual(Object.keys(document), ['deployment', 'token']);
+  // A seed from before Oxide dropped the ProverSubsidy keeps its policies, which Oxide does not read.
+  assert.deepEqual(
+    parseSeedDocument({ deployment: bridge, policies: { pricing: { subsidyPerProverClaim: '7' } }, token: source.token }),
+    document,
   );
-  assert.throws(
-    () => parseSeedDocument({ ...source, relayer: {} }),
-    /must contain deployment, policies and token, and can contain claimFpc/,
-  );
+  assert.throws(() => parseSeedDocument({ deployment: bridge, policies: {} }), /must contain deployment and token/);
+  // zk.money keeps the ClaimFPC of a bridge in its own seed, so a ClaimFPC section is as invalid as any other.
+  const claimFpc = { classId: `0x${'5'.repeat(64)}`, salt: `0x${'6'.repeat(64)}`, passwordHash: `0x${'7'.repeat(64)}` };
+  for (const section of [{ relayer: {} }, { claimFpc }]) {
+    assert.throws(
+      () => parseSeedDocument({ ...source, ...section }),
+      /must contain deployment and token, and can contain policies/,
+    );
+  }
   // A gadget field that a seed has keeps the form it had before the split.
   assert.throws(
     () => parseSeedDocument({ ...source, deployment: { ...source.deployment, withdrawalPriceFeedAddress: null } }),

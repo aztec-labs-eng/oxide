@@ -359,16 +359,8 @@ export class OxidePortalContract {
     );
   }
 
-  async claimProverTips(
-    proverSubsidy: EthAddress,
-    claims: ProverClaim[],
-    options: WriteOptions = {},
-  ): Promise<ContractWriteResult> {
-    return await this.writeToPortal(
-      'claimProverTips',
-      [proverSubsidy.toString(), claims.map(toProverTipClaim)],
-      options,
-    );
+  async claimProverTips(claims: ProverClaim[], options: WriteOptions = {}): Promise<ContractWriteResult> {
+    return await this.writeToPortal('claimProverTips', [claims.map(toProverTipClaim)], options);
   }
 
   // ─── event decoding ────────────────────────────────────────────────────────────────────────

@@ -21,7 +21,6 @@ export { NitroValidatorAbi, NitroValidatorBytecode } from './abis/NitroValidator
 export { TeeRegistryAbi, TeeRegistryBytecode } from './abis/TeeRegistry.js';
 export { FirstProverProofSubmitterAbi, FirstProverProofSubmitterBytecode } from './abis/FirstProverProofSubmitter.js';
 export { ErrorsAbi } from './abis/Errors.js';
-export { ProverSubsidyAbi, ProverSubsidyBytecode } from './abis/ProverSubsidy.js';
 export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
 export { PortalFactoryAbi, PortalFactoryBytecode } from './abis/PortalFactory.js';
 export { VerifiedOxidePortalAbi } from './abis/VerifiedOxidePortal.js';

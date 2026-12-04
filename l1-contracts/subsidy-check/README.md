@@ -1,6 +1,6 @@
 # Subsidy check
 
-This check finds each relayer subsidy under `l1-contracts/src`. It requires that each subsidy has passing forge tests or an exemption that a reviewer accepted. Today the only subsidy is `ProverSubsidy`, and it is exempt: it pays a flat amount for each prover claim and prices no gas.
+This check finds each relayer subsidy under `l1-contracts/src`. It requires that each subsidy has passing forge tests or an exemption that a reviewer accepted. Oxide has no subsidy today, so the check fails when one is added without tests or an exemption.
 
 Run the check from the repository root:
 
@@ -20,7 +20,7 @@ A known gap is a property that a subsidy does not meet today. It has a Linear is
 
 ### Where the subsidy tests are
 
-Each subsidy test is in `test/subsidy-check/`, and the registry names it. A test file outside that folder is allowed only by name in `ALLOWED_OUTSIDE`, with a reason: `ProverSubsidy.t.sol` is one. The check fails on a subsidy test elsewhere and on a test in `test/subsidy-check/` that the registry does not name.
+Each subsidy test is in `test/subsidy-check/`, and the registry names it. A test file outside that folder is allowed only by name in `ALLOWED_OUTSIDE`, with a reason. The check fails on a subsidy test elsewhere and on a test in `test/subsidy-check/` that the registry does not name.
 
 The check reads the source, so it does not find every subsidy. A reviewer must ask for an entry for a free function that reads the gas price, a contract that gets the gas price as an argument, and a contract that prices through an external call.
 

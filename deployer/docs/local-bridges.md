@@ -1,6 +1,6 @@
 # Local bridges
 
-`run_local_bridges` deploys the bridges on a local Aztec network, for example for the wallet sandbox. It applies the same Etherplan root as a deployment: the bridge factory, the Portal of each bridge, and the ProverSubsidy and FirstProverProofSubmitter of each bridge. It also publishes and locks the L2 token of each bridge. It uses no AWS account, no catalog and no TEE fleet.
+`run_local_bridges` deploys the bridges on a local Aztec network, for example for the wallet sandbox. It applies the same Etherplan root as a deployment: the bridge factory, the Portal of each bridge, and the FirstProverProofSubmitter of each bridge. It also publishes and locks the L2 token of each bridge. It uses no AWS account, no catalog and no TEE fleet.
 
 ## What it deploys
 
@@ -9,7 +9,7 @@
 - The Etherplan root `etherplan/deployment` in the workspace `local`, with the bridge factory `bfc-local` and the bridges `brg-<key>-local`.
 - The OxideToken of each bridge on the L2. The SponsoredFPC of the local network pays its fees.
 
-The first account of the Anvil test mnemonic deploys each contract and is the Portal owner. Each bridge has the caps of the v6-prod bridges, and a prover subsidy of 0.
+The first account of the Anvil test mnemonic deploys each contract and is the Portal owner. Each bridge has the caps of the v6-prod bridges.
 
 ## Run
 

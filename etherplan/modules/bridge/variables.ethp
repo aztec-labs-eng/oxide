@@ -10,26 +10,6 @@ variable "underlyingCodeHash" {
   type = bytes32
 }
 
-# The environment's Portal owner, which also owns the prover subsidy.
-variable "owner" {
-  type = address
-}
-
-# The Portal of the bridge: an output of its portal module.
-variable "portal" {
-  type = address
-}
-
 variable "rollup" {
   type = address
-}
-
-variable "subsidyPolicyEnabled" {
-  type = bool
-  default = false
-}
-
-variable "subsidyPerProverClaim" {
-  type = string
-  default = "0"
 }

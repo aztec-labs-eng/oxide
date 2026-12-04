@@ -57,7 +57,6 @@ const l1Artifacts = [
     'CertManager',
     'NitroValidator',
     'FirstProverProofSubmitter',
-    'ProverSubsidy',
     'MockCertManager',
     'MockNitroValidator',
     'MintableToken',
@@ -189,7 +188,6 @@ export async function runLocalBridges(args: string[]): Promise<void> {
           rollupVersion,
           ...caps,
         },
-        policies: { pricing: { subsidyPerProverClaim: '0' } },
         // The L2 token takes the underlying's name, symbol and decimals: a wallet reads them off the Portal to find it
         // (oxide-client's readOxideTokenImmutables).
         token: { name, symbol, decimals: 18 },

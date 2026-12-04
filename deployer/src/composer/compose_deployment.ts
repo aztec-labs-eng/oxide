@@ -71,7 +71,6 @@ export type BridgeFields = {
   portalCodeHash: string;
   l2Token: string;
   l2TokenImmutables: TokenImmutables;
-  proverSubsidy: string;
   firstProverProofSubmitter: string;
   frozenNotesRefundVerifier: string;
   frozenDepositsRefundVerifier: string;
@@ -105,8 +104,7 @@ export type Entry = {
   rollupVersion: string;
   teeRegistry: string;
   portalFactory: string;
-  // The PortalFactory owner: the `portalOwner` of the deployment root, which deploys each Portal and owns the
-  // periphery of each bridge.
+  // The PortalFactory owner: the `portalOwner` of the deployment root, which deploys each Portal.
   portalOwner: string;
   certManager: string;
   nitroValidator: string;
@@ -294,7 +292,6 @@ function bridgeFields(item: BridgeRecords): BridgeFields {
     portalCodeHash: bridge.portalDeployment.codeHash,
     l2Token: bridge.token,
     l2TokenImmutables: bridge.l2Deployment.immutables,
-    proverSubsidy: bridge.proverSubsidy,
     firstProverProofSubmitter: bridge.firstProverProofSubmitter,
     frozenNotesRefundVerifier: bridge.frozenNotesRefundVerifier,
     frozenDepositsRefundVerifier: bridge.frozenDepositsRefundVerifier,
@@ -546,13 +543,6 @@ async function liveBridge(
     ...kind.termGetters(terms),
   ] as [string, unknown, string][])
     requireEqual(value(call(rpc, portal, signature)), expected, name);
-  // The prover subsidy this bridge revision names runs the code it recorded and points at this Portal.
-  requireEqual(
-    cast(rpc, ['codehash', bridge.proverSubsidy]),
-    bridge.peripheryDeployment.proverSubsidy.codeHash,
-    'ProverSubsidy code hash',
-  );
-  requireEqual(call(rpc, bridge.proverSubsidy, 'PORTAL()(address)'), portal, 'ProverSubsidy PORTAL');
   await verifyCheckpointedL2Token(node, expectedL2Token(bridge));
   // The L2 contracts of a verified bridge are published at the checkpointed tip as the bridge recorded them.
   if (verification)

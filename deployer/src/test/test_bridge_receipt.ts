@@ -116,7 +116,6 @@ function fixture(t: { after(fn: () => void): void }) {
     txAmountCap: '5166000000000000000000',
     teeRegistry: `0x${'7'.repeat(40)}`,
     portalFactory: `0x${'6'.repeat(40)}`,
-    proverSubsidy: `0x${'4'.repeat(40)}`,
     firstProverProofSubmitter: `0x${'8'.repeat(40)}`,
     // The refund verifiers and keys of the bridge factory fixture.
     frozenNotesRefundVerifier: `0x${'e'.repeat(40)}`,
@@ -143,10 +142,8 @@ function fixture(t: { after(fn: () => void): void }) {
       verifiedAt: 'checkpointed',
     },
     portalDeployment: proof('b'),
-    ownerCalls: { setProverSubsidy: { address: `0x${'4'.repeat(40)}`, transactions: [`0x${'1'.repeat(64)}`] } },
     peripheryDeployment: {
       firstProverProofSubmitter: proof('8'),
-      proverSubsidy: proof('4'),
     },
     l2Artifact: {
       path: `oxide-poc/dev/artifacts/contracts/l2-token/${'e'.repeat(64)}/OxideToken.json`,
@@ -212,13 +209,7 @@ test('a bridge publishes its first bridge revision once and reruns reuse it', t 
   assert.equal(sameClass.status, 0, sameClass.stderr);
   assert.deepEqual(JSON.parse(sameClass.stdout), ref);
 
-  for (const field of [
-    'proverSubsidy',
-    'firstProverProofSubmitter',
-    'teeRegistry',
-    'txAmountCap',
-    'peripheryDeployment',
-  ] as const) {
+  for (const field of ['firstProverProofSubmitter', 'teeRegistry', 'txAmountCap', 'peripheryDeployment'] as const) {
     const { [field]: _omitted, ...missing } = rerun;
     const result = publish(missing, rerun.sourceCommit);
     assert.notEqual(result.status, 0);
@@ -285,12 +276,11 @@ test('a periphery change publishes a revision that keeps the fixed facts', t => 
   const { stored, publish, receipt, rerun, factory } = fixture(t);
   factory();
   const first = JSON.parse(publish(receipt, receipt.sourceCommit).stdout);
-  const subsidy = `0x${'5'.repeat(40)}`;
+  const submitter = `0x${'5'.repeat(40)}`;
   const revised = {
     ...rerun,
-    proverSubsidy: subsidy,
-    ownerCalls: { setProverSubsidy: { address: subsidy, transactions: [`0x${'2'.repeat(64)}`] } },
-    peripheryDeployment: { ...rerun.peripheryDeployment, proverSubsidy: proof('5') },
+    firstProverProofSubmitter: submitter,
+    peripheryDeployment: { ...rerun.peripheryDeployment, firstProverProofSubmitter: proof('5') },
   };
   const second = publish(revised, rerun.sourceCommit);
   assert.equal(second.status, 0, second.stderr);
@@ -299,8 +289,7 @@ test('a periphery change publishes a revision that keeps the fixed facts', t => 
   assert.deepEqual(stored(`${bridgePrefix}current.json`), ref);
   const revision = stored(ref.path);
   const original = stored(first.path);
-  assert.equal(revision.proverSubsidy, subsidy);
-  assert.deepEqual(revision.ownerCalls, revised.ownerCalls);
+  assert.equal(revision.firstProverProofSubmitter, submitter);
   assert.equal(revision.sourceCommit, rerun.sourceCommit);
   assert.deepEqual(revision.previous, first);
   assert.equal(revision.anchorSha256, original.anchorSha256);
@@ -351,20 +340,19 @@ test('a revision with the gadgets still parses, stays current while its kept con
   assert.equal(original.fpcFunder, `0x${'b'.repeat(40)}`);
   assert.equal('legacyClaimFpc' in original, false);
 
-  // The slim root keeps the ProverSubsidy, the FirstProverProofSubmitter and the setProverSubsidy call, so the
-  // current revision stays.
+  // The slim root keeps the FirstProverProofSubmitter, so the current revision stays.
   const kept = publish(rerun, rerun.sourceCommit);
   assert.equal(kept.status, 0, kept.stderr);
   assert.deepEqual(JSON.parse(kept.stdout), first);
   assert.deepEqual(stored(`${bridgePrefix}current.json`), first);
 
   // A change of a kept contract publishes a revision without the gadgets, with the anchor of the bridge.
-  const subsidy = `0x${'5'.repeat(40)}`;
+  const submitter = `0x${'5'.repeat(40)}`;
   const changed = publish(
     {
       ...rerun,
-      proverSubsidy: subsidy,
-      peripheryDeployment: { ...rerun.peripheryDeployment, proverSubsidy: proof('5') },
+      firstProverProofSubmitter: submitter,
+      peripheryDeployment: { ...rerun.peripheryDeployment, firstProverProofSubmitter: proof('5') },
     },
     rerun.sourceCommit,
   );
@@ -372,8 +360,10 @@ test('a revision with the gadgets still parses, stays current while its kept con
   const revision = stored(JSON.parse(changed.stdout).path);
   assert.deepEqual(revision.previous, first);
   assert.equal(revision.anchorSha256, original.anchorSha256);
-  assert.equal(revision.proverSubsidy, subsidy);
+  assert.equal(revision.firstProverProofSubmitter, submitter);
   for (const field of [
+    'proverSubsidy',
+    'ownerCalls',
     'fpcFunder',
     'claimFpc',
     'plainWithdrawalExecutor',
@@ -384,11 +374,7 @@ test('a revision with the gadgets still parses, stays current while its kept con
     'retiredExecutors',
   ])
     assert.equal(field in revision, false, `a new revision drops ${field}`);
-  assert.deepEqual(Object.keys(revision.peripheryDeployment as object).sort(), [
-    'firstProverProofSubmitter',
-    'proverSubsidy',
-  ]);
-  assert.deepEqual(Object.keys(revision.ownerCalls as object), ['setProverSubsidy']);
+  assert.deepEqual(Object.keys(revision.peripheryDeployment as object), ['firstProverProofSubmitter']);
 });
 
 test('a bridge published while the ClaimFPC was fixed keeps its first ClaimFPC in its anchor', t => {
@@ -411,12 +397,12 @@ test('a bridge published while the ClaimFPC was fixed keeps its first ClaimFPC i
   assert.equal('legacyClaimFpc' in original, false);
   assert.deepEqual((bridgeUnit.fixed(original as never) as { claimFpc: unknown }).claimFpc, legacyClaimFpc);
 
-  const subsidy = `0x${'5'.repeat(40)}`;
+  const submitter = `0x${'5'.repeat(40)}`;
   const result = publish(
     {
       ...rerun,
-      proverSubsidy: subsidy,
-      peripheryDeployment: { ...rerun.peripheryDeployment, proverSubsidy: proof('5') },
+      firstProverProofSubmitter: submitter,
+      peripheryDeployment: { ...rerun.peripheryDeployment, firstProverProofSubmitter: proof('5') },
     },
     rerun.sourceCommit,
   );

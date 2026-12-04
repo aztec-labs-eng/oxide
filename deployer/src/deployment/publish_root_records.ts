@@ -127,7 +127,6 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       binding,
       txAmountCap: seed.txAmountCap,
       unit: unit(kind.bridgeModule, key),
-      rpc,
       ...(verified
         ? {
             verifiedPortalFactory: unitResource(

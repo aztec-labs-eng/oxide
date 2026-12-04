@@ -13,7 +13,6 @@ const l1Artifacts = [
   'CertManager.sol/CertManager.json',
   'NitroValidator.sol/NitroValidator.json',
   'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',
-  'ProverSubsidy.sol/ProverSubsidy.json',
   'MockCertManager.sol/MockCertManager.json',
   'MockNitroValidator.sol/MockNitroValidator.json',
   'MintableToken.sol/MintableToken.json',

@@ -20,8 +20,6 @@ export {
   FirstProverProofSubmitterAbi,
   FirstProverProofSubmitterBytecode,
   ErrorsAbi,
-  ProverSubsidyAbi,
-  ProverSubsidyBytecode,
   OxidePortalAbi,
   OxidePortalBytecode,
   PortalFactoryAbi,
@@ -44,7 +42,6 @@ export {
   type DeployTeeRegistryArgs,
   deployTeeRegistry,
   deployFirstProverProofSubmitter,
-  deployProverSubsidy,
   deployPortalFactory,
   deployVerifiedPortalFactory,
 } from './deploy/index.js';

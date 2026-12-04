@@ -109,6 +109,12 @@ unconstrained fn lock_update_delay_sets_the_update_delay() {
     assert_eq(delay, TOKEN_UPDATE_DELAY);
 }
 
+#[test]
+unconstrained fn get_tx_amount_cap_returns_the_max_note_amount() {
+    let (env, token, alice, _bob) = setup();
+    assert_eq(env.view_private(alice, OxideToken::at(token).get_tx_amount_cap()), MAX_NOTE_AMOUNT);
+}
+
 #[test(should_fail_with = "amount exceeds max note amount")]
 unconstrained fn transfer_over_cap_is_rejected() {
     let (env, token, alice, bob) = setup();

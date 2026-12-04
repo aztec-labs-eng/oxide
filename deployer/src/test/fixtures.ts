@@ -247,7 +247,6 @@ export function bridgeCandidate(id: string, seedRef: CatalogRef, overrides: Json
     txAmountCap: '100',
     teeRegistry: hex('7', 40),
     portalFactory: hex('6', 40),
-    proverSubsidy: hex('9', 40),
     firstProverProofSubmitter: hex('8', 40),
     frozenNotesRefundVerifier: hex('e', 40),
     frozenDepositsRefundVerifier: hex('f', 40),
@@ -267,7 +266,6 @@ export function bridgeCandidate(id: string, seedRef: CatalogRef, overrides: Json
     portalDeployment: proof('a'),
     peripheryDeployment: {
       firstProverProofSubmitter: proof('8'),
-      proverSubsidy: proof('c'),
     },
     l2Artifact: {
       path: `oxide-poc/dev/artifacts/contracts/l2-token/${'e'.repeat(64)}/OxideToken.json`,
@@ -278,8 +276,8 @@ export function bridgeCandidate(id: string, seedRef: CatalogRef, overrides: Json
   };
 }
 
-// The fields of a bridge revision from before the split: the gadgets of the bridge, their ClaimFPC and the owner
-// calls that priced the withdrawal subsidies. The revision has no legacyClaimFpc field.
+// The fields of a bridge revision from before the split: the gadgets of the bridge, their ClaimFPC, the ProverSubsidy
+// and the owner calls that set the subsidies. The revision has no legacyClaimFpc field.
 export function gadgetBridgeFields(candidate: Json): Json {
   const periphery = candidate.peripheryDeployment as Json;
   const { legacyClaimFpc: _legacy, ...rest } = candidate;
@@ -293,12 +291,14 @@ export function gadgetBridgeFields(candidate: Json): Json {
     stablecoinWithdrawalSubsidy: hex('d', 40),
     fpcFunder: hex('b', 40),
     claimFpc: { beneficiary: hex('4', 64), classId: hex('5', 64), salt: hex('6', 64), passwordHash: hex('7', 64) },
+    proverSubsidy: hex('9', 40),
     ownerCalls: {
-      setProverSubsidy: { address: candidate.proverSubsidy, transactions: [hex('1', 64)] },
+      setProverSubsidy: { address: hex('9', 40), transactions: [hex('1', 64)] },
       setFlowPricing0: { address: hex('3', 40), transactions: [hex('2', 64)] },
     },
     peripheryDeployment: {
       ...periphery,
+      proverSubsidy: proof('c'),
       plainWithdrawalExecutor: proof('b'),
       withdrawalSubsidy: { ...proof('b'), codeHash: hex('3', 64) },
       stablecoinWithdrawalExecutor: proof('d'),

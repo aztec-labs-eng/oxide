@@ -14,7 +14,6 @@ import {
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployPortalFactory,
-  deployProverSubsidy,
   deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
   deployVerifiedPortalFactory,
@@ -87,7 +86,6 @@ export interface DeployedPortalL1Contracts {
   /** High-level wrapper around the deployed `OxidePortal`. */
   portal: OxidePortalContract;
   teeRegistry: TeeRegistryContract;
-  proverSubsidyAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
 }
 
@@ -300,7 +298,6 @@ export class PortalFactory {
     const { logger } = context;
     const { l1Client, rollupVersion } = context.deployL1ContractsValues;
     const { teeRegistry } = version.l1;
-    const owner = EthAddress.fromString(l1Client.account.address);
 
     logger.info(`Publishing the L2 ${name} for the predicted L1 portal`);
     const immutables = {
@@ -316,8 +313,6 @@ export class PortalFactory {
 
     const { portal } = await portalFactory.deployPortal(portalArgs, contract.address, { waitForReceipt: true });
     logger.info(`Deployed portal: ${portal.address}`);
-
-    const proverSubsidyAddress = await deployProverSubsidy(l1Client, owner, portal.address);
 
     // Reify the signer with the real portal domain now that we know the portal + l2Token.
     const portalDomain: PortalDomain = {
@@ -353,7 +348,6 @@ export class PortalFactory {
     const l1Contracts: DeployedPortalL1Contracts = {
       ...version.l1,
       portal,
-      proverSubsidyAddress,
       token,
     };
     const portalInstance = new Portal(

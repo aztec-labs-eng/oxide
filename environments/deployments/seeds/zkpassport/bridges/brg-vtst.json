@@ -19,11 +19,6 @@
       "depositLimit": "20000000000000000000000"
     }
   },
-  "policies": {
-    "pricing": {
-      "subsidyPerProverClaim": "50000000000000000"
-    }
-  },
   "token": {
     "name": "Oxide Dev Verified TST",
     "symbol": "OXVTST",

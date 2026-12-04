@@ -81,14 +81,9 @@ type GadgetFields = {
   withdrawalFee: string;
 };
 
-// The policies of a bridge that Oxide reads: the subsidy that its ProverSubsidy pays for each prover claim. A seed
-// document can have other policies, which Oxide does not read.
-export type BridgePolicies = { pricing: { subsidyPerProverClaim: string } };
-
 export type BridgeToken = { name: string; symbol: string; decimals: number };
 export type BridgeSeedDocument = {
   deployment: BridgeSeed;
-  policies: BridgePolicies;
   token: BridgeToken;
 };
 // The seed file of a bridge: its seed document without the bridge factory.
@@ -233,14 +228,16 @@ export function parseSeed(value: unknown): BridgeSeed {
   };
 }
 
-// A seed document has a deployment, its policies and its L2 token. A document from before the split also has the
-// ClaimFPC of the bridge's FPC funder, and more policies. zk.money reads those, and Oxide does not.
+// A seed document has a deployment and its L2 token, and no other section but its policies. Oxide reads no policy: a
+// document from before Oxide dropped the ProverSubsidy has them, and one from before the split has more, which
+// zk.money reads. zk.money keeps the ClaimFPC of a bridge in its own seed, so a document with a `claimFpc` section is
+// not valid.
 export function parseSeedDocument(value: unknown): BridgeSeedDocument {
   const document = record(value, 'bridge seed document');
-  const unknown = Object.keys(document).filter(section => !['deployment', 'policies', 'token', 'claimFpc'].includes(section));
+  const unknown = Object.keys(document).filter(section => !['deployment', 'policies', 'token'].includes(section));
   requireValue(
-    unknown.length === 0 && ['deployment', 'policies', 'token'].every(section => section in document),
-    'bridge seed document must contain deployment, policies and token, and can contain claimFpc',
+    unknown.length === 0 && ['deployment', 'token'].every(section => section in document),
+    'bridge seed document must contain deployment and token, and can contain policies',
   );
   const token = record(document.token, 'bridge token');
   requireValue(
@@ -261,23 +258,13 @@ export function parseSeedDocument(value: unknown): BridgeSeedDocument {
     Number.isInteger(token.decimals) && (token.decimals as number) >= 0 && (token.decimals as number) <= 255,
     'bridge token decimals must be an integer from 0 to 255',
   );
-  const pricing = record(record(document.policies, 'policies').pricing, 'policies.pricing');
   return {
     deployment: parseSeed(document.deployment),
-    policies: {
-      pricing: {
-        subsidyPerProverClaim: stringField(
-          pricing.subsidyPerProverClaim,
-          'policies.pricing.subsidyPerProverClaim',
-          decimal,
-        ),
-      },
-    },
     token: { name, symbol, decimals: token.decimals as number },
   };
 }
 
-// Published seed bytes contain only deployment inputs. Token metadata and policy stay in the checked-in document; the
+// Published seed bytes contain only deployment inputs. Token metadata stays in the checked-in document; the
 // deployed token address is fixed in the bridge receipt.
 export function deploymentSeedBytes(document: BridgeSeedDocument): Buffer {
   return Buffer.from(`${JSON.stringify(document.deployment, null, 2)}\n`);

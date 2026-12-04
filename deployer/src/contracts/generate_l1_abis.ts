@@ -16,7 +16,6 @@ export const contracts = [
   'TeeRegistry',
   'FirstProverProofSubmitter',
   'Errors',
-  'ProverSubsidy',
   'OxidePortal',
   'PortalFactory',
   'VerifiedOxidePortal',
