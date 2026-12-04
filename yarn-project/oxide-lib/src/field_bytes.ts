@@ -6,7 +6,7 @@ export const BYTES_PER_FIELD = 31;
 /**
  * Pack bytes into big-endian 31-byte field chunks. The exact byte length is not recoverable from the fields alone
  * (the final chunk is zero-padded), so it must travel alongside them. When `fieldCount` is given the result is
- * zero-padded up to it — the fixed array length a Noir broadcast argument needs; oversize input throws.
+ * zero-padded up to it — the fixed array length a Noir argument needs; oversize input throws.
  */
 export function packBytesToFields(bytes: Buffer, fieldCount?: number): Fr[] {
   const fields: Fr[] = [];

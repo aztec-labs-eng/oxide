@@ -19,9 +19,7 @@ MANIFEST=pinned-noir-artifacts.json
 # <package>:<kind>
 PINNED=(
   oxide_token_contract:core
-  broadcaster_contract:periphery
   passkey_test_account_contract:test
-  name_notification_test_contract:test
   frozen_notes_refund:refund
   frozen_deposits_refund:refund
   unprocessed_deposit_refund:refund
@@ -105,7 +103,15 @@ stage() {
   fi
 }
 
-unpack() { mkdir -p "$1" && if [ -f "$ARCHIVE" ]; then "$TAR" -xzf "$ARCHIVE" -C "$1"; fi; }
+# Unpacks the pin without the packages that PINNED does not list, so a package removed from PINNED leaves the pin.
+unpack() {
+  local dir
+  mkdir -p "$1"
+  if [ -f "$ARCHIVE" ]; then "$TAR" -xzf "$ARCHIVE" -C "$1"; fi
+  for dir in "$1"/*/; do
+    [[ " ${PACKAGES[*]} " == *" $(basename "$dir") "* ]] || rm -rf "$dir"
+  done
+}
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

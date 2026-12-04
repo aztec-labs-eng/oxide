@@ -66,7 +66,10 @@ plan="$spec_dir/.etherplan/$workspace/plan.json"
 # The plan phase writes this file when it gives an unfinished saved plan again in place of a new plan.
 resumed="$spec_dir/.etherplan/$workspace/resumed-plan"
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)
-etherplan="$repo_root/node_modules/etherplan/dist/cli.js"
+# Etherplan is a dependency of the deployer. Node finds it in deployer/node_modules first, then in the root, where Yarn
+# hoists it.
+etherplan="$repo_root/deployer/node_modules/etherplan/dist/cli.js"
+[[ -f $etherplan ]] || etherplan="$repo_root/node_modules/etherplan/dist/cli.js"
 [[ -f $etherplan ]] || { echo 'Install root Yarn dependencies before running Etherplan' >&2; exit 2; }
 : "${ETH_RPC_URL:?ETH_RPC_URL is required}"
 backend_args=()

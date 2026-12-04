@@ -27,24 +27,6 @@ on:
       fleet_reference:
         required: true
         type: string
-      channel_reference:
-        required: false
-        type: string
-      accounts_reference:
-        required: false
-        type: string
-      name_core_reference:
-        required: false
-        type: string
-      forwarding_table_reference:
-        required: false
-        type: string
-      operator_reference:
-        required: false
-        type: string
-      feature_references:
-        required: false
-        type: string
       major_version:
         required: false
         type: string
@@ -70,45 +52,21 @@ on:
         required: true
         type: string
       deployment_type:
-        description: Deployment type; it decides which receipt references are required
+        description: Deployment type
         required: true
         type: choice
-        options: [oxide-app]
+        options: [oxide-bridge]
       bridge_reference:
-        description: Bridge receipt reference JSON (oxide-bridge)
+        description: Bridge receipt reference JSON of one unkeyed bridge; give it or bridge_references
         required: false
         type: string
       bridge_references:
-        description: JSON object of bridge receipt references by forwarding-table row (oxide-app)
+        description: JSON object of bridge receipt references by bridge key; give it or bridge_reference
         required: false
         type: string
       fleet_reference:
         description: Fleet receipt reference JSON (the fleet's current revision)
         required: true
-        type: string
-      channel_reference:
-        description: Channel receipt reference JSON (required for oxide-app)
-        required: false
-        type: string
-      accounts_reference:
-        description: Accounts receipt reference JSON (oxide-app)
-        required: false
-        type: string
-      name_core_reference:
-        description: Name-core receipt reference JSON (oxide-app)
-        required: false
-        type: string
-      forwarding_table_reference:
-        description: Forwarding-table receipt reference JSON (oxide-app)
-        required: false
-        type: string
-      operator_reference:
-        description: Resolver operator receipt reference JSON (oxide-app)
-        required: false
-        type: string
-      feature_references:
-        description: JSON object of feature receipt references by feature ID; each feature binds only bridges of this deployment
-        required: false
         type: string
       major_version:
         description: Positive major version selecting the public vX path
@@ -148,12 +106,6 @@ jobs:
       BRIDGE_REFERENCE: ${{ inputs.bridge_reference }}
       BRIDGE_REFERENCES: ${{ inputs.bridge_references }}
       FLEET_REFERENCE: ${{ inputs.fleet_reference }}
-      CHANNEL_REFERENCE: ${{ inputs.channel_reference }}
-      ACCOUNTS_REFERENCE: ${{ inputs.accounts_reference }}
-      NAME_CORE_REFERENCE: ${{ inputs.name_core_reference }}
-      FORWARDING_TABLE_REFERENCE: ${{ inputs.forwarding_table_reference }}
-      OPERATOR_REFERENCE: ${{ inputs.operator_reference }}
-      FEATURE_REFERENCES: ${{ inputs.feature_references }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -199,56 +151,27 @@ jobs:
       - name: Write receipt references
         run: |
           set -euo pipefail
+          [[ $DEPLOYMENT_TYPE == oxide-bridge ]] || { echo "Oxide composes only oxide-bridge deployments" >&2; exit 1; }
           refs_dir="$RUNNER_TEMP/compose/refs"
           mkdir -p "$refs_dir"
           printf '%s' "$FLEET_REFERENCE" > "$refs_dir/fleet.json"
           flags=(--fleet "$refs_dir/fleet.json")
-          if [[ -n $CHANNEL_REFERENCE ]]; then
-            printf '%s' "$CHANNEL_REFERENCE" > "$refs_dir/channel.json"
-            flags+=(--channel "$refs_dir/channel.json")
-          fi
-          if [[ $DEPLOYMENT_TYPE == oxide-app ]]; then
-            [[ -n $CHANNEL_REFERENCE ]] || { echo 'CHANNEL_REFERENCE is required for oxide-app' >&2; exit 1; }
-            [[ -n $BRIDGE_REFERENCES && -z $BRIDGE_REFERENCE ]] || {
-              echo 'oxide-app takes BRIDGE_REFERENCES, one bridge for each forwarding-table row' >&2
-              exit 1
-            }
+          if [[ -n $BRIDGE_REFERENCES ]]; then
+            [[ -z $BRIDGE_REFERENCE ]] || { echo 'Give BRIDGE_REFERENCE or BRIDGE_REFERENCES, not both' >&2; exit 1; }
             printf '%s' "$BRIDGE_REFERENCES" | jq -e 'map_values({path, sha256})' > "$refs_dir/bridges.json"
             flags+=(--bridges "$refs_dir/bridges.json")
             # The L2 is the one of every bridge; select it from the first.
             jq -e 'to_entries[0].value' "$refs_dir/bridges.json" > "$refs_dir/bridge.json"
-            for unit in accounts name-core forwarding-table operator; do
-              variable="${unit^^}_REFERENCE"
-              variable="${variable//-/_}"
-              [[ -n ${!variable} ]] || { echo "$variable is required for oxide-app" >&2; exit 1; }
-              printf '%s' "${!variable}" > "$refs_dir/$unit.json"
-              flags+=("--$unit" "$refs_dir/$unit.json")
-            done
           else
-            [[ -n $BRIDGE_REFERENCE && -z $BRIDGE_REFERENCES ]] || {
-              echo 'oxide-bridge takes BRIDGE_REFERENCE' >&2
-              exit 1
-            }
+            [[ -n $BRIDGE_REFERENCE ]] || { echo 'Give BRIDGE_REFERENCE or BRIDGE_REFERENCES' >&2; exit 1; }
             printf '%s' "$BRIDGE_REFERENCE" > "$refs_dir/bridge.json"
             flags+=(--bridge "$refs_dir/bridge.json")
-          fi
-          if [[ -n $FEATURE_REFERENCES ]]; then
-            printf '%s' "$FEATURE_REFERENCES" | jq -e 'map_values({path, sha256})' > "$refs_dir/features.json"
-            flags+=(--features "$refs_dir/features.json")
           fi
           printf '%s\n' "${flags[@]}" > "$RUNNER_TEMP/compose/ref-flags"
       - name: Select the bridge's L2
         run: |
           source deployer/bash/shared/load_deploy_env.sh AZTEC_NODE_API_KEY
           node deployer/dist/cli.js select_l2 --github-env "$RELEASE_BUCKET" "$RUNNER_TEMP/compose/refs/bridge.json"
-      - name: Restore Aztec toolchain for the smoke
-        if: inputs.deployment_type == 'oxide-app'
-        uses: ./.github/actions/setup-aztec-toolchain
-        with:
-          install-node: "false"
-      - name: Set up name contract ABIs for the smoke
-        if: inputs.deployment_type == 'oxide-app'
-        uses: ./.github/actions/setup-l1-dependencies
       - name: Compose entry
         run: |
           set -euo pipefail
@@ -259,7 +182,7 @@ jobs:
             mode=publish
           fi
           corepack yarn deploy compose_deployment "$mode" "$DEPLOYMENT_ID" "$DEPLOYMENT_TYPE" "$RUNNER_TEMP/compose/out" \
-            "$RELEASE_BUCKET" "${flags[@]}" --run-smoke "$RUNNER_TEMP/compose/smoke"
+            "$RELEASE_BUCKET" "${flags[@]}"
       - name: Summarize entry
         run: |
           if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then {
@@ -285,5 +208,4 @@ jobs:
           path: |
             ${{ runner.temp }}/compose/out/*.json
             ${{ runner.temp }}/compose/out/entry-plan.sha256
-            ${{ runner.temp }}/compose/smoke/smoke-evidence.json
           if-no-files-found: ignore

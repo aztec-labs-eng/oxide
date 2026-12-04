@@ -16,6 +16,7 @@
     "typescript": "^5.9.0"
   },
   "dependencies": {
+    "@aztec-labs/accounts": "6.0.0",
     "@aztec-labs/aztec.js": "6.0.0",
     "@aztec-labs/constants": "6.0.0",
     "@aztec-labs/ethereum": "6.0.0",

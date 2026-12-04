@@ -1,5 +1,6 @@
 import { BlockNumber, CheckpointNumber, EpochNumber, SlotNumber } from '@aztec-labs/foundation/branded-types';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { SiloedTag } from '@aztec-labs/stdlib/logs';
 import { MerkleTreeId } from '@aztec-labs/stdlib/trees';
 import { TxHash, TxStatus } from '@aztec-labs/stdlib/tx';
@@ -7,6 +8,7 @@ import { TxHash, TxStatus } from '@aztec-labs/stdlib/tx';
 import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
+import http from 'http';
 
 import { SnapshotReader } from './snapshot_reader.js';
 import { type SnapshotServer, SnapshotServiceApiSchema, startSnapshotServer } from './snapshot_server.js';
@@ -56,6 +58,7 @@ describe('startSnapshotServer', () => {
     expect((await client.getBlock(block.number, { includeTransactions: true }))!.body.txEffects).toHaveLength(
       block.body.txEffects.length,
     );
+    expect(await client.getCurrentMinFees()).toEqual(fixture.blocks.at(-1)!.header.globalVariables.gasFees);
     expect((await client.getNodeInfo()).l1ChainId).toEqual(fixture.meta.nodeInfo.l1ChainId);
   });
 
@@ -99,6 +102,42 @@ describe('startSnapshotServer', () => {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'aztec_sendTx', params: [] }),
     });
     expect(((await response.json()) as { error: { message: string } }).error.message).toMatch(/not found/i);
+  });
+
+  it.each([
+    ['POST', '/not-a-route'],
+    ['PUT', '/'],
+    ['OPTIONS', '/'],
+  ])('answers 404 to %s %s and closes the connection before the request body ends', async (method, path) => {
+    const request = http.request(`${server.url}${path}`, {
+      method,
+      headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked' },
+    });
+    request.on('error', () => {});
+    let status: number | undefined;
+    request.on('response', response => (status = response.resume().statusCode));
+    const closed = new Promise<void>(resolve => request.on('socket', socket => socket.on('close', () => resolve())));
+    request.write('{"jsonrpc":"2.0","id":1,"method":"aztec_getBlockNumber","params":');
+    let timer: NodeJS.Timeout | undefined;
+    const bodyStillOpen = new Promise<string>(resolve => (timer = setTimeout(() => resolve('still open'), 2_000)));
+    try {
+      expect(await Promise.race([closed, bodyStillOpen])).toBeUndefined();
+      expect(status).toBe(404);
+    } finally {
+      clearTimeout(timer);
+      request.destroy();
+    }
+  });
+
+  it('serves the status route and the preflight', async () => {
+    expect((await fetch(`${server.url}/status`)).status).toBe(200);
+    expect((await fetch(`${server.url}/status`, { method: 'HEAD' })).status).toBe(200);
+    const preflight = await fetch(server.url, {
+      method: 'OPTIONS',
+      headers: { origin: 'https://wallet.example', 'access-control-request-method': 'POST' },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe('*');
   });
 
   describe('the wire format carries every answer unchanged', () => {
@@ -155,6 +194,26 @@ async function makeWireCases(fixture: TestSnapshot): Promise<WireCase[]> {
 
   return [
     { method: 'getNodeInfo', name: 'node info', args: [] },
+    { method: 'getL1ContractAddresses', name: 'L1 contract addresses', args: [] },
+    { method: 'getChainTips', name: 'chain tips', args: [] },
+    { method: 'getCurrentMinFees', name: 'frozen fee defaults', args: [] },
+    { method: 'getContract', name: 'absent contract instance', args: [await AztecAddress.random(), block.number] },
+    { method: 'getContractClass', name: 'absent contract class', args: [Fr.random()] },
+    {
+      method: 'getPublicStorageAt',
+      name: 'unwritten public storage',
+      args: [block.number, await AztecAddress.random(), Fr.ONE],
+    },
+    {
+      method: 'getNullifierMembershipWitness',
+      name: 'nullifier membership',
+      args: [block.number, txEffect.nullifiers[0]],
+    },
+    {
+      method: 'getPublicLogsByTags',
+      name: 'absent public logs',
+      args: [{ contractAddress: await AztecAddress.random(), tags: [tag] }],
+    },
     { method: 'getBlockNumber', name: 'proposed block number', args: [] },
     { method: 'getBlockNumber', name: 'checkpointed block number', args: ['checkpointed'] },
     { method: 'getBlock', name: 'block metadata', args: [block.number] },

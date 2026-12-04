@@ -36,6 +36,8 @@ paths = [
 regexes = [
   # Aztec contract addresses under an `l2Token` key in deployment manifests and snapshots.
   '''l2Token["']?\s*:\s*["']0x[0-9a-fA-F]{64}''',
+  # Public L1 token addresses under a `token` key in the published bridges files and their test fixtures.
+  '''\btoken["']?\s*:\s*["']0x[0-9a-fA-F]{40}\b''',
 
   # The public registration fee token and its code hash in name-core seeds and Etherplan variables.
   # generic-api-key reads `feeToken...` as a key name and flags the address or hash beside it.
@@ -72,13 +74,6 @@ regexes = [
   # Mainnet AZTEC fee asset. A public contract address, but 40 hex chars, so the generic-api-key rule
   # flags it whenever it is assigned to a token-named constant.
   '''(?i)0xA27EC0006e59f245217Ff08CD52A7E8b169E62D2''',
-
-  # ClaimFPC configure-password hashes, poseidon2 over the packed password. Bridge seeds name them,
-  # because the ClaimFPC address is derived from them. Hashes, not passwords — but generic-api-key
-  # flags any high-entropy value beside a `passwordHash` key.
-  '''0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c''', # staging, reused by mainnet
-  '''0x1700e9d45337e4385641b17ae5c3e2c871100cae9e28c4ea8e7f2024978061f5''', # devnext, in its bridge seeds
-  '''0x010fd05bb054c45cef9a0ad319ce211a3db1ef778ceef356e8b845d74b84cd62''', # v6-dev, in its bridge seeds
 
   # Passkey domain separators, sha256_to_field("ALPHA_KEY") and sha256_to_field("ALPHA_KEYS"), generated from
   # noir-projects/oxide_lib/src/constants.nr into oxide_constants.gen.ts. Public hashes of fixed strings.

@@ -1,18 +1,27 @@
-import { ARCHIVER_DB_VERSION, type ArchiverDataStores, type MessageStore } from '@aztec-labs/archiver';
+import {
+  ARCHIVER_DB_VERSION,
+  ArchiverDataStoreUpdater,
+  type ArchiverDataStores,
+  type MessageStore,
+} from '@aztec-labs/archiver';
 import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec-labs/constants';
 import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
+import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { L2Block } from '@aztec-labs/stdlib/block';
 import { Checkpoint, type CheckpointData, PublishedCheckpoint } from '@aztec-labs/stdlib/checkpoint';
 import { getEpochAtSlot } from '@aztec-labs/stdlib/epoch-helpers';
 import type { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
 import type { OutboxRootsReader } from '@aztec-labs/stdlib/messaging';
+import { MerkleTreeId } from '@aztec-labs/stdlib/trees';
 import {
   INITIAL_NULLIFIER_TREE_SIZE,
   INITIAL_PUBLIC_DATA_TREE_SIZE,
+  NativeWorldStateService,
   WORLD_STATE_DB_VERSION,
 } from '@aztec-labs/world-state';
+import { defaultInitialAccountFeeJuice, getGenesisValues } from '@aztec-labs/world-state/testing';
 
 import { type SnapshotDatabase, openSnapshotDatabase } from './snapshot_database.js';
 import {
@@ -21,6 +30,7 @@ import {
   type SnapshotGenesis,
   type SnapshotMeta,
   type SnapshotMetaStore,
+  toGenesisData,
 } from './snapshot_meta.js';
 
 /** Blocks fetched from the node per request. Bodies are large, so the page stays small. */
@@ -71,7 +81,8 @@ export interface CaptureOptions {
   pinnedBlockNumber?: BlockNumber;
   /**
    * Genesis prefill of the nullifier and public data trees. Discovered by walking the trees at block 0 when omitted;
-   * supply it when the node cannot serve reads at block 0.
+   * supply it when the node cannot serve reads at block 0, for example with {@link genesisFromConfig}. A supplied
+   * prefill must rebuild the archive root of the node's block 0, or the capture stops.
    */
   genesis?: SnapshotGenesis;
   /** L1 block the Inbox scan starts at. Defaults to the rollup's first L1 block. */
@@ -123,9 +134,17 @@ export async function captureSnapshot(sources: CaptureSources, options: CaptureO
     genesisBlockHash: genesisBlockData.blockHash,
   });
   try {
-    const genesis =
-      options.genesis ?? (await discoverGenesisState(node, genesisBlockData.header.globalVariables.timestamp, logger));
+    let genesis: SnapshotGenesis;
+    if (options.genesis) {
+      await assertGenesisBuildsArchiveRoot(options.genesis, genesisBlockData.archive.root);
+      genesis = options.genesis;
+    } else {
+      genesis = await discoverGenesisState(node, genesisBlockData.header.globalVariables.timestamp, logger);
+    }
     const existing = await database.meta.get();
+    if (existing && !existing.contractDataCaptured) {
+      throw new Error('This capture lacks contract indexes. Capture into an empty directory for wallet recovery.');
+    }
     // An artifact that already stands at this pin stays servable for the whole rerun. Only a pin that moves up puts
     // the meta ahead of the stores, and only then may `complete` go back down: after a freeze the source node may be
     // gone, and a rerun that added nothing must not be what takes the last good snapshot out of service.
@@ -139,6 +158,7 @@ export async function captureSnapshot(sources: CaptureSources, options: CaptureO
       worldStateDbVersion: WORLD_STATE_DB_VERSION,
       aztecVersion: AZTEC_VERSION,
       nodeInfo,
+      contractDataCaptured: true,
       pinnedBlockNumber: pinnedBlock,
       pinnedCheckpointNumber,
       l1Constants,
@@ -298,7 +318,9 @@ async function ingestCheckpoints(
     // share, so a run that stops mid-page leaves the page whole or leaves nothing of it. Without that, a crash between
     // the two writes would store blocks whose private logs are missing.
     await database.db.transactionAsync(async () => {
-      await stores.blocks.addCheckpoints(page.map(checkpoint => publishedCheckpoint(checkpoint, blocks)));
+      await new ArchiverDataStoreUpdater(stores).addCheckpoints(
+        page.map(checkpoint => publishedCheckpoint(checkpoint, blocks)),
+      );
       await stores.logs.addLogs(blocks);
       await metaStore.setLogsCheckpointNumber(lastInPage);
     });
@@ -498,7 +520,9 @@ async function discoverGenesisState(
   for (let key = Fr.ZERO; ; ) {
     const witness = await node.getNullifierMembershipWitness(genesisBlock, key);
     if (!witness) {
-      throw new Error(`Node did not serve the nullifier ${key} at block 0. A snapshot needs an archival node.`);
+      throw new Error(
+        `Node did not serve the nullifier ${key} at block 0. Pass --genesis-from-config to capture from a pruned node.`,
+      );
     }
     if (key.toBigInt() >= BigInt(INITIAL_NULLIFIER_TREE_SIZE)) {
       nullifiers.push(key);
@@ -513,7 +537,9 @@ async function discoverGenesisState(
   for (let slot = Fr.ZERO; ; ) {
     const witness = await node.getPublicDataWitness(genesisBlock, slot);
     if (!witness) {
-      throw new Error(`Node did not serve the public data slot ${slot} at block 0. A snapshot needs an archival node.`);
+      throw new Error(
+        `Node did not serve the public data slot ${slot} at block 0. Pass --genesis-from-config to capture from a pruned node.`,
+      );
     }
     if (slot.toBigInt() >= BigInt(INITIAL_PUBLIC_DATA_TREE_SIZE)) {
       publicData.push({ slot, value: witness.leafPreimage.leaf.value });
@@ -526,4 +552,45 @@ async function discoverGenesisState(
 
   logger.info(`Captured ${nullifiers.length} genesis nullifiers and ${publicData.length} genesis public data leaves`);
   return { nullifiers, publicData, timestamp };
+}
+
+/**
+ * Builds the genesis prefill from the network's genesis config instead of from reads at block 0, so a pruned node can
+ * serve the capture. The prefill is what the node itself starts from: the protocol contract nullifiers, plus one fee
+ * juice balance for each prefunded account.
+ *
+ * A network that sets neither test accounts nor the sponsored FPC prefunds nothing, so it passes no accounts.
+ */
+export async function genesisFromConfig(
+  prefundedAccounts: AztecAddress[],
+  timestamp: bigint,
+  feeJuicePerAccount: Fr = defaultInitialAccountFeeJuice,
+): Promise<SnapshotGenesis> {
+  const { genesis } = await getGenesisValues(prefundedAccounts, feeJuicePerAccount, [], timestamp);
+  return {
+    nullifiers: genesis.prefilledNullifiers,
+    publicData: genesis.prefilledPublicData.map(leaf => ({ slot: leaf.slot, value: leaf.value })),
+    timestamp,
+  };
+}
+
+/**
+ * A supplied prefill is not read from the chain, so it is checked against the chain: the trees it builds must give the
+ * archive root of the node's block 0. A prefill that misses one prefunded leaf gives a different root.
+ */
+async function assertGenesisBuildsArchiveRoot(genesis: SnapshotGenesis, expected: Fr): Promise<void> {
+  const worldState = await NativeWorldStateService.ephemeral(toGenesisData(genesis));
+  let actual: Fr;
+  try {
+    actual = Fr.fromBuffer((await worldState.getCommitted().getTreeInfo(MerkleTreeId.ARCHIVE)).root);
+  } finally {
+    await worldState.close();
+  }
+  if (!actual.equals(expected)) {
+    throw new Error(
+      `The supplied genesis prefill builds archive root ${actual}, but the node's block 0 has archive root ` +
+        `${expected}. The network prefunded accounts or public data that the prefill does not hold. Supply the ` +
+        `prefunded accounts, or omit the prefill so the capture walks block 0 on an archival node.`,
+    );
+  }
 }

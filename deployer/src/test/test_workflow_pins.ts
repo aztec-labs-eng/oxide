@@ -28,18 +28,20 @@ test('every workflow installs one pinned Foundry release', () => {
   assert.equal(versions.size, 1, `workflows pin Foundry releases [${[...versions].join(', ')}], not one`);
 });
 
-test('composition receives the channel, and the smoke takes no relayer', () => {
+test('composition receives the bridges of the root and the fleet, and nothing of the app', () => {
   const compose = readFileSync(path.join(workflowDirectory, 'deployment-compose.yml'), 'utf8');
   const pipeline = readFileSync(path.join(workflowDirectory, 'deploy-oxide.yml'), 'utf8');
   const block = pipeline.split('  compose:\n')[1]?.split(/\n  [a-z_]+:\n/)[0];
   assert.match(block ?? '', /needs: \[[^\]]*root/);
-  assert.match(block ?? '', /channel_reference: \$\{\{ needs\.root\.outputs\.channel_ref \}\}/);
+  assert.match(block ?? '', /deployment_type: oxide-bridge/);
+  assert.match(block ?? '', /bridge_references: \$\{\{ needs\.root\.outputs\.bridge_refs \}\}/);
   assert.match(compose, /flags=\(--fleet "\$refs_dir\/fleet\.json"\)/);
-  assert.match(compose, /flags\+=\(--channel "\$refs_dir\/channel\.json"\)/);
   assert.match(compose, /flags\+=\(--bridges "\$refs_dir\/bridges\.json"\)/);
-  assert.match(compose, /CHANNEL_REFERENCE is required for oxide-app/);
-  assert.match(compose, /"\$RUNNER_TEMP\/compose\/smoke"\n/);
-  assert.doesNotMatch(compose, /relayer_reference|RELAYER_REFERENCE|refs\/relayer\.json/);
+  for (const text of [compose, pipeline])
+    assert.doesNotMatch(
+      text,
+      /channel|accounts|name_core|forwarding_table|operator|feature|smoke|relayer_reference|oxide-app/i,
+    );
 });
 
 test('the root drift check plans through root_drift.sh, applies nothing and keeps no plan file', () => {

@@ -1,7 +1,7 @@
 # Deployer
 
-The deployer deploys Oxide: its contracts, enclaves and services, one
-environment at a time. Start with the deployment model, then follow the guide
+The deployer deploys the Oxide bridges: their contracts, their L2 tokens and
+the TEE fleet that serves them, one environment at a time. Start with the deployment model, then follow the guide
 for what you need to do.
 
 ## Understand
@@ -17,8 +17,8 @@ for what you need to do.
 
 ## Deploy
 
-- [Runbook: deploy Oxide](docs/runbook-deploy-oxide.md): run the deployment, approve the PCR0 of a new bridge factory and the deployment, check the manifests, deploy a relayer.
-- [Nightly deployment](docs/nightly-deployment.md): deploy an environment from main every night, with new unit IDs only when a fixed value changes.
+- [Runbook: deploy Oxide](docs/runbook-deploy-oxide.md): run the deployment and check the manifests.
+- [Local bridges](docs/local-bridges.md): deploy the bridges on a local Aztec network, for example for the wallet sandbox.
 
 ## Change and fix
 

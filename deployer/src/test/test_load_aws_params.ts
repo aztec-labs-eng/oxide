@@ -58,8 +58,7 @@ writeFileSync(
     'oxide/dev/shared/l1-verification-rpc-url': 'https://verification.invalid/key',
     'oxide/dev/shared/aztec-node-api-key': 'api%key',
     'oxide/dev/shared/portal-owner-keystore': JSON.stringify({ keystore, password: 'password' }),
-    'oxide-resolver-dev-rop-v9/circuit-key': 'unit-key',
-    'oxide-resolver-dev-rop-v9/l2-account': JSON.stringify({ secret: 'secret-value', salt: 'salt-value' }),
+    'oxide-tee-dev-flt-v9/registrar/l1-private-key': 'unit-key',
   }),
 );
 const baseEnv = {
@@ -89,38 +88,23 @@ const source = (args: string[], names: string[], env: Record<string, string> = {
   );
 
 test('the loader resolves shared references, unit identities, and JSON fields', () => {
-  const result = source(
-    [
-      'RESOLVER_L1_RPC_URL',
-      'RESOLVER_PRIVATE_KEY',
-      'RESOLVER_AZTEC_NODE_URL',
-      'RESOLVER_L2_ACCOUNT_SECRET',
-      'RESOLVER_L2_ACCOUNT_SALT',
-      'NAME_OWNER',
-      'NAME_OWNER_KEYSTORE_JSON',
-    ],
-    [
-      'RESOLVER_L1_RPC_URL',
-      'RESOLVER_PRIVATE_KEY',
-      'RESOLVER_AZTEC_NODE_URL',
-      'RESOLVER_L2_ACCOUNT_SECRET',
-      'RESOLVER_L2_ACCOUNT_SALT',
-      'NAME_OWNER',
-      'NAME_OWNER_KEYSTORE_JSON',
-    ],
-    { UNIT_ID: 'rop-v9' },
-  );
+  const names = [
+    'REGISTRAR_L1_RPC_URL',
+    'REGISTRAR_L1_PRIVATE_KEY',
+    'REGISTRAR_AZTEC_NODE_URL',
+    'NAME_OWNER',
+    'NAME_OWNER_KEYSTORE_JSON',
+  ];
+  const result = source(names, names, { UNIT_ID: 'flt-v9' });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), {
-    RESOLVER_L1_RPC_URL: 'https://l1.invalid/key',
-    RESOLVER_PRIVATE_KEY: 'unit-key',
-    RESOLVER_AZTEC_NODE_URL: 'https://node.invalid',
-    RESOLVER_L2_ACCOUNT_SECRET: 'secret-value',
-    RESOLVER_L2_ACCOUNT_SALT: 'salt-value',
+    REGISTRAR_L1_RPC_URL: 'https://l1.invalid/key',
+    REGISTRAR_L1_PRIVATE_KEY: 'unit-key',
+    REGISTRAR_AZTEC_NODE_URL: 'https://node.invalid',
     NAME_OWNER: '0x1111111111111111111111111111111111111111',
     NAME_OWNER_KEYSTORE_JSON: keystore,
   });
-  assert.match(result.stderr, /oxide-resolver-dev-rop-v9\/circuit-key/);
+  assert.match(result.stderr, /oxide-tee-dev-flt-v9\/registrar\/l1-private-key/);
   assert.match(result.stderr, /oxide\/dev\/shared\/l1-rpc-url/);
 });
 
@@ -144,12 +128,12 @@ test('the domain owner and the resolver operator fall back to the name owner and
 });
 
 test('unit credentials require their own ID and never use an environment fallback', () => {
-  const withoutId = load(['RESOLVER_PRIVATE_KEY']);
+  const withoutId = load(['REGISTRAR_L1_PRIVATE_KEY']);
   assert.equal(withoutId.status, 1);
   assert.match(withoutId.stderr, /needs UNIT_ID/);
-  const missingUnit = load(['RESOLVER_PRIVATE_KEY'], { UNIT_ID: 'rop-v8' });
+  const missingUnit = load(['REGISTRAR_L1_PRIVATE_KEY'], { UNIT_ID: 'flt-v8' });
   assert.equal(missingUnit.status, 1);
-  assert.match(missingUnit.stderr, /Missing deployment input: RESOLVER_PRIVATE_KEY/);
+  assert.match(missingUnit.stderr, /Missing deployment input: REGISTRAR_L1_PRIVATE_KEY/);
 });
 
 test('Terraform vars use SSM; secrets use Secrets Manager and are masked in GitHub mode', () => {
@@ -181,35 +165,7 @@ test('missing, placeholder, and unknown inputs fail; optional vars stay unset', 
   assert.match(load(['L1_DEPLOYERS']).stderr, /empty or placeholder/);
   assert.match(load(['NOT_IN_CATALOG']).stderr, /Unknown deployment input/);
   assert.match(load(['L1_RPC_URL'], { FAKE_ACCOUNT: '111111111111' }).stderr, /expected 537528034684/);
-  const optional = load(['RELAYER_ALLOW_UNPROFITABLE'], { UNIT_ID: 'rly-v1' });
+  const optional = load(['ALERTS_ONCALL_SNS_URL']);
   assert.equal(optional.status, 0, optional.stderr);
   assert.equal(optional.stdout.trim(), '');
-});
-
-test('relayer policy lists load from unit SSM parameters', () => {
-  const before = readFileSync(ssm, 'utf8');
-  try {
-    const values = JSON.parse(before);
-    values[`${prefix}/rly-v1/RELAYER_PAYOUT_TOKENS`] = {
-      Value: '0x1111111111111111111111111111111111111111',
-      Type: 'String',
-    };
-    values[`${prefix}/rly-v1/RELAYER_EXCLUDE_PORTALS`] = {
-      Value: '0x2222222222222222222222222222222222222222',
-      Type: 'String',
-    };
-    writeFileSync(ssm, JSON.stringify(values));
-    const result = source(
-      ['RELAYER_PAYOUT_TOKENS', 'RELAYER_EXCLUDE_PORTALS'],
-      ['RELAYER_PAYOUT_TOKENS', 'RELAYER_EXCLUDE_PORTALS'],
-      { UNIT_ID: 'rly-v1' },
-    );
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(JSON.parse(result.stdout), {
-      RELAYER_PAYOUT_TOKENS: '0x1111111111111111111111111111111111111111',
-      RELAYER_EXCLUDE_PORTALS: '0x2222222222222222222222222222222222222222',
-    });
-  } finally {
-    writeFileSync(ssm, before);
-  }
 });

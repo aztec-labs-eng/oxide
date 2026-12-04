@@ -28,8 +28,9 @@ import { jest } from '@jest/globals';
 import type { Abi } from 'viem';
 
 import { FrozenPortalFixture, type FullBatches } from '../test_utils/portal/frozen_portal.js';
-import { type DepositHandle, plainExecutorCall } from '../test_utils/portal/portal.js';
+import type { DepositHandle } from '../test_utils/portal/portal.js';
 import { isGeneratingTestData, maybeExportFixture, verifyDirectly } from '../test_utils/portal/proof_validation.js';
+import { selfExecutorCall } from '../test_utils/portal/self_executor.js';
 import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 
 // Freeze-flow budget: the portal setup, the prove-wait and the freeze need well over the default hook
@@ -56,12 +57,12 @@ interface ProofRow {
 
 /** The fields that every refund proof builder takes from the portal. */
 function proofContext(rollupSetup: RollupSetup, fixture: FrozenPortalFixture) {
-  const { portal } = fixture;
+  const { executor, userPayload } = selfExecutorCall(L1_RECIPIENT);
   return {
     chain: rollupSetup.context.aztecNode,
-    signer: portal.signer,
-    executor: portal.plainWithdrawalExecutor.address,
-    userPayloadHash: getUserPayloadHash(plainExecutorCall(portal, L1_RECIPIENT).userPayload),
+    signer: fixture.portal.signer,
+    executor,
+    userPayloadHash: getUserPayloadHash(userPayload),
   };
 }
 

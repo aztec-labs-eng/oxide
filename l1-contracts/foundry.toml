@@ -28,11 +28,6 @@ remappings = [
   "@openzeppelin/contracts/=node_modules/@openzeppelin/contracts/",
   # Aztec uses OZ 5.1. Avoid it using our OZ 5.6.1.
   "node_modules/@aztec-foundation/l1-artifacts/l1-contracts/:@openzeppelin/contracts/=node_modules/@aztec-foundation/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/contracts/",
-  "@uniswap/universal-router/=node_modules/@uniswap/universal-router/",
-  "@uniswap/v4-core/=node_modules/@uniswap/v4-core/",
-  "@uniswap/v4-periphery/=node_modules/@uniswap/v4-periphery/",
-  "@uniswap/v2-core/=node_modules/@uniswap/v2-core/",
-  "@account-abstraction/contracts/=node_modules/@account-abstraction/contracts/",
   "@nitro-validator/=.deps/nitro-validator/src/",
   "@solarity/libs/=.deps/solidity-lib/contracts/libs/",
   "@test/=test/",
@@ -40,9 +35,7 @@ remappings = [
 ]
 
 fs_permissions = [
-  { access = "read", path = "./test/fixtures" },
-  { access = "read", path = "../environments" },
-  { access = "read", path = "./subsidy-check" }
+  { access = "read", path = "./test/fixtures" }
 ]
 
 [fmt]
@@ -51,4 +44,4 @@ tab_width = 2
 wrap_comments = true
 number_underscore = "thousands"
 override_spacing = false
-ignore = ["**/generated/**/*.sol", "**/pinned/**/*.sol"]
+ignore = ["**/generated/**/*.sol"]

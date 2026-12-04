@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 
 import { address, parseJson, record, requireValue, stringField } from '../lib/commands.js';
-import { environmentChain, environmentName } from '../lib/environment.js';
-import { registryL2 } from '../lib/l2.js';
+import { type ChainIdentity, environmentChain, environmentName } from '../lib/environment.js';
+import { type RegistryL2, registryL2 } from '../lib/l2.js';
 import { oxideConstant } from '../lib/oxide_constants.js';
 import { bucketPattern, parseMeasurements, pcr0Hash } from '../lib/release_schema.js';
 import { type CatalogRef, catalogPath, fetchCatalogJson, parseCatalogRef } from '../lib/s3_catalog_store.js';
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import {
+  type BridgeFactorySeed,
   bridgeFactorySeedFile,
   bridgeFactorySeedSha256,
   parseBridgeFactorySeedDocument,
@@ -29,6 +30,40 @@ export function hostMeasurement(bucket: string, environment: string, value: unkn
   return { ref, pcr0, pcr0Hash: pcr0Hash(pcr0) };
 }
 
+// The root variables of one bridge factory and of the environment: the chain and its Aztec Registry, the L2 of the
+// factory, the Portal owner, and the inputs of the bridge-factory module.
+export function bridgeFactoryVariables(input: {
+  environment: string;
+  id: string;
+  seed: BridgeFactorySeed;
+  chain: ChainIdentity;
+  l2: RegistryL2;
+  owner: string;
+  pcr0Hash: string;
+}) {
+  const tee = input.seed.teeAttestation;
+  return {
+    chainId: input.chain.chainId,
+    registryAddress: input.chain.registryAddress,
+    registryCodeHash: input.chain.registryCodeHash,
+    portalOwner: input.owner,
+    ...input.l2,
+    bridgeFactory: {
+      mixer: etherplanMixer(input.environment, 'bridgeFactory', input.id),
+      pcr0Hash: input.pcr0Hash,
+      teeRegistryL2Recipient: `0x${oxideConstant('TEE_REGISTRY_L2_RECIPIENT').toString(16).padStart(64, '0')}`,
+      teeAttestation: tee
+        ? {
+            certManagerAddress: tee.certManager.address,
+            certManagerCodeHash: tee.certManager.codeHash,
+            nitroValidatorAddress: tee.nitroValidator.address,
+            nitroValidatorCodeHash: tee.nitroValidator.codeHash,
+          }
+        : null,
+    },
+  };
+}
+
 // The root values and evidence for one bridge factory. The caller writes the files.
 export function bridgeFactoryInputs(idArg: string, environment: string, bucket: string) {
   requireValue(environmentName.test(environment), 'Invalid environment');
@@ -43,29 +78,9 @@ export function bridgeFactoryInputs(idArg: string, environment: string, bucket: 
   const chain = environmentChain(environment);
   const l2 = registryL2(chain.registryAddress, seed.rollupVersion);
   const owner = stringField(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
-  const tee = seed.teeAttestation;
 
   return {
-    variables: {
-      chainId: chain.chainId,
-      registryAddress: chain.registryAddress,
-      registryCodeHash: chain.registryCodeHash,
-      portalOwner: owner,
-      ...l2,
-      bridgeFactory: {
-        mixer,
-        pcr0Hash: host.pcr0Hash,
-        teeRegistryL2Recipient: `0x${oxideConstant('TEE_REGISTRY_L2_RECIPIENT').toString(16).padStart(64, '0')}`,
-        teeAttestation: tee
-          ? {
-              certManagerAddress: tee.certManager.address,
-              certManagerCodeHash: tee.certManager.codeHash,
-              nitroValidatorAddress: tee.nitroValidator.address,
-              nitroValidatorCodeHash: tee.nitroValidator.codeHash,
-            }
-          : null,
-      },
-    },
+    variables: bridgeFactoryVariables({ environment, id, seed, chain, l2, owner, pcr0Hash: host.pcr0Hash }),
     evidence: {
       environment,
       bridgeFactoryId: id,

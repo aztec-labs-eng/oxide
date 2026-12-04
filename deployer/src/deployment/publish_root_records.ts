@@ -13,37 +13,31 @@ import {
   publishBridgeFactorySeed,
   unchangedBridgeFactory,
 } from '../bridge_factory/bridge_factory_receipt.js';
-import { publishChannel } from '../channel/publish_channel.js';
-import { publishFeature } from '../feature/feature_record.js';
-import { publishForwardingTable } from '../forwarding_table/forwarding_table.js';
 import {
   address,
   bytes32,
   cleanCommit,
+  readJson,
   record,
   requireIgnoredOutput,
   requireValue,
   root,
   stringField,
+  writeJson,
 } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
 import { l1Rpc } from '../lib/l2.js';
 import { type CatalogRef, fileSha256 } from '../lib/s3_catalog_store.js';
 import { s3Store } from '../lib/unit_record.js';
 import { liveDeploymentProof, recordedDeploymentProof, unitResource } from '../lib/unit_result.js';
-import { publishAccounts } from '../names/accounts.js';
-import { readJson, writeJson } from '../names/common.js';
-import { publishNameCore } from '../names/name_core.js';
 import { rootSelection } from './prepare_root_inputs.js';
 import { readRootState, requireRootResult, unitResult } from './root_result.js';
 
 // publish_root_records ROOT_INPUTS_JSON ROOT_PLAN_JSON OUTPUT_DIR RELEASES_BUCKET: publishes the record
 // of each unit of a deployment from the completed result of its root, and writes the references to
 // OUTPUT_DIR/record-refs.json. ROOT_INPUTS_JSON is the evidence of prepare_root_inputs, and ROOT_PLAN_JSON is the
-// plan that the run applied. OUTPUT_DIR has broadcaster.json of deploy_l2_broadcaster. Owner-call receipts come
-// from the completed root state. Each unit takes upstream references from the records this run published, in this
-// order: bridge factory, bridges, channel, accounts, forwarding tables, name-core, features. A rerun publishes no
-// revision for a unit whose facts did not change.
+// plan that the run applied. Owner-call receipts come from the completed root state. The bridges take the reference
+// of the bridge factory that this run published. A rerun publishes no revision for a unit whose facts did not change.
 export async function publishRootRecords(args: string[]): Promise<void> {
   const [inputsFile, planFile, directory, bucket, ...extra] = args;
   requireValue(
@@ -127,7 +121,6 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       binding,
       txAmountCap: seed.txAmountCap,
       unit: unit('bridge', key),
-      rpc,
     };
     // A bridge with a revision is compared with it first. Its facts then come from the root result, with no proof
     // read again on the chain and no upload. The run verifies and publishes only a bridge that differs.
@@ -177,79 +170,8 @@ export async function publishRootRecords(args: string[]): Promise<void> {
     bridgeRefs[key] = await publishBridgeFacts(facts, bucket);
   }
 
-  const channelRef = selection.channelId
-    ? await publishChannel(
-        bucket,
-        selection.channelId,
-        unit('channel', 'main'),
-        readJson(path.join(out, 'broadcaster.json'), 'Broadcaster deployment'),
-      )
-    : undefined;
-  const accountsRef = selection.accountsId
-    ? publishAccounts(bucket, environment, selection.accountsId, evidence('accounts'), unit('accounts', 'main'))
-    : undefined;
-
-  const tableRefs: Record<string, CatalogRef> = {};
-  for (const key of Object.keys(selection.tableIds)) {
-    const rowTxHashes: Record<string, string> = {};
-    for (const [rowKey, value] of Object.entries(record(inputs.forwardingRows, 'forwarding rows'))) {
-      const row = record(value, `forwarding row ${rowKey}`);
-      if (row.table !== key) continue;
-      const hash = unit('forwardingRow', rowKey).call?.configure?.transactions.at(-1);
-      if (hash) rowTxHashes[stringField(row.bridge, 'row bridge')] = hash;
-    }
-    tableRefs[key] = await publishForwardingTable({
-      bucket,
-      environment,
-      sourceCommit,
-      evidence: evidence('forwardingTables', key),
-      owner: stringField(record(evidence('accounts').selection, 'accounts selection').owner, 'name owner', address),
-      bridges: bridgeRefs,
-      unit: unit('forwardingTable', key),
-      rowTxHashes,
-    });
-  }
-
-  // The preparation gives a name-core only with accounts, a channel and its forwarding table.
-  const coreTable = selection.core ? tableRefs[stringField(selection.core.forwardingTable, 'table key')] : undefined;
-  const coreRef = selection.core
-    ? await publishNameCore({
-        bucket,
-        environment,
-        sourceCommit,
-        evidence: evidence('nameCore'),
-        accounts: accountsRef!,
-        forwardingTable: coreTable!,
-        channel: channelRef!,
-        unit: unit('nameCore', 'main'),
-        row: key => unit('nameRow', key),
-      })
-    : undefined;
-
-  const featureRefs: Record<string, CatalogRef> = {};
-  for (const [key, id] of Object.entries(selection.featureIds)) {
-    const feature = evidence('features', key);
-    featureRefs[id] = publishFeature({
-      bucket,
-      environment,
-      sourceCommit,
-      evidence: feature,
-      rollup: stringField(factoryEvidence.rollup, 'rollup', address),
-      bridges: bridgeRefs,
-      unit: unit(stringField(record(feature.seed, `seed of feature ${key}`).project, 'feature project'), key),
-    });
-  }
-
-  // The names of the outputs of the root job. A unit that the deployment does not have gives no output.
-  const refs = {
-    bridge_factory_ref: factoryRef,
-    bridge_refs: bridgeRefs,
-    feature_refs: Object.keys(featureRefs).length > 0 ? featureRefs : undefined,
-    channel_ref: channelRef,
-    accounts_ref: accountsRef,
-    name_core_ref: coreRef,
-    forwarding_table_ref: coreTable,
-  };
+  // The names of the outputs of the root job.
+  const refs = { bridge_factory_ref: factoryRef, bridge_refs: bridgeRefs };
   writeJson(path.join(out, 'record-refs.json'), refs);
   console.log(JSON.stringify(refs, null, 2));
 }

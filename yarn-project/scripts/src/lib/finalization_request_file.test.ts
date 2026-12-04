@@ -11,7 +11,6 @@ import type { ChainDataSource } from '@oxide/oxide-client/chain_data_source.js';
 import type { WithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
 import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
 import { TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG } from '@oxide/oxide-lib/oxide_constants.gen.js';
-import { encodePlainWithdrawalPayload } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
 import { toOutboxWithdrawal } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
@@ -40,7 +39,7 @@ function withdrawal(): WithdrawalInTx {
       proverTip: 10n,
       randomness: Fr.random(),
       withdrawalSignature: { rHi: new Fr(1n), rLo: new Fr(2n), sHi: new Fr(3n), sLo: new Fr(4n) },
-      userPayload: encodePlainWithdrawalPayload({ recipient: EthAddress.fromNumber(5), relayerTip: 3n }),
+      userPayload: Buffer.alloc(64, 5),
     },
   };
 }

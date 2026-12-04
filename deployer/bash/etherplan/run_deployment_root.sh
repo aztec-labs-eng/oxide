@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # Plan or apply the Etherplan root of an environment (etherplan/deployment). The environment gives the workspace
 # and backend scope, so its current units share one state, one journal and one writer lock.
-# INPUTS_JSON is the evidence file of prepare_root_inputs: it names the variable file of the root and the owners.
-# The deployer deploys each contract. The Portal owner signs the calls of the role portalOwner, and the name owner
-# signs the calls of the role nameOwner. Etherplan pins the address of each role in the plan, and it signs nothing
-# with a key that has another address.
+# INPUTS_JSON is the evidence file of prepare_root_inputs: it names the variable file of the root and the owner.
+# The deployer deploys each contract. The Portal owner signs the calls of the role portalOwner. Etherplan pins the
+# address of the role in the plan, and it signs nothing with a key that has another address.
 set -euo pipefail
 
 usage() {
@@ -38,10 +37,7 @@ variables=(--var-file "$(jq -er '.varFile' "$inputs")")
 
 case "$phase" in
   plan)
-    # A deployment without name units has no call of the role nameOwner.
-    ETHERPLAN_NAMED_SIGNERS=$(jq -ce '
-      {portalOwner: .bridgeFactory.owner} +
-      (if .accounts then {nameOwner: .accounts.selection.owner} else {} end)' "$inputs")
+    ETHERPLAN_NAMED_SIGNERS=$(jq -ce '{portalOwner: .bridgeFactory.owner}' "$inputs")
     export ETHERPLAN_NAMED_SIGNERS
     exec bash deployer/bash/etherplan/run_etherplan.sh plan etherplan/deployment "$workspace" --pipeline \
       "${variables[@]}"
@@ -52,12 +48,10 @@ case "$phase" in
     key() { OWNER_KEYSTORE_JSON=$1 OWNER_KEYSTORE_PASSWORD=$2 bash deployer/bash/shared/decrypt_keystore.sh; }
     portal_owner_key=$(key "${PORTAL_OWNER_KEYSTORE_JSON:?PORTAL_OWNER_KEYSTORE_JSON is required}" \
       "${PORTAL_OWNER_KEYSTORE_PASSWORD:?PORTAL_OWNER_KEYSTORE_PASSWORD is required}")
-    name_owner_key=$(key "${NAME_OWNER_KEYSTORE_JSON:?NAME_OWNER_KEYSTORE_JSON is required}" \
-      "${NAME_OWNER_KEYSTORE_PASSWORD:?NAME_OWNER_KEYSTORE_PASSWORD is required}")
     if [[ ${GITHUB_ACTIONS:-} == true ]]; then
-      printf '::add-mask::%s\n' "$portal_owner_key" "$name_owner_key"
+      printf '::add-mask::%s\n' "$portal_owner_key"
     fi
-    NAMED_SIGNER_PRIVATE_KEYS=$(printf '{"portalOwner":"%s","nameOwner":"%s"}' "$portal_owner_key" "$name_owner_key")
+    NAMED_SIGNER_PRIVATE_KEYS=$(printf '{"portalOwner":"%s"}' "$portal_owner_key")
     export NAMED_SIGNER_PRIVATE_KEYS
     exec bash deployer/bash/etherplan/run_etherplan.sh apply etherplan/deployment "$workspace" --pipeline \
       "${variables[@]}"

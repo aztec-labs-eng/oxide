@@ -1,0 +1,15 @@
+{
+  "deployment": {
+    "underlyingAddress": "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599",
+    "underlyingCodeHash": "0x131ff5c755b710d543ea70fede2eb38e5d15b1456df0ae932ba12e2786f7e5df",
+    "rollupVersion": "2070860440",
+    "txAmountCap": "9000000",
+    "rate": "1852",
+    "globalLimit": "160010000"
+  },
+  "token": {
+    "name": "Oxide WBTC",
+    "symbol": "OXWBTC",
+    "decimals": 8
+  }
+}

@@ -1,4 +1,5 @@
 import { type SpawnSyncReturns, spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -62,6 +63,35 @@ export function cleanCommit(): string {
   const commit = output('git', ['rev-parse', 'HEAD']);
   requireValue(hex40.test(commit), 'cannot read source commit');
   return commit;
+}
+
+export function readJson(file: string, what: string): Record<string, unknown> {
+  return record(parseJson(readFileSync(file), what), what);
+}
+
+export function writeJson(file: string, value: unknown): void {
+  mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+}
+
+// Etherplan variables, one literal assignment per line. JSON literals are valid in the Etherplan HCL subset.
+export function ethpvars(values: Record<string, unknown>): string {
+  return (
+    Object.entries(values)
+      .filter(([, value]) => value !== undefined)
+      .map(([name, value]) => `${name} = ${JSON.stringify(value)}`)
+      .join('\n') + '\n'
+  );
+}
+
+export function liveCodeHash(at: string, rpcUrl: string): string {
+  return stringField(output('cast', ['codehash', at, '--rpc-url', rpcUrl]), `code hash for ${at}`, bytes32);
+}
+
+export function liveDecimals(at: string, rpcUrl: string): number {
+  return Number(
+    stringField(output('cast', ['call', at, 'decimals()(uint8)', '--rpc-url', rpcUrl]), `decimals of ${at}`, /^\d+$/),
+  );
 }
 
 export function parseJson(bytes: Buffer | string, name: string): unknown {

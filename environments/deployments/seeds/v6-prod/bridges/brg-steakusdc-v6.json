@@ -30,10 +30,5 @@
     "name": "Oxide steakUSDC",
     "symbol": "OXSTEAKUSDC",
     "decimals": 18
-  },
-  "claimFpc": {
-    "classId": "0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b",
-    "salt": "0x00fb748c9e864b882c875116c1fd3676d8d91770c8f205014e5820ea18717609",
-    "passwordHash": "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c"
   }
 }

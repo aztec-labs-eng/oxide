@@ -9,7 +9,7 @@ import {
 } from 'etherplan';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { type Hex, createPublicClient, getContractAddress, http } from 'viem';
+import { type Hex, createPublicClient, http } from 'viem';
 
 import { type L2Deployment, bridgeUnit } from '../bridge/bridge_receipt.js';
 import { publishLockedL2Token } from '../bridge/deploy_l2_token.js';
@@ -18,21 +18,23 @@ import { deploymentSeedSha256, readSeedDocument } from '../bridge/parse_bridge_s
 import { portalBinding, requirePortalCreation, verifyPortalCreation } from '../bridge/portal_binding.js';
 import { runBridgeFactory } from '../bridge/prepare_bridge_inputs.js';
 import { builtTokenArtifact, parseTokenImmutables, predictTokenInstance } from '../bridge/token_immutables.js';
-import { publishL2Broadcaster } from '../channel/deploy_l2_broadcaster.js';
-import { type FeaturePins, readFeaturePin, withPinFork } from '../feature/feature_pins.js';
 import {
   bytes32,
   cleanCommit,
+  ethpvars,
+  liveCodeHash,
+  liveDecimals,
   parseJson,
   record,
   requireIgnoredOutput,
   requireValue,
   run,
   stringField,
+  writeJson,
 } from '../lib/commands.js';
+import { withLocalAnvil } from '../lib/anvil.js';
 import { l1Rpc } from '../lib/l2.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
-import { ethpvars, liveCodeHash, writeJson } from '../names/common.js';
 import {
   prepareRootInputs,
   requireRootPredictions,
@@ -44,34 +46,19 @@ import {
 import { readRootState } from './root_result.js';
 
 const zeroHash = `0x${'00'.repeat(32)}`;
-const anvilKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
-const featureModules = ['across', 'cctp', 'swap', 'migration', 'multistep', 'sky'];
+// The first account of the default Anvil mnemonic. A local Anvil chain funds it.
+export const anvilKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
 
 // Compile the checked-in root with empty instance sets. This predicts only the factory, with the exact same
 // declarations, salts and inputs that the complete root uses. It is never planned or applied independently.
-export async function predictRootBindings(selectionValue: unknown, bucket: string, directory: string) {
-  const selected = rootSelection(selectionValue);
-  const factory = rootFactoryInputs(selected, bucket);
-  const common = factory.variables;
+export async function predictBridgeFactory(
+  common: ReturnType<typeof rootFactoryInputs>['variables'],
+  directory: string,
+) {
   const vars = path.join(directory, 'factory.ethpvars');
   writeFileSync(
     vars,
-    ethpvars({
-      ...common,
-      operationExecutorCodeHash: null,
-      bridges: {},
-      channels: {},
-      accounts: {},
-      forwardingTables: {},
-      nameCores: {},
-      nameRows: {},
-      acrossFeatures: {},
-      cctpFeatures: {},
-      swapFeatures: {},
-      migrationFeatures: {},
-      multistepFeatures: {},
-      skyFeatures: {},
-    }),
+    ethpvars({ ...common, bridges: {} }),
     { mode: 0o600 },
   );
   const { spec, resources } = await rootResources(vars);
@@ -94,6 +81,14 @@ export async function predictRootBindings(selectionValue: unknown, bucket: strin
     frozenDepositsVerifier: bridgeFactory.frozenDepositsVerifier!.address,
     unprocessedDepositVerifier: bridgeFactory.unprocessedDepositVerifier!.address,
   };
+  return { bridgeFactory, addresses };
+}
+
+export async function predictRootBindings(selectionValue: unknown, bucket: string, directory: string) {
+  const selected = rootSelection(selectionValue);
+  const factory = rootFactoryInputs(selected, bucket);
+  const common = factory.variables;
+  const { bridgeFactory, addresses } = await predictBridgeFactory(common, directory);
   if (factory.previous) {
     const fixed = {
       portalFactory: addresses.portalFactory,
@@ -129,14 +124,14 @@ export async function predictRootBindings(selectionValue: unknown, bucket: strin
     const document = readSeedDocument(selected.environment, id, selected.factoryId);
     const seed = document.deployment;
     requireValue(seed.rollupVersion === common.rollupVersion, `bridge ${id} serves another L2 than its factory`);
-    for (const [at, codeHash] of [
-      [seed.underlyingAddress, seed.underlyingCodeHash],
-      [seed.withdrawalPriceFeedAddress, seed.withdrawalPriceFeedCodeHash],
-    ])
-      requireValue(
-        liveCodeHash(at!, l1Rpc()).toLowerCase() === codeHash!.toLowerCase(),
-        `external ${at} differs from bridge ${id}'s seed`,
-      );
+    requireValue(
+      liveCodeHash(seed.underlyingAddress, l1Rpc()).toLowerCase() === seed.underlyingCodeHash.toLowerCase(),
+      `external ${seed.underlyingAddress} differs from bridge ${id}'s seed`,
+    );
+    requireValue(
+      liveDecimals(seed.underlyingAddress, l1Rpc()) === document.token.decimals,
+      `bridge ${id}'s L2 token decimals differ from its underlying ${seed.underlyingAddress}`,
+    );
     const predicted = portalBinding(addresses, seed);
     const immutables = parseTokenImmutables({
       portal: predicted.portal,
@@ -191,27 +186,13 @@ export async function predictRootBindings(selectionValue: unknown, bucket: strin
   return { selection: selected.selection, bridgeFactory, bridges, chainId: common.chainId, rollup: common.rollup };
 }
 
-type RootPins = { bridges: Record<string, { portalCodeHash: string }>; features: Record<string, FeaturePins> };
+type RootPins = { bridges: Record<string, { portalCodeHash: string }> };
 
 const same = (a: unknown, b: unknown) => String(a ?? null).toLowerCase() === String(b ?? null).toLowerCase();
 
-// The pin targets of the root: its Portals and its feature contracts with a pinned runtime.
-function pinTargets(spec: ParsedSpec, resources: PreparedResource[]) {
-  const instances = spec.modules!.instances;
-  const portals = instances.filter(item => item.path[0] === 'portal');
-  const features = instances.filter(item => featureModules.includes(String(item.path[0])));
-  const pinnedIds = features
-    .flatMap(item => Object.values(item.resources.contract ?? {}))
-    .filter(id =>
-      resources.some(item => item.id === id && item.kind === 'contract' && item.creationProofMode === 'pinned-runtime'),
-    );
-  return { portals, features, pinnedIds };
-}
-
-// The pins of a root whose pin targets are all retained. A target is retained when the completed root state has it
-// at the same address, with the same salt and initcode. A pinned parent must also have the same factory and the same
-// children of its constructor. Etherplan proved these code hashes when the apply completed, and its plan compares
-// the live code with them again. If one target is not retained, this gives no pins and the fork measures all.
+// The pins of a root whose Portals are all retained. A Portal is retained when the completed root state has it at the
+// same address. Etherplan proved its code hash when the apply completed, and its plan compares the live code with it
+// again. If one Portal is not retained, this gives no pins and the fork measures all.
 export function retainedRootPins(
   spec: ParsedSpec,
   resources: PreparedResource[],
@@ -219,77 +200,34 @@ export function retainedRootPins(
   chain: StateFile['chain'],
 ): RootPins | undefined {
   if (!state || state.chain.id !== chain.id || !same(state.chain.genesisHash, chain.genesisHash)) return undefined;
-  const { portals, features, pinnedIds } = pinTargets(spec, resources);
   const saved = state.resources as Record<string, StateFile['resources'][keyof StateFile['resources']] | undefined>;
-  const retained = (id: string) => {
+  const pins: RootPins = { bridges: {} };
+  for (const portal of spec.modules!.instances.filter(item => item.path[0] === 'portal')) {
+    const id = portal.resources.contract!.portal!;
     const resource = resources.find(item => item.id === id);
     const record = saved[id];
-    return resource?.kind === 'contract' &&
-      record?.codeHash &&
-      same(record.address, resource.address) &&
-      same(record.salt, resource.salt) &&
-      same(record.initcodeHash, resource.initcodeHash)
-      ? { resource, proof: record.creationProof, codeHash: record.codeHash.toLowerCase() }
-      : undefined;
-  };
-  const pins: RootPins = { bridges: {}, features: {} };
-  for (const portal of portals) {
-    const found = retained(portal.resources.contract!.portal!);
-    if (!found) return undefined;
-    pins.bridges[(portal.path[1] as { key: string }).key] = { portalCodeHash: found.codeHash };
-  }
-  for (const instance of features) {
-    const feature = (pins.features[(instance.path[1] as { key: string }).key] ??= {});
-    for (const [name, id] of Object.entries(instance.resources.contract ?? {})) {
-      if (!pinnedIds.includes(id)) continue;
-      const found = retained(id);
-      if (!found) return undefined;
-      const { resource, proof } = found;
-      const { salt, initcodeHash } = resource;
-      const declared = resource.createdCode ?? [];
-      if (
-        !salt ||
-        !initcodeHash ||
-        proof?.kind !== 'create2' ||
-        proof.method !== 'pinned-runtime' ||
-        !same(proof.factory.address, resource.factory?.address) ||
-        !same(proof.factory.codeHash, resource.factory?.codeHash) ||
-        proof.createdCode.length !== declared.length ||
-        !proof.createdCode.every(
-          (child, index) =>
-            child.getter === declared[index]!.getter &&
-            child.createNonce === declared[index]!.createNonce &&
-            same(child.address, getContractAddress({ from: resource.address, nonce: BigInt(child.createNonce) })),
-        )
-      )
-        return undefined;
-      feature[name] = {
-        address: resource.address,
-        salt,
-        initcodeHash,
-        codeHash: found.codeHash,
-        created: proof.createdCode.map(({ getter, createNonce, address, codeHash }) => ({
-          getter,
-          createNonce,
-          address: address.toLowerCase(),
-          codeHash: codeHash.toLowerCase(),
-        })),
-      };
-    }
+    if (
+      resource?.kind !== 'contract' ||
+      !record?.codeHash ||
+      !same(record.address, resource.address) ||
+      !same(record.salt, resource.salt) ||
+      !same(record.initcodeHash, resource.initcodeHash)
+    )
+      return undefined;
+    pins.bridges[(portal.path[1] as { key: string }).key] = { portalCodeHash: record.codeHash.toLowerCase() };
   }
   return pins;
 }
 
-// Execute only the prerequisites of Portals and pinned feature parents, on the throwaway chain. Etherplan supplies
-// resource resolution and execution order. It also verifies existing code before any measured hash becomes a pin.
+// Execute only the prerequisites of the Portals, on the throwaway chain. Etherplan supplies resource resolution and
+// execution order. It also verifies existing code before any measured hash becomes a pin.
 export async function measureRootPins(
   spec: ParsedSpec,
   resources: PreparedResource[],
   owner: string,
   rpc: string,
 ): Promise<RootPins> {
-  const { portals, features, pinnedIds } = pinTargets(spec, resources);
-  const targets = [...portals.map(item => item.resources.contract!.portal!), ...pinnedIds];
+  const portals = spec.modules!.instances.filter(item => item.path[0] === 'portal');
   const required = new Set<string>();
   const include = (id: string) => {
     if (required.has(id)) return;
@@ -298,7 +236,7 @@ export async function measureRootPins(
     required.add(id);
     resource.dependencies.forEach(include);
   };
-  targets.forEach(include);
+  portals.forEach(item => include(item.resources.contract!.portal!));
   const ordered = executionWaves(resources.map(item => ({ ...item, action: 'verify' as const })));
   requireValue(ordered.deferred.length === 0, 'root pin prerequisites cannot be ordered');
   // Etherplan and the deployer pin different viem versions; their public RPC methods have the same wire contract.
@@ -306,8 +244,7 @@ export async function measureRootPins(
   const cast = (args: string[]) => run('cast', [...args, '--rpc-url', rpc]).stdout.trim();
   cast(['rpc', 'anvil_impersonateAccount', owner]);
   cast(['rpc', 'anvil_setBalance', owner, '0x56bc75e2d63100000']);
-  const pins: Record<string, FeaturePins> = {};
-  const bridges: Record<string, { portalCodeHash: string }> = {};
+  const bridges: RootPins['bridges'] = {};
   for (const id of ordered.waves.flat().filter(id => required.has(id))) {
     let resource = resources.find(item => item.id === id)!;
     let transactionHash: `0x${string}` | undefined;
@@ -349,27 +286,7 @@ export async function measureRootPins(
           bytes32,
         ) as `0x${string}`;
       }
-      if (pinnedIds.includes(resource.id)) {
-        requireValue(resource.salt && resource.initcodeHash, `${id} has no CREATE2 identity`);
-        const pin = readFeaturePin(
-          rpc,
-          { address: resource.address, salt: resource.salt, initcodeHash: resource.initcodeHash },
-          resource.createdCode ?? [],
-        );
-        const instance = features.find(item => Object.values(item.resources.contract ?? {}).includes(resource.id))!;
-        const key = (instance.path[1] as { key: string }).key;
-        const name = Object.entries(instance.resources.contract!).find(([, id]) => id === resource.id)![0];
-        (pins[key] ??= {})[name] = pin;
-        resource = {
-          ...resource,
-          expectedCodeHash: pin.codeHash as `0x${string}`,
-          createdCode: pin.created.map(item => ({
-            ...item,
-            address: item.address as `0x${string}`,
-            codeHash: item.codeHash as `0x${string}`,
-          })),
-        };
-      } else if (resource.createdBy) {
+      if (resource.createdBy) {
         const portal = portals.find(item => item.resources.contract?.portal === id)!;
         const key = (portal.path[1] as { key: string }).key;
         const portalCodeHash = liveCodeHash(resource.address, rpc);
@@ -377,17 +294,10 @@ export async function measureRootPins(
         resource = { ...resource, expectedCodeHash: portalCodeHash as `0x${string}` };
       }
     }
-    const verified = await verifyResource(
-      resource,
-      client,
-      resource.kind === 'contract' && resource.creationProofMode === 'pinned-runtime'
-        ? { simulate: false }
-        : { transactionHash },
-    );
+    const verified = await verifyResource(resource, client, { transactionHash });
     requireValue(verified.status === 'verified', `${id} failed local pin verification: ${JSON.stringify(verified)}`);
   }
-  for (const instance of features) pins[(instance.path[1] as { key: string }).key] ??= {};
-  return { bridges, features: pins };
+  return { bridges };
 }
 
 // predict_root_bindings SELECTION_JSON OUTPUT_DIR RELEASES_BUCKET. The output gives deploy_l2_token its immutable
@@ -422,8 +332,8 @@ async function writeRootPredictions(selectionFile: string, directory: string, bu
 }
 
 // publish_root_l2 SELECTION_JSON OUTPUT_DIR RELEASES_BUCKET: predict_root_bindings, then the locked L2 token of each
-// bridge and the Broadcaster of the channel, in one process. It writes predictions.json, l2-results.json with the
-// token of each bridge key, and broadcaster.json. A bridge that has a revision keeps the token of that revision.
+// bridge, in one process. It writes predictions.json and l2-results.json with the token of each bridge key. A bridge
+// that has a revision keeps the token of that revision.
 export async function publishRootL2(args: string[]): Promise<void> {
   const [selectionFile, directory, bucket, ...extra] = args;
   requireValue(
@@ -443,10 +353,6 @@ export async function publishRootL2(args: string[]): Promise<void> {
     });
   }
   writeJson(path.join(out, 'l2-results.json'), results);
-  const channel = predicted.selection.channel;
-  if (channel != null) {
-    writeJson(path.join(out, 'broadcaster.json'), await publishL2Broadcaster(stringField(channel, 'channel ID')));
-  }
   console.log(JSON.stringify({ l2ResultsFile: path.join(out, 'l2-results.json') }));
 }
 
@@ -496,7 +402,7 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
       if (result.txHash !== undefined) l2Deployment.txHash = stringField(result.txHash, 'L2 transaction', bytes32);
       bridges[key] = { ...bridge, portalCodeHash: zeroHash, l2Deployment };
     }
-    const bindings = { bridgeFactory: predicted.bridgeFactory, bridges, features: {} as Record<string, FeaturePins> };
+    const bindings = { bridgeFactory: predicted.bridgeFactory, bridges };
     const prepared = await rootInputs(selection, bindings, bucket);
     const vars = path.join(temporary, 'root.ethpvars');
     writeFileSync(vars, ethpvars(prepared.variables), { mode: 0o600 });
@@ -507,12 +413,11 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
     console.error(retained ? 'Root pins come from the completed root state' : 'Root pins are measured on a fork');
     const measured =
       retained ??
-      (await withPinFork(l1Rpc(), rpc =>
+      (await withLocalAnvil(l1Rpc(), rpc =>
         measureRootPins(spec, resources, String(prepared.variables.portalOwner), rpc),
       ));
     for (const [key, pin] of Object.entries(measured.bridges))
       Object.assign(bridges[key]!, pin, { checkpoint: prepared.evidence.bridges[key]!.checkpoint });
-    bindings.features = measured.features;
     requireRootPredictions(spec, resources, bindings, prepared.common);
     writeJson(path.join(out, 'bindings.json'), { ...bindings, sourceCommit });
     writeJson(path.join(out, 'predictions.json'), { ...predicted, sourceCommit });
