@@ -81,13 +81,6 @@
 #####################################################
 
 #####################################################
-# Subsidies
-#
-/l1-contracts/src/periphery/*Subsidy.sol @nchamo @benesjan
-/l1-contracts/test/periphery/*Subsidy* @nchamo @benesjan
-#####################################################
-
-#####################################################
 # Passkey
 #
 /noir-projects/passkey_test_account_contract/ @madztheo @porco-rosso-j
