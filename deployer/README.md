@@ -18,6 +18,7 @@ for what you need to do.
 ## Deploy
 
 - [Runbook: deploy Oxide](docs/runbook-deploy-oxide.md): run the deployment and check the manifests.
+- [Nightly deployment](docs/nightly-deployment.md): deploy an environment every night from a branch, with fixed unit IDs.
 - [Local bridges](docs/local-bridges.md): deploy the bridges on a local Aztec network, for example for the wallet sandbox.
 
 ## Change and fix
