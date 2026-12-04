@@ -52,11 +52,9 @@ const TARGETS = {
   NitroValidator: { root: FOUNDRY_OUT, rel: 'NitroValidator.sol/NitroValidator.json' },
   TeeRegistry: { root: FOUNDRY_OUT, rel: 'TeeRegistry.sol/TeeRegistry.json' },
   PortalFactory: { root: FOUNDRY_OUT, rel: 'PortalFactory.sol/PortalFactory.json' },
-  VerifiedOxidePortal: { root: FOUNDRY_OUT, rel: 'VerifiedOxidePortal.sol/VerifiedOxidePortal.json' },
-  VerifiedPortalFactory: { root: FOUNDRY_OUT, rel: 'VerifiedPortalFactory.sol/VerifiedPortalFactory.json' },
   // Test-only rollup stand-in — e2e adds it to the Aztec registry so the real rollup stops being canonical.
   MockRollup: { root: FOUNDRY_OUT, rel: 'MockRollup.sol/MockRollup.json' },
-  // Test-only depositor: it authorizes a deposit on a verified portal and deposits in one call.
+  // Test-only depositor: it authorizes a deposit on the portal and deposits in one call.
   TestDepositor: { root: FOUNDRY_OUT, rel: 'TestDepositor.sol/TestDepositor.json' },
 };
 

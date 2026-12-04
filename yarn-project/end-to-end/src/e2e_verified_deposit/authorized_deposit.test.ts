@@ -4,7 +4,7 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import type { PrivateCallExecutionResult, TxHash } from '@aztec-labs/stdlib/tx';
 
-import { type DepositEvent, VerifiedOxidePortalAbi } from '@oxide/l1-contracts';
+import { type DepositEvent, OxidePortalAbi } from '@oxide/l1-contracts';
 import { type AuthorizationWitness, computeAuthorizationWitness } from '@oxide/oxide-client/authorization_witness.js';
 import { authorizationWitnessToAbi, authorize } from '@oxide/oxide-client/verified_deposit.js';
 import { type DepositAuthorization, authorizationLeaf } from '@oxide/oxide-lib/authorization.js';
@@ -16,20 +16,28 @@ import { PortalFactory, TX_AMOUNT_CAP } from '../test_utils/portal/portal_factor
 import {
   VERIFIED_TIER,
   VERIFIED_TIER_LIMIT,
-  type VerifiedPortal,
+  type VerifiedDeposit,
   deployTestDepositor,
-  deployVerifiedPortal,
+  deployVerifiedDeposit,
   depositThroughTestDepositor,
-} from '../test_utils/portal/verified_portal.js';
+} from '../test_utils/portal/verified_deposit.js';
 import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 
-// The rollup boot and the deploys of two portals exceed the default budget on 2-core CI runners.
+// The rollup boot and the deploy of the portal exceed the default budget on 2-core CI runners.
 const TIMEOUT = 1_200_000;
 
 const DAY = 24n * 60n * 60n;
 
 // A deposit of three parts. It is above the per-transaction cap of the portal and below the limit of the tier.
 const DEPOSIT_AMOUNT = 3n * TX_AMOUNT_CAP;
+
+// The smallest amount that the bucket gate refuses. A deposit of this amount passes only with an authorization.
+const ABOVE_TX_CAP = TX_AMOUNT_CAP + 1n;
+
+// The amounts of one authorized deposit and one deposit with no authorization to the same account. Their sum is at most
+// the maximum note size, so one transfer of the sum spends a note of each.
+const AUTHORIZED_AMOUNT = 300n;
+const UNAUTHORIZED_AMOUNT = 200n;
 
 // The L1 recipient of the withdrawal. No other case pays this address.
 const L1_RECIPIENT = EthAddress.fromString(`0x${'a11ce'.padStart(40, '0')}`);
@@ -38,7 +46,7 @@ const L1_RECIPIENT = EthAddress.fromString(`0x${'a11ce'.padStart(40, '0')}`);
 const OTHER_PORTALS = [1, 2, 3].map(i => EthAddress.fromString(`0x${`a${i}`.padStart(40, '0')}`));
 
 // A second tier on the policy of `VERIFIED_TIER`. Its limit equals that of `VERIFIED_TIER` at the first other portal,
-// and is higher at the verified portal.
+// and is higher at the portal of the suite.
 const HELD_TIER = 1;
 
 /** An authorization that Alice sent, and the transaction that sent it. */
@@ -47,11 +55,11 @@ interface SentAuthorization {
   txHash: TxHash;
 }
 
-// The cases share one verified portal and run in declaration order. The cases before the proof use a checkpoint log
+// The cases share one portal and run in declaration order. The cases before the proof use a checkpoint log
 // witness. The proof moves the proven tip, and the later cases use an Outbox witness.
 describe('authorize on Aztec -> deposit on L1 -> store, spend and withdraw', () => {
   let rollupSetup: RollupSetup;
-  let verified: VerifiedPortal;
+  let verified: VerifiedDeposit;
   let alice: AztecAddress;
   let bob: AztecAddress;
   let l1Sender: EthAddress;
@@ -77,7 +85,7 @@ describe('authorize on Aztec -> deposit on L1 -> store, spend and withdraw', () 
   const leafOf = (authorization: DepositAuthorization) =>
     authorizationLeaf(verified.authorizationDomain, authorization);
 
-  /** Alice authorizes `depositor` at the verified portal. */
+  /** Alice authorizes `depositor` at the portal. */
   const authorizeDepositor = (depositor: EthAddress, authorizationDeadline = deadline) =>
     authorize(
       verified.depositAuth,
@@ -126,12 +134,11 @@ describe('authorize on Aztec -> deposit on L1 -> store, spend and withdraw', () 
     [alice, bob] = rollupSetup.context.accounts;
     l1Sender = EthAddress.fromString(l1Client().account.address);
 
-    // The base portal registers the TEE signer of the version. The verified portal is the second portal of the
-    // version, and the same signer signs for it.
-    const factory = new PortalFactory(rollupSetup);
-    const base = await factory.deployPortal();
-    // The `TestDepositor` makes two deposits of `DEPOSIT_AMOUNT` and some deposits of 1 unit.
-    verified = await deployVerifiedPortal(factory, base, { owner: alice, mintAmount: 3n * DEPOSIT_AMOUNT });
+    // The `TestDepositor` makes two deposits of `DEPOSIT_AMOUNT` and some small deposits.
+    verified = await deployVerifiedDeposit(new PortalFactory(rollupSetup), {
+      owner: alice,
+      mintAmount: 3n * DEPOSIT_AMOUNT,
+    });
 
     // Limits at more portal addresses, for the cases that authorize several portals in one transaction.
     const { depositAuth, credentials } = verified;
@@ -211,6 +218,34 @@ describe('authorize on Aztec -> deposit on L1 -> store, spend and withdraw', () 
     expect(await portal.getPrivateBalance(bob)).toBe(DEPOSIT_AMOUNT);
   });
 
+  it('the account holds an authorized deposit and a deposit with no authorization in one balance, and spends both in one transaction', async () => {
+    const { portal } = verified;
+    const {
+      parts: [authorized],
+    } = await authorizeAndDeposit({ witness: await witnessOf(sent), amount: AUTHORIZED_AMOUNT });
+
+    // The L1 account of the suite deposits with no authorization, so the bucket gate takes the deposit.
+    await l1Client().waitForTransactionReceipt({
+      hash: await portal.token.write.mint([l1Sender.toString(), UNAUTHORIZED_AMOUNT]),
+    });
+    await l1Client().waitForTransactionReceipt({
+      hash: await portal.token.write.approve([portal.portal.address.toString(), UNAUTHORIZED_AMOUNT]),
+    });
+    const unauthorized = await portal.depositFor(alice, UNAUTHORIZED_AMOUNT);
+
+    await rollupSetup.makeInboxMessageConsumable(authorized.messageKey, unauthorized.messageKey);
+    await portal.storeDeposit(alice, authorized.amount, salt, authorized.leafIndex);
+    await portal.store(unauthorized);
+    expect(await portal.getPrivateBalance(alice)).toBe(AUTHORIZED_AMOUNT + UNAUTHORIZED_AMOUNT);
+
+    const bobBalanceBefore = await portal.getPrivateBalance(bob);
+    const result = await portal.transferOps(alice, bob, AUTHORIZED_AMOUNT + UNAUTHORIZED_AMOUNT).submit(alice);
+
+    expect(result.tokenOperation.deposits).toHaveLength(2);
+    expect(await portal.getPrivateBalance(alice)).toBe(0n);
+    expect(await portal.getPrivateBalance(bob)).toBe(bobBalanceBefore + AUTHORIZED_AMOUNT + UNAUTHORIZED_AMOUNT);
+  });
+
   it('the authorization message in the transaction effect is the leaf of the TypeScript encoder', async () => {
     const txEffect = await rollupSetup.context.aztecNode.getTxEffect(sent.txHash);
 
@@ -240,26 +275,28 @@ describe('authorize on Aztec -> deposit on L1 -> store, spend and withdraw', () 
 
   describe('a depositor that is an account', () => {
     // The L1 account of the suite holds the token and approves the portal, so only the missing authorization can fail
-    // its deposit.
+    // its deposit. Above the per-transaction cap, a deposit passes only with an authorization.
     const depositFromAccount = () =>
       l1Client().simulateContract({
         address: verified.portal.portal.address.toString(),
-        abi: VerifiedOxidePortalAbi,
+        abi: OxidePortalAbi,
         functionName: 'deposit',
-        args: [sent.authorization.recipientCommitment.toString(), 1n],
+        args: [sent.authorization.recipientCommitment.toString(), ABOVE_TX_CAP],
         account: l1Client().account,
       });
 
     beforeAll(async () => {
       const { token, portal } = verified.portal;
-      await l1Client().waitForTransactionReceipt({ hash: await token.write.mint([l1Sender.toString(), 1n]) });
       await l1Client().waitForTransactionReceipt({
-        hash: await token.write.approve([portal.address.toString(), 1n]),
+        hash: await token.write.mint([l1Sender.toString(), ABOVE_TX_CAP]),
+      });
+      await l1Client().waitForTransactionReceipt({
+        hash: await token.write.approve([portal.address.toString(), ABOVE_TX_CAP]),
       });
     });
 
-    it('the portal rejects a deposit with no authorization', async () => {
-      await expect(depositFromAccount()).rejects.toThrow(/VerifiedPortal__AmountAboveCap/);
+    it('the portal rejects a deposit above the per-transaction cap with no authorization', async () => {
+      await expect(depositFromAccount()).rejects.toThrow(/Caps__TxLimitSurpassed/);
     });
 
     it('the cap that authorizeDeposit keeps does not last after its transaction', async () => {
@@ -268,7 +305,7 @@ describe('authorize on Aztec -> deposit on L1 -> store, spend and withdraw', () 
 
       const hash = await l1Client().writeContract({
         address: verified.portal.portal.address.toString(),
-        abi: VerifiedOxidePortalAbi,
+        abi: OxidePortalAbi,
         functionName: 'authorizeDeposit',
         args: [
           own.authorization.recipientCommitment.toString(),
@@ -279,7 +316,7 @@ describe('authorize on Aztec -> deposit on L1 -> store, spend and withdraw', () 
       });
       expect((await l1Client().waitForTransactionReceipt({ hash })).status).toBe('success');
 
-      await expect(depositFromAccount()).rejects.toThrow(/VerifiedPortal__AmountAboveCap/);
+      await expect(depositFromAccount()).rejects.toThrow(/Caps__TxLimitSurpassed/);
     });
   });
 
@@ -298,7 +335,7 @@ describe('authorize on Aztec -> deposit on L1 -> store, spend and withdraw', () 
       .send({ from: alice });
 
     // One message for each portal, in order. The held tier allows each limit, and each message has the limit of the
-    // requested tier: equal to that of the held tier at the first portal, lower at the verified portal.
+    // requested tier: equal to that of the held tier at the first portal, lower at the portal of the suite.
     const otherLeaf = authorizationLeaf(
       { ...verified.authorizationDomain, l1Portal: OTHER_PORTALS[0] },
       { ...sent.authorization, maxAmount: TX_AMOUNT_CAP },
@@ -372,11 +409,11 @@ describe('authorize on Aztec -> deposit on L1 -> store, spend and withdraw', () 
     expect(await l1Timestamp()).toBeGreaterThan(shortDeadline);
 
     await expect(authorizeAndDeposit({ authorization: expiring.authorization, witness, amount: 1n })).rejects.toThrow(
-      /VerifiedPortal__AuthorizationExpired/,
+      /OxidePortal__AuthorizationExpired/,
     );
   });
 
-  it('the account withdraws from the verified L2 token through the verified portal', async () => {
+  it('the account withdraws the funds of an authorized deposit', async () => {
     const { portal } = verified;
     const [part] = secondDepositParts;
     await rollupSetup.makeInboxMessageConsumable(part.messageKey);

@@ -1,6 +1,5 @@
-// A verified portal next to a base portal of the same version. The two portals share the TeeRegistry, the refund
-// verifiers, the underlying token and the registered TEE signer of the version. The verified portal has its own L2
-// token, a `DepositAuth` contract with a stub credentials contract behind tier 0, and a `TestDepositor`.
+// A portal that takes authorized deposits: a `DepositAuth` contract with a stub credentials contract behind tier 0, the
+// portal that names this `DepositAuth`, and a `TestDepositor` that authorizes and deposits in one L1 call.
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { deployL1Contract } from '@aztec-labs/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
@@ -8,11 +7,11 @@ import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import {
   type DepositEvent,
+  OxidePortalAbi,
   OxidePortalContract,
   RollupCheckpointLog,
   TestDepositorAbi,
   TestDepositorBytecode,
-  VerifiedOxidePortalAbi,
   type WriteOptions,
 } from '@oxide/l1-contracts';
 import { writeWithGasLimit } from '@oxide/l1-contracts/write_receipt.js';
@@ -30,16 +29,16 @@ import { type PortalFactory, TX_AMOUNT_CAP } from './portal_factory.js';
 /** The tier that the fixture adds. Its policy is policy 0 of the stub credentials contract. */
 export const VERIFIED_TIER = 0;
 
-/** The limit of {@link VERIFIED_TIER} at the verified portal: the largest amount of one deposit. */
+/** The limit of {@link VERIFIED_TIER} at the portal: the largest amount of one authorized deposit. */
 export const VERIFIED_TIER_LIMIT = 4n * TX_AMOUNT_CAP;
 
-export interface VerifiedPortal {
-  /** The operations and the balances of the verified portal and its L2 token. */
+export interface VerifiedDeposit {
+  /** The operations and the balances of the portal and its L2 token. */
   portal: Portal;
   /** Gives a credential to its caller. No proof is checked. */
   credentials: StubCredentialsContract;
   depositAuth: DepositAuthContract;
-  /** The sender, the recipient and the network of an authorization message to the verified portal. */
+  /** The sender, the recipient and the network of an authorization message to the portal. */
   authorizationDomain: DepositAuthorizationDomain;
   /** The depositor that authorizes a deposit and deposits in one L1 call. It holds the minted tokens. */
   testDepositor: EthAddress;
@@ -59,7 +58,7 @@ export async function deployTestDepositor(
 }
 
 // The portal's errors pass through `TestDepositor`. With them in the ABI, viem names the error of a revert.
-const TEST_DEPOSITOR_ABI = [...TestDepositorAbi, ...VerifiedOxidePortalAbi.filter(item => item.type === 'error')];
+const TEST_DEPOSITOR_ABI = [...TestDepositorAbi, ...OxidePortalAbi.filter(item => item.type === 'error')];
 
 /**
  * Authorizes a deposit with `authorization` and deposits `amount` in one L1 transaction, through a `TestDepositor`.
@@ -109,17 +108,17 @@ export async function depositThroughTestDepositor(
 }
 
 /**
- * Deploys a verified portal into the version of `base`, a portal that `factory` deployed.
+ * Deploys a portal that takes authorized deposits, through `factory`.
  *
  * - On Aztec: the stub credentials contract, `DepositAuth` with `owner` as its owner, and tier {@link VERIFIED_TIER}
  *   with the limit {@link VERIFIED_TIER_LIMIT} at the portal.
- * - On L1: the portal for the underlying token of `base`, and a `TestDepositor` that holds `mintAmount` of that token.
+ * - On L1: the portal that names this `DepositAuth`, and a `TestDepositor` that holds `mintAmount` of the portal's
+ *   underlying token.
  */
-export async function deployVerifiedPortal(
+export async function deployVerifiedDeposit(
   factory: PortalFactory,
-  base: Portal,
   { owner, mintAmount }: { owner: AztecAddress; mintAmount: bigint },
-): Promise<VerifiedPortal> {
+): Promise<VerifiedDeposit> {
   const { rollupSetup } = factory;
   const { logger, wallet, deployL1ContractsValues } = rollupSetup.context;
   const { l1Client, l1ContractAddresses, rollupVersion } = deployL1ContractsValues;
@@ -130,7 +129,7 @@ export async function deployVerifiedPortal(
   // eslint-disable-next-line camelcase
   await depositAuth.methods.add_tier({ credentials: credentials.address, policy_id: 0 }).send({ from: owner });
 
-  const portal = await factory.deployVerifiedPortal(base, { depositAuth: depositAuth.address, owner });
+  const portal = await factory.deployPortal({ depositAuth: depositAuth.address });
   const l1Portal = portal.portal.address;
   await depositAuth.methods.set_limit(VERIFIED_TIER, l1Portal, VERIFIED_TIER_LIMIT).send({ from: owner });
 
@@ -144,7 +143,7 @@ export async function deployVerifiedPortal(
       l1ChainId: BigInt(l1Client.chain.id),
       rollupVersion: BigInt(rollupVersion),
     },
-    testDepositor: await deployTestDepositor(l1Client, base.token, mintAmount),
+    testDepositor: await deployTestDepositor(l1Client, portal.token, mintAmount),
     checkpointLog: new RollupCheckpointLog(l1Client, l1ContractAddresses.rollupAddress.toString()),
   };
 }
