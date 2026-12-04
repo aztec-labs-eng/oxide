@@ -5,7 +5,7 @@ import { parseUnitId } from '../lib/unit_id.js';
 import { type Store, readCurrent } from '../lib/unit_record.js';
 import { bridgeUnit } from './bridge_receipt.js';
 import { localNetwork, recordedL2Token, verifyCheckpointedL2Token } from './check_checkpointed_l2_token.js';
-import { deploymentSeedSha256, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
+import { type BridgeSeedDocument, deploymentSeedSha256, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
 import { noDepositAuth, portalParameters, portalVariables } from './portal_binding.js';
 import { builtTokenArtifact, parseTokenImmutables, predictTokenInstance } from './token_immutables.js';
 
@@ -65,15 +65,7 @@ export async function bridgeInputs(
     { token: l2Token, classId, immutables, chainId: String(common.chainId), rollup: common.rollup },
     localNetwork(),
   );
-  const { depositAuth } = portalParameters(seed, factoryDepositAuth);
-  const depositLimit =
-    portalInputs.depositLimit === undefined
-      ? undefined
-      : stringField(portalInputs.depositLimit, `${id} deposit limit`, /^[1-9][0-9]*$/);
-  requireValue(
-    depositLimit === document.verification?.depositLimit,
-    `the deposit limit of ${id} on the L2 differs from its seed`,
-  );
+  const l2Evidence = bridgeL2Evidence(id, document, portalInputs, factoryDepositAuth);
   const seedSha256 = deploymentSeedSha256(document);
   const current = readCurrent(store, bridgeUnit, id);
   if (current) {
@@ -97,8 +89,30 @@ export async function bridgeInputs(
       token: document.token,
       l2Deployment,
       checkpoint,
-      ...(depositAuth === noDepositAuth ? {} : { depositAuth }),
-      ...(depositLimit === undefined ? {} : { depositLimit }),
+      ...l2Evidence,
     },
+  };
+}
+
+// The DepositAuth that the Portal of a bridge names, and the deposit limit that the L2 step read into its binding, as
+// the bridge evidence keeps them: each is absent when the bridge has none. The limit must be the limit of the seed.
+export function bridgeL2Evidence(
+  id: string,
+  document: BridgeSeedDocument,
+  binding: Record<string, unknown>,
+  factoryDepositAuth: string | undefined,
+) {
+  const { depositAuth } = portalParameters(document.deployment, factoryDepositAuth);
+  const depositLimit =
+    binding.depositLimit === undefined
+      ? undefined
+      : stringField(binding.depositLimit, `${id} deposit limit`, /^[1-9][0-9]*$/);
+  requireValue(
+    depositLimit === document.verification?.depositLimit,
+    `the deposit limit of ${id} on the L2 differs from its seed`,
+  );
+  return {
+    ...(depositAuth === noDepositAuth ? {} : { depositAuth }),
+    ...(depositLimit === undefined ? {} : { depositLimit }),
   };
 }

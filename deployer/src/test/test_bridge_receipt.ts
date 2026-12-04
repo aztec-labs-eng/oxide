@@ -6,10 +6,23 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { bridgeUnit } from '../bridge/bridge_receipt.js';
-import { deploymentSeedBytes, readSeedDocument } from '../bridge/parse_bridge_seed.js';
-import { bridgeFactoryUnit } from '../bridge_factory/bridge_factory_receipt.js';
+import { bridgeFacts, bridgeUnit } from '../bridge/bridge_receipt.js';
+import {
+  deploymentSeedBytes,
+  deploymentSeedSha256,
+  parseSeedFile,
+  readSeedDocument,
+  withBridgeFactory,
+} from '../bridge/parse_bridge_seed.js';
+import { bridgeL2Evidence } from '../bridge/prepare_bridge_inputs.js';
+import { bridgeFactoryFacts, bridgeFactoryUnit } from '../bridge_factory/bridge_factory_receipt.js';
+import {
+  bridgeFactorySeedBytes,
+  parseBridgeFactorySeedDocument,
+} from '../bridge_factory/parse_bridge_factory_seed.js';
+import { parseRootL2Results, rootBindings, rootL2Results } from '../deployment/prepare_root_bindings.js';
 import { root } from '../lib/commands.js';
+import { pcr0Hash } from '../lib/release_schema.js';
 import { canonicalSha256 } from '../lib/unit_record.js';
 import {
   addBridgeFactory,
@@ -18,15 +31,23 @@ import {
   dependsOn,
   fakeAws,
   gadgetBridgeFields,
+  hostPcr0,
   hostRelease,
   l2,
+  limitedBridge,
+  verifiedFactory,
 } from './fixtures.js';
 
+type Json = Record<string, unknown>;
+
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
+// Publishes the facts of a bridge, or of a bridge factory when the third argument is "bridgeFactory".
 const publishScript = `
 import { readFileSync } from 'node:fs';
 import { publishBridgeFacts } from ${JSON.stringify(new URL('../bridge/bridge_receipt.js', import.meta.url).href)};
-console.log(JSON.stringify(await publishBridgeFacts(JSON.parse(readFileSync(process.argv[1], 'utf8')), process.argv[2])));
+import { publishBridgeFactoryFacts } from ${JSON.stringify(new URL('../bridge_factory/bridge_factory_receipt.js', import.meta.url).href)};
+const publish = process.argv[3] === 'bridgeFactory' ? publishBridgeFactoryFacts : publishBridgeFacts;
+console.log(JSON.stringify(await publish(JSON.parse(readFileSync(process.argv[1], 'utf8')), process.argv[2])));
 process.exit(0);
 `;
 
@@ -38,6 +59,14 @@ const seedDirectory = path.join(root, 'environments/deployments/seeds/dev/bridge
 const fixtureSeeds = mkdtempSync(path.join(os.tmpdir(), 'oxide-bridge-receipt-seeds-'));
 cpSync(path.join(root, 'environments/deployments/seeds'), fixtureSeeds, { recursive: true });
 copyFileSync(path.join(seedDirectory, 'example.json'), path.join(fixtureSeeds, 'dev/bridges/brg-v1.json'));
+// The bridge factory bfc-vf1 has L2 contracts, and its bridge brg-vl1 has a deposit limit at its Portal.
+const verifiedFactorySeed = { deployment: { rollupVersion: l2.rollupVersion, ...verifiedFactory.seed } };
+writeFileSync(path.join(fixtureSeeds, 'dev/bridge-factories/bfc-vf1.json'), JSON.stringify(verifiedFactorySeed));
+const limitedSeed = {
+  ...JSON.parse(readFileSync(path.join(seedDirectory, 'example.json'), 'utf8')),
+  verification: { depositLimit: limitedBridge.depositLimit },
+};
+writeFileSync(path.join(fixtureSeeds, 'dev/bridges/brg-vl1.json'), JSON.stringify(limitedSeed));
 after(() => rmSync(fixtureSeeds, { recursive: true, force: true }));
 const fakeGit = `#!/usr/bin/env node
 const command = process.argv[2];
@@ -67,7 +96,8 @@ function fixture(t: { after(fn: () => void): void }) {
     deploymentSeedBytes(readSeedDocument('dev', 'example', 'bfc-v1')),
   );
   const hostRef = catalog.add('deployments/host/enc-test', hostRelease('enc-test'));
-  const factory = () => addBridgeFactory(catalog, 'bfc-v1', hostRef);
+  const factory = ({ record, seed }: { record?: Json; seed?: Json } = {}) =>
+    addBridgeFactory(catalog, 'bfc-v1', hostRef, record, seed);
   const objects = () => catalog.keys();
   const stored = (key: string): Record<string, unknown> => catalog.read(key);
   const invoke = (command: string, args: string[], commit: string, dirty = false) =>
@@ -91,6 +121,10 @@ function fixture(t: { after(fn: () => void): void }) {
   const publish = (value: unknown, commit: string, dirty = false) => {
     writeFileSync(candidate, JSON.stringify(value));
     return invoke('publish', [candidate, bucket], commit, dirty);
+  };
+  const publishFactory = (value: unknown, commit: string) => {
+    writeFileSync(candidate, JSON.stringify(value));
+    return invoke('publish', [candidate, bucket, 'bridgeFactory'], commit);
   };
   const receipt = {
     stage: 'verified',
@@ -149,7 +183,7 @@ function fixture(t: { after(fn: () => void): void }) {
     workspace: 'dev',
     l2Deployment: { ...receipt.l2Deployment, action: 'reused', txHash: undefined },
   };
-  return { catalog, output, objects, stored, invoke, publish, receipt, rerun, factory };
+  return { catalog, output, objects, stored, invoke, publish, publishFactory, receipt, rerun, factory, hostRef };
 }
 
 test('a bridge publishes its first bridge revision once and reruns reuse it', t => {
@@ -410,19 +444,120 @@ test('a bridge published while the ClaimFPC was fixed keeps its first ClaimFPC i
 
 test('a deposit limit set after the first run publishes a revision of the same bridge', t => {
   const { stored, publish, receipt, rerun, factory } = fixture(t);
-  factory();
-  const first = JSON.parse(publish(receipt, receipt.sourceCommit).stdout);
-  const limited = { ...rerun, depositLimit: '1000' };
-  const second = publish(limited, rerun.sourceCommit);
+  factory(verifiedFactory);
+  const { depositAuth } = limitedBridge;
+  const first = JSON.parse(publish({ ...receipt, depositAuth }, receipt.sourceCommit).stdout);
+  const second = publish({ ...rerun, ...limitedBridge }, rerun.sourceCommit);
   assert.equal(second.status, 0, second.stderr);
-  const ref = JSON.parse(second.stdout);
-  const revision = stored(ref.path);
+  const revision = stored(JSON.parse(second.stdout).path);
   assert.deepEqual(revision.previous, first);
   assert.equal(revision.anchorSha256, stored(first.path).anchorSha256);
-  assert.equal(revision.depositLimit, '1000');
-  const again = publish(limited, rerun.sourceCommit);
-  assert.equal(again.status, 0, again.stderr);
-  assert.deepEqual(JSON.parse(again.stdout), ref, 'a rerun publishes nothing');
+  assert.equal(revision.depositLimit, limitedBridge.depositLimit);
+});
+
+test('the root takes the L2 contracts of its bridge factory and the deposit limit of a bridge to their records', t => {
+  const { catalog, objects, stored, publish, publishFactory, receipt, hostRef } = fixture(t);
+  const factorySeed = catalog.addBytes(
+    'deployments/seeds/bridge-factories/bfc-vf1',
+    bridgeFactorySeedBytes(parseBridgeFactorySeedDocument(verifiedFactorySeed)),
+  );
+  const document = withBridgeFactory(parseSeedFile(limitedSeed), 'bfc-vf1');
+  const bridgeSeed = catalog.addBytes('deployments/seeds/bridges/brg-vl1', deploymentSeedBytes(document));
+  const { verification } = verifiedFactory.record;
+  const { address, classId, immutables, immutablesHash } = receipt.l2Deployment;
+  // The predictions of predict_root_bindings, and the L2 step of publish_root_l2, which set the limit at the Portal.
+  const predicted = {
+    bridgeFactory: {},
+    bridgeFactoryL2: { verification, seed: verifiedFactory.seed.verification, recorded: false },
+    bridges: {
+      dai: {
+        id: 'brg-vl1',
+        seedSha256: deploymentSeedSha256(document),
+        portal: receipt.portal,
+        portalInitcodeHash: `0x${'4'.repeat(64)}`,
+        depositAuth: limitedBridge.depositAuth,
+        l2Token: receipt.token,
+        l2Deployment: { address, classId, immutables, immutablesHash },
+      },
+    },
+  };
+  const l2Step = { verification, depositLimits: { dai: limitedBridge.depositLimit } };
+  // The contracts that the bridgeFactory and bridge modules of the root deployed.
+  const factoryUnit = {
+    contract: Object.fromEntries(
+      Object.entries({
+        teeRegistry: receipt.teeRegistry,
+        portalFactory: receipt.portalFactory,
+        certManager: `0x${'c'.repeat(40)}`,
+        nitroValidator: `0x${'d'.repeat(40)}`,
+        frozenNotesVerifier: receipt.frozenNotesRefundVerifier,
+        frozenDepositsVerifier: receipt.frozenDepositsRefundVerifier,
+        unprocessedDepositVerifier: receipt.unprocessedDepositRefundVerifier,
+      }).map(([name, value]) => [name, { address: value }]),
+    ),
+  } as never;
+  const bridgeModule = { contract: { firstProverProofSubmitter: { address: receipt.firstProverProofSubmitter } } } as never;
+  const run = (sourceCommit: string) => {
+    // publish_root_l2 writes the L2 results, and prepare_root_bindings reads them.
+    const results = JSON.parse(JSON.stringify(rootL2Results(l2Step, { dai: receipt.l2Deployment })));
+    const bindings = rootBindings(predicted, parseRootL2Results(results));
+    // prepare_root_inputs: it also checks that the bound L2 contracts are those that the seed gives and that they are
+    // published, which needs the built L2 contracts and the L2.
+    const bound = bindings.bridgeFactoryL2?.verification;
+    const binding = bindings.bridges.dai!;
+    const factory = bridgeFactoryFacts({
+      evidence: {
+        environment: 'dev',
+        bridgeFactoryId: 'bfc-vf1',
+        genesisHash: chain.genesisHash,
+        rollupVersion: l2.rollupVersion,
+        rollup: l2.rollup,
+        hostRelease: hostRef,
+        pcr0: hostPcr0,
+        pcr0Hash: pcr0Hash(hostPcr0),
+        owner: `0x${'4'.repeat(40)}`,
+        ...(bound ? { verification: bound } : {}),
+      },
+      unit: factoryUnit,
+      seed: factorySeed,
+      chainId: chain.chainId,
+      vks: {
+        frozenNotes: receipt.frozenNotesRefundVkSha256,
+        frozenDeposits: receipt.frozenDepositsRefundVkSha256,
+        unprocessedDeposit: receipt.unprocessedDepositRefundVkSha256,
+      },
+      sourceCommit,
+      proofOf: (_contract, name) => proof(name === 'TeeRegistry' ? '7' : '6'),
+    });
+    const bridge = bridgeFacts({
+      factory,
+      evidence: {
+        id: 'brg-vl1',
+        l2Deployment: binding.l2Deployment,
+        ...bridgeL2Evidence('brg-vl1', document, binding, bound?.depositAuth.address),
+      },
+      binding,
+      txAmountCap: document.deployment.txAmountCap,
+      unit: bridgeModule,
+      portalDeployment: proof('b'),
+      seed: bridgeSeed,
+      l2Artifact: receipt.l2Artifact,
+      proofOf: () => proof('8'),
+    });
+    // publish_root_records.
+    const factoryResult = publishFactory(factory, sourceCommit);
+    assert.equal(factoryResult.status, 0, factoryResult.stderr);
+    const bridgeResult = publish(bridge, sourceCommit);
+    assert.equal(bridgeResult.status, 0, bridgeResult.stderr);
+    return [JSON.parse(factoryResult.stdout), JSON.parse(bridgeResult.stdout)];
+  };
+  const refs = run('a'.repeat(40));
+  assert.deepEqual(stored(refs[0].path).verification, verification);
+  const record = stored(refs[1].path);
+  assert.deepEqual([record.depositAuth, record.depositLimit], [limitedBridge.depositAuth, limitedBridge.depositLimit]);
+  const count = objects().length;
+  assert.deepEqual(run('d'.repeat(40)), refs);
+  assert.equal(objects().length, count, 'a second run publishes nothing');
 });
 
 test('a record without an optional fixed field has the anchor of its other fixed values', () => {

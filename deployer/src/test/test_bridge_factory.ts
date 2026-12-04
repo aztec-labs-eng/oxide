@@ -6,11 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import {
-  bridgeFactoryFacts,
-  bridgeFactoryUnit,
-  readCurrentBridgeFactory,
-} from '../bridge_factory/bridge_factory_receipt.js';
+import { bridgeFactoryUnit, readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
 import {
   bridgeFactorySeedBytes,
   bridgeFactorySeedSha256,
@@ -194,7 +190,7 @@ function fixture(t: { after(fn: () => void): void }) {
     writeFileSync(file, JSON.stringify(value));
     return invoke('publish', [file, bucket], commit);
   };
-  return { catalog, output, invoke, publish, facts, hostRef, seedRef };
+  return { catalog, output, invoke, publish, facts, hostRef };
 }
 
 test('a bridge factory publishes one revision, and every value of it is fixed', t => {
@@ -247,68 +243,6 @@ test('a bridge factory publishes one revision, and every value of it is fixed', 
   const download = invoke('fetch_bridge_factory', [refFile, fetched, bucket], rerun.sourceCommit);
   assert.equal(download.status, 0, download.stderr);
   assert.deepEqual(JSON.parse(readFileSync(fetched, 'utf8')), published);
-});
-
-test('the root publishes the L2 contracts of a bridge factory in its record, and a rerun keeps them', t => {
-  const { catalog, publish, facts, hostRef, seedRef } = fixture(t);
-  const contract = (digit: string) => ({
-    address: `0x${digit.repeat(64)}`,
-    classId: `0x${'1'.repeat(64)}`,
-    salt: `0x${'2'.repeat(64)}`,
-    initializationHash: `0x${'3'.repeat(64)}`,
-  });
-  const verification = {
-    owner: `0x${'1'.repeat(64)}`,
-    credentials: contract('c'),
-    depositAuth: contract('d'),
-    policyId: 0,
-    tier: 0,
-  };
-  // The result of the bridgeFactory module of the root, and the evidence of prepare_root_inputs.
-  const unit = {
-    contract: Object.fromEntries(
-      [
-        'teeRegistry',
-        'portalFactory',
-        'certManager',
-        'nitroValidator',
-        'frozenNotesVerifier',
-        'frozenDepositsVerifier',
-        'unprocessedDepositVerifier',
-      ].map((name, index) => [name, { address: `0x${String(index + 1).repeat(40)}` }]),
-    ),
-  } as never;
-  const evidence = {
-    environment: 'dev',
-    bridgeFactoryId: 'bfc-test',
-    genesisHash: facts.l1GenesisHash,
-    rollupVersion: facts.rollupVersion,
-    rollup: facts.rollup,
-    hostRelease: hostRef,
-    pcr0: facts.pcr0,
-    pcr0Hash: facts.pcr0Hash,
-    owner: facts.owner,
-    verification,
-  };
-  const run = (sourceCommit: string) =>
-    publish(
-      bridgeFactoryFacts({
-        evidence,
-        unit,
-        seed: seedRef,
-        chainId: facts.l1ChainId,
-        vks: { frozenNotes: '1'.repeat(64), frozenDeposits: '2'.repeat(64), unprocessedDeposit: '3'.repeat(64) },
-        sourceCommit,
-        proofOf: (_contract, name) => proof(name === 'TeeRegistry' ? '7' : '6'),
-      }),
-      sourceCommit,
-    );
-  const first = run('a'.repeat(40));
-  assert.equal(first.status, 0, first.stderr);
-  const again = run('b'.repeat(40));
-  assert.equal(again.status, 0, again.stderr);
-  assert.equal(again.stdout, first.stdout, 'a rerun publishes nothing');
-  assert.deepEqual(readCurrentBridgeFactory(catalog, 'bfc-test')?.record.verification, verification);
 });
 
 test('a receipt whose PCR0 differs from its host release is refused', t => {

@@ -27,10 +27,12 @@ import {
   gadgetSeedFields,
   hex,
   hostRelease,
+  limitedBridge,
   memoryStore,
   portal,
   seed,
   testBridgeFactory,
+  verifiedFactory,
 } from './fixtures.js';
 
 type Json = Record<string, unknown>;
@@ -190,25 +192,17 @@ test('a bridge entry has the ordered public field list, with its keyed bridges a
 test('an entry gives the L2 contracts of the bridge factory to each bridge with a deposit limit, and only to it', () => {
   const { store, request } = fixture();
   const records = resolveRecords(request, store);
-  const contract = (digit: string) => ({
-    address: hex(digit, 64),
-    classId: hex('1', 64),
-    salt: hex('2', 64),
-    initializationHash: hex('3', 64),
-  });
-  const verification = {
-    owner: hex('1', 64),
-    credentials: contract('c'),
-    depositAuth: contract('d'),
-    policyId: 0,
-    tier: 0,
-  };
+  const { verification } = verifiedFactory.record;
+  // Both Portals name the DepositAuth of the bridge factory, and only dai has a limit.
   const [dai, susds] = records.bridges;
   const entry = buildEntry(
     {
       ...records,
-      bridgeFactory: { ...records.bridgeFactory, verification },
-      bridges: [{ ...dai!, bridge: { ...dai!.bridge, depositLimit: '1000' } }, susds!],
+      bridgeFactory: { ...records.bridgeFactory, ...verifiedFactory.record },
+      bridges: [
+        { ...dai!, bridge: { ...dai!.bridge, ...limitedBridge } },
+        { ...susds!, bridge: { ...susds!.bridge, depositAuth: limitedBridge.depositAuth } },
+      ],
     },
     live,
     meta,
@@ -218,7 +212,7 @@ test('an entry gives the L2 contracts of the bridge factory to each bridge with 
     credentials: verification.credentials.address,
     policyId: 0,
     tier: 0,
-    depositLimit: '1000',
+    depositLimit: limitedBridge.depositLimit,
   });
   assert.equal('verification' in entry.bridges[1]!, false);
 });

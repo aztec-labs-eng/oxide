@@ -75,6 +75,7 @@ import { readRootState } from './root_result.js';
 const zeroHash = `0x${'00'.repeat(32)}`;
 // The first account of the default Anvil mnemonic. A local Anvil chain funds it.
 export const anvilKey = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
+type RootPredictions = Awaited<ReturnType<typeof predictRootBindings>>;
 
 // Compile the checked-in root with no bridge. This predicts only the contracts of the bridge factory, with the exact
 // same declarations, salts and inputs that the complete root uses: their constructors do not take a Portal value. It is
@@ -409,25 +410,103 @@ export async function publishRootL2(args: string[]): Promise<void> {
   const { out, predicted } = await writeRootPredictions(selection, directory, bucket, owner);
   const l2 = await publishBridgeFactoryL2(predicted);
   const store = s3Store(bucket, stringField(predicted.selection.environment, 'environment'));
-  const bridges: Record<string, unknown> = {};
+  const tokens: Record<string, Record<string, unknown>> = {};
   for (const [key, bridge] of Object.entries(predicted.bridges)) {
     const current = readCurrent(store, bridgeUnit, bridge.id);
-    const depositLimit = l2.depositLimits[key];
+    tokens[key] = await publishLockedL2Token({
+      immutables: bridge.l2Deployment.immutables,
+      currentRecord: current && store.fetch(current.ref),
+      expectedChainId: String(predicted.chainId),
+      expectedRollup: predicted.rollup,
+    });
+  }
+  writeJson(path.join(out, 'l2-results.json'), rootL2Results(l2, tokens));
+  console.log(JSON.stringify({ l2ResultsFile: path.join(out, 'l2-results.json') }));
+}
+
+// The L2 results of the root: `bridgeFactory` with the L2 contracts of the bridge factory, when it has them, and
+// `bridges` with the L2 token and the deposit limit of each bridge key.
+export function rootL2Results(
+  l2: { verification: VerificationDeployment | undefined; depositLimits: Record<string, string | undefined> },
+  tokens: Record<string, Record<string, unknown>>,
+) {
+  return {
+    ...(l2.verification ? { bridgeFactory: { verification: l2.verification } } : {}),
+    bridges: Object.fromEntries(
+      Object.entries(tokens).map(([key, token]) => {
+        const depositLimit = l2.depositLimits[key];
+        return [key, { ...token, ...(depositLimit === undefined ? {} : { depositLimit }) }];
+      }),
+    ),
+  };
+}
+
+// The L2 results that publish_root_l2 wrote.
+export function parseRootL2Results(value: unknown) {
+  const l2Results = record(value, 'L2 results');
+  requireValue(
+    Object.keys(l2Results).every(field => ['bridgeFactory', 'bridges'].includes(field)),
+    'L2 results have unknown fields',
+  );
+  return {
+    verification:
+      l2Results.bridgeFactory === undefined
+        ? undefined
+        : parseVerificationDeployment(
+            record(l2Results.bridgeFactory, 'L2 result of the bridge factory').verification,
+            'L2 verification of the bridge factory',
+          ),
+    bridges: record(l2Results.bridges, 'L2 results of the bridges'),
+  };
+}
+
+// The bindings of the root from its predictions and its L2 results, before the Portal pins. The L2 contracts of the
+// bridge factory must be the predicted ones, and each L2 token the predicted token, locked at the checkpointed tip.
+export function rootBindings(
+  predicted: Pick<RootPredictions, 'bridgeFactory' | 'bridgeFactoryL2' | 'bridges'>,
+  l2: ReturnType<typeof parseRootL2Results>,
+) {
+  requireValue(
+    isDeepStrictEqual(l2.verification, predicted.bridgeFactoryL2?.verification),
+    'the L2 contracts of the bridge factory differ from their prediction',
+  );
+  const results = l2.bridges;
+  requireValue(
+    Object.keys(results).length === Object.keys(predicted.bridges).length &&
+      Object.keys(results).every(key => Object.hasOwn(predicted.bridges, key)),
+    'L2 results differ from selected bridges',
+  );
+  const bridges: Record<
+    string,
+    RootPredictions['bridges'][string] & { portalCodeHash: string; l2Deployment: L2Deployment; depositLimit?: unknown }
+  > = {};
+  for (const [key, bridge] of Object.entries(predicted.bridges)) {
+    const result = record(results[key], `L2 result ${key}`);
+    const token = recordedL2Token({ l2Deployment: result }, bridge.l2Deployment.classId, bridge.l2Deployment.immutables);
+    requireValue(
+      token.address.toLowerCase() === bridge.l2Token.toLowerCase() &&
+        token.immutablesHash.toLowerCase() === bridge.l2Deployment.immutablesHash.toLowerCase(),
+      `L2 token ${key} differs from its prediction`,
+    );
+    requireValue(
+      result.locked === true && result.verifiedAt === 'checkpointed',
+      `L2 token ${key} is not locked and checkpointed`,
+    );
+    const l2Deployment: L2Deployment = { ...token, locked: true, verifiedAt: 'checkpointed' };
+    if (result.action !== undefined) l2Deployment.action = stringField(result.action, 'L2 action');
+    if (result.txHash !== undefined) l2Deployment.txHash = stringField(result.txHash, 'L2 transaction', bytes32);
     bridges[key] = {
-      ...(await publishLockedL2Token({
-        immutables: bridge.l2Deployment.immutables,
-        currentRecord: current && store.fetch(current.ref),
-        expectedChainId: String(predicted.chainId),
-        expectedRollup: predicted.rollup,
-      })),
-      ...(depositLimit === undefined ? {} : { depositLimit }),
+      ...bridge,
+      portalCodeHash: zeroHash,
+      l2Deployment,
+      ...(result.depositLimit === undefined ? {} : { depositLimit: result.depositLimit }),
     };
   }
-  writeJson(path.join(out, 'l2-results.json'), {
-    ...(l2.verification ? { bridgeFactory: { verification: l2.verification } } : {}),
+  return {
+    bridgeFactory: predicted.bridgeFactory,
+    ...(l2.verification ? { bridgeFactoryL2: { verification: l2.verification } } : {}),
     bridges,
-  });
-  console.log(JSON.stringify({ l2ResultsFile: path.join(out, 'l2-results.json') }));
+  };
 }
 
 // Runs `action` with an ephemeral wallet on the Aztec node of the run and the L2 deployer account in it.
@@ -495,66 +574,12 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
   const temporary = mkdtempSync(path.join(out, '.bindings-'));
   try {
     const selection = parseJson(readFileSync(selectionFile), 'root selection');
-    const l2Results = record(parseJson(readFileSync(resultsFile), 'L2 results'), 'L2 results');
-    requireValue(
-      Object.keys(l2Results).every(field => ['bridgeFactory', 'bridges'].includes(field)),
-      'L2 results have unknown fields',
-    );
-    // The L2 contracts of the bridge factory, as publish_root_l2 published them. The prediction commits to their owner,
-    // so it must give the same contracts, and prepare_root_inputs checks that they are published.
-    const factoryL2 =
-      l2Results.bridgeFactory === undefined
-        ? undefined
-        : parseVerificationDeployment(
-            record(l2Results.bridgeFactory, 'L2 result of the bridge factory').verification,
-            'L2 verification of the bridge factory',
-          );
-    const predicted = await predictRootBindings(selection, bucket, temporary, factoryL2?.owner);
-    requireValue(
-      isDeepStrictEqual(factoryL2, predicted.bridgeFactoryL2?.verification),
-      'the L2 contracts of the bridge factory differ from their prediction',
-    );
-    const results = record(l2Results.bridges, 'L2 results of the bridges');
-    requireValue(
-      Object.keys(results).length === Object.keys(predicted.bridges).length &&
-        Object.keys(results).every(key => Object.hasOwn(predicted.bridges, key)),
-      'L2 results differ from selected bridges',
-    );
-    const bridges: Record<
-      string,
-      (typeof predicted.bridges)[string] & { portalCodeHash: string; l2Deployment: L2Deployment; depositLimit?: unknown }
-    > = {};
-    for (const [key, bridge] of Object.entries(predicted.bridges)) {
-      const result = record(results[key], `L2 result ${key}`);
-      const token = recordedL2Token(
-        { l2Deployment: result },
-        bridge.l2Deployment.classId,
-        bridge.l2Deployment.immutables,
-      );
-      requireValue(
-        token.address.toLowerCase() === bridge.l2Token.toLowerCase() &&
-          token.immutablesHash.toLowerCase() === bridge.l2Deployment.immutablesHash.toLowerCase(),
-        `L2 token ${key} differs from its prediction`,
-      );
-      requireValue(
-        result.locked === true && result.verifiedAt === 'checkpointed',
-        `L2 token ${key} is not locked and checkpointed`,
-      );
-      const l2Deployment: L2Deployment = { ...token, locked: true, verifiedAt: 'checkpointed' };
-      if (result.action !== undefined) l2Deployment.action = stringField(result.action, 'L2 action');
-      if (result.txHash !== undefined) l2Deployment.txHash = stringField(result.txHash, 'L2 transaction', bytes32);
-      bridges[key] = {
-        ...bridge,
-        portalCodeHash: zeroHash,
-        l2Deployment,
-        ...(result.depositLimit === undefined ? {} : { depositLimit: result.depositLimit }),
-      };
-    }
-    const bindings = {
-      bridgeFactory: predicted.bridgeFactory,
-      ...(factoryL2 ? { bridgeFactoryL2: { verification: factoryL2 } } : {}),
-      bridges,
-    };
+    const l2 = parseRootL2Results(parseJson(readFileSync(resultsFile), 'L2 results'));
+    // The prediction commits to the owner of the L2 contracts of the bridge factory, as publish_root_l2 published
+    // them, so it must give the same contracts. prepare_root_inputs checks that they are published.
+    const predicted = await predictRootBindings(selection, bucket, temporary, l2.verification?.owner);
+    const bindings = rootBindings(predicted, l2);
+    const { bridges } = bindings;
     const prepared = await rootInputs(selection, bindings, bucket);
     const vars = path.join(temporary, 'root.ethpvars');
     writeFileSync(vars, ethpvars(prepared.variables), { mode: 0o600 });
