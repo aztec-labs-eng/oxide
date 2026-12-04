@@ -1,7 +1,8 @@
 name: CI - Noir Pin Gate
 
 # Fails a PR that moves a deployed class id or a refund circuit's vk without the `noir-pin-breaking` label
-# (noir-projects/README.md). It reads only the committed manifests, so a label change reruns it in seconds.
+# (noir-projects/README.md). A pin that the merge base does not have is new, not moved. It reads only the committed
+# manifests, so a label change reruns it in seconds.
 
 on:
   pull_request:
@@ -79,6 +80,7 @@ jobs:
             };
             const moved = {};
             for (const key of new Set([...Object.keys(base), ...Object.keys(head)])) {
+              if (!base[key]) continue;
               const kind = (head[key] ?? base[key]).kind;
               if (!BREAKS[kind]) continue;
               const before = identity(key, base[key]);
