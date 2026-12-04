@@ -381,14 +381,51 @@ export function bridgeFactoryCandidate(
   };
 }
 
-// Publishes a seed and a first bridge factory revision of `id` for the host release at `hostRef`.
-export function addBridgeFactory(catalog: TestCatalog, id: string, hostRef: CatalogRef, overrides: Json = {}) {
+// Publishes a seed and a first bridge factory revision of `id` for the host release at `hostRef`. `seedValues` are the
+// other values of its seed.
+export function addBridgeFactory(
+  catalog: TestCatalog,
+  id: string,
+  hostRef: CatalogRef,
+  overrides: Json = {},
+  seedValues: Json = {},
+) {
   const seedRef = catalog.add(`deployments/seeds/bridge-factories/${id}`, {
-    deployment: { rollupVersion: l2.rollupVersion, hostRelease: hostRef.path.split('/').at(-2) },
+    deployment: { rollupVersion: l2.rollupVersion, hostRelease: hostRef.path.split('/').at(-2), ...seedValues },
   });
   const candidate = bridgeFactoryCandidate(id, seedRef, hostRef, overrides);
   return { seedRef, candidate, ref: catalog.addRecord(bridgeFactoryUnit, id, candidate) };
 }
+
+const l2Contract = (digit: string) => ({
+  address: hex(digit, 64),
+  classId: hex('1', 64),
+  salt: hex('2', 64),
+  initializationHash: hex('3', 64),
+});
+
+// A bridge factory whose seed has `verification`: the seed values, those of the zkpassport bridge factory, and the L2
+// contracts that its record keeps.
+export const verifiedFactory = {
+  seed: {
+    verification: JSON.parse(
+      readFileSync(path.join(root, 'environments/deployments/seeds/zkpassport/bridge-factories/bfc.json'), 'utf8'),
+    ).deployment.verification,
+  },
+  record: {
+    verification: {
+      owner: hex('1', 64),
+      credentials: l2Contract('c'),
+      depositAuth: l2Contract('d'),
+      policyId: 0,
+      tier: 0,
+    },
+  },
+};
+
+// The values of a bridge of `verifiedFactory` whose Portal names the DepositAuth of the factory, with a deposit limit.
+// Only such a bridge can have a limit.
+export const limitedBridge = { depositAuth: verifiedFactory.record.verification.depositAuth.address, depositLimit: '1000' };
 
 // A dependency on the record at `ref` in `catalog`.
 export function dependsOn(catalog: TestCatalog, pin: 'exact' | 'identity', ref: CatalogRef) {

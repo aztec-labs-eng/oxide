@@ -96,7 +96,7 @@ Then review every value. Amounts are in the underlying token's base units.
 
 A seed from before the split also has the gadget fields of the bridge in `deployment` (`withdrawalSubsidyEnabled`, `withdrawalPriceFeedAddress`, `withdrawalPriceFeedCodeHash`, `withdrawalFee`), and an older seed also has a `policies` section. Oxide does not read them. A bridge seed has no `claimFpc` section: zk.money keeps the ClaimFPC of each bridge in its own seeds, and the deployer refuses a seed that has the section. Do not remove the gadget fields from `deployment`: the published seed must stay the same, because its hash is fixed for the bridge.
 
-The bridge factory deploys one Portal for each underlying token, set of caps (`txAmountCap`, `rate`, `globalLimit`) and DepositAuth. Two bridges with the same underlying token on one factory must have different caps, or one of them must set `"depositAuth": "none"`.
+The bridge factory deploys one Portal for each underlying token, set of caps (`txAmountCap`, `rate`, `globalLimit`) and DepositAuth. Two bridges with the same underlying token on one factory must have different caps. When the factory has `verification` and one of the bridges uses its DepositAuth, the other bridge can set `"depositAuth": "none"` in place of other caps.
 
 ## 4. Merge to main
 

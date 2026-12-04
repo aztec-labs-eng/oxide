@@ -61,7 +61,7 @@ Rerun Deploy Oxide with the same tag and `bridges=dai,susds,usdc`.
 
 ## The deposit limit of a bridge
 
-When the bridge factory has `verification`, each Portal of the factory names its DepositAuth. To let a bridge take authorized deposits, add a top-level `verification` section with `depositLimit` to its seed. The limit is not in the bridge identity, so the bridge keeps its Portal and its ID, and the run publishes a new revision of the bridge record. The run sets the limit in the DepositAuth, so it needs the L2 deployer secret, as for an L2 token.
+When the bridge factory has `verification`, each Portal of the factory names its DepositAuth, unless the bridge seed sets `"depositAuth": "none"`. To let a bridge whose Portal names the DepositAuth take authorized deposits, add a top-level `verification` section with `depositLimit` to its seed. A bridge that sets `"depositAuth": "none"` cannot have a limit. The limit is not in the bridge identity, so the bridge keeps its Portal and its ID, and the run publishes a new revision of the bridge record. The run sets the limit in the DepositAuth, so it needs the L2 deployer secret, as for an L2 token.
 
 A limit is set once for a Portal. The run refuses a seed whose limit differs from the limit on the L2, also a seed that removes it. A new limit needs a new Portal: see [A fixed bridge value of a token](#a-fixed-bridge-value-of-a-token). A bridge factory without `verification` has no DepositAuth, so its Portals take no authorized deposit; verified deposits then need a new bridge factory.
 
@@ -86,9 +86,9 @@ gh workflow run deploy-oxide.yml --ref main \
 
 `dep-v5` stays in `bridges/releases.json` for withdrawals and refunds on the old Portal; `current.json` moves to `dep-v6`.
 
-A bridge factory deploys one Portal for each underlying token, set of caps (`txAmountCap`, `rate`, `globalLimit`) and DepositAuth: the DepositAuth of the bridge factory, or none when the seed sets `"depositAuth": "none"`. The Portal address does not depend on the other seed values. Thus, under one bridge factory:
+A bridge factory deploys one Portal for each underlying token, set of caps (`txAmountCap`, `rate`, `globalLimit`) and DepositAuth: the DepositAuth of the bridge factory, or none when the factory has no `verification` or the seed sets `"depositAuth": "none"`. The Portal address does not depend on the other seed values. Thus, under one bridge factory:
 
-- A new bridge for an underlying token that already has a Portal must use other caps or the other DepositAuth. With the same caps and DepositAuth it gets the existing Portal, and the deposit limit of that Portal.
+- A new bridge for an underlying token that already has a Portal must use other caps. When the factory has `verification`, the other DepositAuth choice also gives another Portal. With the same caps and DepositAuth it gets the existing Portal, and the deposit limit of that Portal.
 - When the factory deployed a Portal with another L2 token (other token metadata) for the same underlying token, caps and DepositAuth, the bridge deploy fails. Use other caps or a new bridge factory.
 
 ## Enclave code, Portal code or token code
