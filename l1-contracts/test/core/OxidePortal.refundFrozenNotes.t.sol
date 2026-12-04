@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
+import {OxidePortal} from "@core/OxidePortal.sol";
+import {Caps} from "@core/Caps.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
-import {OxidePortalBase, PortalHarness} from "@test/core/OxidePortalBase.t.sol";
-import {VerifiedOxidePortalBase} from "@test/core/VerifiedOxidePortalBase.t.sol";
+import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Errors} from "@core/lib/Errors.sol";
 
-abstract contract PortalRefundFrozenNotesSuite is PortalHarness {
+contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
   function test_GivenPortalIsNotFrozen_WhenRefundFrozenNotesIsCalled()
     external
     givenTeeIsRegistered("tee-forced-not-frozen")
@@ -285,7 +286,3 @@ abstract contract PortalRefundFrozenNotesSuite is PortalHarness {
     nullifiers[1] = bytes32(uint256(0xB));
   }
 }
-
-contract OxidePortalRefundFrozenNotesTest is OxidePortalBase, PortalRefundFrozenNotesSuite {}
-
-contract VerifiedOxidePortalRefundFrozenNotesTest is VerifiedOxidePortalBase, PortalRefundFrozenNotesSuite {}

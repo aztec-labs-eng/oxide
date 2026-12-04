@@ -33,7 +33,9 @@ contract PortalFactory is Ownable, IPortalFactory {
    */
   bytes32 internal transient $pendingL2Token;
 
-  event PortalDeployed(address indexed portal, IERC20 indexed underlying, bytes32 l2Token, PortalCaps caps);
+  event PortalDeployed(
+    address indexed portal, IERC20 indexed underlying, bytes32 l2Token, PortalCaps caps, bytes32 depositAuth
+  );
 
   constructor(
     address _owner,
@@ -55,23 +57,31 @@ contract PortalFactory is Ownable, IPortalFactory {
     return $pendingL2Token;
   }
 
-  function deployPortal(IERC20 _underlying, bytes32 _l2Token, PortalCaps calldata _caps)
+  function deployPortal(IERC20 _underlying, bytes32 _l2Token, PortalCaps calldata _caps, bytes32 _depositAuth)
     external
     onlyOwner
     returns (OxidePortal portal)
   {
     require(_l2Token != bytes32(0), Errors.PortalFactory__ZeroL2Token());
     $pendingL2Token = _l2Token;
-    portal = OxidePortal(Create2.deploy(0, PORTAL_SALT, _initCode(_underlying, _caps)));
+    portal = OxidePortal(Create2.deploy(0, PORTAL_SALT, _initCode(_underlying, _caps, _depositAuth)));
     $pendingL2Token = bytes32(0);
-    emit PortalDeployed(address(portal), _underlying, _l2Token, _caps);
+    emit PortalDeployed(address(portal), _underlying, _l2Token, _caps, _depositAuth);
   }
 
-  function predictPortalAddress(IERC20 _underlying, PortalCaps calldata _caps) external view returns (address) {
-    return Create2.computeAddress(PORTAL_SALT, keccak256(_initCode(_underlying, _caps)));
+  function predictPortalAddress(IERC20 _underlying, PortalCaps calldata _caps, bytes32 _depositAuth)
+    external
+    view
+    returns (address)
+  {
+    return Create2.computeAddress(PORTAL_SALT, keccak256(_initCode(_underlying, _caps, _depositAuth)));
   }
 
-  function _initCode(IERC20 _underlying, PortalCaps calldata _caps) internal view returns (bytes memory) {
+  function _initCode(IERC20 _underlying, PortalCaps calldata _caps, bytes32 _depositAuth)
+    internal
+    view
+    returns (bytes memory)
+  {
     return abi.encodePacked(
       type(OxidePortal).creationCode,
       abi.encode(
@@ -86,7 +96,8 @@ contract PortalFactory is Ownable, IPortalFactory {
         }),
         _caps.txAmountCap,
         _caps.rate,
-        _caps.globalLimit
+        _caps.globalLimit,
+        _depositAuth
       )
     );
   }

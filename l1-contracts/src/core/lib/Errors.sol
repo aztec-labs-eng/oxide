@@ -33,6 +33,9 @@ library Errors {
   error OxidePortal__InvalidFrozenDepositsRefundProof();
   error OxidePortal__InvalidUnprocessedDepositRefundProof();
   error OxidePortal__UnknownDepositMessage(bytes32 messageHash);
+  error OxidePortal__NoDepositAuth();
+  error OxidePortal__AmountAboveAuthorizedCap();
+  error OxidePortal__AuthorizationExpired();
 
   error ProverClaim__UnprovenEpoch(uint256 epochNumber);
   error ProverClaim__PathTooShort(uint256 pathLength, uint256 minimumPathLength);
@@ -67,8 +70,4 @@ library Errors {
 
   error PortalFactory__RollupVersionMismatch();
   error PortalFactory__ZeroL2Token();
-
-  error VerifiedPortal__ZeroDepositAuth();
-  error VerifiedPortal__AmountAboveCap();
-  error VerifiedPortal__AuthorizationExpired();
 }

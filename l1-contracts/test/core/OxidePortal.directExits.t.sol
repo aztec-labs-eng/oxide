@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-import {OxidePortalBase, PortalHarness} from "@test/core/OxidePortalBase.t.sol";
-import {VerifiedOxidePortalBase} from "@test/core/VerifiedOxidePortalBase.t.sol";
+import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 
-abstract contract PortalDirectExitsSuite is PortalHarness {
+contract OxidePortalDirectExitsTest is OxidePortalBase {
   function test_GivenProcessorTip_WhenWithdrawIsCalled_ThenCallerReceivesTip()
     external
     givenTeeIsRegistered("tee-direct-withdraw-tip")
@@ -57,7 +56,3 @@ abstract contract PortalDirectExitsSuite is PortalHarness {
     assertEq(underlying.balanceOf(address(portal)), 0);
   }
 }
-
-contract OxidePortalDirectExitsTest is OxidePortalBase, PortalDirectExitsSuite {}
-
-contract VerifiedOxidePortalDirectExitsTest is VerifiedOxidePortalBase, PortalDirectExitsSuite {}

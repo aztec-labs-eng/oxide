@@ -6,10 +6,9 @@ import {Constants} from "@aztec/core/libraries/ConstantsGen.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {ProverClaimLib} from "@core/lib/ProverClaimLib.sol";
 import {Errors} from "@core/lib/Errors.sol";
-import {OxidePortalBase, PortalHarness} from "@test/core/OxidePortalBase.t.sol";
-import {VerifiedOxidePortalBase} from "@test/core/VerifiedOxidePortalBase.t.sol";
+import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 
-abstract contract PortalProverClaimsSuite is PortalHarness {
+contract OxidePortalProverClaimsTest is OxidePortalBase {
   address internal constant PROVER = address(0xBEEF);
   address internal constant OTHER_PROVER = address(0xC0DE);
   address internal constant STRANGER = address(0x5757);
@@ -21,6 +20,10 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
   uint256 internal constant CHECKPOINT = 11;
   uint256 internal constant PROOF_LENGTH = 3;
   bytes32 internal constant WITHDRAWAL_ID = bytes32(uint256(0xC1A1));
+
+  function testEpochOutHashTreeHeightMatchesMaxCheckpointsPerEpoch() external pure {
+    assertEq(1 << ProverClaimLib.EPOCH_OUT_HASH_TREE_HEIGHT, Constants.MAX_CHECKPOINTS_PER_EPOCH);
+  }
 
   function _messageHash(IOxidePortal.WithdrawContent memory _content) internal view returns (bytes32) {
     bytes32 contentHash = Hash.sha256ToField(
@@ -367,11 +370,3 @@ abstract contract PortalProverClaimsSuite is PortalHarness {
     portal.claimProverTips(_lists(args, claim));
   }
 }
-
-contract OxidePortalProverClaimsTest is OxidePortalBase, PortalProverClaimsSuite {
-  function testEpochOutHashTreeHeightMatchesMaxCheckpointsPerEpoch() external pure {
-    assertEq(1 << ProverClaimLib.EPOCH_OUT_HASH_TREE_HEIGHT, Constants.MAX_CHECKPOINTS_PER_EPOCH);
-  }
-}
-
-contract VerifiedOxidePortalProverClaimsTest is VerifiedOxidePortalBase, PortalProverClaimsSuite {}
