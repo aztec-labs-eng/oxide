@@ -7,9 +7,20 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
-import { deploymentSeedBytes, parseSeedDocument, readSeedDocument } from '../bridge/parse_bridge_seed.js';
+import { deploymentSeedBytes, readSeedDocument } from '../bridge/parse_bridge_seed.js';
+import { bridgeFactoryUnit } from '../bridge_factory/bridge_factory_receipt.js';
 import { root } from '../lib/commands.js';
-import { addBridgeFactory, dependsOn, fakeAws, gadgetBridgeFields, hostRelease, l2 } from './fixtures.js';
+import { canonicalSha256 } from '../lib/unit_record.js';
+import {
+  addBridgeFactory,
+  bridgeCandidate,
+  bridgeFactoryCandidate,
+  dependsOn,
+  fakeAws,
+  gadgetBridgeFields,
+  hostRelease,
+  l2,
+} from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 const publishScript = `
@@ -27,25 +38,6 @@ const seedDirectory = path.join(root, 'environments/deployments/seeds/dev/bridge
 const fixtureSeeds = mkdtempSync(path.join(os.tmpdir(), 'oxide-bridge-receipt-seeds-'));
 cpSync(path.join(root, 'environments/deployments/seeds'), fixtureSeeds, { recursive: true });
 copyFileSync(path.join(seedDirectory, 'example.json'), path.join(fixtureSeeds, 'dev/bridges/brg-v1.json'));
-// A verified bridge on the example's underlying token and L2, with the verification of the staging seed.
-const example = JSON.parse(readFileSync(path.join(seedDirectory, 'example.json'), 'utf8'));
-const { rate: _rate, globalLimit: _limit, ...exampleCommon } = example.deployment;
-const verifiedSeed = {
-  deployment: {
-    ...Object.fromEntries(
-      ['underlyingAddress', 'underlyingCodeHash', 'rollupVersion', 'txAmountCap'].map(field => [
-        field,
-        exampleCommon[field],
-      ]),
-    ),
-    verification: JSON.parse(
-      readFileSync(path.join(root, 'environments/deployments/seeds/zkpassport/bridges/brg-vtst.json'), 'utf8'),
-    ).deployment.verification,
-  },
-  policies: { pricing: { subsidyPerProverClaim: '0' } },
-  token: example.token,
-};
-writeFileSync(path.join(fixtureSeeds, 'dev/bridges/brg-vv1.json'), JSON.stringify(verifiedSeed));
 after(() => rmSync(fixtureSeeds, { recursive: true, force: true }));
 const fakeGit = `#!/usr/bin/env node
 const command = process.argv[2];
@@ -239,6 +231,8 @@ test('a bridge publishes its first bridge revision once and reruns reuse it', t 
       /bridge frozenNotesRefundVkSha256 differs from its bridge factory/,
     ],
     [{ ...rerun, portalFactory: `0x${'9'.repeat(40)}` }, /bridge portalFactory differs from its bridge factory/],
+    // The bridge factory has no DepositAuth, so the Portal names none.
+    [{ ...rerun, depositAuth: `0x${'9'.repeat(64)}` }, /bridge depositAuth differs from its seed and bridge factory/],
     [
       {
         ...rerun,
@@ -414,53 +408,30 @@ test('a bridge published while the ClaimFPC was fixed keeps its first ClaimFPC i
   assert.equal(revision.anchorSha256, original.anchorSha256);
 });
 
-test('a verified bridge records its L2 contracts and the factory of its Portal, and they stay fixed', t => {
-  const { catalog, stored, publish, rerun, factory } = fixture(t);
+test('a deposit limit set after the first run publishes a revision of the same bridge', t => {
+  const { stored, publish, receipt, rerun, factory } = fixture(t);
   factory();
-  const seed = catalog.addBytes(
-    'deployments/seeds/bridges/brg-vv1',
-    deploymentSeedBytes(
-      parseSeedDocument({ ...verifiedSeed, deployment: { ...verifiedSeed.deployment, bridgeFactory: 'bfc-v1' } }),
-    ),
-  );
-  const contract = (digit: string) => ({
-    address: `0x${digit.repeat(64)}`,
-    classId: `0x${digit.repeat(63)}1`,
-    salt: `0x${digit.repeat(63)}2`,
-    initializationHash: `0x${digit.repeat(63)}3`,
-  });
-  const verification = {
-    owner: `0x${'1'.repeat(64)}`,
-    credentials: contract('c'),
-    depositAuth: contract('d'),
-    policyId: 0,
-    tier: 0,
-    depositLimit: verifiedSeed.deployment.verification.depositLimit,
-    portalFactoryDeployment: proof('9'),
-  };
-  // The VerifiedPortalFactory of the bridge, not the PortalFactory of its bridge factory, deployed the Portal.
-  const verified = { ...rerun, bridgeId: 'brg-vv1', seed, portalFactory: `0x${'9'.repeat(40)}`, verification };
-  const otherLimit = publish({ ...verified, verification: { ...verification, depositLimit: '1' } }, rerun.sourceCommit);
-  assert.match(otherLimit.stderr, /L2 verification differs from its seed/);
-  const first = publish(verified, rerun.sourceCommit);
-  assert.equal(first.status, 0, first.stderr);
-  const original = stored(JSON.parse(first.stdout).path);
-  assert.deepEqual(original.verification, verification);
-  assert.equal(original.portalFactory, verified.portalFactory);
-
-  const revised = {
-    ...verified,
-    proverSubsidy: `0x${'5'.repeat(40)}`,
-    peripheryDeployment: { ...verified.peripheryDeployment, proverSubsidy: proof('5') },
-  };
-  const second = publish(revised, rerun.sourceCommit);
+  const first = JSON.parse(publish(receipt, receipt.sourceCommit).stdout);
+  const limited = { ...rerun, depositLimit: '1000' };
+  const second = publish(limited, rerun.sourceCommit);
   assert.equal(second.status, 0, second.stderr);
-  const revision = stored(JSON.parse(second.stdout).path);
-  assert.deepEqual(revision.verification, verification);
-  assert.equal(revision.anchorSha256, original.anchorSha256);
-  const moved = publish(
-    { ...revised, verification: { ...verification, depositAuth: contract('e') } },
-    rerun.sourceCommit,
-  );
-  assert.match(moved.stderr, /verification is fixed for brg-vv1/);
+  const ref = JSON.parse(second.stdout);
+  const revision = stored(ref.path);
+  assert.deepEqual(revision.previous, first);
+  assert.equal(revision.anchorSha256, stored(first.path).anchorSha256);
+  assert.equal(revision.depositLimit, '1000');
+  const again = publish(limited, rerun.sourceCommit);
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(JSON.parse(again.stdout), ref, 'a rerun publishes nothing');
+});
+
+test('a record without an optional fixed field has the anchor of its other fixed values', () => {
+  const ref = { path: `oxide-poc/dev/x/${'a'.repeat(64)}.json`, sha256: 'a'.repeat(64) };
+  for (const [fixed, field] of [
+    [bridgeUnit.fixed(bridgeCandidate('brg-v1', ref) as never), 'depositAuth'],
+    [bridgeFactoryUnit.fixed(bridgeFactoryCandidate('bfc-v1', ref, ref) as never), 'verification'],
+  ] as const) {
+    const { [field]: _absent, ...others } = fixed as Record<string, unknown>;
+    assert.equal(canonicalSha256(fixed), canonicalSha256(others), field);
+  }
 });

@@ -7,7 +7,7 @@ import { buildL2Token } from './bridge/build_l2_token.js';
 import { buildRefundVerifiers } from './bridge/build_refund_verifiers.js';
 import { checkCheckpointedL2Token } from './bridge/check_checkpointed_l2_token.js';
 import { runCmdWithBridgeParams } from './bridge/run_cmd_with_bridge_params.js';
-import { buildL2Verification } from './bridge/verification.js';
+import { buildL2Verification } from './bridge_factory/verification.js';
 import { fetchBridgeFactory } from './bridge_factory/bridge_factory_receipt.js';
 import { composeDeployment } from './composer/compose_deployment.js';
 import { publishDeploymentManifest } from './composer/publish_deployment_manifest.js';

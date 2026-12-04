@@ -18,8 +18,6 @@ export const contracts = [
   'Errors',
   'OxidePortal',
   'PortalFactory',
-  'VerifiedOxidePortal',
-  'VerifiedPortalFactory',
   // Test fixtures the barrel re-exports for end-to-end tests.
   'MockCertManager',
   'MockNitroValidator',

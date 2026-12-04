@@ -45,17 +45,5 @@ variable "bridgeFactory" {
 
 variable "bridges" {
   type = any
-  description = "One field for each bridge key, with the variables of the portal and bridge modules: mixer, the underlying token, the predicted Portal address with its runtime hash, l2Token and the caps."
-}
-
-variable "verifiedBridges" {
-  type = any
-  default = {}
-  description = "One field for each verified bridge key, with the variables of the verified-portal and bridge modules: mixer, the underlying token, the predicted Portal address with its runtime hash, l2Token, depositAuth, the cap and the prover subsidy policy."
-}
-
-variable "verifiedPortalFactory" {
-  type = any
-  default = {}
-  description = "The field shared, with an empty record, when the root has a verified bridge; else no field. It makes the VerifiedPortalFactory of the bridge factory."
+  description = "One field for each bridge key, with the variables of the portal and bridge modules: mixer, the underlying token, the predicted Portal address with its runtime hash, l2Token, the caps and depositAuth, the DepositAuth of the Portal or zero for none."
 }

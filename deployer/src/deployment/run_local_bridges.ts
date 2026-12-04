@@ -9,7 +9,7 @@ import { buildL2Token } from '../bridge/build_l2_token.js';
 import { buildRefundVerifiers } from '../bridge/build_refund_verifiers.js';
 import { publishLockedL2Token } from '../bridge/deploy_l2_token.js';
 import type { BridgeSeedDocument } from '../bridge/parse_bridge_seed.js';
-import { plainPortalKind } from '../bridge/portal_binding.js';
+import { portalTerms, portalVariables, predictPortal } from '../bridge/portal_binding.js';
 import { builtTokenArtifactFile, parseTokenImmutables } from '../bridge/token_immutables.js';
 import { bridgeFactoryVariables } from '../bridge_factory/prepare_bridge_factory_inputs.js';
 import { withLocalAnvil } from '../lib/anvil.js';
@@ -192,10 +192,8 @@ export async function runLocalBridges(args: string[]): Promise<void> {
         // (oxide-client's readOxideTokenImmutables).
         token: { name, symbol, decimals: 18 },
       };
-      const { portal } = plainPortalKind.predict(
-        addresses,
-        plainPortalKind.terms(document.deployment, addresses.portalFactory),
-      );
+      // A local bridge needs no DepositAuth, so its Portal names none.
+      const { portal } = predictPortal(addresses, portalTerms(document.deployment, addresses.portalFactory));
       const token = await publishLockedL2Token({
         immutables: parseTokenImmutables({
           portal,
@@ -206,7 +204,7 @@ export async function runLocalBridges(args: string[]): Promise<void> {
         expectedChainId: String(info.l1ChainId),
         expectedRollup: common.rollup,
       });
-      bridges[key] = plainPortalKind.variables(environment, `brg-${key}-local`, document, {
+      bridges[key] = portalVariables(environment, `brg-${key}-local`, document, {
         portal,
         portalCodeHash: zeroHash,
         l2Token: stringField(token.address, `${key} L2 token`, bytes32),
