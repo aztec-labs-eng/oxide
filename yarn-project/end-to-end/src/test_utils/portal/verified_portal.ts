@@ -1,9 +1,7 @@
 // A verified portal next to a base portal of the same version. The two portals share the TeeRegistry, the refund
 // verifiers, the underlying token and the registered TEE signer of the version. The verified portal has its own L2
 // token, a `DepositAuth` contract with a stub credentials contract behind tier 0, and a `TestDepositor`.
-import { RollupAbi } from '@aztec-foundation/l1-artifacts/RollupAbi';
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
-import { Fr } from '@aztec-labs/aztec.js/fields';
 import { deployL1Contract } from '@aztec-labs/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
@@ -11,6 +9,7 @@ import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 import {
   type DepositEvent,
   OxidePortalContract,
+  RollupCheckpointLog,
   TestDepositorAbi,
   TestDepositorBytecode,
   VerifiedOxidePortalAbi,
@@ -23,9 +22,8 @@ import type { AuthorizationWitness, CheckpointLogReader } from '@oxide/oxide-cli
 import { authorizationWitnessToAbi } from '@oxide/oxide-client/verified_deposit.js';
 import type { DepositAuthorization, DepositAuthorizationDomain } from '@oxide/oxide-lib/authorization.js';
 
-import { type Hex, type TransactionReceipt, getContract } from 'viem';
+import type { Hex, TransactionReceipt } from 'viem';
 
-import type { RollupRoot } from '../rollup/rollup_setup.js';
 import type { Portal } from './portal.js';
 import { type PortalFactory, TX_AMOUNT_CAP } from './portal_factory.js';
 
@@ -47,23 +45,6 @@ export interface VerifiedPortal {
   testDepositor: EthAddress;
   /** The L1 reads that `computeAuthorizationWitness` needs. */
   checkpointLog: CheckpointLogReader;
-}
-
-/** The checkpoint log of the rollup, read from L1. */
-function checkpointLogReader(root: RollupRoot): CheckpointLogReader {
-  const { l1Client, l1ContractAddresses } = root.context.deployL1ContractsValues;
-  // The `RollupContract` wrapper of `@aztec-labs/ethereum` drops `outHash` from a checkpoint, so read the contract.
-  const rollup = getContract({
-    address: l1ContractAddresses.rollupAddress.toString(),
-    abi: RollupAbi,
-    client: l1Client,
-  });
-  return {
-    getProvenCheckpointNumber: () => rollup.read.getProvenCheckpointNumber(),
-    getPendingCheckpointNumber: () => rollup.read.getPendingCheckpointNumber(),
-    getCheckpointOutHash: async checkpointNumber =>
-      Fr.fromHexString((await rollup.read.getCheckpoint([checkpointNumber])).outHash),
-  };
 }
 
 /** Deploys a `TestDepositor` and mints `mintAmount` of `token` to it. */
@@ -141,7 +122,7 @@ export async function deployVerifiedPortal(
 ): Promise<VerifiedPortal> {
   const { rollupSetup } = factory;
   const { logger, wallet, deployL1ContractsValues } = rollupSetup.context;
-  const { l1Client, rollupVersion } = deployL1ContractsValues;
+  const { l1Client, l1ContractAddresses, rollupVersion } = deployL1ContractsValues;
 
   logger.info('Deploying the stub credentials contract and DepositAuth');
   const { contract: credentials } = await StubCredentialsContract.deploy(wallet).send({ from: owner });
@@ -164,6 +145,6 @@ export async function deployVerifiedPortal(
       rollupVersion: BigInt(rollupVersion),
     },
     testDepositor: await deployTestDepositor(l1Client, base.token, mintAmount),
-    checkpointLog: checkpointLogReader(rollupSetup),
+    checkpointLog: new RollupCheckpointLog(l1Client, l1ContractAddresses.rollupAddress.toString()),
   };
 }
