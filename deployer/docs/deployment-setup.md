@@ -87,7 +87,7 @@ Then review every value. Amounts are in the underlying token's base units.
 }
 ```
 
-A seed from before the split also has the gadget fields of the bridge in `deployment` (`withdrawalSubsidyEnabled`, `withdrawalPriceFeedAddress`, `withdrawalPriceFeedCodeHash`, `withdrawalFee`), more `policies`, and a `claimFpc` section. zk.money reads them, and Oxide does not. Do not remove the gadget fields from `deployment`: the published seed must stay the same, because its hash is fixed for the bridge.
+A seed from before the split also has the gadget fields of the bridge in `deployment` (`withdrawalSubsidyEnabled`, `withdrawalPriceFeedAddress`, `withdrawalPriceFeedCodeHash`, `withdrawalFee`), and more `policies`. zk.money reads them, and Oxide does not. A bridge seed has no `claimFpc` section: zk.money keeps the ClaimFPC of each bridge in its own seeds, and the deployer refuses a seed that has the section. Do not remove the gadget fields from `deployment`: the published seed must stay the same, because its hash is fixed for the bridge.
 
 The bridge factory deploys one Portal for each underlying token and set of caps (`txAmountCap`, `rate`, `globalLimit`). Two bridges with the same underlying token on one factory must have different caps.
 

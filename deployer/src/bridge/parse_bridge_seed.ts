@@ -123,14 +123,14 @@ export function parseSeed(value: unknown): BridgeSeed {
   };
 }
 
-// A seed document has a deployment, its policies and its L2 token. A document from before the split also has the
-// ClaimFPC of the bridge's FPC funder, and more policies. zk.money reads those, and Oxide does not.
+// A seed document has a deployment, its policies and its L2 token, and no other section. A document from before the
+// split also has more policies. zk.money reads those, and Oxide does not. zk.money keeps the ClaimFPC of a bridge in
+// its own seed, so a document with a `claimFpc` section is not valid.
 export function parseSeedDocument(value: unknown): BridgeSeedDocument {
   const document = record(value, 'bridge seed document');
-  const unknown = Object.keys(document).filter(section => !['deployment', 'policies', 'token', 'claimFpc'].includes(section));
   requireValue(
-    unknown.length === 0 && ['deployment', 'policies', 'token'].every(section => section in document),
-    'bridge seed document must contain deployment, policies and token, and can contain claimFpc',
+    Object.keys(document).length === 3 && ['deployment', 'policies', 'token'].every(section => section in document),
+    'bridge seed document must contain only deployment, policies and token',
   );
   const token = record(document.token, 'bridge token');
   requireValue(

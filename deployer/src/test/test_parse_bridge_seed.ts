@@ -110,7 +110,7 @@ test('every checked-in bridge seed parses and publishes the bytes it published b
   }
 });
 
-test('a bridge seed needs no gadget field, no ClaimFPC and no other policy', () => {
+test('a bridge seed needs no gadget field and no other policy, and it has no other section', () => {
   const source = exampleDocument(path.join(root, 'environments/deployments/seeds/dev/bridges/example.json'));
   const {
     withdrawalSubsidyEnabled: _enabled,
@@ -126,15 +126,18 @@ test('a bridge seed needs no gadget field, no ClaimFPC and no other policy', () 
   });
   assert.deepEqual(Object.keys(document.deployment), publishedFields.slice(0, 7));
   assert.deepEqual(document.policies, { pricing: { subsidyPerProverClaim: '7' } });
-  assert.equal('claimFpc' in document, false);
   assert.throws(
     () => parseSeedDocument({ deployment: bridge, policies: { pricing: {} }, token: source.token }),
     /invalid policies.pricing.subsidyPerProverClaim/,
   );
-  assert.throws(
-    () => parseSeedDocument({ ...source, relayer: {} }),
-    /must contain deployment, policies and token, and can contain claimFpc/,
-  );
+  // zk.money keeps the ClaimFPC of a bridge in its own seed, so a ClaimFPC section is as invalid as any other.
+  const claimFpc = { classId: `0x${'5'.repeat(64)}`, salt: `0x${'6'.repeat(64)}`, passwordHash: `0x${'7'.repeat(64)}` };
+  for (const section of [{ relayer: {} }, { claimFpc }]) {
+    assert.throws(
+      () => parseSeedDocument({ ...source, ...section }),
+      /must contain only deployment, policies and token/,
+    );
+  }
   // A gadget field that a seed has keeps the form it had before the split.
   assert.throws(
     () => parseSeedDocument({ ...source, deployment: { ...source.deployment, withdrawalPriceFeedAddress: null } }),
