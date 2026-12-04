@@ -31,10 +31,5 @@
     "name": "Oxide Dev",
     "symbol": "OXIDE",
     "decimals": 18
-  },
-  "claimFpc": {
-    "classId": "0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b",
-    "salt": "0x026c6c2e71f17c34d2a1c065fe87c87e30961b7dcf3f382fae0ffdad21d7cd3b",
-    "passwordHash": "0x1700e9d45337e4385641b17ae5c3e2c871100cae9e28c4ea8e7f2024978061f5"
   }
 }
