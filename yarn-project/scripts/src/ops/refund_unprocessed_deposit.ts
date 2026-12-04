@@ -1,4 +1,4 @@
-import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 
 import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
@@ -17,18 +17,19 @@ import { recipientKeysFor } from './recipient_keys.js';
  * from the residual JSON, builds the TEE-signed finalisation +
  * `unprocessed_deposit_refund` Noir proof, and submits `OxidePortal.refundUnprocessedDeposit`.
  *
- * Usage: ops:refund-unprocessed-deposit <recipient-alias> <l1-recipient> <residual-json>
+ * Usage: ops:refund-unprocessed-deposit <recipient-alias> <residual-json> --executor <address> --user-payload <hex>
+ *   [--relayer-payload <hex>]
  */
 async function main() {
   const alias = process.argv[2];
-  const l1RecipientStr = process.argv[3];
-  const residualFile = process.argv[4];
-  if (!alias || !l1RecipientStr || !residualFile) {
+  const residualFile = process.argv[3];
+  if (!alias || !residualFile) {
     throw new Error(
-      'Usage: yarn workspace @oxide/scripts ops:refund-unprocessed-deposit <recipient-alias> <l1-recipient> <residual-json>',
+      'Usage: yarn workspace @oxide/scripts ops:refund-unprocessed-deposit <recipient-alias> <residual-json> ' +
+        '--executor <address> --user-payload <hex> [--relayer-payload <hex>]',
     );
   }
-  const l1Recipient = EthAddress.fromString(l1RecipientStr);
+  const executorCall = parseExecutorCall(process.argv);
   const residual = JSON.parse(readFileSync(residualFile, 'utf8'));
 
   const { accounts, node, teeSigner, portal, l2Token } = await setupContext({
@@ -53,9 +54,8 @@ async function main() {
   const messageLeafIndex = BigInt(residual.messageLeafIndex);
 
   const amount = BigInt(residual.amount);
-  console.log(`Refunding unprocessed deposit ${amount} for ${alias} → L1 ${l1Recipient.toString()}`);
+  console.log(`Refunding unprocessed deposit ${amount} for ${alias} → executor ${executorCall.executor}`);
 
-  const executorCall = parseExecutorCall(process.argv, l1Recipient);
   const { txHash } = await l1Ops.refundUnprocessedDeposit(
     { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
     {

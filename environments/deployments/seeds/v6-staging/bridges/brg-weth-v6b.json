@@ -1,0 +1,15 @@
+{
+  "deployment": {
+    "underlyingAddress": "0xfff9976782d46cc05630d1f6ebab18b2324d6b14",
+    "underlyingCodeHash": "0xc864e10689f2da18833652a3b075d43106e87f0f90d95ee64f6f0b33bc026083",
+    "rollupVersion": "679261766",
+    "txAmountCap": "3000000000000000000",
+    "rate": "694444444444444",
+    "globalLimit": "60000000000000000000"
+  },
+  "token": {
+    "name": "Oxide Staging WETH",
+    "symbol": "OXWETH",
+    "decimals": 18
+  }
+}

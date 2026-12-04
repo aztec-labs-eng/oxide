@@ -30,10 +30,5 @@
     "name": "Oxide Staging TST",
     "symbol": "OXTST",
     "decimals": 18
-  },
-  "claimFpc": {
-    "classId": "0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b",
-    "salt": "0x0064e3b7726421d7358a8a554afea5112600cc953be03755623aad9c385bf42f",
-    "passwordHash": "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c"
   }
 }

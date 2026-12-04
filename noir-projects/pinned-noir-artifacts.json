@@ -1,9 +1,4 @@
 {
-  "broadcaster_contract/broadcaster_contract-Broadcaster.json": {
-    "kind": "periphery",
-    "sha256": "9838abfe4563bcd60ef69cc2651355157641be278e7e7c919c0234b04c59e75e",
-    "classId": "0x24f2762acb13987a767a20c311d980936ed4379147c8bf6db04c193aa93778ae"
-  },
   "frozen_deposits_refund/frozen_deposits_refund.json": {
     "kind": "refund",
     "sha256": "3aff97b5c712cbc1b1397e154767d0a92be7d28c7b4ca21c8c184849c654c14a"
@@ -19,11 +14,6 @@
   "frozen_notes_refund/vk": {
     "kind": "refund",
     "sha256": "7eb20a895fc3a75ace09796385d84e05f75228de0e5b838e13f5ee44a1e43772"
-  },
-  "name_notification_test_contract/name_notification_test_contract-NameNotificationTest.json": {
-    "kind": "test",
-    "sha256": "61b353cdf85725f9c6ff8ed625acd3e79e7aecdeb08bd7bef65cc492fa8012ff",
-    "classId": "0x08ac5f1652e91af9f0c8891a92e2f6e8f880a67d0944ae54a108fbdbdb3e8c07"
   },
   "oxide_token_contract/oxide_token_contract-OxideToken.json": {
     "kind": "core",

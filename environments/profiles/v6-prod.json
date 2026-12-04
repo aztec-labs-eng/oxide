@@ -11,7 +11,6 @@
   "catalogPrefix": "oxide/v6-prod/",
   "globalOtelEndpoint": "https://otel.aztec-labs.com",
   "ciAllowedRefs": ["refs/heads/main"],
-  "allowAccountsAdoption": true,
   "chain": {
     "chainId": 1,
     "genesisHash": "0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3",
@@ -23,11 +22,5 @@
     "hosts": 2,
     "enclaveCpuCount": 14,
     "enclaveMemoryMiB": 27648
-  },
-  "resolverGateway": {
-    "reservedConcurrency": 100,
-    "provisionedConcurrency": 14,
-    "apiRateLimit": 5,
-    "apiBurstLimit": 50
   }
 }

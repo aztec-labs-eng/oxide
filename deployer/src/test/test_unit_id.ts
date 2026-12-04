@@ -67,18 +67,12 @@ test('every literal copy of the ID and environment grammars matches the module',
   const copies: Record<string, { grammars: string[]; length?: boolean }> = {
     '.github/workflows/deploy-oxide.yml': { grammars: [anyUnit], length: true },
     'deployer/bash/etherplan/run_deployment_root.sh': { grammars: [environment] },
-    'deployer/bash/lib/resolver_common.sh': { grammars: [anyUnit, environment], length: true },
-    'deployer/bash/lib/relayer_common.sh': { grammars: [anyUnit], length: true },
     'infra/tee/platform/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'infra/tee/services/variables.tf': {
       grammars: [`"${anyUnit}"`, `"${environment}"`, 'deployments/bridge-factory/', bridgeSuffix],
       length: true,
     },
     'infra/tee/releases/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
-    'infra/relayer/foundation/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
-    'infra/relayer/runtime/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
-    'infra/resolver/foundation/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
-    'infra/resolver/runtime/variables.tf': { grammars: [`"${anyUnit}"`, `"${environment}"`], length: true },
     'deployer/bash/lib/snapshot_common.sh': { grammars: [environment] },
     'infra/snapshot/foundation/variables.tf': { grammars: [`"${environment}"`] },
     'infra/snapshot/runtime/variables.tf': { grammars: [`"${environment}"`] },
@@ -109,11 +103,9 @@ test('the coordinator derives default IDs from a short DNS tag', () => {
   for (const tag of ['', '-a', 'a-', 'A', 'a_b', 'a'.repeat(16)]) {
     assert.notEqual(spawnSync('bash', ['-c', tagCheck], { env: { UNIT_TAG: tag } }).status, 0, tag);
   }
-  // A feature ID defaults to fea-<key>-<tag>, from the key that selects it.
-  assert.ok(workflow.includes('fea-${BASH_REMATCH[1]}-$UNIT_TAG'));
-  for (const prefix of Object.values(unitPrefix).filter(
-    prefix => prefix !== 'rly' && prefix !== 'fea' && prefix !== 'brg',
-  )) {
+  // A bridge ID defaults to brg-<key>-<tag>, from the key that selects it.
+  assert.ok(workflow.includes('brg-${BASH_REMATCH[1]}-$UNIT_TAG'));
+  for (const prefix of [unitPrefix.bridgeFactory, unitPrefix.fleet, unitPrefix.entry]) {
     assert.ok(workflow.includes(`format('${prefix}-{0}', inputs.unit_tag)`), `${prefix} does not use unit_tag`);
   }
   assert.ok(workflow.includes('unitTag: $unitTag'));
@@ -121,10 +113,8 @@ test('the coordinator derives default IDs from a short DNS tag', () => {
 
 test('the deployment loader recognizes unit prefixes and requires a kind for custom IDs', async () => {
   const module = await import('../lib/aws_param_helpers.js');
-  for (const kind of ['fleet', 'relayer', 'operator'] as const) {
-    const prefix = unitPrefix[kind];
-    assert.equal(module.unitKind(`${prefix}-v1`), kind);
-  }
+  assert.equal(module.unitKind(`${unitPrefix.fleet}-v1`), 'fleet');
   assert.throws(() => module.unitKind('sky-v2'), /Pass --kind/);
-  assert.equal(module.unitKind('sky-v2', 'operator'), 'operator');
+  assert.throws(() => module.unitKind('rop-v2', 'operator'), /Unknown unit kind: operator/);
+  assert.equal(module.unitKind('sky-v2', 'fleet'), 'fleet');
 });

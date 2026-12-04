@@ -1,12 +1,9 @@
-import { getContractAddress } from 'viem';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { bridgeFactoryUnit } from '../bridge_factory/bridge_factory_receipt.js';
-import { channelUnit } from '../channel/channel_record.js';
-import { featureUnit } from '../feature/feature_record.js';
 import { root } from '../lib/commands.js';
 import type { CatalogRef } from '../lib/s3_catalog_store.js';
 import {
@@ -206,6 +203,10 @@ export const seed = {
   txAmountCap: '100',
   rate: '1',
   globalLimit: '1000',
+};
+
+// The fields of a bridge seed from before the split that configured the gadgets of the bridge.
+export const gadgetSeedFields = {
   withdrawalSubsidyEnabled: false,
   withdrawalPriceFeedAddress: hex('c', 40),
   withdrawalPriceFeedCodeHash: hex('c', 64),
@@ -234,10 +235,9 @@ export const tokenImmutables = {
 
 // A bridge's bridge run, on a seed already in the catalog. `requires` must name its bridge factory.
 export function bridgeCandidate(id: string, seedRef: CatalogRef, overrides: Json = {}): TestCandidate {
-  const value = {
+  return {
     stage: 'verified',
     requires: {},
-    retiredExecutors: [],
     workspace: `dev__${id}`,
     sourceCommit: 'a'.repeat(40),
     seed: seedRef,
@@ -247,18 +247,14 @@ export function bridgeCandidate(id: string, seedRef: CatalogRef, overrides: Json
     txAmountCap: '100',
     teeRegistry: hex('7', 40),
     portalFactory: hex('6', 40),
-    withdrawalSubsidy: createdWithdrawalSubsidy(hex('a', 40)),
-    withdrawalPriceFeed: hex('c', 40),
-    plainWithdrawalExecutor: hex('a', 40),
     firstProverProofSubmitter: hex('8', 40),
-    fpcFunder: hex('b', 40),
     frozenNotesRefundVerifier: hex('e', 40),
     frozenDepositsRefundVerifier: hex('f', 40),
     unprocessedDepositRefundVerifier: hex('A', 40),
     frozenNotesRefundVkSha256: '1'.repeat(64),
     frozenDepositsRefundVkSha256: '2'.repeat(64),
     unprocessedDepositRefundVkSha256: '3'.repeat(64),
-    claimFpc: { beneficiary: hex('4', 64), classId: hex('5', 64), salt: hex('6', 64) },
+    legacyClaimFpc: null,
     l2Deployment: {
       address: token,
       classId: hex('7', 64),
@@ -269,10 +265,7 @@ export function bridgeCandidate(id: string, seedRef: CatalogRef, overrides: Json
     },
     portalDeployment: proof('a'),
     peripheryDeployment: {
-      plainWithdrawalExecutor: proof('b'),
       firstProverProofSubmitter: proof('8'),
-      withdrawalSubsidy: { ...proof('b'), codeHash: hex('3', 64) },
-      fpcFunder: proof('d'),
     },
     l2Artifact: {
       path: `oxide-poc/dev/artifacts/contracts/l2-token/${'e'.repeat(64)}/OxideToken.json`,
@@ -281,7 +274,38 @@ export function bridgeCandidate(id: string, seedRef: CatalogRef, overrides: Json
     },
     ...overrides,
   };
-  return value;
+}
+
+// The fields of a bridge revision from before the split: the gadgets of the bridge, their ClaimFPC, the ProverSubsidy
+// and the owner calls that set the subsidies. The revision has no legacyClaimFpc field.
+export function gadgetBridgeFields(candidate: Json): Json {
+  const periphery = candidate.peripheryDeployment as Json;
+  const { legacyClaimFpc: _legacy, ...rest } = candidate;
+  return {
+    ...rest,
+    retiredExecutors: [],
+    withdrawalSubsidy: hex('3', 40),
+    withdrawalPriceFeed: hex('c', 40),
+    plainWithdrawalExecutor: hex('a', 40),
+    stablecoinWithdrawalExecutor: hex('b', 40),
+    stablecoinWithdrawalSubsidy: hex('d', 40),
+    fpcFunder: hex('b', 40),
+    claimFpc: { beneficiary: hex('4', 64), classId: hex('5', 64), salt: hex('6', 64), passwordHash: hex('7', 64) },
+    proverSubsidy: hex('9', 40),
+    ownerCalls: {
+      setProverSubsidy: { address: hex('9', 40), transactions: [hex('1', 64)] },
+      setFlowPricing0: { address: hex('3', 40), transactions: [hex('2', 64)] },
+    },
+    peripheryDeployment: {
+      ...periphery,
+      proverSubsidy: proof('c'),
+      plainWithdrawalExecutor: proof('b'),
+      withdrawalSubsidy: { ...proof('b'), codeHash: hex('3', 64) },
+      stablecoinWithdrawalExecutor: proof('d'),
+      stablecoinWithdrawalSubsidy: proof('e'),
+      fpcFunder: proof('d'),
+    },
+  };
 }
 
 // The bridge factory `bfc-v1` that `seed` names, published with its host release on first use.
@@ -299,30 +323,6 @@ export function addBridge(catalog: TestCatalog, id: string, overrides: Json = {}
   const requires = { bridgeFactory: dependsOn(catalog, 'identity', testBridgeFactory(catalog)) };
   const candidate = bridgeCandidate(id, seedRef, { requires, ...overrides });
   return { seedRef, candidate, ref: catalog.addRecord(bridgeUnit, id, candidate, { current }) };
-}
-
-export function channelCandidate(overrides: Json = {}): TestCandidate {
-  return {
-    stage: 'verified',
-    requires: {},
-    ...onChain,
-    sourceCommit: 'a'.repeat(40),
-    executor: { address: hex('B', 40), codeHash: hex('b', 64) },
-    broadcaster: {
-      address: hex('c', 64),
-      classId: hex('d', 64),
-      verifiedAt: 'checkpointed',
-      artifact: {
-        path: `oxide-poc/dev/artifacts/contracts/l2-broadcaster/${'f'.repeat(64)}/Broadcaster.json`,
-        sha256: 'f'.repeat(64),
-      },
-    },
-    ...overrides,
-  };
-}
-
-export function addChannel(catalog: TestCatalog, id: string, overrides: Json = {}) {
-  return catalog.addRecord(channelUnit, id, channelCandidate(overrides));
 }
 
 // The PCR0 of the enclave in `hostRelease`, which `bridgeFactoryCandidate`'s TeeRegistry accepts.
@@ -393,92 +393,4 @@ export function addBridgeFactory(catalog: TestCatalog, id: string, hostRef: Cata
 // A dependency on the record at `ref` in `catalog`.
 export function dependsOn(catalog: TestCatalog, pin: 'exact' | 'identity', ref: CatalogRef) {
   return dependency(pin, ref, catalog.read(ref.path) as unknown as UnitIdentity);
-}
-
-// The address at which a withdrawal executor's constructor creates its subsidy: its first CREATE.
-export function createdWithdrawalSubsidy(executor: string): string {
-  return getContractAddress({ opcode: 'CREATE', from: executor as `0x${string}`, nonce: 1n });
-}
-
-// A forwarding-table revision whose rows are `bridges`, each keyed by its row.
-export function forwardingTableCandidate(
-  catalog: TestCatalog,
-  bridges: Record<string, { ref: CatalogRef; id: string; portal?: string; token?: string }>,
-  overrides: Json = {},
-): TestCandidate {
-  const intents = {
-    deposit: { sweepTip: '1', beneficiaryFee: '0' },
-    registration: { sweepTip: '2', beneficiaryFee: '0' },
-  };
-  return {
-    stage: 'deployed',
-    requires: Object.fromEntries(
-      Object.entries(bridges).map(([key, item]) => [`bridge:${key}`, dependsOn(catalog, 'identity', item.ref)]),
-    ),
-    owner: hex('0', 39) + 'b',
-    rollupVersion: l2.rollupVersion,
-    table: hex('7', 39) + 'a',
-    initialBeneficiary: hex('b', 40),
-    beneficiary: hex('b', 40),
-    rows: Object.fromEntries(
-      Object.entries(bridges).map(([key, item]) => [
-        key,
-        { bridge: item.id, token: item.token ?? seed.underlyingAddress, portal: item.portal ?? portal, intents },
-      ]),
-    ),
-    calls: {},
-    ...overrides,
-  };
-}
-
-// The seed of a Sky feature that binds the bridges of `bridges` by role.
-export function featureSeed(bridges: Record<string, string>, variables: Json = {}): Json {
-  return {
-    project: 'sky',
-    rollupVersion: l2.rollupVersion,
-    bridges,
-    variables: {
-      skyDaiAddress: hex('d', 40),
-      skyDaiCodeHash: hex('d', 64),
-      ...variables,
-    },
-  };
-}
-
-// A first revision of a feature that binds the bridges of `bridges` by role, and deployed one contract.
-export function featureCandidate(
-  catalog: TestCatalog,
-  id: string,
-  bridges: Record<string, { id: string; ref: CatalogRef }>,
-  overrides: Json = {},
-): TestCandidate {
-  return {
-    stage: 'verified',
-    requires: Object.fromEntries(
-      Object.entries(bridges).map(([role, item]) => [`bridge:${role}`, dependsOn(catalog, 'identity', item.ref)]),
-    ),
-    workspace: `dev__${id}`,
-    sourceCommit: 'a'.repeat(40),
-    project: 'sky',
-    ...onChain,
-    seed: featureSeed(Object.fromEntries(Object.entries(bridges).map(([role, item]) => [role, item.id]))),
-    contracts: {
-      skyWithdrawalExecutor: {
-        address: hex('5', 40),
-        codeHash: hex('5', 64),
-        deployment: { ...proof('5'), codeHash: hex('5', 64) },
-        created: [{ getter: 'SUBSIDY', address: createdWithdrawalSubsidy(hex('5', 40)), codeHash: hex('6', 64) }],
-      },
-    },
-    ...overrides,
-  };
-}
-
-export function addFeature(
-  catalog: TestCatalog,
-  id: string,
-  bridges: Record<string, { id: string; ref: CatalogRef }>,
-  overrides: Json = {},
-) {
-  return catalog.addRecord(featureUnit, id, featureCandidate(catalog, id, bridges, overrides));
 }

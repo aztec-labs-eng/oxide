@@ -1,5 +1,3 @@
-import { EthAddress } from '@aztec-labs/aztec.js/addresses';
-
 import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
 import { getPasskeyTestAccountData } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import { setupContext } from '@oxide/deploy-lib/setup.js';
@@ -35,11 +33,13 @@ function batchNotes<T extends { amount: { toBigInt(): bigint } }>(notes: T[], tx
 
 async function main() {
   const ownerAlias = process.argv[2];
-  const l1RecipientStr = process.argv[3];
-  if (!ownerAlias || !l1RecipientStr) {
-    throw new Error('Usage: yarn workspace @oxide/scripts ops:withdraw-frozen-notes <owner-alias> <l1-recipient>');
+  if (!ownerAlias) {
+    throw new Error(
+      'Usage: yarn workspace @oxide/scripts ops:withdraw-frozen-notes <owner-alias> ' +
+        '--executor <address> --user-payload <hex> [--relayer-payload <hex>]',
+    );
   }
-  const l1Recipient = EthAddress.fromString(l1RecipientStr);
+  const executorCall = parseExecutorCall(process.argv);
 
   const { accounts, node, teeSigner, portal, l2Token } = await setupContext({
     aliases: [ownerAlias],
@@ -67,10 +67,9 @@ async function main() {
   const txAmountCap = await portal.getTxAmountCap();
   const batches = batchNotes(refundableNotes, txAmountCap);
   console.log(
-    `Refunding ${refundableNotes.length} note(s) in ${batches.length} batch(es) → L1 ${l1Recipient.toString()}`,
+    `Refunding ${refundableNotes.length} note(s) in ${batches.length} batch(es) → executor ${executorCall.executor}`,
   );
 
-  const executorCall = parseExecutorCall(process.argv, l1Recipient);
   // The signature covers every refund with this executor call, so all batches use it.
   const migrationSignature = await signMigrationOf(ownerAccount, executorCall);
 

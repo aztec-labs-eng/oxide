@@ -22,9 +22,6 @@
 /etherplan/ @sirasistant @randyquaye
 /environments/ @sirasistant @randyquaye
 /infra/root/ @sirasistant @randyquaye
-# Hosting for the relayer and resolver services
-/infra/relayer/ @sirasistant @randyquaye
-/infra/resolver/ @sirasistant @randyquaye
 #####################################################
 
 #####################################################
@@ -81,59 +78,14 @@
 # Owns every periphery L1 contract that a later section does not list.
 /l1-contracts/src/periphery/ @benesjan @nchamo
 /l1-contracts/test/periphery/ @benesjan @nchamo
-/l1-contracts/test/fork/ @benesjan @nchamo
-/noir-projects/broadcaster_contract/ @benesjan @nchamo
-/noir-projects/name_notification_test_contract/ @benesjan @nchamo
 #####################################################
 
 #####################################################
 # Subsidies
 #
 /l1-contracts/src/periphery/*Subsidy.sol @nchamo @benesjan
-/l1-contracts/src/periphery/interfaces/IWithdrawalSubsidy.sol @nchamo @benesjan
 /l1-contracts/test/periphery/*Subsidy* @nchamo @benesjan
-/l1-contracts/test/periphery/SweepGasFixture.sol @nchamo @benesjan
 /l1-contracts/subsidy-check/ @nchamo @benesjan
-/l1-contracts/test/subsidy-check/ @nchamo @benesjan
-#####################################################
-
-#####################################################
-# FPC funder
-#
-/l1-contracts/src/periphery/fpc_funder/ @sirasistant @nchamo
-/l1-contracts/src/periphery/interfaces/IFPCFunder.sol @sirasistant @nchamo
-/l1-contracts/test/periphery/FPCFunder* @sirasistant @nchamo
-/l1-contracts/test/fork/FPCFunderDAI.fork.t.sol @sirasistant @nchamo
-#####################################################
-
-#####################################################
-# L1 account contracts
-#
-/l1-contracts/src/periphery/OxideAccount.sol @sirasistant @benesjan
-/l1-contracts/src/periphery/OxideAccountFactory.sol @sirasistant @benesjan
-/l1-contracts/src/periphery/OxidePaymaster.sol @sirasistant @benesjan
-/l1-contracts/src/periphery/interfaces/IOxideAccountFactory.sol @sirasistant @benesjan
-/l1-contracts/test/periphery/account/ @sirasistant @benesjan
-/l1-contracts/test/periphery/OxidePaymaster.t.sol @sirasistant @benesjan
-#####################################################
-
-#####################################################
-# Resolver
-#
-/l1-contracts/src/periphery/Resolver.sol @benesjan @defkit
-/l1-contracts/src/pinned/ @benesjan @defkit
-/l1-contracts/test/periphery/resolver/ @benesjan @defkit
-/noir-projects/resolver_circuit/ @benesjan @defkit
-/yarn-project/resolver-lib/ @benesjan @defkit
-/yarn-project/resolver-proof/ @benesjan @defkit
-/yarn-project/resolver-service/ @benesjan @defkit
-#####################################################
-
-#####################################################
-# Relayer
-#
-/yarn-project/oxide-relayer/ @spypsy @benesjan
-/yarn-project/watcher-lib/ @spypsy @benesjan
 #####################################################
 
 #####################################################
@@ -151,9 +103,6 @@
 /scorecards/ @benesjan @LeilaWang
 /scorecards/oxide-core-scorecard.md @sirasistant @LeilaWang
 /scorecards/tee-scorecard.md @sirasistant @LeilaWang
-/scorecards/oxide-periphery-scorecard.md @benesjan @nchamo
-/scorecards/relayer-scorecard.md @spypsy @benesjan
-/scorecards/resolver-scorecard.md @benesjan @defkit
 #####################################################
 
 #####################################################

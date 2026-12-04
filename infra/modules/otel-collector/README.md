@@ -21,8 +21,8 @@ The global pipeline fills a missing `cloud.platform` from the service's deployed
 | `oxide-tee-router`       | `aws_ecs`    | `infra/tee/services/runtime.tf` (Fargate task)                        |
 | `oxide-tee-registrar`    | `aws_ecs`    | `infra/tee/services/runtime.tf` (Fargate task)                        |
 | `oxide-l1-observer`      | `aws_lambda` | Not deployed                                                          |
-| `oxide-resolver-gateway` | `aws_lambda` | `infra/resolver/runtime/gateway.tf`                                   |
-| `oxide-relayer`          | `aws_ec2`    | `infra/relayer/runtime/host.tf`                                       |
+| `oxide-resolver-gateway` | `aws_lambda` | Moved to zk.money                                                     |
+| `oxide-relayer`          | `aws_ec2`    | Moved to zk.money                                                     |
 
 Producer-supplied values take precedence. Unknown service names and the local `oxide-resolver` mode remain unset. Update the mapping when a service moves platforms. These are deployment fallbacks, not runtime detection. The CloudWatch pipeline does not apply this transform.
 

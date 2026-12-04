@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
@@ -7,11 +7,12 @@ import {
   deploymentSeedBytes,
   deploymentSeedSha256,
   parseSeedDocument,
+  parseSeedFile,
   readSeedDocument,
   readSeedFile,
   withBridgeFactory,
 } from '../bridge/parse_bridge_seed.js';
-import { runBridgeFactory, withdrawalSubsidyPricing } from '../bridge/prepare_bridge_inputs.js';
+import { runBridgeFactory } from '../bridge/prepare_bridge_inputs.js';
 import { root } from '../lib/commands.js';
 import { addBridge, memoryStore } from './fixtures.js';
 
@@ -68,66 +69,81 @@ test('bridge deployment identity ignores policy revisions', () => {
     () => parseSeedDocument({ ...source, token: { ...source.token, symbol: 'PENDING_L2_TOKEN_SYMBOL' } }),
     /bridge token symbol must be reviewed/,
   );
-
-  assert.throws(
-    () =>
-      parseSeedDocument({
-        ...source,
-        policies: { ...source.policies, deposits: { ...source.policies.deposits, maxSubsidyPerOperation: (2n ** 128n).toString() } },
-      }),
-    /deposit policy fields must fit uint128/,
-  );
 });
 
-test('every seed pins an ETH/USD feed, also when withdrawal subsidy is disabled', () => {
-  const file = path.join(root, 'environments/deployments/seeds/dev/bridges/example.json');
-  const source = exampleDocument(file);
-  const deployment = { ...source.deployment, withdrawalSubsidyEnabled: false };
-  const document = parseSeedDocument({ ...source, deployment });
-  assert.equal(document.deployment.withdrawalPriceFeedAddress, deployment.withdrawalPriceFeedAddress);
-  assert.equal(document.deployment.withdrawalPriceFeedCodeHash, deployment.withdrawalPriceFeedCodeHash);
-  assert.throws(
-    () =>
-      parseSeedDocument({
-        ...source,
-        deployment: {
-          ...deployment,
-          withdrawalPriceFeedCodeHash: null,
-        },
-      }),
-    /invalid withdrawalPriceFeedCodeHash/,
+// The fields of a published seed before the split, in their order. The gadget fields come after the Portal caps.
+const publishedFields = [
+  'underlyingAddress',
+  'underlyingCodeHash',
+  'bridgeFactory',
+  'rollupVersion',
+  'txAmountCap',
+  'rate',
+  'globalLimit',
+  'withdrawalSubsidyEnabled',
+  'withdrawalPriceFeedAddress',
+  'withdrawalPriceFeedCodeHash',
+  'withdrawalFee',
+];
+
+test('every checked-in bridge seed parses and publishes the bytes it published before the split', () => {
+  const seeds = path.join(root, 'environments/deployments/seeds');
+  const files = readdirSync(seeds).flatMap(environment => {
+    const directory = path.join(seeds, environment, 'bridges');
+    try {
+      return readdirSync(directory).map(file => path.join(directory, file));
+    } catch {
+      return [];
+    }
+  });
+  assert.ok(files.length > 0, 'found no bridge seed');
+  for (const file of files) {
+    const text = readFileSync(file, 'utf8');
+    // A template seed has values to review, and no run deploys it.
+    if (text.includes('"PENDING_')) continue;
+    const source = JSON.parse(text);
+    const document = withBridgeFactory(parseSeedFile(source), 'bfc-v1');
+    const deployment = { ...source.deployment, bridgeFactory: 'bfc-v1' };
+    const before = Object.fromEntries(publishedFields.filter(field => field in deployment).map(field => [field, deployment[field]]));
+    assert.equal(deploymentSeedBytes(document).toString(), `${JSON.stringify(before, null, 2)}\n`, file);
+  }
+});
+
+test('a bridge seed needs no gadget field and no policy, and it has no other section', () => {
+  const source = exampleDocument(path.join(root, 'environments/deployments/seeds/dev/bridges/example.json'));
+  const {
+    withdrawalSubsidyEnabled: _enabled,
+    withdrawalPriceFeedAddress: _feed,
+    withdrawalPriceFeedCodeHash: _feedCode,
+    withdrawalFee: _fee,
+    ...bridge
+  } = source.deployment;
+  const document = parseSeedDocument({ deployment: bridge, token: source.token });
+  assert.deepEqual(Object.keys(document.deployment), publishedFields.slice(0, 7));
+  assert.deepEqual(Object.keys(document), ['deployment', 'token']);
+  // A seed from before Oxide dropped the ProverSubsidy keeps its policies, which Oxide does not read.
+  assert.deepEqual(
+    parseSeedDocument({ deployment: bridge, policies: { pricing: { subsidyPerProverClaim: '7' } }, token: source.token }),
+    document,
   );
+  assert.throws(() => parseSeedDocument({ deployment: bridge, policies: {} }), /must contain deployment and token/);
+  // zk.money keeps the ClaimFPC of a bridge in its own seed, so a ClaimFPC section is as invalid as any other.
+  const claimFpc = { classId: `0x${'5'.repeat(64)}`, salt: `0x${'6'.repeat(64)}`, passwordHash: `0x${'7'.repeat(64)}` };
+  for (const section of [{ relayer: {} }, { claimFpc }]) {
+    assert.throws(
+      () => parseSeedDocument({ ...source, ...section }),
+      /must contain deployment and token, and can contain policies/,
+    );
+  }
+  // A gadget field that a seed has keeps the form it had before the split.
   assert.throws(
-    () => parseSeedDocument({ ...source, deployment: { ...deployment, withdrawalPriceFeedAddress: null } }),
+    () => parseSeedDocument({ ...source, deployment: { ...source.deployment, withdrawalPriceFeedAddress: null } }),
     /invalid withdrawalPriceFeedAddress/,
   );
-});
-
-test('each withdrawal subsidy of a bridge takes its own pricing from the seed', () => {
-  const file = path.join(root, 'environments/deployments/seeds/dev/bridges/example.json');
-  const source = exampleDocument(file);
-  const pricing = {
-    ...source.policies.pricing,
-    withdrawalSubsidyStartPriceWei: '11',
-    maxSubsidyPerWithdrawal: '12',
-    stablecoinWithdrawalSubsidyStartPriceWei: '21',
-    maxSubsidyPerStablecoinWithdrawal: '22',
-    refundSubsidyStartPriceWei: '31',
-    maxSubsidyPerRefund: '32',
-  };
-  const policies = { ...source.policies, pricing };
-  const refund = { startPriceWei: '31', maxSubsidy: '32' };
-  assert.deepEqual(withdrawalSubsidyPricing(parseSeedDocument({ ...source, policies })), {
-    withdrawalFlowPricing: [{ startPriceWei: '11', maxSubsidy: '12' }, refund, refund, refund],
-    stablecoinWithdrawalPricing: { startPriceWei: '21', maxSubsidy: '22' },
-  });
-
-  const zero = { startPriceWei: '0', maxSubsidy: '0' };
-  const disabled = { ...source.deployment, withdrawalSubsidyEnabled: false };
-  assert.deepEqual(withdrawalSubsidyPricing(parseSeedDocument({ ...source, deployment: disabled, policies })), {
-    withdrawalFlowPricing: [zero, zero, zero, zero],
-    stablecoinWithdrawalPricing: zero,
-  });
+  assert.throws(
+    () => parseSeedDocument({ ...source, deployment: { ...source.deployment, withdrawalSubsidyEnabled: 'yes' } }),
+    /invalid withdrawalSubsidyEnabled/,
+  );
 });
 
 test('a seed names its bridge factory and the Portal transaction cap', () => {
@@ -163,43 +179,11 @@ test('a seed names its bridge factory and the Portal transaction cap', () => {
   }
 });
 
-test('a plain seed needs a withdrawal fee', () => {
-  const source = exampleDocument(path.join(root, 'environments/deployments/seeds/dev/bridges/example.json'));
-  const { withdrawalFee: _fee, ...feeless } = source.deployment;
-  assert.throws(() => parseSeedDocument({ ...source, deployment: feeless }), /withdrawalFee/);
-});
-
 test('a bridge seed carries no withdrawal executor of its own', () => {
   const source = exampleDocument(path.join(root, 'environments/deployments/seeds/dev/bridges/example.json'));
   assert.throws(
     () => parseSeedDocument({ ...source, deployment: { ...source.deployment, withdrawalExecutor: { kind: 'sky' } } }),
     /bridge seed has fields it must not carry: withdrawalExecutor/,
-  );
-});
-
-test('a bridge seed names its ClaimFPC outside the deployment identity', () => {
-  const source = exampleDocument(path.join(root, 'environments/deployments/seeds/dev/bridges/example.json'));
-  const original = parseSeedDocument(source);
-  const salt = `0x${'1'.repeat(64)}`;
-  const moved = parseSeedDocument({ ...source, claimFpc: { ...source.claimFpc, salt } });
-  assert.equal(moved.claimFpc.salt, salt);
-  assert.equal(deploymentSeedSha256(moved), deploymentSeedSha256(original));
-
-  const { claimFpc: _claimFpc, ...unnamed } = source;
-  assert.throws(() => parseSeedDocument(unnamed), /must contain deployment, policies, token, and claimFpc/);
-  assert.throws(
-    () => parseSeedDocument({ ...source, claimFpc: { ...source.claimFpc, password: 'secret' } }),
-    /claimFpc must contain only classId, salt, and passwordHash/,
-  );
-  for (const field of ['classId', 'salt', 'passwordHash']) {
-    assert.throws(
-      () => parseSeedDocument({ ...source, claimFpc: { ...source.claimFpc, [field]: `PENDING_${field}` } }),
-      new RegExp(`invalid claimFpc.${field}`),
-    );
-  }
-  assert.throws(
-    () => parseSeedDocument({ ...source, claimFpc: { ...source.claimFpc, classId: `0x${'0'.repeat(64)}` } }),
-    /claimFpc.classId must be nonzero/,
   );
 });
 

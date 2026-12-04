@@ -1,14 +1,19 @@
+import { CONTRACT_CLASS_LOG_SIZE_IN_FIELDS, CONTRACT_CLASS_PUBLISHED_MAGIC_VALUE } from '@aztec-labs/constants';
 import { BlockNumber, CheckpointNumber, EpochNumber } from '@aztec-labs/foundation/branded-types';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { type Logger, createLogger } from '@aztec-labs/foundation/log';
-import { SiloedTag } from '@aztec-labs/stdlib/logs';
+import { CONTRACT_INSTANCE_PUBLISHED_EVENT_TAG, ProtocolContractAddress } from '@aztec-labs/protocol-contracts';
+import { bufferAsFields } from '@aztec-labs/stdlib/abi';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { ContractClassLog, ContractClassLogFields, PrivateLog, SiloedTag } from '@aztec-labs/stdlib/logs';
+import { makeContractClassPublic, makeContractInstanceFromClassId } from '@aztec-labs/stdlib/testing';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-import { type CaptureSources, type SnapshotSourceNode, captureSnapshot } from './capture.js';
+import { type CaptureSources, type SnapshotSourceNode, captureSnapshot, genesisFromConfig } from './capture.js';
 import { openSnapshotDatabase } from './snapshot_database.js';
 import { SnapshotReader } from './snapshot_reader.js';
 import {
@@ -77,6 +82,64 @@ describe('captureSnapshot', () => {
       expect(await snapshot.getNoteHashMembershipWitness(block.number, noteHash)).toBeDefined();
       expect(await snapshot.getL1ToL2MessageIndex(fixture.messages.get(2)![0])).toEqual(2n);
       expect(await snapshot.getL2ToL1Messages(EpochNumber(0))).toHaveLength(CHECKPOINT_COUNT);
+    } finally {
+      await snapshot.close();
+    }
+  });
+
+  it('indexes published contract classes and instances from captured logs', async () => {
+    const contractClass = await makeContractClassPublic(42);
+    const instance = await makeContractInstanceFromClassId(contractClass.id, 43);
+    const fields = [
+      CONTRACT_INSTANCE_PUBLISHED_EVENT_TAG,
+      instance.address.toField(),
+      new Fr(instance.version),
+      instance.salt,
+      instance.originalContractClassId,
+      instance.initializationHash,
+      instance.immutablesHash,
+      ...instance.publicKeys.toFields(),
+      instance.deployer.toField(),
+    ];
+    const effect = fixture.blocks[0].body.txEffects[0];
+    effect.privateLogs.push(PrivateLog.fromBlobFields(fields.length, fields));
+    const classFields = [
+      new Fr(CONTRACT_CLASS_PUBLISHED_MAGIC_VALUE),
+      contractClass.id,
+      new Fr(contractClass.version),
+      contractClass.artifactHash,
+      contractClass.privateFunctionsRoot,
+      ...bufferAsFields(contractClass.packedBytecode, CONTRACT_CLASS_LOG_SIZE_IN_FIELDS - 5),
+    ];
+    effect.contractClassLogs.push(
+      new ContractClassLog(
+        ProtocolContractAddress.ContractClassRegistry,
+        new ContractClassLogFields(classFields),
+        classFields.length,
+      ),
+    );
+    await captureSnapshot(sources, { dataDir });
+    const snapshot = await SnapshotReader.open({ dataDir });
+    try {
+      expect(await snapshot.getContractClass(contractClass.id)).toEqual(expect.objectContaining(contractClass));
+      expect(await snapshot.getContract(instance.address)).toEqual(instance);
+    } finally {
+      await snapshot.close();
+    }
+  });
+
+  it('preserves a legacy capture when a recapture needs contract indexes', async () => {
+    await captureSnapshot(sources, { dataDir });
+    const database = await openSnapshotDatabase({ dataDir });
+    const meta = await database.meta.require();
+    delete meta.contractDataCaptured;
+    await database.meta.set(meta);
+    await database.close();
+    await expect(captureSnapshot(sources, { dataDir })).rejects.toThrow('empty directory');
+    const snapshot = await SnapshotReader.open({ dataDir });
+    try {
+      expect(await snapshot.getBlockNumber()).toEqual(meta.pinnedBlockNumber);
+      expect(() => snapshot.getContractClass(Fr.ONE)).toThrow('contract indexes');
     } finally {
       await snapshot.close();
     }
@@ -197,6 +260,56 @@ describe('captureSnapshot', () => {
       await boundarySources.close();
       await boundary.cleanup();
     }
+  });
+
+  describe('with a genesis prefill from config', () => {
+    let configFixture: TestSnapshot;
+    let configSources: Awaited<ReturnType<typeof createTestCaptureSources>>;
+    let prefunded: AztecAddress;
+
+    beforeAll(async () => {
+      // A network built the way the node builds one: protocol contract nullifiers plus one prefunded account.
+      prefunded = await AztecAddress.random();
+      configFixture = await makeTestSnapshot({
+        checkpointCount: 1,
+        genesis: await genesisFromConfig([prefunded], 0n),
+      });
+      configSources = await createTestCaptureSources(configFixture);
+    });
+
+    afterAll(async () => {
+      await configSources?.close();
+      await configFixture?.cleanup();
+    });
+
+    it('builds the prefill the walk discovers', async () => {
+      const walked = await captureSnapshot(configSources, { dataDir });
+      expect(await genesisFromConfig([prefunded], 0n)).toEqual(walked.genesis);
+      expect(walked.genesis.nullifiers.length).toBeGreaterThan(0);
+      expect(walked.genesis.publicData).toHaveLength(1);
+    });
+
+    it('captures without reads at block 0', async () => {
+      // What a pruned node does: it holds no world state at block 0.
+      const pruned: CaptureSources = {
+        ...configSources,
+        node: overrideNode(configSources.node, {
+          getNullifierMembershipWitness: () => Promise.reject(new Error('pruned')),
+          getPublicDataWitness: () => Promise.reject(new Error('pruned')),
+        }),
+      };
+      const genesis = await genesisFromConfig([prefunded], 0n);
+      const meta = await captureSnapshot(pruned, { dataDir, genesis });
+      expect(meta.complete).toBe(true);
+      expect(meta.genesis).toEqual(genesis);
+    });
+
+    it('refuses a prefill that misses a prefunded account', async () => {
+      const genesis = await genesisFromConfig([], 0n);
+      await expect(captureSnapshot(configSources, { dataDir, genesis })).rejects.toThrow(
+        'The network prefunded accounts or public data that the prefill does not hold',
+      );
+    });
   });
 
   it('repairs a directory whose checkpoints were stored without their logs', async () => {

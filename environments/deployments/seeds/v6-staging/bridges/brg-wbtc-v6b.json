@@ -1,0 +1,15 @@
+{
+  "deployment": {
+    "underlyingAddress": "0x29f2d40b0605204364af54ec677bd022da425d03",
+    "underlyingCodeHash": "0xada27a4287f9171a4d23a4d5977c9a583d718906f6aa2d6d7f24739c397306f2",
+    "rollupVersion": "679261766",
+    "txAmountCap": "9000000",
+    "rate": "1852",
+    "globalLimit": "160010000"
+  },
+  "token": {
+    "name": "Oxide Staging WBTC",
+    "symbol": "OXWBTC",
+    "decimals": 8
+  }
+}

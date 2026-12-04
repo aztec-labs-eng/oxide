@@ -36,10 +36,13 @@ export type TokenImmutables = {
 const fieldCompressedStringMaxBytes = 31;
 const uint128 = 2n ** 128n;
 
+// The compiled OxideToken: L2_TOKEN_ARTIFACT, else what build_l2_token wrote.
+export function builtTokenArtifactFile(): string {
+  return path.resolve(process.env.L2_TOKEN_ARTIFACT ?? path.join(root, 'dist/l2_token/artifacts/OxideToken.json'));
+}
+
 export async function builtTokenArtifact() {
-  const file = path.resolve(
-    process.env.L2_TOKEN_ARTIFACT ?? path.join(root, 'dist/l2_token/artifacts/OxideToken.json'),
-  );
+  const file = builtTokenArtifactFile();
   let compiled: NoirCompiledContract;
   try {
     compiled = JSON.parse(readFileSync(file, 'utf8')) as NoirCompiledContract;

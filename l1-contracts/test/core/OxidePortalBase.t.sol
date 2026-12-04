@@ -1,29 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-import {SweepGasCeilings} from "@test/helpers/SweepGasCeilings.sol";
 import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
-import {NameRegistry} from "@periphery/NameRegistry.sol";
-import {AccountMetadataRegistry} from "@periphery/AccountMetadataRegistry.sol";
-import {RegistrationController} from "@periphery/RegistrationController.sol";
-import {NamePortal} from "@periphery/NamePortal.sol";
-import {INameRegistry} from "@periphery/interfaces/INameRegistry.sol";
-import {IOxideAccountFactory} from "@periphery/interfaces/IOxideAccountFactory.sol";
-import {SIPAFactory} from "@periphery/SIPAFactory.sol";
-import {DepositSIPA} from "@periphery/DepositSIPA.sol";
-import {RegistrationSIPA} from "@periphery/RegistrationSIPA.sol";
-import {ForwardingTable} from "@periphery/ForwardingTable.sol";
-import {ForwardingTableFixture, REGISTRATION_SWEEP_TIP} from "@test/helpers/ForwardingTableFixture.sol";
-import {Resolver} from "@periphery/Resolver.sol";
-import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
-import {OperationExecutor} from "@periphery/OperationExecutor.sol";
-import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
-import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
-import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
-import {StablecoinWithdrawalExecutor} from "@periphery/StablecoinWithdrawalExecutor.sol";
-import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsidy.sol";
-import {AggregatorV3Interface} from "@periphery/interfaces/AggregatorV3Interface.sol";
-import {RecoveryCommitmentLib} from "@periphery/RecoveryCommitmentLib.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {TeeRegistry} from "@core/TeeRegistry.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -36,9 +14,8 @@ import {DataStructures} from "@aztec/core/libraries/DataStructures.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {IHaveVersion, IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {IERC20 as IERC20OZ} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {MockCertManager} from "@test/fixtures/MockCertManager.sol";
-import {MockV3Aggregator} from "@test/mocks/MockV3Aggregator.sol";
+import {MockPayoutExecutor} from "@test/fixtures/MockPayoutExecutor.sol";
 import {MockProofVerifier} from "@test/fixtures/MockProofVerifier.sol";
 import {MockInbox} from "@test/fixtures/MockInbox.sol";
 import {MockNitroValidator} from "@test/fixtures/MockNitroValidator.sol";
@@ -50,23 +27,7 @@ abstract contract OxidePortalBase is Test {
   bytes32 public pendingL2Token = L2_TOKEN;
 
   OxidePortal internal portal;
-  NameRegistry internal nameRegistry;
-  AccountMetadataRegistry internal metadataRegistry;
-  RegistrationController internal registrationController;
-  NamePortal internal namePortal;
-  IOxideAccountFactory internal accountFactory;
-  SIPAFactory internal sipaFactory;
-  ForwardingTable internal forwardingTable;
-  DepositSIPA internal depositSIPAImplementation;
-  RegistrationSIPA internal registrationSIPAImplementation;
-  Resolver internal resolver;
-  DepositSubsidy internal depositSubsidy;
-  OperationExecutor internal operationExecutor;
-  AggregatorV3Interface internal ethUsdFeed;
-  PlainWithdrawalSubsidy internal plainWithdrawalSubsidy;
-  PlainWithdrawalExecutor internal plainWithdrawalExecutor;
-  StablecoinWithdrawalExecutor internal stablecoinWithdrawalExecutor;
-  StablecoinWithdrawalSubsidy internal stablecoinWithdrawalSubsidy;
+  MockPayoutExecutor internal payoutExecutor;
   TestERC20 internal underlying;
   MockInbox internal inbox;
   IInbox internal wiredInbox;
@@ -95,13 +56,6 @@ abstract contract OxidePortalBase is Test {
   address internal constant USER = address(0xA11CE);
   address internal constant PROCESSOR = address(0x9120);
 
-  address internal constant FEE_BENEFICIARY = address(0xD819);
-  address internal constant TABLE_BENEFICIARY = address(0x7AB1E);
-  address internal constant WITHDRAWAL_FEE_BENEFICIARY = address(0xFEEB);
-  uint256 internal constant REGISTRATION_MIN = 9.5 ether;
-  uint256 internal constant REGISTRATION_FEE = 5 ether;
-  uint256 internal constant REGISTRATION_FUNDER_CUT = REGISTRATION_FEE - REGISTRATION_SWEEP_TIP;
-
   uint256 internal constant TEST_TEE_PK = 0xA11;
   address internal constant TEST_TEE_SIGNER = 0x563Bd9e11d18b6eA60c2f159F8D3062d30E8039e;
 
@@ -129,8 +83,6 @@ abstract contract OxidePortalBase is Test {
 
   address internal teeSigner;
   uint256 internal teePk;
-  uint256 internal plainWithdrawalFee;
-  uint256 internal stablecoinWithdrawalFee;
 
   struct WithdrawParams {
     address recipient;
@@ -167,28 +119,6 @@ abstract contract OxidePortalBase is Test {
     registry.setCanonicalRollup(IHaveVersion(address(rollup)));
     registry.setRollup(ROLLUP_VERSION, IHaveVersion(address(rollup)));
 
-    accountFactory = _deployAccountFactory();
-    IVerifier mockResolverVerifier = IVerifier(address(new MockProofVerifier()));
-    nameRegistry = new NameRegistry(OWNER, OWNER);
-    sipaFactory = new SIPAFactory(OWNER);
-    metadataRegistry = new AccountMetadataRegistry(nameRegistry);
-    namePortal = new NamePortal(INameRegistry(address(nameRegistry)), IRegistry(address(registry)), accountFactory);
-    resolver = new Resolver(nameRegistry, sipaFactory, mockResolverVerifier);
-    registrationController = new RegistrationController(
-      INameRegistry(address(nameRegistry)),
-      sipaFactory,
-      accountFactory,
-      namePortal,
-      IERC20OZ(address(underlying)),
-      REGISTRATION_MIN,
-      REGISTRATION_FEE,
-      FEE_BENEFICIARY
-    );
-    vm.startPrank(OWNER);
-    nameRegistry.updateAccountMetadataRegistry(address(metadataRegistry));
-    nameRegistry.updateResolver(address(resolver));
-    nameRegistry.updateRegistrationController(address(registrationController));
-    vm.stopPrank();
     nitroValidator.setCertManager(certManager);
     teeRegistry = new TeeRegistry(
       keccak256(TEST_TEE_PCR0),
@@ -199,52 +129,11 @@ abstract contract OxidePortalBase is Test {
       TEE_REGISTRY_L2_RECIPIENT
     );
     portal = _buildPortal(address(underlying));
-    forwardingTable = ForwardingTableFixture.deploy(OWNER, IOxidePortal(address(portal)), TABLE_BENEFICIARY);
-    depositSIPAImplementation = new DepositSIPA();
-    registrationSIPAImplementation = new RegistrationSIPA(INameRegistry(address(nameRegistry)));
-    vm.startPrank(OWNER);
-    sipaFactory.blessImplementation(address(depositSIPAImplementation));
-    sipaFactory.blessImplementation(address(registrationSIPAImplementation));
-    sipaFactory.blessTable(forwardingTable);
-    vm.stopPrank();
-    ethUsdFeed = AggregatorV3Interface(address(new MockV3Aggregator(8, 2500e8)));
-    plainWithdrawalExecutor = new PlainWithdrawalExecutor(
-      address(portal),
-      plainWithdrawalFee,
-      plainWithdrawalFee == 0 ? address(0) : WITHDRAWAL_FEE_BENEFICIARY,
-      OWNER,
-      ethUsdFeed
-    );
-    operationExecutor = new OperationExecutor();
-    depositSubsidy = new DepositSubsidy(
-      OWNER,
-      address(portal),
-      IOperationExecutor(address(operationExecutor)),
-      ethUsdFeed,
-      sipaFactory,
-      SweepGasCeilings.initial()
-    );
-    plainWithdrawalSubsidy = plainWithdrawalExecutor.SUBSIDY();
-    stablecoinWithdrawalExecutor = new StablecoinWithdrawalExecutor(
-      address(portal),
-      stablecoinWithdrawalFee,
-      stablecoinWithdrawalFee == 0 ? address(0) : WITHDRAWAL_FEE_BENEFICIARY,
-      ethUsdFeed
-    );
-    stablecoinWithdrawalSubsidy = _newStablecoinWithdrawalSubsidy(stablecoinWithdrawalExecutor, ethUsdFeed);
+    payoutExecutor = new MockPayoutExecutor(IERC20(address(underlying)));
 
     underlying.mint(USER, TX_AMOUNT_CAP * 10);
     vm.prank(USER);
     underlying.approve(address(portal), type(uint256).max);
-  }
-
-  function _newStablecoinWithdrawalSubsidy(StablecoinWithdrawalExecutor _executor, AggregatorV3Interface _priceFeed)
-    internal
-    returns (StablecoinWithdrawalSubsidy)
-  {
-    return new StablecoinWithdrawalSubsidy(
-      OWNER, _executor.ASSET(), _executor.PORTAL(), address(_executor), address(operationExecutor).codehash, _priceFeed
-    );
   }
 
   function _buildPortal(address _underlying) internal returns (OxidePortal) {
@@ -262,14 +151,6 @@ abstract contract OxidePortalBase is Test {
       RATE,
       GLOBAL_LIMIT
     );
-  }
-
-  function _recoveryCommitment(string memory label) internal pure returns (bytes32) {
-    return RecoveryCommitmentLib.deriveRecoveryCommitment(keccak256(bytes(label)), address(0));
-  }
-
-  function _deployAccountFactory() internal virtual returns (IOxideAccountFactory) {
-    return IOxideAccountFactory(makeAddr("placeholderAccountFactory"));
   }
 
   function _setupOutbox() internal virtual {
@@ -346,7 +227,7 @@ abstract contract OxidePortalBase is Test {
     p = WithdrawParams({
       recipient: USER,
       tipRecipient: PROCESSOR,
-      executor: address(plainWithdrawalExecutor),
+      executor: address(payoutExecutor),
       userPayloadHash: 0x00933e6c511ad85168d59c39a333286a8fec3f69d5448bb2ba1d3582c9e39f30,
       amount: 75 ether,
       processorTip: 0,

@@ -1,18 +1,15 @@
 import { type ParsedSpec, type PreparedResource, loadArtifacts, loadProject, prepareResources } from 'etherplan';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { type Hex, createPublicClient, http, keccak256 } from 'viem';
 
 import { portalBinding } from '../bridge/portal_binding.js';
 import { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
 import { bridgeFactoryInputs } from '../bridge_factory/prepare_bridge_factory_inputs.js';
-import { channelUnit } from '../channel/channel_record.js';
-import type { FeaturePins } from '../feature/feature_pins.js';
-import { featureInputs } from '../feature/prepare_feature_inputs.js';
-import { forwardingTableInputs } from '../forwarding_table/forwarding_table.js';
 import {
   cleanCommit,
+  ethpvars,
+  liveCodeHash,
   parseJson,
   record,
   requireIgnoredOutput,
@@ -20,18 +17,13 @@ import {
   root,
   run,
   stringField,
+  writeJson,
 } from '../lib/commands.js';
 import { environmentName } from '../lib/environment.js';
 import { l1Rpc } from '../lib/l2.js';
 import { bucketPattern } from '../lib/release_schema.js';
-import { sha256 } from '../lib/s3_catalog_store.js';
-import { type UnitKind, etherplanMixer, parseUnitId } from '../lib/unit_id.js';
-import { readCurrent, s3Store } from '../lib/unit_record.js';
-import { accountsInputs } from '../names/accounts.js';
-import { ethpvars, liveCodeHash, writeJson } from '../names/common.js';
-import { nameCoreInputs } from '../names/name_core.js';
-import { prepareOwnerCallInputs } from './owner_call_inputs.js';
-import { readRootUnfinishedPlan } from './root_result.js';
+import { type UnitKind, parseUnitId } from '../lib/unit_id.js';
+import { s3Store } from '../lib/unit_record.js';
 
 function selectedIds(value: unknown, kind: UnitKind): Record<string, string> {
   return Object.fromEntries(
@@ -44,43 +36,20 @@ function selectedIds(value: unknown, kind: UnitKind): Record<string, string> {
   );
 }
 
+// A root deploys one bridge factory and the bridges of its keys.
 export function rootSelection(selectionValue: unknown) {
   const selection = record(selectionValue, 'root selection');
-  const allowed = [
-    'environment',
-    'bridgeFactory',
-    'bridges',
-    'channel',
-    'accounts',
-    'forwardingTables',
-    'nameCore',
-    'features',
-  ];
   requireValue(
-    Object.keys(selection).every(key => allowed.includes(key)),
+    Object.keys(selection).every(key => ['environment', 'bridgeFactory', 'bridges'].includes(key)),
     'root selection has unknown fields',
   );
   const environment = stringField(selection.environment, 'environment', environmentName);
   const factoryId = parseUnitId('bridgeFactory', selection.bridgeFactory);
   const bridgeIds = selectedIds(selection.bridges, 'bridge');
-  const tableIds = selectedIds(selection.forwardingTables, 'forwardingTable');
-  const featureIds = selectedIds(selection.features, 'feature');
-  const channelId = selection.channel == null ? null : parseUnitId('channel', selection.channel);
-  const accountsId = selection.accounts == null ? null : parseUnitId('accounts', selection.accounts);
-  const core = selection.nameCore == null ? null : record(selection.nameCore, 'name-core selection');
-  const coreId = core ? parseUnitId('nameCore', core.id) : null;
-  const ids = [
-    factoryId,
-    ...Object.values(bridgeIds),
-    ...Object.values(tableIds),
-    ...Object.values(featureIds),
-    channelId,
-    accountsId,
-    coreId,
-  ].filter(id => id !== null);
+  const ids = [factoryId, ...Object.values(bridgeIds)];
   requireValue(new Set(ids).size === ids.length, 'the root selects the same unit ID twice');
   requireValue(Object.keys(bridgeIds).length > 0, 'the root needs a bridge');
-  return { selection, environment, factoryId, bridgeIds, tableIds, featureIds, channelId, accountsId, core, coreId };
+  return { selection, environment, factoryId, bridgeIds };
 }
 
 // External preparation and the root writer enforce the same factory identity before using its predictions.
@@ -179,11 +148,10 @@ export function requireRootPredictions(
   }
 }
 
-// Selection contains IDs and keys. Bindings contain verified external preparation and feature pin results.
+// Selection contains IDs and keys. Bindings contain verified external preparation.
 export async function rootInputs(selectionValue: unknown, bindingsValue: unknown, bucket: string) {
   const parsed = rootSelection(selectionValue);
-  const { selection, environment, factoryId, bridgeIds, tableIds, featureIds, channelId, accountsId, core, coreId } =
-    parsed;
+  const { selection, environment, factoryId, bridgeIds } = parsed;
   const bindings = record(bindingsValue, 'root bindings');
   const factoryBindings = record(bindings.bridgeFactory, 'bridge factory predictions');
   const teeRegistry = stringField(
@@ -192,14 +160,9 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     /^0x[a-fA-F0-9]{40}$/,
   );
   const portals = record(bindings.bridges, 'Portal bindings');
-  const featurePins = record(bindings.features ?? {}, 'feature pins');
   requireValue(
     Object.keys(portals).every(key => key in bridgeIds),
     'Portal bindings name an unselected bridge',
-  );
-  requireValue(
-    Object.keys(featurePins).every(key => key in featureIds),
-    'pins name an unselected feature',
   );
   const store = s3Store(bucket, environment);
   const factory = rootFactoryInputs(parsed, bucket);
@@ -209,107 +172,18 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     requireValue(Object.hasOwn(portals, key), `missing Portal bindings for ${key}`);
     bridges[key] = await bridgeInputs(environment, id, factoryId, common, portals[key], store, teeRegistry);
   }
-  const artifact = record(
-    parseJson(
-      readFileSync(
-        path.join(root, 'dist/l1_operation_executor/artifacts/OperationExecutor.sol/OperationExecutor.json'),
-      ),
-      'OperationExecutor artifact',
-    ),
-    'OperationExecutor artifact',
-  );
-  const deployed = record(artifact.deployedBytecode, 'OperationExecutor runtime');
-  requireValue(
-    Object.keys(record(deployed.immutableReferences ?? {}, 'OperationExecutor immutables')).length === 0,
-    'OperationExecutor runtime has immutables',
-  );
-  const runtime = stringField(deployed.object, 'OperationExecutor runtime', /^0x(?:[a-fA-F0-9]{2})+$/) as Hex;
-  const operationExecutorCodeHash = keccak256(runtime);
-  const previousChannel = channelId ? readCurrent(store, channelUnit, channelId) : undefined;
-  if (previousChannel)
-    requireValue(
-      previousChannel.record.rollupVersion === common.rollupVersion &&
-        previousChannel.record.rollup.toLowerCase() === common.rollup.toLowerCase() &&
-        previousChannel.record.executor.codeHash === operationExecutorCodeHash,
-      `L2 and executor code are fixed for channel ${channelId}`,
-    );
-  const accounts = accountsId ? await accountsInputs(bucket, environment, accountsId) : null;
-  requireValue(Object.keys(tableIds).length === 0 || accounts, 'forwarding tables need selected accounts');
-  const tables = Object.fromEntries(
-    Object.entries(tableIds).map(([key, id]) => [
-      key,
-      forwardingTableInputs(
-        environment,
-        id,
-        accounts!.variables.accounts.main.owner,
-        common.rollupVersion,
-        bridges,
-        store,
-      ),
-    ]),
-  );
-  let names: ReturnType<typeof nameCoreInputs> | null = null;
-  if (core) {
-    const tableKey = stringField(core.forwardingTable, 'name-core forwarding-table key');
-    requireValue(
-      accounts && channelId && tables[tableKey],
-      'name-core needs selected accounts, channel and forwarding table',
-    );
-    names = nameCoreInputs(environment, coreId!, tableKey, accounts, tables[tableKey], bridges, store);
-    bridges[names.variables.feeTokenBridge]!.variables.fpcInputToken = names.variables.feeTokenAddress;
-  }
-  const variables: Record<string, unknown> = {
-    ...common,
-    operationExecutorCodeHash,
-    bridges: Object.fromEntries(Object.entries(bridges).map(([key, bridge]) => [key, bridge.variables])),
-    channels: channelId ? { main: { mixer: etherplanMixer(environment, 'channel', channelId) } } : {},
-    accounts: accounts?.variables.accounts ?? {},
-    forwardingTables: Object.fromEntries(Object.entries(tables).map(([key, table]) => [key, table.variables])),
-    forwardingRows: Object.fromEntries(
-      Object.entries(tables).flatMap(([table, input]) =>
-        Object.entries(input.rowPlans).map(([bridge, config]) => [
-          sha256(Buffer.from(`${table}/${bridge}`)).slice(0, 12),
-          { table, bridge, ...config },
-        ]),
-      ),
-    ),
-    nameCores: names ? { main: names.variables } : {},
-    nameRows: names?.nameRows ?? {},
-    acrossFeatures: {},
-    cctpFeatures: {},
-    swapFeatures: {},
-    migrationFeatures: {},
-    multistepFeatures: {},
-    skyFeatures: {},
-  };
-  const features: Record<string, ReturnType<typeof featureInputs>> = {};
-  for (const [key, id] of Object.entries(featureIds)) {
-    const pins = record(featurePins[key] ?? {}, `pins of feature ${key}`) as FeaturePins;
-    const feature = featureInputs(environment, id, bridges, common, operationExecutorCodeHash, pins, store);
-    const group = variables[`${feature.project}Features`] as Record<string, unknown>;
-    requireValue(
-      feature.project === 'migration' || Object.keys(group).length === 0,
-      `the root selects more than one ${feature.project} feature`,
-    );
-    group[key] = feature.variables;
-    features[key] = feature;
-  }
   return {
-    variables,
+    variables: {
+      ...common,
+      bridges: Object.fromEntries(Object.entries(bridges).map(([key, bridge]) => [key, bridge.variables])),
+    },
     common,
-    features,
     evidence: {
       environment,
       selection,
       externalBindings: bindings,
       bridgeFactory: { ...factory.evidence, previous: factory.previous?.ref ?? null },
       bridges: Object.fromEntries(Object.entries(bridges).map(([key, bridge]) => [key, bridge.evidence])),
-      channel: channelId ? { id: channelId, previous: previousChannel?.ref ?? null } : null,
-      accounts: accounts ? { selection: accounts.selection, pins: accounts.pins, calls: accounts.calls } : null,
-      forwardingTables: Object.fromEntries(Object.entries(tables).map(([key, table]) => [key, table.evidence])),
-      forwardingRows: variables.forwardingRows,
-      nameCore: names?.evidence ?? null,
-      features: Object.fromEntries(Object.entries(features).map(([key, feature]) => [key, feature.evidence])),
     },
   };
 }
@@ -330,74 +204,17 @@ export async function prepareRootInputs(args: string[]): Promise<void> {
   );
   mkdirSync(out, { recursive: true });
   const temporary = mkdtempSync(path.join(out, '.prepare-'));
-  let contents = ethpvars(prepared.variables);
+  const contents = ethpvars(prepared.variables);
   try {
     const vars = path.join(temporary, 'root.ethpvars');
     writeFileSync(vars, contents, { mode: 0o600 });
-    let { spec, resources } = await rootResources(vars);
-    const unfinished = await readRootUnfinishedPlan(String(prepared.evidence.environment), {
-      id: prepared.common.chainId,
-      genesisHash: prepared.evidence.bridgeFactory.genesisHash as Hex,
-    });
-    await prepareOwnerCallInputs(
-      prepared.variables,
-      spec,
-      resources,
-      createPublicClient({ transport: http(l1Rpc()) }),
-      unfinished,
-    );
-    contents = ethpvars(prepared.variables);
-    writeFileSync(vars, contents, { mode: 0o600 });
-    ({ spec, resources } = await rootResources(vars));
+    const { spec, resources } = await rootResources(vars);
     requireRootPredictions(
       spec,
       resources,
       record(prepared.evidence.externalBindings, 'root bindings'),
       prepared.common,
     );
-    for (const [key, feature] of Object.entries(prepared.features)) {
-      const instance = spec.modules?.instances.find(
-        item =>
-          item.path.length === 2 &&
-          item.path[0] === feature.project &&
-          typeof item.path[1] === 'object' &&
-          item.path[1].key === key,
-      );
-      requireValue(instance, `missing feature module ${feature.project}[${key}]`);
-      const owned = Object.entries(instance.resources.contract ?? {}).map(([name, id]) => ({
-        name,
-        resource: resources.find(item => item.id === id),
-      }));
-      const pinned = owned.filter(
-        item => item.resource?.kind === 'contract' && item.resource.creationProofMode === 'pinned-runtime',
-      );
-      const pins = feature.evidence.pins;
-      requireValue(pinned.length === Object.keys(pins).length, `feature ${key} has missing or extra runtime pins`);
-      for (const { name, resource } of pinned) {
-        const pin = pins[name];
-        requireValue(pin && resource?.kind === 'contract', `missing runtime pin ${key}.${name}`);
-        requireValue(
-          resource.address.toLowerCase() === pin.address.toLowerCase() &&
-            resource.salt?.toLowerCase() === pin.salt.toLowerCase() &&
-            resource.initcodeHash?.toLowerCase() === pin.initcodeHash.toLowerCase() &&
-            resource.expectedCodeHash?.toLowerCase() === pin.codeHash.toLowerCase(),
-          `feature ${key}.${name} differs from its pin calculation`,
-        );
-        requireValue(
-          resource.createdCode?.length === pin.created.length &&
-            pin.created.every((child, index) => {
-              const actual = resource.createdCode![index]!;
-              return (
-                actual.getter === child.getter &&
-                actual.createNonce === child.createNonce &&
-                actual.address.toLowerCase() === child.address.toLowerCase() &&
-                actual.codeHash.toLowerCase() === child.codeHash.toLowerCase()
-              );
-            }),
-          `feature ${key}.${name} child pins differ`,
-        );
-      }
-    }
     writeFileSync(path.join(out, 'root.ethpvars'), contents, { mode: 0o600 });
     writeJson(path.join(out, 'inputs.json'), {
       ...prepared.evidence,

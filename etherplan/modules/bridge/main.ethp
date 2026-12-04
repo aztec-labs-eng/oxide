@@ -1,53 +1,13 @@
-# Bridge module: the periphery contracts of one bridge. The portal module owns the Portal of the bridge, and the
-# bridge-factory module owns the contracts that the Portal binds.
+# Bridge module: the periphery contracts of one bridge that Oxide keeps. The portal module owns the Portal of the
+# bridge, and the bridge-factory module owns the contracts that the Portal binds.
 
 mixer = var.mixer
 
 # Foundation
 
-resource "external" "registry" {
-  address = var.registryAddress
-  code_hash = var.registryCodeHash
-}
-
 resource "external" "underlying" {
   address = var.underlyingAddress
   code_hash = var.underlyingCodeHash
-}
-
-# FPC funding: the Portal does not bind the funder, so a new bridge revision may replace it.
-
-resource "contract" "fpcFunder" {
-  artifact = var.chainId == 1 ? "../../../dist/l1_contracts/artifacts/FPCFunderDAI.sol/FPCFunderDAI.json" : "../../../dist/l1_contracts/artifacts/FPCFunderTestnet.sol/FPCFunderTestnet.json"
-  source = var.chainId == 1 ? "src/periphery/fpc_funder/FPCFunderDAI.sol" : "src/periphery/fpc_funder/FPCFunderTestnet.sol"
-  name = var.chainId == 1 ? "FPCFunderDAI" : "FPCFunderTestnet"
-  salt = derive
-  args = [
-    externals.registry.address,
-    var.rollupVersion,
-    var.fpcBeneficiary,
-    var.chainId == 1 ? externals.withdrawalPriceFeed.address : externals.underlying.address,
-  ]
-}
-
-resource "check" "fpcFunderState" {
-  enabled = var.chainId != 1
-  target = contracts.fpcFunder
-  L2_BENEFICIARY = var.fpcBeneficiary
-  TESTNET_TOKEN = externals.underlying.address
-}
-
-resource "check" "fpcFunderDaiState" {
-  enabled = var.chainId == 1
-  target = contracts.fpcFunder
-  L2_BENEFICIARY = var.fpcBeneficiary
-  ETH_USD_FEED = externals.withdrawalPriceFeed.address
-}
-
-resource "check" "fpcFunderInputToken" {
-  enabled = var.fpcInputToken != null
-  target = contracts.fpcFunder
-  inputToken = var.fpcInputToken
 }
 
 # Proof submission
@@ -64,83 +24,3 @@ resource "check" "firstProverProofSubmitterState" {
   target = contracts.firstProverProofSubmitter
   ROLLUP = var.rollup
 }
-
-# Withdrawal executor: its constructor creates its PlainWithdrawalSubsidy with its first CREATE. Etherplan pins both
-# runtimes before it signs, because receipt-block replay cannot prove a constructor that creates a contract.
-
-resource "contract" "plainWithdrawalExecutor" {
-  artifact = "../../../dist/l1_contracts/artifacts/PlainWithdrawalExecutor.sol/PlainWithdrawalExecutor.json"
-  source = "src/periphery/PlainWithdrawalExecutor.sol"
-  name = "PlainWithdrawalExecutor"
-  salt = derive
-  code_hash = var.withdrawalExecutorCodeHash
-  creation_proof_mode = "pinned_runtime"
-  created_code = [{ getter = "SUBSIDY", create_nonce = 1, code_hash = var.withdrawalSubsidyCodeHash }]
-  args = [var.portal, var.plainWithdrawalExecutorFee, contracts.fpcFunder.address, var.owner, externals.withdrawalPriceFeed.address]
-}
-
-resource "check" "plainWithdrawalExecutorState" {
-  target = contracts.plainWithdrawalExecutor
-  PORTAL = var.portal
-  ASSET = externals.underlying.address
-}
-
-resource "check" "plainWithdrawalExecutorFee" {
-  target = contracts.plainWithdrawalExecutor
-  FEE = var.plainWithdrawalExecutorFee
-  BENEFICIARY = contracts.fpcFunder.address
-}
-
-# Stablecoin withdrawal executor: a second executor of the Portal, with the same fee and beneficiary. It reads the
-# packed stablecoin payload. The plain withdrawal executor is the Portal's default, for clients that encode the plain
-# payload. Its withdrawal subsidy is a contract of this module (subsidies.ethp).
-
-resource "contract" "stablecoinWithdrawalExecutor" {
-  artifact = "../../../dist/l1_contracts/artifacts/StablecoinWithdrawalExecutor.sol/StablecoinWithdrawalExecutor.json"
-  source = "src/periphery/StablecoinWithdrawalExecutor.sol"
-  name = "StablecoinWithdrawalExecutor"
-  salt = derive
-  args = [var.portal, var.plainWithdrawalExecutorFee, contracts.fpcFunder.address, externals.withdrawalPriceFeed.address]
-}
-
-resource "check" "stablecoinWithdrawalExecutorState" {
-  target = contracts.stablecoinWithdrawalExecutor
-  PORTAL = var.portal
-  ASSET = externals.underlying.address
-  PRICE_FEED = externals.withdrawalPriceFeed.address
-}
-
-resource "check" "stablecoinWithdrawalExecutorFee" {
-  target = contracts.stablecoinWithdrawalExecutor
-  FEE = var.plainWithdrawalExecutorFee
-  BENEFICIARY = contracts.fpcFunder.address
-}
-
-# Outputs
-
-output "fpcFunder" {
-  value = contracts.fpcFunder.address
-}
-
-# Each constructor below stores the address and does not call it.
-
-execution_assumptions = [
-  {
-    consumer = contracts.plainWithdrawalExecutor
-    location = "args[2]"
-    reference = contracts.fpcFunder.address
-    reason = "FeeChargingExecutorBase.sol: the constructor stores BENEFICIARY."
-  },
-  {
-    consumer = contracts.stablecoinWithdrawalExecutor
-    location = "args[2]"
-    reference = contracts.fpcFunder.address
-    reason = "FeeChargingExecutorBase.sol: the constructor stores BENEFICIARY."
-  },
-  {
-    consumer = contracts.stablecoinWithdrawalSubsidy
-    location = "args[3]"
-    reference = contracts.stablecoinWithdrawalExecutor.address
-    reason = "StablecoinWithdrawalSubsidy.sol: the constructor stores EXECUTOR."
-  },
-]

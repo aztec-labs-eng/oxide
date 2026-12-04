@@ -1,24 +1,34 @@
 import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 
 import { parseStringFlag } from '@oxide/deploy-lib/deployment_env.js';
-import type { ExecutorCall } from '@oxide/oxide-lib/executor.js';
-import { buildPlainExecutorCall } from '@oxide/oxide-lib/plain_withdrawal_executor.js';
+import type { ExecutorCall } from '@oxide/l1-contracts';
+
+/** Decode a `0x`-prefixed hex flag value to bytes. */
+export function parseHexFlag(argv: readonly string[], name: string): Buffer | undefined {
+  const value = parseStringFlag(argv, name);
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!/^0x([0-9a-fA-F]{2})*$/.test(value)) {
+    throw new Error(`--${name} must be a 0x-prefixed hex byte string, got "${value}".`);
+  }
+  return Buffer.from(value.slice(2), 'hex');
+}
 
 /**
- * Executor call for a refund through the canonical plain withdrawal executor, which pays `--relayer-tip` to
- * `--tip-recipient` and the remainder to `recipient`. `--executor` names the executor deployment.
+ * The executor call that the Portal makes for a refund or a withdrawal. The executor is a contract that the Portal
+ * pays and then calls, so its deployment decides the format of the payloads: `--executor <address>`,
+ * `--user-payload <hex>` and `--relayer-payload <hex>`. The relayer payload is empty if omitted.
  */
-export function parseExecutorCall(argv: readonly string[], recipient: EthAddress): ExecutorCall {
+export function parseExecutorCall(argv: readonly string[]): ExecutorCall {
   const executor = parseStringFlag(argv, 'executor');
-  if (!executor) {
-    throw new Error('--executor <plain-withdrawal-executor-address> is required.');
+  const userPayload = parseHexFlag(argv, 'user-payload');
+  if (!executor || !userPayload) {
+    throw new Error('--executor <address> and --user-payload <hex> are required.');
   }
-  const tipRecipient = parseStringFlag(argv, 'tip-recipient');
-  const relayerTip = parseStringFlag(argv, 'relayer-tip');
-  return buildPlainExecutorCall({
+  return {
     executor: EthAddress.fromString(executor),
-    recipient,
-    relayerTip: relayerTip ? BigInt(relayerTip) : 0n,
-    tipRecipient: tipRecipient ? EthAddress.fromString(tipRecipient) : undefined,
-  });
+    userPayload,
+    relayerPayload: parseHexFlag(argv, 'relayer-payload') ?? Buffer.alloc(0),
+  };
 }
