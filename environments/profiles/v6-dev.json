@@ -19,5 +19,5 @@
   },
   "sharedSeeds": true,
   "l1ObserverTokenSymbols": ["TST", "sUSDS"],
-  "nightly": { "branch": "main", "unitTag": "nightly1", "bridges": ["dai", "susds"] }
+  "nightly": { "branch": "main", "unitTag": "globals", "bridges": ["dai", "susds"] }
 }

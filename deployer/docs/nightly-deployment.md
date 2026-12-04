@@ -22,7 +22,9 @@ The Deploy nightly workflow (`.github/workflows/deploy-nightly.yml`) deploys eac
 
 Each unit gets the default ID of the unit tag: `bfc-<tag>`, `brg-<key>-<tag>`, `flt-<tag>` and `dep-<tag>`. A night with no change to a fixed value deploys a new revision under the same IDs, or nothing. A failed night changes no ID, and the next night continues from the records that the failed night wrote.
 
-A change to a value that is fixed for an ID stops the run with the error that the value is fixed for the ID (see [Changing a deployment](changing-a-deployment.md)). For example, a new PCR0 or new Portal code does this. Then increase the tag, for example from `nightly1` to `nightly2`. The next night deploys new units, and `bridges/current.json` names the new deployment. The earlier fleet keeps its AWS resources until you remove them.
+A change to a value that is fixed for an ID stops the run with the error that the value is fixed for the ID (see [Changing a deployment](changing-a-deployment.md)). For example, a new PCR0 or new Portal code does this. Then the environment needs a new tag, and `bridges/current.json` names the new deployment after the next night. The earlier fleet keeps its AWS resources until you remove them.
+
+A new tag does not yet replace the bridges of the earlier tag in the root state. The Portal module has no mixer, so the plan reports a conflict on each Portal role and on the bridge roles that read it, and the run stops before it signs. Until the root can replace those roles, remove them from the state of the environment before the run with the new tag.
 
 ## Notices
 
