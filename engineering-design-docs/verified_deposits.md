@@ -1,6 +1,6 @@
-# Verified portal
+# Verified deposits
 
-A verified portal is an Oxide portal that takes a deposit only from a depositor that holds an authorization from Aztec. Its exits are the exits of the base portal: see [oxide.md](./oxide.md). This document describes only what is different: the authorization, how the portal checks it, and what the check trusts.
+An Oxide portal takes two kinds of deposit through one `deposit` function. A deposit with no authorization uses the deposit limits of the portal: see [oxide.md](./oxide.md#deposit). A verified deposit is an authorized deposit: it comes from a depositor that holds an authorization from Aztec. This document describes the authorization, how the portal checks it, and what the check trusts. The two kinds of deposit have the same exits.
 
 ## Contents
 
@@ -16,25 +16,26 @@ A verified portal is an Oxide portal that takes a deposit only from a depositor 
 
 ## Why
 
-The base portal limits each deposit and the total of deposits, for every depositor alike. A verified portal replaces these deposit limits with a cap for each deposit, so that a user who holds a credential on Aztec can deposit more in one deposit. It has no limit on the total of deposits. The credential stays private on Aztec. L1 sees an authorization that names a depositor, a recipient commitment, a cap and a deadline, and no identity.
+The portal limits each deposit with no authorization, and its bucket limits the total of these deposits, for every depositor alike. An authorization replaces these limits with a cap for each deposit, so that a user who holds a credential on Aztec can deposit more in one deposit. An authorized deposit does not use the bucket, so it does not decrease what other depositors can deposit. There is no limit on the total of authorized deposits. The credential stays private on Aztec. L1 sees an authorization that names a depositor, a recipient commitment, a cap and a deadline, and no identity.
+
+One portal and one L2 token take the two kinds of deposit. On Aztec, the two kinds are notes of one token. Thus a transfer or a withdrawal does not show which kind of deposit the funds came from.
 
 ## Parts
 
-| Part                    | Where                           | Role                                                                                                                     |
-| ----------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Credentials contract    | Aztec                           | Gives private credentials to accounts, and tells another contract if an account holds one through a given time           |
-| `DepositAuth`           | Aztec                           | Holds the public tiers and their limits for each portal, and sends an authorization for a credential holder              |
-| `VerifiedOxidePortal`   | L1                              | Checks an authorization, takes the deposit, and has the exits of `OxidePortal`                                           |
-| `VerifiedPortalFactory` | L1                              | Deploys a verified portal at an address that commits to its `DepositAuth`                                                |
-| `MessageRootLib`        | L1 library                      | Finds the root for an L2 to L1 message and checks that the message is in it. It does not consume the message             |
-| `AuthorizationLib`      | L1 library, mirrored in TS/Noir | Encodes the authorization message                                                                                        |
-| Verified L2 token       | Aztec                           | An instance of the Oxide token whose address commits to the verified portal. It is a different token from the base token |
+| Part                 | Where                           | Role                                                                                                                                    |
+| -------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Credentials contract | Aztec                           | Gives private credentials to accounts, and tells another contract if an account holds one through a given time                          |
+| `DepositAuth`        | Aztec                           | Holds the public tiers and their limits for each portal, and sends an authorization for a credential holder                             |
+| `OxidePortal`        | L1                              | Takes deposits with and without an authorization. It accepts only the authorizations of the `DepositAuth` that its `DEPOSIT_AUTH` names |
+| `PortalFactory`      | L1                              | Deploys a portal at an address that commits to its `DEPOSIT_AUTH`                                                                       |
+| `MessageRootLib`     | L1 library                      | Finds the root for an L2 to L1 message and checks that the message is in it. It does not consume the message                            |
+| `AuthorizationLib`   | L1 library, mirrored in TS/Noir | Encodes the authorization message                                                                                                       |
 
 `DepositAuth` reaches the credentials contract only through one read, so a different credentials contract needs no change to `DepositAuth` or to the portal.
 
 ## Authorization message
 
-An authorization is one L2 to L1 message from `DepositAuth` to one verified portal.
+An authorization is one L2 to L1 message from `DepositAuth` to one portal.
 
 | Field                 | Set by                                                | Checked on L1 as                            |
 | --------------------- | ----------------------------------------------------- | ------------------------------------------- |
@@ -47,7 +48,7 @@ An authorization is one L2 to L1 message from `DepositAuth` to one verified port
 - The message has no nonce and the portal does not consume it. A depositor can use one authorization for many deposits until the deadline.
 - The cap applies to each deposit. There is no limit on the total.
 - L1 sees the recipient commitment of each deposit. Thus L1 can link all deposits that have the same recipient commitment, whether they use one authorization or many. To prevent a link between deposits, the wallet uses a new salt for each deposit. A new salt gives a new recipient commitment, so each deposit needs a new authorization. For example, each new SIPA has a new salt and needs its own authorization.
-- The message names the depositor, so no other L1 address can use the authorization. Thus a user gets no deposit through the verified portal from an L1 address that the user did not select.
+- The message names the depositor, so no other L1 address can use the authorization. Thus a user gets no authorized deposit from an L1 address that the user did not select.
 
 ## How a user gets an authorization
 
@@ -66,7 +67,10 @@ The depositor makes two calls in one L1 transaction:
 1. It calls `authorizeDeposit` with the authorization and a witness. The portal builds the expected message from its caller, the recipient commitment, the cap and the deadline, and checks that the message is in a root. Then it keeps the cap for that caller and recipient until the transaction ends.
 2. It deposits. The portal accepts an amount up to the kept cap.
 
-- A deposit that has no authorization from the same transaction fails. Thus a depositor is a contract, or an account that sends both calls as one batch.
+- A deposit that has no authorization from the same transaction is a deposit with no authorization: it is at most the note cap, and it uses the bucket. It does not fail because the authorization is missing. Thus an account that sends the two calls as two transactions makes a deposit with no authorization. To make an authorized deposit, the depositor is a contract, or an account that sends both calls as one batch.
+- The portal keeps the cap for one caller and one recipient. A deposit by another caller, or to another recipient, is a deposit with no authorization.
+- An amount above the kept cap fails. The portal does not use the bucket for it.
+- The kept cap stays until the transaction ends, and a deposit does not clear it. Thus the depositor can make more than one deposit with it in the same transaction. A second authorization for the same caller and recipient replaces the first.
 - An authorization for a different depositor or a different recipient gives a different message, and the check fails. The portal needs no other check of the depositor or the recipient.
 - The portal writes nothing to storage for an authorization.
 
@@ -85,15 +89,20 @@ Aztec puts each L2 to L1 message in a tree. L1 holds the root of that tree in tw
 
 ## Deposit
 
-- The portal checks the full amount against the kept cap. Then it sends the amount to Aztec in parts. Each part is at most the note cap of the portal, which is the maximum note amount of the L2 token. A deposit has at most 16 parts.
-- Each part is one deposit message with its own `Deposit` event, and the portal records each one as the base portal does. Thus each part is one whole note for the user, and each part can be refunded after a freeze.
+- An authorized deposit does not read or change the bucket. Thus it passes when the bucket is empty.
+- The portal checks the full amount against the kept cap and against 16 times the note cap. Then it sends the amount to Aztec in parts. Each part is at most the note cap of the portal, which is the maximum note amount of the L2 token. A deposit has at most 16 parts.
+- Each part is one deposit message with its own `Deposit` event, and the portal records each part as it records a deposit with no authorization. Thus each part is one whole note for the user, and each part can be refunded after a freeze.
+- `deposit` returns the key and the index of the first part, and the full amount. A client reads the `Deposit` event of each part to record the parts.
 - The exits keep the note cap as their limit for each transaction. An authorization does not increase an exit limit.
 
 ## Trust
 
-- An authorization lets funds in. It cannot move funds out. Each exit needs a proven root and the TEE signature, as in the base portal.
+- `DEPOSIT_AUTH` is set when the portal is deployed, and it cannot change. A portal with a zero `DEPOSIT_AUTH` takes no authorized deposit, and `authorizeDeposit` fails. Such a portal can take authorized deposits only after a migration to a new portal.
+- An authorization lets funds in. It cannot move funds out. Each exit needs a proven root and the TEE signature.
 - A checkpoint in the log is not proven. At propose time L1 checks only the signature of the proposer. A proposer can thus put a false authorization in a checkpoint. The network then removes that checkpoint and slashes the proposer, but a deposit that used it stays in the portal.
-- The result of such a false authorization is a deposit from a depositor that has no credential. The proposer sets the maximum amount of a false authorization, so the limit of a tier does not apply. Each such deposit is at most the limit of the portal for one deposit: 16 parts of the note cap. The portal has no total limit that stops many such deposits.
+- The result of such a false authorization is a deposit from a depositor that has no credential. The proposer sets the maximum amount of a false authorization, so the limit of a tier does not apply. Each such deposit is at most the limit of the portal for one deposit: 16 parts of the note cap. The bucket does not limit these deposits, and the portal has no total limit that stops many of them.
+- This risk applies to each portal with a non-zero `DEPOSIT_AUTH` from the day that it is deployed. It also applies when `DepositAuth` has no limit for the portal.
+- A proposer can put any leaf in a checkpoint, also a leaf whose sender is zero. Thus a portal with a zero `DEPOSIT_AUTH` refuses each authorization before it checks the message, so that a log witness for such a leaf cannot pass.
 - An escape-hatch epoch has no committee, so the portal reads its checkpoints only after they are proven.
 - The credentials contract decides who gets a credential. The portal and `DepositAuth` trust its answer.
 - The deployer of the credentials contract sets the domain of the proofs that it accepts, and if it accepts proofs of zkPassport's mock documents. Only a test environment accepts mock documents.
@@ -101,5 +110,4 @@ Aztec puts each L2 to L1 message in a tree. L1 holds the root of that tree in tw
 
 ## Limits of this version
 
-- `VerifiedOxidePortal` has its own copy of the exits of `OxidePortal`, because a change to the bytecode of the base portal is a new contract generation. A fix to an exit must go into the two contracts.
-- A verified portal has no deposit subsidy.
+- An authorized deposit has no deposit subsidy.
