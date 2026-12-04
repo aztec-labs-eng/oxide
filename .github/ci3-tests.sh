@@ -1,6 +1,36 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+workspace_test_cmds() (
+  cd -P yarn-project || return 1
+  local workspaces name location script files file
+  local jest='NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest'
+
+  workspaces=$(yarn workspaces list --json | jq -r '
+    select((.name // "") | (test("^@[^/]+/") and . != "@oxide/end-to-end")) | [.name, .location] | @tsv
+  ') || return 1
+  while IFS=$'\t' read -r name location; do
+    [ -n "$name" ] || continue
+    script=$(jq -r '.scripts.test // empty' "$location/package.json") || return 1
+    [ -n "$script" ] || continue
+    case "$script" in
+      "$jest"|"$jest --forceExit"|"$jest --runInBand")
+        if ! files=$(yarn workspace "$name" run test --runInBand --listTests --json | jq -er '.[]'); then
+          echo "Could not list Jest tests for $name." >&2
+          return 1
+        fi
+        while IFS= read -r file; do
+          printf 'disabled-cache cd yarn-project && yarn workspace %q run test --runInBand --runTestsByPath %q\n' \
+            "$name" "${file#"$PWD/$location/"}"
+        done <<< "$files"
+        ;;
+      *)
+        printf 'disabled-cache cd yarn-project && yarn workspace %q run test\n' "$name"
+        ;;
+    esac
+  done <<< "$workspaces"
+)
+
 test_cmds() {
   if [ "$#" -gt 1 ]; then
     echo "Specify at most one end-to-end suite." >&2
@@ -22,7 +52,6 @@ test_cmds() {
       './bootstrap.sh lint' \
       'bash .github/test-forge.sh' \
       './noir-projects/bootstrap.sh test' \
-      './yarn-project/bootstrap.sh test' \
       'yarn deploy:test'
   fi
 
@@ -39,11 +68,14 @@ test_cmds() {
     echo "Unknown end-to-end suite: $requested" >&2
     return 1
   fi
+  workspace_test_cmds
 }
 
 run_ci() {
-  local commands jobs=${CI3_JOBS:-4}
-  commands=$(test_cmds "$@")
+  local commands='' jobs=${CI3_JOBS:-4}
+  if [ "$#" -gt 1 ] || [ -n "${1:-}" ]; then
+    commands=$(test_cmds "$@")
+  fi
   if ! [[ "$jobs" =~ ^[1-9][0-9]*$ ]]; then
     echo "CI3_JOBS must be a positive integer." >&2
     return 1
@@ -69,6 +101,10 @@ run_ci() {
   if ! git show ":$archive" | gzip -dc | cmp -s - <(gzip -dc "$archive"); then
     echo "The Noir artifacts differ from the committed pin." >&2
     return 1
+  fi
+
+  if [ -z "$commands" ]; then
+    commands=$(test_cmds)
   fi
 
   # Run each test and print its output on failure. The CI3 worker owns run logging.
