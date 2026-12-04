@@ -54,3 +54,6 @@ __pycache__/
 
 # Plaintext L2 account key stores (secret + salt), in any package folder.
 .accounts/
+
+# The sf agent plugin's local working files, such as its decision trace.
+.sf/
