@@ -48,7 +48,6 @@ export function buildBridgeL1Contracts(args: string[]): void {
       'src/core/lib/CertManager.sol',
       'src/core/lib/NitroValidator.sol',
       'src/periphery/FirstProverProofSubmitter.sol',
-      'src/periphery/ProverSubsidy.sol',
       ...(withVerifiers ? refundVerifiers.map(name => `src/generated/${name}.sol`) : []),
     ],
     l1,

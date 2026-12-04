@@ -123,19 +123,19 @@ test('deployment type and major version select the public release path', () => {
 });
 
 test('republishing keeps the revisions and adds the values each update overwrote or removed', () => {
-  const published = (proverSubsidy: string, updatedAt: string, gitSha: string) =>
-    ({ ...entry('dep-v8', updatedAt), gitSha, proverSubsidy }) as unknown as Entry;
+  const published = (firstProverProofSubmitter: string, updatedAt: string, gitSha: string) =>
+    ({ ...entry('dep-v8', updatedAt), gitSha, firstProverProofSubmitter }) as unknown as Entry;
   // A release published before revisions existed starts with none.
   const { revisions: _none, ...stored } = { ...published('0x01', 'first', 'sha-1'), label: 'v1.0.0', revisions: [] };
   const second = upsertRelease({ schemaVersion: '5', deployments: [stored] }, published('0x02', 'second', 'sha-2'), '1');
-  assert.deepEqual(second.release.revisions, [{ updatedAt: 'first', gitSha: 'sha-1', proverSubsidy: '0x01' }]);
+  assert.deepEqual(second.release.revisions, [{ updatedAt: 'first', gitSha: 'sha-1', firstProverProofSubmitter: '0x01' }]);
   // An update that changes only publication fields adds no revision.
   const same = upsertRelease(second.releases, published('0x02', 'third', 'sha-3'), '1');
   assert.deepEqual(same.release.revisions, second.release.revisions);
   const fourth = upsertRelease(same.releases, published('0x04', 'fourth', 'sha-4'), '1');
   assert.deepEqual(fourth.release.revisions, [
-    { updatedAt: 'first', gitSha: 'sha-1', proverSubsidy: '0x01' },
-    { updatedAt: 'third', gitSha: 'sha-3', proverSubsidy: '0x02' },
+    { updatedAt: 'first', gitSha: 'sha-1', firstProverProofSubmitter: '0x01' },
+    { updatedAt: 'third', gitSha: 'sha-3', firstProverProofSubmitter: '0x02' },
   ]);
   assert.equal(fourth.release.label, 'v1.0.0');
 });

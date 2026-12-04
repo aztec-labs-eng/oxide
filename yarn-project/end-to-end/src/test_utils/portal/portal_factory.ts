@@ -14,7 +14,6 @@ import {
   deployFrozenNotesRefundVerifier,
   deployNitroValidator,
   deployPortalFactory,
-  deployProverSubsidy,
   deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
   deployVerifiedPortalFactory,
@@ -87,7 +86,6 @@ export interface DeployedPortalL1Contracts {
   /** High-level wrapper around the deployed `OxidePortal`. */
   portal: OxidePortalContract;
   teeRegistry: TeeRegistryContract;
-  proverSubsidyAddress: EthAddress;
   token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
 }
 
@@ -317,8 +315,6 @@ export class PortalFactory {
     const { portal } = await portalFactory.deployPortal(portalArgs, contract.address, { waitForReceipt: true });
     logger.info(`Deployed portal: ${portal.address}`);
 
-    const proverSubsidyAddress = await deployProverSubsidy(l1Client, owner, portal.address);
-
     // Reify the signer with the real portal domain now that we know the portal + l2Token.
     const portalDomain: PortalDomain = {
       l1Portal: portal.address,
@@ -353,7 +349,6 @@ export class PortalFactory {
     const l1Contracts: DeployedPortalL1Contracts = {
       ...version.l1,
       portal,
-      proverSubsidyAddress,
       token,
     };
     const portalInstance = new Portal(

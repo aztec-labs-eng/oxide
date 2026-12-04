@@ -25,9 +25,8 @@ const TARGETS = {
     root: FOUNDRY_OUT,
     rel: 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json',
   },
-  // The custom errors of ProverSubsidy and FirstProverProofSubmitter, so a client can decode a revert by name.
+  // The custom errors of FirstProverProofSubmitter, so a client can decode a revert by name.
   Errors: { root: FOUNDRY_OUT, rel: 'Errors.sol/Errors.json' },
-  ProverSubsidy: { root: FOUNDRY_OUT, rel: 'ProverSubsidy.sol/ProverSubsidy.json' },
   MockCertManager: { root: FOUNDRY_OUT, rel: 'MockCertManager.sol/MockCertManager.json' },
   MockNitroValidator: { root: FOUNDRY_OUT, rel: 'MockNitroValidator.sol/MockNitroValidator.json' },
   // Test-friendly CertManager that pre-saves the test root via its constructor — pair with a

@@ -227,6 +227,28 @@ describe('FleetSigner addressing', () => {
   });
 });
 
+describe('FleetSigner fetch', () => {
+  it('sends the attestation fetch, the sealed calls and the re-pin through the fetch that the caller gives', async () => {
+    fleet.respond = (kind, n) => {
+      if (kind === 'attestation') {
+        return { result: attestation };
+      }
+      return n === 0 ? { status: 404, routerCode: 'tee-unknown' } : {};
+    };
+    let calls = 0;
+    const callerFetch: typeof fetch = (input, init) => {
+      calls++;
+      return fetch(input, init);
+    };
+
+    const signer = await FleetSigner.connect(fleet.url, stubPortal(), { timeouts: TIMEOUTS, fetch: callerFetch });
+    await expect(signer.signTokenOperation(OPERATION)).rejects.toThrow(EnclaveRejected);
+
+    expect(fleet.kinds()).toEqual(['attestation', 'sealed', 'attestation', 'sealed']);
+    expect(calls).toBe(fleet.seen.length);
+  });
+});
+
 describe('FleetSigner retry policy', () => {
   let signer: FleetSigner;
 

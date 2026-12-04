@@ -543,7 +543,6 @@ class OutsideProject(unittest.TestCase):
 
     def test_the_entries_of_the_caller_name_the_subsidies_of_its_project(self):
         assert_refused(self, self.problems(entries={}), "OutsideSubsidy")
-        assert_refused(self, self.problems(entries=registry.SUBSIDIES), "ProverSubsidy", "OutsideSubsidy")
 
     def test_a_file_that_the_caller_allows_outside_the_subsidy_tests_is_a_subsidy_test(self):
         self.write(

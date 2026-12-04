@@ -54,7 +54,6 @@
 ## Services and operations
 
 - Oxide deploys its L1 contracts only on Ethereum mainnet and Sepolia.
-- The owner is trusted to set the prover subsidy safely.
 - Relayers are untrusted.
 - The party that chooses an Aztec node or a snapshot trusts it to serve honestly, and not to leak information about the queries made (e.g. what IP, timing of individual requests etc.),
 - TEE proxies can deny service but cannot forge signatures.

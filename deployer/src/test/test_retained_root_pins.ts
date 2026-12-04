@@ -22,7 +22,7 @@ const spec = {
     instances: [
       { path: ['portal', { key: 'dai' }], resources: { contract: { portal: dai.id } } },
       { path: ['portal', { key: 'susds' }], resources: { contract: { portal: susds.id } } },
-      { path: ['bridge', { key: 'dai' }], resources: { contract: { proverSubsidy: 'contract:bridge[dai].proverSubsidy' } } },
+      { path: ['bridge', { key: 'dai' }], resources: { contract: { firstProverProofSubmitter: 'contract:bridge[dai].firstProverProofSubmitter' } } },
     ],
   },
 } as unknown as ParsedSpec;

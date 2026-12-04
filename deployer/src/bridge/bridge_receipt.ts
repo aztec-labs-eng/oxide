@@ -35,11 +35,8 @@ import {
 } from '../lib/unit_record.js';
 import {
   type DeploymentProof,
-  type OwnerCalls,
   type UnitResult,
   deploymentProof,
-  parseOwnerCalls,
-  settledOwnerCalls,
   unitResource,
 } from '../lib/unit_result.js';
 import { deploymentSeedBytes, isVerifiedSeed, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
@@ -65,10 +62,10 @@ export type L2Deployment = {
 
 // A bridge's own fields: what one bridge run verifies, without the record envelope. A revision from before the split
 // also has the gadgets of the bridge, which zk.money deploys now: the FPC funder and its ClaimFPC, the withdrawal
-// executors and their subsidies, and the price feed. Those fields pass through unchecked, and a later revision drops
-// them.
+// executors and their subsidies, and the price feed. A revision from before Oxide dropped the ProverSubsidy also has
+// the ProverSubsidy and the owner call that set its subsidy. Those fields pass through unchecked, and a later revision
+// drops them.
 export type BridgeBody = {
-  ownerCalls?: OwnerCalls;
   workspace: string;
   sourceCommit: string;
   seed: CatalogRef;
@@ -86,7 +83,6 @@ export type BridgeBody = {
   // The factory that deployed the Portal: the PortalFactory of the bridge factory, or, for a verified bridge, the
   // VerifiedPortalFactory of the bridge factory.
   portalFactory: string;
-  proverSubsidy: string;
   firstProverProofSubmitter: string;
   // The bridge factory's refund verifiers, which the Portal reads from its PortalFactory.
   frozenNotesRefundVerifier: string;
@@ -104,7 +100,6 @@ export type BridgeBody = {
   l2Deployment: L2Deployment;
   peripheryDeployment: {
     firstProverProofSubmitter: DeploymentProof;
-    proverSubsidy: DeploymentProof;
   };
   // Only a verified bridge has it: the L2 contracts that authorize a deposit at its Portal, and the creation of the
   // VerifiedPortalFactory of its bridge factory.
@@ -160,16 +155,7 @@ const fixedFields = [
 ] as const satisfies readonly (keyof BridgeBody)[];
 
 // The contracts that the Portal does not bind, and their configuration evidence.
-const peripheryFields = [
-  'ownerCalls',
-  'firstProverProofSubmitter',
-  'proverSubsidy',
-  'peripheryDeployment',
-] as const satisfies readonly (keyof BridgeBody)[];
-
-// The owner calls of the bridge module. A revision from before the split also has the calls that priced the
-// withdrawal subsidies.
-const ownerCallNames = ['setProverSubsidy'];
+const peripheryFields = ['firstProverProofSubmitter', 'peripheryDeployment'] as const satisfies readonly (keyof BridgeBody)[];
 
 // The values that a later revision keeps from the first one: the fixed values and the evidence of the token.
 const firstRunFields = [...fixedFields, 'workspace', 'l2Artifact', 'l2Deployment', 'legacyClaimFpc'] as const;
@@ -239,7 +225,6 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
     'invalid seed catalog path',
   );
   const periphery = record(r.peripheryDeployment, 'peripheryDeployment');
-  const ownerCalls = r.ownerCalls === undefined ? undefined : parseOwnerCalls(r.ownerCalls);
   const workspace = stringField(r.workspace, 'workspace', /^[a-z0-9_-]+$/);
   requireValue(
     workspace === environment || workspace === `${environment}__${bridgeId}`,
@@ -248,9 +233,6 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
   return {
     workspace,
     sourceCommit: stringField(r.sourceCommit, 'sourceCommit', hex40),
-    ...(ownerCalls === undefined
-      ? {}
-      : { ownerCalls: Object.fromEntries(Object.entries(ownerCalls).filter(([name]) => ownerCallNames.includes(name))) }),
     seed,
     l1ChainId: r.l1ChainId as number,
     l1GenesisHash: stringField(r.l1GenesisHash, 'l1GenesisHash', bytes32),
@@ -261,7 +243,6 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
     txAmountCap,
     teeRegistry,
     portalFactory: stringField(r.portalFactory, 'portalFactory', address),
-    proverSubsidy: stringField(r.proverSubsidy, 'proverSubsidy', address),
     firstProverProofSubmitter: stringField(r.firstProverProofSubmitter, 'firstProverProofSubmitter', address),
     frozenNotesRefundVerifier: stringField(r.frozenNotesRefundVerifier, 'frozenNotesRefundVerifier', address),
     frozenDepositsRefundVerifier: stringField(r.frozenDepositsRefundVerifier, 'frozenDepositsRefundVerifier', address),
@@ -295,7 +276,6 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
         periphery.firstProverProofSubmitter,
         'peripheryDeployment.firstProverProofSubmitter',
       ),
-      proverSubsidy: deploymentProof(periphery.proverSubsidy, 'peripheryDeployment.proverSubsidy'),
     },
     ...(r.verification === undefined ? {} : { verification: parseVerifiedBridgeRecord(r.verification) }),
   };
@@ -395,11 +375,10 @@ export function bridgeFacts(input: {
   portalDeployment: DeploymentProof;
   seed: CatalogRef;
   l2Artifact: CatalogRef & { classId: string };
-  rpc: string;
   proofOf: (contract: StateResource, name: string) => DeploymentProof;
   verifiedPortalFactory?: StateResource;
 }): Record<string, unknown> {
-  const { factory, evidence, unit, rpc, verifiedPortalFactory } = input;
+  const { factory, evidence, unit, verifiedPortalFactory } = input;
   const verification =
     verifiedPortalFactory && parseVerificationDeployment(evidence.verification, 'verification evidence');
   const contract = (name: string) => unitResource(unit, 'contract', name);
@@ -410,7 +389,6 @@ export function bridgeFacts(input: {
     bridgeId: parseUnitId('bridge', evidence.id, 'bridgeId'),
     workspace: String(factory.environment),
     sourceCommit: factory.sourceCommit,
-    ownerCalls: settledOwnerCalls(unit, rpc, String(factory.owner)),
     seed: input.seed,
     l1ChainId: factory.l1ChainId,
     l1GenesisHash: factory.l1GenesisHash,
@@ -421,7 +399,6 @@ export function bridgeFacts(input: {
     txAmountCap: input.txAmountCap,
     teeRegistry: factory.teeRegistry,
     portalFactory: verifiedPortalFactory ? verifiedPortalFactory.address : factory.portalFactory,
-    proverSubsidy: contract('proverSubsidy').address,
     firstProverProofSubmitter: contract('firstProverProofSubmitter').address,
     frozenNotesRefundVerifier: factory.frozenNotesRefundVerifier,
     frozenDepositsRefundVerifier: factory.frozenDepositsRefundVerifier,
@@ -434,7 +411,6 @@ export function bridgeFacts(input: {
     l2Deployment: evidence.l2Deployment,
     peripheryDeployment: {
       firstProverProofSubmitter: proof('firstProverProofSubmitter'),
-      proverSubsidy: proof('proverSubsidy'),
     },
     ...(verification && {
       verification: {

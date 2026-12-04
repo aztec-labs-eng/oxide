@@ -13,7 +13,7 @@ Etherplan does not plan a root whose state holds a contract that the root does n
 | Unit | ID prefix | What it is | Deployed by |
 | --- | --- | --- | --- |
 | Bridge factory | `bfc-` | The L1 contracts that every bridge of one enclave image shares: the TeeRegistry for one PCR0, the PortalFactory, the refund verifiers, and the CertManager and NitroValidator | `deploy-oxide.yml` through the L1 root |
-| Bridge | `brg-` | One Portal from a bridge factory, its ProverSubsidy and FirstProverProofSubmitter, and the L2 token | `deploy-oxide.yml` through the L1 root |
+| Bridge | `brg-` | One Portal from a bridge factory, its FirstProverProofSubmitter, and the L2 token | `deploy-oxide.yml` through the L1 root |
 | Fleet | `flt-` | The TEE enclaves that run the bridge factory's enclave image: host pool, registrar and router | `tee-release.yml`, `tee-services.yml`, `tee-infra.yml` |
 
 A fourth kind, the **deployment** (`dep-`), ties the others together.
@@ -24,12 +24,11 @@ A **host release** (`enc-`) is one enclave build: its image, its host bundle and
 
 ## Bridges
 
-A bridge is one Portal for one token. The PortalFactory of the bridge factory deploys the Portal, and only the Portal owner can call it. The bridge module of the root deploys the contracts of the bridge that the Portal does not bind:
-
-- The ProverSubsidy, which pays a subsidy for each prover claim of the Portal. The Portal owner owns it and sets the subsidy with an owner call of the root plan.
-- The FirstProverProofSubmitter of the rollup of the bridge.
+A bridge is one Portal for one token. The PortalFactory of the bridge factory deploys the Portal, and only the Portal owner can call it. The bridge module of the root deploys the contract of the bridge that the Portal does not bind: the FirstProverProofSubmitter of the rollup of the bridge.
 
 The gadgets of a bridge, such as the FPC funder and the withdrawal executors and their subsidies, are not part of the bridge. The root of zk.money deploys them in its own bridge module, with the same bridge keys. A bridge record from before the split also names its gadgets; see [Records](#records).
+
+A bridge deployed before Oxide dropped the ProverSubsidy also has one, and the Portal no longer pays through it. Its record names it, and a later revision of the bridge drops it.
 
 The Portal of a new bridge comes from the PortalFactory, so the run measures its runtime hash on a fork of the L1 before it signs. The deployment root does not use a fork when its completed state has each Portal at the same address. It then takes the hashes from that state, and Etherplan compares the live code with them.
 
@@ -113,7 +112,7 @@ https://<domain>/v<major>/<environment>/
 `.github/workflows/deploy-oxide.yml` deploys the bridges of one root, and their fleet. The jobs and their order are in [Runbook: deploy Oxide](runbook-deploy-oxide.md#2-what-runs).
 
 - **Enclave build:** the run builds the enclave and publishes a host release. No bridge is necessary for it.
-- **Bridges:** the input `bridges` gives the key of each bridge. The root prepares the locked L2 tokens, then applies one L1 graph for the factory and the bridges. The owner call that sets each prover subsidy is a call of that plan.
+- **Bridges:** the input `bridges` gives the key of each bridge. The root prepares the locked L2 tokens, then applies one L1 graph for the factory and the bridges.
 - **Bridge factory:** a new bridge factory deploys the TeeRegistry with the PCR0 of the run's host release, with no approval step. The TeeRegistry accepts that PCR0 for the life of the factory, and enclave registration on it needs no approval. A PCR0 that no enclave gives shows at once: no enclave of the fleet can register.
 - **Composition:** one job checks the records and the live chains. It then saves the entry and publishes the bridges files as `publication` selects. There is no separate approval job.
 - **Publication** stops the run early. `plan` deploys the units and checks the deployment but saves nothing. `entry` saves the deployment record without writing manifests. `manifest` does both. `plan` is not a dry run: units are deployed.

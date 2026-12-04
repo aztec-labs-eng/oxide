@@ -110,7 +110,6 @@ export class Portal {
   readonly unprocessedDepositRefundVerifierAddress: EthAddress;
   readonly portal: OxidePortalContract;
   readonly teeRegistry: TeeRegistryContract;
-  readonly proverSubsidyAddress: EthAddress;
   readonly token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>;
   readonly resolveSpendMetadata: SpendMetadataResolver;
   /**
@@ -140,7 +139,6 @@ export class Portal {
     this.unprocessedDepositRefundVerifierAddress = l1Contracts.unprocessedDepositRefundVerifierAddress;
     this.portal = l1Contracts.portal;
     this.teeRegistry = l1Contracts.teeRegistry;
-    this.proverSubsidyAddress = l1Contracts.proverSubsidyAddress;
     this.token = l1Contracts.token;
     this.resolveSpendMetadata = makeSpendMetadataResolver(rollupSetup.fundedAccounts);
   }

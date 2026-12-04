@@ -55,10 +55,7 @@ SRC = L1 / "src"
 # The subsidy tests: each file under this folder, and the files outside it that ALLOWED_OUTSIDE names. Each test that an
 # entry names must be one of them, and each test in the folder must be named. Locally, check.sh runs only these.
 EVIDENCE_DIR = "test/subsidy-check/"
-ALLOWED_OUTSIDE = {
-    "test/periphery/ProverSubsidy.t.sol": "ProverSubsidy is exempt: it pays a flat amount and prices no gas. OX-2404 "
-    "removes it.",
-}
+ALLOWED_OUTSIDE: dict[str, str] = {}
 
 
 def forge_match(allowed_outside: dict) -> str:
@@ -107,9 +104,7 @@ PRICE_FEED = (
 )
 NO_PRICE_FEED_TESTS: dict[str, str] = {}
 
-SUBSIDIES = {
-    "ProverSubsidy": Exempt("It pays a flat amount per claim that the owner sets. It prices no gas.", "f1d4e85cbca0"),
-}
+SUBSIDIES: dict[str, Tested | Exempt] = {}
 
 COMMENT_OR_STRING = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'", re.S)
 DECLARATION = re.compile(r"\b(contract|library|interface)\s+(\w+)\s*(?:is\s+([^{]*))?\{")

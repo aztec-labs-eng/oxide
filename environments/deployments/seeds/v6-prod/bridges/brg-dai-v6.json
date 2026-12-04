@@ -23,18 +23,12 @@
       "refundSubsidyStartPriceWei": "100000000",
       "maxSubsidyPerWithdrawal": "250000000000000000",
       "maxSubsidyPerStablecoinWithdrawal": "13500000000000000000",
-      "maxSubsidyPerRefund": "1000000000000000000",
-      "subsidyPerProverClaim": "0"
+      "maxSubsidyPerRefund": "1000000000000000000"
     }
   },
   "token": {
     "name": "Oxide DAI",
     "symbol": "OXDAI",
     "decimals": 18
-  },
-  "claimFpc": {
-    "classId": "0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b",
-    "salt": "0x08ca18cb71b040d6133b7f1a476e7088ff26ef4b1b3911e05250855fc419dd6b",
-    "passwordHash": "0x1114f3631e1b6c488135cdb276c329a31736cd74a1755352346fddcc5185253c"
   }
 }

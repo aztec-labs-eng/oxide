@@ -2,7 +2,6 @@
 pragma solidity >=0.8.27;
 import {Test} from "forge-std/Test.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
-import {ProverSubsidy} from "@periphery/ProverSubsidy.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {TeeRegistry} from "@core/TeeRegistry.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
@@ -61,7 +60,6 @@ abstract contract PortalHarness is Test {
   bytes32 public pendingL2Token = L2_TOKEN;
 
   IPortalUnderTest internal portal;
-  ProverSubsidy internal proverSubsidy;
   MockPayoutExecutor internal payoutExecutor;
   TestERC20 internal underlying;
   MockInbox internal inbox;
@@ -163,7 +161,6 @@ abstract contract PortalHarness is Test {
     );
     portal = _buildPortal(address(underlying));
     payoutExecutor = new MockPayoutExecutor(IERC20(address(underlying)));
-    proverSubsidy = new ProverSubsidy(OWNER, address(portal));
 
     underlying.mint(USER, TX_AMOUNT_CAP * 10);
     vm.prank(USER);

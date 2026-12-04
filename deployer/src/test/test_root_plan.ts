@@ -13,9 +13,12 @@ function fixture(
   action = 'deploy',
 ) {
   const key = module === 'bridgeFactory' ? undefined : 'dai';
-  const name = { bridgeFactory: 'teeRegistry', portal: 'portal', verifiedPortal: 'portal', bridge: 'proverSubsidy' }[
-    module
-  ];
+  const name = {
+    bridgeFactory: 'teeRegistry',
+    portal: 'portal',
+    verifiedPortal: 'portal',
+    bridge: 'firstProverProofSubmitter',
+  }[module];
   const id = `contract:${module}${key ? `[${key}]` : ''}.${name}`;
   const plan = {
     resources: [{ id, kind: 'contract', address: address('1'), action }],

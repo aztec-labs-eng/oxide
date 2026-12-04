@@ -170,7 +170,6 @@ test('a bridge entry has the ordered public field list, with its keyed bridges a
     portalCodeHash: records.bridges[0]!.bridge.portalDeployment.codeHash,
     l2Token: bridge.token,
     l2TokenImmutables: (bridge.l2Deployment as Json).immutables,
-    proverSubsidy: bridge.proverSubsidy,
     firstProverProofSubmitter: bridge.firstProverProofSubmitter,
     frozenNotesRefundVerifier: bridge.frozenNotesRefundVerifier,
     frozenDepositsRefundVerifier: bridge.frozenDepositsRefundVerifier,
@@ -209,9 +208,9 @@ test('a bridge whose revision and seed are from before the split composes withou
   );
   const records = resolveRecords({ ...request, bridges: [{ key: 'dai', ref: oldRef }] }, store);
   const fields = buildEntry(records, live, meta).bridges[0] as unknown as Json;
-  for (const field of ['fpcFunder', 'plainWithdrawalExecutor', 'withdrawalSubsidy', 'stablecoinWithdrawalSubsidy'])
+  for (const field of ['proverSubsidy', 'fpcFunder', 'plainWithdrawalExecutor', 'withdrawalSubsidy', 'stablecoinWithdrawalSubsidy'])
     assert.equal(field in fields, false, field);
-  assert.equal(fields.proverSubsidy, candidate.proverSubsidy);
+  assert.equal(fields.firstProverProofSubmitter, candidate.firstProverProofSubmitter);
 });
 
 test('a schema 4 entry reads as one bridge', () => {
@@ -223,7 +222,7 @@ test('a schema 4 entry reads as one bridge', () => {
 test('catalog checks reject records that do not form one deployment', () => {
   // A bridge reference must be the bridge's current revision.
   const stale = fixture();
-  const newer = addBridge(stale.store, 'brg-dai-v7', { proverSubsidy: hex('5', 40) });
+  const newer = addBridge(stale.store, 'brg-dai-v7', { firstProverProofSubmitter: hex('5', 40) });
   assert.notDeepEqual(newer.ref, stale.bridgeRef);
   assert.throws(() => resolveRecords(stale.request, stale.store), /bridge brg-dai-v7 reference is not its current revision/);
   // The same bridge twice, or two bridges on one Portal, do not form one deployment.

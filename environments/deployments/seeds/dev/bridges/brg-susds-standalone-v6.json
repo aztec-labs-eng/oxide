@@ -23,18 +23,12 @@
       "refundSubsidyStartPriceWei": "100000000",
       "maxSubsidyPerWithdrawal": "5000000000000000000",
       "maxSubsidyPerStablecoinWithdrawal": "5000000000000000000",
-      "maxSubsidyPerRefund": "100000000000000000000",
-      "subsidyPerProverClaim": "50000000000000000"
+      "maxSubsidyPerRefund": "100000000000000000000"
     }
   },
   "token": {
     "name": "Oxide sUSDS",
     "symbol": "OXSUSDS",
     "decimals": 18
-  },
-  "claimFpc": {
-    "classId": "0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b",
-    "salt": "0x021a111720bda895c812d192a1e916bc69052b5ca0761f32776809ba80018258",
-    "passwordHash": "0x1700e9d45337e4385641b17ae5c3e2c871100cae9e28c4ea8e7f2024978061f5"
   }
 }

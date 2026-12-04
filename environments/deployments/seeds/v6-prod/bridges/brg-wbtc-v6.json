@@ -7,11 +7,6 @@
     "rate": "1852",
     "globalLimit": "160010000"
   },
-  "policies": {
-    "pricing": {
-      "subsidyPerProverClaim": "0"
-    }
-  },
   "token": {
     "name": "Oxide WBTC",
     "symbol": "OXWBTC",

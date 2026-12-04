@@ -35,5 +35,5 @@ export async function claimProverTips(
   claims: ProverClaim[],
 ): Promise<void> {
   const proverPortal = await rollupSetup.portalAsProver(portal.portal, prover);
-  await proverPortal.claimProverTips(portal.proverSubsidyAddress, claims, { waitForReceipt: true });
+  await proverPortal.claimProverTips(claims, { waitForReceipt: true });
 }

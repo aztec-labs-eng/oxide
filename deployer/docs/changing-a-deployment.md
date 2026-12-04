@@ -18,7 +18,6 @@ When a deployment gets a new record, the published manifest keeps the addresses 
 
 | Change | New ID | New record | Also |
 | --- | --- | --- | --- |
-| Prover subsidy policy | - | None; the value changes on chain | - |
 | Bridge periphery contract | - | Bridge, deployment | - |
 | Registrar or router code | - | Fleet, deployment | - |
 | A new token | The token's bridge | Deployment | - |
@@ -26,25 +25,9 @@ When a deployment gets a new record, the published manifest keeps the addresses 
 | Enclave code, Portal code or token code | Bridge factory, every bridge, fleet, deployment | - | A migration of the funds on the old Portals |
 | New L2 | Bridge factory, every bridge, fleet, deployment | - | An Aztec node for the L2 |
 
-## Prover subsidy policy
-
-```jsonc
-// environments/deployments/seeds/<environment>/bridges/brg-dai-v5.json
-"policies": {
-  "pricing": { "subsidyPerProverClaim": "…" }
-}
-```
-
-```yaml
-new record: none
-unchanged: everything
-```
-
-Rerun Deploy Oxide with the same tag. The root sends the owner call that sets the new value on chain.
-
 ## Bridge periphery contract
 
-A new ProverSubsidy or FirstProverProofSubmitter build.
+A new FirstProverProofSubmitter build.
 
 ```yaml
 new record: [bridge, deployment]

@@ -31,7 +31,7 @@ variable "outbox" {
 
 variable "portalOwner" {
   type = address
-  description = "The owner of the PortalFactory and of the prover subsidy of each bridge. The role portalOwner signs its calls."
+  description = "The owner of the PortalFactory. The role portalOwner signs its calls."
 }
 
 # The instances. A record has one field for each instance, and the name of the field is the key of the instance. A key
@@ -45,7 +45,7 @@ variable "bridgeFactory" {
 
 variable "bridges" {
   type = any
-  description = "One field for each bridge key, with the variables of the portal and bridge modules: mixer, the underlying token, the predicted Portal address with its runtime hash, l2Token, the caps and the prover subsidy policy."
+  description = "One field for each bridge key, with the variables of the portal and bridge modules: mixer, the underlying token, the predicted Portal address with its runtime hash, l2Token and the caps."
 }
 
 variable "verifiedBridges" {

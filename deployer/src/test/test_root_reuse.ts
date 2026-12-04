@@ -100,21 +100,16 @@ test('the slim root keeps the module calls, keys, logical IDs, salts and inputs 
       const key = String(bridge.key);
       const instance = spec.modules!.instances.find(item => item.path[0] === 'bridge' && (item.path[1] as { key: string }).key === key)!;
       assert.deepEqual(instance.resources, {
-        contract: {
-          firstProverProofSubmitter: `contract:${resourceId('bridge', key, 'firstProverProofSubmitter')}`,
-          proverSubsidy: `contract:${resourceId('bridge', key, 'proverSubsidy')}`,
-        },
+        contract: { firstProverProofSubmitter: `contract:${resourceId('bridge', key, 'firstProverProofSubmitter')}` },
         external: { underlying: `external:${resourceId('bridge', key, 'underlying')}` },
-        call: { setProverSubsidy: `call:${resourceId('bridge', key, 'setProverSubsidy')}` },
+        call: {},
       });
       const mixer = `oxide/${environment}/${String(bridge.bridgeId)}`;
       const contract = (name: string) => spec.contracts.find(item => item.id === resourceId('bridge', key, name))!;
-      for (const name of ['proverSubsidy', 'firstProverProofSubmitter']) {
-        assert.deepEqual(contract(name).saltDerivation, { mixer }, `${key} ${name}`);
-        assert.equal(contract(name).salt, keccak256(toHex(mixer)), `${key} ${name}`);
-      }
-      assert.equal(contract('proverSubsidy').args?.[0], prod.portalOwner);
-      assert.deepEqual(contract('firstProverProofSubmitter').args, [l2.rollup]);
+      const submitter = contract('firstProverProofSubmitter');
+      assert.deepEqual(submitter.saltDerivation, { mixer }, key);
+      assert.equal(submitter.salt, keccak256(toHex(mixer)), key);
+      assert.deepEqual(submitter.args, [l2.rollup]);
     }
   });
 });
@@ -123,7 +118,7 @@ const artifacts = path.join(root, 'dist/l1_contracts/artifacts');
 
 test(
   'the slim root predicts the live v6-prod address of every contract that stays',
-  { skip: existsSync(path.join(artifacts, 'ProverSubsidy.sol/ProverSubsidy.json')) ? false : 'needs dist/l1_contracts' },
+  { skip: existsSync(path.join(artifacts, 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json')) ? false : 'needs dist/l1_contracts' },
   async () => {
     await withVarFile(async file => {
       const { spec, resources } = await rootResources(file);
@@ -148,8 +143,11 @@ test(
         assert.equal(address('bridgeFactory', undefined, name), String(expected).toLowerCase(), name);
       for (const bridge of bridges) {
         const key = String(bridge.key);
-        for (const name of ['proverSubsidy', 'firstProverProofSubmitter'])
-          assert.equal(address('bridge', key, name), String(bridge[name]).toLowerCase(), `${key} ${name}`);
+        assert.equal(
+          address('bridge', key, 'firstProverProofSubmitter'),
+          String(bridge.firstProverProofSubmitter).toLowerCase(),
+          key,
+        );
       }
     });
   },
