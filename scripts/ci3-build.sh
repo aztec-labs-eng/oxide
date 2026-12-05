@@ -2,9 +2,27 @@
 set -euo pipefail
 cd -P "$(dirname "$0")/.."
 
-export NOIR_BUILD_CACHE_HIT=false
+verify_noir() {
+  ./noir-projects/pin.sh
+  local archive=noir-projects/pinned-noir-artifacts.tar.gz
+  local manifest=noir-projects/pinned-noir-artifacts.json
+  git ls-files --error-unmatch -- "$archive" "$manifest" >/dev/null
+  git diff --exit-code --stat -- "$manifest"
+  # gzip versions can encode the same tar file differently.
+  if ! git show ":$archive" | gzip -dc | cmp -s - <(gzip -dc "$archive"); then
+    echo "The Noir artifacts differ from the committed pin." >&2
+    return 1
+  fi
+}
+
+build_noir() {
+  ./noir-projects/bootstrap.sh
+  verify_noir
+}
+
 if [ "${NO_CACHE:-0}" = 1 ] || [ -z "${CI3_CACHE_BUCKET:-}" ] || [ "$CI3_CACHE_BUCKET" = aztec-ci-artifacts ]; then
-  exec ./bootstrap.sh build --reuse-noir-artifacts
+  build_noir
+  exit
 fi
 
 inputs=(noir-projects aztec-toolchain.sh bootstrap.sh scripts/ci3-build.sh ci.sh ci3)
@@ -12,7 +30,8 @@ changes=$(git status --porcelain --untracked-files=normal --ignore-submodules=no
 shopt -s nullglob
 existing_targets=(noir-projects/*/target)
 if [ -n "$changes" ] || [ "${#existing_targets[@]}" -gt 0 ]; then
-  exec ./bootstrap.sh build --reuse-noir-artifacts
+  build_noir
+  exit
 fi
 
 targets=()
@@ -26,7 +45,10 @@ for manifest in noir-projects/*/Nargo.toml; do
   esac
   targets+=("$target")
 done
-[ "${#targets[@]}" -gt 0 ] || exec ./bootstrap.sh build --reuse-noir-artifacts
+if [ "${#targets[@]}" -eq 0 ]; then
+  build_noir
+  exit
+fi
 pinned=$(jq -er 'keys[] | split("/") | "noir-projects/\(.[0])/target/\(if .[1] == "vk" then "keys/vk" else .[1] end)"' \
   noir-projects/pinned-noir-artifacts.json)
 mapfile -t pinned_outputs <<< "$pinned"
@@ -65,11 +87,12 @@ if AWS_EC2_METADATA_DISABLED=false CACHE_LOCAL_DIR='' ci3/cache_download "$archi
   for target in "${targets[@]}"; do
     mv -- "$staging/$target" "$target"
   done
-  export NOIR_BUILD_CACHE_HIT=true
+  verify_noir
+  exit
 fi
 
-./bootstrap.sh build --reuse-noir-artifacts
-if [ "$NOIR_BUILD_CACHE_HIT" = false ] && [ "${CI:-0}" = 1 ] && has_noir_outputs .; then
+build_noir
+if [ "${CI:-0}" = 1 ] && has_noir_outputs .; then
   # A successful rebuild replaces a missing or unreadable cache object.
   AWS_EC2_METADATA_DISABLED=false CACHE_LOCAL_DIR='' S3_FORCE_UPLOAD=1 ci3/cache_upload "$archive" "${targets[@]}" ||
     echo "Could not save the Noir build cache." >&2

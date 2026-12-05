@@ -36,8 +36,6 @@ checks_test_cmds() {
   printf 'disabled-cache %s\n' \
     './bootstrap.sh format --check' \
     './bootstrap.sh lint' \
-    'bash .github/test-forge.sh' \
-    './noir-projects/bootstrap.sh test --skip-build' \
     'yarn deploy:test'
 }
 
@@ -65,11 +63,13 @@ e2e_test_cmds() {
   fi
 }
 
+forge_cmd='bash .github/test-forge.sh'
+noir_cmd='./noir-projects/bootstrap.sh test --skip-build'
 kind=all
 if [ "${1:-}" = --kind ]; then
-  [ "$#" -eq 2 ] || { echo "Usage: $0 [suite | --kind checks|unit|e2e]" >&2; exit 1; }
+  [ "$#" -eq 2 ] || { echo "Usage: $0 [suite | --kind checks|forge|noir|unit|e2e]" >&2; exit 1; }
   case "$2" in
-    checks|unit|e2e) kind=$2 ;;
+    checks|forge|noir|unit|e2e) kind=$2 ;;
     *) echo "Unknown test kind: $2" >&2; exit 1 ;;
   esac
 elif [ "$#" -gt 1 ]; then
@@ -84,10 +84,13 @@ case "$kind" in
   all)
     commands=$(e2e_test_cmds)
     checks_test_cmds
+    printf 'disabled-cache %s\n' "$forge_cmd" "$noir_cmd"
     printf '%s\n' "$commands"
     workspace_test_cmds
     ;;
   checks) checks_test_cmds ;;
+  forge) printf 'disabled-cache %s\n' "$forge_cmd" ;;
+  noir) printf 'disabled-cache %s\n' "$noir_cmd" ;;
   unit) workspace_test_cmds ;;
   e2e) e2e_test_cmds "${CI3_SUITE:-}" ;;
   *) echo "Unknown test kind: $kind" >&2; exit 1 ;;

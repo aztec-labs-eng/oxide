@@ -46,19 +46,6 @@ setup_ci_worker() {
   corepack enable
 }
 
-ci_build() {
-  bash scripts/ci3-build.sh
-  local archive=noir-projects/pinned-noir-artifacts.tar.gz
-  local manifest=noir-projects/pinned-noir-artifacts.json
-  git ls-files --error-unmatch -- "$archive" "$manifest" >/dev/null
-  git diff --exit-code --stat -- "$manifest" l1-contracts/src/generated/ yarn-project/oxide-lib-tee/src/oxide_constants.gen.ts
-  # gzip versions can encode the same tar file differently.
-  if ! git show ":$archive" | gzip -dc | cmp -s - <(gzip -dc "$archive"); then
-    echo "The Noir artifacts differ from the committed pin." >&2
-    return 1
-  fi
-}
-
 ci() (
   if [ "$#" -gt 1 ] || [ -n "${1:-}" ]; then
     scripts/test-cmds.sh "$@" >/dev/null
@@ -161,7 +148,6 @@ case "$cmd" in
   lint)       lint "$@" ;;
   test)       test_cmd "$@" ;;
   ci)         ci "$@" ;;
-  ci-build)   ci_build ;;
   test_cmds)  exec ./scripts/test-cmds.sh "$@" ;;
   clean|clean-lite) clean_lite ;;
   *)

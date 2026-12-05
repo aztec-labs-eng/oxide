@@ -10,18 +10,36 @@ define run_command
 endef
 
 define build
-	$(call run_command,$(1),./ci3/denoise './bootstrap.sh $(2)')
+	$(call run_command,$(1),./ci3/denoise '$(2)')
 endef
 
 define test
-	$(call run_command,$(1),set -o pipefail && export MAKEFILE_TARGET=build && ./bootstrap.sh test_cmds --kind $(2) | \
+	$(call run_command,$(1),set -o pipefail && export MAKEFILE_TARGET=$< && ./bootstrap.sh test_cmds --kind $(2) | \
 	  '$(ROOT)/ci3/filter_test_cmds' | '$(ROOT)/ci3/atomic_append' '$(test_cmds_file)')
 endef
 
-ci: checks-tests unit-tests e2e-tests
+ci: noir-tests forge-tests checks-tests unit-tests e2e-tests
 
-build:
-	$(call build,$@,ci-build)
+deps:
+	$(call build,$@,./bootstrap.sh deps)
+
+noir: deps
+	$(call build,$@,bash scripts/ci3-build.sh)
+
+l1-build: noir
+	$(call build,$@,NOIR_BUILD_CACHE_HIT=true ./l1-contracts/bootstrap.sh generate && \
+          ./l1-contracts/bootstrap.sh build)
+
+build: l1-build
+	$(call build,$@,(cd yarn-project && ./bootstrap.sh build --skip-install) && \
+          git diff --exit-code --stat -- l1-contracts/src/generated/ \
+          yarn-project/oxide-lib-tee/src/oxide_constants.gen.ts)
+
+noir-tests: noir
+	$(call test,$@,noir)
+
+forge-tests: l1-build
+	$(call test,$@,forge)
 
 checks-tests: build
 	$(call test,$@,checks)
@@ -32,4 +50,4 @@ unit-tests: build
 e2e-tests: build
 	$(call test,$@,e2e)
 
-.PHONY: ci build checks-tests unit-tests e2e-tests
+.PHONY: ci deps noir l1-build build noir-tests forge-tests checks-tests unit-tests e2e-tests
