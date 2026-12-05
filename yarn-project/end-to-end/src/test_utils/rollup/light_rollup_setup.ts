@@ -13,16 +13,14 @@ import { DateProvider } from '@aztec-labs/foundation/timer';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 import { foundry } from 'viem/chains';
 
 import { createFundedPasskeyTestAccounts, findPasskeyTestAccount } from './passkey_accounts.js';
 import {
   type RollupRoot,
-  RollupSetup,
+  type RollupSetup,
   type RollupSetupCreateOptions,
   assertReceiptProven,
   makePasskeyTestAccounts,
@@ -30,19 +28,14 @@ import {
 
 export type PortalTestRollup = RollupRoot & Pick<RollupSetup, 'fundedAccount' | 'passkeyAccount' | 'teardown'>;
 
-export async function createPortalTestRollup(options: RollupSetupCreateOptions = {}): Promise<PortalTestRollup> {
-  const zkMoney = process.env.OXIDE_ZKMONEY_DIR;
-  if (!zkMoney) {
-    return RollupSetup.create(options);
-  }
-
-  const sdk = resolve(zkMoney, 'packages/sdk');
-  const require = createRequire(join(sdk, 'package.json'));
-  const tsx = pathToFileURL(require.resolve('tsx')).href;
+export async function createPortalTestRollup(
+  options: Pick<RollupSetupCreateOptions, 'accounts'> = {},
+): Promise<PortalTestRollup> {
   const fundedAccounts = await makePasskeyTestAccounts(options.accounts);
   const accounts = fundedAccounts.map(account => account.address);
-  const child = fork(new URL('./start_light_node.mts', import.meta.url), [sdk, ...accounts.map(String)], {
-    execArgv: ['--import', tsx],
+  const launcher = new URL('../../../dest/src/test_utils/rollup/start_light_node.mjs', import.meta.url);
+  const child = fork(launcher, accounts.map(String), {
+    execArgv: [],
     env: { PATH: process.env.PATH, HOME: process.env.HOME, LOG_LEVEL: process.env.LOG_LEVEL, LIGHT_NODE_HTTP: '1' },
     stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
   });
@@ -69,7 +62,7 @@ export async function createPortalTestRollup(options: RollupSetupCreateOptions =
     const [{ nodeUrl, l1Url }] = await Promise.race([
       once(child, 'message', { signal: AbortSignal.timeout(60_000) }) as Promise<[{ nodeUrl: string; l1Url: string }]>,
       exited.then(([code, signal]) => {
-        throw new Error(`The zk.money light node stopped during setup (${code ?? signal}).`);
+        throw new Error(`The light node stopped during setup (${code ?? signal}).`);
       }),
     ]);
     const aztecNode = createAztecNodeClient(nodeUrl, { versions: {} });

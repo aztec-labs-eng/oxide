@@ -18,9 +18,9 @@ A suite selects a mode first:
 
 ## Light node
 
-Set `OXIDE_ZKMONEY_DIR` to a local zk.money checkout with its SDK dependencies installed. The nine suites that use `createPortalTestRollup` then start zk.money's light node and simulated L1. Use the usual `test:e2e` command.
+The nine suites that call `createPortalTestRollup` start a light Aztec node and a simulated L1 on loopback. Run them with the usual `test:e2e` command after the workspace build. The simulator executes L1 contract bytecode. The light node records one proven checkpoint per L2 block.
 
-Use zk.money revision `a93444d42f7c1473ceb0fbf41e4cd7933a43ed87` for Aztec 6.0.0. With no `OXIDE_ZKMONEY_DIR`, the suites use the default rollup.
+The runtime and the L1 test state come from zk.money revision `a93444d42f7c1473ceb0fbf41e4cd7933a43ed87`. The runtime is under `rollup/light_node`. The state in `end-to-end/fixtures/aztec-l1.json.gz` contains the Aztec 6.0.0 contracts and their local test setup.
 
 ## Domain fixtures
 
