@@ -7,7 +7,7 @@ if [ "${NO_CACHE:-0}" = 1 ] || [ -z "${CI3_CACHE_BUCKET:-}" ] || [ "$CI3_CACHE_B
   exec ./bootstrap.sh build
 fi
 
-inputs=(noir-projects aztec-toolchain.sh bootstrap.sh .github/ci3-build.sh .github/ci3.sh ci3)
+inputs=(noir-projects aztec-toolchain.sh bootstrap.sh scripts/ci3-build.sh ci.sh ci3)
 changes=$(git status --porcelain --untracked-files=normal --ignore-submodules=none -- "${inputs[@]}")
 shopt -s nullglob
 existing_targets=(noir-projects/*/target)

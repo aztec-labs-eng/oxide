@@ -61,4 +61,4 @@ jobs:
           CI3_SECURITY_GROUP_ID: ${{ vars.CI3_SECURITY_GROUP_ID }}
           CI_LOGS_S3_LOCATION: ${{ vars.CI_LOGS_S3_LOCATION }}
           CI3_CACHE_BUCKET: ${{ vars.CI3_CACHE_BUCKET }}
-        run: bash .github/ci3.sh launch
+        run: ./ci.sh
