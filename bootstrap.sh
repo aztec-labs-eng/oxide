@@ -86,15 +86,6 @@ ci() (
   # shellcheck disable=SC1091
   NO_CD=1 source ./ci3/source_bootstrap ci
 
-  export CI3_JOBS=${CI3_JOBS:-4}
-  if ! [[ "$CI3_JOBS" =~ ^[1-9][0-9]*$ ]]; then
-    echo "CI3_JOBS must be a positive integer." >&2
-    return 1
-  fi
-  # test_engine calls parallelize without arguments. Keep the Oxide test slot limit.
-  # shellcheck disable=SC2329
-  parallelize() { command parallelize "$CI3_JOBS" "$@"; }
-  export -f parallelize
   export DENOISE=1 DUMP_FAIL=1 USE_TEST_CACHE=0 ALLOW_FLAKES=0 NO_FAIL_FAST=1 TIMEOUT=28m
 
   local make_pid='' test_engine_pid='' temp_dir
