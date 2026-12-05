@@ -28,10 +28,10 @@ noir: deps
 
 l1-build: noir
 	$(call build,$@,NOIR_BUILD_CACHE_HIT=true ./l1-contracts/bootstrap.sh generate && \
-          ./l1-contracts/bootstrap.sh build)
+          bash scripts/ci3-build-cache.sh l1)
 
 build: l1-build
-	$(call build,$@,(cd yarn-project && ./bootstrap.sh build --skip-install) && \
+	$(call build,$@,bash scripts/ci3-build-cache.sh typescript && \
           git diff --exit-code --stat -- l1-contracts/src/generated/ \
           yarn-project/oxide-lib-tee/src/oxide_constants.gen.ts)
 
