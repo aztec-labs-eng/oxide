@@ -4,13 +4,13 @@ import { jest } from '@jest/globals';
 
 import type { DepositHandle, Portal } from '../test_utils/portal/portal.js';
 import { PortalFactory } from '../test_utils/portal/portal_factory.js';
-import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
+import { type PortalTestRollup, createPortalTestRollup } from '../test_utils/rollup/light_rollup_setup.js';
 
 // The rollup boot + per-portal deploys exceed the default budget on 2-core CI runners.
 const TIMEOUT = 1_200_000;
 
 describe('Deposit spending behavior', () => {
-  let rollupSetup: RollupSetup;
+  let rollupSetup: PortalTestRollup;
   let portal: Portal;
   let alice: AztecAddress;
   let bob: AztecAddress;
@@ -25,7 +25,7 @@ describe('Deposit spending behavior', () => {
   let firstDeposit: DepositHandle;
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create();
+    rollupSetup = await createPortalTestRollup();
     [alice, bob] = rollupSetup.context.accounts;
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: FIRST_DEPOSIT + SECOND_DEPOSIT });
   }, TIMEOUT);

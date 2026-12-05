@@ -16,6 +16,12 @@ A suite selects a mode first:
 | `pipelined`          | The production sequencer on real slots. Nothing proves.                       |
 | `prover`             | Real epoch proofs and prover claims. The first portal starts the prover node. |
 
+## Light node
+
+Set `OXIDE_ZKMONEY_DIR` to a local zk.money checkout with its SDK dependencies installed. The nine suites that use `createPortalTestRollup` then start zk.money's light node and simulated L1. Use the usual `test:e2e` command.
+
+Use zk.money revision `a93444d42f7c1473ceb0fbf41e4cd7933a43ed87` for Aztec 6.0.0. With no `OXIDE_ZKMONEY_DIR`, the suites use the default rollup.
+
 ## Domain fixtures
 
 A domain fixture takes a root and gives handles: a `RollupRoot`, or a `RollupSetup` when it needs the upstream node. It does not extend `RollupSetup`, so one test can use a portal and a frozen portal together. A fixture that starts a process or a server has a `stop()` or `teardown()` method.

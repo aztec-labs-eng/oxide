@@ -15,7 +15,7 @@ import { jest } from '@jest/globals';
 import type { DepositHandle, Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { logRefundGas } from './test_utils/portal/refund_gas.js';
-import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
+import { type PortalTestRollup, createPortalTestRollup } from './test_utils/rollup/light_rollup_setup.js';
 
 const TIMEOUT = 1_200_000;
 
@@ -33,7 +33,7 @@ const CAROL_L1_RECIPIENT = EthAddress.fromString(`0x${'ca401'.padStart(40, '0')}
 const DAVE_L1_RECIPIENT = EthAddress.fromString(`0x${'da4e'.padStart(40, '0')}`);
 
 describe('e2e_frozen_deposits_refund', () => {
-  let rollupSetup: RollupSetup;
+  let rollupSetup: PortalTestRollup;
   let factory: PortalFactory;
   let portalA: Portal;
   let portalB: Portal;
@@ -56,7 +56,7 @@ describe('e2e_frozen_deposits_refund', () => {
   beforeAll(async () => {
     // 4 funded accounts: Alice (spends), Bob (leaves unspent on portal A), Carol (leaves unspent on portal B), Dave
     // (leaves a full batch of deposits unspent on portal A).
-    rollupSetup = await RollupSetup.create({ accounts: { amount: 4 } });
+    rollupSetup = await createPortalTestRollup({ accounts: { amount: 4 } });
     factory = new PortalFactory(rollupSetup);
 
     // Portal A holds Alice + Bob; portal B is independent and holds Carol. The two portals share
