@@ -85,7 +85,6 @@
 #
 /l1-contracts/src/periphery/*Subsidy.sol @nchamo @benesjan
 /l1-contracts/test/periphery/*Subsidy* @nchamo @benesjan
-/l1-contracts/subsidy-check/ @nchamo @benesjan
 #####################################################
 
 #####################################################

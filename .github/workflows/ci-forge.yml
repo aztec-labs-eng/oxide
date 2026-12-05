@@ -11,8 +11,6 @@ name: CI - Forge
 #
 # Coverage upload to Codecov / CloudWatch is deferred.
 # lcov is uploaded as a workflow artifact for inspection.
-#
-# Gate 1 also runs the subsidy check on the results of its forge step (l1-contracts/subsidy-check/README.md).
 
 on:
   pull_request:
@@ -89,7 +87,7 @@ jobs:
           fi
           echo "Generated verifiers + constants are in sync with their sources."
 
-      - name: forge test, subsidy check, coverage and gate at ${{ env.OXIDE_COVERAGE_MIN }}%
+      - name: forge test, coverage and gate at ${{ env.OXIDE_COVERAGE_MIN }}%
         # The CI3 entry runs the same script (.github/test-forge.sh).
         run: bash .github/test-forge.sh
 

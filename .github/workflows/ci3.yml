@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 permissions:
   contents: read
@@ -15,8 +18,15 @@ concurrency:
 jobs:
   ci:
     if: >-
-      github.ref_protected &&
-      github.ref == 'refs/heads/main' &&
+      (
+        (github.event_name != 'pull_request' && github.ref_protected && github.ref == 'refs/heads/main') ||
+        (
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci-draft')) &&
+          (github.event.action != 'labeled' || github.event.label.name == 'ci-draft')
+        )
+      ) &&
       vars.CI3_AWS_ROLE_ARN != '' &&
       vars.CI3_INSTANCE_PROFILE_NAME != '' &&
       vars.CI3_SECURITY_GROUP_ID != '' &&
@@ -30,7 +40,7 @@ jobs:
       - name: Checkout exact commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           submodules: true
           persist-credentials: true
 
@@ -45,6 +55,7 @@ jobs:
       - name: Launch CI worker
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           CI3_AWS_ROLE_ARN: ${{ vars.CI3_AWS_ROLE_ARN }}
           CI3_INSTANCE_PROFILE_NAME: ${{ vars.CI3_INSTANCE_PROFILE_NAME }}
           CI3_SECURITY_GROUP_ID: ${{ vars.CI3_SECURITY_GROUP_ID }}

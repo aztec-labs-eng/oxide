@@ -31,10 +31,5 @@
     "name": "PENDING_L2_TOKEN_NAME",
     "symbol": "PENDING_L2_TOKEN_SYMBOL",
     "decimals": null
-  },
-  "claimFpc": {
-    "classId": "PENDING_CLAIM_FPC_CLASS_ID",
-    "salt": "PENDING_CLAIM_FPC_SALT",
-    "passwordHash": "PENDING_CLAIM_FPC_PASSWORD_HASH"
   }
 }

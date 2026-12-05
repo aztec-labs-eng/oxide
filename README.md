@@ -49,8 +49,8 @@ git submodule update --init ci3
 
 Use `./bootstrap.sh test_cmds` after installing dependencies to list tests without building. The CI command builds Oxide once and runs the tests in parallel. Each standard Jest file gets its own task. A workspace with a custom test script runs as one task. Set `CI3_JOBS` to change the limit of four concurrent jobs.
 
-The CI3 workflow runs on the protected `main` branch. Set the repository variables `CI3_AWS_ROLE_ARN`, `CI3_INSTANCE_PROFILE_NAME`, `CI3_SECURITY_GROUP_ID`, and `CI_LOGS_S3_LOCATION` to enable it. Set the log location to a private S3 prefix for Oxide CI.
+The CI3 workflow runs on protected `main` and on pull requests from this repository that target `main`. Draft pull requests need the `ci-draft` label. Set the repository variables `CI3_AWS_ROLE_ARN`, `CI3_INSTANCE_PROFILE_NAME`, `CI3_SECURITY_GROUP_ID`, and `CI_LOGS_S3_LOCATION` to enable it. Set the log location to the CI3 log prefix with private read access.
 
 Set `CI3_CACHE_BUCKET` to a private S3 bucket to reuse compiled Noir outputs across CI3 runs. Give the CI3 worker permission to list the bucket and to read and write its `build-cache/oxide-noir-*` objects. Grant write access to trusted CI workers. A cache miss builds the outputs. Each run executes every scheduled test.
 
-Restrict the AWS role to this workflow's trusted branch and allow a two-hour session. CI3 runs tests in privileged containers. The worker can access its instance profile and the short-lived GitHub clone token. Give the profile only the permissions for the worker and its log prefix. The existing GitHub checks still gate merges.
+Allow the Oxide `main` and `pull_request` GitHub OIDC subjects to assume the AWS role for two hours. CI3 runs tests in privileged containers. The worker can access its instance profile and the short-lived GitHub clone token. Use the shared private CI3 worker profile. The existing GitHub checks still gate merges.

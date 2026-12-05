@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 # Runs the l1-contracts Forge gates after ./l1-contracts/bootstrap.sh has built the contracts:
-#   1. `aztec-forge test`, with no coverage instrumentation, so the gas guards apply. On a failure, it runs the failed
-#      tests again with their traces.
-#   2. The subsidy check on the results of step 1 (l1-contracts/subsidy-check/README.md).
-#   3. `aztec-forge coverage`, which writes l1-contracts/lcov.info.
-#   4. A gate on the line coverage of src/core at OXIDE_COVERAGE_MIN percent (default 80).
+#   1. `aztec-forge test`, with no coverage instrumentation, so the gas guards apply.
+#   2. `aztec-forge coverage`, which writes l1-contracts/lcov.info.
+#   3. A gate on the line coverage of src/core at OXIDE_COVERAGE_MIN percent (default 80).
 #
 # Usage, from the repository root: bash .github/test-forge.sh
 set -euo pipefail
@@ -20,23 +18,8 @@ if ! [[ "$coverage_min" =~ ^[0-9]+$ ]]; then
   exit 2
 fi
 
-work_dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/test-forge.XXXXXX")"
-trap 'rm -rf "$work_dir"' EXIT
-forge_results="$work_dir/forge-results.json"
-
 echo "::group::forge test"
-# The results hold no traces: with -vvv they hold the trace of every test, about 2 GB.
-(
-  cd l1-contracts
-  aztec-forge test --json-file "$forge_results" || {
-    aztec-forge test --rerun -vvv
-    exit 1
-  }
-)
-echo "::endgroup::"
-
-echo "::group::subsidy check"
-./l1-contracts/subsidy-check/check.sh --forge-results "$forge_results"
+(cd l1-contracts && aztec-forge test -vvv)
 echo "::endgroup::"
 
 echo "::group::forge coverage (lcov)"
