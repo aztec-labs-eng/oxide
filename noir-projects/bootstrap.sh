@@ -12,6 +12,7 @@
 #   ./bootstrap.sh format         # `aztec-nargo fmt` across every package
 #   ./bootstrap.sh format --check # `aztec-nargo fmt --check` (CI mode, non-zero on diffs)
 #   ./bootstrap.sh test           # `aztec-nargo test` across every package (launches a TXE oracle resolver)
+#   ./bootstrap.sh test --skip-build # test with the contract artifacts from a completed build
 #   ./bootstrap.sh clean          # remove every package's target/ dir
 #   ./bootstrap.sh clean-lite     # same scoped artifact cleanup
 set -euo pipefail
@@ -127,16 +128,31 @@ format() {
 }
 
 test_cmd() {
+  local skip_build=false
+  if [ "${1:-}" = --skip-build ]; then
+    skip_build=true
+    shift
+  fi
   require_cmd nc "install netcat (used to wait for the TXE port)"
   require_aztec_toolchain aztec-nargo aztec-txe
 
   # TXE `deploy` loads each contract's compiled artifact from its target/, produced by `aztec compile` (not by
-  # `aztec-nargo test`). Build the contracts up front so a fresh clone (e.g. CI) has the artifacts before any test
-  # deploys them. Doing full noir-project build here would be unnecessarily heavy so we compile just the contracts.
+  # `aztec-nargo test`). CI3 reuses its completed build; standalone tests build the contracts first.
+  local proj
+  local artifacts
+  shopt -s nullglob
   for proj in */; do
     [ -f "$proj/Nargo.toml" ] || continue
     [ "$(pkg_type "${proj%/}")" = "contract" ] || continue
-    build_contract "${proj%/}"
+    if [ "$skip_build" = true ]; then
+      artifacts=("${proj}target/${proj%/}"-*.json)
+      if [ ! -s "${artifacts[0]:-}" ]; then
+        echo "Missing contract artifacts for ${proj%/}. Build before using --skip-build." >&2
+        return 1
+      fi
+    else
+      build_contract "${proj%/}"
+    fi
   done
 
   # Launch the toolchain's TXE as the oracle resolver. It binds 127.0.0.1 and reads its port from TXE_PORT.

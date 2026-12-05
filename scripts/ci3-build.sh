@@ -4,7 +4,7 @@ cd -P "$(dirname "$0")/.."
 
 export NOIR_BUILD_CACHE_HIT=false
 if [ "${NO_CACHE:-0}" = 1 ] || [ -z "${CI3_CACHE_BUCKET:-}" ] || [ "$CI3_CACHE_BUCKET" = aztec-ci-artifacts ]; then
-  exec ./bootstrap.sh build
+  exec ./bootstrap.sh build --reuse-noir-artifacts
 fi
 
 inputs=(noir-projects aztec-toolchain.sh bootstrap.sh scripts/ci3-build.sh ci.sh ci3)
@@ -12,7 +12,7 @@ changes=$(git status --porcelain --untracked-files=normal --ignore-submodules=no
 shopt -s nullglob
 existing_targets=(noir-projects/*/target)
 if [ -n "$changes" ] || [ "${#existing_targets[@]}" -gt 0 ]; then
-  exec ./bootstrap.sh build
+  exec ./bootstrap.sh build --reuse-noir-artifacts
 fi
 
 targets=()
@@ -26,7 +26,7 @@ for manifest in noir-projects/*/Nargo.toml; do
   esac
   targets+=("$target")
 done
-[ "${#targets[@]}" -gt 0 ] || exec ./bootstrap.sh build
+[ "${#targets[@]}" -gt 0 ] || exec ./bootstrap.sh build --reuse-noir-artifacts
 pinned=$(jq -er 'keys[] | split("/") | "noir-projects/\(.[0])/target/\(if .[1] == "vk" then "keys/vk" else .[1] end)"' \
   noir-projects/pinned-noir-artifacts.json)
 mapfile -t pinned_outputs <<< "$pinned"
@@ -68,7 +68,7 @@ if AWS_EC2_METADATA_DISABLED=false CACHE_LOCAL_DIR='' ci3/cache_download "$archi
   export NOIR_BUILD_CACHE_HIT=true
 fi
 
-./bootstrap.sh build
+./bootstrap.sh build --reuse-noir-artifacts
 if [ "$NOIR_BUILD_CACHE_HIT" = false ] && [ "${CI:-0}" = 1 ] && has_noir_outputs .; then
   # A successful rebuild replaces a missing or unreadable cache object.
   AWS_EC2_METADATA_DISABLED=false CACHE_LOCAL_DIR='' S3_FORCE_UPLOAD=1 ci3/cache_upload "$archive" "${targets[@]}" ||

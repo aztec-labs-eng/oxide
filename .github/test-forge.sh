@@ -18,8 +18,13 @@ if ! [[ "$coverage_min" =~ ^[0-9]+$ ]]; then
   exit 2
 fi
 
+# Both runs compile into a scratch folder, so they do not change the artifacts in dist/l1_contracts that other steps read.
+scratch_dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/test-forge.XXXXXX")"
+scratch_dir="$(cd "$scratch_dir" && pwd -P)"
+trap 'rm -rf "$scratch_dir"' EXIT
+
 echo "::group::forge test"
-(cd l1-contracts && aztec-forge test -vvv)
+(cd l1-contracts && aztec-forge test -vvv --out "$scratch_dir/test-out" --cache-path "$scratch_dir/test-cache")
 echo "::endgroup::"
 
 echo "::group::forge coverage (lcov)"
@@ -29,7 +34,8 @@ echo "::group::forge coverage (lcov)"
 (
   cd l1-contracts
   FORGE_COVERAGE=1 aztec-forge coverage --no-match-test "Bench" --report lcov \
-    --skip 'src/generated/**' --skip 'test/generated/**'
+    --skip 'src/generated/**' --skip 'test/generated/**' \
+    --out "$scratch_dir/coverage-out" --cache-path "$scratch_dir/coverage-cache"
 )
 echo "::endgroup::"
 

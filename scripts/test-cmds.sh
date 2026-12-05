@@ -37,7 +37,7 @@ checks_test_cmds() {
     './bootstrap.sh format --check' \
     './bootstrap.sh lint' \
     'bash .github/test-forge.sh' \
-    './noir-projects/bootstrap.sh test' \
+    './noir-projects/bootstrap.sh test --skip-build' \
     'yarn deploy:test'
 }
 

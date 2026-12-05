@@ -12,7 +12,12 @@ build() {
   if [ "${NOIR_BUILD_CACHE_HIT:-false}" != true ]; then
     ./noir-projects/bootstrap.sh
   fi
-  ./l1-contracts/bootstrap.sh generate
+  local reuse_noir=${NOIR_BUILD_CACHE_HIT:-false}
+  if [ "${1:-}" = --reuse-noir-artifacts ]; then
+    # The build has already compiled or restored the verifier input circuits.
+    reuse_noir=true
+  fi
+  NOIR_BUILD_CACHE_HIT=$reuse_noir ./l1-contracts/bootstrap.sh generate
   ./l1-contracts/bootstrap.sh build
   (cd yarn-project && ./bootstrap.sh build --skip-install)
   # The pin needs yarn-project's @aztec-labs/stdlib for class ids, so it runs last.
@@ -150,7 +155,7 @@ clean_lite() {
 cmd="${1:-build}"
 shift || true
 case "$cmd" in
-  build)      build ;;
+  build)      build "$@" ;;
   deps)       deps ;;
   format)     format "$@" ;;
   lint)       lint "$@" ;;
@@ -160,7 +165,7 @@ case "$cmd" in
   test_cmds)  exec ./scripts/test-cmds.sh "$@" ;;
   clean|clean-lite) clean_lite ;;
   *)
-    echo "Usage: $0 [build|deps|format [--check]|lint [<package-dir>...]|test|ci [suite]|test_cmds [suite]|clean|clean-lite]" >&2
+    echo "Usage: $0 [build [--reuse-noir-artifacts]|deps|format [--check]|lint [<package-dir>...]|test|ci [suite]|test_cmds [suite]|clean|clean-lite]" >&2
     exit 1
     ;;
 esac
