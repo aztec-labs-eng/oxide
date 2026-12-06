@@ -37,7 +37,7 @@ Each refund also needs:
 
 An account whose address commits to a passkey set signs with any passkey of the set (WebAuthn over P-256). Any other account signs with its master fallback key (Schnorr over Grumpkin).
 
-The portal takes its own address and the frozen archive root as public inputs. Thus a proof made for another portal cannot drain this one. The two deposit refunds share one set of spent nullifiers, so a deposit cannot be refunded through both. Each refund pays the full amount to the executor that it names.
+The portal takes its own address and the frozen archive root as public inputs. Because of this, a proof made for another portal cannot drain this one. The two deposit refunds share one set of spent nullifiers, so a deposit cannot be refunded through both. Each refund pays the full amount to the executor that it names.
 
 The [SDK](/sdk/refunds) builds and submits each refund.
 
