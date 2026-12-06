@@ -1,4 +1,10 @@
-# oxide_poc
+# Oxide
+
+Oxide is a token bridge between Ethereum and Aztec. A portal contract on Ethereum holds the deposited ERC-20 tokens. Users can transfer private balances on Aztec and withdraw their tokens to Ethereum.
+
+Aztec uses proofs to verify transactions. An AWS Nitro enclave independently checks that the amounts balance. Before the portal pays a withdrawal, it checks the proven Aztec state and a signature from a registered enclave. If a portal freezes, users can recover their tokens on Ethereum through refunds. [How Oxide works](https://oxide.aztec-labs.com/guide/how-it-works)
+
+This repository contains the bridge contracts, the TypeScript SDK, and the enclave software. The [Oxide documentation](https://oxide.aztec-labs.com/) explains how to integrate contracts, use the SDK, and run an enclave.
 
 ## Environment setup
 
