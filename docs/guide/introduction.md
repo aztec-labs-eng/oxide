@@ -2,9 +2,9 @@
 
 Oxide is a token bridge between Ethereum (L1) and Aztec (L2). A portal contract on Ethereum holds an ERC-20. A token contract on Aztec gives its holders a private balance of that ERC-20. A holder can move the balance back to Ethereum at any time.
 
-Aztec is in alpha. A soundness bug in its private circuits could let an attacker create tokens from nothing and drain the portal. Oxide adds a second verifier, an [AWS Nitro Enclave](https://aws.amazon.com/ec2/nitro/nitro-enclaves/). The enclave checks each transfer and withdrawal and signs the result. The portal releases tokens only when the rollup and an enclave both agree.
+Each transaction passes two independent checks. Aztec verifies it with a proof. A second verifier, an [AWS Nitro Enclave](https://aws.amazon.com/ec2/nitro/nitro-enclaves/), checks that the amounts balance and signs the result. The portal releases tokens only when both checks pass.
 
-The enclave and the circuits are different code with different trust assumptions. To steal the tokens in the portal, an attacker must break both.
+The two checks are separate code with separate trust assumptions, so the security of the portal does not depend on one system alone.
 
 ## What you can do
 
