@@ -23,7 +23,7 @@ An enclave also stops when it reaches its signature limit. Plan for replacement 
 
 - Keep secrets off the host. It needs none for the enclave: clients seal requests to the enclave, and the enclave holds its own keys. The registrar's L1 key does not need to be on the host.
 - Serve TLS in front of the proxy. Requests are already sealed, but TLS protects the plaintext attestation fetch from tampering. Clients also check the attestation against L1.
-- Expect sizes to leak. HPKE hides the content of a request. It does not hide its length.
+- Request sizes are not hidden. HPKE hides the content of a request. It does not hide its length.
 - Do not run the enclave in debug mode. A debug enclave reports an all-zero PCR0, which no `TeeRegistry` accepts.
 - Patch the host, but do not change the EIF. Any change to the image changes PCR0.
 
