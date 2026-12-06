@@ -18,7 +18,11 @@ define test
 	  '$(ROOT)/ci3/filter_test_cmds' | '$(ROOT)/ci3/atomic_append' '$(test_cmds_file)')
 endef
 
-ci: noir-tests forge-tests checks-tests unit-tests e2e-tests
+ci: ci-full
+
+ci-fast ci-full: noir-tests forge-tests checks-tests unit-tests
+ci-fast: e2e-fast-tests
+ci-full: e2e-tests
 
 deps:
 	$(call build,$@,./bootstrap.sh deps)
@@ -50,4 +54,7 @@ unit-tests: build
 e2e-tests: build
 	$(call test,$@,e2e)
 
-.PHONY: ci deps noir l1-build build noir-tests forge-tests checks-tests unit-tests e2e-tests
+e2e-fast-tests: build
+	$(call test,$@,e2e-fast)
+
+.PHONY: ci ci-fast ci-full deps noir l1-build build noir-tests forge-tests checks-tests unit-tests e2e-tests e2e-fast-tests
