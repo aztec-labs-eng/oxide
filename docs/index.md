@@ -4,7 +4,7 @@ layout: home
 hero:
   name: Oxide
   text: A token bridge between Ethereum and Aztec
-  tagline: Each portal holds one ERC-20 on Ethereum. Aztec proves every private transaction, and an AWS Nitro enclave checks and co-signs it.
+  tagline: Move ERC-20 tokens from Ethereum into a private balance on Aztec. Aztec proofs and an AWS Nitro enclave both check each transaction.
   image:
     src: /logo.svg
     alt: Oxide

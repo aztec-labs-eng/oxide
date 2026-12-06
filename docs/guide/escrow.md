@@ -64,7 +64,7 @@ Three kinds of call move tokens out of the portal.
 - a registered enclave co-signed the withdrawal against that checkpoint's archive root,
 - nobody used its `withdrawalId` before.
 
-The outbox marks the message consumed, and the portal marks the `withdrawalId` spent. Thus a duplicate outbox leaf and a replayed signature cannot pay twice. If the executor reverts, the whole call reverts and the withdrawal stays pending.
+The outbox marks the message consumed, and the portal marks the `withdrawalId` spent. Because of this, a duplicate outbox leaf and a replayed signature cannot pay twice. If the executor reverts, the whole call reverts and the withdrawal stays pending.
 
 ### Refunds after a freeze
 
@@ -87,6 +87,6 @@ The caps limit how fast and how much can move, which bounds the damage from an u
 | Limit | Enforced by | Applies to |
 | --- | --- | --- |
 | `TX_AMOUNT_CAP` | Portal | Each deposit, withdrawal and refund |
-| `max_note_amount` (equal to `TX_AMOUNT_CAP`) | L2 token | Each transfer, withdrawal and change note. Thus every note can leave in one withdrawal or refund. |
+| `max_note_amount` (equal to `TX_AMOUNT_CAP`) | L2 token | Each transfer, withdrawal and change note. Because of this, every note can leave in one withdrawal or refund. |
 | `GLOBAL_LIMIT` bucket, refilled at `RATE` per second | Portal | Deposits |
 | `u128` amounts | Portal, L2 token | Larger deposits revert |

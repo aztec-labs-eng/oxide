@@ -9,7 +9,7 @@ For each operation the enclave checks two things:
 - Each note that the operation spends has a valid signature from a registered enclave. Each deposit that it spends is a real L1 to L2 message.
 - The amounts of the new notes and withdrawals equal the amounts of the spent notes and deposits.
 
-The enclave is stateless. It does not read L1 or L2, so it cannot confirm that a note it signs will exist. It signs *validity conditions* instead. Each later enclave, and at the end the L1 portal, checks them again:
+The enclave is stateless. It does not read L1 or L2, so it cannot confirm that a note it signs will exist. It signs *validity conditions* instead. Each later enclave checks them again. At the end, the L1 portal also checks them:
 
 | Condition | Meaning |
 | --- | --- |
@@ -57,7 +57,7 @@ The application decides how the depositor and the recipient share the salt. zk.m
 3. The wallet seals the request to an enclave. The enclave checks each spent note and that the amounts balance. Then it signs each new note.
 4. The wallet runs the same calls again with the signatures attached. The last call publishes the validity conditions.
 
-Note randomness comes from a seed and a counter, so the real transaction creates the notes that the enclave signed. Each transfer and each withdrawal also creates a change note for the sender, also when the change is 0. Thus the note count does not show an exact spend.
+Note randomness comes from a seed and a counter, so the real transaction creates the notes that the enclave signed. Each transfer and each withdrawal also creates a change note for the sender, even when the change is 0. Because of this, the note count does not show an exact spend.
 
 ## Withdraw
 
@@ -75,7 +75,7 @@ The portal checks four things before it pays:
 
 The portal then sends `amount - proverTip` to the executor and calls it with the user payload and a relayer payload. The executor pays the recipient. The portal keeps `proverTip` for the prover whose proof first made the message consumable.
 
-The message commits to the hash of the user payload, and the executor reads the recipient and any relayer tip from that payload. Thus the caller of `withdraw` cannot change them. The caller chooses only the relayer payload, for example the address that gets its tip. See [Write an executor](/contracts/l1#receive-a-withdrawal-write-an-executor).
+The message commits to the hash of the user payload, and the executor reads the recipient and any relayer tip from that payload. Because of this, the caller of `withdraw` cannot change them. The caller chooses only the relayer payload, for example the address that gets its tip. See [Write an executor](/contracts/l1#receive-a-withdrawal-write-an-executor).
 
 ## Freeze and refunds
 
