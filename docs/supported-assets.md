@@ -6,16 +6,16 @@ Each portal holds one ERC-20, fixed at deployment as its `UNDERLYING`. Its L2 to
 
 The `v6-prod` environment configures these bridges on rollup version `2070860440`:
 
-| Asset | L1 token | L2 token | Decimals | Per-transaction cap | Deposit bucket |
-| --- | --- | --- | --- | --- | --- |
-| ETH, as WETH | [`0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2`](https://etherscan.io/token/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2) | Oxide WETH (`OXWETH`) | 18 | 3 WETH | 60 WETH |
-| DAI | [`0x6B175474E89094C44Da98b954EedeAC495271d0F`](https://etherscan.io/token/0x6B175474E89094C44Da98b954EedeAC495271d0F) | Oxide DAI (`OXDAI`) | 18 | 5,166 DAI | 100,000 DAI |
-| WBTC | [`0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599`](https://etherscan.io/token/0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599) | Oxide WBTC (`OXWBTC`) | 8 | 0.09 WBTC | 1.6001 WBTC |
-| AZTEC | [`0xA27EC0006e59f245217Ff08CD52A7E8b169E62D2`](https://etherscan.io/token/0xA27EC0006e59f245217Ff08CD52A7E8b169E62D2) | Oxide AZTEC (`OXAZTEC`) | 18 | 600,000 AZTEC | 12,000,000 AZTEC |
-| sUSDS | [`0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD`](https://etherscan.io/token/0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD) | Oxide sUSDS (`OXSUSDS`) | 18 | 5,166 sUSDS | 100,000 sUSDS |
-| steakUSDC | [`0xbeef088055857739C12CD3765F20b7679Def0f51`](https://etherscan.io/token/0xbeef088055857739C12CD3765F20b7679Def0f51) | Oxide steakUSDC (`OXSTEAKUSDC`) | 18 | 5,166 steakUSDC | 100,000 steakUSDC |
+| Asset | L1 token | Per-transaction cap | Deposit bucket |
+| --- | --- | --- | --- |
+| ETH, as WETH | [`0xC02a…6Cc2`](https://etherscan.io/token/0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2) | 3 WETH | 60 WETH |
+| DAI | [`0x6B17…1d0F`](https://etherscan.io/token/0x6B175474E89094C44Da98b954EedeAC495271d0F) | 5,166 DAI | 100,000 DAI |
+| WBTC | [`0x2260…C599`](https://etherscan.io/token/0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599) | 0.09 WBTC | 1.6001 WBTC |
+| AZTEC | [`0xA27E…62D2`](https://etherscan.io/token/0xA27EC0006e59f245217Ff08CD52A7E8b169E62D2) | 600,000 AZTEC | 12,000,000 AZTEC |
+| sUSDS | [`0xa393…7fbD`](https://etherscan.io/token/0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD) | 5,166 sUSDS | 100,000 sUSDS |
+| steakUSDC | [`0xbeef…0f51`](https://etherscan.io/token/0xbeef088055857739C12CD3765F20b7679Def0f51) | 5,166 steakUSDC | 100,000 steakUSDC |
 
-Each deposit bucket refills from empty in about one day.
+WBTC has 8 decimals. The other tokens have 18. Each L2 token is named after its asset, for example Oxide WETH (`OXWETH`). Each deposit bucket refills from empty in about one day.
 
 The portal holds ERC-20 tokens only, so ETH is bridged as WETH, and a WETH withdrawal pays WETH to its executor.
 
