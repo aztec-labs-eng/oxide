@@ -37,3 +37,9 @@ variable "staging_name_servers" {
     "ns-1720.awsdns-23.co.uk.",
   ]
 }
+
+variable "docs_domain_name" {
+  description = "Host name of the public docs site. Must sit under domain_name, so the wildcard cert covers it."
+  type        = string
+  default     = "docs.oxide.zk.money"
+}

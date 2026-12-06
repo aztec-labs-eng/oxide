@@ -1,9 +1,8 @@
 name: docs
 
-# Builds the public docs site (docs/) on every PR that touches it, and on main syncs the build to the
-# oxide.aztec-labs.com bucket and invalidates its CloudFront distribution. The bucket, distribution and the
-# gha-aztec-labs-eng-oxide-docs role live in aztec-labs-eng/iac (terraform/aztec-labs.com/oxide-docs, terraform/oidc).
-# Set the DOCS_DISTRIBUTION_ID repository variable from that stack's `cloudfront_distribution_id` output.
+# Builds the public docs site (docs/) on every PR that touches it. On main it syncs the build to the docs bucket and
+# invalidates the docs.oxide.zk.money distribution. The bucket, the distribution and the publisher role are in
+# aws/accounts/prod/docs.tf. Set the DOCS_DISTRIBUTION_ID repository variable from its docs_distribution_id output.
 
 on:
   pull_request:
@@ -25,8 +24,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  DOCS_BUCKET: oxide.aztec-labs.com
-  DOCS_ROLE_ARN: arn:aws:iam::278380418400:role/gha-aztec-labs-eng-oxide-docs
+  DOCS_BUCKET: oxide-docs-432342420910
+  DOCS_ROLE_ARN: arn:aws:iam::432342420910:role/oxide-docs-publisher
 
 jobs:
   build:
@@ -78,7 +77,7 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
-          aws-region: eu-west-2
+          aws-region: us-east-1
           role-to-assume: ${{ env.DOCS_ROLE_ARN }}
 
       # Hashed assets first so new HTML never references a missing file, then HTML and the rest with a short cache,
