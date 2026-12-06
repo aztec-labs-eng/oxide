@@ -1,27 +1,18 @@
 //! See [Unprocessed Deposit Refund](../../../engineering-design-docs/oxide.md#1-unprocessed-deposit-refund) in engineering-design-docs/oxide.md.
 
-mod tests;
+use std::embedded_curve_ops::fixed_base_scalar_mul as derive_public_key;
 
-use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
-
-use schnorr::assert_valid_signature;
-
-use aztec::{
-    hash::{compute_l1_to_l2_message_hash, compute_l1_to_l2_message_nullifier, compute_secret_hash},
-    protocol::{
-        abis::block_header::BlockHeader,
-        address::{AztecAddress, EthAddress, PartialAddress},
-        constants::ARCHIVE_HEIGHT,
-        hash::{compute_siloed_nullifier, poseidon2_hash_with_separator},
-        public_keys::PublicKeys,
-        traits::ToField,
-    },
+use aztec::protocol::{
+    abis::block_header::BlockHeader,
+    address::{AztecAddress, EthAddress},
+    constants::{ARCHIVE_HEIGHT, DOM_SEP__NHK_M},
+    hash::{compute_app_siloed_secret_key, compute_siloed_nullifier},
+    public_keys::{hash_public_key, PublicKeys},
+    scalar::Scalar,
 };
-use oxide_token_lib::content_hash::get_claim_content_hash;
-use refund_lib::assert_block_header_is_frozen_archive_tip;
-
-// Domain separator for the per-deposit authorization signature under `tpk_m`.
-use oxide_lib::constants::{DOM_SEP__UNPROCESSED_DEPOSIT_AUTH, PORTAL_CONSTANT_SECRET};
+use oxide_lib::account_address::AccountInstancePreimage;
+use oxide_token_lib::deposit_message_hashing::{compute_deposit_message_hash, compute_deposit_message_nullifier};
+use refund_lib::{assert_is_frozen_tip, assert_valid_migration_signature, MigrationSignature};
 
 fn main(
     // ===== Public inputs =====
@@ -30,89 +21,194 @@ fn main(
     l1_portal: pub EthAddress,
     frozen_archive_root: pub Field,
     amount: pub u128,
-    // User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx.
-    processor_tip: pub u128,
-    // Recipient of the funds. Public so that an attacker cannot replay the proof with a different recipient.
-    l1_recipient: pub EthAddress,
+    // Executor the L1 portal hands `amount` to and calls. Public so that an attacker cannot replay the proof
+    // against a different executor.
+    executor: pub EthAddress,
+    // `sha256_to_field` of the payload the executor runs. Public for the same reason.
+    user_payload_hash: pub Field,
     message_hash: pub Field,
+    // Leaf index that the Inbox returned for the message. OxidePortal checks it against its deposit record.
     message_leaf_index: pub Field,
     // ===== Private inputs =====
     // Can be private as we trust OxidePortal to not create a message for a different L2 token.
     l2_token: AztecAddress,
     // Tip of the chain at the time of `frozen_archive`.
-    block_header: BlockHeader,
-    block_header_archive_sibling_path: [Field; ARCHIVE_HEIGHT],
-    message_secret: Field,
+    frozen_tip: BlockHeader,
+    frozen_tip_sibling_path: [Field; ARCHIVE_HEIGHT],
+    shared_secret_salt: Field,
     l2_recipient: AztecAddress,
     l2_recipient_public_keys: PublicKeys,
-    l2_recipient_partial_address: PartialAddress,
-    // Signature constructed over the message and `l1_recipient` using l`2_recipient`'s `tsk` (usage of `tsk` is
-    // arbitrary - we just needed to use some key from the `l2_recipient`s address preimage)
-    auth_signature: (EmbeddedCurveScalar, EmbeddedCurveScalar),
+    l2_recipient_instance: AccountInstancePreimage,
+    l2_recipient_nhk_m: Scalar,
+    migration_signature: MigrationSignature,
 ) -> pub Field {
-    assert(processor_tip <= amount, "processor_tip exceeds refund amount");
-    assert(l1_recipient != EthAddress::zero(), "l1_recipient must be non-zero");
+    assert(executor != EthAddress::zero(), "executor must be non-zero");
 
     // 1. CONSTRAINING MESSAGE WAS NOT PROCESSED
 
-    // 1.1 Anchor `block_header` to the rightmost leaf of the frozen archive.
-    assert_block_header_is_frozen_archive_tip(
-        block_header,
-        block_header_archive_sibling_path,
-        frozen_archive_root,
-    );
+    // 1.1 Constrain `frozen_tip` to be the rightmost leaf of the frozen archive.
+    assert_is_frozen_tip(frozen_tip, frozen_tip_sibling_path, frozen_archive_root);
 
     // 1.2 Prove the rollup has never absorbed the message and hence that the message is unprocessed.
     //
     // We use ">=" and not ">" as next_available_leaf_index corresponds to the next smallest unused leaf index in
     // the tree of the provided block header.
     assert(
-        message_leaf_index as u128
-            >= block_header.state.l1_to_l2_message_tree.next_available_leaf_index as u128,
-        "attempting to claim a processed message via the unprocessed deposit refund",
+        message_leaf_index as u128 >= frozen_tip.state.l1_to_l2_message_tree.next_available_leaf_index as u128,
+        "attempting to spend a processed message via the unprocessed deposit refund",
     );
 
-    // 2. VERIFYING L2_RECIPIENT SIGNATURE
+    // 2. VERIFYING THE L2_RECIPIENT'S MIGRATION SIGNATURE
 
     // 2.1 Recompute the L1->L2 deposit message exactly as `OxidePortal.sol::deposit` did and assert it matches
     //    the public-input `message_hash`.
-    // TODO(GK-759): Restore nullifier unlinkability.
-    let content_hash = get_claim_content_hash(message_secret, l2_recipient, amount);
-    let secret_hash = compute_secret_hash(PORTAL_CONSTANT_SECRET);
-    let recomputed_message_hash = compute_l1_to_l2_message_hash(
+    let recomputed_message_hash = compute_deposit_message_hash(
         l1_portal,
         chain_id,
         l2_token,
         rollup_version,
-        content_hash,
-        secret_hash,
+        shared_secret_salt,
+        l2_recipient,
+        amount,
         message_leaf_index,
     );
-    assert(
-        recomputed_message_hash == message_hash,
-        "recomputed message hash does not match public input",
+    assert(recomputed_message_hash == message_hash, "recomputed message hash does not match public input");
+
+    // 2.2 Verify the L2 recipient's migration signature.
+    assert_valid_migration_signature(
+        l2_recipient,
+        l2_recipient_public_keys,
+        l2_recipient_instance,
+        executor,
+        user_payload_hash,
+        migration_signature,
     );
 
-    // 2.2 Constrain that the provided public keys correspond to the `l2_recipient`.
-    let derived_recipient =
-        AztecAddress::compute(l2_recipient_public_keys, l2_recipient_partial_address);
-    assert_eq(l2_recipient, derived_recipient, "public keys do not match l2_recipient");
-
-    // 2.3 Verify the L2 recipient signed the auth message with its own `tsk_m`. The auth message commits to
-    //    `message_hash`, `l1_recipient`, and `processor_tip` so the signature cannot be replayed to a different
-    //    destination nor repackaged with an inflated tip.
-    let auth_message = poseidon2_hash_with_separator(
-        [message_hash, l1_recipient.to_field(), processor_tip as Field],
-        DOM_SEP__UNPROCESSED_DEPOSIT_AUTH,
-    );
-    let tag_pk: EmbeddedCurvePoint = l2_recipient_public_keys.tpk_m.inner.to_embedded();
-    assert_valid_signature(tag_pk, auth_signature, auth_message);
-
-    // 3. RETURN THE SILOED CLAIM NULLIFIER
+    // 3. RETURN THE SILOED DEPOSIT-MESSAGE NULLIFIER
     //
     // 3.1 We could use the message hash directly as the OxidePortal nullifier, but computing the siloed message
     // nullifier and sharing the nullifier set with the frozen-deposit path acts as a secondary check that the two
     // paths cannot double-spend the same deposit.
-    let inner_nullifier = compute_l1_to_l2_message_nullifier(message_hash, PORTAL_CONSTANT_SECRET);
+    assert_eq(
+        hash_public_key(derive_public_key(l2_recipient_nhk_m)),
+        l2_recipient_public_keys.npk_m_hash,
+        "l2_recipient_nhk_m does not match l2_recipient's npk_m_hash",
+    );
+    let nhk_app = compute_app_siloed_secret_key(l2_recipient_nhk_m, l2_token, DOM_SEP__NHK_M as Field);
+    let inner_nullifier = compute_deposit_message_nullifier(message_hash, nhk_app);
     compute_siloed_nullifier(l2_token, inner_nullifier)
+}
+
+mod tests {
+    use super::main;
+    use aztec::protocol::{
+        abis::state_reference::StateReference,
+        address::{AztecAddress, EthAddress},
+        public_keys::{IvpkM, PublicKeys},
+        traits::{Empty, FromField},
+    };
+    use oxide_token_lib::deposit_message_hashing::compute_deposit_message_hash;
+    use refund_lib::test_fixtures::{
+        frozen_tip_with, FrozenTip, older_block_with, unread_instance, unread_migration_signature,
+    };
+    use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
+
+    global CHAIN_ID: Field = 1;
+    global ROLLUP_VERSION: Field = 1;
+    global AMOUNT: u128 = 10;
+    global SHARED_SECRET_SALT: Field = 42;
+    global MESSAGE_LEAF_INDEX: Field = 5;
+
+    fn l1_portal() -> EthAddress {
+        EthAddress::from_field(0xa)
+    }
+
+    fn l2_token() -> AztecAddress {
+        AztecAddress::from_field(1)
+    }
+
+    fn l2_recipient() -> AztecAddress {
+        AztecAddress::from_field(2)
+    }
+
+    // The recipient's keys, instance and migration signature are zero, so the circuit refuses the signature of every
+    // claim that gets that far.
+    fn unread_public_keys() -> PublicKeys {
+        PublicKeys {
+            npk_m_hash: 0,
+            ivpk_m: IvpkM { inner: EmbeddedCurvePoint::generator() },
+            ovpk_m_hash: 0,
+            tpk_m_hash: 0,
+            mspk_m_hash: 0,
+            fbpk_m_hash: 0,
+        }
+    }
+
+    /// A state whose L1-to-L2 tree holds the leaves at indices below `next_available_leaf_index`.
+    fn state_absorbing_up_to(next_available_leaf_index: Field) -> StateReference {
+        let mut state = StateReference::empty();
+        state.l1_to_l2_message_tree.next_available_leaf_index = next_available_leaf_index;
+        state
+    }
+
+    // The message is the first one the frozen tip did not absorb, so only the unread migration signature refuses it.
+    #[test(should_fail_with = "migration signature does not match owner address")]
+    fn accepts_the_first_message_the_frozen_tip_did_not_absorb() {
+        refund_at(frozen_tip_with(state_absorbing_up_to(MESSAGE_LEAF_INDEX)));
+    }
+
+    #[test(should_fail_with = "attempting to spend a processed message via the unprocessed deposit refund")]
+    fn rejects_a_message_the_frozen_tip_already_absorbed() {
+        refund_at(
+            frozen_tip_with(state_absorbing_up_to(MESSAGE_LEAF_INDEX + 1)),
+        );
+    }
+
+    #[test(should_fail_with = "frozen tip is not in the archive")]
+    fn rejects_a_frozen_tip_outside_the_frozen_archive() {
+        // The header claims that no message is absorbed, but the frozen archive ends at a block that absorbed it.
+        let mut forged = frozen_tip_with(StateReference::empty());
+        forged.archive_root = frozen_tip_with(state_absorbing_up_to(MESSAGE_LEAF_INDEX + 1)).archive_root;
+        refund_at(forged);
+    }
+
+    #[test(should_fail_with = "frozen tip is not the latest block in the frozen archive")]
+    fn rejects_a_block_from_before_the_message_was_absorbed_as_the_frozen_tip() {
+        // A later block of the frozen archive absorbed the message.
+        let absorbing_block = 0xb10c;
+        refund_at(older_block_with(StateReference::empty(), absorbing_block));
+    }
+
+    fn refund_at(frozen: FrozenTip) {
+        let message_hash = compute_deposit_message_hash(
+            l1_portal(),
+            CHAIN_ID,
+            l2_token(),
+            ROLLUP_VERSION,
+            SHARED_SECRET_SALT,
+            l2_recipient(),
+            AMOUNT,
+            MESSAGE_LEAF_INDEX,
+        );
+        let _ = main(
+            CHAIN_ID,
+            ROLLUP_VERSION,
+            l1_portal(),
+            frozen.archive_root,
+            AMOUNT,
+            EthAddress::from_field(0xbeef),
+            1,
+            message_hash,
+            MESSAGE_LEAF_INDEX,
+            l2_token(),
+            frozen.header,
+            frozen.archive_path,
+            SHARED_SECRET_SALT,
+            l2_recipient(),
+            unread_public_keys(),
+            unread_instance(),
+            EmbeddedCurveScalar::new(0, 0),
+            unread_migration_signature(),
+        );
+    }
 }

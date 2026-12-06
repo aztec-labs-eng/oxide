@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Bucket name (globally unique). Convention: `oxide-<env>-<purpose>`."
+  description = "Bucket name (globally unique). Convention: `oxide-<deployment-env>-<purpose>`."
   type        = string
   validation {
     condition     = can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.name))

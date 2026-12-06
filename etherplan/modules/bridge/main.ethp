@@ -1,0 +1,26 @@
+# Bridge module: the periphery contracts of one bridge that Oxide keeps. The portal module owns the Portal of the
+# bridge, and the bridge-factory module owns the contracts that the Portal binds.
+
+mixer = var.mixer
+
+# Foundation
+
+resource "external" "underlying" {
+  address = var.underlyingAddress
+  code_hash = var.underlyingCodeHash
+}
+
+# Proof submission
+
+resource "contract" "firstProverProofSubmitter" {
+  artifact = "../../../dist/l1_contracts/artifacts/FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json"
+  source = "src/periphery/FirstProverProofSubmitter.sol"
+  name = "FirstProverProofSubmitter"
+  salt = derive
+  args = [var.rollup]
+}
+
+resource "check" "firstProverProofSubmitterState" {
+  target = contracts.firstProverProofSubmitter
+  ROLLUP = var.rollup
+}

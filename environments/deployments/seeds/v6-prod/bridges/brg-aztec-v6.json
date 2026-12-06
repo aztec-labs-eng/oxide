@@ -1,0 +1,20 @@
+{
+  "deployment": {
+    "underlyingAddress": "0xa27ec0006e59f245217ff08cd52a7e8b169e62d2",
+    "underlyingCodeHash": "0xa228fcc86603d5da2978230b582b03903aedf29d7657a2795d8ba930528e919f",
+    "rollupVersion": "2070860440",
+    "txAmountCap": "600000000000000000000000",
+    "rate": "138888888888888888888",
+    "globalLimit": "12000000000000000000000000"
+  },
+  "policies": {
+    "pricing": {
+      "subsidyPerProverClaim": "0"
+    }
+  },
+  "token": {
+    "name": "Oxide AZTEC",
+    "symbol": "OXAZTEC",
+    "decimals": 18
+  }
+}

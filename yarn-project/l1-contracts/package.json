@@ -6,6 +6,7 @@
   "scripts": {
     "generate": "node scripts/gen_abis.mjs",
     "build": "tsc -p tsconfig.json",
+    "build:release": "tsc -p tsconfig.json",
     "lint": "../node_modules/.bin/eslint --cache ./src",
     "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src",
     "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --forceExit"
@@ -15,13 +16,12 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec/ethereum": "4.3.0",
-    "@aztec/foundation": "4.3.0",
-    "@aztec/l1-artifacts": "4.3.0",
-    "@aztec/stdlib": "4.3.0",
+    "@aztec-foundation/l1-artifacts": "6.0.0",
+    "@aztec-labs/ethereum": "6.0.0",
+    "@aztec-labs/foundation": "6.0.0",
+    "@aztec-labs/stdlib": "6.0.0",
     "@oxide/oxide-lib": "workspace:^",
-    "viem": "npm:@aztec/viem@2.38.2",
-    "zod": "^3.23.8"
+    "viem": "2.57.1"
   },
   "devDependencies": {
     "@jest/globals": "^30.0.0",

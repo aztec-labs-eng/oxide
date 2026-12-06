@@ -1,31 +1,33 @@
-import { ARCHIVE_HEIGHT } from '@aztec/constants';
-import { Fr } from '@aztec/foundation/curves/bn254';
-import { GrumpkinScalar } from '@aztec/foundation/curves/grumpkin';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { MembershipWitness } from '@aztec/foundation/trees';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import type { CompleteAddress } from '@aztec/stdlib/contract';
-import type { AztecNode } from '@aztec/stdlib/interfaces/client';
-import { type BlockHeader, OFFCHAIN_MESSAGE_IDENTIFIER, type OffchainEffect, TxHash } from '@aztec/stdlib/tx';
+import { ARCHIVE_HEIGHT } from '@aztec-labs/constants';
+import { Fr } from '@aztec-labs/foundation/curves/bn254';
+import { GrumpkinScalar } from '@aztec-labs/foundation/curves/grumpkin';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { MembershipWitness } from '@aztec-labs/foundation/trees';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import type { CompleteAddress } from '@aztec-labs/stdlib/contract';
+import { type BlockHeader, type OffchainEffect, TxHash } from '@aztec-labs/stdlib/tx';
 
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
 import {
-  CLAIM_EFFECT_TYPE,
+  ACCOUNTING_EFFECT_IDENTIFIER,
+  DEPOSIT_EFFECT_TYPE,
   INSERTION_EFFECT_TYPE,
   NULLIFICATION_EFFECT_TYPE,
   WITHDRAWAL_EFFECT_TYPE,
 } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type {
-  DepositClaim,
   K1NoteSignature,
   NoteData,
   OutboxWithdrawal,
   SpendValidationData,
+  SpentDeposit,
   TokenOperation,
 } from '@oxide/oxide-lib/types.js';
 
-import { produceAncestorEffectsHints } from './produce_ancestor_effects_hints.js';
-import { fetchSignerApprovalWitness } from './signer_approval.js';
+import { PermanentError } from './errors.js';
+import { type AnchoredNodeReads, memoizeNodeReads } from './node_read_memo.js';
+import { produceTxEffectsAtAnchorHints } from './produce_tx_effects_hints.js';
+import { fetchSignerRegistrationWitness } from './signer_registration.js';
 
 /**
  * Mirror of `NoteStage` from `aztec-nr/aztec/src/note/note_metadata.nr`. A nullification
@@ -44,28 +46,8 @@ export const NoteStage = {
   SETTLED: 3,
 } as const;
 
-// NullificationEffect serialization layout (from effects.nr):
-//   [0] typ (u8), [1] amount (u128), [2] owner (AztecAddress), [3] randomness (Field),
-//   [4] storage_slot (Field), [5] proven_note_hash (Field), [6] metadata.stage (u8),
-//   [7] metadata.maybe_note_nonce (Field),
-//   [8..12] signature (s_lo, s_hi, r_lo, r_hi),
-//   [12] creation_tx_hash (Field)
-const NULLIFICATION_EFFECT_LEN = 13;
-
-// InsertionEffect serialization layout (from effects.nr):
-//   [0] typ (u8), [1] amount (u128), [2] owner (AztecAddress), [3] randomness (Field),
-//   [4] storage_slot (Field)
-const INSERTION_EFFECT_LEN = 5;
-
-// WithdrawalEffect serialization layout (from effects.nr):
-//   [0] typ (u8), [1] recipient (EthAddress as Field), [2] amount (u128),
-//   [3] processor_tip (u128), [4] prover_tip (u128), [5] randomness (Field)
-const WITHDRAWAL_EFFECT_LEN = 6;
-
-// ClaimEffect serialization layout (from effects.nr):
-//   [0] typ (u8), [1] recipient (AztecAddress), [2] amount (u128),
-//   [3] message_secret (Field), [4] inbox_index (Field), [5] message_hash (Field)
-const CLAIM_EFFECT_LEN = 6;
+// Every accounting effect (from effects.nr) starts with `ACCOUNTING_EFFECT_IDENTIFIER`
+const ACCOUNTING_EFFECT_IDENTIFIER_FR = new Fr(ACCOUNTING_EFFECT_IDENTIFIER);
 
 export interface NullificationEffectData {
   amount: Fr;
@@ -92,19 +74,19 @@ export interface InsertionEffectData {
   storageSlot: Fr;
 }
 
-export interface ClaimEffectData {
+export interface DepositEffectData {
   recipient: AztecAddress;
   amount: bigint;
-  messageSecret: Fr;
+  sharedSecretSalt: Fr;
   inboxIndex: bigint;
   messageHash: Fr;
 }
 
-export interface CollectedTokenEffects {
+export interface CollectedAccountingEffects {
   nullifiedNotes: NullificationEffectData[];
   createdNotes: NoteData[];
   withdrawals: OutboxWithdrawal[];
-  claims: ClaimEffectData[];
+  deposits: DepositEffectData[];
   /**
    * Notes whose insertion was squashed against a same-tx, same-phase nullification. The kernel
    * makes these transient (never lands them in the note hash tree), but the contract still
@@ -124,60 +106,41 @@ export interface SpendMetadata {
   creationTxHash: TxHash;
   ownerAddressPreimage: CompleteAddress;
   masterNullifierHidingKey: GrumpkinScalar;
-  /**
-   * Owner's master tagging secret key (`tsk_m`). Used by the refund client to produce the
-   * second-authorization-factor signature the circuit verifies under `tpk_m`. Not used by the TEE
-   * happy-path; live spends authorize through `nhk_m` alone.
-   */
-  masterTaggingSecretKey: GrumpkinScalar;
 }
 
 /** Callback that maps a nullification effect to the spend metadata the TEE needs to sign it. */
 export type SpendMetadataResolver = (nullified: NullificationEffectData) => Promise<SpendMetadata>;
 
-/**
- * Parses offchain effects for the given token contract into nullified and created note data.
- * Pure parsing — no node access, no hints — followed by transient-pair squashing.
- *
- * A create+nullify pair is squashed (dropped from both sides) when:
- *   1. The nullification effect's `creationTxHash` is `TxHash.ZERO` — i.e. the note was
- *      created in this same tx (the recipient's `note_handler` hasn't synced it yet, so
- *      there's no creation tx hash to record).
- *   2. The nullification effect's `metadataStage` is `PENDING_SAME_PHASE` — same execution
- *      phase as the nullification, so the kernel will make the note transient.
- *   3. An insertion effect with matching `(owner, randomness)` exists.
- *
- * The result has matching pairs cancelled out, which makes downstream hydration safe (no
- * attempt to look up creation effects for a `TxHash.ZERO` note that never landed).
- */
-export function collectTokenEffects(
+/** Key material the TEE needs per spent deposit: the recipient's address preimage and the master nullifier hiding
+ *  key that derives the nhk_app keying the deposit-message nullifier. */
+export type DepositSpendMetadata = Pick<SpendMetadata, 'ownerAddressPreimage' | 'masterNullifierHidingKey'>;
+
+/** Callback that maps a spent deposit's recipient to the metadata the TEE needs to sign it. */
+export type DepositSpendMetadataResolver = (recipient: AztecAddress) => Promise<DepositSpendMetadata>;
+
+export function collectAccountingEffects(
   tokenAddress: AztecAddress,
   offchainEffects: OffchainEffect[],
-): CollectedTokenEffects {
-  // Offchain messages (events delivered via `self.emit(...).deliver_to(_, OFFCHAIN)` and
-  // notes delivered via `deliver_offchain_message`) go through the same `emit_offchain_effect`
-  // oracle as the token-effect serializations parsed here, but their payload is
-  // `[OFFCHAIN_MESSAGE_IDENTIFIER, recipient, ...ciphertext]` — the identifier is a poseidon
-  // hash that overflows `Fr.toNumber()` if treated as a u8 effect type. Skip them; they're
-  // consumed by the recipient's `process_message` flow, not by the token-effect collector.
-  const tokenOffchainEffects = offchainEffects.filter(
-    e => e.contractAddress.equals(tokenAddress) && !e.data[0]?.equals(OFFCHAIN_MESSAGE_IDENTIFIER),
+): CollectedAccountingEffects {
+  // Filter out non-accounting effects from all the offchain effects
+  const accountingEffects = offchainEffects.filter(
+    e => e.contractAddress.equals(tokenAddress) && e.data[0]?.equals(ACCOUNTING_EFFECT_IDENTIFIER_FR),
   );
-  if (tokenOffchainEffects.length === 0) {
-    throw new Error(`No offchain effects found for contract ${tokenAddress}`);
+  if (accountingEffects.length === 0) {
+    throw new PermanentError(`No accounting effects found for contract ${tokenAddress}`);
   }
 
   const nullifiedNotes: NullificationEffectData[] = [];
   const createdNotes: NoteData[] = [];
   const withdrawals: OutboxWithdrawal[] = [];
-  const claims: ClaimEffectData[] = [];
+  const deposits: DepositEffectData[] = [];
 
-  for (const effect of tokenOffchainEffects) {
-    if (effect.data.length === 0) {
-      throw new Error('Empty offchain effect data');
+  for (const effect of accountingEffects) {
+    if (effect.data.length < 2) {
+      throw new PermanentError('Accounting effect has no type field');
     }
 
-    const typ = effect.data[0].toNumber();
+    const typ = effect.data[1].toNumber();
     switch (typ) {
       case NULLIFICATION_EFFECT_TYPE:
         nullifiedNotes.push(parseNullificationEffect(effect.data));
@@ -185,7 +148,7 @@ export function collectTokenEffects(
       case INSERTION_EFFECT_TYPE: {
         const insertion = parseInsertionEffect(effect.data);
         createdNotes.push({
-          amount: insertion.amount,
+          amount: insertion.amount.toBigInt(),
           owner: insertion.owner,
           randomness: insertion.randomness,
         });
@@ -194,11 +157,11 @@ export function collectTokenEffects(
       case WITHDRAWAL_EFFECT_TYPE:
         withdrawals.push(parseWithdrawalEffect(effect.data));
         break;
-      case CLAIM_EFFECT_TYPE:
-        claims.push(parseClaimEffect(effect.data));
+      case DEPOSIT_EFFECT_TYPE:
+        deposits.push(parseDepositEffect(effect.data));
         break;
       default:
-        throw new Error(`Unknown effect type ${typ}`);
+        throw new PermanentError(`Unknown effect type ${typ}`);
     }
   }
 
@@ -212,7 +175,7 @@ export function collectTokenEffects(
     nullifiedNotes: remainingNullified,
     createdNotes: remainingCreated,
     withdrawals,
-    claims,
+    deposits,
     squashedTransientNotes,
   };
 }
@@ -228,68 +191,71 @@ export function collectTokenEffects(
  * `spendMetadata` MUST be in the same order and have the same length as `collected.nullifiedNotes`.
  */
 export interface PortalAssertions {
-  deposits: DepositClaim[];
+  deposits: SpentDeposit[];
 }
 
 export async function buildTokenOperation(
-  node: AztecNode,
+  chain: AnchoredNodeReads,
   tokenAddress: AztecAddress,
+  teeRegistry: EthAddress,
   anchorBlockHeader: BlockHeader,
-  collected: CollectedTokenEffects,
+  collected: CollectedAccountingEffects,
   spendMetadata: SpendMetadata[],
   portal?: PortalAssertions,
 ): Promise<TokenOperation> {
   if (spendMetadata.length !== collected.nullifiedNotes.length) {
-    throw new Error(
+    throw new PermanentError(
       `spendMetadata length ${spendMetadata.length} does not match nullifiedNotes length ${collected.nullifiedNotes.length}`,
     );
   }
+
+  // Notes sharing a creation tx, block, or TEE signer repeat identical anchored reads.
+  chain = memoizeNodeReads(chain);
 
   const anchorBlockHash = await anchorBlockHeader.hash();
 
   const spentNotes: SpendValidationData[] = await Promise.all(
     collected.nullifiedNotes.map(async (nullified, i) => {
       const metadata = spendMetadata[i];
-      const { effects: creationEffects, hints } = await produceAncestorEffectsHints(
-        node,
+      const { effects: creationEffects, hints } = await produceTxEffectsAtAnchorHints(
+        chain,
         metadata.creationTxHash,
         anchorBlockHash,
       );
 
-      const creationMetadata = extractMetadata(creationEffects);
+      const creationMetadata = await extractMetadata(creationEffects, tokenAddress);
 
       // A block's own hash isn't in its own archive, so when the creation's anchor equals the
       // operation's anchor, no real witness exists. The signer short-circuits on equality and
       // never consults the witness, so we stuff in a zero-filled placeholder in that case.
       const anchorBlockHashMembershipWitness = creationMetadata.anchorBlockHash.equals(anchorBlockHash)
         ? MembershipWitness.empty(ARCHIVE_HEIGHT)
-        : await node.getBlockHashMembershipWitness(anchorBlockHash, creationMetadata.anchorBlockHash);
+        : await chain.getBlockHashMembershipWitness(anchorBlockHash, creationMetadata.anchorBlockHash);
       if (!anchorBlockHashMembershipWitness) {
         throw new Error(
           `Creation anchor block ${creationMetadata.anchorBlockHash} is not an ancestor of operation anchor block ${anchorBlockHash}`,
         );
       }
 
-      const signerApprovalWitness = await fetchSignerApprovalWitness(
-        node,
-        tokenAddress,
-        creationMetadata.publicKey(),
-        anchorBlockHash,
+      const signerRegistrationWitness = await fetchSignerRegistrationWitness(
+        chain,
+        teeRegistry,
+        creationMetadata,
+        anchorBlockHeader,
       );
 
       return {
         note: {
-          amount: nullified.amount,
+          amount: nullified.amount.toBigInt(),
           owner: nullified.owner,
           randomness: nullified.randomness,
         },
         ownerAddressPreimage: metadata.ownerAddressPreimage,
         masterNullifierHidingKey: metadata.masterNullifierHidingKey,
-        creationEffects,
         hints,
         signature: nullified.signature,
         anchorBlockHashMembershipWitness,
-        signerApprovalWitness,
+        signerRegistrationWitness,
       };
     }),
   );
@@ -303,66 +269,136 @@ export async function buildTokenOperation(
   };
 }
 
+/**
+ * Resolve the deposit witnesses and the spend metadata of the collected effects, then build the token operation. A
+ * resolver is required only when the effects contain what it resolves.
+ */
+export async function hydrateTokenOperation(
+  chain: AnchoredNodeReads,
+  args: {
+    tokenAddress: AztecAddress;
+    teeRegistry: EthAddress;
+    anchorBlockHeader: BlockHeader;
+    collected: CollectedAccountingEffects;
+    resolveSpendMetadata?: SpendMetadataResolver;
+    resolveDepositSpendMetadata?: DepositSpendMetadataResolver;
+  },
+): Promise<TokenOperation> {
+  const { collected, resolveSpendMetadata, resolveDepositSpendMetadata } = args;
+  const anchorBlockHash = await args.anchorBlockHeader.hash();
+
+  if (collected.deposits.length > 0 && !resolveDepositSpendMetadata) {
+    throw new Error(
+      `${collected.deposits.length} deposit spend(s) need resolveDepositSpendMetadata, but none was supplied`,
+    );
+  }
+  const deposits: SpentDeposit[] = [];
+  for (const spent of collected.deposits) {
+    const witness = await chain.getL1ToL2MessageMembershipWitness(anchorBlockHash, spent.messageHash);
+    if (!witness) {
+      throw new Error(`No L1->L2 membership witness for deposit message ${spent.messageHash}`);
+    }
+    const [witnessLeafIndex, siblingPath] = witness;
+    if (witnessLeafIndex !== spent.inboxIndex) {
+      throw new Error(
+        `Deposit witness leaf index ${witnessLeafIndex} does not match deposit effect leaf index ${spent.inboxIndex}`,
+      );
+    }
+    const metadata = await resolveDepositSpendMetadata!(spent.recipient);
+    deposits.push({
+      recipient: spent.recipient,
+      recipientAddressPreimage: metadata.ownerAddressPreimage,
+      masterNullifierHidingKey: metadata.masterNullifierHidingKey,
+      amount: spent.amount,
+      sharedSecretSalt: spent.sharedSecretSalt,
+      messageLeafIndex: spent.inboxIndex,
+      siblingPath: siblingPath.toTuple(),
+    });
+  }
+
+  if (collected.nullifiedNotes.length > 0 && !resolveSpendMetadata) {
+    throw new Error(
+      `${collected.nullifiedNotes.length} nullified note(s) need resolveSpendMetadata, but none was supplied`,
+    );
+  }
+  const spendMetadata = await Promise.all(collected.nullifiedNotes.map(nullified => resolveSpendMetadata!(nullified)));
+
+  return await buildTokenOperation(
+    chain,
+    args.tokenAddress,
+    args.teeRegistry,
+    args.anchorBlockHeader,
+    collected,
+    spendMetadata,
+    { deposits },
+  );
+}
+
+const NULLIFICATION_EFFECT_LEN = 14;
+const INSERTION_EFFECT_LEN = 6;
+const WITHDRAWAL_EFFECT_LEN = 7;
+const DEPOSIT_EFFECT_LEN = 7;
+
 // -- Helper functions ------------------------------------------------------------
 
 function parseNullificationEffect(data: Fr[]): NullificationEffectData {
   if (data.length !== NULLIFICATION_EFFECT_LEN) {
-    throw new Error(`Expected ${NULLIFICATION_EFFECT_LEN} fields for NullificationEffect, got ${data.length}`);
+    throw new PermanentError(`Expected ${NULLIFICATION_EFFECT_LEN} fields for NullificationEffect, got ${data.length}`);
   }
   return {
-    amount: data[1],
-    owner: AztecAddress.fromField(data[2]),
-    randomness: data[3],
-    storageSlot: data[4],
-    provenNoteHash: data[5],
-    metadataStage: Number(data[6].toBigInt()),
-    metadataMaybeNoteNonce: data[7],
+    amount: data[2],
+    owner: AztecAddress.fromFieldUnsafe(data[3]),
+    randomness: data[4],
+    storageSlot: data[5],
+    provenNoteHash: data[6],
+    metadataStage: Number(data[7].toBigInt()),
+    metadataMaybeNoteNonce: data[8],
     // Wire order matches Noir `k1_verify::Signature { s_lo, s_hi, r_lo, r_hi }`.
     signature: {
-      sLo: data[8],
-      sHi: data[9],
-      rLo: data[10],
-      rHi: data[11],
+      sLo: data[9],
+      sHi: data[10],
+      rLo: data[11],
+      rHi: data[12],
     },
-    creationTxHash: TxHash.fromField(data[12]),
+    creationTxHash: TxHash.fromField(data[13]),
   };
 }
 
 function parseInsertionEffect(data: Fr[]): InsertionEffectData {
   if (data.length !== INSERTION_EFFECT_LEN) {
-    throw new Error(`Expected ${INSERTION_EFFECT_LEN} fields for InsertionEffect, got ${data.length}`);
+    throw new PermanentError(`Expected ${INSERTION_EFFECT_LEN} fields for InsertionEffect, got ${data.length}`);
   }
   return {
-    amount: data[1],
-    owner: AztecAddress.fromField(data[2]),
-    randomness: data[3],
-    storageSlot: data[4],
+    amount: data[2],
+    owner: AztecAddress.fromFieldUnsafe(data[3]),
+    randomness: data[4],
+    storageSlot: data[5],
   };
 }
 
 function parseWithdrawalEffect(data: Fr[]): OutboxWithdrawal {
   if (data.length !== WITHDRAWAL_EFFECT_LEN) {
-    throw new Error(`Expected ${WITHDRAWAL_EFFECT_LEN} fields for WithdrawalEffect, got ${data.length}`);
+    throw new PermanentError(`Expected ${WITHDRAWAL_EFFECT_LEN} fields for WithdrawalEffect, got ${data.length}`);
   }
   return {
-    l1Recipient: EthAddress.fromField(data[1]),
-    amount: data[2].toBigInt(),
-    processorTip: data[3].toBigInt(),
-    proverTip: data[4].toBigInt(),
-    randomness: data[5],
+    executor: EthAddress.fromField(data[2]),
+    userPayloadHash: data[3],
+    amount: data[4].toBigInt(),
+    proverTip: data[5].toBigInt(),
+    randomness: data[6],
   };
 }
 
-function parseClaimEffect(data: Fr[]): ClaimEffectData {
-  if (data.length !== CLAIM_EFFECT_LEN) {
-    throw new Error(`Expected ${CLAIM_EFFECT_LEN} fields for ClaimEffect, got ${data.length}`);
+function parseDepositEffect(data: Fr[]): DepositEffectData {
+  if (data.length !== DEPOSIT_EFFECT_LEN) {
+    throw new PermanentError(`Expected ${DEPOSIT_EFFECT_LEN} fields for DepositEffect, got ${data.length}`);
   }
   return {
-    recipient: AztecAddress.fromField(data[1]),
-    amount: data[2].toBigInt(),
-    messageSecret: data[3],
-    inboxIndex: data[4].toBigInt(),
-    messageHash: data[5],
+    recipient: AztecAddress.fromFieldUnsafe(data[2]),
+    amount: data[3].toBigInt(),
+    sharedSecretSalt: data[4],
+    inboxIndex: data[5].toBigInt(),
+    messageHash: data[6],
   };
 }
 
@@ -377,10 +413,10 @@ function parseClaimEffect(data: Fr[]): ClaimEffectData {
 function squashTransientPairs(
   nullifiedNotes: NullificationEffectData[],
   createdNotes: NoteData[],
-): Pick<CollectedTokenEffects, 'nullifiedNotes' | 'createdNotes' | 'squashedTransientNotes'> {
+): Pick<CollectedAccountingEffects, 'nullifiedNotes' | 'createdNotes' | 'squashedTransientNotes'> {
   const insertionsByKey = new Map<string, number[]>();
   createdNotes.forEach((note, i) => {
-    const key = noteKey(note);
+    const key = noteKey(note.owner, note.randomness, note.amount);
     const list = insertionsByKey.get(key) ?? [];
     list.push(i);
     insertionsByKey.set(key, list);
@@ -398,16 +434,16 @@ function squashTransientPairs(
       // Cross-phase pending: the note is still inserted into the tree even though it's
       // nullified in this tx. Not squashable. The oxide_token_contract doesn't currently
       // produce this combo (all ops run in a single phase), so this is a guardrail.
-      throw new Error(
+      throw new PermanentError(
         `Cannot squash nullification with creationTxHash=ZERO and metadataStage=${nullified.metadataStage}: ` +
           `only PENDING_SAME_PHASE (${NoteStage.PENDING_SAME_PHASE}) is supported`,
       );
     }
-    const key = noteKey(nullified);
+    const key = noteKey(nullified.owner, nullified.randomness, nullified.amount.toBigInt());
     const candidates = insertionsByKey.get(key) ?? [];
     const matchIndex = candidates.find(i => !squashedInsertionIndices.has(i));
     if (matchIndex === undefined) {
-      throw new Error(
+      throw new PermanentError(
         `Nullification with creationTxHash=ZERO has no matching insertion ` +
           `(owner=${nullified.owner}, randomness=${nullified.randomness})`,
       );
@@ -427,6 +463,6 @@ function squashTransientPairs(
   };
 }
 
-function noteKey({ owner, randomness, amount }: { owner: AztecAddress; randomness: Fr; amount: Fr }): string {
+function noteKey(owner: AztecAddress, randomness: Fr, amount: bigint): string {
   return `${owner.toString()}:${randomness.toString()}${amount}`;
 }

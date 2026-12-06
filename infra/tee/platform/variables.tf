@@ -1,0 +1,42 @@
+variable "aws_region" { type = string }
+variable "environment" {
+  type = string
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{0,14}[a-z0-9]$", var.environment))
+    error_message = "environment must be a 2-16 character lowercase DNS label ending with a letter or digit."
+  }
+}
+variable "expected_account_id" {
+  type = string
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.expected_account_id))
+    error_message = "expected_account_id must be a 12-digit AWS account ID."
+  }
+}
+
+variable "fleet_id" {
+  type = string
+  validation {
+    # The fleet_id grammar of deployer/src/lib/unit_id.ts.
+    condition     = can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", var.fleet_id)) && length(var.fleet_id) <= 32
+    error_message = "fleet_id must be a lowercase DNS label, at most 32 characters."
+  }
+}
+
+variable "host_proxy_port" {
+  type    = number
+  default = 3000
+  validation {
+    condition     = var.host_proxy_port >= 1024 && var.host_proxy_port <= 65535
+    error_message = "host_proxy_port must be an unprivileged TCP port."
+  }
+}
+
+variable "registrar_rpc_cidrs" {
+  type    = set(string)
+  default = ["0.0.0.0/0"]
+  validation {
+    condition     = alltrue([for cidr in var.registrar_rpc_cidrs : can(cidrnetmask(cidr))])
+    error_message = "registrar_rpc_cidrs must contain valid IPv4 CIDRs."
+  }
+}

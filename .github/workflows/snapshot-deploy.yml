@@ -1,0 +1,159 @@
+name: Deploy v5 snapshot
+
+# Builds yarn-project/snapshot-service/Dockerfile at a v5-pinned commit, then deploys it with one verified archive as
+# the snapshot service of one v5 rollup (infra/snapshot). The image job runs the v5 tree's build code without
+# permission to request AWS credentials. Only the deploy job, on this workflow's commit, assumes the deployment role.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment with the deployment AWS role
+        required: true
+        type: environment
+      rollup_version:
+        description: v5 rollup this host serves, for example 4248422647 (mainnet) or 1821665230 (Sepolia)
+        required: true
+        type: string
+      commit:
+        description: Full 40-character v5-pinned commit to build
+        required: true
+        type: string
+      archive_key:
+        description: Object key of the verified archive in the foundation's archive bucket
+        required: true
+        type: string
+      archive_sha256:
+        description: SHA-256 of the archive, as its .sha256 object records it
+        required: true
+        type: string
+      pinned_block:
+        description: The snapshot's pinned block, which aztec_getBlockNumber must return
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snapshot-${{ inputs.environment }}-${{ inputs.rollup_version }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: Build the snapshot image
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      COMMIT: ${{ inputs.commit }}
+    steps:
+      - name: Check inputs
+        run: |
+          [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "commit must be a full lowercase commit SHA." >&2; exit 1; }
+
+      - name: Check out the v5 commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0 # the v5-pinned guard reads the branch
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Require the commit to be on v5-pinned
+        run: git merge-base --is-ancestor "$COMMIT" origin/v5-pinned
+
+      - name: Set up toolchain (node + aztec)
+        uses: ./.github/actions/setup-aztec-toolchain
+
+      # The Dockerfile copies the L1 ABIs, the refund circuits and the contract bindings that the bootstrap generates.
+      - name: Bootstrap the v5 tree
+        run: |
+          (cd yarn-project && corepack yarn install --immutable)
+          ./bootstrap.sh
+
+      - name: Build image
+        run: |
+          docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load \
+            --build-arg "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$COMMIT" \
+            -f yarn-project/snapshot-service/Dockerfile -t snapshot-service:build .
+          docker run --rm snapshot-service:build --help >/dev/null
+          docker save snapshot-service:build -o "$RUNNER_TEMP/snapshot-image.tar"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snapshot-image-${{ github.run_id }}
+          path: ${{ runner.temp }}/snapshot-image.tar
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy and verify the snapshot service
+    needs: image
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.22.1'
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_wrapper: false
+      - name: Select the AWS region of the environment
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
+      - name: Install deployment dependencies
+        uses: ./.github/actions/setup-deployment-tools
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+      - name: Load deployment settings
+        run: node deployer/dist/cli.js load_aws_params --github-env SNAPSHOT_ALARM_TOPIC_ARN=ALERTS_TOPIC_ARN
+      - name: Prepare snapshot deployment
+        env:
+          ROLLUP_VERSION: ${{ inputs.rollup_version }}
+          COMMIT: ${{ inputs.commit }}
+          ARCHIVE_KEY: ${{ inputs.archive_key }}
+          ARCHIVE_SHA256: ${{ inputs.archive_sha256 }}
+          PINNED_BLOCK: ${{ inputs.pinned_block }}
+        run: |
+          bash deployer/bash/snapshot/prepare_snapshot.sh "$RUNNER_TEMP/snapshot-config.json" "$RUNNER_TEMP/snapshot" \
+            "$ROLLUP_VERSION" "$COMMIT" "$ARCHIVE_KEY" "$ARCHIVE_SHA256" "$PINNED_BLOCK"
+      - name: Apply snapshot foundation
+        run: bash deployer/bash/snapshot/apply_snapshot_foundation.sh "$RUNNER_TEMP/snapshot-config.json" "$RUNNER_TEMP/snapshot"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: snapshot-image-${{ github.run_id }}
+          path: ${{ runner.temp }}/image
+      - name: Publish snapshot image
+        run: |
+          bash deployer/bash/snapshot/publish_snapshot_image.sh "$RUNNER_TEMP/snapshot-config.json" "$RUNNER_TEMP/snapshot" \
+            "$RUNNER_TEMP/image/snapshot-image.tar"
+      - name: Apply snapshot runtime
+        run: bash deployer/bash/snapshot/apply_snapshot_runtime.sh "$RUNNER_TEMP/snapshot-config.json" "$RUNNER_TEMP/snapshot"
+      - name: Restart and verify the snapshot service
+        run: bash deployer/bash/snapshot/start_snapshot.sh "$RUNNER_TEMP/snapshot-config.json" "$RUNNER_TEMP/snapshot"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: snapshot-deploy-${{ inputs.environment }}-${{ inputs.rollup_version }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/snapshot/*.json
+          if-no-files-found: ignore

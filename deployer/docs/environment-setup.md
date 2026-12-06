@@ -1,0 +1,344 @@
+# Environment setup
+
+An environment is one AWS account and region, one L1 chain and one domain. You
+set it up once. Every deployment in it reuses what you create here.
+
+## Before you start
+
+```text
+Tools
+  aws              AWS CLI, signed in to the target account
+  terraform
+  jq
+  cast             Foundry; the seeder generates keys with it
+  gh               GitHub CLI, with admin rights on the repository
+  node, corepack
+
+Already in the AWS account
+  a public Route 53 hosted zone for the domain
+  the GitHub Actions OIDC provider (token.actions.githubusercontent.com)
+```
+
+Build the deployer CLI from the repository root:
+
+```sh
+corepack yarn install --immutable
+corepack yarn deploy:build
+```
+
+## 1. Write the profile
+
+Create `environments/profiles/<environment>.json`. Every tool reads the
+environment's facts from this file.
+
+```jsonc
+{
+  "accountId": "<account-id>",                    // 12-digit AWS account
+  "region": "<region>",
+  "profile": "<aws-cli-profile>",                 // used by local Terraform runs
+  "rootStateBucket": "<state-bucket>",            // created in step 3
+  "rootStateKey": "oxide/root/<environment>/terraform.tfstate",
+  "rootResourcePrefix": "oxide",                  // optional: preserve existing root resource names
+  "hostedZoneId": "<hosted-zone-id>",             // the existing public zone
+  "domain": "<domain>",                           // manifests and fleets are served under it
+  "ssmRoot": "/oxide",                            // settings live under <ssmRoot>/<environment>/
+  "catalogPrefix": "oxide-poc/<environment>/",    // records live under this prefix
+  "globalOtelEndpoint": "<url>",                  // optional: the global collector behind Grafana
+  "chain": {                                      // the L1 every unit deploys to
+    "chainId": 0,
+    "genesisHash": "0x…",
+    "registryAddress": "0x…",                     // the Aztec Registry on that L1
+    "registryCodeHash": "0x…"
+  },
+  "ciAllowedRefs": ["refs/heads/main"],           // optional: refs CI may deploy from
+  "sharedSeeds": false,                           // optional: an ID <seed name>-<label> reads <seed name>.json (see below)
+  "teeFleet": {                                   // optional: the fleets' host shape
+    "instanceType": "m6i.xlarge",                 // default m6i.xlarge
+    "hosts": 1,                                   // default 1
+    "maxHosts": 2,                                // default hosts + 1
+    "enclaveCpuCount": 2,                         // default 2
+    "enclaveMemoryMiB": 12288                     // default 12288
+  }
+}
+```
+
+`rootResourcePrefix` defaults to `oxide`. It controls the names of the root's state and release buckets, Etherplan table, state/Etherplan/release KMS aliases, CI role, TEE registrar and router repositories, TEE image-builder resources and alerts topic. Set it to `oxidepoc` for an existing environment that uses those names, such as `dev`. Keep the value after deployment: changing it can replace resources that hold deployment data or state. Relayer and resolver repositories, the build-cache repository and deployment secrets use their existing naming conventions. `ssmRoot`, `catalogPrefix` and the root-state backend remain separate settings.
+
+In an environment whose profile sets `sharedSeeds`, a unit ID is its seed name and a label, `<seed name>-<label>`, and the unit reads the seed of its seed name. For example, `bfc-test` reads `bridge-factories/bfc.json`, and `brg-dai-test` reads `bridges/brg-dai.json`. Every ID of one seed reads the same file, so a new ID needs no new seed. The label must not contain `-`. In an environment without `sharedSeeds`, every ID reads the seed of its own ID.
+
+With `globalOtelEndpoint`, create the global collector token before step 4 ([modules/otel-collector](../../infra/modules/otel-collector/README.md)).
+
+Read the chain values from the L1:
+
+```sh
+cast chain-id --rpc-url "$L1_RPC_URL"                         # chainId
+cast block 0 --field hash --rpc-url "$L1_RPC_URL"             # genesisHash
+cast codehash <registry-address> --rpc-url "$L1_RPC_URL"      # registryCodeHash
+```
+
+## 2. Pick the network
+
+Add the environment to `infra/root/network_config.tf`:
+
+```hcl
+<environment> = {
+  vpc_cidr = "10.<n>.0.0/16"        # a /16 no other entry uses
+  availability_zones = [
+    "<region>a",                    # two AZs in the profile's region
+    "<region>b",
+  ]
+}
+```
+
+## 3. Create the state bucket
+
+The root Terraform state lives in a bucket you create by hand:
+
+```sh
+bucket=<state-bucket>
+region=<region>
+
+aws s3api create-bucket --bucket "$bucket" --region "$region" \
+  --create-bucket-configuration LocationConstraint="$region"
+aws s3api put-bucket-versioning --bucket "$bucket" \
+  --versioning-configuration Status=Enabled
+aws s3api put-bucket-encryption --bucket "$bucket" \
+  --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+aws s3api put-bucket-ownership-controls --bucket "$bucket" \
+  --ownership-controls '{"Rules":[{"ObjectOwnership":"BucketOwnerEnforced"}]}'
+aws s3api put-public-access-block --bucket "$bucket" \
+  --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+aws s3api put-bucket-policy --bucket "$bucket" --policy "$(jq -nc --arg b "$bucket" '{
+  Version: "2012-10-17",
+  Statement: [{
+    Sid: "DenyInsecureTransport", Effect: "Deny", Principal: "*", Action: "s3:*",
+    Resource: ["arn:aws:s3:::\($b)", "arn:aws:s3:::\($b)/*"],
+    Condition: { Bool: { "aws:SecureTransport": "false" } }
+  }]
+}')"
+```
+
+## 4. Apply the root Terraform
+
+```sh
+infra/root/scripts/root_terraform.sh <environment> init
+infra/root/scripts/root_terraform.sh <environment> plan -out=/tmp/<environment>-root.tfplan
+# review the plan, then:
+infra/root/scripts/root_terraform.sh <environment> apply /tmp/<environment>-root.tfplan
+```
+
+To find the root changes that an environment does not have, run `infra/root/scripts/root_drift.sh <environment>` after `init`. The script plans without a lock and without a plan file. It prints the address and the action of each change, but no value. It exits with 0 when the environment is current, 2 when it is out of date, and 1 when the plan fails.
+
+Only an operator applies the root. Every day, the `Root drift check` workflow runs `root_drift.sh` on main for v6-prod and v6-staging, with the CI role from step 9, and it applies nothing. Its job summary shows each environment as current, out of date, plan failed, or check failed. For each environment that is not current, it sends a notice that tags `@oxide-oncall` to #oxide-alerts-prod, through the Slack incoming webhook in the repository secret `OXIDE_ALERTS_SLACK_WEBHOOK_URL`.
+
+What the root creates:
+
+```text
+VPC, subnets, NAT, endpoints        one network per environment
+state buckets                       relayer, resolver and TEE Terraform state
+Etherplan bucket, table, KMS key    contract deployment state
+releases bucket and KMS key         the catalog and the manifests
+ECR repositories                    relayer, resolver, snapshot, registrar, router, build cache
+CloudFront, certificate, DNS        serves the manifests at https://<domain>/
+TEE wildcard certificate            for fleet hostnames <fleet-id>.<domain>
+TEE host AMI                        baked by Image Builder on the first apply
+SNS alerts topic
+CI deployment role                  assumed by GitHub Actions for this environment
+SSM settings, secret containers     filled in step 5
+```
+
+The first apply bakes the TEE host AMI; Terraform allows up to 90 minutes for
+it. `tee_host_parent_ami_ids` holds one reviewed Amazon Linux 2023 x86_64
+parent AMI for each region. For a new region, add an AMI from the same release.
+When you change a parent AMI, also increase `tee_host_bake_revision`.
+
+Check the AMI handoff:
+
+```sh
+TARGET_ENVIRONMENT=<environment> corepack yarn deploy resolve_tee_host_ami
+```
+
+## 5. Seed settings and secrets
+
+The seeder writes settings to SSM and secrets to Secrets Manager. It keeps
+existing values, so it is safe to rerun. Any input can also come from a file:
+set `<NAME>_FILE=<path>` instead of `<NAME>`.
+
+First the secrets. Supply the four inputs; the seeder generates the rest and
+prints their addresses:
+
+```sh
+export AWS_PROFILE=<aws-cli-profile>
+
+export L1_RPC_URL=<url>                 # L1 RPC for deployments and services
+export L1_VERIFICATION_RPC_URL=<url>    # a second RPC on the same chain, to verify deployments
+export L1_METRICS_RPC_URL=<url>         # L1 RPC for the L1 observer
+export AZTEC_NODE_API_KEY=<key>         # sent to the Aztec node as x-api-key
+
+corepack yarn deploy seed_aws_params <environment> --secrets-only
+
+# Generated:
+#   L1_DEPLOYER_PRIVATE_KEY         prints the L1 deployer address
+#   PORTAL_OWNER_KEYSTORE           prints the Portal owner address; it owns every PortalFactory
+#   OPERATIONS_FUNDER_PRIVATE_KEY   prints the operations funder address
+#   L2_DEPLOYER_SECRET              prints the L2 deployer address
+#   BRIDGE_CLAIM_FPC_PASSWORD
+# Skipped:
+#   NAME_OWNER_KEYSTORE             uses the Portal owner keystore unless supplied
+#   DOMAIN_OWNER_KEYSTORE           uses the names owner keystore unless supplied
+#   RESOLVER_OPERATOR_KEYSTORE      uses the names owner keystore unless supplied
+```
+
+The root Terraform still declares the settings and the secrets of the app, such as the names owner, the resolver operator and the ClaimFPC password, until zk.money takes them over. The seeder fills them, and the deployer does not read them.
+
+Then the settings, using the addresses printed above:
+
+```sh
+export AZTEC_NODE_URL=<url>                    # the default Aztec node
+export L1_DEPLOYERS=<l1-deployer-address>
+export PORTAL_OWNER=<portal-owner-address>     # the PortalFactory owner of every bridge factory
+export DEPLOYMENT_MAX_SPEND_WEI=<wei>          # spend cap for one run of the deployment root
+
+corepack yarn deploy seed_aws_params <environment> --vars-only
+```
+
+Optional settings:
+
+```sh
+# A different Aztec node for one L2 (defaults to AZTEC_NODE_URL):
+aws ssm put-parameter --type String \
+  --name <ssmRoot>/<environment>/deploy/l2/<rollup-version>/L2_AZTEC_NODE_URL \
+  --value <url>
+```
+
+## 6. Fund the environment keys
+
+```text
+Key                  Needs                    Used for
+L1 deployer          ETH                      every contract deployment
+Portal owner         ETH                      Portal deployments and bridge owner calls
+Operations funder    ETH and L1 fee asset     tops up unit keys during runs
+L2 deployer          fee juice on each L2     L2 token deployments
+```
+
+Fund the L2 deployer by hand on each L2 it deploys to. The operations funder
+bridges AMOUNT of the fee asset to it when it holds less than MINIMUM fee
+juice, then claims it on L2. Both values are in base units:
+
+```sh
+export TARGET_ENVIRONMENT=<environment>
+source deployer/bash/shared/load_deploy_env.sh \
+  L1_RPC_URL AZTEC_NODE_URL AZTEC_NODE_API_KEY RELEASE_BUCKET OPERATIONS_FUNDER_PRIVATE_KEY
+node deployer/dist/cli.js fund_l2_account oxide/<environment>/shared/l2-deployer-secret \
+  l2-deployer <minimum> <amount> --check
+```
+
+`--check` sends nothing. It prints the L2 deployer address, its fee juice, the
+funder's balances and the action that a run takes. Run the same command without
+`--check` to fund.
+
+The operations funder tops these up during runs, so keep it funded:
+
+```text
+Fleet registrar L1 key          up to 0.5 ETH; pays enclave registrations on the TeeRegistry
+```
+
+## 7. Add the Etherplan backend
+
+```sh
+infra/root/scripts/root_terraform.sh <environment> output -json etherplan_backend \
+  > etherplan/.backend/<environment>.json
+```
+
+Then edit `confirmations` in that file. Terraform leaves it as a placeholder
+because it depends on the chain.
+
+## 8. Merge to main
+
+Open one pull request with the files from steps 1, 2 and 7:
+
+```text
+environments/profiles/<environment>.json
+infra/root/network_config.tf
+etherplan/.backend/<environment>.json
+```
+
+Deployments only run from the refs in `ciAllowedRefs`, which default to `main`.
+
+## 9. Create the GitHub environment
+
+```sh
+gh api -X PUT "repos/{owner}/{repo}/environments/<environment>"
+gh variable set AWS_DEPLOYMENT_ROLE_ARN --env <environment> \
+  --body "$(infra/root/scripts/root_terraform.sh <environment> output -raw ci_role_arn)"
+gh variable set AWS_REGION --env <environment> --body <region>
+```
+
+Set any required reviewers on this GitHub environment. Deployment jobs use its protection rules. The `publication` input selects `plan` (check only), `entry` (save the entry), or `manifest` (also publish the public manifests). There is no separate approval step between composition and publication.
+
+## 10. Send alerts to Grafana OnCall
+
+Every alarm sends to the SNS topic `oxide-<environment>-alerts`. The topic has no subscriber until you give it the URL of a Grafana OnCall "Amazon SNS" integration. Seed the URL, then apply the root again:
+
+```sh
+ALERTS_ONCALL_SNS_URL=<oncall-integration-url> \
+  corepack yarn deploy seed_aws_params <environment> --secrets-only
+infra/root/scripts/root_terraform.sh <environment> plan -out=/tmp/<environment>-root.tfplan
+infra/root/scripts/root_terraform.sh <environment> apply /tmp/<environment>-root.tfplan
+```
+
+The seeder writes only into a secret container that the root created. If the environment existed before `ALERTS_ONCALL_SNS_URL` was added, apply the root once before you seed the URL.
+
+To change the URL, add `--rotate ALERTS_ONCALL_SNS_URL` to the seed command. Keep the URL secret: anyone who has it can open alerts. Do not put it in git or in the profile.
+
+Check that alerts arrive and resolve:
+
+```sh
+topic=$(infra/root/scripts/root_terraform.sh <environment> output -raw alerts_topic_arn)
+aws sns list-subscriptions-by-topic --topic-arn "$topic"   # SubscriptionArn is not PendingConfirmation
+aws cloudwatch set-alarm-state --alarm-name <alarm> --state-value ALARM --state-reason test
+aws cloudwatch set-alarm-state --alarm-name <alarm> --state-value OK --state-reason test
+```
+
+The `ALARM` command opens an alert group in OnCall. The `OK` command resolves it.
+
+## 11. Send logs to the global collector
+
+When the profile sets `globalOtelEndpoint`, apply [the log forwarder](../../infra/log-forwarder/README.md).
+
+## Optional: public TEE registry
+
+The public registry publishes enclave builds so anyone can check them. There is
+one per AWS account, shared by every environment that publishes to it. Apply
+it once:
+
+```sh
+terraform -chdir=infra/public_registry init \
+  -backend-config="bucket=<state-bucket>" -backend-config="region=<region>"
+terraform -chdir=infra/public_registry apply \
+  -var="account_id=<account-id>" -var="aws_region=<region>" \
+  -var='source_environments=["<environment>"]'
+```
+
+Then give each publishing environment the registry's outputs:
+
+```sh
+gh variable set TEE_PUBLIC_REGISTRY_ROLE_ARN   --env <environment> --body <publishing-role-arn>
+gh variable set TEE_PUBLIC_REGISTRY_ACCOUNT_ID --env <environment> --body <account-id>
+gh variable set TEE_PUBLIC_REGISTRY_BUCKET     --env <environment> --body <bucket>
+gh variable set TEE_PUBLIC_REGISTRY_REGION     --env <environment> --body <region>
+gh variable set TEE_PUBLIC_REGISTRY_BASE_URL   --env <environment> --body <cloudfront-url>   # optional
+```
+
+Publish a host release with the **Publish public TEE artifacts** workflow. It takes the host release and the bridge factory whose TeeRegistry accepts its PCR0. It checks the TeeRegistry on L1 before it publishes. It publishes the EIF, the host bundles and a manifest under `tee/v1/`, each at the address of its SHA256, and gives the manifest reference as its output.
+
+## Next
+
+- [Deployment setup](deployment-setup.md): prepare the first deployment in this
+  environment.
+
+## Related
+
+- [Parameters and secrets](reference/parameters-and-secrets.md): every setting
+  and secret, and who sets it.
+- [Deployment model](deployment-model.md): how the units fit together.

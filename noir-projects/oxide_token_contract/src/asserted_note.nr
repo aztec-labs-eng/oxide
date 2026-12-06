@@ -8,7 +8,7 @@ use aztec::{
     protocol::{
         address::AztecAddress,
         hash::{poseidon2_hash, sha256_to_field},
-        traits::{Deserialize, Hash, Packable, Serialize},
+        traits::{Deserialize, Packable, Serialize},
     },
 };
 use oxide_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
@@ -37,8 +37,7 @@ impl NoteHash for AssertedNote {
         owner: AztecAddress,
         note_hash_for_nullification: Field,
     ) -> Field {
-        let owner_npk_m = get_public_keys(owner).npk_m;
-        let owner_npk_m_hash = owner_npk_m.hash();
+        let owner_npk_m_hash = get_public_keys(owner).npk_m_hash;
         let secret = context.request_nhk_app(owner_npk_m_hash);
         compute_inner_nullifier(note_hash_for_nullification, secret)
     }
@@ -49,8 +48,7 @@ impl NoteHash for AssertedNote {
         note_hash_for_nullification: Field,
     ) -> Option<Field> {
         try_get_public_keys(owner).map(|public_keys| {
-            let owner_npk_m = public_keys.npk_m;
-            let owner_npk_m_hash = owner_npk_m.hash();
+            let owner_npk_m_hash = public_keys.npk_m_hash;
             let secret = get_nhk_app(owner_npk_m_hash);
             compute_inner_nullifier(note_hash_for_nullification, secret)
         })
@@ -69,25 +67,10 @@ impl AssertedNote {
     }
 }
 
-/// Slot under which we record the creation tx hash of a discovered note, keyed by the
-/// note's unique note hash. Written by the recipient's `note_handler` during sync,
-/// read by `emit_nullification_effect` so spending paths can include the creator tx
-/// hash in the offchain effect.
-pub global OXIDE_TOKEN_NOTE_CREATION_TX_HASH_CAPSULE_SLOT: Field =
-    sha256_to_field("OXIDE_TOKEN::NOTE_CREATION_TX_HASH".as_bytes());
-
-pub unconstrained fn note_creation_tx_hash_slot(unique_note_hash: Field) -> Field {
-    poseidon2_hash(
-        [OXIDE_TOKEN_NOTE_CREATION_TX_HASH_CAPSULE_SLOT, unique_note_hash],
-    )
-}
-
-pub global OXIDE_TOKEN_NOTE_SIGNATURE_CAPSULE_SLOT: Field =
-    sha256_to_field("OXIDE_TOKEN::NOTE_SIGNATURE".as_bytes());
+pub global OXIDE_TOKEN_NOTE_SIGNATURE_CAPSULE_SLOT: Field = sha256_to_field("OXIDE_TOKEN::NOTE_SIGNATURE".as_bytes());
 
 unconstrained fn load_signature(contract_address: AztecAddress, randomness: Field) -> Signature {
-    let signature_capsule_slot =
-        poseidon2_hash([OXIDE_TOKEN_NOTE_SIGNATURE_CAPSULE_SLOT, randomness]);
+    let signature_capsule_slot = poseidon2_hash([OXIDE_TOKEN_NOTE_SIGNATURE_CAPSULE_SLOT, randomness]);
 
     let signature: Option<Signature> = capsules::load::<Signature>(
         contract_address,

@@ -1,17 +1,17 @@
-import { deriveSigningKey } from '@aztec/stdlib/keys';
-import type { TxHash } from '@aztec/stdlib/tx';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
-import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
+import { load as loadAccount } from '@oxide/deploy-lib/account_store.js';
+import {
+  buildPasskeyTestSpendMetadata,
+  getPasskeyTestAccountData,
+} from '@oxide/deploy-lib/passkey_test_account/index.js';
 import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
 
-import { load as loadAccount } from './account_store.js';
-
+/** Spend metadata of a note that the passkey test account of `alias` owns. */
 export async function buildSpendMetadataFor(alias: string, creationTxHash: TxHash): Promise<SpendMetadata> {
   const stored = loadAccount(alias);
-  return await buildSpendMetadata({
-    secret: stored.secret,
-    salt: stored.salt,
-    signingKey: deriveSigningKey(stored.secret),
+  return await buildPasskeyTestSpendMetadata(
+    await getPasskeyTestAccountData(stored.secret, stored.salt),
     creationTxHash,
-  });
+  );
 }

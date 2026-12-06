@@ -1,0 +1,35 @@
+{
+  "deployment": {
+    "underlyingAddress": "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd",
+    "underlyingCodeHash": "0xa55c01da656c715cec222ea8fbd63256eb3ca6cbb7236071f2bcbff927f6e35b",
+    "rollupVersion": "2070860440",
+    "txAmountCap": "5166000000000000000000",
+    "rate": "1157407407407407407",
+    "globalLimit": "100000000000000000000000",
+    "withdrawalSubsidyEnabled": true,
+    "withdrawalPriceFeedAddress": "0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419",
+    "withdrawalPriceFeedCodeHash": "0x4b79b5c8aee6da0f7b393e8b53e6265ef7320a1d16184c65bd3841b5aa3d700d",
+    "withdrawalFee": "100000000000000000"
+  },
+  "policies": {
+    "deposits": {
+      "targetRelayerProfit": "100000000000000000",
+      "maxSubsidyPerOperation": "12000000000000000000",
+      "minCreditedAmount": "1000000000000000000"
+    },
+    "pricing": {
+      "withdrawalSubsidyStartPriceWei": "130000000",
+      "stablecoinWithdrawalSubsidyStartPriceWei": "130000000",
+      "refundSubsidyStartPriceWei": "100000000",
+      "maxSubsidyPerWithdrawal": "250000000000000000",
+      "maxSubsidyPerStablecoinWithdrawal": "250000000000000000",
+      "maxSubsidyPerRefund": "1000000000000000000",
+      "subsidyPerProverClaim": "0"
+    }
+  },
+  "token": {
+    "name": "Oxide sUSDS",
+    "symbol": "OXSUSDS",
+    "decimals": 18
+  }
+}

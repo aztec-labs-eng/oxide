@@ -1,0 +1,211 @@
+name: Compose and publish deployment
+
+on:
+  workflow_call:
+    outputs:
+      ref:
+        value: ${{ jobs.compose.outputs.ref }}
+    inputs:
+      environment:
+        required: true
+        type: string
+      publication:
+        required: true
+        type: string
+      deployment_id:
+        required: true
+        type: string
+      deployment_type:
+        required: true
+        type: string
+      bridge_reference:
+        required: false
+        type: string
+      bridge_references:
+        required: false
+        type: string
+      fleet_reference:
+        required: true
+        type: string
+      major_version:
+        required: false
+        type: string
+        default: '1'
+      version_bump:
+        required: false
+        type: string
+        default: patch
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment with the deployment AWS role and chain secrets
+        required: true
+        type: environment
+      publication:
+        description: plan checks the entry; entry saves it; manifest also publishes the public manifests
+        required: true
+        default: plan
+        type: choice
+        options: [plan, entry, manifest]
+      deployment_id:
+        description: Deployment ID (lowercase DNS label, at most 32 characters); several entries can share a bridge
+        required: true
+        type: string
+      deployment_type:
+        description: Deployment type
+        required: true
+        type: choice
+        options: [oxide-bridge]
+      bridge_reference:
+        description: Bridge receipt reference JSON of one unkeyed bridge; give it or bridge_references
+        required: false
+        type: string
+      bridge_references:
+        description: JSON object of bridge receipt references by bridge key; give it or bridge_reference
+        required: false
+        type: string
+      fleet_reference:
+        description: Fleet receipt reference JSON (the fleet's current revision)
+        required: true
+        type: string
+      major_version:
+        description: Positive major version selecting the public vX path
+        required: true
+        default: '1'
+        type: string
+      version_bump:
+        description: Version increment for a new deployment ID
+        required: true
+        default: patch
+        type: choice
+        options: [patch, minor]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deployment-publication-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  compose:
+    outputs:
+      ref: ${{ steps.receipt.outputs.ref }}
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 120
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      UNIT_ID: ${{ inputs.deployment_id }}
+      DEPLOYMENT_ID: ${{ inputs.deployment_id }}
+      DEPLOYMENT_TYPE: ${{ inputs.deployment_type }}
+      PUBLICATION: ${{ inputs.publication }}
+      MAJOR_VERSION: ${{ inputs.major_version }}
+      VERSION_BUMP: ${{ inputs.version_bump }}
+      BRIDGE_REFERENCE: ${{ inputs.bridge_reference }}
+      BRIDGE_REFERENCES: ${{ inputs.bridge_references }}
+      FLEET_REFERENCE: ${{ inputs.fleet_reference }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.22.1'
+      - uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1.9.1
+        with:
+          version: v1.7.1
+      - name: Select the AWS region of the environment
+        run: |
+          set -euo pipefail
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          [[ $PUBLICATION == plan || $PUBLICATION == entry || $PUBLICATION == manifest ]]
+          if [[ $PUBLICATION == manifest ]]; then
+            [[ $MAJOR_VERSION =~ ^[1-9][0-9]*$ ]]
+            [[ $VERSION_BUMP == patch || $VERSION_BUMP == minor ]]
+          fi
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
+      - name: Install deployment tools
+        uses: ./.github/actions/setup-deployment-tools
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+      - name: Load deployment settings
+        run: node deployer/dist/cli.js load_aws_params --github-env RELEASE_BUCKET
+      - name: Set up public sealed RPC probe dependencies
+        uses: ./.github/actions/setup-yarn-project-dependencies
+      - name: Build public sealed RPC probe
+        working-directory: yarn-project
+        run: |
+          corepack yarn workspace @oxide/oxide-lib-tee build
+          corepack yarn workspace @oxide/oxide-lib build
+          corepack yarn workspace @oxide/telemetry build
+          corepack yarn workspace @oxide/tee-router build
+          corepack yarn workspace @oxide/tee-registrar build
+      - name: Write receipt references
+        run: |
+          set -euo pipefail
+          [[ $DEPLOYMENT_TYPE == oxide-bridge ]] || { echo "Oxide composes only oxide-bridge deployments" >&2; exit 1; }
+          refs_dir="$RUNNER_TEMP/compose/refs"
+          mkdir -p "$refs_dir"
+          printf '%s' "$FLEET_REFERENCE" > "$refs_dir/fleet.json"
+          flags=(--fleet "$refs_dir/fleet.json")
+          if [[ -n $BRIDGE_REFERENCES ]]; then
+            [[ -z $BRIDGE_REFERENCE ]] || { echo 'Give BRIDGE_REFERENCE or BRIDGE_REFERENCES, not both' >&2; exit 1; }
+            printf '%s' "$BRIDGE_REFERENCES" | jq -e 'map_values({path, sha256})' > "$refs_dir/bridges.json"
+            flags+=(--bridges "$refs_dir/bridges.json")
+            # The L2 is the one of every bridge; select it from the first.
+            jq -e 'to_entries[0].value' "$refs_dir/bridges.json" > "$refs_dir/bridge.json"
+          else
+            [[ -n $BRIDGE_REFERENCE ]] || { echo 'Give BRIDGE_REFERENCE or BRIDGE_REFERENCES' >&2; exit 1; }
+            printf '%s' "$BRIDGE_REFERENCE" > "$refs_dir/bridge.json"
+            flags+=(--bridge "$refs_dir/bridge.json")
+          fi
+          printf '%s\n' "${flags[@]}" > "$RUNNER_TEMP/compose/ref-flags"
+      - name: Select the bridge's L2
+        run: |
+          source deployer/bash/shared/load_deploy_env.sh AZTEC_NODE_API_KEY
+          node deployer/dist/cli.js select_l2 --github-env "$RELEASE_BUCKET" "$RUNNER_TEMP/compose/refs/bridge.json"
+      - name: Compose entry
+        run: |
+          set -euo pipefail
+          source deployer/bash/shared/load_deploy_env.sh ETH_RPC_URL=L1_RPC_URL AZTEC_NODE_API_KEY
+          mapfile -t flags < "$RUNNER_TEMP/compose/ref-flags"
+          mode=plan
+          if [[ $PUBLICATION != plan ]]; then
+            mode=publish
+          fi
+          corepack yarn deploy compose_deployment "$mode" "$DEPLOYMENT_ID" "$DEPLOYMENT_TYPE" "$RUNNER_TEMP/compose/out" \
+            "$RELEASE_BUCKET" "${flags[@]}"
+      - name: Summarize entry
+        run: |
+          if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then {
+            echo "### Deployment $DEPLOYMENT_ID ($PUBLICATION)"
+            echo '```json'
+            cat "$RUNNER_TEMP/compose/out/entry.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Export published entry receipt
+        id: receipt
+        if: inputs.publication != 'plan'
+        run: bash deployer/bash/shared/write_ref_output.sh "$RUNNER_TEMP/compose/out/entry-ref.json" ref
+      - name: Publish deployment manifest
+        if: inputs.publication == 'manifest'
+        run: |
+          set -euo pipefail
+          corepack yarn deploy publish_deployment_manifest "$DEPLOYMENT_ID" "$MAJOR_VERSION" \
+            "$RELEASE_BUCKET" "$TARGET_ENVIRONMENT" --bump "$VERSION_BUMP" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: deployment-compose-${{ inputs.publication }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/compose/out/*.json
+            ${{ runner.temp }}/compose/out/entry-plan.sha256
+          if-no-files-found: ignore

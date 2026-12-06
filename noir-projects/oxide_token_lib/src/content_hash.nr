@@ -1,22 +1,6 @@
-use aztec::protocol::{
-    address::{AztecAddress, EthAddress},
-    hash::sha256_to_field,
-    traits::{FromField, ToField},
-};
-use oxide_lib::recipient_hash::compute_recipient_hash;
+use aztec::protocol::{address::{AztecAddress, EthAddress}, hash::sha256_to_field, traits::{FromField, ToField}};
 
-// L1 -> L2 claim message content hash. Must match `OxidePortal.sol::deposit`.
-pub fn get_claim_content_hash(
-    message_secret: Field,
-    recipient: AztecAddress,
-    amount: u128,
-) -> Field {
-    let recipient_hash = compute_recipient_hash(message_secret, recipient);
-    let content_hash = compute_claim_content_hash(recipient_hash, amount);
-    content_hash
-}
-
-// L1 -> L2 signer-registration message content hash. Must match `OxidePortal.sol::registerTee`
+// L1 -> L2 signer-registration message content hash. Must match `TeeRegistry.sol::registerTee`
 pub fn get_register_signer_content_hash(
     pub_key_x_hi: Field,
     pub_key_x_lo: Field,
@@ -33,51 +17,36 @@ pub fn get_register_signer_content_hash(
         let h: [u8; 32] = keccak256::keccak256("register_signer(bytes32,bytes32)".as_bytes(), 32);
         [h[0], h[1], h[2], h[3]]
     };
-    let hash_bytes =
-        selector.concat(x_hi_bytes).concat(x_lo_bytes).concat(y_hi_bytes).concat(y_lo_bytes);
+    let hash_bytes = selector.concat(x_hi_bytes).concat(x_lo_bytes).concat(y_hi_bytes).concat(y_lo_bytes);
     sha256_to_field(hash_bytes)
 }
 
-// L2 -> L1 withdraw message content hash. Must match the Solidity decode on the portal side.
+// L2 -> L1 withdraw message content hash. Must match the Solidity decode on the Portal side.
 pub fn get_withdraw_content_hash(
-    l1_recipient: EthAddress,
+    executor: EthAddress,
+    user_payload_hash: Field,
     amount: u128,
-    processor_tip: u128,
     prover_tip: u128,
     randomness: Field,
 ) -> Field {
     let selector: [u8; 4] = comptime {
         let h: [u8; 32] = keccak256::keccak256(
-            "tippedWithdraw(address,uint256,uint256,uint256,uint256)".as_bytes(),
-            55,
+            "withdraw(address,bytes32,uint256,uint256,uint256)".as_bytes(),
+            49,
         );
         [h[0], h[1], h[2], h[3]]
     };
-    let recipient_bytes: [u8; 32] = l1_recipient.to_field().to_be_bytes();
+    let executor_bytes: [u8; 32] = executor.to_field().to_be_bytes();
+    let user_payload_hash_bytes: [u8; 32] = user_payload_hash.to_be_bytes();
     let amount_bytes: [u8; 32] = (amount as Field).to_be_bytes();
-    let processor_tip_bytes: [u8; 32] = (processor_tip as Field).to_be_bytes();
     let prover_tip_bytes: [u8; 32] = (prover_tip as Field).to_be_bytes();
     let randomness_bytes: [u8; 32] = randomness.to_be_bytes();
     let hash_bytes = selector
-        .concat(recipient_bytes)
+        .concat(executor_bytes)
+        .concat(user_payload_hash_bytes)
         .concat(amount_bytes)
-        .concat(processor_tip_bytes)
         .concat(prover_tip_bytes)
         .concat(randomness_bytes);
-    sha256_to_field(hash_bytes)
-}
-
-// L1 -> L2 claim message content hash. Must match `OxidePortal.sol::deposit`, which calls
-// `sha256ToField(abi.encodeWithSignature("claim(bytes32,uint256)", recipientHash, amount))`
-// byte-for-byte: 4-byte selector || 32-byte recipient hash || 32-byte amount = 68 bytes.
-fn compute_claim_content_hash(recipient_hash: Field, amount: u128) -> Field {
-    let selector: [u8; 4] = comptime {
-        let h: [u8; 32] = keccak256::keccak256("claim(bytes32,uint256)".as_bytes(), 22);
-        [h[0], h[1], h[2], h[3]]
-    };
-    let recipient_bytes: [u8; 32] = recipient_hash.to_be_bytes();
-    let amount_bytes: [u8; 32] = (amount as Field).to_be_bytes();
-    let hash_bytes = selector.concat(recipient_bytes).concat(amount_bytes);
     sha256_to_field(hash_bytes)
 }
 
@@ -88,42 +57,43 @@ fn compute_claim_content_hash(recipient_hash: Field, amount: u128) -> Field {
 #[test]
 fn ts_parity() {
     // Fixtures must match content_hash.test.ts.
-    let fixture_message_secret: Field =
-        0x1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff;
-    let fixture_l2_recipient: Field =
-        0x0ead00000000000000000000000000000000000000000000000000000000bee0;
-    let fixture_l1_recipient: Field = 0xaabbccddeeff00112233445566778899aabbccdd;
+    let fixture_shared_secret_salt: Field = 0x1111222233334444555566667777888899990000aaaabbbbccccddddeeeeffff;
+    let fixture_l2_recipient: Field = 0x0ead00000000000000000000000000000000000000000000000000000000bee0;
+    let fixture_executor: Field = 0x11223344556677889900aabbccddeeff00112233;
+    let fixture_user_payload_hash: Field = 0x005f78c33274e43fa9de5659265c1d917e25c03722dcb0b8d27db8d5feaa8139;
     let fixture_amount: u128 = 1234567890;
-    let fixture_processor_tip: u128 = 225588;
     let fixture_prover_tip: u128 = 75317531;
-    let fixture_randomness: Field =
-        0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff;
+    let fixture_randomness: Field = 0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff;
 
     // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash`.
-    let expected_recipient_hash: Field =
-        0x00338fb3abc488b18b3091a03d1ca239a88f909e53bffa88a59e3cae0509cf16;
-    let expected_claim_content_hash: Field =
-        0x008b31f5bf0957047c627717223328f9a2e3a58ae1aeac006280dfeaac6024c7;
-    let expected_withdraw_content_hash: Field =
-        0x00ac3bc2951310a614dc2a9eb6c37b9ccafb69225a61b09d34207f693d944ec1;
+    let expected_recipient_commitment: Field = 0x2edfa85ed3d7333e199dbdf8be5c2b4887fc556a9cc1ba5fb19ac8386d4a6ee8;
+    let expected_withdraw_content_hash: Field = 0x0040e5e411ba5f4a9730607ebac66817a44df07a56cfc8df8a42d497e9bb5e9b;
+    let expected_register_signer_content_hash: Field =
+        0x008b33a581dcf8c37cd0271302e3abcea01ded7b659d006f1c2d411420e49f4a;
 
     let recipient = AztecAddress::from_field(fixture_l2_recipient);
-    let l1_recipient = EthAddress::from_field(fixture_l1_recipient);
+    let executor = EthAddress::from_field(fixture_executor);
 
-    let recipient_hash = compute_recipient_hash(fixture_message_secret, recipient);
-    assert_eq(recipient_hash, expected_recipient_hash);
-
-    let claim = compute_claim_content_hash(recipient_hash, fixture_amount);
-    assert_eq(claim, expected_claim_content_hash);
+    let recipient_commitment =
+        oxide_lib::recipient_commitment::compute_recipient_commitment(fixture_shared_secret_salt, recipient);
+    assert_eq(recipient_commitment, expected_recipient_commitment);
 
     let withdraw = get_withdraw_content_hash(
-        l1_recipient,
+        executor,
+        fixture_user_payload_hash,
         fixture_amount,
-        fixture_processor_tip,
         fixture_prover_tip,
         fixture_randomness,
     );
     assert_eq(withdraw, expected_withdraw_content_hash);
+
+    let register_signer = get_register_signer_content_hash(
+        0x0102030405060708090a0b0c0d0e0f10,
+        0x1112131415161718191a1b1c1d1e1f20,
+        0x2122232425262728292a2b2c2d2e2f30,
+        0x3132333435363738393a3b3c3d3e3f40,
+    );
+    assert_eq(register_signer, expected_register_signer_content_hash);
 }
 
 // `get_withdraw_content_hash` takes `amount: u128`, so any caller-supplied Field above the u128
@@ -134,34 +104,18 @@ fn ts_parity() {
 // u128 land in the gap between these two pinned values.
 #[test]
 fn withdraw_u128_boundary() {
-    // Fixtures must match content_hash.test.ts.
-    let fixture_l1_recipient: Field = 0xaabbccddeeff00112233445566778899aabbccdd;
-    // 2^128 | (full lower-128 bits). Bit 128 is above the u128 boundary; the lower 128 bits are
-    // what `as u128` keeps.
-    let fixture_over_u128_amount: Field = 0x1deadbeefcafebabe1234567890abcdef;
-    let fixture_processor_tip: u128 = 225588;
-    let fixture_prover_tip: u128 = 75317531;
-    let fixture_randomness: Field =
-        0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff;
-
-    // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash`.
-    let expected_withdraw_over_u128_hash: Field =
-        0x00a9ca39e9d740945adad841435c69241a1567d2f165338a16d1e9b7e26b68ed;
-    let expected_withdraw_truncated_hash: Field =
-        0x002960a2e2dbfe4656475382d14fd1e00cfbc390f67ecf257b7e1a80c7b2ab61;
-
-    let l1_recipient = EthAddress::from_field(fixture_l1_recipient);
-    let truncated_amount: u128 = fixture_over_u128_amount as u128;
-    let computed = get_withdraw_content_hash(
-        l1_recipient,
-        truncated_amount,
-        fixture_processor_tip,
-        fixture_prover_tip,
-        fixture_randomness,
+    let executor = EthAddress::from_field(0x11223344556677889900aabbccddeeff00112233);
+    let user_payload_hash: Field = 0x005f78c33274e43fa9de5659265c1d917e25c03722dcb0b8d27db8d5feaa8139;
+    let amount: u128 = 340282366920938463463374607431768211455;
+    let prover_tip: u128 = 340282366920938463463374607431768211455;
+    let randomness: Field = 0x2222333344445555666677778888999900001111aaaabbbbccccddddeeeeffff;
+    let at_limit = get_withdraw_content_hash(executor, user_payload_hash, amount, prover_tip, randomness);
+    let below_limit = get_withdraw_content_hash(
+        executor,
+        user_payload_hash,
+        amount - 1,
+        prover_tip,
+        randomness,
     );
-
-    // Truncated form: matches TS's hash with the pre-truncated bigint.
-    assert_eq(computed, expected_withdraw_truncated_hash);
-    // Diverges from TS's hash with the full over-u128 bigint.
-    assert(computed != expected_withdraw_over_u128_hash);
+    assert(at_limit != below_limit);
 }

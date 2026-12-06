@@ -1,12 +1,12 @@
-name: ci-forge
+name: CI - Forge
 
 # Two gates:
 #   1. `forge test -vvv` — correctness, no coverage instrumentation, all
 #      gas-regression guards intact.
 #   2. `forge coverage --report lcov` — measurement, with FORGE_COVERAGE=1
-#      set so the two gas-asserting tests in `OxidePortal.registerTee.t.sol`
-#      skip their gas bounds (coverage instrumentation inflates gas ~3-4×
-#      and would otherwise fail those asserts). lcov is filtered to
+#      set so the gas-asserting test in `TeeRegistry.t.sol` skips its gas
+#      bound (coverage instrumentation inflates gas ~3-4× and would
+#      otherwise fail that assert). lcov is filtered to
 #      `src/core/**` (excluding the vendored attestation forks) and gated at 80%.
 #
 # Coverage upload to Codecov / CloudWatch is deferred.
@@ -14,8 +14,11 @@ name: ci-forge
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  # `ci-draft` dispatches this on a draft PR branch (see ci-draft.yml).
+  workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, next]
 
 permissions: read-all
 
@@ -29,109 +32,78 @@ env:
 jobs:
   forge:
     name: forge test + coverage (l1-contracts)
+    if: >-
+      github.event_name != 'pull_request' ||
+      !github.event.pull_request.draft ||
+      contains(github.event.pull_request.labels.*.name, 'ci-draft')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           submodules: recursive
 
-      - name: Set up toolchain (node + foundry + aztec)
+      - name: Set up toolchain (node + aztec)
         uses: ./.github/actions/setup-aztec-toolchain
 
-      - name: Restore yarn cache (yarn-project)
-        uses: actions/cache@v5
-        with:
-          path: |
-            yarn-project/.yarn/cache
-            yarn-project/.yarn/install-state.gz
-          key: yarn-${{ runner.os }}-${{ hashFiles('yarn-project/yarn.lock') }}
-          restore-keys: |
-            yarn-${{ runner.os }}-
+      - name: Restore Node modules
+        id: node-modules
+        uses: ./.github/actions/restore-node-modules
 
-      - name: yarn install (yarn-project, for bb)
-        working-directory: yarn-project
-        # noir-projects/bootstrap.sh expects bb at yarn-project/node_modules/.bin/bb
-        # and the aztec CLI at yarn-project/node_modules/@aztec/aztec/dest/bin.
-        run: yarn install --immutable
-
-      - name: yarn install (l1-contracts, for @aztec/l1-artifacts)
+      - name: yarn install (l1-contracts, for @aztec-foundation/l1-artifacts)
+        if: steps.node-modules.outputs.cache-hit != 'true'
         working-directory: l1-contracts
         run: yarn install
 
+      - name: Restore Noir build cache
+        id: noir-build-cache
+        uses: ./.github/actions/restore-noir-build-cache
+        with:
+          # The step below builds only the circuits whose vks the verifiers need, so this job must not save them under
+          # the key of every package.
+          save: "false"
+
       - name: Build noir circuits (produce vks)
+        if: steps.noir-build-cache.outputs.cache-hit != 'true'
         # `l1-contracts/bootstrap.sh generate` needs each vk to write the matching
         # `src/generated/*Verifier.sol`.
-        run: ./noir-projects/bootstrap.sh frozen_notes_refund frozen_deposit_refund unprocessed_deposit_refund resolver_circuit
+        run: ./noir-projects/bootstrap.sh frozen_notes_refund frozen_deposits_refund unprocessed_deposit_refund
 
-      - name: l1-contracts bootstrap (generate verifier + forge build)
+      - name: Restore forge build cache
+        uses: ./.github/actions/restore-forge-build-cache
+
+      - name: l1-contracts bootstrap (generate verifier + aztec-forge build)
+        env:
+          NODE_MODULES_CACHE_HIT: ${{ steps.node-modules.outputs.cache-hit }}
         run: ./l1-contracts/bootstrap.sh
 
       - name: Assert verifiers and generated constants are up-to-date
         run: |
           set -euo pipefail
-          if ! git diff --quiet -- l1-contracts/src/generated/ yarn-project/oxide-lib/src/oxide_constants.gen.ts; then
+          if ! git diff --quiet -- l1-contracts/src/generated/ yarn-project/oxide-lib-tee/src/oxide_constants.gen.ts; then
             echo "::error::Generated file(s) are stale. Run ./l1-contracts/bootstrap.sh generate and commit." >&2
-            git --no-pager diff --stat -- l1-contracts/src/generated/ yarn-project/oxide-lib/src/oxide_constants.gen.ts >&2
-            git --no-pager diff -- l1-contracts/src/generated/ yarn-project/oxide-lib/src/oxide_constants.gen.ts >&2
+            git --no-pager diff --stat -- l1-contracts/src/generated/ yarn-project/oxide-lib-tee/src/oxide_constants.gen.ts >&2
+            git --no-pager diff -- l1-contracts/src/generated/ yarn-project/oxide-lib-tee/src/oxide_constants.gen.ts >&2
             exit 1
           fi
           echo "Generated verifiers + constants are in sync with their sources."
 
-      - name: Check resolver pin
-        # Assert the pin is internally consistent: vk and verifier must
-        # reproduce from the pinned bytecode with resolver-proof's @aztec/bb.js.
-        run: ./noir-projects/resolver_circuit/repin.sh --check
-
       - name: forge test
         working-directory: l1-contracts
-        # Plain `forge test` — no coverage instrumentation, gas guards in
-        # OxidePortal.registerTee.t.sol still enforce their bounds.
-        run: forge test -vvv
-
-      - name: Assert gas model is up-to-date
-        # Measurement-derived (needs the built project), so it regenerates here rather than in the
-        # source-derived `generate` check above. The raw slices land in the gitignored generated/; only the
-        # folded config/oxide_subsidy_gas_model.json is committed, so that is what we diff.
-        run: |
-          set -euo pipefail
-          ./l1-contracts/bootstrap.sh gas-model
-          MODEL=l1-contracts/config/oxide_subsidy_gas_model.json
-          if ! git diff --quiet -- "$MODEL"; then
-            echo "::error::gas model config is stale. Run ./l1-contracts/bootstrap.sh gas-model and commit." >&2
-            git --no-pager diff -- "$MODEL" >&2
-            exit 1
-          fi
-          echo "Gas model is in sync with the contracts."
-
-      - name: Assert TS gas-model mirror is up-to-date
-        # atlatl-oxide commits a TS copy of the committed config/oxide_subsidy_gas_model.json (its
-        # gen_gas_model_config.mjs is plain node — no deps, so no yarn install needed). Regenerate it from
-        # the JSON just verified above and fail if the committed TS drifted — i.e. the model was regenerated
-        # but `yarn generate` wasn't rerun in that workspace.
-        run: |
-          set -euo pipefail
-          node yarn-project/atlatl-oxide/scripts/gen_gas_model_config.mjs
-          MIRRORS=(yarn-project/atlatl-oxide/src/oxide_subsidy_gas_model.ts)
-          if ! git diff --quiet -- "${MIRRORS[@]}"; then
-            echo "::error::TS gas-model mirror is stale. Run 'yarn generate' in atlatl-oxide and commit." >&2
-            git --no-pager diff -- "${MIRRORS[@]}" >&2
-            exit 1
-          fi
-          echo "TS gas-model mirror is in sync with config/oxide_subsidy_gas_model.json."
+        # Plain `aztec-forge test` — no coverage instrumentation, the gas guard in
+        # TeeRegistry.t.sol still enforces its bound.
+        run: aztec-forge test -vvv
 
       - name: forge coverage (lcov)
         working-directory: l1-contracts
         env:
           # Suppresses gas-regression guards in tests that would otherwise
           # fail under coverage instrumentation (see comment in
-          # OxidePortal.registerTee.t.sol). Correctness assertions still run.
+          # TeeRegistry.t.sol). Correctness assertions still run.
           FORGE_COVERAGE: "1"
-        # Exclude bench tests — not coverage-meaningful, add wall-clock. Skip periphery from the
-        # coverage compile: the gate only measures src/core, and the registry's @oz5 WebAuthn
-        # dependency uses `assembly ("memory-safe")` that the coverage pipeline (optimizer off)
-        # can't compile — while --ir-minimum, the usual workaround, overflows Pool's stack under
-        # coverage instrumentation. Scoping to core sidesteps both and matches what the gate reads.
-        run: forge coverage --no-match-test "Bench" --report lcov --skip 'src/periphery/**' --skip 'test/periphery/**'
+        # Exclude bench tests — not coverage-meaningful, add wall-clock. The bb-emitted verifiers in src/generated are
+        # mostly inline assembly that overflows the stack with the optimizer off, and the gate does not read them, so
+        # they are skipped, together with test/generated, whose tests deploy them. `forge test` above still runs them.
+        run: aztec-forge coverage --no-match-test "Bench" --report lcov --skip 'src/generated/**' --skip 'test/generated/**'
 
       - name: Gate core src coverage at ${{ env.OXIDE_COVERAGE_MIN }}%
         working-directory: l1-contracts
@@ -168,7 +140,7 @@ jobs:
 
       - name: Upload lcov artifact
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: forge-coverage
           path: l1-contracts/lcov.info

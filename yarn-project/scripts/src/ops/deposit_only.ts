@@ -1,21 +1,20 @@
-import { Fr } from '@aztec/aztec.js/fields';
+import { Fr } from '@aztec-labs/aztec.js/fields';
 
+import * as env from '@oxide/deploy-lib/env.js';
+import { setupContext } from '@oxide/deploy-lib/setup.js';
 import { TestERC20Abi } from '@oxide/l1-contracts';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 
 import { writeFileSync } from 'node:fs';
 
-import * as env from '../lib/env.js';
-import { setupContext } from '../lib/setup.js';
-
 /**
- * Deposit on L1 WITHOUT claiming on L2 — the residual-creation tool for the two deposit-side refund
+ * Deposit on L1 WITHOUT spending on L2 — the residual-creation tool for the two deposit-side refund
  * categories. It mints, approves, and deposits, then records the deposit details to a JSON file so a
  * later refund (unprocessed-deposit or frozen-deposit) can reconstruct the message and authorize the
  * recovery.
  *
  * Whether the residual is an "unprocessed" deposit (message never pulled into L2) or a "frozen" deposit
- * (message absorbed into L2 state but never claimed) depends only on whether L2 blocks advance past the
+ * (message absorbed into L2 state but never spent) depends only on whether L2 blocks advance past the
  * inbox leaf before the freeze — that is a matter of timing/driving, not of this script.
  *
  * Usage: ops:deposit-only <recipient-alias> <amount> <out-file>
@@ -56,14 +55,14 @@ async function main() {
     }),
   });
 
-  console.log(`Depositing ${amount} on L1 to ${account.address} (no L2 claim)`);
-  const messageSecret = Fr.random();
-  writeFileSync(`${outFile}.secret`, messageSecret.toString());
+  console.log(`Depositing ${amount} on L1 to ${account.address} (no L2 spend)`);
+  const sharedSecretSalt = Fr.random();
+  writeFileSync(`${outFile}.secret`, sharedSecretSalt.toString());
   const {
     receipt: depositReceipt,
     txHash: depositTxHash,
     event: depositEvent,
-  } = await l1Ops.deposit(portal, { recipient: account.address, amount, messageSecret }, { waitForReceipt: true });
+  } = await l1Ops.deposit(portal, { recipient: account.address, amount, sharedSecretSalt }, { waitForReceipt: true });
   console.log(`  deposit tx: ${depositTxHash} (block ${depositReceipt!.blockNumber})`);
 
   if (!depositEvent) {
@@ -75,7 +74,7 @@ async function main() {
     alias,
     recipient: account.address.toString(),
     amount: amount.toString(),
-    messageSecret: messageSecret.toString(),
+    sharedSecretSalt: sharedSecretSalt.toString(),
     messageLeafIndex: messageLeafIndex.toString(),
     messageKey: messageKey.toString(),
     depositTxHash: depositTxHash.toString(),

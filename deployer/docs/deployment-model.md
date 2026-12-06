@@ -1,0 +1,122 @@
+# Deployment model
+
+Oxide records three kinds of deployment unit: the bridge factory, the bridge and the fleet. Every deploy leaves an immutable record. A deployment groups one record of each unit that it needs, checks them together, and publishes them in the bridges files. Clients and roots in other repositories read those files to find the Portals and the contracts that they bind.
+
+Oxide deploys only the bridges. zk.money deploys the app: the channel, the accounts and the names, the forwarding tables, the features, the gadgets of each bridge, the relayers and the resolver. The records and the public files that Oxide wrote for the app before the split stay where they are, and Oxide does not change them.
+
+The L1 deployment root is `etherplan/deployment`. It has one persistent Etherplan state per environment, under project `deployment` and workspace `<environment>`. A public deployment ID does not select state. Each environment has one current managed set of units. Stable module roles keep the evidence of retained units; a new unit ID changes its existing `oxide/<environment>/<unit ID>` mixer and can replace that role. Earlier public releases keep their records for withdrawals and refunds.
+
+Etherplan does not plan a root whose state holds a contract that the root does not declare. Before the first run after the split, remove the contracts of the moved modules from the state of the environment (`etherplan state rm`). The contracts stay on chain, and the root of zk.money takes them over.
+
+## The units
+
+| Unit | ID prefix | What it is | Deployed by |
+| --- | --- | --- | --- |
+| Bridge factory | `bfc-` | The L1 contracts that every bridge of one enclave image shares: the TeeRegistry for one PCR0, the PortalFactory, the refund verifiers, and the CertManager and NitroValidator | `deploy-oxide.yml` through the L1 root |
+| Bridge | `brg-` | One Portal from a bridge factory, its ProverSubsidy and FirstProverProofSubmitter, and the L2 token | `deploy-oxide.yml` through the L1 root |
+| Fleet | `flt-` | The TEE enclaves that run the bridge factory's enclave image: host pool, registrar and router | `tee-release.yml`, `tee-services.yml`, `tee-infra.yml` |
+
+A fourth kind, the **deployment** (`dep-`), ties the others together.
+
+Every unit has an ID: a prefix for its kind, then a tag, such as `brg-<tag>`. An ID is a lowercase DNS label of at most 32 characters. A deployment run takes one tag of 1 to 15 characters and gives every unit the default ID `<prefix>-<tag>`; each ID can be overridden. The root gives each bridge a key of 1 to 12 lowercase letters or digits, and a bridge gets the default ID `brg-<key>-<tag>`. Many bridges share one bridge factory. The run gives the bridge factory to each bridge, and a bridge keeps its bridge factory for the life of its ID. A seed file does not name another unit: the run gives the unit IDs, and the published seed names them.
+
+A **host release** (`enc-`) is one enclave build: its image, its host bundle and its PCR0. It is not a unit and it has no links. A new bridge factory takes the host release of its Deploy Oxide run, and its TeeRegistry accepts only that PCR0. A fleet can run any host release that has the same PCR0.
+
+## Bridges
+
+A bridge is one Portal for one token. The PortalFactory of the bridge factory deploys the Portal, and only the Portal owner can call it. The bridge module of the root deploys the contracts of the bridge that the Portal does not bind:
+
+- The ProverSubsidy, which pays a subsidy for each prover claim of the Portal. The Portal owner owns it and sets the subsidy with an owner call of the root plan.
+- The FirstProverProofSubmitter of the rollup of the bridge.
+
+The gadgets of a bridge, such as the FPC funder and the withdrawal executors and their subsidies, are not part of the bridge. The root of zk.money deploys them in its own bridge module, with the same bridge keys. A bridge record from before the split also names its gadgets; see [Records](#records).
+
+The Portal of a new bridge comes from the PortalFactory, so the run measures its runtime hash on a fork of the L1 before it signs. The deployment root does not use a fork when its completed state has each Portal at the same address. It then takes the hashes from that state, and Etherplan compares the live code with them.
+
+## Records
+
+Every unit deploy ends with a record: a small JSON file that says what was
+deployed. The deployer writes it only after checking the unit is live. Records
+are kept in the private catalog at
+`<catalogPrefix>deployments/<kind>/<id>/<sha256>.json`.
+
+- **Never edited.** A deploy that changes something writes a new record that
+  names the one before it.
+- **One pointer.** `current.json` beside the records names the latest one. A
+  run moves it only if no other run moved it first.
+- **Safe to rerun.** A new commit or timestamp is not a change. A rerun that
+  changes nothing writes nothing.
+- **Some values are fixed.** Each unit has values that stay fixed for the life
+  of its ID. A new value needs a new ID.
+- **Choices start in git.** Seed files hold values such as a bridge's rates and limits, or the L2 of a bridge factory.
+
+A bridge record from before the split also names the gadgets of the bridge and their ClaimFPC. The deployer reads such a record, and it compares only the contracts that the bridge module still deploys. Thus a run that keeps those contracts writes no new record, and the record with the gadgets stays current. A later revision does not keep the gadgets.
+
+## Links
+
+A record names the records it was built on. Those are its links.
+
+- **Exact:** the unit was built on one specific record. A new upstream record
+  means a new revision of this unit too.
+- **Any revision:** any record under the upstream's ID will do. The upstream
+  can be updated without touching this unit.
+- **Fixed:** the link is one of the unit's fixed values. To point it at
+  another unit, deploy a new unit with a new ID.
+
+| Unit | Fixed for the life of its ID | Links |
+| --- | --- | --- |
+| Bridge factory | Seed `deployment` values, L1 chain, L2 rollup version, owner, PCR0, TeeRegistry, PortalFactory, verifiers, CertManager and NitroValidator | None |
+| Bridge | Seed `deployment` values, L1 chain, L2 rollup version, Portal, L2 token and the contracts the Portal binds | Bridge factory: any revision, fixed |
+| Fleet | Its bridge factory | Bridge factory: any revision, fixed |
+| Deployment | One unkeyed bridge, or each bridge of a key once added | Exact revision of every unit it groups |
+
+A bridge factory has only fixed values, so it has one revision. Its PortalFactory owner is the environment's Portal owner, and only that owner can deploy a Portal through it. The factory makes at most one Portal for each underlying token and set of caps.
+
+The bridges and the fleet of one deployment must link to the same bridge factory. The fleet's enclave must have the PCR0 that the factory's TeeRegistry accepts. A fleet serves every bridge of its factory, so one fleet can serve many deployments.
+
+## Deployment manifests
+
+A deployment (`oxide-bridge`) names one exact record of each unit that it needs: the bridges of the root, each under its key, and the fleet. Before the deployer saves it, it checks those records against each other and against the live chains. For example, it checks that the Portal is the one that the bridge factory predicts, that the Portal uses the factory's TeeRegistry, and that the TeeRegistry accepts the fleet's PCR0. Publishing it writes it to the environment's bridges files.
+
+```text
+https://<domain>/v<major>/<environment>/
+├── bridges/
+│   ├── releases.json   # every bridge deployment, labelled by version, and the bridge views of the app
+│   │                   # deployments from before the split, under their IDs and labels
+│   └── current.json    # the bridge deployment to use now
+├── apps/               # written for the app deployments before the split; Oxide does not change it
+└── releases.json       # the deployments with a channel, for relayers; Oxide does not change it
+
+# <domain>   from environments/profiles/<environment>.json
+# <major>    from the GitHub variable OXIDE_MAJOR_VERSION (default 1)
+```
+
+- Schema 5: each deployment lists its bridges, one for each Portal. The bridge holds the Portal's fields and its key; the deployment holds the fields its bridges share.
+- Each deployment names `portalOwner`, the owner of its PortalFactory. Each bridge names `portalCodeHash`, the runtime code hash of its Portal, `underlyingCodeHash`, the runtime code hash of its underlying token, and `l2TokenImmutables`, the immutables of its L2 token. A root in another repository that reuses a Portal reads these values from `bridges/releases.json`.
+- Before the split, the bridges file listed the bridge view of each app deployment, under the ID and the label of the app. These views stay as history, and they keep their labels. A new bridge deployment gets the next version label after the highest label in the file, so labels never collide. A bridge deployment cannot take the ID of an app view, and it cannot take the ID of backfilled history (`legacySource`), which is labelled by its ID.
+- A deployment can gain bridges but never lose one or change one under its key. A new bridge for a key is a new deployment. Clients use the latest deployment for deposits; the earlier ones stay listed for withdrawals and refunds.
+- A new revision of a deployment replaces its object in each public file. The object keeps the earlier values in `revisions`, oldest first. Each revision holds the `updatedAt` and `gitSha` of the replaced object and the values that the new revision overwrote or removed, in the shape of the entry. A changed bridge holds its `bridgeId`, and its `key` when it has one. Added values are not recorded.
+- The app files and the environment's `releases.json` list the deployments that have a channel. A bridge deployment has no channel, so the publisher does not write them. Their last versions stay where they are, with the hosts of the legacy `*.v4.json` files, for the clients that still read them.
+
+## One run
+
+`.github/workflows/deploy-oxide.yml` deploys the bridges of one root, and their fleet. The jobs and their order are in [Runbook: deploy Oxide](runbook-deploy-oxide.md#2-what-runs).
+
+- **Enclave build:** the run builds the enclave and publishes a host release. No bridge is necessary for it.
+- **Bridges:** the input `bridges` gives the key of each bridge. The root prepares the locked L2 tokens, then applies one L1 graph for the factory and the bridges. The owner call that sets each prover subsidy is a call of that plan.
+- **Bridge factory:** a new bridge factory deploys the TeeRegistry with the PCR0 of the run's host release, with no approval step. The TeeRegistry accepts that PCR0 for the life of the factory, and enclave registration on it needs no approval. A PCR0 that no enclave gives shows at once: no enclave of the fleet can register.
+- **Composition:** one job checks the records and the live chains. It then saves the entry and publishes the bridges files as `publication` selects. There is no separate approval job.
+- **Publication** stops the run early. `plan` deploys the units and checks the deployment but saves nothing. `entry` saves the deployment record without writing manifests. `manifest` does both. `plan` is not a dry run: units are deployed.
+- One run per environment at a time.
+
+## Next
+
+- [Environment setup](environment-setup.md): set up an environment to deploy
+  into.
+
+## Related
+
+- [Changing a deployment](changing-a-deployment.md): what a change to one unit
+  does to the others.
+- [Catalog](reference/catalog.md): where records live.
+- [Local bridges](local-bridges.md): the same root on a local Aztec network.

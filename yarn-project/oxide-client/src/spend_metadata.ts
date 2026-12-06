@@ -1,8 +1,8 @@
-import { SchnorrAccountContract } from '@aztec/accounts/schnorr';
-import { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import { deriveKeys } from '@aztec/aztec.js/keys';
-import { CompleteAddress, getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
-import type { TxHash } from '@aztec/stdlib/tx';
+import { SchnorrAccountContract, SchnorrInitializerlessAccountContract } from '@aztec-labs/accounts/schnorr';
+import { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import { deriveKeys } from '@aztec-labs/aztec.js/keys';
+import { CompleteAddress, getContractInstanceFromInstantiationParams } from '@aztec-labs/stdlib/contract';
+import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { SpendMetadata } from './token_operations_collector.js';
 
@@ -18,10 +18,15 @@ export async function buildSpendMetadata(input: {
   salt: Fr;
   signingKey: GrumpkinScalar;
   creationTxHash: TxHash;
+  /** True for `schnorr_initializerless` accounts (v5 genesis funded accounts): they have no
+   *  constructor, so their address preimage derives from the initializerless contract class. */
+  initializerless?: boolean;
 }): Promise<SpendMetadata> {
   const keys = await deriveKeys(input.secret);
 
-  const accountContract = new SchnorrAccountContract(input.signingKey);
+  const accountContract = input.initializerless
+    ? new SchnorrInitializerlessAccountContract(input.signingKey)
+    : new SchnorrAccountContract(input.signingKey);
   const init = (await accountContract.getInitializationFunctionAndArgs()) ?? {
     constructorName: undefined,
     constructorArgs: undefined,
@@ -32,13 +37,16 @@ export async function buildSpendMetadata(input: {
     constructorArgs: init.constructorArgs,
     salt: input.salt,
     publicKeys: keys.publicKeys,
+    // v5 ContractInstance v2: initializerless accounts have no constructor to carry the signing
+    // key, so it lives in the immutablesHash — mirror getAccountContractAddress or the derived
+    // owner address won't match the note.
+    immutablesHash: await accountContract.getImmutablesHash(),
   });
   const ownerAddressPreimage = await CompleteAddress.fromSecretKeyAndInstance(input.secret, instance);
 
   return {
     creationTxHash: input.creationTxHash,
     ownerAddressPreimage,
-    masterNullifierHidingKey: keys.masterNullifierHidingKey,
-    masterTaggingSecretKey: keys.masterTaggingSecretKey,
+    masterNullifierHidingKey: keys.masterNullifierHidingSecretKey,
   };
 }

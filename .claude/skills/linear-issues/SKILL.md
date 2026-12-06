@@ -1,56 +1,52 @@
 ---
 name: linear-issues
-description: Filing/Implementing Linear issues from the oxide repo. Pins the workspace, team, project, and labels to use so issues land in the right place without re-querying. Use whenever creating or updating Linear tickets that describe work in this repo.
+description: File and implement Linear issues for the oxide repo. Gives the workspace, the team, and the labels, and the rules that select the project and the assignee. Use it when you create or update a Linear issue for work in this repo.
 ---
 
-# Filing Linear issues from oxide
+# File a Linear issue for oxide
 
-The oxide repo's work is tracked under one specific Linear project. Use these defaults silently when the user asks for an issue to be filed; only re-query when they name a different project or team explicitly.
+Use the values and the rules below when the user asks you to file an issue for oxide work. Use a different team or project only when the user names it.
 
-## Defaults
+## Values and rules
 
-- **Workspace**: `aztec-labs`
-- **Team**: `Gurkhas` (key `GK`, id `fc5e00c7-2170-40d9-a3af-6dd357f7bffa`). Issue IDs are `GK-<n>`.
-- **Project**: `Oxide Portal and Infra` (id `923366d6-d223-4c3c-9981-604faf0141ac`, slug `oxide-portal-and-infra-0898769ef0f1`). Live at https://linear.app/aztec-labs/project/oxide-portal-and-infra-0898769ef0f1. This is the catch-all for oxide core + infra. Launch automation work (stealth deposits, tipped withdrawals, name resolution, relayers) goes to `Portal Automation` (id `9bda2bf4-650a-491d-b172-42491afa89fa`, slug `portal-automation-9cbaf74fcaea`), both under the `zk.money Launch` initiative (id `03701a20-fdc2-4210-b00c-0e5ad68b89d3`).
-- **Default label**: `Infrastructure` for anything touching `terraform/`, `enclave/`, `.github/workflows/`, AWS provisioning, or CI. Use `Contract Development` for `l1-contracts/`, `noir-projects/`, or protocol-level work. Don't invent new labels — list with `mcp__linear-server__list_issue_labels` first if uncertain.
-- **Assignee**: ask, or use the active user's own Linear identity. There is no repo-wide default assignee.
+- **Workspace**: `aztec-labs`.
+- **Team**: `Oxide` (key `OX`, id `fc5e00c7-2170-40d9-a3af-6dd357f7bffa`). Issue identifiers are `OX-<n>`.
+- **Project**: Call `mcp__linear-server__list_projects` with `team` set to `OX`. Do not select a project whose status type is `completed`. Select the project whose name and summary match the topic of the issue. If no project matches, ask the user.
+- **Labels**: Use `Infrastructure` for work on `infra/`, `aws/`, `enclave/`, `.github/workflows/`, AWS provisioning, or CI. Use `Contract Development` for work on `l1-contracts/`, `noir-projects/`, or the protocol. Do not use `Contracts`, because it has the same meaning as `Contract Development`. Use only the labels that `mcp__linear-server__list_issue_labels` returns for team `OX`. Do not create a label.
+- **Assignee**: The active user. Set `assignee` to `"me"`.
 
 ## Tool usage
 
-The Linear MCP tool to call is `mcp__linear-server__save_issue`. Notable fields:
+Call `mcp__linear-server__save_issue` to create or update an issue. Use these fields:
 
-- `assignee` (NOT `assigneeId`) accepts email, full name, display name, user ID, or the literal string `"me"`. Use email when known.
-- `priority`: `1`=Urgent, `2`=High, `3`=Medium, `4`=Low, `0`=No priority.
-- `description` is markdown — pass real newlines and Unicode characters, not shell-style escape sequences. The MCP rejects `\n`-style escapes.
-- `team`, `project`, `labels` accept names or IDs; names from this skill work directly.
+- `assignee`, not `assigneeId`. It accepts an email, a name, a user ID, or `"me"`.
+- `priority`: `1` is Urgent, `2` is High, `3` is Medium, `4` is Low, and `0` is no priority.
+- `description` is markdown. Pass real newlines and Unicode characters. Do not pass escape sequences such as `\n`.
+- `team`, `project`, and `labels` accept names or IDs.
+- `labels` replaces all the labels of an existing issue. To change one label of an existing issue, use `addLabels` or `removeLabels`.
 
-## When to use vs not use
+## When the rules do not apply
 
-Use these defaults silently when:
+Ask the user for the team and the project when the work is for a different aztec-labs team, for example Devnet or DevRel.
 
-- The user says "create a Linear issue for X" or "file a ticket" while working in the oxide repo.
-- The work being described is part of the oxide product (Oxide portal, Nitro enclave, deploy pipeline, contracts, frontends).
+## Issue description
 
-Re-query before defaulting when:
+Write the description so that a reader can start the work without a question to the author. Put these sections in this order:
 
-- The user names a different project or team explicitly.
-- The work is cross-team (e.g., a request to Devnet, DevRel, or another aztec-labs team).
-- It has been more than a few months since this skill was last updated — IDs and team membership can drift.
+1. **Context**: What the work is and where it is in the system. Link to the applicable files or modules.
+2. **Why necessary**: What breaks or stays blocked without the work, and what risk the work removes.
+3. **Recommendation**: The concrete next steps. When the user gives a ship date, state whether to do the work before that date or after it, and why.
 
-## Description-quality rubric
+When the change is one line, for example "set flag X to true", write one sentence. Do not add empty sections.
 
-Issues filed from this skill should give the reader enough context to start work without re-asking the author. Each issue body should cover, in order:
+# Implement a Linear issue
 
-1. **Context** — what this is and where it sits in the system (link to specific files or modules if relevant).
-2. **Why necessary** — what breaks or stays blocked without it; what risk it mitigates.
-3. **Recommendation** — concrete next steps. When the user has flagged a shipping deadline (e.g., "we ship in two weeks"), say explicitly whether to do the work now or defer, and why.
+Use the branch name that Linear gives for the issue. It is the `gitBranchName` field that `save_issue` and `get_issue` return, for example `mitch/ox-697-…`. Do not make a different name. Linear links the issue to the branch and to the PR through this name.
 
-Avoid generic boilerplate. If the work is genuinely a one-line task ("flip flag X to true"), say so plainly — don't pad with sections.
+While you do the work, add short comments to the issue for each important result.
 
-# Implementing Linear issues
+When you finish, write a final summary. Include these items:
 
-When implementing an issue on its own branch or in a worktree, use the branch name Linear prescribes for that issue — the `gitBranchName` field returned by `save_issue`/`get_issue` (e.g. `mitch/gk-697-…`). Don't invent a name; the prescribed one is what Linear autolinks to the issue and the eventual PR.
-
-When asked to implement a Linear issue, keep the issue updated with high value, concise comments as you work.
-
-When you've finished work, include a final summary of how you left the state on the branch, and if you believe the issue can be closed, and a brief description of the follow on issues that ought to be created.
+- The state of the branch.
+- Whether the issue is ready to close.
+- A short description of each follow-up issue to create.

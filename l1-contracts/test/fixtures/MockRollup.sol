@@ -1,30 +1,34 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
-
-import {CheckpointLog} from "@aztec/core/interfaces/IRollup.sol";
+import {IFeeJuicePortal} from "@aztec/core/interfaces/IFeeJuicePortal.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
-import {FeeHeader} from "@aztec/core/libraries/compressed-data/fees/FeeStructs.sol";
-import {Epoch, Slot} from "@aztec/shared/libraries/TimeMath.sol";
+import {Errors} from "@aztec/core/libraries/Errors.sol";
+import {Epoch} from "@aztec/shared/libraries/TimeMath.sol";
+import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 
 contract MockRollup {
   mapping(uint256 checkpointNumber => bytes32 archiveRoot) internal archives;
-  mapping(uint256 checkpointNumber => bytes32 outHash) internal outHashes;
   mapping(uint256 checkpointNumber => uint256 epoch) internal epochs;
   uint256 internal provenCheckpointNumber;
   uint256 internal pendingCheckpointNumber;
-  mapping(uint256 epoch => mapping(uint256 length => mapping(address prover => bool))) internal hasSubmitted;
+  mapping(uint256 checkpointNumber => uint256 encodedProverId) internal firstProvenBy;
   IInbox internal inbox;
   IOutbox internal outbox;
+  IERC20 internal feeAsset;
+  IFeeJuicePortal internal feeAssetPortal;
+  uint256 public constant ROUNDABOUT_SIZE = 65;
 
   function setArchive(uint256 _checkpointNumber, bytes32 _archiveRoot) external {
     archives[_checkpointNumber] = _archiveRoot;
   }
 
-  function setCheckpoint(uint256 _checkpointNumber, bytes32 _archiveRoot, uint256 _epoch, bytes32 _outHash) external {
+  function setCheckpoint(uint256 _checkpointNumber, bytes32 _archiveRoot, uint256 _epoch) external {
     archives[_checkpointNumber] = _archiveRoot;
     epochs[_checkpointNumber] = _epoch;
-    outHashes[_checkpointNumber] = _outHash;
+    if (_checkpointNumber > pendingCheckpointNumber) {
+      pendingCheckpointNumber = _checkpointNumber;
+    }
   }
 
   function setProvenCheckpointNumber(uint256 _checkpointNumber) external {
@@ -43,12 +47,31 @@ contract MockRollup {
     return pendingCheckpointNumber;
   }
 
-  function setHasSubmitted(uint256 _epoch, uint256 _length, address _prover, bool _submitted) external {
-    hasSubmitted[_epoch][_length][_prover] = _submitted;
+  function proveRange(uint256 _start, uint256 _end, address _prover) external {
+    _proveRange(_start, _end, _prover);
   }
 
-  function getHasSubmitted(Epoch _epoch, uint256 _length, address _prover) external view returns (bool) {
-    return hasSubmitted[Epoch.unwrap(_epoch)][_length][_prover];
+  function getFirstProvenBy(uint256 _checkpointNumber) external view returns (address) {
+    uint256 proven = provenCheckpointNumber;
+    require(
+      0 < _checkpointNumber && _checkpointNumber <= proven,
+      Errors.Rollup__CheckpointNotProven(proven, _checkpointNumber)
+    );
+    for (uint256 i = _checkpointNumber; i <= proven; i++) {
+      uint256 encodedProverId = firstProvenBy[i];
+      if (encodedProverId != 0) {
+        return address(uint160(encodedProverId));
+      }
+    }
+    revert Errors.Rollup__CheckpointNotProven(proven, _checkpointNumber);
+  }
+
+  function _proveRange(uint256 _start, uint256 _end, address _prover) internal {
+    require(_start <= _end && _start <= provenCheckpointNumber + 1, "MockRollup: proof leaves a gap");
+    if (_end > provenCheckpointNumber) {
+      provenCheckpointNumber = _end;
+      firstProvenBy[_end] = uint256(uint160(_prover)) | (1 << 160);
+    }
   }
 
   function setInbox(IInbox _inbox) external {
@@ -67,11 +90,26 @@ contract MockRollup {
     return outbox;
   }
 
+  function setFeeAsset(IERC20 _feeAsset) external {
+    feeAsset = _feeAsset;
+  }
+
+  function getFeeAsset() external view returns (IERC20) {
+    return feeAsset;
+  }
+
+  function setFeeAssetPortal(IFeeJuicePortal _feeAssetPortal) external {
+    feeAssetPortal = _feeAssetPortal;
+  }
+
+  function getFeeAssetPortal() external view returns (IFeeJuicePortal) {
+    return feeAssetPortal;
+  }
+
   function getVersion() external pure returns (uint256) {
     return 7;
   }
 
-  // The real Inbox refuses messages until the rollup reports a nonzero mana target.
   function getManaTarget() external pure returns (uint256) {
     return 1;
   }
@@ -81,19 +119,11 @@ contract MockRollup {
   }
 
   function getEpochForCheckpoint(uint256 _checkpointNumber) external view returns (Epoch) {
+    uint256 upperLimit = _checkpointNumber + ROUNDABOUT_SIZE;
+    require(
+      _checkpointNumber <= pendingCheckpointNumber && pendingCheckpointNumber < upperLimit,
+      Errors.Rollup__UnavailableTempCheckpointLog(_checkpointNumber, pendingCheckpointNumber, upperLimit)
+    );
     return Epoch.wrap(epochs[_checkpointNumber]);
-  }
-
-  function getCheckpoint(uint256 _checkpointNumber) external view returns (CheckpointLog memory) {
-    return CheckpointLog({
-      archive: archives[_checkpointNumber],
-      headerHash: bytes32(0),
-      blobCommitmentsHash: bytes32(0),
-      outHash: outHashes[_checkpointNumber],
-      attestationsHash: bytes32(0),
-      payloadDigest: bytes32(0),
-      slotNumber: Slot.wrap(0),
-      feeHeader: FeeHeader({excessMana: 0, manaUsed: 0, ethPerFeeAsset: 0, congestionCost: 0, proverCost: 0})
-    });
   }
 }

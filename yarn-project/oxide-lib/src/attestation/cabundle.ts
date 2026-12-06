@@ -1,5 +1,5 @@
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { keccak256 } from '@aztec/foundation/crypto/keccak';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { keccak256 } from '@aztec-labs/foundation/crypto/keccak';
 
 import { parseCoseSign1, parseNitroPayload } from './nitro_attestation/parsers.js';
 
@@ -12,6 +12,8 @@ export interface CertStagingEntry {
   /** `keccak256` of the parent cert in the chain. The parent must already be in the cert manager
    *  — either pre-pinned (the root) or staged by an earlier `verifyTeeCACert` call. */
   parentCertHash: Buffer32;
+  /** `keccak256(cert)` — this cert's key in the cert manager's verified cache. */
+  certHash: Buffer32;
 }
 
 /** Result of {@link getCertStagingEntries}. Caller stages `ca` in order with `verifyTeeCACert`,
@@ -25,7 +27,7 @@ export interface CertStagingEntries {
    *  — its `parentCertHash` is `keccak256(last cabundle entry)`, so the last intermediate must
    *  be in the cert manager first or the call will revert with `parent cert unverified`. */
   client: CertStagingEntry;
-  /** `keccak256(client.cert)` — pass to `portal.verifyTeeAttestationSig` to bind the staged COSE
+  /** `keccak256(client.cert)` — pass to `teeRegistry.verifyTeeAttestationSig` to bind the staged COSE
    *  signature to this specific leaf. Same value `verifyTeeClientCert` returns on-chain. */
   leafCertHash: Buffer32;
 }
@@ -46,9 +48,9 @@ export interface CertStagingEntries {
  * ```ts
  * const { ca, client } = getCertStagingEntries(attestation);
  * for (const { cert, parentCertHash } of ca) {
- *   await portal.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true });
+ *   await teeRegistry.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true });
  * }
- * await portal.verifyTeeClientCert(client.cert, client.parentCertHash, { waitForReceipt: true });
+ * await teeRegistry.verifyTeeClientCert(client.cert, client.parentCertHash, { waitForReceipt: true });
  * ```
  */
 export function getCertStagingEntries(attestation: Buffer): CertStagingEntries {
@@ -62,12 +64,14 @@ export function getCertStagingEntries(attestation: Buffer): CertStagingEntries {
     ca.push({
       cert: caBundle[i],
       parentCertHash: Buffer32.fromBuffer(keccak256(caBundle[i - 1])),
+      certHash: Buffer32.fromBuffer(keccak256(caBundle[i])),
     });
   }
   const leafCertHash = Buffer32.fromBuffer(keccak256(leafCert));
   const client: CertStagingEntry = {
     cert: leafCert,
     parentCertHash: Buffer32.fromBuffer(keccak256(caBundle[caBundle.length - 1])),
+    certHash: leafCertHash,
   };
   return { ca, client, leafCertHash };
 }

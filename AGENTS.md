@@ -1,0 +1,113 @@
+# Oxide
+
+## Design documentation
+
+The index for design documentation is [engineering-design-docs/README.md](./engineering-design-docs/README.md).
+For design tasks, use the index to select the applicable document, then read only the applicable sections.
+For implementation tasks, read the code, not the design documents, unless the plan or task cites a document.
+The code is authoritative. When a design document conflicts with the code, follow the code and report the mismatch.
+After a context compaction, use your compaction summary first. If you need a detail again, re-read only the applicable section, not the whole document.
+When you add, remove, or rename a design document, update the index in the same change.
+When you change the headings of a document that has a table of contents, update its table of contents in the same change.
+
+## Agent guidance
+
+Treat `AGENTS.md` as the canonical guidance file. Update it instead of `CLAUDE.md`.
+
+## Workflow rule
+
+Keep the documentation in engineering-design-docs in sync with code.
+This applies only to conceptual changes - don't modify the docs because of implementation details.
+Write `trust_model.md` at a high level. State behavior and guarantees. Do not name functions, addresses, or call sequences unless the concept needs them.
+
+## Linear issues
+
+Before you start work on a change, search Linear for an open issue that matches the work. If no issue matches, create one before you start the work. Use the `linear-issues` skill for the team, the project, and the labels.
+
+## Development commands
+
+Use the narrowest command that covers the changed layer. Run full `./bootstrap.sh` only when cross-layer generated outputs are required.
+
+- All dependencies: `./bootstrap.sh deps`.
+- L1 dependencies: `./l1-contracts/bootstrap.sh deps`.
+- L1 generated verifiers: `./l1-contracts/bootstrap.sh generate`.
+- L1 build or test: `./l1-contracts/bootstrap.sh build` or `./l1-contracts/bootstrap.sh test`.
+- L1 lint: `./l1-contracts/bootstrap.sh lint`.
+- Noir build: `./noir-projects/bootstrap.sh <package>...`.
+- Noir pins: `./bootstrap.sh` re-pins the packages that `noir-projects/pin.sh` lists. Commit `noir-projects/pinned-noir-artifacts.tar.gz` and `.json` with the change. A PR that moves a class id or a refund circuit's vk needs the `noir-pin-breaking` label. See `noir-projects/README.md`.
+- TypeScript build or test: `(cd yarn-project && yarn workspace <package-name> run build)`; replace `build` with `test`.
+- TypeScript lint: `./bootstrap.sh lint <package-dir>...`; omit package directories for full lint.
+- TypeScript e2e: `(cd yarn-project && yarn workspace @oxide/end-to-end run test:e2e <suite>)`, where `<suite>` is a test path pattern such as `e2e_oxide_portal/withdraw_flows`. Each suite starts its own anvil and Aztec node.
+
+Do not symlink dependencies, submodules, generated files, or build outputs between worktrees.
+
+## Aztec toolchain
+
+Build, test, and deploy scripts use the aztec-up release pinned in `aztec-toolchain.sh` and call only its prefixed binaries (`aztec`, `aztec-nargo`, `aztec-bb`, `aztec-txe`, `aztec-forge`, `aztec-cast`, `aztec-anvil`). Install with `aztec-up install <version> && aztec-up use <version>`.
+
+The deployer (`deployer/`) is the exception for `cast` and `anvil`: it calls the unprefixed binaries of the Foundry release that every deploy workflow installs with `foundry-rs/foundry-toolchain`. `deployer/src/test/test_workflow_pins.ts` makes sure that all workflows pin the same release. Do not mix the two toolchains in the deployer.
+
+## GitHub workflows
+
+All new GitHub workflows must use only pinned GitHub Actions: `uses: owner/repo@<full commit SHA> # vX.Y.Z`.
+
+## Solidity comments
+
+Do not write comments in Solidity files. `./l1-contracts/bootstrap.sh lint` fails on a comment that is not in the license header before `pragma` and that no tool reads. Only humans can write code comments on solidity files, agents shouldn't.
+
+## Forge environment variables
+
+Calling the `setEnv` cheatcode is banned. Forge runs tests in parallel and they share one process environment, so a write in one test changes what another test reads at the same time.
+
+Outside tests, read the environment only through `OxideScript`, so tests can fake it with `test/helpers/FakeEnv.sol`. Tests can read the environment directly, because only `setEnv` writes it. `./l1-contracts/bootstrap.sh lint` enforces these rules.
+
+## Bindings-free client modules
+
+Some `@oxide/oxide-client` modules do not use the generated bindings (`@oxide/noir-contracts.js`), so external clients, for example the zk.money wallet, can import them without building the bindings.
+
+- Do not import the bindings, or a module that does, into a bindings-free module. Type each contract handle structurally, as a slice of the bindings with only the methods the module calls.
+- Do not delete a bindings-free module or merge it into one that needs the bindings. Update it alongside any contract rename or move that changes a call.
+
+## Enclave code in oxide-lib-tee
+
+`@oxide/oxide-lib-tee` holds only the code that the enclave imports. The enclave image includes it, so each change to it changes the enclave PCR0.
+
+- Add a module to `oxide-lib-tee` only if `@oxide/tee-enclave` imports it. Put all other shared code in `@oxide/oxide-lib`.
+- Keep tests and test helpers in `oxide-lib`, not in `oxide-lib-tee`.
+- `oxide-lib` re-exports each `oxide-lib-tee` module at the same path. When you add a module to `oxide-lib-tee`, add its re-export to `oxide-lib`.
+
+## Note size
+
+The L2 token contract must enforce a maximum note size at or below every withdrawal and refund limit (per-tx, daily, or global), because a frozen portal refunds only whole notes.
+
+## Documentation style
+
+Use ASD-STE100 (Simplified Technical English).
+This applies to both markdown docs and code docs.
+
+## Markdown style
+
+Markdown is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the editor handles soft-wrap.
+
+## Validation
+
+### During implementation
+
+Run focused builds and tests for changed behavior.
+If a pull, rebase, or new worktree changed `yarn-project/`, `noir-projects/`, or `l1-contracts/`, run `./bootstrap.sh` before you trust `tsc` or lint results.
+
+### Before pushing code changes
+
+Run `./bootstrap.sh format --check`.
+For TypeScript changes, run `./bootstrap.sh lint <package-dir>...` for every changed package.
+For Solidity changes, run `./l1-contracts/bootstrap.sh lint`.
+
+### Before final handoff
+
+Run full `./bootstrap.sh lint` when TypeScript changes cross workspace boundaries, shared exports, configuration, or generated outputs.
+
+## Pull requests: open as drafts
+
+`gh pr create` MUST include `--draft`. Only mark a PR ready for review when the user explicitly asks to.
+
+Ask the user before you apply the `ci-draft` label to a draft PR, because the label starts CI on the draft. Apply it with `gh pr edit --add-label ci-draft` only after the user explicitly agrees.

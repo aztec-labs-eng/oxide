@@ -1,5 +1,4 @@
-import { setupContext } from '../lib/setup.js';
-import { syncUnclaimedDeposits } from '../lib/sync_unclaimed_deposits.js';
+import { setupContext } from '@oxide/deploy-lib/setup.js';
 
 async function main() {
   const alias = process.argv[2];
@@ -8,10 +7,9 @@ async function main() {
   }
 
   const ctx = await setupContext({ aliases: [alias], l2Token: true });
-  await syncUnclaimedDeposits(ctx, alias);
   const account = ctx.accounts[alias];
 
-  const { result } = await ctx.l2Token.methods.balance_of_private(account.address).simulate({ from: account.address });
+  const { result } = await ctx.l2Token.methods.balance_of(account.address).simulate({ from: account.address });
   console.log(`${alias} (${account.address.toString()}): ${result}`);
 }
 

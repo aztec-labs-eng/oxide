@@ -1,0 +1,23 @@
+resource "contract" "frozenNotesVerifier" {
+  artifact = "../../../dist/l1_contracts/artifacts/FrozenNotesRefundVerifier.sol/HonkVerifier.json"
+  source = "src/generated/FrozenNotesRefundVerifier.sol"
+  name = "HonkVerifier"
+  salt = derive
+  args = []
+}
+
+resource "contract" "frozenDepositsVerifier" {
+  artifact = "../../../dist/l1_contracts/artifacts/FrozenDepositsRefundVerifier.sol/HonkVerifier.json"
+  source = "src/generated/FrozenDepositsRefundVerifier.sol"
+  name = "HonkVerifier"
+  salt = derive
+  args = []
+}
+
+resource "contract" "unprocessedDepositVerifier" {
+  artifact = "../../../dist/l1_contracts/artifacts/UnprocessedDepositRefundVerifier.sol/HonkVerifier.json"
+  source = "src/generated/UnprocessedDepositRefundVerifier.sol"
+  name = "HonkVerifier"
+  salt = derive
+  args = []
+}

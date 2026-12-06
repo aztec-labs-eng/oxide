@@ -1,0 +1,381 @@
+name: Deploy Oxide
+run-name: Deploy Oxide / ${{ inputs.environment }} / ${{ inputs.unit_tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub deployment environment
+        required: true
+        type: environment
+      unit_tag:
+        description: Shared tag for default unit IDs (1-15 lowercase DNS characters), for example sky-v3
+        required: true
+        type: string
+      bridges:
+        description: The bridge keys of the root as key or key=bridge-id, separated by commas; each bridge defaults to brg-<key>-<unit_tag>
+        required: true
+        type: string
+      bridge_factory_id:
+        description: Optional bridge factory ID override; defaults to bfc-<unit_tag>. The run deploys its bridges from it.
+        required: false
+        type: string
+      fleet_id:
+        description: Optional fleet ID override; defaults to flt-<unit_tag>
+        required: false
+        type: string
+      deployment_id:
+        description: Optional entry ID override; defaults to dep-<unit_tag>
+        required: false
+        type: string
+      publication:
+        description: All modes deploy units; plan stops before entry publication
+        required: true
+        default: plan
+        type: choice
+        options: [plan, entry, manifest]
+      version_bump:
+        description: Version increment when publishing a new manifest entry
+        required: true
+        default: patch
+        type: choice
+        options: [patch, minor]
+  workflow_call:
+    inputs:
+      environment:
+        description: GitHub deployment environment
+        required: true
+        type: string
+      unit_tag:
+        description: Shared tag for default unit IDs (1-15 lowercase DNS characters), for example sky-v3
+        required: true
+        type: string
+      bridges:
+        description: The bridge keys of the root as key or key=bridge-id, separated by commas; each bridge defaults to brg-<key>-<unit_tag>
+        required: true
+        type: string
+      bridge_factory_id:
+        description: Optional bridge factory ID override; defaults to bfc-<unit_tag>. The run deploys its bridges from it.
+        required: false
+        type: string
+      fleet_id:
+        description: Optional fleet ID override; defaults to flt-<unit_tag>
+        required: false
+        type: string
+      deployment_id:
+        description: Optional entry ID override; defaults to dep-<unit_tag>
+        required: false
+        type: string
+      publication:
+        description: All modes deploy units; plan stops before entry publication
+        required: true
+        type: string
+      version_bump:
+        description: Version increment when publishing a new manifest entry
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-oxide-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Validate deployment request
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 5
+    outputs:
+      selection: ${{ steps.request.outputs.selection }}
+      rollup_version: ${{ steps.request.outputs.rollup_version }}
+      major_version: ${{ steps.request.outputs.major_version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+      - name: Check deployment request
+        id: request
+        env:
+          TARGET_ENVIRONMENT: ${{ inputs.environment }}
+          UNIT_TAG: ${{ inputs.unit_tag }}
+          BRIDGES: ${{ inputs.bridges }}
+          BRIDGE_FACTORY_ID: ${{ inputs.bridge_factory_id || format('bfc-{0}', inputs.unit_tag) }}
+          FLEET_ID: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
+          DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
+          PUBLICATION: ${{ inputs.publication }}
+          MAJOR_VERSION: ${{ vars.OXIDE_MAJOR_VERSION || '1' }}
+          VERSION_BUMP: ${{ inputs.version_bump }}
+          DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          DEPLOY_AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          set -euo pipefail
+          [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]]
+          [[ $UNIT_TAG =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#UNIT_TAG} -le 15 ]]
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          profile="environments/profiles/$TARGET_ENVIRONMENT.json"
+          account_id=$(jq -er .accountId "$profile")
+          [[ $DEPLOY_ROLE_ARN == arn:aws:iam::"$account_id":role/?* && $DEPLOY_ROLE_ARN != *REPLACE_WITH* ]]
+          [[ $DEPLOY_AWS_REGION == "$(jq -er .region "$profile")" ]]
+          shared_seeds=$(jq -r '.sharedSeeds // false' "$profile")
+          seed_of() { if [[ $shared_seeds == true ]]; then printf '%s' "${1%-*}"; else printf '%s' "$1"; fi; }
+          factory_seed="environments/deployments/seeds/$TARGET_ENVIRONMENT/bridge-factories/$(seed_of "$BRIDGE_FACTORY_ID").json"
+          [[ -f $factory_seed ]]
+          unit_ids=("$BRIDGE_FACTORY_ID" "$FLEET_ID" "$DEPLOYMENT_ID")
+          bridge_pairs=()
+          declare -A bridge_keys=()
+          IFS=',' read -ra entries <<< "$BRIDGES"
+          for entry in "${entries[@]}"; do
+            [[ -n $entry ]] || continue
+            [[ $entry =~ ^([a-z0-9]{1,12})(=(.+))?$ ]] || { echo "Invalid bridge: $entry" >&2; exit 1; }
+            key=${BASH_REMATCH[1]}
+            id=${BASH_REMATCH[3]:-brg-${BASH_REMATCH[1]}-$UNIT_TAG}
+            [[ -z ${bridge_keys[$key]+x} ]] || { echo "Duplicate bridge key: $key" >&2; exit 1; }
+            bridge_keys[$key]=1
+            [[ -f "environments/deployments/seeds/$TARGET_ENVIRONMENT/bridges/$(seed_of "$id").json" ]]
+            bridge_pairs+=("$key=$id")
+            unit_ids+=("$id")
+          done
+          [[ ${#bridge_pairs[@]} -gt 0 ]] || { echo 'The root needs a bridge' >&2; exit 1; }
+          declare -A seen_unit_ids=()
+          for id in "${unit_ids[@]}"; do
+            [[ $id =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ && ${#id} -le 32 ]] || { echo "Invalid unit ID: $id" >&2; exit 1; }
+            [[ -z ${seen_unit_ids[$id]+x} ]] || { echo "Duplicate unit ID: $id" >&2; exit 1; }
+            seen_unit_ids[$id]=1
+          done
+          [[ $PUBLICATION == plan || $PUBLICATION == entry || $PUBLICATION == manifest ]]
+          [[ $MAJOR_VERSION =~ ^[1-9][0-9]*$ && ($VERSION_BUMP == patch || $VERSION_BUMP == minor) ]]
+          pairs_json() { printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0) | split("=") | {key: .[0], value: .[1]}) | from_entries'; }
+          selection=$(jq -cn --arg environment "$TARGET_ENVIRONMENT" --arg factory "$BRIDGE_FACTORY_ID" \
+            --argjson bridges "$(pairs_json "${bridge_pairs[@]}")" \
+            '{environment: $environment, bridgeFactory: $factory, bridges: $bridges}')
+          {
+            echo "selection=$selection"
+            echo "rollup_version=$(jq -er .deployment.rollupVersion "$factory_seed")"
+            echo "major_version=$MAJOR_VERSION"
+          } >> "$GITHUB_OUTPUT"
+          echo "Deployment: $DEPLOYMENT_ID; source: $GITHUB_SHA; selection: $selection" >> "$GITHUB_STEP_SUMMARY"
+
+  registrar_image:
+    name: Build and publish registrar image
+    needs: preflight
+    uses: ./.github/workflows/tee-services.yml
+    with:
+      environment: ${{ inputs.environment }}
+      service: registrar
+
+  router_image:
+    name: Build and publish router image
+    needs: preflight
+    uses: ./.github/workflows/tee-services.yml
+    with:
+      environment: ${{ inputs.environment }}
+      service: router
+
+  host_release:
+    name: Build and publish TEE host release
+    needs: preflight
+    uses: ./.github/workflows/tee-release.yml
+    with:
+      environment: ${{ inputs.environment }}
+
+  root:
+    name: Deploy the L1 root
+    # The references of the records that this run published from the completed root.
+    outputs:
+      bridge_factory_ref: ${{ steps.records.outputs.bridge_factory_ref }}
+      bridge_refs: ${{ steps.records.outputs.bridge_refs }}
+    needs: [preflight, host_release]
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 360
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
+      ROOT_OUTPUT_DIR: dist/deployment/${{ inputs.environment }}/${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
+      ROOT_SELECTION: ${{ needs.preflight.outputs.selection }}
+      ROLLUP_VERSION: ${{ needs.preflight.outputs.rollup_version }}
+      HOST_RELEASE_REFERENCE: ${{ needs.host_release.outputs.ref }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.22.1'
+      - uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1.9.1
+        with:
+          version: v1.7.1
+      - name: Select the AWS region of the environment
+        run: |
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 21600
+      - name: Install deployment tools
+        uses: ./.github/actions/setup-deployment-tools
+        with:
+          install-mode: full
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+      - name: Load deployment settings
+        run: |
+          node deployer/dist/cli.js load_aws_params --github-env RELEASE_BUCKET PORTAL_OWNER \
+            ETHERPLAN_DEPLOYERS=L1_DEPLOYERS ETHERPLAN_MAX_SPEND_WEI=DEPLOYMENT_MAX_SPEND_WEI \
+            L1_RPC_URL ETH_RPC_URL=L1_RPC_URL ETH_VERIFICATION_RPC_URL=L1_VERIFICATION_RPC_URL AZTEC_NODE_API_KEY
+      - name: Select the factory's L2
+        run: node deployer/dist/cli.js select_l2 --github-env --rollup-version "$ROLLUP_VERSION"
+      - name: Restore Aztec toolchain
+        uses: ./.github/actions/setup-aztec-toolchain
+        with:
+          install-node: "false"
+      - name: Set up L1 dependencies
+        uses: ./.github/actions/setup-l1-dependencies
+      - name: Restore compiled Noir artifacts
+        id: noir-build-cache
+        uses: ./.github/actions/restore-noir-build-cache
+        with:
+          save: "false"
+      - name: Build selected contracts
+        env:
+          NOIR_BUILD_CACHE_HIT: ${{ steps.noir-build-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$ROOT_OUTPUT_DIR"
+          jq -e . <<< "$ROOT_SELECTION" > "$ROOT_OUTPUT_DIR/selection.json"
+          corepack yarn deploy build_refund_verifiers
+          corepack yarn deploy build_bridge_l1_contracts --refund-verifiers
+          corepack yarn deploy build_l2_token
+      - name: Predict bindings and publish locked L2 tokens
+        run: |
+          set -euo pipefail
+          source deployer/bash/shared/load_deploy_env.sh AZTEC_DEPLOYER_SECRET=L2_DEPLOYER_SECRET
+          corepack yarn deploy publish_root_l2 "$ROOT_OUTPUT_DIR/selection.json" "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
+      - name: Prepare bindings and root inputs
+        run: |
+          set -euo pipefail
+          corepack yarn deploy prepare_root "$ROOT_OUTPUT_DIR/selection.json" "$ROOT_OUTPUT_DIR/l2-results.json" \
+            "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
+      - name: Plan, recheck L2 evidence and apply the root
+        run: |
+          set -euo pipefail
+          workspace=$TARGET_ENVIRONMENT
+          corepack yarn deploy run_deployment_root plan "$TARGET_ENVIRONMENT" "$ROOT_OUTPUT_DIR/inputs.json"
+          cp "etherplan/deployment/.etherplan/$workspace/plan.json" "$ROOT_OUTPUT_DIR/deployment-plan.json"
+          # A saved plan can outlive an L2 checkpoint. Recheck the live token instances and locks before signing it.
+          corepack yarn deploy prepare_root_inputs "$ROOT_OUTPUT_DIR/selection.json" "$ROOT_OUTPUT_DIR/bindings.json" \
+            "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
+          source deployer/bash/shared/load_deploy_env.sh DEPLOYER_PRIVATE_KEY=L1_DEPLOYER_PRIVATE_KEY \
+            PORTAL_OWNER_KEYSTORE_JSON PORTAL_OWNER_KEYSTORE_PASSWORD
+          corepack yarn deploy run_deployment_root apply "$TARGET_ENVIRONMENT" "$ROOT_OUTPUT_DIR/inputs.json"
+      # Publication reads the settled owner-call results from the same root state.
+      - name: Publish the records of the root
+        id: records
+        run: |
+          set -euo pipefail
+          corepack yarn deploy publish_root_records "$ROOT_OUTPUT_DIR/inputs.json" \
+            "$ROOT_OUTPUT_DIR/deployment-plan.json" "$ROOT_OUTPUT_DIR" "$RELEASE_BUCKET"
+          jq -r 'to_entries[] | "\(.key)=\(.value | tojson)"' "$ROOT_OUTPUT_DIR/record-refs.json" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: deployment-root-${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}-${{ github.run_id }}
+          path: |
+            ${{ env.ROOT_OUTPUT_DIR }}
+            etherplan/deployment/.etherplan/${{ inputs.environment }}/plan.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+
+  fleet_platform:
+    name: Provision TEE platform
+    needs: preflight
+    uses: ./.github/workflows/tee-infra.yml
+    with:
+      environment: ${{ inputs.environment }}
+      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
+      stage: platform
+
+  fleet_provision:
+    name: Provision TEE fleet
+    if: >-
+      ${{ !cancelled() && needs.fleet_platform.result == 'success' && needs.root.result == 'success' && needs.root.outputs.bridge_factory_ref != '' &&
+          needs.host_release.result == 'success' && needs.registrar_image.result == 'success' && needs.router_image.result == 'success' }}
+    needs: [fleet_platform, root, host_release, registrar_image, router_image]
+    uses: ./.github/workflows/tee-infra.yml
+    with:
+      environment: ${{ inputs.environment }}
+      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
+      bridge_factory_reference: ${{ needs.root.outputs.bridge_factory_ref }}
+      host_reference: ${{ needs.host_release.outputs.ref }}
+      registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
+      router_reference: ${{ needs.router_image.outputs.router_ref }}
+      stage: activate
+
+  fleet_verify:
+    name: Verify and publish TEE fleet
+    if: ${{ !cancelled() && needs.fleet_provision.result == 'success' }}
+    needs: [root, fleet_provision, host_release, registrar_image, router_image]
+    uses: ./.github/workflows/tee-infra.yml
+    with:
+      environment: ${{ inputs.environment }}
+      fleet_id: ${{ inputs.fleet_id || format('flt-{0}', inputs.unit_tag) }}
+      bridge_factory_reference: ${{ needs.root.outputs.bridge_factory_ref }}
+      host_reference: ${{ needs.host_release.outputs.ref }}
+      registrar_reference: ${{ needs.registrar_image.outputs.registrar_ref }}
+      router_reference: ${{ needs.router_image.outputs.router_ref }}
+      stage: verify-publish
+
+  compose:
+    name: Compose and publish deployment
+    if: >-
+      ${{ !cancelled() && needs.root.result == 'success' && needs.root.outputs.bridge_refs != '' &&
+          needs.fleet_verify.result == 'success' }}
+    needs: [preflight, root, fleet_verify]
+    uses: ./.github/workflows/deployment-compose.yml
+    with:
+      environment: ${{ inputs.environment }}
+      publication: ${{ inputs.publication }}
+      deployment_id: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
+      deployment_type: oxide-bridge
+      bridge_references: ${{ needs.root.outputs.bridge_refs }}
+      fleet_reference: ${{ needs.fleet_verify.outputs.ref }}
+      major_version: ${{ needs.preflight.outputs.major_version }}
+      version_bump: ${{ inputs.version_bump }}
+
+  report:
+    name: Save deployment run report
+    if: always()
+    needs: [preflight, root, host_release, registrar_image, router_image, fleet_platform, fleet_provision, fleet_verify, compose]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+      UNIT_TAG: ${{ inputs.unit_tag }}
+      DEPLOYMENT_ID: ${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}
+      ROOT_SELECTION: ${{ needs.preflight.outputs.selection }}
+      JOB_RESULTS: ${{ toJSON(needs) }}
+    steps:
+      - name: Save public run report
+        run: |
+          set -euo pipefail
+          mkdir -p dist/deploy-oxide
+          jq -n --arg runUrl "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --arg sourceCommit "$GITHUB_SHA" --arg environment "$TARGET_ENVIRONMENT" \
+            --arg unitTag "$UNIT_TAG" --arg deploymentId "$DEPLOYMENT_ID" \
+            --arg selection "$ROOT_SELECTION" --argjson jobs "$JOB_RESULTS" \
+            '{runUrl: $runUrl, sourceCommit: $sourceCommit, environment: $environment,
+              unitTag: $unitTag, deploymentType: "oxide-bridge", deploymentId: $deploymentId,
+              selection: (if $selection == "" then null else ($selection | fromjson) end), jobs: $jobs}' \
+            > dist/deploy-oxide/run-report.json
+          cat dist/deploy-oxide/run-report.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: deploy-oxide-report-${{ github.run_id }}
+          path: dist/deploy-oxide/run-report.json
+          if-no-files-found: error

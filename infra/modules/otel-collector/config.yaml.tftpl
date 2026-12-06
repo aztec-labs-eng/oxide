@@ -1,0 +1,309 @@
+# OpenTelemetry Collector configuration, rendered by Terraform into the task definition's OTEL_CONFIG
+# environment variable (the container runs with --config=env:OTEL_CONFIG). Config changes are Terraform
+# diffs; the image itself is upstream and unmodified.
+#
+# Validated against otel/opentelemetry-collector-contrib:0.156.0 (`validate --config=env:OTEL_CONFIG`).
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:${otlp_port}
+  # Self-scrape of the collector's own Prometheus endpoint (see service.telemetry below). Only the
+  # heartbeat survives the filter; see the metrics/internal pipeline.
+  prometheus/internal:
+    config:
+      scrape_configs:
+        - job_name: oxide-otel-collector
+          scrape_interval: 60s
+          static_configs:
+            - targets: ["127.0.0.1:8888"]
+%{ if global_enabled ~}
+  # YACE serves cached values; 60s keeps series inside the Prometheus staleness window.
+  # aws_*_info series carry every resource tag, so they are dropped.
+  prometheus/aws:
+    config:
+      scrape_configs:
+        - job_name: aws-cloudwatch
+          scrape_interval: 60s
+          static_configs:
+            - targets: ["127.0.0.1:${aws_metrics_port}"]
+          metric_relabel_configs:
+            - source_labels: [__name__]
+              regex: aws_.+_info
+              action: drop
+%{ endif ~}
+
+processors:
+  # Sized against the 512 MiB Fargate task: refuse new data before the task is OOM-killed.
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 400
+    spike_limit_mib: 80
+  # The collector inserts the environment and the version only when the producer omits them: awsemf
+  # silently skips metric extraction when a declared dimension is missing. A runtime generation's
+  # resolver services send `<env>-<generation>` as the environment, which their alarms select.
+  # `deployment.environment.name` is the key @oxide/telemetry allowlists.
+  resource/env:
+    attributes:
+      - key: deployment.environment.name
+        value: ${env_name}
+        action: insert
+      - key: service.version
+        value: unknown
+        action: insert
+  # CloudWatch EMF only accepts its fixed unit vocabulary. awsemf translates the plain UCUM units the
+  # registry uses (s, ms, By); the {annotation} units are dimensionless counts, which this rewrites to
+  # Count so CloudWatch does not reject the document.
+  transform/units:
+    error_mode: ignore
+    metric_statements:
+      - context: metric
+        statements:
+          - set(unit, "Count") where IsMatch(unit, "^\\{.*\\}$")
+  # Drop every internal metric except the heartbeat. The full internal catalogue is not shipped:
+  # export-failure counters travel through the exporter they measure, and every series costs money.
+  filter/heartbeat:
+    error_mode: ignore
+    metrics:
+      metric:
+        - name != "${heartbeat_metric}"
+  batch: {}
+%{ if global_enabled }
+  # Global metrics keep their original units; CloudWatch normalization stays in metrics/app.
+  resource/global:
+    attributes:
+      - key: project
+        value: oxide
+        action: upsert
+      - key: cloud.provider
+        value: aws
+        action: insert
+      - key: cloud.account.id
+        value: "${account_id}"
+        action: insert
+      - key: cloud.region
+        value: ${region}
+        action: insert
+  # Fallbacks for verified deployment roles. Preserve producer-supplied platform identity.
+  # Update this mapping if a service moves platforms; leave unknown/local services unset.
+  transform/cloud_platform:
+    error_mode: ignore
+    metric_statements:
+      - context: resource
+        statements:
+          - >-
+            set(attributes["cloud.platform"], "aws_ecs")
+            where attributes["cloud.platform"] == nil
+            and (attributes["service.name"] == "oxide-tee-router"
+              or attributes["service.name"] == "oxide-tee-registrar")
+          - >-
+            set(attributes["cloud.platform"], "aws_lambda")
+            where attributes["cloud.platform"] == nil
+            and (attributes["service.name"] == "oxide-l1-observer"
+              or attributes["service.name"] == "oxide-resolver-gateway")
+          - >-
+            set(attributes["cloud.platform"], "aws_ec2")
+            where attributes["cloud.platform"] == nil
+            and attributes["service.name"] == "oxide-relayer"
+  # Producers export delta temporality for CloudWatch EMF. Prometheus ingests only cumulative sums and
+  # histograms, so the global copy is converted here. One task per env holds all running totals; a task
+  # replacement resets them, which Prometheus treats as a counter reset.
+  deltatocumulative/global:
+    max_stale: 10m
+    max_streams: 10000
+  batch/global:
+    timeout: 5s
+    send_batch_size: 1024
+    send_batch_max_size: 1024
+  batch/logs:
+    timeout: 5s
+    send_batch_size: 512
+    send_batch_max_size: 512
+%{ endif }
+
+exporters:
+%{ if global_enabled }
+  otlphttp/global:
+    endpoint: ${global_otel_endpoint}
+    headers:
+      Authorization: "Bearer $${env:GLOBAL_OTEL_API_KEY}"
+    timeout: 10s
+    # Keep a bounded in-memory queue. A global outage must not block on queue capacity.
+    sending_queue:
+      enabled: true
+      sizer: bytes
+      queue_size: 16777216
+      num_consumers: 2
+      block_on_overflow: false
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 30s
+      max_elapsed_time: 300s
+  # Own queue, so a log backlog cannot fill the metrics queue.
+  otlphttp/global_logs:
+    endpoint: ${global_otel_endpoint}
+    headers:
+      Authorization: "Bearer $${env:GLOBAL_OTEL_API_KEY}"
+    timeout: 10s
+    sending_queue:
+      enabled: true
+      sizer: bytes
+      queue_size: 33554432
+      num_consumers: 2
+      block_on_overflow: false
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 30s
+      max_elapsed_time: 300s
+%{ endif }
+  # awsemf writes EMF documents through CloudWatch Logs; CloudWatch extracts the metrics. Only the
+  # declared dimension sets become CloudWatch dimensions — service.instance.id deliberately stays a
+  # plain attribute so task churn does not mint new time series. NoDimensionRollup stops the exporter
+  # from multiplying the custom-metric count across dimension subsets.
+  #
+  # Two accepted limitations of this exporter, deliberate for the lean deployment:
+  #   - no sending queue: awsemf does not expose the exporter-helper queue; delivery is synchronous
+  #     PutLogEvents with AWS SDK retries, and the batch processor is the only buffering,
+  #   - cumulative counters lose their first observation per producer run (it becomes the delta
+  #     baseline). retain_initial_value_of_delta_metric stays off: replaying the full cumulative value
+  #     after a collector restart would double-count, which is worse than a missing first increment.
+  awsemf/app:
+    region: ${region}
+    namespace: Oxide
+    log_group_name: ${emf_log_group}
+    log_stream_name: app
+    dimension_rollup_option: NoDimensionRollup
+    resource_to_telemetry_conversion:
+      enabled: true
+    metric_declarations:
+      # A metric collects the dimension sets of every declaration it matches. The catch-all supplies the
+      # base service/env/version set for every metric; the declarations above it add only the attribute
+      # breakdowns (bounded enums from the @oxide/telemetry registry). The base set stays on the
+      # attributed metrics because CloudWatch alarms cannot use SEARCH expressions: totals and alarms
+      # query the base set, dashboards break down on the extended one.
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version,
+             http.route, http.response.status_code, oxide.tee_router.outcome]
+        metric_name_selectors: ["^oxide\\.tee_router\\.request\\.(count|duration)$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version, oxide.tee_router.discovery_failure.kind]
+        metric_name_selectors: ["^oxide\\.tee_router\\.discovery\\.failure$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version, oxide.tee_router.upstream_failure.kind]
+        metric_name_selectors: ["^oxide\\.tee_router\\.upstream\\.failure$"]
+      # Each TEE fleet's alarms select the series of their fleet by oxide.tee.fleet_id. The sets have no
+      # service.version, so the alarms keep working across releases.
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.tee.fleet_id, oxide.tee_router.outcome]
+        metric_name_selectors: ["^oxide\\.tee_router\\.request\\.count$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.tee.fleet_id]
+        metric_name_selectors: ["^oxide\\.tee_router\\.target\\.routable$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.(portal_escrow_balance|(deposit|withdrawal|stablecoin_withdrawal|prover)_subsidy\\.balance|fpc_funder\\.(balance|bounty)|portal\\.(deposit|withdrawal|refund|tip_released)\\.volume|registration\\.fees)$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol, oxide.l1_observer.deployment_label]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.label\\.(portal_escrow_balance|(deposit|withdrawal|stablecoin_withdrawal|prover)_subsidy\\.balance|fpc_funder\\.(balance|bounty))$", "^oxide\\.l1_observer\\.migration\\.subsidy_balance$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.token_symbol, oxide.l1_observer.deployment_label, oxide.l1_observer.portal_address]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.portal\\.escrow_unexplained$"]
+      # The observer publishes the L2 values per manifest label. The env-level alarms take the MAX or SUM over
+      # the labels, so the set has no service.version.
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.deployment_label]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.(l2\\.(proven_tip_age|proven_tip_overdue|finalized_tip_age|proven_tip_block|min_fee_per_mana)|claim_fpc\\.fee_headroom|withdrawal\\.(unmatched|unclaimed|unclaimed_oldest_age|claimable_unclaimed|claimable_unclaimed_oldest_age|unproven|unproven_oldest_age)|sipa_sweep\\.(open|unswept|dust|stranded|unswept_oldest_age)|swap_escrow\\.(unexecuted|unexecuted_oldest_age|capped|factories)|migration\\.(refund_pending|refund_pending_oldest_age))$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.deployment_label, oxide.l1_observer.token_symbol, oxide.l1_observer.operation_kind]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.relayer\\.(break_even_gwei|min_tip)$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.l1_observer.check_name]
+        metric_name_selectors: ["^oxide\\.l1_observer\\.check\\.failed$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version, oxide.relayer.outcome]
+        metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.count$"]
+      # The defer-reason sets emit only for deferred datapoints; other outcomes lack the attribute and
+      # awsemf skips the sets for them.
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version,
+             oxide.relayer.outcome, oxide.relayer.defer_reason]
+          - [service.name, deployment.environment.name, service.version,
+             oxide.relayer.outcome, oxide.relayer.operation_kind]
+          - [service.name, deployment.environment.name, service.version,
+             oxide.relayer.outcome, oxide.relayer.defer_reason, oxide.relayer.operation_kind]
+        metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.count$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version, oxide.relayer.skip_reason]
+          - [service.name, deployment.environment.name, service.version,
+             oxide.relayer.skip_reason, oxide.relayer.operation_kind]
+        metric_name_selectors: ["^oxide\\.relayer\\.l1_operation\\.skipped$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version, oxide.relayer.subsystem]
+        metric_name_selectors: ["^oxide\\.relayer\\.gas\\.spent$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version, oxide.relayer.stream]
+        metric_name_selectors: ["^oxide\\.relayer\\.watcher\\.age$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, oxide.relayer.stream]
+        metric_name_selectors: ["^oxide\\.relayer\\.watcher\\.age$"]
+      - dimensions:
+          - [service.name, deployment.environment.name]
+          - [service.name, deployment.environment.name, oxide.tee.fleet_id]
+        metric_name_selectors: ["^oxide\\.tee_registrar\\.(stuck_jobs|expiring_leases|hosts_without_routable_identity)$"]
+      - dimensions:
+          - [service.name, deployment.environment.name, service.version, oxide.resolver.outcome]
+        metric_name_selectors: ["^oxide\\.resolver\\.resolve\\.(count|duration)$"]
+      - dimensions: [[service.name, deployment.environment.name, service.version]]
+        metric_name_selectors: [".*"]
+  awsemf/internal:
+    region: ${region}
+    namespace: Oxide/Collector
+    log_group_name: ${emf_internal_log_group}
+    log_stream_name: internal
+    dimension_rollup_option: NoDimensionRollup
+    resource_to_telemetry_conversion:
+      enabled: true
+    metric_declarations:
+      - dimensions: [[deployment.environment.name]]
+        metric_name_selectors: ["^${heartbeat_metric}$"]
+
+service:
+  telemetry:
+    metrics:
+      level: normal
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 127.0.0.1
+                port: 8888
+  pipelines:
+    metrics/app:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/env, transform/units, batch]
+      exporters: [awsemf/app]
+%{ if global_enabled }
+    metrics/global:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/env, resource/global, transform/cloud_platform, deltatocumulative/global, batch/global]
+      exporters: [otlphttp/global]
+    # Copies of CloudWatch logs from the log forwarder.
+    logs/global:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/env, resource/global, batch/logs]
+      exporters: [otlphttp/global_logs]
+%{ endif }
+%{ if global_enabled ~}
+    # Global only: these metrics are already in CloudWatch.
+    metrics/aws:
+      receivers: [prometheus/aws]
+      processors: [memory_limiter, resource/env, resource/global, batch/global]
+      exporters: [otlphttp/global]
+%{ endif ~}
+    metrics/internal:
+      receivers: [prometheus/internal]
+      processors: [memory_limiter, filter/heartbeat, resource/env, batch]
+      exporters: [awsemf/internal]

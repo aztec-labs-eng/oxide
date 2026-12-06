@@ -1,0 +1,82 @@
+import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+
+import type { SubmitResult } from '@oxide/oxide-client/l2_operations.js';
+import { computeWithdrawMessageHash } from '@oxide/oxide-lib/hash.js';
+
+import { jest } from '@jest/globals';
+
+import { Portal } from '../test_utils/portal/portal.js';
+import { PortalFactory } from '../test_utils/portal/portal_factory.js';
+import { buildProverClaimFor, claimProverTips } from '../test_utils/portal/prover_claims.js';
+import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
+
+const TIMEOUT = 600_000;
+
+const DEPOSIT_AMOUNT = 1_000n;
+const PROVER_TIP = 70n;
+const NET_AMOUNT = DEPOSIT_AMOUNT - PROVER_TIP;
+
+const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
+
+describe('Regular withdrawal', () => {
+  let rollupSetup: RollupSetup;
+  let portal: Portal;
+  let alice: AztecAddress;
+  let initiation: SubmitResult;
+  let archiveRoot: Fr;
+  let bobBalanceBefore: bigint;
+  const logger = getLogger();
+
+  jest.setTimeout(TIMEOUT);
+
+  beforeAll(async () => {
+    rollupSetup = await RollupSetup.create({ mode: 'prover' });
+    [alice] = rollupSetup.context.accounts;
+    portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
+
+    logger.info('Alice deposits');
+    await portal.depositAndStore(alice, DEPOSIT_AMOUNT);
+
+    bobBalanceBefore = await portal.getPublicTokenBalance(BOB_L1_RECIPIENT);
+
+    logger.info(`Alice initiates a withdraw of ${DEPOSIT_AMOUNT} with proverTip=${PROVER_TIP}`);
+    initiation = await portal.withdraw(alice, BOB_L1_RECIPIENT, DEPOSIT_AMOUNT, { proverTip: PROVER_TIP });
+    const effect = await rollupSetup.context.aztecNode.getTxEffect(initiation.receipt.txHash);
+    const messageHash = computeWithdrawMessageHash(portal.portalDomain, initiation.tokenOperation.withdrawals[0]);
+    expect(effect?.data.l2ToL1Msgs.map(message => message.toString())).toContain(messageHash.toString());
+    await rollupSetup.waitForReceiptProven(initiation.receipt);
+    archiveRoot = await rollupSetup.getArchiveRootForReceipt(initiation.receipt);
+  }, TIMEOUT);
+
+  afterAll(() => rollupSetup.teardown());
+
+  it(
+    'pays the L1 recipient the amount less the prover tip',
+    async () => {
+      logger.info('Finalising on L1 through OxidePortal.withdraw');
+      await portal.finalizeWithdrawal(initiation, 0, { archiveRoot });
+
+      expect((await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)) - bobBalanceBefore).toBe(NET_AMOUNT);
+      expect(await portal.getPortalBalance()).toBe(PROVER_TIP);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'releases the escrowed prover tip through Portal',
+    async () => {
+      logger.info('Resolving prover address + proof length from rollup events / hasSubmitted');
+      const { prover, claim } = await buildProverClaimFor(rollupSetup, portal, initiation, archiveRoot);
+      const proverBalanceBefore = await portal.getPublicTokenBalance(prover);
+
+      logger.info(`Claiming the prover tip for ${prover.toString()}`);
+      await claimProverTips(rollupSetup, portal, prover, [claim]);
+
+      expect((await portal.getPublicTokenBalance(prover)) - proverBalanceBefore).toBe(PROVER_TIP);
+      expect(await portal.getPortalBalance()).toBe(0n);
+    },
+    TIMEOUT,
+  );
+});

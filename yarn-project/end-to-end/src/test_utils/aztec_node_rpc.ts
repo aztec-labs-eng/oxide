@@ -1,9 +1,15 @@
-import { createNamespacedSafeJsonRpcServer, startHttpRpcServer } from '@aztec/foundation/json-rpc/server';
-import { AztecNodeApiSchema } from '@aztec/stdlib/interfaces/client';
+import {
+  createNamespacedSafeJsonRpcServer,
+  getApiKeyAuthMiddleware,
+  sha256Hash,
+  startHttpRpcServer,
+} from '@aztec-labs/foundation/json-rpc/server';
+import { AztecNodeApiSchema } from '@aztec-labs/stdlib/interfaces/client';
+import { type ProverNodeApi, ProverNodeApiSchema } from '@aztec-labs/stdlib/interfaces/server';
 
 import http from 'http';
 
-import type { RollupSetup } from './rollup_setup.js';
+import type { RollupRoot } from './rollup/rollup_setup.js';
 
 export interface AztecNodeRpcServer {
   url: string;
@@ -11,10 +17,33 @@ export interface AztecNodeRpcServer {
 }
 
 /** Expose the in-process e2e Aztec node through the same namespaced JSON-RPC API used by node clients. */
-export async function startAztecNodeRpcServer(rollupSetup: RollupSetup): Promise<AztecNodeRpcServer> {
+export async function startAztecNodeRpcServer(rollupSetup: RollupRoot): Promise<AztecNodeRpcServer> {
   const rpcServer = createNamespacedSafeJsonRpcServer(
-    { node: [rollupSetup.context.aztecNode, AztecNodeApiSchema] },
+    {
+      // `createAztecNodeClient` namespaces its methods under `aztec`.
+      aztec: [rollupSetup.context.aztecNode, AztecNodeApiSchema],
+    },
     { maxBodySizeBytes: '50mb' },
+  );
+  const server = await startHttpRpcServer(rpcServer, { host: '127.0.0.1', port: 0 });
+  return { server, url: `http://127.0.0.1:${server.port}` };
+}
+
+/**
+ * Expose the in-process e2e prover node under its `prover` namespace on a separate admin server. Like the admin server
+ * of `aztec start`, it refuses a request that does not send `apiKey`.
+ */
+export async function startProverNodeAdminRpcServer(
+  rollupSetup: RollupRoot,
+  apiKey: string,
+): Promise<AztecNodeRpcServer> {
+  const proverNode = rollupSetup.context.proverNode?.getProverNode();
+  if (!proverNode) {
+    throw new Error("Serving the prover node needs a RollupSetup created with `mode: 'prover'`");
+  }
+  const rpcServer = createNamespacedSafeJsonRpcServer(
+    { prover: [proverNode as unknown as ProverNodeApi, ProverNodeApiSchema] },
+    { middlewares: [getApiKeyAuthMiddleware(sha256Hash(apiKey))] },
   );
   const server = await startHttpRpcServer(rpcServer, { host: '127.0.0.1', port: 0 });
   return { server, url: `http://127.0.0.1:${server.port}` };

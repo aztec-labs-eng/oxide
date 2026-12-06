@@ -1,4 +1,6 @@
-import { setupContext } from '../lib/setup.js';
+import { setupContext } from '@oxide/deploy-lib/setup.js';
+
+import { retryUntilConsistent } from '../lib/poll_consistency.js';
 
 async function main() {
   const { portal } = await setupContext({ portal: true });
@@ -14,8 +16,12 @@ async function main() {
   const { txHash, receipt } = await portal.freeze({ waitForReceipt: true });
   console.log(`  freeze tx: ${txHash} (block ${receipt!.blockNumber})`);
 
-  const root = await portal.getFreezeArchive();
-  const checkpoint = await portal.getFreezeCheckpointNumber();
+  const { root, checkpoint } = await retryUntilConsistent(async () => {
+    if (!(await portal.isFrozen())) {
+      throw new Error('portal freeze not yet visible on the read node');
+    }
+    return { root: await portal.getFreezeArchive(), checkpoint: await portal.getFreezeCheckpointNumber() };
+  });
   console.log(`Portal frozen at checkpoint ${checkpoint} with archive ${root.toString()}.`);
 }
 

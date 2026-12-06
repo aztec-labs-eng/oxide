@@ -3,21 +3,20 @@
 # Three stages:
 #   1. nsm-attest-builder: compiles the Rust NSM attestation helper to a static
 #      musl binary that the runtime stage COPYs into /usr/bin/nsm-attest.
-#   2. builder: runs yarn install + oxide-lib/tee-enclave build under Linux/glibc
+#   2. builder: runs yarn install + oxide-lib-tee/tee-enclave build under Linux/glibc
 #      (Debian-slim — Alpine/musl breaks @crate-crypto/node-eth-kzg, which is
-#      pulled in transitively via @aztec/stdlib → @aztec/blob-lib and only ships
+#      pulled in transitively via @aztec-labs/stdlib → @aztec-labs/blob-lib and only ships
 #      glibc binaries).
 #   3. runtime: slim image hosting the compiled JS, the NSM helper, and a socat
 #      bridge from VSOCK to TCP loopback. No KMS, no outbound network.
 
 # ---------- Stage 1: nsm-attest builder (Rust → static musl binary) ----------
-# Rust base image pinned by tag here (digest can be added the same way as the node
-# pin below — pull `rust:1.83-slim-bookworm`, copy the `Digest:` line, paste over
-# the tag). The toolchain channel is *also* pinned in enclave/nsm-attest/rust-toolchain.toml;
-# the tag is the floor and rustup may resolve to the toolchain file. Keep the two
-# in lockstep so `cargo` doesn't fetch an unexpected nightly mid-build.
-FROM rust:1.83-slim-bookworm AS nsm-attest-builder
+# The base image digest and the toolchain in rust-toolchain.toml are pinned.
+# Every apt-using stage shares the dated Debian snapshot in enclave/debian.sources;
+# rotate that file deliberately and remeasure PCR0 when updating packages.
+FROM rust:1.83-slim-bookworm@sha256:0f0dc99eb74e410d9420149cbb2b9be84abe00e8dbed6a4201a591a2c81844df AS nsm-attest-builder
 WORKDIR /build
+COPY enclave/debian.sources /etc/apt/sources.list.d/debian.sources
 ARG SOURCE_DATE_EPOCH=0
 ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
     CARGO_NET_OFFLINE=false \
@@ -37,12 +36,13 @@ COPY enclave/nsm-attest /build/
 RUN cargo build --release --target x86_64-unknown-linux-musl --locked
 
 # ---------- Stage 2: workspace builder (Node) ----------
-# Base image pinned by manifest-list digest so a Hub re-tag of `node:24-slim` can't
-# silently re-flow the build. To rotate: pull `node:24-slim`, take the top-level
-# `Digest:` line, paste below, run enclave/test/reproduce.sh to confirm the EIF
-# sha256 (and PCR0, on a Nitro host) still match. Last rotated 2026-05-19.
-FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS builder
+# Base image pinned by manifest-list digest so a Hub re-tag of the Node image can't
+# silently re-flow the build. To rotate: pull `node:<version>-bookworm-slim`, take the
+# top-level `Digest:` line, paste the tag and digest below, and run the release build
+# twice to compare the Docker image ID and PCR measurements. Last rotated 2026-10-21.
+FROM node:24.22.1-bookworm-slim@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205 AS builder
 WORKDIR /repo
+COPY enclave/debian.sources /etc/apt/sources.list.d/debian.sources
 
 # Reproducibility envelope. SOURCE_DATE_EPOCH is consumed by Debian's apt tooling
 # and Node's bundler outputs to stamp deterministic mtimes; the locale + TZ pins
@@ -59,55 +59,49 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 make g++ git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Activate the pinned yarn version once, up front. All three `yarn install`s below depend on it.
+# Activate the pinned Yarn version once, up front.
 RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 
-# Cache-busting hash over enclave-relevant source. Pass as:
-#   --build-arg SOURCE_HASH=$(find yarn-project/oxide-lib/src yarn-project/tee-enclave/src enclave -type f | sort | xargs sha256sum | sha256sum | cut -d' ' -f1)
-ARG SOURCE_HASH=dev
-RUN echo "source_hash=${SOURCE_HASH}" > /tmp/.source-hash
-
-# Copy yarn workspace skeleton. @aztec/* deps come from npm, not a submodule.
+# Copy every workspace manifest so the focused install matches the lockfile.
+# Only the two workspaces in the enclave's build graph need their source copied.
+# @aztec-labs/* dependencies come from npm, not a submodule.
 # yarn itself comes from corepack (above); the repo commits no .yarn/ releases,
 # plugins, or file patches, so there is nothing under .yarn/ to copy.
 COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
-# Every workspace's package.json must be visible so `yarn install --immutable` sees a workspace
-# tree that matches the lockfile. Source for non-enclave workspaces is intentionally NOT copied —
-# only their deps are resolved, and only @oxide/oxide-lib + @oxide/tee-enclave actually get built.
-COPY yarn-project/account-service/package.json /repo/yarn-project/account-service/package.json
-COPY yarn-project/atlatl-js/package.json /repo/yarn-project/atlatl-js/package.json
-COPY yarn-project/atlatl-oxide/package.json /repo/yarn-project/atlatl-oxide/package.json
-COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
 COPY yarn-project/l1-contracts/package.json /repo/yarn-project/l1-contracts/package.json
 COPY yarn-project/noir-contracts.js/package.json /repo/yarn-project/noir-contracts.js/package.json
 COPY yarn-project/oxide-client/package.json /repo/yarn-project/oxide-client/package.json
-COPY yarn-project/oxide-relayer/package.json /repo/yarn-project/oxide-relayer/package.json
+COPY yarn-project/oxide-lib-tee/package.json /repo/yarn-project/oxide-lib-tee/package.json
+COPY yarn-project/oxide-lib/package.json /repo/yarn-project/oxide-lib/package.json
 COPY yarn-project/refund-proof/package.json /repo/yarn-project/refund-proof/package.json
-COPY yarn-project/resolver-lib/package.json /repo/yarn-project/resolver-lib/package.json
-COPY yarn-project/resolver-proof/package.json /repo/yarn-project/resolver-proof/package.json
-COPY yarn-project/resolver-service/package.json /repo/yarn-project/resolver-service/package.json
-COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
+COPY yarn-project/snapshot-service/package.json /repo/yarn-project/snapshot-service/package.json
+COPY yarn-project/tee-enclave/package.json /repo/yarn-project/tee-enclave/package.json
 COPY yarn-project/tee-proxy/package.json /repo/yarn-project/tee-proxy/package.json
-COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
+COPY yarn-project/tee-registrar/package.json /repo/yarn-project/tee-registrar/package.json
+COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.json
+COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
+COPY yarn-project/oxide-lib-tee /repo/yarn-project/oxide-lib-tee
 COPY yarn-project/tee-enclave /repo/yarn-project/tee-enclave
 
-# Install + build the workspace packages the enclave needs (oxide-lib → tee-enclave), then prune
-# `node_modules` down to the runtime closure of @oxide/oxide-lib + @oxide/tee-enclave. The runtime
-# stage just COPYs the pruned `node_modules` from here — no second `yarn install`, no workspace
-# skeleton to ship.
+# Focused install includes build-time devDependencies of oxide-lib-tee and tee-enclave,
+# while leaving unrelated workspaces out. The second focus removes devDependencies
+# before node_modules is copied to the runtime image. Both installs retain the
+# committed lockfile unchanged.
 #
-# Order matters: full install first (TS toolchain needed for `yarn build`), then `focus
-# --production` removes devDependencies of the focused workspaces AND deps of every other
-# workspace. Resolved against the same yarn.lock so versions stay pinned identically.
+# node-gyp postinstalls run python; its implicit .pyc caches embed source mtimes, so keep them out
+# of node_modules entirely.
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    YARN_ENABLE_IMMUTABLE_INSTALLS=true
 RUN cd yarn-project && \
-    yarn install --immutable && \
-    yarn workspace @oxide/oxide-lib build && \
+    yarn workspaces focus @oxide/oxide-lib-tee @oxide/tee-enclave && \
+    yarn workspace @oxide/oxide-lib-tee build && \
     yarn workspace @oxide/tee-enclave build && \
-    yarn workspaces focus @oxide/oxide-lib @oxide/tee-enclave --production
+    yarn workspaces focus @oxide/oxide-lib-tee @oxide/tee-enclave --production
 
 # ---------- Stage 3: runtime ----------
-FROM node:24-slim@sha256:24dc26ef1e3c3690f27ebc4136c9c186c3133b25563ae4d7f0692e4d1fe5db0e AS runtime
+FROM node:24.22.1-bookworm-slim@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205 AS runtime
 WORKDIR /app
+COPY enclave/debian.sources /etc/apt/sources.list.d/debian.sources
 
 ARG SOURCE_DATE_EPOCH=0
 ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
@@ -115,10 +109,15 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH} \
     LC_ALL=C.UTF-8 \
     TZ=UTC
 
+# apt/dpkg logs embed wall-clock timestamps; disable them up front so every apt layer below is
+# reproducible.
+RUN echo 'log /dev/null' >> /etc/dpkg/dpkg.cfg && \
+    printf 'Dir::Log::History "";\nDir::Log::Terminal "";\nDir::Log::Planner "";\n' > /etc/apt/apt.conf.d/no-log
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
       socat curl ca-certificates \
       iproute2 \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* && rm -f /var/cache/ldconfig/aux-cache
 # iproute2: provides `ip`, used by start.sh to bring loopback up. Without it the enclave's
 # internal socat can't connect to 127.0.0.1:5001 (the Node app), so the operator's request
 # vanishes silently — "Network is unreachable".
@@ -132,23 +131,29 @@ COPY --from=nsm-attest-builder /build/target/x86_64-unknown-linux-musl/release/n
 
 # Pre-download Barretenberg CRS data so bb.js WASM has no runtime network dependency.
 # 128 bytes of BN254 G1 (the minimum bb.js will accept once getDefaultSrsSize is overridden
-# to 1 in main.ts), full BN254 G2, and the full Grumpkin G1 (~4 MB; bb.js loads it whole
-# regardless of srsSize).
+# to 1 in start.ts), full BN254 G2, and the full Grumpkin G1 v2 flat file (16 MB; bb.js reads only
+# grumpkin_g1_v2.flat.dat and loads it whole regardless of srsSize).
+# The checksums pin the downloaded bytes, so one artifact input hash maps to one EIF.
 RUN mkdir -p /app/.bb-crs && \
     curl -sf -o /app/.bb-crs/bn254_g2.dat "https://crs.aztec-cdn.foundation/g2.dat" && \
     curl -sf -H "Range: bytes=0-127" -o /app/.bb-crs/bn254_g1.dat "https://crs.aztec-cdn.foundation/g1.dat" && \
-    curl -sf -o /app/.bb-crs/grumpkin_g1.flat.dat "https://crs.aztec-cdn.foundation/grumpkin_g1.dat" && \
-    apt-get purge -y curl && apt-get autoremove -y
+    curl -sf -o /app/.bb-crs/grumpkin_g1_v2.flat.dat "https://crs.aztec-cdn.foundation/grumpkin_g1_v2.dat" && \
+    printf '%s\n' \
+      '01797bfc4de5a96f0e516a9ea4537d18786dc30cb991aca4274c95822b69c32f  /app/.bb-crs/bn254_g2.dat' \
+      'c31e48521dee7e67349c230e835a69dd4afd6d306a4a3a2d94b8ad4d8726e6c2  /app/.bb-crs/bn254_g1.dat' \
+      '87fe782860dd58f09a81f797b56346398aabe6e0ed98e0a5ccf14604dd8baee2  /app/.bb-crs/grumpkin_g1_v2.flat.dat' \
+      | sha256sum -c --strict - && \
+    apt-get purge -y curl && apt-get autoremove -y && rm -f /var/cache/ldconfig/aux-cache
 ENV CRS_PATH=/app/.bb-crs
 
 # Bring in the pruned dep tree + compiled JS from the builder. `node_modules` here is the
 # output of `yarn workspaces focus --production` in the builder, so it contains only the
-# runtime closure of @oxide/oxide-lib + @oxide/tee-enclave. The two workspace dirs are then
+# runtime closure of @oxide/oxide-lib-tee + @oxide/tee-enclave. The two workspace dirs are then
 # copied alongside so the workspace symlinks inside `node_modules/@oxide/*` resolve at runtime.
 # No yarn, no skeleton — just what Node needs.
 COPY --from=builder /repo/yarn-project/node_modules /app/yarn-project/node_modules
-COPY --from=builder /repo/yarn-project/oxide-lib/package.json /app/yarn-project/oxide-lib/package.json
-COPY --from=builder /repo/yarn-project/oxide-lib/dest /app/yarn-project/oxide-lib/dest
+COPY --from=builder /repo/yarn-project/oxide-lib-tee/package.json /app/yarn-project/oxide-lib-tee/package.json
+COPY --from=builder /repo/yarn-project/oxide-lib-tee/dest /app/yarn-project/oxide-lib-tee/dest
 COPY --from=builder /repo/yarn-project/tee-enclave/package.json /app/yarn-project/tee-enclave/package.json
 COPY --from=builder /repo/yarn-project/tee-enclave/dest /app/yarn-project/tee-enclave/dest
 
@@ -173,20 +178,6 @@ RUN cd /app/yarn-project && \
 ENV HARDWARE_CONCURRENCY=1
 ENV OXIDE_TEE_LISTEN_PORT=5001
 ENV OXIDE_TEE_VSOCK_LISTEN_PORT=5000
-
-# Bridge context — REQUIRED. Baked into the EIF at build time so it ends up inside PCR0;
-# the enclave reads these at boot to construct the BridgeContext it generates keys against.
-# Each bridge gets its own EIF (its own PCR0); rebuilds to switch bridges are required.
-# Names match scripts/.env so a single .env can drive both the enclave and the operator.
-# The protocol-wide constant secret is hardcoded in @oxide/oxide-lib/types.ts (not a build arg).
-ARG PORTAL_ADDRESS
-ARG L1_CHAIN_ID
-ARG L2_TOKEN_ADDRESS
-ARG ROLLUP_VERSION
-ENV PORTAL_ADDRESS=${PORTAL_ADDRESS}
-ENV L1_CHAIN_ID=${L1_CHAIN_ID}
-ENV L2_TOKEN_ADDRESS=${L2_TOKEN_ADDRESS}
-ENV ROLLUP_VERSION=${ROLLUP_VERSION}
 
 COPY enclave/start.sh /app/start.sh
 RUN chmod +x /app/start.sh

@@ -2,7 +2,6 @@
 # Owns the dev workflow for the @oxide/* TypeScript workspaces. Subcommands:
 #   ./bootstrap.sh                 — full setup: relink viem, regenerate L2 contract bindings, build all
 #   ./bootstrap.sh build           — just the build step (relink + bindings + `yarn workspaces foreach … build`)
-#   ./bootstrap.sh generate        — regenerate the atlatl-oxide TS gas-model mirror from oxide_subsidy_gas_model.json
 #   ./bootstrap.sh format          — prettier --write across every workspace's `src/`
 #   ./bootstrap.sh format --check  — prettier --check (CI mode, exits non-zero if anything is unformatted)
 #   ./bootstrap.sh format <pkg> [<pkg>…]  — restrict to specific workspace dirs (e.g. `format end-to-end`)
@@ -10,8 +9,7 @@
 #   ./bootstrap.sh lint:fix        — eslint --fix across every @oxide workspace's `src/`
 #   ./bootstrap.sh test            — `yarn run test` in every @oxide workspace that defines one;
 #                                    excludes @oxide/end-to-end (those tests live behind `test:e2e`)
-#   ./bootstrap.sh clean           — `git clean -ffdx .` — nuke every untracked path under yarn-project/
-#                                    (incl. node_modules/, dest/, src/abis/)
+#   ./bootstrap.sh clean           — remove generated build outputs only
 #   ./bootstrap.sh clean-lite      — remove only what `build` produces (dest/, codegen, src/abis, relinks);
 #                                    keeps node_modules/ for fast iteration
 # Run `noir-projects/bootstrap.sh` first if the L2 contract source has changed.
@@ -22,28 +20,28 @@ function build {
   # Idempotent on a populated tree, only does work when `yarn.lock` has changed since the last
   # install. Lives here (not at the top-level bootstrap) so `yarn-project/bootstrap.sh` is
   # self-contained — running it on a fresh clone gets you to a built TS workspace.
-  echo "→ Installing yarn deps"
-  corepack enable
-  yarn install
+  if [ "${1:-}" = "--skip-install" ]; then
+    shift
+  else
+    echo "→ Installing yarn deps"
+    corepack enable
+    yarn install
+  fi
+  if [ "$#" -gt 0 ]; then
+    echo "Unknown build flag: $1" >&2
+    return 1
+  fi
   echo "→ Generating shared constants (oxide_constants.gen.ts + OxideConstants.gen.sol)"
-  (cd oxide-lib && node scripts/gen_constants.mjs)
+  (cd oxide-lib-tee && node scripts/gen_constants.mjs)
   # `@oxide/l1-contracts` has gitignored auto-generated `as const` ABI files (src/abis/*.ts)
-  # produced from foundry's `out/`. Run its `generate` step before tsc walks the workspaces so
+  # produced from `dist/l1_contracts/artifacts`. Run its `generate` step before tsc walks the workspaces so
   # those files exist on a fresh checkout.
   echo "→ Generating @oxide/l1-contracts ABI bindings"
   (cd l1-contracts && yarn generate)
   # @oxide/noir-contracts.js codegens its L2 contract bindings from noir-projects artifacts as its
   # own `build` step; the topological `foreach` below builds it before @oxide/end-to-end consumes it.
   echo "→ Building all scoped TS workspaces (incl. @oxide/noir-contracts.js L2 bindings codegen)"
-  yarn workspaces foreach -At --include '@*/*' run build
-}
-
-# Regenerates the committed atlatl-oxide TS gas-model mirror from
-# `l1-contracts/config/oxide_subsidy_gas_model.json`. Run after `l1-contracts/bootstrap.sh gas-model` so the
-# committed TS copy matches the regenerated JSON (CI's ci-forge "TS gas-model mirrors" check asserts they're in sync).
-function generate {
-  echo "→ Regenerating atlatl-oxide gas-model config mirror"
-  (cd atlatl-oxide && yarn generate)
+  yarn workspaces foreach -A --parallel --topological-dev --include '@*/*' run build
 }
 
 # Runs prettier across each workspace's `src/`.
@@ -88,23 +86,58 @@ function format {
 
 # Runs eslint across every scoped workspace's `src/`. Each workspace has its own
 # `eslint.config.js` that re-exports the shared root config; deps live at the workspace root.
-# `lint` fails fast on the first workspace that errors; `lint:fix` continues across every
-# workspace so a single failure doesn't block fixing the rest.
+# eslint builds a type program over the whole workspace, so its peak is set by the type graph rather
+# than by the files linted. The largest type graphs can pass node's default heap on a small CI runner.
+LINT_NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=4096"
+
 function lint {
-  for pkg in $(yarn workspaces list --json | sed -n 's/.*"name":"\(@[^"]*\)".*/\1/p'); do
+  local package_dirs=()
+  local failed=()
+
+  if [ "$#" -gt 0 ]; then
+    for selector in "$@"; do
+      if [ ! -d "./$selector/src" ]; then
+        echo "Error: Package '$selector' not found or has no src directory" >&2
+        return 1
+      fi
+      package_dirs+=("$selector")
+    done
+  else
+    while IFS= read -r line; do
+      local location name
+      location=$(echo "$line" | sed -n 's/.*"location":"\([^"]*\)".*/\1/p')
+      name=$(echo "$line" | sed -n 's/.*"name":"\(@[^"]*\)".*/\1/p')
+      [ -n "$name" ] && package_dirs+=("$location")
+    done < <(yarn workspaces list --json)
+  fi
+
+  for package_dir in "${package_dirs[@]}"; do
+    local pkg
+    pkg=$(node -p "require('./$package_dir/package.json').name")
+    if ! node -e "process.exit(require('./$package_dir/package.json').scripts?.lint?0:1)"; then
+      echo "==> skip $pkg (no lint script)"
+      continue
+    fi
     echo "==> lint $pkg"
-    yarn workspace "$pkg" run lint
+    if ! NODE_OPTIONS="$LINT_NODE_OPTIONS" yarn workspace "$pkg" run lint; then
+      failed+=("$pkg")
+      rm -f "$package_dir/.eslintcache"
+    fi
   done
+
+  if [ "${#failed[@]}" -gt 0 ]; then
+    echo "lint failures in: ${failed[*]}" >&2
+    return 1
+  fi
 }
 
 function lint_fix {
-  yarn workspaces foreach -A --include '@*/*' run lint:fix
+  NODE_OPTIONS="$LINT_NODE_OPTIONS" yarn workspaces foreach -A --include '@*/*' run lint:fix
 }
 
 # Runs the `test` script of every scoped workspace that defines one, skipping @oxide/end-to-end
-# (those tests live behind `test:e2e` and need their own anvil/sandbox lifecycle — see
-# `end-to-end/scripts/run_e2e_serial.sh`). Continues across workspaces on failure so a
-# broken package doesn't hide failures in the others, then exits non-zero if any package failed.
+# (those tests live behind `test:e2e` and need their own anvil/sandbox lifecycle). Continues across workspaces on
+# failure so a broken package doesn't hide failures in the others, then exits non-zero if any package failed.
 function test_cmd {
   local failed=()
   # `yarn workspaces list --json` emits one `{location, name}` object per line. We want every
@@ -129,8 +162,7 @@ function test_cmd {
 }
 
 # Reverses `build` build outputs only — does NOT touch `node_modules/` (that's a `yarn install`
-# artifact, recovered cheaply on the next `build`), and does NOT touch hand-authored files like
-# `scripts/artifacts/sponsored_fpc_v4.2.0.json`.
+# artifact, recovered cheaply on the next `build`).
 function clean_lite {
   echo "→ Removing per-workspace dest/ build outputs"
   rm -rf ./*/dest
@@ -142,14 +174,6 @@ function clean_lite {
   rm -rf noir-contracts.js/dest noir-contracts.js/src noir-contracts.js/artifacts noir-contracts.js/codegenCache.json
 }
 
-# Hard reset to a state equivalent to a fresh checkout of yarn-project/. Removes every untracked
-# path under here (including `node_modules/` and ignored files), scoped to this directory via the
-# `.` pathspec — leaves the rest of the repo alone.
-function clean {
-  echo "→ git clean -ffdx . (untracked + ignored, scoped to yarn-project/)"
-  git clean -ffdx .
-}
-
 cmd="${1:-}"
 shift || true
 
@@ -158,16 +182,13 @@ case "$cmd" in
     build
     ;;
   build)
-    build
-    ;;
-  generate)
-    generate
+    build "$@"
     ;;
   format)
     format "$@"
     ;;
   lint)
-    lint
+    lint "$@"
     ;;
   lint:fix)
     lint_fix
@@ -176,14 +197,14 @@ case "$cmd" in
     test_cmd
     ;;
   clean)
-    clean
+    clean_lite
     ;;
   clean-lite)
     clean_lite
     ;;
   *)
     echo "Unknown command: $cmd" >&2
-    echo "Usage: $0 [build|generate|format [--check] [<pkg>...]|lint|lint:fix|test|clean|clean-lite]" >&2
+    echo "Usage: $0 [build [--skip-install]|format [--check] [<pkg>...]|lint [<pkg>...]|lint:fix|test|clean|clean-lite]" >&2
     exit 1
     ;;
 esac

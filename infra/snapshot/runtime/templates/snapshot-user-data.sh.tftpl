@@ -1,0 +1,94 @@
+#!/bin/bash
+set -euo pipefail
+dnf install -y docker awscli-2 xfsprogs jq zstd nodejs24
+systemctl enable --now docker
+mkdir -p /etc/oxide /var/lib/oxide-snapshot
+chmod 0700 /etc/oxide /var/lib/oxide-snapshot
+
+# Nitro exposes an attached EBS volume under an NVMe name. Match its serial,
+# rather than assuming the requested /dev/sdf device name survives attachment.
+device=""
+for attempt in $(seq 1 180); do
+  device=$(lsblk -dn -o NAME,SERIAL | awk -v id='${volume_id}' '{ serial=$2; gsub("-", "", serial); if (serial == id) print "/dev/"$1 }')
+  if [ -n "$device" ]; then break; fi
+  sleep 5
+done
+test -n "$device"
+if ! blkid "$device" >/dev/null 2>&1; then mkfs.xfs -f "$device"; fi
+uuid=$(blkid -s UUID -o value "$device")
+echo "UUID=$uuid /var/lib/oxide-snapshot xfs defaults,nofail 0 2" >> /etc/fstab
+mount /var/lib/oxide-snapshot
+chmod 0700 /var/lib/oxide-snapshot
+
+cat > /etc/oxide/snapshot-bootstrap.json <<'JSON'
+${bootstrap}
+JSON
+chmod 0600 /etc/oxide/snapshot-bootstrap.json
+cat > /usr/local/bin/oxide-snapshot-prepare.sh <<'SH'
+${prepare}
+SH
+cat > /usr/local/bin/oxide-snapshot-probe.mjs <<'JS'
+${probe}
+JS
+cat > /usr/local/bin/oxide-snapshot-run.sh <<'SH'
+#!/bin/bash
+set -euo pipefail
+image_uri=$(cat /run/oxide-snapshot/image-uri)
+registry=$(printf '%s' "$image_uri" | cut -d/ -f1)
+aws ecr get-login-password --region ${region} | docker login --username AWS --password-stdin "$registry"
+docker pull "$image_uri"
+exec docker run --rm --name oxide-snapshot --network host \
+  --volume /var/lib/oxide-snapshot/data:/data \
+  --log-driver awslogs --log-opt awslogs-region=${region} \
+  --log-opt awslogs-group=${log_group} "$image_uri" serve
+SH
+chmod 0755 /usr/local/bin/oxide-snapshot-prepare.sh /usr/local/bin/oxide-snapshot-probe.mjs /usr/local/bin/oxide-snapshot-run.sh
+
+cat > /etc/systemd/system/oxide-snapshot.service <<'UNIT'
+[Unit]
+Description=Oxide v5 snapshot service
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+RequiresMountsFor=/var/lib/oxide-snapshot
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=10
+RuntimeDirectory=oxide-snapshot
+RuntimeDirectoryMode=0700
+# The first start downloads and unpacks the archive.
+TimeoutStartSec=2h
+ExecStartPre=/usr/local/bin/oxide-snapshot-prepare.sh
+ExecStart=/usr/local/bin/oxide-snapshot-run.sh
+ExecStop=/usr/bin/docker stop oxide-snapshot
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+cat > /etc/systemd/system/oxide-snapshot-probe.service <<'UNIT'
+[Unit]
+Description=Publish Oxide snapshot health
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node-24 /usr/local/bin/oxide-snapshot-probe.mjs
+UNIT
+cat > /etc/systemd/system/oxide-snapshot-probe.timer <<'UNIT'
+[Unit]
+Description=Check Oxide snapshot every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+Unit=oxide-snapshot-probe.service
+
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now oxide-snapshot-probe.timer
+systemctl enable --now --no-block oxide-snapshot.service

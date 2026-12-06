@@ -1,55 +1,96 @@
-import { Fr } from '@aztec/aztec.js/fields';
-import type { AztecNode } from '@aztec/aztec.js/node';
-import { BlockNumber, type CheckpointNumber } from '@aztec/foundation/branded-types';
-import type { L2Block } from '@aztec/stdlib/block';
+import { Fr } from '@aztec-labs/aztec.js/fields';
+import type { BlockNumber, CheckpointNumber } from '@aztec-labs/foundation/branded-types';
+import { L2Block } from '@aztec-labs/stdlib/block';
+import type { BlockResponse } from '@aztec-labs/stdlib/interfaces/client';
+import type { BlockHeader, TxHash } from '@aztec-labs/stdlib/tx';
+
+import type { ChainDataSource } from './chain_data_source.js';
 
 /**
- * Minimum archive info every TEE-signed L1 finalization / refund proof needs: the archive
- * root (the public input the on-chain verifier checks against), the checkpoint it was committed
- * at, and the two surrounding L2 blocks (the operation anchor on one side, the membership-witness
- * reference on the other). Bundling them up here lets downstream helpers derive ancestry +
- * block-hash membership witnesses without re-querying the node.
+ * Minimum archive info every TEE-signed L1 finalization / refund proof needs.
+ *
+ * Get the block-hash membership witnesses against `root` with `getBlockHashMembershipWitnessAtArchive({ archive:
+ * root }, ...)`. The root is the archive after the checkpoint's last block, so that block is a member of it and no
+ * later block has to exist.
  */
 export interface ArchiveRef {
+  /** Archive root after the checkpoint's last L2 block. */
   root: Fr;
   checkpointNumber: CheckpointNumber;
-  /** Last L2 block of the checkpoint; used as the operation anchor by the refund proof. */
-  checkpointEndBlock: L2Block;
-  /** Block whose `lastArchive.root` equals `root`; used as the membership witness reference. */
-  witnessReferenceBlock: L2Block;
+  /** Header of the checkpoint's last L2 block; the operation anchor for the refund proof. */
+  checkpointEndBlockHeader: BlockHeader;
 }
 
 /**
- * Build an `ArchiveRef` from a known archive root. Looks up the checkpoint-end block (whose
- * archive IS `archiveRoot`) and the immediately following block (whose `lastArchive` IS
- * `archiveRoot`); derives the checkpoint number from the checkpoint-end block.
+ * Build an `ArchiveRef` from a known archive root. Looks up the checkpoint-end block header
+ * (whose archive IS `archiveRoot`) and derives the checkpoint number.
  *
- * One-shot: throws if either block isn't on the node yet. Also throws if the two blocks exist
- * but don't form a valid pair (would indicate a reorg).
+ * Throws if the checkpoint-end block isn't on the chain yet.
  */
-export async function resolveArchive(node: AztecNode, archiveRoot: Fr): Promise<ArchiveRef> {
+export async function resolveArchive(chain: ChainDataSource, archiveRoot: Fr): Promise<ArchiveRef> {
   if (archiveRoot.equals(Fr.ZERO)) {
     throw new Error('resolveArchive called with zero archive root.');
   }
-  const checkpointEndBlock = await node.getBlockByArchive(archiveRoot);
-  if (!checkpointEndBlock) {
+  const checkpointEnd = await chain.getBlockData({ archive: archiveRoot });
+  if (!checkpointEnd) {
     throw new Error(`No L2 block found whose archive matches ${archiveRoot}.`);
-  }
-  const witnessReferenceBlock = await node.getBlock(BlockNumber(checkpointEndBlock.number + 1));
-  if (!witnessReferenceBlock) {
-    throw new Error(
-      `No L2 block ${checkpointEndBlock.number + 1} available yet; the witness-reference block needed for archive ${archiveRoot} has not been produced.`,
-    );
-  }
-  if (!witnessReferenceBlock.header.lastArchive.root.equals(archiveRoot)) {
-    throw new Error(
-      `Witness-reference block ${witnessReferenceBlock.hash} lastArchive ${witnessReferenceBlock.header.lastArchive.root} does not match archive ${archiveRoot}.`,
-    );
   }
   return {
     root: archiveRoot,
-    checkpointNumber: checkpointEndBlock.checkpointNumber,
-    checkpointEndBlock,
-    witnessReferenceBlock,
+    checkpointNumber: checkpointEnd.checkpointNumber,
+    checkpointEndBlockHeader: checkpointEnd.header,
   };
+}
+
+export async function resolveFreezeArchive(
+  portal: { getFreezeArchive(): Promise<Fr> },
+  chain: ChainDataSource,
+): Promise<ArchiveRef> {
+  const freezeArchiveRoot = await portal.getFreezeArchive();
+  if (freezeArchiveRoot.equals(Fr.ZERO)) {
+    throw new Error('Portal is not frozen, so it has no freeze archive (pass an explicit archive to run pre-freeze).');
+  }
+  return await resolveArchive(chain, freezeArchiveRoot);
+}
+
+/** True when `blockNumber` falls in `[startBlock, startBlock + blockCount)` of the checkpoint. */
+export function checkpointContainsBlock(
+  checkpoint: { startBlock: BlockNumber; blockCount: number },
+  blockNumber: BlockNumber,
+): boolean {
+  return blockNumber >= checkpoint.startBlock && blockNumber < checkpoint.startBlock + checkpoint.blockCount;
+}
+
+/**
+ * Resolve the archive root that a withdrawal finalization anchors to. `OxidePortal.withdraw` accepts the archive of any
+ * proven checkpoint that covers the initiation tx, and on a frozen portal only a checkpoint at or before the freeze. A
+ * frozen portal anchors at the freeze archive. A live portal anchors at the latest proven checkpoint, because a node
+ * keeps the world state of recent checkpoints only and the archive witnesses are read from that world state.
+ */
+export async function resolveWithdrawalArchive(
+  portal: { isFrozen(): Promise<boolean>; getFreezeArchive(): Promise<Fr> },
+  chain: Pick<ChainDataSource, 'getTxReceipt' | 'getBlockData' | 'getCheckpointsData'>,
+  txHash: TxHash,
+): Promise<Fr> {
+  if (await portal.isFrozen()) {
+    return await portal.getFreezeArchive();
+  }
+  const [{ blockNumber }, proven] = await Promise.all([chain.getTxReceipt(txHash), chain.getBlockData('proven')]);
+  if (blockNumber === undefined) {
+    throw new Error(`Tx ${txHash} is not yet in a block; cannot resolve its archive.`);
+  }
+  if (!proven || proven.header.getBlockNumber() < blockNumber) {
+    throw new Error(`Block ${blockNumber} of tx ${txHash} is not proven yet; cannot resolve its archive.`);
+  }
+  const [checkpoint] = await chain.getCheckpointsData({ from: proven.checkpointNumber, limit: 1 });
+  if (!checkpoint) {
+    throw new Error(`No data for proven checkpoint ${proven.checkpointNumber}.`);
+  }
+  return checkpoint.archive.root;
+}
+
+/** Wraps an `includeTransactions: true` block response in an `L2Block` so callers can use its
+ *  `.hash()` / `.toBlockBlobData()` helpers. */
+export function blockResponseToL2Block(r: BlockResponse<{ includeTransactions: true }>): L2Block {
+  return new L2Block(r.archive, r.header, r.body, r.checkpointNumber, r.indexWithinCheckpoint);
 }

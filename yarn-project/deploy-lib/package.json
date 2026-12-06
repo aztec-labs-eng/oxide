@@ -1,0 +1,39 @@
+{
+  "name": "@oxide/deploy-lib",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./dest/*"
+  },
+  "scripts": {
+    "build": "rm -rf dest && tsc -p tsconfig.json",
+    "lint": "../node_modules/.bin/eslint --cache ./src",
+    "lint:fix": "../node_modules/.bin/eslint --cache --fix ./src",
+    "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest"
+  },
+  "dependencies": {
+    "@aztec-labs/accounts": "6.0.0",
+    "@aztec-labs/aztec.js": "6.0.0",
+    "@aztec-labs/ethereum": "6.0.0",
+    "@aztec-labs/foundation": "6.0.0",
+    "@aztec-labs/stdlib": "6.0.0",
+    "@aztec-labs/wallets": "6.0.0",
+    "@noble/curves": "^1.9.0",
+    "@oxide/l1-contracts": "workspace:^",
+    "@oxide/noir-contracts.js": "workspace:^",
+    "@oxide/oxide-client": "workspace:^",
+    "@oxide/oxide-lib": "workspace:^",
+    "dotenv": "^17.4.2",
+    "viem": "2.57.1"
+  },
+  "devDependencies": {
+    "@jest/globals": "^30.0.0",
+    "@swc/core": "^1.10.12",
+    "@swc/jest": "^0.2.36",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.15.17",
+    "jest": "^30.0.0",
+    "typescript": "^5.3.3"
+  }
+}

@@ -1,7 +1,9 @@
-import { Buffer32 } from '@aztec/foundation/buffer';
-import { keccak256 } from '@aztec/foundation/crypto/keccak';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { Signature } from '@aztec/foundation/eth-signature';
+import { Buffer32 } from '@aztec-labs/foundation/buffer';
+import { keccak256 } from '@aztec-labs/foundation/crypto/keccak';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { Signature } from '@aztec-labs/foundation/eth-signature';
+
+import type { SecpPublicKey } from '@oxide/oxide-lib-tee/types.js';
 
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -28,6 +30,15 @@ export function publicKeyFromPrivateKey(privateKey: Buffer): Buffer {
   return Buffer.from(secp.publicKeyCreate(privateKey, false));
 }
 
+/** The uncompressed pubkey (`0x04 || X(32) || Y(32)`) split into its 32-byte coordinates. */
+export function secpPublicKeyFromPrivateKey(privateKey: Buffer32): SecpPublicKey {
+  const full = publicKeyFromPrivateKey(privateKey.buffer);
+  return {
+    x: Buffer32.fromBuffer(full.subarray(1, 33)),
+    y: Buffer32.fromBuffer(full.subarray(33, 65)),
+  };
+}
+
 export function addressFromPrivateKey(privateKey: Buffer): EthAddress {
   return publicKeyToAddress(publicKeyFromPrivateKey(privateKey));
 }
@@ -37,7 +48,7 @@ export function verifyEcdsa(rs: Buffer, digest: Buffer, publicKeyUncompressed: B
 }
 
 /**
- * Drop-in replacement for `@aztec/foundation`'s `Secp256k1Signer` backed by libsecp256k1's
+ * Drop-in replacement for `@aztec-labs/foundation`'s `Secp256k1Signer` backed by libsecp256k1's
  * constant-time C implementation. libsecp256k1 always emits low-s canonical signatures, so
  * the output bytes are interchangeable with the noble-backed foundation signer for any
  * ECRECOVER-style verifier (Solidity, Noir `k1_verify`).

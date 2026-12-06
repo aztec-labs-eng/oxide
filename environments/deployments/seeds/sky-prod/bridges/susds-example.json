@@ -1,0 +1,35 @@
+{
+  "deployment": {
+    "underlyingAddress": "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD",
+    "underlyingCodeHash": "PENDING_MAINNET_SUSDS_CODE_HASH",
+    "rollupVersion": "PENDING_MAINNET_ROLLUP_VERSION",
+    "txAmountCap": "5166000000000000000000",
+    "rate": "PENDING_SUSDS_SHARES_PER_SECOND",
+    "globalLimit": "PENDING_SUSDS_SHARE_LIMIT",
+    "withdrawalSubsidyEnabled": true,
+    "withdrawalPriceFeedAddress": "PENDING_MAINNET_ETH_USD_FEED_ADDRESS",
+    "withdrawalPriceFeedCodeHash": "PENDING_MAINNET_ETH_USD_FEED_CODE_HASH",
+    "withdrawalFee": "PENDING_WITHDRAWAL_FEE"
+  },
+  "policies": {
+    "deposits": {
+      "targetRelayerProfit": "PENDING_PROD_TARGET_RELAYER_PROFIT",
+      "maxSubsidyPerOperation": "PENDING_PROD_MAX_SUBSIDY_PER_OPERATION",
+      "minCreditedAmount": "PENDING_PROD_MIN_CREDITED_AMOUNT"
+    },
+    "pricing": {
+      "withdrawalSubsidyStartPriceWei": "PENDING_PROD_WITHDRAWAL_START_PRICE_WEI",
+      "stablecoinWithdrawalSubsidyStartPriceWei": "PENDING_PROD_WITHDRAWAL_START_PRICE_WEI",
+      "refundSubsidyStartPriceWei": "PENDING_PROD_REFUND_START_PRICE_WEI",
+      "maxSubsidyPerWithdrawal": "PENDING_PROD_MAX_SUBSIDY_PER_WITHDRAWAL",
+      "maxSubsidyPerStablecoinWithdrawal": "PENDING_PROD_MAX_SUBSIDY_PER_WITHDRAWAL",
+      "maxSubsidyPerRefund": "PENDING_PROD_MAX_SUBSIDY_PER_REFUND",
+      "subsidyPerProverClaim": "PENDING_PROD_SUBSIDY_PER_PROVER_CLAIM"
+    }
+  },
+  "token": {
+    "name": "PENDING_L2_TOKEN_NAME",
+    "symbol": "PENDING_L2_TOKEN_SYMBOL",
+    "decimals": null
+  }
+}

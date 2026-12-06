@@ -1,0 +1,482 @@
+import type { StateResource } from 'etherplan';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { type BridgeFactoryBody, readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
+import {
+  cleanCommit,
+  hex40,
+  hex64,
+  parseJson,
+  record,
+  requireIgnoredOutput as requireIgnored,
+  requireValue,
+  stringField,
+} from '../lib/commands.js';
+import { deployEnvironment, environmentChain, environmentName, requireL1Chain } from '../lib/environment.js';
+import { bucketPattern } from '../lib/release_schema.js';
+import { type CatalogRef, catalogPath, fetchCatalogBytes, parseCatalogRef } from '../lib/s3_catalog_store.js';
+import { parseUnitId } from '../lib/unit_id.js';
+import {
+  type Candidate,
+  type RevisionOptions,
+  type Store,
+  type UnitRecord,
+  type UnitSpec,
+  dependency,
+  parseRevisionRef,
+  publishRevision,
+  readCurrent,
+  readRecord,
+  requireDependency,
+  s3Store,
+  unchangedRevision,
+} from '../lib/unit_record.js';
+import {
+  type DeploymentProof,
+  type OwnerCalls,
+  type UnitResult,
+  deploymentProof,
+  parseOwnerCalls,
+  settledOwnerCalls,
+  unitResource,
+} from '../lib/unit_result.js';
+import { deploymentSeedBytes, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
+import { type TokenImmutables, parseTokenImmutables } from './token_immutables.js';
+
+const address = /^0x[a-fA-F0-9]{40}$/;
+const bytes32 = /^0x[a-fA-F0-9]{64}$/;
+const decimal = /^(0|[1-9][0-9]*)$/;
+
+// The L2 token a bridge run published and locked. The token address commits to the immutables, and the class-update
+// delay was locked at the checkpointed tip. `action` and `txHash` are the first run's evidence.
+export type L2Deployment = {
+  address: string;
+  classId: string;
+  immutables: TokenImmutables;
+  immutablesHash: string;
+  locked: true;
+  verifiedAt: 'checkpointed';
+  action?: string;
+  txHash?: string;
+};
+
+// A bridge's own fields: what one bridge run verifies, without the record envelope. A revision from before the split
+// also has the gadgets of the bridge, which zk.money deploys now: the FPC funder and its ClaimFPC, the withdrawal
+// executors and their subsidies, and the price feed. Those fields pass through unchecked, and a later revision drops
+// them.
+export type BridgeBody = {
+  ownerCalls?: OwnerCalls;
+  workspace: string;
+  sourceCommit: string;
+  seed: CatalogRef;
+  l1ChainId: number;
+  l1GenesisHash: string;
+  rollupVersion: string;
+  rollup: string;
+  // The Portal its bridge factory's PortalFactory deployed, at the address predictPortalAddress gives.
+  portal: string;
+  token: string;
+  // The Portal's transaction cap, which is also the token's largest note.
+  txAmountCap: string;
+  // The bridge factory's contracts that the Portal and the token are bound to.
+  teeRegistry: string;
+  portalFactory: string;
+  proverSubsidy: string;
+  firstProverProofSubmitter: string;
+  // The bridge factory's refund verifiers, which the Portal reads from its PortalFactory.
+  frozenNotesRefundVerifier: string;
+  frozenDepositsRefundVerifier: string;
+  unprocessedDepositRefundVerifier: string;
+  frozenNotesRefundVkSha256: string;
+  frozenDepositsRefundVkSha256: string;
+  unprocessedDepositRefundVkSha256: string;
+  // The first ClaimFPC of a bridge that was published while the ClaimFPC was fixed. It stays in the anchor of that
+  // bridge, so the bridge keeps its identity. It is null for a later bridge.
+  legacyClaimFpc: ClaimFpc | null;
+  // The deployPortal transaction: its PortalDeployed log proves that the PortalFactory created the Portal.
+  portalDeployment: DeploymentProof;
+  l2Artifact: CatalogRef & { classId: string };
+  l2Deployment: L2Deployment;
+  peripheryDeployment: {
+    firstProverProofSubmitter: DeploymentProof;
+    proverSubsidy: DeploymentProof;
+  };
+};
+
+// The verified bridge facts consumed by the publisher: the body, its bridge ID and environment.
+export type BridgeFacts = BridgeBody & { stage: 'verified'; environment: string; bridgeId: string };
+
+type ClaimFpc = { beneficiary: string; classId: string; salt: string };
+
+type BridgeCandidate = Candidate<BridgeBody>;
+export type BridgeReceipt = UnitRecord<BridgeBody>;
+
+// A bridge's fixed values: its seed and chain, the Portal, everything constructed into it, and the token. Every
+// revision of a bridge has the same values, so they hash to the same anchorSha256. The bridge factory is fixed
+// through the anchor's requires.bridgeFactory. The token artifact counts by its class ID: a rebuild can change the
+// artifact's bytes without changing the token.
+const fixedFields = [
+  'seed',
+  'l1ChainId',
+  'l1GenesisHash',
+  'rollupVersion',
+  'rollup',
+  'portal',
+  'token',
+  'txAmountCap',
+  'teeRegistry',
+  'portalFactory',
+  'frozenNotesRefundVerifier',
+  'frozenDepositsRefundVerifier',
+  'unprocessedDepositRefundVerifier',
+  'frozenNotesRefundVkSha256',
+  'frozenDepositsRefundVkSha256',
+  'unprocessedDepositRefundVkSha256',
+  'portalDeployment',
+] as const satisfies readonly (keyof BridgeBody)[];
+
+// The contracts that the Portal does not bind, and their configuration evidence.
+const peripheryFields = [
+  'ownerCalls',
+  'firstProverProofSubmitter',
+  'proverSubsidy',
+  'peripheryDeployment',
+] as const satisfies readonly (keyof BridgeBody)[];
+
+// The owner calls of the bridge module. A revision from before the split also has the calls that priced the
+// withdrawal subsidies.
+const ownerCallNames = ['setProverSubsidy'];
+
+// The values that a later revision keeps from the first one: the fixed values and the evidence of the token.
+const firstRunFields = [...fixedFields, 'workspace', 'l2Artifact', 'l2Deployment', 'legacyClaimFpc'] as const;
+
+// The legacy ClaimFPC of a record. A record from before the seed named the ClaimFPC has no legacyClaimFpc and no
+// password hash: its ClaimFPC is the legacy one. A record without a ClaimFPC has no legacy ClaimFPC.
+function legacyClaimFpcOf(r: Record<string, unknown>): unknown {
+  if (r.legacyClaimFpc !== undefined) return r.legacyClaimFpc;
+  if (r.claimFpc === undefined) return null;
+  const claim = record(r.claimFpc, 'claimFpc');
+  if (claim.passwordHash !== undefined) return null;
+  return { beneficiary: claim.beneficiary, classId: claim.classId, salt: claim.salt };
+}
+
+function parseClaimFpc(claim: Record<string, unknown>, name: string): ClaimFpc {
+  return {
+    beneficiary: stringField(claim.beneficiary, `${name}.beneficiary`, bytes32),
+    classId: stringField(claim.classId, `${name}.classId`, bytes32),
+    salt: stringField(claim.salt, `${name}.salt`, bytes32),
+  };
+}
+
+const pick = (body: BridgeBody, fields: readonly (keyof BridgeBody)[]) =>
+  Object.fromEntries(fields.map(field => [field, body[field]]));
+
+// The body fields of a bridge `id` in `environment`.
+function parseBridgeBody(value: unknown, environment: string, bridgeId: string): BridgeBody {
+  const r = record(value, 'bridge receipt');
+  const portal = stringField(r.portal, 'portal', address);
+  const token = stringField(r.token, 'token', bytes32);
+  const txAmountCap = stringField(r.txAmountCap, 'txAmountCap', decimal);
+  const teeRegistry = stringField(r.teeRegistry, 'teeRegistry', address);
+  const legacy = legacyClaimFpcOf(r);
+  const legacyClaimFpc = legacy === null ? null : parseClaimFpc(record(legacy, 'legacyClaimFpc'), 'legacyClaimFpc');
+  const l2 = record(r.l2Deployment, 'l2Deployment');
+  requireValue(
+    stringField(l2.address, 'l2Deployment.address', bytes32).toLowerCase() === token.toLowerCase(),
+    'L2 deployment address differs from token',
+  );
+  const immutables = parseTokenImmutables(l2.immutables, 'l2Deployment.immutables');
+  requireValue(
+    immutables.portal.toLowerCase() === portal.toLowerCase(),
+    'L2 token immutables name another Portal than the bridge Portal',
+  );
+  requireValue(
+    immutables.teeRegistry.toLowerCase() === teeRegistry.toLowerCase(),
+    'L2 token immutables name another TeeRegistry than the bridge',
+  );
+  requireValue(immutables.maxNoteAmount === txAmountCap, 'L2 token max note amount differs from the Portal cap');
+  requireValue(l2.locked === true, 'L2 token has not locked its class-update delay');
+  requireValue(l2.verifiedAt === 'checkpointed', 'L2 token has not reached the checkpointed gate');
+  const artifact = record(r.l2Artifact, 'l2Artifact');
+  const artifactRef = parseCatalogRef(artifact, environment, 'artifacts/contracts/l2-token/');
+  requireValue(
+    artifactRef.path === catalogPath(environment, `artifacts/contracts/l2-token/${artifactRef.sha256}/OxideToken.json`),
+    'invalid L2 artifact path',
+  );
+  const classId = stringField(artifact.classId, 'l2Artifact.classId', bytes32);
+  requireValue(
+    classId.toLowerCase() === stringField(l2.classId, 'l2Deployment.classId', bytes32).toLowerCase(),
+    'L2 artifact class ID differs from deployed token',
+  );
+  requireValue(Number.isSafeInteger(r.l1ChainId) && (r.l1ChainId as number) > 0, 'invalid L1 chain ID');
+  const seed = parseCatalogRef(r.seed, environment, `deployments/seeds/bridges/${bridgeId}/`);
+  requireValue(
+    seed.path === catalogPath(environment, `deployments/seeds/bridges/${bridgeId}/${seed.sha256}.json`),
+    'invalid seed catalog path',
+  );
+  const periphery = record(r.peripheryDeployment, 'peripheryDeployment');
+  const ownerCalls = r.ownerCalls === undefined ? undefined : parseOwnerCalls(r.ownerCalls);
+  const workspace = stringField(r.workspace, 'workspace', /^[a-z0-9_-]+$/);
+  requireValue(
+    workspace === environment || workspace === `${environment}__${bridgeId}`,
+    'bridge workspace differs from bridge identity',
+  );
+  return {
+    workspace,
+    sourceCommit: stringField(r.sourceCommit, 'sourceCommit', hex40),
+    ...(ownerCalls === undefined
+      ? {}
+      : { ownerCalls: Object.fromEntries(Object.entries(ownerCalls).filter(([name]) => ownerCallNames.includes(name))) }),
+    seed,
+    l1ChainId: r.l1ChainId as number,
+    l1GenesisHash: stringField(r.l1GenesisHash, 'l1GenesisHash', bytes32),
+    rollupVersion: stringField(r.rollupVersion, 'rollupVersion', decimal),
+    rollup: stringField(r.rollup, 'rollup', address),
+    portal,
+    token,
+    txAmountCap,
+    teeRegistry,
+    portalFactory: stringField(r.portalFactory, 'portalFactory', address),
+    proverSubsidy: stringField(r.proverSubsidy, 'proverSubsidy', address),
+    firstProverProofSubmitter: stringField(r.firstProverProofSubmitter, 'firstProverProofSubmitter', address),
+    frozenNotesRefundVerifier: stringField(r.frozenNotesRefundVerifier, 'frozenNotesRefundVerifier', address),
+    frozenDepositsRefundVerifier: stringField(r.frozenDepositsRefundVerifier, 'frozenDepositsRefundVerifier', address),
+    unprocessedDepositRefundVerifier: stringField(
+      r.unprocessedDepositRefundVerifier,
+      'unprocessedDepositRefundVerifier',
+      address,
+    ),
+    frozenNotesRefundVkSha256: stringField(r.frozenNotesRefundVkSha256, 'frozenNotesRefundVkSha256', hex64),
+    frozenDepositsRefundVkSha256: stringField(r.frozenDepositsRefundVkSha256, 'frozenDepositsRefundVkSha256', hex64),
+    unprocessedDepositRefundVkSha256: stringField(
+      r.unprocessedDepositRefundVkSha256,
+      'unprocessedDepositRefundVkSha256',
+      hex64,
+    ),
+    legacyClaimFpc,
+    portalDeployment: deploymentProof(r.portalDeployment, 'portalDeployment'),
+    l2Artifact: { ...artifactRef, classId },
+    l2Deployment: {
+      address: token,
+      classId,
+      immutables,
+      immutablesHash: stringField(l2.immutablesHash, 'l2Deployment.immutablesHash', bytes32),
+      locked: true,
+      verifiedAt: 'checkpointed',
+      ...(l2.action === undefined ? {} : { action: stringField(l2.action, 'l2Deployment.action') }),
+      ...(l2.txHash === undefined ? {} : { txHash: stringField(l2.txHash, 'l2Deployment.txHash', bytes32) }),
+    },
+    peripheryDeployment: {
+      firstProverProofSubmitter: deploymentProof(
+        periphery.firstProverProofSubmitter,
+        'peripheryDeployment.firstProverProofSubmitter',
+      ),
+      proverSubsidy: deploymentProof(periphery.proverSubsidy, 'peripheryDeployment.proverSubsidy'),
+    },
+  };
+}
+
+export function parseBridgeFacts(value: unknown): BridgeFacts {
+  const r = record(value, 'bridge receipt');
+  requireValue(r.stage === 'verified', 'not a bridge receipt');
+  const environment = stringField(r.environment, 'environment', environmentName);
+  const bridgeId = parseUnitId('bridge', r.bridgeId, 'bridgeId');
+  return { ...parseBridgeBody(r, environment, bridgeId), stage: 'verified', environment, bridgeId };
+}
+
+export const bridgeUnit: UnitSpec<BridgeBody> = {
+  kind: 'bridge',
+  stages: ['verified'],
+  anchoredBy: ['bridgeFactory'],
+  fixed: body => {
+    const legacy = legacyClaimFpcOf(body as unknown as Record<string, unknown>);
+    return { ...pick(body, fixedFields), l2Artifact: body.l2Artifact.classId, ...(legacy ? { claimFpc: legacy } : {}) };
+  },
+  facts: body => pick(body, peripheryFields),
+  parseBody: (r, { id, environment, requires }) => {
+    requireL1Chain(
+      environmentChain(environment),
+      r,
+      'bridge receipt was deployed on another chain than its environment',
+    );
+    requireDependency(requires, 'bridgeFactory', 'bridgeFactory', 'identity');
+    return parseBridgeBody(r, environment, id);
+  },
+};
+
+export function readBridge(store: Store, ref: unknown): BridgeReceipt {
+  return readRecord(store, bridgeUnit, ref);
+}
+
+function requireIgnoredOutput(file: string): string {
+  return requireIgnored(file, 'bridge receipt output');
+}
+
+// Fails unless a bridge uses the chain, L2, contracts and refund verifiers of `factory`.
+export function requireBridgeFactory(bridge: BridgeBody, factory: BridgeFactoryBody): void {
+  requireValue(
+    bridge.l1ChainId === factory.l1ChainId &&
+      bridge.l1GenesisHash.toLowerCase() === factory.l1GenesisHash.toLowerCase(),
+    'bridge and bridge factory are on different L1 chains',
+  );
+  requireValue(
+    bridge.rollupVersion === factory.rollupVersion && bridge.rollup.toLowerCase() === factory.rollup.toLowerCase(),
+    'bridge and bridge factory serve different L2s',
+  );
+  for (const field of [
+    'teeRegistry',
+    'portalFactory',
+    'frozenNotesRefundVerifier',
+    'frozenDepositsRefundVerifier',
+    'unprocessedDepositRefundVerifier',
+    'frozenNotesRefundVkSha256',
+    'frozenDepositsRefundVkSha256',
+    'unprocessedDepositRefundVkSha256',
+  ] as const) {
+    requireValue(
+      bridge[field].toLowerCase() === factory[field].toLowerCase(),
+      `bridge ${field} differs from its bridge factory`,
+    );
+  }
+}
+
+// The facts of a bridge that the completed root deployed. `factory` has the facts of its bridge factory, `evidence`
+// is the bridge evidence of prepare_root_inputs, `binding` is its Portal binding, and `unit` is the result of its
+// bridge module. `proofOf` gives the creation proof of a contract: the recorded proof for a comparison with the
+// current revision, and the proof read again on the chain for a record that the run writes.
+export function bridgeFacts(input: {
+  factory: Record<string, unknown>;
+  evidence: Record<string, unknown>;
+  binding: Record<string, unknown>;
+  txAmountCap: string;
+  unit: UnitResult;
+  portalDeployment: DeploymentProof;
+  seed: CatalogRef;
+  l2Artifact: CatalogRef & { classId: string };
+  rpc: string;
+  proofOf: (contract: StateResource, name: string) => DeploymentProof;
+}): Record<string, unknown> {
+  const { factory, evidence, unit, rpc } = input;
+  const contract = (name: string) => unitResource(unit, 'contract', name);
+  const proof = (name: string) => input.proofOf(contract(name), name);
+  return {
+    stage: 'verified',
+    environment: factory.environment,
+    bridgeId: parseUnitId('bridge', evidence.id, 'bridgeId'),
+    workspace: String(factory.environment),
+    sourceCommit: factory.sourceCommit,
+    ownerCalls: settledOwnerCalls(unit, rpc, String(factory.owner)),
+    seed: input.seed,
+    l1ChainId: factory.l1ChainId,
+    l1GenesisHash: factory.l1GenesisHash,
+    rollupVersion: factory.rollupVersion,
+    rollup: factory.rollup,
+    portal: input.binding.portal,
+    token: input.binding.l2Token,
+    txAmountCap: input.txAmountCap,
+    teeRegistry: factory.teeRegistry,
+    portalFactory: factory.portalFactory,
+    proverSubsidy: contract('proverSubsidy').address,
+    firstProverProofSubmitter: contract('firstProverProofSubmitter').address,
+    frozenNotesRefundVerifier: factory.frozenNotesRefundVerifier,
+    frozenDepositsRefundVerifier: factory.frozenDepositsRefundVerifier,
+    unprocessedDepositRefundVerifier: factory.unprocessedDepositRefundVerifier,
+    frozenNotesRefundVkSha256: factory.frozenNotesRefundVkSha256,
+    frozenDepositsRefundVkSha256: factory.frozenDepositsRefundVkSha256,
+    unprocessedDepositRefundVkSha256: factory.unprocessedDepositRefundVkSha256,
+    portalDeployment: input.portalDeployment,
+    l2Artifact: input.l2Artifact,
+    l2Deployment: evidence.l2Deployment,
+    peripheryDeployment: {
+      firstProverProofSubmitter: proof('firstProverProofSubmitter'),
+      proverSubsidy: proof('proverSubsidy'),
+    },
+  };
+}
+
+// Publishes the bridge's first bridge revision, or a new one when only the periphery changed. A rerun that verifies
+// the current facts again publishes nothing and returns the current reference.
+export async function publishBridgeFacts(raw: Record<string, unknown>, bucket: string): Promise<CatalogRef> {
+  const { store, bridgeId, candidate, options } = bridgeRevision(raw, bucket);
+  return publishRevision(store, bridgeUnit, bridgeId, candidate, options).ref;
+}
+
+// The current revision of the bridge when these facts would publish nothing.
+export async function unchangedBridge(raw: Record<string, unknown>, bucket: string): Promise<CatalogRef | undefined> {
+  const { store, bridgeId, candidate, options } = bridgeRevision(raw, bucket);
+  return unchangedRevision(store, bridgeUnit, bridgeId, candidate, options);
+}
+
+// The revision that these facts give, checked against the checked-in seed and the bridge factory: the candidate and
+// what a later revision keeps from the current one.
+function bridgeRevision(raw: Record<string, unknown>, bucket: string) {
+  requireValue(bucketPattern.test(bucket), 'invalid releases bucket');
+  const env = deployEnvironment();
+  const environment = env.name;
+  const sourceCommit = cleanCommit();
+  const facts = parseBridgeFacts(raw);
+  requireValue(facts.environment === environment, 'bridge receipt environment differs from TARGET_ENVIRONMENT');
+  requireValue(facts.sourceCommit === sourceCommit, 'bridge receipt source commit differs from clean HEAD');
+  const remoteSeed = fetchCatalogBytes(bucket, facts.seed);
+  const seed = parseSeed(parseJson(remoteSeed, 'bridge seed'));
+  // The published seed names the bridge factory of the run; the checked-in seed gives everything else.
+  const checkedIn = readSeedDocument(environment, facts.bridgeId, seed.bridgeFactory);
+  requireValue(
+    remoteSeed.equals(deploymentSeedBytes(checkedIn)),
+    'remote deployment seed differs from checked-in deployment',
+  );
+  requireL1Chain(env.chain, raw, 'bridge receipt chain differs from the environment chain');
+  requireValue(raw.rollupVersion === seed.rollupVersion, 'bridge receipt rollup version differs from its seed');
+  requireValue(facts.txAmountCap === seed.txAmountCap, 'bridge receipt transaction cap differs from its seed');
+  const { immutables } = facts.l2Deployment;
+  requireValue(
+    immutables.name === checkedIn.token.name &&
+      immutables.symbol === checkedIn.token.symbol &&
+      immutables.decimals === checkedIn.token.decimals,
+    'L2 token metadata differs from the checked-in seed',
+  );
+  // The Portal, its verifiers and the token's TeeRegistry come from the seed's bridge factory.
+  const store = s3Store(bucket, environment);
+  const factory = readCurrentBridgeFactory(store, seed.bridgeFactory);
+  requireValue(factory, `bridge factory ${seed.bridgeFactory} has no revision`);
+  requireBridgeFactory(facts, factory.record);
+  const requires = { bridgeFactory: dependency('identity', factory.ref, factory.record) };
+  // A bridge that was published while the ClaimFPC was fixed keeps its first ClaimFPC in its anchor.
+  const legacyClaimFpc = readCurrent(store, bridgeUnit, facts.bridgeId)?.record.legacyClaimFpc ?? null;
+  // The facts file's other fields pass through. The record envelope takes the stage, environment and bridge ID.
+  const { stage: _stage, environment: _environment, bridgeId: _bridgeId, ...evidence } = raw;
+  const { stage: _kind, environment: _scope, bridgeId, ...body } = facts;
+  const candidate: BridgeCandidate = { ...evidence, ...body, legacyClaimFpc, stage: 'verified', requires };
+  const options: RevisionOptions<BridgeBody> = {
+    // A later revision keeps the first run's fixed values and token evidence, and takes the periphery of this run. It
+    // does not keep the gadget fields of a revision from before the split.
+    carry: (current, next) => ({
+      ...next,
+      ...pick(current.record, firstRunFields),
+      sourceCommit,
+      stage: 'verified',
+      requires: next.requires,
+    }),
+  };
+  return { store, bridgeId, candidate, options };
+}
+
+export async function fetchBridgeReceipt(args: string[]): Promise<void> {
+  const [referenceFile, outputFile, expectedBucket, ...extra] = args;
+  requireValue(
+    referenceFile && outputFile && expectedBucket && extra.length === 0,
+    'usage: fetch_bridge_receipt REF_JSON OUTPUT_JSON RELEASES_BUCKET',
+  );
+  const environment = deployEnvironment().name;
+  const { ref } = parseRevisionRef(
+    parseJson(readFileSync(referenceFile), 'bridge receipt reference'),
+    environment,
+    'bridge',
+  );
+  readBridge(s3Store(expectedBucket, environment), ref);
+  const bytes = fetchCatalogBytes(expectedBucket, ref);
+  const destination = requireIgnoredOutput(outputFile);
+  mkdirSync(path.dirname(destination), { recursive: true });
+  writeFileSync(destination, bytes, { flag: 'wx', mode: 0o600 });
+}

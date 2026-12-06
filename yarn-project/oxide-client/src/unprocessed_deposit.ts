@@ -1,118 +1,103 @@
-import { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
-import { Fr, type GrumpkinScalar } from '@aztec/aztec.js/fields';
-import type { AztecNode } from '@aztec/aztec.js/node';
-import { ARCHIVE_HEIGHT } from '@aztec/constants';
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
-import type { Tuple } from '@aztec/foundation/serialize';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import { Fr, type GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import { ARCHIVE_HEIGHT } from '@aztec-labs/constants';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createLogger } from '@aztec-labs/foundation/log';
+import type { Tuple } from '@aztec-labs/foundation/serialize';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
-import { computeClaimMessageHash } from '@oxide/oxide-lib/hash.js';
+import type { MigrationSignature, RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 import type { TeeSigner, UnprocessedDepositRefundFinalizationOutput } from '@oxide/oxide-lib/types.js';
 import { generateUnprocessedDepositRefundProof } from '@oxide/refund-proof/index.js';
 
 import type { ArchiveRef } from './archive_ref.js';
-import { signUnprocessedDepositRefundAuth } from './refund_signature.js';
+import type { ChainDataSource } from './chain_data_source.js';
+import { isAbsorbedAtFrozenTip } from './deposit_refund_eligibility.js';
+import { PermanentError } from './errors.js';
+import { assertRefundOwner } from './sign_migration.js';
 
 const logger = createLogger('oxide-client:unprocessed_deposit');
 
 export async function buildUnprocessedDepositRefundProof(
   portal: OxidePortalContract,
   args: {
-    node: AztecNode;
+    chain: ChainDataSource;
     signer: TeeSigner;
-    l2Token: AztecAddress;
     frozenArchive: ArchiveRef;
-    l1Recipient: EthAddress;
+    executor: EthAddress;
     amount: bigint;
-    processorTip: bigint;
-    messageSecret: Fr;
-    l2Recipient: AztecAddress;
-    l2RecipientAddressPreimage: CompleteAddress;
-    l2RecipientMasterTaggingSecretKey: GrumpkinScalar;
+    userPayloadHash: Fr;
+    sharedSecretSalt: Fr;
+    l2Recipient: RefundOwner;
+    l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
     messageLeafIndex: bigint;
+    migrationSignature: MigrationSignature;
   },
 ): Promise<{ proof: Buffer; finalization: UnprocessedDepositRefundFinalizationOutput; publicInputs: Fr[] }> {
-  if (!args.l2RecipientAddressPreimage.address.equals(args.l2Recipient)) {
-    throw new Error(
-      `l2RecipientAddressPreimage.address ${args.l2RecipientAddressPreimage.address} does not match l2Recipient ${args.l2Recipient}`,
+  const l2Recipient: AztecAddress = args.l2Recipient.address;
+  await assertRefundOwner(args.l2Recipient);
+
+  const frozenTip = args.frozenArchive.checkpointEndBlockHeader;
+  if (isAbsorbedAtFrozenTip(frozenTip, args.messageLeafIndex)) {
+    throw new PermanentError(
+      `The frozen tip absorbed the deposit message at leaf index ${args.messageLeafIndex}, so it is not an unprocessed deposit`,
     );
   }
-
-  const anchorBlock = args.frozenArchive.checkpointEndBlock;
-  const anchorBlockHash = await anchorBlock.hash();
+  const frozenTipHash = await frozenTip.hash();
 
   logger.info(
     `Building unprocessed-deposit-refund witness for deposit leafIndex=${args.messageLeafIndex}, amount=${args.amount} against frozen archive ${args.frozenArchive.root}`,
   );
 
-  const archiveAnchorBlockHash = await args.frozenArchive.witnessReferenceBlock.hash();
-  const blockHeaderArchiveMembershipWitness = await args.node.getBlockHashMembershipWitness(
-    archiveAnchorBlockHash,
-    anchorBlockHash,
+  const frozenTipMembershipWitness = await args.chain.getBlockHashMembershipWitnessAtArchive(
+    { archive: args.frozenArchive.root },
+    frozenTipHash,
   );
-  if (!blockHeaderArchiveMembershipWitness) {
-    throw new Error(`Anchor block ${anchorBlockHash} is not in archive ${args.frozenArchive.root}`);
+  if (!frozenTipMembershipWitness) {
+    throw new Error(`Frozen tip ${frozenTipHash} is not in archive ${args.frozenArchive.root}`);
   }
 
-  const [l2Portal, rollupVersion] = await Promise.all([portal.getL2Portal(), portal.getRollupVersion()]);
-  const portalContext = {
-    l1Portal: portal.address,
-    l1ChainId: portal.getChainId(),
-    l2Portal,
-    rollupVersion,
-  };
-  const messageHash = computeClaimMessageHash(portalContext, {
-    messageSecret: args.messageSecret,
-    recipient: args.l2Recipient,
-    amount: args.amount,
-    messageLeafIndex: new Fr(args.messageLeafIndex),
-  });
+  const portalDomain = await portal.getPortalDomain();
 
-  const authSignature = await signUnprocessedDepositRefundAuth(
-    args.l2RecipientMasterTaggingSecretKey,
-    args.l2RecipientAddressPreimage.publicKeys.masterTaggingPublicKey,
-    messageHash,
-    args.l1Recipient,
-    args.processorTip,
-  );
+  const { migrationSignature } = args;
 
   const finalization = await args.signer.signUnprocessedDepositRefundFinalization({
     frozenArchiveRoot: args.frozenArchive.root,
     amount: args.amount,
-    processorTip: args.processorTip,
-    l1Recipient: args.l1Recipient,
-    messageSecret: args.messageSecret,
-    l2Recipient: args.l2Recipient,
-    l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
+    userPayloadHash: args.userPayloadHash,
+    executor: args.executor,
+    sharedSecretSalt: args.sharedSecretSalt,
+    l2Recipient,
+    l2RecipientPublicKeys: args.l2Recipient.publicKeys,
+    l2RecipientInstance: args.l2Recipient.instance,
+    l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
     messageLeafIndex: new Fr(args.messageLeafIndex),
-    blockHeader: anchorBlock.header,
-    blockHeaderArchiveMembershipWitness,
-    authSignature,
+    frozenTip,
+    frozenTipMembershipWitness,
+    migrationSignature,
   });
 
   logger.info(`Generating real unprocessed-deposit-refund Noir proof`);
   const { proof, publicInputs } = await generateUnprocessedDepositRefundProof(
     {
-      chainId: portal.getChainId(),
-      rollupVersion: await portal.getRollupVersion(),
-      l2Token: args.l2Token,
+      chainId: portalDomain.l1ChainId,
+      rollupVersion: portalDomain.rollupVersion,
+      l2Token: portalDomain.l2Token,
       frozenArchiveRoot: args.frozenArchive.root,
       amount: args.amount,
-      processorTip: args.processorTip,
-      l1Recipient: args.l1Recipient,
+      userPayloadHash: args.userPayloadHash,
+      executor: args.executor,
       messageHash: finalization.messageHash,
       messageLeafIndex: new Fr(args.messageLeafIndex),
-      blockHeader: anchorBlock.header,
-      blockHeaderArchiveSiblingPath: blockHeaderArchiveMembershipWitness.siblingPath as Tuple<
-        Fr,
-        typeof ARCHIVE_HEIGHT
-      >,
-      l1Portal: portal.address,
-      messageSecret: args.messageSecret,
-      l2Recipient: args.l2Recipient,
-      l2RecipientAddressPreimage: args.l2RecipientAddressPreimage,
-      authSignature,
+      frozenTip,
+      frozenTipSiblingPath: frozenTipMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
+      l1Portal: portalDomain.l1Portal,
+      sharedSecretSalt: args.sharedSecretSalt,
+      l2Recipient,
+      l2RecipientPublicKeys: args.l2Recipient.publicKeys,
+      l2RecipientInstance: args.l2Recipient.instance,
+      l2RecipientNhkM: args.l2RecipientMasterNullifierHidingKey,
+      migrationSignature,
     },
     { logger },
   );

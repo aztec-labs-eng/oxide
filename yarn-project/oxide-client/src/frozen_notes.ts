@@ -1,125 +1,163 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { Contract } from '@aztec/aztec.js/contracts';
-import type { Fr } from '@aztec/aztec.js/fields';
-import type { AztecNode } from '@aztec/aztec.js/node';
-import { ARCHIVE_HEIGHT } from '@aztec/constants';
-import { EthAddress } from '@aztec/foundation/eth-address';
-import { createLogger } from '@aztec/foundation/log';
-import type { Tuple } from '@aztec/foundation/serialize';
-import type { BlockHash } from '@aztec/stdlib/block';
-import type { NullifierMembershipWitness } from '@aztec/stdlib/trees';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import type { Contract, SimulateInteractionOptions } from '@aztec-labs/aztec.js/contracts';
+import type { Fr } from '@aztec-labs/aztec.js/fields';
+import { ARCHIVE_HEIGHT, MAX_NOTE_HASH_READ_REQUESTS_PER_CALL } from '@aztec-labs/constants';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { createLogger } from '@aztec-labs/foundation/log';
+import type { Tuple } from '@aztec-labs/foundation/serialize';
+import type { BlockHash } from '@aztec-labs/stdlib/block';
+import { MerkleTreeId, type NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
 import { computeNoteNullifier } from '@oxide/oxide-lib/hash.js';
-import type {
-  FrozenNotesRefundFinalizationOutput,
-  GrumpkinPoseidonSignature,
-  SpendValidationData,
-  TeeSigner,
-} from '@oxide/oxide-lib/types.js';
+import type { MigrationSignature, RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
+import type { FrozenNotesRefundFinalizationOutput, TeeSigner } from '@oxide/oxide-lib/types.js';
 import { MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/refund-proof/frozen_notes_refund/types.js';
 import { RefundInputNote, generateFrozenNotesRefundProof } from '@oxide/refund-proof/index.js';
 
-import type { ArchiveRef } from './archive_ref.js';
-import { buildSeedCapsule } from './capsules.js';
-import { signFrozenNotesRefundAuth } from './refund_signature.js';
+import { type ArchiveRef, resolveFreezeArchive } from './archive_ref.js';
+import type { ChainDataSource } from './chain_data_source.js';
+import { PermanentError } from './errors.js';
+import { assertRefundOwner } from './sign_migration.js';
 import {
   type NullificationEffectData,
   type SpendMetadataResolver,
   buildTokenOperation,
-  collectTokenEffects,
+  collectAccountingEffects,
 } from './token_operations_collector.js';
 
 const logger = createLogger('oxide-client:frozen_notes');
 
 /**
- * Get frozen notes refundable by the `owner`
+ * Get frozen notes refundable by the `owner`, judged against `archive` (default: the portal's freeze
+ * archive, which is only set once the portal is frozen).
+ *
+ * A note is refundable if:
+ * 1) unspent before the freeze
+ * 2) present in the frozen archive
+ * 3) and not already refunded on L1.
+ *
+ * The notes are enumerated by simulating as `owner`. An owner with no account entrypoint, such as an escrow, passes
+ * `simulateOptions` that reach its notes, e.g. `{ from: NO_FROM, additionalScopes: [owner] }`.
  */
 export async function getRefundableFrozenNotes(
   portal: OxidePortalContract,
   contract: Contract,
+  chain: ChainDataSource,
   owner: AztecAddress,
   resolveSpendMetadata: SpendMetadataResolver,
+  archive?: ArchiveRef,
+  simulateOptions: SimulateInteractionOptions = { from: owner },
 ): Promise<NullificationEffectData[]> {
-  // To get the notes we simulate withdrawal of full balance and return the nullification effects.
-  const balance: bigint = (await contract.methods.balance_of_private(owner).simulate({ from: owner })).result;
-  if (balance === 0n) {
-    return [];
+  const resolvedArchive = archive ?? (await resolveFreezeArchive(portal, chain));
+  const anchorBlockHash = await resolvedArchive.checkpointEndBlockHeader.hash();
+
+  const refundable: NullificationEffectData[] = [];
+  for (let offset = 0; ; offset += MAX_NOTE_HASH_READ_REQUESTS_PER_CALL) {
+    const { offchainEffects } = await contract.methods.enumerate_owned_notes(owner, offset).simulate(simulateOptions);
+    if (offchainEffects.length === 0) {
+      break;
+    }
+
+    // Drop 0-amount notes: the refund circuit reserves amount==0 as its padding sentinel.
+    const candidates = collectAccountingEffects(contract.address, offchainEffects).nullifiedNotes.filter(
+      note => note.amount.toBigInt() !== 0n,
+    );
+
+    const nullifiers = await Promise.all(
+      candidates.map(async note => {
+        const spendMeta = await resolveSpendMetadata(note);
+        return computeNoteNullifier(note.provenNoteHash, contract.address, spendMeta.masterNullifierHidingKey);
+      }),
+    );
+
+    // One batched existence lookup per tree covers the whole page; the L1 refund-set reads run concurrently.
+    const [inArchive, spentBeforeFreeze, refundedOnL1] = await Promise.all([
+      chain.findLeavesIndexes(
+        anchorBlockHash,
+        MerkleTreeId.NOTE_HASH_TREE,
+        candidates.map(note => note.provenNoteHash),
+      ),
+      chain.findLeavesIndexes(anchorBlockHash, MerkleTreeId.NULLIFIER_TREE, nullifiers),
+      Promise.all(nullifiers.map(nullifier => portal.isRefundNullifierSpent(nullifier))),
+    ]);
+
+    for (let i = 0; i < candidates.length; i++) {
+      if (inArchive[i] !== undefined && spentBeforeFreeze[i] === undefined && !refundedOnL1[i]) {
+        refundable.push(candidates[i]!);
+      }
+    }
+
+    if (offchainEffects.length < MAX_NOTE_HASH_READ_REQUESTS_PER_CALL) {
+      break;
+    }
   }
-
-  const seedCapsule = buildSeedCapsule(contract.address);
-  // The recipient doesn't affect which notes get nullified, so any non-zero placeholder works here — `withdraw`
-  // rejects the zero recipient.
-  const arbitraryRecipient = EthAddress.fromNumber(1);
-  const simulation = await contract.methods
-    .withdraw(owner, arbitraryRecipient, balance, 0n, 0n)
-    .with({ capsules: [seedCapsule] })
-    .simulate({ from: owner });
-
-  const candidates = collectTokenEffects(contract.address, simulation.offchainEffects).nullifiedNotes;
-
-  // Now we filter out notes that were already spent/withdrawn
-  const withdrawn = await Promise.all(
-    candidates.map(async note => {
-      const spendMeta = await resolveSpendMetadata(note);
-      const nullifier = await computeNoteNullifier(
-        note.provenNoteHash,
-        contract.address,
-        spendMeta.masterNullifierHidingKey,
-      );
-      return portal.isRefundNullifierSpent(nullifier);
-    }),
-  );
-  return candidates.filter((_, i) => !withdrawn[i]);
+  return refundable;
 }
 
 export async function buildFrozenNotesRefundProof(
   portal: OxidePortalContract,
   args: {
-    node: AztecNode;
+    chain: ChainDataSource;
     signer: TeeSigner;
-    l2Token: AztecAddress;
     archive: ArchiveRef;
-    l1Recipient: EthAddress;
+    executor: EthAddress;
     notes: NullificationEffectData[];
-    /** User-funded tip the L1 portal deducts from `amount` and pays to whoever submits the refund tx. */
-    processorTip: bigint;
+    owner: RefundOwner;
+    userPayloadHash: Fr;
     resolveSpendMetadata: SpendMetadataResolver;
+    /** The owner's migration signature. It must cover this refund (see `signMigration`). */
+    migrationSignature: MigrationSignature;
   },
 ): Promise<{ proof: Buffer; finalization: FrozenNotesRefundFinalizationOutput; publicInputs: Fr[] }> {
+  if (args.notes.length === 0) {
+    throw new PermanentError(`Cannot refund an empty set of notes`);
+  }
   if (args.notes.some(n => n.amount.toBigInt() === 0n)) {
-    throw new Error(`Cannot spend notes with amount 0`);
+    throw new PermanentError(`Cannot spend notes with amount 0`);
   }
   if (args.notes.length > MAX_FROZEN_NOTES_PER_REFUND) {
-    throw new Error(`Cannot withdraw more than ${MAX_FROZEN_NOTES_PER_REFUND} notes in a single proof`);
+    throw new PermanentError(`Cannot withdraw more than ${MAX_FROZEN_NOTES_PER_REFUND} notes in a single proof`);
   }
+
+  const portalDomain = await portal.getPortalDomain();
+
+  await assertRefundOwner(args.owner);
 
   const amount = args.notes.reduce((sum, n) => sum + n.amount.toBigInt(), 0n);
 
-  const archiveRoot = args.archive.root;
+  const frozenArchiveRoot = args.archive.root;
   logger.info(
-    `Building refund spend witness against archive ${archiveRoot} (${args.notes.length} notes, total ${amount})`,
+    `Building refund spend witness against archive ${frozenArchiveRoot} (${args.notes.length} notes, total ${amount})`,
   );
 
   const spendMetadata = await Promise.all(args.notes.map(args.resolveSpendMetadata));
-  const { spentNotes, anchorBlockHeader } = await buildTokenOperation(
-    args.node,
-    args.l2Token,
-    args.archive.checkpointEndBlock.header,
-    { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [], withdrawals: [], claims: [] },
+  for (const meta of spendMetadata) {
+    if (!meta.ownerAddressPreimage.address.equals(args.owner.address)) {
+      throw new PermanentError(
+        `Note owner ${meta.ownerAddressPreimage.address} does not match the refund owner ${args.owner.address}`,
+      );
+    }
+  }
+  const { spentNotes, anchorBlockHeader: frozenTip } = await buildTokenOperation(
+    args.chain,
+    portalDomain.l2Token,
+    portalDomain.teeRegistry,
+    args.archive.checkpointEndBlockHeader,
+    { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [], withdrawals: [], deposits: [] },
     spendMetadata,
   );
-  const anchorBlockHash = await anchorBlockHeader.hash();
+  const frozenTipHash = await frozenTip.hash();
 
   const noteNullifiers = await Promise.all(
     args.notes.map((note, i) =>
-      computeNoteNullifier(note.provenNoteHash, args.l2Token, spendMetadata[i]!.masterNullifierHidingKey),
+      computeNoteNullifier(note.provenNoteHash, portalDomain.l2Token, spendMetadata[i]!.masterNullifierHidingKey),
     ),
   );
   const lowNullifierMembershipWitnesses = await Promise.all(
     noteNullifiers.map(async nullifier => {
       try {
-        const witness = await args.node.getLowNullifierMembershipWitness(anchorBlockHash, nullifier);
+        const witness = await args.chain.getLowNullifierMembershipWitness(frozenTipHash, nullifier);
         if (!witness) {
           throw new Error(`Missing low-nullifier witness for frozen note nullifier ${nullifier}`);
         }
@@ -130,62 +168,55 @@ export async function buildFrozenNotesRefundProof(
     }),
   );
 
-  const archiveAnchorBlockHash = await args.archive.witnessReferenceBlock.hash();
-  const anchorBlockHashMembershipWitness = await args.node.getBlockHashMembershipWitness(
-    archiveAnchorBlockHash,
-    anchorBlockHash,
+  const frozenTipMembershipWitness = await args.chain.getBlockHashMembershipWitnessAtArchive(
+    { archive: args.archive.root },
+    frozenTipHash,
   );
-  if (!anchorBlockHashMembershipWitness) {
-    throw new Error(`Operation anchor block ${anchorBlockHash} is not in archive ${archiveRoot}`);
+  if (!frozenTipMembershipWitness) {
+    throw new Error(`Frozen tip ${frozenTipHash} is not in archive ${frozenArchiveRoot}`);
   }
 
-  // Sign the note refund requests by note owners' keys
-  const authSignatures = await Promise.all(
-    args.notes.map((note, i) =>
-      signFrozenNotesRefundAuth(
-        spendMetadata[i]!.masterTaggingSecretKey,
-        spendMetadata[i]!.ownerAddressPreimage.publicKeys.masterTaggingPublicKey,
-        note.provenNoteHash,
-        args.l1Recipient,
-        args.processorTip,
-      ),
-    ),
-  );
-
   const finalization = await args.signer.signFrozenNotesRefundFinalization({
-    archiveRoot,
+    frozenArchiveRoot,
     notes: spentNotes,
-    l1Recipient: args.l1Recipient,
-    processorTip: args.processorTip,
-    anchorBlockHeader,
-    anchorBlockHashMembershipWitness,
+    executor: args.executor,
+    userPayloadHash: args.userPayloadHash,
+    frozenTip,
+    frozenTipMembershipWitness,
     lowNullifierMembershipWitnesses,
-    authSignatures,
+    owner: args.owner.address,
+    ownerPublicKeys: args.owner.publicKeys,
+    ownerInstance: args.owner.instance,
+    migrationSignature: args.migrationSignature,
   });
 
   const proofInputNotes = await buildProofInputNotes(
-    args.node,
+    args.chain,
     args.notes,
-    spentNotes,
     lowNullifierMembershipWitnesses,
-    anchorBlockHash,
-    authSignatures,
+    frozenTipHash,
   );
 
   logger.info(`Generating real refund Noir proof (${spentNotes.length} active notes)`);
   const { proof, publicInputs } = await generateFrozenNotesRefundProof(
     {
-      chainId: portal.getChainId(),
-      rollupVersion: await portal.getRollupVersion(),
-      l1Portal: portal.address,
-      l2Token: args.l2Token,
-      archiveRoot,
+      chainId: portalDomain.l1ChainId,
+      rollupVersion: portalDomain.rollupVersion,
+      l1Portal: portalDomain.l1Portal,
+      l2Token: portalDomain.l2Token,
+      frozenArchiveRoot,
       amount,
-      processorTip: args.processorTip,
-      l1Recipient: args.l1Recipient,
-      blockHeader: anchorBlockHeader,
-      blockHeaderArchiveSiblingPath: anchorBlockHashMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
+      userPayloadHash: args.userPayloadHash,
+      executor: args.executor,
+      frozenTip,
+      frozenTipSiblingPath: frozenTipMembershipWitness.siblingPath as Tuple<Fr, typeof ARCHIVE_HEIGHT>,
       notes: proofInputNotes,
+      owner: args.owner.address,
+      ownerPublicKeys: args.owner.publicKeys,
+      ownerInstance: args.owner.instance,
+      // Every note has the same owner (asserted above). They all share one master nullifier hiding key.
+      ownerNhkM: spendMetadata[0]!.masterNullifierHidingKey,
+      migrationSignature: args.migrationSignature,
     },
     { logger },
   );
@@ -195,21 +226,18 @@ export async function buildFrozenNotesRefundProof(
 }
 
 async function buildProofInputNotes(
-  node: AztecNode,
+  chain: ChainDataSource,
   inputNotes: NullificationEffectData[],
-  inputNotesSpendMetadata: SpendValidationData[],
   lowNullifierMembershipWitnesses: NullifierMembershipWitness[],
-  anchorBlockHash: BlockHash,
-  authSignatures: GrumpkinPoseidonSignature[],
+  frozenTipHash: BlockHash,
 ): Promise<Tuple<RefundInputNote, typeof MAX_FROZEN_NOTES_PER_REFUND>> {
   const active = await Promise.all(
     inputNotes.map(async (n, i) => {
-      const noteMembershipWitness = await node.getNoteHashMembershipWitness(anchorBlockHash, n.provenNoteHash);
+      const noteMembershipWitness = await chain.getNoteHashMembershipWitness(frozenTipHash, n.provenNoteHash);
       if (!noteMembershipWitness) {
-        throw new Error(`Missing note hash membership witness for ${n.provenNoteHash} at block ${anchorBlockHash}`);
+        throw new Error(`Missing note hash membership witness for ${n.provenNoteHash} at block ${frozenTipHash}`);
       }
 
-      const spend = inputNotesSpendMetadata[i];
       const nmw = lowNullifierMembershipWitnesses[i];
       return new RefundInputNote(
         n.amount.toBigInt(),
@@ -218,16 +246,13 @@ async function buildProofInputNotes(
         noteMembershipWitness,
         nmw.leafPreimage,
         nmw.withoutPreimage(),
-        spend.ownerAddressPreimage,
-        spend.masterNullifierHidingKey,
-        authSignatures[i]!,
       );
     }),
   );
 
   // Reuse a single padding instance for every empty slot — the circuit ignores them since
   // `amount === 0n`.
-  const padding = await RefundInputNote.padding();
+  const padding = RefundInputNote.padding();
   const padded = [...active, ...Array(MAX_FROZEN_NOTES_PER_REFUND - active.length).fill(padding)];
   return padded as Tuple<RefundInputNote, typeof MAX_FROZEN_NOTES_PER_REFUND>;
 }

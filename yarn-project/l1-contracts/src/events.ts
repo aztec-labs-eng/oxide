@@ -6,27 +6,9 @@
 export const OxidePortalEventsAbi = [
   {
     type: 'event',
-    name: 'TEEAdded',
-    inputs: [
-      { name: 'tee', type: 'address', indexed: true },
-      { name: 'pubKeyX', type: 'bytes32', indexed: false },
-      { name: 'pubKeyY', type: 'bytes32', indexed: false },
-      { name: 'encPubKeyX', type: 'bytes32', indexed: false },
-      { name: 'encPubKeyY', type: 'bytes32', indexed: false },
-      { name: 'messageKey', type: 'bytes32', indexed: false },
-      { name: 'index', type: 'uint256', indexed: false },
-    ],
-  },
-  {
-    type: 'event',
-    name: 'TEEPcr0Approved',
-    inputs: [{ name: 'pcr0Hash', type: 'bytes32', indexed: true }],
-  },
-  {
-    type: 'event',
     name: 'Deposit',
     inputs: [
-      { name: 'recipientHash', type: 'bytes32', indexed: true },
+      { name: 'recipientCommitment', type: 'bytes32', indexed: true },
       { name: 'amount', type: 'uint256', indexed: false },
       { name: 'key', type: 'bytes32', indexed: false },
       { name: 'index', type: 'uint256', indexed: false },
@@ -34,15 +16,22 @@ export const OxidePortalEventsAbi = [
   },
   {
     type: 'event',
-    name: 'WithdrawFromAztec',
+    name: 'WithdrawalOrRefund',
     inputs: [
-      { name: 'recipient', type: 'address', indexed: true },
-      { name: 'amount', type: 'uint256', indexed: false },
+      { name: 'flow', type: 'uint8', indexed: true },
+      { name: 'nullifier', type: 'bytes32', indexed: true },
+      { name: 'executor', type: 'address', indexed: true },
+      { name: 'executionAmount', type: 'uint256', indexed: false },
     ],
   },
   {
     type: 'event',
-    name: 'Initialized',
-    inputs: [{ name: 'l2Portal', type: 'bytes32', indexed: false }],
+    name: 'Frozen',
+    inputs: [
+      { name: 'checkpointNumber', type: 'uint256', indexed: true },
+      { name: 'epochNumber', type: 'uint256', indexed: true },
+      { name: 'archive', type: 'bytes32', indexed: false },
+      { name: 'freezeCheckpointCount', type: 'uint256', indexed: false },
+    ],
   },
 ] as const;

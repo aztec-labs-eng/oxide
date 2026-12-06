@@ -13,6 +13,7 @@ useDefault = true
 
 [allowlist]
 description = "Known-public oxide protocol constants and well-known test values."
+regexTarget = "match"
 paths = [
   # Vendored / submodule code — we trust upstream review there.
   '''^l1-contracts/lib/''',
@@ -33,6 +34,36 @@ paths = [
 ]
 
 regexes = [
+  # Aztec contract addresses under an `l2Token` key in deployment manifests and snapshots.
+  '''l2Token["']?\s*:\s*["']0x[0-9a-fA-F]{64}''',
+  # Public L1 token addresses under a `token` key in the published bridges files and their test fixtures.
+  '''\btoken["']?\s*:\s*["']0x[0-9a-fA-F]{40}\b''',
+
+  # The public registration fee token and its code hash in name-core seeds and Etherplan variables.
+  # generic-api-key reads `feeToken...` as a key name and flags the address or hash beside it.
+  '''feeToken(Address|CodeHash)["']?\s*[:=]\s*["']0x[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?''',
+
+  # The public payout token and its code hash in migration feature seeds. generic-api-key reads `payoutToken...` as a
+  # key name and flags the address or hash beside it.
+  '''payoutToken(CodeHash)?["']?\s*[:=]\s*["']0x[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?''',
+
+  # The public CCTP TokenMessenger and its code hash in cctp feature seeds. generic-api-key reads
+  # `cctpTokenMessenger...` as a key name and flags the address or hash beside it.
+  '''cctpTokenMessenger(Address|CodeHash)["']?\s*[:=]\s*["']0x[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?''',
+
+  # Public token addresses under a `token` key, such as the USDC of each CCTP destination. generic-api-key reads `token`
+  # as a key name and flags the address beside it.
+  '''\btoken:\s*'0x[0-9a-fA-F]{40}\b''',
+
+  # The USDC mint on Solana, a public key in base58.
+  '''EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v''',
+
+  # Public token contract addresses retained in the staging deployment snapshots.
+  '''0x0ae52caf03c6781b649286ea438790c11bde9b85326482fd670dbf1e62b4f15f''',
+  '''0x1ec5f444408db914e9e452b7319ee33c802ed774c19c18d632aaf822c62decc0''',
+  '''0x289a041020122d8ddfa32dca4300bc6597494dd77bb5f94261e9c0493331d031''',
+  '''0x28fabd1452cbaf0524784a6f4a76d8acd457c8f3da2af59e42c34999dc3eff21''',
+  '''0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334''',
   # PORTAL_CONSTANT_SECRET_HASH — the public deposit-secret hash. Mirrored across
   # yarn-project/tee/src/types.ts, l1-contracts/src/core/OxidePortal.sol, and
   # noir-projects/oxide_token_contract/src/content_hash.nr. Cross-language
@@ -40,26 +71,42 @@ regexes = [
   # otherwise.
   '''0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250''',
 
+  # Mainnet AZTEC fee asset. A public contract address, but 40 hex chars, so the generic-api-key rule
+  # flags it whenever it is assigned to a token-named constant.
+  '''(?i)0xA27EC0006e59f245217Ff08CD52A7E8b169E62D2''',
+
+  # Passkey domain separators, sha256_to_field("ALPHA_KEY") and sha256_to_field("ALPHA_KEYS"), generated from
+  # noir-projects/oxide_lib/src/constants.nr into oxide_constants.gen.ts. Public hashes of fixed strings.
+  '''0xd8495d95c87d89027e5766fbedd796b4e6da2d3a6f13b99b55bc182177530c''',
+  '''0x2b4d0c08148783033eb8ecf21f84cd7a0855df337cae09709fb65b46efdbdf''',
+
   # Hardhat / anvil dev mnemonics + their derived addresses are public.
   '''test test test test test test test test test test test junk''',
 
-  # Dev keys for the registry/account e2e (yarn-project/end-to-end/src/*.test.ts) and the migration
-  # harness (migration/lib.sh), only ever used against a local anvil: anvil's well-known accounts
-  # plus a fixture domain-owner key.
-  '''0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80''', # anvil #0 — deployer
-  '''0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d''', # anvil #1 — user / drain
-  '''0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a''', # anvil #2 — sponsor
-  '''0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a''', # anvil #4 — seed
-  '''0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba''', # anvil #5 — freeze EOA
-  '''0xdbda1821b80551c9d65939329250298aa3472ba22feea921c0cf5d620ea67b97''', # anvil #8 — v4 relayer
-  '''0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6''', # anvil #9 — v5 relayer
-  '''0x5de4111a61a263f3b1036667d674c8d5fdf8bde79c046129b6f0718288d67e0d''', # fixture domain-owner
+  # End to end keys (mostly anvil)
+  '''0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80''', # anvil #0 — e2e deployer
+  '''0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d''', # anvil #1 — historic
+  '''0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a''', # anvil #2 — e2e sponsor
+  '''0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6''', # anvil #3 — e2e resolver deployer
+  '''0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a''', # anvil #4 — e2e seed
+  '''0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba''', # anvil #5 — e2e registry user
+  '''0xdbda1821b80551c9d65939329250298aa3472ba22feea921c0cf5d620ea67b97''', # anvil #8 — historic
+  '''0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6''', # anvil #9 — e2e v5 relayer
+  '''0x5de4111a61a263f3b1036667d674c8d5fdf8bde79c046129b6f0718288d67e0d''', # e2e fixture domain-owner
+
+  # Aztec nightly release versions. generic-api-key reads `@aztec-labs/node-keystore` as a key name and the
+  # version pin beside it as its value.
+  '''^node-keystore":\s*"\d+\.\d+\.\d+-nightly\.\d{8}"$''',
+
+  # Manifest field names listed as string literals (`'l2Token', 'l2Broadcaster'`): generic-api-key reads the
+  # first as a key and the second as its value.
+  '''(?i)l2Broadcaster''',
+
+  # Secret names in the `secret_arns` map of the deployer relayer-host test. generic-api-key reads `api` in `'/api'` as a
+  # key name, the comma after it as an assignment, and the next secret name `l1-private-key` as its value.
+  '''api', 'l1-private-key''',
 ]
 
 # Stopwords for entropy rules: don't fire on the literal `PORTAL_CONSTANT_SECRET_HASH`
 # identifier or anything that contains "test" prominently in a path.
-stopwords = [
-  "PORTAL_CONSTANT_SECRET_HASH",
-  "anvil",
-  "hardhat",
-]
+stopwords = ["PORTAL_CONSTANT_SECRET_HASH", "anvil", "hardhat"]

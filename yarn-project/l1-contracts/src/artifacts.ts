@@ -6,41 +6,23 @@
 export { CertManagerAbi, CertManagerBytecode } from './abis/CertManager.js';
 export { FrozenNotesRefundVerifierAbi, FrozenNotesRefundVerifierBytecode } from './abis/FrozenNotesRefundVerifier.js';
 export {
-  FrozenDepositRefundVerifierAbi,
-  FrozenDepositRefundVerifierBytecode,
-} from './abis/FrozenDepositRefundVerifier.js';
+  FrozenDepositsRefundVerifierAbi,
+  FrozenDepositsRefundVerifierBytecode,
+} from './abis/FrozenDepositsRefundVerifier.js';
 export {
   UnprocessedDepositRefundVerifierAbi,
   UnprocessedDepositRefundVerifierBytecode,
 } from './abis/UnprocessedDepositRefundVerifier.js';
 export { MockCertManagerAbi, MockCertManagerBytecode } from './abis/MockCertManager.js';
 export { MockNitroValidatorAbi, MockNitroValidatorBytecode } from './abis/MockNitroValidator.js';
-export { TestERC20Abi } from '@aztec/l1-artifacts/TestERC20Abi';
-export { TestERC20Bytecode } from '@aztec/l1-artifacts/TestERC20Bytecode';
+export { TestERC20Abi } from '@aztec-foundation/l1-artifacts/TestERC20Abi';
+export { TestERC20Bytecode } from '@aztec-foundation/l1-artifacts/TestERC20Bytecode';
 export { NitroValidatorAbi, NitroValidatorBytecode } from './abis/NitroValidator.js';
-export { PoolAbi, PoolBytecode } from './abis/Pool.js';
+export { TeeRegistryAbi, TeeRegistryBytecode } from './abis/TeeRegistry.js';
 export { FirstProverProofSubmitterAbi, FirstProverProofSubmitterBytecode } from './abis/FirstProverProofSubmitter.js';
-export { DepositFeeStoreAbi, DepositFeeStoreBytecode } from './abis/DepositFeeStore.js';
-export { SubsidyManagerAbi, SubsidyManagerBytecode } from './abis/SubsidyManager.js';
-export { ISubsidyManagerAbi } from './abis/ISubsidyManager.js';
-export { WithdrawalSubsidyManagerAbi, WithdrawalSubsidyManagerBytecode } from './abis/WithdrawalSubsidyManager.js';
+export { ErrorsAbi } from './abis/Errors.js';
+export { ProverSubsidyAbi, ProverSubsidyBytecode } from './abis/ProverSubsidy.js';
 export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
+export { PortalFactoryAbi, PortalFactoryBytecode } from './abis/PortalFactory.js';
+export { MockRollupAbi, MockRollupBytecode } from './abis/MockRollup.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';
-
-// Periphery: name registry + stealth-deposit resolver.
-export { MockDepositPoolAbi, MockDepositPoolBytecode } from './abis/MockDepositPool.js';
-export { MockVerifierAbi, MockVerifierBytecode } from './abis/MockVerifier.js';
-export { MockV3AggregatorAbi, MockV3AggregatorBytecode } from './abis/MockV3Aggregator.js';
-export { RegistryAbi, RegistryBytecode, RegistryLinkReferences } from './abis/Registry.js';
-export { SIPAAbi, SIPABytecode } from './abis/SIPA.js';
-export { SIPAFactoryAbi, SIPAFactoryBytecode } from './abis/SIPAFactory.js';
-export { OxideAccountAbi, OxideAccountBytecode } from './abis/OxideAccount.js';
-export { OxideAccountFactoryAbi, OxideAccountFactoryBytecode } from './abis/OxideAccountFactory.js';
-export { EntryPointAbi, EntryPointBytecode } from './abis/EntryPoint.js';
-export { OxidePaymasterAbi, OxidePaymasterBytecode } from './abis/OxidePaymaster.js';
-export {
-  ResolverVerifierAbi,
-  ResolverVerifierBytecode,
-  ResolverVerifierLinkReferences,
-} from './abis/ResolverVerifier.js';
-export { ZKTranscriptLibAbi, ZKTranscriptLibBytecode } from './abis/ZKTranscriptLib.js';

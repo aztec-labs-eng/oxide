@@ -10,6 +10,7 @@ import { globalIgnores } from 'eslint/config';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+import fileNameMatchesPrimaryExport from './eslint-rules/file-name-matches-primary-export.js';
 import noAsyncDispose from './eslint-rules/no-async-dispose.js';
 import noNonPrimitiveInCollections from './eslint-rules/no-non-primitive-in-collections.js';
 import noUnsafeBrandedTypeConversion from './eslint-rules/no-unsafe-branded-type-conversion.js';
@@ -55,6 +56,7 @@ export default [
       importPlugin,
       'oxide-custom': {
         rules: {
+          'file-name-matches-primary-export': fileNameMatchesPrimaryExport,
           'no-async-dispose': noAsyncDispose,
           'no-non-primitive-in-collections': noNonPrimitiveInCollections,
           'no-unsafe-branded-type-conversion': noUnsafeBrandedTypeConversion,
@@ -83,6 +85,18 @@ export default [
       'no-constant-condition': 'off',
       'no-console': 'off',
       // Errors
+      'max-len': [
+        'error',
+        {
+          code: 120,
+          tabWidth: 2,
+          ignoreComments: true,
+          ignoreUrls: true,
+          ignoreStrings: true,
+          ignoreTemplateLiterals: true,
+          ignoreRegExpLiterals: true,
+        },
+      ],
       'import-x/no-cycle': 'error',
       '@typescript-eslint/no-import-type-side-effects': 'error',
       '@typescript-eslint/await-thenable': 'error',
@@ -104,10 +118,34 @@ export default [
           ],
         },
       ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          // Zod parses every element of an array before running the `.length()` check, so a fixed-length
+          // `z.array(x).length(n)` on untrusted input (enclave RPC params) is an issue-amplification DoS vector.
+          // Use `boundedArray`, which rejects oversized input before parsing elements.
+          selector:
+            "CallExpression[callee.property.name='length'][callee.object.callee.object.name='z'][callee.object.callee.property.name='array']",
+          message: 'Do not chain .length() on z.array(); use boundedArray(el, n, field, { exact: true }) instead.',
+        },
+        {
+          selector: "TSAsExpression[typeAnnotation.typeName.name='Constrained']",
+          message: 'Never cast into Constrained<T>. Use a verifier, derive(), or publicInput().',
+        },
+        {
+          selector: "TSTypeAssertion[typeAnnotation.typeName.name='Constrained']",
+          message: 'Never cast into Constrained<T>. Use a verifier, derive(), or publicInput().',
+        },
+        {
+          selector: "CallExpression[callee.name='testConstrained']",
+          message: 'testConstrained() is for test fixtures only. Use a verifier or publicInput().',
+        },
+      ],
       'import-x/no-unresolved': 'error',
       'import-x/no-extraneous-dependencies': 'error',
       // this unfortunately doesn't block `fit` and `fdescribe`
       'no-only-tests/no-only-tests': ['error'],
+      'oxide-custom/file-name-matches-primary-export': 'error',
       'oxide-custom/no-async-dispose': 'error',
       'oxide-custom/no-non-primitive-in-collections': 'error',
       'oxide-custom/no-unsafe-branded-type-conversion': 'error',
@@ -117,6 +155,18 @@ export default [
     files: ['**/*.test.ts'],
     rules: {
       'jsdoc/require-jsdoc': 'off',
+      // Same as the base rule minus the testConstrained() ban — tests may build fixtures with it.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "TSAsExpression[typeAnnotation.typeName.name='Constrained']",
+          message: 'Never cast into Constrained<T>. Use a verifier, derive(), or publicInput().',
+        },
+        {
+          selector: "TSTypeAssertion[typeAnnotation.typeName.name='Constrained']",
+          message: 'Never cast into Constrained<T>. Use a verifier, derive(), or publicInput().',
+        },
+      ],
     },
   },
 ];

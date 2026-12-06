@@ -1,0 +1,59 @@
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+
+import { jest } from '@jest/globals';
+
+import type { DepositHandle, Portal } from '../test_utils/portal/portal.js';
+import { PortalFactory } from '../test_utils/portal/portal_factory.js';
+import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
+
+// The rollup boot + per-portal deploys exceed the default budget on 2-core CI runners.
+const TIMEOUT = 1_200_000;
+
+describe('Deposit spending behavior', () => {
+  let rollupSetup: RollupSetup;
+  let portal: Portal;
+  let alice: AztecAddress;
+  let bob: AztecAddress;
+
+  jest.setTimeout(TIMEOUT);
+
+  const FIRST_DEPOSIT = 300n;
+  const SECOND_DEPOSIT = 200n;
+  const FIRST_TRANSFER = 120n;
+
+  // Captured by the first test so the store-after-consume test can replay the exact same deposit.
+  let firstDeposit: DepositHandle;
+
+  beforeAll(async () => {
+    rollupSetup = await RollupSetup.create();
+    [alice, bob] = rollupSetup.context.accounts;
+    portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: FIRST_DEPOSIT + SECOND_DEPOSIT });
+  }, TIMEOUT);
+
+  afterAll(() => rollupSetup.teardown());
+
+  it('stores an unspent deposit', async () => {
+    firstDeposit = await portal.depositAndStore(alice, FIRST_DEPOSIT);
+
+    expect(await portal.getPrivateBalance(alice)).toBe(FIRST_DEPOSIT);
+  });
+
+  it('rejects storing the same deposit twice', async () => {
+    await expect(portal.store(firstDeposit)).rejects.toThrow(/deposit already stored/);
+  });
+
+  it('a spend consumes the stored deposit', async () => {
+    const result = await portal.transferOps(alice, bob, FIRST_TRANSFER).submit(alice);
+
+    expect(result.tokenOperation.deposits).toHaveLength(1);
+    // The consumed deposit no longer counts toward the balance: what remains is the change note.
+    expect(await portal.getPrivateBalance(alice)).toBe(FIRST_DEPOSIT - FIRST_TRANSFER);
+    expect(await portal.getPrivateBalance(bob)).toBe(FIRST_TRANSFER);
+  });
+
+  it('rejects storing an already-consumed deposit', async () => {
+    // The message is still in the L1 -> L2 message tree (consumption only emits its nullifier),
+    // so this fails on the nullifier check rather than on membership.
+    await expect(portal.store(firstDeposit)).rejects.toThrow(/deposit already spent/);
+  });
+});

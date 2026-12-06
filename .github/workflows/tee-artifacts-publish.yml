@@ -1,0 +1,129 @@
+name: Publish public TEE artifacts
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      bridge_factory_reference:
+        required: true
+        type: string
+      host_release_reference:
+        required: true
+        type: string
+    outputs:
+      manifest_reference:
+        description: Public, content-addressed TEE manifest {path,sha256}
+        value: ${{ jobs.publish.outputs.manifest_reference }}
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment containing the approved private host release
+        required: true
+        type: environment
+      bridge_factory_reference:
+        description: Bridge factory {path,sha256} whose TeeRegistry accepts the host release's PCR0
+        required: true
+        type: string
+      host_release_reference:
+        description: Private host release {path,sha256} with the PCR0 of the bridge factory
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: tee-artifacts-publish-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: [self-hosted, linux, x64, gantry-oxide-builder-6.0.0]
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 90
+    outputs:
+      manifest_reference: ${{ steps.prepare.outputs.manifest_reference }}
+    env:
+      TARGET_ENVIRONMENT: ${{ inputs.environment }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.22.1'
+
+      - name: Select the source AWS region
+        run: |
+          set -euo pipefail
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          bash deployer/bash/shared/ci_ref_allowed.sh "$GITHUB_REF"
+          echo "AWS_REGION=$(jq -er .region "environments/profiles/$TARGET_ENVIRONMENT.json")" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOYMENT_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 7200
+
+      - name: Install deployment tools
+        uses: ./.github/actions/setup-deployment-tools
+        with:
+          cache-scope: gantry-oxide-builder-6.0.0
+
+      - name: Build deployment tools
+        run: corepack yarn deploy:build
+
+      - name: Load private release bucket and L1 RPC
+        run: node deployer/dist/cli.js load_aws_params --github-env ENCLAVE_RELEASE_BUCKET=RELEASE_BUCKET L1_RPC_URL
+
+      - name: Verify TeeRegistry and prepare public artifacts
+        id: prepare
+        env:
+          BRIDGE_FACTORY_REFERENCE: ${{ inputs.bridge_factory_reference }}
+          HOST_RELEASE_REFERENCE: ${{ inputs.host_release_reference }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$BRIDGE_FACTORY_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/factory-ref.json"
+          printf '%s' "$HOST_RELEASE_REFERENCE" | jq -e '{path, sha256}' > "$RUNNER_TEMP/host-ref.json"
+          node deployer/dist/cli.js prepare_public_tee_artifacts \
+            "$RUNNER_TEMP/factory-ref.json" "$RUNNER_TEMP/host-ref.json" "$ENCLAVE_RELEASE_BUCKET" "$L1_RPC_URL" \
+            "$RUNNER_TEMP/tee-public-release" > "$RUNNER_TEMP/tee-public-prepared.json"
+          echo "manifest_reference=$(jq -c .manifest "$RUNNER_TEMP/tee-public-prepared.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Select the public registry account
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.TEE_PUBLIC_REGISTRY_ROLE_ARN }}
+          aws-region: ${{ vars.TEE_PUBLIC_REGISTRY_REGION }}
+          unset-current-credentials: true
+          role-duration-seconds: 7200
+
+      - name: Publish verified bytes and manifest
+        env:
+          PUBLIC_BUCKET: ${{ vars.TEE_PUBLIC_REGISTRY_BUCKET }}
+          PUBLIC_REGION: ${{ vars.TEE_PUBLIC_REGISTRY_REGION }}
+          PUBLIC_ACCOUNT_ID: ${{ vars.TEE_PUBLIC_REGISTRY_ACCOUNT_ID }}
+          PUBLIC_BASE_URL: ${{ vars.TEE_PUBLIC_REGISTRY_BASE_URL }}
+        run: |
+          set -euo pipefail
+          node deployer/dist/cli.js publish_public_tee_artifacts \
+            "$RUNNER_TEMP/tee-public-release" "$PUBLIC_BUCKET" "$PUBLIC_REGION" "$PUBLIC_ACCOUNT_ID" \
+            > "$RUNNER_TEMP/tee-public-result.json"
+          {
+            echo '### Public TEE release'
+            echo '```json'
+            cat "$RUNNER_TEMP/tee-public-result.json"
+            echo '```'
+            if [[ -n $PUBLIC_BASE_URL ]]; then
+              path=$(jq -r .manifest.path "$RUNNER_TEMP/tee-public-result.json")
+              echo "Manifest: ${PUBLIC_BASE_URL%/}/$path"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

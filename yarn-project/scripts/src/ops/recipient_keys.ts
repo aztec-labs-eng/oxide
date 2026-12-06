@@ -1,25 +1,18 @@
-import type { Fr, GrumpkinScalar } from '@aztec/aztec.js/fields';
-import type { CompleteAddress } from '@aztec/stdlib/contract';
-import { deriveSigningKey } from '@aztec/stdlib/keys';
-import { TxHash } from '@aztec/stdlib/tx';
+import type { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
+import { deriveKeys } from '@aztec-labs/aztec.js/keys';
 
-import { buildSpendMetadata } from '@oxide/oxide-client/spend_metadata.js';
+import { getPasskeyTestAccountData } from '@oxide/deploy-lib/passkey_test_account/index.js';
+import type { RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
 
 /**
- * Derive an L2 recipient's address preimage (`CompleteAddress`) and master tagging secret key (`tsk_m`)
- * from its persisted `(secret, salt)`. The deposit-side refund circuits (`frozen_deposit_refund`,
- * `unprocessed_deposit_refund`) take both: the address preimage proves the recipient hash, and
- * `tsk_m` signs the second-factor digest the TEE verifies under the recipient's `tpk_m`.
+ * The L2 recipient arguments of a deposit refund for a stored alias: the passkey handle of its passkey test account
+ * and its master nullifier hiding key. Spread into the `refundFrozenDeposits` / `refundUnprocessedDeposit` args.
  */
-export async function recipientKeysFor(stored: {
-  secret: Fr;
-  salt: Fr;
-}): Promise<{ addressPreimage: CompleteAddress; masterTaggingSecretKey: GrumpkinScalar }> {
-  const meta = await buildSpendMetadata({
-    secret: stored.secret,
-    salt: stored.salt,
-    signingKey: deriveSigningKey(stored.secret),
-    creationTxHash: TxHash.zero(),
-  });
-  return { addressPreimage: meta.ownerAddressPreimage, masterTaggingSecretKey: meta.masterTaggingSecretKey };
+export async function recipientKeysFor(stored: { secret: Fr; salt: Fr }): Promise<{
+  l2Recipient: RefundOwner;
+  l2RecipientMasterNullifierHidingKey: GrumpkinScalar;
+}> {
+  const { account } = await getPasskeyTestAccountData(stored.secret, stored.salt);
+  const { masterNullifierHidingSecretKey } = await deriveKeys(stored.secret);
+  return { l2Recipient: account, l2RecipientMasterNullifierHidingKey: masterNullifierHidingSecretKey };
 }

@@ -1,65 +1,52 @@
-import { waitForProven } from '@aztec/aztec.js/contracts';
-import { RollupContract } from '@aztec/ethereum/contracts/rollup';
-import { TxHash } from '@aztec/stdlib/tx';
+import { waitForProven } from '@aztec-labs/aztec.js/contracts';
+import { RollupContract } from '@aztec-labs/ethereum/contracts/rollup';
 
+import { setupContext } from '@oxide/deploy-lib/setup.js';
 import * as l1Ops from '@oxide/oxide-client/l1_operations.js';
 
-import { setupContext } from '../lib/setup.js';
-import { driveUntilL2Tip } from '../lib/wait_l2_tip.js';
+import { loadSelectedWithdrawal, parseWithdrawalSelection } from '../lib/withdrawal_selection.js';
+import { parseHexFlag } from './executor_call.js';
 
 async function main() {
-  const burnTxHashStr = process.argv[2];
-  const withdrawalIndexStr = process.argv[3];
-  if (!burnTxHashStr || withdrawalIndexStr === undefined) {
-    throw new Error(
-      'Usage: yarn workspace @oxide/scripts ops:withdraw-finalize <burn-tx-hash> <withdrawal-index>\n' +
-        '  <withdrawal-index> selects which `publish_withdrawal` entry to finalize on a burn tx that ' +
-        'emitted multiple withdrawals. Use 0 for the only/first withdrawal.',
-    );
-  }
-  const burnTxHash = TxHash.fromString(burnTxHashStr);
-  const withdrawalIndex = Number.parseInt(withdrawalIndexStr, 10);
-  if (!Number.isInteger(withdrawalIndex) || withdrawalIndex < 0) {
-    throw new Error(`withdrawal-index must be a non-negative integer, got: ${withdrawalIndexStr}`);
-  }
-
-  const { node, info, wallet, paymentMethod, l1Client, teeSigner, portal, l2Token } = await setupContext({
+  const selection = parseWithdrawalSelection(process.argv.slice(2));
+  const { node, info, l1Client, teeSigner, portal, l2Token, wallet, accounts } = await setupContext({
+    aliases: selection.kind === 'recoveryData' ? [selection.ownerAlias] : [],
     tee: true,
     portal: true,
     l2Token: true,
   });
+  const withdrawal = await loadSelectedWithdrawal(selection, { chain: node, portal, wallet, accounts });
+  const initiationTxHash = withdrawal.txHash;
+  // The executor of the withdrawal decides the format of `--relayer-payload <hex>`. It is empty if omitted.
+  const relayerPayload = parseHexFlag(process.argv, 'relayer-payload') ?? Buffer.alloc(0);
 
-  const burnReceipt = await node.getTxReceipt(burnTxHash);
-  if (burnReceipt.blockNumber === undefined) {
-    throw new Error(`Burn tx ${burnTxHashStr} has no blockNumber yet; was it mined?`);
+  const initiationReceipt = await node.getTxReceipt(initiationTxHash);
+  if (initiationReceipt.blockNumber === undefined) {
+    throw new Error(`Initiation tx ${initiationTxHash} has no blockNumber yet; was it mined?`);
   }
 
-  const burnBlock = await node.getBlock(burnReceipt.blockNumber);
-  if (!burnBlock) {
-    throw new Error(`Could not fetch burn block ${burnReceipt.blockNumber}`);
+  const initiationBlock = await node.getBlock(initiationReceipt.blockNumber);
+  if (!initiationBlock) {
+    throw new Error(`Could not fetch initiation block ${initiationReceipt.blockNumber}`);
   }
-  const burnCheckpoint = burnBlock.checkpointNumber;
+  const initiationCheckpoint = initiationBlock.checkpointNumber;
 
-  console.log(`Waiting for burn tx ${burnTxHashStr} to be proven on L1 (checkpoint ${burnCheckpoint})...`);
-  await waitForProven(node, burnReceipt, { provenTimeout: 60 * 60 });
+  console.log(
+    `Waiting for initiation tx ${initiationTxHash} to be proven on L1 (checkpoint ${initiationCheckpoint})...`,
+  );
+  await waitForProven(node, initiationReceipt, { provenTimeout: 60 * 60 });
 
-  console.log(`Resolving archive for the burn checkpoint ${burnCheckpoint}...`);
+  console.log(`Resolving archive for the initiation checkpoint ${initiationCheckpoint}...`);
   const rollup = new RollupContract(l1Client, info.l1ContractAddresses.rollupAddress.toString());
-  const archiveRoot = await rollup.archiveAt(burnCheckpoint);
+  const archiveRoot = await rollup.archiveAt(initiationCheckpoint);
   if (archiveRoot.isZero()) {
-    throw new Error(`Archive for checkpoint ${burnCheckpoint} not yet committed on L1`);
+    throw new Error(`Archive for checkpoint ${initiationCheckpoint} not yet committed on L1`);
   }
 
-  // resolveArchive needs the witness-reference block (burnBlock + 1) whose `lastArchive` equals the
-  // archive root. Right after a burn the L2 tip can still be at the burn block, so wait for the tip to
-  // reach burnBlock + 2 (the witness-reference block plus a block of margin), self-driving filler blocks
-  // if a background filler has not produced them yet.
-  await driveUntilL2Tip(node, wallet, paymentMethod, burnBlock.number + 2);
-
-  console.log(`Submitting portal.withdraw on L1 (withdrawal index ${withdrawalIndex})...`);
-  const { txHash } = await l1Ops.withdrawPublished(
-    { portal, node, signer: teeSigner, l2Token: l2Token.address },
-    { txHash: burnTxHash, archiveRoot, withdrawalIndex },
+  console.log('Submitting Portal.withdraw on L1...');
+  const { txHash } = await l1Ops.withdraw(
+    { portal, chain: node, signer: teeSigner, l2Token: l2Token.address },
+    { withdrawal, archiveRoot, relayerPayload },
     { waitForReceipt: true },
   );
   console.log(`Done. L1 withdraw tx: ${txHash}`);

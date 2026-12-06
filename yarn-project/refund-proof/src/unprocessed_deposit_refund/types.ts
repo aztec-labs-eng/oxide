@@ -1,13 +1,15 @@
-import type { AztecAddress } from '@aztec/aztec.js/addresses';
-import type { Fr } from '@aztec/aztec.js/fields';
-import type { ARCHIVE_HEIGHT } from '@aztec/constants';
-import type { EthAddress } from '@aztec/foundation/eth-address';
-import type { Logger } from '@aztec/foundation/log';
-import type { Tuple } from '@aztec/foundation/serialize';
-import type { CompleteAddress } from '@aztec/stdlib/contract';
-import type { BlockHeader } from '@aztec/stdlib/tx';
+import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
+import type { Fr } from '@aztec-labs/aztec.js/fields';
+import type { ARCHIVE_HEIGHT } from '@aztec-labs/constants';
+import type { GrumpkinScalar } from '@aztec-labs/foundation/curves/grumpkin';
+import type { EthAddress } from '@aztec-labs/foundation/eth-address';
+import type { Logger } from '@aztec-labs/foundation/log';
+import type { Tuple } from '@aztec-labs/foundation/serialize';
+import type { PublicKeys } from '@aztec-labs/stdlib/keys';
+import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
-import type { GrumpkinPoseidonSignature } from '@oxide/oxide-lib/types.js';
+import type { AccountInstancePreimage } from '@oxide/oxide-lib/account_address.js';
+import type { MigrationSignature } from '@oxide/oxide-lib/migration_signature.js';
 
 export interface UnprocessedDepositRefundProofInput {
   chainId: bigint;
@@ -15,17 +17,19 @@ export interface UnprocessedDepositRefundProofInput {
   l1Portal: EthAddress;
   frozenArchiveRoot: Fr;
   amount: bigint;
-  processorTip: bigint;
-  l1Recipient: EthAddress;
+  executor: EthAddress;
+  userPayloadHash: Fr;
   messageHash: Fr;
   messageLeafIndex: Fr;
   l2Token: AztecAddress;
-  blockHeader: BlockHeader;
-  blockHeaderArchiveSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
-  messageSecret: Fr;
+  frozenTip: BlockHeader;
+  frozenTipSiblingPath: Tuple<Fr, typeof ARCHIVE_HEIGHT>;
+  sharedSecretSalt: Fr;
   l2Recipient: AztecAddress;
-  l2RecipientAddressPreimage: CompleteAddress;
-  authSignature: GrumpkinPoseidonSignature;
+  l2RecipientPublicKeys: PublicKeys;
+  l2RecipientInstance: AccountInstancePreimage;
+  l2RecipientNhkM: GrumpkinScalar;
+  migrationSignature: MigrationSignature;
 }
 
 export interface UnprocessedDepositRefundProofOptions {
