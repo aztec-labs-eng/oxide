@@ -45,7 +45,7 @@ The [SDK](/sdk/refunds) builds and submits each refund.
 
 Each refund reads the L2 chain at the freeze checkpoint. After the freeze the rollup can stop, and nobody will keep an archival node of a dead rollup running for as long as users have tokens to recover.
 
-The snapshot service (`@oxide/snapshot-service`) fills this role. While an archival node is still reachable, a user captures the chain into a local directory:
+The snapshot service (`@oxide/snapshot-service`) does this task. While an archival node is still reachable, a user captures the chain into a local directory:
 
 ```sh
 snapshot-service capture --node-url https://<aztec-node> --l1-rpc https://<ethereum-rpc> --data-dir ./snapshot
