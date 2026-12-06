@@ -67,8 +67,8 @@ export default defineConfig({
           text: 'Run an enclave',
           items: [
             { text: 'Overview', link: '/enclave/' },
-            { text: 'Build and measure', link: '/enclave/build' },
-            { text: 'Host and fleet', link: '/enclave/run' },
+            { text: 'Build the image', link: '/enclave/build' },
+            { text: 'Run on AWS Nitro', link: '/enclave/run' },
             { text: 'Register', link: '/enclave/register' },
             { text: 'Operate', link: '/enclave/operate' },
           ],
@@ -100,6 +100,5 @@ export default defineConfig({
       editLink: { pattern: `${REPO}/edit/main/docs/:path`, text: 'Edit this page on GitHub' },
       search: { provider: 'local' },
       outline: { level: [2, 3] },
-      footer: { copyright: 'Copyright © Aztec Labs' },
     },
 });

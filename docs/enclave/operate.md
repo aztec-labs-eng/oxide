@@ -17,11 +17,11 @@ The enclave makes its keys in memory at boot and never stores them. A restart of
 
 The old registration stays valid. Notes that the old key signed can still be spent, because the old registration message stays in the L1 to L2 tree. Nobody can make new signatures with the old key.
 
-An enclave also stops when it reaches its signature limit. Plan for replacement hosts.
+An enclave also stops when it reaches its signature limit. Then start it again and register the new keys. Run more than one enclave so that clients can use another one in the meantime.
 
 ## Security checklist
 
-- Keep secrets off the host. It needs none for the enclave: clients seal requests to the enclave, and the enclave holds its own keys. The registrar's L1 key does not need to be on the host.
+- Keep secrets off the host. It needs none for the enclave: clients seal requests to the enclave, and the enclave holds its own keys. The L1 key that registers the enclave does not need to be on the host.
 - Serve TLS in front of the proxy. Requests are already sealed, but TLS protects the plaintext attestation fetch from tampering. Clients also check the attestation against L1.
 - Request sizes are not hidden. HPKE hides the content of a request. It does not hide its length.
 - Do not run the enclave in debug mode. A debug enclave reports an all-zero PCR0, which no `TeeRegistry` accepts.

@@ -32,7 +32,7 @@ A withdrawal initiated after the freeze checkpoint is not in the frozen archive.
 
 Each refund also needs:
 
-- An enclave co-signature over the same public inputs, so a circuit bug alone cannot drain the portal.
+- An enclave co-signature over the same public inputs, so the refund needs two independent checks.
 - The owner's migration signature over `H(executor, userPayloadHash)`. Leaked note or deposit data is not enough to take the tokens, and whoever submits the refund cannot redirect it.
 
 An account whose address commits to a passkey set signs with any passkey of the set (WebAuthn over P-256). Any other account signs with its master fallback key (Schnorr over Grumpkin).

@@ -2,7 +2,7 @@
 
 A relayer sends the Ethereum transactions that users do not want to send themselves, so a user needs no ETH. It finishes deposits to stealth addresses, finalizes withdrawals and claims prover tips.
 
-The relayer and stealth deposits are periphery. They are not part of the Oxide protocol. Their code is in the zk.money repository (`aztec-labs-eng/zkmoney`): the relayer in `packages/backend/oxide-relayer`, and the deposit addresses, resolver and executors with the zk.money contracts. Aztec Labs publishes the relayer image as [`azteclabs/oxide-relayer`](https://hub.docker.com/r/azteclabs/oxide-relayer). External operators run it.
+The relayer and stealth deposits are periphery. They are not part of the Oxide protocol. Their code is in the zk.money repository (`aztec-labs-eng/zkmoney`): the relayer in `packages/backend/oxide-relayer`, and the deposit addresses, resolver and executors with the zk.money contracts. The relayer image is published as [`azteclabs/oxide-relayer`](https://hub.docker.com/r/azteclabs/oxide-relayer). External operators run it.
 
 A relayer has no special role. It reads public L2 data and public contracts, and calls an enclave as any user can. Each transaction that it sends would also succeed from a user. It cannot change a recipient, an amount or a committed tip: the portal checks the message, and the executor reads the user payload that the message commits to. If no relayer acts, the user can finish the operation.
 
