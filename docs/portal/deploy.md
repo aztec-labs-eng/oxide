@@ -1,6 +1,6 @@
 # Deploy
 
-Aztec Labs deploys its portals with the deployer in `deployer/`. This page shows the contract calls in order, and then how the deployer runs them.
+This page shows the contract calls in order, and then how the deployer in `deployer/` runs them.
 
 ## The calls in order
 

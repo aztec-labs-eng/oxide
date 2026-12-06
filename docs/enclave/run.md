@@ -1,34 +1,66 @@
-# Host and fleet
+# Run on AWS Nitro
 
 ## The host
 
-An enclave runs on a Nitro-capable EC2 instance with Nitro Enclaves turned on. The host needs `nitro-cli`, Node.js and `socat`. The host gives the enclave its CPUs and memory through the Nitro allocator. The enclave needs at least 2 vCPUs. The Aztec Labs mainnet fleet uses `c5.4xlarge` hosts and gives each enclave 14 vCPUs and 27 GiB.
+Use an EC2 instance type that supports Nitro Enclaves, with Nitro Enclaves turned on at launch. Install `aws-nitro-enclaves-cli`, Docker, Node.js 24 and `socat`.
 
-The enclave makes no outbound connections. Clients reach the proxy over HTTP. Put TLS in front of it.
+The enclave needs at least 2 vCPUs and 512 MiB. Give it CPUs and memory in `/etc/nitro_enclaves/allocator.yaml`, then restart the allocator:
 
-## Boot sequence
+```yaml
+---
+memory_mib: 4096
+cpu_count: 2
+```
 
-`tee-host/` holds the host side: one supervisor script, `boot-tee`, and four systemd units.
+```bash
+sudo systemctl restart nitro-enclaves-allocator
+```
 
-| Unit | Runs | Role |
-| --- | --- | --- |
-| `oxide-tee-host` | `boot-tee prepare` | Reads the release descriptor, downloads the EIF and the proxy bundle, checks their SHA-256 hashes, and checks that `nitro-cli describe-eif` gives the PCR0, PCR1 and PCR2 of the release. It then writes the allocator settings and starts the other three units. |
-| `oxide-tee-enclave` | `boot-tee enclave` | Starts the EIF with `nitro-cli run-enclave` and stops if the enclave stops or changes identity |
-| `oxide-tee-vsock-bridge` | `boot-tee bridge` | `socat` from `127.0.0.1:5001` to the enclave's VSOCK port 5000 |
-| `oxide-tee-proxy` | `node proxy.js` | `tee-proxy` on the host proxy port |
+The host must keep at least 2 vCPUs for itself, so pick an instance with 4 or more.
 
-No unit restarts by itself. An enclave that stops has lost its keys, so the fleet replaces the host.
+## Start the enclave
+
+```bash
+sudo nitro-cli run-enclave --eif-path ~/oxide-eif/oxide.eif --cpu-count 2 --memory 4096
+sudo nitro-cli describe-enclaves    # note EnclaveCID, State must be RUNNING
+```
 
 When the enclave boots, `start.sh` checks that the kernel's random number source is the Nitro Security Module (`nsm-hwrng`), that the clock source is `kvm-clock`, and that PCRs 0 to 2 are locked. If a check fails, the enclave stops before it makes keys.
 
-## The fleet
+Do not add `--debug-mode`. A debug enclave reports an all-zero PCR0, and no `TeeRegistry` accepts it.
 
-Aztec Labs runs each enclave fleet in three parts:
+## Start the bridge and the proxy
 
-| Part | Role |
+The enclave listens on VSOCK port 5000. Bridge it to a local TCP port, with the CID from `describe-enclaves`:
+
+```bash
+socat TCP-LISTEN:5001,bind=127.0.0.1,reuseaddr,fork VSOCK-CONNECT:<cid>:5000
+```
+
+Build `tee-proxy` from the repository and start it:
+
+```bash
+cd yarn-project && yarn workspace @oxide/tee-proxy run build
+OXIDE_PROXY_HTTP_PORT=8080 OXIDE_PROXY_TCP_PORT=5001 node tee-proxy/dest/proxy.js
+```
+
+| Variable | Default |
 | --- | --- |
-| Host pool | EC2 instances that boot the release |
-| Registrar | Checks each new host and registers its enclave on the fleet's `TeeRegistry`. It checks the attestation's certificate chain, and that the host can open a request sealed to the attested key. See [Register](./register). |
-| Router | The fleet's public URL. It sends each sealed request to the enclave that the request names, and each new client to the next ready enclave. Its routing errors carry an `x-oxide-router-error` header (`tee-unknown`, `no-tee-routable` or `tee-unreachable`), and `FleetSigner` acts on it. |
+| `OXIDE_PROXY_HTTP_PORT` | `8080` |
+| `OXIDE_PROXY_TCP_HOST` | `127.0.0.1` |
+| `OXIDE_PROXY_TCP_PORT` | `5001` |
+| `OXIDE_PROXY_TIMEOUT_MS` | `180000` |
 
-The deployer and the `tee-release.yml`, `tee-infra.yml` and `tee-services.yml` workflows deploy these parts from the Aztec Labs AWS accounts. They read each release from a private catalog. The protocol does not depend on this tooling: an enclave on any host that runs the registry's PCR0 can register with any funded L1 key.
+Run the enclave, the bridge and the proxy as services, for example with systemd. `tee-host/systemd/` has unit files that you can use as a model.
+
+## Expose it
+
+Put TLS in front of the proxy, with a load balancer or a reverse proxy, and give clients the `https://<your-host>/rpc` URL. Requests are sealed to the enclave, so the TLS layer does not need to be trusted with request content.
+
+## Check it
+
+```bash
+curl -s http://127.0.0.1:8080/health    # OK
+```
+
+Next: [register the enclave](./register).

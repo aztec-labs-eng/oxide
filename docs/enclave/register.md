@@ -4,7 +4,7 @@ A running enclave can sign nothing that users accept until its keys are register
 
 ## Before you start
 
-- `keccak256(PCR0)` of your EIF equals the registry's `PCR0_HASH()`. See [Build and measure](./build#check-the-measurement).
+- `keccak256(PCR0)` of your EIF equals the registry's `PCR0_HASH()`. See [Build the image](./build#check-the-measurement).
 - You have an L1 account with ETH for several transactions.
 - The attestation is less than one hour old. The enclave makes its attestation once, at boot, and the registry rejects attestations older than `TEE_ATTESTATION_MAX_AGE` (1 hour). If you miss the window, restart the enclave. It makes new keys and a new attestation.
 
@@ -16,7 +16,7 @@ To verify a Nitro attestation on-chain, the registry checks a P-384 certificate 
 
 <OxSequence
   :actors="[
-    { id: 'o', label: 'Registrar', tone: 'actor' },
+    { id: 'o', label: 'You', tone: 'actor' },
     { id: 'e', label: 'Enclave', tag: 'AWS Nitro', tone: 'enclave' },
     { id: 'r', label: 'TeeRegistry', tag: 'Ethereum', tone: 'contract' },
     { id: 'a', label: 'L1 to L2 tree', tag: 'Aztec', tone: 'aztec' },
@@ -46,9 +46,35 @@ The registration is complete when the message is in the L1 to L2 tree of a prove
 
 A registration is permanent. The registry has no way to remove an enclave.
 
-## The registrar
+## Register with TypeScript
 
-`@oxide/tee-registrar` runs these steps for a fleet. It checks the host first: the certificate chain, the attested keys, and a sealed probe that only the attested encryption key can answer. It then stages and registers on L1 and resumes after a restart. Registration needs no special key. The registrar uses its own funded L1 account.
+`@oxide/l1-contracts` has a `TeeRegistryContract` with one method for each call, and `@oxide/oxide-lib` parses the attestation. Fetch the attestation from your proxy as a client does (the `getAttestation` RPC), then:
+
+```ts
+import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
+import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
+import { TeeRegistryContract } from '@oxide/l1-contracts/tee_registry.js';
+
+const registry = new TeeRegistryContract(walletClient, TEE_REGISTRY);
+const opts = { waitForReceipt: true };
+
+const { ca, client, leafCertHash } = getCertStagingEntries(attestation.attestation);
+for (const entry of ca) {
+  if (!(await registry.isTeeCertStaged(entry.certHash))) {
+    await registry.verifyTeeCACert(entry.cert, entry.parentCertHash, opts);
+  }
+}
+await registry.verifyTeeClientCert(client.cert, client.parentCertHash, opts);
+
+const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(attestation.attestation);
+await registry.verifyTeeAttestationHash(attestationTbs, opts);
+await registry.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, opts);
+
+const { publicKeyX, publicKeyY, encPubKeyX, encPubKeyY } = attestation.userData;
+await registry.registerTee(attestationTbs, signature, publicKeyX, publicKeyY, encPubKeyX, encPubKeyY, opts);
+```
+
+Any funded L1 account can send these transactions. Keep its key off the enclave host. The intermediate certificates are shared by many enclaves, so another operator may already have staged them.
 
 ## Verify
 

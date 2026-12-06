@@ -14,7 +14,7 @@ A portal bridges one ERC-20 to one Aztec rollup version. Portals are grouped by 
 | Bridge | `OxideToken` | L2 | The private token. Its address commits to the portal. |
 | Bridge | `ProverSubsidy` | L1 | Optional subsidy for each prover tip claim. Its owner sets and funds it. |
 | Bridge | `FirstProverProofSubmitter` | L1 | Submits epoch proofs and rejects a partial proof that is already late |
-| Fleet | Enclave hosts, registrar, router | AWS | Run and register the enclaves of the factory's image |
+| Enclaves | Nitro hosts that run the factory's image | AWS | Any operator can [run and register](/enclave/) one |
 
 ## Portal parameters
 

@@ -2,7 +2,7 @@
 
 The relayer is one long-running process. It needs an L1 RPC, an Aztec node, a funded L1 key and the public deployment manifest.
 
-Aztec Labs publishes the image to Docker Hub as [`azteclabs/oxide-relayer`](https://hub.docker.com/r/azteclabs/oxide-relayer) with semantic versions. A major version changes flags, environment variables or the state database, or drops a live deployment. A minor version adds a deployment, a protocol version or a feature. Each GitHub release of the relayer lists the manifest entries that it serves.
+The image is published on Docker Hub as [`azteclabs/oxide-relayer`](https://hub.docker.com/r/azteclabs/oxide-relayer) with semantic versions. A major version changes flags, environment variables or the state database, or drops a live deployment. A minor version adds a deployment, a protocol version or a feature. Each GitHub release of the relayer lists the manifest entries that it serves.
 
 ## Requirements
 
