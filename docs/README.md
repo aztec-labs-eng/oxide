@@ -1,6 +1,6 @@
 # `docs`: public docs site
 
-VitePress site for docs.oxide.zk.money. Content is Markdown under this folder. Navigation is in `.vitepress/config.mts`.
+VitePress site for oxide.aztec-labs.com. Content is Markdown under this folder. Navigation is in `.vitepress/config.mts`.
 
 ```bash
 corepack enable
@@ -18,7 +18,7 @@ The pages describe the protocol for integrators and operators. The specification
 
 ## Hosting
 
-`yarn build` writes a static site to `.vitepress/dist`: one HTML file for each page, hashed assets under `assets/`, `404.html`, `sitemap.xml` and `og.png`. The sitemap and Open Graph URLs use `https://docs.oxide.zk.money` (`SITE` in `config.mts`).
+`yarn build` writes a static site to `.vitepress/dist`: one HTML file for each page, hashed assets under `assets/`, `404.html`, `sitemap.xml` and `og.png`. The sitemap and Open Graph URLs use `https://oxide.aztec-labs.com` (`SITE` in `config.mts`).
 
 `cleanUrls` is on, so pages link to `/guide/escrow` and the file is `guide/escrow.html`. The host must resolve `/foo` to `foo.html` and `/foo/` to `foo/index.html`, and serve `404.html` with status 404 for other paths.
 

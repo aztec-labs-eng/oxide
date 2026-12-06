@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitepress';
 
 const REPO = 'https://github.com/aztec-labs-eng/oxide';
-const SITE = 'https://docs.oxide.zk.money';
+const SITE = 'https://oxide.aztec-labs.com';
 
 export default defineConfig({
     title: 'Oxide',

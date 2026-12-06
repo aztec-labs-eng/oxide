@@ -39,7 +39,7 @@ variable "staging_name_servers" {
 }
 
 variable "docs_domain_name" {
-  description = "Host name of the public docs site. Must sit under domain_name, so the wildcard cert covers it."
+  description = "Host name of the public docs site. This account owns its zone; aztec-labs.com delegates it."
   type        = string
-  default     = "docs.oxide.zk.money"
+  default     = "oxide.aztec-labs.com"
 }

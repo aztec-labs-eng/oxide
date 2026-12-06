@@ -1,7 +1,7 @@
 name: docs
 
 # Builds the public docs site (docs/) on every PR that touches it. On main it syncs the build to the docs bucket and
-# invalidates the docs.oxide.zk.money distribution. The bucket, the distribution and the publisher role are in
+# invalidates the oxide.aztec-labs.com distribution. The bucket, the distribution and the publisher role are in
 # aws/accounts/prod/docs.tf. Set the DOCS_DISTRIBUTION_ID repository variable from its docs_distribution_id output.
 
 on:

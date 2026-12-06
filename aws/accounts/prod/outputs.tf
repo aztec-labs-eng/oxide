@@ -14,6 +14,11 @@ output "oxide_zkmoney_certificate_arn" {
   value       = var.enable_certificate ? aws_acm_certificate_validation.oxide_zkmoney[0].certificate_arn : null
 }
 
+output "docs_name_servers" {
+  description = "Route 53 NS set for the docs zone. These go into the oxide NS record of the aztec-labs.com zone."
+  value       = aws_route53_zone.docs.name_servers
+}
+
 output "docs_bucket" {
   description = "Bucket the docs workflow syncs the site build to."
   value       = aws_s3_bucket.docs.id

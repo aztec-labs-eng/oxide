@@ -39,4 +39,4 @@ obsidion-wallet reads five of the Noir packages from a committed pin. After you 
 
 ## Public docs
 
-`docs/` holds the public docs site for docs.oxide.zk.money. See [`docs/README.md`](docs/README.md).
+`docs/` holds the public docs site for oxide.aztec-labs.com. See [`docs/README.md`](docs/README.md).

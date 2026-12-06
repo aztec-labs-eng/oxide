@@ -1,5 +1,45 @@
 # Public docs site: a static VitePress build of docs/, served from a private bucket through CloudFront at
-# docs.oxide.zk.money. The docs workflow syncs the build through the publisher role.
+# oxide.aztec-labs.com. The docs workflow syncs the build through the publisher role.
+#
+# This account owns the oxide.aztec-labs.com zone. The aztec-labs.com zone (aztec-labs-eng/iac,
+# terraform/main/dns_records.tf) delegates it with an NS record that lists docs_name_servers. The certificate validates
+# only after that delegation is live.
+
+resource "aws_route53_zone" "docs" {
+  name    = var.docs_domain_name
+  comment = "${var.docs_domain_name} — managed by terraform (aws/accounts/prod)"
+}
+
+resource "aws_acm_certificate" "docs" {
+  domain_name       = var.docs_domain_name
+  validation_method = "DNS"
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "aws_route53_record" "docs_cert_validation" {
+  for_each = {
+    for dvo in aws_acm_certificate.docs.domain_validation_options : dvo.domain_name => {
+      name   = dvo.resource_record_name
+      type   = dvo.resource_record_type
+      record = dvo.resource_record_value
+    }
+  }
+
+  allow_overwrite = true
+  zone_id         = aws_route53_zone.docs.zone_id
+  name            = each.value.name
+  type            = each.value.type
+  ttl             = 60
+  records         = [each.value.record]
+}
+
+resource "aws_acm_certificate_validation" "docs" {
+  certificate_arn         = aws_acm_certificate.docs.arn
+  validation_record_fqdns = [for r in aws_route53_record.docs_cert_validation : r.fqdn]
+}
 
 locals {
   docs_bucket_name        = "oxide-docs-${var.account_id}"
@@ -120,16 +160,9 @@ resource "aws_cloudfront_distribution" "docs" {
   }
 
   viewer_certificate {
-    acm_certificate_arn      = aws_acm_certificate_validation.oxide_zkmoney[0].certificate_arn
+    acm_certificate_arn      = aws_acm_certificate_validation.docs.certificate_arn
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
-  }
-
-  lifecycle {
-    precondition {
-      condition     = var.enable_certificate
-      error_message = "The docs distribution needs the *.oxide.zk.money certificate (enable_certificate)."
-    }
   }
 }
 
@@ -161,7 +194,7 @@ resource "aws_s3_bucket_policy" "docs" {
 resource "aws_route53_record" "docs" {
   for_each = toset(["A", "AAAA"])
 
-  zone_id = aws_route53_zone.oxide_zkmoney.zone_id
+  zone_id = aws_route53_zone.docs.zone_id
   name    = var.docs_domain_name
   type    = each.value
 
