@@ -5,7 +5,7 @@ const SITE = 'https://oxide.aztec-labs.com';
 
 export default defineConfig({
     title: 'Oxide',
-    description: 'A TEE co-signed token portal between Ethereum and Aztec.',
+    description: 'A token bridge between Ethereum and Aztec. An AWS Nitro enclave co-signs every transfer and withdrawal.',
     lang: 'en-GB',
     cleanUrls: true,
     srcExclude: ['README.md'],
@@ -17,7 +17,7 @@ export default defineConfig({
       ['meta', { property: 'og:type', content: 'website' }],
       ['meta', { property: 'og:site_name', content: 'Oxide' }],
       ['meta', { property: 'og:title', content: 'Oxide documentation' }],
-      ['meta', { property: 'og:description', content: 'A TEE co-signed token portal between Ethereum and Aztec.' }],
+      ['meta', { property: 'og:description', content: 'A token bridge between Ethereum and Aztec. An AWS Nitro enclave co-signs every transfer and withdrawal.' }],
       ['meta', { property: 'og:url', content: SITE }],
       ['meta', { property: 'og:image', content: `${SITE}/og.png` }],
       ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
@@ -68,9 +68,9 @@ export default defineConfig({
           text: 'Run an enclave',
           items: [
             { text: 'Overview', link: '/enclave/' },
-            { text: 'Build the image', link: '/enclave/build' },
-            { text: 'Run on AWS Nitro', link: '/enclave/run' },
-            { text: 'Register on the portal', link: '/enclave/register' },
+            { text: 'Build and measure', link: '/enclave/build' },
+            { text: 'Host and fleet', link: '/enclave/run' },
+            { text: 'Register', link: '/enclave/register' },
             { text: 'Operate', link: '/enclave/operate' },
           ],
         },
@@ -85,7 +85,7 @@ export default defineConfig({
           text: 'Deploy a portal',
           items: [
             { text: 'Overview', link: '/portal/' },
-            { text: 'Step by step', link: '/portal/deploy' },
+            { text: 'Deploy', link: '/portal/deploy' },
             { text: 'Freeze and recovery', link: '/portal/freeze' },
           ],
         },
@@ -98,7 +98,7 @@ export default defineConfig({
         },
       ],
       socialLinks: [{ icon: 'github', link: REPO }],
-      editLink: { pattern: `${REPO}/edit/main/apps/docs/:path`, text: 'Edit this page on GitHub' },
+      editLink: { pattern: `${REPO}/edit/main/docs/:path`, text: 'Edit this page on GitHub' },
       search: { provider: 'local' },
       outline: { level: [2, 3] },
       footer: { copyright: 'Copyright © Aztec Labs' },

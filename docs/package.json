@@ -1,8 +1,9 @@
 {
-  "name": "@oxide-apps/docs",
+  "name": "@oxide/docs",
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "packageManager": "yarn@4.5.2",
   "scripts": {
     "dev": "vitepress dev",
     "build": "vitepress build",
