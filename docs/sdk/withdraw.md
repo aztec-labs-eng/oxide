@@ -1,68 +1,50 @@
 # Withdraw
 
-Withdrawing is two steps: burn on L2, then finalise on L1 once the burn is proven.
+A withdrawal has two steps: initiation on L2, then finalization on L1 when a proven checkpoint covers the initiation.
 
-## 1. Burn on L2
+## 1. Initiate on L2
+
+A withdrawal names an [executor](/contracts/l1#receive-a-withdrawal-write-an-executor) and a user payload in the format of that executor:
 
 ```ts
-import { EthAddress } from '@aztec/aztec.js/addresses';
-
-const { receipt } = await l2.submit({ wallet, node, paymentMethod }, alice.address, {
+const { withdrawals } = await l2.submit({ wallet, chain: node }, alice.address, {
   contract: token,
   signer,
   operations: [
     {
       kind: 'withdraw',
       from: alice.address,
-      l1Recipient: EthAddress.fromString('0x...'),
+      executor: EXECUTOR_ADDRESS,
+      userPayload, // encoded for EXECUTOR_ADDRESS
       amount: 100n * 10n ** 18n,
-      processorTip: 1n * 10n ** 18n, // pays whoever finalises on L1; 0n if you'll do it yourself
       proverTip: 0n,
     },
   ],
   resolveSpendMetadata,
 });
-const burnTxHash = receipt.txHash;
+const [withdrawal] = withdrawals;
 ```
 
-The token emits an L2 to L1 message and publishes the withdrawal, including the enclave's signature, in a log. Anyone can finalise it from the transaction hash alone. The recipient gets `amount - processorTip - proverTip`.
+The token sends an L2 to L1 message for `(executor, userPayloadHash, amount, proverTip, randomness)`. `proverTip` is the part of `amount` that pays the prover whose proof first covers the withdrawal. The executor receives `amount - proverTip`.
 
-## 2. Finalise on L1
+The token also sends recovery data to the owner as private events. A wallet that is restored from its keys can find its withdrawals again with `recoverWithdrawals` from `@oxide/oxide-client/withdrawal_recovery.js`, and finalize them.
 
-### Let a relayer do it
+To let a relayer finalize the withdrawal, set `buildFinalizationRequestCall` on the operation. `submit` then adds the call that broadcasts the finalization request to relayers in the same transaction. Without it, only the owner can finalize, from the recovery data.
 
-Set a `processorTip` that covers a relayer's costs. A [relayer](/relayer/) finalises the withdrawal through the Reward Pool once the epoch is proven. You don't need to do anything else.
-
-### Or do it yourself
-
-With `processorTip: 0n`, wait until the burn is proven, then:
+## 2. Finalize on L1
 
 ```ts
-import { waitForProven } from '@aztec/aztec.js/contracts';
-import { RollupContract } from '@aztec/ethereum/contracts/rollup';
-
-const burn = await node.getTxReceipt(burnTxHash);
-await waitForProven(node, burn, { provenTimeout: 60 * 60 });
-
-const block = await node.getBlock(burn.blockNumber!);
-const rollup = new RollupContract(l1Client, nodeInfo.l1ContractAddresses.rollupAddress.toString());
-const archiveRoot = await rollup.archiveAt(block!.checkpointNumber);
-
-const { txHash } = await l1.withdrawPublished(
-  { portal, node, signer, l2Token: token.address },
-  { txHash: burnTxHash, archiveRoot, withdrawalIndex: 0 },
+const { txHash } = await l1.withdraw(
+  { portal, chain: node, signer, l2Token: token.address },
+  { withdrawal, relayerPayload: Buffer.alloc(0) },
   { waitForReceipt: true },
 );
 ```
 
-`withdrawPublished` reads the published withdrawal from the burn transaction, builds the outbox witness, asks the enclave for the L1 co-signature and calls `OxidePortal.withdraw`. `withdrawalIndex` picks one withdrawal when the burn emitted several.
+`withdraw` checks the withdrawal against its initiation transaction, picks the latest proven archive, asks the enclave for the L1 co-signature, builds the outbox witness and calls `OxidePortal.withdraw`. It throws if the withdrawal is already finalized. Pass `archiveRoot` to anchor to another proven checkpoint that contains the initiation.
 
-If you still hold the `tokenOperation` returned by `submit`, `l1.withdraw(ctx, { initiation, archiveRoot, withdrawalIndex })` does the same without re-reading the log.
-
-::: warning Processor tips and direct calls
-`OxidePortal.withdraw` rejects a non-zero `processorTip`. Tipped withdrawals can only be finalised through the Reward Pool's `processWithdrawals`, which is permissionless. If no relayer picks yours up, build the request with `buildProcessWithdrawalRequest` from `@oxide/oxide-client/atlatl/index.js` and submit it to the Pool yourself. You collect your own tip.
-:::
+`relayerPayload` goes to the executor. Its meaning depends on the executor.
 
 ::: info Timing
-L1 can only finalise once the epoch containing the burn is proven. On testnet that takes from minutes to about an hour.
+L1 can finalize only after a proven checkpoint covers the initiation. A prover can submit a partial epoch proof early to earn the prover tips. See [Relayers](/relayer/#prover-tips-and-early-proofs).
 :::

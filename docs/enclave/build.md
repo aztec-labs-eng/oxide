@@ -1,60 +1,31 @@
-# Build the image
+# Build and measure the image
 
-The enclave image is reproducible: the same source and the same deployment parameters always produce the same EIF and the same PCR0. That is what lets anyone check that a running enclave is running the audited code.
+The enclave image is reproducible. The same commit gives the same Enclave Image File (EIF) and the same PCR0. Anyone can thus check that a registered enclave runs the published code.
 
-## Requirements
+## What goes into the image
 
-- A checkout of the [oxide repo](https://github.com/aztec-labs-eng/oxide) at the commit the portal's approved PCR0 was built from.
-- Docker with BuildKit.
-- `nitro-cli` for the final EIF step. It's only available on a Nitro-capable host, so build the EIF there.
+`enclave/Dockerfile` builds the image from the repository root in three stages:
 
-## Deployment parameters
+1. A Rust stage builds `nsm-attest`, the helper that asks the Nitro Security Module for attestations, as a static binary.
+2. A Node stage builds `@oxide/oxide-lib-tee` and `@oxide/tee-enclave`.
+3. A slim runtime stage holds the compiled code, the helper and `socat`. It has no outbound network.
 
-| Variable | Example | |
-| --- | --- | --- |
-| `PORTAL_ADDRESS` | `0xabc…` | L1 `OxidePortal` |
-| `L2_TOKEN_ADDRESS` | `0x1f…` | `OxideToken` on Aztec |
-| `L1_CHAIN_ID` | `1` or `11155111` | |
-| `ROLLUP_VERSION` | | The Aztec rollup version the portal is bound to |
+The base images are pinned by digest, the Debian packages come from a dated snapshot, and Cargo uses its lockfile. `SOURCE_DATE_EPOCH`, the locale and the time zone are fixed. A change to any of these, or to `oxide-lib-tee` or `tee-enclave`, changes the PCR0. The image takes no deployment parameters, because each request names its portal.
 
-There are no defaults. A wrong value gives a different PCR0, which the portal won't accept.
+## The release build
 
-## Build
-
-```bash
-export PORTAL_ADDRESS=0x...
-export L2_TOKEN_ADDRESS=0x...
-export L1_CHAIN_ID=1
-export ROLLUP_VERSION=...
-
-./enclave/build.sh
-```
-
-`build.sh`:
-
-1. Builds the Docker image `oxide-tee-enclave:latest` from `enclave/Dockerfile`, passing the four parameters as build args. The Node base images are pinned by digest, and `SOURCE_DATE_EPOCH`, locale and timezone are fixed.
-2. Writes the image ID to `enclave/image.id`.
-3. If `nitro-cli` is present, builds `enclave/oxide-tee.eif` and writes its measurements to `enclave/measurements.json`.
+Aztec Labs builds each enclave release in the `tee-release.yml` workflow on a pinned builder, with pinned Docker, BuildKit and `nitro-cli` versions. The release records the EIF and its PCR0, PCR1 and PCR2. A release with a PCR0 that a `TeeRegistry` accepts can then be published to a public, content-addressed artifact store, after a check of that registry on L1.
 
 ## Check the measurement
 
-```bash
-jq -r .Measurements.PCR0 enclave/measurements.json
-```
-
-The portal stores `keccak256(PCR0)`. Check yours is approved:
+`nitro-cli build-enclave` prints the measurements of an EIF, and `nitro-cli describe-eif` prints them again for an existing file. The `TeeRegistry` stores the keccak256 hash of the raw 48-byte PCR0. Compare:
 
 ```bash
-PCR0=$(jq -r .Measurements.PCR0 enclave/measurements.json)
-cast call $PORTAL_ADDRESS '$approvedTeePcr0(bytes32)(bool)' "$(cast keccak 0x$PCR0)" --rpc-url $L1_RPC_URL
+PCR0=<96 hex characters from nitro-cli>
+cast keccak 0x$PCR0
+cast call $TEE_REGISTRY 'PCR0_HASH()(bytes32)' --rpc-url $L1_RPC_URL
 ```
 
-If it returns `false`, you have the wrong commit or parameters, or this build was never approved. Once the portal owner has renounced, no new PCR0 can ever be approved for that portal.
+If the two hashes differ, the image is from a different commit or build, and the registry will reject its enclaves. A `TeeRegistry` accepts one PCR0 for life. A new enclave image needs a new bridge factory, and so new portals.
 
-## Reproducibility check
-
-```bash
-cd enclave && ./test/reproduce.sh
-```
-
-This builds twice and asserts the Docker image ID, and on a Nitro host the EIF hash and PCR0, are identical. Run it after touching the Dockerfile or rotating a pinned base image.
+A debug-mode enclave reports an all-zero PCR0. The `TeeRegistry` constructor rejects that value.

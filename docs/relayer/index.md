@@ -1,87 +1,84 @@
 # How relayers work
 
-A relayer is permissionless software that sends the L1 transactions users would rather not send themselves. It does two jobs:
+A relayer sends the Ethereum transactions that users do not want to send themselves, so a user needs no ETH. It finishes deposits to stealth addresses, finalizes withdrawals and claims prover tips.
 
-- **Deposits.** It sweeps tokens that senders paid to a stealth deposit address (a SIPA) into the portal, which forwards them to Aztec.
-- **Withdrawals.** Once a withdrawal's L2 epoch is proven, it gets an enclave co-signature and finishes the withdrawal on L1.
+The relayer and stealth deposits are periphery. They are not part of the Oxide protocol, and zk.money runs them alongside its wallet. Their code is in the zk.money repository (`aztec-labs-eng/zkmoney`): the relayer in `packages/backend/oxide-relayer`, and the deposit addresses, resolver and executors with the zk.money contracts. Aztec Labs publishes the relayer image as [`azteclabs/oxide-relayer`](https://hub.docker.com/r/azteclabs/oxide-relayer). External operators run it on mainnet. Aztec Labs runs it on its dev and staging networks.
 
-Users pay for this with tips carried inside the operation itself. Optional subsidy managers top the tips up so small operations still get processed.
+A relayer has no special role. It reads public L2 data and public contracts, and calls an enclave as any user can. Each transaction that it sends would also succeed from a user. It cannot change a recipient, an amount or a committed tip: the portal checks the message, and the executor reads the user payload that the message commits to. If no relayer acts, the user can finish the operation.
 
-A relayer has no special role in the protocol. It reads public logs, public contracts and an enclave endpoint, exactly as any user could, and every transaction it sends would also succeed if a user sent it. A relayer can't redirect tokens: recipients, amounts and tips are fixed by the user and checked by the portal. The worst a relayer can do is not show up, and then anyone else, including the user, can finish the job.
+## L1 operations
+
+Users publish work for relayers as **L1 operations** on the `Broadcaster` contract on Aztec. An operation is a `target` contract, its `calldata`, a `payoutToken` and a condition:
+
+| Condition | The operation is ready when |
+| --- | --- |
+| `Immediate` | The relayer finds it |
+| `Balance` | An address holds a token, for example a funded deposit address |
+| `MessageInOutbox` | The L2 to L1 message of the broadcasting transaction is in the outbox |
+
+The `Broadcaster` emits only a small public log. The relayer then reads the operation from the broadcasting transaction, which the node keeps only until the transaction is finalized. A relayer must therefore watch the pending L2 chain. No relayer can read an operation after that window. The user can still finish the operation without a relayer.
+
+For each ready operation the relayer:
+
+1. Simulates the call with `eth_simulateV1` to find the payout and the gas.
+2. Screens the addresses that the operation and its token transfers touch against the OFAC SDN list, and optionally against Predicate. It drops an operation that matches.
+3. Sends the call through the `OperationExecutor`, which sends the whole payout to the relayer and reverts if the payout does not cover the gas.
+
+On mainnet the relayer sends through Flashbots Protect, so a transaction that would revert is not included and costs nothing.
 
 <OxFlow
   :lanes="[
     { title: 'Deposits', items: [
-      { label: 'SIPA broadcaster', detail: 'Publishes new deposit addresses', tag: 'Aztec', tone: 'aztec' },
-      { via: 'new SIPA', label: 'Relayer', detail: 'Watches transfers to known SIPAs', tone: 'actor' },
-      { via: 'deploy + sweep', label: 'SIPA', tag: 'Ethereum', tone: 'contract' },
-      { via: 'amount - fee', label: 'Reward Pool', detail: 'Pays the fee + subsidy to the relayer', tag: 'Ethereum', tone: 'contract' },
+      { label: 'Resolver', detail: 'Publishes the deposit address and its sweep', tag: 'Aztec', tone: 'aztec' },
+      { via: 'Balance condition met', label: 'Relayer', detail: 'Simulates, screens, sends', tone: 'actor' },
+      { via: 'deploy + sweep', label: 'Deposit address', tag: 'Ethereum', tone: 'contract' },
       { via: 'deposit()', label: 'OxidePortal', tag: 'Escrow', tone: 'escrow' },
     ] },
     { title: 'Withdrawals', items: [
-      { label: 'OxideToken', detail: 'Publishes each withdrawal', tag: 'Aztec', tone: 'aztec' },
-      { via: 'once proven', label: 'Relayer', detail: 'Builds the finalisation witness', tone: 'actor' },
-      { via: 'finalisation request', label: 'Enclave', detail: 'Returns the L1 co-signature', tag: 'AWS Nitro', tone: 'enclave' },
-      { via: 'processWithdrawals', label: 'Reward Pool', detail: 'Pays tips + subsidy to the relayer', tag: 'Ethereum', tone: 'contract' },
-      { via: 'withdraw', label: 'OxidePortal', detail: 'Pays the recipient', tag: 'Escrow', tone: 'escrow' },
+      { label: 'Wallet', detail: 'Broadcasts the finalization request', tag: 'Aztec', tone: 'aztec' },
+      { via: 'MessageInOutbox condition met', label: 'Relayer', detail: 'Gets the outbox witness', tone: 'actor' },
+      { via: 'finalization request', label: 'Enclave', detail: 'Returns the L1 co-signature', tag: 'AWS Nitro', tone: 'enclave' },
+      { via: 'withdraw()', label: 'OxidePortal', detail: 'Pays the executor', tag: 'Escrow', tone: 'escrow' },
     ] },
   ]"
 />
 
 ## Deposits
 
-Senders pay to a SIPA (Segregated Incoming Payment Address): a counterfactual L1 address that a name such as `alice.zk.money` resolves to. The SIPA is a `create2` address derived from the recipient's hidden `recipientHash`, so L1 observers can't link it to the Aztec recipient. The sender only sends a normal ERC-20 transfer. Nobody has deployed a contract there yet.
+A zk.money name such as `alice.zk.money` resolves through ENS and CCIP-Read to a fresh, counterfactual L1 address: a SIPA (segregated incoming payment address). The resolver's gateway returns the address with a proof, and the L1 resolver contract checks the proof before it returns the address. Nothing on L1 links the address to the Aztec recipient. The sender makes a normal ERC-20 transfer to it.
 
-The relayer turns that transfer into a portal deposit:
+1. When the address is resolved, one L2 transaction sends the recipient a private `SIPA` event with the `shared_secret_salt`, and broadcasts a sweep operation with a `Balance` condition for each token that the address accepts.
+2. When the address holds a token, a relayer runs the sweep. One call deploys the SIPA contract if needed and sweeps its balance into `OxidePortal.deposit`.
+3. The recipient's wallet finds the sweep, waits for the L1 to L2 message, and runs `store_deposit`.
 
-1. **Discover.** The resolver publishes each new SIPA's construction data (`recipientHash`, recovery address, deposit pool, deposit fee store) as a log on the L2 SIPA broadcaster. The relayer reads those logs, checks the deposit pool belongs to a resolver it serves, recomputes the `create2` address and remembers the SIPA.
-2. **Watch.** It watches ERC-20 `Transfer` logs for transfers to known SIPAs and checks balances, so a top-up wakes a SIPA that was previously skipped.
-3. **Price.** The reward is the flat deposit fee fixed by the SIPA's fee store plus a subsidy from the subsidy manager the relayer chose. The relayer compares it with the simulated gas cost.
-4. **Sweep.** If it's profitable, the relayer deploys the SIPA and sweeps it in one Multicall3 transaction. The sweep pays the reward to the relayer and forwards the rest through the deposit pool into `OxidePortal.deposit`.
-
-The recipient's wallet later finds the deposit from the SIPA's `Sweep` event and claims it on L2.
+A deposit subsidy contract adds to the relayer's payout so that small sweeps still clear when gas is expensive. If no relayer sweeps the address, the recipient can sweep it or recover the tokens to an L1 address.
 
 ## Withdrawals
 
-A user who sets a `processorTip` doesn't need to touch L1:
+A wallet that wants a relayer to finalize a withdrawal broadcasts a finalization request in the initiation transaction, with the `MessageInOutbox` condition. The request holds the withdrawal fields, the enclave's initiation signature and the user payload. The relayer:
 
-1. **Discover.** Every Oxide withdrawal publishes a log with `(recipient, amount, processorTip, proverTip, randomness)` and the enclave's L2 withdrawal signature. The relayer streams L2 blocks and decodes these logs.
-2. **Wait.** It waits until the burn's checkpoint is proven on L1.
-3. **Co-sign.** It builds the finalisation witness from public L2 data and asks an enclave for the L1 co-signature. It checks that the signature recovers to an enclave registered on the portal with an approved PCR0, and that it covers the expected message.
-4. **Batch and submit.** It batches withdrawals for the same portal and calls `Pool.processWithdrawalsAllowingSkip`, which skips entries another relayer already finished. The portal pays each recipient `amount - processorTip - proverTip` and keeps the tips in escrow for the Pool to pay out.
+1. Rebuilds the withdrawal message hash from the request and drops the request if the initiation transaction did not sign and send that message.
+2. Waits until the message is in the outbox of a proven checkpoint.
+3. Gets the outbox witness and the enclave's finalization signature over that checkpoint's archive.
+4. Calls `withdraw` on the portal, or on a withdrawal subsidy that forwards the call to the portal.
 
-### Prover tips
+The relayer's tip is in the user payload. The executor pays it to the address that the relayer names in the relayer payload. A withdrawal subsidy can add to it.
 
-`proverTip` rewards whoever first submits the epoch proof that makes the withdrawal consumable. With `--prover-node-url` set, the relayer can also ask a prover node for an early partial-epoch proof when the prover tips waiting on it make that worthwhile, and claim the prover reward.
+## Prover tips and early proofs
 
-### After a freeze
+A withdrawal can finalize only when a proof covers its checkpoint. A relayer that runs next to an Aztec prover node can ask the node for a partial epoch proof when the waiting prover tips, plus any `ProverSubsidy`, pay for it. The node submits the proof through the bridge's `FirstProverProofSubmitter`, which rejects a partial proof whose checkpoints are already proven. The rollup records the first prover of each checkpoint, and `claimProverTips` on each portal pays the tips to that address.
 
-When a portal is frozen, withdrawals from the freeze epoch can't use `withdraw` any more. The relayer notices the freeze and routes them through `refundWithdrawal` instead, with the extra outbox proof against the frozen boundary and a co-signature bound to the frozen archive. Discovery, rewards and batching are unchanged.
+## After a freeze
 
-The other three refund paths (frozen notes, frozen deposits, unprocessed deposits) need private data only the user holds, so a relayer can't discover them from chain data. Users submit those themselves. See [Freeze and recovery](/portal/freeze).
-
-## Profitability
-
-Rewards are paid in the token being bridged.
-
-```text
-deposit reward    = depositFee + depositSubsidy
-withdrawal reward = Σ (processorTip + processorSubsidy)
-profit            = reward - gasLimit × maxFeePerGas × safetyMultiplier
-```
-
-The relayer submits when profit is at least `--min-profit`, and passes a minimum per-withdrawal reward to the Pool so stale or underpaying entries are skipped rather than reverting the batch. Gas is estimated from a fresh simulation just before broadcast.
-
-Subsidy managers are ordinary contracts bound to a portal, funded in the bridged token. They exist so relaying stays profitable when gas is expensive. Both price the ETH gas cost in the token through a Chainlink ETH/USD feed, treating the token as USD-pegged. The deposit subsidy manager guarantees a minimum profit for a sweep. The withdrawal subsidy manager tops each withdrawal and early prover claim up to a fixed profit above its share of the batch's gas cost. Every subsidy is capped per operation. Each relayer chooses which managers to use.
+The user builds each refund proof on their own device, from their own keys. A relayer can submit the finished refund request. It never gets the raw witnesses.
 
 ## Races
 
-All relayer work is permissionless, so relayers race. That is safe by design:
+All relayer work is permissionless, so relayers race. The protocol makes this safe:
 
-- A SIPA can only be swept once per balance, and a withdrawal can only be finalised once (`withdrawalId` replay protection).
-- The relayer simulates immediately before broadcast and treats "already deployed", "already swept" and "zero balance" as terminal skips.
-- Withdrawal batches use `processWithdrawalsAllowingSkip`, so one stale entry doesn't revert the batch.
+- A withdrawal finalizes once (`withdrawalId` replay protection), and a deposit address sweeps only what it holds.
+- The `OperationExecutor` reverts when the payout does not cover the gas, and Flashbots Protect does not include a reverting transaction.
 
-Losing a race costs at most the gas of a reverted or skipped transaction.
+A relayer that loses a race on mainnet loses nothing. On Sepolia, relayers use the public mempool, where an included revert costs gas.
 
 Ready to run one? See [Run a relayer](./run).

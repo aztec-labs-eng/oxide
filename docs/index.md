@@ -3,8 +3,8 @@ layout: home
 
 hero:
   name: Oxide
-  text: A TEE co-signed token portal for Aztec
-  tagline: Bridge an ERC-20 between Ethereum and Aztec with a second, independent check on every private transfer.
+  text: A token bridge between Ethereum and Aztec
+  tagline: Each portal holds one ERC-20 on Ethereum. Aztec proves every private transaction, and an AWS Nitro enclave checks and co-signs it.
   image:
     src: /logo.svg
     alt: Oxide
@@ -20,25 +20,25 @@ hero:
       link: /enclave/
 
 features:
-  - title: Defence in depth
-    details: An AWS Nitro enclave re-checks value conservation on every operation. Stealing escrowed tokens needs a bug in Aztec's private circuits and a broken enclave at the same time.
+  - title: Two independent checks
+    details: An enclave checks that each operation conserves value. To take tokens from the portal, an attacker must break Aztec's private circuits and the enclave.
     link: /guide/trust-model
   - title: Integrate in contracts
-    details: Deposit into Aztec from any Solidity contract with one call, and receive withdrawals at any L1 address.
+    details: Deposit from a Solidity contract with one call. Write an executor to act on the tokens of a withdrawal.
     link: /contracts/
   - title: TypeScript SDK
-    details: Deposit, transfer, withdraw and recover after a freeze. The SDK builds the proofs, talks to the enclave over an encrypted channel and submits the transactions.
+    details: Deposit, transfer, withdraw and refund after a freeze. The SDK collects the proofs, seals each request to an enclave and sends the transactions.
     link: /sdk/
-  - title: Anyone can run an enclave
-    details: Build the reproducible image, check its PCR0, and register it on the portal without permission once its measurement is allow-listed.
+  - title: Run an enclave
+    details: Any funded Ethereum account can register an enclave that runs the PCR0 of the TeeRegistry.
     link: /enclave/
-  - title: Run a relayer
-    details: Earn tips by sweeping stealth deposits into Aztec and finishing withdrawals on L1. Relayers are permissionless and can't touch user tokens.
+  - title: Relayers
+    details: Relayers send the Ethereum transactions for deposits and withdrawals, so users need no ETH. They run alongside zk.money.
     link: /relayer/
   - title: Supported assets
-    details: Each portal escrows exactly one ERC-20. See what is live and what a token needs to be bridged.
+    details: The mainnet bridges, their L1 tokens and their limits.
     link: /supported-assets
   - title: Deploy a portal
-    details: Stand up the L1 portal, the L2 token and the enclave set for a new asset or rollup version.
+    details: A bridge factory deploys one portal for each token. All its portals share one TeeRegistry and one enclave image.
     link: /portal/
 ---

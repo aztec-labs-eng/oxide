@@ -1,146 +1,92 @@
 # Run a relayer
 
-The relayer is a single long-running process, `oxide-relayer run`. It needs an L1 RPC, an Aztec node, a funded L1 key and the public deployment record for the Oxide version you want to serve. It has no inbound surface: it only makes outbound calls.
+The relayer is one long-running process. It needs an L1 RPC, an Aztec node, a funded L1 key and the public deployment manifest.
+
+Aztec Labs publishes the image to Docker Hub as [`azteclabs/oxide-relayer`](https://hub.docker.com/r/azteclabs/oxide-relayer) with semantic versions. A major version changes flags, environment variables or the state database, or drops a live deployment. A minor version adds a deployment, a protocol version or a feature. Each GitHub release of the relayer lists the manifest entries that it serves.
 
 ## Requirements
 
 | | |
 | --- | --- |
-| L1 RPC | An Ethereum JSON-RPC endpoint for the portal's chain. Log queries must work over long ranges. |
-| Aztec node | A node URL for the rollup the portal is bound to. |
-| L1 signer | An EOA with ETH for gas. Use one key per relayer: two relayers sharing a key race on nonces. |
-| Enclave endpoint | Read from the env registry. Needed for withdrawals. |
-| Subsidy managers | The `SubsidyManager` (deposits) and `WithdrawalSubsidyManager` (withdrawals) addresses for the version, if you want subsidies. Required unless submission is disabled. |
-| Storage | A persistent directory for the SQLite state, mounted at `/data` in Docker. |
+| L1 RPC | An Ethereum RPC that answers `eth_simulateV1` with validation on. The relayer checks this at startup. |
+| Aztec node | A node of the rollup of the portal that you pin. The relayer checks the rollup version at startup. |
+| L1 signer | An EOA with ETH for gas. Give each relayer its own key. |
+| Storage | A durable directory for the SQLite state, mounted at `/data` |
+| Network | The enclave of each served deployment, the Chainlink ETH/USD feed and the sanctions list must be reachable |
 
-## Deployment config: the env registry
+## The deployment manifest
 
-The relayer reads public deployment data from the env registry, a JSON document published per environment (`<env>.json`). For the selected `--version` it reads `versions.<version>.current`:
+The relayer reads `v<major>/<environment>/releases.json`, the list of published deployments. For mainnet this is `https://v6-prod.oxide.zk.money/v6/v6-prod/releases.json`. Each deployment lists its bridges, one for each portal.
 
-| Field | Used by |
-| --- | --- |
-| `portal` | Both modes. The Reward Pool is read from the portal's immutable `POOL`, not the registry. |
-| `l2Token` | Both modes |
-| `rollupVersion` | Both modes |
-| `enclaveUrl` | Withdrawals |
-| `l2SipaBroadcaster` | Deposits |
-| `shared.registry` | Deposits (the SIPA name registry) |
-
-The SQLite state is bound to one deployment. If you switch versions, use a new state path.
-
-## Build the image
-
-Build from a bootstrapped checkout of the [oxide repo](https://github.com/aztec-labs-eng/oxide). The image needs the compiled refund circuits.
-
-```bash
-./bootstrap.sh
-docker build -f yarn-project/oxide-relayer/Dockerfile -t oxide-relayer .
-```
+`--portal` pins one bridge. Its rollup version selects the L2 that the process serves. The relayer then starts one worker for each bridge on that L2, with its own SQLite file. It reads the list again every five minutes to add workers. If the list or the pinned entry is not available at startup, the relayer waits for it.
 
 ## Run with Docker
-
-Create an encrypted JSON keystore (Ethereum V3 format) for your relayer key, then:
 
 ```bash
 docker run -d --name oxide-relayer \
   -v $PWD/relayer-data:/data \
-  -v $PWD/secrets:/run/secrets:ro \
-  oxide-relayer run \
-  --env-registry https://<env-registry>/prod.json \
-  --version v4 \
-  --l1-rpc https://<ethereum-rpc> \
-  --aztec-node https://<aztec-node> \
-  --signer keystore \
-  --keystore /data/relayer.json \
-  --keystore-password-file /run/secrets/relayer-keystore-password \
-  --deposit-subsidy-manager 0x<subsidy-manager> \
-  --withdrawal-subsidy-manager 0x<withdrawal-subsidy-manager> \
-  --modes deposits,withdrawals
+  -e OXIDE_DEPLOYMENT_ENV_MANIFEST_URL=https://v6-prod.oxide.zk.money/v6/v6-prod/releases.json \
+  -e OXIDE_PORTAL=0x<portal-from-the-manifest> \
+  -e READ_L1_RPC_URL=https://<ethereum-rpc> \
+  -e AZTEC_NODE_URL=https://<aztec-node> \
+  -e OXIDE_RELAYER_SIGNER=keystore \
+  -e OXIDE_RELAYER_KEYSTORE=/data/relayer.json \
+  -e OXIDE_RELAYER_KEYSTORE_PASSWORD_FILE=/data/keystore-password \
+  azteclabs/oxide-relayer:<version> run
 ```
 
-To try it without sending transactions, add `--disable-submission`. The relayer still watches logs, builds work, checks profitability and simulates, but never signs or broadcasts. That's also the safe way to pause a live relayer.
+To try it without sending transactions, set `DISABLE_SUBMISSION=true`. The relayer then runs every check and records each send as done, but signs and broadcasts nothing.
 
-## Run from source
-
-```bash
-cd yarn-project
-yarn workspace @oxide/oxide-relayer build
-L1_PRIVATE_KEY=0x... node oxide-relayer/dest/bin/oxide-relayer.js run \
-  --env-registry https://<env-registry>/testnet.json --version v4 \
-  --l1-rpc https://<sepolia-rpc> --aztec-node https://<aztec-node> \
-  --signer env --state ./relayer.sqlite3 \
-  --deposit-subsidy-manager 0x... --withdrawal-subsidy-manager 0x...
-```
-
-The `env` signer reads a raw private key from the variable named by `--private-key-env` (default `L1_PRIVATE_KEY`). Use it for development only.
+`docker run --rm azteclabs/oxide-relayer:<version> run --help` lists every option.
 
 ## Options
 
-Every flag can also be set with the environment variable shown.
-
-### Connection
+Each flag also has the environment variable shown.
 
 | Flag and env var | Default | Description |
 | --- | --- | --- |
-| `--env-registry <url>`<br>`OXIDE_ENV_REGISTRY_URL` |  | Env registry document |
-| `--version <v>`<br>`OXIDE_VERSION` |  | Oxide version to serve |
-| `--l1-rpc <url>`<br>`L1_RPC_URL` |  | L1 RPC |
-| `--aztec-node <url>`<br>`AZTEC_NODE_URL` |  | Aztec node |
-| `--prover-node-url <url>`<br>`OXIDE_RELAYER_PROVER_NODE_URL` |  | Prover node for early withdrawal proofs. Enables prover-tip collection. |
-| `--modes <list>`<br>`OXIDE_RELAYER_MODES` | `deposits,withdrawals` | Which jobs to run |
+| `--deployment-env-manifest <url>`<br>`OXIDE_DEPLOYMENT_ENV_MANIFEST_URL` | | The deployment list. An `https://` URL, a `file://` URL or a path. |
+| `--portal <address>`<br>`OXIDE_PORTAL` | | The bridge to pin |
+| `--exclude-portals <addresses>`<br>`OXIDE_RELAYER_EXCLUDE_PORTALS` | | Bridges that get no worker |
+| `--read-l1-rpc <url>`<br>`READ_L1_RPC_URL` | | L1 RPC for reads and simulations |
+| `--aztec-node <url>`<br>`AZTEC_NODE_URL` | | Aztec node |
+| `--modes <list>`<br>`OXIDE_RELAYER_MODES` | `l1-operations` | Comma-separated: `l1-operations`, `fpc-funding`, `epoch-proofs` |
+| `--signer <env\|keystore>`<br>`OXIDE_RELAYER_SIGNER` | | Signer backend |
+| `--private-key-env <name>`<br>`OXIDE_RELAYER_PRIVATE_KEY_ENV` | `L1_PRIVATE_KEY` | Variable that holds the raw key for `env`. Use it for development only. |
+| `--keystore <path>`<br>`OXIDE_RELAYER_KEYSTORE` | | JSON keystore for `keystore` |
+| `--keystore-password-file <path>`<br>`OXIDE_RELAYER_KEYSTORE_PASSWORD_FILE` | | File with the keystore password |
+| `--state <path>`<br>`OXIDE_RELAYER_STATE_PATH` | `/data/oxide-relayer-{portal}.sqlite3` | SQLite state. `{portal}` expands to each worker's portal. |
+| `--disable-submission`<br>`DISABLE_SUBMISSION` | `false` | Run all checks and skip each send |
+| `--l1-operations-payout-tokens <addresses>`<br>`OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS` | | Tokens that you accept as payout. Bridges whose token is not listed get no worker. |
+| `--l1-max-fee-per-gas-gwei <gwei>`<br>`OXIDE_RELAYER_L1_MAX_FEE_PER_GAS_GWEI` | | Defer a transaction whose fee ceiling is above this cap |
+| `--allow-unprofitable`<br>`OXIDE_RELAYER_ALLOW_UNPROFITABLE` | `false` | Send each operation that simulates without a revert, whatever it pays |
+| `--sdn-url <url>`<br>`OXIDE_RELAYER_SDN_URL` | OFAC SDN list | Sanctions list for screening |
 
-### Signer and state
+`--predicate-api-key`, `--predicate-verification-hash` and `--predicate-chain` add screening through [Predicate](https://predicate.io).
 
-| Flag and env var | Default | Description |
-| --- | --- | --- |
-| `--signer <env\|keystore>`<br>`OXIDE_RELAYER_SIGNER` |  | Signer backend |
-| `--private-key-env <name>`<br>`OXIDE_RELAYER_PRIVATE_KEY_ENV` | `L1_PRIVATE_KEY` | Variable holding the key for `env` |
-| `--keystore <path>`<br>`OXIDE_RELAYER_KEYSTORE` |  | Keystore for `keystore` |
-| `--keystore-password-file <path>`<br>`OXIDE_RELAYER_KEYSTORE_PASSWORD_FILE` |  | Prefer this over `--keystore-password` |
-| `--state <path>`<br>`OXIDE_RELAYER_STATE_PATH` | `/data/oxide-relayer.sqlite3` | SQLite state file |
+## Payout
 
-### Rewards and policy
+The relayer pays gas in ETH and gets paid in the operation's `payoutToken`. It converts with the Chainlink ETH/USD price and the token's USD value. On mainnet it prices only a fixed list of tokens and does not relay an operation that pays in any other token. It sends an operation only when the simulated payout covers the gas at the current base fee plus its priority fee. It caps the priority fee at 0.1 gwei, the most that the subsidies pay for.
 
-| Flag and env var | Default | Description |
-| --- | --- | --- |
-| `--deposit-subsidy-manager <addr>`<br>`OXIDE_RELAYER_DEPOSIT_SUBSIDY_MANAGER` |  | Required when deposits submit |
-| `--withdrawal-subsidy-manager <addr>`<br>`OXIDE_RELAYER_WITHDRAWAL_SUBSIDY_MANAGER` |  | Required when withdrawals submit |
-| `--reward-receiver <addr>`<br>`OXIDE_RELAYER_REWARD_RECEIVER` | signer | Where sweep rewards go |
-| `--prover-reward-recipient <addr>`<br>`OXIDE_RELAYER_PROVER_REWARD_RECIPIENT` | signer | Where prover rewards go |
-| `--min-profit <amount>`<br>`OXIDE_RELAYER_MIN_PROFIT` | `0` | Minimum profit per job |
-| `--gas-safety-multiplier <n>`<br>`OXIDE_RELAYER_GAS_SAFETY_MULTIPLIER` | `1.2` | Applied to simulated gas |
-| `--max-fee-per-gas <wei>`<br>`OXIDE_RELAYER_MAX_FEE_PER_GAS` |  | Ceiling on `maxFeePerGas`. Sweeps above it are deferred. |
-| `--allow-unprofitable`<br>`OXIDE_RELAYER_ALLOW_UNPROFITABLE` | `false` | Submit regardless of profit |
-| `--disable-submission`<br>`DISABLE_SUBMISSION` | `false` | Watch and simulate only |
+## Early proofs
 
-### Deposits
+With `--modes epoch-proofs` the relayer runs next to an Aztec prover node and starts partial epoch proofs when the prover tips pay for them. It needs:
 
-| Flag and env var | Default | Description |
-| --- | --- | --- |
-| `--resolver-scope <all\|allowlist>`<br>`OXIDE_RELAYER_RESOLVER_SCOPE` | `all` | Which resolvers' SIPAs to serve |
-| `--resolver-allowlist <list>`<br>`OXIDE_RELAYER_RESOLVER_ALLOWLIST` |  | Required with `allowlist` |
-| `--deposit-poll-interval-ms <ms>`<br>`OXIDE_RELAYER_DEPOSIT_POLL_INTERVAL_MS` | `10000` | Poll cadence |
-| `--sweep-retry-backoff-ms <ms>`<br>`OXIDE_RELAYER_SWEEP_RETRY_BACKOFF_MS` | `30000` | Backoff for deferred sweeps |
-| `--sweep-max-attempts <n>`<br>`OXIDE_RELAYER_SWEEP_MAX_ATTEMPTS` | `5` | Attempts before a sweep is parked |
-| `--multicall3 <addr>`<br>`OXIDE_RELAYER_MULTICALL3` | canonical | Multicall3 used for deploy + sweep |
+- `--prover-node-url` (`OXIDE_RELAYER_PROVER_NODE_URL`), and `OXIDE_RELAYER_PROVER_NODE_API_KEY` if the node's admin API needs a key.
+- `PROVER_ID` on the prover node set to the relayer's signer address. The portal pays tips only to the first prover that the rollup records.
+- `PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS` on the prover node set to the pinned bridge's `firstProverProofSubmitter`.
 
-### Sanctions screening (optional)
-
-Setting `--predicate-api-key`, `--predicate-verification-hash` and `--predicate-chain` screens addresses through [Predicate](https://predicate.io) before the relayer processes them. `--predicate-base-url` and `--predicate-timeout-ms` tune the client.
+`--early-proof-min-profit`, `--early-proof-min-profit-margin-bps` and `--early-proof-proving-cost-per-checkpoint` set its profit floor. `--prover-payout-tokens` collects tips from more portals on the same rollup.
 
 ## Operating
 
-**Rollout.** Start with `--disable-submission` and wait for the cursors to catch up. Enable withdrawals first with a low `--max-fee-per-gas`, then deposits.
+Start the relayer before clients broadcast, and check that its L2 cursor moves. Follow one transaction through discovery, simulation, screening, execution and receipt.
 
-**Restarts are safe.** Cursors, pending work and every in-flight L1 transaction are persisted. On restart the relayer reloads in-flight transactions and keeps watching them until they settle.
+Watch:
 
-**What to watch:**
+- the signer's ETH balance
+- discovery lag on L2
+- deferred operations
+- the refresh of the sanctions list
 
-- signer ETH balance
-- L1 and L2 cursor lag
-- age of pending sweeps and withdrawals
-- revert and replacement rates
-- enclave finalisation failures or invalid signatures
-- subsidy manager balances
-
-**Gas pricing.** The relayer's own profitability check prices gas from the node's current gas price times the safety multiplier, and treats one token base unit as worth one wei. That makes it optimistic for tokens worth less per unit than ETH. Set `--max-fee-per-gas` and `--min-profit` conservatively and rely on the subsidy managers, which price gas on-chain through Chainlink, for the real reward floor.
+Back up the SQLite state. A restart resumes from it.

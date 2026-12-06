@@ -1,80 +1,84 @@
 # How it works
 
-Oxide has three user operations (deposit, transfer, withdraw) and one emergency mode (freeze, then refund). This page explains each at the level you need to build on Oxide. Where the escrowed tokens sit and what can move them is covered in [Escrow and custody](./escrow). The full specification lives in the [design document](https://github.com/aztec-labs-eng/oxide/blob/main/engineering-design-docs/oxide.md).
+Oxide has three user operations: deposit, transfer and withdraw. When Aztec moves to a new rollup, the portal can freeze, and users then get their tokens back with a refund. [Escrow and custody](./escrow) shows where the tokens are at each step. The full specification is the [design document](https://github.com/aztec-labs-eng/oxide/blob/main/engineering-design-docs/oxide.md).
 
 ## The core idea
 
-For every operation the enclave checks two things:
+For each operation the enclave checks two things:
 
-- **Inputs are valid.** Each note being spent carries a valid signature from a registered enclave, and each deposit being claimed is a real L1 to L2 message.
-- **Value is conserved.** The amounts of the notes and withdrawals being created equal the amounts of the notes and deposits being consumed.
+- Each note that the operation spends has a valid signature from a registered enclave. Each deposit that it spends is a real L1 to L2 message.
+- The amounts of the new notes and withdrawals equal the amounts of the spent notes and deposits.
 
-The enclave is stateless. It never reads L1 or L2 itself, so it can't confirm on its own that a note it is asked to sign will actually be created. Instead it signs *validity conditions* that every later enclave, and finally the L1 portal, re-checks:
+The enclave is stateless. It does not read L1 or L2, so it cannot confirm that a note it signs will exist. It signs *validity conditions* instead. Each later enclave, and at the end the L1 portal, checks them again:
 
 | Condition | Meaning |
 | --- | --- |
-| `anchorBlockHash` | The note is only spendable if this L2 block is an ancestor of the current chain. |
-| `requiredNullifiers` | The note is only spendable if the transaction that created it emitted all of these nullifiers. Prevents double spends across transactions. |
-| `teeNotes` | The creating transaction must bind itself to exactly this set of notes. Prevents double spends within a transaction. |
-| `withdrawalMessageHashes` | The creating transaction must bind itself to exactly this set of withdrawals. |
+| `anchorBlockHash` | The note can be spent only if this L2 block is an ancestor of the current chain. |
+| `requiredNullifiers` | The note can be spent only if the transaction that created it emitted all these nullifiers. This stops double spends across transactions. |
+| `teeNotes` | The creating transaction must bind itself to this set of notes. This stops double spends in one transaction. |
+| `withdrawalMessageHashes` | The creating transaction must bind itself to this set of withdrawals, and each one must be an L2 to L1 message of that transaction. |
 
-The transaction publishes these conditions as public data alongside its effects. When someone later spends the note, the next enclave checks that the creating transaction really did meet them, and that the earlier signer was registered in Aztec's public state at that point. Signatures chain from block to block until a withdrawal lands on an archive root that the rollup has proven on L1.
+The transaction publishes these conditions as public logs. When a user spends the note later, the next enclave checks that the creating transaction met them. It also checks that a registered enclave signed the note: the signer's `TeeRegistry` registration message must be in the L1 to L2 message tree. The signatures chain from block to block until a withdrawal reaches an archive root that the rollup has proven on L1.
 
-Recipients run the same checks when they sync incoming notes, so a wallet knows a note is spendable before it relies on it.
+A wallet runs the same checks when it syncs incoming notes. It counts a note only when the note passes them.
+
+Each signature also names its portal link: the L1 portal, the L2 token and the `TeeRegistry`. A signature for one portal does not verify on another.
 
 ## Deposit
 
 <OxSequence
   :actors="[
-    { id: 'u', label: 'Depositor', tone: 'actor' },
+    { id: 'u', label: 'User', tone: 'actor' },
     { id: 'p', label: 'OxidePortal', tag: 'Ethereum', tone: 'contract' },
     { id: 'a', label: 'OxideToken', tag: 'Aztec', tone: 'aztec' },
     { id: 'e', label: 'Enclave', tag: 'AWS Nitro', tone: 'enclave' },
   ]"
   :steps="[
-    { from: 'u', to: 'p', label: 'deposit(recipientHash, amount)' },
+    { from: 'u', to: 'p', label: 'deposit(recipientCommitment, amount)' },
     { from: 'p', to: 'a', label: 'L1 to L2 message' },
-    { note: 'Later, once the message is in L2 state' },
-    { from: 'u', to: 'e', label: 'claim: secret + inclusion proof' },
+    { note: 'The recipient\'s wallet runs store_deposit' },
+    { from: 'u', to: 'e', label: 'spend: message inclusion proof' },
     { from: 'e', to: 'u', label: 'signatures for new notes', reply: true },
     { from: 'u', to: 'a', label: 'tx: consume message, create notes' },
   ]"
 />
 
-1. The depositor computes `recipientHash = sha256(DOMAIN || messageSecret || recipient)` off-chain. `messageSecret` is a high-entropy salt shared by depositor and recipient, so the L2 recipient stays hidden on L1.
-2. The depositor approves the portal and calls `deposit(recipientHash, amount)`. The portal pulls the tokens into escrow and posts an L1 to L2 message to Aztec's inbox.
-3. Once the message is in L2 state, the recipient claims it. Claims are lazy: the SDK records an unclaimed deposit, and the token consumes it in a later transfer or withdrawal whose amount the recipient's notes don't cover.
+1. The depositor computes `recipientCommitment` off-chain from the Aztec `recipient` and a high-entropy `sharedSecretSalt`. The depositor and the recipient both know the salt. The commitment hides the recipient on L1.
+2. The depositor approves the portal and calls `deposit(recipientCommitment, amount)`. The portal pulls the tokens and sends an L1 to L2 message to Aztec's inbox.
+3. When the message is in L2 state, the recipient's wallet records the deposit with `store_deposit`. This is a local simulation. It sends no transaction. The deposit then counts in the balance.
+4. The next transfer or withdrawal spends the deposit. The enclave checks the inclusion proof of the message and adds the deposit's nullifier to `requiredNullifiers`, so a deposit can be spent only once.
+
+The application decides how the depositor and the recipient share the salt. zk.money uses stealth deposit addresses. See [Relayers](/relayer/#deposits).
 
 ## Transfer
 
-1. The wallet **simulates** the transfer. The token contract reports which notes it would spend and create.
-2. The wallet collects the proofs the enclave needs from an Aztec node: the effects of each spent note's creating transaction, membership proofs back to a recent `anchorBlockHash`, and the signer's registration in the public data tree.
-3. The wallet sends the request to an enclave over an encrypted channel. The enclave checks every spent note, checks that amounts balance and that each created note is within the per-transaction cap, and signs every new note.
-4. The wallet re-runs the same calls with the signatures attached and publishes the validity conditions at the end of the transaction.
+1. The wallet simulates the transfer. The token reports the notes that it spends and creates.
+2. The wallet collects the data that the enclave needs from an Aztec node: the effects of the transaction that created each spent note, membership proofs to a recent `anchorBlockHash`, and the membership proof of each signer's registration message.
+3. The wallet seals the request to an enclave. The enclave checks each spent note and that the amounts balance. Then it signs each new note.
+4. The wallet runs the same calls again with the signatures attached. The last call publishes the validity conditions.
 
-Note randomness comes from a seed and a counter, so the real transaction creates exactly the notes the enclave signed during simulation.
+Note randomness comes from a seed and a counter, so the real transaction creates the notes that the enclave signed. Each transfer and each withdrawal also creates a change note for the sender, also when the change is 0. Thus the note count does not show an exact spend.
 
 ## Withdraw
 
-Withdrawals take two steps because L1 only trusts proven L2 state.
+A withdrawal has two steps, because L1 trusts only proven L2 state.
 
-1. **On L2**, the user burns notes like a transfer and emits an L2 to L1 message for `(l1Recipient, amount, processorTip, proverTip, randomness)`. The enclave signs it.
-2. **On L1**, once the epoch with the burn is proven, an enclave checks the burn transaction and produces a co-signature bound to a proven archive root. Anyone can then call `withdraw` on the portal.
+1. Initiation on L2: the user spends notes as in a transfer. The token sends an L2 to L1 message for `(executor, userPayloadHash, amount, proverTip, randomness)`, and the enclave signs it.
+2. Finalization on L1: when a proven checkpoint covers the initiation, an enclave checks the initiation transaction. It co-signs the withdrawal against the archive root of that checkpoint. Anyone can then call `withdraw` on the portal.
 
-The portal checks four things before paying out:
+The portal checks four things before it pays:
 
 1. The L2 to L1 message is in the rollup's outbox.
-2. The co-signature recovers to a registered enclave.
-3. The archive root the enclave signed has been proven.
-4. The `withdrawalId` has not been used before.
+2. The co-signature recovers to an enclave that the portal's `TeeRegistry` registered.
+3. The archive root comes from a proven checkpoint that the caller names.
+4. Nobody used the `withdrawalId` before.
 
-The recipient receives `amount - processorTip - proverTip`. The tips pay whoever submitted the L1 transaction and the prover whose proof made the message consumable. A user who doesn't want to send an L1 transaction sets a tip and lets a relayer finish the withdrawal through the Reward Pool.
+The portal then sends `amount - proverTip` to the executor and calls it with the user payload and a relayer payload. The executor pays the recipient. The portal keeps `proverTip` for the prover whose proof first made the message consumable.
+
+The message commits to the hash of the user payload, and the executor reads the recipient and any relayer tip from that payload. Thus the caller of `withdraw` cannot change them. The caller chooses only the relayer payload, for example the address that gets its tip. See [Write an executor](/contracts/l1#receive-a-withdrawal-write-an-executor).
 
 ## Freeze and refunds
 
-A portal can be frozen once, for good:
+Anyone can freeze a portal when Aztec's registry names a different canonical rollup. A freeze is permanent. The portal has no owner, so nobody can freeze it for another reason.
 
-- by anyone, once Aztec's registry points at a new canonical rollup, or
-- by the owner in an emergency, if ownership hasn't been renounced.
-
-Freezing snapshots the last proven checkpoint and closes deposits. From then on users recover tokens directly on L1, using proofs against the frozen archive. See [Freeze and recovery](/portal/freeze) for the four refund paths.
+The freeze records the last proven checkpoint and closes deposits. Withdrawals up to that checkpoint still finalize with `withdraw`. Three refund flows return all other tokens, each with a proof against the frozen archive. See [Freeze and recovery](/portal/freeze).

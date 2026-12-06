@@ -1,10 +1,10 @@
 # Integrate in contracts
 
-There are two places a contract can touch Oxide:
+A contract can touch Oxide in two places:
 
 | Layer | What you can do | Page |
 | --- | --- | --- |
-| Ethereum | Deposit into Aztec on behalf of a user, receive withdrawals, read portal state, or pay into a stealth deposit address. | [L1: Solidity](./l1) |
+| Ethereum | Deposit into Aztec for a user, act on the tokens of a withdrawal with an executor, and read portal state. | [L1: Solidity](./l1) |
 | Aztec | Call the `OxideToken` from your own contract, within the limits of its signing model. | [L2: Aztec](./l2) |
 
-Most integrations are on L1. On L2, read the [composability limits](./l2#composability) before you design around holding Oxide tokens in a contract.
+Most integrations are on L1. On L2, read the [composability limits](./l2#composability) before you design a contract that holds Oxide tokens.

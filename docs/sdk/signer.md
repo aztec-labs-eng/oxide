@@ -1,46 +1,49 @@
 # Connect to an enclave
 
-Every Oxide operation needs a signature from a registered enclave. `RemoteTeeSigner` is the client for one.
+Each Oxide operation needs a signature from a registered enclave. `FleetSigner` is the client for a fleet of enclaves behind one URL.
 
 ```ts
-import { createExtendedL1Client } from '@aztec/ethereum/client';
 import { OxidePortalContract } from '@oxide/l1-contracts';
-import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
+import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 
-const l1Client = createExtendedL1Client([L1_RPC_URL], L1_PRIVATE_KEY, chain);
 const portal = new OxidePortalContract(l1Client, PORTAL_ADDRESS);
-
-const signer = await RemoteTeeSigner.connect(ENCLAVE_URL, portal, { timeoutMs: 60_000 });
+const signer = await FleetSigner.connect(ENCLAVE_URL, portal);
 ```
 
-`connect` won't return a signer it can't trust. It:
+`connect` returns only a signer that it has checked against L1:
 
-1. Fetches the enclave's attestation, the only plaintext call.
-2. Derives the enclave's L1 address from its signing key.
-3. Checks that the portal has a binding for that address and that the binding's PCR0 is approved.
-4. Checks that the attested signing key and encryption key match the keys registered on L1.
+1. It fetches an attestation from the fleet. This is the only plaintext call.
+2. It derives the enclave's L1 address from the attested signing key.
+3. It reads the portal's `TeeRegistry` and the registration of that address.
+4. It checks that the attested signing key and encryption key are the registered keys.
 
-It throws on any mismatch. After that, every request is sealed with HPKE (RFC 9180: DHKEM(P-256, HKDF-SHA256), AES-128-GCM) to the enclave's registered encryption key. The operator's proxy only sees ciphertext.
+It throws on a mismatch. The check is sufficient because the `TeeRegistry` registers only enclaves that run its PCR0. The signer then pins that enclave and seals every request to its registered encryption key with HPKE (RFC 9180: DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-128-GCM). Each request is one sealed message, and each response is one sealed message. The host proxy and the router see only ciphertext.
 
-## Choosing an enclave
+## Fleets and failover
 
-Any registered enclave can sign for any user. Enclaves are stateless, so you can use a different one for each operation and fail over freely. A deployment's default enclave URL is in its env registry entry.
+The URL in the bridges manifest points to a router in front of several enclave hosts. A request without an enclave header goes to the next ready enclave. A sealed request names its enclave, because only that enclave can open it.
+
+Every registered enclave is an equal peer. If the router says that the pinned enclave is gone, `FleetSigner` pins another one and tries again. If the router has no enclave to route to, it fails at once, so the caller can retry later.
+
+| Option | Default | |
+| --- | --- | --- |
+| `timeouts.attestationMs` | `30000` | Timeout of the attestation fetch |
+| `timeouts.operationMs` | `180000` | Timeout of one sealed call |
+| `maxAttempts` | `3` | Attempts for one operation |
+| `fetch` | global `fetch` | Use your own `fetch`, for example to send through a proxy |
+
+Each `signTokenOperation` result includes the public key and the registration leaf index of the enclave that signed. These can change between calls, because the signer can move to another enclave.
 
 ## Custom signers
 
-`submit` and the L1 helpers accept any `TeeSigner`:
+`submit` and the L1 helpers accept any `RegisteredTeeSigner`: a `TeeSigner` with a `teeRegistry` address.
 
 ```ts
 interface TeeSigner {
-  readonly publicKey: SecpPublicKey;
-  readonly ethAddress: EthAddress;
-  readonly encryptionPublicKey: P256PublicKey;
   signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput>;
   signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput>;
   signFrozenNotesRefundFinalization(input: FrozenNotesRefundFinalizationInput): Promise<FrozenNotesRefundFinalizationOutput>;
-  signFrozenDepositRefundFinalization(input: FrozenDepositRefundFinalizationInput): Promise<FrozenDepositRefundFinalizationOutput>;
+  signFrozenDepositsRefundFinalization(input: FrozenDepositsRefundFinalizationInput): Promise<FrozenDepositsRefundFinalizationOutput>;
   signUnprocessedDepositRefundFinalization(input: UnprocessedDepositRefundFinalizationInput): Promise<UnprocessedDepositRefundFinalizationOutput>;
 }
 ```
-
-For example, wrap `RemoteTeeSigner` to retry across several enclaves.

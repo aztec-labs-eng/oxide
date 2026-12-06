@@ -1,35 +1,40 @@
 # Introduction
 
-Oxide is a token portal between Ethereum (L1) and Aztec (L2). It escrows an ERC-20 on L1 and mints a private token on Aztec that can be moved back to L1 at any time.
+Oxide is a token bridge between Ethereum (L1) and Aztec (L2). A portal contract on Ethereum holds an ERC-20. A token contract on Aztec gives its holders a private balance of that ERC-20. A holder can move the balance back to Ethereum at any time.
 
-What makes Oxide different from a plain portal is a second verifier. Aztec is in alpha, and a soundness bug in its private circuits could let an attacker mint tokens from nothing and drain everything the portal holds. Oxide puts a trusted execution environment (TEE) next to the circuits: an [AWS Nitro Enclave](https://aws.amazon.com/ec2/nitro/nitro-enclaves/) that independently checks every deposit, transfer and withdrawal and co-signs the result. The L1 portal only releases tokens when both the rollup and an enclave agree.
+Aztec is in alpha. A soundness bug in its private circuits could let an attacker create tokens from nothing and drain the portal. Oxide adds a second verifier, an [AWS Nitro Enclave](https://aws.amazon.com/ec2/nitro/nitro-enclaves/). The enclave checks each transfer and withdrawal and signs the result. The portal releases tokens only when the rollup and an enclave both agree.
 
-The enclave and the circuits are different code, with different trust assumptions and different attack surfaces. To steal escrowed tokens an attacker has to break both at once.
+The enclave and the circuits are different code with different trust assumptions. To steal the tokens in the portal, an attacker must break both.
 
-## What you can do with Oxide
+## What you can do
 
-| You want to | Start here |
+| To | Read |
 | --- | --- |
 | Understand the protocol | [How it works](./how-it-works), [Trust model](./trust-model) |
-| Send tokens into Aztec from a Solidity contract | [L1 integration](/contracts/l1) |
+| Deposit into Aztec from a Solidity contract | [L1 integration](/contracts/l1) |
+| Act on withdrawn tokens on Ethereum | [Write an executor](/contracts/l1#receive-a-withdrawal-write-an-executor) |
 | Use the Oxide token from an Aztec contract | [L2 integration](/contracts/l2) |
-| Build a wallet or app that deposits, transfers and withdraws | [SDK](/sdk/) |
+| Build a wallet that deposits, transfers and withdraws | [SDK](/sdk/) |
 | Run a signing enclave | [Run an enclave](/enclave/) |
-| Earn tips finishing deposits and withdrawals | [Relayers](/relayer/) |
-| Bridge a new token or move to a new rollup | [Deploy a portal](/portal/) |
+| Send Ethereum transactions for users | [Relayers](/relayer/) |
+| Bridge a new token | [Deploy a portal](/portal/) |
 | See which tokens are bridged | [Supported assets](/supported-assets) |
 
-## The moving parts
+## The parts
 
-| Component | Where it lives | Role |
+| Part | Where | Role |
 | --- | --- | --- |
-| `OxidePortal` | Ethereum | Escrows the ERC-20, accepts deposits, releases withdrawals, allow-lists enclave images, registers enclave signers and runs the recovery paths after a freeze. |
-| `OxideToken` | Aztec | Private token contract. Every note it creates carries an enclave signature. |
-| Enclave | AWS Nitro | Stateless signer. Checks value conservation and signs the conditions under which new notes are spendable. Anyone can run one. |
-| Enclave operator | EC2 host | Runs the enclave and a passthrough proxy. Untrusted: it only ever sees ciphertext. |
-| Reward Pool | Ethereum | Lets third parties finish deposits and withdrawals for a tip, so users never need to send an L1 transaction. |
-| Refund circuits | Ethereum (Honk verifiers) | Let users recover tokens straight from L1 if the rollup is frozen. |
+| `OxidePortal` | Ethereum | Holds the ERC-20. Takes deposits, pays withdrawals and refunds to executors, and freezes when Aztec moves to a new rollup. It has no owner. |
+| `TeeRegistry` | Ethereum | Registers enclaves that run its one PCR0. Each portal checks enclave signatures against it. |
+| `PortalFactory` | Ethereum | Deploys portals that share one `TeeRegistry`, one rollup version and one set of refund verifiers. |
+| `OxideToken` | Aztec | The private token. Each note it creates carries an enclave signature. |
+| Enclave | AWS Nitro | A stateless signer. It checks value conservation and signs the conditions under which new notes can be spent. |
+| Enclave host | EC2 | Runs the enclave and a proxy. The host is not trusted. It sees only ciphertext. |
+| Executor | Ethereum | A contract that a withdrawal or refund names. The portal sends it the tokens and calls it. |
+| Refund verifiers | Ethereum | Honk verifiers for the three refund circuits. After a freeze, users recover tokens on Ethereum with them. |
 
 ## Status
 
-Oxide is training-wheels infrastructure for Aztec's alpha. It supports a single, purely private token per portal and is deliberately narrow. Read the [known limitations](./trust-model#known-limitations) before you build on it.
+Oxide supports one private token per portal, and the enclave checks only the `OxideToken` contract. Read the [known limitations](./trust-model#known-limitations) before you build on it.
+
+Relayers, stealth deposit addresses and the executors that zk.money uses are periphery. zk.money runs them, and their code is in the zk.money repository. See [Relayers](/relayer/).

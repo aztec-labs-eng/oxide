@@ -1,112 +1,102 @@
-# Escrow and token custody
+# Escrow and custody
 
-Every Oxide token on Aztec is backed one to one by the ERC-20 locked in that deployment's `OxidePortal`. This page covers where tokens sit at each stage, what can move them out, and what stops anything else from doing so.
+Each Oxide token on Aztec is backed one to one by the ERC-20 that its `OxidePortal` holds. This page shows where the tokens are at each stage and which calls can move them out of the portal.
 
-## Where tokens sit
+## Where tokens are
 
 <OxFlow
   :lanes="[
     { title: 'Tokens in', items: [
-      { label: 'Sender', tone: 'actor' },
-      { via: 'transfer', label: 'SIPA', detail: 'Stealth deposit address', tag: 'Ethereum', tone: 'contract' },
-      { via: 'sweep, fee to relayer', label: 'Reward Pool', detail: 'Forwards in the same tx', tag: 'Ethereum', tone: 'contract' },
-      { via: 'deposit(amount - fee)', label: 'OxidePortal', detail: 'Escrow for every token on Aztec', tag: 'Escrow', tone: 'escrow' },
+      { label: 'Depositor', detail: 'An account, a contract or a zk.money deposit address', tone: 'actor' },
+      { via: 'deposit(recipientCommitment, amount)', label: 'OxidePortal', detail: 'Holds the backing of every L2 note', tag: 'Escrow', tone: 'escrow' },
     ] },
     { title: 'Tokens out', items: [
-      { label: 'OxidePortal', detail: 'Verifies proof + enclave co-signature', tag: 'Escrow', tone: 'escrow' },
-      { via: 'amount - tips', label: 'L1 recipient', detail: 'Plain ERC-20 transfer', tone: 'actor' },
+      { label: 'OxidePortal', detail: 'Checks the outbox and an enclave co-signature', tag: 'Escrow', tone: 'escrow' },
+      { via: 'amount - proverTip', label: 'Executor', detail: 'Named in the withdrawal message', tag: 'Ethereum', tone: 'contract' },
+      { via: 'as the user payload says', label: 'Recipient', tone: 'actor' },
     ] },
-    { title: 'Tips and subsidies', items: [
-      { label: 'OxidePortal', detail: 'Tips held back from the payout', tag: 'Escrow', tone: 'escrow' },
-      { via: 'release(tips)', label: 'Reward Pool', tag: 'Ethereum', tone: 'contract' },
-      { via: 'tips + subsidy', label: 'Processor or prover', detail: 'Subsidy paid by the subsidy manager', tone: 'actor' },
+    { title: 'Prover tips', items: [
+      { label: 'OxidePortal', detail: 'Keeps each proverTip at finalization', tag: 'Escrow', tone: 'escrow' },
+      { via: 'claimProverTips', label: 'First prover', detail: 'Also gets the ProverSubsidy, if funded', tone: 'actor' },
     ] },
   ]"
-  caption="A direct deposit skips the SIPA and Pool: the sender calls OxidePortal.deposit itself."
+  caption="A refund after a freeze also pays an executor. A refund has no prover tip."
 />
 
 | Holder | Holds | Until |
 | --- | --- | --- |
-| SIPA | A sender's payment to a stealth address | A relayer sweeps it, or the recipient recovers it with the SIPA's recovery key |
-| **OxidePortal** | Every deposited token: the backing for all L2 notes, unclaimed deposits, withdrawals not yet finalised on L1, and tips not yet paid out | A verified withdrawal, refund or tip release |
-| Subsidy managers | Subsidy budgets funded by the deployer | Paid to relayers and provers per operation, capped |
-
-The Reward Pool holds no user tokens between transactions. It forwards each swept deposit into the portal and pays out released tips within the same transaction.
+| `OxidePortal` | Every deposited token: the backing of all L2 notes, of deposits not yet spent on L2, of withdrawals not yet finalized, and of prover tips not yet claimed | A finalized withdrawal, a refund or a prover tip claim |
+| Executor | The tokens of one withdrawal or refund | The end of its `execute` call. The executor's code decides where the tokens go. |
+| `ProverSubsidy` | A budget that its owner funds. It holds no user tokens. | A prover tip claim, or a `defund` by its owner |
 
 ## The escrow invariant
 
-At any moment the portal's balance of `UNDERLYING` covers:
-
 ```text
 portal balance  =  Σ deposits
-                 - Σ net payouts (withdrawals and refunds, after tips)
-                 - Σ tips released to processors and provers
+                 - Σ amounts paid to executors
+                 - Σ prover tips claimed
 
                ≥  L2 note supply
-                 + deposits not yet claimed on L2
-                 + withdrawals burned on L2 but not finalised on L1
-                 + tips accrued but not yet claimed
+                 + deposits not yet spent on L2
+                 + withdrawals initiated on L2 and not finalized on L1
+                 + prover tips not yet claimed
 ```
 
-The enclave enforces the L2 side: every operation it signs conserves value, so L2 supply can only grow through claimed deposits and only shrink through burns. The portal enforces the L1 side: tokens only leave through the paths below, each tied to a burn, a proof or a verified tip.
+The enclave enforces the L2 side. Each operation that it signs conserves value, so L2 supply grows only when a deposit is spent and falls only when a withdrawal is initiated. The portal enforces the L1 side. Tokens leave only through the calls below, and each call needs an outbox message or a proof against the frozen archive, plus an enclave signature.
 
 ## How tokens enter
 
-**Direct deposit.** `deposit(recipientHash, amount)` pulls exactly `amount` from the caller into the portal and posts one L1 to L2 message for that amount. Deposits are subject to the [caps](#caps-and-limits) and close for good when the portal freezes.
+`deposit(recipientCommitment, amount)` pulls `amount` from the caller and sends one L1 to L2 message for that amount. Each deposit counts against the portal's [caps](#caps). Deposits close when the portal freezes.
 
-**Stealth deposit.** The sender transfers to a SIPA. When a relayer sweeps it, the Pool takes the flat deposit fee from the swept balance and pays it to the relayer, then deposits the rest into the portal. A subsidy, if any, comes from the subsidy manager, never from the user's deposit or the escrow.
+The portal credits the amount that it asked to pull. It does not measure the change in its balance. For this reason, [fee-on-transfer and rebasing tokens are not supported](/supported-assets#what-a-token-needs).
 
-The portal credits the amount it was asked to pull, not the balance change. That's why [fee-on-transfer and rebasing tokens aren't supported](/supported-assets#what-a-token-needs).
+A zk.money stealth deposit ends in the same call. A relayer deploys and sweeps the deposit address, and the sweep calls `deposit`. See [Relayers](/relayer/#deposits).
 
 ## How tokens leave
 
-Only withdrawals, refunds and tips move tokens out of the portal.
+Three kinds of call move tokens out of the portal.
 
-### 1. Withdrawals
+### Withdrawals
 
-`withdraw` (direct) or `Pool.processWithdrawals` (tipped) releases `amount - processorTip - proverTip` to `l1Recipient` once:
+`withdraw` sends `amount - proverTip` to the executor that the message names, and then calls the executor. It does this only when:
 
-- the L2 to L1 message is in the rollup's outbox for a proven checkpoint,
-- a registered enclave co-signed it against that proven archive root,
-- its `withdrawalId` hasn't been used.
+- the L2 to L1 message is in the outbox of a proven checkpoint,
+- a registered enclave co-signed the withdrawal against that checkpoint's archive root,
+- nobody used its `withdrawalId` before.
 
-The outbox marks the message consumed, and the portal separately marks `withdrawalId` spent, so neither a duplicate outbox leaf nor a replayed signature can pay twice.
+The outbox marks the message consumed, and the portal marks the `withdrawalId` spent. Thus a duplicate outbox leaf and a replayed signature cannot pay twice. If the executor reverts, the whole call reverts and the withdrawal stays pending.
 
-### 2. Refunds after a freeze
+### Refunds after a freeze
 
-The three proof-based refunds (frozen notes, frozen deposits, unprocessed deposits) release `amount - processorTip` against the frozen snapshot. Each needs a Noir proof, an enclave co-signature over the same public inputs and the owner's authorisation signature. Spent refund nullifiers are recorded on the portal, so nothing is refunded twice.
+The three refunds (frozen notes, frozen deposits, unprocessed deposit) each need a Noir proof against the frozen archive, an enclave co-signature over the same public inputs, and the owner's migration signature. The portal records each refund nullifier, so it refunds nothing twice. A refund sends the full amount to the executor. See [Freeze and recovery](/portal/freeze).
 
-`refundWithdrawal` pays out a withdrawal burned in the freeze epoch. It works like a normal withdrawal, with an outbox proof against the frozen boundary and an enclave co-signature bound to the frozen archive, and uses the same `withdrawalId` replay protection. See [Freeze and recovery](/portal/freeze).
+### Prover tips
 
-### 3. Tips
+The user sets `proverTip` at initiation. It is part of `amount`, so it comes from the user's own tokens. The portal keeps it when the withdrawal finalizes. `claimProverTips` pays it to the first prover of the checkpoint that holds the message: the rollup records that prover, and the portal pays only that address. A claim also needs the enclave's finalization signature for the withdrawal, and the portal records each claim by `withdrawalId`, so a tip is paid once.
 
-Tips are carved out of the user's own amount. They never come from other users' deposits:
+In the same call the portal asks a `ProverSubsidy` to pay a subsidy for each claim. The subsidy is the owner's money, capped by the contract's balance. It does not come from the escrow.
 
-- **Processor tip.** Retained by the portal when a withdrawal or refund is finalised through the Pool, and released to the processor in the same transaction. Direct calls must set it to zero.
-- **Prover tip.** Withheld from the recipient's payout by any route, direct or tipped. The prover whose proof first covered the withdrawal's checkpoint claims it through the Pool, once the message is in a proven outbox root and whether or not the withdrawal has been finalised yet. Each claim is checked against the enclave's signature for that withdrawal and recorded per `withdrawalId`, so it can't repeat. Until claimed, it stays in escrow.
+### No other way out
 
-Only the Pool can call the portal's `release`, and it only releases the tip totals the portal itself reported for operations it just verified.
+The portal has no owner, no admin withdrawal and no upgrade path. Its parameters are fixed at construction. The `PortalFactory` owner can deploy new portals but cannot change or drain an existing one.
 
-### 4. Nothing else
+## Caps
 
-There is no owner withdrawal, no admin sweep and no upgrade path. The portal and Pool aren't upgradeable. The portal owner can only approve enclave images, bind the L2 token once and force a freeze, and those powers disappear when ownership is renounced. The Pool owner can only register a portal for a token that doesn't have one yet.
+The caps limit how fast and how much can move, which bounds the damage from an unknown bug. Each portal sets them at construction. See [Supported assets](/supported-assets) for the mainnet values.
 
-## Caps and limits
-
-The escrow limits how fast and how much can move, which bounds the damage from an undiscovered bug:
-
-| Limit | Enforced by | Effect |
+| Limit | Enforced by | Applies to |
 | --- | --- | --- |
-| Per-transaction cap (2,500 tokens at 18 decimals) | Portal, L2 token, enclave | No single deposit, note, withdrawal or refund can exceed it |
-| Global deposit bucket (`GLOBAL_LIMIT`, refilled at `RATE`/s) | Portal | Caps total deposits over time, and with them the size of the escrow |
+| `TX_AMOUNT_CAP` | Portal | Each deposit, withdrawal and refund |
+| `max_note_amount` (equal to `TX_AMOUNT_CAP`) | L2 token | Each transfer, withdrawal and change note. Thus every note can leave in one withdrawal or refund. |
+| `GLOBAL_LIMIT` bucket, refilled at `RATE` per second | Portal | Deposits |
 | `u128` amounts | Portal, L2 token | Larger deposits revert |
 
 ## What it takes to drain the escrow
 
-To take tokens out of the portal without a matching burn, an attacker has to:
+To take tokens out of the portal without a matching L2 spend, an attacker must do all three:
 
-1. **Forge L2 state**, for example by exploiting a bug in Aztec's private circuits to mint notes or fake a withdrawal message, **and**
-2. **Get an enclave to sign it**, which means breaking the enclave code, the Nitro hardware or the attestation chain, since every honest enclave re-checks value conservation and signer history, **and**
-3. **Get it past the portal**, which only accepts co-signatures bound to a proven archive root and recovered to a registered enclave.
+1. Forge L2 state, for example with a bug in Aztec's private circuits that mints notes or fakes a withdrawal message.
+2. Get an enclave to sign it. Every honest enclave checks value conservation and signer history again, so this needs a break of the enclave code, the Nitro hardware or the attestation chain.
+3. Get it past the portal, which accepts only co-signatures over a proven archive root from an enclave that its `TeeRegistry` registered.
 
-Breaking Aztec alone gives an attacker unsigned notes no enclave will spend. Breaking one enclave alone gives signatures over L2 state that doesn't exist, which the portal rejects because it checks the outbox and proven roots independently. See the [trust model](./trust-model).
+A break of Aztec alone gives notes that no enclave will spend. A break of one enclave alone gives signatures over L2 state that does not exist, and the portal rejects them because it checks the outbox and the proven archive itself. See the [trust model](./trust-model).

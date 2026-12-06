@@ -3,30 +3,30 @@
 ## Monitoring
 
 ```bash
-curl -s http://<host>:8080/health          # proxy liveness
-sudo journalctl -u oxide-tee-proxy -f
+curl -s http://<host>:<proxy-port>/health    # proxy liveness
 sudo journalctl -u oxide-tee-enclave -f
+sudo journalctl -u oxide-tee-proxy -f
 sudo nitro-cli describe-enclaves
 ```
 
-`/health` only shows that the proxy is up. To check the enclave end to end, fetch its attestation, the one plaintext RPC, with `RemoteTeeSigner.getAttestation(url)` and compare its keys against the portal binding.
+`/health` shows only that the proxy is up. To check the enclave end to end, fetch its attestation, the one plaintext RPC, and compare its keys with the registration on the `TeeRegistry`. `FleetSigner.connect` does this.
 
-## Restarts change keys
+## Keys live as long as the enclave
 
-Keys are generated in memory at boot and never persisted. Restarting the enclave or the instance creates a new signer, which you must [register](./register) again, within an hour of boot.
+The enclave makes its keys in memory at boot and never stores them. A restart of the enclave or of the host makes a new signer. Register it again within an hour of boot.
 
-The old registration stays valid on L1 and L2. Notes it signed remain spendable, because the old public key stays in `approved_signers` forever, but nobody can produce new signatures with it.
+The old registration stays valid. Notes that the old key signed can still be spent, because the old registration message stays in the L1 to L2 tree. Nobody can make new signatures with the old key.
 
-The same commit and parameters reproduce the same PCR0, so re-registering after a restart needs no owner action, even after ownership is renounced.
+An enclave also stops when it reaches its signature limit. Plan for replacement hosts.
 
 ## Security checklist
 
-- **Don't put secrets on the host.** It doesn't need any: requests are sealed to the enclave and the enclave holds its own keys.
-- **Serve TLS in front of the proxy.** Requests are already encrypted, but TLS also protects the plaintext attestation exchange from tampering, and clients verify attestations against L1 anyway.
-- **Expect size metadata to leak.** HPKE hides content, not length. Request sizes reveal how many notes and withdrawals an operation has. These are public in the L2 transaction anyway.
-- **Never run in debug mode.**
-- **Keep the host patched**, but don't change the EIF. Any change to the image changes PCR0.
+- Keep secrets off the host. It needs none for the enclave: clients seal requests to the enclave, and the enclave holds its own keys. The registrar's L1 key does not need to be on the host.
+- Serve TLS in front of the proxy. Requests are already sealed, but TLS protects the plaintext attestation fetch from tampering. Clients also check the attestation against L1.
+- Expect sizes to leak. HPKE hides the content of a request. It does not hide its length.
+- Do not run the enclave in debug mode. A debug enclave reports an all-zero PCR0, which no `TeeRegistry` accepts.
+- Patch the host, but do not change the EIF. Any change to the image changes PCR0.
 
 ## Upgrades
 
-Upgrading enclave code means a new PCR0. A portal accepts a new PCR0 only while its owner can still approve one. Once ownership is renounced, new code needs a new portal version, and users migrate by withdrawing from the old portal and depositing into the new one.
+New enclave code means a new PCR0. A `TeeRegistry` accepts one PCR0 for life, so new code needs a new bridge factory and new portals. Users then move by a withdrawal from the old portal and a deposit into the new one. Withdrawals and refunds from the old portals still need a running enclave of the old image.

@@ -1,25 +1,26 @@
 # SDK
 
-The Oxide SDK is a set of TypeScript packages built on [aztec.js](https://docs.aztec.network) and [viem](https://viem.sh). It covers the whole lifecycle: deposit, transfer, withdraw, and recovery after a freeze.
+The Oxide SDK is a set of TypeScript packages built on [aztec.js](https://docs.aztec.network) and [viem](https://viem.sh). It covers deposits, transfers, withdrawals and refunds after a freeze.
 
 | Package | Contents |
 | --- | --- |
-| `@oxide/oxide-client` | High-level flows: `deposit`, `submit` (transfers and withdrawals), `withdraw`, the refunds, and `RemoteTeeSigner`. |
-| `@oxide/oxide-lib` | Protocol primitives: types, hashes (`computeRecipientHash`), the encrypted enclave wire format and attestation checks. |
-| `@oxide/l1-contracts` | Typed viem wrappers for `OxidePortal`, the Reward Pool, SIPA and the name registry. |
-| `@oxide/noir-contracts.js` | Generated aztec.js bindings, including `OxideTokenContract`. |
+| `@oxide/oxide-client` | The flows: `deposit`, `submit` for transfers and withdrawal initiations, `withdraw` for finalization, the three refunds, and `FleetSigner` |
+| `@oxide/oxide-lib` | Protocol types and hashes (`computeRecipientCommitment`, content hashes), the sealed enclave channel and attestation checks |
+| `@oxide/l1-contracts` | viem wrappers for `OxidePortal`, `TeeRegistry` and `PortalFactory` |
+| `@oxide/noir-contracts.js` | Generated aztec.js bindings, including `OxideTokenContract` |
+| `@oxide/refund-proof` | Builds the Noir refund proofs. `oxide-client` calls it. |
 
 ## Install
 
-The packages are not published to npm yet. Use them from the Oxide monorepo workspace:
+The packages are not on npm. Use them from the Oxide monorepo:
 
 ```bash
 git clone https://github.com/aztec-labs-eng/oxide
 cd oxide
-./bootstrap.sh            # builds circuits, contracts and every TypeScript package
+./bootstrap.sh            # builds the circuits, the contracts and every TypeScript package
 ```
 
-Then depend on them from a package inside `yarn-project/`:
+Then depend on them from a package in `yarn-project/`:
 
 ```json
 {
@@ -32,24 +33,29 @@ Then depend on them from a package inside `yarn-project/`:
 }
 ```
 
-The SDK pins aztec.js `4.3.0`. Install the matching Aztec toolchain with `aztec-up install 4.3.0`.
+The SDK pins the Aztec packages at `6.0.0` under the `@aztec-labs` scope. Install the matching toolchain with `aztec-up install 6.0.0`.
 
-Packages expose subpath imports from their `dest/` folder:
+Each package exports subpaths from its `dest/` folder:
 
 ```ts
 import * as l1 from '@oxide/oxide-client/l1_operations.js';
 import * as l2 from '@oxide/oxide-client/l2_operations.js';
-import { RemoteTeeSigner } from '@oxide/oxide-client/remote_signer.js';
+import { FleetSigner } from '@oxide/oxide-client/fleet_signer.js';
 import { OxidePortalContract } from '@oxide/l1-contracts';
 import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 ```
 
+Some `@oxide/oxide-client` modules do not import the generated bindings, so a wallet can use them without the Noir build. `fleet_signer.js` and `sign_migration.js` are two of them.
+
 ## What you need
 
-- An **Aztec wallet** (aztec.js `Wallet`) and an **Aztec node** client.
-- An **L1 client** with an account, for deposits and for finalising withdrawals yourself.
-- The **deployment addresses**: portal, L2 token and an enclave URL. These are published per version in the environment's env registry.
-- The **owner's key material** for any account that spends: secret key, salt and signing key. The enclave authorises spends from the nullifier hiding key, so the SDK needs them to build spend metadata.
+- An aztec.js `Wallet`.
+- A chain data source: an Aztec node client, or a [snapshot](/portal/freeze#reading-the-frozen-chain) client after a freeze.
+- An L1 client, for deposits and for withdrawals that you finalize yourself.
+- The deployment: the portal, the L2 token, its immutables and the enclave URL. The bridges manifest publishes them.
+- The key material of each account that spends: secret key, salt and signing key. The enclave authorizes spends from the nullifier hiding key, so the SDK needs them to build spend metadata.
+
+Before a wallet uses the token, register it with its immutables. `registerOxideToken(wallet, immutables, address)` from `@oxide/oxide-client/token.js` checks that the immutables give the address and stores them.
 
 ## Walkthrough
 
@@ -59,4 +65,4 @@ import { OxideTokenContract } from '@oxide/noir-contracts.js/OxideToken';
 4. [Withdraw](./withdraw)
 5. [Refunds after a freeze](./refunds)
 
-The [`@oxide/scripts`](https://github.com/aztec-labs-eng/oxide/tree/main/yarn-project/scripts) package runs these flows end to end and is the most complete working example.
+The end-to-end tests in [`yarn-project/end-to-end/src/e2e_oxide_portal`](https://github.com/aztec-labs-eng/oxide/tree/main/yarn-project/end-to-end/src/e2e_oxide_portal) run these flows against a local network.

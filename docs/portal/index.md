@@ -1,51 +1,48 @@
 # Deploy a portal
 
-A portal deployment is the set of contracts and enclave images that bridge one ERC-20 to one Aztec rollup version. You deploy a new one to bridge a new asset, or to move to a new rollup.
+A portal bridges one ERC-20 to one Aztec rollup version. Portals are grouped by bridge factory: a factory's portals share one `TeeRegistry`, and so one enclave image, one rollup version and one set of refund verifiers. Deploy a new portal to bridge a new token. Deploy a new bridge factory for a new enclave image, a new portal or token code, or a new rollup.
 
 ## What a deployment contains
 
-| Component | Layer | Deployed | Notes |
+| Unit | Part | Layer | Role |
 | --- | --- | --- | --- |
-| `CertManager`, `NitroValidator` | L1 | Once per environment | Verify Nitro attestations against the AWS root CA. Shared by every portal. |
-| ERC-20 | L1 | Existing token, or a `TestERC20` on test networks | The portal's `UNDERLYING` |
-| Refund verifiers (×3) | L1 | Per portal | Honk verifiers for the frozen-notes, frozen-deposit and unprocessed-deposit circuits |
-| `Pool` | L1 | Per portal | Reward Pool for tipped deposits, withdrawals and prover claims |
-| `OxidePortal` | L1 | Per portal | Escrow, deposit, withdraw, enclave registry, freeze and refunds |
-| `SubsidyManager`, `WithdrawalSubsidyManager` | L1 | Per portal | Optional relayer subsidies |
-| `OxideToken` | L2 | Per portal | Bound to the portal at construction |
-| Enclave image | AWS Nitro | Per portal | Portal, L2 token, chain ID and rollup version baked into PCR0 |
+| Bridge factory | `CertManager`, `NitroValidator` | L1 | Verify Nitro attestations against the AWS root CA |
+| Bridge factory | `TeeRegistry` | L1 | Registers enclaves that run its one PCR0 |
+| Bridge factory | Refund verifiers (×3) | L1 | Honk verifiers for the frozen-notes, frozen-deposits and unprocessed-deposit circuits |
+| Bridge factory | `PortalFactory` | L1 | Deploys the portals. Only its owner can call it. |
+| Bridge | `OxidePortal` | L1 | Escrow, deposits, withdrawals, freeze and refunds for one token |
+| Bridge | `OxideToken` | L2 | The private token. Its address commits to the portal. |
+| Bridge | `ProverSubsidy` | L1 | Optional subsidy for each prover tip claim. Its owner sets and funds it. |
+| Bridge | `FirstProverProofSubmitter` | L1 | Submits epoch proofs and rejects a partial proof that is already late |
+| Fleet | Enclave hosts, registrar, router | AWS | Run and register the enclaves of the factory's image |
 
 ## Portal parameters
 
-| Parameter | Mutable | |
-| --- | --- | --- |
-| Owner | Until renounced | Approves PCR0s, initialises the portal, can force a freeze |
-| Underlying | No | The one ERC-20 this portal escrows. See [requirements](/supported-assets#what-a-token-needs). |
-| Registry, rollup version | No | The portal resolves its rollup, inbox and outbox from Aztec's registry at construction |
-| Refund verifiers | No | |
-| Cert manager, Nitro validator | No | |
-| Pool | No | The only caller allowed to submit tipped operations |
-| `RATE`, `GLOBAL_LIMIT` | No | Deposit rate limit: a bucket of `GLOBAL_LIMIT` that refills at `RATE` tokens per second. With `RATE = 0` the bucket never refills, so set `GLOBAL_LIMIT` to the lifetime deposit ceiling you want. |
-| L2 token | Set once, by `initialize` | |
-| Approved PCR0s | Append-only, owner only | |
+The portal has no owner, and its parameters never change:
 
-The per-transaction cap is a protocol constant, not a parameter. See [Supported assets](/supported-assets#limits).
+| Parameter | |
+| --- | --- |
+| Underlying | The one ERC-20 that this portal holds. See [requirements](/supported-assets#what-a-token-needs). |
+| L2 token | The `OxideToken` paired with this portal. The factory owner chooses it. |
+| Registry, rollup version | The portal reads its rollup, inbox and outbox from Aztec's registry at construction |
+| `TeeRegistry` | Fixes the accepted enclave image |
+| Refund verifiers | One for each refund flow |
+| `TX_AMOUNT_CAP` | Cap on each deposit, withdrawal and refund. It must equal the L2 token's `max_note_amount`. |
+| `GLOBAL_LIMIT`, `RATE` | Deposit rate limit: a bucket of `GLOBAL_LIMIT` that refills at `RATE` per second |
+
+The factory deploys each portal with `CREATE2` and a fixed salt, so it can make one portal for each underlying token and set of caps.
 
 ## Lifecycle
 
 <OxFlow
   :lanes="[
     { items: [
-      { label: 'Deployed', detail: 'Owner set, not yet bound to L2', tone: 'neutral' },
-      { via: 'initialize(l2Token)', label: 'Live', detail: 'Deposits open, owner active', tone: 'contract' },
-      { via: 'renounceOwnership()', label: 'Locked', detail: 'Owner renounced', tone: 'contract' },
-      { via: 'freeze()', label: 'Frozen', detail: 'Refunds only, permanent', tone: 'escrow' },
+      { label: 'Live', detail: 'Deposits, withdrawals and prover claims', tone: 'contract' },
+      { via: 'freeze(), once Aztec names a new canonical rollup', label: 'Frozen', detail: 'Withdrawals up to the freeze checkpoint, and refunds', tone: 'escrow' },
     ] },
   ]"
 />
 
-- **Live.** The owner can approve PCR0s and force a freeze. Anyone can register an enclave with an approved PCR0.
-- **Locked.** Ownership is renounced. The approved PCR0 set is final, and enclaves built from those PCR0s can still register.
-- **Frozen.** Deposits are closed and the refund paths are open. Permanent. While the portal is Live, the owner can freeze it at any time. In either state, anyone can freeze it once Aztec's registry points at a new canonical rollup.
+A portal is live from construction. Anyone can freeze it after Aztec's registry names a different canonical rollup, and a freeze is permanent. No other freeze exists. See [Freeze and recovery](./freeze).
 
-Next: [Step by step](./deploy).
+Next: [Deploy](./deploy).
