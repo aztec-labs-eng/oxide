@@ -81,8 +81,8 @@
   background: rgba(59, 91, 219, 0.1);
 }
 .ox-node.aztec .ox-tag {
-  color: #7048e8;
-  background: rgba(112, 72, 232, 0.1);
+  color: #c2255c;
+  background: rgba(194, 37, 92, 0.1);
 }
 .ox-node.enclave .ox-tag {
   color: #2b8a3e;
@@ -97,8 +97,8 @@
   background: rgba(145, 167, 255, 0.14);
 }
 .dark .ox-node.aztec .ox-tag {
-  color: #b197fc;
-  background: rgba(177, 151, 252, 0.14);
+  color: #faa2c1;
+  background: rgba(250, 162, 193, 0.14);
 }
 .dark .ox-node.enclave .ox-tag {
   color: #8ce99a;
