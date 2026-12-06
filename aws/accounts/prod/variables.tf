@@ -37,9 +37,3 @@ variable "staging_name_servers" {
     "ns-1720.awsdns-23.co.uk.",
   ]
 }
-
-variable "docs_domain_name" {
-  description = "Host name of the public docs site. This account owns its zone; aztec-labs.com delegates it."
-  type        = string
-  default     = "oxide.aztec-labs.com"
-}
