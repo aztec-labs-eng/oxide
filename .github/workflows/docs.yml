@@ -1,0 +1,103 @@
+name: docs
+
+# Builds the public docs site (apps/docs) on every PR that touches it, and on main syncs the build to the
+# oxide.aztec-labs.com bucket and invalidates its CloudFront distribution. The bucket, distribution and the
+# gha-aztec-labs-eng-oxide-docs role live in aztec-labs-eng/iac (terraform/aztec-labs.com/oxide-docs, terraform/oidc).
+# Set the DOCS_DISTRIBUTION_ID repository variable from that stack's `cloudfront_distribution_id` output.
+
+on:
+  pull_request:
+    paths:
+      - "apps/docs/**"
+      - ".github/workflows/docs.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/docs/**"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOCS_BUCKET: oxide.aztec-labs.com
+  DOCS_ROLE_ARN: arn:aws:iam::278380418400:role/gha-aztec-labs-eng-oxide-docs
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/docs
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: yarn
+          cache-dependency-path: apps/docs/yarn.lock
+
+      - name: Install
+        run: yarn install --frozen-lockfile
+
+      - name: Build
+        run: yarn build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docs-dist
+          path: apps/docs/.vitepress/dist
+          retention-days: 7
+
+  deploy:
+    name: deploy
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # OIDC token to assume the docs deploy role
+      contents: read
+    concurrency:
+      group: docs-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: docs-dist
+          path: dist
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-region: eu-west-2
+          role-to-assume: ${{ env.DOCS_ROLE_ARN }}
+
+      # Hashed assets first so new HTML never references a missing file, then HTML and the rest with a short cache,
+      # then prune stale hashed assets.
+      - name: Sync to S3
+        run: |
+          set -euo pipefail
+          aws s3 sync dist/assets "s3://${DOCS_BUCKET}/assets" \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 sync dist "s3://${DOCS_BUCKET}" --exclude "assets/*" --delete \
+            --cache-control "public, max-age=300"
+          aws s3 sync dist/assets "s3://${DOCS_BUCKET}/assets" --delete \
+            --cache-control "public, max-age=31536000, immutable"
+
+      - name: Invalidate CloudFront
+        env:
+          DISTRIBUTION_ID: ${{ vars.DOCS_DISTRIBUTION_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DISTRIBUTION_ID" ]; then
+            echo "::error::DOCS_DISTRIBUTION_ID repository variable is not set"
+            exit 1
+          fi
+          aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*"
