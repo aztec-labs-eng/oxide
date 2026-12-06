@@ -33,7 +33,7 @@ features:
     details: Any funded Ethereum account can register an enclave that runs the PCR0 of the TeeRegistry.
     link: /enclave/
   - title: Relayers
-    details: Relayers send the Ethereum transactions for deposits and withdrawals, so users need no ETH. They run alongside zk.money.
+    details: Relayers send the Ethereum transactions for deposits and withdrawals, so users need no ETH. External operators run them.
     link: /relayer/
   - title: Supported assets
     details: The mainnet bridges, their L1 tokens and their limits.

@@ -39,4 +39,4 @@ The enclave and the circuits are different code with different trust assumptions
 - The enclave checks only the `OxideToken` contract.
 - A contract cannot check that the Oxide notes it receives are signed, so you cannot build, for example, a swap contract that accepts them. See [L2 integration](/contracts/l2#composability).
 
-Relayers, stealth deposit addresses and the executors that zk.money uses are periphery. zk.money runs them, and their code is in the zk.money repository. See [Relayers](/relayer/).
+Relayers, stealth deposit addresses and the executors that zk.money uses are periphery. Their code is in the zk.money repository. See [Relayers](/relayer/).

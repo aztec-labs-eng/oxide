@@ -2,7 +2,7 @@
 
 A relayer sends the Ethereum transactions that users do not want to send themselves, so a user needs no ETH. It finishes deposits to stealth addresses, finalizes withdrawals and claims prover tips.
 
-The relayer and stealth deposits are periphery. They are not part of the Oxide protocol, and zk.money runs them alongside its wallet. Their code is in the zk.money repository (`aztec-labs-eng/zkmoney`): the relayer in `packages/backend/oxide-relayer`, and the deposit addresses, resolver and executors with the zk.money contracts. Aztec Labs publishes the relayer image as [`azteclabs/oxide-relayer`](https://hub.docker.com/r/azteclabs/oxide-relayer). External operators run it on mainnet. Aztec Labs runs it on its dev and staging networks.
+The relayer and stealth deposits are periphery. They are not part of the Oxide protocol. Their code is in the zk.money repository (`aztec-labs-eng/zkmoney`): the relayer in `packages/backend/oxide-relayer`, and the deposit addresses, resolver and executors with the zk.money contracts. Aztec Labs publishes the relayer image as [`azteclabs/oxide-relayer`](https://hub.docker.com/r/azteclabs/oxide-relayer). External operators run it.
 
 A relayer has no special role. It reads public L2 data and public contracts, and calls an enclave as any user can. Each transaction that it sends would also succeed from a user. It cannot change a recipient, an amount or a committed tip: the portal checks the message, and the executor reads the user payload that the message commits to. If no relayer acts, the user can finish the operation.
 
@@ -29,7 +29,7 @@ On mainnet the relayer sends through Flashbots Protect, so a transaction that wo
 <OxFlow
   :lanes="[
     { title: 'Deposits', items: [
-      { label: 'Resolver', detail: 'Publishes the deposit address and its sweep', tag: 'Aztec', tone: 'aztec' },
+      { label: 'Recipient wallet', detail: 'Broadcasts the sweep of a funded address', tag: 'Aztec', tone: 'aztec' },
       { via: 'Balance condition met', label: 'Relayer', detail: 'Simulates, screens, sends', tone: 'actor' },
       { via: 'deploy + sweep', label: 'Deposit address', tag: 'Ethereum', tone: 'contract' },
       { via: 'deposit()', label: 'OxidePortal', tag: 'Escrow', tone: 'escrow' },
@@ -47,9 +47,9 @@ On mainnet the relayer sends through Flashbots Protect, so a transaction that wo
 
 A zk.money name such as `alice.zk.money` resolves through ENS and CCIP-Read to a fresh, counterfactual L1 address: a SIPA (segregated incoming payment address). The resolver's gateway returns the address with a proof, and the L1 resolver contract checks the proof before it returns the address. Nothing on L1 links the address to the Aztec recipient. The sender makes a normal ERC-20 transfer to it.
 
-1. When the address is resolved, one L2 transaction sends the recipient a private `SIPA` event with the `shared_secret_salt`, and broadcasts a sweep operation with a `Balance` condition for each token that the address accepts.
-2. When the address holds a token, a relayer runs the sweep. One call deploys the SIPA contract if needed and sweeps its balance into `OxidePortal.deposit`.
-3. The recipient's wallet finds the sweep, waits for the L1 to L2 message, and runs `store_deposit`.
+1. The recipient's wallet derives the same addresses and checks them for funds. When one holds a token, the wallet broadcasts a sweep operation with a `Balance` condition.
+2. A relayer runs the sweep. One call deploys the SIPA contract if needed and sweeps its balance into `OxidePortal.deposit`.
+3. The wallet finds the sweep, waits for the L1 to L2 message, and runs `store_deposit`.
 
 A deposit subsidy contract adds to the relayer's payout so that small sweeps still clear when gas is expensive. If no relayer sweeps the address, the recipient can sweep it or recover the tokens to an L1 address.
 
@@ -79,6 +79,6 @@ All relayer work is permissionless, so relayers race. The protocol makes this sa
 - A withdrawal finalizes once (`withdrawalId` replay protection), and a deposit address sweeps only what it holds.
 - The `OperationExecutor` reverts when the payout does not cover the gas, and Flashbots Protect does not include a reverting transaction.
 
-A relayer that loses a race on mainnet loses nothing. On Sepolia, relayers use the public mempool, where an included revert costs gas.
+A relayer that loses a race loses nothing.
 
 Ready to run one? See [Run a relayer](./run).

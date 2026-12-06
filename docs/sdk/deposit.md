@@ -43,4 +43,4 @@ The wallet keeps stored deposits in its local store. If you rebuild the wallet, 
 
 ## Stealth deposits
 
-A zk.money name resolves to a fresh deposit address. The resolver sends the recipient a private `SIPA` event on the L2 token with the `shared_secret_salt`. After a relayer sweeps the address, the wallet reads the leaf index from the sweep and runs step 2. This flow is zk.money periphery. See [Relayers](/relayer/#deposits).
+A zk.money name resolves to a fresh deposit address. The recipient's wallet derives the address and its `shared_secret_salt`, and broadcasts a sweep when the address holds funds. After a relayer sweeps the address, the wallet reads the leaf index from the sweep and runs step 2. This flow is zk.money periphery. See [Relayers](/relayer/#deposits).
