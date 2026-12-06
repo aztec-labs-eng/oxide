@@ -1,6 +1,6 @@
 # Integrate in contracts
 
-A contract can touch Oxide in two places:
+A contract can integrate with Oxide on two layers:
 
 | Layer | What you can do | Page |
 | --- | --- | --- |
