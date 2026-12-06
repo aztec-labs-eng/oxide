@@ -38,7 +38,7 @@ The factory deploys each portal with `CREATE2` and a fixed salt, so it can make 
   :lanes="[
     { items: [
       { label: 'Live', detail: 'Deposits, withdrawals and prover claims', tone: 'contract' },
-      { via: 'freeze(), once Aztec names a new canonical rollup', label: 'Frozen', detail: 'Withdrawals up to the freeze checkpoint, and refunds', tone: 'escrow' },
+      { via: 'freeze()', label: 'Frozen', detail: 'Withdrawals up to the freeze checkpoint, and refunds', tone: 'escrow' },
     ] },
   ]"
 />

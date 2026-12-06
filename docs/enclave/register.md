@@ -23,7 +23,7 @@ To verify a Nitro attestation on-chain, the registry checks a P-384 certificate 
   ]"
   :steps="[
     { from: 'o', to: 'e', label: 'getAttestation' },
-    { from: 'e', to: 'o', label: 'attestation + public keys', reply: true },
+    { from: 'e', to: 'o', label: 'attestation', reply: true },
     { from: 'o', to: 'r', label: 'verifyTeeCACert (each CA)' },
     { from: 'o', to: 'r', label: 'verifyTeeClientCert' },
     { from: 'o', to: 'r', label: 'verifyTeeAttestationHash' },

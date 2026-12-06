@@ -172,6 +172,7 @@
   z-index: 1;
   align-self: center;
   max-width: 90%;
+  overflow-wrap: anywhere;
   padding: 1px 8px;
   border-radius: 6px;
   font-family: var(--vp-font-family-mono);

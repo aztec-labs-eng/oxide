@@ -8,12 +8,12 @@ Each Oxide token on Aztec is backed one to one by the ERC-20 that its `OxidePort
   :lanes="[
     { title: 'Tokens in', items: [
       { label: 'Depositor', detail: 'An account, a contract or a zk.money deposit address', tone: 'actor' },
-      { via: 'deposit(recipientCommitment, amount)', label: 'OxidePortal', detail: 'Holds the backing of every L2 note', tag: 'Escrow', tone: 'escrow' },
+      { via: 'deposit()', label: 'OxidePortal', detail: 'Holds the backing of every L2 note', tag: 'Escrow', tone: 'escrow' },
     ] },
     { title: 'Tokens out', items: [
       { label: 'OxidePortal', detail: 'Checks the outbox and an enclave co-signature', tag: 'Escrow', tone: 'escrow' },
       { via: 'amount - proverTip', label: 'Executor', detail: 'Named in the withdrawal message', tag: 'Ethereum', tone: 'contract' },
-      { via: 'as the user payload says', label: 'Recipient', tone: 'actor' },
+      { via: 'per user payload', label: 'Recipient', tone: 'actor' },
     ] },
     { title: 'Prover tips', items: [
       { label: 'OxidePortal', detail: 'Keeps each proverTip at finalization', tag: 'Escrow', tone: 'escrow' },

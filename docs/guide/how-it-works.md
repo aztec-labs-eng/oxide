@@ -34,7 +34,7 @@ Each signature also names its portal link: the L1 portal, the L2 token and the `
     { id: 'e', label: 'Enclave', tag: 'AWS Nitro', tone: 'enclave' },
   ]"
   :steps="[
-    { from: 'u', to: 'p', label: 'deposit(recipientCommitment, amount)' },
+    { from: 'u', to: 'p', label: 'deposit()' },
     { from: 'p', to: 'a', label: 'L1 to L2 message' },
     { note: 'The recipient\'s wallet runs store_deposit' },
     { from: 'u', to: 'e', label: 'spend: message inclusion proof' },
