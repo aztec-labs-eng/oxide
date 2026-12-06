@@ -48,7 +48,7 @@ The enclave enforces the L2 side. Each operation that it signs conserves value, 
 
 `deposit(recipientCommitment, amount)` pulls `amount` from the caller and sends one L1 to L2 message for that amount. Each deposit counts against the portal's [caps](#caps). Deposits close when the portal freezes.
 
-The portal credits the amount that it asked to pull. It does not measure the change in its balance. For this reason, [fee-on-transfer and rebasing tokens are not supported](/supported-assets#what-a-token-needs).
+The portal credits the amount that it asked to pull. It does not measure the change in its balance. Because of this, [fee-on-transfer and rebasing tokens are not supported](/supported-assets#what-a-token-needs).
 
 A zk.money stealth deposit ends in the same call. A relayer deploys and sweeps the deposit address, and the sweep calls `deposit`. See [Relayers](/relayer/#deposits).
 
