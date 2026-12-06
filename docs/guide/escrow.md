@@ -90,13 +90,3 @@ The caps limit how fast and how much can move, which bounds the damage from an u
 | `max_note_amount` (equal to `TX_AMOUNT_CAP`) | L2 token | Each transfer, withdrawal and change note. Thus every note can leave in one withdrawal or refund. |
 | `GLOBAL_LIMIT` bucket, refilled at `RATE` per second | Portal | Deposits |
 | `u128` amounts | Portal, L2 token | Larger deposits revert |
-
-## What it takes to drain the escrow
-
-To take tokens out of the portal without a matching L2 spend, an attacker must do all three:
-
-1. Forge L2 state, for example with a bug in Aztec's private circuits that mints notes or fakes a withdrawal message.
-2. Get an enclave to sign it. Every honest enclave checks value conservation and signer history again, so this needs a break of the enclave code, the Nitro hardware or the attestation chain.
-3. Get it past the portal, which accepts only co-signatures over a proven archive root from an enclave that its `TeeRegistry` registered.
-
-A break of Aztec alone gives notes that no enclave will spend. A break of one enclave alone gives signatures over L2 state that does not exist, and the portal rejects them because it checks the outbox and the proven archive itself. See the [trust model](./trust-model).

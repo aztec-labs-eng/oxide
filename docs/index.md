@@ -22,7 +22,7 @@ hero:
 features:
   - title: Two independent checks
     details: An enclave checks that each operation conserves value. To take tokens from the portal, an attacker must break Aztec's private circuits and the enclave.
-    link: /guide/trust-model
+    link: /guide/how-it-works
   - title: Integrate in contracts
     details: Deposit from a Solidity contract with one call. Write an executor to act on the tokens of a withdrawal.
     link: /contracts/

@@ -10,7 +10,7 @@ The enclave and the circuits are different code with different trust assumptions
 
 | To | Read |
 | --- | --- |
-| Understand the protocol | [How it works](./how-it-works), [Trust model](./trust-model) |
+| Understand the protocol | [How it works](./how-it-works) |
 | Deposit into Aztec from a Solidity contract | [L1 integration](/contracts/l1) |
 | Act on withdrawn tokens on Ethereum | [Write an executor](/contracts/l1#receive-a-withdrawal-write-an-executor) |
 | Use the Oxide token from an Aztec contract | [L2 integration](/contracts/l2) |
@@ -33,8 +33,10 @@ The enclave and the circuits are different code with different trust assumptions
 | Executor | Ethereum | A contract that a withdrawal or refund names. The portal sends it the tokens and calls it. |
 | Refund verifiers | Ethereum | Honk verifiers for the three refund circuits. After a freeze, users recover tokens on Ethereum with them. |
 
-## Status
+## Limitations
 
-Oxide supports one private token per portal, and the enclave checks only the `OxideToken` contract. Read the [known limitations](./trust-model#known-limitations) before you build on it.
+- Each portal holds one token, and the token is private only. It has no public balances.
+- The enclave checks only the `OxideToken` contract.
+- A contract cannot check that the Oxide notes it receives are signed, so you cannot build, for example, a swap contract that accepts them. See [L2 integration](/contracts/l2#composability).
 
 Relayers, stealth deposit addresses and the executors that zk.money uses are periphery. zk.money runs them, and their code is in the zk.money repository. See [Relayers](/relayer/).

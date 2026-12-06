@@ -40,7 +40,6 @@ export default defineConfig({
             { text: 'Introduction', link: '/guide/introduction' },
             { text: 'How it works', link: '/guide/how-it-works' },
             { text: 'Escrow and custody', link: '/guide/escrow' },
-            { text: 'Trust model', link: '/guide/trust-model' },
             { text: 'Supported assets', link: '/supported-assets' },
           ],
         },
