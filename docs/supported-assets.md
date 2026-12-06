@@ -39,7 +39,7 @@ The portal credits the amount that it asks to pull and pays out the amount that 
 
 - Be a standard ERC-20. The portal uses `SafeERC20`, so a token that returns no boolean works. Native ETH does not work. Wrap it first.
 - Charge no transfer fee. The portal credits the requested amount and does not measure the change in its balance, so a fee-on-transfer token leaves the escrow short.
-- Not rebase. A positive rebase stays in the portal for nobody. A negative rebase leaves the escrow short.
+- Not rebase. After a positive rebase, the extra tokens stay in the portal and nobody can withdraw them. A negative rebase leaves the escrow short.
 - Not be able to block the portal. If the issuer can freeze or blacklist the portal address, it can lock all the tokens in the portal. Before you bridge a token that has admin controls, examine these controls.
 
 The portal calls only `transferFrom` and `transfer` on the token.
