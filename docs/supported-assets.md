@@ -21,7 +21,7 @@ The portal holds ERC-20 tokens only, so ETH is bridged as WETH, and a WETH withd
 
 On mainnet, a zk.money deposit address also accepts USDC and USDT. It swaps them into DAI before it deposits. The DAI cap is above zk.money's dollar deposit limit, so that a swap that gives more DAI than the dollar amount still clears.
 
-The published bridges manifest lists each deployed portal and its L2 token: [`v6-prod.oxide.zk.money/v6/v6-prod/bridges/current.json`](https://v6-prod.oxide.zk.money/v6/v6-prod/bridges/current.json). Read the addresses from it.
+The published bridges manifest lists each deployed portal and its L2 token: [`v6-prod.oxide.zk.money/v6/v6-prod/bridges/current.json`](https://v6-prod.oxide.zk.money/v6/v6-prod/bridges/current.json). Use the addresses in this file.
 
 ## Limits
 
