@@ -109,5 +109,4 @@
 #
 /.gitleaks.toml @sirasistant @LeilaWang
 /.github/workflows/gitleaks.yml @sirasistant @LeilaWang
-/engineering-design-docs/trust_model.md @sirasistant @LeilaWang @defkit
 #####################################################
