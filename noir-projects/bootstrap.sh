@@ -11,6 +11,7 @@
 #   ./bootstrap.sh <package>      # build a single package by directory name (e.g. resolver_circuit)
 #   ./bootstrap.sh format         # `aztec-nargo fmt` across every package
 #   ./bootstrap.sh format --check # `aztec-nargo fmt --check` (CI mode, non-zero on diffs)
+#   ./bootstrap.sh check          # `aztec-nargo check` across every package
 #   ./bootstrap.sh test           # `aztec-nargo test` across every package (launches a TXE oracle resolver)
 #   ./bootstrap.sh test --skip-build # test with the contract artifacts from a completed build
 #   ./bootstrap.sh clean          # remove every package's target/ dir
@@ -127,6 +128,16 @@ format() {
   done
 }
 
+check() {
+  require_aztec_toolchain aztec-nargo
+  local proj
+  for proj in */; do
+    [ -f "$proj/Nargo.toml" ] || continue
+    echo "==> aztec-nargo check ($proj)"
+    (cd "$proj" && aztec-nargo check --silence-warnings)
+  done
+}
+
 test_cmd() {
   local skip_build=false
   if [ "${1:-}" = --skip-build ]; then
@@ -192,6 +203,7 @@ shift || true
 case "$cmd" in
   all|build)  build ;;
   format)     format "$@" ;;
+  check)      check ;;
   test)       test_cmd "$@" ;;
   clean)      clean_lite ;;
   clean-lite) clean_lite ;;
@@ -202,7 +214,7 @@ case "$cmd" in
         build_one "$pkg"
       else
         echo "Unknown target: $pkg" >&2
-        echo "Usage: $0 [all|<package>...|format [--check]|test|clean|clean-lite]" >&2
+        echo "Usage: $0 [all|<package>...|format [--check]|check|test|clean|clean-lite]" >&2
         exit 1
       fi
     done

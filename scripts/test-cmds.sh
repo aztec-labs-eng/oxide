@@ -34,8 +34,7 @@ workspace_test_cmds() (
 
 checks_test_cmds() {
   printf 'disabled-cache %s\n' \
-    './bootstrap.sh format --check' \
-    './bootstrap.sh lint' \
+    'cd yarn-project && ./bootstrap.sh lint' \
     'yarn deploy:test'
 }
 
@@ -64,7 +63,7 @@ e2e_test_cmds() {
 }
 
 forge_cmd='bash .github/test-forge.sh'
-noir_cmd='./noir-projects/bootstrap.sh test --skip-build'
+noir_cmd='./noir-projects/bootstrap.sh check && ./noir-projects/bootstrap.sh test --skip-build'
 kind=all
 if [ "${1:-}" = --kind ]; then
   [ "$#" -eq 2 ] || { echo "Usage: $0 [suite | --kind checks|forge|noir|unit|e2e]" >&2; exit 1; }
