@@ -22,6 +22,8 @@ The pages describe the protocol for integrators and operators. The specification
 
 `cleanUrls` is on, so pages link to `/guide/escrow` and the file is `guide/escrow.html`. The host must resolve `/foo` to `foo.html` and `/foo/` to `foo/index.html`, and serve `404.html` with status 404 for other paths.
 
-`.github/workflows/docs.yml` builds the site on pull requests that change the docs or the workflow. On pushes to `main` with those changes, it syncs the build to the S3 bucket and invalidates the CloudFront cache. The IaC repository defines the [hosting stack](https://github.com/aztec-labs-eng/iac/pull/96) and the [deployment role](https://github.com/aztec-labs-eng/iac/pull/97). Set the `DOCS_DISTRIBUTION_ID` repository variable to the hosting stack's `cloudfront_distribution_id` output before the first deployment.
+`.github/workflows/docs.yml` builds the site on pull requests that change the docs or the workflow. On pushes to `main` with those changes, it syncs the build to the S3 bucket and invalidates the CloudFront cache. The IaC repository defines the [hosting stack](https://github.com/aztec-labs-eng/iac/pull/96) and the [deployment role](https://github.com/aztec-labs-eng/iac/pull/97).
+
+Set the repository variables before the first deployment. Set `DOCS_ROLE_ARN` to the IaC deployment role ARN. Set `DOCS_DISTRIBUTION_ID` to the hosting stack's `cloudfront_distribution_id` output.
 
 `editLink` and the GitHub links point at `github.com/aztec-labs-eng/oxide` on `main`. They work for readers only when that repository is public.

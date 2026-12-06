@@ -1,7 +1,7 @@
 name: docs
 
 # Build the site on docs PRs and publish from main. The infrastructure is in aztec-labs-eng/iac PRs 96 and 97.
-# Set DOCS_DISTRIBUTION_ID from the cloudfront_distribution_id output of the IaC docs stack.
+# Set DOCS_ROLE_ARN to the IaC role ARN and DOCS_DISTRIBUTION_ID to the cloudfront_distribution_id output.
 
 on:
   pull_request:
@@ -65,11 +65,15 @@ jobs:
       cancel-in-progress: false
     env:
       DOCS_BUCKET: oxide.aztec-labs.com
-      DOCS_ROLE_ARN: arn:aws:iam::278380418400:role/gha-aztec-labs-eng-oxide-docs
+      DOCS_ROLE_ARN: ${{ vars.DOCS_ROLE_ARN }}
       DISTRIBUTION_ID: ${{ vars.DOCS_DISTRIBUTION_ID }}
     steps:
-      - name: Check distribution ID
+      - name: Check deployment variables
         run: |
+          if [ -z "$DOCS_ROLE_ARN" ]; then
+            echo "::error::DOCS_ROLE_ARN repository variable is not set"
+            exit 1
+          fi
           if [ -z "$DISTRIBUTION_ID" ]; then
             echo "::error::DOCS_DISTRIBUTION_ID repository variable is not set"
             exit 1
