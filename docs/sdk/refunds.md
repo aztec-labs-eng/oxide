@@ -32,7 +32,7 @@ const executorCall = { executor: EXECUTOR_ADDRESS, userPayload, relayerPayload: 
 const migrationSignature = await signMigrationOf(owner, executorCall);
 ```
 
-The signature covers `H(executor, userPayloadHash)`. Thus whoever submits the refund cannot change where the tokens go. The address of the owner selects the signing mode. An account with passkeys signs with one of them (WebAuthn). An account without passkeys, such as an escrow, signs with its master fallback key (Grumpkin-Schnorr). One signature covers every refund of the owner to that executor and payload. Thus leaked note or deposit data is not enough to take the tokens.
+The signature covers `H(executor, userPayloadHash)`. Because of this, whoever submits the refund cannot change where the tokens go. The address of the owner selects the signing mode. An account with passkeys signs with one of them (WebAuthn). An account without passkeys, such as an escrow, signs with its master fallback key (Grumpkin-Schnorr). One signature covers every refund of the owner to that executor and payload. Because of this, leaked note or deposit data is not enough to take the tokens.
 
 ## Frozen notes
 
