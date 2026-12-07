@@ -1,9 +1,11 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import type { bridgeFactoryInputs } from '../bridge_factory/prepare_bridge_factory_inputs.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import { address, bytes32, record, requireValue, stringField } from '../lib/commands.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import { type Store, readCurrent } from '../lib/unit_record.js';
-import { bridgeUnit } from './bridge_receipt.js';
+import { bridgeUnit, parseDepositLimits } from './bridge_receipt.js';
 import { localNetwork, recordedL2Token, verifyCheckpointedL2Token } from './check_checkpointed_l2_token.js';
 import { type BridgeSeedDocument, deploymentSeedSha256, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
 import { noDepositAuth, portalParameters, portalVariables } from './portal_binding.js';
@@ -94,8 +96,8 @@ export async function bridgeInputs(
   };
 }
 
-// The DepositAuth that the Portal of a bridge names, and the deposit limit that the L2 step read into its binding, as
-// the bridge evidence keeps them: each is absent when the bridge has none. The limit must be the limit of the seed.
+// The DepositAuth that the Portal of a bridge names, and the deposit limits that the L2 step read into its binding, as
+// the bridge evidence keeps them: each is absent when the bridge has none. The limits must be the limits of the seed.
 export function bridgeL2Evidence(
   id: string,
   document: BridgeSeedDocument,
@@ -103,16 +105,14 @@ export function bridgeL2Evidence(
   factoryDepositAuth: string | undefined,
 ) {
   const { depositAuth } = portalParameters(document.deployment, factoryDepositAuth);
-  const depositLimit =
-    binding.depositLimit === undefined
-      ? undefined
-      : stringField(binding.depositLimit, `${id} deposit limit`, /^[1-9][0-9]*$/);
+  const depositLimits =
+    binding.depositLimits === undefined ? undefined : parseDepositLimits(binding.depositLimits, `${id} deposit limits`);
   requireValue(
-    depositLimit === document.verification?.depositLimit,
-    `the deposit limit of ${id} on the L2 differs from its seed`,
+    isDeepStrictEqual(depositLimits, document.verification?.depositLimits),
+    `the deposit limits of ${id} on the L2 differ from its seed`,
   );
   return {
     ...(depositAuth === noDepositAuth ? {} : { depositAuth }),
-    ...(depositLimit === undefined ? {} : { depositLimit }),
+    ...(depositLimits === undefined ? {} : { depositLimits }),
   };
 }

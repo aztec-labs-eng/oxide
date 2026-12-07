@@ -40,8 +40,9 @@ import {
   builtVerificationArtifacts,
   parseVerificationDeployment,
   predictVerification,
-  publishDepositLimit,
+  publishDepositLimits,
   publishVerification,
+  requireVerificationGrowth,
 } from '../bridge_factory/verification.js';
 import { withLocalAnvil } from '../lib/anvil.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
@@ -131,16 +132,16 @@ export async function predictRootBindings(
   );
   const { bridgeFactory, addresses } = await predictBridgeFactory(common, directory);
   // The L2 contracts of the bridge factory. Each Portal of the factory commits to its DepositAuth.
-  const verificationSeed = factory.document.deployment.verification;
+  const verificationSeed = factory.document.verification;
+  const recorded = factory.previous?.record.verification;
   let verification: VerificationDeployment | undefined;
   if (verificationSeed) {
-    const verificationOwner = factory.previous?.record.verification?.owner ?? owner;
+    const verificationOwner = recorded?.owner ?? owner;
     requireValue(verificationOwner, `bridge factory ${selected.factoryId} needs the owner of its L2 contracts`);
     verification = await predictVerification(
       await builtVerificationArtifacts(),
       selected.environment,
       selected.factoryId,
-      factory.evidence.seedSha256,
       verificationOwner,
       verificationSeed,
     );
@@ -161,10 +162,12 @@ export async function predictRootBindings(
         address.toLowerCase() === factory.previous.record[name as keyof typeof fixed].toLowerCase(),
         `factory ${name} prediction differs from its published revision`,
       );
+    // The L2 contracts keep what the factory recorded, and the seed can only add providers, policies and tiers.
     requireValue(
-      isDeepStrictEqual(factory.previous.record.verification, verification),
-      'factory L2 contracts prediction differs from its published revision',
+      (recorded === undefined) === (verification === undefined),
+      `the L2 contracts of factory ${selected.factoryId} are fixed: its seed cannot add or remove verification`,
     );
+    if (recorded && verification) requireVerificationGrowth(recorded, verification);
   }
   const { classId } = await builtTokenArtifact();
   const bridges: Record<
@@ -241,9 +244,7 @@ export async function predictRootBindings(
     selection: selected.selection,
     environment: selected.environment,
     bridgeFactory,
-    ...(verification && verificationSeed
-      ? { bridgeFactoryL2: { verification, seed: verificationSeed, recorded: factory.previous !== undefined } }
-      : {}),
+    ...(verification ? { bridgeFactoryL2: { verification, ...(recorded ? { recorded } : {}) } } : {}),
     bridges,
     chainId: common.chainId,
     rollup: common.rollup,
@@ -391,10 +392,11 @@ async function writeRootPredictions(selection: unknown, directory: string, bucke
 }
 
 // publish_root_l2 SELECTION_JSON OUTPUT_DIR RELEASES_BUCKET: predict_root_bindings, then the L2 step of the root, in
-// one process: the L2 contracts of the bridge factory, the deposit limit of each bridge at its Portal, and the locked L2
-// token of each bridge. It writes predictions.json and l2-results.json: `bridgeFactory` with the L2 contracts of the
-// bridge factory, when its seed has `verification`, and `bridges` with the token and the deposit limit of each bridge
-// key. A bridge factory that has a revision keeps its L2 contracts, and a bridge that has a revision keeps its token.
+// one process: the L2 contracts of the bridge factory, the deposit limits of each bridge at its Portal, and the locked
+// L2 token of each bridge. It writes predictions.json and l2-results.json: `bridgeFactory` with the L2 contracts of the
+// bridge factory, when its seed has `verification`, and `bridges` with the token and the deposit limits of each bridge
+// key. A bridge factory that has a revision keeps its L2 contracts and adds only the new providers, policies and tiers,
+// and a bridge that has a revision keeps its token.
 export async function publishRootL2(args: string[]): Promise<void> {
   const [selectionFile, directory, bucket, ...extra] = args;
   requireValue(
@@ -404,7 +406,7 @@ export async function publishRootL2(args: string[]): Promise<void> {
   const selection = parseJson(readFileSync(selectionFile), 'root selection');
   const selected = rootSelection(selection);
   // The L2 deployer account owns the L2 contracts of a new bridge factory, so the predictions need its address.
-  const owner = readBridgeFactorySeedDocument(selected.environment, selected.factoryId).deployment.verification
+  const owner = readBridgeFactorySeedDocument(selected.environment, selected.factoryId).verification
     ? await withL2Deployer(async ({ account }) => account.address.toString())
     : undefined;
   const { out, predicted } = await writeRootPredictions(selection, directory, bucket, owner);
@@ -425,17 +427,20 @@ export async function publishRootL2(args: string[]): Promise<void> {
 }
 
 // The L2 results of the root: `bridgeFactory` with the L2 contracts of the bridge factory, when it has them, and
-// `bridges` with the L2 token and the deposit limit of each bridge key.
+// `bridges` with the L2 token and the deposit limits of each bridge key.
 export function rootL2Results(
-  l2: { verification: VerificationDeployment | undefined; depositLimits: Record<string, string | undefined> },
+  l2: {
+    verification: VerificationDeployment | undefined;
+    depositLimits: Record<string, Record<string, string> | undefined>;
+  },
   tokens: Record<string, Record<string, unknown>>,
 ) {
   return {
     ...(l2.verification ? { bridgeFactory: { verification: l2.verification } } : {}),
     bridges: Object.fromEntries(
       Object.entries(tokens).map(([key, token]) => {
-        const depositLimit = l2.depositLimits[key];
-        return [key, { ...token, ...(depositLimit === undefined ? {} : { depositLimit }) }];
+        const depositLimits = l2.depositLimits[key];
+        return [key, { ...token, ...(depositLimits === undefined ? {} : { depositLimits }) }];
       }),
     ),
   };
@@ -478,7 +483,7 @@ export function rootBindings(
   );
   const bridges: Record<
     string,
-    RootPredictions['bridges'][string] & { portalCodeHash: string; l2Deployment: L2Deployment; depositLimit?: unknown }
+    RootPredictions['bridges'][string] & { portalCodeHash: string; l2Deployment: L2Deployment; depositLimits?: unknown }
   > = {};
   for (const [key, bridge] of Object.entries(predicted.bridges)) {
     const result = record(results[key], `L2 result ${key}`);
@@ -499,7 +504,7 @@ export function rootBindings(
       ...bridge,
       portalCodeHash: zeroHash,
       l2Deployment,
-      ...(result.depositLimit === undefined ? {} : { depositLimit: result.depositLimit }),
+      ...(result.depositLimits === undefined ? {} : { depositLimits: result.depositLimits }),
     };
   }
   return {
@@ -525,18 +530,18 @@ async function withL2Deployer<T>(
   }
 }
 
-// The L2 contracts of the bridge factory, published and configured, and the deposit limit of each bridge at its
+// The L2 contracts of the bridge factory, published and configured, and the deposit limits of each bridge at its
 // Portal. A bridge factory with no L2 contracts has no Portal that names a DepositAuth, so the run reads and sends
 // nothing on the L2.
 async function publishBridgeFactoryL2(predicted: Awaited<ReturnType<typeof predictRootBindings>>) {
   const factoryId = rootSelection(predicted.selection).factoryId;
   const limits = async (context?: DepositAuthSender) => {
-    const depositLimits: Record<string, string | undefined> = {};
+    const depositLimits: Record<string, Record<string, string> | undefined> = {};
     for (const [key, bridge] of Object.entries(predicted.bridges))
-      depositLimits[key] = await publishDepositLimit({
+      depositLimits[key] = await publishDepositLimits({
         bridgeId: bridge.id,
         portal: bridge.portal,
-        limit: readSeedDocument(predicted.environment, bridge.id, factoryId).verification?.depositLimit,
+        limits: readSeedDocument(predicted.environment, bridge.id, factoryId).verification?.depositLimits,
         depositAuth: bridge.depositAuth === noDepositAuth ? undefined : context,
       });
     return depositLimits;
@@ -553,7 +558,6 @@ async function publishBridgeFactoryL2(predicted: Awaited<ReturnType<typeof predi
       node,
       built,
       expected: factoryL2.verification,
-      seed: factoryL2.seed,
       recorded: factoryL2.recorded,
     });
     return { verification, depositLimits: await limits({ ...sender, node, built, verification }) };

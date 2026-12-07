@@ -404,28 +404,31 @@ const l2Contract = (digit: string) => ({
   initializationHash: hex('3', 64),
 });
 
-// A bridge factory whose seed has `verification`: the seed values, those of the zkpassport bridge factory, and the L2
-// contracts that its record keeps.
+// The `verification` section of the zkpassport bridge factory seed: one provider with one policy, and one tier.
+const zkpassportVerification = JSON.parse(
+  readFileSync(path.join(root, 'environments/deployments/seeds/zkpassport/bridge-factories/bfc.json'), 'utf8'),
+).verification;
+
+// A bridge factory whose seed has `verification`: the `verification` section of its seed, those of the zkpassport
+// bridge factory, and the L2 contracts that its record keeps.
 export const verifiedFactory = {
-  seed: {
-    verification: JSON.parse(
-      readFileSync(path.join(root, 'environments/deployments/seeds/zkpassport/bridge-factories/bfc.json'), 'utf8'),
-    ).deployment.verification,
-  },
+  seed: zkpassportVerification,
   record: {
     verification: {
       owner: hex('1', 64),
-      credentials: l2Contract('c'),
       depositAuth: l2Contract('d'),
-      policyId: 0,
-      tier: 0,
+      providers: [{ credentials: l2Contract('c'), ...zkpassportVerification.providers[0] }],
+      tiers: zkpassportVerification.tiers,
     },
   },
 };
 
-// The values of a bridge of `verifiedFactory` whose Portal names the DepositAuth of the factory, with a deposit limit.
-// Only such a bridge can have a limit.
-export const limitedBridge = { depositAuth: verifiedFactory.record.verification.depositAuth.address, depositLimit: '1000' };
+// The values of a bridge of `verifiedFactory` whose Portal names the DepositAuth of the factory, with a deposit limit
+// for tier 0. Only such a bridge can have a limit.
+export const limitedBridge = {
+  depositAuth: verifiedFactory.record.verification.depositAuth.address,
+  depositLimits: { '0': '1000' },
+};
 
 // A dependency on the record at `ref` in `catalog`.
 export function dependsOn(catalog: TestCatalog, pin: 'exact' | 'identity', ref: CatalogRef) {

@@ -32,6 +32,6 @@
     "decimals": 18
   },
   "verification": {
-    "depositLimit": "20000000000000000000000"
+    "depositLimits": { "0": "20000000000000000000000" }
   }
 }
