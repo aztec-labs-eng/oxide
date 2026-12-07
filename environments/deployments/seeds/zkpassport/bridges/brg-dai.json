@@ -30,5 +30,8 @@
     "name": "Oxide Dev DAI",
     "symbol": "OXDAI",
     "decimals": 18
+  },
+  "verification": {
+    "depositLimits": { "0": "20000000000000000000000" }
   }
 }

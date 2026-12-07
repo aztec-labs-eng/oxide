@@ -1,7 +1,7 @@
 # Portal module: the Portal of one bridge. The Portal owner deploys it with a call of the PortalFactory. The factory
-# fixes the Portal address from the underlying token and the caps, so the module has no mixer. The root gives the
-# address that the factory predicts and the runtime hash of the Portal, and Etherplan verifies both after the call
-# and before a consumer of the Portal signs.
+# fixes the Portal address from the underlying token, the caps and the DepositAuth, so the module has no mixer. The
+# root gives the address that the factory predicts and the runtime hash of the Portal, and Etherplan verifies both
+# after the call and before a consumer of the Portal signs.
 
 resource "external" "underlying" {
   address = var.underlyingAddress
@@ -14,13 +14,14 @@ resource "call" "deployPortal" {
   signer_role = "portalOwner"
   target = var.portalFactory
   method = "deployPortal"
-  args = [externals.underlying.address, var.l2Token, [var.txAmountCap, var.rate, var.globalLimit]]
+  args = [externals.underlying.address, var.l2Token, [var.txAmountCap, var.rate, var.globalLimit], var.depositAuth]
   owner_only = true
   abi = [
     { type = "function", name = "deployPortal", stateMutability = "nonpayable", inputs = [
       { name = "_underlying", type = "address" },
       { name = "_l2Token", type = "bytes32" },
       { name = "_caps", type = "tuple", components = [{ name = "txAmountCap", type = "uint128" }, { name = "rate", type = "uint256" }, { name = "globalLimit", type = "uint256" }] },
+      { name = "_depositAuth", type = "bytes32" },
     ], outputs = [{ name = "portal", type = "address" }] },
     { type = "function", name = "L2_TOKEN", stateMutability = "view", inputs = [], outputs = [{ name = "", type = "bytes32" }] },
   ]
@@ -61,6 +62,7 @@ resource "check" "portalState" {
   TX_AMOUNT_CAP = var.txAmountCap
   RATE = var.rate
   GLOBAL_LIMIT = var.globalLimit
+  DEPOSIT_AUTH = var.depositAuth
 }
 
 # Outputs

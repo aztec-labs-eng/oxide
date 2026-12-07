@@ -1,7 +1,6 @@
 import type { ModuleInstance, Plan } from 'etherplan';
 import { readFileSync } from 'node:fs';
 
-import { portalKindOfModule } from '../bridge/portal_binding.js';
 import { parseJson, record, requireValue } from '../lib/commands.js';
 
 type Json = Record<string, unknown>;
@@ -37,7 +36,7 @@ export function requireRootPlan(plan: Plan, inputs: Json): void {
     try {
       if (module === 'bridgeFactory' && factory.previous) {
         requireReused(resources, 'every bridge factory value is fixed, so a change needs a new bridge factory ID');
-      } else if (portalKindOfModule(module) && record(bridges[key], `evidence of bridge ${key}`).previous) {
+      } else if (module === 'portal' && record(bridges[key], `evidence of bridge ${key}`).previous) {
         requireReused(resources, 'the Portal is fixed for this bridge, so a change needs a new bridge ID');
       }
     } catch (error) {

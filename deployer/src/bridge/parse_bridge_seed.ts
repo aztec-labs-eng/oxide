@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
+import { exactRecord, parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
 import { environmentName } from '../lib/environment.js';
 import { seedName } from '../lib/seed_name.js';
 import { sha256 } from '../lib/s3_catalog_store.js';
@@ -11,8 +11,9 @@ const address = /^0x[a-fA-F0-9]{40}$/;
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;
 const decimal = /^(0|[1-9][0-9]*)$/;
 
-// The fields of every bridge seed.
-type CommonSeed = {
+// The deployment inputs of a bridge: the values that the Portal binds. The catalog publishes them, and their hash is
+// fixed for the bridge.
+export type BridgeSeed = {
   underlyingAddress: string;
   underlyingCodeHash: string;
   // The bridge factory whose TeeRegistry and refund verifiers the Portal binds, and whose TeeRegistry the token trusts.
@@ -23,53 +24,13 @@ type CommonSeed = {
   rollupVersion: string;
   // The largest amount of one deposit or withdrawal. It is also the L2 token's largest note.
   txAmountCap: string;
-};
-
-// A bridge whose Portal comes from the PortalFactory of its bridge factory. The Portal caps also have the rate at which
-// the limit refills, and the limit.
-export type PlainBridgeSeed = CommonSeed & { rate: string; globalLimit: string } & Partial<GadgetFields>;
-
-// A bridge whose Portal takes a deposit only after an authorization from its DepositAuth on the L2. Its Portal comes from
-// the VerifiedPortalFactory of its bridge factory, on the TeeRegistry and the refund verifiers of that bridge factory.
-export type VerifiedBridgeSeed = CommonSeed & { verification: VerificationSeed };
-
-export type BridgeSeed = PlainBridgeSeed | VerifiedBridgeSeed;
-
-// The L2 contracts of a verified bridge. The bridge run deploys a ZkPassportCredentials contract with one policy, and a
-// DepositAuth contract with one tier: a credential of that policy. The tier's limit at the Portal is the largest amount
-// of one authorization.
-export type VerificationSeed = {
-  // The proofs that the ZkPassportCredentials contract accepts.
-  service: {
-    // The hostname that the wallet's zkPassport requests come from, in lowercase, such as zk.money.
-    domain: string;
-    // Also accept proofs of zkPassport's mock documents. Only a test environment sets it.
-    devMode: boolean;
-  };
-  policy: {
-    // How long a credential lasts, in seconds.
-    duration: string;
-    // The rule of one account per passport.
-    enforceUniqueness: boolean;
-    // How long a passport stays with one account, in seconds. 0 never ends.
-    bindingPeriod: string;
-    // Policies that share the namespace and the binding period share the rule of one account per passport.
-    identityNamespace: string;
-    // ISO alpha-3 codes of the countries whose passports get no credential, in ascending order.
-    excludedCountries: string[];
-  };
-  depositLimit: string;
-};
-
-export function isVerifiedSeed(seed: BridgeSeed): seed is VerifiedBridgeSeed {
-  return 'verification' in seed;
-}
-
-// The seed of a bridge whose Portal comes from its bridge factory's PortalFactory, or an error.
-export function plainSeed(seed: BridgeSeed, what = 'bridge'): PlainBridgeSeed {
-  requireValue(!isVerifiedSeed(seed), `${what} is a verified bridge`);
-  return seed;
-}
+  // The rate at which the deposit limit of the Portal refills, and the limit.
+  rate: string;
+  globalLimit: string;
+  // "none": the Portal names no DepositAuth. Omitted: the Portal names the DepositAuth of its bridge factory, or none
+  // when the bridge factory has no L2 contracts.
+  depositAuth?: 'none';
+} & Partial<GadgetFields>;
 
 // The fields of a seed from before the split that configured the gadgets of the bridge: the withdrawal executors, their
 // subsidies and the FPC funder. zk.money deploys the gadgets now, and Oxide does not read these fields. A seed keeps
@@ -82,9 +43,14 @@ type GadgetFields = {
 };
 
 export type BridgeToken = { name: string; symbol: string; decimals: number };
+// The limit of one authorization at the Portal for each tier of the DepositAuth of the bridge factory, keyed by tier
+// ID. The root sets them on the DepositAuth. The published seed does not contain them, so a bridge can get a limit
+// after its first run and keep its Portal.
+export type BridgeVerification = { depositLimits: Record<string, string> };
 export type BridgeSeedDocument = {
   deployment: BridgeSeed;
   token: BridgeToken;
+  verification?: BridgeVerification;
 };
 // The seed file of a bridge: its seed document without the bridge factory.
 export type BridgeSeedFile = Omit<BridgeSeedDocument, 'deployment'> & {
@@ -99,12 +65,12 @@ const seedFields: readonly string[] = [
   'txAmountCap',
   'rate',
   'globalLimit',
-  'verification',
+  'depositAuth',
   'withdrawalSubsidyEnabled',
   'withdrawalPriceFeedAddress',
   'withdrawalPriceFeedCodeHash',
   'withdrawalFee',
-] satisfies (keyof PlainBridgeSeed | keyof VerifiedBridgeSeed)[];
+] satisfies (keyof BridgeSeed)[];
 
 export type PinnedContract = { address: string; codeHash: string };
 
@@ -143,61 +109,12 @@ function gadgetFields(seed: Record<string, unknown>): Partial<GadgetFields> {
   };
 }
 
-const u64 = 2n ** 64n;
 const u128 = 2n ** 128n;
 
-function boundedDecimal(value: unknown, name: string, limit: bigint, nonzero = true): string {
+export function boundedDecimal(value: unknown, name: string, limit: bigint, nonzero = true): string {
   const text = stringField(value, name, decimal);
   requireValue(BigInt(text) < limit && (!nonzero || BigInt(text) > 0n), `${name} is out of range`);
   return text;
-}
-
-// A hostname in lowercase. The zkPassport SDK lowercases the hostname that it binds a proof to.
-const hostname = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
-
-function parseVerification(value: unknown): VerificationSeed {
-  const verification = record(value, 'verification');
-  const verificationFields = ['service', 'policy', 'depositLimit'];
-  requireValue(
-    Object.keys(verification).length === verificationFields.length &&
-      verificationFields.every(field => field in verification),
-    `verification must contain ${verificationFields.join(', ')}`,
-  );
-  const service = record(verification.service, 'verification.service');
-  requireValue(
-    Object.keys(service).length === 2 && 'domain' in service && 'devMode' in service,
-    'verification.service must contain domain and devMode',
-  );
-  requireValue(typeof service.devMode === 'boolean', 'invalid verification.service.devMode');
-  const policy = record(verification.policy, 'verification.policy');
-  const fields = ['duration', 'enforceUniqueness', 'bindingPeriod', 'identityNamespace', 'excludedCountries'];
-  requireValue(
-    Object.keys(policy).length === fields.length && fields.every(field => field in policy),
-    `verification.policy must contain ${fields.join(', ')}`,
-  );
-  requireValue(typeof policy.enforceUniqueness === 'boolean', 'invalid verification.policy.enforceUniqueness');
-  const countries = policy.excludedCountries;
-  requireValue(
-    Array.isArray(countries) &&
-      countries.length > 0 &&
-      countries.length <= 16 &&
-      countries.every((code, index) => /^[A-Z]{3}$/.test(String(code)) && (index === 0 || countries[index - 1] < code)),
-    'verification.policy.excludedCountries must be 1 to 16 ISO alpha-3 codes in ascending order',
-  );
-  return {
-    service: {
-      domain: stringField(service.domain, 'verification.service.domain', hostname),
-      devMode: service.devMode as boolean,
-    },
-    policy: {
-      duration: boundedDecimal(policy.duration, 'verification.policy.duration', u64),
-      enforceUniqueness: policy.enforceUniqueness as boolean,
-      bindingPeriod: boundedDecimal(policy.bindingPeriod, 'verification.policy.bindingPeriod', u64, false),
-      identityNamespace: stringField(policy.identityNamespace, 'verification.policy.identityNamespace', decimal),
-      excludedCountries: countries as string[],
-    },
-    depositLimit: boundedDecimal(verification.depositLimit, 'verification.depositLimit', u128),
-  };
 }
 
 export function parseSeed(value: unknown): BridgeSeed {
@@ -208,36 +125,50 @@ export function parseSeed(value: unknown): BridgeSeed {
   requireValue(unknown.length === 0, `bridge seed has fields it must not carry: ${unknown.join(', ')}`);
   const txAmountCap = stringField(seed.txAmountCap, 'txAmountCap', decimal);
   requireValue(BigInt(txAmountCap) > 0n && BigInt(txAmountCap) < u128, 'txAmountCap must be a nonzero uint128');
-  const common: CommonSeed = {
+  requireValue(seed.depositAuth === undefined || seed.depositAuth === 'none', 'depositAuth must be "none" or absent');
+  return {
     underlyingAddress: stringField(seed.underlyingAddress, 'underlyingAddress', address),
     underlyingCodeHash: stringField(seed.underlyingCodeHash, 'underlyingCodeHash', bytes32),
     bridgeFactory: parseUnitId('bridgeFactory', seed.bridgeFactory, 'bridgeFactory'),
     rollupVersion: stringField(seed.rollupVersion, 'rollupVersion', decimal),
     txAmountCap,
-  };
-  if (seed.verification !== undefined) {
-    const plainFields = Object.keys(seed).filter(key => !['verification', ...Object.keys(common)].includes(key));
-    requireValue(plainFields.length === 0, `a verified bridge seed must not carry: ${plainFields.join(', ')}`);
-    return { ...common, verification: parseVerification(seed.verification) };
-  }
-  return {
-    ...common,
     rate: stringField(seed.rate, 'rate', decimal),
     globalLimit: stringField(seed.globalLimit, 'globalLimit', decimal),
+    ...(seed.depositAuth === undefined ? {} : { depositAuth: 'none' as const }),
     ...gadgetFields(seed),
   };
 }
 
-// A seed document has a deployment and its L2 token, and no other section but its policies. Oxide reads no policy: a
-// document from before Oxide dropped the ProverSubsidy has them, and one from before the split has more, which
-// zk.money reads. zk.money keeps the ClaimFPC of a bridge in its own seed, so a document with a `claimFpc` section is
-// not valid.
+function parseBridgeVerification(value: unknown): BridgeVerification {
+  const verification = exactRecord(value, 'verification', ['depositLimits']);
+  return { depositLimits: parseDepositLimits(verification.depositLimits, 'verification.depositLimits') };
+}
+
+// Deposit limits keyed by tier ID, as DepositAuth.set_limit takes them: a u32 tier ID and a nonzero u128 limit for each
+// tier, and at least one tier.
+export function parseDepositLimits(value: unknown, name: string): Record<string, string> {
+  const limits = record(value, name);
+  requireValue(Object.keys(limits).length > 0, `${name} must have a limit`);
+  return Object.fromEntries(
+    Object.entries(limits).map(([tier, limit]) => {
+      requireValue(decimal.test(tier) && BigInt(tier) < 2n ** 32n, `invalid tier ${tier} in ${name}`);
+      return [tier, boundedDecimal(limit, `${name}.${tier}`, u128)];
+    }),
+  );
+}
+
+// A seed document has a deployment and its L2 token, and can have the deposit limits of its Portal. It has no other
+// section but its policies. Oxide reads no policy: a document from before Oxide dropped the ProverSubsidy has them,
+// and one from before the split has more, which zk.money reads. zk.money keeps the ClaimFPC of a bridge in its own
+// seed, so a document with a `claimFpc` section is not valid.
 export function parseSeedDocument(value: unknown): BridgeSeedDocument {
   const document = record(value, 'bridge seed document');
-  const unknown = Object.keys(document).filter(section => !['deployment', 'policies', 'token'].includes(section));
+  const unknown = Object.keys(document).filter(
+    section => !['deployment', 'policies', 'token', 'verification'].includes(section),
+  );
   requireValue(
     unknown.length === 0 && ['deployment', 'token'].every(section => section in document),
-    'bridge seed document must contain deployment and token, and can contain policies',
+    'bridge seed document must contain deployment and token, and can contain policies and verification',
   );
   const token = record(document.token, 'bridge token');
   requireValue(
@@ -258,9 +189,12 @@ export function parseSeedDocument(value: unknown): BridgeSeedDocument {
     Number.isInteger(token.decimals) && (token.decimals as number) >= 0 && (token.decimals as number) <= 255,
     'bridge token decimals must be an integer from 0 to 255',
   );
+  const deployment = parseSeed(document.deployment);
+  const verification = document.verification === undefined ? undefined : parseBridgeVerification(document.verification);
   return {
-    deployment: parseSeed(document.deployment),
+    deployment,
     token: { name, symbol, decimals: token.decimals as number },
+    ...(verification === undefined ? {} : { verification }),
   };
 }
 

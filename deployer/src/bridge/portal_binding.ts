@@ -6,7 +6,7 @@ import { address, bytes32, parseJson, record, requireValue, root, run, stringFie
 import { l1Rpc } from '../lib/l2.js';
 import { etherplanMixer } from '../lib/unit_id.js';
 import type { DeploymentProof } from '../lib/unit_result.js';
-import { type BridgeSeed, type BridgeSeedDocument, isVerifiedSeed, plainSeed } from './parse_bridge_seed.js';
+import type { BridgeSeed, BridgeSeedDocument } from './parse_bridge_seed.js';
 
 // The contracts of the bridge factory that a Portal binds.
 type Factory = {
@@ -17,52 +17,72 @@ type Factory = {
   frozenDepositsVerifier: string;
   unprocessedDepositVerifier: string;
 };
-type Caps = { txAmountCap: string; rate: string; globalLimit: string };
-type PlainTerms = { portalFactory: string; underlying: string } & Caps;
-type VerifiedTerms = { portalFactory: string; underlying: string; txAmountCap: string; depositAuth: string };
-// The terms of a Portal of a PortalFactory, with its caps, or of a Portal of a VerifiedPortalFactory, with its cap and
-// its DepositAuth.
-export type PortalTerms = PlainTerms | VerifiedTerms;
+
+// The parameters of a Portal that its bridge sets, in the order of the Portal constructor. The PortalFactory takes the
+// parameters with `caps` in its PortalCaps tuple, and each other one after the tuple, in deployPortal,
+// predictPortalAddress and the PortalDeployed event. `getter` is the Portal getter that holds the parameter. The
+// portal module of the root takes each parameter as a variable with the same name. The address of a Portal commits to
+// each parameter.
+const parameters = [
+  { name: 'txAmountCap', type: 'uint128', caps: true, getter: 'TX_AMOUNT_CAP' },
+  { name: 'rate', type: 'uint256', caps: true, getter: 'RATE' },
+  { name: 'globalLimit', type: 'uint256', caps: true, getter: 'GLOBAL_LIMIT' },
+  // The DepositAuth on the L2 that the Portal takes authorizations from, or zero for none.
+  { name: 'depositAuth', type: 'bytes32', caps: false, getter: 'DEPOSIT_AUTH' },
+] as const;
+type Parameter = (typeof parameters)[number];
+const caps = parameters.filter(parameter => parameter.caps);
+const afterCaps = parameters.filter(parameter => !parameter.caps);
+
+export type PortalParameters = Record<Parameter['name'], string>;
+// The terms of a Portal: the PortalFactory that deploys it, its underlying token and its parameters.
+export type PortalTerms = { portalFactory: string; underlying: string } & PortalParameters;
 export type PortalBinding = PortalTerms & { portal: string; l2Token: string };
-// The root binding of a bridge: its predicted Portal with the runtime hash, its L2 token, and the DepositAuth of a
-// verified bridge.
-type RootBinding = { portal: string; portalCodeHash: string; l2Token: string; depositAuth?: string };
+// The root binding of a bridge: its predicted Portal with the runtime hash, and its L2 token.
+type RootBinding = { portal: string; portalCodeHash: string; l2Token: string };
 
-// The two kinds of Portal. A plain Portal comes from the PortalFactory of the bridge factory and has caps. A verified
-// Portal comes from the VerifiedPortalFactory of the bridge factory, has a cap, and takes a deposit only after an
-// authorization from its DepositAuth on the L2. A kind gives only what differs between them, so the bridge flow is
-// the same for both.
-export type PortalKind = {
-  // The root modules of a bridge of this kind: the module of its Portal, and the module of its periphery.
-  readonly portalModule: 'portal' | 'verifiedPortal';
-  readonly bridgeModule: 'bridge' | 'verifiedBridge';
-  // The root variable that has one field for each bridge of this kind.
-  readonly rootVariable: 'bridges' | 'verifiedBridges';
-  // The factory of this kind in the bridge factory.
-  factory(factories: { portalFactory: string; verifiedPortalFactory?: string }): string;
-  // The terms of the Portal from the seed of its bridge. A verified bridge also needs its DepositAuth.
-  terms(seed: BridgeSeed, portalFactory: string, depositAuth?: string): PortalTerms;
-  // The terms of the Portal that the root's deployPortal call creates, from the arguments of the call.
-  callTerms(portalFactory: string, args: readonly unknown[]): PortalTerms;
-  // The address and the init code hash that the factory gives for the terms, from the built Portal artifact.
-  predict(factory: Factory, terms: PortalTerms): { portal: string; initcodeHash: string };
-  // The address that the deployed factory gives for the terms.
-  livePortalAddress(terms: PortalTerms, rpc?: string): string;
-  // The getters of the Portal that hold the terms of this kind, with their expected values.
-  termGetters(terms: PortalTerms): [string, string, string][];
-  // The root variables of a bridge of this kind: the inputs of its Portal and periphery modules.
-  variables(
-    environment: string,
-    id: string,
-    document: BridgeSeedDocument,
-    binding: RootBinding,
-  ): Record<string, unknown>;
-  readonly event: Abi;
-  // Whether the decoded PortalDeployed event has the terms.
-  eventHasTerms(event: Record<string, unknown>, terms: PortalTerms): boolean;
-};
+export const noDepositAuth = `0x${'00'.repeat(32)}`;
 
-const portalEvent = [
+// The parameters of the Portal of a bridge. The Portal names the DepositAuth of its bridge factory, or none when the
+// factory has none or the bridge seed sets `"depositAuth": "none"`.
+export function portalParameters(seed: BridgeSeed, factoryDepositAuth: string | undefined): PortalParameters {
+  return {
+    txAmountCap: seed.txAmountCap,
+    rate: seed.rate,
+    globalLimit: seed.globalLimit,
+    depositAuth:
+      seed.depositAuth === 'none' || factoryDepositAuth === undefined
+        ? noDepositAuth
+        : stringField(factoryDepositAuth, 'DepositAuth', bytes32),
+  };
+}
+
+// The terms of the Portal of a bridge, from its seed and the DepositAuth of its bridge factory.
+export function portalTerms(
+  seed: BridgeSeed,
+  portalFactory: string,
+  factoryDepositAuth: string | undefined,
+): PortalTerms {
+  return { portalFactory, underlying: seed.underlyingAddress, ...portalParameters(seed, factoryDepositAuth) };
+}
+
+// The terms of the Portal that the root's deployPortal call creates, from the arguments of the call:
+// (underlying, l2Token, caps, ...the parameters after the caps).
+export function portalCallTerms(portalFactory: string, args: readonly unknown[]): PortalTerms {
+  const tuple = args[2] as unknown[];
+  return {
+    portalFactory,
+    underlying: String(args[0]),
+    ...(Object.fromEntries([
+      ...caps.map((parameter, index) => [parameter.name, String(tuple[index])]),
+      ...afterCaps.map((parameter, index) => [parameter.name, String(args[3 + index])]),
+    ]) as PortalParameters),
+  };
+}
+
+const abiValue = (parameter: Parameter, value: string) => (parameter.type === 'bytes32' ? value : BigInt(value));
+
+const portalEvent: Abi = [
   {
     type: 'event',
     name: 'PortalDeployed',
@@ -70,35 +90,14 @@ const portalEvent = [
       { name: 'portal', type: 'address', indexed: true },
       { name: 'underlying', type: 'address', indexed: true },
       { name: 'l2Token', type: 'bytes32', indexed: false },
-      {
-        name: 'caps',
-        type: 'tuple',
-        indexed: false,
-        components: [
-          { name: 'txAmountCap', type: 'uint128' },
-          { name: 'rate', type: 'uint256' },
-          { name: 'globalLimit', type: 'uint256' },
-        ],
-      },
+      { name: 'caps', type: 'tuple', indexed: false, components: caps.map(({ name, type }) => ({ name, type })) },
+      ...afterCaps.map(({ name, type }) => ({ name, type, indexed: false })),
     ],
   },
-] as const;
+];
 
-const verifiedPortalEvent = [
-  {
-    type: 'event',
-    name: 'PortalDeployed',
-    inputs: [
-      { name: 'portal', type: 'address', indexed: true },
-      { name: 'underlying', type: 'address', indexed: true },
-      { name: 'l2Token', type: 'bytes32', indexed: false },
-      { name: 'txAmountCap', type: 'uint128', indexed: false },
-      { name: 'depositAuth', type: 'bytes32', indexed: false },
-    ],
-  },
-] as const;
-
-function initcode(name: 'OxidePortal' | 'VerifiedOxidePortal', args: unknown[]): Hex {
+function initcode(args: unknown[]): Hex {
+  const name = 'OxidePortal';
   const file = path.join(root, `dist/l1_contracts/artifacts/${name}.sol/${name}.json`);
   const artifact = record(parseJson(readFileSync(file), file), file);
   const bytecode = record(artifact.bytecode, `${name} bytecode`);
@@ -114,13 +113,26 @@ function initcode(name: 'OxidePortal' | 'VerifiedOxidePortal', args: unknown[]):
   });
 }
 
-// Both factories use a zero salt. The L2 token is read during creation, so it does not change the address. Etherplan
-// owns the factory addresses; this calculation only follows the CREATE2 of the factory.
-function create2(factory: string, code: Hex) {
+// The address and the init code hash that the factory gives for the terms, from the built Portal artifact. The factory
+// uses a zero salt. The L2 token is read during creation, so it does not change the address. Etherplan owns the factory
+// address; this calculation only follows the CREATE2 of the factory.
+export function predictPortal(factory: Factory, terms: PortalTerms): { portal: string; initcodeHash: string } {
+  const code = initcode([
+    factory.teeRegistry,
+    terms.underlying,
+    factory.registryAddress,
+    BigInt(factory.rollupVersion),
+    {
+      frozenNotes: factory.frozenNotesVerifier,
+      frozenDeposits: factory.frozenDepositsVerifier,
+      unprocessedDeposit: factory.unprocessedDepositVerifier,
+    },
+    ...parameters.map(parameter => abiValue(parameter, terms[parameter.name])),
+  ]);
   return {
     portal: getContractAddress({
       opcode: 'CREATE2',
-      from: factory as Hex,
+      from: terms.portalFactory as Hex,
       salt: `0x${'00'.repeat(32)}`,
       bytecode: code,
     }),
@@ -128,37 +140,40 @@ function create2(factory: string, code: Hex) {
   };
 }
 
-// The address that a deployed factory's predictPortalAddress gives.
-function livePrediction(factory: string, signature: string, args: string[], rpc: string): string {
-  const result = run('cast', ['call', factory, signature, ...args, '--rpc-url', rpc]).stdout.trim();
-  requireValue(address.test(result), `the factory ${factory} returned an invalid Portal: ${result}`);
+// The address that the deployed factory's predictPortalAddress gives for the terms.
+export function livePortalAddress(terms: PortalTerms, rpc = l1Rpc()): string {
+  const types = ['address', `(${caps.map(parameter => parameter.type).join(',')})`, ...afterCaps.map(item => item.type)];
+  const result = run('cast', [
+    'call',
+    terms.portalFactory,
+    `predictPortalAddress(${types.join(',')})(address)`,
+    terms.underlying,
+    `(${caps.map(parameter => terms[parameter.name]).join(',')})`,
+    ...afterCaps.map(parameter => terms[parameter.name]),
+    '--rpc-url',
+    rpc,
+  ]).stdout.trim();
+  requireValue(address.test(result), `the factory ${terms.portalFactory} returned an invalid Portal: ${result}`);
   return result;
 }
 
-// The plain Portal and the verified Portal take the same first constructor arguments.
-const commonArgs = (factory: Factory, terms: PortalTerms) => [
-  factory.teeRegistry,
-  terms.underlying,
-  factory.registryAddress,
-  BigInt(factory.rollupVersion),
-  {
-    frozenNotes: factory.frozenNotesVerifier,
-    frozenDeposits: factory.frozenDepositsVerifier,
-    unprocessedDeposit: factory.unprocessedDepositVerifier,
-  },
-];
+// The getter of each parameter of the Portal, with its expected value.
+export function portalTermGetters(terms: PortalTerms): [string, string, string][] {
+  return parameters.map(parameter => [
+    `${parameter.getter}()(${parameter.type})`,
+    terms[parameter.name],
+    `Portal ${parameter.name}`,
+  ]);
+}
 
-const plainTerms = (terms: PortalTerms): PlainTerms => {
-  requireValue(!('depositAuth' in terms), 'the terms are of a verified Portal');
-  return terms;
-};
-const verifiedTerms = (terms: PortalTerms): VerifiedTerms => {
-  requireValue('depositAuth' in terms, 'the terms are of a plain Portal');
-  return terms;
-};
-
-// The root variables that both kinds give.
-function commonVariables(environment: string, id: string, document: BridgeSeedDocument, binding: RootBinding) {
+// The root variables of a bridge: the inputs of its Portal and periphery modules.
+export function portalVariables(
+  environment: string,
+  id: string,
+  document: BridgeSeedDocument,
+  binding: RootBinding,
+  factoryDepositAuth: string | undefined,
+): Record<string, unknown> {
   return {
     mixer: etherplanMixer(environment, 'bridge', id),
     underlyingAddress: document.deployment.underlyingAddress,
@@ -166,157 +181,22 @@ function commonVariables(environment: string, id: string, document: BridgeSeedDo
     portal: binding.portal,
     portalCodeHash: binding.portalCodeHash,
     l2Token: binding.l2Token,
-    txAmountCap: document.deployment.txAmountCap,
+    ...portalParameters(document.deployment, factoryDepositAuth),
   };
 }
 
-export const plainPortalKind: PortalKind = {
-  portalModule: 'portal',
-  bridgeModule: 'bridge',
-  rootVariable: 'bridges',
-  factory: factories => factories.portalFactory,
-  terms: (seed, portalFactory) => {
-    const { underlyingAddress, txAmountCap, rate, globalLimit } = plainSeed(seed);
-    return { portalFactory, underlying: underlyingAddress, txAmountCap, rate, globalLimit };
-  },
-  callTerms: (portalFactory, args) => {
-    const caps = args[2] as unknown[];
-    return {
-      portalFactory,
-      underlying: String(args[0]),
-      txAmountCap: String(caps[0]),
-      rate: String(caps[1]),
-      globalLimit: String(caps[2]),
-    };
-  },
-  predict: (factory, value) => {
-    const terms = plainTerms(value);
-    return create2(
-      terms.portalFactory,
-      initcode('OxidePortal', [
-        ...commonArgs(factory, terms),
-        BigInt(terms.txAmountCap),
-        BigInt(terms.rate),
-        BigInt(terms.globalLimit),
-      ]),
-    );
-  },
-  livePortalAddress: (value, rpc = l1Rpc()) => {
-    const terms = plainTerms(value);
-    return livePrediction(
-      terms.portalFactory,
-      'predictPortalAddress(address,(uint128,uint256,uint256))(address)',
-      [terms.underlying, `(${terms.txAmountCap},${terms.rate},${terms.globalLimit})`],
-      rpc,
-    );
-  },
-  termGetters: value => {
-    const terms = plainTerms(value);
-    return [
-      ['RATE()(uint256)', terms.rate, 'Portal rate'],
-      ['GLOBAL_LIMIT()(uint256)', terms.globalLimit, 'Portal global limit'],
-    ];
-  },
-  variables: (environment, id, document, binding) => {
-    const seed = plainSeed(document.deployment, `bridge ${id}`);
-    return { ...commonVariables(environment, id, document, binding), rate: seed.rate, globalLimit: seed.globalLimit };
-  },
-  event: portalEvent,
-  eventHasTerms: (event, value) => {
-    const terms = plainTerms(value);
-    const caps = event.caps as Record<string, bigint> | undefined;
-    return (
-      caps !== undefined &&
-      caps.txAmountCap === BigInt(terms.txAmountCap) &&
-      caps.rate === BigInt(terms.rate) &&
-      caps.globalLimit === BigInt(terms.globalLimit)
-    );
-  },
-};
-
-export const verifiedPortalKind: PortalKind = {
-  portalModule: 'verifiedPortal',
-  bridgeModule: 'verifiedBridge',
-  rootVariable: 'verifiedBridges',
-  factory: factories => {
-    requireValue(factories.verifiedPortalFactory, 'the root has no VerifiedPortalFactory');
-    return factories.verifiedPortalFactory;
-  },
-  terms: (seed, portalFactory, depositAuth) => {
-    requireValue(isVerifiedSeed(seed), 'the bridge is not a verified bridge');
-    requireValue(depositAuth, 'a verified Portal needs its DepositAuth');
-    return {
-      portalFactory,
-      underlying: seed.underlyingAddress,
-      txAmountCap: seed.txAmountCap,
-      depositAuth: stringField(depositAuth, 'DepositAuth', bytes32),
-    };
-  },
-  callTerms: (portalFactory, args) => ({
-    portalFactory,
-    underlying: String(args[0]),
-    txAmountCap: String(args[2]),
-    depositAuth: stringField(String(args[3]), 'DepositAuth', bytes32),
-  }),
-  // The address commits to the DepositAuth, so a Portal for another DepositAuth has another address.
-  predict: (factory, value) => {
-    const terms = verifiedTerms(value);
-    return create2(
-      terms.portalFactory,
-      initcode('VerifiedOxidePortal', [...commonArgs(factory, terms), BigInt(terms.txAmountCap), terms.depositAuth]),
-    );
-  },
-  livePortalAddress: (value, rpc = l1Rpc()) => {
-    const terms = verifiedTerms(value);
-    return livePrediction(
-      terms.portalFactory,
-      'predictPortalAddress(address,uint128,bytes32)(address)',
-      [terms.underlying, terms.txAmountCap, terms.depositAuth],
-      rpc,
-    );
-  },
-  termGetters: value => [['DEPOSIT_AUTH()(bytes32)', verifiedTerms(value).depositAuth, 'Portal DepositAuth']],
-  variables: (environment, id, document, binding) => {
-    requireValue(isVerifiedSeed(document.deployment), `bridge ${id} is not a verified bridge`);
-    requireValue(binding.depositAuth, `verified bridge ${id} needs its DepositAuth`);
-    return { ...commonVariables(environment, id, document, binding), depositAuth: binding.depositAuth };
-  },
-  event: verifiedPortalEvent,
-  eventHasTerms: (event, value) => {
-    const terms = verifiedTerms(value);
-    return (
-      event.txAmountCap === BigInt(terms.txAmountCap) &&
-      String(event.depositAuth).toLowerCase() === terms.depositAuth.toLowerCase()
-    );
-  },
-};
-
-export const portalKinds = [plainPortalKind, verifiedPortalKind] as const;
-
-export function portalKindOf(seed: BridgeSeed): PortalKind {
-  return isVerifiedSeed(seed) ? verifiedPortalKind : plainPortalKind;
-}
-
-// The kind of the Portal that a root module deploys, or undefined for a module that deploys no Portal.
-export function portalKindOfModule(module: unknown): PortalKind | undefined {
-  return portalKinds.find(kind => kind.portalModule === module);
-}
-
-const kindOfTerms = (terms: PortalTerms): PortalKind => ('depositAuth' in terms ? verifiedPortalKind : plainPortalKind);
-
 // A checked getter establishes the live binding. The factory's event additionally proves the creation provenance
-// that bridge records have always required. A receipt cannot substitute another token, underlying or cap.
+// that bridge records have always required. A receipt cannot substitute another token, underlying or parameter.
 export function requirePortalCreation(value: unknown, expected: PortalBinding, codeHash: string): DeploymentProof {
   const receipt = record(value, 'Portal creation receipt');
   requireValue(['0x1', '1', 1].includes(receipt.status as string | number), 'Portal creation transaction failed');
   requireValue(Array.isArray(receipt.logs), 'Portal creation receipt has no logs');
-  const kind = kindOfTerms(expected);
   const events = receipt.logs.flatMap(value => {
     const log = record(value, 'Portal creation log');
     if (String(log.address).toLowerCase() !== expected.portalFactory.toLowerCase()) return [];
     try {
       const { args } = decodeEventLog({
-        abi: kind.event,
+        abi: portalEvent,
         data: log.data as Hex,
         topics: log.topics as [Hex, ...Hex[]],
       }) as unknown as { args: Record<string, unknown> };
@@ -327,11 +207,15 @@ export function requirePortalCreation(value: unknown, expected: PortalBinding, c
   });
   requireValue(events.length === 1, 'PortalFactory receipt has no single PortalDeployed event for the Portal');
   const event = events[0]!;
+  const eventCaps = record(event.caps, 'PortalDeployed caps');
+  const same = (actual: unknown, wanted: string) => String(actual).toLowerCase() === wanted.toLowerCase();
   requireValue(
-    String(event.underlying).toLowerCase() === expected.underlying.toLowerCase() &&
-      String(event.l2Token).toLowerCase() === expected.l2Token.toLowerCase() &&
-      kind.eventHasTerms(event, expected),
-    'PortalDeployed event has another underlying, token or caps',
+    same(event.underlying, expected.underlying) &&
+      same(event.l2Token, expected.l2Token) &&
+      parameters.every(parameter =>
+        same((parameter.caps ? eventCaps : event)[parameter.name], expected[parameter.name]),
+      ),
+    'PortalDeployed event has another underlying, token or parameter',
   );
   const block = stringField(receipt.blockNumber, 'Portal creation block', /^(?:0x[0-9a-fA-F]+|[1-9][0-9]*)$/);
   requireValue(BigInt(block) > 0n, 'invalid Portal creation block');

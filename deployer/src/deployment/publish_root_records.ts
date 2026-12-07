@@ -2,11 +2,10 @@ import type { Plan } from 'etherplan';
 import path from 'node:path';
 
 import { bridgeFacts, publishBridgeFacts, readBridge, unchangedBridge } from '../bridge/bridge_receipt.js';
-import { isVerifiedSeed, readSeedDocument } from '../bridge/parse_bridge_seed.js';
-import { portalKindOf, verifyPortalCreation } from '../bridge/portal_binding.js';
+import { readSeedDocument } from '../bridge/parse_bridge_seed.js';
+import { portalTerms, verifyPortalCreation } from '../bridge/portal_binding.js';
 import { l2TokenArtifactRef, publishL2TokenArtifact } from '../bridge/publish_l2_token_artifact.js';
 import { bridgeSeedRef, publishBridgeSeed } from '../bridge/publish_seed.js';
-import { parseVerificationDeployment } from '../bridge/verification.js';
 import {
   bridgeFactoryFacts,
   bridgeFactorySeedRef,
@@ -31,7 +30,7 @@ import { l1Rpc } from '../lib/l2.js';
 import { type CatalogRef, fileSha256 } from '../lib/s3_catalog_store.js';
 import { s3Store } from '../lib/unit_record.js';
 import { liveDeploymentProof, recordedDeploymentProof, unitResource } from '../lib/unit_result.js';
-import { rootSelection, verifiedPortalFactoryKey } from './prepare_root_inputs.js';
+import { rootSelection } from './prepare_root_inputs.js';
 import { readRootState, requireRootResult, unitResult } from './root_result.js';
 
 // publish_root_records ROOT_INPUTS_JSON ROOT_PLAN_JSON OUTPUT_DIR RELEASES_BUCKET: publishes the record
@@ -103,11 +102,10 @@ export async function publishRootRecords(args: string[]): Promise<void> {
     const bridge = evidence('bridges', key);
     const binding = record(evidence('externalBindings', 'bridges')[key], `Portal binding of ${key}`);
     const seed = readSeedDocument(environment, id, selection.factoryId).deployment;
-    // A verified bridge has its Portal in a verifiedPortal module and its periphery in a verifiedBridge module. The
-    // VerifiedPortalFactory of the bridge factory is in the one verifiedPortalFactory module.
-    const kind = portalKindOf(seed);
-    const verified = isVerifiedSeed(seed);
-    const portalUnit = unit(kind.portalModule, key);
+    // The DepositAuth that the Portal names, as the bridge evidence keeps it, or none.
+    const depositAuth =
+      bridge.depositAuth === undefined ? undefined : stringField(bridge.depositAuth, `DepositAuth of ${key}`, bytes32);
+    const portalUnit = unit('portal', key);
     const portal = stringField(binding.portal, `Portal of ${key}`, address);
     requireValue(
       unitResource(portalUnit, 'contract', 'portal').address.toLowerCase() === portal.toLowerCase(),
@@ -126,16 +124,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       evidence: bridge,
       binding,
       txAmountCap: seed.txAmountCap,
-      unit: unit(kind.bridgeModule, key),
-      ...(verified
-        ? {
-            verifiedPortalFactory: unitResource(
-              unit('verifiedPortalFactory', verifiedPortalFactoryKey),
-              'contract',
-              'portalFactory',
-            ),
-          }
-        : {}),
+      unit: unit('bridge', key),
     };
     // A bridge with a revision is compared with it first. Its facts then come from the root result, with no proof
     // read again on the chain and no upload. The run verifies and publishes only a bridge that differs.
@@ -165,16 +154,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       rpc,
       creator,
       {
-        ...kind.terms(
-          seed,
-          kind.factory({
-            portalFactory: String(factory.portalFactory),
-            verifiedPortalFactory: inputs.verifiedPortalFactory?.address,
-          }),
-          verified
-            ? parseVerificationDeployment(bridge.verification, `verification of ${key}`).depositAuth.address
-            : undefined,
-        ),
+        ...portalTerms(seed, String(factory.portalFactory), depositAuth),
         portal,
         l2Token: stringField(binding.l2Token, `L2 token of ${key}`, bytes32),
       },
