@@ -66,12 +66,14 @@ pub contract ZkPassportCredentials {
         self.storage.service.initialize(Service { domain, dev_mode, local_registry });
     }
 
-    /// Adds a policy under the next id. Nothing changes or removes a policy.
+    /// Adds policy `policy_id`, which must be the next id. Thus a second send of the same call fails. Nothing changes
+    /// or removes a policy.
     ///
     /// `excluded` holds ISO alpha-3 country codes as 24-bit numbers, `(b0 << 16) | (b1 << 8) | b2`: strictly
     /// ascending, with zeros after the last code. It holds at least one code.
     #[external("public")]
     fn create_policy(
+        policy_id: u32,
         duration: u64,
         enforce_uniqueness: bool,
         binding_period: u64,
@@ -92,6 +94,7 @@ pub contract ZkPassportCredentials {
         let nationality_exclusion = nationality_exclusion_commitment_sorted(excluded);
 
         let id = self.storage.policy_count.read();
+        assert(policy_id == id, "policy id is not the next id");
         self.storage.policies.at(id).initialize(
             Policy { duration, enforce_uniqueness, binding_period, identity_namespace, nationality_exclusion },
         );

@@ -12,7 +12,6 @@ import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitmen
 
 import { jest } from '@jest/globals';
 
-import { PortalFactory, TX_AMOUNT_CAP } from '../test_utils/portal/portal_factory.js';
 import {
   type AuthorizedDeposit,
   VERIFIED_TIER,
@@ -21,6 +20,7 @@ import {
   deployTestDepositor,
   depositThroughTestDepositor,
 } from '../test_utils/portal/authorized_deposit.js';
+import { PortalFactory, TX_AMOUNT_CAP } from '../test_utils/portal/portal_factory.js';
 import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 
 // The rollup boot and the deploy of the portal exceed the default budget on 2-core CI runners.
@@ -139,7 +139,7 @@ describe('authorize on Aztec -> deposit on L1 -> store, spend and withdraw', () 
     ).send({ from: alice });
     await new BatchCall(wallet, [
       // eslint-disable-next-line camelcase
-      depositAuth.methods.add_tier({ credentials: credentials.address, policy_id: 0 }),
+      depositAuth.methods.add_tier(HELD_TIER, { credentials: credentials.address, policy_id: 0 }),
       depositAuth.methods.set_limit(HELD_TIER, OTHER_PORTALS[0], TX_AMOUNT_CAP),
       depositAuth.methods.set_limit(HELD_TIER, authorized.portal.portal.address, VERIFIED_TIER_LIMIT + 1n),
     ]).send({ from: alice });

@@ -19,10 +19,10 @@ use zkpassport_aztec_verifier::verify::scope_hash;
 /// Policy 0 excludes North Korea. Policy 1 excludes Iran and North Korea, and its credentials last 5 days.
 unconstrained fn setup_with_two_lists() -> (TestEnvironment, AztecAddress, AztecAddress) {
     let (mut env, credentials, admin) = setup();
-    create_policy(env, credentials, admin, PERIOD, PERIOD, NAMESPACE);
+    create_policy(env, credentials, admin, 0, PERIOD, PERIOD, NAMESPACE);
     env.call_public(
         admin,
-        ZkPassportCredentials::at(credentials).create_policy(5 * DAY, true, PERIOD, NAMESPACE, countries([IRN, PRK])),
+        ZkPassportCredentials::at(credentials).create_policy(1, 5 * DAY, true, PERIOD, NAMESPACE, countries([IRN, PRK])),
     );
     let user = env.create_light_account();
     (env, credentials, user)

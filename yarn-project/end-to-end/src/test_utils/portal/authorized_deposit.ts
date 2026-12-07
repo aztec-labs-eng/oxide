@@ -126,8 +126,10 @@ export async function deployAuthorizedDeposit(
   logger.info('Deploying the stub credentials contract and DepositAuth');
   const { contract: credentials } = await StubCredentialsContract.deploy(wallet).send({ from: owner });
   const { contract: depositAuth } = await DepositAuthContract.deploy(wallet, owner).send({ from: owner });
-  // eslint-disable-next-line camelcase
-  await depositAuth.methods.add_tier({ credentials: credentials.address, policy_id: 0 }).send({ from: owner });
+  await depositAuth.methods
+    // eslint-disable-next-line camelcase
+    .add_tier(VERIFIED_TIER, { credentials: credentials.address, policy_id: 0 })
+    .send({ from: owner });
 
   const portal = await factory.deployPortal({ depositAuth: depositAuth.address });
   const l1Portal = portal.portal.address;

@@ -4,7 +4,7 @@ mod authorization;
 mod content_hash;
 mod test;
 
-/// Turns a credential into deposit authorizations for verified portals.
+/// Turns a credential into deposit authorizations for portals.
 ///
 /// A tier names one policy of a credentials contract. Its limits give, per portal, the largest amount of one deposit
 /// that a holder of a credential for that policy can authorize. The owner can only add tiers and set a limit that is
@@ -52,12 +52,13 @@ pub contract DepositAuth {
         self.storage.owner.initialize(owner);
     }
 
-    /// Adds a tier with the next id.
+    /// Adds tier `tier_id`, which must be the next id. Thus a second send of the same call fails.
     #[external("public")]
-    fn add_tier(tier: Tier) {
+    fn add_tier(tier_id: u32, tier: Tier) {
         assert(self.msg_sender() == self.storage.owner.read(), "caller is not the owner");
         assert(!tier.credentials.is_zero(), "zero credentials address");
         let id = self.storage.tier_count.read();
+        assert(tier_id == id, "tier id is not the next id");
         self.storage.tiers.at(id).initialize(tier);
         self.storage.tier_count.write(id + 1);
     }

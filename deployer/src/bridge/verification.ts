@@ -350,6 +350,7 @@ export async function publishVerification(request: {
   const { policy } = seed;
   const createPolicy = () =>
     method(credentials, 'create_policy')(
+      verificationPolicyId,
       BigInt(policy.duration),
       policy.enforceUniqueness,
       BigInt(policy.bindingPeriod),
@@ -357,7 +358,10 @@ export async function publishVerification(request: {
       codes,
     );
   const addTier = () =>
-    method(depositAuth, 'add_tier')({ credentials: credentials.address, policy_id: verificationPolicyId });
+    method(depositAuth, 'add_tier')(verificationTier, {
+      credentials: credentials.address,
+      policy_id: verificationPolicyId,
+    });
   const setLimit = () =>
     method(depositAuth, 'set_limit')(verificationTier, EthAddress.fromString(portal), BigInt(expected.depositLimit));
 

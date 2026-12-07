@@ -189,12 +189,13 @@ pub(crate) fn countries<let N: u32>(codes: [u32; N]) -> [u32; MAX_EXCLUDED_COUNT
     list
 }
 
-/// Creates a policy that excludes North Korea, with the rule of one account per passport. Policy ids count up
-/// from 0.
+/// Creates policy `policy_id`, which excludes North Korea, with the rule of one account per passport. Policy ids count
+/// up from 0.
 pub(crate) unconstrained fn create_policy(
     env: TestEnvironment,
     credentials: AztecAddress,
     admin: AztecAddress,
+    policy_id: u32,
     duration: u64,
     binding_period: u64,
     identity_namespace: Field,
@@ -202,6 +203,7 @@ pub(crate) unconstrained fn create_policy(
     env.call_public(
         admin,
         ZkPassportCredentials::at(credentials).create_policy(
+            policy_id,
             duration,
             true,
             binding_period,
@@ -222,7 +224,7 @@ pub(crate) unconstrained fn setup_service_with_policy(
     dev_mode: bool,
 ) -> (TestEnvironment, AztecAddress, AztecAddress) {
     let (mut env, credentials, admin) = setup_service(domain, dev_mode);
-    create_policy(env, credentials, admin, PERIOD, PERIOD, NAMESPACE);
+    create_policy(env, credentials, admin, 0, PERIOD, PERIOD, NAMESPACE);
     let user = env.create_light_account();
     (env, credentials, user)
 }
