@@ -208,7 +208,15 @@ test('a bridge seed can name no DepositAuth, or set the deposit limit of its Por
   assert.equal(deploymentSeedSha256(limited), deploymentSeedSha256(original));
   const none = { ...source.deployment, depositAuth: 'none' };
   assert.equal(parseSeedDocument({ ...source, deployment: none }).deployment.depositAuth, 'none');
+  // The Portal takes at most 16 parts of the note cap in one authorized deposit.
+  const portalLimit = (16n * BigInt(source.deployment.txAmountCap)).toString();
+  const atPortalLimit = parseSeedDocument({ ...source, verification: { depositLimit: portalLimit } });
+  assert.equal(atPortalLimit.verification?.depositLimit, portalLimit);
   for (const [document, error] of [
+    [
+      { ...source, verification: { depositLimit: (BigInt(portalLimit) + 1n).toString() } },
+      /depositLimit is above 16 parts of txAmountCap/,
+    ],
     [{ ...source, deployment: { ...source.deployment, depositAuth: 'yes' } }, /depositAuth must be "none" or absent/],
     [{ ...source, deployment: none, verification: { depositLimit: '1000' } }, /"depositAuth": "none" has no verification/],
     [{ ...source, verification: { depositLimit: '0' } }, /depositLimit is out of range/],
