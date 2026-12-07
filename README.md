@@ -43,3 +43,7 @@ corepack enable
 ```
 
 obsidion-wallet reads five of the Noir packages from a committed pin. After you change one of them, re-pin it: see [`noir-projects/README.md`](noir-projects/README.md).
+
+## License
+
+MIT. See [`LICENSE`](LICENSE). Files with their own SPDX header or copyright notice keep that license.
