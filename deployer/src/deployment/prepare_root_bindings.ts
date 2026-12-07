@@ -556,7 +556,7 @@ async function publishBridgeFactoryL2(predicted: Awaited<ReturnType<typeof predi
       seed: factoryL2.seed,
       recorded: factoryL2.recorded,
     });
-    return { verification, depositLimits: await limits({ ...sender, built, verification }) };
+    return { verification, depositLimits: await limits({ ...sender, node, built, verification }) };
   });
 }
 

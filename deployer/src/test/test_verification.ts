@@ -126,10 +126,10 @@ test('the L2 contracts of a bridge factory are the instances that its ID and see
 
 // A wallet whose transactions apply all their calls or none. A second publication of an instance fails, and so do a
 // constructor of an instance that is not published and a call to a contract whose constructor has not run. `state`
-// holds what the utility functions read.
+// holds what the utility functions read, and the limit at the proposed and the checkpointed tip.
 function mockWallet(expected: VerificationDeployment, published: Set<string>) {
   const initialized = new Set<string>();
-  const state = { excluded: Array<number>(16).fill(0), tierCount: 0, limit: 0n };
+  const state = { excluded: Array<number>(16).fill(0), tierCount: 0, limit: { proposed: 0n, checkpointed: 0n } };
   const sent: string[][] = [];
   const nameOf = (address: string) => names.find(name => expected[name].address === address)!;
   const sendTx = (payload: { calls: { name: string; to: AztecAddress; args: Fr[] }[] }) => {
@@ -153,7 +153,11 @@ function mockWallet(expected: VerificationDeployment, published: Set<string>) {
     for (const call of payload.calls) {
       if (call.name === 'create_policy') state.excluded = call.args.slice(-16).map(code => Number(code.toBigInt()));
       if (call.name === 'add_tier') state.tierCount = 1;
-      if (call.name === 'set_limit') state.limit = call.args[2]!.toBigInt();
+      // The step waits until the transaction is checkpointed.
+      if (call.name === 'set_limit') {
+        const limit = call.args[2]!.toBigInt();
+        state.limit = { proposed: limit, checkpointed: limit };
+      }
     }
     return Promise.resolve({ receipt: { txHash: Fr.random() } });
   };
@@ -161,7 +165,6 @@ function mockWallet(expected: VerificationDeployment, published: Set<string>) {
     get_excluded_nationalities: () => state.excluded.map(code => new Fr(code)),
     get_tier_count: () => [new Fr(state.tierCount)],
     get_tier: () => [Fr.fromString(expected.credentials.address), new Fr(0)],
-    get_limit: () => [new Fr(state.limit)],
   };
   const wallet = {
     registerContract: () => Promise.resolve(),
@@ -176,7 +179,14 @@ function mockWallet(expected: VerificationDeployment, published: Set<string>) {
     sendTx,
     executeUtility: (call: { name: string }) => Promise.resolve({ result: results[call.name]!(), offchainEffects: [] }),
   };
-  return { wallet: wallet as never, state, sent };
+  // An Aztec node that reads the limit at each tip.
+  const node = {
+    getPublicStorageAt: (tag: unknown) => {
+      if (tag !== 'proposed' && tag !== 'checkpointed') assert.fail(`the limit is read at ${String(tag)}`);
+      return Promise.resolve(new Fr(state.limit[tag]));
+    },
+  };
+  return { wallet: wallet as never, node, state, sent };
 }
 
 test(
@@ -231,26 +241,33 @@ test(
       seed,
     );
     const portal = `0x${'5'.repeat(40)}`;
-    // The limit at the Portal on the L2, the limit of the seed, whether the Portal names the DepositAuth, and what the
-    // step sends and gives, or the error that refuses it.
+    // The limit at the Portal on the L2 at the proposed and the checkpointed tip, the limit of the seed, whether the
+    // Portal names the DepositAuth, and what the step sends and gives, or the error that refuses it.
     for (const [chain, limit, named, outcome] of [
-      [0n, '1000', true, { sent: [['set_limit']], result: '1000' }],
-      [1000n, '1000', true, { sent: [], result: '1000' }],
-      [0n, undefined, true, { sent: [], result: undefined }],
-      [7n, '1000', true, /has the limit 7 at the Portal of bridge brg-dai-zkp1, and its seed has 1000/],
-      [1000n, undefined, true, /has the limit 1000 at the Portal of bridge brg-dai-zkp1, and its seed has none/],
-      [0n, undefined, false, { sent: [], result: undefined }],
-      [0n, '1000', false, /bridge brg-dai-zkp1 has a deposit limit, and its Portal names no DepositAuth/],
+      [[0n, 0n], '1000', true, { sent: [['set_limit']], result: '1000' }],
+      [[1000n, 1000n], '1000', true, { sent: [], result: '1000' }],
+      // An earlier run sent the limit, and it is not checkpointed yet.
+      [[1000n, 0n], '1000', true, /tier 0 at the Portal of bridge brg-dai-zkp1 is not checkpointed/],
+      [[0n, 0n], undefined, true, { sent: [], result: undefined }],
+      [[7n, 7n], '1000', true, /has the limit 7 at the Portal of bridge brg-dai-zkp1, and its seed has 1000/],
+      [
+        [1000n, 1000n],
+        undefined,
+        true,
+        /has the limit 1000 at the Portal of bridge brg-dai-zkp1, and its seed has none/,
+      ],
+      [[0n, 0n], undefined, false, { sent: [], result: undefined }],
+      [[0n, 0n], '1000', false, /bridge brg-dai-zkp1 has a deposit limit, and its Portal names no DepositAuth/],
     ] as const) {
-      const { wallet, state, sent } = mockWallet(verification, new Set());
-      state.limit = chain;
+      const { wallet, node, state, sent } = mockWallet(verification, new Set());
+      state.limit = { proposed: chain[0], checkpointed: chain[1] };
       const step = publishDepositLimit({
         bridgeId: 'brg-dai-zkp1',
         portal,
         limit,
-        depositAuth: named ? { wallet, from: owner, fee: undefined, built, verification } : undefined,
+        depositAuth: named ? { wallet, node, from: owner, fee: undefined, built, verification } : undefined,
       });
-      const row = `${chain} ${limit} ${named}`;
+      const row = `${chain.join('/')} ${limit} ${named}`;
       if (outcome instanceof RegExp) await assert.rejects(step, outcome, row);
       else {
         assert.equal(await step, outcome.result, row);
