@@ -193,7 +193,7 @@ export async function runLocalBridges(args: string[]): Promise<void> {
         token: { name, symbol, decimals: 18 },
       };
       // A local bridge needs no DepositAuth, so its Portal names none.
-      const { portal } = predictPortal(addresses, portalTerms(document.deployment, addresses.portalFactory));
+      const { portal } = predictPortal(addresses, portalTerms(document.deployment, addresses.portalFactory, undefined));
       const token = await publishLockedL2Token({
         immutables: parseTokenImmutables({
           portal,
@@ -204,11 +204,13 @@ export async function runLocalBridges(args: string[]): Promise<void> {
         expectedChainId: String(info.l1ChainId),
         expectedRollup: common.rollup,
       });
-      bridges[key] = portalVariables(environment, `brg-${key}-local`, document, {
-        portal,
-        portalCodeHash: zeroHash,
-        l2Token: stringField(token.address, `${key} L2 token`, bytes32),
-      });
+      bridges[key] = portalVariables(
+        environment,
+        `brg-${key}-local`,
+        document,
+        { portal, portalCodeHash: zeroHash, l2Token: stringField(token.address, `${key} L2 token`, bytes32) },
+        undefined,
+      );
     }
     const unpinned = path.join(temporary, 'unpinned.ethpvars');
     writeFileSync(unpinned, ethpvars({ ...common, bridges }), { mode: 0o600 });

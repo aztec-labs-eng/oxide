@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { type PinnedContract, boundedDecimal, pinnedContract, seedsDirectory } from '../bridge/parse_bridge_seed.js';
-import { parseJson, record, requireValue, stringField } from '../lib/commands.js';
+import { exactRecord, parseJson, record, requireValue, stringField } from '../lib/commands.js';
 import { environmentName } from '../lib/environment.js';
 import { sha256 } from '../lib/s3_catalog_store.js';
 import { seedName } from '../lib/seed_name.js';
@@ -64,11 +64,7 @@ export type BridgeFactorySeed = {
 export type BridgeFactorySeedDocument = { deployment: BridgeFactorySeed; verification?: VerificationSeed };
 
 function teeAttestation(value: unknown): NonNullable<BridgeFactorySeed['teeAttestation']> {
-  const pins = record(value, 'teeAttestation');
-  requireValue(
-    Object.keys(pins).length === 2 && 'certManager' in pins && 'nitroValidator' in pins,
-    'teeAttestation must contain certManager and nitroValidator',
-  );
+  const pins = exactRecord(value, 'teeAttestation', ['certManager', 'nitroValidator']);
   return {
     certManager: pinnedContract(pins.certManager, 'teeAttestation.certManager'),
     nitroValidator: pinnedContract(pins.nitroValidator, 'teeAttestation.nitroValidator'),
@@ -76,8 +72,6 @@ function teeAttestation(value: unknown): NonNullable<BridgeFactorySeed['teeAttes
 }
 
 const u64 = 2n ** 64n;
-// ZkPassportCredentials.MAX_CREDENTIAL_DURATION: ten years of 365 days.
-const maxCredentialDuration = 10n * 365n * 86400n;
 
 // A hostname in lowercase. The zkPassport SDK lowercases the hostname that it binds a proof to.
 const hostname = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
@@ -89,23 +83,20 @@ function nonemptyList(value: unknown, name: string): unknown[] {
 }
 
 function parseService(value: unknown, name: string): VerificationService {
-  const service = record(value, name);
-  requireValue(
-    Object.keys(service).length === 2 && 'domain' in service && 'devMode' in service,
-    `${name} must contain domain and devMode`,
-  );
+  const service = exactRecord(value, name, ['domain', 'devMode']);
   requireValue(typeof service.devMode === 'boolean', `invalid ${name}.devMode`);
   return { domain: stringField(service.domain, `${name}.domain`, hostname), devMode: service.devMode };
 }
 
-// A policy that create_policy takes: it refuses the same values that this refuses.
+// A policy in the types that create_policy takes. create_policy checks the rules of a policy.
 function parsePolicy(value: unknown, name: string): VerificationPolicy {
-  const policy = record(value, name);
-  const fields = ['duration', 'enforceUniqueness', 'bindingPeriod', 'identityNamespace', 'excludedCountries'];
-  requireValue(
-    Object.keys(policy).length === fields.length && fields.every(field => field in policy),
-    `${name} must contain ${fields.join(', ')}`,
-  );
+  const policy = exactRecord(value, name, [
+    'duration',
+    'enforceUniqueness',
+    'bindingPeriod',
+    'identityNamespace',
+    'excludedCountries',
+  ]);
   requireValue(typeof policy.enforceUniqueness === 'boolean', `invalid ${name}.enforceUniqueness`);
   const countries = policy.excludedCountries;
   requireValue(
@@ -115,34 +106,17 @@ function parsePolicy(value: unknown, name: string): VerificationPolicy {
       countries.every((code, index) => /^[A-Z]{3}$/.test(String(code)) && (index === 0 || countries[index - 1] < code)),
     `${name}.excludedCountries must be 1 to 16 ISO alpha-3 codes in ascending order`,
   );
-  const duration = boundedDecimal(policy.duration, `${name}.duration`, maxCredentialDuration + 1n);
-  const bindingPeriod = boundedDecimal(policy.bindingPeriod, `${name}.bindingPeriod`, u64, false);
-  const identityNamespace = boundedDecimal(policy.identityNamespace, `${name}.identityNamespace`, Fr.MODULUS, false);
-  // A policy without the rule of one account per passport has no binding period and no namespace. A credential lasts
-  // at most one binding period.
-  requireValue(
-    policy.enforceUniqueness || (bindingPeriod === '0' && identityNamespace === '0'),
-    `${name} has a binding period or a namespace without the rule of one account per passport`,
-  );
-  requireValue(
-    bindingPeriod === '0' || BigInt(duration) <= BigInt(bindingPeriod),
-    `${name}.duration is above its binding period`,
-  );
   return {
-    duration,
+    duration: boundedDecimal(policy.duration, `${name}.duration`, u64, false),
     enforceUniqueness: policy.enforceUniqueness,
-    bindingPeriod,
-    identityNamespace,
+    bindingPeriod: boundedDecimal(policy.bindingPeriod, `${name}.bindingPeriod`, u64, false),
+    identityNamespace: boundedDecimal(policy.identityNamespace, `${name}.identityNamespace`, Fr.MODULUS, false),
     excludedCountries: countries as string[],
   };
 }
 
 function parseTier(value: unknown, name: string, providers: VerificationProvider[]): VerificationTier {
-  const tier = record(value, name);
-  requireValue(
-    Object.keys(tier).length === 2 && 'provider' in tier && 'policy' in tier,
-    `${name} must contain provider and policy`,
-  );
+  const tier = exactRecord(value, name, ['provider', 'policy']);
   const { provider, policy } = tier;
   requireValue(
     Number.isSafeInteger(provider) && Number.isSafeInteger(policy) && (provider as number) >= 0 && (policy as number) >= 0,
@@ -156,17 +130,9 @@ function parseTier(value: unknown, name: string, providers: VerificationProvider
 }
 
 export function parseVerificationSeed(value: unknown, name = 'verification'): VerificationSeed {
-  const verification = record(value, name);
-  requireValue(
-    Object.keys(verification).length === 2 && 'providers' in verification && 'tiers' in verification,
-    `${name} must contain providers and tiers`,
-  );
+  const verification = exactRecord(value, name, ['providers', 'tiers']);
   const providers = nonemptyList(verification.providers, `${name}.providers`).map((item, index) => {
-    const provider = record(item, `${name}.providers[${index}]`);
-    requireValue(
-      Object.keys(provider).length === 2 && 'service' in provider && 'policies' in provider,
-      `${name}.providers[${index}] must contain service and policies`,
-    );
+    const provider = exactRecord(item, `${name}.providers[${index}]`, ['service', 'policies']);
     return {
       service: parseService(provider.service, `${name}.providers[${index}].service`),
       policies: nonemptyList(provider.policies, `${name}.providers[${index}].policies`).map((policy, id) =>

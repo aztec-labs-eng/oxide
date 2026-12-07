@@ -72,7 +72,7 @@ test('a bridge factory seed names its L2, and may pin the attestation contracts'
       parseBridgeFactorySeedDocument({
         deployment: { ...seedDocument.deployment, teeAttestation: { certManager: pin('a') } },
       }),
-    /teeAttestation must contain certManager and nitroValidator/,
+    /teeAttestation must contain only certManager and nitroValidator/,
   );
 });
 
@@ -107,14 +107,9 @@ test('a bridge factory seed may give the providers, the policies and the tiers o
       policy({ excludedCountries: Array.from({ length: 17 }, (_, i) => `A${String.fromCharCode(65 + i)}A`) }),
       /1 to 16/,
     ],
-    // create_policy refuses these policies.
-    [policy({ duration: '0' }), /duration is out of range/],
-    [policy({ duration: String(10 * 365 * 86400 + 1), bindingPeriod: '0' }), /duration is out of range/],
+    [policy({ duration: (2n ** 64n).toString() }), /duration is out of range/],
     [policy({ bindingPeriod: (2n ** 64n).toString() }), /bindingPeriod is out of range/],
     [policy({ identityNamespace: Fr.MODULUS.toString() }), /identityNamespace is out of range/],
-    [policy({ duration: String(BigInt(first!.bindingPeriod) + 1n) }), /duration is above its binding period/],
-    [policy({ enforceUniqueness: false, identityNamespace: '0' }), /without the rule of one account per passport/],
-    [policy({ enforceUniqueness: false, bindingPeriod: '0' }), /without the rule of one account per passport/],
     [policy({ enforceUniqueness: 'true' }), /invalid verification.providers\[0\].policies\[0\].enforceUniqueness/],
     [policy({ extra: '1' }), /verification.providers\[0\].policies\[0\] must contain/],
     [service({ domain: 'https://zk.money' }), /invalid verification.providers\[0\].service.domain/],
@@ -125,7 +120,7 @@ test('a bridge factory seed may give the providers, the policies and the tiers o
     [tiers([{ provider: 1, policy: 0 }]), /tiers\[0\] names a policy that the providers do not have/],
     [tiers([{ provider: 0, policy: 1 }]), /tiers\[0\] names a policy that the providers do not have/],
     [tiers([{ provider: '0', policy: 0 }]), /tiers\[0\] must name a provider and a policy by their indices/],
-    [{ ...verification, depositLimit: '1000' }, /verification must contain providers and tiers/],
+    [{ ...verification, depositLimit: '1000' }, /verification must contain only providers and tiers/],
   ] as const)
     assert.throws(() => parse(value), error, JSON.stringify(value));
   // A binding period of 0 never ends.

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
+import { exactRecord, parseJson, record, requireValue, root, stringField } from '../lib/commands.js';
 import { environmentName } from '../lib/environment.js';
 import { seedName } from '../lib/seed_name.js';
 import { sha256 } from '../lib/s3_catalog_store.js';
@@ -110,8 +110,6 @@ function gadgetFields(seed: Record<string, unknown>): Partial<GadgetFields> {
 }
 
 const u128 = 2n ** 128n;
-// OxidePortal.MAX_PARTS.
-const portalMaxParts = 16n;
 
 export function boundedDecimal(value: unknown, name: string, limit: bigint, nonzero = true): string {
   const text = stringField(value, name, decimal);
@@ -142,21 +140,21 @@ export function parseSeed(value: unknown): BridgeSeed {
 }
 
 function parseBridgeVerification(value: unknown): BridgeVerification {
-  const verification = record(value, 'verification');
-  requireValue(
-    Object.keys(verification).length === 1 && 'depositLimits' in verification,
-    'verification must contain only depositLimits',
+  const verification = exactRecord(value, 'verification', ['depositLimits']);
+  return { depositLimits: parseDepositLimits(verification.depositLimits, 'verification.depositLimits') };
+}
+
+// Deposit limits keyed by tier ID, as DepositAuth.set_limit takes them: a u32 tier ID and a nonzero u128 limit for each
+// tier, and at least one tier.
+export function parseDepositLimits(value: unknown, name: string): Record<string, string> {
+  const limits = record(value, name);
+  requireValue(Object.keys(limits).length > 0, `${name} must have a limit`);
+  return Object.fromEntries(
+    Object.entries(limits).map(([tier, limit]) => {
+      requireValue(decimal.test(tier) && BigInt(tier) < 2n ** 32n, `invalid tier ${tier} in ${name}`);
+      return [tier, boundedDecimal(limit, `${name}.${tier}`, u128)];
+    }),
   );
-  const limits = record(verification.depositLimits, 'verification.depositLimits');
-  requireValue(Object.keys(limits).length > 0, 'verification.depositLimits must have a limit');
-  return {
-    depositLimits: Object.fromEntries(
-      Object.entries(limits).map(([tier, limit]) => {
-        requireValue(decimal.test(tier) && BigInt(tier) < 2n ** 32n, `invalid tier ${tier} in verification.depositLimits`);
-        return [tier, boundedDecimal(limit, `verification.depositLimits.${tier}`, u128)];
-      }),
-    ),
-  };
 }
 
 // A seed document has a deployment and its L2 token, and can have the deposit limits of its Portal. It has no other
@@ -197,14 +195,6 @@ export function parseSeedDocument(value: unknown): BridgeSeedDocument {
     verification === undefined || deployment.depositAuth === undefined,
     'a bridge seed with "depositAuth": "none" has no verification',
   );
-  // The Portal takes at most MAX_PARTS parts of the note cap in one authorized deposit. DepositAuth keeps a limit
-  // for the life of the Portal, so the seed cannot give a limit that no deposit can reach.
-  for (const [tier, limit] of Object.entries(verification?.depositLimits ?? {}))
-    requireValue(
-      BigInt(limit) <= portalMaxParts * BigInt(deployment.txAmountCap),
-      `verification.depositLimits.${tier} is above ${portalMaxParts} parts of txAmountCap, ` +
-        'the largest authorized deposit of the Portal',
-    );
   return {
     deployment,
     token: { name, symbol, decimals: token.decimals as number },

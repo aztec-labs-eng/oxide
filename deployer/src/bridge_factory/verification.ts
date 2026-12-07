@@ -24,7 +24,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { DeployerAccount } from '../bridge/deploy_l2_token.js';
 import { instanceRecord } from '../bridge/token_immutables.js';
 import type { deploymentAztecNode } from '../lib/aztec_node.js';
-import { buildRun, bytes32, noArgs, record, requireValue, root, stringField } from '../lib/commands.js';
+import { buildRun, bytes32, exactRecord, noArgs, record, requireValue, root, stringField } from '../lib/commands.js';
 import { etherplanMixer } from '../lib/unit_id.js';
 import {
   type VerificationPolicy,
@@ -183,8 +183,7 @@ export async function predictVerification(
 }
 
 function parseContract(value: unknown, name: string): VerificationContract {
-  const c = record(value, name);
-  requireValue(Object.keys(c).length === 4, `${name} has unknown fields`);
+  const c = exactRecord(value, name, ['address', 'classId', 'salt', 'initializationHash']);
   return {
     address: stringField(c.address, `${name}.address`, bytes32),
     classId: stringField(c.classId, `${name}.classId`, bytes32),
@@ -194,21 +193,11 @@ function parseContract(value: unknown, name: string): VerificationContract {
 }
 
 export function parseVerificationDeployment(value: unknown, name = 'verification'): VerificationDeployment {
-  const r = record(value, name);
-  const fields = ['owner', 'depositAuth', 'providers', 'tiers'];
-  requireValue(
-    Object.keys(r).length === fields.length && fields.every(field => field in r),
-    `${name} must contain ${fields.join(', ')}`,
-  );
+  const r = exactRecord(value, name, ['owner', 'depositAuth', 'providers', 'tiers']);
   requireValue(Array.isArray(r.providers), `${name}.providers must be a list`);
-  const providers = r.providers.map((value, index) => {
-    const provider = record(value, `${name}.providers[${index}]`);
-    requireValue(
-      Object.keys(provider).length === 3 && 'credentials' in provider,
-      `${name}.providers[${index}] must contain credentials, service and policies`,
-    );
-    return provider;
-  });
+  const providers = r.providers.map((value, index) =>
+    exactRecord(value, `${name}.providers[${index}]`, ['credentials', 'service', 'policies']),
+  );
   // The service, the policies and the tiers have the rules of the seed.
   const seed = parseVerificationSeed(
     { providers: providers.map(({ service, policies }) => ({ service, policies })), tiers: r.tiers },

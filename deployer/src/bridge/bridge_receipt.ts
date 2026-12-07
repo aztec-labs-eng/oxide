@@ -38,7 +38,13 @@ import {
   deploymentProof,
   unitResource,
 } from '../lib/unit_result.js';
-import { type BridgeSeed, deploymentSeedBytes, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
+import {
+  type BridgeSeed,
+  deploymentSeedBytes,
+  parseDepositLimits,
+  parseSeed,
+  readSeedDocument,
+} from './parse_bridge_seed.js';
 import { noDepositAuth, portalParameters } from './portal_binding.js';
 import { type TokenImmutables, parseTokenImmutables } from './token_immutables.js';
 
@@ -271,17 +277,6 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
     },
     ...(r.depositLimits === undefined ? {} : { depositLimits: parseDepositLimits(r.depositLimits, 'depositLimits') }),
   };
-}
-
-// Deposit limits keyed by tier ID: a nonzero decimal limit for each tier, and at least one tier.
-export function parseDepositLimits(value: unknown, name: string): Record<string, string> {
-  const limits = record(value, name);
-  requireValue(Object.keys(limits).length > 0, `${name} must have a limit`);
-  for (const [tier, limit] of Object.entries(limits)) {
-    requireValue(decimal.test(tier), `invalid tier ${tier} in ${name}`);
-    stringField(limit, `${name}.${tier}`, /^[1-9][0-9]*$/);
-  }
-  return limits as Record<string, string>;
 }
 
 export function parseBridgeFacts(value: unknown): BridgeFacts {

@@ -58,7 +58,11 @@ export function portalParameters(seed: BridgeSeed, factoryDepositAuth: string | 
 }
 
 // The terms of the Portal of a bridge, from its seed and the DepositAuth of its bridge factory.
-export function portalTerms(seed: BridgeSeed, portalFactory: string, factoryDepositAuth?: string): PortalTerms {
+export function portalTerms(
+  seed: BridgeSeed,
+  portalFactory: string,
+  factoryDepositAuth: string | undefined,
+): PortalTerms {
   return { portalFactory, underlying: seed.underlyingAddress, ...portalParameters(seed, factoryDepositAuth) };
 }
 
@@ -168,7 +172,7 @@ export function portalVariables(
   id: string,
   document: BridgeSeedDocument,
   binding: RootBinding,
-  factoryDepositAuth?: string,
+  factoryDepositAuth: string | undefined,
 ): Record<string, unknown> {
   return {
     mixer: etherplanMixer(environment, 'bridge', id),

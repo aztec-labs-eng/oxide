@@ -60,6 +60,7 @@ function prodVariables(): Json {
             portalCodeHash: String(bridge.portalCodeHash),
             l2Token: String(bridge.l2Token),
           },
+          undefined,
         ),
       ]),
     ),

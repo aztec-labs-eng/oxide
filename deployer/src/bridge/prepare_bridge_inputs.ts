@@ -5,9 +5,15 @@ import { deploymentAztecNode } from '../lib/aztec_node.js';
 import { address, bytes32, record, requireValue, stringField } from '../lib/commands.js';
 import { parseUnitId } from '../lib/unit_id.js';
 import { type Store, readCurrent } from '../lib/unit_record.js';
-import { bridgeUnit, parseDepositLimits } from './bridge_receipt.js';
+import { bridgeUnit } from './bridge_receipt.js';
 import { localNetwork, recordedL2Token, verifyCheckpointedL2Token } from './check_checkpointed_l2_token.js';
-import { type BridgeSeedDocument, deploymentSeedSha256, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
+import {
+  type BridgeSeedDocument,
+  deploymentSeedSha256,
+  parseDepositLimits,
+  parseSeed,
+  readSeedDocument,
+} from './parse_bridge_seed.js';
 import { noDepositAuth, portalParameters, portalVariables } from './portal_binding.js';
 import { builtTokenArtifact, parseTokenImmutables, predictTokenInstance } from './token_immutables.js';
 
