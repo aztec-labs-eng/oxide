@@ -109,6 +109,8 @@ function gadgetFields(seed: Record<string, unknown>): Partial<GadgetFields> {
 }
 
 const u128 = 2n ** 128n;
+// OxidePortal.MAX_PARTS.
+const portalMaxParts = 16n;
 
 export function boundedDecimal(value: unknown, name: string, limit: bigint, nonzero = true): string {
   const text = stringField(value, name, decimal);
@@ -184,6 +186,13 @@ export function parseSeedDocument(value: unknown): BridgeSeedDocument {
   requireValue(
     verification === undefined || deployment.depositAuth === undefined,
     'a bridge seed with "depositAuth": "none" has no verification',
+  );
+  // The Portal takes at most MAX_PARTS parts of the note cap in one authorized deposit. DepositAuth keeps a limit
+  // for the life of the Portal, so the seed cannot give a limit that no deposit can reach.
+  requireValue(
+    verification === undefined || BigInt(verification.depositLimit) <= portalMaxParts * BigInt(deployment.txAmountCap),
+    `verification.depositLimit is above ${portalMaxParts} parts of txAmountCap, ` +
+      'the largest authorized deposit of the Portal',
   );
   return {
     deployment,
