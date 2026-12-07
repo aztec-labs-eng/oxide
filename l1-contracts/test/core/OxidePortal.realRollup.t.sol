@@ -4,7 +4,7 @@ import {IVerifier} from "@aztec/core/interfaces/IVerifier.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IRegistry} from "@aztec/governance/interfaces/IRegistry.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
-import {VerifiedOxidePortal} from "@core/VerifiedOxidePortal.sol";
+import {OxidePortal} from "@core/OxidePortal.sol";
 import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
 import {AuthorizationLib} from "@core/lib/AuthorizationLib.sol";
 import {MessageRootLib} from "@core/lib/MessageRootLib.sol";
@@ -13,17 +13,19 @@ import {MessageRootLibBase} from "@test/core/MessageRootLibBase.t.sol";
 import {MintableToken} from "@test/mocks/MintableToken.sol";
 import {TestDepositor} from "@test/mocks/TestDepositor.sol";
 
-contract VerifiedOxidePortalRealRollupTest is MessageRootLibBase {
+contract OxidePortalRealRollupTest is MessageRootLibBase {
   bytes32 public pendingL2Token = bytes32(uint256(0xB12D6E));
 
   bytes32 internal constant DEPOSIT_AUTH = bytes32(uint256(0xDA));
   bytes32 internal constant RECIPIENT = 0x0012c5a9d3e1f4b6a7988079605142333445566778899aabbccddeeff0011223;
   uint128 internal constant TX_AMOUNT_CAP = 2583 ether;
+  uint256 internal constant RATE = 1 ether;
+  uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
   address internal constant DEPOSITOR = address(0xA11CE);
   uint256 internal constant EPOCH_TREE_HEIGHT = 5;
 
   IInbox internal inbox;
-  VerifiedOxidePortal internal portal;
+  OxidePortal internal portal;
   MintableToken internal underlying;
   TestDepositor internal depositor;
   uint256 internal maxAmount;
@@ -33,27 +35,29 @@ contract VerifiedOxidePortalRealRollupTest is MessageRootLibBase {
     super.setUp();
     inbox = chain.inbox();
     underlying = new MintableToken("Test", "TST", 18);
-    portal = new VerifiedOxidePortal(
+    portal = new OxidePortal(
       ITeeRegistry(address(0)),
       IERC20(address(underlying)),
       IRegistry(address(chain.registry())),
       rollup.getVersion(),
-      VerifiedOxidePortal.RefundVerifiers({
+      OxidePortal.RefundVerifiers({
         frozenNotes: IVerifier(address(0)),
         frozenDeposits: IVerifier(address(0)),
         unprocessedDeposit: IVerifier(address(0))
       }),
       TX_AMOUNT_CAP,
+      RATE,
+      GLOBAL_LIMIT,
       DEPOSIT_AUTH
     );
     depositor = new TestDepositor();
-    maxAmount = portal.MAX_PARTS() * uint256(TX_AMOUNT_CAP);
+    maxAmount = 16 * uint256(TX_AMOUNT_CAP);
     deadline = vm.getBlockTimestamp() + 1 days;
     underlying.mint(address(depositor), maxAmount);
   }
 
   function test_GivenAuthorizationInUnprovenCheckpoint_WhenAuthorizedAndDepositedTwice() external {
-    uint256 amount = 100 ether;
+    uint256 amount = uint256(TX_AMOUNT_CAP) + 1;
     bytes32[] memory leaves = new bytes32[](3);
     leaves[0] = bytes32(uint256(0xA));
     leaves[1] = _leaf(address(depositor), amount);
@@ -64,11 +68,11 @@ contract VerifiedOxidePortalRealRollupTest is MessageRootLibBase {
 
     (bytes32 key, uint256 messageIndex) = _authorizeAndDeposit(amount, witness, amount);
     assertEq(portal.$depositMessageIndex(key), messageIndex + 1);
-    assertEq(inbox.getTotalMessagesInserted(), 1);
+    assertEq(inbox.getTotalMessagesInserted(), 2);
     assertEq(underlying.balanceOf(address(portal)), amount);
 
     _authorizeAndDeposit(amount, witness, amount);
-    assertEq(inbox.getTotalMessagesInserted(), 2);
+    assertEq(inbox.getTotalMessagesInserted(), 4);
     assertEq(underlying.balanceOf(address(portal)), 2 * amount);
   }
 

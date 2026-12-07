@@ -1,8 +1,8 @@
 {
   "deposit_auth_contract/deposit_auth_contract-DepositAuth.json": {
     "kind": "periphery",
-    "sha256": "4380eba8e8bb38375f18d426751aaf07d039a737ea7ad59e4104b65fa552eec4",
-    "classId": "0x1f9640e7251a2581381d1304cb841bbdcf3274c28beccd963c91fd0956be9b1b"
+    "sha256": "c4c300f9e075fa9664055d7c5594548622869cfb6d2c96061b06fc4e5aaf22db",
+    "classId": "0x2d35a64aecf920c20cdce4795251c75cc9103d53c400e8d7f27faa2d1caa57b8"
   },
   "frozen_deposits_refund/frozen_deposits_refund.json": {
     "kind": "refund",
@@ -45,8 +45,8 @@
   },
   "zkpassport_credentials_contract/zkpassport_credentials_contract-ZkPassportCredentials.json": {
     "kind": "periphery",
-    "sha256": "50664196e5ca27a98bfa10533d701e8ecb0079486688bb0d7f2a146b9b50836e",
-    "classId": "0x238061c1bf85df49ef77adfcaa4cb556885a54b0cd494c4a10230fb42410fc39"
+    "sha256": "141cb1df7e3ebd74159fdb0559d85e7bdca9c4a20210f4f15067bfdd72ae994b",
+    "classId": "0x03bfb1b1f4041003444fd518a20dec06a222ca430d8ca1c10372c28bc8da01b1"
   },
   "zkpassport_credentials_contract/zkpassport_registry_contract-ZKPassportRegistry.json": {
     "kind": "periphery",

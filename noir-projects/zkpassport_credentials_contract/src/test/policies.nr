@@ -11,8 +11,8 @@ unconstrained fn create_policy_stores_each_policy_under_the_next_id() {
     let first = countries([PRK]);
     let second = countries([IRN, PRK]);
 
-    env.call_public(admin, target.create_policy(MAX_CREDENTIAL_DURATION, true, 0, NAMESPACE, first));
-    env.call_public(admin, target.create_policy(PERIOD, true, PERIOD, NAMESPACE, second));
+    env.call_public(admin, target.create_policy(0, MAX_CREDENTIAL_DURATION, true, 0, NAMESPACE, first));
+    env.call_public(admin, target.create_policy(1, PERIOD, true, PERIOD, NAMESPACE, second));
 
     assert_eq(env.execute_utility(target.get_excluded_nationalities(0)), first);
     assert_eq(env.execute_utility(target.get_excluded_nationalities(1)), second);
@@ -25,8 +25,18 @@ unconstrained fn create_policy_fails_for_a_caller_that_is_not_the_admin() {
 
     env.call_public(
         other,
-        ZkPassportCredentials::at(credentials).create_policy(PERIOD, true, PERIOD, NAMESPACE, countries([PRK])),
+        ZkPassportCredentials::at(credentials).create_policy(0, PERIOD, true, PERIOD, NAMESPACE, countries([PRK])),
     );
+}
+
+// A second send of the call that added policy 0.
+#[test(should_fail_with = "policy id is not the next id")]
+unconstrained fn create_policy_fails_for_an_id_that_is_not_the_next() {
+    let (env, credentials, admin) = setup();
+    let call =
+        ZkPassportCredentials::at(credentials).create_policy(0, PERIOD, true, PERIOD, NAMESPACE, countries([PRK]));
+    env.call_public(admin, call);
+    env.call_public(admin, call);
 }
 
 // Each test below changes one argument of a policy that `create_policy` accepts.
@@ -41,6 +51,7 @@ unconstrained fn create_policy(
     env.call_public(
         admin,
         ZkPassportCredentials::at(credentials).create_policy(
+            0,
             duration,
             enforce_uniqueness,
             binding_period,

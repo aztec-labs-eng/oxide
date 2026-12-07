@@ -1,6 +1,7 @@
-// A deposit into a verified portal. An account sends an authorization from `DepositAuth` on Aztec. The depositor that
-// the authorization names authorizes the deposit on the portal on L1, with a witness from `computeAuthorizationWitness`,
-// and deposits in the same transaction. See `engineering-design-docs/verified_portal.md`.
+// An authorized deposit into the portal. An account sends an authorization from `DepositAuth` on Aztec. The depositor
+// that the authorization names authorizes the deposit on the portal on L1, with a witness from
+// `computeAuthorizationWitness`, and deposits in the same transaction.
+// See `engineering-design-docs/verified_deposits.md`.
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import type { ContractFunctionInteraction, SendInteractionOptions } from '@aztec-labs/aztec.js/contracts';
 import type { Fr } from '@aztec-labs/aztec.js/fields';
@@ -31,7 +32,7 @@ export interface DepositAuthHandle {
 export interface AuthorizeArgs {
   /** The account that holds the credential. Each deposit of the authorization goes to this account. */
   user: AztecAddress;
-  /** The verified portal that receives the authorization. */
+  /** The portal that receives the authorization. */
   portal: EthAddress;
   /** The L1 address that deposits. */
   depositor: EthAddress;

@@ -13,12 +13,15 @@ use aztec::test::helpers::test_environment::CreateAccountOptions;
 #[test]
 unconstrained fn issue_pushes_nullifiers_only_for_a_new_claim() {
     let (mut env, credentials, admin) = setup();
-    create_policy(env, credentials, admin, PERIOD, PERIOD, NAMESPACE);
-    create_policy(env, credentials, admin, 10 * DAY, PERIOD, NAMESPACE);
-    create_policy(env, credentials, admin, PERIOD, PERIOD, NAMESPACE + 1);
-    create_policy(env, credentials, admin, 10 * DAY, PERIOD - 1, NAMESPACE);
-    create_policy(env, credentials, admin, PERIOD, 0, NAMESPACE);
-    env.call_public(admin, ZkPassportCredentials::at(credentials).create_policy(PERIOD, false, 0, 0, countries([PRK])));
+    create_policy(env, credentials, admin, 0, PERIOD, PERIOD, NAMESPACE);
+    create_policy(env, credentials, admin, 1, 10 * DAY, PERIOD, NAMESPACE);
+    create_policy(env, credentials, admin, 2, PERIOD, PERIOD, NAMESPACE + 1);
+    create_policy(env, credentials, admin, 3, 10 * DAY, PERIOD - 1, NAMESPACE);
+    create_policy(env, credentials, admin, 4, PERIOD, 0, NAMESPACE);
+    env.call_public(
+        admin,
+        ZkPassportCredentials::at(credentials).create_policy(5, PERIOD, false, 0, 0, countries([PRK])),
+    );
     let alice = env.create_light_account();
     // Policy 3 differs from policy 0 only in the length of the binding period: the period index is the same.
     assert_eq(T0 / (PERIOD - 1), T0 / PERIOD);
@@ -54,7 +57,7 @@ unconstrained fn issue_pushes_nullifiers_only_for_a_new_claim() {
 #[test(should_fail_with = "duplicate nullifiers")]
 unconstrained fn another_account_fails_in_the_binding_period_of_a_claim() {
     let (mut env, credentials, admin) = setup();
-    create_policy(env, credentials, admin, PERIOD, PERIOD, NAMESPACE);
+    create_policy(env, credentials, admin, 0, PERIOD, PERIOD, NAMESPACE);
     let keys = CreateAccountOptions::new().with_secret(0x5ec);
     let alice = env.create_light_account_opts(keys);
     let bob = env.create_light_account_opts(keys);

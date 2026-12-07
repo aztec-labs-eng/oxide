@@ -10,7 +10,7 @@ obsidion-wallet does not compile the Noir packages it uses from this directory. 
 |---|---|---|
 | `oxide_token_contract` | core | the live network, until users migrate to the new core and portals |
 | `passkey_test_account_contract` | test | nothing: only tests and the wallet's sandbox use it |
-| `deposit_auth_contract` | periphery | the live network, until the new contract and its verified portals are deployed |
+| `deposit_auth_contract` | periphery | the live network, until the new contract and the portals that name it are deployed |
 | `zkpassport_credentials_contract` | periphery | the live network, until the new contract is deployed |
 | `stub_credentials_contract` | test | nothing: only tests use it |
 | `frozen_notes_refund` | refund | the next migration: deployed portals keep their verifiers |

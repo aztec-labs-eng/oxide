@@ -29,8 +29,8 @@ unconstrained fn assert_valid_until(
 /// so a read without the select on the expiry, the sort or the select on the policy returns the wrong credential.
 unconstrained fn setup_with_credentials() -> (TestEnvironment, AztecAddress, AztecAddress) {
     let (mut env, credentials, admin) = setup();
-    create_policy(env, credentials, admin, 10 * DAY, PERIOD, NAMESPACE);
-    create_policy(env, credentials, admin, PERIOD, PERIOD, NAMESPACE);
+    create_policy(env, credentials, admin, 0, 10 * DAY, PERIOD, NAMESPACE);
+    create_policy(env, credentials, admin, 1, PERIOD, PERIOD, NAMESPACE);
     let user = env.create_light_account();
     issue(env, credentials, user, 0, Proof::new(user, IDENTITY, T0));
     env.mine_block_at(T0 + DAY);

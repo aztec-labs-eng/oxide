@@ -6,7 +6,23 @@ unconstrained fn add_tier_fails_for_another_account() {
     let s = setup();
     s.env.call_public(
         s.other,
-        DepositAuth::at(s.deposit_auth).add_tier(DepositAuth::Tier { credentials: s.credentials, policy_id: POLICY_A }),
+        DepositAuth::at(s.deposit_auth).add_tier(
+            2,
+            DepositAuth::Tier { credentials: s.credentials, policy_id: POLICY_A },
+        ),
+    );
+}
+
+// A second send of the call that added tier 1.
+#[test(should_fail_with = "tier id is not the next id")]
+unconstrained fn add_tier_fails_for_an_id_that_is_not_the_next() {
+    let s = setup();
+    s.env.call_public(
+        s.owner,
+        DepositAuth::at(s.deposit_auth).add_tier(
+            1,
+            DepositAuth::Tier { credentials: s.credentials, policy_id: POLICY_B },
+        ),
     );
 }
 
@@ -32,6 +48,7 @@ unconstrained fn add_tier_fails_for_the_zero_credentials_address() {
     s.env.call_public(
         s.owner,
         DepositAuth::at(s.deposit_auth).add_tier(
+            2,
             DepositAuth::Tier { credentials: AztecAddress::zero(), policy_id: POLICY_A },
         ),
     );

@@ -49,11 +49,11 @@ pub unconstrained fn setup() -> Setup {
 
     env.call_public(
         owner,
-        DepositAuth::at(deposit_auth).add_tier(DepositAuth::Tier { credentials, policy_id: POLICY_A }),
+        DepositAuth::at(deposit_auth).add_tier(0, DepositAuth::Tier { credentials, policy_id: POLICY_A }),
     );
     env.call_public(
         owner,
-        DepositAuth::at(deposit_auth).add_tier(DepositAuth::Tier { credentials, policy_id: POLICY_B }),
+        DepositAuth::at(deposit_auth).add_tier(1, DepositAuth::Tier { credentials, policy_id: POLICY_B }),
     );
 
     Setup { env, deposit_auth, credentials, owner, user, other }

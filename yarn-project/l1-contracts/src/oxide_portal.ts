@@ -373,7 +373,7 @@ export class OxidePortalContract {
   }
 
   /**
-   * Every `Deposit` event of the receipt, in log order. A verified portal emits one event for each part of a deposit.
+   * Every `Deposit` event of the receipt, in log order. An authorized deposit emits one event for each of its parts.
    * With `portalAddress`, only the events of that portal.
    */
   static parseDepositEvents(receipt: Pick<TransactionReceipt, 'logs'>, portalAddress?: EthAddress): DepositEvent[] {

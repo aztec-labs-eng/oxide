@@ -1,4 +1,4 @@
-// The deposit authorization: the L2 to L1 message that lets one L1 depositor deposit into a verified portal.
+// The deposit authorization: the L2 to L1 message that lets one L1 depositor make an authorized deposit into a portal.
 // TS mirror of `l1-contracts/src/core/lib/AuthorizationLib.sol` and of `authorization_content_hash` in
 // `noir-projects/deposit_auth_contract/src/content_hash.nr`.
 // The enclave does not use this code, so it is not in `@oxide/oxide-lib-tee`.
