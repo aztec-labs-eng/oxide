@@ -12,7 +12,7 @@ Etherplan does not plan a root whose state holds a contract that the root does n
 
 | Unit | ID prefix | What it is | Deployed by |
 | --- | --- | --- | --- |
-| Bridge factory | `bfc-` | The L1 contracts that every bridge of one enclave image shares: the TeeRegistry for one PCR0, the PortalFactory, the refund verifiers, and the CertManager and NitroValidator | `deploy-oxide.yml` through the L1 root |
+| Bridge factory | `bfc-` | The L1 contracts that every bridge of one enclave image shares: the TeeRegistry for one PCR0, the PortalFactory, the refund verifiers, and the CertManager and NitroValidator. When its seed has `verification`, also the L2 contracts for verified deposits: one ZkPassportCredentials contract for each provider, and one DepositAuth | `deploy-oxide.yml` through the L1 root, and through the L2 step of the root for the L2 contracts |
 | Bridge | `brg-` | One Portal from a bridge factory, its FirstProverProofSubmitter, and the L2 token | `deploy-oxide.yml` through the L1 root |
 | Fleet | `flt-` | The TEE enclaves that run the bridge factory's enclave image: host pool, registrar and router | `tee-release.yml`, `tee-services.yml`, `tee-infra.yml` |
 

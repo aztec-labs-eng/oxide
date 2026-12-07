@@ -22,7 +22,7 @@ When a deployment gets a new record, the published manifest keeps the addresses 
 | Registrar or router code | - | Fleet, deployment | - |
 | A new token | The token's bridge | Deployment | - |
 | A provider, a policy or a tier | - | Bridge factory | The L2 deployer secret |
-| The deposit limit of a bridge | - | Bridge, deployment | The L2 deployer secret |
+| A first deposit limit for a tier at a Portal | - | Bridge, deployment | The L2 deployer secret |
 | A fixed bridge value of a token | The token's bridge, deployment | - | - |
 | Enclave code, Portal code or token code | Bridge factory, every bridge, fleet, deployment | - | A migration of the funds on the old Portals |
 | New L2 | Bridge factory, every bridge, fleet, deployment | - | An Aztec node for the L2 |

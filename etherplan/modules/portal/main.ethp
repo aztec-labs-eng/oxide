@@ -1,7 +1,7 @@
 # Portal module: the Portal of one bridge. The Portal owner deploys it with a call of the PortalFactory. The factory
-# fixes the Portal address from the underlying token, the caps and the DepositAuth, so the module has no mixer. The root gives the
-# address that the factory predicts and the runtime hash of the Portal, and Etherplan verifies both after the call
-# and before a consumer of the Portal signs.
+# fixes the Portal address from the underlying token, the caps and the DepositAuth, so the module has no mixer. The
+# root gives the address that the factory predicts and the runtime hash of the Portal, and Etherplan verifies both
+# after the call and before a consumer of the Portal signs.
 
 resource "external" "underlying" {
   address = var.underlyingAddress
