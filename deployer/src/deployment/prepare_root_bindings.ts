@@ -35,7 +35,6 @@ import { runBridgeFactory } from '../bridge/prepare_bridge_inputs.js';
 import { builtTokenArtifact, parseTokenImmutables, predictTokenInstance } from '../bridge/token_immutables.js';
 import { readBridgeFactorySeedDocument } from '../bridge_factory/parse_bridge_factory_seed.js';
 import {
-  type DepositAuthSender,
   type VerificationDeployment,
   builtVerificationArtifacts,
   parseVerificationDeployment,
@@ -244,7 +243,7 @@ export async function predictRootBindings(
     selection: selected.selection,
     environment: selected.environment,
     bridgeFactory,
-    ...(verification ? { bridgeFactoryL2: { verification, ...(recorded ? { recorded } : {}) } } : {}),
+    ...(verification ? { bridgeFactoryL2: { verification } } : {}),
     bridges,
     chainId: common.chainId,
     rollup: common.rollup,
@@ -405,12 +404,16 @@ export async function publishRootL2(args: string[]): Promise<void> {
   );
   const selection = parseJson(readFileSync(selectionFile), 'root selection');
   const selected = rootSelection(selection);
-  // The L2 deployer account owns the L2 contracts of a new bridge factory, so the predictions need its address.
-  const owner = readBridgeFactorySeedDocument(selected.environment, selected.factoryId).verification
-    ? await withL2Deployer(async ({ account }) => account.address.toString())
-    : undefined;
-  const { out, predicted } = await writeRootPredictions(selection, directory, bucket, owner);
-  const l2 = await publishBridgeFactoryL2(predicted);
+  // The L2 deployer account owns the L2 contracts of a new bridge factory, so the predictions need its address. One
+  // wallet serves the predictions and the L2 contracts of the bridge factory.
+  const factoryL2 = async (deployer?: L2Deployer) => {
+    const owner = deployer?.account.address.toString();
+    const { out, predicted } = await writeRootPredictions(selection, directory, bucket, owner);
+    return { out, predicted, l2: await publishBridgeFactoryL2(predicted, deployer) };
+  };
+  const { out, predicted, l2 } = readBridgeFactorySeedDocument(selected.environment, selected.factoryId).verification
+    ? await withL2Deployer(factoryL2)
+    : await factoryL2();
   const store = s3Store(bucket, stringField(predicted.selection.environment, 'environment'));
   const tokens: Record<string, Record<string, unknown>> = {};
   for (const [key, bridge] of Object.entries(predicted.bridges)) {
@@ -514,12 +517,10 @@ export function rootBindings(
   };
 }
 
+type L2Deployer = { wallet: EmbeddedWallet; node: ReturnType<typeof deploymentAztecNode> } & DeployerAccount;
+
 // Runs `action` with an ephemeral wallet on the Aztec node of the run and the L2 deployer account in it.
-async function withL2Deployer<T>(
-  action: (
-    context: { wallet: EmbeddedWallet; node: ReturnType<typeof deploymentAztecNode> } & DeployerAccount,
-  ) => Promise<T>,
-): Promise<T> {
+async function withL2Deployer<T>(action: (deployer: L2Deployer) => Promise<T>): Promise<T> {
   const local = localNetwork();
   const node = deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL'));
   const wallet = await EmbeddedWallet.create(node, { ephemeral: true, pxe: { proverEnabled: !local } });
@@ -530,38 +531,33 @@ async function withL2Deployer<T>(
   }
 }
 
-// The L2 contracts of the bridge factory, published and configured, and the deposit limits of each bridge at its
-// Portal. A bridge factory with no L2 contracts has no Portal that names a DepositAuth, so the run reads and sends
-// nothing on the L2.
-async function publishBridgeFactoryL2(predicted: Awaited<ReturnType<typeof predictRootBindings>>) {
+// The L2 contracts of the bridge factory, published and configured, and the deposit limits of each bridge whose Portal
+// names the DepositAuth. A bridge factory with no L2 contracts has no Portal that names a DepositAuth, so the run reads
+// and sends nothing on the L2.
+async function publishBridgeFactoryL2(
+  predicted: Awaited<ReturnType<typeof predictRootBindings>>,
+  deployer: L2Deployer | undefined,
+) {
+  const depositLimits: Record<string, Record<string, string> | undefined> = {};
+  const factoryL2 = predicted.bridgeFactoryL2;
+  if (!factoryL2) return { verification: undefined, depositLimits };
+  requireValue(deployer, 'the L2 contracts of the bridge factory need the L2 deployer account');
+  const { wallet, node, account, fee } = deployer;
+  // The node must serve the L2 of the bridge factory before the run reads or sends anything there.
+  await requireAztecNode(node, localNetwork(), String(predicted.chainId), predicted.rollup);
+  const sender = { wallet, from: account.address, fee };
+  const built = await builtVerificationArtifacts();
+  const verification = await publishVerification({ ...sender, node, built, expected: factoryL2.verification });
   const factoryId = rootSelection(predicted.selection).factoryId;
-  const limits = async (context?: DepositAuthSender) => {
-    const depositLimits: Record<string, Record<string, string> | undefined> = {};
-    for (const [key, bridge] of Object.entries(predicted.bridges))
+  for (const [key, bridge] of Object.entries(predicted.bridges))
+    if (bridge.depositAuth !== noDepositAuth)
       depositLimits[key] = await publishDepositLimits({
         bridgeId: bridge.id,
         portal: bridge.portal,
         limits: readSeedDocument(predicted.environment, bridge.id, factoryId).verification?.depositLimits,
-        depositAuth: bridge.depositAuth === noDepositAuth ? undefined : context,
+        depositAuth: { ...sender, node, built, verification },
       });
-    return depositLimits;
-  };
-  const factoryL2 = predicted.bridgeFactoryL2;
-  if (!factoryL2) return { verification: undefined, depositLimits: await limits() };
-  return await withL2Deployer(async ({ wallet, node, account, fee }) => {
-    // The node must serve the L2 of the bridge factory before the run reads or sends anything there.
-    await requireAztecNode(node, localNetwork(), String(predicted.chainId), predicted.rollup);
-    const sender = { wallet, from: account.address, fee };
-    const built = await builtVerificationArtifacts();
-    const { txHashes: _hashes, ...verification } = await publishVerification({
-      ...sender,
-      node,
-      built,
-      expected: factoryL2.verification,
-      recorded: factoryL2.recorded,
-    });
-    return { verification, depositLimits: await limits({ ...sender, node, built, verification }) };
-  });
+  return { verification, depositLimits };
 }
 
 // prepare_root_bindings SELECTION_JSON L2_RESULTS_JSON OUTPUT_DIR RELEASES_BUCKET. L2 results are keyed by bridge

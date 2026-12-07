@@ -191,10 +191,6 @@ export function parseSeedDocument(value: unknown): BridgeSeedDocument {
   );
   const deployment = parseSeed(document.deployment);
   const verification = document.verification === undefined ? undefined : parseBridgeVerification(document.verification);
-  requireValue(
-    verification === undefined || deployment.depositAuth === undefined,
-    'a bridge seed with "depositAuth": "none" has no verification',
-  );
   return {
     deployment,
     token: { name, symbol, decimals: token.decimals as number },

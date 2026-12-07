@@ -211,7 +211,6 @@ test('a bridge seed can name no DepositAuth, or set a deposit limit for each tie
   assert.equal(parseSeedDocument({ ...source, deployment: none }).deployment.depositAuth, 'none');
   for (const [document, error] of [
     [{ ...source, deployment: { ...source.deployment, depositAuth: 'yes' } }, /depositAuth must be "none" or absent/],
-    [{ ...limits({ '0': '1000' }), deployment: none }, /"depositAuth": "none" has no verification/],
     [limits({ '0': '0' }), /depositLimits.0 is out of range/],
     [limits({ '0': (2n ** 128n).toString() }), /depositLimits.0 is out of range/],
     [limits({}), /depositLimits must have a limit/],

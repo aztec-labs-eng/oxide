@@ -328,7 +328,7 @@ test(
     // Another account published the contract of the first provider and did not run its constructor.
     l2.published.add(more.providers[0]!.credentials.address);
     const request = { wallet: l2.wallet, node: l2.node, from: owner, fee: undefined, built, expected: more };
-    const result = await publishVerification({ ...request, recorded: undefined });
+    await publishVerification(request);
     assert.deepEqual(l2.sent, [
       ['constructor', 'create_policy'],
       ['create_policy'],
@@ -337,11 +337,9 @@ test(
       ['add_tier'],
       ['add_tier'],
     ]);
-    assert.equal(result.txHashes.length, 6);
     assert.deepEqual(show(l2.tips.checkpointed), show(entries(more)));
     // A rerun sends nothing, also from an account that is not the owner.
-    for (const from of [owner, AztecAddress.fromNumberUnsafe(8)])
-      assert.deepEqual((await publishVerification({ ...request, from, recorded: more })).txHashes, []);
+    for (const from of [owner, AztecAddress.fromNumberUnsafe(8)]) await publishVerification({ ...request, from });
     assert.equal(l2.sent.length, 6);
     assert.equal(await verifyVerificationState(l2.node, built, more), true);
   },
@@ -353,8 +351,8 @@ test(
   async () => {
     const { built, first, more } = await predictions();
     const l2 = mockL2(built, more);
-    const request = { wallet: l2.wallet, node: l2.node, from: owner, fee: undefined, built, recorded: first };
-    await publishVerification({ ...request, expected: first, recorded: undefined });
+    const request = { wallet: l2.wallet, node: l2.node, from: owner, fee: undefined, built };
+    await publishVerification({ ...request, expected: first });
     l2.sent.length = 0;
     l2.control.failAt = 2;
     await assert.rejects(publishVerification({ ...request, expected: more }), /the run stops/);
@@ -369,37 +367,34 @@ test(
   },
 );
 
-test('a run refuses an L2 that does not hold the record or that differs from the seed', needsArtifacts, async () => {
+test('a run refuses an L2 that differs from the seed', needsArtifacts, async () => {
   const { built, first, more } = await predictions();
   const other = { ...more.providers[0]!.policies[0]!, excludedCountries: ['RUS'] };
   const changed = { ...first, providers: [{ ...first.providers[0]!, policies: [other] }] };
-  // What the L2 holds, from a complete earlier run with `held` or `recorded`, the record of the bridge factory, and
-  // the error that refuses the run before it sends anything.
-  const cases: [VerificationDeployment | undefined, VerificationDeployment | undefined, VerificationDeployment, RegExp][] =
-    [
-      [changed, undefined, first, /policy 0 of provider 0 on the L2 differs from the seed/],
-      [more, undefined, { ...more, tiers: more.tiers.slice(0, 2) }, /DepositAuth tier 2 is on the L2, and the seed/],
-      [undefined, first, more, /this run deploys no recorded L2 contract again/],
-      [{ ...first, tiers: [] }, first, more, /this run deploys no recorded L2 contract again/],
-    ];
-  for (const [held, recorded, expected, error] of cases) {
+  // What the L2 holds, from a complete earlier run with `held`, the L2 contracts of the run, and the error that refuses
+  // the run before it sends anything.
+  const cases: [VerificationDeployment, VerificationDeployment, RegExp][] = [
+    [changed, first, /policy 0 of provider 0 on the L2 differs from the seed/],
+    [more, { ...more, tiers: more.tiers.slice(0, 2) }, /DepositAuth tier 2 is on the L2, and the seed/],
+  ];
+  for (const [held, expected, error] of cases) {
     const l2 = mockL2(built, more);
     const request = { wallet: l2.wallet, node: l2.node, from: owner, fee: undefined, built };
-    if (held) await publishVerification({ ...request, expected: held, recorded: undefined });
+    await publishVerification({ ...request, expected: held });
     l2.sent.length = 0;
-    await assert.rejects(publishVerification({ ...request, expected, recorded }), error);
+    await assert.rejects(publishVerification({ ...request, expected }), error);
     assert.deepEqual(l2.sent, [], String(error));
   }
   // An entry that is only at the proposed tip is not at the checkpointed tip that the root records. The L2 can prune
   // it, and the next entry then takes its ID, so the step sends nothing until it is checkpointed.
   const l2 = mockL2(built, more);
-  const request = { wallet: l2.wallet, node: l2.node, from: owner, fee: undefined, built, recorded: undefined };
+  const request = { wallet: l2.wallet, node: l2.node, from: owner, fee: undefined, built };
   await publishVerification({ ...request, expected: first });
   const extra = { ...first, tiers: [...first.tiers, first.tiers[0]!] };
   l2.tips.proposed.tiers.push(entries(extra).tiers[1]!);
   l2.sent.length = 0;
   await assert.rejects(
-    publishVerification({ ...request, expected: { ...more, tiers: extra.tiers }, recorded: first }),
+    publishVerification({ ...request, expected: { ...more, tiers: extra.tiers } }),
     /the tiers of the DepositAuth on the L2 are not checkpointed; run the root again/,
   );
   assert.deepEqual(l2.sent, []);
@@ -414,20 +409,18 @@ test(
   async () => {
     const { built, more } = await predictions();
     const limits = { '0': '1000', '2': '3000' };
-    // The limits of the three tiers on the L2 at the proposed and the checkpointed tip, the limits of the seed,
-    // whether the Portal names the DepositAuth, and what the step sends and gives, or the error that refuses it.
-    for (const [proposed, checkpointed, seed, named, outcome] of [
-      [[0n, 0n, 0n], [0n, 0n, 0n], limits, true, { sent: [['set_limit'], ['set_limit']], result: limits }],
+    // The limits of the three tiers on the L2 at the proposed and the checkpointed tip, the limits of the seed, and
+    // what the step sends and gives, or the error that refuses it.
+    for (const [proposed, checkpointed, seed, outcome] of [
+      [[0n, 0n, 0n], [0n, 0n, 0n], limits, { sent: [['set_limit'], ['set_limit']], result: limits }],
       // An earlier run set the limit of tier 0 and stopped.
-      [[1000n, 0n, 0n], [1000n, 0n, 0n], limits, true, { sent: [['set_limit']], result: limits }],
-      [[1000n, 0n, 3000n], [1000n, 0n, 3000n], limits, true, { sent: [], result: limits }],
-      [[1000n, 0n, 3000n], [1000n, 0n, 0n], limits, true, /are not checkpointed; run the root again/],
-      [[0n, 0n, 0n], [0n, 0n, 0n], undefined, true, { sent: [], result: undefined }],
-      [[7n, 0n, 0n], [7n, 0n, 0n], limits, true, /tier 0 has the limit 7 at the Portal of bridge brg-dai, and its seed has 1000/],
-      [[1000n, 5n, 0n], [1000n, 5n, 0n], limits, true, /tier 1 has the limit 5 .*, and its seed has none/],
-      [[0n, 0n, 0n], [0n, 0n, 0n], { '3': '1000' }, true, /a limit names tier 3, and the bridge factory has 3 tiers/],
-      [[0n, 0n, 0n], [0n, 0n, 0n], undefined, false, { sent: [], result: undefined }],
-      [[0n, 0n, 0n], [0n, 0n, 0n], limits, false, /bridge brg-dai has a deposit limit, and its Portal names no DepositAuth/],
+      [[1000n, 0n, 0n], [1000n, 0n, 0n], limits, { sent: [['set_limit']], result: limits }],
+      [[1000n, 0n, 3000n], [1000n, 0n, 3000n], limits, { sent: [], result: limits }],
+      [[1000n, 0n, 3000n], [1000n, 0n, 0n], limits, /are not checkpointed; run the root again/],
+      [[0n, 0n, 0n], [0n, 0n, 0n], undefined, { sent: [], result: undefined }],
+      [[7n, 0n, 0n], [7n, 0n, 0n], limits, /tier 0 has the limit 7 at the Portal of bridge brg-dai, and its seed has 1000/],
+      [[1000n, 5n, 0n], [1000n, 5n, 0n], limits, /tier 1 has the limit 5 .*, and its seed has none/],
+      [[0n, 0n, 0n], [0n, 0n, 0n], { '3': '1000' }, /a limit names tier 3, and the bridge factory has 3 tiers/],
     ] as const) {
       const l2 = mockL2(built, more);
       l2.published.add(more.depositAuth.address);
@@ -436,13 +429,8 @@ test(
       for (const [tier, limit] of checkpointed.entries())
         if (limit) l2.tips.checkpointed.limits.set(`${tier}:${portal}`, new Fr(limit));
       const depositAuth = { wallet: l2.wallet, node: l2.node, from: owner, fee: undefined, built, verification: more };
-      const step = publishDepositLimits({
-        bridgeId: 'brg-dai',
-        portal,
-        limits: seed,
-        depositAuth: named ? depositAuth : undefined,
-      });
-      const row = `${proposed.join('/')} ${checkpointed.join('/')} ${JSON.stringify(seed)} ${named}`;
+      const step = publishDepositLimits({ bridgeId: 'brg-dai', portal, limits: seed, depositAuth });
+      const row = `${proposed.join('/')} ${checkpointed.join('/')} ${JSON.stringify(seed)}`;
       if (outcome instanceof RegExp) await assert.rejects(step, outcome, row);
       else {
         assert.deepEqual(await step, outcome.result, row);

@@ -104,6 +104,7 @@ export async function bridgeInputs(
 
 // The DepositAuth that the Portal of a bridge names, and the deposit limits that the L2 step read into its binding, as
 // the bridge evidence keeps them: each is absent when the bridge has none. The limits must be the limits of the seed.
+// The L2 step sets no limit at a Portal that names no DepositAuth, so this refuses a seed that gives it one.
 export function bridgeL2Evidence(
   id: string,
   document: BridgeSeedDocument,
@@ -115,7 +116,7 @@ export function bridgeL2Evidence(
     binding.depositLimits === undefined ? undefined : parseDepositLimits(binding.depositLimits, `${id} deposit limits`);
   requireValue(
     isDeepStrictEqual(depositLimits, document.verification?.depositLimits),
-    `the deposit limits of ${id} on the L2 differ from its seed`,
+    `the deposit limits of ${id} on the L2 differ from its seed; a Portal that names no DepositAuth has no limit`,
   );
   return {
     ...(depositAuth === noDepositAuth ? {} : { depositAuth }),

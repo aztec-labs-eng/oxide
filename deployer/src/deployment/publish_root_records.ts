@@ -13,7 +13,6 @@ import {
   publishBridgeFactorySeed,
   unchangedBridgeFactory,
 } from '../bridge_factory/bridge_factory_receipt.js';
-import { parseVerificationDeployment } from '../bridge_factory/verification.js';
 import {
   address,
   bytes32,
@@ -98,16 +97,14 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       bucket,
     );
 
-  // The DepositAuth of the bridge factory, which each Portal names unless its bridge seed sets "none".
-  const factoryDepositAuth =
-    factoryEvidence.verification === undefined
-      ? undefined
-      : parseVerificationDeployment(factoryEvidence.verification, 'verification evidence').depositAuth.address;
   const bridgeRefs: Record<string, CatalogRef> = {};
   for (const [key, id] of Object.entries(selection.bridgeIds)) {
     const bridge = evidence('bridges', key);
     const binding = record(evidence('externalBindings', 'bridges')[key], `Portal binding of ${key}`);
     const seed = readSeedDocument(environment, id, selection.factoryId).deployment;
+    // The DepositAuth that the Portal names, as the bridge evidence keeps it, or none.
+    const depositAuth =
+      bridge.depositAuth === undefined ? undefined : stringField(bridge.depositAuth, `DepositAuth of ${key}`, bytes32);
     const portalUnit = unit('portal', key);
     const portal = stringField(binding.portal, `Portal of ${key}`, address);
     requireValue(
@@ -157,7 +154,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       rpc,
       creator,
       {
-        ...portalTerms(seed, String(factory.portalFactory), factoryDepositAuth),
+        ...portalTerms(seed, String(factory.portalFactory), depositAuth),
         portal,
         l2Token: stringField(binding.l2Token, `L2 token of ${key}`, bytes32),
       },

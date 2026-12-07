@@ -577,6 +577,16 @@ test('the root takes the L2 contracts of its bridge factory and the deposit limi
   assert.equal(objects().length, count, 'a second run publishes nothing');
 });
 
+test('the root refuses a deposit limit at a Portal that names no DepositAuth', () => {
+  const document = withBridgeFactory(parseSeedFile(limitedSeed), 'bfc-vf1');
+  const optedOut = { ...document, deployment: { ...document.deployment, depositAuth: 'none' as const } };
+  // The L2 step sets no limit at a Portal that names no DepositAuth, so its binding has none.
+  assert.throws(
+    () => bridgeL2Evidence('brg-vl1', optedOut, {}, verifiedFactory.record.verification.depositAuth.address),
+    /the deposit limits of brg-vl1 on the L2 differ from its seed; a Portal that names no DepositAuth has no limit/,
+  );
+});
+
 test('a bridge factory revision adds policies and tiers to its L2 contracts, and keeps the recorded ones', t => {
   const { catalog, stored, publishFactory, receipt, hostRef } = fixture(t);
   const seed = catalog.addBytes(

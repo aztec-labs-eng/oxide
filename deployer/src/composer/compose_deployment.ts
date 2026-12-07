@@ -574,13 +574,17 @@ export async function liveChecks(records: Records): Promise<LiveState> {
   const node = deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL'));
   const warnings: string[] = [];
   // The L2 contracts of the bridge factory are published at the checkpointed tip as the bridge factory recorded them,
-  // in the revision that each bridge recorded.
-  for (const { bridge, factory } of records.bridges)
-    if (factory.verification)
-      requireValue(
-        await verifyPublishedVerification(node, factory.verification),
-        `the L2 contracts of the bridge factory of ${bridge.id} are not published at the checkpointed tip`,
-      );
+  // in the revision that each bridge recorded. Bridges can record the same revision, so each revision is checked once.
+  const checked = new Set<string>();
+  for (const { bridge, factory } of records.bridges) {
+    const revision = bridge.requires.bridgeFactory!.ref.sha256;
+    if (!factory.verification || checked.has(revision)) continue;
+    checked.add(revision);
+    requireValue(
+      await verifyPublishedVerification(node, factory.verification),
+      `the L2 contracts of the bridge factory of ${bridge.id} are not published at the checkpointed tip`,
+    );
+  }
   for (const item of records.bridges) await liveBridge(records, item, rpc, node, warnings);
   await liveFleet(records, rpc);
   return { warnings };

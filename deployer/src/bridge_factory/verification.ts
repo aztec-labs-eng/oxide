@@ -405,16 +405,13 @@ async function heldTiers(node: StorageNode, built: BuiltVerification, address: s
 }
 
 // The number of entries of `expected` that the L2 holds (`held`). It fails when the L2 holds an entry that differs from
-// the entry of `expected` with its ID, or, when `exact`, an entry that `expected` does not have.
-function heldCount(held: Entry[], expected: Entry[], what: (id: number) => string, exact: boolean): number {
+// the entry of `expected` with its ID, or an entry that `expected` does not have.
+function heldCount(held: Entry[], expected: Entry[], what: (id: number) => string): number {
   for (const [id, entry] of held.entries()) {
-    if (id >= expected.length) {
-      requireValue(!exact, `${what(id)} is on the L2, and the seed does not have it; the lists only grow`);
-      break;
-    }
+    requireValue(id < expected.length, `${what(id)} is on the L2, and the seed does not have it; the lists only grow`);
     requireValue(isDeepStrictEqual(entry, expected[id]), `${what(id)} on the L2 differs from the seed`);
   }
-  return Math.min(held.length, expected.length);
+  return held.length;
 }
 
 // The entries of a list that the L2 holds (`read`). An entry that is only at the proposed tip can be pruned, and the
@@ -427,37 +424,35 @@ async function checkpointedEntries(read: (tag: BlockTag) => Promise<Entry[]>, wh
 }
 
 // Whether the L2 at `tag` holds the contracts of `expected`, each published as the bridge factory recorded it, with
-// each policy and each tier of `expected`. When `exact`, the L2 holds no other policy or tier. It fails when a contract,
-// a policy or a tier differs from `expected`.
+// each policy and each tier of `expected`. It fails when a contract, a policy or a tier differs from `expected`, and
+// when the L2 holds a policy or a tier that `expected` does not have.
 export async function verifyVerificationState(
   node: Pick<Node, 'getContract' | 'getPublicStorageAt'>,
   built: BuiltVerification,
   expected: VerificationDeployment,
   tag: 'latest' | 'checkpointed' = 'checkpointed',
-  exact = true,
 ): Promise<boolean> {
   if (!(await verifyPublishedVerification(node, expected, tag))) return false;
   let complete = true;
   for (const [id, provider] of expected.providers.entries()) {
     const policies = provider.policies.map(policyEntry);
     const held = await heldPolicies(node, built, provider.credentials.address, tag);
-    complete &&= heldCount(held, policies, policy => `policy ${policy} of provider ${id}`, exact) === policies.length;
+    complete &&= heldCount(held, policies, policy => `policy ${policy} of provider ${id}`) === policies.length;
   }
   const tiers = tierEntries(expected);
   const held = await heldTiers(node, built, expected.depositAuth.address, tag);
-  return heldCount(held, tiers, tier => `DepositAuth tier ${tier}`, exact) === tiers.length && complete;
+  return heldCount(held, tiers, tier => `DepositAuth tier ${tier}`) === tiers.length && complete;
 }
 
 const timeoutSeconds = 1800;
 
 // Sends `calls` in one transaction, and waits until it is checkpointed.
-async function send(sender: L2Sender, calls: ConstructorParameters<typeof BatchCall>[1]): Promise<string> {
-  const { receipt } = await new BatchCall(sender.wallet, calls).send({
+async function send(sender: L2Sender, calls: ConstructorParameters<typeof BatchCall>[1]): Promise<void> {
+  await new BatchCall(sender.wallet, calls).send({
     from: sender.from,
     fee: sender.fee,
     wait: { waitForStatus: TxStatus.CHECKPOINTED, timeout: timeoutSeconds },
   });
-  return receipt.txHash.toString();
 }
 
 function requireOwner(sender: L2Sender, owner: string): void {
@@ -470,8 +465,8 @@ function requireOwner(sender: L2Sender, owner: string): void {
 // Sends the transactions that the L2 contracts of a bridge factory still need, and gives their record once every one
 // is checkpointed. A rerun sends only what an earlier run left out. Before it sends anything, the step reads what the
 // L2 holds, and fails when it holds a policy or a tier that the seed does not have, that differs from the seed, or that
-// is not checkpointed. A bridge factory that has a revision (`recorded`) keeps the contracts, the policies and the
-// tiers that it recorded: they must be on the L2 at the checkpointed tip, and the step deploys none of them again.
+// is not checkpointed. Each policy and each tier takes the ID that the seed gives it, and the L2 contracts refuse
+// another ID, so a policy or a tier that the L2 lost goes back at its ID.
 //
 // Each transaction holds one new entry, so it stays within the calls of one account transaction and the public writes of
 // one transaction. A contract whose constructor has not run is deployed in the transaction of its first new entry.
@@ -482,16 +477,9 @@ export async function publishVerification(
     node: Pick<Node, 'getContract' | 'getPublicStorageAt'>;
     built: BuiltVerification;
     expected: VerificationDeployment;
-    recorded: VerificationDeployment | undefined;
   },
-): Promise<VerificationDeployment & { txHashes: string[] }> {
-  const { node, wallet, built, expected, recorded } = request;
-  if (recorded)
-    requireValue(
-      await verifyVerificationState(node, built, recorded, 'checkpointed', false),
-      'the recorded L2 contracts of the bridge factory are not on the L2 at the checkpointed tip; ' +
-        'this run deploys no recorded L2 contract again',
-    );
+): Promise<VerificationDeployment> {
+  const { node, wallet, built, expected } = request;
 
   // What each contract still needs: the calls of one entry each.
   type Pending = { name: Name; contract: VerificationContract; provider?: ProviderDeployment; entries: number[] };
@@ -502,7 +490,7 @@ export async function publishVerification(
       tag => heldPolicies(node, built, provider.credentials.address, tag),
       `the policies of provider ${id}`,
     );
-    const from = heldCount(held, policies, policy => `policy ${policy} of provider ${id}`, true);
+    const from = heldCount(held, policies, policy => `policy ${policy} of provider ${id}`);
     pending.push({
       name: 'credentials',
       contract: provider.credentials,
@@ -515,10 +503,9 @@ export async function publishVerification(
     tag => heldTiers(node, built, expected.depositAuth.address, tag),
     'the tiers of the DepositAuth',
   );
-  const from = heldCount(held, tiers, tier => `DepositAuth tier ${tier}`, true);
+  const from = heldCount(held, tiers, tier => `DepositAuth tier ${tier}`);
   pending.push({ name: 'depositAuth', contract: expected.depositAuth, entries: tiers.map((_, tier) => tier).slice(from) });
 
-  const txHashes: string[] = [];
   for (const { name, contract, provider, entries } of pending) {
     const deployMethod = Contract.deploy(
       wallet,
@@ -554,8 +541,8 @@ export async function publishVerification(
         countryCodes(policy.excludedCountries),
       );
     });
-    txHashes.push(await send(request, [...deploy, ...calls.slice(0, 1)]));
-    for (const call of calls.slice(1)) txHashes.push(await send(request, [call]));
+    await send(request, [...deploy, ...calls.slice(0, 1)]);
+    for (const call of calls.slice(1)) await send(request, [call]);
   }
 
   // The step gives the record when the node serves each entry at the checkpointed tip.
@@ -564,7 +551,7 @@ export async function publishVerification(
     requireValue(Date.now() < deadline, `the L2 contracts of the bridge factory are not checkpointed`);
     await sleep(12_000);
   }
-  return { ...expected, txHashes };
+  return expected;
 }
 
 // The deploy calls of a contract whose constructor has not run, or none. Anyone can publish the instance of a universal
@@ -622,19 +609,14 @@ function expectedLimits(verification: VerificationDeployment, limits: Record<str
 // ID), and gives the limits that DepositAuth then holds, or undefined for none. A limit is set once, so the step sets
 // only a limit that DepositAuth does not have, and it refuses any other limit, also a limit that the seed does not
 // have. It reads every tier before it sends anything, and sends one limit in each transaction. It does this for a
-// bridge that has a revision as for a new one: the Portal address is fixed before the Portal exists. A Portal that
-// names no DepositAuth (`depositAuth` undefined) has no limit: the step reads and sends nothing, and refuses a limit.
+// bridge that has a revision as for a new one: the Portal address is fixed before the Portal exists.
 export async function publishDepositLimits(request: {
   bridgeId: string;
   portal: string;
   limits: Record<string, string> | undefined;
-  depositAuth?: DepositAuthSender;
+  depositAuth: DepositAuthSender;
 }): Promise<Record<string, string> | undefined> {
   const { bridgeId, portal, limits, depositAuth } = request;
-  if (!depositAuth) {
-    requireValue(limits === undefined, `bridge ${bridgeId} has a deposit limit, and its Portal names no DepositAuth`);
-    return undefined;
-  }
   const { wallet, node, built, verification } = depositAuth;
   const expected = expectedLimits(verification, limits);
   const current = await heldLimits(node, built, verification, portal, 'proposed');
