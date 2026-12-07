@@ -90,7 +90,7 @@ Aztec puts each L2 to L1 message in a tree. L1 holds the root of that tree in tw
 ## Deposit
 
 - An authorized deposit does not read or change the bucket. Thus it passes when the bucket is empty.
-- The portal checks the full amount against the kept cap and against 16 times the note cap. Then it sends the amount to Aztec in parts. Each part is at most the note cap of the portal, which is the maximum note amount of the L2 token. A deposit has at most 16 parts.
+- The portal checks the full amount against the kept cap. Then it sends the amount to Aztec in parts. Each part is at most the note cap of the portal, which is the maximum note amount of the L2 token.
 - Each part is one deposit message with its own `Deposit` event, and the portal records each part as it records a deposit with no authorization. Thus each part is one whole note for the user, and each part can be refunded after a freeze.
 - `deposit` returns the key and the index of the first part, and the full amount. A client reads the `Deposit` event of each part to record the parts.
 - The exits keep the note cap as their limit for each transaction. An authorization does not increase an exit limit.
@@ -100,7 +100,7 @@ Aztec puts each L2 to L1 message in a tree. L1 holds the root of that tree in tw
 - `DEPOSIT_AUTH` is set when the portal is deployed, and it cannot change. A portal with a zero `DEPOSIT_AUTH` takes no authorized deposit, and `authorizeDeposit` fails. Such a portal can take authorized deposits only after a migration to a new portal.
 - An authorization lets funds in. It cannot move funds out. Each exit needs a proven root and the TEE signature.
 - A checkpoint in the log is not proven. At propose time L1 checks only the signature of the proposer. A proposer can thus put a false authorization in a checkpoint. The network then removes that checkpoint and slashes the proposer, but a deposit that used it stays in the portal.
-- The result of such a false authorization is a deposit from a depositor that has no credential. The proposer sets the maximum amount of a false authorization, so the limit of a tier does not apply. Each such deposit is at most the limit of the portal for one deposit: 16 parts of the note cap. The bucket does not limit these deposits, and the portal has no total limit that stops many of them.
+- The result of such a false authorization is a deposit from a depositor that has no credential. The proposer sets the maximum amount of a false authorization, so the limit of a tier does not apply. The portal does not limit the amount of one such deposit or the total of many. The bucket does not limit them.
 - This risk applies to each portal with a non-zero `DEPOSIT_AUTH` from the day that it is deployed. It also applies when `DepositAuth` has no limit for the portal.
 - A proposer can put any leaf in a checkpoint, also a leaf whose sender is zero. Thus a portal with a zero `DEPOSIT_AUTH` refuses each authorization before it checks the message, so that a log witness for such a leaf cannot pass.
 - An escape-hatch epoch has no committee, so the portal reads its checkpoints only after they are proven.

@@ -84,10 +84,6 @@ interface IOxidePortal {
     MessageRootLib.Witness calldata _witness
   ) external;
 
-  function DEPOSIT_AUTH() external view returns (bytes32);
-
-  function MAX_PARTS() external view returns (uint256);
-
   function UNDERLYING() external view returns (IERC20);
 
   function ROLLUP_VERSION() external view returns (uint256);

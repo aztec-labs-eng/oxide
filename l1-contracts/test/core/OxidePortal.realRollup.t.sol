@@ -51,7 +51,7 @@ contract OxidePortalRealRollupTest is MessageRootLibBase {
       DEPOSIT_AUTH
     );
     depositor = new TestDepositor();
-    maxAmount = portal.MAX_PARTS() * uint256(TX_AMOUNT_CAP);
+    maxAmount = 16 * uint256(TX_AMOUNT_CAP);
     deadline = vm.getBlockTimestamp() + 1 days;
     underlying.mint(address(depositor), maxAmount);
   }

@@ -7,7 +7,7 @@ This index lists the canonical design documents. Read only the document that you
 | [oxide.md](./oxide.md)                               | Core system: TEE co-signed token portal, setup, deposits, transfers, withdrawals, forced migration, and refunds        | 54KB, read sections |
 | [withdraw_and_execute.md](./withdraw_and_execute.md) | Withdrawals and refunds that commit to an L1 action run by an executor contract                                        | 12KB                |
 | [trust_model.md](./trust_model.md)                   | The trust boundary between attacker-controlled and trusted execution                                                   | 5KB                 |
-| [verified_deposits.md](./verified_deposits.md)       | Deposits that a portal takes with an authorization from Aztec: the message, its check on L1, and what the check trusts | 11KB                |
+| [verified_deposits.md](./verified_deposits.md)       | Deposits that a portal takes with an authorization from Aztec: the message, its check on L1, and what the check trusts | 12KB                |
 | [TERMINOLOGY.md](./TERMINOLOGY.md)                   | Exit, refund, withdrawal, withdrawal initiation and withdrawal finalization, and how they relate                       | 1KB                 |
 
 Untracked documents in this directory are in-flight drafts. Do not treat them as canonical, and do not add them to this index.

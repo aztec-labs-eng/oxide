@@ -12,6 +12,7 @@ import {ReentrancyGuardTransient} from "@oz/utils/ReentrancyGuardTransient.sol";
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@oz/token/ERC20/utils/SafeERC20.sol";
 import {TransientSlot} from "@oz/utils/TransientSlot.sol";
+import {Math} from "@oz/utils/math/Math.sol";
 import {ECDSA} from "@oz/utils/cryptography/ECDSA.sol";
 import {Caps} from "./Caps.sol";
 import {IOxidePortal} from "./interfaces/IOxidePortal.sol";
@@ -29,7 +30,6 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
   using TransientSlot for *;
 
   bytes32 public immutable DEPOSIT_AUTH;
-  uint256 public constant MAX_PARTS = 16;
   bytes32 private constant AUTHORIZED_CAP_SLOT = keccak256("OxidePortal.authorizedCap");
 
   IERC20 public immutable UNDERLYING;
@@ -121,7 +121,7 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
       DEPOSIT_AUTH, ROLLUP_VERSION, address(this), msg.sender, _recipientCommitment, _maxAmount, _deadline
     );
     MessageRootLib.verify(ROLLUP, OUTBOX, leaf, _witness);
-    _authorizedCap(msg.sender, _recipientCommitment).tstore(_maxAmount);
+    _authorizedCapSlot(msg.sender, _recipientCommitment).tstore(_maxAmount);
   }
 
   function deposit(bytes32 _recipientCommitment, uint256 _amount)
@@ -133,28 +133,26 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
     require(_recipientCommitment != bytes32(0), Errors.OxidePortal__ZeroRecipientCommitment());
     require(_amount > 0, Errors.OxidePortal__ZeroAmount());
     creditedAmount = _amount;
-    uint256 authorizedCap = _authorizedCap(msg.sender, _recipientCommitment).tload();
+    uint256 authorizedCap = _authorizedCapSlot(msg.sender, _recipientCommitment).tload();
     if (authorizedCap == 0) {
       _markUsage(creditedAmount);
     } else {
-      require(creditedAmount <= MAX_PARTS * uint256(TX_AMOUNT_CAP), Errors.OxidePortal__AmountTooLarge());
       require(creditedAmount <= authorizedCap, Errors.OxidePortal__AmountAboveAuthorizedCap());
     }
 
     UNDERLYING.safeTransferFrom(msg.sender, address(this), _amount);
 
-    uint256 left = creditedAmount;
+    uint256 part = Math.min(creditedAmount, TX_AMOUNT_CAP);
+    (key, index) = _sendDepositMessage(_recipientCommitment, part);
+    uint256 left = creditedAmount - part;
     while (left > 0) {
-      uint256 part = left < TX_AMOUNT_CAP ? left : TX_AMOUNT_CAP;
-      (bytes32 partKey, uint256 partIndex) = _sendDepositMessage(_recipientCommitment, part);
-      if (left == creditedAmount) {
-        (key, index) = (partKey, partIndex);
-      }
+      part = Math.min(left, TX_AMOUNT_CAP);
+      _sendDepositMessage(_recipientCommitment, part);
       left -= part;
     }
   }
 
-  function _authorizedCap(address _depositor, bytes32 _recipientCommitment)
+  function _authorizedCapSlot(address _depositor, bytes32 _recipientCommitment)
     internal
     pure
     returns (TransientSlot.Uint256Slot)
