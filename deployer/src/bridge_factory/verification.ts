@@ -6,12 +6,14 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { TxStatus } from '@aztec-labs/aztec.js/tx';
 import { ContractInitializationStatus } from '@aztec-labs/aztec.js/wallet';
 import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
+import type { BlockTag } from '@aztec-labs/stdlib/block';
 import {
   type ContractInstanceWithAddress,
   computeContractAddressFromInstance,
   getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from '@aztec-labs/stdlib/contract';
+import { deriveStorageSlotInMap } from '@aztec-labs/stdlib/hash';
 import { PublicKeys } from '@aztec-labs/stdlib/keys';
 import type { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
 
@@ -98,8 +100,12 @@ export type VerificationDeployment = {
 
 // The L2 deployer account that sends the transactions of a step, with the fee that it pays.
 export type L2Sender = { wallet: EmbeddedWallet; from: AztecAddress; fee: DeployerAccount['fee'] };
-// The L2 deployer account with the L2 contracts of the bridge factory.
-export type DepositAuthSender = L2Sender & { built: BuiltVerification; verification: VerificationDeployment };
+// The L2 deployer account with the L2 contracts of the bridge factory, and the Aztec node that reads their state.
+export type DepositAuthSender = L2Sender & {
+  node: Pick<Node, 'getPublicStorageAt'>;
+  built: BuiltVerification;
+  verification: VerificationDeployment;
+};
 
 // The salt of each contract derives from the Etherplan mixer of the bridge factory and its seed. Each bridge factory
 // has its own contracts, and a seed change before the first record gives new contracts, not the policy of the earlier
@@ -282,9 +288,19 @@ async function read(call: { simulate: (options: { from: typeof NO_FROM }) => Pro
   return (await call.simulate({ from: NO_FROM })).result;
 }
 
-// The limit of tier 0 at `portal`, or 0 when it is not set.
-async function limitAt(depositAuth: Contract, portal: string): Promise<bigint> {
-  return BigInt((await read(method(depositAuth, 'get_limit')(verificationTier, EthAddress.fromString(portal)))) as bigint);
+// The limit of tier 0 at `portal` at `tag`, or 0 when it is not set. DepositAuth keeps each limit in a PublicImmutable
+// in a map of maps, and a PublicImmutable stores its value at its own slot.
+async function limitAt(
+  node: Pick<Node, 'getPublicStorageAt'>,
+  depositAuth: { artifact: ContractArtifact; address: string },
+  portal: string,
+  tag: BlockTag,
+): Promise<bigint> {
+  const limits = depositAuth.artifact.storageLayout.limits;
+  requireValue(limits, `${depositAuth.artifact.name} artifact has no limits storage`);
+  const tierSlot = await deriveStorageSlotInMap(limits.slot, { toField: () => new Fr(verificationTier) });
+  const slot = await deriveStorageSlotInMap(tierSlot, EthAddress.fromString(portal));
+  return (await node.getPublicStorageAt(tag, AztecAddress.fromStringUnsafe(depositAuth.address), slot)).toBigInt();
 }
 
 const timeoutSeconds = 1800;
@@ -430,20 +446,18 @@ export async function publishDepositLimit(request: {
     requireValue(limit === undefined, `bridge ${bridgeId} has a deposit limit, and its Portal names no DepositAuth`);
     return undefined;
   }
-  const { wallet, built, verification } = depositAuth;
+  const { wallet, node, built, verification } = depositAuth;
   const artifact = built.depositAuth.artifact;
-  await wallet.registerContract(await recordedInstance(verification.depositAuth), artifact);
-  const contract = Contract.at(AztecAddress.fromStringUnsafe(verification.depositAuth.address), artifact, wallet);
-  const current = await limitAt(contract, portal);
+  const limitAtTip = (tag: BlockTag) =>
+    limitAt(node, { artifact, address: verification.depositAuth.address }, portal, tag);
+  const current = await limitAtTip('proposed');
   if (current === 0n && limit !== undefined) {
     requireOwner(depositAuth, verification.owner);
+    await wallet.registerContract(await recordedInstance(verification.depositAuth), artifact);
+    const contract = Contract.at(AztecAddress.fromStringUnsafe(verification.depositAuth.address), artifact, wallet);
     await send(depositAuth, [
       method(contract, 'set_limit')(verificationTier, EthAddress.fromString(portal), BigInt(limit)),
     ]);
-    requireValue(
-      (await limitAt(contract, portal)) === BigInt(limit),
-      `DepositAuth tier 0 has another limit at the Portal of bridge ${bridgeId}`,
-    );
   } else {
     requireValue(
       current === BigInt(limit ?? 0),
@@ -451,5 +465,11 @@ export async function publishDepositLimit(request: {
         `${limit ?? 'none'}; a limit is set once`,
     );
   }
+  // A run after an earlier one sent the limit can see it before it is checkpointed. The step gives a limit only when it
+  // is checkpointed: a limit that the L2 drops before its checkpoint is not in the record.
+  requireValue(
+    (await limitAtTip('checkpointed')) === BigInt(limit ?? 0),
+    `the limit of DepositAuth tier 0 at the Portal of bridge ${bridgeId} is not checkpointed; run the root again`,
+  );
   return limit;
 }
