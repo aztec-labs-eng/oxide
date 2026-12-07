@@ -20,7 +20,7 @@ RUN corepack enable && corepack prepare yarn@4.5.2 --activate
 
 # Yarn workspace skeleton — every workspace's package.json must be visible so
 # `yarn install --immutable` agrees with the lockfile.
-COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml yarn-project/tsconfig.base.json /repo/yarn-project/
+COPY yarn-project/package.json yarn-project/yarn.lock yarn-project/.yarnrc.yml /repo/yarn-project/
 COPY yarn-project/deploy-lib/package.json /repo/yarn-project/deploy-lib/package.json
 COPY yarn-project/end-to-end/package.json /repo/yarn-project/end-to-end/package.json
 COPY yarn-project/scripts/package.json /repo/yarn-project/scripts/package.json
@@ -37,12 +37,15 @@ COPY yarn-project/tee-registrar/package.json /repo/yarn-project/tee-registrar/pa
 COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.json
 COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
 
+RUN cd yarn-project && yarn install --immutable
+
+COPY yarn-project/tsconfig.base.json /repo/yarn-project/tsconfig.base.json
+
 # Full source for the build graph only.
 COPY yarn-project/telemetry /repo/yarn-project/telemetry
 COPY yarn-project/tee-router /repo/yarn-project/tee-router
 
 RUN cd yarn-project && \
-    yarn install --immutable && \
     yarn workspace @oxide/telemetry build && \
     yarn workspace @oxide/tee-router build && \
     yarn workspaces focus @oxide/tee-router --production
