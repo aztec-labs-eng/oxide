@@ -32,7 +32,7 @@ export const VERIFIED_TIER = 0;
 /** The limit of {@link VERIFIED_TIER} at the portal: the largest amount of one authorized deposit. */
 export const VERIFIED_TIER_LIMIT = 4n * TX_AMOUNT_CAP;
 
-export interface VerifiedDeposit {
+export interface AuthorizedDeposit {
   /** The operations and the balances of the portal and its L2 token. */
   portal: Portal;
   /** Gives a credential to its caller. No proof is checked. */
@@ -115,10 +115,10 @@ export async function depositThroughTestDepositor(
  * - On L1: the portal that names this `DepositAuth`, and a `TestDepositor` that holds `mintAmount` of the portal's
  *   underlying token.
  */
-export async function deployVerifiedDeposit(
+export async function deployAuthorizedDeposit(
   factory: PortalFactory,
   { owner, mintAmount }: { owner: AztecAddress; mintAmount: bigint },
-): Promise<VerifiedDeposit> {
+): Promise<AuthorizedDeposit> {
   const { rollupSetup } = factory;
   const { logger, wallet, deployL1ContractsValues } = rollupSetup.context;
   const { l1Client, l1ContractAddresses, rollupVersion } = deployL1ContractsValues;
