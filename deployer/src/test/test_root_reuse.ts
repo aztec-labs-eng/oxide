@@ -6,60 +6,52 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { encodeFunctionData, keccak256, toHex } from 'viem';
 
-import { readSeedDocument } from '../bridge/parse_bridge_seed.js';
+import type { BridgeSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { portalTerms, portalVariables, predictPortal } from '../bridge/portal_binding.js';
-import { readBridgeFactorySeedDocument } from '../bridge_factory/parse_bridge_factory_seed.js';
 import { bridgeFactoryVariables } from '../bridge_factory/prepare_bridge_factory_inputs.js';
 import { predictBridgeFactory } from '../deployment/prepare_root_bindings.js';
 import { requireRootPredictions, rootResources } from '../deployment/prepare_root_inputs.js';
 import { ethpvars, root } from '../lib/commands.js';
-import { environmentChain } from '../lib/environment.js';
 import { pcr0Hash } from '../lib/release_schema.js';
+import { chain, hex, hostPcr0, l2 as testL2, seed } from './fixtures.js';
 
 type Json = Record<string, unknown>;
 
-// The v6-prod deployment dep-v6 as its bridges file lists it when Oxide stopped publishing apps. The tests take its
-// bridges, Portals and Portal owner as the inputs of a root.
-const prod = (
-  JSON.parse(readFileSync(path.join(root, 'deployer/src/test/fixtures/v6-prod-bridges-releases.json'), 'utf8')) as {
-    deployments: Json[];
-  }
-).deployments.find(item => item.deploymentId === 'dep-v6')!;
-const bridges = prod.bridges as Json[];
-const environment = 'v6-prod';
-const factoryId = 'bfc-v6';
-// The L2 of rollup version 2070860440 that the mainnet Aztec Registry gives.
-const l2 = {
-  rollupVersion: String(prod.rollupVersion),
-  rollup: '0xE37A2663Cc9c119BA41572C40fAb0bbb23a5402f',
-  inbox: '0x603B06cEcC1d537Aad83f1d46651e32014c5B6aD',
-  outbox: '0xFD2a12658A82d7156DA56c7A8d49A69fC966c8D1',
-};
+const environment = 'dev';
+const factoryId = 'bfc-v1';
+const l2 = { ...testL2, inbox: hex('3', 40), outbox: hex('4', 40) };
+// The bridges of the root, each on its own underlying token, with its Portal and its L2 token.
+const bridges = ['a', 'b'].map(digit => ({
+  key: `dai${digit}`,
+  bridgeId: `brg-dai${digit}-v1`,
+  portal: hex(digit, 40),
+  l2Token: hex(digit, 64),
+  document: {
+    deployment: { ...seed, underlyingAddress: hex(digit, 40) },
+    token: { name: 'Oxide Dev', symbol: 'OXIDE', decimals: 18 },
+  } as BridgeSeedDocument,
+}));
 
-// The root variables that the slim preparation gives for dep-v6, from the checked-in seeds and its predicted Portals.
-function prodVariables(): Json {
+// The root variables of the bridge factory and of `bridges`, with Portals that name no DepositAuth.
+function rootVariables(): Json {
   return {
     ...bridgeFactoryVariables({
       environment,
       id: factoryId,
-      seed: readBridgeFactorySeedDocument(environment, factoryId).deployment,
-      chain: environmentChain(environment),
+      seed: { rollupVersion: l2.rollupVersion },
+      chain,
       l2,
-      owner: String(prod.portalOwner),
-      pcr0Hash: pcr0Hash(String(prod.pcr0)),
+      owner: hex('8', 40),
+      pcr0Hash: pcr0Hash(hostPcr0),
     }),
     bridges: Object.fromEntries(
       bridges.map(bridge => [
         bridge.key,
         portalVariables(
           environment,
-          String(bridge.bridgeId),
-          readSeedDocument(environment, bridge.bridgeId, factoryId),
-          {
-            portal: String(bridge.portal),
-            portalCodeHash: String(bridge.portalCodeHash),
-            l2Token: String(bridge.l2Token),
-          },
+          bridge.bridgeId,
+          bridge.document,
+          { portal: bridge.portal, portalCodeHash: hex('1', 64), l2Token: bridge.l2Token },
           undefined,
         ),
       ]),
@@ -70,7 +62,7 @@ function prodVariables(): Json {
 function withVarFile<T>(use: (file: string) => Promise<T>): Promise<T> {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-root-reuse-'));
   const file = path.join(directory, 'root.ethpvars');
-  writeFileSync(file, ethpvars(prodVariables()));
+  writeFileSync(file, ethpvars(rootVariables()));
   return use(file).finally(() => rmSync(directory, { recursive: true, force: true }));
 }
 
@@ -84,7 +76,7 @@ test('the slim root keeps the module calls, keys, logical IDs, salts and inputs 
       workspace: 'default',
       varFiles: [file],
     });
-    const keys = bridges.map(bridge => String(bridge.key)).sort();
+    const keys = bridges.map(bridge => bridge.key).sort();
     assert.deepEqual(
       spec.modules!.instances.map(item => JSON.stringify(item.path)).sort(),
       [
@@ -93,14 +85,14 @@ test('the slim root keeps the module calls, keys, logical IDs, salts and inputs 
       ].sort(),
     );
     for (const bridge of bridges) {
-      const key = String(bridge.key);
+      const { key } = bridge;
       const instance = spec.modules!.instances.find(item => item.path[0] === 'bridge' && (item.path[1] as { key: string }).key === key)!;
       assert.deepEqual(instance.resources, {
         contract: { firstProverProofSubmitter: `contract:${resourceId('bridge', key, 'firstProverProofSubmitter')}` },
         external: { underlying: `external:${resourceId('bridge', key, 'underlying')}` },
         call: {},
       });
-      const mixer = `oxide/${environment}/${String(bridge.bridgeId)}`;
+      const mixer = `oxide/${environment}/${bridge.bridgeId}`;
       const contract = (name: string) => spec.contracts.find(item => item.id === resourceId('bridge', key, name))!;
       const submitter = contract('firstProverProofSubmitter');
       assert.deepEqual(submitter.saltDerivation, { mixer }, key);
@@ -116,8 +108,8 @@ test(
   "the deployPortal call of the root creates the Portal that the DepositAuth of each bridge's variables predicts",
   { skip: existsSync(path.join(artifacts, 'OxidePortal.sol/OxidePortal.json')) ? false : 'needs dist/l1_contracts' },
   async () => {
-    const document = readSeedDocument('zkpassport', 'brg-dai-zkp1', factoryId);
-    const { bridges: _bridges, ...common } = prodVariables();
+    const { document } = bridges[0]!;
+    const { bridges: _bridges, ...common } = rootVariables();
     const directory = mkdtempSync(path.join(os.tmpdir(), 'oxide-deposit-auth-root-'));
     try {
       const predicted = await predictBridgeFactory(common as Parameters<typeof predictBridgeFactory>[0], directory);
@@ -141,7 +133,7 @@ test(
               key,
               portalVariables(
                 environment,
-                `brg-${key}-zkp1`,
+                `brg-${key}-v1`,
                 document,
                 { ...value, l2Token: `0x${'7'.repeat(64)}` },
                 value.factoryDepositAuth,

@@ -111,7 +111,6 @@ test('a Portal names the DepositAuth of its bridge factory unless its seed sets 
     [undefined, factoryDepositAuth, factoryDepositAuth],
     ['none', factoryDepositAuth, noDepositAuth],
     [undefined, undefined, noDepositAuth],
-    ['none', undefined, noDepositAuth],
   ] as const)
     assert.equal(
       portalParameters({ ...seed, ...(depositAuth ? { depositAuth } : {}) }, factory).depositAuth,

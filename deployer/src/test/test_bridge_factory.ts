@@ -13,11 +13,10 @@ import {
   bridgeFactorySeedBytes,
   bridgeFactorySeedSha256,
   parseBridgeFactorySeedDocument,
-  readBridgeFactorySeedDocument,
 } from '../bridge_factory/parse_bridge_factory_seed.js';
 import { root } from '../lib/commands.js';
 import { pcr0Hash } from '../lib/release_schema.js';
-import { fakeAws, hostPcr0, hostRelease, l2, memoryStore, onChain, proof } from './fixtures.js';
+import { fakeAws, hostPcr0, hostRelease, l2, memoryStore, onChain, proof, verificationSeed } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 const publishScript = `
@@ -77,8 +76,7 @@ test('a bridge factory seed names its L2, and may pin the attestation contracts'
 });
 
 test('a bridge factory seed may give the providers, the policies and the tiers of its L2 contracts', () => {
-  const { verification } = readBridgeFactorySeedDocument('zkpassport', 'bfc-zkp1');
-  assert.ok(verification);
+  const verification = verificationSeed;
   const parse = (value: unknown) => parseBridgeFactorySeedDocument({ ...seedDocument, verification: value });
   const verified = parse(verification);
   assert.deepEqual(verified.verification, verification);

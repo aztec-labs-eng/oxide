@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { type VerificationSeed, readBridgeFactorySeedDocument } from '../bridge_factory/parse_bridge_factory_seed.js';
+import type { VerificationSeed } from '../bridge_factory/parse_bridge_factory_seed.js';
 import {
   type BuiltVerification,
   type VerificationContract,
@@ -26,8 +26,9 @@ import {
   verifyPublishedVerification,
   verifyVerificationState,
 } from '../bridge_factory/verification.js';
+import { rootBindings } from '../deployment/prepare_root_bindings.js';
 import { root } from '../lib/commands.js';
-import { verifiedFactory } from './fixtures.js';
+import { verificationSeed, verifiedFactory } from './fixtures.js';
 
 const needsArtifacts = {
   skip: existsSync(path.join(root, 'dist/l2_verification/artifacts/DepositAuth.json'))
@@ -35,11 +36,10 @@ const needsArtifacts = {
     : 'needs dist/l2_verification',
 };
 const factoryId = 'bfc-zkp1';
-const seedOf = () => readBridgeFactorySeedDocument('zkpassport', factoryId).verification!;
 const owner = AztecAddress.fromNumberUnsafe(7);
 const portal = `0x${'5'.repeat(40)}`;
 
-// The zkpassport seed with a second policy on its provider, a second provider, and a tier for each new policy.
+// The seed with a second policy on its provider, a second provider, and a tier for each new policy.
 function grown(seed: VerificationSeed): VerificationSeed {
   const [provider] = seed.providers;
   const policy = { ...provider!.policies[0]!, duration: '86400', excludedCountries: ['IRN', 'PRK'] };
@@ -83,7 +83,7 @@ test(
   needsArtifacts,
   async () => {
     const built = await builtVerificationArtifacts();
-    const seed = seedOf();
+    const seed = verificationSeed;
     const predict = (value: VerificationSeed, id = factoryId) =>
       predictVerification(built, 'zkpassport', id, owner.toString(), value);
     const expected = await predict(seed);
@@ -134,6 +134,19 @@ test(
     );
   },
 );
+
+test('the root refuses the L2 contracts of another owner', needsArtifacts, async () => {
+  const built = await builtVerificationArtifacts();
+  const predict = (from: AztecAddress) =>
+    predictVerification(built, 'zkpassport', factoryId, from.toString(), verificationSeed);
+  // The prediction takes the recorded owner, and the L2 step published the contracts of another account.
+  const predicted = { bridgeFactory: {}, bridgeFactoryL2: { verification: await predict(owner) }, bridges: {} };
+  const published = await predict(AztecAddress.fromNumberUnsafe(8));
+  assert.throws(
+    () => rootBindings(predicted as never, { verification: published, bridges: {} }),
+    /the L2 contracts of the bridge factory differ from their prediction/,
+  );
+});
 
 test('the L2 contracts of a bridge factory keep their record, and their lists only grow', () => {
   const recorded = verifiedFactory.record.verification as VerificationDeployment;
@@ -314,8 +327,8 @@ function entries(verification: VerificationDeployment): Tip {
 
 async function predictions() {
   const built = await builtVerificationArtifacts();
-  const first = await predictVerification(built, 'zkpassport', factoryId, owner.toString(), seedOf());
-  const more = await predictVerification(built, 'zkpassport', factoryId, owner.toString(), grown(seedOf()));
+  const first = await predictVerification(built, 'zkpassport', factoryId, owner.toString(), verificationSeed);
+  const more = await predictVerification(built, 'zkpassport', factoryId, owner.toString(), grown(verificationSeed));
   return { built, first, more };
 }
 
@@ -371,10 +384,12 @@ test('a run refuses an L2 that differs from the seed', needsArtifacts, async () 
   const { built, first, more } = await predictions();
   const other = { ...more.providers[0]!.policies[0]!, excludedCountries: ['RUS'] };
   const changed = { ...first, providers: [{ ...first.providers[0]!, policies: [other] }] };
+  const [tier0, tier1, tier2] = more.tiers;
   // What the L2 holds, from a complete earlier run with `held`, the L2 contracts of the run, and the error that refuses
-  // the run before it sends anything.
+  // the run before it sends anything. The state check of the root refuses the same L2.
   const cases: [VerificationDeployment, VerificationDeployment, RegExp][] = [
     [changed, first, /policy 0 of provider 0 on the L2 differs from the seed/],
+    [{ ...more, tiers: [tier1!, tier0!, tier2!] }, more, /DepositAuth tier 0 on the L2 differs from the seed/],
     [more, { ...more, tiers: more.tiers.slice(0, 2) }, /DepositAuth tier 2 is on the L2, and the seed/],
   ];
   for (const [held, expected, error] of cases) {
@@ -384,6 +399,7 @@ test('a run refuses an L2 that differs from the seed', needsArtifacts, async () 
     l2.sent.length = 0;
     await assert.rejects(publishVerification({ ...request, expected }), error);
     assert.deepEqual(l2.sent, [], String(error));
+    await assert.rejects(verifyVerificationState(l2.node, built, expected), error);
   }
   // An entry that is only at the proposed tip is not at the checkpointed tip that the root records. The L2 can prune
   // it, and the next entry then takes its ID, so the step sends nothing until it is checkpointed.

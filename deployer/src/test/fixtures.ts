@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { bridgeFactoryUnit } from '../bridge_factory/bridge_factory_receipt.js';
+import type { VerificationSeed } from '../bridge_factory/parse_bridge_factory_seed.js';
 import { root } from '../lib/commands.js';
 import type { CatalogRef } from '../lib/s3_catalog_store.js';
 import {
@@ -404,21 +405,35 @@ const l2Contract = (digit: string) => ({
   initializationHash: hex('3', 64),
 });
 
-// The `verification` section of the zkpassport bridge factory seed: one provider with one policy, and one tier.
-const zkpassportVerification = JSON.parse(
-  readFileSync(path.join(root, 'environments/deployments/seeds/zkpassport/bridge-factories/bfc.json'), 'utf8'),
-).verification;
+// The `verification` section of a bridge factory seed: one provider with one policy, and one tier.
+export const verificationSeed: VerificationSeed = {
+  providers: [
+    {
+      service: { domain: 'wallet.example.zk.money', devMode: true },
+      policies: [
+        {
+          duration: '2592000',
+          enforceUniqueness: true,
+          bindingPeriod: '2592000',
+          identityNamespace: '1',
+          excludedCountries: ['PRK'],
+        },
+      ],
+    },
+  ],
+  tiers: [{ provider: 0, policy: 0 }],
+};
 
-// A bridge factory whose seed has `verification`: the `verification` section of its seed, those of the zkpassport
-// bridge factory, and the L2 contracts that its record keeps.
+// A bridge factory whose seed has `verification`: the `verification` section of its seed, and the L2 contracts that
+// its record keeps.
 export const verifiedFactory = {
-  seed: zkpassportVerification,
+  seed: verificationSeed,
   record: {
     verification: {
       owner: hex('1', 64),
       depositAuth: l2Contract('d'),
-      providers: [{ credentials: l2Contract('c'), ...zkpassportVerification.providers[0] }],
-      tiers: zkpassportVerification.tiers,
+      providers: [{ credentials: l2Contract('c'), ...verificationSeed.providers[0]! }],
+      tiers: verificationSeed.tiers,
     },
   },
 };
