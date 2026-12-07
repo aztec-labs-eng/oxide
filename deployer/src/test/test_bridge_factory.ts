@@ -1,3 +1,5 @@
+import { Fr } from '@aztec-labs/aztec.js/fields';
+
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -63,7 +65,7 @@ test('a bridge factory seed names its L2, and may pin the attestation contracts'
   );
   assert.throws(
     () => parseBridgeFactorySeedDocument({ ...seedDocument, policies: {} }),
-    /must contain only deployment/,
+    /bridge factory seed document must contain deployment, and can contain verification/,
   );
   assert.throws(
     () =>
@@ -74,19 +76,29 @@ test('a bridge factory seed names its L2, and may pin the attestation contracts'
   );
 });
 
-test('a bridge factory seed may give the service and the policy of its L2 contracts', () => {
-  const { verification } = readBridgeFactorySeedDocument('zkpassport', 'bfc-zkp1').deployment;
+test('a bridge factory seed may give the providers, the policies and the tiers of its L2 contracts', () => {
+  const { verification } = readBridgeFactorySeedDocument('zkpassport', 'bfc-zkp1');
   assert.ok(verification);
-  const parse = (value: unknown) =>
-    parseBridgeFactorySeedDocument({ deployment: { ...seedDocument.deployment, verification: value } });
+  const parse = (value: unknown) => parseBridgeFactorySeedDocument({ ...seedDocument, verification: value });
   const verified = parse(verification);
-  assert.deepEqual(verified.deployment.verification, verification);
-  assert.notEqual(bridgeFactorySeedSha256(verified), bridgeFactorySeedSha256(parseBridgeFactorySeedDocument(seedDocument)));
-  const policy = (change: Record<string, unknown>) => ({ ...verification, policy: { ...verification.policy, ...change } });
+  assert.deepEqual(verified.verification, verification);
+  // The published seed has only the deployment values, so the lists can grow and the bridge factory keeps its seed.
+  assert.equal(bridgeFactorySeedSha256(verified), bridgeFactorySeedSha256(parseBridgeFactorySeedDocument(seedDocument)));
+  assert.throws(
+    () => parseBridgeFactorySeedDocument({ deployment: { ...seedDocument.deployment, verification } }),
+    /bridge factory seed has fields it must not carry: verification/,
+  );
+  const [provider] = verification.providers;
+  const [first] = provider!.policies;
+  const policy = (change: Record<string, unknown>) => ({
+    ...verification,
+    providers: [{ ...provider, policies: [{ ...first, ...change }] }],
+  });
   const service = (change: Record<string, unknown>) => ({
     ...verification,
-    service: { ...verification.service, ...change },
+    providers: [{ ...provider, service: { ...provider!.service, ...change } }],
   });
+  const tiers = (value: unknown) => ({ ...verification, tiers: value });
   for (const [value, error] of [
     [policy({ excludedCountries: [] }), /excludedCountries must be 1 to 16/],
     [policy({ excludedCountries: ['RUS', 'PRK'] }), /excludedCountries must be 1 to 16/],
@@ -95,17 +107,29 @@ test('a bridge factory seed may give the service and the policy of its L2 contra
       policy({ excludedCountries: Array.from({ length: 17 }, (_, i) => `A${String.fromCharCode(65 + i)}A`) }),
       /1 to 16/,
     ],
+    // create_policy refuses these policies.
     [policy({ duration: '0' }), /duration is out of range/],
+    [policy({ duration: String(10 * 365 * 86400 + 1), bindingPeriod: '0' }), /duration is out of range/],
     [policy({ bindingPeriod: (2n ** 64n).toString() }), /bindingPeriod is out of range/],
-    [policy({ enforceUniqueness: 'true' }), /invalid verification.policy.enforceUniqueness/],
-    [policy({ extra: '1' }), /verification.policy must contain/],
-    [service({ domain: 'https://zk.money' }), /invalid verification.service.domain/],
-    [service({ devMode: 'false' }), /invalid verification.service.devMode/],
-    [{ ...verification, depositLimit: '1000' }, /verification must contain service and policy/],
+    [policy({ identityNamespace: Fr.MODULUS.toString() }), /identityNamespace is out of range/],
+    [policy({ duration: String(BigInt(first!.bindingPeriod) + 1n) }), /duration is above its binding period/],
+    [policy({ enforceUniqueness: false, identityNamespace: '0' }), /without the rule of one account per passport/],
+    [policy({ enforceUniqueness: false, bindingPeriod: '0' }), /without the rule of one account per passport/],
+    [policy({ enforceUniqueness: 'true' }), /invalid verification.providers\[0\].policies\[0\].enforceUniqueness/],
+    [policy({ extra: '1' }), /verification.providers\[0\].policies\[0\] must contain/],
+    [service({ domain: 'https://zk.money' }), /invalid verification.providers\[0\].service.domain/],
+    [service({ devMode: 'false' }), /invalid verification.providers\[0\].service.devMode/],
+    [{ ...verification, providers: [] }, /verification.providers must be a list with at least one entry/],
+    [{ ...verification, providers: [{ ...provider, policies: [] }] }, /policies must be a list with at least one entry/],
+    [tiers([]), /verification.tiers must be a list with at least one entry/],
+    [tiers([{ provider: 1, policy: 0 }]), /tiers\[0\] names a policy that the providers do not have/],
+    [tiers([{ provider: 0, policy: 1 }]), /tiers\[0\] names a policy that the providers do not have/],
+    [tiers([{ provider: '0', policy: 0 }]), /tiers\[0\] must name a provider and a policy by their indices/],
+    [{ ...verification, depositLimit: '1000' }, /verification must contain providers and tiers/],
   ] as const)
     assert.throws(() => parse(value), error, JSON.stringify(value));
   // A binding period of 0 never ends.
-  assert.equal(parse(policy({ bindingPeriod: '0' })).deployment.verification?.policy.bindingPeriod, '0');
+  assert.equal(parse(policy({ bindingPeriod: '0' })).verification?.providers[0]?.policies[0]?.bindingPeriod, '0');
 });
 
 test('no bridge seed file names a bridge factory: the run gives it', () => {

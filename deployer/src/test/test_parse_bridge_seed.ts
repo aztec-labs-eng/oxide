@@ -199,31 +199,34 @@ test('a bridge keeps the bridge factory of its current revision, and a new bridg
   assert.throws(() => runBridgeFactory(store, 'brg-v2', 'BFC_V2'), /lowercase DNS label/);
 });
 
-test('a bridge seed can name no DepositAuth, or set the deposit limit of its Portal outside its deployment', () => {
+test('a bridge seed can name no DepositAuth, or set a deposit limit for each tier outside its deployment', () => {
   const source = exampleDocument(path.join(root, 'environments/deployments/seeds/dev/bridges/example.json'));
   const original = parseSeedDocument(source);
-  const limited = parseSeedDocument({ ...source, verification: { depositLimit: '1000' } });
-  assert.deepEqual(limited.verification, { depositLimit: '1000' });
-  // The limit is not a deployment input, so a bridge can get it after its first run and keep its Portal.
+  const limits = (depositLimits: unknown) => ({ ...source, verification: { depositLimits } });
+  const limited = parseSeedDocument(limits({ '0': '1000', '1': '2000' }));
+  assert.deepEqual(limited.verification, { depositLimits: { '0': '1000', '1': '2000' } });
+  // The limits are not deployment inputs, so a bridge can get one after its first run and keep its Portal.
   assert.equal(deploymentSeedSha256(limited), deploymentSeedSha256(original));
   const none = { ...source.deployment, depositAuth: 'none' };
   assert.equal(parseSeedDocument({ ...source, deployment: none }).deployment.depositAuth, 'none');
   // The Portal takes at most 16 parts of the note cap in one authorized deposit.
   const portalLimit = (16n * BigInt(source.deployment.txAmountCap)).toString();
-  const atPortalLimit = parseSeedDocument({ ...source, verification: { depositLimit: portalLimit } });
-  assert.equal(atPortalLimit.verification?.depositLimit, portalLimit);
+  assert.equal(parseSeedDocument(limits({ '0': portalLimit })).verification?.depositLimits['0'], portalLimit);
   for (const [document, error] of [
     [
-      { ...source, verification: { depositLimit: (BigInt(portalLimit) + 1n).toString() } },
-      /depositLimit is above 16 parts of txAmountCap/,
+      limits({ '0': '1000', '1': (BigInt(portalLimit) + 1n).toString() }),
+      /depositLimits.1 is above 16 parts of txAmountCap/,
     ],
     [{ ...source, deployment: { ...source.deployment, depositAuth: 'yes' } }, /depositAuth must be "none" or absent/],
-    [{ ...source, deployment: none, verification: { depositLimit: '1000' } }, /"depositAuth": "none" has no verification/],
-    [{ ...source, verification: { depositLimit: '0' } }, /depositLimit is out of range/],
-    [{ ...source, verification: { depositLimit: (2n ** 128n).toString() } }, /depositLimit is out of range/],
-    [{ ...source, verification: { depositLimit: '1000', domain: 'zk.money' } }, /must contain only depositLimit/],
+    [{ ...limits({ '0': '1000' }), deployment: none }, /"depositAuth": "none" has no verification/],
+    [limits({ '0': '0' }), /depositLimits.0 is out of range/],
+    [limits({ '0': (2n ** 128n).toString() }), /depositLimits.0 is out of range/],
+    [limits({}), /depositLimits must have a limit/],
+    [limits({ '01': '1000' }), /invalid tier 01/],
+    [limits({ [(2n ** 32n).toString()]: '1000' }), /invalid tier 4294967296/],
+    [{ ...source, verification: { depositLimits: { '0': '1000' }, domain: 'zk.money' } }, /must contain only depositLimits/],
     [
-      { ...source, deployment: { ...source.deployment, verification: { depositLimit: '1000' } } },
+      { ...source, deployment: { ...source.deployment, verification: { depositLimits: { '0': '1000' } } } },
       /bridge seed has fields it must not carry: verification/,
     ],
   ] as const)

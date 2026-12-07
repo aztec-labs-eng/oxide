@@ -78,15 +78,13 @@ export type BridgeFields = {
   frozenNotesRefundVkSha256: string;
   frozenDepositsRefundVkSha256: string;
   unprocessedDepositRefundVkSha256: string;
-  // Only a bridge whose Portal takes authorized deposits has it: the L2 contracts of the bridge factory that authorize a
-  // deposit at the Portal. A wallet asks ZkPassportCredentials for a credential of `policyId`, and then asks
-  // DepositAuth for an authorization in `tier`, up to `depositLimit`.
+  // Only a bridge whose Portal takes authorized deposits has it: the DepositAuth of the bridge factory, and each tier
+  // that has a limit at the Portal, in the order of the tier IDs. For a tier, a wallet asks the ZkPassportCredentials
+  // contract `credentials` for a credential of `policyId`, and then asks DepositAuth for an authorization in `tier`, up
+  // to `depositLimit`.
   verification?: {
     depositAuth: string;
-    credentials: string;
-    policyId: number;
-    tier: number;
-    depositLimit: string;
+    tiers: { tier: number; credentials: string; policyId: number; depositLimit: string }[];
   };
 };
 
@@ -155,7 +153,15 @@ export type ComposeRequest = {
   fleet: CatalogRef;
 };
 
-export type BridgeRecords = { key: string | null; ref: CatalogRef; bridge: BridgeReceipt; seed: BridgeSeed };
+// A bridge, its seed, and the revision of its bridge factory that it recorded. That revision has each tier that the
+// bridge has a limit for, because a root publishes the bridge factory before its bridges.
+export type BridgeRecords = {
+  key: string | null;
+  ref: CatalogRef;
+  bridge: BridgeReceipt;
+  seed: BridgeSeed;
+  factory: BridgeFactoryRecord;
+};
 
 export type Records = {
   request: ComposeRequest;
@@ -224,7 +230,8 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
   const bridges: BridgeRecords[] = request.bridges.map(({ key, ref }) => {
     const bridge = readBridge(store, ref);
     requireCurrentRevision(store, bridgeUnit, bridge.id, ref, `bridge ${bridge.id} reference is not its current revision`);
-    return { key, ref, bridge, seed: parseSeed(store.fetch(bridge.seed)) };
+    const factory = readRequired(store, bridgeFactoryUnit, bridge.requires, 'bridgeFactory');
+    return { key, ref, bridge, seed: parseSeed(store.fetch(bridge.seed)), factory };
   });
   const ids = bridges.map(item => item.bridge.id);
   requireValue(new Set(ids).size === ids.length, 'a deployment names a bridge twice');
@@ -234,12 +241,12 @@ export function resolveRecords(request: ComposeRequest, store: Store): Records {
   // Every Portal and token is bound to the one bridge factory's TeeRegistry and PortalFactory.
   const first = bridges[0]!.bridge;
   const bridgeFactory = readRequired(store, bridgeFactoryUnit, first.requires, 'bridgeFactory');
-  for (const { bridge, seed } of bridges) {
+  for (const { bridge, seed, factory } of bridges) {
     requireValue(
       sameIdentity(bridge.requires.bridgeFactory, first.requires.bridgeFactory),
       `bridge ${bridge.id} is on another bridge factory than ${first.id}`,
     );
-    requireBridgeFactory(bridge, bridgeFactory, seed);
+    requireBridgeFactory(bridge, factory, seed);
   }
 
   const fleet = readRecord(store, fleetUnit, request.fleet);
@@ -278,9 +285,22 @@ export type LiveState = { warnings: string[] };
 
 export type EntryMeta = { gitSha: string; deployedAt: string; updatedAt: string };
 
-function bridgeFields(item: BridgeRecords, bridgeFactory: BridgeFactoryRecord): BridgeFields {
+// The tiers that have a limit at the Portal of `bridge`, with the credentials and the policy of each tier.
+function verificationFields(bridge: BridgeReceipt, factory: BridgeFactoryRecord): BridgeFields['verification'] {
+  const { verification } = factory;
+  if (!bridge.depositLimits || !verification) return undefined;
+  const tiers = Object.entries(bridge.depositLimits).map(([id, depositLimit]) => {
+    const tier = verification.tiers[Number(id)];
+    requireValue(tier, `bridge ${bridge.id} has a limit for tier ${id}, which its bridge factory does not have`);
+    const provider = verification.providers[tier.provider]!;
+    return { tier: Number(id), credentials: provider.credentials.address, policyId: tier.policy, depositLimit };
+  });
+  return { depositAuth: verification.depositAuth.address, tiers: tiers.sort((a, b) => a.tier - b.tier) };
+}
+
+function bridgeFields(item: BridgeRecords): BridgeFields {
   const { bridge, seed, key } = item;
-  const { verification } = bridgeFactory;
+  const verification = verificationFields(bridge, item.factory);
   return {
     ...(key === null ? {} : { key }),
     bridgeId: bridge.id,
@@ -299,16 +319,7 @@ function bridgeFields(item: BridgeRecords, bridgeFactory: BridgeFactoryRecord): 
     frozenNotesRefundVkSha256: bridge.frozenNotesRefundVkSha256,
     frozenDepositsRefundVkSha256: bridge.frozenDepositsRefundVkSha256,
     unprocessedDepositRefundVkSha256: bridge.unprocessedDepositRefundVkSha256,
-    ...(bridge.depositLimit !== undefined &&
-      verification && {
-        verification: {
-          depositAuth: verification.depositAuth.address,
-          credentials: verification.credentials.address,
-          policyId: verification.policyId,
-          tier: verification.tier,
-          depositLimit: bridge.depositLimit,
-        },
-      }),
+    ...(verification && { verification }),
   };
 }
 
@@ -334,7 +345,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     pcr0: host.measurements.PCR0.toLowerCase(),
     // Clients read this URL from the public entry.
     enclaveUrl: new URL('/rpc', stringField(services.router_url, 'fleet router URL')).href,
-    bridges: bridges.map(item => bridgeFields(item, bridgeFactory)),
+    bridges: bridges.map(bridgeFields),
   };
 }
 
@@ -562,13 +573,14 @@ export async function liveChecks(records: Records): Promise<LiveState> {
   const rpc = stringField(process.env.ETH_RPC_URL, 'ETH_RPC_URL');
   const node = deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL'));
   const warnings: string[] = [];
-  // The L2 contracts of the bridge factory are published at the checkpointed tip as the bridge factory recorded them.
-  const { verification } = records.bridgeFactory;
-  if (verification)
-    requireValue(
-      await verifyPublishedVerification(node, verification),
-      'the L2 contracts of the bridge factory are not published at the checkpointed tip',
-    );
+  // The L2 contracts of the bridge factory are published at the checkpointed tip as the bridge factory recorded them,
+  // in the revision that each bridge recorded.
+  for (const { bridge, factory } of records.bridges)
+    if (factory.verification)
+      requireValue(
+        await verifyPublishedVerification(node, factory.verification),
+        `the L2 contracts of the bridge factory of ${bridge.id} are not published at the checkpointed tip`,
+      );
   for (const item of records.bridges) await liveBridge(records, item, rpc, node, warnings);
   await liveFleet(records, rpc);
   return { warnings };

@@ -44,18 +44,22 @@ $EDITOR bfc-<name>.json
   "deployment": {
     "rollupVersion": "<rollup-version>"    // the L2; the environment's Aztec Registry must know it
     // "teeAttestation": { … }             optional: reuse deployed CertManager and NitroValidator
-    // "verification": {                   optional: the L2 contracts for verified deposits
-    //   "service": { "domain": "<wallet hostname>", "devMode": false },
-    //   "policy": { "duration": "…", "enforceUniqueness": true, "bindingPeriod": "…",
-    //               "identityNamespace": "…", "excludedCountries": ["…"] }
-    // }
   }
+  // Optional: the L2 contracts for verified deposits. Each list only grows: an entry is fixed at its index.
+  // "verification": {
+  //   "providers": [{                     one ZkPassportCredentials contract for each provider
+  //     "service": { "domain": "<wallet hostname>", "devMode": false },
+  //     "policies": [{ "duration": "…", "enforceUniqueness": true, "bindingPeriod": "…",
+  //                    "identityNamespace": "…", "excludedCountries": ["…"] }]
+  //   }],
+  //   "tiers": [{ "provider": 0, "policy": 0 }]   the tiers of the DepositAuth contract
+  // }
 }
 ```
 
 The owner of the PortalFactory is the environment's Portal owner (`PORTAL_OWNER`). Only that key can deploy a Portal through the factory.
 
-With `verification`, the run deploys one ZkPassportCredentials contract and one DepositAuth contract for the bridge factory, and each Portal of the factory names that DepositAuth. The run needs the L2 deployer secret, as for an L2 token. Only a test environment sets `devMode`. See [Verified deposits](deployment-model.md#verified-deposits).
+With `verification`, the run deploys one ZkPassportCredentials contract for each provider and one DepositAuth contract for the bridge factory, and each Portal of the factory names that DepositAuth. The run needs the L2 deployer secret, as for an L2 token. Only a test environment sets `devMode`. A seed without `verification` cannot get it later, and a seed with it cannot remove it. See [Verified deposits](deployment-model.md#verified-deposits).
 
 ## 3. Write the bridge seeds
 
@@ -81,9 +85,10 @@ Then review every value. Amounts are in the underlying token's base units.
     // "depositAuth": "none"               optional: the Portal names no DepositAuth
   },
 
-  // Optional, not in the bridge identity: the largest amount of one authorized deposit at the Portal. Only a bridge
-  // whose Portal names the DepositAuth of its bridge factory can have it. The run sets it once.
-  // "verification": { "depositLimit": "…" },
+  // Optional, not in the bridge identity: for each tier ID of the DepositAuth, the largest amount of one authorized
+  // deposit at the Portal. Only a bridge whose Portal names the DepositAuth of its bridge factory can have it. The run
+  // sets each limit once.
+  // "verification": { "depositLimits": { "0": "…" } },
 
   // Fixed for the life of the bridge ID: the L2 token address commits to these values.
   "token": {

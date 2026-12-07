@@ -102,9 +102,10 @@ export type BridgeBody = {
   peripheryDeployment: {
     firstProverProofSubmitter: DeploymentProof;
   };
-  // The limit of one authorization at the Portal that the DepositAuth holds, as the run read it on the L2. It is absent
-  // when the DepositAuth has no limit at the Portal. The limit is set once, and a bridge can get it after its first run.
-  depositLimit?: string;
+  // The limit of one authorization at the Portal for each tier of the DepositAuth, keyed by tier ID, as the run read
+  // them on the L2. It is absent when the DepositAuth has no limit at the Portal. Each limit is set once, and a bridge
+  // can get one after its first run.
+  depositLimits?: Record<string, string>;
 };
 
 // The verified bridge facts consumed by the publisher: the body, its bridge ID and environment.
@@ -140,11 +141,11 @@ const fixedFields = [
   'portalDeployment',
 ] as const satisfies readonly (keyof BridgeBody)[];
 
-// The contracts that the Portal does not bind, their configuration evidence, and the deposit limit at the Portal.
+// The contracts that the Portal does not bind, their configuration evidence, and the deposit limits at the Portal.
 const peripheryFields = [
   'firstProverProofSubmitter',
   'peripheryDeployment',
-  'depositLimit',
+  'depositLimits',
 ] as const satisfies readonly (keyof BridgeBody)[];
 
 // The values that a later revision keeps from the first one: the fixed values and the evidence of the token.
@@ -268,8 +269,19 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
         'peripheryDeployment.firstProverProofSubmitter',
       ),
     },
-    ...(r.depositLimit === undefined ? {} : { depositLimit: stringField(r.depositLimit, 'depositLimit', decimal) }),
+    ...(r.depositLimits === undefined ? {} : { depositLimits: parseDepositLimits(r.depositLimits, 'depositLimits') }),
   };
+}
+
+// Deposit limits keyed by tier ID: a nonzero decimal limit for each tier, and at least one tier.
+export function parseDepositLimits(value: unknown, name: string): Record<string, string> {
+  const limits = record(value, name);
+  requireValue(Object.keys(limits).length > 0, `${name} must have a limit`);
+  for (const [tier, limit] of Object.entries(limits)) {
+    requireValue(decimal.test(tier), `invalid tier ${tier} in ${name}`);
+    stringField(limit, `${name}.${tier}`, /^[1-9][0-9]*$/);
+  }
+  return limits as Record<string, string>;
 }
 
 export function parseBridgeFacts(value: unknown): BridgeFacts {
@@ -397,9 +409,9 @@ export function bridgeFacts(input: {
     peripheryDeployment: {
       firstProverProofSubmitter: proof('firstProverProofSubmitter'),
     },
-    ...(evidence.depositLimit === undefined
+    ...(evidence.depositLimits === undefined
       ? {}
-      : { depositLimit: stringField(evidence.depositLimit, 'depositLimit evidence', decimal) }),
+      : { depositLimits: parseDepositLimits(evidence.depositLimits, 'depositLimits evidence') }),
   };
 }
 
@@ -450,8 +462,16 @@ function bridgeRevision(raw: Record<string, unknown>, bucket: string) {
   requireValue(factory, `bridge factory ${seed.bridgeFactory} has no revision`);
   requireBridgeFactory(facts, factory.record, seed);
   const requires = { bridgeFactory: dependency('identity', factory.ref, factory.record) };
+  const current = readCurrent(store, bridgeUnit, facts.bridgeId)?.record;
+  // A limit is set once on the L2, so a revision keeps each limit of the current one.
+  for (const [tier, limit] of Object.entries(current?.depositLimits ?? {}))
+    requireValue(
+      facts.depositLimits?.[tier] === limit,
+      `bridge ${facts.bridgeId} recorded the limit ${limit} of tier ${tier}, and these facts do not have it; ` +
+        'a limit is set once',
+    );
   // A bridge that was published while the ClaimFPC was fixed keeps its first ClaimFPC in its anchor.
-  const legacyClaimFpc = readCurrent(store, bridgeUnit, facts.bridgeId)?.record.legacyClaimFpc ?? null;
+  const legacyClaimFpc = current?.legacyClaimFpc ?? null;
   // The facts file's other fields pass through. The record envelope takes the stage, environment and bridge ID.
   const { stage: _stage, environment: _environment, bridgeId: _bridgeId, ...evidence } = raw;
   const { stage: _kind, environment: _scope, bridgeId, ...body } = facts;

@@ -6,7 +6,12 @@ import { portalCallTerms, predictPortal } from '../bridge/portal_binding.js';
 import { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
 import { bridgeFactoryInputs } from '../bridge_factory/prepare_bridge_factory_inputs.js';
-import { boundVerification, verifyPublishedVerification } from '../bridge_factory/verification.js';
+import {
+  boundVerification,
+  builtVerificationArtifacts,
+  verifyDepositLimits,
+  verifyVerificationState,
+} from '../bridge_factory/verification.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import {
   cleanCommit,
@@ -167,25 +172,27 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
   const store = s3Store(bucket, environment);
   const factory = rootFactoryInputs(parsed, bucket);
   const common = factory.variables;
-  // The L2 contracts of the bridge factory must be the ones its seed gives, and published at the checkpointed tip.
+  // The L2 contracts of the bridge factory must be the ones its seed gives, and at the checkpointed tip with each policy
+  // and each tier, and with the limits of each bridge at its Portal.
+  const seed = factory.document.verification;
+  const built = seed ? await builtVerificationArtifacts() : undefined;
   const verification = await boundVerification(
+    built,
     environment,
     factoryId,
-    factory.document,
+    seed,
     bindings.bridgeFactoryL2 === undefined ? undefined : record(bindings.bridgeFactoryL2, 'bridgeFactoryL2').verification,
   );
+  const node = deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL'));
   if (verification)
     requireValue(
-      await verifyPublishedVerification(
-        deploymentAztecNode(stringField(process.env.AZTEC_NODE_URL, 'AZTEC_NODE_URL')),
-        verification,
-      ),
-      `the L2 contracts of ${factoryId} are not published at the checkpointed tip`,
+      await verifyVerificationState(node, built!, verification),
+      `the L2 contracts of ${factoryId} are not at the checkpointed tip with their policies and tiers`,
     );
   const bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>> = {};
   for (const [key, id] of Object.entries(bridgeIds)) {
     requireValue(Object.hasOwn(portals, key), `missing Portal bindings for ${key}`);
-    bridges[key] = await bridgeInputs(
+    const bridge = await bridgeInputs(
       environment,
       id,
       factoryId,
@@ -195,6 +202,19 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
       teeRegistry,
       verification?.depositAuth.address,
     );
+    if (verification && bridge.evidence.depositAuth !== undefined)
+      requireValue(
+        await verifyDepositLimits(
+          node,
+          built!,
+          verification,
+          String(record(portals[key], `Portal bindings of ${id}`).portal),
+          bridge.evidence.depositLimits,
+          'checkpointed',
+        ),
+        `the deposit limits of ${id} are not at the checkpointed tip`,
+      );
+    bridges[key] = bridge;
   }
   return {
     variables: {

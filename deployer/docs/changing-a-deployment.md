@@ -21,6 +21,7 @@ When a deployment gets a new record, the published manifest keeps the addresses 
 | Bridge periphery contract | - | Bridge, deployment | - |
 | Registrar or router code | - | Fleet, deployment | - |
 | A new token | The token's bridge | Deployment | - |
+| A provider, a policy or a tier | - | Bridge factory | The L2 deployer secret |
 | The deposit limit of a bridge | - | Bridge, deployment | The L2 deployer secret |
 | A fixed bridge value of a token | The token's bridge, deployment | - | - |
 | Enclave code, Portal code or token code | Bridge factory, every bridge, fleet, deployment | - | A migration of the funds on the old Portals |
@@ -59,11 +60,17 @@ unchanged: [bfc-v1, flt-v5, the other bridges]
 
 Rerun Deploy Oxide with the same tag and `bridges=dai,susds,usdc`.
 
+## A provider, a policy or a tier
+
+The `verification` section of a bridge factory seed has append-only lists: `providers`, the `policies` of each provider, and `tiers`. To add one, append it at the end of its list. A new tier can use a new policy or a new provider. Do not change or remove an entry: a provider, a policy and a tier are fixed at their index, and the run refuses a seed that changes the recorded lists.
+
+The bridge factory keeps its ID, its PortalFactory and its Portals, and the run publishes a new revision of the bridge factory record. The run sends only the entries that the L2 does not hold, one entry for each transaction. If a run stops, rerun it: the next run reads the L2 and sends only the remaining entries. When the L2 holds an entry that it has not checkpointed, the run sends nothing; run it again later. A transaction of the stopped run can still be pending when the rerun sends the same entry, and then the L2 can hold that entry twice. The next run refuses the seed, because the L2 holds an entry that the seed does not have: append that entry to the seed. The run needs the L2 deployer secret, as for an L2 token. To let a bridge use a new tier, give it a limit for that tier: see [The deposit limit of a bridge](#the-deposit-limit-of-a-bridge).
+
 ## The deposit limit of a bridge
 
-When the bridge factory has `verification`, each Portal of the factory names its DepositAuth, unless the bridge seed sets `"depositAuth": "none"`. To let a bridge whose Portal names the DepositAuth take authorized deposits, add a top-level `verification` section with `depositLimit` to its seed. A bridge that sets `"depositAuth": "none"` cannot have a limit. The limit is not in the bridge identity, so the bridge keeps its Portal and its ID, and the run publishes a new revision of the bridge record. The run sets the limit in the DepositAuth, so it needs the L2 deployer secret, as for an L2 token.
+When the bridge factory has `verification`, each Portal of the factory names its DepositAuth, unless the bridge seed sets `"depositAuth": "none"`. To let a bridge whose Portal names the DepositAuth take authorized deposits, add a top-level `verification` section with `depositLimits` to its seed: a limit for each tier ID that the bridge accepts. A bridge that sets `"depositAuth": "none"` cannot have a limit. The limits are not in the bridge identity, so the bridge keeps its Portal and its ID, and the run publishes a new revision of the bridge record. The run sets the limits in the DepositAuth, so it needs the L2 deployer secret, as for an L2 token.
 
-A limit is set once for a Portal. The run refuses a seed whose limit differs from the limit on the L2, also a seed that removes it. A new limit needs a new Portal: see [A fixed bridge value of a token](#a-fixed-bridge-value-of-a-token). A bridge factory without `verification` has no DepositAuth, so its Portals take no authorized deposit; verified deposits then need a new bridge factory.
+Each limit is set once for a tier and a Portal. A later seed can add a limit for another tier. The run refuses a seed whose limit differs from the limit on the L2, also a seed that removes it. A new limit for a tier that has one needs a new Portal: see [A fixed bridge value of a token](#a-fixed-bridge-value-of-a-token). A bridge factory without `verification` has no DepositAuth, so its Portals take no authorized deposit; verified deposits then need a new bridge factory.
 
 ## A fixed bridge value of a token
 

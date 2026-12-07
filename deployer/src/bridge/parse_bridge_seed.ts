@@ -43,9 +43,10 @@ type GadgetFields = {
 };
 
 export type BridgeToken = { name: string; symbol: string; decimals: number };
-// The limit of one authorization at the Portal, which the root sets on the DepositAuth of the bridge factory. The
-// published seed does not contain it, so a bridge can get a limit after its first run and keep its Portal.
-export type BridgeVerification = { depositLimit: string };
+// The limit of one authorization at the Portal for each tier of the DepositAuth of the bridge factory, keyed by tier
+// ID. The root sets them on the DepositAuth. The published seed does not contain them, so a bridge can get a limit
+// after its first run and keep its Portal.
+export type BridgeVerification = { depositLimits: Record<string, string> };
 export type BridgeSeedDocument = {
   deployment: BridgeSeed;
   token: BridgeToken;
@@ -143,13 +144,22 @@ export function parseSeed(value: unknown): BridgeSeed {
 function parseBridgeVerification(value: unknown): BridgeVerification {
   const verification = record(value, 'verification');
   requireValue(
-    Object.keys(verification).length === 1 && 'depositLimit' in verification,
-    'verification must contain only depositLimit',
+    Object.keys(verification).length === 1 && 'depositLimits' in verification,
+    'verification must contain only depositLimits',
   );
-  return { depositLimit: boundedDecimal(verification.depositLimit, 'verification.depositLimit', u128) };
+  const limits = record(verification.depositLimits, 'verification.depositLimits');
+  requireValue(Object.keys(limits).length > 0, 'verification.depositLimits must have a limit');
+  return {
+    depositLimits: Object.fromEntries(
+      Object.entries(limits).map(([tier, limit]) => {
+        requireValue(decimal.test(tier) && BigInt(tier) < 2n ** 32n, `invalid tier ${tier} in verification.depositLimits`);
+        return [tier, boundedDecimal(limit, `verification.depositLimits.${tier}`, u128)];
+      }),
+    ),
+  };
 }
 
-// A seed document has a deployment and its L2 token, and can have the deposit limit of its Portal. It has no other
+// A seed document has a deployment and its L2 token, and can have the deposit limits of its Portal. It has no other
 // section but its policies. Oxide reads no policy: a document from before Oxide dropped the ProverSubsidy has them,
 // and one from before the split has more, which zk.money reads. zk.money keeps the ClaimFPC of a bridge in its own
 // seed, so a document with a `claimFpc` section is not valid.
@@ -189,11 +199,12 @@ export function parseSeedDocument(value: unknown): BridgeSeedDocument {
   );
   // The Portal takes at most MAX_PARTS parts of the note cap in one authorized deposit. DepositAuth keeps a limit
   // for the life of the Portal, so the seed cannot give a limit that no deposit can reach.
-  requireValue(
-    verification === undefined || BigInt(verification.depositLimit) <= portalMaxParts * BigInt(deployment.txAmountCap),
-    `verification.depositLimit is above ${portalMaxParts} parts of txAmountCap, ` +
-      'the largest authorized deposit of the Portal',
-  );
+  for (const [tier, limit] of Object.entries(verification?.depositLimits ?? {}))
+    requireValue(
+      BigInt(limit) <= portalMaxParts * BigInt(deployment.txAmountCap),
+      `verification.depositLimits.${tier} is above ${portalMaxParts} parts of txAmountCap, ` +
+        'the largest authorized deposit of the Portal',
+    );
   return {
     deployment,
     token: { name, symbol, decimals: token.decimals as number },

@@ -189,30 +189,38 @@ test('a bridge entry has the ordered public field list, with its keyed bridges a
   assert.equal(single.bridges[0]!.key, undefined);
 });
 
-test('an entry gives the L2 contracts of the bridge factory to each bridge with a deposit limit, and only to it', () => {
+test('an entry gives each bridge with a deposit limit the tiers that have a limit at its Portal, and only to it', () => {
   const { store, request } = fixture();
   const records = resolveRecords(request, store);
-  const { verification } = verifiedFactory.record;
-  // Both Portals name the DepositAuth of the bridge factory, and only dai has a limit.
+  // Provider 1 has another contract. Tier 1 names its policy 0, and tier 2 names policy 1 of provider 0.
+  const recorded = verifiedFactory.record.verification;
+  const [provider] = recorded.providers;
+  const other = { ...provider!, credentials: { ...provider!.credentials, address: hex('e', 64) } };
+  const verification = {
+    ...recorded,
+    providers: [{ ...provider!, policies: [provider!.policies[0]!, provider!.policies[0]!] }, other],
+    tiers: [...recorded.tiers, { provider: 1, policy: 0 }, { provider: 0, policy: 1 }],
+  };
+  const factory = { ...records.bridgeFactory, verification };
+  // Both Portals name the DepositAuth of the bridge factory, and only dai has limits.
   const [dai, susds] = records.bridges;
   const entry = buildEntry(
     {
       ...records,
-      bridgeFactory: { ...records.bridgeFactory, ...verifiedFactory.record },
       bridges: [
-        { ...dai!, bridge: { ...dai!.bridge, ...limitedBridge } },
-        { ...susds!, bridge: { ...susds!.bridge, depositAuth: limitedBridge.depositAuth } },
+        { ...dai!, factory, bridge: { ...dai!.bridge, ...limitedBridge, depositLimits: { '2': '3000', '1': '2000' } } },
+        { ...susds!, factory, bridge: { ...susds!.bridge, depositAuth: limitedBridge.depositAuth } },
       ],
     },
     live,
     meta,
   );
   assert.deepEqual(entry.bridges[0]!.verification, {
-    depositAuth: verification.depositAuth.address,
-    credentials: verification.credentials.address,
-    policyId: 0,
-    tier: 0,
-    depositLimit: limitedBridge.depositLimit,
+    depositAuth: recorded.depositAuth.address,
+    tiers: [
+      { tier: 1, credentials: other.credentials.address, policyId: 0, depositLimit: '2000' },
+      { tier: 2, credentials: provider!.credentials.address, policyId: 1, depositLimit: '3000' },
+    ],
   });
   assert.equal('verification' in entry.bridges[1]!, false);
 });
