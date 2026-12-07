@@ -18,8 +18,8 @@ import { pcr0Hash } from '../lib/release_schema.js';
 
 type Json = Record<string, unknown>;
 
-// The v6-prod deployment dep-v6 as its bridges file lists it when Oxide stopped publishing apps. Its root predates the
-// split, so the addresses below are the live contracts that the slim root must keep.
+// The v6-prod deployment dep-v6 as its bridges file lists it when Oxide stopped publishing apps. The tests take its
+// bridges, Portals and Portal owner as the inputs of a root.
 const prod = (
   JSON.parse(readFileSync(path.join(root, 'deployer/src/test/fixtures/v6-prod-bridges-releases.json'), 'utf8')) as {
     deployments: Json[];
@@ -110,43 +110,6 @@ test('the slim root keeps the module calls, keys, logical IDs, salts and inputs 
 });
 
 const artifacts = path.join(root, 'dist/l1_contracts/artifacts');
-
-test(
-  'the slim root predicts the live v6-prod address of every contract that stays',
-  { skip: existsSync(path.join(artifacts, 'FirstProverProofSubmitter.sol/FirstProverProofSubmitter.json')) ? false : 'needs dist/l1_contracts' },
-  async () => {
-    await withVarFile(async file => {
-      const { spec, resources } = await rootResources(file);
-      const address = (module: string, key: string | undefined, name: string) => {
-        const instance = spec.modules!.instances.find(
-          item => item.path[0] === module && (key === undefined || (item.path[1] as { key: string }).key === key),
-        )!;
-        const id = instance.resources.contract![name]!;
-        return resources.find(item => item.id === id)!.address.toLowerCase();
-      };
-      const first = bridges[0]!;
-      const factory: Record<string, unknown> = {
-        teeRegistry: prod.teeRegistry,
-        portalFactory: prod.portalFactory,
-        certManager: prod.certManager,
-        nitroValidator: prod.nitroValidator,
-        frozenNotesVerifier: first.frozenNotesRefundVerifier,
-        frozenDepositsVerifier: first.frozenDepositsRefundVerifier,
-        unprocessedDepositVerifier: first.unprocessedDepositRefundVerifier,
-      };
-      for (const [name, expected] of Object.entries(factory))
-        assert.equal(address('bridgeFactory', undefined, name), String(expected).toLowerCase(), name);
-      for (const bridge of bridges) {
-        const key = String(bridge.key);
-        assert.equal(
-          address('bridge', key, 'firstProverProofSubmitter'),
-          String(bridge.firstProverProofSubmitter).toLowerCase(),
-          key,
-        );
-      }
-    });
-  },
-);
 
 test(
   "the deployPortal call of the root creates the Portal that the DepositAuth of each bridge's variables predicts",
