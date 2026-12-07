@@ -46,4 +46,4 @@ obsidion-wallet reads five of the Noir packages from a committed pin. After you 
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE). Files with their own SPDX header or copyright notice keep that license.
+Apache License 2.0. See [`LICENSE`](LICENSE). Files with their own SPDX header or copyright notice, such as the vendored MIT attestation code, keep that license.
