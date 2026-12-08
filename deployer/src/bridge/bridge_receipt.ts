@@ -2,6 +2,7 @@ import type { StateResource } from 'etherplan';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { receiptWorkspaceMatches } from '../deployment/root_workspace.js';
 import { type BridgeFactoryBody, readCurrentBridgeFactory } from '../bridge_factory/bridge_factory_receipt.js';
 import {
   cleanCommit,
@@ -68,6 +69,7 @@ export type L2Deployment = {
 export type BridgeBody = {
   ownerCalls?: OwnerCalls;
   workspace: string;
+  deploymentId?: string;
   sourceCommit: string;
   seed: CatalogRef;
   l1ChainId: number;
@@ -149,7 +151,7 @@ const peripheryFields = [
 const ownerCallNames = ['setProverSubsidy'];
 
 // The values that a later revision keeps from the first one: the fixed values and the evidence of the token.
-const firstRunFields = [...fixedFields, 'workspace', 'l2Artifact', 'l2Deployment', 'legacyClaimFpc'] as const;
+const firstRunFields = [...fixedFields, 'workspace', 'deploymentId', 'l2Artifact', 'l2Deployment', 'legacyClaimFpc'] as const;
 
 // The legacy ClaimFPC of a record. A record from before the seed named the ClaimFPC has no legacyClaimFpc and no
 // password hash: its ClaimFPC is the legacy one. A record without a ClaimFPC has no legacy ClaimFPC.
@@ -218,12 +220,14 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
   const periphery = record(r.peripheryDeployment, 'peripheryDeployment');
   const ownerCalls = r.ownerCalls === undefined ? undefined : parseOwnerCalls(r.ownerCalls);
   const workspace = stringField(r.workspace, 'workspace', /^[a-z0-9_-]+$/);
+  const deploymentId = r.deploymentId === undefined ? undefined : parseUnitId('entry', r.deploymentId, 'deploymentId');
   requireValue(
-    workspace === environment || workspace === `${environment}__${bridgeId}`,
+    receiptWorkspaceMatches(workspace, environment, bridgeId, deploymentId),
     'bridge workspace differs from bridge identity',
   );
   return {
     workspace,
+    ...(deploymentId === undefined ? {} : { deploymentId }),
     sourceCommit: stringField(r.sourceCommit, 'sourceCommit', hex40),
     ...(ownerCalls === undefined
       ? {}
@@ -364,7 +368,8 @@ export function bridgeFacts(input: {
     stage: 'verified',
     environment: factory.environment,
     bridgeId: parseUnitId('bridge', evidence.id, 'bridgeId'),
-    workspace: String(factory.environment),
+    workspace: String(factory.workspace ?? factory.environment),
+    ...(factory.deploymentId === undefined ? {} : { deploymentId: factory.deploymentId }),
     sourceCommit: factory.sourceCommit,
     ownerCalls: settledOwnerCalls(unit, rpc, String(factory.owner)),
     seed: input.seed,
