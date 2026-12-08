@@ -24,6 +24,7 @@ import { l1Rpc } from '../lib/l2.js';
 import { bucketPattern } from '../lib/release_schema.js';
 import { type UnitKind, parseUnitId } from '../lib/unit_id.js';
 import { s3Store } from '../lib/unit_record.js';
+import { requireRootWorkspace, rootWorkspace } from './root_workspace.js';
 
 function selectedIds(value: unknown, kind: UnitKind): Record<string, string> {
   return Object.fromEntries(
@@ -44,6 +45,7 @@ export function rootSelection(selectionValue: unknown) {
     'root selection has unknown fields',
   );
   const environment = stringField(selection.environment, 'environment', environmentName);
+  rootWorkspace(environment);
   const factoryId = parseUnitId('bridgeFactory', selection.bridgeFactory);
   const bridgeIds = selectedIds(selection.bridges, 'bridge');
   const ids = [factoryId, ...Object.values(bridgeIds)];
@@ -76,6 +78,7 @@ export function rootFactoryInputs(selection: ReturnType<typeof rootSelection>, b
   const previousFactory = readCurrentBridgeFactory(store, factoryId);
   if (previousFactory) {
     const previous = previousFactory.record;
+    if (rootWorkspace(environment) !== environment) requireRootWorkspace(environment, previous.workspace);
     requireValue(
       previous.seed.sha256 === factory.evidence.seedSha256 &&
         previous.pcr0Hash === common.bridgeFactory.pcr0Hash &&
@@ -152,6 +155,7 @@ export function requireRootPredictions(
 export async function rootInputs(selectionValue: unknown, bindingsValue: unknown, bucket: string) {
   const parsed = rootSelection(selectionValue);
   const { selection, environment, factoryId, bridgeIds } = parsed;
+  const workspace = rootWorkspace(environment);
   const bindings = record(bindingsValue, 'root bindings');
   const factoryBindings = record(bindings.bridgeFactory, 'bridge factory predictions');
   const teeRegistry = stringField(
@@ -181,8 +185,16 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     evidence: {
       environment,
       selection,
+      workspace,
       externalBindings: bindings,
-      bridgeFactory: { ...factory.evidence, previous: factory.previous?.ref ?? null },
+      bridgeFactory: {
+        ...factory.evidence,
+        workspace,
+        ...(workspace === environment
+          ? {}
+          : { deploymentId: parseUnitId('entry', process.env.DEPLOYMENT_ID, 'DEPLOYMENT_ID') }),
+        previous: factory.previous?.ref ?? null,
+      },
       bridges: Object.fromEntries(Object.entries(bridges).map(([key, bridge]) => [key, bridge.evidence])),
     },
   };
