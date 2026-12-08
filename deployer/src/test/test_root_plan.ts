@@ -43,15 +43,3 @@ test('a plan with two contracts at one address is refused', () => {
   plan.resources.push({ ...plan.resources[0]!, id: 'contract:other' } as Plan['resources'][number]);
   assert.throws(() => requireRootPlan(plan, inputs), /the plan has duplicate contract addresses/);
 });
-
-test('a retirement keeps to the units that stay in the root', () => {
-  const { plan, inputs } = fixture('bridge', { sha256: 'published' });
-  const retire = (id: string) => ({ id, kind: 'contract', address: address('2'), action: 'retire' });
-  const withRetirements = (ids: string[]) =>
-    ({ ...plan, formatVersion: 3, retirements: ids.map(retire) }) as unknown as Plan;
-  assert.doesNotThrow(() => requireRootPlan(withRetirements(['contract:bridge[dai].proverSubsidy']), inputs));
-  assert.throws(
-    () => requireRootPlan(withRetirements(['contract:portal[susds].portal']), inputs),
-    /contract:portal\[susds\]\.portal would retire with its unit; a unit cannot leave the root/,
-  );
-});

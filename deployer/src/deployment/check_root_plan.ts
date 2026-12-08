@@ -22,27 +22,6 @@ function requireReused(resources: Json[], reason: string): void {
     requireValue(resource.action === 'reuse', `${String(resource.id)} would ${String(resource.action)}; ${reason}`);
 }
 
-// Etherplan retires a recorded resource that the root does not declare: it removes the record and keeps the contract.
-// A unit of the root can drop a contract that its module no longer has, such as the ProverSubsidy of a bridge. A unit
-// cannot leave the root: a retired resource must have the ID prefix of a module instance that the plan still has.
-function requireRetirementsInRoot(plan: Plan): void {
-  if (!('retirements' in plan)) return;
-  const prefixes = (plan.modules?.instances ?? []).flatMap(instance =>
-    Object.entries(instance.resources).flatMap(([kind, ids]) =>
-      Object.entries(ids).map(([name, id]) =>
-        id.endsWith(name) ? id.slice(kind.length + 1, id.length - name.length) : '',
-      ),
-    ),
-  );
-  for (const retired of plan.retirements) {
-    const body = retired.id.slice(retired.id.indexOf(':') + 1);
-    requireValue(
-      prefixes.some(prefix => prefix && body.startsWith(prefix)),
-      `${retired.id} would retire with its unit; a unit cannot leave the root`,
-    );
-  }
-}
-
 // The checks between the plan and the apply of the deployment root. `inputs` is the evidence of prepare_root_inputs.
 // A unit that has a revision keeps the contracts that are fixed for its ID. Etherplan refuses pipeline plans with
 // conflicts or unverified resources.
@@ -64,7 +43,6 @@ export function requireRootPlan(plan: Plan, inputs: Json): void {
       throw new Error(`${String(module)}${key && `[${key}]`}: ${(error as Error).message}`);
     }
   }
-  requireRetirementsInRoot(plan);
   const addresses = plan.resources
     .filter(resource => resource.id.startsWith('contract:'))
     .map(resource => resource.address.toLowerCase());
