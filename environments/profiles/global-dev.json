@@ -13,7 +13,8 @@
   "ciAllowedRefs": [
     "refs/heads/main",
     "refs/heads/next",
-    "refs/heads/randy/deployment-root-modules"
+    "refs/heads/randy/deployment-root-modules",
+    "refs/heads/stepan/zkmc"
   ],
   "chain": {
     "chainId": 11155111,
