@@ -73,15 +73,12 @@ Then do one of these:
   yarn workspace @oxide/oxide-lib-tee build
   yarn workspace @oxide/oxide-lib build
   yarn workspace @oxide/l1-contracts build:release
-  yarn workspace @oxide/refund-proof build
-  (cd noir-contracts.js && ../node_modules/.bin/tsc -p tsconfig.json)
-  yarn workspace @oxide/oxide-client build
-  yarn workspace @oxide/snapshot-service build
+  yarn workspace @oxide/snapshot-service build:release
   ```
 
   Then run `recover.sh` with that build: `bash recover.sh --dir ~/zkmoney-snapshot --node <src>/oxide-<commit>/yarn-project/snapshot-service/dest/bin/snapshot-service.js`.
 
-The source holds generated L1 contract ABIs and circuit files. To regenerate them yourself, check out the commit in `manifest.json` from a copy of the oxide repository and run `./bootstrap.sh`.
+The source holds generated L1 contract ABIs. To regenerate them yourself, check out the commit in `manifest.json` from a copy of the oxide repository and run `./bootstrap.sh`.
 
 ## Publish a copy
 
