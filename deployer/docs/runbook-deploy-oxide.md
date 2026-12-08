@@ -99,7 +99,7 @@ The L1 root uses project `deployment` and workspace `<environment>`. Etherplan a
 
 The prover subsidy of each bridge is set by a call of the root plan. Review it with the contract deployments. Its settled transaction comes from root state; do not run separate owner scripts during recovery.
 
-If the plan stops with `Module root omitted owned contracts`, the state of the environment still holds contracts that the root does not declare, such as the gadgets of a bridge from before the split. See [Deployment model](deployment-model.md).
+When the state of the environment holds a resource that the root does not declare, such as the gadgets of a bridge from before the split, the plan retires it. A retirement removes the record from the state and keeps the contract on the L1, and it sends no transaction. A run retires the resources of every unit that it omits from the root, so name every bridge of the environment in `bridges`. See [Deployment model](deployment-model.md).
 
 ## Next
 
