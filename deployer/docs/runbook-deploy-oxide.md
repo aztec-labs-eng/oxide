@@ -97,7 +97,7 @@ If an Etherplan apply stopped before its transactions were complete, run the fai
 
 The L1 root uses project `deployment` and workspace `<environment>`. Etherplan applies no other plan to that environment root until the unfinished plan is complete. A different public deployment ID does not bypass that recovery boundary. If the commit or the inputs changed, the apply step refuses the saved plan because the spec or an artifact is different (`stale-spec` or `stale-artifact`). Then run the workflow at the commit and with the inputs of the interrupted run first. The spend cap of the run (`ETHERPLAN_MAX_SPEND_WEI`) also applies to the saved plan. The job stops if more than one saved plan is unfinished.
 
-If the plan stops with `Module root omitted owned contracts`, the state of the environment still holds contracts that the root does not declare, such as the gadgets of a bridge from before the split, or the ProverSubsidy of a bridge from before Oxide dropped it. See [Deployment model](deployment-model.md).
+When the state of the environment holds a resource that the root does not declare, such as the ProverSubsidy of a bridge from before Oxide dropped it, the plan retires it. A retirement removes the record from the state and keeps the contract on the L1, and it sends no transaction. A run retires the resources of every unit that it omits from the root, so name every bridge of the environment in `bridges`. See [Deployment model](deployment-model.md).
 
 ## Next
 
