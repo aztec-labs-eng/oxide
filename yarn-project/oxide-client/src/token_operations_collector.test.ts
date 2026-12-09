@@ -46,10 +46,6 @@ function nullificationData(): Fr[] {
     Fr.random(),
     new Fr(NoteStage.SETTLED),
     Fr.ZERO,
-    Fr.random(),
-    Fr.random(),
-    Fr.random(),
-    Fr.random(),
     new Fr(42n),
   ]);
 }
@@ -91,7 +87,6 @@ describe('collectAccountingEffects', () => {
     expect(collected.withdrawals[0].amount).toBe(300n);
     expect(collected.deposits).toHaveLength(1);
     expect(collected.deposits[0].amount).toBe(400n);
-    expect(collected.squashedTransientNotes).toHaveLength(0);
   });
 
   it('skips every effect that does not carry the accounting identifier', async () => {
@@ -126,7 +121,7 @@ describe('collectAccountingEffects', () => {
 
     const truncatedNullification = nullificationData().slice(0, 7);
     expect(() => collectAccountingEffects(token, [effect(token, truncatedNullification)])).toThrow(
-      /Expected 14 fields for NullificationEffect/,
+      /Expected 10 fields for NullificationEffect/,
     );
 
     const identifierOnly = [new Fr(ACCOUNTING_EFFECT_IDENTIFIER)];

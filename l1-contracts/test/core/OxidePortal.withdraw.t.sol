@@ -44,7 +44,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     vm.expectEmit(true, true, true, true, address(portal));
     emit WithdrawalOrRefund(IExecutor.Flow.Withdrawal, p.withdrawalId, p.executor, p.amount);
@@ -82,7 +82,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount * 2);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     _withdraw(p, path, sig);
 
@@ -95,7 +95,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(unregisteredPk, _finalDigest(p));
+    bytes memory sig = _signTee(unregisteredPk, _signedMessage(p));
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
     _withdraw(p, path, sig);
@@ -138,7 +138,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     p.executor = address(new RevertingWithdrawalExecutor());
     p.userPayloadHash = Hash.sha256ToField(_userPayload(p));
     underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     vm.expectRevert();
     _withdraw(p, _dummyPath(), sig);
@@ -151,7 +151,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
     bytes32 userPayloadHash = Hash.sha256ToField(abi.encode(address(0xBEEF), p.processorTip));
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
@@ -181,7 +181,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
     portal.withdraw(
@@ -210,7 +210,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.amount = TX_AMOUNT_CAP + 1;
     bytes32[] memory path = _dummyPath();
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     vm.expectRevert(Errors.Caps__TxLimitSurpassed.selector);
     _withdraw(p, path, sig);
@@ -223,7 +223,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
     portal.withdraw(
@@ -255,18 +255,18 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
-    bytes32 digest = sha256(
-      abi.encodePacked(
-        OxideConstants.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED,
-        address(0xBEEF),
-        p.archiveRoot,
-        p.withdrawalId,
-        _messageHash(p)
-      )
+    bytes memory message = abi.encodePacked(
+      OxideConstants.TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED,
+      address(0xBEEF),
+      p.archiveRoot,
+      p.withdrawalId,
+      _messageHash(p)
     );
 
+    bytes memory sig = _signTee(teePk, message);
+
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
-    _withdraw(p, path, _signTee(teePk, digest));
+    _withdraw(p, path, sig);
   }
 
   function test_GivenCheckpointNumberWasTampered_WhenWithdrawIsCalled()
@@ -280,7 +280,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
 
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
     _withdrawWithCheckpoint(p, path, tamperedCheckpointNumber, sig);
@@ -293,7 +293,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     vm.expectRevert(Errors.OxidePortal__UnknownCheckpoint.selector);
     _withdrawWithCheckpoint(p, path, p.checkpointNumber + 100, sig);
@@ -309,7 +309,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
 
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     vm.expectRevert(Errors.OxidePortal__UnprovenCheckpoint.selector);
     _withdrawWithCheckpoint(p, path, unprovenCheckpointNumber, sig);
@@ -319,7 +319,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
     bytes memory customErr = abi.encodeWithSignature("OutboxReverted()");
     outbox.primeRevert(customErr);
 
@@ -347,7 +347,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     _withdraw(p, path, sig);
 
@@ -364,7 +364,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     vm.expectEmit(true, true, true, true, address(portal));
     emit WithdrawalOrRefund(IExecutor.Flow.Withdrawal, p.withdrawalId, p.executor, p.amount - p.proverTip);

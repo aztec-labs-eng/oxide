@@ -18,11 +18,10 @@ interface ITeeRegistry {
   function registerTee(
     bytes calldata _attestationTbs,
     bytes calldata _signature,
-    bytes32 _teePubKeyX,
-    bytes32 _teePubKeyY,
+    bytes calldata _lmsKey,
     bytes32 _encPubKeyX,
     bytes32 _encPubKeyY
   ) external returns (bytes32 key, uint256 index);
 
-  function isTeeRegistered(address _tee) external view returns (bool);
+  function isTeeRegistered(bytes32 _teeId) external view returns (bool);
 }

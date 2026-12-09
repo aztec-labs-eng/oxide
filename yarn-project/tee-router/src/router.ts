@@ -1,7 +1,7 @@
 // Fleet-level HTTP router in front of the per-host tee-proxies. Like the host proxy it never
 // decrypts anything — it only decides which host receives the bytes:
 //
-//   POST /rpc with x-oxide-tee: <eth address>   → the named live enclave, including bounded drain (a sealed
+//   POST /rpc with x-oxide-tee: <TEE id>        → the named live enclave, including bounded drain (a sealed
 //                                                 request only decrypts on the enclave it was
 //                                                 sealed for). Unknown id → 404 tee-unknown.
 //   POST /rpc without the header                 → next leased READY enclave, round-robin.
@@ -134,12 +134,12 @@ export class Router {
       return { route, status: 503, outcome: 'no_tee_routable' };
     }
     const header = req.headers[TEE_HEADER];
-    const teeAddress = (Array.isArray(header) ? header[0] : header)?.toLowerCase();
+    const teeId = (Array.isArray(header) ? header[0] : header)?.toLowerCase();
     let target: TeeTarget;
-    if (teeAddress) {
-      const resolved = this.registry.resolve(teeAddress);
+    if (teeId) {
+      const resolved = this.registry.resolve(teeId);
       if (!resolved) {
-        sendRoutingError(res, 404, 'tee-unknown', teeAddress);
+        sendRoutingError(res, 404, 'tee-unknown', teeId);
         return { route, status: 404, outcome: 'tee_unknown' };
       }
       target = resolved;
@@ -240,7 +240,7 @@ export class Router {
       res.statusCode = upstream.statusCode ?? 502;
       setCors(res);
       res.setHeader('content-type', upstream.headers['content-type'] ?? 'application/octet-stream');
-      res.setHeader(TEE_HEADER, target.teeAddress);
+      res.setHeader(TEE_HEADER, target.teeId);
       await pipeline(upstream, res, { signal });
       return { route, status: res.statusCode, outcome: 'success' };
     } catch (err) {
@@ -254,21 +254,16 @@ export class Router {
       });
       if (verdict.failureKind) {
         this.options.telemetry.upstreamFailed(verdict.failureKind);
-        // Upstream failures include teeAddress so operators know which enclave broke; the normal
+        // Upstream failures include teeId so operators know which enclave broke; the normal
         // per-request completion log omits it.
-        log.warn(`upstream failure`, { requestId, teeAddress: target.teeAddress, kind: verdict.failureKind });
+        log.warn(`upstream failure`, { requestId, teeId: target.teeId, kind: verdict.failureKind });
       }
       if (verdict.action === 'destroy') {
         res.destroy();
       } else if (verdict.outcome === 'request_too_large') {
         send(res, verdict.status, `${verdict.detail}\n`);
       } else {
-        sendRoutingError(
-          res,
-          verdict.status,
-          'tee-unreachable',
-          `${target.teeAddress} (${target.ip}): ${verdict.detail}`,
-        );
+        sendRoutingError(res, verdict.status, 'tee-unreachable', `${target.teeId} (${target.ip}): ${verdict.detail}`);
       }
       return { route, status: verdict.status, outcome: verdict.outcome };
     } finally {
@@ -282,7 +277,7 @@ export class Router {
     if (targets.length === 0) {
       return undefined;
     }
-    const pool = [...targets].sort((a, b) => a.teeAddress.localeCompare(b.teeAddress));
+    const pool = [...targets].sort((a, b) => a.teeId.localeCompare(b.teeId));
     return pool[this.roundRobin++ % pool.length];
   }
 }

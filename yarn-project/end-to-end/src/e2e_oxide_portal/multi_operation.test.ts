@@ -93,10 +93,8 @@ describe('Multiple operations in a single tx', () => {
 
         // The first transfer spends the deposit and creates Alice's change note; the second
         // transfer spends that change note in the same tx and phase. `collectAccountingEffects`
-        // squashes the create+nullify pair, so the TEE signs only the surviving notes. A
-        // zero-filled signature capsule is supplied for the squashed-out (transient) insertion
-        // so strict-mode `load_signature` still finds something — the note never lands in
-        // anyone's PXE so `validate_note` never runs.
+        // squashes the create+nullify pair, so the TEE signs only the surviving notes. The
+        // squashed-out (transient) note never lands in anyone's PXE, so `validate_note` never runs.
         const result = await portal
           .transferOps(alice, bob, TRANSFER_AMOUNT)
           .transferOps(alice, bob, SECOND_TRANSFER_AMOUNT)

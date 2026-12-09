@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('../../bash/tee/verify_tee_fleet.sh', import.meta.url));
-const address = `0x${'a'.repeat(40)}`;
+const teeId = `0x${'a'.repeat(64)}`;
 const fleet = 'flt-v1';
 const host = 'enc-001-001';
 const image = (name: string) => `123456789012.dkr.ecr.eu-west-2.amazonaws.com/${name}@sha256:${'a'.repeat(64)}`;
@@ -41,7 +41,7 @@ test('fleet readiness requires completed deployments and running selected task r
   // `node -p 'Date.now()'` is the script's clock; any other call is the public probe.
   executable(
     'node',
-    `#!/usr/bin/env bash\nif [[ $1 == -p ]]; then echo 1000; exit 0; fi\necho '{"teeAddress":"${address}","sealedResponse":true}'\n`,
+    `#!/usr/bin/env bash\nif [[ $1 == -p ]]; then echo 1000; exit 0; fi\necho '{"teeId":"${teeId}","sealedResponse":true}'\n`,
   );
   const write = (name: string, value: unknown) =>
     writeFileSync(path.join(directory, `${name}.json`), JSON.stringify(value));
@@ -87,7 +87,7 @@ test('fleet readiness requires completed deployments and running selected task r
       {
         Status: { S: 'READY' },
         ReleaseId: { S: host },
-        TeeAddress: { S: address },
+        TeeId: { S: teeId },
         LeaseExpiresAt: { N: '9999999999999' },
       },
     ],
@@ -124,7 +124,7 @@ test('fleet readiness requires completed deployments and running selected task r
 
   write('leases', {
     Items: [
-      { Status: { S: 'READY' }, ReleaseId: { S: host }, TeeAddress: { S: address }, LeaseExpiresAt: { N: '999' } },
+      { Status: { S: 'READY' }, ReleaseId: { S: host }, TeeId: { S: teeId }, LeaseExpiresAt: { N: '999' } },
     ],
   });
   assert.match(verify().stderr, /0 of 1 hosts hold a live READY lease/);
@@ -135,16 +135,16 @@ test('fleet readiness requires completed deployments and running selected task r
   const lease = (tee: string) => ({
     Status: { S: 'READY' },
     ReleaseId: { S: host },
-    TeeAddress: { S: tee },
+    TeeId: { S: tee },
     LeaseExpiresAt: { N: '9999999999999' },
   });
   write('pool', { AutoScalingGroups: [{ DesiredCapacity: 3, Instances: [inService, inService] }] });
-  write('leases', { Items: [lease(address)] });
+  write('leases', { Items: [lease(teeId)] });
   assert.match(verify().stderr, /fewer than 3 healthy InService hosts/);
   write('pool', { AutoScalingGroups: [{ DesiredCapacity: 3, Instances: [inService, inService, inService] }] });
   assert.match(verify().stderr, /1 of 3 hosts hold a live READY lease/);
   assert.equal(existsSync(readiness), false);
-  write('leases', { Items: [lease(address), lease(`0x${'b'.repeat(40)}`), lease(`0x${'c'.repeat(40)}`)] });
+  write('leases', { Items: [lease(teeId), lease(`0x${'b'.repeat(64)}`), lease(`0x${'c'.repeat(64)}`)] });
   const pool = verify();
   assert.equal(pool.status, 0, pool.stderr);
   assert.equal(JSON.parse(readFileSync(readiness, 'utf8')).readyLeases, 3);

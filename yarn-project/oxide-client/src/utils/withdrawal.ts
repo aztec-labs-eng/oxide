@@ -4,7 +4,7 @@ import { computeL2ToL1MembershipWitnessFromMessagesInEpoch } from '@aztec-labs/s
 import type { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
-import type { K1NoteSignature, WithdrawalFinalizationOutput } from '@oxide/oxide-lib/types.js';
+import type { WithdrawalFinalizationOutput } from '@oxide/oxide-lib/types.js';
 
 import { type ArchiveRef, checkpointContainsBlock } from '../archive_ref.js';
 import type { ChainDataSource } from '../chain_data_source.js';
@@ -192,8 +192,6 @@ export async function signWithdrawalFinalization(
     txHash: TxHash;
     /** Hash of the initiation-side anchor block (operation anchor). */
     anchorBlockHash: BlockHash;
-    /** TEE withdrawal signature. */
-    withdrawalSignature: K1NoteSignature;
     archive: ArchiveRef;
     /** L2 -> L1 message hash of the withdraw, as `computeWithdrawMessageHash` derives it. */
     messageHash: Fr;
@@ -227,7 +225,6 @@ export async function signWithdrawalFinalization(
   return await signer.signWithdrawalFinalization({
     archiveRoot: args.archive.root,
     hints,
-    withdrawalSignature: args.withdrawalSignature,
     messageHash: args.messageHash,
     anchorBlockHashMembershipWitness,
     signerRegistrationWitness,

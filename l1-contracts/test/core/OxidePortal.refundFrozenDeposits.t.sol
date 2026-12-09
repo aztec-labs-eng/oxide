@@ -17,7 +17,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
   {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes memory sig = _signTee(teePk, _frozenDepositsRefundSignedMessage(p, DEFAULT_SILOED_NULLIFIER));
 
     vm.expectRevert(Errors.OxidePortal__NotFrozen.selector);
     _refundFrozenDeposits(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
@@ -47,7 +47,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
 
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes memory sig = _signTee(teePk, _frozenDepositsRefundSignedMessage(p, DEFAULT_SILOED_NULLIFIER));
 
     vm.expectEmit(true, true, true, true, address(portal));
     emit WithdrawalOrRefund(IExecutor.Flow.FrozenDepositsRefund, DEFAULT_SILOED_NULLIFIER, p.executor, p.amount);
@@ -82,7 +82,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
 
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenDepositsRefundSignedMessage(p, nullifiers));
 
     vm.expectEmit(true, true, true, true, address(portal));
     emit WithdrawalOrRefund(IExecutor.Flow.FrozenDepositsRefund, nullifiers[0], p.executor, p.amount);
@@ -118,7 +118,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
 
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenDepositsRefundSignedMessage(p, nullifiers));
 
     vm.expectEmit(true, true, true, true, address(portal));
     emit WithdrawalOrRefund(IExecutor.Flow.FrozenDepositsRefund, nullifiers[0], p.executor, p.amount);
@@ -139,7 +139,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = new bytes32[](0);
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenDepositsRefundSignedMessage(p, nullifiers));
 
     vm.expectRevert(Errors.OxidePortal__EmptyFrozenDepositsRefundNullifiers.selector);
     _refundFrozenDeposits(p, nullifiers, proof, sig);
@@ -170,7 +170,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
     bytes32[] memory nullifiers = _twoNullifiers();
     nullifiers[1] = bytes32(0);
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenDepositsRefundSignedMessage(p, nullifiers));
 
     vm.expectRevert(Errors.OxidePortal__ZeroRefundNullifier.selector);
     _refundFrozenDeposits(p, nullifiers, proof, sig);
@@ -206,7 +206,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
       _frozenDepositsRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, DEFAULT_SILOED_NULLIFIER);
     frozenDepositsRefundVerifier.setExpected(proof, publicInputs);
     underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes memory sig = _signTee(teePk, _frozenDepositsRefundSignedMessage(p, DEFAULT_SILOED_NULLIFIER));
     uint256 recipientBalanceBefore = underlying.balanceOf(p.recipient);
     uint256 tipRecipientBalanceBefore = underlying.balanceOf(p.tipRecipient);
 
@@ -223,7 +223,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
   {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.amount = TX_AMOUNT_CAP + 1;
-    bytes memory sig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes memory sig = _signTee(teePk, _frozenDepositsRefundSignedMessage(p, DEFAULT_SILOED_NULLIFIER));
 
     vm.expectRevert(Errors.Caps__TxLimitSurpassed.selector);
     _refundFrozenDeposits(p, DEFAULT_SILOED_NULLIFIER, hex"c0ffee", sig);
@@ -245,7 +245,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
 
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes memory sig = _signTee(teePk, _frozenDepositsRefundSignedMessage(p, DEFAULT_SILOED_NULLIFIER));
 
     _refundFrozenDeposits(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
 
@@ -260,7 +260,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
   {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, bytes32(0)));
+    bytes memory sig = _signTee(teePk, _frozenDepositsRefundSignedMessage(p, bytes32(0)));
 
     vm.expectRevert(Errors.OxidePortal__ZeroRefundNullifier.selector);
     _refundFrozenDeposits(p, bytes32(0), proof, sig);
@@ -278,7 +278,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
     frozenDepositsRefundVerifier.setExpected(proof, publicInputs);
 
     underlying.mint(address(portal), p.amount * 2);
-    bytes memory sig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes memory sig = _signTee(teePk, _frozenDepositsRefundSignedMessage(p, DEFAULT_SILOED_NULLIFIER));
     _refundFrozenDeposits(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
 
     vm.expectRevert(
@@ -297,7 +297,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
     frozenDepositsRefundVerifier.setShouldVerify(false);
 
     underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes memory sig = _signTee(teePk, _frozenDepositsRefundSignedMessage(p, DEFAULT_SILOED_NULLIFIER));
 
     vm.expectRevert(Errors.OxidePortal__InvalidFrozenDepositsRefundProof.selector);
     _refundFrozenDeposits(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
@@ -312,7 +312,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
     bytes32[] memory publicInputs =
       _frozenDepositsRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, DEFAULT_SILOED_NULLIFIER);
     frozenDepositsRefundVerifier.setExpected(proof, publicInputs);
-    bytes memory sig = _signTee(unregisteredPk, _frozenDepositsRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes memory sig = _signTee(unregisteredPk, _frozenDepositsRefundSignedMessage(p, DEFAULT_SILOED_NULLIFIER));
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
     _refundFrozenDeposits(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
@@ -331,7 +331,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
 
     bytes32[] memory pretendNullifiers = new bytes32[](1);
     pretendNullifiers[0] = DEFAULT_SILOED_NULLIFIER;
-    bytes memory wrongDomainSig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, pretendNullifiers));
+    bytes memory wrongDomainSig = _signTee(teePk, _frozenNotesRefundSignedMessage(p, pretendNullifiers));
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
     _refundFrozenDeposits(p, DEFAULT_SILOED_NULLIFIER, proof, wrongDomainSig);
@@ -347,7 +347,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
     bytes32[] memory publicInputs =
       _frozenDepositsRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, DEFAULT_SILOED_NULLIFIER);
     frozenDepositsRefundVerifier.setExpected(proof, publicInputs);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
     _refundFrozenDeposits(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
@@ -360,7 +360,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
   {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes memory sig = _signTee(teePk, _frozenDepositsRefundSignedMessage(p, DEFAULT_SILOED_NULLIFIER));
 
     p.amount = p.amount + 1;
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);

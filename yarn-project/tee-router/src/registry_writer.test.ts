@@ -5,7 +5,7 @@ import test from 'node:test';
 import { RegistryWriter } from './registry_writer.js';
 
 const identity = {
-  teeAddress: `0x${'a'.repeat(40)}`,
+  teeId: `0x${'a'.repeat(64)}`,
   instanceId: 'i-123abc',
   bootGeneration: '11111111-1111-4111-8111-111111111111',
 };
@@ -30,7 +30,7 @@ test('admission is conditional and writes a bounded lease plus DynamoDB cleanup 
   assert.match(command.input.TransactItems?.[0].ConditionCheck?.ConditionExpression!, /Fence = :fence/);
   assert.equal(command.input.TransactItems?.[0].ConditionCheck?.ExpressionAttributeNames?.['#owner'], 'Owner');
   const put = command.input.TransactItems?.[1].Put;
-  assert.match(put?.ConditionExpression!, /attribute_not_exists\(TeeAddress\)/);
+  assert.match(put?.ConditionExpression!, /attribute_not_exists\(TeeId\)/);
   assert.equal(put?.Item?.LeaseExpiresAt?.N, '1030000');
   assert.equal(put?.Item?.ExpiresAt?.N, '1030');
   assert.equal(put?.Item?.Status?.S, 'READY');
@@ -66,7 +66,7 @@ test('orphan cleanup checks that the per-instance generation has changed', async
   await writer.revokeStale(identity);
   const actions = db.commands[0].input.TransactItems;
   assert.match(actions?.[0].ConditionCheck?.ConditionExpression!, /BootGeneration <> :generation/);
-  assert.match(actions?.[0].ConditionCheck?.ConditionExpression!, /TeeAddress <> :tee/);
+  assert.match(actions?.[0].ConditionCheck?.ConditionExpression!, /TeeId <> :tee/);
   assert.equal(actions?.[1].Delete?.TableName, 'registry');
   assert.match(actions?.[1].Delete?.ConditionExpression!, /BootGeneration = :generation/);
 });

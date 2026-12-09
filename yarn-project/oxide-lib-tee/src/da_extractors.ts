@@ -8,8 +8,10 @@ import {
   TEE_METADATA_DA_TAG,
   TEE_NOTES_DA_TAG,
   TEE_REQUIRED_NULLIFIERS_DA_TAG,
+  TEE_TX_SIGNATURE_DA_TAG,
   TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
 } from './oxide_constants.gen.js';
+import { LMS_IDENTIFIER_LENGTH, LMS_ROOT_LENGTH, LMS_SIGNATURE_LENGTH } from './tee_lms.js';
 import type { TeeTxEffect } from './tx_effect_hint.js';
 import { TEEMetadata } from './types.js';
 
@@ -20,8 +22,13 @@ import { TEEMetadata } from './types.js';
 const DA_TAG_INDEX = 0;
 export const DA_PAYLOAD_OFFSET = 1;
 
-// TEEMetadata: pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash, registrationLeafIndex — see types.ts.
-const METADATA_SERIALIZED_LEN = 6;
+// TEEMetadata: lmsIdentifier, lmsRoot, anchorBlockHash, registrationLeafIndex — see types.ts.
+const METADATA_SERIALIZED_LEN = 4;
+
+/** Signature bytes in each field of the tx signature component. Mirrors `TX_SIGNATURE_BYTES_PER_FIELD` in da.nr. */
+export const TX_SIGNATURE_BYTES_PER_FIELD = 31;
+/** Fields of the tx signature component. Mirrors `TX_SIGNATURE_FIELDS` in da.nr. */
+export const TX_SIGNATURE_FIELDS = Math.ceil(LMS_SIGNATURE_LENGTH / TX_SIGNATURE_BYTES_PER_FIELD);
 
 export async function computeSiloedDaTag(contractAddress: AztecAddress, daTag: bigint): Promise<Fr> {
   return (await SiloedTag.computeFromTagAndApp(new Tag(new Fr(daTag)), contractAddress)).value;
@@ -107,28 +114,44 @@ export async function extractMetadata(effect: TeeTxEffect, l2Token: AztecAddress
       `Metadata DA log emits ${log.emittedLength} fields, need at least ${DA_PAYLOAD_OFFSET + METADATA_SERIALIZED_LEN}`,
     );
   }
-  const [pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash, registrationLeafIndex] = log.fields.slice(
+  const [lmsIdentifier, lmsRoot, anchorBlockHash, registrationLeafIndex] = log.fields.slice(
     DA_PAYLOAD_OFFSET,
     DA_PAYLOAD_OFFSET + METADATA_SERIALIZED_LEN,
   );
-  for (const half of [pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo]) {
-    assertCanonicalKeyHalf(half);
+  assertFitsBytes('identifier', lmsIdentifier, LMS_IDENTIFIER_LENGTH);
+  assertFitsBytes('root', lmsRoot, LMS_ROOT_LENGTH);
+  return new TEEMetadata(lmsIdentifier, lmsRoot, new BlockHash(anchorBlockHash), registrationLeafIndex);
+}
+
+/** A published key part must fit its size in bytes. */
+function assertFitsBytes(name: string, value: Fr, length: number): void {
+  if (value.toBigInt() >> BigInt(8 * length) !== 0n) {
+    throw new Error(`Metadata DA public key ${name} exceeds ${length} bytes: ${value}`);
   }
-  return new TEEMetadata(
-    pubKeyXHi,
-    pubKeyXLo,
-    pubKeyYHi,
-    pubKeyYLo,
-    new BlockHash(anchorBlockHash),
-    registrationLeafIndex,
-  );
 }
 
 /**
- * A published key half must fit the 16 bytes it was split into.
+ * Returns the LMS signature of the tx emitted by `l2Token` in the effect. Mirrors `extract_tee_tx_signature_da_component`
+ * in da.nr.
+ * @throws if the component does not have exactly `TX_SIGNATURE_FIELDS` fields, or if a field holds more bytes than its
+ * part of the signature.
  */
-function assertCanonicalKeyHalf(half: Fr): void {
-  if (half.toBigInt() >> 128n !== 0n) {
-    throw new Error(`Metadata DA public key half exceeds 16 bytes: ${half}`);
+export async function extractTxSignature(effect: TeeTxEffect, l2Token: AztecAddress): Promise<Buffer> {
+  const fields = await findAllTaggedDaComponents(effect, l2Token, TEE_TX_SIGNATURE_DA_TAG);
+  if (fields.length !== TX_SIGNATURE_FIELDS) {
+    throw new Error(`Tx signature DA component has ${fields.length} fields, expected ${TX_SIGNATURE_FIELDS}`);
   }
+  const bytes = Buffer.concat(
+    fields.map(field => {
+      const buffer = field.toBuffer();
+      if (buffer[0] !== 0) {
+        throw new Error(`Tx signature DA field exceeds ${TX_SIGNATURE_BYTES_PER_FIELD} bytes: ${field}`);
+      }
+      return buffer.subarray(1);
+    }),
+  );
+  if (bytes.subarray(LMS_SIGNATURE_LENGTH).some(byte => byte !== 0)) {
+    throw new Error('Tx signature DA component has a nonzero byte past the signature');
+  }
+  return bytes.subarray(0, LMS_SIGNATURE_LENGTH);
 }

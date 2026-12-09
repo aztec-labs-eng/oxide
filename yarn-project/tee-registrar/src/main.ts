@@ -91,7 +91,7 @@ async function main(): Promise<void> {
     JSON.stringify({
       instanceId: decision.instanceId,
       releaseId: decision.releaseId,
-      teeAddress: decision.teeAddress,
+      teeId: decision.teeId,
       phase: decision.phase,
       l1TransactionHash: decision.l1?.transactionHash,
       l1MessageKey: decision.l1?.messageKey,

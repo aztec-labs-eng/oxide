@@ -34,8 +34,7 @@ pub global DOM_SEP__DEPOSIT_MESSAGE_NULLIFIER: u32 = 0xD3B0511F;
 pub global DOM_SEP__TOKEN_IMMUTABLES: u32 = 0x67A58CB3;
 
 // Domain bytes prepended to TEE-signed preimages so a signature for one operation cannot be replayed as another.
-pub global TEE_SIG_DOMAIN_NOTE: u8 = 0;
-pub global TEE_SIG_DOMAIN_WITHDRAWAL: u8 = 1;
+pub global TEE_SIG_DOMAIN_TX: u8 = 0;
 pub global TEE_SIG_DOMAIN_WITHDRAWAL_FINALIZED: u8 = 2;
 pub global TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND: u8 = 3;
 pub global TEE_SIG_DOMAIN_FROZEN_DEPOSITS_REFUND: u8 = 4;
@@ -80,17 +79,10 @@ pub global TEE_NOTES_DA_TAG: Field = sha256_to_field("oxideTeeNotes".as_bytes())
 pub global TEE_REQUIRED_NULLIFIERS_DA_TAG: Field = sha256_to_field("oxideTeeRequiredNullifiers".as_bytes());
 pub global TEE_METADATA_DA_TAG: Field = sha256_to_field("oxideTeeMetadata".as_bytes());
 pub global TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG: Field = sha256_to_field("oxideTeeWithdrawalMessageHashes".as_bytes());
+pub global TEE_TX_SIGNATURE_DA_TAG: Field = sha256_to_field("oxideTeeTxSignature".as_bytes());
 pub global DOM_SEP__STEALTH_K: Field = sha256_to_field("OXIDE_STEALTH_RESOLUTION".as_bytes());
 /// `MAX_NONCE` is the upper bound on nonces per (resolver, recipient, day).
 pub global MAX_NONCE: u32 = 1_000_000;
-
-// secp256k1 curve parameters, each split big-endian into two u128 limbs.
-// n (order) = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE BAAEDCE6AF48A03BBFD25E8CD0364141
-pub global K1_N_HI: u128 = 0xfffffffffffffffffffffffffffffffe;
-pub global K1_N_LO: u128 = 0xbaaedce6af48a03bbfd25e8cd0364141;
-// p (base field prime) = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF FFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
-pub global K1_P_HI: u128 = 0xffffffffffffffffffffffffffffffff;
-pub global K1_P_LO: u128 = 0xfffffffffffffffffffffffefffffc2f;
 
 pub global L1_OPERATION_METADATA_FIELDS: u32 = 6;
 pub global L1_OPERATION_CALLDATA_FIELDS_2K: u32 = 67;

@@ -80,24 +80,24 @@ curl --fail --silent --show-error --max-time 20 "$router_url/health" >/dev/null
 reached=
 for _ in $(seq 1 10); do
   probe=$(node "$(dirname "$0")/../../../yarn-project/tee-registrar/dest/probe_public.js" "$router_url/rpc")
-  tee_address=$(printf '%s\n' "$probe" | jq -er '.teeAddress | select(test("^0x[0-9a-fA-F]{40}$"))')
+  tee_id=$(printf '%s\n' "$probe" | jq -er '.teeId | select(test("^0x[0-9a-fA-F]{64}$"))')
   printf '%s\n' "$probe" | jq -e '.sealedResponse == true' >/dev/null
   now_ms=$(node -p 'Date.now()')
-  if printf '%s\n' "$leases" | jq -e --arg id "$host_id" --arg address "${tee_address,,}" --argjson now "$now_ms" \
+  if printf '%s\n' "$leases" | jq -e --arg id "$host_id" --arg tee "${tee_id,,}" --argjson now "$now_ms" \
     'any(.Items[]; .Status.S == "READY" and .ReleaseId.S == $id and
-      (.TeeAddress.S | ascii_downcase) == $address and (.LeaseExpiresAt.N | tonumber) > $now)' >/dev/null; then
+      (.TeeId.S | ascii_downcase) == $tee and (.LeaseExpiresAt.N | tonumber) > $now)' >/dev/null; then
     reached=1
     break
   fi
 done
 [[ -n $reached ]] || { echo 'Public sealed probe did not reach a READY host of the selected release' >&2; exit 1; }
 
-jq -n --arg id "$host_id" --arg url "$router_url" --arg tee "$tee_address" \
+jq -n --arg id "$host_id" --arg url "$router_url" --arg tee "$tee_id" \
   --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --argjson leases "$ready_count" \
   --arg registrar "$(jq -er '.registrar_task_definition_arn.value' "$output_dir/services-outputs.json")" \
   --arg router "$(jq -er '.router_task_definition_arn.value' "$output_dir/services-outputs.json")" \
-  '{ready: true, hostReleaseId: $id, routerUrl: $url, teeAddress: $tee,
+  '{ready: true, hostReleaseId: $id, routerUrl: $url, teeId: $tee,
     sealedResponse: true, readyLeases: $leases, verifiedAt: $at,
     runningTaskDefinitions: {registrar: $registrar, router: $router}}' \
   > "$output_dir/readiness.json"

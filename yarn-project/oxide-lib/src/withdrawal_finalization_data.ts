@@ -3,10 +3,10 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { BufferReader } from '@aztec-labs/foundation/serialize';
 
 import { getUserPayloadHash, getWithdrawContentHash } from './content_hash.js';
-import type { K1NoteSignature, OutboxWithdrawal } from './types.js';
+import type { OutboxWithdrawal } from './types.js';
 
 /**
- * The preimage of the withdrawal message and the TEE signature from the initiation. The L2 to L1 message content is
+ * The preimage of the withdrawal message. The L2 to L1 message content is
  * only the hash of the preimage (`getWithdrawContentHash`), so the client also sends the encoded values in:
  * - a finalization request: the calldata of an L1 operation in the initiation tx, public for relayers and provers;
  * - recovery data (`withdrawal_recovery_data.ts`): encrypted to the owner.
@@ -16,8 +16,6 @@ export interface WithdrawalFinalizationData {
   amount: bigint;
   proverTip: bigint;
   randomness: Fr;
-  /** The TEE signature of the withdrawal, from the initiation. */
-  withdrawalSignature: K1NoteSignature;
   userPayload: Buffer;
 }
 
@@ -36,16 +34,14 @@ export function getFinalizationDataContentHash(data: WithdrawalFinalizationData)
   return getWithdrawContentHash(w.executor, w.userPayloadHash, w.amount, w.proverTip, w.randomness);
 }
 
-/** Fixed-width integers keep the encoded size unchanged when the TEE supplies randomness and a signature. */
+/** Fixed-width integers keep the encoded size unchanged when the randomness changes. */
 export function encodeFinalizationData(data: WithdrawalFinalizationData): Buffer {
   assertFinalizationDataValues(data);
-  const { sLo, sHi, rLo, rHi } = data.withdrawalSignature;
   return Buffer.concat([
     data.executor.toBuffer(),
     encodeUint128(data.amount),
     encodeUint128(data.proverTip),
     data.randomness.toBuffer(),
-    ...[sLo, sHi, rLo, rHi].map(half => encodeUint128(half.toBigInt())),
     encodeLengthPrefixed(data.userPayload, 'Withdrawal user payload'),
   ]);
 }
@@ -66,12 +62,6 @@ export function readFinalizationData(reader: BufferReader): WithdrawalFinalizati
     amount: reader.readUInt128(),
     proverTip: reader.readUInt128(),
     randomness: Fr.fromBuffer(reader.readBytes(32)),
-    withdrawalSignature: {
-      sLo: new Fr(reader.readUInt128()),
-      sHi: new Fr(reader.readUInt128()),
-      rLo: new Fr(reader.readUInt128()),
-      rHi: new Fr(reader.readUInt128()),
-    },
     userPayload: readLengthPrefixed(reader),
   };
   assertFinalizationDataValues(data);

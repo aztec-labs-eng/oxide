@@ -27,7 +27,7 @@ describe('Router request completion', () => {
     });
     await new Promise<void>(resolve => upstream.listen(0, resolve));
     const { port } = upstream.address() as AddressInfo;
-    const target = { teeAddress: '0xabc', ip: '127.0.0.1', port, draining: false };
+    const target = { teeId: '0xabc', ip: '127.0.0.1', port, draining: false };
 
     const registry = {
       ready: () => true,

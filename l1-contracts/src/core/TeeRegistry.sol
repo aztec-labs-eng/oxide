@@ -32,23 +32,17 @@ contract TeeRegistry is ITeeRegistry {
   bytes32 public immutable override(ITeeRegistry) PCR0_HASH;
 
   event TEEAdded(
-    address indexed tee,
-    bytes32 pubKeyX,
-    bytes32 pubKeyY,
-    bytes32 encPubKeyX,
-    bytes32 encPubKeyY,
-    bytes32 messageKey,
-    uint256 index
+    bytes32 indexed teeId, bytes lmsKey, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index
   );
 
-  mapping(address tee => TEERegistrationLib.TEEKeys keys) public $teeKeys;
+  mapping(bytes32 teeId => TEERegistrationLib.TEEKeys keys) public $teeKeys;
 
   // solhint-disable-next-line oxide/no-comments
   /**
    * @notice The L1→L2 message sent when the tee was registered. Never consumed on L2: verifiers recompute its hash
    * from this registry, the tee's public key and `index`, and prove membership in the L1→L2 message tree.
    */
-  mapping(address tee => RegistrationMessage message) public $registrationMessages;
+  mapping(bytes32 teeId => RegistrationMessage message) public $registrationMessages;
 
   constructor(
     bytes32 _pcr0Hash,
@@ -106,13 +100,12 @@ contract TeeRegistry is ITeeRegistry {
   function registerTee(
     bytes calldata _attestationTbs,
     bytes calldata _signature,
-    bytes32 _teePubKeyX,
-    bytes32 _teePubKeyY,
+    bytes calldata _lmsKey,
     bytes32 _encPubKeyX,
     bytes32 _encPubKeyY
   ) external override(ITeeRegistry) returns (bytes32 key, uint256 index) {
     TEERegistrationLib.TEEKeys memory keys = TEERegistrationLib.TEEKeys({
-      pubKeyX: _teePubKeyX, pubKeyY: _teePubKeyY, encPubKeyX: _encPubKeyX, encPubKeyY: _encPubKeyY
+      lmsKey: _lmsKey, encPubKeyX: _encPubKeyX, encPubKeyY: _encPubKeyY
     });
     bytes32 pcr0Hash = TEERegistrationLib.validateAttestation(
       TEE_NITRO_VALIDATOR, TEE_ATTESTATION_MAX_AGE, _attestationTbs, _signature, keys
@@ -121,26 +114,25 @@ contract TeeRegistry is ITeeRegistry {
     (key, index) = _recordTee(keys);
   }
 
-  function isTeeRegistered(address _tee) public view override(ITeeRegistry) returns (bool) {
-    TEERegistrationLib.TEEKeys storage keys = $teeKeys[_tee];
-    return keys.pubKeyX != bytes32(0) || keys.pubKeyY != bytes32(0);
+  function isTeeRegistered(bytes32 _teeId) public view override(ITeeRegistry) returns (bool) {
+    return $teeKeys[_teeId].lmsKey.length != 0;
   }
 
   function _recordTee(TEERegistrationLib.TEEKeys memory _keys) private returns (bytes32 key, uint256 index) {
-    address tee = TEERegistrationLib.teeAddress(_keys);
-    require(!isTeeRegistered(tee), Errors.TEERegistration__AlreadyRegistered());
-    $teeKeys[tee] = _keys;
+    bytes32 teeId = TEERegistrationLib.teeId(_keys.lmsKey);
+    require(!isTeeRegistered(teeId), Errors.TEERegistration__AlreadyRegistered());
+    $teeKeys[teeId] = _keys;
 
     bytes32 contentHash =
-      Hash.sha256ToField(abi.encodeWithSignature("register_signer(bytes32,bytes32)", _keys.pubKeyX, _keys.pubKeyY));
+      Hash.sha256ToField(abi.encodePacked(bytes4(keccak256("register_signer(bytes)")), _keys.lmsKey));
 
     (key, index) = INBOX.sendL2Message(
       DataStructures.L2Actor({actor: L2_RECIPIENT, version: ROLLUP_VERSION}),
       contentHash,
       OxideConstants.PORTAL_CONSTANT_SECRET_HASH
     );
-    $registrationMessages[tee] = RegistrationMessage({key: key, index: index});
+    $registrationMessages[teeId] = RegistrationMessage({key: key, index: index});
 
-    emit TEEAdded(tee, _keys.pubKeyX, _keys.pubKeyY, _keys.encPubKeyX, _keys.encPubKeyY, key, index);
+    emit TEEAdded(teeId, _keys.lmsKey, _keys.encPubKeyX, _keys.encPubKeyY, key, index);
   }
 }

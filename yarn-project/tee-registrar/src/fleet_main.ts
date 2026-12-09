@@ -200,8 +200,8 @@ async function main(): Promise<void> {
         config.teeRegistry,
       );
       const [job, binding] = await Promise.all([
-        jobs.load(instance.instanceId, verified.teeAddress),
-        registry.getBinding(verified.teeAddress),
+        jobs.load(instance.instanceId, verified.teeId),
+        registry.getBinding(verified.teeId),
       ]);
       return canResumeL1(job, binding, verified, {
         instanceId: instance.instanceId,

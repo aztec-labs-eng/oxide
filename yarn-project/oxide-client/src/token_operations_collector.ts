@@ -16,7 +16,6 @@ import {
   WITHDRAWAL_EFFECT_TYPE,
 } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type {
-  K1NoteSignature,
   NoteData,
   OutboxWithdrawal,
   SpendValidationData,
@@ -57,7 +56,6 @@ export interface NullificationEffectData {
   provenNoteHash: Fr;
   metadataStage: number;
   metadataMaybeNoteNonce: Fr;
-  signature: K1NoteSignature;
   /**
    * Hash of the tx that created the note being nullified. Recorded by the recipient's
    * `note_handler` during sync (see oxide_token_contract/src/delivery.nr) and read
@@ -87,21 +85,9 @@ export interface CollectedAccountingEffects {
   createdNotes: NoteData[];
   withdrawals: OutboxWithdrawal[];
   deposits: DepositEffectData[];
-  /**
-   * Notes whose insertion was squashed against a same-tx, same-phase nullification. The kernel
-   * makes these transient (never lands them in the note hash tree), but the contract still
-   * executes the insertion path during this tx — which means it still calls `load_signature`.
-   * No recipient ever syncs a transient note, so `validate_note` never runs and the signature
-   * is never checked. Callers must build a (dummy) capsule for each entry here so the strict-mode
-   * `signature.unwrap()` in `AssertedNote::create` finds something.
-   */
-  squashedTransientNotes: NoteData[];
 }
 
-/**
- * Per-spend metadata the caller must supply to hydrate a nullified note into full SpendValidationData.
- * The signature is not here — it comes from the NullificationEffect itself.
- */
+/** Per-spend metadata the caller must supply to hydrate a nullified note into full SpendValidationData. */
 export interface SpendMetadata {
   creationTxHash: TxHash;
   ownerAddressPreimage: CompleteAddress;
@@ -165,18 +151,16 @@ export function collectAccountingEffects(
     }
   }
 
-  const {
-    nullifiedNotes: remainingNullified,
-    createdNotes: remainingCreated,
-    squashedTransientNotes,
-  } = squashTransientPairs(nullifiedNotes, createdNotes);
+  const { nullifiedNotes: remainingNullified, createdNotes: remainingCreated } = squashTransientPairs(
+    nullifiedNotes,
+    createdNotes,
+  );
 
   return {
     nullifiedNotes: remainingNullified,
     createdNotes: remainingCreated,
     withdrawals,
     deposits,
-    squashedTransientNotes,
   };
 }
 
@@ -253,7 +237,6 @@ export async function buildTokenOperation(
         ownerAddressPreimage: metadata.ownerAddressPreimage,
         masterNullifierHidingKey: metadata.masterNullifierHidingKey,
         hints,
-        signature: nullified.signature,
         anchorBlockHashMembershipWitness,
         signerRegistrationWitness,
       };
@@ -334,7 +317,7 @@ export async function hydrateTokenOperation(
   );
 }
 
-const NULLIFICATION_EFFECT_LEN = 14;
+const NULLIFICATION_EFFECT_LEN = 10;
 const INSERTION_EFFECT_LEN = 6;
 const WITHDRAWAL_EFFECT_LEN = 7;
 const DEPOSIT_EFFECT_LEN = 7;
@@ -353,14 +336,7 @@ function parseNullificationEffect(data: Fr[]): NullificationEffectData {
     provenNoteHash: data[6],
     metadataStage: Number(data[7].toBigInt()),
     metadataMaybeNoteNonce: data[8],
-    // Wire order matches Noir `k1_verify::Signature { s_lo, s_hi, r_lo, r_hi }`.
-    signature: {
-      sLo: data[9],
-      sHi: data[10],
-      rLo: data[11],
-      rHi: data[12],
-    },
-    creationTxHash: TxHash.fromField(data[13]),
+    creationTxHash: TxHash.fromField(data[9]),
   };
 }
 
@@ -403,17 +379,14 @@ function parseDepositEffect(data: Fr[]): DepositEffectData {
 }
 
 /**
- * Splits notes into three buckets
+ * Removes the squashed pairs: a note created and nullified in the same tx and phase never gets into the tree. Returns
  *   - `nullifiedNotes`: not squashed nullifications — real spends to sign.
  *   - `createdNotes`: not squashed created notes — real notes that land in the tree.
- *   - `squashedTransientNotes`: squashed note — never gets into the tree. We still need to return it here as token
- *     execution will still need to process it (squashing happens later in kernels) and `load_signature` gets called,
- *     so callers must supply a dummy capsule for each.
  */
 function squashTransientPairs(
   nullifiedNotes: NullificationEffectData[],
   createdNotes: NoteData[],
-): Pick<CollectedAccountingEffects, 'nullifiedNotes' | 'createdNotes' | 'squashedTransientNotes'> {
+): Pick<CollectedAccountingEffects, 'nullifiedNotes' | 'createdNotes'> {
   const insertionsByKey = new Map<string, number[]>();
   createdNotes.forEach((note, i) => {
     const key = noteKey(note.owner, note.randomness, note.amount);
@@ -451,15 +424,9 @@ function squashTransientPairs(
     squashedInsertionIndices.add(matchIndex);
   }
 
-  const remainingCreated: NoteData[] = [];
-  const squashedTransientNotes: NoteData[] = [];
-  createdNotes.forEach((note, i) => {
-    (squashedInsertionIndices.has(i) ? squashedTransientNotes : remainingCreated).push(note);
-  });
   return {
     nullifiedNotes: remainingNullified,
-    createdNotes: remainingCreated,
-    squashedTransientNotes,
+    createdNotes: createdNotes.filter((_, i) => !squashedInsertionIndices.has(i)),
   };
 }
 

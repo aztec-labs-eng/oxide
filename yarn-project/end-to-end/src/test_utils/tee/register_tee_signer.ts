@@ -34,8 +34,7 @@ export async function registerTeeSigner(params: {
   const { chain, pcr0, timestampMillis } = attestation;
 
   const userData = computeAttestationUserData({
-    publicKeyX: signer.publicKey.x,
-    publicKeyY: signer.publicKey.y,
+    publicKey: signer.publicKey,
     encPubKeyX: signer.encryptionPublicKey.x,
     encPubKeyY: signer.encryptionPublicKey.y,
   });
@@ -63,14 +62,13 @@ export async function registerTeeSigner(params: {
   await teeRegistry.registerTee(
     attestationTbs,
     signature,
-    signer.publicKey.x,
-    signer.publicKey.y,
+    signer.publicKey,
     signer.encryptionPublicKey.x,
     signer.encryptionPublicKey.y,
     { waitForReceipt: true },
   );
 
-  const registration = await teeRegistry.getRegistrationMessage(signer.ethAddress);
+  const registration = await teeRegistry.getRegistrationMessage(signer.publicKey.teeId());
 
   logger?.info('Advancing L2 so the registration message is in the tree');
   await rollupSetup.makeInboxMessageConsumable(registration.messageKey);

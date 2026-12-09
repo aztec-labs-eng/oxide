@@ -29,7 +29,7 @@ export function computeWithdrawMessageHash(portalDomain: PortalDomain, withdrawa
 
 /**
  * The id `OxidePortal.$isWithdrawalSpent` records for a withdrawal: `sha256(creation_tx_hash || message_hash)`.
- * The TEE computes the same value when it signs the finalization (`tee-enclave/src/signer.ts`).
+ * The TEE computes the same value when it signs the finalization (`tee-enclave/src/local_tee_signer.ts`).
  */
 export function computeWithdrawalId(creationTxHash: TxHash, messageHash: Fr): Buffer32 {
   return new Buffer32(sha256(Buffer.concat([creationTxHash.toBuffer(), messageHash.toBuffer()])));

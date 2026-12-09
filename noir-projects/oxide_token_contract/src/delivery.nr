@@ -1,6 +1,9 @@
 use super::{
-    asserted_note::AssertedNote, deposits::sync_deposits, effects::emit_insertion_effect, immutables::get_immutables,
-    validation::validate_note,
+    asserted_note::AssertedNote,
+    deposits::sync_deposits,
+    effects::emit_insertion_effect,
+    immutables::get_immutables,
+    validation::{TxSignatureVerdicts, validate_note},
 };
 use aztec::{
     context::{PrivateContext, UtilityContext},
@@ -255,6 +258,7 @@ pub unconstrained fn sync_state_batched(
         let immutables = get_immutables(contract_address);
 
         let passers: EphemeralArray<ValidatedNote> = EphemeralArray::empty();
+        let mut signature_verdicts = TxSignatureVerdicts::new();
         for i in 0..pending_count {
             let request = pending.get(i);
             let note = AssertedNote::unpack(subarray(request.packed_note.storage(), 0));
@@ -266,6 +270,7 @@ pub unconstrained fn sync_state_batched(
                 request.storage_slot,
                 request.owner,
                 effects.get(i),
+                &mut signature_verdicts,
             );
             if maybe_anchor_block_hash.is_some() {
                 passers.push(ValidatedNote { request, anchor_block_hash: maybe_anchor_block_hash.unwrap_unchecked() });

@@ -20,7 +20,7 @@ export interface FleetState {
   claimExpiresAt: number;
   phase: FleetPhase;
   phaseUpdatedAt?: number;
-  teeAddress?: string;
+  teeId?: string;
   identityFingerprint?: string;
   bootGeneration?: string;
   releaseId?: string;
@@ -52,7 +52,7 @@ function parseState(item: Record<string, AttributeValue>): FleetState {
     fence,
     claimExpiresAt,
     phase,
-    teeAddress: str(item, 'TeeAddress'),
+    teeId: str(item, 'TeeId'),
     identityFingerprint: str(item, 'IdentityFingerprint'),
     bootGeneration: str(item, 'BootGeneration'),
     releaseId: str(item, 'ReleaseId'),
@@ -159,15 +159,10 @@ export class FleetStore {
     return rows;
   }
 
-  async setIdentity(
-    state: FleetState,
-    teeAddress: string,
-    releaseId: string,
-    fingerprint: string,
-  ): Promise<FleetState> {
+  async setIdentity(state: FleetState, teeId: string, releaseId: string, fingerprint: string): Promise<FleetState> {
     if (!/^[a-f0-9]{64}$/.test(fingerprint)) throw new Error('invalid attested identity fingerprint');
     const generation =
-      state.teeAddress?.toLowerCase() === teeAddress.toLowerCase() &&
+      state.teeId?.toLowerCase() === teeId.toLowerCase() &&
       state.identityFingerprint === fingerprint &&
       state.releaseId === releaseId &&
       state.bootGeneration
@@ -178,12 +173,12 @@ export class FleetStore {
         TableName: this.claimTable,
         Key: this.key(state.instanceId),
         UpdateExpression:
-          'SET TeeAddress = :tee, IdentityFingerprint = :fingerprint, BootGeneration = :generation, ReleaseId = :release, Phase = :phase, PhaseUpdatedAt = :now REMOVE DrainDeadlineAt, LastError',
+          'SET TeeId = :tee, IdentityFingerprint = :fingerprint, BootGeneration = :generation, ReleaseId = :release, Phase = :phase, PhaseUpdatedAt = :now REMOVE DrainDeadlineAt, LastError',
         ConditionExpression: this.guard(state).ConditionExpression,
         ExpressionAttributeNames: this.guard(state).ExpressionAttributeNames,
         ExpressionAttributeValues: {
           ...this.guard(state).ExpressionAttributeValues,
-          ':tee': { S: teeAddress.toLowerCase() },
+          ':tee': { S: teeId.toLowerCase() },
           ':generation': { S: generation },
           ':fingerprint': { S: fingerprint },
           ':release': { S: releaseId },
@@ -239,19 +234,19 @@ export class FleetStore {
   /** Every registrar journal write is guarded by the same live claim used for registry mutations. */
   jobStore(state: FleetState): JobStore {
     return {
-      load: async (instanceId, teeAddress) => {
+      load: async (instanceId, teeId) => {
         if (instanceId !== state.instanceId) throw new Error('job instance differs from claim');
         const result = await this.db.send(
           new GetItemCommand({
             TableName: this.jobTable,
-            Key: { ...this.key(instanceId), TeeAddress: { S: teeAddress.toLowerCase() } },
+            Key: { ...this.key(instanceId), TeeId: { S: teeId.toLowerCase() } },
             ConsistentRead: true,
           }),
         );
         return result.Item ? (JSON.parse(result.Item.RecordJson!.S!) as JobRecord) : undefined;
       },
       save: async record => {
-        if (record.instanceId !== state.instanceId || record.teeAddress.toLowerCase() !== state.teeAddress) {
+        if (record.instanceId !== state.instanceId || record.teeId.toLowerCase() !== state.teeId) {
           throw new Error('job identity differs from current claim');
         }
         await this.db.send(
@@ -263,7 +258,7 @@ export class FleetStore {
                   TableName: this.jobTable,
                   Item: {
                     ...this.key(record.instanceId),
-                    TeeAddress: { S: record.teeAddress.toLowerCase() },
+                    TeeId: { S: record.teeId.toLowerCase() },
                     RecordJson: { S: JSON.stringify(record) },
                     UpdatedAt: { S: record.updatedAt },
                   },

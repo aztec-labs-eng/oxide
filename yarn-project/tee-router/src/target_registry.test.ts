@@ -4,14 +4,14 @@ import test from 'node:test';
 
 import { TargetRegistry } from './target_registry.js';
 
-const A = `0x${'a'.repeat(40)}`;
-const B = `0x${'b'.repeat(40)}`;
+const A = `0x${'a'.repeat(64)}`;
+const B = `0x${'b'.repeat(64)}`;
 const GEN_A = '11111111-1111-4111-8111-111111111111';
 const GEN_B = '22222222-2222-4222-8222-222222222222';
 
-function item(address: string, generation: string, leaseEnd: number, status = 'READY', drainEnd?: number) {
+function item(teeId: string, generation: string, leaseEnd: number, status = 'READY', drainEnd?: number) {
   const value: Record<string, AttributeValue> = {
-    TeeAddress: { S: address },
+    TeeId: { S: teeId },
     InstanceId: { S: 'i-123abc' },
     BootGeneration: { S: generation },
     ReleaseId: { S: 'release-one' },
@@ -38,7 +38,7 @@ class FakeDynamo {
       if (second && this.failOnSecondPage) throw new Error('second page unavailable');
       return {
         Items: this.pages[second ? 1 : 0],
-        LastEvaluatedKey: second ? undefined : { TeeAddress: { S: 'next' } },
+        LastEvaluatedKey: second ? undefined : { TeeId: { S: 'next' } },
       };
     }
     return { Items: this.items };
@@ -80,7 +80,7 @@ test('restart at the same IP replaces the identity rather than routing a pinned 
   assert.equal(f.registry.resolve(A), undefined);
   assert.equal(f.registry.resolve(B)?.ip, '10.82.20.5');
   assert.deepEqual(
-    f.registry.routable().map(t => t.teeAddress),
+    f.registry.routable().map(t => t.teeId),
     [B],
   );
 });
@@ -106,7 +106,7 @@ test('draining excludes new attestation but serves pinned calls until deadline a
   f.db.items = [item(A, GEN_A, f.now() + 10_000, 'DRAINING', f.now() + 5_000)];
   await f.registry.refresh();
   assert.deepEqual(f.registry.routable(), []);
-  assert.equal(f.registry.resolve(A)?.teeAddress, A);
+  assert.equal(f.registry.resolve(A)?.teeId, A);
   f.advance(5_000);
   assert.equal(f.registry.resolve(A), undefined);
   f.db.items = [item(A, GEN_A, f.now() + 1_000, 'DRAINING', f.now() + 10_000)];
@@ -117,7 +117,7 @@ test('draining excludes new attestation but serves pinned calls until deadline a
 
 test('partial, malformed, and expired DynamoDB rows never enter the fleet', async () => {
   const f = setup();
-  f.db.items = [item(A, GEN_A, f.now() - 1), { TeeAddress: { S: B } }, item(B, GEN_B, f.now() + 10_000, 'DRAINING')];
+  f.db.items = [item(A, GEN_A, f.now() - 1), { TeeId: { S: B } }, item(B, GEN_B, f.now() + 10_000, 'DRAINING')];
   await f.registry.refresh();
   assert.deepEqual(f.registry.all(), []);
   assert.equal(f.db.commands[0]?.input.ConsistentRead, true);
@@ -131,7 +131,7 @@ test('a failed later scan page cannot publish a partial fleet', async () => {
   f.db.failOnSecondPage = true;
   await assert.rejects(f.registry.refresh());
   assert.deepEqual(
-    f.registry.routable().map(target => target.teeAddress),
+    f.registry.routable().map(target => target.teeId),
     [A],
   );
   f.advance(3_000);

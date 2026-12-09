@@ -2,6 +2,7 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
+import { TeePublicKey } from '@oxide/oxide-lib/tee_lms.js';
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -70,7 +71,11 @@ const account = privateKeyToAccount(`0x${'22'.repeat(32)}`);
 const key = (n: number) => new Buffer32(Buffer.alloc(32, n));
 const hostAttestation: AttestationData = {
   attestation,
-  userData: { publicKeyX: key(1), publicKeyY: key(2), encPubKeyX: key(3), encPubKeyY: key(4) },
+  userData: {
+    publicKey: new TeePublicKey(Buffer.alloc(16, 1), Buffer.alloc(24, 2)),
+    encPubKeyX: key(3),
+    encPubKeyY: key(4),
+  },
 };
 const signed = await account.signTransaction({
   type: 'legacy',
@@ -83,26 +88,21 @@ const signed = await account.signTransaction({
 });
 const hash = keccak256(signed);
 
+const teeId = hostAttestation.userData.publicKey.teeId().toString() as Hex;
+
 function successfulReceipt(): TransactionReceipt {
   const event = parseAbiItem(
-    'event TEEAdded(address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)',
+    'event TEEAdded(bytes32 indexed teeId, bytes lmsKey, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)',
   );
   return {
     status: 'success',
     logs: [
       {
         address,
-        topics: encodeEventTopics({ abi: [event], eventName: 'TEEAdded', args: { tee: address } }),
+        topics: encodeEventTopics({ abi: [event], eventName: 'TEEAdded', args: { teeId } }),
         data: encodeAbiParameters(
-          [
-            { type: 'bytes32' },
-            { type: 'bytes32' },
-            { type: 'bytes32' },
-            { type: 'bytes32' },
-            { type: 'bytes32' },
-            { type: 'uint256' },
-          ],
-          [key(1).toString(), key(2).toString(), key(3).toString(), key(4).toString(), key(5).toString(), 7n],
+          [{ type: 'bytes' }, { type: 'bytes32' }, { type: 'bytes32' }, { type: 'bytes32' }, { type: 'uint256' }],
+          [hostAttestation.userData.publicKey.toString(), key(3).toString(), key(4).toString(), key(5).toString(), 7n],
         ),
       },
     ],
@@ -182,13 +182,13 @@ test('lease ownership is checked again after the durable journal and before broa
 test('a finalized consumed nonce with no exact receipt stops recovery before rebroadcast or waiting', async () => {
   const f = recoveryAdapter();
   f.rpc.getTransactionCount = async () => 1;
-  await assert.rejects(f.adapter.waitForSubmittedRegistration(hash, address, signed), L1RegistrationNonceConsumed);
+  await assert.rejects(f.adapter.waitForSubmittedRegistration(hash, teeId, signed), L1RegistrationNonceConsumed);
   assert.deepEqual(f.calls, ['receipt']);
 });
 
 test('a missing receipt alone does not clear a transaction whose nonce is still live', async () => {
   const f = recoveryAdapter();
-  await assert.rejects(f.adapter.waitForSubmittedRegistration(hash, address, signed), /receipt timeout/);
+  await assert.rejects(f.adapter.waitForSubmittedRegistration(hash, teeId, signed), /receipt timeout/);
   assert.deepEqual(f.calls, ['nonce', 'broadcast', 'wait', 'nonce']);
 });
 
@@ -198,7 +198,7 @@ test('an RPC error reading the receipt is not proof that a consumed nonce belong
   f.rpc.getTransactionReceipt = async () => {
     throw new Error('receipt RPC unavailable');
   };
-  await assert.rejects(f.adapter.waitForSubmittedRegistration(hash, address, signed), /receipt RPC unavailable/);
+  await assert.rejects(f.adapter.waitForSubmittedRegistration(hash, teeId, signed), /receipt RPC unavailable/);
   assert.deepEqual(f.calls, []);
 });
 
@@ -208,7 +208,7 @@ test('an unknown rebroadcast failure propagates instead of waiting for an unknow
     f.calls.push('broadcast');
     throw new Error('RPC send unavailable');
   };
-  await assert.rejects(f.adapter.waitForSubmittedRegistration(hash, address, signed), /RPC send unavailable/);
+  await assert.rejects(f.adapter.waitForSubmittedRegistration(hash, teeId, signed), /RPC send unavailable/);
   assert.deepEqual(f.calls, ['nonce', 'broadcast', 'nonce', 'transaction']);
 });
 
@@ -216,7 +216,7 @@ test('a consumed nonce discovered after receipt timeout is reconciled without an
   const f = recoveryAdapter();
   let reads = 0;
   f.rpc.getTransactionCount = async () => (++reads === 1 ? 0 : 1);
-  await assert.rejects(f.adapter.waitForSubmittedRegistration(hash, address, signed), L1RegistrationNonceConsumed);
+  await assert.rejects(f.adapter.waitForSubmittedRegistration(hash, teeId, signed), L1RegistrationNonceConsumed);
   assert.deepEqual(f.calls, ['broadcast', 'wait', 'receipt']);
 });
 
@@ -224,7 +224,7 @@ test('a successful exact receipt recovers a consumed nonce without rebroadcastin
   const f = recoveryAdapter();
   f.rpc.getTransactionCount = async () => 1;
   Object.assign(f.rpc, { getTransactionReceipt: async () => successfulReceipt() });
-  assert.deepEqual(await f.adapter.waitForSubmittedRegistration(hash, address, signed), {
+  assert.deepEqual(await f.adapter.waitForSubmittedRegistration(hash, teeId, signed), {
     messageKey: key(5).toString(),
     leafIndex: '7',
     transactionHash: hash,
@@ -249,7 +249,7 @@ test('an already known exact transaction still waits for and validates its recei
       return successfulReceipt();
     },
   });
-  assert.equal((await f.adapter.waitForSubmittedRegistration(hash, address, signed)).transactionHash, hash);
+  assert.equal((await f.adapter.waitForSubmittedRegistration(hash, teeId, signed)).transactionHash, hash);
   assert.deepEqual(f.calls, ['nonce', 'broadcast', 'nonce', 'transaction', 'wait']);
 });
 

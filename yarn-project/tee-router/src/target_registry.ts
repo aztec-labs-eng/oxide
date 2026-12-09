@@ -6,12 +6,12 @@ import { type AttributeValue, type DynamoDBClient, ScanCommand } from '@aws-sdk/
 import type { RouterTelemetry } from './router_telemetry.js';
 
 const log = createLogger('oxide:tee-router:discovery');
-const ADDRESS = /^0x[0-9a-f]{40}$/;
+const TEE_ID = /^0x[0-9a-f]{64}$/;
 const INSTANCE = /^i-[0-9a-f]+$/;
 const IPV4 = /^(?:\d{1,3}\.){3}\d{1,3}$/;
 
 export interface TeeTarget {
-  teeAddress: string;
+  teeId: string;
   instanceId: string;
   bootGeneration: string;
   releaseId: string;
@@ -35,7 +35,7 @@ function numberOf(item: Record<string, AttributeValue>, key: string): number | u
 
 /** Malformed or partial records are never candidates for routing. */
 export function parseTarget(item: Record<string, AttributeValue>): TeeTarget | undefined {
-  const teeAddress = stringOf(item, 'TeeAddress');
+  const teeId = stringOf(item, 'TeeId');
   const instanceId = stringOf(item, 'InstanceId');
   const bootGeneration = stringOf(item, 'BootGeneration');
   const releaseId = stringOf(item, 'ReleaseId');
@@ -46,8 +46,8 @@ export function parseTarget(item: Record<string, AttributeValue>): TeeTarget | u
   const drainDeadlineAt = numberOf(item, 'DrainDeadlineAt');
   const octets = ip && IPV4.test(ip) ? ip.split('.').map(Number) : [];
   if (
-    !teeAddress ||
-    !ADDRESS.test(teeAddress) ||
+    !teeId ||
+    !TEE_ID.test(teeId) ||
     !instanceId ||
     !INSTANCE.test(instanceId) ||
     !bootGeneration ||
@@ -68,7 +68,7 @@ export function parseTarget(item: Record<string, AttributeValue>): TeeTarget | u
     return undefined;
   }
   return {
-    teeAddress,
+    teeId,
     instanceId,
     bootGeneration,
     releaseId,
@@ -124,9 +124,9 @@ export class TargetRegistry {
   }
 
   /** Pinned traffic may use the exact live identity while it is draining. */
-  resolve(teeAddress: string): TeeTarget | undefined {
+  resolve(teeId: string): TeeTarget | undefined {
     if (!this.ready()) return undefined;
-    return this.targets.find(target => target.teeAddress === teeAddress.toLowerCase() && this.live(target));
+    return this.targets.find(target => target.teeId === teeId.toLowerCase() && this.live(target));
   }
 
   private live(target: TeeTarget): boolean {
@@ -176,8 +176,8 @@ export class TargetRegistry {
     // A strongly consistent scan is item-consistent, not a table snapshot. If a key appears twice
     // across pages during a concurrent write, fail that identity closed for this poll.
     const counts = new Map<string, number>();
-    for (const target of targets) counts.set(target.teeAddress, (counts.get(target.teeAddress) ?? 0) + 1);
-    this.targets = targets.filter(target => counts.get(target.teeAddress) === 1);
+    for (const target of targets) counts.set(target.teeId, (counts.get(target.teeId) ?? 0) + 1);
+    this.targets = targets.filter(target => counts.get(target.teeId) === 1);
     // Age from scan start: a slow multi-page scan must not look fresh at completion.
     this.lastSuccessAt = startedAt;
   }

@@ -107,7 +107,7 @@ export async function setupContext(opts: SetupOptions = {}): Promise<ScriptConte
   let teeSigner: RegisteredTeeSigner | undefined;
   if (opts.tee) {
     const fleetSigner = await loadTeeSigner(portal!);
-    console.log(`TEE signer: eth=${fleetSigner.enclave.ethAddress.toString()}`);
+    console.log(`TEE signer: id=${fleetSigner.enclave.teeId.toString()}`);
     teeSigner = fleetSigner;
   }
 

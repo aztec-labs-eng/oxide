@@ -1,8 +1,8 @@
+import type { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { EthAddress } from '@aztec-labs/stdlib/block';
 import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import {
   type RpcMethod,
   type RpcParams,
@@ -12,6 +12,7 @@ import {
   sealEncryptedRequest,
 } from '@oxide/oxide-lib/codec.js';
 import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
+import type { TeePublicKey } from '@oxide/oxide-lib/tee_lms.js';
 import type {
   EnclaveIdentity,
   FrozenDepositsRefundFinalizationInput,
@@ -19,7 +20,6 @@ import type {
   FrozenNotesRefundFinalizationInput,
   FrozenNotesRefundFinalizationOutput,
   PortalDomain,
-  SecpPublicKey,
   TokenOperation,
   UnprocessedDepositRefundFinalizationInput,
   UnprocessedDepositRefundFinalizationOutput,
@@ -70,12 +70,13 @@ export class PinnedEnclave implements RegisteredTeeSigner, EnclaveIdentity {
     return this.portalDomain.teeRegistry;
   }
 
-  get publicKey(): SecpPublicKey {
-    return { x: this.attestation.userData.publicKeyX, y: this.attestation.userData.publicKeyY };
+  get publicKey(): TeePublicKey {
+    return this.attestation.userData.publicKey;
   }
 
-  get ethAddress(): EthAddress {
-    return ethAddressFromSecpPublicKey(this.publicKey);
+  /** The TEE id: the hash of the enclave's LMS key. The fleet routes requests by it. */
+  get teeId(): Buffer32 {
+    return this.publicKey.teeId();
   }
 
   get encryptionPublicKey(): P256PublicKey {
@@ -126,7 +127,7 @@ export class PinnedEnclave implements RegisteredTeeSigner, EnclaveIdentity {
       this.portalDomain,
       { discloseDomain: false },
     );
-    const address = this.ethAddress.toString();
+    const address = this.teeId.toString();
     return {
       enclave: this,
       send: async () => {

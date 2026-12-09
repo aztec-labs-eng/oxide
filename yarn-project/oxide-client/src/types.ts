@@ -2,7 +2,8 @@ import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
 import type { OxidePortalContract } from '@oxide/l1-contracts';
-import type { SecpPublicKey, SignTokenOperationOutput, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
+import type { TeePublicKey } from '@oxide/oxide-lib/tee_lms.js';
+import type { SignTokenOperationOutput, TeeSigner, TokenOperation } from '@oxide/oxide-lib/types.js';
 
 import type { ChainDataSource } from './chain_data_source.js';
 
@@ -27,6 +28,6 @@ export interface RegisteredTeeSigner extends TeeSigner {
  * ones, because a `FleetSigner` can switch enclaves at any time.
  */
 export type RegisteredSignTokenOperationOutput = SignTokenOperationOutput & {
-  publicKey: SecpPublicKey;
+  publicKey: TeePublicKey;
   registrationLeafIndex: bigint;
 };

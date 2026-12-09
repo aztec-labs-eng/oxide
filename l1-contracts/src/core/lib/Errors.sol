@@ -13,6 +13,7 @@ library Errors {
   error OxidePortal__ProverTipExceedsAmount();
   error OxidePortal__WithdrawalProverClaimAlreadyMade(bytes32 withdrawalId);
   error OxidePortal__UnregisteredTEE();
+  error OxidePortal__InvalidTeeSignatureLength(uint256 length);
   error OxidePortal__AmountTooLarge();
   error OxidePortal__UnknownCheckpoint();
   error OxidePortal__UnprovenCheckpoint();
@@ -45,8 +46,6 @@ library Errors {
   error ProverClaim__ClaimAlreadyTracked(address portal, uint256 epochNumber, uint256 leafId);
   error ProverClaim__NotFirstProver(uint256 checkpointNumber, address firstProver);
 
-  error TEERegistration__ZeroTEE();
-  error TEERegistration__OffCurveTEEPubKey();
   error TEERegistration__AlreadyRegistered();
   error TEERegistration__ZeroTEEPcr0Hash();
   error TEERegistration__DebugModeTEEPcr0Hash();

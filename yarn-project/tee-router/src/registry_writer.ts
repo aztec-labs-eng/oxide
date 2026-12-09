@@ -11,8 +11,8 @@ import { type TeeTarget, parseTarget } from './target_registry.js';
 
 export type { TeeTarget } from './target_registry.js';
 
-export type Admission = Pick<TeeTarget, 'teeAddress' | 'instanceId' | 'bootGeneration' | 'releaseId' | 'ip' | 'port'>;
-export type LeaseIdentity = Pick<TeeTarget, 'teeAddress' | 'instanceId' | 'bootGeneration'>;
+export type Admission = Pick<TeeTarget, 'teeId' | 'instanceId' | 'bootGeneration' | 'releaseId' | 'ip' | 'port'>;
+export type LeaseIdentity = Pick<TeeTarget, 'teeId' | 'instanceId' | 'bootGeneration'>;
 export interface WorkerClaim {
   owner: string;
   fence: number;
@@ -26,7 +26,7 @@ function leaseEnd(now: number, leaseMs: number): number {
 }
 
 function key(identity: LeaseIdentity): Record<string, AttributeValue> {
-  return { TeeAddress: { S: identity.teeAddress } };
+  return { TeeId: { S: identity.teeId } };
 }
 
 function ownerValues(identity: LeaseIdentity): Record<string, AttributeValue> {
@@ -51,13 +51,13 @@ export class RegistryWriter {
       TableName: this.claimTable,
       Key: { InstanceId: { S: identity.instanceId } },
       ConditionExpression:
-        '#owner = :owner AND Fence = :fence AND BootGeneration = :generation AND TeeAddress = :tee AND ClaimExpiresAt > :now',
+        '#owner = :owner AND Fence = :fence AND BootGeneration = :generation AND TeeId = :tee AND ClaimExpiresAt > :now',
       ExpressionAttributeNames: { '#owner': 'Owner' },
       ExpressionAttributeValues: {
         ':owner': { S: claim.owner },
         ':fence': { N: String(claim.fence) },
         ':generation': { S: identity.bootGeneration },
-        ':tee': { S: identity.teeAddress },
+        ':tee': { S: identity.teeId },
         ':now': { N: String(now) },
       },
     };
@@ -103,7 +103,7 @@ export class RegistryWriter {
     const now = this.now();
     const expires = leaseEnd(now, leaseMs);
     const item: Record<string, AttributeValue> = {
-      TeeAddress: { S: admission.teeAddress },
+      TeeId: { S: admission.teeId },
       InstanceId: { S: admission.instanceId },
       BootGeneration: { S: admission.bootGeneration },
       ReleaseId: { S: admission.releaseId },
@@ -122,7 +122,7 @@ export class RegistryWriter {
             Put: {
               TableName: this.table,
               Item: item,
-              ConditionExpression: 'attribute_not_exists(TeeAddress) OR LeaseExpiresAt <= :now',
+              ConditionExpression: 'attribute_not_exists(TeeId) OR LeaseExpiresAt <= :now',
               ExpressionAttributeValues: { ':now': { N: String(now) } },
             },
           },
@@ -253,10 +253,10 @@ export class RegistryWriter {
               TableName: this.claimTable,
               Key: { InstanceId: { S: identity.instanceId } },
               ConditionExpression:
-                'attribute_not_exists(InstanceId) OR attribute_not_exists(BootGeneration) OR BootGeneration <> :generation OR TeeAddress <> :tee',
+                'attribute_not_exists(InstanceId) OR attribute_not_exists(BootGeneration) OR BootGeneration <> :generation OR TeeId <> :tee',
               ExpressionAttributeValues: {
                 ':generation': { S: identity.bootGeneration },
-                ':tee': { S: identity.teeAddress },
+                ':tee': { S: identity.teeId },
               },
             },
           },

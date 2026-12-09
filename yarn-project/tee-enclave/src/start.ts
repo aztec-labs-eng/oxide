@@ -18,11 +18,10 @@ export async function startEnclave(attestationProvider: AttestationProvider): Pr
   const material = await createEnclaveKeyMaterial(attestationProvider);
   const { userData } = material.attestation;
   console.log(
-    `[oxide-tee enclave] generated keys ` +
-      `secp256k1Pub=(${userData.publicKeyX.toString()}, ${userData.publicKeyY.toString()})`,
+    `[oxide-tee enclave] generated keys lmsPub=${userData.publicKey.toString()} teeId=${userData.publicKey.teeId()}`,
   );
 
-  const budget = SignatureBudget.create();
+  const budget = material.lmsKey.createBudget(SignatureBudget.drawEffectiveLimit());
   console.log(`[oxide-tee enclave] signature budget: ${budget.effectiveLimit}`);
 
   const workerCount = availableParallelism();

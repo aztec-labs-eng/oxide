@@ -22,7 +22,7 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     bytes32[] memory path = new bytes32[](0);
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     _withdrawFrozen(p, 2, 0, path, sig);
 
@@ -47,7 +47,7 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     _freezeFreezeEpoch(2);
 
     bytes32[] memory path = new bytes32[](0);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     vm.expectRevert(CoreErrors.OxidePortal__ProofDepthPastFreeze.selector);
     _withdrawFrozen(p, 3, 0, path, sig);
@@ -59,7 +59,7 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     _freezeFreezeEpoch(1);
 
     bytes32[] memory path = new bytes32[](0);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     vm.expectRevert(CoreErrors.OxidePortal__EpochPastFreeze.selector);
     _withdrawFrozen(p, 1, 0, path, sig);
@@ -75,7 +75,7 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     _freezeFreezeEpoch(1);
 
     bytes32[] memory path = new bytes32[](0);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     vm.expectRevert(CoreErrors.OxidePortal__CheckpointPastFreeze.selector);
     _withdrawFrozen(p, 1, 0, path, sig);
@@ -92,7 +92,7 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     bytes32[] memory path = new bytes32[](0);
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     _withdrawFrozen(p, 7, p.leafIndex, path, sig);
 
@@ -110,7 +110,7 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     _freezeFreezeEpoch(2);
 
     bytes32[] memory path = new bytes32[](0);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     vm.expectRevert(CoreErrors.Caps__TxLimitSurpassed.selector);
     _withdrawFrozen(p, 2, 0, path, sig);
@@ -132,7 +132,7 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
     bytes32[] memory path = new bytes32[](0);
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     _withdrawFrozen(p, 1, 0, path, sig);
 
@@ -151,7 +151,7 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
 
     bytes32[] memory path = new bytes32[](0);
     underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     bytes memory outboxErr = abi.encodeWithSignature("Outbox__NothingToConsumeAtEpoch(uint256)", p.epochNumber);
     outbox.primeRevert(outboxErr);
@@ -170,7 +170,7 @@ contract OxidePortalWithdrawFrozenTest is OxidePortalBase {
 
     bytes32[] memory path = new bytes32[](0);
     underlying.mint(address(portal), p.amount * 2);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     _withdrawFrozen(p, 2, 0, path, sig);
 

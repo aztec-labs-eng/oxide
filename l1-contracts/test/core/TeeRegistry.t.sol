@@ -14,6 +14,7 @@ import {MockRollup} from "@test/fixtures/MockRollup.sol";
 import {NitroValidator as OxideNitroValidator} from "@core/lib/NitroValidator.sol";
 import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {Errors} from "@core/lib/Errors.sol";
+import {LmsSignatureLib} from "@core/lib/LmsSignatureLib.sol";
 
 interface ITestNitroValidator is INitroValidator {
   function decodeAttestationTbs(bytes memory attestation)
@@ -40,9 +41,8 @@ contract TeeRegistryTest is Test {
   ICertManager internal testCertManager;
   ITestNitroValidator internal nitroValidator;
 
-  bytes32 internal teePubKeyX;
-  bytes32 internal teePubKeyY;
-  address internal teeEthAddress;
+  bytes internal teePublicKey;
+  bytes32 internal teeId;
   bytes32 internal encPubKeyX;
   bytes32 internal encPubKeyY;
   bytes internal pcr0;
@@ -53,9 +53,8 @@ contract TeeRegistryTest is Test {
 
   function setUp() public {
     string memory summary = vm.readFile("test/fixtures/test_attestation/summary.json");
-    teePubKeyX = summary.readBytes32(".teePubKeyX");
-    teePubKeyY = summary.readBytes32(".teePubKeyY");
-    teeEthAddress = summary.readAddress(".teeEthAddress");
+    teePublicKey = summary.readBytes(".teePublicKey");
+    teeId = summary.readBytes32(".teeId");
     encPubKeyX = summary.readBytes32(".encPubKeyX");
     encPubKeyY = summary.readBytes32(".encPubKeyY");
     pcr0 = summary.readBytes(".pcr0");
@@ -193,41 +192,37 @@ contract TeeRegistryTest is Test {
   }
 
   function test_GivenTheRegistrysPcr0_WhenRegisterTeeIsCalled_ThenTeeIsBoundAndMessageIsSent() external {
-    assertFalse(registry.isTeeRegistered(teeEthAddress));
+    assertFalse(registry.isTeeRegistered(teeId));
 
     _stageCabundle();
     (bytes memory tbs, bytes memory signature) = _readAttestation();
     inbox.primeNext(MSG_KEY, MSG_INDEX);
 
     vm.expectEmit(true, true, true, true, address(registry));
-    emit TeeRegistry.TEEAdded(teeEthAddress, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY, MSG_KEY, MSG_INDEX);
+    emit TeeRegistry.TEEAdded(teeId, teePublicKey, encPubKeyX, encPubKeyY, MSG_KEY, MSG_INDEX);
 
     vm.prank(USER);
-    (bytes32 key, uint256 index) = registry.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
+    (bytes32 key, uint256 index) = registry.registerTee(tbs, signature, teePublicKey, encPubKeyX, encPubKeyY);
 
     assertEq(key, MSG_KEY);
     assertEq(index, MSG_INDEX);
-    assertTrue(registry.isTeeRegistered(teeEthAddress));
-    assertFalse(registry.isTeeRegistered(address(0xB12)));
-    (bytes32 boundPubKeyX, bytes32 boundPubKeyY, bytes32 boundEncPubKeyX, bytes32 boundEncPubKeyY) =
-      registry.$teeKeys(teeEthAddress);
-    assertEq(boundPubKeyX, teePubKeyX);
-    assertEq(boundPubKeyY, teePubKeyY);
+    assertTrue(registry.isTeeRegistered(teeId));
+    assertFalse(registry.isTeeRegistered(bytes32(uint256(0xB12))));
+    (bytes memory boundPublicKey, bytes32 boundEncPubKeyX, bytes32 boundEncPubKeyY) = registry.$teeKeys(teeId);
+    assertEq(boundPublicKey, teePublicKey);
     assertEq(boundEncPubKeyX, encPubKeyX);
     assertEq(boundEncPubKeyY, encPubKeyY);
-    (bytes32 messageKey, uint256 messageIndex) = registry.$registrationMessages(teeEthAddress);
+    (bytes32 messageKey, uint256 messageIndex) = registry.$registrationMessages(teeId);
     assertEq(messageKey, MSG_KEY);
     assertEq(messageIndex, MSG_INDEX);
-    (bytes32 unregisteredKey, uint256 unregisteredIndex) = registry.$registrationMessages(address(0xB12));
+    (bytes32 unregisteredKey, uint256 unregisteredIndex) = registry.$registrationMessages(bytes32(uint256(0xB12)));
     assertEq(unregisteredKey, bytes32(0));
     assertEq(unregisteredIndex, 0);
-    _assertLastMessage(
-      Hash.sha256ToField(abi.encodeWithSignature("register_signer(bytes32,bytes32)", teePubKeyX, teePubKeyY))
-    );
+    _assertLastMessage(Hash.sha256ToField(abi.encodePacked(bytes4(keccak256("register_signer(bytes)")), teePublicKey)));
   }
 
   function test_GivenFullyStagedAttestation_WhenRegisterTeeIsCalled_ThenTeeIsRegistered() external {
-    assertFalse(registry.isTeeRegistered(teeEthAddress));
+    assertFalse(registry.isTeeRegistered(teeId));
 
     bytes32 leafParentHash = _stageCabundle();
     bytes32 leafCertHash = _stageLeaf(leafParentHash);
@@ -235,25 +230,25 @@ contract TeeRegistryTest is Test {
 
     (bytes memory tbs, bytes memory signature) = _readAttestation();
     uint256 gasBefore = gasleft();
-    registry.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
+    registry.registerTee(tbs, signature, teePublicKey, encPubKeyX, encPubKeyY);
     uint256 gasUsed = gasBefore - gasleft();
 
     if (!vm.envOr("FORGE_COVERAGE", false)) {
       assertLt(gasUsed, 10_000_000, "registerTee gas regressed past 10M with full staging");
     }
 
-    assertTrue(registry.isTeeRegistered(teeEthAddress));
+    assertTrue(registry.isTeeRegistered(teeId));
   }
 
   function test_GivenCabundleIsNotStaged_WhenRegisterTeeIsCalled_ThenTeeIsRegistered() external {
-    assertFalse(registry.isTeeRegistered(teeEthAddress));
+    assertFalse(registry.isTeeRegistered(teeId));
 
     (bytes memory tbs, bytes memory signature) = _readAttestation();
-    registry.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
+    registry.registerTee(tbs, signature, teePublicKey, encPubKeyX, encPubKeyY);
 
-    assertTrue(registry.isTeeRegistered(teeEthAddress));
-    (bytes32 boundPubKeyX,,,) = registry.$teeKeys(teeEthAddress);
-    assertEq(boundPubKeyX, teePubKeyX);
+    assertTrue(registry.isTeeRegistered(teeId));
+    (bytes memory boundPublicKey,,) = registry.$teeKeys(teeId);
+    assertEq(boundPublicKey, teePublicKey);
   }
 
   function test_GivenPcr0IsNotTheRegistrys_WhenRegisterTeeIsCalled_ThenReverts() external {
@@ -262,7 +257,7 @@ contract TeeRegistryTest is Test {
     (bytes memory tbs, bytes memory signature) = _readAttestation();
 
     vm.expectRevert(abi.encodeWithSelector(Errors.TEERegistration__UnapprovedTEEPcr0.selector, pcr0Hash));
-    registry.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
+    registry.registerTee(tbs, signature, teePublicKey, encPubKeyX, encPubKeyY);
   }
 
   function test_GivenAttestationIsStale_WhenRegisterTeeIsCalled_ThenReverts() external {
@@ -272,35 +267,40 @@ contract TeeRegistryTest is Test {
 
     (bytes memory tbs, bytes memory signature) = _readAttestation();
     vm.expectRevert(Errors.TEERegistration__StaleTEEAttestation.selector);
-    registry.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
+    registry.registerTee(tbs, signature, teePublicKey, encPubKeyX, encPubKeyY);
   }
 
   function test_GivenTeeIsAlreadyRegistered_WhenRegisterTeeIsCalled_ThenReverts() external {
     _stageCabundle();
     (bytes memory tbs, bytes memory signature) = _readAttestation();
-    registry.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
+    registry.registerTee(tbs, signature, teePublicKey, encPubKeyX, encPubKeyY);
 
     vm.expectRevert(Errors.TEERegistration__AlreadyRegistered.selector);
-    registry.registerTee(tbs, signature, teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
+    registry.registerTee(tbs, signature, teePublicKey, encPubKeyX, encPubKeyY);
   }
 
   function test_GivenTamperedPubKey_WhenRegisterTeeIsCalled_ThenReverts() external {
     _stageCabundle();
     (bytes memory tbs, bytes memory signature) = _readAttestation();
-
-    vm.expectRevert(Errors.TEERegistration__OffCurveTEEPubKey.selector);
-    registry.registerTee(tbs, signature, bytes32(uint256(teePubKeyX) ^ 1), teePubKeyY, encPubKeyX, encPubKeyY);
-  }
-
-  function test_GivenWrongOnCurvePubKey_WhenRegisterTeeIsCalled_ThenReverts() external {
-    bytes32 generatorX = bytes32(0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798);
-    bytes32 generatorY = bytes32(0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8);
-
-    _stageCabundle();
-    (bytes memory tbs, bytes memory signature) = _readAttestation();
+    bytes memory tampered = bytes.concat(teePublicKey);
+    tampered[47] ^= 0x01;
 
     vm.expectRevert(Errors.TEERegistration__InvalidTEERegistrationUserData.selector);
-    registry.registerTee(tbs, signature, generatorX, generatorY, encPubKeyX, encPubKeyY);
+    registry.registerTee(tbs, signature, tampered, encPubKeyX, encPubKeyY);
+  }
+
+  function test_GivenPubKeyOfAnotherParameterSet_WhenRegisterTeeIsCalled_ThenReverts() external {
+    _stageCabundle();
+    (bytes memory tbs, bytes memory signature) = _readAttestation();
+    bytes memory otherSet = bytes.concat(teePublicKey);
+    otherSet[3] = 0x0c;
+
+    vm.expectRevert(
+      abi.encodeWithSelector(
+        LmsSignatureLib.LmsSignatureLib__UnsupportedPublicKeyType.selector, uint32(0x0c), LmsSignatureLib.LMOTS_TYPE
+      )
+    );
+    registry.registerTee(tbs, signature, otherSet, encPubKeyX, encPubKeyY);
   }
 
   function test_GivenCorruptedLeafBinding_WhenRegisterTeeIsCalled_ThenFallsBackToTheInlineCheck() external {
@@ -317,7 +317,7 @@ contract TeeRegistryTest is Test {
     assertEq(nitroValidator.verifiedAttestationLeaf(tbsKeccak), wrongLeafHash);
 
     vm.expectRevert("invalid sig");
-    registry.registerTee(tbs, _corruptSignature(signature), teePubKeyX, teePubKeyY, encPubKeyX, encPubKeyY);
+    registry.registerTee(tbs, _corruptSignature(signature), teePublicKey, encPubKeyX, encPubKeyY);
   }
 
   function _newRegistry(ICertManager _certManager, INitroValidator _validator, bytes32 _l2Recipient)

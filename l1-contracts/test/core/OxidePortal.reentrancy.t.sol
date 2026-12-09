@@ -109,7 +109,7 @@ contract OxidePortalReentrancyTest is OxidePortalBase {
     p.userPayloadHash = Hash.sha256ToField(_userPayload(p));
     executor.configure(callback, approveDeposit);
     underlying.mint(address(portal), p.amount);
-    _withdraw(p, _dummyPath(), _signTee(teePk, _finalDigest(p)));
+    _withdraw(p, _dummyPath(), _signTee(teePk, _signedMessage(p)));
     assertEq(executor.callbackSuccess(), approveDeposit);
   }
 

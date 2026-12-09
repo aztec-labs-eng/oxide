@@ -10,7 +10,7 @@ const state: FleetState = {
   fence: 9,
   claimExpiresAt: 1_090_000,
   phase: 'REGISTERING',
-  teeAddress: `0x${'a'.repeat(40)}`,
+  teeId: `0x${'a'.repeat(64)}`,
   identityFingerprint: 'a'.repeat(64),
   bootGeneration: '11111111-1111-4111-8111-111111111111',
   releaseId: 'release-one',
@@ -51,7 +51,7 @@ test('boot generation survives same attested key and changes with a new key', as
           Fence: { N: '9' },
           ClaimExpiresAt: { N: '1090000' },
           Phase: { S: 'REGISTERING' },
-          TeeAddress: command.input.ExpressionAttributeValues?.[':tee'],
+          TeeId: command.input.ExpressionAttributeValues?.[':tee'],
           IdentityFingerprint: command.input.ExpressionAttributeValues?.[':fingerprint'],
           BootGeneration: command.input.ExpressionAttributeValues?.[':generation'],
           ReleaseId: { S: 'release-one' },
@@ -60,9 +60,9 @@ test('boot generation survives same attested key and changes with a new key', as
     },
   };
   const store = new FleetStore(db as unknown as DynamoDBClient, 'claims', 'jobs', () => 1_000_000);
-  const same = await store.setIdentity(state, state.teeAddress!, 'release-one', state.identityFingerprint!);
+  const same = await store.setIdentity(state, state.teeId!, 'release-one', state.identityFingerprint!);
   assert.equal(same.bootGeneration, state.bootGeneration);
-  const changed = await store.setIdentity(state, `0x${'b'.repeat(40)}`, 'release-one', 'b'.repeat(64));
+  const changed = await store.setIdentity(state, `0x${'b'.repeat(64)}`, 'release-one', 'b'.repeat(64));
   assert.notEqual(changed.bootGeneration, state.bootGeneration);
   assert.match(changed.bootGeneration!, /^[0-9a-f-]{36}$/);
   assert.match(commands[1].input.ConditionExpression!, /Fence = :fence/);
@@ -82,7 +82,7 @@ test('registrar journal write is atomically guarded by the live worker claim', a
     instanceId: state.instanceId,
     releaseId: 'release-one',
     hostReleaseSha256: 'a'.repeat(64),
-    teeAddress: state.teeAddress!,
+    teeId: state.teeId!,
     phase: 'verified',
     updatedAt: '2026-09-26T00:00:00Z',
   });

@@ -72,7 +72,7 @@ Metric and attribute definitions live in `src/metrics.ts` and `src/attributes.ts
 Do not add raw paths, request IDs, account/TEE/task identifiers, IP addresses, error messages, transaction hashes, or
 other unbounded or private values as metric attributes. Use structured logs for those and correlate by time and service.
 
-Upstream failure logs: the tee-router warn log on upstream failure includes the failing enclave's `teeAddress` so
+Upstream failure logs: the tee-router warn log on upstream failure includes the failing enclave's `teeId` so
 operators know which host broke. The normal per-request completion log omits it.
 
 The wrappers validate measurements again at runtime. Missing, unknown, wrong-type, out-of-domain, or

@@ -27,7 +27,7 @@ const { receipt } = await l2.submit({ wallet, chain: node }, alice.address, {
 1. It simulates the operations and reads the token's off-chain effects: the notes spent, the notes created, the deposits spent and the withdrawals.
 2. It collects proofs from the chain data source: inclusion proofs for spent deposits and, for each spent note, the effects of its creating transaction, the ancestry proofs and the signer's registration proof.
 3. It asks the enclave to sign the operation.
-4. It proves and sends the same calls, plus `publish_da`, with the signatures attached as capsules and strict mode on.
+4. It proves and sends the same calls, plus `publish_da`, with the enclave's signature of the tx and the data it covers attached as capsules.
 
 Note randomness comes from a seed for each submission, so the real transaction creates the notes that the enclave signed.
 

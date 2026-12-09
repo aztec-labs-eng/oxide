@@ -9,7 +9,7 @@ import {
   NULLIFIER_TREE_HEIGHT,
   PRIVATE_LOG_SIZE_IN_FIELDS,
 } from '@aztec-labs/constants';
-import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
+import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
 import { Point } from '@aztec-labs/foundation/curves/grumpkin';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { jsonStringify } from '@aztec-labs/foundation/json-rpc';
@@ -24,7 +24,7 @@ import {
   MAX_ACCOUNT_PASSKEYS,
   MAX_FROZEN_DEPOSITS_PER_REFUND,
   MAX_FROZEN_NOTES_PER_REFUND,
-  TEE_SIG_DOMAIN_NOTE,
+  TEE_SIG_DOMAIN_TX,
   WEBAUTHN_AUTHENTICATOR_DATA_LEN,
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
 } from './oxide_constants.gen.js';
@@ -360,32 +360,31 @@ describe('attacker-controlled migration signature material', () => {
   });
 });
 
-// Pins the TeeSignedData digest that the Noir note validator rebuilds. On a valid change, update the
+// Pins the TeeSignedData message that the Noir note validator rebuilds. On a valid change, update the
 // snapshot and rerun with `OXIDE_GENERATE_TEST_DATA=1` to push the value into the Noir `#[test]`.
 describe('TeeSignedData TS ↔ Noir parity', () => {
-  it('pins the note digest for the Noir #[test]', async () => {
+  it('pins the hash of the tx message for the Noir #[test]', () => {
     // Must match the values in the Noir #[test].
     const data = new TeeSignedData(
-      TEE_SIG_DOMAIN_NOTE,
+      TEE_SIG_DOMAIN_TX,
       new BlockHash(new Fr(1)),
       AztecAddress.fromFieldUnsafe(new Fr(2)),
       EthAddress.fromField(new Fr(3)),
       EthAddress.fromField(new Fr(7)),
-      new Fr(4),
       [new Fr(5)],
       [new Fr(4)],
       [new Fr(6)],
     );
-    const digest = await poseidon2Hash(data.toFields());
+    const messageHash = sha256ToField([data.toMessage()]);
 
-    expect(digest.toString()).toMatchInlineSnapshot(
-      `"0x005e3bf1161b9788b3cbefb5df256aa5d4846903a4469a819e7274c22933f6a7"`,
+    expect(messageHash.toString()).toMatchInlineSnapshot(
+      `"0x003fca408257500360fbc19adcc589e827a13cb75c451a1fe3411da816fd2202"`,
     );
 
     updateInlineTestData(
       'noir-projects/oxide_token_contract/src/validation.nr',
-      'expected_note_digest',
-      digest.toString(),
+      'expected_message_hash',
+      messageHash.toString(),
     );
   });
 });

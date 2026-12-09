@@ -1,11 +1,11 @@
 resource "aws_dynamodb_table" "identity_registry" {
   name                        = "${local.name}-identity-registry"
   billing_mode                = "PAY_PER_REQUEST"
-  hash_key                    = "TeeAddress"
+  hash_key                    = "TeeId"
   deletion_protection_enabled = true
 
   attribute {
-    name = "TeeAddress"
+    name = "TeeId"
     type = "S"
   }
 

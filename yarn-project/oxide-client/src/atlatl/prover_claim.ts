@@ -29,7 +29,6 @@ export async function buildProverClaim(
     {
       txHash: resolved.txHash,
       anchorBlockHash: resolved.anchorBlockHash,
-      withdrawalSignature: resolved.finalizationData.withdrawalSignature,
       archive,
       messageHash: resolved.messageHash,
     },

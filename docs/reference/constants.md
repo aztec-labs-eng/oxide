@@ -18,18 +18,17 @@ The protocol constants come from one Noir source, `noir-projects/oxide_lib/src/c
 
 ## Signature domains
 
-Each enclave signature digest starts with a domain byte, so a signature for one flow cannot be used in another.
+Each message that an enclave signs starts with a domain byte, so a signature for one flow cannot be used in another.
 
 | Domain | Value | Signed when |
 | --- | --- | --- |
-| `NOTE` | `0` | A note is created |
-| `WITHDRAWAL` | `1` | A withdrawal is initiated on L2 |
+| `TX` | `0` | A token operation is signed: one signature for the tx, which covers its notes and its withdrawals |
 | `WITHDRAWAL_FINALIZED` | `2` | A withdrawal is finalized on L1 |
 | `FROZEN_NOTES_REFUND` | `3` | Frozen notes are refunded |
 | `FROZEN_DEPOSITS_REFUND` | `4` | Frozen deposits are refunded |
 | `UNPROCESSED_DEPOSIT_REFUND` | `5` | An unprocessed deposit is refunded |
 
-All enclave signatures are ECDSA over secp256k1. L2 signatures use a Poseidon2 digest, which is cheap to check in Noir. L1 signatures use a SHA-256 digest, and the portal recovers the signer with `ecrecover`.
+All enclave signatures are LMS signatures (RFC 8554, `LMS_SHA256_M24_H20` with `LMOTS_SHA256_N24_W4` from RFC 9858) over the message itself. The L2 tx message is the fields of the signed data, each as 32 big-endian bytes; the leading zero bytes of the domain field come before the domain byte. The portal computes the signer's key from an L1 signature and checks that its `TeeRegistry` registered the hash of that key.
 
 ## Hashes
 
@@ -39,7 +38,8 @@ deposit content       = sha256ToField(selector("deposit(uint256)") || amount)
 withdraw content      = sha256ToField(selector("withdraw(address,bytes32,uint256,uint256,uint256)")
                           || executor || userPayloadHash || amount || proverTip || randomness)
 userPayloadHash       = sha256ToField(userPayload)
-withdrawal digest     = sha256(WITHDRAWAL_FINALIZED || teeRegistry || archiveRoot || withdrawalId || messageHash)
+withdrawal message    = WITHDRAWAL_FINALIZED || teeRegistry || archiveRoot || withdrawalId || messageHash
+TEE id                = keccak256(LMS public key)
 refundCommitment      = H(executor, userPayloadHash)
 ```
 

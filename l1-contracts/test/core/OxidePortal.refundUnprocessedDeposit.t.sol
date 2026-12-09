@@ -58,7 +58,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     underlying.mint(address(portal), p.amount * 2);
     bytes memory sig = _signTee(
       teePk,
-      _unprocessedDepositRefundFinalDigest(
+      _unprocessedDepositRefundSignedMessage(
         p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
       )
     );
@@ -79,7 +79,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     p.amount = TX_AMOUNT_CAP + 1;
     bytes memory sig = _signTee(
       teePk,
-      _unprocessedDepositRefundFinalDigest(
+      _unprocessedDepositRefundSignedMessage(
         p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
       )
     );
@@ -103,13 +103,13 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     bytes32[] memory frozenDepositsPublicInputs =
       _frozenDepositsRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, DEFAULT_SILOED_NULLIFIER);
     frozenDepositsRefundVerifier.setExpected(proof, frozenDepositsPublicInputs);
-    bytes memory frozenDepositSig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes memory frozenDepositSig = _signTee(teePk, _frozenDepositsRefundSignedMessage(p, DEFAULT_SILOED_NULLIFIER));
     _refundFrozenDeposits(p, DEFAULT_SILOED_NULLIFIER, proof, frozenDepositSig);
     assertTrue(portal.$isRefundNullifierSpent(DEFAULT_SILOED_NULLIFIER));
 
     bytes memory sig = _signTee(
       teePk,
-      _unprocessedDepositRefundFinalDigest(
+      _unprocessedDepositRefundSignedMessage(
         p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
       )
     );
@@ -139,7 +139,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     unprocessedDepositRefundVerifier.setExpected(proof, publicInputs);
     bytes memory sig = _signTee(
       unregisteredPk,
-      _unprocessedDepositRefundFinalDigest(
+      _unprocessedDepositRefundSignedMessage(
         p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
       )
     );
@@ -166,7 +166,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     );
     unprocessedDepositRefundVerifier.setExpected(proof, publicInputs);
 
-    bytes memory wrongDomainSig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
+    bytes memory wrongDomainSig = _signTee(teePk, _frozenDepositsRefundSignedMessage(p, DEFAULT_SILOED_NULLIFIER));
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
     _refundUnprocessedDeposit(
@@ -208,7 +208,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
     bytes memory sig = _signTee(
       teePk,
-      _unprocessedDepositRefundFinalDigest(
+      _unprocessedDepositRefundSignedMessage(
         p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
       )
     );
@@ -245,7 +245,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(
       teePk,
-      _unprocessedDepositRefundFinalDigest(
+      _unprocessedDepositRefundSignedMessage(
         p, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, DEFAULT_SILOED_NULLIFIER
       )
     );
@@ -318,7 +318,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
     bytes memory sig =
-      _signTee(teePk, _unprocessedDepositRefundFinalDigest(p, DEFAULT_MESSAGE_HASH, 0, DEFAULT_SILOED_NULLIFIER));
+      _signTee(teePk, _unprocessedDepositRefundSignedMessage(p, DEFAULT_MESSAGE_HASH, 0, DEFAULT_SILOED_NULLIFIER));
 
     _refundUnprocessedDeposit(p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, 0, proof, sig);
 
@@ -338,7 +338,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
     );
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(
-      teePk, _unprocessedDepositRefundFinalDigest(p, _messageHash, _messageLeafIndex, DEFAULT_SILOED_NULLIFIER)
+      teePk, _unprocessedDepositRefundSignedMessage(p, _messageHash, _messageLeafIndex, DEFAULT_SILOED_NULLIFIER)
     );
 
     vm.expectRevert(abi.encodeWithSelector(Errors.OxidePortal__UnknownDepositMessage.selector, _messageHash));

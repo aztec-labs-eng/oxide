@@ -69,7 +69,6 @@ export async function withdraw(
     {
       txHash: resolved.txHash,
       anchorBlockHash: resolved.anchorBlockHash,
-      withdrawalSignature: resolved.finalizationData.withdrawalSignature,
       archive,
       messageHash: resolved.messageHash,
     },

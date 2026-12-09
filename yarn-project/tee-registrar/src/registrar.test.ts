@@ -1,6 +1,7 @@
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
+import { TeePublicKey } from '@oxide/oxide-lib/tee_lms.js';
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -16,10 +17,14 @@ import type { HostRelease } from './verification.js';
 
 const now = 1_800_000_000_000;
 const key = (n: number) => new Buffer32(Buffer.alloc(32, n));
-const userData = { publicKeyX: key(1), publicKeyY: key(2), encPubKeyX: key(3), encPubKeyY: key(4) };
+const userData = {
+  publicKey: new TeePublicKey(Buffer.alloc(16, 1), Buffer.alloc(24, 2)),
+  encPubKeyX: key(3),
+  encPubKeyY: key(4),
+};
 const attestation: AttestationData = { attestation: Buffer.of(1, 2, 3), userData };
 const pcr0Hash = key(5);
-const teeAddress = `0x${'ab'.repeat(20)}`;
+const teeId = `0x${'ab'.repeat(32)}`;
 const hostRelease = {
   measurements: {
     PCR0: '0'.repeat(96),
@@ -45,7 +50,7 @@ function fixture() {
   const l1 = { messageKey: '0x123', leafIndex: '7', transactionHash: '0xl1' };
   const ports: RegistrarPorts = {
     now: () => clock,
-    verify: doc => ({ teeAddress, pcr0Hash, attestation: doc, attestationTimeMs }),
+    verify: doc => ({ teeId, pcr0Hash, attestation: doc, attestationTimeMs }),
     host: {
       async fetchAttestation() {
         return changedIdentity ? { ...attestation, userData: { ...userData, encPubKeyX: key(9) } } : attestation;
@@ -99,7 +104,7 @@ function fixture() {
         return records.get(`${instanceId}/${tee}`);
       },
       async save(record) {
-        records.set(`${record.instanceId}/${record.teeAddress}`, record);
+        records.set(`${record.instanceId}/${record.teeId}`, record);
       },
     },
   };
@@ -151,8 +156,8 @@ test('resumes a journaled L1 registration without submitting another', async () 
   const f = fixture();
   f.interruptAfterL1Submission();
   await assert.rejects(registerHost(input, f.ports), /interrupted/);
-  assert.equal(f.records.get(`${input.instanceId}/${teeAddress}`)?.pendingL1RegistrationHash, '0xl1');
-  assert.equal(f.records.get(`${input.instanceId}/${teeAddress}`)?.pendingL1RawTransaction, '0xsigned');
+  assert.equal(f.records.get(`${input.instanceId}/${teeId}`)?.pendingL1RegistrationHash, '0xl1');
+  assert.equal(f.records.get(`${input.instanceId}/${teeId}`)?.pendingL1RawTransaction, '0xsigned');
   f.setAge(55 * 60 * 1000);
   assert.equal((await registerHost(input, f.ports)).phase, 'admitted');
   assert.equal(f.calls.register, 1);
@@ -206,14 +211,14 @@ test('an expiry while preparing an L1 transaction prevents its broadcast journal
   f.setAge(49 * 60 * 1000);
   f.advanceDuringPreparation(2 * 60 * 1000);
   await assert.rejects(registerHost(input, f.ports), { name: 'RegistrationWindowExpired' });
-  assert.equal(f.records.get(`${input.instanceId}/${teeAddress}`)?.pendingL1RegistrationHash, undefined);
+  assert.equal(f.records.get(`${input.instanceId}/${teeId}`)?.pendingL1RegistrationHash, undefined);
 });
 
 test('requires the registration message in a checkpointed L2 block', async () => {
   const f = fixture();
   f.setUncheckpointed();
   await assert.rejects(registerHost(input, f.ports), /not in a checkpointed L2 block/);
-  assert.equal(f.records.get(`${input.instanceId}/${teeAddress}`)?.phase, 'l1-registered');
+  assert.equal(f.records.get(`${input.instanceId}/${teeId}`)?.phase, 'l1-registered');
 });
 
 test('a changed enclave identity prevents admission', async () => {
@@ -231,7 +236,7 @@ test('a failed sealed response prevents admission', async () => {
   const f = fixture();
   f.setProbeFailure();
   await assert.rejects(registerHost(input, f.ports), /sealed response failed/);
-  assert.equal(f.records.get(`${input.instanceId}/${teeAddress}`)?.phase, 'l2-checkpointed');
+  assert.equal(f.records.get(`${input.instanceId}/${teeId}`)?.phase, 'l2-checkpointed');
 });
 
 test('holds the L1 sender lease around the L1 sends only, with the attestation deadline', async () => {
@@ -340,7 +345,7 @@ test('clears a consumed journal before expiry so the coordinator can abandon the
     },
   };
   await assert.rejects(registerHost(input, f.ports), { name: 'RegistrationWindowExpired' });
-  const record = f.records.get(`${input.instanceId}/${teeAddress}`)!;
+  const record = f.records.get(`${input.instanceId}/${teeId}`)!;
   assert.equal(record.pendingL1RegistrationHash, undefined);
   assert.equal(record.pendingL1RawTransaction, undefined);
   assert.equal(canResumeL1(record, undefined, f.ports.verify(attestation, hostRelease), input), false);
@@ -377,7 +382,7 @@ test('an uncertain recovery error retains the exact journal and releases the lea
     },
   };
   await assert.rejects(registerHost(input, f.ports), /RPC unavailable/);
-  const record = f.records.get(`${input.instanceId}/${teeAddress}`)!;
+  const record = f.records.get(`${input.instanceId}/${teeId}`)!;
   assert.equal(record.pendingL1RegistrationHash, '0xl1');
   assert.equal(record.pendingL1RawTransaction, '0xsigned');
   assert.equal(f.calls.register, 1);
@@ -398,5 +403,5 @@ test('a failed durable journal clear prevents a fresh registration', async () =>
   };
   await assert.rejects(registerHost(input, f.ports), /journal write failed/);
   assert.equal(f.calls.register, 1);
-  assert.equal(f.records.get(`${input.instanceId}/${teeAddress}`)?.pendingL1RegistrationHash, '0xl1');
+  assert.equal(f.records.get(`${input.instanceId}/${teeId}`)?.pendingL1RegistrationHash, '0xl1');
 });

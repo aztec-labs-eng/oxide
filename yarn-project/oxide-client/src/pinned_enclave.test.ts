@@ -1,5 +1,4 @@
 import { Fr } from '@aztec-labs/aztec.js/fields';
-import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { BlockHeader, GlobalVariables } from '@aztec-labs/stdlib/tx';
@@ -13,6 +12,7 @@ import {
 } from '@oxide/oxide-lib/codec.js';
 import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
+import { TeePublicKey } from '@oxide/oxide-lib/tee_lms.js';
 import type { PortalDomain, TokenOperation, WithdrawalFinalizationInput } from '@oxide/oxide-lib/types.js';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
@@ -48,8 +48,7 @@ function makeSigner(keypair: EnclaveEncryptionKeypair): PinnedEnclave {
   const attestation: AttestationData = {
     attestation: Buffer.from('stub-attestation'),
     userData: {
-      publicKeyX: Buffer32.ZERO,
-      publicKeyY: Buffer32.ZERO,
+      publicKey: new TeePublicKey(Buffer.alloc(16), Buffer.alloc(24)),
       encPubKeyX: keypair.publicKey.x,
       encPubKeyY: keypair.publicKey.y,
     },

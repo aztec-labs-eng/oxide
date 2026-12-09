@@ -5,8 +5,8 @@
 // signs the operation's outputs.
 //
 // One effect type per balance-invariant term:
-// - `NullificationEffect`: a spent note (input). Carries the note's TEE signature so the TEE can verify the value
-//   entering the spend was previously attested.
+// - `NullificationEffect`: a spent note (input). Names the note's creation tx, whose TEE signature the TEE checks to
+//   verify the value entering the spend was previously attested.
 // - `DepositEffect`: a spent L1 -> L2 deposit (input). Value entering with no TEE-signed note behind it; the
 //   TEE instead verifies the message against the L1 -> L2 message tree and binds its deposit-message nullifier into
 //   the signature so the same deposit cannot fund more than one signed operation.
@@ -15,7 +15,7 @@
 //
 // Every effect serializes as `[ACCOUNTING_EFFECT_IDENTIFIER, typ, ...payload]`. The identifier namespaces the effects
 // on the shared `emit_offchain_effect` channel; the collector keeps effects that carry it and skips everything else.
-use crate::{asserted_note::AssertedNote, k1_verify::Signature};
+use crate::asserted_note::AssertedNote;
 use aztec::{
     note::{ConfirmedNote, note_interface::NoteHash, note_metadata::NoteMetadata},
     oracle::{notes::get_settled_note_origin, offchain_effect::emit_offchain_effect},
@@ -37,7 +37,6 @@ struct NullificationEffect {
     storage_slot: Field,
     proven_note_hash: Field,
     metadata: NoteMetadata,
-    signature: Signature,
     creation_tx_hash: Field,
 }
 
@@ -52,7 +51,6 @@ impl NullificationEffect {
             storage_slot: note.storage_slot,
             proven_note_hash: note.proven_note_hash,
             metadata: note.metadata,
-            signature: note.note.signature,
             creation_tx_hash,
         }
     }

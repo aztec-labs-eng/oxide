@@ -44,7 +44,7 @@ export async function postFrame(
   url: string,
   requestJson: string,
   timeoutMs: number,
-  teeAddress?: string,
+  teeId?: string,
   fetchFn: typeof fetch = fetch,
 ): Promise<string> {
   const ac = new AbortController();
@@ -60,7 +60,7 @@ export async function postFrame(
       method: 'POST',
       headers: {
         'content-type': 'application/octet-stream',
-        ...(teeAddress ? { [TEE_ID_HEADER]: teeAddress } : {}),
+        ...(teeId ? { [TEE_ID_HEADER]: teeId } : {}),
       },
       body,
       signal: ac.signal,
@@ -105,15 +105,15 @@ export async function postFrame(
  * are untrusted. Two callers legitimately want that: bootstrap registration, where no registration exists
  * yet, and liveness probing, which only cares that the enclave answers. Anything that will seal a
  * request to these keys must go through `FleetSigner.connect`, which verifies the registration first.
- * `teeAddress` pins the fetch to a named fleet member; without it the router assigns one.
+ * `teeId` pins the fetch to a named fleet member; without it the router assigns one.
  */
 export async function fetchUnverifiedAttestation(
   url: string,
   timeoutMs = DEFAULT_TIMEOUTS.attestationMs,
-  teeAddress?: string,
+  teeId?: string,
   fetchFn?: typeof fetch,
 ): Promise<AttestationData> {
-  const replyJson = await postFrame(url, encodeRequest('getAttestation', undefined), timeoutMs, teeAddress, fetchFn);
+  const replyJson = await postFrame(url, encodeRequest('getAttestation', undefined), timeoutMs, teeId, fetchFn);
   return await decodeResponse('getAttestation', replyJson);
 }
 

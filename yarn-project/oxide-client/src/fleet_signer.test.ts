@@ -10,7 +10,6 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import type { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import type { TEEKeys } from '@oxide/l1-contracts/tee_registry.js';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import {
   decodeRequest,
   encodeEncryptedResponse,
@@ -19,6 +18,7 @@ import {
 } from '@oxide/oxide-lib/codec.js';
 import { type EnclaveEncryptionKeypair, generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
+import { TeePublicKey } from '@oxide/oxide-lib/tee_lms.js';
 import type { SignTokenOperationOutput, TokenOperation } from '@oxide/oxide-lib/types.js';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
@@ -107,8 +107,7 @@ class FakeFleet {
 const TIMEOUTS = { attestationMs: 2_000, operationMs: 2_000 };
 const OPERATION = {} as unknown as TokenOperation;
 const EMPTY_OUTPUT: SignTokenOperationOutput = {
-  signatures: [],
-  withdrawalSignatures: [],
+  txSignature: Buffer.alloc(1740),
   requiredNullifiers: [],
   teeNotes: [],
   withdrawalMessageHashes: [],
@@ -122,12 +121,10 @@ let fleet: FakeFleet;
 /** Serves the one enclave this suite's portal stub knows about. */
 const healthyFleet = (kind: Kind): Reply => (kind === 'attestation' ? { result: attestation } : {});
 
-const addressOf = ({ userData }: AttestationData) =>
-  ethAddressFromSecpPublicKey({ x: userData.publicKeyX, y: userData.publicKeyY });
+const teeIdOf = ({ userData }: AttestationData) => userData.publicKey.teeId();
 
 const keysOf = ({ userData }: AttestationData): TEEKeys => ({
-  pubKeyX: userData.publicKeyX,
-  pubKeyY: userData.publicKeyY,
+  lmsKey: userData.publicKey,
   encPubKeyX: userData.encPubKeyX,
   encPubKeyY: userData.encPubKeyY,
 });
@@ -136,11 +133,11 @@ type ReadArgs = { address: string; functionName: string; args: [string] };
 
 /** `enclaves` are registered on the registry with `keyOverrides`, at leaf indices from `REGISTRATION_LEAF_INDEX` on. */
 function stubPortal(keyOverrides: Partial<TEEKeys> = {}, enclaves = [attestation]): OxidePortalContract {
-  const indexOf = (tee: EthAddress) => enclaves.findIndex(enclave => addressOf(enclave).equals(tee));
+  const indexOf = (teeId: Buffer32) => enclaves.findIndex(enclave => teeIdOf(enclave).equals(teeId));
   const zero = `0x${'00'.repeat(32)}`;
   // Serves `$registrationMessages` and `$teeKeys` only for the registered enclaves on the domain's registry.
   const readContract = ({ address, functionName, args }: ReadArgs) => {
-    const index = EthAddress.fromString(address).equals(TEE_REGISTRY) ? indexOf(EthAddress.fromString(args[0])) : -1;
+    const index = EthAddress.fromString(address).equals(TEE_REGISTRY) ? indexOf(Buffer32.fromString(args[0])) : -1;
     if (functionName === '$registrationMessages') {
       return Promise.resolve(
         index >= 0 ? [`0x${'0a'.repeat(32)}`, REGISTRATION_LEAF_INDEX + BigInt(index)] : [zero, 0n],
@@ -151,9 +148,7 @@ function stubPortal(keyOverrides: Partial<TEEKeys> = {}, enclaves = [attestation
     }
     const keys = index >= 0 ? { ...keysOf(enclaves[index]), ...keyOverrides } : undefined;
     return Promise.resolve(
-      keys
-        ? [keys.pubKeyX, keys.pubKeyY, keys.encPubKeyX, keys.encPubKeyY].map(k => k.toString())
-        : [zero, zero, zero, zero],
+      keys ? [keys.lmsKey, keys.encPubKeyX, keys.encPubKeyY].map(k => k.toString()) : ['0x', zero, zero],
     );
   };
   return {
@@ -176,8 +171,7 @@ beforeAll(async () => {
   attestation = {
     attestation: Buffer.alloc(0),
     userData: {
-      publicKeyX: Buffer32.fromString(`0x${'11'.repeat(32)}`),
-      publicKeyY: Buffer32.fromString(`0x${'22'.repeat(32)}`),
+      publicKey: new TeePublicKey(Buffer.alloc(16, 0x11), Buffer.alloc(24, 0x22)),
       encPubKeyX: encryption.publicKey.x,
       encPubKeyY: encryption.publicKey.y,
     },
@@ -201,7 +195,7 @@ describe('FleetSigner.connect', () => {
   it('pins the enclave the registry registered these exact keys for', async () => {
     const signer = await connect();
     expect(signer.enclave.encryptionPublicKey.x).toEqual(attestation.userData.encPubKeyX);
-    expect(signer.enclave.ethAddress).toEqual(addressOf(attestation));
+    expect(signer.enclave.teeId).toEqual(teeIdOf(attestation));
     expect(signer.enclave.registrationLeafIndex).toBe(REGISTRATION_LEAF_INDEX);
   });
 
@@ -223,7 +217,7 @@ describe('FleetSigner addressing', () => {
     await expect(signer.signTokenOperation(OPERATION)).rejects.toThrow(EnclaveRejected);
 
     expect(fleet.seen[0]).toMatchObject({ kind: 'attestation', teeHeader: undefined });
-    expect(fleet.seen[1]).toMatchObject({ kind: 'sealed', teeHeader: signer.enclave.ethAddress.toString() });
+    expect(fleet.seen[1]).toMatchObject({ kind: 'sealed', teeHeader: signer.enclave.teeId.toString() });
   });
 });
 
@@ -304,8 +298,7 @@ describe('FleetSigner retry policy', () => {
       attestation: Buffer.alloc(0),
       userData: {
         ...attestation.userData,
-        publicKeyX: Buffer32.fromString(`0x${'33'.repeat(32)}`),
-        publicKeyY: Buffer32.fromString(`0x${'44'.repeat(32)}`),
+        publicKey: new TeePublicKey(Buffer.alloc(16, 0x33), Buffer.alloc(24, 0x44)),
       },
     };
     const patientSigner = await connect(stubPortal({}, [attestation, otherAttestation]), {
@@ -330,12 +323,12 @@ describe('FleetSigner retry policy', () => {
     try {
       await firstArrived.promise;
       await expect(patientSigner.signTokenOperation(OPERATION)).rejects.toThrow(EnclaveRejected);
-      expect(patientSigner.enclave.ethAddress).toEqual(addressOf(otherAttestation));
+      expect(patientSigner.enclave.teeId).toEqual(teeIdOf(otherAttestation));
     } finally {
       releaseFirst.resolve();
     }
     const output = await first;
-    expect(output.publicKey).toEqual({ x: attestation.userData.publicKeyX, y: attestation.userData.publicKeyY });
+    expect(output.publicKey).toEqual(attestation.userData.publicKey);
     expect(output.registrationLeafIndex).toBe(REGISTRATION_LEAF_INDEX);
   });
 });

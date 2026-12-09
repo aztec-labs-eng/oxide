@@ -2,15 +2,15 @@ import { Fr } from '@aztec-labs/aztec.js/fields';
 import { MAX_PRIVATE_LOGS_PER_TX } from '@aztec-labs/constants';
 
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
-import { type SignTokenOperationOutput, type TokenOperation, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
+import type { SignTokenOperationOutput, TokenOperation } from '@oxide/oxide-lib/types.js';
 import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 import { type WithdrawalRecoveryData, chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
 import type { WithdrawOperation } from './l2_operations.js';
 
 /**
- * The finalization data of the simulation pass, before the TEE signs: the randomness and the signature are zero. Both
- * have fixed encoded widths, so the request and the recovery data built from it have their final sizes.
+ * The finalization data of the simulation pass, before the TEE signs: the randomness is zero. It has a fixed encoded
+ * width, so the request and the recovery data built from it have their final sizes.
  */
 export function buildSimulationFinalizationData(op: WithdrawOperation): WithdrawalFinalizationData {
   return {
@@ -18,7 +18,6 @@ export function buildSimulationFinalizationData(op: WithdrawOperation): Withdraw
     amount: op.amount,
     proverTip: op.proverTip,
     randomness: Fr.ZERO,
-    withdrawalSignature: ZERO_K1_NOTE_SIGNATURE,
     userPayload: op.userPayload,
   };
 }
@@ -51,15 +50,15 @@ export function assertRecoveryChunksFitInTx(withdrawOps: WithdrawOperation[]): v
 
 /**
  * Builds the signed finalization data of each withdraw operation. Operation `k` takes the randomness of withdrawal
- * effect `k` and TEE signature `k`, because the token emits withdrawals in operation order.
+ * effect `k`, because the token emits withdrawals in operation order.
  */
 export function buildSignedFinalizationData(
   withdrawOps: WithdrawOperation[],
   tokenOperation: Pick<TokenOperation, 'withdrawals'>,
-  signOutput: Pick<SignTokenOperationOutput, 'withdrawalMessageHashes' | 'withdrawalSignatures'>,
+  signOutput: Pick<SignTokenOperationOutput, 'withdrawalMessageHashes'>,
 ): WithdrawalFinalizationData[] {
   const effects = tokenOperation.withdrawals;
-  const { withdrawalMessageHashes, withdrawalSignatures } = signOutput;
+  const { withdrawalMessageHashes } = signOutput;
   if (effects.length !== withdrawOps.length || withdrawalMessageHashes.length !== withdrawOps.length) {
     throw new Error(
       `${withdrawOps.length} withdraw operation(s) produced ${effects.length} withdrawal ` +
@@ -76,10 +75,6 @@ export function buildSignedFinalizationData(
     ) {
       throw new Error(`Withdrawal effect ${k} does not match its withdraw operation`);
     }
-    const withdrawalSignature = withdrawalSignatures[k];
-    if (!withdrawalSignature) {
-      throw new Error(`No withdrawal signature at index ${k}`);
-    }
-    return { ...buildSimulationFinalizationData(op), randomness: effect.randomness, withdrawalSignature };
+    return { ...buildSimulationFinalizationData(op), randomness: effect.randomness };
   });
 }

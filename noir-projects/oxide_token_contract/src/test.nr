@@ -272,7 +272,7 @@ unconstrained fn built_in_note_route_bypass_is_rejected() {
     let (amount, randomness, storage_slot) = single_inserted_note(bob);
 
     // The same note, encoded the way the framework's own note route expects and labeled with the built-in type id.
-    let note = AssertedNote { amount, randomness, signature: std::mem::zeroed() };
+    let note = AssertedNote { amount, randomness };
     let plaintext = encode_private_note_message_with_msg_type_id(PRIVATE_NOTE_MSG_TYPE_ID, note, bob, storage_slot, 0);
     let ciphertext = AES128::encrypt(plaintext, bob, token);
     let message = OffchainMessage {
@@ -318,7 +318,7 @@ unconstrained fn forged_note_message_for_another_owner_is_ignored() {
     let (amount, randomness, storage_slot) = single_inserted_note(bob);
 
     // Send bob's note to alice, with bob still as the owner.
-    let note = AssertedNote { amount, randomness, signature: std::mem::zeroed() };
+    let note = AssertedNote { amount, randomness };
     let plaintext = encode_private_note_message_with_msg_type_id(ASSERTED_NOTE_MSG_TYPE_ID, note, bob, storage_slot, 0);
     let ciphertext = AES128::encrypt(plaintext, alice, token);
     let message = OffchainMessage {

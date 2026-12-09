@@ -16,7 +16,7 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundSignedMessage(p, nullifiers));
 
     vm.expectRevert(Errors.OxidePortal__NotFrozen.selector);
     _refundFrozenNotes(p, nullifiers, proof, sig);
@@ -48,7 +48,7 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
 
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundSignedMessage(p, nullifiers));
 
     vm.expectEmit(true, true, true, true, address(portal));
     emit WithdrawalOrRefund(IExecutor.Flow.FrozenNotesRefund, nullifiers[0], p.executor, p.amount);
@@ -82,7 +82,7 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
 
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundSignedMessage(p, nullifiers));
 
     vm.expectEmit(true, true, true, true, address(portal));
     emit WithdrawalOrRefund(IExecutor.Flow.FrozenNotesRefund, nullifiers[0], p.executor, p.amount);
@@ -103,7 +103,7 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     p.amount = TX_AMOUNT_CAP + 1;
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
-    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundSignedMessage(p, nullifiers));
 
     vm.expectRevert(Errors.Caps__TxLimitSurpassed.selector);
     _refundFrozenNotes(p, nullifiers, hex"c0ffee", sig);
@@ -125,7 +125,7 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
 
     underlying.mint(address(portal), p.amount);
     uint256 userBalanceBefore = underlying.balanceOf(p.recipient);
-    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundSignedMessage(p, nullifiers));
 
     _refundFrozenNotes(p, nullifiers, proof, sig);
 
@@ -142,7 +142,7 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32[] memory nullifiers = new bytes32[](0);
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundSignedMessage(p, nullifiers));
 
     vm.expectRevert(Errors.OxidePortal__EmptyFrozenNotesRefundNullifiers.selector);
     _refundFrozenNotes(p, nullifiers, proof, sig);
@@ -173,7 +173,7 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     bytes32[] memory nullifiers = _defaultFrozenNotesRefundNullifiers();
     nullifiers[1] = bytes32(0);
     bytes memory proof = hex"c0ffee";
-    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundSignedMessage(p, nullifiers));
 
     vm.expectRevert(Errors.OxidePortal__ZeroRefundNullifier.selector);
     _refundFrozenNotes(p, nullifiers, proof, sig);
@@ -207,7 +207,7 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     frozenNotesRefundVerifier.setShouldVerify(false);
 
     underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundSignedMessage(p, nullifiers));
 
     vm.expectRevert(Errors.OxidePortal__InvalidFrozenNotesRefundProof.selector);
     _refundFrozenNotes(p, nullifiers, proof, sig);
@@ -222,7 +222,7 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, nullifiers);
     frozenNotesRefundVerifier.setExpected(proof, publicInputs);
-    bytes memory sig = _signTee(unregisteredPk, _frozenNotesRefundFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(unregisteredPk, _frozenNotesRefundSignedMessage(p, nullifiers));
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
     _refundFrozenNotes(p, nullifiers, proof, sig);
@@ -238,7 +238,7 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, nullifiers);
     frozenNotesRefundVerifier.setExpected(proof, publicInputs);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
     _refundFrozenNotes(p, nullifiers, proof, sig);
@@ -254,11 +254,13 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     bytes memory proof = hex"c0ffee";
     bytes32[] memory publicInputs = _frozenNotesRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, nullifiers);
     frozenNotesRefundVerifier.setExpected(proof, publicInputs);
-    bytes32 digest =
-      sha256(abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, address(0xBEEF), publicInputs));
+    bytes memory message =
+      abi.encodePacked(OxideConstants.TEE_SIG_DOMAIN_FROZEN_NOTES_REFUND, address(0xBEEF), publicInputs);
+
+    bytes memory sig = _signTee(teePk, message);
 
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
-    _refundFrozenNotes(p, nullifiers, proof, _signTee(teePk, digest));
+    _refundFrozenNotes(p, nullifiers, proof, sig);
   }
 
   function test_GivenNullifierIsAlreadySpent_WhenRefundFrozenNotesIsCalled()
@@ -273,7 +275,7 @@ contract OxidePortalRefundFrozenNotesTest is OxidePortalBase {
     frozenNotesRefundVerifier.setExpected(proof, publicInputs);
 
     underlying.mint(address(portal), p.amount * 2);
-    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundSignedMessage(p, nullifiers));
     _refundFrozenNotes(p, nullifiers, proof, sig);
 
     vm.expectRevert(abi.encodeWithSelector(Errors.OxidePortal__RefundNullifierAlreadySpent.selector, nullifiers[0]));

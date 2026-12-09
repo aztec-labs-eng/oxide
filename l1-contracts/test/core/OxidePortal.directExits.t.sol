@@ -14,7 +14,7 @@ contract OxidePortalDirectExitsTest is OxidePortalBase {
     p.proverTip = 2 ether;
     bytes32[] memory path = _dummyPath();
     underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(teePk, _finalDigest(p));
+    bytes memory sig = _signTee(teePk, _signedMessage(p));
     uint256 recipientBalanceBefore = underlying.balanceOf(p.recipient);
     address caller = address(0xBEEF);
     uint256 callerBalanceBefore = underlying.balanceOf(caller);
@@ -44,7 +44,7 @@ contract OxidePortalDirectExitsTest is OxidePortalBase {
       proof, _frozenNotesRefundPublicInputs(p.executor, p.userPayloadHash, p.amount, nullifiers)
     );
     underlying.mint(address(portal), p.amount);
-    bytes memory sig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, nullifiers));
+    bytes memory sig = _signTee(teePk, _frozenNotesRefundSignedMessage(p, nullifiers));
     uint256 recipientBalanceBefore = underlying.balanceOf(p.recipient);
     uint256 callerBalanceBefore = underlying.balanceOf(caller);
 

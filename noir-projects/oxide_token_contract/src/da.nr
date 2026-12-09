@@ -13,8 +13,10 @@ use aztec::{
     },
     utils::array::subarray,
 };
+use lms::{LMOTS_TYPE, LMS_TYPE, PUBLIC_KEY_LENGTH, SIGNATURE_LENGTH};
 use oxide_lib::constants::{
-    TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG, TEE_REQUIRED_NULLIFIERS_DA_TAG, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
+    TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG, TEE_REQUIRED_NULLIFIERS_DA_TAG, TEE_TX_SIGNATURE_DA_TAG,
+    TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
 };
 
 global DA_COMPONENT_LOG_PAYLOAD_LENGTH: u32 = PRIVATE_LOG_CIPHERTEXT_LEN;
@@ -25,6 +27,13 @@ global MAX_NULLIFIER_PRIVATE_LOGS: u32 =
 global MAX_WITHDRAWAL_MESSAGE_HASH_PRIVATE_LOGS: u32 =
     (MAX_L2_TO_L1_MSGS_PER_TX + DA_COMPONENT_LOG_PAYLOAD_LENGTH - 1) / DA_COMPONENT_LOG_PAYLOAD_LENGTH;
 
+// The tx signature component holds the LMS signature bytes, 31 bytes in each field.
+global TX_SIGNATURE_BYTES_PER_FIELD: u32 = 31;
+pub global TX_SIGNATURE_FIELDS: u32 =
+    (SIGNATURE_LENGTH + TX_SIGNATURE_BYTES_PER_FIELD - 1) / TX_SIGNATURE_BYTES_PER_FIELD;
+global MAX_TX_SIGNATURE_PRIVATE_LOGS: u32 =
+    (TX_SIGNATURE_FIELDS + DA_COMPONENT_LOG_PAYLOAD_LENGTH - 1) / DA_COMPONENT_LOG_PAYLOAD_LENGTH;
+
 global TEE_NOTES_DA_COMPONENT_CAPSULE_KEY: Field = sha256_to_field("oxideTeeNotesCapsuleKey".as_bytes());
 
 global TEE_REQUIRED_NULLIFIERS_DA_COMPONENT_CAPSULE_KEY: Field =
@@ -34,6 +43,8 @@ global TEE_METADATA_DA_COMPONENT_CAPSULE_KEY: Field = sha256_to_field("oxideTeeM
 
 global TEE_WITHDRAWAL_MESSAGE_HASHES_DA_COMPONENT_CAPSULE_KEY: Field =
     sha256_to_field("oxideTeeWithdrawalMessageHashesCapsuleKey".as_bytes());
+
+global TEE_TX_SIGNATURE_DA_COMPONENT_CAPSULE_KEY: Field = sha256_to_field("oxideTeeTxSignatureCapsuleKey".as_bytes());
 
 pub unconstrained fn prepare_tee_notes_da_component_logs(
     address: AztecAddress,
@@ -82,6 +93,23 @@ unconstrained fn load_tee_withdrawal_message_hashes_da_capsule(
     capsules::load(
         address,
         TEE_WITHDRAWAL_MESSAGE_HASHES_DA_COMPONENT_CAPSULE_KEY,
+        AztecAddress::zero(),
+    )
+        .unwrap()
+}
+
+pub unconstrained fn prepare_tee_tx_signature_da_component_logs(
+    address: AztecAddress,
+) -> BoundedVec<BoundedVec<Field, PRIVATE_LOG_CIPHERTEXT_LEN>, MAX_TX_SIGNATURE_PRIVATE_LOGS> {
+    let tx_signature: BoundedVec<Field, TX_SIGNATURE_FIELDS> =
+        BoundedVec::from_array(load_tee_tx_signature_da_capsule(address));
+    chunk_to_log_payloads(tx_signature)
+}
+
+unconstrained fn load_tee_tx_signature_da_capsule(address: AztecAddress) -> [Field; TX_SIGNATURE_FIELDS] {
+    capsules::load(
+        address,
+        TEE_TX_SIGNATURE_DA_COMPONENT_CAPSULE_KEY,
         AztecAddress::zero(),
     )
         .unwrap()
@@ -141,6 +169,47 @@ pub unconstrained fn extract_tee_withdrawal_message_hashes_da_component(
     )
 }
 
+/// Returns the LMS signature of the tx. Returns `Option::none` when the component does not have exactly
+/// `TX_SIGNATURE_FIELDS` fields, or when a field holds more bytes than its part of the signature.
+pub unconstrained fn extract_tee_tx_signature_da_component(
+    tx_effect: TxEffect,
+    contract_address: AztecAddress,
+) -> Option<[u8; SIGNATURE_LENGTH]> {
+    let fields: Option<BoundedVec<Field, TX_SIGNATURE_FIELDS>> =
+        fill_with_tagged_da_component(tx_effect, contract_address, TEE_TX_SIGNATURE_DA_TAG);
+    fields.and_then(|fields| {
+        if fields.len() == TX_SIGNATURE_FIELDS {
+            unpack_tx_signature(fields.storage())
+        } else {
+            Option::none()
+        }
+    })
+}
+
+/// Field `i` holds the signature bytes `31 * i` to `31 * i + 30` in its low 31 bytes, big-endian. The last field
+/// holds the remaining bytes, then zeros (`packBytesToFields` in oxide-lib).
+unconstrained fn unpack_tx_signature(fields: [Field; TX_SIGNATURE_FIELDS]) -> Option<[u8; SIGNATURE_LENGTH]> {
+    let mut signature = [0; SIGNATURE_LENGTH];
+    let mut canonical = true;
+    for i in 0..TX_SIGNATURE_FIELDS {
+        let bytes: [u8; 32] = fields[i].to_be_bytes();
+        canonical = canonical & (bytes[0] == 0);
+        for k in 0..TX_SIGNATURE_BYTES_PER_FIELD {
+            let index = i * TX_SIGNATURE_BYTES_PER_FIELD + k;
+            if index < SIGNATURE_LENGTH {
+                signature[index] = bytes[1 + k];
+            } else {
+                canonical = canonical & (bytes[1 + k] == 0);
+            }
+        }
+    }
+    if canonical {
+        Option::some(signature)
+    } else {
+        Option::none()
+    }
+}
+
 /// Concatenates the payloads of every private log whose first field is `da_tag` siloed with `contract_address`.
 ///
 /// Returns `Option::none` when they carry more than `N` fields in total.
@@ -177,26 +246,40 @@ unconstrained fn fill_with_tagged_da_component<let N: u32>(
 
 #[derive(Deserialize, Eq, Serialize)]
 pub struct TEEMetadata {
-    pub pub_key_x_hi: Field,
-    pub pub_key_x_lo: Field,
-    pub pub_key_y_hi: Field,
-    pub pub_key_y_lo: Field,
+    /// The identifier `I` of the signer's LMS key (16 bytes).
+    pub lms_identifier: Field,
+    /// The root `T[1]` of the signer's LMS tree (24 bytes).
+    pub lms_root: Field,
     pub anchor_block_hash: Field,
     pub registration_leaf_index: Field,
 }
 
 impl TEEMetadata {
-    /// True when every public key half fits the 16 bytes it was split into
-    pub fn has_canonical_key_halves(self) -> bool {
-        fits_u128(self.pub_key_x_hi)
-            & fits_u128(self.pub_key_x_lo)
-            & fits_u128(self.pub_key_y_hi)
-            & fits_u128(self.pub_key_y_lo)
+    /// True when the identifier fits 16 bytes and the root fits 24 bytes.
+    pub fn has_canonical_public_key(self) -> bool {
+        fits_bytes(self.lms_identifier, 16) & fits_bytes(self.lms_root, 24)
+    }
+
+    /// The signer's LMS public key `u32(LMS_TYPE) || u32(LMOTS_TYPE) || I || T[1]` (RFC 8554). Aborts when the key is
+    /// not canonical.
+    pub fn public_key(self) -> [u8; PUBLIC_KEY_LENGTH] {
+        let lms_type: [u8; 4] = (LMS_TYPE as Field).to_be_bytes();
+        let lmots_type: [u8; 4] = (LMOTS_TYPE as Field).to_be_bytes();
+        let identifier: [u8; 16] = self.lms_identifier.to_be_bytes();
+        let root: [u8; 24] = self.lms_root.to_be_bytes();
+        lms_type.concat(lmots_type).concat(identifier).concat(root)
     }
 }
 
-fn fits_u128(value: Field) -> bool {
-    ((value as u128) as Field) == value
+fn fits_bytes(value: Field, length: u32) -> bool {
+    let bytes: [u8; 32] = value.to_be_bytes();
+    let mut fits = true;
+    for i in 0..32 {
+        if i < 32 - length {
+            fits = fits & (bytes[i] == 0);
+        }
+    }
+    fits
 }
 
 pub unconstrained fn load_tee_metadata_da_capsule(
@@ -216,7 +299,7 @@ pub unconstrained fn load_tee_metadata_da_capsule(
             | is_block_in_archive(anchor_block_header, metadata.anchor_block_hash),
         "Anchor block hash of TEEMetadata is not in the past",
     );
-    assert(metadata.has_canonical_key_halves(), "TEEMetadata public key half exceeds 16 bytes");
+    assert(metadata.has_canonical_public_key(), "TEEMetadata public key part exceeds its size");
 
     metadata
 }
@@ -234,7 +317,7 @@ pub unconstrained fn extract_metadata_da_component(
             Option::none()
         } else {
             let metadata = TEEMetadata::deserialize(subarray(log.fields, RESERVED_SIZE_FOR_TAG));
-            if metadata.has_canonical_key_halves() {
+            if metadata.has_canonical_public_key() {
                 Option::some(metadata)
             } else {
                 Option::none()
@@ -275,7 +358,8 @@ unconstrained fn find_tagged_da_component(
 mod test {
     use super::{
         extract_metadata_da_component, extract_tee_required_nullifiers_da_component,
-        extract_tee_withdrawal_message_hashes_da_component,
+        extract_tee_tx_signature_da_component, extract_tee_withdrawal_message_hashes_da_component, SIGNATURE_LENGTH,
+        TX_SIGNATURE_FIELDS,
     };
     use aztec::protocol::{
         abis::private_log::PrivateLog,
@@ -288,11 +372,14 @@ mod test {
         traits::{Empty, FromField},
     };
     use oxide_lib::constants::{
-        TEE_METADATA_DA_TAG, TEE_REQUIRED_NULLIFIERS_DA_TAG, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
+        TEE_METADATA_DA_TAG, TEE_REQUIRED_NULLIFIERS_DA_TAG, TEE_TX_SIGNATURE_DA_TAG,
+        TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
     };
 
     global TWO_POW_128: Field = 0x100000000000000000000000000000000;
-    global METADATA_PAYLOAD: [Field; 6] = [11, 12, 13, 14, 15, 16];
+    global TWO_POW_192: Field = 0x1000000000000000000000000000000000000000000000000;
+    global TWO_POW_248: Field = 0x100000000000000000000000000000000000000000000000000000000000000;
+    global METADATA_PAYLOAD: [Field; 4] = [11, 12, 13, 14];
     global FULLY_EMITTED: u32 = 1 + METADATA_PAYLOAD.len();
 
     unconstrained fn token() -> AztecAddress {
@@ -309,14 +396,54 @@ mod test {
         PrivateLog::new(fields, 1 + count)
     }
 
-    /// A metadata log with `emitted` committed fields; the payload sits at fields 1..=6 regardless.
-    unconstrained fn metadata_log(payload: [Field; 6], emitted: u32) -> PrivateLog {
+    /// A metadata log with `emitted` committed fields; the payload sits at fields 1..=4 regardless.
+    unconstrained fn metadata_log(payload: [Field; 4], emitted: u32) -> PrivateLog {
         let mut fields = [0; PRIVATE_LOG_SIZE_IN_FIELDS];
         fields[0] = compute_siloed_private_log_first_field(token(), TEE_METADATA_DA_TAG);
-        for i in 0..6 {
+        for i in 0..4 {
             fields[1 + i] = payload[i];
         }
         PrivateLog::new(fields, emitted)
+    }
+
+    /// The tx signature logs for `fields`, in full logs and one last log with the rest.
+    unconstrained fn tx_signature_logs<let N: u32>(fields: [Field; N]) -> [PrivateLog; 4] {
+        let mut logs = [PrivateLog::empty(); 4];
+        for i in 0..4 {
+            let mut log_fields = [0; PRIVATE_LOG_SIZE_IN_FIELDS];
+            log_fields[0] = compute_siloed_private_log_first_field(token(), TEE_TX_SIGNATURE_DA_TAG);
+            let mut length = 1;
+            for k in 0..PRIVATE_LOG_CIPHERTEXT_LEN {
+                let index = i * PRIVATE_LOG_CIPHERTEXT_LEN + k;
+                if index < N {
+                    log_fields[1 + k] = fields[index];
+                    length += 1;
+                }
+            }
+            if length > 1 {
+                logs[i] = PrivateLog::new(log_fields, length);
+            }
+        }
+        logs
+    }
+
+    /// The packed signature whose byte `j` is `(j + 1) % 256`.
+    unconstrained fn tx_signature_fields() -> [Field; TX_SIGNATURE_FIELDS] {
+        let mut fields = [0; TX_SIGNATURE_FIELDS];
+        for i in 0..TX_SIGNATURE_FIELDS {
+            let mut value = 0;
+            for k in 0..31 {
+                let index = 31 * i + k;
+                let byte = if index < SIGNATURE_LENGTH {
+                    ((index + 1) % 256) as Field
+                } else {
+                    0
+                };
+                value = value * 256 + byte;
+            }
+            fields[i] = value;
+        }
+        fields
     }
 
     unconstrained fn effect_with<let L: u32>(logs: [PrivateLog; L]) -> TxEffect {
@@ -438,12 +565,10 @@ mod test {
     unconstrained fn metadata_reads_a_fully_emitted_log() {
         let effect = effect_with([metadata_log(METADATA_PAYLOAD, FULLY_EMITTED)]);
         let metadata = extract_metadata_da_component(effect, token()).unwrap();
-        assert_eq(metadata.pub_key_x_hi, 11);
-        assert_eq(metadata.pub_key_x_lo, 12);
-        assert_eq(metadata.pub_key_y_hi, 13);
-        assert_eq(metadata.pub_key_y_lo, 14);
-        assert_eq(metadata.anchor_block_hash, 15);
-        assert_eq(metadata.registration_leaf_index, 16);
+        assert_eq(metadata.lms_identifier, 11);
+        assert_eq(metadata.lms_root, 12);
+        assert_eq(metadata.anchor_block_hash, 13);
+        assert_eq(metadata.registration_leaf_index, 14);
     }
 
     #[test]
@@ -476,27 +601,62 @@ mod test {
     }
 
     #[test]
-    unconstrained fn metadata_reads_key_halves_at_the_16_byte_boundary() {
-        let max_half = TWO_POW_128 - 1;
+    unconstrained fn metadata_reads_a_key_at_its_size_boundary() {
         let effect = effect_with(
-            [
-                metadata_log(
-                    [max_half, max_half, max_half, max_half, 15, 16],
-                    FULLY_EMITTED,
-                ),
-            ],
+            [metadata_log([TWO_POW_128 - 1, TWO_POW_192 - 1, 13, 14], FULLY_EMITTED)],
         );
         let metadata = extract_metadata_da_component(effect, token()).unwrap();
-        assert_eq(metadata.pub_key_y_lo, max_half);
+        assert_eq(metadata.lms_identifier, TWO_POW_128 - 1);
+        assert_eq(metadata.lms_root, TWO_POW_192 - 1);
     }
 
     #[test]
-    unconstrained fn metadata_rejects_a_key_half_wider_than_16_bytes() {
-        for wide_index in 0..4 {
-            let mut payload = METADATA_PAYLOAD;
-            payload[wide_index] += TWO_POW_128;
-            let effect = effect_with([metadata_log(payload, FULLY_EMITTED)]);
-            assert(extract_metadata_da_component(effect, token()).is_none());
+    unconstrained fn metadata_rejects_a_key_part_wider_than_its_size() {
+        let wide_identifier = effect_with([metadata_log([TWO_POW_128, 12, 13, 14], FULLY_EMITTED)]);
+        assert(extract_metadata_da_component(wide_identifier, token()).is_none());
+        let wide_root = effect_with([metadata_log([11, TWO_POW_192, 13, 14], FULLY_EMITTED)]);
+        assert(extract_metadata_da_component(wide_root, token()).is_none());
+    }
+
+    #[test]
+    unconstrained fn tx_signature_reads_the_bytes_across_its_logs() {
+        let signature = extract_tee_tx_signature_da_component(
+            effect_with(tx_signature_logs(tx_signature_fields())),
+            token(),
+        )
+            .unwrap();
+        for i in 0..signature.len() {
+            assert_eq(signature[i], ((i + 1) % 256) as u8);
         }
+    }
+
+    #[test]
+    unconstrained fn tx_signature_rejects_a_missing_field() {
+        let fields = tx_signature_fields();
+        let mut short: [Field; TX_SIGNATURE_FIELDS - 1] = [0; TX_SIGNATURE_FIELDS - 1];
+        for i in 0..short.len() {
+            short[i] = fields[i];
+        }
+        assert(extract_tee_tx_signature_da_component(effect_with(tx_signature_logs(short)), token()).is_none());
+    }
+
+    #[test]
+    unconstrained fn tx_signature_rejects_an_extra_field() {
+        let fields = tx_signature_fields();
+        let mut long: [Field; TX_SIGNATURE_FIELDS + 1] = [0; TX_SIGNATURE_FIELDS + 1];
+        for i in 0..fields.len() {
+            long[i] = fields[i];
+        }
+        assert(extract_tee_tx_signature_da_component(effect_with(tx_signature_logs(long)), token()).is_none());
+    }
+
+    #[test]
+    unconstrained fn tx_signature_rejects_a_field_wider_than_its_bytes() {
+        let mut wide_full = tx_signature_fields();
+        wide_full[0] += TWO_POW_248;
+        assert(extract_tee_tx_signature_da_component(effect_with(tx_signature_logs(wide_full)), token()).is_none());
+        let mut wide_last = tx_signature_fields();
+        wide_last[TX_SIGNATURE_FIELDS - 1] += 1;
+        assert(extract_tee_tx_signature_da_component(effect_with(tx_signature_logs(wide_last)), token()).is_none());
     }
 }

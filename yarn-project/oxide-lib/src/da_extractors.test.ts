@@ -6,25 +6,38 @@ import { TxEffect } from '@aztec-labs/stdlib/tx';
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
 
-import { extractMetadata, extractRequiredNullifiers, extractWithdrawalMessageHashes } from './da_extractors.js';
+import {
+  TX_SIGNATURE_FIELDS,
+  extractMetadata,
+  extractRequiredNullifiers,
+  extractTxSignature,
+  extractWithdrawalMessageHashes,
+  packTxSignature,
+} from './da_extractors.js';
 import {
   TEE_METADATA_DA_TAG,
   TEE_REQUIRED_NULLIFIERS_DA_TAG,
+  TEE_TX_SIGNATURE_DA_TAG,
   TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
 } from './oxide_constants.gen.js';
+import { LMS_SIGNATURE_LENGTH } from './tee_lms.js';
 
 // These tests are mirrored in noir-projects/oxide_token_contract/src/da.nr: every case here has a same-named test there
 // with equivalent behavior. This helps ensure the enclave and the client perform equivalent validation checks.
 
-// Layout mirrors da.nr: fields[0] the siloed DA tag, fields[1..6] the 6 metadata payload fields.
-const METADATA_PAYLOAD = [11, 12, 13, 14, 15, 16].map(n => new Fr(n));
+// Layout mirrors da.nr: fields[0] the siloed DA tag, fields[1..4] the 4 metadata payload fields.
+const METADATA_PAYLOAD = [11, 12, 13, 14].map(n => new Fr(n));
 const FULLY_EMITTED = 1 + METADATA_PAYLOAD.length;
 const TWO_POW_128 = 1n << 128n;
+const TWO_POW_192 = 1n << 192n;
+const TWO_POW_248 = 1n << 248n;
+const PAYLOAD_FIELDS_PER_LOG = PRIVATE_LOG_SIZE_IN_FIELDS - 1;
 
 let l2Token: AztecAddress;
 let siloedMetadataTag: Fr;
 let siloedRequiredNullifiersTag: Fr;
 let siloedWithdrawalMessageHashesTag: Fr;
+let siloedTxSignatureTag: Fr;
 
 async function siloTag(tag: bigint, token: AztecAddress): Promise<Fr> {
   return (await SiloedTag.computeFromTagAndApp(new Tag(new Fr(tag)), token)).value;
@@ -35,7 +48,22 @@ beforeAll(async () => {
   siloedMetadataTag = await siloTag(TEE_METADATA_DA_TAG, l2Token);
   siloedRequiredNullifiersTag = await siloTag(TEE_REQUIRED_NULLIFIERS_DA_TAG, l2Token);
   siloedWithdrawalMessageHashesTag = await siloTag(TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, l2Token);
+  siloedTxSignatureTag = await siloTag(TEE_TX_SIGNATURE_DA_TAG, l2Token);
 });
+
+/** The tx signature logs for `fields`, in full logs and one last log with the rest. */
+function txSignatureLogs(fields: Fr[]): PrivateLog[] {
+  const logs: PrivateLog[] = [];
+  for (let i = 0; i < fields.length; i += PAYLOAD_FIELDS_PER_LOG) {
+    logs.push(daLog(siloedTxSignatureTag, fields.slice(i, i + PAYLOAD_FIELDS_PER_LOG)));
+  }
+  return logs;
+}
+
+/** The signature whose byte `j` is `(j + 1) % 256`. */
+function txSignature(): Buffer {
+  return Buffer.from(Array.from({ length: LMS_SIGNATURE_LENGTH }, (_, j) => (j + 1) % 256));
+}
 
 function metadataLog(emittedLength: number, payload: Fr[] = METADATA_PAYLOAD): PrivateLog {
   const fields = Array.from({ length: PRIVATE_LOG_SIZE_IN_FIELDS }, () => Fr.ZERO);
@@ -66,10 +94,8 @@ describe('metadata', () => {
   it('reads a fully emitted log', async () => {
     const metadata = await extractMetadata(effectWith(metadataLog(FULLY_EMITTED)), l2Token);
     const got = [
-      metadata.pubKeyXHi,
-      metadata.pubKeyXLo,
-      metadata.pubKeyYHi,
-      metadata.pubKeyYLo,
+      metadata.lmsIdentifier,
+      metadata.lmsRoot,
       metadata.anchorBlockHash,
       metadata.registrationLeafIndex,
     ].map(f => f.toString());
@@ -82,7 +108,7 @@ describe('metadata', () => {
   });
 
   it('rejects a payload not fully emitted', async () => {
-    // Tag is emitted but some of the 6 payload fields live in padding beyond emittedLength.
+    // Tag is emitted but some of the 4 payload fields live in padding beyond emittedLength.
     for (let emitted = 1; emitted < FULLY_EMITTED; emitted++) {
       await expect(extractMetadata(effectWith(metadataLog(emitted)), l2Token)).rejects.toThrow(
         /not fully emitted|need at least/,
@@ -101,23 +127,50 @@ describe('metadata', () => {
     ).rejects.toThrow(/found 2/);
   });
 
-  it('reads key halves at the 16-byte boundary', async () => {
-    const maxHalf = new Fr(TWO_POW_128 - 1n);
-    const metadata = await extractMetadata(
-      effectWith(metadataLog(FULLY_EMITTED, [maxHalf, maxHalf, maxHalf, maxHalf, new Fr(15), new Fr(16)])),
-      l2Token,
-    );
-    expect(metadata.pubKeyYLo.equals(maxHalf)).toBe(true);
+  it('reads a key at its size boundary', async () => {
+    const payload = [new Fr(TWO_POW_128 - 1n), new Fr(TWO_POW_192 - 1n), new Fr(13), new Fr(14)];
+    const metadata = await extractMetadata(effectWith(metadataLog(FULLY_EMITTED, payload)), l2Token);
+    expect(metadata.lmsIdentifier.toBigInt()).toBe(TWO_POW_128 - 1n);
+    expect(metadata.lmsRoot.toBigInt()).toBe(TWO_POW_192 - 1n);
   });
 
-  it('rejects a key half wider than 16 bytes', async () => {
-    for (let wideIndex = 0; wideIndex < 4; wideIndex++) {
-      const payload = [...METADATA_PAYLOAD];
-      payload[wideIndex] = new Fr(payload[wideIndex].toBigInt() + TWO_POW_128);
-      await expect(extractMetadata(effectWith(metadataLog(FULLY_EMITTED, payload)), l2Token)).rejects.toThrow(
-        /exceeds 16 bytes/,
-      );
-    }
+  it('rejects a key part wider than its size', async () => {
+    const wideIdentifier = [new Fr(TWO_POW_128), new Fr(12), new Fr(13), new Fr(14)];
+    await expect(extractMetadata(effectWith(metadataLog(FULLY_EMITTED, wideIdentifier)), l2Token)).rejects.toThrow(
+      /exceeds 16 bytes/,
+    );
+    const wideRoot = [new Fr(11), new Fr(TWO_POW_192), new Fr(13), new Fr(14)];
+    await expect(extractMetadata(effectWith(metadataLog(FULLY_EMITTED, wideRoot)), l2Token)).rejects.toThrow(
+      /exceeds 24 bytes/,
+    );
+  });
+});
+
+describe('tx signature', () => {
+  it('reads the bytes across its logs', async () => {
+    const got = await extractTxSignature(effectWith(...txSignatureLogs(packTxSignature(txSignature()))), l2Token);
+    expect(got).toEqual(txSignature());
+  });
+
+  it('rejects a missing field', async () => {
+    const fields = packTxSignature(txSignature()).slice(0, TX_SIGNATURE_FIELDS - 1);
+    await expect(extractTxSignature(effectWith(...txSignatureLogs(fields)), l2Token)).rejects.toThrow(/fields/);
+  });
+
+  it('rejects an extra field', async () => {
+    const fields = [...packTxSignature(txSignature()), Fr.ZERO];
+    await expect(extractTxSignature(effectWith(...txSignatureLogs(fields)), l2Token)).rejects.toThrow(/fields/);
+  });
+
+  it('rejects a field wider than its bytes', async () => {
+    const wideFull = packTxSignature(txSignature());
+    wideFull[0] = new Fr(wideFull[0].toBigInt() + TWO_POW_248);
+    await expect(extractTxSignature(effectWith(...txSignatureLogs(wideFull)), l2Token)).rejects.toThrow(/exceeds/);
+    const wideLast = packTxSignature(txSignature());
+    wideLast[TX_SIGNATURE_FIELDS - 1] = new Fr(wideLast[TX_SIGNATURE_FIELDS - 1].toBigInt() + 1n);
+    await expect(extractTxSignature(effectWith(...txSignatureLogs(wideLast)), l2Token)).rejects.toThrow(
+      /past the signature/,
+    );
   });
 });
 

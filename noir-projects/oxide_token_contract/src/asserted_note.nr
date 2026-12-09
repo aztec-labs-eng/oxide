@@ -1,15 +1,10 @@
-use super::{k1_verify::Signature, randomness::next_randomness, strict_mode::is_strict_mode};
+use super::randomness::next_randomness;
 use aztec::{
     context::PrivateContext,
     keys::getters::{get_nhk_app, get_public_keys, try_get_public_keys},
     macros::notes::custom_note,
     note::note_interface::NoteHash,
-    oracle::capsules,
-    protocol::{
-        address::AztecAddress,
-        hash::{poseidon2_hash, sha256_to_field},
-        traits::{Deserialize, Packable, Serialize},
-    },
+    protocol::{address::AztecAddress, traits::{Deserialize, Packable, Serialize}},
 };
 use oxide_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
 
@@ -18,7 +13,6 @@ use oxide_token_lib::note::{compute_inner_note_hash, compute_inner_nullifier};
 pub struct AssertedNote {
     pub amount: u128,
     pub randomness: Field,
-    pub signature: Signature,
 }
 
 impl NoteHash for AssertedNote {
@@ -60,30 +54,6 @@ impl AssertedNote {
         // Safety: Randomness is really just a prover chosen value.
         let randomness = unsafe { next_randomness(context.this_address()) };
 
-        // Safety: The signature is verified on reception. We can't verify it on send by design.
-        let signature = unsafe { load_signature(context.this_address(), randomness) };
-
-        Self { amount, randomness, signature }
-    }
-}
-
-pub global OXIDE_TOKEN_NOTE_SIGNATURE_CAPSULE_SLOT: Field = sha256_to_field("OXIDE_TOKEN::NOTE_SIGNATURE".as_bytes());
-
-unconstrained fn load_signature(contract_address: AztecAddress, randomness: Field) -> Signature {
-    let signature_capsule_slot = poseidon2_hash([OXIDE_TOKEN_NOTE_SIGNATURE_CAPSULE_SLOT, randomness]);
-
-    let signature: Option<Signature> = capsules::load::<Signature>(
-        contract_address,
-        signature_capsule_slot,
-        AztecAddress::zero(),
-    );
-
-    let strict_mode = is_strict_mode(contract_address);
-
-    // Fail if signature not found in strict mode
-    if strict_mode {
-        signature.unwrap()
-    } else {
-        signature.unwrap_or(std::mem::zeroed())
+        Self { amount, randomness }
     }
 }

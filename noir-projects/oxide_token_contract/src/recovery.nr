@@ -1,12 +1,7 @@
-//! Withdrawal recovery chunks reach the token in capsules, not in call arguments.
+//! Withdrawal recovery chunks reach the token in capsules, not in call arguments, so the authwit of an owner who
+//! delegates `withdraw` does not cover them.
 //!
-//! A chunk holds the TEE's withdrawal signature, which exists only after the TEE has signed the simulated tx. An owner
-//! who delegates `withdraw` signs an authwit over the call's arguments, and a wallet may have to get that signature
-//! before it simulates (for example, a passkey prompt at the user's click). If the chunk were an argument, the authwit
-//! would have to cover data that does not exist yet.
-//!
-//! So the tx sender supplies the chunks, and the owner's authwit does not cover them. Recovery assumes that the sender
-//! cooperates. An authwit over the chunks would not remove this assumption: the sender supplies the randomness seed of
+//! The tx sender supplies the chunks. Recovery assumes that the sender cooperates. An authwit over the chunks would not remove this assumption: the sender supplies the randomness seed of
 //! the withdrawal message, so the owner depends on the sender for the recovery data in any case.
 //!
 //! The client puts the chunks of the k-th withdrawal of the tx in a `CapsuleArray` at `recovery_chunks_capsule_slot(k)`.

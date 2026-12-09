@@ -1,24 +1,12 @@
 use aztec::protocol::{address::{AztecAddress, EthAddress}, hash::sha256_to_field, traits::{FromField, ToField}};
 
 // L1 -> L2 signer-registration message content hash. Must match `TeeRegistry.sol::registerTee`
-pub fn get_register_signer_content_hash(
-    pub_key_x_hi: Field,
-    pub_key_x_lo: Field,
-    pub_key_y_hi: Field,
-    pub_key_y_lo: Field,
-) -> Field {
-    // `to_be_bytes::<16>` aborts on any value >= 2^128, enforcing each half fits in 16 bytes.
-    let x_hi_bytes: [u8; 16] = pub_key_x_hi.to_be_bytes();
-    let x_lo_bytes: [u8; 16] = pub_key_x_lo.to_be_bytes();
-    let y_hi_bytes: [u8; 16] = pub_key_y_hi.to_be_bytes();
-    let y_lo_bytes: [u8; 16] = pub_key_y_lo.to_be_bytes();
-
+pub fn get_register_signer_content_hash(public_key: [u8; 48]) -> Field {
     let selector: [u8; 4] = comptime {
-        let h: [u8; 32] = keccak256::keccak256("register_signer(bytes32,bytes32)".as_bytes(), 32);
+        let h: [u8; 32] = keccak256::keccak256("register_signer(bytes)".as_bytes(), 22);
         [h[0], h[1], h[2], h[3]]
     };
-    let hash_bytes = selector.concat(x_hi_bytes).concat(x_lo_bytes).concat(y_hi_bytes).concat(y_lo_bytes);
-    sha256_to_field(hash_bytes)
+    sha256_to_field(selector.concat(public_key))
 }
 
 // L2 -> L1 withdraw message content hash. Must match the Solidity decode on the Portal side.
@@ -69,7 +57,7 @@ fn ts_parity() {
     let expected_recipient_commitment: Field = 0x2edfa85ed3d7333e199dbdf8be5c2b4887fc556a9cc1ba5fb19ac8386d4a6ee8;
     let expected_withdraw_content_hash: Field = 0x0040e5e411ba5f4a9730607ebac66817a44df07a56cfc8df8a42d497e9bb5e9b;
     let expected_register_signer_content_hash: Field =
-        0x008b33a581dcf8c37cd0271302e3abcea01ded7b659d006f1c2d411420e49f4a;
+        0x00ca925b8de03d4864c90c9cb8bb1cbee236e9880bc8a49e24f774a31897cfa4;
 
     let recipient = AztecAddress::from_field(fixture_l2_recipient);
     let executor = EthAddress::from_field(fixture_executor);
@@ -87,12 +75,14 @@ fn ts_parity() {
     );
     assert_eq(withdraw, expected_withdraw_content_hash);
 
-    let register_signer = get_register_signer_content_hash(
-        0x0102030405060708090a0b0c0d0e0f10,
-        0x1112131415161718191a1b1c1d1e1f20,
-        0x2122232425262728292a2b2c2d2e2f30,
-        0x3132333435363738393a3b3c3d3e3f40,
-    );
+    // u32(LMS_SHA256_M24_H20) || u32(LMOTS_SHA256_N24_W4) || I = 0x01..0x10 || T[1] = 0x11..0x28.
+    let mut fixture_public_key: [u8; 48] = [0; 48];
+    fixture_public_key[3] = 0x0d;
+    fixture_public_key[7] = 0x07;
+    for i in 0..40 {
+        fixture_public_key[8 + i] = (i + 1) as u8;
+    }
+    let register_signer = get_register_signer_content_hash(fixture_public_key);
     assert_eq(register_signer, expected_register_signer_content_hash);
 }
 

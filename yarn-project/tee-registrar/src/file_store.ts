@@ -7,15 +7,15 @@ import type { JobRecord, JobStore } from './registrar.js';
 export class FileJobStore implements JobStore {
   constructor(private readonly directory: string) {}
 
-  private filename(instanceId: string, teeAddress: string): string {
-    if (!/^i-[0-9a-f]+$/.test(instanceId) || !/^0x[0-9a-fA-F]{40}$/.test(teeAddress)) {
+  private filename(instanceId: string, teeId: string): string {
+    if (!/^i-[0-9a-f]+$/.test(instanceId) || !/^0x[0-9a-fA-F]{64}$/.test(teeId)) {
       throw new Error('invalid job identity');
     }
-    return path.join(this.directory, `${instanceId}-${teeAddress.toLowerCase()}.json`);
+    return path.join(this.directory, `${instanceId}-${teeId.toLowerCase()}.json`);
   }
 
-  async load(instanceId: string, teeAddress: string): Promise<JobRecord | undefined> {
-    const file = this.filename(instanceId, teeAddress);
+  async load(instanceId: string, teeId: string): Promise<JobRecord | undefined> {
+    const file = this.filename(instanceId, teeId);
     let bytes: string;
     try {
       bytes = await readFile(file, 'utf8');
@@ -27,7 +27,7 @@ export class FileJobStore implements JobStore {
     if (
       record.schemaVersion !== 1 ||
       record.instanceId !== instanceId ||
-      record.teeAddress.toLowerCase() !== teeAddress.toLowerCase()
+      record.teeId.toLowerCase() !== teeId.toLowerCase()
     ) {
       throw new Error('durable registration job identity mismatch');
     }
@@ -36,7 +36,7 @@ export class FileJobStore implements JobStore {
 
   async save(record: JobRecord): Promise<void> {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
-    const file = this.filename(record.instanceId, record.teeAddress);
+    const file = this.filename(record.instanceId, record.teeId);
     const temporary = `${file}.${randomUUID()}.tmp`;
     const handle = await open(temporary, 'wx', 0o600);
     try {

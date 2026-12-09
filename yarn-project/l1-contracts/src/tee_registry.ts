@@ -2,6 +2,8 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
+import { TeePublicKey } from '@oxide/oxide-lib/tee_lms.js';
+
 import {
   type Account,
   type Chain,
@@ -22,8 +24,8 @@ import { TeeRegistryAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, writeWithGasLimit } from './write_receipt.js';
 
 export interface TEEKeys {
-  pubKeyX: Buffer32;
-  pubKeyY: Buffer32;
+  /** The enclave's LMS key. Its hash is the TEE id. */
+  lmsKey: TeePublicKey;
   encPubKeyX: Buffer32;
   encPubKeyY: Buffer32;
 }
@@ -47,28 +49,28 @@ export class TeeRegistryContract {
     return Buffer32.fromString(pcr0Hash);
   }
 
-  isTeeRegistered(tee: EthAddress): Promise<boolean> {
-    return this.registry.read.isTeeRegistered([tee.toString()]);
+  /** `teeId` is the keccak-256 hash of the enclave's LMS key. */
+  isTeeRegistered(teeId: Buffer32): Promise<boolean> {
+    return this.registry.read.isTeeRegistered([teeId.toString() as Hex]);
   }
 
-  async getRegistration(tee: EthAddress): Promise<{ leafIndex: bigint; keys: TEEKeys }> {
-    const [{ leafIndex }, [pubKeyX, pubKeyY, encPubKeyX, encPubKeyY]] = await Promise.all([
-      this.getRegistrationMessage(tee),
-      this.registry.read.$teeKeys([tee.toString()]),
+  async getRegistration(teeId: Buffer32): Promise<{ leafIndex: bigint; keys: TEEKeys }> {
+    const [{ leafIndex }, [lmsKey, encPubKeyX, encPubKeyY]] = await Promise.all([
+      this.getRegistrationMessage(teeId),
+      this.registry.read.$teeKeys([teeId.toString() as Hex]),
     ]);
     return {
       leafIndex,
       keys: {
-        pubKeyX: Buffer32.fromString(pubKeyX),
-        pubKeyY: Buffer32.fromString(pubKeyY),
+        lmsKey: TeePublicKey.fromString(lmsKey),
         encPubKeyX: Buffer32.fromString(encPubKeyX),
         encPubKeyY: Buffer32.fromString(encPubKeyY),
       },
     };
   }
 
-  async getRegistrationMessage(tee: EthAddress): Promise<{ messageKey: Fr; leafIndex: bigint }> {
-    const [messageKey, leafIndex] = await this.registry.read.$registrationMessages([tee.toString()]);
+  async getRegistrationMessage(tee: Buffer32): Promise<{ messageKey: Fr; leafIndex: bigint }> {
+    const [messageKey, leafIndex] = await this.registry.read.$registrationMessages([tee.toString() as Hex]);
     if (BigInt(messageKey) === 0n) {
       throw new Error(`TEE ${tee} is not registered on TeeRegistry ${this.address}`);
     }
@@ -124,8 +126,7 @@ export class TeeRegistryContract {
   registerTee(
     attestationTbs: Buffer,
     signature: Buffer,
-    pubKeyX: Buffer32,
-    pubKeyY: Buffer32,
+    lmsKey: TeePublicKey,
     encPubKeyX: Buffer32,
     encPubKeyY: Buffer32,
     options: WriteOptions = {},
@@ -135,8 +136,7 @@ export class TeeRegistryContract {
       [
         `0x${attestationTbs.toString('hex')}`,
         `0x${signature.toString('hex')}`,
-        pubKeyX.toString() as Hex,
-        pubKeyY.toString() as Hex,
+        lmsKey.toString(),
         encPubKeyX.toString() as Hex,
         encPubKeyY.toString() as Hex,
       ],

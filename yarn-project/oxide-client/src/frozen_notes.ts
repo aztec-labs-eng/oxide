@@ -144,7 +144,7 @@ export async function buildFrozenNotesRefundProof(
     portalDomain.l2Token,
     portalDomain.teeRegistry,
     args.archive.checkpointEndBlockHeader,
-    { nullifiedNotes: args.notes, createdNotes: [], squashedTransientNotes: [], withdrawals: [], deposits: [] },
+    { nullifiedNotes: args.notes, createdNotes: [], withdrawals: [], deposits: [] },
     spendMetadata,
   );
   const frozenTipHash = await frozenTip.hash();

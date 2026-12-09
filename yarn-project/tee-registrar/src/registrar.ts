@@ -24,7 +24,7 @@ export interface RegistryBinding {
 export interface RegistryPort {
   /** Fails unless the TeeRegistry is the reviewed one and accepts this PCR0 hash. */
   assertTopology(pcr0Hash: string): Promise<void>;
-  getBinding(teeAddress: string): Promise<RegistryBinding | undefined>;
+  getBinding(teeId: string): Promise<RegistryBinding | undefined>;
   /** Read cached staging state, submit missing steps, and wait for successful L1 receipts. */
   stageAttestation(attestation: AttestationData): Promise<void>;
   /** Submit only when no binding exists; return the successful TEEAdded receipt. */
@@ -33,9 +33,9 @@ export interface RegistryPort {
     onPrepared: (hash: string, signedTransaction: string) => Promise<void>,
   ): Promise<L1Registration>;
   /** Resume a submitted registration transaction whose hash was durably recorded. */
-  waitForSubmittedRegistration(hash: string, teeAddress: string, signedTransaction?: string): Promise<L1Registration>;
+  waitForSubmittedRegistration(hash: string, teeId: string, signedTransaction?: string): Promise<L1Registration>;
   /** Recover the registration message after a crash or a prior registration. */
-  recoverRegistration(teeAddress: string): Promise<L1Registration>;
+  recoverRegistration(teeId: string): Promise<L1Registration>;
 }
 
 /** The L2 that receives TeeRegistry registration messages. Nothing consumes them: spends prove their inclusion. */
@@ -56,7 +56,7 @@ export interface JobRecord {
   instanceId: string;
   releaseId: string;
   hostReleaseSha256: string;
-  teeAddress: string;
+  teeId: string;
   /** `l2-checkpointed`: a checkpointed L2 block holds the registration message. */
   phase: 'verified' | 'l1-registered' | 'l2-checkpointed' | 'admitted';
   l1?: L1Registration;
@@ -66,7 +66,7 @@ export interface JobRecord {
 }
 
 export interface JobStore {
-  load(instanceId: string, teeAddress: string): Promise<JobRecord | undefined>;
+  load(instanceId: string, teeId: string): Promise<JobRecord | undefined>;
   save(record: JobRecord): Promise<void>;
 }
 
@@ -95,7 +95,7 @@ export interface RegistrarPorts {
 }
 
 function sameKeys(a: UserData, b: UserData): boolean {
-  return (['publicKeyX', 'publicKeyY', 'encPubKeyX', 'encPubKeyY'] as const).every(name => a[name].equals(b[name]));
+  return a.publicKey.equals(b.publicKey) && a.encPubKeyX.equals(b.encPubKeyX) && a.encPubKeyY.equals(b.encPubKeyY);
 }
 
 function assertBinding(binding: RegistryBinding | undefined, host: VerifiedHost): void {
@@ -129,27 +129,27 @@ async function submitL1(
   now: () => number,
   onSaved: (record: JobRecord) => void,
 ): Promise<L1Registration> {
-  const binding = await ports.registry.getBinding(host.teeAddress);
+  const binding = await ports.registry.getBinding(host.teeId);
   if (binding) {
     assertBinding(binding, host);
-    return await ports.registry.recoverRegistration(host.teeAddress);
+    return await ports.registry.recoverRegistration(host.teeId);
   }
   if (record.pendingL1RegistrationHash) {
     try {
       const l1 = await ports.registry.waitForSubmittedRegistration(
         record.pendingL1RegistrationHash,
-        host.teeAddress,
+        host.teeId,
         record.pendingL1RawTransaction,
       );
-      assertBinding(await ports.registry.getBinding(host.teeAddress), host);
+      assertBinding(await ports.registry.getBinding(host.teeId), host);
       return l1;
     } catch (error) {
       if (!(error instanceof L1RegistrationNonceConsumed)) throw error;
       // A replacement may have registered this host. Recover that binding before considering a new send.
-      const recoveredBinding = await ports.registry.getBinding(host.teeAddress);
+      const recoveredBinding = await ports.registry.getBinding(host.teeId);
       if (recoveredBinding) {
         assertBinding(recoveredBinding, host);
-        return await ports.registry.recoverRegistration(host.teeAddress);
+        return await ports.registry.recoverRegistration(host.teeId);
       }
       record = {
         ...record,
@@ -165,10 +165,10 @@ async function submitL1(
   assertRegistrationWindow(host.attestationTimeMs, now());
   await ports.registry.stageAttestation(host.attestation);
   // Another invocation may have registered while staging completed.
-  const afterStaging = await ports.registry.getBinding(host.teeAddress);
+  const afterStaging = await ports.registry.getBinding(host.teeId);
   if (afterStaging) {
     assertBinding(afterStaging, host);
-    return await ports.registry.recoverRegistration(host.teeAddress);
+    return await ports.registry.recoverRegistration(host.teeId);
   }
   assertRegistrationWindow(host.attestationTimeMs, now());
   const l1 = await ports.registry.registerTee(host.attestation, async (hash, signedTransaction) => {
@@ -182,7 +182,7 @@ async function submitL1(
     await ports.store.save(saved);
     onSaved(saved);
   });
-  assertBinding(await ports.registry.getBinding(host.teeAddress), host);
+  assertBinding(await ports.registry.getBinding(host.teeId), host);
   return l1;
 }
 
@@ -193,7 +193,7 @@ export async function registerHost(input: RegistrarInput, ports: RegistrarPorts)
   const attestation = await ports.host.fetchAttestation();
   const host = ports.verify(attestation, input.hostRelease);
   await Promise.all([ports.registry.assertTopology(host.pcr0Hash.toString()), ports.l2.assertTopology()]);
-  let record = await ports.store.load(input.instanceId, host.teeAddress);
+  let record = await ports.store.load(input.instanceId, host.teeId);
   if (record && (record.releaseId !== input.releaseId || record.hostReleaseSha256 !== input.hostReleaseSha256)) {
     throw new Error('durable registration job belongs to a different reviewed release');
   }
@@ -202,17 +202,17 @@ export async function registerHost(input: RegistrarInput, ports: RegistrarPorts)
     instanceId: input.instanceId,
     releaseId: input.releaseId,
     hostReleaseSha256: input.hostReleaseSha256,
-    teeAddress: host.teeAddress,
+    teeId: host.teeId,
     phase: 'verified',
     updatedAt: new Date(now()).toISOString(),
   };
   await ports.store.save(record);
 
-  const binding = await ports.registry.getBinding(host.teeAddress);
+  const binding = await ports.registry.getBinding(host.teeId);
   let l1: L1Registration;
   if (binding) {
     assertBinding(binding, host);
-    l1 = await ports.registry.recoverRegistration(host.teeAddress);
+    l1 = await ports.registry.recoverRegistration(host.teeId);
   } else if (record.l1) {
     // A successful receipt without its binding on this readback is inconsistent.
     // Never sign a different L1 transaction or abandon the recorded work.

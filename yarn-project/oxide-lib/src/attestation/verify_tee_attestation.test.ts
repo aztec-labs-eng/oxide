@@ -7,6 +7,7 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import { readFileSync } from 'node:fs';
 
+import { TeePublicKey } from '../tee_lms.js';
 import type { UserData } from './user_data.js';
 import { verifyTeeAttestation } from './verify_tee_attestation.js';
 
@@ -15,9 +16,8 @@ const FIXTURES = new URL('./fixtures/generated/', import.meta.url);
 interface Summary {
   timestampMillis: string;
   pcr0: string;
-  teePubKeyX: string;
-  teePubKeyY: string;
-  teeEthAddress: string;
+  teePublicKey: string;
+  teeId: string;
   encPubKeyX: string;
   encPubKeyY: string;
   userData: string;
@@ -36,8 +36,7 @@ function fromHex(s: string): Buffer {
 }
 function summaryUserData(s: Summary): UserData {
   return {
-    publicKeyX: Buffer32.fromBuffer(fromHex(s.teePubKeyX)),
-    publicKeyY: Buffer32.fromBuffer(fromHex(s.teePubKeyY)),
+    publicKey: TeePublicKey.fromString(s.teePublicKey),
     encPubKeyX: Buffer32.fromBuffer(fromHex(s.encPubKeyX)),
     encPubKeyY: Buffer32.fromBuffer(fromHex(s.encPubKeyY)),
   };
@@ -71,7 +70,7 @@ describe('verifyTeeAttestation', () => {
       verifyTeeAttestation({
         attestationDocument: fixture('attestation.cose'),
         trustedRootCertificates: [fixture('root.der')],
-        userData: { ...summaryUserData(s), publicKeyX: new Buffer32(Buffer.alloc(32, 0x01)) },
+        userData: { ...summaryUserData(s), encPubKeyX: new Buffer32(Buffer.alloc(32, 0x01)) },
       }),
     ).toThrow(/Nitro user_data does not match expected binding/);
   });

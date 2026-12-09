@@ -1,6 +1,7 @@
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
+import { TeePublicKey } from '@oxide/oxide-lib/tee_lms.js';
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -17,24 +18,16 @@ import type { FleetState, FleetStore } from './fleet_store.js';
 import type { JobRecord } from './registrar.js';
 import { type CertificateCheck, RegistrationWindowExpired, type VerifiedHost } from './verification.js';
 
-const teeAddress = `0x${'a'.repeat(40)}`;
+const teeId = `0x${'a'.repeat(64)}`;
 const generation = '11111111-1111-4111-8111-111111111111';
 const keys = {
-  publicKeyX: new Buffer32(Buffer.alloc(32, 1)),
-  publicKeyY: new Buffer32(Buffer.alloc(32, 2)),
+  publicKey: new TeePublicKey(Buffer.alloc(16, 1), Buffer.alloc(24, 2)),
   encPubKeyX: new Buffer32(Buffer.alloc(32, 3)),
   encPubKeyY: new Buffer32(Buffer.alloc(32, 4)),
 };
 const attestation = { attestation: Buffer.alloc(0), userData: keys } as AttestationData;
 const fingerprint = createHash('sha256')
-  .update(
-    Buffer.concat([
-      keys.publicKeyX.toBuffer(),
-      keys.publicKeyY.toBuffer(),
-      keys.encPubKeyX.toBuffer(),
-      keys.encPubKeyY.toBuffer(),
-    ]),
-  )
+  .update(Buffer.concat([keys.publicKey.toBuffer(), keys.encPubKeyX.toBuffer(), keys.encPubKeyY.toBuffer()]))
   .digest('hex');
 const release = {
   id: 'release-one',
@@ -95,7 +88,7 @@ function fixture(lifecycle: ObservedInstance['lifecycle']) {
     setIdentity: async (_state: FleetState, tee: string, releaseId: string, identityFingerprint: string) => {
       state = {
         ...state,
-        teeAddress: tee.toLowerCase(),
+        teeId: tee.toLowerCase(),
         identityFingerprint,
         bootGeneration: generation,
         releaseId,
@@ -118,7 +111,7 @@ function fixture(lifecycle: ObservedInstance['lifecycle']) {
     get: async () =>
       recoverDrain
         ? {
-            teeAddress,
+            teeId,
             instanceId: instance.instanceId,
             bootGeneration: generation,
             releaseId: release.id,
@@ -181,7 +174,7 @@ function fixture(lifecycle: ObservedInstance['lifecycle']) {
       if (check === 'admission' && now > attestedAt + leafLifetimeMs) {
         throw new Error('Nitro leaf certificate is not valid');
       }
-      return { teeAddress, attestation: doc, attestationTimeMs: attestedAt } as VerifiedHost;
+      return { teeId, attestation: doc, attestationTimeMs: attestedAt } as VerifiedHost;
     },
     canResumeL1: async () =>
       !!job?.pendingL1RegistrationHash || job?.phase === 'l1-registered' || job?.phase === 'admitted',
@@ -192,7 +185,7 @@ function fixture(lifecycle: ObservedInstance['lifecycle']) {
         instanceId: instance.instanceId,
         releaseId: release.id,
         hostReleaseSha256: release.hostReleaseSha256,
-        teeAddress,
+        teeId,
         phase: 'admitted',
         updatedAt: 'now',
       };
@@ -276,10 +269,10 @@ test('an unreviewed ASG release is abandoned without registration or a lease', a
 test('a rolling registrar leaves another release worker and lease untouched', async () => {
   const f = fixture('InService');
   f.setObserved(false);
-  f.setState({ teeAddress, bootGeneration: generation, releaseId: 'release-two', phase: 'READY' });
+  f.setState({ teeId, bootGeneration: generation, releaseId: 'release-two', phase: 'READY' });
   f.setLeases([
     {
-      teeAddress,
+      teeId,
       instanceId: 'i-123abc',
       bootGeneration: generation,
       releaseId: 'release-two',
@@ -299,7 +292,7 @@ test('a rolling registrar leaves another release worker and lease untouched', as
 test('failed live probe revokes and replaces instead of renewing READY', async () => {
   const f = fixture('InService');
   f.setState({
-    teeAddress,
+    teeId,
     identityFingerprint: fingerprint,
     bootGeneration: generation,
     releaseId: release.id,
@@ -312,10 +305,10 @@ test('failed live probe revokes and replaces instead of renewing READY', async (
   assert.equal(f.calls.includes('renewReady'), false);
 });
 
-test('a changed encryption key cannot retain an old READY generation at the same TEE address', async () => {
+test('a changed encryption key cannot retain an old READY generation at the same TEE id', async () => {
   const f = fixture('InService');
   f.setState({
-    teeAddress,
+    teeId,
     identityFingerprint: fingerprint,
     bootGeneration: generation,
     releaseId: release.id,
@@ -359,7 +352,7 @@ test('admission still rejects a boot attestation whose leaf certificate has expi
 test('termination drains first and completes only after drain plus router view bound', async () => {
   const f = fixture('Terminating:Wait');
   f.setState({
-    teeAddress,
+    teeId,
     identityFingerprint: fingerprint,
     bootGeneration: generation,
     releaseId: release.id,
@@ -380,7 +373,7 @@ test('termination drains first and completes only after drain plus router view b
 test('termination recovers a persisted DRAINING row after a crash before deadline journaling', async () => {
   const f = fixture('Terminating:Wait');
   f.setState({
-    teeAddress,
+    teeId,
     identityFingerprint: fingerprint,
     bootGeneration: generation,
     releaseId: release.id,
@@ -435,7 +428,7 @@ function twoHostFixture() {
   const jobs = new Map<string, JobRecord>();
   const finalized = new Set<string>();
   const times = new Map(ids.map(id => [id, 1_000_000 - 1_000]));
-  const addresses = new Map(ids.map((id, index) => [id, `0x${String(index + 1).repeat(40)}`]));
+  const addresses = new Map(ids.map((id, index) => [id, `0x${String(index + 1).repeat(64)}`]));
   const attestations = new Map(
     ids.map((id, index) => [
       id,
@@ -486,7 +479,7 @@ function twoHostFixture() {
     setIdentity: async (state: FleetState, tee: string, releaseId: string, identityFingerprint: string) => {
       const next = {
         ...states.get(state.instanceId)!,
-        teeAddress: tee.toLowerCase(),
+        teeId: tee.toLowerCase(),
         releaseId,
         identityFingerprint,
         bootGeneration: generation,
@@ -545,7 +538,7 @@ function twoHostFixture() {
     },
     verify: doc => {
       const id = [...attestations].find(([, value]) => value === doc)?.[0]!;
-      return { teeAddress: addresses.get(id)!, attestation: doc, attestationTimeMs: times.get(id)! } as VerifiedHost;
+      return { teeId: addresses.get(id)!, attestation: doc, attestationTimeMs: times.get(id)! } as VerifiedHost;
     },
     canResumeL1: async (_release, instance) => {
       calls.push(`readL1:${instance.instanceId}`);
@@ -568,7 +561,7 @@ function twoHostFixture() {
         instanceId: instance.instanceId,
         releaseId: release.id,
         hostReleaseSha256: release.hostReleaseSha256,
-        teeAddress: addresses.get(instance.instanceId)!,
+        teeId: addresses.get(instance.instanceId)!,
         phase: 'admitted',
         updatedAt: 'now',
       };
@@ -655,7 +648,7 @@ test('an aged launch resumes a journaled L1 send without abandoning', async () =
     instanceId: f.ids[1],
     releaseId: release.id,
     hostReleaseSha256: release.hostReleaseSha256,
-    teeAddress: `0x${'2'.repeat(40)}`,
+    teeId: `0x${'2'.repeat(64)}`,
     phase: 'verified',
     pendingL1RegistrationHash: '0xhash',
     pendingL1RawTransaction: '0xraw',
@@ -684,7 +677,7 @@ test('a queued launch with a journaled L1 send remains recoverable after its dea
     instanceId: f.ids[1],
     releaseId: release.id,
     hostReleaseSha256: release.hostReleaseSha256,
-    teeAddress: `0x${'2'.repeat(40)}`,
+    teeId: `0x${'2'.repeat(64)}`,
     phase: 'verified',
     pendingL1RegistrationHash: '0xhash',
     pendingL1RawTransaction: '0xraw',

@@ -1,7 +1,7 @@
 // A single portal instance: one set of L1 contracts (TestERC20 + OxidePortal +
 // FrozenNotes/FrozenDeposit refund verifiers), one
 // L2 `OxideTokenContract`, and one TEE signer. Token operations delegate to `@oxide/oxide-client/operations`
-// so the production wire-up (strict-mode capsule, BatchCall layout) is what's tested.
+// so the production wire-up (capsules, BatchCall layout) is what's tested.
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import type { ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
@@ -33,10 +33,9 @@ import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxid
 import type { WithdrawalFinalizationContext } from '@oxide/oxide-client/utils/withdrawal.js';
 import type { WithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
 import { type RecoveredWithdrawal, recoverWithdrawals } from '@oxide/oxide-client/withdrawal_recovery.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import type { OxideTokenImmutables } from '@oxide/oxide-lib/token_immutables.js';
 import type { EnclaveIdentity, PortalDomain } from '@oxide/oxide-lib/types.js';
-import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
+import { LocalTeeSigner } from '@oxide/tee-enclave/local_tee_signer.js';
 
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -351,17 +350,13 @@ export class Portal {
    * Registers the public keys of a signer that another party holds, against this portal's cert chain. Returns the
    * `TeeRegistry` registration leaf index.
    */
-  async registerPeerKeys(signer: Omit<EnclaveIdentity, 'ethAddress'>): Promise<bigint> {
+  async registerPeerKeys(signer: EnclaveIdentity): Promise<bigint> {
     return await registerTeeSigner({
       teeRegistry: this.teeRegistry,
       rollupSetup: this.rollupSetup,
       attestation: this.attestation,
       // A spread drops getters, such as LocalTeeSigner's encryptionPublicKey, so each key is named.
-      signer: {
-        publicKey: signer.publicKey,
-        encryptionPublicKey: signer.encryptionPublicKey,
-        ethAddress: ethAddressFromSecpPublicKey(signer.publicKey),
-      },
+      signer: { publicKey: signer.publicKey, encryptionPublicKey: signer.encryptionPublicKey },
     });
   }
 

@@ -142,18 +142,18 @@ The enclave image does not know which portal it serves. There is one image, and 
 
 A **portal link** is an L1 portal address, its L2 token address, and the `TeeRegistry` that both are bound to. It exists because the enclave holds no portal state, so each request must name the deployment it wants signatures for. A **portal domain** is a link plus the L1 chain id and the rollup version, both taken from the verified block header. It exists because signatures must not be valid across chains or rollup versions.
 
-Each signature commits to the portal it was made for. A verifier never takes this binding from the request and rebuilds the digest from state it already trusts. A signature made for a different portal fails to verify.
+Each signature commits to the portal it was made for. A verifier never takes this binding from the request and rebuilds the signed message from state it already trusts. A signature made for a different portal fails to verify.
 
 Each enclave instance generates two keypairs once, at boot:
 
-- a secp256k1 ECDSA keypair the enclave signs everything with — the per-note and per-withdrawal attestations the L2 token contract verifies inside the note handler, and the final L1 withdrawal / refund signatures the L1 portal recovers via ECDSA. Per-note signing uses Poseidon2 over the signed payload as the 32-byte ECDSA digest (cheap to recompute inside Noir); L1 finalisation signing uses SHA-256 over the finalisation preimage. The Noir verifier is a panic-free wrapper around the secp256k1 ECDSA blackbox, gated by an on-curve check at registration so the wrapper's preconditions hold.
-- a P-256 keypair used as the long-lived HPKE recipient key of the sealed RPC channel (see below). The enclave runs all secret-dependent crypto through WebCrypto (OpenSSL) so timing-observable code paths stay out of the JS engine.
+- an LMS keypair (RFC 8554, `LMS_SHA256_M24_H20` with `LMOTS_SHA256_N24_W4` from RFC 9858) the enclave signs everything with: one signature for each L2 tx, which the L2 token contract verifies in the note handler, and the L1 withdrawal and refund signatures that the L1 portal verifies. LMS is a hash-based signature scheme, so a quantum computer does not break it. The enclave signs the message bytes directly, with no digest before LMS. The key is a tree of 2^20 one-time keys. Each signature uses the next one-time key, and the enclave never uses a one-time key two times (see [Signature budget](#signature-budget)).
+- a P-256 keypair used as the long-lived HPKE recipient key of the sealed RPC channel (see below). The enclave runs the P-256 crypto through WebCrypto (OpenSSL) so timing-observable code paths stay out of the JS engine. The LMS code computes SHA-256 in JS, with no branch or table lookup that depends on secret data.
 
-Both public keys are committed in the Nitro `user_data` field of the attestation as a single SHA-256 hash, so registration binds every key the enclave will ever use together. The enclave's L1 eth address is derivable from the secp256k1 pubkey via keccak and is therefore not separately bound.
+Both public keys are committed in the Nitro `user_data` field of the attestation as a single SHA-256 hash, so registration binds every key the enclave will ever use together. The enclave's **TEE id** is the keccak-256 hash of its LMS public key, so it is not separately bound. The registry, the portal and the fleet router identify the enclave by its TEE id.
 
 #### Signature budget
 
-Each enclave instance signs at most a fixed number of ECDSA signatures. This bounds the exposure of each key: a hypothetical key-extraction bug scales with the number of signatures a key produces. At boot the instance draws an effective limit — 1,000,000 minus a random amount of up to 10%, so tees that boot together do not exhaust together. All request workers share one counter. When the counter reaches the limit, the enclave process exits and the keys die with it.
+Each enclave instance signs at most a fixed number of signatures. This bounds the exposure of each key: a hypothetical key-extraction bug scales with the number of signatures a key produces. At boot the instance draws an effective limit — 1,000,000 minus a random amount of up to 10%, so tees that boot together do not exhaust together. The limit is less than the 2^20 one-time keys of the LMS key. All request workers share one counter, and the counter value is the index of the one-time key that the next signature uses. A second record of the used one-time keys refuses a second signature with one key. When the counter reaches the limit, the enclave process exits and the keys die with it.
 
 ### Sealed RPC channel
 
@@ -175,7 +175,7 @@ Registration of a new enclave on L1 is a multi-step process driven by anyone (ty
 
 1. The Nitro CA chain (root → cabundle intermediates → enclave leaf) is verified one cert at a time and cached
 2. The COSE-Sign1 attestation body is hashed and verified against the cached leaf, also cached
-3. `TeeRegistry.registerTee` checks that the attestation is recent, comes from the registry's PCR0, and commits to the given keys. It then registers the enclave under the L1 address of its signing key and sends an L1→L2 message that announces the new signer
+3. `TeeRegistry.registerTee` checks that the attestation is recent, comes from the registry's PCR0, and commits to the given keys. It then registers the enclave under its TEE id and sends an L1→L2 message that announces the new signer's LMS public key
 
 The enclave's registration is finished only once its message is in the L1→L2 tree of a proven L2 block. Before that happens a signature from that enclave will not be accepted.
 
@@ -183,8 +183,8 @@ The enclave spends a note only if a registered enclave signed it. To check this,
 
 ### TEE signature verification on L1
 
-Every L1-bound TEE signature is an ECDSA signature over a SHA-256 digest.
-The portal rebuilds the digest preimage from its public inputs (always a 1-byte `domain` tag naming the flow and an `archiveRoot` where the flow is anchored to L2 state; the withdrawal and frozen-notes digests also include its `TeeRegistry`), recovers the signer's L1 eth address via `ecrecover`, and asserts that its `TeeRegistry` registered that address.
+Every L1-bound TEE signature is an LMS signature over the signed message itself.
+The portal rebuilds the signed message from its public inputs (always a 1-byte `domain` tag naming the flow and an `archiveRoot` where the flow is anchored to L2 state; the withdrawal and frozen-notes messages also include its `TeeRegistry`). The signature starts with the identifier of the signer's key. From the signature and the message, the portal computes the root of the signer's LMS tree, rebuilds the public key from the identifier and the root, and asserts that its `TeeRegistry` registered the TEE id of that key. A signature over another message gives another root, so the key is not registered.
 The `domain` tag (`WITHDRAWAL_FINALIZED` for normal withdrawal finalisation, distinct values for each refund flow) prevents a signature constructed for one operation from being replayed against another.
 
 ```text
@@ -193,19 +193,19 @@ The `domain` tag (`WITHDRAWAL_FINALIZED` for normal withdrawal finalisation, dis
    ║    domain, archiveRoot, ...flow-specific fields...   ║
    ╚══════════════════════════════════════════════════════╝
 
-   ECDSA signature ──► H(domain, archiveRoot, ...flow-specific...)
+   LMS signature ──► message = domain || archiveRoot || ...flow-specific...
                                         │
-                                        │  ecrecover
+                                        │  compute the LMS root
                                         ▼
-                                 enclave address
+                             public key (identifier, root)
                                         │
-                                        │  registered on
+                                        │  keccak-256 = TEE id, registered on
                                         ▼
                                   TeeRegistry
 ```
 
 This recipe applies uniformly to every L1 co-signature the portal checks: the per-withdrawal `WITHDRAWAL_FINALIZED` signature at normal withdrawal finalisation, and the per-flow refund signatures the portal checks alongside each refund circuit's Noir proof.
-The per-flow diagrams later in this document show only how each flow rebuilds its digest preimage from its own public inputs.
+The per-flow diagrams later in this document show only how each flow rebuilds its signed message from its own public inputs.
 
 ### Deployment-env manifest
 
@@ -267,7 +267,7 @@ With the knowledge of what will happen, the user chooses an `anchorBlockHash` an
 - A witness that the creation tx's effects were published in the blobs of a block preceding the anchor block or exactly in the anchor block
 - The preimage of the spender's account address
 - The spender's NHK
-- The note preimage including the signature
+- The note preimage
 - A membership proof of the spent note's signing block hash → current `anchorBlockHash`
 - A membership proof of the note signer's `TeeRegistry` registration message → `l1ToL2MessageTreeRoot` → current `anchorBlockHash`
 
@@ -283,7 +283,7 @@ With that information, the enclave can validate the spend, by checking:
   - All logs prefixed by the known selector for `withdrawalMessageHashes` are collected, and every hash in their union is an L2→L1 message emitted in the tx
   - Exactly one log prefixed by the known selector for `teeMetadata` carries the signer's public key and the `anchorBlockHash` it signed against
 - The `teeMetadata.anchorBlockHash` of the note being spent is an ancestor of the current `anchorBlockHash`
-- The spend signature is valid
+- The LMS signature of the creation tx, from its DA components, is valid over the data those components give
 - The public key of the signer is registered on the request's `TeeRegistry` (its registration message is in the L1→L2 tree at the operation's `anchorBlockHash`)
 
 The check that `withdrawalMessageHashes` entries also appear as L2→L1 messages in the creation tx is important because the outbox tree inherits trust from the rollup circuits; if a circuit bug let someone fake an L2→L1 message, the TEE would still demand we have independently observed every withdrawal it has previously attested.
@@ -294,27 +294,22 @@ The enclave then performs the following flow:
 - For each new note created: compute `amountCreated` and its `siloedNoteHash`
 - Check `amountCreated == amountSpent` (extended to `amountCreated + amountWithdrawn == amountSpent + amountDeposited` once deposits/withdrawals are in the picture)
 - Compute the siloed note hashes of new notes. For simplicity, `teeNotes` = `siloedNoteHashes`. If multiple TEE-signed token contracts shared a tx, `teeNotes` would be the union.
-- For each new note, sign over (domain = NOTE):
+- Sign once for the tx (domain = TX), over:
   - `anchorBlockHash`
   - `tokenAddress`
   - `l1Portal`
   - `teeRegistry`
-  - `siloedNoteHash`
   - `requiredNullifiers`
   - `teeNotes`
   - `withdrawalMessageHashes`
 
-The TEE returns `signatures`, `requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`, and its own `publicKey`.
+The signed message is these fields as the token serializes them, each field as 32 big-endian bytes. One signature covers all the notes and all the withdrawals of the tx. An LMS signature is 1,740 bytes, so a signature for each note would use too many of the private logs of a tx.
 
-The user attaches:
+The TEE returns `txSignature`, `requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`, and its own `publicKey`.
 
-- For every created note, a signature by an enclave (embedded in the delivered note)
-- Shared by all created notes: the **DA components** — `requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`, and `teeMetadata = (publicKey, anchorBlockHash, registrationLeafIndex)`, where `registrationLeafIndex` locates the signer's `TeeRegistry` registration message. These are the per-tx commitments that future enclaves need when validating spends of the notes created here, so they must be available to anyone, hence unencrypted. We call them DA (data-availability) components because they are made publicly available alongside the tx.
+The user attaches the **DA components**, which all the created notes share: `requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`, `teeMetadata = (publicKey, anchorBlockHash, registrationLeafIndex)` and `txSignature`. `registrationLeafIndex` locates the signer's `TeeRegistry` registration message. These are the per-tx commitments that future enclaves need when validating spends of the notes created here, so they must be available to anyone, hence unencrypted. We call them DA (data-availability) components because they are made publicly available alongside the tx. The delivered notes carry no signature.
 
-The user puts capsules in for the per-note signatures so the contract can include them in the delivered note. The user also creates a multicall that emits the DA components as unencrypted private logs at the end of the tx.
-
-The same contract code runs in both passes, and a strict-mode flag — supplied as a capsule — tells it which pass it is in. The simulation runs with strict mode off: the TEE has not signed anything yet, so the contract substitutes zeros wherever a signature capsule is missing, and the pass serves only to collect the off-chain effects.
-Witness generation for the real transaction runs with strict mode on: a missing signature capsule aborts execution, so a broken signing flow fails loudly instead of producing a transaction whose notes carry zeroed signatures and would only be rejected later, when a recipient syncs them or an enclave is asked to co-sign their spend.
+The user creates a multicall that emits the DA components as unencrypted private logs at the end of the tx. The simulation does not emit them, because the TEE has not signed anything yet; it serves only to collect the off-chain effects. The real transaction emits them from capsules, and a missing capsule aborts execution.
 
 In order for the second (real) submission to produce the same siloed note hashes as the simulation, the contract uses as a source of note randomness a per-submission seed capsule hashed together with a monotonic note index. As long as we only add operations at the **end** of the call list in the second pass, the randomness sequence is bit-identical to the simulation, and the TEE-signed siloed note hashes slot in without reconciliation.
 
@@ -324,11 +319,11 @@ The user sends the tx. The recipient, on receiving the notes, runs sync code tha
 
 ### Signature domain separation
 
-A single per-note signature commits to the operation shape (`requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`) shared by every other signature in the same operation. Swap any of those arrays and every signature is invalid. A 1-byte `domain` field distinguishes note signatures (`NOTE = 0`) from withdrawal signatures (`WITHDRAWAL = 1`), so an attacker cannot replay a note signature as a withdrawal signature or vice versa, and the `tokenAddress` and `l1Portal` slots prevent replay across deployments and portals.
+The tx signature commits to the operation shape (`requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`). Swap any of those arrays and the signature is invalid. The same key also signs the L1 co-signatures. A 1-byte `domain` field (`TX = 0` for the tx signature, other values for the L1 flows) prevents the replay of a signature as a signature of another kind, and the `tokenAddress` and `l1Portal` slots prevent replay across deployments and portals.
 
 ## Withdrawal
 
-Withdrawals are a two-step process. The first step is the withdrawal initiation on L2: the enclave creates signatures similar to a transfer covering the withdrawals and the change note. The L2 transaction of this step is the initiation transaction. The second step is the finalization on L1: after the initiation transaction is included, the enclave produces an L1 co-signature that the portal requires to release funds.
+Withdrawals are a two-step process. The first step is the withdrawal initiation on L2: the enclave signs the tx as for a transfer, and the signature covers the withdrawals and the change note. The L2 transaction of this step is the initiation transaction. The second step is the finalization on L1: after the initiation transaction is included, the enclave produces an L1 co-signature that the portal requires to release funds.
 
 The relayer also watches L1 operations, including withdrawals, for other manifest deployments on the same rollup version that declare `withdrawalProtocol: "l1-operation"`. Historical entries with a missing or different protocol are ignored. The relayer reads only the pinned entry and these historical entries. It logs a warning for a historical entry that it cannot read and does not watch that entry. Each deployment has its own worker and persistent state. The portal address identifies a deployment; labels do not determine compatibility. The relayer refreshes the manifest every 5 minutes in L1-operation mode and uses each deployment's own contracts and enclave. Epoch-proof and FPC-funding services stay with the pinned deployment.
 
@@ -344,20 +339,9 @@ The enclave checks value conservation: `sum(input amounts) == change amount + su
 
 For each withdrawal, the L2 contract folds a per-withdrawal `randomness` field into the withdraw content hash, alongside `(executor, userPayloadHash, amount, proverTip)`. The value is prover-chosen and unconstrained by the circuit — the protocol only requires that two withdrawals in the same tx sharing the other four fields carry different `randomness`, so that each gets its own L2→L1 message hash and the L1 portal can release every payout. A prover who picks colliding `randomness` for two such withdrawals loses one of the payouts. The enclave receives `(executor, userPayloadHash, amount, proverTip, randomness)` per withdrawal, computes the message hash, and adds it to `withdrawalMessageHashes`. Change notes' siloed note hashes go in `teeNotes`.
 
-It then produces one standard NOTE-domain signature per change note, and one WITHDRAWAL-domain signature per withdrawal, each of which includes:
+It then produces the tx signature, as for a transfer. The signature covers `withdrawalMessageHashes`, so the operation is atomically bound to its full withdrawal set.
 
-- `anchorBlockHash`
-- `tokenAddress`
-- `l1Portal`
-- `teeRegistry`
-- `messageHash`
-- `requiredNullifiers`
-- `teeNotes`
-- `withdrawalMessageHashes`
-
-Per-withdrawal signatures share the operation-binding tail (`requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`); only `messageHash` differs, so the operation is atomically bound to its full withdrawal set.
-
-The user submits the L2 transaction the same way as a transfer, publishing `requiredNullifiers`, `teeNotes`, and `withdrawalMessageHashes` as DA components.
+The user submits the L2 transaction the same way as a transfer, publishing `requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`, the metadata and the tx signature as DA components.
 
 ### Step 2: L1 co-signature
 
@@ -365,13 +349,12 @@ After the transaction is included, the user collects data from an L2 node to con
 
 - An ancestor tx-effects proof relative to `archiveRoot`
 - The L2-to-L1 message hash of the withdrawal to finalize
-- The signature of the withdrawal
-- For validating that signature, a proof that `signature.anchorBlockHash` is in `archiveRoot`
+- For validating the tx signature, which the enclave reads from the tx effects, a proof that the `anchorBlockHash` of the tx metadata is in `archiveRoot`
 - A proof that the `TeeRegistry` registration message of the withdrawal signer is in the L1→L2 tree of the initiation tx's block
 
 With that, an enclave can be convinced that the tx was executed faithfully, with the right required nullifiers, binding itself to the right `teeNotes` and `withdrawalMessageHashes`, and that another registered enclave signed the operation, inside a given archive root.
 
-The enclave signs an ECDSA digest over (domain = WITHDRAWAL_FINALIZED), once per withdrawal being finalized:
+The enclave signs with LMS, once per withdrawal being finalized (domain = WITHDRAWAL_FINALIZED):
 
 - The `TeeRegistry` it checked the signer against
 - `archiveRoot`

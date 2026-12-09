@@ -96,11 +96,11 @@ Noir has no dynamically sized types: every array length is a compile-time consta
 
 Terminology:
 
-- **Finalization data**: the preimage of the withdrawal message and the TEE signature from the initiation.
+- **Finalization data**: the preimage of the withdrawal message. The TEE signature of the initiation is in the initiation tx's DA, so the finalization data does not carry it.
 - **Finalization request**: the encoded finalization data that the wallet broadcasts to the relayers as an L1 operation.
 - **Initiation tx**: the L2 transaction that initiated the withdrawal.
 
-The wallet broadcasts a finalization request as a standard L1 operation, in the format of zk.money's relayer, in the same tx as `OxideToken::withdraw`, with the `MessageInOutbox` condition. Its `target` is the Portal. For a stablecoin withdrawal, it is the withdrawal subsidy of the stablecoin withdrawal executor, which forwards the withdrawal to the Portal and pays the relayer's gas. The executor does not name its subsidy, so the wallet takes both addresses from the deployment manifest. A relayer accepts a target that is the Portal or that names the Portal in `PORTAL()`. The request carries `executor`, `amount`, `proverTip`, `randomness`, `withdrawalSignature` (the TEE signature from the initiation), and `userPayload`. The relayer recomputes the withdrawal message hash from this data and drops the request if the initiation tx did not attest and send that message. When the withdrawal message is available on L1, the relayer gets the Outbox membership witness and a TEE finalization signature over that checkpoint's archive, and it sends the `withdraw` call to the target.
+The wallet broadcasts a finalization request as a standard L1 operation, in the format of zk.money's relayer, in the same tx as `OxideToken::withdraw`, with the `MessageInOutbox` condition. Its `target` is the Portal. For a stablecoin withdrawal, it is the withdrawal subsidy of the stablecoin withdrawal executor, which forwards the withdrawal to the Portal and pays the relayer's gas. The executor does not name its subsidy, so the wallet takes both addresses from the deployment manifest. A relayer accepts a target that is the Portal or that names the Portal in `PORTAL()`. The request carries `executor`, `amount`, `proverTip`, `randomness` and `userPayload`. The relayer recomputes the withdrawal message hash from this data and drops the request if the initiation tx did not attest and send that message. When the withdrawal message is available on L1, the relayer gets the Outbox membership witness and a TEE finalization signature over that checkpoint's archive, and it sends the `withdraw` call to the target.
 
 ### Recovery
 
@@ -122,7 +122,7 @@ The plain withdrawal executor is the Portal's default executor: the refund flows
 
 Each bridge also deploys a canonical **stablecoin withdrawal executor** next to the plain withdrawal executor, with the same withdrawal fee and its own withdrawal subsidy. A wallet picks the executor that its withdrawal names, so a wallet that encodes the plain payload keeps working while other wallets move to the stablecoin payload.
 
-The user payload picks the output token: the portal's asset, or USDC or USDT on mainnet. The executor swaps DAI through the fixed Maker LitePSM (USDC) or Curve 3pool (USDT). All output tokens use the same packed payload, so that the withdrawal and a memo of up to 57 bytes fit in one [recovery](#recovery) chunk. Every stablecoin withdrawal payload commits to a recovery account.
+The user payload picks the output token: the portal's asset, or USDC or USDT on mainnet. The executor swaps DAI through the fixed Maker LitePSM (USDC) or Curve 3pool (USDT). All output tokens use the same packed payload, so that the withdrawal and a memo of up to 121 bytes fit in one [recovery](#recovery) chunk. Every stablecoin withdrawal payload commits to a recovery account.
 The executor pays the withdrawal fee, then pays `relayerTip` in the portal's asset to the relayer-named recipient, and pays the remainder to `recipient`. All of this occurs in one L1 transaction.
 A relayer sends the withdrawal to the withdrawal subsidy that the executor created. The subsidy forwards it to the portal and pays the relayer's gas, with the gas of the swap and of the gas share, up to a gas ceiling for each output token.
 Self-relay is `relayerTip = 0` and calling `Portal::withdraw` directly, which the withdrawal subsidy does not pay.

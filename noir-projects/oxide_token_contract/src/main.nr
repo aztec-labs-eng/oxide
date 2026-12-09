@@ -1,6 +1,5 @@
 use aztec::macros::aztec;
 
-mod k1_verify;
 mod randomness;
 mod recovery;
 mod asserted_note;
@@ -11,7 +10,6 @@ mod immutables;
 mod da;
 mod balance;
 mod consume_deposit_message;
-mod strict_mode;
 mod deposits;
 mod utils;
 mod test;
@@ -29,7 +27,8 @@ pub contract OxideToken {
         consume_deposit_message::consume_deposit_message,
         da::{
             load_tee_metadata_da_capsule, prepare_tee_notes_da_component_logs,
-            prepare_tee_required_nullifiers_da_component_logs, prepare_tee_withdrawal_message_hashes_da_component_logs,
+            prepare_tee_required_nullifiers_da_component_logs, prepare_tee_tx_signature_da_component_logs,
+            prepare_tee_withdrawal_message_hashes_da_component_logs,
         },
         delivery::{deliver_change_note, deliver_note},
         deposits::next_deposits,
@@ -56,8 +55,8 @@ pub contract OxideToken {
     };
     use contract_instance_registry::ContractInstanceRegistry;
     use oxide_lib::constants::{
-        TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG, TEE_REQUIRED_NULLIFIERS_DA_TAG, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG,
-        TOKEN_UPDATE_DELAY,
+        TEE_METADATA_DA_TAG, TEE_NOTES_DA_TAG, TEE_REQUIRED_NULLIFIERS_DA_TAG, TEE_TX_SIGNATURE_DA_TAG,
+        TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG, TOKEN_UPDATE_DELAY,
     };
     use oxide_token_lib::content_hash::get_withdraw_content_hash;
 
@@ -294,6 +293,14 @@ pub contract OxideToken {
         let mut tee_metadata_payload = BoundedVec::new();
         tee_metadata_payload.extend_from_array(tee_metadata.serialize());
         self.context.emit_private_log_unsafe(TEE_METADATA_DA_TAG, tee_metadata_payload);
+
+        // Safety: DA components are unconstrained.
+        let tx_signature_payloads = unsafe { prepare_tee_tx_signature_da_component_logs(self.context.this_address()) };
+        for i in 0..tx_signature_payloads.max_len() {
+            if i < tx_signature_payloads.len() {
+                self.context.emit_private_log_unsafe(TEE_TX_SIGNATURE_DA_TAG, tx_signature_payloads.get_unchecked(i));
+            }
+        }
     }
 
     #[external("private")]

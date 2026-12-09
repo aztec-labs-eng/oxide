@@ -89,7 +89,7 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
       }),
       checkpointNumber: CHECKPOINT,
       withdrawalId: WITHDRAWAL_ID,
-      teeSignature: _signTee(TEST_TEE_PK, _teeWithdrawalFinalDigest(DEFAULT_ARCHIVE_ROOT, WITHDRAWAL_ID, messageHash))
+      teeSignature: _signTee(TEST_TEE_PK, _teeWithdrawalSignedMessage(DEFAULT_ARCHIVE_ROOT, WITHDRAWAL_ID, messageHash))
     });
     claim = ProverClaimLib.ProverClaim({
       epochNumber: CLAIM_EPOCH,
@@ -261,7 +261,7 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
     bytes32 messageHash = _messageHash(args.content);
     args.withdrawalId = withdrawalId;
     args.teeSignature =
-      _signTee(TEST_TEE_PK, _teeWithdrawalFinalDigest(DEFAULT_ARCHIVE_ROOT, withdrawalId, messageHash));
+      _signTee(TEST_TEE_PK, _teeWithdrawalSignedMessage(DEFAULT_ARCHIVE_ROOT, withdrawalId, messageHash));
     claims[0] = IOxidePortal.ProverTipClaim({args: args, proof: claim});
     uint256 leafId = (1 << PATH_LENGTH) + LEAF_INDEX;
     vm.expectRevert(
@@ -370,7 +370,7 @@ contract OxidePortalProverClaimsTest is OxidePortalBase {
   function testClaimRejectsUnregisteredTeeAndRollsBack() external {
     (IOxidePortal.ProverClaimArgs memory args, ProverClaimLib.ProverClaim memory claim) = _claim(1 ether);
     args.teeSignature =
-      _signTee(0xBADA55, _teeWithdrawalFinalDigest(DEFAULT_ARCHIVE_ROOT, WITHDRAWAL_ID, _messageHash(args.content)));
+      _signTee(0xBADA55, _teeWithdrawalSignedMessage(DEFAULT_ARCHIVE_ROOT, WITHDRAWAL_ID, _messageHash(args.content)));
     vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
     vm.prank(PROVER);
     portal.claimProverTips(proverSubsidy, _lists(args, claim));

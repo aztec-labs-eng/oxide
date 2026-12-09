@@ -36,11 +36,11 @@ To verify a Nitro attestation on-chain, the registry checks a P-384 certificate 
 
 `registerTee` parses the attestation again and checks that:
 
-- the signing key is on the secp256k1 curve,
+- the signing key is an LMS public key of the supported parameter set (`LMS_SHA256_M24_H20` with `LMOTS_SHA256_N24_W4`),
 - the attestation is fresh and its PCR0 is the registry's PCR0,
 - the attestation's `user_data` is the SHA-256 commitment to the signing key and the encryption key.
 
-It then derives the enclave's L1 address from the signing key, stores the keys and sends an L1 to L2 message that announces the new signer. No contract consumes this message on L2. Each spend proves that the message is in the L1 to L2 message tree, at the leaf index that the note's `TEEMetadata` names.
+It then registers the keys under the enclave's TEE id, the keccak-256 hash of the signing key, and sends an L1 to L2 message that announces the new signer. No contract consumes this message on L2. Each spend proves that the message is in the L1 to L2 message tree, at the leaf index that the note's `TEEMetadata` names.
 
 The registration is complete when the message is in the L1 to L2 tree of a proven L2 block. Before then, nobody accepts a signature from that enclave. From then on, the enclave is a peer of every other registered enclave.
 
@@ -70,8 +70,8 @@ const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs
 await registry.verifyTeeAttestationHash(attestationTbs, opts);
 await registry.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, opts);
 
-const { publicKeyX, publicKeyY, encPubKeyX, encPubKeyY } = attestation.userData;
-await registry.registerTee(attestationTbs, signature, publicKeyX, publicKeyY, encPubKeyX, encPubKeyY, opts);
+const { publicKey, encPubKeyX, encPubKeyY } = attestation.userData;
+await registry.registerTee(attestationTbs, signature, publicKey, encPubKeyX, encPubKeyY, opts);
 ```
 
 Any funded L1 account can send these transactions. Keep its key off the enclave host. The intermediate certificates are shared by many enclaves, so another operator may already have staged them.
@@ -79,7 +79,7 @@ Any funded L1 account can send these transactions. Keep its key off the enclave 
 ## Verify
 
 ```bash
-cast call $TEE_REGISTRY 'isTeeRegistered(address)(bool)' <enclave-eth-address> --rpc-url $L1_RPC_URL
+cast call $TEE_REGISTRY 'isTeeRegistered(bytes32)(bool)' <tee-id> --rpc-url $L1_RPC_URL
 ```
 
 Clients run the same check with [`FleetSigner.connect`](/sdk/signer).

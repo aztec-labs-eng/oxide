@@ -5,9 +5,9 @@ export const TeeRegistryAbi = [
     name: '$registrationMessages',
     inputs: [
       {
-        name: 'tee',
-        type: 'address',
-        internalType: 'address',
+        name: 'teeId',
+        type: 'bytes32',
+        internalType: 'bytes32',
       },
     ],
     outputs: [
@@ -29,21 +29,16 @@ export const TeeRegistryAbi = [
     name: '$teeKeys',
     inputs: [
       {
-        name: 'tee',
-        type: 'address',
-        internalType: 'address',
+        name: 'teeId',
+        type: 'bytes32',
+        internalType: 'bytes32',
       },
     ],
     outputs: [
       {
-        name: 'pubKeyX',
-        type: 'bytes32',
-        internalType: 'bytes32',
-      },
-      {
-        name: 'pubKeyY',
-        type: 'bytes32',
-        internalType: 'bytes32',
+        name: 'lmsKey',
+        type: 'bytes',
+        internalType: 'bytes',
       },
       {
         name: 'encPubKeyX',
@@ -154,9 +149,9 @@ export const TeeRegistryAbi = [
     name: 'isTeeRegistered',
     inputs: [
       {
-        name: '_tee',
-        type: 'address',
-        internalType: 'address',
+        name: '_teeId',
+        type: 'bytes32',
+        internalType: 'bytes32',
       },
     ],
     outputs: [
@@ -183,14 +178,9 @@ export const TeeRegistryAbi = [
         internalType: 'bytes',
       },
       {
-        name: '_teePubKeyX',
-        type: 'bytes32',
-        internalType: 'bytes32',
-      },
-      {
-        name: '_teePubKeyY',
-        type: 'bytes32',
-        internalType: 'bytes32',
+        name: '_lmsKey',
+        type: 'bytes',
+        internalType: 'bytes',
       },
       {
         name: '_encPubKeyX',
@@ -312,22 +302,16 @@ export const TeeRegistryAbi = [
     name: 'TEEAdded',
     inputs: [
       {
-        name: 'tee',
-        type: 'address',
+        name: 'teeId',
+        type: 'bytes32',
         indexed: true,
-        internalType: 'address',
-      },
-      {
-        name: 'pubKeyX',
-        type: 'bytes32',
-        indexed: false,
         internalType: 'bytes32',
       },
       {
-        name: 'pubKeyY',
-        type: 'bytes32',
+        name: 'lmsKey',
+        type: 'bytes',
         indexed: false,
-        internalType: 'bytes32',
+        internalType: 'bytes',
       },
       {
         name: 'encPubKeyX',
@@ -428,6 +412,33 @@ export const TeeRegistryAbi = [
   },
   {
     type: 'error',
+    name: 'LmsSignatureLib__InvalidPublicKeyLength',
+    inputs: [
+      {
+        name: 'length',
+        type: 'uint256',
+        internalType: 'uint256',
+      },
+    ],
+  },
+  {
+    type: 'error',
+    name: 'LmsSignatureLib__UnsupportedPublicKeyType',
+    inputs: [
+      {
+        name: 'lmsType',
+        type: 'uint32',
+        internalType: 'uint32',
+      },
+      {
+        name: 'lmotsType',
+        type: 'uint32',
+        internalType: 'uint32',
+      },
+    ],
+  },
+  {
+    type: 'error',
     name: 'TEERegistration__AlreadyRegistered',
     inputs: [],
   },
@@ -448,11 +459,6 @@ export const TeeRegistryAbi = [
   },
   {
     type: 'error',
-    name: 'TEERegistration__OffCurveTEEPubKey',
-    inputs: [],
-  },
-  {
-    type: 'error',
     name: 'TEERegistration__StaleTEEAttestation',
     inputs: [],
   },
@@ -466,11 +472,6 @@ export const TeeRegistryAbi = [
         internalType: 'bytes32',
       },
     ],
-  },
-  {
-    type: 'error',
-    name: 'TEERegistration__ZeroTEE',
-    inputs: [],
   },
   {
     type: 'error',

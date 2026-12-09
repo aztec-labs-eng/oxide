@@ -3,7 +3,7 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { TeePublicKey } from '@oxide/oxide-lib/tee_lms.js';
 
 import {
   type Address,
@@ -43,7 +43,7 @@ const NitroValidatorAbi = parseAbi([
   'function verifiedAttestationLeaf(bytes32) view returns (bytes32)',
 ]);
 const TeeAddedEvent = parseAbiItem(
-  'event TEEAdded(address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)',
+  'event TEEAdded(bytes32 indexed teeId, bytes lmsKey, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)',
 );
 const ZERO32 = `0x${'00'.repeat(32)}`;
 
@@ -140,19 +140,13 @@ export class TeeRegistryAdapter implements RegistryPort {
     }
   }
 
-  /** The keys the registry holds for this enclave address. The registry accepts one PCR0, so it needs no PCR0. */
-  async getBinding(teeAddress: string): Promise<RegistryBinding | undefined> {
-    const [pubKeyX, pubKeyY, encPubKeyX, encPubKeyY] = (await this.read('$teeKeys', [teeAddress])) as readonly [
-      Hex,
-      Hex,
-      Hex,
-      Hex,
-    ];
-    if (pubKeyX.toLowerCase() === ZERO32 && pubKeyY.toLowerCase() === ZERO32) return undefined;
+  /** The keys the registry holds for this TEE id. The registry accepts one PCR0, so it needs no PCR0. */
+  async getBinding(teeId: string): Promise<RegistryBinding | undefined> {
+    const [lmsKey, encPubKeyX, encPubKeyY] = (await this.read('$teeKeys', [teeId])) as readonly [Hex, Hex, Hex];
+    if (lmsKey === '0x') return undefined;
     return {
       keys: {
-        publicKeyX: Buffer32.fromString(pubKeyX),
-        publicKeyY: Buffer32.fromString(pubKeyY),
+        publicKey: TeePublicKey.fromString(lmsKey),
         encPubKeyX: Buffer32.fromString(encPubKeyX),
         encPubKeyY: Buffer32.fromString(encPubKeyY),
       },
@@ -206,15 +200,14 @@ export class TeeRegistryAdapter implements RegistryPort {
   ): Promise<L1Registration> {
     const { attestationTbs, signature } = decodeAttestationTbs(attestation.attestation);
     const u = attestation.userData;
-    const teeAddress = ethAddressFromSecpPublicKey({ x: u.publicKeyX, y: u.publicKeyY }).toString();
+    const teeId = u.publicKey.teeId().toString();
     const data = encodeFunctionData({
       abi: TeeRegistryAbi,
       functionName: 'registerTee',
       args: [
         hex(attestationTbs),
         hex(signature),
-        u.publicKeyX.toString(),
-        u.publicKeyY.toString(),
+        u.publicKey.toString(),
         u.encPubKeyX.toString(),
         u.encPubKeyY.toString(),
       ],
@@ -231,14 +224,10 @@ export class TeeRegistryAdapter implements RegistryPort {
     await onPrepared(hash, signed); // Durable before the first broadcast.
     await this.beforeSend(); // Journaling can take long enough to lose the lease; keep this final check.
     await this.wallet.sendRawTransaction({ serializedTransaction: signed });
-    return await this.waitForSubmittedRegistration(hash, teeAddress);
+    return await this.waitForSubmittedRegistration(hash, teeId);
   }
 
-  async waitForSubmittedRegistration(
-    hash: string,
-    teeAddress: string,
-    signedTransaction?: string,
-  ): Promise<L1Registration> {
+  async waitForSubmittedRegistration(hash: string, teeId: string, signedTransaction?: string): Promise<L1Registration> {
     let reconcile: (() => Promise<L1Registration | undefined>) | undefined;
     if (signedTransaction) {
       const serializedTransaction = signedTransaction as TransactionSerialized;
@@ -248,7 +237,7 @@ export class TeeRegistryAdapter implements RegistryPort {
       const { nonce } = parseTransaction(serializedTransaction);
       if (nonce === undefined) throw new Error('journaled L1 signed transaction has no nonce');
       const sender = await recoverTransactionAddress({ serializedTransaction });
-      reconcile = () => this.reconcileConsumedNonce(hash, teeAddress, sender, nonce);
+      reconcile = () => this.reconcileConsumedNonce(hash, teeId, sender, nonce);
       const recovered = await reconcile();
       if (recovered) return recovered;
       await this.beforeSend();
@@ -275,12 +264,12 @@ export class TeeRegistryAdapter implements RegistryPort {
       if (recovered) return recovered;
       throw error;
     }
-    return this.registrationFromReceipt(hash, teeAddress, receipt);
+    return this.registrationFromReceipt(hash, teeId, receipt);
   }
 
   private async reconcileConsumedNonce(
     hash: string,
-    teeAddress: string,
+    teeId: string,
     sender: Address,
     nonce: number,
   ): Promise<L1Registration | undefined> {
@@ -294,19 +283,19 @@ export class TeeRegistryAdapter implements RegistryPort {
       if (error instanceof TransactionReceiptNotFoundError) throw new L1RegistrationNonceConsumed(hash);
       throw error;
     }
-    return this.registrationFromReceipt(hash, teeAddress, receipt);
+    return this.registrationFromReceipt(hash, teeId, receipt);
   }
 
-  private registrationFromReceipt(hash: string, teeAddress: string, receipt: TransactionReceipt): L1Registration {
+  private registrationFromReceipt(hash: string, teeId: string, receipt: TransactionReceipt): L1Registration {
     if (receipt.status !== 'success') throw new Error(`submitted L1 registration reverted (${hash})`);
-    const event = this.decodeTeeAdded(receipt.logs, teeAddress);
-    if (!event) throw new Error(`submitted L1 registration lacks TEEAdded for ${teeAddress}`);
+    const event = this.decodeTeeAdded(receipt.logs, teeId);
+    if (!event) throw new Error(`submitted L1 registration lacks TEEAdded for ${teeId}`);
     return { ...event, transactionHash: hash };
   }
 
   private decodeTeeAdded(
     logs: readonly { address: Address; topics: readonly Hex[]; data: Hex }[],
-    teeAddress: string,
+    teeId: string,
   ): Omit<L1Registration, 'transactionHash'> | undefined {
     for (const log of logs) {
       if (log.address.toLowerCase() !== this.address.toLowerCase()) continue;
@@ -317,8 +306,8 @@ export class TeeRegistryAdapter implements RegistryPort {
           topics: log.topics as [Hex, ...Hex[]],
           data: log.data,
         });
-        const args = decoded.args as { tee: Address; messageKey: Hex; index: bigint };
-        if (args.tee.toLowerCase() === teeAddress.toLowerCase()) {
+        const args = decoded.args as { teeId: Hex; messageKey: Hex; index: bigint };
+        if (args.teeId.toLowerCase() === teeId.toLowerCase()) {
           return { messageKey: args.messageKey, leafIndex: args.index.toString() };
         }
       } catch {
@@ -329,17 +318,16 @@ export class TeeRegistryAdapter implements RegistryPort {
   }
 
   /** The registration message the registry recorded, and the transaction that sent it. */
-  async recoverRegistration(teeAddress: string): Promise<L1Registration> {
-    const [messageKey, index] = (await this.read('$registrationMessages', [teeAddress])) as readonly [Hex, bigint];
-    if (messageKey.toLowerCase() === ZERO32)
-      throw new Error(`TeeRegistry has no registration message for ${teeAddress}`);
+  async recoverRegistration(teeId: string): Promise<L1Registration> {
+    const [messageKey, index] = (await this.read('$registrationMessages', [teeId])) as readonly [Hex, bigint];
+    if (messageKey.toLowerCase() === ZERO32) throw new Error(`TeeRegistry has no registration message for ${teeId}`);
     const head = await this.public.getBlockNumber();
     for (let lo = this.registry.deploymentBlock; lo <= head; lo += 2000n) {
       const hi = lo + 1999n < head ? lo + 1999n : head;
       const logs = await this.public.getLogs({
         address: this.address,
         event: TeeAddedEvent,
-        args: { tee: teeAddress as Address },
+        args: { teeId: teeId as Hex },
         fromBlock: lo,
         toBlock: hi,
       });
@@ -348,6 +336,6 @@ export class TeeRegistryAdapter implements RegistryPort {
         return { messageKey, leafIndex: index.toString(), transactionHash: log.transactionHash! };
       }
     }
-    throw new Error(`L1 binding for ${teeAddress} exists, but TEEAdded was not found`);
+    throw new Error(`L1 binding for ${teeId} exists, but TEEAdded was not found`);
   }
 }

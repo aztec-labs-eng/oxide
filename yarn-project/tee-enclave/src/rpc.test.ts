@@ -17,8 +17,8 @@ import { encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js
 import { afterEach, describe, expect, it } from '@jest/globals';
 import * as net from 'node:net';
 
+import { LmsPrivateKey } from './lms_signer.js';
 import { type EnclaveDispatcher, EnclaveSession, processFrame, startRpcServer } from './rpc.js';
-import { SignatureBudget } from './signature_budget.js';
 import { createEnclaveKeyMaterial } from './worker_data.js';
 
 // Round-trips one request frame through a real loopback server and returns the parsed response.
@@ -192,13 +192,13 @@ describe('EnclaveSession portal link and disclosed-domain handling', () => {
       { domain: DOMAIN },
       DOMAIN,
     );
-    expect(inner).toEqual({ ok: true, result: expect.objectContaining({ signatures: [expect.anything()] }) });
+    expect(inner).toEqual({ ok: true, result: expect.objectContaining({ txSignature: expect.any(String) }) });
     expect(budget.remaining()).toBe(9);
   });
 
   async function newSession() {
-    const material = await createEnclaveKeyMaterial(STUB_ATTESTATION_PROVIDER);
-    const budget = new SignatureBudget(10);
+    const material = await createEnclaveKeyMaterial(STUB_ATTESTATION_PROVIDER, LmsPrivateKey.forTesting(4));
+    const budget = material.lmsKey.createBudget(10);
     return { session: new EnclaveSession(material, budget), material, budget };
   }
 

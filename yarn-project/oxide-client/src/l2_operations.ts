@@ -16,13 +16,7 @@ import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import type { TokenOperation } from '@oxide/oxide-lib/types.js';
 import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
-import {
-  buildNoteSignatureCapsules,
-  buildPublishDaCapsules,
-  buildRecoveryChunkCapsules,
-  buildSeedCapsule,
-  buildStrictModeCapsule,
-} from './capsules.js';
+import { buildPublishDaCapsules, buildRecoveryChunkCapsules, buildSeedCapsule } from './capsules.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import {
   assertRecoveryChunksFitInTx,
@@ -72,7 +66,7 @@ export interface WithdrawOperation {
   /**
    * Builds the call that broadcasts the finalization request of the withdrawal, so that any relayer can finalize it.
    * {@link submit} puts the call in the initiation tx and calls this function two times: for the simulation, with
-   * finalization data of the final size that has zero randomness and a zero signature, and then with the signed data.
+   * finalization data of the final size that has zero randomness, and then with the signed data.
    * Without it, only the owner can finalize the withdrawal, from the recovery data.
    */
   buildFinalizationRequestCall?: (finalizationData: WithdrawalFinalizationData) => ContractFunctionInteraction;
@@ -104,7 +98,7 @@ export interface SubmitResult {
   receipt: TxReceipt;
   /** Fully hydrated and signed operation for this token (notes, withdrawals, deposits, etc.). */
   tokenOperation: TokenOperation;
-  /** TEE signatures, indexed in operation order. */
+  /** The TEE signature of the tx and the data it covers. */
   signOutput: RegisteredSignTokenOperationOutput;
   /** The withdrawals of this submission, in withdrawal index order. */
   withdrawals: SubmitResultWithdrawal[];
@@ -170,8 +164,8 @@ async function buildOperationCalls(args: {
  *
  * Every withdrawal emits its recovery data to its owner, and can broadcast its finalization request. Both carry the
  * finalization data, which is final only after the TEE signs. The simulation pass uses finalization data with zero
- * randomness and a zero signature, which has the final size, for the request and for the recovery chunk capsules. So
- * both passes run the same calls and emit the same number of recovery chunks.
+ * randomness, which has the final size, for the request and for the recovery chunk capsules. So both passes run the
+ * same calls and emit the same number of recovery chunks.
  */
 export async function submit(
   ctx: L2SubmitContext,
@@ -265,14 +259,12 @@ export async function submit(
   // 3. Sign.
   const signOutput = await signer.signTokenOperation(tokenOperation);
 
-  // 4. Fill in the signed randomness and signatures.
+  // 4. Fill in the signed randomness.
   const signedFinalizationData = buildSignedFinalizationData(withdrawOps, tokenOperation, signOutput);
 
   // 5. Prove and send.
   const capsules = [
     seedCapsule,
-    buildStrictModeCapsule(contract.address),
-    ...(await buildNoteSignatureCapsules(contract.address, collected, signOutput.signatures)),
     ...(await buildRecoveryChunkCapsules(contract.address, buildRecoveryData(withdrawOps, signedFinalizationData))),
   ];
   const realBatchCalls = [

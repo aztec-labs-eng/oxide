@@ -7,15 +7,13 @@ import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
 import type { BlockHash } from '@aztec-labs/stdlib/block';
 import { Capsule } from '@aztec-labs/stdlib/tx';
 
-import type { K1NoteSignature } from '@oxide/oxide-lib/types.js';
-import { TEEMetadata, ZERO_K1_NOTE_SIGNATURE } from '@oxide/oxide-lib/types.js';
+import { packTxSignature } from '@oxide/oxide-lib/da_extractors.js';
+import { TEEMetadata } from '@oxide/oxide-lib/types.js';
 import { type WithdrawalRecoveryData, chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
 import type { RegisteredSignTokenOperationOutput } from './types.js';
 
 const SEED_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::RANDOMNESS_SEED')]);
-const NOTE_SIGNATURE_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::NOTE_SIGNATURE')]);
-const STRICT_MODE_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::STRICT_MODE_CAPSULE_SLOT')]);
 const RECOVERY_CHUNKS_CAPSULE_SLOT = sha256ToField([Buffer.from('OXIDE_TOKEN::RECOVERY_CHUNKS')]);
 const TEE_NOTES_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeNotesCapsuleKey')]);
 const TEE_REQUIRED_NULLIFIERS_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeRequiredNullifiersCapsuleKey')]);
@@ -23,44 +21,10 @@ const TEE_METADATA_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeMetadata
 const TEE_WITHDRAWAL_MESSAGE_HASHES_DA_CAPSULE_KEY = sha256ToField([
   Buffer.from('oxideTeeWithdrawalMessageHashesCapsuleKey'),
 ]);
+const TEE_TX_SIGNATURE_DA_CAPSULE_KEY = sha256ToField([Buffer.from('oxideTeeTxSignatureCapsuleKey')]);
 
 export function buildSeedCapsule(contractAddress: AztecAddress): Capsule {
   return new Capsule(contractAddress, SEED_CAPSULE_SLOT, [Fr.random()]);
-}
-
-export async function buildNoteSignatureCapsule(
-  contractAddress: AztecAddress,
-  noteRandomness: Fr,
-  signature: K1NoteSignature,
-): Promise<Capsule> {
-  const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, noteRandomness]);
-  return new Capsule(contractAddress, slot, [signature.sLo, signature.sHi, signature.rLo, signature.rHi]);
-}
-
-/**
- * The note signature capsules of a send: the TEE signature of each created note, and a zero signature for each squashed
- * transient note. The contract still loads a signature for a transient note, but nothing checks it.
- */
-export function buildNoteSignatureCapsules(
-  contractAddress: AztecAddress,
-  notes: { createdNotes: { randomness: Fr }[]; squashedTransientNotes: { randomness: Fr }[] },
-  signatures: K1NoteSignature[],
-): Promise<Capsule[]> {
-  return Promise.all([
-    ...notes.createdNotes.map((note, i) => buildNoteSignatureCapsule(contractAddress, note.randomness, signatures[i])),
-    ...notes.squashedTransientNotes.map(note =>
-      buildNoteSignatureCapsule(contractAddress, note.randomness, ZERO_K1_NOTE_SIGNATURE),
-    ),
-  ]);
-}
-
-/**
- * Strict-mode capsule: when present, the contract aborts if a per-note signature capsule is missing instead of
- * silently substituting zeros. Attach this on tx submission so a misconfigured TEE flow fails loudly; omit it on the
- * pre-submit simulate that we use to collect offchain effects (signatures aren't known yet).
- */
-export function buildStrictModeCapsule(contractAddress: AztecAddress): Capsule {
-  return new Capsule(contractAddress, STRICT_MODE_CAPSULE_SLOT, [Fr.ONE]);
 }
 
 /**
@@ -109,6 +73,11 @@ export function buildTeeMetadataCapsule(contractAddress: AztecAddress, metadata:
   return new Capsule(contractAddress, TEE_METADATA_DA_CAPSULE_KEY, metadata.toFields());
 }
 
+/** The LMS signature of the tx, packed as the token emits it. */
+export function buildTeeTxSignatureCapsule(contractAddress: AztecAddress, txSignature: Buffer): Capsule {
+  return new Capsule(contractAddress, TEE_TX_SIGNATURE_DA_CAPSULE_KEY, packTxSignature(txSignature));
+}
+
 export function buildTeeWithdrawalMessageHashesCapsule(
   contractAddress: AztecAddress,
   withdrawalMessageHashes: Fr[],
@@ -119,7 +88,7 @@ export function buildTeeWithdrawalMessageHashesCapsule(
   ]);
 }
 
-/** The capsules of the `publish_da` call: the DA components that the TEE signed, and its metadata. */
+/** The capsules of the `publish_da` call: the DA components that the TEE signed, its metadata and its signature. */
 export function buildPublishDaCapsules(
   contractAddress: AztecAddress,
   signOutput: RegisteredSignTokenOperationOutput,
@@ -133,5 +102,6 @@ export function buildPublishDaCapsules(
       TEEMetadata.fromPublicKey(signOutput.publicKey, anchorBlockHash, new Fr(signOutput.registrationLeafIndex)),
     ),
     buildTeeWithdrawalMessageHashesCapsule(contractAddress, signOutput.withdrawalMessageHashes),
+    buildTeeTxSignatureCapsule(contractAddress, signOutput.txSignature),
   ];
 }
