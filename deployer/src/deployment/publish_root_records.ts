@@ -32,6 +32,7 @@ import { s3Store } from '../lib/unit_record.js';
 import { liveDeploymentProof, recordedDeploymentProof, unitResource } from '../lib/unit_result.js';
 import { rootSelection } from './prepare_root_inputs.js';
 import { readRootState, requireRootResult, unitResult } from './root_result.js';
+import { requireRootWorkspace } from './root_workspace.js';
 
 // publish_root_records ROOT_INPUTS_JSON ROOT_PLAN_JSON OUTPUT_DIR RELEASES_BUCKET: publishes the record
 // of each unit of a deployment from the completed result of its root, and writes the references to
@@ -49,6 +50,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
   const plan = readJson(planFile, 'root plan') as unknown as Plan;
   const { name: environment, chain } = deployEnvironment();
   requireValue(inputs.environment === environment, 'the root inputs belong to another environment');
+  requireRootWorkspace(environment, inputs.workspace);
   const sourceCommit = cleanCommit();
   requireValue(inputs.sourceCommit === sourceCommit, 'the root inputs were prepared from another source commit');
   requireValue(
