@@ -24,8 +24,6 @@ Each unit gets the default ID of the unit tag: `bfc-<tag>`, `brg-<key>-<tag>`, `
 
 A change to a value that is fixed for an ID stops the run with the error that the value is fixed for the ID (see [Changing a deployment](changing-a-deployment.md)). For example, a new PCR0 or new Portal code does this. Then the environment needs a new tag, and `bridges/current.json` names the new deployment after the next night. The earlier fleet keeps its AWS resources until you remove them.
 
-A new tag does not yet replace the bridges of the earlier tag in the root state. The Portal module has no mixer, so the plan reports a conflict on each Portal role and on the bridge roles that read it, and the run stops before it signs. Until the root can replace those roles, remove them from the state of the environment before the run with the new tag.
-
 ## Notices
 
 When a run fails, the workflow sends a notice to the Oxide alerts channel through the repository secret `OXIDE_ALERTS_SLACK_WEBHOOK_URL`.
