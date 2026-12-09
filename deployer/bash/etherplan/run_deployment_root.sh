@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Plan or apply the Etherplan root of an environment (etherplan/deployment). The environment gives the workspace
-# and backend scope, so its current units share one state, one journal and one writer lock.
+# Plan or apply the deployment root. The workspace selects its state, journal and writer lock.
+# The target environment selects the AWS backend resources.
 # INPUTS_JSON is the evidence file of prepare_root_inputs: it names the variable file of the root and the owner.
 # The deployer deploys each contract. The Portal owner signs the calls of the role portalOwner. Etherplan pins the
 # address of the role in the plan, and it signs nothing with a key that has another address.
@@ -21,7 +21,13 @@ environment=$2
 [[ -f $3 ]] || { echo "Missing root inputs: $3" >&2; exit 2; }
 inputs=$(realpath "$3")
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
-workspace=$environment
+workspace=$(node deployer/dist/cli.js root_workspace "$environment")
+if [[ $workspace != "$environment" ]] || jq -e 'has("workspace")' "$inputs" >/dev/null; then
+  [[ $(jq -er .workspace "$inputs") == "$workspace" ]] || {
+    echo "The root inputs belong to another deployment workspace" >&2
+    exit 2
+  }
+fi
 
 [[ -z ${TARGET_ENVIRONMENT:-} || $TARGET_ENVIRONMENT == "$environment" ]] || {
   echo "TARGET_ENVIRONMENT $TARGET_ENVIRONMENT differs from $environment" >&2

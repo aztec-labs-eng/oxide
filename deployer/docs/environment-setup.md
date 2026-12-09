@@ -52,6 +52,7 @@ environment's facts from this file.
   },
   "ciAllowedRefs": ["refs/heads/main"],           // optional: refs CI may deploy from
   "sharedSeeds": false,                           // optional: an ID <seed name>-<label> reads <seed name>.json (see below)
+  "nightly": { "branch": "main", "unitTag": "globals", "bridges": ["dai"] }, // optional: deploy every night (see Nightly deployment)
   "teeFleet": {                                   // optional: the fleets' host shape
     "instanceType": "m6i.xlarge",                 // default m6i.xlarge
     "hosts": 1,                                   // default 1

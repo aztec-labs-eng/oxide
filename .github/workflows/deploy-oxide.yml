@@ -224,6 +224,11 @@ jobs:
           install-mode: full
       - name: Build deployment tools
         run: corepack yarn deploy:build
+      - name: Select deployment workspace
+        run: |
+          set -euo pipefail
+          workspace=$(node deployer/dist/cli.js root_workspace "$TARGET_ENVIRONMENT")
+          echo "ROOT_WORKSPACE=$workspace" >> "$GITHUB_ENV"
       - name: Load deployment settings
         run: |
           node deployer/dist/cli.js load_aws_params --github-env RELEASE_BUCKET PORTAL_OWNER \
@@ -265,7 +270,7 @@ jobs:
       - name: Plan, recheck L2 evidence and apply the root
         run: |
           set -euo pipefail
-          workspace=$TARGET_ENVIRONMENT
+          workspace=$ROOT_WORKSPACE
           corepack yarn deploy run_deployment_root plan "$TARGET_ENVIRONMENT" "$ROOT_OUTPUT_DIR/inputs.json"
           cp "etherplan/deployment/.etherplan/$workspace/plan.json" "$ROOT_OUTPUT_DIR/deployment-plan.json"
           # A saved plan can outlive an L2 checkpoint. Recheck the live token instances and locks before signing it.
@@ -288,7 +293,7 @@ jobs:
           name: deployment-root-${{ inputs.deployment_id || format('dep-{0}', inputs.unit_tag) }}-${{ github.run_id }}
           path: |
             ${{ env.ROOT_OUTPUT_DIR }}
-            etherplan/deployment/.etherplan/${{ inputs.environment }}/plan.json
+            etherplan/deployment/.etherplan/${{ env.ROOT_WORKSPACE }}/plan.json
           include-hidden-files: true
           if-no-files-found: ignore
 
