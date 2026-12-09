@@ -3,13 +3,16 @@ import path from 'node:path';
 
 import { output, readJson, requireValue, root, stringField } from '../lib/commands.js';
 import type { UnitResult } from '../lib/unit_result.js';
+import { rootWorkspace } from './root_workspace.js';
 
 // The state of the deployment root in its backend: the scope that run_deployment_root gives to Etherplan.
 function rootBackend(environment: string, chain: Plan['chain']) {
-  const backendFile = output('bash', [
+  const backendFile = output('env', [
+    `TARGET_ENVIRONMENT=${environment}`,
+    'bash',
     path.join(root, 'deployer/bash/etherplan/etherplan_backend_config.sh'),
     'deployment',
-    environment,
+    rootWorkspace(environment),
   ]);
   requireValue(backendFile, 'the deployment root needs an Etherplan backend');
   const config = readJson(backendFile, 'Etherplan backend config');

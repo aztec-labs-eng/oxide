@@ -119,6 +119,15 @@ export function sharedSeeds(name: unknown): boolean {
   return optionalBoolean(environmentFacts(environment).sharedSeeds, `${environment} sharedSeeds`);
 }
 
+// Whether the deployment root uses one workspace per deployment ID. It reads only the profile.
+export function splitDeploymentWorkspaces(name: unknown): boolean {
+  const environment = stringField(name, 'environment', environmentName);
+  return optionalBoolean(
+    environmentFacts(environment).splitDeploymentWorkspaces,
+    `${environment} splitDeploymentWorkspaces`,
+  );
+}
+
 // Minimums match the releases root's validations; an unknown field is refused rather than silently defaulted.
 const teeFleetCounts = { hosts: 1, maxHosts: 1, enclaveCpuCount: 2, enclaveMemoryMiB: 512 } as const;
 

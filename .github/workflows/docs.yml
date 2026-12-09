@@ -1,0 +1,106 @@
+name: docs
+
+# Build the site on docs PRs and publish from main. The infrastructure is in aztec-labs-eng/iac PRs 96 and 97.
+# Set DOCS_ROLE_ARN to the IaC role ARN and DOCS_DISTRIBUTION_ID to the cloudfront_distribution_id output.
+
+on:
+  pull_request:
+    paths:
+      - "docs/**"
+      - ".github/workflows/docs.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Install
+        run: yarn install --immutable
+
+      - name: Build
+        run: yarn build
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-dist
+          path: docs/.vitepress/dist
+          retention-days: 7
+
+  deploy:
+    name: deploy
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # OIDC token to assume the docs deploy role
+      contents: read
+    concurrency:
+      group: docs-deploy
+      cancel-in-progress: false
+    env:
+      DOCS_BUCKET: oxide.aztec-labs.com
+      DOCS_ROLE_ARN: ${{ vars.DOCS_ROLE_ARN }}
+      DISTRIBUTION_ID: ${{ vars.DOCS_DISTRIBUTION_ID }}
+    steps:
+      - name: Check deployment variables
+        run: |
+          if [ -z "$DOCS_ROLE_ARN" ]; then
+            echo "::error::DOCS_ROLE_ARN repository variable is not set"
+            exit 1
+          fi
+          if [ -z "$DISTRIBUTION_ID" ]; then
+            echo "::error::DOCS_DISTRIBUTION_ID repository variable is not set"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs-dist
+          path: dist
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          aws-region: eu-west-2
+          role-to-assume: ${{ env.DOCS_ROLE_ARN }}
+
+      # Hashed assets first so new HTML never references a missing file, then HTML and the rest with a short cache,
+      # then prune stale hashed assets.
+      - name: Sync to S3
+        run: |
+          set -euo pipefail
+          aws s3 sync dist/assets "s3://${DOCS_BUCKET}/assets" \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 sync dist "s3://${DOCS_BUCKET}" --exclude "assets/*" --delete \
+            --cache-control "public, max-age=300"
+          aws s3 sync dist/assets "s3://${DOCS_BUCKET}/assets" --delete \
+            --cache-control "public, max-age=31536000, immutable"
+
+      - name: Invalidate CloudFront
+        run: aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*"
