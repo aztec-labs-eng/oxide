@@ -44,6 +44,7 @@ import {
   rootSelection,
 } from './prepare_root_inputs.js';
 import { readRootState } from './root_result.js';
+import { requireRootWorkspace, rootWorkspace } from './root_workspace.js';
 
 const zeroHash = `0x${'00'.repeat(32)}`;
 // The first account of the default Anvil mnemonic. A local Anvil chain funds it.
@@ -143,6 +144,8 @@ export async function predictRootBindings(selectionValue: unknown, bucket: strin
     const seedSha256 = deploymentSeedSha256(document);
     const previous = readCurrent(store, bridgeUnit, id);
     if (previous) {
+      if (rootWorkspace(selected.environment) !== selected.environment)
+        requireRootWorkspace(selected.environment, previous.record.workspace);
       requireValue(
         previous.record.seed.sha256 === seedSha256 &&
           previous.record.portal.toLowerCase() === predicted.portal.toLowerCase() &&
