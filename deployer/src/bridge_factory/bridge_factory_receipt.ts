@@ -2,6 +2,7 @@ import type { StateResource } from 'etherplan';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { receiptWorkspaceMatches } from '../deployment/root_workspace.js';
 import {
   cleanCommit,
   hex40,
@@ -54,6 +55,7 @@ const decimal = /^(0|[1-9][0-9]*)$/;
 // contracts constructed into them. The registry holds one enclave measurement, so a new enclave needs a new factory.
 export type BridgeFactoryBody = {
   workspace: string;
+  deploymentId?: string;
   sourceCommit: string;
   seed: CatalogRef;
   l1ChainId: number;
@@ -88,9 +90,9 @@ export type BridgeFactoryBody = {
 
 export type BridgeFactoryRecord = UnitRecord<BridgeFactoryBody>;
 
-// Every value except the run evidence (workspace, sourceCommit) and the lists of the L2 contracts is fixed for the
-// life of a bridge factory ID. The list names the body fields, so a candidate's envelope fields, such as its stage,
-// stay out of the anchor.
+// Every value except the run evidence (workspace, deploymentId, sourceCommit) and the lists of the L2 contracts is
+// fixed for the life of a bridge factory ID. The list names the body fields, so a candidate's envelope fields, such as
+// its stage, stay out of the anchor.
 const fixedFields = [
   'seed',
   'l1ChainId',
@@ -123,8 +125,9 @@ export function parseBridgeFactoryBody(value: unknown, environment: string, id: 
   const r = record(value, 'bridge factory receipt');
   requireValue(Number.isSafeInteger(r.l1ChainId) && (r.l1ChainId as number) > 0, 'invalid L1 chain ID');
   const workspace = stringField(r.workspace, 'workspace', /^[a-z0-9_-]+$/);
+  const deploymentId = r.deploymentId === undefined ? undefined : parseUnitId('entry', r.deploymentId, 'deploymentId');
   requireValue(
-    workspace === environment || workspace === `${environment}__${id}`,
+    receiptWorkspaceMatches(workspace, environment, id, deploymentId),
     'bridge factory workspace differs from its identity',
   );
   const seed = parseCatalogRef(r.seed, environment, bridgeFactorySeedDirectory(id));
@@ -135,6 +138,7 @@ export function parseBridgeFactoryBody(value: unknown, environment: string, id: 
   const hostRelease = parseCatalogRef(r.hostRelease, environment, 'deployments/host/');
   return {
     workspace,
+    ...(deploymentId === undefined ? {} : { deploymentId }),
     sourceCommit: stringField(r.sourceCommit, 'sourceCommit', hex40),
     seed,
     l1ChainId: r.l1ChainId as number,
@@ -269,7 +273,8 @@ export function bridgeFactoryFacts(input: {
     stage: 'verified',
     environment,
     bridgeFactoryId,
-    workspace: environment,
+    workspace: evidence.workspace ?? environment,
+    ...(evidence.deploymentId === undefined ? {} : { deploymentId: evidence.deploymentId }),
     sourceCommit: input.sourceCommit,
     seed: input.seed,
     l1ChainId: input.chainId,
