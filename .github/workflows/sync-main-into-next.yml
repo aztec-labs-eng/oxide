@@ -1,6 +1,6 @@
 name: Sync main into next
 
-# Every night before the nightly deployment (02:00 UTC), merges main into next through a PR, and merges the PR when CI
+# Every night before the nightly deployment (01:00 UTC), merges main into next through a PR, and merges the PR when CI
 # passes. The PR must merge with a merge commit: a squash or a rebase drops the main parent, and the next sync then
 # shows again the conflicts that this one resolved.
 #
