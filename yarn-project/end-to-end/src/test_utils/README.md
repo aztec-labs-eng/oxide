@@ -40,7 +40,7 @@ The Portal pays a withdrawal or a refund to an executor contract and then calls 
 3. **Keep knobs standalone.** A knob, for example an L1 gas setting, is a function in one module for its concern. A new scenario adds a row. It does not change a fixture.
 4. **Add a helper only with a caller.** This applies to helpers, options and parameters. A specialized call stays in the test, for example a snapshot read.
 5. **Add scenarios as rows.** Use `it.each` rows on one fixture. The rows run in order, and each row measures its own balance changes.
-6. **Register each suite file in CI.** A new `*.test.ts` file needs an entry in the matrix of `.github/workflows/ci-e2e.yml` and in `REQUIRED` of `.github/workflows/ci-required.yml`. The Ratchet step checks that the files and the two lists agree.
+6. **Add a suite file.** CI3 finds and runs each test file.
 7. **Size the shards.** Each suite file is one CI shard, and it starts its own rollup (about 19 s).
    - If a shard is almost as long as the slowest shard, split it. Put the body in `<suite>/suite.ts` and add thin shard files.
-   - If small files repeat one setup, fold them into one matrix file.
+   - If small files repeat one setup, fold them into one suite file.
