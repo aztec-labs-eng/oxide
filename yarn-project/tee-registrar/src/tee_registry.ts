@@ -43,7 +43,7 @@ const NitroValidatorAbi = parseAbi([
   'function verifiedAttestationLeaf(bytes32) view returns (bytes32)',
 ]);
 const TeeAddedEvent = parseAbiItem(
-  'event TEEAdded(bytes32 indexed teeId, bytes lmsKey, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)',
+  'event TEEAdded(bytes32 indexed teeId, bytes lmsKey, bytes32 encKeyHash, bytes32 messageKey, uint256 index)',
 );
 const ZERO32 = `0x${'00'.repeat(32)}`;
 
@@ -142,15 +142,9 @@ export class TeeRegistryAdapter implements RegistryPort {
 
   /** The keys the registry holds for this TEE id. The registry accepts one PCR0, so it needs no PCR0. */
   async getBinding(teeId: string): Promise<RegistryBinding | undefined> {
-    const [lmsKey, encPubKeyX, encPubKeyY] = (await this.read('$teeKeys', [teeId])) as readonly [Hex, Hex, Hex];
+    const [lmsKey, encKeyHash] = (await this.read('$teeKeys', [teeId])) as readonly [Hex, Hex];
     if (lmsKey === '0x') return undefined;
-    return {
-      keys: {
-        publicKey: TeePublicKey.fromString(lmsKey),
-        encPubKeyX: Buffer32.fromString(encPubKeyX),
-        encPubKeyY: Buffer32.fromString(encPubKeyY),
-      },
-    };
+    return { keys: { publicKey: TeePublicKey.fromString(lmsKey), encKeyHash: Buffer32.fromString(encKeyHash) } };
   }
 
   async stageAttestation(attestation: AttestationData): Promise<void> {
@@ -204,13 +198,7 @@ export class TeeRegistryAdapter implements RegistryPort {
     const data = encodeFunctionData({
       abi: TeeRegistryAbi,
       functionName: 'registerTee',
-      args: [
-        hex(attestationTbs),
-        hex(signature),
-        u.publicKey.toString(),
-        u.encPubKeyX.toString(),
-        u.encPubKeyY.toString(),
-      ],
+      args: [hex(attestationTbs), hex(signature), u.publicKey.toString(), u.encryptionPublicKey.hash().toString()],
     } as never);
     const request = await this.wallet.prepareTransactionRequest({
       account: this.account,

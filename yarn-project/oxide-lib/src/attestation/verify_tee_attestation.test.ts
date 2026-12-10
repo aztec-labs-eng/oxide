@@ -3,10 +3,9 @@
 // pins the gen script's `user_data` against this package's `computeAttestationUserData` because
 // the wrapper recomputes the preimage from the supplied `UserData` and compares it to the parsed
 // attestation byte-for-byte.
-import { Buffer32 } from '@aztec-labs/foundation/buffer';
-
 import { readFileSync } from 'node:fs';
 
+import { EncryptionPublicKey } from '../encryption.js';
 import { TeePublicKey } from '../tee_lms.js';
 import type { UserData } from './user_data.js';
 import { verifyTeeAttestation } from './verify_tee_attestation.js';
@@ -18,8 +17,7 @@ interface Summary {
   pcr0: string;
   teePublicKey: string;
   teeId: string;
-  encPubKeyX: string;
-  encPubKeyY: string;
+  encryptionPublicKey: string;
   userData: string;
   rootCertHash: string;
   cabundleCount: number;
@@ -37,8 +35,7 @@ function fromHex(s: string): Buffer {
 function summaryUserData(s: Summary): UserData {
   return {
     publicKey: TeePublicKey.fromString(s.teePublicKey),
-    encPubKeyX: Buffer32.fromBuffer(fromHex(s.encPubKeyX)),
-    encPubKeyY: Buffer32.fromBuffer(fromHex(s.encPubKeyY)),
+    encryptionPublicKey: EncryptionPublicKey.fromString(s.encryptionPublicKey),
   };
 }
 
@@ -70,7 +67,10 @@ describe('verifyTeeAttestation', () => {
       verifyTeeAttestation({
         attestationDocument: fixture('attestation.cose'),
         trustedRootCertificates: [fixture('root.der')],
-        userData: { ...summaryUserData(s), encPubKeyX: new Buffer32(Buffer.alloc(32, 0x01)) },
+        userData: {
+          ...summaryUserData(s),
+          encryptionPublicKey: new EncryptionPublicKey(Buffer.alloc(EncryptionPublicKey.SIZE, 0x01)),
+        },
       }),
     ).toThrow(/Nitro user_data does not match expected binding/);
   });

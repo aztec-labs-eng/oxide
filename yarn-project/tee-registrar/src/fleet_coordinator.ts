@@ -214,9 +214,9 @@ export class FleetCoordinator {
     return { owner: state.owner, fence: state.fence };
   }
   private fingerprint(attestation: AttestationData): string {
-    const { publicKey, encPubKeyX, encPubKeyY } = attestation.userData;
+    const { publicKey, encryptionPublicKey } = attestation.userData;
     const hash = createHash('sha256');
-    for (const key of [publicKey.toBuffer(), encPubKeyX.toBuffer(), encPubKeyY.toBuffer()]) {
+    for (const key of [publicKey.toBuffer(), encryptionPublicKey.toBuffer()]) {
       hash.update(key);
     }
     return hash.digest('hex');

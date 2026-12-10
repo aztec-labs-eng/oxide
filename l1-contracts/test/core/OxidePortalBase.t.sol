@@ -61,10 +61,8 @@ abstract contract OxidePortalBase is Test {
 
   uint256 internal constant TEST_TEE_PK = 0xA11;
 
-  bytes32 internal constant TEST_ENC_PUB_KEY_X =
+  bytes32 internal constant TEST_ENC_KEY_HASH =
     bytes32(0xee9569836aa098c9a8cd87b6f27437ab7736022da38902400371a286f0a667f5);
-  bytes32 internal constant TEST_ENC_PUB_KEY_Y =
-    bytes32(0x5d3b9c0e4f7a2bd14e96f8c7a25b3df9e8c0a162b574d3f80a91cb3a78e6f124);
   bytes internal constant TEST_TEE_PCR0 =
     hex"0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30";
 
@@ -196,20 +194,16 @@ abstract contract OxidePortalBase is Test {
 
   function _registerSigner() internal {
     bytes memory lmsKey = LmsTestSigner.publicKey(TEST_TEE_PK);
-    bytes32 userData = _registrationUserData(lmsKey, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y);
+    bytes32 userData = _registrationUserData(lmsKey, TEST_ENC_KEY_HASH);
 
     bytes memory attestationTbs = bytes.concat(TEST_TEE_PCR0, abi.encodePacked(userData));
 
     nitroValidator.setRegistrationPtrs(uint64(block.timestamp * 1000), 0, 48);
-    teeRegistry.registerTee(attestationTbs, hex"1234", lmsKey, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y);
+    teeRegistry.registerTee(attestationTbs, hex"1234", lmsKey, TEST_ENC_KEY_HASH);
   }
 
-  function _registrationUserData(bytes memory _lmsKey, bytes32 _encPubKeyX, bytes32 _encPubKeyY)
-    internal
-    pure
-    returns (bytes32)
-  {
-    return sha256(abi.encodePacked(bytes12("oxide-tee/v2"), _lmsKey, _encPubKeyX, _encPubKeyY));
+  function _registrationUserData(bytes memory _lmsKey, bytes32 _encKeyHash) internal pure returns (bytes32) {
+    return sha256(abi.encodePacked(bytes12("oxide-tee/v2"), _lmsKey, _encKeyHash));
   }
 
   function _setCheckpoint(uint256 _epochNumber) internal {

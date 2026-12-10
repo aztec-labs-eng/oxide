@@ -49,8 +49,7 @@ function makeSigner(keypair: EnclaveEncryptionKeypair): PinnedEnclave {
     attestation: Buffer.from('stub-attestation'),
     userData: {
       publicKey: new TeePublicKey(Buffer.alloc(16), Buffer.alloc(24)),
-      encPubKeyX: keypair.publicKey.x,
-      encPubKeyY: keypair.publicKey.y,
+      encryptionPublicKey: keypair.publicKey,
     },
   };
   return new PinnedEnclave(

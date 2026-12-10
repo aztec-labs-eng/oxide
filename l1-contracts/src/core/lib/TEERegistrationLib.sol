@@ -37,8 +37,7 @@ library TEERegistrationLib {
 
   struct TEEKeys {
     bytes lmsKey;
-    bytes32 encPubKeyX;
-    bytes32 encPubKeyY;
+    bytes32 encKeyHash;
   }
 
   event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
@@ -135,7 +134,7 @@ library TEERegistrationLib {
   }
 
   function _userDataDigest(TEEKeys memory _keys) private pure returns (bytes32) {
-    return sha256(abi.encodePacked(ATTESTATION_USER_DATA_DOMAIN, _keys.lmsKey, _keys.encPubKeyX, _keys.encPubKeyY));
+    return sha256(abi.encodePacked(ATTESTATION_USER_DATA_DOMAIN, _keys.lmsKey, _keys.encKeyHash));
   }
 
   function sliceCalldata(bytes calldata _data, uint256 _start, uint256 _length) internal pure returns (bytes memory) {

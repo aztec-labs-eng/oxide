@@ -1,6 +1,5 @@
-import { Buffer32 } from '@aztec-labs/foundation/buffer';
-
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
+import { EncryptionPublicKey } from '@oxide/oxide-lib/encryption.js';
 import { TeePublicKey } from '@oxide/oxide-lib/tee_lms.js';
 
 import assert from 'node:assert/strict';
@@ -22,12 +21,11 @@ const teeId = `0x${'a'.repeat(64)}`;
 const generation = '11111111-1111-4111-8111-111111111111';
 const keys = {
   publicKey: new TeePublicKey(Buffer.alloc(16, 1), Buffer.alloc(24, 2)),
-  encPubKeyX: new Buffer32(Buffer.alloc(32, 3)),
-  encPubKeyY: new Buffer32(Buffer.alloc(32, 4)),
+  encryptionPublicKey: new EncryptionPublicKey(Buffer.alloc(EncryptionPublicKey.SIZE, 3)),
 };
 const attestation = { attestation: Buffer.alloc(0), userData: keys } as AttestationData;
 const fingerprint = createHash('sha256')
-  .update(Buffer.concat([keys.publicKey.toBuffer(), keys.encPubKeyX.toBuffer(), keys.encPubKeyY.toBuffer()]))
+  .update(Buffer.concat([keys.publicKey.toBuffer(), keys.encryptionPublicKey.toBuffer()]))
   .digest('hex');
 const release = {
   id: 'release-one',
@@ -161,7 +159,10 @@ function fixture(lifecycle: ObservedInstance['lifecycle']) {
         changedEncryption
           ? {
               ...attestation,
-              userData: { ...keys, encPubKeyX: new Buffer32(Buffer.alloc(32, 9)) },
+              userData: {
+                ...keys,
+                encryptionPublicKey: new EncryptionPublicKey(Buffer.alloc(EncryptionPublicKey.SIZE, 9)),
+              },
             }
           : attestation,
       probeSealed: async () => {
@@ -434,7 +435,10 @@ function twoHostFixture() {
       id,
       {
         ...attestation,
-        userData: { ...keys, encPubKeyX: new Buffer32(Buffer.alloc(32, index + 4)) },
+        userData: {
+          ...keys,
+          encryptionPublicKey: new EncryptionPublicKey(Buffer.alloc(EncryptionPublicKey.SIZE, index + 4)),
+        },
       },
     ]),
   );

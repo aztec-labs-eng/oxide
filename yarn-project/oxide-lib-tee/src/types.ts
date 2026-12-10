@@ -34,7 +34,7 @@ import {
   type PasskeyPublicKey,
   type WebAuthnAuth,
 } from './account_address.js';
-import { P256PublicKey } from './encryption.js';
+import { EncryptionPublicKey } from './encryption.js';
 import type { MigrationSignature } from './migration_signature.js';
 import {
   MAX_ACCOUNT_PASSKEYS,
@@ -51,7 +51,7 @@ import {
   TeePublicKey,
 } from './tee_lms.js';
 
-export { P256PublicKey } from './encryption.js';
+export { EncryptionPublicKey } from './encryption.js';
 
 // TODO(alvaro): `schemas.Buffer32` upstream is `z.string().transform(Buffer32.fromString)`. `Buffer32.fromString`
 // reads `this.SIZE`, so zod calling it unbound as `effect.transform(...)` makes `this` the effect
@@ -812,7 +812,7 @@ export class TeeSignedData {
 export interface EnclaveIdentity {
   /** The LMS key that signs all the enclave's operations. Its hash is the TEE id. */
   readonly publicKey: TeePublicKey;
-  readonly encryptionPublicKey: P256PublicKey;
+  readonly encryptionPublicKey: EncryptionPublicKey;
 }
 
 export interface TeeSigner {

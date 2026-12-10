@@ -19,8 +19,7 @@ interface ITeeRegistry {
     bytes calldata _attestationTbs,
     bytes calldata _signature,
     bytes calldata _lmsKey,
-    bytes32 _encPubKeyX,
-    bytes32 _encPubKeyY
+    bytes32 _encKeyHash
   ) external returns (bytes32 key, uint256 index);
 
   function isTeeRegistered(bytes32 _teeId) external view returns (bool);

@@ -1,5 +1,8 @@
+import type { Buffer32 } from '@aztec-labs/foundation/buffer';
+
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import type { UserData } from '@oxide/oxide-lib/attestation/user_data.js';
+import type { TeePublicKey } from '@oxide/oxide-lib/tee_lms.js';
 
 import { type HostRelease, type VerifiedHost, assertRegistrationWindow, registrationDeadline } from './verification.js';
 
@@ -17,8 +20,14 @@ export class L1RegistrationNonceConsumed extends Error {
   }
 }
 
+/** The keys the registry holds for an enclave: its LMS key and the SHA-256 hash of its encryption key. */
+export interface RegistryKeys {
+  publicKey: TeePublicKey;
+  encKeyHash: Buffer32;
+}
+
 export interface RegistryBinding {
-  keys: UserData;
+  keys: RegistryKeys;
 }
 
 export interface RegistryPort {
@@ -95,11 +104,15 @@ export interface RegistrarPorts {
 }
 
 function sameKeys(a: UserData, b: UserData): boolean {
-  return a.publicKey.equals(b.publicKey) && a.encPubKeyX.equals(b.encPubKeyX) && a.encPubKeyY.equals(b.encPubKeyY);
+  return a.publicKey.equals(b.publicKey) && a.encryptionPublicKey.equals(b.encryptionPublicKey);
+}
+
+function bindsKeys(keys: RegistryKeys, userData: UserData): boolean {
+  return keys.publicKey.equals(userData.publicKey) && keys.encKeyHash.equals(userData.encryptionPublicKey.hash());
 }
 
 function assertBinding(binding: RegistryBinding | undefined, host: VerifiedHost): void {
-  if (!binding || !sameKeys(binding.keys, host.attestation.userData)) {
+  if (!binding || !bindsKeys(binding.keys, host.attestation.userData)) {
     throw new Error('TeeRegistry binding differs from the attested enclave keys');
   }
 }

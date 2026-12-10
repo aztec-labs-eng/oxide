@@ -1,17 +1,18 @@
-import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import { describe, expect, it } from '@jest/globals';
+import { KEM_MLKEM1024_P384 as NOBLE_MLKEM1024_P384 } from '@panva/hpke-noble';
+import * as HPKE from 'hpke';
+import { randomBytes } from 'node:crypto';
 
-import { P256PublicKey, generateEncryptionKeypair, openRequest, sealRequest } from './encryption.js';
+import { EncryptionPublicKey, generateEncryptionKeypair, openRequest, sealRequest } from './encryption.js';
 import type { PortalDomain } from './types.js';
 
-describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
+describe('encryption (HPKE MLKEM1024-P384 + AES-256-GCM)', () => {
   it('round-trips request and response plaintexts', async () => {
     const enclave = await generateEncryptionKeypair();
-    expect(enclave.publicKey.x.toBuffer().length).toBe(32);
-    expect(enclave.publicKey.y.toBuffer().length).toBe(32);
+    expect(enclave.publicKey.toBuffer().length).toBe(1665);
 
     const requestPlaintext = Buffer.from('hello enclave', 'utf8');
     const responsePlaintext = Buffer.from('hello client', 'utf8');
@@ -29,7 +30,7 @@ describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
     const enclave = await generateEncryptionKeypair();
     const sealed = await sealRequest(enclave.publicKey, Buffer.from('payload'));
     const tampered = Buffer.from(sealed.wirePayload);
-    // Flip a byte inside the ciphertext (past the 65-byte enc prefix).
+    // Flip a byte inside the ciphertext (past the 1665-byte enc prefix).
     tampered[tampered.length - 1] ^= 0x01;
     await expect(openRequest(enclave, tampered)).rejects.toThrow();
   });
@@ -92,24 +93,13 @@ describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
     ).rejects.toThrow();
   });
 
-  it('round-trips through toSec1Uncompressed / fromSec1Uncompressed', () => {
-    const key = P256PublicKey.fromCoordinates({
-      x: Buffer32.fromBuffer(Buffer.alloc(32, 0xa1)),
-      y: Buffer32.fromBuffer(Buffer.alloc(32, 0xb2)),
-    });
-    const sec1 = key.toSec1Uncompressed();
-    expect(sec1.length).toBe(65);
-    expect(sec1[0]).toBe(0x04);
-    const split = P256PublicKey.fromSec1Uncompressed(sec1);
-    expect(split.x.toBuffer()).toEqual(key.x.toBuffer());
-    expect(split.y.toBuffer()).toEqual(key.y.toBuffer());
+  it('round-trips a key through its hex encoding', async () => {
+    const { publicKey } = await generateEncryptionKeypair();
+    expect(EncryptionPublicKey.fromString(publicKey.toString()).equals(publicKey)).toBe(true);
   });
 
-  it('fromSec1Uncompressed rejects wrong length or prefix', () => {
-    expect(() => P256PublicKey.fromSec1Uncompressed(Buffer.alloc(32))).toThrow(/65-byte/);
-    const bad = Buffer.alloc(65);
-    bad[0] = 0x02;
-    expect(() => P256PublicKey.fromSec1Uncompressed(bad)).toThrow(/prefix 0x04/);
+  it('rejects a key of the wrong length', () => {
+    expect(() => EncryptionPublicKey.fromBuffer(Buffer.alloc(65))).toThrow(/1665 bytes/);
   });
 
   async function randomPortalDomain(): Promise<PortalDomain> {
@@ -121,4 +111,47 @@ describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
       rollupVersion: 1n,
     };
   }
+});
+
+// The enclave uses the runtime's native MLKEM1024-P384 and clients use @noble/post-quantum, so both must implement the
+// same KEM.
+describe('native and @noble/post-quantum MLKEM1024-P384', () => {
+  const native = new HPKE.CipherSuite(HPKE.KEM_MLKEM1024_P384, HPKE.KDF_HKDF_SHA384, HPKE.AEAD_AES_256_GCM);
+  const noble = new HPKE.CipherSuite(NOBLE_MLKEM1024_P384, HPKE.KDF_HKDF_SHA384, HPKE.AEAD_AES_256_GCM);
+  const label = new TextEncoder().encode('cross-check');
+
+  it('derive the same public key from the same seed', async () => {
+    for (let i = 0; i < 4; i++) {
+      const ikm = randomBytes(32);
+      const fromNative = await native.SerializePublicKey((await native.DeriveKeyPair(ikm, false)).publicKey);
+      const fromNoble = await noble.SerializePublicKey((await noble.DeriveKeyPair(ikm, false)).publicKey);
+      expect(Buffer.from(fromNative)).toEqual(Buffer.from(fromNoble));
+    }
+  });
+
+  it('agree on the secret of a @noble/post-quantum encapsulation', async () => {
+    const enclave = await generateEncryptionKeypair();
+    for (let i = 0; i < 4; i++) {
+      const { encapsulatedSecret, ctx } = await noble.SetupSender(
+        await noble.DeserializePublicKey(enclave.publicKey.toBuffer()),
+      );
+      const recipient = await native.SetupRecipient(enclave.privateKey, encapsulatedSecret);
+      expect(Buffer.from(await recipient.Export(label, 32))).toEqual(Buffer.from(await ctx.Export(label, 32)));
+    }
+  });
+
+  it('derive the same secret from a changed ML-KEM ciphertext', async () => {
+    const ikm = randomBytes(32);
+    const nativeKeys = await native.DeriveKeyPair(ikm, false);
+    const nobleKeys = await noble.DeriveKeyPair(ikm, false);
+    const { encapsulatedSecret } = await noble.SetupSender(nobleKeys.publicKey);
+    const changed = Uint8Array.from(encapsulatedSecret);
+    changed[0] ^= 1;
+    // ML-KEM rejects a changed ciphertext implicitly: both sides derive the same pseudorandom secret.
+    for (const enc of [encapsulatedSecret, changed]) {
+      const fromNative = await (await native.SetupRecipient(nativeKeys.privateKey, enc)).Export(label, 32);
+      const fromNoble = await (await noble.SetupRecipient(nobleKeys.privateKey, enc)).Export(label, 32);
+      expect(Buffer.from(fromNative)).toEqual(Buffer.from(fromNoble));
+    }
+  });
 });

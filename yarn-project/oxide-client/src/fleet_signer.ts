@@ -177,13 +177,13 @@ export async function verifyAndPin(
   fetchFn?: typeof fetch,
 ): Promise<PinnedEnclave> {
   const attestation = await fetchUnverifiedAttestation(url, timeouts.attestationMs, undefined, fetchFn);
-  const { publicKey, encPubKeyX, encPubKeyY } = attestation.userData;
+  const { publicKey, encryptionPublicKey } = attestation.userData;
   const teeId = publicKey.teeId();
 
   const portalDomain = await portal.getPortalDomain();
   const teeRegistry = new TeeRegistryContract(portal.client, portalDomain.teeRegistry);
   const { keys, leafIndex } = await teeRegistry.getRegistration(teeId);
-  if (!publicKey.equals(keys.lmsKey) || !encPubKeyX.equals(keys.encPubKeyX) || !encPubKeyY.equals(keys.encPubKeyY)) {
+  if (!publicKey.equals(keys.lmsKey) || !encryptionPublicKey.hash().equals(keys.encKeyHash)) {
     throw new Error(
       `TEE ${teeId} attestation does not match the keys registered on TeeRegistry ${teeRegistry.address}`,
     );

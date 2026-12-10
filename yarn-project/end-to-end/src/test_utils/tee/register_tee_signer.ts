@@ -35,8 +35,7 @@ export async function registerTeeSigner(params: {
 
   const userData = computeAttestationUserData({
     publicKey: signer.publicKey,
-    encPubKeyX: signer.encryptionPublicKey.x,
-    encPubKeyY: signer.encryptionPublicKey.y,
+    encryptionPublicKey: signer.encryptionPublicKey,
   });
   const attestationCose = signCoseAttestation(chain, {
     pcr0,
@@ -59,14 +58,9 @@ export async function registerTeeSigner(params: {
   await teeRegistry.verifyTeeAttestationHash(attestationTbs, staged);
   await teeRegistry.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, staged);
 
-  await teeRegistry.registerTee(
-    attestationTbs,
-    signature,
-    signer.publicKey,
-    signer.encryptionPublicKey.x,
-    signer.encryptionPublicKey.y,
-    { waitForReceipt: true },
-  );
+  await teeRegistry.registerTee(attestationTbs, signature, signer.publicKey, signer.encryptionPublicKey.hash(), {
+    waitForReceipt: true,
+  });
 
   const registration = await teeRegistry.getRegistrationMessage(signer.publicKey.teeId());
 

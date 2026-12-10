@@ -1,5 +1,3 @@
-import { Buffer32 } from '@aztec-labs/foundation/buffer';
-
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { decodeRequest, encodeEncryptedResponse, encodeOkResponse } from '@oxide/oxide-lib/codec.js';
 import { generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
@@ -18,8 +16,7 @@ test('a newly sealed getAttestation proves possession of the attested encryption
     attestation: Buffer.from('test document'),
     userData: {
       publicKey: new TeePublicKey(Buffer.alloc(16, 1), Buffer.alloc(24, 2)),
-      encPubKeyX: keypair.publicKey.x,
-      encPubKeyY: keypair.publicKey.y,
+      encryptionPublicKey: keypair.publicKey,
     },
   };
   const server = createServer(async (req, res) => {
@@ -53,7 +50,7 @@ test('a newly sealed getAttestation proves possession of the attested encryption
     const url = `http://127.0.0.1:${address.port}/rpc`;
     const fetched = await fetchBootAttestation(url);
     await probeSealedAttestation(url, fetched, '0xselected');
-    assert.equal(fetched.userData.encPubKeyX.toString(), keypair.publicKey.x.toString());
+    assert.ok(fetched.userData.encryptionPublicKey.equals(keypair.publicKey));
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
   }

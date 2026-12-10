@@ -11,7 +11,7 @@ import {
   parseInnerResult,
   sealEncryptedRequest,
 } from '@oxide/oxide-lib/codec.js';
-import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
+import type { EncryptionPublicKey } from '@oxide/oxide-lib/encryption.js';
 import type { TeePublicKey } from '@oxide/oxide-lib/tee_lms.js';
 import type {
   EnclaveIdentity,
@@ -79,11 +79,8 @@ export class PinnedEnclave implements RegisteredTeeSigner, EnclaveIdentity {
     return this.publicKey.teeId();
   }
 
-  get encryptionPublicKey(): P256PublicKey {
-    return P256PublicKey.fromCoordinates({
-      x: this.attestation.userData.encPubKeyX,
-      y: this.attestation.userData.encPubKeyY,
-    });
+  get encryptionPublicKey(): EncryptionPublicKey {
+    return this.attestation.userData.encryptionPublicKey;
   }
 
   async signTokenOperation(operation: TokenOperation): Promise<RegisteredSignTokenOperationOutput> {

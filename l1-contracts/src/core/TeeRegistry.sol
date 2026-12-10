@@ -31,9 +31,7 @@ contract TeeRegistry is ITeeRegistry {
 
   bytes32 public immutable override(ITeeRegistry) PCR0_HASH;
 
-  event TEEAdded(
-    bytes32 indexed teeId, bytes lmsKey, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index
-  );
+  event TEEAdded(bytes32 indexed teeId, bytes lmsKey, bytes32 encKeyHash, bytes32 messageKey, uint256 index);
 
   mapping(bytes32 teeId => TEERegistrationLib.TEEKeys keys) public $teeKeys;
 
@@ -101,12 +99,9 @@ contract TeeRegistry is ITeeRegistry {
     bytes calldata _attestationTbs,
     bytes calldata _signature,
     bytes calldata _lmsKey,
-    bytes32 _encPubKeyX,
-    bytes32 _encPubKeyY
+    bytes32 _encKeyHash
   ) external override(ITeeRegistry) returns (bytes32 key, uint256 index) {
-    TEERegistrationLib.TEEKeys memory keys = TEERegistrationLib.TEEKeys({
-      lmsKey: _lmsKey, encPubKeyX: _encPubKeyX, encPubKeyY: _encPubKeyY
-    });
+    TEERegistrationLib.TEEKeys memory keys = TEERegistrationLib.TEEKeys({lmsKey: _lmsKey, encKeyHash: _encKeyHash});
     bytes32 pcr0Hash = TEERegistrationLib.validateAttestation(
       TEE_NITRO_VALIDATOR, TEE_ATTESTATION_MAX_AGE, _attestationTbs, _signature, keys
     );
@@ -133,6 +128,6 @@ contract TeeRegistry is ITeeRegistry {
     );
     $registrationMessages[teeId] = RegistrationMessage({key: key, index: index});
 
-    emit TEEAdded(teeId, _keys.lmsKey, _keys.encPubKeyX, _keys.encPubKeyY, key, index);
+    emit TEEAdded(teeId, _keys.lmsKey, _keys.encKeyHash, key, index);
   }
 }

@@ -26,8 +26,8 @@ import { type ContractWriteResult, type WriteOptions, writeWithGasLimit } from '
 export interface TEEKeys {
   /** The enclave's LMS key. Its hash is the TEE id. */
   lmsKey: TeePublicKey;
-  encPubKeyX: Buffer32;
-  encPubKeyY: Buffer32;
+  /** The SHA-256 hash of the enclave's MLKEM1024-P384 encryption key. */
+  encKeyHash: Buffer32;
 }
 
 export class TeeRegistryContract {
@@ -55,7 +55,7 @@ export class TeeRegistryContract {
   }
 
   async getRegistration(teeId: Buffer32): Promise<{ leafIndex: bigint; keys: TEEKeys }> {
-    const [{ leafIndex }, [lmsKey, encPubKeyX, encPubKeyY]] = await Promise.all([
+    const [{ leafIndex }, [lmsKey, encKeyHash]] = await Promise.all([
       this.getRegistrationMessage(teeId),
       this.registry.read.$teeKeys([teeId.toString() as Hex]),
     ]);
@@ -63,8 +63,7 @@ export class TeeRegistryContract {
       leafIndex,
       keys: {
         lmsKey: TeePublicKey.fromString(lmsKey),
-        encPubKeyX: Buffer32.fromString(encPubKeyX),
-        encPubKeyY: Buffer32.fromString(encPubKeyY),
+        encKeyHash: Buffer32.fromString(encKeyHash),
       },
     };
   }
@@ -127,8 +126,7 @@ export class TeeRegistryContract {
     attestationTbs: Buffer,
     signature: Buffer,
     lmsKey: TeePublicKey,
-    encPubKeyX: Buffer32,
-    encPubKeyY: Buffer32,
+    encKeyHash: Buffer32,
     options: WriteOptions = {},
   ): Promise<ContractWriteResult> {
     return this.write(
@@ -137,8 +135,7 @@ export class TeeRegistryContract {
         `0x${attestationTbs.toString('hex')}`,
         `0x${signature.toString('hex')}`,
         lmsKey.toString(),
-        encPubKeyX.toString() as Hex,
-        encPubKeyY.toString() as Hex,
+        encKeyHash.toString() as Hex,
       ],
       options,
     );

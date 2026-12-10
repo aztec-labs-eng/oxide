@@ -4,7 +4,7 @@ Enclaves are Oxide's second verifier. Each one is an AWS Nitro Enclave that runs
 
 ## What an enclave does
 
-- At boot it makes two keypairs that never leave it: an LMS key (RFC 8554) that it signs with, and a P-256 key that clients seal requests to. The hash of the LMS public key is the enclave's TEE id.
+- At boot it makes two keypairs that never leave it: an LMS key (RFC 8554) that it signs with, and an MLKEM1024-P384 key that clients seal requests to. The hash of the LMS public key is the enclave's TEE id.
 - It answers one plaintext request, `getAttestation`. The reply is a Nitro attestation that binds both public keys to the image measurement (PCR0).
 - It answers five sealed requests: token operations, withdrawal finalization, and the three refunds (frozen notes, frozen deposits, unprocessed deposit).
 - It keeps no state and makes no outbound connections. It does not read L1 or L2. Each request brings the data it needs, with proofs.

@@ -4146,22 +4146,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@hpke/common@npm:^1.10.0":
-  version: 1.10.1
-  resolution: "@hpke/common@npm:1.10.1"
-  checksum: 10c0/9620587336341138d0b98c03f0bdf4fa6390350c378775d6aff6031c77dffed8315c672dd7c04abf1ec753994b047d7f7b87f4c1d706a19c412b2e1756ce986a
-  languageName: node
-  linkType: hard
-
-"@hpke/core@npm:^1.9.0":
-  version: 1.9.0
-  resolution: "@hpke/core@npm:1.9.0"
-  dependencies:
-    "@hpke/common": "npm:^1.10.0"
-  checksum: 10c0/184d8c6a0e72e25362a8e5d559349cacf20f161df12ff31cbcdaf32b1a5ad08ebf4e44c512c52212e22c634449b7689a716b1753a565003a70a7cb430c7a1c76
-  languageName: node
-  linkType: hard
-
 "@humanfs/core@npm:^0.19.2":
   version: 0.19.2
   resolution: "@humanfs/core@npm:0.19.2"
@@ -5365,6 +5349,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@noble/ciphers@npm:2.4.0":
+  version: 2.4.0
+  resolution: "@noble/ciphers@npm:2.4.0"
+  checksum: 10c0/f8c0cfec0c96554a379385e0a851e4f4eb3ceb1ac645885d8f94f6e75b8d56233e4a434413cb2bf37ec08960cc05dad1ddf98d25311e990ea6505c56a1c1ca95
+  languageName: node
+  linkType: hard
+
 "@noble/ciphers@npm:^0.6.0":
   version: 0.6.0
   resolution: "@noble/ciphers@npm:0.6.0"
@@ -5376,6 +5367,13 @@ __metadata:
   version: 1.3.0
   resolution: "@noble/ciphers@npm:1.3.0"
   checksum: 10c0/3ba6da645ce45e2f35e3b2e5c87ceba86b21dfa62b9466ede9edfb397f8116dae284f06652c0cd81d99445a2262b606632e868103d54ecc99fd946ae1af8cd37
+  languageName: node
+  linkType: hard
+
+"@noble/ciphers@npm:^2.4.0":
+  version: 2.5.0
+  resolution: "@noble/ciphers@npm:2.5.0"
+  checksum: 10c0/8c35b67c70275ec2ce9fdf74c6c3272d85a1ccd99cb28f2e0298762666864f881aa60c183b1d4fa8a5e8cbf7d63a4daa25cbf6f5ba0d04a666ae42879242265f
   languageName: node
   linkType: hard
 
@@ -5394,6 +5392,15 @@ __metadata:
   dependencies:
     "@noble/hashes": "npm:1.8.0"
   checksum: 10c0/39c84dbfecdca80cfde2ecea4b06ef2ec1255a4df40158d22491d1400057a283f57b2b26c8b1331006e6e061db791f31d47764961c239437032e2f45e8888c1e
+  languageName: node
+  linkType: hard
+
+"@noble/curves@npm:2.4.0":
+  version: 2.4.0
+  resolution: "@noble/curves@npm:2.4.0"
+  dependencies:
+    "@noble/hashes": "npm:2.4.0"
+  checksum: 10c0/b60b737f65cc4e128dd94fea467df1ed73c5c0c089ef1bdb61614a0897db1fa7151d7f95bb7205854a9030d3f80a879e00f3bb74990befde061184ae43dfaec6
   languageName: node
   linkType: hard
 
@@ -5421,6 +5428,15 @@ __metadata:
   dependencies:
     "@noble/hashes": "npm:1.8.0"
   checksum: 10c0/150014751ebe8ca06a8654ca2525108452ea9ee0be23430332769f06808cddabfe84f248b6dbf836916bc869c27c2092957eec62c7506d68a1ed0a624017c2a3
+  languageName: node
+  linkType: hard
+
+"@noble/curves@npm:^2.4.0":
+  version: 2.5.0
+  resolution: "@noble/curves@npm:2.5.0"
+  dependencies:
+    "@noble/hashes": "npm:2.5.0"
+  checksum: 10c0/40d4349f301e8bb9c776c7fa2a4fdf585d24c1e06042a0c2ef5f30ce8f93b0b19d80b53f9db44a8aa6a1a6da643d589aabc5785cc640cb090c5d24bacea78d0c
   languageName: node
   linkType: hard
 
@@ -5456,6 +5472,31 @@ __metadata:
   version: 2.2.0
   resolution: "@noble/hashes@npm:2.2.0"
   checksum: 10c0/cad8630c504d6b9271984f685cd0af9101b40988fc2dfbe17ccdf068a9941f95cc5c9957d89e9ca4b7ca94c15cb35f93510c5d53a09fbcc83ee503b93d0a1034
+  languageName: node
+  linkType: hard
+
+"@noble/hashes@npm:2.4.0":
+  version: 2.4.0
+  resolution: "@noble/hashes@npm:2.4.0"
+  checksum: 10c0/f5820a38c52886073a69722a030688ad188bbacb822d01554545371259961c2b916266c57c013c2ce5a0d78aec977142fc68fd2a79be4c97b0644fcee9bb35f6
+  languageName: node
+  linkType: hard
+
+"@noble/hashes@npm:2.5.0, @noble/hashes@npm:^2.4.0":
+  version: 2.5.0
+  resolution: "@noble/hashes@npm:2.5.0"
+  checksum: 10c0/107dc0923367948e8ef08a61c1c86c60577ad355e6a551602c65cc63bbbc394c8be99ceb9d9615d4a2b4d990696df04ef7def58340ed64cef4e1357091ffb150
+  languageName: node
+  linkType: hard
+
+"@noble/post-quantum@npm:^0.7.1":
+  version: 0.7.1
+  resolution: "@noble/post-quantum@npm:0.7.1"
+  dependencies:
+    "@noble/ciphers": "npm:2.4.0"
+    "@noble/curves": "npm:2.4.0"
+    "@noble/hashes": "npm:2.4.0"
+  checksum: 10c0/8e9014875a0e3b20b6d0f513f3f721d09a3f8c143765f241036b04b1fa003deca82558efd4021e776b178635373a98609588d0ff395579c082da5b2debec17ea
   languageName: node
   linkType: hard
 
@@ -5898,8 +5939,8 @@ __metadata:
     "@aztec-labs/constants": "npm:6.0.0"
     "@aztec-labs/foundation": "npm:6.0.0"
     "@aztec-labs/stdlib": "npm:6.0.0"
-    "@hpke/core": "npm:^1.9.0"
     "@types/node": "npm:^22.15.17"
+    hpke: "npm:^1.1.10"
     typescript: "npm:^5.3.3"
     zod: "npm:^4.0.0"
   languageName: unknown
@@ -5914,13 +5955,14 @@ __metadata:
     "@aztec-labs/constants": "npm:6.0.0"
     "@aztec-labs/foundation": "npm:6.0.0"
     "@aztec-labs/stdlib": "npm:6.0.0"
-    "@hpke/core": "npm:^1.9.0"
     "@jest/globals": "npm:^30.0.0"
     "@oxide/oxide-lib-tee": "workspace:^"
+    "@panva/hpke-noble": "npm:^1.1.9"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"
     "@types/jest": "npm:^30.0.0"
     "@types/node": "npm:^22.15.17"
+    hpke: "npm:^1.1.10"
     jest: "npm:^30.0.0"
     typescript: "npm:^5.3.3"
     zod: "npm:^4.0.0"
@@ -6098,6 +6140,20 @@ __metadata:
   version: 0.0.12
   resolution: "@package-json/types@npm:0.0.12"
   checksum: 10c0/d9bba086efe7b9901f02f1cff7a68ab23269aeddfb7ee92a16930e219f705bfc188b9fec2dd47265033dbda45ed1514d8a46f46363f38f1ad56bc993754126da
+  languageName: node
+  linkType: hard
+
+"@panva/hpke-noble@npm:^1.1.9":
+  version: 1.1.9
+  resolution: "@panva/hpke-noble@npm:1.1.9"
+  dependencies:
+    "@noble/ciphers": "npm:^2.4.0"
+    "@noble/curves": "npm:^2.4.0"
+    "@noble/hashes": "npm:^2.4.0"
+    "@noble/post-quantum": "npm:^0.7.1"
+  peerDependencies:
+    hpke: ^1.0.0
+  checksum: 10c0/28e5c413015773289e8714ac434739fe8413b14bbe87aedaf95a2367891be093e16d9df26959289d380f40b45e25a52ee194d427d106c54d51023aca6fb09e82
   languageName: node
   linkType: hard
 
@@ -10710,6 +10766,13 @@ __metadata:
     minimalistic-assert: "npm:^1.0.0"
     minimalistic-crypto-utils: "npm:^1.0.1"
   checksum: 10c0/f3d9ba31b40257a573f162176ac5930109816036c59a09f901eb2ffd7e5e705c6832bedfff507957125f2086a0ab8f853c0df225642a88bf1fcaea945f20600d
+  languageName: node
+  linkType: hard
+
+"hpke@npm:^1.1.10":
+  version: 1.1.10
+  resolution: "hpke@npm:1.1.10"
+  checksum: 10c0/e07f2abd077b374e7882ce27d520093f201b95acd806d4797b621f3168eab20c1b2def8d9f2381489a139239f0391448c74c10aa63797d154713c910f15d98c1
   languageName: node
   linkType: hard
 

@@ -2,6 +2,7 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
+import { EncryptionPublicKey } from '@oxide/oxide-lib/encryption.js';
 import { TeePublicKey } from '@oxide/oxide-lib/tee_lms.js';
 
 import assert from 'node:assert/strict';
@@ -73,8 +74,7 @@ const hostAttestation: AttestationData = {
   attestation,
   userData: {
     publicKey: new TeePublicKey(Buffer.alloc(16, 1), Buffer.alloc(24, 2)),
-    encPubKeyX: key(3),
-    encPubKeyY: key(4),
+    encryptionPublicKey: new EncryptionPublicKey(Buffer.alloc(EncryptionPublicKey.SIZE, 3)),
   },
 };
 const signed = await account.signTransaction({
@@ -92,7 +92,7 @@ const teeId = hostAttestation.userData.publicKey.teeId().toString() as Hex;
 
 function successfulReceipt(): TransactionReceipt {
   const event = parseAbiItem(
-    'event TEEAdded(bytes32 indexed teeId, bytes lmsKey, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)',
+    'event TEEAdded(bytes32 indexed teeId, bytes lmsKey, bytes32 encKeyHash, bytes32 messageKey, uint256 index)',
   );
   return {
     status: 'success',
@@ -101,8 +101,13 @@ function successfulReceipt(): TransactionReceipt {
         address,
         topics: encodeEventTopics({ abi: [event], eventName: 'TEEAdded', args: { teeId } }),
         data: encodeAbiParameters(
-          [{ type: 'bytes' }, { type: 'bytes32' }, { type: 'bytes32' }, { type: 'bytes32' }, { type: 'uint256' }],
-          [hostAttestation.userData.publicKey.toString(), key(3).toString(), key(4).toString(), key(5).toString(), 7n],
+          [{ type: 'bytes' }, { type: 'bytes32' }, { type: 'bytes32' }, { type: 'uint256' }],
+          [
+            hostAttestation.userData.publicKey.toString(),
+            hostAttestation.userData.encryptionPublicKey.hash().toString(),
+            key(5).toString(),
+            7n,
+          ],
         ),
       },
     ],

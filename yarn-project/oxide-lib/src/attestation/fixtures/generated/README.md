@@ -21,11 +21,11 @@ node dest/src/test_utils/tee/gen_test_attestation.js \
 exercises the `verifyTeeCACert` staging path. Keep in sync with whatever the test loops over
 (`cabundleCount` is recorded in `summary.json` and read back by the test).
 
-The LMS signing key (`teePublicKey`), P-256 encryption key (`encPubKeyX/Y`), and PCR0 default to
-fresh values on each run; pass `--publicKey`/`--encPubKeyX`/`--encPubKeyY`/`--pcr0` to
+The LMS signing key (`teePublicKey`), MLKEM1024-P384 encryption key (`encryptionPublicKey`), and PCR0 default
+to fresh values on each run; pass `--publicKey`/`--encryptionPublicKey`/`--pcr0` to
 pin them. The TEE id (`teeId`) is always the keccak of the signing key.
 
-The generated `user_data` only commits to `(domain, publicKey, encPubKeyX, encPubKeyY)` —
+The generated `user_data` only commits to `(domain, publicKey, sha256(encryptionPublicKey))` —
 portal-context fields (portal, chainId, l2Token, rollupVersion) are intentionally NOT bound, because the
 enclave bakes them into its image and PCR0 already commits to them. As a result the test deploys
 the portal with arbitrary portal wiring; only the PCR0 hash + signing keys need to match the

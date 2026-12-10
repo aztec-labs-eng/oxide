@@ -1,11 +1,9 @@
-import { Buffer32 } from '@aztec-labs/foundation/buffer';
-
 import type { AttestationData } from '@oxide/oxide-lib-tee/attestation/attestation_data.js';
 import { computeAttestationUserData } from '@oxide/oxide-lib-tee/attestation/user_data.js';
 import type { AttestationProvider } from '@oxide/oxide-lib-tee/attestation_provider.js';
 import {
   type EnclaveEncryptionKeypair,
-  P256PublicKey,
+  EncryptionPublicKey,
   generateEncryptionKeypair,
 } from '@oxide/oxide-lib-tee/encryption.js';
 import { TeePublicKey } from '@oxide/oxide-lib-tee/tee_lms.js';
@@ -38,8 +36,7 @@ export async function createEnclaveKeyMaterial(
   const encryptionKeypair = await generateEncryptionKeypair();
   const userData = {
     publicKey: TeePublicKey.fromBuffer(lms.encodedPublicKey),
-    encPubKeyX: encryptionKeypair.publicKey.x,
-    encPubKeyY: encryptionKeypair.publicKey.y,
+    encryptionPublicKey: encryptionKeypair.publicKey,
   };
   const attestation = await attestationProvider.attest(computeAttestationUserData(userData));
   return { lmsKey: lms, encryptionKeypair, attestation: { attestation, userData } };
@@ -47,12 +44,11 @@ export async function createEnclaveKeyMaterial(
 
 /**
  * Structured-clone-safe form of the enclave key material passed to each worker via `workerData`: raw bytes/strings,
- * plus the P-256 private key's `CryptoKey` handle, which clones as-is.
+ * plus the encryption private key's `CryptoKey` handle, which clones as-is.
  */
 export interface EnclaveWorkerData {
   encPrivateKey: CryptoKey;
-  encPubKeyX: Uint8Array;
-  encPubKeyY: Uint8Array;
+  encPublicKey: Uint8Array;
   attestationDoc: Uint8Array;
   /** The LMS key. Its shared buffers carry the leaf counter, so every worker counts on the same one. */
   lmsKey: LmsKeyWorkerData;
@@ -69,8 +65,7 @@ export function toWorkerData(material: EnclaveKeyMaterial, budget: SignatureBudg
     lmsKey: material.lmsKey.toWorkerData(),
     signatureBudgetLimit: budget.effectiveLimit,
     encPrivateKey: material.encryptionKeypair.privateKey,
-    encPubKeyX: userData.encPubKeyX.toBuffer(),
-    encPubKeyY: userData.encPubKeyY.toBuffer(),
+    encPublicKey: userData.encryptionPublicKey.toBuffer(),
     attestationDoc: material.attestation.attestation,
   };
 }
@@ -85,14 +80,13 @@ export function fromWorkerData(
   const lmsKey = LmsPrivateKey.fromWorkerData(data.lmsKey);
   const userData = {
     publicKey: TeePublicKey.fromBuffer(lmsKey.encodedPublicKey),
-    encPubKeyX: Buffer32.fromBuffer(Buffer.from(data.encPubKeyX)),
-    encPubKeyY: Buffer32.fromBuffer(Buffer.from(data.encPubKeyY)),
+    encryptionPublicKey: EncryptionPublicKey.fromBuffer(data.encPublicKey),
   };
   return {
     material: {
       lmsKey,
       encryptionKeypair: {
-        publicKey: P256PublicKey.fromCoordinates({ x: userData.encPubKeyX, y: userData.encPubKeyY }),
+        publicKey: userData.encryptionPublicKey,
         privateKey: data.encPrivateKey,
       },
       attestation: { attestation: Buffer.from(data.attestationDoc), userData },

@@ -31,8 +31,7 @@ contract TeeRegistryRealNitroTest is Test {
     hex"25f70b2d696c015bd27f375c802265804a55ab185487e3f2a0f99fdeb16f71d17e5cd99eceb6b089bf5d39bced50bf3d";
   bytes32 internal constant FIXTURE_USER_DATA = 0x2b524bb4a746675d462c482e415f9dea60bc0e0c31ef85cc7207f890134c5fd1;
 
-  bytes32 internal constant FIXTURE_ENC_PUB_KEY_X = 0xee9569836aa098c9a8cd87b6f27437ab7736022da38902400371a286f0a667f5;
-  bytes32 internal constant FIXTURE_ENC_PUB_KEY_Y = 0x5d3b9c0e4f7a2bd14e96f8c7a25b3df9e8c0a162b574d3f80a91cb3a78e6f124;
+  bytes32 internal constant FIXTURE_ENC_KEY_HASH = 0xee9569836aa098c9a8cd87b6f27437ab7736022da38902400371a286f0a667f5;
 
   string internal constant ATTESTATION_PATH = "test/fixtures/sample_attestation/attestation.cose";
 
@@ -86,7 +85,7 @@ contract TeeRegistryRealNitroTest is Test {
     bytes memory lmsKey = LmsTestSigner.publicKey(1);
 
     vm.expectRevert(Errors.TEERegistration__InvalidTEERegistrationUserData.selector);
-    registry.registerTee(attestationTbs, signature, lmsKey, FIXTURE_ENC_PUB_KEY_X, FIXTURE_ENC_PUB_KEY_Y);
+    registry.registerTee(attestationTbs, signature, lmsKey, FIXTURE_ENC_KEY_HASH);
   }
 
   function _readAttestation() internal view returns (bytes memory attestationTbs, bytes memory signature) {

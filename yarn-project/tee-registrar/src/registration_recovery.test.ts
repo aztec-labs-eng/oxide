@@ -1,5 +1,6 @@
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
+import { EncryptionPublicKey } from '@oxide/oxide-lib/encryption.js';
 import { TeePublicKey } from '@oxide/oxide-lib/tee_lms.js';
 
 import {
@@ -37,7 +38,7 @@ const document = readFileSync(new URL('../fixtures/nitro-attestation.cose', impo
 const key = (n: number) => new Buffer32(Buffer.alloc(32, n));
 const pcr0Hash = key(5);
 const teeAdded = parseAbiItem(
-  'event TEEAdded(bytes32 indexed teeId, bytes lmsKey, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)',
+  'event TEEAdded(bytes32 indexed teeId, bytes lmsKey, bytes32 encKeyHash, bytes32 messageKey, uint256 index)',
 );
 
 /** The DynamoDB conditions are atomic; failed renewals and nonce mining are driven by the test clock. */
@@ -77,8 +78,7 @@ function fleet() {
     const attestationTimeMs = now - 1000;
     const userData = {
       publicKey: new TeePublicKey(Buffer.alloc(16, n), Buffer.alloc(24, n + 1)),
-      encPubKeyX: key(n + 2),
-      encPubKeyY: key(n + 3),
+      encryptionPublicKey: new EncryptionPublicKey(Buffer.alloc(EncryptionPublicKey.SIZE, n + 2)),
     };
     const teeId = userData.publicKey.teeId().toString();
     const attestation = { attestation: document, userData };
@@ -148,7 +148,9 @@ function fleet() {
           assert.equal(tx.nonce, minedNonce);
           minedNonce++;
           const hash = keccak256(serializedTransaction);
-          bindings.set(teeId, { keys: userData });
+          bindings.set(teeId, {
+            keys: { publicKey: userData.publicKey, encKeyHash: userData.encryptionPublicKey.hash() },
+          });
           receipts.set(hash, {
             status: 'success',
             logs: [
@@ -160,17 +162,10 @@ function fleet() {
                   args: { teeId: teeId as Hex },
                 }),
                 data: encodeAbiParameters(
-                  [
-                    { type: 'bytes' },
-                    { type: 'bytes32' },
-                    { type: 'bytes32' },
-                    { type: 'bytes32' },
-                    { type: 'uint256' },
-                  ],
+                  [{ type: 'bytes' }, { type: 'bytes32' }, { type: 'bytes32' }, { type: 'uint256' }],
                   [
                     userData.publicKey.toString(),
-                    userData.encPubKeyX.toString(),
-                    userData.encPubKeyY.toString(),
+                    userData.encryptionPublicKey.hash().toString(),
                     `0x${'44'.repeat(32)}`,
                     7n,
                   ],

@@ -4,11 +4,11 @@ import type { RegisteredSignTokenOperationOutput, RegisteredTeeSigner } from '@o
 import type { TeePublicKey } from '@oxide/oxide-lib/tee_lms.js';
 import type {
   EnclaveIdentity,
+  EncryptionPublicKey,
   FrozenDepositsRefundFinalizationInput,
   FrozenDepositsRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
   FrozenNotesRefundFinalizationOutput,
-  P256PublicKey,
   TokenOperation,
   UnprocessedDepositRefundFinalizationInput,
   UnprocessedDepositRefundFinalizationOutput,
@@ -28,7 +28,7 @@ export class LocalEnclave implements RegisteredTeeSigner, EnclaveIdentity {
     return this.signer.publicKey;
   }
 
-  get encryptionPublicKey(): P256PublicKey {
+  get encryptionPublicKey(): EncryptionPublicKey {
     return this.signer.encryptionPublicKey;
   }
 

@@ -45,12 +45,12 @@ import { TeeL1Signature, TeePublicKey } from '@oxide/oxide-lib-tee/tee_lms.js';
 import type { TeeTxEffect } from '@oxide/oxide-lib-tee/tx_effect_hint.js';
 import {
   type EnclaveIdentity,
+  EncryptionPublicKey,
   FrozenDepositsRefundFinalizationInput,
   FrozenDepositsRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
   FrozenNotesRefundFinalizationOutput,
   type OutboxWithdrawal,
-  P256PublicKey,
   PortalDomain,
   PortalLink,
   SignTokenOperationOutput,
@@ -93,12 +93,12 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
     this.publicKey = TeePublicKey.fromBuffer(lmsKey.encodedPublicKey);
   }
 
-  /** Placeholder P-256 encryption pubkey published in `user_data`. The local signer doesn't
+  /** Placeholder encryption pubkey published in `user_data`. The local signer doesn't
    *  actually hold an encryption keypair — fixtures and tests just need a deterministic
-   *  non-secret `(X, Y)` to bind. The real enclave supplies a freshly-generated P-256 pubkey
+   *  non-secret key to bind. The real enclave supplies a freshly-generated MLKEM1024-P384 pubkey
    *  here. */
-  get encryptionPublicKey(): P256PublicKey {
-    return P256PublicKey.fromCoordinates({ x: Buffer32.ZERO, y: Buffer32.ZERO });
+  get encryptionPublicKey(): EncryptionPublicKey {
+    return new EncryptionPublicKey(Buffer.alloc(EncryptionPublicKey.SIZE));
   }
 
   get tokenAddress(): AztecAddress {

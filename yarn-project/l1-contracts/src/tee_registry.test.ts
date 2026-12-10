@@ -19,10 +19,9 @@ function setup() {
   } as unknown as WalletClient<Transport, Chain, Account> & PublicActions;
   const registry = new TeeRegistryContract(client, ADDRESS);
   const lmsKey = new TeePublicKey(Buffer.alloc(16, 0x11), Buffer.alloc(24, 0x22));
-  const encKeys = ['33', '44'].map(b => `0x${b.repeat(32)}`);
-  const [encPubKeyX, encPubKeyY] = encKeys.map(k => Buffer32.fromString(k));
-  const args = [Buffer.from('aa', 'hex'), Buffer.from('bb', 'hex'), lmsKey, encPubKeyX, encPubKeyY] as const;
-  const encoded = ['0xaa', '0xbb', lmsKey.toString(), ...encKeys];
+  const encKeyHash = `0x${'33'.repeat(32)}`;
+  const args = [Buffer.from('aa', 'hex'), Buffer.from('bb', 'hex'), lmsKey, Buffer32.fromString(encKeyHash)] as const;
+  const encoded = ['0xaa', '0xbb', lmsKey.toString(), encKeyHash];
   return { registry, args, encoded, estimateContractGas, writeContract };
 }
 

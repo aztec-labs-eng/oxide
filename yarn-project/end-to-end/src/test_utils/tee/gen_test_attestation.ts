@@ -22,13 +22,12 @@
 //   node dest/src/test_utils/tee/gen_test_attestation.js \
 //     [--cabundleCount N]               (default: 0; produces a chain root → int_0 → … → int_{N-1} → leaf)
 //     [--publicKey 0x...48-byte...]     (default: an LMS key with a random identifier and root; mirrored to L2)
-//     [--encPubKeyX 0x...32-byte...]    (default: random 32 bytes)
-//     [--encPubKeyY 0x...32-byte...]    (default: random 32 bytes)
+//     [--encryptionPublicKey 0x...1665-byte...] (default: random 1665 bytes)
 //     [--pcr0 0x...96 hex chars...]     (default: SHA-384 of "oxide-test-pcr0" / 48 bytes)
 //     [--out <dir>]                     (omit → no disk writes; the CLI prints summary.json to stdout)
 //
 // The user_data hash is computed via `computeAttestationUserData` so the script and the
-// on-chain validator (and the TS verifier) bind the exact same 124-byte preimage. Portal-context
+// on-chain validator (and the TS verifier) bind the exact same 92-byte preimage. Portal-context
 // fields (portal, chainId, l2Token, rollupVersion) are intentionally absent — they're compiled
 // into the enclave image, so PCR0 already commits to them. The TEE id, the `TeeRegistry.$teeKeys`
 // storage key, is the keccak of the LMS public key.
@@ -39,6 +38,7 @@ import { keccak256 } from '@aztec-labs/foundation/crypto/keccak';
 
 import { cborArray, cborBytes, cborText, cborUint } from '@oxide/oxide-lib/attestation/nitro_attestation/parsers.js';
 import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
+import { EncryptionPublicKey } from '@oxide/oxide-lib/encryption.js';
 import { LMS_IDENTIFIER_LENGTH, LMS_ROOT_LENGTH, TeePublicKey } from '@oxide/oxide-lib/tee_lms.js';
 
 import { execFileSync } from 'node:child_process';
@@ -135,10 +135,8 @@ export interface TestAttestationOptions {
   cabundleCount?: number;
   /** The enclave's LMS public key. Defaults to a key with a random identifier and root. */
   publicKey?: TeePublicKey;
-  /** P-256 encryption pubkey X coordinate (32 bytes BE). Default `Buffer32.random()`. */
-  encPubKeyX?: Buffer32;
-  /** P-256 encryption pubkey Y coordinate (32 bytes BE). Default `Buffer32.random()`. */
-  encPubKeyY?: Buffer32;
+  /** MLKEM1024-P384 encryption pubkey (1665 bytes). Defaults to random bytes. */
+  encryptionPublicKey?: EncryptionPublicKey;
   /** 48-byte PCR0 measurement. Default SHA-384 of `"oxide-test-pcr0"`. (Foundation has no
    *  `Buffer48`, so this stays as a raw `Buffer`.) */
   pcr0?: Buffer;
@@ -171,8 +169,9 @@ export interface Summary {
   teePublicKey: TeePublicKey;
   /** The keccak of `teePublicKey`, as `TEERegistrationLib.sol::teeId` computes it on L1. */
   teeId: Buffer32;
-  encPubKeyX: Buffer32;
-  encPubKeyY: Buffer32;
+  encryptionPublicKey: EncryptionPublicKey;
+  /** The SHA-256 of `encryptionPublicKey`, which `user_data` and `TeeRegistry` commit to. */
+  encKeyHash: Buffer32;
   userData: Buffer32;
   rootCertNotAfter: number;
   rootCertHash: Buffer32;
@@ -529,8 +528,8 @@ export function loadCertChainFromDir(dir: string): TestCertChain {
 export function generateTestAttestation(opts: TestAttestationOptions = {}): TestAttestationFixture {
   const publicKey =
     opts.publicKey ?? new TeePublicKey(randomBytes(LMS_IDENTIFIER_LENGTH), randomBytes(LMS_ROOT_LENGTH));
-  const encPubKeyX = opts.encPubKeyX ?? Buffer32.random();
-  const encPubKeyY = opts.encPubKeyY ?? Buffer32.random();
+  const encryptionPublicKey =
+    opts.encryptionPublicKey ?? new EncryptionPublicKey(randomBytes(EncryptionPublicKey.SIZE));
   const pcr0 = opts.pcr0 ?? LOCAL_DEV_PCR0;
   // Default sits 2s ahead of wall-clock to dodge a subsecond race against openssl's `notBefore`,
   // which rounds up to the next whole second. Without this margin the embedded COSE timestamp can
@@ -549,8 +548,7 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
 
   const userData = computeAttestationUserData({
     publicKey,
-    encPubKeyX,
-    encPubKeyY,
+    encryptionPublicKey,
   });
 
   const attestationCose = signCoseAttestation(chain, {
@@ -566,8 +564,8 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
     pcr0,
     teePublicKey: publicKey,
     teeId: publicKey.teeId(),
-    encPubKeyX,
-    encPubKeyY,
+    encryptionPublicKey,
+    encKeyHash: encryptionPublicKey.hash(),
     userData: Buffer32.fromBuffer(userData),
     rootCertNotAfter: chain.rootArgs.notAfter,
     rootCertHash: chain.rootArgs.certHash,
@@ -691,11 +689,11 @@ ${flagLines}
 exercises the \`verifyTeeCACert\` staging path. Keep in sync with whatever the test loops over
 (\`cabundleCount\` is recorded in \`summary.json\` and read back by the test).
 
-The LMS signing key (\`teePublicKey\`), P-256 encryption key (\`encPubKeyX/Y\`), and PCR0 default to
-fresh values on each run; pass \`--publicKey\`/\`--encPubKeyX\`/\`--encPubKeyY\`/\`--pcr0\` to
+The LMS signing key (\`teePublicKey\`), MLKEM1024-P384 encryption key (\`encryptionPublicKey\`), and PCR0 default
+to fresh values on each run; pass \`--publicKey\`/\`--encryptionPublicKey\`/\`--pcr0\` to
 pin them. The TEE id (\`teeId\`) is always the keccak of the signing key.
 
-The generated \`user_data\` only commits to \`(domain, publicKey, encPubKeyX, encPubKeyY)\` —
+The generated \`user_data\` only commits to \`(domain, publicKey, sha256(encryptionPublicKey))\` —
 portal-context fields (portal, chainId, l2Token, rollupVersion) are intentionally NOT bound, because the
 enclave bakes them into its image and PCR0 already commits to them. As a result the test deploys
 the portal with arbitrary portal wiring; only the PCR0 hash + signing keys need to match the
@@ -736,8 +734,8 @@ function summaryToJson(s: Summary): Record<string, unknown> {
     pcr0: '0x' + s.pcr0.toString('hex'),
     teePublicKey: s.teePublicKey.toString(),
     teeId: s.teeId.toString(),
-    encPubKeyX: s.encPubKeyX.toString(),
-    encPubKeyY: s.encPubKeyY.toString(),
+    encryptionPublicKey: s.encryptionPublicKey.toString(),
+    encKeyHash: s.encKeyHash.toString(),
     userData: s.userData.toString(),
     rootCertNotAfter: s.rootCertNotAfter,
     rootCertHash: s.rootCertHash.toString(),
@@ -759,8 +757,9 @@ function main(): void {
   const opts: TestAttestationOptions = {
     cabundleCount: args.cabundleCount ? parseInt(args.cabundleCount, 10) : undefined,
     publicKey: args.publicKey ? TeePublicKey.fromBuffer(parseHex(args.publicKey, 48, '--publicKey')) : undefined,
-    encPubKeyX: args.encPubKeyX ? new Buffer32(parseHex(args.encPubKeyX, 32, '--encPubKeyX')) : undefined,
-    encPubKeyY: args.encPubKeyY ? new Buffer32(parseHex(args.encPubKeyY, 32, '--encPubKeyY')) : undefined,
+    encryptionPublicKey: args.encryptionPublicKey
+      ? new EncryptionPublicKey(parseHex(args.encryptionPublicKey, EncryptionPublicKey.SIZE, '--encryptionPublicKey'))
+      : undefined,
     pcr0: args.pcr0 ? parseHex(args.pcr0, 48, '--pcr0') : undefined,
   };
 
