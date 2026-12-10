@@ -16,6 +16,12 @@ A suite selects a mode first:
 | `pipelined`          | The production sequencer on real slots. Nothing proves.                       |
 | `prover`             | Real epoch proofs and prover claims. The first portal starts the prover node. |
 
+## Light node
+
+The nine suites that call `createPortalTestRollup` start a light Aztec node and a simulated L1 on loopback. Run them with the usual `test:e2e` command after the workspace build. The simulator executes L1 contract bytecode. The light node records one proven checkpoint per L2 block.
+
+The runtime and the L1 test state come from zk.money revision `a93444d42f7c1473ceb0fbf41e4cd7933a43ed87`. The runtime is under `rollup/light_node`. The state in `end-to-end/fixtures/aztec-l1.json.gz` contains the Aztec 6.0.0 contracts and their local test setup.
+
 ## Domain fixtures
 
 A domain fixture takes a root and gives handles: a `RollupRoot`, or a `RollupSetup` when it needs the upstream node. It does not extend `RollupSetup`, so one test can use a portal and a frozen portal together. A fixture that starts a process or a server has a `stop()` or `teardown()` method.

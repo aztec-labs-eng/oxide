@@ -4,7 +4,7 @@ import { jest } from '@jest/globals';
 
 import { Portal } from '../test_utils/portal/portal.js';
 import { PortalFactory } from '../test_utils/portal/portal_factory.js';
-import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
+import { type PortalTestRollup, createPortalTestRollup } from '../test_utils/rollup/light_rollup_setup.js';
 
 const TIMEOUT = 1_200_000;
 
@@ -13,7 +13,7 @@ const TIMEOUT = 1_200_000;
 const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
 describe('multi-withdrawal withdraw with (recipient, amount) collision', () => {
-  let rollupSetup: RollupSetup;
+  let rollupSetup: PortalTestRollup;
   let portal: Portal;
   let bob: AztecAddress;
 
@@ -26,7 +26,7 @@ describe('multi-withdrawal withdraw with (recipient, amount) collision', () => {
   const DEPOSIT_AMOUNT_MULTI = WITHDRAW_AMOUNT * 2n;
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create();
+    rollupSetup = await createPortalTestRollup();
     [, bob] = rollupSetup.context.accounts;
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT_MULTI });
   }, TIMEOUT);

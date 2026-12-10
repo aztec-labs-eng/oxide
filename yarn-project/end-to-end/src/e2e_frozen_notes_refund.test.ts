@@ -41,7 +41,7 @@ import { startAztecNodeRpcServer, stopAztecNodeRpcServer } from './test_utils/az
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory, TX_AMOUNT_CAP } from './test_utils/portal/portal_factory.js';
 import { selfExecutorCall } from './test_utils/portal/self_executor.js';
-import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
+import { type PortalTestRollup, createPortalTestRollup } from './test_utils/rollup/light_rollup_setup.js';
 
 // The suite beforeAll deploys three fully-registered portals; under the 4s interval-mined L1 that
 // alone takes ~10 minutes, so this suite runs on a doubled budget.
@@ -68,7 +68,7 @@ const FULL_BATCH_TOTAL = FULL_BATCH_NOTE_AMOUNTS.reduce((sum, amount) => sum + a
 const FULL_BATCH_L1_RECIPIENT = EthAddress.fromString(`0x${'f011'.padStart(40, '0')}`);
 
 describe('e2e_frozen_notes_refund', () => {
-  let rollupSetup: RollupSetup;
+  let rollupSetup: PortalTestRollup;
   let factory: PortalFactory;
   let portalA: Portal;
   let portalB: Portal;
@@ -184,7 +184,7 @@ describe('e2e_frozen_notes_refund', () => {
   }
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ accounts: { amount: 3 } });
+    rollupSetup = await createPortalTestRollup({ accounts: { amount: 3 } });
     factory = new PortalFactory(rollupSetup);
     portalA = await factory.deployPortal({ mintAmount: ALICE_DEPOSIT_AMOUNT_A });
     // Portals B and C share portal A's TEE signer — i.e. the same `(ethAddress, grumpkin pubkey)`
@@ -309,7 +309,7 @@ describe('e2e_frozen_notes_refund', () => {
     snapshotDataDir = await mkdtemp(join(tmpdir(), 'e2e-snapshot-'));
     try {
       logger.info(`Capturing a snapshot of the chain into ${snapshotDataDir}`);
-      const sources = await createCaptureSources(nodeRpc.url, rollupSetup.context.aztecNodeConfig.l1RpcUrls[0]);
+      const sources = await createCaptureSources(nodeRpc.url, rollupSetup.context.config.l1RpcUrls[0]);
       await captureSnapshot(sources, { dataDir: snapshotDataDir, logger });
     } finally {
       await stopAztecNodeRpcServer(nodeRpc);

@@ -1,0 +1,26 @@
+diff --git a/dist/cjs/runTx.js b/dist/cjs/runTx.js
+index 3eeb2b8f90727d087034d52240ccdd63e780a501..7ede0423b94bc476f4ca436298aaddfc219d3fdb 100644
+--- a/dist/cjs/runTx.js
++++ b/dist/cjs/runTx.js
+@@ -595,7 +595,7 @@ async function _runTx(vm, opts) {
+         debug(`Sender's pre-tx balance is ${balance}`);
+     }
+     // EIP-3607: Reject transactions from senders with deployed code
+-    if (!(0, util_1.equalsBytes)(fromAccount.codeHash, util_1.KECCAK256_NULL)) {
++    if (!(0, util_1.equalsBytes)(fromAccount.codeHash, util_1.KECCAK256_NULL) && !vm.contractSendersAllowed?.has(caller.toString())) { // l1-sim: anvil's impersonation skips EIP-3607
+         const isActive7702 = vm.common.isActivatedEIP(7702);
+         switch (isActive7702) {
+             case true: {
+diff --git a/dist/esm/runTx.js b/dist/esm/runTx.js
+index 090459358defe32a7af66cd48763a61e34b90765..09cb4d54da2f9a98d0af7da7db8a5fac2e981db8 100644
+--- a/dist/esm/runTx.js
++++ b/dist/esm/runTx.js
+@@ -588,7 +588,7 @@ async function _runTx(vm, opts) {
+         debug(`Sender's pre-tx balance is ${balance}`);
+     }
+     // EIP-3607: Reject transactions from senders with deployed code
+-    if (!equalsBytes(fromAccount.codeHash, KECCAK256_NULL)) {
++    if (!equalsBytes(fromAccount.codeHash, KECCAK256_NULL) && !vm.contractSendersAllowed?.has(caller.toString())) { // l1-sim: anvil's impersonation skips EIP-3607
+         const isActive7702 = vm.common.isActivatedEIP(7702);
+         switch (isActive7702) {
+             case true: {

@@ -3771,6 +3771,160 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@ethereumjs/binarytree@npm:^10.1.3":
+  version: 10.1.3
+  resolution: "@ethereumjs/binarytree@npm:10.1.3"
+  dependencies:
+    "@ethereumjs/rlp": "npm:^10.1.3"
+    "@ethereumjs/util": "npm:^10.1.3"
+    "@noble/hashes": "npm:^2.0.1"
+    debug: "npm:^4.4.0"
+    lru-cache: "npm:11.0.2"
+  checksum: 10c0/a1e8e13f2d025f76c7b67155565f83b3d5ff788e7d7c87b33995f9672ef16e5fbaf40262d14ca30db26a37a005969695aaa1ac88bbcd8811f3d864f7e4fb8e99
+  languageName: node
+  linkType: hard
+
+"@ethereumjs/block@npm:10.1.3, @ethereumjs/block@npm:^10.1.3":
+  version: 10.1.3
+  resolution: "@ethereumjs/block@npm:10.1.3"
+  dependencies:
+    "@ethereumjs/common": "npm:^10.1.3"
+    "@ethereumjs/mpt": "npm:^10.1.3"
+    "@ethereumjs/rlp": "npm:^10.1.3"
+    "@ethereumjs/tx": "npm:^10.1.3"
+    "@ethereumjs/util": "npm:^10.1.3"
+    "@noble/curves": "npm:^2.0.1"
+    "@noble/hashes": "npm:^2.0.1"
+  checksum: 10c0/33ae1681c5e61b6de8d191b4433a10a00cffbdf7da4d5250409673fa22dbbc88b7a38e2e0daf8c8ea77442a7b91ecc508b5d2d45eacfdf62f248f168c343f24e
+  languageName: node
+  linkType: hard
+
+"@ethereumjs/common@npm:10.1.3, @ethereumjs/common@npm:^10.1.3":
+  version: 10.1.3
+  resolution: "@ethereumjs/common@npm:10.1.3"
+  dependencies:
+    "@ethereumjs/util": "npm:^10.1.3"
+    eventemitter3: "npm:^5.0.1"
+  checksum: 10c0/d42cdcef4a1222be73731a85e52ddbe6009209a2f6769210f5c4ade18f24e72cd9c1db07c3e5e939eac4e7364c7f1fb869bee75a2611aa070a5a218b4e6b99d9
+  languageName: node
+  linkType: hard
+
+"@ethereumjs/evm@npm:^10.1.3":
+  version: 10.1.3
+  resolution: "@ethereumjs/evm@npm:10.1.3"
+  dependencies:
+    "@ethereumjs/common": "npm:^10.1.3"
+    "@ethereumjs/statemanager": "npm:^10.1.3"
+    "@ethereumjs/util": "npm:^10.1.3"
+    "@noble/curves": "npm:^2.0.1"
+    "@noble/hashes": "npm:^2.0.1"
+    debug: "npm:^4.4.0"
+    eventemitter3: "npm:^5.0.1"
+  checksum: 10c0/c32c7471a68e45e9c1cebc80f629ad7ae44912b5809c69a6f9b44dc10916bdae20e6945bed1fa155137d649ae7fd87983f9dee46c7e5f19f9cde7f3cd465f1e5
+  languageName: node
+  linkType: hard
+
+"@ethereumjs/mpt@npm:^10.1.3":
+  version: 10.1.3
+  resolution: "@ethereumjs/mpt@npm:10.1.3"
+  dependencies:
+    "@ethereumjs/rlp": "npm:^10.1.3"
+    "@ethereumjs/util": "npm:^10.1.3"
+    "@noble/hashes": "npm:^2.0.1"
+    debug: "npm:^4.4.0"
+    lru-cache: "npm:11.0.2"
+  checksum: 10c0/177baf2793c44042a331a125ce48c7363771c1848b3bc4b8d6ecde5369d83be51ec6c9dd11afb96bd4b2505b740ceeb06673040e1130325bcd077c25b6f7c571
+  languageName: node
+  linkType: hard
+
+"@ethereumjs/rlp@npm:^10.1.3":
+  version: 10.1.3
+  resolution: "@ethereumjs/rlp@npm:10.1.3"
+  bin:
+    rlp: bin/rlp.cjs
+  checksum: 10c0/02389d790557a5f54f6f0878b39fdf3778cebedcde216126b800859abfbf942b8a85dc62ec3ea076c217455c7dba86fa2f1a72ce830bd6ae0cdba1838c3145e2
+  languageName: node
+  linkType: hard
+
+"@ethereumjs/statemanager@npm:^10.1.3":
+  version: 10.1.3
+  resolution: "@ethereumjs/statemanager@npm:10.1.3"
+  dependencies:
+    "@ethereumjs/binarytree": "npm:^10.1.3"
+    "@ethereumjs/common": "npm:^10.1.3"
+    "@ethereumjs/mpt": "npm:^10.1.3"
+    "@ethereumjs/rlp": "npm:^10.1.3"
+    "@ethereumjs/util": "npm:^10.1.3"
+    "@js-sdsl/ordered-map": "npm:^4.4.2"
+    "@noble/hashes": "npm:^2.0.1"
+    debug: "npm:^4.4.0"
+    lru-cache: "npm:11.0.2"
+  checksum: 10c0/179e5c038aeb6f341ffb28ea9b5e331973e5067e519732ccde4843568f09493034458add17813c48ab9d22cde0bd764dd748028eeee8c6a089ff601c94c6524b
+  languageName: node
+  linkType: hard
+
+"@ethereumjs/tx@npm:10.1.3, @ethereumjs/tx@npm:^10.1.3":
+  version: 10.1.3
+  resolution: "@ethereumjs/tx@npm:10.1.3"
+  dependencies:
+    "@ethereumjs/common": "npm:^10.1.3"
+    "@ethereumjs/rlp": "npm:^10.1.3"
+    "@ethereumjs/util": "npm:^10.1.3"
+    "@noble/curves": "npm:^2.0.1"
+    "@noble/hashes": "npm:^2.0.1"
+  checksum: 10c0/27611357be9943091c1f5108e6c1e1f1f4fb8003aefc71f844dbc683a73516428754019734c799442391fec14039312852ff59045a7f923e97f4ff4c14198841
+  languageName: node
+  linkType: hard
+
+"@ethereumjs/util@npm:10.1.3, @ethereumjs/util@npm:^10.1.3":
+  version: 10.1.3
+  resolution: "@ethereumjs/util@npm:10.1.3"
+  dependencies:
+    "@ethereumjs/rlp": "npm:^10.1.3"
+    "@noble/curves": "npm:^2.0.1"
+    "@noble/hashes": "npm:^2.0.1"
+  checksum: 10c0/13481dc9dc99de03e9593d4eadc1286f74402c2c1ac5b183c3be257b1864c3c09256f277fc548dcb3ca3f4a90ac9e759bb43822ee0eaabc8a203c9de2cb0e2a7
+  languageName: node
+  linkType: hard
+
+"@ethereumjs/vm@npm:10.1.3":
+  version: 10.1.3
+  resolution: "@ethereumjs/vm@npm:10.1.3"
+  dependencies:
+    "@ethereumjs/block": "npm:^10.1.3"
+    "@ethereumjs/common": "npm:^10.1.3"
+    "@ethereumjs/evm": "npm:^10.1.3"
+    "@ethereumjs/mpt": "npm:^10.1.3"
+    "@ethereumjs/rlp": "npm:^10.1.3"
+    "@ethereumjs/statemanager": "npm:^10.1.3"
+    "@ethereumjs/tx": "npm:^10.1.3"
+    "@ethereumjs/util": "npm:^10.1.3"
+    "@noble/hashes": "npm:^2.0.1"
+    debug: "npm:^4.4.0"
+    eventemitter3: "npm:^5.0.1"
+  checksum: 10c0/d2d638cb6043e59ad29dbdc10f52f3dd094ee43ae2f4e01054ea72ebeafb5f4278ab427d4dd77e749f4dbe41758b120a71992dfe473a085e3a5dd1bca4f80c3b
+  languageName: node
+  linkType: hard
+
+"@ethereumjs/vm@patch:@ethereumjs/vm@npm%3A10.1.3#~/.yarn/patches/ethereumjs-vm-10.1.3.patch":
+  version: 10.1.3
+  resolution: "@ethereumjs/vm@patch:@ethereumjs/vm@npm%3A10.1.3#~/.yarn/patches/ethereumjs-vm-10.1.3.patch::version=10.1.3&hash=9596f0"
+  dependencies:
+    "@ethereumjs/block": "npm:^10.1.3"
+    "@ethereumjs/common": "npm:^10.1.3"
+    "@ethereumjs/evm": "npm:^10.1.3"
+    "@ethereumjs/mpt": "npm:^10.1.3"
+    "@ethereumjs/rlp": "npm:^10.1.3"
+    "@ethereumjs/statemanager": "npm:^10.1.3"
+    "@ethereumjs/tx": "npm:^10.1.3"
+    "@ethereumjs/util": "npm:^10.1.3"
+    "@noble/hashes": "npm:^2.0.1"
+    debug: "npm:^4.4.0"
+    eventemitter3: "npm:^5.0.1"
+  checksum: 10c0/1a004ba460cacfa7dee61c7ef1358459bbf0471648ae34296b02f0c23248930edd537d5e7a0653e403cd6488c0c27c9015ddca73a2600c1d5594087a4b029515
+  languageName: node
+  linkType: hard
+
 "@ethersproject/abstract-provider@npm:^5.8.0":
   version: 5.8.0
   resolution: "@ethersproject/abstract-provider@npm:5.8.0"
@@ -4593,6 +4747,13 @@ __metadata:
     "@jridgewell/resolve-uri": "npm:^3.1.0"
     "@jridgewell/sourcemap-codec": "npm:^1.4.14"
   checksum: 10c0/4b30ec8cd56c5fd9a661f088230af01e0c1a3888d11ffb6b47639700f71225be21d1f7e168048d6d4f9449207b978a235c07c8f15c07705685d16dc06280e9d9
+  languageName: node
+  linkType: hard
+
+"@js-sdsl/ordered-map@npm:^4.4.2":
+  version: 4.4.2
+  resolution: "@js-sdsl/ordered-map@npm:4.4.2"
+  checksum: 10c0/cc7e15dc4acf6d9ef663757279600bab70533d847dcc1ab01332e9e680bd30b77cdf9ad885cc774276f51d98b05a013571c940e5b360985af5eb798dc1a2ee2b
   languageName: node
   linkType: hard
 
@@ -5424,6 +5585,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@noble/curves@npm:^2.0.1":
+  version: 2.4.0
+  resolution: "@noble/curves@npm:2.4.0"
+  dependencies:
+    "@noble/hashes": "npm:2.4.0"
+  checksum: 10c0/b60b737f65cc4e128dd94fea467df1ed73c5c0c089ef1bdb61614a0897db1fa7151d7f95bb7205854a9030d3f80a879e00f3bb74990befde061184ae43dfaec6
+  languageName: node
+  linkType: hard
+
 "@noble/hashes@npm:1.3.0":
   version: 1.3.0
   resolution: "@noble/hashes@npm:1.3.0"
@@ -5456,6 +5626,13 @@ __metadata:
   version: 2.2.0
   resolution: "@noble/hashes@npm:2.2.0"
   checksum: 10c0/cad8630c504d6b9271984f685cd0af9101b40988fc2dfbe17ccdf068a9941f95cc5c9957d89e9ca4b7ca94c15cb35f93510c5d53a09fbcc83ee503b93d0a1034
+  languageName: node
+  linkType: hard
+
+"@noble/hashes@npm:2.4.0, @noble/hashes@npm:^2.0.1":
+  version: 2.4.0
+  resolution: "@noble/hashes@npm:2.4.0"
+  checksum: 10c0/f5820a38c52886073a69722a030688ad188bbacb822d01554545371259961c2b916266c57c013c2ce5a0d78aec977142fc68fd2a79be4c97b0644fcee9bb35f6
   languageName: node
   linkType: hard
 
@@ -5799,6 +5976,7 @@ __metadata:
     "@aztec-foundation/l1-artifacts": "npm:6.0.0"
     "@aztec-foundation/noir-noir_js": "npm:6.0.0"
     "@aztec-labs/accounts": "npm:6.0.0"
+    "@aztec-labs/archiver": "npm:6.0.0"
     "@aztec-labs/aztec": "npm:6.0.0"
     "@aztec-labs/aztec-node": "npm:6.0.0"
     "@aztec-labs/aztec.js": "npm:6.0.0"
@@ -5808,13 +5986,26 @@ __metadata:
     "@aztec-labs/entrypoints": "npm:6.0.0"
     "@aztec-labs/ethereum": "npm:6.0.0"
     "@aztec-labs/foundation": "npm:6.0.0"
+    "@aztec-labs/kv-store": "npm:6.0.0"
     "@aztec-labs/noir-contracts.js": "npm:6.0.0"
+    "@aztec-labs/p2p": "npm:6.0.0"
     "@aztec-labs/protocol-contracts": "npm:6.0.0"
+    "@aztec-labs/prover-client": "npm:6.0.0"
     "@aztec-labs/pxe": "npm:6.0.0"
+    "@aztec-labs/simulator": "npm:6.0.0"
+    "@aztec-labs/standard-contracts": "npm:6.0.0"
     "@aztec-labs/stdlib": "npm:6.0.0"
+    "@aztec-labs/telemetry-client": "npm:6.0.0"
     "@aztec-labs/wallet-sdk": "npm:6.0.0"
     "@aztec-labs/wallets": "npm:6.0.0"
+    "@aztec-labs/world-state": "npm:6.0.0"
+    "@ethereumjs/block": "npm:10.1.3"
+    "@ethereumjs/common": "npm:10.1.3"
+    "@ethereumjs/tx": "npm:10.1.3"
+    "@ethereumjs/util": "npm:10.1.3"
+    "@ethereumjs/vm": "patch:@ethereumjs/vm@npm%3A10.1.3#~/.yarn/patches/ethereumjs-vm-10.1.3.patch"
     "@jest/globals": "npm:^30.0.0"
+    "@noble/hashes": "npm:1.8.0"
     "@oxide/deploy-lib": "workspace:^"
     "@oxide/l1-contracts": "workspace:^"
     "@oxide/noir-contracts.js": "workspace:^"
@@ -12463,6 +12654,13 @@ __metadata:
   version: 5.3.2
   resolution: "long@npm:5.3.2"
   checksum: 10c0/7130fe1cbce2dca06734b35b70d380ca3f70271c7f8852c922a7c62c86c4e35f0c39290565eca7133c625908d40e126ac57c02b1b1a4636b9457d77e1e60b981
+  languageName: node
+  linkType: hard
+
+"lru-cache@npm:11.0.2":
+  version: 11.0.2
+  resolution: "lru-cache@npm:11.0.2"
+  checksum: 10c0/c993b8e06ead0b24b969c1dbb5b301716aed66e320e9014a80012f5febe280b438f28ff50046b2c55ff404e889351ccb332ff91f8dd175a21f5eae80e3fb155f
   languageName: node
   linkType: hard
 

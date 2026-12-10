@@ -5,7 +5,7 @@ import { jest } from '@jest/globals';
 
 import { Portal } from '../test_utils/portal/portal.js';
 import { PortalFactory, TX_AMOUNT_CAP } from '../test_utils/portal/portal_factory.js';
-import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
+import { type PortalTestRollup, createPortalTestRollup } from '../test_utils/rollup/light_rollup_setup.js';
 
 // The rollup boot + per-portal deploys exceed the default budget on 2-core CI runners.
 const TIMEOUT = 1_200_000;
@@ -13,7 +13,7 @@ const TIMEOUT = 1_200_000;
 const DEPOSIT_AMOUNT = 1_000n;
 
 describe('Multiple operations in a single tx', () => {
-  let rollupSetup: RollupSetup;
+  let rollupSetup: PortalTestRollup;
   let factory: PortalFactory;
   let alice: AztecAddress;
   let bob: AztecAddress;
@@ -21,8 +21,7 @@ describe('Multiple operations in a single tx', () => {
   jest.setTimeout(TIMEOUT);
 
   beforeAll(async () => {
-    // Automine does not prove, so with the default one-epoch proof window the archiver prunes the chain mid-suite.
-    rollupSetup = await RollupSetup.create({ setupOptions: { aztecProofSubmissionEpochs: 16 } });
+    rollupSetup = await createPortalTestRollup();
     factory = new PortalFactory(rollupSetup);
     [alice, bob] = rollupSetup.context.accounts;
   }, TIMEOUT);

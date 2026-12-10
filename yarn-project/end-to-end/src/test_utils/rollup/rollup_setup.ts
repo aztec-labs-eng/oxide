@@ -180,6 +180,18 @@ export async function assertReceiptProven(root: RollupRoot, receipt: TxReceipt):
   }
 }
 
+export function makePasskeyTestAccounts(
+  accounts: NonNullable<RollupSetupCreateOptions['accounts']> = { amount: 2 },
+): Promise<PasskeyTestAccountData[]> {
+  return 'passkey' in accounts
+    ? Promise.resolve(accounts.passkey)
+    : Promise.all(
+        Array.from({ length: accounts.amount }, () =>
+          getPasskeyTestAccountData(Fr.random(), Fr.random(), [StubPasskeySigner.random()]),
+        ),
+      );
+}
+
 export class RollupSetup implements RollupRoot {
   /** Pre-built handle to the rollup contract on L1. Tests use it for epoch / archive lookups. */
   readonly rollup: RollupContract;
@@ -215,15 +227,7 @@ export class RollupSetup implements RollupRoot {
    * the data of accounts it creates.
    */
   static async create(opts: RollupSetupCreateOptions = {}): Promise<RollupSetup> {
-    const accounts = opts.accounts ?? { amount: 2 };
-    const fundedAccounts =
-      'passkey' in accounts
-        ? accounts.passkey
-        : await Promise.all(
-            Array.from({ length: accounts.amount }, () =>
-              getPasskeyTestAccountData(Fr.random(), Fr.random(), [StubPasskeySigner.random()]),
-            ),
-          );
+    const fundedAccounts = await makePasskeyTestAccounts(opts.accounts);
     // The constructor-based flavour keeps the signing key in a private note, so the address preimage has a zero
     // immutables hash. The initializerless flavour would commit the key in the immutables hash instead, and then the
     // fallback-key refund mode would not apply.

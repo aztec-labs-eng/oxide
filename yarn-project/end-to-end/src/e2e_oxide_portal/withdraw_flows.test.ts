@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 
 import { Portal } from '../test_utils/portal/portal.js';
 import { PortalFactory } from '../test_utils/portal/portal_factory.js';
-import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
+import { type PortalTestRollup, createPortalTestRollup } from '../test_utils/rollup/light_rollup_setup.js';
 
 const TIMEOUT = 1_200_000;
 
@@ -21,7 +21,7 @@ const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 // Interdependent cases sharing one portal, run in declaration order: each spends the notes the
 // previous one left behind. The frozen withdraw runs last because `freeze()` is terminal.
 describe('deposit -> transfer (spending a deposit) -> transfer (spending a note) -> withdraw', () => {
-  let rollupSetup: RollupSetup;
+  let rollupSetup: PortalTestRollup;
   let portal: Portal;
   let alice: AztecAddress;
   let bob: AztecAddress;
@@ -40,7 +40,7 @@ describe('deposit -> transfer (spending a deposit) -> transfer (spending a note)
   const FROZEN_WITHDRAW = DEPOSIT_AMOUNT - NORMAL_WITHDRAW - SINGLE_CHUNK_WITHDRAW - UNFINALIZED_WITHDRAWALS;
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create();
+    rollupSetup = await createPortalTestRollup();
     [alice, bob] = rollupSetup.context.accounts;
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: DEPOSIT_AMOUNT });
 
