@@ -30,6 +30,13 @@ locals {
         "eu-west-2b",
       ]
     }
+    postquantum = {
+      vpc_cidr = "10.93.0.0/16"
+      availability_zones = [
+        "eu-west-2b",
+        "eu-west-2c",
+      ]
+    }
     v6-prod = {
       vpc_cidr = "10.88.0.0/16"
       availability_zones = [

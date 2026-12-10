@@ -1,0 +1,7 @@
+{
+  "region": "eu-west-2",
+  "tableName": "oxide-etherplan-postquantum",
+  "bucket": "oxide-etherplan-postquantum-537528034684",
+  "kmsKeyId": "arn:aws:kms:eu-west-2:537528034684:key/e4276079-0f1e-4573-834a-c63ab3109f82",
+  "confirmations": 1
+}
