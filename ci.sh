@@ -20,6 +20,7 @@ case "${GITHUB_EVENT_NAME:-}" in
     esac
     [[ "${PR_NUMBER:-}" =~ ^[1-9][0-9]*$ ]] || exit 1
     export REF_NAME="pr-$PR_NUMBER" PR_BASE_REF="$GITHUB_BASE_REF"
+    mode=ci-fast
     ;;
   push|workflow_dispatch)
     [ "${GITHUB_REF_PROTECTED:-}" = true ] || exit 1
@@ -28,6 +29,7 @@ case "${GITHUB_EVENT_NAME:-}" in
       *) exit 1 ;;
     esac
     export REF_NAME="${GITHUB_REF#refs/heads/}"
+    mode=ci-full
     ;;
   *) exit 1 ;;
 esac
@@ -53,5 +55,5 @@ NO_CD=1 source ./ci3/source
 export CI_DASHBOARD
 CI_DASHBOARD=$(ci_dashboard_section)
 export DENOISE=1 DENOISE_WIDTH=32
-DENOISE_DISPLAY_NAME="bootstrap_ec2 './bootstrap.sh ci'" \
-  denoise "exec bootstrap_ec2 './bootstrap.sh ci'" | add_timestamps | DUP=1 cache_log "CI run" "$RUN_ID"
+DENOISE_DISPLAY_NAME="bootstrap_ec2 './bootstrap.sh $mode'" \
+  denoise "exec bootstrap_ec2 './bootstrap.sh $mode'" | add_timestamps | DUP=1 cache_log "CI run" "$RUN_ID"

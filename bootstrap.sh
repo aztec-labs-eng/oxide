@@ -47,10 +47,15 @@ setup_ci_worker() {
 }
 
 ci() (
-  if [ "$#" -gt 1 ] || [ -n "${1:-}" ]; then
+  local target=$1
+  shift
+  if [ "$#" -gt 0 ]; then
+    if [ "$target" != ci ]; then
+      echo "$target takes no arguments. Use ci to select one suite." >&2
+      return 1
+    fi
     scripts/test-cmds.sh "$@" >/dev/null
   fi
-  local target=ci
   if [ -n "${1:-}" ]; then
     export CI3_SUITE=$1
     target=e2e-tests
@@ -147,11 +152,11 @@ case "$cmd" in
   format)     format "$@" ;;
   lint)       lint "$@" ;;
   test)       test_cmd "$@" ;;
-  ci)         ci "$@" ;;
+  ci|ci-fast|ci-full) ci "$cmd" "$@" ;;
   test_cmds)  exec ./scripts/test-cmds.sh "$@" ;;
   clean|clean-lite) clean_lite ;;
   *)
-    echo "Usage: $0 [build [--reuse-noir-artifacts]|deps|format [--check]|lint [<package-dir>...]|test|ci [suite]|test_cmds [suite]|clean|clean-lite]" >&2
+    echo "Usage: $0 [build [--reuse-noir-artifacts]|deps|format [--check]|lint [<package-dir>...]|test|ci [suite]|ci-fast|ci-full|test_cmds [suite]|clean|clean-lite]" >&2
     exit 1
     ;;
 esac

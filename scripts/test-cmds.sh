@@ -39,7 +39,7 @@ checks_test_cmds() {
 }
 
 e2e_test_cmds() {
-  local requested=${1:-}
+  local requested=${1:-} mode=${2:-full}
   local test_dir=yarn-project/end-to-end/src
   local file suite
   shopt -s globstar nullglob
@@ -51,6 +51,11 @@ e2e_test_cmds() {
   for file in "${files[@]}"; do
     suite=${file#"$test_dir/"}
     suite=${suite%.test.*}
+    if [ "$mode" = fast ]; then
+      case "$suite" in
+        e2e_tipped_withdrawal/regular_withdrawal|e2e_tipped_withdrawal/refund_withdrawal|e2e_tipped_withdrawal/refund_prover_claim) continue ;;
+      esac
+    fi
     if [ -z "$requested" ] || [ "$requested" = "$suite" ]; then
       printf 'disabled-cache cd yarn-project && LOG_LEVEL=warn yarn workspace @oxide/end-to-end run test:e2e %q\n' "$suite"
       [ -z "$requested" ] || return 0
@@ -66,9 +71,9 @@ forge_cmd='bash .github/test-forge.sh'
 noir_cmd='./noir-projects/bootstrap.sh check && ./noir-projects/bootstrap.sh test --skip-build'
 kind=all
 if [ "${1:-}" = --kind ]; then
-  [ "$#" -eq 2 ] || { echo "Usage: $0 [suite | --kind checks|forge|noir|unit|e2e]" >&2; exit 1; }
+  [ "$#" -eq 2 ] || { echo "Usage: $0 [suite | --kind checks|forge|noir|unit|e2e|e2e-fast]" >&2; exit 1; }
   case "$2" in
-    checks|forge|noir|unit|e2e) kind=$2 ;;
+    checks|forge|noir|unit|e2e|e2e-fast) kind=$2 ;;
     *) echo "Unknown test kind: $2" >&2; exit 1 ;;
   esac
 elif [ "$#" -gt 1 ]; then
@@ -92,5 +97,6 @@ case "$kind" in
   noir) printf 'disabled-cache %s\n' "$noir_cmd" ;;
   unit) workspace_test_cmds ;;
   e2e) e2e_test_cmds "${CI3_SUITE:-}" ;;
+  e2e-fast) e2e_test_cmds "" fast ;;
   *) echo "Unknown test kind: $kind" >&2; exit 1 ;;
 esac
