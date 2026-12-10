@@ -23,6 +23,22 @@ On mainnet, a zk.money deposit address also accepts USDC and USDT. It swaps them
 
 The published bridges manifest lists each deployed portal and its L2 token: [`v6-prod.oxide.zk.money/v6/v6-prod/bridges/current.json`](https://v6-prod.oxide.zk.money/v6/v6-prod/bridges/current.json). Use the addresses in this file.
 
+## Ethereum Sepolia (staging)
+
+The `v6-staging` environment configures these bridges on rollup version `679261766`:
+
+| Asset | L1 token | Per-transaction cap | Deposit bucket |
+| --- | --- | --- | --- |
+| ETH, as WETH | [`0xfFf9…6B14`](https://sepolia.etherscan.io/token/0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14) | 3 WETH | 60 WETH |
+| WBTC | [`0x29f2…5d03`](https://sepolia.etherscan.io/token/0x29f2D40B0605204364af54EC677bD022dA425d03) | 0.09 WBTC | 1.6001 WBTC |
+| AZTEC, as FEE | [`0x762C…3C18`](https://sepolia.etherscan.io/token/0x762C132040fdA6183066Fa3B14d985ee55aA3C18) | 600,000 FEE | 12,000,000 FEE |
+| sUSDS | [`0xA080…E16E`](https://sepolia.etherscan.io/token/0xA080c6E954dC90F64bA6bfEEA9033e8bdf29E16E) | 5,166 sUSDS | 100,000 sUSDS |
+| TST | [`0x6B9e…0334`](https://sepolia.etherscan.io/token/0x6B9eF1A089feeFF90695Ac7Cf19be39f4b8a0334) | 5,166 TST | 100,000 TST |
+
+FEE is the fee asset of the Sepolia rollup and takes the place of AZTEC. Its L2 token is Oxide Staging AZTEC (`OXAZTEC`), with 18 decimals. To get test FEE, call `mint(recipient)` on the [`FeeAssetHandler`](https://sepolia.etherscan.io/address/0x5602c39A6E9C5AcE589F64F754927bcDa4f4BFc9). Each call mints the `mintAmount` of the handler, now 1,000 FEE.
+
+The staging bridges manifest lists each deployed portal and its L2 token: [`v6-stg.staging.oxide.zk.money/v6/v6-staging/bridges/current.json`](https://v6-stg.staging.oxide.zk.money/v6/v6-staging/bridges/current.json). A configured bridge is not in this file until a run deploys it.
+
 ## Limits
 
 | Limit | Applies to |
