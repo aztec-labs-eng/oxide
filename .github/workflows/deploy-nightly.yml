@@ -1,0 +1,140 @@
+name: Deploy nightly
+run-name: Deploy nightly / ${{ inputs.environment || 'schedule' }}
+
+# Deploys every night each environment whose profile has a `nightly` block, from the branch that the block names
+# (deployer/docs/nightly-deployment.md). The units keep fixed IDs from the unit tag of the block. A change to a value
+# that is fixed for an ID, such as a new PCR0 or new Portal code, fails the run, and a person bumps the tag. A schedule
+# runs only on the default branch, so the scheduled run starts one dispatched run for each environment, on its branch.
+on:
+  schedule:
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment whose profile has a nightly block
+        required: true
+        type: environment
+
+permissions:
+  contents: read
+  id-token: write
+
+# Deploy Oxide holds the environment's deploy-oxide group, so this group must have another name.
+concurrency:
+  group: deploy-nightly-${{ inputs.environment || 'schedule' }}
+  cancel-in-progress: false
+
+jobs:
+  schedule:
+    name: Start the nightly of each environment
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Dispatch each nightly profile on its branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # A failure to start one environment does not stop the others; the job fails after all of them.
+          failed=()
+          for profile in environments/profiles/*.json; do
+            branch=$(jq -r '.nightly.branch // empty' "$profile")
+            [[ -n $branch ]] || continue
+            environment=$(basename "$profile" .json)
+            if gh workflow run deploy-nightly.yml --ref "$branch" -f environment="$environment"; then
+              echo "Started the nightly of $environment on $branch" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "Could not start the nightly of $environment on $branch" >> "$GITHUB_STEP_SUMMARY"
+              failed+=("$environment")
+            fi
+          done
+          [[ ${#failed[@]} -eq 0 ]] || { echo "Could not start: ${failed[*]}" >&2; exit 1; }
+
+  settings:
+    name: Read the nightly settings
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      unit_tag: ${{ steps.nightly.outputs.unit_tag }}
+      bridges: ${{ steps.nightly.outputs.bridges }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Read the nightly block of the profile
+        id: nightly
+        env:
+          TARGET_ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          set -euo pipefail
+          [[ $TARGET_ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]]
+          profile="environments/profiles/$TARGET_ENVIRONMENT.json"
+          jq -e '.nightly | type == "object"' "$profile" > /dev/null || { echo "$profile has no nightly block" >&2; exit 1; }
+          branch=$(jq -er '.nightly.branch' "$profile")
+          [[ $GITHUB_REF == "refs/heads/$branch" ]] || {
+            echo "The nightly of $TARGET_ENVIRONMENT deploys from $branch, not from $GITHUB_REF" >&2
+            exit 1
+          }
+          unit_tag=$(jq -er '.nightly.unitTag' "$profile")
+          # With shared seeds, a unit ID is <seed name>-<label>, so the tag must not contain a hyphen.
+          if [[ $(jq -r '.sharedSeeds // false' "$profile") == true && $unit_tag == *-* ]]; then
+            echo "nightly.unitTag of $TARGET_ENVIRONMENT contains a hyphen, which shared seeds do not allow" >&2
+            exit 1
+          fi
+          bridges=$(jq -er '.nightly.bridges | if type == "array" and length > 0 then join(",") else
+            error("nightly.bridges must be a list of bridge keys") end' "$profile")
+          {
+            echo "unit_tag=$unit_tag"
+            echo "bridges=$bridges"
+          } >> "$GITHUB_OUTPUT"
+          echo "Nightly of $TARGET_ENVIRONMENT: unit tag $unit_tag, bridges $bridges" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy Oxide
+    needs: settings
+    uses: ./.github/workflows/deploy-oxide.yml
+    with:
+      environment: ${{ inputs.environment }}
+      unit_tag: ${{ needs.settings.outputs.unit_tag }}
+      bridges: ${{ needs.settings.outputs.bridges }}
+      publication: manifest
+      version_bump: patch
+
+  notify:
+    name: Send a notice when the nightly fails
+    needs: [schedule, settings, deploy]
+    if: >-
+      always() && (needs.schedule.result == 'failure' || needs.settings.result == 'failure' ||
+      needs.deploy.result == 'failure')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Send a notice to the Oxide alerts channel
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.OXIDE_ALERTS_SLACK_WEBHOOK_URL }}
+          TARGET_ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          set -euo pipefail
+          if [[ -z $TARGET_ENVIRONMENT ]]; then
+            result='could not start the nightly of each environment. Read the log of the job.'
+          else
+            result="the nightly of $TARGET_ENVIRONMENT on $GITHUB_REF_NAME failed. When the log says that a value is fixed for an ID, for example after a new PCR0 or new Portal code, increase nightly.unitTag in environments/profiles/$TARGET_ENVIRONMENT.json."
+          fi
+          [[ -n $SLACK_WEBHOOK_URL ]] || {
+            echo 'The repository secret OXIDE_ALERTS_SLACK_WEBHOOK_URL is empty, so no notice was sent. Set it to the Slack incoming webhook of the Oxide alerts channel.' >&2
+            exit 1
+          }
+          text="<!subteam^S0C6WET84RX> Deploy nightly: $result $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          jq -n --arg text "$text" '{text: $text}' |
+            curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK_URL"
