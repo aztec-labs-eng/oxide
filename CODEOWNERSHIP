@@ -96,12 +96,8 @@
 #####################################################
 # Docs
 #
-# Component owners own the scorecards for their components.
 /README.md @benesjan @LeilaWang
 /engineering-design-docs/ @benesjan @LeilaWang
-/scorecards/ @benesjan @LeilaWang
-/scorecards/oxide-core-scorecard.md @sirasistant @LeilaWang
-/scorecards/tee-scorecard.md @sirasistant @LeilaWang
 #####################################################
 
 #####################################################
