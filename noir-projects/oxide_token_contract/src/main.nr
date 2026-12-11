@@ -1,6 +1,6 @@
 use aztec::macros::aztec;
 
-mod k1_verify;
+mod tee_signature;
 mod randomness;
 mod recovery;
 mod asserted_note;

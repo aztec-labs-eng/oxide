@@ -3,13 +3,14 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import type { AttestationData } from '@oxide/oxide-lib-tee/attestation/attestation_data.js';
 import { computeAttestationUserData } from '@oxide/oxide-lib-tee/attestation/user_data.js';
 import type { AttestationProvider } from '@oxide/oxide-lib-tee/attestation_provider.js';
+import { BlsPublicKey } from '@oxide/oxide-lib-tee/bls.js';
 import {
   type EnclaveEncryptionKeypair,
   P256PublicKey,
   generateEncryptionKeypair,
 } from '@oxide/oxide-lib-tee/encryption.js';
 
-import { secpPublicKeyFromPrivateKey } from './libsecp256k1_signer.js';
+import { randomBlsSecretKey } from './bls_signer.js';
 import { SignatureBudget, type SignatureBudgetWorkerData } from './signature_budget.js';
 
 /**
@@ -25,12 +26,11 @@ export interface EnclaveKeyMaterial {
 
 /** Generate fresh enclave keys and fetch the attestation committing to them. */
 export async function createEnclaveKeyMaterial(attestationProvider: AttestationProvider): Promise<EnclaveKeyMaterial> {
-  const signingKey = Buffer32.random();
-  const publicKey = secpPublicKeyFromPrivateKey(signingKey);
+  const signingKey = randomBlsSecretKey();
+  const publicKey = BlsPublicKey.fromSecretKey(signingKey.toBuffer());
   const encryptionKeypair = await generateEncryptionKeypair();
   const userData = {
-    publicKeyX: publicKey.x,
-    publicKeyY: publicKey.y,
+    publicKey,
     encPubKeyX: encryptionKeypair.publicKey.x,
     encPubKeyY: encryptionKeypair.publicKey.y,
   };
@@ -47,8 +47,7 @@ export interface EnclaveWorkerData {
   encPrivateKey: CryptoKey;
   encPubKeyX: Uint8Array;
   encPubKeyY: Uint8Array;
-  signerPubKeyX: Uint8Array;
-  signerPubKeyY: Uint8Array;
+  signerPubKey: Uint8Array;
   attestationDoc: Uint8Array;
   signatureBudget: SignatureBudgetWorkerData;
 }
@@ -61,8 +60,7 @@ export function toWorkerData(material: EnclaveKeyMaterial, budget: SignatureBudg
     encPrivateKey: material.encryptionKeypair.privateKey,
     encPubKeyX: userData.encPubKeyX.toBuffer(),
     encPubKeyY: userData.encPubKeyY.toBuffer(),
-    signerPubKeyX: userData.publicKeyX.toBuffer(),
-    signerPubKeyY: userData.publicKeyY.toBuffer(),
+    signerPubKey: userData.publicKey.toBuffer(),
     attestationDoc: material.attestation.attestation,
   };
 }
@@ -75,8 +73,7 @@ export function fromWorkerData(
   budget: SignatureBudget;
 } {
   const userData = {
-    publicKeyX: Buffer32.fromBuffer(Buffer.from(data.signerPubKeyX)),
-    publicKeyY: Buffer32.fromBuffer(Buffer.from(data.signerPubKeyY)),
+    publicKey: new BlsPublicKey(Buffer.from(data.signerPubKey)),
     encPubKeyX: Buffer32.fromBuffer(Buffer.from(data.encPubKeyX)),
     encPubKeyY: Buffer32.fromBuffer(Buffer.from(data.encPubKeyY)),
   };

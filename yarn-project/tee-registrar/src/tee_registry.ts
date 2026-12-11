@@ -3,7 +3,8 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { ethAddressFromBlsPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { BlsPublicKey } from '@oxide/oxide-lib/bls.js';
 
 import {
   type Address,
@@ -43,7 +44,7 @@ const NitroValidatorAbi = parseAbi([
   'function verifiedAttestationLeaf(bytes32) view returns (bytes32)',
 ]);
 const TeeAddedEvent = parseAbiItem(
-  'event TEEAdded(address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)',
+  'event TEEAdded(address indexed tee, bytes pubKey, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)',
 );
 const ZERO32 = `0x${'00'.repeat(32)}`;
 
@@ -142,17 +143,11 @@ export class TeeRegistryAdapter implements RegistryPort {
 
   /** The keys the registry holds for this enclave address. The registry accepts one PCR0, so it needs no PCR0. */
   async getBinding(teeAddress: string): Promise<RegistryBinding | undefined> {
-    const [pubKeyX, pubKeyY, encPubKeyX, encPubKeyY] = (await this.read('$teeKeys', [teeAddress])) as readonly [
-      Hex,
-      Hex,
-      Hex,
-      Hex,
-    ];
-    if (pubKeyX.toLowerCase() === ZERO32 && pubKeyY.toLowerCase() === ZERO32) return undefined;
+    const [pubKey, encPubKeyX, encPubKeyY] = (await this.read('$teeKeys', [teeAddress])) as readonly [Hex, Hex, Hex];
+    if (pubKey === '0x') return undefined;
     return {
       keys: {
-        publicKeyX: Buffer32.fromString(pubKeyX),
-        publicKeyY: Buffer32.fromString(pubKeyY),
+        publicKey: BlsPublicKey.fromString(pubKey),
         encPubKeyX: Buffer32.fromString(encPubKeyX),
         encPubKeyY: Buffer32.fromString(encPubKeyY),
       },
@@ -206,15 +201,14 @@ export class TeeRegistryAdapter implements RegistryPort {
   ): Promise<L1Registration> {
     const { attestationTbs, signature } = decodeAttestationTbs(attestation.attestation);
     const u = attestation.userData;
-    const teeAddress = ethAddressFromSecpPublicKey({ x: u.publicKeyX, y: u.publicKeyY }).toString();
+    const teeAddress = ethAddressFromBlsPublicKey(u.publicKey).toString();
     const data = encodeFunctionData({
       abi: TeeRegistryAbi,
       functionName: 'registerTee',
       args: [
         hex(attestationTbs),
         hex(signature),
-        u.publicKeyX.toString(),
-        u.publicKeyY.toString(),
+        u.publicKey.toString(),
         u.encPubKeyX.toString(),
         u.encPubKeyY.toString(),
       ],

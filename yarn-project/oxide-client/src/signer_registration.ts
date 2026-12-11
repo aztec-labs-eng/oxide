@@ -42,7 +42,7 @@ export async function fetchSignerRegistrationWitness(
   }
   if (!witness) {
     throw new Error(
-      `No L1->L2 witness for the registration of signer x=${metadata.pubKeyXHi}|${metadata.pubKeyXLo}` +
+      `No L1->L2 witness for the registration of signer key=${metadata.publicKey().toString().slice(0, 18)}...` +
         ` on TeeRegistry ${teeRegistry} at leaf ${metadata.registrationLeafIndex}`,
     );
   }

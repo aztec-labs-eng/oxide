@@ -17,10 +17,7 @@ const LISTEN_PORT = parseInt(process.env.OXIDE_TEE_LISTEN_PORT ?? '5001', 10);
 export async function startEnclave(attestationProvider: AttestationProvider): Promise<void> {
   const material = await createEnclaveKeyMaterial(attestationProvider);
   const { userData } = material.attestation;
-  console.log(
-    `[oxide-tee enclave] generated keys ` +
-      `secp256k1Pub=(${userData.publicKeyX.toString()}, ${userData.publicKeyY.toString()})`,
-  );
+  console.log(`[oxide-tee enclave] generated keys ` + `blsPub=${userData.publicKey.toString()}`);
 
   const budget = SignatureBudget.create();
   console.log(`[oxide-tee enclave] signature budget: ${budget.effectiveLimit}`);

@@ -2,7 +2,8 @@ import { EthAddress } from '@aztec-labs/stdlib/block';
 import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { ethAddressFromBlsPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import type { BlsPublicKey } from '@oxide/oxide-lib/bls.js';
 import {
   type RpcMethod,
   type RpcParams,
@@ -19,7 +20,6 @@ import type {
   FrozenNotesRefundFinalizationInput,
   FrozenNotesRefundFinalizationOutput,
   PortalDomain,
-  SecpPublicKey,
   TokenOperation,
   UnprocessedDepositRefundFinalizationInput,
   UnprocessedDepositRefundFinalizationOutput,
@@ -70,12 +70,12 @@ export class PinnedEnclave implements RegisteredTeeSigner, EnclaveIdentity {
     return this.portalDomain.teeRegistry;
   }
 
-  get publicKey(): SecpPublicKey {
-    return { x: this.attestation.userData.publicKeyX, y: this.attestation.userData.publicKeyY };
+  get publicKey(): BlsPublicKey {
+    return this.attestation.userData.publicKey;
   }
 
   get ethAddress(): EthAddress {
-    return ethAddressFromSecpPublicKey(this.publicKey);
+    return ethAddressFromBlsPublicKey(this.publicKey);
   }
 
   get encryptionPublicKey(): P256PublicKey {

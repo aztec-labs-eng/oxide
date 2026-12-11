@@ -7,6 +7,7 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import type { CompleteAddress } from '@aztec-labs/stdlib/contract';
 import { type BlockHeader, type OffchainEffect, TxHash } from '@aztec-labs/stdlib/tx';
 
+import { BLS_SIGNATURE_LIMBS } from '@oxide/oxide-lib/bls.js';
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
 import {
   ACCOUNTING_EFFECT_IDENTIFIER,
@@ -16,7 +17,7 @@ import {
   WITHDRAWAL_EFFECT_TYPE,
 } from '@oxide/oxide-lib/oxide_constants.gen.js';
 import type {
-  K1NoteSignature,
+  BlsNoteSignature,
   NoteData,
   OutboxWithdrawal,
   SpendValidationData,
@@ -57,7 +58,7 @@ export interface NullificationEffectData {
   provenNoteHash: Fr;
   metadataStage: number;
   metadataMaybeNoteNonce: Fr;
-  signature: K1NoteSignature;
+  signature: BlsNoteSignature;
   /**
    * Hash of the tx that created the note being nullified. Recorded by the recipient's
    * `note_handler` during sync (see oxide_token_contract/src/delivery.nr) and read
@@ -334,7 +335,7 @@ export async function hydrateTokenOperation(
   );
 }
 
-const NULLIFICATION_EFFECT_LEN = 14;
+const NULLIFICATION_EFFECT_LEN = 16;
 const INSERTION_EFFECT_LEN = 6;
 const WITHDRAWAL_EFFECT_LEN = 7;
 const DEPOSIT_EFFECT_LEN = 7;
@@ -353,14 +354,9 @@ function parseNullificationEffect(data: Fr[]): NullificationEffectData {
     provenNoteHash: data[6],
     metadataStage: Number(data[7].toBigInt()),
     metadataMaybeNoteNonce: data[8],
-    // Wire order matches Noir `k1_verify::Signature { s_lo, s_hi, r_lo, r_hi }`.
-    signature: {
-      sLo: data[9],
-      sHi: data[10],
-      rLo: data[11],
-      rHi: data[12],
-    },
-    creationTxHash: TxHash.fromField(data[13]),
+    // Six 16-byte limbs of the G1 signature, in the order of the Noir BLS signature struct.
+    signature: { limbs: data.slice(9, 9 + BLS_SIGNATURE_LIMBS) },
+    creationTxHash: TxHash.fromField(data[9 + BLS_SIGNATURE_LIMBS]),
   };
 }
 

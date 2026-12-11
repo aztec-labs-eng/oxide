@@ -1,10 +1,10 @@
 import { Fr } from '@aztec-labs/aztec.js/fields';
-import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { BlockHeader, GlobalVariables } from '@aztec-labs/stdlib/tx';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
+import { BlsPublicKey } from '@oxide/oxide-lib/bls.js';
 import {
   decodeRequest,
   encodeEncryptedResponse,
@@ -48,8 +48,7 @@ function makeSigner(keypair: EnclaveEncryptionKeypair): PinnedEnclave {
   const attestation: AttestationData = {
     attestation: Buffer.from('stub-attestation'),
     userData: {
-      publicKeyX: Buffer32.ZERO,
-      publicKeyY: Buffer32.ZERO,
+      publicKey: BlsPublicKey.fromSecretKey(Buffer.alloc(32, 1)),
       encPubKeyX: keypair.publicKey.x,
       encPubKeyY: keypair.publicKey.y,
     },

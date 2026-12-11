@@ -154,7 +154,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _finalDigest(p));
     bytes32 userPayloadHash = Hash.sha256ToField(abi.encode(address(0xBEEF), p.processorTip));
 
-    vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
+    vm.expectRevert(Errors.BlsSignature__InvalidSignature.selector);
     portal.withdraw(
       IOxidePortal.WithdrawArgs({
         content: IOxidePortal.WithdrawContent({
@@ -183,7 +183,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
+    vm.expectRevert(Errors.BlsSignature__InvalidSignature.selector);
     portal.withdraw(
       IOxidePortal.WithdrawArgs({
         content: IOxidePortal.WithdrawContent({
@@ -225,7 +225,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
+    vm.expectRevert(Errors.BlsSignature__InvalidSignature.selector);
     portal.withdraw(
       IOxidePortal.WithdrawArgs({
         content: IOxidePortal.WithdrawContent({
@@ -265,8 +265,9 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
       )
     );
 
-    vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
-    _withdraw(p, path, _signTee(teePk, digest));
+    bytes memory sig = _signTee(teePk, digest);
+    vm.expectRevert(Errors.BlsSignature__InvalidSignature.selector);
+    _withdraw(p, path, sig);
   }
 
   function test_GivenCheckpointNumberWasTampered_WhenWithdrawIsCalled()
@@ -282,7 +283,7 @@ contract OxidePortalWithdrawTest is OxidePortalBase {
     underlying.mint(address(portal), p.amount);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
+    vm.expectRevert(Errors.BlsSignature__InvalidSignature.selector);
     _withdrawWithCheckpoint(p, path, tamperedCheckpointNumber, sig);
   }
 

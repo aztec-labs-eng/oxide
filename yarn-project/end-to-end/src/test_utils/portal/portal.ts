@@ -33,10 +33,10 @@ import type { NullificationEffectData, SpendMetadataResolver } from '@oxide/oxid
 import type { WithdrawalFinalizationContext } from '@oxide/oxide-client/utils/withdrawal.js';
 import type { WithdrawalInTx } from '@oxide/oxide-client/withdrawal_in_tx.js';
 import { type RecoveredWithdrawal, recoverWithdrawals } from '@oxide/oxide-client/withdrawal_recovery.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { ethAddressFromBlsPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import type { OxideTokenImmutables } from '@oxide/oxide-lib/token_immutables.js';
 import type { EnclaveIdentity, PortalDomain } from '@oxide/oxide-lib/types.js';
-import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
+import { LocalTeeSigner } from '@oxide/tee-enclave/local_tee_signer.js';
 
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -360,7 +360,7 @@ export class Portal {
       signer: {
         publicKey: signer.publicKey,
         encryptionPublicKey: signer.encryptionPublicKey,
-        ethAddress: ethAddressFromSecpPublicKey(signer.publicKey),
+        ethAddress: ethAddressFromBlsPublicKey(signer.publicKey),
       },
     });
   }

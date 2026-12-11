@@ -4,14 +4,18 @@ import { sha256ToField } from '@aztec-labs/foundation/crypto/sha256';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import type { SecpPublicKey } from './types.js';
+import type { BlsPublicKey } from './bls.js';
 
 const MAX_U128 = (1n << 128n) - 1n;
 
 /** L1->L2 signer-registration message content hash. Must match `TeeRegistry.sol::_recordTee`. */
-export function getRegisterSignerContentHash(publicKey: SecpPublicKey): Fr {
-  const selector = keccak256(Buffer.from('register_signer(bytes32,bytes32)')).subarray(0, 4);
-  return sha256ToField([Buffer.concat([selector, publicKey.x.toBuffer(), publicKey.y.toBuffer()])]);
+export function getRegisterSignerContentHash(publicKey: BlsPublicKey): Fr {
+  const selector = keccak256(Buffer.from('register_signer(bytes)')).subarray(0, 4);
+  const offset = Buffer.alloc(32);
+  offset.writeUInt8(32, 31);
+  const length = Buffer.alloc(32);
+  length.writeUInt16BE(publicKey.buffer.length, 30);
+  return sha256ToField([Buffer.concat([selector, offset, length, publicKey.buffer])]);
 }
 
 export function getWithdrawContentHash(

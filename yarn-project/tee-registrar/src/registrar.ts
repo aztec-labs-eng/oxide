@@ -95,7 +95,7 @@ export interface RegistrarPorts {
 }
 
 function sameKeys(a: UserData, b: UserData): boolean {
-  return (['publicKeyX', 'publicKeyY', 'encPubKeyX', 'encPubKeyY'] as const).every(name => a[name].equals(b[name]));
+  return a.publicKey.equals(b.publicKey) && a.encPubKeyX.equals(b.encPubKeyX) && a.encPubKeyY.equals(b.encPubKeyY);
 }
 
 function assertBinding(binding: RegistryBinding | undefined, host: VerifiedHost): void {

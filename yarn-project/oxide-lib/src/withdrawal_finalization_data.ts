@@ -2,8 +2,9 @@ import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { BufferReader } from '@aztec-labs/foundation/serialize';
 
+import { BLS_SIGNATURE_LIMBS } from './bls.js';
 import { getUserPayloadHash, getWithdrawContentHash } from './content_hash.js';
-import type { K1NoteSignature, OutboxWithdrawal } from './types.js';
+import type { BlsNoteSignature, OutboxWithdrawal } from './types.js';
 
 /**
  * The preimage of the withdrawal message and the TEE signature from the initiation. The L2 to L1 message content is
@@ -17,7 +18,7 @@ export interface WithdrawalFinalizationData {
   proverTip: bigint;
   randomness: Fr;
   /** The TEE signature of the withdrawal, from the initiation. */
-  withdrawalSignature: K1NoteSignature;
+  withdrawalSignature: BlsNoteSignature;
   userPayload: Buffer;
 }
 
@@ -39,13 +40,12 @@ export function getFinalizationDataContentHash(data: WithdrawalFinalizationData)
 /** Fixed-width integers keep the encoded size unchanged when the TEE supplies randomness and a signature. */
 export function encodeFinalizationData(data: WithdrawalFinalizationData): Buffer {
   assertFinalizationDataValues(data);
-  const { sLo, sHi, rLo, rHi } = data.withdrawalSignature;
   return Buffer.concat([
     data.executor.toBuffer(),
     encodeUint128(data.amount),
     encodeUint128(data.proverTip),
     data.randomness.toBuffer(),
-    ...[sLo, sHi, rLo, rHi].map(half => encodeUint128(half.toBigInt())),
+    ...data.withdrawalSignature.limbs.map(limb => encodeUint128(limb.toBigInt())),
     encodeLengthPrefixed(data.userPayload, 'Withdrawal user payload'),
   ]);
 }
@@ -67,10 +67,7 @@ export function readFinalizationData(reader: BufferReader): WithdrawalFinalizati
     proverTip: reader.readUInt128(),
     randomness: Fr.fromBuffer(reader.readBytes(32)),
     withdrawalSignature: {
-      sLo: new Fr(reader.readUInt128()),
-      sHi: new Fr(reader.readUInt128()),
-      rLo: new Fr(reader.readUInt128()),
-      rHi: new Fr(reader.readUInt128()),
+      limbs: Array.from({ length: BLS_SIGNATURE_LIMBS }, () => new Fr(reader.readUInt128())),
     },
     userPayload: readLengthPrefixed(reader),
   };

@@ -36,14 +36,9 @@ export const TeeRegistryAbi = [
     ],
     outputs: [
       {
-        name: 'pubKeyX',
-        type: 'bytes32',
-        internalType: 'bytes32',
-      },
-      {
-        name: 'pubKeyY',
-        type: 'bytes32',
-        internalType: 'bytes32',
+        name: 'pubKey',
+        type: 'bytes',
+        internalType: 'bytes',
       },
       {
         name: 'encPubKeyX',
@@ -183,14 +178,9 @@ export const TeeRegistryAbi = [
         internalType: 'bytes',
       },
       {
-        name: '_teePubKeyX',
-        type: 'bytes32',
-        internalType: 'bytes32',
-      },
-      {
-        name: '_teePubKeyY',
-        type: 'bytes32',
-        internalType: 'bytes32',
+        name: '_teePubKey',
+        type: 'bytes',
+        internalType: 'bytes',
       },
       {
         name: '_encPubKeyX',
@@ -318,16 +308,10 @@ export const TeeRegistryAbi = [
         internalType: 'address',
       },
       {
-        name: 'pubKeyX',
-        type: 'bytes32',
+        name: 'pubKey',
+        type: 'bytes',
         indexed: false,
-        internalType: 'bytes32',
-      },
-      {
-        name: 'pubKeyY',
-        type: 'bytes32',
-        indexed: false,
-        internalType: 'bytes32',
+        internalType: 'bytes',
       },
       {
         name: 'encPubKeyX',

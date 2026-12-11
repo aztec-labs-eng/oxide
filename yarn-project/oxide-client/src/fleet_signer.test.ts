@@ -10,7 +10,8 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import type { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import type { TEEKeys } from '@oxide/l1-contracts/tee_registry.js';
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { ethAddressFromBlsPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { BlsPublicKey } from '@oxide/oxide-lib/bls.js';
 import {
   decodeRequest,
   encodeEncryptedResponse,
@@ -122,12 +123,10 @@ let fleet: FakeFleet;
 /** Serves the one enclave this suite's portal stub knows about. */
 const healthyFleet = (kind: Kind): Reply => (kind === 'attestation' ? { result: attestation } : {});
 
-const addressOf = ({ userData }: AttestationData) =>
-  ethAddressFromSecpPublicKey({ x: userData.publicKeyX, y: userData.publicKeyY });
+const addressOf = ({ userData }: AttestationData) => ethAddressFromBlsPublicKey(userData.publicKey);
 
 const keysOf = ({ userData }: AttestationData): TEEKeys => ({
-  pubKeyX: userData.publicKeyX,
-  pubKeyY: userData.publicKeyY,
+  pubKey: userData.publicKey,
   encPubKeyX: userData.encPubKeyX,
   encPubKeyY: userData.encPubKeyY,
 });
@@ -151,9 +150,7 @@ function stubPortal(keyOverrides: Partial<TEEKeys> = {}, enclaves = [attestation
     }
     const keys = index >= 0 ? { ...keysOf(enclaves[index]), ...keyOverrides } : undefined;
     return Promise.resolve(
-      keys
-        ? [keys.pubKeyX, keys.pubKeyY, keys.encPubKeyX, keys.encPubKeyY].map(k => k.toString())
-        : [zero, zero, zero, zero],
+      keys ? [keys.pubKey.toString(), keys.encPubKeyX.toString(), keys.encPubKeyY.toString()] : [zero, zero, zero],
     );
   };
   return {
@@ -176,8 +173,7 @@ beforeAll(async () => {
   attestation = {
     attestation: Buffer.alloc(0),
     userData: {
-      publicKeyX: Buffer32.fromString(`0x${'11'.repeat(32)}`),
-      publicKeyY: Buffer32.fromString(`0x${'22'.repeat(32)}`),
+      publicKey: BlsPublicKey.fromSecretKey(Buffer.alloc(32, 0x11)),
       encPubKeyX: encryption.publicKey.x,
       encPubKeyY: encryption.publicKey.y,
     },
@@ -304,8 +300,7 @@ describe('FleetSigner retry policy', () => {
       attestation: Buffer.alloc(0),
       userData: {
         ...attestation.userData,
-        publicKeyX: Buffer32.fromString(`0x${'33'.repeat(32)}`),
-        publicKeyY: Buffer32.fromString(`0x${'44'.repeat(32)}`),
+        publicKey: BlsPublicKey.fromSecretKey(Buffer.alloc(32, 0x33)),
       },
     };
     const patientSigner = await connect(stubPortal({}, [attestation, otherAttestation]), {
@@ -335,7 +330,7 @@ describe('FleetSigner retry policy', () => {
       releaseFirst.resolve();
     }
     const output = await first;
-    expect(output.publicKey).toEqual({ x: attestation.userData.publicKeyX, y: attestation.userData.publicKeyY });
+    expect(output.publicKey).toEqual(attestation.userData.publicKey);
     expect(output.registrationLeafIndex).toBe(REGISTRATION_LEAF_INDEX);
   });
 });

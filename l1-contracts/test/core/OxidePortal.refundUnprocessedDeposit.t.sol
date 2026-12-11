@@ -168,7 +168,7 @@ contract OxidePortalRefundUnprocessedDepositTest is OxidePortalBase {
 
     bytes memory wrongDomainSig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
-    vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
+    vm.expectRevert(Errors.BlsSignature__InvalidSignature.selector);
     _refundUnprocessedDeposit(
       p, DEFAULT_SILOED_NULLIFIER, DEFAULT_MESSAGE_HASH, DEFAULT_MESSAGE_LEAF_INDEX, proof, wrongDomainSig
     );

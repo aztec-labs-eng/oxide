@@ -2,6 +2,8 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 
+import { BlsPublicKey } from '@oxide/oxide-lib/bls.js';
+
 import {
   type Account,
   type Chain,
@@ -22,8 +24,7 @@ import { TeeRegistryAbi } from './artifacts.js';
 import { type ContractWriteResult, type WriteOptions, writeWithGasLimit } from './write_receipt.js';
 
 export interface TEEKeys {
-  pubKeyX: Buffer32;
-  pubKeyY: Buffer32;
+  pubKey: BlsPublicKey;
   encPubKeyX: Buffer32;
   encPubKeyY: Buffer32;
 }
@@ -52,15 +53,14 @@ export class TeeRegistryContract {
   }
 
   async getRegistration(tee: EthAddress): Promise<{ leafIndex: bigint; keys: TEEKeys }> {
-    const [{ leafIndex }, [pubKeyX, pubKeyY, encPubKeyX, encPubKeyY]] = await Promise.all([
+    const [{ leafIndex }, [pubKey, encPubKeyX, encPubKeyY]] = await Promise.all([
       this.getRegistrationMessage(tee),
       this.registry.read.$teeKeys([tee.toString()]),
     ]);
     return {
       leafIndex,
       keys: {
-        pubKeyX: Buffer32.fromString(pubKeyX),
-        pubKeyY: Buffer32.fromString(pubKeyY),
+        pubKey: BlsPublicKey.fromString(pubKey),
         encPubKeyX: Buffer32.fromString(encPubKeyX),
         encPubKeyY: Buffer32.fromString(encPubKeyY),
       },
@@ -124,8 +124,7 @@ export class TeeRegistryContract {
   registerTee(
     attestationTbs: Buffer,
     signature: Buffer,
-    pubKeyX: Buffer32,
-    pubKeyY: Buffer32,
+    pubKey: BlsPublicKey,
     encPubKeyX: Buffer32,
     encPubKeyY: Buffer32,
     options: WriteOptions = {},
@@ -135,8 +134,7 @@ export class TeeRegistryContract {
       [
         `0x${attestationTbs.toString('hex')}`,
         `0x${signature.toString('hex')}`,
-        pubKeyX.toString() as Hex,
-        pubKeyY.toString() as Hex,
+        pubKey.toString(),
         encPubKeyX.toString() as Hex,
         encPubKeyY.toString() as Hex,
       ],

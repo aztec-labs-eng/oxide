@@ -4,6 +4,7 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { BlockHash } from '@aztec-labs/stdlib/block';
 import { SiloedTag, Tag } from '@aztec-labs/stdlib/logs';
 
+import { BLS_PUBLIC_KEY_LIMBS } from './bls.js';
 import {
   TEE_METADATA_DA_TAG,
   TEE_NOTES_DA_TAG,
@@ -20,8 +21,8 @@ import { TEEMetadata } from './types.js';
 const DA_TAG_INDEX = 0;
 export const DA_PAYLOAD_OFFSET = 1;
 
-// TEEMetadata: pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash, registrationLeafIndex — see types.ts.
-const METADATA_SERIALIZED_LEN = 6;
+// TEEMetadata: 12 public key limbs, anchorBlockHash, registrationLeafIndex — see types.ts.
+const METADATA_SERIALIZED_LEN = BLS_PUBLIC_KEY_LIMBS + 2;
 
 export async function computeSiloedDaTag(contractAddress: AztecAddress, daTag: bigint): Promise<Fr> {
   return (await SiloedTag.computeFromTagAndApp(new Tag(new Fr(daTag)), contractAddress)).value;
@@ -107,21 +108,13 @@ export async function extractMetadata(effect: TeeTxEffect, l2Token: AztecAddress
       `Metadata DA log emits ${log.emittedLength} fields, need at least ${DA_PAYLOAD_OFFSET + METADATA_SERIALIZED_LEN}`,
     );
   }
-  const [pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, anchorBlockHash, registrationLeafIndex] = log.fields.slice(
-    DA_PAYLOAD_OFFSET,
-    DA_PAYLOAD_OFFSET + METADATA_SERIALIZED_LEN,
-  );
-  for (const half of [pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo]) {
-    assertCanonicalKeyHalf(half);
+  const fields = log.fields.slice(DA_PAYLOAD_OFFSET, DA_PAYLOAD_OFFSET + METADATA_SERIALIZED_LEN);
+  const pubKeyLimbs = fields.slice(0, BLS_PUBLIC_KEY_LIMBS);
+  for (const limb of pubKeyLimbs) {
+    assertCanonicalKeyHalf(limb);
   }
-  return new TEEMetadata(
-    pubKeyXHi,
-    pubKeyXLo,
-    pubKeyYHi,
-    pubKeyYLo,
-    new BlockHash(anchorBlockHash),
-    registrationLeafIndex,
-  );
+  const [anchorBlockHash, registrationLeafIndex] = fields.slice(BLS_PUBLIC_KEY_LIMBS);
+  return new TEEMetadata(pubKeyLimbs, new BlockHash(anchorBlockHash), registrationLeafIndex);
 }
 
 /**

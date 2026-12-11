@@ -2,7 +2,7 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { ethAddressFromBlsPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import { verifyTeeAttestation } from '@oxide/oxide-lib/attestation/verify_tee_attestation.js';
 
 import { X509Certificate, createHash } from 'node:crypto';
@@ -137,10 +137,7 @@ export function verifyHostAttestation(
   const timestamp = Number(parsed.timestamp);
   assertAttestationTimestamp(timestamp, nowMs);
   return {
-    teeAddress: ethAddressFromSecpPublicKey({
-      x: attestation.userData.publicKeyX,
-      y: attestation.userData.publicKeyY,
-    }).toString(),
+    teeAddress: ethAddressFromBlsPublicKey(attestation.userData.publicKey).toString(),
     pcr0Hash: hashPcr0(parsed.pcr0),
     attestation,
     attestationTimeMs: timestamp,

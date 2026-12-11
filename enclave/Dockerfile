@@ -169,11 +169,8 @@ RUN find /app -path '*/barretenberg/ts/build/*' -name 'bb' -type f -delete 2>/de
     echo "── post-delete: any bb binaries left? ──" && \
     find /app -name 'bb' -type f -executable
 
-# Smoke-test libsecp256k1's native binding against the exact filesystem the enclave will
-# boot with. Catches three failure modes: (1) `secp256k1`'s install script ends with
-# `|| exit 0`, so a failed prebuild fetch + failed local compile would silently pass
-RUN cd /app/yarn-project && \
-    node -e "require('secp256k1/bindings.js').publicKeyCreate(Buffer.alloc(32, 1), false); console.log('libsecp256k1 native binding OK')"
+# SPIKE: the enclave signs with BLS12-381 through `@noble/curves` (pure JavaScript), so there is no native signing
+# binding to smoke-test. A production BLS signer needs a native min-sig binding over blst; test it here.
 
 ENV HARDWARE_CONCURRENCY=1
 ENV OXIDE_TEE_LISTEN_PORT=5001

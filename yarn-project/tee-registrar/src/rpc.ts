@@ -60,9 +60,9 @@ export async function probeSealedAttestation(
   if (outer.kind !== 'encrypted') throw new Error('host did not return an HPKE-sealed response');
   const inner = (await sealed.openResponse(outer.ciphertext)).toString('utf8');
   const current = await decodeResponse('getAttestation', inner);
-  for (const field of ['publicKeyX', 'publicKeyY', 'encPubKeyX', 'encPubKeyY'] as const) {
-    if (!current.userData[field].equals(expected.userData[field])) {
-      throw new Error(`sealed probe returned a different ${field}`);
-    }
-  }
+  const a = current.userData;
+  const b = expected.userData;
+  if (!a.publicKey.equals(b.publicKey)) throw new Error('sealed probe returned a different publicKey');
+  if (!a.encPubKeyX.equals(b.encPubKeyX)) throw new Error('sealed probe returned a different encPubKeyX');
+  if (!a.encPubKeyY.equals(b.encPubKeyY)) throw new Error('sealed probe returned a different encPubKeyY');
 }

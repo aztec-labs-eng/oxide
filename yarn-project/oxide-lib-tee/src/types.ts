@@ -15,7 +15,6 @@ import {
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { padArrayEnd } from '@aztec-labs/foundation/collection';
 import { Point as GrumpkinPoint } from '@aztec-labs/foundation/curves/grumpkin';
-import { Signature } from '@aztec-labs/foundation/eth-signature';
 import { type ZodFor, schemas, zodFor } from '@aztec-labs/foundation/schemas';
 import type { Tuple } from '@aztec-labs/foundation/serialize';
 import { isHex } from '@aztec-labs/foundation/string';
@@ -35,6 +34,7 @@ import {
   type PasskeyPublicKey,
   type WebAuthnAuth,
 } from './account_address.js';
+import { type BlsNoteSignature, BlsNoteSignatureSchema, BlsPublicKey, BlsTeeSignature } from './bls.js';
 import { P256PublicKey } from './encryption.js';
 import type { MigrationSignature } from './migration_signature.js';
 import {
@@ -46,6 +46,7 @@ import {
 } from './oxide_constants.gen.js';
 
 export { P256PublicKey } from './encryption.js';
+export { type BlsNoteSignature, BlsNoteSignatureSchema, BlsPublicKey, BlsTeeSignature } from './bls.js';
 
 // TODO(alvaro): `schemas.Buffer32` upstream is `z.string().transform(Buffer32.fromString)`. `Buffer32.fromString`
 // reads `this.SIZE`, so zod calling it unbound as `effect.transform(...)` makes `this` the effect
@@ -314,27 +315,6 @@ export const ArchivedTxEffectsHintsSchema = zodFor<ArchivedTxEffectsHints>()(
 );
 
 /**
- * Secp256k1 ECDSA signature `(r, s)` split into two big-endian 128-bit halves apiece, matching
- * `k1_verify::Signature` in `oxide_token_contract`. Each half is carried as an `Fr` whose value
- * is bounded to `[0, 2^128)`, so it serialises into one Noir `u128` field per slot.
- */
-export interface K1NoteSignature {
-  sLo: Fr;
-  sHi: Fr;
-  rLo: Fr;
-  rHi: Fr;
-}
-
-export const K1NoteSignatureSchema = zodFor<K1NoteSignature>()(
-  z.object({
-    sLo: schemas.Fr,
-    sHi: schemas.Fr,
-    rLo: schemas.Fr,
-    rHi: schemas.Fr,
-  }),
-);
-
-/**
  * Grumpkin-Schnorr-Poseidon2 signature `(s, e)` split into two big-endian 128-bit halves apiece, matching the
  * `(EmbeddedCurveScalar, EmbeddedCurveScalar)` pair the `noir-lang/schnorr` verifier consumes.
  */
@@ -393,7 +373,7 @@ export interface SpendValidationData {
   ownerAddressPreimage: CompleteAddress;
   masterNullifierHidingKey: GrumpkinScalar;
   hints: TxEffectsAtAnchorHints;
-  signature: K1NoteSignature;
+  signature: BlsNoteSignature;
   anchorBlockHashMembershipWitness: MembershipWitness<typeof ARCHIVE_HEIGHT>;
   /** Proof that the `TeeRegistry` registration message of the note's signer is in the anchor block's L1->L2 tree. */
   signerRegistrationWitness: MembershipWitness<typeof L1_TO_L2_MSG_TREE_HEIGHT>;
@@ -405,7 +385,7 @@ export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
     ownerAddressPreimage: completeAddressSchema,
     masterNullifierHidingKey: GrumpkinScalar.schema,
     hints: TxEffectsAtAnchorHintsSchema,
-    signature: K1NoteSignatureSchema,
+    signature: BlsNoteSignatureSchema,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     signerRegistrationWitness: signerRegistrationWitnessSchema,
   }),
@@ -545,8 +525,8 @@ export const TokenOperationSchema = zodFor<TokenOperation>()(
  * (`requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`).
  */
 export interface SignTokenOperationOutput {
-  signatures: K1NoteSignature[];
-  withdrawalSignatures: K1NoteSignature[];
+  signatures: BlsNoteSignature[];
+  withdrawalSignatures: BlsNoteSignature[];
   requiredNullifiers: Fr[];
   teeNotes: Fr[];
   withdrawalMessageHashes: Fr[];
@@ -554,8 +534,8 @@ export interface SignTokenOperationOutput {
 
 export const SignTokenOperationOutputSchema = zodFor<SignTokenOperationOutput>()(
   z.object({
-    signatures: z.array(K1NoteSignatureSchema),
-    withdrawalSignatures: z.array(K1NoteSignatureSchema),
+    signatures: z.array(BlsNoteSignatureSchema),
+    withdrawalSignatures: z.array(BlsNoteSignatureSchema),
     requiredNullifiers: z.array(schemas.Fr),
     teeNotes: z.array(schemas.Fr),
     withdrawalMessageHashes: z.array(schemas.Fr),
@@ -565,7 +545,7 @@ export const SignTokenOperationOutputSchema = zodFor<SignTokenOperationOutput>()
 export interface WithdrawalFinalizationInput {
   archiveRoot: Fr;
   hints: ArchivedTxEffectsHints;
-  withdrawalSignature: K1NoteSignature;
+  withdrawalSignature: BlsNoteSignature;
   /** L2->L1 message hash of the withdrawal being finalized. */
   messageHash: Fr;
   // Path to check that the tx.anchorBlockHash in metadata is a member of archive root
@@ -581,7 +561,7 @@ export const WithdrawalFinalizationInputSchema = zodFor<WithdrawalFinalizationIn
   z.object({
     archiveRoot: schemas.Fr,
     hints: ArchivedTxEffectsHintsSchema,
-    withdrawalSignature: K1NoteSignatureSchema,
+    withdrawalSignature: BlsNoteSignatureSchema,
     messageHash: schemas.Fr,
     anchorBlockHashMembershipWitness: archiveMembershipWitnessSchema,
     signerRegistrationWitness: signerRegistrationWitnessSchema,
@@ -595,17 +575,17 @@ export interface WithdrawalFinalizationOutput {
    * finalization independently of the outbox leaf used to prove message membership.
    */
   withdrawalId: Buffer32;
-  /** 32-byte ECDSA preimage hash `OxidePortal.withdraw` recomputes. */
+  /** 32-byte digest that `OxidePortal.withdraw` recomputes. */
   finalDigest: Buffer32;
-  /** ECDSA signature the portal recovers. */
-  signature: Signature;
+  /** BLS signature with the signer's public key, which the portal verifies. */
+  signature: BlsTeeSignature;
 }
 
 export const WithdrawalFinalizationOutputSchema = zodFor<WithdrawalFinalizationOutput>()(
   z.object({
     withdrawalId: buffer32Schema,
     finalDigest: buffer32Schema,
-    signature: Signature.schema,
+    signature: BlsTeeSignature.schema,
   }),
 );
 
@@ -650,8 +630,8 @@ export interface FrozenNotesRefundFinalizationOutput {
   publicInputs: Fr[];
   /** 32-byte ECDSA preimage hash `OxidePortal.refundFrozenNotes` recomputes. */
   finalDigest: Buffer32;
-  /** ECDSA signature the portal recovers. */
-  signature: Signature;
+  /** BLS signature with the signer's public key, which the portal verifies. */
+  signature: BlsTeeSignature;
 }
 
 export const FrozenNotesRefundFinalizationOutputSchema = zodFor<FrozenNotesRefundFinalizationOutput>()(
@@ -659,7 +639,7 @@ export const FrozenNotesRefundFinalizationOutputSchema = zodFor<FrozenNotesRefun
     nullifiers: z.array(schemas.Fr),
     publicInputs: z.array(schemas.Fr),
     finalDigest: buffer32Schema,
-    signature: Signature.schema,
+    signature: BlsTeeSignature.schema,
   }),
 );
 
@@ -721,8 +701,8 @@ export interface FrozenDepositsRefundFinalizationOutput {
   publicInputs: Fr[];
   /** 32-byte ECDSA preimage hash `OxidePortal.refundFrozenDeposits` recomputes. */
   finalDigest: Buffer32;
-  /** ECDSA signature the portal recovers. */
-  signature: Signature;
+  /** BLS signature with the signer's public key, which the portal verifies. */
+  signature: BlsTeeSignature;
 }
 
 export const FrozenDepositsRefundFinalizationOutputSchema = zodFor<FrozenDepositsRefundFinalizationOutput>()(
@@ -731,7 +711,7 @@ export const FrozenDepositsRefundFinalizationOutputSchema = zodFor<FrozenDeposit
     amount: u128Schema,
     publicInputs: z.array(schemas.Fr),
     finalDigest: buffer32Schema,
-    signature: Signature.schema,
+    signature: BlsTeeSignature.schema,
   }),
 );
 
@@ -774,7 +754,7 @@ export interface UnprocessedDepositRefundFinalizationOutput {
   siloedNullifier: Fr;
   publicInputs: Fr[];
   finalDigest: Buffer32;
-  signature: Signature;
+  signature: BlsTeeSignature;
 }
 
 export const UnprocessedDepositRefundFinalizationOutputSchema = zodFor<UnprocessedDepositRefundFinalizationOutput>()(
@@ -783,7 +763,7 @@ export const UnprocessedDepositRefundFinalizationOutputSchema = zodFor<Unprocess
     siloedNullifier: schemas.Fr,
     publicInputs: z.array(schemas.Fr),
     finalDigest: buffer32Schema,
-    signature: Signature.schema,
+    signature: BlsTeeSignature.schema,
   }),
 );
 
@@ -823,22 +803,9 @@ export class TeeSignedData {
   }
 }
 
-export interface SecpPublicKey {
-  x: Buffer32;
-  y: Buffer32;
-}
-
-export function splitSecpCoord(coord: Buffer32): { hi: Fr; lo: Fr } {
-  const buf = coord.toBuffer();
-  const hiBuf = Buffer.alloc(32);
-  buf.copy(hiBuf, 16, 0, 16);
-  const loBuf = Buffer.alloc(32);
-  buf.copy(loBuf, 16, 16, 32);
-  return { hi: Fr.fromBuffer(hiBuf), lo: Fr.fromBuffer(loBuf) };
-}
 /** The keys of one enclave. */
 export interface EnclaveIdentity {
-  readonly publicKey: SecpPublicKey;
+  readonly publicKey: BlsPublicKey;
   readonly ethAddress: EthAddress;
   readonly encryptionPublicKey: P256PublicKey;
 }
@@ -859,44 +826,23 @@ export interface TeeSigner {
 
 export class TEEMetadata {
   constructor(
-    public readonly pubKeyXHi: Fr,
-    public readonly pubKeyXLo: Fr,
-    public readonly pubKeyYHi: Fr,
-    public readonly pubKeyYLo: Fr,
+    /** The signer's BLS public key as 16-byte limbs. See `BlsPublicKey.toLimbs`. */
+    public readonly pubKeyLimbs: Fr[],
     public readonly anchorBlockHash: BlockHash,
     /** Leaf index of the signer's `TeeRegistry` registration. */
     public readonly registrationLeafIndex: Fr,
   ) {}
 
-  static fromPublicKey(publicKey: SecpPublicKey, anchorBlockHash: BlockHash, registrationLeafIndex: Fr): TEEMetadata {
-    const x = splitSecpCoord(publicKey.x);
-    const y = splitSecpCoord(publicKey.y);
-    return new TEEMetadata(x.hi, x.lo, y.hi, y.lo, anchorBlockHash, registrationLeafIndex);
+  static fromPublicKey(publicKey: BlsPublicKey, anchorBlockHash: BlockHash, registrationLeafIndex: Fr): TEEMetadata {
+    return new TEEMetadata(publicKey.toLimbs(), anchorBlockHash, registrationLeafIndex);
   }
 
-  /** Reassemble the enclave's k1 pubkey from the four `(hi, lo)` field halves. Inverse of
-   *  `fromPublicKey`. */
-  publicKey(): SecpPublicKey {
-    return {
-      x: joinSecpCoord(this.pubKeyXHi, this.pubKeyXLo),
-      y: joinSecpCoord(this.pubKeyYHi, this.pubKeyYLo),
-    };
+  /** Reassemble the enclave's BLS public key from its limbs. Inverse of `fromPublicKey`. */
+  publicKey(): BlsPublicKey {
+    return BlsPublicKey.fromLimbs(this.pubKeyLimbs);
   }
 
   toFields(): Fr[] {
-    return [
-      this.pubKeyXHi,
-      this.pubKeyXLo,
-      this.pubKeyYHi,
-      this.pubKeyYLo,
-      this.anchorBlockHash.toFr(),
-      this.registrationLeafIndex,
-    ];
+    return [...this.pubKeyLimbs, this.anchorBlockHash.toFr(), this.registrationLeafIndex];
   }
-}
-
-function joinSecpCoord(hi: Fr, lo: Fr): Buffer32 {
-  const hiBuf = hi.toBuffer().subarray(16, 32);
-  const loBuf = lo.toBuffer().subarray(16, 32);
-  return Buffer32.fromBuffer(Buffer.concat([hiBuf, loBuf]));
 }

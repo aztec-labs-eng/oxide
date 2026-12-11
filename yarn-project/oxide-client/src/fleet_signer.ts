@@ -2,7 +2,7 @@ import { EthAddress } from '@aztec-labs/stdlib/block';
 
 import { OxidePortalContract } from '@oxide/l1-contracts/oxide_portal.js';
 import { TeeRegistryContract } from '@oxide/l1-contracts/tee_registry.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { ethAddressFromBlsPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import type { RpcMethod, RpcParams, RpcResult } from '@oxide/oxide-lib/codec.js';
 import type {
   FrozenDepositsRefundFinalizationInput,
@@ -178,18 +178,13 @@ export async function verifyAndPin(
   fetchFn?: typeof fetch,
 ): Promise<PinnedEnclave> {
   const attestation = await fetchUnverifiedAttestation(url, timeouts.attestationMs, undefined, fetchFn);
-  const { publicKeyX, publicKeyY, encPubKeyX, encPubKeyY } = attestation.userData;
-  const ethAddress = ethAddressFromSecpPublicKey({ x: publicKeyX, y: publicKeyY });
+  const { publicKey, encPubKeyX, encPubKeyY } = attestation.userData;
+  const ethAddress = ethAddressFromBlsPublicKey(publicKey);
 
   const portalDomain = await portal.getPortalDomain();
   const teeRegistry = new TeeRegistryContract(portal.client, portalDomain.teeRegistry);
   const { keys, leafIndex } = await teeRegistry.getRegistration(ethAddress);
-  if (
-    !publicKeyX.equals(keys.pubKeyX) ||
-    !publicKeyY.equals(keys.pubKeyY) ||
-    !encPubKeyX.equals(keys.encPubKeyX) ||
-    !encPubKeyY.equals(keys.encPubKeyY)
-  ) {
+  if (!publicKey.equals(keys.pubKey) || !encPubKeyX.equals(keys.encPubKeyX) || !encPubKeyY.equals(keys.encPubKeyY)) {
     throw new Error(
       `TEE ${ethAddress} attestation does not match the keys registered on TeeRegistry ${teeRegistry.address}`,
     );

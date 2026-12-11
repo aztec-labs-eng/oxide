@@ -333,7 +333,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
     pretendNullifiers[0] = DEFAULT_SILOED_NULLIFIER;
     bytes memory wrongDomainSig = _signTee(teePk, _frozenNotesRefundFinalDigest(p, pretendNullifiers));
 
-    vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
+    vm.expectRevert(Errors.BlsSignature__InvalidSignature.selector);
     _refundFrozenDeposits(p, DEFAULT_SILOED_NULLIFIER, proof, wrongDomainSig);
   }
 
@@ -349,7 +349,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
     frozenDepositsRefundVerifier.setExpected(proof, publicInputs);
     bytes memory sig = _signTee(teePk, _finalDigest(p));
 
-    vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
+    vm.expectRevert(Errors.BlsSignature__InvalidSignature.selector);
     _refundFrozenDeposits(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
   }
 
@@ -363,7 +363,7 @@ contract OxidePortalRefundFrozenDepositsTest is OxidePortalBase {
     bytes memory sig = _signTee(teePk, _frozenDepositsRefundFinalDigest(p, DEFAULT_SILOED_NULLIFIER));
 
     p.amount = p.amount + 1;
-    vm.expectRevert(Errors.OxidePortal__UnregisteredTEE.selector);
+    vm.expectRevert(Errors.BlsSignature__InvalidSignature.selector);
     _refundFrozenDeposits(p, DEFAULT_SILOED_NULLIFIER, proof, sig);
   }
 }

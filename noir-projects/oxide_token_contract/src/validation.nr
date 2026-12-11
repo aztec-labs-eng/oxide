@@ -4,7 +4,7 @@ use super::{
         extract_metadata_da_component, extract_tee_notes_da_component, extract_tee_required_nullifiers_da_component,
         extract_tee_withdrawal_message_hashes_da_component, TEEMetadata,
     },
-    k1_verify::Signature,
+    tee_signature::Signature,
 };
 use aztec::{
     context::UtilityContext,
@@ -69,7 +69,7 @@ impl DAComponents {
     }
 }
 
-fn validate_signature(
+unconstrained fn validate_signature(
     signature: Signature,
     domain: u8,
     contract_address: AztecAddress,
@@ -92,26 +92,14 @@ fn validate_signature(
 
     aztec::protocol::logging::debug_log("Validating signature");
 
-    aztec::protocol::logging::debug_log_format(
-        "Public key x: {0}, {1}",
-        [da_components.metadata.pub_key_x_hi, da_components.metadata.pub_key_x_lo],
-    );
-    aztec::protocol::logging::debug_log_format(
-        "Public key y: {0}, {1}",
-        [da_components.metadata.pub_key_y_hi, da_components.metadata.pub_key_y_lo],
-    );
+    aztec::protocol::logging::debug_log_format("Public key: {}", da_components.metadata.pub_key);
     aztec::protocol::logging::debug_log_format("Signature: {}", signature.serialize());
     aztec::protocol::logging::debug_log_format("Signed data: {}", signed_data.serialize());
 
-    // Poseidon2-hash the serialized TeeSignedData and verify the ECDSA-secp256k1 signature over
+    // Poseidon2-hash the serialized TeeSignedData and verify the BLS12-381 signature over
     // the resulting field with the registered public key.
     let msg_hash = poseidon2_hash(signed_data.serialize());
-    crate::k1_verify::safe_verify_signature(
-        [da_components.metadata.pub_key_x_hi as u128, da_components.metadata.pub_key_x_lo as u128],
-        [da_components.metadata.pub_key_y_hi as u128, da_components.metadata.pub_key_y_lo as u128],
-        signature,
-        msg_hash,
-    )
+    crate::tee_signature::verify_signature(da_components.metadata.pub_key, signature, msg_hash)
 }
 
 fn validate_siloed_vs_unique_note_hash(siloed_note_hash: Field, effect: TxEffect) -> bool {
@@ -147,7 +135,7 @@ fn validate_siloed_note_hash_in_tee_notes<let N: u32>(
     count_appearances_in_bounded_vec(tee_notes, siloed_note_hash) == 1
 }
 
-// Mirrors validateWithdrawalMessageHashesInL2ToL1Msgs in yarn-project/tee-enclave/src/signer.ts.
+// Mirrors validateWithdrawalMessageHashesInL2ToL1Msgs in yarn-project/tee-enclave/src/local_tee_signer.ts.
 // We do the whole TEE dance because we can't fully trust the outbox - it inherits trust from
 // circuits that may be buggy. So independently verify that every withdrawal the TEE attested in the
 // creation preimage actually shows up as an L2->L1 message in the creation tx's effects.
@@ -174,12 +162,7 @@ unconstrained fn validate_signer_registration(metadata: TEEMetadata, tee_registr
         context.chain_id(),
         AztecAddress::from_field(TEE_REGISTRY_L2_RECIPIENT),
         context.version(),
-        get_register_signer_content_hash(
-            metadata.pub_key_x_hi,
-            metadata.pub_key_x_lo,
-            metadata.pub_key_y_hi,
-            metadata.pub_key_y_lo,
-        ),
+        get_register_signer_content_hash(metadata.pub_key),
         PORTAL_CONSTANT_SECRET_HASH,
         metadata.registration_leaf_index,
     );
@@ -238,9 +221,8 @@ pub unconstrained fn validate_note(
                 & validate_signer_registration(da_components.metadata, tee_registry);
 
             if valid_conditions {
-                // Now validate the signature. We do this last because the signature verification can panic if the public key is
-                // not on the curve. However we have validated before that the public key has been registered, so validated on l1
-                // to be on the curve.
+                // Now validate the signature. We do this last because it is the most expensive check, and because the
+                // verifier relies on the L1 registry check that the public key is a valid G2 point.
                 if validate_signature(
                     note.signature,
                     TEE_SIG_DOMAIN_NOTE,
@@ -281,7 +263,7 @@ fn count_appearances_in_bounded_vec<T: Eq, let N: u32>(vec: BoundedVec<T, N>, va
     count
 }
 
-// These tests are mirrored in yarn-project/tee-enclave/src/signer.test.ts: every case here has a same-named test there
+// These tests are mirrored in yarn-project/tee-enclave/src/local_tee_signer.test.ts: every case here has a same-named test there
 // with equivalent behavior. This helps ensure the enclave and the client perform equivalent validation checks.
 mod test {
     use super::{
@@ -392,20 +374,12 @@ mod registration_test {
     /// Sends the registration message for a signer from `TEE_REGISTRY` and returns the signer's metadata.
     unconstrained fn register_signer(env: TestEnvironment) -> TEEMetadata {
         let mut metadata = TEEMetadata {
-            pub_key_x_hi: 1,
-            pub_key_x_lo: 2,
-            pub_key_y_hi: 3,
-            pub_key_y_lo: 4,
+            pub_key: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
             anchor_block_hash: 0,
             registration_leaf_index: 0,
         };
         metadata.registration_leaf_index = env.send_l1_to_l2_message_from_secret_hash(
-            get_register_signer_content_hash(
-                metadata.pub_key_x_hi,
-                metadata.pub_key_x_lo,
-                metadata.pub_key_y_hi,
-                metadata.pub_key_y_lo,
-            ),
+            get_register_signer_content_hash(metadata.pub_key),
             PORTAL_CONSTANT_SECRET_HASH,
             TEE_REGISTRY,
             AztecAddress::from_field(TEE_REGISTRY_L2_RECIPIENT),

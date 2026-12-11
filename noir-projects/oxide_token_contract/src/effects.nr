@@ -15,7 +15,7 @@
 //
 // Every effect serializes as `[ACCOUNTING_EFFECT_IDENTIFIER, typ, ...payload]`. The identifier namespaces the effects
 // on the shared `emit_offchain_effect` channel; the collector keeps effects that carry it and skips everything else.
-use crate::{asserted_note::AssertedNote, k1_verify::Signature};
+use crate::{asserted_note::AssertedNote, tee_signature::Signature};
 use aztec::{
     note::{ConfirmedNote, note_interface::NoteHash, note_metadata::NoteMetadata},
     oracle::{notes::get_settled_note_origin, offchain_effect::emit_offchain_effect},

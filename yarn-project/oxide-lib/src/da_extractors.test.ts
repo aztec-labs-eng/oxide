@@ -16,8 +16,8 @@ import {
 // These tests are mirrored in noir-projects/oxide_token_contract/src/da.nr: every case here has a same-named test there
 // with equivalent behavior. This helps ensure the enclave and the client perform equivalent validation checks.
 
-// Layout mirrors da.nr: fields[0] the siloed DA tag, fields[1..6] the 6 metadata payload fields.
-const METADATA_PAYLOAD = [11, 12, 13, 14, 15, 16].map(n => new Fr(n));
+// Layout mirrors da.nr: fields[0] the siloed DA tag, fields[1..14] the 12 key limbs, the anchor, and the leaf index.
+const METADATA_PAYLOAD = Array.from({ length: 14 }, (_, i) => new Fr(11 + i));
 const FULLY_EMITTED = 1 + METADATA_PAYLOAD.length;
 const TWO_POW_128 = 1n << 128n;
 
@@ -65,14 +65,9 @@ function effectWith(...logs: PrivateLog[]): TxEffect {
 describe('metadata', () => {
   it('reads a fully emitted log', async () => {
     const metadata = await extractMetadata(effectWith(metadataLog(FULLY_EMITTED)), l2Token);
-    const got = [
-      metadata.pubKeyXHi,
-      metadata.pubKeyXLo,
-      metadata.pubKeyYHi,
-      metadata.pubKeyYLo,
-      metadata.anchorBlockHash,
-      metadata.registrationLeafIndex,
-    ].map(f => f.toString());
+    const got = [...metadata.pubKeyLimbs, metadata.anchorBlockHash, metadata.registrationLeafIndex].map(f =>
+      f.toString(),
+    );
     expect(got).toEqual(METADATA_PAYLOAD.map(f => f.toString()));
   });
 
@@ -82,7 +77,7 @@ describe('metadata', () => {
   });
 
   it('rejects a payload not fully emitted', async () => {
-    // Tag is emitted but some of the 6 payload fields live in padding beyond emittedLength.
+    // Tag is emitted but some of the 14 payload fields live in padding beyond emittedLength.
     for (let emitted = 1; emitted < FULLY_EMITTED; emitted++) {
       await expect(extractMetadata(effectWith(metadataLog(emitted)), l2Token)).rejects.toThrow(
         /not fully emitted|need at least/,
@@ -104,14 +99,14 @@ describe('metadata', () => {
   it('reads key halves at the 16-byte boundary', async () => {
     const maxHalf = new Fr(TWO_POW_128 - 1n);
     const metadata = await extractMetadata(
-      effectWith(metadataLog(FULLY_EMITTED, [maxHalf, maxHalf, maxHalf, maxHalf, new Fr(15), new Fr(16)])),
+      effectWith(metadataLog(FULLY_EMITTED, [...Array.from({ length: 12 }, () => maxHalf), new Fr(15), new Fr(16)])),
       l2Token,
     );
-    expect(metadata.pubKeyYLo.equals(maxHalf)).toBe(true);
+    expect(metadata.pubKeyLimbs[11].equals(maxHalf)).toBe(true);
   });
 
   it('rejects a key half wider than 16 bytes', async () => {
-    for (let wideIndex = 0; wideIndex < 4; wideIndex++) {
+    for (let wideIndex = 0; wideIndex < 12; wideIndex++) {
       const payload = [...METADATA_PAYLOAD];
       payload[wideIndex] = new Fr(payload[wideIndex].toBigInt() + TWO_POW_128);
       await expect(extractMetadata(effectWith(metadataLog(FULLY_EMITTED, payload)), l2Token)).rejects.toThrow(
