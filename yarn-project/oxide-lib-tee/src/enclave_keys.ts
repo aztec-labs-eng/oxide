@@ -4,9 +4,9 @@
 // `l1-contracts/src/core/lib/TEERegistrationLib.sol`.
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
-import { P256PublicKey } from './encryption.js';
+import { EncryptionPublicKey } from './encryption.js';
 import {
-  ENCLAVE_KEY_ALG_HPKE_P256_SHA256_AES128GCM,
+  ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM,
   ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
   ENCLAVE_KEY_ROLE_ENCRYPTION,
   ENCLAVE_KEY_ROLE_L1_SIGNING,
@@ -28,11 +28,10 @@ export interface EnclaveKeys {
   /** Signs the notes and withdrawals that the token contract and the enclave check on L2. */
   noteSigning: SecpPublicKey;
   /** Opens the HPKE requests that clients seal to the enclave. */
-  encryption: P256PublicKey;
+  encryption: EncryptionPublicKey;
 }
 
 const SECP256K1_KEY_BYTES = 64;
-const P256_KEY_BYTES = 64;
 
 /** Encode the keys as the list that `user_data` and `TeeRegistry.registerTee` take, in role order. */
 export function encodeEnclaveKeys(keys: EnclaveKeys): EnclaveKey[] {
@@ -49,8 +48,8 @@ export function encodeEnclaveKeys(keys: EnclaveKeys): EnclaveKey[] {
     },
     {
       role: ENCLAVE_KEY_ROLE_ENCRYPTION,
-      algorithm: ENCLAVE_KEY_ALG_HPKE_P256_SHA256_AES128GCM,
-      key: Buffer.concat([keys.encryption.x.toBuffer(), keys.encryption.y.toBuffer()]),
+      algorithm: ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM,
+      key: keys.encryption.bytes,
     },
   ];
 }
@@ -68,7 +67,7 @@ export function decodeEnclaveKeys(list: readonly EnclaveKey[]): EnclaveKeys {
   return {
     l1Signing: decodeSecpKey(l1Signing),
     noteSigning: decodeSecpKey(noteSigning),
-    encryption: decodeP256Key(encryption),
+    encryption: decodeEncryptionKey(encryption),
   };
 }
 
@@ -89,12 +88,11 @@ function decodeSecpKey(key: EnclaveKey): SecpPublicKey {
   return { x: Buffer32.fromBuffer(key.key.subarray(0, 32)), y: Buffer32.fromBuffer(key.key.subarray(32, 64)) };
 }
 
-function decodeP256Key(key: EnclaveKey): P256PublicKey {
-  assertKey(key, ENCLAVE_KEY_ALG_HPKE_P256_SHA256_AES128GCM, P256_KEY_BYTES);
-  return P256PublicKey.fromCoordinates({
-    x: Buffer32.fromBuffer(key.key.subarray(0, 32)),
-    y: Buffer32.fromBuffer(key.key.subarray(32, 64)),
-  });
+function decodeEncryptionKey(key: EnclaveKey): EncryptionPublicKey {
+  if (key.algorithm !== ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM) {
+    throw new Error(`enclave key role ${key.role}: unsupported algorithm ${key.algorithm}`);
+  }
+  return EncryptionPublicKey.fromBytes(key.key);
 }
 
 function assertKey(key: EnclaveKey, algorithm: number, length: number) {

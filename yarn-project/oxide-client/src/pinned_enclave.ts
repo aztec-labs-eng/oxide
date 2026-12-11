@@ -12,7 +12,7 @@ import {
   sealEncryptedRequest,
 } from '@oxide/oxide-lib/codec.js';
 import { type EnclaveKeys, decodeEnclaveKeys } from '@oxide/oxide-lib/enclave_keys.js';
-import type { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
+import type { EncryptionPublicKey } from '@oxide/oxide-lib/encryption.js';
 import type {
   EnclaveIdentity,
   FrozenDepositsRefundFinalizationInput,
@@ -87,7 +87,7 @@ export class PinnedEnclave implements RegisteredTeeSigner, EnclaveIdentity {
     return ethAddressFromSecpPublicKey(this.l1SigningKey);
   }
 
-  get encryptionPublicKey(): P256PublicKey {
+  get encryptionPublicKey(): EncryptionPublicKey {
     return this.keys.encryption;
   }
 

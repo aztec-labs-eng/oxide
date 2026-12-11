@@ -1,7 +1,7 @@
 {
   "frozen_deposits_refund/frozen_deposits_refund.json": {
     "kind": "refund",
-    "sha256": "914745a01f932ecac78c34b09386a5617965fa61278111ce31aa1f63a664146b"
+    "sha256": "eee14606ff881cb98e4de9eee7192bc176c40257d227cd96f71ad52a536e8448"
   },
   "frozen_deposits_refund/vk": {
     "kind": "refund",
@@ -9,7 +9,7 @@
   },
   "frozen_notes_refund/frozen_notes_refund.json": {
     "kind": "refund",
-    "sha256": "4b1011f224b26d1d147c86be9292698cc3e59eb9fc31c8c97140bb1adc3334db"
+    "sha256": "32e19b6b2612988889fec9675118aa2f0cba4dc2fbe2ed06afb216302e02b3fb"
   },
   "frozen_notes_refund/vk": {
     "kind": "refund",
@@ -17,7 +17,7 @@
   },
   "oxide_token_contract/oxide_token_contract-OxideToken.json": {
     "kind": "core",
-    "sha256": "fee2a04d538a501f3a500664783604abc5cb4c8f33af1e7c08c06bd1ad20eccd",
+    "sha256": "0469dcd9069ca1f0a7ff08613903a9d7fafcc33857db1cc030f495d73f9f3d66",
     "classId": "0x0eb375b8d5bb89d57f95f0f20843fb0ee3446ef9f25bf035e8ab94fdd0ba0d30"
   },
   "passkey_test_account_contract/passkey_test_account_contract-PasskeyTestAccount.json": {

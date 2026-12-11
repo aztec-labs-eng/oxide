@@ -91,7 +91,9 @@ contract TeeRegistryRealNitroTest is Test {
     registry.registerTee(
       attestationTbs,
       signature,
-      EnclaveKeys.secp256k1AndP256(generatorX, generatorY, FIXTURE_ENC_PUB_KEY_X, FIXTURE_ENC_PUB_KEY_Y)
+      EnclaveKeys.secp256k1AndP384(
+        generatorX, generatorY, EnclaveKeys.fillerP384Key(FIXTURE_ENC_PUB_KEY_X, FIXTURE_ENC_PUB_KEY_Y)
+      )
     );
   }
 

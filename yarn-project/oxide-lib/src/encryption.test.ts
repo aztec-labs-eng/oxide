@@ -1,17 +1,16 @@
-import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { P256PublicKey, generateEncryptionKeypair, openRequest, sealRequest } from './encryption.js';
+import { EncryptionPublicKey, generateEncryptionKeypair, openRequest, sealRequest } from './encryption.js';
 import type { PortalDomain } from './types.js';
 
-describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
+describe('encryption (HPKE P-384 + AES-256-GCM)', () => {
   it('round-trips request and response plaintexts', async () => {
     const enclave = await generateEncryptionKeypair();
-    expect(enclave.publicKey.x.toBuffer().length).toBe(32);
-    expect(enclave.publicKey.y.toBuffer().length).toBe(32);
+    expect(enclave.publicKey.bytes.length).toBe(97);
+    expect(enclave.publicKey.bytes[0]).toBe(0x04);
 
     const requestPlaintext = Buffer.from('hello enclave', 'utf8');
     const responsePlaintext = Buffer.from('hello client', 'utf8');
@@ -92,24 +91,27 @@ describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
     ).rejects.toThrow();
   });
 
-  it('round-trips through toSec1Uncompressed / fromSec1Uncompressed', () => {
-    const key = P256PublicKey.fromCoordinates({
-      x: Buffer32.fromBuffer(Buffer.alloc(32, 0xa1)),
-      y: Buffer32.fromBuffer(Buffer.alloc(32, 0xb2)),
-    });
-    const sec1 = key.toSec1Uncompressed();
-    expect(sec1.length).toBe(65);
-    expect(sec1[0]).toBe(0x04);
-    const split = P256PublicKey.fromSec1Uncompressed(sec1);
-    expect(split.x.toBuffer()).toEqual(key.x.toBuffer());
-    expect(split.y.toBuffer()).toEqual(key.y.toBuffer());
+  it('seals to a key that went through its byte encoding', async () => {
+    const enclave = await generateEncryptionKeypair();
+    const key = EncryptionPublicKey.fromBytes(Buffer.from(enclave.publicKey.bytes));
+    expect(key.equals(enclave.publicKey)).toBe(true);
+    const sealed = await sealRequest(key, Buffer.from('payload'));
+    expect((await openRequest(enclave, sealed.wirePayload)).innerPlaintext.toString()).toBe('payload');
   });
 
-  it('fromSec1Uncompressed rejects wrong length or prefix', () => {
-    expect(() => P256PublicKey.fromSec1Uncompressed(Buffer.alloc(32))).toThrow(/65-byte/);
-    const bad = Buffer.alloc(65);
+  it('puts the 97-byte P-384 encapsulation first on the wire', async () => {
+    const enclave = await generateEncryptionKeypair();
+    const sealed = await sealRequest(enclave.publicKey, Buffer.from('payload'));
+    expect(sealed.wirePayload[0]).toBe(0x04);
+    // enc (97) + plaintext (7) + AES-256-GCM tag (16).
+    expect(sealed.wirePayload.length).toBe(97 + 7 + 16);
+  });
+
+  it('fromBytes rejects wrong length or prefix', () => {
+    expect(() => EncryptionPublicKey.fromBytes(Buffer.alloc(65))).toThrow(/97-byte/);
+    const bad = Buffer.alloc(97);
     bad[0] = 0x02;
-    expect(() => P256PublicKey.fromSec1Uncompressed(bad)).toThrow(/prefix 0x04/);
+    expect(() => EncryptionPublicKey.fromBytes(bad)).toThrow(/prefix 0x04/);
   });
 
   async function randomPortalDomain(): Promise<PortalDomain> {

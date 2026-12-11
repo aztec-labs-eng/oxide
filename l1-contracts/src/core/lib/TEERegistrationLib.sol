@@ -38,7 +38,7 @@ library TEERegistrationLib {
 
   uint256 internal constant SECP256K1_KEY_LENGTH = 64;
 
-  uint256 internal constant HPKE_P256_KEY_LENGTH = 64;
+  uint256 internal constant HPKE_P384_KEY_LENGTH = 97;
 
   event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
   event TEEClientCertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
@@ -124,10 +124,10 @@ library TEERegistrationLib {
   function _validateKey(ITeeRegistry.EnclaveKey calldata _key) private pure {
     if (_key.role == OxideConstants.ENCLAVE_KEY_ROLE_ENCRYPTION) {
       require(
-        _key.algorithm == OxideConstants.ENCLAVE_KEY_ALG_HPKE_P256_SHA256_AES128GCM,
+        _key.algorithm == OxideConstants.ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM,
         Errors.TEERegistration__UnsupportedKeyAlgorithm(_key.role, _key.algorithm)
       );
-      require(_key.key.length == HPKE_P256_KEY_LENGTH, Errors.TEERegistration__InvalidKeyLength(_key.role));
+      require(_key.key.length == HPKE_P384_KEY_LENGTH, Errors.TEERegistration__InvalidKeyLength(_key.role));
       return;
     }
     require(

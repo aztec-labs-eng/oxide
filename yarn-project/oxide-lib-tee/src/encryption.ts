@@ -1,18 +1,16 @@
 // HPKE wrapper for E2E encryption between client and enclave.
 //
-// Suite: DHKEM(P-256, HKDF-SHA256) + HKDF-SHA256 + AES-128-GCM (RFC 9180), mode_base.
+// Suite: DHKEM(P-384, HKDF-SHA384) + HKDF-SHA384 + AES-256-GCM (RFC 9180), mode_base.
 //
 // One round-trip per HPKE context: per-request ephemeral sender keys give per-request forward
 // secrecy. The response key is fresh too (it depends on the per-request encapsulation), so
 // using a fixed-zero nonce for the single response is safe.
-import { Buffer32 } from '@aztec-labs/foundation/buffer';
-
 import {
-  Aes128Gcm,
+  Aes256Gcm,
   type CipherSuite,
   CipherSuite as CipherSuiteImpl,
-  DhkemP256HkdfSha256,
-  HkdfSha256,
+  DhkemP384HkdfSha384,
+  HkdfSha384,
 } from '@hpke/core';
 
 import type { PortalDomain } from './types.js';
@@ -21,10 +19,10 @@ const REQUEST_AAD_WITHOUT_DOMAIN = new TextEncoder().encode('oxide-tee/v1/req');
 const REQUEST_AAD_WITH_DOMAIN_PREFIX = new TextEncoder().encode('oxide-tee/v1/req-domain');
 const RESPONSE_EXPORT_LABEL = new TextEncoder().encode('oxide-tee/v1/response');
 const RESPONSE_AAD = new TextEncoder().encode('oxide-tee/v1/resp');
-// AES-128-GCM key size.
-const RESPONSE_KEY_BYTES = 16;
-// DHKEM(P-256) Npk = Nenc = 65 (uncompressed SEC1: 0x04 || X(32) || Y(32)).
-const KEM_PUBKEY_BYTES = 65;
+// AES-256-GCM key size.
+const RESPONSE_KEY_BYTES = 32;
+// DHKEM(P-384) Npk = Nenc = 97 (uncompressed SEC1: 0x04 || X(48) || Y(48)).
+const KEM_PUBKEY_BYTES = 97;
 // SEC1 uncompressed-point prefix byte.
 const SEC1_UNCOMPRESSED_PREFIX = 0x04;
 
@@ -33,56 +31,50 @@ let cachedSuite: CipherSuite | undefined;
 function suite(): CipherSuite {
   if (!cachedSuite) {
     cachedSuite = new CipherSuiteImpl({
-      kem: new DhkemP256HkdfSha256(),
-      kdf: new HkdfSha256(),
-      aead: new Aes128Gcm(),
+      kem: new DhkemP384HkdfSha384(),
+      kdf: new HkdfSha384(),
+      aead: new Aes256Gcm(),
     });
   }
   return cachedSuite;
 }
 
-/** Raw P-256 public key, split into its big-endian affine coordinates. */
-export class P256PublicKey {
-  constructor(
-    public readonly x: Buffer32,
-    public readonly y: Buffer32,
-  ) {}
+/**
+ * The enclave's HPKE public key, in the KEM's `SerializePublicKey` encoding (RFC 9180). For DHKEM(P-384) this is the
+ * 97-byte uncompressed SEC1 point. The same bytes are the encryption key in attestation `user_data` and in
+ * `TeeRegistry`.
+ */
+export class EncryptionPublicKey {
+  private constructor(public readonly bytes: Buffer) {}
 
-  static fromCoordinates({ x, y }: { x: Buffer32; y: Buffer32 }): P256PublicKey {
-    return new P256PublicKey(x, y);
+  static fromBytes(bytes: Buffer): EncryptionPublicKey {
+    if (bytes.length !== KEM_PUBKEY_BYTES) {
+      throw new Error(`expected ${KEM_PUBKEY_BYTES}-byte uncompressed SEC1 point, got ${bytes.length}`);
+    }
+    if (bytes[0] !== SEC1_UNCOMPRESSED_PREFIX) {
+      throw new Error(`expected SEC1 uncompressed prefix 0x04, got 0x${bytes[0].toString(16)}`);
+    }
+    return new EncryptionPublicKey(Buffer.from(bytes));
   }
 
-  static fromSec1Uncompressed(sec1: Buffer): P256PublicKey {
-    if (sec1.length !== KEM_PUBKEY_BYTES) {
-      throw new Error(`expected ${KEM_PUBKEY_BYTES}-byte uncompressed SEC1 point, got ${sec1.length}`);
-    }
-    if (sec1[0] !== SEC1_UNCOMPRESSED_PREFIX) {
-      throw new Error(`expected SEC1 uncompressed prefix 0x04, got 0x${sec1[0].toString(16)}`);
-    }
-    return P256PublicKey.fromCoordinates({
-      x: Buffer32.fromBuffer(sec1.subarray(1, 33)),
-      y: Buffer32.fromBuffer(sec1.subarray(33, 65)),
-    });
-  }
-
-  toSec1Uncompressed(): Buffer {
-    return Buffer.concat([Buffer.from([SEC1_UNCOMPRESSED_PREFIX]), this.x.toBuffer(), this.y.toBuffer()]);
+  equals(other: EncryptionPublicKey): boolean {
+    return this.bytes.equals(other.bytes);
   }
 }
 
-/** P-256 keypair held by the enclave for the lifetime of the process. */
+/** HPKE keypair held by the enclave for the lifetime of the process. */
 export interface EnclaveEncryptionKeypair {
-  /** P-256 public key as `(X, Y)` — what gets committed into attestation user_data. */
-  publicKey: P256PublicKey;
+  /** The public key that gets committed into attestation user_data. */
+  publicKey: EncryptionPublicKey;
   /** Opaque private key handle — never serialized, lives only in this process. */
   privateKey: CryptoKey;
 }
 
-/** Generate a fresh P-256 keypair for the enclave. */
+/** Generate a fresh HPKE keypair for the enclave. */
 export async function generateEncryptionKeypair(): Promise<EnclaveEncryptionKeypair> {
   const kp = await suite().kem.generateKeyPair();
   const rawPub = Buffer.from(await suite().kem.serializePublicKey(kp.publicKey));
-  return { publicKey: P256PublicKey.fromSec1Uncompressed(rawPub), privateKey: kp.privateKey };
+  return { publicKey: EncryptionPublicKey.fromBytes(rawPub), privateKey: kp.privateKey };
 }
 
 /**
@@ -115,16 +107,15 @@ export interface SealedRequest {
 }
 
 /**
- * Client side: seal an inner JSON-RPC request to the enclave's pubkey. Wire layout: [enc (65 bytes) ‖ AEAD
+ * Client side: seal an inner JSON-RPC request to the enclave's pubkey. Wire layout: [enc (97 bytes) ‖ AEAD
  * ciphertext+tag]. A `domain`, when given, must also travel in plaintext with the payload.
  */
 export async function sealRequest(
-  recipientPublicKey: P256PublicKey,
+  recipientPublicKey: EncryptionPublicKey,
   plaintext: Buffer,
   domain?: PortalDomain,
 ): Promise<SealedRequest> {
-  const recipientSec1 = recipientPublicKey.toSec1Uncompressed();
-  const recipient = await suite().kem.deserializePublicKey(toArrayBuffer(recipientSec1));
+  const recipient = await suite().kem.deserializePublicKey(toArrayBuffer(recipientPublicKey.bytes));
   const senderCtx = await suite().createSenderContext({ recipientPublicKey: recipient });
   const ciphertext = await senderCtx.seal(toArrayBuffer(plaintext), toArrayBuffer(aadFor(domain)));
 

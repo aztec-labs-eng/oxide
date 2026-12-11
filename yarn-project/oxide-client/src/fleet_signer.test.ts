@@ -19,7 +19,7 @@ import {
 import { decodeEnclaveKeys, encodeEnclaveKeys } from '@oxide/oxide-lib/enclave_keys.js';
 import {
   type EnclaveEncryptionKeypair,
-  type P256PublicKey,
+  type EncryptionPublicKey,
   generateEncryptionKeypair,
   openRequest,
 } from '@oxide/oxide-lib/encryption.js';
@@ -168,7 +168,7 @@ function stubPortal(keyOverrides: Record<number, Buffer> = {}, enclaves = [attes
 }
 
 /** The typed key list of an enclave whose one secp256k1 key fills both signing roles. */
-function keysWith(signing: { x: string; y: string }, encryption: P256PublicKey) {
+function keysWith(signing: { x: string; y: string }, encryption: EncryptionPublicKey) {
   const key = { x: Buffer32.fromString(signing.x), y: Buffer32.fromString(signing.y) };
   return encodeEnclaveKeys({ l1Signing: key, noteSigning: key, encryption });
 }
