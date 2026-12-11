@@ -66,12 +66,7 @@ The outbox marks the message consumed, and the portal marks the `withdrawalId` s
 
 ### Refunds after a freeze
 
-There are three refund flows depending on the state the refunded funds are in: frozen notes, frozen deposits, unprocessed deposit.
-For each of these there is a custom Noir circuit.
-Upon a refund a proof is generated against a frozen archive and an enclave co-signature is obtained over the same public inputs.
-The portal verifies the public inputs against known state, it verifies the proof and the TEE signature and it records each refund nullifier, so it refunds nothing twice.
-Once these checks are satisfied the funds are released.
-See [Freeze and recovery](/portal/freeze).
+There are three refund flows, one for each state that the refunded funds can be in: frozen notes, frozen deposits and unprocessed deposits. Each flow has its own Noir circuit. For a refund, the user generates a proof against the frozen archive and gets an enclave co-signature over the same public inputs. The portal checks the public inputs against its known state, verifies the proof and the TEE signature, and records the refund nullifier, so it refunds nothing twice. When these checks pass, the portal releases the funds. See [Freeze and recovery](/portal/freeze).
 
 ### Prover tips
 

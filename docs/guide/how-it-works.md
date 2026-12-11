@@ -1,6 +1,6 @@
 # How it works
 
-Oxide has three user operations: deposit, transfer and withdraw. When Aztec moves to a new rollup, the portal can freeze, and users then get their tokens back via a separate refund flow on the portal contract. [Escrow and custody](./escrow) shows where the tokens are at each step. The full specification is the [design document](https://github.com/aztec-labs-eng/oxide/blob/main/engineering-design-docs/oxide.md).
+Oxide has three user operations: deposit, transfer and withdraw. When Aztec moves to a new rollup, the portal can freeze, and users then get their tokens back through a separate refund flow on the portal contract. [Escrow and custody](./escrow) shows where the tokens are at each step. The full specification is the [design document](https://github.com/aztec-labs-eng/oxide/blob/main/engineering-design-docs/oxide.md).
 
 ## The core idea
 
@@ -79,6 +79,6 @@ The message commits to the hash of the user payload, and the executor reads the 
 
 ## Freeze and refunds
 
-Anyone can freeze a portal when Aztec's registry names a different canonical rollup (Aztec network upgrades). A freeze is permanent.
+Anyone can freeze a portal when Aztec's registry names a different canonical rollup, which happens when the Aztec network upgrades. A freeze is permanent.
 
 The freeze records the last proven checkpoint and closes deposits. Withdrawals up to that checkpoint still finalize with `withdraw`. Three refund flows return all other tokens, each with a proof against the frozen archive. See [Freeze and recovery](/portal/freeze).

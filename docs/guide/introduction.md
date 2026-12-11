@@ -37,4 +37,3 @@ The two checks are separate code with separate trust assumptions, so the securit
 - Each portal holds one token, and the token is private only. It has no public balances.
 - The enclave checks only the `OxideToken` contract.
 - A contract cannot check that the Oxide notes it receives are signed, so you cannot build, for example, a swap contract that accepts them. See [L2 integration](/contracts/l2#composability).
-

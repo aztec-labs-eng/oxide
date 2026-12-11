@@ -29,7 +29,6 @@ export default defineConfig({
         { text: 'Contracts', link: '/contracts/', activeMatch: '/contracts/' },
         { text: 'SDK', link: '/sdk/', activeMatch: '/sdk/' },
         { text: 'Enclave', link: '/enclave/', activeMatch: '/enclave/' },
-        { text: 'Relayer', link: '/relayer/', activeMatch: '/relayer/' },
         { text: 'Portal', link: '/portal/', activeMatch: '/portal/' },
         { text: 'Reference', link: '/reference/constants', activeMatch: '/reference/' },
       ],
