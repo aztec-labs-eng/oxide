@@ -70,7 +70,7 @@ There are three refund flows depending on the state the refunded funds are in: f
 For each of these there is a custom Noir circuit.
 Upon a refund a proof is generated against a frozen archive and an enclave co-signature is obtained over the same public inputs.
 The portal verifies the public inputs against known state, it verifies the proof and the TEE signature and it records each refund nullifier, so it refunds nothing twice.
-Once these checks are satisifed the funds are released.
+Once these checks are satisfied the funds are released.
 See [Freeze and recovery](/portal/freeze).
 
 ### Prover tips
