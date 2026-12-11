@@ -1,0 +1,20 @@
+{
+  "deployment": {
+    "underlyingAddress": "0xbeef088055857739c12cd3765f20b7679def0f51",
+    "underlyingCodeHash": "0xb87264448eb495fa597c09eb4a576b7d6f029cb98957d3cb2491904a39abd8e9",
+    "rollupVersion": "2070860440",
+    "txAmountCap": "516600000000000000000",
+    "rate": "115740740740740740",
+    "globalLimit": "10000000000000000000000"
+  },
+  "policies": {
+    "pricing": {
+      "subsidyPerProverClaim": "0"
+    }
+  },
+  "token": {
+    "name": "Oxide Staging steakUSDC",
+    "symbol": "OXSTEAKUSDC",
+    "decimals": 18
+  }
+}
