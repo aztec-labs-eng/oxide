@@ -1,7 +1,7 @@
 import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { createAztecNodeClient } from '@aztec-labs/aztec.js/node';
-import { MAX_NOTE_HASHES_PER_CALL, MAX_NULLIFIERS_PER_CALL } from '@aztec-labs/constants';
+import { MAX_NOTE_HASHES_PER_CALL, MAX_NULLIFIERS_PER_CALL, MAX_TX_LIFETIME } from '@aztec-labs/constants';
 import { padArrayEnd } from '@aztec-labs/foundation/collection';
 import { generateSimulatedProvingResult } from '@aztec-labs/pxe/simulator';
 import { siloNoteHash, siloNullifier } from '@aztec-labs/stdlib/hash';
@@ -83,6 +83,7 @@ async function kernelTail(
     execution,
     () => Promise.resolve('entrypoint'),
     createAztecNodeClient('http://127.0.0.1:1'),
+    BigInt(MAX_TX_LIFETIME),
   );
   return tail;
 }
