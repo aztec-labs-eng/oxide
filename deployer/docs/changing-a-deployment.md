@@ -21,6 +21,8 @@ When a deployment gets a new record, the published manifest keeps the addresses 
 | Bridge periphery contract | - | Bridge, deployment | - |
 | Registrar or router code | - | Fleet, deployment | - |
 | A new token | The token's bridge | Deployment | - |
+| A provider, a policy or a tier | - | Bridge factory | The L2 deployer secret |
+| A first deposit limit for a tier at a Portal | - | Bridge, deployment | The L2 deployer secret |
 | A fixed bridge value of a token | The token's bridge, deployment | - | - |
 | Enclave code, Portal code or token code | Bridge factory, every bridge, fleet, deployment | - | A migration of the funds on the old Portals |
 | New L2 | Bridge factory, every bridge, fleet, deployment | - | An Aztec node for the L2 |
@@ -58,9 +60,21 @@ unchanged: [bfc-v1, flt-v5, the other bridges]
 
 Rerun Deploy Oxide with the same tag and `bridges=dai,susds,usdc`.
 
+## A provider, a policy or a tier
+
+The `verification` section of a bridge factory seed has append-only lists: `providers`, the `policies` of each provider, and `tiers`. To add one, append it at the end of its list. A new tier can use a new policy or a new provider. Do not change or remove an entry: a provider, a policy and a tier are fixed at their index, and the run refuses a seed that changes the recorded lists.
+
+The bridge factory keeps its ID, its PortalFactory and its Portals, and the run publishes a new revision of the bridge factory record. The run sends only the entries that the L2 does not hold, one entry for each transaction. If a run stops, rerun it: the next run reads the L2 and sends only the remaining entries. When the L2 holds an entry that it has not checkpointed, the run sends nothing; run it again later. Each entry has the ID that the seed gives it, and the L2 contracts refuse an entry whose ID is taken. Thus a transaction of the stopped run that is still pending cannot add the same entry a second time. The run needs the L2 deployer secret, as for an L2 token. To let a bridge use a new tier, give it a limit for that tier: see [The deposit limit of a bridge](#the-deposit-limit-of-a-bridge).
+
+## The deposit limit of a bridge
+
+When the bridge factory has `verification`, each Portal of the factory names its DepositAuth, unless the bridge seed sets `"depositAuth": "none"`. To let a bridge whose Portal names the DepositAuth take authorized deposits, add a top-level `verification` section with `depositLimits` to its seed: a limit for each tier ID that the bridge accepts. A bridge that sets `"depositAuth": "none"` cannot have a limit. The limits are not in the bridge identity, so the bridge keeps its Portal and its ID, and the run publishes a new revision of the bridge record. The run sets the limits in the DepositAuth, so it needs the L2 deployer secret, as for an L2 token.
+
+Each limit is set once for a tier and a Portal. A later seed can add a limit for another tier. The run refuses a seed whose limit differs from the limit on the L2, also a seed that removes it. A new limit for a tier that has one needs a new Portal: see [A fixed bridge value of a token](#a-fixed-bridge-value-of-a-token). A bridge factory without `verification` has no DepositAuth, so its Portals take no authorized deposit; verified deposits then need a new bridge factory.
+
 ## A fixed bridge value of a token
 
-A bridge is one Portal from its bridge factory. A new value in a bridge seed's `deployment` or `token` section, such as a higher deposit limit, needs a new bridge for that key. A bridge cannot leave a deployment, so this is a new deployment too.
+A bridge is one Portal from its bridge factory. A new value in a bridge seed's `deployment` or `token` section, such as a higher `globalLimit`, needs a new bridge for that key. A bridge cannot leave a deployment, so this is a new deployment too.
 
 ```yaml
 new ID:
@@ -79,10 +93,10 @@ gh workflow run deploy-oxide.yml --ref main \
 
 `dep-v5` stays in `bridges/releases.json` for withdrawals and refunds on the old Portal; `current.json` moves to `dep-v6`.
 
-A bridge factory deploys one Portal for each underlying token and set of caps (`txAmountCap`, `rate`, `globalLimit`). The Portal address does not depend on the other seed values. Thus, under one bridge factory:
+A bridge factory deploys one Portal for each underlying token, set of caps (`txAmountCap`, `rate`, `globalLimit`) and DepositAuth: the DepositAuth of the bridge factory, or none when the factory has no `verification` or the seed sets `"depositAuth": "none"`. The Portal address does not depend on the other seed values. Thus, under one bridge factory:
 
-- A new bridge for an underlying token that already has a Portal must use other caps. With the same caps it gets the existing Portal.
-- When the factory deployed a Portal with another L2 token (other token metadata) for the same underlying token and caps, the bridge deploy fails. Use other caps or a new bridge factory.
+- A new bridge for an underlying token that already has a Portal must use other caps. When the factory has `verification`, the other DepositAuth choice also gives another Portal. With the same caps and DepositAuth it gets the existing Portal, and the deposit limit of that Portal.
+- When the factory deployed a Portal with another L2 token (other token metadata) for the same underlying token, caps and DepositAuth, the bridge deploy fails. Use other caps or a new bridge factory.
 
 ## Enclave code, Portal code or token code
 

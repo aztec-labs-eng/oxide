@@ -10,6 +10,9 @@ obsidion-wallet does not compile the Noir packages it uses from this directory. 
 |---|---|---|
 | `oxide_token_contract` | core | the live network, until users migrate to the new core and portals |
 | `passkey_test_account_contract` | test | nothing: only tests and the wallet's sandbox use it |
+| `deposit_auth_contract` | periphery | the live network, until the new contract and the portals that name it are deployed |
+| `zkpassport_credentials_contract` | periphery | the live network, until the new contract is deployed |
+| `stub_credentials_contract` | test | nothing: only tests use it |
 | `frozen_notes_refund` | refund | the next migration: deployed portals keep their verifiers |
 | `frozen_deposits_refund` | refund | the next migration: deployed portals keep their verifiers |
 | `unprocessed_deposit_refund` | refund | the next migration: deployed portals keep their verifiers |
@@ -41,7 +44,16 @@ On a draft PR, both run only with the `ci-draft` label.
 The wallet takes a new pin when it bumps its `vendor/oxide` submodule.
 
 - **Token with a new class id.** The wallet's build fails ("Oxide re-pinned it") until a wallet developer records the new pin. A new core class then needs a migration. Agree on it with the wallet team before you merge.
+- **Periphery contract with a new class id.** The new class needs a deployment. Agree on it with the wallet team before you merge.
 - **Refund circuit with a new verification key.** The wallet takes the new circuit with no check. A deployed portal keeps its refund verifiers, so refunds against it need the old circuit. Tell the wallet team before you merge.
 - **Test contract.** No action is needed.
 
 The wallet documents its side in `docs/conventions/pinned-contracts.md` in obsidion-wallet.
+
+## The zkPassport dependency
+
+`zkpassport_credentials_contract` builds on zkpassport-packages through nargo git dependencies. Its `Nargo.toml` names the ref. `bootstrap.sh` copies the compiled zkPassport registry for the TXE tests from nargo's checkout of that ref into the package's `target/`. The pin of the package thus also holds this registry artifact.
+
+Nargo clones a ref name once and does not update the clone. After the ref moves, remove `~/nargo/github.com/zkpassport/zkpassport-packages/<ref>` before a local build.
+
+The package names the `aztec-nr` tag that zkpassport-packages names, so the build has one `aztec` crate. This tag can be newer than the toolchain release in `aztec-toolchain.sh`. `bootstrap.sh` stops if the `.aztecrc` of the ref is not that tag.

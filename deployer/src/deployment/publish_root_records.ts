@@ -3,7 +3,7 @@ import path from 'node:path';
 
 import { bridgeFacts, publishBridgeFacts, readBridge, unchangedBridge } from '../bridge/bridge_receipt.js';
 import { readSeedDocument } from '../bridge/parse_bridge_seed.js';
-import { verifyPortalCreation } from '../bridge/portal_binding.js';
+import { portalTerms, verifyPortalCreation } from '../bridge/portal_binding.js';
 import { l2TokenArtifactRef, publishL2TokenArtifact } from '../bridge/publish_l2_token_artifact.js';
 import { bridgeSeedRef, publishBridgeSeed } from '../bridge/publish_seed.js';
 import {
@@ -104,9 +104,13 @@ export async function publishRootRecords(args: string[]): Promise<void> {
     const bridge = evidence('bridges', key);
     const binding = record(evidence('externalBindings', 'bridges')[key], `Portal binding of ${key}`);
     const seed = readSeedDocument(environment, id, selection.factoryId).deployment;
+    // The DepositAuth that the Portal names, as the bridge evidence keeps it, or none.
+    const depositAuth =
+      bridge.depositAuth === undefined ? undefined : stringField(bridge.depositAuth, `DepositAuth of ${key}`, bytes32);
+    const portalUnit = unit('portal', key);
     const portal = stringField(binding.portal, `Portal of ${key}`, address);
     requireValue(
-      unitResource(unit('portal', key), 'contract', 'portal').address.toLowerCase() === portal.toLowerCase(),
+      unitResource(portalUnit, 'contract', 'portal').address.toLowerCase() === portal.toLowerCase(),
       `the root result has another Portal for ${key} than its binding`,
     );
     const stored = bridge.previous === null ? undefined : readBridge(store, bridge.previous);
@@ -146,19 +150,15 @@ export async function publishRootRecords(args: string[]): Promise<void> {
     // root made a fresh Portal, and the root result has the transaction of that call.
     const creator = stored
       ? stored.portalDeployment.transactionHash
-      : unitResource(unit('portal', key), 'call', 'deployPortal').transactions.at(-1);
+      : unitResource(portalUnit, 'call', 'deployPortal').transactions.at(-1);
     requireValue(creator, `the root result has no creator transaction for the Portal of ${id}`);
     const portalDeployment = verifyPortalCreation(
       rpc,
       creator,
       {
-        portalFactory: String(factory.portalFactory),
+        ...portalTerms(seed, String(factory.portalFactory), depositAuth),
         portal,
-        underlying: seed.underlyingAddress,
         l2Token: stringField(binding.l2Token, `L2 token of ${key}`, bytes32),
-        txAmountCap: seed.txAmountCap,
-        rate: seed.rate,
-        globalLimit: seed.globalLimit,
       },
       stringField(binding.portalCodeHash, `Portal code hash of ${key}`, bytes32),
     );

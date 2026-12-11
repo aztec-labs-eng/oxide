@@ -13,7 +13,6 @@ library Errors {
   error OxidePortal__ProverTipExceedsAmount();
   error OxidePortal__WithdrawalProverClaimAlreadyMade(bytes32 withdrawalId);
   error OxidePortal__UnregisteredTEE();
-  error OxidePortal__AmountTooLarge();
   error OxidePortal__UnknownCheckpoint();
   error OxidePortal__UnprovenCheckpoint();
   error OxidePortal__FrozenPortal();
@@ -33,6 +32,9 @@ library Errors {
   error OxidePortal__InvalidFrozenDepositsRefundProof();
   error OxidePortal__InvalidUnprocessedDepositRefundProof();
   error OxidePortal__UnknownDepositMessage(bytes32 messageHash);
+  error OxidePortal__NoDepositAuth();
+  error OxidePortal__AmountAboveAuthorizedCap();
+  error OxidePortal__AuthorizationExpired();
 
   error ProverClaim__UnprovenEpoch(uint256 epochNumber);
   error ProverClaim__PathTooShort(uint256 pathLength, uint256 minimumPathLength);
@@ -43,6 +45,11 @@ library Errors {
   error ProverClaim__ProofLengthBelowMessageCheckpoint(uint256 proofLength, uint256 messageCheckpointPosition);
   error ProverClaim__ClaimAlreadyTracked(address portal, uint256 epochNumber, uint256 leafId);
   error ProverClaim__NotFirstProver(uint256 checkpointNumber, address firstProver);
+
+  error MessageRoot__UnprovenRoot();
+  error MessageRoot__UseOutbox();
+  error MessageRoot__PruneDue();
+  error MessageRoot__EscapeHatchUnproven();
 
   error TEERegistration__ZeroTEE();
   error TEERegistration__OffCurveTEEPubKey();

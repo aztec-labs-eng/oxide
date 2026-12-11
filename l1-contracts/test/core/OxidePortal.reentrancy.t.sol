@@ -4,11 +4,13 @@ pragma solidity >=0.8.27;
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
+import {MessageRootLib} from "@core/lib/MessageRootLib.sol";
 import {Hash} from "@aztec/core/libraries/crypto/Hash.sol";
 import {OxidePortalBase} from "@test/core/OxidePortalBase.t.sol";
 
 contract CallbackExecutor is IExecutor {
   IERC20 private immutable asset;
+  bytes private authorization;
   bytes private callback;
   bool public callbackSuccess;
   bool public approveDeposit;
@@ -22,9 +24,17 @@ contract CallbackExecutor is IExecutor {
     approveDeposit = _approveDeposit;
   }
 
+  function authorizeFirst(bytes calldata _authorization) external {
+    authorization = _authorization;
+  }
+
   function execute(IExecutor.Flow, uint256, bytes calldata, bytes calldata) external {
     if (approveDeposit) {
       asset.approve(msg.sender, type(uint256).max);
+    }
+    if (authorization.length > 0) {
+      (bool authorized,) = msg.sender.call(authorization);
+      require(authorized, "authorizeDeposit reverted");
     }
     (callbackSuccess,) = msg.sender.call(callback);
   }
@@ -94,11 +104,17 @@ contract OxidePortalReentrancyTest is OxidePortalBase {
     _withdrawWithCallback(_defaultWithdrawParams(), abi.encodeCall(portal.freeze, ()), false);
   }
 
-  function testExecutorCanDepositDuringWithdraw() external givenTeeIsRegistered("callback-deposit") {
+  function testExecutorCanAuthorizeAndDepositDuringWithdraw() external givenTeeIsRegistered("callback-deposit") {
     WithdrawParams memory p = _defaultWithdrawParams();
     bytes32 commitment = bytes32(uint256(1));
-    _withdrawWithCallback(p, abi.encodeCall(portal.deposit, (commitment, p.amount)), true);
-    assertEq(underlying.balanceOf(address(portal)), p.amount);
+    uint256 amount = uint256(TX_AMOUNT_CAP) + 1;
+    uint256 deadline = vm.getBlockTimestamp();
+    MessageRootLib.Witness memory witness = _authorize(address(executor), commitment, amount, deadline);
+    executor.authorizeFirst(abi.encodeCall(portal.authorizeDeposit, (commitment, amount, deadline, witness)));
+    underlying.mint(address(executor), amount - p.amount);
+
+    _withdrawWithCallback(p, abi.encodeCall(portal.deposit, (commitment, amount)), true);
+    assertEq(underlying.balanceOf(address(portal)), amount);
   }
 
   function _withdrawWithCallback(WithdrawParams memory p, bytes memory callback, bool approveDeposit) private {

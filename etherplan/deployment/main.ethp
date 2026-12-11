@@ -29,7 +29,7 @@ module "portal" {
   source = "../modules/portal"
   for_each = var.bridges
   portalFactory = module.bridgeFactory.portalFactory
-  teeRegistry = module.bridgeFactory.teeRegistry
+  teeRegistry = module.bridgeFactory.teeRegistryReady
   frozenNotesRefundVerifier = module.bridgeFactory.frozenNotesVerifier
   frozenDepositsRefundVerifier = module.bridgeFactory.frozenDepositsVerifier
   unprocessedDepositRefundVerifier = module.bridgeFactory.unprocessedDepositVerifier
@@ -46,6 +46,7 @@ module "portal" {
   txAmountCap = each.value.txAmountCap
   rate = each.value.rate
   globalLimit = each.value.globalLimit
+  depositAuth = each.value.depositAuth
 }
 
 module "bridge" {

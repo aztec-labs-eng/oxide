@@ -369,17 +369,19 @@ export class OxidePortalContract {
     receipt: Pick<TransactionReceipt, 'logs'>,
     portalAddress?: EthAddress,
   ): DepositEvent | undefined {
+    return OxidePortalContract.parseDepositEvents(receipt, portalAddress)[0];
+  }
+
+  /**
+   * Every `Deposit` event of the receipt, in log order. An authorized deposit emits one event for each of its parts.
+   * With `portalAddress`, only the events of that portal.
+   */
+  static parseDepositEvents(receipt: Pick<TransactionReceipt, 'logs'>, portalAddress?: EthAddress): DepositEvent[] {
     const wanted = portalAddress?.toString().toLowerCase();
-    for (const log of receipt.logs) {
-      if (wanted && log.address.toLowerCase() !== wanted) {
-        continue;
-      }
-      const decoded = OxidePortalContract.tryDecodeDeposit(log);
-      if (decoded) {
-        return decoded;
-      }
-    }
-    return undefined;
+    return receipt.logs
+      .filter(log => !wanted || log.address.toLowerCase() === wanted)
+      .map(log => OxidePortalContract.tryDecodeDeposit(log))
+      .filter(event => event !== undefined);
   }
 
   private static tryDecodeDeposit(log: Log): DepositEvent | undefined {

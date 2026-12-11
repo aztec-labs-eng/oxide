@@ -23,6 +23,7 @@ export const contracts = [
   'MockNitroValidator',
   'MockRollup',
   'TestCertManager',
+  'TestDepositor',
 ] as const;
 
 const artifactOverrides: Partial<Record<(typeof contracts)[number], string>> = {

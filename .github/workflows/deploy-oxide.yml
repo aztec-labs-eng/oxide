@@ -257,6 +257,7 @@ jobs:
           corepack yarn deploy build_refund_verifiers
           corepack yarn deploy build_bridge_l1_contracts --refund-verifiers
           corepack yarn deploy build_l2_token
+          corepack yarn deploy build_l2_verification
       - name: Predict bindings and publish locked L2 tokens
         run: |
           set -euo pipefail

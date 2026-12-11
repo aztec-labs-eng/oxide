@@ -25,3 +25,4 @@ export { OxidePortalAbi, OxidePortalBytecode } from './abis/OxidePortal.js';
 export { PortalFactoryAbi, PortalFactoryBytecode } from './abis/PortalFactory.js';
 export { MockRollupAbi, MockRollupBytecode } from './abis/MockRollup.js';
 export { TestCertManagerAbi, TestCertManagerBytecode } from './abis/TestCertManager.js';
+export { TestDepositorAbi, TestDepositorBytecode } from './abis/TestDepositor.js';

@@ -16,7 +16,7 @@ Use a unique unit tag and separate deployment, bridge factory, bridge and fleet 
 
 | Unit | ID prefix | What it is | Deployed by |
 | --- | --- | --- | --- |
-| Bridge factory | `bfc-` | The L1 contracts that every bridge of one enclave image shares: the TeeRegistry for one PCR0, the PortalFactory, the refund verifiers, and the CertManager and NitroValidator | `deploy-oxide.yml` through the L1 root |
+| Bridge factory | `bfc-` | The L1 contracts that every bridge of one enclave image shares: the TeeRegistry for one PCR0, the PortalFactory, the refund verifiers, and the CertManager and NitroValidator. When its seed has `verification`, also the L2 contracts for verified deposits: one ZkPassportCredentials contract for each provider, and one DepositAuth | `deploy-oxide.yml` through the L1 root, and through the L2 step of the root for the L2 contracts |
 | Bridge | `brg-` | One Portal from a bridge factory, its FirstProverProofSubmitter, and the L2 token | `deploy-oxide.yml` through the L1 root |
 | Fleet | `flt-` | The TEE enclaves that run the bridge factory's enclave image: host pool, registrar and router | `tee-release.yml`, `tee-services.yml`, `tee-infra.yml` |
 
@@ -35,6 +35,17 @@ The gadgets of a bridge, such as the FPC funder and the withdrawal executors and
 A bridge deployed before Oxide dropped the ProverSubsidy also has one, and the Portal no longer pays through it. Its record names it, and a later revision of the bridge drops it.
 
 The Portal of a new bridge comes from the PortalFactory, so the run measures its runtime hash on a fork of the L1 before it signs. The deployment root does not use a fork when its completed state has each Portal at the same address. It then takes the hashes from that state, and Etherplan compares the live code with them.
+
+### Verified deposits
+
+A Portal can take a deposit after an authorization from a DepositAuth contract on the L2 (see [verified_deposits.md](../../engineering-design-docs/verified_deposits.md)). The Portal names that contract in `DEPOSIT_AUTH`, and its address commits to it. Thus one Portal kind serves bridges with and without verified deposits.
+
+- **The contracts of the bridge factory.** A bridge factory seed can have a top-level `verification` section, next to `deployment`. It has two lists: `providers` and `tiers`. A provider is one ZkPassportCredentials contract. Its `service` gives the proofs that the contract accepts: those for the hostname of the wallet of the environment (`domain`), and also those of zkPassport's mock documents when `devMode` is set. Only a test environment sets `devMode`. Its `policies` give the credentials that a user can get from it. A tier of the DepositAuth contract is a credential of one policy of one provider, `{ "provider": <index>, "policy": <index> }`. The root deploys one ZkPassportCredentials contract for each provider and one DepositAuth contract, and adds each policy and each tier. The L2 deployer account owns them. The DepositAuth address comes from the mixer and the bridge factory ID, and the address of a ZkPassportCredentials contract also from the index of its provider. Thus the addresses are known before the L1 contracts, and they do not change when the lists grow.
+- **The lists only grow.** A provider, a policy and a tier are fixed at their index. A later seed can add a provider, a policy of a provider or a tier at the end of its list, and the bridge factory gets a new revision. Its PortalFactory and its Portals stay the same. Before a run sends an entry, it reads the L2 and requires that the L2 holds the entries of the record, that each entry on the L2 is in the seed, and that the L2 has checkpointed each entry that it holds. Then it sends only the entries that the L2 does not hold, one entry for each transaction, so a run that stops can start again. A seed cannot add or remove the `verification` section of a bridge factory that has a record.
+- **The Portals of the bridge factory.** Each Portal of the bridge factory names its DepositAuth. A bridge seed with `"depositAuth": "none"` gives a Portal that names no DepositAuth. A Portal of a bridge factory without `verification` names none.
+- **The limits of a bridge.** A bridge seed can have a top-level `verification` section with `depositLimits`: for each tier ID, the largest amount of one authorization at its Portal. It is outside the `deployment` values, so a bridge can get a limit after its first run and keep its Portal and its ID. The root sets the limits in the DepositAuth before the Portal exists, because the Portal address is known. The root sets each limit once: it refuses a seed whose limit differs from the limit on the L2, and a seed that removes a recorded limit. The root records the limits only when they are checkpointed.
+
+Nothing changes or removes a provider, a policy, a tier or a limit.
 
 ## Records
 
@@ -68,12 +79,12 @@ A record names the records it was built on. Those are its links.
 
 | Unit | Fixed for the life of its ID | Links |
 | --- | --- | --- |
-| Bridge factory | Seed `deployment` values, L1 chain, L2 rollup version, owner, PCR0, TeeRegistry, PortalFactory, verifiers, CertManager and NitroValidator | None |
-| Bridge | Seed `deployment` values, L1 chain, L2 rollup version, Portal, L2 token and the contracts the Portal binds | Bridge factory: any revision, fixed |
+| Bridge factory | Seed `deployment` values, L1 chain, L2 rollup version, owner, PCR0, TeeRegistry, PortalFactory, verifiers, CertManager and NitroValidator, the DepositAuth contract when its seed has `verification`, and each recorded provider, policy and tier | None |
+| Bridge | Seed `deployment` values, L1 chain, L2 rollup version, Portal, L2 token and the contracts the Portal binds, its DepositAuth among them | Bridge factory: any revision, fixed |
 | Fleet | Its bridge factory | Bridge factory: any revision, fixed |
 | Deployment | One unkeyed bridge, or each bridge of a key once added | Exact revision of every unit it groups |
 
-A bridge factory has only fixed values, so it has one revision. Its PortalFactory owner is the environment's Portal owner, and only that owner can deploy a Portal through it. The factory makes at most one Portal for each underlying token and set of caps.
+A bridge factory gets a new revision only when its seed adds a provider, a policy or a tier. Its PortalFactory owner is the environment's Portal owner, and only that owner can deploy a Portal through it. The factory makes at most one Portal for each underlying token, set of caps and DepositAuth.
 
 The bridges and the fleet of one deployment must link to the same bridge factory. The fleet's enclave must have the PCR0 that the factory's TeeRegistry accepts. A fleet serves every bridge of its factory, so one fleet can serve many deployments.
 
@@ -96,6 +107,7 @@ https://<domain>/v<major>/<environment>/
 
 - Schema 5: each deployment lists its bridges, one for each Portal. The bridge holds the Portal's fields and its key; the deployment holds the fields its bridges share.
 - Each deployment names `portalOwner`, the owner of its PortalFactory. Each bridge names `portalCodeHash`, the runtime code hash of its Portal, `underlyingCodeHash`, the runtime code hash of its underlying token, and `l2TokenImmutables`, the immutables of its L2 token. A root in another repository that reuses a Portal reads these values from `bridges/releases.json`.
+- A bridge with a deposit limit also names `verification`: the DepositAuth contract of its bridge factory, and each tier that has a limit at its Portal, with the ZkPassportCredentials contract and the policy of the tier, and the limit of one authorization. A wallet reads them to ask for a credential and an authorization.
 - Before the split, the bridges file listed the bridge view of each app deployment, under the ID and the label of the app. These views stay as history, and they keep their labels. A new bridge deployment gets the next version label after the highest label in the file, so labels never collide. A bridge deployment cannot take the ID of an app view, and it cannot take the ID of backfilled history (`legacySource`), which is labelled by its ID.
 - A deployment can gain bridges but never lose one or change one under its key. A new bridge for a key is a new deployment. Clients use the latest deployment for deposits; the earlier ones stay listed for withdrawals and refunds.
 - A new revision of a deployment replaces its object in each public file. The object keeps the earlier values in `revisions`, oldest first. Each revision holds the `updatedAt` and `gitSha` of the replaced object and the values that the new revision overwrote or removed, in the shape of the entry. A changed bridge holds its `bridgeId`, and its `key` when it has one. Added values are not recorded.

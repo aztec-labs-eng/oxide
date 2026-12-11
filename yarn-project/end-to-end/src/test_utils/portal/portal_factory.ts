@@ -160,6 +160,7 @@ export class PortalFactory {
     signer: existingSigner,
     version: versionPortal,
     registry,
+    depositAuth = AztecAddress.ZERO,
   }: {
     /** Index in the upstream `accounts[]` of the L2 account that deploys the portal contract. Defaults to 0. */
     deployerIndex?: number;
@@ -191,6 +192,11 @@ export class PortalFactory {
      * migration suite names the Registry that an older rollup shares with this one.
      */
     registry?: EthAddress;
+    /**
+     * The `DepositAuth` contract whose authorizations the portal accepts. Defaults to zero: the portal takes no
+     * authorized deposit.
+     */
+    depositAuth?: AztecAddress;
   } = {}): Promise<Portal> {
     if (versionPortal && existingSigner) {
       throw new Error(
@@ -233,6 +239,7 @@ export class PortalFactory {
       txAmountCap: TX_AMOUNT_CAP,
       rate,
       globalLimit,
+      depositAuth,
     };
 
     logger.info('Publishing the L2 OxideTokenContract for the predicted L1 portal');

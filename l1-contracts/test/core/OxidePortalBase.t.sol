@@ -6,6 +6,8 @@ import {OxidePortal} from "@core/OxidePortal.sol";
 import {TeeRegistry} from "@core/TeeRegistry.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
+import {AuthorizationLib} from "@core/lib/AuthorizationLib.sol";
+import {MessageRootLib} from "@core/lib/MessageRootLib.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
 import {IInbox} from "@aztec/core/interfaces/messagebridge/IInbox.sol";
 import {IOutbox} from "@aztec/core/interfaces/messagebridge/IOutbox.sol";
@@ -22,6 +24,7 @@ import {MockNitroValidator} from "@test/fixtures/MockNitroValidator.sol";
 import {MockOutbox} from "@test/fixtures/MockOutbox.sol";
 import {MockRegistry} from "@test/fixtures/MockRegistry.sol";
 import {MockRollup} from "@test/fixtures/MockRollup.sol";
+import {OutTree} from "@test/helpers/OutTree.sol";
 
 abstract contract OxidePortalBase is Test {
   bytes32 public pendingL2Token = L2_TOKEN;
@@ -51,6 +54,7 @@ abstract contract OxidePortalBase is Test {
   uint128 internal constant TX_AMOUNT_CAP = 2583 ether;
   uint256 internal constant RATE = 1 ether;
   uint256 internal constant GLOBAL_LIMIT = 500_000 ether;
+  bytes32 internal constant DEPOSIT_AUTH = bytes32(uint256(0xDA));
 
   address internal constant OWNER = address(0x0FFE);
   address internal constant USER = address(0xA11CE);
@@ -83,6 +87,7 @@ abstract contract OxidePortalBase is Test {
 
   address internal teeSigner;
   uint256 internal teePk;
+  uint256 internal authorizationEpoch = 1 << 64;
 
   struct WithdrawParams {
     address recipient;
@@ -137,6 +142,13 @@ abstract contract OxidePortalBase is Test {
   }
 
   function _buildPortal(address _underlying) internal returns (OxidePortal) {
+    return _buildPortal(_underlying, RATE, GLOBAL_LIMIT, DEPOSIT_AUTH);
+  }
+
+  function _buildPortal(address _underlying, uint256 _rate, uint256 _globalLimit, bytes32 _depositAuth)
+    internal
+    returns (OxidePortal)
+  {
     return new OxidePortal(
       teeRegistry,
       IERC20(_underlying),
@@ -148,8 +160,9 @@ abstract contract OxidePortalBase is Test {
         unprocessedDeposit: IVerifier(address(unprocessedDepositRefundVerifier))
       }),
       TX_AMOUNT_CAP,
-      RATE,
-      GLOBAL_LIMIT
+      _rate,
+      _globalLimit,
+      _depositAuth
     );
   }
 
@@ -184,6 +197,31 @@ abstract contract OxidePortalBase is Test {
     inbox.primeNext(_messageHash, _messageLeafIndex);
     vm.prank(USER);
     portal.deposit(bytes32(uint256(0xD3905)), 10 ether);
+  }
+
+  function _authorize(address _depositor, bytes32 _recipientCommitment, uint256 _maxAmount, uint256 _deadline)
+    internal
+    returns (MessageRootLib.Witness memory)
+  {
+    return _authorizeFrom(DEPOSIT_AUTH, _depositor, _recipientCommitment, _maxAmount, _deadline);
+  }
+
+  function _authorizeFrom(
+    bytes32 _sender,
+    address _depositor,
+    bytes32 _recipientCommitment,
+    uint256 _maxAmount,
+    uint256 _deadline
+  ) internal returns (MessageRootLib.Witness memory witness) {
+    bytes32[] memory leaves = new bytes32[](1);
+    leaves[0] = AuthorizationLib.leaf(
+      _sender, ROLLUP_VERSION, address(portal), _depositor, _recipientCommitment, _maxAmount, _deadline
+    );
+    witness.fromOutbox = true;
+    witness.epoch = ++authorizationEpoch;
+    witness.numCheckpointsInEpoch = 1;
+    witness.path = OutTree.epochPath(leaves, 0);
+    outbox.setRoot(witness.epoch, 1, OutTree.epochRoot(leaves));
   }
 
   function _freeze() internal {
