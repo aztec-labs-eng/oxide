@@ -1,21 +1,11 @@
 name: CI - Required
 
-# umbrella check that goes green only once every
-# PR-validation check on the same SHA has gone green. List this single check
-# in branch protection on `main` and `next` to gate merges (in addition to the individual
-# checks, or eventually as the only required check once we've validated it).
-#
-# Implementation: a polling job that uses the GitHub checks API to inspect
-# every required check run on the PR head SHA. Skips missing checks that are
-# expected to be absent (path-filtered workflows like `ci-noir` and the
-# `lint-workflows` jobs).
-#
-# Deliberately excluded:
-#   - ci-required itself (self-deadlock).
-
+# ci-required waits for CI3 and the other required checks on the same commit.
+# GitHub requires this check on main and next.
 on:
   pull_request:
-    # Label changes flip the deployment-env guard, so the umbrella re-evaluates on them.
+    branches: [main, next, loom/want-oxide-start-using]
+    # Label changes can change the Noir pin and PCR0 check results.
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
   push:
     branches: [main, next]
@@ -38,9 +28,8 @@ jobs:
       !github.event.pull_request.draft ||
       contains(github.event.pull_request.labels.*.name, 'ci-draft')
     runs-on: ubuntu-latest
-    # Long enough for the slowest required chain: ci-e2e's build (25m), then an
-    # e2e suite (28m), plus margin.
-    timeout-minutes: 60
+    # CI3 can run for 120 minutes.
+    timeout-minutes: 130
     steps:
       - name: Wait for all required PR-validation checks
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -51,46 +40,16 @@ jobs:
             // Each entry is the `name` field of a check run as it appears in
             // the GitHub API.
             const REQUIRED = [
+              { name: 'CI3 tests', needsSuccess: true },
               { name: 'forge fmt --check' },
               { name: 'solhint (l1-contracts)' },
               { name: 'prettier --check (yarn-project)' },
               { name: 'nargo fmt --check (noir-projects)' },
-              { name: 'lint @oxide/* workspaces' },
-              { name: 'jest @oxide/* workspaces with a `test` script' },
-              { name: 'forge test + coverage (l1-contracts)' },
-              // ci-e2e: a build job bootstraps once, then lint, jest, and a
-              // suite matrix (one e2e file per shard) run on its output.
-              // The deploy tooling tests use a separate root workspace job.
-              // The build check must be listed too — a
-              // failed `build` skips every job after it, and a skipped check
-              // counts as passing, so without this a broken bootstrap would
-              // slip through.
-              { name: 'e2e build (bootstrap)' },
-              { name: 'deploy tooling tests' },
-              { name: 'e2e: e2e_oxide_portal/delegated_operations' },
-              { name: 'e2e: e2e_oxide_portal/withdraw_flows' },
-              { name: 'e2e: e2e_oxide_portal/frozen_withdrawals' },
-              { name: 'e2e: e2e_oxide_portal/deposit_spending' },
-              { name: 'e2e: e2e_oxide_portal/multi_operation' },
-              { name: 'e2e: e2e_oxide_portal/multi_withdrawal_collision' },
-              { name: 'e2e: e2e_oxide_portal/two_signer_withdrawal' },
-              { name: 'e2e: e2e_frozen_notes_refund' },
-              { name: 'e2e: e2e_frozen_deposits_refund' },
-              { name: 'e2e: e2e_unprocessed_deposit_refund' },
-              { name: 'e2e: e2e_tipped_withdrawal/regular_withdrawal' },
-              { name: 'e2e: e2e_tipped_withdrawal/refund_withdrawal' },
-              { name: 'e2e: e2e_tipped_withdrawal/refund_prover_claim' },
-              { name: 'e2e: e2e_tipped_withdrawal/refunds' },
-              { name: 'e2e: e2e_proof_validation/refund_proofs' },
-              { name: 'e2e: e2e_harness_seams' },
               { name: 'gitleaks scan' },
               // Red when the Noir pin moves a class id or refund circuit vk without `noir-pin-breaking`.
               { name: 'Noir pin gate', rerunsOnLabel: true },
               // Red when a PR to main changes the enclave PCR0 without `enclave-pcr0-breaking`.
               { name: 'Enclave PCR0 gate', rerunsOnLabel: true },
-              // Path-filtered: only runs when `noir-projects/**` changes.
-              // Treat its absence on this SHA as a non-blocking skip.
-              { name: 'noir check + test', skipOk: true },
               // Path-filtered: non-Markdown `infra/**` changes or its workflow file.
               { name: 'terraform fmt + validate (infra)', skipOk: true },
               // Path-filtered: only runs when `.github/workflows/**` changes.
@@ -106,7 +65,7 @@ jobs:
             core.info(`Polling required checks on ${sha}`);
 
             const POLL_INTERVAL_MS = 30_000;
-            const TIMEOUT_MS = 55 * 60 * 1000;
+            const TIMEOUT_MS = 125 * 60 * 1000;
             const startedAt = Date.now();
 
             // Conclusions we accept as "passed".
@@ -123,6 +82,7 @@ jobs:
                   owner: context.repo.owner,
                   repo: context.repo.repo,
                   ref: sha,
+                  filter: 'all',
                   per_page: 100,
                 },
               );
@@ -133,6 +93,7 @@ jobs:
                 const matches = checks.filter(
                   (c) =>
                     c.name === req.name &&
+                    (!req.needsSuccess || c.app?.slug === 'github-actions') &&
                     !(req.rerunsOnLabel && labelEventAt && new Date(c.started_at) < labelEventAt),
                 );
                 if (matches.length === 0) {
@@ -146,17 +107,16 @@ jobs:
                 if (decisive) {
                   return { ...req, present: true, status: decisive.status, conclusion: decisive.conclusion };
                 }
-                // No verdict yet. A cancelled run means the run that superseded it has not registered its
-                // own check run yet, so hold the entry pending: the next poll picks the replacement up, and
-                // a cancellation that never gets replaced times the umbrella out instead of passing it.
-                if (matches.some((c) => c.conclusion === 'cancelled')) {
+                // Wait for a CI3 result or a replacement for a cancelled check.
+                if (req.needsSuccess || matches.some((c) => c.conclusion === 'cancelled')) {
                   return { ...req, present: true, status: 'awaiting_replacement', conclusion: null };
                 }
                 return { ...req, present: true, status: matches[0].status, conclusion: matches[0].conclusion };
               });
 
               const failed = states.filter(
-                (s) => s.present && s.status === 'completed' && !OK_CONCLUSIONS.has(s.conclusion),
+                (s) => s.present && s.status === 'completed' &&
+                  (s.needsSuccess ? s.conclusion !== 'success' : !OK_CONCLUSIONS.has(s.conclusion)),
               );
               if (failed.length > 0) {
                 const list = failed.map((s) => `  - ${s.name} (${s.conclusion})`).join('\n');
