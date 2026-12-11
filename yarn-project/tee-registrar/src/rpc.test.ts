@@ -5,6 +5,7 @@ import { decodeRequest, encodeEncryptedResponse, encodeOkResponse } from '@oxide
 import { encodeEnclaveKeys, sameEnclaveKeys } from '@oxide/oxide-lib/enclave_keys.js';
 import { generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
+import { P384PublicKey } from '@oxide/oxide-lib/p384.js';
 
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -19,7 +20,12 @@ test('a newly sealed getAttestation proves possession of the attested encryption
     userData: {
       keys: encodeEnclaveKeys({
         l1Signing: { x: new Buffer32(Buffer.alloc(32, 1)), y: new Buffer32(Buffer.alloc(32, 2)) },
-        noteSigning: { x: new Buffer32(Buffer.alloc(32, 1)), y: new Buffer32(Buffer.alloc(32, 2)) },
+        noteSigning: P384PublicKey.fromBytes(
+          Buffer.from(
+            'aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab73617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f',
+            'hex',
+          ),
+        ),
         encryption: keypair.publicKey,
       }),
     },

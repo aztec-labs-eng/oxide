@@ -40,6 +40,8 @@ library TEERegistrationLib {
 
   uint256 internal constant HPKE_P384_KEY_LENGTH = 97;
 
+  uint256 internal constant P384_KEY_LENGTH = 96;
+
   event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
   event TEEClientCertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
   event TEEAttestationHashStaged(bytes32 indexed attestationTbsKeccak);
@@ -123,21 +125,21 @@ library TEERegistrationLib {
 
   function _validateKey(ITeeRegistry.EnclaveKey calldata _key) private pure {
     if (_key.role == OxideConstants.ENCLAVE_KEY_ROLE_ENCRYPTION) {
+      _requireKey(_key, OxideConstants.ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM, HPKE_P384_KEY_LENGTH);
+    } else if (_key.role == OxideConstants.ENCLAVE_KEY_ROLE_NOTE_SIGNING) {
+      _requireKey(_key, OxideConstants.ENCLAVE_KEY_ALG_ECDSA_P384_SHA384, P384_KEY_LENGTH);
+    } else {
+      _requireKey(_key, OxideConstants.ENCLAVE_KEY_ALG_SECP256K1_ECDSA, SECP256K1_KEY_LENGTH);
       require(
-        _key.algorithm == OxideConstants.ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM,
-        Errors.TEERegistration__UnsupportedKeyAlgorithm(_key.role, _key.algorithm)
+        isOnCurveSecp256k1(bytes32(_key.key[0:32]), bytes32(_key.key[32:64])),
+        Errors.TEERegistration__OffCurveTEEPubKey()
       );
-      require(_key.key.length == HPKE_P384_KEY_LENGTH, Errors.TEERegistration__InvalidKeyLength(_key.role));
-      return;
     }
-    require(
-      _key.algorithm == OxideConstants.ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
-      Errors.TEERegistration__UnsupportedKeyAlgorithm(_key.role, _key.algorithm)
-    );
-    require(_key.key.length == SECP256K1_KEY_LENGTH, Errors.TEERegistration__InvalidKeyLength(_key.role));
-    require(
-      isOnCurveSecp256k1(bytes32(_key.key[0:32]), bytes32(_key.key[32:64])), Errors.TEERegistration__OffCurveTEEPubKey()
-    );
+  }
+
+  function _requireKey(ITeeRegistry.EnclaveKey calldata _key, uint8 _algorithm, uint256 _length) private pure {
+    require(_key.algorithm == _algorithm, Errors.TEERegistration__UnsupportedKeyAlgorithm(_key.role, _key.algorithm));
+    require(_key.key.length == _length, Errors.TEERegistration__InvalidKeyLength(_key.role));
   }
 
   uint256 internal constant SECP256K1_P = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f;

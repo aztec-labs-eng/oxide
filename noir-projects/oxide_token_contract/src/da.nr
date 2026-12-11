@@ -177,21 +177,24 @@ unconstrained fn fill_with_tagged_da_component<let N: u32>(
 
 #[derive(Deserialize, Eq, Serialize)]
 pub struct TEEMetadata {
-    pub pub_key_x_hi: Field,
-    pub pub_key_x_lo: Field,
-    pub pub_key_y_hi: Field,
-    pub pub_key_y_lo: Field,
+    /// The note signing key: P-384 X then Y, three 16-byte big-endian limbs each.
+    pub pub_key: [Field; 6],
     pub anchor_block_hash: Field,
     pub registration_leaf_index: Field,
 }
 
 impl TEEMetadata {
-    /// True when every public key half fits the 16 bytes it was split into
+    /// True when every public key limb fits the 16 bytes it was split into
     pub fn has_canonical_key_halves(self) -> bool {
-        fits_u128(self.pub_key_x_hi)
-            & fits_u128(self.pub_key_x_lo)
-            & fits_u128(self.pub_key_y_hi)
-            & fits_u128(self.pub_key_y_lo)
+        let mut canonical = true;
+        for i in 0..6 {
+            canonical = canonical & fits_u128(self.pub_key[i]);
+        }
+        canonical
+    }
+
+    pub fn pub_key_limbs(self) -> [u128; 6] {
+        self.pub_key.map(|limb| limb as u128)
     }
 }
 
@@ -216,7 +219,7 @@ pub unconstrained fn load_tee_metadata_da_capsule(
             | is_block_in_archive(anchor_block_header, metadata.anchor_block_hash),
         "Anchor block hash of TEEMetadata is not in the past",
     );
-    assert(metadata.has_canonical_key_halves(), "TEEMetadata public key half exceeds 16 bytes");
+    assert(metadata.has_canonical_key_halves(), "TEEMetadata public key limb exceeds 16 bytes");
 
     metadata
 }
@@ -292,7 +295,7 @@ mod test {
     };
 
     global TWO_POW_128: Field = 0x100000000000000000000000000000000;
-    global METADATA_PAYLOAD: [Field; 6] = [11, 12, 13, 14, 15, 16];
+    global METADATA_PAYLOAD: [Field; 8] = [11, 12, 13, 14, 15, 16, 17, 18];
     global FULLY_EMITTED: u32 = 1 + METADATA_PAYLOAD.len();
 
     unconstrained fn token() -> AztecAddress {
@@ -310,10 +313,10 @@ mod test {
     }
 
     /// A metadata log with `emitted` committed fields; the payload sits at fields 1..=6 regardless.
-    unconstrained fn metadata_log(payload: [Field; 6], emitted: u32) -> PrivateLog {
+    unconstrained fn metadata_log(payload: [Field; 8], emitted: u32) -> PrivateLog {
         let mut fields = [0; PRIVATE_LOG_SIZE_IN_FIELDS];
         fields[0] = compute_siloed_private_log_first_field(token(), TEE_METADATA_DA_TAG);
-        for i in 0..6 {
+        for i in 0..8 {
             fields[1 + i] = payload[i];
         }
         PrivateLog::new(fields, emitted)
@@ -438,12 +441,9 @@ mod test {
     unconstrained fn metadata_reads_a_fully_emitted_log() {
         let effect = effect_with([metadata_log(METADATA_PAYLOAD, FULLY_EMITTED)]);
         let metadata = extract_metadata_da_component(effect, token()).unwrap();
-        assert_eq(metadata.pub_key_x_hi, 11);
-        assert_eq(metadata.pub_key_x_lo, 12);
-        assert_eq(metadata.pub_key_y_hi, 13);
-        assert_eq(metadata.pub_key_y_lo, 14);
-        assert_eq(metadata.anchor_block_hash, 15);
-        assert_eq(metadata.registration_leaf_index, 16);
+        assert_eq(metadata.pub_key, [11, 12, 13, 14, 15, 16]);
+        assert_eq(metadata.anchor_block_hash, 17);
+        assert_eq(metadata.registration_leaf_index, 18);
     }
 
     #[test]
@@ -478,21 +478,17 @@ mod test {
     #[test]
     unconstrained fn metadata_reads_key_halves_at_the_16_byte_boundary() {
         let max_half = TWO_POW_128 - 1;
-        let effect = effect_with(
-            [
-                metadata_log(
-                    [max_half, max_half, max_half, max_half, 15, 16],
-                    FULLY_EMITTED,
-                ),
-            ],
-        );
+        let effect = effect_with([metadata_log(
+            [max_half, max_half, max_half, max_half, max_half, max_half, 17, 18],
+            FULLY_EMITTED,
+        )]);
         let metadata = extract_metadata_da_component(effect, token()).unwrap();
-        assert_eq(metadata.pub_key_y_lo, max_half);
+        assert_eq(metadata.pub_key[5], max_half);
     }
 
     #[test]
     unconstrained fn metadata_rejects_a_key_half_wider_than_16_bytes() {
-        for wide_index in 0..4 {
+        for wide_index in 0..6 {
             let mut payload = METADATA_PAYLOAD;
             payload[wide_index] += TWO_POW_128;
             let effect = effect_with([metadata_log(payload, FULLY_EMITTED)]);

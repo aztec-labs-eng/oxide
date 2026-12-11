@@ -4,7 +4,7 @@ use super::{
         extract_metadata_da_component, extract_tee_notes_da_component, extract_tee_required_nullifiers_da_component,
         extract_tee_withdrawal_message_hashes_da_component, TEEMetadata,
     },
-    k1_verify::Signature,
+    tee_signature::{public_key_bytes, Signature, verify},
 };
 use aztec::{
     context::UtilityContext,
@@ -15,16 +15,16 @@ use aztec::{
         address::{AztecAddress, EthAddress},
         blob_data::TxEffect,
         constants::{MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX},
-        hash::{compute_note_hash_nonce, compute_siloed_note_hash, compute_unique_note_hash, poseidon2_hash},
+        hash::{compute_note_hash_nonce, compute_siloed_note_hash, compute_unique_note_hash},
         merkle_tree::root::root_from_sibling_path,
         traits::{Deserialize, FromField, Serialize},
     },
 };
 
 use oxide_lib::constants::{
-    ENCLAVE_KEY_ALG_SECP256K1_ECDSA, PORTAL_CONSTANT_SECRET_HASH, TEE_REGISTRY_L2_RECIPIENT, TEE_SIG_DOMAIN_NOTE,
+    ENCLAVE_KEY_ALG_ECDSA_P384_SHA384, PORTAL_CONSTANT_SECRET_HASH, TEE_REGISTRY_L2_RECIPIENT, TEE_SIG_DOMAIN_NOTE,
 };
-use oxide_token_lib::content_hash::{get_register_note_signer_content_hash, secp256k1_key_bytes};
+use oxide_token_lib::content_hash::get_register_note_signer_content_hash;
 
 #[derive(Deserialize, Eq, Serialize)]
 struct TeeSignedData {
@@ -71,7 +71,7 @@ impl DAComponents {
     }
 }
 
-fn validate_signature(
+unconstrained fn validate_signature(
     signature: Signature,
     domain: u8,
     contract_address: AztecAddress,
@@ -93,26 +93,15 @@ fn validate_signature(
     };
 
     aztec::protocol::logging::debug_log("Validating signature");
-
-    aztec::protocol::logging::debug_log_format(
-        "Public key x: {0}, {1}",
-        [da_components.metadata.pub_key_x_hi, da_components.metadata.pub_key_x_lo],
-    );
-    aztec::protocol::logging::debug_log_format(
-        "Public key y: {0}, {1}",
-        [da_components.metadata.pub_key_y_hi, da_components.metadata.pub_key_y_lo],
-    );
+    aztec::protocol::logging::debug_log_format("Public key: {}", da_components.metadata.pub_key);
     aztec::protocol::logging::debug_log_format("Signature: {}", signature.serialize());
     aztec::protocol::logging::debug_log_format("Signed data: {}", signed_data.serialize());
 
-    // Poseidon2-hash the serialized TeeSignedData and verify the ECDSA-secp256k1 signature over
-    // the resulting field with the registered public key.
-    let msg_hash = poseidon2_hash(signed_data.serialize());
-    crate::k1_verify::safe_verify_signature(
-        [da_components.metadata.pub_key_x_hi as u128, da_components.metadata.pub_key_x_lo as u128],
-        [da_components.metadata.pub_key_y_hi as u128, da_components.metadata.pub_key_y_lo as u128],
+    // Verify the ECDSA P-384 signature over SHA-384 of the encoded TeeSignedData with the registered public key.
+    verify(
+        da_components.metadata.pub_key_limbs(),
         signature,
-        msg_hash,
+        signed_data.serialize(),
     )
 }
 
@@ -149,7 +138,7 @@ fn validate_siloed_note_hash_in_tee_notes<let N: u32>(
     count_appearances_in_bounded_vec(tee_notes, siloed_note_hash) == 1
 }
 
-// Mirrors validateWithdrawalMessageHashesInL2ToL1Msgs in yarn-project/tee-enclave/src/signer.ts.
+// Mirrors validateWithdrawalMessageHashesInL2ToL1Msgs in yarn-project/tee-enclave/src/local_tee_signer.ts.
 // We do the whole TEE dance because we can't fully trust the outbox - it inherits trust from
 // circuits that may be buggy. So independently verify that every withdrawal the TEE attested in the
 // creation preimage actually shows up as an L2->L1 message in the creation tx's effects.
@@ -177,13 +166,8 @@ unconstrained fn validate_signer_registration(metadata: TEEMetadata, tee_registr
         AztecAddress::from_field(TEE_REGISTRY_L2_RECIPIENT),
         context.version(),
         get_register_note_signer_content_hash(
-            ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
-            secp256k1_key_bytes(
-                metadata.pub_key_x_hi,
-                metadata.pub_key_x_lo,
-                metadata.pub_key_y_hi,
-                metadata.pub_key_y_lo,
-            ),
+            ENCLAVE_KEY_ALG_ECDSA_P384_SHA384,
+            public_key_bytes(metadata.pub_key),
         ),
         PORTAL_CONSTANT_SECRET_HASH,
         metadata.registration_leaf_index,
@@ -243,9 +227,8 @@ pub unconstrained fn validate_note(
                 & validate_signer_registration(da_components.metadata, tee_registry);
 
             if valid_conditions {
-                // Now validate the signature. We do this last because the signature verification can panic if the public key is
-                // not on the curve. However we have validated before that the public key has been registered, so validated on l1
-                // to be on the curve.
+                // Validate the signature last, because it is the most expensive check. The verifier returns false, and does
+                // not panic, for a key that is not on the curve.
                 if validate_signature(
                     note.signature,
                     TEE_SIG_DOMAIN_NOTE,
@@ -286,9 +269,10 @@ fn count_appearances_in_bounded_vec<T: Eq, let N: u32>(vec: BoundedVec<T, N>, va
     count
 }
 
-// These tests are mirrored in yarn-project/tee-enclave/src/signer.test.ts: every case here has a same-named test there
+// These tests are mirrored in yarn-project/tee-enclave/src/local_tee_signer.test.ts: every case here has a same-named test there
 // with equivalent behavior. This helps ensure the enclave and the client perform equivalent validation checks.
 mod test {
+    use crate::tee_signature::{Signature, verify};
     use super::{
         TeeSignedData, validate_required_nullifiers, validate_siloed_note_hash_in_tee_notes,
         validate_withdrawal_message_hashes_in_l2_to_l1_msgs,
@@ -297,7 +281,6 @@ mod test {
         address::{AztecAddress, EthAddress},
         blob_data::TxEffect,
         constants::{MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX},
-        hash::poseidon2_hash,
         traits::{Empty, FromField, Serialize},
     };
     use oxide_lib::constants::TEE_SIG_DOMAIN_NOTE;
@@ -361,11 +344,31 @@ mod test {
         assert(!validate_siloed_note_hash_in_tee_notes(0, tee_notes));
     }
 
-    // Parity with the TS builders: `TeeSignedData TS <-> Noir parity` in oxide-lib's types.test.ts pins this value.
+    // Parity with the TS signer: `TeeSignedData TS <-> Noir parity` in oxide-lib's types.test.ts signs this data with a
+    // fresh P-384 key and writes the key and the signature here. The Noir verifier must accept them.
     #[test]
     unconstrained fn ts_parity() {
         // Updated by `OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test types`.
-        let expected_note_digest: Field = 0x005e3bf1161b9788b3cbefb5df256aa5d4846903a4469a819e7274c22933f6a7;
+        let note_signing_key: [u128; 6] = [
+            0x00000000000000000000000000000000a1e7fa988ed3950bfdf8768ff6ba242b,
+            0x0000000000000000000000000000000098a7bf9c58f3106a495eff576954cf05,
+            0x0000000000000000000000000000000084e5b253ed0893ecf378f2b196331f2e,
+            0x00000000000000000000000000000000c00a51d0eeed4e597ee872080cc84982,
+            0x000000000000000000000000000000007b020d344ba6d49ad3b59852915cdaa5,
+            0x00000000000000000000000000000000415bbd3f180caee335f9293baf5afbfa,
+        ];
+        let note_signature: Signature = Signature {
+            r: [
+                0x0000000000000000000000000000000017591e824ed5e847e3c2c9b3bd77d1cf,
+                0x000000000000000000000000000000005696144fbf24f6f1dedca7145f5b01ae,
+                0x000000000000000000000000000000002051dddb0641f75508735bb155479db1,
+            ],
+            s: [
+                0x0000000000000000000000000000000059e1c23fae5d5cabc0370d0c05d70eec,
+                0x00000000000000000000000000000000475ff3ceba36b5f3aaf8f3740eae9c05,
+                0x000000000000000000000000000000000cf1eaeacbe54f39e98dd97e794d8aff,
+            ],
+        };
 
         let signed_data = TeeSignedData {
             domain: TEE_SIG_DOMAIN_NOTE,
@@ -378,41 +381,37 @@ mod test {
             tee_notes: BoundedVec::from_array([4]),
             withdrawal_message_hashes: BoundedVec::from_array([6]),
         };
-        assert_eq(poseidon2_hash(signed_data.serialize()), expected_note_digest);
+        assert(verify(note_signing_key, note_signature, signed_data.serialize()));
+
+        let mut other_data = signed_data;
+        other_data.signed_commitment = 5;
+        assert(!verify(note_signing_key, note_signature, other_data.serialize()));
     }
 }
 
 mod registration_test {
     use crate::da::TEEMetadata;
+    use crate::tee_signature::public_key_bytes;
     use super::validate_signer_registration;
     use aztec::{
         protocol::{address::{AztecAddress, EthAddress}, traits::FromField},
         test::helpers::test_environment::TestEnvironment,
     };
-    use oxide_lib::constants::{ENCLAVE_KEY_ALG_SECP256K1_ECDSA, PORTAL_CONSTANT_SECRET_HASH, TEE_REGISTRY_L2_RECIPIENT};
-    use oxide_token_lib::content_hash::{get_register_note_signer_content_hash, secp256k1_key_bytes};
+    use oxide_lib::constants::{
+        ENCLAVE_KEY_ALG_ECDSA_P384_SHA384, PORTAL_CONSTANT_SECRET_HASH, TEE_REGISTRY_L2_RECIPIENT,
+    };
+    use oxide_token_lib::content_hash::get_register_note_signer_content_hash;
 
     global TEE_REGISTRY: EthAddress = EthAddress::from_field(0x7e6);
 
     /// Sends the registration message for a signer from `TEE_REGISTRY` and returns the signer's metadata.
     unconstrained fn register_signer(env: TestEnvironment) -> TEEMetadata {
-        let mut metadata = TEEMetadata {
-            pub_key_x_hi: 1,
-            pub_key_x_lo: 2,
-            pub_key_y_hi: 3,
-            pub_key_y_lo: 4,
-            anchor_block_hash: 0,
-            registration_leaf_index: 0,
-        };
+        let mut metadata =
+            TEEMetadata { pub_key: [1, 2, 3, 4, 5, 6], anchor_block_hash: 0, registration_leaf_index: 0 };
         metadata.registration_leaf_index = env.send_l1_to_l2_message_from_secret_hash(
             get_register_note_signer_content_hash(
-                ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
-                secp256k1_key_bytes(
-                    metadata.pub_key_x_hi,
-                    metadata.pub_key_x_lo,
-                    metadata.pub_key_y_hi,
-                    metadata.pub_key_y_lo,
-                ),
+                ENCLAVE_KEY_ALG_ECDSA_P384_SHA384,
+                public_key_bytes(metadata.pub_key),
             ),
             PORTAL_CONSTANT_SECRET_HASH,
             TEE_REGISTRY,

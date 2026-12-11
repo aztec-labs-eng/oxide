@@ -24,9 +24,11 @@ import {
   openRequest,
 } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
+import { P384PublicKey } from '@oxide/oxide-lib/p384.js';
 import type { SignTokenOperationOutput, TokenOperation } from '@oxide/oxide-lib/types.js';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from '@jest/globals';
+import { createECDH } from 'node:crypto';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
@@ -167,10 +169,13 @@ function stubPortal(keyOverrides: Record<number, Buffer> = {}, enclaves = [attes
   } as unknown as OxidePortalContract;
 }
 
-/** The typed key list of an enclave whose one secp256k1 key fills both signing roles. */
+/** A note signing key, shared by the test enclaves. */
+const NOTE_SIGNING_KEY = P384PublicKey.fromBytes(createECDH('secp384r1').generateKeys().subarray(1));
+
+/** The typed key list of an enclave with this secp256k1 L1 signing key. */
 function keysWith(signing: { x: string; y: string }, encryption: EncryptionPublicKey) {
   const key = { x: Buffer32.fromString(signing.x), y: Buffer32.fromString(signing.y) };
-  return encodeEnclaveKeys({ l1Signing: key, noteSigning: key, encryption });
+  return encodeEnclaveKeys({ l1Signing: key, noteSigning: NOTE_SIGNING_KEY, encryption });
 }
 
 const connect = (portal = stubPortal(), timeouts = TIMEOUTS) => FleetSigner.connect(fleet.url, portal, { timeouts });

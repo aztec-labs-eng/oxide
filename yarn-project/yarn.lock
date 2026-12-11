@@ -5899,6 +5899,7 @@ __metadata:
     "@aztec-labs/foundation": "npm:6.0.0"
     "@aztec-labs/stdlib": "npm:6.0.0"
     "@hpke/core": "npm:^1.9.0"
+    "@noble/curves": "npm:^1.9.0"
     "@types/node": "npm:^22.15.17"
     typescript: "npm:^5.3.3"
     zod: "npm:^4.0.0"

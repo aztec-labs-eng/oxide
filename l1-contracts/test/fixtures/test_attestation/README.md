@@ -15,6 +15,7 @@ node ../yarn-project/end-to-end/dest/src/test_utils/tee/gen_test_attestation.js 
   --cabundleCount 2 \
   --pubKeyX 0x936221223e80952a1d3f51729780fbe59d414ea17151ef9f8446f8612d36e329 \
   --pubKeyY 0x24fa10367e57a25a0422d31b2028329f36dc626c644badce2a53522d1399d1b3 \
+  --notePubKey 0xc6ff3029e13f2df29572855485394d99d63b8103e0300eab177e7353761e4490a8bf9e59bae5554c8946506a9718320cd8b553c11cd6aa42404c5013ae29e426f35955d8598e5fd5ceeeb6b285f9fdd852440f8c2ef7c7eb3a58697685468e7a \
   --encPubKey 0x04911bc3fd53c8393ad715009dc494b8180b6e73e0018f247a942aa340948d9fa2488f2bf74606509c42335fc1f5f3afdb42e86368f8cd4f92378ccbdc0f5dae3089212c7e0e748c51c9838b5e6c6aa178fe92590718c0f42c757bf6683b6491df \
   --pcr0 0xc4362dab070414db4daad01c6c7db8e0e11f4fee1993b28b6071175eed07ae7feb3d5b5e952693337c26ef2424a61925 \
   --out test/fixtures/test_attestation
@@ -24,13 +25,14 @@ node ../yarn-project/end-to-end/dest/src/test_utils/tee/gen_test_attestation.js 
 exercises the `verifyTeeCACert` staging path. Keep in sync with whatever the test loops over
 (`cabundleCount` is recorded in `summary.json` and read back by the test).
 
-The signing pubkey (`teePubKeyX/Y`), P-384 encryption key (`encPubKey`), and PCR0 default to
-fresh values on each run; pass `--pubKeyX`/`--pubKeyY`/`--encPubKey`/`--pcr0` to
+The L1 signing pubkey (`teePubKeyX/Y`), P-384 note signing key (`notePubKey`), P-384 encryption key
+(`encPubKey`), and PCR0 default to fresh values on each run; pass
+`--pubKeyX`/`--pubKeyY`/`--notePubKey`/`--encPubKey`/`--pcr0` to
 pin them. The L1 eth address (`teeEthAddress`) is always derived from the signing pubkey via
 keccak.
 
-The generated `user_data` only commits to the domain and the typed key list: the signing pubkey for the L1 and
-note signing roles, and the P-384 encryption key —
+The generated `user_data` only commits to the domain and the typed key list: the L1 signing pubkey, the
+note signing pubkey, and the encryption key —
 portal-context fields (portal, chainId, l2Token, rollupVersion) are intentionally NOT bound, because the
 enclave bakes them into its image and PCR0 already commits to them. As a result the test deploys
 the portal with arbitrary portal wiring; only the PCR0 hash + signing keys need to match the

@@ -144,12 +144,13 @@ A **portal link** is an L1 portal address, its L2 token address, and the `TeeReg
 
 Each signature commits to the portal it was made for. A verifier never takes this binding from the request and rebuilds the digest from state it already trusts. A signature made for a different portal fails to verify.
 
-Each enclave instance generates two keypairs once, at boot:
+Each enclave instance generates three keypairs once, at boot:
 
-- a secp256k1 ECDSA keypair the enclave signs everything with — the per-note and per-withdrawal attestations the L2 token contract verifies inside the note handler, and the final L1 withdrawal / refund signatures the L1 portal recovers via ECDSA. Per-note signing uses Poseidon2 over the signed payload as the 32-byte ECDSA digest (cheap to recompute inside Noir); L1 finalisation signing uses SHA-256 over the finalisation preimage. The Noir verifier is a panic-free wrapper around the secp256k1 ECDSA blackbox, gated by an on-curve check at registration so the wrapper's preconditions hold.
+- a secp256k1 ECDSA keypair for the final L1 withdrawal / refund signatures, which the L1 portal recovers via ECDSA. L1 finalisation signing uses SHA-256 over the finalisation preimage.
+- a P-384 ECDSA keypair for the per-note and per-withdrawal attestations, which the L2 token contract verifies inside the note handler. The enclave signs SHA-384 over the encoded signed payload, each field as 32 bytes. The token contract verifies the signature in unconstrained Noir, so the check costs PXE time and no gates. The verifier returns false for a key that is not on the curve, and the enclave generates the key with OpenSSL. This reaches about 192-bit classical security for the signature itself. The signed fields are Aztec commitments (Poseidon2 note hashes, nullifiers and `sha256ToField` message hashes) of about 127-bit collision resistance, so those still cap the end-to-end strength.
 - a P-384 keypair used as the long-lived HPKE recipient key of the sealed RPC channel (see below). The enclave runs all secret-dependent crypto through WebCrypto (OpenSSL) so timing-observable code paths stay out of the JS engine.
 
-The enclave publishes its public keys as a list of typed keys, one for each role: the L1 signing key, the note signing key, and the encryption key. Each entry names its role and its algorithm. Today the secp256k1 key fills both signing roles, and the P-384 key is the encryption key. The typed list lets one role change its algorithm without a change to the other roles.
+The enclave publishes its public keys as a list of typed keys, one for each role: the L1 signing key, the note signing key, and the encryption key. Each entry names its role and its algorithm. Today the L1 signing key is secp256k1, the note signing key is ECDSA P-384, and the encryption key is a P-384 HPKE key. The typed list lets one role change its algorithm without a change to the other roles.
 
 The key list is committed in the Nitro `user_data` field of the attestation as a single SHA-256 hash, so registration binds every key the enclave will ever use together. The enclave's L1 eth address is derivable from the L1 signing key via keccak and is therefore not separately bound.
 

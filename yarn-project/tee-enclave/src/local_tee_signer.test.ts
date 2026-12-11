@@ -43,12 +43,10 @@ import {
 import {
   type FrozenDepositsRefundFinalizationInput,
   type FrozenNotesRefundFinalizationInput,
-  type K1NoteSignature,
   type NoteData,
   type OutboxWithdrawal,
   type PortalDomain,
   PortalLink,
-  type SecpPublicKey,
   type SpendValidationData,
   type SpentDeposit,
   type TokenOperation,
@@ -61,10 +59,10 @@ import { SparseTree } from '@oxide/oxide-lib/testing/sparse_tree.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
 
-import { buildNoteOperationDigest, buildWithdrawalOperationDigest } from './digest.js';
-import { verifyEcdsa } from './libsecp256k1_signer.js';
+import { buildNoteOperationMessage, buildWithdrawalOperationMessage } from './digest.js';
+import { LocalTeeSigner } from './local_tee_signer.js';
+import { generateNoteSigningKey, verifyNoteSignature } from './p384_signer.js';
 import { SignatureBudget } from './signature_budget.js';
-import { LocalTeeSigner, k1NoteSignatureToRS } from './signer.js';
 
 const portalDomain: PortalDomain = {
   l1Portal: EthAddress.fromField(new Fr(0x1101)),
@@ -192,7 +190,7 @@ describe('LocalTeeSigner token operations', () => {
     expectFields(output.teeNotes, [noteHash]);
     expectFields(output.withdrawalMessageHashes, [withdrawalMessageHash]);
 
-    const noteDigest = await buildNoteOperationDigest({
+    const noteDigest = buildNoteOperationMessage({
       anchorBlockHash,
       tokenAddress: portalDomain.l2Token,
       l1Portal: portalDomain.l1Portal,
@@ -202,9 +200,9 @@ describe('LocalTeeSigner token operations', () => {
       withdrawalMessageHashes: output.withdrawalMessageHashes,
       siloedNoteHash: noteHash,
     });
-    expect(verifiesK1Signature(output.signatures[0]!, noteDigest, signer.noteSigningKey)).toBe(true);
+    expect(verifyNoteSignature(output.signatures[0]!, noteDigest, signer.noteSigningKey)).toBe(true);
 
-    const withdrawalDigest = await buildWithdrawalOperationDigest({
+    const withdrawalDigest = buildWithdrawalOperationMessage({
       anchorBlockHash,
       tokenAddress: portalDomain.l2Token,
       l1Portal: portalDomain.l1Portal,
@@ -214,7 +212,7 @@ describe('LocalTeeSigner token operations', () => {
       withdrawalMessageHashes: output.withdrawalMessageHashes,
       messageHash: withdrawalMessageHash,
     });
-    expect(verifiesK1Signature(output.withdrawalSignatures[0]!, withdrawalDigest, signer.noteSigningKey)).toBe(true);
+    expect(verifyNoteSignature(output.withdrawalSignatures[0]!, withdrawalDigest, signer.noteSigningKey)).toBe(true);
 
     const otherPortalHash = computeL2ToL1MessageHash({
       l2Sender: portalDomain.l2Token,
@@ -229,7 +227,7 @@ describe('LocalTeeSigner token operations', () => {
       rollupVersion: new Fr(portalDomain.rollupVersion),
       chainId: new Fr(portalDomain.l1ChainId),
     });
-    const wrongWithdrawalDigest = await buildWithdrawalOperationDigest({
+    const wrongWithdrawalDigest = buildWithdrawalOperationMessage({
       anchorBlockHash,
       tokenAddress: portalDomain.l2Token,
       l1Portal: portalDomain.l1Portal,
@@ -239,7 +237,7 @@ describe('LocalTeeSigner token operations', () => {
       withdrawalMessageHashes: [otherPortalHash],
       messageHash: otherPortalHash,
     });
-    expect(verifiesK1Signature(output.withdrawalSignatures[0]!, wrongWithdrawalDigest, signer.noteSigningKey)).toBe(
+    expect(verifyNoteSignature(output.withdrawalSignatures[0]!, wrongWithdrawalDigest, signer.noteSigningKey)).toBe(
       false,
     );
   });
@@ -979,7 +977,7 @@ describe('LocalTeeSigner signature budget', () => {
 
   it('decrements one unit per signature produced', async () => {
     const budget = new SignatureBudget(10);
-    const signer = new LocalTeeSigner(Buffer32.random(), portalLink, budget);
+    const signer = new LocalTeeSigner(Buffer32.random(), generateNoteSigningKey(), portalLink, budget);
     const output = await signer.signTokenOperation(zeroSumOperation(2, 1));
     expect(output.signatures).toHaveLength(2);
     expect(output.withdrawalSignatures).toHaveLength(1);
@@ -989,7 +987,7 @@ describe('LocalTeeSigner signature budget', () => {
   it('rejects mid-operation when the budget runs out', async () => {
     const onExhausted = jest.fn();
     const budget = new SignatureBudget(2, undefined, onExhausted);
-    const signer = new LocalTeeSigner(Buffer32.random(), portalLink, budget);
+    const signer = new LocalTeeSigner(Buffer32.random(), generateNoteSigningKey(), portalLink, budget);
     await expect(signer.signTokenOperation(zeroSumOperation(3))).rejects.toThrow(/signature budget exhausted/);
     expect(onExhausted).toHaveBeenCalledTimes(1);
     expect(budget.remaining()).toBe(0);
@@ -997,7 +995,7 @@ describe('LocalTeeSigner signature budget', () => {
 
   it('shares the budget with clones made via withPortalLink', async () => {
     const budget = new SignatureBudget(10);
-    const signer = new LocalTeeSigner(Buffer32.random(), portalLink, budget);
+    const signer = new LocalTeeSigner(Buffer32.random(), generateNoteSigningKey(), portalLink, budget);
     const clone = signer.withPortalLink(PortalLink.from({ ...portalLink, l1Portal: EthAddress.fromField(new Fr(2)) }));
     await clone.signTokenOperation(zeroSumOperation(1));
     expect(budget.remaining()).toBe(9);
@@ -1184,13 +1182,6 @@ function depositAnchorBlockHeader(
     state: new StateReference(new AppendOnlyTreeSnapshot(l1ToL2Root, nextAvailableLeafIndex), emptyState.partial),
     globalVariables: globalsFrom(domain),
   });
-}
-
-function verifiesK1Signature(signature: K1NoteSignature, digest: Fr, publicKey: SecpPublicKey): boolean {
-  const { r, s } = k1NoteSignatureToRS(signature);
-  const rs = Buffer.concat([r.toBuffer(), s.toBuffer()]);
-  const uncompressedPublicKey = Buffer.concat([Buffer.from([0x04]), publicKey.x.toBuffer(), publicKey.y.toBuffer()]);
-  return verifyEcdsa(rs, digest.toBuffer(), uncompressedPublicKey);
 }
 
 function expectFields(actual: Fr[], expected: Fr[]): void {

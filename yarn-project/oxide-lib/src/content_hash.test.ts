@@ -7,7 +7,6 @@
 //   OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/oxide-lib test content_hash
 //
 // Then `cd noir-projects/oxide_token_lib && aztec-nargo test` to verify the Noir side matches.
-import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { Fr } from '@aztec-labs/foundation/curves/bn254';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
@@ -15,7 +14,7 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { describe, expect, it } from '@jest/globals';
 
 import { getRegisterNoteSignerContentHash, getUserPayloadHash, getWithdrawContentHash } from './content_hash.js';
-import { ENCLAVE_KEY_ALG_SECP256K1_ECDSA } from './oxide_constants.gen.js';
+import { ENCLAVE_KEY_ALG_ECDSA_P384_SHA384 } from './oxide_constants.gen.js';
 import { computeRecipientCommitment } from './recipient_commitment.js';
 import { updateInlineTestData } from './testing/files.js';
 
@@ -37,10 +36,6 @@ const FIXTURE_PLAIN_WITHDRAWAL_PAYLOAD = Buffer.from(
   '00000000000000000000000011223344556677889900aabbccddeeff0011223300000000000000000000000000000000000000000000000000000000047d411b',
   'hex',
 );
-const FIXTURE_SIGNER_PUBLIC_KEY = {
-  x: Buffer32.fromString('0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20'),
-  y: Buffer32.fromString('0x2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40'),
-};
 const FIXTURE_PLAIN_WITHDRAWAL_PAYLOAD_HASH = '0x00ce6a41ff263e87fd9e2bb589e3708df5b40098af39741e2a6f92cedc4610b6';
 
 describe('content_hash TS ↔ Noir parity', () => {
@@ -55,8 +50,8 @@ describe('content_hash TS ↔ Noir parity', () => {
       FIXTURE_RANDOMNESS,
     );
     const registerSigner = getRegisterNoteSignerContentHash({
-      algorithm: ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
-      key: Buffer.concat([FIXTURE_SIGNER_PUBLIC_KEY.x.toBuffer(), FIXTURE_SIGNER_PUBLIC_KEY.y.toBuffer()]),
+      algorithm: ENCLAVE_KEY_ALG_ECDSA_P384_SHA384,
+      key: Buffer.from(Array.from({ length: 96 }, (_, i) => i + 1)),
     });
 
     // If any of the hashes change for a valid reason, update the inline snapshot and rerun the test
@@ -68,7 +63,7 @@ describe('content_hash TS ↔ Noir parity', () => {
       `"0x0040e5e411ba5f4a9730607ebac66817a44df07a56cfc8df8a42d497e9bb5e9b"`,
     );
     expect(registerSigner.toString()).toMatchInlineSnapshot(
-      `"0x008e0c52155dce941c328527340b2157e6575ade0f7e05d2ff3ae41697772cc0"`,
+      `"0x0083ef8cc995fde46f179bce5f64eb15ff89d801ab8c7503a8431e0a2e890143"`,
     );
 
     updateInlineTestData(NOIR_TEST_FILE, 'expected_recipient_commitment', recipientCommitment.toString());

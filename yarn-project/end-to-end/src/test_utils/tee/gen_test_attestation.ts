@@ -23,6 +23,7 @@
 //     [--cabundleCount N]               (default: 0; produces a chain root → int_0 → … → int_{N-1} → leaf)
 //     [--pubKeyX 0x...32-byte...]       (default: X from a fresh secp256k1 keypair; mirrored to L2)
 //     [--pubKeyY 0x...32-byte...]       (default: paired Y; must be supplied together with --pubKeyX)
+//     [--notePubKey 0x...96-byte...]    (default: a fresh P-384 point, X || Y)
 //     [--encPubKey 0x...97-byte...]     (default: a fresh P-384 point, uncompressed SEC1)
 //     [--pcr0 0x...96 hex chars...]     (default: SHA-384 of "oxide-test-pcr0" / 48 bytes)
 //     [--out <dir>]                     (omit → no disk writes; the CLI prints summary.json to stdout)
@@ -42,6 +43,7 @@ import { cborArray, cborBytes, cborText, cborUint } from '@oxide/oxide-lib/attes
 import { computeAttestationUserData } from '@oxide/oxide-lib/attestation/user_data.js';
 import { encodeEnclaveKeys } from '@oxide/oxide-lib/enclave_keys.js';
 import { EncryptionPublicKey } from '@oxide/oxide-lib/encryption.js';
+import { P384PublicKey } from '@oxide/oxide-lib/p384.js';
 
 import { execFileSync } from 'node:child_process';
 import { createECDH, createHash, createSign } from 'node:crypto';
@@ -140,6 +142,8 @@ export interface TestAttestationOptions {
   pubKeyX?: Buffer32;
   /** Secp256k1 pubkey Y (32 bytes big-endian). Default: paired with the auto-generated `pubKeyX`. */
   pubKeyY?: Buffer32;
+  /** P-384 ECDSA note signing pubkey, 96-byte X || Y. Default: a fresh P-384 point. */
+  notePubKey?: Buffer;
   /** P-384 HPKE encryption pubkey, 97-byte uncompressed SEC1. Default: a fresh P-384 point. */
   encPubKey?: Buffer;
   /** 48-byte PCR0 measurement. Default SHA-384 of `"oxide-test-pcr0"`. (Foundation has no
@@ -176,6 +180,8 @@ export interface Summary {
   /** Derived from `(teePubKeyX || teePubKeyY)` via the same keccak shape `TEERegistrationLib.sol::teeId`
    *  uses on L1. Kept in the summary for human-readable test fixtures. */
   teeEthAddress: EthAddress;
+  /** P-384 ECDSA note signing pubkey, 96-byte X || Y. */
+  notePubKey: Buffer;
   /** P-384 HPKE encryption pubkey, 97-byte uncompressed SEC1. */
   encPubKey: Buffer;
   userData: Buffer32;
@@ -546,6 +552,7 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
     publicKeyX = fresh.x;
     publicKeyY = fresh.y;
   }
+  const notePubKey = opts.notePubKey ?? createECDH('secp384r1').generateKeys().subarray(1);
   const encPubKey = opts.encPubKey ?? createECDH('secp384r1').generateKeys();
   const ethAddress = ethAddressFromSecpPubKey(publicKeyX, publicKeyY);
   const pcr0 = opts.pcr0 ?? LOCAL_DEV_PCR0;
@@ -564,12 +571,10 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
     notBeforeMillis: timestampMillis - 60 * 60 * 1000,
   });
 
-  // One secp256k1 key fills both signing roles, as in the enclave.
-  const signingKey = { x: publicKeyX, y: publicKeyY };
   const userData = computeAttestationUserData({
     keys: encodeEnclaveKeys({
-      l1Signing: signingKey,
-      noteSigning: signingKey,
+      l1Signing: { x: publicKeyX, y: publicKeyY },
+      noteSigning: P384PublicKey.fromBytes(notePubKey),
       encryption: EncryptionPublicKey.fromBytes(encPubKey),
     }),
   });
@@ -588,6 +593,7 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
     teePubKeyX: publicKeyX,
     teePubKeyY: publicKeyY,
     teeEthAddress: ethAddress,
+    notePubKey,
     encPubKey,
     userData: Buffer32.fromBuffer(userData),
     rootCertNotAfter: chain.rootArgs.notAfter,
@@ -712,13 +718,14 @@ ${flagLines}
 exercises the \`verifyTeeCACert\` staging path. Keep in sync with whatever the test loops over
 (\`cabundleCount\` is recorded in \`summary.json\` and read back by the test).
 
-The signing pubkey (\`teePubKeyX/Y\`), P-384 encryption key (\`encPubKey\`), and PCR0 default to
-fresh values on each run; pass \`--pubKeyX\`/\`--pubKeyY\`/\`--encPubKey\`/\`--pcr0\` to
+The L1 signing pubkey (\`teePubKeyX/Y\`), P-384 note signing key (\`notePubKey\`), P-384 encryption key
+(\`encPubKey\`), and PCR0 default to fresh values on each run; pass
+\`--pubKeyX\`/\`--pubKeyY\`/\`--notePubKey\`/\`--encPubKey\`/\`--pcr0\` to
 pin them. The L1 eth address (\`teeEthAddress\`) is always derived from the signing pubkey via
 keccak.
 
-The generated \`user_data\` only commits to the domain and the typed key list: the signing pubkey for the L1 and
-note signing roles, and the P-384 encryption key —
+The generated \`user_data\` only commits to the domain and the typed key list: the L1 signing pubkey, the
+note signing pubkey, and the encryption key —
 portal-context fields (portal, chainId, l2Token, rollupVersion) are intentionally NOT bound, because the
 enclave bakes them into its image and PCR0 already commits to them. As a result the test deploys
 the portal with arbitrary portal wiring; only the PCR0 hash + signing keys need to match the
@@ -760,6 +767,7 @@ function summaryToJson(s: Summary): Record<string, unknown> {
     teePubKeyX: s.teePubKeyX.toString(),
     teePubKeyY: s.teePubKeyY.toString(),
     teeEthAddress: s.teeEthAddress.toString(),
+    notePubKey: '0x' + s.notePubKey.toString('hex'),
     encPubKey: '0x' + s.encPubKey.toString('hex'),
     userData: s.userData.toString(),
     rootCertNotAfter: s.rootCertNotAfter,
@@ -783,6 +791,7 @@ function main(): void {
     cabundleCount: args.cabundleCount ? parseInt(args.cabundleCount, 10) : undefined,
     pubKeyX: args.pubKeyX ? Buffer32.fromBuffer(parseHex(args.pubKeyX, 32, '--pubKeyX')) : undefined,
     pubKeyY: args.pubKeyY ? Buffer32.fromBuffer(parseHex(args.pubKeyY, 32, '--pubKeyY')) : undefined,
+    notePubKey: args.notePubKey ? parseHex(args.notePubKey, 96, '--notePubKey') : undefined,
     encPubKey: args.encPubKey ? parseHex(args.encPubKey, 97, '--encPubKey') : undefined,
     pcr0: args.pcr0 ? parseHex(args.pcr0, 48, '--pcr0') : undefined,
   };

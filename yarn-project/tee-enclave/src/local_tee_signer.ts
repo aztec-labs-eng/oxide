@@ -40,6 +40,7 @@ import {
   MAX_FROZEN_DEPOSITS_PER_REFUND,
   MAX_FROZEN_NOTES_PER_REFUND,
 } from '@oxide/oxide-lib-tee/oxide_constants.gen.js';
+import type { NoteSignature, P384PublicKey } from '@oxide/oxide-lib-tee/p384.js';
 import type { TeeTxEffect } from '@oxide/oxide-lib-tee/tx_effect_hint.js';
 import {
   type EnclaveIdentity,
@@ -48,7 +49,6 @@ import {
   FrozenDepositsRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
   FrozenNotesRefundFinalizationOutput,
-  type K1NoteSignature,
   type OutboxWithdrawal,
   PortalDomain,
   PortalLink,
@@ -63,75 +63,47 @@ import {
   UnprocessedDepositRefundFinalizationOutput,
   WithdrawalFinalizationInput,
   WithdrawalFinalizationOutput,
-  splitSecpCoord,
 } from '@oxide/oxide-lib-tee/types.js';
+
+import type { KeyObject } from 'node:crypto';
 
 import {
   buildFrozenDepositsRefundFinalDigest,
   buildFrozenNotesRefundFinalDigest,
-  buildNoteOperationDigest,
+  buildNoteOperationMessage,
   buildUnprocessedDepositRefundFinalDigest,
   buildWithdrawalFinalDigest,
-  buildWithdrawalOperationDigest,
+  buildWithdrawalOperationMessage,
 } from './digest.js';
-import { Secp256k1Signer, secpPublicKeyFromPrivateKey, verifyEcdsa } from './libsecp256k1_signer.js';
+import { Secp256k1Signer, secpPublicKeyFromPrivateKey } from './libsecp256k1_signer.js';
+import { P384NoteSigner, generateNoteSigningKey, verifyNoteSignature } from './p384_signer.js';
 import { SignatureBudget } from './signature_budget.js';
 import { SignerWithBudget } from './signer_with_budget.js';
 import { verifyAndDecodeArchivedTxEffects, verifyAndDecodeTxEffectsAtAnchor } from './verify_and_decode_tx_effects.js';
 
-/**
- * Convert a `(r, s)` ECDSA `Signature` (32-byte big-endian halves) into the field-pair shape
- * the L2 contract reads from a capsule. Each 32-byte scalar splits into a `Fr`-wrapped pair of
- * 128-bit halves (high = bytes 0..16, low = bytes 16..32, big-endian); the corresponding Noir
- * struct deserialises these four fields as `Signature { s_lo, s_hi, r_lo, r_hi }`.
- */
-export function k1SignatureToK1NoteSignature(signature: { r: Buffer32; s: Buffer32 }): K1NoteSignature {
-  const { hi: rHi, lo: rLo } = splitSecpCoord(signature.r);
-  const { hi: sHi, lo: sLo } = splitSecpCoord(signature.s);
-  return { rHi, rLo, sHi, sLo };
-}
-
-/** Inverse of `k1SignatureToK1NoteSignature`: reassemble the `(r, s)` 32-byte halves from the
- *  field-pair shape (e.g. when reading a withdrawal signature back from recovery data). */
-export function k1NoteSignatureToRS(sig: K1NoteSignature): { r: Buffer32; s: Buffer32 } {
-  return { r: joinHalves(sig.rHi, sig.rLo), s: joinHalves(sig.sHi, sig.sLo) };
-}
-
-function joinHalves(hi: Fr, lo: Fr): Buffer32 {
-  const hiBuf = hi.toBuffer().subarray(16, 32);
-  const loBuf = lo.toBuffer().subarray(16, 32);
-  return Buffer32.fromBuffer(Buffer.concat([hiBuf, loBuf]));
-}
-
-/** Verify an ECDSA secp256k1 signature against a 32-byte digest under the given uncompressed
- *  pubkey. The equivalent constrained check happens inside Noir via
- *  `k1_verify::safe_verify_signature`. */
-function verifyK1NoteSignature(signature: K1NoteSignature, digest: Fr, publicKey: SecpPublicKey): boolean {
-  const { r, s } = k1NoteSignatureToRS(signature);
-  const rs = Buffer.concat([r.toBuffer(), s.toBuffer()]);
-  const pub = Buffer.concat([Buffer.from([0x04]), publicKey.x.toBuffer(), publicKey.y.toBuffer()]);
-  return verifyEcdsa(rs, digest.toBuffer(), pub);
-}
-
 export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
-  /** The one secp256k1 key that signs for L1 and for L2. It fills both signing roles. */
+  /** The secp256k1 key that signs the L1 finalisations. */
   private readonly publicKey: SecpPublicKey;
   private readonly ecdsaSigner: SignerWithBudget;
+  /** The P-384 key that signs notes and withdrawals on L2. */
+  private readonly noteSigner: P384NoteSigner;
   constructor(
     private readonly privateKey: Buffer32,
+    private readonly noteSigningKey_: KeyObject,
     private readonly portalLink: PortalLink,
     private readonly budget: SignatureBudget,
   ) {
     this.ecdsaSigner = new SignerWithBudget(new Secp256k1Signer(privateKey), budget);
     this.publicKey = secpPublicKeyFromPrivateKey(privateKey);
+    this.noteSigner = new P384NoteSigner(noteSigningKey_, budget);
   }
 
   get l1SigningKey(): SecpPublicKey {
     return this.publicKey;
   }
 
-  get noteSigningKey(): SecpPublicKey {
-    return this.publicKey;
+  get noteSigningKey(): P384PublicKey {
+    return this.noteSigner.publicKey;
   }
 
   get ethAddress(): EthAddress {
@@ -155,12 +127,17 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
   }
 
   static random(link: { l1Portal: EthAddress; l2Token: AztecAddress; teeRegistry: EthAddress }): LocalTeeSigner {
-    return new LocalTeeSigner(Buffer32.random(), PortalLink.from(link), SignatureBudget.create());
+    return new LocalTeeSigner(
+      Buffer32.random(),
+      generateNoteSigningKey(),
+      PortalLink.from(link),
+      SignatureBudget.create(),
+    );
   }
 
   /** Returns a new `LocalTeeSigner` with the same key material bound to a different portal link. */
   withPortalLink(link: { l1Portal: EthAddress; l2Token: AztecAddress; teeRegistry: EthAddress }): LocalTeeSigner {
-    return new LocalTeeSigner(this.privateKey, PortalLink.from(link), this.budget);
+    return new LocalTeeSigner(this.privateKey, this.noteSigningKey_, PortalLink.from(link), this.budget);
   }
 
   private async validateOwnerPreimage(owner: AztecAddress, ownerAddressPreimage: CompleteAddress): Promise<void> {
@@ -425,7 +402,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
         spend.anchorBlockHashMembershipWitness,
       );
 
-      const digest = await buildNoteOperationDigest({
+      const message = buildNoteOperationMessage({
         anchorBlockHash: creationMetadata.anchorBlockHash,
         tokenAddress: this.tokenAddress,
         l1Portal: this.portalLink.l1Portal,
@@ -436,7 +413,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
         withdrawalMessageHashes: creationWithdrawalMessageHashes,
       });
       const publicKey = creationMetadata.publicKey();
-      if (!verifyK1NoteSignature(spend.signature, digest, publicKey)) {
+      if (!verifyNoteSignature(spend.signature, message, publicKey)) {
         throw new Error(`Signature verification failed for note ${siloedNoteHash}`);
       }
 
@@ -547,10 +524,9 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
     };
   }
 
-  // Sign a digest. The signature will be verified on L2.
-  private signForL2(digest: Fr): K1NoteSignature {
-    const ethSig = this.ecdsaSigner.sign(Buffer32.fromBuffer(digest.toBuffer()));
-    return k1SignatureToK1NoteSignature(ethSig);
+  // Sign a message with the note signing key. The signature will be verified on L2.
+  private signForL2(message: Buffer): NoteSignature {
+    return this.noteSigner.sign(message);
   }
 
   public async signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
@@ -579,17 +555,13 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
     // These per-note / per-withdrawal signatures are L2-side attestations: they are what a
     // later TEE call checks before signing for that note's spend or that withdrawal's
     // finalization.
-    const signatures = (
-      await Promise.all(
-        siloedNoteHashes.map(siloedNoteHash => buildNoteOperationDigest({ ...digestInput, siloedNoteHash })),
-      )
-    ).map(digest => this.signForL2(digest));
+    const signatures = siloedNoteHashes.map(siloedNoteHash =>
+      this.signForL2(buildNoteOperationMessage({ ...digestInput, siloedNoteHash })),
+    );
 
-    const withdrawalSignatures = (
-      await Promise.all(
-        withdrawalMessageHashes.map(messageHash => buildWithdrawalOperationDigest({ ...digestInput, messageHash })),
-      )
-    ).map(digest => this.signForL2(digest));
+    const withdrawalSignatures = withdrawalMessageHashes.map(messageHash =>
+      this.signForL2(buildWithdrawalOperationMessage({ ...digestInput, messageHash })),
+    );
 
     return {
       signatures,
@@ -612,7 +584,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
    * 1. At creation the withdrawal was signed by a legitimate TEE,
    * 2. the withdrawal message was included in a tx effect that was included in the archiveRoot we anchor to.
    *
-   * TODO: Come up with unique names for the 2 kinds of TEE withdrawal signatures and rename `verifyK1NoteSignature`.
+   * TODO: Come up with unique names for the 2 kinds of TEE withdrawal signatures and rename `verifyNoteSignature`.
    */
   public async signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
     const { messageHash } = input;
@@ -644,7 +616,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
     );
 
     // Verify that the creation of the message was signed by the TEE.
-    const digest = await buildWithdrawalOperationDigest({
+    const message = buildWithdrawalOperationMessage({
       anchorBlockHash: creationMetadata.anchorBlockHash,
       tokenAddress: this.tokenAddress,
       l1Portal: this.portalLink.l1Portal,
@@ -655,7 +627,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       messageHash,
     });
     const publicKey = creationMetadata.publicKey();
-    if (!verifyK1NoteSignature(input.withdrawalSignature, digest, publicKey)) {
+    if (!verifyNoteSignature(input.withdrawalSignature, message, publicKey)) {
       throw new Error(`Signature verification failed for withdrawal ${messageHash}`);
     }
 

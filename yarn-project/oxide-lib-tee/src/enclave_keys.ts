@@ -6,12 +6,14 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import { EncryptionPublicKey } from './encryption.js';
 import {
+  ENCLAVE_KEY_ALG_ECDSA_P384_SHA384,
   ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM,
   ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
   ENCLAVE_KEY_ROLE_ENCRYPTION,
   ENCLAVE_KEY_ROLE_L1_SIGNING,
   ENCLAVE_KEY_ROLE_NOTE_SIGNING,
 } from './oxide_constants.gen.js';
+import { P384PublicKey } from './p384.js';
 import type { SecpPublicKey } from './types.js';
 
 /** One enclave public key, in the encoding of its algorithm. The same shape as `ITeeRegistry.EnclaveKey`. */
@@ -26,7 +28,7 @@ export interface EnclaveKeys {
   /** Signs the L1 withdrawal and refund finalisations that `OxidePortal` checks. */
   l1Signing: SecpPublicKey;
   /** Signs the notes and withdrawals that the token contract and the enclave check on L2. */
-  noteSigning: SecpPublicKey;
+  noteSigning: P384PublicKey;
   /** Opens the HPKE requests that clients seal to the enclave. */
   encryption: EncryptionPublicKey;
 }
@@ -43,8 +45,8 @@ export function encodeEnclaveKeys(keys: EnclaveKeys): EnclaveKey[] {
     },
     {
       role: ENCLAVE_KEY_ROLE_NOTE_SIGNING,
-      algorithm: ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
-      key: secpKeyBytes(keys.noteSigning),
+      algorithm: ENCLAVE_KEY_ALG_ECDSA_P384_SHA384,
+      key: keys.noteSigning.toBytes(),
     },
     {
       role: ENCLAVE_KEY_ROLE_ENCRYPTION,
@@ -66,7 +68,7 @@ export function decodeEnclaveKeys(list: readonly EnclaveKey[]): EnclaveKeys {
   const [l1Signing, noteSigning, encryption] = list;
   return {
     l1Signing: decodeSecpKey(l1Signing),
-    noteSigning: decodeSecpKey(noteSigning),
+    noteSigning: decodeP384Key(noteSigning),
     encryption: decodeEncryptionKey(encryption),
   };
 }
@@ -86,6 +88,13 @@ function secpKeyBytes(key: SecpPublicKey): Buffer {
 function decodeSecpKey(key: EnclaveKey): SecpPublicKey {
   assertKey(key, ENCLAVE_KEY_ALG_SECP256K1_ECDSA, SECP256K1_KEY_BYTES);
   return { x: Buffer32.fromBuffer(key.key.subarray(0, 32)), y: Buffer32.fromBuffer(key.key.subarray(32, 64)) };
+}
+
+function decodeP384Key(key: EnclaveKey): P384PublicKey {
+  if (key.algorithm !== ENCLAVE_KEY_ALG_ECDSA_P384_SHA384) {
+    throw new Error(`enclave key role ${key.role}: unsupported algorithm ${key.algorithm}`);
+  }
+  return P384PublicKey.fromBytes(key.key);
 }
 
 function decodeEncryptionKey(key: EnclaveKey): EncryptionPublicKey {

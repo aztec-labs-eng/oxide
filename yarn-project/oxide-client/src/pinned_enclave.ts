@@ -19,6 +19,7 @@ import type {
   FrozenDepositsRefundFinalizationOutput,
   FrozenNotesRefundFinalizationInput,
   FrozenNotesRefundFinalizationOutput,
+  P384PublicKey,
   PortalDomain,
   SecpPublicKey,
   TokenOperation,
@@ -79,7 +80,7 @@ export class PinnedEnclave implements RegisteredTeeSigner, EnclaveIdentity {
     return this.keys.l1Signing;
   }
 
-  get noteSigningKey(): SecpPublicKey {
+  get noteSigningKey(): P384PublicKey {
     return this.keys.noteSigning;
   }
 
