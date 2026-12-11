@@ -422,8 +422,12 @@ contract OxidePortal is Caps, ReentrancyGuardTransient, IOxidePortal {
     require(_amount <= TX_AMOUNT_CAP, Errors.Caps__TxLimitSurpassed());
   }
 
-  function _assertTeeRegistered(address _tee) internal view {
-    require(TEE_REGISTRY.isTeeRegistered(_tee), Errors.OxidePortal__UnregisteredTEE());
+  function _assertTeeRegistered(address _signer) internal view {
+    require(
+      TEE_REGISTRY.teeKeyAlgorithm(bytes32(uint256(uint160(_signer))), OxideConstants.ENCLAVE_KEY_ROLE_L1_SIGNING)
+        == OxideConstants.ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
+      Errors.OxidePortal__UnregisteredTEE()
+    );
   }
 
   function _buildWithdrawalMessage(WithdrawContent memory _content)

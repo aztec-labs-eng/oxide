@@ -7,6 +7,8 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import { readFileSync } from 'node:fs';
 
+import { encodeEnclaveKeys } from '../enclave_keys.js';
+import { P256PublicKey } from '../encryption.js';
 import type { UserData } from './user_data.js';
 import { verifyTeeAttestation } from './verify_tee_attestation.js';
 
@@ -34,12 +36,16 @@ function summary(): Summary {
 function fromHex(s: string): Buffer {
   return Buffer.from(s.startsWith('0x') ? s.slice(2) : s, 'hex');
 }
-function summaryUserData(s: Summary): UserData {
+function summaryUserData(s: Summary, l1SigningX = Buffer32.fromBuffer(fromHex(s.teePubKeyX))): UserData {
   return {
-    publicKeyX: Buffer32.fromBuffer(fromHex(s.teePubKeyX)),
-    publicKeyY: Buffer32.fromBuffer(fromHex(s.teePubKeyY)),
-    encPubKeyX: Buffer32.fromBuffer(fromHex(s.encPubKeyX)),
-    encPubKeyY: Buffer32.fromBuffer(fromHex(s.encPubKeyY)),
+    keys: encodeEnclaveKeys({
+      l1Signing: { x: l1SigningX, y: Buffer32.fromBuffer(fromHex(s.teePubKeyY)) },
+      noteSigning: { x: Buffer32.fromBuffer(fromHex(s.teePubKeyX)), y: Buffer32.fromBuffer(fromHex(s.teePubKeyY)) },
+      encryption: P256PublicKey.fromCoordinates({
+        x: Buffer32.fromBuffer(fromHex(s.encPubKeyX)),
+        y: Buffer32.fromBuffer(fromHex(s.encPubKeyY)),
+      }),
+    }),
   };
 }
 
@@ -71,7 +77,7 @@ describe('verifyTeeAttestation', () => {
       verifyTeeAttestation({
         attestationDocument: fixture('attestation.cose'),
         trustedRootCertificates: [fixture('root.der')],
-        userData: { ...summaryUserData(s), publicKeyX: new Buffer32(Buffer.alloc(32, 0x01)) },
+        userData: summaryUserData(s, new Buffer32(Buffer.alloc(32, 0x01))),
       }),
     ).toThrow(/Nitro user_data does not match expected binding/);
   });

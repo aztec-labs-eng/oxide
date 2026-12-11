@@ -3,6 +3,8 @@ pragma solidity >=0.8.27;
 import {ICertManager} from "@nitro-validator/ICertManager.sol";
 import {CborElement, LibCborElement} from "@nitro-validator/CborDecode.sol";
 import {Errors} from "@core/lib/Errors.sol";
+import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
+import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 
 using LibCborElement for CborElement;
 
@@ -30,23 +32,13 @@ interface INitroValidator {
 }
 
 library TEERegistrationLib {
-  bytes12 internal constant ATTESTATION_USER_DATA_DOMAIN = bytes12("oxide-tee/v1");
+  bytes12 internal constant ATTESTATION_USER_DATA_DOMAIN = bytes12("oxide-tee/v2");
 
   bytes32 internal constant DEBUG_MODE_PCR0_HASH = 0xc980e59163ce244bb4bb6211f48c7b46f88a4f40943e84eb99bdc41e129bd293;
 
-  struct TEEKeys {
-    bytes32 pubKeyX;
-    bytes32 pubKeyY;
-    bytes32 encPubKeyX;
-    bytes32 encPubKeyY;
-  }
+  uint256 internal constant SECP256K1_KEY_LENGTH = 64;
 
-  struct UserDataBinding {
-    bytes32 pubKeyX;
-    bytes32 pubKeyY;
-    bytes32 encPubKeyX;
-    bytes32 encPubKeyY;
-  }
+  uint256 internal constant HPKE_P256_KEY_LENGTH = 64;
 
   event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
   event TEEClientCertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
@@ -98,24 +90,54 @@ library TEERegistrationLib {
     uint256 _maxAttestationAge,
     bytes calldata _attestationTbs,
     bytes calldata _signature,
-    TEEKeys memory _keys
+    ITeeRegistry.EnclaveKey[] calldata _keys
   ) internal returns (bytes32 pcr0Hash) {
-    require(isOnCurveSecp256k1(_keys.pubKeyX, _keys.pubKeyY), Errors.TEERegistration__OffCurveTEEPubKey());
+    validateKeys(_keys);
     INitroValidator.Ptrs memory ptrs = _validator.validateAttestation(_attestationTbs, _signature);
     pcr0Hash = _getPcr0HashFromAttestation(_attestationTbs, ptrs);
     _validateFreshness(ptrs, _maxAttestationAge);
-    _validateUserData(
-      _attestationTbs,
-      ptrs,
-      UserDataBinding({
-        pubKeyX: _keys.pubKeyX, pubKeyY: _keys.pubKeyY, encPubKeyX: _keys.encPubKeyX, encPubKeyY: _keys.encPubKeyY
-      })
-    );
+    _validateUserData(_attestationTbs, ptrs, userDataDigest(_keys));
   }
 
-  function teeAddress(TEEKeys memory _keys) internal pure returns (address tee) {
-    tee = address(uint160(uint256(keccak256(abi.encodePacked(_keys.pubKeyX, _keys.pubKeyY)))));
+  function validateKeys(ITeeRegistry.EnclaveKey[] calldata _keys) internal pure {
+    require(_keys.length == OxideConstants.ENCLAVE_KEY_ROLE_COUNT, Errors.TEERegistration__InvalidKeyList());
+    for (uint256 i = 0; i < _keys.length; i++) {
+      require(_keys[i].role == i + 1, Errors.TEERegistration__InvalidKeyList());
+      _validateKey(_keys[i]);
+    }
+  }
+
+  function teeId(ITeeRegistry.EnclaveKey calldata _l1SigningKey) internal pure returns (bytes32) {
+    address tee = address(uint160(uint256(keccak256(_l1SigningKey.key))));
     require(tee != address(0), Errors.TEERegistration__ZeroTEE());
+    return bytes32(uint256(uint160(tee)));
+  }
+
+  function userDataDigest(ITeeRegistry.EnclaveKey[] calldata _keys) internal pure returns (bytes32) {
+    bytes memory packed = abi.encodePacked(ATTESTATION_USER_DATA_DOMAIN);
+    for (uint256 i = 0; i < _keys.length; i++) {
+      packed = abi.encodePacked(packed, _keys[i].role, _keys[i].algorithm, uint16(_keys[i].key.length), _keys[i].key);
+    }
+    return sha256(packed);
+  }
+
+  function _validateKey(ITeeRegistry.EnclaveKey calldata _key) private pure {
+    if (_key.role == OxideConstants.ENCLAVE_KEY_ROLE_ENCRYPTION) {
+      require(
+        _key.algorithm == OxideConstants.ENCLAVE_KEY_ALG_HPKE_P256_SHA256_AES128GCM,
+        Errors.TEERegistration__UnsupportedKeyAlgorithm(_key.role, _key.algorithm)
+      );
+      require(_key.key.length == HPKE_P256_KEY_LENGTH, Errors.TEERegistration__InvalidKeyLength(_key.role));
+      return;
+    }
+    require(
+      _key.algorithm == OxideConstants.ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
+      Errors.TEERegistration__UnsupportedKeyAlgorithm(_key.role, _key.algorithm)
+    );
+    require(_key.key.length == SECP256K1_KEY_LENGTH, Errors.TEERegistration__InvalidKeyLength(_key.role));
+    require(
+      isOnCurveSecp256k1(bytes32(_key.key[0:32]), bytes32(_key.key[32:64])), Errors.TEERegistration__OffCurveTEEPubKey()
+    );
   }
 
   uint256 internal constant SECP256K1_P = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f;
@@ -151,27 +173,17 @@ library TEERegistrationLib {
     require(_ptrs.timestamp + _maxAge * 1000 >= block.timestamp * 1000, Errors.TEERegistration__StaleTEEAttestation());
   }
 
-  function _validateUserData(
-    bytes calldata _attestationTbs,
-    INitroValidator.Ptrs memory _ptrs,
-    UserDataBinding memory _binding
-  ) private pure {
+  function _validateUserData(bytes calldata _attestationTbs, INitroValidator.Ptrs memory _ptrs, bytes32 _expected)
+    private
+    pure
+  {
     if (_ptrs.userData.isNull() || _ptrs.userData.length() != 32) {
       revert Errors.TEERegistration__InvalidTEERegistrationUserData();
     }
 
-    bytes32 expectedUserData = _userDataDigest(_binding);
     bytes memory actualUserDataBytes = sliceCalldata(_attestationTbs, _ptrs.userData.start(), 32);
     bytes32 actualUserData = bytes32(actualUserDataBytes);
-    require(actualUserData == expectedUserData, Errors.TEERegistration__InvalidTEERegistrationUserData());
-  }
-
-  function _userDataDigest(UserDataBinding memory _binding) private pure returns (bytes32) {
-    return sha256(
-      abi.encodePacked(
-        ATTESTATION_USER_DATA_DOMAIN, _binding.pubKeyX, _binding.pubKeyY, _binding.encPubKeyX, _binding.encPubKeyY
-      )
-    );
+    require(actualUserData == _expected, Errors.TEERegistration__InvalidTEERegistrationUserData());
   }
 
   function sliceCalldata(bytes calldata _data, uint256 _start, uint256 _length) internal pure returns (bytes memory) {

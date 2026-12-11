@@ -1,9 +1,7 @@
-import { Buffer32 } from '@aztec-labs/foundation/buffer';
-
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { decodeAttestationTbs } from '@oxide/oxide-lib/attestation/attestation_tbs.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { ethAddressFromUserData } from '@oxide/oxide-lib/attestation/user_data.js';
 
 import {
   type Address,
@@ -43,9 +41,16 @@ const NitroValidatorAbi = parseAbi([
   'function verifiedAttestationLeaf(bytes32) view returns (bytes32)',
 ]);
 const TeeAddedEvent = parseAbiItem(
-  'event TEEAdded(address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)',
+  'event TEEAdded(bytes32 indexed teeId, (uint8 role, uint8 algorithm, bytes key)[] keys, bytes32 messageKey, uint256 index)',
 );
 const ZERO32 = `0x${'00'.repeat(32)}`;
+/** The roles `TeeRegistry` stores one key for, in order. Mirrors `ENCLAVE_KEY_ROLE_*`. */
+const ENCLAVE_KEY_ROLES = [1, 2, 3] as const;
+
+/** `TeeRegistry`'s TEE ID for an enclave address: the address left-padded to 32 bytes. */
+function teeIdOf(teeAddress: string): Hex {
+  return `0x${teeAddress.toLowerCase().replace(/^0x/, '').padStart(64, '0')}`;
+}
 
 /** The TeeRegistry a fleet registers its enclaves on, from the fleet's bridge factory. */
 export interface TeeRegistryConfig {
@@ -142,21 +147,14 @@ export class TeeRegistryAdapter implements RegistryPort {
 
   /** The keys the registry holds for this enclave address. The registry accepts one PCR0, so it needs no PCR0. */
   async getBinding(teeAddress: string): Promise<RegistryBinding | undefined> {
-    const [pubKeyX, pubKeyY, encPubKeyX, encPubKeyY] = (await this.read('$teeKeys', [teeAddress])) as readonly [
-      Hex,
-      Hex,
-      Hex,
-      Hex,
-    ];
-    if (pubKeyX.toLowerCase() === ZERO32 && pubKeyY.toLowerCase() === ZERO32) return undefined;
-    return {
-      keys: {
-        publicKeyX: Buffer32.fromString(pubKeyX),
-        publicKeyY: Buffer32.fromString(pubKeyY),
-        encPubKeyX: Buffer32.fromString(encPubKeyX),
-        encPubKeyY: Buffer32.fromString(encPubKeyY),
-      },
-    };
+    const keys = await Promise.all(
+      ENCLAVE_KEY_ROLES.map(async role => {
+        const [algorithm, key] = (await this.read('teeKey', [teeIdOf(teeAddress), role])) as readonly [number, Hex];
+        return { role, algorithm, key: Buffer.from(key.slice(2), 'hex') };
+      }),
+    );
+    if (keys[0].algorithm === 0) return undefined;
+    return { keys: { keys } };
   }
 
   async stageAttestation(attestation: AttestationData): Promise<void> {
@@ -206,17 +204,14 @@ export class TeeRegistryAdapter implements RegistryPort {
   ): Promise<L1Registration> {
     const { attestationTbs, signature } = decodeAttestationTbs(attestation.attestation);
     const u = attestation.userData;
-    const teeAddress = ethAddressFromSecpPublicKey({ x: u.publicKeyX, y: u.publicKeyY }).toString();
+    const teeAddress = ethAddressFromUserData(u).toString();
     const data = encodeFunctionData({
       abi: TeeRegistryAbi,
       functionName: 'registerTee',
       args: [
         hex(attestationTbs),
         hex(signature),
-        u.publicKeyX.toString(),
-        u.publicKeyY.toString(),
-        u.encPubKeyX.toString(),
-        u.encPubKeyY.toString(),
+        u.keys.map(({ role, algorithm, key }) => ({ role, algorithm, key: hex(key) })),
       ],
     } as never);
     const request = await this.wallet.prepareTransactionRequest({
@@ -317,8 +312,8 @@ export class TeeRegistryAdapter implements RegistryPort {
           topics: log.topics as [Hex, ...Hex[]],
           data: log.data,
         });
-        const args = decoded.args as { tee: Address; messageKey: Hex; index: bigint };
-        if (args.tee.toLowerCase() === teeAddress.toLowerCase()) {
+        const args = decoded.args as { teeId: Hex; messageKey: Hex; index: bigint };
+        if (args.teeId.toLowerCase() === teeIdOf(teeAddress)) {
           return { messageKey: args.messageKey, leafIndex: args.index.toString() };
         }
       } catch {
@@ -330,7 +325,10 @@ export class TeeRegistryAdapter implements RegistryPort {
 
   /** The registration message the registry recorded, and the transaction that sent it. */
   async recoverRegistration(teeAddress: string): Promise<L1Registration> {
-    const [messageKey, index] = (await this.read('$registrationMessages', [teeAddress])) as readonly [Hex, bigint];
+    const [messageKey, index] = (await this.read('$registrationMessages', [teeIdOf(teeAddress)])) as readonly [
+      Hex,
+      bigint,
+    ];
     if (messageKey.toLowerCase() === ZERO32)
       throw new Error(`TeeRegistry has no registration message for ${teeAddress}`);
     const head = await this.public.getBlockNumber();
@@ -339,7 +337,7 @@ export class TeeRegistryAdapter implements RegistryPort {
       const logs = await this.public.getLogs({
         address: this.address,
         event: TeeAddedEvent,
-        args: { tee: teeAddress as Address },
+        args: { teeId: teeIdOf(teeAddress) },
         fromBlock: lo,
         toBlock: hi,
       });

@@ -149,7 +149,9 @@ Each enclave instance generates two keypairs once, at boot:
 - a secp256k1 ECDSA keypair the enclave signs everything with — the per-note and per-withdrawal attestations the L2 token contract verifies inside the note handler, and the final L1 withdrawal / refund signatures the L1 portal recovers via ECDSA. Per-note signing uses Poseidon2 over the signed payload as the 32-byte ECDSA digest (cheap to recompute inside Noir); L1 finalisation signing uses SHA-256 over the finalisation preimage. The Noir verifier is a panic-free wrapper around the secp256k1 ECDSA blackbox, gated by an on-curve check at registration so the wrapper's preconditions hold.
 - a P-256 keypair used as the long-lived HPKE recipient key of the sealed RPC channel (see below). The enclave runs all secret-dependent crypto through WebCrypto (OpenSSL) so timing-observable code paths stay out of the JS engine.
 
-Both public keys are committed in the Nitro `user_data` field of the attestation as a single SHA-256 hash, so registration binds every key the enclave will ever use together. The enclave's L1 eth address is derivable from the secp256k1 pubkey via keccak and is therefore not separately bound.
+The enclave publishes its public keys as a list of typed keys, one for each role: the L1 signing key, the note signing key, and the encryption key. Each entry names its role and its algorithm. Today the secp256k1 key fills both signing roles, and the P-256 key is the encryption key. The typed list lets one role change its algorithm without a change to the other roles.
+
+The key list is committed in the Nitro `user_data` field of the attestation as a single SHA-256 hash, so registration binds every key the enclave will ever use together. The enclave's L1 eth address is derivable from the L1 signing key via keccak and is therefore not separately bound.
 
 #### Signature budget
 
@@ -175,7 +177,7 @@ Registration of a new enclave on L1 is a multi-step process driven by anyone (ty
 
 1. The Nitro CA chain (root → cabundle intermediates → enclave leaf) is verified one cert at a time and cached
 2. The COSE-Sign1 attestation body is hashed and verified against the cached leaf, also cached
-3. `TeeRegistry.registerTee` checks that the attestation is recent, comes from the registry's PCR0, and commits to the given keys. It then registers the enclave under the L1 address of its signing key and sends an L1→L2 message that announces the new signer
+3. `TeeRegistry.registerTee` checks that the attestation is recent, comes from the registry's PCR0, and commits to the given keys. It accepts only a supported algorithm for each role. It then registers the enclave under the L1 address of its L1 signing key and sends an L1→L2 message that announces the note signing key and its algorithm
 
 The enclave's registration is finished only once its message is in the L1→L2 tree of a proven L2 block. Before that happens a signature from that enclave will not be accepted.
 

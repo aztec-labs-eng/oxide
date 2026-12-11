@@ -53,7 +53,7 @@ export {
   OxidePortalContract,
 } from './oxide_portal.js';
 export { type PortalArgs, PortalFactoryContract } from './portal_factory.js';
-export { type TEEKeys, TeeRegistryContract } from './tee_registry.js';
+export { type RegisteredEnclaveKey, type TeeId, TeeRegistryContract } from './tee_registry.js';
 export {
   type ContractWriteResult,
   type ReceiptClient,

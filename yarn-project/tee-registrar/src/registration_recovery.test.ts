@@ -1,6 +1,7 @@
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
-import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { ethAddressFromUserData } from '@oxide/oxide-lib/attestation/user_data.js';
+import { fillerUserData } from '@oxide/oxide-lib/testing/enclave_keys.js';
 
 import {
   ConditionalCheckFailedException,
@@ -20,6 +21,7 @@ import {
   encodeAbiParameters,
   encodeEventTopics,
   keccak256,
+  pad,
   parseAbiItem,
   parseTransaction,
 } from 'viem';
@@ -37,7 +39,7 @@ const document = readFileSync(new URL('../fixtures/nitro-attestation.cose', impo
 const key = (n: number) => new Buffer32(Buffer.alloc(32, n));
 const pcr0Hash = key(5);
 const teeAdded = parseAbiItem(
-  'event TEEAdded(address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)',
+  'event TEEAdded(bytes32 indexed teeId, (uint8 role, uint8 algorithm, bytes key)[] keys, bytes32 messageKey, uint256 index)',
 );
 
 /** The DynamoDB conditions are atomic; failed renewals and nonce mining are driven by the test clock. */
@@ -75,8 +77,8 @@ function fleet() {
   function host(n: number) {
     let lapseAfterJournal = false;
     const attestationTimeMs = now - 1000;
-    const userData = { publicKeyX: key(n), publicKeyY: key(n + 1), encPubKeyX: key(n + 2), encPubKeyY: key(n + 3) };
-    const teeAddress = ethAddressFromSecpPublicKey({ x: userData.publicKeyX, y: userData.publicKeyY }).toString();
+    const userData = fillerUserData(n, n + 1, n + 2, n + 3);
+    const teeAddress = ethAddressFromUserData(userData).toString();
     const attestation = { attestation: document, userData };
     const lock = new L1SenderLock(
       db as unknown as DynamoDBClient,
@@ -150,21 +152,26 @@ function fleet() {
             logs: [
               {
                 address: registryAddress,
-                topics: encodeEventTopics({ abi: [teeAdded], eventName: 'TEEAdded', args: { tee: teeAddress } }),
+                topics: encodeEventTopics({
+                  abi: [teeAdded],
+                  eventName: 'TEEAdded',
+                  args: { teeId: pad(teeAddress as Hex) },
+                }),
                 data: encodeAbiParameters(
                   [
-                    { type: 'bytes32' },
-                    { type: 'bytes32' },
-                    { type: 'bytes32' },
-                    { type: 'bytes32' },
+                    {
+                      type: 'tuple[]',
+                      components: [
+                        { name: 'role', type: 'uint8' },
+                        { name: 'algorithm', type: 'uint8' },
+                        { name: 'key', type: 'bytes' },
+                      ],
+                    },
                     { type: 'bytes32' },
                     { type: 'uint256' },
                   ],
                   [
-                    userData.publicKeyX.toString(),
-                    userData.publicKeyY.toString(),
-                    userData.encPubKeyX.toString(),
-                    userData.encPubKeyY.toString(),
+                    userData.keys.map(k => ({ ...k, key: `0x${k.key.toString('hex')}` as Hex })),
                     `0x${'44'.repeat(32)}`,
                     7n,
                   ],

@@ -11,7 +11,8 @@ import {
   parseInnerResult,
   sealEncryptedRequest,
 } from '@oxide/oxide-lib/codec.js';
-import { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
+import { type EnclaveKeys, decodeEnclaveKeys } from '@oxide/oxide-lib/enclave_keys.js';
+import type { P256PublicKey } from '@oxide/oxide-lib/encryption.js';
 import type {
   EnclaveIdentity,
   FrozenDepositsRefundFinalizationInput,
@@ -70,24 +71,29 @@ export class PinnedEnclave implements RegisteredTeeSigner, EnclaveIdentity {
     return this.portalDomain.teeRegistry;
   }
 
-  get publicKey(): SecpPublicKey {
-    return { x: this.attestation.userData.publicKeyX, y: this.attestation.userData.publicKeyY };
+  private get keys(): EnclaveKeys {
+    return decodeEnclaveKeys(this.attestation.userData.keys);
+  }
+
+  get l1SigningKey(): SecpPublicKey {
+    return this.keys.l1Signing;
+  }
+
+  get noteSigningKey(): SecpPublicKey {
+    return this.keys.noteSigning;
   }
 
   get ethAddress(): EthAddress {
-    return ethAddressFromSecpPublicKey(this.publicKey);
+    return ethAddressFromSecpPublicKey(this.l1SigningKey);
   }
 
   get encryptionPublicKey(): P256PublicKey {
-    return P256PublicKey.fromCoordinates({
-      x: this.attestation.userData.encPubKeyX,
-      y: this.attestation.userData.encPubKeyY,
-    });
+    return this.keys.encryption;
   }
 
   async signTokenOperation(operation: TokenOperation): Promise<RegisteredSignTokenOperationOutput> {
     const output = await this.call('signTokenOperation', operation);
-    return { ...output, publicKey: this.publicKey, registrationLeafIndex: this.registrationLeafIndex };
+    return { ...output, noteSigningKey: this.noteSigningKey, registrationLeafIndex: this.registrationLeafIndex };
   }
 
   signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {

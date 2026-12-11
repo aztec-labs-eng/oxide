@@ -2,6 +2,7 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { getCertStagingEntries } from '@oxide/oxide-lib/attestation/cabundle.js';
+import { fillerUserData } from '@oxide/oxide-lib/testing/enclave_keys.js';
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -16,6 +17,7 @@ import {
   encodeAbiParameters,
   encodeEventTopics,
   keccak256,
+  pad,
   parseAbiItem,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -70,7 +72,7 @@ const account = privateKeyToAccount(`0x${'22'.repeat(32)}`);
 const key = (n: number) => new Buffer32(Buffer.alloc(32, n));
 const hostAttestation: AttestationData = {
   attestation,
-  userData: { publicKeyX: key(1), publicKeyY: key(2), encPubKeyX: key(3), encPubKeyY: key(4) },
+  userData: fillerUserData(1, 2, 3, 4),
 };
 const signed = await account.signTransaction({
   type: 'legacy',
@@ -85,24 +87,32 @@ const hash = keccak256(signed);
 
 function successfulReceipt(): TransactionReceipt {
   const event = parseAbiItem(
-    'event TEEAdded(address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)',
+    'event TEEAdded(bytes32 indexed teeId, (uint8 role, uint8 algorithm, bytes key)[] keys, bytes32 messageKey, uint256 index)',
   );
   return {
     status: 'success',
     logs: [
       {
         address,
-        topics: encodeEventTopics({ abi: [event], eventName: 'TEEAdded', args: { tee: address } }),
+        topics: encodeEventTopics({ abi: [event], eventName: 'TEEAdded', args: { teeId: pad(address) } }),
         data: encodeAbiParameters(
           [
-            { type: 'bytes32' },
-            { type: 'bytes32' },
-            { type: 'bytes32' },
-            { type: 'bytes32' },
+            {
+              type: 'tuple[]',
+              components: [
+                { name: 'role', type: 'uint8' },
+                { name: 'algorithm', type: 'uint8' },
+                { name: 'key', type: 'bytes' },
+              ],
+            },
             { type: 'bytes32' },
             { type: 'uint256' },
           ],
-          [key(1).toString(), key(2).toString(), key(3).toString(), key(4).toString(), key(5).toString(), 7n],
+          [
+            fillerUserData(1, 2, 3, 4).keys.map(k => ({ ...k, key: `0x${k.key.toString('hex')}` as Hex })),
+            key(5).toString(),
+            7n,
+          ],
         ),
       },
     ],

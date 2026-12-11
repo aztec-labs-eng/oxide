@@ -358,9 +358,10 @@ export class Portal {
       attestation: this.attestation,
       // A spread drops getters, such as LocalTeeSigner's encryptionPublicKey, so each key is named.
       signer: {
-        publicKey: signer.publicKey,
+        l1SigningKey: signer.l1SigningKey,
+        noteSigningKey: signer.noteSigningKey,
         encryptionPublicKey: signer.encryptionPublicKey,
-        ethAddress: ethAddressFromSecpPublicKey(signer.publicKey),
+        ethAddress: ethAddressFromSecpPublicKey(signer.l1SigningKey),
       },
     });
   }

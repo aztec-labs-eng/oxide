@@ -5,6 +5,8 @@ import {OxideConstants} from "@generated/OxideConstants.gen.sol";
 import {ProverSubsidy} from "@periphery/ProverSubsidy.sol";
 import {OxidePortal} from "@core/OxidePortal.sol";
 import {TeeRegistry} from "@core/TeeRegistry.sol";
+import {ITeeRegistry} from "@core/interfaces/ITeeRegistry.sol";
+import {EnclaveKeys} from "@test/helpers/EnclaveKeys.sol";
 import {IOxidePortal} from "@core/interfaces/IOxidePortal.sol";
 import {IExecutor} from "@core/interfaces/IExecutor.sol";
 import {TestERC20} from "@aztec/mock/TestERC20.sol";
@@ -203,23 +205,14 @@ abstract contract OxidePortalBase is Test {
   }
 
   function _registerSigner() internal {
-    bytes32 userData =
-      _registrationUserData(TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y);
+    ITeeRegistry.EnclaveKey[] memory keys = EnclaveKeys.secp256k1AndP256(
+      TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y
+    );
 
-    bytes memory attestationTbs = bytes.concat(TEST_TEE_PCR0, abi.encodePacked(userData));
+    bytes memory attestationTbs = bytes.concat(TEST_TEE_PCR0, abi.encodePacked(EnclaveKeys.userData(keys)));
 
     nitroValidator.setRegistrationPtrs(uint64(block.timestamp * 1000), 0, 48);
-    teeRegistry.registerTee(
-      attestationTbs, hex"1234", TEST_TEE_PUBLIC_KEY_X, TEST_TEE_PUBLIC_KEY_Y, TEST_ENC_PUB_KEY_X, TEST_ENC_PUB_KEY_Y
-    );
-  }
-
-  function _registrationUserData(bytes32 _pubKeyX, bytes32 _pubKeyY, bytes32 _encPubKeyX, bytes32 _encPubKeyY)
-    internal
-    pure
-    returns (bytes32)
-  {
-    return sha256(abi.encodePacked(bytes12("oxide-tee/v1"), _pubKeyX, _pubKeyY, _encPubKeyX, _encPubKeyY));
+    teeRegistry.registerTee(attestationTbs, hex"1234", keys);
   }
 
   function _setCheckpoint(uint256 _epochNumber) internal {

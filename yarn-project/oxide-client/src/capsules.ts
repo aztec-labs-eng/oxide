@@ -130,7 +130,7 @@ export function buildPublishDaCapsules(
     buildTeeRequiredNullifiersCapsule(contractAddress, signOutput.requiredNullifiers),
     buildTeeMetadataCapsule(
       contractAddress,
-      TEEMetadata.fromPublicKey(signOutput.publicKey, anchorBlockHash, new Fr(signOutput.registrationLeafIndex)),
+      TEEMetadata.fromPublicKey(signOutput.noteSigningKey, anchorBlockHash, new Fr(signOutput.registrationLeafIndex)),
     ),
     buildTeeWithdrawalMessageHashesCapsule(contractAddress, signOutput.withdrawalMessageHashes),
   ];

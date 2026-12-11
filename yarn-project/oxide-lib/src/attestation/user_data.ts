@@ -3,6 +3,8 @@
 import { keccak256 } from '@aztec-labs/foundation/crypto/keccak';
 import { EthAddress } from '@aztec-labs/stdlib/block';
 
+import type { UserData } from '@oxide/oxide-lib-tee/attestation/user_data.js';
+import { decodeEnclaveKeys } from '@oxide/oxide-lib-tee/enclave_keys.js';
 import type { SecpPublicKey } from '@oxide/oxide-lib-tee/types.js';
 
 export * from '@oxide/oxide-lib-tee/attestation/user_data.js';
@@ -13,6 +15,11 @@ export * from '@oxide/oxide-lib-tee/attestation/user_data.js';
  * `TEERegistrationLib.sol` — the `TeeRegistry`'s key for the enclave, and the identity the fleet router
  * addresses sealed calls by.
  */
+/** The enclave's L1 eth address: the address of the L1 signing key in its attested `user_data`. */
+export function ethAddressFromUserData(userData: UserData): EthAddress {
+  return ethAddressFromSecpPublicKey(decodeEnclaveKeys(userData.keys).l1Signing);
+}
+
 export function ethAddressFromSecpPublicKey(publicKey: SecpPublicKey): EthAddress {
   const hash = keccak256(Buffer.concat([publicKey.x.toBuffer(), publicKey.y.toBuffer()]));
   return new EthAddress(hash.subarray(12));

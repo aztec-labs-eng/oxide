@@ -1,4 +1,3 @@
-import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
 
 import { readFileSync } from 'node:fs';
@@ -83,28 +82,31 @@ describe('nitro_fixtures', () => {
     ).toThrow(/Nitro user_data does not match expected binding/);
   });
 
-  test('computeAttestationUserData reproduces the canonical 140-byte SHA-256 preimage', () => {
+  test('computeAttestationUserData reproduces the canonical typed-key SHA-256 preimage', () => {
     // Sanity-check vector: deterministic inputs → known SHA-256 output. The preimage layout must
-    // match `TEERegistrationLib._userDataDigest` byte-for-byte; if either side ever drifts, this
+    // match `TEERegistrationLib.userDataDigest` byte-for-byte; if either side ever drifts, this
     // assertion catches the divergence before an enclave deployment fails on-chain.
-    const keys = {
-      publicKeyX: new Buffer32(Buffer.alloc(32, 0x11)),
-      publicKeyY: new Buffer32(Buffer.alloc(32, 0x22)),
-      encPubKeyX: new Buffer32(Buffer.alloc(32, 0x44)),
-      encPubKeyY: new Buffer32(Buffer.alloc(32, 0x55)),
-    };
+    const signing = Buffer.concat([Buffer.alloc(32, 0x11), Buffer.alloc(32, 0x22)]);
+    const encryption = Buffer.concat([Buffer.alloc(32, 0x44), Buffer.alloc(32, 0x55)]);
+    const keys = [
+      { role: 1, algorithm: 1, key: signing },
+      { role: 2, algorithm: 1, key: signing },
+      { role: 3, algorithm: 2, key: encryption },
+    ];
 
     const expected = sha256(
       Buffer.concat([
         ATTESTATION_USER_DATA_DOMAIN,
-        keys.publicKeyX.toBuffer(),
-        keys.publicKeyY.toBuffer(),
-        keys.encPubKeyX.toBuffer(),
-        keys.encPubKeyY.toBuffer(),
+        Buffer.from([1, 1, 0, 64]),
+        signing,
+        Buffer.from([2, 1, 0, 64]),
+        signing,
+        Buffer.from([3, 2, 0, 64]),
+        encryption,
       ]),
     );
 
-    const actual = computeAttestationUserData(keys);
+    const actual = computeAttestationUserData({ keys });
     expect(actual).toEqual(expected);
     expect(actual.length).toBe(32);
   });

@@ -63,6 +63,18 @@ pub global PORTAL_CONSTANT_SECRET_HASH: Field = compute_secret_hash([PORTAL_CONS
 // The L2 recipient of `TeeRegistry` registration messages. No contract consumes them.
 pub global TEE_REGISTRY_L2_RECIPIENT: Field = sha256_to_field("OXIDE_TEE_REGISTRY::L2_RECIPIENT".as_bytes());
 
+// Each enclave publishes one key for each role, in this role order. Attestation `user_data`, `TeeRegistry` and the
+// registration message name each key by its role and its algorithm.
+pub global ENCLAVE_KEY_ROLE_L1_SIGNING: u8 = 1;
+pub global ENCLAVE_KEY_ROLE_NOTE_SIGNING: u8 = 2;
+pub global ENCLAVE_KEY_ROLE_ENCRYPTION: u8 = 3;
+pub global ENCLAVE_KEY_ROLE_COUNT: u8 = 3;
+// Algorithm IDs. Do not reuse an ID. The IDs that follow are reserved for the planned changes:
+// 3 = HPKE P-384 + AES-256-GCM, 4 = hybrid ML-KEM-768 + P-384 HPKE, 5 = ECDSA P-384 with SHA-384, 6 = LMS.
+// Key encoding: ECDSA secp256k1 and the P-256 HPKE key are the affine X || Y, 32 bytes each, big-endian.
+pub global ENCLAVE_KEY_ALG_SECP256K1_ECDSA: u8 = 1;
+pub global ENCLAVE_KEY_ALG_HPKE_P256_SHA256_AES128GCM: u8 = 2;
+
 // Cap on the L1 priority fee per gas, in wei. Subsidy pays for gas at no more than the base fee plus this cap, and
 // the relayer signs L1 operations with a priority fee of no more than this cap. This is done to protect the subsidy
 // from griefing attacks by the relayer.

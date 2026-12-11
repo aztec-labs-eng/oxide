@@ -2,6 +2,7 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
 import { decodeRequest, encodeEncryptedResponse, encodeOkResponse } from '@oxide/oxide-lib/codec.js';
+import { encodeEnclaveKeys, sameEnclaveKeys } from '@oxide/oxide-lib/enclave_keys.js';
 import { generateEncryptionKeypair, openRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 
@@ -16,10 +17,11 @@ test('a newly sealed getAttestation proves possession of the attested encryption
   const attestation: AttestationData = {
     attestation: Buffer.from('test document'),
     userData: {
-      publicKeyX: new Buffer32(Buffer.alloc(32, 1)),
-      publicKeyY: new Buffer32(Buffer.alloc(32, 2)),
-      encPubKeyX: keypair.publicKey.x,
-      encPubKeyY: keypair.publicKey.y,
+      keys: encodeEnclaveKeys({
+        l1Signing: { x: new Buffer32(Buffer.alloc(32, 1)), y: new Buffer32(Buffer.alloc(32, 2)) },
+        noteSigning: { x: new Buffer32(Buffer.alloc(32, 1)), y: new Buffer32(Buffer.alloc(32, 2)) },
+        encryption: keypair.publicKey,
+      }),
     },
   };
   const server = createServer(async (req, res) => {
@@ -53,7 +55,7 @@ test('a newly sealed getAttestation proves possession of the attested encryption
     const url = `http://127.0.0.1:${address.port}/rpc`;
     const fetched = await fetchBootAttestation(url);
     await probeSealedAttestation(url, fetched, '0xselected');
-    assert.equal(fetched.userData.encPubKeyX.toString(), keypair.publicKey.x.toString());
+    assert.ok(sameEnclaveKeys(fetched.userData.keys, attestation.userData.keys));
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
   }

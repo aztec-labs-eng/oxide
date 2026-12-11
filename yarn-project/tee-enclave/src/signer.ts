@@ -114,7 +114,8 @@ function verifyK1NoteSignature(signature: K1NoteSignature, digest: Fr, publicKey
 }
 
 export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
-  public readonly publicKey: SecpPublicKey;
+  /** The one secp256k1 key that signs for L1 and for L2. It fills both signing roles. */
+  private readonly publicKey: SecpPublicKey;
   private readonly ecdsaSigner: SignerWithBudget;
   constructor(
     private readonly privateKey: Buffer32,
@@ -123,6 +124,14 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
   ) {
     this.ecdsaSigner = new SignerWithBudget(new Secp256k1Signer(privateKey), budget);
     this.publicKey = secpPublicKeyFromPrivateKey(privateKey);
+  }
+
+  get l1SigningKey(): SecpPublicKey {
+    return this.publicKey;
+  }
+
+  get noteSigningKey(): SecpPublicKey {
+    return this.publicKey;
   }
 
   get ethAddress(): EthAddress {

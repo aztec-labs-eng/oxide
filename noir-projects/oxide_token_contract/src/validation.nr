@@ -21,8 +21,10 @@ use aztec::{
     },
 };
 
-use oxide_lib::constants::{PORTAL_CONSTANT_SECRET_HASH, TEE_REGISTRY_L2_RECIPIENT, TEE_SIG_DOMAIN_NOTE};
-use oxide_token_lib::content_hash::get_register_signer_content_hash;
+use oxide_lib::constants::{
+    ENCLAVE_KEY_ALG_SECP256K1_ECDSA, PORTAL_CONSTANT_SECRET_HASH, TEE_REGISTRY_L2_RECIPIENT, TEE_SIG_DOMAIN_NOTE,
+};
+use oxide_token_lib::content_hash::{get_register_note_signer_content_hash, secp256k1_key_bytes};
 
 #[derive(Deserialize, Eq, Serialize)]
 struct TeeSignedData {
@@ -174,11 +176,14 @@ unconstrained fn validate_signer_registration(metadata: TEEMetadata, tee_registr
         context.chain_id(),
         AztecAddress::from_field(TEE_REGISTRY_L2_RECIPIENT),
         context.version(),
-        get_register_signer_content_hash(
-            metadata.pub_key_x_hi,
-            metadata.pub_key_x_lo,
-            metadata.pub_key_y_hi,
-            metadata.pub_key_y_lo,
+        get_register_note_signer_content_hash(
+            ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
+            secp256k1_key_bytes(
+                metadata.pub_key_x_hi,
+                metadata.pub_key_x_lo,
+                metadata.pub_key_y_hi,
+                metadata.pub_key_y_lo,
+            ),
         ),
         PORTAL_CONSTANT_SECRET_HASH,
         metadata.registration_leaf_index,
@@ -384,8 +389,8 @@ mod registration_test {
         protocol::{address::{AztecAddress, EthAddress}, traits::FromField},
         test::helpers::test_environment::TestEnvironment,
     };
-    use oxide_lib::constants::{PORTAL_CONSTANT_SECRET_HASH, TEE_REGISTRY_L2_RECIPIENT};
-    use oxide_token_lib::content_hash::get_register_signer_content_hash;
+    use oxide_lib::constants::{ENCLAVE_KEY_ALG_SECP256K1_ECDSA, PORTAL_CONSTANT_SECRET_HASH, TEE_REGISTRY_L2_RECIPIENT};
+    use oxide_token_lib::content_hash::{get_register_note_signer_content_hash, secp256k1_key_bytes};
 
     global TEE_REGISTRY: EthAddress = EthAddress::from_field(0x7e6);
 
@@ -400,11 +405,14 @@ mod registration_test {
             registration_leaf_index: 0,
         };
         metadata.registration_leaf_index = env.send_l1_to_l2_message_from_secret_hash(
-            get_register_signer_content_hash(
-                metadata.pub_key_x_hi,
-                metadata.pub_key_x_lo,
-                metadata.pub_key_y_hi,
-                metadata.pub_key_y_lo,
+            get_register_note_signer_content_hash(
+                ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
+                secp256k1_key_bytes(
+                    metadata.pub_key_x_hi,
+                    metadata.pub_key_x_lo,
+                    metadata.pub_key_y_hi,
+                    metadata.pub_key_y_lo,
+                ),
             ),
             PORTAL_CONSTANT_SECRET_HASH,
             TEE_REGISTRY,

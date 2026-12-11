@@ -24,8 +24,12 @@ export class LocalEnclave implements RegisteredTeeSigner, EnclaveIdentity {
     readonly registrationLeafIndex: bigint,
   ) {}
 
-  get publicKey(): SecpPublicKey {
-    return this.signer.publicKey;
+  get l1SigningKey(): SecpPublicKey {
+    return this.signer.l1SigningKey;
+  }
+
+  get noteSigningKey(): SecpPublicKey {
+    return this.signer.noteSigningKey;
   }
 
   get ethAddress(): EthAddress {
@@ -42,7 +46,7 @@ export class LocalEnclave implements RegisteredTeeSigner, EnclaveIdentity {
 
   async signTokenOperation(operation: TokenOperation): Promise<RegisteredSignTokenOperationOutput> {
     const output = await this.signer.signTokenOperation(operation);
-    return { ...output, publicKey: this.publicKey, registrationLeafIndex: this.registrationLeafIndex };
+    return { ...output, noteSigningKey: this.noteSigningKey, registrationLeafIndex: this.registrationLeafIndex };
   }
 
   signWithdrawalFinalization(input: WithdrawalFinalizationInput): Promise<WithdrawalFinalizationOutput> {
