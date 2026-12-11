@@ -9,7 +9,7 @@ import {
 } from 'etherplan';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { type Hex, createPublicClient, http } from 'viem';
+import { type Hex, createPublicClient, http, keccak256 } from 'viem';
 
 import { type L2Deployment, bridgeUnit } from '../bridge/bridge_receipt.js';
 import { publishLockedL2Token } from '../bridge/deploy_l2_token.js';
@@ -224,6 +224,8 @@ export function retainedRootPins(
 
 // Execute only the prerequisites of the Portals, on the throwaway chain. Etherplan supplies resource resolution and
 // execution order. It also verifies existing code before any measured hash becomes a pin.
+// A code hash is the hash of the code that eth_getCode returns. Once the fork mines a block, Anvil's eth_getProof gives
+// the empty-code hash for an account that the fork has not written, so `cast codehash` would pin a live Portal to it.
 export async function measureRootPins(
   spec: ParsedSpec,
   resources: PreparedResource[],
@@ -245,6 +247,7 @@ export async function measureRootPins(
   // Etherplan and the deployer pin different viem versions; their public RPC methods have the same wire contract.
   const client = createPublicClient({ transport: http(rpc) }) as unknown as Client;
   const cast = (args: string[]) => run('cast', [...args, '--rpc-url', rpc]).stdout.trim();
+  const codeHash = (at: string) => keccak256(cast(['code', at]) as Hex);
   cast(['rpc', 'anvil_impersonateAccount', owner]);
   cast(['rpc', 'anvil_setBalance', owner, '0x56bc75e2d63100000']);
   const bridges: RootPins['bridges'] = {};
@@ -273,7 +276,7 @@ export async function measureRootPins(
             rate: String(caps[1]),
             globalLimit: String(caps[2]),
           },
-          liveCodeHash(address, rpc),
+          codeHash(address),
         );
       }
     } else if (resource.kind === 'contract') {
@@ -292,7 +295,7 @@ export async function measureRootPins(
       if (resource.createdBy) {
         const portal = portals.find(item => item.resources.contract?.portal === id)!;
         const key = (portal.path[1] as { key: string }).key;
-        const portalCodeHash = liveCodeHash(resource.address, rpc);
+        const portalCodeHash = codeHash(resource.address);
         bridges[key] = { portalCodeHash };
         resource = { ...resource, expectedCodeHash: portalCodeHash as `0x${string}` };
       }
