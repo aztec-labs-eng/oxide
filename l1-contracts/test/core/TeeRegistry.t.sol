@@ -359,7 +359,7 @@ contract TeeRegistryTest is Test {
     for (uint256 i = 0; i < 3; i++) {
       ITeeRegistry.EnclaveKey[] memory keys = _keys();
       keys[i].algorithm = keys[i].algorithm == OxideConstants.ENCLAVE_KEY_ALG_SECP256K1_ECDSA
-        ? OxideConstants.ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM
+        ? OxideConstants.ENCLAVE_KEY_ALG_HPKE_MLKEM1024_P384_SHA384_AES256GCM
         : OxideConstants.ENCLAVE_KEY_ALG_SECP256K1_ECDSA;
 
       vm.expectRevert(

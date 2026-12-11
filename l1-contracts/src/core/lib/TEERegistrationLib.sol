@@ -38,7 +38,7 @@ library TEERegistrationLib {
 
   uint256 internal constant SECP256K1_KEY_LENGTH = 64;
 
-  uint256 internal constant HPKE_P384_KEY_LENGTH = 97;
+  uint256 internal constant HPKE_MLKEM1024_P384_KEY_LENGTH = 1665;
 
   uint256 internal constant P384_KEY_LENGTH = 96;
 
@@ -125,7 +125,9 @@ library TEERegistrationLib {
 
   function _validateKey(ITeeRegistry.EnclaveKey calldata _key) private pure {
     if (_key.role == OxideConstants.ENCLAVE_KEY_ROLE_ENCRYPTION) {
-      _requireKey(_key, OxideConstants.ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM, HPKE_P384_KEY_LENGTH);
+      _requireKey(
+        _key, OxideConstants.ENCLAVE_KEY_ALG_HPKE_MLKEM1024_P384_SHA384_AES256GCM, HPKE_MLKEM1024_P384_KEY_LENGTH
+      );
     } else if (_key.role == OxideConstants.ENCLAVE_KEY_ROLE_NOTE_SIGNING) {
       _requireKey(_key, OxideConstants.ENCLAVE_KEY_ALG_ECDSA_P384_SHA384, P384_KEY_LENGTH);
     } else {

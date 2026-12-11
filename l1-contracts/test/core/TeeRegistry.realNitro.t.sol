@@ -95,7 +95,7 @@ contract TeeRegistryRealNitroTest is Test {
         generatorX,
         generatorY,
         EnclaveKeys.fillerP384NoteKey(FIXTURE_ENC_PUB_KEY_X, FIXTURE_ENC_PUB_KEY_Y),
-        EnclaveKeys.fillerP384Key(FIXTURE_ENC_PUB_KEY_X, FIXTURE_ENC_PUB_KEY_Y)
+        EnclaveKeys.fillerEncryptionKey(FIXTURE_ENC_PUB_KEY_X, FIXTURE_ENC_PUB_KEY_Y)
       )
     );
   }

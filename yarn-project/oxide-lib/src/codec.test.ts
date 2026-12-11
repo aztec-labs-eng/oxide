@@ -4,7 +4,7 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { describe, expect, it } from '@jest/globals';
 
 import { decodeRequest, encodeEncryptedRequest, encodeErrorResponse, sealEncryptedRequest } from './codec.js';
-import { generateEncryptionKeypair } from './encryption.js';
+import { generateEncryptionKeypair } from './encryption_native.js';
 import type { PortalDomain } from './types.js';
 
 describe('encrypted request envelope', () => {

@@ -24,7 +24,7 @@
 //     [--pubKeyX 0x...32-byte...]       (default: X from a fresh secp256k1 keypair; mirrored to L2)
 //     [--pubKeyY 0x...32-byte...]       (default: paired Y; must be supplied together with --pubKeyX)
 //     [--notePubKey 0x...96-byte...]    (default: a fresh P-384 point, X || Y)
-//     [--encPubKey 0x...97-byte...]     (default: a fresh P-384 point, uncompressed SEC1)
+//     [--encPubKey 0x...1665-byte...]   (default: random ML-KEM-1024 bytes, then a fresh P-384 point)
 //     [--pcr0 0x...96 hex chars...]     (default: SHA-384 of "oxide-test-pcr0" / 48 bytes)
 //     [--out <dir>]                     (omit → no disk writes; the CLI prints summary.json to stdout)
 //
@@ -46,7 +46,7 @@ import { EncryptionPublicKey } from '@oxide/oxide-lib/encryption.js';
 import { P384PublicKey } from '@oxide/oxide-lib/p384.js';
 
 import { execFileSync } from 'node:child_process';
-import { createECDH, createHash, createSign } from 'node:crypto';
+import { createECDH, createHash, createSign, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
@@ -144,7 +144,7 @@ export interface TestAttestationOptions {
   pubKeyY?: Buffer32;
   /** P-384 ECDSA note signing pubkey, 96-byte X || Y. Default: a fresh P-384 point. */
   notePubKey?: Buffer;
-  /** P-384 HPKE encryption pubkey, 97-byte uncompressed SEC1. Default: a fresh P-384 point. */
+  /** MLKEM1024-P384 HPKE encryption pubkey, 1665 bytes. Default: random ML-KEM bytes and a fresh P-384 point. */
   encPubKey?: Buffer;
   /** 48-byte PCR0 measurement. Default SHA-384 of `"oxide-test-pcr0"`. (Foundation has no
    *  `Buffer48`, so this stays as a raw `Buffer`.) */
@@ -182,7 +182,7 @@ export interface Summary {
   teeEthAddress: EthAddress;
   /** P-384 ECDSA note signing pubkey, 96-byte X || Y. */
   notePubKey: Buffer;
-  /** P-384 HPKE encryption pubkey, 97-byte uncompressed SEC1. */
+  /** MLKEM1024-P384 HPKE encryption pubkey, 1665 bytes. */
   encPubKey: Buffer;
   userData: Buffer32;
   rootCertNotAfter: number;
@@ -553,7 +553,7 @@ export function generateTestAttestation(opts: TestAttestationOptions = {}): Test
     publicKeyY = fresh.y;
   }
   const notePubKey = opts.notePubKey ?? createECDH('secp384r1').generateKeys().subarray(1);
-  const encPubKey = opts.encPubKey ?? createECDH('secp384r1').generateKeys();
+  const encPubKey = opts.encPubKey ?? Buffer.concat([randomBytes(1568), createECDH('secp384r1').generateKeys()]);
   const ethAddress = ethAddressFromSecpPubKey(publicKeyX, publicKeyY);
   const pcr0 = opts.pcr0 ?? LOCAL_DEV_PCR0;
   // Default sits 2s ahead of wall-clock to dodge a subsecond race against openssl's `notBefore`,
@@ -718,7 +718,7 @@ ${flagLines}
 exercises the \`verifyTeeCACert\` staging path. Keep in sync with whatever the test loops over
 (\`cabundleCount\` is recorded in \`summary.json\` and read back by the test).
 
-The L1 signing pubkey (\`teePubKeyX/Y\`), P-384 note signing key (\`notePubKey\`), P-384 encryption key
+The L1 signing pubkey (\`teePubKeyX/Y\`), P-384 note signing key (\`notePubKey\`), MLKEM1024-P384 encryption key
 (\`encPubKey\`), and PCR0 default to fresh values on each run; pass
 \`--pubKeyX\`/\`--pubKeyY\`/\`--notePubKey\`/\`--encPubKey\`/\`--pcr0\` to
 pin them. The L1 eth address (\`teeEthAddress\`) is always derived from the signing pubkey via
@@ -792,7 +792,7 @@ function main(): void {
     pubKeyX: args.pubKeyX ? Buffer32.fromBuffer(parseHex(args.pubKeyX, 32, '--pubKeyX')) : undefined,
     pubKeyY: args.pubKeyY ? Buffer32.fromBuffer(parseHex(args.pubKeyY, 32, '--pubKeyY')) : undefined,
     notePubKey: args.notePubKey ? parseHex(args.notePubKey, 96, '--notePubKey') : undefined,
-    encPubKey: args.encPubKey ? parseHex(args.encPubKey, 97, '--encPubKey') : undefined,
+    encPubKey: args.encPubKey ? parseHex(args.encPubKey, 1665, '--encPubKey') : undefined,
     pcr0: args.pcr0 ? parseHex(args.pcr0, 48, '--pcr0') : undefined,
   };
 

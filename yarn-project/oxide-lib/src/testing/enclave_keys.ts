@@ -7,7 +7,7 @@ import { P384PublicKey } from '../p384.js';
 
 /**
  * A `user_data` key list for tests. `(x, y)` is the secp256k1 L1 signing key, and `(encX, encY)` fill the X and Y of
- * the P-384 encryption key. Each coordinate is copies of the given byte, so those points are not on their curves. The
+ * the P-384 point of the MLKEM1024-P384 encryption key, after a zero ML-KEM key. Each coordinate is copies of the given byte, so those points are not on their curves. The
  * note signing key is the P-384 generator, because the key decoder checks that it is on the curve.
  */
 export function fillerUserData(x: number, y: number, encX: number, encY: number): UserData {
@@ -23,7 +23,7 @@ export function fillerUserData(x: number, y: number, encX: number, encY: number)
         ),
       ),
       encryption: EncryptionPublicKey.fromBytes(
-        Buffer.concat([Buffer.from([0x04]), Buffer.alloc(48, encX), Buffer.alloc(48, encY)]),
+        Buffer.concat([Buffer.alloc(1568), Buffer.from([0x04]), Buffer.alloc(48, encX), Buffer.alloc(48, encY)]),
       ),
     }),
   };

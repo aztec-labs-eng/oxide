@@ -7,7 +7,7 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { EncryptionPublicKey } from './encryption.js';
 import {
   ENCLAVE_KEY_ALG_ECDSA_P384_SHA384,
-  ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM,
+  ENCLAVE_KEY_ALG_HPKE_MLKEM1024_P384_SHA384_AES256GCM,
   ENCLAVE_KEY_ALG_SECP256K1_ECDSA,
   ENCLAVE_KEY_ROLE_ENCRYPTION,
   ENCLAVE_KEY_ROLE_L1_SIGNING,
@@ -50,7 +50,7 @@ export function encodeEnclaveKeys(keys: EnclaveKeys): EnclaveKey[] {
     },
     {
       role: ENCLAVE_KEY_ROLE_ENCRYPTION,
-      algorithm: ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM,
+      algorithm: ENCLAVE_KEY_ALG_HPKE_MLKEM1024_P384_SHA384_AES256GCM,
       key: keys.encryption.bytes,
     },
   ];
@@ -98,7 +98,7 @@ function decodeP384Key(key: EnclaveKey): P384PublicKey {
 }
 
 function decodeEncryptionKey(key: EnclaveKey): EncryptionPublicKey {
-  if (key.algorithm !== ENCLAVE_KEY_ALG_HPKE_P384_SHA384_AES256GCM) {
+  if (key.algorithm !== ENCLAVE_KEY_ALG_HPKE_MLKEM1024_P384_SHA384_AES256GCM) {
     throw new Error(`enclave key role ${key.role}: unsupported algorithm ${key.algorithm}`);
   }
   return EncryptionPublicKey.fromBytes(key.key);
