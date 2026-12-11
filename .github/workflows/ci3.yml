@@ -1,0 +1,61 @@
+name: CI3
+
+on:
+  push:
+    branches: [main, next]
+  workflow_dispatch:
+  pull_request:
+    branches: [main, next, loom/want-oxide-start-using]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI3 tests
+    if: >-
+      (
+        (github.event_name != 'pull_request' && github.ref_protected &&
+         (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next')) ||
+        (
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci-draft')) &&
+          (github.event.action != 'labeled' || github.event.label.name == 'ci-draft')
+        )
+      )
+    concurrency:
+      group: ci3-${{ github.ref }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          submodules: true
+          persist-credentials: true
+
+      - name: Configure dedicated CI3 AWS role
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.CI3_AWS_ROLE_ARN }}
+          aws-region: us-east-2
+          role-session-name: oxide-ci3-${{ github.run_id }}
+          role-duration-seconds: 7200
+
+      - name: Launch CI worker
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          CI3_AWS_ROLE_ARN: ${{ vars.CI3_AWS_ROLE_ARN }}
+          CI3_INSTANCE_PROFILE_NAME: ${{ vars.CI3_INSTANCE_PROFILE_NAME }}
+          CI3_SECURITY_GROUP_ID: ${{ vars.CI3_SECURITY_GROUP_ID }}
+          CI_LOGS_S3_LOCATION: ${{ vars.CI_LOGS_S3_LOCATION }}
+          CI3_CACHE_BUCKET: ${{ vars.CI3_CACHE_BUCKET }}
+        run: ./ci.sh
