@@ -2,7 +2,7 @@
 
 Most changes start in git: a seed value or some code. Merge the change to `main`, then rerun Deploy Oxide with the same tag and the same bridge keys. Units that did not change are reused. Units that did change get a new record, and the deployment gets a new record that points at them.
 
-The contract root uses the environment workspace even when the public deployment ID changes. Retained units keep their creation evidence. New unit IDs can replace stable module roles.
+By default, the contract root uses the environment workspace even when the public deployment ID changes. With `splitDeploymentWorkspaces: true` in the environment profile, it uses `<environment>__<deployment ID>`. Only `global-dev` enables the setting. Use fresh, separate unit IDs for split deployments and keep the setting and IDs unchanged for retries. Changing the setting selects another state key. It does not move or delete either state. See [Deployment model](deployment-model.md) for scope selection and transition limits. Retained units keep their creation evidence. New unit IDs can replace stable module roles.
 
 A change that touches a value fixed for the life of an ID needs a new ID instead. The [deployment model](deployment-model.md#links) lists those values.
 

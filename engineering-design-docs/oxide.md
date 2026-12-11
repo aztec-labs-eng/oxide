@@ -228,7 +228,9 @@ Consumers pin one entry by portal and derive the rest: the wallet pins `oxide.po
 
 The current pipeline publishes schema 5 bridge history at `v<major>/<environment>/bridges/releases.json`. Each deployment lists its bridges. The file also keeps, as history, the bridge views of the app deployments from before the repository split. A new bridge deployment gets the next version label after them. zk.money publishes the app history (`apps/releases.json`) and the environment's `releases.json`. Oxide does not change these files.
 
-The contract deployment root has one persistent state for each environment. A new public deployment ID does not change that state. Retained units keep their deployment evidence, while new unit IDs can replace the contracts of their roles. Each environment has one current managed set of units. Earlier public releases remain available for withdrawals and refunds. Owner configuration writes belong to the same reviewed contract plan. The plan checks their allowed previous values and desired results, and recovery continues their recorded transactions.
+The contract deployment root uses one persistent Etherplan workspace per environment by default. When the environment profile enables `splitDeploymentWorkspaces`, each deployment ID selects its own workspace. Use separate unit IDs for each deployment workspace. Each workspace has one current managed set of units. Retained units keep their deployment evidence, and new unit IDs can replace the contracts of their roles. Earlier public releases remain available for withdrawals and refunds.
+
+Owner configuration writes belong to the same reviewed contract plan. The plan checks their allowed previous values and desired results, and recovery continues their recorded transactions. An interrupted apply must finish before another plan can apply in the same workspace. Deploy Oxide runs one deployment at a time per environment because deployments share signing accounts.
 
 ## Deposit
 

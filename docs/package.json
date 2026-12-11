@@ -1,0 +1,18 @@
+{
+  "name": "@oxide/docs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "yarn@4.5.2",
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "preview": "vitepress preview --port 4174"
+  },
+  "devDependencies": {
+    "vitepress": "^1.6.4"
+  },
+  "resolutions": {
+    "vite": "^6.4.6"
+  }
+}

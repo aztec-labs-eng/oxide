@@ -23,6 +23,7 @@ import {
 } from './deployment/prepare_root_bindings.js';
 import { prepareRootInputs } from './deployment/prepare_root_inputs.js';
 import { publishRootRecords } from './deployment/publish_root_records.js';
+import { rootWorkspaceCommand } from './deployment/root_workspace.js';
 import { runLocalBridges } from './deployment/run_local_bridges.js';
 import { root, subprocesses } from './lib/commands.js';
 import { selectL2 } from './lib/l2.js';
@@ -54,6 +55,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   prepare_root: prepareRoot,
   publish_root_records: publishRootRecords,
   run_local_bridges: runLocalBridges,
+  root_workspace: rootWorkspaceCommand,
   resolve_tee_host_ami: resolveTeeHostAmiCommand,
   build_bridge_l1_contracts: buildBridgeL1Contracts,
   build_l1_contracts: buildBridgeL1Contracts,
