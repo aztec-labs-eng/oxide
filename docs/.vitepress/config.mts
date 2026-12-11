@@ -74,13 +74,6 @@ export default defineConfig({
           ],
         },
         {
-          text: 'Relayers',
-          items: [
-            { text: 'How relayers work', link: '/relayer/' },
-            { text: 'Run a relayer', link: '/relayer/run' },
-          ],
-        },
-        {
           text: 'Deploy a portal',
           items: [
             { text: 'Overview', link: '/portal/' },

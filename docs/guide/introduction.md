@@ -16,7 +16,6 @@ The two checks are separate code with separate trust assumptions, so the securit
 | Use the Oxide token from an Aztec contract | [L2 integration](/contracts/l2) |
 | Build a wallet that deposits, transfers and withdraws | [SDK](/sdk/) |
 | Run a signing enclave | [Run an enclave](/enclave/) |
-| Send Ethereum transactions for users | [Relayers](/relayer/) |
 | Bridge a new token | [Deploy a portal](/portal/) |
 | See which tokens are bridged | [Supported assets](/supported-assets) |
 
@@ -39,4 +38,3 @@ The two checks are separate code with separate trust assumptions, so the securit
 - The enclave checks only the `OxideToken` contract.
 - A contract cannot check that the Oxide notes it receives are signed, so you cannot build, for example, a swap contract that accepts them. See [L2 integration](/contracts/l2#composability).
 
-Relayers, stealth deposit addresses and the executors that zk.money uses are periphery. Their code is in the zk.money repository. See [Relayers](/relayer/).

@@ -1,6 +1,6 @@
 # Transfer
 
-`submit` runs a batch of transfers and withdrawal initiations from one sender as one Aztec transaction, with enclave signatures.
+`submit` can run a batch of transfers and withdrawal initiations from one sender as one Aztec transaction while obtaining the enclave signatures.
 
 ```ts
 import * as l2 from '@oxide/oxide-client/l2_operations.js';
