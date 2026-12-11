@@ -40,7 +40,3 @@ There is no separate claim transaction. The next [transfer](./transfer) or [with
 ::: tip
 The wallet keeps stored deposits in its local store. If you rebuild the wallet, call `store_deposit` again for each deposit that is not spent.
 :::
-
-## Stealth deposits
-
-A zk.money name resolves to a fresh deposit address. The recipient's wallet derives the address and its `shared_secret_salt`, and broadcasts a sweep when the address holds funds. After a relayer sweeps the address, the wallet reads the leaf index from the sweep and runs step 2. This flow is zk.money periphery. See [Relayers](/relayer/#deposits).

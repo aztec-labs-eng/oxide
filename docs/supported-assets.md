@@ -1,6 +1,6 @@
 # Supported assets
 
-Each portal holds one ERC-20, fixed at deployment as its `UNDERLYING`. Its L2 token has a name, a symbol and decimals, and the token's address commits to them. To bridge another token, the `PortalFactory` owner deploys another portal and L2 token. All portals of one bridge factory share one `TeeRegistry` and one enclave fleet. See [Deploy a portal](/portal/).
+Each portal holds one ERC-20, fixed at deployment as its `UNDERLYING`. Its L2 token has a name, a symbol and decimals, and the token's address commits to them. To bridge another token, the `PortalFactory` owner deploys another portal and L2 token. All portals of one factory share one `TeeRegistry` and one enclave fleet. See [Deploy a portal](/portal/).
 
 ## Ethereum mainnet
 
@@ -18,8 +18,6 @@ The `v6-prod` environment configures these bridges on rollup version `2070860440
 WBTC has 8 decimals. The other tokens have 18. Each L2 token is named after its asset, for example Oxide WETH (`OXWETH`). Each deposit bucket refills from empty in about one day.
 
 The portal holds ERC-20 tokens only, so ETH is bridged as WETH, and a WETH withdrawal pays WETH to its executor.
-
-On mainnet, a zk.money deposit address also accepts USDC and USDT. It swaps them into DAI before it deposits. The DAI cap is above zk.money's dollar deposit limit, so that a swap that gives more DAI than the dollar amount still clears.
 
 The published bridges manifest lists each deployed portal and its L2 token: [`v6-prod.oxide.zk.money/v6/v6-prod/bridges/current.json`](https://v6-prod.oxide.zk.money/v6/v6-prod/bridges/current.json). Use the addresses in this file.
 

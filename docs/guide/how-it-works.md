@@ -1,6 +1,6 @@
 # How it works
 
-Oxide has three user operations: deposit, transfer and withdraw. When Aztec moves to a new rollup, the portal can freeze, and users then get their tokens back with a refund. [Escrow and custody](./escrow) shows where the tokens are at each step. The full specification is the [design document](https://github.com/aztec-labs-eng/oxide/blob/main/engineering-design-docs/oxide.md).
+Oxide has three user operations: deposit, transfer and withdraw. When Aztec moves to a new rollup, the portal can freeze, and users then get their tokens back through a separate refund flow on the portal contract. [Escrow and custody](./escrow) shows where the tokens are at each step. The full specification is the [design document](https://github.com/aztec-labs-eng/oxide/blob/main/engineering-design-docs/oxide.md).
 
 ## The core idea
 
@@ -48,7 +48,7 @@ Each signature also names its portal link: the L1 portal, the L2 token and the `
 3. When the message is in L2 state, the recipient's wallet records the deposit with `store_deposit`. This is a local simulation. It sends no transaction. The deposit then counts in the balance.
 4. The next transfer or withdrawal spends the deposit. The enclave checks the inclusion proof of the message and adds the deposit's nullifier to `requiredNullifiers`, so a deposit can be spent only once.
 
-The application decides how the depositor and the recipient share the salt. zk.money uses stealth deposit addresses. See [Relayers](/relayer/#deposits).
+The application decides how the depositor and the recipient share the salt.
 
 ## Transfer
 
@@ -79,6 +79,6 @@ The message commits to the hash of the user payload, and the executor reads the 
 
 ## Freeze and refunds
 
-Anyone can freeze a portal when Aztec's registry names a different canonical rollup. A freeze is permanent. The portal has no owner, so nobody can freeze it for another reason.
+Anyone can freeze a portal when Aztec's registry names a different canonical rollup, which happens when the Aztec network upgrades. A freeze is permanent.
 
 The freeze records the last proven checkpoint and closes deposits. Withdrawals up to that checkpoint still finalize with `withdraw`. Three refund flows return all other tokens, each with a proof against the frozen archive. See [Freeze and recovery](/portal/freeze).
