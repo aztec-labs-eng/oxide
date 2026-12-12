@@ -55,7 +55,7 @@ environment's facts from this file.
   "nightly": { "branch": "main", "unitTag": "globals", "bridges": ["dai"] }, // optional: deploy every night (see Nightly deployment)
   "teeFleet": {                                   // optional: the fleets' host shape
     "instanceType": "m6i.xlarge",                 // default m6i.xlarge
-    "hosts": 1,                                   // default 1
+    "hosts": 2,                                   // default 2; at least 2
     "maxHosts": 2,                                // default hosts + 1
     "enclaveCpuCount": 2,                         // default 2
     "enclaveMemoryMiB": 12288                     // default 12288

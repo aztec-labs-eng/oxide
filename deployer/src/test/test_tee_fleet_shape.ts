@@ -23,7 +23,9 @@ test('teeFleet refuses unknown fields and impossible counts', () => {
   for (const [value, message] of [
     [{ host: 3 }, /unknown fields: host/],
     [{ instanceType: 'C5.4XLARGE' }, /invalid x instanceType/],
-    [{ hosts: 0 }, /hosts must be a whole number of at least 1/],
+    [{ hosts: 0 }, /hosts must be a whole number of at least 2/],
+    [{ hosts: 1 }, /hosts must be a whole number of at least 2/],
+    [{ maxHosts: 1 }, /maxHosts must be a whole number of at least 2/],
     [{ hosts: 2.5 }, /hosts must be a whole number/],
     [{ hosts: '3' }, /hosts must be a whole number/],
     [{ enclaveCpuCount: 1 }, /enclaveCpuCount must be a whole number of at least 2/],
