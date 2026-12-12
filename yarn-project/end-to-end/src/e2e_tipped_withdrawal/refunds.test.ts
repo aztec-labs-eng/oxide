@@ -23,12 +23,13 @@ const ROWS: RefundRow[] = [
     kind: 'frozen-notes',
     l1Recipient: EthAddress.fromString(`0x${'b0b1'.padStart(40, '0')}`),
     amount: fixture => fixture.frozenNoteAmount,
-    refund: async (fixture, l1Recipient) =>
+    refund: async (fixture, l1Recipient) => {
       await fixture.portal.refundFrozenNotes({
         owner: fixture.noteOwner,
         l1Recipient,
         notesToRefund: await fixture.portal.refundableFrozenNotes(fixture.noteOwner),
-      }),
+      });
+    },
   },
   {
     kind: 'frozen-deposit',

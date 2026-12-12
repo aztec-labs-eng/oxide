@@ -7,6 +7,7 @@ import { writeFile } from 'node:fs/promises';
 
 import { exportFinalizationRequest } from '../lib/finalization_request_file.js';
 import { buildSpendMetadataFor } from '../lib/spend_metadata.js';
+import { storeRecordedDeposits } from '../lib/stored_deposits.js';
 import { parseExecutorCall } from './executor_call.js';
 import { sponsoredFeePaymentMethod } from './sponsored_fpc.js';
 
@@ -30,6 +31,7 @@ async function main() {
   const amount = BigInt(amountStr);
 
   const ctx = await setupContext({ aliases: [fromAlias], tee: true, portal: true, l2Token: true });
+  await storeRecordedDeposits(ctx, fromAlias);
   const { accounts, wallet, node, teeSigner, l2Token } = ctx;
   const from = accounts[fromAlias];
 

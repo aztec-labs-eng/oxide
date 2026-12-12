@@ -11,6 +11,7 @@
     "deploy:gen-eth-key": "yarn build && node ./dest/deploy/gen_eth_key.js",
     "deploy:create-l2-account": "yarn build && node ./dest/deploy/create_l2_account.js",
     "ops:deposit-only": "yarn build && node ./dest/ops/deposit_only.js",
+    "ops:store-deposit": "yarn build && node ./dest/ops/store_deposit.js",
     "ops:transfer": "yarn build && node ./dest/ops/transfer.js",
     "ops:balance-of": "yarn build && node ./dest/ops/balance_of.js",
     "ops:fund-l2-account": "yarn build && node ./dest/ops/fund_l2_account.js",

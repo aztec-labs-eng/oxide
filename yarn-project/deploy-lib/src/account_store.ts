@@ -27,6 +27,14 @@ function workspaceRoot(): string {
 /** `yarn-project/.accounts` — gitignored; holds L2 account secrets. */
 const ACCOUNTS_DIR = path.join(workspaceRoot(), '.accounts');
 
+/** A deposit to the alias that `ops:store-deposit` stored on L2. Decimal and hex strings, as `ops:deposit-only` writes. */
+export type StoredDeposit = {
+  amount: string;
+  sharedSecretSalt: string;
+  messageLeafIndex: string;
+  messageKey: string;
+};
+
 export type StoredAccount = {
   alias: string;
   secret: string; // hex Fr
@@ -34,6 +42,8 @@ export type StoredAccount = {
   address: string; // hex AztecAddress
   /** Set between an L1 fee-juice bridge and its L2 claim; see {@link claimStore}. */
   pendingClaim?: FeeJuicePendingClaim;
+  /** The deposits to the alias that a script must store in its PXE before it reads or spends the alias's balance. */
+  deposits?: StoredDeposit[];
 };
 
 function ensureDir(): void {
@@ -98,6 +108,17 @@ export function remove(alias: string): boolean {
 
 export function save(alias: string, secret: Fr, salt: Fr, address: AztecAddress): void {
   write({ alias, secret: secret.toString(), salt: salt.toString(), address: address.toString() });
+}
+
+/** The deposits recorded for `alias` (see {@link StoredAccount.deposits}). */
+export function loadDeposits(alias: string): StoredDeposit[] {
+  return read(alias).deposits ?? [];
+}
+
+/** Replace the deposits recorded for `alias`. */
+export function saveDeposits(alias: string, deposits: StoredDeposit[]): void {
+  const { deposits: _replaced, ...rest } = read(alias);
+  write(deposits.length === 0 ? rest : { ...rest, deposits });
 }
 
 /**
