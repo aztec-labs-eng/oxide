@@ -137,7 +137,7 @@ export const TEE_REGISTRAR_HOSTS_WITHOUT_ROUTABLE_IDENTITY = defineMetric({
 export const RELAYER_L1_OPERATION_COUNT = defineMetric({
   kind: 'counter',
   name: 'oxide.relayer.l1_operation.count',
-  description: 'L1 operation work item checks, by outcome and operation kind.',
+  description: 'L1 operation work item checks, by outcome.',
   unit: '{operation}',
   valueType: 'int',
   requiredAttributes: [RELAYER_OUTCOME, RELAYER_OPERATION_KIND] as const,
@@ -561,7 +561,7 @@ export const L1_OBSERVER_WITHDRAWAL_UNCLAIMED = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.withdrawal.unclaimed',
   description:
-    'Number of withdrawals of a manifest entry whose initiation is proven on L2 and that are not claimed on L1 after the stuck threshold.',
+    'Number of proven L2 burns of a manifest entry whose withdrawal is not claimed on L1 after the stuck threshold.',
   unit: '{withdrawal}',
   valueType: 'int',
   requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
@@ -571,7 +571,7 @@ export const L1_OBSERVER_WITHDRAWAL_UNCLAIMED = defineMetric({
 export const L1_OBSERVER_WITHDRAWAL_UNCLAIMED_OLDEST_AGE = defineMetric({
   kind: 'gauge',
   name: 'oxide.l1_observer.withdrawal.unclaimed_oldest_age',
-  description: 'Age of the oldest unclaimed withdrawal of a manifest entry, from its initiation block timestamp.',
+  description: 'Age of the oldest unclaimed withdrawal of a manifest entry, from its burn block timestamp.',
   unit: 's',
   valueType: 'double',
   requiredAttributes: [L1_OBSERVER_DEPLOYMENT_LABEL] as const,
@@ -858,7 +858,7 @@ export const L1_OBSERVER_CLAIM_FPC_FEE_HEADROOM = defineMetric({
 export const L1_OBSERVER_CHECK_FAILED = defineMetric({
   kind: 'counter',
   name: 'oxide.l1_observer.check.failed',
-  description: 'Number of L1 observer runs in which a check failed for at least one label or did not finish.',
+  description: 'Number of L1 observer runs in which an L2 check failed for at least one label or did not finish.',
   unit: '{failure}',
   valueType: 'int',
   requiredAttributes: [L1_OBSERVER_CHECK_NAME] as const,
