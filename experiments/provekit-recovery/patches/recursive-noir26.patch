@@ -1,0 +1,847 @@
+--- a/provekit/common/src/utils/mod.rs
++++ b/provekit/common/src/utils/mod.rs
+@@ -83,8 +83,8 @@
+ /// Convert a Noir field element to a native `FieldElement`
+ #[inline(always)]
+ pub fn noir_to_native(n: NoirElement) -> FieldElement {
+-    let limbs = n.into_repr().into_bigint().0;
+-    FieldElement::from(BigInt(limbs))
++    use acir::AcirField;
++    FieldElement::from_be_bytes_mod_order(&n.to_be_bytes())
+ }
+ 
+ /// Calculates the degree of the next smallest power of two
+--- a/provekit/prover/src/input_utils.rs
++++ b/provekit/prover/src/input_utils.rs
+@@ -54,7 +54,7 @@
+ 
+ fn ordered_param(abi_type: &AbiType, value: &InputValue) -> Result<InputValueOrdered> {
+     match (value, abi_type) {
+-        (InputValue::Field(elem), _) => Ok(InputValueOrdered::Field(elem.into_repr())),
++        (InputValue::Field(elem), _) => Ok(InputValueOrdered::Field(provekit_common::utils::noir_to_native(*elem))),
+ 
+         (InputValue::Vec(vec_elements), AbiType::Array { typ, .. }) => {
+             let items = vec_elements
+--- a/provekit/r1cs-compiler/src/msm/mod.rs
++++ b/provekit/r1cs-compiler/src/msm/mod.rs
+@@ -6,6 +6,7 @@
+ mod pipeline;
+ mod sanitize;
+ mod scalar_relation;
++pub(crate) use scalar_relation::constrain_scalar_below_order;
+ 
+ pub use provekit_common::witness::{Limbs, MAX_LIMBS};
+ use {
+--- a/provekit/r1cs-compiler/src/msm/scalar_relation.rs
++++ b/provekit/r1cs-compiler/src/msm/scalar_relation.rs
+@@ -7,7 +7,7 @@
+     super::{
+         cost_model,
+         curve::Curve,
+-        multi_limb_arith::compute_is_zero,
++        multi_limb_arith::{compute_is_zero, less_than_p_check_multi},
+         multi_limb_ops::{ModulusParams, MultiLimbField, MultiLimbOps},
+         Limbs, SCALAR_HALF_BITS,
+     },
+@@ -49,13 +49,8 @@
+     neg2_witness: usize,
+     curve: &C,
+ ) {
+-    let order_bits = curve.curve_order_bits() as usize;
+-    let limb_bits =
+-        cost_model::scalar_relation_limb_bits(FieldElement::MODULUS_BIT_SIZE, order_bits);
+-    let num_limbs = (order_bits + limb_bits as usize - 1) / limb_bits as usize;
++    let (num_limbs, limb_bits, params) = scalar_modulus_params(curve);
+     let half_bits = curve.glv_half_bits() as usize;
+-
+-    let params = ModulusParams::for_curve_order(num_limbs, limb_bits, curve);
+     let mut ops = MultiLimbOps::<MultiLimbField>::new(compiler, range_checks, &params);
+ 
+     let s_limbs = decompose_scalar_from_halves(&mut ops, s_lo, s_hi, num_limbs, limb_bits);
+@@ -86,6 +81,32 @@
+     // hint-supplied result point R unconstrained.
+     let s2_is_zero = compute_is_zero(ops.compiler, s2_witness);
+     constrain_zero(ops.compiler, s2_is_zero);
++}
++
++/// Constrains the scalar `s_lo + 2^128 * s_hi` to be canonical for `curve`:
++/// both halves below 2^128 and the scalar below the curve order.
++pub(crate) fn constrain_scalar_below_order<C: Curve>(
++    compiler: &mut NoirToR1CSCompiler,
++    range_checks: &mut BTreeMap<u32, Vec<usize>>,
++    s_lo: usize,
++    s_hi: usize,
++    curve: &C,
++) {
++    let (num_limbs, limb_bits, params) = scalar_modulus_params(curve);
++    let mut ops = MultiLimbOps::<MultiLimbField>::new(compiler, range_checks, &params);
++    let s_limbs = decompose_scalar_from_halves(&mut ops, s_lo, s_hi, num_limbs, limb_bits);
++    less_than_p_check_multi(ops.compiler, ops.range_checks, s_limbs, &params);
++}
++
++/// Limb count, limb width and modulus parameters for arithmetic modulo the
++/// order of `curve`.
++fn scalar_modulus_params<C: Curve>(curve: &C) -> (usize, u32, ModulusParams) {
++    let order_bits = curve.curve_order_bits() as usize;
++    let limb_bits =
++        cost_model::scalar_relation_limb_bits(FieldElement::MODULUS_BIT_SIZE, order_bits);
++    let num_limbs = order_bits.div_ceil(limb_bits as usize);
++    let params = ModulusParams::for_curve_order(num_limbs, limb_bits, curve);
++    (num_limbs, limb_bits, params)
+ }
+ 
+ /// Decompose a 256-bit scalar from two 128-bit halves into `num_limbs` limbs.
+--- a/provekit/r1cs-compiler/src/noir_proof_scheme.rs
++++ b/provekit/r1cs-compiler/src/noir_proof_scheme.rs
+@@ -44,11 +44,7 @@
+         );
+ 
+         let main = &program.bytecode.functions[0];
+-        info!(
+-            "ACIR: {} witnesses, {} opcodes.",
+-            main.current_witness_index,
+-            main.opcodes.len()
+-        );
++        info!("ACIR: {} opcodes.", main.opcodes.len());
+ 
+         let (mut r1cs, mut witness_map, mut witness_builders) = noir_to_r1cs(main)?;
+         info!(
+--- a/provekit/r1cs-compiler/src/noir_to_r1cs.rs
++++ b/provekit/r1cs-compiler/src/noir_to_r1cs.rs
+@@ -1,10 +1,17 @@
+ use {
+     crate::{
+         binops::add_combined_binop_constraints,
+-        constraint_helpers::{compute_boolean_or, constrain_boolean, constrain_to_constant},
++        constraint_helpers::{
++            add_constant_witness, compute_boolean_or, constrain_boolean, constrain_to_constant,
++        },
+         digits::{add_digital_decomposition, DigitalDecompositionWitnessesBuilder},
+         memory::{add_ram_checking, add_rom_checking, MemoryBlock, MemoryOperation},
+-        msm::{add_msm_with_curve, MsmLimbedOutputs},
++        msm::{
++            add_msm_with_curve, constrain_scalar_below_order,
++            curve::{Curve, Grumpkin},
++            multi_limb_arith::compute_is_zero,
++            MsmLimbedOutputs,
++        },
+         poseidon2::add_poseidon2_permutation,
+         range_check::add_range_checks,
+         sha256_compression::add_sha256_compression,
+@@ -12,7 +19,9 @@
+     },
+     acir::{
+         circuit::{
+-            opcodes::{BlackBoxFuncCall, BlockType, FunctionInput as ConstantOrACIRWitness},
++            opcodes::{
++                BlackBoxFuncCall, BlockType, FunctionInput as ConstantOrACIRWitness, MemOpKind,
++            },
+             Circuit, Opcode,
+         },
+         native_types::{Expression, Witness as NoirWitness},
+@@ -25,8 +34,9 @@
+         witness::{
+             ConstantOrR1CSWitness, ConstantTerm, SumTerm, WitnessBuilder, BINOP_ATOMIC_BITS,
+         },
+-        FieldElement, NoirElement, R1CS,
++        FieldElement, NoirElement,
+     },
++    provekit_common::R1CS,
+     std::{collections::BTreeMap, num::NonZeroU32, ops::Neg},
+ };
+ 
+@@ -132,7 +142,11 @@
+ /// witness indices, and the witness builders for solving.
+ pub fn noir_to_r1cs(
+     circuit: &Circuit<NoirElement>,
+-) -> Result<(R1CS, Vec<Option<NonZeroU32>>, Vec<WitnessBuilder>)> {
++) -> Result<(
++    R1CS,
++    Vec<Option<NonZeroU32>>,
++    Vec<WitnessBuilder>,
++)> {
+     let mut compiler = NoirToR1CSCompiler::new();
+     compiler.add_circuit(circuit)?;
+     Ok(compiler.finalize())
+@@ -175,7 +189,13 @@
+     }
+ 
+     /// Returns the R1CS and the witness map
+-    pub fn finalize(self) -> (R1CS, Vec<Option<NonZeroU32>>, Vec<WitnessBuilder>) {
++    pub fn finalize(
++        self,
++    ) -> (
++        R1CS,
++        Vec<Option<NonZeroU32>>,
++        Vec<WitnessBuilder>,
++    ) {
+         // Convert witness map to vector
+         let len = self
+             .acir_to_r1cs_witness_map
+@@ -289,6 +309,93 @@
+         sum
+     }
+ 
++    /// Flag whether the curve point `(x, y)` is the point at infinity, which
++    /// ACIR encodes as `(0, 0)`.
++    fn add_point_at_infinity_flag(
++        &mut self,
++        x: ConstantOrR1CSWitness,
++        y: ConstantOrR1CSWitness,
++    ) -> ConstantOrR1CSWitness {
++        match (x, y) {
++            (ConstantOrR1CSWitness::Constant(x), ConstantOrR1CSWitness::Constant(y)) => {
++                ConstantOrR1CSWitness::Constant(if x.is_zero() && y.is_zero() {
++                    FieldElement::one()
++                } else {
++                    FieldElement::zero()
++                })
++            }
++            (ConstantOrR1CSWitness::Constant(c), ConstantOrR1CSWitness::Witness(w))
++            | (ConstantOrR1CSWitness::Witness(w), ConstantOrR1CSWitness::Constant(c)) => {
++                if c.is_zero() {
++                    ConstantOrR1CSWitness::Witness(compute_is_zero(self, w))
++                } else {
++                    ConstantOrR1CSWitness::Constant(FieldElement::zero())
++                }
++            }
++            (ConstantOrR1CSWitness::Witness(x), ConstantOrR1CSWitness::Witness(y)) => {
++                ConstantOrR1CSWitness::Witness(self.add_witness_point_at_infinity_flag(x, y))
++            }
++        }
++    }
++
++    /// Flag whether the witness point `(x, y)` is the point at infinity.
++    fn add_witness_point_at_infinity_flag(&mut self, x: usize, y: usize) -> usize {
++        let x_is_zero = compute_is_zero(self, x);
++        let y_is_zero = compute_is_zero(self, y);
++        self.add_product(x_is_zero, y_is_zero)
++    }
++
++    /// Constrain the MSM scalar `lo + 2^128 * hi` to be a canonical Grumpkin
++    /// scalar whenever the opcode is active. `predicate` is `None` when the
++    /// opcode is unconditionally active.
++    fn constrain_msm_scalar_below_order(
++        &mut self,
++        lo: ConstantOrR1CSWitness,
++        hi: ConstantOrR1CSWitness,
++        predicate: Option<usize>,
++        range_checks: &mut BTreeMap<u32, Vec<usize>>,
++    ) -> Result<()> {
++        if let (ConstantOrR1CSWitness::Constant(lo), ConstantOrR1CSWitness::Constant(hi)) = (lo, hi)
++        {
++            let (lo, hi) = (lo.into_bigint().0, hi.into_bigint().0);
++            let scalar = [lo[0], lo[1], hi[0], hi[1]];
++            let canonical = lo[2..] == [0, 0]
++                && hi[2..] == [0, 0]
++                && scalar
++                    .iter()
++                    .rev()
++                    .lt(Grumpkin.curve_order_n().iter().rev());
++            if canonical {
++                return Ok(());
++            }
++            ensure!(
++                predicate.is_some(),
++                "MSM scalar constant is not a canonical Grumpkin scalar"
++            );
++        }
++        let lo = self.gate_by_predicate(lo, predicate);
++        let hi = self.gate_by_predicate(hi, predicate);
++        constrain_scalar_below_order(self, range_checks, lo, hi, &Grumpkin);
++        Ok(())
++    }
++
++    /// The witness `value * predicate`, or `value` itself when there is no
++    /// predicate.
++    fn gate_by_predicate(
++        &mut self,
++        value: ConstantOrR1CSWitness,
++        predicate: Option<usize>,
++    ) -> usize {
++        match (value, predicate) {
++            (ConstantOrR1CSWitness::Witness(w), None) => w,
++            (ConstantOrR1CSWitness::Witness(w), Some(p)) => self.add_product(w, p),
++            (ConstantOrR1CSWitness::Constant(c), None) => add_constant_witness(self, c),
++            (ConstantOrR1CSWitness::Constant(c), Some(p)) => {
++                self.add_sum(vec![SumTerm(Some(c), p)])
++            }
++        }
++    }
++
+     /// Add an ACIR assert zero constraint.
+     pub fn add_acir_assert_zero(&mut self, expr: &Expression<NoirElement>) {
+         // Create individual constraints for all the multiplication terms and collect
+@@ -486,7 +593,7 @@
+                     if *block_type != BlockType::Memory {
+                         panic!("MemoryInit block type must be Memory")
+                     }
+-                    let block_id = block_id.0 as usize;
++                    let block_id = block_id.as_u32() as usize;
+                     assert!(
+                         !memory_blocks.contains_key(&block_id),
+                         "Memory block {} already initialized",
+@@ -503,7 +610,7 @@
+                 }
+                 Opcode::MemoryOp { block_id, op } => {
+                     // Note: predicate field was removed from MemoryOp in ACIR beta.19.
+-                    let block_id = block_id.0 as usize;
++                    let block_id = block_id.as_u32() as usize;
+                     assert!(
+                         memory_blocks.contains_key(&block_id),
+                         "Memory block {} not initialized before read",
+@@ -511,21 +618,8 @@
+                     );
+                     let block = memory_blocks.get_mut(&block_id).unwrap();
+ 
+-                    // `op.index` is _always_ just a single ACIR witness, not a more complicated
+-                    // expression, and not a constant. See [here](https://discord.com/channels/1113924620781883405/1356865341065531446)
+-                    // Static reads are hard-wired into the circuit, or instead rendered as a
+-                    // dummy dynamic read by introducing a new witness constrained to have the value
+-                    // of the static address.
+-                    let addr = op.index.to_witness().map_or_else(
+-                        || {
+-                            unimplemented!(
+-                                "MemoryOp index must be a single witness, not a more general \
+-                                 Expression"
+-                            )
+-                        },
+-                        |acir_witness| self.fetch_r1cs_witness_index(acir_witness),
+-                    );
+-                    let op = if op.operation.is_zero() {
++                    let addr = self.fetch_r1cs_witness_index(op.index);
++                    let op = if op.operation == MemOpKind::Read {
+                         // Create a new (as yet unconstrained) witness `result_of_read` for the
+                         // result of the read; it will be constrained by later memory block
+                         // processing.
+@@ -534,12 +628,10 @@
+                         // At R1CS solving time, only need to map over the value of the
+                         // corresponding ACIR witness, whose value is already determined by the ACIR
+                         // solver.
+-                        let result_of_read =
+-                            self.fetch_r1cs_witness_index(op.value.to_witness().unwrap());
++                        let result_of_read = self.fetch_r1cs_witness_index(op.value);
+                         MemoryOperation::Load(addr, result_of_read)
+                     } else {
+-                        let new_value =
+-                            self.fetch_r1cs_witness_index(op.value.to_witness().unwrap());
++                        let new_value = self.fetch_r1cs_witness_index(op.value);
+                         MemoryOperation::Store(addr, new_value)
+                     };
+                     block.operations.push(op);
+@@ -642,20 +734,27 @@
+                         predicate,
+                         outputs,
+                     } => {
+-                        let mut point_wits: Vec<ConstantOrR1CSWitness> = points
+-                            .iter()
+-                            .map(|inp| self.fetch_constant_or_r1cs_witness(*inp))
+-                            .collect();
++                        ensure!(
++                            points.len() % 2 == 0 && scalars.len() == points.len(),
++                            "MSM takes [x, y] points with one (lo, hi) scalar each, got {} point \
++                             and {} scalar elements",
++                            points.len(),
++                            scalars.len()
++                        );
++                        // ACIR encodes the point at infinity as (0, 0); the MSM pipeline takes
++                        // [x, y, is_infinite] triples.
++                        let mut point_wits: Vec<ConstantOrR1CSWitness> =
++                            Vec::with_capacity(points.len() / 2 * 3);
++                        for point in points.chunks_exact(2) {
++                            let x = self.fetch_constant_or_r1cs_witness(point[0]);
++                            let y = self.fetch_constant_or_r1cs_witness(point[1]);
++                            let is_infinite = self.add_point_at_infinity_flag(x, y);
++                            point_wits.extend([x, y, is_infinite]);
++                        }
+                         let scalar_wits: Vec<ConstantOrR1CSWitness> = scalars
+                             .iter()
+                             .map(|inp| self.fetch_constant_or_r1cs_witness(*inp))
+                             .collect();
+-                        ensure!(
+-                            point_wits.len() % 3 == 0,
+-                            "MSM points must be encoded as [x, y, is_infinite] triples, got {} \
+-                             elements",
+-                            point_wits.len()
+-                        );
+                         // ## Conditional MSM: predicate field handling
+                         //
+                         // Noir's `flatten_cfg` pass lowers `if cond { multi_scalar_mul(...) }`
+@@ -664,22 +763,22 @@
+                         // of all enclosing branch conditions: `predicate = c1 * c2 * ...`.
+                         //
+                         // ACVM semantics: when predicate=0, the opcode must output the Grumpkin
+-                        // identity point (0, 0, is_infinite=1) regardless of the point/scalar
+-                        // inputs. When predicate=1 the MSM runs normally.
++                        // identity point (0, 0) regardless of the point/scalar inputs. When
++                        // predicate=1 the MSM runs normally.
+                         //
+                         // ### Case 1: constant predicate=0 (statically dead branch)
+                         //
+                         // The output is fully determined at compile time as the Grumpkin identity
+-                        // `(0, 0, 1)`, so the MSM pipeline is skipped entirely.
++                        // `(0, 0)`, so the MSM pipeline is skipped entirely.
+                         // `constrain_to_constant` pins each output witness
+-                        // to its identity value — 3 constraints total.
++                        // to its identity value — 2 constraints total.
+                         //
+                         // ### Case 2: witness predicate (runtime conditional)
+                         //
+                         // We hook into the existing `all_skipped` short-circuit already present
+                         // in the MSM pipeline (msm/pipeline.rs). That mechanism tracks whether
+                         // every input point has `is_skip = is_infinite OR scalar_is_zero`. When
+-                        // `all_skipped=1` the pipeline constrains the output to (0, 0, 1) and
++                        // `all_skipped=1` the pipeline constrains the output to (0, 0) and
+                         // the EC addition chain still produces a valid (trivial) witness.
+                         //
+                         // To activate it we rewrite each point's `is_infinite` flag before
+@@ -701,17 +800,15 @@
+                         // has no such mechanism. This is an inherent cost of R1CS for runtime
+                         // conditional operations.
+                         let predicate = self.fetch_constant_or_r1cs_witness(*predicate);
+-                        let (out_x, out_y, out_inf) = (
++                        let (out_x, out_y) = (
+                             self.fetch_r1cs_witness_index(outputs.0),
+                             self.fetch_r1cs_witness_index(outputs.1),
+-                            self.fetch_r1cs_witness_index(outputs.2),
+                         );
+                         match predicate {
+                             ConstantOrR1CSWitness::Constant(c) => {
+                                 if c.is_zero() {
+                                     constrain_to_constant(self, out_x, FieldElement::zero());
+                                     constrain_to_constant(self, out_y, FieldElement::zero());
+-                                    constrain_to_constant(self, out_inf, FieldElement::one());
+                                     continue;
+                                 } else if !c.is_one() {
+                                     bail!("MSM predicate constant must be 0 or 1, got {c:?}");
+@@ -725,17 +822,11 @@
+                                 ]);
+                                 for i in (2..point_wits.len()).step_by(3) {
+                                     point_wits[i] = match point_wits[i] {
+-                                        ConstantOrR1CSWitness::Constant(c) if c.is_one() => {
+-                                            ConstantOrR1CSWitness::Constant(FieldElement::one())
+-                                        }
+                                         ConstantOrR1CSWitness::Constant(c) if c.is_zero() => {
+                                             ConstantOrR1CSWitness::Witness(not_predicate)
+                                         }
+-                                        ConstantOrR1CSWitness::Constant(c) => {
+-                                            bail!(
+-                                                "MSM is_infinite input must be boolean (0 or 1), \
+-                                                 got {c:?}"
+-                                            );
++                                        ConstantOrR1CSWitness::Constant(_) => {
++                                            ConstantOrR1CSWitness::Constant(FieldElement::one())
+                                         }
+                                         ConstantOrR1CSWitness::Witness(inf_wit) => {
+                                             ConstantOrR1CSWitness::Witness(compute_boolean_or(
+@@ -748,6 +839,21 @@
+                                 }
+                             }
+                         }
++                        // ACVM rejects an active MSM whose scalars are not canonical Grumpkin
++                        // scalars, and its range optimizer drops RANGE opcodes on that basis.
++                        let active = match predicate {
++                            ConstantOrR1CSWitness::Constant(_) => None,
++                            ConstantOrR1CSWitness::Witness(predicate_wit) => Some(predicate_wit),
++                        };
++                        for scalar in scalar_wits.chunks_exact(2) {
++                            self.constrain_msm_scalar_below_order(
++                                scalar[0],
++                                scalar[1],
++                                active,
++                                &mut range_checks,
++                            )?;
++                        }
++                        let out_inf = self.add_witness_point_at_infinity_flag(out_x, out_y);
+                         msm_ops.push((point_wits, scalar_wits, (out_x, out_y, out_inf)));
+                     }
+                     _ => {
+@@ -885,12 +991,16 @@
+ mod tests {
+     use {
+         super::*,
+-        acir::circuit::{
+-            opcodes::{BlackBoxFuncCall, FunctionInput},
+-            PublicInputs as AcirPublicInputs,
++        acir::{
++            circuit::{
++                opcodes::{BlackBoxFuncCall, FunctionInput},
++                PublicInputs as AcirPublicInputs,
++            },
++            AcirField,
+         },
+         provekit_common::witness::WitnessBuilder,
+         std::collections::{BTreeSet, HashSet},
++        test_case::test_case,
+     };
+ 
+     /// Regression: public inputs absent from all opcodes must still get
+@@ -919,9 +1029,8 @@
+ 
+     #[test]
+     fn malformed_and_constant_is_rejected_with_operand_context() {
+-        let oversized = NoirElement::from_repr(FieldElement::from(1u64 << 40));
++        let oversized = NoirElement::from(1u128 << 40);
+         let circuit: Circuit<NoirElement> = Circuit {
+-            current_witness_index: 3,
+             opcodes: vec![Opcode::BlackBoxFuncCall(BlackBoxFuncCall::AND {
+                 lhs:      FunctionInput::Witness(NoirWitness(1)),
+                 rhs:      FunctionInput::Constant(oversized),
+@@ -940,7 +1049,7 @@
+ 
+     #[test]
+     fn malformed_sha256_hash_constant_is_rejected() {
+-        let oversized = NoirElement::from_repr(FieldElement::from(1u64 << 40));
++        let oversized = NoirElement::from(1u128 << 40);
+         let inputs = Box::new(std::array::from_fn(|i| {
+             FunctionInput::Witness(NoirWitness((i as u32) + 1))
+         }));
+@@ -953,7 +1062,6 @@
+         }));
+         let outputs = Box::new(std::array::from_fn(|i| NoirWitness((i as u32) + 25)));
+         let circuit: Circuit<NoirElement> = Circuit {
+-            current_witness_index: 32,
+             opcodes: vec![Opcode::BlackBoxFuncCall(
+                 BlackBoxFuncCall::Sha256Compression {
+                     inputs,
+@@ -970,4 +1078,101 @@
+             .to_string()
+             .contains("SHA256 hash constant exceeds 32 bits"));
+     }
++
++    /// Solves `circuit` from the given ACIR witness values, bypassing ACVM, and
++    /// reports whether the resulting witness satisfies every R1CS constraint.
++    fn r1cs_accepts(circuit: &Circuit<NoirElement>, acir_values: &[(u32, NoirElement)]) -> bool {
++        use {
++            acir::native_types::WitnessMap,
++            provekit_prover::solve_witness_vec,
++            provekit_common::{witness::LayerScheduler, TranscriptSponge},
++            whir::transcript::{codecs::Empty, DomainSeparator, ProverState},
++        };
++
++        let (r1cs, _, builders) = noir_to_r1cs(circuit).expect("circuit should compile");
++        let acir_map = WitnessMap::from(
++            acir_values
++                .iter()
++                .map(|&(w, v)| (NoirWitness(w), v))
++                .collect::<BTreeMap<_, _>>(),
++        );
++        let mut witness = vec![None; r1cs.num_witnesses()];
++        let ds = DomainSeparator::protocol(&()).instance(&Empty);
++        let mut transcript = ProverState::new(&ds, TranscriptSponge::default());
++        let layers = LayerScheduler::new(&builders).build_layers();
++        solve_witness_vec(&mut witness, layers, &acir_map, &mut transcript)
++            .expect("witness should solve");
++        let witness: Vec<FieldElement> = witness
++            .into_iter()
++            .map(|w| w.expect("every witness is solved"))
++            .collect();
++        let (a, b, c) = (
++            r1cs.a() * &witness[..],
++            r1cs.b() * &witness[..],
++            r1cs.c() * &witness[..],
++        );
++        a.iter().zip(&b).zip(&c).all(|((a, b), c)| *a * *b == *c)
++    }
++
++    const THREE: (&str, &str) = ("0x3", "0x0");
++    /// `n + 3` for the Grumpkin order `n`; it reaches the same point as `3`.
++    const ORDER_PLUS_THREE: (&str, &str) = (
++        "0x97816a916871ca8d3c208c16d87cfd4a",
++        "0x30644e72e131a029b85045b68181585d",
++    );
++    const THREE_G: (&str, &str) = (
++        "18660890509582237958343981571981920822503400000196279471655180441138020044621",
++        "8902249110305491597038405103722863701255802573786510474664632793109847672620",
++    );
++    const IDENTITY: (&str, &str) = ("0", "0");
++
++    /// Regression: ACVM rejects an active MSM whose scalar is at or above the
++    /// Grumpkin order, so the R1CS must too; an inactive MSM ignores its
++    /// scalars. `predicate` is `None` for a constant-one predicate, else the
++    /// value of a witness predicate.
++    #[test_case(THREE, None, THREE_G, true; "canonical scalar")]
++    #[test_case(ORDER_PLUS_THREE, None, THREE_G, false; "scalar above order")]
++    #[test_case(ORDER_PLUS_THREE, Some(true), THREE_G, false; "active witness predicate")]
++    #[test_case(ORDER_PLUS_THREE, Some(false), IDENTITY, true; "inactive witness predicate")]
++    fn msm_scalar_must_be_canonical_when_active(
++        scalar: (&str, &str),
++        predicate: Option<bool>,
++        output: (&str, &str),
++        accepted: bool,
++    ) {
++        let dec = |s: &str| NoirElement::try_from_str(s).expect("decimal field element");
++        let hex = |s: &str| NoirElement::from_hex(s).expect("hex field element");
++        let mut values = vec![
++            (1, hex(scalar.0)),
++            (2, hex(scalar.1)),
++            (3, dec(output.0)),
++            (4, dec(output.1)),
++        ];
++        let predicate = match predicate {
++            None => FunctionInput::Constant(NoirElement::one()),
++            Some(active) => {
++                values.push((5, NoirElement::from(u128::from(active))));
++                FunctionInput::Witness(NoirWitness(5))
++            }
++        };
++        let circuit = Circuit {
++            opcodes: vec![Opcode::BlackBoxFuncCall(BlackBoxFuncCall::MultiScalarMul {
++                points: vec![
++                    FunctionInput::Constant(NoirElement::one()),
++                    FunctionInput::Constant(dec(
++                        "17631683881184975370165255887551781615748388533673675138860",
++                    )),
++                ],
++                scalars: vec![
++                    FunctionInput::Witness(NoirWitness(1)),
++                    FunctionInput::Witness(NoirWitness(2)),
++                ],
++                predicate,
++                outputs: (NoirWitness(3), NoirWitness(4)),
++            })],
++            private_parameters: BTreeSet::from_iter((1..=5).map(NoirWitness)),
++            ..Default::default()
++        };
++        assert_eq!(r1cs_accepts(&circuit, &values), accepted);
++    }
+ }
+--- a/tooling/cli/src/cmd/circuit_stats/display.rs
++++ b/tooling/cli/src/cmd/circuit_stats/display.rs
+@@ -3,7 +3,8 @@
+ use {
+     super::{memory::describe_block_type, stats_collector::CircuitStats},
+     acir::{circuit::Circuit, FieldElement},
+-    provekit_common::{optimize::OptimizationStats, R1CS},
++    provekit_common::R1CS,
++    provekit_common::optimize::OptimizationStats,
+     provekit_r1cs_compiler::R1CSBreakdown,
+     std::collections::HashMap,
+ };
+@@ -16,7 +17,6 @@
+     println!("│  Private inputs:  {}", circuit.private_parameters.len());
+     println!("│  Public inputs:   {}", circuit.public_parameters.0.len());
+     println!("│  Return values:   {}", circuit.return_values.0.len());
+-    println!("│  ACIR witnesses:  {}", circuit.current_witness_index);
+     println!("└{}", SUBSECTION);
+ }
+ 
+@@ -201,7 +201,7 @@
+ 
+ pub(super) fn print_r1cs_breakdown(
+     stats: &CircuitStats,
+-    circuit: &Circuit<FieldElement>,
++    num_acir_witnesses: usize,
+     r1cs: &R1CS,
+     breakdown: &R1CSBreakdown,
+ ) {
+@@ -215,7 +215,7 @@
+         *combined_range_checks.entry(*bits).or_insert(0) += *count;
+     }
+ 
+-    let components = collect_r1cs_components(stats, circuit, breakdown);
++    let components = collect_r1cs_components(stats, num_acir_witnesses, breakdown);
+     for component in &components {
+         println!("{}", component);
+     }
+@@ -230,12 +230,12 @@
+ 
+ fn collect_r1cs_components(
+     stats: &CircuitStats,
+-    circuit: &Circuit<FieldElement>,
++    num_acir_witnesses: usize,
+     breakdown: &R1CSBreakdown,
+ ) -> Vec<String> {
+     let mut components = Vec::new();
+ 
+-    let base_witnesses = (circuit.current_witness_index as usize) + 1;
++    let base_witnesses = num_acir_witnesses + 1;
+     components.push(format!(
+         "Base witnesses:                      {:>8} witnesses  (ACIR + constant)",
+         base_witnesses
+--- a/tooling/cli/src/cmd/circuit_stats/memory.rs
++++ b/tooling/cli/src/cmd/circuit_stats/memory.rs
+@@ -4,7 +4,7 @@
+ //! computing R1CS constraint and witness costs.
+ 
+ use {
+-    acir::{circuit::opcodes::BlockType, native_types::Expression, FieldElement},
++    acir::{circuit::opcodes::BlockType, native_types::Witness},
+     std::collections::{HashMap, HashSet},
+ };
+ 
+@@ -15,7 +15,7 @@
+     pub initial_size:     usize,
+     pub reads:            usize,
+     pub writes:           usize,
+-    read_indices:         HashSet<String>,
++    read_indices:         HashSet<Witness>,
+     pub write_after_read: bool,
+ }
+ 
+@@ -25,15 +25,14 @@
+         self.initial_size = size;
+     }
+ 
+-    pub fn record_read(&mut self, index: &Expression<FieldElement>) {
++    pub fn record_read(&mut self, index: Witness) {
+         self.reads += 1;
+-        self.read_indices.insert(expression_key(index));
+-    }
+-
+-    pub fn record_write(&mut self, index: &Expression<FieldElement>) {
++        self.read_indices.insert(index);
++    }
++
++    pub fn record_write(&mut self, index: Witness) {
+         self.writes += 1;
+-        let key = expression_key(index);
+-        if self.read_indices.contains(&key) {
++        if self.read_indices.contains(&index) {
+             self.write_after_read = true;
+         }
+     }
+@@ -115,11 +114,11 @@
+             .record_init(block_type, init_len);
+     }
+ 
+-    pub fn record_read(&mut self, block_id: u32, index: &Expression<FieldElement>) {
++    pub fn record_read(&mut self, block_id: u32, index: Witness) {
+         self.blocks.entry(block_id).or_default().record_read(index);
+     }
+ 
+-    pub fn record_write(&mut self, block_id: u32, index: &Expression<FieldElement>) {
++    pub fn record_write(&mut self, block_id: u32, index: Witness) {
+         self.blocks.entry(block_id).or_default().record_write(index);
+     }
+ 
+@@ -191,11 +190,6 @@
+     pub blocks_with_write_after_read: Vec<u32>,
+ }
+ 
+-/// Helper to convert expressions to unique keys for tracking.
+-fn expression_key(expr: &Expression<FieldElement>) -> String {
+-    format!("{:?}", expr)
+-}
+-
+ /// Formats block type for display.
+ pub(super) fn describe_block_type(block_type: &BlockType) -> String {
+     match block_type {
+--- a/tooling/cli/src/cmd/circuit_stats/mod.rs
++++ b/tooling/cli/src/cmd/circuit_stats/mod.rs
+@@ -6,7 +6,7 @@
+ //! # Example
+ //!
+ //! ```sh
+-//! cargo run --release --bin provekit-cli circuit_stats ./target/basic.json
++//! cargo run --release --bin provekit-cli circuit-stats ./target/basic.json
+ //! ```
+ 
+ mod display;
+@@ -33,7 +33,7 @@
+ #[derive(FromArgs, PartialEq, Eq, Debug)]
+ #[argh(
+     subcommand,
+-    name = "circuit_stats",
++    name = "circuit-stats",
+     description = "analyze ACIR circuit statistics and R1CS complexity (Noir only, not supported \
+                    for Mavros)"
+ )]
+@@ -97,7 +97,8 @@
+     let acir_public_inputs_indices_set: HashSet<u32> =
+         circuit.public_inputs().indices().iter().cloned().collect();
+ 
+-    display::print_r1cs_breakdown(&stats, &circuit, &r1cs, &breakdown);
++    let num_acir_witnesses = witness_map.iter().flatten().count();
++    display::print_r1cs_breakdown(&stats, num_acir_witnesses, &r1cs, &breakdown);
+ 
+     // Run Gaussian elimination optimization and display results
+     let mut optimized_r1cs = r1cs.clone();
+--- a/tooling/cli/src/cmd/circuit_stats/stats_collector.rs
++++ b/tooling/cli/src/cmd/circuit_stats/stats_collector.rs
+@@ -7,10 +7,9 @@
+     super::memory::MemoryStats,
+     acir::{
+         circuit::{
+-            opcodes::{AcirFunctionId, BlackBoxFuncCall, FunctionInput},
++            opcodes::{AcirFunctionId, BlackBoxFuncCall, FunctionInput, MemOpKind},
+             Circuit, Opcode,
+         },
+-        native_types::Expression,
+         FieldElement,
+     },
+     std::collections::{HashMap, HashSet},
+@@ -105,21 +104,18 @@
+ 
+             Opcode::BlackBoxFuncCall(call) => self.process_blackbox_call(call),
+ 
+-            Opcode::MemoryOp { block_id, op } => {
+-                // Expression::zero() indicates read, Expression::one() indicates write
+-                if op.operation == Expression::zero() {
+-                    self.memory.record_read(block_id.0, &op.index);
+-                } else {
+-                    self.memory.record_write(block_id.0, &op.index);
+-                }
+-            }
++            Opcode::MemoryOp { block_id, op } => match op.operation {
++                MemOpKind::Read => self.memory.record_read(block_id.as_u32(), op.index),
++                MemOpKind::Write => self.memory.record_write(block_id.as_u32(), op.index),
++            },
+ 
+             Opcode::MemoryInit {
+                 block_id,
+                 init,
+                 block_type,
+             } => {
+-                self.memory.record_init(block_id.0, block_type, init.len());
++                self.memory
++                    .record_init(block_id.as_u32(), block_type, init.len());
+             }
+ 
+             Opcode::BrilligCall { id, .. } => {
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -156,7 +156,7 @@
+ # Version-anchored: acvm_blackbox_solver (noir beta.19) requires keccak = "0.2.0-rc.0"
+ # and calls keccak::f1600(), which was removed in keccak 0.2.0 stable. Pinning to
+ # the RC prevents `cargo update` from bumping acvm_blackbox_solver's keccak to stable.
+-keccak = "=0.2.0-rc.2"
++keccak = "=0.2.0"
+ xz2 = "0.1.7"
+ zerocopy = "0.8.25"
+ zeroize = "1.8.1"
+@@ -176,15 +176,15 @@
+ getrandom04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }
+ 
+ # Noir language dependencies
+-acir = { git = "https://github.com/noir-lang/noir", rev = "v1.0.0-beta.19" }
+-bn254_blackbox_solver = { git = "https://github.com/noir-lang/noir", rev = "v1.0.0-beta.19" }
+-nargo = { git = "https://github.com/noir-lang/noir", rev = "v1.0.0-beta.19" }
+-nargo_cli = { git = "https://github.com/noir-lang/noir", rev = "v1.0.0-beta.19" }
+-nargo_toml = { git = "https://github.com/noir-lang/noir", rev = "v1.0.0-beta.19" }
+-noir_artifact_cli = { git = "https://github.com/noir-lang/noir", rev = "v1.0.0-beta.19" }
+-noirc_abi = { git = "https://github.com/noir-lang/noir", rev = "v1.0.0-beta.19" }
+-noirc_artifacts = { git = "https://github.com/noir-lang/noir", rev = "v1.0.0-beta.19" }
+-noirc_driver = { git = "https://github.com/noir-lang/noir", rev = "v1.0.0-beta.19" }
++acir = { git = "https://github.com/noir-lang/noir", rev = "v1.0.0-beta.26" }
++bn254_blackbox_solver = { git = "https://github.com/noir-lang/noir", rev = "v1.0.0-beta.26" }
++nargo = { git = "https://github.com/noir-lang/noir", rev = "v1.0.0-beta.26" }
++nargo_cli = { git = "https://github.com/noir-lang/noir", rev = "v1.0.0-beta.26" }
++nargo_toml = { git = "https://github.com/noir-lang/noir", rev = "v1.0.0-beta.26" }
++noir_artifact_cli = { git = "https://github.com/noir-lang/noir", rev = "v1.0.0-beta.26" }
++noirc_abi = { git = "https://github.com/noir-lang/noir", rev = "v1.0.0-beta.26" }
++noirc_artifacts = { git = "https://github.com/noir-lang/noir", rev = "v1.0.0-beta.26" }
++noirc_driver = { git = "https://github.com/noir-lang/noir", rev = "v1.0.0-beta.26" }
+ 
+ # Cryptography and proof systems
+ ark-bn254 = { version = "0.5.0", default-features = false, features = [
+--- a/provekit/r1cs-compiler/Cargo.toml
++++ b/provekit/r1cs-compiler/Cargo.toml
+@@ -34,3 +34,7 @@
+ 
+ [lints]
+ workspace = true
++
++[dev-dependencies]
++provekit-prover.workspace = true
++test-case.workspace = true

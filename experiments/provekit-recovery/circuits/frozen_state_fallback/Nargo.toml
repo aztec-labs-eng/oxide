@@ -1,0 +1,3 @@
+[package]
+name = "frozen_state_fallback"
+type = "bin"

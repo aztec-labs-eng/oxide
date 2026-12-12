@@ -1,0 +1,12 @@
+{
+  "name": "oxide-provekit-recovery-spike",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@noir-lang/acvm_js": "1.0.0-beta.26",
+    "@noir-lang/noir_js": "1.0.0-beta.26",
+    "@noir-lang/noirc_abi": "1.0.0-beta.26",
+    "esbuild": "0.28.2",
+    "playwright": "1.65.0"
+  }
+}

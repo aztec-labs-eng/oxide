@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>ProveKit CPU WASM compatibility test</title>
+  <h1>ProveKit CPU WASM compatibility test</h1>
+  <p>Synthetic square circuit. This does not recover a note or authorize payment.</p>
+  <button id="run">Run local proof</button>
+  <pre id="status">Ready</pre>
+  <script type="module">
+    window.runSmoke = (configuration = {}) => new Promise(resolve => {
+      const start = performance.now();
+      const worker = new Worker('./smoke.worker.js', { type: 'module' });
+      const finish = result => {
+        clearTimeout(timeout);
+        worker.terminate();
+        const measured = { ...result, totalMS: performance.now() - start };
+        document.getElementById('status').textContent = JSON.stringify({ ...measured, proof: undefined }, null, 2);
+        resolve(measured);
+      };
+      const timeout = setTimeout(() => finish({ type: 'error', error: '300 second timeout' }), 300000);
+      worker.onmessage = ({ data }) => finish(data);
+      worker.onerror = event => finish({ type: 'error', error: event.message });
+      worker.postMessage(configuration);
+    });
+    document.getElementById('run').onclick = () => window.runSmoke();
+  </script>
+</html>

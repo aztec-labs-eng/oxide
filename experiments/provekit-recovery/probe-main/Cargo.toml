@@ -1,0 +1,12 @@
+[package]
+name = "oxide-provekit-main-compatibility"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+anyhow = "=1.0.102"
+provekit-common = { path = "../upstream/provekit/common" }
+provekit-r1cs-compiler = { path = "../upstream/provekit/r1cs-compiler" }

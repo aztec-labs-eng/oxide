@@ -1,0 +1,6 @@
+[package]
+name = "frozen_state_fallback_acir"
+type = "bin"
+authors = ["Oxide"]
+
+[dependencies]

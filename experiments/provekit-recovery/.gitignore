@@ -1,0 +1,16 @@
+/upstream/
+/upstream-v1/
+/upstream-mavros/
+/upstream-recursive/
+/artifacts/
+/cache/
+/node_modules/
+__pycache__/
+/probe/target/
+/probe-main/target/
+/smoke/target/
+/circuits/*/target/
+/circuits/*/mavros_debug/
+/results/*.json
+/results/*.log
+!/smoke/Prover.toml

@@ -1,0 +1,3 @@
+[package]
+name = "mavros_secp256k1"
+type = "bin"

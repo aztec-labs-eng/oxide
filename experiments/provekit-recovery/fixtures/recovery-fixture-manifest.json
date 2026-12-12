@@ -1,0 +1,270 @@
+{
+  "fallback.json": {
+    "sha256": "1e60cc2acb8623141726ed7e3c45fa37ae93f0947bb773c90eb0f09797323e2e",
+    "source": "experiments/gnark-recovery/fixtures/fallback.json",
+    "reference": null,
+    "purpose": "synthetic state-only test; creation evidence is absent",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "passkey.json": {
+    "sha256": "fd5ee7abc48354db7678290e54175e80e974d5587d7c414f34814312e0e12d23",
+    "source": "experiments/gnark-recovery/fixtures/passkey.json",
+    "reference": null,
+    "purpose": "synthetic state-only test; creation evidence is absent",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-ancestor-fallback.json": {
+    "sha256": "2fded243bf0b6b81210cf097d29d9461b14edeacc2fdd75bc8ed32fcdc79bdc3",
+    "source": "experiments/gnark-recovery/fixtures/recovery-ancestor-fallback.json",
+    "reference": {
+      "accepted": true,
+      "error": ""
+    },
+    "purpose": "synthetic funds; ancestor; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-ancestor-passkey.json": {
+    "sha256": "1955d2d97a6367ddfbd612da5332faaecf0f10ec6d428a9aa1993ce7af749799",
+    "source": "experiments/gnark-recovery/fixtures/recovery-ancestor-passkey.json",
+    "reference": {
+      "accepted": true,
+      "error": ""
+    },
+    "purpose": "synthetic funds; ancestor; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-bad-anchor-fallback.json": {
+    "sha256": "7d4ecda7146c09281a8de49f0ae5e8b858df0fcb409f379d27c21bc9354afa72",
+    "source": "experiments/gnark-recovery/fixtures/recovery-bad-anchor-fallback.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Membership witness verification failed for block hash 0x000000000000000000000000000000000000000000000000000000000000007b"
+    },
+    "purpose": "synthetic funds; bad-anchor; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-bad-anchor-passkey.json": {
+    "sha256": "761dba94615f9cc8c75b6e74aa3ff71bcb7acdc0cfaea1ff611fa7a001bbc61e",
+    "source": "experiments/gnark-recovery/fixtures/recovery-bad-anchor-passkey.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Membership witness verification failed for block hash 0x000000000000000000000000000000000000000000000000000000000000007b"
+    },
+    "purpose": "synthetic funds; bad-anchor; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-bad-signature-fallback.json": {
+    "sha256": "0d1e42cd7aae8d35d0974e5893c7578eeb368f8e8729412808a4c6dc1b93ad50",
+    "source": "experiments/gnark-recovery/fixtures/recovery-bad-signature-fallback.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Signature verification failed for note 0x24d174227f58165acb21acabf56e2850513d0c25b7e6917352e30462ded95fc5"
+    },
+    "purpose": "synthetic funds; bad-signature; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-bad-signature-passkey.json": {
+    "sha256": "c78417d1385c774c15ad6ce02d6a6be52e28e474bb723576d331f920ead0f8a5",
+    "source": "experiments/gnark-recovery/fixtures/recovery-bad-signature-passkey.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Signature verification failed for note 0x182e26344ee30c7313f232e8878c4f60b338e1c8862f038668bb69eaec0fc636"
+    },
+    "purpose": "synthetic funds; bad-signature; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-duplicate-metadata-fallback.json": {
+    "sha256": "b1503d44063fdcb710ce1220b15128e934f699bfe3ec6f9223f9e03db6e04e8e",
+    "source": "experiments/gnark-recovery/fixtures/recovery-duplicate-metadata-fallback.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Expected exactly one DA component tagged 0x127fb252d52500822400b9edda641f188d2d0a450d078b626d9303b24fe30cc7, found 2"
+    },
+    "purpose": "synthetic funds; duplicate-metadata; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-duplicate-metadata-passkey.json": {
+    "sha256": "e75cf160e25547ddaf0d7429aaf838894c159037d761aaec7004903f2afa3197",
+    "source": "experiments/gnark-recovery/fixtures/recovery-duplicate-metadata-passkey.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Expected exactly one DA component tagged 0x127fb252d52500822400b9edda641f188d2d0a450d078b626d9303b24fe30cc7, found 2"
+    },
+    "purpose": "synthetic funds; duplicate-metadata; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-duplicate-tee-fallback.json": {
+    "sha256": "762d5e15cb583677495c00b6b1859fa53a4869539b5abf3904f143e2f16984e8",
+    "source": "experiments/gnark-recovery/fixtures/recovery-duplicate-tee-fallback.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Siloed note hash 0x10a9690fe12433c0e65373d353fe29207ba68987838e34bcb8cadd73ea5afd2c not found once in tee notes"
+    },
+    "purpose": "synthetic funds; duplicate-tee; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-duplicate-tee-passkey.json": {
+    "sha256": "bc73f23738496ab53f66ab333845809a3df266e9d7252694af3289df7a051968",
+    "source": "experiments/gnark-recovery/fixtures/recovery-duplicate-tee-passkey.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Siloed note hash 0x1fd4b2f7276f780fe2e2d667b3967fc9f93217cdfb8d73ea0f32aa97ee939af1 not found once in tee notes"
+    },
+    "purpose": "synthetic funds; duplicate-tee; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-duplicate-unique-fallback.json": {
+    "sha256": "a78342225c85a45e8826e4791a25f69b875b962e9b2d15cd0baf7a39a5054877",
+    "source": "experiments/gnark-recovery/fixtures/recovery-duplicate-unique-fallback.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Multiple unique note hashes found for siloed note hash 0x1e5437feefe2ddd7ce50ee2263cc0f5618fce2d805bef51e3e261525493714cd"
+    },
+    "purpose": "synthetic funds; duplicate-unique; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-duplicate-unique-passkey.json": {
+    "sha256": "cbd3947bd4240b04be79813f03835c97f85a878c9f98b9f951cbbed3fd417fa4",
+    "source": "experiments/gnark-recovery/fixtures/recovery-duplicate-unique-passkey.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Multiple unique note hashes found for siloed note hash 0x299db82335a3608f77fea785bf7dc0317a6c1e182a8b7dc87b0b213fe31309da"
+    },
+    "purpose": "synthetic funds; duplicate-unique; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-fallback.json": {
+    "sha256": "2fb7e31eda7b77f10e8ca41a5bb95352811ffaf2f2c705971e2f9d6551a04718",
+    "source": "experiments/gnark-recovery/fixtures/recovery-fallback.json",
+    "reference": null,
+    "purpose": "synthetic funds; reference enclave accepted; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-limits-fallback.json": {
+    "sha256": "1eb461eec0c138ac2b0ce6c2fd009c04581b57e8ab8cea530802217fec523f29",
+    "source": "experiments/gnark-recovery/fixtures/recovery-limits-fallback.json",
+    "reference": {
+      "accepted": true,
+      "error": ""
+    },
+    "purpose": "synthetic funds; limits; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-limits-passkey.json": {
+    "sha256": "f96f709c7d0fb3a1ba5bf46fa35ecb3cb8bec5d9e35e8d75a6dc9f32493d499a",
+    "source": "experiments/gnark-recovery/fixtures/recovery-limits-passkey.json",
+    "reference": {
+      "accepted": true,
+      "error": ""
+    },
+    "purpose": "synthetic funds; limits; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-missing-metadata-fallback.json": {
+    "sha256": "b1249029ddfb229271951019721bf25f38b1d60269b611db5854a4353aadd8ad",
+    "source": "experiments/gnark-recovery/fixtures/recovery-missing-metadata-fallback.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Expected exactly one DA component tagged 0x127fb252d52500822400b9edda641f188d2d0a450d078b626d9303b24fe30cc7, found 0"
+    },
+    "purpose": "synthetic funds; missing-metadata; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-missing-metadata-passkey.json": {
+    "sha256": "f26ee5ed0613ffcb862adb2cc4d32202a12d6f9259f8d482f35a0dd37ed1d788",
+    "source": "experiments/gnark-recovery/fixtures/recovery-missing-metadata-passkey.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Expected exactly one DA component tagged 0x127fb252d52500822400b9edda641f188d2d0a450d078b626d9303b24fe30cc7, found 0"
+    },
+    "purpose": "synthetic funds; missing-metadata; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-missing-required-fallback.json": {
+    "sha256": "13e740f3a0a91c8a073bd7820f845b212aab5c99f615d39c02f6c682ed90be34",
+    "source": "experiments/gnark-recovery/fixtures/recovery-missing-required-fallback.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Required nullifier 0x000000000000000000000000000000000000000000000000000000000000270f not found in creation effects"
+    },
+    "purpose": "synthetic funds; missing-required; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-missing-required-passkey.json": {
+    "sha256": "752cd8499ff630b23a8c5095cbdce921122f24ba8d789ecbfda3b34e870165a8",
+    "source": "experiments/gnark-recovery/fixtures/recovery-missing-required-passkey.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Required nullifier 0x000000000000000000000000000000000000000000000000000000000000270f not found in creation effects"
+    },
+    "purpose": "synthetic funds; missing-required; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-missing-withdrawal-fallback.json": {
+    "sha256": "dcfeb1310ad937225d243294e9990cd312180bbee7e1ae8e070cae853d72756c",
+    "source": "experiments/gnark-recovery/fixtures/recovery-missing-withdrawal-fallback.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Attested withdrawal message hash 0x000000000000000000000000000000000000000000000000000000000000270f not found in creation tx l2ToL1Msgs"
+    },
+    "purpose": "synthetic funds; missing-withdrawal; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-missing-withdrawal-passkey.json": {
+    "sha256": "1d951630e5942c599dfcbb401c15923ceca417b7fbb43a57ad7c8838a0866496",
+    "source": "experiments/gnark-recovery/fixtures/recovery-missing-withdrawal-passkey.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Attested withdrawal message hash 0x000000000000000000000000000000000000000000000000000000000000270f not found in creation tx l2ToL1Msgs"
+    },
+    "purpose": "synthetic funds; missing-withdrawal; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-passkey.json": {
+    "sha256": "b882caedf9435ca10f361a8fb902e366f16a5825be4c2d967687cc0d133cd3e8",
+    "source": "experiments/gnark-recovery/fixtures/recovery-passkey.json",
+    "reference": null,
+    "purpose": "synthetic funds; reference enclave accepted; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-spent-fallback.json": {
+    "sha256": "91c076c8554e8f76d39c2ec2e6c47dd60d5a5c13e656bdfb36a8fbcc8a62e4fd",
+    "source": "experiments/gnark-recovery/fixtures/recovery-spent-fallback.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Low-nullifier witness 0x07627a6a3b41c8a9e18719f6c182f253add86b08373ddf1b6588c84403ec75fb is not below nullifier 0x07627a6a3b41c8a9e18719f6c182f253add86b08373ddf1b6588c84403ec75fb"
+    },
+    "purpose": "synthetic funds; spent; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-spent-passkey.json": {
+    "sha256": "7f58c312107983931cce581ae5a79e3cd23579ddfab0854c11fd8c439e015a9d",
+    "source": "experiments/gnark-recovery/fixtures/recovery-spent-passkey.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Low-nullifier witness 0x19ebef436e9f8c4ebe723005218d8f70993f3899c7ff5212b009a91f016cd637 is not below nullifier 0x19ebef436e9f8c4ebe723005218d8f70993f3899c7ff5212b009a91f016cd637"
+    },
+    "purpose": "synthetic funds; spent; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-unregistered-fallback.json": {
+    "sha256": "099031b29c7bee40407390a4a20ebcbfb560fc08e426c1f0a2d1568e508306c2",
+    "source": "experiments/gnark-recovery/fixtures/recovery-unregistered-fallback.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Membership witness verification failed for L1->L2 message 0x00da1633e1c4b09b0ed6130e1d0b05bc97f3220286ed74e136e8690f07211c7f"
+    },
+    "purpose": "synthetic funds; unregistered; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  },
+  "recovery-unregistered-passkey.json": {
+    "sha256": "a062c42fdebe087c7f0ecf2b5292e6568be0d8165c2607b4ab09f24e113cfe77",
+    "source": "experiments/gnark-recovery/fixtures/recovery-unregistered-passkey.json",
+    "reference": {
+      "accepted": false,
+      "error": "Error: Membership witness verification failed for L1->L2 message 0x00da1633e1c4b09b0ed6130e1d0b05bc97f3220286ed74e136e8690f07211c7f"
+    },
+    "purpose": "synthetic funds; unregistered; fresh finalization signature discarded",
+    "status": "reference_only_not_run_in_ProveKit"
+  }
+}

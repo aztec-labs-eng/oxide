@@ -1,0 +1,763 @@
+{
+  "schema": "oxide.provekit-recovery-spike.v2",
+  "recommendation": "Continue library-based recovery and compatible delegated wrapping. Defer further frontend optimization.",
+  "scope": "One-note fallback statement with historical creation evidence; small-proof wrapper service measured separately; no payment harness.",
+  "dependencies": {
+    "upstream": {
+      "repository": "https://github.com/worldfnd/ProveKit",
+      "commit": "a1354df03d6e40db0a22bbff81c74033cf694b43",
+      "rust_toolchain": "nightly-2026-03-04",
+      "files": {
+        "Cargo.toml": "8632afa56288b601a3327501bc0e4870feb370047f86872bab1dac67d929baeb",
+        "Cargo.lock": "b1ecb74a1d680bc6acca09a18db8cfeacafcacc225a688209c6933b9fdda0d65",
+        "rust-toolchain.toml": "2506204e4e837ad77a678b9e22b81b873e5b1eff40c47d6df0aeb7d00c51ac82",
+        "recursive-verifier/go.mod": "01d20cb3b0c47ba26ebdb38075d2bf42923b297e3fc73ecff7df6051fb37f824",
+        "recursive-verifier/go.sum": "c9519e6f98c3d289549fd77b4a45541f7bb6fb7bf4415ab773cf9c99198c7a5a"
+      },
+      "cargo_git_revisions": [
+        {
+          "name": "acir",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "acir_field",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "acvm",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "acvm_blackbox_solver",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "bn254_blackbox_solver",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "brillig",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "brillig_vm",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "fm",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "iter-extended",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "mavros-artifacts",
+          "source": "git+https://github.com/reilabs/mavros?rev=a4f2a3d7aa430a27238bef401f772bfb9b2d0d01#a4f2a3d7aa430a27238bef401f772bfb9b2d0d01"
+        },
+        {
+          "name": "mavros-limb-arith",
+          "source": "git+https://github.com/reilabs/mavros?rev=a4f2a3d7aa430a27238bef401f772bfb9b2d0d01#a4f2a3d7aa430a27238bef401f772bfb9b2d0d01"
+        },
+        {
+          "name": "mavros-opcode-gen",
+          "source": "git+https://github.com/reilabs/mavros?rev=a4f2a3d7aa430a27238bef401f772bfb9b2d0d01#a4f2a3d7aa430a27238bef401f772bfb9b2d0d01"
+        },
+        {
+          "name": "mavros-vm",
+          "source": "git+https://github.com/reilabs/mavros?rev=a4f2a3d7aa430a27238bef401f772bfb9b2d0d01#a4f2a3d7aa430a27238bef401f772bfb9b2d0d01"
+        },
+        {
+          "name": "msgpack_tagged",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "msgpack_tagged_derive",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "nargo",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "nargo_cli",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "nargo_doc",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "nargo_expand",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "nargo_fmt",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "nargo_toml",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noir-bignum-paramgen",
+          "source": "git+https://github.com/noir-lang/noir-bignum-paramgen?rev=e5cfb26ce4330bd95557b962440fbb20aec763e5#e5cfb26ce4330bd95557b962440fbb20aec763e5"
+        },
+        {
+          "name": "noir_artifact_cli",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noir_ast_fuzzer",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noir_debugger",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noir_greybox_fuzzer",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noir_lsp",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_abi",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_arena",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_artifacts",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_artifacts_info",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_driver",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_errors",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_evaluator",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_frontend",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_printable_type",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "noirc_span",
+          "source": "git+https://github.com/noir-lang/noir?rev=v1.0.0-beta.26#40d6574f851d926f93e0c3a271bac3e6e82ac905"
+        },
+        {
+          "name": "whir",
+          "source": "git+https://github.com/worldfnd/whir.git?rev=d2b16529d0a4fad4f53d088281e9062898d35f5b#d2b16529d0a4fad4f53d088281e9062898d35f5b"
+        }
+      ],
+      "node_version": "24.15.0",
+      "wasm_bindgen_cli": "0.2.113",
+      "go_toolchain": "1.26.8",
+      "rustc": "1.96.0-nightly (d9563937f 2026-03-03)",
+      "build_profile": "release-fast"
+    },
+    "upstream-v1": {
+      "repository": "https://github.com/worldfnd/ProveKit",
+      "commit": "b70237803e8f381083120e76aee5f7f891793b0b",
+      "rust_toolchain": "nightly-2026-03-04",
+      "files": {
+        "Cargo.toml": "eaff6766c86a923125ceecc83371c966f87b532f6640ae607aaa08b2b9f557e8",
+        "Cargo.lock": "3f4d8e0162ab43da125d3ef05ca73646f3654f9728eebd631e3cdc4e01faad24",
+        "rust-toolchain.toml": "c96b7f920714c1422853a726f6fb6a211d36a975366392601422751c39b18139",
+        "recursive-verifier/go.mod": "c2b65b17e18b7ff2d50b5108a6db86017ac67ab670611581ebddc7bc64d4728c",
+        "recursive-verifier/go.sum": "f7c8ba38457bf8e37e36f1562fed2cb301537911e28845abe44c08adb133da86"
+      },
+      "cargo_git_revisions": [],
+      "node_version": "24.15.0",
+      "wasm_bindgen_cli": "0.2.113",
+      "go_toolchain": "1.26.8",
+      "rustc": "1.96.0-nightly (d9563937f 2026-03-03)",
+      "build_profile": "release-fast"
+    },
+    "upstream-mavros": {
+      "repository": "https://github.com/reilabs/mavros",
+      "commit": "a4f2a3d7aa430a27238bef401f772bfb9b2d0d01",
+      "rust_toolchain": "1.96.0",
+      "llvm_version": "22.1.4",
+      "noir_revision": "59467ac7c66cc27dcf70edc22a9d8b655a9fdf76",
+      "files": {
+        "Cargo.toml": "4415375646804001fa0db6e6246346c5356a8047f7aa0c22714258e6d5c92939",
+        "Cargo.lock": "e2c0b11a9fb132113982546bf24acc6364772fd8b9e37ecea5acd7b0af776659",
+        "compiler/Cargo.toml": "368ef530873e7951769a977a8cdc27aad2df166628f95ce0c1780fe9fade5803"
+      }
+    },
+    "upstream-recursive": {
+      "repository": "https://github.com/worldfnd/ProveKit",
+      "commit": "98cc5cf1a6ee42ce53c5373cbc1f166a8f4251b6",
+      "rust_toolchain": "nightly-2026-03-04",
+      "files": {
+        "Cargo.toml": "3bda466a20e427c20d826bc6b87f575870b69d245d6f676a3215fbf0f299d60c",
+        "Cargo.lock": "f29fe729fd1a2e402d93ecd76328f34f647c81b2f41f08d8129e3a2f13f744d7",
+        "rust-toolchain.toml": "2506204e4e837ad77a678b9e22b81b873e5b1eff40c47d6df0aeb7d00c51ac82",
+        "recursive-verifier/go.mod": "01d20cb3b0c47ba26ebdb38075d2bf42923b297e3fc73ecff7df6051fb37f824",
+        "recursive-verifier/go.sum": "c9519e6f98c3d289549fd77b4a45541f7bb6fb7bf4415ab773cf9c99198c7a5a"
+      }
+    }
+  },
+  "noir_libraries": {
+    "zkpassport/noir-ecdsa": {
+      "tag": "v0.5.0",
+      "commit": "94ab77ed0cdc99309115fae383eb011af2bd0f48",
+      "manifest_sha256": "a41007ec7aabcee73b65413983253bc947052f8f38e77fcdc89e07bbf716694e"
+    },
+    "zkpassport/noir_bigcurve": {
+      "tag": "v0.14.0-2",
+      "commit": "42c995b5652463ba22c8e2205298f99af057254b",
+      "manifest_sha256": "00556cb11777b56e6378c92cde9fc291908b49b0bb28e66c74a4fcf0ed361044"
+    },
+    "zkpassport/noir-bignum": {
+      "tag": "v0.10.0-2",
+      "commit": "a5fe5b5676e2b2589199160705a588ba779a1eb5",
+      "manifest_sha256": "5bf861735de8ff3a6be84f7f5b7c69117381ea643d2a65fd47bb3246eb3e3be7"
+    },
+    "noir-lang/poseidon": {
+      "tag": "v0.3.0",
+      "commit": "0880c371e88e583d39515fd3f877538657ac41eb",
+      "manifest_sha256": "551d27ec7bf58e6e40896ee424210ac0f3724b29c05068cf34fef3ea8ca1b57a"
+    },
+    "noir-lang/sha256": {
+      "tag": "v0.3.0",
+      "commit": "9442e5b6856f98b2ec029882d7e90199ecff91ba",
+      "manifest_sha256": "b74e83c6dd7560e15a7c7fb5352f1a64d81e44d0981f4281115e510e3efe550f"
+    }
+  },
+  "toolchains": {
+    "nargo_beta19": {
+      "url": "https://github.com/noir-lang/noir/releases/download/v1.0.0-beta.19/nargo-aarch64-apple-darwin.tar.gz",
+      "sha256": "3d02143efcc06a5c991f69bb6bb770e639230549d64f35ed13defb44420b7a75"
+    },
+    "openssl": "4.1.0 23 Oct 2026",
+    "execution": "native CPU unless browser result explicitly identified",
+    "comparison_threads": "upstream default Rayon thread count; no thread override",
+    "mavros_rust": "1.96.0",
+    "mavros_llvm": "22.1.4",
+    "go": "1.26.8",
+    "browser": "157.0.8103.52",
+    "os": "macOS 15.7.4 arm64",
+    "cpu": "Apple M4 Pro",
+    "logical_cpus": 14,
+    "installed_ram_bytes": 51539607552
+  },
+  "acceptance": {
+    "fallback_inner_proof_native": "pass",
+    "fallback_inner_proof_desktop_cpu_wasm": "pass",
+    "fallback_fixture_checks": true,
+    "full_passkey_recovery": "not implemented",
+    "smoke_groth16_wrapper": "pass",
+    "wrapper_boundary_checks": true,
+    "exact_recovery_proof_wrapped": "not implemented: incompatible pinned protocol revisions",
+    "physical_mobile_time": "unverified",
+    "physical_mobile_attributable_memory": "unverified",
+    "dual_payment_harness": "out of revised scope",
+    "production_deployment": false
+  },
+  "recovery": {
+    "capacity": 1,
+    "occupancy": 1,
+    "public_input_fields": 28,
+    "r1cs_constraints": 620181,
+    "real_witnesses": 811574,
+    "witness_mode": "zk",
+    "hash": "skyscraper",
+    "registry_constant": "7",
+    "creation_evidence_bounds": {
+      "note_hashes": 64,
+      "nullifiers": 64,
+      "withdrawals": 8,
+      "logs": 64,
+      "log_fields": 16,
+      "packed_log_slots": 1088,
+      "transaction_path_depth": 13
+    },
+    "native_prove": {
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T13:21:25.126327+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "prove",
+        "-p",
+        "artifacts/recovery-fallback.pkp",
+        "-i",
+        "artifacts/recovery-fallback-input.toml",
+        "-o",
+        "artifacts/recovery-fallback-proof.json"
+      ],
+      "cwd": "$REPO/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 3162.772208917886,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 5.753228,
+      "child_system_cpu_seconds": 0.683014,
+      "child_maxrss_os_value": 1470332928,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "74d56b8d0ef4b0d0563839fa58d988e131e98e2afe2a3655710321974acbbbef"
+    },
+    "native_verify": {
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T13:21:58.700370+00:00",
+      "command": [
+        "upstream/target/release-fast/provekit-cli",
+        "verify",
+        "-v",
+        "artifacts/recovery-fallback.pkv",
+        "--proof",
+        "artifacts/recovery-fallback-proof.json"
+      ],
+      "cwd": "$REPO/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 430.5147500708699,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 0.862217,
+      "child_system_cpu_seconds": 0.259809,
+      "child_maxrss_os_value": 677593088,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "e6da1bc5046939fd500063763c0fd256a25fb9719f8be0cebfb0779d643df24f"
+    },
+    "browser_runs": [
+      {
+        "type": "result",
+        "stages": {
+          "runtimeMS": 21.044999837875366,
+          "artifactMS": 19.619999885559082,
+          "keyDecodeMS": 2147.2750000953674,
+          "witnessMS": 1261.2000000476837,
+          "proveMS": 9302.990000009537,
+          "verifyMS": 1125.4349999427795
+        },
+        "constraints": 620181,
+        "witnesses": 811574,
+        "negatives": {
+          "alteredClaimRejected": true,
+          "truncatedProofRejected": true,
+          "malformedProofRejected": true
+        },
+        "totalMS": 14470.430000066757,
+        "proofBytes": 696175,
+        "proofSHA256": "e0ca0cccb0c6e56c2026e063a12c5782e994ebe20f2f1a0097ab83b36d35dc18",
+        "cache": "fresh browser context over localhost"
+      },
+      {
+        "type": "result",
+        "stages": {
+          "runtimeMS": 18.730000019073486,
+          "artifactMS": 22.774999856948853,
+          "keyDecodeMS": 1803.9199998378754,
+          "witnessMS": 1221.2000000476837,
+          "proveMS": 9390.164999961853,
+          "verifyMS": 1132.125
+        },
+        "constraints": 620181,
+        "witnesses": 811574,
+        "negatives": {
+          "alteredClaimRejected": true,
+          "truncatedProofRejected": true,
+          "malformedProofRejected": true
+        },
+        "totalMS": 14196.93499994278,
+        "proofBytes": 695535,
+        "proofSHA256": "3d1d93516ad18d46d11f92b20fbd349dd68b4ff1d7272d08361a0d7e84ff0f92",
+        "cache": "same-page HTTP cache eligible; new worker"
+      },
+      {
+        "type": "result",
+        "stages": {
+          "runtimeMS": 18.480000019073486,
+          "artifactMS": 23.62999987602234,
+          "keyDecodeMS": 1837.4550001621246,
+          "witnessMS": 1256.4800000190735,
+          "proveMS": 9341.420000076294,
+          "verifyMS": 1126.8250000476837
+        },
+        "constraints": 620181,
+        "witnesses": 811574,
+        "negatives": {
+          "alteredClaimRejected": true,
+          "truncatedProofRejected": true,
+          "malformedProofRejected": true
+        },
+        "totalMS": 14205.72000002861,
+        "proofBytes": 695703,
+        "proofSHA256": "2b6e4b71cb007c9f02947a49420cde6a8407c070dd58c86945b5047f0d347c3e",
+        "cache": "same-page HTTP cache eligible; new worker"
+      },
+      {
+        "type": "result",
+        "stages": {
+          "runtimeMS": 14.72000002861023,
+          "artifactMS": 18.84499979019165,
+          "keyDecodeMS": 1806.6749999523163,
+          "witnessMS": 1240.3300001621246,
+          "proveMS": 9322.19000005722,
+          "verifyMS": 1135.539999961853
+        },
+        "constraints": 620181,
+        "witnesses": 811574,
+        "negatives": {
+          "alteredClaimRejected": true,
+          "truncatedProofRejected": true,
+          "malformedProofRejected": true
+        },
+        "totalMS": 14137.27999997139,
+        "proofBytes": 695407,
+        "proofSHA256": "825756dcfba855632b0d11b101191665b18608e740b9b5e9140585a8d4eac2ed",
+        "cache": "same-page HTTP cache eligible; new worker"
+      },
+      {
+        "type": "result",
+        "stages": {
+          "runtimeMS": 16.005000114440918,
+          "artifactMS": 21.09999990463257,
+          "keyDecodeMS": 1807.5950000286102,
+          "witnessMS": 1241.164999961853,
+          "proveMS": 9355.014999866486,
+          "verifyMS": 1135.1500000953674
+        },
+        "constraints": 620181,
+        "witnesses": 811574,
+        "negatives": {
+          "alteredClaimRejected": true,
+          "truncatedProofRejected": true,
+          "malformedProofRejected": true
+        },
+        "totalMS": 14176.234999895096,
+        "proofBytes": 695407,
+        "proofSHA256": "d0e232797a57dbc8b0abc85804759f5fffbc18b14d92154f4ed7e0ecc49c1fc8",
+        "cache": "same-page HTTP cache eligible; new worker"
+      }
+    ],
+    "browser_native_cross_verify": true,
+    "artifacts": [
+      {
+        "path": "artifacts/recovery-fallback.pkp",
+        "bytes": 6882805,
+        "sha256": "9af57fd4b4c345ce382170f967d9ee98f0d63fb66b40f25d1596fdf6018083db"
+      },
+      {
+        "path": "artifacts/recovery-fallback.pkv",
+        "bytes": 8031266,
+        "sha256": "6a0a03c7b9e0cba1fa67b01a088d6ac990dc3c5a986cb22ec20018063ce946aa"
+      },
+      {
+        "path": "artifacts/recovery-fallback-proof.json",
+        "bytes": 697366,
+        "sha256": "81c61867c7f640b1d3c0eb93ab642358d1b2eb491f10e7b4948f0471647e6427"
+      }
+    ],
+    "source": [
+      {
+        "path": "circuits/recovery_fallback/src/main.nr",
+        "bytes": 9922,
+        "sha256": "cf1602d51923b30f4ff1d258c531b9f654d2ab99ae41b9dc7d59d3434e0cad4a"
+      },
+      {
+        "path": "circuits/recovery_fallback/src/state.nr",
+        "bytes": 4957,
+        "sha256": "bddcb814ebf8956853e3e22cc2a495c77c1fe02b9d5822c8259f5f675211fbcc"
+      }
+    ]
+  },
+  "wrapper": {
+    "inner_statement": "synthetic square, one public field",
+    "capacity": null,
+    "occupancy": null,
+    "recursive_r1cs_constraints": 8968881,
+    "setup_run": {
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:43:24.188401+00:00",
+      "command": [
+        "artifacts/wrap-recursive",
+        "--config",
+        "artifacts/recursive-params.json",
+        "--r1cs",
+        "artifacts/recursive-r1cs.json",
+        "--saveKeys",
+        "artifacts/recursive-smoke-keys"
+      ],
+      "cwd": "$REPO/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 793905.7084999513,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 5229.56966,
+      "child_system_cpu_seconds": 102.531762,
+      "child_maxrss_os_value": 21387739136,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "f1a3d37c28979d5d32971a6c174f47a2444c98af10fcf2869eb0c517fe62ff3d"
+    },
+    "saved_key_cli_run": {
+      "schema": "oxide.provekit-command.v1",
+      "timestamp_utc": "2026-11-12T03:49:02.138898+00:00",
+      "command": [
+        "python3",
+        "wrapper-service.py",
+        "wrap",
+        "--manifest",
+        "artifacts/wrapper-smoke-manifest.json",
+        "--request",
+        "artifacts/wrapper-smoke-request.json",
+        "--output",
+        "artifacts/wrapper-smoke-response.json"
+      ],
+      "cwd": "$REPO/experiments/provekit-recovery",
+      "platform": "macOS-15.7.4-arm64-arm-64bit-Mach-O",
+      "elapsed_ms": 227478.4242499154,
+      "exit_code": 0,
+      "child_user_cpu_seconds": 1996.971467,
+      "child_system_cpu_seconds": 37.167679,
+      "child_maxrss_os_value": 21287583744,
+      "maxrss_unit": "bytes",
+      "memory_scope": "OS child process high-water mark; not total page or worker attributable RAM",
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "http_checks": {
+      "scope": "native smoke wrapper; not wrapped recovery",
+      "all_passed": true,
+      "checks": [
+        {
+          "name": "local-valid-wrapper",
+          "passed": true
+        },
+        {
+          "name": "unknown-circuit",
+          "passed": true,
+          "http_status": 400
+        },
+        {
+          "name": "mismatched-claim",
+          "passed": true,
+          "http_status": 400
+        },
+        {
+          "name": "witness-upload",
+          "passed": true,
+          "http_status": 400
+        },
+        {
+          "name": "caller-artifact-url",
+          "passed": true,
+          "http_status": 400
+        },
+        {
+          "name": "bad-proof-fields",
+          "passed": true,
+          "http_status": 400
+        },
+        {
+          "name": "duplicate-json-keys",
+          "passed": true
+        },
+        {
+          "name": "wrong-wrapper-key-pin",
+          "passed": true
+        },
+        {
+          "name": "malformed-response",
+          "passed": true
+        },
+        {
+          "name": "substituted-response-claim",
+          "passed": true
+        },
+        {
+          "name": "corrupt-groth16-proof",
+          "passed": true
+        },
+        {
+          "name": "service-unavailable",
+          "passed": true
+        },
+        {
+          "name": "http-second-proof-same-key",
+          "passed": true,
+          "elapsed_ms": 227475.38812481798,
+          "request_bytes": 1500984,
+          "response_bytes": 371,
+          "public_claim_fields": 1,
+          "top_level_request_fields": [
+            "circuit_id",
+            "proof",
+            "public_claim"
+          ]
+        }
+      ]
+    },
+    "dev_setup": true,
+    "proof_bytes": 196,
+    "response_bytes": 371,
+    "key_loading_ms": null,
+    "steady_state_resident_proving_ms": null,
+    "concurrency_tested": 1,
+    "groth16_prover_log_ms": 18063.977542,
+    "groth16_verifier_log_ms": 1.525167,
+    "solidity_gas": null
+  },
+  "primitives": [
+    {
+      "name": "library-p256",
+      "prove": {
+        "samples": 5,
+        "median_ms": 771.9528751913458,
+        "max_process_rss_bytes": 422789120
+      },
+      "verify": {
+        "samples": 5,
+        "median_ms": 257.8428329434246,
+        "max_process_rss_bytes": 123617280
+      },
+      "artifacts": [
+        {
+          "path": "artifacts/library-p256.pkp",
+          "bytes": 856397,
+          "sha256": "d544e09922a57e87f43112bde8206bc58711fdbdcb192d1b2925962adbfb5b46"
+        },
+        {
+          "path": "artifacts/library-p256.pkv",
+          "bytes": 1484281,
+          "sha256": "2ed55786946ab718dfa13f56bd5dfe8daa5253ff18b9b8607cbb3408992c9a86"
+        },
+        {
+          "path": "artifacts/library-p256-proof.json",
+          "bytes": 671330,
+          "sha256": "b33e5f567715eb26b62579c39763fae51b5317128746a340da77a50c47e23122"
+        }
+      ]
+    },
+    {
+      "name": "mavros-p256-public",
+      "prove": {
+        "samples": 5,
+        "median_ms": 604.442791081965,
+        "max_process_rss_bytes": 623951872
+      },
+      "verify": {
+        "samples": 5,
+        "median_ms": 295.74312502518296,
+        "max_process_rss_bytes": 221265920
+      },
+      "artifacts": [
+        {
+          "path": "artifacts/mavros-p256-public.pkp",
+          "bytes": 70909,
+          "sha256": "ab1fa62d24806d62a66a5d2d8deda0a60b29b52fab1386f283367cfcd158e682"
+        },
+        {
+          "path": "artifacts/mavros-p256-public.pkv",
+          "bytes": 4282060,
+          "sha256": "aba2bbbf21dddcd0940fcd051cc4d55d760e4862959b542f4dbb0b7acfd84579"
+        },
+        {
+          "path": "artifacts/mavros-p256-public-proof.json",
+          "bytes": 698806,
+          "sha256": "ba162da1bca139e74d3e68c62f0b6bec69498ca295a6ca9b9e2d37b534f55010"
+        }
+      ]
+    },
+    {
+      "name": "library-k1",
+      "prove": {
+        "samples": 5,
+        "median_ms": 725.7445419672877,
+        "max_process_rss_bytes": 414269440
+      },
+      "verify": {
+        "samples": 5,
+        "median_ms": 259.4065840821713,
+        "max_process_rss_bytes": 124239872
+      },
+      "artifacts": [
+        {
+          "path": "artifacts/library-k1.pkp",
+          "bytes": 842149,
+          "sha256": "fb69949c677ea1980d47628aada419f1cb2fe94ce626af2db55880f306fa94ac"
+        },
+        {
+          "path": "artifacts/library-k1.pkv",
+          "bytes": 1483451,
+          "sha256": "457845d41d13193bbd8a1cb9bb8ac26bfc17a256c854e97fdc0c7eed36e5d1b1"
+        },
+        {
+          "path": "artifacts/library-k1-proof.json",
+          "bytes": 671670,
+          "sha256": "a87af0587d018249e93f1e86e5b9aa8afee78789b9444c5cb5b8d085c3b4e5e5"
+        }
+      ]
+    },
+    {
+      "name": "mavros-k1-public",
+      "prove": {
+        "samples": 5,
+        "median_ms": 595.545208081603,
+        "max_process_rss_bytes": 616775680
+      },
+      "verify": {
+        "samples": 5,
+        "median_ms": 298.58970805071294,
+        "max_process_rss_bytes": 213204992
+      },
+      "artifacts": [
+        {
+          "path": "artifacts/mavros-k1-public.pkp",
+          "bytes": 70965,
+          "sha256": "16c7fea7a9bf8f0f283fcf7ca719672c68f2bd7c6d984c214dde3a4a0fcfb854"
+        },
+        {
+          "path": "artifacts/mavros-k1-public.pkv",
+          "bytes": 4296633,
+          "sha256": "3a0dd7d8a1b97ba41b6db1e7d70760a480a5e0c46f4f867458c8b46d8e3ec9da"
+        },
+        {
+          "path": "artifacts/mavros-k1-public-proof.json",
+          "bytes": 699618,
+          "sha256": "25e793747a9f7d8241ff963ffbd0da8805dcf8b9523225f27665c39b2f416682"
+        }
+      ]
+    }
+  ],
+  "validation": {
+    "recovery_checks": 42,
+    "mavros_state_checks": 44,
+    "ecdsa_checks": 80,
+    "wrapper_checks": 13,
+    "repository": "See results/final-validation.json"
+  },
+  "failures_preserved": [
+    "results/initial-summary.json",
+    "results/recovery-checks-initial.json",
+    "results/mavros-checks-initial.json",
+    "INITIAL_REPORT.md",
+    "COMPATIBILITY.md"
+  ],
+  "measurement_limits": [
+    "Native CLI process RSS is not total attributable page/worker RAM.",
+    "No physical iPhone 13 or Pixel 6 runs.",
+    "Later browser runs are same-page HTTP-cache eligible, not a controlled WAN benchmark.",
+    "Do not add the new recovery and old wrapper timings into an end-to-end claim.",
+    "R1CS constraints and BB gates are not equivalent units.",
+    "No capacities 5 or 20, passkey recovery, Solidity gas, or wrapper aggregation measurement."
+  ]
+}
