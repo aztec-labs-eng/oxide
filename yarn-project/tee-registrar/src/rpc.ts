@@ -5,7 +5,7 @@ import {
   encodeEncryptedRequest,
   encodeRequest,
 } from '@oxide/oxide-lib/codec.js';
-import { P256PublicKey, sealRequest } from '@oxide/oxide-lib/encryption.js';
+import { sealRequest } from '@oxide/oxide-lib/encryption.js';
 import { FrameReader, frame } from '@oxide/oxide-lib/framing.js';
 
 const MAX_PROBE_BYTES = 1024 * 1024;
@@ -43,26 +43,28 @@ export async function fetchBootAttestation(url: string): Promise<AttestationData
   return decodeResponse('getAttestation', await postFrame(url, encodeRequest('getAttestation', undefined)));
 }
 
-/** A fresh HPKE context and authenticated response prove possession of the attested P-256 key. */
+/** A fresh HPKE context and authenticated response prove possession of the attested encryption key. */
 export async function probeSealedAttestation(
   url: string,
   expected: AttestationData,
   teeAddress?: string,
 ): Promise<void> {
-  const key = P256PublicKey.fromCoordinates({
-    x: expected.userData.encPubKeyX,
-    y: expected.userData.encPubKeyY,
-  });
-  const sealed = await sealRequest(key, Buffer.from(encodeRequest('getAttestation', undefined)));
+  const sealed = await sealRequest(
+    expected.userData.encryptionPublicKey,
+    Buffer.from(encodeRequest('getAttestation', undefined)),
+  );
   const outer = await decodeResponseEnvelope(
     await postFrame(url, encodeEncryptedRequest(sealed.wirePayload), teeAddress),
   );
   if (outer.kind !== 'encrypted') throw new Error('host did not return an HPKE-sealed response');
   const inner = (await sealed.openResponse(outer.ciphertext)).toString('utf8');
   const current = await decodeResponse('getAttestation', inner);
-  for (const field of ['publicKeyX', 'publicKeyY', 'encPubKeyX', 'encPubKeyY'] as const) {
+  for (const field of ['publicKeyX', 'publicKeyY'] as const) {
     if (!current.userData[field].equals(expected.userData[field])) {
       throw new Error(`sealed probe returned a different ${field}`);
     }
+  }
+  if (!current.userData.encryptionPublicKey.equals(expected.userData.encryptionPublicKey)) {
+    throw new Error('sealed probe returned a different encryptionPublicKey');
   }
 }

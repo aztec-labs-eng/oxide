@@ -43,7 +43,7 @@ const NitroValidatorAbi = parseAbi([
   'function verifiedAttestationLeaf(bytes32) view returns (bytes32)',
 ]);
 const TeeAddedEvent = parseAbiItem(
-  'event TEEAdded(address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)',
+  'event TEEAdded(address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 encKeyHash, bytes32 messageKey, uint256 index)',
 );
 const ZERO32 = `0x${'00'.repeat(32)}`;
 
@@ -142,19 +142,13 @@ export class TeeRegistryAdapter implements RegistryPort {
 
   /** The keys the registry holds for this enclave address. The registry accepts one PCR0, so it needs no PCR0. */
   async getBinding(teeAddress: string): Promise<RegistryBinding | undefined> {
-    const [pubKeyX, pubKeyY, encPubKeyX, encPubKeyY] = (await this.read('$teeKeys', [teeAddress])) as readonly [
-      Hex,
-      Hex,
-      Hex,
-      Hex,
-    ];
+    const [pubKeyX, pubKeyY, encKeyHash] = (await this.read('$teeKeys', [teeAddress])) as readonly [Hex, Hex, Hex];
     if (pubKeyX.toLowerCase() === ZERO32 && pubKeyY.toLowerCase() === ZERO32) return undefined;
     return {
       keys: {
         publicKeyX: Buffer32.fromString(pubKeyX),
         publicKeyY: Buffer32.fromString(pubKeyY),
-        encPubKeyX: Buffer32.fromString(encPubKeyX),
-        encPubKeyY: Buffer32.fromString(encPubKeyY),
+        encKeyHash: Buffer32.fromString(encKeyHash),
       },
     };
   }
@@ -215,8 +209,7 @@ export class TeeRegistryAdapter implements RegistryPort {
         hex(signature),
         u.publicKeyX.toString(),
         u.publicKeyY.toString(),
-        u.encPubKeyX.toString(),
-        u.encPubKeyY.toString(),
+        u.encryptionPublicKey.hash().toString(),
       ],
     } as never);
     const request = await this.wallet.prepareTransactionRequest({

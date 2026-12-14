@@ -7,6 +7,7 @@ import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import { readFileSync } from 'node:fs';
 
+import { EncryptionPublicKey } from '../encryption.js';
 import type { UserData } from './user_data.js';
 import { verifyTeeAttestation } from './verify_tee_attestation.js';
 
@@ -18,8 +19,7 @@ interface Summary {
   teePubKeyX: string;
   teePubKeyY: string;
   teeEthAddress: string;
-  encPubKeyX: string;
-  encPubKeyY: string;
+  encryptionPublicKey: string;
   userData: string;
   rootCertHash: string;
   cabundleCount: number;
@@ -38,8 +38,7 @@ function summaryUserData(s: Summary): UserData {
   return {
     publicKeyX: Buffer32.fromBuffer(fromHex(s.teePubKeyX)),
     publicKeyY: Buffer32.fromBuffer(fromHex(s.teePubKeyY)),
-    encPubKeyX: Buffer32.fromBuffer(fromHex(s.encPubKeyX)),
-    encPubKeyY: Buffer32.fromBuffer(fromHex(s.encPubKeyY)),
+    encryptionPublicKey: EncryptionPublicKey.fromString(s.encryptionPublicKey),
   };
 }
 
@@ -71,7 +70,10 @@ describe('verifyTeeAttestation', () => {
       verifyTeeAttestation({
         attestationDocument: fixture('attestation.cose'),
         trustedRootCertificates: [fixture('root.der')],
-        userData: { ...summaryUserData(s), publicKeyX: new Buffer32(Buffer.alloc(32, 0x01)) },
+        userData: {
+          ...summaryUserData(s),
+          encryptionPublicKey: new EncryptionPublicKey(Buffer.alloc(EncryptionPublicKey.SIZE, 0x01)),
+        },
       }),
     ).toThrow(/Nitro user_data does not match expected binding/);
   });

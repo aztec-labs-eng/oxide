@@ -1,6 +1,7 @@
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
+import { EncryptionPublicKey } from '@oxide/oxide-lib/encryption.js';
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -16,7 +17,8 @@ import type { HostRelease } from './verification.js';
 
 const now = 1_800_000_000_000;
 const key = (n: number) => new Buffer32(Buffer.alloc(32, n));
-const userData = { publicKeyX: key(1), publicKeyY: key(2), encPubKeyX: key(3), encPubKeyY: key(4) };
+const encKey = (n: number) => new EncryptionPublicKey(Buffer.alloc(EncryptionPublicKey.SIZE, n));
+const userData = { publicKeyX: key(1), publicKeyY: key(2), encryptionPublicKey: encKey(3) };
 const attestation: AttestationData = { attestation: Buffer.of(1, 2, 3), userData };
 const pcr0Hash = key(5);
 const teeAddress = `0x${'ab'.repeat(20)}`;
@@ -48,7 +50,9 @@ function fixture() {
     verify: doc => ({ teeAddress, pcr0Hash, attestation: doc, attestationTimeMs }),
     host: {
       async fetchAttestation() {
-        return changedIdentity ? { ...attestation, userData: { ...userData, encPubKeyX: key(9) } } : attestation;
+        return changedIdentity
+          ? { ...attestation, userData: { ...userData, encryptionPublicKey: encKey(9) } }
+          : attestation;
       },
       async probeSealed() {
         calls.probe++;
@@ -60,7 +64,15 @@ function fixture() {
         if (hash !== registryPcr0Hash) throw new Error('attested PCR0 is not the PCR0 the TeeRegistry accepts');
       },
       async getBinding() {
-        return binding ? { keys: userData } : undefined;
+        return binding
+          ? {
+              keys: {
+                publicKeyX: userData.publicKeyX,
+                publicKeyY: userData.publicKeyY,
+                encKeyHash: userData.encryptionPublicKey.hash(),
+              },
+            }
+          : undefined;
       },
       async stageAttestation() {
         calls.stage++;
@@ -221,7 +233,7 @@ test('a changed enclave identity prevents admission', async () => {
   let fetches = 0;
   f.ports.host.fetchAttestation = async () => {
     fetches++;
-    return fetches === 1 ? attestation : { ...attestation, userData: { ...userData, encPubKeyX: key(9) } };
+    return fetches === 1 ? attestation : { ...attestation, userData: { ...userData, encryptionPublicKey: encKey(9) } };
   };
   await assert.rejects(registerHost(input, f.ports), /changed enclave identity/);
   assert.equal(f.calls.probe, 0);
