@@ -102,6 +102,13 @@ describe('encryption (HPKE MLKEM1024-P384 + AES-256-GCM)', () => {
     expect(() => EncryptionPublicKey.fromBuffer(Buffer.alloc(65))).toThrow(/1665 bytes/);
   });
 
+  it('rejects hex with an unpaired last digit', async () => {
+    const { publicKey } = await generateEncryptionKeypair();
+    const hex = `${publicKey.toString()}0`;
+    expect(() => EncryptionPublicKey.fromString(hex)).toThrow(/3330 hex digits, got 3331/);
+    expect(() => EncryptionPublicKey.schema.parse(hex)).toThrow(/3330 hex digits, got 3331/);
+  });
+
   async function randomPortalDomain(): Promise<PortalDomain> {
     return {
       l1Portal: EthAddress.random(),

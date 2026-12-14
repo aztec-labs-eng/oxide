@@ -60,7 +60,12 @@ export class EncryptionPublicKey {
   }
 
   static fromString(hex: string): EncryptionPublicKey {
-    return EncryptionPublicKey.fromBuffer(Buffer.from(hex.replace(/^0x/, ''), 'hex'));
+    const digits = hex.replace(/^0x/, '');
+    // Buffer.from drops an unpaired last digit, so check the length first.
+    if (digits.length !== EncryptionPublicKey.SIZE * 2) {
+      throw new Error(`encryption public key must be ${EncryptionPublicKey.SIZE * 2} hex digits, got ${digits.length}`);
+    }
+    return EncryptionPublicKey.fromBuffer(Buffer.from(digits, 'hex'));
   }
 
   toBuffer(): Buffer {
