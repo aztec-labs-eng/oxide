@@ -99,9 +99,6 @@ RUN cd yarn-project && \
     yarn workspaces focus @oxide/oxide-lib-tee @oxide/tee-enclave --production
 
 # ---------- Stage 3: runtime ----------
-# The exact Node version is pinned because the enclave needs native WebCrypto MLKEM1024-P384, which Node 24.22 added.
-# On an older Node 24, the hpke library makes the encryption key from separate ML-KEM and ECDH keys. That key does not
-# survive the copy to the request workers, so the enclave boots but cannot open a sealed request.
 FROM node:24.22.1-bookworm-slim@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205 AS runtime
 WORKDIR /app
 COPY enclave/debian.sources /etc/apt/sources.list.d/debian.sources

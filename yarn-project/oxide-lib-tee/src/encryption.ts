@@ -108,9 +108,13 @@ export interface EnclaveEncryptionKeypair {
 /** Generate a fresh keypair for the enclave with the runtime's native MLKEM1024-P384. */
 export async function generateEncryptionKeypair(): Promise<EnclaveEncryptionKeypair> {
   const kp = await enclaveSuite().GenerateKeyPair(false);
+  // Workers get the private key through a structured clone, which only a native CryptoKey survives.
+  if (!(kp.privateKey instanceof CryptoKey)) {
+    throw new Error(`Node ${process.version} has no native MLKEM1024-P384; the enclave needs Node 24.22 or later`);
+  }
   return {
     publicKey: EncryptionPublicKey.fromBuffer(await enclaveSuite().SerializePublicKey(kp.publicKey)),
-    privateKey: kp.privateKey as CryptoKey,
+    privateKey: kp.privateKey,
   };
 }
 
