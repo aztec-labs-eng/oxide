@@ -1,10 +1,14 @@
 import { Fr } from '@aztec-labs/aztec.js/fields';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { PublicKeys } from '@aztec-labs/stdlib/keys';
 
 import { describe, expect, it } from '@jest/globals';
 
 import {
   type PasskeyPublicKey,
+  computeAccountAddress,
   computePasskeyHash,
+  computePasskeySetImmutablesHash,
   computeWebAuthnChallenge,
   passkeySetSlots,
   verifyWebAuthnAuth,
@@ -140,5 +144,25 @@ describe('verifyWebAuthnAuth', () => {
     expect(
       await verifyWebAuthnAuth(TEST_PASSKEY, TEST_CHALLENGE, { ...TEST_ASSERTION, clientDataJSON, signature }),
     ).toBe(false);
+  });
+});
+
+// The enclave runs the oxide-lib-tee original of this code against the @aztec-labs versions of oxide-lib-tee, and
+// oxide-lib runs its copy against its own versions. The fixed values come from the enclave build. A failure means that
+// the copy no longer computes what the enclave computes.
+describe('account address fixed vectors', () => {
+  it('derives the fixed address of a fixed passkey account', async () => {
+    const passkeyHash = await computePasskeyHash(PASSKEY_A);
+    expect(passkeyHash.toString()).toBe('0x1fe0fbf8537e7fe1fc8c28921a3b5c8c75452fa4550a27d1234ecd835e492e0f');
+    const immutablesHash = await computePasskeySetImmutablesHash(passkeySetSlots([passkeyHash]));
+    expect(immutablesHash.toString()).toBe('0x2b26bbaa93a12de1cf583828e2668c7f889da325cf98385e66390859a1c14d6b');
+    const instance = {
+      contractClassId: new Fr(0xc1a55),
+      salt: new Fr(0x5a17),
+      initializationHash: new Fr(0x1417),
+      deployer: AztecAddress.ZERO,
+    };
+    const address = await computeAccountAddress(PublicKeys.default(), instance, immutablesHash);
+    expect(address.toString()).toBe('0x0054b3f65c9475c3490364b6531edce6852fcde687abc40106eba249c4c4235e');
   });
 });

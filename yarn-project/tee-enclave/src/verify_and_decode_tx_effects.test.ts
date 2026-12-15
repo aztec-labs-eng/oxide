@@ -9,9 +9,9 @@ import { RevertCode } from '@aztec-labs/stdlib/avm';
 import { AppendOnlyTreeSnapshot } from '@aztec-labs/stdlib/trees';
 import { BlockHeader, GlobalVariables, TxEffect, computeTxEffectMembershipWitness } from '@aztec-labs/stdlib/tx';
 
+import { type Constrained, publicInput } from '@oxide/oxide-lib-tee/constrained.js';
 import type { TeeTxEffect } from '@oxide/oxide-lib-tee/tx_effect_hint.js';
 import { type TxEffectHintData, type TxEffectsHints, TxEffectsHintsSchema } from '@oxide/oxide-lib-tee/types.js';
-import { testConstrained } from '@oxide/oxide-lib/constrained.js';
 import { toTxEffectHintData } from '@oxide/oxide-lib/tx_effect_hint.js';
 
 import { describe, expect, it } from '@jest/globals';
@@ -21,6 +21,14 @@ import {
   verifyAndDecodeTxEffectsAtAnchor,
   verifyTxEffectInBlock,
 } from './verify_and_decode_tx_effects.js';
+
+/**
+ * Brands a fixture with the `Constrained` brand of oxide-lib-tee. The `testConstrained` helper of oxide-lib brands with
+ * the brand of the oxide-lib copy, which the enclave functions do not accept.
+ */
+function testConstrained<T>(value: T): Constrained<T> {
+  return publicInput(value, 'test fixture');
+}
 
 /** Makes a real archive proof with one selected leaf and fixed siblings. */
 async function archiveProof(header: BlockHeader) {

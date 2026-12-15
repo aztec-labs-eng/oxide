@@ -1,7 +1,11 @@
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { ARCHIVE_HEIGHT, DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec-labs/constants';
+import { BlockNumber, SlotNumber, TreeLeafIndex } from '@aztec-labs/foundation/branded-types';
+import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { GasFees } from '@aztec-labs/stdlib/gas';
 import { AppendOnlyTreeSnapshot, NullifierLeaf, NullifierLeafPreimage } from '@aztec-labs/stdlib/trees';
-import { PartialStateReference, StateReference } from '@aztec-labs/stdlib/tx';
+import { BlockHeader, GlobalVariables, PartialStateReference, StateReference } from '@aztec-labs/stdlib/tx';
 
 import { describe, expect, it } from '@jest/globals';
 
@@ -151,6 +155,29 @@ describe('membership fixed vectors', () => {
     await expect(
       verifyTxEffectsTreeMembership(LEAVES[INDEX], BigInt(INDEX), tree.siblingPath(INDEX), root),
     ).resolves.toBeUndefined();
+  });
+
+  it('hashes a fixed block header to its fixed archive leaf', async () => {
+    const snapshot = (n: number) => new AppendOnlyTreeSnapshot(new Fr(n), TreeLeafIndex(n + 1));
+    const header = BlockHeader.from({
+      lastArchive: snapshot(10),
+      state: new StateReference(snapshot(20), new PartialStateReference(snapshot(30), snapshot(40), snapshot(50))),
+      spongeBlobHash: new Fr(60),
+      txEffectsTreeRoot: new Fr(70),
+      globalVariables: new GlobalVariables(
+        new Fr(1),
+        new Fr(2),
+        BlockNumber(3),
+        SlotNumber(4),
+        5n,
+        EthAddress.fromString('0x4444444444444444444444444444444444444444'),
+        AztecAddress.fromStringUnsafe('0x132b613ca77c394cadf3e3af8913a5c43cf83a2bba2ca3c9aaa484c336b5cba9'),
+        new GasFees(6n, 7n),
+      ),
+      totalFees: new Fr(80),
+      totalManaUsed: new Fr(90),
+    });
+    expect((await header.hash()).toString()).toBe('0x1544e26cb14e56ddedf8fcad83e5571711d273274329961f240c477b3e7e32b6');
   });
 
   it('verifies a fixed nullifier low leaf against its fixed root', async () => {
