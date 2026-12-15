@@ -1,2 +1,2 @@
-// Moved to @oxide/oxide-lib-tee. Re-exported here so existing imports keep working.
-export * from '@oxide/oxide-lib-tee/oxide_constants.gen.js';
+// The code is in oxide-lib-tee/src/oxide_constants.gen.ts. This module re-exports its copy in ./tee/.
+export * from './tee/oxide_constants.gen.js';

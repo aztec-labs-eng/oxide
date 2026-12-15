@@ -12,9 +12,10 @@ module.exports = {
       },
     ],
   },
+  // The oxide-lib sources import oxide-lib/src/tee/, the copy of the oxide-lib-tee sources, so refresh it first.
+  globalSetup: '<rootDir>/../../oxide-lib/scripts/copy_tee_sources.mjs',
   moduleNameMapper: {
     '^@oxide/oxide-lib/(.*)\\.js$': '<rootDir>/../../oxide-lib/src/$1.ts',
-    '^@oxide/oxide-lib-tee/(.*)\\.js$': '<rootDir>/../../oxide-lib-tee/src/$1.ts',
     '^(\\.{1,2}/.*)\\.[cm]?js$': '$1',
   },
   moduleDirectories: ['node_modules', '<rootDir>/../../node_modules'],

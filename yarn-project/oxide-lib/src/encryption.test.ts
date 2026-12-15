@@ -3,8 +3,15 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 
 import { describe, expect, it } from '@jest/globals';
+import { createECDH } from 'node:crypto';
 
-import { P256PublicKey, generateEncryptionKeypair, openRequest, sealRequest } from './encryption.js';
+import {
+  type EnclaveEncryptionKeypair,
+  P256PublicKey,
+  generateEncryptionKeypair,
+  openRequest,
+  sealRequest,
+} from './encryption.js';
 import type { PortalDomain } from './types.js';
 
 describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
@@ -121,4 +128,47 @@ describe('encryption (HPKE P-256 + AES-128-GCM)', () => {
       rollupVersion: 1n,
     };
   }
+});
+
+// The enclave runs the oxide-lib-tee original of this code against the @aztec-labs versions of oxide-lib-tee, and
+// oxide-lib runs its copy against its own versions. The fixed values come from the enclave build. A failure means that
+// the copy no longer computes what the enclave computes.
+describe('encryption fixed vectors', () => {
+  // A test key, not a secret: the private scalar is 32 bytes of 0x11.
+  const PRIVATE_KEY = Buffer.alloc(32, 0x11);
+
+  async function fixedKeypair(): Promise<EnclaveEncryptionKeypair> {
+    const ecdh = createECDH('prime256v1');
+    ecdh.setPrivateKey(PRIVATE_KEY);
+    const publicKey = P256PublicKey.fromSec1Uncompressed(ecdh.getPublicKey());
+    const jwk = {
+      kty: 'EC',
+      crv: 'P-256',
+      d: PRIVATE_KEY.toString('base64url'),
+      x: publicKey.x.toBuffer().toString('base64url'),
+      y: publicKey.y.toBuffer().toString('base64url'),
+    };
+    const privateKey = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, false, [
+      'deriveBits',
+    ]);
+    return { publicKey, privateKey };
+  }
+
+  it('opens a fixed request sealed under a disclosed domain and seals the fixed response', async () => {
+    const domain: PortalDomain = {
+      l1Portal: EthAddress.fromString('0x1111111111111111111111111111111111111111'),
+      l2Token: AztecAddress.fromStringUnsafe('0x132b613ca77c394cadf3e3af8913a5c43cf83a2bba2ca3c9aaa484c336b5cba9'),
+      teeRegistry: EthAddress.fromString('0x2222222222222222222222222222222222222222'),
+      l1ChainId: 1n,
+      rollupVersion: 7n,
+    };
+    const wirePayload = Buffer.from(
+      '04bf7806f5333075e5a3031b7ec78b866a2a12671e5952b9e7adeaaf427dcadd0b40f3bb09a9dd0c5474bdc879faa95c75a34cda80976c31323526f271ff3da5d4c088b50c8ef157a8a98f738927a9839239448bb88b1ab5b996dd4507a8',
+      'hex',
+    );
+    const opened = await openRequest(await fixedKeypair(), wirePayload, domain);
+    expect(opened.innerPlaintext.toString()).toBe('fixed request');
+    const response = await opened.sealResponse(Buffer.from('fixed response'));
+    expect(response.toString('hex')).toBe('893fabdb79c698bfc2965cc74a98f90aac822ea0fda41abfe4c6217086b4');
+  });
 });

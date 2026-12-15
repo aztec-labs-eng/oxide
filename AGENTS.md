@@ -73,8 +73,11 @@ Some `@oxide/oxide-client` modules do not use the generated bindings (`@oxide/no
 `@oxide/oxide-lib-tee` holds only the code that the enclave imports. The enclave image includes it, so each change to it changes the enclave PCR0.
 
 - Add a module to `oxide-lib-tee` only if `@oxide/tee-enclave` imports it. Put all other shared code in `@oxide/oxide-lib`.
-- Keep tests and test helpers in `oxide-lib`, not in `oxide-lib-tee`.
-- `oxide-lib` re-exports each `oxide-lib-tee` module at the same path. When you add a module to `oxide-lib-tee`, add its re-export to `oxide-lib`.
+- Only `tee-enclave` imports `oxide-lib-tee`. Lint enforces this rule.
+- `oxide-lib` compiles its own copy of the `oxide-lib-tee` sources in `oxide-lib/src/tee/`, against the `@aztec-labs/*` versions of `oxide-lib`. Thus `oxide-lib-tee` and `tee-enclave` can stay on older Aztec versions, and an Aztec bump in the other packages does not change the enclave PCR0.
+- `oxide-lib/scripts/copy_tee_sources.mjs` writes the copy. The `oxide-lib` build and lint, and the Jest configs that load `oxide-lib` sources, run it. The copy is gitignored and read-only. Edit the code in `oxide-lib-tee/src`, never in the copy.
+- For each `oxide-lib-tee` module, `oxide-lib` has a module at the same path that re-exports the copy. When you add a module to `oxide-lib-tee`, add this module to `oxide-lib`. When you add a dependency to `oxide-lib-tee`, add it to `oxide-lib` too.
+- Keep tests and test helpers in `oxide-lib`, not in `oxide-lib-tee`. These tests run the copy. For each value that the enclave computes with Aztec code (a hash, a root, a siloed tag, a wire encoding), keep a test that compares the result to a fixed value from the enclave build. This test finds a difference between the Aztec versions of the enclave and of `oxide-lib`.
 
 ## Note size
 

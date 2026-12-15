@@ -18,6 +18,7 @@ case "$stage" in
     generated_inputs=(dist/l1_contracts/artifacts noir-projects/*/target)
     outputs=(
       yarn-project/l1-contracts/src/abis
+      yarn-project/oxide-lib/src/tee
       yarn-project/noir-contracts.js/artifacts
       yarn-project/noir-contracts.js/src
       yarn-project/noir-contracts.js/codegenCache.json
