@@ -1,15 +1,14 @@
 // The migration signer handle that clients use. The signature and its verification are in
-// `@oxide/oxide-lib-tee/migration_signature.js`, which this module re-exports.
+// `oxide-lib-tee/src/migration_signature.ts`, which this module re-exports from its copy in `./tee/`.
 import { Fr, type GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import type { PublicKeys } from '@aztec-labs/stdlib/keys';
 
-import { computeAccountAddress, computePasskeySetImmutablesHash } from '@oxide/oxide-lib-tee/account_address.js';
-import type { AccountInstancePreimage } from '@oxide/oxide-lib-tee/account_address.js';
-
 import type { PasskeySigner } from './account_address.js';
+import { computeAccountAddress, computePasskeySetImmutablesHash } from './tee/account_address.js';
+import type { AccountInstancePreimage } from './tee/account_address.js';
 
-export * from '@oxide/oxide-lib-tee/migration_signature.js';
+export * from './tee/migration_signature.js';
 
 // ---------------------------------------------------------------------------
 // Account handle.

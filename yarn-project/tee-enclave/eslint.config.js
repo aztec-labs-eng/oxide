@@ -1,3 +1,4 @@
-import base from '../eslint.config.js';
+import base, { buildDirectoryImportPattern } from '../eslint.config.js';
 
-export default base;
+// The enclave is the one package that imports @oxide/oxide-lib-tee.
+export default [...base, { rules: { 'no-restricted-imports': ['error', { patterns: [buildDirectoryImportPattern] }] } }];

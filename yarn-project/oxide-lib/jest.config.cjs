@@ -12,9 +12,9 @@ module.exports = {
       },
     ],
   },
+  // Refreshes src/tee/, the copy of the oxide-lib-tee sources, so that the tests run the current enclave code.
+  globalSetup: '<rootDir>/../scripts/copy_tee_sources.mjs',
   moduleNameMapper: {
-    // ci-jest never builds sibling workspaces' dest/, so resolve @oxide/oxide-lib-tee subpath imports to its TS sources.
-    '^@oxide/oxide-lib-tee/(.*)\\.js$': '<rootDir>/../../oxide-lib-tee/src/$1.ts',
     '^(\\.{1,2}/.*)\\.[cm]?js$': '$1',
   },
   moduleDirectories: ['node_modules', '<rootDir>/../../node_modules'],

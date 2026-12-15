@@ -27,7 +27,6 @@ COPY yarn-project/telemetry /repo/yarn-project/telemetry
 COPY yarn-project/tee-router /repo/yarn-project/tee-router
 COPY yarn-project/tee-registrar /repo/yarn-project/tee-registrar
 RUN cd yarn-project && yarn install --immutable && \
-    yarn workspace @oxide/oxide-lib-tee build && \
     yarn workspace @oxide/oxide-lib build && \
     yarn workspace @oxide/telemetry build && \
     yarn workspace @oxide/tee-router build && \
