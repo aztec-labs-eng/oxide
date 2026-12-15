@@ -79,6 +79,13 @@ Some `@oxide/oxide-client` modules do not use the generated bindings (`@oxide/no
 - For each `oxide-lib-tee` module, `oxide-lib` has a module at the same path that re-exports the copy. When you add a module to `oxide-lib-tee`, add this module to `oxide-lib`. When you add a dependency to `oxide-lib-tee`, add it to `oxide-lib` too.
 - Keep tests and test helpers in `oxide-lib`, not in `oxide-lib-tee`. These tests run the copy. For each value that the enclave computes with Aztec code (a hash, a root, a siloed tag, a wire encoding), keep a test that compares the result to a fixed value from the enclave build. This test finds a difference between the Aztec versions of the enclave and of `oxide-lib`.
 
+## Aztec versions
+
+The enclave uses the `@aztec-labs/*` versions that the `package.json` files of `oxide-lib-tee` and `tee-enclave` declare. The other workspaces can use a newer version.
+
+- To bump Aztec without a new PCR0, change all workspaces except `oxide-lib-tee` and `tee-enclave`. The image includes their `package.json` files, so do not change them. The `resolutions` in `yarn-project/package.json` apply only to the dependencies of `@aztec-labs/end-to-end`, so that they do not move the enclave. The PCR0 gate must pass without the `enclave-pcr0-breaking` label.
+- Code of the two versions meets only through the wire: the sealed JSON requests and replies. The e2e harness (`LocalEnclave`) sends them to an in-process `EnclaveSession`. The `tee-enclave` tests get the `oxide-lib` fixtures through `tee-enclave/src/testing/client_fixtures.ts`, which rebuilds their results as classes of the enclave's version.
+
 ## Note size
 
 The L2 token contract must enforce a maximum note size at or below every withdrawal and refund limit (per-tx, daily, or global), because a frozen portal refunds only whole notes.

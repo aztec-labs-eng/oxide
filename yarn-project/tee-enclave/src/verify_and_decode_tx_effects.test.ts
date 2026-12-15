@@ -12,10 +12,10 @@ import { BlockHeader, GlobalVariables, TxEffect, computeTxEffectMembershipWitnes
 import { type Constrained, publicInput } from '@oxide/oxide-lib-tee/constrained.js';
 import type { TeeTxEffect } from '@oxide/oxide-lib-tee/tx_effect_hint.js';
 import { type TxEffectHintData, type TxEffectsHints, TxEffectsHintsSchema } from '@oxide/oxide-lib-tee/types.js';
-import { toTxEffectHintData } from '@oxide/oxide-lib/tx_effect_hint.js';
 
 import { describe, expect, it } from '@jest/globals';
 
+import { toTxEffectHintData } from './testing/client_fixtures.js';
 import {
   verifyAndDecodeArchivedTxEffects,
   verifyAndDecodeTxEffectsAtAnchor,
@@ -78,13 +78,18 @@ async function makeBlock(numTxs: number, txIndex: number, shape: Parameters<type
   return makeBlockOf(txs, txIndex);
 }
 
+/**
+ * Compares the effects by value. When oxide-lib is on a newer Aztec version, oxide-lib-tee and tee-enclave each install
+ * their own copy of the enclave's version, so equal values can be instances of two copies of one class.
+ */
 function expectSameEffect(actual: TeeTxEffect, expected: TxEffect) {
-  expect(actual.txHash).toEqual(expected.txHash);
-  expect(actual.noteHashes).toEqual(expected.noteHashes);
-  expect(actual.nullifiers).toEqual(expected.nullifiers);
-  expect(actual.l2ToL1Msgs).toEqual(expected.l2ToL1Msgs);
-  expect(actual.privateLogs.map(log => log.toBlobFields())).toEqual(
-    expected.privateLogs.map(log => log.toBlobFields()),
+  const strings = (values: { toString(): string }[]) => values.map(value => value.toString());
+  expect(actual.txHash.toString()).toEqual(expected.txHash.toString());
+  expect(strings(actual.noteHashes)).toEqual(strings(expected.noteHashes));
+  expect(strings(actual.nullifiers)).toEqual(strings(expected.nullifiers));
+  expect(strings(actual.l2ToL1Msgs)).toEqual(strings(expected.l2ToL1Msgs));
+  expect(actual.privateLogs.map(log => strings(log.toBlobFields()))).toEqual(
+    expected.privateLogs.map(log => strings(log.toBlobFields())),
   );
 }
 

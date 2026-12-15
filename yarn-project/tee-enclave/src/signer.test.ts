@@ -54,10 +54,6 @@ import {
   type TokenOperation,
   type UnprocessedDepositRefundFinalizationInput,
 } from '@oxide/oxide-lib-tee/types.js';
-import { computePasskeySetSlots } from '@oxide/oxide-lib/account_address.js';
-import { frozenTipFixture } from '@oxide/oxide-lib/testing/frozen_tip.js';
-import { nullifierTreeFixture } from '@oxide/oxide-lib/testing/nullifier_tree.js';
-import { SparseTree } from '@oxide/oxide-lib/testing/sparse_tree.js';
 
 import { describe, expect, it, jest } from '@jest/globals';
 
@@ -65,6 +61,12 @@ import { buildNoteOperationDigest, buildWithdrawalOperationDigest } from './dige
 import { verifyEcdsa } from './libsecp256k1_signer.js';
 import { SignatureBudget } from './signature_budget.js';
 import { LocalTeeSigner, k1NoteSignatureToRS } from './signer.js';
+import {
+  SparseTree,
+  computePasskeySetSlots,
+  frozenTipFixture,
+  nullifierTreeFixture,
+} from './testing/client_fixtures.js';
 
 const portalDomain: PortalDomain = {
   l1Portal: EthAddress.fromField(new Fr(0x1101)),

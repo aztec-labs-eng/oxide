@@ -12,13 +12,13 @@ import {
   type TokenOperation,
   type WithdrawalFinalizationInput,
 } from '@oxide/oxide-lib-tee/types.js';
-import { encodeEncryptedRequest, encodeRequest } from '@oxide/oxide-lib/codec.js';
 
 import { afterEach, describe, expect, it } from '@jest/globals';
 import * as net from 'node:net';
 
 import { type EnclaveDispatcher, EnclaveSession, processFrame, startRpcServer } from './rpc.js';
 import { SignatureBudget } from './signature_budget.js';
+import { encodeEncryptedRequest, encodeRequest } from './testing/client_fixtures.js';
 import { createEnclaveKeyMaterial } from './worker_data.js';
 
 // Round-trips one request frame through a real loopback server and returns the parsed response.
