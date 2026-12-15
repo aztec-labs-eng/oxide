@@ -128,8 +128,7 @@ const addressOf = ({ userData }: AttestationData) =>
 const keysOf = ({ userData }: AttestationData): TEEKeys => ({
   pubKeyX: userData.publicKeyX,
   pubKeyY: userData.publicKeyY,
-  encPubKeyX: userData.encPubKeyX,
-  encPubKeyY: userData.encPubKeyY,
+  encKeyHash: userData.encryptionPublicKey.hash(),
 });
 
 type ReadArgs = { address: string; functionName: string; args: [string] };
@@ -151,9 +150,7 @@ function stubPortal(keyOverrides: Partial<TEEKeys> = {}, enclaves = [attestation
     }
     const keys = index >= 0 ? { ...keysOf(enclaves[index]), ...keyOverrides } : undefined;
     return Promise.resolve(
-      keys
-        ? [keys.pubKeyX, keys.pubKeyY, keys.encPubKeyX, keys.encPubKeyY].map(k => k.toString())
-        : [zero, zero, zero, zero],
+      keys ? [keys.pubKeyX, keys.pubKeyY, keys.encKeyHash].map(k => k.toString()) : [zero, zero, zero],
     );
   };
   return {
@@ -178,8 +175,7 @@ beforeAll(async () => {
     userData: {
       publicKeyX: Buffer32.fromString(`0x${'11'.repeat(32)}`),
       publicKeyY: Buffer32.fromString(`0x${'22'.repeat(32)}`),
-      encPubKeyX: encryption.publicKey.x,
-      encPubKeyY: encryption.publicKey.y,
+      encryptionPublicKey: encryption.publicKey,
     },
   };
   fleet = await new FakeFleet(encryption).start();
@@ -200,7 +196,7 @@ describe('FleetSigner.connect', () => {
 
   it('pins the enclave the registry registered these exact keys for', async () => {
     const signer = await connect();
-    expect(signer.enclave.encryptionPublicKey.x).toEqual(attestation.userData.encPubKeyX);
+    expect(signer.enclave.encryptionPublicKey).toEqual(attestation.userData.encryptionPublicKey);
     expect(signer.enclave.ethAddress).toEqual(addressOf(attestation));
     expect(signer.enclave.registrationLeafIndex).toBe(REGISTRATION_LEAF_INDEX);
   });
@@ -210,7 +206,7 @@ describe('FleetSigner.connect', () => {
   });
 
   it('refuses an enclave whose attested keys differ from the registered ones', async () => {
-    await expect(connect(stubPortal({ encPubKeyX: Buffer32.fromString(`0x${'99'.repeat(32)}`) }))).rejects.toThrow(
+    await expect(connect(stubPortal({ encKeyHash: Buffer32.fromString(`0x${'99'.repeat(32)}`) }))).rejects.toThrow(
       /does not match/,
     );
   });

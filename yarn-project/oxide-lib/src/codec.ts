@@ -3,10 +3,11 @@
 import { jsonStringify } from '@aztec-labs/foundation/json-rpc';
 
 import { ENCRYPTED_OUTER_METHOD, RPC_METHODS, type RpcMethod, type RpcParams } from '@oxide/oxide-lib-tee/codec.js';
-import { type P256PublicKey, sealRequest } from '@oxide/oxide-lib-tee/encryption.js';
 import { type PortalDomain, PortalLink } from '@oxide/oxide-lib-tee/types.js';
 
 import { z } from 'zod';
+
+import { type EncryptionPublicKey, sealRequest } from './encryption.js';
 
 export * from '@oxide/oxide-lib-tee/codec.js';
 
@@ -30,7 +31,7 @@ export function encodeEncryptedRequest(payload: Buffer, domain?: PortalDomain): 
 }
 
 export async function sealEncryptedRequest<M extends RpcMethod>(
-  recipientPublicKey: P256PublicKey,
+  recipientPublicKey: EncryptionPublicKey,
   method: M,
   params: RpcParams<M>,
   domain: PortalDomain,
