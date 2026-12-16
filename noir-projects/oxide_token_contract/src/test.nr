@@ -15,7 +15,11 @@ use aztec::{
     },
 };
 use compressed_string::FieldCompressedString;
-use oxide_lib::constants::{BALANCES_STORAGE_SLOT, TOKEN_UPDATE_DELAY};
+use oxide_lib::{
+    constants::{BALANCES_STORAGE_SLOT, TOKEN_UPDATE_DELAY},
+    recipient_commitment::compute_recipient_commitment,
+};
+use oxide_token_lib::deposit_message_hashing::get_deposit_message_content_hash;
 
 global TRANSFER_META_LEN: u32 = OxideToken::TRANSFER_META_LEN;
 
@@ -179,6 +183,202 @@ unconstrained fn withdraw_on_behalf_of_other_without_authwit() {
     let _ = env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
 }
 
+// `transfer_constrained` has the same amount and balance rules as `transfer`. Only the delivery mode is different.
+
+#[test(should_fail_with = "amount exceeds max note amount")]
+unconstrained fn transfer_constrained_over_cap_is_rejected() {
+    let (env, token, alice, bob) = setup();
+    let _ = env.call_private(
+        alice,
+        OxideToken::at(token).transfer_constrained(alice, bob, OVER_CAP, [0; TRANSFER_META_LEN], 0),
+    );
+}
+
+#[test(should_fail_with = "Balance too low")]
+unconstrained fn transfer_constrained_without_balance_is_rejected() {
+    let (env, token, alice, bob) = setup();
+    let _ =
+        env.call_private(alice, OxideToken::at(token).transfer_constrained(alice, bob, 1, [0; TRANSFER_META_LEN], 0));
+}
+
+#[test(should_fail_with = "Balance too low")]
+unconstrained fn transfer_constrained_over_balance_is_rejected() {
+    let (env, token, alice, bob) = setup_funded(1000);
+    let _ = env.call_private(
+        alice,
+        OxideToken::at(token).transfer_constrained(alice, bob, 1001, [0; TRANSFER_META_LEN], 0),
+    );
+}
+
+#[test(should_fail_with = "Invalid authwit nonce")]
+unconstrained fn transfer_constrained_self_with_nonzero_nonce_is_rejected() {
+    let (env, token, alice, bob) = setup();
+    let _ =
+        env.call_private(alice, OxideToken::at(token).transfer_constrained(alice, bob, 1, [0; TRANSFER_META_LEN], 1));
+}
+
+// A valid authwit failing on "Balance too low" proves the authwit check passed: the balance subtraction runs after it.
+#[test(should_fail_with = "Balance too low")]
+unconstrained fn transfer_constrained_on_behalf_of_other_with_authwit() {
+    let (env, token, alice, bob) = setup_with_authwit_account();
+    let call = OxideToken::at(token).transfer_constrained(alice, bob, 100, [1, 2, 3, 4, 5, 6, 7], 1);
+    add_private_authwit_from_call(env, alice, bob, call);
+    let _ = env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
+}
+
+#[test(should_fail_with = "Unknown auth witness for message hash")]
+unconstrained fn transfer_constrained_on_behalf_of_other_without_authwit() {
+    let (env, token, alice, bob) = setup_with_authwit_account();
+    let call = OxideToken::at(token).transfer_constrained(alice, bob, 100, [0; TRANSFER_META_LEN], 1);
+    let _ = env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
+}
+
+/// Gives `owner` a spendable deposit of `amount`, like a portal deposit.
+unconstrained fn deposit(env: TestEnvironment, token: AztecAddress, owner: AztecAddress, amount: u128) {
+    let salt = 0x5a17 + amount as Field;
+    let leaf_index = env.send_l1_to_l2_message_from_secret_hash(
+        get_deposit_message_content_hash(amount),
+        compute_recipient_commitment(salt, owner),
+        default_immutables().portal,
+        token,
+    );
+    env.execute_utility(OxideToken::at(token).store_deposit(leaf_index, amount, owner, salt));
+}
+
+/// Sets the seed of the note randomness. A wallet sets a new seed for each transaction.
+unconstrained fn set_seed(env: TestEnvironment, token: AztecAddress, seed: Field) {
+    env.utility_context_at(token, |context| {
+        capsules::store(
+            context.this_address(),
+            OXIDE_TOKEN_SEED_CAPSULE_SLOT,
+            seed,
+            AztecAddress::zero(),
+        );
+    });
+}
+
+/// Like `setup`, but alice has one deposit of `deposit_amount` and the token has a randomness seed.
+unconstrained fn setup_funded(deposit_amount: u128) -> (TestEnvironment, AztecAddress, AztecAddress, AztecAddress) {
+    let (env, token, alice, bob) = setup();
+    set_seed(env, token, 0x5eed);
+    deposit(env, token, alice, deposit_amount);
+    (env, token, alice, bob)
+}
+
+/// The result of one transfer from alice to bob.
+struct TransferResult {
+    effects: TxEffects,
+    change: u128,
+    received: u128,
+}
+
+/// Sends `amount` from alice to bob with `transfer` or `transfer_constrained`.
+unconstrained fn send(
+    env: TestEnvironment,
+    token: AztecAddress,
+    alice: AztecAddress,
+    bob: AztecAddress,
+    amount: u128,
+    checked: bool,
+) -> TransferResult {
+    let meta = [0; TRANSFER_META_LEN];
+    if checked {
+        let _ = env.call_private(alice, OxideToken::at(token).transfer_constrained(alice, bob, amount, meta, 0));
+    } else {
+        let _ = env.call_private(alice, OxideToken::at(token).transfer(alice, bob, amount, meta, 0));
+    }
+    let (change, _, _) = single_inserted_note(alice);
+    let (received, _, _) = single_inserted_note(bob);
+    TransferResult { effects: txe_oracles::get_last_tx_effects(), change, received }
+}
+
+/// Sends `first`, then `second`, between two new accounts. Each transfer spends its own deposit of 1000. The TXE has
+/// no enclave to sign notes, so the sender's wallet cannot discover the change of the first transfer.
+unconstrained fn send_twice(
+    env: &mut TestEnvironment,
+    token: AztecAddress,
+    first: u128,
+    second: u128,
+    checked: bool,
+) -> (TransferResult, TransferResult) {
+    let alice = env.create_light_account();
+    let bob = env.create_light_account();
+    // Each transaction gets its own seed, like in a wallet.
+    let seed = if checked { 0x5eed1 } else { 0x5eed2 };
+
+    deposit(*env, token, alice, 1000);
+    set_seed(*env, token, seed);
+    let r1 = send(*env, token, alice, bob, first, checked);
+    deposit(*env, token, alice, 1000);
+    set_seed(*env, token, seed + 1);
+    let r2 = send(*env, token, alice, bob, second, checked);
+    (r1, r2)
+}
+
+/// Runs `send_twice` with `transfer` and with `transfer_constrained` in one environment.
+unconstrained fn compare(
+    first: u128,
+    second: u128,
+) -> ((TransferResult, TransferResult), (TransferResult, TransferResult)) {
+    let mut env = TestEnvironment::new();
+    let token = deploy_token(&mut env);
+    let plain = send_twice(&mut env, token, first, second, false);
+    let checked = send_twice(&mut env, token, first, second, true);
+    (plain, checked)
+}
+
+#[test]
+unconstrained fn transfer_constrained_creates_the_same_notes_as_transfer() {
+    let ((plain_1, plain_2), (constrained_1, constrained_2)) = compare(400, 250);
+
+    assert_eq(plain_1.change, 600);
+    assert_eq(plain_1.received, 400);
+    assert_eq(plain_2.change, 750);
+    assert_eq(plain_2.received, 250);
+
+    assert_eq(constrained_1.change, plain_1.change);
+    assert_eq(constrained_1.received, plain_1.received);
+    assert_eq(constrained_2.change, plain_2.change);
+    assert_eq(constrained_2.received, plain_2.received);
+}
+
+// Constrained delivery tags each message with the next index of a handshake sequence, and emits one sequence
+// nullifier for the index. Unconstrained delivery emits no nullifier. So after the first transfer, which also
+// creates the handshakes, `transfer_constrained` emits exactly one more nullifier than `transfer` for each note
+// message that it delivers. Note hashes and log counts stay the same.
+#[test]
+unconstrained fn transfer_constrained_delivers_both_notes_with_constrained_delivery() {
+    let ((_, plain), (_, checked)) = compare(400, 250);
+
+    assert_eq(checked.change, 750);
+    assert_eq(checked.effects.nullifiers.len(), plain.effects.nullifiers.len() + 2);
+    assert_eq(checked.effects.note_hashes.len(), plain.effects.note_hashes.len());
+    assert_eq(checked.effects.private_logs.len(), plain.effects.private_logs.len());
+}
+
+// An exact spend has no change. `transfer_constrained`, like `transfer`, emits a random log in place of the change
+// note message, so only the recipient note message costs a sequence nullifier.
+#[test]
+unconstrained fn transfer_constrained_skips_delivery_of_a_zero_change_note() {
+    let ((_, plain), (_, checked)) = compare(400, 1000);
+
+    assert_eq(checked.change, 0);
+    assert_eq(checked.received, 1000);
+    assert_eq(checked.effects.nullifiers.len(), plain.effects.nullifiers.len() + 1);
+    assert_eq(checked.effects.private_logs.len(), plain.effects.private_logs.len());
+}
+
+// The first constrained transfer also creates a handshake for each new (sender, note owner) pair: alice to alice for
+// the change, and alice to bob for the recipient note. Each handshake adds one nullifier, one note hash and two logs.
+#[test]
+unconstrained fn transfer_constrained_first_transfer_creates_handshakes() {
+    let ((plain, _), (checked, _)) = compare(400, 250);
+
+    assert_eq(checked.effects.nullifiers.len(), plain.effects.nullifiers.len() + 4);
+    assert_eq(checked.effects.note_hashes.len(), plain.effects.note_hashes.len() + 2);
+    assert_eq(checked.effects.private_logs.len(), plain.effects.private_logs.len() + 4);
+}
+
 // ============================================================================================================
 // OX-1101 built-in-note-route seal: intended regression test — LEFT FOR DEBUGGING, does not yet discriminate.
 // ============================================================================================================
@@ -221,7 +421,7 @@ use aztec::messages::{
     processing::offchain::OffchainMessage,
 };
 use aztec::oracle::capsules;
-use aztec::test::helpers::txe_oracles;
+use aztec::test::helpers::txe_oracles::{self, TxEffects};
 use oxide_lib::constants::{ACCOUNTING_EFFECT_IDENTIFIER, INSERTION_EFFECT_TYPE, NULLIFICATION_EFFECT_TYPE};
 
 /// Number of accounting effects of type `typ` emitted by the last top-level call.

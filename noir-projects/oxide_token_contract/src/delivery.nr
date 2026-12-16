@@ -7,7 +7,7 @@ use aztec::{
     ephemeral::EphemeralArray,
     keys::ephemeral::generate_positive_ephemeral_key_pair,
     messages::{
-        delivery::{do_private_message_delivery, MessageDelivery},
+        delivery::{do_private_message_delivery, MessageDelivery, MessageDeliveryBuilder},
         discovery::{
             ComputeNoteHash, ComputeNoteNullifier, CustomMessageHandler, do_sync_state,
             private_notes::process_private_note_msg,
@@ -75,6 +75,43 @@ pub fn deliver_change_note(context: &mut PrivateContext, message: NoteMessage<As
         skip_note_delivery(context, message);
     } else {
         deliver_note(context, message);
+    }
+}
+
+/// Delivers a note like [`deliver_note`], with the given delivery mode. `delivery` must be a compile-time constant.
+pub fn deliver_note_with<D>(context: &mut PrivateContext, message: NoteMessage<AssertedNote>, delivery: D)
+where
+    D: MessageDeliveryBuilder,
+{
+    let new_note = message.get_new_note();
+
+    do_private_message_delivery(
+        context,
+        || encode_private_note_message_with_msg_type_id(
+            ASSERTED_NOTE_MSG_TYPE_ID,
+            new_note.note,
+            new_note.owner,
+            new_note.storage_slot,
+            new_note.randomness,
+        ),
+        Option::some(new_note.note_hash_counter),
+        new_note.owner,
+        delivery,
+    );
+
+    emit_note_insertion_effect(message);
+}
+
+/// Delivers a change note like [`deliver_change_note`], with the given delivery mode. `delivery` must be a
+/// compile-time constant.
+pub fn deliver_change_note_with<D>(context: &mut PrivateContext, message: NoteMessage<AssertedNote>, delivery: D)
+where
+    D: MessageDeliveryBuilder,
+{
+    if message.get_new_note().note.amount == 0 {
+        skip_note_delivery(context, message);
+    } else {
+        deliver_note_with(context, message, delivery);
     }
 }
 

@@ -59,6 +59,11 @@ export interface TransferOperation {
   amount: bigint;
   meta?: Fr[];
   authwitNonce?: Fr;
+  /**
+   * Calls `transfer_constrained` in place of `transfer`, so the circuit constrains the delivery of both new notes. Use
+   * it when another party proves the transaction for `from`.
+   */
+  constrainedDelivery?: boolean;
 }
 
 /** A withdrawal through `executor`. The client encodes `userPayload` in the format of the executor. */
@@ -122,7 +127,8 @@ export function getTransferMetaLen(artifact: ContractArtifact): number {
 
 function buildTransferCall(contract: Contract, op: TransferOperation, authwitNonce: Fr): ContractFunctionInteraction {
   const meta = op.meta ?? Array(getTransferMetaLen(contract.artifact)).fill(Fr.ZERO);
-  return contract.methods.transfer(op.from, op.to, op.amount, meta, authwitNonce);
+  const method = op.constrainedDelivery ? contract.methods.transfer_constrained : contract.methods.transfer;
+  return method(op.from, op.to, op.amount, meta, authwitNonce);
 }
 
 function buildWithdrawCall(contract: Contract, op: WithdrawOperation, authwitNonce: Fr): ContractFunctionInteraction {
