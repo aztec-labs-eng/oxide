@@ -318,6 +318,38 @@ export class Portal {
     }
   }
 
+  /**
+   * Restores `owner` into a fresh PXE with this token registered. The caller stops the wallet. The wallet knows only
+   * what it finds onchain, so it tests discovery independently of the shared wallet.
+   */
+  async restoreInFreshWallet(owner: AztecAddress, opts: { proverEnabled?: boolean } = {}): Promise<TestWallet> {
+    const wallet = await TestWallet.create(this.rollupSetup.context.aztecNode, {
+      dataDirectory: path.join(tmpdir(), `oxide-fresh-${randomBytes(8).toString('hex')}`),
+      proverEnabled: opts.proverEnabled ?? false,
+    });
+    await createFundedPasskeyTestAccounts(wallet, [findPasskeyTestAccount(this.rollupSetup.fundedAccounts, owner)]);
+    await registerOxideToken(wallet, this.tokenImmutables, this.contract.address);
+    return wallet;
+  }
+
+  /** Like {@link submit}, but through `wallet` and with explicit operations. */
+  async submitIn(wallet: TestWallet, from: AztecAddress, operations: l2Ops.Operation[]): Promise<l2Ops.SubmitResult> {
+    return await l2Ops.submit({ wallet, chain: this.rollupSetup.context.aztecNode }, from, {
+      contract: OxideTokenContract.at(this.contract.address, wallet),
+      signer: this.signer,
+      operations,
+      resolveSpendMetadata: this.resolveSpendMetadata,
+      resolveDepositSpendMetadata: async recipient => {
+        const { ownerAddressPreimage, masterNullifierHidingKey } = await passkeySpendMetadata(
+          this.rollupSetup.fundedAccounts,
+          recipient,
+          TxHash.zero(),
+        );
+        return { ownerAddressPreimage, masterNullifierHidingKey };
+      },
+    });
+  }
+
   private async finalize(
     withdrawal: WithdrawalInTx,
     opts: { signer?: LocalEnclave; archiveRoot?: Fr; relayerPayload?: Buffer } = {},
