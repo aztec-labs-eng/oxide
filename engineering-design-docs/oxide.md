@@ -111,7 +111,7 @@ Upon receiving notes, users need to check that they were created following the r
 
 ### The big caveat
 
-Since all these validations occur "after the fact", **this token is not composable autonomously**. You can't, for example, create a contract that gives you a different token in exchange for oxide token, since you can be sending notes that don't carry the appropriate signatures, or that don't follow the rules. Transport-wise, notes and transfer events use the protocol's constrained-delivery sequence, so a recipient discovers them; note _validity_, however, remains unconstrained by the circuits and is checked after the fact at discovery, which is what blocks autonomous composability.
+Since all these validations occur "after the fact", **this token is not composable autonomously**. You can't, for example, create a contract that gives you a different token in exchange for oxide token, since you can be sending notes that don't carry the appropriate signatures, or that don't follow the rules. Transport-wise, `transfer` and `withdraw` deliver notes with unconstrained delivery, and `transfer_constrained` delivers both of its notes with the protocol's constrained-delivery sequence, so the prover cannot hide them. Transfer events use unconstrained delivery; note _validity_, however, remains unconstrained by the circuits and is checked after the fact at discovery, which is what blocks autonomous composability.
 
 ## Setup
 
