@@ -50,8 +50,6 @@ The enclave enforces the L2 side. Each operation that it signs conserves value, 
 
 The portal credits the amount that it asked to pull. It does not measure the change in its balance. Because of this, [fee-on-transfer and rebasing tokens are not supported](/supported-assets#what-a-token-needs).
 
-A zk.money stealth deposit ends in the same call. A relayer deploys and sweeps the deposit address, and the sweep calls `deposit`. See [Relayers](/relayer/#deposits).
-
 ## How tokens leave
 
 Three kinds of call move tokens out of the portal.
@@ -68,7 +66,7 @@ The outbox marks the message consumed, and the portal marks the `withdrawalId` s
 
 ### Refunds after a freeze
 
-The three refunds (frozen notes, frozen deposits, unprocessed deposit) each need a Noir proof against the frozen archive, an enclave co-signature over the same public inputs, and the owner's migration signature. The portal records each refund nullifier, so it refunds nothing twice. A refund sends the full amount to the executor. See [Freeze and recovery](/portal/freeze).
+There are three refund flows, one for each state that the refunded funds can be in: frozen notes, frozen deposits and unprocessed deposits. Each flow has its own Noir circuit. For a refund, the user generates a proof against the frozen archive and gets an enclave co-signature over the same public inputs. The portal checks the public inputs against its known state, verifies the proof and the TEE signature, and records the refund nullifier, so it refunds nothing twice. When these checks pass, the portal releases the funds. See [Freeze and recovery](/portal/freeze).
 
 ### Prover tips
 

@@ -29,8 +29,6 @@ The token sends an L2 to L1 message for `(executor, userPayloadHash, amount, pro
 
 The token also sends recovery data to the owner as private events. A wallet that is restored from its keys can find its withdrawals again with `recoverWithdrawals` from `@oxide/oxide-client/withdrawal_recovery.js`, and finalize them.
 
-To let a relayer finalize the withdrawal, set `buildFinalizationRequestCall` on the operation. `submit` then adds the call that broadcasts the finalization request to relayers in the same transaction. Without it, only the owner can finalize, from the recovery data.
-
 ## 2. Finalize on L1
 
 ```ts
@@ -45,6 +43,3 @@ const { txHash } = await l1.withdraw(
 
 `relayerPayload` goes to the executor. Its meaning depends on the executor.
 
-::: info Timing
-L1 can finalize only after a proven checkpoint covers the initiation. A prover can submit a partial epoch proof early to earn the prover tips. See [Relayers](/relayer/#prover-tips-and-early-proofs).
-:::
