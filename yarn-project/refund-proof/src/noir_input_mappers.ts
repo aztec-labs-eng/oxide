@@ -165,6 +165,7 @@ export function mapMigrationSignature(signature: MigrationSignature): Record<str
   const fbpkM = signature.kind === 'fallbackKey' ? signature.fbpkM : { x: Fr.ZERO, y: Fr.ZERO, isInfinite: false };
   const fallbackSignature = signature.kind === 'fallbackKey' ? signature.fallbackSignature : ZERO_SIGNATURE;
   return {
+    use_executor_lock: signature.kind === 'executorLock',
     use_passkey: passkey !== undefined,
     passkey: mapPasskeyPublicKey(passkey?.passkey ?? ZERO_PASSKEY),
     passkey_set: (passkey?.passkeySet ?? ZERO_PASSKEY_SET).map(slot => slot.toString()),

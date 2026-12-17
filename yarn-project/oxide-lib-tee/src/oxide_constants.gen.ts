@@ -3,6 +3,7 @@
 // Do not edit by hand. Field-valued constants are emitted as bigint; wrap with `new Fr(...)` at use sites.
 
 export const DOM_SEP__MIGRATION = 0xcb0148835b74336b0c10105d9338af5e7208721ff5acac9b547dc7087f90d3n;
+export const DOM_SEP__EXECUTOR_LOCK = 0xe58fa49cba8bfb4429a8fd122821712a62cdb5688e0fbacba20d3454765950n;
 export const DOM_SEP__PASSKEY_IMMUTABLES = 0xd8495d95c87d89027e5766fbedd796b4e6da2d3a6f13b99b55bc182177530cn;
 export const MAX_ACCOUNT_PASSKEYS = 8;
 export const DOM_SEP__PASSKEY_SET_IMMUTABLES = 0x2b4d0c08148783033eb8ecf21f84cd7a0855df337cae09709fb65b46efdbdfn;
