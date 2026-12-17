@@ -1,0 +1,20 @@
+{
+  "deployment": {
+    "underlyingAddress": "0x8442f5cff664f8cc002227b824a3ab2286e39470",
+    "underlyingCodeHash": "0x148066df4bd41cb10a776ef1bd0917e34485b2321fc71acc61dcdd59be74d4fa",
+    "rollupVersion": "679261766",
+    "txAmountCap": "5166000000000000000000",
+    "rate": "1157407407407407407",
+    "globalLimit": "100000000000000000000000"
+  },
+  "policies": {
+    "pricing": {
+      "subsidyPerProverClaim": "0"
+    }
+  },
+  "token": {
+    "name": "Oxide Dev Test C",
+    "symbol": "OXTSTC",
+    "decimals": 18
+  }
+}
