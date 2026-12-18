@@ -6,7 +6,7 @@ use aztec::{
         address::{AztecAddress, EthAddress},
         constants::{CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS, DEFAULT_UPDATE_DELAY, UPDATED_CLASS_IDS_SLOT},
         contract_class_id::ContractClassId,
-        traits::{FromField, Serialize},
+        traits::{FromField, Hash, Serialize},
     },
     state_vars::{DelayedPublicMutable, Map, StateVariable},
     test::helpers::{
@@ -542,4 +542,58 @@ unconstrained fn forged_note_message_for_another_owner_is_ignored() {
         OxideToken::at(token).enumerate_owned_notes(alice, 0),
     );
     assert_eq(count_accounting_effects(NULLIFICATION_EFFECT_TYPE), 0);
+}
+
+#[test]
+fn hardened_storage_layout_matches_shared_slot() {
+    assert_eq(
+        OxideToken::storage_layout().hardened_balances.slot,
+        oxide_lib::constants::HARDENED_BALANCES_STORAGE_SLOT,
+    );
+}
+
+#[test(should_fail_with = "invalid operation effect signature")]
+unconstrained fn funded_attested_operation_rejects_unsigned_effect() {
+    let (env, token, alice, bob) = setup_funded(100);
+    let key = [
+        0x66947711568329f30fa0c292d4fda6d6,
+        0xfe86264111c6b36f05dc52fcb00e25ec,
+        0xbf011ab7be48029aee05a54d98c02772,
+        0x4a1e3d7df35c73465ce0e9c2462d9b65,
+    ];
+    let index = env.send_l1_to_l2_message_from_secret_hash(
+        oxide_token_lib::content_hash::get_register_signer_content_hash(key[0], key[1], key[2], key[3]),
+        oxide_lib::constants::PORTAL_CONSTANT_SECRET_HASH,
+        default_immutables().tee_registry,
+        AztecAddress::from_field(oxide_lib::constants::TEE_REGISTRY_L2_RECIPIENT),
+    );
+    let intent = crate::attested_operation::OperationIntent {
+        from: alice,
+        to: bob,
+        amount: 50,
+        withdraw: false,
+        executor: EthAddress::zero(),
+        user_payload_hash: 0,
+        prover_tip: 0,
+    };
+    env.utility_context_at(token, |context| {
+        let attestation = crate::attested_operation::OperationAttestation {
+            metadata_fields: [key[0], key[1], key[2], key[3], context.block_header().hash(), index],
+            output_randomness: [123, 124],
+            output_signatures: [std::mem::zeroed(); 2],
+            withdrawal_randomness: 0,
+            withdrawal_signature: std::mem::zeroed(),
+        };
+        capsules::store(
+            token,
+            aztec::protocol::hash::poseidon2_hash([oxide_lib::constants::OPERATION_WITNESS_CAPSULE].concat(intent
+                .serialize())),
+            attestation,
+            AztecAddress::zero(),
+        );
+    });
+    let _ = env.call_private(
+        alice,
+        OxideToken::at(token).execute_attested_operation(alice, bob, 50, false, EthAddress::zero(), 0, 0, 0),
+    );
 }

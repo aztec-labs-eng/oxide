@@ -192,6 +192,41 @@ unconstrained fn compute_asserted_note_nullifier(
     }
 }
 
+unconstrained fn compute_hardened_note_hash(
+    packed_note: BoundedVec<Field, MAX_NOTE_PACKED_LEN>,
+    owner: AztecAddress,
+    storage_slot: Field,
+    note_type_id: Field,
+    _contract_address: AztecAddress,
+    randomness: Field,
+) -> Option<Field> {
+    if (note_type_id == crate::hardened_note::HardenedNote::get_id())
+        & (packed_note.len() == <crate::hardened_note::HardenedNote as Packable>::N) {
+        let note = crate::hardened_note::HardenedNote::unpack(subarray(packed_note.storage(), 0));
+        Option::some(note.compute_note_hash(owner, storage_slot, randomness))
+    } else {
+        Option::none()
+    }
+}
+
+unconstrained fn compute_hardened_note_nullifier(
+    unique_note_hash: Field,
+    packed_note: BoundedVec<Field, MAX_NOTE_PACKED_LEN>,
+    owner: AztecAddress,
+    _storage_slot: Field,
+    note_type_id: Field,
+    _contract_address: AztecAddress,
+    _randomness: Field,
+) -> Option<Field> {
+    if (note_type_id == crate::hardened_note::HardenedNote::get_id())
+        & (packed_note.len() == <crate::hardened_note::HardenedNote as Packable>::N) {
+        let note = crate::hardened_note::HardenedNote::unpack(subarray(packed_note.storage(), 0));
+        note.compute_nullifier_unconstrained(owner, unique_note_hash)
+    } else {
+        Option::none()
+    }
+}
+
 global NOTE_VALIDATION_REQUESTS_ARRAY_BASE_SLOT: Field = sha256_to_field(
     "AZTEC_NR::NOTE_VALIDATION_REQUESTS_ARRAY_BASE_SLOT".as_bytes(),
 );
@@ -220,7 +255,7 @@ pub unconstrained fn note_handler(
     // Skip unknown message kinds and notes whose owner is not the recipient. A forged log can name another account of
     // the recipient's wallet as owner. Computing that note's nullifier needs the owner's key, which is outside the
     // recipient's sync scope, so the key oracle throws and aborts sync.
-    if (msg_type_id == ASSERTED_NOTE_MSG_TYPE_ID) & (owner == recipient) {
+    if ((msg_type_id == ASSERTED_NOTE_MSG_TYPE_ID) | (msg_type_id == HARDENED_NOTE_MSG_TYPE_ID)) & (owner == recipient) {
         let discovered_notes: EphemeralArray<DiscoveredNote> =
             EphemeralArray::at(NOTE_VALIDATION_REQUESTS_ARRAY_BASE_SLOT);
         let len_before = discovered_notes.len();
@@ -230,8 +265,16 @@ pub unconstrained fn note_handler(
             resolved_tx.tx_hash,
             resolved_tx.unique_note_hashes_in_tx,
             resolved_tx.first_nullifier_in_tx,
-            compute_asserted_note_hash,
-            compute_asserted_note_nullifier,
+            if msg_type_id == HARDENED_NOTE_MSG_TYPE_ID {
+                compute_hardened_note_hash
+            } else {
+                compute_asserted_note_hash
+            },
+            if msg_type_id == HARDENED_NOTE_MSG_TYPE_ID {
+                compute_hardened_note_nullifier
+            } else {
+                compute_asserted_note_nullifier
+            },
             msg_metadata,
             msg_content,
         );
@@ -294,16 +337,28 @@ pub unconstrained fn sync_state_batched(
         let passers: EphemeralArray<ValidatedNote> = EphemeralArray::empty();
         for i in 0..pending_count {
             let request = pending.get(i);
-            let note = AssertedNote::unpack(subarray(request.packed_note.storage(), 0));
-            let maybe_anchor_block_hash = validate_note(
-                note,
-                contract_address,
-                immutables.portal,
-                immutables.tee_registry,
-                request.storage_slot,
-                request.owner,
-                effects.get(i),
-            );
+            let maybe_anchor_block_hash = if request.packed_note.len()
+                == <crate::hardened_note::HardenedNote as Packable>::N {
+                crate::grouped_validation::validate_hardened_note(
+                    crate::hardened_note::HardenedNote::unpack(subarray(request.packed_note.storage(), 0)),
+                    contract_address,
+                    immutables.portal,
+                    immutables.tee_registry,
+                    request.storage_slot,
+                    request.owner,
+                    effects.get(i),
+                )
+            } else {
+                validate_note(
+                    AssertedNote::unpack(subarray(request.packed_note.storage(), 0)),
+                    contract_address,
+                    immutables.portal,
+                    immutables.tee_registry,
+                    request.storage_slot,
+                    request.owner,
+                    effects.get(i),
+                )
+            };
             if maybe_anchor_block_hash.is_some() {
                 passers.push(ValidatedNote { request, anchor_block_hash: maybe_anchor_block_hash.unwrap_unchecked() });
             }
@@ -366,4 +421,32 @@ mod test {
             }
         });
     }
+}
+
+pub(crate) global HARDENED_NOTE_MSG_TYPE_ID: u64 = custom_msg_type_id(1);
+
+pub fn deliver_hardened_note(context: &mut PrivateContext, message: NoteMessage<crate::hardened_note::HardenedNote>) {
+    let note = message.get_new_note();
+    do_private_message_delivery(
+        context,
+        || encode_private_note_message_with_msg_type_id(
+            HARDENED_NOTE_MSG_TYPE_ID,
+            note.note,
+            note.owner,
+            note.storage_slot,
+            note.randomness,
+        ),
+        Option::some(note.note_hash_counter),
+        note.owner,
+        MessageDelivery::onchain_constrained().via_non_interactive_handshake(),
+    );
+    // Safety: This effect supplies the exact output preimage for enclave validation.
+    unsafe {
+        emit_insertion_effect(
+            note.note.amount,
+            note.owner,
+            note.note.randomness,
+            note.storage_slot,
+        )
+    };
 }

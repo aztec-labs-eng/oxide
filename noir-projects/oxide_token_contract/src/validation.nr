@@ -114,7 +114,7 @@ fn validate_signature(
     )
 }
 
-fn validate_siloed_vs_unique_note_hash(siloed_note_hash: Field, effect: TxEffect) -> bool {
+pub(crate) fn validate_siloed_vs_unique_note_hash(siloed_note_hash: Field, effect: TxEffect) -> bool {
     let first_nullifier_in_tx = effect.nullifiers[0];
     let mut matching_count = 0;
     for i in 0..MAX_NOTE_HASHES_PER_TX {
@@ -167,7 +167,7 @@ fn validate_withdrawal_message_hashes_in_l2_to_l1_msgs<let N: u32>(
 
 // Returns whether the `tee_registry` registered the note's signer. The registration message must be in the L1->L2 tree of
 // the anchor block, at the leaf index that the note's metadata gives.
-unconstrained fn validate_signer_registration(metadata: TEEMetadata, tee_registry: EthAddress) -> bool {
+pub(crate) unconstrained fn validate_signer_registration(metadata: TEEMetadata, tee_registry: EthAddress) -> bool {
     let context = UtilityContext::new();
     let message_hash = compute_l1_to_l2_message_hash(
         tee_registry,
@@ -191,6 +191,38 @@ unconstrained fn validate_signer_registration(metadata: TEEMetadata, tee_registr
                 == context.block_header().state.l1_to_l2_message_tree.root
         })
         .unwrap_or(false)
+}
+
+/// Checks registration against the private call's anchor without consuming the registration message.
+pub fn assert_signer_registration(
+    context: &mut aztec::context::PrivateContext,
+    metadata: TEEMetadata,
+    tee_registry: EthAddress,
+) {
+    let message_hash = compute_l1_to_l2_message_hash(
+        tee_registry,
+        context.chain_id(),
+        AztecAddress::from_field(TEE_REGISTRY_L2_RECIPIENT),
+        context.version(),
+        get_register_signer_content_hash(
+            metadata.pub_key_x_hi,
+            metadata.pub_key_x_lo,
+            metadata.pub_key_y_hi,
+            metadata.pub_key_y_lo,
+        ),
+        PORTAL_CONSTANT_SECRET_HASH,
+        metadata.registration_leaf_index,
+    );
+    // Safety: The circuit checks the oracle witness against the authenticated anchor.
+    let (witness_index, sibling_path) = unsafe {
+        aztec::oracle::get_l1_to_l2_membership_witness::get_l1_to_l2_membership_witness(message_hash, Option::none())
+    };
+    assert_eq(witness_index, metadata.registration_leaf_index, "Signer registration witness index mismatch");
+    assert_eq(
+        root_from_sibling_path(message_hash, metadata.registration_leaf_index, sibling_path),
+        context.get_anchor_block_header().state.l1_to_l2_message_tree.root,
+        "Signer registration not in anchor state",
+    );
 }
 
 // Returns the TEE-signed anchor block hash if valid. The anchor's chain presence is NOT checked here; the caller
@@ -434,4 +466,28 @@ mod registration_test {
         metadata.registration_leaf_index += 1;
         env.utility_context(|_| assert(!validate_signer_registration(metadata, TEE_REGISTRY)));
     }
+    #[test]
+    unconstrained fn constrained_registration_accepts_registered_signer() {
+        let env = TestEnvironment::new();
+        let metadata = register_signer(env);
+        env.private_context(|context| super::assert_signer_registration(context, metadata, TEE_REGISTRY));
+    }
+
+    #[test(should_fail)]
+    unconstrained fn constrained_registration_rejects_wrong_registry() {
+        let env = TestEnvironment::new();
+        let metadata = register_signer(env);
+        env.private_context(|context| {
+            super::assert_signer_registration(context, metadata, EthAddress::from_field(0xbad));
+        });
+    }
+
+    #[test(should_fail)]
+    unconstrained fn constrained_registration_rejects_wrong_leaf_index() {
+        let env = TestEnvironment::new();
+        let mut metadata = register_signer(env);
+        metadata.registration_leaf_index += 1;
+        env.private_context(|context| super::assert_signer_registration(context, metadata, TEE_REGISTRY));
+    }
+
 }

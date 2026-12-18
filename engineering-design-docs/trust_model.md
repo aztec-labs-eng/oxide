@@ -65,3 +65,13 @@
 - Package signers are trusted build inputs.
 - Enclave code is a second authorization layer.
 - Prover-tip competition is currently low.
+
+## Bounded attested operations
+
+The bounded operation circuit isolates hardened funds from legacy token paths. It checks registered signatures over its actual outputs and withdrawals.
+
+Each output has a unique issuance nullifier. The operation publishes its verified group and constrains complete note delivery, including signatures and group identity.
+
+The operation accepts only previously included notes. It rejects notes created earlier in the same transaction. Zero change creates no output.
+
+Deployment also needs compatible enclave validation, client planning, recipient discovery, and frozen refunds. The new circuit alone does not establish those guarantees.
