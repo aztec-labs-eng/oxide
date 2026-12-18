@@ -39,7 +39,14 @@ import {
   deploymentProof,
   unitResource,
 } from '../lib/unit_result.js';
-import { deploymentSeedBytes, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
+import {
+  type BridgeSeed,
+  deploymentSeedBytes,
+  parseDepositLimits,
+  parseSeed,
+  readSeedDocument,
+} from './parse_bridge_seed.js';
+import { noDepositAuth, portalParameters } from './portal_binding.js';
 import { type TokenImmutables, parseTokenImmutables } from './token_immutables.js';
 
 const address = /^0x[a-fA-F0-9]{40}$/;
@@ -73,14 +80,18 @@ export type BridgeBody = {
   l1GenesisHash: string;
   rollupVersion: string;
   rollup: string;
-  // The Portal its bridge factory's PortalFactory deployed, at the address predictPortalAddress gives.
+  // The Portal that `portalFactory` deployed, at the address its predictPortalAddress gives.
   portal: string;
   token: string;
   // The Portal's transaction cap, which is also the token's largest note.
   txAmountCap: string;
-  // The bridge factory's contracts that the Portal and the token are bound to.
+  // The bridge factory's TeeRegistry, which the Portal and the token are bound to.
   teeRegistry: string;
+  // The PortalFactory of the bridge factory, which deployed the Portal.
   portalFactory: string;
+  // The DepositAuth on the L2 that the Portal takes authorizations from: the DepositAuth of the bridge factory. It is
+  // absent when the Portal names none.
+  depositAuth?: string;
   firstProverProofSubmitter: string;
   // The bridge factory's refund verifiers, which the Portal reads from its PortalFactory.
   frozenNotesRefundVerifier: string;
@@ -99,6 +110,10 @@ export type BridgeBody = {
   peripheryDeployment: {
     firstProverProofSubmitter: DeploymentProof;
   };
+  // The limit of one authorization at the Portal for each tier of the DepositAuth, keyed by tier ID, as the run read
+  // them on the L2. It is absent when the DepositAuth has no limit at the Portal. Each limit is set once, and a bridge
+  // can get one after its first run.
+  depositLimits?: Record<string, string>;
 };
 
 // The verified bridge facts consumed by the publisher: the body, its bridge ID and environment.
@@ -124,6 +139,7 @@ const fixedFields = [
   'txAmountCap',
   'teeRegistry',
   'portalFactory',
+  'depositAuth',
   'frozenNotesRefundVerifier',
   'frozenDepositsRefundVerifier',
   'unprocessedDepositRefundVerifier',
@@ -133,8 +149,12 @@ const fixedFields = [
   'portalDeployment',
 ] as const satisfies readonly (keyof BridgeBody)[];
 
-// The contracts that the Portal does not bind, and their configuration evidence.
-const peripheryFields = ['firstProverProofSubmitter', 'peripheryDeployment'] as const satisfies readonly (keyof BridgeBody)[];
+// The contracts that the Portal does not bind, their configuration evidence, and the deposit limits at the Portal.
+const peripheryFields = [
+  'firstProverProofSubmitter',
+  'peripheryDeployment',
+  'depositLimits',
+] as const satisfies readonly (keyof BridgeBody)[];
 
 // The values that a later revision keeps from the first one: the fixed values and the evidence of the token.
 const firstRunFields = [...fixedFields, 'workspace', 'deploymentId', 'l2Artifact', 'l2Deployment', 'legacyClaimFpc'] as const;
@@ -224,6 +244,7 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
     txAmountCap,
     teeRegistry,
     portalFactory: stringField(r.portalFactory, 'portalFactory', address),
+    ...(r.depositAuth === undefined ? {} : { depositAuth: stringField(r.depositAuth, 'depositAuth', bytes32) }),
     firstProverProofSubmitter: stringField(r.firstProverProofSubmitter, 'firstProverProofSubmitter', address),
     frozenNotesRefundVerifier: stringField(r.frozenNotesRefundVerifier, 'frozenNotesRefundVerifier', address),
     frozenDepositsRefundVerifier: stringField(r.frozenDepositsRefundVerifier, 'frozenDepositsRefundVerifier', address),
@@ -258,6 +279,7 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
         'peripheryDeployment.firstProverProofSubmitter',
       ),
     },
+    ...(r.depositLimits === undefined ? {} : { depositLimits: parseDepositLimits(r.depositLimits, 'depositLimits') }),
   };
 }
 
@@ -275,7 +297,11 @@ export const bridgeUnit: UnitSpec<BridgeBody> = {
   anchoredBy: ['bridgeFactory'],
   fixed: body => {
     const legacy = legacyClaimFpcOf(body as unknown as Record<string, unknown>);
-    return { ...pick(body, fixedFields), l2Artifact: body.l2Artifact.classId, ...(legacy ? { claimFpc: legacy } : {}) };
+    return {
+      ...pick(body, fixedFields),
+      l2Artifact: body.l2Artifact.classId,
+      ...(legacy ? { claimFpc: legacy } : {}),
+    };
   },
   facts: body => pick(body, peripheryFields),
   parseBody: (r, { id, environment, requires }) => {
@@ -297,8 +323,9 @@ function requireIgnoredOutput(file: string): string {
   return requireIgnored(file, 'bridge receipt output');
 }
 
-// Fails unless a bridge uses the chain, L2, contracts and refund verifiers of `factory`.
-export function requireBridgeFactory(bridge: BridgeBody, factory: BridgeFactoryBody): void {
+// Fails unless a bridge uses the chain, L2, contracts and refund verifiers of `factory`, and the DepositAuth that its
+// published seed gives with `factory`.
+export function requireBridgeFactory(bridge: BridgeBody, factory: BridgeFactoryBody, seed: BridgeSeed): void {
   requireValue(
     bridge.l1ChainId === factory.l1ChainId &&
       bridge.l1GenesisHash.toLowerCase() === factory.l1GenesisHash.toLowerCase(),
@@ -323,12 +350,18 @@ export function requireBridgeFactory(bridge: BridgeBody, factory: BridgeFactoryB
       `bridge ${field} differs from its bridge factory`,
     );
   }
+  requireValue(
+    (bridge.depositAuth ?? noDepositAuth).toLowerCase() ===
+      portalParameters(seed, factory.verification?.depositAuth.address).depositAuth.toLowerCase(),
+    'bridge depositAuth differs from its seed and bridge factory',
+  );
 }
 
 // The facts of a bridge that the completed root deployed. `factory` has the facts of its bridge factory, `evidence`
-// is the bridge evidence of prepare_root_inputs, `binding` is its Portal binding, and `unit` is the result of its
-// bridge module. `proofOf` gives the creation proof of a contract: the recorded proof for a comparison with the
-// current revision, and the proof read again on the chain for a record that the run writes.
+// is the bridge evidence of prepare_root_inputs, with the DepositAuth of the Portal and the deposit limit that the L2
+// step read, `binding` is its Portal binding, and `unit` is the result of its bridge module. `proofOf` gives the
+// creation proof of a contract: the recorded proof for a comparison with the current revision, and the proof read
+// again on the chain for a record that the run writes.
 export function bridgeFacts(input: {
   factory: Record<string, unknown>;
   evidence: Record<string, unknown>;
@@ -360,6 +393,9 @@ export function bridgeFacts(input: {
     txAmountCap: input.txAmountCap,
     teeRegistry: factory.teeRegistry,
     portalFactory: factory.portalFactory,
+    ...(evidence.depositAuth === undefined
+      ? {}
+      : { depositAuth: stringField(evidence.depositAuth, 'depositAuth evidence', bytes32) }),
     firstProverProofSubmitter: contract('firstProverProofSubmitter').address,
     frozenNotesRefundVerifier: factory.frozenNotesRefundVerifier,
     frozenDepositsRefundVerifier: factory.frozenDepositsRefundVerifier,
@@ -373,6 +409,9 @@ export function bridgeFacts(input: {
     peripheryDeployment: {
       firstProverProofSubmitter: proof('firstProverProofSubmitter'),
     },
+    ...(evidence.depositLimits === undefined
+      ? {}
+      : { depositLimits: parseDepositLimits(evidence.depositLimits, 'depositLimits evidence') }),
   };
 }
 
@@ -421,10 +460,18 @@ function bridgeRevision(raw: Record<string, unknown>, bucket: string) {
   const store = s3Store(bucket, environment);
   const factory = readCurrentBridgeFactory(store, seed.bridgeFactory);
   requireValue(factory, `bridge factory ${seed.bridgeFactory} has no revision`);
-  requireBridgeFactory(facts, factory.record);
+  requireBridgeFactory(facts, factory.record, seed);
   const requires = { bridgeFactory: dependency('identity', factory.ref, factory.record) };
+  const current = readCurrent(store, bridgeUnit, facts.bridgeId)?.record;
+  // A limit is set once on the L2, so a revision keeps each limit of the current one.
+  for (const [tier, limit] of Object.entries(current?.depositLimits ?? {}))
+    requireValue(
+      facts.depositLimits?.[tier] === limit,
+      `bridge ${facts.bridgeId} recorded the limit ${limit} of tier ${tier}, and these facts do not have it; ` +
+        'a limit is set once',
+    );
   // A bridge that was published while the ClaimFPC was fixed keeps its first ClaimFPC in its anchor.
-  const legacyClaimFpc = readCurrent(store, bridgeUnit, facts.bridgeId)?.record.legacyClaimFpc ?? null;
+  const legacyClaimFpc = current?.legacyClaimFpc ?? null;
   // The facts file's other fields pass through. The record envelope takes the stage, environment and bridge ID.
   const { stage: _stage, environment: _environment, bridgeId: _bridgeId, ...evidence } = raw;
   const { stage: _kind, environment: _scope, bridgeId, ...body } = facts;

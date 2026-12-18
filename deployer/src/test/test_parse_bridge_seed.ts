@@ -80,6 +80,7 @@ const publishedFields = [
   'txAmountCap',
   'rate',
   'globalLimit',
+  'depositAuth',
   'withdrawalSubsidyEnabled',
   'withdrawalPriceFeedAddress',
   'withdrawalPriceFeedCodeHash',
@@ -196,4 +197,30 @@ test('a bridge keeps the bridge factory of its current revision, and a new bridg
   assert.equal(runBridgeFactory(store, 'brg-v2', 'bfc-v2'), 'bfc-v2');
   assert.throws(() => runBridgeFactory(store, 'brg-v2', undefined), /has no revision; give its bridge factory/);
   assert.throws(() => runBridgeFactory(store, 'brg-v2', 'BFC_V2'), /lowercase DNS label/);
+});
+
+test('a bridge seed can name no DepositAuth, or set a deposit limit for each tier outside its deployment', () => {
+  const source = exampleDocument(path.join(root, 'environments/deployments/seeds/dev/bridges/example.json'));
+  const original = parseSeedDocument(source);
+  const limits = (depositLimits: unknown) => ({ ...source, verification: { depositLimits } });
+  const limited = parseSeedDocument(limits({ '0': '1000', '1': '2000' }));
+  assert.deepEqual(limited.verification, { depositLimits: { '0': '1000', '1': '2000' } });
+  // The limits are not deployment inputs, so a bridge can get one after its first run and keep its Portal.
+  assert.equal(deploymentSeedSha256(limited), deploymentSeedSha256(original));
+  const none = { ...source.deployment, depositAuth: 'none' };
+  assert.equal(parseSeedDocument({ ...source, deployment: none }).deployment.depositAuth, 'none');
+  for (const [document, error] of [
+    [{ ...source, deployment: { ...source.deployment, depositAuth: 'yes' } }, /depositAuth must be "none" or absent/],
+    [limits({ '0': '0' }), /depositLimits.0 is out of range/],
+    [limits({ '0': (2n ** 128n).toString() }), /depositLimits.0 is out of range/],
+    [limits({}), /depositLimits must have a limit/],
+    [limits({ '01': '1000' }), /invalid tier 01/],
+    [limits({ [(2n ** 32n).toString()]: '1000' }), /invalid tier 4294967296/],
+    [{ ...source, verification: { depositLimits: { '0': '1000' }, domain: 'zk.money' } }, /must contain only depositLimits/],
+    [
+      { ...source, deployment: { ...source.deployment, verification: { depositLimits: { '0': '1000' } } } },
+      /bridge seed has fields it must not carry: verification/,
+    ],
+  ] as const)
+    assert.throws(() => parseSeedDocument(document), error, JSON.stringify(document));
 });

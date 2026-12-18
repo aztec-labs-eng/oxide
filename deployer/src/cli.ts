@@ -7,6 +7,7 @@ import { buildL2Token } from './bridge/build_l2_token.js';
 import { buildRefundVerifiers } from './bridge/build_refund_verifiers.js';
 import { checkCheckpointedL2Token } from './bridge/check_checkpointed_l2_token.js';
 import { runCmdWithBridgeParams } from './bridge/run_cmd_with_bridge_params.js';
+import { buildL2Verification } from './bridge_factory/verification.js';
 import { fetchBridgeFactory } from './bridge_factory/bridge_factory_receipt.js';
 import { composeDeployment } from './composer/compose_deployment.js';
 import { publishDeploymentManifest } from './composer/publish_deployment_manifest.js';
@@ -61,6 +62,7 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   generate_l1_abis: generateL1Abis,
   build_l2_token: buildL2Token,
   build_l2_contracts: buildL2Token,
+  build_l2_verification: buildL2Verification,
   build_refund_verifiers: buildRefundVerifiers,
   build_tee_host_bundle: buildHostBundle,
   build_tee_proxy_bundle: buildProxyBundle,

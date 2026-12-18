@@ -7,7 +7,8 @@ name: CI - E2E
 # working tree (node_modules + compiled noir/forge/codegen/tsc outputs) as a
 # single artifact. Lint, jest and the `e2e` matrix each download that artifact
 # instead of re-running the ~3.5m bootstrap. The deployment tooling tests use
-# their own root Yarn workspace. The `e2e`
+# their own root Yarn workspace, and download from `build` only the forge and
+# Noir outputs that they read. The `e2e`
 # matrix fans the suite out one test file per runner. The e2e files are
 # independent: each boots its own anvil + in-process Aztec node through
 # `@aztec-labs/end-to-end`'s `setup()` (or `startAnvil` for the suites without a
@@ -157,6 +158,18 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+      - name: Upload the deploy tooling inputs
+        # The deploy tooling tests read the forge output and the two compiled L2 contracts of a bridge factory.
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deploy-tooling-inputs
+          path: |
+            dist/l1_contracts
+            noir-projects/deposit_auth_contract/target/deposit_auth_contract-DepositAuth.json
+            noir-projects/zkpassport_credentials_contract/target/zkpassport_credentials_contract-ZkPassportCredentials.json
+          retention-days: 1
+          if-no-files-found: error
+
   # eslint's typescript resolver needs the build: cross-workspace imports of the form `@oxide/<pkg>/<path>.js` resolve
   # through the workspace `exports` field to `./dest/<path>`, and the codegen outputs
   # (`yarn-project/l1-contracts/src/abis/*.ts`, `noir-projects/*/target/*.json`) come from the bootstrap.
@@ -257,6 +270,7 @@ jobs:
 
   deploy-tooling:
     name: deploy tooling tests
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -268,11 +282,21 @@ jobs:
         with:
           install-aztec: "false"
 
+      - name: Download the deploy tooling inputs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: deploy-tooling-inputs
+          path: .
+
       - name: Install root workspace dependencies
         run: yarn install --immutable
 
       - name: Build and test deployment tooling
-        run: yarn deploy:test
+        # The build takes the compiled L2 contracts from the build job, so it needs no Noir compiler.
+        run: |
+          yarn deploy:build
+          NOIR_BUILD_CACHE_HIT=true yarn deploy build_l2_verification
+          yarn deploy:test
 
   e2e:
     name: "e2e: ${{ matrix.suite }}"
@@ -298,6 +322,7 @@ jobs:
           - e2e_tipped_withdrawal/refund_prover_claim
           - e2e_tipped_withdrawal/refunds
           - e2e_proof_validation/refund_proofs
+          - e2e_verified_deposit/authorized_deposit
           - e2e_harness_seams
     steps:
       - name: Check out the composite action

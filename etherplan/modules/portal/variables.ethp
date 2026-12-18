@@ -24,7 +24,7 @@ variable "underlyingCodeHash" {
   type = bytes32
 }
 
-# The address that the PortalFactory predicts for the underlying token and the caps.
+# The address that the PortalFactory predicts for the underlying token, the caps and the DepositAuth.
 variable "portal" {
   type = address
 }
@@ -69,4 +69,9 @@ variable "rate" {
 
 variable "globalLimit" {
   type = string
+}
+
+# The DepositAuth on the L2 that the Portal takes authorizations from, or zero for none.
+variable "depositAuth" {
+  type = bytes32
 }

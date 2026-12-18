@@ -3,6 +3,7 @@
 pragma solidity >=0.8.27;
 import {IERC20} from "@oz/token/ERC20/IERC20.sol";
 import {ProverClaimLib} from "@core/lib/ProverClaimLib.sol";
+import {MessageRootLib} from "@core/lib/MessageRootLib.sol";
 import {IRollup} from "@aztec/core/interfaces/IRollup.sol";
 
 interface IOxidePortal {
@@ -75,6 +76,13 @@ interface IOxidePortal {
   function deposit(bytes32 recipientCommitment, uint256 amount)
     external
     returns (bytes32 key, uint256 index, uint256 creditedAmount);
+
+  function authorizeDeposit(
+    bytes32 _recipientCommitment,
+    uint256 _maxAmount,
+    uint256 _deadline,
+    MessageRootLib.Witness calldata _witness
+  ) external;
 
   function UNDERLYING() external view returns (IERC20);
 

@@ -1,0 +1,7 @@
+{
+  "bucket": "oxide-etherplan-zkpassport-537528034684",
+  "confirmations": 1,
+  "kmsKeyId": "arn:aws:kms:eu-west-2:537528034684:key/567f21c7-4d4d-4294-bed5-1f3cfa55ed5e",
+  "region": "eu-west-2",
+  "tableName": "oxide-etherplan-zkpassport"
+}

@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import { bridgeUnit } from '../bridge/bridge_receipt.js';
 import { bridgeFactoryUnit } from '../bridge_factory/bridge_factory_receipt.js';
+import type { VerificationSeed } from '../bridge_factory/parse_bridge_factory_seed.js';
 import { root } from '../lib/commands.js';
 import type { CatalogRef } from '../lib/s3_catalog_store.js';
 import {
@@ -381,14 +382,68 @@ export function bridgeFactoryCandidate(
   };
 }
 
-// Publishes a seed and a first bridge factory revision of `id` for the host release at `hostRef`.
-export function addBridgeFactory(catalog: TestCatalog, id: string, hostRef: CatalogRef, overrides: Json = {}) {
+// Publishes a seed and a first bridge factory revision of `id` for the host release at `hostRef`. `seedValues` are the
+// other values of its seed.
+export function addBridgeFactory(
+  catalog: TestCatalog,
+  id: string,
+  hostRef: CatalogRef,
+  overrides: Json = {},
+  seedValues: Json = {},
+) {
   const seedRef = catalog.add(`deployments/seeds/bridge-factories/${id}`, {
-    deployment: { rollupVersion: l2.rollupVersion, hostRelease: hostRef.path.split('/').at(-2) },
+    deployment: { rollupVersion: l2.rollupVersion, hostRelease: hostRef.path.split('/').at(-2), ...seedValues },
   });
   const candidate = bridgeFactoryCandidate(id, seedRef, hostRef, overrides);
   return { seedRef, candidate, ref: catalog.addRecord(bridgeFactoryUnit, id, candidate) };
 }
+
+const l2Contract = (digit: string) => ({
+  address: hex(digit, 64),
+  classId: hex('1', 64),
+  salt: hex('2', 64),
+  initializationHash: hex('3', 64),
+});
+
+// The `verification` section of a bridge factory seed: one provider with one policy, and one tier.
+export const verificationSeed: VerificationSeed = {
+  providers: [
+    {
+      service: { domain: 'wallet.example.zk.money', devMode: true },
+      policies: [
+        {
+          duration: '2592000',
+          enforceUniqueness: true,
+          bindingPeriod: '2592000',
+          identityNamespace: '1',
+          excludedCountries: ['PRK'],
+        },
+      ],
+    },
+  ],
+  tiers: [{ provider: 0, policy: 0 }],
+};
+
+// A bridge factory whose seed has `verification`: the `verification` section of its seed, and the L2 contracts that
+// its record keeps.
+export const verifiedFactory = {
+  seed: verificationSeed,
+  record: {
+    verification: {
+      owner: hex('1', 64),
+      depositAuth: l2Contract('d'),
+      providers: [{ credentials: l2Contract('c'), ...verificationSeed.providers[0]! }],
+      tiers: verificationSeed.tiers,
+    },
+  },
+};
+
+// The values of a bridge of `verifiedFactory` whose Portal names the DepositAuth of the factory, with a deposit limit
+// for tier 0. Only such a bridge can have a limit.
+export const limitedBridge = {
+  depositAuth: verifiedFactory.record.verification.depositAuth.address,
+  depositLimits: { '0': '1000' },
+};
 
 // A dependency on the record at `ref` in `catalog`.
 export function dependsOn(catalog: TestCatalog, pin: 'exact' | 'identity', ref: CatalogRef) {

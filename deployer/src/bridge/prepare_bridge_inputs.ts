@@ -1,34 +1,21 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import type { bridgeFactoryInputs } from '../bridge_factory/prepare_bridge_factory_inputs.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
-import { address, bytes32, record, requireValue, run, stringField } from '../lib/commands.js';
-import { l1Rpc } from '../lib/l2.js';
-import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
+import { address, bytes32, record, requireValue, stringField } from '../lib/commands.js';
+import { parseUnitId } from '../lib/unit_id.js';
 import { type Store, readCurrent } from '../lib/unit_record.js';
 import { bridgeUnit } from './bridge_receipt.js';
 import { localNetwork, recordedL2Token, verifyCheckpointedL2Token } from './check_checkpointed_l2_token.js';
-import { type BridgeSeedDocument, deploymentSeedSha256, parseSeed, readSeedDocument } from './parse_bridge_seed.js';
+import {
+  type BridgeSeedDocument,
+  deploymentSeedSha256,
+  parseDepositLimits,
+  parseSeed,
+  readSeedDocument,
+} from './parse_bridge_seed.js';
+import { noDepositAuth, portalParameters, portalVariables } from './portal_binding.js';
 import { builtTokenArtifact, parseTokenImmutables, predictTokenInstance } from './token_immutables.js';
-
-// The address PortalFactory.predictPortalAddress gives for an underlying token and the Portal caps. It does not
-// depend on the L2 token, so the token can commit to it before the Portal exists.
-export function predictPortalAddress(
-  portalFactory: string,
-  underlying: string,
-  caps: { txAmountCap: string; rate: string; globalLimit: string },
-  rpc = l1Rpc(),
-): string {
-  const result = run('cast', [
-    'call',
-    portalFactory,
-    'predictPortalAddress(address,(uint128,uint256,uint256))(address)',
-    underlying,
-    `(${caps.txAmountCap},${caps.rate},${caps.globalLimit})`,
-    '--rpc-url',
-    rpc,
-  ]).stdout.trim();
-  if (!/^0x[a-fA-F0-9]{40}$/.test(result)) throw new Error(`PortalFactory returned an invalid Portal: ${result}`);
-  return result;
-}
 
 // The bridge factory of a bridge run. A bridge keeps its factory for the life of its ID, so a bridge with a revision
 // uses the factory of that revision, and `requested`, when given, must be it. A new bridge needs `requested`.
@@ -44,30 +31,10 @@ export function runBridgeFactory(store: Store, bridgeId: string, requested: stri
   return factory;
 }
 
-// The root variables of one bridge: the inputs of its portal and bridge modules. `binding` gives its predicted Portal,
-// the runtime hash of the Portal and its L2 token.
-export function bridgeVariables(
-  environment: string,
-  id: string,
-  document: BridgeSeedDocument,
-  binding: { portal: string; portalCodeHash: string; l2Token: string },
-) {
-  const seed = document.deployment;
-  return {
-    mixer: etherplanMixer(environment, 'bridge', id),
-    underlyingAddress: seed.underlyingAddress,
-    underlyingCodeHash: seed.underlyingCodeHash,
-    portal: binding.portal,
-    portalCodeHash: binding.portalCodeHash,
-    l2Token: binding.l2Token,
-    txAmountCap: seed.txAmountCap,
-    rate: seed.rate,
-    globalLimit: seed.globalLimit,
-  };
-}
-
 // The root writer checks factory/Portal predictions against its prepared resources. The token must match the
-// built class and seed immutables, and remain published and locked at the checkpointed tip of the intended L2.
+// built class and seed immutables, and remain published and locked at the checkpointed tip of the intended L2. The
+// Portal names `factoryDepositAuth`, the DepositAuth of the bridge factory, unless the seed sets "none". The deposit
+// limit of the binding is the one that the L2 step read, and it must be the limit of the seed.
 export async function bridgeInputs(
   environment: string,
   id: string,
@@ -76,6 +43,7 @@ export async function bridgeInputs(
   binding: unknown,
   store: Store,
   teeRegistry: string,
+  factoryDepositAuth?: string,
 ) {
   runBridgeFactory(store, id, factoryId);
   const document = readSeedDocument(environment, id, factoryId);
@@ -105,6 +73,7 @@ export async function bridgeInputs(
     { token: l2Token, classId, immutables, chainId: String(common.chainId), rollup: common.rollup },
     localNetwork(),
   );
+  const l2Evidence = bridgeL2Evidence(id, document, portalInputs, factoryDepositAuth);
   const seedSha256 = deploymentSeedSha256(document);
   const current = readCurrent(store, bridgeUnit, id);
   if (current) {
@@ -120,7 +89,7 @@ export async function bridgeInputs(
   return {
     id,
     document,
-    variables: bridgeVariables(environment, id, document, { portal, portalCodeHash, l2Token }),
+    variables: portalVariables(environment, id, document, { portal, portalCodeHash, l2Token }, factoryDepositAuth),
     evidence: {
       id,
       seedSha256,
@@ -128,6 +97,29 @@ export async function bridgeInputs(
       token: document.token,
       l2Deployment,
       checkpoint,
+      ...l2Evidence,
     },
+  };
+}
+
+// The DepositAuth that the Portal of a bridge names, and the deposit limits that the L2 step read into its binding, as
+// the bridge evidence keeps them: each is absent when the bridge has none. The limits must be the limits of the seed.
+// The L2 step sets no limit at a Portal that names no DepositAuth, so this refuses a seed that gives it one.
+export function bridgeL2Evidence(
+  id: string,
+  document: BridgeSeedDocument,
+  binding: Record<string, unknown>,
+  factoryDepositAuth: string | undefined,
+) {
+  const { depositAuth } = portalParameters(document.deployment, factoryDepositAuth);
+  const depositLimits =
+    binding.depositLimits === undefined ? undefined : parseDepositLimits(binding.depositLimits, `${id} deposit limits`);
+  requireValue(
+    isDeepStrictEqual(depositLimits, document.verification?.depositLimits),
+    `the deposit limits of ${id} on the L2 differ from its seed; a Portal that names no DepositAuth has no limit`,
+  );
+  return {
+    ...(depositAuth === noDepositAuth ? {} : { depositAuth }),
+    ...(depositLimits === undefined ? {} : { depositLimits }),
   };
 }

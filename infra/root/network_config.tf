@@ -23,6 +23,13 @@ locals {
         "eu-west-2b",
       ]
     }
+    zkpassport = {
+      vpc_cidr = "10.92.0.0/16"
+      availability_zones = [
+        "eu-west-2a",
+        "eu-west-2b",
+      ]
+    }
     global-dev = {
       vpc_cidr = "10.91.0.0/16"
       availability_zones = [

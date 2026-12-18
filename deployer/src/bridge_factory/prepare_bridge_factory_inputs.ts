@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-
 import { address, parseJson, record, requireValue, stringField } from '../lib/commands.js';
 import { type ChainIdentity, environmentChain, environmentName } from '../lib/environment.js';
 import { type RegistryL2, registryL2 } from '../lib/l2.js';
@@ -9,9 +7,8 @@ import { type CatalogRef, catalogPath, fetchCatalogJson, parseCatalogRef } from 
 import { etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import {
   type BridgeFactorySeed,
-  bridgeFactorySeedFile,
   bridgeFactorySeedSha256,
-  parseBridgeFactorySeedDocument,
+  readBridgeFactorySeedDocument,
 } from './parse_bridge_factory_seed.js';
 
 export type HostMeasurement = { ref: CatalogRef; pcr0: string; pcr0Hash: string };
@@ -70,8 +67,7 @@ export function bridgeFactoryInputs(idArg: string, environment: string, bucket: 
   requireValue(bucketPattern.test(bucket), 'invalid releases bucket');
   const id = parseUnitId('bridgeFactory', idArg);
   const mixer = etherplanMixer(environment, 'bridgeFactory', id);
-  const seedFile = bridgeFactorySeedFile(environment, id);
-  const document = parseBridgeFactorySeedDocument(parseJson(readFileSync(seedFile), 'bridge factory seed'));
+  const document = readBridgeFactorySeedDocument(environment, id);
   const seed = document.deployment;
   const hostReference = stringField(process.env.HOST_RELEASE_REFERENCE, 'HOST_RELEASE_REFERENCE');
   const host = hostMeasurement(bucket, environment, parseJson(hostReference, 'HOST_RELEASE_REFERENCE'));
@@ -80,6 +76,7 @@ export function bridgeFactoryInputs(idArg: string, environment: string, bucket: 
   const owner = stringField(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
 
   return {
+    document,
     variables: bridgeFactoryVariables({ environment, id, seed, chain, l2, owner, pcr0Hash: host.pcr0Hash }),
     evidence: {
       environment,
