@@ -17,7 +17,7 @@
   },
   "oxide_token_contract/oxide_token_contract-OxideToken.json": {
     "kind": "core",
-    "sha256": "a72f722f3d69bd6a80570c0cfedceaecd75ea08f8608c7c4e242dd04e8599308",
+    "sha256": "a4efb87dbd0bb272203a602b284187d8edfc17cdb35fb73c6966c31c08324d0d",
     "classId": "0x1775f232c7ac58fe50e0bb52e44eefc08d3aad75f6534e3492dc8c008c6f4798"
   },
   "passkey_test_account_contract/passkey_test_account_contract-PasskeyTestAccount.json": {

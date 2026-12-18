@@ -7,8 +7,9 @@ import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { CompleteAddress } from '@aztec-labs/stdlib/contract';
-import { computeL2ToL1MessageHash } from '@aztec-labs/stdlib/hash';
+import { computeL2ToL1MessageHash, computeNoteHashNonce, computeUniqueNoteHash } from '@aztec-labs/stdlib/hash';
 import { type PublicKeys, computeAddress, deriveKeys, derivePublicKeyFromSecretKey } from '@aztec-labs/stdlib/keys';
+import { PrivateLog } from '@aztec-labs/stdlib/logs';
 import { AppendOnlyTreeSnapshot, NullifierLeaf, NullifierLeafPreimage } from '@aztec-labs/stdlib/trees';
 import { BlockHeader, GlobalVariables, PartialStateReference, StateReference, TxEffect } from '@aztec-labs/stdlib/tx';
 
@@ -20,7 +21,12 @@ import {
   computePasskeySetImmutablesHash,
   computeWebAuthnChallenge,
 } from '@oxide/oxide-lib-tee/account_address.js';
-import { effectDigest, manifestDigest } from '@oxide/oxide-lib-tee/attested_operation.js';
+import {
+  effectDigest,
+  extractOperationGroup,
+  issuanceNullifier,
+  manifestDigest,
+} from '@oxide/oxide-lib-tee/attested_operation.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib-tee/content_hash.js';
 import {
   computeDepositMessageHash,
@@ -56,6 +62,9 @@ import {
   type UnprocessedDepositRefundFinalizationInput,
 } from '@oxide/oxide-lib-tee/types.js';
 import { computePasskeySetSlots } from '@oxide/oxide-lib/account_address.js';
+import { computeSiloedDaTag } from '@oxide/oxide-lib/da_extractors.js';
+import { TEE_REQUIRED_NULLIFIERS_DA_TAG } from '@oxide/oxide-lib/oxide_constants.gen.js';
+import { manifest, publication } from '@oxide/oxide-lib/testing/attested_operation.js';
 import { frozenTipFixture } from '@oxide/oxide-lib/testing/frozen_tip.js';
 import { nullifierTreeFixture } from '@oxide/oxide-lib/testing/nullifier_tree.js';
 import { SparseTree } from '@oxide/oxide-lib/testing/sparse_tree.js';
@@ -147,6 +156,57 @@ describe('LocalTeeSigner token operations', () => {
     expect(
       verifiesK1Signature(output.signatures[0], await effectDigest(digest, 0, 1, output.teeNotes[0]), signer.publicKey),
     ).toBe(false);
+  });
+
+  it('rejects legacy output slots in a hardened operation', async () => {
+    const deposits = await depositFixture([1n]);
+    await expect(
+      signer.signTokenOperation(
+        operation({
+          attestationVersion: 1,
+          anchorBlockHeader: deposits.anchorBlockHeader,
+          deposits: deposits.deposits,
+          createdNotes: [createdNote(1n)],
+        }),
+      ),
+    ).rejects.toThrow(/Invalid bounded/);
+  });
+
+  it('rejects too many hardened outputs and withdrawals', async () => {
+    const deposits = await depositFixture([3n]);
+    const base = {
+      attestationVersion: 1 as const,
+      anchorBlockHeader: deposits.anchorBlockHeader,
+      deposits: deposits.deposits,
+    };
+    await expect(
+      signer.signTokenOperation(
+        operation({
+          ...base,
+          createdNotes: [1, 2, 3].map(n => ({
+            ...createdNote(1n, AztecAddress.ZERO, new Fr(n)),
+            storageSlot: new Fr(2),
+          })),
+        }),
+      ),
+    ).rejects.toThrow(/Invalid bounded/);
+    await expect(
+      signer.signTokenOperation(operation({ ...base, withdrawals: [withdrawal(1n), withdrawal(2n)] })),
+    ).rejects.toThrow(/Invalid bounded/);
+  });
+
+  it('rejects hardened inputs in a legacy request before witness validation', async () => {
+    await expect(
+      signer.signTokenOperation(
+        operation({
+          spentNotes: [
+            {
+              note: { ...createdNote(1n), storageSlot: new Fr(2) },
+            } as SpendValidationData,
+          ],
+        }),
+      ),
+    ).rejects.toThrow(/Legacy operation cannot spend hardened/);
   });
 
   it('rejects an operation whose deposited value does not balance outputs', async () => {
@@ -1233,3 +1293,73 @@ function verifiesK1Signature(signature: K1NoteSignature, digest: Fr, publicKey: 
 function expectFields(actual: Fr[], expected: Fr[]): void {
   expect(actual.map(field => field.toString())).toEqual(expected.map(field => field.toString()));
 }
+
+describe('hardened creation groups', () => {
+  const signer = LocalTeeSigner.random(
+    PortalLink.from({
+      ...portalDomain,
+      l2Token: manifest.tokenAddress,
+      l1Portal: manifest.l1Portal,
+      teeRegistry: manifest.teeRegistry,
+    }),
+  ) as unknown as {
+    validateUniqueInputClaims(effects: TxEffect): Promise<void>;
+    validateOperationGroup(group: Awaited<ReturnType<typeof extractOperationGroup>>, effects: TxEffect): Promise<void>;
+  };
+  async function fixture() {
+    const { digest, logs } = await publication();
+    const effects = TxEffect.empty();
+    effects.privateLogs = logs;
+    effects.nullifiers = [
+      ...manifest.inputNullifiers,
+      ...(await Promise.all(manifest.outputCommitments.map(value => issuanceNullifier(manifest.tokenAddress, value)))),
+    ];
+    effects.noteHashes = await Promise.all(
+      manifest.outputCommitments.map(async (value, index) =>
+        computeUniqueNoteHash(await computeNoteHashNonce(effects.nullifiers[0], index), value),
+      ),
+    );
+    effects.l2ToL1Msgs = manifest.withdrawalHashes;
+    return { effects, group: await extractOperationGroup(effects, manifest.tokenAddress, digest) };
+  }
+  it('accepts complete constrained effects', async () => {
+    const { effects, group } = await fixture();
+    await signer.validateOperationGroup(group, effects);
+    await signer.validateUniqueInputClaims(effects);
+  });
+  it('rejects missing issuance', async () => {
+    const { effects, group } = await fixture();
+    effects.nullifiers.pop();
+    await expect(signer.validateOperationGroup(group, effects)).rejects.toThrow(/issuance/);
+  });
+  it('rejects missing output and withdrawal effects', async () => {
+    const { effects, group } = await fixture();
+    effects.noteHashes.pop();
+    await expect(signer.validateOperationGroup(group, effects)).rejects.toThrow(/Unique note hash/);
+    const complete = await fixture();
+    complete.effects.l2ToL1Msgs = [];
+    await expect(signer.validateOperationGroup(complete.group, complete.effects)).rejects.toThrow(/l2ToL1Msgs/);
+  });
+  it.each(['tokenAddress', 'l1Portal', 'teeRegistry'] as const)('rejects the wrong %s', async field => {
+    const { effects, group } = await fixture();
+    const changed = { ...group, manifest: { ...group.manifest } };
+    if (field === 'tokenAddress') {
+      changed.manifest.tokenAddress = AztecAddress.ZERO;
+    } else {
+      changed.manifest[field] = EthAddress.ZERO;
+    }
+    await expect(signer.validateOperationGroup(changed, effects)).rejects.toThrow(/domain mismatch/);
+  });
+  it('rejects one input claimed by two groups', async () => {
+    const { effects } = await fixture();
+    const second = await publication(16, { ...manifest, outputCommitments: [new Fr(99)] });
+    effects.privateLogs.push(...second.logs);
+    await expect(signer.validateUniqueInputClaims(effects)).rejects.toThrow(/more than once/);
+  });
+  it('rejects one input claimed by legacy and hardened groups', async () => {
+    const { effects } = await fixture();
+    const tag = await computeSiloedDaTag(manifest.tokenAddress, TEE_REQUIRED_NULLIFIERS_DA_TAG);
+    effects.privateLogs.push(PrivateLog.fromBlobFields(2, [tag, manifest.inputNullifiers[0]]));
+    await expect(signer.validateUniqueInputClaims(effects)).rejects.toThrow(/more than once/);
+  });
+});

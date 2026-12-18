@@ -3,7 +3,7 @@ use aztec::protocol::{
     address::{AztecAddress, EthAddress},
     constants::{MAX_L2_TO_L1_MSGS_PER_TX, MAX_NOTE_HASHES_PER_TX, MAX_NULLIFIERS_PER_TX},
     hash::poseidon2_hash,
-    traits::{Deserialize, Serialize},
+    traits::{Deserialize, FromField, Serialize},
 };
 
 use oxide_lib::constants::{
@@ -156,4 +156,32 @@ pub fn publish_manifest(
             chunk += 1;
         }
     }
+}
+
+// Fixed vectors also run in oxide-lib/src/attested_operation.test.ts.
+#[test]
+fn shared_manifest_and_effect_vectors() {
+    let mut inputs = BoundedVec::new();
+    inputs.push(6);
+    inputs.push(7);
+    let mut outputs = BoundedVec::new();
+    outputs.push(8);
+    outputs.push(9);
+    let mut withdrawals = BoundedVec::new();
+    withdrawals.push(10);
+    let manifest = OperationManifest {
+        version: 1,
+        anchor_hash: 2,
+        token: AztecAddress::from_field(3),
+        portal: EthAddress::from_field(4),
+        registry: EthAddress::from_field(5),
+        input_nullifiers: inputs,
+        output_commitments: outputs,
+        withdrawal_hashes: withdrawals,
+    };
+    assert_eq(manifest.serialize(), [1, 2, 3, 4, 5, 6, 7, 0, 0, 2, 8, 9, 2, 10, 1]);
+    let digest = manifest.digest();
+    assert_eq(digest, 0x21d3862d7c6cda5db861cc30c06b595f4c551cd3e46de9a7d16bbcd4e20010df);
+    assert_eq(effect_digest(digest, 0, 1, 9), 0x1534b1d05bcf79507212b44289bf5799d0411c4666487c8c38115fdd10a84f48);
+    assert_eq(effect_digest(digest, 1, 0, 10), 0x1fa3cda2265af8744ce0a7304dc0dda0545c9d4799bbe2cb0329b3137e612885);
 }

@@ -70,6 +70,7 @@ export async function extractOperationGroup(
   const logs = effect.privateLogs.filter(
     log => log.emittedLength >= 3 && log.fields[0].equals(tag) && log.fields[1].equals(digest),
   );
+  let selected: { manifest: OperationManifest; metadata: TEEMetadata } | undefined;
   for (const first of logs.filter(log => log.emittedLength === 15 && log.fields[2].isZero())) {
     for (const second of logs.filter(log => log.emittedLength === 12 && log.fields[2].equals(Fr.ONE))) {
       const fields = [...first.fields.slice(3, 15), ...second.fields.slice(3, 12)];
@@ -83,6 +84,9 @@ export async function extractOperationGroup(
       }
       const { AztecAddress } = await import('@aztec-labs/stdlib/aztec-address');
       const { EthAddress } = await import('@aztec-labs/foundation/eth-address');
+      if (fields[3].toBigInt() >= 2n ** 160n || fields[4].toBigInt() >= 2n ** 160n) {
+        continue;
+      }
       const manifest: OperationManifest = {
         anchorBlockHash: new BlockHash(fields[1]),
         tokenAddress: AztecAddress.fromFieldUnsafe(fields[2]),
@@ -98,7 +102,7 @@ export async function extractOperationGroup(
       ) {
         continue;
       }
-      return {
+      selected = {
         manifest,
         metadata: new TEEMetadata(
           fields[15],
@@ -111,5 +115,28 @@ export async function extractOperationGroup(
       };
     }
   }
+  if (selected) {
+    return selected;
+  }
   throw new Error(`No complete attested operation group ${digest}`);
+}
+
+/** Read each complete digest-bound group once, in publication order. */
+export async function extractOperationGroups(effect: TeeTxEffect, token: AztecAddress) {
+  const tag = await computeSiloedDaTag(token, OPERATION_MANIFEST_DA_TAG);
+  const digests = new Map<string, Fr>();
+  for (const log of effect.privateLogs) {
+    if (log.emittedLength >= 3 && log.fields[0].equals(tag)) {
+      digests.set(log.fields[1].toString(), log.fields[1]);
+    }
+  }
+  const groups = [];
+  for (const digest of digests.values()) {
+    try {
+      groups.push({ digest, ...(await extractOperationGroup(effect, token, digest)) });
+    } catch {
+      // Ignore incomplete or malformed publications, as recipient validation does.
+    }
+  }
+  return groups;
 }

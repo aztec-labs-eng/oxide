@@ -15,6 +15,7 @@ import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 import {
   effectDigest,
   extractOperationGroup,
+  extractOperationGroups,
   issuanceNullifier,
   manifestDigest,
 } from '@oxide/oxide-lib-tee/attested_operation.js';
@@ -375,6 +376,44 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
     return { withdrawalMessageHashes, amountWithdrawn };
   }
 
+  private async validateOperationGroup(
+    group: Awaited<ReturnType<typeof extractOperationGroup>>,
+    effects: TeeTxEffect,
+  ): Promise<void> {
+    const { manifest, metadata } = group;
+    if (
+      !manifest.tokenAddress.equals(this.tokenAddress) ||
+      !manifest.l1Portal.equals(this.portalLink.l1Portal) ||
+      !manifest.teeRegistry.equals(this.teeRegistry) ||
+      !metadata.anchorBlockHash.equals(manifest.anchorBlockHash)
+    ) {
+      throw new Error('Operation group domain mismatch');
+    }
+    this.validateRequiredNullifiers(manifest.inputNullifiers, effects);
+    this.validateWithdrawalMessageHashesInL2ToL1Msgs(manifest.withdrawalHashes, effects);
+    for (const commitment of manifest.outputCommitments) {
+      await this.validateSiloedVsUniqueNoteHash(commitment, effects);
+      const issuance = await issuanceNullifier(this.tokenAddress, commitment);
+      if (!effects.nullifiers.some(value => value.equals(issuance))) {
+        throw new Error('Missing hardened issuance nullifier');
+      }
+    }
+  }
+
+  private async validateUniqueInputClaims(effects: TeeTxEffect): Promise<void> {
+    const claims = await extractRequiredNullifiers(effects, this.tokenAddress);
+    for (const group of await extractOperationGroups(effects, this.tokenAddress)) {
+      claims.push(...group.manifest.inputNullifiers);
+    }
+    const seen = new Set<string>();
+    for (const claim of claims) {
+      if (seen.has(claim.toString())) {
+        throw new Error('Input nullifier claimed more than once');
+      }
+      seen.add(claim.toString());
+    }
+  }
+
   private async validateSpends(
     spentNotes: SpendValidationData[],
     anchorBlockHeader: Constrained<BlockHeader>,
@@ -400,6 +439,7 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       // Authenticate the note's creation tx and decode its effects from the fields its block's tx effects tree commits to.
       const creationEffects = await verifyAndDecodeTxEffectsAtAnchor(spend.hints, anchorBlockHeader);
 
+      await this.validateUniqueInputClaims(creationEffects);
       const uniqueNoteHash = await this.validateSiloedVsUniqueNoteHash(siloedNoteHash, creationEffects);
 
       let creationMetadata: TEEMetadata;
@@ -410,23 +450,9 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
         }
         const group = await extractOperationGroup(creationEffects, this.tokenAddress, spend.manifestDigest);
         const manifest = group.manifest;
-        if (
-          !manifest.tokenAddress.equals(this.tokenAddress) ||
-          !manifest.l1Portal.equals(this.portalLink.l1Portal) ||
-          !manifest.teeRegistry.equals(this.teeRegistry) ||
-          !group.metadata.anchorBlockHash.equals(manifest.anchorBlockHash) ||
-          !manifest.outputCommitments[spend.outputIndex]?.equals(siloedNoteHash)
-        ) {
+        await this.validateOperationGroup(group, creationEffects);
+        if (!manifest.outputCommitments[spend.outputIndex]?.equals(siloedNoteHash)) {
           throw new Error('Hardened input group mismatch');
-        }
-        this.validateRequiredNullifiers(manifest.inputNullifiers, creationEffects);
-        this.validateWithdrawalMessageHashesInL2ToL1Msgs(manifest.withdrawalHashes, creationEffects);
-        for (const commitment of manifest.outputCommitments) {
-          await this.validateSiloedVsUniqueNoteHash(commitment, creationEffects);
-          const issuance = await issuanceNullifier(this.tokenAddress, commitment);
-          if (!creationEffects.nullifiers.some(value => value.equals(issuance))) {
-            throw new Error('Missing hardened issuance nullifier');
-          }
         }
         creationMetadata = group.metadata;
         digest = await effectDigest(spend.manifestDigest, 0, spend.outputIndex, siloedNoteHash);
@@ -589,6 +615,14 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
   }
 
   public async signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
+    if (
+      operation.attestationVersion !== 1 &&
+      operation.spentNotes.some(
+        spend => spend.note.storageSlot && spend.note.storageSlot.toBigInt() !== BigInt(BALANCES_STORAGE_SLOT),
+      )
+    ) {
+      throw new Error('Legacy operation cannot spend hardened notes');
+    }
     const { anchorBlockHash, siloedNoteHashes, withdrawalMessageHashes, requiredNullifiers } =
       await this.buildOperationCommitments(operation);
 
@@ -705,37 +739,54 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       archiveRoot,
     );
 
-    const creationWithdrawalMessageHashes = await extractWithdrawalMessageHashes(creationEffects, this.tokenAddress);
-    this.validateMessageHashInWithdrawalMessageHashes(messageHash, creationWithdrawalMessageHashes);
-
-    const creationRequiredNullifiers = await extractRequiredNullifiers(creationEffects, this.tokenAddress);
-    this.validateRequiredNullifiers(creationRequiredNullifiers, creationEffects);
-
-    this.validateWithdrawalMessageHashesInL2ToL1Msgs(creationWithdrawalMessageHashes, creationEffects);
-
-    const creationTeeNotes = await extractTeeNotes(creationEffects, this.tokenAddress);
-
-    const creationMetadata = await extractMetadata(creationEffects, this.tokenAddress);
-
+    await this.validateUniqueInputClaims(creationEffects);
+    const groups = (await extractOperationGroups(creationEffects, this.tokenAddress)).filter(group =>
+      group.manifest.withdrawalHashes.some(hash => hash.equals(messageHash)),
+    );
+    if (groups.length > 1) {
+      throw new Error('Withdrawal belongs to multiple operation groups');
+    }
+    let creationMetadata: TEEMetadata;
+    let digest: Fr;
+    if (groups.length === 1) {
+      const { manifest, metadata, digest: groupDigest } = groups[0];
+      await this.validateOperationGroup(groups[0], creationEffects);
+      const legacyHashes = await extractWithdrawalMessageHashes(creationEffects, this.tokenAddress);
+      if (legacyHashes.some(hash => hash.equals(messageHash))) {
+        throw new Error('Withdrawal has multiple operation claims');
+      }
+      creationMetadata = metadata;
+      digest = await effectDigest(
+        groupDigest,
+        1,
+        manifest.withdrawalHashes.findIndex(hash => hash.equals(messageHash)),
+        messageHash,
+      );
+    } else {
+      const hashes = await extractWithdrawalMessageHashes(creationEffects, this.tokenAddress);
+      this.validateMessageHashInWithdrawalMessageHashes(messageHash, hashes);
+      const nullifiers = await extractRequiredNullifiers(creationEffects, this.tokenAddress);
+      this.validateRequiredNullifiers(nullifiers, creationEffects);
+      this.validateWithdrawalMessageHashesInL2ToL1Msgs(hashes, creationEffects);
+      creationMetadata = await extractMetadata(creationEffects, this.tokenAddress);
+      digest = await buildWithdrawalOperationDigest({
+        anchorBlockHash: creationMetadata.anchorBlockHash,
+        tokenAddress: this.tokenAddress,
+        l1Portal: this.portalLink.l1Portal,
+        teeRegistry: this.portalLink.teeRegistry,
+        requiredNullifiers: nullifiers,
+        siloedNoteHashes: await extractTeeNotes(creationEffects, this.tokenAddress),
+        withdrawalMessageHashes: hashes,
+        messageHash,
+      });
+    }
     await this.validateSignerRegistration(creationMetadata, input.signerRegistrationWitness, txBlockHeader);
-
     await verifyArchiveMembership(
       creationMetadata.anchorBlockHash,
       input.anchorBlockHashMembershipWitness,
       archiveRoot,
     );
 
-    // Verify that the creation of the message was signed by the TEE.
-    const digest = await buildWithdrawalOperationDigest({
-      anchorBlockHash: creationMetadata.anchorBlockHash,
-      tokenAddress: this.tokenAddress,
-      l1Portal: this.portalLink.l1Portal,
-      teeRegistry: this.portalLink.teeRegistry,
-      requiredNullifiers: creationRequiredNullifiers,
-      siloedNoteHashes: creationTeeNotes,
-      withdrawalMessageHashes: creationWithdrawalMessageHashes,
-      messageHash,
-    });
     const publicKey = creationMetadata.publicKey();
     if (!verifyK1NoteSignature(input.withdrawalSignature, digest, publicKey)) {
       throw new Error(`Signature verification failed for withdrawal ${messageHash}`);
