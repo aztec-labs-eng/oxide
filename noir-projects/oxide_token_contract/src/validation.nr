@@ -239,7 +239,7 @@ pub unconstrained fn validate_note(
     let inner_note_hash = note.compute_note_hash(owner, storage_slot, note.randomness);
     let siloed_note_hash = compute_siloed_note_hash(contract_address, inner_note_hash);
 
-    if maybe_effect.is_none() {
+    if maybe_effect.is_none() | (storage_slot != oxide_lib::constants::BALANCES_STORAGE_SLOT) {
         Option::none()
     } else {
         let effect = maybe_effect.unwrap();

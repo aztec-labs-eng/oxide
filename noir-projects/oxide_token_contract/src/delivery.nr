@@ -124,7 +124,11 @@ fn skip_note_delivery(context: &mut PrivateContext, message: NoteMessage<Asserte
     // Safety: The log only has to look like a note message. Nothing reads it.
     let (tag, ciphertext) = unsafe { random_message_log() };
     // Tied to the note like a note message, so that it is squashed in the same cases.
-    context.emit_raw_note_log_unsafe(tag, BoundedVec::from_array(ciphertext), message.get_new_note().note_hash_counter);
+    context.emit_raw_note_log_unsafe(
+        aztec::protocol::hash::poseidon2_hash([tag]),
+        BoundedVec::from_array(ciphertext),
+        message.get_new_note().note_hash_counter,
+    );
 
     emit_note_insertion_effect(message);
 }

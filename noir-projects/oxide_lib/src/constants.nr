@@ -110,3 +110,4 @@ pub global OPERATION_ISSUANCE_DOMAIN: Field = sha256_to_field("OXIDE_ATTESTED_IS
 pub global OPERATION_MANIFEST_DA_TAG: Field = sha256_to_field("OXIDE_ATTESTED_MANIFEST_DA_V1".as_bytes());
 pub global OPERATION_WITNESS_CAPSULE: Field = sha256_to_field("OXIDE_ATTESTED_WITNESS_V1".as_bytes());
 pub global HARDENED_BALANCES_STORAGE_SLOT: Field = 2;
+pub global HARDENED_NULLIFICATION_EFFECT_TYPE: u8 = 5;

@@ -2,6 +2,7 @@ use aztec::macros::aztec;
 
 mod k1_verify;
 mod attested_operation;
+mod operation_plan;
 mod randomness;
 mod recovery;
 mod asserted_note;
@@ -230,6 +231,21 @@ pub contract OxideToken {
         event_msg.deliver_to(from, MessageDelivery::onchain_unconstrained());
     }
 
+    #[external("utility")]
+    unconstrained fn prepare_attested_operation(
+        intent: OperationIntent,
+        output_randomness: [Field; 2],
+        withdrawal_randomness: Field,
+    ) -> aztec::protocol::abis::block_header::BlockHeader {
+        crate::operation_plan::prepare(
+            self.context,
+            intent,
+            output_randomness,
+            withdrawal_randomness,
+        );
+        self.context.block_header()
+    }
+
     #[authorize_once("from", "authwit_nonce")]
     #[external("private")]
     fn execute_attested_operation(
@@ -243,6 +259,7 @@ pub contract OxideToken {
         authwit_nonce: Field,
     ) {
         let immutables = get_immutables(self.address);
+        assert(self.context.in_revertible_phase(), "attested operation requires revertible phase");
         let intent = OperationIntent { from, to, amount, withdraw, executor, user_payload_hash, prover_tip };
         intent.validate(immutables.max_note_amount);
         // Safety: All attestation fields are constrained against actual effects below.
@@ -742,7 +759,6 @@ pub contract OxideToken {
     unconstrained fn balance_of(owner: AztecAddress) -> u128 {
         // Balance is sum of both notes and unspent deposits
         crate::balance::balance_of_with_offset(self.storage.balances.at(owner), 0)
-            + crate::hardened_note::balance_of_with_offset(self.storage.hardened_balances.at(owner), 0)
             + crate::deposits::balance(self.context.this_address(), owner)
     }
 }

@@ -20,6 +20,7 @@ import {
   computePasskeySetImmutablesHash,
   computeWebAuthnChallenge,
 } from '@oxide/oxide-lib-tee/account_address.js';
+import { effectDigest, manifestDigest } from '@oxide/oxide-lib-tee/attested_operation.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib-tee/content_hash.js';
 import {
   computeDepositMessageHash,
@@ -109,6 +110,44 @@ const operation = (overrides: Partial<TokenOperation> = {}): TokenOperation => (
 
 describe('LocalTeeSigner token operations', () => {
   const signer = LocalTeeSigner.random(portalLink);
+
+  it('signs bounded hardened output and withdrawal commitments', async () => {
+    const deposits = await depositFixture([11n]);
+    const output = await signer.signTokenOperation(
+      operation({
+        attestationVersion: 1,
+        anchorBlockHeader: deposits.anchorBlockHeader,
+        deposits: deposits.deposits,
+        createdNotes: [
+          { ...createdNote(7n, AztecAddress.fromFieldUnsafe(new Fr(2)), new Fr(3)), storageSlot: new Fr(2) },
+        ],
+        withdrawals: [withdrawal(4n, EthAddress.fromField(new Fr(4)), new Fr(5))],
+      }),
+    );
+    const digest = await manifestDigest({
+      anchorBlockHash: await deposits.anchorBlockHeader.hash(),
+      tokenAddress: portalDomain.l2Token,
+      l1Portal: portalDomain.l1Portal,
+      teeRegistry: portalDomain.teeRegistry,
+      inputNullifiers: output.requiredNullifiers,
+      outputCommitments: output.teeNotes,
+      withdrawalHashes: output.withdrawalMessageHashes,
+    });
+    expect(output.manifestDigest?.equals(digest)).toBe(true);
+    expect(
+      verifiesK1Signature(output.signatures[0], await effectDigest(digest, 0, 0, output.teeNotes[0]), signer.publicKey),
+    ).toBe(true);
+    expect(
+      verifiesK1Signature(
+        output.withdrawalSignatures[0],
+        await effectDigest(digest, 1, 0, output.withdrawalMessageHashes[0]),
+        signer.publicKey,
+      ),
+    ).toBe(true);
+    expect(
+      verifiesK1Signature(output.signatures[0], await effectDigest(digest, 0, 1, output.teeNotes[0]), signer.publicKey),
+    ).toBe(false);
+  });
 
   it('rejects an operation whose deposited value does not balance outputs', async () => {
     const deposits = await depositFixture([7n]);

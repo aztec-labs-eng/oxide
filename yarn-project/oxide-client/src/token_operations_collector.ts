@@ -7,10 +7,13 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import type { CompleteAddress } from '@aztec-labs/stdlib/contract';
 import { type BlockHeader, type OffchainEffect, TxHash } from '@aztec-labs/stdlib/tx';
 
+import { extractOperationGroup } from '@oxide/oxide-lib/attested_operation.js';
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
 import {
   ACCOUNTING_EFFECT_IDENTIFIER,
   DEPOSIT_EFFECT_TYPE,
+  HARDENED_BALANCES_STORAGE_SLOT,
+  HARDENED_NULLIFICATION_EFFECT_TYPE,
   INSERTION_EFFECT_TYPE,
   NULLIFICATION_EFFECT_TYPE,
   WITHDRAWAL_EFFECT_TYPE,
@@ -50,6 +53,8 @@ export const NoteStage = {
 const ACCOUNTING_EFFECT_IDENTIFIER_FR = new Fr(ACCOUNTING_EFFECT_IDENTIFIER);
 
 export interface NullificationEffectData {
+  manifestDigest?: Fr;
+  outputIndex?: number;
   amount: Fr;
   owner: AztecAddress;
   randomness: Fr;
@@ -142,6 +147,16 @@ export function collectAccountingEffects(
 
     const typ = effect.data[1].toNumber();
     switch (typ) {
+      case HARDENED_NULLIFICATION_EFFECT_TYPE:
+        if (effect.data.length !== 16) {
+          throw new PermanentError('Malformed hardened nullification effect');
+        }
+        nullifiedNotes.push({
+          ...parseNullificationEffect(effect.data.slice(0, 14)),
+          manifestDigest: effect.data[14],
+          outputIndex: effect.data[15].toNumber(),
+        });
+        break;
       case NULLIFICATION_EFFECT_TYPE:
         nullifiedNotes.push(parseNullificationEffect(effect.data));
         break;
@@ -151,6 +166,9 @@ export function collectAccountingEffects(
           amount: insertion.amount.toBigInt(),
           owner: insertion.owner,
           randomness: insertion.randomness,
+          ...(insertion.storageSlot.toBigInt() === BigInt(HARDENED_BALANCES_STORAGE_SLOT)
+            ? { storageSlot: insertion.storageSlot }
+            : {}),
         });
         break;
       }
@@ -223,7 +241,9 @@ export async function buildTokenOperation(
         anchorBlockHash,
       );
 
-      const creationMetadata = await extractMetadata(creationEffects, tokenAddress);
+      const creationMetadata = nullified.manifestDigest
+        ? (await extractOperationGroup(creationEffects, tokenAddress, nullified.manifestDigest)).metadata
+        : await extractMetadata(creationEffects, tokenAddress);
 
       // A block's own hash isn't in its own archive, so when the creation's anchor equals the
       // operation's anchor, no real witness exists. The signer short-circuits on equality and
@@ -245,7 +265,13 @@ export async function buildTokenOperation(
       );
 
       return {
+        ...(nullified.manifestDigest
+          ? { manifestDigest: nullified.manifestDigest, outputIndex: nullified.outputIndex }
+          : {}),
         note: {
+          ...(nullified.storageSlot.toBigInt() === BigInt(HARDENED_BALANCES_STORAGE_SLOT)
+            ? { storageSlot: nullified.storageSlot }
+            : {}),
           amount: nullified.amount.toBigInt(),
           owner: nullified.owner,
           randomness: nullified.randomness,

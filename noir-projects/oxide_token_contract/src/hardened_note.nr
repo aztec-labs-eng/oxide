@@ -94,7 +94,7 @@ pub unconstrained fn emit_nullification_effect(token: AztecAddress, note: aztec:
     aztec::oracle::offchain_effect::emit_offchain_effect(
         HardenedNullificationEffect {
             identifier: oxide_lib::constants::ACCOUNTING_EFFECT_IDENTIFIER,
-            typ: 5,
+            typ: oxide_lib::constants::HARDENED_NULLIFICATION_EFFECT_TYPE,
             amount: note.note.amount,
             owner: note.owner,
             randomness: note.note.randomness,

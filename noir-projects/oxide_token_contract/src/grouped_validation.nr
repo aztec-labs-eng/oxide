@@ -30,52 +30,40 @@ pub unconstrained fn extract_group(
     token: AztecAddress,
     digest: Field,
 ) -> Option<(OperationManifest, TEEMetadata)> {
+    std::static_assert(GROUP_CHUNKS == 2, "group decoder requires two chunks");
     let tag = compute_siloed_private_log_first_field(token, OPERATION_MANIFEST_DA_TAG);
-    let mut fields = [0; GROUP_FIELDS];
-    let mut found = [false; GROUP_CHUNKS];
-    let mut valid = true;
+    let mut result = Option::none();
     for i in 0..effect.private_logs.len() {
-        let log = effect.private_logs[i];
-        if (log.length >= 3) & (log.fields[0] == tag) & (log.fields[1] == digest) {
-            let index = log.fields[2] as u32;
-            if ((index as Field) == log.fields[2]) & (index < GROUP_CHUNKS) {
-                let count = if index + 1 == GROUP_CHUNKS {
-                    GROUP_FIELDS - index * CHUNK_FIELDS
-                } else {
-                    CHUNK_FIELDS
-                };
-                valid = valid & !found[index] & (log.length == count + 3);
-                found[index] = true;
-                for j in 0..CHUNK_FIELDS {
-                    if j < count {
-                        fields[index * CHUNK_FIELDS + j] = log.fields[3 + j];
+        let first = effect.private_logs[i];
+        if (first.length == 15) & (first.fields[0] == tag) & (first.fields[1] == digest) & (first.fields[2] == 0) {
+            for j in 0..effect.private_logs.len() {
+                let second = effect.private_logs[j];
+                if (second.length == GROUP_FIELDS - CHUNK_FIELDS + 3)
+                    & (second.fields[0] == tag)
+                    & (second.fields[1] == digest)
+                    & (second.fields[2] == 1) {
+                    let mut fields = [0; GROUP_FIELDS];
+                    for k in 0..12 {
+                        fields[k] = first.fields[3 + k];
+                    }
+                    for k in 12..GROUP_FIELDS {
+                        fields[k] = second.fields[3 + k - 12];
+                    }
+                    if (fields[0] == 1)
+                        & canonical_length(fields[9], 4)
+                        & canonical_length(fields[12], 2)
+                        & canonical_length(fields[14], 1) {
+                        let manifest = OperationManifest::deserialize(subarray(fields, 0));
+                        let metadata = TEEMetadata::deserialize(subarray(fields, <OperationManifest as Serialize>::N));
+                        if metadata.has_canonical_key_halves() & (manifest.digest() == digest) {
+                            result = Option::some((manifest, metadata));
+                        }
                     }
                 }
-            } else {
-                valid = false;
             }
         }
     }
-    for i in 0..GROUP_CHUNKS {
-        valid = valid & found[i];
-    }
-    // Check bounded vector lengths before deserialization, which asserts these bounds.
-    valid = valid
-        & (fields[0] == 1)
-        & canonical_length(fields[9], 4)
-        & canonical_length(fields[12], 2)
-        & canonical_length(fields[14], 1);
-    if valid {
-        let manifest = OperationManifest::deserialize(subarray(fields, 0));
-        let metadata = TEEMetadata::deserialize(subarray(fields, <OperationManifest as Serialize>::N));
-        if metadata.has_canonical_key_halves() & (manifest.digest() == digest) {
-            Option::some((manifest, metadata))
-        } else {
-            Option::none()
-        }
-    } else {
-        Option::none()
-    }
+    result
 }
 
 fn count<let N: u32>(values: [Field; N], value: Field) -> u32 {
@@ -233,6 +221,24 @@ mod test {
     }
 
     #[test]
+    unconstrained fn decodes_actual_publication() {
+        let env = aztec::test::helpers::test_environment::TestEnvironment::new();
+        let inputs = env.private_context_at(manifest().token, |context| {
+            crate::attested_operation::publish_manifest(context, manifest(), metadata());
+            context.finish()
+        });
+        let mut tx = TxEffect::empty();
+        for i in 0..inputs.private_logs.length {
+            let mut log = inputs.private_logs.array[i].inner.log;
+            log.fields[0] = compute_siloed_private_log_first_field(manifest().token, log.fields[0]);
+            tx.private_logs[i] = log;
+        }
+        let (decoded, signer) = extract_group(tx, manifest().token, manifest().digest()).unwrap();
+        assert_eq(decoded.serialize(), manifest().serialize());
+        assert_eq(signer.serialize(), metadata().serialize());
+    }
+
+    #[test]
     unconstrained fn reads_complete_group_independent_of_log_order() {
         let mut tx = effect();
         let first = tx.private_logs[0];
@@ -251,10 +257,10 @@ mod test {
     }
 
     #[test]
-    unconstrained fn rejects_duplicate_group_chunk() {
+    unconstrained fn accepts_duplicate_group_chunk() {
         let mut tx = effect();
         tx.private_logs[2] = tx.private_logs[0];
-        assert(extract_group(tx, manifest().token, manifest().digest()).is_none());
+        assert(extract_group(tx, manifest().token, manifest().digest()).is_some());
     }
 
     #[test]
@@ -262,6 +268,15 @@ mod test {
         let mut tx = effect();
         tx.private_logs[1].length -= 1;
         assert(extract_group(tx, manifest().token, manifest().digest()).is_none());
+    }
+
+    #[test]
+    unconstrained fn ignores_unrelated_malformed_log() {
+        let mut tx = effect();
+        tx.private_logs[2] = tx.private_logs[0];
+        tx.private_logs[2].length = 16;
+        tx.private_logs[2].fields[2] = 999;
+        assert(extract_group(tx, manifest().token, manifest().digest()).is_some());
     }
 
     #[test]
