@@ -246,14 +246,18 @@ export class RollupSetup implements RollupRoot {
       anvilPort: 0,
       ...opts.setupOptions,
     };
-    const ctx = await setup(0, {
-      ...setupOptions,
-      additionallyFundedAccounts: [
-        ...(setupOptions.additionallyFundedAccounts ?? []),
-        ...fundedAccounts.map(toGenesisFundedAccount),
-        schnorrAccount,
-      ],
-    });
+    const ctx = await setup(
+      0,
+      {
+        ...setupOptions,
+        additionallyFundedAccounts: [
+          ...(setupOptions.additionallyFundedAccounts ?? []),
+          ...fundedAccounts.map(toGenesisFundedAccount),
+          schnorrAccount,
+        ],
+      },
+      { proverEnabled: !!setupOptions.realProofs },
+    );
     await createFundedPasskeyTestAccounts(ctx.wallet, fundedAccounts);
     // Consumers read accounts off the context; register the ones created here.
     ctx.accounts.push(...fundedAccounts.map(a => a.address));
