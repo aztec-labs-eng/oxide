@@ -26,8 +26,11 @@ export class SignatureBudget {
     return new SignatureBudget(limit - randomInt(0, Math.floor(limit / 10) + 1));
   }
 
-  /** Reserves one signature; past the limit it fires `onExhausted` (once) and throws. */
-  consume(): void {
+  /**
+   * Reserves one signature and returns its index: 0 for the first signature, 1 for the next, and so on
+   * across all workers. Past the limit it fires `onExhausted` (once) and throws.
+   */
+  consume(): number {
     const prev = Atomics.add(this.used, 0, 1);
     if (prev >= this.effectiveLimit) {
       if (!this.exhaustedFired) {
@@ -36,6 +39,7 @@ export class SignatureBudget {
       }
       throw new Error('signature budget exhausted');
     }
+    return prev;
   }
 
   remaining(): number {

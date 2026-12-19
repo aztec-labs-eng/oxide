@@ -18,9 +18,9 @@ describe('SignatureBudget', () => {
   it('allows exactly the limit and then throws, clamping remaining at zero', () => {
     const budget = new SignatureBudget(3);
     expect(budget.remaining()).toBe(3);
-    budget.consume();
-    budget.consume();
-    budget.consume();
+    expect(budget.consume()).toBe(0);
+    expect(budget.consume()).toBe(1);
+    expect(budget.consume()).toBe(2);
     expect(budget.remaining()).toBe(0);
     expect(() => budget.consume()).toThrow('signature budget exhausted');
     expect(() => budget.consume()).toThrow('signature budget exhausted');
