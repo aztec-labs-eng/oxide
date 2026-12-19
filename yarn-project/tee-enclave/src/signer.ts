@@ -12,6 +12,13 @@ import { type PublicKeys, computeAddress, derivePublicKeyFromSecretKey, hashPubl
 import type { NullifierMembershipWitness } from '@aztec-labs/stdlib/trees';
 import type { BlockHeader } from '@aztec-labs/stdlib/tx';
 
+import {
+  effectDigest,
+  extractOperationGroup,
+  extractOperationGroups,
+  issuanceNullifier,
+  manifestDigest,
+} from '@oxide/oxide-lib-tee/attested_operation.js';
 import { type Constrained, derive, publicInput } from '@oxide/oxide-lib-tee/constrained.js';
 import { getWithdrawContentHash } from '@oxide/oxide-lib-tee/content_hash.js';
 import {
@@ -37,6 +44,8 @@ import {
 } from '@oxide/oxide-lib-tee/membership.js';
 import { assertValidMigrationSignature } from '@oxide/oxide-lib-tee/migration_signature.js';
 import {
+  BALANCES_STORAGE_SLOT,
+  HARDENED_BALANCES_STORAGE_SLOT,
   MAX_FROZEN_DEPOSITS_PER_REFUND,
   MAX_FROZEN_NOTES_PER_REFUND,
 } from '@oxide/oxide-lib-tee/oxide_constants.gen.js';
@@ -367,6 +376,44 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
     return { withdrawalMessageHashes, amountWithdrawn };
   }
 
+  private async validateOperationGroup(
+    group: Awaited<ReturnType<typeof extractOperationGroup>>,
+    effects: TeeTxEffect,
+  ): Promise<void> {
+    const { manifest, metadata } = group;
+    if (
+      !manifest.tokenAddress.equals(this.tokenAddress) ||
+      !manifest.l1Portal.equals(this.portalLink.l1Portal) ||
+      !manifest.teeRegistry.equals(this.teeRegistry) ||
+      !metadata.anchorBlockHash.equals(manifest.anchorBlockHash)
+    ) {
+      throw new Error('Operation group domain mismatch');
+    }
+    this.validateRequiredNullifiers(manifest.inputNullifiers, effects);
+    this.validateWithdrawalMessageHashesInL2ToL1Msgs(manifest.withdrawalHashes, effects);
+    for (const commitment of manifest.outputCommitments) {
+      await this.validateSiloedVsUniqueNoteHash(commitment, effects);
+      const issuance = await issuanceNullifier(this.tokenAddress, commitment);
+      if (!effects.nullifiers.some(value => value.equals(issuance))) {
+        throw new Error('Missing hardened issuance nullifier');
+      }
+    }
+  }
+
+  private async validateUniqueInputClaims(effects: TeeTxEffect): Promise<void> {
+    const claims = await extractRequiredNullifiers(effects, this.tokenAddress);
+    for (const group of await extractOperationGroups(effects, this.tokenAddress)) {
+      claims.push(...group.manifest.inputNullifiers);
+    }
+    const seen = new Set<string>();
+    for (const claim of claims) {
+      if (seen.has(claim.toString())) {
+        throw new Error('Input nullifier claimed more than once');
+      }
+      seen.add(claim.toString());
+    }
+  }
+
   private async validateSpends(
     spentNotes: SpendValidationData[],
     anchorBlockHeader: Constrained<BlockHeader>,
@@ -392,23 +439,56 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       // Authenticate the note's creation tx and decode its effects from the fields its block's tx effects tree commits to.
       const creationEffects = await verifyAndDecodeTxEffectsAtAnchor(spend.hints, anchorBlockHeader);
 
+      await this.validateUniqueInputClaims(creationEffects);
       const uniqueNoteHash = await this.validateSiloedVsUniqueNoteHash(siloedNoteHash, creationEffects);
 
-      const creationTeeNotes = await extractTeeNotes(creationEffects, this.tokenAddress);
-      this.validateSiloedNoteHashInTeeNotes(siloedNoteHash, creationTeeNotes);
+      let creationMetadata: TEEMetadata;
+      let digest: Fr;
+      if (spend.note.storageSlot?.toBigInt() === BigInt(HARDENED_BALANCES_STORAGE_SLOT)) {
+        if (!spend.manifestDigest || spend.outputIndex === undefined) {
+          throw new Error('Missing hardened input group identity');
+        }
+        const group = await extractOperationGroup(creationEffects, this.tokenAddress, spend.manifestDigest);
+        const manifest = group.manifest;
+        await this.validateOperationGroup(group, creationEffects);
+        if (!manifest.outputCommitments[spend.outputIndex]?.equals(siloedNoteHash)) {
+          throw new Error('Hardened input group mismatch');
+        }
+        creationMetadata = group.metadata;
+        digest = await effectDigest(spend.manifestDigest, 0, spend.outputIndex, siloedNoteHash);
+      } else {
+        if (spend.note.storageSlot && spend.note.storageSlot.toBigInt() !== BigInt(BALANCES_STORAGE_SLOT)) {
+          throw new Error('Unsupported token note storage slot');
+        }
+        const creationTeeNotes = await extractTeeNotes(creationEffects, this.tokenAddress);
+        this.validateSiloedNoteHashInTeeNotes(siloedNoteHash, creationTeeNotes);
 
-      const creationRequiredNullifiers = await extractRequiredNullifiers(creationEffects, this.tokenAddress);
-      this.validateRequiredNullifiers(creationRequiredNullifiers, creationEffects);
+        const creationRequiredNullifiers = await extractRequiredNullifiers(creationEffects, this.tokenAddress);
+        this.validateRequiredNullifiers(creationRequiredNullifiers, creationEffects);
 
-      const creationWithdrawalMessageHashes = await extractWithdrawalMessageHashes(creationEffects, this.tokenAddress);
-      // We do the whole TEE dance because we can't fully trust the outbox - it inherits
-      // trust from circuits that may be buggy. So independently verify that every withdrawal
-      // the TEE attested in the creation preimage actually shows up as an L2->L1 message
-      // in the creation tx's effects. A rogue-or-broken TEE that signed a phantom withdrawal
-      // gets caught here, at the first spend of any note produced by that tx.
-      this.validateWithdrawalMessageHashesInL2ToL1Msgs(creationWithdrawalMessageHashes, creationEffects);
+        const creationWithdrawalMessageHashes = await extractWithdrawalMessageHashes(
+          creationEffects,
+          this.tokenAddress,
+        );
+        // We do the whole TEE dance because we can't fully trust the outbox - it inherits
+        // trust from circuits that may be buggy. So independently verify that every withdrawal
+        // the TEE attested in the creation preimage actually shows up as an L2->L1 message
+        // in the creation tx's effects. A rogue-or-broken TEE that signed a phantom withdrawal
+        // gets caught here, at the first spend of any note produced by that tx.
+        this.validateWithdrawalMessageHashesInL2ToL1Msgs(creationWithdrawalMessageHashes, creationEffects);
 
-      const creationMetadata = await extractMetadata(creationEffects, this.tokenAddress);
+        creationMetadata = await extractMetadata(creationEffects, this.tokenAddress);
+        digest = await buildNoteOperationDigest({
+          anchorBlockHash: creationMetadata.anchorBlockHash,
+          tokenAddress: this.tokenAddress,
+          l1Portal: this.portalLink.l1Portal,
+          teeRegistry: this.portalLink.teeRegistry,
+          siloedNoteHash,
+          requiredNullifiers: creationRequiredNullifiers,
+          siloedNoteHashes: creationTeeNotes,
+          withdrawalMessageHashes: creationWithdrawalMessageHashes,
+        });
+      }
       await this.validateSignerRegistration(creationMetadata, spend.signerRegistrationWitness, anchorBlockHeader);
       await this.validateSpendAnchorBlockHash(
         creationMetadata.anchorBlockHash,
@@ -416,16 +496,6 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
         spend.anchorBlockHashMembershipWitness,
       );
 
-      const digest = await buildNoteOperationDigest({
-        anchorBlockHash: creationMetadata.anchorBlockHash,
-        tokenAddress: this.tokenAddress,
-        l1Portal: this.portalLink.l1Portal,
-        teeRegistry: this.portalLink.teeRegistry,
-        siloedNoteHash,
-        requiredNullifiers: creationRequiredNullifiers,
-        siloedNoteHashes: creationTeeNotes,
-        withdrawalMessageHashes: creationWithdrawalMessageHashes,
-      });
       const publicKey = creationMetadata.publicKey();
       if (!verifyK1NoteSignature(spend.signature, digest, publicKey)) {
         throw new Error(`Signature verification failed for note ${siloedNoteHash}`);
@@ -545,6 +615,14 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
   }
 
   public async signTokenOperation(operation: TokenOperation): Promise<SignTokenOperationOutput> {
+    if (
+      operation.attestationVersion !== 1 &&
+      operation.spentNotes.some(
+        spend => spend.note.storageSlot && spend.note.storageSlot.toBigInt() !== BigInt(BALANCES_STORAGE_SLOT),
+      )
+    ) {
+      throw new Error('Legacy operation cannot spend hardened notes');
+    }
     const { anchorBlockHash, siloedNoteHashes, withdrawalMessageHashes, requiredNullifiers } =
       await this.buildOperationCommitments(operation);
 
@@ -566,6 +644,53 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       siloedNoteHashes,
       withdrawalMessageHashes,
     };
+
+    if (operation.attestationVersion === 1) {
+      if (
+        operation.spentNotes.length > 2 ||
+        operation.deposits.length > 2 ||
+        operation.spentNotes.length + operation.deposits.length > 4 ||
+        operation.createdNotes.length > 2 ||
+        operation.withdrawals.length > 1 ||
+        operation.createdNotes.some(
+          note => note.amount === 0n || note.storageSlot?.toBigInt() !== BigInt(HARDENED_BALANCES_STORAGE_SLOT),
+        )
+      ) {
+        throw new Error('Invalid bounded attested operation');
+      }
+      const digest = await manifestDigest({
+        anchorBlockHash,
+        tokenAddress: this.tokenAddress,
+        l1Portal: this.portalLink.l1Portal,
+        teeRegistry: this.teeRegistry,
+        inputNullifiers: requiredNullifiers,
+        outputCommitments: siloedNoteHashes,
+        withdrawalHashes: withdrawalMessageHashes,
+      });
+      return {
+        manifestDigest: digest,
+        signatures: await Promise.all(
+          siloedNoteHashes.map(async (commitment, index) =>
+            this.signForL2(await effectDigest(digest, 0, index, commitment)),
+          ),
+        ),
+        withdrawalSignatures: await Promise.all(
+          withdrawalMessageHashes.map(async (commitment, index) =>
+            this.signForL2(await effectDigest(digest, 1, index, commitment)),
+          ),
+        ),
+        requiredNullifiers,
+        teeNotes: siloedNoteHashes,
+        withdrawalMessageHashes,
+      };
+    }
+    if (
+      operation.createdNotes.some(
+        note => note.storageSlot && note.storageSlot.toBigInt() !== BigInt(BALANCES_STORAGE_SLOT),
+      )
+    ) {
+      throw new Error('Legacy operation cannot issue hardened notes');
+    }
 
     // These per-note / per-withdrawal signatures are L2-side attestations: they are what a
     // later TEE call checks before signing for that note's spend or that withdrawal's
@@ -614,37 +739,54 @@ export class LocalTeeSigner implements TeeSigner, EnclaveIdentity {
       archiveRoot,
     );
 
-    const creationWithdrawalMessageHashes = await extractWithdrawalMessageHashes(creationEffects, this.tokenAddress);
-    this.validateMessageHashInWithdrawalMessageHashes(messageHash, creationWithdrawalMessageHashes);
-
-    const creationRequiredNullifiers = await extractRequiredNullifiers(creationEffects, this.tokenAddress);
-    this.validateRequiredNullifiers(creationRequiredNullifiers, creationEffects);
-
-    this.validateWithdrawalMessageHashesInL2ToL1Msgs(creationWithdrawalMessageHashes, creationEffects);
-
-    const creationTeeNotes = await extractTeeNotes(creationEffects, this.tokenAddress);
-
-    const creationMetadata = await extractMetadata(creationEffects, this.tokenAddress);
-
+    await this.validateUniqueInputClaims(creationEffects);
+    const groups = (await extractOperationGroups(creationEffects, this.tokenAddress)).filter(group =>
+      group.manifest.withdrawalHashes.some(hash => hash.equals(messageHash)),
+    );
+    if (groups.length > 1) {
+      throw new Error('Withdrawal belongs to multiple operation groups');
+    }
+    let creationMetadata: TEEMetadata;
+    let digest: Fr;
+    if (groups.length === 1) {
+      const { manifest, metadata, digest: groupDigest } = groups[0];
+      await this.validateOperationGroup(groups[0], creationEffects);
+      const legacyHashes = await extractWithdrawalMessageHashes(creationEffects, this.tokenAddress);
+      if (legacyHashes.some(hash => hash.equals(messageHash))) {
+        throw new Error('Withdrawal has multiple operation claims');
+      }
+      creationMetadata = metadata;
+      digest = await effectDigest(
+        groupDigest,
+        1,
+        manifest.withdrawalHashes.findIndex(hash => hash.equals(messageHash)),
+        messageHash,
+      );
+    } else {
+      const hashes = await extractWithdrawalMessageHashes(creationEffects, this.tokenAddress);
+      this.validateMessageHashInWithdrawalMessageHashes(messageHash, hashes);
+      const nullifiers = await extractRequiredNullifiers(creationEffects, this.tokenAddress);
+      this.validateRequiredNullifiers(nullifiers, creationEffects);
+      this.validateWithdrawalMessageHashesInL2ToL1Msgs(hashes, creationEffects);
+      creationMetadata = await extractMetadata(creationEffects, this.tokenAddress);
+      digest = await buildWithdrawalOperationDigest({
+        anchorBlockHash: creationMetadata.anchorBlockHash,
+        tokenAddress: this.tokenAddress,
+        l1Portal: this.portalLink.l1Portal,
+        teeRegistry: this.portalLink.teeRegistry,
+        requiredNullifiers: nullifiers,
+        siloedNoteHashes: await extractTeeNotes(creationEffects, this.tokenAddress),
+        withdrawalMessageHashes: hashes,
+        messageHash,
+      });
+    }
     await this.validateSignerRegistration(creationMetadata, input.signerRegistrationWitness, txBlockHeader);
-
     await verifyArchiveMembership(
       creationMetadata.anchorBlockHash,
       input.anchorBlockHashMembershipWitness,
       archiveRoot,
     );
 
-    // Verify that the creation of the message was signed by the TEE.
-    const digest = await buildWithdrawalOperationDigest({
-      anchorBlockHash: creationMetadata.anchorBlockHash,
-      tokenAddress: this.tokenAddress,
-      l1Portal: this.portalLink.l1Portal,
-      teeRegistry: this.portalLink.teeRegistry,
-      requiredNullifiers: creationRequiredNullifiers,
-      siloedNoteHashes: creationTeeNotes,
-      withdrawalMessageHashes: creationWithdrawalMessageHashes,
-      messageHash,
-    });
     const publicKey = creationMetadata.publicKey();
     if (!verifyK1NoteSignature(input.withdrawalSignature, digest, publicKey)) {
       throw new Error(`Signature verification failed for withdrawal ${messageHash}`);

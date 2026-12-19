@@ -375,6 +375,7 @@ export const MigrationSignatureSchema = zodFor<MigrationSignature>()(
 );
 
 export interface NoteData {
+  storageSlot?: Fr;
   amount: bigint;
   owner: AztecAddress;
   randomness: Fr;
@@ -382,6 +383,7 @@ export interface NoteData {
 
 export const NoteDataSchema = zodFor<NoteData>()(
   z.object({
+    storageSlot: schemas.Fr.optional(),
     amount: u128Schema,
     owner: aztecAddressSchema('note.owner'),
     randomness: schemas.Fr,
@@ -389,6 +391,8 @@ export const NoteDataSchema = zodFor<NoteData>()(
 );
 
 export interface SpendValidationData {
+  manifestDigest?: Fr;
+  outputIndex?: number;
   note: NoteData;
   ownerAddressPreimage: CompleteAddress;
   masterNullifierHidingKey: GrumpkinScalar;
@@ -401,6 +405,8 @@ export interface SpendValidationData {
 
 export const SpendValidationDataSchema = zodFor<SpendValidationData>()(
   z.object({
+    manifestDigest: schemas.Fr.optional(),
+    outputIndex: z.number().int().min(0).max(1).optional(),
     note: NoteDataSchema,
     ownerAddressPreimage: completeAddressSchema,
     masterNullifierHidingKey: GrumpkinScalar.schema,
@@ -521,6 +527,7 @@ export const PortalDomainSchema = zodFor<PortalDomain>()(
 );
 
 export interface TokenOperation {
+  attestationVersion?: 1;
   anchorBlockHeader: BlockHeader;
   spentNotes: SpendValidationData[];
   createdNotes: NoteData[];
@@ -530,6 +537,7 @@ export interface TokenOperation {
 
 export const TokenOperationSchema = zodFor<TokenOperation>()(
   z.object({
+    attestationVersion: z.literal(1).optional(),
     anchorBlockHeader: BlockHeader.schema,
     spentNotes: boundedArray(SpendValidationDataSchema, MAX_NULLIFIERS_PER_TX, 'spentNotes'),
     createdNotes: boundedArray(NoteDataSchema, MAX_NOTE_HASHES_PER_TX, 'createdNotes'),
@@ -545,6 +553,7 @@ export const TokenOperationSchema = zodFor<TokenOperation>()(
  * (`requiredNullifiers`, `teeNotes`, `withdrawalMessageHashes`).
  */
 export interface SignTokenOperationOutput {
+  manifestDigest?: Fr;
   signatures: K1NoteSignature[];
   withdrawalSignatures: K1NoteSignature[];
   requiredNullifiers: Fr[];
@@ -554,6 +563,7 @@ export interface SignTokenOperationOutput {
 
 export const SignTokenOperationOutputSchema = zodFor<SignTokenOperationOutput>()(
   z.object({
+    manifestDigest: schemas.Fr.optional(),
     signatures: z.array(K1NoteSignatureSchema),
     withdrawalSignatures: z.array(K1NoteSignatureSchema),
     requiredNullifiers: z.array(schemas.Fr),

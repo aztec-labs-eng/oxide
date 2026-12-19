@@ -67,6 +67,8 @@ jobs:
               // slip through.
               { name: 'e2e build (bootstrap)' },
               { name: 'deploy tooling tests' },
+              { name: 'e2e: e2e_oxide_portal/attested_operation' },
+              { name: 'e2e: e2e_oxide_portal/constrained_transfer' },
               { name: 'e2e: e2e_oxide_portal/delegated_operations' },
               { name: 'e2e: e2e_oxide_portal/withdraw_flows' },
               { name: 'e2e: e2e_oxide_portal/frozen_withdrawals' },

@@ -3,6 +3,7 @@ import type { BlockHash } from '@aztec-labs/stdlib/block';
 import { computeL2ToL1MembershipWitnessFromMessagesInEpoch } from '@aztec-labs/stdlib/messaging';
 import type { TxHash } from '@aztec-labs/stdlib/tx';
 
+import { extractOperationGroup, extractOperationGroups } from '@oxide/oxide-lib/attested_operation.js';
 import { extractMetadata } from '@oxide/oxide-lib/da_extractors.js';
 import type { K1NoteSignature, WithdrawalFinalizationOutput } from '@oxide/oxide-lib/types.js';
 
@@ -61,7 +62,7 @@ export async function resolveWithdrawal(
   if (!effect) {
     throw new Error(`Tx effect not found for hash ${withdrawal.txHash}`);
   }
-  const { messageHash, messageIndexInTx } = await verifyWithdrawalInTx(
+  const { messageHash, messageIndexInTx, manifestDigest } = await verifyWithdrawalInTx(
     ctx.chain,
     portalDomain,
     withdrawal,
@@ -70,7 +71,10 @@ export async function resolveWithdrawal(
   return {
     txHash: withdrawal.txHash,
     finalizationData: withdrawal.finalizationData,
-    anchorBlockHash: (await extractMetadata(effect.data, ctx.l2Token)).anchorBlockHash,
+    anchorBlockHash: (manifestDigest
+      ? (await extractOperationGroup(effect.data, ctx.l2Token, manifestDigest)).metadata
+      : await extractMetadata(effect.data, ctx.l2Token)
+    ).anchorBlockHash,
     messageHash,
     messageIndexInTx,
   };
@@ -215,7 +219,13 @@ export async function signWithdrawalFinalization(
   if (!initiationEffect) {
     throw new Error(`Initiation tx effect not found for hash ${args.txHash}`);
   }
-  const creationMetadata = await extractMetadata(initiationEffect.data, l2Token);
+  const groups = (await extractOperationGroups(initiationEffect.data, l2Token)).filter(group =>
+    group.manifest.withdrawalHashes.some(hash => hash.equals(args.messageHash)),
+  );
+  if (groups.length > 1) {
+    throw new PermanentError('Withdrawal belongs to multiple operation groups');
+  }
+  const creationMetadata = groups[0]?.metadata ?? (await extractMetadata(initiationEffect.data, l2Token));
   const signerRegistrationWitness = await fetchSignerRegistrationWitness(
     chain,
     signer.teeRegistry,
