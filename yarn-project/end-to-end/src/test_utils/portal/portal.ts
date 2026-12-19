@@ -36,7 +36,6 @@ import { type RecoveredWithdrawal, recoverWithdrawals } from '@oxide/oxide-clien
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
 import type { OxideTokenImmutables } from '@oxide/oxide-lib/token_immutables.js';
 import type { EnclaveIdentity, PortalDomain } from '@oxide/oxide-lib/types.js';
-import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -51,7 +50,7 @@ import {
   passkeySpendMetadata,
 } from '../rollup/passkey_accounts.js';
 import { type RollupRoot, getArchiveRootForReceipt } from '../rollup/rollup_setup.js';
-import { LocalEnclave } from '../tee/local_enclave.js';
+import { type LocalEnclave, LocalEnclaveKeys } from '../tee/local_enclave.js';
 import { type TeeAttestationChain, registerTeeSigner } from '../tee/register_tee_signer.js';
 import type { DeployedPortalL1Contracts } from './portal_factory.js';
 import { installSelfExecutor, selfExecutorCall } from './self_executor.js';
@@ -342,9 +341,9 @@ export class Portal {
   }
 
   async registerPeerSigner(): Promise<LocalEnclave> {
-    const peer = LocalTeeSigner.random(this.portalDomain);
+    const peer = await LocalEnclaveKeys.random();
     const registrationLeafIndex = await this.registerPeerKeys(peer);
-    return new LocalEnclave(peer, registrationLeafIndex);
+    return peer.link(this.portalDomain, registrationLeafIndex);
   }
 
   /**
@@ -356,7 +355,7 @@ export class Portal {
       teeRegistry: this.teeRegistry,
       rollupSetup: this.rollupSetup,
       attestation: this.attestation,
-      // A spread drops getters, such as LocalTeeSigner's encryptionPublicKey, so each key is named.
+      // A spread drops getters, such as LocalEnclaveKeys's encryptionPublicKey, so each key is named.
       signer: {
         publicKey: signer.publicKey,
         encryptionPublicKey: signer.encryptionPublicKey,

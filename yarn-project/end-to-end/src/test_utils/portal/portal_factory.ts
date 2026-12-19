@@ -1,4 +1,3 @@
-import { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { deployL1Contract } from '@aztec-labs/ethereum/deploy-l1-contract';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
@@ -21,14 +20,13 @@ import {
 import { publishAndLockOxideToken } from '@oxide/oxide-client/token.js';
 import { hashPcr0 } from '@oxide/oxide-lib/attestation/pcr0.js';
 import type { PortalDomain } from '@oxide/oxide-lib/types.js';
-import { LocalTeeSigner } from '@oxide/tee-enclave/signer.js';
 
 import { type GetContractReturnType, type Hex, getContract } from 'viem';
 
 import type { RollupRoot } from '../rollup/rollup_setup.js';
 import { deployTestCertManager } from '../tee/deploy_test_cert_manager.js';
 import { LOCAL_DEV_PCR0, generateTestCertChain } from '../tee/gen_test_attestation.js';
-import { LocalEnclave } from '../tee/local_enclave.js';
+import { type LocalEnclave, LocalEnclaveKeys } from '../tee/local_enclave.js';
 import { type TeeAttestationChain, registerTeeSigner } from '../tee/register_tee_signer.js';
 import { Portal } from './portal.js';
 
@@ -106,9 +104,9 @@ interface PortalVersion {
   >;
   factory: PortalFactoryContract;
   attestation: TeeAttestationChain;
-  /** The version's TEE key. Each portal links it to its own domain. */
-  signer: LocalTeeSigner;
-  /** Where the TeeRegistry recorded `signer`. Unset until the version's first portal registers it. */
+  /** The version's TEE keys. Each portal links them to its own domain. */
+  enclaveKeys: LocalEnclaveKeys;
+  /** Where the TeeRegistry recorded `enclaveKeys`. Unset until the version's first portal registers them. */
   registrationLeafIndex?: bigint;
 }
 
@@ -265,8 +263,6 @@ export class PortalFactory {
       teeRegistry: teeRegistry.address,
       rollupVersion: BigInt(rollupVersion),
     };
-    const linkedSigner = version.signer.withPortalLink(portalDomain);
-
     // The TeeRegistry records the key once, so every later portal of the version reuses its first registration.
     const registrationLeafIndex =
       version.registrationLeafIndex ??
@@ -274,10 +270,10 @@ export class PortalFactory {
         teeRegistry,
         rollupSetup: this.rollupSetup,
         attestation: version.attestation,
-        signer: linkedSigner,
+        signer: version.enclaveKeys,
         logger,
       }));
-    const signer = new LocalEnclave(linkedSigner, registrationLeafIndex);
+    const signer = version.enclaveKeys.link(portalDomain, registrationLeafIndex);
 
     await this.rollupSetup.startProverForPortal();
 
@@ -316,17 +312,9 @@ export class PortalFactory {
     const { l1Client, rollupVersion } = context.deployL1ContractsValues;
     const registryAddress = registry ?? context.deployL1ContractsValues.l1ContractAddresses.registryAddress;
 
-    // Build a draft signer first — we only need its keys to mint a fixture pinned to them; the
-    // real portal domain isn't known until the portal + L2 contract exist. `withPortalLink`
-    // returns a fresh wrapper around the same key material, so no key churn.
-    const draftPortalDomain: PortalDomain = {
-      l1Portal: EthAddress.ZERO,
-      l1ChainId: BigInt(l1Client.chain.id),
-      l2Token: AztecAddress.ZERO,
-      teeRegistry: EthAddress.ZERO,
-      rollupVersion: BigInt(rollupVersion),
-    };
-    const draftSigner = existingSigner?.signer ?? LocalTeeSigner.random(draftPortalDomain);
+    // The keys come first: the real portal domain isn't known until the portal + L2 contract exist, and each portal of
+    // the version links the same keys to its own domain.
+    const enclaveKeys = existingSigner?.keys ?? (await LocalEnclaveKeys.random());
 
     logger.info('Generating the Nitro cert chain the portal (and its peer signers) attest against');
     // Use L1 chain time, not wall clock. The rollup setup warps L1 forward (advanceToNextEpoch on
@@ -378,7 +366,7 @@ export class PortalFactory {
       },
       factory: portalFactory,
       attestation,
-      signer: draftSigner,
+      enclaveKeys,
     };
   }
 }

@@ -46,7 +46,6 @@ const TEST_L1_CONSTANTS: L1RollupConstants = {
   ethereumSlotDuration: 12,
   proofSubmissionEpochs: 1,
   targetCommitteeSize: 48,
-  rollupManaLimit: Number.MAX_SAFE_INTEGER,
 };
 
 export interface TestSnapshotOptions {
