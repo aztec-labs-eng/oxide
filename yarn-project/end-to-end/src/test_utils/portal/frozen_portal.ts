@@ -1,11 +1,11 @@
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
-import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { APP_MAX_CALLS } from '@aztec-labs/entrypoints/encoding';
 
 import { MAX_FROZEN_DEPOSITS_PER_REFUND, MAX_FROZEN_NOTES_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { expect } from '@jest/globals';
 
+import { getLogger } from '../../aztec_e2e/fixtures/setup.js';
 import type { RollupSetup } from '../rollup/rollup_setup.js';
 import type { DepositHandle, Portal } from './portal.js';
 import { PortalFactory } from './portal_factory.js';
