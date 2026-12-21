@@ -1,11 +1,11 @@
 import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
-import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import { chunkRecoveryData } from '@oxide/oxide-lib/withdrawal_recovery_data.js';
 
 import { jest } from '@jest/globals';
 import { randomBytes } from 'node:crypto';
 
+import { getLogger } from '../aztec_e2e/fixtures/setup.js';
 import { Portal } from '../test_utils/portal/portal.js';
 import { PortalFactory } from '../test_utils/portal/portal_factory.js';
 import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';

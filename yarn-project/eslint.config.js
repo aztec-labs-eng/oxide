@@ -15,6 +15,19 @@ import noAsyncDispose from './eslint-rules/no-async-dispose.js';
 import noNonPrimitiveInCollections from './eslint-rules/no-non-primitive-in-collections.js';
 import noUnsafeBrandedTypeConversion from './eslint-rules/no-unsafe-branded-type-conversion.js';
 
+/** Bans imports from a build directory. */
+export const buildDirectoryImportPattern = {
+  group: ['dest'],
+  message: 'You should not be importing from a build directory. Did you accidentally do a relative import?',
+};
+
+/** Bans imports of the enclave package. Only @oxide/tee-enclave imports it, so its `@aztec-labs/*` versions stay in the enclave. */
+const enclavePackageImportPattern = {
+  group: ['@oxide/oxide-lib-tee', '@oxide/oxide-lib-tee/*'],
+  message:
+    'Only @oxide/tee-enclave imports @oxide/oxide-lib-tee. Import the module from @oxide/oxide-lib, which compiles its own copy of the enclave code.',
+};
+
 export default [
   globalIgnores([
     '**/node_modules/**',
@@ -110,12 +123,7 @@ export default [
       'no-restricted-imports': [
         'error',
         {
-          patterns: [
-            {
-              group: ['dest'],
-              message: 'You should not be importing from a build directory. Did you accidentally do a relative import?',
-            },
-          ],
+          patterns: [buildDirectoryImportPattern, enclavePackageImportPattern],
         },
       ],
       'no-restricted-syntax': [

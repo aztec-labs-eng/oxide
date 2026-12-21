@@ -44,7 +44,7 @@ COPY yarn-project/tee-router/package.json /repo/yarn-project/tee-router/package.
 COPY yarn-project/telemetry/package.json /repo/yarn-project/telemetry/package.json
 
 # Full source for the snapshot service's build graph only: the service runs on @aztec-labs packages,
-# @oxide/oxide-lib (which re-exports @oxide/oxide-lib-tee) and @oxide/l1-contracts. Its release build leaves out the
+# @oxide/oxide-lib (which compiles its own copy of the @oxide/oxide-lib-tee sources) and @oxide/l1-contracts. Its release build leaves out the
 # tests, so the workspaces that only the tests import are not copied.
 COPY yarn-project/oxide-lib-tee /repo/yarn-project/oxide-lib-tee
 COPY yarn-project/oxide-lib /repo/yarn-project/oxide-lib
@@ -53,7 +53,6 @@ COPY yarn-project/snapshot-service /repo/yarn-project/snapshot-service
 
 RUN cd yarn-project && \
     yarn install --immutable && \
-    yarn workspace @oxide/oxide-lib-tee build && \
     yarn workspace @oxide/oxide-lib build && \
     yarn workspace @oxide/l1-contracts build:release && \
     yarn workspace @oxide/snapshot-service build:release && \

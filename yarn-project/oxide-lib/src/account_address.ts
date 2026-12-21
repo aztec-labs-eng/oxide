@@ -1,8 +1,10 @@
 // The passkey account helpers that clients use. The other account address helpers are in
-// `@oxide/oxide-lib-tee/account_address.js`, which this module re-exports. The enclave does not use this code, so a change
+// `oxide-lib-tee/src/account_address.ts`, which this module re-exports from its copy in `./tee/`. The enclave does not use this code, so a change
 // here does not change the enclave PCR0.
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { schemas, zodFor } from '@aztec-labs/foundation/schemas';
+
+import { z } from 'zod';
 
 import {
   type PasskeyPublicKey,
@@ -10,12 +12,10 @@ import {
   WEBAUTHN_MAX_CLIENT_DATA_JSON_LEN,
   type WebAuthnAuth,
   computePasskeyHash,
-} from '@oxide/oxide-lib-tee/account_address.js';
-import { MAX_ACCOUNT_PASSKEYS } from '@oxide/oxide-lib-tee/oxide_constants.gen.js';
+} from './tee/account_address.js';
+import { MAX_ACCOUNT_PASSKEYS } from './tee/oxide_constants.gen.js';
 
-import { z } from 'zod';
-
-export * from '@oxide/oxide-lib-tee/account_address.js';
+export * from './tee/account_address.js';
 
 function fixedBufferHexSchema(length: number, name: string) {
   return schemas.BufferHex.refine(b => b.length === length, `${name} must be ${length} bytes`);

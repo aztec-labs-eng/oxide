@@ -1,11 +1,20 @@
+import { Fr } from '@aztec-labs/aztec.js/fields';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
+import { jsonStringify } from '@aztec-labs/foundation/json-rpc';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
+import { BlockHeader } from '@aztec-labs/stdlib/tx';
 
 import { describe, expect, it } from '@jest/globals';
 
-import { decodeRequest, encodeEncryptedRequest, encodeErrorResponse, sealEncryptedRequest } from './codec.js';
+import {
+  decodeRequest,
+  encodeEncryptedRequest,
+  encodeErrorResponse,
+  parseParams,
+  sealEncryptedRequest,
+} from './codec.js';
 import { generateEncryptionKeypair } from './encryption.js';
-import type { PortalDomain } from './types.js';
+import type { PortalDomain, TokenOperation } from './types.js';
 
 describe('encrypted request envelope', () => {
   const payload = Buffer.from('sealed bytes');
@@ -104,5 +113,82 @@ describe('sealEncryptedRequest domain disclosure', () => {
       expect(disclosedDecoded.domain?.l1Portal.equals(domain.l1Portal)).toBe(true);
       expect(disclosedDecoded.domain?.l1ChainId).toBe(domain.l1ChainId);
     }
+  });
+});
+
+// The enclave runs the oxide-lib-tee original of this code against the @aztec-labs versions of oxide-lib-tee, and
+// oxide-lib runs its copy against its own versions. The fixed values come from the enclave build. A failure means that
+// the copy no longer computes what the enclave computes.
+describe('wire format fixed vectors', () => {
+  const hex = (n: number) => `0x${n.toString(16).padStart(64, '0')}`;
+  const snapshot = { root: hex(0), nextAvailableLeafIndex: 0 };
+
+  const FIXED_TOKEN_OPERATION = {
+    anchorBlockHeader: {
+      lastArchive: snapshot,
+      state: {
+        l1ToL2MessageTree: snapshot,
+        partial: { noteHashTree: snapshot, nullifierTree: snapshot, publicDataTree: snapshot },
+      },
+      spongeBlobHash: hex(0),
+      txEffectsTreeRoot: hex(0),
+      globalVariables: {
+        chainId: hex(0),
+        version: hex(0),
+        blockNumber: 0,
+        slotNumber: hex(0),
+        timestamp: '0',
+        coinbase: '0x0000000000000000000000000000000000000000',
+        feeRecipient: hex(0),
+        gasFees: { feePerDaGas: '0', feePerL2Gas: '0' },
+      },
+      totalFees: hex(0),
+      totalManaUsed: hex(0),
+    },
+    spentNotes: [],
+    createdNotes: [
+      {
+        amount: '1000',
+        owner: '0x132b613ca77c394cadf3e3af8913a5c43cf83a2bba2ca3c9aaa484c336b5cba9',
+        randomness: hex(5),
+      },
+    ],
+    deposits: [],
+    withdrawals: [
+      {
+        executor: '0x3333333333333333333333333333333333333333',
+        userPayloadHash: hex(6),
+        amount: '250',
+        proverTip: '3',
+        randomness: hex(8),
+      },
+    ],
+  };
+
+  it('encodes a fixed token operation to the fixed wire form, and parses it back', async () => {
+    const operation: TokenOperation = {
+      anchorBlockHeader: BlockHeader.empty(),
+      spentNotes: [],
+      createdNotes: [
+        {
+          amount: 1000n,
+          owner: AztecAddress.fromStringUnsafe('0x132b613ca77c394cadf3e3af8913a5c43cf83a2bba2ca3c9aaa484c336b5cba9'),
+          randomness: new Fr(5),
+        },
+      ],
+      deposits: [],
+      withdrawals: [
+        {
+          executor: EthAddress.fromString('0x3333333333333333333333333333333333333333'),
+          userPayloadHash: new Fr(6),
+          amount: 250n,
+          proverTip: 3n,
+          randomness: new Fr(8),
+        },
+      ],
+    };
+    expect(JSON.parse(jsonStringify(operation))).toEqual(FIXED_TOKEN_OPERATION);
+    const parsed = await parseParams('signTokenOperation', FIXED_TOKEN_OPERATION);
+    expect(JSON.parse(jsonStringify(parsed))).toEqual(FIXED_TOKEN_OPERATION);
   });
 });

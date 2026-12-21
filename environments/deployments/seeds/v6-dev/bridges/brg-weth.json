@@ -8,7 +8,7 @@
     "globalLimit": "60000000000000000000"
   },
   "token": {
-    "name": "Oxide Staging WETH",
+    "name": "Oxide Dev WETH",
     "symbol": "OXWETH",
     "decimals": 18
   }

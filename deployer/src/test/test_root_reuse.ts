@@ -120,9 +120,9 @@ test(
         return resources.find(item => item.id === id)!.address.toLowerCase();
       };
       const first = bridges[0]!;
+      // next changes the code of the TeeRegistry (#1760) and of the portals that the PortalFactory deploys (#1546), so
+      // their addresses move. The other contracts stay.
       const factory: Record<string, unknown> = {
-        teeRegistry: prod.teeRegistry,
-        portalFactory: prod.portalFactory,
         certManager: prod.certManager,
         nitroValidator: prod.nitroValidator,
         frozenNotesVerifier: first.frozenNotesRefundVerifier,

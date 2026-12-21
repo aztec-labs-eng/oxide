@@ -1,2 +1,2 @@
-// Moved to @oxide/oxide-lib-tee. Re-exported here so existing imports keep working.
-export * from '@oxide/oxide-lib-tee/recipient_commitment.js';
+// The code is in oxide-lib-tee/src/recipient_commitment.ts. This module re-exports its copy in ./tee/.
+export * from './tee/recipient_commitment.js';

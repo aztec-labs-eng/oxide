@@ -1,4 +1,4 @@
-// The withdrawal hashes that clients and the L1 observer use. The rest of this module is in `@oxide/oxide-lib-tee/hash.js`, which this module re-exports.
+// The withdrawal hashes that clients and the L1 observer use. The rest of this module is in `oxide-lib-tee/src/hash.ts`, which this module re-exports from its copy in `./tee/`.
 // The enclave does not use this code, so a change here does not change the enclave PCR0.
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
@@ -6,10 +6,10 @@ import { sha256 } from '@aztec-labs/foundation/crypto/sha256';
 import { computeL2ToL1MessageHash } from '@aztec-labs/stdlib/hash';
 import type { TxHash } from '@aztec-labs/stdlib/tx';
 
-import { getWithdrawContentHash } from '@oxide/oxide-lib-tee/content_hash.js';
-import type { OutboxWithdrawal, PortalDomain } from '@oxide/oxide-lib-tee/types.js';
+import { getWithdrawContentHash } from './tee/content_hash.js';
+import type { OutboxWithdrawal, PortalDomain } from './tee/types.js';
 
-export * from '@oxide/oxide-lib-tee/hash.js';
+export * from './tee/hash.js';
 
 export function computeWithdrawMessageHash(portalDomain: PortalDomain, withdrawal: OutboxWithdrawal): Fr {
   return computeL2ToL1MessageHash({
