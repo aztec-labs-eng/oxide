@@ -13,11 +13,11 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec-labs/aztec.js": "6.2.0",
-    "@aztec-labs/blob-lib": "6.2.0",
-    "@aztec-labs/constants": "6.2.0",
-    "@aztec-labs/foundation": "6.2.0",
-    "@aztec-labs/stdlib": "6.2.0",
+    "@aztec-labs/aztec.js": "6.3.0-nightly.20261221",
+    "@aztec-labs/blob-lib": "6.3.0-nightly.20261221",
+    "@aztec-labs/constants": "6.3.0-nightly.20261221",
+    "@aztec-labs/foundation": "6.3.0-nightly.20261221",
+    "@aztec-labs/stdlib": "6.3.0-nightly.20261221",
     "@hpke/core": "^1.9.0",
     "zod": "~4.6.7"
   },

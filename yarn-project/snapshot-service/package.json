@@ -15,14 +15,14 @@
     "./*": "./dest/*"
   },
   "dependencies": {
-    "@aztec-labs/archiver": "6.2.0",
-    "@aztec-labs/aztec.js": "6.2.0",
-    "@aztec-labs/constants": "6.2.0",
-    "@aztec-labs/ethereum": "6.2.0",
-    "@aztec-labs/foundation": "6.2.0",
-    "@aztec-labs/kv-store": "6.2.0",
-    "@aztec-labs/stdlib": "6.2.0",
-    "@aztec-labs/world-state": "6.2.0",
+    "@aztec-labs/archiver": "6.3.0-nightly.20261221",
+    "@aztec-labs/aztec.js": "6.3.0-nightly.20261221",
+    "@aztec-labs/constants": "6.3.0-nightly.20261221",
+    "@aztec-labs/ethereum": "6.3.0-nightly.20261221",
+    "@aztec-labs/foundation": "6.3.0-nightly.20261221",
+    "@aztec-labs/kv-store": "6.3.0-nightly.20261221",
+    "@aztec-labs/stdlib": "6.3.0-nightly.20261221",
+    "@aztec-labs/world-state": "6.3.0-nightly.20261221",
     "@oxide/l1-contracts": "workspace:^",
     "@oxide/oxide-lib": "workspace:^",
     "commander": "^15.0.0",
@@ -30,8 +30,8 @@
     "zod": "~4.6.7"
   },
   "devDependencies": {
-    "@aztec-labs/protocol-contracts": "6.2.0",
-    "@aztec-labs/pxe": "6.2.0",
+    "@aztec-labs/protocol-contracts": "6.3.0-nightly.20261221",
+    "@aztec-labs/pxe": "6.3.0-nightly.20261221",
     "@jest/globals": "^30.0.0",
     "@oxide/oxide-client": "workspace:^",
     "@swc/core": "^1.10.12",

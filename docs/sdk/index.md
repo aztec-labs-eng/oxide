@@ -33,7 +33,7 @@ Then depend on them from a package in `yarn-project/`:
 }
 ```
 
-The SDK pins the Aztec packages at `6.2.0` under the `@aztec-labs` scope. The Oxide contracts are compiled with the `6.0.0` toolchain. To build them, install it with `aztec-up install 6.0.0`.
+The SDK pins the Aztec packages at `6.3.0-nightly.20261221` under the `@aztec-labs` scope. The Oxide contracts are compiled with the `6.0.0` toolchain. To build them, install it with `aztec-up install 6.0.0`.
 
 Each package exports subpaths from its `dest/` folder:
 
