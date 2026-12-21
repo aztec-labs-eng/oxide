@@ -1,8 +1,8 @@
 import { EthAddress } from '@aztec-labs/aztec.js/addresses';
-import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import { jest } from '@jest/globals';
 
+import { getLogger } from '../aztec_e2e/fixtures/setup.js';
 import { FrozenPortalFixture } from '../test_utils/portal/frozen_portal.js';
 import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 

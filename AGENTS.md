@@ -47,6 +47,14 @@ Build, test, and deploy scripts use the aztec-up release pinned in `aztec-toolch
 
 The deployer (`deployer/`) is the exception for `cast` and `anvil`: it calls the unprefixed binaries of the Foundry release that every deploy workflow installs with `foundry-rs/foundry-toolchain`. `deployer/src/test/test_workflow_pins.ts` makes sure that all workflows pin the same release. Do not mix the two toolchains in the deployer.
 
+## Aztec e2e fixtures
+
+aztec-node does not publish `@aztec-labs/end-to-end` anymore. The e2e harness uses a copy of its `setup()`, its options and its test wallet in `yarn-project/end-to-end/src/aztec_e2e/`. The copy comes from the aztec-node tag of the pinned `@aztec-labs/*` version.
+
+- Do not edit the copy. When you change the `@aztec-labs/*` version, run `node scripts/sync_aztec_e2e.mjs <tag>` in `yarn-project/end-to-end`, then `./bootstrap.sh format end-to-end`. The README of the copy names its tag.
+- If the copy imports a module that it does not include, the script stops. Add the module to `FILES` in the script.
+- If the copy imports a package, add the package to the dependencies of `@oxide/end-to-end`.
+
 ## GitHub workflows
 
 All new GitHub workflows must use only pinned GitHub Actions: `uses: owner/repo@<full commit SHA> # vX.Y.Z`.
