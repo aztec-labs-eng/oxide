@@ -4,7 +4,6 @@
 import type { InitialAccountData } from '@aztec-labs/accounts/testing';
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
-import type { EndToEndContext } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { deriveKeys } from '@aztec-labs/stdlib/keys';
 import type { TxHash } from '@aztec-labs/stdlib/tx';
 
@@ -16,6 +15,8 @@ import {
 } from '@oxide/deploy-lib/passkey_test_account/index.js';
 import type { SpendMetadata } from '@oxide/oxide-client/token_operations_collector.js';
 import type { RefundOwner } from '@oxide/oxide-lib/migration_signature.js';
+
+import type { EndToEndContext } from '../../aztec_e2e/fixtures/setup.js';
 
 /**
  * The shape upstream `setup()` takes in `additionallyFundedAccounts`. Upstream reads only `address` from these

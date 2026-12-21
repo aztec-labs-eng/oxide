@@ -5,7 +5,6 @@
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import type { ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
-import { TestWallet } from '@aztec-labs/end-to-end/test-wallet/test_wallet.js';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { CheckpointNumber } from '@aztec-labs/foundation/branded-types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
@@ -43,6 +42,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { GetContractReturnType } from 'viem';
 
+import { TestWallet } from '../../aztec_e2e/test-wallet/test_wallet.js';
 import { makeRollupNonCanonical } from '../rollup/make_rollup_non_canonical.js';
 import {
   createFundedPasskeyTestAccounts,
