@@ -1,0 +1,20 @@
+{
+  "deployment": {
+    "underlyingAddress": "0xd2c26c2ba06d1134f82f03bcf7e17f40fe425675",
+    "underlyingCodeHash": "0x148066df4bd41cb10a776ef1bd0917e34485b2321fc71acc61dcdd59be74d4fa",
+    "rollupVersion": "679261766",
+    "txAmountCap": "5166000000000000000000",
+    "rate": "1157407407407407407",
+    "globalLimit": "100000000000000000000000"
+  },
+  "policies": {
+    "pricing": {
+      "subsidyPerProverClaim": "0"
+    }
+  },
+  "token": {
+    "name": "Oxide Dev Test D",
+    "symbol": "OXTSTD",
+    "decimals": 18
+  }
+}

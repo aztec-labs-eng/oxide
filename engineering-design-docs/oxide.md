@@ -148,9 +148,9 @@ Each signature commits to the portal it was made for. A verifier never takes thi
 Each enclave instance generates two keypairs once, at boot:
 
 - a secp256k1 ECDSA keypair the enclave signs everything with — the per-note and per-withdrawal attestations the L2 token contract verifies inside the note handler, and the final L1 withdrawal / refund signatures the L1 portal recovers via ECDSA. Per-note signing uses Poseidon2 over the signed payload as the 32-byte ECDSA digest (cheap to recompute inside Noir); L1 finalisation signing uses SHA-256 over the finalisation preimage. The Noir verifier is a panic-free wrapper around the secp256k1 ECDSA blackbox, gated by an on-curve check at registration so the wrapper's preconditions hold.
-- a P-256 keypair used as the long-lived HPKE recipient key of the sealed RPC channel (see below). The enclave runs all secret-dependent crypto through WebCrypto (OpenSSL) so timing-observable code paths stay out of the JS engine.
+- an MLKEM1024-P384 keypair used as the long-lived HPKE recipient key of the sealed RPC channel (see below). MLKEM1024-P384 combines the lattice KEM ML-KEM-1024 (FIPS 203) with P-384 ECDH, so a recorded request stays confidential while either of them holds, and a quantum computer cannot decrypt it later. The enclave generates the key and decapsulates through the runtime's native WebCrypto (OpenSSL) so timing-observable code paths stay out of the JS engine.
 
-Both public keys are committed in the Nitro `user_data` field of the attestation as a single SHA-256 hash, so registration binds every key the enclave will ever use together. The enclave's L1 eth address is derivable from the secp256k1 pubkey via keccak and is therefore not separately bound.
+Both public keys are committed in the Nitro `user_data` field of the attestation as a single SHA-256 hash, so registration binds every key the enclave will ever use together. The commitment holds the SHA-256 hash of the 1665-byte encryption key, and `TeeRegistry` stores only that hash; a client checks the full key from the attestation against it. The enclave's L1 eth address is derivable from the secp256k1 pubkey via keccak and is therefore not separately bound.
 
 #### Signature budget
 
@@ -158,7 +158,7 @@ Each enclave instance signs at most a fixed number of ECDSA signatures. This bou
 
 ### Sealed RPC channel
 
-Because the enclave operator is untrusted, every client-to-enclave message is HPKE-sealed (RFC 9180 mode_base, DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-128-GCM) to the enclave's P-256 public key. The operator-side proxy is a pure passthrough; it only ever sees ciphertext. The channel is one-shot — one sealed request, one sealed response — and its message cap is sized above the largest operation the protocol admits (64 spends, each carrying the blob fields of a creation block that fills a full checkpoint), so any legal operation fits in a single request.
+Because the enclave operator is untrusted, every client-to-enclave message is HPKE-sealed (RFC 9180 mode_base, MLKEM1024-P384 from draft-ietf-hpke-pq, HKDF-SHA384, AES-256-GCM) to the enclave's encryption public key. Clients encapsulate with `@noble/post-quantum`, which runs in every browser and handles only per-request ephemeral secrets. The operator-side proxy is a pure passthrough; it only ever sees ciphertext. The channel is one-shot — one sealed request, one sealed response — and its message cap is sized above the largest operation the protocol admits (64 spends, each carrying the blob fields of a creation block that fills a full checkpoint), so any legal operation fits in a single request.
 
 Encryption hides content, not size. Sizes reveal the operation's note/withdrawal counts (public on L2 anyway - part of L2 TxEffect) plus two things that are not: which block created each spent note (requests embed the blob fields of that block and of the earlier blocks in its checkpoint), and how many nullifiers are note spends vs deposit spends.
 The Aztec node used by the user upon l2 tx witness generation gets to know this info as well since user is obtaining witnesses of the notes etc.

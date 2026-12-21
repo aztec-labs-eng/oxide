@@ -7,27 +7,27 @@ import { isHex } from '@aztec-labs/foundation/string';
 
 import { z } from 'zod';
 
+import { EncryptionPublicKey } from '../encryption.js';
+
 /// 12 bytes ASCII. Must match `TEERegistrationLib.ATTESTATION_USER_DATA_DOMAIN`.
-export const ATTESTATION_USER_DATA_DOMAIN = Buffer.from('oxide-tee/v1', 'ascii');
+export const ATTESTATION_USER_DATA_DOMAIN = Buffer.from('oxide-tee/v2', 'ascii');
 
 export interface UserData {
   /** Secp256k1 pubkey X coordinate (32 bytes BE). */
   publicKeyX: Buffer32;
   /** Secp256k1 pubkey Y coordinate (32 bytes BE). */
   publicKeyY: Buffer32;
-  /** P-256 encryption pubkey X coordinate (32 bytes BE). */
-  encPubKeyX: Buffer32;
-  /** P-256 encryption pubkey Y coordinate (32 bytes BE). */
-  encPubKeyY: Buffer32;
+  /** The MLKEM1024-P384 public key that clients seal requests to (1665 bytes). */
+  encryptionPublicKey: EncryptionPublicKey;
 }
 
+/** The `user_data` preimage. It commits to the encryption key by its SHA-256 hash, as `TeeRegistry` stores it. */
 export function serializeUserData(userData: UserData): Buffer {
   return Buffer.concat([
     ATTESTATION_USER_DATA_DOMAIN,
     userData.publicKeyX.toBuffer(),
     userData.publicKeyY.toBuffer(),
-    userData.encPubKeyX.toBuffer(),
-    userData.encPubKeyY.toBuffer(),
+    userData.encryptionPublicKey.hash().toBuffer(),
   ]);
 }
 
@@ -54,7 +54,6 @@ export const userDataSchema = zodFor<UserData>()(
   z.object({
     publicKeyX: buffer32Schema,
     publicKeyY: buffer32Schema,
-    encPubKeyX: buffer32Schema,
-    encPubKeyY: buffer32Schema,
+    encryptionPublicKey: EncryptionPublicKey.schema,
   }),
 );

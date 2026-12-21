@@ -50,8 +50,7 @@ function makeSigner(keypair: EnclaveEncryptionKeypair): PinnedEnclave {
     userData: {
       publicKeyX: Buffer32.ZERO,
       publicKeyY: Buffer32.ZERO,
-      encPubKeyX: keypair.publicKey.x,
-      encPubKeyY: keypair.publicKey.y,
+      encryptionPublicKey: keypair.publicKey,
     },
   };
   return new PinnedEnclave(

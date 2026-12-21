@@ -1,0 +1,3 @@
+[submodule "ci3"]
+	path = ci3
+	url = https://github.com/aztec-labs-eng/ci3.git

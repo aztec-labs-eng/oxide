@@ -20,8 +20,7 @@ interface ITeeRegistry {
     bytes calldata _signature,
     bytes32 _teePubKeyX,
     bytes32 _teePubKeyY,
-    bytes32 _encPubKeyX,
-    bytes32 _encPubKeyY
+    bytes32 _encKeyHash
   ) external returns (bytes32 key, uint256 index);
 
   function isTeeRegistered(address _tee) external view returns (bool);

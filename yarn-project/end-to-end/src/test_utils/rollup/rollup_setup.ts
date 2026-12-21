@@ -11,18 +11,6 @@ import { Fr, type GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 import { isL1ToL2MessageReady } from '@aztec-labs/aztec.js/messaging';
 import type { AztecNode } from '@aztec-labs/aztec.js/node';
 import { MAX_CHECKPOINTS_PER_EPOCH } from '@aztec-labs/constants';
-import {
-  AUTOMINE_E2E_OPTS,
-  L1_DIRECT_WRITE_ACCOUNT_INDEX,
-  PIPELINING_SETUP_OPTS,
-} from '@aztec-labs/end-to-end/fixtures/fixtures.js';
-import {
-  type EndToEndContext,
-  type SetupOptions,
-  createAndSyncProverNode,
-  getPrivateKeyFromIndex,
-  setup,
-} from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { createExtendedL1Client } from '@aztec-labs/ethereum/client';
 import { RollupContract } from '@aztec-labs/ethereum/contracts';
 import type { ViemClient } from '@aztec-labs/ethereum/types';
@@ -48,6 +36,18 @@ import { type Chain, type Hex, createWalletClient, custom, parseAbiItem, publicA
 import { privateKeyToAccount } from 'viem/accounts';
 import { estimateFeesPerGas } from 'viem/actions';
 
+import {
+  AUTOMINE_E2E_OPTS,
+  L1_DIRECT_WRITE_ACCOUNT_INDEX,
+  PIPELINING_SETUP_OPTS,
+} from '../../aztec_e2e/fixtures/fixtures.js';
+import {
+  type EndToEndContext,
+  type SetupOptions,
+  createAndSyncProverNode,
+  getPrivateKeyFromIndex,
+  setup,
+} from '../../aztec_e2e/fixtures/setup.js';
 import {
   createFundedPasskeyTestAccounts,
   findPasskeyTestAccount,

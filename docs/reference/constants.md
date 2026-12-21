@@ -49,7 +49,7 @@ refundCommitment      = H(executor, userPayloadHash)
 
 | | |
 | --- | --- |
-| Encryption | HPKE (RFC 9180) mode_base, DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-128-GCM |
+| Encryption | HPKE (RFC 9180) mode_base, MLKEM1024-P384 (draft-ietf-hpke-pq), HKDF-SHA384, AES-256-GCM |
 | Framing | 4-byte big-endian length, then JSON. 9 MiB maximum. |
 | Transport | `POST /rpc` on the router or the host proxy |
 | Plaintext methods | `getAttestation` only |

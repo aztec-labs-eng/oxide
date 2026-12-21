@@ -1,0 +1,4 @@
+tests:
+  - regex: '.+'
+    skip: false
+    retry: false

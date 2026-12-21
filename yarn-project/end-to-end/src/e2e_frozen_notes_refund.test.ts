@@ -14,7 +14,6 @@ import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
 import type { AztecNode } from '@aztec-labs/aztec.js/node';
-import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { APP_MAX_CALLS } from '@aztec-labs/entrypoints/encoding';
 
 import { StubPasskeySigner } from '@oxide/deploy-lib/passkey_test_account/index.js';
@@ -37,6 +36,7 @@ import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
+import { getLogger } from './aztec_e2e/fixtures/setup.js';
 import { startAztecNodeRpcServer, stopAztecNodeRpcServer } from './test_utils/aztec_node_rpc.js';
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory, TX_AMOUNT_CAP } from './test_utils/portal/portal_factory.js';

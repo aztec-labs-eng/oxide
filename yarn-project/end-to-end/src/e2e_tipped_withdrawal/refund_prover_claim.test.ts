@@ -1,9 +1,9 @@
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { EthAddress } from '@aztec-labs/aztec.js/addresses';
-import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import { jest } from '@jest/globals';
 
+import { getLogger } from '../aztec_e2e/fixtures/setup.js';
 import { PortalFactory } from '../test_utils/portal/portal_factory.js';
 import { buildProverClaimFor, claimProverTips } from '../test_utils/portal/prover_claims.js';
 import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';

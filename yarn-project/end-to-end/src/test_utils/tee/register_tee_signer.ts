@@ -36,8 +36,7 @@ export async function registerTeeSigner(params: {
   const userData = computeAttestationUserData({
     publicKeyX: signer.publicKey.x,
     publicKeyY: signer.publicKey.y,
-    encPubKeyX: signer.encryptionPublicKey.x,
-    encPubKeyY: signer.encryptionPublicKey.y,
+    encryptionPublicKey: signer.encryptionPublicKey,
   });
   const attestationCose = signCoseAttestation(chain, {
     pcr0,
@@ -65,8 +64,7 @@ export async function registerTeeSigner(params: {
     signature,
     signer.publicKey.x,
     signer.publicKey.y,
-    signer.encryptionPublicKey.x,
-    signer.encryptionPublicKey.y,
+    signer.encryptionPublicKey.hash(),
     { waitForReceipt: true },
   );
 
