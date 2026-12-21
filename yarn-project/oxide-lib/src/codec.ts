@@ -1,15 +1,14 @@
-// The client side of the enclave RPC codec. The enclave side is in `@oxide/oxide-lib-tee/codec.js`, which this module
-// re-exports. The enclave does not use this code, so a change here does not change the enclave PCR0.
+// The client side of the enclave RPC codec. The enclave side is in `oxide-lib-tee/src/codec.ts`, which this module
+// re-exports from its copy in `./tee/`. The enclave does not use this code, so a change here does not change the enclave PCR0.
 import { jsonStringify } from '@aztec-labs/foundation/json-rpc';
-
-import { ENCRYPTED_OUTER_METHOD, RPC_METHODS, type RpcMethod, type RpcParams } from '@oxide/oxide-lib-tee/codec.js';
-import { type PortalDomain, PortalLink } from '@oxide/oxide-lib-tee/types.js';
 
 import { z } from 'zod';
 
 import { type EncryptionPublicKey, sealRequest } from './encryption.js';
+import { ENCRYPTED_OUTER_METHOD, RPC_METHODS, type RpcMethod, type RpcParams } from './tee/codec.js';
+import { type PortalDomain, PortalLink } from './tee/types.js';
 
-export * from '@oxide/oxide-lib-tee/codec.js';
+export * from './tee/codec.js';
 
 export type RpcResult<M extends RpcMethod> = z.output<(typeof RPC_METHODS)[M]['result']>;
 const RpcResponseEnvelopeSchema = z.union([

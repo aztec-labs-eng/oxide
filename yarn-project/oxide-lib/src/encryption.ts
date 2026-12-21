@@ -1,10 +1,10 @@
-// Moved to @oxide/oxide-lib-tee. Re-exported here so existing imports keep working.
-import { type EncryptionPublicKey, type SealedRequest, sealRequestWith } from '@oxide/oxide-lib-tee/encryption.js';
-import type { PortalDomain } from '@oxide/oxide-lib-tee/types.js';
-
+// The code is in oxide-lib-tee/src/encryption.ts. This module re-exports its copy in ./tee/, and adds the client side.
 import { KEM_MLKEM1024_P384 } from '@panva/hpke-noble';
 
-export * from '@oxide/oxide-lib-tee/encryption.js';
+import { type EncryptionPublicKey, type SealedRequest, sealRequestWith } from './tee/encryption.js';
+import type { PortalDomain } from './tee/types.js';
+
+export * from './tee/encryption.js';
 
 /**
  * Client side: seal a request to the enclave with the `@noble/post-quantum` MLKEM1024-P384, which runs in every

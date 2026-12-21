@@ -30,7 +30,7 @@ If you are unsure which bucket a change is in, it is not trivial.
 - New behavior comes with unit tests: forge tests for L1 contracts, Noir tests for circuits and for L2 contracts, and jest tests for TypeScript. If the change crosses component boundaries (L1 ↔ L2 messages, TEE, relayer, resolver), add or extend an e2e test.
 - If a test is flaky, file an issue for it.
 
-**Keep docs in sync.** Update [engineering-design-docs](./engineering-design-docs/) when you change a design, invariant, or flow. Update the [scorecard](./scorecards/) of a component when its CI/CD, security, observability, scalability, or resilience changes.
+**Keep docs in sync.** Update [engineering-design-docs](./engineering-design-docs/) when you change a design, invariant, or flow.
 
 **Keep it observable.** Log routine events at `debug` or `verbose`, not `info`. Make each new failure mode emit a metric or a `warn` or `error` log that someone can alert on. Declare new metrics in the `@oxide/telemetry` registry.
 

@@ -15,14 +15,15 @@
     "refs/heads/next"
   ],
   "chain": {
-    "chainId": 11155111,
-    "genesisHash": "0x25a5cc106eea7138acab33231d7160d69cb777ee0c2c553fcddf5138993e6dd9",
-    "registryAddress": "0xa0bfb1b494fb49041e5c6e8c2c1be09cd171c6ba",
-    "registryCodeHash": "0xa6f9db74a1a5cfba93197f11187a697b9ee16f09b1fd9599092e4879e1310439"
+    "chainId": 1,
+    "genesisHash": "0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3",
+    "registryAddress": "0x35b22e09Ee0390539439E24f06Da43D83f90e298",
+    "registryCodeHash": "0x7c4e241c9ac6d2d77919675d4bf60b01af766f3941800867f0a076bdc98dfabe"
   },
   "teeFleet": {
-    "instanceType": "c6i.xlarge",
-    "enclaveCpuCount": 2,
-    "enclaveMemoryMiB": 4096
+    "instanceType": "c5.4xlarge",
+    "hosts": 1,
+    "enclaveCpuCount": 14,
+    "enclaveMemoryMiB": 27648
   }
 }

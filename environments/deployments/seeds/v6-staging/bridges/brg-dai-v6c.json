@@ -1,0 +1,20 @@
+{
+  "deployment": {
+    "underlyingAddress": "0x6b175474e89094c44da98b954eedeac495271d0f",
+    "underlyingCodeHash": "0x4e36f96ee1667a663dfaac57c4d185a0e369a3a217e0079d49620f34f85d1ac7",
+    "rollupVersion": "2070860440",
+    "txAmountCap": "516600000000000000000",
+    "rate": "115740740740740740",
+    "globalLimit": "10000000000000000000000"
+  },
+  "policies": {
+    "pricing": {
+      "subsidyPerProverClaim": "0"
+    }
+  },
+  "token": {
+    "name": "Oxide Staging DAI",
+    "symbol": "OXDAI",
+    "decimals": 18
+  }
+}

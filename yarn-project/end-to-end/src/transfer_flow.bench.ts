@@ -19,7 +19,6 @@
 // BENCH_LATENCIES_MS, BENCH_BATCH_WINDOW_MS, BENCH_OUTPUT. Plot/compare reports with bench_viewer.html.
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
-import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { retryUntil } from '@aztec-labs/foundation/retry';
 import { type SimulationStats, TxHash } from '@aztec-labs/stdlib/tx';
 
@@ -38,6 +37,7 @@ import { jest } from '@jest/globals';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { getLogger } from './aztec_e2e/fixtures/setup.js';
 import {
   type AztecNodeRpcServer,
   startAztecNodeRpcServer,

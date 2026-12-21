@@ -6,7 +6,12 @@ import { TxEffect } from '@aztec-labs/stdlib/tx';
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
 
-import { extractMetadata, extractRequiredNullifiers, extractWithdrawalMessageHashes } from './da_extractors.js';
+import {
+  computeSiloedDaTag,
+  extractMetadata,
+  extractRequiredNullifiers,
+  extractWithdrawalMessageHashes,
+} from './da_extractors.js';
 import {
   TEE_METADATA_DA_TAG,
   TEE_REQUIRED_NULLIFIERS_DA_TAG,
@@ -190,5 +195,21 @@ describe('DA set', () => {
     await expect(extractRequiredNullifiers(effectWith(...logs), l2Token)).rejects.toThrow(
       /Too many required nullifiers/,
     );
+  });
+});
+
+// The enclave runs the oxide-lib-tee original of this code against the @aztec-labs versions of oxide-lib-tee, and
+// oxide-lib runs its copy against its own versions. The fixed values come from the enclave build. A failure means that
+// the copy no longer computes what the enclave computes.
+describe('DA tag fixed vectors', () => {
+  it('silos each DA tag of a fixed token to its fixed value', async () => {
+    const token = AztecAddress.fromStringUnsafe('0x132b613ca77c394cadf3e3af8913a5c43cf83a2bba2ca3c9aaa484c336b5cba9');
+    const tags = [TEE_METADATA_DA_TAG, TEE_REQUIRED_NULLIFIERS_DA_TAG, TEE_WITHDRAWAL_MESSAGE_HASHES_DA_TAG];
+    const siloed = await Promise.all(tags.map(tag => computeSiloedDaTag(token, tag)));
+    expect(siloed.map(tag => tag.toString())).toEqual([
+      '0x0e633489a129974ac3b720ae905be1f96aa0b180697cbed51e97605eebf884c8',
+      '0x06f0ab592089212a9777b8ee2500e7da8e2102cae17def574d6e18c2bb7ea91d',
+      '0x218f99cbedf9f61a26ce50deb3cfde25a68941aec57347fc3086291b62c417a3',
+    ]);
   });
 });

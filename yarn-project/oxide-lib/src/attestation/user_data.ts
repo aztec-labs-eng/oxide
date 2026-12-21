@@ -1,11 +1,11 @@
-// The enclave L1 address derivation that clients and the registrar use. The rest of this module is in `@oxide/oxide-lib-tee/attestation/user_data.js`, which this module re-exports.
+// The enclave L1 address derivation that clients and the registrar use. The rest of this module is in `oxide-lib-tee/src/attestation/user_data.ts`, which this module re-exports from its copy in `../tee/`.
 // The enclave does not use this code, so a change here does not change the enclave PCR0.
 import { keccak256 } from '@aztec-labs/foundation/crypto/keccak';
 import { EthAddress } from '@aztec-labs/stdlib/block';
 
-import type { SecpPublicKey } from '@oxide/oxide-lib-tee/types.js';
+import type { SecpPublicKey } from '../tee/types.js';
 
-export * from '@oxide/oxide-lib-tee/attestation/user_data.js';
+export * from '../tee/attestation/user_data.js';
 
 /**
  * Derive an enclave's L1 eth address from its attested secp256k1 pubkey. Mirrors the on-chain

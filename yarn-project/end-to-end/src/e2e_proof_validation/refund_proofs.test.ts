@@ -10,7 +10,6 @@
 //   OXIDE_GENERATE_TEST_DATA=1 yarn workspace @oxide/end-to-end test:e2e e2e_proof_validation
 import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import type { Fr } from '@aztec-labs/aztec.js/fields';
-import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import {
   FrozenDepositsRefundVerifierAbi,
@@ -27,6 +26,7 @@ import { MAX_FROZEN_DEPOSITS_PER_REFUND, MAX_FROZEN_NOTES_PER_REFUND } from '@ox
 import { jest } from '@jest/globals';
 import type { Abi } from 'viem';
 
+import { getLogger } from '../aztec_e2e/fixtures/setup.js';
 import { FrozenPortalFixture, type FullBatches } from '../test_utils/portal/frozen_portal.js';
 import type { DepositHandle } from '../test_utils/portal/portal.js';
 import { isGeneratingTestData, maybeExportFixture, verifyDirectly } from '../test_utils/portal/proof_validation.js';

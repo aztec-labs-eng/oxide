@@ -6,12 +6,12 @@
 // the L2 nullifier tree at the freeze archive, so proof generation fails before any L1 call.
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { EthAddress } from '@aztec-labs/aztec.js/addresses';
-import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import { MAX_FROZEN_DEPOSITS_PER_REFUND } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
 import { jest } from '@jest/globals';
 
+import { getLogger } from './aztec_e2e/fixtures/setup.js';
 import type { DepositHandle, Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { logRefundGas } from './test_utils/portal/refund_gas.js';
