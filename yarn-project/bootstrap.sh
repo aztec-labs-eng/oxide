@@ -80,7 +80,8 @@ function format {
     return 1
   fi
 
-  find "${paths[@]}" -type f -regex '.*\.\(json\|js\|mjs\|cjs\|ts\)$' -print0 | \
+  # oxide-lib/src/tee/ is the generated copy of the oxide-lib-tee sources, so prettier checks only the original.
+  find "${paths[@]}" -path ./oxide-lib/src/tee -prune -o -type f -regex '.*\.\(json\|js\|mjs\|cjs\|ts\)$' -print0 | \
     xargs -0 ./node_modules/.bin/prettier --log-level warn "$arg"
 }
 
@@ -169,6 +170,9 @@ function clean_lite {
 
   echo "→ Removing @oxide/l1-contracts generated ABI bindings"
   rm -rf l1-contracts/src/abis
+
+  echo "→ Removing the @oxide/oxide-lib copy of the oxide-lib-tee sources"
+  rm -rf oxide-lib/src/tee
 
   echo "→ Removing @oxide/noir-contracts.js generated L2 contract bindings"
   rm -rf noir-contracts.js/dest noir-contracts.js/src noir-contracts.js/artifacts noir-contracts.js/codegenCache.json

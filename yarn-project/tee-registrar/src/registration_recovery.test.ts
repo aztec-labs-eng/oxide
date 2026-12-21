@@ -1,6 +1,7 @@
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import { ethAddressFromSecpPublicKey } from '@oxide/oxide-lib/attestation/user_data.js';
+import { EncryptionPublicKey } from '@oxide/oxide-lib/encryption.js';
 
 import {
   ConditionalCheckFailedException,
@@ -37,7 +38,7 @@ const document = readFileSync(new URL('../fixtures/nitro-attestation.cose', impo
 const key = (n: number) => new Buffer32(Buffer.alloc(32, n));
 const pcr0Hash = key(5);
 const teeAdded = parseAbiItem(
-  'event TEEAdded(address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 encPubKeyX, bytes32 encPubKeyY, bytes32 messageKey, uint256 index)',
+  'event TEEAdded(address indexed tee, bytes32 pubKeyX, bytes32 pubKeyY, bytes32 encKeyHash, bytes32 messageKey, uint256 index)',
 );
 
 /** The DynamoDB conditions are atomic; failed renewals and nonce mining are driven by the test clock. */
@@ -75,7 +76,11 @@ function fleet() {
   function host(n: number) {
     let lapseAfterJournal = false;
     const attestationTimeMs = now - 1000;
-    const userData = { publicKeyX: key(n), publicKeyY: key(n + 1), encPubKeyX: key(n + 2), encPubKeyY: key(n + 3) };
+    const userData = {
+      publicKeyX: key(n),
+      publicKeyY: key(n + 1),
+      encryptionPublicKey: new EncryptionPublicKey(Buffer.alloc(EncryptionPublicKey.SIZE, n + 2)),
+    };
     const teeAddress = ethAddressFromSecpPublicKey({ x: userData.publicKeyX, y: userData.publicKeyY }).toString();
     const attestation = { attestation: document, userData };
     const lock = new L1SenderLock(
@@ -144,7 +149,13 @@ function fleet() {
           assert.equal(tx.nonce, minedNonce);
           minedNonce++;
           const hash = keccak256(serializedTransaction);
-          bindings.set(teeAddress, { keys: userData });
+          bindings.set(teeAddress, {
+            keys: {
+              publicKeyX: userData.publicKeyX,
+              publicKeyY: userData.publicKeyY,
+              encKeyHash: userData.encryptionPublicKey.hash(),
+            },
+          });
           receipts.set(hash, {
             status: 'success',
             logs: [
@@ -157,14 +168,12 @@ function fleet() {
                     { type: 'bytes32' },
                     { type: 'bytes32' },
                     { type: 'bytes32' },
-                    { type: 'bytes32' },
                     { type: 'uint256' },
                   ],
                   [
                     userData.publicKeyX.toString(),
                     userData.publicKeyY.toString(),
-                    userData.encPubKeyX.toString(),
-                    userData.encPubKeyY.toString(),
+                    userData.encryptionPublicKey.hash().toString(),
                     `0x${'44'.repeat(32)}`,
                     7n,
                   ],

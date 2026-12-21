@@ -18,8 +18,7 @@ test('a newly sealed getAttestation proves possession of the attested encryption
     userData: {
       publicKeyX: new Buffer32(Buffer.alloc(32, 1)),
       publicKeyY: new Buffer32(Buffer.alloc(32, 2)),
-      encPubKeyX: keypair.publicKey.x,
-      encPubKeyY: keypair.publicKey.y,
+      encryptionPublicKey: keypair.publicKey,
     },
   };
   const server = createServer(async (req, res) => {
@@ -53,7 +52,7 @@ test('a newly sealed getAttestation proves possession of the attested encryption
     const url = `http://127.0.0.1:${address.port}/rpc`;
     const fetched = await fetchBootAttestation(url);
     await probeSealedAttestation(url, fetched, '0xselected');
-    assert.equal(fetched.userData.encPubKeyX.toString(), keypair.publicKey.x.toString());
+    assert.ok(fetched.userData.encryptionPublicKey.equals(keypair.publicKey));
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
   }

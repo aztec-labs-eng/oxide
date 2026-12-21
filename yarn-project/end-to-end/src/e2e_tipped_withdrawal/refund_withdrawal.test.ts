@@ -1,11 +1,11 @@
 import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
-import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import type { SubmitResult } from '@oxide/oxide-client/l2_operations.js';
 
 import { jest } from '@jest/globals';
 
+import { getLogger } from '../aztec_e2e/fixtures/setup.js';
 import { Portal } from '../test_utils/portal/portal.js';
 import { PortalFactory } from '../test_utils/portal/portal_factory.js';
 import { buildProverClaimFor, claimProverTips } from '../test_utils/portal/prover_claims.js';

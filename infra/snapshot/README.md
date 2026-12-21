@@ -8,7 +8,7 @@ These two Terraform roots host `yarn-project/snapshot-service` from the `v5-pinn
 | Account | `environment` | `rollup_version` | `dns_parameter_prefix` | Public URL |
 | --- | --- | --- | --- | --- |
 | prod | `v6-prod` | `4248422647` (mainnet) | `/oxide/prod/shared/fleet` | `https://v5-snapshot.oxide.zk.money` |
-| staging | `v6-staging` | `1821665230` (Sepolia) | `/oxide/staging/shared/fleet` | `https://v5-snapshot.staging.oxide.zk.money` |
+| staging | `v6-staging` | `4248422647` (mainnet) | `/oxide/staging/shared/fleet` | `https://v5-snapshot.staging.oxide.zk.money` |
 
 The runtime does not deploy to `v6-dev`: that account publishes no zone or wildcard certificate, and its region is `eu-west-2`, while CloudFront takes only `us-east-1` certificates.
 

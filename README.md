@@ -44,6 +44,23 @@ corepack enable
 
 obsidion-wallet reads five of the Noir packages from a committed pin. After you change one of them, re-pin it: see [`noir-projects/README.md`](noir-projects/README.md).
 
+## CI3 tests
+
+Use a Linux checkout at a path without spaces. In addition to the build tools above, use Bash 5 or later, yq v4, util-linux, procps, and xxd.
+
+```bash
+git submodule update --init ci3
+./bootstrap.sh ci
+./bootstrap.sh ci e2e_harness_seams
+```
+
+Use `./bootstrap.sh test_cmds` after installing dependencies to list tests without building. The Makefile builds Oxide once and queues checks, unit tests, and end-to-end suites for the CI3 test engine. Each standard Jest file gets its own task. A workspace with a custom test script runs as one task. CI3 sets concurrency from the CPUs available to the worker.
+
+The CI3 workflow runs the same suite on pull requests and on protected `main` and `next` pushes. Draft pull requests need the `ci-draft` label. Set the repository variables `CI3_AWS_ROLE_ARN`, `CI3_INSTANCE_PROFILE_NAME`, `CI3_SECURITY_GROUP_ID`, and `CI_LOGS_S3_LOCATION` to enable it. Set the log location to the CI3 log prefix with private read access. The GitHub Actions job links to the CI3 run log. Follow test links there to see individual output.
+
+Set `CI3_CACHE_BUCKET` to a private S3 bucket to reuse Noir, L1, and TypeScript build outputs across CI3 runs. Give the CI3 worker permission to list the bucket and to read and write the Oxide build cache objects. Grant write access to trusted CI workers. A cache miss builds the outputs. Each run executes every scheduled test.
+
+Allow the Oxide `main` and `pull_request` GitHub OIDC subjects to assume the AWS role for two hours. Add the `next` subject before the cutover reaches `next`. CI3 runs tests in privileged containers. The worker can access its instance profile and the short-lived GitHub clone token. Use the shared private CI3 worker profile. The `ci-required` check requires CI3, the separate format workflow, and the existing security checks.
 ## License
 
 Apache License 2.0. See [`LICENSE`](LICENSE). Files with their own SPDX header or copyright notice, such as the vendored MIT attestation code, keep that license.

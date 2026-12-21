@@ -30,22 +30,20 @@ interface INitroValidator {
 }
 
 library TEERegistrationLib {
-  bytes12 internal constant ATTESTATION_USER_DATA_DOMAIN = bytes12("oxide-tee/v1");
+  bytes12 internal constant ATTESTATION_USER_DATA_DOMAIN = bytes12("oxide-tee/v2");
 
   bytes32 internal constant DEBUG_MODE_PCR0_HASH = 0xc980e59163ce244bb4bb6211f48c7b46f88a4f40943e84eb99bdc41e129bd293;
 
   struct TEEKeys {
     bytes32 pubKeyX;
     bytes32 pubKeyY;
-    bytes32 encPubKeyX;
-    bytes32 encPubKeyY;
+    bytes32 encKeyHash;
   }
 
   struct UserDataBinding {
     bytes32 pubKeyX;
     bytes32 pubKeyY;
-    bytes32 encPubKeyX;
-    bytes32 encPubKeyY;
+    bytes32 encKeyHash;
   }
 
   event TEECACertVerified(bytes32 indexed certHash, bytes32 indexed parentCertHash);
@@ -107,9 +105,7 @@ library TEERegistrationLib {
     _validateUserData(
       _attestationTbs,
       ptrs,
-      UserDataBinding({
-        pubKeyX: _keys.pubKeyX, pubKeyY: _keys.pubKeyY, encPubKeyX: _keys.encPubKeyX, encPubKeyY: _keys.encPubKeyY
-      })
+      UserDataBinding({pubKeyX: _keys.pubKeyX, pubKeyY: _keys.pubKeyY, encKeyHash: _keys.encKeyHash})
     );
   }
 
@@ -167,11 +163,8 @@ library TEERegistrationLib {
   }
 
   function _userDataDigest(UserDataBinding memory _binding) private pure returns (bytes32) {
-    return sha256(
-      abi.encodePacked(
-        ATTESTATION_USER_DATA_DOMAIN, _binding.pubKeyX, _binding.pubKeyY, _binding.encPubKeyX, _binding.encPubKeyY
-      )
-    );
+    return
+      sha256(abi.encodePacked(ATTESTATION_USER_DATA_DOMAIN, _binding.pubKeyX, _binding.pubKeyY, _binding.encKeyHash));
   }
 
   function sliceCalldata(bytes calldata _data, uint256 _start, uint256 _length) internal pure returns (bytes memory) {

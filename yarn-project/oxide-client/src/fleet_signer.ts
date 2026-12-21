@@ -178,7 +178,7 @@ export async function verifyAndPin(
   fetchFn?: typeof fetch,
 ): Promise<PinnedEnclave> {
   const attestation = await fetchUnverifiedAttestation(url, timeouts.attestationMs, undefined, fetchFn);
-  const { publicKeyX, publicKeyY, encPubKeyX, encPubKeyY } = attestation.userData;
+  const { publicKeyX, publicKeyY, encryptionPublicKey } = attestation.userData;
   const ethAddress = ethAddressFromSecpPublicKey({ x: publicKeyX, y: publicKeyY });
 
   const portalDomain = await portal.getPortalDomain();
@@ -187,8 +187,7 @@ export async function verifyAndPin(
   if (
     !publicKeyX.equals(keys.pubKeyX) ||
     !publicKeyY.equals(keys.pubKeyY) ||
-    !encPubKeyX.equals(keys.encPubKeyX) ||
-    !encPubKeyY.equals(keys.encPubKeyY)
+    !encryptionPublicKey.hash().equals(keys.encKeyHash)
   ) {
     throw new Error(
       `TEE ${ethAddress} attestation does not match the keys registered on TeeRegistry ${teeRegistry.address}`,

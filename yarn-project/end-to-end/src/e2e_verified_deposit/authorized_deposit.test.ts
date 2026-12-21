@@ -1,7 +1,6 @@
 import { type AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import { BatchCall, toSimulateOptions } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
-import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import type { PrivateCallExecutionResult, TxHash } from '@aztec-labs/stdlib/tx';
 
 import type { DepositEvent } from '@oxide/l1-contracts';
@@ -12,6 +11,7 @@ import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitmen
 
 import { jest } from '@jest/globals';
 
+import { getLogger } from '../aztec_e2e/fixtures/setup.js';
 import {
   type AuthorizedDeposit,
   VERIFIED_TIER,

@@ -1,10 +1,10 @@
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { EthAddress } from '@aztec-labs/aztec.js/addresses';
-import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { deriveKeys } from '@aztec-labs/stdlib/keys';
 
 import { jest } from '@jest/globals';
 
+import { getLogger } from './aztec_e2e/fixtures/setup.js';
 import type { DepositHandle, Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
 import { logRefundGas } from './test_utils/portal/refund_gas.js';

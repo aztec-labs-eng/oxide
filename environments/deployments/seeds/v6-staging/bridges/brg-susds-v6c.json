@@ -1,0 +1,20 @@
+{
+  "deployment": {
+    "underlyingAddress": "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd",
+    "underlyingCodeHash": "0xa55c01da656c715cec222ea8fbd63256eb3ca6cbb7236071f2bcbff927f6e35b",
+    "rollupVersion": "2070860440",
+    "txAmountCap": "516600000000000000000",
+    "rate": "115740740740740740",
+    "globalLimit": "10000000000000000000000"
+  },
+  "policies": {
+    "pricing": {
+      "subsidyPerProverClaim": "0"
+    }
+  },
+  "token": {
+    "name": "Oxide Staging sUSDS",
+    "symbol": "OXSUSDS",
+    "decimals": 18
+  }
+}

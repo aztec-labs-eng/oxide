@@ -1,6 +1,7 @@
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 
 import type { AttestationData } from '@oxide/oxide-lib/attestation/attestation_data.js';
+import { EncryptionPublicKey } from '@oxide/oxide-lib/encryption.js';
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -22,19 +23,11 @@ const generation = '11111111-1111-4111-8111-111111111111';
 const keys = {
   publicKeyX: new Buffer32(Buffer.alloc(32, 1)),
   publicKeyY: new Buffer32(Buffer.alloc(32, 2)),
-  encPubKeyX: new Buffer32(Buffer.alloc(32, 3)),
-  encPubKeyY: new Buffer32(Buffer.alloc(32, 4)),
+  encryptionPublicKey: new EncryptionPublicKey(Buffer.alloc(EncryptionPublicKey.SIZE, 3)),
 };
 const attestation = { attestation: Buffer.alloc(0), userData: keys } as AttestationData;
 const fingerprint = createHash('sha256')
-  .update(
-    Buffer.concat([
-      keys.publicKeyX.toBuffer(),
-      keys.publicKeyY.toBuffer(),
-      keys.encPubKeyX.toBuffer(),
-      keys.encPubKeyY.toBuffer(),
-    ]),
-  )
+  .update(Buffer.concat([keys.publicKeyX.toBuffer(), keys.publicKeyY.toBuffer(), keys.encryptionPublicKey.toBuffer()]))
   .digest('hex');
 const release = {
   id: 'release-one',
@@ -168,7 +161,10 @@ function fixture(lifecycle: ObservedInstance['lifecycle']) {
         changedEncryption
           ? {
               ...attestation,
-              userData: { ...keys, encPubKeyX: new Buffer32(Buffer.alloc(32, 9)) },
+              userData: {
+                ...keys,
+                encryptionPublicKey: new EncryptionPublicKey(Buffer.alloc(EncryptionPublicKey.SIZE, 9)),
+              },
             }
           : attestation,
       probeSealed: async () => {
@@ -441,7 +437,10 @@ function twoHostFixture() {
       id,
       {
         ...attestation,
-        userData: { ...keys, encPubKeyX: new Buffer32(Buffer.alloc(32, index + 4)) },
+        userData: {
+          ...keys,
+          encryptionPublicKey: new EncryptionPublicKey(Buffer.alloc(EncryptionPublicKey.SIZE, index + 4)),
+        },
       },
     ]),
   );

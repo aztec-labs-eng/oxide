@@ -5,7 +5,7 @@ import { computeAttestationUserData } from '@oxide/oxide-lib-tee/attestation/use
 import type { AttestationProvider } from '@oxide/oxide-lib-tee/attestation_provider.js';
 import {
   type EnclaveEncryptionKeypair,
-  P256PublicKey,
+  EncryptionPublicKey,
   generateEncryptionKeypair,
 } from '@oxide/oxide-lib-tee/encryption.js';
 
@@ -31,8 +31,7 @@ export async function createEnclaveKeyMaterial(attestationProvider: AttestationP
   const userData = {
     publicKeyX: publicKey.x,
     publicKeyY: publicKey.y,
-    encPubKeyX: encryptionKeypair.publicKey.x,
-    encPubKeyY: encryptionKeypair.publicKey.y,
+    encryptionPublicKey: encryptionKeypair.publicKey,
   };
   const attestation = await attestationProvider.attest(computeAttestationUserData(userData));
   return { signingKey, encryptionKeypair, attestation: { attestation, userData } };
@@ -40,13 +39,12 @@ export async function createEnclaveKeyMaterial(attestationProvider: AttestationP
 
 /**
  * Structured-clone-safe form of the enclave key material passed to each worker via `workerData`: raw bytes/strings,
- * plus the P-256 private key's `CryptoKey` handle, which clones as-is.
+ * plus the encryption private key's `CryptoKey` handle, which clones as-is.
  */
 export interface EnclaveWorkerData {
   signingKey: Uint8Array;
   encPrivateKey: CryptoKey;
-  encPubKeyX: Uint8Array;
-  encPubKeyY: Uint8Array;
+  encPublicKey: Uint8Array;
   signerPubKeyX: Uint8Array;
   signerPubKeyY: Uint8Array;
   attestationDoc: Uint8Array;
@@ -59,8 +57,7 @@ export function toWorkerData(material: EnclaveKeyMaterial, budget: SignatureBudg
     signatureBudget: budget.toWorkerData(),
     signingKey: material.signingKey.toBuffer(),
     encPrivateKey: material.encryptionKeypair.privateKey,
-    encPubKeyX: userData.encPubKeyX.toBuffer(),
-    encPubKeyY: userData.encPubKeyY.toBuffer(),
+    encPublicKey: userData.encryptionPublicKey.toBuffer(),
     signerPubKeyX: userData.publicKeyX.toBuffer(),
     signerPubKeyY: userData.publicKeyY.toBuffer(),
     attestationDoc: material.attestation.attestation,
@@ -77,14 +74,13 @@ export function fromWorkerData(
   const userData = {
     publicKeyX: Buffer32.fromBuffer(Buffer.from(data.signerPubKeyX)),
     publicKeyY: Buffer32.fromBuffer(Buffer.from(data.signerPubKeyY)),
-    encPubKeyX: Buffer32.fromBuffer(Buffer.from(data.encPubKeyX)),
-    encPubKeyY: Buffer32.fromBuffer(Buffer.from(data.encPubKeyY)),
+    encryptionPublicKey: EncryptionPublicKey.fromBuffer(data.encPublicKey),
   };
   return {
     material: {
       signingKey: Buffer32.fromBuffer(Buffer.from(data.signingKey)),
       encryptionKeypair: {
-        publicKey: P256PublicKey.fromCoordinates({ x: userData.encPubKeyX, y: userData.encPubKeyY }),
+        publicKey: userData.encryptionPublicKey,
         privateKey: data.encPrivateKey,
       },
       attestation: { attestation: Buffer.from(data.attestationDoc), userData },
