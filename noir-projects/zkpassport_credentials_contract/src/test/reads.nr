@@ -100,7 +100,7 @@ unconstrained fn a_read_fails_for_a_renounced_credential_that_the_pxe_gives() {
     s.env.call_private(s.user, s.target().renounce(policy_id));
 
     s.env.private_context_at(s.credentials, |context| {
-        let options = credential_options(policy_id, T0).set_status(NoteStatus.ACTIVE_OR_NULLIFIED);
+        let options = credential_options(policy_id, 0, T0).set_status(NoteStatus.ACTIVE_OR_NULLIFIED);
         let _ = read_credential(context, credentials_of(context, s.user), options);
     });
 }
@@ -113,7 +113,7 @@ unconstrained fn a_transaction_that_reads_a_held_credential_expires_with_it() {
     s.env.mine_block_at(held_until - 10);
 
     s.env.private_context_at(s.credentials, |context| {
-        read_held_at_inclusion(context, credentials_of(context, s.user), policy_id);
+        read_held_at_inclusion(context, credentials_of(context, s.user), policy_id, 0);
         assert_eq(context.finish().expiration_timestamp, held_until);
     });
 }

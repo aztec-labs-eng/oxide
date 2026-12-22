@@ -1,4 +1,5 @@
 mod admin;
+mod ban;
 mod edits;
 mod issue;
 mod owner_issue;
@@ -40,6 +41,7 @@ pub(crate) struct Terms {
     pub(crate) duration: u64,
     pub(crate) enforce_uniqueness: bool,
     pub(crate) owner_issuable: bool,
+    pub(crate) owner_bannable: bool,
     pub(crate) owner_editable: bool,
 }
 
@@ -52,6 +54,7 @@ impl Terms {
             duration: DURATION,
             enforce_uniqueness: true,
             owner_issuable: false,
+            owner_bannable: false,
             owner_editable: false,
         }
     }
@@ -131,7 +134,7 @@ impl Setup {
                 METADATA_URL,
                 terms.enforce_uniqueness,
                 terms.owner_issuable,
-                false,
+                terms.owner_bannable,
                 terms.owner_editable,
             ),
         )

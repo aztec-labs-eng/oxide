@@ -20,7 +20,7 @@ pub struct PolicyConfig {
     pub enforce_uniqueness: bool,
     /// The owner can issue credentials without a proof, and name others that can.
     pub owner_issuable: bool,
-    /// The owner can ban an account.
+    /// The owner and the issuers can ban an account.
     pub owner_bannable: bool,
     /// The owner can change the terms.
     pub owner_editable: bool,
@@ -41,6 +41,15 @@ pub struct PolicyStatus {
     pub terms_version: u32,
     /// The time of the `retire` call, or 0.
     pub retired_at: u64,
+}
+
+/// What a policy says about one account. It changes with a delay. All zeros is an account that was never banned.
+#[derive(Deserialize, Eq, Packable, Serialize)]
+pub struct Standing {
+    pub banned: bool,
+    /// The number of bans so far. A credential is valid only with the count that it was issued with, so a ban ends each
+    /// credential that the account holds, and `unban` does not restore them.
+    pub ban_count: u32,
 }
 
 #[derive(Deserialize, Eq, Serialize)]

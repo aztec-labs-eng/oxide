@@ -22,14 +22,14 @@ pub contract ZkPassportCredentials {
     use crate::{
         credential_note::CredentialNote,
         events::{
-            AdminUpdated, DomainUpdated, IssuerAdded, IssuerRemoved, PausedStatusChanged, PolicyCreated,
-            PolicyCredentialDurationChanged, PolicyEvaluatorMigrated, PolicyEvaluatorUpdated, PolicyMetadataURLUpdated,
-            PolicyRequirementsChanged, PolicyRetired,
+            AccountBanned, AccountUnbanned, AdminUpdated, DomainUpdated, IssuerAdded, IssuerRemoved,
+            PausedStatusChanged, PolicyCreated, PolicyCredentialDurationChanged, PolicyEvaluatorMigrated,
+            PolicyEvaluatorUpdated, PolicyMetadataURLUpdated, PolicyRequirementsChanged, PolicyRetired,
         },
         identity_claim::claim_identity,
         policy::{
             compute_policy_id, METADATA_URL_WORDS, Policy, policy_scope as compute_policy_scope, policy_scope_hash,
-            PolicyConfig, PolicyStatus, PolicyTerms,
+            PolicyConfig, PolicyStatus, PolicyTerms, Standing,
         },
         read::{credential_options, read_credential, read_held_at_inclusion},
     };
@@ -61,6 +61,10 @@ pub contract ZkPassportCredentials {
     /// The largest number of accounts in one `owner_issue_batch` call.
     pub global MAX_ISSUE_BATCH: u32 = 4;
 
+    /// The largest number of accounts in one `ban_batch` or `unban_batch` call. Each account takes 6 of the 63 public
+    /// writes of a transaction.
+    pub global MAX_BAN_BATCH: u32 = 8;
+
     #[storage]
     struct Storage<Context> {
         admin: PublicMutable<AztecAddress, Context>,
@@ -79,6 +83,8 @@ pub contract ZkPassportCredentials {
         metadata_url: Map<u128, PublicMutable<[Field; METADATA_URL_WORDS], Context>, Context>,
         /// Issuer, then policy: the accounts that can issue credentials without a proof, in addition to the owner.
         is_issuer: Map<AztecAddress, Map<u128, DelayedPublicMutable<bool, CHANGE_DELAY, Context>, Context>, Context>,
+        /// Account, then policy.
+        standing: Map<AztecAddress, Map<u128, DelayedPublicMutable<Standing, CHANGE_DELAY, Context>, Context>, Context>,
         credentials: Owned<PrivateSet<CredentialNote, Context>, Context>,
     }
 
@@ -246,6 +252,71 @@ pub contract ZkPassportCredentials {
         self.emit(IssuerRemoved { policy_id, issuer });
     }
 
+    /// Ends each credential that `account` holds for a policy, and stops new ones. The owner of the policy and its issuers
+    /// can call it.
+    #[external("public")]
+    fn ban(account: AztecAddress, policy_id: u128) {
+        self.internal._assert_can_ban(policy_id);
+        assert(!self.storage.standing.at(account).at(policy_id).get_scheduled_value().0.banned, "account banned");
+        self.internal._set_banned(account, policy_id, true);
+    }
+
+    /// `ban` for each of `accounts` that is not banned.
+    #[external("public")]
+    fn ban_batch(accounts: BoundedVec<AztecAddress, MAX_BAN_BATCH>, policy_id: u128) {
+        self.internal._assert_can_ban(policy_id);
+        for i in 0..accounts.len() {
+            self.internal._set_banned(accounts.get(i), policy_id, true);
+        }
+    }
+
+    /// Lets a banned account get a new credential. The credentials that the ban ended stay invalid.
+    #[external("public")]
+    fn unban(account: AztecAddress, policy_id: u128) {
+        self.internal._assert_can_ban(policy_id);
+        assert(self.storage.standing.at(account).at(policy_id).get_scheduled_value().0.banned, "account not banned");
+        self.internal._set_banned(account, policy_id, false);
+    }
+
+    /// `unban` for each of `accounts` that is banned.
+    #[external("public")]
+    fn unban_batch(accounts: BoundedVec<AztecAddress, MAX_BAN_BATCH>, policy_id: u128) {
+        self.internal._assert_can_ban(policy_id);
+        for i in 0..accounts.len() {
+            self.internal._set_banned(accounts.get(i), policy_id, false);
+        }
+    }
+
+    #[internal("public")]
+    fn _assert_can_ban(policy_id: u128) {
+        let policy = self.storage.policies.at(policy_id).read();
+        let caller = self.msg_sender();
+        assert(
+            (caller == policy.owner) | self.storage.is_issuer.at(caller).at(policy_id).get_scheduled_value().0,
+            "caller is not the policy owner or an issuer",
+        );
+        assert(policy.owner_bannable, "policy not bannable");
+    }
+
+    /// Does nothing for an account that has the requested state already.
+    #[internal("public")]
+    fn _set_banned(account: AztecAddress, policy_id: u128, banned: bool) {
+        let variable = self.storage.standing.at(account).at(policy_id);
+        let (mut standing, since) = variable.get_scheduled_value();
+        if standing.banned != banned {
+            // A change would replace a pending ban before it ends the credentials, or start its delay again.
+            assert(since <= self.context.timestamp(), "a change of the ban is pending");
+            standing.banned = banned;
+            if banned {
+                standing.ban_count += 1;
+                self.emit(AccountBanned { account, policy_id });
+            } else {
+                self.emit(AccountUnbanned { account, policy_id });
+            }
+            variable.schedule_value_change(standing);
+        }
+    }
+
     /// Stops the issuance of credentials for a policy, for good. A credential that an account holds stays valid.
     #[external("public")]
     fn retire(policy_id: u128) {
@@ -322,6 +393,7 @@ pub contract ZkPassportCredentials {
     fn issue(user: AztecAddress, policy_id: u128, proof_kind: u8) {
         assert(!user.is_zero(), "zero address");
         let (policy, terms) = self.internal._open_policy(policy_id);
+        let ban_count = self.internal._ban_count(user, policy_id);
         let domain = self.storage.domains.at(self.storage.domain_version.get_current_value()).read();
         // The kernel proves that the PXE has this key, also for a policy without the one-account rule.
         let nhk_app = self.context.request_nhk_app(get_public_keys(user).npk_m_hash);
@@ -353,7 +425,7 @@ pub contract ZkPassportCredentials {
             claim_identity(self.context, policy_id, result.nullifier, user, nhk_app);
         }
 
-        self.storage.credentials.at(user).insert(CredentialNote { policy_id, held_until }).deliver(
+        self.storage.credentials.at(user).insert(CredentialNote { policy_id, held_until, ban_count }).deliver(
             MessageDelivery::onchain_unconstrained(),
         );
     }
@@ -367,6 +439,16 @@ pub contract ZkPassportCredentials {
         let status = self.storage.status.at(policy_id).get_current_value();
         assert(status.retired_at == 0, "policy retired");
         (policy, self.storage.terms.at(policy_id).at(status.terms_version).read())
+    }
+
+    /// Returns the `ban_count` that a valid credential of `account` has. Fails when the account is banned.
+    ///
+    /// It does not read if the policy is bannable, because the standing for another policy is always zero.
+    #[internal("private")]
+    fn _ban_count(account: AztecAddress, policy_id: u128) -> u32 {
+        let standing = self.storage.standing.at(account).at(policy_id).get_current_value();
+        assert(!standing.banned, "account banned");
+        standing.ban_count
     }
 
     /// Issues a credential to `account` without a proof. The caller must be the owner of the policy or an issuer. The
@@ -406,8 +488,9 @@ pub contract ZkPassportCredentials {
     #[internal("private")]
     fn _insert_unproven(account: AztecAddress, policy_id: u128, held_until: u64) {
         assert(!account.is_zero(), "zero address");
+        let ban_count = self.internal._ban_count(account, policy_id);
         // The sender is not the holder, so the contract proves that the holder can find the note.
-        self.storage.credentials.at(account).insert(CredentialNote { policy_id, held_until }).deliver(
+        self.storage.credentials.at(account).insert(CredentialNote { policy_id, held_until, ban_count }).deliver(
             MessageDelivery::onchain_constrained(),
         );
     }
@@ -431,10 +514,12 @@ pub contract ZkPassportCredentials {
     #[external("private")]
     #[view]
     fn assert_held(account: AztecAddress, policy_id: u128) {
+        let ban_count = self.internal._ban_count(account, policy_id);
         read_held_at_inclusion(
             self.context,
             self.storage.credentials.at(account),
             policy_id,
+            ban_count,
         );
     }
 
@@ -442,19 +527,25 @@ pub contract ZkPassportCredentials {
     #[external("private")]
     #[view]
     fn assert_held_until(account: AztecAddress, policy_id: u128, deadline: u64) {
-        let options = credential_options(policy_id, deadline);
+        let options = credential_options(
+            policy_id,
+            self.internal._ban_count(account, policy_id),
+            deadline,
+        );
         let _ = read_credential(self.context, self.storage.credentials.at(account), options);
     }
 
     /// Returns the time until which `account` holds a credential for `policy_id`, or 0 when it has none.
     #[external("utility")]
     unconstrained fn held_until(account: AztecAddress, policy_id: u128) -> u64 {
+        let standing = self.storage.standing.at(account).at(policy_id).get_current_value();
         let options = NoteViewerOptions::new()
             .select(CredentialNote::properties().policy_id, Comparator.EQ, policy_id)
+            .select(CredentialNote::properties().ban_count, Comparator.EQ, standing.ban_count)
             .sort(CredentialNote::properties().held_until, SortOrder.DESC)
             .set_limit(1);
         let notes = self.storage.credentials.at(account).view_notes(options);
-        if notes.len() == 0 {
+        if standing.banned | (notes.len() == 0) {
             0
         } else {
             notes.get(0).held_until
@@ -505,6 +596,19 @@ pub contract ZkPassportCredentials {
     #[view]
     fn pending_is_issuer(issuer: AztecAddress, policy_id: u128) -> pub (bool, u64) {
         self.storage.is_issuer.at(issuer).at(policy_id).get_scheduled_value()
+    }
+
+    #[external("public")]
+    #[view]
+    fn banned(account: AztecAddress, policy_id: u128) -> pub bool {
+        self.storage.standing.at(account).at(policy_id).get_current_value().banned
+    }
+
+    #[external("public")]
+    #[view]
+    fn pending_banned(account: AztecAddress, policy_id: u128) -> pub (bool, u64) {
+        let (standing, since) = self.storage.standing.at(account).at(policy_id).get_scheduled_value();
+        (standing.banned, since)
     }
 
     #[external("public")]
