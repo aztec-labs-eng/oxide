@@ -4,6 +4,7 @@ mod credential_note;
 mod events;
 mod identity_claim;
 mod policy;
+mod public_state;
 mod read;
 mod test;
 
@@ -31,6 +32,7 @@ pub contract ZkPassportCredentials {
             compute_policy_id, METADATA_URL_WORDS, Policy, policy_scope as compute_policy_scope, policy_scope_hash,
             PolicyConfig, PolicyStatus, PolicyTerms, Standing,
         },
+        public_state::{current_value, read_immutable, schedule_value, scheduled_value},
         read::{credential_options, read_credential, read_held_at_inclusion},
     };
     use aztec::{
@@ -116,7 +118,7 @@ pub contract ZkPassportCredentials {
         owner_bannable: bool,
         owner_editable: bool,
     ) -> u128 {
-        assert(!self.storage.paused.get_scheduled_value().0, "paused");
+        assert(!scheduled_value(self.storage.paused).0, "paused");
 
         let owner = self.msg_sender();
         let policy_id = compute_policy_id(owner, salt);
@@ -186,8 +188,10 @@ pub contract ZkPassportCredentials {
     #[external("public")]
     fn set_credential_duration(policy_id: u128, credential_duration: u64) {
         let terms = self.internal._editable_terms(policy_id);
-        let (status, _) = self.storage.status.at(policy_id).get_scheduled_value();
-        let requirements = self.storage.requirements.at(policy_id).at(status.terms_version).read();
+        let (status, _) = scheduled_value(self.storage.status.at(policy_id));
+        let requirements = read_immutable(
+            self.storage.requirements.at(policy_id).at(status.terms_version),
+        );
         self.internal._change_terms(policy_id, terms.evaluator, requirements, credential_duration);
         self.emit(PolicyCredentialDurationChanged { policy_id, credential_duration });
     }
@@ -197,10 +201,10 @@ pub contract ZkPassportCredentials {
     #[internal("public")]
     fn _editable_terms(policy_id: u128) -> PolicyTerms {
         assert(self.internal._owned_policy(policy_id).owner_editable, "policy not editable");
-        let (status, _) = self.storage.status.at(policy_id).get_scheduled_value();
+        let (status, _) = scheduled_value(self.storage.status.at(policy_id));
         // An edit would start the delay of the retirement again.
         assert(status.retired_at == 0, "policy retired");
-        self.storage.terms.at(policy_id).at(status.terms_version).read()
+        read_immutable(self.storage.terms.at(policy_id).at(status.terms_version))
     }
 
     #[internal("public")]
@@ -210,16 +214,16 @@ pub contract ZkPassportCredentials {
         requirements: [u128; REQUIREMENTS_WORDS],
         credential_duration: u64,
     ) {
-        let (mut status, _) = self.storage.status.at(policy_id).get_scheduled_value();
+        let (mut status, _) = scheduled_value(self.storage.status.at(policy_id));
         status.terms_version += 1;
         self.internal._write_terms(policy_id, status.terms_version, evaluator, requirements, credential_duration);
-        self.storage.status.at(policy_id).schedule_value_change(status);
+        schedule_value(self.storage.status.at(policy_id), status);
     }
 
     /// Returns the policy. Fails unless the caller owns it.
     #[internal("public")]
     fn _owned_policy(policy_id: u128) -> PolicyConfig {
-        let policy = self.storage.policies.at(policy_id).read();
+        let policy = read_immutable(self.storage.policies.at(policy_id));
         assert(self.msg_sender() == policy.owner, "caller is not the policy owner");
         policy
     }
@@ -238,8 +242,8 @@ pub contract ZkPassportCredentials {
         assert(self.internal._owned_policy(policy_id).owner_issuable, "policy not issuable by the owner");
         assert(!issuer.is_zero(), "zero address");
         let is_issuer = self.storage.is_issuer.at(issuer).at(policy_id);
-        assert(!is_issuer.get_scheduled_value().0, "already an issuer");
-        is_issuer.schedule_value_change(true);
+        assert(!scheduled_value(is_issuer).0, "already an issuer");
+        schedule_value(is_issuer, true);
         self.emit(IssuerAdded { policy_id, issuer });
     }
 
@@ -247,8 +251,8 @@ pub contract ZkPassportCredentials {
     fn remove_issuer(issuer: AztecAddress, policy_id: u128) {
         let _ = self.internal._owned_policy(policy_id);
         let is_issuer = self.storage.is_issuer.at(issuer).at(policy_id);
-        assert(is_issuer.get_scheduled_value().0, "not an issuer");
-        is_issuer.schedule_value_change(false);
+        assert(scheduled_value(is_issuer).0, "not an issuer");
+        schedule_value(is_issuer, false);
         self.emit(IssuerRemoved { policy_id, issuer });
     }
 
@@ -257,7 +261,7 @@ pub contract ZkPassportCredentials {
     #[external("public")]
     fn ban(account: AztecAddress, policy_id: u128) {
         self.internal._assert_can_ban(policy_id);
-        assert(!self.storage.standing.at(account).at(policy_id).get_scheduled_value().0.banned, "account banned");
+        assert(!scheduled_value(self.storage.standing.at(account).at(policy_id)).0.banned, "account banned");
         self.internal._set_banned(account, policy_id, true);
     }
 
@@ -274,7 +278,7 @@ pub contract ZkPassportCredentials {
     #[external("public")]
     fn unban(account: AztecAddress, policy_id: u128) {
         self.internal._assert_can_ban(policy_id);
-        assert(self.storage.standing.at(account).at(policy_id).get_scheduled_value().0.banned, "account not banned");
+        assert(scheduled_value(self.storage.standing.at(account).at(policy_id)).0.banned, "account not banned");
         self.internal._set_banned(account, policy_id, false);
     }
 
@@ -289,10 +293,10 @@ pub contract ZkPassportCredentials {
 
     #[internal("public")]
     fn _assert_can_ban(policy_id: u128) {
-        let policy = self.storage.policies.at(policy_id).read();
+        let policy = read_immutable(self.storage.policies.at(policy_id));
         let caller = self.msg_sender();
         assert(
-            (caller == policy.owner) | self.storage.is_issuer.at(caller).at(policy_id).get_scheduled_value().0,
+            (caller == policy.owner) | scheduled_value(self.storage.is_issuer.at(caller).at(policy_id)).0,
             "caller is not the policy owner or an issuer",
         );
         assert(policy.owner_bannable, "policy not bannable");
@@ -302,7 +306,7 @@ pub contract ZkPassportCredentials {
     #[internal("public")]
     fn _set_banned(account: AztecAddress, policy_id: u128, banned: bool) {
         let variable = self.storage.standing.at(account).at(policy_id);
-        let (mut standing, since) = variable.get_scheduled_value();
+        let (mut standing, since) = scheduled_value(variable);
         if standing.banned != banned {
             // A change would replace a pending ban before it ends the credentials, or start its delay again.
             assert(since <= self.context.timestamp(), "a change of the ban is pending");
@@ -313,7 +317,7 @@ pub contract ZkPassportCredentials {
             } else {
                 self.emit(AccountUnbanned { account, policy_id });
             }
-            variable.schedule_value_change(standing);
+            schedule_value(variable, standing);
         }
     }
 
@@ -321,11 +325,11 @@ pub contract ZkPassportCredentials {
     #[external("public")]
     fn retire(policy_id: u128) {
         let _ = self.internal._owned_policy(policy_id);
-        let (mut status, _) = self.storage.status.at(policy_id).get_scheduled_value();
+        let (mut status, _) = scheduled_value(self.storage.status.at(policy_id));
         // A second call would start the delay again.
         assert(status.retired_at == 0, "policy retired");
         status.retired_at = self.context.timestamp();
-        self.storage.status.at(policy_id).schedule_value_change(status);
+        schedule_value(self.storage.status.at(policy_id), status);
         self.emit(PolicyRetired { policy_id });
     }
 
@@ -344,8 +348,8 @@ pub contract ZkPassportCredentials {
     fn _set_paused(paused: bool) {
         self.internal._assert_admin();
         // A second call would start the delay again.
-        assert(self.storage.paused.get_scheduled_value().0 != paused, "paused status does not change");
-        self.storage.paused.schedule_value_change(paused);
+        assert(scheduled_value(self.storage.paused).0 != paused, "paused status does not change");
+        schedule_value(self.storage.paused, paused);
         self.emit(PausedStatusChanged { paused });
     }
 
@@ -372,10 +376,10 @@ pub contract ZkPassportCredentials {
     fn set_domain(new_domain: Field) {
         self.internal._assert_admin();
         assert(new_domain != 0, "zero domain");
-        let (version, _) = self.storage.domain_version.get_scheduled_value();
-        self.emit(DomainUpdated { old_domain: self.storage.domains.at(version).read(), new_domain });
+        let (version, _) = scheduled_value(self.storage.domain_version);
+        self.emit(DomainUpdated { old_domain: read_immutable(self.storage.domains.at(version)), new_domain });
         self.storage.domains.at(version + 1).initialize(new_domain);
-        self.storage.domain_version.schedule_value_change(version + 1);
+        schedule_value(self.storage.domain_version, version + 1);
     }
 
     #[internal("public")]
@@ -556,22 +560,22 @@ pub contract ZkPassportCredentials {
     #[external("public")]
     #[view]
     fn get_policy(policy_id: u128) -> pub Policy {
-        let config = self.storage.policies.at(policy_id).read();
-        let status = self.storage.status.at(policy_id).get_current_value();
-        Policy { config, status, terms: self.storage.terms.at(policy_id).at(status.terms_version).read() }
+        let config = read_immutable(self.storage.policies.at(policy_id));
+        let status = current_value(self.storage.status.at(policy_id));
+        Policy { config, status, terms: read_immutable(self.storage.terms.at(policy_id).at(status.terms_version)) }
     }
 
     #[external("public")]
     #[view]
     fn pending_status(policy_id: u128) -> pub (PolicyStatus, u64) {
-        self.storage.status.at(policy_id).get_scheduled_value()
+        scheduled_value(self.storage.status.at(policy_id))
     }
 
     /// Returns the requirements of `version` of the terms, which a proof request needs.
     #[external("public")]
     #[view]
     fn get_requirements(policy_id: u128, version: u32) -> pub [u128; REQUIREMENTS_WORDS] {
-        self.storage.requirements.at(policy_id).at(version).read()
+        read_immutable(self.storage.requirements.at(policy_id).at(version))
     }
 
     #[external("public")]
@@ -589,25 +593,25 @@ pub contract ZkPassportCredentials {
     #[external("public")]
     #[view]
     fn is_issuer(issuer: AztecAddress, policy_id: u128) -> pub bool {
-        self.storage.is_issuer.at(issuer).at(policy_id).get_current_value()
+        current_value(self.storage.is_issuer.at(issuer).at(policy_id))
     }
 
     #[external("public")]
     #[view]
     fn pending_is_issuer(issuer: AztecAddress, policy_id: u128) -> pub (bool, u64) {
-        self.storage.is_issuer.at(issuer).at(policy_id).get_scheduled_value()
+        scheduled_value(self.storage.is_issuer.at(issuer).at(policy_id))
     }
 
     #[external("public")]
     #[view]
     fn banned(account: AztecAddress, policy_id: u128) -> pub bool {
-        self.storage.standing.at(account).at(policy_id).get_current_value().banned
+        current_value(self.storage.standing.at(account).at(policy_id)).banned
     }
 
     #[external("public")]
     #[view]
     fn pending_banned(account: AztecAddress, policy_id: u128) -> pub (bool, u64) {
-        let (standing, since) = self.storage.standing.at(account).at(policy_id).get_scheduled_value();
+        let (standing, since) = scheduled_value(self.storage.standing.at(account).at(policy_id));
         (standing.banned, since)
     }
 
@@ -626,25 +630,27 @@ pub contract ZkPassportCredentials {
     #[external("public")]
     #[view]
     fn paused() -> pub bool {
-        self.storage.paused.get_current_value()
+        current_value(self.storage.paused)
     }
 
     #[external("public")]
     #[view]
     fn pending_paused() -> pub (bool, u64) {
-        self.storage.paused.get_scheduled_value()
+        scheduled_value(self.storage.paused)
     }
 
     #[external("public")]
     #[view]
     fn domain() -> pub Field {
-        self.storage.domains.at(self.storage.domain_version.get_current_value()).read()
+        read_immutable(
+            self.storage.domains.at(current_value(self.storage.domain_version)),
+        )
     }
 
     #[external("public")]
     #[view]
     fn pending_domain() -> pub (Field, u64) {
-        let (version, since) = self.storage.domain_version.get_scheduled_value();
-        (self.storage.domains.at(version).read(), since)
+        let (version, since) = scheduled_value(self.storage.domain_version);
+        (read_immutable(self.storage.domains.at(version)), since)
     }
 }
