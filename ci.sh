@@ -14,12 +14,8 @@ if ! [[ "${CI_LOGS_S3_LOCATION:-}" =~ ^s3://[a-z0-9.-]+/[a-zA-Z0-9/_-]+$ ]]; the
 fi
 case "${GITHUB_EVENT_NAME:-}" in
   pull_request)
-    case "${GITHUB_BASE_REF:-}" in
-      main|next|loom/want-oxide-start-using) ;;
-      *) exit 1 ;;
-    esac
     [[ "${PR_NUMBER:-}" =~ ^[1-9][0-9]*$ ]] || exit 1
-    export REF_NAME="pr-$PR_NUMBER" PR_BASE_REF="$GITHUB_BASE_REF"
+    export REF_NAME="pr-$PR_NUMBER"
     ;;
   push|workflow_dispatch)
     [ "${GITHUB_REF_PROTECTED:-}" = true ] || exit 1
