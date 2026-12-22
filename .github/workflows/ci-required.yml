@@ -4,7 +4,6 @@ name: CI - Required
 # GitHub requires this check on main and next.
 on:
   pull_request:
-    branches: [main, next, loom/want-oxide-start-using]
     # Label changes can change the Noir pin and PCR0 check results.
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
   push:
