@@ -437,6 +437,8 @@ The owner's L2 account address selects the signing mode:
 - **Passkey mode.** The address preimage commits to a passkey set through `immutablesHash`. A passkey of the set signs `refundCommitment` with a WebAuthn assertion.
 - **Fallback-key mode.** The address preimage has `immutablesHash = 0`. The master fallback key `fbsk_m` signs `refundCommitment` with Grumpkin-Schnorr. Escrows and other non-account contracts use this mode.
 
+An address can also commit to the **optional executor lock**: `immutablesHash = H(EXECUTOR_LOCK, executor, userPayloadHash)`. A refund of such an address needs no signature, but it can go only to that executor with that payload. The zk.money card Vault uses the lock to send its refunds to the `CardVaultMigrator` on L1. The three refund circuits do not change. The lock is one more branch of the same check.
+
 Each refund circuit and the TEE verify the signature against the address of the owner of the funds.
 
 ```text

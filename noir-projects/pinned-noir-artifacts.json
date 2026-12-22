@@ -1,19 +1,19 @@
 {
   "frozen_deposits_refund/frozen_deposits_refund.json": {
     "kind": "refund",
-    "sha256": "3aff97b5c712cbc1b1397e154767d0a92be7d28c7b4ca21c8c184849c654c14a"
+    "sha256": "0523941a7a1c138b934850c81db6ca2392f83d20a122634899d6f672538901d5"
   },
   "frozen_deposits_refund/vk": {
     "kind": "refund",
-    "sha256": "071dc869b6946c05dae3402b7a7b62a37204c652fcb09507562186ace4ac2fcd"
+    "sha256": "a2ee484295c6e7828addfa26c542dca16ad097b79d871906855eb50bf9fb5cf1"
   },
   "frozen_notes_refund/frozen_notes_refund.json": {
     "kind": "refund",
-    "sha256": "1268f69d20ceb9d81ad1ee058c615fd5c90ec197157720300c8d627692845365"
+    "sha256": "25a22b07e622f5f99600652b08de9b926fd177c97ddba9be24b46122e7ab38b2"
   },
   "frozen_notes_refund/vk": {
     "kind": "refund",
-    "sha256": "7eb20a895fc3a75ace09796385d84e05f75228de0e5b838e13f5ee44a1e43772"
+    "sha256": "8f217be65693eb8e5204136d254ea67f932bde1dc847c9efc779a4be68595413"
   },
   "oxide_token_contract/oxide_token_contract-OxideToken.json": {
     "kind": "core",
@@ -27,10 +27,10 @@
   },
   "unprocessed_deposit_refund/unprocessed_deposit_refund.json": {
     "kind": "refund",
-    "sha256": "12daeb3c1dd98ec41a36989fad3ecc67dd4bc51e5b95a8bdcf2c7f5d2146198b"
+    "sha256": "df6f2e89f7b3238335b52a72463940a021f6a529d75f0893800bec6037a51607"
   },
   "unprocessed_deposit_refund/vk": {
     "kind": "refund",
-    "sha256": "15ad2311cf674596c077d20cdabed5220483103558f8071546c07fd40b411b37"
+    "sha256": "3671a895f12420a5dd7cb982b553490c7492a184b9a4077ef8d3cc49108b0258"
   }
 }

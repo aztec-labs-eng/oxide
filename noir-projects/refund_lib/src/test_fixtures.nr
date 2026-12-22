@@ -64,6 +64,7 @@ fn block_seven_with(state: StateReference, later_block: Field) -> FrozenTip {
 /// A zero migration signature, for a test whose target check runs before the circuit reads the signature.
 pub fn unread_migration_signature() -> MigrationSignature {
     MigrationSignature {
+        use_executor_lock: false,
         use_passkey: true,
         passkey: PasskeyPublicKey { x: [0; 32], y: [0; 32] },
         passkey_set: [0; MAX_ACCOUNT_PASSKEYS],

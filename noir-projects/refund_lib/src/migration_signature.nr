@@ -6,6 +6,15 @@
 //! ```
 //!
 //! In passkey mode, the passkey signs `refund_commitment`. In fallback-key mode, `fbsk_m` signs it.
+//!
+//! An address can also commit to the optional executor lock. Then no one signs, because the address commits to the
+//! migration itself:
+//!
+//! ```text
+//! immutables_hash = poseidon2_hash_with_separator([executor, user_payload_hash], DOM_SEP__EXECUTOR_LOCK)
+//! ```
+//!
+//! So the refund can go only to that executor, with that payload.
 
 use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 
@@ -19,12 +28,15 @@ use oxide_lib::account_address::{
     AccountInstancePreimage, compute_account_address, compute_passkey_hash, compute_passkey_set_immutables_hash,
     PasskeyPublicKey,
 };
-use oxide_lib::constants::{DOM_SEP__MIGRATION, MAX_ACCOUNT_PASSKEYS};
+use oxide_lib::constants::{DOM_SEP__EXECUTOR_LOCK, DOM_SEP__MIGRATION, MAX_ACCOUNT_PASSKEYS};
 use oxide_lib::webauthn::{assert_valid_webauthn_signature, WebAuthnAuth};
 
-/// `use_passkey` selects the mode. The fields of the other mode are ignored and may be zero. The refund supplies the
+/// `use_executor_lock` selects the optional executor lock, and then all other fields are ignored and may be zero.
+/// Otherwise `use_passkey` selects the mode, and the fields of the other mode are ignored and may be zero. The refund supplies the
 /// `executor` and `user_payload_hash` of the migration as its public inputs.
 pub struct MigrationSignature {
+    /// Optional executor lock: the owner's address commits to `executor` and `user_payload_hash`, and no one signs.
+    pub use_executor_lock: bool,
     pub use_passkey: bool,
     /// Passkey mode: the P-256 passkey that signs.
     pub passkey: PasskeyPublicKey,
@@ -41,7 +53,7 @@ pub struct MigrationSignature {
 /// Assert that the owner of `owner` signed a migration that sends refunds to `executor` with `user_payload_hash`.
 ///
 /// Binds `public_keys` and `instance` to `owner` with the immutables hash of the selected mode, then verifies the
-/// signature of that mode.
+/// signature of that mode. The optional executor lock has no signature: the address binding is the whole check.
 pub fn assert_valid_migration_signature(
     owner: AztecAddress,
     public_keys: PublicKeys,
@@ -50,7 +62,9 @@ pub fn assert_valid_migration_signature(
     user_payload_hash: Field,
     signature: MigrationSignature,
 ) {
-    let immutables_hash = if signature.use_passkey {
+    let immutables_hash = if signature.use_executor_lock {
+        compute_executor_lock_immutables_hash(executor, user_payload_hash)
+    } else if signature.use_passkey {
         compute_passkey_set_immutables_hash(signature.passkey_set)
     } else {
         0
@@ -62,7 +76,9 @@ pub fn assert_valid_migration_signature(
     );
 
     let refund_commitment = compute_refund_commitment(executor, user_payload_hash);
-    if signature.use_passkey {
+    if signature.use_executor_lock {
+        // The address binding above is the whole check.
+    } else if signature.use_passkey {
         let passkey_hash = compute_passkey_hash(signature.passkey);
         assert(signature.passkey_set.any(|slot| slot == passkey_hash), "passkey is not in the owner's passkey set");
         assert_valid_webauthn_signature(signature.passkey, refund_commitment, signature.webauthn);
@@ -84,10 +100,21 @@ fn compute_refund_commitment(executor: EthAddress, user_payload_hash: Field) -> 
     poseidon2_hash_with_separator([executor.to_field(), user_payload_hash], DOM_SEP__MIGRATION)
 }
 
+/// The immutables hash of an address that only `executor` with `user_payload_hash` can refund.
+pub fn compute_executor_lock_immutables_hash(executor: EthAddress, user_payload_hash: Field) -> Field {
+    poseidon2_hash_with_separator(
+        [executor.to_field(), user_payload_hash],
+        DOM_SEP__EXECUTOR_LOCK,
+    )
+}
+
 mod tests {
     use std::embedded_curve_ops::{EmbeddedCurvePoint, EmbeddedCurveScalar};
 
-    use super::{assert_valid_migration_signature, compute_refund_commitment, MigrationSignature};
+    use super::{
+        assert_valid_migration_signature, compute_executor_lock_immutables_hash, compute_refund_commitment,
+        MigrationSignature,
+    };
     use aztec::protocol::{
         address::{AztecAddress, EthAddress},
         contract_class_id::ContractClassId,
@@ -105,6 +132,8 @@ mod tests {
     global TEST_EXECUTOR: EthAddress = EthAddress::from_field(0xe5ec);
     global TEST_USER_PAYLOAD_HASH: Field = 0x9a71;
     global TEST_REFUND_COMMITMENT: Field = 0x21354e75606ac560d687b8845876dff5d07cb672259194c591dd252783382426;
+    global TEST_EXECUTOR_LOCK_IMMUTABLES_HASH: Field =
+        0x14e56d55360cd2d4dea64f7a0c95e75cad6436d447af563a6c583de6402847b0;
 
     // Pinned fallback-key signature by `signMigration` (see `yarn-project/oxide-client/src/sign_migration.ts`) with
     // `fbsk_m` 0x0f5b of the migration to `TEST_EXECUTOR`, `TEST_USER_PAYLOAD_HASH`. If the fallback tests fail, the TS
@@ -225,6 +254,7 @@ mod tests {
     /// A fallback-key signature with the passkey fields zeroed, as the prover supplies them.
     fn fallback_key_migration_signature() -> MigrationSignature {
         MigrationSignature {
+            use_executor_lock: false,
             use_passkey: false,
             passkey: PasskeyPublicKey { x: [0; 32], y: [0; 32] },
             passkey_set: [0; MAX_ACCOUNT_PASSKEYS],
@@ -237,6 +267,7 @@ mod tests {
     /// A passkey signature with the fallback fields zeroed, as the prover supplies them.
     fn passkey_migration_signature() -> MigrationSignature {
         MigrationSignature {
+            use_executor_lock: false,
             use_passkey: true,
             passkey: TEST_PASSKEY,
             passkey_set: one_passkey_set(),
@@ -249,6 +280,97 @@ mod tests {
     #[test]
     fn matches_the_pinned_migration() {
         assert_eq(compute_refund_commitment(TEST_EXECUTOR, TEST_USER_PAYLOAD_HASH), TEST_REFUND_COMMITMENT);
+    }
+
+    #[test]
+    fn matches_the_pinned_executor_lock() {
+        assert_eq(
+            compute_executor_lock_immutables_hash(TEST_EXECUTOR, TEST_USER_PAYLOAD_HASH),
+            TEST_EXECUTOR_LOCK_IMMUTABLES_HASH,
+        );
+    }
+
+    /// The optional executor lock: every signature field is zero, as the prover supplies them.
+    fn executor_lock_migration_signature() -> MigrationSignature {
+        MigrationSignature {
+            use_executor_lock: true,
+            use_passkey: false,
+            passkey: PasskeyPublicKey { x: [0; 32], y: [0; 32] },
+            passkey_set: [0; MAX_ACCOUNT_PASSKEYS],
+            webauthn: zero_webauthn(),
+            fbpk_m: EmbeddedCurvePoint { x: 0, y: 0 },
+            fallback_signature: (EmbeddedCurveScalar::new(0, 0), EmbeddedCurveScalar::new(0, 0)),
+        }
+    }
+
+    fn executor_lock_owner() -> AztecAddress {
+        compute_account_address(
+            test_public_keys(),
+            test_instance(),
+            compute_executor_lock_immutables_hash(TEST_EXECUTOR, TEST_USER_PAYLOAD_HASH),
+        )
+    }
+
+    #[test]
+    fn executor_lock_refunds_to_its_executor_without_a_signature() {
+        assert_valid_migration_signature(
+            executor_lock_owner(),
+            test_public_keys(),
+            test_instance(),
+            TEST_EXECUTOR,
+            TEST_USER_PAYLOAD_HASH,
+            executor_lock_migration_signature(),
+        );
+    }
+
+    #[test(should_fail_with = "migration signature does not match owner address")]
+    fn executor_lock_rejects_another_executor() {
+        assert_valid_migration_signature(
+            executor_lock_owner(),
+            test_public_keys(),
+            test_instance(),
+            EthAddress::from_field(0xe5ed),
+            TEST_USER_PAYLOAD_HASH,
+            executor_lock_migration_signature(),
+        );
+    }
+
+    #[test(should_fail_with = "migration signature does not match owner address")]
+    fn executor_lock_rejects_another_user_payload_hash() {
+        assert_valid_migration_signature(
+            executor_lock_owner(),
+            test_public_keys(),
+            test_instance(),
+            TEST_EXECUTOR,
+            TEST_USER_PAYLOAD_HASH + 1,
+            executor_lock_migration_signature(),
+        );
+    }
+
+    #[test(should_fail_with = "migration signature does not match owner address")]
+    fn zero_immutables_owner_cannot_use_the_executor_lock() {
+        let owner = compute_account_address(test_public_keys(), test_instance(), 0);
+
+        assert_valid_migration_signature(
+            owner,
+            test_public_keys(),
+            test_instance(),
+            TEST_EXECUTOR,
+            TEST_USER_PAYLOAD_HASH,
+            executor_lock_migration_signature(),
+        );
+    }
+
+    #[test(should_fail_with = "migration signature does not match owner address")]
+    fn executor_lock_owner_cannot_use_fallback_mode() {
+        assert_valid_migration_signature(
+            executor_lock_owner(),
+            test_public_keys(),
+            test_instance(),
+            TEST_EXECUTOR,
+            TEST_USER_PAYLOAD_HASH,
+            fallback_key_migration_signature(),
+        );
     }
 
     #[test]

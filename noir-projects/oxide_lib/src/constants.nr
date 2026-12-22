@@ -9,6 +9,10 @@ use aztec::protocol::hash::sha256_to_field;
 
 pub global DOM_SEP__MIGRATION: Field = sha256_to_field("OXIDE_MIGRATION".as_bytes());
 
+// Executor lock: an address whose immutables hash is `H(DOM_SEP__EXECUTOR_LOCK, executor, user_payload_hash)` can be
+// refunded only to that executor with that payload, and with no owner signature.
+pub global DOM_SEP__EXECUTOR_LOCK: Field = sha256_to_field("OXIDE_EXECUTOR_LOCK".as_bytes());
+
 pub global DOM_SEP__PASSKEY_IMMUTABLES: Field = sha256_to_field("ALPHA_KEY".as_bytes());
 
 // Passkey set: up to 8 sorted passkey hashes, zero-padded.
