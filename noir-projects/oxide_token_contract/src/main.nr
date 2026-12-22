@@ -268,6 +268,61 @@ pub contract OxideToken {
         self.internal._emit_withdrawal_recovery_chunks(from, recovery_chunks_slot, 0);
     }
 
+    /// Withdraws like `withdraw`, but delivers the change note with constrained delivery.
+    ///
+    /// An account whose transactions another party proves calls this variant. In `withdraw`, the prover can omit or
+    /// garble the change note message, so the owner cannot find the remaining balance. Here the circuit constrains the
+    /// encryption and the tag of the change note message. See `transfer_constrained` for the handshake and the
+    /// sequence nullifier of a constrained send.
+    ///
+    /// The withdrawal message commits to `executor` and `user_payload_hash`. The L1 portal hands the funds to that
+    /// executor and runs it with that payload only. A contract that builds both itself, such as a card
+    /// SettlementBuffer paying out to a fixed L1 address, lets any prover run the withdrawal and no prover redirect it.
+    /// The recovery chunks are the same as in `withdraw`.
+    #[authorize_once("from", "authwit_nonce")]
+    #[external("private")]
+    fn withdraw_constrained(
+        from: AztecAddress,
+        executor: EthAddress,
+        user_payload_hash: Field,
+        amount: u128,
+        prover_tip: u128,
+        authwit_nonce: Field,
+    ) {
+        assert(executor != EthAddress::zero(), "withdraw executor zero");
+        assert(prover_tip <= amount, "prover tip exceeds amount");
+        let immutables = get_immutables(self.address);
+        assert(amount <= immutables.max_note_amount, "amount exceeds max note amount");
+
+        let portal = immutables.portal;
+
+        let change = self.internal._subtract_balance(
+            from,
+            amount,
+            INITIAL_TRANSFER_CALL_MAX_NOTES,
+            INITIAL_TRANSFER_CALL_MAX_DEPOSITS,
+            immutables,
+        );
+
+        deliver_change_note_with(
+            self.context,
+            self.storage.balances.at(from).insert(AssertedNote::create(self.context, change)),
+            MessageDelivery::onchain_constrained().via_non_interactive_handshake(),
+        );
+
+        // Safety: See `withdraw`.
+        let randomness = unsafe { next_randomness(self.context.this_address()) };
+
+        let content_hash = get_withdraw_content_hash(executor, user_payload_hash, amount, prover_tip, randomness);
+        self.context.message_portal(portal, content_hash);
+        // Safety: Offchain effects are by definition unconstrained.
+        unsafe { emit_withdrawal_effect(executor, user_payload_hash, amount, prover_tip, randomness) };
+
+        // Safety: Recovery data is a hint for the owner. Nothing onchain reads it.
+        let recovery_chunks_slot = unsafe { next_recovery_chunks_slot() };
+        self.internal._emit_withdrawal_recovery_chunks(from, recovery_chunks_slot, 0);
+    }
+
     #[external("private")]
     #[only_self]
     fn emit_withdrawal_recovery_chunk(from: AztecAddress, recovery_chunks_slot: Field, index: u32) {

@@ -1,5 +1,7 @@
 use crate::{immutables::OxideTokenImmutables, OxideToken};
+use crate::recovery::recovery_chunks_capsule_slot;
 use aztec::{
+    capsules::CapsuleArray,
     context::PublicContext,
     messages::logs::event::MAX_EVENT_SERIALIZED_LEN,
     protocol::{
@@ -233,6 +235,65 @@ unconstrained fn transfer_constrained_on_behalf_of_other_without_authwit() {
     let _ = env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
 }
 
+// `withdraw_constrained` has the same checks as `withdraw`. Only the delivery mode of the change note is different.
+
+#[test(should_fail_with = "amount exceeds max note amount")]
+unconstrained fn withdraw_constrained_over_cap_is_rejected() {
+    let (env, token, alice, _bob) = setup();
+    let _ = env.call_private(
+        alice,
+        OxideToken::at(token).withdraw_constrained(alice, EthAddress::from_field(1), 0, OVER_CAP, 0, 0),
+    );
+}
+
+#[test(should_fail_with = "withdraw executor zero")]
+unconstrained fn withdraw_constrained_zero_executor_is_rejected() {
+    let (env, token, alice, _bob) = setup();
+    let _ = env.call_private(alice, OxideToken::at(token).withdraw_constrained(alice, EthAddress::zero(), 0, 1, 0, 0));
+}
+
+#[test(should_fail_with = "prover tip exceeds amount")]
+unconstrained fn withdraw_constrained_excess_prover_tip_is_rejected() {
+    let (env, token, alice, _bob) = setup();
+    let _ = env.call_private(
+        alice,
+        OxideToken::at(token).withdraw_constrained(alice, EthAddress::from_field(1), 0, 1, 2, 0),
+    );
+}
+
+#[test(should_fail_with = "Balance too low")]
+unconstrained fn withdraw_constrained_without_balance_is_rejected() {
+    let (env, token, alice, _bob) = setup();
+    let _ = env.call_private(
+        alice,
+        OxideToken::at(token).withdraw_constrained(alice, EthAddress::from_field(1), 0, 1, 0, 0),
+    );
+}
+
+#[test(should_fail_with = "Invalid authwit nonce")]
+unconstrained fn withdraw_constrained_self_with_nonzero_nonce_is_rejected() {
+    let (env, token, alice, _bob) = setup();
+    let _ = env.call_private(
+        alice,
+        OxideToken::at(token).withdraw_constrained(alice, EthAddress::from_field(1), 0, 1, 0, 1),
+    );
+}
+
+#[test(should_fail_with = "Balance too low")]
+unconstrained fn withdraw_constrained_on_behalf_of_other_with_authwit() {
+    let (env, token, alice, bob) = setup_with_authwit_account();
+    let call = OxideToken::at(token).withdraw_constrained(alice, EthAddress::from_field(1), 0, 100, 0, 1);
+    add_private_authwit_from_call(env, alice, bob, call);
+    let _ = env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
+}
+
+#[test(should_fail_with = "Unknown auth witness for message hash")]
+unconstrained fn withdraw_constrained_on_behalf_of_other_without_authwit() {
+    let (env, token, alice, bob) = setup_with_authwit_account();
+    let call = OxideToken::at(token).withdraw_constrained(alice, EthAddress::from_field(1), 0, 100, 0, 1);
+    let _ = env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
+}
+
 /// Gives `owner` a spendable deposit of `amount`, like a portal deposit.
 unconstrained fn deposit(env: TestEnvironment, token: AztecAddress, owner: AztecAddress, amount: u128) {
     let salt = 0x5a17 + amount as Field;
@@ -377,6 +438,114 @@ unconstrained fn transfer_constrained_first_transfer_creates_handshakes() {
     assert_eq(checked.effects.nullifiers.len(), plain.effects.nullifiers.len() + 4);
     assert_eq(checked.effects.note_hashes.len(), plain.effects.note_hashes.len() + 2);
     assert_eq(checked.effects.private_logs.len(), plain.effects.private_logs.len() + 4);
+}
+
+/// Withdraws `amount` from alice with `withdraw` or `withdraw_constrained`, and returns her change and the effects.
+unconstrained fn withdraw_once(
+    env: TestEnvironment,
+    token: AztecAddress,
+    alice: AztecAddress,
+    amount: u128,
+    checked: bool,
+) -> TransferResult {
+    let executor = EthAddress::from_field(0xe5ec);
+    if checked {
+        let _ =
+            env.call_private(alice, OxideToken::at(token).withdraw_constrained(alice, executor, 0x9a71, amount, 0, 0));
+    } else {
+        let _ = env.call_private(alice, OxideToken::at(token).withdraw(alice, executor, 0x9a71, amount, 0, 0));
+    }
+    let (change, _, _) = single_inserted_note(alice);
+    TransferResult { effects: txe_oracles::get_last_tx_effects(), change, received: 0 }
+}
+
+/// Withdraws `first`, then `second`, from a new account. Each withdrawal spends its own deposit of 1000.
+unconstrained fn withdraw_twice(
+    env: &mut TestEnvironment,
+    token: AztecAddress,
+    first: u128,
+    second: u128,
+    checked: bool,
+) -> (TransferResult, TransferResult) {
+    let alice = env.create_light_account();
+    let seed = if checked { 0x5eed3 } else { 0x5eed4 };
+
+    deposit(*env, token, alice, 1000);
+    set_seed(*env, token, seed);
+    let r1 = withdraw_once(*env, token, alice, first, checked);
+    deposit(*env, token, alice, 1000);
+    set_seed(*env, token, seed + 1);
+    let r2 = withdraw_once(*env, token, alice, second, checked);
+    (r1, r2)
+}
+
+/// Stores one recovery chunk for the first withdrawal of each tx, which the TEE and the wallet supply in a real tx.
+unconstrained fn store_recovery_chunk(env: TestEnvironment, token: AztecAddress) {
+    env.utility_context_at(token, |context| {
+        CapsuleArray::at(
+            context.this_address(),
+            recovery_chunks_capsule_slot(0),
+            AztecAddress::zero(),
+        )
+            .push([1; MAX_EVENT_SERIALIZED_LEN]);
+    });
+}
+
+/// Runs `withdraw_twice` with `withdraw` and with `withdraw_constrained` in one environment.
+unconstrained fn compare_withdrawals(
+    first: u128,
+    second: u128,
+) -> ((TransferResult, TransferResult), (TransferResult, TransferResult)) {
+    let mut env = TestEnvironment::new();
+    let token = deploy_token(&mut env);
+    store_recovery_chunk(env, token);
+    let plain = withdraw_twice(&mut env, token, first, second, false);
+    let checked = withdraw_twice(&mut env, token, first, second, true);
+    (plain, checked)
+}
+
+#[test]
+unconstrained fn withdraw_constrained_creates_the_same_change_notes_as_withdraw() {
+    let ((plain_1, plain_2), (constrained_1, constrained_2)) = compare_withdrawals(400, 250);
+
+    assert_eq(plain_1.change, 600);
+    assert_eq(plain_2.change, 750);
+    assert_eq(constrained_1.change, plain_1.change);
+    assert_eq(constrained_2.change, plain_2.change);
+}
+
+// After the first withdrawal, which also creates the handshake, `withdraw_constrained` emits exactly one more
+// nullifier than `withdraw`: the sequence nullifier of the change note message. Note hashes and log counts stay the
+// same.
+#[test]
+unconstrained fn withdraw_constrained_delivers_the_change_note_with_constrained_delivery() {
+    let ((_, plain), (_, checked)) = compare_withdrawals(400, 250);
+
+    assert_eq(checked.effects.nullifiers.len(), plain.effects.nullifiers.len() + 1);
+    assert_eq(checked.effects.note_hashes.len(), plain.effects.note_hashes.len());
+    assert_eq(checked.effects.private_logs.len(), plain.effects.private_logs.len());
+}
+
+// An exact withdrawal has no change. `withdraw_constrained`, like `withdraw`, emits a random log in place of the
+// change note message, so it costs no sequence nullifier.
+#[test]
+unconstrained fn withdraw_constrained_skips_delivery_of_a_zero_change_note() {
+    let ((_, plain), (_, checked)) = compare_withdrawals(400, 1000);
+
+    assert_eq(checked.change, 0);
+    assert_eq(checked.effects.nullifiers.len(), plain.effects.nullifiers.len());
+    assert_eq(checked.effects.private_logs.len(), plain.effects.private_logs.len());
+}
+
+// The first constrained withdrawal also creates the handshake for the pair (alice, alice): one nullifier, one note
+// hash and two logs, besides the sequence nullifier.
+#[test]
+unconstrained fn withdraw_constrained_first_withdrawal_creates_a_handshake() {
+    let ((plain, _), (checked, _)) = compare_withdrawals(400, 250);
+
+    assert_eq(checked.effects.nullifiers.len(), plain.effects.nullifiers.len() + 2);
+    assert_eq(checked.effects.note_hashes.len(), plain.effects.note_hashes.len() + 1);
+    assert_eq(checked.effects.private_logs.len(), plain.effects.private_logs.len() + 2);
 }
 
 // ============================================================================================================
