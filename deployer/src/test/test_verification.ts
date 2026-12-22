@@ -197,11 +197,15 @@ test('the L2 contracts of a bridge factory keep their record, and their lists on
     assert.throws(() => requireVerificationGrowth(recorded, next as VerificationDeployment), error);
 });
 
-// What the L2 holds at one tip: the storage of each policy, keyed by its contract and its ID, the fields of each tier of
-// the DepositAuth, and each limit, keyed by tier and Portal.
+// What the L2 holds at one tip: the settings of each ZkPassportCredentials contract, keyed by its address, the storage of
+// each policy, keyed by its contract and its ID, the fields of each tier of the DepositAuth, and each limit, keyed by
+// tier and Portal. The settings are the evaluator that a new policy gets, the domain of each version, and the fields of
+// the scheduled version.
+type Settings = { evaluator: Fr; domains: Fr[]; domainVersion: Fr[] };
 type Policy = { config: Fr[]; terms: Fr[]; requirements: Fr[]; status: Fr[] };
-type Tip = { policies: Map<string, Policy>; tiers: Fr[][]; limits: Map<string, Fr> };
+type Tip = { settings: Map<string, Settings>; policies: Map<string, Policy>; tiers: Fr[][]; limits: Map<string, Fr> };
 const copy = (tip: Tip): Tip => ({
+  settings: new Map(tip.settings),
   policies: new Map(tip.policies),
   tiers: [...tip.tiers],
   limits: new Map(tip.limits),
@@ -214,6 +218,12 @@ async function storageOf(built: BuiltVerification, depositAuth: string, tip: Tip
   const key = (value: number | bigint) => ({ toField: () => new Fr(value) });
   const put = (address: string, slot: Fr, fields: Fr[]) =>
     fields.forEach((field, offset) => storage.set(`${address}:${slot.add(new Fr(offset)).toString()}`, field));
+  for (const [address, { evaluator, domains, domainVersion }] of tip.settings) {
+    put(address, slotOf('credentials', 'policy_evaluator'), [evaluator]);
+    put(address, slotOf('credentials', 'domain_version'), domainVersion);
+    for (const [version, domain] of domains.entries())
+      put(address, await deriveStorageSlotInMap(slotOf('credentials', 'domains'), key(version)), [domain]);
+  }
   for (const [entry, policy] of tip.policies) {
     const [address, id] = entry.split(':');
     for (const variable of ['config', 'terms', 'requirements', 'status'] as const) {
@@ -257,7 +267,7 @@ function mockL2(built: BuiltVerification, expected: VerificationDeployment) {
   const salts = new Map(contractsOf(expected).map(contract => [contract.salt, contract.address]));
   const published = new Set<string>();
   const initialized = new Set<string>();
-  const empty = (): Tip => ({ policies: new Map(), tiers: [], limits: new Map() });
+  const empty = (): Tip => ({ settings: new Map(), policies: new Map(), tiers: [], limits: new Map() });
   const tips = { proposed: empty(), checkpointed: empty() };
   const control = { failAt: -1 };
   const sent: string[][] = [];
@@ -280,11 +290,13 @@ function mockL2(built: BuiltVerification, expected: VerificationDeployment) {
       if (call.name === 'constructor') {
         assert.ok(nowPublished.has(target) && !nowInitialized.has(target), `constructor of ${target}`);
         nowInitialized.add(target);
+        if (expected.providers.some(provider => provider.credentials.address === target))
+          tip.settings.set(target, { evaluator: call.args[2]!, domains: [call.args[0]!], domainVersion: [] });
         continue;
       }
       assert.ok(nowInitialized.has(target), `${call.name} on ${target} before its constructor`);
       if (call.name === 'create_policy') {
-        const evaluator = expected.providers.find(item => item.credentials.address === target)!.evaluator.address;
+        const evaluator = tip.settings.get(target)!.evaluator.toString();
         assert.ok(nowInitialized.has(evaluator), 'create_policy calls the evaluator');
         const { id, policy } = await storedPolicy(evaluator, call.args);
         if (tip.policies.has(`${target}:${id}`)) return Promise.reject(new Error('the policy ID is in use'));
@@ -360,7 +372,7 @@ async function entries(verification: VerificationDeployment): Promise<Tip> {
     const provider = verification.providers[tier.provider]!;
     return [Fr.fromString(provider.credentials.address), new Fr(BigInt(provider.policyIds[tier.policy]!))];
   });
-  return { policies, tiers, limits: new Map() };
+  return { settings: new Map(), policies, tiers, limits: new Map() };
 }
 
 async function predictions() {
@@ -427,6 +439,51 @@ test(
     assert.deepEqual(show(l2.tips.checkpointed), show(await entries(more)));
   },
 );
+
+test('a run creates no policy with another evaluator than the one of its provider', needsArtifacts, async () => {
+  const { built, first, more } = await predictions();
+  const l2 = mockL2(built, more);
+  const request = { wallet: l2.wallet, node: l2.node, from: owner, fee: undefined, built };
+  await publishVerification({ ...request, expected: first });
+  // The admin sets another default evaluator, which only a new policy gets.
+  const { address } = first.providers[0]!.credentials;
+  const other = more.providers[1]!.evaluator.address;
+  l2.published.add(other);
+  l2.initialized.add(other);
+  const evaluator = Fr.fromString(other);
+  for (const tip of [l2.tips.proposed, l2.tips.checkpointed])
+    tip.settings.set(address, { ...tip.settings.get(address)!, evaluator });
+  l2.sent.length = 0;
+  await assert.rejects(publishVerification({ ...request, expected: more }), /gives a new policy the evaluator 0x/);
+  assert.deepEqual(l2.sent, []);
+  await publishVerification({ ...request, expected: first });
+});
+
+test('a run needs the domain of the seed, now and after a scheduled change', needsArtifacts, async () => {
+  const { built, first } = await predictions();
+  const l2 = mockL2(built, first);
+  await publishVerification({ wallet: l2.wallet, node: l2.node, from: owner, fee: undefined, built, expected: first });
+  const { address } = first.providers[0]!.credentials;
+  const settings = l2.tips.checkpointed.settings.get(address)!;
+  const [domain] = settings.domains;
+  const other = new Fr(5);
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  // The domain of each version, and the scheduled change: its time, the version before it and the version after it.
+  for (const [domains, change, accepted] of [
+    [[domain!, domain!], [now + 3600n, 0n, 1n], true],
+    [[domain!, other], [now + 3600n, 0n, 1n], false],
+    [[domain!, other], [now - 3600n, 0n, 1n], false],
+    [[domain!, other, domain!], [now + 3600n, 1n, 2n], false],
+    [[domain!, other, domain!], [now - 3600n, 1n, 2n], true],
+  ] as const) {
+    const domainVersion = change.map(value => new Fr(value));
+    l2.tips.checkpointed.settings.set(address, { ...settings, domains: [...domains], domainVersion });
+    const row = `${domains.join('/')} ${change.join('/')}`;
+    const state = verifyVerificationState(l2.node, built, first);
+    if (accepted) assert.equal(await state, true, row);
+    else await assert.rejects(state, /policy 0 of provider 0 on the L2 differs from the seed/, row);
+  }
+});
 
 test('a run refuses an L2 that differs from the seed', needsArtifacts, async () => {
   const { built, first, more } = await predictions();
