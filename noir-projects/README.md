@@ -52,8 +52,8 @@ The wallet documents its side in `docs/conventions/pinned-contracts.md` in obsid
 
 ## The zkPassport dependency
 
-`zkpassport_credentials_contract` builds on zkpassport-packages through nargo git dependencies. Its `Nargo.toml` names the ref. `bootstrap.sh` copies the compiled zkPassport registry for the TXE tests from nargo's checkout of that ref into the package's `target/`. The pin of the package thus also holds this registry artifact.
+`zkpassport_credentials_contract` and `zkpassport_policy_evaluator_contract` build on zkpassport-packages through nargo git dependencies. The `Nargo.toml` of each names the ref. `bootstrap.sh` copies the compiled zkPassport registry for the TXE tests from nargo's checkout of that ref into the package's `target/`. The pin of `zkpassport_credentials_contract` thus also holds this registry artifact.
 
 Nargo clones a ref name once and does not update the clone. After the ref moves, remove `~/nargo/github.com/zkpassport/zkpassport-packages/<ref>` before a local build.
 
-The package names the `aztec-nr` tag that zkpassport-packages names, so the build has one `aztec` crate. This tag can be newer than the toolchain release in `aztec-toolchain.sh`. `bootstrap.sh` stops if the `.aztecrc` of the ref is not that tag.
+Each package names the `aztec-nr` tag that zkpassport-packages names, so the build has one `aztec` crate. This tag can be newer than the toolchain release in `aztec-toolchain.sh`. `bootstrap.sh` stops if the `.aztecrc` of the ref is not that tag.
