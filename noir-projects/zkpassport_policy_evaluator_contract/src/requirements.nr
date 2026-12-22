@@ -14,14 +14,14 @@
 //! nationality is an ISO alpha-3 code as a 24-bit number, `(b0 << 16) | (b1 << 8) | b2`. Each list is strictly
 //! ascending. The bits that hold no code are 0.
 
-use aztec::protocol::{abis::function_selector::FunctionSelector, traits::ToField};
+use aztec::protocol::{abis::function_selector::FunctionSelector, address::AztecAddress, traits::ToField};
 use zkpassport_aztec_verifier::{
     commitments::{nationality_exclusion_commitment_sorted, nationality_inclusion_commitment_sorted},
     constants::{
         FACE_MATCH_MODE_STRICT, VERIFICATION_METHOD_ICAO_CHIP, VERIFICATION_METHOD_UIDAI_AADHAAR,
         VERIFICATION_TIER_GOVERNMENT_SIGNED,
     },
-    query::QueryChecks,
+    query::Query,
     verify::ServiceConfig,
 };
 use zkpassport_policy_evaluator_interface::{CHECKS_FIELDS, CompiledRequirements, REQUIREMENTS_WORDS};
@@ -87,14 +87,25 @@ impl Checks {
         }
     }
 
-    pub(crate) fn query(self) -> QueryChecks {
-        QueryChecks {
-            age_min: when(self.age_min != 0, self.age_min),
-            nationality_in: when(self.nationality_in != 0, self.nationality_in),
-            nationality_out: when(self.nationality_out != 0, self.nationality_out),
-            sanctions: when(self.sanctions != 0, self.sanctions == SANCTIONS_STRICT),
-            face_match: when(self.face_match != 0, self.face_match),
+    /// The query for a proof of `user` with `K` subproofs. Verification fails for another number of checks.
+    pub(crate) fn query<let K: u32>(self, user: AztecAddress) -> Query<K, 0, 1, 1> {
+        let mut query = Query::sized(user);
+        if self.age_min != 0 {
+            query.add_age_min(self.age_min);
         }
+        if self.nationality_in != 0 {
+            query.add_nationality_in_commitment(self.nationality_in);
+        }
+        if self.nationality_out != 0 {
+            query.add_nationality_out_commitment(self.nationality_out);
+        }
+        if self.sanctions != 0 {
+            query.add_sanctions(self.sanctions == SANCTIONS_STRICT);
+        }
+        if self.face_match != 0 {
+            query.add_face_match(self.face_match);
+        }
+        query
     }
 
     /// `config` with the accepted verification methods. A config with none accepts tier 1.
@@ -110,14 +121,6 @@ impl Checks {
             config = config.allow_method(VERIFICATION_METHOD_UIDAI_AADHAAR);
         }
         config
-    }
-}
-
-fn when<T>(condition: bool, value: T) -> Option<T> {
-    if condition {
-        Option::some(value)
-    } else {
-        Option::none()
     }
 }
 

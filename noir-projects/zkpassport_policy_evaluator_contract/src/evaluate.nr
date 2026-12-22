@@ -1,9 +1,6 @@
 use crate::requirements::Checks;
 use aztec::{context::PrivateContext, protocol::{address::AztecAddress, traits::{Deserialize, Packable, Serialize}}};
-use zkpassport_aztec_verifier::{
-    query::Query,
-    verify::{registry_or, ServiceConfig, verify_zkpassport_proof_with_registry},
-};
+use zkpassport_aztec_verifier::verify::{registry_or, ServiceConfig, verify_zkpassport_proof_with_registry};
 use zkpassport_policy_evaluator_interface::{CHECKS_FIELDS, PolicyEvaluationResult};
 
 /// The largest age of a proof at the anchor block, in seconds.
@@ -35,7 +32,6 @@ pub(crate) fn evaluate<let K: u32>(
     service.scope = scope;
     service.unique_identifier_type = config.unique_identifier_type;
     service.dev_mode = config.dev_mode;
-    let query: Query<K, 0, 1, 1> = Query::from_checks(checks.query(), user);
 
     let registry = registry_or(context, config.local_registry);
     let verified = verify_zkpassport_proof_with_registry(
@@ -43,7 +39,7 @@ pub(crate) fn evaluate<let K: u32>(
         registry,
         user,
         checks.accept_methods(service),
-        query,
+        checks.query::<K>(user),
     );
     // In dev mode the library accepts a mock document with no identifier.
     assert(verified.unique_identifier.value != 0, "missing unique identifier");
