@@ -1,5 +1,7 @@
 mod admin;
+mod edits;
 mod issue;
+mod owner_issue;
 mod policies;
 mod reads;
 mod uniqueness;
@@ -37,12 +39,21 @@ pub(crate) struct Terms {
     pub(crate) accepts_kind_2: bool,
     pub(crate) duration: u64,
     pub(crate) enforce_uniqueness: bool,
+    pub(crate) owner_issuable: bool,
+    pub(crate) owner_editable: bool,
 }
 
 impl Terms {
-    /// A policy with the rule of one account per passport.
+    /// A policy with the rule of one account per passport, and without powers for its owner.
     pub(crate) fn new() -> Self {
-        Terms { check: CHECK, accepts_kind_2: false, duration: DURATION, enforce_uniqueness: true }
+        Terms {
+            check: CHECK,
+            accepts_kind_2: false,
+            duration: DURATION,
+            enforce_uniqueness: true,
+            owner_issuable: false,
+            owner_editable: false,
+        }
     }
 
     pub(crate) fn requirements(self) -> [u128; REQUIREMENTS_WORDS] {
@@ -109,7 +120,7 @@ impl Setup {
         ZkPassportCredentials::at(self.credentials)
     }
 
-    /// `owner` creates a policy without powers for the owner.
+    /// `owner` creates a policy.
     pub(crate) unconstrained fn create_policy(self, salt: u128, terms: Terms) -> u128 {
         self.env.call_public(
             self.owner,
@@ -119,9 +130,9 @@ impl Setup {
                 terms.duration,
                 METADATA_URL,
                 terms.enforce_uniqueness,
+                terms.owner_issuable,
                 false,
-                false,
-                false,
+                terms.owner_editable,
             ),
         )
     }

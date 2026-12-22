@@ -41,3 +41,44 @@ pub struct DomainUpdated {
     pub old_domain: Field,
     pub new_domain: Field,
 }
+
+#[derive(Deserialize, Serialize)]
+#[event]
+pub struct PolicyMetadataURLUpdated {
+    pub policy_id: u128,
+}
+
+#[derive(Deserialize, Serialize)]
+#[event]
+pub struct PolicyRequirementsChanged {
+    pub policy_id: u128,
+}
+
+#[derive(Deserialize, Serialize)]
+#[event]
+pub struct PolicyEvaluatorMigrated {
+    pub policy_id: u128,
+    pub old_evaluator: AztecAddress,
+    pub new_evaluator: AztecAddress,
+}
+
+#[derive(Deserialize, Serialize)]
+#[event]
+pub struct PolicyCredentialDurationChanged {
+    pub policy_id: u128,
+    pub credential_duration: u64,
+}
+
+#[derive(Deserialize, Serialize)]
+#[event]
+pub struct IssuerAdded {
+    pub policy_id: u128,
+    pub issuer: AztecAddress,
+}
+
+#[derive(Deserialize, Serialize)]
+#[event]
+pub struct IssuerRemoved {
+    pub policy_id: u128,
+    pub issuer: AztecAddress,
+}
