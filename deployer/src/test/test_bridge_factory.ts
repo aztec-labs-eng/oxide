@@ -112,7 +112,6 @@ test('a bridge factory seed may give the providers, the policies and the tiers o
     [policy({ salt: (2n ** 128n).toString() }), /salt is out of range/],
     [{ ...verification, providers: [{ ...provider, policies: [first, first] }] }, /two policies with one salt/],
     [policy({ duration: (2n ** 64n).toString() }), /duration is out of range/],
-    [policy({ bindingPeriod: (2n ** 64n).toString() }), /bindingPeriod is out of range/],
     [policy({ enforceUniqueness: 'true' }), /invalid verification.providers\[0\].policies\[0\].enforceUniqueness/],
     [policy({ extra: '1' }), /verification.providers\[0\].policies\[0\] must contain/],
     [service({ domain: 'https://zk.money' }), /invalid verification.providers\[0\].service.domain/],
@@ -126,8 +125,6 @@ test('a bridge factory seed may give the providers, the policies and the tiers o
     [{ ...verification, depositLimit: '1000' }, /verification must contain only providers and tiers/],
   ] as const)
     assert.throws(() => parse(value), error, JSON.stringify(value));
-  // A binding period of 0 never ends.
-  assert.equal(parse(policy({ bindingPeriod: '0' })).verification?.providers[0]?.policies[0]?.bindingPeriod, '0');
 });
 
 test('no bridge seed file names a bridge factory: the run gives it', () => {

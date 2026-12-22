@@ -423,7 +423,6 @@ export const verificationSeed: VerificationSeed = {
           },
           duration: '2592000',
           enforceUniqueness: true,
-          bindingPeriod: '2592000',
         },
       ],
     },

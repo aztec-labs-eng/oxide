@@ -16,11 +16,8 @@ pub struct PolicyConfig {
     pub owner: AztecAddress,
     /// The hash of `policy_scope`, as a proof for the policy carries it.
     pub scope: Field,
-    /// The rule of one account per passport.
+    /// The rule of one account per passport. It has no end.
     pub enforce_uniqueness: bool,
-    /// How long a passport stays with one account, in seconds. The periods are fixed windows counted from the Unix
-    /// epoch. 0 is one period that never ends.
-    pub binding_period: u64,
     /// The owner can issue credentials without a proof, and name others that can.
     pub owner_issuable: bool,
     /// The owner can ban an account.

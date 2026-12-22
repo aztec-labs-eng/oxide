@@ -1,4 +1,4 @@
-use crate::test::{DAY, IDENTITY, PERIOD, Proof, Setup, setup, setup_with_policy, T0, Terms};
+use crate::test::{DAY, DURATION, IDENTITY, Proof, Setup, setup, setup_with_policy, T0, Terms};
 use aztec::{protocol::address::AztecAddress, test::helpers::test_environment::CallPrivateOptions};
 use zkpassport_policy_evaluator_interface::{PROOF_KIND_DEVICE_ATTESTED, PROOF_KIND_GOVERNMENT_SIGNED};
 
@@ -28,18 +28,13 @@ unconstrained fn issue_fails_when_the_credential_ends_at_the_anchor_block_time()
     s.issue(s.user, policy_id, Proof::new(IDENTITY, T0));
 }
 
-// The proof is dated in the binding period after the one of the anchor block. The second account passes in that later
-// period only if the first claim is in the period of the anchor block.
 #[test]
 unconstrained fn issue_counts_a_proof_dated_ahead_of_the_anchor_block_from_the_anchor_block_time() {
     let (s, policy_id) = setup_with_policy();
-    let anchor_time = T0 + PERIOD - 10;
-    s.env.mine_block_at(anchor_time);
-    s.issue(s.user, policy_id, Proof::new(IDENTITY, T0 + PERIOD + 10));
-    assert_eq(s.held_until(s.user, policy_id), anchor_time + PERIOD);
 
-    s.env.mine_block_at(T0 + PERIOD + 10);
-    s.issue(s.owner, policy_id, Proof::new(IDENTITY, T0 + PERIOD + 10));
+    s.issue(s.user, policy_id, Proof::new(IDENTITY, T0 + 20));
+
+    assert_eq(s.held_until(s.user, policy_id), T0 + DURATION);
 }
 
 #[test(should_fail_with = "mock: proof made for other inputs")]
@@ -103,7 +98,6 @@ unconstrained fn issue_from_another_account<let N: u32>(scopes: fn(Setup) -> [Az
     let s = setup();
     let mut terms = Terms::new();
     terms.enforce_uniqueness = false;
-    terms.binding_period = 0;
     let policy_id = s.create_policy(1, terms);
     let mut proof = Proof::new(IDENTITY, T0);
     proof.enforce_uniqueness = false;
@@ -115,7 +109,7 @@ unconstrained fn issue_from_another_account<let N: u32>(scopes: fn(Setup) -> [Az
         s.target().issue(s.user, policy_id, PROOF_KIND_GOVERNMENT_SIGNED),
     );
 
-    assert_eq(s.held_until(s.user, policy_id), T0 + PERIOD);
+    assert_eq(s.held_until(s.user, policy_id), T0 + DURATION);
 }
 
 #[test]

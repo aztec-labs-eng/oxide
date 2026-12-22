@@ -99,13 +99,11 @@ pub contract ZkPassportCredentials {
         credential_duration: u64,
         metadata_url: [Field; METADATA_URL_WORDS],
         enforce_uniqueness: bool,
-        binding_period: u64,
         owner_issuable: bool,
         owner_bannable: bool,
         owner_editable: bool,
     ) -> u128 {
         assert(!self.storage.paused.get_scheduled_value().0, "paused");
-        assert(enforce_uniqueness | (binding_period == 0), "binding period without the one-account rule");
 
         let owner = self.msg_sender();
         let policy_id = compute_policy_id(owner, salt);
@@ -115,7 +113,6 @@ pub contract ZkPassportCredentials {
                 owner,
                 scope: policy_scope_hash(policy_id),
                 enforce_uniqueness,
-                binding_period,
                 owner_issuable,
                 owner_bannable,
                 owner_editable,
@@ -128,7 +125,6 @@ pub contract ZkPassportCredentials {
             self.storage.policy_evaluator.read(),
             requirements,
             credential_duration,
-            binding_period,
         );
         self.emit(PolicyCreated { policy_id, owner });
         policy_id
@@ -141,13 +137,9 @@ pub contract ZkPassportCredentials {
         evaluator: AztecAddress,
         requirements: [u128; REQUIREMENTS_WORDS],
         credential_duration: u64,
-        binding_period: u64,
     ) {
         assert(credential_duration != 0, "duration is zero");
         assert(credential_duration <= MAX_CREDENTIAL_DURATION, "duration above the maximum");
-        // A credential lasts at most one binding period, so at most two accounts hold a live credential for one
-        // passport.
-        assert((binding_period == 0) | (credential_duration <= binding_period), "duration above the binding period");
 
         let compiled = self.view(PublicStaticCall::<_, _, CompiledRequirements>::new(
             evaluator,
@@ -268,19 +260,7 @@ pub contract ZkPassportCredentials {
 
         if policy.enforce_uniqueness {
             assert(result.nullifier != 0, "missing nullifier");
-            let period_index = if policy.binding_period == 0 {
-                0
-            } else {
-                issued_at / policy.binding_period
-            };
-            // The length of the period is fixed for a policy, so the index names one period.
-            claim_identity(
-                self.context,
-                [policy_id as Field, policy.binding_period as Field, period_index as Field],
-                result.nullifier,
-                user,
-                nhk_app,
-            );
+            claim_identity(self.context, policy_id, result.nullifier, user, nhk_app);
         }
 
         self.storage.credentials.at(user).insert(CredentialNote { policy_id, held_until }).deliver(

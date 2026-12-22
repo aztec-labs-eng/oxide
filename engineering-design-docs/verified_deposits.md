@@ -41,7 +41,9 @@ The credentials contract and the policy evaluator have the same roles as `ZKPass
 
 - Anyone can create a policy. The creator is its owner. A policy fixes what a proof must show, how long a credential lasts, and if one passport can give a credential to only one account. Each policy pins the evaluator that checks its proofs.
 - A credential is a private note. Only the wallet that has the keys of the account can prove that the account holds it.
-- With the one-account rule, a passport stays with one account for a binding period. Then the passport can go to another account, so a person who loses an account can use a new one. At most two accounts hold a live credential for one passport and policy.
+- With the one-account rule, a passport stays with one account for good, as on Ethereum. The end of a credential does not release the passport.
+- A person who gets a new account address cannot get a credential for the same policy there. This occurs after the loss of an account, and also when a wallet adds a passkey and thus moves the account to a new address. The person can still make ordinary deposits. TODO (ZKP-677): an account that adds a passkey must keep verified deposits, so a passport must be able to move to a new account before the launch.
+- An app can add another policy for such persons. But each passport can use a policy that takes proofs, so each person can then use a second account.
 - The one-account rule is for each policy. Thus one person can use a different account for each tier that names a different policy.
 - A holder can renounce a credential. A transaction that the wallet made before then can still use the credential for at most one day.
 - A private function reads past state. Thus a pause, a retired policy or a new domain has an effect after one day.
@@ -118,7 +120,7 @@ Aztec puts each L2 to L1 message in a tree. L1 holds the root of that tree in tw
 - A proposer can put any leaf in a checkpoint, also a leaf whose sender is zero. Thus a portal with a zero `DEPOSIT_AUTH` refuses each authorization before it checks the message, so that a log witness for such a leaf cannot pass.
 - An escape-hatch epoch has no committee, so the portal reads its checkpoints only after they are proven.
 - The credentials contract decides who gets a credential. The portal and `DepositAuth` trust its answer.
-- The admin of the credentials contract can pause new credentials, change the domain of the proofs that it accepts, and set the evaluator of new policies. The admin cannot change a policy or give a credential. A passport has another identifier in a new domain, so it can then go to another account, also in the same binding period.
+- The admin of the credentials contract can pause new credentials, change the domain of the proofs that it accepts, and set the evaluator of new policies. The admin cannot change a policy or give a credential. A passport has another identifier in a new domain, so it can then go to another account.
 - The owner of a policy can retire it, which stops new credentials. The policies of the tiers give their owner no other power. For Oxide, the L2 deployer account is the admin and the owner.
 - The deployer of the evaluator sets if it accepts proofs of zkPassport's mock documents. Only a test environment accepts them.
 - On the Aztec testnet and mainnet, the evaluator checks proofs against zkPassport's registry, and the deployer cannot set a different registry. In tests and on a local network, the deployer sets the registry.

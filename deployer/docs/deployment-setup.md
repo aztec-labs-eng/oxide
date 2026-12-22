@@ -58,7 +58,8 @@ $EDITOR bfc-<name>.json
   //         "methods": ["chip"],          "chip", "aadhaar"; empty for each document that its issuer signed
   //         "includedCountries": [], "excludedCountries": ["…"]   ISO alpha-3 codes in ascending order
   //       },
-  //       "duration": "…", "enforceUniqueness": true, "bindingPeriod": "…"   in seconds
+  //       "duration": "…",                in seconds
+  //       "enforceUniqueness": true       one account per passport, for good
   //     }]
   //   }],
   //   "tiers": [{ "provider": 0, "policy": 0 }]   the tiers of the DepositAuth contract

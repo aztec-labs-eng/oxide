@@ -45,8 +45,8 @@
   },
   "zkpassport_credentials_contract/zkpassport_credentials_contract-ZkPassportCredentials.json": {
     "kind": "periphery",
-    "sha256": "2838e37cd96577d344d723b554d4ac083959e1a43470accf3a34cdab70687f9b",
-    "classId": "0x03ae9ead26f41d7dbd6297bec3f16f76975cff78a80d5bfe935cbf6f55441c02"
+    "sha256": "a5bd5ccf257bbd74a3d904befd83036de3e4fb7fdde1a0f49459430bd4b14cde",
+    "classId": "0x122b55377b474e7a4bd24c004f43f8d06e154b268da7ca57cfa5e6b5f82418bb"
   },
   "zkpassport_policy_evaluator_contract/zkpassport_policy_evaluator_contract-ZkPassportPolicyEvaluator.json": {
     "kind": "periphery",

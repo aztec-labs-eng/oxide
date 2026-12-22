@@ -363,7 +363,7 @@ const index = (value: number | bigint) => ({ toField: () => new Fr(value) });
 
 // The fields that the L2 keeps for an entry, as decimal strings. For a tier, its credentials contract and the ID of its
 // policy. For a policy:
-// - its owner, its scope, its rule of one account per passport, its binding period, and the three powers of its owner
+// - its owner, its scope, its rule of one account per passport, and the three powers of its owner
 // - its evaluator, its duration and its requirements. The evaluator compiles the requirements, so they stand for the
 //   compiled ones
 // - whether its status or the domain of its contract changed
@@ -375,7 +375,6 @@ function policyEntries(owner: string, provider: ProviderDeployment): Entry[] {
   return provider.policies.map((policy, id) => [
     ...decimals([Fr.fromString(owner), policyScopeHash(BigInt(provider.policyIds[id]!))]),
     policy.enforceUniqueness ? '1' : '0',
-    policy.bindingPeriod,
     ...['0', '0', '0'],
     ...decimals([Fr.fromString(provider.evaluator.address)]),
     policy.duration,
@@ -405,7 +404,7 @@ async function heldPolicies(
     readStorage(node, tag, contract, variable, keys, count);
   const held: (Entry | undefined)[] = [];
   for (const id of provider.policyIds.map(BigInt)) {
-    const config = await read('policies', [index(id)], 7);
+    const config = await read('policies', [index(id)], 6);
     if (config[0]!.isZero()) {
       held.push(undefined);
       continue;
@@ -601,7 +600,6 @@ function createPolicy(credentials: Contract, policy: VerificationPolicy) {
     BigInt(policy.duration),
     [0, 0, 0, 0],
     policy.enforceUniqueness,
-    BigInt(policy.bindingPeriod),
     false,
     false,
     false,

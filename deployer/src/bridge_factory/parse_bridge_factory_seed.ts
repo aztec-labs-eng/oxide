@@ -38,10 +38,8 @@ export type VerificationPolicy = {
   requirements: PolicyRequirements;
   // How long a credential lasts, in seconds.
   duration: string;
-  // The rule of one account per passport.
+  // The rule of one account per passport. It has no end.
   enforceUniqueness: boolean;
-  // How long a passport stays with one account, in seconds. 0 never ends.
-  bindingPeriod: string;
 };
 
 // One ZkPassportCredentials contract, with the ZkPassportPolicyEvaluator that checks its proofs, and its policies.
@@ -143,14 +141,13 @@ function parseRequirements(value: unknown, name: string): PolicyRequirements {
 
 // A policy in the types that create_policy takes. create_policy checks the rules of a policy.
 function parsePolicy(value: unknown, name: string): VerificationPolicy {
-  const policy = exactRecord(value, name, ['salt', 'requirements', 'duration', 'enforceUniqueness', 'bindingPeriod']);
+  const policy = exactRecord(value, name, ['salt', 'requirements', 'duration', 'enforceUniqueness']);
   requireValue(typeof policy.enforceUniqueness === 'boolean', `invalid ${name}.enforceUniqueness`);
   return {
     salt: boundedDecimal(policy.salt, `${name}.salt`, 2n ** 128n, false),
     requirements: parseRequirements(policy.requirements, `${name}.requirements`),
     duration: boundedDecimal(policy.duration, `${name}.duration`, u64, false),
     enforceUniqueness: policy.enforceUniqueness,
-    bindingPeriod: boundedDecimal(policy.bindingPeriod, `${name}.bindingPeriod`, u64, false),
   };
 }
 

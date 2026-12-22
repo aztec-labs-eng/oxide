@@ -15,11 +15,11 @@ use zkpassport_policy_evaluator_interface::{PROOF_KIND_GOVERNMENT_SIGNED, REQUIR
 
 pub(crate) global DAY: u64 = 86400;
 
-/// The duration and the binding period of `Terms::new`.
-pub(crate) global PERIOD: u64 = 30 * DAY;
+/// The duration of `Terms::new`.
+pub(crate) global DURATION: u64 = 30 * DAY;
 
-/// 2050-01-01, the first second of a binding period of `PERIOD`. Each test starts at this time.
-pub(crate) global T0: u64 = 974 * PERIOD;
+/// 2050-01-01. Each test starts at this time.
+pub(crate) global T0: u64 = 29220 * DAY;
 
 pub(crate) global DOMAIN: Field = 0xd0;
 
@@ -37,19 +37,12 @@ pub(crate) struct Terms {
     pub(crate) accepts_kind_2: bool,
     pub(crate) duration: u64,
     pub(crate) enforce_uniqueness: bool,
-    pub(crate) binding_period: u64,
 }
 
 impl Terms {
     /// A policy with the rule of one account per passport.
     pub(crate) fn new() -> Self {
-        Terms {
-            check: CHECK,
-            accepts_kind_2: false,
-            duration: PERIOD,
-            enforce_uniqueness: true,
-            binding_period: PERIOD,
-        }
+        Terms { check: CHECK, accepts_kind_2: false, duration: DURATION, enforce_uniqueness: true }
     }
 
     pub(crate) fn requirements(self) -> [u128; REQUIREMENTS_WORDS] {
@@ -126,7 +119,6 @@ impl Setup {
                 terms.duration,
                 METADATA_URL,
                 terms.enforce_uniqueness,
-                terms.binding_period,
                 false,
                 false,
                 false,

@@ -235,9 +235,9 @@ async function storageOf(built: BuiltVerification, depositAuth: string, tip: Tip
 }
 
 // What `create_policy` stores for its arguments: the salt, 32 words of requirements, the duration, 4 words of the
-// metadata URL, the rule of one account per passport, the binding period, and the three powers of the owner.
+// metadata URL, the rule of one account per passport, and the three powers of the owner.
 async function storedPolicy(evaluator: string, args: Fr[]): Promise<{ id: bigint; policy: Policy }> {
-  assert.equal(args.length, 43);
+  assert.equal(args.length, 42);
   const id = await computePolicyId(owner.toString(), args[0]!.toBigInt().toString());
   const policy = {
     config: [owner.toField(), policyScopeHash(id), ...args.slice(38)],
@@ -351,7 +351,6 @@ async function entries(verification: VerificationDeployment): Promise<Tip> {
         BigInt(policy.duration),
         ...[0n, 0n, 0n, 0n],
         policy.enforceUniqueness ? 1n : 0n,
-        BigInt(policy.bindingPeriod),
         ...[0n, 0n, 0n],
       ].map(value => new Fr(value));
       const stored = await storedPolicy(evaluator.address, args);

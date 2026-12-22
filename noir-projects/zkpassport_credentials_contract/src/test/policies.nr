@@ -1,6 +1,6 @@
 use crate::{
     policy::{compute_policy_id, policy_scope_hash, PolicyConfig, PolicyStatus},
-    test::{CHECK, DAY, deploy_evaluator, IDENTITY, METADATA_URL, PERIOD, Proof, setup, setup_with_policy, T0, Terms},
+    test::{CHECK, DAY, deploy_evaluator, IDENTITY, METADATA_URL, Proof, setup, setup_with_policy, T0, Terms},
     ZkPassportCredentials::MAX_CREDENTIAL_DURATION,
 };
 use zkpassport_policy_evaluator_interface::PROOF_KIND_GOVERNMENT_SIGNED;
@@ -12,11 +12,11 @@ unconstrained fn create_policy_stores_the_policy_under_the_id_of_its_creator_and
     let requirements = Terms::new().requirements();
     let policy_id = s.env.call_public(
         s.owner,
-        s.target().create_policy(7, requirements, DAY, METADATA_URL, true, PERIOD, true, false, true),
+        s.target().create_policy(7, requirements, DAY, METADATA_URL, true, true, false, true),
     );
     let other = s.env.call_public(
         s.user,
-        s.target().create_policy(7, requirements, DAY, METADATA_URL, false, 0, false, true, false),
+        s.target().create_policy(7, requirements, DAY, METADATA_URL, false, false, true, false),
     );
 
     assert_eq(policy_id, compute_policy_id(s.owner, 7));
@@ -27,7 +27,6 @@ unconstrained fn create_policy_stores_the_policy_under_the_id_of_its_creator_and
             owner: s.owner,
             scope: policy_scope_hash(policy_id),
             enforce_uniqueness: true,
-            binding_period: PERIOD,
             owner_issuable: true,
             owner_bannable: false,
             owner_editable: true,
@@ -63,7 +62,6 @@ unconstrained fn create_policy_fails_for_a_duration_of_zero() {
 #[test]
 unconstrained fn create_policy_accepts_the_maximum_duration() {
     let mut terms = Terms::new();
-    terms.binding_period = 0;
     terms.duration = MAX_CREDENTIAL_DURATION;
     let _ = setup().create_policy(1, terms);
 }
@@ -71,22 +69,7 @@ unconstrained fn create_policy_accepts_the_maximum_duration() {
 #[test(should_fail_with = "duration above the maximum")]
 unconstrained fn create_policy_fails_for_a_duration_above_the_maximum() {
     let mut terms = Terms::new();
-    terms.binding_period = 0;
     terms.duration = MAX_CREDENTIAL_DURATION + 1;
-    let _ = setup().create_policy(1, terms);
-}
-
-#[test(should_fail_with = "duration above the binding period")]
-unconstrained fn create_policy_fails_for_a_duration_above_the_binding_period() {
-    let mut terms = Terms::new();
-    terms.duration = PERIOD + 1;
-    let _ = setup().create_policy(1, terms);
-}
-
-#[test(should_fail_with = "binding period without the one-account rule")]
-unconstrained fn create_policy_fails_for_a_binding_period_without_the_one_account_rule() {
-    let mut terms = Terms::new();
-    terms.enforce_uniqueness = false;
     let _ = setup().create_policy(1, terms);
 }
 
