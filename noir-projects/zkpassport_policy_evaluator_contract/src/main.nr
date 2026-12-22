@@ -53,7 +53,7 @@ pub contract ZkPassportPolicyEvaluator {
     }
 
     // `evaluate_N` evaluates a proof with N commitments: the bind and N - 1 checks. `validate_requirements` names the
-    // function for a policy. Each proof must carry the unique identifier, so no function reads `_enforce_uniqueness`.
+    // function for a policy.
 
     #[external("private")]
     #[view]
@@ -62,7 +62,7 @@ pub contract ZkPassportPolicyEvaluator {
         domain: Field,
         scope: Field,
         checks: [Field; CHECKS_FIELDS],
-        _enforce_uniqueness: bool,
+        enforce_uniqueness: bool,
     ) -> pub PolicyEvaluationResult {
         evaluate::<4>(
             self.context,
@@ -71,6 +71,7 @@ pub contract ZkPassportPolicyEvaluator {
             domain,
             scope,
             checks,
+            enforce_uniqueness,
         )
     }
 
@@ -81,7 +82,7 @@ pub contract ZkPassportPolicyEvaluator {
         domain: Field,
         scope: Field,
         checks: [Field; CHECKS_FIELDS],
-        _enforce_uniqueness: bool,
+        enforce_uniqueness: bool,
     ) -> pub PolicyEvaluationResult {
         evaluate::<5>(
             self.context,
@@ -90,6 +91,7 @@ pub contract ZkPassportPolicyEvaluator {
             domain,
             scope,
             checks,
+            enforce_uniqueness,
         )
     }
 
@@ -100,7 +102,7 @@ pub contract ZkPassportPolicyEvaluator {
         domain: Field,
         scope: Field,
         checks: [Field; CHECKS_FIELDS],
-        _enforce_uniqueness: bool,
+        enforce_uniqueness: bool,
     ) -> pub PolicyEvaluationResult {
         evaluate::<6>(
             self.context,
@@ -109,6 +111,7 @@ pub contract ZkPassportPolicyEvaluator {
             domain,
             scope,
             checks,
+            enforce_uniqueness,
         )
     }
 
@@ -119,7 +122,7 @@ pub contract ZkPassportPolicyEvaluator {
         domain: Field,
         scope: Field,
         checks: [Field; CHECKS_FIELDS],
-        _enforce_uniqueness: bool,
+        enforce_uniqueness: bool,
     ) -> pub PolicyEvaluationResult {
         evaluate::<7>(
             self.context,
@@ -128,6 +131,7 @@ pub contract ZkPassportPolicyEvaluator {
             domain,
             scope,
             checks,
+            enforce_uniqueness,
         )
     }
 
@@ -138,7 +142,7 @@ pub contract ZkPassportPolicyEvaluator {
         domain: Field,
         scope: Field,
         checks: [Field; CHECKS_FIELDS],
-        _enforce_uniqueness: bool,
+        enforce_uniqueness: bool,
     ) -> pub PolicyEvaluationResult {
         evaluate::<8>(
             self.context,
@@ -147,6 +151,7 @@ pub contract ZkPassportPolicyEvaluator {
             domain,
             scope,
             checks,
+            enforce_uniqueness,
         )
     }
 
@@ -157,7 +162,7 @@ pub contract ZkPassportPolicyEvaluator {
         domain: Field,
         scope: Field,
         checks: [Field; CHECKS_FIELDS],
-        _enforce_uniqueness: bool,
+        enforce_uniqueness: bool,
     ) -> pub PolicyEvaluationResult {
         evaluate::<9>(
             self.context,
@@ -166,6 +171,7 @@ pub contract ZkPassportPolicyEvaluator {
             domain,
             scope,
             checks,
+            enforce_uniqueness,
         )
     }
 }

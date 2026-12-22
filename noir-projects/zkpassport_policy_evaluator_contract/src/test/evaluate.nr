@@ -151,6 +151,18 @@ unconstrained fn evaluate<let I: u32, let X: u32, let N: u32>(
     requirements: Requirements<I, X>,
     proof: Proof<N>,
 ) -> PolicyEvaluationResult {
+    evaluate_with_rule(env, evaluator, user, requirements, proof, true)
+}
+
+/// `evaluate` for a policy with or without the one-account rule.
+unconstrained fn evaluate_with_rule<let I: u32, let X: u32, let N: u32>(
+    env: TestEnvironment,
+    evaluator: AztecAddress,
+    user: AztecAddress,
+    requirements: Requirements<I, X>,
+    proof: Proof<N>,
+    enforce_uniqueness: bool,
+) -> PolicyEvaluationResult {
     let compiled: CompiledRequirements =
         env.view_public(ZkPassportPolicyEvaluator::at(evaluator).validate_requirements(requirements.pack()));
     assert_eq(compiled.selectors[1], 0);
@@ -178,7 +190,7 @@ unconstrained fn evaluate<let I: u32, let X: u32, let N: u32>(
             evaluator,
             FunctionSelector::from_u32(compiled.selectors[0]),
             "evaluate",
-            [user.to_field(), DOMAIN, SCOPE].concat(compiled.checks).concat([true as Field]),
+            [user.to_field(), DOMAIN, SCOPE].concat(compiled.checks).concat([enforce_uniqueness as Field]),
         ),
     )
 }
@@ -371,6 +383,17 @@ unconstrained fn a_proof_with_another_type_of_identifier_fails() {
     proof.nullifier_type = NULLIFIER_TYPE_NON_SALTED;
 
     let _ = evaluate(env, evaluator, user, requirements, proof);
+}
+
+#[test]
+unconstrained fn a_policy_without_the_one_account_rule_takes_a_proof_with_no_identifier() {
+    let (env, evaluator, user) = setup(false);
+    let (requirements, mut proof) = adult(user);
+    proof.nullifier_type = NULLIFIER_TYPE_NONE;
+    proof.identity = 0;
+
+    let result = evaluate_with_rule(env, evaluator, user, requirements, proof, false);
+    assert_eq(result, PolicyEvaluationResult { nullifier: 0, proof_date: T0 });
 }
 
 #[test(should_fail_with = "nullifier type requires dev mode")]
