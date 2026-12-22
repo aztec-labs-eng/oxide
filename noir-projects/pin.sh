@@ -22,6 +22,7 @@ PINNED=(
   passkey_test_account_contract:test
   deposit_auth_contract:periphery
   zkpassport_credentials_contract:periphery
+  zkpassport_policy_evaluator_contract:periphery
   stub_credentials_contract:test
   frozen_notes_refund:refund
   frozen_deposits_refund:refund

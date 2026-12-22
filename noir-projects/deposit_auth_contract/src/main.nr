@@ -33,7 +33,7 @@ pub contract DepositAuth {
     #[derive(Deserialize, Eq, Packable, Serialize)]
     pub struct Tier {
         pub credentials: AztecAddress,
-        pub policy_id: u32,
+        pub policy_id: u128,
     }
 
     #[storage]
@@ -140,8 +140,8 @@ pub contract DepositAuth {
         let h = self.storage.tiers.at(held).read();
         self.view(PrivateStaticCall::<_, _, ()>::new(
             h.credentials,
-            comptime { FunctionSelector::from_signature("assert_valid_until((Field),u32,u64)") },
-            "assert_valid_until",
+            comptime { FunctionSelector::from_signature("assert_held_until((Field),u128,u64)") },
+            "assert_held_until",
             [user.to_field(), h.policy_id as Field, deadline as Field],
         ));
     }

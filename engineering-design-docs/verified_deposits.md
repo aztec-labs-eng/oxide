@@ -6,6 +6,7 @@ An Oxide portal takes two kinds of deposit through one `deposit` function. A dep
 
 - [Why](#why)
 - [Parts](#parts)
+- [Credentials](#credentials)
 - [Authorization message](#authorization-message)
 - [How a user gets an authorization](#how-a-user-gets-an-authorization)
 - [How a depositor authorizes a deposit](#how-a-depositor-authorizes-a-deposit)
@@ -24,7 +25,8 @@ One portal and one L2 token take the two kinds of deposit. On Aztec, the two kin
 
 | Part                 | Where                           | Role                                                                                                                                    |
 | -------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Credentials contract | Aztec                           | Gives private credentials to accounts, and tells another contract if an account holds one through a given time                          |
+| Credentials contract | Aztec                           | Holds policies, gives private credentials to accounts, and tells another contract if an account holds one through a given time          |
+| Policy evaluator     | Aztec                           | Checks a zkPassport proof against the requirements of a policy                                                                          |
 | `DepositAuth`        | Aztec                           | Holds the public tiers and their limits for each portal, and sends an authorization for a credential holder                             |
 | `OxidePortal`        | L1                              | Takes deposits with and without an authorization. It accepts only the authorizations of the `DepositAuth` that its `DEPOSIT_AUTH` names |
 | `PortalFactory`      | L1                              | Deploys a portal at an address that commits to its `DEPOSIT_AUTH`                                                                       |
@@ -32,6 +34,17 @@ One portal and one L2 token take the two kinds of deposit. On Aztec, the two kin
 | `AuthorizationLib`   | L1 library, mirrored in TS/Noir | Encodes the authorization message                                                                                                       |
 
 `DepositAuth` reaches the credentials contract only through one read, so a different credentials contract needs no change to `DepositAuth` or to the portal.
+
+## Credentials
+
+The credentials contract and the policy evaluator have the same roles as `ZKPassportCredentials` and its evaluator on Ethereum. Any app can use them. `DepositAuth` is one app.
+
+- Anyone can create a policy. The creator is its owner. A policy fixes what a proof must show, how long a credential lasts, and if one passport can give a credential to only one account. Each policy pins the evaluator that checks its proofs.
+- A credential is a private note. Only the wallet that has the keys of the account can prove that the account holds it.
+- With the one-account rule, a passport stays with one account for a binding period. Then the passport can go to another account, so a person who loses an account can use a new one. At most two accounts hold a live credential for one passport and policy.
+- The one-account rule is for each policy. Thus one person can use a different account for each tier that names a different policy.
+- A holder can renounce a credential. A transaction that the wallet made before then can still use the credential for at most one day.
+- A private function reads past state. Thus a pause, a retired policy or a new domain has an effect after one day.
 
 ## Authorization message
 
@@ -105,8 +118,10 @@ Aztec puts each L2 to L1 message in a tree. L1 holds the root of that tree in tw
 - A proposer can put any leaf in a checkpoint, also a leaf whose sender is zero. Thus a portal with a zero `DEPOSIT_AUTH` refuses each authorization before it checks the message, so that a log witness for such a leaf cannot pass.
 - An escape-hatch epoch has no committee, so the portal reads its checkpoints only after they are proven.
 - The credentials contract decides who gets a credential. The portal and `DepositAuth` trust its answer.
-- The deployer of the credentials contract sets the domain of the proofs that it accepts, and if it accepts proofs of zkPassport's mock documents. Only a test environment accepts mock documents.
-- On the Aztec testnet and mainnet, the credentials contract checks proofs against zkPassport's registry, and the deployer cannot set a different registry. In tests and on a local network, the deployer sets the registry.
+- The admin of the credentials contract can pause new credentials, change the domain of the proofs that it accepts, and set the evaluator of new policies. The admin cannot change a policy or give a credential. A passport has another identifier in a new domain, so it can then go to another account, also in the same binding period.
+- The owner of a policy can retire it, which stops new credentials. The policies of the tiers give their owner no other power. For Oxide, the L2 deployer account is the admin and the owner.
+- The deployer of the evaluator sets if it accepts proofs of zkPassport's mock documents. Only a test environment accepts them.
+- On the Aztec testnet and mainnet, the evaluator checks proofs against zkPassport's registry, and the deployer cannot set a different registry. In tests and on a local network, the deployer sets the registry.
 
 ## Limits of this version
 

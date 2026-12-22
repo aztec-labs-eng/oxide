@@ -1,0 +1,8 @@
+[package]
+name = "mock_policy_evaluator_contract"
+type = "contract"
+compiler_version = ">=1.0.0"
+
+[dependencies]
+aztec = { git = "https://github.com/aztec-labs-eng/aztec-nr", tag = "v6.1.0", directory = "aztec" }
+zkpassport_policy_evaluator_interface = { path = "../zkpassport_policy_evaluator_interface" }

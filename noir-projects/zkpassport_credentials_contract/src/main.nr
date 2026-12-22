@@ -1,19 +1,39 @@
 use aztec::macros::aztec;
 
 mod credential_note;
+mod events;
 mod identity_claim;
 mod policy;
-mod service;
+mod read;
 mod test;
 
-/// Issues private credentials against zkPassport proofs, and tells an app whether an account holds a credential for a
-/// policy through a given time.
+/// Issues private credentials for the policies of any app, and tells an app whether an account holds one. It is the
+/// counterpart of `ZKPassportCredentials` on L1.
 ///
-/// The contract holds the policies, the credential notes of each account, and the rule of one account per passport.
+/// Anyone can create a policy. The contract holds the policies, the credential notes of each account, and the rule of
+/// one account per passport. It knows nothing of zkPassport: the evaluator of a policy checks the proofs. See
+/// `zkpassport_policy_evaluator_interface`.
+///
+/// A private function reads past state. Thus a change of a `DelayedPublicMutable` has an effect after `CHANGE_DELAY`,
+/// and a change made before then replaces it and starts the delay again. The view of a variable returns the value that
+/// has an effect now. Its `pending_*` view returns the last value set, and the time from which it has an effect.
 #[aztec]
 pub contract ZkPassportCredentials {
-    use crate::{credential_note::CredentialNote, identity_claim::claim_identity, policy::Policy, service::Service};
+    use crate::{
+        credential_note::CredentialNote,
+        events::{
+            AdminUpdated, DomainUpdated, PausedStatusChanged, PolicyCreated, PolicyEvaluatorUpdated, PolicyRetired,
+        },
+        identity_claim::claim_identity,
+        policy::{
+            compute_policy_id, METADATA_URL_WORDS, Policy, policy_scope as compute_policy_scope, policy_scope_hash,
+            PolicyConfig, PolicyStatus, PolicyTerms,
+        },
+        read::{credential_options, read_credential, read_held_at_inclusion},
+    };
     use aztec::{
+        context::calls::{PrivateStaticCall, PublicStaticCall},
+        keys::getters::get_public_keys,
         macros::{functions::{external, initializer, internal, view}, storage::storage},
         messages::delivery::MessageDelivery,
         note::{
@@ -21,188 +41,370 @@ pub contract ZkPassportCredentials {
             note_interface::NoteProperties,
             note_viewer_options::NoteViewerOptions,
         },
-        protocol::address::AztecAddress,
-        state_vars::{Map, Owned, PrivateSet, PublicImmutable, PublicMutable},
+        protocol::{abis::function_selector::FunctionSelector, address::AztecAddress, traits::ToField},
+        state_vars::{DelayedPublicMutable, Map, Owned, PrivateSet, PublicImmutable, PublicMutable},
         utils::comparison::Comparator,
     };
-    use zkpassport_aztec_verifier::{
-        commitments::nationality_exclusion_commitment_sorted,
-        constants::{NULLIFIER_TYPE_SALTED, VERIFICATION_METHOD_ICAO_CHIP},
-        query::Query,
-        verify::{registry_or, scope_hash, ServiceConfig, VerifiedProof, verify_zkpassport_proof_with_registry},
+    use zkpassport_policy_evaluator_interface::{
+        CompiledRequirements, PolicyEvaluationResult, PROOF_KIND_DEVICE_ATTESTED, PROOF_KIND_GOVERNMENT_SIGNED,
+        REQUIREMENTS_WORDS,
     };
 
-    /// The scope of every proof. With the domain and the salted identifier, it gives a passport one identifier in this
-    /// contract.
-    global SCOPE: Field = scope_hash("verified-portal");
-
-    /// The upper limit of a policy's `duration`: 10 years, in seconds.
+    /// The upper limit of a policy's `credential_duration`: 10 years, in seconds.
     pub global MAX_CREDENTIAL_DURATION: u64 = 10 * 365 * 86400;
 
-    /// The largest number of excluded countries in a policy.
-    pub global MAX_EXCLUDED_COUNTRIES: u32 = 16;
+    /// The time until a change has an effect in private functions: one day, the longest life of a transaction.
+    pub global CHANGE_DELAY: u64 = 86400;
 
     #[storage]
     struct Storage<Context> {
-        /// The only address that can call `create_policy`.
-        admin: PublicImmutable<AztecAddress, Context>,
-        service: PublicImmutable<Service, Context>,
-        /// The id of the next policy.
-        policy_count: PublicMutable<u32, Context>,
-        policies: Map<u32, PublicImmutable<Policy, Context>, Context>,
-        /// Read by `assert_valid_until`, never nullified.
+        admin: PublicMutable<AztecAddress, Context>,
+        /// The evaluator that each new policy gets.
+        policy_evaluator: PublicMutable<AztecAddress, Context>,
+        paused: DelayedPublicMutable<bool, CHANGE_DELAY, Context>,
+        domain_version: DelayedPublicMutable<u32, CHANGE_DELAY, Context>,
+        /// The domain of each version.
+        domains: Map<u32, PublicImmutable<Field, Context>, Context>,
+        policies: Map<u128, PublicImmutable<PolicyConfig, Context>, Context>,
+        status: Map<u128, DelayedPublicMutable<PolicyStatus, CHANGE_DELAY, Context>, Context>,
+        /// The terms of each version of a policy.
+        terms: Map<u128, Map<u32, PublicImmutable<PolicyTerms, Context>, Context>, Context>,
+        /// The requirements that `terms` holds in their compiled form, for wallets.
+        requirements: Map<u128, Map<u32, PublicImmutable<[u128; REQUIREMENTS_WORDS], Context>, Context>, Context>,
+        metadata_url: Map<u128, PublicMutable<[Field; METADATA_URL_WORDS], Context>, Context>,
         credentials: Owned<PrivateSet<CredentialNote, Context>, Context>,
-        /// The excluded countries of each policy, for wallets. Private functions read the commitment in the policy.
-        excluded_nationalities: Map<u32, PublicImmutable<[u32; MAX_EXCLUDED_COUNTRIES], Context>, Context>,
     }
 
-    /// `domain` is the `scope_hash` of the hostname that the wallet's zkPassport requests come from. With `dev_mode`,
-    /// `issue` also accepts proofs of zkPassport's mock documents. `issue` checks proofs against `local_registry` in TXE
-    /// and on a local network, and against zkPassport's registry on the Aztec testnet and mainnet. Nothing changes them.
+    /// `domain` is the hash of the hostname that the wallet's zkPassport requests come from, as a proof carries it.
     #[external("public")]
     #[initializer]
-    fn constructor(admin: AztecAddress, domain: Field, dev_mode: bool, local_registry: AztecAddress) {
-        self.storage.admin.initialize(admin);
-        self.storage.service.initialize(Service { domain, dev_mode, local_registry });
+    fn constructor(domain: Field, admin: AztecAddress, policy_evaluator: AztecAddress) {
+        assert(domain != 0, "zero domain");
+        assert(!admin.is_zero(), "zero address");
+        assert(!policy_evaluator.is_zero(), "zero address");
+        self.storage.domains.at(0).initialize(domain);
+        self.storage.admin.write(admin);
+        self.storage.policy_evaluator.write(policy_evaluator);
     }
 
-    /// Adds policy `policy_id`, which must be the next id. Thus a second send of the same call fails. Nothing changes
-    /// or removes a policy.
+    /// Creates a policy that the caller owns, under `compute_policy_id(caller, salt)`, and returns the id. It fails for
+    /// an id in use, thus a second send of the same call fails.
     ///
-    /// `excluded` holds ISO alpha-3 country codes as 24-bit numbers, `(b0 << 16) | (b1 << 8) | b2`: strictly
-    /// ascending, with zeros after the last code. It holds at least one code.
+    /// The policy keeps the current evaluator, which must accept `requirements`. See `PolicyConfig` and `PolicyTerms`
+    /// for the other arguments.
     #[external("public")]
     fn create_policy(
-        policy_id: u32,
-        duration: u64,
+        salt: u128,
+        requirements: [u128; REQUIREMENTS_WORDS],
+        credential_duration: u64,
+        metadata_url: [Field; METADATA_URL_WORDS],
         enforce_uniqueness: bool,
         binding_period: u64,
-        identity_namespace: Field,
-        excluded: [u32; MAX_EXCLUDED_COUNTRIES],
-    ) {
-        assert(self.msg_sender() == self.storage.admin.read(), "caller is not the admin");
-        assert(duration != 0, "duration is zero");
-        assert(duration <= MAX_CREDENTIAL_DURATION, "duration above the maximum");
-        // A policy without the rule of one account per passport has no binding period and no namespace.
+        owner_issuable: bool,
+        owner_bannable: bool,
+        owner_editable: bool,
+    ) -> u128 {
+        assert(!self.storage.paused.get_scheduled_value().0, "paused");
         assert(enforce_uniqueness | (binding_period == 0), "binding period without the one-account rule");
-        assert(enforce_uniqueness | (identity_namespace == 0), "namespace without the one-account rule");
-        // A credential lasts at most one binding period, so at most two accounts hold a live credential for one
-        // passport.
-        assert((binding_period == 0) | (duration <= binding_period), "duration above the binding period");
 
-        // Fails unless the list has the form above and each code is three letters A to Z.
-        let nationality_exclusion = nationality_exclusion_commitment_sorted(excluded);
-
-        let id = self.storage.policy_count.read();
-        assert(policy_id == id, "policy id is not the next id");
-        self.storage.policies.at(id).initialize(
-            Policy { duration, enforce_uniqueness, binding_period, identity_namespace, nationality_exclusion },
+        let owner = self.msg_sender();
+        let policy_id = compute_policy_id(owner, salt);
+        assert(policy_id != 0, "zero policy id");
+        self.storage.policies.at(policy_id).initialize(
+            PolicyConfig {
+                owner,
+                scope: policy_scope_hash(policy_id),
+                enforce_uniqueness,
+                binding_period,
+                owner_issuable,
+                owner_bannable,
+                owner_editable,
+            },
         );
-        self.storage.excluded_nationalities.at(id).initialize(excluded);
-        self.storage.policy_count.write(id + 1);
+        self.storage.metadata_url.at(policy_id).write(metadata_url);
+        self.internal._write_terms(
+            policy_id,
+            0,
+            self.storage.policy_evaluator.read(),
+            requirements,
+            credential_duration,
+            binding_period,
+        );
+        self.emit(PolicyCreated { policy_id, owner });
+        policy_id
     }
 
-    /// Issues a credential for `policy_id` to `user`: checks the zkPassport proof, applies the rule of one account
-    /// per passport, and stores the credential.
+    #[internal("public")]
+    fn _write_terms(
+        policy_id: u128,
+        version: u32,
+        evaluator: AztecAddress,
+        requirements: [u128; REQUIREMENTS_WORDS],
+        credential_duration: u64,
+        binding_period: u64,
+    ) {
+        assert(credential_duration != 0, "duration is zero");
+        assert(credential_duration <= MAX_CREDENTIAL_DURATION, "duration above the maximum");
+        // A credential lasts at most one binding period, so at most two accounts hold a live credential for one
+        // passport.
+        assert((binding_period == 0) | (credential_duration <= binding_period), "duration above the binding period");
+
+        let compiled = self.view(PublicStaticCall::<_, _, CompiledRequirements>::new(
+            evaluator,
+            comptime { FunctionSelector::from_signature("validate_requirements([u128;32])") },
+            "validate_requirements",
+            requirements.map(|word: u128| word as Field),
+        ));
+        self.storage.terms.at(policy_id).at(version).initialize(PolicyTerms { evaluator, compiled, credential_duration });
+        self.storage.requirements.at(policy_id).at(version).initialize(requirements);
+    }
+
+    /// Stops the issuance of credentials for a policy, for good. A credential that an account holds stays valid.
+    #[external("public")]
+    fn retire(policy_id: u128) {
+        assert(self.msg_sender() == self.storage.policies.at(policy_id).read().owner, "caller is not the policy owner");
+        let (mut status, _) = self.storage.status.at(policy_id).get_scheduled_value();
+        // A second call would start the delay again.
+        assert(status.retired_at == 0, "policy retired");
+        status.retired_at = self.context.timestamp();
+        self.storage.status.at(policy_id).schedule_value_change(status);
+        self.emit(PolicyRetired { policy_id });
+    }
+
+    /// Stops the issuance of credentials and the creation of policies. A credential that an account holds stays valid.
+    #[external("public")]
+    fn pause() {
+        self.internal._set_paused(true);
+    }
+
+    #[external("public")]
+    fn unpause() {
+        self.internal._set_paused(false);
+    }
+
+    #[internal("public")]
+    fn _set_paused(paused: bool) {
+        self.internal._assert_admin();
+        // A second call would start the delay again.
+        assert(self.storage.paused.get_scheduled_value().0 != paused, "paused status does not change");
+        self.storage.paused.schedule_value_change(paused);
+        self.emit(PausedStatusChanged { paused });
+    }
+
+    #[external("public")]
+    fn transfer_admin(new_admin: AztecAddress) {
+        self.internal._assert_admin();
+        assert(!new_admin.is_zero(), "zero address");
+        self.emit(AdminUpdated { old_admin: self.storage.admin.read(), new_admin });
+        self.storage.admin.write(new_admin);
+    }
+
+    /// Sets the evaluator of the policies that are created from now on.
+    #[external("public")]
+    fn set_policy_evaluator(new_evaluator: AztecAddress) {
+        self.internal._assert_admin();
+        assert(!new_evaluator.is_zero(), "zero address");
+        self.emit(PolicyEvaluatorUpdated { old_evaluator: self.storage.policy_evaluator.read(), new_evaluator });
+        self.storage.policy_evaluator.write(new_evaluator);
+    }
+
+    /// Changes the domain that the proofs of each policy must have. A passport has another identifier in each domain,
+    /// so a passport that an account claimed can then go to another account.
+    #[external("public")]
+    fn set_domain(new_domain: Field) {
+        self.internal._assert_admin();
+        assert(new_domain != 0, "zero domain");
+        let (version, _) = self.storage.domain_version.get_scheduled_value();
+        self.emit(DomainUpdated { old_domain: self.storage.domains.at(version).read(), new_domain });
+        self.storage.domains.at(version + 1).initialize(new_domain);
+        self.storage.domain_version.schedule_value_change(version + 1);
+    }
+
+    #[internal("public")]
+    fn _assert_admin() {
+        assert(self.msg_sender() == self.storage.admin.read(), "caller is not the admin");
+    }
+
+    /// Issues a credential for `policy_id` to `user`, against a proof that the evaluator of the policy accepts.
+    /// `proof_kind` is `PROOF_KIND_GOVERNMENT_SIGNED` or `PROOF_KIND_DEVICE_ATTESTED`. The wallet stores the proof in
+    /// capsules of the evaluator, under `user`.
     ///
-    /// The caller is not checked and no authwit is read. The proof is bound to `user`, and under the rule of one
-    /// account per passport the claim needs the nullifier key of `user`.
+    /// Any account or contract can send the call, but only a PXE that has the keys of `user` can prove it. Thus nobody
+    /// else can use a proof again to restore a credential that `user` renounced.
     #[external("private")]
-    fn issue(user: AztecAddress, policy_id: u32) {
+    fn issue(user: AztecAddress, policy_id: u128, proof_kind: u8) {
+        assert(!user.is_zero(), "zero address");
+        assert(!self.storage.paused.get_current_value(), "paused");
         // Fails for a policy id that has no policy.
         let policy = self.storage.policies.at(policy_id).read();
-        let verified = self.internal._verify(user, policy.nationality_exclusion);
+        let status = self.storage.status.at(policy_id).get_current_value();
+        assert(status.retired_at == 0, "policy retired");
+        let terms = self.storage.terms.at(policy_id).at(status.terms_version).read();
+        let domain = self.storage.domains.at(self.storage.domain_version.get_current_value()).read();
+        // The kernel proves that the PXE has this key, also for a policy without the one-account rule.
+        let nhk_app = self.context.request_nhk_app(get_public_keys(user).npk_m_hash);
+
+        assert(
+            (proof_kind == PROOF_KIND_GOVERNMENT_SIGNED) | (proof_kind == PROOF_KIND_DEVICE_ATTESTED),
+            "unknown proof kind",
+        );
+        let selector = terms.compiled.selectors[proof_kind as u32 - 1];
+        assert(selector != 0, "proof kind not accepted by the policy");
+        let result = self.view(PrivateStaticCall::<_, _, PolicyEvaluationResult>::new(
+            terms.evaluator,
+            FunctionSelector::from_u32(selector),
+            "evaluate",
+            [user.to_field(), domain, policy.scope].concat(terms.compiled.checks).concat([
+                policy.enforce_uniqueness as Field,
+            ]),
+        ));
 
         // A credential counts from the earlier of the proof's date and the anchor block's time. Thus a credential
-        // never lasts past the proof's date plus the duration. The library accepts a proof dated at most one hour
-        // ahead of the anchor block. Such a proof, sent again after a later anchor block, gets a later expiry, up to
-        // that limit.
+        // never lasts past the proof's date plus the duration.
         let anchor_time = self.context.get_anchor_block_header().timestamp();
-        let issued_at = std::cmp::min(verified.current_date, anchor_time);
-        let expiry = issued_at + policy.duration;
-        assert(expiry > anchor_time, "credential expired");
+        let issued_at = std::cmp::min(result.proof_date, anchor_time);
+        let held_until = issued_at + terms.credential_duration;
+        assert(held_until > anchor_time, "credential expired");
 
         if policy.enforce_uniqueness {
-            // A passport stays with one account until the binding period of the claim ends. Periods are fixed
-            // windows counted from the Unix epoch. A binding period of 0 never ends: each issuance has period
-            // index 0.
+            assert(result.nullifier != 0, "missing nullifier");
             let period_index = if policy.binding_period == 0 {
                 0
             } else {
-                (issued_at / policy.binding_period) as Field
+                issued_at / policy.binding_period
             };
-            // The length of the period is a component because a period index means a different time under each
-            // length.
+            // The length of the period is fixed for a policy, so the index names one period.
             claim_identity(
                 self.context,
-                [policy.identity_namespace, policy.binding_period as Field, period_index],
-                verified.unique_identifier,
+                [policy_id as Field, policy.binding_period as Field, period_index as Field],
+                result.nullifier,
                 user,
+                nhk_app,
             );
         }
 
-        self.storage.credentials.at(user).insert(CredentialNote { policy_id, expiry }).deliver(
+        self.storage.credentials.at(user).insert(CredentialNote { policy_id, held_until }).deliver(
             MessageDelivery::onchain_unconstrained(),
         );
     }
 
-    /// The one proof shape. Each policy has the same checks: sanctions, a strict face match, and a nationality that
-    /// is not in the excluded countries of the policy. The query binds the proof to `user`, and the library adds the
-    /// bind to the network. The capsules are read under `user`.
+    /// Nullifies the caller's credentials for `policy_id`, at most 16 in one call. Fails when the caller has none.
     ///
-    /// Only chip-read documents are accepted, because an Aadhaar carries no nationality to exclude.
-    #[internal("private")]
-    fn _verify(user: AztecAddress, nationality_exclusion: Field) -> VerifiedProof {
-        let service = self.storage.service.read();
-        let mut config = ServiceConfig::from_domain_hash(service.domain)
-            .unique_identifier_type(NULLIFIER_TYPE_SALTED)
-            .allow_method(VERIFICATION_METHOD_ICAO_CHIP);
-        config.scope = SCOPE;
-        config.dev_mode = service.dev_mode;
-
-        let query = Query::new().sanctions().strict_face_match().nationality_out_commitment(nationality_exclusion);
-        let registry = registry_or(self.context, service.local_registry);
-        verify_zkpassport_proof_with_registry(
-            self.context,
-            registry,
-            user,
-            config,
-            query.bind_user_address(user),
-        )
+    /// It is a tool for the caller, and no proof for others: the PXE selects the notes, so others cannot tell if some
+    /// are left. A transaction with an older anchor block can use a credential for at most one more day.
+    #[external("private")]
+    fn renounce(policy_id: u128) {
+        let options = NoteGetterOptions::new().select(CredentialNote::properties().policy_id, Comparator.EQ, policy_id);
+        let renounced = self.storage.credentials.at(self.msg_sender()).pop_notes(options);
+        assert(renounced.len() != 0, "nothing to renounce");
     }
 
-    /// Fails unless `user` holds a credential for `policy_id` that is valid through `deadline`.
+    /// Fails unless `account` holds a credential for `policy_id` when the transaction is included in a block. Thus the
+    /// transaction expires with the credential, which others can see when the credential has less than a day left.
     ///
-    /// Apps call this function statically, by address and selector. The note is read, not nullified.
+    /// Apps call the reads statically, by address and selector. Only a PXE that has the keys of `account` can prove
+    /// them.
     #[external("private")]
     #[view]
-    fn assert_valid_until(user: AztecAddress, policy_id: u32, deadline: u64) {
-        // `get_notes` constrains each note that it returns against the two selects.
-        let options = NoteGetterOptions::new()
-            .select(CredentialNote::properties().policy_id, Comparator.EQ, policy_id)
-            .select(CredentialNote::properties().expiry, Comparator.GTE, deadline)
-            .set_limit(1);
-        assert(self.storage.credentials.at(user).get_notes(options).len() == 1, "no credential through the deadline");
+    fn assert_held(account: AztecAddress, policy_id: u128) {
+        read_held_at_inclusion(
+            self.context,
+            self.storage.credentials.at(account),
+            policy_id,
+        );
     }
 
-    /// Returns the latest expiry of the credentials that `owner` holds for `policy_id`, or 0 when it holds none.
+    /// Fails unless `account` holds a credential for `policy_id` through `deadline`.
+    #[external("private")]
+    #[view]
+    fn assert_held_until(account: AztecAddress, policy_id: u128, deadline: u64) {
+        let options = credential_options(policy_id, deadline);
+        let _ = read_credential(self.context, self.storage.credentials.at(account), options);
+    }
+
+    /// Returns the time until which `account` holds a credential for `policy_id`, or 0 when it has none.
     #[external("utility")]
-    unconstrained fn valid_until(owner: AztecAddress, policy_id: u32) -> u64 {
+    unconstrained fn held_until(account: AztecAddress, policy_id: u128) -> u64 {
         let options = NoteViewerOptions::new()
             .select(CredentialNote::properties().policy_id, Comparator.EQ, policy_id)
-            .sort(CredentialNote::properties().expiry, SortOrder.DESC)
+            .sort(CredentialNote::properties().held_until, SortOrder.DESC)
             .set_limit(1);
-        let notes = self.storage.credentials.at(owner).view_notes(options);
+        let notes = self.storage.credentials.at(account).view_notes(options);
         if notes.len() == 0 {
             0
         } else {
-            notes.get(0).expiry
+            notes.get(0).held_until
         }
     }
 
-    /// Returns the countries that a proof for `policy_id` must exclude, in the form `create_policy` takes.
-    #[external("utility")]
-    unconstrained fn get_excluded_nationalities(policy_id: u32) -> [u32; MAX_EXCLUDED_COUNTRIES] {
-        self.storage.excluded_nationalities.at(policy_id).read()
+    /// Fails for an id that has no policy.
+    #[external("public")]
+    #[view]
+    fn get_policy(policy_id: u128) -> pub Policy {
+        let config = self.storage.policies.at(policy_id).read();
+        let status = self.storage.status.at(policy_id).get_current_value();
+        Policy { config, status, terms: self.storage.terms.at(policy_id).at(status.terms_version).read() }
+    }
+
+    #[external("public")]
+    #[view]
+    fn pending_status(policy_id: u128) -> pub (PolicyStatus, u64) {
+        self.storage.status.at(policy_id).get_scheduled_value()
+    }
+
+    /// Returns the requirements of `version` of the terms, which a proof request needs.
+    #[external("public")]
+    #[view]
+    fn get_requirements(policy_id: u128, version: u32) -> pub [u128; REQUIREMENTS_WORDS] {
+        self.storage.requirements.at(policy_id).at(version).read()
+    }
+
+    #[external("public")]
+    #[view]
+    fn uri(policy_id: u128) -> pub [Field; METADATA_URL_WORDS] {
+        self.storage.metadata_url.at(policy_id).read()
+    }
+
+    #[external("public")]
+    #[view]
+    fn policy_scope(policy_id: u128) -> pub str<66> {
+        compute_policy_scope(policy_id)
+    }
+
+    #[external("public")]
+    #[view]
+    fn admin() -> pub AztecAddress {
+        self.storage.admin.read()
+    }
+
+    #[external("public")]
+    #[view]
+    fn policy_evaluator() -> pub AztecAddress {
+        self.storage.policy_evaluator.read()
+    }
+
+    #[external("public")]
+    #[view]
+    fn paused() -> pub bool {
+        self.storage.paused.get_current_value()
+    }
+
+    #[external("public")]
+    #[view]
+    fn pending_paused() -> pub (bool, u64) {
+        self.storage.paused.get_scheduled_value()
+    }
+
+    #[external("public")]
+    #[view]
+    fn domain() -> pub Field {
+        self.storage.domains.at(self.storage.domain_version.get_current_value()).read()
+    }
+
+    #[external("public")]
+    #[view]
+    fn pending_domain() -> pub (Field, u64) {
+        let (version, since) = self.storage.domain_version.get_scheduled_value();
+        (self.storage.domains.at(version).read(), since)
     }
 }

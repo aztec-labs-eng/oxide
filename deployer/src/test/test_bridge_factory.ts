@@ -92,22 +92,27 @@ test('a bridge factory seed may give the providers, the policies and the tiers o
     ...verification,
     providers: [{ ...provider, policies: [{ ...first, ...change }] }],
   });
+  const requirements = (change: Record<string, unknown>) => policy({ requirements: { ...first!.requirements, ...change } });
+  // AAA, AAB and so on.
+  const countries = (count: number) =>
+    Array.from({ length: count }, (_, i) => `A${String.fromCharCode(65 + i / 26, 65 + (i % 26))}`);
   const service = (change: Record<string, unknown>) => ({
     ...verification,
     providers: [{ ...provider, service: { ...provider!.service, ...change } }],
   });
   const tiers = (value: unknown) => ({ ...verification, tiers: value });
   for (const [value, error] of [
-    [policy({ excludedCountries: [] }), /excludedCountries must be 1 to 16/],
-    [policy({ excludedCountries: ['RUS', 'PRK'] }), /excludedCountries must be 1 to 16/],
-    [policy({ excludedCountries: ['prk'] }), /excludedCountries must be 1 to 16/],
-    [
-      policy({ excludedCountries: Array.from({ length: 17 }, (_, i) => `A${String.fromCharCode(65 + i)}A`) }),
-      /1 to 16/,
-    ],
+    [requirements({ excludedCountries: ['RUS', 'PRK'] }), /excludedCountries must be ISO alpha-3 codes in ascending order/],
+    [requirements({ includedCountries: ['deu'] }), /includedCountries must be ISO alpha-3 codes in ascending order/],
+    [requirements({ includedCountries: ['DEU'], excludedCountries: countries(155) }), /at most 155 countries/],
+    [requirements({ minimumAge: 100 }), /minimumAge must be 0 to 99/],
+    [requirements({ sanctions: 'loose' }), /sanctions must be none, normal, strict/],
+    [requirements({ faceMatch: true }), /faceMatch must be none, regular, strict/],
+    [requirements({ methods: ['camera'] }), /methods must be chip, aadhaar/],
+    [policy({ salt: (2n ** 128n).toString() }), /salt is out of range/],
+    [{ ...verification, providers: [{ ...provider, policies: [first, first] }] }, /two policies with one salt/],
     [policy({ duration: (2n ** 64n).toString() }), /duration is out of range/],
     [policy({ bindingPeriod: (2n ** 64n).toString() }), /bindingPeriod is out of range/],
-    [policy({ identityNamespace: Fr.MODULUS.toString() }), /identityNamespace is out of range/],
     [policy({ enforceUniqueness: 'true' }), /invalid verification.providers\[0\].policies\[0\].enforceUniqueness/],
     [policy({ extra: '1' }), /verification.providers\[0\].policies\[0\] must contain/],
     [service({ domain: 'https://zk.money' }), /invalid verification.providers\[0\].service.domain/],

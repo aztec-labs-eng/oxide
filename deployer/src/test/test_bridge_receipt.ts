@@ -597,10 +597,10 @@ test('a bridge factory revision adds policies and tiers to its L2 contracts, and
     publishFactory(verifiedFactoryFacts(receipt, hostRef, seed, verification, commit), commit);
   const recorded = verifiedFactory.record.verification;
   const [provider] = recorded.providers;
-  const policy = { ...provider!.policies[0]!, excludedCountries: ['IRN', 'PRK'] };
+  const policy = { ...provider!.policies[0]!, salt: '2' };
   const grown = {
     ...recorded,
-    providers: [{ ...provider, policies: [...provider!.policies, policy] }],
+    providers: [{ ...provider, policies: [...provider!.policies, policy], policyIds: ['11', '12'] }],
     tiers: [...recorded.tiers, { provider: 0, policy: 1 }],
   };
   const first = publishWith(recorded, 'a'.repeat(40));
@@ -612,7 +612,7 @@ test('a bridge factory revision adds policies and tiers to its L2 contracts, and
   assert.equal(after!.anchorSha256, before!.anchorSha256);
   assert.deepEqual(after!.verification, grown);
   // A revision that changes a recorded policy cannot publish.
-  const changed = publishWith({ ...grown, providers: [{ ...provider, policies: [policy, policy] }] }, 'd'.repeat(40));
+  const changed = publishWith({ ...grown, providers: [{ ...grown.providers[0], policies: [policy, provider!.policies[0]!] }] }, 'd'.repeat(40));
   assert.notEqual(changed.status, 0);
   assert.match(changed.stderr, /the policies of provider 0 do not start with the recorded policies; policies only grow/);
 });

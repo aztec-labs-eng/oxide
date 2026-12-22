@@ -1,5 +1,3 @@
-import { Fr } from '@aztec-labs/aztec.js/fields';
-
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -9,11 +7,11 @@ import { environmentName } from '../lib/environment.js';
 import { sha256 } from '../lib/s3_catalog_store.js';
 import { seedName } from '../lib/seed_name.js';
 import { parseUnitId } from '../lib/unit_id.js';
+import { maxCountries } from './credentials_policy.js';
 
 const decimal = /^(0|[1-9][0-9]*)$/;
 
-// The proofs that a ZkPassportCredentials contract accepts. Its constructor takes them, so they are fixed for the
-// contract.
+// The proofs that a provider accepts. The constructors of its contracts take them, so they are fixed for the provider.
 export type VerificationService = {
   // The hostname that the wallet's zkPassport requests come from, in lowercase, such as zk.money.
   domain: string;
@@ -21,28 +19,39 @@ export type VerificationService = {
   devMode: boolean;
 };
 
-// One policy of a ZkPassportCredentials contract: what a user needs for a credential.
+// What a proof must show for a credential. `methods` empty means each document that its issuer signed.
+export type PolicyRequirements = {
+  // 0 for no check.
+  minimumAge: number;
+  sanctions: 'none' | 'normal' | 'strict';
+  faceMatch: 'none' | 'regular' | 'strict';
+  methods: ('chip' | 'aadhaar')[];
+  // ISO alpha-3 codes in ascending order. An empty list is no check.
+  includedCountries: string[];
+  excludedCountries: string[];
+};
+
+// One policy of a ZkPassportCredentials contract. Its owner has no powers over it, except to retire it.
 export type VerificationPolicy = {
+  // With the L2 deployer account, it gives the ID of the policy.
+  salt: string;
+  requirements: PolicyRequirements;
   // How long a credential lasts, in seconds.
   duration: string;
   // The rule of one account per passport.
   enforceUniqueness: boolean;
   // How long a passport stays with one account, in seconds. 0 never ends.
   bindingPeriod: string;
-  // Policies that share the namespace and the binding period share the rule of one account per passport.
-  identityNamespace: string;
-  // ISO alpha-3 codes of the countries whose passports get no credential, in ascending order.
-  excludedCountries: string[];
 };
 
-// One ZkPassportCredentials contract and its policies. The ID of a policy is its index in the list.
+// One ZkPassportCredentials contract, with the ZkPassportPolicyEvaluator that checks its proofs, and its policies.
 export type VerificationProvider = { service: VerificationService; policies: VerificationPolicy[] };
 
 // One tier of the DepositAuth: the holders of policy `policy` of provider `provider`, by their indices.
 export type VerificationTier = { provider: number; policy: number };
 
-// The L2 contracts of a bridge factory: one ZkPassportCredentials contract for each provider, and one DepositAuth whose
-// tiers name the policies. The ID of a tier is its index in the list. Each list only grows, and an entry does not
+// The L2 contracts of a bridge factory: the two contracts of each provider, and one DepositAuth whose tiers name the
+// policies. The ID of a tier is its index in the list. Each list only grows, and an entry does not
 // change: the L2 contracts cannot change or remove a policy or a tier. Each Portal of the factory names the
 // DepositAuth, unless the seed of its bridge sets `"depositAuth": "none"`.
 export type VerificationSeed = { providers: VerificationProvider[]; tiers: VerificationTier[] };
@@ -88,30 +97,60 @@ function parseService(value: unknown, name: string): VerificationService {
   return { domain: stringField(service.domain, `${name}.domain`, hostname), devMode: service.devMode };
 }
 
-// A policy in the types that create_policy takes. create_policy checks the rules of a policy.
-function parsePolicy(value: unknown, name: string): VerificationPolicy {
-  const policy = exactRecord(value, name, [
-    'duration',
-    'enforceUniqueness',
-    'bindingPeriod',
-    'identityNamespace',
+function countryList(value: unknown, name: string): string[] {
+  requireValue(
+    Array.isArray(value) &&
+      value.every((code, index) => /^[A-Z]{3}$/.test(String(code)) && (index === 0 || value[index - 1] < code)),
+    `${name} must be ISO alpha-3 codes in ascending order`,
+  );
+  return value as string[];
+}
+
+function oneOf<T extends string>(value: unknown, name: string, values: readonly T[]): T {
+  requireValue(values.includes(value as T), `${name} must be ${values.join(', ')}`);
+  return value as T;
+}
+
+function parseRequirements(value: unknown, name: string): PolicyRequirements {
+  const r = exactRecord(value, name, [
+    'minimumAge',
+    'sanctions',
+    'faceMatch',
+    'methods',
+    'includedCountries',
     'excludedCountries',
   ]);
-  requireValue(typeof policy.enforceUniqueness === 'boolean', `invalid ${name}.enforceUniqueness`);
-  const countries = policy.excludedCountries;
+  const { minimumAge, methods } = r;
   requireValue(
-    Array.isArray(countries) &&
-      countries.length > 0 &&
-      countries.length <= 16 &&
-      countries.every((code, index) => /^[A-Z]{3}$/.test(String(code)) && (index === 0 || countries[index - 1] < code)),
-    `${name}.excludedCountries must be 1 to 16 ISO alpha-3 codes in ascending order`,
+    Number.isSafeInteger(minimumAge) && (minimumAge as number) >= 0 && (minimumAge as number) <= 99,
+    `${name}.minimumAge must be 0 to 99`,
   );
+  requireValue(Array.isArray(methods), `${name}.methods must be a list`);
+  const requirements = {
+    minimumAge: minimumAge as number,
+    sanctions: oneOf(r.sanctions, `${name}.sanctions`, ['none', 'normal', 'strict']),
+    faceMatch: oneOf(r.faceMatch, `${name}.faceMatch`, ['none', 'regular', 'strict']),
+    methods: (methods as unknown[]).map(method => oneOf<PolicyRequirements['methods'][number]>(method, `${name}.methods`, ['chip', 'aadhaar'])),
+    includedCountries: countryList(r.includedCountries, `${name}.includedCountries`),
+    excludedCountries: countryList(r.excludedCountries, `${name}.excludedCountries`),
+  };
+  requireValue(
+    requirements.includedCountries.length + requirements.excludedCountries.length <= maxCountries,
+    `${name} must have at most ${maxCountries} countries`,
+  );
+  return requirements;
+}
+
+// A policy in the types that create_policy takes. create_policy checks the rules of a policy.
+function parsePolicy(value: unknown, name: string): VerificationPolicy {
+  const policy = exactRecord(value, name, ['salt', 'requirements', 'duration', 'enforceUniqueness', 'bindingPeriod']);
+  requireValue(typeof policy.enforceUniqueness === 'boolean', `invalid ${name}.enforceUniqueness`);
   return {
+    salt: boundedDecimal(policy.salt, `${name}.salt`, 2n ** 128n, false),
+    requirements: parseRequirements(policy.requirements, `${name}.requirements`),
     duration: boundedDecimal(policy.duration, `${name}.duration`, u64, false),
     enforceUniqueness: policy.enforceUniqueness,
     bindingPeriod: boundedDecimal(policy.bindingPeriod, `${name}.bindingPeriod`, u64, false),
-    identityNamespace: boundedDecimal(policy.identityNamespace, `${name}.identityNamespace`, Fr.MODULUS, false),
-    excludedCountries: countries as string[],
   };
 }
 
@@ -133,12 +172,14 @@ export function parseVerificationSeed(value: unknown, name = 'verification'): Ve
   const verification = exactRecord(value, name, ['providers', 'tiers']);
   const providers = nonemptyList(verification.providers, `${name}.providers`).map((item, index) => {
     const provider = exactRecord(item, `${name}.providers[${index}]`, ['service', 'policies']);
-    return {
-      service: parseService(provider.service, `${name}.providers[${index}].service`),
-      policies: nonemptyList(provider.policies, `${name}.providers[${index}].policies`).map((policy, id) =>
-        parsePolicy(policy, `${name}.providers[${index}].policies[${id}]`),
-      ),
-    };
+    const policies = nonemptyList(provider.policies, `${name}.providers[${index}].policies`).map((policy, id) =>
+      parsePolicy(policy, `${name}.providers[${index}].policies[${id}]`),
+    );
+    requireValue(
+      new Set(policies.map(policy => policy.salt)).size === policies.length,
+      `${name}.providers[${index}] has two policies with one salt`,
+    );
+    return { service: parseService(provider.service, `${name}.providers[${index}].service`), policies };
   });
   return {
     providers,

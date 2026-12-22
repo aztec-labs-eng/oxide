@@ -412,11 +412,18 @@ export const verificationSeed: VerificationSeed = {
       service: { domain: 'wallet.example.zk.money', devMode: true },
       policies: [
         {
+          salt: '1',
+          requirements: {
+            minimumAge: 0,
+            sanctions: 'strict',
+            faceMatch: 'strict',
+            methods: ['chip'],
+            includedCountries: [],
+            excludedCountries: ['PRK'],
+          },
           duration: '2592000',
           enforceUniqueness: true,
           bindingPeriod: '2592000',
-          identityNamespace: '1',
-          excludedCountries: ['PRK'],
         },
       ],
     },
@@ -432,7 +439,14 @@ export const verifiedFactory = {
     verification: {
       owner: hex('1', 64),
       depositAuth: l2Contract('d'),
-      providers: [{ credentials: l2Contract('c'), ...verificationSeed.providers[0]! }],
+      providers: [
+        {
+          evaluator: l2Contract('b'),
+          credentials: l2Contract('c'),
+          ...verificationSeed.providers[0]!,
+          policyIds: ['11'],
+        },
+      ],
       tiers: verificationSeed.tiers,
     },
   },

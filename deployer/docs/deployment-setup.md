@@ -47,10 +47,19 @@ $EDITOR bfc-<name>.json
   }
   // Optional: the L2 contracts for verified deposits. Each list only grows: an entry is fixed at its index.
   // "verification": {
-  //   "providers": [{                     one ZkPassportCredentials contract for each provider
+  //   "providers": [{                     one credentials contract and one evaluator for each provider
   //     "service": { "domain": "<wallet hostname>", "devMode": false },
-  //     "policies": [{ "duration": "…", "enforceUniqueness": true, "bindingPeriod": "…",
-  //                    "identityNamespace": "…", "excludedCountries": ["…"] }]
+  //     "policies": [{
+  //       "salt": "1",                    another salt for each policy of the provider
+  //       "requirements": {
+  //         "minimumAge": 0,              0 for no check, at most 99
+  //         "sanctions": "strict",        "none", "normal" or "strict"
+  //         "faceMatch": "strict",        "none", "regular" or "strict"
+  //         "methods": ["chip"],          "chip", "aadhaar"; empty for each document that its issuer signed
+  //         "includedCountries": [], "excludedCountries": ["…"]   ISO alpha-3 codes in ascending order
+  //       },
+  //       "duration": "…", "enforceUniqueness": true, "bindingPeriod": "…"   in seconds
+  //     }]
   //   }],
   //   "tiers": [{ "provider": 0, "policy": 0 }]   the tiers of the DepositAuth contract
   // }
@@ -59,7 +68,7 @@ $EDITOR bfc-<name>.json
 
 The owner of the PortalFactory is the environment's Portal owner (`PORTAL_OWNER`). Only that key can deploy a Portal through the factory.
 
-With `verification`, the run deploys one ZkPassportCredentials contract for each provider and one DepositAuth contract for the bridge factory, and each Portal of the factory names that DepositAuth. The run needs the L2 deployer secret, as for an L2 token. Only a test environment sets `devMode`. A seed without `verification` cannot get it later, and a seed with it cannot remove it. See [Verified deposits](deployment-model.md#verified-deposits).
+With `verification`, the run deploys one ZkPassportCredentials contract and one ZkPassportPolicyEvaluator contract for each provider, and one DepositAuth contract for the bridge factory, and each Portal of the factory names that DepositAuth. The run needs the L2 deployer secret, as for an L2 token. Only a test environment sets `devMode`. A seed without `verification` cannot get it later, and a seed with it cannot remove it. See [Verified deposits](deployment-model.md#verified-deposits).
 
 ## 3. Write the bridge seeds
 

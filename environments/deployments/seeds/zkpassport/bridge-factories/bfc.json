@@ -11,11 +11,18 @@
         },
         "policies": [
           {
+            "salt": "1",
+            "requirements": {
+              "minimumAge": 0,
+              "sanctions": "strict",
+              "faceMatch": "strict",
+              "methods": ["chip"],
+              "includedCountries": [],
+              "excludedCountries": ["PRK"]
+            },
             "duration": "2592000",
             "enforceUniqueness": true,
-            "bindingPeriod": "2592000",
-            "identityNamespace": "1",
-            "excludedCountries": ["PRK"]
+            "bindingPeriod": "2592000"
           }
         ]
       }
