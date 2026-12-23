@@ -139,13 +139,28 @@ function parseRequirements(value: unknown, name: string): PolicyRequirements {
   return requirements;
 }
 
-// A policy in the types that create_policy takes. create_policy checks the rules of a policy.
+// A policy in the types that create_policy takes. create_policy checks the rules of a policy, but it accepts one that no
+// proof can satisfy, or a method that no proof can use. Nothing removes a policy, so this refuses both:
+// - The evaluator takes a salted identifier for the one-account rule, and zkPassport makes one only with a strict face
+//   match.
+// - The zkPassport library accepts an Aadhaar only with a strict face match, and an Aadhaar proves no nationality.
 function parsePolicy(value: unknown, name: string): VerificationPolicy {
   const policy = exactRecord(value, name, ['salt', 'requirements', 'duration', 'enforceUniqueness']);
   requireValue(typeof policy.enforceUniqueness === 'boolean', `invalid ${name}.enforceUniqueness`);
+  const requirements = parseRequirements(policy.requirements, `${name}.requirements`);
+  const { faceMatch, methods, includedCountries, excludedCountries } = requirements;
+  const strict = faceMatch === 'strict';
+  requireValue(strict || !policy.enforceUniqueness, `${name}: enforceUniqueness needs the faceMatch strict`);
+  if (methods.includes('aadhaar')) {
+    requireValue(strict, `${name}: the method aadhaar needs the faceMatch strict`);
+    requireValue(
+      includedCountries.length + excludedCountries.length === 0,
+      `${name}: the method aadhaar allows no country list`,
+    );
+  }
   return {
     salt: boundedDecimal(policy.salt, `${name}.salt`, 2n ** 128n, false),
-    requirements: parseRequirements(policy.requirements, `${name}.requirements`),
+    requirements,
     duration: boundedDecimal(policy.duration, `${name}.duration`, u64, false),
     enforceUniqueness: policy.enforceUniqueness,
   };
