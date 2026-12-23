@@ -15,7 +15,7 @@ import {
 } from '@aztec-labs/aztec.js/authorization';
 import { ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
 import type { AztecNode } from '@aztec-labs/aztec.js/node';
-import { AccountManager, type SendOptions } from '@aztec-labs/aztec.js/wallet';
+import { AccountManager, type PrivateEventFilter, type SendOptions } from '@aztec-labs/aztec.js/wallet';
 import { TxSimulationResultWithAppOffset } from '@aztec-labs/aztec.js/wallet';
 import type { DefaultAccountEntrypointOptions } from '@aztec-labs/entrypoints/account';
 import { DefaultEntrypoint } from '@aztec-labs/entrypoints/default';
@@ -23,7 +23,15 @@ import { Fq, Fr } from '@aztec-labs/foundation/curves/bn254';
 import { GrumpkinScalar } from '@aztec-labs/foundation/curves/grumpkin';
 import type { NotesFilter } from '@aztec-labs/pxe/client/lazy';
 import { type PXEConfig, getPXEConfig } from '@aztec-labs/pxe/config';
-import { PXE, type PXECreationOptions, type TaggingSecretSource, createPXE } from '@aztec-labs/pxe/server';
+import {
+  type MessagingSecretSource,
+  PXE,
+  type PXECreationOptions,
+  type PackedPrivateEvent,
+  type TaggingIndexReservation,
+  createPXE,
+} from '@aztec-labs/pxe/server';
+import type { EventSelector } from '@aztec-labs/stdlib/abi';
 import { AuthWitness } from '@aztec-labs/stdlib/auth-witness';
 import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { getContractClassFromArtifact } from '@aztec-labs/stdlib/contract';
@@ -403,6 +411,10 @@ export class TestWallet extends BaseWallet {
     return this.pxe.debug.getNotes(filter);
   }
 
+  getPackedPrivateEvents(eventSelector: EventSelector, filter: PrivateEventFilter): Promise<PackedPrivateEvent[]> {
+    return this.pxe.getPrivateEvents(eventSelector, filter);
+  }
+
   getSyncedBlockHeader(): Promise<BlockHeader> {
     return this.pxe.getSyncedBlockHeader();
   }
@@ -412,12 +424,20 @@ export class TestWallet extends BaseWallet {
   }
 
   /**
-   * Registers a non-sender tagging-secret source (e.g. a raw out-of-band shared secret) so this PXE discovers messages
-   * tagged with it. Test-only surface over {@link PXE.registerTaggingSecretSource}, which the base `Wallet` does not
-   * expose. The `address-derived` (sender) variant is excluded: use {@link Wallet.registerSender} for that.
+   * Registers a non-sender messaging-secret source (e.g. a raw out-of-band shared secret) so this PXE discovers
+   * messages tagged with it. Test-only surface over {@link PXE.registerMessagingSecretSource}, which the base `Wallet`
+   * does not expose. The `address-derived` (sender) variant is excluded: use {@link Wallet.registerSender} for that.
    */
-  registerTaggingSecretSource(source: Exclude<TaggingSecretSource, { kind: 'address-derived' }>): Promise<void> {
-    return this.pxe.registerTaggingSecretSource(source);
+  registerMessagingSecretSource(source: Exclude<MessagingSecretSource, { kind: 'address-derived' }>): Promise<void> {
+    return this.pxe.registerMessagingSecretSource(source);
+  }
+
+  /** Test-only surface over {@link PXE.reserveTaggingIndex}, which the base `Wallet` does not expose. */
+  reserveTaggingIndex(args: {
+    recipient: AztecAddress;
+    contractAddress: AztecAddress;
+  }): Promise<TaggingIndexReservation> {
+    return this.pxe.reserveTaggingIndex(args);
   }
 
   stop(): Promise<void> {

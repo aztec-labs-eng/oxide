@@ -12,6 +12,7 @@ import type { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { L2Block } from '@aztec-labs/stdlib/block';
 import { Checkpoint, type CheckpointData, PublishedCheckpoint } from '@aztec-labs/stdlib/checkpoint';
 import { getEpochAtSlot } from '@aztec-labs/stdlib/epoch-helpers';
+import type { RollupFeeConfigProvider } from '@aztec-labs/stdlib/gas';
 import type { AztecNode } from '@aztec-labs/stdlib/interfaces/client';
 import type { OutboxRootsReader } from '@aztec-labs/stdlib/messaging';
 import { MerkleTreeId } from '@aztec-labs/stdlib/trees';
@@ -38,6 +39,20 @@ const BLOCK_PAGE = 50;
 
 /** Checkpoints fetched from the node per request. */
 const CHECKPOINT_PAGE = 50;
+
+/**
+ * A mana limit that no checkpoint reaches. L1 accepted each captured checkpoint, and so checked it against the mana
+ * limit of the rollup at that time, so the capture does not check it again.
+ */
+const UNCHECKED_MANA_LIMIT: RollupFeeConfigProvider = {
+  getFeeConfig: () => ({
+    manaTarget: 0n,
+    manaLimit: BigInt(Number.MAX_SAFE_INTEGER),
+    provingCostPerManaInEth: 0n,
+    protocolFeeMarginBps: 0,
+    l1BlockNumber: 0n,
+  }),
+};
 
 /** The node APIs a capture needs. */
 export type SnapshotSourceNode = Pick<
@@ -318,7 +333,7 @@ async function ingestCheckpoints(
     // share, so a run that stops mid-page leaves the page whole or leaves nothing of it. Without that, a crash between
     // the two writes would store blocks whose private logs are missing.
     await database.db.transactionAsync(async () => {
-      await new ArchiverDataStoreUpdater(stores).addCheckpoints(
+      await new ArchiverDataStoreUpdater(stores, UNCHECKED_MANA_LIMIT).addCheckpoints(
         page.map(checkpoint => publishedCheckpoint(checkpoint, blocks)),
       );
       await stores.logs.addLogs(blocks);
