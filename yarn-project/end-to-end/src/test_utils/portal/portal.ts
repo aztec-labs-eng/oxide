@@ -65,6 +65,8 @@ export interface WithdrawOptions {
    * its own executor (see `self_executor.ts`).
    */
   executorCall?: Pick<ExecutorCall, 'executor' | 'userPayload'>;
+  /** Calls `withdraw_constrained`, which delivers the change note with constrained delivery. */
+  constrainedDelivery?: boolean;
 }
 
 /**
@@ -221,10 +223,18 @@ export class Portal {
     from: AztecAddress,
     l1Recipient: EthAddress,
     amount: bigint,
-    { proverTip = 0n, executorCall }: WithdrawOptions = {},
+    { proverTip = 0n, executorCall, constrainedDelivery }: WithdrawOptions = {},
   ): this {
     const { executor, userPayload } = executorCall ?? selfExecutorCall(l1Recipient);
-    this.pendingOperations.push({ kind: 'withdraw', from, executor, userPayload, amount, proverTip });
+    this.pendingOperations.push({
+      kind: 'withdraw',
+      from,
+      executor,
+      userPayload,
+      amount,
+      proverTip,
+      constrainedDelivery,
+    });
     return this;
   }
 

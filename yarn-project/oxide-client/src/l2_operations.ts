@@ -84,6 +84,11 @@ export interface WithdrawOperation {
   /** The memo of the withdrawal's recovery data (see `WithdrawalRecoveryData`). Empty if omitted. */
   recoveryMemo?: Buffer;
   authwitNonce?: Fr;
+  /**
+   * Calls `withdraw_constrained` in place of `withdraw`, so the circuit constrains the delivery of the change note. Use
+   * it when another party proves the transaction for `from`.
+   */
+  constrainedDelivery?: boolean;
 }
 
 /**
@@ -132,14 +137,8 @@ function buildTransferCall(contract: Contract, op: TransferOperation, authwitNon
 }
 
 function buildWithdrawCall(contract: Contract, op: WithdrawOperation, authwitNonce: Fr): ContractFunctionInteraction {
-  return contract.methods.withdraw(
-    op.from,
-    op.executor,
-    getUserPayloadHash(op.userPayload),
-    op.amount,
-    op.proverTip,
-    authwitNonce,
-  );
+  const method = op.constrainedDelivery ? contract.methods.withdraw_constrained : contract.methods.withdraw;
+  return method(op.from, op.executor, getUserPayloadHash(op.userPayload), op.amount, op.proverTip, authwitNonce);
 }
 
 /**
