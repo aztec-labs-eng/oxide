@@ -46,7 +46,8 @@ The credentials contract and the policy evaluator have the same roles as `ZKPass
 - An app can add another policy for such persons. But each passport can use a policy that takes proofs, so each person can then use a second account.
 - The one-account rule is for each policy. Thus one person can use a different account for each tier that names a different policy.
 - A holder can renounce a credential. A transaction that the wallet made before then can still use the credential for at most one day.
-- A private function reads past state. Thus a pause, a retired policy or a new domain has an effect after one day.
+- A policy can let its owner change its terms, issue credentials without a proof, or ban an account. The creator selects these powers when it creates the policy, and they cannot change. A ban ends each credential that the account holds for the policy, and an unban does not restore them.
+- A private function reads past state. Thus a pause, a retired policy, a new domain or a ban has an effect after one day.
 
 ## Authorization message
 

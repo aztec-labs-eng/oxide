@@ -8,14 +8,17 @@ use aztec::{
     utils::comparison::Comparator,
 };
 
-/// Selects the credential for `policy_id` that ends last, if it is held through `deadline`. The order is a hint of the
+/// Selects the credential for `policy_id` that ends last, if it is held through `deadline` and no ban ended it. The
+/// order is a hint of the
 /// PXE, not a guarantee.
 pub(crate) fn credential_options(
     policy_id: u128,
+    ban_count: u32,
     deadline: u64,
 ) -> NoteGetterOptions<CredentialNote, <CredentialNote as Packable>::N, Field, Field> {
     NoteGetterOptions::new()
         .select(CredentialNote::properties().policy_id, Comparator.EQ, policy_id)
+        .select(CredentialNote::properties().ban_count, Comparator.EQ, ban_count)
         .select(CredentialNote::properties().held_until, Comparator.GTE, deadline)
         .sort(CredentialNote::properties().held_until, SortOrder.DESC)
         .set_limit(1)
@@ -41,8 +44,13 @@ pub(crate) fn read_held_at_inclusion(
     context: &mut PrivateContext,
     credentials: PrivateSet<CredentialNote, &mut PrivateContext>,
     policy_id: u128,
+    ban_count: u32,
 ) {
-    let options = credential_options(policy_id, context.get_anchor_block_header().timestamp());
+    let options = credential_options(
+        policy_id,
+        ban_count,
+        context.get_anchor_block_header().timestamp(),
+    );
     let credential = read_credential(context, credentials, options);
     context.set_expiration_timestamp(credential.held_until);
 }

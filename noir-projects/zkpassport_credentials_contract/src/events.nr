@@ -82,3 +82,17 @@ pub struct IssuerRemoved {
     pub policy_id: u128,
     pub issuer: AztecAddress,
 }
+
+#[derive(Deserialize, Serialize)]
+#[event]
+pub struct AccountBanned {
+    pub account: AztecAddress,
+    pub policy_id: u128,
+}
+
+#[derive(Deserialize, Serialize)]
+#[event]
+pub struct AccountUnbanned {
+    pub account: AztecAddress,
+    pub policy_id: u128,
+}

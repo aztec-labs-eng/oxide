@@ -6,4 +6,6 @@ use aztec::{macros::notes::note, protocol::traits::{Deserialize, Packable, Seria
 pub struct CredentialNote {
     pub policy_id: u128,
     pub held_until: u64,
+    /// The `ban_count` of the account when the credential was issued.
+    pub ban_count: u32,
 }
