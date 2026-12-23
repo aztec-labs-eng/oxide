@@ -485,6 +485,17 @@ test('a run needs the domain of the seed, now and after a scheduled change', nee
   }
 });
 
+test('a run adds the policy that replaces a retired one', needsArtifacts, async () => {
+  const { built, first, more } = await predictions();
+  const l2 = mockL2(built, more);
+  const request = { wallet: l2.wallet, node: l2.node, from: owner, fee: undefined, built };
+  await publishVerification({ ...request, expected: first });
+  for (const tip of [l2.tips.proposed, l2.tips.checkpointed])
+    for (const [entry, policy] of tip.policies) tip.policies.set(entry, { ...policy, status: [new Fr(1)] });
+  assert.equal(await verifyVerificationState(l2.node, built, first), true);
+  assert.deepEqual(await publishVerification({ ...request, expected: more }), more);
+});
+
 test('a run refuses an L2 that differs from the seed', needsArtifacts, async () => {
   const { built, first, more } = await predictions();
   const [policy] = first.providers[0]!.policies;
@@ -506,14 +517,6 @@ test('a run refuses an L2 that differs from the seed', needsArtifacts, async () 
     await assert.rejects(publishVerification({ ...request, expected }), error);
     assert.deepEqual(l2.sent, [], String(error));
     await assert.rejects(verifyVerificationState(l2.node, built, expected), error);
-  }
-  // The owner can retire a policy, which changes its status.
-  {
-    const l2 = mockL2(built, more);
-    await publishVerification({ wallet: l2.wallet, node: l2.node, from: owner, fee: undefined, built, expected: first });
-    for (const tip of [l2.tips.proposed, l2.tips.checkpointed])
-      for (const [entry, policy] of tip.policies) tip.policies.set(entry, { ...policy, status: [new Fr(1)] });
-    await assert.rejects(verifyVerificationState(l2.node, built, first), /policy 0 of provider 0 on the L2 differs/);
   }
   // An entry that is only at the proposed tip is not at the checkpointed tip that the root records. The L2 can prune
   // it, and the next entry then takes its ID, so the step sends nothing until it is checkpointed.

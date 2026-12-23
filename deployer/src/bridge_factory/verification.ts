@@ -370,8 +370,9 @@ const index = (value: number | bigint) => ({ toField: () => new Fr(value) });
 // - its owner, its scope, its rule of one account per passport, and the three powers of its owner
 // - its evaluator, its duration and its requirements. The evaluator compiles the requirements, so they stand for the
 //   compiled ones
-// - whether its status changed
 // - the domain of its contract that is in force, and the one that is scheduled
+// The owner of a policy can retire it, for good. A retired policy still matches the seed, so a later run can add the
+// policy that replaces it.
 type Entry = string[];
 
 const decimals = (fields: Fr[]) => fields.map(field => field.toBigInt().toString());
@@ -384,7 +385,6 @@ function policyEntries(owner: string, provider: ProviderDeployment): Entry[] {
     ...decimals([Fr.fromString(provider.evaluator.address)]),
     policy.duration,
     ...packRequirements(policy.requirements).map(String),
-    '0',
     ...decimals([domainHash(provider.service), domainHash(provider.service)]),
   ]);
 }
@@ -419,12 +419,11 @@ async function heldPolicies(
       continue;
     }
     // The terms hold the evaluator, the compiled requirements in 10 fields, and the duration.
-    const [terms, requirements, status] = await Promise.all([
+    const [terms, requirements] = await Promise.all([
       read('terms', [index(id), index(0)], 12),
       read('requirements', [index(id), index(0)], 32),
-      read('status', [index(id)], 1),
     ]);
-    held.push(decimals([...config, terms[0]!, terms[11]!, ...requirements, ...status, ...domains]));
+    held.push(decimals([...config, terms[0]!, terms[11]!, ...requirements, ...domains]));
   }
   return held;
 }
