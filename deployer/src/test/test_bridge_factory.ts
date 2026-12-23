@@ -109,6 +109,12 @@ test('a bridge factory seed may give the providers, the policies and the tiers o
     [requirements({ sanctions: 'loose' }), /sanctions must be none, normal, strict/],
     [requirements({ faceMatch: true }), /faceMatch must be none, regular, strict/],
     [requirements({ methods: ['camera'] }), /methods must be chip, aadhaar/],
+    [requirements({ faceMatch: 'regular' }), /enforceUniqueness needs the faceMatch strict/],
+    [
+      policy({ requirements: { ...first!.requirements, faceMatch: 'none', methods: ['aadhaar'] }, enforceUniqueness: false }),
+      /the method aadhaar needs the faceMatch strict/,
+    ],
+    [requirements({ methods: ['aadhaar'] }), /the method aadhaar allows no country list/],
     [policy({ salt: (2n ** 128n).toString() }), /salt is out of range/],
     [{ ...verification, providers: [{ ...provider, policies: [first, first] }] }, /two policies with one salt/],
     [policy({ duration: (2n ** 64n).toString() }), /duration is out of range/],
@@ -125,6 +131,12 @@ test('a bridge factory seed may give the providers, the policies and the tiers o
     [{ ...verification, depositLimit: '1000' }, /verification must contain only providers and tiers/],
   ] as const)
     assert.throws(() => parse(value), error, JSON.stringify(value));
+  // A policy without the one-account rule can ask for no face match, and an Aadhaar satisfies a policy with a strict one.
+  for (const value of [
+    policy({ requirements: { ...first!.requirements, faceMatch: 'none' }, enforceUniqueness: false }),
+    requirements({ methods: ['aadhaar'], excludedCountries: [] }),
+  ])
+    assert.deepEqual(parse(value).verification, value);
 });
 
 test('no bridge seed file names a bridge factory: the run gives it', () => {

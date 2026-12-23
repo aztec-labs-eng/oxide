@@ -12,6 +12,7 @@ import {
   getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from '@aztec-labs/stdlib/contract';
+import { DelayedPublicMutableValues } from '@aztec-labs/stdlib/delayed-public-mutable';
 import { deriveStorageSlotInMap } from '@aztec-labs/stdlib/hash';
 import { PublicKeys } from '@aztec-labs/stdlib/keys';
 import type { EmbeddedWallet } from '@aztec-labs/wallets/embedded';
@@ -130,12 +131,15 @@ function salt(environment: string, factoryId: string, label: string): Fr {
 // The salted identifier of the zkPassport library, `NULLIFIER_TYPE_SALTED`.
 const saltedIdentifier = 1;
 
+// A proof carries the hash of the domain, and the ZkPassportCredentials contract keeps it.
+const domainHash = ({ domain }: VerificationService) => sha256ToField([Buffer.from(domain)]);
+
 // The arguments of the constructor of each contract. On the Aztec testnet and mainnet the evaluator uses zkPassport's
-// registry, so its local registry is the zero address. A proof carries the hash of the domain.
+// registry, so its local registry is the zero address.
 const constructorArgs = {
   evaluator: ({ devMode }: VerificationService) => [devMode, saltedIdentifier, AztecAddress.ZERO],
-  credentials: ({ domain }: VerificationService, owner: string, evaluator: VerificationContract) => [
-    sha256ToField([Buffer.from(domain)]),
+  credentials: (service: VerificationService, owner: string, evaluator: VerificationContract) => [
+    domainHash(service),
     AztecAddress.fromStringUnsafe(owner),
     AztecAddress.fromStringUnsafe(evaluator.address),
   ],
@@ -366,7 +370,9 @@ const index = (value: number | bigint) => ({ toField: () => new Fr(value) });
 // - its owner, its scope, its rule of one account per passport, and the three powers of its owner
 // - its evaluator, its duration and its requirements. The evaluator compiles the requirements, so they stand for the
 //   compiled ones
-// - whether its status or the domain of its contract changed
+// - the domain of its contract that is in force, and the one that is scheduled
+// The owner of a policy can retire it, for good. A retired policy still matches the seed, so a later run can add the
+// policy that replaces it.
 type Entry = string[];
 
 const decimals = (fields: Fr[]) => fields.map(field => field.toBigInt().toString());
@@ -379,7 +385,7 @@ function policyEntries(owner: string, provider: ProviderDeployment): Entry[] {
     ...decimals([Fr.fromString(provider.evaluator.address)]),
     policy.duration,
     ...packRequirements(policy.requirements).map(String),
-    ...['0', '0'],
+    ...decimals([domainHash(provider.service), domainHash(provider.service)]),
   ]);
 }
 
@@ -402,6 +408,9 @@ async function heldPolicies(
   const contract = { artifact: built.credentials.artifact, address: provider.credentials.address };
   const read = (variable: string, keys: { toField: () => Fr }[], count: number) =>
     readStorage(node, tag, contract, variable, keys, count);
+  const { svc } = DelayedPublicMutableValues.fromFields(await read('domain_version', [], 3));
+  const versions = [...svc.getCurrentAt(BigInt(Math.floor(Date.now() / 1000))), ...svc.post];
+  const domains = (await Promise.all(versions.map(version => read('domains', [version], 1)))).flat();
   const held: (Entry | undefined)[] = [];
   for (const id of provider.policyIds.map(BigInt)) {
     const config = await read('policies', [index(id)], 6);
@@ -410,13 +419,11 @@ async function heldPolicies(
       continue;
     }
     // The terms hold the evaluator, the compiled requirements in 10 fields, and the duration.
-    const [terms, requirements, status, domain] = await Promise.all([
+    const [terms, requirements] = await Promise.all([
       read('terms', [index(id), index(0)], 12),
       read('requirements', [index(id), index(0)], 32),
-      read('status', [index(id)], 1),
-      read('domain_version', [], 1),
     ]);
-    held.push(decimals([...config, terms[0]!, terms[11]!, ...requirements, ...status, ...domain]));
+    held.push(decimals([...config, terms[0]!, terms[11]!, ...requirements, ...domains]));
   }
   return held;
 }
@@ -528,7 +535,14 @@ export async function publishVerification(
 
   // What each contract still needs: the call that adds each new entry.
   type AddEntry = (at: Contract) => ReturnType<ReturnType<typeof method>>;
-  type Pending = { name: Name; contract: VerificationContract; args: unknown[]; entries: AddEntry[] };
+  type Pending = {
+    name: Name;
+    contract: VerificationContract;
+    args: unknown[];
+    entries: AddEntry[];
+    // Runs directly before each entry.
+    check?: () => Promise<void>;
+  };
   const pending: Pending[] = [];
   for (const [id, provider] of expected.providers.entries()) {
     const { evaluator, credentials, service, policies } = provider;
@@ -544,6 +558,7 @@ export async function publishVerification(
         contract: credentials,
         args: constructorArgs.credentials(service, owner, evaluator),
         entries: missing.map(policy => at => createPolicy(at, policies[policy]!)),
+        check: () => requireDefaultEvaluator(node, built, provider),
       },
     );
   }
@@ -565,7 +580,7 @@ export async function publishVerification(
     ),
   });
 
-  for (const { name, contract, args, entries } of pending) {
+  for (const { name, contract, args, entries, check } of pending) {
     const deployMethod = Contract.deploy(wallet, built[name].artifact, args, undefined, {
       salt: Fr.fromString(contract.salt),
       universalDeploy: true,
@@ -580,7 +595,10 @@ export async function publishVerification(
     );
     const deployed = await deployMethod.register();
     if (deploy.length > 0) await send(request, deploy);
-    for (const entry of entries) await send(request, [entry(deployed)]);
+    for (const entry of entries) {
+      await check?.();
+      await send(request, [entry(deployed)]);
+    }
   }
 
   // The step gives the record when the node serves each entry at the checkpointed tip.
@@ -590,6 +608,21 @@ export async function publishVerification(
     await sleep(12_000);
   }
   return expected;
+}
+
+// A new policy keeps the evaluator that its contract has at that time, and its ID cannot be used again. The admin can
+// change that evaluator, so this fails unless it is the evaluator of `provider`.
+async function requireDefaultEvaluator(
+  node: StorageNode,
+  built: BuiltVerification,
+  { credentials, evaluator }: ProviderDeployment,
+): Promise<void> {
+  const contract = { artifact: built.credentials.artifact, address: credentials.address };
+  const [current] = await readStorage(node, 'proposed', contract, 'policy_evaluator', [], 1);
+  requireValue(
+    current!.equals(Fr.fromString(evaluator.address)),
+    `${credentials.address} gives a new policy the evaluator ${current}, not ${evaluator.address} of the bridge factory`,
+  );
 }
 
 // The call that creates `policy`, without a metadata URL and without powers for its owner.

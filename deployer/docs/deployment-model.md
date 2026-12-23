@@ -45,6 +45,8 @@ A Portal can take a deposit after an authorization from a DepositAuth contract o
 - **The Portals of the bridge factory.** Each Portal of the bridge factory names its DepositAuth. A bridge seed with `"depositAuth": "none"` gives a Portal that names no DepositAuth. A Portal of a bridge factory without `verification` names none.
 - **The limits of a bridge.** A bridge seed can have a top-level `verification` section with `depositLimits`: for each tier ID, the largest amount of one authorization at its Portal. It is outside the `deployment` values, so a bridge can get a limit after its first run and keep its Portal and its ID. The root sets the limits in the DepositAuth before the Portal exists, because the Portal address is known. The root sets each limit once: it refuses a seed whose limit differs from the limit on the L2, and a seed that removes a recorded limit. The root records the limits only when they are checkpointed.
 
+- **To replace a policy.** The L2 deployer account calls `retire` on the ZkPassportCredentials contract. New credentials stop after one day, for good. A credential that a user holds stays valid until it ends, so its tier continues to work. Keep the retired policy in the seed: a later run accepts it. Add the new policy with another salt, a tier that names it, and the limit of that tier in each bridge seed. The Portals stay the same.
+
 Nothing changes or removes a provider, a policy, a tier or a limit.
 
 ## Records

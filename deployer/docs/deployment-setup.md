@@ -54,8 +54,9 @@ $EDITOR bfc-<name>.json
   //       "requirements": {
   //         "minimumAge": 0,              0 for no check, at most 99
   //         "sanctions": "strict",        "none", "normal" or "strict"
-  //         "faceMatch": "strict",        "none", "regular" or "strict"
+  //         "faceMatch": "strict",        "none", "regular" or "strict"; enforceUniqueness and "aadhaar" need "strict"
   //         "methods": ["chip"],          "chip", "aadhaar"; empty for each document that its issuer signed
+  //                                       "aadhaar" allows no country list
   //         "includedCountries": [], "excludedCountries": ["…"]   ISO alpha-3 codes in ascending order
   //       },
   //       "duration": "…",                in seconds
