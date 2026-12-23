@@ -125,6 +125,7 @@ Only the owner of the `PortalFactory` can deploy an `OxidePortal` through it, an
 - Aztec L2 deployment
 - The `TeeRegistry` that its enclave signatures are checked against. A registry accepts one PCR0, so a new enclave image needs new portals
 - Auto-generated Honk verifiers for the refund circuits, one per refund flow
+- `DEPOSIT_AUTH`: the `DepositAuth` contract on Aztec whose deposit authorizations the portal accepts, or zero. A portal with a zero `DEPOSIT_AUTH` takes no authorized deposit. See [verified_deposits.md](./verified_deposits.md)
 
 Enclave approval happens on-chain, in the `TeeRegistry`. Each registration verifies a Nitro attestation end-to-end against the AWS Nitro root CA via the on-chain `NitroValidator` and `CertManager`, and registers an enclave only if it runs the registry's PCR0. The PCR0 is a constructor argument, so the set of acceptable enclave images is final.
 
@@ -244,6 +245,8 @@ $$
 The `recipientCommitment` and `amount` are then passed as arguments to the deposit function of Oxide's L1 portal contract. The contract checks `amount` is not zero and is within initial limits, transfers `amount` to itself, and deposits the full `amount` to Aztec using the standard flow (calling `Inbox` contract). The L2-credited amount is `amount`, and it is what the deposit message and `Deposit` event carry and what `deposit` returns.
 
 The portal records each deposit message as `$depositMessageIndex[messageHash] = index + 1`, where `index` is the leaf index that the Inbox returns. The [Unprocessed Deposit Refund](#1-unprocessed-deposit-refund) reads this record.
+
+A depositor that holds an authorization from Aztec can make an authorized deposit. It calls `authorizeDeposit` and then `deposit` in the same transaction. The portal then checks the amount against the cap of the authorization, not against the per-tx cap and the bucket. It sends the amount in parts of at most the per-tx cap, with one deposit message and one record for each part. A deposit with no authorization in its transaction uses the per-tx cap and the bucket. See [verified_deposits.md](./verified_deposits.md).
 
 Then the network makes the message available in the network state and then when the user wants to spend the deposit the user provides to the TEE:
 

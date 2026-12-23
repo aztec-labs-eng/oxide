@@ -1,3 +1,5 @@
+import { Fr } from '@aztec-labs/aztec.js/fields';
+
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,7 +16,7 @@ import {
 } from '../bridge_factory/parse_bridge_factory_seed.js';
 import { root } from '../lib/commands.js';
 import { pcr0Hash } from '../lib/release_schema.js';
-import { fakeAws, hostPcr0, hostRelease, l2, memoryStore, onChain, proof } from './fixtures.js';
+import { fakeAws, hostPcr0, hostRelease, l2, memoryStore, onChain, proof, verificationSeed } from './fixtures.js';
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 const publishScript = `
@@ -62,15 +64,79 @@ test('a bridge factory seed names its L2, and may pin the attestation contracts'
   );
   assert.throws(
     () => parseBridgeFactorySeedDocument({ ...seedDocument, policies: {} }),
-    /must contain only deployment/,
+    /bridge factory seed document must contain deployment, and can contain verification/,
   );
   assert.throws(
     () =>
       parseBridgeFactorySeedDocument({
         deployment: { ...seedDocument.deployment, teeAttestation: { certManager: pin('a') } },
       }),
-    /teeAttestation must contain certManager and nitroValidator/,
+    /teeAttestation must contain only certManager and nitroValidator/,
   );
+});
+
+test('a bridge factory seed may give the providers, the policies and the tiers of its L2 contracts', () => {
+  const verification = verificationSeed;
+  const parse = (value: unknown) => parseBridgeFactorySeedDocument({ ...seedDocument, verification: value });
+  const verified = parse(verification);
+  assert.deepEqual(verified.verification, verification);
+  // The published seed has only the deployment values, so the lists can grow and the bridge factory keeps its seed.
+  assert.equal(bridgeFactorySeedSha256(verified), bridgeFactorySeedSha256(parseBridgeFactorySeedDocument(seedDocument)));
+  assert.throws(
+    () => parseBridgeFactorySeedDocument({ deployment: { ...seedDocument.deployment, verification } }),
+    /bridge factory seed has fields it must not carry: verification/,
+  );
+  const [provider] = verification.providers;
+  const [first] = provider!.policies;
+  const policy = (change: Record<string, unknown>) => ({
+    ...verification,
+    providers: [{ ...provider, policies: [{ ...first, ...change }] }],
+  });
+  const requirements = (change: Record<string, unknown>) => policy({ requirements: { ...first!.requirements, ...change } });
+  // AAA, AAB and so on.
+  const countries = (count: number) =>
+    Array.from({ length: count }, (_, i) => `A${String.fromCharCode(65 + i / 26, 65 + (i % 26))}`);
+  const service = (change: Record<string, unknown>) => ({
+    ...verification,
+    providers: [{ ...provider, service: { ...provider!.service, ...change } }],
+  });
+  const tiers = (value: unknown) => ({ ...verification, tiers: value });
+  for (const [value, error] of [
+    [requirements({ excludedCountries: ['RUS', 'PRK'] }), /excludedCountries must be ISO alpha-3 codes in ascending order/],
+    [requirements({ includedCountries: ['deu'] }), /includedCountries must be ISO alpha-3 codes in ascending order/],
+    [requirements({ includedCountries: ['DEU'], excludedCountries: countries(155) }), /at most 155 countries/],
+    [requirements({ minimumAge: 100 }), /minimumAge must be 0 to 99/],
+    [requirements({ sanctions: 'loose' }), /sanctions must be none, normal, strict/],
+    [requirements({ faceMatch: true }), /faceMatch must be none, regular, strict/],
+    [requirements({ methods: ['camera'] }), /methods must be chip, aadhaar/],
+    [requirements({ faceMatch: 'regular' }), /enforceUniqueness needs the faceMatch strict/],
+    [
+      policy({ requirements: { ...first!.requirements, faceMatch: 'none', methods: ['aadhaar'] }, enforceUniqueness: false }),
+      /the method aadhaar needs the faceMatch strict/,
+    ],
+    [requirements({ methods: ['aadhaar'] }), /the method aadhaar allows no country list/],
+    [policy({ salt: (2n ** 128n).toString() }), /salt is out of range/],
+    [{ ...verification, providers: [{ ...provider, policies: [first, first] }] }, /two policies with one salt/],
+    [policy({ duration: (2n ** 64n).toString() }), /duration is out of range/],
+    [policy({ enforceUniqueness: 'true' }), /invalid verification.providers\[0\].policies\[0\].enforceUniqueness/],
+    [policy({ extra: '1' }), /verification.providers\[0\].policies\[0\] must contain/],
+    [service({ domain: 'https://zk.money' }), /invalid verification.providers\[0\].service.domain/],
+    [service({ devMode: 'false' }), /invalid verification.providers\[0\].service.devMode/],
+    [{ ...verification, providers: [] }, /verification.providers must be a list with at least one entry/],
+    [{ ...verification, providers: [{ ...provider, policies: [] }] }, /policies must be a list with at least one entry/],
+    [tiers([]), /verification.tiers must be a list with at least one entry/],
+    [tiers([{ provider: 1, policy: 0 }]), /tiers\[0\] names a policy that the providers do not have/],
+    [tiers([{ provider: 0, policy: 1 }]), /tiers\[0\] names a policy that the providers do not have/],
+    [tiers([{ provider: '0', policy: 0 }]), /tiers\[0\] must name a provider and a policy by their indices/],
+    [{ ...verification, depositLimit: '1000' }, /verification must contain only providers and tiers/],
+  ] as const)
+    assert.throws(() => parse(value), error, JSON.stringify(value));
+  // A policy without the one-account rule can ask for no face match, and an Aadhaar satisfies a policy with a strict one.
+  for (const value of [
+    policy({ requirements: { ...first!.requirements, faceMatch: 'none' }, enforceUniqueness: false }),
+    requirements({ methods: ['aadhaar'], excludedCountries: [] }),
+  ])
+    assert.deepEqual(parse(value).verification, value);
 });
 
 test('no bridge seed file names a bridge factory: the run gives it', () => {

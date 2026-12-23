@@ -107,6 +107,16 @@ export function record(value: unknown, name: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+// An object with the fields `fields` and no other field.
+export function exactRecord(value: unknown, name: string, fields: readonly string[]): Record<string, unknown> {
+  const r = record(value, name);
+  requireValue(
+    Object.keys(r).length === fields.length && fields.every(field => field in r),
+    `${name} must contain only ${fields.length === 1 ? fields[0] : `${fields.slice(0, -1).join(', ')} and ${fields.at(-1)}`}`,
+  );
+  return r;
+}
+
 export function stringField(value: unknown, name: string, pattern?: RegExp): string {
   requireValue(typeof value === 'string' && (!pattern || pattern.test(value)), `invalid ${name}`);
   return value;

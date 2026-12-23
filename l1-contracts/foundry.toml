@@ -17,6 +17,14 @@ auto_detect_solc = false
 # Append no metadata hash, so CREATE2 addresses depend on compiled code and compiler settings, not on comments,
 # file paths or remappings. Etherscan still verifies with an exact match.
 bytecode_hash = "none"
+# The coverage run compiles with the optimizer off. These two Aztec libraries then fail with a stack-too-deep error, so
+# they keep the optimizer in each run, together with the files that import them. The default build already uses these
+# settings, so its output does not change.
+additional_compiler_profiles = [{ name = "rollup", optimizer = true, optimizer_runs = 1 }]
+compilation_restrictions = [
+  { paths = "node_modules/@aztec-foundation/l1-artifacts/l1-contracts/src/core/libraries/rollup/EpochProofExtLib.sol", optimizer_runs = 1 },
+  { paths = "node_modules/@aztec-foundation/l1-artifacts/l1-contracts/src/core/libraries/rollup/RollupOperationsExtLib.sol", optimizer_runs = 1 },
+]
 remappings = [
   "@core/=src/core/",
   "@periphery/=src/periphery/",

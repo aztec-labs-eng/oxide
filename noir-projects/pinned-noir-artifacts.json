@@ -1,4 +1,9 @@
 {
+  "deposit_auth_contract/deposit_auth_contract-DepositAuth.json": {
+    "kind": "periphery",
+    "sha256": "e1c5e51ef061fadc67c75eb7fc7f7d97137c683c97556b420889a1401fff77dc",
+    "classId": "0x219ece777c2a91ccd5a9240dcbcdbf8e137b33553ac82817804c3cd236247ce6"
+  },
   "frozen_deposits_refund/frozen_deposits_refund.json": {
     "kind": "refund",
     "sha256": "3aff97b5c712cbc1b1397e154767d0a92be7d28c7b4ca21c8c184849c654c14a"
@@ -25,6 +30,11 @@
     "sha256": "f20252f8b00e44a151bd203410e0eeaff3ffd8bca6f1db9716ba07d905a90e5e",
     "classId": "0x10fe1cc9973dee72ad8dd06063c45300623008769899df73e48291643b33b539"
   },
+  "stub_credentials_contract/stub_credentials_contract-StubCredentials.json": {
+    "kind": "test",
+    "sha256": "5812d42ab7508c5e541df4cada8a3a83dc311aac38e73d6c6703cbf6ad816382",
+    "classId": "0x0d4a12a9d1a4f3c608850ad8619a672398c9d53df4affcddfc3d0e5ce2e37630"
+  },
   "unprocessed_deposit_refund/unprocessed_deposit_refund.json": {
     "kind": "refund",
     "sha256": "12daeb3c1dd98ec41a36989fad3ecc67dd4bc51e5b95a8bdcf2c7f5d2146198b"
@@ -32,5 +42,20 @@
   "unprocessed_deposit_refund/vk": {
     "kind": "refund",
     "sha256": "15ad2311cf674596c077d20cdabed5220483103558f8071546c07fd40b411b37"
+  },
+  "zkpassport_credentials_contract/zkpassport_credentials_contract-ZkPassportCredentials.json": {
+    "kind": "periphery",
+    "sha256": "a14736d37c9c892dc91f9ed11c36a100fff4a6569ce3aec62e7720598f127cd7",
+    "classId": "0x1ed3c0ae0239d2a352bfde4d1860b95a7b2cca680ec46f7b9403cba679096db1"
+  },
+  "zkpassport_policy_evaluator_contract/zkpassport_policy_evaluator_contract-ZkPassportPolicyEvaluator.json": {
+    "kind": "periphery",
+    "sha256": "8a307f5fec0f58ddc0df77d36084b7fe39cc4a13abb3810d7b36a729c6a88a4a",
+    "classId": "0x02791ad219c2b2adda7712c5d59ed17cd2bfb00cbacd7d4114b375920559384e"
+  },
+  "zkpassport_policy_evaluator_contract/zkpassport_registry_contract-ZKPassportRegistry.json": {
+    "kind": "periphery",
+    "sha256": "aefd1b5fe1cde5f27b3e9d0c4197fc359d72c76073d594a6337389be2bbee75f",
+    "classId": "0x12484de614598379501c857f038824ff9b6c41365f60b7e2bff84ce6f81339a7"
   }
 }

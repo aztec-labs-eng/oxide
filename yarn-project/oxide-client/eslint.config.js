@@ -4,11 +4,13 @@ import base from '../eslint.config.js';
 // AGENTS.md.
 const BINDINGS_FREE_MODULES = [
   'src/atlatl/withdrawal_finalization.ts',
+  'src/authorization_witness.ts',
   'src/capsules.ts',
   'src/deposit_refund_eligibility.ts',
   'src/l2_operations.ts',
   'src/submitted_withdrawal.ts',
   'src/token_registration.ts',
+  'src/verified_deposit.ts',
   'src/withdrawal_recovery.ts',
   'src/withdrawal_in_tx.ts',
 ];

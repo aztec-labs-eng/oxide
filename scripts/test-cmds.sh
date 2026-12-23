@@ -35,7 +35,7 @@ workspace_test_cmds() (
 checks_test_cmds() {
   printf 'disabled-cache %s\n' \
     'cd yarn-project && ./bootstrap.sh lint' \
-    'yarn deploy:test'
+    'yarn deploy:build && NOIR_BUILD_CACHE_HIT=true yarn deploy build_l2_verification && yarn deploy:test'
 }
 
 e2e_test_cmds() {

@@ -1,0 +1,8 @@
+[package]
+name = "zkpassport_policy_evaluator_interface"
+type = "lib"
+compiler_version = ">=1.0.0"
+
+# The `aztec-nr` tag of `zkpassport_policy_evaluator_contract`, so a build of both has one `aztec` crate.
+[dependencies]
+aztec = { git = "https://github.com/aztec-labs-eng/aztec-nr", tag = "v6.1.0", directory = "aztec" }

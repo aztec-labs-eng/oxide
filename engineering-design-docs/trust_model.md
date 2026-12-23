@@ -33,6 +33,8 @@
   - The relying-party domain owner is trusted to keep that origin set small and to protect every origin in it.
   - The circuits and the portal do not enforce the origin. This keeps them usable by any relying party.
   - A passkey under a different relying-party ID is a different key and makes a different account.
+- A deposit authorization lets funds into a portal that accepts deposit authorizations. It does not let funds out: each exit needs a proven root and an enclave signature.
+- A portal that accepts deposit authorizations accepts one from a checkpoint that is not proven. The proposer of that checkpoint is trusted not to forge an authorization. A forged authorization lets in a deposit from a depositor that has no credential. The forger sets the maximum amount, and the portal does not limit the amount of such deposits. See [verified_deposits.md](./verified_deposits.md#trust).
 
 ## Recovery
 

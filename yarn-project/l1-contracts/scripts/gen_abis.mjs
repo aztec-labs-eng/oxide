@@ -54,6 +54,8 @@ const TARGETS = {
   PortalFactory: { root: FOUNDRY_OUT, rel: 'PortalFactory.sol/PortalFactory.json' },
   // Test-only rollup stand-in — e2e adds it to the Aztec registry so the real rollup stops being canonical.
   MockRollup: { root: FOUNDRY_OUT, rel: 'MockRollup.sol/MockRollup.json' },
+  // Test-only depositor: it authorizes a deposit on the portal and deposits in one call.
+  TestDepositor: { root: FOUNDRY_OUT, rel: 'TestDepositor.sol/TestDepositor.json' },
 };
 
 mkdirSync(OUT_DIR, { recursive: true });

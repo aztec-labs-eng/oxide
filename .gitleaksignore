@@ -1,0 +1,5 @@
+# The claimFpc.passwordHash of the zkpassport bridge seeds, in the commit that added the zkpassport environment.
+# The value is a constructor argument of a ClaimFPC contract instance, and the instance address depends on it, so it is
+# public. The seeds no longer have a claimFpc section.
+2a968de4af0939b105e9ddf773cd7f4c091d1fad:environments/deployments/seeds/zkpassport/bridges/brg-susds.json:generic-api-key:37
+2a968de4af0939b105e9ddf773cd7f4c091d1fad:environments/deployments/seeds/zkpassport/bridges/brg-dai.json:generic-api-key:37

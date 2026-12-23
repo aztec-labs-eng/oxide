@@ -1,0 +1,31 @@
+{
+  "deployment": {
+    "rollupVersion": "679261766"
+  },
+  "verification": {
+    "providers": [
+      {
+        "service": {
+          "domain": "wallet.zkpass.plyg.zk.money",
+          "devMode": true
+        },
+        "policies": [
+          {
+            "salt": "1",
+            "requirements": {
+              "minimumAge": 0,
+              "sanctions": "strict",
+              "faceMatch": "strict",
+              "methods": ["chip"],
+              "includedCountries": [],
+              "excludedCountries": ["PRK"]
+            },
+            "duration": "2592000",
+            "enforceUniqueness": true
+          }
+        ]
+      }
+    ],
+    "tiers": [{ "provider": 0, "policy": 0 }]
+  }
+}

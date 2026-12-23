@@ -40,12 +40,12 @@ import {
 import { type DeploymentProof, type UnitResult, deploymentProof, unitResource } from '../lib/unit_result.js';
 import {
   bridgeFactorySeedBytes,
-  bridgeFactorySeedFile,
   bridgeFactorySeedSha256,
   parseBridgeFactorySeed,
-  parseBridgeFactorySeedDocument,
+  readBridgeFactorySeedDocument,
 } from './parse_bridge_factory_seed.js';
 import { hostMeasurement } from './prepare_bridge_factory_inputs.js';
+import { type VerificationDeployment, parseVerificationDeployment, requireVerificationGrowth } from './verification.js';
 
 const address = /^0x[a-fA-F0-9]{40}$/;
 const bytes32 = /^0x[a-fA-F0-9]{64}$/;
@@ -80,12 +80,19 @@ export type BridgeFactoryBody = {
   unprocessedDepositRefundVkSha256: string;
   teeRegistryDeployment: DeploymentProof;
   portalFactoryDeployment: DeploymentProof;
+  // The L2 contracts of a bridge factory whose seed has `verification`: the DepositAuth and the ZkPassportCredentials
+  // contract of each provider, each with the class, the salt and the initialization hash that give its address, and
+  // the policies and the tiers. Each Portal of the factory names the DepositAuth, unless its bridge seed sets
+  // `"depositAuth": "none"`. The owner and the DepositAuth are fixed. A later revision can add providers, policies and
+  // tiers, and keeps the earlier ones.
+  verification?: VerificationDeployment;
 };
 
 export type BridgeFactoryRecord = UnitRecord<BridgeFactoryBody>;
 
-// Every value except the run evidence (workspace, deploymentId, sourceCommit) is fixed for the life of a bridge factory ID. The list
-// names the body fields, so a candidate's envelope fields, such as its stage, stay out of the anchor.
+// Every value except the run evidence (workspace, deploymentId, sourceCommit) and the lists of the L2 contracts is
+// fixed for the life of a bridge factory ID. The list names the body fields, so a candidate's envelope fields, such as
+// its stage, stay out of the anchor.
 const fixedFields = [
   'seed',
   'l1ChainId',
@@ -162,6 +169,7 @@ export function parseBridgeFactoryBody(value: unknown, environment: string, id: 
     ),
     teeRegistryDeployment: deploymentProof(r.teeRegistryDeployment, 'teeRegistryDeployment'),
     portalFactoryDeployment: deploymentProof(r.portalFactoryDeployment, 'portalFactoryDeployment'),
+    ...(r.verification === undefined ? {} : { verification: parseVerificationDeployment(r.verification) }),
   };
 }
 
@@ -169,8 +177,13 @@ export const bridgeFactoryUnit: UnitSpec<BridgeFactoryBody> = {
   kind: 'bridgeFactory',
   stages: ['verified'],
   anchoredBy: [],
-  fixed: body => Object.fromEntries(fixedFields.map(field => [field, body[field]])),
-  facts: body => bridgeFactoryUnit.fixed(body),
+  // The owner and the DepositAuth of the L2 contracts are fixed: each Portal of the factory names the DepositAuth.
+  fixed: body => ({
+    ...Object.fromEntries(fixedFields.map(field => [field, body[field]])),
+    verification: body.verification && { owner: body.verification.owner, depositAuth: body.verification.depositAuth },
+  }),
+  // A new provider, policy or tier publishes a revision.
+  facts: body => ({ ...bridgeFactoryUnit.fixed(body), verification: body.verification }),
   parseBody: (r, { id, environment }) => {
     requireL1Chain(
       environmentChain(environment),
@@ -226,9 +239,7 @@ const seedName = (digest: string) => `${digest}.json`;
 
 function bridgeFactorySeedObject(id: string, expectedHash: string) {
   const environment = deployEnvironment().name;
-  const document = parseBridgeFactorySeedDocument(
-    parseJson(readFileSync(bridgeFactorySeedFile(environment, id)), 'bridge factory seed'),
-  );
+  const document = readBridgeFactorySeedDocument(environment, id);
   requireValue(
     bridgeFactorySeedSha256(document) === expectedHash,
     'deployment seed changed since bridge factory preparation',
@@ -240,9 +251,10 @@ function bridgeFactorySeedObject(id: string, expectedHash: string) {
 }
 
 // The facts of a bridge factory that the completed root deployed. `evidence` is the bridge factory evidence of
-// prepare_root_inputs, `unit` is the result of the bridgeFactory module, and `vks` has the SHA-256 of each refund
-// verification key that build_refund_verifiers wrote. A seed can pin an existing CertManager and NitroValidator; the
-// module then has them as externals in place of its own contracts.
+// prepare_root_inputs, with the L2 contracts of the factory when its seed has `verification`, `unit` is the result of
+// the bridgeFactory module, and `vks` has the SHA-256 of each refund verification key that build_refund_verifiers
+// wrote. A seed can pin an existing CertManager and NitroValidator; the module then has them as externals in place of
+// its own contracts.
 export function bridgeFactoryFacts(input: {
   evidence: Record<string, unknown>;
   unit: UnitResult;
@@ -285,11 +297,15 @@ export function bridgeFactoryFacts(input: {
     unprocessedDepositRefundVkSha256: vks.unprocessedDeposit,
     teeRegistryDeployment: proofOf(contract('teeRegistry'), 'TeeRegistry'),
     portalFactoryDeployment: proofOf(contract('portalFactory'), 'PortalFactory'),
+    ...(evidence.verification === undefined
+      ? {}
+      : { verification: parseVerificationDeployment(evidence.verification, 'verification evidence') }),
   };
 }
 
-// Publishes the bridge factory's only revision. Every value of a bridge factory is fixed, so a rerun that verifies
-// the same contracts publishes nothing and returns the current reference.
+// Publishes a revision of the bridge factory. Only the providers, the policies and the tiers of its L2 contracts can
+// change, and only grow, so a rerun that verifies the same contracts publishes nothing and returns the current
+// reference.
 export function publishBridgeFactoryFacts(raw: Record<string, unknown>, bucket: string): CatalogRef {
   const { store, bridgeFactoryId, candidate } = bridgeFactoryRevision(raw, bucket);
   return publishRevision(store, bridgeFactoryUnit, bridgeFactoryId, candidate).ref;
@@ -312,9 +328,7 @@ function bridgeFactoryRevision(raw: Record<string, unknown>, bucket: string) {
   requireValue(facts.sourceCommit === sourceCommit, 'bridge factory receipt source commit differs from clean HEAD');
   requireL1Chain(env.chain, raw, 'bridge factory receipt chain differs from the environment chain');
   const remoteSeed = fetchCatalogBytes(bucket, facts.seed);
-  const checkedIn = parseBridgeFactorySeedDocument(
-    parseJson(readFileSync(bridgeFactorySeedFile(environment, facts.bridgeFactoryId)), 'bridge factory seed'),
-  );
+  const checkedIn = readBridgeFactorySeedDocument(environment, facts.bridgeFactoryId);
   requireValue(
     remoteSeed.equals(bridgeFactorySeedBytes(checkedIn)),
     'remote deployment seed differs from checked-in deployment',
@@ -330,7 +344,12 @@ function bridgeFactoryRevision(raw: Record<string, unknown>, bucket: string) {
   requireValue(facts.pcr0Hash.toLowerCase() === pcr0Hash(facts.pcr0), 'bridge factory PCR0 hash differs from its PCR0');
   const { stage: _stage, environment: _environment, bridgeFactoryId, ...body } = facts;
   const candidate: Candidate<BridgeFactoryBody> = { ...body, stage: 'verified', requires: {} };
-  return { store: s3Store(bucket, environment), bridgeFactoryId, candidate };
+  const store = s3Store(bucket, environment);
+  // A revision keeps every provider, policy and tier of the current one. The anchor fixes the owner and the DepositAuth,
+  // and that the factory has L2 contracts or none.
+  const recorded = readCurrentBridgeFactory(store, bridgeFactoryId)?.record.verification;
+  if (recorded && facts.verification) requireVerificationGrowth(recorded, facts.verification);
+  return { store, bridgeFactoryId, candidate };
 }
 
 // fetch_bridge_factory REF_JSON OUTPUT_JSON RELEASES_BUCKET: downloads one checked bridge factory revision.
