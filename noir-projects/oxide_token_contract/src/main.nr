@@ -31,7 +31,7 @@ pub contract OxideToken {
             load_tee_metadata_da_capsule, prepare_tee_notes_da_component_logs,
             prepare_tee_required_nullifiers_da_component_logs, prepare_tee_withdrawal_message_hashes_da_component_logs,
         },
-        delivery::{deliver_change_note, deliver_note},
+        delivery::{deliver_change_note, deliver_change_note_with, deliver_note, deliver_note_with},
         deposits::next_deposits,
         effects::{emit_deposit_effect, emit_nullification_effect, emit_withdrawal_effect},
         immutables::{get_immutables, OxideTokenImmutables},
@@ -157,6 +157,55 @@ pub contract OxideToken {
         deliver_note(
             self.context,
             self.storage.balances.at(to).insert(AssertedNote::create(self.context, amount)),
+        );
+
+        let event_msg = self.emit(Transfer { from, to, amount, meta });
+        event_msg.deliver_to(to, MessageDelivery::onchain_unconstrained());
+        event_msg.deliver_to(from, MessageDelivery::onchain_unconstrained());
+    }
+
+    /// Transfers like `transfer`, but delivers both new notes with constrained delivery.
+    ///
+    /// An account whose transactions another party proves calls this variant. In `transfer`, the prover can omit or
+    /// garble a note message, so the owner of the change note or the recipient cannot find the note. Here the circuit
+    /// constrains the encryption and the tag of both note messages.
+    ///
+    /// Constrained delivery needs a handshake for each `(tag sender, note owner)` pair, also when the tag sender owns
+    /// the note. The wallet resolves a send to one of its own accounts to an address-derived secret, which constrained
+    /// delivery rejects, so this function uses a non-interactive handshake.
+    ///
+    /// Each constrained send emits a sequence nullifier for its pair. Two transactions on the same pair built on the
+    /// same state emit the same nullifier, so only one of them can be included.
+    #[authorize_once("from", "authwit_nonce")]
+    #[external("private")]
+    fn transfer_constrained(
+        from: AztecAddress,
+        to: AztecAddress,
+        amount: u128,
+        meta: [Field; TRANSFER_META_LEN],
+        authwit_nonce: Field,
+    ) {
+        let immutables = get_immutables(self.address);
+        assert(amount <= immutables.max_note_amount, "amount exceeds max note amount");
+
+        let change = self.internal._subtract_balance(
+            from,
+            amount,
+            INITIAL_TRANSFER_CALL_MAX_NOTES,
+            INITIAL_TRANSFER_CALL_MAX_DEPOSITS,
+            immutables,
+        );
+
+        deliver_change_note_with(
+            self.context,
+            self.storage.balances.at(from).insert(AssertedNote::create(self.context, change)),
+            MessageDelivery::onchain_constrained().via_non_interactive_handshake(),
+        );
+
+        deliver_note_with(
+            self.context,
+            self.storage.balances.at(to).insert(AssertedNote::create(self.context, amount)),
+            MessageDelivery::onchain_constrained().via_non_interactive_handshake(),
         );
 
         let event_msg = self.emit(Transfer { from, to, amount, meta });
