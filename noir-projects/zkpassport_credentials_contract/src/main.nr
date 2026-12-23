@@ -22,7 +22,9 @@ pub contract ZkPassportCredentials {
     use crate::{
         credential_note::CredentialNote,
         events::{
-            AdminUpdated, DomainUpdated, PausedStatusChanged, PolicyCreated, PolicyEvaluatorUpdated, PolicyRetired,
+            AdminUpdated, DomainUpdated, IssuerAdded, IssuerRemoved, PausedStatusChanged, PolicyCreated,
+            PolicyCredentialDurationChanged, PolicyEvaluatorMigrated, PolicyEvaluatorUpdated, PolicyMetadataURLUpdated,
+            PolicyRequirementsChanged, PolicyRetired,
         },
         identity_claim::claim_identity,
         policy::{
@@ -56,6 +58,9 @@ pub contract ZkPassportCredentials {
     /// The time until a change has an effect in private functions: one day, the longest life of a transaction.
     pub global CHANGE_DELAY: u64 = 86400;
 
+    /// The largest number of accounts in one `owner_issue_batch` call.
+    pub global MAX_ISSUE_BATCH: u32 = 4;
+
     #[storage]
     struct Storage<Context> {
         admin: PublicMutable<AztecAddress, Context>,
@@ -72,6 +77,8 @@ pub contract ZkPassportCredentials {
         /// The requirements that `terms` holds in their compiled form, for wallets.
         requirements: Map<u128, Map<u32, PublicImmutable<[u128; REQUIREMENTS_WORDS], Context>, Context>, Context>,
         metadata_url: Map<u128, PublicMutable<[Field; METADATA_URL_WORDS], Context>, Context>,
+        /// Issuer, then policy: the accounts that can issue credentials without a proof, in addition to the owner.
+        is_issuer: Map<AztecAddress, Map<u128, DelayedPublicMutable<bool, CHANGE_DELAY, Context>, Context>, Context>,
         credentials: Owned<PrivateSet<CredentialNote, Context>, Context>,
     }
 
@@ -151,10 +158,98 @@ pub contract ZkPassportCredentials {
         self.storage.requirements.at(policy_id).at(version).initialize(requirements);
     }
 
+    /// Changes what a proof must show for a new credential. A credential that an account holds stays valid.
+    #[external("public")]
+    fn set_requirements(policy_id: u128, requirements: [u128; REQUIREMENTS_WORDS]) {
+        let terms = self.internal._editable_terms(policy_id);
+        self.internal._change_terms(policy_id, terms.evaluator, requirements, terms.credential_duration);
+        self.emit(PolicyRequirementsChanged { policy_id });
+    }
+
+    /// Moves a policy to the current evaluator, with requirements in the schema of that evaluator.
+    #[external("public")]
+    fn migrate_evaluator(policy_id: u128, requirements: [u128; REQUIREMENTS_WORDS]) {
+        let terms = self.internal._editable_terms(policy_id);
+        let new_evaluator = self.storage.policy_evaluator.read();
+        self.internal._change_terms(policy_id, new_evaluator, requirements, terms.credential_duration);
+        self.emit(PolicyEvaluatorMigrated { policy_id, old_evaluator: terms.evaluator, new_evaluator });
+        self.emit(PolicyRequirementsChanged { policy_id });
+    }
+
+    /// Changes how long a new credential lasts.
+    #[external("public")]
+    fn set_credential_duration(policy_id: u128, credential_duration: u64) {
+        let terms = self.internal._editable_terms(policy_id);
+        let (status, _) = self.storage.status.at(policy_id).get_scheduled_value();
+        let requirements = self.storage.requirements.at(policy_id).at(status.terms_version).read();
+        self.internal._change_terms(policy_id, terms.evaluator, requirements, credential_duration);
+        self.emit(PolicyCredentialDurationChanged { policy_id, credential_duration });
+    }
+
+    /// Returns the last terms set for a policy that the caller can edit. An edit starts from them, so it keeps an
+    /// earlier edit that has no effect yet.
+    #[internal("public")]
+    fn _editable_terms(policy_id: u128) -> PolicyTerms {
+        assert(self.internal._owned_policy(policy_id).owner_editable, "policy not editable");
+        let (status, _) = self.storage.status.at(policy_id).get_scheduled_value();
+        // An edit would start the delay of the retirement again.
+        assert(status.retired_at == 0, "policy retired");
+        self.storage.terms.at(policy_id).at(status.terms_version).read()
+    }
+
+    #[internal("public")]
+    fn _change_terms(
+        policy_id: u128,
+        evaluator: AztecAddress,
+        requirements: [u128; REQUIREMENTS_WORDS],
+        credential_duration: u64,
+    ) {
+        let (mut status, _) = self.storage.status.at(policy_id).get_scheduled_value();
+        status.terms_version += 1;
+        self.internal._write_terms(policy_id, status.terms_version, evaluator, requirements, credential_duration);
+        self.storage.status.at(policy_id).schedule_value_change(status);
+    }
+
+    /// Returns the policy. Fails unless the caller owns it.
+    #[internal("public")]
+    fn _owned_policy(policy_id: u128) -> PolicyConfig {
+        let policy = self.storage.policies.at(policy_id).read();
+        assert(self.msg_sender() == policy.owner, "caller is not the policy owner");
+        policy
+    }
+
+    /// Changes the metadata URL at once, also for a policy that is not editable or is retired.
+    #[external("public")]
+    fn set_metadata_url(policy_id: u128, url: [Field; METADATA_URL_WORDS]) {
+        let _ = self.internal._owned_policy(policy_id);
+        self.storage.metadata_url.at(policy_id).write(url);
+        self.emit(PolicyMetadataURLUpdated { policy_id });
+    }
+
+    /// Lets `issuer` issue credentials for a policy without a proof, as the owner can.
+    #[external("public")]
+    fn add_issuer(issuer: AztecAddress, policy_id: u128) {
+        assert(self.internal._owned_policy(policy_id).owner_issuable, "policy not issuable by the owner");
+        assert(!issuer.is_zero(), "zero address");
+        let is_issuer = self.storage.is_issuer.at(issuer).at(policy_id);
+        assert(!is_issuer.get_scheduled_value().0, "already an issuer");
+        is_issuer.schedule_value_change(true);
+        self.emit(IssuerAdded { policy_id, issuer });
+    }
+
+    #[external("public")]
+    fn remove_issuer(issuer: AztecAddress, policy_id: u128) {
+        let _ = self.internal._owned_policy(policy_id);
+        let is_issuer = self.storage.is_issuer.at(issuer).at(policy_id);
+        assert(is_issuer.get_scheduled_value().0, "not an issuer");
+        is_issuer.schedule_value_change(false);
+        self.emit(IssuerRemoved { policy_id, issuer });
+    }
+
     /// Stops the issuance of credentials for a policy, for good. A credential that an account holds stays valid.
     #[external("public")]
     fn retire(policy_id: u128) {
-        assert(self.msg_sender() == self.storage.policies.at(policy_id).read().owner, "caller is not the policy owner");
+        let _ = self.internal._owned_policy(policy_id);
         let (mut status, _) = self.storage.status.at(policy_id).get_scheduled_value();
         // A second call would start the delay again.
         assert(status.retired_at == 0, "policy retired");
@@ -226,12 +321,7 @@ pub contract ZkPassportCredentials {
     #[external("private")]
     fn issue(user: AztecAddress, policy_id: u128, proof_kind: u8) {
         assert(!user.is_zero(), "zero address");
-        assert(!self.storage.paused.get_current_value(), "paused");
-        // Fails for a policy id that has no policy.
-        let policy = self.storage.policies.at(policy_id).read();
-        let status = self.storage.status.at(policy_id).get_current_value();
-        assert(status.retired_at == 0, "policy retired");
-        let terms = self.storage.terms.at(policy_id).at(status.terms_version).read();
+        let (policy, terms) = self.internal._open_policy(policy_id);
         let domain = self.storage.domains.at(self.storage.domain_version.get_current_value()).read();
         // The kernel proves that the PXE has this key, also for a policy without the one-account rule.
         let nhk_app = self.context.request_nhk_app(get_public_keys(user).npk_m_hash);
@@ -265,6 +355,60 @@ pub contract ZkPassportCredentials {
 
         self.storage.credentials.at(user).insert(CredentialNote { policy_id, held_until }).deliver(
             MessageDelivery::onchain_unconstrained(),
+        );
+    }
+
+    /// Returns a policy with its terms. Fails when the contract issues no credentials for it now.
+    #[internal("private")]
+    fn _open_policy(policy_id: u128) -> (PolicyConfig, PolicyTerms) {
+        assert(!self.storage.paused.get_current_value(), "paused");
+        // Fails for a policy id that has no policy.
+        let policy = self.storage.policies.at(policy_id).read();
+        let status = self.storage.status.at(policy_id).get_current_value();
+        assert(status.retired_at == 0, "policy retired");
+        (policy, self.storage.terms.at(policy_id).at(status.terms_version).read())
+    }
+
+    /// Issues a credential to `account` without a proof. The caller must be the owner of the policy or an issuer. The
+    /// rule of one account per passport does not apply, because there is no passport.
+    #[external("private")]
+    fn owner_issue(account: AztecAddress, policy_id: u128) {
+        let held_until = self.internal._open_owner_issue(policy_id);
+        self.internal._insert_unproven(account, policy_id, held_until);
+    }
+
+    /// `owner_issue` for each of `accounts`.
+    #[external("private")]
+    fn owner_issue_batch(accounts: BoundedVec<AztecAddress, MAX_ISSUE_BATCH>, policy_id: u128) {
+        let held_until = self.internal._open_owner_issue(policy_id);
+        for i in 0..MAX_ISSUE_BATCH {
+            if i < accounts.len() {
+                self.internal._insert_unproven(accounts.get_unchecked(i), policy_id, held_until);
+            }
+        }
+    }
+
+    /// Returns the end of a credential that the caller issues now. Fails when the caller cannot issue one.
+    #[internal("private")]
+    fn _open_owner_issue(policy_id: u128) -> u64 {
+        let (policy, terms) = self.internal._open_policy(policy_id);
+        assert(policy.owner_issuable, "policy not issuable by the owner");
+        let caller = self.msg_sender();
+        if caller != policy.owner {
+            assert(
+                self.storage.is_issuer.at(caller).at(policy_id).get_current_value(),
+                "caller is not the policy owner or an issuer",
+            );
+        }
+        self.context.get_anchor_block_header().timestamp() + terms.credential_duration
+    }
+
+    #[internal("private")]
+    fn _insert_unproven(account: AztecAddress, policy_id: u128, held_until: u64) {
+        assert(!account.is_zero(), "zero address");
+        // The sender is not the holder, so the contract proves that the holder can find the note.
+        self.storage.credentials.at(account).insert(CredentialNote { policy_id, held_until }).deliver(
+            MessageDelivery::onchain_constrained(),
         );
     }
 
@@ -349,6 +493,18 @@ pub contract ZkPassportCredentials {
     #[view]
     fn policy_scope(policy_id: u128) -> pub str<66> {
         compute_policy_scope(policy_id)
+    }
+
+    #[external("public")]
+    #[view]
+    fn is_issuer(issuer: AztecAddress, policy_id: u128) -> pub bool {
+        self.storage.is_issuer.at(issuer).at(policy_id).get_current_value()
+    }
+
+    #[external("public")]
+    #[view]
+    fn pending_is_issuer(issuer: AztecAddress, policy_id: u128) -> pub (bool, u64) {
+        self.storage.is_issuer.at(issuer).at(policy_id).get_scheduled_value()
     }
 
     #[external("public")]
