@@ -50,8 +50,8 @@
   },
   "zkpassport_policy_evaluator_contract/zkpassport_policy_evaluator_contract-ZkPassportPolicyEvaluator.json": {
     "kind": "periphery",
-    "sha256": "13ffc208e7d9eaa2e7fa1beaeddc2024e4051c9c0aabeb9f9659120fdf76b167",
-    "classId": "0x28b4a6f78c336ab9d07d6226320b490083a26e0dc37203b523f6b0d9bca5e00c"
+    "sha256": "8a307f5fec0f58ddc0df77d36084b7fe39cc4a13abb3810d7b36a729c6a88a4a",
+    "classId": "0x02791ad219c2b2adda7712c5d59ed17cd2bfb00cbacd7d4114b375920559384e"
   },
   "zkpassport_policy_evaluator_contract/zkpassport_registry_contract-ZKPassportRegistry.json": {
     "kind": "periphery",
