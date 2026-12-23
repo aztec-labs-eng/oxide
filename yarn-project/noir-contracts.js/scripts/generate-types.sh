@@ -18,6 +18,7 @@ CONTRACTS=(
   "deposit_auth_contract:deposit_auth_contract-DepositAuth.json"
   "stub_credentials_contract:stub_credentials_contract-StubCredentials.json"
   "zkpassport_credentials_contract:zkpassport_credentials_contract-ZkPassportCredentials.json"
+  "zkpassport_policy_evaluator_contract:zkpassport_policy_evaluator_contract-ZkPassportPolicyEvaluator.json"
 )
 
 if [ ! -f "$BUILDER_CLI" ]; then

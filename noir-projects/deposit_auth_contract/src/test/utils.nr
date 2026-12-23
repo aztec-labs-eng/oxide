@@ -6,9 +6,9 @@ use aztec::{
 };
 
 /// The policy of tier 0.
-pub global POLICY_A: u32 = 7;
+pub global POLICY_A: u128 = 7;
 /// The policy of tier 1.
-pub global POLICY_B: u32 = 9;
+pub global POLICY_B: u128 = 9;
 pub global EXPIRY: u64 = 1_798_761_600;
 pub global SALT: Field = 0x5a17;
 
@@ -61,14 +61,14 @@ pub unconstrained fn setup() -> Setup {
 
 /// Stores a credential for `holder` in the stub credentials contract. The contracts share no crate, so the call
 /// names the function by its signature.
-pub unconstrained fn issue(s: Setup, holder: AztecAddress, policy_id: u32, expiry: u64) {
+pub unconstrained fn issue(s: Setup, holder: AztecAddress, policy_id: u128, held_until: u64) {
     s.env.call_private(
         holder,
         PrivateCall::<_, _, ()>::new(
             s.credentials,
-            comptime { FunctionSelector::from_signature("issue(u32,u64)") },
+            comptime { FunctionSelector::from_signature("issue(u128,u64)") },
             "issue",
-            [policy_id as Field, expiry as Field],
+            [policy_id as Field, held_until as Field],
         ),
     );
 }

@@ -11,13 +11,13 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import type { VerificationSeed } from '../bridge_factory/parse_bridge_factory_seed.js';
+import { computePolicyId, packRequirements, policyScopeHash } from '../bridge_factory/credentials_policy.js';
 import {
   type BuiltVerification,
   type VerificationContract,
   type VerificationDeployment,
   boundVerification,
   builtVerificationArtifacts,
-  countryCodes,
   predictVerification,
   publishDepositLimits,
   publishVerification,
@@ -42,7 +42,13 @@ const portal = `0x${'5'.repeat(40)}`;
 // The seed with a second policy on its provider, a second provider, and a tier for each new policy.
 function grown(seed: VerificationSeed): VerificationSeed {
   const [provider] = seed.providers;
-  const policy = { ...provider!.policies[0]!, duration: '86400', excludedCountries: ['IRN', 'PRK'] };
+  const [first] = provider!.policies;
+  const policy = {
+    ...first!,
+    salt: '2',
+    duration: '86400',
+    requirements: { ...first!.requirements, excludedCountries: ['IRN', 'PRK'] },
+  };
   return {
     providers: [
       { ...provider!, policies: [...provider!.policies, policy] },
@@ -54,7 +60,7 @@ function grown(seed: VerificationSeed): VerificationSeed {
 
 const contractsOf = (verification: VerificationDeployment) => [
   verification.depositAuth,
-  ...verification.providers.map(provider => provider.credentials),
+  ...verification.providers.flatMap(provider => [provider.evaluator, provider.credentials]),
 ];
 
 // The instance that a recorded contract names.
@@ -72,10 +78,22 @@ async function instanceOf(contract: VerificationContract) {
   return { ...preimage, address: await computeContractAddressFromInstance(preimage) };
 }
 
-test('the excluded countries take the 24-bit form of create_policy', () => {
-  // The form of the zkPassport e2e test: North Korea, then zeros.
-  assert.deepEqual(countryCodes(['PRK']), [0x50524b, ...Array<number>(15).fill(0)]);
-  assert.deepEqual(countryCodes(['PRK', 'RUS']).slice(0, 3), [0x50524b, 0x525553, 0]);
+// The Noir tests of the two contracts have the same values.
+test('the encodings of a policy are those of the Noir contracts', async () => {
+  const creator = '0x2cee46865852292c6e664f1ee81a6969abc7ac8792c12a32df9f339762d8107b';
+  const policyId = await computePolicyId(creator, '1');
+  assert.equal(policyId, 103634584327435427068349701163234707865n);
+  assert.equal(policyScopeHash(policyId).toString(), '0x007239e4af146a897f827802a696573e71ebad4d1ffc7e58fd58264c5eec7e4b');
+  const words = packRequirements({
+    minimumAge: 18,
+    sanctions: 'strict',
+    faceMatch: 'regular',
+    methods: ['chip', 'aadhaar'],
+    includedCountries: ['DEU', 'FRA', 'ITA', 'NLD'],
+    excludedCountries: ['IRN', 'PRK'],
+  });
+  assert.deepEqual(words.slice(0, 4), [0x020406010212n, 0x49524e4e4c44495441465241444555n, 0x50524bn, 0n]);
+  assert.equal(words.length, 32);
 });
 
 test(
@@ -91,7 +109,7 @@ test(
     // New providers, policies and tiers keep the DepositAuth and the earlier providers.
     assert.equal(more.depositAuth.address, expected.depositAuth.address);
     assert.deepEqual(more.providers[0]!.credentials, expected.providers[0]!.credentials);
-    assert.equal(new Set(contractsOf(more).map(contract => contract.address)).size, 3);
+    assert.equal(new Set(contractsOf(more).map(contract => contract.address)).size, 5);
     // A provider commits to its service, and another bridge factory has other contracts.
     for (const service of [
       { ...seed.providers[0]!.service, domain: 'other.zk.money' },
@@ -151,7 +169,7 @@ test('the root refuses the L2 contracts of another owner', needsArtifacts, async
 test('the L2 contracts of a bridge factory keep their record, and their lists only grow', () => {
   const recorded = verifiedFactory.record.verification as VerificationDeployment;
   const [provider] = recorded.providers;
-  const policy = { ...provider!.policies[0]!, excludedCountries: ['IRN'] };
+  const policy = { ...provider!.policies[0]!, salt: '2' };
   const other = {
     ...provider!,
     credentials: { ...provider!.credentials, address: `0x${'e'.repeat(64)}` },
@@ -169,6 +187,7 @@ test('the L2 contracts of a bridge factory keep their record, and their lists on
       { ...recorded, providers: [{ ...provider!, service: { ...provider!.service, devMode: false } }] },
       /provider 0 .* a provider is fixed/,
     ],
+    [{ ...recorded, providers: [{ ...provider!, evaluator: other.credentials }] }, /provider 0 .* a provider is fixed/],
     [{ ...appended, providers: [other, provider!] }, /provider 0 .* a provider is fixed/],
     [{ ...recorded, providers: [] }, /provider 0 .* a provider is fixed/],
     [{ ...recorded, tiers: [{ provider: 1, policy: 0 }] }, /tiers only grow/],
@@ -178,28 +197,30 @@ test('the L2 contracts of a bridge factory keep their record, and their lists on
     assert.throws(() => requireVerificationGrowth(recorded, next as VerificationDeployment), error);
 });
 
-// What the L2 holds at one tip: the fields of each policy of each ZkPassportCredentials contract, as create_policy
-// takes them, the fields of each tier of the DepositAuth, and each limit, keyed by tier and Portal.
-type Tip = { policies: Map<string, Fr[][]>; tiers: Fr[][]; limits: Map<string, Fr> };
+// What the L2 holds at one tip: the storage of each policy, keyed by its contract and its ID, the fields of each tier of
+// the DepositAuth, and each limit, keyed by tier and Portal.
+type Policy = { config: Fr[]; terms: Fr[]; requirements: Fr[]; status: Fr[] };
+type Tip = { policies: Map<string, Policy>; tiers: Fr[][]; limits: Map<string, Fr> };
 const copy = (tip: Tip): Tip => ({
-  policies: new Map([...tip.policies].map(([address, policies]) => [address, [...policies]])),
+  policies: new Map(tip.policies),
   tiers: [...tip.tiers],
   limits: new Map(tip.limits),
 });
 
-// The public storage of `tip`, with the layout of the built artifacts. A policy keeps its duration, its rule of one
-// account per passport, its binding period and its namespace from its slot on, and its excluded codes in another map.
+// The public storage of `tip`, with the layout of the built artifacts.
 async function storageOf(built: BuiltVerification, depositAuth: string, tip: Tip): Promise<Map<string, Fr>> {
   const storage = new Map<string, Fr>();
   const slotOf = (name: keyof BuiltVerification, variable: string) => built[name].artifact.storageLayout[variable]!.slot;
-  const key = (value: number) => ({ toField: () => new Fr(value) });
+  const key = (value: number | bigint) => ({ toField: () => new Fr(value) });
   const put = (address: string, slot: Fr, fields: Fr[]) =>
     fields.forEach((field, offset) => storage.set(`${address}:${slot.add(new Fr(offset)).toString()}`, field));
-  for (const [address, policies] of tip.policies) {
-    put(address, slotOf('credentials', 'policy_count'), [new Fr(policies.length)]);
-    for (const [id, fields] of policies.entries()) {
-      put(address, await deriveStorageSlotInMap(slotOf('credentials', 'policies'), key(id)), fields.slice(0, 4));
-      put(address, await deriveStorageSlotInMap(slotOf('credentials', 'excluded_nationalities'), key(id)), fields.slice(4));
+  for (const [entry, policy] of tip.policies) {
+    const [address, id] = entry.split(':');
+    for (const variable of ['config', 'terms', 'requirements', 'status'] as const) {
+      const name = variable === 'config' ? 'policies' : variable;
+      let slot = await deriveStorageSlotInMap(slotOf('credentials', name), key(BigInt(id!)));
+      if (variable === 'terms' || variable === 'requirements') slot = await deriveStorageSlotInMap(slot, key(0));
+      put(address!, slot, policy[variable]);
     }
   }
   put(depositAuth, slotOf('depositAuth', 'tier_count'), [new Fr(tip.tiers.length)]);
@@ -213,9 +234,23 @@ async function storageOf(built: BuiltVerification, depositAuth: string, tip: Tip
   return storage;
 }
 
+// What `create_policy` stores for its arguments: the salt, 32 words of requirements, the duration, 4 words of the
+// metadata URL, the rule of one account per passport, and the three powers of the owner.
+async function storedPolicy(evaluator: string, args: Fr[]): Promise<{ id: bigint; policy: Policy }> {
+  assert.equal(args.length, 42);
+  const id = await computePolicyId(owner.toString(), args[0]!.toBigInt().toString());
+  const policy = {
+    config: [owner.toField(), policyScopeHash(id), ...args.slice(38)],
+    terms: [Fr.fromString(evaluator), ...Array<Fr>(10).fill(new Fr(9)), args[33]!],
+    requirements: args.slice(1, 33),
+    status: [Fr.ZERO],
+  };
+  return { id, policy };
+}
+
 // A wallet and an Aztec node over a mock L2. A transaction applies all its calls or none: a second publication of an
 // instance fails, and so do a constructor of an instance that is not published, a call to a contract whose constructor
-// has not run, and a policy or a tier whose ID is not the next ID. A transaction reaches the proposed and the
+// has not run, a policy whose ID is in use, and a tier whose ID is not the next ID. A transaction reaches the proposed and the
 // checkpointed tip, as the step waits for its checkpoint. `failAt` makes the transaction with that index fail, as an
 // interrupted run.
 function mockL2(built: BuiltVerification, expected: VerificationDeployment) {
@@ -226,7 +261,7 @@ function mockL2(built: BuiltVerification, expected: VerificationDeployment) {
   const tips = { proposed: empty(), checkpointed: empty() };
   const control = { failAt: -1 };
   const sent: string[][] = [];
-  const sendTx = (payload: { calls: { name: string; to: AztecAddress; args: Fr[] }[] }) => {
+  const sendTx = async (payload: { calls: { name: string; to: AztecAddress; args: Fr[] }[] }) => {
     if (sent.length === control.failAt) {
       control.failAt = -1;
       return Promise.reject(new Error('the run stops'));
@@ -249,10 +284,11 @@ function mockL2(built: BuiltVerification, expected: VerificationDeployment) {
       }
       assert.ok(nowInitialized.has(target), `${call.name} on ${target} before its constructor`);
       if (call.name === 'create_policy') {
-        const policies = tip.policies.get(target) ?? [];
-        if (call.args[0]!.toNumber() !== policies.length)
-          return Promise.reject(new Error('policy id is not the next id'));
-        tip.policies.set(target, [...policies, call.args.slice(1)]);
+        const evaluator = expected.providers.find(item => item.credentials.address === target)!.evaluator.address;
+        assert.ok(nowInitialized.has(evaluator), 'create_policy calls the evaluator');
+        const { id, policy } = await storedPolicy(evaluator, call.args);
+        if (tip.policies.has(`${target}:${id}`)) return Promise.reject(new Error('the policy ID is in use'));
+        tip.policies.set(`${target}:${id}`, policy);
       }
       if (call.name === 'add_tier') {
         if (call.args[0]!.toNumber() !== tip.tiers.length) return Promise.reject(new Error('tier id is not the next id'));
@@ -299,29 +335,31 @@ function mockL2(built: BuiltVerification, expected: VerificationDeployment) {
 
 // A tip as strings, to compare.
 const show = (tip: Tip) => ({
-  policies: [...tip.policies].map(([address, policies]) => [address, policies.map(policy => policy.map(String))]).sort(),
+  policies: [...tip.policies].map(([entry, policy]) => [entry, Object.values(policy).flat().map(String)]).sort(),
   tiers: tip.tiers.map(tier => tier.map(String)),
   limits: [...tip.limits].map(([entry, limit]) => [entry, String(limit)]).sort(),
 });
 
-// The fields that create_policy and add_tier take for the entries of `verification`.
-function entries(verification: VerificationDeployment): Tip {
-  const policies = new Map(
-    verification.providers.map(provider => [
-      provider.credentials.address,
-      provider.policies.map(policy => [
-        new Fr(BigInt(policy.duration)),
-        new Fr(policy.enforceUniqueness ? 1 : 0),
-        new Fr(BigInt(policy.bindingPeriod)),
-        new Fr(BigInt(policy.identityNamespace)),
-        ...countryCodes(policy.excludedCountries).map(code => new Fr(code)),
-      ]),
-    ]),
-  );
-  const tiers = verification.tiers.map(tier => [
-    Fr.fromString(verification.providers[tier.provider]!.credentials.address),
-    new Fr(tier.policy),
-  ]);
+// What the L2 holds for the entries of `verification`.
+async function entries(verification: VerificationDeployment): Promise<Tip> {
+  const policies: Tip['policies'] = new Map();
+  for (const { evaluator, credentials, policies: list } of verification.providers)
+    for (const policy of list) {
+      const args = [
+        BigInt(policy.salt),
+        ...packRequirements(policy.requirements),
+        BigInt(policy.duration),
+        ...[0n, 0n, 0n, 0n],
+        policy.enforceUniqueness ? 1n : 0n,
+        ...[0n, 0n, 0n],
+      ].map(value => new Fr(value));
+      const stored = await storedPolicy(evaluator.address, args);
+      policies.set(`${credentials.address}:${stored.id}`, stored.policy);
+    }
+  const tiers = verification.tiers.map(tier => {
+    const provider = verification.providers[tier.provider]!;
+    return [Fr.fromString(provider.credentials.address), new Fr(BigInt(provider.policyIds[tier.policy]!))];
+  });
   return { policies, tiers, limits: new Map() };
 }
 
@@ -343,17 +381,25 @@ test(
     const request = { wallet: l2.wallet, node: l2.node, from: owner, fee: undefined, built, expected: more };
     await publishVerification(request);
     assert.deepEqual(l2.sent, [
-      ['constructor', 'create_policy'],
+      ['publish_for_public_execution', 'constructor'],
+      ['constructor'],
       ['create_policy'],
-      ['publish_for_public_execution', 'constructor', 'create_policy'],
-      ['publish_for_public_execution', 'constructor', 'add_tier'],
+      ['create_policy'],
+      ['publish_for_public_execution', 'constructor'],
+      ['publish_for_public_execution', 'constructor'],
+      ['create_policy'],
+      ['publish_for_public_execution', 'constructor'],
+      ['add_tier'],
       ['add_tier'],
       ['add_tier'],
     ]);
-    assert.deepEqual(show(l2.tips.checkpointed), show(entries(more)));
+    assert.deepEqual(show(l2.tips.checkpointed), show(await entries(more)));
+    // Anyone can create a policy, which the step ignores.
+    const [[entry, policy]] = [...l2.tips.checkpointed.policies] as [[string, Policy]];
+    for (const tip of [l2.tips.proposed, l2.tips.checkpointed]) tip.policies.set(`${entry.split(':')[0]}:7`, policy);
     // A rerun sends nothing, also from an account that is not the owner.
     for (const from of [owner, AztecAddress.fromNumberUnsafe(8)]) await publishVerification({ ...request, from });
-    assert.equal(l2.sent.length, 6);
+    assert.equal(l2.sent.length, 11);
     assert.equal(await verifyVerificationState(l2.node, built, more), true);
   },
 );
@@ -372,17 +418,20 @@ test(
     await publishVerification({ ...request, expected: more });
     assert.deepEqual(l2.sent, [
       ['create_policy'],
-      ['publish_for_public_execution', 'constructor', 'create_policy'],
+      ['publish_for_public_execution', 'constructor'],
+      ['publish_for_public_execution', 'constructor'],
+      ['create_policy'],
       ['add_tier'],
       ['add_tier'],
     ]);
-    assert.deepEqual(show(l2.tips.checkpointed), show(entries(more)));
+    assert.deepEqual(show(l2.tips.checkpointed), show(await entries(more)));
   },
 );
 
 test('a run refuses an L2 that differs from the seed', needsArtifacts, async () => {
   const { built, first, more } = await predictions();
-  const other = { ...more.providers[0]!.policies[0]!, excludedCountries: ['RUS'] };
+  const [policy] = first.providers[0]!.policies;
+  const other = { ...policy!, requirements: { ...policy!.requirements, excludedCountries: ['RUS'] } };
   const changed = { ...first, providers: [{ ...first.providers[0]!, policies: [other] }] };
   const [tier0, tier1, tier2] = more.tiers;
   // What the L2 holds, from a complete earlier run with `held`, the L2 contracts of the run, and the error that refuses
@@ -401,13 +450,21 @@ test('a run refuses an L2 that differs from the seed', needsArtifacts, async () 
     assert.deepEqual(l2.sent, [], String(error));
     await assert.rejects(verifyVerificationState(l2.node, built, expected), error);
   }
+  // The owner can retire a policy, which changes its status.
+  {
+    const l2 = mockL2(built, more);
+    await publishVerification({ wallet: l2.wallet, node: l2.node, from: owner, fee: undefined, built, expected: first });
+    for (const tip of [l2.tips.proposed, l2.tips.checkpointed])
+      for (const [entry, policy] of tip.policies) tip.policies.set(entry, { ...policy, status: [new Fr(1)] });
+    await assert.rejects(verifyVerificationState(l2.node, built, first), /policy 0 of provider 0 on the L2 differs/);
+  }
   // An entry that is only at the proposed tip is not at the checkpointed tip that the root records. The L2 can prune
   // it, and the next entry then takes its ID, so the step sends nothing until it is checkpointed.
   const l2 = mockL2(built, more);
   const request = { wallet: l2.wallet, node: l2.node, from: owner, fee: undefined, built };
   await publishVerification({ ...request, expected: first });
   const extra = { ...first, tiers: [...first.tiers, first.tiers[0]!] };
-  l2.tips.proposed.tiers.push(entries(extra).tiers[1]!);
+  l2.tips.proposed.tiers.push((await entries(extra)).tiers[1]!);
   l2.sent.length = 0;
   await assert.rejects(
     publishVerification({ ...request, expected: { ...more, tiers: extra.tiers } }),

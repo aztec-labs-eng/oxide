@@ -2,7 +2,7 @@
 // only that a call passes or fails. The e2e suite `e2e_verified_deposit/authorized_deposit` asserts the messages.
 //
 // TXE has no call trace either, so the static call to the credentials contract is shown by behavior. The stub's
-// `assert_valid_until` is `#[view]`, so a call to it that is not static fails, and a call that passes proves the
+// `assert_held_until` is `#[view]`, so a call to it that is not static fails, and a call that passes proves the
 // static call. The stub checks only the `user`, policy and deadline that it gets, so a wrong value of each one fails
 // the call.
 //

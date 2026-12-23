@@ -1,109 +1,134 @@
 use crate::{
-    test::{countries, IRN, NAMESPACE, PERIOD, PRK, setup},
-    ZkPassportCredentials::{self, MAX_CREDENTIAL_DURATION, MAX_EXCLUDED_COUNTRIES},
+    policy::{compute_policy_id, policy_scope_hash, PolicyConfig, PolicyStatus},
+    test::{CHECK, DAY, deploy_evaluator, IDENTITY, METADATA_URL, Proof, setup, setup_with_policy, T0, Terms},
+    ZkPassportCredentials::MAX_CREDENTIAL_DURATION,
 };
+use zkpassport_policy_evaluator_interface::PROOF_KIND_GOVERNMENT_SIGNED;
 
-// The durations are the largest that `create_policy` accepts: the maximum, and the binding period.
+// The three owner flags differ, so a swap of two of them fails.
 #[test]
-unconstrained fn create_policy_stores_each_policy_under_the_next_id() {
-    let (env, credentials, admin) = setup();
-    let target = ZkPassportCredentials::at(credentials);
-    let first = countries([PRK]);
-    let second = countries([IRN, PRK]);
-
-    env.call_public(admin, target.create_policy(0, MAX_CREDENTIAL_DURATION, true, 0, NAMESPACE, first));
-    env.call_public(admin, target.create_policy(1, PERIOD, true, PERIOD, NAMESPACE, second));
-
-    assert_eq(env.execute_utility(target.get_excluded_nationalities(0)), first);
-    assert_eq(env.execute_utility(target.get_excluded_nationalities(1)), second);
-}
-
-#[test(should_fail_with = "caller is not the admin")]
-unconstrained fn create_policy_fails_for_a_caller_that_is_not_the_admin() {
-    let (mut env, credentials, _) = setup();
-    let other = env.create_light_account();
-
-    env.call_public(
-        other,
-        ZkPassportCredentials::at(credentials).create_policy(0, PERIOD, true, PERIOD, NAMESPACE, countries([PRK])),
+unconstrained fn create_policy_stores_the_policy_under_the_id_of_its_creator_and_salt() {
+    let s = setup();
+    let requirements = Terms::new().requirements();
+    let policy_id = s.env.call_public(
+        s.owner,
+        s.target().create_policy(7, requirements, DAY, METADATA_URL, true, true, false, true),
     );
+    let other = s.env.call_public(
+        s.user,
+        s.target().create_policy(7, requirements, DAY, METADATA_URL, false, false, true, false),
+    );
+
+    assert_eq(policy_id, compute_policy_id(s.owner, 7));
+    let policy = s.env.view_public(s.target().get_policy(policy_id));
+    assert_eq(
+        policy.config,
+        PolicyConfig {
+            owner: s.owner,
+            scope: policy_scope_hash(policy_id),
+            enforce_uniqueness: true,
+            owner_issuable: true,
+            owner_bannable: false,
+            owner_editable: true,
+        },
+    );
+    assert_eq(policy.status, PolicyStatus { terms_version: 0, retired_at: 0 });
+    assert_eq(policy.terms.evaluator, s.evaluator);
+    assert_eq(policy.terms.compiled.checks[0], CHECK as Field);
+    assert_eq(policy.terms.credential_duration, DAY);
+    assert_eq(s.env.view_public(s.target().get_requirements(policy_id, 0)), requirements);
+    assert_eq(s.env.view_public(s.target().uri(policy_id)), METADATA_URL);
+    assert(s.env.view_public(s.target().get_policy(other)).config.owner_bannable);
 }
 
-// A second send of the call that added policy 0.
-#[test(should_fail_with = "policy id is not the next id")]
-unconstrained fn create_policy_fails_for_an_id_that_is_not_the_next() {
-    let (env, credentials, admin) = setup();
-    let call =
-        ZkPassportCredentials::at(credentials).create_policy(0, PERIOD, true, PERIOD, NAMESPACE, countries([PRK]));
-    env.call_public(admin, call);
-    env.call_public(admin, call);
+#[test(should_fail_with = "Attempted to emit duplicate nullifier")]
+unconstrained fn create_policy_fails_for_a_salt_that_the_creator_used() {
+    let s = setup();
+    let _ = s.create_policy(1, Terms::new());
+    let mut terms = Terms::new();
+    terms.duration = DAY;
+
+    let _ = s.create_policy(1, terms);
 }
 
 // Each test below changes one argument of a policy that `create_policy` accepts.
-unconstrained fn create_policy(
-    duration: u64,
-    enforce_uniqueness: bool,
-    binding_period: u64,
-    identity_namespace: Field,
-    excluded: [u32; MAX_EXCLUDED_COUNTRIES],
-) {
-    let (env, credentials, admin) = setup();
-    env.call_public(
-        admin,
-        ZkPassportCredentials::at(credentials).create_policy(
-            0,
-            duration,
-            enforce_uniqueness,
-            binding_period,
-            identity_namespace,
-            excluded,
-        ),
-    );
-}
-
 #[test(should_fail_with = "duration is zero")]
 unconstrained fn create_policy_fails_for_a_duration_of_zero() {
-    create_policy(0, true, PERIOD, NAMESPACE, countries([PRK]));
+    let mut terms = Terms::new();
+    terms.duration = 0;
+    let _ = setup().create_policy(1, terms);
+}
+
+#[test]
+unconstrained fn create_policy_accepts_the_maximum_duration() {
+    let mut terms = Terms::new();
+    terms.duration = MAX_CREDENTIAL_DURATION;
+    let _ = setup().create_policy(1, terms);
 }
 
 #[test(should_fail_with = "duration above the maximum")]
 unconstrained fn create_policy_fails_for_a_duration_above_the_maximum() {
-    create_policy(
-        MAX_CREDENTIAL_DURATION + 1,
-        true,
-        0,
-        NAMESPACE,
-        countries([PRK]),
-    );
+    let mut terms = Terms::new();
+    terms.duration = MAX_CREDENTIAL_DURATION + 1;
+    let _ = setup().create_policy(1, terms);
 }
 
-#[test(should_fail_with = "duration above the binding period")]
-unconstrained fn create_policy_fails_for_a_duration_above_the_binding_period() {
-    create_policy(PERIOD + 1, true, PERIOD, NAMESPACE, countries([PRK]));
+#[test(should_fail_with = "mock: invalid requirements")]
+unconstrained fn create_policy_fails_for_requirements_that_the_evaluator_refuses() {
+    let mut terms = Terms::new();
+    terms.check = 0;
+    let _ = setup().create_policy(1, terms);
 }
 
-#[test(should_fail_with = "binding period without the one-account rule")]
-unconstrained fn create_policy_fails_for_a_binding_period_without_the_one_account_rule() {
-    create_policy(PERIOD, false, PERIOD, 0, countries([PRK]));
+// Another evaluator holds no proof, so `issue` passes only with the evaluator that the policy got when it was created.
+#[test]
+unconstrained fn a_new_evaluator_is_only_for_later_policies() {
+    let (s, policy_id) = setup_with_policy();
+    let new_evaluator = deploy_evaluator(s.env);
+    s.env.call_public(s.admin, s.target().set_policy_evaluator(new_evaluator));
+    let later = s.create_policy(2, Terms::new());
+
+    s.issue(s.user, policy_id, Proof::new(IDENTITY, T0));
+
+    assert_eq(s.env.view_public(s.target().policy_evaluator()), new_evaluator);
+    assert_eq(s.env.view_public(s.target().get_policy(later)).terms.evaluator, new_evaluator);
 }
 
-#[test(should_fail_with = "namespace without the one-account rule")]
-unconstrained fn create_policy_fails_for_a_namespace_without_the_one_account_rule() {
-    create_policy(PERIOD, false, 0, NAMESPACE, countries([PRK]));
+// The last second in which private functions read the old status, then the first second of the new status.
+#[test]
+unconstrained fn retire_has_an_effect_after_one_day_and_keeps_the_credentials() {
+    let (s, policy_id) = setup_with_policy();
+    s.env.mine_block_at(T0 + 10);
+    s.env.call_public(s.owner, s.target().retire(policy_id));
+    let (pending, since) = s.env.view_public(s.target().pending_status(policy_id));
+
+    assert_eq(s.env.view_public(s.target().get_policy(policy_id)).status.retired_at, 0);
+    assert_eq(since, pending.retired_at + DAY);
+    s.issue(s.user, policy_id, Proof::new(IDENTITY, T0));
+    s.env.mine_block_at(since);
+
+    assert_eq(s.env.view_public(s.target().get_policy(policy_id)).status, pending);
+    s.env.view_private(s.user, s.target().assert_held(s.user, policy_id));
 }
 
-#[test(should_fail_with = "Country list cannot start with 0")]
-unconstrained fn create_policy_fails_for_no_excluded_country() {
-    create_policy(PERIOD, true, PERIOD, NAMESPACE, countries([]));
+#[test(should_fail_with = "policy retired")]
+unconstrained fn issue_fails_for_a_retired_policy() {
+    let (s, policy_id) = setup_with_policy();
+    s.env.call_public(s.owner, s.target().retire(policy_id));
+    s.env.mine_block_at(T0 + 2 * DAY);
+
+    s.env.call_private(s.user, s.target().issue(s.user, policy_id, PROOF_KIND_GOVERNMENT_SIGNED));
 }
 
-#[test(should_fail_with = "countries not strictly ascending")]
-unconstrained fn create_policy_fails_for_a_repeated_country() {
-    create_policy(PERIOD, true, PERIOD, NAMESPACE, countries([PRK, PRK]));
+#[test(should_fail_with = "policy retired")]
+unconstrained fn a_second_retire_fails_before_the_first_has_an_effect() {
+    let (s, policy_id) = setup_with_policy();
+    s.env.call_public(s.owner, s.target().retire(policy_id));
+    s.env.call_public(s.owner, s.target().retire(policy_id));
 }
 
-// Germany's code in a passport's MRZ, "D<<"
-#[test(should_fail_with = "country code not three letters A to Z")]
-unconstrained fn create_policy_fails_for_a_code_that_is_not_three_letters() {
-    create_policy(PERIOD, true, PERIOD, NAMESPACE, countries([0x443c3c]));
+#[test(should_fail_with = "caller is not the policy owner")]
+unconstrained fn retire_fails_for_a_caller_that_is_not_the_owner() {
+    let (s, policy_id) = setup_with_policy();
+    s.env.call_public(s.admin, s.target().retire(policy_id));
 }

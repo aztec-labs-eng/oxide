@@ -12,6 +12,7 @@ obsidion-wallet does not compile the Noir packages it uses from this directory. 
 | `passkey_test_account_contract` | test | nothing: only tests and the wallet's sandbox use it |
 | `deposit_auth_contract` | periphery | the live network, until the new contract and the portals that name it are deployed |
 | `zkpassport_credentials_contract` | periphery | the live network, until the new contract is deployed |
+| `zkpassport_policy_evaluator_contract` | periphery | the live network, until the new contract is deployed |
 | `stub_credentials_contract` | test | nothing: only tests use it |
 | `frozen_notes_refund` | refund | the next migration: deployed portals keep their verifiers |
 | `frozen_deposits_refund` | refund | the next migration: deployed portals keep their verifiers |
@@ -52,8 +53,8 @@ The wallet documents its side in `docs/conventions/pinned-contracts.md` in obsid
 
 ## The zkPassport dependency
 
-`zkpassport_credentials_contract` and `zkpassport_policy_evaluator_contract` build on zkpassport-packages through nargo git dependencies. The `Nargo.toml` of each names the ref. `bootstrap.sh` copies the compiled zkPassport registry for the TXE tests from nargo's checkout of that ref into the package's `target/`. The pin of `zkpassport_credentials_contract` thus also holds this registry artifact.
+`zkpassport_policy_evaluator_contract` builds on zkpassport-packages through nargo git dependencies. Its `Nargo.toml` names the ref. No other package depends on it: `zkpassport_credentials_contract` knows only `zkpassport_policy_evaluator_interface`. `bootstrap.sh` copies the compiled zkPassport registry for the TXE tests from nargo's checkout of that ref into the package's `target/`. The pin of the package thus also holds this registry artifact.
 
 Nargo clones a ref name once and does not update the clone. After the ref moves, remove `~/nargo/github.com/zkpassport/zkpassport-packages/<ref>` before a local build.
 
-Each package names the `aztec-nr` tag that zkpassport-packages names, so the build has one `aztec` crate. This tag can be newer than the toolchain release in `aztec-toolchain.sh`. `bootstrap.sh` stops if the `.aztecrc` of the ref is not that tag.
+The package names the `aztec-nr` tag that zkpassport-packages names, so the build has one `aztec` crate. `zkpassport_policy_evaluator_interface` and the packages that depend on it name the same tag. This tag can be newer than the toolchain release in `aztec-toolchain.sh`. `bootstrap.sh` stops if the `.aztecrc` of the ref is not that tag.

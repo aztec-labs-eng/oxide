@@ -1,10 +1,4 @@
-use crate::{
-    test::{
-        countries, create_policy, DAY, IDENTITY, issue, issue_twice_in_one_transaction, NAMESPACE, PERIOD, PRK, Proof,
-        pushed_nullifiers, setup, setup_with_policy, store_capsules, T0,
-    },
-    ZkPassportCredentials,
-};
+use crate::test::{DURATION, IDENTITY, Proof, pushed_nullifiers, setup, setup_with_policy, T0, Terms};
 use aztec::test::helpers::test_environment::CreateAccountOptions;
 
 // `issue` pushes the identity nullifier and the claim nullifier for a new claim. It pushes no nullifier when the
@@ -12,67 +6,60 @@ use aztec::test::helpers::test_environment::CreateAccountOptions;
 // of one account, in this order.
 #[test]
 unconstrained fn issue_pushes_nullifiers_only_for_a_new_claim() {
-    let (mut env, credentials, admin) = setup();
-    create_policy(env, credentials, admin, 0, PERIOD, PERIOD, NAMESPACE);
-    create_policy(env, credentials, admin, 1, 10 * DAY, PERIOD, NAMESPACE);
-    create_policy(env, credentials, admin, 2, PERIOD, PERIOD, NAMESPACE + 1);
-    create_policy(env, credentials, admin, 3, 10 * DAY, PERIOD - 1, NAMESPACE);
-    create_policy(env, credentials, admin, 4, PERIOD, 0, NAMESPACE);
-    env.call_public(
-        admin,
-        ZkPassportCredentials::at(credentials).create_policy(5, PERIOD, false, 0, 0, countries([PRK])),
-    );
-    let alice = env.create_light_account();
-    // Policy 3 differs from policy 0 only in the length of the binding period: the period index is the same.
-    assert_eq(T0 / (PERIOD - 1), T0 / PERIOD);
+    let s = setup();
+    let policy = s.create_policy(1, Terms::new());
+    let other = s.create_policy(2, Terms::new());
+    let mut terms = Terms::new();
+    terms.enforce_uniqueness = false;
+    let no_rule = s.create_policy(3, terms);
 
     // (time, policy id, passport, new claim)
     let rows = [
-        (T0, 0, IDENTITY, true), // the first claim, in the first second of a binding period
-        (T0, 1, IDENTITY, false), // a policy with the same namespace and binding period
-        (T0, 2, IDENTITY, true), // another namespace
-        (T0, 3, IDENTITY, true), // another binding period
-        (T0, 4, IDENTITY, true), // a binding period of 0
-        (T0, 5, IDENTITY, false), // without the rule
-        (T0, 0, IDENTITY + 1, true), // another passport
-        (T0 + PERIOD - 1, 0, IDENTITY, false), // the last second of the binding period
-        (T0 + PERIOD, 0, IDENTITY, true), // the next binding period
-        (T0 + PERIOD, 4, IDENTITY, false), // a binding period of 0 never ends
+        (T0, policy, IDENTITY, true), // the first claim
+        (T0, other, IDENTITY, true), // another policy
+        (T0, no_rule, IDENTITY, false), // without the rule
+        (T0, policy, IDENTITY + 1, true), // another passport
+        (T0 + DURATION + 1, policy, IDENTITY, false), // the first credential ended
     ];
     for row in rows {
         let (time, policy_id, identity, new_claim) = row;
-        env.mine_block_at(time);
-        issue(
-            env,
-            credentials,
-            alice,
-            policy_id,
-            Proof::new(alice, identity, time),
-        );
+        s.env.mine_block_at(time);
+        let mut proof = Proof::new(identity, time);
+        proof.enforce_uniqueness = policy_id != no_rule;
+        s.issue(s.user, policy_id, proof);
         assert_eq(pushed_nullifiers(), if new_claim { 2 } else { 0 });
     }
 }
 
 // The two accounts have the same keys, so only the address makes the claim of the second account another claim.
 #[test(should_fail_with = "duplicate nullifiers")]
-unconstrained fn another_account_fails_in_the_binding_period_of_a_claim() {
-    let (mut env, credentials, admin) = setup();
-    create_policy(env, credentials, admin, 0, PERIOD, PERIOD, NAMESPACE);
+unconstrained fn another_account_fails_after_the_credential_of_a_claim_ended() {
+    let (s, policy_id) = setup_with_policy();
+    let mut env = s.env;
     let keys = CreateAccountOptions::new().with_secret(0x5ec);
     let alice = env.create_light_account_opts(keys);
     let bob = env.create_light_account_opts(keys);
-    issue(env, credentials, alice, 0, Proof::new(alice, IDENTITY, T0));
+    s.issue(alice, policy_id, Proof::new(IDENTITY, T0));
+    env.mine_block_at(T0 + DURATION + 1);
 
-    issue(env, credentials, bob, 0, Proof::new(bob, IDENTITY, T0));
+    s.issue(bob, policy_id, Proof::new(IDENTITY, T0 + DURATION + 1));
+}
+
+#[test]
+unconstrained fn the_same_account_passes_two_times_in_one_transaction() {
+    let (s, policy_id) = setup_with_policy();
+    s.store_proof(s.user, policy_id, Proof::new(IDENTITY, T0));
+
+    s.issue_twice_in_one_transaction(s.owner, [s.user, s.user], policy_id);
+
+    assert_eq(pushed_nullifiers(), 2);
 }
 
 #[test(should_fail_with = "Duplicate siloed nullifier")]
 unconstrained fn another_account_fails_in_the_transaction_of_a_claim() {
-    let (mut env, credentials, alice) = setup_with_policy();
-    let bob = env.create_light_account();
-    let sender = env.create_light_account();
-    store_capsules(env, credentials, alice, Proof::new(alice, IDENTITY, T0));
-    store_capsules(env, credentials, bob, Proof::new(bob, IDENTITY, T0));
+    let (s, policy_id) = setup_with_policy();
+    s.store_proof(s.user, policy_id, Proof::new(IDENTITY, T0));
+    s.store_proof(s.owner, policy_id, Proof::new(IDENTITY, T0));
 
-    issue_twice_in_one_transaction(&mut env, credentials, sender, [alice, bob]);
+    s.issue_twice_in_one_transaction(s.admin, [s.user, s.owner], policy_id);
 }

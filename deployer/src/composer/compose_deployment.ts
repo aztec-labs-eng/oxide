@@ -84,7 +84,7 @@ export type BridgeFields = {
   // to `depositLimit`.
   verification?: {
     depositAuth: string;
-    tiers: { tier: number; credentials: string; policyId: number; depositLimit: string }[];
+    tiers: { tier: number; credentials: string; policyId: string; depositLimit: string }[];
   };
 };
 
@@ -293,7 +293,7 @@ function verificationFields(bridge: BridgeReceipt, factory: BridgeFactoryRecord)
     const tier = verification.tiers[Number(id)];
     requireValue(tier, `bridge ${bridge.id} has a limit for tier ${id}, which its bridge factory does not have`);
     const provider = verification.providers[tier.provider]!;
-    return { tier: Number(id), credentials: provider.credentials.address, policyId: tier.policy, depositLimit };
+    return { tier: Number(id), credentials: provider.credentials.address, policyId: provider.policyIds[tier.policy]!, depositLimit };
   });
   return { depositAuth: verification.depositAuth.address, tiers: tiers.sort((a, b) => a.tier - b.tier) };
 }

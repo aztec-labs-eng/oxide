@@ -1,5 +1,24 @@
-use crate::{requirements::{compile, MAX_NATIONALITIES}, test::{code, pack}};
+use crate::{requirements::{compile, MAX_NATIONALITIES}, test::{code, pack, Requirements}};
 use zkpassport_aztec_verifier::commitments::nationality_exclusion_commitment_sorted;
+
+/// Fixed values, which a client that packs requirements must also give.
+#[test]
+fn requirements_have_a_fixed_encoding() {
+    let words = Requirements {
+        age_min: 18,
+        sanctions: 2,
+        face_match: 1,
+        methods: 6,
+        included: ["DEU", "FRA", "ITA", "NLD"],
+        excluded: ["IRN", "PRK"],
+    }
+        .pack();
+
+    assert_eq(words[0], 0x020406010212);
+    assert_eq(words[1], 0x49524e4e4c44495441465241444555);
+    assert_eq(words[2], 0x50524b);
+    let _ = compile(words);
+}
 
 fn one_code(country: str<3>) -> [u32; MAX_NATIONALITIES] {
     let mut codes = [0; MAX_NATIONALITIES];

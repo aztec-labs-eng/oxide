@@ -1,8 +1,8 @@
 {
   "deposit_auth_contract/deposit_auth_contract-DepositAuth.json": {
     "kind": "periphery",
-    "sha256": "c4c300f9e075fa9664055d7c5594548622869cfb6d2c96061b06fc4e5aaf22db",
-    "classId": "0x2d35a64aecf920c20cdce4795251c75cc9103d53c400e8d7f27faa2d1caa57b8"
+    "sha256": "e1c5e51ef061fadc67c75eb7fc7f7d97137c683c97556b420889a1401fff77dc",
+    "classId": "0x219ece777c2a91ccd5a9240dcbcdbf8e137b33553ac82817804c3cd236247ce6"
   },
   "frozen_deposits_refund/frozen_deposits_refund.json": {
     "kind": "refund",
@@ -32,8 +32,8 @@
   },
   "stub_credentials_contract/stub_credentials_contract-StubCredentials.json": {
     "kind": "test",
-    "sha256": "704ec2ee54b6a0b862ff964e06588e1e4e3ed0c774f0357e58389542904815c4",
-    "classId": "0x25de2aaf2d26f810cd67453c3da88ddc8221ea95b860025534e79f957e4b5f72"
+    "sha256": "5812d42ab7508c5e541df4cada8a3a83dc311aac38e73d6c6703cbf6ad816382",
+    "classId": "0x0d4a12a9d1a4f3c608850ad8619a672398c9d53df4affcddfc3d0e5ce2e37630"
   },
   "unprocessed_deposit_refund/unprocessed_deposit_refund.json": {
     "kind": "refund",
@@ -45,10 +45,15 @@
   },
   "zkpassport_credentials_contract/zkpassport_credentials_contract-ZkPassportCredentials.json": {
     "kind": "periphery",
-    "sha256": "aee6a148459f62b5e608d482a7cbf3203a72ddcc9c0858d7893f3500f5648f4f",
-    "classId": "0x044b309c94022d0a51276260e2f618e74f3706cce24c1a390c543353f9f627ce"
+    "sha256": "a5bd5ccf257bbd74a3d904befd83036de3e4fb7fdde1a0f49459430bd4b14cde",
+    "classId": "0x122b55377b474e7a4bd24c004f43f8d06e154b268da7ca57cfa5e6b5f82418bb"
   },
-  "zkpassport_credentials_contract/zkpassport_registry_contract-ZKPassportRegistry.json": {
+  "zkpassport_policy_evaluator_contract/zkpassport_policy_evaluator_contract-ZkPassportPolicyEvaluator.json": {
+    "kind": "periphery",
+    "sha256": "13ffc208e7d9eaa2e7fa1beaeddc2024e4051c9c0aabeb9f9659120fdf76b167",
+    "classId": "0x28b4a6f78c336ab9d07d6226320b490083a26e0dc37203b523f6b0d9bca5e00c"
+  },
+  "zkpassport_policy_evaluator_contract/zkpassport_registry_contract-ZKPassportRegistry.json": {
     "kind": "periphery",
     "sha256": "aefd1b5fe1cde5f27b3e9d0c4197fc359d72c76073d594a6337389be2bbee75f",
     "classId": "0x12484de614598379501c857f038824ff9b6c41365f60b7e2bff84ce6f81339a7"

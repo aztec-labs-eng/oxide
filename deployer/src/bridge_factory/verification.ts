@@ -22,10 +22,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
 import type { DeployerAccount } from '../bridge/deploy_l2_token.js';
+import { boundedDecimal } from '../bridge/parse_bridge_seed.js';
 import { instanceRecord } from '../bridge/token_immutables.js';
 import type { deploymentAztecNode } from '../lib/aztec_node.js';
 import { buildRun, bytes32, exactRecord, noArgs, record, requireValue, root, stringField } from '../lib/commands.js';
 import { etherplanMixer } from '../lib/unit_id.js';
+import { computePolicyId, packRequirements, policyScopeHash } from './credentials_policy.js';
 import {
   type VerificationPolicy,
   type VerificationSeed,
@@ -34,16 +36,17 @@ import {
   parseVerificationSeed,
 } from './parse_bridge_factory_seed.js';
 
-// The L2 contracts of a bridge factory: one ZkPassportCredentials contract for each provider of its seed, with the
-// policies of the provider, and one DepositAuth contract with the tiers of the seed. The L2 deployer account owns all
-// of them. The root of a bridge whose Portal names the DepositAuth sets the limit of each tier at the Portal that the
-// bridge seed gives. Nothing changes or removes a policy, a tier or a limit, so the lists only grow, and a check after
-// the deploy holds for the life of the bridge factory.
+// The L2 contracts of a bridge factory: for each provider of its seed, one ZkPassportPolicyEvaluator and one
+// ZkPassportCredentials contract with the policies of the provider, and one DepositAuth contract with the tiers of the
+// seed. The L2 deployer account is the admin of each ZkPassportCredentials contract, and the owner of the policies and
+// of the DepositAuth. The root of a bridge whose Portal names the DepositAuth sets the limit of each tier at the Portal that the
+// bridge seed gives. Nothing removes a policy, a tier or a limit, so the lists only grow.
 
 type Node = ReturnType<typeof deploymentAztecNode>;
 type StorageNode = Pick<Node, 'getPublicStorageAt'>;
 
 const contracts = {
+  evaluator: { project: 'zkpassport_policy_evaluator_contract', name: 'ZkPassportPolicyEvaluator' },
   credentials: { project: 'zkpassport_credentials_contract', name: 'ZkPassportCredentials' },
   depositAuth: { project: 'deposit_auth_contract', name: 'DepositAuth' },
 } as const;
@@ -52,7 +55,7 @@ type Name = keyof typeof contracts;
 const output = () => path.join(root, 'dist/l2_verification');
 const artifactFile = (name: Name) => path.join(output(), 'artifacts', `${contracts[name].name}.json`);
 
-// build_l2_verification: compiles ZkPassportCredentials and DepositAuth, or takes them from a Noir build-cache hit.
+// build_l2_verification: compiles the L2 contracts, or takes them from a Noir build-cache hit.
 export function buildL2Verification(args: string[]): void {
   noArgs(args, 'build_l2_verification');
   rmSync(output(), { recursive: true, force: true });
@@ -85,16 +88,17 @@ export async function builtVerificationArtifacts(): Promise<BuiltVerification> {
   return built;
 }
 
-// One L2 contract of a bridge factory: a universal deploy whose constructor takes the owner, and for
-// ZkPassportCredentials its service.
+// One L2 contract of a bridge factory: a universal deploy.
 export type VerificationContract = { address: string; classId: string; salt: string; initializationHash: string };
 
-// One provider of a bridge factory: its ZkPassportCredentials contract, with the service of the contract and its
-// policies.
+// One provider of a bridge factory: its two contracts, with its service and its policies.
 export type ProviderDeployment = {
+  evaluator: VerificationContract;
   credentials: VerificationContract;
   service: VerificationService;
   policies: VerificationPolicy[];
+  // The ID of each policy, as a decimal string.
+  policyIds: string[];
 };
 
 // What a bridge factory records about its L2 contracts: the owner, the DepositAuth, each provider, and the tiers of the
@@ -117,32 +121,35 @@ export type DepositAuthSender = L2Sender & {
 };
 
 // The salt of a contract derives from the Etherplan mixer of the bridge factory alone: `depositAuth`, or
-// `credentials:<index>` for the provider at that index. Thus the DepositAuth address does not depend on the policies,
+// `evaluator:<index>` and `credentials:<index>` for the provider at that index. Thus the DepositAuth address does not depend on the policies,
 // the providers or the tiers, and each Portal of the factory keeps it when they grow.
 function salt(environment: string, factoryId: string, label: string): Fr {
   return sha256ToField([Buffer.from(`${etherplanMixer(environment, 'bridgeFactory', factoryId)}:${label}`)]);
 }
 
-// The arguments of the constructor of each contract: the owner, and for ZkPassportCredentials the domain of the proofs
-// that it accepts, hashed as the zkPassport library's `scope_hash`, the dev mode, and the zero address as the local
-// registry. On the Aztec testnet and mainnet, ZkPassportCredentials uses zkPassport's registry and ignores the local
-// registry.
-function constructorArgs(name: Name, owner: string, service?: VerificationService) {
-  const ownerAddress = AztecAddress.fromStringUnsafe(owner);
-  if (name === 'depositAuth') return [ownerAddress];
-  requireValue(service, 'ZkPassportCredentials needs a service');
-  return [ownerAddress, sha256ToField([Buffer.from(service.domain)]), service.devMode, AztecAddress.ZERO];
-}
+// The salted identifier of the zkPassport library, `NULLIFIER_TYPE_SALTED`.
+const saltedIdentifier = 1;
+
+// The arguments of the constructor of each contract. On the Aztec testnet and mainnet the evaluator uses zkPassport's
+// registry, so its local registry is the zero address. A proof carries the hash of the domain.
+const constructorArgs = {
+  evaluator: ({ devMode }: VerificationService) => [devMode, saltedIdentifier, AztecAddress.ZERO],
+  credentials: ({ domain }: VerificationService, owner: string, evaluator: VerificationContract) => [
+    sha256ToField([Buffer.from(domain)]),
+    AztecAddress.fromStringUnsafe(owner),
+    AztecAddress.fromStringUnsafe(evaluator.address),
+  ],
+  depositAuth: (owner: string) => [AztecAddress.fromStringUnsafe(owner)],
+};
 
 async function predictContract(
   built: BuiltVerification,
   name: Name,
-  owner: string,
   value: Fr,
-  service?: VerificationService,
+  args: unknown[],
 ): Promise<VerificationContract> {
   const instance = await getContractInstanceFromInstantiationParams(built[name].artifact, {
-    constructorArgs: constructorArgs(name, owner, service),
+    constructorArgs: args,
     salt: value,
     deployer: AztecAddress.ZERO,
   });
@@ -164,22 +171,17 @@ export async function predictVerification(
 ): Promise<VerificationDeployment> {
   stringField(owner, 'L2 verification owner', bytes32);
   const providers: ProviderDeployment[] = [];
+  const predict = (name: Name, label: string, args: unknown[]) =>
+    predictContract(built, name, salt(environment, factoryId, label), args);
   for (const [index, { service, policies }] of seed.providers.entries()) {
-    const credentials = await predictContract(
-      built,
-      'credentials',
-      owner,
-      salt(environment, factoryId, `credentials:${index}`),
-      service,
-    );
-    providers.push({ credentials, service, policies });
+    const evaluator = await predict('evaluator', `evaluator:${index}`, constructorArgs.evaluator(service));
+    const args = constructorArgs.credentials(service, owner, evaluator);
+    const credentials = await predict('credentials', `credentials:${index}`, args);
+    const ids = await Promise.all(policies.map(policy => computePolicyId(owner, policy.salt)));
+    providers.push({ evaluator, credentials, service, policies, policyIds: ids.map(String) });
   }
-  return {
-    owner,
-    depositAuth: await predictContract(built, 'depositAuth', owner, salt(environment, factoryId, 'depositAuth')),
-    providers,
-    tiers: seed.tiers,
-  };
+  const depositAuth = await predict('depositAuth', 'depositAuth', constructorArgs.depositAuth(owner));
+  return { owner, depositAuth, providers, tiers: seed.tiers };
 }
 
 function parseContract(value: unknown, name: string): VerificationContract {
@@ -192,11 +194,16 @@ function parseContract(value: unknown, name: string): VerificationContract {
   };
 }
 
+function parsePolicyIds(value: unknown, count: number, name: string): string[] {
+  requireValue(Array.isArray(value) && value.length === count, `${name}.policyIds must have one ID for each policy`);
+  return (value as unknown[]).map(id => boundedDecimal(id, `${name}.policyIds`, 2n ** 128n));
+}
+
 export function parseVerificationDeployment(value: unknown, name = 'verification'): VerificationDeployment {
   const r = exactRecord(value, name, ['owner', 'depositAuth', 'providers', 'tiers']);
   requireValue(Array.isArray(r.providers), `${name}.providers must be a list`);
   const providers = r.providers.map((value, index) =>
-    exactRecord(value, `${name}.providers[${index}]`, ['credentials', 'service', 'policies']),
+    exactRecord(value, `${name}.providers[${index}]`, ['evaluator', 'credentials', 'service', 'policies', 'policyIds']),
   );
   // The service, the policies and the tiers have the rules of the seed.
   const seed = parseVerificationSeed(
@@ -207,8 +214,10 @@ export function parseVerificationDeployment(value: unknown, name = 'verification
     owner: stringField(r.owner, `${name}.owner`, bytes32),
     depositAuth: parseContract(r.depositAuth, `${name}.depositAuth`),
     providers: seed.providers.map((provider, index) => ({
+      evaluator: parseContract(providers[index]!.evaluator, `${name}.providers[${index}].evaluator`),
       credentials: parseContract(providers[index]!.credentials, `${name}.providers[${index}].credentials`),
       ...provider,
+      policyIds: parsePolicyIds(providers[index]!.policyIds, provider.policies.length, `${name}.providers[${index}]`),
     })),
     tiers: seed.tiers,
   };
@@ -219,7 +228,7 @@ function startsWith<T>(list: readonly T[], prefix: readonly T[]): boolean {
   return prefix.length <= list.length && prefix.every((item, index) => isDeepStrictEqual(item, list[index]));
 }
 
-// Fails unless `next` keeps everything that `recorded` has: the owner, the DepositAuth, each provider with its contract
+// Fails unless `next` keeps everything that `recorded` has: the owner, the DepositAuth, each provider with its contracts
 // and its service, and the policies and the tiers, which can only get new entries at their ends.
 export function requireVerificationGrowth(recorded: VerificationDeployment, next: VerificationDeployment): void {
   requireValue(
@@ -230,6 +239,7 @@ export function requireVerificationGrowth(recorded: VerificationDeployment, next
     const nextProvider = next.providers[index];
     requireValue(
       nextProvider !== undefined &&
+        isDeepStrictEqual(provider.evaluator, nextProvider.evaluator) &&
         isDeepStrictEqual(provider.credentials, nextProvider.credentials) &&
         isDeepStrictEqual(provider.service, nextProvider.service),
       `provider ${index} of the bridge factory differs from its record; a provider is fixed`,
@@ -268,12 +278,6 @@ export async function boundVerification(
   return verification;
 }
 
-// The excluded countries as `create_policy` takes them: 24-bit codes, with zeros after the last one.
-export function countryCodes(codes: string[]): number[] {
-  const list = codes.map(code => (code.charCodeAt(0) << 16) | (code.charCodeAt(1) << 8) | code.charCodeAt(2));
-  return [...list, ...Array<number>(16 - list.length).fill(0)];
-}
-
 // The function `name` of `contract`, or an error when its artifact has none.
 function method(contract: Contract, name: string) {
   const fn = contract.methods[name];
@@ -303,11 +307,14 @@ async function recordedInstance(contract: VerificationContract): Promise<Contrac
   return instance;
 }
 
-// The contracts of a bridge factory record: the DepositAuth, then the ZkPassportCredentials contract of each provider.
+// The contracts of a bridge factory record: the DepositAuth, then the contracts of each provider.
 function recordedContracts(expected: VerificationDeployment): { name: Name; contract: VerificationContract }[] {
   return [
     { name: 'depositAuth', contract: expected.depositAuth },
-    ...expected.providers.map(provider => ({ name: 'credentials' as const, contract: provider.credentials })),
+    ...expected.providers.flatMap(provider => [
+      { name: 'evaluator' as const, contract: provider.evaluator },
+      { name: 'credentials' as const, contract: provider.credentials },
+    ]),
   ];
 }
 
@@ -332,7 +339,8 @@ export async function verifyPublishedVerification(
 
 // `count` fields of the storage variable `variable` of a contract at `tag`, at the slot of `keys` in its maps. A
 // PublicImmutable keeps its packed value from its slot on, one field for each member of a struct in the order of the
-// struct, and the hash of the value after it. A PublicMutable keeps its packed value from its slot on.
+// struct, and the hash of the value after it. A PublicMutable keeps its packed value from its slot on. The first field
+// of a DelayedPublicMutable is 0 until its first change.
 async function readStorage(
   node: StorageNode,
   tag: BlockTag,
@@ -346,52 +354,90 @@ async function readStorage(
   let slot = layout.slot;
   for (const key of keys) slot = await deriveStorageSlotInMap(slot, key);
   const address = AztecAddress.fromStringUnsafe(contract.address);
-  const fields: Fr[] = [];
-  for (let offset = 0; offset < count; offset++)
-    fields.push(await node.getPublicStorageAt(tag, address, slot.add(new Fr(offset))));
-  return fields;
+  return Promise.all(
+    Array.from({ length: count }, (_, offset) => node.getPublicStorageAt(tag, address, slot.add(new Fr(offset)))),
+  );
 }
 
-const index = (value: number) => ({ toField: () => new Fr(value) });
+const index = (value: number | bigint) => ({ toField: () => new Fr(value) });
 
-// The fields that the L2 keeps for each entry of a list, as decimal strings: for a policy, its duration, its rule of one
-// account per passport, its binding period, its namespace and its 16 excluded country codes; for a tier, its
-// credentials contract and its policy. `create_policy` derives the nationality commitment of a policy from its excluded
-// codes, so the codes stand for it.
+// The fields that the L2 keeps for an entry, as decimal strings. For a tier, its credentials contract and the ID of its
+// policy. For a policy:
+// - its owner, its scope, its rule of one account per passport, and the three powers of its owner
+// - its evaluator, its duration and its requirements. The evaluator compiles the requirements, so they stand for the
+//   compiled ones
+// - whether its status or the domain of its contract changed
 type Entry = string[];
 
-function policyEntry(policy: VerificationPolicy): Entry {
-  return [
-    policy.duration,
+const decimals = (fields: Fr[]) => fields.map(field => field.toBigInt().toString());
+
+function policyEntries(owner: string, provider: ProviderDeployment): Entry[] {
+  return provider.policies.map((policy, id) => [
+    ...decimals([Fr.fromString(owner), policyScopeHash(BigInt(provider.policyIds[id]!))]),
     policy.enforceUniqueness ? '1' : '0',
-    policy.bindingPeriod,
-    policy.identityNamespace,
-    ...countryCodes(policy.excludedCountries).map(String),
-  ];
+    ...['0', '0', '0'],
+    ...decimals([Fr.fromString(provider.evaluator.address)]),
+    policy.duration,
+    ...packRequirements(policy.requirements).map(String),
+    ...['0', '0'],
+  ]);
 }
 
 function tierEntries(verification: VerificationDeployment): Entry[] {
   return verification.tiers.map(tier => {
     const provider = verification.providers[tier.provider];
     requireValue(provider, `tier names provider ${tier.provider}, which the bridge factory does not have`);
-    return [Fr.fromString(provider.credentials.address).toBigInt().toString(), String(tier.policy)];
+    return [...decimals([Fr.fromString(provider.credentials.address)]), provider.policyIds[tier.policy]!];
   });
 }
 
-const decimals = (fields: Fr[]) => fields.map(field => field.toBigInt().toString());
-
-// The policies of the ZkPassportCredentials contract at `address` at `tag`. A contract whose constructor has not run
-// has none.
-async function heldPolicies(node: StorageNode, built: BuiltVerification, address: string, tag: BlockTag) {
-  const contract = { artifact: built.credentials.artifact, address };
-  const [count] = await readStorage(node, tag, contract, 'policy_count', [], 1);
-  const policies: Entry[] = [];
-  for (let id = 0; id < Number(count!.toBigInt()); id++) {
-    const policy = await readStorage(node, tag, contract, 'policies', [index(id)], 4);
-    const excluded = await readStorage(node, tag, contract, 'excluded_nationalities', [index(id)], 16);
-    policies.push(decimals([...policy, ...excluded]));
+// The policies of `provider` that its ZkPassportCredentials contract holds at `tag`, in the order of the provider, with
+// undefined for one that it does not hold. Anyone can create a policy, so the contract can hold others.
+async function heldPolicies(
+  node: StorageNode,
+  built: BuiltVerification,
+  provider: ProviderDeployment,
+  tag: BlockTag,
+): Promise<(Entry | undefined)[]> {
+  const contract = { artifact: built.credentials.artifact, address: provider.credentials.address };
+  const read = (variable: string, keys: { toField: () => Fr }[], count: number) =>
+    readStorage(node, tag, contract, variable, keys, count);
+  const held: (Entry | undefined)[] = [];
+  for (const id of provider.policyIds.map(BigInt)) {
+    const config = await read('policies', [index(id)], 6);
+    if (config[0]!.isZero()) {
+      held.push(undefined);
+      continue;
+    }
+    // The terms hold the evaluator, the compiled requirements in 10 fields, and the duration.
+    const [terms, requirements, status, domain] = await Promise.all([
+      read('terms', [index(id), index(0)], 12),
+      read('requirements', [index(id), index(0)], 32),
+      read('status', [index(id)], 1),
+      read('domain_version', [], 1),
+    ]);
+    held.push(decimals([...config, terms[0]!, terms[11]!, ...requirements, ...status, ...domain]));
   }
-  return policies;
+  return held;
+}
+
+// The indices of the policies of provider `id` that the L2 does not hold. It fails when the L2 holds one that differs
+// from the seed.
+function missingPolicies(
+  held: (Entry | undefined)[],
+  owner: string,
+  provider: ProviderDeployment,
+  id: number,
+): number[] {
+  const expected = policyEntries(owner, provider);
+  return held.flatMap((entry, policy) => {
+    if (!entry) return [policy];
+    requireValue(
+      isDeepStrictEqual(entry, expected[policy]),
+      `policy ${policy} of provider ${id} on the L2 differs from the seed`,
+    );
+    return [];
+  });
 }
 
 // The tiers of the DepositAuth at `address` at `tag`.
@@ -404,19 +450,19 @@ async function heldTiers(node: StorageNode, built: BuiltVerification, address: s
   return tiers;
 }
 
-// The number of entries of `expected` that the L2 holds (`held`). It fails when the L2 holds an entry that differs from
-// the entry of `expected` with its ID, or an entry that `expected` does not have.
-function heldCount(held: Entry[], expected: Entry[], what: (id: number) => string): number {
+// The number of tiers of `expected` that the L2 holds (`held`). It fails when the L2 holds a tier that differs from the
+// tier of `expected` with its ID, or a tier that `expected` does not have.
+function heldTierCount(held: Entry[], expected: Entry[]): number {
   for (const [id, entry] of held.entries()) {
-    requireValue(id < expected.length, `${what(id)} is on the L2, and the seed does not have it; the lists only grow`);
-    requireValue(isDeepStrictEqual(entry, expected[id]), `${what(id)} on the L2 differs from the seed`);
+    requireValue(id < expected.length, `DepositAuth tier ${id} is on the L2, and the seed does not have it; tiers only grow`);
+    requireValue(isDeepStrictEqual(entry, expected[id]), `DepositAuth tier ${id} on the L2 differs from the seed`);
   }
   return held.length;
 }
 
-// The entries of a list that the L2 holds (`read`). An entry that is only at the proposed tip can be pruned, and the
-// next entry then takes its ID, so it fails unless the L2 has checkpointed each entry that it holds.
-async function checkpointedEntries(read: (tag: BlockTag) => Promise<Entry[]>, what: string): Promise<Entry[]> {
+// The entries that the L2 holds (`read`). An entry that is only at the proposed tip can be pruned, so it fails unless
+// the L2 has checkpointed each entry that it holds.
+async function checkpointedEntries<T>(read: (tag: BlockTag) => Promise<T[]>, what: string): Promise<T[]> {
   const proposed = await read('proposed');
   const checkpointed = await read('checkpointed');
   requireValue(isDeepStrictEqual(proposed, checkpointed), `${what} on the L2 are not checkpointed; run the root again`);
@@ -425,7 +471,7 @@ async function checkpointedEntries(read: (tag: BlockTag) => Promise<Entry[]>, wh
 
 // Whether the L2 at `tag` holds the contracts of `expected`, each published as the bridge factory recorded it, with
 // each policy and each tier of `expected`. It fails when a contract, a policy or a tier differs from `expected`, and
-// when the L2 holds a policy or a tier that `expected` does not have.
+// when the DepositAuth holds a tier that `expected` does not have.
 export async function verifyVerificationState(
   node: Pick<Node, 'getContract' | 'getPublicStorageAt'>,
   built: BuiltVerification,
@@ -435,13 +481,12 @@ export async function verifyVerificationState(
   if (!(await verifyPublishedVerification(node, expected, tag))) return false;
   let complete = true;
   for (const [id, provider] of expected.providers.entries()) {
-    const policies = provider.policies.map(policyEntry);
-    const held = await heldPolicies(node, built, provider.credentials.address, tag);
-    complete &&= heldCount(held, policies, policy => `policy ${policy} of provider ${id}`) === policies.length;
+    const held = await heldPolicies(node, built, provider, tag);
+    complete &&= missingPolicies(held, expected.owner, provider, id).length === 0;
   }
   const tiers = tierEntries(expected);
   const held = await heldTiers(node, built, expected.depositAuth.address, tag);
-  return heldCount(held, tiers, tier => `DepositAuth tier ${tier}`) === tiers.length && complete;
+  return heldTierCount(held, tiers) === tiers.length && complete;
 }
 
 const timeoutSeconds = 1800;
@@ -464,14 +509,13 @@ function requireOwner(sender: L2Sender, owner: string): void {
 
 // Sends the transactions that the L2 contracts of a bridge factory still need, and gives their record once every one
 // is checkpointed. A rerun sends only what an earlier run left out. Before it sends anything, the step reads what the
-// L2 holds, and fails when it holds a policy or a tier that the seed does not have, that differs from the seed, or that
-// is not checkpointed. Each policy and each tier takes the ID that the seed gives it, and the L2 contracts refuse
-// another ID, so a policy or a tier that the L2 lost goes back at its ID.
+// L2 holds, and fails when a policy or a tier differs from the seed or is not checkpointed, and when the DepositAuth
+// holds a tier that the seed does not have. A policy or a tier that the L2 lost goes back at its ID.
 //
-// Each transaction holds one new entry, so it stays within the calls of one account transaction and the public writes of
-// one transaction. A contract whose constructor has not run is deployed in the transaction of its first new entry.
-// Each ZkPassportCredentials contract with its new policies comes before the DepositAuth with its new tiers, because a
-// tier names a policy.
+// Each transaction deploys one contract or adds one entry, so it stays within the public writes of one transaction: a
+// policy with the longest country lists needs almost all of them. The evaluator of a provider comes before its
+// ZkPassportCredentials contract, which calls it for each new policy, and the DepositAuth comes last, because a tier
+// names a policy.
 export async function publishVerification(
   request: L2Sender & {
     node: Pick<Node, 'getContract' | 'getPublicStorageAt'>;
@@ -480,69 +524,63 @@ export async function publishVerification(
   },
 ): Promise<VerificationDeployment> {
   const { node, wallet, built, expected } = request;
+  const { owner } = expected;
 
-  // What each contract still needs: the calls of one entry each.
-  type Pending = { name: Name; contract: VerificationContract; provider?: ProviderDeployment; entries: number[] };
+  // What each contract still needs: the call that adds each new entry.
+  type AddEntry = (at: Contract) => ReturnType<ReturnType<typeof method>>;
+  type Pending = { name: Name; contract: VerificationContract; args: unknown[]; entries: AddEntry[] };
   const pending: Pending[] = [];
   for (const [id, provider] of expected.providers.entries()) {
-    const policies = provider.policies.map(policyEntry);
+    const { evaluator, credentials, service, policies } = provider;
     const held = await checkpointedEntries(
-      tag => heldPolicies(node, built, provider.credentials.address, tag),
+      tag => heldPolicies(node, built, provider, tag),
       `the policies of provider ${id}`,
     );
-    const from = heldCount(held, policies, policy => `policy ${policy} of provider ${id}`);
-    pending.push({
-      name: 'credentials',
-      contract: provider.credentials,
-      provider,
-      entries: policies.map((_, policy) => policy).slice(from),
-    });
+    const missing = missingPolicies(held, owner, provider, id);
+    pending.push(
+      { name: 'evaluator', contract: evaluator, args: constructorArgs.evaluator(service), entries: [] },
+      {
+        name: 'credentials',
+        contract: credentials,
+        args: constructorArgs.credentials(service, owner, evaluator),
+        entries: missing.map(policy => at => createPolicy(at, policies[policy]!)),
+      },
+    );
   }
   const tiers = tierEntries(expected);
   const held = await checkpointedEntries(
     tag => heldTiers(node, built, expected.depositAuth.address, tag),
     'the tiers of the DepositAuth',
   );
-  const from = heldCount(held, tiers, tier => `DepositAuth tier ${tier}`);
-  pending.push({ name: 'depositAuth', contract: expected.depositAuth, entries: tiers.map((_, tier) => tier).slice(from) });
+  const from = heldTierCount(held, tiers);
+  pending.push({
+    name: 'depositAuth',
+    contract: expected.depositAuth,
+    args: constructorArgs.depositAuth(owner),
+    entries: tiers.slice(from).map(([credentials, policyId], offset) => at =>
+      method(at, 'add_tier')(from + offset, {
+        credentials: AztecAddress.fromBigIntUnsafe(BigInt(credentials!)),
+        policy_id: BigInt(policyId!),
+      }),
+    ),
+  });
 
-  for (const { name, contract, provider, entries } of pending) {
-    const deployMethod = Contract.deploy(
-      wallet,
-      built[name].artifact,
-      constructorArgs(name, expected.owner, provider?.service),
-      undefined,
-      { salt: Fr.fromString(contract.salt), universalDeploy: true },
-    );
+  for (const { name, contract, args, entries } of pending) {
+    const deployMethod = Contract.deploy(wallet, built[name].artifact, args, undefined, {
+      salt: Fr.fromString(contract.salt),
+      universalDeploy: true,
+    });
     const deploy = await deployCalls(wallet, contract, deployMethod);
     if (deploy.length === 0 && entries.length === 0) continue;
-    requireOwner(request, expected.owner);
+    requireOwner(request, owner);
     const instance = await deployMethod.getInstance();
     requireValue(
       instance.address.toString().toLowerCase() === contract.address.toLowerCase(),
       `${contracts[name].name} would deploy at ${instance.address}, not at ${contract.address}`,
     );
     const deployed = await deployMethod.register();
-    const calls = entries.map(entry => {
-      if (!provider) {
-        const tier = expected.tiers[entry]!;
-        return method(deployed, 'add_tier')(entry, {
-          credentials: AztecAddress.fromStringUnsafe(expected.providers[tier.provider]!.credentials.address),
-          policy_id: tier.policy,
-        });
-      }
-      const policy = provider.policies[entry]!;
-      return method(deployed, 'create_policy')(
-        entry,
-        BigInt(policy.duration),
-        policy.enforceUniqueness,
-        BigInt(policy.bindingPeriod),
-        new Fr(BigInt(policy.identityNamespace)),
-        countryCodes(policy.excludedCountries),
-      );
-    });
-    await send(request, [...deploy, ...calls.slice(0, 1)]);
-    for (const call of calls.slice(1)) await send(request, [call]);
+    if (deploy.length > 0) await send(request, deploy);
+    for (const entry of entries) await send(request, [entry(deployed)]);
   }
 
   // The step gives the record when the node serves each entry at the checkpointed tip.
@@ -552,6 +590,20 @@ export async function publishVerification(
     await sleep(12_000);
   }
   return expected;
+}
+
+// The call that creates `policy`, without a metadata URL and without powers for its owner.
+function createPolicy(credentials: Contract, policy: VerificationPolicy) {
+  return method(credentials, 'create_policy')(
+    BigInt(policy.salt),
+    packRequirements(policy.requirements),
+    BigInt(policy.duration),
+    [0, 0, 0, 0],
+    policy.enforceUniqueness,
+    false,
+    false,
+    false,
+  );
 }
 
 // The deploy calls of a contract whose constructor has not run, or none. Anyone can publish the instance of a universal

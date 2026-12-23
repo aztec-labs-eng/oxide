@@ -198,7 +198,7 @@ test('an entry gives each bridge with a deposit limit the tiers that have a limi
   const other = { ...provider!, credentials: { ...provider!.credentials, address: hex('e', 64) } };
   const verification = {
     ...recorded,
-    providers: [{ ...provider!, policies: [provider!.policies[0]!, provider!.policies[0]!] }, other],
+    providers: [{ ...provider!, policies: [provider!.policies[0]!, provider!.policies[0]!], policyIds: ['11', '12'] }, other],
     tiers: [...recorded.tiers, { provider: 1, policy: 0 }, { provider: 0, policy: 1 }],
   };
   const factory = { ...records.bridgeFactory, verification };
@@ -218,8 +218,8 @@ test('an entry gives each bridge with a deposit limit the tiers that have a limi
   assert.deepEqual(entry.bridges[0]!.verification, {
     depositAuth: recorded.depositAuth.address,
     tiers: [
-      { tier: 1, credentials: other.credentials.address, policyId: 0, depositLimit: '2000' },
-      { tier: 2, credentials: provider!.credentials.address, policyId: 1, depositLimit: '3000' },
+      { tier: 1, credentials: other.credentials.address, policyId: '11', depositLimit: '2000' },
+      { tier: 2, credentials: provider!.credentials.address, policyId: '12', depositLimit: '3000' },
     ],
   });
   assert.equal('verification' in entry.bridges[1]!, false);
