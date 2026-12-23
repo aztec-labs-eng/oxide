@@ -16,11 +16,16 @@ import {
   verifyWebAuthnAuth,
 } from './account_address.js';
 import { verifyGrumpkinPoseidonSignature } from './grumpkin_schnorr_signature.js';
-import { DOM_SEP__MIGRATION } from './oxide_constants.gen.js';
+import { DOM_SEP__EXECUTOR_LOCK, DOM_SEP__MIGRATION } from './oxide_constants.gen.js';
 import type { GrumpkinPoseidonSignature } from './types.js';
 
 export function computeRefundCommitment(executor: EthAddress, userPayloadHash: Fr): Promise<Fr> {
   return poseidon2Hash([new Fr(DOM_SEP__MIGRATION), executor.toField(), userPayloadHash]);
+}
+
+/** The immutables hash of an address that only `executor` with `userPayloadHash` can refund. */
+export function computeExecutorLockImmutablesHash(executor: EthAddress, userPayloadHash: Fr): Promise<Fr> {
+  return poseidon2Hash([new Fr(DOM_SEP__EXECUTOR_LOCK), executor.toField(), userPayloadHash]);
 }
 
 export interface PasskeyMigrationSignature {
@@ -36,7 +41,18 @@ export interface FallbackKeyMigrationSignature {
   fallbackSignature: GrumpkinPoseidonSignature;
 }
 
-export type MigrationSignature = PasskeyMigrationSignature | FallbackKeyMigrationSignature;
+/**
+ * The optional executor lock. The owner's address commits to the executor and the user payload hash, so the refund
+ * needs no signature.
+ */
+export interface ExecutorLockMigrationSignature {
+  kind: 'executorLock';
+}
+
+export type MigrationSignature =
+  | PasskeyMigrationSignature
+  | FallbackKeyMigrationSignature
+  | ExecutorLockMigrationSignature;
 
 /** Mirrors `refund_lib::assert_valid_migration_signature`, with the same error messages. */
 export async function assertValidMigrationSignature(
@@ -49,28 +65,37 @@ export async function assertValidMigrationSignature(
 ): Promise<void> {
   // 1. Constrain that correct mode is used against the owner address
   const immutablesHash =
-    signature.kind === 'passkey' ? await computePasskeySetImmutablesHash(signature.passkeySet) : Fr.ZERO;
+    signature.kind === 'executorLock'
+      ? await computeExecutorLockImmutablesHash(executor, userPayloadHash)
+      : signature.kind === 'passkey'
+        ? await computePasskeySetImmutablesHash(signature.passkeySet)
+        : Fr.ZERO;
   if (!(await computeAccountAddress(publicKeys, instance, immutablesHash)).equals(owner)) {
     throw new Error('migration signature does not match owner address');
   }
 
-  // 2. Verify the signature using the relevant mode
+  // 2. The optional executor lock has no signature: the address binding above is the whole check.
+  if (signature.kind === 'executorLock') {
+    return;
+  }
+
+  // 3. Verify the signature using the relevant mode
   const refundCommitment = await computeRefundCommitment(executor, userPayloadHash);
   if (signature.kind === 'passkey') {
-    // 2.a Verify pass key signature
+    // 3.a Verify pass key signature
 
-    // 2.a.1 Check the pass key public key is part of address preimage
+    // 3.a.1 Check the pass key public key is part of address preimage
     const passkeyHash = await computePasskeyHash(signature.passkey);
     if (!signature.passkeySet.some(slot => slot.equals(passkeyHash))) {
       throw new Error("passkey is not in the owner's passkey set");
     }
 
-    // 2.a.2 Verify the pass key signature
+    // 3.a.2 Verify the pass key signature
     if (!(await verifyWebAuthnAuth(signature.passkey, refundCommitment, signature.webauthn))) {
       throw new Error('invalid WebAuthn signature');
     }
   } else {
-    // 2.b Check correct key was used and verify the signature over refund commitment
+    // 3.b Check correct key was used and verify the signature over refund commitment
     if (!(await hashPublicKey(signature.fbpkM)).equals(publicKeys.fbpkMHash)) {
       throw new Error("fbpk_m does not match owner's fbpk_m_hash");
     }

@@ -371,6 +371,7 @@ export const MigrationSignatureSchema = zodFor<MigrationSignature>()(
       fbpkM: grumpkinPointSchema('migrationSignature.fbpkM'),
       fallbackSignature: GrumpkinPoseidonSignatureSchema,
     }),
+    z.object({ kind: z.literal('executorLock') }),
   ]),
 );
 

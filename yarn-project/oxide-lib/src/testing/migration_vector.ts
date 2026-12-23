@@ -10,6 +10,10 @@ export const TEST_USER_PAYLOAD_HASH = new Fr(0x9a71n);
 export const TEST_REFUND_COMMITMENT = Fr.fromString(
   '0x21354e75606ac560d687b8845876dff5d07cb672259194c591dd252783382426',
 );
+/** The immutables hash of an address with the optional executor lock to `TEST_EXECUTOR`, `TEST_USER_PAYLOAD_HASH`. */
+export const TEST_EXECUTOR_LOCK_IMMUTABLES_HASH = Fr.fromString(
+  '0x14e56d55360cd2d4dea64f7a0c95e75cad6436d447af563a6c583de6402847b0',
+);
 export const TEST_WEBAUTHN: WebAuthnAuth = {
   authenticatorData: Buffer.from('06cc72c2e66ce5754ea5792ba3919b3e4935e7019a1723e25cabde1134efc6f90500000007', 'hex'),
   clientDataJSON: Buffer.from(
