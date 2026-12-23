@@ -5830,7 +5830,7 @@ __metadata:
     "@aztec-labs/foundation": "npm:6.0.0"
     "@aztec-labs/stdlib": "npm:6.0.0"
     "@types/node": "npm:^22.15.17"
-    hpke: "npm:^1.1.10"
+    hpke: "npm:1.1.10"
     typescript: "npm:^5.3.3"
     zod: "npm:^4.0.0"
   languageName: unknown
@@ -5846,12 +5846,12 @@ __metadata:
     "@aztec-labs/foundation": "npm:6.0.0"
     "@aztec-labs/stdlib": "npm:6.0.0"
     "@jest/globals": "npm:^30.0.0"
-    "@panva/hpke-noble": "npm:^1.1.9"
+    "@panva/hpke-noble": "npm:1.1.9"
     "@swc/core": "npm:^1.10.12"
     "@swc/jest": "npm:^0.2.36"
     "@types/jest": "npm:^30.0.0"
     "@types/node": "npm:^22.15.17"
-    hpke: "npm:^1.1.10"
+    hpke: "npm:1.1.10"
     jest: "npm:^30.0.0"
     typescript: "npm:^5.3.3"
     zod: "npm:^4.0.0"
@@ -6035,7 +6035,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@panva/hpke-noble@npm:^1.1.9":
+"@panva/hpke-noble@npm:1.1.9":
   version: 1.1.9
   resolution: "@panva/hpke-noble@npm:1.1.9"
   dependencies:
@@ -10142,7 +10142,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"hpke@npm:^1.1.10":
+"hpke@npm:1.1.10":
   version: 1.1.10
   resolution: "hpke@npm:1.1.10"
   checksum: 10c0/e07f2abd077b374e7882ce27d520093f201b95acd806d4797b621f3168eab20c1b2def8d9f2381489a139239f0391448c74c10aa63797d154713c910f15d98c1
