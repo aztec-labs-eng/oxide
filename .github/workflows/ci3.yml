@@ -5,7 +5,6 @@ on:
     branches: [main, next]
   workflow_dispatch:
   pull_request:
-    branches: [main, next, loom/want-oxide-start-using]
     types: [opened, synchronize, reopened, ready_for_review, labeled]
 
 permissions:
