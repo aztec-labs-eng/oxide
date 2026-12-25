@@ -1,5 +1,10 @@
-use crate::{immutables::OxideTokenImmutables, OxideToken};
+use crate::{
+    immutables::OxideTokenImmutables,
+    OxideToken,
+    recovery::{MAX_BATCH_WITHDRAWALS, recovery_chunks_capsule_slot},
+};
 use aztec::{
+    capsules::CapsuleArray,
     context::PublicContext,
     messages::logs::event::MAX_EVENT_SERIALIZED_LEN,
     protocol::{
@@ -66,7 +71,10 @@ unconstrained fn default_immutables() -> OxideTokenImmutables {
 
 /// Deploys a token and stores its immutables like a wallet.
 unconstrained fn deploy_token(env: &mut TestEnvironment) -> AztecAddress {
-    let immutables = default_immutables();
+    deploy_token_with(env, default_immutables())
+}
+
+unconstrained fn deploy_token_with(env: &mut TestEnvironment, immutables: OxideTokenImmutables) -> AztecAddress {
     // No keys, like a real token.
     let token = env
         .deploy_opts(DeployOptions::new().with_immutables_hash(immutables.hash()).with_secret(0), "OxideToken")
@@ -177,6 +185,139 @@ unconstrained fn withdraw_on_behalf_of_other_without_authwit() {
     let (env, token, alice, bob) = setup_with_authwit_account();
     let call = OxideToken::at(token).withdraw(alice, EthAddress::from_field(1), 0, 100, 0, 1);
     let _ = env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
+}
+
+/// The arrays of a batch whose first slots hold `values`. All other slots are 0.
+unconstrained fn batch<let N: u32>(values: [u128; N]) -> [u128; MAX_BATCH_WITHDRAWALS] {
+    let mut slots = [0; MAX_BATCH_WITHDRAWALS];
+    for i in 0..N {
+        slots[i] = values[i];
+    }
+    slots
+}
+
+unconstrained fn withdraw_batch_as_alice(
+    executor: Field,
+    amounts: [u128; MAX_BATCH_WITHDRAWALS],
+    tips: [u128; MAX_BATCH_WITHDRAWALS],
+) {
+    let (env, token, alice, _bob) = setup();
+    let _ = env.call_private(
+        alice,
+        OxideToken::at(token).withdraw_batch(alice, EthAddress::from_field(executor), 0, amounts, tips, 0),
+    );
+}
+
+#[test(should_fail_with = "withdraw executor zero")]
+unconstrained fn withdraw_batch_zero_executor_is_rejected() {
+    withdraw_batch_as_alice(0, batch([1]), batch([0]));
+}
+
+#[test(should_fail_with = "withdraw batch empty")]
+unconstrained fn withdraw_batch_without_amounts_is_rejected() {
+    withdraw_batch_as_alice(1, batch([0]), batch([0]));
+}
+
+#[test(should_fail_with = "withdraw batch empty")]
+unconstrained fn withdraw_batch_with_an_empty_first_slot_is_rejected() {
+    withdraw_batch_as_alice(1, batch([0, 1]), batch([0]));
+}
+
+#[test(should_fail_with = "withdraw batch has a gap")]
+unconstrained fn withdraw_batch_with_a_gap_is_rejected() {
+    withdraw_batch_as_alice(1, batch([1, 0, 1]), batch([0]));
+}
+
+#[test(should_fail_with = "prover tip exceeds amount")]
+unconstrained fn withdraw_batch_excess_prover_tip_is_rejected() {
+    withdraw_batch_as_alice(1, batch([3, 1]), batch([3, 2]));
+}
+
+#[test(should_fail_with = "prover tip exceeds amount")]
+unconstrained fn withdraw_batch_prover_tip_in_an_unused_slot_is_rejected() {
+    withdraw_batch_as_alice(1, batch([3]), batch([0, 1]));
+}
+
+#[test(should_fail_with = "amount exceeds max note amount")]
+unconstrained fn withdraw_batch_over_cap_amount_is_rejected() {
+    withdraw_batch_as_alice(1, batch([1, 1, 1, 1, 1, 1, 1, OVER_CAP]), batch([0]));
+}
+
+// The total of a full batch is over the cap. The batch fails only on the balance, so it passed all checks before that.
+#[test(should_fail_with = "Balance too low")]
+unconstrained fn withdraw_batch_total_has_no_cap() {
+    withdraw_batch_as_alice(1, [MAX_NOTE_AMOUNT; MAX_BATCH_WITHDRAWALS], batch([0]));
+}
+
+#[test(should_fail_with = "attempt to add with overflow")]
+unconstrained fn withdraw_batch_total_overflow_is_rejected() {
+    let mut env = TestEnvironment::new();
+    let alice = env.create_light_account();
+    let max = 0xffffffffffffffffffffffffffffffff;
+    let mut immutables = default_immutables();
+    immutables.max_note_amount = max;
+    let token = deploy_token_with(&mut env, immutables);
+    let _ = env.call_private(
+        alice,
+        OxideToken::at(token).withdraw_batch(alice, EthAddress::from_field(1), 0, batch([max, 1]), batch([0]), 0),
+    );
+}
+
+#[test(should_fail_with = "Balance too low")]
+unconstrained fn withdraw_batch_on_behalf_of_other_with_authwit() {
+    let (env, token, alice, bob) = setup_with_authwit_account();
+    let call =
+        OxideToken::at(token).withdraw_batch(alice, EthAddress::from_field(1), 0, batch([100, 100]), batch([0]), 1);
+    add_private_authwit_from_call(env, alice, bob, call);
+    let _ = env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
+}
+
+#[test(should_fail_with = "Unknown auth witness for message hash")]
+unconstrained fn withdraw_batch_on_behalf_of_other_without_authwit() {
+    let (env, token, alice, bob) = setup_with_authwit_account();
+    let call =
+        OxideToken::at(token).withdraw_batch(alice, EthAddress::from_field(1), 0, batch([100, 100]), batch([0]), 1);
+    let _ = env.call_private_opts(bob, CallPrivateOptions::new().with_additional_scopes([alice]), call);
+}
+
+/// The number of private logs of a tx that emits the recovery chunks of a full batch from chunk `first_chunk`. Each
+/// withdrawal has `chunks_each` chunks.
+unconstrained fn count_batch_recovery_logs(chunks_each: u32, first_chunk: u32) -> u32 {
+    let (env, token, alice, _bob) = setup_with_authwit_account();
+    let slots = env.utility_context_at(token, |context| {
+        let mut slots = BoundedVec::new();
+        for i in 0..MAX_BATCH_WITHDRAWALS {
+            let slot = recovery_chunks_capsule_slot(i as Field);
+            let chunks = CapsuleArray::at(context.this_address(), slot, AztecAddress::zero());
+            for _ in 0..chunks_each {
+                chunks.push([1; MAX_EVENT_SERIALIZED_LEN]);
+            }
+            slots.push(slot);
+        }
+        slots
+    });
+    let _ = env.call_private_opts(
+        token,
+        CallPrivateOptions::new().with_additional_scopes([alice]),
+        OxideToken::at(token).emit_batch_recovery_chunks(alice, slots, first_chunk),
+    );
+    txe_oracles::get_last_tx_effects().private_logs.len()
+}
+
+#[test]
+unconstrained fn a_batch_emits_all_recovery_chunks_over_nested_calls() {
+    assert_eq(count_batch_recovery_logs(2, 0), 2 * MAX_BATCH_WITHDRAWALS);
+}
+
+#[test]
+unconstrained fn a_continuation_emits_the_chunks_from_its_first_chunk() {
+    assert_eq(count_batch_recovery_logs(2, MAX_BATCH_WITHDRAWALS), MAX_BATCH_WITHDRAWALS);
+}
+
+// 5 chunks each are 40 in total, so the continuation calls itself 4 times.
+#[test]
+unconstrained fn a_continuation_calls_itself_while_chunks_remain() {
+    assert_eq(count_batch_recovery_logs(5, 0), 5 * MAX_BATCH_WITHDRAWALS);
 }
 
 // ============================================================================================================

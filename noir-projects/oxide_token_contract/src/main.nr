@@ -36,7 +36,10 @@ pub contract OxideToken {
         effects::{emit_deposit_effect, emit_nullification_effect, emit_withdrawal_effect},
         immutables::{get_immutables, OxideTokenImmutables},
         randomness::next_randomness,
-        recovery::{get_recovery_chunk, get_recovery_chunk_count, next_recovery_chunks_slot},
+        recovery::{
+            get_recovery_chunk, get_recovery_chunk_count, get_recovery_chunk_page, MAX_BATCH_WITHDRAWALS,
+            next_recovery_chunks_slot,
+        },
     };
     use aztec::{
         keys::getters::get_public_keys,
@@ -225,6 +228,86 @@ pub contract OxideToken {
         self.internal._emit_withdrawal_recovery_chunks(from, recovery_chunks_slot, index);
     }
 
+    /// Withdraws several amounts from `from`'s private balance under one authorization, to one executor and payload.
+    ///
+    /// Slot `i` of `amounts` and `prover_tips` is one withdrawal. The withdrawals fill the first slots. All other slots
+    /// are 0. Each amount obeys the cap of `withdraw`, and the total has no cap. The call spends the total once and
+    /// leaves one change note. Each amount sends the same message to the portal as a `withdraw` of that amount.
+    ///
+    /// Each withdrawal has its own recovery data, as in `withdraw`. The chunks of all withdrawals are emitted in
+    /// withdrawal order, several in each call, so that they fit in the limit on nested calls.
+    #[authorize_once("from", "authwit_nonce")]
+    #[external("private")]
+    fn withdraw_batch(
+        from: AztecAddress,
+        executor: EthAddress,
+        user_payload_hash: Field,
+        amounts: [u128; MAX_BATCH_WITHDRAWALS],
+        prover_tips: [u128; MAX_BATCH_WITHDRAWALS],
+        authwit_nonce: Field,
+    ) {
+        assert(executor != EthAddress::zero(), "withdraw executor zero");
+        assert(amounts[0] != 0, "withdraw batch empty");
+        for i in 1..MAX_BATCH_WITHDRAWALS {
+            assert((amounts[i] == 0) | (amounts[i - 1] != 0), "withdraw batch has a gap");
+        }
+
+        let immutables = get_immutables(self.address);
+        let mut total: u128 = 0;
+        for i in 0..MAX_BATCH_WITHDRAWALS {
+            // In an unused slot, this also makes the tip 0.
+            assert(prover_tips[i] <= amounts[i], "prover tip exceeds amount");
+            assert(amounts[i] <= immutables.max_note_amount, "amount exceeds max note amount");
+            total += amounts[i];
+        }
+
+        let change = self.internal._subtract_balance(
+            from,
+            total,
+            INITIAL_TRANSFER_CALL_MAX_NOTES,
+            INITIAL_TRANSFER_CALL_MAX_DEPOSITS,
+            immutables,
+        );
+
+        // Also when the change is 0. See `transfer`.
+        deliver_change_note(
+            self.context,
+            self.storage.balances.at(from).insert(AssertedNote::create(self.context, change)),
+        );
+
+        let mut recovery_chunks_slots: BoundedVec<Field, MAX_BATCH_WITHDRAWALS> = BoundedVec::new();
+        for i in 0..MAX_BATCH_WITHDRAWALS {
+            let amount = amounts[i];
+            let prover_tip = prover_tips[i];
+            if amount != 0 {
+                // Safety: See `withdraw`. The randomness keeps the messages of equal amounts distinct.
+                let randomness = unsafe { next_randomness(self.context.this_address()) };
+
+                let content_hash =
+                    get_withdraw_content_hash(executor, user_payload_hash, amount, prover_tip, randomness);
+                self.context.message_portal(immutables.portal, content_hash);
+                // Safety: Offchain effects are by definition unconstrained.
+                unsafe { emit_withdrawal_effect(executor, user_payload_hash, amount, prover_tip, randomness) };
+
+                // Safety: Recovery data is a hint for the owner. Nothing onchain reads it.
+                recovery_chunks_slots.push(unsafe { next_recovery_chunks_slot() });
+            }
+        }
+        self.internal._emit_batch_recovery_chunks(from, recovery_chunks_slots, 0);
+    }
+
+    // Do not name a parameter `offset`: a call then gets a different value for it, because the code that aztec-nr
+    // generates for the call has a local variable `offset` (OX-2344).
+    #[external("private")]
+    #[only_self]
+    fn emit_batch_recovery_chunks(
+        from: AztecAddress,
+        recovery_chunks_slots: BoundedVec<Field, MAX_BATCH_WITHDRAWALS>,
+        first_chunk: u32,
+    ) {
+        self.internal._emit_batch_recovery_chunks(from, recovery_chunks_slots, first_chunk);
+    }
+
     /// Emits nullification effects for one page of `owner`'s notes from `offset`.
     /// Used for the frozen-notes refund.
     /// Includes locally nullified notes (they might be spent after freeze in case of soundness bug).
@@ -337,6 +420,30 @@ pub contract OxideToken {
         );
         if index + 1 < chunk_count {
             self.call_self.emit_withdrawal_recovery_chunk(from, recovery_chunks_slot, index + 1);
+        }
+    }
+
+    /// Emits the recovery chunks of a batch from chunk `first_chunk`, which counts the chunks of all withdrawals in
+    /// `recovery_chunks_slots`, in order. A nested call emits the chunks that do not fit in this call.
+    #[internal("private")]
+    fn _emit_batch_recovery_chunks(
+        from: AztecAddress,
+        recovery_chunks_slots: BoundedVec<Field, MAX_BATCH_WITHDRAWALS>,
+        first_chunk: u32,
+    ) {
+        // Safety: Recovery data, which includes the number of chunks, is a hint for the owner. Nothing onchain reads it.
+        let (chunks, has_more) = unsafe { get_recovery_chunk_page(self.address, recovery_chunks_slots, first_chunk) };
+        for i in 0..chunks.max_len() {
+            if i < chunks.len() {
+                // Tags with `from` as the sender. See `_emit_withdrawal_recovery_chunks`.
+                self.emit(WithdrawalRecoveryChunk { fields: chunks.get_unchecked(i) }).deliver_to(
+                    from,
+                    MessageDelivery::onchain_unconstrained().with_sender(from),
+                );
+            }
+        }
+        if has_more {
+            self.call_self.emit_batch_recovery_chunks(from, recovery_chunks_slots, first_chunk + chunks.len());
         }
     }
 
