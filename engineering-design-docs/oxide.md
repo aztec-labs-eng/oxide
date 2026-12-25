@@ -263,7 +263,7 @@ See the next section for how the TEE signs over the resulting notes.
 
 The user wishes to transfer some notes. In order to do that, the user needs to spend previously produced and signed notes, and produce new ones. To know what will happen before asking the TEE, the user **simulates** the operation first: the contract reports off-chain effects detailing which notes were nullified and which were created.
 
-Each transfer and each withdrawal creates a change note for the sender, also when the change is 0. Thus an exact spend creates the same number of notes as all other spends, and an observer cannot use the note count to find it. A 0 change note is not delivered: a random log that an observer cannot tell from a note message takes the place of its message, and no account discovers it. A 0 note adds nothing to a spend, so delivering it would only add to the notes that a wallet keeps and syncs.
+Each token call that transfers or withdraws creates one change note for the sender, also when the change is 0 and when the call makes several withdrawals. Thus an exact spend creates the same number of notes as all other spends, and an observer cannot use the note count to find it. A 0 change note is not delivered: a random log that an observer cannot tell from a note message takes the place of its message, and no account discovers it. A 0 note adds nothing to a spend, so delivering it would only add to the notes that a wallet keeps and syncs.
 
 With the knowledge of what will happen, the user chooses an `anchorBlockHash` and contacts an L2 node to collect the data the enclave will need for validating the operation. The per-note data to collect in order to spend is:
 
@@ -340,6 +340,8 @@ The co-signature binds a specific archive root, which the portal derives from a 
 ### Step 1: L2 withdrawal
 
 This L2 withdrawal is similar to transfers; in fact, it shares the same signing entry point. When asked to sign a withdrawal, the enclave receives a set of input notes, optionally a change output note, and the withdrawal details — for each withdrawal, `(executor, userPayloadHash, amount, proverTip)`. The `executor` is the L1 contract the portal hands the funds to, and `userPayloadHash` commits to the payload it runs. See [withdraw_and_execute.md](./withdraw_and_execute.md). An operation may emit up to one L2→L1 message per protocol-allowed slot.
+
+One token call can make several withdrawals to the same executor and payload under one authorization of the owner. The call spends the total once and sends one message for each amount. For the enclave and the portal, each of them is an ordinary withdrawal: it has its own message hash, signature and finalization, and its amount must be at or below the maximum note amount. The total has no limit.
 
 For each input note, the enclave performs **the same verification as transfers**.
 

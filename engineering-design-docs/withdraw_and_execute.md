@@ -85,6 +85,8 @@ fn withdraw(
 )
 ```
 
+`withdraw_batch` makes up to 8 withdrawals to one executor and payload under one authorization. It takes a list of amounts and a list of prover tips in place of `amount` and `prover_tip`, spends the total once, and creates one change note. Each amount gives the same withdrawal message as a `withdraw` of that amount, so the Portal and the executor handle each withdrawal separately, and some of them can finalize before others.
+
 ### Why the contract takes the hash, not the payload
 
 Noir has no dynamically sized types: every array length is a compile-time constant, and `BoundedVec<u8, MAX>` only gives a runtime length under a compile-time cap. So "arbitrary-length bytes" as a function argument does not exist. It is also unnecessary:
@@ -106,6 +108,8 @@ The wallet broadcasts a finalization request as a standard L1 operation, in the 
 
 The withdrawal owner must be able to recover the withdrawal from onchain data alone: to finalize it if relayers fail to do so, and to rebuild the activity history for UI purposes when a wallet is restored just from its keys.
 For this reason the recovery data is delivered to the owner as a private log. `OxideToken::withdraw` emits one `WithdrawalRecoveryChunk`. If an app needs more chunks, `withdraw` calls the token-only `OxideToken::emit_withdrawal_recovery_chunk`, which emits the next chunk and calls itself while more chunks remain.
+
+`OxideToken::withdraw_batch` emits the chunks of all its withdrawals, in the order of the withdrawals. A call can make at most 8 nested calls, so one nested call for each chunk does not fit. The batch thus emits up to 8 chunks itself, and the token-only `OxideToken::emit_batch_recovery_chunks` emits up to 8 more and calls itself while more chunks remain.
 
 The wallet then assembles these chunks in the order they were emitted within the given transaction.
 
