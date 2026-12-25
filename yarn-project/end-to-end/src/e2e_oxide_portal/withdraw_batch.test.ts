@@ -79,6 +79,7 @@ describe('withdraw_batch', () => {
   async function expectRecovered(op: WithdrawBatchOperation, result: SubmitResult): Promise<RecoveredWithdrawal[]> {
     const recovered = await portal.recoverWithdrawals(op.from, result.receipt.txHash);
     expect(recovered.map(w => w.withdrawalIndex)).toEqual(result.withdrawals.map(w => w.withdrawalIndex));
+    expect(recovered.map(w => w.messageIndexInTx)).toEqual([...recovered.keys()]);
     expect(recovered.map(w => w.finalizationData)).toEqual(result.withdrawals.map(w => w.finalizationData));
     expect(recovered.map(w => w.finalizationData.amount)).toEqual(op.withdrawals.map(w => w.amount));
     expect(recovered.map(w => w.memo)).toEqual(op.withdrawals.map(w => w.recoveryMemo));
@@ -150,7 +151,29 @@ describe('withdraw_batch', () => {
     const recovered = await portal.recoverWithdrawals(alice, receipt.txHash);
     expect(recovered.map(w => w.finalizationData)).toEqual(withdrawals.map(w => w.finalizationData));
     expect(recovered.map(w => w.finalizationData.amount)).toEqual([7n, 10n, 11n, 12n, 13n]);
+    expect(recovered.map(w => w.messageIndexInTx)).toEqual([0, 1, 2, 3, 4]);
     expect(recovered.map(w => w.memo)).toEqual([Buffer.alloc(0), ...memos]);
+  });
+
+  it('a change to the batch after the simulation does not change what the tx withdraws', async () => {
+    await giveNotes(alice, [1_000n]);
+    const batch: WithdrawBatchOperation = {
+      kind: 'withdrawBatch',
+      from: alice,
+      executor: EthAddress.random(),
+      userPayload: randomBytes(PAYLOAD_BYTES[1]),
+      withdrawals: [3n, 7n, 9n].map(amount => ({ amount, proverTip: 0n })),
+    };
+    const buildFinalizationRequestCalls = jest.fn(() => {
+      batch.withdrawals.pop();
+      return [];
+    });
+
+    const { receipt, withdrawals } = await portal.prebuiltOps({ ...batch, buildFinalizationRequestCalls }).submit(bob);
+
+    expect(buildFinalizationRequestCalls).toHaveBeenLastCalledWith(withdrawals.map(w => w.finalizationData));
+    const recovered = await portal.recoverWithdrawals(alice, receipt.txHash);
+    expect(recovered.map(w => w.finalizationData.amount)).toEqual([3n, 7n, 9n]);
   });
 
   it('the portal pays each withdrawal of a full batch on its own, from what a fresh wallet recovers', async () => {
