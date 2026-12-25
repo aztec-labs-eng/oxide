@@ -320,6 +320,12 @@ unconstrained fn a_continuation_calls_itself_while_chunks_remain() {
     assert_eq(count_batch_recovery_logs(5, 0), 5 * MAX_BATCH_WITHDRAWALS);
 }
 
+#[test(should_fail_with = "Function emit_batch_recovery_chunks can only be called by the same contract")]
+unconstrained fn an_account_cannot_emit_batch_recovery_chunks() {
+    let (env, token, alice, _bob) = setup();
+    let _ = env.call_private(alice, OxideToken::at(token).emit_batch_recovery_chunks(alice, BoundedVec::new(), 0));
+}
+
 // ============================================================================================================
 // OX-1101 built-in-note-route seal: intended regression test — LEFT FOR DEBUGGING, does not yet discriminate.
 // ============================================================================================================
