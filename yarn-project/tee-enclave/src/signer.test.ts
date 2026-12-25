@@ -1,5 +1,5 @@
 import { Fr, GrumpkinScalar } from '@aztec-labs/aztec.js/fields';
-import { DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec-labs/constants';
+import { DomainSeparator, L1_TO_L2_MSG_TREE_HEIGHT, MAX_L2_TO_L1_MSGS_PER_TX } from '@aztec-labs/constants';
 import { Buffer32 } from '@aztec-labs/foundation/buffer';
 import { Grumpkin } from '@aztec-labs/foundation/crypto/grumpkin';
 import { poseidon2Hash } from '@aztec-labs/foundation/crypto/poseidon';
@@ -240,6 +240,48 @@ describe('LocalTeeSigner token operations', () => {
       messageHash: otherPortalHash,
     });
     expect(verifiesK1Signature(output.withdrawalSignatures[0]!, wrongWithdrawalDigest, signer.publicKey)).toBe(false);
+  });
+
+  // The withdrawals of a `withdraw_batch` call can be equal in all but their randomness.
+  it('signs each withdrawal of a full batch as an ordinary withdrawal', async () => {
+    const amount = 5n;
+    const withdrawals = Array.from({ length: MAX_L2_TO_L1_MSGS_PER_TX }, (_, i) =>
+      withdrawal(amount, EthAddress.fromField(new Fr(8)), new Fr(i + 1)),
+    );
+    const deposits = await depositFixture([amount * BigInt(withdrawals.length)]);
+    const op = operation({
+      anchorBlockHeader: deposits.anchorBlockHeader,
+      deposits: deposits.deposits,
+      createdNotes: [createdNote(0n)],
+      withdrawals,
+    });
+
+    const output = await signer.signTokenOperation(op);
+
+    expect(output.withdrawalSignatures).toHaveLength(withdrawals.length);
+    const single = await depositFixture([amount]);
+    for (const [i, outgoing] of withdrawals.entries()) {
+      const alone = await signer.signTokenOperation(
+        operation({
+          anchorBlockHeader: single.anchorBlockHeader,
+          deposits: single.deposits,
+          withdrawals: [outgoing],
+        }),
+      );
+      expectFields(alone.withdrawalMessageHashes, [output.withdrawalMessageHashes[i]!]);
+
+      const digest = await buildWithdrawalOperationDigest({
+        anchorBlockHash: await op.anchorBlockHeader.hash(),
+        tokenAddress: portalDomain.l2Token,
+        l1Portal: portalDomain.l1Portal,
+        teeRegistry: portalDomain.teeRegistry,
+        requiredNullifiers: output.requiredNullifiers,
+        siloedNoteHashes: output.teeNotes,
+        withdrawalMessageHashes: output.withdrawalMessageHashes,
+        messageHash: output.withdrawalMessageHashes[i]!,
+      });
+      expect(verifiesK1Signature(output.withdrawalSignatures[i]!, digest, signer.publicKey)).toBe(true);
+    }
   });
 
   it('commits withdrawal hashes to the anchor header chain id and rollup version, not the signer construction', async () => {

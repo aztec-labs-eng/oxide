@@ -1,7 +1,6 @@
 import type { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import {
   BatchCall,
-  type Contract,
   type ContractFunctionInteraction,
   type WaitOpts,
   toSimulateOptions,
@@ -9,6 +8,7 @@ import {
 import type { FeePaymentMethod } from '@aztec-labs/aztec.js/fee';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import type { Wallet } from '@aztec-labs/aztec.js/wallet';
+import { padArrayEnd } from '@aztec-labs/foundation/collection';
 import type { ContractArtifact } from '@aztec-labs/stdlib/abi';
 import type { SimulationStats, TxReceipt } from '@aztec-labs/stdlib/tx';
 
@@ -25,6 +25,7 @@ import {
 } from './capsules.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import {
+  assertFinalizationDataMatches,
   assertRecoveryChunksFitInTx,
   buildRecoveryData,
   buildSignedFinalizationData,
@@ -38,6 +39,42 @@ import {
 } from './token_operations_collector.js';
 import type { RegisteredSignTokenOperationOutput, RegisteredTeeSigner } from './types.js';
 import type { WithdrawalInTx } from './withdrawal_in_tx.js';
+
+/** The part of the token bindings that the operation call builders use. */
+export interface TokenOperationHandle {
+  artifact: ContractArtifact;
+  methods: {
+    transfer(
+      from: AztecAddress,
+      to: AztecAddress,
+      amount: bigint,
+      meta: Fr[],
+      authwitNonce: Fr,
+    ): ContractFunctionInteraction;
+    withdraw(
+      from: AztecAddress,
+      executor: EthAddress,
+      userPayloadHash: Fr,
+      amount: bigint,
+      proverTip: bigint,
+      authwitNonce: Fr,
+    ): ContractFunctionInteraction;
+    withdraw_batch(
+      from: AztecAddress,
+      executor: EthAddress,
+      userPayloadHash: Fr,
+      amounts: bigint[],
+      proverTips: bigint[],
+      authwitNonce: Fr,
+    ): ContractFunctionInteraction;
+  };
+}
+
+/** The part of the token bindings that {@link submit} uses. */
+export interface TokenSubmitHandle extends TokenOperationHandle {
+  address: AztecAddress;
+  methods: TokenOperationHandle['methods'] & { publish_da(): ContractFunctionInteraction };
+}
 
 /**
  * Wallet + node context shared across submissions.
@@ -82,11 +119,33 @@ export interface WithdrawOperation {
 }
 
 /**
+ * Several withdrawals from one owner through one executor and payload, in one `withdraw_batch` call that the owner
+ * authorizes once. On L1, each withdrawal is the same as the withdrawal of a {@link WithdrawOperation}.
+ */
+export interface WithdrawBatchOperation extends Pick<
+  WithdrawOperation,
+  'from' | 'executor' | 'userPayload' | 'authwitNonce'
+> {
+  kind: 'withdrawBatch';
+  /**
+   * The withdrawals, in the order that the token emits them. At least 1, and at most the length of the call's arrays.
+   * Each amount is more than 0, because a 0 is an unused slot of the call.
+   */
+  withdrawals: Pick<WithdrawOperation, 'amount' | 'proverTip' | 'recoveryMemo'>[];
+  /**
+   * Builds the calls that broadcast the finalization requests of the withdrawals. `finalizationData[i]` belongs to
+   * `withdrawals[i]`. One call can broadcast several requests. {@link submit} calls it as it calls
+   * {@link WithdrawOperation.buildFinalizationRequestCall}.
+   */
+  buildFinalizationRequestCalls?: (finalizationData: WithdrawalFinalizationData[]) => ContractFunctionInteraction[];
+}
+
+/**
  * One operation within a submission's operation list. Each variant spends `from`'s notes in one `OxideTokenContract`
  * call; the portal assertions (deposits, withdrawals) the TEE balance invariant checks are inferred from the variants
  * present.
  */
-export type Operation = TransferOperation | WithdrawOperation;
+export type Operation = TransferOperation | WithdrawOperation | WithdrawBatchOperation;
 
 /**
  * Pipeline phases of {@link submit}, in order. `prove-and-send` re-executes the private calls inside the wallet
@@ -120,12 +179,20 @@ export function getTransferMetaLen(artifact: ContractArtifact): number {
   return meta.type.length;
 }
 
-function buildTransferCall(contract: Contract, op: TransferOperation, authwitNonce: Fr): ContractFunctionInteraction {
+function buildTransferCall(
+  contract: TokenOperationHandle,
+  op: TransferOperation,
+  authwitNonce: Fr,
+): ContractFunctionInteraction {
   const meta = op.meta ?? Array(getTransferMetaLen(contract.artifact)).fill(Fr.ZERO);
   return contract.methods.transfer(op.from, op.to, op.amount, meta, authwitNonce);
 }
 
-function buildWithdrawCall(contract: Contract, op: WithdrawOperation, authwitNonce: Fr): ContractFunctionInteraction {
+function buildWithdrawCall(
+  contract: TokenOperationHandle,
+  op: WithdrawOperation,
+  authwitNonce: Fr,
+): ContractFunctionInteraction {
   return contract.methods.withdraw(
     op.from,
     op.executor,
@@ -136,6 +203,132 @@ function buildWithdrawCall(contract: Contract, op: WithdrawOperation, authwitNon
   );
 }
 
+/** The number of withdrawals that one `withdraw_batch` call can make. */
+export function getMaxBatchWithdrawals(artifact: ContractArtifact): number {
+  const amounts = artifact.functions.find(f => f.name === 'withdraw_batch')?.parameters.find(p => p.name === 'amounts');
+  if (amounts?.type.kind !== 'array') {
+    throw new Error('withdraw_batch(amounts) array parameter not found in contract artifact');
+  }
+  return amounts.type.length;
+}
+
+/** Throw if a declared withdrawal has no positive amount. The call would read it as an unused slot, and not emit it. */
+function assertPositiveBatchAmounts({ withdrawals }: WithdrawBatchOperation): void {
+  const index = withdrawals.findIndex(w => w.amount <= 0n);
+  if (index !== -1) {
+    throw new Error(`Withdrawal ${index} of the batch must have a positive amount`);
+  }
+}
+
+function buildWithdrawBatchCall(
+  contract: TokenOperationHandle,
+  op: WithdrawBatchOperation,
+  authwitNonce: Fr,
+): ContractFunctionInteraction {
+  const max = getMaxBatchWithdrawals(contract.artifact);
+  if (op.withdrawals.length === 0 || op.withdrawals.length > max) {
+    throw new Error(`A withdraw batch takes 1 to ${max} withdrawals, got ${op.withdrawals.length}`);
+  }
+  assertPositiveBatchAmounts(op);
+  return contract.methods.withdraw_batch(
+    op.from,
+    op.executor,
+    getUserPayloadHash(op.userPayload),
+    padArrayEnd(
+      op.withdrawals.map(w => w.amount),
+      0n,
+      max,
+    ),
+    padArrayEnd(
+      op.withdrawals.map(w => w.proverTip),
+      0n,
+      max,
+    ),
+    authwitNonce,
+  );
+}
+
+/** The token call of an operation. `authwitNonce` is 0 when the owner sends the call. */
+export function buildOperationCall(
+  contract: TokenOperationHandle,
+  op: Operation,
+  authwitNonce: Fr,
+): ContractFunctionInteraction {
+  switch (op.kind) {
+    case 'transfer':
+      return buildTransferCall(contract, op, authwitNonce);
+    case 'withdraw':
+      return buildWithdrawCall(contract, op, authwitNonce);
+    case 'withdrawBatch':
+      return buildWithdrawBatchCall(contract, op, authwitNonce);
+  }
+}
+
+/**
+ * The withdrawals of an operation, in the order that the token emits them. The withdrawals of a batch have no
+ * `buildFinalizationRequestCall`, because the batch builds their requests together.
+ */
+export function withdrawalsOfOperation(op: Operation): WithdrawOperation[] {
+  switch (op.kind) {
+    case 'transfer':
+      return [];
+    case 'withdraw':
+      return [op];
+    case 'withdrawBatch': {
+      assertPositiveBatchAmounts(op);
+      const { from, executor, userPayload } = op;
+      return op.withdrawals.map(withdrawal => ({ ...withdrawal, kind: 'withdraw', from, executor, userPayload }));
+    }
+  }
+}
+
+/**
+ * The calls that broadcast the finalization requests of the operations, in operation order. `finalizationData` has one
+ * entry for each of their withdrawals, in the order of {@link withdrawalsOfOperation}. Throws before it builds a call
+ * if an entry is missing, extra, or not of its withdrawal.
+ */
+export function buildFinalizationRequestCalls(
+  operations: Operation[],
+  finalizationData: WithdrawalFinalizationData[],
+): ContractFunctionInteraction[] {
+  const declared = operations.map(withdrawalsOfOperation);
+  assertFinalizationDataMatches(declared.flat(), finalizationData);
+  let next = 0;
+  return operations.flatMap((op, i) => {
+    const start = next;
+    next += declared[i].length;
+    switch (op.kind) {
+      case 'transfer':
+        return [];
+      case 'withdraw':
+        return op.buildFinalizationRequestCall ? [op.buildFinalizationRequestCall(finalizationData[start])] : [];
+      case 'withdrawBatch':
+        return op.buildFinalizationRequestCalls?.(finalizationData.slice(start, next)) ?? [];
+    }
+  });
+}
+
+/**
+ * A copy of the operation, for a caller that reads it in more than one pass. The owner authorizes the token call before
+ * the simulation, and the finalization requests are built again after it. If the withdrawals, the payload or a memo
+ * change in between, the requests no longer agree with the authorized call. Such changes do not reach the copy.
+ */
+export function snapshotOperation(op: Operation): Operation {
+  const copyMemo = (memo?: Buffer) => memo && Buffer.from(memo);
+  switch (op.kind) {
+    case 'transfer':
+      return { ...op, meta: op.meta && [...op.meta] };
+    case 'withdraw':
+      return { ...op, userPayload: Buffer.from(op.userPayload), recoveryMemo: copyMemo(op.recoveryMemo) };
+    case 'withdrawBatch':
+      return {
+        ...op,
+        userPayload: Buffer.from(op.userPayload),
+        withdrawals: op.withdrawals.map(w => ({ ...w, recoveryMemo: copyMemo(w.recoveryMemo) })),
+      };
+  }
+}
+
 /**
  * The token calls of the operations, in operation order. A delegated call carries the owner's authwit. No call argument
  * depends on the TEE, because the recovery data comes in capsules. So the calls and their authwits are made once,
@@ -143,7 +336,7 @@ function buildWithdrawCall(contract: Contract, op: WithdrawOperation, authwitNon
  */
 async function buildOperationCalls(args: {
   wallet: Wallet;
-  contract: Contract;
+  contract: TokenOperationHandle;
   from: AztecAddress;
   operations: Operation[];
 }): Promise<ContractFunctionInteraction[]> {
@@ -152,10 +345,7 @@ async function buildOperationCalls(args: {
     operations.map(async op => {
       const delegated = !op.from.equals(from);
       const authwitNonce = delegated ? (op.authwitNonce ?? Fr.random()) : Fr.zero();
-      const call =
-        op.kind === 'transfer'
-          ? buildTransferCall(contract, op, authwitNonce)
-          : buildWithdrawCall(contract, op, authwitNonce);
+      const call = buildOperationCall(contract, op, authwitNonce);
       if (!delegated) {
         return call;
       }
@@ -177,7 +367,7 @@ export async function submit(
   ctx: L2SubmitContext,
   from: AztecAddress,
   args: {
-    contract: Contract;
+    contract: TokenSubmitHandle;
     signer: RegisteredTeeSigner;
     operations: Operation[];
     resolveSpendMetadata?: SpendMetadataResolver;
@@ -199,7 +389,6 @@ export async function submit(
   const {
     contract,
     signer,
-    operations,
     resolveSpendMetadata,
     resolveDepositSpendMetadata,
     teeUnsignedInteractions = [],
@@ -207,13 +396,14 @@ export async function submit(
     collectStats,
     wait,
   } = args;
+  const operations = args.operations.map(snapshotOperation);
   if (operations.length === 0) {
     throw new Error('submit called with no operations');
   }
   const { wallet, chain } = ctx;
 
   // The token emits withdrawals in operation order, so withdrawal index `k` is the position in `withdrawOps`.
-  const withdrawOps = operations.filter(isWithdrawOperation);
+  const withdrawOps = operations.flatMap(withdrawalsOfOperation);
   assertRecoveryChunksFitInTx(withdrawOps);
 
   const operationCalls = await buildOperationCalls({ wallet, contract, from, operations });
@@ -227,9 +417,7 @@ export async function submit(
   const buildBatchCalls = (finalizationData: WithdrawalFinalizationData[]) => [
     ...operationCalls,
     ...teeUnsignedInteractions,
-    ...withdrawOps.flatMap((op, k) =>
-      op.buildFinalizationRequestCall ? [op.buildFinalizationRequestCall(finalizationData[k])] : [],
-    ),
+    ...buildFinalizationRequestCalls(operations, finalizationData),
   ];
 
   // Both passes use the same seed, so the token draws the same randomness in both.
@@ -301,8 +489,4 @@ export async function submit(
     })),
     simulationStats: simResult.stats,
   };
-}
-
-function isWithdrawOperation(op: Operation): op is WithdrawOperation {
-  return op.kind === 'withdraw';
 }

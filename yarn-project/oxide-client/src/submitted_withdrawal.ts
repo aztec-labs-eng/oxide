@@ -49,6 +49,27 @@ export function assertRecoveryChunksFitInTx(withdrawOps: WithdrawOperation[]): v
   }
 }
 
+/** Throw unless `finalizationData[k]` is of `withdrawOps[k]`, for each withdrawal, and there are no other entries. */
+export function assertFinalizationDataMatches(
+  withdrawOps: WithdrawOperation[],
+  finalizationData: WithdrawalFinalizationData[],
+): void {
+  if (finalizationData.length !== withdrawOps.length) {
+    throw new Error(`${withdrawOps.length} withdrawal(s) got ${finalizationData.length} finalization data entries`);
+  }
+  for (const [k, op] of withdrawOps.entries()) {
+    const data = finalizationData[k];
+    if (
+      !data.executor.equals(op.executor) ||
+      !data.userPayload.equals(op.userPayload) ||
+      data.amount !== op.amount ||
+      data.proverTip !== op.proverTip
+    ) {
+      throw new Error(`Finalization data ${k} does not match its withdrawal`);
+    }
+  }
+}
+
 /**
  * Builds the signed finalization data of each withdraw operation. Operation `k` takes the randomness of withdrawal
  * effect `k` and TEE signature `k`, because the token emits withdrawals in operation order.
