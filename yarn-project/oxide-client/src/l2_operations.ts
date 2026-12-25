@@ -308,8 +308,12 @@ export function buildFinalizationRequestCalls(
   });
 }
 
-/** A copy that later changes to the caller's operation do not reach. */
-function snapshotOperation(op: Operation): Operation {
+/**
+ * A copy of the operation, for a caller that reads it in more than one pass. The owner authorizes the token call before
+ * the simulation, and the finalization requests are built again after it. If the withdrawals, the payload or a memo
+ * change in between, the requests no longer agree with the authorized call. Such changes do not reach the copy.
+ */
+export function snapshotOperation(op: Operation): Operation {
   const copyMemo = (memo?: Buffer) => memo && Buffer.from(memo);
   switch (op.kind) {
     case 'transfer':
@@ -392,7 +396,6 @@ export async function submit(
     collectStats,
     wait,
   } = args;
-  // The owner authorizes the calls before the simulation, so both passes must read the same operations.
   const operations = args.operations.map(snapshotOperation);
   if (operations.length === 0) {
     throw new Error('submit called with no operations');

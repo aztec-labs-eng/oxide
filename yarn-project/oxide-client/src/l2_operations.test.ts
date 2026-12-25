@@ -17,6 +17,7 @@ import {
   buildFinalizationRequestCalls,
   buildOperationCall,
   getMaxBatchWithdrawals,
+  snapshotOperation,
   withdrawalsOfOperation,
 } from './l2_operations.js';
 import { buildSimulationFinalizationData } from './submitted_withdrawal.js';
@@ -97,6 +98,46 @@ it.each([
   expect(() => buildOperationCall(contract, op, Fr.ZERO)).toThrow(message);
   expect(withdrawBatch).not.toHaveBeenCalled();
   expect(() => withdrawalsOfOperation(op)).toThrow(message);
+});
+
+describe('snapshotOperation', () => {
+  it('keeps the withdrawals, the payload and the memos of a batch that the caller changes later', async () => {
+    const op = await batch([30n, 20n]);
+    const { from, executor } = op;
+    const copy = snapshotOperation(op);
+
+    op.userPayload.fill(0);
+    op.withdrawals[0].recoveryMemo!.fill(9);
+    op.withdrawals[0].amount = 1n;
+    op.withdrawals.pop();
+
+    expect(copy).toEqual({
+      kind: 'withdrawBatch',
+      from,
+      executor,
+      userPayload: Buffer.from('payload'),
+      withdrawals: [
+        { amount: 30n, proverTip: 0n, recoveryMemo: Buffer.from([0]) },
+        { amount: 20n, proverTip: 1n, recoveryMemo: Buffer.from([1]) },
+      ],
+    });
+  });
+
+  it('keeps the payload and the memo of a withdrawal, and the metadata of a transfer', async () => {
+    const [withdrawal] = withdrawalsOfOperation(await batch([30n]));
+    const meta = [new Fr(1n), new Fr(2n)];
+    const { from } = withdrawal;
+    const copies = [withdrawal, { kind: 'transfer', from, to: from, amount: 9n, meta } as const].map(snapshotOperation);
+
+    withdrawal.userPayload.fill(0);
+    withdrawal.recoveryMemo!.fill(9);
+    meta.pop();
+
+    expect(copies).toMatchObject([
+      { userPayload: Buffer.from('payload'), recoveryMemo: Buffer.from([0]) },
+      { meta: [new Fr(1n), new Fr(2n)] },
+    ]);
+  });
 });
 
 describe('buildFinalizationRequestCalls', () => {
