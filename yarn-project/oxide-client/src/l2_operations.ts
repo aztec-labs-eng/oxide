@@ -1,7 +1,6 @@
 import type { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
 import {
   BatchCall,
-  type Contract,
   type ContractFunctionInteraction,
   type WaitOpts,
   toSimulateOptions,
@@ -26,6 +25,7 @@ import {
 } from './capsules.js';
 import type { ChainDataSource } from './chain_data_source.js';
 import {
+  assertFinalizationDataMatches,
   assertRecoveryChunksFitInTx,
   buildRecoveryData,
   buildSignedFinalizationData,
@@ -39,6 +39,42 @@ import {
 } from './token_operations_collector.js';
 import type { RegisteredSignTokenOperationOutput, RegisteredTeeSigner } from './types.js';
 import type { WithdrawalInTx } from './withdrawal_in_tx.js';
+
+/** The part of the token bindings that the operation call builders use. */
+export interface TokenOperationHandle {
+  artifact: ContractArtifact;
+  methods: {
+    transfer(
+      from: AztecAddress,
+      to: AztecAddress,
+      amount: bigint,
+      meta: Fr[],
+      authwitNonce: Fr,
+    ): ContractFunctionInteraction;
+    withdraw(
+      from: AztecAddress,
+      executor: EthAddress,
+      userPayloadHash: Fr,
+      amount: bigint,
+      proverTip: bigint,
+      authwitNonce: Fr,
+    ): ContractFunctionInteraction;
+    withdraw_batch(
+      from: AztecAddress,
+      executor: EthAddress,
+      userPayloadHash: Fr,
+      amounts: bigint[],
+      proverTips: bigint[],
+      authwitNonce: Fr,
+    ): ContractFunctionInteraction;
+  };
+}
+
+/** The part of the token bindings that {@link submit} uses. */
+export interface TokenSubmitHandle extends TokenOperationHandle {
+  address: AztecAddress;
+  methods: TokenOperationHandle['methods'] & { publish_da(): ContractFunctionInteraction };
+}
 
 /**
  * Wallet + node context shared across submissions.
@@ -91,7 +127,10 @@ export interface WithdrawBatchOperation extends Pick<
   'from' | 'executor' | 'userPayload' | 'authwitNonce'
 > {
   kind: 'withdrawBatch';
-  /** The withdrawals, in the order that the token emits them. At least 1, and at most the length of the call's arrays. */
+  /**
+   * The withdrawals, in the order that the token emits them. At least 1, and at most the length of the call's arrays.
+   * Each amount is more than 0, because a 0 is an unused slot of the call.
+   */
   withdrawals: Pick<WithdrawOperation, 'amount' | 'proverTip' | 'recoveryMemo'>[];
   /**
    * Builds the calls that broadcast the finalization requests of the withdrawals. `finalizationData[i]` belongs to
@@ -140,12 +179,20 @@ export function getTransferMetaLen(artifact: ContractArtifact): number {
   return meta.type.length;
 }
 
-function buildTransferCall(contract: Contract, op: TransferOperation, authwitNonce: Fr): ContractFunctionInteraction {
+function buildTransferCall(
+  contract: TokenOperationHandle,
+  op: TransferOperation,
+  authwitNonce: Fr,
+): ContractFunctionInteraction {
   const meta = op.meta ?? Array(getTransferMetaLen(contract.artifact)).fill(Fr.ZERO);
   return contract.methods.transfer(op.from, op.to, op.amount, meta, authwitNonce);
 }
 
-function buildWithdrawCall(contract: Contract, op: WithdrawOperation, authwitNonce: Fr): ContractFunctionInteraction {
+function buildWithdrawCall(
+  contract: TokenOperationHandle,
+  op: WithdrawOperation,
+  authwitNonce: Fr,
+): ContractFunctionInteraction {
   return contract.methods.withdraw(
     op.from,
     op.executor,
@@ -165,8 +212,16 @@ export function getMaxBatchWithdrawals(artifact: ContractArtifact): number {
   return amounts.type.length;
 }
 
+/** Throw if a declared withdrawal has no positive amount. The call would read it as an unused slot, and not emit it. */
+function assertPositiveBatchAmounts({ withdrawals }: WithdrawBatchOperation): void {
+  const index = withdrawals.findIndex(w => w.amount <= 0n);
+  if (index !== -1) {
+    throw new Error(`Withdrawal ${index} of the batch must have a positive amount`);
+  }
+}
+
 function buildWithdrawBatchCall(
-  contract: Contract,
+  contract: TokenOperationHandle,
   op: WithdrawBatchOperation,
   authwitNonce: Fr,
 ): ContractFunctionInteraction {
@@ -174,6 +229,7 @@ function buildWithdrawBatchCall(
   if (op.withdrawals.length === 0 || op.withdrawals.length > max) {
     throw new Error(`A withdraw batch takes 1 to ${max} withdrawals, got ${op.withdrawals.length}`);
   }
+  assertPositiveBatchAmounts(op);
   return contract.methods.withdraw_batch(
     op.from,
     op.executor,
@@ -193,7 +249,11 @@ function buildWithdrawBatchCall(
 }
 
 /** The token call of an operation. `authwitNonce` is 0 when the owner sends the call. */
-export function buildOperationCall(contract: Contract, op: Operation, authwitNonce: Fr): ContractFunctionInteraction {
+export function buildOperationCall(
+  contract: TokenOperationHandle,
+  op: Operation,
+  authwitNonce: Fr,
+): ContractFunctionInteraction {
   switch (op.kind) {
     case 'transfer':
       return buildTransferCall(contract, op, authwitNonce);
@@ -215,6 +275,7 @@ export function withdrawalsOfOperation(op: Operation): WithdrawOperation[] {
     case 'withdraw':
       return [op];
     case 'withdrawBatch': {
+      assertPositiveBatchAmounts(op);
       const { from, executor, userPayload } = op;
       return op.withdrawals.map(withdrawal => ({ ...withdrawal, kind: 'withdraw', from, executor, userPayload }));
     }
@@ -223,16 +284,19 @@ export function withdrawalsOfOperation(op: Operation): WithdrawOperation[] {
 
 /**
  * The calls that broadcast the finalization requests of the operations, in operation order. `finalizationData` has one
- * entry for each of their withdrawals, in the order of {@link withdrawalsOfOperation}.
+ * entry for each of their withdrawals, in the order of {@link withdrawalsOfOperation}. Throws before it builds a call
+ * if an entry is missing, extra, or not of its withdrawal.
  */
 export function buildFinalizationRequestCalls(
   operations: Operation[],
   finalizationData: WithdrawalFinalizationData[],
 ): ContractFunctionInteraction[] {
+  const declared = operations.map(withdrawalsOfOperation);
+  assertFinalizationDataMatches(declared.flat(), finalizationData);
   let next = 0;
-  return operations.flatMap(op => {
+  return operations.flatMap((op, i) => {
     const start = next;
-    next += withdrawalsOfOperation(op).length;
+    next += declared[i].length;
     switch (op.kind) {
       case 'transfer':
         return [];
@@ -244,6 +308,23 @@ export function buildFinalizationRequestCalls(
   });
 }
 
+/** A copy that later changes to the caller's operation do not reach. */
+function snapshotOperation(op: Operation): Operation {
+  const copyMemo = (memo?: Buffer) => memo && Buffer.from(memo);
+  switch (op.kind) {
+    case 'transfer':
+      return { ...op, meta: op.meta && [...op.meta] };
+    case 'withdraw':
+      return { ...op, userPayload: Buffer.from(op.userPayload), recoveryMemo: copyMemo(op.recoveryMemo) };
+    case 'withdrawBatch':
+      return {
+        ...op,
+        userPayload: Buffer.from(op.userPayload),
+        withdrawals: op.withdrawals.map(w => ({ ...w, recoveryMemo: copyMemo(w.recoveryMemo) })),
+      };
+  }
+}
+
 /**
  * The token calls of the operations, in operation order. A delegated call carries the owner's authwit. No call argument
  * depends on the TEE, because the recovery data comes in capsules. So the calls and their authwits are made once,
@@ -251,7 +332,7 @@ export function buildFinalizationRequestCalls(
  */
 async function buildOperationCalls(args: {
   wallet: Wallet;
-  contract: Contract;
+  contract: TokenOperationHandle;
   from: AztecAddress;
   operations: Operation[];
 }): Promise<ContractFunctionInteraction[]> {
@@ -282,7 +363,7 @@ export async function submit(
   ctx: L2SubmitContext,
   from: AztecAddress,
   args: {
-    contract: Contract;
+    contract: TokenSubmitHandle;
     signer: RegisteredTeeSigner;
     operations: Operation[];
     resolveSpendMetadata?: SpendMetadataResolver;
@@ -304,7 +385,6 @@ export async function submit(
   const {
     contract,
     signer,
-    operations,
     resolveSpendMetadata,
     resolveDepositSpendMetadata,
     teeUnsignedInteractions = [],
@@ -312,6 +392,8 @@ export async function submit(
     collectStats,
     wait,
   } = args;
+  // The owner authorizes the calls before the simulation, so both passes must read the same operations.
+  const operations = args.operations.map(snapshotOperation);
   if (operations.length === 0) {
     throw new Error('submit called with no operations');
   }

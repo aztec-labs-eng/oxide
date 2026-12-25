@@ -1,14 +1,16 @@
 import { AztecAddress, EthAddress } from '@aztec-labs/aztec.js/addresses';
-import type { Contract, ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
+import type { ContractFunctionInteraction } from '@aztec-labs/aztec.js/contracts';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 
 import { OxideTokenContractArtifact } from '@oxide/noir-contracts.js/OxideToken';
 import { getUserPayloadHash } from '@oxide/oxide-lib/content_hash.js';
 import type { WithdrawalFinalizationData } from '@oxide/oxide-lib/withdrawal_finalization_data.js';
 
-import { describe, expect, it, jest } from '@jest/globals';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import {
+  type Operation,
+  type TokenOperationHandle,
   type TransferOperation,
   type WithdrawBatchOperation,
   type WithdrawOperation,
@@ -18,6 +20,22 @@ import {
   withdrawalsOfOperation,
 } from './l2_operations.js';
 import { buildSimulationFinalizationData } from './submitted_withdrawal.js';
+
+type Methods = TokenOperationHandle['methods'];
+const withdrawBatch = jest.fn<Methods['withdraw_batch']>();
+const contract: TokenOperationHandle = {
+  artifact: OxideTokenContractArtifact,
+  methods: {
+    transfer: jest.fn<Methods['transfer']>(),
+    withdraw: jest.fn<Methods['withdraw']>(),
+    // eslint-disable-next-line camelcase
+    withdraw_batch: withdrawBatch,
+  },
+};
+
+beforeEach(() => {
+  withdrawBatch.mockClear();
+});
 
 async function batch(amounts: bigint[]): Promise<WithdrawBatchOperation> {
   return {
@@ -30,12 +48,6 @@ async function batch(amounts: bigint[]): Promise<WithdrawBatchOperation> {
 }
 
 describe('buildOperationCall for a batch', () => {
-  const withdrawBatch = jest.fn();
-  const contract = {
-    artifact: OxideTokenContractArtifact,
-    // eslint-disable-next-line camelcase
-    methods: { withdraw_batch: withdrawBatch },
-  } as unknown as Contract;
   const max = getMaxBatchWithdrawals(OxideTokenContractArtifact);
 
   it('fills the unused slots with zeros', async () => {
@@ -74,10 +86,26 @@ describe('withdrawalsOfOperation', () => {
   });
 });
 
+// The token reads a 0 amount as an unused slot and emits no withdrawal for it.
+it.each([
+  { name: 'trailing zero', amounts: [7n, 0n] },
+  { name: 'interior zero', amounts: [7n, 0n, 5n] },
+  { name: 'negative', amounts: [7n, -1n] },
+])('a batch with a $name amount has no call and no declared withdrawals', async ({ amounts }) => {
+  const op = await batch(amounts);
+  const message = 'Withdrawal 1 of the batch must have a positive amount';
+  expect(() => buildOperationCall(contract, op, Fr.ZERO)).toThrow(message);
+  expect(withdrawBatch).not.toHaveBeenCalled();
+  expect(() => withdrawalsOfOperation(op)).toThrow(message);
+});
+
 describe('buildFinalizationRequestCalls', () => {
   /** A stand-in for the call that broadcasts `data`. */
   const callFor = (data: WithdrawalFinalizationData[]) =>
     data.map(d => d.amount) as unknown as ContractFunctionInteraction;
+
+  const finalizationDataOf = (operations: Operation[]) =>
+    operations.flatMap(withdrawalsOfOperation).map(buildSimulationFinalizationData);
 
   it('gives each operation the finalization data of its own withdrawals', async () => {
     const [first, second] = [await batch([1n, 2n]), await batch([4n, 5n, 6n])];
@@ -92,15 +120,33 @@ describe('buildFinalizationRequestCalls', () => {
       proverTip: 0n,
       buildFinalizationRequestCall: data => callFor([data]),
     };
-    const operations = [
-      { ...first, buildFinalizationRequestCalls: (data: WithdrawalFinalizationData[]) => data.map(d => callFor([d])) },
+    const operations: Operation[] = [
+      { ...first, buildFinalizationRequestCalls: data => data.map(d => callFor([d])) },
       transfer,
       single,
-      { ...second, buildFinalizationRequestCalls: (data: WithdrawalFinalizationData[]) => [callFor(data)] },
+      { ...second, buildFinalizationRequestCalls: data => [callFor(data)] },
     ];
 
-    const finalizationData = operations.flatMap(withdrawalsOfOperation).map(buildSimulationFinalizationData);
+    const calls = buildFinalizationRequestCalls(operations, finalizationDataOf(operations));
 
-    expect(buildFinalizationRequestCalls(operations, finalizationData)).toEqual([[1n], [2n], [3n], [4n, 5n, 6n]]);
+    expect(calls).toEqual([[1n], [2n], [3n], [4n, 5n, 6n]]);
+  });
+
+  it('rejects data that is not of the declared withdrawals, before it builds a call', async () => {
+    const buildCalls = jest.fn<NonNullable<WithdrawBatchOperation['buildFinalizationRequestCalls']>>(() => []);
+    const operations: Operation[] = [
+      { ...(await batch([5n, 8n])), buildFinalizationRequestCalls: buildCalls },
+      { ...(await batch([3n])), buildFinalizationRequestCalls: buildCalls },
+    ];
+    const [a, b, c] = finalizationDataOf(operations);
+    const build = (data: WithdrawalFinalizationData[]) => () => buildFinalizationRequestCalls(operations, data);
+
+    expect(build([a, b])).toThrow('3 withdrawal(s) got 2 finalization data entries');
+    expect(build([a, b, c, c])).toThrow('3 withdrawal(s) got 4 finalization data entries');
+    expect(build([b, a, c])).toThrow('Finalization data 0 does not match its withdrawal');
+    expect(build([a, b, { ...c, executor: EthAddress.random() }])).toThrow('Finalization data 2 does not match');
+    expect(build([a, b, { ...c, userPayload: Buffer.from('other') }])).toThrow('Finalization data 2 does not match');
+    expect(build([a, b, { ...c, proverTip: c.proverTip + 1n }])).toThrow('Finalization data 2 does not match');
+    expect(buildCalls).not.toHaveBeenCalled();
   });
 });
